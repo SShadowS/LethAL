@@ -349,6 +349,7 @@ describe("R374: the scheme bump retires per-batch keys", () => {
       identityScheme: scheme,
       coverageMode: "procedure",
       defaultOperators: 2, // PR-209: what a default run computes now
+      killLedgerOff: true, // R1412: the fixed order, bcdev's default
     });
     store.db.run("UPDATE runs SET identity_scheme = ?, config_fingerprint = ? WHERE id = ?", [
       scheme,

@@ -105,6 +105,7 @@
               "survivors-beside-unrun-tests",
               "resumed-across-restart",
               "kill-ledger-off",
+              "kill-ledger-on",
               "client-no-coverage",
               "client-mode-risks",
               "client-suite-restore-failed",

@@ -608,6 +608,7 @@ describe("R403 phase B: bcdev's compiled-membership check (plan §3(b))", () => 
       coverageMode: "procedure",
       selectorIds: { selectorId: 50147, controlId: 50148, tableId: 50149 },
       defaultOperators: 2, // PR-209: what a default run computes now
+      killLedgerOff: true, // R1412: likewise, on bcdev
     } as const;
     expect(store.getRun(1)?.configFingerprint).toBe(
       sessionFingerprint({ ...base, testDiscovery: "arms-v1" }),

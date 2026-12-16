@@ -77,7 +77,7 @@ it exists. The method undercounts a path that runs through a third app. See R634
   },
   "constants": {
     "HANG_FIGURES.budgetMs": 20000,
-    "HANG_FIGURES.warmKills": 4,
+    "HANG_FIGURES.warmKills": 5,
     "HANG_FIGURES.coldConfirmsOn": 4,
     "HANG_FIGURES.coldConfirmsSingle": 5,
     "HANG_FIGURES.stoppedCallsOn": 8,
@@ -93,8 +93,9 @@ it exists. The method undercounts a path that runs through a third app. See R634
 - The SINGLE leg scores 25 killed, 9 survived and 5 timeout-killed.
 - Each mutant gets a 20 s budget. That is far above a terminating mutant's measured 66 to 141 ms,
   and far below anything that would make a slow but correct mutant look like a hang.
-- The ON leg has 4 warm kills (R206), all in the `SpinUntil` arm: three warm failures and one warm
-  timeout.
+- The ON leg has 5 warm kills (R206), all in the `SpinUntil` arm: four warm failures and one warm
+  timeout. It was 4 in the kill ledger's order: in the fixed test order (R1412) line 147's `return-value` is killed at
+  position 2, not 1. Predicted, and confirmed on bc2, 2026-12-14.
 - Every timeout at position 1 is confirmed by one unmutated `RunMutant` call before it is scored
   (R516). There are 4 such confirms on the ON leg and 5 on the SINGLE leg
   (`docs/superpowers/specs/2026-10-08-r516-hang-confirm-every-timeout-precommitment.md`).
@@ -105,9 +106,9 @@ it exists. The method undercounts a path that runs through a third app. See R634
   [20 000, 50 000) ms. On the ON leg the re-run of line 145's warm timeout is a group call;
   the other four re-run as single calls.
 - The ON leg's group calls are `scored + 2 x warmKills` (one replay and one re-run per warm kill),
-  42 before R582, 46 after it and 48 since PR-51 (see the next item). 8 of them are stopped and
-  answer no session id (`stoppedCallsOn`): the 5 first timeouts, line 145's re-run and the 2 held
-  second hangs. So the distinct grouped session ids are 48 - 8 = 40. The re-runs add about ten
+  42 before R582, 46 after it and 48 since PR-51 (see the next item); the run of 2026-12-14 in the fixed order (R1412)
+  printed 51. 8 of them are stopped and answer no session id (`stoppedCallsOn`): the 5 first timeouts, line 145's
+  re-run and the 2 held second hangs. The re-runs add about ten
   20-25 s stops, which took the gate to about 15 minutes.
 - PR-51 (R1057) holds a timeout while the covering walk looks for a kill, and scores it only if no
   later test fails and reproduces. Two mutants, M0008 (line 43) and M0009 (line 44) in the

@@ -32,7 +32,8 @@ const kill = (
 // object 79341, and these trigger mutants take the object-level fallback, so it runs before the killer.
 export const R254_ARM_ORACLE: readonly ArmOracleRow[] = [
   kill(12, "empty-block", "BandReportSumsBands", 3, SUM0),
-  kill(13, "remove-assignment", "BandReportSumsBands", 1, SUM0),
+  // R1412 (predicted, then confirmed on bc2, 2026-12-14): under the fixed order two tests that cover fewer members run first, 1 -> 3.
+  kill(13, "remove-assignment", "BandReportSumsBands", 3, SUM0),
   { line: 19, operator: "empty-block", verdict: "survived" },
   { line: 20, operator: "remove-assignment", verdict: "survived" },
   kill(20, "shift-integer", "BandReportSumsBands", 3, "band total should be 6, got 7"),

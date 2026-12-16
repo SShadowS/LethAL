@@ -323,7 +323,8 @@ import { refuseRetiredV2Report } from "./v2-retired";
  * unreleased) adds the caveat values `prune-audit-mismatch` and `bc-reach-prune-sampled`, and the cause `prune-unchecked`.
  * PR-739 (still unreleased) adds the caveat value `al-runner-v3-measure-mode`. PR-856 (still unreleased) adds the optional
  * `$.score.survivorsBesideUnrunTests.onlyAloneTests`. R1431 (still unreleased) adds the optional
- * `$.survivors[].coveredByStart` and `$.gaps[].coveringTests[].coveredByStart`.
+ * `$.survivors[].coveredByStart` and `$.gaps[].coveringTests[].coveredByStart`. R1412 (still unreleased) adds the caveat
+ * value `kill-ledger-on`; `kill-ledger-off` stays for older reports.
  */
 export const EXPLAIN_SCHEMA_VERSION = 38;
 

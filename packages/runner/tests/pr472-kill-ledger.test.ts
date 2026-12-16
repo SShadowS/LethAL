@@ -15,9 +15,9 @@ import { servesTestApp, testAppJson } from "./helpers/proven-test-app";
 import { scratchDirs } from "./helpers/scratch";
 
 /**
- * PR-472 (R197, R1174): `--no-kill-ledger`. On the rig of pr327c-rewalk.test.ts: `Z1` kills M0001, so
- * with the ledger on, later mutants try Z1 first (crossing codeunits) and a survivor is re-walked.
- * With the flag on, the order is the no-ledger one (A1, Z1) and nothing is re-walked.
+ * PR-472 and R1412: bcdev's two test orders. The default is the fixed one; `--kill-ledger` asks for R197's
+ * ledger. On the rig of pr327c-rewalk.test.ts: `Z1` kills M0001, so with the ledger later mutants try Z1 first
+ * (crossing codeunits) and a survivor is re-walked. In the fixed order they run A1, Z1 and nothing is re-walked.
  */
 
 const scratch = scratchDirs();
@@ -46,6 +46,17 @@ codeunit 79101 "Zulu Tests"
     procedure Z1() begin end;
 }
 `;
+const ONE_CODEUNIT_AL = `codeunit 79100 "Alpha Tests"
+{
+    Subtype = Test;
+
+    [Test]
+    procedure A1() begin end;
+
+    [Test]
+    procedure B2() begin end;
+}
+`;
 const APP_JSON = JSON.stringify({
   id: "11111111-1111-1111-1111-111111111111",
   name: "Sandbox Orchestrator Fixture",
@@ -63,18 +74,23 @@ const BCDEV: BackendCapabilities = {
 const V3: BackendCapabilities = { ...BCDEV, kind: "al-runner-v3", authoritative: false };
 const selectorIds = { selectorId: 50000, controlId: 50001, tableId: 50002 };
 
-async function makeProject() {
+async function makeProject(testsAl: string = TESTS_AL) {
   const root = scratch("lethal-pr472-");
   const projectDir = join(root, "app");
   const testDir = join(root, "tests");
   await Bun.write(join(projectDir, "SandboxLogic.Codeunit.al"), TARGET_AL);
   await Bun.write(join(projectDir, "app.json"), APP_JSON);
-  await Bun.write(join(testDir, "SandboxTests.Codeunit.al"), TESTS_AL);
+  await Bun.write(join(testDir, "SandboxTests.Codeunit.al"), testsAl);
   await Bun.write(join(testDir, "app.json"), testAppJson());
   return { projectDir, testDir, instrumentedDir: join(root, "instr") };
 }
 
-type Script = (mutant: string, method: string, zRanSince: boolean) => "pass" | "fail";
+type Script = (
+  mutant: string,
+  method: string,
+  zRanSince: boolean,
+  a1RanSince: boolean,
+) => "pass" | "fail";
 
 class StateStub implements ExecutionBackend {
   readonly runnerBuild = async () => ({
@@ -89,6 +105,7 @@ class StateStub implements ExecutionBackend {
   controlVersion = this.testApp.controlVersion;
   private active: string | null = null;
   private zRan = false;
+  private a1Ran = false;
   /** Every mutated run, in order: the call counter the tests read. */
   readonly runs: Array<{ mutant: string; method: string }> = [];
   constructor(
@@ -108,15 +125,17 @@ class StateStub implements ExecutionBackend {
   async activate(id: string | null) {
     this.active = id;
     this.zRan = false;
+    this.a1Ran = false;
   }
   async run(ref: TestMethodRef, opts: RunOpts): Promise<TestVerdict> {
     const active = this.active;
     let outcome: "pass" | "fail" = "pass";
     if (active !== null) {
       this.runs.push({ mutant: active, method: ref.method });
-      outcome = this.script(active, ref.method, this.zRan);
+      outcome = this.script(active, ref.method, this.zRan, this.a1Ran);
     }
     if (ref.method === "Z1") this.zRan = true;
+    if (ref.method === "A1") this.a1Ran = true;
     const baseline = active === null && this.caps.coverage !== "none";
     const attests = this.caps.authoritative && opts.coverage === "none";
     return {
@@ -182,66 +201,87 @@ const NEEDS_Z1: Script = (mutant, method, zRan) =>
       ? "fail"
       : "pass";
 
-describe("PR-472: --no-kill-ledger", () => {
-  test("(a) flag on: the no-ledger order, and no re-walk where the ledger would cross codeunits", async () => {
-    const backend = new StateStub(BCDEV, Z1_ONLY);
-    const { row, store } = await session(backend, { killLedger: false });
-    expect(row("M0002")?.verdict).toBe("survived");
-    // No-ledger order only (A1, Z1): never Z1 first, and no second walk.
-    expect(backend.runsOf("M0002")).toEqual(["A1", "Z1"]);
-    expect(backend.runsOf("M0003")).toEqual(["A1", "Z1"]);
-    expect(row("M0002")?.failureNote ?? "").not.toContain(NOTE);
-    store.close();
+describe("PR-472, R1412: bcdev's fixed test order and --kill-ledger", () => {
+  // Red: set `ledgerOffOn` to `cfg.killLedger === false` (orchestrator.ts): the default row reads [Z1, A1, A1, Z1].
+  test("(a) by default and with --no-kill-ledger: the fixed order, and no re-walk where the ledger would cross codeunits", async () => {
+    for (const extra of [{}, { killLedger: false }]) {
+      const backend = new StateStub(BCDEV, Z1_ONLY);
+      const { row, store } = await session(backend, extra);
+      expect(row("M0002")?.verdict).toBe("survived");
+      // The fixed order only (A1, Z1): never Z1 first, and no second walk.
+      expect(backend.runsOf("M0002")).toEqual(["A1", "Z1"]);
+      expect(backend.runsOf("M0003")).toEqual(["A1", "Z1"]);
+      expect(row("M0002")?.failureNote ?? "").not.toContain(NOTE);
+      store.close();
+    }
   });
 
-  test("(a2) flag on with a stateful carry: the first test in the fixed order kills", async () => {
+  test("(a2) by default, with a stateful carry: the first test in the fixed order kills", async () => {
     const backend = new StateStub(BCDEV, CARRY);
-    const { row, store } = await session(backend, { killLedger: false });
+    const { row, store } = await session(backend);
     expect(row("M0002")?.verdict).toBe("killed");
     expect(row("M0002")?.killingTest).toBe("A1");
     expect(backend.runsOf("M0002")).toEqual(["A1"]);
     store.close();
   });
 
-  test("(b) flag off: today's ledger order and today's re-walk", async () => {
+  test("(b) --kill-ledger: the ledger's order and R1174's re-walk", async () => {
     const backend = new StateStub(BCDEV, Z1_ONLY);
-    const { row, store } = await session(backend);
+    const { row, store } = await session(backend, { killLedger: true });
     expect(row("M0002")?.verdict).toBe("survived");
     expect(backend.runsOf("M0002")).toEqual(["Z1", "A1", "A1", "Z1"]);
     store.close();
     const carry = new StateStub(BCDEV, CARRY);
-    const s2 = await session(carry);
+    const s2 = await session(carry, { killLedger: true });
     expect(s2.row("M0002")?.failureNote).toContain(NOTE);
     expect(carry.runsOf("M0002")).toEqual(["Z1", "A1", "A1"]);
     s2.store.close();
   });
 
-  // Amendment 1: the one verdict move. Red: make the flag a no-op (killLedger ignored) and M0002 turns killed.
-  test("(b2) a kill that rests on state an earlier test codeunit left: killed by default, survived with the flag", async () => {
-    const off = new StateStub(BCDEV, NEEDS_Z1);
-    const d = await session(off);
-    expect(d.row("M0002")?.verdict).toBe("killed");
-    expect(d.row("M0002")?.killingTest).toBe("A1");
-    expect(off.runsOf("M0002")).toEqual(["Z1", "A1"]); // ledger order, killed at once: no re-walk
-    expect(d.row("M0002")?.failureNote ?? "").not.toContain(NOTE);
-    d.store.close();
-    const on = new StateStub(BCDEV, NEEDS_Z1);
-    const f = await session(on, { killLedger: false });
+  // The move in the other direction: what the fixed order does not promise.
+  test("(b2) a kill that rests on the ledger's own order: killed with --kill-ledger, survived by default", async () => {
+    const ledger = new StateStub(BCDEV, NEEDS_Z1);
+    const l = await session(ledger, { killLedger: true });
+    expect(l.row("M0002")?.verdict).toBe("killed");
+    expect(l.row("M0002")?.killingTest).toBe("A1");
+    expect(ledger.runsOf("M0002")).toEqual(["Z1", "A1"]); // ledger order, killed at once: no re-walk
+    expect(l.row("M0002")?.failureNote ?? "").not.toContain(NOTE);
+    l.store.close();
+    const fixed = new StateStub(BCDEV, NEEDS_Z1);
+    const f = await session(fixed);
     expect(f.row("M0002")?.verdict).toBe("survived");
-    expect(on.runsOf("M0002")).toEqual(["A1", "Z1"]); // A1 first, before Z1 ran: passes
+    expect(fixed.runsOf("M0002")).toEqual(["A1", "Z1"]); // A1 first, before Z1 ran: passes
     f.store.close();
   });
 
+  // R1412: B2 fails under a mutant only when A1 of the SAME codeunit ran before it. Red: as (a): M0002 survives by default.
+  test("(b3) a kill that rests on an earlier test of the same codeunit: killed by default, survived with --kill-ledger", async () => {
+    for (const { extra, verdict, runs } of [
+      { extra: {}, verdict: "killed", runs: ["A1", "B2"] },
+      { extra: { killLedger: true }, verdict: "survived", runs: ["B2", "A1"] },
+    ]) {
+      const backend = new StateStub(BCDEV, (_m, method, _z, a1Ran) =>
+        method === "B2" && a1Ran ? "fail" : "pass",
+      );
+      const project = await makeProject(ONE_CODEUNIT_AL);
+      const { row, store } = await session(backend, extra, { project });
+      expect(row("M0001")?.killingTest).toBe("B2");
+      expect(row("M0002")?.verdict).toBe(verdict as "killed" | "survived");
+      expect(backend.runsOf("M0002")).toEqual(runs);
+      store.close();
+    }
+  });
+
   // Red: drop `killLedgerOff` from sessionFingerprint (resume.ts), or the ledgerFlag checks in resolveResume.
-  test("(f) a --resume across the flag is refused by name, both ways, by id and as last; the same mode resumes", async () => {
-    for (const [first, second] of [
-      [undefined, false],
-      [false, undefined],
+  test("(f) a --resume across the two orders is refused by name, both ways, by id and as last; the same order resumes", async () => {
+    for (const [first, second, says] of [
+      [undefined, true, "Drop --kill-ledger"],
+      [true, undefined, "Pass --kill-ledger"],
     ] as const) {
       const store = new ResultsStore(":memory:");
       const project = await makeProject();
-      const extraOf = (k: false | undefined, resume?: number | "last") => ({
-        ...(k === false ? { killLedger: false as const } : {}),
+      const extraOf = (k: true | undefined, resume?: number | "last") => ({
+        ...(k !== undefined ? { killLedger: k } : {}),
         ...(resume !== undefined ? { resume } : {}),
       });
       await session(new StateStub(BCDEV, Z1_ONLY), extraOf(first), { store, project, tag: "-1" });
@@ -249,7 +289,7 @@ describe("PR-472: --no-kill-ledger", () => {
       const byId = new StateStub(BCDEV, Z1_ONLY);
       await expect(
         session(byId, extraOf(second, 1), { store, project, tag: "-2" }),
-      ).rejects.toThrow(/kill-ledger-resume-refused/);
+      ).rejects.toThrow(new RegExp(`kill-ledger-resume-refused.*${says}`));
       expect(byId.runs.length).toBe(0);
       await expect(
         session(new StateStub(BCDEV, Z1_ONLY), extraOf(second, "last"), {
@@ -268,18 +308,41 @@ describe("PR-472: --no-kill-ledger", () => {
     }
   });
 
+  // Every default run before R1412 has the other order. Where another reason refuses it too, that reason is named: "Pass
+  // --kill-ledger" would only lead to it. Red: drop `siteChecks()` before the KillLedgerResumeError in `lend`.
+  test("(f2) a run of the other order that no flag can resume is refused for its real reason", async () => {
+    for (const [change, says] of [
+      ["identity_scheme = 1", "R325"],
+      ["carry_hidden = NULL", "R442"],
+    ] as const) {
+      const store = new ResultsStore(":memory:");
+      const project = await makeProject();
+      await session(new StateStub(BCDEV, Z1_ONLY), { killLedger: true }, { store, project });
+      store.db.run(`UPDATE runs SET finished_at = NULL, ${change} WHERE id = 1`);
+      const error = await session(
+        new StateStub(BCDEV, Z1_ONLY),
+        { resume: 1 },
+        { store, project, tag: "-2" },
+      ).catch((e: unknown) => e);
+      expect(String(error)).toContain(says);
+      expect(String(error)).not.toContain("--kill-ledger");
+      store.close();
+    }
+  });
+
   // Red: drop the NO_KILL_LEDGER_BUILD_TAG comparison in backendBuildRefusal (store.ts).
-  test("(h) history: --skip-known-survivors lends within one kill-ledger mode, never across, either way", async () => {
+  test("(h) history: --skip-known-survivors lends within one test order, never across, either way", async () => {
     const cases = [
       { first: undefined, second: undefined, lent: true },
-      { first: false, second: false, lent: true },
-      { first: false, second: undefined, lent: false },
-      { first: undefined, second: false, lent: false },
+      { first: false, second: undefined, lent: true },
+      { first: true, second: true, lent: true },
+      { first: true, second: undefined, lent: false },
+      { first: undefined, second: true, lent: false },
     ] as const;
     for (const c of cases) {
       const store = new ResultsStore(":memory:");
       const project = await makeProject();
-      const extraOf = (k: false | undefined) => (k === false ? { killLedger: false as const } : {});
+      const extraOf = (k: boolean | undefined) => (k !== undefined ? { killLedger: k } : {});
       const one = await session(new StateStub(BCDEV, Z1_ONLY), extraOf(c.first), {
         store,
         project,
@@ -298,65 +361,83 @@ describe("PR-472: --no-kill-ledger", () => {
     }
   });
 
-  test("(i) a default run stores a NULL runner_build; a --no-kill-ledger run stores the tag", async () => {
-    const d = await session(new StateStub(BCDEV, Z1_ONLY));
-    expect(d.store.db.query("SELECT runner_build AS b FROM runs").get()).toEqual({ b: null });
-    d.store.close();
-    const f = await session(new StateStub(BCDEV, Z1_ONLY), { killLedger: false });
-    expect(f.store.db.query("SELECT runner_build AS b FROM runs").get()).toEqual({
-      b: "no-kill-ledger",
-    });
-    f.store.close();
+  // A default run before R1412 ran with the ledger and stored NULL, so the stored values keep their meaning.
+  test("(i) a default run stores the no-kill-ledger tag; a --kill-ledger run stores a NULL runner_build", async () => {
+    for (const { extra, b } of [
+      { extra: {}, b: "no-kill-ledger" },
+      { extra: { killLedger: true }, b: null },
+    ]) {
+      const { store } = await session(new StateStub(BCDEV, Z1_ONLY), extra);
+      expect(store.db.query("SELECT runner_build AS b FROM runs").get()).toEqual({ b });
+      store.close();
+    }
   });
 
-  test("(c) flag on with a non-bcdev backend is refused by name, before any run", async () => {
-    const backend = new StateStub(V3, Z1_ONLY);
-    const store = new ResultsStore(":memory:");
-    let err: unknown;
-    try {
-      await runSession({
-        backend,
-        store,
-        ...(await makeProject()),
-        selectorIds,
-        killLedger: false,
-      });
-    } catch (e) {
-      err = e;
+  test("(c) either flag with a non-bcdev backend is refused by name, before any run", async () => {
+    for (const { killLedger, flag } of [
+      { killLedger: false, flag: ": --no-kill-ledger is" },
+      { killLedger: true, flag: ": --kill-ledger is" },
+    ]) {
+      const backend = new StateStub(V3, Z1_ONLY);
+      const store = new ResultsStore(":memory:");
+      let err: unknown;
+      try {
+        await runSession({ backend, store, ...(await makeProject()), selectorIds, killLedger });
+      } catch (e) {
+        err = e;
+      }
+      expect(err).toBeInstanceOf(KillLedgerFlagBackendError);
+      expect((err as Error).message).toContain(flag);
+      expect((err as Error).message).toContain("al-runner-v3");
+      expect(backend.runs.length).toBe(0);
+      store.close();
     }
-    expect(err).toBeInstanceOf(KillLedgerFlagBackendError);
-    expect((err as Error).message).toContain("--no-kill-ledger");
-    expect((err as Error).message).toContain("al-runner-v3");
-    expect(backend.runs.length).toBe(0);
+  });
+
+  // Red: make `ledgerOffOn` ignore the backend kind (orchestrator.ts): M0002 reads [A1, Z1].
+  test("(c2) al-runner-v3 keeps the ledger's order by default", async () => {
+    const backend = new StateStub(V3, Z1_ONLY);
+    const { store } = await session(backend);
+    expect(backend.runsOf("M0002")).toEqual(["Z1", "A1"]);
     store.close();
   });
 
-  test("(d) the kill-ledger-off caveat is in the report iff the flag is on", async () => {
-    const on = await session(new StateStub(BCDEV, Z1_ONLY), { killLedger: false });
-    expect(on.report.validity.caveats).toContain("kill-ledger-off");
-    on.store.close();
-    const off = await session(new StateStub(BCDEV, Z1_ONLY));
-    expect(off.report.validity.caveats).not.toContain("kill-ledger-off");
-    off.store.close();
+  test("(d) the kill-ledger-on caveat is in the report iff --kill-ledger is on; the default raises neither", async () => {
+    for (const { extra, want } of [
+      { extra: {}, want: [] },
+      { extra: { killLedger: false }, want: [] },
+      { extra: { killLedger: true }, want: ["kill-ledger-on"] },
+    ]) {
+      const { report, store } = await session(new StateStub(BCDEV, Z1_ONLY), extra);
+      expect(
+        report.validity.caveats.filter((c) => c.startsWith("kill-ledger")).map(String),
+      ).toEqual(want);
+      store.close();
+    }
   });
 
-  test("(e) the CLI flag sets killLedger: false; absent leaves it out", () => {
+  test("(e) each CLI flag sets killLedger; absent leaves it out; both are refused", () => {
     const base = ["run", "--project", "P", "--tests", "T", "--backend", "bcdev"];
-    const on = parseCliConfig([...base, "--no-kill-ledger"]);
-    expect(on.mode === "run" ? on.killLedger : "wrong mode").toBe(false);
-    const off = parseCliConfig(base);
-    expect(off.mode === "run" ? "killLedger" in off : "wrong mode").toBe(false);
+    const off = parseCliConfig([...base, "--no-kill-ledger"]);
+    expect(off.mode === "run" ? off.killLedger : "wrong mode").toBe(false);
+    const on = parseCliConfig([...base, "--kill-ledger"]);
+    expect(on.mode === "run" ? on.killLedger : "wrong mode").toBe(true);
+    const absent = parseCliConfig(base);
+    expect(absent.mode === "run" ? "killLedger" in absent : "wrong mode").toBe(false);
+    expect(() => parseCliConfig([...base, "--kill-ledger", "--no-kill-ledger"])).toThrow(
+      "mutually exclusive",
+    );
   });
 
-  // Red: delete `...(parsed.killLedger === false ? { killLedger: false as const } : {})` in runFromCliWithAccept (cli.ts).
-  test("(g) runFromCliWithAccept hands killLedger: false to the session only when the flag is on", async () => {
+  // Red: delete the `parsed.killLedger` line in runFromCliWithAccept (cli.ts).
+  test("(g) runFromCliWithAccept hands killLedger to the session only when a flag is on", async () => {
     const root = scratch("lethal-pr472-cli-");
     const projectDir = join(root, "app");
     const testDir = join(root, "tests");
     await Bun.write(join(projectDir, "app.json"), APP_JSON);
     await Bun.write(join(testDir, "app.json"), "{}");
     await Bun.write(join(root, "lethal.config.json"), "{}");
-    const seen = async (killLedger: false | undefined) => {
+    const seen = async (killLedger: boolean | undefined) => {
       let got: Parameters<typeof runSession>[0] | undefined;
       // A canned report, not a throw: a failed run keeps its scratch folder (R358).
       const canned = { validity: { caveats: [] }, buildSymbols: [], mutants: [] } as never;
@@ -373,7 +454,7 @@ describe("PR-472: --no-kill-ledger", () => {
           workers: 1,
           keepEnv: false,
           allowExpiringEnv: false,
-          ...(killLedger === false ? { killLedger } : {}),
+          ...(killLedger !== undefined ? { killLedger } : {}),
         },
         {
           validateSelectorIdsForProject: async () => {},
@@ -386,8 +467,7 @@ describe("PR-472: --no-kill-ledger", () => {
       );
       return got;
     };
-    const on = await seen(false);
-    expect(on?.killLedger).toBe(false);
+    for (const v of [true, false]) expect((await seen(v))?.killLedger).toBe(v);
     const off = await seen(undefined);
     expect(off !== undefined && "killLedger" in off).toBe(false);
   });

@@ -31,7 +31,7 @@ A refusal, an error, a timeout, a missing row, a pair that failed, was cut or ne
 **Rule 3. Leaving step 2 out never ends in a verdict.** A step 2 that was left out costs at most live requests. No verdict, error or killing test may come from its absence.
 - A `survived` needs an answer from every covering codeunit. The existing check that every covering test was attempted (R198) turns a gap into an error, never into a pass.
 - **One place needs code to keep this rule.** Today a codeunit that breaks the daemon, or runs past the deadline, first costs a dropped prefetch and only then a live request. With step 2 left out the live request would be the first try. A deadline would then end the walk as `error`,
-  and two request errors would stop the session, although step 1 holds a confirmed kill. So: **the first failed live request for a left-out codeunit (deadline or request error) is dropped with a warning and sent once more.** That gives exactly today's number of tries. It sits in the backend, not in the scorer. It is counted.
+  and two request errors would stop the session, although step 1 holds a confirmed kill. So: **the first failed live request for a left-out codeunit (deadline, request error, or an echo that did not run) is dropped with a warning and sent once more. A lost echo gets a second extra try.** That gives today's number of tries. Measured on a fake runner: today two failures of either kind are absorbed and the third counts. For a request error these are the prefetch and the session's own retry of a live call; for a lost echo the prefetch and its re-send, and the session retries none. It sits in the backend, not in the scorer. It is counted.
   In the full run no live request failed in this way and no prefetch was dropped.
 
 ## 3. Where the time goes, and what it is worth
@@ -63,7 +63,7 @@ Figures from the stored full run. lethal-bugs' own script and mine agree on all 
 **Is there an area where it is slower?** By seconds. 2 of 29 folders lose, 14 s together; 8 of 64 objects lose, 26 s together. No folder has under half of its kills in step 1; one object has, and it still gains 29 s.
 
 ## 5. The change
-- **The order.** The orchestrator module gives the prefetch each mutant's tests in `orderCoveringTests`' order with an EMPTY kill count. The real counts are not final when the request goes out.
+- **The order.** The orchestrator module gives the prefetch each mutant's tests in `orderCoveringTests`' order with an EMPTY kill count. The real counts are not final when the request goes out. It is a second list beside `refs`, which keeps today's order: the kill pairs take the first failing test of `refs`, so a new order there would choose other pairs.
 - **Step 1 is picked from that order,** by the first appearance of each codeunit, and only then are the groups built. `prefetchGroups` sorts codeunits by id. Splitting after it would pick the right two for only 12 % of the split mutants, and most of the gain would be gone without a sign.
 - **Whole codeunits only,** counted over the codeunits that a prefetch can hold (`serveRefs`). One-shot codeunits take no place. **A mutant with any codeunit that runs one test per entry goes whole** (`perTest`: `--isolate-tests`, isolation `method`, and what isolation `auto` chose).
 - **Kill pairs.** The store's key names the mutant and not the codeunit, so a mutant has room for one pair.
@@ -73,6 +73,8 @@ Figures from the stored full run. lethal-bugs' own script and mine agree on all 
 - **The batch refusal (R912).** Two steps start only after a whole prefetch had an entry that ran (`prefetchBatch.ran`). Before that everything goes whole. Otherwise a first step 1 that one refusal stops could read as "the whole batch is refused" and stop the session.
   **With several lanes, up to one pack per lane can go whole for this reason,** and which ones can differ from run to run. These mutants are counted and named in the log.
 - **Re-sends.** One `resent` set for the whole call, so a mutant is sent again at most once, as today; after that it goes live, as today. The two steps of one mutant never share a request.
+  - **The cost:** a hang in step 1 uses up the re-send of every mutant behind it in that request. If step 2 then meets another hang, those mutants' remaining codeunits go live, one per request. Two hangs in one prefetch call cost the same today (measured with a fake runner, PR-907). No verdict depends on it.
+  - A set per step would save some of these live calls but allow one more daemon restart per call. In the full run all live requests after such hangs cost at most about half a minute of wall time (R1454), so there is little to gain.
 - **Packing.** Step 2 is cut by `packCut` like step 1, so no block changes another's `runSelectedOnly` flag.
 - **Costs.** `prefetchMutants` returns which step 2 were left out, and `chargePrefetch` charges those mutants for step 1 only. The live calls of a mutant with a prefetch share must stay in `costMs`; today they are set to 0 as rare.
 - **The switch, opt-in:** `LETHAL_V3_PREFETCH_STEPS`. Anything but these is refused by name:
@@ -148,10 +150,14 @@ Test numbers are those of section 8. "Checked in the code" means read, not run.
 3. compares the request log: which entries went, in which request, and the live calls;
 4. runs with the switch unset and with `2`, and compares verdict, cause, killing test, kill position, note, stored rows, and the order that the next mutant of the procedure sees.
 
-The first step of the build is to run every case with the switch unset: "as today" below is read from the code, not measured. The full sequences, written by lethal-bugs and not by the builder, are in `/coord/handoff/PR-906/test-list.md` ("case" below).
+"As today" was read from the code; lethal-bugs then measured its nine cases with the switch unset on a fake runner (PR-907), and every verdict and killing test was as written. `packages/runner/tests/r1453-two-steps.test.ts` then measured the others, with the forced timing between two lanes (test 15) and the recheck's input for a withheld kill (test 6). Four points are not measured, and each has its place:
+- a deadline (test 10): a backend test in `al-runner-v3-entries.test.ts`;
+- a walk that returns to an earlier codeunit (test 4): a backend test in `al-runner-v3-lanes.test.ts`, because the rig has no unequal member counts;
+- one-shot codeunits (test 8): a unit test of the function that picks step 1;
+- the costs (test 12): a unit test of `chargePrefetch`, and `costMs` in the rig's events. The full sequences, written by lethal-bugs and not by the builder, are in `/coord/handoff/PR-906/test-list.md` ("case" below).
 
 1. The kill is in the second of 4 codeunits and the pair confirms: codeunits 3 and 4 are not sent; same verdict and killing test. Red: always send step 2.
-2. The same with each of: refusal, error, timeout, `notRun`, missing row, pair not reproduced, unmutated test fails, pair cut, request error. Step 2 is sent every time, and a kill in step 2 counts. Red: drop each condition alone.
+2. The same with each of: refusal, error, timeout, `notRun`, missing row, pair not reproduced, unmutated test fails, pair cut, request error. Step 2 is sent every time, and the verdict is today's. **A kill in step 2 does not always count:** a plain error, a missing row and a stale-record failure end the walk as `error`, unless the kill counts put the killing codeunit first (measured). Red: drop each condition alone.
 3. **The blocker of draft 1** (case 1). Step 1's kill does not reproduce, and a second pair would: the result is today's `error`, and exactly one pair was sent for that mutant. Again with a second failing codeunit in step 2. Red: give the second pair batch every mutant of step 2.
 4. **Rule 3.** Step 2 is left out and the kill counts start the walk at codeunit 3: one live call, same verdict and killing test as with the switch unset. Again for a walk that returns to an earlier codeunit without any kill count. Red: read a missing answer as a pass.
 5. Step 1 hangs at a test that is not its codeunit's first; step 2 fails or survives: today's class. PR-51's table with the split as one more dimension. Red: clear `timedOutMutants` between the steps.
@@ -159,20 +165,20 @@ The first step of the build is to run every case with the switch unset: "as toda
 7. The first prefetch goes whole; a step 1 that is refused throughout never stops a session that runs on today. A mutant re-sent in step 1 and cut in step 2 goes live. Red: drop the `ran` condition.
 8. The order by id differs from the walk's order (case 9): step 1 holds the walk's first two. 3 codeunits, per-test codeunits (case 8) and one-shot codeunits: today's requests. Red: split after `prefetchGroups`.
 9. Switch unset and `count`: requests equal to today's, byte for byte; `count` gives the number that `2` leaves out, and the higher number when step 1's kill is not confirmed. The share's limit warns at 5 %. Red: let `count` change the order.
-10. **Rule 3's extra try.** A left-out codeunit meets a deadline, then answers; a request error, then answers; two request errors: each ends as today. Red: remove the extra try.
+10. **Rule 3's extra try.** A left-out codeunit meets a deadline, then answers; a request error, then answers; an echo that did not run, once and twice, then answers; three request errors; three lost echoes: each ends as today. Red: remove the extra try.
     - **The extra try itself hangs:** its timeout counts once toward the cap of three hangs, and as the third it ends the walk as today. Red: count the hang twice.
-    - **The session's budget is spent or a stop signal has come** when the first try fails: no extra try is sent, and the mutant stays unrecorded, as today. Red: send the extra try after a stop.
-11. A stop between the steps writes none of the pack's unscored mutants, and a resume runs them whole. Both steps end before `proveBatchEnd`. The same with the memory guard refusing the request of step 2 (case 6).
+    - **A stop signal or the memory guard has come** when the first try fails (a time budget cannot, because two steps are off under one): no extra try is sent, and the mutant stays unrecorded, as today. Red: send the extra try after a stop.
+11. A stop between the steps writes none of the pack's unscored mutants, and a resume runs them whole. At least one mutant must be saved before the stop, or `--resume` refuses by design (R52). Both steps end before `proveBatchEnd`. The same with the memory guard refusing the request of step 2 (case 6).
 12. Costs: a pack's charges add up to its wall time; a mutant without step 2 is charged for step 1; its live calls are in `costMs`.
 13. **A terminal error in step 1** (case 3): a `fail` whose text holds the refusal marker. Step 2 is sent. The verdict is today's, also when the kill counts start the walk in step 2. Red: decide by the raw status.
     - **The same with a failing codeunit in step 2,** and again with the stale-record text that `staleBufferGuard` catches: nothing throws, one batched pair for that mutant, today's verdict. Red: pick the second batch by rule 1's test.
-14. **A refused tail** (case 5): the only killing test of step 1 runs alone, after a refused test, and has no row in the prefetch: killed by it, with its note. Again with a second codeunit of that kind in step 1. Red: put the tail tests off until after step 2.
+14. **A refused tail** (case 5): the only killing test of step 1 runs alone, after a refused test, and has no row in the prefetch: killed by it, with its note (in `killingTestFailure`, not in `failureNote`). Again with a second codeunit of that kind in step 1. Red: put the tail tests off until after step 2.
 15. **Two lanes** (case 7): another lane starts its prefetch between the steps; a kill enters the kill counts when its mutant is scored, not when its pair is read. Red: keep the steps' state on the backend; send step 2 through a second `prefetchMutants` call.
 16. **Hangs in three codeunits over both steps** (cases 2c and 2d): the cap ends the walk where it does today. Red: count per step.
 
 If only some can be built first: 3, 5, 13, 6 and 15; each catches a wrong verdict, a wrong killing test or a stopped session in a build that looks right. 8 is cheap and protects the saving.
 
-**A session of its own in the v3 gate,** with its figures written before the first run. **Two workers** with small packs, as WRE-O1 and WRE-O2 have, because one worker does not pack, and two filler packs at the front. The switch unset and `2`, on the same build:
+**A session of its own in the v3 gate,** with its figures written before the first run. **Two workers** with small packs, as WRE-O1 and WRE-O2 have, because one worker does not pack, and two filler packs at the front. Echoes count toward the pack size: 7 mutants with 4 codeunits each take 35 places, so packs of 64 hold only one such procedure. The switch unset and `2`, on the same build:
 - killed in step 1; killed only in step 2; a survivor;
 - a refusal that only the mutant causes, in step 1, then a kill in step 2;
 - two mutants of one procedure where the kill counts point at step 2 (exactly 1 live codeunit);
