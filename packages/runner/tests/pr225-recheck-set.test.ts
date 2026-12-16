@@ -56,6 +56,7 @@ const MAIN: RecheckIdentity = {
   binarySha256: "bin1",
   sourceSha256: "src1",
   dependencySourceSha256: "dep1",
+  inputsSha256: "in1",
 };
 
 // Main baseline: codeunit K (the candidate's) has K1, K2, K3; codeunit P (passing-only covering tests) has P1, P2.

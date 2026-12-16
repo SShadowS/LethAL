@@ -140,6 +140,8 @@ const CLASSIFIED: Readonly<Record<string, Readonly<Record<string, string>>>> = {
     'if (backendArg !== "al-runner-v3")': "v3",
     'instrumentedDir: join(scratchDir, "al-runner-v3"),': "path-name",
     'if (parsed.backendKind === "al-runner-v3") {': "v3",
+    // R1435: a resume that ended before its run row removes its progress file on v3 only, whose next resume would refuse it
+    'parsed.backendKind === "al-runner-v3" &&': "v3",
     // PR-212: the dry run's company-writes line is for BC backends only
     'if (parsed.backendKind !== "al-runner-v3") {': "v3",
     // R1018: the al-runner binary is pinned once per run, on v3 only
