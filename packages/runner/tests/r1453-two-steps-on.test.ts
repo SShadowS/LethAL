@@ -207,6 +207,14 @@ const A_ANSWERS: readonly (readonly [
     TERMINAL,
     TERMINAL,
   ],
+  [
+    "a stale-record failure whose repeat fails plainly",
+    (run) => [
+      run === 1 ? fail("A1", `The record ${V3_STALE_BUFFER_TEXT}. Close the page.`) : fail("A1"),
+    ],
+    TERMINAL,
+    TERMINAL,
+  ],
   ["a hang", () => [hang("A1")], "2 killed C1", "2 timeout-killed A1"],
   [
     "a kill whose repeat hangs",
@@ -351,6 +359,22 @@ describe("R1453: hangs over both steps (tests 5 and 16)", () => {
         { end: "sent", rows },
         { cus: [{ ...CU_A, tests: ["A1", "A2"] }, CU_B, CU_C, CU_D] },
       );
+    });
+});
+
+describe("R1453: a test behind a hang (test 5)", () => {
+  for (const [name, a2, rows] of [
+    ["passes", pass("A2"), ["2 timeout-killed A1"]],
+    ["fails", fail("A2"), ["2 killed A2"]],
+  ] as const)
+    test(`A hangs at its first test, and the second one ${name} alone, with no request more than today`, async () => {
+      const { off } = await both(
+        // the whole codeunit stops at A1; every later run of A is one test alone, and takes its own row
+        two((l, run) => (l === "A" ? (run === 1 ? [hang("A1")] : [hang("A1"), a2]) : undefined)),
+        { end: "sent", rows },
+        { cus: [{ ...CU_A, tests: ["A1", "A2"] }, CU_B, CU_C, CU_D] },
+      );
+      expect(partsOf(off, M, "alone").length).toBeGreaterThan(0); // or the case does not reach the record
     });
 });
 
@@ -527,16 +551,25 @@ describe("R1453: another lane's prefetch runs between the steps (test 15)", () =
 
 describe("R1453: a stop between the steps (test 11)", () => {
   const G = 2 ** 30;
-  for (const by of ["a stop signal", "the memory guard"])
-    test(`${by}: the pack leaves no row, no step 2 is sent or counted, and a resume runs it whole`, async () => {
+  // With every kill of the pack confirmed there is no step 2 to send, so only the count can be wrong.
+  for (const [by, kills] of [
+    ["a stop signal", "one"],
+    ["a stop signal", "every"],
+    ["the memory guard", "one"],
+  ] as const)
+    test(`${by}, ${kills} mutant of the pack killed by A: no row, no step 2 is sent or counted, and a resume runs it whole`, async () => {
       let stop: (() => void) | undefined;
       let full = false;
       let sentAtStop = 0;
       const held: { rig?: SessionRig } = {};
       // P7#1 is a survivor: the first one whose rows a careless build would save from step 1 alone.
-      const script: Script = (n, l) => (n === 2 && l === "A" ? [fail("A1")] : undefined);
+      const mutant: SessionRigOpts["mutant"] = (m, cu) =>
+        letter(cu) === "A" && (kills === "one" ? m === M : /^P[789]#/.test(m))
+          ? [fail("A1")]
+          : undefined;
       const rig = await v3SessionRig(
-        optsOf(script, {
+        optsOf(() => undefined, {
+          mutant,
           config: { prefetchSteps: 2, memoryHeadroomGb: 4 },
           seams: {
             memoryWaitPolls: 0,
@@ -574,10 +607,11 @@ describe("R1453: a stop between the steps (test 11)", () => {
       expect(r.timeBudget?.unscheduledCount).toBe(21);
       expect(casePack(rig).filter((e) => e !== undefined)).toEqual([]);
 
-      const again = await v3SessionRig({ ...optsOf(script, {}), from: rig });
+      const again = await v3SessionRig({ ...optsOf(() => undefined, { mutant }), from: rig });
       const resumed = await again.run({ resume: "last" });
       expect(resumed.mutants).toHaveLength(63);
-      expect(dead(resumed, again)).toEqual([`${M} killed A1`]);
+      expect(dead(resumed, again)).toHaveLength(kills === "one" ? 1 : 21);
+      expect(dead(resumed, again)).toContain(`${M} killed A1`);
       expect(partsOf(again, M, "prefetch")).toEqual(["ABCD"]);
     });
 });
