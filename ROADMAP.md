@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**55 of 1417 records have work left (`tracked: PR-NNN` names the coord task).**
+**54 of 1417 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -1464,7 +1464,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1447** · al-runner v3: at the end of a full DO run most lanes wait for one or two large blocks that happen to come last: 2 to 12 minutes of wall time in five finished runs, 6.8 on average; costliest-first in the last window, with small packs there, would nearly end it, in a simulation · [R1447.md](docs/roadmap/R1447.md) · tracked: PR-901
 - **R1448** · A gate server whose target was left uninstalled by a refused upgrade can be recovered without a restart: publish a higher version, uninstall it with its data, unpublish, publish the old one (measured on two scratch apps, not on the fixtures) · [R1448.md](docs/roadmap/R1448.md) · done (47f635555)
 - **R1453** · al-runner v3: send a mutant's first two covering test codeunits, and the rest only if they did not kill it: on a full DO run 28,192 of 93,900 test-codeunit runs came after the kill; estimated gain 23 to 27 minutes, not built · [R1453.md](docs/roadmap/R1453.md) · tracked: PR-906
-- **R1454** · Tests: nothing ran a whole session on the real al-runner v3 backend, so faults between the walk and the backend showed only in a live gate; a rig now does, and today's behaviour is measured for nine sequences · [R1454.md](docs/roadmap/R1454.md) · tracked: PR-907
+- **R1454** · Tests: nothing ran a whole session on the real al-runner v3 backend, so faults between the walk and the backend showed only in a live gate; a rig now does, and today's behaviour is measured for nine sequences · [R1454.md](docs/roadmap/R1454.md) · done (26c83e0b6)
 
 ---
 
