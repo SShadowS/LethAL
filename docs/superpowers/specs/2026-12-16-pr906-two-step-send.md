@@ -28,7 +28,12 @@ A refusal, an error, a timeout, a missing row, a pair that failed, was cut or ne
 
 **Rule 2. The scorer is not changed.** It gets the rows of both steps and walks the full covering list in today's order, kill counts included. Where it finds no stored answer it sends a live request, as today (`runRow`, `liveCall`).
 
-**Rule 3. Leaving step 2 out never ends in a verdict.** A step 2 that was left out costs at most live requests. No verdict, error or killing test may come from its absence.
+**Rule 3. Leaving step 2 out never ends in a verdict.** A step 2 that was left out costs at most live requests. No verdict, error or killing test may come from its absence, **with one named exception: the check of a kill in a left-out codeunit** (the orchestrator's ruling, 2026-12-16).
+- **The exception.** Today's batch checks the first failing test in id order, over all codeunits. With step 2 left out it can only check one of step 1. So a check that was in the batch can now be live, and the other way round. A deadline in a live check counts at once; in the batch it only drops the batch, and a live check follows. Both directions exist:
+  - `error` with two steps, `killed` today: measured on the fake runner.
+  - `killed` with two steps, `error` today: read in the code, not run.
+- **It is never a wrong kill, and it gets no extra try.** Today's number of tries depends on which tests of step 2 would have failed, and that is not known when step 2 is left out. More tries than today would be new behaviour that nobody has measured.
+- **It is counted** in the end line, apart from the other failed live requests. Expected: 0. Above 0 the run names the mutants. In the A/B such a difference is a BLOCK until it is explained. Before a default is considered, the orchestrator looks at this again with the counts of the full runs.
 - A `survived` needs an answer from every covering codeunit. The existing check that every covering test was attempted (R198) turns a gap into an error, never into a pass.
 - **One place needs code to keep this rule.** Today a codeunit that breaks the daemon, or runs past the deadline, first costs a dropped prefetch and only then a live request. With step 2 left out the live request would be the first try. A deadline would then end the walk as `error`,
   and two request errors would stop the session, although step 1 holds a confirmed kill. So: **the first failed live request for a left-out codeunit (deadline, request error, or an echo that did not run) is dropped with a warning and sent once more. A lost echo gets a second extra try.** That gives today's number of tries. Measured on a fake runner: today two failures of either kind are absorbed and the third counts. For a request error these are the prefetch and the session's own retry of a live call; for a lost echo the prefetch and its re-send, and the session retries none. It sits in the backend, not in the scorer. It is counted.
@@ -76,7 +81,8 @@ Figures from the stored full run. lethal-bugs' own script and mine agree on all 
   - **The cost:** a hang in step 1 uses up the re-send of every mutant behind it in that request. If step 2 then meets another hang, those mutants' remaining codeunits go live, one per request. Two hangs in one prefetch call cost the same today (measured with a fake runner, PR-907). No verdict depends on it.
   - A set per step would save some of these live calls but allow one more daemon restart per call. In the full run all live requests after such hangs cost at most about half a minute of wall time (R1454), so there is little to gain.
 - **Packing.** Step 2 is cut by `packCut` like step 1, so no block changes another's `runSelectedOnly` flag.
-- **Costs.** `prefetchMutants` returns which step 2 were left out, and `chargePrefetch` charges those mutants for step 1 only. The live calls of a mutant with a prefetch share must stay in `costMs`; today they are set to 0 as rare.
+- **The A/B's record:** `LETHAL_V3_PREFETCH_STEPS_OUT=<file>` writes one record per mutant that two steps could split: whole, sent or left out, its live codeunits, extra tries and failed kill checks. The 2 % bar and the list of unconfirmed kills (section 7) are read from it. Like `count` it is a measuring tool and not in the help.
+- **Costs.** The backend says which step 2 were left out (`leftOutOf`), and `chargePrefetch` charges those mutants for step 1 only. The live calls of a mutant with a prefetch share must stay in `costMs`; today they are set to 0 as rare.
 - **The switch, opt-in:** `LETHAL_V3_PREFETCH_STEPS`. Anything but these is refused by name:
   - Unset: today's requests, byte for byte.
   - `2`: two steps.
@@ -85,7 +91,7 @@ Figures from the stored full run. lethal-bugs' own script and mine agree on all 
 - **4 and 2 are constants** with this measurement beside them.
 - **Off, said once by name:** under a time budget, the recheck's own included; without packing, and so also with one worker, where requests are not packed.
 
-**The end line prints:** mutants split; mutants that went whole because no prefetch had come back yet; step 2 left out; entries left out; **live codeunits that step 2 would have held, with their share of the entries left out**; failed live requests sent again. Mutants that were never scored, because the run was stopped, are not counted.**Limit: the share may be at most 5 %.** Expected 1.8 to 3.3 % in a full run. Above 5 % the run warns by name, because then the saving goes away in silence. The warning says what it means for the user: "The verdicts are right and you need to do nothing. Part of the time that two steps should save was lost." The share can rise without a fault: after a kill that is not confirmed, the walk drops the mutant's other stored rows and asks for them live.
+**The end line prints:** mutants split; mutants that went whole because no prefetch had come back yet; step 2 left out; entries left out; **live codeunits that step 2 would have held, with their share of the entries left out**; failed live requests sent again; failed kill checks in a left-out codeunit. Mutants that were never scored, because the run was stopped, are not counted.**Limit: the share may be at most 5 %.** Expected 1.8 to 3.3 % in a full run. Above 5 % the run warns by name, because then the saving goes away in silence. The warning says what it means for the user: "The verdicts are right and you need to do nothing. Part of the time that two steps should save was lost." The share can rise without a fault: after a kill that is not confirmed, the walk drops the mutant's other stored rows and asks for them live.
 
 ## 6. Each attack, and what shuts it out
 Test numbers are those of section 8. "Checked in the code" means read, not run.
@@ -113,6 +119,7 @@ Test numbers are those of section 8. "Checked in the code" means read, not run.
 1. **The refusal cap (PR-545) can move a killing test.** It needs nine refusals that close the daemon in live requests of one mutant, and then a left-out codeunit that would have killed. The verdict stays `killed`. Count in the full run for split mutants: 0 at the cap.
 2. **Fewer refusals are met.** A codeunit that today is refused after the kill is no longer run. The report may name fewer refusals, and a session stop by name may not come.
 3. **`runSelectedOnly` and the echo drop are decided per request.** Other requests mean other decisions. No verdict was found that depends on them. The known limit is R1455: a row that is missing on the repeat.
+4. **The check of a kill in a left-out codeunit** can meet its deadline where today's would not, or the other way round. See rule 3.
 
 ## 7. The pre-commitment for the A/B
 **The bar,** per mutant on the full site key (file, line, operator, start, end): the verdict, the killing test, the cause and the set of rechecked mutants are equal, **without exception. Any difference in them is a BLOCK.**
@@ -185,7 +192,7 @@ Measured on a fake runner by lethal-bugs, 750 random sessions a mode, 47,250 mut
 9. Switch unset and `count`: requests equal to today's, byte for byte; `count` gives the number that `2` leaves out, and the higher number when step 1's kill is not confirmed. The share's limit warns at 5 %. Red: let `count` change the order.
 10. **Rule 3's extra try.** A left-out codeunit meets a deadline, then answers; a request error, then answers; an echo that did not run, once and twice, then answers; three request errors; three lost echoes: each ends as today. Red: remove the extra try.
     - **The extra try itself hangs:** its timeout counts once toward the cap of three hangs, and as the third it ends the walk as today. Red: count the hang twice.
-    - **A stop signal or the memory guard has come** when the first try fails (a time budget cannot, because two steps are off under one): no extra try is sent, and the mutant stays unrecorded, as today. Red: send the extra try after a stop.
+    - **A stop signal or the memory guard has come** when the first try fails (a time budget cannot, because two steps are off under one): no extra try is sent. The rest is as today, measured: after a signal the mutant stays unrecorded; the memory guard starts no new prefetch but lets the mutant in hand finish, so the session's own retry answers and the mutant is recorded. Red: send the extra try after a stop.
 11. A stop between the steps writes none of the pack's unscored mutants, and a resume runs them whole. At least one mutant must be saved before the stop, or `--resume` refuses by design (R52). Both steps end before `proveBatchEnd`. The same with the memory guard refusing the request of step 2 (case 6).
 12. Costs: a pack's charges add up to its wall time; a mutant without step 2 is charged for step 1; its live calls are in `costMs`.
 13. **A terminal error in step 1** (case 3): a `fail` whose text holds the refusal marker. Step 2 is sent. The verdict is today's, also when the kill counts start the walk in step 2. Red: decide by the raw status.
