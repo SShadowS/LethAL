@@ -267,6 +267,14 @@ import { compareMutants, keyOf, normalizeForComparison } from "./mutant-equality
 import { assertSymbolBuild, printSymbolTable } from "./symbol-fixture";
 import { adoptPlan, planPlainCopy, recordedBuildOf } from "./v3-plain-copy";
 import {
+  TS_FILES,
+  TS_IDS,
+  TS_PACK_ENTRIES,
+  type TsSession,
+  V3_TS_LEG,
+  judgeTwoStepsLeg,
+} from "./v3-two-steps-leg";
+import {
   ARMS_REFUSAL,
   WRAPPED_PROJECT_DIR,
   WRAPPED_SELECTOR_IDS,
@@ -2515,6 +2523,61 @@ async function legTC(scratch: string): Promise<SessionReport> {
   return on.r;
 }
 
+/**
+ * PR-906, leg TS (R1453): the two-step send on a real al-runner, unset and `2` on the same build (`v3-two-steps-leg.ts`). Two
+ * workers, because only packed requests go in two steps. No figure depends on whether lane 1 starts in time.
+ */
+async function legTS(scratch: string): Promise<void> {
+  for (const [path, text] of Object.entries(TS_FILES)) {
+    await mkdir(dirname(join(scratch, path)), { recursive: true });
+    await writeFile(join(scratch, path), text);
+  }
+  const projectDir = join(scratch, "target");
+  const testDir = join(scratch, "tests");
+  const packagesDir = await microsoftDeps(scratch);
+  const run = async (
+    name: "TS-off" | "TS-2",
+    more: Pick<AlRunnerV3Config, "prefetchSteps">,
+  ): Promise<TsSession & { readonly r: SessionReport }> => {
+    const dir = join(scratch, name);
+    await mkdir(dir, { recursive: true });
+    const b = new AlRunnerV3Backend(
+      backendCfg({
+        instrumentedDir: join(dir, "backend"),
+        testDir,
+        packagesDir,
+        bcVersion: SANDBOX_BC,
+        selectorObjectId: TS_IDS.selectorId,
+        sourceProjectDir: projectDir,
+        transport: "serve-entries",
+        packEntries: TS_PACK_ENTRIES,
+        ...more,
+      }),
+    );
+    // As in S1E-W2: a fixed memory reading, so both lanes may start on every host.
+    b.seams.memoryReader = () => ({
+      usedBytes: 2 ** 30,
+      maxBytes: 32 * 2 ** 30,
+      source: "/sys/fs/cgroup/memory.max",
+    });
+    const r = await session(dir, b, { projectDir, testDir, selectorIds: TS_IDS, workers: 2 });
+    return { r, mutants: r.mutants, records: b.prefetchStepRecords() };
+  };
+  const off = await run("TS-off", {});
+  const on = await run("TS-2", { prefetchSteps: 2 });
+  const fails = judgeTwoStepsLeg({ "TS-off": off, "TS-2": on });
+  for (const f of fails) console.log(`    - ${f}`);
+  const [first] = fails;
+  if (first !== undefined) throw new LegFailure(first);
+  const oracle = join(scratch, "ts-off.report.json");
+  await writeFile(oracle, `${JSON.stringify(off.r, null, 2)}\n`);
+  await assertPerMutant(on.r, oracle, "TS-2 vs TS-off");
+  const ends = [...on.records.values()].map((s) => s.end);
+  console.log(
+    `  TS: ${on.mutants.length} mutants, both sessions equal; step 2 left out for ${ends.filter((e) => e === "left-out").length} and sent for ${ends.filter((e) => e === "sent").length}, as pre-committed`,
+  );
+}
+
 /** R918: the serve legs' counters, pre-committed in
  *  `docs/superpowers/specs/2026-11-11-r918-moe-wre-precommitment.md` (master e1ca5d11). */
 const MOE_WRE_PINS: Record<"MOE" | "WRE", Readonly<Record<string, number>>> = {
@@ -3910,6 +3973,8 @@ async function main(): Promise<void> {
             if (e instanceof BaselineRecordedError) throw e;
             throw new LegFailure(`SR: ${e instanceof Error ? e.message : String(e)}`);
           }
+        } else if (leg === V3_TS_LEG) {
+          await legTS(scratch); // PR-906: no baseline file, its table pins every row
         } else if (leg === "MOE") {
           // R918: the serve legs, compared with the ONE-SHOT legs' frozen baselines and never
           // recording (`compareOnlyEnv`): serve must equal one-shot per mutant.
