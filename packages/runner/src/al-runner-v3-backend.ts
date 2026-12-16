@@ -266,6 +266,7 @@ import {
   WINDOW_METHOD_CAP_MAX,
   WINDOW_METHOD_CAP_MIN,
 } from "./mutant-windows";
+import type { V3UnitOrder } from "./parallel-queue";
 import { type SpawnFn, absToolPath, defaultSpawn } from "./publisher";
 import { assertResourceSelectorRuntime, installResourceSelector } from "./resource-selector";
 import {
@@ -1356,7 +1357,7 @@ export interface AlRunnerV3Config {
   /** PR-241: pack consecutive prefetch units into requests of up to this many entries. Internal. Unset: `LETHAL_V3_PACK_ENTRIES`. */
   readonly packEntries?: number;
   /** PR-281: the order of procedure scopes under lanes. Internal. Unset: `LETHAL_V3_UNIT_ORDER`. */
-  readonly unitOrder?: "costliest" | "manifest";
+  readonly unitOrder?: V3UnitOrder;
   /** PR-592: the split queue's look-ahead in windows (Infinity: no bound). Internal. Unset: `LETHAL_V3_LOOKAHEAD`. */
   readonly lookAhead?: number;
   /** PR-644: TEST-ONLY window cap a lane, in test methods (undefined: production). Internal. Unset: `LETHAL_V3_TEST_WINDOW_METHODS`. */
@@ -1548,24 +1549,25 @@ export function readPackEntries(
   return Number(raw);
 }
 
-/** PR-281: `LETHAL_V3_UNIT_ORDER=costliest` hands out procedure scopes costliest first (opt-in A/B knob); unset, empty or `manifest`: manifest order. */
+/**
+ * PR-281: `LETHAL_V3_UNIT_ORDER=costliest` hands out procedure scopes costliest first (opt-in A/B knob); unset, empty or `manifest`: manifest order.
+ * R1447: `costliest-last-window` does it in a batch's last window only, where lanes would else run out of work.
+ */
 export const UNIT_ORDER_ENV = "LETHAL_V3_UNIT_ORDER";
 
 export class AlRunnerV3UnitOrderRefusedError extends Error {
   constructor(value: string) {
     super(
-      `lethal-v3-unit-order-refused: ${UNIT_ORDER_ENV} is "${value}"; use costliest to hand out the costliest scope first, manifest for the manifest order, or leave it unset (manifest)`,
+      `lethal-v3-unit-order-refused: ${UNIT_ORDER_ENV} is "${value}"; use costliest to hand out the costliest scope first, costliest-last-window to do so in the last window only, manifest for the manifest order, or leave it unset (manifest)`,
     );
     this.name = "AlRunnerV3UnitOrderRefusedError";
   }
 }
 
-/** Unset or empty: "manifest" (the default). `costliest` or `manifest`: as named. Anything else throws. */
-export function readUnitOrder(
-  raw: string | undefined = process.env[UNIT_ORDER_ENV],
-): "costliest" | "manifest" {
+/** Unset or empty: "manifest" (the default). Each of the three values: as named. Anything else throws. */
+export function readUnitOrder(raw: string | undefined = process.env[UNIT_ORDER_ENV]): V3UnitOrder {
   if (raw === undefined || raw === "") return "manifest";
-  if (raw === "manifest" || raw === "costliest") return raw;
+  if (raw === "manifest" || raw === "costliest" || raw === "costliest-last-window") return raw;
   throw new AlRunnerV3UnitOrderRefusedError(raw);
 }
 
@@ -4195,7 +4197,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   /** PR-241: the pack cap in entries (option or `LETHAL_V3_PACK_ENTRIES`, read at construction); undefined = off. */
   private readonly packEntries: number | undefined;
   /** PR-281: `LETHAL_V3_UNIT_ORDER` (option or env, read at construction). */
-  private readonly unitOrderKnob: "costliest" | "manifest";
+  private readonly unitOrderKnob: V3UnitOrder;
   /** PR-592: `LETHAL_V3_LOOKAHEAD` (option or env, read at construction). */
   private readonly lookAheadKnob: number;
   private readonly testWindowMethodsKnob: number | undefined;
@@ -4970,7 +4972,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     if (refusals.length > 0) return { ok: false, details: refusals.join("\n") };
     return {
       ok: true,
-      details: `${reported}; ${v3ContractSummary(this.contract)}${probeNote !== "" ? `; ${probeNote}` : ""}; §6 Sleep rule ${this.sleepRuleRetired ? "retired" : "applies"} (R779); baseline batching: ${this.baselineBatchingWhyOff === undefined ? "allowed" : `off (${this.baselineBatchingWhyOff})`} (PR-114a)${this.baselineBatchingKnobOff ? `; baseline batching turned off by ${BASELINE_BATCHING_ENV}=off (PR-235)` : ""}${process.env[REACH_PRUNE_ENV] === "on" ? `; test codeunits that cannot reach a mutant's site left out by ${REACH_PRUNE_ENV}=on (PR-303)` : ""}${this.unitOrderKnob === "costliest" ? `; procedure scopes handed out costliest first by ${UNIT_ORDER_ENV}=costliest (PR-281)` : ""}${this.lookAheadKnob !== 1 ? `; split look-ahead ${this.lookAheadKnob === Number.POSITIVE_INFINITY ? "unbounded" : `${this.lookAheadKnob} windows`} by ${LOOKAHEAD_ENV} (PR-592)` : ""}${this.testWindowMethodsKnob !== undefined ? `; window cap ${this.testWindowMethodsKnob} test methods a lane by ${TEST_WINDOW_METHODS_ENV} (PR-644; test-only, not for production)` : ""}${this.entries ? `; transport serve-entries (R635), secondEcho ${this.cfg.secondEcho !== false}; ${this.echoDropLine()}` : ""}${this.cfg.serveFallbackWarmup !== undefined ? `; transport one-shot (the serve-entries default fell back at the warm-up: ${this.cfg.serveFallbackWarmup}; R786)` : ""}`,
+      details: `${reported}; ${v3ContractSummary(this.contract)}${probeNote !== "" ? `; ${probeNote}` : ""}; §6 Sleep rule ${this.sleepRuleRetired ? "retired" : "applies"} (R779); baseline batching: ${this.baselineBatchingWhyOff === undefined ? "allowed" : `off (${this.baselineBatchingWhyOff})`} (PR-114a)${this.baselineBatchingKnobOff ? `; baseline batching turned off by ${BASELINE_BATCHING_ENV}=off (PR-235)` : ""}${process.env[REACH_PRUNE_ENV] === "on" ? `; test codeunits that cannot reach a mutant's site left out by ${REACH_PRUNE_ENV}=on (PR-303)` : ""}${this.unitOrderKnob === "costliest" ? `; procedure scopes handed out costliest first by ${UNIT_ORDER_ENV}=costliest (PR-281)` : ""}${this.unitOrderKnob === "costliest-last-window" ? `; procedure scopes of a batch's last window asked for costliest first by ${UNIT_ORDER_ENV}=costliest-last-window (R1447; with several lanes, and each batch then says whether it applies)` : ""}${this.lookAheadKnob !== 1 ? `; split look-ahead ${this.lookAheadKnob === Number.POSITIVE_INFINITY ? "unbounded" : `${this.lookAheadKnob} windows`} by ${LOOKAHEAD_ENV} (PR-592)` : ""}${this.testWindowMethodsKnob !== undefined ? `; window cap ${this.testWindowMethodsKnob} test methods a lane by ${TEST_WINDOW_METHODS_ENV} (PR-644; test-only, not for production)` : ""}${this.entries ? `; transport serve-entries (R635), secondEcho ${this.cfg.secondEcho !== false}; ${this.echoDropLine()}` : ""}${this.cfg.serveFallbackWarmup !== undefined ? `; transport one-shot (the serve-entries default fell back at the warm-up: ${this.cfg.serveFallbackWarmup}; R786)` : ""}`,
     };
   }
 
@@ -13007,7 +13009,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   }
 
   /** PR-281: the order the split queue hands out procedure scopes in. */
-  unitOrder(): "costliest" | "manifest" {
+  unitOrder(): V3UnitOrder {
     return this.unitOrderKnob;
   }
 
