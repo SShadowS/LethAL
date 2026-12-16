@@ -640,7 +640,7 @@ export class BcDevMcpBackend implements ExecutionBackend {
       !isClientFencedMode(cfg.coverageMode)
     ) {
       throw new ClientCoverageModeRefusedError(
-        `coverageMode "${cfg.coverageMode}" is refused on the bcdev-client backend; use "client-fenced" for coverage, or "none" (or leave it out) for none`,
+        `coverageMode "${cfg.coverageMode}" is refused on the bcdev-client backend; use "client-fenced" for coverage (experimental: a download cut between two rows is not noticed, R1256), or "none" (or leave it out) for none`,
       );
     }
     this.workDates = new WorkDateGuard(cfg.coverageMode !== "procedure");
