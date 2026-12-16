@@ -36,7 +36,7 @@ import type { HybridRecord } from "./hybrid-run";
 import type { Interpretation } from "./interpretation";
 import type { IsolationChoiceRow } from "./isolation-auto";
 import type { ChangedSinceSource, LineRange } from "./line-filter";
-import { notRunLine, notRunSurvivors } from "./not-run-survivors";
+import { notRunLine, notRunNoCoverageLine, notRunSurvivors } from "./not-run-survivors";
 import { type PermissionCanaryResult, permissionCanaryWarnings } from "./permission-canary";
 import {
   PLATFORM_ARTIFACT_KILL_DIAGNOSIS,
@@ -5075,6 +5075,8 @@ export function renderConsole(r: SessionReport): string {
         : notRunText,
     );
   }
+  const notRunNoCoverage = notRunNoCoverageLine(r);
+  if (notRunNoCoverage !== undefined) lines.push(notRunNoCoverage);
   // R844: the `error` rows are outside the score; say how far it could move had they run.
   // N is `counts.errors`, which already holds the deadline-exceeded and unstable rows, exactly the
   // rows `mutationScore` leaves out. With nothing scored (denominator 0) the range is 0% to 100%.

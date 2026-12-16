@@ -509,6 +509,16 @@ only the ones those tests reach. No verdict or score changes. To narrow it, run 
 the tests can run (see the next section). Measured on one customer project: 9 of 47 such survivors
 were killed on BC by a test v3 had refused (PR-381, PR-387).
 
+The same tests can hide coverage: a mutant that only they would reach reads `no-coverage`. So another line beside the score says
+it too, also when nothing survived:
+
+```text
+The 40 no-coverage mutant(s) can include code that only the 3 test(s) not run at baseline reach (5 of them name one in their failureNote). Before you write a test, look whether one of those tests (notRunAtBaseline in the run report) already covers that code.
+```
+
+LethAL does not say which of the other mutants are affected, because it cannot know what a test that stopped early would have
+reached. Two ways to name the test were measured on one customer project, and neither was good enough (R1451).
+
 Two more fields worth knowing. `operatorName` names the rule that produced a change. For example,
 `lethal.conditional-boundary` turns `>` into `>=`. `basis` values like `R29` point at a numbered
 entry under [`docs/roadmap/`](docs/roadmap/) holding the evidence for a claim, so nothing in the

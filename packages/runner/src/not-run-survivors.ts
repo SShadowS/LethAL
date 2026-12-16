@@ -168,3 +168,18 @@ export function notRunLine(r: NotRunView): string | undefined {
     ? NOT_RECORDED_TEXT
     : undefined;
 }
+
+/**
+ * R1451: the line beside the score about `no-coverage`, or `undefined` without such a test or such a mutant. "Can": the run
+ * does not know what a test that stopped early would have reached, and no way to name that test per mutant was right often enough.
+ */
+export function notRunNoCoverageLine(r: NotRunView): string | undefined {
+  const tests = r.notRunAtBaseline ?? [];
+  const rows = (r.mutants ?? []).filter((m) => m.verdict === "no-coverage");
+  if (tests.length === 0 || rows.length === 0) return undefined;
+  // A note lists its tests as `(A.One, B.Two)`: match a whole entry, so `A.One` is not found in `A.OneMore`.
+  const entries = tests.flatMap((t) => [`(${t})`, `(${t}, `, `, ${t})`, `, ${t}, `]);
+  const naming = rows.filter((m) => entries.some((e) => m.failureNote?.includes(e))).length;
+  const named = naming > 0 ? ` (${naming} of them name one in their failureNote)` : "";
+  return `The ${rows.length} no-coverage mutant(s) can include code that only the ${tests.length} test(s) not run at baseline reach${named}. Before you write a test, look whether one of those tests (notRunAtBaseline in the run report) already covers that code.`;
+}
