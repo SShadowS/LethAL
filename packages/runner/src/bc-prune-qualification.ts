@@ -1,7 +1,7 @@
 /**
  * PR-671 §2 (spec 2026-12-05-pr671-bcdev-prune-acting.md): which target files the acting prune acts on. A COST gate,
- * never a safety gate. A seeding shadow run (double replay, not triggered, not quarantined) writes one row per file to
- * `bc_prune_qualification` in the PR-653 evidence store; the decision before a batch reads it. Nothing here decides a
+ * never a safety gate. A seeding shadow run (double replay, not quarantined) writes one row per file whose batch ran on a
+ * tier known not to have slowed (PR-847), to `bc_prune_qualification` in the PR-653 evidence store; the decision before a batch reads it. Nothing here decides a
  * verdict. Pure: this module never opens the evidence store (spec §4 test 9's guard). The store's table code is
  * `QualificationStore`, beside the PR-653 store itself, and the orchestrator's reuse glue feeds the record in.
  */
@@ -117,6 +117,8 @@ export function sourceSha256Of(text: Uint8Array): string {
 export interface SeedingRun {
   lineage: QualificationLineage | undefined;
   clean: boolean;
+  /** PR-847 (R1400): files (`/` spelling) of batches whose tier state was not known to be good; they get no qualification. */
+  readonly leftOut: Set<string>;
 }
 
 export function seedBatch(s: SeedingRun, lineage: QualificationLineage, batchClean: boolean): void {

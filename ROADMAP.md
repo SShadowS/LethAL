@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**76 of 1408 records have work left (`tracked: PR-NNN` names the coord task).**
+**74 of 1410 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -445,7 +445,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1374** · A batch that is both lost and unattested keeps different notes in the store and the report, and can hold two notes in the store · [R1374.md](docs/roadmap/R1374.md) · done (8bded6fed): PR-728; the lost event is sent at the loss, teardown does not resend it, the gate writes…
 - **R1376** · A stranded-skip row keeps its note in the store but takes an invalidation's note in the report, so a --resume and the report disagree · [R1376.md](docs/roadmap/R1376.md) · done (8bded6fed): PR-728; the report keeps a cause-less error's own note (noteAfter), as the store does
 - **R1384** · The tier-slowdown banner can omit its NOTHING SCORED line while the run exits 4 (an earlier window, or carried rows) · [R1384.md](docs/roadmap/R1384.md) · done (10e3d4ed8)
-- **R1400** · Replay evidence and the prune's qualification are stored when the tier-slowdown monitor read nothing: 'not triggered' is taken as 'not slowed', so a slowed BC tier's data can be lent to later runs · [R1400.md](docs/roadmap/R1400.md) · tracked: PR-847
+- **R1400** · Replay evidence and the prune's qualification are stored when the tier-slowdown monitor read nothing: 'not triggered' is taken as 'not slowed', so a slowed BC tier's data can be lent to later runs · [R1400.md](docs/roadmap/R1400.md) · done (9d165e272)
 - **R1402** · The reach prune's `on` mode has never run on Document Output: no run shows that its verdicts equal an unpruned run's there · [R1402.md](docs/roadmap/R1402.md) · closed 2026-12-14 — not run, by the orchestrator's ruling: `on` stays off and not recommended on Document…
 - **R1406** · On al-runner v3, survivors that rest on a test run ALONE (after a baseline refusal cut its codeunit) are checked against BC in one DO codeunit only: 9 of its 41 judgeable ones were false · [R1406.md](docs/roadmap/R1406.md) · done (d44fbbdfc)
 - **R1409** · A survivor from an older run wins over a newer run's measured kill: --skip-known-survivors skips the mutant when the newer run was interrupted, and a resume copies the old verdict back · [R1409.md](docs/roadmap/R1409.md) · done (bfc8b4a93)
@@ -464,7 +464,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1433** · al-runner v3: one test that times out at baseline stops a whole serve run at the warm-up, after the baseline is paid for, and neither message names a way out · [R1433.md](docs/roadmap/R1433.md) · done (612992031)
 - **R1435** · al-runner v3: in a run of several batches, a changed package folder between two batches and a replaced al-runner binary at any time are not seen, so the later verdicts come from other inputs and nothing says so · [R1435.md](docs/roadmap/R1435.md) · tracked: PR-898
 - **R1438** · A test project that is itself a link: LethAL's rewrite of app.json paths is written into the user's own app.json · [R1438.md](docs/roadmap/R1438.md) · done (03f1f3e24)
-- **R1444** · 50 DO tests that pass on al-runner fail on BC under LethAL because a helper app does not see that a test runs; very likely because our BC on Linux servers answer IsSaaSInfrastructure = Yes, not because of how LethAL starts a test (that is refuted) · [R1444.md](docs/roadmap/R1444.md) · tracked: PR-896
+- **R1444** · BC on Linux answers IsSaaSInfrastructure = Yes, so an app that asks it takes its cloud path: 47 DO tests that pass on al-runner fail on BC under LethAL for that reason alone (shown by one pass with the answer changed) · [R1444.md](docs/roadmap/R1444.md) · closed 2026-12-15 — cause shown, nothing to fix in LethAL or al-runner; reopen if the image changes its…
 
 ## Product gaps a real project hits
 
@@ -696,7 +696,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1331** · lethal verify has no way to leave out a test that is red on the unmutated build, so one red test makes every survivor it is sent to an error: PR-643's half B lost all 7 verdicts to 10 red tests of 272 · [R1331.md](docs/roadmap/R1331.md) · done (1e5dac48a)
 - **R1363** · On BC for Linux, a survivor, or a kill by a mutant OUTSIDE the saving procedure, that goes through a report save's silent false (R1359) is not listed: the per-test baseline join and a survivor listing need a new recorded field · [R1363.md](docs/roadmap/R1363.md) · tracked: PR-835
 - **R1421** · Six `#if` shapes that LethAL mutated correctly are refused since R14, because its list of admitted shapes does not hold them · [R1421.md](docs/roadmap/R1421.md) · closed 2026-12-14 — limit: refused whole and named in the report; one Base Application file
-- **R1442** · Texts that a user sees name our own servers and folders (bc1-bc3, server1, Cronus281, /coord/host/sleep.jsonl), and one of them is no longer true · [R1442.md](docs/roadmap/R1442.md) · tracked: PR-895
+- **R1442** · Texts that a user sees name our own servers and folders (bc1-bc3, server1, Cronus281, /coord/host/sleep.jsonl), and one of them is no longer true · [R1442.md](docs/roadmap/R1442.md) · done (84bd3f4be)
 
 ## Backends and tooling
 
@@ -1454,8 +1454,10 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1439** · al-runner v3: running R1431's added tests only for mutants that no own test has killed saves under 5 minutes net on a full DO run, because every other mutant would visit its test codeunits a second time · [R1439.md](docs/roadmap/R1439.md) · closed 2026-12-15 — not built: no variant reaches 5 minutes net on full DO; reopen if a login costs clearly…
 - **R1440** · al-runner v3: a line that is missing in other test codeunits' first rows cannot be taken as 'not start code, so R1431's added tests are not needed': the first test's lazy setup stands only in its own first row, and later tests check what it did · [R1440.md](docs/roadmap/R1440.md) · closed 2026-12-15 — not built: the rule would lose real kills (lazy setup in the first test); no saving makes…
 - **R1441** · al-runner v3: dropping R1431's added tests of a codeunit where no test ran the mutant's own line would save 6 to 23 minutes of a full DO run, but each of two reviews found a way it loses a kill · [R1441.md](docs/roadmap/R1441.md) · closed 2026-12-15 — not built: nine safeguards, a new manifest field and a new snapshot format for 6 to 23…
-- **R1443** · al-runner v3: each baseline cross-check process stores a compiled copy of the app that only it can read; al-runner keeps 4 per project, so after four of them the daemon's copy is gone and its next restart compiles again (49 s on a full DO run) · [R1443.md](docs/roadmap/R1443.md) · tracked: PR-895
+- **R1443** · al-runner v3: each baseline cross-check process stores a compiled copy of the app that only it can read; al-runner keeps 4 per project, so after four of them the daemon's copy is gone and its next restart compiles again (49 s on a full DO run) · [R1443.md](docs/roadmap/R1443.md) · done (84bd3f4be)
 - **R1445** · An unchanged test app with several source files can read as changed after a new build: alc writes the objects in the order in which the folder lists the files, and LethAL's test-app identity keeps that order · [R1445.md](docs/roadmap/R1445.md) · tracked: PR-899
+- **R1446** · al-runner v3: every lane but the first hashes all its files that are not .al before each request, because the lane's copy loses the fractions of a millisecond of their times: about 1,100 lane seconds, 3 minutes, of a full DO run · [R1446.md](docs/roadmap/R1446.md) · tracked: PR-900
+- **R1447** · al-runner v3: at the end of a full DO run most lanes wait for one or two large blocks that happen to come last: 2 to 12 minutes of wall time in five finished runs, 6.8 on average; costliest-first in the last window, with small packs there, would nearly end it, in a simulation · [R1447.md](docs/roadmap/R1447.md) · tracked: PR-901
 
 ---
 
