@@ -133,7 +133,7 @@ export interface TimingMeta {
 }
 
 const SERVE_LINE =
-  /serve-entries \(R635\): daemons (\d+), cached:false \d+, requests warm-up (\d+) \/ prefetch \d+ \/ live (\d+) \/ coverage (\d+) \/ echo (\d+), entries sent (\d+), echo mismatches \d+, kill pairs (\d+) .*?; wall ms warm-up (\d+) \/ prefetch (\d+) \/ live (\d+) \/ windows (\d+) \(coverage (\d+), echo (\d+)\) \/ bound (\d+) over (\d+) checks/;
+  /serve-entries \(R635\): daemons (\d+), cached:false \d+, requests warm-up (\d+) \/ prefetch \d+ \/ live (\d+) \/ coverage (\d+) \/ echo (\d+), entries sent (\d+)(?: \(not counted: [^)]*\(s\)[^)]*\))?, echo mismatches \d+, kill pairs (\d+) .*?; wall ms warm-up (\d+) \/ prefetch (\d+) \/ live (\d+) \/ windows (\d+) \(coverage (\d+), echo (\d+)\) \/ bound (\d+) over (\d+) checks/;
 
 /** The serve-entries counters line the backend prints on close, or `undefined` (one-shot). */
 export function parseServeStats(stderr: string): ServeStats | undefined {

@@ -38,9 +38,20 @@ import {
   v3DependencySkipLines,
   v3MissingDependencyStop,
 } from "./al-runner-v3-backend";
+import { batchBody, exclusionOf } from "./al-runner-v3-baseline-batch";
+import {
+  COVERAGE_PROBES,
+  type CoverageAnswer,
+  type CoverageProbe,
+  type CoverageReading,
+  coverageAppJson,
+  coverageLinesByTest,
+  judgeCoverageProbe,
+} from "./al-runner-v3-coverage-facts";
 import { KEEP_MAIN_APP, keepCleanFact, keepKey } from "./al-runner-v3-keep-clean";
 import { baseAppJson, probeV3PredefinedSymbols } from "./al-runner-v3-probe";
 import { v3ChildEnv, v3MutantDaemonEnv } from "./al-runner-v3-seed";
+import { decodeV3Coverage } from "./al-runner-v3-sleep";
 import { BC_HTTP_HUB_TEXT } from "./al-runner-v3-texts";
 import { AlcCompileError, ArtifactCompiler, type ArtifactIo, defaultArtifactIo } from "./artifact";
 import { monoNow } from "./clock";
@@ -3071,6 +3082,141 @@ export async function tailCutFact(env: V3ProbeEnv, root: string): Promise<V3Fact
 }
 
 /**
+ * R1427, R1431, R1434: the four coverage facts (`al-runner-v3-coverage-facts.ts`), leg C only. The requests have the shape of a
+ * baseline's: one-shot per codeunit, through serve per codeunit, and through a fresh daemon in a batch that leaves one out
+ * (not for a codeunit with an `OnRun`). Not LethAL's shape: one source folder in place of two, and a 3 s stop.
+ */
+export async function coverageFacts(env: V3ProbeEnv, root: string): Promise<V3Fact[]> {
+  const cache = env.cacheDir !== undefined ? { ALRUNNER_CACHE: resolve(env.cacheDir) } : undefined;
+  const packages = resolve(env.packagesDir);
+  const settings = [
+    "--bc-version",
+    env.bcVersion,
+    "--no-download",
+    ...(env.environment !== undefined ? ["--environment", env.environment] : []),
+  ];
+  const answer = (
+    rows: readonly Readonly<Record<string, unknown>>[],
+    text: string,
+  ): CoverageAnswer => {
+    const doc = decodeV3Coverage(text);
+    if (doc.kind === "unavailable") return { failed: doc.why };
+    const lines = coverageLinesByTest(doc.perTestCoverage);
+    return {
+      ...(doc.sums !== "agree" ? { sumsDiffer: doc.sums.differs } : {}),
+      tests: rows.map((t) => ({
+        name: String(t.name),
+        status: String(t.status),
+        notRun: t.notRun === true,
+        message: typeof t.message === "string" ? t.message : "",
+        lines: lines.has(String(t.name)) ? lines.get(String(t.name)) : "none",
+      })),
+    };
+  };
+  /** The answers of one way of asking, as one; the first that failed decides. */
+  const joined = async (
+    codeunits: readonly number[],
+    ask: (codeunit: number) => Promise<CoverageAnswer>,
+  ): Promise<CoverageAnswer> => {
+    const tests: CoverageReading[] = [];
+    const differ: string[] = [];
+    for (const id of codeunits) {
+      const a = await ask(id);
+      if ("failed" in a) return { failed: `codeunit ${id}: ${a.failed}` };
+      tests.push(...a.tests);
+      if (a.sumsDiffer !== undefined) differ.push(`codeunit ${id}: ${a.sumsDiffer}`);
+    }
+    return { tests, ...(differ.length > 0 ? { sumsDiffer: differ.join("; ") } : {}) };
+  };
+  const oneShot = async (dir: string, codeunit: number): Promise<CoverageAnswer> => {
+    const cov = `${dir}.${codeunit}.coverage.json`;
+    const res = await (env.spawn ?? defaultSpawn)(
+      [
+        absToolPath(env.alRunnerPath),
+        "test",
+        "--output-json",
+        "--isolation",
+        "test",
+        "--package-cache",
+        packages,
+        ...settings,
+        "--test-timeout-secs",
+        String(SERVE_TEST_TIMEOUT_S),
+        "--codeunit",
+        String(codeunit),
+        "--coverage-json",
+        cov,
+        dir,
+      ],
+      {
+        env: v3ChildEnv({ ...cache }),
+        cwd: root,
+        // A build whose CPU stop is broken would never end on the endless test.
+        signal: AbortSignal.timeout(env.serveDeadlineMs ?? SERVE_DEADLINE_MS),
+      },
+    );
+    const doc = JSON.parse(res.stdout) as { tests?: unknown };
+    if (!Array.isArray(doc.tests)) return { failed: `exit ${res.exitCode}, no tests[]` };
+    return answer(doc.tests, await readFile(cov, "utf8"));
+  };
+  /** Through one fresh daemon: in one batch without codeunit `leaveOut`, or, with none given, one request per codeunit. */
+  const serve = async (
+    dir: string,
+    p: CoverageProbe,
+    leaveOut?: number,
+  ): Promise<CoverageAnswer> => {
+    const spawn: ServerSpawnFn = (argv) =>
+      (env.serveSpawn ?? defaultServerSpawn)(argv, { cwd: root, env: v3ChildEnv({ ...cache }) });
+    const s = new AlRunnerServer(absToolPath(env.alRunnerPath), spawn, [], "serve");
+    try {
+      await s.start(SERVE_DEADLINE_MS, [packages], SERVE_TEST_TIMEOUT_S, settings);
+      const ask = async (body: Record<string, unknown>): Promise<CoverageAnswer> => {
+        const a = await s.runEntries(body, env.serveDeadlineMs ?? SERVE_DEADLINE_MS);
+        return answer(
+          a.tests.map((t) => ({
+            name: t.name,
+            status: t.status,
+            notRun: t.notRun,
+            message: t.message,
+          })),
+          JSON.stringify({
+            coverage: a.summary.coverage,
+            perTestCoverage: a.summary.perTestCoverage,
+          }),
+        );
+      };
+      const base = { command: "runTests", sourcePaths: [dir], testIsolation: "test" };
+      return leaveOut !== undefined
+        ? await ask(batchBody(base, [exclusionOf(leaveOut)]))
+        : await joined(p.codeunits, (id) =>
+            ask({ ...base, test: exclusionOf(id), coverage: true, perTestCoverage: true }),
+          );
+    } finally {
+      await s.close();
+    }
+  };
+  const out: V3Fact[] = [];
+  for (const p of COVERAGE_PROBES) {
+    const failed = (err: unknown): CoverageAnswer => ({ failed: String(err) });
+    const dir = join(root, p.fact);
+    const write = async (): Promise<void> => {
+      await mkdir(join(dir, "src"), { recursive: true });
+      await writeFile(join(dir, "app.json"), coverageAppJson(p));
+      for (const [f, al] of Object.entries(p.files)) await writeFile(join(dir, "src", f), al);
+    };
+    const j = judgeCoverageProbe(p, {
+      oneShot: await write()
+        .then(() => joined(p.codeunits, (id) => oneShot(dir, id)))
+        .catch(failed),
+      alone: await serve(dir, p).catch(failed),
+      ...(p.leftOut !== undefined ? { batch: await serve(dir, p, p.leftOut).catch(failed) } : {}),
+    });
+    out.push(fact(p.fact, "capability", j.verdict, p.expected, j.measured));
+  }
+  return out;
+}
+
+/**
  * PR-442: the leg-C facts that no state crosses the ENTRIES of one serve request (what R1221's C1 and R1220's echo drop
  * need). GATE-ONLY in effect, like `stop-groups`: they sit outside `V3_CAPABILITY_FACTS`, a `diverged` never fails the
  * gate, and the build's record (`batchFacts`) carries the readings for the consumers. Live channels (their positive
@@ -4435,6 +4581,8 @@ export async function runV3ContractProbe(env: V3ProbeEnv): Promise<V3ContractRes
     if (env.gateOnlyTrusted === undefined) facts.push(await stopEarlierKillerFact(env, root));
     // R1390: tail-cut-keeps-rows, GATE-ONLY; unlike the two above, its `diverged` fails the gate.
     if (env.gateOnlyTrusted === undefined) facts.push(await tailCutFact(env, root));
+    // R1427, R1431, R1434: the four coverage facts, GATE-ONLY; a `diverged` fails the gate (a lost line can hide a kill).
+    if (env.gateOnlyTrusted === undefined) facts.push(...(await coverageFacts(env, root)));
     // PR-442: the 14 entry-no-cross facts (two daemons), GATE-ONLY like stop-groups.
     // PR-749: and serve-keep-clean, GATE-ONLY too; PR-442's runs are its positive control.
     if (env.gateOnlyTrusted === undefined) {
@@ -4457,7 +4605,7 @@ export async function runV3ContractProbe(env: V3ProbeEnv): Promise<V3ContractRes
               : isRefusalRow(k) && (k?.message ?? "").includes("duplicate-key Insert")
                 ? "refused"
                 : "diverged",
-        `DuplicateNamedKey passes (#5603 present); its fix as BC (bc1): fail, "${BC_END_OF_TEST_TEXT}"`,
+        `DuplicateNamedKey passes (#5603 present); its fix as BC: fail, "${BC_END_OF_TEST_TEXT}"`,
         rowsText(keys, "DuplicateNamedKey"),
       ),
     );

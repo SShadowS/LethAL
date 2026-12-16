@@ -56,6 +56,7 @@ import {
   TESTPAGE_REFUSED_DIAGNOSIS,
 } from "./testpage-unsupported";
 import { TIER_SLOWDOWN_REASON_PREFIX } from "./tier-slowdown";
+import { unreachedTableLine } from "./unreached-table";
 
 export type { BatchArtifact };
 
@@ -196,6 +197,8 @@ export interface SessionOutcome {
   readonly coveringTests?: readonly string[];
   /** Which attribution path placed `coveringTests` — see `MutantOutcome.coverageAttribution`. */
   readonly coverageAttribution?: CoverageAttribution;
+  /** R1431: see `MutantOutcome.coveredByStart`. */
+  readonly coveredByStart?: readonly string[];
   /** Whether any instrumented guard fired while this mutant ran — see
    *  `MutantOutcome.guardObserved`. Absent when nothing ran it, or on a backend that cannot
    *  attest (al-runner). */
@@ -836,10 +839,10 @@ export const CAVEAT_INTERPRETATIONS: Record<Caveat, Interpretation> = {
   },
   "run-timings-void": {
     meaning:
-      "This run MAY have spanned a server1 suspend: the host's suspend log (`/coord/host/sleep.jsonl`, written by the " +
-      "sleep hook) shows one, or cannot vouch for the run (a writer gap, a lost start, an unreadable log), or LethAL's own " +
+      "This run MAY have spanned a suspend of the machine it ran on: the host's suspend log (the file LETHAL_SLEEP_LOG " +
+      "names) shows one, or cannot vouch for the run (a writer gap, a lost start, an unreadable log), or LethAL's own " +
       "clock saw one, or its freeze watch saw a task freeze or cannot vouch (PR-658). The `run-timings-void` warning says " +
-      "which. By the owner's rule (2026-12-01) every timed reading of this run is VOID: its wall time, per-mutant and " +
+      "which. Every timed reading of this run is VOID: its wall time, per-mutant and " +
       "per-phase figures, and any speed comparison made from it. Re-run it before quoting a time.",
     entailedNegative:
       "Does not mean any verdict is wrong because of a sleep: LethAL's deadlines are monotonic, so a sleep cannot turn a " +
@@ -1041,7 +1044,7 @@ export const CAVEAT_INTERPRETATIONS: Record<Caveat, Interpretation> = {
       "earlier method left behind (a SingleInstance codeunit's values or a binding it holds, GlobalLanguage) can reach " +
       "it. LethAL then ran it once more alone, in its own session, under the mutant, and decided it there as at position " +
       "1: a failure is a kill only when it also passes alone unmutated and the failure reproduces; a pass lets the walk " +
-      "go on. Each such row carries `aloneRecheck`, naming the tests. Measured on an invented probe (bc1, BC 28.4): " +
+      "go on. Each such row carries `aloneRecheck`, naming the tests. Measured on an invented probe (BC 28.4): " +
       "these rows were `error` (unstable) before.",
     entailedNegative:
       "Not a kill without a confirm: a recovered kill passed alone unmutated and reproduced. Not a claim about the " +
@@ -1158,7 +1161,9 @@ export const CAVEAT_INTERPRETATIONS: Record<Caveat, Interpretation> = {
       "page background task) is not seen by coverage, because coverage is collected for the test's own " +
       "session only, so a mutant reached only through a child session may read `no-coverage`. Also with " +
       "coverage on, event subscribers in a dependency library are not scanned for a route coverage does not " +
-      "see; only the test app's own subscribers are. Every client op rebuilds the DEFAULT suite's method " +
+      "see; only the test app's own subscribers are. And a coverage download cut between two rows is not " +
+      "noticed: the rows after the cut are lost, so a mutant may read `no-coverage` or `survived` wrongly " +
+      "(R1256; never seen on a real server). Every client op rebuilds the DEFAULT suite's method " +
       "lines, which resets the user's own Run flags there, and that cannot be restored. Before the first " +
       "op the run reads DEFAULT's first viewport and refuses if a visible line has Run = false, but only " +
       "the first viewport is checked: a switched-off line further down is not seen, and is switched on.",
@@ -3008,8 +3013,25 @@ export const RENEW_UNANSWERED_INTERPRETATION: Interpretation = {
   basis: "R1227",
 };
 
+/** R1432: a quarantine reason that begins like this was a late al-runner v3 error (`lateErrorReason`). */
+export const LATE_V3_ERROR_REASON_PREFIX = "al-runner-v3-late-error:";
+
+/** R1432: what that quarantine means. No server is involved, so none of the recovery above applies. */
+export const LATE_V3_ERROR_INTERPRETATION: Interpretation = {
+  meaning:
+    "An error ended this al-runner v3 run after its first verdict. No server and no lease is " +
+    "involved, so there is nothing to restart or clear. The reason names the error and says whether " +
+    "the verdicts recorded before it stand, were taken back, or cannot be judged. Recovery: fix " +
+    "what the reason names, then `--resume`; when every verdict was taken back, run from scratch.",
+  entailedNegative:
+    "The mutants after the error were never scored: they are ABSENT from this report, not " +
+    "`survived`. Where the reason says LethAL cannot say whether the last verdicts are sound, this " +
+    "report does not vouch for them.",
+  basis: "R1432",
+};
+
 /**
- * R1227: `QUARANTINE_INTERPRETATION`, or the renew stop's when that was the reason.
+ * R1227: `QUARANTINE_INTERPRETATION`, or the renew stop's or (R1432) the late v3 error's when that was the reason.
  *
  * LIMIT (owner ruling, N10): the choice reads the quarantine reason, the only signal the report
  * holds (no new `SessionReport` field). `SessionSafety` keeps the FIRST latch reason, so when another
@@ -3017,6 +3039,7 @@ export const RENEW_UNANSWERED_INTERPRETATION: Interpretation = {
  * window was still dropped and its rows corrected in the store.
  */
 export function quarantineInterpretationFor(reason: string): Interpretation {
+  if (reason.startsWith(LATE_V3_ERROR_REASON_PREFIX)) return LATE_V3_ERROR_INTERPRETATION;
   return reason.startsWith(RENEW_UNANSWERED_REASON_PREFIX)
     ? RENEW_UNANSWERED_INTERPRETATION
     : QUARANTINE_INTERPRETATION;
@@ -3293,6 +3316,13 @@ export interface MutantOutcome {
    * cosmetic win, so it is deliberately not done; this comment is the mapping instead.
    */
   readonly coverageAttribution?: CoverageAttribution;
+  /**
+   * R1431: the `coveringTests` that did not hit this mutant themselves. al-runner reports code that ran before a test
+   * codeunit's first test (the login, the codeunit's `OnRun`) under that first test, and does not say which lines those
+   * are. So where the first test hit the mutant, the codeunit's other green tests run against it too, and are named here.
+   * Absent: every covering test was chosen by its own lines (always so on a BC backend).
+   */
+  readonly coveredByStart?: readonly string[];
   /**
    * Whether ANY instrumented guard executed during this mutant's runs (`RunMutant`'s per-run
    * `observedAny` attestation, OR-ed across the covering tests). See
@@ -3985,6 +4015,7 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
       ...(o.coverageAttribution !== undefined
         ? { coverageAttribution: o.coverageAttribution }
         : {}),
+      ...(o.coveredByStart !== undefined ? { coveredByStart: o.coveredByStart } : {}),
       ...(o.guardObserved !== undefined ? { guardObserved: o.guardObserved } : {}),
       // GH-24: the grain is a SITE property, off the manifest entry like `hangCapable` below.
       ...(o.mutant.reachGrain !== undefined ? { reachGrain: o.mutant.reachGrain } : {}),
@@ -5755,6 +5786,8 @@ export function renderConsole(r: SessionReport): string {
       `COVERAGE FALLBACK: ${r.untargetedTriggerCount} table trigger mutant(s) coverage could place nowhere — each was run against every green test rather than against an attributed set.`,
     );
   }
+  const unreached = unreachedTableLine(r.mutants);
+  if (unreached !== undefined) lines.push(unreached);
   // R896: which test codeunits the auto isolation moved, next to the score it shapes.
   if (r.isolation !== undefined) {
     const switched = r.isolation.codeunits.filter((c) => c.chosen === "method").length;

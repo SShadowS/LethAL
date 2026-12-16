@@ -6,6 +6,7 @@
  */
 import { maskAlNonCode } from "@lethal/engine";
 import type { ServerCoverageFile } from "./al-runner-server";
+import type { CoverageSums } from "./al-runner-v3-empty-test";
 import type { V3CoverageRead, V3PerTestCoverage } from "./al-runner-v3-sleep";
 
 /** Measured on DO: +103 to +129 MiB of daemon memory per batch. */
@@ -184,8 +185,10 @@ export function decodeBatchAnswer<R extends RowLike>(a: {
   for (const r of a.rows) if (!a.isKept(r)) return bad(`row ${r.name} is one R612 does not keep`);
   // 5. every per-test coverage entry names a row of the batch, and no row has two entries
   const entryOf = new Map<string, V3PerTestCoverage>();
+  let sums: CoverageSums = { differs: "not read" };
   if (withCoverage) {
     if (a.coverage.kind !== "doc") return bad(`coverage unavailable: ${a.coverage.why}`);
+    sums = a.coverage.sums; // PR-892: the WHOLE answer's; `unionCoverage` below always agrees with its own entries
     const rowNames = new Set(a.rows.map((r) => r.name));
     for (const e of a.coverage.perTestCoverage) {
       if (!rowNames.has(e.test))
@@ -209,6 +212,7 @@ export function decodeBatchAnswer<R extends RowLike>(a: {
             kind: "doc",
             coverage: unionCoverage(own.map((e) => e.coverage)),
             perTestCoverage: own,
+            sums,
           }
         : { kind: "unavailable", why: NO_COVERAGE_WHY },
     });

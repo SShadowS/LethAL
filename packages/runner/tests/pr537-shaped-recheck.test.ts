@@ -52,6 +52,7 @@ const MAIN: RecheckIdentity = {
   binarySha256: "bin1",
   sourceSha256: "src1",
   dependencySourceSha256: "dep1",
+  inputsSha256: "in1",
 };
 const SHAPED = new Map<string, TestCodeunitShape>([
   [
@@ -187,6 +188,19 @@ describe("PR-537: the shaped-survivor recheck", () => {
     expect(
       emitted.filter((e) => e.type === "phase-left" && e.phase === "shaped-recheck"),
     ).toHaveLength(1);
+  });
+
+  test("R1431: a kill event names the tests the nested session added for their start lines, only when there are some", async () => {
+    const coveredByStart = ["Pair Tests.Second"];
+    const { emitted } = await run(
+      [BASELINE, ...["M1", "M2"].map((id) => scored(id, "survived", ["Pair Tests.First"]))],
+      () => nested([row("M1", { coveredByStart }), row("M2")]),
+    );
+    const kills = emitted.filter((e) => e.type === "mutant-shaped-rechecked");
+    expect(kills.map((e) => "coveredByStart" in e && e.coveredByStart)).toEqual([
+      coveredByStart,
+      false,
+    ]);
   });
 
   // Red: let an unshaped survivor become a target.
@@ -498,6 +512,35 @@ describe("PR-537: the fold", () => {
       "Pair Tests.First",
       "Pair Tests.Second",
     ]);
+  });
+
+  test("R1431: coveredByStart: the main pass decides for its own tests, the nested one for the tests it added", () => {
+    const fold = (
+      main: readonly string[] | undefined,
+      nestedStart: readonly string[] | undefined,
+    ) =>
+      report([
+        {
+          ...scored("M1", "survived", ["Other Tests.Plain", "Pair Tests.First"]),
+          ...(main !== undefined ? { coveredByStart: main } : {}),
+        } as RunEventInput,
+        {
+          ...KILL("M1"),
+          ...(nestedStart !== undefined ? { coveredByStart: nestedStart } : {}),
+        } as RunEventInput,
+        FINISHED(1),
+      ]).mutants.find((x) => x.mutantCode === "M1");
+    // First hit the mutant in the main pass; Second is new, and the nested pass only added it.
+    const both = fold(["Other Tests.Plain"], ["Pair Tests.First", "Pair Tests.Second"]);
+    expect(both?.coveringTests).toEqual([
+      "Other Tests.Plain",
+      "Pair Tests.First",
+      "Pair Tests.Second",
+    ]);
+    expect(both?.coveredByStart).toEqual(["Other Tests.Plain", "Pair Tests.Second"]);
+    expect(fold(["Other Tests.Plain"], undefined)?.coveredByStart).toEqual(["Other Tests.Plain"]);
+    const none = fold(undefined, undefined);
+    expect(none !== undefined && "coveredByStart" in none).toBe(false);
   });
 
   // PR-540. Red: drop the fold's copy of the two fields.

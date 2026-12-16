@@ -1,4 +1,4 @@
-# PR-847 (R1400): replay evidence is stored only when the tier is known not to have slowed
+# PR-847 (R1400): replay evidence is stored only when the batch passed a slowdown check
 
 lethal-preproc, 2026-12-13, r3. Written before any code. Reviewed three times by the spec-adversary: r1 (3 BLOCK, 6 SHOULD-FIX), r2 (no BLOCK,
 3 SHOULD-FIX) and the side file (no BLOCK, 2 SHOULD-FIX). r3 takes all of them.
@@ -53,6 +53,9 @@ It means: no block of 50 readings, and not the last 50, had a median of 2.5 time
   and the skipped counts, so this can be seen. No limit is set, because none is measured.
 - A test against the run's own early speed was tried and does not separate: the healthy Subscribers run reaches 2.4 times its early speed,
   and the slowed E-Documents run (PR-646) 3.1.
+- **Measured 2026-12-16 (R1450):** of 24 old sessions that were slow or started slow, 10 would pass this rule, 7 of them because they started
+  slow (an approximation). So `not-slowed` does not show that a tier was fast. On bcdev, replay evidence is not turned on in our runs and not
+  recommended to users until that can be shown.
 
 ## What it costs: healthy runs refused
 Block medians of 28 healthy controls of PR-466 (`/coord/handoff/PR-466/slow.jsonl`), by the run's length:
@@ -68,7 +71,7 @@ Block medians of 28 healthy controls of PR-466 (`/coord/handoff/PR-466/slow.json
 - The planned bc4 runs are about 122 blocks by bc6's figures (PR-613 Subscribers 123, PR-657 D1m 122).
 - The five recent runs: Q1 0.56 and Subscribers 1.33 are stored. PR-646 2.82, D1 6.26 and D1m 11.03 are refused, as wanted.
 - The limit is the trigger's own, not fitted here. If projects are refused again and again, the next step is smaller batches with row 4 judged per
-  batch, with its own review (R1404, PR-851). The 2.5 is not raised to fit these runs.
+  batch, with its own review (R1404, closed 2026-12-14: nobody will run such a seed). The 2.5 is not raised to fit these runs.
 
 ## Withheld evidence is kept, in a file that nothing lends from (orchestrator, 2026-12-13)
 - When the answer is `unknown`, and every other term of `batchClean` holds, the queued entries go to a side file:
@@ -86,10 +89,12 @@ Block medians of 28 healthy controls of PR-466 (`/coord/handoff/PR-466/slow.json
   `record()` path stays outside that catch, so its errors behave as today. With a `:memory:` store there is no side file.
 
 ## What the user sees
-- The warning `replay-evidence-not-stored`, when evidence **or** a qualification is withheld by this rule, once per reason, with the batch, its
-  counts and the files left out. It is built after the side file is written, and says either "kept in <path>, N entries" or "NOT kept:
-  <error>". It does not blame the tier when another term of `batchClean` failed.
-- `armingLine()` ends with `could not judge: <reason>` in place of `not triggered` when any batch was unknown.
+- The warning `replay-evidence-not-stored`, when evidence **or** a qualification is withheld by this rule, with the batch, its counts and the
+  files left out. It is built after the side file is written, and says either "kept in <path>, N entries" or "NOT kept: <error>". It comes
+  once per reason and outcome, so the side file's first use and a failed write are always said (code review, 2026-12-13). It does not
+  blame the tier when another term of `batchClean` failed, or when reuse was already off.
+- `armingLine()` ends with `could not judge: <reason>` in place of `not triggered` when any batch was unknown. Batches are judged only in a run
+  with the reuse setting on, so other runs' lines do not change.
 
 ## The live gate `itest:bcdev-prune`
 Its saved logs on `bc1` (`/coord/handoff/PR-671/prove/bc1/`) show one batch per leg, 100 readings in each SEED leg, 60 or more in every

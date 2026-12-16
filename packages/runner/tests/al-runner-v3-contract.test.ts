@@ -59,6 +59,62 @@ import {
   v3DefectWarnings,
   v3DefectsGone,
 } from "../src/al-runner-v3-contract";
+import { COVERAGE_PROBES, V3_COVERAGE_FACTS } from "../src/al-runner-v3-coverage-facts";
+
+/** R1427: one daemon per probe asked codeunit by codeunit, and one more per probe also asked in a batch. */
+const COVERAGE_DAEMONS = 7;
+
+/**
+ * R1427: a right answer to a coverage fact's app (found by its folder), one-shot or serve: rows and coverage document. Only
+ * the tests that were asked for: `test` and `excludeTests` are al-runner's substring filters on `Codeunit<id>.<method>`.
+ */
+function coverageAnswer(
+  dir: string,
+  ask: { readonly test?: unknown; readonly excludeTests?: unknown } = {},
+): {
+  tests: Record<string, unknown>[];
+  coverage: unknown[];
+  perTestCoverage: { test: string; coverage: unknown[] }[];
+} | null {
+  const p = COVERAGE_PROBES.find((x) => x.fact === folderName(dir));
+  if (p === undefined) return null;
+  const excluded = Array.isArray(ask.excludeTests) ? ask.excludeTests.map(String) : [];
+  const want = [
+    ...p.want,
+    ...(p.leftOut !== undefined
+      ? [{ name: `Codeunit${p.leftOut}.LeftOut`, outcome: "pass" as const, lines: [] }]
+      : []),
+  ].filter(
+    (w) =>
+      (ask.test === undefined || w.name.includes(String(ask.test))) &&
+      !excluded.some((e) => w.name.includes(e)),
+  );
+  const row = {
+    pass: { status: "pass" },
+    fail: { status: "fail", message: "red on purpose" },
+    refused: { status: "error", notRun: true, message: "NotRun: out-of-scope: http" },
+    timeout: { status: "error", notRun: true, message: "Test exceeded 3s timeout." },
+  };
+  const perTestCoverage = want.flatMap((w) =>
+    w.lines === "none"
+      ? []
+      : [
+          {
+            test: w.name,
+            coverage: w.lines.map((l) => {
+              const [file, line] = l.split(":");
+              return { file: `${dir}/src/${file}`, statements: [{ line: Number(line), hits: 1 }] };
+            }),
+          },
+        ],
+  );
+  const unhit = { file: `${dir}/src/Mark.Codeunit.al`, statements: [{ line: 1, hits: 0 }] };
+  return {
+    tests: want.map((w) => ({ name: w.name, ...row[w.outcome] })),
+    coverage: [unhit, ...perTestCoverage.flatMap((e) => e.coverage)], // one item per hit: they add up
+    perTestCoverage,
+  };
+}
 
 /**
  * PR-363: a fake manifest of `V3_KEEP_APP_FAMILIES` family apps, each with one case (`stream-never-created`, whose
@@ -197,6 +253,11 @@ function fakeV3(over: Over = {}): SpawnFn {
     if (key === "cu50656-shared-n2") burnCalls += 1;
     const o = over[key]?.(a);
     if (o !== undefined) return { stderr: "", ...o };
+    const covered = coverageAnswer(a.at(-1) ?? "", { test: `Codeunit${val("--codeunit")}.` });
+    if (covered !== null) {
+      await writeFile(val("--coverage-json"), JSON.stringify(covered));
+      return { exitCode: 1, stdout: JSON.stringify({ tests: covered.tests }), stderr: "" };
+    }
     if (has("--coverage-json")) {
       const cov = val("--coverage-json");
       const cu = val("--codeunit");
@@ -725,6 +786,10 @@ function earlierKillerAnswer(req: Record<string, unknown>): CapAnswer {
   return { tests: [A, { name: EARLIER_KILLER_B, entry: e?.id, ...B }], summary: {} };
 }
 
+/** R1427: is this serve request a coverage fact's? */
+const isCoverageRequest = (q: Record<string, unknown>): boolean =>
+  Array.isArray(q.sourcePaths) && coverageAnswer(String(q.sourcePaths[0])) !== null;
+
 /** R1390: is this serve request the tail-cut-keeps-rows fact's? */
 const isTailCutRequest = (q: Record<string, unknown>): boolean =>
   Array.isArray(q.sourcePaths) && folderName(String(q.sourcePaths[0])) === TAIL_CUT_FACT;
@@ -818,18 +883,31 @@ function fakeServe(
             capFact === "stop-groups" ||
             capFact === STOP_EARLIER_KILLER_FACT ||
             capFact === TAIL_CUT_FACT ||
+            isCoverageRequest(req) ||
             isEntryRequest(req))
         ) {
           // PR-114a: a capability fact's request (its own scratch folder is named for it). PR-342: and stop-groups'. PR-442: and the entry facts'. PR-452: and stop-groups-earlier-killer's.
+          const covered = coverageAnswer(
+            String((req.sourcePaths as unknown[] | undefined)?.[0] ?? ""),
+            req,
+          );
           const def = isEntryRequest(req)
             ? entryAnswer(req)
-            : capFact === "stop-groups"
-              ? stopGroupsAnswer(req)
-              : capFact === STOP_EARLIER_KILLER_FACT
-                ? earlierKillerAnswer(req)
-                : capFact === TAIL_CUT_FACT
-                  ? tailCutAnswer(req)
-                  : capabilityAnswer(capFact ?? "", req);
+            : covered !== null
+              ? {
+                  tests: covered.tests,
+                  summary: {
+                    coverage: covered.coverage,
+                    perTestCoverage: covered.perTestCoverage,
+                  },
+                }
+              : capFact === "stop-groups"
+                ? stopGroupsAnswer(req)
+                : capFact === STOP_EARLIER_KILLER_FACT
+                  ? earlierKillerAnswer(req)
+                  : capFact === TAIL_CUT_FACT
+                    ? tailCutAnswer(req)
+                    : capabilityAnswer(capFact ?? "", req);
           const ans = o.cap?.(capFact ?? "", req, def) ?? def;
           const send = (a: CapAnswer): void => {
             if ("hang" in a) late = a.hang;
@@ -928,8 +1006,10 @@ describe("R645: the probe's v3 processes run in its scratch dir, not the caller'
     // PR-114a: serve-keep-reasons' daemon and the capability facts' daemon; PR-340: and the carry fact's own; PR-342: and stop-groups'.
     // PR-363: and one fresh daemon per family app, after serve-keep-reasons' own (now 4 + V3_KEEP_APP_FAMILIES)
     // PR-442: and the entry facts' two (login replay off, on); PR-452: and stop-groups-earlier-killer's; R1390: and tail-cut-keeps-rows' six
-    // R1389: and serve-keep-clean's two per app, the main one included
-    expect(serveCwds).toHaveLength(13 + V3_KEEP_APP_FAMILIES + 2 * (1 + V3_KEEP_APP_FAMILIES));
+    // R1389: and serve-keep-clean's two per app, the main one included; R1427: and five for the coverage facts
+    expect(serveCwds).toHaveLength(
+      13 + COVERAGE_DAEMONS + V3_KEEP_APP_FAMILIES + 2 * (1 + V3_KEEP_APP_FAMILIES),
+    );
     for (const c of serveCwds) {
       expect(c).toBeDefined();
       expect(c).not.toBe(process.cwd());
@@ -1082,9 +1162,13 @@ describe("R612 serve-keep-reasons: a warn fact that pins V3_SERVE_SAFE_REFUSALS 
       ...Array.from({ length: 5 + V3_KEEP_APP_FAMILIES }, () => serveArgv), // PR-452: + stop-groups-earlier-killer's
       // R1390: tail-cut-keeps-rows' six, with the session's BC version (al-runner's sequence rules depend on it)
       ...Array.from({ length: 6 }, () => [...serveArgv, "--bc-version", BC, "--no-download"]),
+      // R1427: the coverage facts', with the entry facts' argv, but the packages folder absolute (on Windows it gets a drive)
+      ...Array.from({ length: COVERAGE_DAEMONS }, () =>
+        entryArgv.map((a) => (a === "/fake/deps" ? resolve(a) : a)),
+      ),
       entryArgv,
       entryArgv,
-      // R1389: serve-keep-clean's two per app (kept, fresh), started as serve-keep-reasons' are
+      // R1389: serve-keep-clean's two per app (kept, fresh), started as serve-keep-reasons' are.
       ...Array.from({ length: 2 * (1 + V3_KEEP_APP_FAMILIES) }, () => serveArgv),
     ]);
     const run = s.requests.filter(
@@ -1094,6 +1178,7 @@ describe("R612 serve-keep-reasons: a warn fact that pins V3_SERVE_SAFE_REFUSALS 
         !isStopGroupsRequest(q) &&
         !isEarlierKillerRequest(q) &&
         !isTailCutRequest(q) &&
+        !isCoverageRequest(q) &&
         !isEntryRequest(q) &&
         keepCleanAppOf(q) === undefined &&
         !String((q.sourcePaths as string[])[0]).startsWith(`${FAKE_KEEP_DIR}/`),
@@ -1546,6 +1631,7 @@ describe("§8 the contract probe", () => {
     expect(v3ContractRefusals(r)).toEqual([]);
     expect(r.facts.map((f) => f.fact).sort()).toEqual(
       [
+        ...V3_COVERAGE_FACTS,
         "batch-sequential-carry",
         "version",
         "unknown-flag-rejected",
@@ -1632,6 +1718,7 @@ describe("PR-114a: the eight capability facts", () => {
       STOP_GROUPS_FACT,
       STOP_EARLIER_KILLER_FACT,
       TAIL_CUT_FACT,
+      ...V3_COVERAGE_FACTS,
       ...V3_ENTRY_FACTS,
       "serve-keep-clean",
     ]);
@@ -1797,11 +1884,12 @@ describe("PR-114a: the eight capability facts", () => {
       STOP_GROUPS_FACT,
       STOP_EARLIER_KILLER_FACT,
       TAIL_CUT_FACT,
+      ...V3_COVERAGE_FACTS,
       ...V3_ENTRY_FACTS,
       "serve-keep-clean",
     ])
       expect(r.facts.find((x) => x.fact === n)?.verdict, n).toBe("matches");
-    expect(r.facts.length).toBe(55);
+    expect(r.facts.length).toBe(59);
     expect(classifyLegC(r.facts, V3_DEFECT_FACTS, V3_LEG_C_FACTS).outcome).toBe("pass");
   });
 
@@ -1817,8 +1905,10 @@ describe("PR-114a: the eight capability facts", () => {
     // the next fact, and every other, reads as if nothing had happened: a fresh daemon after the timeout
     for (const n of V3_CAPABILITY_FACTS.filter((x) => x !== "batch-no-cross-singleinstance"))
       expect(f(n)?.verdict, n).toBe("matches");
-    // R1389: last, serve-keep-clean's two per app
-    expect(serve.argvs.length).toBe(14 + V3_KEEP_APP_FAMILIES + 2 * (1 + V3_KEEP_APP_FAMILIES)); // serve-keep-reasons, then PR-363's family daemons, the capability daemon, its replacement, the carry fact's daemon, stop-groups', stop-groups-earlier-killer's (PR-452), tail-cut-keeps-rows' six (R1390), the two entry daemons (PR-442)
+    // R1389: last, serve-keep-clean's two per app; R1427: 14 + the coverage facts' five
+    expect(serve.argvs.length).toBe(
+      14 + COVERAGE_DAEMONS + V3_KEEP_APP_FAMILIES + 2 * (1 + V3_KEEP_APP_FAMILIES),
+    ); // serve-keep-reasons, then PR-363's family daemons, the capability daemon, its replacement, the carry fact's daemon, stop-groups', stop-groups-earlier-killer's (PR-452), tail-cut-keeps-rows' six (R1390), the two entry daemons (PR-442)
   });
 
   test("batch-onrun-excluded-no-carry: diverged when the excluded OnRun writer's row reaches the batch", async () => {
@@ -1981,7 +2071,7 @@ describe("PR-114a: the eight capability facts", () => {
         seen.set(name, readFileSync(join(dir, "src", "Batch.Codeunit.al"), "utf8"));
       return def;
     });
-    expect(r.facts.length).toBe(55);
+    expect(r.facts.length).toBe(59);
     expect([...seen.keys()].sort()).toEqual([...V3_CAPABILITY_FACTS, V3_CARRY_FACT].sort());
     // PR-342: stop-groups' own AL, ids 50781-50785 (its own scratch folder, so the carry fact's 50780s do not meet it).
     const stopIds = [...(stopAl ?? "").matchAll(/^codeunit (\d+) /gm)].map((m) => Number(m[1]));
@@ -2571,7 +2661,7 @@ describe("§8 the contract probe, continued", () => {
       kind: "contract",
       verdict: "matches",
     });
-    expect(r.facts.length).toBe(55);
+    expect(r.facts.length).toBe(59);
     expect(classifyLegC(r.facts, V3_DEFECT_FACTS, V3_LEG_C_FACTS).outcome).toBe("pass");
   });
 
@@ -2920,7 +3010,7 @@ describe("R639 (pre-commitment r9): leg C's BC readings", () => {
   });
 
   // Red (PR-452): drop the `stopEarlierKillerFact` push in runV3ContractProbe, or set V3_LEG_C_FACTS back to 52.
-  test("P10 (R590, r13; PR-114a; PR-340; PR-342; PR-442; PR-452; R1390; R1389): 55 facts, 9 defect, 18 contract, 1 warn, 27 capability-kind (8 + the carry fact + stop-groups + stop-groups-earlier-killer + tail-cut-keeps-rows + 14 entry facts + serve-keep-clean); the old counts 54, 53, 52, 38, 37, 36 and 28 are gate-fail", async () => {
+  test("P10 (R590, r13; PR-114a; PR-340; PR-342; PR-442; PR-452; R1390; R1389; R1427; R1434): 59 facts, 9 defect, 18 contract, 1 warn, 31 capability-kind (4 coverage facts + 8 + the carry fact + stop-groups + stop-groups-earlier-killer + tail-cut-keeps-rows + 14 entry facts + serve-keep-clean); the old counts 54, 53, 52, 38, 37, 36 and 28 are gate-fail", async () => {
     const r = await probe();
     const kinds = (k: string) => r.facts.filter((f) => f.kind === k).length;
     expect([
@@ -2929,8 +3019,10 @@ describe("R639 (pre-commitment r9): leg C's BC readings", () => {
       kinds("contract"),
       kinds("warn"),
       kinds("capability"),
-    ]).toEqual([55, 9, 18, 1, 27]);
-    expect(V3_LEG_C_FACTS).toBe(55);
+    ]).toEqual([59, 9, 18, 1, 31]);
+    expect(V3_LEG_C_FACTS).toBe(59);
+    expect(classifyLegC(r.facts, V3_DEFECT_FACTS, 58).outcome).toBe("gate-fail");
+    expect(classifyLegC(r.facts, V3_DEFECT_FACTS, 55).outcome).toBe("gate-fail");
     expect(classifyLegC(r.facts, V3_DEFECT_FACTS, 54).outcome).toBe("gate-fail");
     expect(classifyLegC(r.facts, V3_DEFECT_FACTS, 53).outcome).toBe("gate-fail");
     expect(classifyLegC(r.facts, V3_DEFECT_FACTS, 52).outcome).toBe("gate-fail");
@@ -3594,7 +3686,8 @@ describe("PR-340: the carry fact batch-sequential-carry", () => {
         // R1390: before those two, tail-cut-keeps-rows' six (mutant-daemon env too).
         // R1389: after them, serve-keep-clean's two per app (mutant-daemon env, login replay off).
         const keepClean = 2 * (1 + V3_KEEP_APP_FAMILIES);
-        expect(envs).toHaveLength(6 + 6 + 1 + V3_KEEP_APP_FAMILIES + keepClean);
+        // R1427: between the tail cut's six and the entry facts' two, the coverage facts' (a baseline's env: no variable).
+        expect(envs).toHaveLength(6 + 6 + COVERAGE_DAEMONS + 1 + V3_KEEP_APP_FAMILIES + keepClean);
         expect(
           envs
             .slice(-2 - keepClean, -keepClean)
@@ -3610,6 +3703,7 @@ describe("PR-340: the carry fact batch-sequential-carry", () => {
           undefined,
           undefined,
           ...Array.from({ length: 6 }, () => "1"),
+          ...Array.from({ length: COVERAGE_DAEMONS }, () => undefined),
           "1",
           "1",
           ...Array.from({ length: keepClean }, () => "1"),
@@ -4233,6 +4327,11 @@ describe("R1390: the tail-cut-keeps-rows fact (gate-only, and a diverged fails t
     });
     expect(r.facts.some((x) => x.fact === TAIL_CUT_FACT)).toBe(false);
     expect(s.requests.some(isTailCutRequest)).toBe(false);
+    // R1427: nor the coverage facts. Red: push `coverageFacts` outside the same guard.
+    expect(r.facts.some((x) => (V3_COVERAGE_FACTS as readonly string[]).includes(x.fact))).toBe(
+      false,
+    );
+    expect(s.requests.some(isCoverageRequest)).toBe(false);
   });
 });
 
@@ -4507,6 +4606,7 @@ describe("PR-363: serve-keep-reasons' per-family apps, each on its own fresh dae
             !isStopGroupsRequest(q) &&
             !isEarlierKillerRequest(q) &&
             !isTailCutRequest(q) &&
+            !isCoverageRequest(q) &&
             !isEntryRequest(q),
         ),
       ).toBe(false);
@@ -4618,5 +4718,120 @@ describe("PR-363: serve-keep-reasons' per-family apps, each on its own fresh dae
     expect(f?.verdict).toBe("unmeasurable");
     const n = V3_KEEP_APP_FAMILIES; // the short manifest: n families, one case each
     expect(f?.measured).toContain(`${n} of ${n} families, ${n} of ${V3_KEEP_CASES} cases`);
+  });
+});
+
+describe("R1427, R1431: the coverage facts ask as a baseline asks", () => {
+  const factOf = (r: V3ContractResult, name: string) => r.facts.find((f) => f.fact === name);
+
+  // Red: in coverageFacts' `serve`, send one unfiltered request for every probe.
+  test("serve: every codeunit alone by `test`; those without an OnRun also in one batch that leaves a codeunit out", async () => {
+    const s = fakeServe();
+    await probe({}, s.spawn);
+    const bodies = (name: string) =>
+      s.requests
+        .filter(
+          (q) => isCoverageRequest(q) && String((q.sourcePaths as string[])[0]).endsWith(name),
+        )
+        .map(({ test: t, excludeTests, coverage, perTestCoverage, testIsolation }) => ({
+          t,
+          excludeTests,
+          coverage,
+          perTestCoverage,
+          testIsolation,
+        }));
+    const asked = { coverage: true, perTestCoverage: true, testIsolation: "test" };
+    const alone = (...ids: number[]) =>
+      ids.map((id) => ({ t: `Codeunit${id}.`, excludeTests: undefined, ...asked }));
+    expect(bodies("coverage-onrun-under-first-test")).toEqual(alone(50895, 50896, 50897, 50898));
+    expect(bodies("coverage-login-under-first-test")).toEqual([
+      ...alone(50915, 50916, 50917, 50918, 50919),
+      { t: undefined, excludeTests: ["Codeunit50920."], ...asked },
+    ]);
+    expect(bodies("coverage-trigger-routes")).toEqual([
+      ...alone(50880, 50881),
+      { t: undefined, excludeTests: ["Codeunit50882."], ...asked },
+    ]);
+  });
+
+  // Red: drop `--codeunit` from coverageFacts' `oneShot` argv; or its `signal`.
+  test("one-shot: one call per test codeunit, with a time limit, so an endless test cannot hang the gate", async () => {
+    const calls: { codeunit: string; limited: boolean }[] = [];
+    const inner = fakeV3();
+    await runV3ContractProbe({
+      alRunnerPath: "/fake/alrunner",
+      expectedVersion: VERSION,
+      packagesDir: "/fake/deps",
+      bcVersion: BC,
+      alcPath: "/fake/alc",
+      alcIo: fakeAlcIo,
+      tasksetPath: "/usr/bin/taskset",
+      startBurner: () => ({ kill: () => {} }),
+      spawn: (argv, opts) => {
+        if (coverageAnswer(argv.at(-1) ?? "") !== null)
+          calls.push({
+            codeunit: argv[argv.indexOf("--codeunit") + 1] ?? "",
+            limited: opts?.signal !== undefined,
+          });
+        return inner(argv, opts);
+      },
+      serveSpawn: fakeServe().spawn,
+      libraryAssertApp: LIBRARY_ASSERT,
+    });
+    expect(calls).toEqual(
+      COVERAGE_PROBES.flatMap((p) =>
+        p.codeunits.map((id) => ({ codeunit: String(id), limited: true })),
+      ),
+    );
+  });
+
+  // Red: drop one of the two `.catch(failed)` in coverageFacts.
+  test("a one-shot that gives no JSON, and a daemon that answers an error, read unmeasurable for that fact only", async () => {
+    const s = fakeServe(SERVE_ROWS, {
+      cap: (name, _q, def) =>
+        name === "coverage-login-under-first-test" ? { error: "broken" } : def,
+    });
+    const r = await probe({ "cu50895-n3": () => ({ exitCode: 1, stdout: "not JSON" }) }, s.spawn);
+    expect(factOf(r, "coverage-onrun-under-first-test")).toMatchObject({ verdict: "unmeasurable" });
+    expect(factOf(r, "coverage-login-under-first-test")).toMatchObject({ verdict: "unmeasurable" });
+    expect(factOf(r, "coverage-trigger-routes")).toMatchObject({ verdict: "matches" });
+    expect(r.facts.length).toBe(59);
+  });
+
+  // Red: in coverageFacts' `answer`, drop `sumsDiffer`, or read a missing entry as an empty one; in `joined`, drop it.
+  test("R1434: totals that are not the sums, and an empty later test that has an entry, are diverged", async () => {
+    const read = async (change: (d: Record<string, unknown[]>) => Record<string, unknown>) => {
+      const s = fakeServe(SERVE_ROWS, {
+        cap: (name, _q, def) =>
+          name === "coverage-empty-test-entry" && "tests" in def
+            ? { ...def, summary: { ...def.summary, ...change(def.summary as never) } }
+            : def,
+      });
+      return factOf(await probe({}, s.spawn), "coverage-empty-test-entry");
+    };
+    expect((await read(() => ({})))?.verdict).toBe("matches");
+    const over = await read((d) => ({
+      coverage: [...(d.coverage ?? []), { file: "/x/Y.al", statements: [{ line: 4, hits: 1 }] }],
+    }));
+    expect(over?.verdict).toBe("diverged");
+    for (const how of ["alone: ", "batch: "])
+      expect(over?.measured).toContain(`${how}the totals are not the sums of the entries`);
+    const later = { test: "Codeunit50932.EmptyLater", coverage: [] };
+    const entry = await read((d) => ({ perTestCoverage: [...(d.perTestCoverage ?? []), later] }));
+    expect(entry?.verdict).toBe("diverged");
+    expect(entry?.measured).toContain("Codeunit50932.EmptyLater has a coverage entry, not none");
+  });
+
+  // Red: in judgeCoverageProbe, drop the `unexpected row` check.
+  test("a batch that runs the codeunit it left out is unmeasurable, never matches", async () => {
+    const s = fakeServe(SERVE_ROWS, {
+      cap: (name, _q, def) =>
+        name === "coverage-trigger-routes" && "tests" in def
+          ? { ...def, tests: [...def.tests, { name: "Codeunit50882.LeftOut", status: "pass" }] }
+          : def,
+    });
+    const f = factOf(await probe({}, s.spawn), "coverage-trigger-routes");
+    expect(f?.verdict).toBe("unmeasurable");
+    expect(f?.measured).toContain("unexpected row Codeunit50882.LeftOut");
   });
 });

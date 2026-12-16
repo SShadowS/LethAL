@@ -177,7 +177,7 @@ import {
   runMutantLineCountMessage,
   testAppRefusal,
 } from "../src/stale-test-app";
-import { ResultsStore } from "../src/store";
+import { ResultsStore, type ResumeInputs } from "../src/store";
 import {
   type CompiledTestApp,
   type PublishedTestApp,
@@ -2116,9 +2116,10 @@ ${TRIGGER_TABLE_AL}#endif
   });
 
   // R975. A table trigger the LINE rule finds unhit goes through the second coverageFilter call,
-  // against the non-green tests. It must reach that call's FALLBACK 1 (a failing test touched the
-  // table: `error`, R140's note) or nowhere (`no-coverage`), never its FALLBACK 2, which would hand
-  // it every failing test and print a false `coverage-triggers-unmatched`.
+  // against the non-green tests. It must end there as a failing test's (that test hit the mutant's own
+  // LINE: `error`, R140's note; R1428: touching the table elsewhere is not enough) or nowhere
+  // (`no-coverage`), never in that call's FALLBACK 2, which would hand it every failing test and print a
+  // false `coverage-triggers-unmatched`.
   describe("R975: a line-decided table trigger and the failing-test call", () => {
     const RED = "RedAtBaseline";
     const TWO_TEST_AL = `codeunit 79100 "Sandbox Tests"
@@ -2138,15 +2139,26 @@ ${TRIGGER_TABLE_AL}#endif
 `;
     // Line 1 of the table is hit by the green test, so the object is "touched" and the line rule
     // applies; no trigger mutant's statement is on line 1, so the line rule finds no hit.
-    async function runIt(redTouchesTable: boolean | "none") {
+    const EVERY_LINE = Array.from({ length: 40 }, (_, i) => i + 1);
+    async function runIt(
+      red: "hits-the-line" | "elsewhere" | "no-touch" | "none",
+      v3Refused = false,
+      greenTableLines: number[] = [1],
+    ) {
       const dirs = await makeProject(TWO_TEST_AL);
       await Bun.write(join(dirs.projectDir, "SandboxTable.Table.al"), TRIGGER_TABLE_AL);
       const backend = new StubBackend(CAPS_NST, (mutant, ref) =>
-        mutant === null && ref.method === RED && redTouchesTable !== "none" ? "fail" : "pass",
+        mutant === null && ref.method === RED && red !== "none"
+          ? v3Refused
+            ? "error"
+            : "fail"
+          : "pass",
       );
+      if (v3Refused)
+        backend.runnerRowFor = (ref) => (ref.method === RED ? "runner-refused" : undefined);
+      const redLines = { "hits-the-line": EVERY_LINE, elsewhere: [1], "no-touch": [], none: [] };
       backend.lineCoverageFor = () => [4];
-      backend.tableLinesFor = (ref) =>
-        ref.method === RED ? (redTouchesTable === true ? [1] : []) : [1];
+      backend.tableLinesFor = (ref) => (ref.method === RED ? redLines[red] : greenTableLines);
       const events: RunEvent[] = [];
       const store = new ResultsStore(":memory:");
       const warnSpy = spyOn(console, "warn").mockImplementation(() => {});
@@ -2177,8 +2189,40 @@ ${TRIGGER_TABLE_AL}#endif
       }
     }
 
-    test("a failing test that touched the table: error with R140's note", async () => {
-      const { report, warned, lineDecided } = await runIt(true);
+    test("R1428: a failing test that touched the table only elsewhere is not named: no-coverage, no note", async () => {
+      const { report, warned, lineDecided } = await runIt("elsewhere");
+      expect(lineDecided.length).toBeGreaterThan(0);
+      for (const m of lineDecided) {
+        expect(m.verdict).toBe("no-coverage");
+        expect(m.failureNote ?? "").not.toContain(RED);
+      }
+      expect(warned).toBe(false);
+      expect(report.untargetedTriggerCount).toBe(0);
+    });
+
+    test("R1428: no green test touched the table and the red one never hit the mutant's line (it may have failed inside the trigger): error, never `survived`", async () => {
+      const { report } = await runIt("elsewhere", false, []);
+      const table = report.mutants.filter((m) => m.file.includes("SandboxTable"));
+      expect(table.length).toBeGreaterThan(0);
+      for (const m of table) {
+        expect(m.verdict).toBe("error");
+        expect(m.failureNote).toContain(`Sandbox Tests.${RED}`);
+      }
+      expect(report.untargetedTriggerCount).toBe(0);
+    });
+
+    test("R1428: a test v3 REFUSED that touched the table elsewhere keeps R609's note: it might have gone on", async () => {
+      const { lineDecided } = await runIt("elsewhere", true);
+      expect(lineDecided.length).toBeGreaterThan(0);
+      for (const m of lineDecided) {
+        expect(m.verdict).toBe("no-coverage");
+        expect(m.failureNote).toContain("al-runner v3 refused");
+        expect(m.failureNote).toContain(`Sandbox Tests.${RED}`);
+      }
+    });
+
+    test("a failing test that hit the mutant's line: error with R140's note", async () => {
+      const { report, warned, lineDecided } = await runIt("hits-the-line");
       expect(lineDecided.length).toBeGreaterThan(0);
       for (const m of lineDecided) {
         expect(m.verdict).toBe("error");
@@ -2190,7 +2234,7 @@ ${TRIGGER_TABLE_AL}#endif
     });
 
     test("a failing test that did not touch the table: no-coverage, no unmatched warning", async () => {
-      const { report, warned, lineDecided } = await runIt(false);
+      const { report, warned, lineDecided } = await runIt("no-touch");
       expect(lineDecided.length).toBeGreaterThan(0);
       for (const m of lineDecided) {
         expect(m.verdict).toBe("no-coverage");
@@ -6580,7 +6624,9 @@ describe("runSession — Layer 5A deployment identity", () => {
     expect(err).toBeInstanceOf(UpgradeNotRestoredError);
     const msg = err instanceof Error ? err.message : "";
     expect(msg).toContain("could not be restored"); // BC's own text, verbatim
-    expect(msg).toContain("bc-linux-setup.ts");
+    // the recovery steps, and where they are written down (R1442: no server or script of ours)
+    expect(msg).toContain("in dependency order, each at a version above its stranded row");
+    expect(msg).toContain("docs/using-lethal-from-an-agent.md");
     expect(msg).toContain("tests app");
   });
 
@@ -7537,9 +7583,9 @@ describe("runSession — Layer 5A deployment identity", () => {
     const dirs = await makeProject();
     await Bun.write(join(dirs.testDir, "app.json"), testAppJson());
     const SIDECAR = "a".repeat(64);
-    const backend = (inputs: { dotnetSidecar: string; downloadDemoData: boolean }) =>
+    const backend = (inputs: ResumeInputs) =>
       Object.assign(new PhaseBackend(), servesTestApp(), { resumeInputs: async () => inputs });
-    const was = { dotnetSidecar: SIDECAR, downloadDemoData: true };
+    const was = { dotnetSidecar: SIDECAR, downloadDemoData: true, testFiles: {}, ownFiles: [] };
     const store = new ResultsStore(":memory:");
     await runSession({ backend: backend(was), store, ...dirs, selectorIds });
     const run = store.db.query("SELECT id FROM runs LIMIT 1").get() as { id: number };
@@ -7559,6 +7605,89 @@ describe("runSession — Layer 5A deployment identity", () => {
     // A run that recorded nothing (before this change) cannot prove its settings: refused, by name.
     store.db.run("UPDATE runs SET resume_inputs = NULL WHERE id = ?", [run.id]);
     await expect(resume(was, run.id)).rejects.toThrow(/did not record its al-runner-v3 settings/);
+    store.close();
+  });
+
+  // Red: do not pass the session's list to the lookup.
+  test("R1435: a baseline is lent only by a run that recorded the same list of test project files", async () => {
+    const dirs = await makeProject();
+    await Bun.write(join(dirs.testDir, "app.json"), testAppJson());
+    const inputs = (testFiles: Record<string, string>, ownFiles: string[] = []): ResumeInputs => ({
+      dotnetSidecar: "none",
+      downloadDemoData: false,
+      testFiles,
+      ownFiles,
+    });
+    const backend = (now: ResumeInputs) =>
+      Object.assign(new PhaseBackend(), servesTestApp(), { resumeInputs: async () => now });
+    const store = new ResultsStore(":memory:");
+    const was = inputs({ "app.json": "a" });
+    await runSession({ backend: backend(was), store, ...dirs, selectorIds });
+    const asked: unknown[] = [];
+    const real = store.findBaselineSnapshot.bind(store);
+    store.findBaselineSnapshot = (...a) => {
+      asked.push(a[7]);
+      return real(...a);
+    };
+    store.db.run("DELETE FROM test_results WHERE mutant_row_id IS NOT NULL");
+    store.db.run("DELETE FROM mutants");
+    store.db.run("UPDATE runs SET finished_at = NULL");
+    // An own file of this run that the first one did not have: the resume goes on, under this run's own list.
+    const now = inputs({ "app.json": "a", "run2.ndjson": "x" }, ["run2.ndjson"]);
+    await runSession({ backend: backend(now), store, ...dirs, selectorIds, resume: 1 });
+    expect(asked).toEqual([now.testFiles]);
+    store.close();
+  });
+
+  // Red, in this order: compare nothing; name the first file only; leave out the second run's own files only; read a
+  // missing list as an empty one; refuse a backend that records no list.
+  test("R1435: a resume after a change of the test project's files is refused before it writes or deploys, and names each file", async () => {
+    const dirs = await makeProject();
+    await Bun.write(join(dirs.testDir, "app.json"), testAppJson());
+    let deploys = 0;
+    const backend = (inputs?: ResumeInputs) => {
+      const b = Object.assign(
+        new PhaseBackend(),
+        servesTestApp(),
+        inputs !== undefined ? { resumeInputs: async () => inputs } : {},
+      );
+      const deploy = b.deploy.bind(b);
+      b.deploy = (...a: Parameters<typeof deploy>) => {
+        deploys += 1;
+        return deploy(...a);
+      };
+      return b;
+    };
+    const inputs = (testFiles: Record<string, string>, ownFiles: string[] = []): ResumeInputs => ({
+      dotnetSidecar: "none",
+      downloadDemoData: false,
+      testFiles,
+      ownFiles,
+    });
+    const files = { "app.json": "a", "res.txt": "r", "run1.ndjson": "e" };
+    const was = inputs(files, ["run1.ndjson"]);
+    const store = new ResultsStore(":memory:");
+    await runSession({ backend: backend(was), store, ...dirs, selectorIds });
+    const { id } = store.db.query("SELECT id FROM runs LIMIT 1").get() as { id: number };
+    const runs = () => (store.db.query("SELECT count(*) AS n FROM runs").get() as { n: number }).n;
+    store.db.run("UPDATE runs SET finished_at = NULL");
+    const resume = (now: ResumeInputs | undefined, how: "last" | number) =>
+      runSession({ backend: backend(now), store, ...dirs, selectorIds, resume: how });
+    const changed = inputs({ "app.json": "b", "new.txt": "n", "run1.ndjson": "e2" });
+    deploys = 0;
+    for (const how of [id, "last"] as const) {
+      await expect(resume(changed, how)).rejects.toThrow(
+        /app\.json \(changed\), new\.txt \(added\), res\.txt \(removed\)\. Put the old files back \(R1435\), or drop/,
+      );
+    }
+    expect([deploys, runs()]).toEqual([0, 1]);
+    // The old files are back; each run's own file differs, or is new, and neither counts.
+    const back = inputs({ ...files, "run1.ndjson": "grown", "run2.ndjson": "x" }, ["run2.ndjson"]);
+    expect((await resume(back, id)).validity.caveats).toContain("resumed");
+    store.db.run("UPDATE runs SET finished_at = NULL WHERE id = ?", [id]);
+    store.db.run("UPDATE runs SET resume_inputs = json_remove(resume_inputs, '$.testFiles')");
+    await expect(resume(was, id)).rejects.toThrow(/did not record the files of the test project/);
+    expect((await resume(undefined, id)).validity.caveats).toContain("resumed"); // bcdev has no list
     store.close();
   });
 });
@@ -21650,9 +21779,19 @@ describe("GH-24: per-mutant reach", () => {
   // codeunit; the table's trigger mutants take the fallback and survive.
   // R975: the line rule leaves a table whose object NO green test touched on FALLBACK 2, so this
   // stays reachable with complete line coverage; only the guard decides here.
+  // R1427: with an answer from EVERY baseline test such a table reads `no-coverage`, so BTest times out at baseline.
   test("R926: an all-green-attributed survivor is never called unreached", async () => {
-    const dirs = await makeProjectWithTriggerTable();
-    const backend = v3Backend(() => [4]);
+    const dirs = await makeProject(REACH_TESTS_AL);
+    await Bun.write(join(dirs.projectDir, "SandboxTable.Table.al"), TRIGGER_TABLE_AL);
+    const backend = v3Backend(
+      () => [4],
+      (mutant, ref) => (mutant === null && ref.method === "BTest" ? "timeout" : "pass"),
+    );
+    const run = backend.run.bind(backend);
+    backend.run = async (ref, opts) => {
+      const { coverage, ...v } = await run(ref, opts);
+      return v.outcome === "timeout" || coverage === undefined ? v : { ...v, coverage };
+    };
     const events: RunEvent[] = [];
     const warnSpy = spyOn(console, "warn").mockImplementation(() => {});
     try {

@@ -190,6 +190,8 @@ export interface MutantRow {
   readonly coveringTests?: readonly string[];
   readonly coverageAttribution?: CoverageAttribution;
   readonly unplaceable?: boolean;
+  /** R1431: see `MutantOutcome.coveredByStart` (report.ts). NULL: none, or a row older than the column. */
+  readonly coveredByStart?: readonly string[];
   /**
    * C02-06: true when `--resume` carried this verdict from a prior run instead of measuring it.
    * `record()` always passes it; absent writes NULL, which `lethal verify` reads as "unknown" and
@@ -312,10 +314,15 @@ export interface TestAppIdentity {
  * the resolved .NET sidecar (its dll's sha256, or "none") and R885's demo-data download. Kept
  * readable in their own column, not folded into `config_fingerprint`, so a refusal can say which
  * changed and from what to what, and so every older fingerprint stays what it was.
+ * R1435: and the test project's compared files but for `.al` (`listTestInputs` and app.json), as path to sha256 with sorted
+ * keys, so a refusal can name each file. `null` only on a row recorded before it: such a run is not resumed and lends no
+ * baseline. `ownFiles`: LethAL's own files in that run, by the same paths; a resume leaves out both runs' own files.
  */
 export interface ResumeInputs {
   readonly dotnetSidecar: string;
   readonly downloadDemoData: boolean;
+  readonly testFiles: Readonly<Record<string, string>> | null;
+  readonly ownFiles: readonly string[];
 }
 
 /** R886: a stored `resume_inputs`, checked. NULL is "not recorded" and stays `null`. */
@@ -324,7 +331,12 @@ function parseResumeInputs(value: string | null, runId: number): ResumeInputs | 
   try {
     const v = JSON.parse(value) as Record<string, unknown>;
     if (typeof v.dotnetSidecar === "string" && typeof v.downloadDemoData === "boolean")
-      return { dotnetSidecar: v.dotnetSidecar, downloadDemoData: v.downloadDemoData };
+      return {
+        dotnetSidecar: v.dotnetSidecar,
+        downloadDemoData: v.downloadDemoData,
+        testFiles: (v.testFiles ?? null) as ResumeInputs["testFiles"],
+        ownFiles: (v.ownFiles ?? []) as ResumeInputs["ownFiles"],
+      };
   } catch {
     // falls through to the throw
   }
@@ -847,8 +859,11 @@ CREATE TABLE IF NOT EXISTS bc_prune_audit (
  * "no line was hit"; the first reader that decides anything from it bumps this.
  * 3: PR-606, that first reader (the reach prune's cold lines). A format-2 snapshot may predate `lineEvidence`, so it
  * is never reused: every run on this build takes one fresh baseline per batch the first time.
+ * 4: R1431, `CoverageMap.startedBy` and `TestVerdict.startCoverage`, which decide covering sets. In a format-3 snapshot
+ * their absence does not say that a test was its request's first, so it is never reused. The cost, once, is the same.
+ * A row can hold both: its own `coverage`, and the lines of a first test that the recording session did not measure.
  */
-export const SNAPSHOT_PAYLOAD_FORMAT = 3;
+export const SNAPSHOT_PAYLOAD_FORMAT = 4;
 
 /** The `mutants` rows history may lend: survivors, never a pruned one (PR-303: it never ran a test). */
 const LENDABLE_SURVIVOR =
@@ -967,6 +982,7 @@ export class ResultsStore {
       "unplaceable INTEGER",
       // R193: the sixth identity component. NULL on a pre-R193 row, read back as 0.
       "identity_ordinal INTEGER",
+      "covered_by_start TEXT", // R1431
     ]) {
       const name = col.split(" ")[0] ?? "";
       if (!cols.some((c) => c.name === name)) {
@@ -2509,14 +2525,15 @@ export class ResultsStore {
 
   /**
    * R1298: the mutants (`looseMutantKey`) for which `runId` holds a kill or a survivor, scored or copied. A row of a
-   * lost batch or a degraded window reads `error` (R513) and holds nothing.
+   * lost batch or a degraded window reads `error` (R513) and holds nothing. R1427: `only: "kills"` leaves the survivors out.
    */
-  heldVerdictKeys(runId: number): Set<string> {
+  heldVerdictKeys(runId: number, only?: "kills"): Set<string> {
+    const survivors = only === "kills" ? "" : ", 'survived', 'known-survivor'";
     const rows = this.db
       .query(
         `SELECT ast_hash AS astHash, codeunit_name AS codeunitName, procedure_name AS procedureName, operator_name AS operatorName
          FROM mutants m WHERE m.run_id = ? AND m.procedure_name IS NOT NULL
-           AND ${EFFECTIVE_VERDICT_SQL} IN ('killed', 'timeout-killed', 'survived', 'known-survivor')`,
+           AND ${EFFECTIVE_VERDICT_SQL} IN ('killed', 'timeout-killed'${survivors})`,
       )
       .all(runId) as Parameters<typeof looseMutantKey>[0][];
     return new Set(rows.map(looseMutantKey));
@@ -2550,6 +2567,8 @@ export class ResultsStore {
    * PR-479: and a bcdev-client session lends only from a bcdev-client run, and no other session from
    * one: `sessionBackend` is this session's backend name, and the client-ness of the two must agree.
    * (Other pairs are `runMayLend`'s to refuse.) Absent, no filter: only unit callers omit it.
+   * R1435: with `testFiles` (al-runner v3, `ResumeInputs`), only from a run that recorded the same list. A resource or an
+   * app.json can change while the test app's hash (its `.al` files) does not. `=` never matches NULL.
    */
   findBaselineSnapshot(
     batchHash: string,
@@ -2561,6 +2580,7 @@ export class ResultsStore {
     /** PR-559 (review S1): given, only a run that recorded the same BC build AND control version lends (`=` never
      *  matches NULL, so an unknown on either side lends none). A generation survives an in-place upgrade. */
     build?: { readonly bcBuild?: string; readonly controlVersion?: string },
+    testFiles?: ResumeInputs["testFiles"], // `null` (not known) matches no run: only `undefined` is "no filter"
   ): BaselineSnapshot | null {
     const row = this.db
       .query(
@@ -2574,6 +2594,7 @@ export class ResultsStore {
              AND (?6 IS NULL OR server_generation = ?6)
              AND (?8 IS NULL OR ((COALESCE(backend, '') = ?9) = (?8 = ?9)))
              AND (?10 = 0 OR (bc_build = ?11 AND control_version = ?12))
+             AND (?13 IS NULL OR json_extract(resume_inputs, '$.testFiles') = ?13)
              AND COALESCE(test_app_hash, '') NOT LIKE '%|pending')
            AND NOT EXISTS (SELECT 1 FROM suspect_snapshots s WHERE s.run_id = baseline_snapshots.run_id AND s.batch_index = baseline_snapshots.batch_index)
            AND NOT EXISTS (SELECT 1 FROM lost_batches l WHERE l.run_id = baseline_snapshots.run_id AND l.batch_index = baseline_snapshots.batch_index)
@@ -2593,6 +2614,7 @@ export class ResultsStore {
         build !== undefined ? 1 : 0,
         build?.bcBuild ?? null,
         build?.controlVersion ?? null,
+        testFiles !== undefined ? JSON.stringify(testFiles) : null,
       ) as {
       run_id: number;
       batch_index: number;
@@ -2736,8 +2758,8 @@ export class ResultsStore {
          operator_name, operator_major, file, line, verdict, killing_test, failure_note,
          killing_test_failure, kill_position, stop_evidence, kill_reproduced, reproduced_failure, duration_ms,
          batch_index, runner, covering_tests, coverage_attribution, unplaceable, identity_ordinal,
-         carried, member_hash, reach)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+         carried, member_hash, reach, covered_by_start)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
       )
       .get(
         runId,
@@ -2767,6 +2789,7 @@ export class ResultsStore {
         row.carried === undefined ? null : row.carried ? 1 : 0,
         row.memberHash ?? null,
         row.reach !== undefined ? JSON.stringify(row.reach) : null,
+        row.coveredByStart !== undefined ? JSON.stringify(row.coveredByStart) : null,
       ) as { id: number };
     this.#markOf(runId).mutantId = r.id;
     return r.id;

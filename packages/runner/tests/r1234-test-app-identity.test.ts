@@ -17,7 +17,6 @@ import type { RunEvent } from "../src/events";
 import { createEmitter } from "../src/events";
 import { runSession } from "../src/orchestrator";
 import { ResultsStore } from "../src/store";
-import { TestAppDriftedError } from "../src/test-membership";
 import { servedIsInstalled, testAppJson, testAppPackage } from "./helpers/proven-test-app";
 import { scratchDirs } from "./helpers/scratch";
 
@@ -149,7 +148,9 @@ const lastRun = (store: ResultsStore) =>
   (store.db.query("SELECT MAX(id) AS id FROM runs").get() as { id: number }).id;
 
 describe("PR-476 test 5, the al-runner builder: its drift check fires when the test source moves", () => {
-  test("a test-source change after batch 0 is TestAppDriftedError at batch 1 (and nothing throws without it)", async () => {
+  // PR-887 (R1432): on al-runner v3 it ended the run without a report. Batch 0's last requests may have read the moved
+  // source, so that batch is taken back. Red: drop `TestAppDriftedError` from `lateErrorTrust`'s doubtful errors.
+  test("a test-source change after batch 0 is TestAppDriftedError at batch 1: a quarantined report, batch 0 taken back (and nothing without it)", async () => {
     const run = async (move: boolean) => {
       const dirs = await project(true);
       const store = new ResultsStore(":memory:");
@@ -157,26 +158,31 @@ describe("PR-476 test 5, the al-runner builder: its drift check fires when the t
         if (move)
           writeFileSync(join(dirs.testDir, "SandboxTests.Codeunit.al"), `${TESTS_AL}// moved\n`);
       });
-      const out = await runSession({ ...base(store, dirs), backend, maxGuardsPerBatch: 1 }).then(
-        () => undefined,
-        (e: unknown) => e,
-      );
-      return { out, store };
+      return runSession({ ...base(store, dirs), backend, maxGuardsPerBatch: 1 });
     };
     const control = await run(false);
-    expect(control.out).toBeUndefined();
+    expect(control.quarantined).toBeUndefined();
+    expect(control.mutants.some((m) => m.verdict === "error")).toBe(false);
     const moved = await run(true);
-    expect(moved.out).toBeInstanceOf(TestAppDriftedError);
-    const e = moved.out as TestAppDriftedError;
-    expect(e.proven).toStartWith("source:");
-    expect(e.now).toStartWith("source:");
-    expect(e.now).not.toBe(e.proven);
+    const reason = moved.quarantined?.reason ?? "";
+    const [, proven, now] =
+      /TestAppDriftedError: .* proven to be (source:\S+), and at batch 1 it reads (source:\S+)\. /.exec(
+        reason,
+      ) ?? [];
+    expect(proven).toBeDefined();
+    expect(now).toBeDefined();
+    expect(now).not.toBe(proven);
+    expect(reason).toContain("row(s) of batch 0, 1.");
+    expect(moved.mutants.length).toBeGreaterThan(0);
+    expect(moved.mutants.every((m) => m.verdict === "error")).toBe(true);
   });
 });
 
 const OLD_FORM = (suffix = "") => `package:${"a".repeat(64)}${suffix}`;
 const SENTENCE = "the prior run's test-app identity is the pre-R1234 form (package:<hex>)";
 const BOTH = "or a package LethAL does not content-hash (signed or of unknown shape)";
+const REBUILT =
+  "its content changed (a source, entry, version or manifest field), or, on a BC server, the same source was built again from a folder that lists its files in another order";
 
 /** A first session that leaves an unfinished run; its identity is rewritten to `identity`, then a
  *  second session resumes it. The refusal's text, or `undefined` when it did not refuse. */
@@ -239,6 +245,26 @@ describe("PR-476 test 7: an old-form prior says so, naming both causes, on every
     expect(msg).toContain("A recompile that changes only the build timestamp no longer counts");
     expect(msg).not.toContain("a recompile alc did not reproduce byte for byte");
   });
+  test("R1445: the refusal names both causes of another identity, and the way back only where it works", async () => {
+    const wayBack =
+      "To resume it, publish the test app package it was measured on again. Drop the resume flag";
+    const c2 = `package:c2:${"b".repeat(64)}`;
+    const msg = await resumeRefusal(c2);
+    expect(msg).toContain(REBUILT);
+    expect(msg).not.toContain("means different content");
+    expect(msg).toContain(wayBack);
+    // Publishing the old package again would not make these resumable.
+    for (const id of [
+      OLD_FORM(),
+      `${c2}|pending`,
+      `${c2}|closed-world:revoked`,
+      `source:${"c".repeat(64)}`,
+    ]) {
+      const other = await resumeRefusal(id);
+      expect(other).toContain("Drop the resume flag");
+      expect(other).not.toContain("To resume it, publish");
+    }
+  });
   test("--skip-known-survivors: the history warning carries the sentence", async () => {
     const dirs = await project();
     const store = new ResultsStore(":memory:");
@@ -258,6 +284,7 @@ describe("PR-476 test 7: an old-form prior says so, naming both causes, on every
     expect(warnings).toHaveLength(1);
     expect(warnings[0]).toContain(SENTENCE);
     expect(warnings[0]).toContain(BOTH);
+    expect(warnings[0]).toContain(REBUILT);
     store.close();
   });
 });

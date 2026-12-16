@@ -176,6 +176,7 @@ class Stub implements ExecutionBackend {
       durationMs: active === null ? this.baselineMs : 5,
       ...(active === null
         ? {
+            measuredDurationMs: this.baselineMs, // PR-847: the tier monitor reads a test's own time only
             coverage: {
               granularity: "procedure" as const,
               entries: [
@@ -204,6 +205,7 @@ class Stub implements ExecutionBackend {
       ref: m.ref,
       outcome: "pass",
       durationMs: 5,
+      measuredDurationMs: 1000,
       sessionId,
       testRunsBefore: 0,
       attestation: { observedAny: true, identityMismatch: false },
@@ -315,6 +317,8 @@ async function go(o: {
       doubleReplay: (o.mode ?? "shadow") === "shadow" && o.single !== true,
       ...(o.reuse !== undefined ? { reuse: { storePath: o.reuse } } : {}),
     },
+    // PR-847: these batches are far smaller than the readings a real tier needs to count as "not slowed".
+    tierSlowdownHost: { minReadings: 1 },
     lease: {
       client: new OkLease(),
       serverGeneration: async () => o.generation ?? GEN,

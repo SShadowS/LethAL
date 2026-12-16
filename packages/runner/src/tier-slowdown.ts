@@ -166,6 +166,8 @@ export interface TierSlowdownDeps {
   readonly sleep?: (startWallMs: number, endWallMs: number) => SleepVerdict | undefined;
   /** PR-589: the wall clock (ms) for the suspend log. Absent: `Date.now`. */
   readonly wallNow?: () => number;
+  /** PR-847: test seam for `judgeBatch`'s fewest readings and its tail (default `TIER_SLOWDOWN_MIN_ROWS`). Not the trigger's. */
+  readonly minReadings?: number;
 }
 
 /** r5 amendment 1: the figures of a hot window the PSI guard suppressed. */
@@ -188,6 +190,40 @@ export interface TierSlowdownGuarded {
 
 /** PR-589 (R1293): what the suspend log says about a wall-clock window: `none` when this host has no log. */
 type SleepJudgement = "clean" | "suspended" | "unknown" | "none";
+
+/** PR-847 (R1400): a batch that lost more than this share of its readings to the suspend log cannot be judged. Not measured. */
+export const TIER_BATCH_MAX_DROPPED = 0.05;
+
+/** PR-847: one batch's readings: kept, left out by the suspend log, and never usable (no reference, or one too short). */
+export interface TierBatchCounts {
+  readonly kept: number;
+  readonly dropped: number;
+  readonly skipped: number;
+  /** The median ratio of each full block of 50 readings, in order. */
+  readonly blockMedians: readonly number[];
+}
+
+/** PR-847 (R1400): whether a batch's tier is known not to have slowed. Only `not-slowed` may store replay evidence. */
+export type TierBatchState = TierBatchCounts &
+  (
+    | { readonly state: "not-slowed" }
+    | { readonly state: "slowed" }
+    | { readonly state: "unknown"; readonly reason: string }
+  );
+
+/** PR-847: the batch's state; with no monitor nothing was read, so it is unknown, never "not slowed". */
+export function tierBatchState(monitor: TierSlowdownMonitor | undefined): TierBatchState {
+  return (
+    monitor?.judgeBatch() ?? {
+      state: "unknown",
+      reason: "no monitor",
+      kept: 0,
+      dropped: 0,
+      skipped: 0,
+      blockMedians: [],
+    }
+  );
+}
 
 interface FedRow {
   readonly t: number;
@@ -228,6 +264,72 @@ export class TierSlowdownMonitor {
     this.shadowErrors += 1;
     this.firstShadowError ??= e instanceof Error ? `${e.name}: ${e.message}` : String(e);
   }
+
+  /** PR-847: the session counters when the batch began. They are never reset: `fed` times the trigger's checks. */
+  #batchStart = { errors: 0, dropped: 0, skipped: 0 };
+  /** PR-847: the batch's kept ratios. A reading whose store read threw never gets here, though `fed` counted it. */
+  #batchRatios: number[] = [];
+  /** PR-847: the suspend log was read earlier in the session and was gone for a reading of this batch. */
+  #batchLogGone = false;
+  /** PR-847: a hot batch was seen; it stays for the rest of the session. */
+  #wasHot = false;
+  #couldNotJudge: string | undefined;
+
+  #totals(): { errors: number; dropped: number; skipped: number } {
+    return {
+      errors: this.shadowErrors,
+      dropped: this.skippedSuspended + this.skippedSleepUnknown,
+      skipped: this.skippedNoReference + this.skippedUnderMin,
+    };
+  }
+
+  /** PR-847 (R1400): called before a batch's first mutant. */
+  beginBatch(): void {
+    this.#batchStart = this.#totals();
+    this.#batchRatios = [];
+    this.#batchLogGone = false;
+  }
+
+  /** PR-847 (R1400): called after a batch's last mutant. The first rule that matches wins (spec, "The rule"). */
+  judgeBatch(): TierBatchState {
+    const ratios = this.#batchRatios;
+    const min = this.d.minReadings ?? TIER_SLOWDOWN_MIN_ROWS;
+    const blockMedians: number[] = [];
+    for (let i = TIER_SLOWDOWN_MIN_ROWS; i <= ratios.length; i += TIER_SLOWDOWN_MIN_ROWS)
+      blockMedians.push(medianOf(ratios.slice(i - TIER_SLOWDOWN_MIN_ROWS, i)));
+    // Judged before any answer, so a hot batch is remembered also when an earlier rule names the reason.
+    const tail = ratios.length >= min ? [medianOf(ratios.slice(-min))] : [];
+    if (
+      [...blockMedians, ...tail].some((m) => m >= TIER_SLOWDOWN_STOP) ||
+      this.guardedChecks > 0 ||
+      this.sleepGuardedChecks > 0
+    )
+      this.#wasHot = true;
+    const total = this.#totals();
+    const kept = ratios.length;
+    const dropped = total.dropped - this.#batchStart.dropped;
+    const counts = {
+      kept,
+      dropped,
+      skipped: total.skipped - this.#batchStart.skipped,
+      blockMedians,
+    };
+    if (this.#trigger !== undefined) return { state: "slowed", ...counts };
+    const reason =
+      total.errors > this.#batchStart.errors
+        ? "monitor error"
+        : this.#batchLogGone || dropped > TIER_BATCH_MAX_DROPPED * (kept + dropped)
+          ? "suspend log"
+          : this.#wasHot
+            ? "hot, not confirmed"
+            : kept < min
+              ? "too few readings"
+              : undefined;
+    if (reason === undefined) return { state: "not-slowed", ...counts };
+    this.#couldNotJudge ??= reason;
+    return { state: "unknown", reason, ...counts };
+  }
+
   #rows: FedRow[] = [];
   #firstT: number | undefined;
   #trigger: TierSlowdownStop | undefined;
@@ -308,6 +410,7 @@ export class TierSlowdownMonitor {
         afterSnapshotId: this.d.snapshotId(),
       },
     });
+    this.#batchRatios.push(row.ownMs / ref);
     if (this.fed % TIER_SLOWDOWN_CHECK_EVERY === 0) this.#check(t, this.#firstT);
   }
 
@@ -388,7 +491,10 @@ export class TierSlowdownMonitor {
       this.sleepLogSeen = true;
       return "unknown";
     }
-    if (v === undefined) return "none";
+    if (v === undefined) {
+      if (this.sleepLogSeen) this.#batchLogGone = true;
+      return "none";
+    }
     this.sleepLogSeen = true;
     return v.verdict;
   }
@@ -401,7 +507,7 @@ export class TierSlowdownMonitor {
   sleepDropWarning(): string | undefined {
     const dropped = this.skippedSuspended + this.skippedSleepUnknown;
     if (dropped === 0 || dropped < this.fed) return undefined;
-    return `[lethal] ${TIER_SLOWDOWN_SLEEP_DROPPED_CODE}: the tier-slowdown monitor left out ${dropped} of ${dropped + this.fed} passing readings because the server1 suspend log marks their window suspended (${this.skippedSuspended}) or cannot vouch for it (${this.skippedSleepUnknown}). With most readings out, it could not judge this run's tier speed; it never stops on such a window (owner rule 2026-12-01). If the log writer is down, ask kraken.`;
+    return `[lethal] ${TIER_SLOWDOWN_SLEEP_DROPPED_CODE}: the tier-slowdown monitor left out ${dropped} of ${dropped + this.fed} passing readings because the host's suspend log marks their window suspended (${this.skippedSuspended}) or cannot vouch for it (${this.skippedSleepUnknown}). With most readings out, it could not judge this run's tier speed; it never stops on such a window. Check that the program that writes the log is running.`;
   }
 
   /** PR-589: the dropped-reading counts, each only when non-zero (older events and reports carry none). */
@@ -424,7 +530,7 @@ export class TierSlowdownMonitor {
       this.shadowErrors === 0
         ? ""
         : `; ${this.shadowErrors} monitor error(s) caught in shadow mode (first: ${this.firstShadowError ?? "?"})`;
-    return `[lethal] tier-slowdown monitor: mode ${this.d.stopMode ? "stop" : "shadow"}; fed ${this.fed} passing rows, skipped ${skipped} (no reference ${this.skippedNoReference}, under ${TIER_SLOWDOWN_MIN_REF_MS} ms ${this.skippedUnderMin}); ${this.checks} check(s), highest window median ${high}, PSI unreadable ${this.psiUnreadable} time(s), baseline PSI ${base}; ${this.guardedChecks} hot window(s) guarded out by PSI; ${this.#sleepPart()}${this.#trigger === undefined ? "not triggered" : "TRIGGERED"}${errors}`;
+    return `[lethal] tier-slowdown monitor: mode ${this.d.stopMode ? "stop" : "shadow"}; fed ${this.fed} passing rows, skipped ${skipped} (no reference ${this.skippedNoReference}, under ${TIER_SLOWDOWN_MIN_REF_MS} ms ${this.skippedUnderMin}); ${this.checks} check(s), highest window median ${high}, PSI unreadable ${this.psiUnreadable} time(s), baseline PSI ${base}; ${this.guardedChecks} hot window(s) guarded out by PSI; ${this.#sleepPart()}${this.#trigger !== undefined ? "TRIGGERED" : this.#couldNotJudge !== undefined ? `could not judge: ${this.#couldNotJudge}` : "not triggered"}${errors}`;
   }
 
   /** PR-589: the arming line's suspend-log part (none when no judge is wired, so older lines are unchanged). */

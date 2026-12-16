@@ -554,6 +554,12 @@ baseline in a covering test's codeunit, so a kill it might make on BC is not mea
   noted survivors were killed that way, and they are not counted as real kills above. When you
   confirm on BC, read the killing failure before crediting the kill.
 
+**A table no test reached** (`[v3-no-test-in-table]`, [R1427](docs/roadmap/R1427.md)). On v3, a mutant in a table trigger does not run
+when no baseline test has a line in that table. It reads `no-coverage`, and its note says how many tests did not pass: what such a test would
+have run after it stopped is not known. Read it as "no passing test came near this table", so the finding is a missing test, not a weak one.
+Code that runs at install is not measured. When one test has no coverage answer (it was stopped at the time limit, for example), or a
+refused test did reach the table, these mutants run every passing test as before and can read `survived`.
+
 **Confirm only the noted survivors on BC** (`--confirm-from`, `lethal confirm-merge`). You do not
 have to run the whole project on BC. Run v3 first, then ask BC about the mutants the note marks:
 
@@ -564,8 +570,14 @@ lethal confirm-merge v3.json bc.json --out confirmed.json
 ```
 
 The BC run deploys only: the noted survivors, the `no-coverage` rows whose note says v3 refused the
-covering tests, and a seeded sample (default 30) of unnoted survivors. The sample re-measures, for
-your project, how often an unnoted survivor is wrong. `--confirm-sample 0` turns it off.
+covering tests, one `no-coverage` mutant per table that no test reached on v3 (`[v3-no-test-in-table]`, above; at most 12 tables),
+and a seeded sample (default 30) of unnoted survivors. The sample re-measures, for
+your project, how often an unnoted survivor is wrong. `--confirm-sample 0` turns the sample off, not the others.
+
+**A table no test reached, on BC.** The two runs agree only when BC's own coverage places no test in the table either: BC then runs every
+passing test against the mutant, and none kills it. When a test kills it on BC, or BC's coverage puts one in the table, the merge says so in its
+first line, unless the v3 report says that this test did not pass there: al-runner's coverage missed that table, so do not trust its other
+`no-coverage` mutants. Without a kill the mutant stays `no-coverage` either way. `--confirm-noted only-alone` sends none of them.
 
 On a large project the noted survivors can be thousands. `--confirm-noted only-alone` sends only those marked
 `[v3-only-alone-tests]`, and no `no-coverage` row; the sample stays the same and can then cost more than the marked rows (`--confirm-sample 0` leaves it out). It is a cheaper first look, not a proof
@@ -587,7 +599,8 @@ prints one line about it.
 
 **What BC did not settle.** A noted mutant can come back from BC without an answer, so the merge counts those and
 gives each a `notSettled` reason in its row. A BC `survived` settles a noted survivor only when every refused test
-its note names passed at BC's baseline, and every test that covered it on v3 ran on it on BC. The reasons: `bc-error`,
+its note names passed at BC's baseline, and every test that covered it on v3 ran on it on BC (a test that v3 only added
+for code that ran before the codeunit's first test, `coveredByStart`, is left out). The reasons: `bc-error`,
 `bc-no-coverage`, `bc-walk-pruned` (BC stopped before it ran every covering test), `refused-test-failed-on-bc`, `refused-test-not-run-on-bc`, `covering-test-not-run-on-bc`,
 `no-v3-covering-test`, and `not-recorded` (a report does not hold what the check needs). No verdict and no score
 changes: read those survivors as not measured. On one customer pair, BC settled 15 of 35 noted survivors (counted
@@ -703,6 +716,11 @@ lethal clear-quarantine --server http://YourContainer --instance BC
 lethal clear-quarantine --config lethal.config.json
 ```
 
+**If the message says "timed out after headers" (or "aborted at the hard cap ... after headers") and then "the answer stopped
+after N body byte(s) ...: response truncated",** BC began to answer, but the rest did not arrive. The likely cause is a port forward or
+a proxy between LethAL and BC that stalls long answers. On a large project a coverage answer can be longer than 100 KB (estimated from its rows, R1246).
+Connect LethAL to BC directly, by an address that does not go through the forward or proxy, then use the two commands above and run again.
+
 If a publish failed once for a reason that had nothing to do with size (a container restarting,
 say), LethAL will keep refusing files that size. `lethal clear-ceiling` forgets that measurement:
 
@@ -808,7 +826,7 @@ Cost and recovery:
 | `--max-guards-per-batch <n>` | *(unbounded)* | Guards per published build. Publish cost scales with guard count, since BC recompiles server-side |
 | `--mutant-timeout-ms <n>` | `180000` | Floor for a mutant's time budget. On `al-runner-v3` the default is instead `max(60000, 20 × the largest green baseline test + 5000)` ms (R954). Applied as `max(2 × that test's baseline, floor)`. An explicit value **replaces** the floor rather than stacking with it. The default is deliberately generous: too low leaves the server stuck and blocks every mutant behind it, while too high only makes a genuine hang take longer to score `timeout-killed` |
 | `--baseline-timeout-ms <n>` | `120000` | How long one baseline test may run before LethAL stops it. Raise it for a test that is slow rather than hung. Past the request ceiling minus 30 s, a run warns (`baseline-timeout-over-ceiling`): a hosting gateway can then cut a hung test's call before LethAL can stop it, and the run quarantines |
-| `--resume` / `--resume-run <id>` | *(none)* | Continue an aborted run, reusing verdicts it already measured. With `--progress-out`, give each segment a new path: a resume refuses a file that already holds events rather than truncate it (R1253) |
+| `--resume` / `--resume-run <id>` | *(none)* | Continue an aborted run, reusing verdicts it already measured. With `--progress-out`, give each segment a new path: a resume refuses a file that already holds events rather than truncate it (R1253). On `al-runner-v3`, a resume that ends before its run was recorded removes that file again, or empties it if it was there before (R1435) |
 | `--retry-stranded` | `false` | On resume, retry mutants that left the server stuck. Skipped by default: a mutant that never terminates blocks every mutant behind it |
 | `--kill-ledger` | off | bcdev only. Try a procedure's earlier killers first, not the default fixed order (narrowest test first, then name). It can report a killable mutant as `survived`: it can move a test ahead of another test of its codeunit whose leftover state it needs to fail (R1412). `killingTest` and cost also move. A resume must use the same setting. `--no-kill-ledger` is the default, and still accepted |
 | `--accept-baseline-drift` | `false` | On resume, go on although a baseline test that was green in an earlier run is red now and verdicts depend on it. Refused by default, because the report would mix two baselines. With it, the report lists the mutants it can name. It does not cover a batch with no green test (R1298) |

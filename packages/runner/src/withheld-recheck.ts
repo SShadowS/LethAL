@@ -34,6 +34,14 @@ export interface RecheckIdentity {
   readonly binarySha256?: string;
   readonly sourceSha256?: string;
   readonly dependencySourceSha256?: string;
+  /** R1435: the session's inputs digest (`inputsDigest`), from the backend and never from a report. */
+  readonly inputsSha256?: string;
+}
+
+/** R1435: `RecheckIdentity.inputsSha256` of a session's backend; absent when it has none, which rule (d) refuses. */
+export function inputsIdentityOf(backend: unknown): Pick<RecheckIdentity, "inputsSha256"> {
+  const sha = (backend as { inputsSha256?: () => string | undefined }).inputsSha256?.();
+  return sha !== undefined ? { inputsSha256: sha } : {};
 }
 
 /** A nested-session row, as `SessionReport.mutants` gives it. */
@@ -50,6 +58,7 @@ export interface NestedRow {
   readonly reproducedFailure?: string;
   readonly killReproduced?: boolean;
   readonly coveringTests: readonly string[];
+  readonly coveredByStart?: readonly string[];
   readonly durationMs: number;
 }
 
@@ -219,12 +228,18 @@ export function ruleCKillerPassedAlone(
   return undefined;
 }
 
-/** (d): the recheck ran the same al-runner binary and the same source as the main pass. */
+/** (d): the recheck ran the same al-runner binary, the same source and the same inputs (R1435) as the main pass. */
 export function ruleDSameBuild(
   main: RecheckIdentity,
   recheck: RecheckIdentity,
 ): string | undefined {
-  for (const k of ["version", "binarySha256", "sourceSha256", "dependencySourceSha256"] as const) {
+  for (const k of [
+    "version",
+    "binarySha256",
+    "sourceSha256",
+    "dependencySourceSha256",
+    "inputsSha256",
+  ] as const) {
     const a = main[k];
     const b = recheck[k];
     // Empty-vs-empty must never match: a missing hash on either side is a mismatch.
@@ -659,6 +674,7 @@ export async function runWithheldRecheck(d: RecheckDeps): Promise<RecheckSummary
         ...(r.killPosition !== undefined ? { killPosition: r.killPosition } : {}),
         ...(r.reproducedFailure !== undefined ? { reproducedFailure: r.reproducedFailure } : {}),
         coveringTests,
+        ...(r.coveredByStart !== undefined ? { coveredByStart: r.coveredByStart } : {}),
         isolatedRecheck: decision.isolatedRecheck,
       },
     });

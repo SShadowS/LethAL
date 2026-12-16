@@ -10,6 +10,17 @@ and has its own proof table: see [bc4](#bc4-bc-29) below.
 `CRONUS International Ltd.` (not the DK `CRONUS Danmark A/S` that Cronus28 had). Tenant `default`, instance `BC`,
 Basic authentication.
 
+**`bc3` has another SQL image since 2026-12-15:** `bclan/mssql-fts:16.0.4305.5`, with Full-Text Search, the image that `bc4` has (kraken, q-20261215T203854-e6aa46c4; coord PR-894). BC stays 28.4.53241.56646.
+- **Why:** an app with a text-optimized index (Continia Customer Onboarding 30.0.0.0) was refused there with HTTP 422. With the new image it installs.
+- **Proof on it:** `itest:bcdev` reproduced its frozen figures on 2026-12-15, LethAL 40145eae6, after a full restart and setup (`/coord/handoff/PR-894/bc/prove-bcdev.log`). The other gates have not run on this image.
+- **What changes:** a test that inserts a company no longer fails at once there. Such a test broke `bc4`'s tier (R1113). LethAL leaves these tests out of a BC run by default (`--keep-company-tests` runs them).
+
+**`bc3` and `bc4` refuse new connections to the internet since 2026-12-15 21:03Z** (kraken, q-20261215T205838-51c398ac). Local networks, SQL, OData and the dev endpoint work.
+- **Why:** tests of a real app asked an outside service for a login.
+- **Every restart of `bc3` or `bc4` removes the block, and kraken puts it back.** After a restart, start no run with a real app (Document Output, Continia) there before kraken has confirmed it. The fixture gates do not need it.
+- **`bc1` and `bc2` are not blocked:** no run with a real app there without asking first.
+- **Comparing with an older run:** a test that fetched something now sees a refused connection, where it saw an answer or a login error.
+
 **The default host moved back to server1** on 2026-11-05, after the owner's restart pointed the new configs at `bc1`
 there (R806). All three are allocated to lethal, and every gate is proven on them under today's fixtures (R-813, see
 the proof tables below). The allocation in `/coord/machine/allocation.json` was set by hand, on the owner's word: a
@@ -77,8 +88,8 @@ a break refuses the whole run (`resident-dependent-breaks`, R-707), also when th
 together with the target. A new tests app that publishes while its target is KEPT (a gate-deployed target) is
 checked against the resident target (`dependent-vs-kept-target`). The safe manual sequence: (1) uninstall and
 unpublish the dependent; (2) publish the target (after a gate run, with `--mint`, R605); (3) publish the new dependent build (R605: a same-version test-app republish is accepted after an
-unpublish). To recover a stripped gate server: the owner restarts it, then re-run setup. A restart-free route was measured on scratch
-apps only (below, R845), not on fixture targets.
+unpublish). To recover a stripped gate server: first the route without a restart (below, R1448), measured on scratch apps
+only, not on fixture targets; if it fails, the owner restarts the server. Then re-run setup.
 
 For each server it:
 
@@ -250,6 +261,20 @@ is republished. `lethal run` refuses at that point with `UpgradeNotRestoredError
 **To recover.** The scripts cannot do it on their own. The stripped target is one row that is NOT installed, and
 `decideApp` (`scripts/bc-app-content.ts`) refuses that as `content-unknown`. So both `bc-linux-setup.ts` and
 `bc-republish.ts` stop with "NOTHING was published". They refuse by name and damage nothing.
+
+**First, without a restart (R1448).**
+
+**OWN APPS ONLY: THE APP'S DATA IS GONE AFTERWARDS.** Never for an app of a project or a vendor.
+
+Measured 2026-12-15 on bc2 with two empty scratch apps, a target and its dependent; NOT on the fixture apps. Under the server's lease, with the bc-dev tools, by app id:
+1. Unpublish the stranded target row. Read back: no row.
+2. Publish a build of the target at a version above every version BC has seen, the failed one included. For a fixture: `bc-republish.ts republish ... --mint <fixture> <fixture>`, which takes its own lease, so release yours first.
+3. `bcdev_app_uninstall` with `deleteData: true`, then `bcdev_app_unpublish`. `deleteData` does nothing on an app that is not installed, so step 2 cannot be left out.
+4. `bun scripts/bc-linux-setup.ts --server bcN`: it should publish the target and then the tests app as new (read in `decideApp`, not measured). Then the server's proof.
+
+Any other answer than these: stop, keep the lease, and take the restart.
+
+**If that fails:**
 1. On `bc1`-`bc3`: ask the owner to restart sql and BC together, not the NST alone, which keeps the database. That reset also clears the
    installed-version record ([R605](../roadmap/R605.md)). Then run `bun scripts/bc-linux-setup.ts --server bcN` under
    the server's lease. It publishes the targets and then the tests apps from the current source.
@@ -347,7 +372,17 @@ pair is one ordinary run of the gate there; add the pair to this table when it p
 | `bc1` | setup; `itest:bcdev`, `bcdev-names`, `bcdev-wrapped`, `tables`, `chunked`, `harden`, `lend`, `lease`, `verify`, `testapp`, `agreement`, `verify-scale`, `stale-publish` | 1.0.0.34 | `/coord/handoff/PR-590/prove/bc1/<gate>.log`, `run.log`, `setup.log`, `readback-*.log`, `doctor-*.log` beside them |
 | `bc2` | setup; the same 13, and `itest:hang` | 1.0.0.34 | `/coord/handoff/PR-590/prove/bc2/<gate>.log`, `run.log`, `setup.log`, `readback-*.log`, `doctor-*.log` beside them |
 | `bc3` | setup; the same 13, and `itest:hang` | 1.0.0.34 | `/coord/handoff/PR-590/prove/bc3/<gate>.log`, `run.log`, `setup.log`, `readback-*.log`, `doctor-*.log` beside them |
-| `bc1` | `itest:bcdev-prune` (PR-671 step 5): proven on bc1 only, 2026-12-06: recorded 06:10:10 to 07:08:43Z, confirmed (PASS) 07:09:57 to 08:09:33Z on fc1d03d7f; its fixture pair is published by hand (R1364); prove it on bc2 or bc3 before running it there | 1.0.0.34 | `/coord/handoff/PR-671/prove/bc1/bcdev-prune.record.log`, `bcdev-prune.confirm.log`, and the four stopped attempts beside them |
+| `bc1` | `itest:bcdev-prune` (PR-671 step 5): proven on bc1 only, 2026-12-06: recorded 06:10:10 to 07:08:43Z, confirmed (PASS) 07:09:57 to 08:09:33Z on fc1d03d7f; its fixture pair is published by hand (R1364) and stays on bc1, see below; prove it on bc2 or bc3 before running it there. Passed again 2026-12-15, 22:07:13 to 22:59:18Z on 4dbab3292 (PR-847) | 1.0.0.34 | `/coord/handoff/PR-671/prove/bc1/bcdev-prune.record.log`, `bcdev-prune.confirm.log`, and the four stopped attempts beside them; `/coord/handoff/PR-847/bcdev-prune.log` |
+
+**The Sandbox Prune pair stays on `bc1`** (the orchestrator's ruling, 2026-12-15): `LethAL Sandbox Prune`, at the version of LethAL's last build of it (1.0.20802.41110 that day), and `LethAL Sandbox Prune Tests` 1.0.0.0.
+- **It does not disturb the other gates measured:** `itest:lend` and `itest:tables` passed on bc1 with the pair installed (`/coord/handoff/PR-847/with-pair-lend.log`, `with-pair-tables.log`).
+- **Do not unpublish the pair without a reason.** BC remembers the highest version that was installed, so afterwards it refuses the plain target 1.0.0.0 ("a newer version ... was already installed"). Then, with no lease of your own held,
+  publish the target at a fresh version, and after it the tests app under your lease:
+  `bun scripts/bc-republish.ts republish --server bc1 --lane <lane> --token-dir <dir> --mint sandbox-prune sandbox-prune`
+- **An uninstall WITH its data also clears that record** (the bc-dev tool `bcdev_app_uninstall` with `deleteData: true`, then `bcdev_app_unpublish`; `deleteData` deletes the app's table data). Measured 2026-12-15 on bc2, BC 28.4 on Linux, over the dev endpoint, with an empty probe app that nothing depends on (R1382):
+  after an uninstall that kept the data, version 1.0.0.1 was refused because of 1.0.0.2; after one with `deleteData` it was accepted. With two scratch apps, a target and its dependent, it worked too (R1448): the uninstall of the target takes the dependent along; unpublish the dependent first, then the target, then publish both again, target first.
+  So this pair could probably be handled that way; it was not tried on it, and `--mint` stays the way until somebody has.
+- **A reset of the databases removes the pair and that record too.** Then publish both by hand at 1.0.0.0, target first ([bcdev-prune](bcdev-prune.md)).
 
 **The proof before it, coord PR-479's, on 2026-11-28, under LethAL Control 1.0.0.32 (R1244: the paged
 `ReadClientAttestation`; headless unchanged)**, is history (the table right below).
@@ -736,8 +771,8 @@ nothing about them changes.
     Server Full-Text Search component is not installed").
   - **The owner's fix** (q-20261117T183405-4c6fee36): bc4-sql-1 was recreated on `bclan/mssql-fts:16.0.4305.5`
     (`FULLTEXTSERVICEPROPERTY('IsFullTextInstalled')=1`), and bc4-bc-1 restarted, giving a fresh CRONUS.
-  - **The database is in memory:** a host restart loses it, and so do the apps. bc1-bc3 are unchanged and have no Full-Text
-    Search.
+  - **The database is in memory:** a host restart loses it, and so do the apps. bc1 and bc2 are unchanged and have no Full-Text
+    Search. bc3 has it since 2026-12-15 (see [The servers](#the-servers)).
   - **A BC-only restart is never safe on the bclan servers** (owner, q-20261117T220300-9c964f63, 2026-11-17):
     - the bc-runner entrypoint deletes the test framework apps from SQL on every start, then republishes them;
     - with SQL kept, that republish is blocked, because AI Test Toolkit still depends on Test Runner;

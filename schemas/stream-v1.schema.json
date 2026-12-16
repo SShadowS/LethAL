@@ -244,7 +244,8 @@
                     "enum": [
                       "noted",
                       "nocov-noted",
-                      "sample"
+                      "sample",
+                      "unreached"
                     ]
                   }
                 }
@@ -2412,6 +2413,12 @@
             "line"
           ]
         },
+        "coveredByStart": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
         "guardObserved": {
           "type": "boolean"
         },
@@ -2658,6 +2665,12 @@
             "all-green",
             "line"
           ]
+        },
+        "coveredByStart": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         },
         "runner": {
           "type": "string",
@@ -3088,6 +3101,12 @@
                 "type": "string"
               }
             },
+            "coveredByStart": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
             "isolatedRecheck": {
               "type": "object",
               "additionalProperties": false,
@@ -3286,6 +3305,12 @@
           "type": "string"
         },
         "coveringTests": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "coveredByStart": {
           "type": "array",
           "items": {
             "type": "string"

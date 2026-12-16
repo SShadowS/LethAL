@@ -138,6 +138,7 @@ import {
   failsClosedRefusal,
   judgeLegT,
   judgeServePins,
+  judgeShapedSessions,
   knownDifferencesRefusal,
   legCFactLine,
   legOutcomeOfError,
@@ -168,7 +169,14 @@ import {
   O1_PLAN,
   O1_SEED_CODEUNIT,
   O1_SEED_TEST,
+  SR_CARRY_FILES,
+  SR_CARRY_SESSION,
+  SR_CARRY_TABLE,
+  SR_EMPTY_TEST,
   SR_FILES,
+  SR_FIRST_FILES,
+  SR_FIRST_SESSION,
+  SR_FIRST_TABLE,
   SR_IDS,
   type TcSession,
   type V3RowFacts,
@@ -201,7 +209,6 @@ import {
   judgeOrderProbe,
   judgeRecheckBaseline,
   judgeRecheckLeg,
-  judgeShapedLeg,
   judgeStateNotes,
   judgeTailcutLeg,
   judgeWrArms,
@@ -211,7 +218,7 @@ import {
   o1CommitRuns,
   o1LoginWorkDate,
   o1PartnerLogin,
-  srSourcesSha256,
+  tapServe,
   v3DefaultLegs,
   v3ItestFailures,
   v3KOnCandidate,
@@ -252,7 +259,7 @@ import {
   LAYOUT_SELECTOR_IDS,
   LAYOUT_SESSION_OPTIONS,
   LAYOUT_TEST_DIR,
-  assertLayoutRun,
+  assertLayoutRunV3,
   printLayoutTable,
 } from "./layout-fixture";
 import { writeReportThenCheck } from "./leg-report";
@@ -514,6 +521,11 @@ async function session(
   must(
     !JSON.stringify(r).includes(RESOURCES_HASH_MISMATCH) && es.resourcesHashMismatches === 0,
     `${leg}: ${es.resourcesHashMismatches} ${RESOURCES_HASH_MISMATCH} group(s), pre-committed 0 (PR-679)`,
+  );
+  // PR-885 (R1430): every gated build from now on sends the hash, so no group may be judged by its echo alone for want of it.
+  must(
+    es.echoOnlyOldBuild === 0,
+    `${leg}: ${es.echoOnlyOldBuild} group(s) judged by their echo alone, as a build without resourcesHash, pre-committed 0 (PR-885)`,
   );
   if (CONTROL_DIR !== undefined) {
     const control = join(CONTROL_DIR, `${leg}.report.json`);
@@ -929,6 +941,8 @@ async function legED(scratch: string): Promise<void> {
     "echoKeptKeptRefusal",
     "echoKeptSidecar",
     "echoKeptDepth",
+    "echoKeptExpected",
+    "discardedRequests",
     "echoMismatches",
   ] as const)
     must(s[k] === 0, `ED: ${k} ${s[k]}, pre-committed 0`);
@@ -2115,7 +2129,7 @@ async function legL1(scratch: string): Promise<SessionReport> {
   });
   printLayoutTable(r, "L1");
   assertCounts(r, "L1", 8, 3, 0, 11);
-  asLegFailure("L1", () => assertLayoutRun(r, "L1"));
+  asLegFailure("L1", () => assertLayoutRunV3(r, "L1"));
   assertCleanLeg(r, b, "L1");
   return r;
 }
@@ -2289,21 +2303,75 @@ async function legRC(scratch: string): Promise<SessionReport> {
 
 /**
  * SR (PR-537, R1269 (b)): the shaped-survivor recheck, pre-committed in
- * `docs/superpowers/specs/2026-11-29-pr537-shaped-survivor-recheck.md` (amendment 1). The leg WRITES the invented
+ * `docs/superpowers/specs/2026-11-29-pr537-shaped-survivor-recheck.md` (amendments 1 and 3). The leg WRITES the invented
  * Initialize pair (`SR_FILES`) into its scratch folder, so no `fixtures/` project and no symbol tar is involved. The
  * main pass runs under `"isolation": "auto"` on serve, one worker; the recheck is `v3ShapedRecheckOf`, the same code the
  * CLI uses, with a nested backend under method isolation. The table (`judgeShapedLeg`, with the sources' sha256) is
  * checked FIRST, by name, before the own-baseline compare.
+ * R1431: a second session, `SR_FIRST_SESSION`, runs the pair whose setup is in the codeunit's first test
+ * (`SR_FIRST_TABLE`); a third, `SR_CARRY_SESSION`, has the first test leave the value in a `SingleInstance` codeunit
+ * (`SR_CARRY_TABLE`). `judgeShapedSessions` judges each before the next starts. Returns the first session's report.
  */
 async function legSR(scratch: string): Promise<SessionReport> {
-  for (const [path, text] of Object.entries(SR_FILES)) {
+  const packagesDir = await microsoftDeps(scratch);
+  const answers: string[] = [];
+  const {
+    sr: r,
+    first: own,
+    carry,
+  } = await judgeShapedSessions(
+    {
+      sr: () => shapedSession(scratch, SR_FILES, packagesDir, 1),
+      first: () =>
+        shapedSession(
+          join(scratch, SR_FIRST_SESSION),
+          SR_FIRST_FILES,
+          packagesDir,
+          SR_FIRST_TABLE.shaped,
+          tapServe(defaultServerSpawn, answers),
+        ),
+      firstAnswers: answers,
+      carry: () =>
+        shapedSession(
+          join(scratch, SR_CARRY_SESSION),
+          SR_CARRY_FILES,
+          packagesDir,
+          SR_CARRY_TABLE.shaped,
+        ),
+    },
+    (line) => console.log(line),
+  );
+  console.log(
+    `  SR: ${r.mutants.filter((m) => m.shapedRecheck !== undefined).length} of ${r.mutants.length} shaped survivors killed under method by the recheck (${(r.shapedRecheck?.elapsedMs ?? 0) / 1000} s), as pre-committed`,
+  );
+  console.log(
+    `  ${SR_FIRST_SESSION}: ${own.mutants.length} mutants of the first test's setup killed in the main pass by a later test, ${own.shapedRecheck?.targets} left for the recheck, and ${SR_EMPTY_TEST} green with no coverage entry in al-runner's answer, as pre-committed (R1431, R1434)`,
+  );
+  console.log(
+    `  ${SR_CARRY_SESSION}: ${carry.mutants.length} mutants killed in the main pass by ${SR_CARRY_TABLE.killer}, which only reads what the first test left behind, with no shaped codeunit, as pre-committed (R1431)`,
+  );
+  return r;
+}
+
+/**
+ * One session of leg SR: `files` written into `scratch`, the main pass under `auto`, the recheck under `method`.
+ * `shaped`: how many test codeunits of `files` must have an Initialize guard.
+ * `daemonSpawn` (R1434): starts the daemons, and the main pass takes its baseline through one, as the CLI does.
+ */
+async function shapedSession(
+  scratch: string,
+  files: Readonly<Record<string, string>>,
+  packagesDir: string,
+  shaped: 0 | 1,
+  daemonSpawn?: ServerSpawnFn,
+): Promise<SessionReport> {
+  for (const [path, text] of Object.entries(files)) {
     await mkdir(join(scratch, path, ".."), { recursive: true });
     await writeFile(join(scratch, path), text);
   }
   const projectDir = join(scratch, "target");
   const testDir = join(scratch, "tests");
   const ids = SR_IDS;
-  const packagesDir = await microsoftDeps(scratch);
   const make = (isolation: "auto" | "method", dir: string) =>
     new AlRunnerV3Backend(
       backendCfg({
@@ -2315,7 +2383,11 @@ async function legSR(scratch: string): Promise<SessionReport> {
         sourceProjectDir: projectDir,
         transport: "serve-entries",
         isolation,
+        ...(daemonSpawn !== undefined && isolation === "auto" ? { daemonBaseline: true } : {}),
       }),
+      undefined,
+      undefined,
+      daemonSpawn,
     );
   const mainConfig = {
     projectDir,
@@ -2340,26 +2412,18 @@ async function legSR(scratch: string): Promise<SessionReport> {
     newStore: () => new ResultsStore(join(scratch, "shaped-recheck.sqlite")),
     scratchRoot: scratch,
   });
-  if (shapedRecheck === undefined || shapedRecheck.shaped.size === 0)
+  if (shapedRecheck?.shaped.size !== shaped || shapedRecheck.unparsed.length > 0)
     throw new LegFailure(
-      "SR: the shaped-survivor recheck was not built, or found no shaped codeunit, from its config",
+      `SR: the shaped-survivor recheck was not built from its config, or found ${shapedRecheck?.shaped.size} shaped codeunit(s), not ${shaped}, or could not parse ${shapedRecheck?.unparsed.join(", ")}`,
     );
   const b = make("auto", join(scratch, "backend"));
-  const r = await session(scratch, b, {
+  return session(scratch, b, {
     projectDir,
     testDir,
     selectorIds: ids,
     workers: 1,
     shapedRecheck,
   });
-  const fails = judgeShapedLeg(r, srSourcesSha256());
-  for (const f of fails) console.log(`    - ${f}`);
-  const [first] = fails;
-  if (first !== undefined) throw new LegFailure(first);
-  console.log(
-    `  SR: ${r.mutants.filter((m) => m.shapedRecheck !== undefined).length} of ${r.mutants.length} shaped survivors killed under method by the recheck (${(r.shapedRecheck?.elapsedMs ?? 0) / 1000} s), as pre-committed`,
-  );
-  return r;
 }
 
 /**

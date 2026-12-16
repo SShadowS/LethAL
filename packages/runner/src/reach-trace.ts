@@ -13,6 +13,8 @@ export type ReachNullCause =
   | "no-line-evidence"
   | "mode-moved"
   | "empty-set"
+  /** R1431: no covering test's own lines hold the site, and a covering test's start lines do, have a gap, or are unknown. */
+  | "start-lines"
   | "other";
 
 export interface ReachTraceRow {

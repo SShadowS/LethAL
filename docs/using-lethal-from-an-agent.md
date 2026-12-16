@@ -187,6 +187,11 @@ no-coverage. Such a report carries the caveat `al-runner-v3-coverage-off` and na
 `coverageOffFiles` (R907). Do not quote a score from it. Its gate is `itest:alrunner-v3`
 ([docs/gates/alrunner-v3.md](gates/alrunner-v3.md)).
 
+On `al-runner-v3` a `no-coverage` mutant whose `failureNote` holds `[v3-no-test-in-table]` (R1427) stands in a table trigger, and no
+baseline test has a line in that table. It did not run. Propose a test that reaches the table; do not call it a weak assertion. The note
+counts the baseline tests that did not pass: one of them may still go on to the table once it passes. To pick them:
+`jq '.mutants[] | select((.failureNote // "") | contains("[v3-no-test-in-table]"))'`.
+
 `--al-runner-measure <facts>` (PR-739, R1354) runs `al-runner-v3` on a build that may not have passed the update
 gate, to measure that build. `<facts>` is `none` or `pin:<hand pin id>`, with no default. Such a report carries the
 caveat `al-runner-v3-measure-mode` and the field `alRunnerMeasure`. It is never authoritative, and no gate,
@@ -394,7 +399,7 @@ The `instead` column is guidance.
 |---|---|
 | `0` | The run completed. This says nothing about whether mutants survived. |
 | `1` | Error, including an argv the parse refuses. The message is on stderr. |
-| `3` | **Quarantined.** The run refused to vouch for its own verdicts. |
+| `3` | **Quarantined.** The run refused to vouch for its own verdicts. On `al-runner-v3` also: an error ended the run after its first verdict. `quarantined.reason` names the error and says whether the verdicts so far stand; `--resume` goes on from them. When it says they were taken back and none is left, `--resume` finds nothing to continue: run from scratch (R1432). |
 | `4` | **Nothing scored.** Every mutant errored; the run measured nothing. |
 | `7` | **Time budget reached.** `--time-budget` ran out; the report is partial, so run with `--resume` to continue (with a new `--progress-out` path: a resume refuses a file that already holds events, R1253). |
 | `8` | **No mutable lines.** `--lines` or `--changed-since` kept no mutation site; nothing ran and no report is written (`--dry-run` exits `8` too). A CI can treat it as a pass. Lines whose sites LethAL refused (hang-capable, an undecided `#if`) exit `1`, not `8`. With `--operator` or `--exclude-operator` an earlier check can exit `1` first. |
@@ -415,7 +420,8 @@ cut short is not stored, so `--resume` runs it again (raise `--time-budget` or n
 
 A SIGTERM or SIGINT spends the same budget (R955), with or without `--time-budget`: the run stops at its next
 check, writes its normal `--out` report with `timeBudget.stoppedBySignal: true` (`budgetSeconds` is 0 when no
-budget was given), and exits `7`. A second signal while it stops ends the process at once. An alc ended
+budget was given), and exits `7`. A second signal while it stops gives the report 10 s more, and a
+third ends the process at once. A signal less than 1 s after one that counted is ignored (R1426), so press Ctrl-C again after a moment. An alc ended
 by a signal is never read as "does not compile" (it is a preparation error), and compile-failure
 isolation stops with no verdict once the budget is spent. If the budget runs out while isolation `auto`
 re-runs codeunits one test at a time, `timeBudget.baselineStopped.inAutoRebaseline` is `true`: no
@@ -538,6 +544,26 @@ code.
 `validity.scoreDescribes` and `validity.caveats` say what the number covers. A score from a
 narrowed run describes the slice, not the project. A run whose baseline was red could not score
 some mutants at all, and they read `no-coverage` rather than `survived`.
+
+**Tests added for code that ran before the first test (al-runner v3, R1431).** al-runner runs the login and the test
+codeunit's `OnRun` once, before the codeunit's first test, and reports that code under the first test.
+- **The field:** a mutant can carry `coveredByStart`, the names in its `coveringTests` that did not hit the mutant themselves.
+- **What it means for such a test:** the code ran before this codeunit's first test, or in it; al-runner does not say which, so this
+  test was run as well. It may never run the mutated line, so for a survivor look at the other covering tests first.
+- **What it can change:** a mutant that read `survived` before can read `killed`, and also `error` or `timeout-killed`, when an added
+  test is refused, is stopped, or is not stable alone under the mutant.
+- **What else shows it:** these tests run after the others, and `reachedBy` does not name one for this reason. `lethal explain`
+  copies the field to the survivor, and marks a gap's covering test with `coveredByStart: true` when it hit none of the gap's survivors
+  itself. A report from a BC backend never has it.
+- **When it cannot be known:** if the first test's coverage is missing or cannot be read, the run warns `coverage-start-unknown`, names the
+  codeunit and goes on.
+
+**A green test that runs nothing (al-runner v3, R1434).** al-runner reports no coverage for a test whose body holds no statement (an empty
+placeholder), when no other code ran just before it. A lost answer looks the same.
+- **The run goes on** when the test's source and al-runner's own totals both prove that nothing ran. The test then covers no line itself.
+- **The run stops at baseline** when one of them does not, or when the test is its codeunit's first: its coverage would also hold the login's and `OnRun`'s lines. The error says `no per-test coverage for`, then names the test and the reason. If it also says that
+  the body holds no statement, put one in the test (`exit;` is enough) or delete the test. If it does not say so, al-runner's answer or the test's
+  source is the problem, and adding `exit;` does not help.
 
 **Survivors beside tests that did not run at baseline (PR-381, PR-387).**
 - **Where it shows:** an al-runner-v3 or bcdev report lists the tests that could not reach a verdict at baseline in
@@ -719,7 +745,10 @@ carries `runId`. The `type` values include `session-finished` and `batch-invalid
 #### Stream notes (guidance)
 
 One JSON object per line, flushed as each event arrives, so a killed process still leaves a
-readable file.
+readable file. On `al-runner-v3`, a resume that ends before its run was recorded (a refused
+`--resume`, for example) removes that file again, or empties it if it was there before, and says so
+on stderr with the path: no run would know the file as its own, and inside the test project it would
+make the next resume refuse (R1435).
 
 **Every verdict line is PROVISIONAL until `session-finished` appears.** A `batch-invalidated` event
 can supersede a verdict already written to the file: a lease loss, or a deploy that turns out
@@ -1117,6 +1146,11 @@ read-back, a package without source) it records none and warns `test-digests-una
 naming why, and verify refuses that run as `source-predates-verify`. On al-runner-v3 the source on
 disk is what runs, and that is what the run records.
 
+**On a BC server, keep the test app package that you published until the run is finished.** `--resume` carries verdicts only
+while the same build of the test app is on the server. A new build can count as another test app even when no source changed:
+the compiler writes the objects in the order in which the folder lists the files, and saving a file again can change that
+order (R1445). The refusal names this; publish the kept package again, or start a fresh run.
+
 An env-tool session's `--resume` finds the run to resume before the lease, against the test app the
 server held then. If the test app read back after the publish differs from it or cannot be read,
 the session refuses with `TestAppRepublishedError` (code `test-app-republished`) before the first
@@ -1171,7 +1205,8 @@ later `--resume` of it is refused by name ("not proven installed"), and `--skip-
 skips none of its survivors and warns `history-test-app-changed`. A session that proved its test app
 and then reads a different one at a later batch, or cannot read it at all, stops there with
 `TestAppDriftedError` (code `test-app-drifted`), before that batch records anything (no carried
-verdict, no known survivor, no error row, no baseline), and its run keeps no identity. The same
+verdict, no known survivor, no error row, no baseline), and its run keeps no identity. On al-runner-v3, once a
+test has decided a mutant, the run then ends as `quarantined` with its report, and the batch before is taken back (R1432). The same
 happens to the run's proof when a stale-test-app refusal's re-read finds another test app. The read
 runs at the top of each batch and again before its baseline, so a republish during a batch is
 caught at the next one; a change to what is installed that leaves the served package unchanged is
@@ -1265,7 +1300,8 @@ when none does. That costs one deploy per fully scored batch per resume (about 4
 server), plus a baseline when no snapshot matches (R643 tracks the cost). A snapshot saved before PR-392
 (2026-11-23) has no `payload_format` and is never reused: it lacks PR-387's body-never-ran marks, so reusing it would
 under-count `notRunAtBaseline`. So the first `--resume` of such a store re-runs each batch's baseline once (R1199).
-No verdict moves. The one exception: a batch
+No verdict moves. The same holds for a snapshot saved before R1431 (`payload_format` 3 or less), on BC too: it does not say which test
+ran first. On al-runner v3, that resume runs a survivor again when a test added by R1431 now covers it. The one exception: a batch
 whose every mutant stranded the tier in a prior run (R53) has nothing to run and is not deployed.
 A stranded mutant is skipped before coverage, so it keeps its skip note even when nothing covers it
 now.
@@ -1363,6 +1399,9 @@ Stated so a consumer does not read an absence as a finding.
   - **What the report shows:** it lists those tests in `sessionKindSensitiveTests`, and adds the `session-kind-mismatch`
     caveat when the backend's kind differs from yours. bcdev is headless; v3 is client unless `noClient`.
   - **The limit:** a test that changes only through APP code (an unhandled Confirm) is not seen (R1169).
+- **BC on Linux says that it runs on SaaS infrastructure** (the public image `MsDyn365Bc.On.Linux`, measured on BC 28.4,
+  2026-12-15; R1444): `Environment Information.IsSaaSInfrastructure()` answers Yes. An app that asks it takes its cloud path
+  there, so a test can fail at bcdev's baseline although nothing is wrong with it. al-runner v3 answers No.
 - One-shot calls ask al-runner to skip after a timeout when the build supports it (R897): after a test
   is stopped at the limit, the rest of its codeunit is not run, so a hung mutant costs one limit.
 - A test that opens a `TestPage` cannot be scored, and on the default path one such test can hang

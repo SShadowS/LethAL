@@ -93,6 +93,7 @@ OverBudgetDetected and ClampPercentRuns), driven by the repo client driver (479a
      then fixed here before the coverage-on run. Any other difference is a BLOCK.
 3. **Forced legs:**
    - a coverage download cut short is a refusal, never a partial index;
+     **(Correction 2026-12-16, R1256: not true in general. A cut between two rows, or inside a row's last field, is not seen.)**
    - a prefix filter that selects an extra or a missing method fails the read-back (M7's negative control);
    - a row outside every known procedure is the existing naming-gap refusal.
 
@@ -141,6 +142,7 @@ text above where they differ.
    - a mutant whose covering codeunit holds a baseline-red or unscored method is declined to `error` with R140's note, never
      scored `survived`;
    - `no-coverage` is taken across ALL methods (red ones included), and only on a download shown complete (item 5).
+     **(Correction 2026-12-16, R1256: the checks that were built cannot show a download complete.)**
    - The per-test index is not fed merged rows.
 4. **Coverage outside any per-test window (F3):**
    - a scratch test app plants target code reached only from the test codeunit's `OnRun`, and code reached only from an
@@ -271,6 +273,8 @@ LethAL Control 1.0.0.32. Every measurement records the instrumented build it ran
      ends in `Done.` with item 3's counts. Anything else is a refusal by name, never a partial index.
    - A cut inside a row's LAST field cannot be seen by these checks. None was observed up to 74 KB; the forced leg (a
      chunk cut mid-row, expecting a refusal) stays.
+   - **(Correction 2026-12-16, R1256: a cut exactly BETWEEN two rows cannot be seen either, and the rows after it are lost without a
+     refusal. So "never a partial index" above is not true in general.)**
 
 ## Amendment 3 (2026-11-29, the spec-adversary's review of amendment 2 and the round-2 plan; orchestrator rulings)
 Evidence: the review is in PR-511's session record (four BLOCKING, six advisory). Overrides the text above where they

@@ -26,6 +26,18 @@ import {
 import { applyTPin, pinnedFactMatches } from "../src/al-runner-v3-pins";
 import type { V3BuildPin, XbPin } from "../src/al-runner-v3-pins";
 import { AlRunnerV3CoverageJoinError } from "../src/al-runner-v3-sleep";
+import {
+  SR_CARRY_FILES,
+  SR_CARRY_TABLE,
+  SR_FIRST_FILES,
+  SR_FIRST_TABLE,
+  type SrReport,
+  V3_SR_LEG,
+  judgeEmptyTestAnswers,
+  judgeMainPassKills,
+  judgeShapedLeg,
+  srSourcesSha256,
+} from "./alrunner-v3-legs";
 import { GateWarningsMismatchError, OBSERVE_WARNINGS_ENV, gateEndLine } from "./gate-warnings";
 import { bareHashRows, compareMutants } from "./mutant-equality";
 import type { MutantComparison, NormalizedMutant } from "./mutant-equality";
@@ -662,9 +674,11 @@ export const V3_DEFECT_FACTS = [
  * `al-runner-v3-stop-groups-earlier-killer-moved`). R1390: 54, the fact `tail-cut-keeps-rows` (`TAIL_CUT_FACT`,
  * gate-only; its `diverged` is a gate-fail, and a `matches` with the `TAIL_CUT_WEAK` note prints
  * `al-runner-v3-tail-cut-fact-weak`). R1389: 55, the fact `serve-keep-clean` (`KEEP_CLEAN_FACT`, gate-only; its `unclean`
- * is a gate-fail, so it must never join `V3_WARN_FACTS`).
+ * is a gate-fail, so it must never join `V3_WARN_FACTS`). R1427, R1431: 58, three `V3_COVERAGE_FACTS`
+ * (gate-only; a `diverged` is a gate-fail: a build that loses a trigger's coverage line can hide a kill). R1434: 59, the
+ * fourth of them, `coverage-empty-test-entry`.
  */
-export const V3_LEG_C_FACTS = 55;
+export const V3_LEG_C_FACTS = 59;
 
 /** F4 (R639): leg C's per-fact log line, with `measured` whole. */
 export const legCFactLine = (f: {
@@ -1034,6 +1048,48 @@ export class V3LegEnvironment extends Error {
     super(message);
     this.name = "V3LegEnvironment";
   }
+}
+
+/**
+ * Leg SR's three sessions (PR-537; R1431). Each is judged and its failures are printed BEFORE the next one starts. So when a
+ * later one throws, the earlier failures are in the log, and the leg is a `V3LegFailure` that names the first of them. With the
+ * earlier ones good, the session's error goes on as it is.
+ */
+export async function judgeShapedSessions<R extends SrReport>(
+  run: {
+    readonly sr: () => Promise<R>;
+    readonly first: () => Promise<R>;
+    /** R1434: the stdout lines of SR-first's daemons, complete when `first` ends. */
+    readonly firstAnswers: readonly string[];
+    readonly carry: () => Promise<R>;
+  },
+  log: (line: string) => void,
+): Promise<{ readonly sr: R; readonly first: R; readonly carry: R }> {
+  let fail: string | undefined;
+  const one = async (name: string, go: () => Promise<R>, judge: (r: R) => readonly string[]) => {
+    let r: R;
+    try {
+      r = await go();
+    } catch (e) {
+      if (fail === undefined) throw e;
+      log(`    - ${name}: the session threw: ${String(e)}`);
+      throw new V3LegFailure(fail);
+    }
+    const fails = judge(r);
+    for (const f of fails) log(`    - ${f}`);
+    fail ??= fails[0];
+    return r;
+  };
+  const sr = await one(V3_SR_LEG, run.sr, (r) => judgeShapedLeg(r, srSourcesSha256()));
+  const first = await one(SR_FIRST_TABLE.session, run.first, (r) => [
+    ...judgeMainPassKills(r, srSourcesSha256(SR_FIRST_FILES), SR_FIRST_TABLE),
+    ...judgeEmptyTestAnswers(run.firstAnswers),
+  ]);
+  const carry = await one(SR_CARRY_TABLE.session, run.carry, (r) =>
+    judgeMainPassKills(r, srSourcesSha256(SR_CARRY_FILES), SR_CARRY_TABLE),
+  );
+  if (fail !== undefined) throw new V3LegFailure(fail);
+  return { sr, first, carry };
 }
 
 /**

@@ -47,12 +47,16 @@ describe("R1350: loadedSidecar follows al-runner's lookup", () => {
 
 describe("R1350: --resume's refusal explains an old none key", () => {
   const SHA = "a".repeat(64);
-  const row = (dotnetSidecar: string) => ({
-    resumeInputs: { dotnetSidecar, downloadDemoData: false },
+  const inputs = (dotnetSidecar: string, downloadDemoData = false) => ({
+    dotnetSidecar,
+    downloadDemoData,
+    testFiles: {},
+    ownFiles: [],
   });
+  const row = (dotnetSidecar: string) => ({ resumeInputs: inputs(dotnetSidecar) });
   // Red: drop the R1350 clause in resumeInputsChange.
   test("an old none key gets the explanation", () => {
-    const why = resumeInputsChange(row("none"), { dotnetSidecar: SHA, downloadDemoData: false });
+    const why = resumeInputsChange(row("none"), inputs(SHA));
     expect(why).toStartWith(`dotnetSidecar changed from none to ${SHA}`);
     expect(why).toContain("a run recorded before R1350 keyed that as none");
   });
@@ -60,9 +64,9 @@ describe("R1350: --resume's refusal explains an old none key", () => {
   test("any other change does not", () => {
     const other = "b".repeat(64);
     const changes = [
-      resumeInputsChange(row(other), { dotnetSidecar: SHA, downloadDemoData: false }),
-      resumeInputsChange(row(SHA), { dotnetSidecar: "none", downloadDemoData: false }),
-      resumeInputsChange(row("none"), { dotnetSidecar: "none", downloadDemoData: true }),
+      resumeInputsChange(row(other), inputs(SHA)),
+      resumeInputsChange(row(SHA), inputs("none")),
+      resumeInputsChange(row("none"), inputs("none", true)),
     ];
     expect(changes.every((w) => w !== undefined && !w.includes("R1350"))).toBe(true);
     expect(changes[0]).toBe(`dotnetSidecar changed from ${other} to ${SHA}`);

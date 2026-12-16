@@ -3,7 +3,7 @@
 // fake one-shot v3, a fake alc), cut down to what the lane tests read. No coverage, no windows.
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { initParser } from "@lethal/engine";
 import type { ServerProcessHandle, ServerSpawnFn } from "../../src/al-runner-server";
 import { AlRunnerV3Backend, type V3LaneView } from "../../src/al-runner-v3-backend";
@@ -136,6 +136,8 @@ export interface ServeCtl {
   rows: RowsFn;
   /** The request (by index over every daemon) whose answer is an end of stream: a server error. */
   eofAt?: (n: number, req: Req) => boolean;
+  /** PR-885: such an answer sends every line but the last (the summary) before its stream ends. Absent: no line. */
+  eofBeforeSummary?: boolean;
   /** The echo answer for a mutant; default vouches for it. */
   echo?: (m: string, daemon: number, n: number) => FakeRow;
   /** PR-98: the fake child's pid for daemon `d`; absent (as in a real fake) unless a test asks. */
@@ -147,7 +149,8 @@ export interface ServeCtl {
   honorExcludes?: boolean;
   /**
    * PR-679: put `resourcesHash` on each entry summary. `correct` is the digest of the entry's own resources
-   * (al-runner's recipe); return it, a wrong text, or `undefined` to leave the field out. Absent: no field.
+   * (al-runner's recipe); return it, a wrong text, or `undefined` to leave the field out. Absent: `correct`,
+   * as every build from 2dc353892 on answers (PR-885).
    */
   hash?: (entry: string, correct: string, request: number) => string | undefined;
   /** PR-865: rewrites a request's whole answer (its lines, in order) before it is sent. */
@@ -300,7 +303,11 @@ function fakeServe(ctl: ServeCtl) {
             for (const r of shown) lines.push(testLine(cu, r, String(e.id)));
             const hash = neverRan
               ? undefined
-              : ctl.hash?.(String(e.id), resourcesDigest(e.resources as Record<string, string>), n);
+              : (ctl.hash ?? ((_entry: string, correct: string) => correct))(
+                  String(e.id),
+                  resourcesDigest(e.resources as Record<string, string>),
+                  n,
+                );
             per.push({
               type: "entrySummary",
               entry: e.id,
@@ -313,6 +320,8 @@ function fakeServe(ctl: ServeCtl) {
           if (!cached) compiled = selected;
           lines.push({ type: "summary", cached, exitCode: 0, ...sums });
           if (ctl.eofAt?.(n, req) === true) {
+            if (ctl.eofBeforeSummary === true)
+              for (const l of lines.slice(0, -1)) out.push(JSON.stringify(l));
             out.end();
             return;
           }
@@ -357,9 +366,10 @@ function fakeOneShot(rows: RowsFn) {
   return { spawn, calls, envs };
 }
 
-function fakeAlc(): ArtifactIo {
+function fakeAlc(onSpawn?: () => Promise<void>): ArtifactIo {
   return {
     spawn: async (argv) => {
+      await onSpawn?.();
       const out = (argv.find((a) => a.startsWith("/out:")) ?? "").slice(5);
       await writeFile(out, "app");
       return { exitCode: 0, stdout: "", stderr: "" };
@@ -406,6 +416,10 @@ export async function lanesRig(
     targetAl?: string;
     mutants?: readonly string[];
     afterLaneCopy?: (dir: string) => Promise<void>;
+    /** R1446: more files of the batch, by their path in it. */
+    batchFiles?: Readonly<Record<string, string>>;
+    /** R1446: runs at each alc call, so after the batch is staged in `active` and before its proof is taken. */
+    beforeProof?: (active: string) => Promise<void>;
     /** R778: turn the kill-pair batch ON (default off: these tests measure today's per-kill pair). */
     pairBatch?: boolean;
     /** PR-644: the backend's `testWindowMethods` option (checked like the env value). */
@@ -480,6 +494,10 @@ export async function lanesRig(
   await writeFile(join(batch, "MutationSelector.Codeunit.al"), "codeunit 79199 x { }");
   await writeFile(join(batch, "MutationRegister.Codeunit.al"), "codeunit 79198 r { }");
   await writeFile(join(batch, "Logic.Codeunit.al"), o.targetAl ?? TARGET_AL);
+  for (const [rel, text] of Object.entries(o.batchFiles ?? {})) {
+    await mkdir(dirname(join(batch, rel)), { recursive: true });
+    await writeFile(join(batch, rel), text);
+  }
   await writeFile(
     join(testDir, "app.json"),
     JSON.stringify({ id: "ff7935bb-9fe2-4f7a-adf3-aa7132a41fe7", name: "Tests" }),
@@ -547,7 +565,7 @@ export async function lanesRig(
       ...(o.measure !== undefined ? { measure: o.measure } : {}),
     },
     one.spawn,
-    fakeAlc(),
+    fakeAlc(async () => o.beforeProof?.(join(scratch, "active"))),
     serve.spawn,
   );
   const notices: string[] = [];

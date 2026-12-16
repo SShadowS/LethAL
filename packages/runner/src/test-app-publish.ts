@@ -1,4 +1,14 @@
-import { chmod, cp, lstat, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  cp,
+  lstat,
+  mkdtemp,
+  readFile,
+  readdir,
+  realpath,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, relative, sep } from "node:path";
 import {
@@ -141,14 +151,17 @@ export async function stageTestProject(
   const dropped = new Set([".alpackages", ".git"]);
   const modes: { readonly path: string; readonly mode: number }[] = [];
   try {
-    await cp(testDir, copyTo, {
+    // R1438: `cp` copies a link as a link, and a write through it lands in the user's own project. So the copy starts at
+    // the real folder, and its app.json is a new file, never the copied one.
+    const from = await realpath(testDir);
+    await cp(from, copyTo, {
       recursive: true,
       filter: async (src, dest) => {
         const st = await lstat(src);
         const keep =
           st.isDirectory() ||
           src.toLowerCase().endsWith(".al") ||
-          !relative(testDir, src)
+          !relative(from, src)
             .split(sep)
             .some((s) => dropped.has(s));
         if (keep && !st.isSymbolicLink()) {
@@ -158,6 +171,7 @@ export async function stageTestProject(
       },
     });
     for (const { path, mode } of modes) await chmod(path, mode); // parents first, as cp walks
+    await rm(join(copyTo, "app.json"), { force: true });
     await writeFile(join(copyTo, "app.json"), `${JSON.stringify(manifest, null, 2)}\n`, "utf8");
   } catch (err) {
     throw new TestAppError(

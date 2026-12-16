@@ -852,6 +852,12 @@
               "line"
             ]
           },
+          "coveredByStart": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "guardObserved": {
             "type": "boolean"
           },
@@ -1210,7 +1216,8 @@
                 "enum": [
                   "noted",
                   "nocov-noted",
-                  "sample"
+                  "sample",
+                  "unreached"
                 ]
               }
             }

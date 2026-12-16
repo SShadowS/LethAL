@@ -126,6 +126,8 @@ describe("R988: keptCoverage keeps what every reader uses, and drops the rest", 
           ],
         },
       ],
+      // PR-892: what the WHOLE answer's sums said is kept, not taken again.
+      sums: { differs: `${TEST_FILE} line 7 has 2 hit(s) that no test's entry holds` },
     });
   });
 

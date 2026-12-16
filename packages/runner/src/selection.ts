@@ -544,10 +544,16 @@ export interface CoverageSplit {
   /**
    * R975. Mutant ids in `uncovered` because the LINE rule found no test that hit their statement.
    * A subset of `uncovered`. The orchestrator's second call (against the non-green tests) must not
-   * let these reach FALLBACK 2: it routes them there only where a non-green test touched the object
-   * (R140's naming of that test), never to "all the failing tests".
+   * let these reach FALLBACK 2: it routes them there only where a non-green test touched the object,
+   * never to "all the failing tests", and then names a red test only when it hit the line itself (R1428).
    */
   readonly lineUncovered: ReadonlySet<string>;
+  /**
+   * R1427. Mutant ids in `uncovered` because no baseline test of the run has any line in their table (`unreachedTables`). A
+   * subset of `uncovered`. They are `no-coverage` with a note, and must not go to the second call against the tests
+   * that are not green: none of those reached the table either, and FALLBACK 2 there would hand them every one.
+   */
+  readonly unreachedTable: ReadonlySet<string>;
 }
 
 /** How `coverageFilter` placed a mutant's covering tests — see `CoverageSplit.attribution`. */
@@ -715,6 +721,215 @@ export function buildCoverageIndex(
   };
 }
 
+/**
+ * The index of baseline tests that did not pass, with lines for `testsReachingTrigger`. A test with no coverage (a
+ * timeout) says nothing, so it is left out: it must not take the line answer away from the others.
+ */
+export function buildNonGreenIndex(
+  rows: ReadonlyArray<{ readonly ref: TestMethodRef; readonly coverage?: CoverageMap }>,
+): CoverageIndex {
+  return buildCoverageIndex(
+    rows.filter((r) => r.coverage !== undefined),
+    { lines: true },
+  );
+}
+
+/** R1431: one baseline row as the split reads it. */
+type BaselineCoverageRow = {
+  readonly ref: TestMethodRef;
+  readonly verdict: { readonly coverage?: CoverageMap; readonly startCoverage?: CoverageMap };
+};
+
+/**
+ * R1431: the START lines of every baseline row that names its request's first test (`CoverageMap.startedBy`), by test key:
+ * the row's own `startCoverage` (the session does not measure that first test), else that first row's own coverage, or the
+ * `startCoverage` it kept. They hold the login and the codeunit's `OnRun`, and the first test's body too, because al-runner
+ * does not say which line ran when. A map without entries is a known start that ran nothing in the app under test.
+ * "unknown": none of the three. A row that names no first test has no entry.
+ */
+export function startLinesOf(
+  baseline: readonly BaselineCoverageRow[],
+): ReadonlyMap<string, CoverageMap | "unknown"> {
+  const nameKey = (codeunitId: number, method: string) => `${codeunitId}::${method.toLowerCase()}`;
+  const byName = new Map(
+    baseline.map((b) => [nameKey(b.ref.codeunitId, b.ref.method), b.verdict] as const),
+  );
+  const starts = new Map<string, CoverageMap | "unknown">();
+  for (const { ref, verdict } of baseline) {
+    const startedBy = verdict.coverage?.startedBy;
+    if (startedBy === undefined) continue;
+    const first = byName.get(nameKey(ref.codeunitId, startedBy));
+    starts.set(
+      testKeyOf(ref),
+      verdict.startCoverage ?? first?.coverage ?? first?.startCoverage ?? "unknown",
+    );
+  }
+  return starts;
+}
+
+/** R1431: `CoverageSplit`, and which of its covering tests only the start lines added (mutant id -> test keys). */
+export interface StartedCoverageSplit extends CoverageSplit {
+  readonly added: ReadonlyMap<string, ReadonlySet<string>>;
+}
+
+/**
+ * R1431: the one way a session splits mutants over a baseline. `coverageFilter` on the green rows' own lines decides
+ * everything (which mutants are covered and how, the counts, the warnings). Then the same filter on rows that also hold
+ * their start lines, which warns nothing, only ADDS tests to a mutant the first split covers. Without start lines (every
+ * BC backend) the second one never runs.
+ */
+export function coverageSplitter(a: {
+  /** Every baseline row: a first test of any result gives start lines. */
+  readonly baseline: readonly BaselineCoverageRow[];
+  /** The rows of `baseline` that passed. */
+  readonly green: readonly BaselineCoverageRow[];
+  readonly nonGreenIndex: CoverageIndex;
+  readonly lineTrusted: (ref: TestMethodRef) => boolean;
+  readonly localsAreUnnameable: boolean;
+  readonly refused: ReadonlyMap<string, string>;
+  /** R1427: `coverageFilter`'s `isUnreached`. */
+  readonly isUnreached?: ((objectKey: string, m: MutantManifestEntry) => boolean) | undefined;
+}): {
+  /** The index of the green rows' own lines. */
+  readonly index: CoverageIndex;
+  /** Names of the test codeunits where a green test's start is unknown. */
+  readonly unknownStarts: readonly string[];
+  readonly split: (
+    mutants: readonly MutantManifestEntry[],
+    warn: (code: string, line: string) => void,
+  ) => StartedCoverageSplit;
+} {
+  const indexOf = (mapOf: (b: BaselineCoverageRow) => CoverageMap | undefined) =>
+    buildCoverageIndex(
+      a.green.map((b) => {
+        const coverage = mapOf(b);
+        return { ref: b.ref, ...(coverage !== undefined ? { coverage } : {}) };
+      }),
+      { lines: true, lineTrusted: a.lineTrusted },
+    );
+  const index = indexOf((b) => b.verdict.coverage);
+  const starts = startLinesOf(a.baseline);
+  const startOf = (b: BaselineCoverageRow) => starts.get(testKeyOf(b.ref));
+  const unknownStarts = [
+    ...new Set(a.green.filter((b) => startOf(b) === "unknown").map((b) => b.ref.codeunitName)),
+  ];
+  const withStarts = a.green.some((b) => typeof startOf(b) === "object")
+    ? indexOf((b) => {
+        const own = b.verdict.coverage;
+        const start = startOf(b);
+        if (own === undefined || typeof start !== "object") return own;
+        return {
+          ...own,
+          entries: [...own.entries, ...start.entries],
+          namingGaps: [...(own.namingGaps ?? []), ...(start.namingGaps ?? [])],
+        };
+      })
+    : undefined;
+  const tests = a.green.map((b) => b.ref);
+  const run = (
+    mutants: readonly MutantManifestEntry[],
+    by: CoverageIndex,
+    warn: (code: string, line: string) => void,
+  ) =>
+    coverageFilter(
+      mutants,
+      by,
+      tests,
+      a.nonGreenIndex,
+      a.localsAreUnnameable,
+      a.refused,
+      warn,
+      a.isUnreached,
+    );
+  return {
+    index,
+    unknownStarts,
+    split: (mutants, warn) => {
+      const own = run(mutants, index, warn);
+      const added = new Map<string, ReadonlySet<string>>();
+      if (withStarts === undefined) return { ...own, added };
+      const covered = new Map(own.covered);
+      const more = run(
+        mutants.filter((m) => covered.has(m.mutantId)),
+        withStarts,
+        () => {},
+      ).covered;
+      for (const [id, ownTests] of own.covered) {
+        const has = new Set(ownTests.map(testKeyOf));
+        const extra = (more.get(id) ?? []).filter((t) => !has.has(testKeyOf(t)));
+        if (extra.length === 0) continue;
+        covered.set(id, [...ownTests, ...extra]);
+        added.set(id, new Set(extra.map(testKeyOf)));
+      }
+      return { ...own, covered, added };
+    },
+  };
+}
+
+/**
+ * R1428: the red tests of `index` to name for a trigger mutant the LINE rule found unhit (a green test touched the object,
+ * none hit the line). By the mutant's own line where the coverage can tell (R975's conditions), so a red test that only
+ * touched the object elsewhere is not named for a trigger it never ran. Else by object.
+ * Limit: a red test that failed inside the trigger, above the mutant, is not named; the mutant stays `no-coverage`.
+ */
+export function testsReachingTrigger(
+  index: CoverageIndex,
+  m: Pick<MutantManifestEntry, "objectType" | "codeunitId" | "reachLine">,
+  context: string,
+): ReadonlySet<string> {
+  const objectKey = objectKeyOf(m.objectType, m.codeunitId, context);
+  const byLine =
+    index.lineComplete &&
+    m.reachLine !== undefined &&
+    !index.byObjectNamingGap.has(objectKey) &&
+    !index.byObjectLineless.has(objectKey);
+  return (
+    (byLine ? index.byLine.get(`${objectKey}:${m.reachLine}`) : index.byObject.get(objectKey)) ??
+    new Set()
+  );
+}
+
+/**
+ * R1427: says of a table (`objectKeyOf`) that NO baseline test of the run, of any outcome, has a line in it. `undefined`
+ * when the run cannot say that of any table: then FALLBACK 2 runs every green test, as before.
+ *
+ * Takes the RAW baseline rows, because what matters is what the indexes leave out. Login code and a test codeunit's `OnRun`
+ * run before its first test, with the mutant active, and their lines stand under that test whatever its outcome (R1431).
+ * So a row without an answer (a timeout) may hide such a line, and one line under a refused test is enough to doubt the table.
+ * A first test that the session does not measure has no row at all. R1431 keeps its lines as the START lines of the rows
+ * after it (`startLinesOf`), so those count too, and a start that is not known is a missing answer.
+ * An EMPTY answer is an answer: the test ran nothing of the app. But if every green test's answer is empty, the join to the
+ * app is in doubt, not the tests.
+ */
+export function unreachedTables(
+  rows: ReadonlyArray<BaselineCoverageRow & { readonly verdict: { readonly outcome: string } }>,
+  o: {
+    /** The tests the baseline had to run. Fewer rows: a test is missing, and nothing can be said. */
+    readonly tests: number;
+    /** R926's condition, as for the line rule. */
+    readonly lineTrusted: (ref: TestMethodRef) => boolean;
+  },
+): ((objectKey: string) => boolean) | undefined {
+  if (rows.length !== o.tests) return undefined;
+  const touched = new Set<string>();
+  const touch = (map: CoverageMap, what: string): void => {
+    for (const e of [...map.entries, ...(map.namingGaps ?? [])])
+      touched.add(objectKeyOf(e.objectType, e.objectId, what));
+  };
+  let greenHasEntry = false;
+  for (const { ref, verdict } of rows) {
+    const { coverage } = verdict;
+    if (coverage?.granularity !== "line" || !o.lineTrusted(ref)) return undefined;
+    touch(coverage, `baseline coverage of ${testKeyOf(ref)}`);
+    if (verdict.outcome === "pass" && coverage.entries.length > 0) greenHasEntry = true;
+  }
+  for (const [test, start] of startLinesOf(rows)) {
+    if (start === "unknown" || start.granularity !== "line") return undefined;
+    touch(start, `start lines of ${test}`);
+  }
+  return greenHasEntry ? (key) => !touched.has(key) : undefined;
+}
+
 export function coverageFilter(
   mutants: readonly MutantManifestEntry[],
   index: CoverageIndex,
@@ -769,6 +984,11 @@ export function coverageFilter(
    * prints its own lines from the returned split instead.
    */
   warn: (code: string, line: string) => void = (_code, line) => console.warn(line),
+  /**
+   * R1427 (`unreachedTables`): where it says that no test reached the table, a trigger mutant is `no-coverage` and FALLBACK 2
+   * does not run. Only al-runner v3 passes it; absent, nothing changes.
+   */
+  isUnreached?: (objectKey: string, m: MutantManifestEntry) => boolean,
 ): CoverageSplit {
   const byKey = new Map(allTests.map((t) => [testKeyOf(t), t]));
   const covered = new Map<string, TestMethodRef[]>();
@@ -783,6 +1003,7 @@ export function coverageFilter(
   const unplaceable = new Set<string>();
   const refused = new Map<string, string>();
   const lineUncovered = new Set<string>();
+  const unreachedTable = new Set<string>();
   for (const m of mutants) {
     const context = `mutant ${m.mutantId} (${m.file})`;
     const refusal = refusedObjects.get(objectKeyOf(m.objectType, m.codeunitId, context));
@@ -921,13 +1142,19 @@ export function coverageFilter(
     //
     // Keyed on `byObject` of the (objectType, objectId) PAIR, the same key fallback 1 uses, so the
     // decline can only ever fire on evidence about THIS object — a red test that covered
-    // `codeunit 99999` says nothing about `table 99999` (R70's collision shape).
+    // `codeunit 99999` says nothing about `table 99999` (R70's collision shape). R1428: by object even
+    // where the red test's coverage has lines: a test that failed INSIDE the trigger never hit the
+    // lines below, and declining too much is an `error`, where declining too little is a false `survived`.
     const isTableTrigger = isTrigger && normalizeObjectType(m.objectType, context) === "table";
     if ((testKeys === undefined || testKeys.size === 0) && isTableTrigger) {
-      const nonGreenTests = nonGreenIndex?.byObject.get(
-        objectKeyOf(m.objectType, m.codeunitId, context),
-      );
+      const objectKey = objectKeyOf(m.objectType, m.codeunitId, context);
+      const nonGreenTests = nonGreenIndex?.byObject.get(objectKey);
       if (nonGreenTests !== undefined && nonGreenTests.size > 0) {
+        uncovered.push(m);
+        continue;
+      }
+      if (isUnreached?.(objectKey, m) === true) {
+        unreachedTable.add(m.mutantId);
         uncovered.push(m);
         continue;
       }
@@ -1013,5 +1240,6 @@ export function coverageFilter(
     unplaceable,
     refused,
     lineUncovered,
+    unreachedTable,
   };
 }

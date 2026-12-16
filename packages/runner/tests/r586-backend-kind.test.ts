@@ -99,6 +99,8 @@ const CLASSIFIED: Readonly<Record<string, Readonly<Record<string, string>>>> = {
     'caps.kind === "al-runner-v3" // PR-556 v3Settings: recorded for a v3 run only': "v3",
     'if (caps.kind === "al-runner-v3" && workers > 1) {': "v3",
     'if (kind !== "al-runner-v3") return undefined;': "v3",
+    // R1427: a table no baseline test reached is told apart on v3 only.
+    'if (caps.kind !== "al-runner-v3") return undefined;': "v3",
     // PR-303: `LETHAL_V3_REACH_PRUNE=on` is refused by name on any backend but v3.
     'if (backend.capabilities().kind !== "al-runner-v3") {': "v3",
   },
@@ -138,6 +140,8 @@ const CLASSIFIED: Readonly<Record<string, Readonly<Record<string, string>>>> = {
     'if (backendArg !== "al-runner-v3")': "v3",
     'instrumentedDir: join(scratchDir, "al-runner-v3"),': "path-name",
     'if (parsed.backendKind === "al-runner-v3") {': "v3",
+    // R1435: a resume that ended before its run row removes its progress file on v3 only, whose next resume would refuse it
+    'parsed.backendKind === "al-runner-v3" &&': "v3",
     // PR-212: the dry run's company-writes line is for BC backends only
     'if (parsed.backendKind !== "al-runner-v3") {': "v3",
     // R1018: the al-runner binary is pinned once per run, on v3 only

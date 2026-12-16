@@ -103,6 +103,22 @@ export class AlRunnerServerRequestError extends Error {
   }
 }
 
+/** R1426: the daemon's stdout closed before its readiness line: it could not start, or something killed it while it started. */
+export class AlRunnerServerStartEofError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "AlRunnerServerStartEofError";
+  }
+}
+
+/** PR-887: the daemon ran but gave no readiness line in time, or a wrong one. No request was sent to it. */
+export class AlRunnerServerStartError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "AlRunnerServerStartError";
+  }
+}
+
 /** The subset of a spawned process this client uses, so tests can supply one without a binary. */
 export interface ServerProcessHandle {
   write(line: string): void;
@@ -395,6 +411,9 @@ export class AlRunnerServer {
     private readonly stderrFileFor?: (pid: number | undefined) => string,
   ) {}
 
+  /** R1426: set when a stop closes this daemon from outside its lane: the lane may be about to send to it. */
+  closedForStop = false;
+
   /** PR-227: the file this daemon's stderr goes to, when one is named and still writable. */
   private stderrFile: string | undefined;
 
@@ -445,11 +464,14 @@ export class AlRunnerServer {
     const first = await this.stdout.next(readinessDeadlineMs);
     if (first.kind !== "line") {
       await this.close();
-      const why =
-        first.kind === "eof"
-          ? "its stdout closed before it printed anything, which is what a daemon that failed to start looks like"
-          : `it did not print its readiness line within ${readinessDeadlineMs} ms`;
-      throw new Error(`al-runner --server: ${why}. stderr tail: ${this.stderrTail(600)}`);
+      const tail = `stderr tail: ${this.stderrTail(600)}`;
+      if (first.kind === "eof")
+        throw new AlRunnerServerStartEofError(
+          `al-runner --server: its stdout closed before it printed anything, which is what a daemon that failed to start looks like. ${tail}`,
+        );
+      throw new AlRunnerServerStartError(
+        `al-runner --server: it did not print its readiness line within ${readinessDeadlineMs} ms. ${tail}`,
+      );
     }
     const line = first.line;
     let parsed: { ready?: boolean };
@@ -457,13 +479,13 @@ export class AlRunnerServer {
       parsed = JSON.parse(line) as { ready?: boolean };
     } catch {
       await this.close();
-      throw new Error(
+      throw new AlRunnerServerStartError(
         `al-runner --server's first stdout line is not JSON, so this is not the protocol this client speaks: ${line.slice(0, 200)}`,
       );
     }
     if (parsed.ready !== true) {
       await this.close();
-      throw new Error(
+      throw new AlRunnerServerStartError(
         `al-runner --server's first line is JSON but not the readiness signal: ${line.slice(0, 200)}`,
       );
     }
@@ -619,6 +641,11 @@ export class AlRunnerServer {
     const proc = this.proc;
     const stdout = this.stdout;
     if (proc === undefined || stdout === undefined) {
+      if (this.closedForStop)
+        throw new AlRunnerServerRequestError(
+          "eof",
+          "a stop signal closed the daemon before this request",
+        );
       throw new Error("al-runner serve: runEntries called before start()");
     }
     proc.write(`${JSON.stringify(body)}\n`);

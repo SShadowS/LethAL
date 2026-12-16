@@ -24,6 +24,7 @@ import { hashSourceSnapshot } from "../src/baseline-snapshot";
 import { confirmMergeFromCli, confirmSessionOf, parseCliConfig } from "../src/cli";
 import {
   CONFIRMATION_VERSION,
+  CONFIRM_UNREACHED_TABLES,
   ConfirmBackendNotBcdevError,
   ConfirmDuplicateKeyError,
   ConfirmEmptySetError,
@@ -73,6 +74,7 @@ import type { SessionConfig } from "../src/orchestrator";
 import type { MutantOutcome, SessionReport } from "../src/report";
 import { REPORT_SCHEMA_VERSION, renderConsole } from "../src/report";
 import { ResultsStore } from "../src/store";
+import { unreachedTableNote } from "../src/unreached-table";
 import { conformsTo } from "./helpers/json-schema-subset";
 
 /**
@@ -1217,6 +1219,14 @@ describe("mergeConfirmation: PR-858, does BC's answer settle a noted mutant", ()
     }
   });
 
+  test("R1431: a test v3 added by its start lines need not have run on BC; one that hit the mutant must", () => {
+    const bcRow = { coveringTests: ["C.A"] };
+    expect(one({ coveredByStart: ["c.b"] }, bcRow).reason).toBeUndefined();
+    expect(one({ coveredByStart: ["C.A"] }, bcRow).reason).toBe("covering-test-not-run-on-bc");
+    // Only added tests left: nothing on v3 hit it, so nothing is settled (never "every one of none ran").
+    expect(one({ coveredByStart: ["C.A", "C.B"] }).reason).toBe("no-v3-covering-test");
+  });
+
   test("a walk the reach prune stopped settles nothing: coveringTests still lists what it skipped", () => {
     // A report writes these tests as `<codeunit id>.<method>`, which matches no qualified name.
     const prune: MutantPrune = { stopped: true, prunedTests: ["79100.B"] };
@@ -1861,5 +1871,184 @@ describe("schemas: the optional confirm block and the confirmation artifact", ()
       expect(conformsTo(schema, doc)).toEqual([]);
       expect(conformsTo(schema, { ...doc, confirm: { ...doc.confirm, seed: 5 } })).not.toEqual([]);
     });
+  });
+});
+
+// --------------------------------------------------------------------------------------------
+// R1427: one mutant per table that no test reached on v3
+// --------------------------------------------------------------------------------------------
+describe("R1427: the unreached-table group", () => {
+  const UNREACHED = unreachedTableNote([]);
+  const at = (file: string, over: Partial<MutantOutcome> = {}): Row => ({
+    verdict: "no-coverage",
+    failureNote: UNREACHED,
+    file,
+    ...over,
+  });
+  const unreachedOf = (r: ReturnType<typeof plan>) =>
+    r.given.selected.filter((s) => s.group === "unreached").map((s) => s.key);
+  /** The pair with a v3 report that names its tests as every real one does. `Flagless` passed and is in NO list (R949). */
+  const known = (p: ReturnType<typeof pair>) => ({
+    ...p,
+    v3: {
+      ...p.v3,
+      baselinePassed: ["Tests A.Green"],
+      unsupportedTests: ["Tests A.Red", "Tests A.Refused"],
+      notRunAtBaseline: ["Tests A.Refused", "Tests A.Stopped"],
+    } as unknown as SessionReport,
+  });
+  /** BC's coverage placed no test in the table, so every green test ran, and none killed it. */
+  const AGREES: Row = {
+    verdict: "survived",
+    coverageAttribution: "all-green",
+    coveringTests: ["Tests A.Green"],
+  };
+
+  // Red: group by file alone in unreachedTableOf.
+  test("two tables in ONE file are two tables", () => {
+    const rows = [at("A.al", { codeunitName: "X" }), at("A.al", { codeunitName: "Y" })];
+    expect(unreachedOf(plan(v3Rows(rows), { sample: 0 }))).toHaveLength(2);
+  });
+  // Red: draw from all such mutants at once, not per table.
+  test("takes ONE mutant from every table, wherever the tag stands; no other no-coverage row", () => {
+    const report = v3Rows([
+      at("A.al"),
+      at("A.al"),
+      at("A.al"),
+      at("B.al", { failureNote: `another note first. ${UNREACHED}` }),
+      { verdict: "no-coverage", file: "C.al" },
+      { verdict: "error", failureNote: UNREACHED, file: "D.al" },
+      { verdict: "survived" },
+    ]);
+    const keys = unreachedOf(plan(report, { sample: 0 }));
+    const files = keys.map((k) => report.mutants.find((m) => keyOf(m) === k)?.file);
+    expect(files.sort()).toEqual(["A.al", "B.al"]);
+    expect(unreachedOf(plan(report, { sample: 0 }))).toEqual(keys); // the same draw again
+  });
+
+  test("at most 12 tables; the merge says how many were left out; only-alone sends none", () => {
+    const rows = Array.from({ length: 15 }, (_, i) => at(`T${i}.al`));
+    expect(unreachedOf(plan(v3Rows(rows)))).toHaveLength(CONFIRM_UNREACHED_TABLES);
+    const c = merge(
+      known(pair({ v3: rows, bc: Object.fromEntries(rows.map((_, i) => [i, AGREES])) })),
+    );
+    expect(c.unreached).toMatchObject({ tables: 15, tablesLeftOut: 3, sent: 12, agreed: 12 });
+    expect(renderConfirmation(c).join("\n")).toContain("3 table(s) were left out");
+    const marked: Row = { verdict: "survived", failureNote: V3_ONLY_ALONE_NOTE };
+    expect(unreachedOf(plan(v3Rows([marked, ...rows]), { noted: "only-alone" }))).toEqual([]);
+  });
+
+  // Red: let an `unreached` row take BC's verdict as the others do.
+  test("BC's `survived` agrees: the final verdict stays no-coverage and the score does not move", () => {
+    const v3: Row[] = [at("A.al"), { verdict: "killed" }, { verdict: "survived" }];
+    const c = merge(known(pair({ v3, bc: { 0: AGREES } })));
+    expect(c.mutants[0]).toMatchObject({
+      group: "unreached",
+      bcVerdict: "survived",
+      finalVerdict: "no-coverage",
+      measuredBy: "al-runner-v3",
+    });
+    expect(c.unreached).toMatchObject({ agreed: 1, reachedOnBc: [], contradicted: [] });
+    expect(c.totals.score).toBe(0.5);
+    expect(c.totals.noted).toBeUndefined(); // never in PR-858's settled counts
+  });
+
+  const killed = (by: string, over: Partial<MutantOutcome> = {}): Row => ({
+    verdict: "killed",
+    killingTest: by,
+    killingTestFailure: "Assert failed",
+    coveringTests: ["Tests A.Green", "Tests A.Refused"],
+    ...over,
+  });
+  const mergedWith = (bc: Row) => {
+    const c = merge(known(pair({ v3: [at("A.al"), { verdict: "killed" }], bc: { 0: bc } })));
+    const u = c.unreached;
+    if (u === undefined) throw new Error("no unreached block");
+    const lists = [u.contradicted, u.reachedOnBc, u.killedByOtherTest, u.reachedByOtherTest];
+    const listed = lists.reduce((n, l) => n + l.length, 0);
+    expect(u.agreed + u.notMeasured + u.stubKilled + listed).toBe(u.sent); // every sent mutant is in exactly one
+    return { c, u, lines: renderConfirmation(c) };
+  };
+  const CONTRADICTED = "UNREACHED-TABLE RULE CONTRADICTED (R1427)";
+
+  // Red: put the contradiction after the totals.
+  test("a kill by a test that passed on v3 contradicts the rule: said FIRST, with the rule, the table and the test", () => {
+    const { c, u, lines } = mergedWith(killed("Green"));
+    expect(c.mutants[0]).toMatchObject({ finalVerdict: "killed", measuredBy: "bcdev" });
+    expect(u.contradicted).toEqual([
+      { key: c.mutants[0]?.key ?? "", table: "C (A.al)", tests: ["Tests A.Green"] },
+    ]);
+    expect(lines[0]).toStartWith(CONTRADICTED);
+    expect(lines[0]).toContain("BC killed 1 of them: C (A.al) by Tests A.Green");
+  });
+  // Red: decide from "not in baselinePassed". A daemon's pass has no flag and is in no list (R949).
+  test("a passing killer that no list of the v3 report names still contradicts the rule; so does one that cannot be named", () => {
+    const flagless = killed("Flagless", { coveringTests: ["Tests A.Flagless"] });
+    const twice = killed("Refused", { coveringTests: ["Tests A.Refused", "Tests B.Refused"] });
+    for (const bc of [flagless, twice]) {
+      const { u, lines } = mergedWith(bc);
+      expect([u.contradicted.length, u.killedByOtherTest.length]).toEqual([1, 0]);
+      expect(lines[0]).toStartWith(CONTRADICTED);
+    }
+  });
+  // Red: read every killer as green.
+  test("a kill by a test the v3 report names as not passed does not: told apart, and the rule is not blamed", () => {
+    for (const t of ["Refused", "Red", "Stopped"]) {
+      const { u, lines } = mergedWith(killed(t, { coveringTests: [`Tests A.${t}`] }));
+      expect(u.contradicted).toEqual([]);
+      expect(u.killedByOtherTest.map((k) => k.tests)).toEqual([[`Tests A.${t}`]]);
+      expect(lines.join("\n")).not.toContain("CONTRADICTED");
+      expect(lines.join("\n")).toContain("This does not contradict the rule");
+    }
+  });
+  // Red: count every BC `survived` as agreed.
+  test("a survivor BC's OWN coverage placed is no agreement: a test reaches the table there", () => {
+    const placed = (attribution: "object" | "line", ...tests: string[]): Row => ({
+      verdict: "survived",
+      coverageAttribution: attribution,
+      coveringTests: tests,
+    });
+    for (const a of ["object", "line"] as const) {
+      const { c, u, lines } = mergedWith(placed(a, "Tests A.Refused", "Tests A.Green"));
+      expect([u.agreed, u.reachedOnBc.length]).toEqual([0, 1]);
+      expect(lines[0]).toStartWith(CONTRADICTED);
+      // Red: name all covering tests. Refused DID fail on v3, so naming it would make the line untrue.
+      expect(lines[0]).toContain(
+        "on BC a test reaches 1 of the tables: C (A.al) by Tests A.Green.",
+      );
+      expect(c.mutants[0]?.finalVerdict).toBe("no-coverage");
+    }
+    const other = mergedWith(placed("object", "Tests A.Refused"));
+    expect([other.u.agreed, other.u.reachedByOtherTest.length]).toEqual([0, 1]);
+    expect(other.lines.join("\n")).not.toContain("CONTRADICTED");
+  });
+  // Red: judge a kill by its killer alone.
+  test("a kill by a refused test does not hide a passing test that BC's coverage puts in the table", () => {
+    const { u, lines } = mergedWith(killed("Refused", { coverageAttribution: "object" }));
+    expect(u.killedByOtherTest).toEqual([]);
+    expect(u.reachedOnBc.map((r) => r.tests)).toEqual([["Tests A.Green"]]);
+    expect(lines[0]).toStartWith(CONTRADICTED);
+    // `all-green`: BC placed nobody, so only the killer counts.
+    const all = mergedWith(killed("Refused", { coverageAttribution: "all-green" })).u;
+    expect([all.killedByOtherTest.length, all.reachedOnBc.length]).toEqual([1, 0]);
+  });
+  // Red: read a missing attribution as a placement.
+  test("a BC run without coverage cannot say who reaches the table: a survivor is not measured", () => {
+    const { u, lines } = mergedWith({ verdict: "survived", coveringTests: ["Tests A.Green"] });
+    expect([u.notMeasured, u.agreed, u.reachedOnBc.length]).toEqual([1, 0, 0]);
+    expect(lines.join("\n")).not.toContain("CONTRADICTED");
+  });
+  test("a platform-stub kill, a BC error and a BC no-coverage say nothing about the rule", () => {
+    expect(mergedWith(killed("Green", { killingTestFailure: STUB_TEXT })).u.stubKilled).toBe(1);
+    const error = mergedWith({ verdict: "error", failureNote: "x" });
+    expect([error.u.notMeasured, error.u.agreed]).toEqual([1, 0]);
+    expect(error.c.mutants[0]).toMatchObject({ finalVerdict: "no-coverage", flags: ["bc-error"] });
+    const nocov = mergedWith({ verdict: "no-coverage" });
+    expect([nocov.u.notMeasured, nocov.u.agreed]).toEqual([1, 0]);
+  });
+  test("no such mutant: no block and no line", () => {
+    const c = merge(pair({ v3: [{ verdict: "survived", failureNote: NOTE }] }));
+    expect(c.unreached).toBeUndefined();
+    expect(renderConfirmation(c).join("\n")).not.toContain("R1427");
   });
 });

@@ -8063,12 +8063,15 @@ describe("PR-628: a carried row keeps its measured reach, with the run that meas
   // covers it (red at this baseline) must not be named, nor decide `guardReached`.
   test("a carried survivor's reach is kept to this run's covering tests", () => {
     const reach = { guardReached: true, reachedBy: ["T.B"], run: 4 };
-    expect(carriedReachOf(reach, ["T.A"])).toEqual({
+    const noStart = () => false; // a BC backend has no start lines
+    expect(carriedReachOf(reach, ["T.A"], noStart)).toEqual({
       guardReached: false,
       reachedBy: [],
       measuredInRun: 4,
     });
-    expect(carriedReachOf({ ...reach, reachedBy: ["T.A", "T.B"] }, ["T.A", "T.C"])).toEqual({
+    expect(
+      carriedReachOf({ ...reach, reachedBy: ["T.A", "T.B"] }, ["T.A", "T.C"], noStart),
+    ).toEqual({
       guardReached: true,
       reachedBy: ["T.A"],
       measuredInRun: 4,

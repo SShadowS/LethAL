@@ -14,6 +14,7 @@ import {
   refKeyOf,
   refusedReadersBefore,
 } from "../src/al-runner-v3-backend";
+import { V3_ECHO_ONLY_CUT_TAG } from "../src/backend";
 import type {
   BackendCapabilities,
   BackendStatus,
@@ -285,6 +286,7 @@ describe("through runSession: written on a survivor only, after the nearby note"
         outcome: kill ? "fail" : "pass",
         durationMs: 5,
         ...(a !== null && !kill && ref.method === "T2" ? { readerNote: NOTE(a) } : {}),
+        ...(a === "M0002" && !kill ? { echoOnlyCut: true as const } : {}),
         ...(a === null
           ? {
               coverage: {
@@ -356,5 +358,14 @@ describe("through runSession: written on a survivor only, after the nearby note"
       expect(note.split(V3_REFUSED_READER_TAG)).toHaveLength(2); // once, deduplicated
       expect(isNotedSurvivor(s)).toBe(true);
     }
+    // PR-885 (R1430): the survivor whose passes came from a cut echoed answer carries that tag once; no other does.
+    // Red: drop the orchestrator's push, or write it whatever `echoOnlyCut` says.
+    const tags = survivors.map((s) => [
+      s.mutantCode,
+      (s.failureNote ?? "").split(V3_ECHO_ONLY_CUT_TAG).length - 1,
+    ]);
+    expect(tags.length).toBeGreaterThan(1);
+    expect(tags).toEqual(survivors.map((s) => [s.mutantCode, s.mutantCode === "M0002" ? 1 : 0]));
+    expect(tags).toContainEqual(["M0002", 1]);
   });
 });

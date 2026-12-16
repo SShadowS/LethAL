@@ -269,6 +269,8 @@ function shell(
     realClose?: boolean;
     /** PR-428: ensureDaemon calls (0-based, over the backend) before which the lane's daemon is replaced. */
     recycleBefore?: number[];
+    /** PR-887: what every daemon wrote on its stderr. */
+    stderr?: string;
   } = {},
 ) {
   let ensured = 0;
@@ -287,7 +289,7 @@ function shell(
   type Daemon0 = {
     requests: number;
     keptRefusal?: { text: string; test: string } | undefined;
-    server: { runEntries: unknown };
+    server: { runEntries: unknown; stderrSoFar: () => string };
   };
   const daemons = new Map<Lane0, Daemon0>();
   const made: Daemon0[] = []; // PR-428: every daemon ever made, in order
@@ -303,6 +305,7 @@ function shell(
           if (out instanceof Error) throw out;
           return { tests: out, summary: {} };
         },
+        stderrSoFar: () => o.stderr ?? "",
       },
     };
     made.push(d);
@@ -476,6 +479,17 @@ describe("PR-340: carryWalkOn, on a shell backend", () => {
     expect(await readFile(l2.resourcePath(), "utf8").catch(() => "missing")).toBe("missing");
   });
 
+  // PR-887 (R1432). Red: drop the rethrow after `failedRequest` in carryWalkOn (the walk is only "failed").
+  test("PR-887: a dependency line beside a failed walk request stops the session by name", async () => {
+    const { AlRunnerServerRequestError } = await import("../src/al-runner-server");
+    const s = shell({
+      answers: () => new AlRunnerServerRequestError("error", "refused it"),
+      stderr:
+        "dependency skipped: dependency `D` by X (00000000-0000-0000-0000-000000000001) version 1.0.0.0 or higher was not found",
+    });
+    await expect(s.walk(s.lanes[0] as Lane0)).rejects.toThrow("`D` by X");
+  });
+
   // 6 (request half). Red: the `AlRunnerServerRequestError` branch / the `closeLane(.., "request-failed")` before it.
   test("6. a request error and a timeout are each walk-failed with the reason named; the daemon is replaced; never a verdict", async () => {
     const { AlRunnerServerRequestError } = await import("../src/al-runner-server");
@@ -545,6 +559,26 @@ describe("PR-340: carryWalkOn, on a shell backend", () => {
     const r = await s.walk(s.lanes[0] as Lane0);
     expect(failedReason(r2ShouldFail(r))).toContain("stop signal");
     expect(s.calls).toHaveLength(1);
+  });
+
+  test("R1426: a stop that ends the walk's daemon while it starts is walk-failed, never a throw; without a stop, under the memory guard's, or for another error it throws", async () => {
+    const { AlRunnerServerRequestError } = await import("../src/al-runner-server");
+    const gone = new AlRunnerServerRequestError("eof", "gone");
+    const walkWith = (err: Error, signal: boolean, memory = false) => {
+      const s = shell();
+      let started = false;
+      s.raw.memoryStopped = memory;
+      s.raw.stopHandle = { signalled: () => signal && started, spent: () => false };
+      s.raw.ensureDaemon = async () => {
+        started = true;
+        throw err;
+      };
+      return s.walk(s.lanes[0] as Lane0);
+    };
+    expect(failedReason(r2ShouldFail(await walkWith(gone, true)))).toContain("stop signal");
+    await expect(walkWith(gone, false)).rejects.toThrow("gone");
+    await expect(walkWith(gone, true, true)).rejects.toThrow("gone");
+    await expect(walkWith(new Error("a real fault"), true)).rejects.toThrow("a real fault");
   });
 
   // 10. Red: in laneView, `carryWalk: (...) => b.carryWalkOn(lane, ...)` replaced by lane 0 (or the sole lane).

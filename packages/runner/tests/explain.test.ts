@@ -24,11 +24,13 @@ import {
 } from "../src/explain";
 import type { ArtifactIdAbsence } from "../src/explain";
 import type { Interpretation } from "../src/interpretation";
+import { lateErrorReason } from "../src/late-error";
 import {
   CAVEAT_INTERPRETATIONS,
   COVERAGE_NOT_MEASURED_INTERPRETATION,
   ERROR_CAUSE_INTERPRETATIONS,
   GUARD_EVIDENCE_INTERPRETATIONS,
+  LATE_V3_ERROR_INTERPRETATION,
   MARK_KEYS_STALE_INTERPRETATION,
   NOT_RUN_NOT_RECORDED_INTERPRETATION,
   QUARANTINE_INTERPRETATION,
@@ -433,6 +435,9 @@ function fullCoverageReport(): SessionReport {
     // reaches the survivor's and the gap's `coverageArmNames[]` leaves.
     procedureName: "",
     coverageArmNames: ["PickTotal", "ChooseTotal"],
+    // R1431: one test added for the code before its codeunit's first test: both `coveredByStart` leaves.
+    coveringTests: ["Foo Tests.ComputesTotal", "Foo Tests.PostsTotal"],
+    coveredByStart: ["Foo Tests.PostsTotal"],
   };
   // R351: a no-coverage row of the same renamed member, in its block, so `noCoverageBlocks` reaches
   // its `coverageArmNames[]` leaf too.
@@ -534,6 +539,7 @@ function fullCoverageReport(): SessionReport {
         line: 12,
         baselineDurationMs: 340,
       },
+      { name: "Foo Tests.PostsTotal", file: "test/Foo.Test.al", line: 21 },
     ],
     testsOnly: ["test/Posting/**"],
     // R265: a report from the previous identity scheme, which an older build writes, so
@@ -667,6 +673,7 @@ const EXPLAIN_LEAF_PATHS: readonly string[] = [
   "$.survivors[].attribution", // [enum] CoverageAttribution
   "$.survivors[].executionProven", // [enum] derived: attribution "exact" or "line" (R975)
   "$.survivors[].coveringTests[]", // [verbatim]
+  "$.survivors[].coveredByStart[]", // [verbatim] (R1431)
   // R873, only under `--project`: the covering tests' places, from report.testMethods.
   "$.survivors[].coveringTestLocations[].name", // [verbatim] testMethods[].name
   "$.survivors[].coveringTestLocations[].file", // [verbatim] testMethods[].file
@@ -732,6 +739,7 @@ const EXPLAIN_LEAF_PATHS: readonly string[] = [
   "$.gaps[].coveringTests[].file", // [verbatim] report.testMethods[].file
   "$.gaps[].coveringTests[].line", // [verbatim] report.testMethods[].line
   "$.gaps[].coveringTests[].lineAmbiguous", // [verbatim] report.testMethods[].lineAmbiguous
+  "$.gaps[].coveringTests[].coveredByStart", // [derived] in coveredByStart of every survivor that lists it (R1431)
   "$.gaps[].coveringTests[].baselineDurationMs", // [verbatim] report.testMethods[]
   "$.gaps[].coveringTests[].reachedMembers", // [derived] count of the gap's survivors' reachedBy
   "$.gaps[].reachMeasuredMembers", // [derived] count of the gap's survivors with reachedBy
@@ -793,6 +801,7 @@ describe("explain — the admissibility rule, made executable", () => {
       COVERAGE_NOT_MEASURED_INTERPRETATION,
       QUARANTINE_INTERPRETATION,
       RENEW_UNANSWERED_INTERPRETATION,
+      LATE_V3_ERROR_INTERPRETATION,
       STRANDED_SKIP_INTERPRETATION,
       NOT_RUN_NOT_RECORDED_INTERPRETATION,
       MARK_KEYS_STALE_INTERPRETATION,
@@ -1042,6 +1051,7 @@ describe("explain — the admissibility rule, made executable", () => {
       originalText: string;
       mutatedText: string;
       coveringTests: readonly string[];
+      coveredByStart?: readonly string[];
       batchIndex?: number;
       procedureStartLine?: number;
       procedureEndLine?: number;
@@ -1062,6 +1072,8 @@ describe("explain — the admissibility rule, made executable", () => {
       originalText: m.originalText,
       mutatedText: m.mutatedText,
       coveringTests: m.coveringTests,
+      hasCoveredByStart: "coveredByStart" in m,
+      coveredByStart: m.coveredByStart,
       batchIndex: m.batchIndex,
       procedureStartLine: m.procedureStartLine,
       procedureEndLine: m.procedureEndLine,
@@ -1998,6 +2010,14 @@ describe("explain — tool mechanics", () => {
     // absent rather than survived. The field's doc comment argued that and no test held it — a
     // `count: 7` here was 45 pass / 0 fail (final review, Minor 3).
     expect(q?.count).toBe(0);
+  });
+
+  test("PR-887: a late al-runner v3 error gets its own meaning, not the BC server's recovery steps", () => {
+    const reason = lateErrorReason(new Error("x"), { trust: "unknown" });
+    expect(reason).toStartWith("al-runner-v3-late-error: ");
+    const out = explain(reportFixture({ quarantined: { reason } }));
+    const q = out.toolConditions.find((c) => c.condition === "quarantined");
+    expect(q?.interpretation).toBe(LATE_V3_ERROR_INTERPRETATION);
   });
 
   test("an EMPTY quarantine reason omits `detail` rather than emitting a blank one", () => {

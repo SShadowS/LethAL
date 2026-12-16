@@ -55,7 +55,7 @@ count must equal the number of sites it claims. An unclaimed site, or a count th
 | packages/runner/src/confirm.ts | r.backend !== "al-runner-v3" | 1 | refuse:ConfirmInputNotV3Error | a client report is not a --confirm-from input |
 | packages/runner/src/confirm.ts | type ConfirmationMeasuredBy | 1 | unreachable | a type |
 | packages/runner/src/confirm.ts | !isBcdev(bc.backend as BackendKind) | 1 | refuse:ConfirmMergeBcNotBcdevError | a client report is not the BC side of a merge |
-| packages/runner/src/confirm.ts | measuredBy: "al-runner-v3" | 2 | unreachable | a confirmation row's label |
+| packages/runner/src/confirm.ts | measuredBy: "al-runner-v3" | 3 | unreachable | a confirmation row's label |
 | packages/runner/src/confirm.ts | measuredBy: "bcdev" | 1 | unreachable | a confirmation row's label |
 | packages/runner/src/confirm.ts | m.measuredBy === "bcdev" | 2 | unreachable | a confirmation row's label |
 | packages/runner/src/confirm.ts | m.measuredBy === "al-runner-v3" | 1 | unreachable | a confirmation row's label |
@@ -127,7 +127,7 @@ count must equal the number of sites it claims. An unclaimed site, or a count th
 | packages/runner/src/orchestrator.ts | if (caps.kind === "al-runner-v3" && workers > 1) | 1 | same-as-bcdev | v3 lanes |
 | packages/runner/src/orchestrator.ts | caps.kind === "al-runner-v3" | 1 | new-arm | the collapse is gone: a client run stores its own name |
 | packages/runner/src/orchestrator.ts | ? { kind: "al-runner-v3" } | 1 | same-as-bcdev | the v3 build backend |
-| packages/runner/src/orchestrator.ts | isLocalRunner( | 9 | same-as-bcdev | the client is not a local runner |
+| packages/runner/src/orchestrator.ts | isLocalRunner( | 10 | same-as-bcdev | the client is not a local runner |
 | packages/runner/src/orchestrator.ts | const companyWrites = isBcServer(caps.kind) | 1 | same-as-bcdev | the company-write scan runs for both BC kinds |
 | packages/runner/src/orchestrator.ts | isBcdevClient(caps.kind) && companyWrites.length > 0 | 1 | refuse:bcdev-client-refused-client-company-writes | S5: a client run leaves no method out, so company-write methods are refused unless --keep-company-tests (--tests-only still drops whole codeunits) |
 | packages/runner/src/orchestrator.ts | sessionKindSensitiveTests(testModel, tests, !isBcdev(caps.kind)) | 1 | new-arm | S5: a client run takes the TestPage and unreadable-source reasons too; only headless bcdev is handlers-only |
@@ -153,6 +153,7 @@ count must equal the number of sites it claims. An unclaimed site, or a count th
 | packages/runner/src/orchestrator.ts | isBcServer(scope.caps.kind) && !attestation.clean | 1 | same-as-bcdev | an unattested probe is an error |
 | packages/runner/src/orchestrator.ts | backend.capabilities().kind !== "al-runner-v3" | 1 | same-as-bcdev | v3-only branch |
 | packages/runner/src/orchestrator.ts | isBcdev(args.backend.capabilities().kind) | 1 | off | R1174's re-walk is off on a client run |
+| packages/runner/src/orchestrator.ts | if (caps.kind !== "al-runner-v3") return undefined; | 1 | same-as-bcdev | the unreached-table rule (R1427) is v3-only |
 | packages/runner/src/orchestrator.ts | if (kind !== "al-runner-v3") return undefined; | 1 | same-as-bcdev | no runner build on a client run |
 | packages/runner/src/orchestrator.ts | cfg.tierSlowdownStop === true && !isBcdev(caps.kind) | 1 | refuse:tier-slowdown-flag-backend | --tier-slowdown-stop is refused on a client run (TierSlowdownFlagBackendError; PR-466, merged in) |
 | packages/runner/src/orchestrator.ts | const slowdownMonitor: TierSlowdownMonitor | 1 | off | the tier-slowdown monitor watches headless bcdev runs; a client run builds none (PR-466, merged in) |
@@ -173,7 +174,7 @@ count must equal the number of sites it claims. An unclaimed site, or a count th
 | packages/runner/src/cli.ts | if (backendArg === "al-runner-v3") { | 1 | same-as-bcdev | v3 platform check |
 | packages/runner/src/cli.ts | "bcdev" section | 12 | unreachable | config error texts |
 | packages/runner/src/cli.ts | parsed.backendKind !== "al-runner-v3" | 4 | same-as-bcdev | v3-only config |
-| packages/runner/src/cli.ts | parsed.backendKind === "al-runner-v3" | 3 | same-as-bcdev | v3 branches |
+| packages/runner/src/cli.ts | parsed.backendKind === "al-runner-v3" | 4 | same-as-bcdev | v3 branches (R1435: the progress file of a resume that ended early) |
 | packages/runner/src/cli.ts | parsed.backendKind !== undefined && isBcdevClient(parsed.backendKind) | 1 | refuse:bcdev-client-refused-init | S4: lethal init writes no config for the experimental backend |
 | packages/runner/src/cli.ts | isBcdevClient(parsed.backendKind) && configFile.envTool | 1 | refuse:bcdev-client-refused-env-tool | an env tool provisions a server /cs does not know |
 | packages/runner/src/cli.ts | parsed.backendKind !== "bcdev" \|\| configFile.envTool | 1 | same-as-bcdev | env-tool session is headless-only (a client run refuses above) |

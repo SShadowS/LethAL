@@ -398,8 +398,13 @@ function buildScenarioReport(): SessionReport {
       verdict: "survived",
       batchIndex: 2,
       durationMs: 733,
-      coveringTests: ["Sales Approval Tests.ApproveBatchSendsRequest"],
+      coveringTests: [
+        "Sales Approval Tests.ApproveBatchSendsRequest",
+        "Sales Approval Tests.LogInsertsOnApproval",
+      ],
       coverageAttribution: "exact",
+      // R1431: the second test was added for its request's start lines.
+      coveredByStart: ["Sales Approval Tests.LogInsertsOnApproval"],
       guardObserved: true,
       runner: "client-services",
     },
