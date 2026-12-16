@@ -170,6 +170,68 @@ const SENT_TAGGED =
 const SENT_NO_HINT =
   "2 survivors, all in a run with 1 test v3 did not run at baseline (refused, timed out or stopped; such a test kills nothing, so a survivor only it would kill is unknown)";
 
+describe("R1451: no-coverage beside tests that did not run at baseline", () => {
+  const LOOK =
+    "Before you write a test, look whether one of those tests (notRunAtBaseline in the run report) already covers that code.";
+  const START = "no-coverage mutant(s) can include code";
+  const note = (...tests: string[]) =>
+    `al-runner v3 refusal: mutant covered by test(s) v3 refused at baseline (${tests.join(", ")}), and by no test that passed — x`;
+  const nocov = (id: string, failureNote?: string): Row => ({
+    id,
+    verdict: "no-coverage",
+    ...(failureNote !== undefined ? { failureNote } : {}),
+  });
+
+  test("a refused test, no note: the line without the part about notes, also without a survivor", () => {
+    const line = `The 2 no-coverage mutant(s) can include code that only the 1 test(s) without a verdict at baseline reach. ${LOOK}`;
+    const rows = [nocov("M0004"), nocov("M0005")];
+    const only = renderConsole(build(CAPS_V3, [PASS, REFUSED_ROW], rows)).split("\n");
+    expect(only).toContain(line);
+    const both = renderConsole(build(CAPS_V3, [PASS, REFUSED_ROW], [...ROWS, ...rows])).split("\n");
+    expect(both).toContain(line);
+    expect(both.some((l) => l.startsWith(SENT_TAGGED))).toBe(true);
+  });
+
+  test("notes: counted when they name a test that did not run, in any place of the list, and by its whole name", () => {
+    const rows = [
+      nocov("M0004", note(REFUSED)),
+      nocov("M0005", note(REFUSED, "A.Other")),
+      nocov("M0006", note("A.Other", REFUSED)),
+      nocov("M0007", note("A.Other", REFUSED, "A.Third")),
+      nocov("M0008", note(`${REFUSED}More`)),
+      nocov("M0009", note(`Big ${REFUSED}`)),
+      nocov("M0010"),
+      { id: "M0011", verdict: "survived", failureNote: note(REFUSED) } as const,
+    ];
+    expect(renderConsole(build(CAPS_V3, [PASS, REFUSED_ROW], rows)).split("\n")).toContain(
+      `The 7 no-coverage mutant(s) can include code that only the 1 test(s) without a verdict at baseline reach (4 of them name one in their failureNote). ${LOOK}`,
+    );
+  });
+
+  test("bcdev: the same line; a test that ran and FAILED had a verdict, so it is not counted", () => {
+    const stopped: Base = {
+      name: "Sales Helper Tests.Hung",
+      outcome: "timeout",
+      classification: ["baseline-test-stopped"],
+    };
+    const r = build(CAPS_BC, [PASS, FAILED_ROW, stopped], [nocov("M0004")]);
+    expect(renderConsole(r).split("\n")).toContain(
+      `The 1 no-coverage mutant(s) can include code that only the 1 test(s) without a verdict at baseline reach. ${LOOK}`,
+    );
+    expect(renderConsole(build(CAPS_BC, [PASS, FAILED_ROW], [nocov("M0004")]))).not.toContain(
+      START,
+    );
+  });
+
+  test("no line when every test ran, when no mutant is no-coverage, or when an older report does not say", () => {
+    const rows = [nocov("M0004", note(FAILED_ROW.name))];
+    expect(renderConsole(build(CAPS_V3, [PASS, FAILED_ROW], rows))).not.toContain(START);
+    expect(renderConsole(build(CAPS_V3, [PASS, REFUSED_ROW], ROWS))).not.toContain(START);
+    const { notRunAtBaseline: _, ...older } = build(CAPS_V3, [PASS, REFUSED_ROW], rows);
+    expect(renderConsole(older as SessionReport)).not.toContain(START);
+  });
+});
+
 describe("PR-381 the report", () => {
   test("1: a refused test and survivors: the field, the caveat, the counts and the sentence", () => {
     const r = build(CAPS_V3, [PASS, REFUSED_ROW], ROWS);
