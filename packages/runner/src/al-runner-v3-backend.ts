@@ -250,6 +250,7 @@ import {
   type OtherFile,
   hashAlTree,
   listOtherFiles,
+  otherFilesDiffer,
   otherFilesDrift,
   printAlTree,
   printPoolCounts,
@@ -659,6 +660,12 @@ const fileStatKey = (path: string): Promise<string | undefined> =>
     (s) => `${s.size}/${s.mtimeNs}/${s.ctimeNs}/${s.ino}`,
     () => undefined,
   );
+
+function otherFileChanged(dir: string, rel: string): AlRunnerV3UnprovenBatchError {
+  return new AlRunnerV3UnprovenBatchError(
+    `a non-.al file in ${dir} changed after the alc proof (${rel})`,
+  );
+}
 
 /** R631/R655: a link under a bound root (`ProjectSymlinkRefusedError`) is unproven drift, by path. */
 async function linkIsUnproven<T>(hash: Promise<T>, where: string): Promise<T> {
@@ -3404,6 +3411,17 @@ class Lane {
   plan: { readonly mutantId: string; readonly budgets: ReadonlyMap<string, number> } | undefined;
   /** The `active/` dir this lane's daemon reads, once deployed and proved. */
   deployedDir: string | undefined;
+  /**
+   * R1446: the non-.al files of this lane's COPY as they were when their hashes equalled the proof's, with the copy's own
+   * times. Used only under the same proof object and folder. Lane 0 has none: it runs on the proved tree itself.
+   */
+  other:
+    | {
+        readonly proof: BatchProof;
+        readonly dir: string;
+        readonly files: ReadonlyMap<string, OtherFile>;
+      }
+    | undefined;
   /** I-1: `deployedDir` under `realpath`, the form the Sleep index and the argv both use. */
   realActive: string | undefined;
   /**
@@ -3585,6 +3603,7 @@ class Lane {
     this.rowsByCodeunit = new Map();
     this.oneShotEcho = undefined;
     this.deployedDir = undefined;
+    this.other = undefined;
     this.lastActivated = null;
     this.lastMutant = undefined;
     this.prefetch.reset(); // PR-99 (§10.5)
@@ -8377,10 +8396,12 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   }
 
   /**
-   * R766 (b): lanes 1..N-1 read their own copy `active.<k>/` of the proved tree (timestamps kept, so
-   * the "other files" proof sees the same mtimes). Each copy is checked once against the proof, by
-   * `assertBound(lane)` (the .al bound print, the other files, `app.json`, the selector, the resource file):
-   * a copy that differs refuses by name. Every lane also gets its own cwd `daemon-<k>/`.
+   * R766 (b): lanes 1..N-1 read their own copy `active.<k>/` of the proved tree. Each copy is checked once against the
+   * proof: the other files here, by name, size and hash (`lane.other`), then `assertBound(lane)` (the .al bound print, the
+   * other files again, `app.json`, the selector, the resource file). A copy that differs refuses by name. Every lane also
+   * gets its own cwd `daemon-<k>/`.
+   * R1446: `preserveTimestamps` keeps whole milliseconds only, so the proof's times do not fit a copy. Each lane keeps its
+   * copy's own.
    */
   private async copyLanes(active: string): Promise<void> {
     if (!this.lanesBuilt) return;
@@ -8394,6 +8415,16 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       l.deployedDir = dir;
       l.realActive = await realpath(dir);
       try {
+        const proof = this.proof;
+        if (proof !== undefined) {
+          const files = await linkIsUnproven(
+            listOtherFiles(dir, OTHER_FILES_UNBOUND, true),
+            `${dir} after the alc proof`,
+          );
+          const differs = otherFilesDiffer(files, proof.activeOther);
+          if (differs !== undefined) throw otherFileChanged(dir, differs);
+          l.other = { proof, dir, files }; // R1446: only after its hashes equalled the proof's
+        }
         await this.assertBound(l);
       } catch (err) {
         if (err instanceof AlRunnerV3UnprovenBatchError) {
@@ -9039,17 +9070,19 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     if (activePrintNow !== proof.activePrint) {
       throw new AlRunnerV3UnprovenBatchError(`an .al file in ${dir} changed after the alc proof`);
     }
+    // R1446: a lane's copy against its own sizes and times, if they were taken under THIS proof for THIS folder.
+    const own =
+      lane.other?.proof === proof && lane.other.dir === dir ? lane.other.files : undefined;
     const activeOtherDrift = await linkIsUnproven(
-      otherFilesDrift(dir, listOtherFiles(dir, OTHER_FILES_UNBOUND, false), proof.activeOther).then(
-        (d) => d ?? "",
-      ),
+      otherFilesDrift(
+        dir,
+        listOtherFiles(dir, OTHER_FILES_UNBOUND, false),
+        own ?? proof.activeOther,
+        own !== undefined,
+      ).then((d) => d ?? ""),
       `${dir} after the alc proof`,
     );
-    if (activeOtherDrift !== "") {
-      throw new AlRunnerV3UnprovenBatchError(
-        `a non-.al file in ${dir} changed after the alc proof (${activeOtherDrift})`,
-      );
-    }
+    if (activeOtherDrift !== "") throw otherFileChanged(dir, activeOtherDrift);
     if ((await fileSha256(join(dir, "app.json"))) !== proof.activeAppJsonSha256) {
       throw new AlRunnerV3UnprovenBatchError(`${dir}/app.json changed after the alc proof`);
     }
