@@ -1,0 +1,583 @@
+// R1453 (PR-906), step 5: LETHAL_V3_PREFETCH_STEPS=2 against the switch unset, over a whole session on a faked al-runner.
+// The verdict alone proves nothing here: where step 2 is wrongly left out the walk asks live and is still right. So every
+// case also compares the requests. Codeunits A and B are step 1, C and D step 2. Two filler packs go first, one a lane, so
+// the case's pack is always taken after a pack has come back, and the number of split mutants does not depend on timing.
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { V3_NOT_RUN_SUFFIX, V3_STALE_BUFFER_TEXT } from "../src/al-runner-v3-backend";
+import type { SessionConfig } from "../src/orchestrator";
+import type { SessionReport } from "../src/report";
+import type { RecheckRequest } from "../src/withheld-recheck";
+import type { FakeRow, Req } from "./helpers/v3-lanes-rig";
+import {
+  ABCD,
+  CU_A,
+  CU_B,
+  CU_C,
+  CU_D,
+  type LoggedRequest,
+  type SessionRig,
+  type SessionRigOpts,
+  type TestCu,
+  cleanSessionRigs,
+  fail,
+  pass,
+  tableOf,
+  v3SessionRig,
+} from "./helpers/v3-session-rig";
+
+let quiet: ReturnType<typeof spyOn>;
+beforeEach(() => {
+  quiet = spyOn(console, "warn").mockImplementation(() => {});
+});
+afterEach(async () => {
+  quiet.mockRestore();
+  await cleanSessionRigs();
+});
+
+const letter = (cu: TestCu): string => cu.name.slice(0, 1);
+const testOf = (cu: TestCu): string => cu.tests[0] ?? "";
+const notRun = (method: string, message: string): FakeRow => ({
+  method,
+  status: "error",
+  notRun: true,
+  message,
+});
+const hang = (method: string): FakeRow => notRun(method, "Test exceeded 60s timeout.");
+const refused = (method: string): FakeRow =>
+  notRun(method, "NotRun: out-of-scope: the install baseline read resource active-mutant.txt");
+const withheld = (method: string): FakeRow =>
+  notRun(
+    method,
+    `NotRun: out-of-scope: a test before this one in the codeunit did not pass (T0: failed with X) and left state; this failure is not trusted: Expected 1 got 2 ${V3_NOT_RUN_SUFFIX}`,
+  );
+
+const LAST = "P9";
+const M = `${LAST}#2`;
+/** What the case's mutants answer; `l` is the codeunit's letter, `n` the mutant's number in P9. */
+type Script = (n: number, l: string, run: number, cu: TestCu) => readonly FakeRow[] | undefined;
+type More = SessionRigOpts & { readonly extra?: Partial<SessionConfig> };
+
+const optsOf = (script: Script, more: SessionRigOpts): SessionRigOpts => ({
+  procedures: 9,
+  lanes: 2,
+  packEntries: 128,
+  mutant: (m, cu, run) => {
+    const [p, n] = m.split("#");
+    return p === LAST ? script(Number(n), letter(cu), run, cu) : undefined;
+  },
+  ...more,
+});
+const idOf = (rig: SessionRig, name: string): string =>
+  [...rig.names].find(([, x]) => x === name)?.[0] ?? "";
+/** The codeunits asked for `name` in these kinds of request, one string a group: `["AB", "CD"]`. */
+const partsOf = (rig: SessionRig, name: string, ...kinds: LoggedRequest["kind"][]): string[] =>
+  rig.log
+    .filter((q) => kinds.includes(q.kind))
+    .flatMap((q) => q.groups)
+    .filter((g) => g.startsWith(`${name}:`))
+    .map((g) => g.slice(name.length + 1));
+const recordOf = (rig: SessionRig, name: string): string | undefined =>
+  rig.b.prefetchStepRecords().get(idOf(rig, name))?.end;
+/** The records of the case's pack (P7 to P9). Of the filler packs only the first is always whole: the rest is timing. */
+const casePack = (rig: SessionRig): (string | undefined)[] =>
+  [7, 8, 9].flatMap((p) => [1, 2, 3, 4, 5, 6, 7].map((n) => recordOf(rig, `P${p}#${n}`)));
+/** Everything the report says of each mutant, but for times and the codes that differ from build to build. */
+const rowsOf = (r: SessionReport, rig: SessionRig) =>
+  r.mutants.map((m) => ({
+    name: rig.names.get(m.mutantCode),
+    verdict: m.verdict,
+    cause: m.cause,
+    killingTest: m.killingTest,
+    killPosition: m.killPosition,
+    failureNote: m.failureNote,
+    killingTestFailure: m.killingTestFailure,
+    coveringTests: m.coveringTests,
+  }));
+const dead = (r: SessionReport, rig: SessionRig): string[] =>
+  tableOf(r, rig).filter((l) => !l.endsWith(" survived"));
+
+interface Want {
+  /** What became of M's step 2. */
+  readonly end: "sent" | "left-out";
+  readonly rows: readonly string[];
+  /** Live codeunits that only the two steps ask for (default none). */
+  readonly moreLive?: readonly string[];
+  /** Live codeunits that only today asks for, where its one re-send was used up before them (default none). */
+  readonly lessLive?: readonly string[];
+  /** M's prefetched parts, when a re-send adds one. */
+  readonly prefetch?: readonly string[];
+}
+async function both(script: Script, want: Want, more: More = {}) {
+  const { extra, ...opts } = more;
+  const off = await v3SessionRig(optsOf(script, opts));
+  const r0 = await off.run(extra);
+  const on = await v3SessionRig(
+    optsOf(script, { ...opts, config: { ...opts.config, prefetchSteps: 2 } }),
+  );
+  const r1 = await on.run(extra);
+  // The split is on, for the case's pack only, and M's step 2 went as written.
+  expect(on.b.prefetchStepRecords().size).toBe(63);
+  expect(recordOf(on, "P1#1")).toBe("whole-at-start");
+  expect(casePack(on).filter((e) => e !== "sent" && e !== "left-out")).toEqual([]);
+  expect(recordOf(on, M)).toBe(want.end);
+  // Today's parts cut in two: `ABCD` is `AB` then `CD`. After a cut today re-sends the rest (`BCD`, `D`): `B` in step 1, `D`
+  // in step 2.
+  const today = partsOf(off, M, "prefetch");
+  const first = today.map((p) => p.replace(/[CD]/g, "")).filter((p) => p !== "");
+  const second = ["CD", ...today.filter((p) => !/[AB]/.test(p))];
+  expect(partsOf(on, M, "prefetch")).toEqual([
+    ...(want.prefetch ?? [...first, ...(want.end === "sent" ? second : [])]),
+  ]);
+  // The same answer, row by row, and the one written here.
+  expect(dead(r0, off)).toEqual(want.rows.map((l) => `${LAST}#${l}`));
+  expect(rowsOf(r1, on)).toEqual(rowsOf(r0, off));
+  // The same kill pairs and the same live requests, but for the codeunits that step 2 would have held.
+  for (const name of [M, "NONE"]) {
+    expect(partsOf(on, name, "pairs").sort()).toEqual(partsOf(off, name, "pairs").sort());
+    expect(partsOf(on, name, "pair", "alone").sort()).toEqual(
+      partsOf(off, name, "pair", "alone").sort(),
+    );
+  }
+  expect([...partsOf(on, M, "live"), ...(want.lessLive ?? [])].sort()).toEqual(
+    [...partsOf(off, M, "live"), ...(want.moreLive ?? [])].sort(),
+  );
+  return { on, off, r0, r1 };
+}
+/** Mutant 2 only. */
+const two =
+  (f: (l: string, run: number, cu: TestCu) => readonly FakeRow[] | undefined): Script =>
+  (n, l, run, cu) =>
+    n === 2 ? f(l, run, cu) : undefined;
+const failing = (who: string): Script =>
+  two((l, _run, cu) => (who.includes(l) ? [fail(testOf(cu))] : undefined));
+/** Mutant 1 is killed by `by` alone, so the kill count puts that codeunit first for mutant 2. */
+const led =
+  (by: string, s: Script): Script =>
+  (n, l, run, cu) =>
+    n === 1 ? (l === by ? [fail(testOf(cu))] : undefined) : s(n, l, run, cu);
+
+describe("R1453: a chance kill is not checked twice (test 3)", () => {
+  test("1a: A's failure does not repeat, nobody else fails: today's error", async () => {
+    const { on } = await both(
+      two((l, run) => (l === "A" ? [run === 2 ? pass("A1") : fail("A1")] : undefined)),
+      { end: "sent", rows: ["2 error kill-not-reproduced"] },
+    );
+    expect(partsOf(on, M, "pairs")).toEqual(["A"]);
+  });
+  test("1b: the same, and C fails: killed by C, whose check goes live as today", async () => {
+    const { on } = await both(
+      two((l, run) =>
+        l === "A" ? [run === 2 ? pass("A1") : fail("A1")] : l === "C" ? [fail("C1")] : undefined,
+      ),
+      { end: "sent", rows: ["2 killed C1"] },
+    );
+    expect(partsOf(on, M, "pairs")).toEqual(["A"]);
+  });
+  test("1c: A fails without the mutant too, and C fails: killed by C", async () => {
+    await both(
+      failing("AC"),
+      { end: "sent", rows: ["2 killed C1"] },
+      { none: (cu, confirm) => (letter(cu) === "A" && confirm ? [fail("A1")] : undefined) },
+    );
+  });
+});
+
+const TERMINAL = "2 error runner-test-error";
+const A_ANSWERS: readonly (readonly [
+  string,
+  (run: number) => readonly FakeRow[],
+  string,
+  string,
+])[] = [
+  // name, A's rows, the verdict when C fails too, the verdict when nobody else fails
+  ["a refusal", () => [refused("A1")], "2 killed C1", "2 error runner-refused"],
+  ["a withheld kill", () => [withheld("A1")], "2 killed C1", "2 error runner-refused"],
+  ["a plain error", () => [{ method: "A1", status: "error", message: "x" }], TERMINAL, TERMINAL],
+  ["no row at all", () => [], TERMINAL, TERMINAL],
+  ["a `fail` that did not run", () => [{ ...fail("A1"), notRun: true }], TERMINAL, TERMINAL],
+  [
+    "a refusal in disguise",
+    () => [fail("A1", "NotRun: out-of-scope: a thing it does not do")],
+    TERMINAL,
+    TERMINAL,
+  ],
+  [
+    "a stale-record failure",
+    () => [fail("A1", `The record ${V3_STALE_BUFFER_TEXT}. Close the page.`)],
+    TERMINAL,
+    TERMINAL,
+  ],
+  ["a hang", () => [hang("A1")], "2 killed C1", "2 timeout-killed A1"],
+  [
+    "a kill whose repeat hangs",
+    (run) => [run === 1 ? fail("A1") : hang("A1")],
+    "2 killed C1",
+    "2 error kill-not-reproduced",
+  ],
+  [
+    "a kill whose repeat is refused",
+    (run) => [run === 1 ? fail("A1") : refused("A1")],
+    "2 killed C1",
+    "2 error runner-refused",
+  ],
+];
+describe("R1453: anything but a confirmed kill in step 1 sends step 2 (tests 2 and 13)", () => {
+  for (const [name, a, withC, alone] of A_ANSWERS) {
+    test(`${name}, and C fails`, async () => {
+      await both(
+        two((l, run) => (l === "A" ? a(run) : l === "C" ? [fail("C1")] : undefined)),
+        { end: "sent", rows: [withC] },
+      );
+    });
+    test(`${name}, and nobody else fails`, async () => {
+      await both(
+        two((l, run) => (l === "A" ? a(run) : undefined)),
+        { end: "sent", rows: [alone] },
+      );
+    });
+    test(`${name}, and C fails and is first by the kill count`, async () => {
+      await both(
+        led(
+          "C",
+          two((l, run) => (l === "A" ? a(run) : l === "C" ? [fail("C1")] : undefined)),
+        ),
+        { end: "sent", rows: ["1 killed C1", "2 killed C1"] },
+      );
+    });
+  }
+  test("a row of A is missing beside its failure: no pair for A, and step 2 is sent", async () => {
+    const { on } = await both(
+      two((l) => (l === "A" ? [fail("a0")] : undefined)),
+      { end: "sent", rows: [TERMINAL] },
+      { cus: [{ ...CU_A, tests: ["a0", "a1"] }, CU_B, CU_C, CU_D] },
+    );
+    expect(partsOf(on, M, "pairs")).toEqual([]);
+  });
+  for (const kind of ["prefetch", "pairs"] as const)
+    test(`the ${kind} request with M's step 1 breaks off: step 2 is sent`, async () => {
+      const run = async (prefetchSteps?: 2) => {
+        const held: { rig?: SessionRig } = {};
+        let broken = 0;
+        const eofAt = (_n: number, q: Req): boolean => {
+          const names = q.mutants.map((m) => held.rig?.names.get(m) ?? "NONE");
+          if (broken > 0 || !names.includes(M) || names.includes("NONE") !== (kind === "pairs"))
+            return false;
+          broken += 1;
+          return true;
+        };
+        const rig = await v3SessionRig(
+          optsOf(failing("A"), {
+            serve: { eofAt },
+            config: { ...(prefetchSteps !== undefined ? { prefetchSteps } : {}) },
+          }),
+        );
+        held.rig = rig;
+        const r = await rig.run();
+        expect(broken).toBe(1);
+        return { rig, r };
+      };
+      const off = await run();
+      const on = await run(2);
+      expect(dead(off.r, off.rig)).toEqual([`${M} killed A1`]);
+      expect(rowsOf(on.r, on.rig)).toEqual(rowsOf(off.r, off.rig));
+      expect(recordOf(on.rig, M)).toBe("sent");
+      expect(partsOf(on.rig, M, "prefetch")).toEqual(["AB", "CD"]);
+    });
+});
+
+describe("R1453: a confirmed kill in step 1 leaves step 2 out (test 1)", () => {
+  for (const who of ["A", "B", "AB", "BC", "AD"])
+    test(`${[...who].join(" and ")} fail(s)`, async () => {
+      const { on } = await both(failing(who), {
+        end: "left-out",
+        rows: [`2 killed ${who[0]}1`],
+      });
+      expect(partsOf(on, M, "live")).toEqual([]);
+    });
+  test("nobody fails, or only D: step 2 is sent and nothing goes live", async () => {
+    await both(failing(""), { end: "sent", rows: [] });
+    const { on } = await both(failing("D"), { end: "sent", rows: ["2 killed D1"] });
+    expect(partsOf(on, M, "pairs")).toEqual(["D"]);
+    expect(partsOf(on, M, "live")).toEqual([]);
+  });
+  test("A hangs and B's kill is confirmed: killed by B, with A's note", async () => {
+    await both(
+      two((l) => (l === "A" ? [hang("A1")] : l === "B" ? [fail("B1")] : undefined)),
+      { end: "left-out", rows: ["2 killed B1"] },
+    );
+  });
+  test("C is first by the kill count and passes: it alone goes live, then A kills (test 4)", async () => {
+    await both(led("C", failing("A")), {
+      end: "left-out",
+      rows: ["1 killed C1", "2 killed A1"],
+      moreLive: ["C"],
+    });
+  });
+  test("the ids run against the walk's order: step 1 is still A and B (test 8)", async () => {
+    const cus = ABCD.map((cu, i) => ({ ...cu, id: 79113 - i }));
+    await both(failing("A"), { end: "left-out", rows: ["2 killed A1"], prefetch: ["BA"] }, { cus });
+  });
+});
+
+describe("R1453: hangs over both steps (tests 5 and 16)", () => {
+  const hangs = (who: string, killer = ""): Script =>
+    two((l, _run, cu) =>
+      who.includes(l) ? [hang(testOf(cu))] : l === killer ? [fail(testOf(cu))] : undefined,
+    );
+  test("2c: A, B and C hang, D fails: the cap of three ends the walk before D", async () => {
+    const { r1, on } = await both(hangs("ABC", "D"), {
+      end: "sent",
+      rows: ["2 timeout-killed A1"],
+      lessLive: ["C"],
+    });
+    const row = r1.mutants.find((m) => on.names.get(m.mutantCode) === M);
+    expect(row?.failureNote).toContain("1 covering test(s) after them were not run");
+  });
+  test("2d: the same with D first by the kill count: killed by D", async () => {
+    await both(led("D", hangs("ABC", "D")), {
+      end: "sent",
+      rows: ["1 killed D1", "2 killed D1"],
+    });
+  });
+  for (const [name, killer, rows] of [
+    ["C fails", "C", ["2 killed C1"]],
+    ["nobody fails", "", ["2 timeout-killed A2"]],
+  ] as const)
+    test(`A hangs at its second test, and ${name}`, async () => {
+      await both(
+        two((l, _run, cu) =>
+          l === "A" ? [pass("A1"), hang("A2")] : l === killer ? [fail(testOf(cu))] : undefined,
+        ),
+        { end: "sent", rows },
+        { cus: [{ ...CU_A, tests: ["A1", "A2"] }, CU_B, CU_C, CU_D] },
+      );
+    });
+});
+
+describe("R1453: what reads a mutant's whole list (tests 6 and 14)", () => {
+  test("a survivor that only the carry walk kills, by D after A in one session", async () => {
+    const { on, r1 } = await both(
+      () => undefined,
+      { end: "sent", rows: ["2 killed D1"] },
+      {
+        singleInstance: true,
+        carry: (m, cu, kept) =>
+          m === M && letter(cu) === "D" && kept.some((k) => letter(k) === "A")
+            ? [fail("D1", "leaked")]
+            : undefined,
+      },
+    );
+    const carried = on.log.filter((q) => q.kind === "carry").flatMap((q) => q.groups);
+    expect(carried).toHaveLength(3 * 63);
+    expect(carried.filter((g) => !g.endsWith(":ABCD"))).toEqual([]);
+    const row = r1.mutants.find((m) => on.names.get(m.mutantCode) === M);
+    expect(row?.coveringTests).toHaveLength(4);
+  });
+  for (const who of ["A", "C"])
+    test(`${who}'s kill is withheld: the recheck gets the same mutant and test`, async () => {
+      const asked: RecheckRequest[] = [];
+      await both(
+        two((l, _run, cu) => (l === who ? [withheld(testOf(cu))] : undefined)),
+        { end: "sent", rows: ["2 error runner-refused"] },
+        {
+          extra: {
+            recheck: {
+              budgetSeconds: 60,
+              runner: async (q) => {
+                asked.push(q);
+                throw new Error("the rig has no nested session");
+              },
+            },
+          },
+        },
+      );
+      const [off, on] = asked;
+      expect(asked).toHaveLength(2);
+      expect(on?.tests).toEqual(off?.tests ?? []);
+      expect(on?.targets.map((t) => t.coveringTests)).toEqual(
+        off?.targets.map((t) => t.coveringTests) ?? [],
+      );
+    });
+
+  const tail = (cu: TestCu, last = pass(cu.tests[2] ?? "")): FakeRow[] => [
+    pass(cu.tests[0] ?? ""),
+    refused(cu.tests[1] ?? ""),
+    last,
+  ];
+  const A_TAIL: TestCu = { ...CU_A, tests: ["a0", "a1", "a2"] };
+  const B_TAIL: TestCu = { ...CU_B, tests: ["b0", "b1", "b2"] };
+  for (const [who, killer, cus] of [
+    ["A", "a2", [A_TAIL, CU_B, CU_C, CU_D]],
+    ["AB", "b2", [A_TAIL, B_TAIL, CU_C, CU_D]],
+  ] as const)
+    test(`a refused tail in ${who}: ${killer} kills alone, though D fails too`, async () => {
+      const tails = (cu: TestCu) => (who.includes(letter(cu)) ? tail(cu) : undefined);
+      const { on, r1 } = await both(
+        () => undefined,
+        { end: "sent", rows: [`2 killed ${killer}`] },
+        {
+          cus,
+          baseline: tails,
+          none: tails,
+          mutant: (m, cu) =>
+            who.includes(letter(cu))
+              ? tail(cu, m === M && cu.tests[2] === killer ? fail(killer) : undefined)
+              : m === M && letter(cu) === "D"
+                ? [fail("D1")]
+                : undefined,
+        },
+      );
+      const row = r1.mutants.find((m) => on.names.get(m.mutantCode) === M);
+      expect(row?.killingTestFailure).toContain(`.${killer} measured alone`);
+    });
+});
+
+describe("R1453: nothing is split before a prefetch has come back (test 7)", () => {
+  test("every A and B is refused: the session goes on as today", async () => {
+    const run = async (config: SessionRigOpts["config"]) => {
+      const rig = await v3SessionRig(
+        optsOf(() => undefined, {
+          ...(config !== undefined ? { config } : {}),
+          mutant: (_m, cu) => ("AB".includes(letter(cu)) ? [refused(testOf(cu))] : undefined),
+        }),
+      );
+      return { rig, r: await rig.run() };
+    };
+    const off = await run({});
+    const on = await run({ prefetchSteps: 2 });
+    expect(rowsOf(on.r, on.rig)).toEqual(rowsOf(off.r, off.rig));
+    expect(recordOf(on.rig, "P1#1")).toBe("whole-at-start");
+    expect(partsOf(on.rig, "P1#1", "prefetch")).toEqual(partsOf(off.rig, "P1#1", "prefetch"));
+    expect(partsOf(on.rig, "P1#1", "prefetch")[0]).toBe("ABCD");
+    expect(recordOf(on.rig, M)).toBe("sent");
+  });
+  test("a mutant sent again in step 1 and cut off in step 2 goes live for the rest", async () => {
+    // Mutant 1 hangs in A and mutant 2 in C; mutant 3 stands behind both, and has one re-send for the whole call.
+    const { on } = await both(
+      (n, l, _run, cu) =>
+        (n === 1 && l === "A") || (n === 2 && l === "C") ? [hang(testOf(cu))] : undefined,
+      {
+        end: "sent",
+        rows: ["1 timeout-killed A1", "2 timeout-killed C1"],
+        prefetch: ["AB", "AB", "CD"],
+      },
+    );
+    expect(partsOf(on, `${LAST}#3`, "prefetch")).toEqual(["AB", "AB", "CD"]);
+    expect(partsOf(on, `${LAST}#3`, "live").join("")).toBe("CD");
+  });
+});
+
+describe("R1453: another lane's prefetch runs between the steps (test 15)", () => {
+  test("P9's pairs wait until P10's prefetch is asked, which is answered only after P9 is scored", async () => {
+    const held: { rig?: SessionRig } = {};
+    const order: string[] = [];
+    const until = async (done: () => boolean) => {
+      while (!done()) await new Promise<void>((go) => setImmediate(go));
+    };
+    const script = (m: string, cu: TestCu): readonly FakeRow[] | undefined =>
+      (m === "P9#1" && letter(cu) === "C") ||
+      (m === "P9#2" && "AC".includes(letter(cu))) ||
+      (m === "P9#3" && letter(cu) === "A") ||
+      (m === "P11#3" && letter(cu) === "D")
+        ? [fail(testOf(cu))]
+        : undefined;
+    const rig = await v3SessionRig({
+      ...optsOf(() => undefined, { procedures: 12, mutant: script }),
+      config: { prefetchSteps: 2 },
+      serve: {
+        hold: async (_n, q) => {
+          const names = q.mutants.map((m) => held.rig?.names.get(m) ?? "NONE");
+          const has = (p: string) => names.some((m) => m.startsWith(p));
+          if (names.includes("NONE") && has("P9#") && !order.includes("P9 pairs")) {
+            await until(() => order.includes("P10 prefetch"));
+            order.push("P9 pairs");
+          } else if (!names.includes("NONE") && has("P10#") && !order.includes("P10 prefetch")) {
+            order.push("P10 prefetch");
+            const p9 = () =>
+              held.rig?.events.filter(
+                (e) =>
+                  e.type === "mutant-scored" &&
+                  (held.rig?.names.get(e.mutant.mutantId) ?? "").startsWith("P9#"),
+              ).length ?? 0;
+            await until(() => p9() === 7);
+            order.push("P9 scored");
+          }
+        },
+      },
+    });
+    held.rig = rig;
+    const r = await rig.run();
+    expect(order).toEqual(["P10 prefetch", "P9 pairs", "P9 scored"]);
+    expect(dead(r, rig)).toEqual([
+      "P9#1 killed C1",
+      "P9#2 killed C1", // the kill count puts C first, as today
+      "P9#3 killed A1",
+      "P11#3 killed D1",
+    ]);
+    expect(["P9#1", "P9#2", "P9#3", "P9#4"].map((m) => recordOf(rig, m))).toEqual([
+      "sent",
+      "left-out",
+      "left-out",
+      "sent",
+    ]);
+    expect(partsOf(rig, "P9#4", "live")).toEqual([]); // step 1's rows are still in hand after step 2
+    expect(partsOf(rig, M, "live")).toEqual(["C"]);
+  });
+});
+
+describe("R1453: a stop between the steps (test 11)", () => {
+  const G = 2 ** 30;
+  for (const by of ["a stop signal", "the memory guard"])
+    test(`${by}: the pack leaves no row, no step 2 is sent or counted, and a resume runs it whole`, async () => {
+      let stop: (() => void) | undefined;
+      let full = false;
+      let sentAtStop = 0;
+      const held: { rig?: SessionRig } = {};
+      // P7#1 is a survivor: the first one whose rows a careless build would save from step 1 alone.
+      const script: Script = (n, l) => (n === 2 && l === "A" ? [fail("A1")] : undefined);
+      const rig = await v3SessionRig(
+        optsOf(script, {
+          config: { prefetchSteps: 2, memoryHeadroomGb: 4 },
+          seams: {
+            memoryWaitPolls: 0,
+            memoryReader: () => ({
+              usedBytes: full ? 63 * G : G,
+              maxBytes: 64 * G,
+              source: "rig/memory.max",
+            }),
+          },
+          serve: {
+            hold: async (_n, q) => {
+              const names = q.mutants.map((m) => held.rig?.names.get(m) ?? "NONE");
+              if (!names.includes("NONE") || !names.includes(M)) return;
+              const scored = () =>
+                held.rig?.events.filter((e) => e.type === "mutant-scored").length ?? 0;
+              while (scored() < 42) await new Promise<void>((go) => setImmediate(go));
+              sentAtStop = held.rig?.log.length ?? 0;
+              if (by === "a stop signal") stop?.();
+              else full = true;
+            },
+          },
+        }),
+      );
+      held.rig = rig;
+      const r = await rig.run({
+        registerStopSignal: (s) => {
+          stop = s;
+          return () => {};
+        },
+      });
+      expect(sentAtStop).toBeGreaterThan(0);
+      expect(rig.log).toHaveLength(sentAtStop);
+      expect(partsOf(rig, M, "prefetch")).toEqual(["AB"]); // the stop did come between the steps
+      expect(r.mutants).toHaveLength(42);
+      expect(r.timeBudget?.unscheduledCount).toBe(21);
+      expect(casePack(rig).filter((e) => e !== undefined)).toEqual([]);
+
+      const again = await v3SessionRig({ ...optsOf(script, {}), from: rig });
+      const resumed = await again.run({ resume: "last" });
+      expect(resumed.mutants).toHaveLength(63);
+      expect(dead(resumed, again)).toEqual([`${M} killed A1`]);
+      expect(partsOf(again, M, "prefetch")).toEqual(["ABCD"]);
+    });
+});

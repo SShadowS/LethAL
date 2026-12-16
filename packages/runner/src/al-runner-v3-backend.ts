@@ -2196,27 +2196,34 @@ interface BatchProof {
   readonly testAppSha256: string;
 }
 
-/**
- * R778: `ref`'s row in `call` if it is a kill by its RAW status (one row, a plain `fail`, in a call with no refusal and
- * no missing row), else `undefined`. It says which kills get a batched pair; the scorer judges the row itself.
- */
-function rawFailRow(call: CallRows, ref: TestMethodRef): V3Row | undefined {
+/** `ref`'s one row in `call`; `undefined` when the call was refused or misses a row, or the row is not there exactly once. */
+function soleRow(call: CallRows, ref: TestMethodRef): V3Row | undefined {
   if (call.refusal !== undefined || call.missing !== undefined) return undefined;
   const mine = call.rows.filter(
     (x) => x.codeunit === ref.codeunitId && x.method.toLowerCase() === ref.method.toLowerCase(),
   );
-  const row = mine[0];
-  return mine.length === 1 && row?.status === "fail" && row.notRun !== true ? row : undefined;
+  return mine.length === 1 ? mine[0] : undefined;
 }
 
-/** R1453: `ref`'s row in `call` is a kill as the scorer judges it: the raw test above, then the row's verdict. */
-function killRowOf(call: CallRows, ref: TestMethodRef): boolean {
-  const row = rawFailRow(call, ref);
-  return (
-    row !== undefined &&
-    staleBufferGuard(v3RowVerdict(ref, row, call.stopSeconds, call.wallMs, undefined, call.callId))
-      .outcome === "fail"
-  );
+/**
+ * R778: `ref`'s row in `call` if it is a kill by its RAW status (a plain `fail`), else `undefined`. It says which kills get
+ * a batched pair; the scorer judges the row itself.
+ */
+function rawFailRow(call: CallRows, ref: TestMethodRef): V3Row | undefined {
+  const row = soleRow(call, ref);
+  return row?.status === "fail" && row.notRun !== true ? row : undefined;
+}
+
+/** R1453: what the scorer makes of `ref`'s row in `call` under a mutant (`runRow`'s two functions); `undefined`: no row. */
+function rowOutcome(
+  call: CallRows | undefined,
+  ref: TestMethodRef,
+): TestVerdict["outcome"] | undefined {
+  const row = call === undefined ? undefined : soleRow(call, ref);
+  if (call === undefined || row === undefined) return undefined;
+  return staleBufferGuard(
+    v3RowVerdict(ref, row, call.stopSeconds, call.wallMs, undefined, call.callId),
+  ).outcome;
 }
 
 /** A mutant to prefetch. `order` (R1453): its `refs` in the walk's order, when two steps may split it. */
@@ -13195,37 +13202,103 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         at += size;
       }
     }
-    const unitOf = (g: EntryGroup): number => unitOfMutant.get(g.mutantId) ?? 0;
-    await this.sendPrefetchGroups(
+    const unitOfGroup = (g: EntryGroup): number => unitOfMutant.get(g.mutantId) ?? 0;
+    const unitOf = unitSizes === undefined ? undefined : unitOfGroup;
+    // R1453: the mutants two steps could split, with step 1's codeunits. Empty with the switch unset.
+    const firsts = new Map<string, ReadonlySet<number>>();
+    if (this.prefetchStepsKnob !== undefined)
+      for (const p of plans) {
+        const first = this.stepOne(p);
+        if (first !== undefined) firsts.set(p.mutantId, first);
+      }
+    const inFirst = (p: PrefetchPlan, r: TestMethodRef): boolean =>
+      firsts.get(p.mutantId)?.has(r.codeunitId) === true;
+    const note = (p: PrefetchPlan, end: V3StepRecord["end"]): void => {
+      const held = new Set(this.serveRefs(p.refs).map((r) => r.codeunitId)).size;
+      this.stepRecords.set(p.mutantId, {
+        rest: held - (firsts.get(p.mutantId)?.size ?? 0),
+        end,
+      });
+    };
+    const candidates = plans.filter((p) => firsts.has(p.mutantId));
+    // Not before a prefetch of the batch had an entry that ran: a first step 1 that is refused throughout would read as
+    // "the whole batch is refused" and stop the session (R912).
+    const split = this.prefetchStepsKnob === 2 && ranBefore ? candidates : [];
+    const resent = new Set<string>(); // one for both steps: a mutant is sent again at most once a call
+    const asked = await this.sendPrefetchGroups(
       lane,
-      groups,
-      new Set(),
-      unitSizes === undefined ? undefined : unitOf,
+      split.length === 0
+        ? groups
+        : this.prefetchGroups(
+            plans.map((p) =>
+              firsts.has(p.mutantId) ? { ...p, refs: p.refs.filter((r) => inFirst(p, r)) } : p,
+            ),
+          ),
+      resent,
+      unitOf,
     );
     // R1151 (PR-267): ONE kill-pair batch for the whole call, packed or not; it still chunks by cost
     // (`groupsThatFit`). Every unit is scored after this, so each pair still follows its kill's prefetch.
     await this.batchKillPairs(lane, plans);
-    if (this.prefetchStepsKnob === "count") this.countSteps(lane, plans, ranBefore);
+    if (!ranBefore) for (const p of candidates) note(p, "whole-at-start");
+    else if (this.prefetchStepsKnob === "count")
+      // An upper count: it sees that a step-1 test failed, not that the kill was confirmed.
+      for (const p of candidates) {
+        const calls = lane.prefetch.prefetched.get(p.mutantId);
+        const killed = p.refs.some(
+          (r) => inFirst(p, r) && rowOutcome(calls?.get(r.codeunitId), r) === "fail",
+        );
+        note(p, killed ? "left-out" : "sent");
+      }
+    // After an early stop nothing of this call is scored, so there is no step 2 and nothing to count.
+    if (split.length === 0 || !asked || this.stopHandle?.spent() === true) return;
+    const step2 = split.filter(
+      (p) =>
+        !this.confirmedKill(
+          lane,
+          p.mutantId,
+          p.refs.filter((r) => inFirst(p, r)),
+        ),
+    );
+    const askedRest = await this.sendPrefetchGroups(
+      lane,
+      this.prefetchGroups(step2.map((p) => ({ ...p, refs: p.refs.filter((r) => !inFirst(p, r)) }))),
+      resent,
+      unitOf,
+    );
+    // A mutant has room for one pair, and a second one would give a chance kill a second check. So a mutant with a failing
+    // row in step 1, by the raw test that picked the first batch, gets none here: its kill in step 2 is checked live.
+    await this.batchKillPairs(
+      lane,
+      step2.filter((p) => {
+        const calls = lane.prefetch.prefetched.get(p.mutantId);
+        return !p.refs.some((r) => {
+          const call = inFirst(p, r) ? calls?.get(r.codeunitId) : undefined;
+          return call !== undefined && rawFailRow(call, r) !== undefined;
+        });
+      }),
+    );
+    if (!askedRest) return;
+    const sent = new Set(step2);
+    for (const p of split) note(p, sent.has(p) ? "sent" : "left-out");
   }
 
   /**
-   * R1453, `count`: after today's requests, what two steps would have done with each mutant they could split. An upper
-   * count: it sees that a step-1 test failed, not that the kill was confirmed.
+   * R1453, rule 1: one of `refs` killed `mutantId` in this prefetch call, and the kill's stored pair confirms it (passes
+   * unmutated, fails again under the mutant), each row judged as the scorer judges it. Only this leaves a step 2 out.
    */
-  private countSteps(lane: Lane, plans: readonly PrefetchPlan[], ranBefore: boolean): void {
-    for (const p of plans) {
-      const one = this.stepOne(p);
-      if (one === undefined) continue;
-      const calls = lane.prefetch.prefetched.get(p.mutantId);
-      const killed = p.refs.some((r) => {
-        const call = one.has(r.codeunitId) ? calls?.get(r.codeunitId) : undefined;
-        return call !== undefined && killRowOf(call, r);
-      });
-      this.stepRecords.set(p.mutantId, {
-        rest: new Set(this.serveRefs(p.refs).map((r) => r.codeunitId)).size - one.size,
-        end: !ranBefore ? "whole-at-start" : killed ? "left-out" : "sent",
-      });
-    }
+  private confirmedKill(lane: Lane, mutantId: string, refs: readonly TestMethodRef[]): boolean {
+    const artifactId = this.proof?.artifactId;
+    const calls = lane.prefetch.prefetched.get(mutantId);
+    return refs.some((r) => {
+      const cu = r.codeunitId;
+      const pair = lane.prefetch.pairStore.get(`${artifactId}|${this.pairTag(mutantId, cu)}`);
+      return (
+        rowOutcome(calls?.get(cu), r) === "fail" &&
+        rowOutcome(pair?.none, r) === "pass" &&
+        rowOutcome(pair?.m, r) === "fail"
+      );
+    });
   }
 
   /** R1453: step 1's codeunits of a plan; `undefined`: it goes whole. */
@@ -13239,13 +13312,14 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   /**
    * Sends `groups` as prefetch requests and stores their rows in the lane's record. `resent`: the mutants already sent
    * again in this prefetch call (each one once). `unitOf`: the unit of a group of a packed call (PR-241); absent, one unit.
+   * False: it ended early (a stop, the budget, the memory guard), so the session stops and this call is not scored.
    */
   private async sendPrefetchGroups(
     lane: Lane,
     groups: readonly EntryGroup[],
     resent: Set<string>,
     unitOf: ((g: EntryGroup) => number) | undefined,
-  ): Promise<void> {
+  ): Promise<boolean> {
     // R987: each chunk is cut when it is sent, from the costs measured so far (`groupsThatFit`).
     // Resent groups form their own segment after the window's, as their own chunks did before.
     const segments: EntryGroup[][] = groups.length > 0 ? [[...groups]] : [];
@@ -13263,10 +13337,10 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     for (let chunk = nextChunk(); chunk !== undefined; chunk = nextChunk()) {
       // R948: a prefetch request starts no group while the container is over its memory bound; the
       // session stops by the guard (R955's path), so the rest is never scored.
-      if (!(await this.memoryGate())) break;
+      if (!(await this.memoryGate())) return false;
       // R1014: nor once the budget is spent or a stop signal arrived: each chunk (and each re-sent
       // segment after a cut) would start a daemon and a request no verdict can use.
-      if (this.stopHandle?.spent() === true) break;
+      if (this.stopHandle?.spent() === true) return false;
       let out: Awaited<ReturnType<AlRunnerV3Backend["request"]>>;
       try {
         // PR-99: the prefetch runs on the lane that scores these mutants, with today's grouping.
@@ -13275,7 +13349,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         if (err instanceof AlRunnerServerRequestError) {
           // R1014 (review 6): a request the budget or a stop signal ended: nothing runs live after
           // it, so the warning below would be wrong; the session stops with its report.
-          if (this.stopHandle?.spent() === true) break;
+          if (this.stopHandle?.spent() === true) return false;
           // Never silent: its mutants run live, so a cause like a timer overflow shows.
           lane.stats.prefetchDropped += 1;
           this.notify(
@@ -13295,6 +13369,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       for (const g of again) resent.add(g.mutantId);
       if (again.length > 0) segments.push([...again]);
     }
+    return true;
   }
 
   /**
@@ -13404,7 +13479,11 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         const none = out.results.get(noneKey)?.get(k.cu);
         const m = out.results.get(`${tag}#m`)?.get(k.cu);
         if (none !== undefined && m !== undefined) {
-          lane.prefetch.pairStore.set(`${proof.artifactId}|${tag}`, {
+          const key = `${proof.artifactId}|${tag}`;
+          // R1453: a second pair over a first one would lose a failed check, and a chance kill could pass the next.
+          if (lane.prefetch.pairStore.has(key))
+            throw new Error(`al-runner-v3: a second kill pair for ${tag} in one prefetch call`);
+          lane.prefetch.pairStore.set(key, {
             cu: k.cu,
             seq: out.seq,
             none,
