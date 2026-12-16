@@ -224,6 +224,7 @@ import {
   testAppCacheKey,
 } from "./al-runner-v3-testapp-cache";
 import {
+  PREFETCH_STEPS_ENV,
   PREFETCH_STEPS_OUT_ENV,
   type V3PrefetchSteps,
   type V3StepRecord,
@@ -6088,6 +6089,18 @@ export class AlRunnerV3Backend implements ExecutionBackend {
 
   prefetchStepRecords(): ReadonlyMap<string, V3StepRecord> {
     return this.stepRecords;
+  }
+
+  private stepsOffSaid = false;
+
+  /** R1453: see `ExecutionBackend.prefetchStepsOff`. */
+  prefetchStepsOff(why: string): void {
+    if (this.prefetchStepsKnob === undefined || this.stepsOffSaid) return;
+    this.stepsOffSaid = true;
+    this.notify(
+      "al-runner-v3-prefetch-steps-off",
+      `[lethal] al-runner-v3-prefetch-steps-off: ${PREFETCH_STEPS_ENV} is set, but ${why}; every mutant's test codeunits go in one step, as without it (R1453).`,
+    );
   }
 
   /** R1453: see `ExecutionBackend.leftOutOf`. */
@@ -13255,6 +13268,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         live: 0,
         liveMs: 0,
         retries: 0,
+        checksFailed: 0,
       };
       this.stepRecords.set(p.mutantId, record);
       this.allStepRecords.push(record);
@@ -13660,6 +13674,10 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         err instanceof AlRunnerV3EntriesRefusedError ||
         err instanceof AlRunnerServerRequestError
       ) {
+        // R1453: the one request without an extra try (spec, rule 3), so it is counted. Not by `leftOut`: an answer clears it.
+        const step = this.stepRecords.get(mutantId);
+        if (step !== undefined && this.leftOutOf(mutantId)?.codeunits.has(ref.codeunitId) === true)
+          step.checksFailed += 1;
         // As `liveCall` maps the same throw (a refusal latches).
         const noneVerdict = this.liveFailure(lane, ref, err, monoNow() - started);
         lane.pair = { mutantId, ref, noneVerdict, next: "null" };
@@ -14255,9 +14273,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     const premiseLine = this.carryPremiseLine();
     if (premiseLine !== undefined) console.warn(premiseLine);
     if (this.prefetchStepsKnob !== undefined && this.allStepRecords.length > 0) {
-      const { line, warning } = stepsSummary(this.prefetchStepsKnob, this.allStepRecords);
-      console.warn(line);
-      if (warning !== undefined) console.warn(warning);
+      for (const line of stepsSummary(this.prefetchStepsKnob, this.allStepRecords))
+        console.warn(line);
       const out = process.env[PREFETCH_STEPS_OUT_ENV];
       if (out !== undefined && out !== "")
         writeFileSync(

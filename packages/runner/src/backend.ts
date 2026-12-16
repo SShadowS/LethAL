@@ -1360,6 +1360,9 @@ export interface ExecutionBackend {
     mutantId: string,
   ): { readonly codeunits: ReadonlySet<number>; readonly liveMs: number } | undefined;
 
+  /** R1453, OPTIONAL: this loop sends no mutant in two steps, and why. Said once, and only if the switch is set. */
+  prefetchStepsOff?(why: string): void;
+
   /**
    * PR-99 (§10.2), OPTIONAL: an N = 1 mutant loop hands over what it measured per procedure-scope unit (its
    * scoring wall, the window prefetch excluded) and per window (the prefetch wall), so the run records the

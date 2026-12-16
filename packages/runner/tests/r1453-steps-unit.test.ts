@@ -35,12 +35,13 @@ describe("R1453: the end line and its warning (test 9)", () => {
     live: 0,
     liveMs: 0,
     retries: 0,
+    checksFailed: 0,
     ...more,
   });
   const four = [1, 2, 3].map(() => record("left-out")); // with one more: 20 codeunits
 
   test("what it counts; a mutant that was never scored is in no number", () => {
-    const { line, warning } = stepsSummary(2, [
+    const lines = stepsSummary(2, [
       ...four,
       record("left-out", { live: 1, retries: 2 }),
       record("sent"),
@@ -49,21 +50,28 @@ describe("R1453: the end line and its warning (test 9)", () => {
       record("whole-at-start", { scored: false }),
       record("sent", { scored: false }),
     ]);
-    expect(line).toBe(
-      "[lethal] al-runner-v3-prefetch-steps: 2 (R1453): 5 mutants could go in two steps, 1 more went whole because no prefetch had come back yet; step 2 left out for 4 (20 test codeunits), of which 1 codeunits ran live after all (5.0 %); failed live requests sent again: 2.",
-    );
-    expect(warning).toBeUndefined(); // 5 % is the limit, not above it
+    // one line: 5 % is the limit, not above it
+    expect(lines).toEqual([
+      "[lethal] al-runner-v3-prefetch-steps: 2 (R1453): 5 mutants could go in two steps, 1 more went whole because no prefetch had come back yet; step 2 left out for 4 (20 test codeunits), of which 1 codeunits ran live after all (5.0 %); failed live requests sent again: 2; failed kill checks in a left-out codeunit: 0.",
+    ]);
   });
   test("above 5 % it warns, and says what that means", () => {
-    const { warning } = stepsSummary(2, [...four, record("left-out", { live: 2 })]);
+    const [, warning] = stepsSummary(2, [...four, record("left-out", { live: 2 })]);
     expect(warning).toContain("10.0 % of the test codeunits");
     expect(warning).toContain("The verdicts are right and you need to do nothing.");
   });
+  test("a failed kill check is named", () => {
+    const [line, warning] = stepsSummary(2, [record("left-out", { checksFailed: 1 }), ...four]);
+    expect(line).toEndWith("failed kill checks in a left-out codeunit: 1.");
+    expect(warning).toContain("al-runner-v3-prefetch-steps-check-failed: ");
+    expect(warning).toContain("M (batch 1)");
+  });
   test("count says what would be left out, and never warns; nothing left out is no division by zero", () => {
     const counted = stepsSummary("count", [...four, record("left-out", { live: 5 })]);
-    expect(counted.line).toEndWith("step 2 would be left out for 4 (20 test codeunits).");
-    expect(counted.warning).toBeUndefined();
-    expect(stepsSummary(2, [record("sent")]).line).toContain("(0.0 %)");
+    expect(counted).toEqual([
+      expect.stringMatching(/step 2 would be left out for 4 \(20 test codeunits\)\.$/),
+    ]);
+    expect(stepsSummary(2, [record("sent")])).toEqual([expect.stringContaining("(0.0 %)")]);
   });
 });
 

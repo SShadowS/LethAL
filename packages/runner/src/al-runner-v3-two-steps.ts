@@ -50,16 +50,18 @@ export interface V3StepRecord {
   live: number;
   liveMs: number;
   retries: number;
+  /** Kill checks in `rest` that got no answer: the one place where a left-out step 2 can move a verdict (spec, rule 3). */
+  checksFailed: number;
 }
 
 /** Above this share of live codeunits the saving goes away in silence, so the run says it. Expected: 1.8 to 3.3 %. */
 const LIVE_SHARE_LIMIT_PERCENT = 5;
 
-/** The end of a run with the switch set: what two steps did, and a warning when too much of it went live. */
+/** The end of a run with the switch set: what two steps did, then a warning for each thing that did not go as it should. */
 export function stepsSummary(
   steps: V3PrefetchSteps,
   records: readonly V3StepRecord[],
-): { readonly line: string; readonly warning?: string } {
+): readonly string[] {
   const scored = records.filter((r) => r.scored);
   const ended = (end: V3StepRecord["end"]) => scored.filter((r) => r.end === end);
   const leftOut = ended("left-out");
@@ -67,19 +69,22 @@ export function stepsSummary(
   const codeunits = sum((r) => r.rest.size);
   const start = `[lethal] al-runner-v3-prefetch-steps: ${steps} (R1453): ${leftOut.length + ended("sent").length} mutants could go in two steps, ${ended("whole-at-start").length} more went whole because no prefetch had come back yet; step 2`;
   if (steps === "count")
-    return {
-      line: `${start} would be left out for ${leftOut.length} (${codeunits} test codeunits).`,
-    };
+    return [`${start} would be left out for ${leftOut.length} (${codeunits} test codeunits).`];
   const live = sum((r) => r.live);
   const share = codeunits === 0 ? 0 : (100 * live) / codeunits;
-  return {
-    line: `${start} left out for ${leftOut.length} (${codeunits} test codeunits), of which ${live} codeunits ran live after all (${share.toFixed(1)} %); failed live requests sent again: ${sum((r) => r.retries)}.`,
-    ...(share > LIVE_SHARE_LIMIT_PERCENT
-      ? {
-          warning: `[lethal] al-runner-v3-prefetch-steps-live-share: ${share.toFixed(1)} % of the test codeunits that two steps left out ran live after all (limit ${LIVE_SHARE_LIMIT_PERCENT} %). The verdicts are right and you need to do nothing. Part of the time that two steps should save was lost.`,
-        }
-      : {}),
-  };
+  const unchecked = leftOut.filter((r) => r.checksFailed > 0);
+  const lines = [
+    `${start} left out for ${leftOut.length} (${codeunits} test codeunits), of which ${live} codeunits ran live after all (${share.toFixed(1)} %); failed live requests sent again: ${sum((r) => r.retries)}; failed kill checks in a left-out codeunit: ${sum((r) => r.checksFailed)}.`,
+  ];
+  if (share > LIVE_SHARE_LIMIT_PERCENT)
+    lines.push(
+      `[lethal] al-runner-v3-prefetch-steps-live-share: ${share.toFixed(1)} % of the test codeunits that two steps left out ran live after all (limit ${LIVE_SHARE_LIMIT_PERCENT} %). The verdicts are right and you need to do nothing. Part of the time that two steps should save was lost.`,
+    );
+  if (unchecked.length > 0)
+    lines.push(
+      `[lethal] al-runner-v3-prefetch-steps-check-failed: the check of a kill got no answer, in a test codeunit that two steps had left out: ${unchecked.map((r) => `${r.mutantId} (batch ${r.batch})`).join(", ")}. If the report has such a mutant as an error, a run without ${PREFETCH_STEPS_ENV} may have it as killed. No kill in the report is wrong because of this.`,
+    );
+  return lines;
 }
 
 /**

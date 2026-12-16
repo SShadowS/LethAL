@@ -8687,6 +8687,7 @@ async function scoreBatch(scope: BatchScope, input: ScoreBatchInput): Promise<Sc
   if (scope.parallel !== undefined) {
     await runMutantsParallel({ ...mutantLoopArgs, ...scope.parallel });
   } else {
+    backend.prefetchStepsOff?.("one worker sends no packed requests");
     await runMutantsOnBackend({ ...mutantLoopArgs, backend });
   }
   warmReplayCache.finish();
@@ -20268,6 +20269,14 @@ async function runMutantsParallel(
   const packCap = split && !budgeted ? owner.packEntryCap?.() : undefined;
   const packOn = packCap !== undefined && owner.prefetchEntryCount !== undefined;
   const stepsOn = owner.prefetchSteps?.() !== undefined; // R1453: read in the packed prefetch alone
+  if (!packOn)
+    owner.prefetchStepsOff?.(
+      !budgeted
+        ? "requests are not packed"
+        : args.timeBudget?.internal === true
+          ? "the recheck runs under its own time budget, where requests are not packed"
+          : "requests are not packed under --time-budget",
+    );
   // PR-395 (R1200): the pack notice is said HERE, where the decision is made. It used to be printed by the
   // backend whenever the cap was set, so a budgeted run said "pack-entries 64" while running unpacked.
   const askedCap = split ? owner.packEntryCap?.() : undefined;

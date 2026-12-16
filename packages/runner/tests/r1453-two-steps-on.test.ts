@@ -610,10 +610,10 @@ describe("R1453: a left-out codeunit gets the tries that its prefetch took today
     prefetchSteps: 2 | undefined,
     script: Script = led("C", failing("A")),
     onBlow: (rig: SessionRig) => void = () => {},
-    more: More & { readonly afterCheckOf?: string } = {},
+    // `target`: hit the requests with this codeunit's id, not C's. `hits`: and only while this holds.
+    more: More & { readonly target?: number; readonly hits?: (rig: SessionRig) => boolean } = {},
   ) => {
-    // `afterCheckOf`: only live requests are hit, and only after a kill of that codeunit was checked.
-    const { extra, afterCheckOf, ...opts } = more;
+    const { extra, target = CU_C.id, hits = () => true, ...opts } = more;
     const held: { rig?: SessionRig } = {};
     const reqs = new Map<number, Req>();
     const left = [...blows];
@@ -621,16 +621,11 @@ describe("R1453: a left-out codeunit gets the tries that its prefetch took today
     const holdsC = (text: string): boolean =>
       held.rig !== undefined &&
       text.includes(`"${idOf(held.rig, M)}"`) &&
-      text.includes(`Codeunit${CU_C.id}.`);
+      text.includes(`Codeunit${target}.`);
     const blow = (kind: Blow, hit: boolean): boolean => {
       const { rig } = held;
       if (left[0] !== kind || !hit || rig === undefined) return false;
-      if (
-        afterCheckOf !== undefined &&
-        (rig.log.at(-1)?.kind !== "live" ||
-          !partsOf(rig, M, "pair", "pairs").includes(afterCheckOf))
-      )
-        return false;
+      if (!hits(rig)) return false;
       left.shift();
       onBlow(rig);
       return true;
@@ -704,6 +699,10 @@ describe("R1453: a left-out codeunit gets the tries that its prefetch took today
         (e) => e.type === "warning" && e.code === "al-runner-v3-left-out-retry",
       );
       expect(said).toHaveLength(blows[0] === "echo" && blows.length > 1 ? 2 : 1);
+      expect(on.rig.b.prefetchStepRecords().get(idOf(on.rig, M))).toMatchObject({
+        live: 1,
+        retries: said.length,
+      });
     });
 
   test("the extra try hangs: one hang toward the cap of three, so after A's hang B still kills", async () => {
@@ -720,34 +719,83 @@ describe("R1453: a left-out codeunit gets the tries that its prefetch took today
   });
 
   // Where today's prefetch had answered, the next failure counts: no extra try.
-  for (const [name, script, afterCheckOf, end, cus] of [
+  const cDoesNotRepeat: Script = (n, l, nth) =>
+    l === "C" && n <= 2
+      ? [n === 2 && nth === 2 ? pass("C1") : fail("C1"), pass("C2")]
+      : l === "A" && n === 2 && nth <= 2 // then A passes, or the walk would not come back to C
+        ? [fail("A1")]
+        : undefined;
+  const twoInC = [CU_A, CU_B, { ...CU_C, tests: ["C1", "C2"] }, CU_D];
+  for (const [name, script, checked, target, end, cus] of [
     [
       "A's kill does not repeat, so step 2 was sent, and then C goes live",
       two((l, n) => (l === "A" ? [n === 2 ? pass("A1") : fail("A1")] : undefined)),
       "A",
+      CU_C.id,
       "sent",
       ABCD,
     ],
     [
       "C has answered, its kill does not repeat, and then C goes live for its second test",
-      (n: number, l: string, nth: number) =>
-        l === "C" && n <= 2
-          ? [n === 2 && nth === 2 ? pass("C1") : fail("C1"), pass("C2")]
-          : l === "A" && n === 2 && nth <= 2 // then A passes, or the walk would not come back to C
-            ? [fail("A1")]
-            : undefined,
+      cDoesNotRepeat,
       "C",
+      CU_C.id,
       "left-out",
-      [CU_A, CU_B, { ...CU_C, tests: ["C1", "C2"] }, CU_D],
+      twoInC,
+    ],
+    [
+      "C's kill does not repeat, and then A of step 1 goes live",
+      cDoesNotRepeat,
+      "C",
+      CU_A.id,
+      "left-out",
+      twoInC,
     ],
   ] as const)
     test(`${name}: a lost echo counts, as today`, async () => {
-      const off = await run(["echo"], undefined, script, undefined, { cus, afterCheckOf });
-      const on = await run(["echo"], 2, script, undefined, { cus, afterCheckOf });
+      const more = {
+        cus,
+        target,
+        // a live request, after the check of that codeunit's kill
+        hits: (rig: SessionRig) =>
+          rig.log.at(-1)?.kind === "live" && partsOf(rig, M, "pair", "pairs").includes(checked),
+      };
+      const off = await run(["echo"], undefined, script, undefined, more);
+      const on = await run(["echo"], 2, script, undefined, more);
       expect(recordOf(on.rig, M)).toBe(end);
       expect(dead(off.r, off.rig)).toContain(`${M} error runner-test-error`);
       expect(dead(on.r, on.rig)).toEqual(dead(off.r, off.rig));
     });
+
+  // The named limit (spec, rule 3): which kill the batch checks depends on step 2's failures, so the number of tries of this
+  // check cannot equal today's. It is counted and said, and never repeated.
+  test("the check of a kill in left-out C meets its deadline: an error, killed today, and counted", async () => {
+    // C has the lowest id, so today's batch checks C's kill first and a live check follows.
+    const cus = [
+      { ...CU_A, id: 79111 },
+      { ...CU_B, id: 79112 },
+      { ...CU_C, id: 79110 },
+      { ...CU_D, id: 79113 },
+    ];
+    const more = {
+      cus,
+      target: 79110,
+      hits: (rig: SessionRig) => rig.log.at(-1)?.kind.startsWith("pair") === true,
+    };
+    const off = await run(["deadline"], undefined, led("C", failing("AC")), undefined, more);
+    const on = await run(["deadline"], 2, led("C", failing("AC")), undefined, more);
+    expect(dead(off.r, off.rig)).toContain(`${M} killed C1`);
+    expect(dead(on.r, on.rig)).toContain(`${M} error deadline-exceeded`);
+    const records = [...on.rig.b.prefetchStepRecords().values()];
+    expect(records.filter((s) => s.checksFailed > 0)).toEqual([
+      expect.objectContaining({
+        mutantId: idOf(on.rig, M),
+        end: "left-out",
+        live: 1,
+        checksFailed: 1,
+      }),
+    ]);
+  });
 
   for (const by of ["a stop signal", "the memory guard"] as const)
     test(`${by} has come when the first try fails: no extra try`, async () => {
@@ -867,6 +915,43 @@ describe("R1453: the costs and the counters of a run (tests 9 and 12)", () => {
     const rig = await v3SessionRig(optsOf(failing("A"), {}));
     await rig.run();
     expect(await linesAtClose(rig)).toEqual([]);
+  });
+});
+
+describe("R1453: where two steps are off, the requests are today's and one line says so", () => {
+  const rescaled = { timeBudgetSeconds: 3600, rescaleTimeBudget: () => 3600 };
+  for (const [name, opts, extra, why] of [
+    ["a time budget", {}, { timeBudgetSeconds: 3600 }, "not packed under --time-budget"],
+    ["the recheck's own budget", {}, rescaled, "the recheck runs under its own time budget"],
+    ["one worker", { lanes: 1 }, {}, "one worker sends no packed requests"],
+  ] as const)
+    test(name, async () => {
+      const run = async (config: { readonly prefetchSteps?: 2 }) => {
+        const rig = await v3SessionRig(optsOf(failing("A"), { ...opts, config }));
+        const r = await rig.run(extra);
+        const said = rig.events.flatMap((e) =>
+          e.type === "warning" && e.code === "al-runner-v3-prefetch-steps-off" ? [e.message] : [],
+        );
+        return { rig, r, said };
+      };
+      const off = await run({});
+      const on = await run({ prefetchSteps: 2 });
+      expect(off.said).toEqual([]);
+      expect(on.said).toEqual([expect.stringContaining(why)]);
+      expect(on.rig.b.prefetchStepRecords().size).toBe(0);
+      const sent = (rig: SessionRig) => rig.log.map((q) => `${q.kind} ${q.groups}`).sort();
+      expect(sent(on.rig)).toEqual(sent(off.rig));
+      expect(dead(on.r, on.rig)).toEqual(dead(off.r, off.rig));
+      // The backend says it once, however many batches ask.
+      quiet.mockClear();
+      on.rig.b.prefetchStepsOff("again");
+      expect(quiet).not.toHaveBeenCalled();
+    });
+  test("with it on, no such line", async () => {
+    const rig = await v3SessionRig(optsOf(failing("A"), { config: { prefetchSteps: 2 } }));
+    await rig.run();
+    const codes = rig.events.flatMap((e) => (e.type === "warning" ? [e.code] : []));
+    expect(codes).not.toContain("al-runner-v3-prefetch-steps-off");
   });
 });
 
