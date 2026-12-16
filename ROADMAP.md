@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**67 of 1413 records have work left (`tracked: PR-NNN` names the coord task).**
+**66 of 1413 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
