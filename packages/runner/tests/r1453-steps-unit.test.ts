@@ -2,7 +2,13 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { MutantManifestEntry } from "@lethal/schemata";
 import { rawFailRow } from "../src/al-runner-v3-backend";
-import { PREFETCH_STEPS_ENV, readPrefetchSteps, stepOneOf } from "../src/al-runner-v3-two-steps";
+import {
+  PREFETCH_STEPS_ENV,
+  type V3StepRecord,
+  readPrefetchSteps,
+  stepOneOf,
+  stepsSummary,
+} from "../src/al-runner-v3-two-steps";
 import type { TestMethodRef } from "../src/backend";
 import { prefetchPlansWithOrder } from "../src/orchestrator";
 import { testKeyOf } from "../src/selection";
@@ -17,6 +23,48 @@ import {
 afterEach(async () => {
   await cleanRigs();
   await cleanSessionRigs();
+});
+
+describe("R1453: the end line and its warning (test 9)", () => {
+  const record = (end: V3StepRecord["end"], more: Partial<V3StepRecord> = {}): V3StepRecord => ({
+    batch: 1,
+    mutantId: "M",
+    rest: new Set([1, 2, 3, 4, 5]),
+    end,
+    scored: true,
+    live: 0,
+    liveMs: 0,
+    retries: 0,
+    ...more,
+  });
+  const four = [1, 2, 3].map(() => record("left-out")); // with one more: 20 codeunits
+
+  test("what it counts; a mutant that was never scored is in no number", () => {
+    const { line, warning } = stepsSummary(2, [
+      ...four,
+      record("left-out", { live: 1, retries: 2 }),
+      record("sent"),
+      record("whole-at-start"),
+      record("left-out", { scored: false, live: 5 }),
+      record("whole-at-start", { scored: false }),
+      record("sent", { scored: false }),
+    ]);
+    expect(line).toBe(
+      "[lethal] al-runner-v3-prefetch-steps: 2 (R1453): 5 mutants could go in two steps, 1 more went whole because no prefetch had come back yet; step 2 left out for 4 (20 test codeunits), of which 1 codeunits ran live after all (5.0 %); failed live requests sent again: 2.",
+    );
+    expect(warning).toBeUndefined(); // 5 % is the limit, not above it
+  });
+  test("above 5 % it warns, and says what that means", () => {
+    const { warning } = stepsSummary(2, [...four, record("left-out", { live: 2 })]);
+    expect(warning).toContain("10.0 % of the test codeunits");
+    expect(warning).toContain("The verdicts are right and you need to do nothing.");
+  });
+  test("count says what would be left out, and never warns; nothing left out is no division by zero", () => {
+    const counted = stepsSummary("count", [...four, record("left-out", { live: 5 })]);
+    expect(counted.line).toEndWith("step 2 would be left out for 4 (20 test codeunits).");
+    expect(counted.warning).toBeUndefined();
+    expect(stepsSummary(2, [record("sent")]).line).toContain("(0.0 %)");
+  });
 });
 
 test("R1453: only one plain `fail` row, in an answer that stands, gets a batched kill pair", () => {

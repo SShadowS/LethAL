@@ -3,8 +3,12 @@
 // case also compares the requests. Codeunits A and B are step 1, C and D step 2. Two filler packs go first, one a lane, so
 // the case's pack is always taken after a pack has come back, and the number of split mutants does not depend on timing.
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { AlRunnerServer, AlRunnerServerRequestError } from "../src/al-runner-server";
 import { V3_NOT_RUN_SUFFIX, V3_STALE_BUFFER_TEXT } from "../src/al-runner-v3-backend";
+import { PREFETCH_STEPS_OUT_ENV } from "../src/al-runner-v3-two-steps";
 import type { SessionConfig } from "../src/orchestrator";
 import type { SessionReport } from "../src/report";
 import type { RecheckRequest } from "../src/withheld-recheck";
@@ -785,7 +789,85 @@ describe("R1453: a left-out codeunit gets the tries that its prefetch took today
       expect(said).not.toContain("al-runner-v3-left-out-retry");
       const row = dead(r, rig).filter((l) => l.startsWith(`${M} `));
       expect(row).toEqual(by === "a stop signal" ? [] : [KILLED]);
+      // The rest of the pack had its prefetch and no turn, so no number counts it.
+      expect(rig.b.prefetchStepRecords().get(idOf(rig, `${LAST}#7`))).toMatchObject({
+        end: "sent",
+        scored: false,
+      });
     });
+});
+
+describe("R1453: the costs and the counters of a run (tests 9 and 12)", () => {
+  const wait = (ms: number) => new Promise<void>((go) => setTimeout(go, ms));
+  afterEach(() => {
+    delete process.env[PREFETCH_STEPS_OUT_ENV];
+  });
+  const linesAtClose = async (rig: SessionRig): Promise<string[]> => {
+    quiet.mockClear();
+    await rig.b.close();
+    return quiet.mock.calls
+      .map((c: unknown[]) => String(c[0]))
+      .filter((l: string) => l.includes("al-runner-v3-prefetch-steps"));
+  };
+
+  test("M is charged for step 1 only, and its live codeunit is in its costs and its counters", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "lethal-r1453-"));
+    try {
+      const file = join(dir, "steps.json");
+      process.env[PREFETCH_STEPS_OUT_ENV] = file;
+      const held: { rig?: SessionRig } = {};
+      const rig = await v3SessionRig(
+        optsOf(led("C", failing("A")), {
+          config: { prefetchSteps: 2 },
+          serve: {
+            hold: async () => {
+              const last = held.rig?.log.at(-1);
+              const asked = last?.groups.some((g) => g.startsWith(`${M}:`)) === true;
+              // long enough that a share is whole milliseconds
+              if (asked && last?.kind === "prefetch") await wait(600);
+              if (asked && last?.kind === "live") await wait(60);
+            },
+          },
+        }),
+      );
+      held.rig = rig;
+      const r = await rig.run();
+      const costOf = (name: string) =>
+        r.mutants.find((m) => rig.names.get(m.mutantCode) === name)?.costMs;
+      const [left, sent] = [costOf(M), costOf(`${LAST}#3`)];
+      expect([recordOf(rig, M), recordOf(rig, `${LAST}#3`)]).toEqual(["left-out", "sent"]);
+      // Two codeunits of one test against four, in one call.
+      expect(sent?.prefetch).toBeGreaterThan(10);
+      expect(Math.abs(2 * (left?.prefetch ?? 0) - (sent?.prefetch ?? 0))).toBeLessThanOrEqual(2);
+      expect(left?.covering).toBeGreaterThanOrEqual(55);
+      expect(sent?.covering).toBe(0);
+
+      // The records outlive their batch: ids start again in the next one.
+      (rig.b as unknown as { resetLayoutState(): void }).resetLayoutState();
+      expect(rig.b.prefetchStepRecords().size).toBe(0);
+      expect(await linesAtClose(rig)).toEqual([
+        expect.stringContaining("of which 1 codeunits ran live after all"),
+        expect.stringContaining("al-runner-v3-prefetch-steps-live-share: "),
+      ]);
+      const rows = JSON.parse(await readFile(file, "utf8")) as Record<string, unknown>[];
+      expect(rows).toHaveLength(63);
+      expect(rows.find((x) => x.mutantId === idOf(rig, M))).toMatchObject({
+        rest: [CU_C.id, CU_D.id],
+        end: "left-out",
+        scored: true,
+        live: 1,
+        retries: 0,
+      });
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("the switch unset: no line", async () => {
+    const rig = await v3SessionRig(optsOf(failing("A"), {}));
+    await rig.run();
+    expect(await linesAtClose(rig)).toEqual([]);
+  });
 });
 
 describe("R1453: a stop between the steps (test 11)", () => {

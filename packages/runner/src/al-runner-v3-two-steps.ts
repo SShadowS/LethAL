@@ -30,14 +30,56 @@ export function readPrefetchSteps(
   throw new AlRunnerV3PrefetchStepsRefusedError(raw);
 }
 
+/** The A/B's file: every `V3StepRecord` of the run as JSON, written when the backend closes. Not in the help. */
+export const PREFETCH_STEPS_OUT_ENV = "LETHAL_V3_PREFETCH_STEPS_OUT";
+
 /**
- * What happened to a mutant that two steps could split, and how many codeunits its step 2 holds (`rest`).
+ * What happened to a mutant that two steps could split, and the codeunits of its step 2 (`rest`).
  * `whole-at-start`: not split, because no prefetch of the batch had come back yet (R912). Which mutants these are can
  * differ from run to run, so a comparison of two runs leaves them out. Under `count`, `left-out` is what WOULD happen.
  */
 export interface V3StepRecord {
-  readonly rest: number;
+  /** A mutant id is unique in its batch only. */
+  readonly batch: number;
+  readonly mutantId: string;
+  readonly rest: ReadonlySet<number>;
   readonly end: "whole-at-start" | "left-out" | "sent";
+  /** The mutant's turn came. After a stop the rest of a pack is never scored, and is not counted. */
+  scored: boolean;
+  /** Codeunits of a left-out `rest` that were asked for live after all, the time of those requests, and extra tries. */
+  live: number;
+  liveMs: number;
+  retries: number;
+}
+
+/** Above this share of live codeunits the saving goes away in silence, so the run says it. Expected: 1.8 to 3.3 %. */
+const LIVE_SHARE_LIMIT_PERCENT = 5;
+
+/** The end of a run with the switch set: what two steps did, and a warning when too much of it went live. */
+export function stepsSummary(
+  steps: V3PrefetchSteps,
+  records: readonly V3StepRecord[],
+): { readonly line: string; readonly warning?: string } {
+  const scored = records.filter((r) => r.scored);
+  const ended = (end: V3StepRecord["end"]) => scored.filter((r) => r.end === end);
+  const leftOut = ended("left-out");
+  const sum = (f: (r: V3StepRecord) => number): number => leftOut.reduce((n, r) => n + f(r), 0);
+  const codeunits = sum((r) => r.rest.size);
+  const start = `[lethal] al-runner-v3-prefetch-steps: ${steps} (R1453): ${leftOut.length + ended("sent").length} mutants could go in two steps, ${ended("whole-at-start").length} more went whole because no prefetch had come back yet; step 2`;
+  if (steps === "count")
+    return {
+      line: `${start} would be left out for ${leftOut.length} (${codeunits} test codeunits).`,
+    };
+  const live = sum((r) => r.live);
+  const share = codeunits === 0 ? 0 : (100 * live) / codeunits;
+  return {
+    line: `${start} left out for ${leftOut.length} (${codeunits} test codeunits), of which ${live} codeunits ran live after all (${share.toFixed(1)} %); failed live requests sent again: ${sum((r) => r.retries)}.`,
+    ...(share > LIVE_SHARE_LIMIT_PERCENT
+      ? {
+          warning: `[lethal] al-runner-v3-prefetch-steps-live-share: ${share.toFixed(1)} % of the test codeunits that two steps left out ran live after all (limit ${LIVE_SHARE_LIMIT_PERCENT} %). The verdicts are right and you need to do nothing. Part of the time that two steps should save was lost.`,
+        }
+      : {}),
+  };
 }
 
 /**

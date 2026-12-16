@@ -1353,6 +1353,14 @@ export interface ExecutionBackend {
   ): Promise<void>;
 
   /**
+   * R1453, OPTIONAL: the test codeunits of a mutant's plan that its prefetch left out, and the time its live requests for
+   * them took so far. `undefined`: the plan went whole. Costs only: no verdict reads it.
+   */
+  leftOutOf?(
+    mutantId: string,
+  ): { readonly codeunits: ReadonlySet<number>; readonly liveMs: number } | undefined;
+
+  /**
    * PR-99 (§10.2), OPTIONAL: an N = 1 mutant loop hands over what it measured per procedure-scope unit (its
    * scoring wall, the window prefetch excluded) and per window (the prefetch wall), so the run records the
    * input of the scheduling bound. Timing only: no verdict reads it.

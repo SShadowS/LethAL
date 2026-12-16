@@ -435,7 +435,7 @@ describe("R1453: count sends today's requests and says what two steps would leav
       const said = new Map(
         [...on.rig.b.prefetchStepRecords()].map(([m, s]) => [
           on.rig.names.get(m) ?? m,
-          `${s.end} ${s.rest}`,
+          `${s.end} ${s.rest.size}`,
         ]),
       );
       expect(said.size).toBe(63);

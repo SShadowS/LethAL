@@ -224,10 +224,12 @@ import {
   testAppCacheKey,
 } from "./al-runner-v3-testapp-cache";
 import {
+  PREFETCH_STEPS_OUT_ENV,
   type V3PrefetchSteps,
   type V3StepRecord,
   readPrefetchSteps,
   stepOneOf,
+  stepsSummary,
 } from "./al-runner-v3-two-steps";
 import {
   AlcCompileError,
@@ -2225,6 +2227,9 @@ function rowOutcome(
     v3RowVerdict(ref, row, call.stopSeconds, call.wallMs, undefined, call.callId),
   ).outcome;
 }
+
+/** R1453: the extra live tries of a codeunit that step 2 would have held (`extraTry`). */
+const LEFT_OUT_TRIES = 2;
 
 /** A mutant to prefetch. `order` (R1453): its `refs` in the walk's order, when two steps may split it. */
 interface PrefetchPlan {
@@ -6073,11 +6078,26 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     return { ...this.pairRefusals };
   }
 
-  /** R1453: one record per mutant that two steps could split, over every lane. Empty with the switch unset. */
-  private readonly stepRecords = new Map<string, V3StepRecord>();
+  /**
+   * R1453: one record per mutant that two steps could split, over every lane: this batch's by mutant id (an id is unique in
+   * its batch only), and the whole run's. Empty with the switch unset.
+   */
+  private stepRecords = new Map<string, V3StepRecord>();
+  private readonly allStepRecords: V3StepRecord[] = [];
+  private stepBatch = 0;
 
   prefetchStepRecords(): ReadonlyMap<string, V3StepRecord> {
     return this.stepRecords;
+  }
+
+  /** R1453: see `ExecutionBackend.leftOutOf`. */
+  leftOutOf(
+    mutantId: string,
+  ): { readonly codeunits: ReadonlySet<number>; readonly liveMs: number } | undefined {
+    const r = this.stepRecords.get(mutantId);
+    return this.prefetchStepsKnob === 2 && r?.end === "left-out"
+      ? { codeunits: r.rest, liveMs: r.liveMs }
+      : undefined;
   }
 
   /** PR-99 (§10.2): per-unit scoring times and per-window prefetch walls of an N = 1 run, for the scheduling bound. */
@@ -6175,6 +6195,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     this.batchBlind = undefined;
     this.latchBy = undefined;
     this.coveringOf = new Map(); // PR-20: a new layout plans its mutants again
+    this.stepRecords = new Map(); // R1453
+    this.stepBatch += 1;
     this.mutantChurn.clear(); // PR-545
     this.l4Counted = new Set();
     this.refusedCutCounted = new Set();
@@ -8579,6 +8601,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       chooseIsolation: no("chooseIsolation"),
       // PR-99 (§2.1): a lane prefetches its own unit's covered mutants on its own daemon.
       prefetchMutants: (plans, opts) => b.prefetchMutantsOn(lane, plans, opts),
+      leftOutOf: (id) => b.leftOutOf(id), // R1453: the records are the batch's
       status: no("status"),
       close: no("close"),
     };
@@ -9072,7 +9095,11 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         lane.prefetch.prefetched.delete(mutantId);
         lane.rowsByCodeunit = pre;
       }
-      if (mutantId !== null) lane.lastMutant = mutantId;
+      if (mutantId !== null) {
+        lane.lastMutant = mutantId;
+        const step = this.stepRecords.get(mutantId);
+        if (step !== undefined) step.scored = true;
+      }
       if (pair?.next === "null" && mutantId === null) {
         // The kill's confirm: its rows, or the verdict its server error maps to.
         if (pair.none !== undefined) lane.rowsByCodeunit.set(this.callId(pair.ref), pair.none);
@@ -13218,11 +13245,19 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     const inFirst = (p: PrefetchPlan, r: TestMethodRef): boolean =>
       firsts.get(p.mutantId)?.has(r.codeunitId) === true;
     const note = (p: PrefetchPlan, end: V3StepRecord["end"]): void => {
-      const held = new Set(this.serveRefs(p.refs).map((r) => r.codeunitId)).size;
-      this.stepRecords.set(p.mutantId, {
-        rest: held - (firsts.get(p.mutantId)?.size ?? 0),
+      const rest = this.serveRefs(p.refs).filter((r) => !inFirst(p, r));
+      const record: V3StepRecord = {
+        batch: this.stepBatch,
+        mutantId: p.mutantId,
+        rest: new Set(rest.map((r) => r.codeunitId)),
         end,
-      });
+        scored: false,
+        live: 0,
+        liveMs: 0,
+        retries: 0,
+      };
+      this.stepRecords.set(p.mutantId, record);
+      this.allStepRecords.push(record);
     };
     const candidates = plans.filter((p) => firsts.has(p.mutantId));
     // Not before a prefetch of the batch had an entry that ran: a first step 1 that is refused throughout would read as
@@ -13290,7 +13325,10 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         lane.prefetch.leftOut.set(
           p.mutantId,
           new Map(
-            this.serveRefs(p.refs.filter((r) => !inFirst(p, r))).map((r) => [this.callId(r), 2]),
+            this.serveRefs(p.refs.filter((r) => !inFirst(p, r))).map((r) => [
+              this.callId(r),
+              LEFT_OUT_TRIES,
+            ]),
           ),
         );
     }
@@ -13672,8 +13710,16 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     const m = lane.lastActivated ?? SELECTOR_RESOURCE_NONE;
     const id = this.callId(ref);
     this.union.add(id);
+    // R1453: the count and the time of a codeunit that step 2 would have held, each codeunit counted at its first try.
+    const tries = lane.prefetch.leftOut.get(m)?.get(id);
+    const step = tries === undefined ? undefined : this.stepRecords.get(m);
+    if (step !== undefined && tries === LEFT_OUT_TRIES) step.live += 1;
     try {
-      const out = await this.request(lane, [{ mutantId: m, codeunits: [id] }], "liveMs");
+      const out = await this.request(lane, [{ mutantId: m, codeunits: [id] }], "liveMs").finally(
+        () => {
+          if (step !== undefined) step.liveMs += monoNow() - started;
+        },
+      );
       const call = out.results.get(m)?.get(id);
       if (call === undefined) {
         // Its echo was the unkept entry, so nothing of the group stands: this mutant's `error`
@@ -13718,6 +13764,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     const left = tries?.get(id) ?? 0;
     if (tries === undefined || left === 0 || this.stopHandle?.spent() === true) return false;
     tries.set(id, failed === "echo" ? left - 1 : 0);
+    const step = this.stepRecords.get(m);
+    if (step !== undefined) step.retries += 1;
     this.notify(
       "al-runner-v3-left-out-retry",
       `[lethal] al-runner-v3-left-out-retry: a live request for Codeunit${id} under ${m} gave no usable answer (${why}); its step 2 was left out, so it is sent once more (R1453).`,
@@ -14206,6 +14254,17 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     if (skipLine !== undefined) console.warn(skipLine);
     const premiseLine = this.carryPremiseLine();
     if (premiseLine !== undefined) console.warn(premiseLine);
+    if (this.prefetchStepsKnob !== undefined && this.allStepRecords.length > 0) {
+      const { line, warning } = stepsSummary(this.prefetchStepsKnob, this.allStepRecords);
+      console.warn(line);
+      if (warning !== undefined) console.warn(warning);
+      const out = process.env[PREFETCH_STEPS_OUT_ENV];
+      if (out !== undefined && out !== "")
+        writeFileSync(
+          out,
+          `${JSON.stringify(this.allStepRecords.map((r) => ({ ...r, rest: [...r.rest] })))}\n`,
+        );
+    }
     if (this.entries) {
       const s = this.entriesStats();
       const printPool = printPoolCounts();

@@ -18133,12 +18133,15 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
     // PR-599: this mutant's `costMs`, the first walk's added on a re-walk (review 3). Review 1: a mutant that got a
     // prefetch share was answered from that prefetch (al-runner-v3), so its covering rows' time is already inside
     // `prefetch`: `covering` is 0 there, never counted twice. (A mutant served partly from a prefetch and partly live
-    // loses its live part from `covering`; named, rare.) `durationMs` is unchanged.
+    // loses its live part from `covering`; named, rare. R1453: not what two steps left out of the prefetch. On a re-walk
+    // that part is already in the first walk's.) `durationMs` is unchanged.
     const costOf = (coveringMs: number): MutantCostMs => {
       const prefetch = Math.round(prefetchShare.get(m.mutantId) ?? 0);
       const prior = rw.cur?.id === m.mutantId ? rw.cur.prior : undefined;
+      const liveMs =
+        prior === undefined ? Math.round(args.backend.leftOutOf?.(m.mutantId)?.liveMs ?? 0) : 0;
       return {
-        covering: (prefetch > 0 ? 0 : coveringMs) + (prior?.covering ?? 0),
+        covering: (prefetch > 0 ? liveMs : coveringMs) + (prior?.covering ?? 0),
         warmReplay: Math.round(extraMs.warmReplay + (prior?.warmReplay ?? 0)),
         reproduce: Math.round(extraMs.reproduce + (prior?.reproduce ?? 0)),
         confirm: Math.round(extraMs.confirm + (prior?.confirm ?? 0)),
@@ -20468,7 +20471,14 @@ async function runMutantsParallel(
                     ...prefetchOpts,
                     unitSizes: per.map((p) => p.length),
                   });
-                  chargePrefetch(prefetchShareMs, per.flat(), costNow() - t0); // PR-599
+                  // R1453: a mutant is charged for what was sent, not for a step 2 that was left out.
+                  const sent = per.flat().map((p) => {
+                    const left = backend.leftOutOf?.(p.mutantId)?.codeunits;
+                    return left === undefined
+                      ? p
+                      : { ...p, refs: p.refs.filter((r) => !left.has(r.codeunitId)) };
+                  });
+                  chargePrefetch(prefetchShareMs, sent, costNow() - t0); // PR-599
                 } catch (err) {
                   commit.fail(batch[0]?.[0]?.mutantId, err);
                   throw err;
