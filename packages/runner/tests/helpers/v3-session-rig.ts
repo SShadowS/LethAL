@@ -179,6 +179,10 @@ async function writeProject(root: string, o: SessionRigOpts): Promise<void> {
 /** The backend's private face that the rig reads or sets; named in one place, so a rename is one compile error away. */
 interface Inside {
   pairBatch: boolean;
+  singleInstanceCarryNote(
+    covering: Parameters<typeof singleInstanceCarryNoteOf>[1],
+    site: Parameters<typeof singleInstanceCarryNoteOf>[2],
+  ): string | undefined;
   request(
     lane: { readonly index: number },
     groups: readonly EntryGroup[],
@@ -321,7 +325,8 @@ export async function v3SessionRig(o: SessionRigOpts = {}): Promise<SessionRig> 
     // rule that reads the set is the product's own.
     b.setCarryWalkWhyOffForTest(undefined);
     const set = new Set([`codeunit:${TARGET_CU}`]);
-    b.singleInstanceCarryNote = (covering, site) => singleInstanceCarryNoteOf(set, covering, site);
+    inside.singleInstanceCarryNote = (covering, site) =>
+      singleInstanceCarryNoteOf(set, covering, site);
   }
 
   const request = inside.request.bind(b);
