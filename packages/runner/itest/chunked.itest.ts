@@ -304,6 +304,9 @@ async function runLeg(scratchRoot: string, maxMethodsPerCall?: number): Promise<
       selectorIds: SELECTOR_IDS,
       only: ONLY,
       ...(maxMethodsPerCall !== undefined ? { groupRuns: { maxMethodsPerCall } } : {}),
+      // R1412: both legs ask for the kill ledger. Only in its order do two kills sit at place 4 of the order and place 2 of
+      // their call, which is what this gate tests. In the default order both head their call, and the gate would test nothing new.
+      killLedger: true,
       lease: {
         client: new LeaseClient(odataCfg),
         serverGeneration: async () => (await harnessVerifier.verify()).serverGeneration,

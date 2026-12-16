@@ -2030,6 +2030,8 @@ describe("generated JSON Schemas — report and stream (R152)", () => {
         "workdate-changed",
         "survivors-beside-unrun-tests",
         "kill-ledger-off",
+        // R1412: added to v38 while it is unreleased
+        "kill-ledger-on",
         "resumed-across-restart",
         "client-no-coverage",
         "client-mode-risks",

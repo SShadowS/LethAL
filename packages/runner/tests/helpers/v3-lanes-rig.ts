@@ -158,9 +158,19 @@ export interface ServeCtl {
     lines: readonly Record<string, unknown>[],
     body: Readonly<Record<string, unknown>>,
   ) => readonly Record<string, unknown>[];
+  /** PR-907: awaited after the request is logged and before any of its rows is made (hold it, or fire a stop signal). */
+  hold?: (n: number, req: Req) => Promise<void> | void;
+  /**
+   * PR-907: the whole answer (its lines) to a request WITHOUT entries (the carry walk's batch-shaped request).
+   * Absent: such a request gets the empty summary, as before.
+   */
+  plain?: (
+    body: Readonly<Record<string, unknown>>,
+    active: string,
+  ) => Promise<readonly Record<string, unknown>[]>;
 }
 
-function fakeServe(ctl: ServeCtl) {
+export function fakeServe(ctl: ServeCtl) {
   const daemons: string[][] = [];
   const requests: Req[] = [];
   /** PR-256: each request's line as sent, by the index of `requests`. */
@@ -216,6 +226,11 @@ function fakeServe(ctl: ServeCtl) {
           };
           requests.push(req);
           bodies.push(line);
+          await ctl.hold?.(n, req); // PR-907
+          if (entries.length === 0 && ctl.plain !== undefined) {
+            for (const l of await ctl.plain(body, req.active)) out.push(JSON.stringify(l));
+            return;
+          }
           // PR-256: upstream's stop (PR-257): with `stopAfterFirstFailure`, after the first failing row of a
           // `stopGroup`, that group's later tests do not run and answer the pinned skip row.
           const stop = body.stopAfterFirstFailure === true;
@@ -342,15 +357,22 @@ export const timeoutSkipText = (test: string): string =>
 export const stopSkipText = (failed: string): string =>
   `NotRun: out-of-scope: the test ${failed} failed before it, and stopAfterFirstFailure (--stop-after-first-failure) runs no test of its codeunit or of a later entry of its group`;
 
-function fakeOneShot(rows: RowsFn) {
+export function fakeOneShot(rows: RowsFn) {
   const calls: string[][] = [];
   /** PR-402: the environment of each call (the spawn options' `env`), by call index. */
   const envs: (Record<string, string> | undefined)[] = [];
   const spawn: SpawnFn = async (argv, opts) => {
     calls.push([...argv]);
     envs.push(opts?.env);
-    const cu = Number(argv[argv.indexOf("--codeunit") + 1]);
-    const tests = rows("STATIC", cu, -1, -1).map((r) => ({
+    // PR-907: `--test-exact Codeunit<n>.<Method>` runs that one test (R857), `--codeunit <n>` the whole codeunit.
+    const exact = argv.indexOf("--test-exact");
+    const one = exact < 0 ? null : /^Codeunit(\d+)\.(.+)$/.exec(argv[exact + 1] ?? "");
+    const cu = Number(one?.[1] ?? argv[argv.indexOf("--codeunit") + 1]);
+    // The fourth argument tells a test alone (-2) from a whole codeunit (-1).
+    const picked = rows("STATIC", cu, -1, one === null ? -1 : -2).filter(
+      (r) => one === null || r.method.toLowerCase() === one[2]?.toLowerCase(),
+    );
+    const tests = picked.map((r) => ({
       codeunit: cu,
       method: r.method,
       name: `Codeunit${cu}.${r.method}`,
@@ -366,7 +388,7 @@ function fakeOneShot(rows: RowsFn) {
   return { spawn, calls, envs };
 }
 
-function fakeAlc(onSpawn?: () => Promise<void>): ArtifactIo {
+export function fakeAlc(onSpawn?: () => Promise<void>): ArtifactIo {
   return {
     spawn: async (argv) => {
       await onSpawn?.();

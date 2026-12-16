@@ -495,6 +495,7 @@ export const DRY_RUN_REFUSED = [
   "retry-stranded",
   "accept-baseline-drift",
   "stop-hung-sessions",
+  "kill-ledger",
   "no-kill-ledger",
   // PR-479: a dry run builds no backend, so the experimental gate has nothing to open.
   "experimental-client-mode",
@@ -710,8 +711,8 @@ export interface RunCliConfig {
    * session on the user's server — see `SessionConfig.stopHungSessions`.
    */
   readonly stopHungSessions?: boolean;
-  /** PR-472: `--no-kill-ledger`, bcdev only; see `SessionConfig.killLedger`. */
-  readonly killLedger?: false;
+  /** `--kill-ledger` (true) or `--no-kill-ledger` (false, the default), bcdev only; see `SessionConfig.killLedger`. */
+  readonly killLedger?: boolean;
   /**
    * PR-479: `--experimental-client-mode`. `--backend bcdev-client` is refused without it
    * (`BcdevClientExperimentalError`, in `buildBackend`).
@@ -1400,14 +1401,13 @@ RUN — cost and recovery
                              the lease fence, but that id cannot be independently verified.
                              A baseline test, kill confirm or warm replay with NO mutant active
                              is stopped at its budget regardless of this flag (R658)
-  --no-kill-ledger           bcdev only. Try each mutant's tests in the fixed order (narrowest
-                             first, then by name), not the order that puts earlier killers first.
-                             No second walk of survivors is needed (R1174), but a kill can take
-                             more tests to reach. Verdicts may differ from the default in either
-                             direction: the flag uses one fixed order, the same for every mutant
-                             and free of earlier kills; the default reorders by earlier kills.
-                             killingTest and cost also move. Adds the kill-ledger-off
-                             caveat. A resume must use the same setting
+  --kill-ledger              bcdev only. Try a procedure's earlier killers first, instead of the
+                             default fixed order (narrowest test first, then by name). It can
+                             report a killable mutant as survived, when it moves a test ahead of
+                             another test of its codeunit whose leftover state it needs (R1412).
+                             killingTest and cost also move. Adds the kill-ledger-on caveat.
+                             A resume must use the same setting
+  --no-kill-ledger           bcdev only. The default (see --kill-ledger); still accepted
   --experimental-client-mode  opens --backend bcdev-client, an experimental backend that runs each
                              test codeunit in a /cs client session with coverage OFF (a survivor
                              may be a mutant no test reached; the client-no-coverage caveat is on
@@ -1736,7 +1736,8 @@ export const RUN_FLAGS = {
   "accept-baseline-drift": { type: "boolean", default: false },
   // R53: see `RunCliConfig.stopHungSessions`.
   "stop-hung-sessions": { type: "boolean", default: false },
-  // PR-472: see `RunCliConfig.killLedger`.
+  // PR-472, R1412: see `RunCliConfig.killLedger`.
+  "kill-ledger": { type: "boolean", default: false },
   "no-kill-ledger": { type: "boolean", default: false },
   // PR-479: see `RunCliConfig.experimentalClientMode`.
   "experimental-client-mode": { type: "boolean", default: false },
@@ -1828,6 +1829,7 @@ const RUN_ONLY_FLAGS = [
   "retry-stranded",
   "accept-baseline-drift",
   "stop-hung-sessions",
+  "kill-ledger",
   "no-kill-ledger",
   "experimental-client-mode",
   "tier-slowdown-stop",
@@ -2657,6 +2659,9 @@ export function parseCliConfig(argv: readonly string[]): CliConfig {
   if (resumeLast && resumeRunRaw !== undefined) {
     throw new Error("--resume and --resume-run <id> are mutually exclusive");
   }
+  if (values["kill-ledger"] === true && values["no-kill-ledger"] === true) {
+    throw new Error("--kill-ledger and --no-kill-ledger are mutually exclusive");
+  }
   const resumeRunId = resumeRunRaw === undefined ? undefined : Number(resumeRunRaw);
   if (resumeRunId !== undefined && (!Number.isInteger(resumeRunId) || resumeRunId < 1)) {
     throw new Error("--resume-run must be a positive integer run id");
@@ -2937,7 +2942,8 @@ export function parseCliConfig(argv: readonly string[]): CliConfig {
     ...(values["retry-stranded"] === true ? { retryStranded: true } : {}),
     ...(values["accept-baseline-drift"] === true ? { acceptBaselineDrift: true } : {}),
     ...(values["stop-hung-sessions"] === true ? { stopHungSessions: true } : {}),
-    ...(values["no-kill-ledger"] === true ? { killLedger: false as const } : {}),
+    ...(values["kill-ledger"] === true ? { killLedger: true } : {}),
+    ...(values["no-kill-ledger"] === true ? { killLedger: false } : {}),
     ...(values["experimental-client-mode"] === true
       ? { experimentalClientMode: true as const }
       : {}),
@@ -5691,7 +5697,7 @@ export async function runFromCliWithAccept(
               ...(parsed.confirm !== undefined && confirmInput !== undefined
                 ? { confirm: confirmSessionOf(parsed.confirm, confirmInput) }
                 : {}),
-              ...(parsed.killLedger === false ? { killLedger: false as const } : {}),
+              ...(parsed.killLedger !== undefined ? { killLedger: parsed.killLedger } : {}),
               ...(parsed.tierSlowdownStop === true ? { tierSlowdownStop: true as const } : {}),
               ...(parsed.retryStranded === true ? { retryStranded: true } : {}),
               ...(parsed.acceptBaselineDrift === true ? { acceptBaselineDrift: true } : {}),

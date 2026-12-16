@@ -2226,15 +2226,14 @@ export interface SessionConfig {
    */
   readonly stopHungSessions?: boolean;
   /**
-   * PR-472 (R197, R1174), `--no-kill-ledger`, OPT-IN, bcdev only. `false` turns the kill ledger's
-   * test order off for the run: every mutant's covering tests go in the no-ledger order, so R1174's
-   * re-walk is never asked for. Verdicts may differ from the default in either direction: the flag
-   * uses one fixed order (narrowest first, then name), the same for every mutant and free of earlier
-   * kills; the default reorders by earlier kills. `killingTest` and the cost also move. Such a run neither lends to nor
-   * borrows from a default run (history, resume). Absent: today's ledger order. Any other backend
-   * refuses it by name.
+   * R1412, bcdev only. Absent or `false` (`--no-kill-ledger`): the FIXED order. Every mutant's covering tests
+   * go narrowest first, then by name, whatever was killed before. `true` (`--kill-ledger`): the kill ledger
+   * (R197), which puts a procedure's earlier killers first, with R1174's re-walk. The ledger can swap two tests
+   * of one codeunit, and state the first leaves can then hide a kill. A verdict can differ between the two orders in either
+   * direction, so they never lend to each other (history, resume). Neither is the codeunit's declared order,
+   * which CI runs (R1235). Any other backend refuses both values by name; al-runner-v3 always keeps the ledger.
    */
-  readonly killLedger?: false;
+  readonly killLedger?: boolean;
   /**
    * PR-466 (R1228, r5), `--tier-slowdown-stop`, OPT-IN, bcdev only. `true`: a tier-slowdown trigger STOPS the session
    * (a spent budget, the window dropped, resumable). Absent: the monitor only SHADOWS (an event and a report field,
@@ -5972,7 +5971,7 @@ function resolveResume(
     readonly otherRunnerBuild: string;
     readonly on: boolean;
   },
-  /** PR-472: the digest with `--no-kill-ledger` the other way, and this session's state of it; set only on bcdev. */
+  /** PR-472: the digest of the other test order (kill ledger or fixed), and this session's; set only on bcdev. */
   ledgerFlag?: { readonly otherFingerprint: string; readonly killLedgerOff: boolean },
   /** PR-466: the digest with `--tier-slowdown-stop` the other way, and this session's state of it; set only on bcdev. */
   slowdownFlag?: { readonly otherFingerprint: string; readonly stopOn: boolean },
@@ -6029,6 +6028,9 @@ function resolveResume(
           ledgerFlag !== undefined &&
           (row.runnerBuild === NO_KILL_LEDGER_BUILD_TAG) !== ledgerFlag.killLedgerOff
         ) {
+          // R1412: the site's own checks first. Every default run before R1412 is of the other order, and where another reason
+          // refuses the run too (its identity scheme, its symbols), "Pass --kill-ledger" would only lead to that refusal.
+          siteChecks();
           throw new KillLedgerResumeError(killLedgerResumeMessage(flag, ledgerFlag.killLedgerOff));
         }
         throw new Error(
@@ -6095,7 +6097,7 @@ function resolveResume(
             carryWalkResumeMessage(`--resume found run ${other}`, carryFlag.carryWalk),
           );
       }
-      // PR-472: likewise for an unfinished run recorded with `--no-kill-ledger` the other way.
+      // PR-472: likewise for an unfinished run recorded in the other test order.
       if (ledgerFlag !== undefined) {
         const other = cfg.store.findResumableRun({
           projectPath: cfg.projectDir,
@@ -6193,7 +6195,7 @@ function resolveResume(
         );
       }
       // R938: likewise for a v3 run recorded under another environment, or before it was recorded.
-      // PR-472: a bcdev `--no-kill-ledger` session also reaches this (its build is the "no-kill-ledger" tag, with no
+      // PR-472: a bcdev session in the fixed order also reaches this (its build is the "no-kill-ledger" tag, with no
       // environment tag), and finds nothing: the query skips a row whose build equals the session's.
       if (lendingSession?.runnerBuild !== undefined) {
         const otherEnv = cfg.store.unfinishedRunUnderOtherEnvironment({
@@ -6330,7 +6332,10 @@ function resolveResume(
       if (carryFlag !== undefined && row.configFingerprint === carryFlag.otherCarryFingerprint) {
         throw new CarryWalkError(carryWalkResumeMessage(`--resume-run ${id}`, carryFlag.carryWalk));
       }
-      if (ledgerFlag !== undefined && row.configFingerprint === ledgerFlag.otherFingerprint) {
+      // R1412: a run with no `carry_hidden` falls through to R442's refusal below: no flag makes it resumable.
+      const otherOrder =
+        ledgerFlag !== undefined && row.configFingerprint === ledgerFlag.otherFingerprint;
+      if (otherOrder && row.carryHidden !== null) {
         throw new KillLedgerResumeError(
           killLedgerResumeMessage(`--resume-run ${id}`, ledgerFlag.killLedgerOff),
         );
@@ -6346,7 +6351,7 @@ function resolveResume(
       ) {
         throw new Error(olderDefaultResumeMessage(`--resume-run ${id}`));
       }
-      if (row.configFingerprint !== configFingerprint) {
+      if (row.configFingerprint !== configFingerprint && !otherOrder) {
         throw new Error(
           `--resume-run ${id} was scoped differently from this session (--only/--tests-only/--exclude-test/--skip-known-survivors/selector ids/preprocessor symbols). Carrying its verdicts would report one scope's measurements as another's${
             row.configFingerprint === null
@@ -6409,18 +6414,16 @@ function resolveResume(
     message: `${
       restart !== undefined
         ? // PR-456: the restart wording. The numbers are CEILINGS: a survivor carries only when its batch's fresh baseline equals the prior run's.
-          `[lethal] --resume: reusing run ${priorRunId} across a server restart that lost the database (generation ${restart.priorGeneration} -> ${restart.generation}, database ${restart.priorDatabaseId} -> ${restart.databaseId}) — at most ${[...index.carryable.values()].filter((v) => v.verdict === "survived").length} survivor(s) may be carried, each only when its batch's fresh baseline equals the baseline run ${priorRunId} measured for the same instrumented source. ${[...index.carryable.values()].filter((v) => v.verdict === "killed" || v.verdict === "timeout-killed").length} prior kill(s) are NOT carried: they are re-run, and the prior killer is tried first (an ordering hint only; R197). Every batch is deployed and baselined fresh, and no baseline is reused (PR-456).`
+          `[lethal] --resume: reusing run ${priorRunId} across a server restart that lost the database (generation ${restart.priorGeneration} -> ${restart.generation}, database ${restart.priorDatabaseId} -> ${restart.databaseId}) — at most ${[...index.carryable.values()].filter((v) => v.verdict === "survived").length} survivor(s) may be carried, each only when its batch's fresh baseline equals the baseline run ${priorRunId} measured for the same instrumented source. ${[...index.carryable.values()].filter((v) => v.verdict === "killed" || v.verdict === "timeout-killed").length} prior kill(s) are NOT carried: they are re-run${ledgerFlag?.killLedgerOff === true ? " in the fixed test order" : ", and the prior killer is tried first (an ordering hint only; R197)"}. Every batch is deployed and baselined fresh, and no baseline is reused (PR-456).`
         : `[lethal] --resume: reusing run ${priorRunId} — ${index.carryable.size} mutant verdict(s) may be carried without re-executing.`
     }${
       // PR-456: in restart mode no kill is carried (the head above already says they are re-run and seeded).
-      // PR-472: with the ledger off, nothing seeds it.
-      restart === undefined && cfg.killLedger === false
-        ? " The kill ledger is off for this run (--no-kill-ledger): carried kills seed nothing, and every mutant's tests run in the no-ledger order (PR-472)."
-        : restart === undefined && seeds > 0
-          ? ` ${seeds} carried kill(s) may seed R197's kill ledger, so the remaining mutants' tests are ordered as in a fresh run (R1179).`
-          : ""
+      // R1412: in the fixed order (bcdev's default) there is no ledger to seed, so nothing is said of one.
+      restart === undefined && ledgerFlag?.killLedgerOff !== true && seeds > 0
+        ? ` ${seeds} carried kill(s) may seed R197's kill ledger, so the remaining mutants' tests are ordered as in a fresh run (R1179).`
+        : ""
     }${
-      restart === undefined && cfg.killLedger !== false && noSeed > 0
+      restart === undefined && ledgerFlag?.killLedgerOff !== true && noSeed > 0
         ? ` ${noSeed} carried kill(s) will not seed it: their killing test names no single covering test of this session (R1179).`
         : ""
     }${
@@ -6631,7 +6634,7 @@ interface BatchScope {
   /** PR-301: `--stop-hung-sessions` for this session, so an overrun's quarantine note can name it when
    *  off. Absent where the caller has no such setting (named mutants): unknown, and the note is silent. */
   readonly stopHungSessions?: boolean;
-  /** PR-472: `--no-kill-ledger` for this session; see `SessionConfig.killLedger`. */
+  /** The fixed test order for this session; see `SessionConfig.killLedger`. */
   readonly killLedgerOff?: boolean;
   /** PR-606: see `SessionConfig.bcReachPrune`. */
   readonly bcReachPrune?: BcReachPruneSettings;
@@ -7408,11 +7411,11 @@ function lostBatchNote(safety: SessionSafety): string {
  */
 export class NoMutableLinesError extends Error {}
 
-/** PR-472: `--no-kill-ledger` on a backend that is not bcdev. Extends `Error` directly. */
+/** PR-472: `--kill-ledger` or `--no-kill-ledger` on a backend that is not bcdev. Extends `Error` directly. */
 export class KillLedgerFlagBackendError extends Error {
-  constructor(backendKind: string) {
+  constructor(backendKind: string, killLedger: boolean) {
     super(
-      `kill-ledger-flag-backend: --no-kill-ledger is for the bcdev backend only (R1174's re-walk exists only there); this run's backend is ${backendKind}. Drop the flag.`,
+      `kill-ledger-flag-backend: ${killLedger ? "--kill-ledger" : "--no-kill-ledger"} is for the bcdev backend only (only there can the test order be chosen); this run's backend is ${backendKind}. Drop the flag.`,
     );
     this.name = "KillLedgerFlagBackendError";
   }
@@ -9422,9 +9425,11 @@ async function runSessionBody(
     cfg.mutantTimeoutMs ?? MIN_MUTANT_BUDGET_MS,
     cfg.baselineTimeoutMs ?? BASELINE_TIMEOUT_DEFAULT,
   );
-  // PR-472: refused by name before any run on a backend that never re-walks.
-  if (cfg.killLedger === false && !isBcdev(caps.kind))
-    throw new KillLedgerFlagBackendError(caps.kind);
+  // PR-472: refused by name before any run on a backend whose test order cannot be chosen.
+  if (cfg.killLedger !== undefined && !isBcdev(caps.kind))
+    throw new KillLedgerFlagBackendError(caps.kind, cfg.killLedger);
+  // R1412: bcdev's fixed test order, the default there. Part of the digest, of what lends, and of every walk.
+  const ledgerOffOn = isBcdev(caps.kind) && cfg.killLedger !== true;
   // PR-479: a bcdev-client run is never mixed with another backend's runs, and switches no method off. Each is
   // refused by name before any backend call.
   if (isBcdevClient(caps.kind)) {
@@ -10256,7 +10261,7 @@ async function runSessionBody(
     runnerBuild:
       v3Build !== undefined
         ? lendingRunnerBuild(cfg.backend, v3Build)
-        : cfg.killLedger === false // PR-472: bcdev only (refused elsewhere); a default run stays undefined
+        : ledgerOffOn // PR-472: the fixed order records the tag; a ledger run stays undefined
           ? NO_KILL_LEDGER_BUILD_TAG
           : undefined,
   };
@@ -10368,8 +10373,6 @@ async function runSessionBody(
   // PR-347: `refusedCutTail` (PR-297) is on unless `false`; the key is in the digest only when on. A backend with no such
   // getter (every other backend) has `undefined` here and never gets the key or the cross-flag search.
   const cutTailOn = cfg.backend.refusedCutTail === true;
-  // PR-472: `--no-kill-ledger` (bcdev only, checked above); in the digest only when on.
-  const ledgerOffOn = cfg.killLedger === false;
   // PR-466: `--tier-slowdown-stop` (bcdev only, checked above); in the digest only when on.
   const slowdownStopOn = cfg.tierSlowdownStop === true;
   const fingerprintWith = (
@@ -10468,7 +10471,7 @@ async function runSessionBody(
           on: cutTailOn,
         }
       : undefined,
-    // PR-472: bcdev only; the flag is refused elsewhere.
+    // PR-472: bcdev only; the flags are refused elsewhere.
     isBcdev(caps.kind)
       ? {
           otherFingerprint: fingerprintWith(reachPrune, carryWalk, cutTailOn, !ledgerOffOn),
@@ -11003,12 +11006,12 @@ async function runSessionBody(
     });
   }
   // PR-472: the warning code is the caveat `buildReport` raises from it.
-  if (cfg.killLedger === false) {
+  if (cfg.killLedger === true) {
     emit({
       type: "warning",
-      code: "kill-ledger-off" satisfies Caveat,
+      code: "kill-ledger-on" satisfies Caveat,
       message:
-        "--no-kill-ledger is on: covering tests run in the no-ledger order, so R1174's re-walk is not needed, but a kill can take more tests to reach. Verdicts may differ from the default in either direction: this run uses one fixed order (narrowest first, then name), the same for every mutant and free of earlier kills; the default reorders by earlier kills. killingTest and cost also move. History, --resume and snapshots are not shared with a default run (PR-472).",
+        "--kill-ledger is on: a procedure's earlier killers run first, so the order of a mutant's tests depends on earlier kills. That can put a test ahead of another test of its own codeunit whose leftover state it needs to fail, and the mutant is then reported as survived (R1412). Verdicts may differ from the default in either direction. History, --resume and snapshots are not shared with a default run.",
     });
   }
   emit({ type: "phase-left", phase: "generate", elapsedMs: generateMutationSetMs });
@@ -11483,7 +11486,8 @@ async function runSessionBody(
     const scope: BatchScope = {
       stopHungSessions: cfg.stopHungSessions === true,
       // PR-479: the ledger (R197) and R1174's re-walk are off on bcdev-client: every mutant runs every codeunit.
-      killLedgerOff: cfg.killLedger === false || isBcdevClient(caps.kind),
+      // R1412: off on bcdev too, unless `--kill-ledger` asks for it.
+      killLedgerOff: ledgerOffOn || isBcdevClient(caps.kind),
       ...(cfg.bcReachPrune !== undefined ? { bcReachPrune: cfg.bcReachPrune } : {}),
       ...(cfg.bcReachPrune?.mode === "on" ? { sourceFiles: sourceSnapshot } : {}),
       ...(reuseRun !== undefined ? { reuseMemo: new Map(), reuseRun } : {}), // PR-653 (M1: `off` is the run-level flag a mismatch sets)
@@ -13077,7 +13081,8 @@ async function runSessionBody(
                 // Its prior killer goes into R197's ledger FIRST, as an ordering hint only (D6). A
                 // seeded killer moves no verdict (R577 reproduces the kill live).
                 restartKillsRerun += 1;
-                if (d.seed !== undefined) {
+                // R1412: the fixed order has no ledger, so nothing is seeded or reported as tried first.
+                if (d.seed !== undefined && !ledgerOffOn) {
                   seedKill(killLedger, m, d.seed);
                   restartSeeded += 1;
                 }
@@ -14293,6 +14298,8 @@ async function runNamedMutantsBody(
       emit,
       outcomes,
       killLedger: newKillLedger(),
+      // R1412: verify has no flag; on bcdev its tests run in the same fixed order as a default run's.
+      killLedgerOff: isBcdev(caps.kind),
       testCosts: new Map(),
       sessionReuse: { warned: false },
       groupRuns,
@@ -15007,7 +15014,7 @@ function carryWalkResumeMessage(subject: string, nowOn: boolean): string {
   return `carry-walk-resume-refused: ${subject} was recorded with ${CARRY_WALK_ENV} ${nowOn ? "off" : "on, or before the knob existed"}, and this session has it ${nowOn ? "on" : "off"}. A survivor scored with the carry walk must never be carried into a run without it as an ordinary one (PR-340). Set the knob as that run had it, or drop the resume flag to run from scratch.`;
 }
 
-/** PR-472: a resume or lend across a change of `--no-kill-ledger`. Extends `Error` directly. */
+/** PR-472: a resume or lend across the two test orders (kill ledger, fixed). Extends `Error` directly. */
 export class KillLedgerResumeError extends Error {
   constructor(message: string) {
     super(message);
@@ -15016,7 +15023,7 @@ export class KillLedgerResumeError extends Error {
 }
 
 function killLedgerResumeMessage(subject: string, nowOff: boolean): string {
-  return `kill-ledger-resume-refused: ${subject} was recorded with --no-kill-ledger ${nowOff ? "off" : "on"}, and this session has it ${nowOff ? "on" : "off"}. A kill or survivor scored in one order must never be carried into a run with the other (PR-472). Pass the flag as that run had it, or drop the resume flag to run from scratch.`;
+  return `kill-ledger-resume-refused: ${subject} was recorded ${nowOff ? "with the kill ledger on (the default before R1412)" : "in the fixed test order (the default)"}, and this session has it ${nowOff ? "off" : "on (--kill-ledger)"}. A kill or survivor scored in one order must never be carried into a run with the other (PR-472). ${nowOff ? "Pass --kill-ledger" : "Drop --kill-ledger"} to continue that run, or drop the resume flag to run from scratch.`;
 }
 
 /** PR-466: a resume across a change of `--tier-slowdown-stop`. Extends `Error` directly. */

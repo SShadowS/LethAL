@@ -390,7 +390,8 @@ const EXPECTED_ON: ReadonlyArray<{
   // PR-209 (spec §0f): position 2 -> 1, recorded on bc2. The kill ledger (test-order.ts) now puts
   // SpinUntilReachesTheTarget first in SpinUntil after it killed line 141's new mutant; it is the only test that reaches
   // line 147, so the killer is the same.
-  { line: 147, operator: "lethal.return-value", verdict: "killed", killPosition: 1 },
+  // R1412, predicted, then confirmed on bc2, 2026-12-14: the fixed order puts it back at position 2.
+  { line: 147, operator: "lethal.return-value", verdict: "killed", killPosition: 2 },
 ];
 
 /** R206: the warm kills of the ON leg, all in the new arm: three warm fails and one warm timeout. */

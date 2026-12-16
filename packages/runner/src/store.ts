@@ -408,7 +408,7 @@ export interface RunRow {
   /** PR-456: `runs.resumed_across_restart`: the run carried a survivor across a restart that lost the
    *  database (or carried one that did), so a later resume of it keeps the caveat. `false` on an older row. */
   readonly resumedAcrossRestart: boolean;
-  /** R586: `runs.runner_build` (an al-runner-v3 run's build), `null` on every other run, except a bcdev `--no-kill-ledger` run: `NO_KILL_LEDGER_BUILD_TAG` (PR-472). */
+  /** R586: `runs.runner_build` (an al-runner-v3 run's build), `null` on every other run, except a bcdev run in the fixed test order, its default since R1412: `NO_KILL_LEDGER_BUILD_TAG`. A bcdev run with `--kill-ledger`, and every default one before R1412, has `null`. */
   readonly runnerBuild: string | null;
   /** R585: the sorted keys (`testKeyOf`) of the tests the run's baseline was given. `null` on a
    *  row recorded before the column: unknown, so it lends no history. */
@@ -429,13 +429,13 @@ export interface TestNarrowing {
 /** R896: the `runner_build` suffix of an `isolation: "auto"` run (always last). */
 export const ISOLATION_AUTO_BUILD_TAG = " isolation-auto";
 
-/** PR-472: the `runner_build` of a bcdev `--no-kill-ledger` run (a default bcdev run records NULL). */
+/** PR-472: the `runner_build` of a bcdev run in the fixed test order, the default since R1412. A run with the kill ledger records NULL. */
 export const NO_KILL_LEDGER_BUILD_TAG = "no-kill-ledger";
 
 /** PR-303 rule 4: the note on a mutant whose every covering codeunit was pruned. History never lends such a survivor. */
 export const PRUNED_NOTE = "pruned: no covering test reaches its site";
 
-/** R586: the session side of `runMayLend` step 1: its backend and, on v3, its build; on bcdev, `NO_KILL_LEDGER_BUILD_TAG` under `--no-kill-ledger` (PR-472), else `undefined`. */
+/** R586: the session side of `runMayLend` step 1: its backend and, on v3, its build; on bcdev, `NO_KILL_LEDGER_BUILD_TAG` in the fixed test order (PR-472), else `undefined`. */
 export interface LendingSession {
   readonly backend: string;
   readonly runnerBuild: string | undefined;
@@ -449,8 +449,8 @@ export interface LendingSession {
  * name, FIRST, against any session or none. (R654 also removed R592's arm: once no session can be
  * v2, its only remaining pair was a stored v2 run against a bcdev session, which the R654 refusal
  * names first.) With no session named, only a v2 or v3 run is refused. PR-472: when neither side
- * is v3, a session and a run must agree on `NO_KILL_LEDGER_BUILD_TAG` (a `--no-kill-ledger` run's
- * survivor may be a kill under the default order), refused either way. Remove-only.
+ * is v3, a session and a run must agree on `NO_KILL_LEDGER_BUILD_TAG` (a survivor in one test order
+ * may be a kill in the other), refused either way. Remove-only.
  * `undefined` = lends.
  */
 export function backendBuildRefusal(
@@ -472,14 +472,14 @@ export function backendBuildRefusal(
     ) {
       return `run ${run.id} ran on ${run.backend} and this session runs ${session.backend}; a ${BCDEV_CLIENT} verdict is lent only within ${BCDEV_CLIENT} (PR-479)`;
     }
-    // PR-472: a `--no-kill-ledger` run's survivor may be a kill under the default order, so the two
-    // modes never lend to each other, either way. A default run records no build (NULL), as before.
+    // PR-472: a survivor in one test order may be a kill in the other, so the two never lend to each
+    // other, either way. A run with the kill ledger records no build (NULL), as every default run before R1412 did.
     if (
       session !== undefined &&
       (run.runnerBuild === NO_KILL_LEDGER_BUILD_TAG) !==
         (session.runnerBuild === NO_KILL_LEDGER_BUILD_TAG)
     ) {
-      return `run ${run.id} ran ${run.runnerBuild === NO_KILL_LEDGER_BUILD_TAG ? "with" : "without"} --no-kill-ledger, and this session runs ${session.runnerBuild === NO_KILL_LEDGER_BUILD_TAG ? "with" : "without"} it; a verdict is lent only within one kill-ledger mode (PR-472)`;
+      return `run ${run.id} ran ${run.runnerBuild === NO_KILL_LEDGER_BUILD_TAG ? "without" : "with"} the kill ledger, and this session runs ${session.runnerBuild === NO_KILL_LEDGER_BUILD_TAG ? "without" : "with"} it; a verdict is lent only within one test order (PR-472)`;
     }
     return undefined;
   }
@@ -1186,7 +1186,7 @@ export class ResultsStore {
     /** R565: the run's dependency source digest. Absent or `null` writes NULL. `runSession` writes
      *  it after generation (`setDependencySourceSha256`); verify copies its source's here. */
     dependencySourceSha256?: string | null;
-    /** R586: the al-runner-v3 build (`runnerBuildOf`); absent writes NULL (every other backend); PR-472: a bcdev `--no-kill-ledger` run writes `NO_KILL_LEDGER_BUILD_TAG`. */
+    /** R586: the al-runner-v3 build (`runnerBuildOf`); absent writes NULL (every other backend); R1412: a bcdev run in the fixed test order (its default) writes `NO_KILL_LEDGER_BUILD_TAG`. */
     runnerBuild?: string;
     /** R585: the keys (`testKeyOf`) of the tests this run's baseline is given. Required, so no run
      *  is recorded without saying; `null` writes NULL ("unknown", which lends no history): only a

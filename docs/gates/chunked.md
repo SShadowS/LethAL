@@ -11,6 +11,10 @@ kills reach ordered position 5. The control leg has no limit. The chunked leg ru
 [servers.md](servers.md)). On 2026-10-21 it passed on `bc2`, both legs equal to the figures below
 (R-583).
 
+**Both legs run with the kill ledger on** (`killLedger: true`, R1412), not in bcdev's default order. The gate exists for two kills that sit at place 4 of the
+order but at place 2 of their call, so that a replay must use the call's tests and not the order's. Only the ledger's order gives that. In the default
+order both kills head their call, and the gate would pass without testing anything new.
+
 ## Frozen figures
 
 ```json gate-figures
