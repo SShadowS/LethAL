@@ -289,11 +289,13 @@ export type LendCode = keyof typeof LEND_MUTANTS;
  * PR-671 step 5 `itest:bcdev-prune`: the hand pre-commitment's figures
  * (docs/superpowers/specs/2026-12-06-pr671-step5-bcdev-prune-precommit.md §3 and §6, committed before any run). The
  * per-mutant table is `PRUNE_TABLE` (prune-fixture.ts); tests/pr671-prune-fixture.test.ts pins it to these counts.
+ * R1412 (docs/superpowers/specs/2026-12-14-r1412-fixed-order-precommit.md, committed before any run): in the fixed order M0100
+ * to M0103 are killed by P2Read at position 2 (63 / 52 before), and M0106 and M0107 move from position 1 to 2.
  */
 export const PRUNE_FIGURES = {
   mutants: 115,
-  killed: 63,
-  survived: 52,
+  killed: 67,
+  survived: 48,
   decisions: { e0: 27, suffixC: 8, ineligible: 2 },
   /** Condition 1: the hand build of `sandbox-prune-tests` (alc 18.1.43.24897), `appContentIdentity`. */
   testAppIdentity: "package:c2:23954e953b4f71276504fc29f09e3c7986be44ad4deea0424eaee3378a2a90cc",
@@ -306,17 +308,17 @@ export const PRUNE_FIGURES = {
   },
   acting: ["src/PruneLogic.al", "src/PruneStamp.al"],
   neverActed: ["src/PruneCarry.al", "src/PruneState.al"],
-  /** Criterion 2: REF kills whose ON decision is SUFFIX-C with a dropped tail (SC's mutant). */
-  criterion2: ["M0099"],
+  /** Criterion 2: REF kills whose ON decision is SUFFIX-C with a dropped tail (SC's mutant, and R1412's four). */
+  criterion2: ["M0099", "M0100", "M0101", "M0102", "M0103"],
   legs: {
-    on: { auditN: 10, stopped: 31, walkAudits: ["M0020", "M0039", "M0056"], batchEnd: ["M0098"] },
+    on: { auditN: 10, stopped: 27, walkAudits: ["M0020", "M0039", "M0056"], batchEnd: ["M0098"] },
     onAudit: {
       auditN: 5,
-      stopped: 29,
+      stopped: 25,
       walkAudits: ["M0020", "M0039", "M0056", "M0104", "M0105"],
       batchEnd: [] as string[],
     },
-    onMin: { auditN: 100, stopped: 34, walkAudits: [] as string[], batchEnd: ["M0015", "M0098"] },
+    onMin: { auditN: 100, stopped: 30, walkAudits: [] as string[], batchEnd: ["M0015", "M0098"] },
   },
 } as const;
 
