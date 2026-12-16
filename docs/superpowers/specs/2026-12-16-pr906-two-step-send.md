@@ -148,6 +148,10 @@ Measured on a fake runner by lethal-bugs, 750 random sessions a mode, 47,250 mut
 
 **Scope A, the gain:** six files of the project, named in `/coord/handoff/PR-906/scope-chosen.out`. 1,623 mutants, 969 of them split. They hold late kills, walks that the kill counts start elsewhere, and errors.
 
+**Scope A runs on 5 lanes in all four arms** (the orchestrator's ruling, 2026-12-16, before any arm ran; the text said 6). A run declares 22 GiB of memory. Six lanes at the 3.3 GiB each that the full run measured, and LethAL's own 4 GiB, are 23.8 GiB, so one lane could be held back in one arm and not in another. Five lanes are 20.5 GiB.
+
+**An arm that does not get all its lanes is void,** in both scopes: no PASS and no BLOCK. The judge refuses it, also when a lane was only held back for memory for a time. It is stopped when that shows, its folder is kept, and it is repeated only after the orchestrator's word.
+
 | | Expected |
 |---|---|
 | Test entries today (echoes, kill pairs, lone tail tests and re-sends not counted) | 16,695 |
@@ -157,7 +161,7 @@ Measured on a fake runner by lethal-bugs, 750 random sessions a mode, 47,250 mut
 | Live share of what is left out | 2.8 to 4.0 %, limit 5 % |
 
 - **The range is wide because stored walks stop at the killer.** The sharp bar is the run's own: what the arms with `2` leave out must be within 2 % of what the `count` arms say they would have left out.
-- **That 2 % is compared only over mutants that no arm marked as "whole at the start".** At 6 lanes and packs of up to 256 entries these can hold up to 1,536 entries, 9 % of this scope, and a correct build could then fail the bar. `count` marks them by the same rule.
+- **That 2 % is compared only over mutants that no arm marked as "whole at the start".** At 5 lanes and packs of up to 256 entries these can hold up to 1,280 entries, 8 % of this scope, and a correct build could then fail the bar. `count` marks them by the same rule. More than 1,280 in one arm is a missed bar.
 - `count` is an upper count, so the arms with `2` should be at or below it. Every step-1 kill that was not confirmed is named per mutant.
 - Saved entries count prefetch AND live, so that moved work does not read as saved work. Kill-pair entries and requests are reported beside them.
 
@@ -170,7 +174,7 @@ Measured on a fake runner by lethal-bugs, 750 random sessions a mode, 47,250 mut
 
 **What may be judged at all** (ruling of the same day). An arm is refused if it was stopped early, quarantined, resumed or overlapped a suspend, if it lacks its step records or a field that the judge compares, or if its step records do not match its report and its end line. The arms are refused if two of them are the same run, or if they differ in the sources, the test sources, the settings, the tests that passed the baseline or the al-runner build. Another scope is a BLOCK: 1,623 and 241 count the mutants with a covering test (a report of the same files lists 2,073 and 332), and scope B must have 630 test entries. So are errors above 5 % of those mutants. The judge is a script, reviewed by lethal-bugs before the first arm.
 
-**Wall time of scope A is reported and not judged,** and only after a PASS: two equal full runs have differed by 21 %.
+**The times of scope A are reported and not judged,** and only after a PASS: lane seconds, and the wall time at 5 lanes, which is always called that. Two equal full runs have differed by 21 % in wall time.
 
 **What this A/B cannot show, however green.** In the split mutants of the full run there is no hang, no terminal error, no kill that failed its check and no carry-walk kill. Those rest on the tests and on the gate session.
 
