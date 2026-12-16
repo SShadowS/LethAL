@@ -376,6 +376,24 @@ describe("R1453: a test behind a hang (test 5)", () => {
       );
       expect(partsOf(off, M, "alone").length).toBeGreaterThan(0); // or the case does not reach the record
     });
+  test("the hang is remembered over step 2: after a failed check has dropped the rows, A1 goes alone", async () => {
+    // B is read first and its kill does not repeat, which drops M's stored rows; a whole live A would hang at A2 again.
+    const { on } = await both(
+      led(
+        "B",
+        two((l, run) =>
+          l === "A"
+            ? [pass("A1"), hang("A2")]
+            : l === "B"
+              ? [run <= 2 ? fail("B1") : pass("B1")] // run 1 is in the request that A2's hang cut off
+              : undefined,
+        ),
+      ),
+      { end: "sent", rows: ["1 killed B1", "2 timeout-killed A2"] },
+      { cus: [{ ...CU_A, tests: ["A1", "A2"] }, CU_B, CU_C, CU_D] },
+    );
+    expect(partsOf(on, M, "alone").length).toBeGreaterThan(0);
+  });
 });
 
 describe("R1453: what reads a mutant's whole list (tests 6 and 14)", () => {
