@@ -140,7 +140,18 @@ const EXTENSION_OBJECT = /\b[a-z]*extension\b/i;
 export interface OtherFile {
   readonly size: number;
   readonly mtimeMs: number;
+  /** R1446: only a lane's own reference compares these two (`otherFilesDrift`'s `own`); no stored key holds them. */
+  readonly ctimeMs: number;
+  readonly ino: number;
   readonly sha256: string;
+}
+
+/** R1446: how many of these files this thread hashed, for the tests: "nothing was hashed again" without a clock. */
+let othersHashed = 0;
+export const otherFilesHashed = (): number => othersHashed;
+function hashOther(path: string): string {
+  othersHashed += 1;
+  return hashPackage(new Uint8Array(readFileSync(path)));
 }
 
 /**
@@ -169,8 +180,26 @@ export function otherFileOf(path: string, withSha: boolean): OtherFile {
   return {
     size: s.size,
     mtimeMs: s.mtimeMs,
-    sha256: withSha ? hashPackage(new Uint8Array(readFileSync(path))) : "",
+    ctimeMs: s.ctimeMs,
+    ino: s.ino,
+    sha256: withSha ? hashOther(path) : "",
   };
+}
+
+/**
+ * R1446: the first path where `copy`, a list WITH hashes, differs from `was` in its names, a size or a hash. Times decide
+ * nothing here: a copy's time can equal the proof's by chance, and its bytes would then never be looked at.
+ */
+export function otherFilesDiffer(
+  copy: ReadonlyMap<string, OtherFile>,
+  was: ReadonlyMap<string, OtherFile>,
+): string | undefined {
+  for (const rel of copy.keys()) if (!was.has(rel)) return rel;
+  for (const [rel, w] of was) {
+    const c = copy.get(rel);
+    if (c === undefined || c.size !== w.size || c.sha256 !== w.sha256) return rel;
+  }
+  return undefined;
 }
 
 /**
@@ -179,19 +208,23 @@ export function otherFileOf(path: string, withSha: boolean): OtherFile {
  * one that moved is re-hashed (the rule `<deps>` already uses).
  * ponytail: a rewrite with the same size inside the same mtime tick is missed; hash every file if a
  * measured case needs it.
+ * R1446: with `own` (`was` was taken from this very folder), a file whose change time or inode moved is hashed too. So a
+ * rewrite that puts the old mtime back is seen, and so are two folders that changed names (that moves no file's times).
  */
 export async function otherFilesDrift(
   dir: string,
   listing: Promise<ReadonlyMap<string, OtherFile>>,
   was: ReadonlyMap<string, OtherFile>,
+  own = false,
 ): Promise<string | undefined> {
   const now = await listing;
   for (const rel of now.keys()) if (!was.has(rel)) return rel;
   for (const [rel, w] of was) {
     const n = now.get(rel);
     if (n === undefined) return rel;
-    if (n.size === w.size && n.mtimeMs === w.mtimeMs) continue;
-    if (hashPackage(new Uint8Array(readFileSync(resolve(dir, rel)))) !== w.sha256) return rel;
+    const sameFile = !own || (n.ctimeMs === w.ctimeMs && n.ino === w.ino);
+    if (n.size === w.size && n.mtimeMs === w.mtimeMs && sameFile) continue;
+    if (hashOther(resolve(dir, rel)) !== w.sha256) return rel;
   }
   return undefined;
 }
