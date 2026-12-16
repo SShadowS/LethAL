@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**69 of 1412 records have work left (`tracked: PR-NNN` names the coord task).**
+**68 of 1413 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -462,10 +462,11 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1430** · al-runner v3: on a request with echoes, a mutant's later entries rest on the one echo at their group's head; the `resourcesHash` al-runner sends for every entry is not read · [R1430.md](docs/roadmap/R1430.md) · done (18d9cb95a)
 - **R1431** · al-runner v3: a false `survived`: code that runs before a test codeunit's first test (its own OnRun, or login code) has its coverage under the first test only, so a later test that would kill the mutant is never asked · [R1431.md](docs/roadmap/R1431.md) · done (8aca9d07e)
 - **R1433** · al-runner v3: one test that times out at baseline stops a whole serve run at the warm-up, after the baseline is paid for, and neither message names a way out · [R1433.md](docs/roadmap/R1433.md) · done (612992031)
-- **R1435** · al-runner v3: in a run of several batches, a changed package folder between two batches and a replaced al-runner binary at any time are not seen, so the later verdicts come from other inputs and nothing says so · [R1435.md](docs/roadmap/R1435.md) · tracked: PR-898
+- **R1435** · al-runner v3: in a run of several batches, a changed package folder between two batches and a replaced al-runner binary at any time are not seen, so the later verdicts come from other inputs and nothing says so · [R1435.md](docs/roadmap/R1435.md) · done (d2ee7333e)
 - **R1438** · A test project that is itself a link: LethAL's rewrite of app.json paths is written into the user's own app.json · [R1438.md](docs/roadmap/R1438.md) · done (03f1f3e24)
 - **R1444** · BC on Linux answers IsSaaSInfrastructure = Yes, so an app that asks it takes its cloud path: 47 DO tests that pass on al-runner fail on BC under LethAL for that reason alone (shown by one pass with the answer changed) · [R1444.md](docs/roadmap/R1444.md) · closed 2026-12-15 — cause shown, nothing to fix in LethAL or al-runner; reopen if the image changes its…
 - **R1450** · The slowdown monitor compares a run with its own baseline, so it misses a BC server that was slow from the start or became 3 times slower: no stop, and replay evidence could be stored as 'not slowed' · [R1450.md](docs/roadmap/R1450.md) · tracked: PR-903
+- **R1449** · A report layout, resource folder or logo outside the project's own folder is not in LethAL's copy: the app under test is then silently built with a layout that alc makes, and a copied test project stops · [R1449.md](docs/roadmap/R1449.md) · closed 2026-12-15 — 0 of 917 projects here name such a path; reopen at the first project that does, and build…
 
 ## Product gaps a real project hits
 

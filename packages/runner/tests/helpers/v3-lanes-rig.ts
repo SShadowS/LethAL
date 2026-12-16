@@ -3,7 +3,7 @@
 // fake one-shot v3, a fake alc), cut down to what the lane tests read. No coverage, no windows.
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { initParser } from "@lethal/engine";
 import type { ServerProcessHandle, ServerSpawnFn } from "../../src/al-runner-server";
 import { AlRunnerV3Backend, type V3LaneView } from "../../src/al-runner-v3-backend";
@@ -366,9 +366,10 @@ function fakeOneShot(rows: RowsFn) {
   return { spawn, calls, envs };
 }
 
-function fakeAlc(): ArtifactIo {
+function fakeAlc(onSpawn?: () => Promise<void>): ArtifactIo {
   return {
     spawn: async (argv) => {
+      await onSpawn?.();
       const out = (argv.find((a) => a.startsWith("/out:")) ?? "").slice(5);
       await writeFile(out, "app");
       return { exitCode: 0, stdout: "", stderr: "" };
@@ -415,6 +416,10 @@ export async function lanesRig(
     targetAl?: string;
     mutants?: readonly string[];
     afterLaneCopy?: (dir: string) => Promise<void>;
+    /** R1446: more files of the batch, by their path in it. */
+    batchFiles?: Readonly<Record<string, string>>;
+    /** R1446: runs at each alc call, so after the batch is staged in `active` and before its proof is taken. */
+    beforeProof?: (active: string) => Promise<void>;
     /** R778: turn the kill-pair batch ON (default off: these tests measure today's per-kill pair). */
     pairBatch?: boolean;
     /** PR-644: the backend's `testWindowMethods` option (checked like the env value). */
@@ -489,6 +494,10 @@ export async function lanesRig(
   await writeFile(join(batch, "MutationSelector.Codeunit.al"), "codeunit 79199 x { }");
   await writeFile(join(batch, "MutationRegister.Codeunit.al"), "codeunit 79198 r { }");
   await writeFile(join(batch, "Logic.Codeunit.al"), o.targetAl ?? TARGET_AL);
+  for (const [rel, text] of Object.entries(o.batchFiles ?? {})) {
+    await mkdir(dirname(join(batch, rel)), { recursive: true });
+    await writeFile(join(batch, rel), text);
+  }
   await writeFile(
     join(testDir, "app.json"),
     JSON.stringify({ id: "ff7935bb-9fe2-4f7a-adf3-aa7132a41fe7", name: "Tests" }),
@@ -556,7 +565,7 @@ export async function lanesRig(
       ...(o.measure !== undefined ? { measure: o.measure } : {}),
     },
     one.spawn,
-    fakeAlc(),
+    fakeAlc(async () => o.beforeProof?.(join(scratch, "active"))),
     serve.spawn,
   );
   const notices: string[] = [];

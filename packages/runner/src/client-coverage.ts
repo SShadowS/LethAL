@@ -3,6 +3,7 @@
  * Spec: docs/superpowers/specs/2026-11-28-pr479b-client-coverage.md (amendments 1 to 3).
  *
  * - `parseClientCoverageChunks`: turns the `GetCodeCoverage` downloads into per-test rows, or refuses by name.
+ *   It cannot prove a download whole: a cut between two rows, or inside a row's last field, is not seen, and the rows after it are lost (R1256).
  * - `targetRowsOnly`, `testMethodBodies`, `checkWitness`, `checkRunCoverageNotEmpty`: the join's guards.
  * - `assertNoOnRunCode`: the static OnRun refusal (amendment 2 item 8, 3 item 9).
  * - `assertNoUnmeasuredRoutes`: the static route refusal (amendment 3 item 3).
