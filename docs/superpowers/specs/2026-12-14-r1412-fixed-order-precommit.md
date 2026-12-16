@@ -49,3 +49,30 @@ leased Linux BC, same LethAL commit, same app build, no prune. The first L arm r
 - If the two L runs differ by more than 10%, the cost is not read.
 
 These limits are lane code's, set after the replay was known and before any of the four runs.
+
+## Amendment 1 (2026-12-16, approved by the orchestrator before the first new arm)
+
+Written after one L arm and the first 18 mutants of an F arm. No verdict of the two was compared for it.
+
+**Both are void.** The F arm's tests took 3.2 times the L arm's time, because the server's SQL had run out of memory (read on the host while it was slow: 1.2 GB, 281 compiles a second, 28 cached plans;
+an idle sister server: 0 a second, 830 plans). The slowdown began inside the L arm, after 67 flat minutes. So the L arm is void for the cost, and its verdicts are a side finding only. The test order is not the
+cause: one mutant ran the same 113 rows in the same order in both arms, in 49 and 259 s.
+
+**Four new arms, L F F L,** named L1b, F1b, F2b and L2b, with the same mutants, tests and LethAL code. The server is reset once, with 4 GB for SQL, and set up again.
+
+**The same start.** Before every arm: LethAL ended and `doctor` clean, the readable rows counted, the BC service restarted (not the container), `doctor` again, and the arm starts at most 10 minutes after the restart.
+Two differences stay. The first arm is published over the app's original build, the others over the modified build before them. And the tests leave a few committed rows for the next arm.
+
+**A check along the way.** The reference call is the last 16 covering tests of a mutant, always the same 16. In the 67 flat minutes it ran 68 times, at 1.156 to 1.249 s a test, median 1.178.
+- The first one of an arm must be at most 1.30 s a test.
+- **The arm is void when two in a row are over 1.35 s a test, or over 1.15 times the median of its own first five.** On the void L arm this fires after 74.6 minutes, on the void F arm at its first reference call.
+- Not seen: up to 7 minutes between two such calls, and an arm's last 4 minutes.
+- The medians of the four arms must lie within 5 % of each other. Otherwise the verdicts count and the cost is not read.
+
+**After every arm, before the next restart,** SQL's memory, compiles a second and what its connections hold are read on the host. An arm can be flat and still end close to the edge.
+Each arm's median temperature is named. If one arm differs clearly from its pair, that stands beside the cost.
+
+**Void** stays as above, but "between the same two restarts of the BC" becomes: no reset and no container restart from the setup to the end of the fourth arm, one service restart before each arm, none inside one.
+A void arm is not repeated without the orchestrator's word. If an arm goes over the limit, the arms are split between the two source files, which cuts no procedure; that needs an amendment of its own.
+
+**All rules for the verdicts and the cost stay as they are.**
