@@ -230,6 +230,8 @@ with `lethal clear-quarantine --config <path>`.
   accepted build). The 22-23 Oct restart needed this; R679's stop message now names the flag.
 - **A server with an out-of-use marker** needs `LETHAL_OUT_OF_USE_CLEARING=<server>` on that one setup command
   (R669).
+- **Before runs of several hours,** ask kraken for 4 GB for the server's SQL. Restart BC between long runs, and read SQL's connection memory
+  after it: an old connection can stay. Why: R1319. Gates of minutes do not need this.
 
 `scripts/bc-republish.ts` publishes named fixtures on their own. Every one of its modes works only
 under a coord lease in your own lane (`--lane <lane> --token-dir <dir>`, both required):
