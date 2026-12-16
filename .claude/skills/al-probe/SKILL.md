@@ -42,8 +42,14 @@ unpublish: `bcdev_app_uninstall` with `deleteData: true`, then `bcdev_app_unpubl
 fewer tables was accepted without force.
 
 **`deleteData` removes the app's data for good.** Use it only for our own probe and fixture apps, never for an app of a project or a
-vendor. An uninstall also uninstalls every app that depends on it. Not tried: an app with dependents. So for the Sandbox Prune
-pair on `bc1`, `bc-republish.ts --mint` stays the way (`docs/gates/servers.md`).
+vendor.
+
+- **With a dependent** (measured with two empty scratch apps, R1448): the uninstall takes every app that depends on it along. Unpublish
+  the dependent first, then the target; publish the target first, then the dependent. Not tried on the Sandbox Prune pair on `bc1`,
+  so there `bc-republish.ts --mint` stays the way (`docs/gates/servers.md`).
+- **On an app that is published but NOT installed, `deleteData` deletes nothing** (`alreadyUninstalled`). A refused upgrade leaves the
+  target like that. Unpublish that row, publish a version above every one that BC has seen, then uninstall that one with `deleteData`.
+  For a gate server's fixture apps, follow "Recovering from a refused upgrade" in `docs/gates/servers.md`.
 
 Without it:
 
