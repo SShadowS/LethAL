@@ -223,6 +223,7 @@ import {
   symbolInterfaceForKey,
   testAppCacheKey,
 } from "./al-runner-v3-testapp-cache";
+import { type V3PrefetchSteps, readPrefetchSteps } from "./al-runner-v3-two-steps";
 import {
   AlcCompileError,
   ArtifactCompiler,
@@ -1360,6 +1361,8 @@ export interface AlRunnerV3Config {
   readonly unitOrder?: V3UnitOrder;
   /** PR-592: the split queue's look-ahead in windows (Infinity: no bound). Internal. Unset: `LETHAL_V3_LOOKAHEAD`. */
   readonly lookAhead?: number;
+  /** R1453: the two-step send. Internal. Unset: `LETHAL_V3_PREFETCH_STEPS`. */
+  readonly prefetchSteps?: V3PrefetchSteps;
   /** PR-644: TEST-ONLY window cap a lane, in test methods (undefined: production). Internal. Unset: `LETHAL_V3_TEST_WINDOW_METHODS`. */
   readonly testWindowMethods?: number;
   /**
@@ -4213,6 +4216,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   private readonly unitOrderKnob: V3UnitOrder;
   /** PR-592: `LETHAL_V3_LOOKAHEAD` (option or env, read at construction). */
   private readonly lookAheadKnob: number;
+  /** R1453: `LETHAL_V3_PREFETCH_STEPS` (option or env, read at construction); undefined = off. */
+  private readonly prefetchStepsKnob: V3PrefetchSteps | undefined;
   private readonly testWindowMethodsKnob: number | undefined;
   /** PR-281: the manifest-first covered mutant of the batch (from `prepareBatch`); the session-first warm-up's mode comes from it. */
   private batchFirstPlan:
@@ -4624,6 +4629,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     this.packEntries = cfg.packEntries ?? readPackEntries(); // refuses a bad value here, at startup
     this.unitOrderKnob = cfg.unitOrder ?? readUnitOrder(); // refuses a bad value here, at startup
     this.lookAheadKnob = cfg.lookAhead ?? readLookAhead(); // refuses a bad value here, at startup
+    this.prefetchStepsKnob = cfg.prefetchSteps ?? readPrefetchSteps(); // refuses a bad value here, at startup
     // PR-644 Amendment 2: a config-set cap passes the env value's checks (range, the retired knob) at startup too.
     this.testWindowMethodsKnob =
       cfg.testWindowMethods !== undefined
@@ -13029,6 +13035,11 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   /** PR-592: the split queue's look-ahead in windows (Infinity: no bound). */
   lookAheadWindows(): number {
     return this.lookAheadKnob;
+  }
+
+  /** R1453: the two-step send (`2`), its count only (`count`), or undefined (off). */
+  prefetchSteps(): V3PrefetchSteps | undefined {
+    return this.prefetchStepsKnob;
   }
 
   /** PR-644: TEST-ONLY window cap a lane, in test methods; undefined keeps `WINDOW_METHOD_CAP`. */
