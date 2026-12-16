@@ -36,10 +36,9 @@ const keys = async (dir: string, own = NONE) =>
   [...(await listTestInputs(dir, own, false)).keys()].sort();
 
 // Red: ignore a file that no rule knows; or compare one under an exception.
-test("every file of the project is listed, an unknown one too; .al, app.json and the three exceptions are not", async () => {
+test("every file of the project is listed, an unknown one too; .al, app.json and the three excepted folders are not", async () => {
   const dir = await project({}, [
     "A.al",
-    "README.md",
     "Res/a.txt",
     ".alpackages/Sym.app",
     "odd.zzz",
@@ -47,7 +46,105 @@ test("every file of the project is listed, an unknown one too; .al, app.json and
     ".vscode/settings.json",
     "node_modules/x/index.js",
   ]);
-  expect(await keys(dir)).toEqual([".alpackages/Sym.app", "README.md", "Res/a.txt", "odd.zzz"]);
+  expect(await keys(dir)).toEqual([".alpackages/Sym.app", "Res/a.txt", "odd.zzz"]);
+});
+
+// Red: take any one name out; match a name in a subfolder, or in any letter case; keep the names out of the list under a
+// resource folder around the root, or with `""`; or leave a logo out.
+test("the names at the root that neither tool reads are left out, only there, only so spelled, and not when app.json makes them resources", async () => {
+  const names = [
+    ".editorconfig",
+    ".gitattributes",
+    ".gitignore",
+    "CHANGELOG.md",
+    "LICENSE",
+    "Me_My Tests_1.0.0.0.app",
+    "README.md",
+    "rad.json",
+  ];
+  const others = ["Me_My Tests_0.9.0.0.app", "Sub/README.md", "package.json", "readme.txt"];
+  const app = { publisher: "Me", name: "My Tests", version: "1.0.0.0" };
+  const listed = async (extra: object) =>
+    keys(await project({ ...app, ...extra }, [...names, ...others]));
+  expect(await listed({})).toEqual([...others].sort());
+  expect(await listed({ resourceFolders: ["Sub", "../shared"] })).toEqual([...others].sort());
+  expect(await listed({ logo: "./README.md" })).toEqual(["README.md", ...others].sort());
+  for (const folder of [".", "", "./", "../", "..\\Tests"])
+    expect([folder, await listed({ resourceFolders: [folder] })]).toEqual([
+      folder,
+      [...names, ...others].sort(),
+    ]);
+  expect(await keys(await project(app, ["license"]))).toEqual(["license"]);
+});
+
+// Compiled with alc on Linux (`/coord/handoff/PR-898/layout2.log`). Red: one feature for both endings.
+test("alc's .g.lcg file is left out with its own feature only", async () => {
+  const left = async (features: string[], platform: NodeJS.Platform, name = "My Tests") => {
+    const files = [
+      "Translations/My Tests.g.lcg",
+      "Translations/My Tests.g.xlf",
+      "Translations/Old.g.lcg",
+    ];
+    const dir = await project({ name, features }, files);
+    const got = await listTestInputs(dir, NONE, false, platform);
+    return files.filter((f) => !got.has(f));
+  };
+  for (const platform of ["linux", "win32"] as const) {
+    expect(await left(["LcgTranslationFile"], platform)).toEqual(["Translations/My Tests.g.lcg"]);
+    expect(await left(["TranslationFile"], platform)).toEqual(["Translations/My Tests.g.xlf"]);
+    expect(await left([], platform)).toEqual([]);
+  }
+  // A name that Windows cannot have: every file with that ending, and no other.
+  expect(await left(["LcgTranslationFile"], "win32", "A: B")).toEqual([
+    "Translations/My Tests.g.lcg",
+    "Translations/Old.g.lcg",
+  ]);
+});
+
+// Each name and each way to write the feature was compiled with alc on Linux (`/coord/handoff/PR-893/gxlf2.log`).
+// Red: except every *.g.xlf; or without the feature; or only with its usual letter case; or keep the `/` in the name; or meet
+// alc's file again through a resource folder around the project.
+test("only the translation file that alc itself writes is left out, and only with the feature TranslationFile", async () => {
+  const on = ["TranslationFile"];
+  const cases: [string, unknown, string, NodeJS.Platform, boolean][] = [
+    ["My Tests", on, "My Tests", "linux", true],
+    ["My Tests", ["NoImplicitWith", "translationfile"], "My Tests", "linux", true],
+    ["My Tests", [" TranslationFile "], "My Tests", "linux", false],
+    ["My Tests", ["GenerateCaptions"], "My Tests", "linux", false],
+    ["My Tests", undefined, "My Tests", "linux", false],
+    ["A/B", on, "AB", "linux", true],
+    ["A: B? *|<>", on, "A: B? *|<>", "linux", true],
+    ["A\\B", on, "A\\B", "linux", true],
+    ["My Tests", on, "Old Name", "linux", false],
+    ["My Tests", on, "my tests", "linux", false],
+    ["My Tests", on, "my tests", "win32", true],
+    ["My Tests", on, "Old Name", "win32", false],
+    ["A: B", on, "Old Name", "win32", true],
+    ["A: B", undefined, "Old Name", "win32", false],
+  ];
+  for (const [name, features, file, platform, leftOut] of cases) {
+    // Windows cannot hold the files of `A: B? *|<>` and `A\B`: a `:` writes a stream of the file `A`, a `\` makes a folder.
+    if (process.platform === "win32" && /[\\:*?"<>|]/.test(file)) continue;
+    const dir = await project({ name, features, resourceFolders: ["../"] }, [
+      `Translations/${file}.g.xlf`,
+      "Translations/da-DK.xlf",
+      "Translations/old/Deep.g.xlf",
+      "Root.g.xlf",
+    ]);
+    const got = [...(await listTestInputs(dir, NONE, false, platform)).keys()].sort();
+    expect([name, features, file, platform, got]).toEqual([
+      name,
+      features,
+      file,
+      platform,
+      [
+        "Root.g.xlf",
+        ...(leftOut ? [] : [`Translations/${file}.g.xlf`]),
+        "Translations/da-DK.xlf",
+        "Translations/old/Deep.g.xlf",
+      ].sort(),
+    ]);
+  }
 });
 
 // Red: list inside the project only; or leave an outside `.al` out (there it is a resource).

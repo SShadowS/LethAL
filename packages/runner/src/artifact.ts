@@ -351,13 +351,21 @@ export class ArtifactCompiler {
    * Compiles a project that is not a mutation artifact (C02-05's test app): the same alc argv as
    * `compile`, R101(c)'s /define included, but against the caller's package cache and with no
    * manifest. Output is content-addressed in this compiler's outputDir: `<sha256[0:16]>-<name>.app`.
+   * R1435: `keepReportLayouts`: alc must not create or rewrite report layouts in `projectDir`, which it does by default. A
+   * missing layout is then error AL1081.
    */
   async compileProject(input: {
     readonly projectDir: string;
     readonly packageCachePath: string;
     readonly name: string;
+    readonly keepReportLayouts?: boolean;
   }): Promise<{ readonly appPath: string; readonly sha256: string }> {
-    return this.alcToContentAddressed(input.projectDir, input.packageCachePath, input.name);
+    return this.alcToContentAddressed(
+      input.projectDir,
+      input.packageCachePath,
+      input.name,
+      input.keepReportLayouts === true ? ["/generatereportlayout-"] : [],
+    );
   }
 
   /** The alc spawn, read, hash and rename shared by `compile` and `compileProject`. */
@@ -365,6 +373,7 @@ export class ArtifactCompiler {
     projectDir: string,
     packageCachePath: string,
     name: string,
+    flags: readonly string[] = [],
   ): Promise<{ readonly appPath: string; readonly sha256: string }> {
     // R461: a scratch path this call alone owns, so the failure cleanup below can never delete a
     // concurrent same-name call's output or an earlier artifact whose file name is `${name}.app`.
@@ -384,6 +393,7 @@ export class ArtifactCompiler {
         ...(symbols.length > 0 ? [`/define:${symbols.join(",")}`] : []),
         // R900: omitted when empty, for the same reason.
         ...(probing.length > 0 ? [`/assemblyprobingpaths:${probing.join(",")}`] : []),
+        ...flags,
         `/out:${scratch}`,
       ]);
     } catch (err) {

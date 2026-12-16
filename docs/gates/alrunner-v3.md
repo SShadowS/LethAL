@@ -607,9 +607,13 @@ R332 and R849, equal per mutant to a pre-committed expected file. It was recorde
   (`SR_FIRST_FILES`, with its own sha256), so the setup runs in the codeunit's first test. Its 4 mutants are killed by `B_ValueIsRight` in the main pass, reproduced, with no
   `shapedRecheck` mark and with `coveredByStart` exactly `[Shaped Pair Tests.B_ValueIsRight, Shaped Pair Tests.C_RunsNothing]`. Its main pass takes its baseline
   through a daemon, as the CLI does, where SR's is one-shot. `judgeEmptyTestAnswers` reads that daemon's raw answers: `C_RunsNothing` is green and has no coverage entry, or the session would show nothing about R1434. The recheck has 0 targets and 0 baseline tests, and there is no `shaped-recheck-kills`
-  caveat. `judgeShapedFirst` fails the leg by name on any of it. The warning set is SR's. It has no baseline file: the judge pins every row,
+  caveat. `judgeMainPassKills` fails the leg by name on any of it. The warning set is SR's. It has no baseline file: the judge pins every row,
   and which four mutants they are (file, line, operator; amendment 4). SR is judged before this session starts, so a throw here cannot hide SR's failures.
   It is the gate's check that R1431's rule works in the real al-runner: without the rule the recheck makes the 4 kills, and the session fails.
+- **A third session, `SR-carry` (R1431, amendment 6):** the same target, with state that the first test leaves in a `SingleInstance` codeunit (`SR_CARRY_FILES`, with its own sha256). `A_FillsCache` runs the target's code and
+  checks nothing; `C_ValueIsRight` only reads the kept value. Its 4 mutants are killed by `C_ValueIsRight` in the main pass, reproduced, with `coveredByStart` exactly `[Shaped Carry Tests.B_Unrelated, Shaped Carry Tests.C_ValueIsRight]`.
+  No test codeunit has an Initialize guard, so the recheck does not start, and the report has no `shapedRecheck`: without R1431's rule all 4 survive. The baseline is one-shot, as SR's, and the warning set is SR's.
+  Same judge, another table (`SR_CARRY_TABLE`). No baseline file. Live on 2026-12-15 (edge-c45721d7d) as pre-committed, and with the rule off all 4 `survived`.
 
 ## `--workers N` (R766 step b)
 
