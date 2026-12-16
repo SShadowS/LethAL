@@ -23,8 +23,12 @@ const TARGET = {
 } as const;
 const COMMON = { platform: "28.0.0.0", runtime: "17.0", features: ["NoImplicitWith"] } as const;
 
-/** A test codeunit. The first test runs no code of the target: the mutants of a first test also meet the later ones (R1431). */
-const testCodeunit = (id: number, name: string, vars: string, body: string): string =>
+/**
+ * A test codeunit. Its first test runs no code of the target: the mutants of a first test also meet the later ones (R1431).
+ * `CallAll` covers every procedure that can go in two steps, and checks nothing. The walk takes the test that covers the fewest
+ * procedures first, then goes by name. So a killing test that must come late calls `CallAll` too.
+ */
+const testCodeunit = (id: number, name: string, body: string): string =>
   `// PR-906 (leg TS, R1453). Invented.
 codeunit ${id} "Steps ${name} Tests"
 {
@@ -33,7 +37,8 @@ codeunit ${id} "Steps ${name} Tests"
 
     var
         Logic: Codeunit "Steps Logic";
-${vars}
+        State: Codeunit "Steps State";
+
     [Test]
     procedure ${name}1_NoTargetCode()
     var
@@ -43,11 +48,9 @@ ${vars}
         if Sum <> 3 then
             Error('1 + 2 gave %1, not 3', Sum);
     end;
-
-    [Test]
-    procedure ${name}2_CallsAll()
+${body}
+    local procedure CallAll()
     begin
-        // Covers every procedure that can go in two steps, and checks nothing.
         Logic.KilledByA(2);
         Logic.KilledByD(2);
         Logic.KilledByNone(2);
@@ -55,9 +58,14 @@ ${vars}
         Logic.CThenA(5);
         Logic.KilledByTail(2);
     end;
-${body}}
+}
 `;
-const STATE = `        State: Codeunit "Steps State";
+const callsAll = (name: string): string => `
+    [Test]
+    procedure ${name}2_CallsAll()
+    begin
+        CallAll();
+    end;
 `;
 
 /** The app by path under the session's folder: the target project and its tests project. */
@@ -149,8 +157,7 @@ codeunit 76301 "Steps State"
   "tests/src/StepsATests.Codeunit.al": testCodeunit(
     76350,
     "A",
-    STATE,
-    `
+    `${callsAll("A")}
     [Test]
     procedure A3_Fillers()
     begin
@@ -195,14 +202,7 @@ codeunit 76301 "Steps State"
   "tests/src/StepsBTests.Codeunit.al": testCodeunit(
     76351,
     "B",
-    STATE,
-    `
-    [Test]
-    procedure B3_Ends()
-    begin
-        State.EndIt();
-    end;
-
+    `${callsAll("B")}
     [Test]
     procedure B4_RefusedFormat()
     var
@@ -223,8 +223,7 @@ codeunit 76301 "Steps State"
   "tests/src/StepsCTests.Codeunit.al": testCodeunit(
     76352,
     "C",
-    STATE,
-    `
+    `${callsAll("C")}
     [Test]
     procedure C3_ModeIsOff()
     begin
@@ -236,6 +235,7 @@ codeunit 76301 "Steps State"
     [Test]
     procedure C4_CThenA()
     begin
+        CallAll();
         if not Logic.CThenA(10) then
             Error('CThenA(10) must be true');
         if Logic.CThenA(5) then
@@ -246,11 +246,11 @@ codeunit 76301 "Steps State"
   "tests/src/StepsDTests.Codeunit.al": testCodeunit(
     76353,
     "D",
-    STATE,
-    `
+    `${callsAll("D")}
     [Test]
     procedure D3_KilledByD()
     begin
+        CallAll();
         if Logic.KilledByD(2) <> 8 then
             Error('KilledByD(2) must be 8');
     end;
@@ -258,12 +258,25 @@ codeunit 76301 "Steps State"
     [Test]
     procedure D4_FormatLength()
     begin
+        CallAll();
         if Logic.FormatLength(2) <> 0 then
             Error('FormatLength(2) must be 0');
     end;
 
     [Test]
     procedure D5_Ends()
+    begin
+        State.EndIt();
+    end;
+`,
+  ),
+  // Covers EndIt alone. Not in B: a carry walk runs whole codeunits, and B's refused test would fail it.
+  "tests/src/StepsETests.Codeunit.al": testCodeunit(
+    76354,
+    "E",
+    `
+    [Test]
+    procedure E2_Ends()
     begin
         State.EndIt();
     end;
@@ -292,7 +305,7 @@ const BODY = ["empty-block", "return-value"] as const;
 const SUM = [...BODY, "swap-additive", "delete-additive-right"] as const;
 const FLAG = ["empty-block", "remove-assignment", "flip-boolean-literal"] as const;
 
-/** The 31 mutants: 23 killed, 8 survive. 18 can go in two steps: step 2 is left out for 4 and sent for 14; 2 codeunits run live. */
+/** Step 1 is A and B, but for `EndIt`: D and E, whose tests are the narrowest. The 31 mutants: 23 killed, 8 survive. 18 can go in two steps: step 2 is left out for 4 and sent for 14; 2 codeunits run live. */
 export const TS_TABLE: readonly TsRow[] = [
   ...rows("FillOne", SUM, { killedBy: "A3_Fillers" }),
   ...rows("FillTwo", SUM, { killedBy: "A3_Fillers" }),
@@ -315,7 +328,7 @@ export const TS_TABLE: readonly TsRow[] = [
   // B5 runs alone, after B's refused test, so no prefetch holds its row.
   ...rows("KilledByTail", BODY, { killedBy: "B5_KilledByTail", step2: SENT }),
   ...rows("BeginIt", FLAG),
-  // Only the carry walk kills these: A leaves the flag set (step 1) and C reads it (step 2).
+  // Only the carry walk kills these: in one session A leaves the flag set and C reads it. Neither is in step 1.
   ...rows("EndIt", FLAG, { killedBy: "C3_ModeIsOff", step2: SENT }),
   ...rows("IsSet", ["empty-block"]),
   ...rows("IsSet", ["return-value"], { killedBy: "C3_ModeIsOff" }),

@@ -624,7 +624,9 @@ leg, after SR, and it is NOT in `V3_GATE_LEGS`. It has no baseline file: its tab
 
 - **What it proves:** with `LETHAL_V3_PREFETCH_STEPS=2` a mutant's first two test codeunits go first, and the rest is sent only if they gave no confirmed kill. The result must
   equal today's. A verdict alone proves nothing here, because a wrongly left-out codeunit is asked for live. So the leg also pins what was left out, sent and asked for live.
-- **No fixture:** the leg WRITES an invented app (`TS_FILES`, ids 76300-76399) into its scratch folder, as SR does. Four test codeunits, A to D in id order, so A and B are step 1.
+- **No fixture:** the leg WRITES an invented app (`TS_FILES`, ids 76300-76399) into its scratch folder, as SR does. Four test codeunits, A to D, cover each procedure that can go in two steps.
+  The walk takes the test that covers the fewest procedures first, then goes by name. So `C4_CThenA`, `D3_KilledByD` and `D4_FormatLength` also call all six procedures, and step 1 is A and B.
+  The exception is `EndIt`: A, C, D and a fifth codeunit, E, cover it, and step 1 is D and E. B does not cover it, because a carry walk runs whole codeunits, and B's refused test would fail the walk.
 - **Two sessions** on the same build, serve-entries, two workers, packs of at most 8 entries: `TS-off` (the switch unset) and `TS-2`. Only packed requests go in two steps, and one worker does not pack.
   No figure depends on whether the second lane starts in time: the first two procedures have one covering codeunit and are never split, so a prefetch has always come back before the first mutant that can be.
 - **The 31 mutants, 23 killed and 8 survived, equal in both sessions.** 18 can go in two steps: step 2 is left out for 4 and sent for 14, and 2 codeunits run live.

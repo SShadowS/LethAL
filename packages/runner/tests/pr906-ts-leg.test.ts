@@ -8,7 +8,10 @@ import {
   type TsSession,
   judgeTwoStepsLeg,
 } from "../itest/v3-two-steps-leg";
-import type { V3StepRecord } from "../src/al-runner-v3-two-steps";
+import { type V3StepRecord, stepOneOf } from "../src/al-runner-v3-two-steps";
+import type { TestMethodRef } from "../src/backend";
+import { testKeyOf } from "../src/selection";
+import { newKillLedger, orderCoveringTests } from "../src/test-order";
 
 const mutants: readonly TsMutant[] = TS_TABLE.map((t, i) => ({
   mutantCode: `M${i}`,
@@ -93,12 +96,48 @@ describe("PR-906: leg TS", () => {
     expect(judge({}, { records })).toHaveLength(18);
   });
 
+  // The real order on the coverage that the AL text gives: the narrowest test first, then the name.
+  test("step 1 of each procedure is the one the table was derived with", () => {
+    const calls = (body: string): string[] =>
+      [...body.matchAll(/(?:Logic|State)\.(\w+)\(/g)].flatMap((m) => m[1] ?? []);
+    const covers: { ref: TestMethodRef; procedures: Set<string> }[] = [];
+    for (const text of Object.values(TS_FILES)) {
+      const [, id, name] = /codeunit (\d+) "(Steps \w Tests)"/.exec(text) ?? [];
+      if (id === undefined || name === undefined) continue;
+      const all = calls(text.slice(text.indexOf("local procedure CallAll")));
+      for (const [, method = "", body = ""] of text.matchAll(
+        /\[Test\]\s+procedure (\w+)\(\)(.*?)\n {4}end;/gs,
+      ))
+        covers.push({
+          ref: { codeunitId: Number(id), codeunitName: name, method },
+          procedures: new Set([...calls(body), ...(/^\s*CallAll\(\);/m.test(body) ? all : [])]),
+        });
+    }
+    const breadth = new Map(covers.map((c) => [testKeyOf(c.ref), c.procedures.size]));
+    const stepOne = (procedure: string): string => {
+      const order = orderCoveringTests(
+        covers.filter((c) => c.procedures.has(procedure)).map((c) => c.ref),
+        { procedureName: procedure, codeunitId: 76300 } as never,
+        newKillLedger(),
+        breadth,
+      );
+      const first = stepOneOf(order, { oneShot: () => false, perTest: () => false });
+      return first === undefined ? "whole" : [...first].map((cu) => "ABCDE"[cu - 76350]).join("");
+    };
+    const want: Record<string, string> = { EndIt: "DE", KilledByTail: "BA" };
+    for (const { procedure, step2 } of TS_TABLE)
+      expect([procedure, stepOne(procedure)]).toEqual([
+        procedure,
+        step2 === undefined ? "whole" : (want[procedure] ?? "AB"),
+      ]);
+  });
+
   // The table was derived from these sources by hand, so an edit needs a new derivation.
   test("the sources are the ones the table was written for", () => {
     const h = createHash("sha256");
     for (const p of Object.keys(TS_FILES).sort()) h.update(`${p}\0${TS_FILES[p] ?? ""}\0`);
     expect(h.digest("hex")).toBe(
-      "fdc7450596f04c682da6228fc1fee5f1b0741adc73532214ac53c301aebc90de",
+      "993fb5079cf8fa94cb2513bdc8825641fb093dd656c1aa60d944ce4a5f1e4d07",
     );
   });
 });
