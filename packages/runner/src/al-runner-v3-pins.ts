@@ -1337,7 +1337,7 @@ export const baselineBatchingFor = (
 /** PR-256 (rule 7): the leg-C capability fact `alRunnerV3.stopGroups` needs (upstream #8564). */
 export const STOP_GROUPS_FACT = "stop-groups";
 
-/** PR-402 (R1182): the capability fact `alRunnerV3.loginReplay` needs. Measured by the update gate (step 2); no record carries it yet. */
+/** PR-402 (R1182): the capability fact `alRunnerV3.loginReplay` needs. Measured by the update gate (step 2); no record carries it yet. Before any gate writes it, read R1223 (a kill could rest on a replayed login alone) and R1226 (a mutant's login-time effect could be lost): neither is built, and this fact is the only lock. */
 export const LOGIN_REPLAY_FACT = "login-replay";
 
 /** PR-402: does this build's gate record read the `login-replay` fact `matches`? */
