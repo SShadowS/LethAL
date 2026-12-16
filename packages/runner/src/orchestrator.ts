@@ -20351,7 +20351,8 @@ async function runMutantsParallel(
                   : sum + mutantCost(refs, windowCostModel, totals).ms;
               }, 0)
             : 0,
-        // R1447: a test under half a millisecond measures 0 ms but still costs its run: blocks of such tests go by their size.
+        // R1447: a test can measure 0 ms (al-runner reports whole milliseconds, R934) but still costs its run: blocks of equal
+        // time go by their test methods.
         (u) =>
           tailOn && windowOf(u) === lastWindow
             ? windowMethodsTotal(u, args.perMutantTests, windowCostModel)

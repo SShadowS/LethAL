@@ -2609,14 +2609,15 @@ async function legWR(scratch: string, serve = false): Promise<SessionReport> {
  * R1447: the only place where the gate really reorders. WRE's session on 2 lanes, with packs, and with the TEST-ONLY window
  * cap at 680 test methods a lane, which gives two windows and about 13 blocks in the last one: `WRE-O1` in manifest order,
  * `WRE-O2` with `costliest-last-window`. Both must equal WRE's own report per mutant (verdict, killingTest, text). And O2 must
- * have asked for the last window's blocks in another order than O1, with the first window's order unchanged: else it
- * measured nothing. Own scratch each, so its own warning key.
+ * have asked for the last window's blocks largest first (another order than O1's), with the first window's order
+ * unchanged: else it measured nothing. Own scratch each, so its own warning key.
  * Packs of 64, not the usual 256: the whole leg sends about 206 entries, and at 256 lane 0 would take all of it in O1.
  */
 async function wreLastWindowOrder(scratch: string, unforced: SessionReport): Promise<void> {
   const oracle = join(scratch, "wre-unforced.report.json");
   await writeFile(oracle, `${JSON.stringify(unforced, null, 2)}\n`);
   const blocks: string[][] = [];
+  const mutantsOf = new Map<string, number>(); // each block's covered mutants, from O1
   let tailBlocks = 0;
   for (const [leg, unitOrder] of [
     ["WRE-O1", "manifest"],
@@ -2703,8 +2704,11 @@ async function wreLastWindowOrder(scratch: string, unforced: SessionReport): Pro
         `${m.codeunitName}|${m.procedureName || m.triggerName || ""}`,
       ]),
     );
-    blocks.push([...new Set(asked.map((id) => blockOf.get(id) ?? `unknown ${id}`))]);
+    const nameOf = (id: string): string => blockOf.get(id) ?? `unknown ${id}`;
+    blocks.push([...new Set(asked.map(nameOf))]);
     if (unitOrder === "manifest") {
+      for (const id of new Set(asked))
+        mutantsOf.set(nameOf(id), (mutantsOf.get(nameOf(id)) ?? 0) + 1);
       must(said.length === 0, `${leg}: manifest order named the new one: ${said.join(" | ")}`);
       continue;
     }
@@ -2731,10 +2735,18 @@ async function wreLastWindowOrder(scratch: string, unforced: SessionReport): Pro
     JSON.stringify(reordered.slice(0, head)) === JSON.stringify(manifest.slice(0, head)),
     "WRE-O2: the first window's order moved, pre-committed unchanged",
   );
+  // Every mutant here is covered by the one test codeunit, so a block's time and its test methods both go with its mutants:
+  // largest first, equal ones in manifest order (a stable sort).
+  const size = (b: string): number => mutantsOf.get(b) ?? 0;
+  const tail = manifest.slice(head);
+  const want = [...tail].sort((x, y) => size(y) - size(x));
   must(
-    JSON.stringify([...reordered].sort()) === JSON.stringify([...manifest].sort()) &&
-      JSON.stringify(reordered) !== JSON.stringify(manifest),
-    "WRE-O2: the last window's blocks, pre-committed the same ones in another order",
+    JSON.stringify(want) !== JSON.stringify(tail),
+    "WRE-O2: the last window's blocks already stand largest first in manifest order, so the leg measures nothing",
+  );
+  must(
+    JSON.stringify(reordered.slice(head)) === JSON.stringify(want),
+    `WRE-O2: the last window's blocks, pre-committed largest first, ties in manifest order: ${want.map((b) => `${b} (${size(b)})`).join(", ")}`,
   );
 }
 

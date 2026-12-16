@@ -66,6 +66,22 @@ describe("PR-281: orderUnitsCostliestFirst (pure)", () => {
     ]);
   });
 
+  test("R1447: the second value orders only units of equal cost; a higher cost goes first however small the unit", () => {
+    const ties = new Map([
+      ["a", 1],
+      ["b", 9],
+      ["c", 12],
+      ["d", 9],
+    ]);
+    const out = orderUnitsCostliestFirst(
+      [u("b", 0, 1), u("d", 0, 1), u("c", 0, 1), u("a", 0, 9)],
+      (x) => x.w,
+      (x) => x.c,
+      (x) => ties.get(x.id) ?? 0,
+    );
+    expect(out.map((x) => x.id)).toEqual(["a", "c", "b", "d"]);
+  });
+
   test("a unit's mutants keep their order, the input is not changed, and the result is a new array", () => {
     const input = [u("a", 0, 1), u("b", 0, 9)];
     const out = orderUnitsCostliestFirst(
