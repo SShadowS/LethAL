@@ -17,7 +17,9 @@ Five fresh sessions, each with its own scratch results store, in this order:
 
 - **REF**: `plan`, the planned layout with no replay and no drop. Equal to the hand table per mutant; this leg's rows
   are the frozen baseline.
-- **SEED**: `shadow` with the double replay, seeding a scratch evidence store and its per-file qualification.
+- **SEED**: `shadow` with the double replay, seeding a scratch evidence store and its per-file qualification. It stores
+  only with at least 50 kept tier-speed readings and at most 5% lost to the suspend log (PR-847; it gave 100 readings on
+  `bc1`). A `replay-evidence-not-stored` warning fails the gate and names the reason: read it before calling it a regression.
 - **ON** (audit share N = 10), **ON-AUDIT** (N = 5), **ON-MIN** (N = 100): `on`, each from its own copy of SEED's
   evidence store.
 
@@ -44,6 +46,8 @@ The hand build (2026-12-06, `lethal/pr-671` 6200cc370):
 
 The pair is in no symbol tar yet (R1364), so the server needs it published by hand, once, over the dev endpoint: the
 plain target first, then the tests app. A changed fixture needs a new build, a new pin and a new pre-commitment.
+On `bc1` the pair stays published; after an unpublish the target needs a fresh version ([servers.md](servers.md), "The Sandbox Prune pair").
+The gate checks the tests app's pin only. A new build of the target can miss its pin without any change in the source (R1364).
 
 ## A failed run, replayed (R1370)
 

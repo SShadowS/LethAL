@@ -181,6 +181,8 @@ describe("PR-476 test 5, the al-runner builder: its drift check fires when the t
 const OLD_FORM = (suffix = "") => `package:${"a".repeat(64)}${suffix}`;
 const SENTENCE = "the prior run's test-app identity is the pre-R1234 form (package:<hex>)";
 const BOTH = "or a package LethAL does not content-hash (signed or of unknown shape)";
+const REBUILT =
+  "its content changed (a source, entry, version or manifest field), or, on a BC server, the same source was built again from a folder that lists its files in another order";
 
 /** A first session that leaves an unfinished run; its identity is rewritten to `identity`, then a
  *  second session resumes it. The refusal's text, or `undefined` when it did not refuse. */
@@ -243,6 +245,26 @@ describe("PR-476 test 7: an old-form prior says so, naming both causes, on every
     expect(msg).toContain("A recompile that changes only the build timestamp no longer counts");
     expect(msg).not.toContain("a recompile alc did not reproduce byte for byte");
   });
+  test("R1445: the refusal names both causes of another identity, and the way back only where it works", async () => {
+    const wayBack =
+      "To resume it, publish the test app package it was measured on again. Drop the resume flag";
+    const c2 = `package:c2:${"b".repeat(64)}`;
+    const msg = await resumeRefusal(c2);
+    expect(msg).toContain(REBUILT);
+    expect(msg).not.toContain("means different content");
+    expect(msg).toContain(wayBack);
+    // Publishing the old package again would not make these resumable.
+    for (const id of [
+      OLD_FORM(),
+      `${c2}|pending`,
+      `${c2}|closed-world:revoked`,
+      `source:${"c".repeat(64)}`,
+    ]) {
+      const other = await resumeRefusal(id);
+      expect(other).toContain("Drop the resume flag");
+      expect(other).not.toContain("To resume it, publish");
+    }
+  });
   test("--skip-known-survivors: the history warning carries the sentence", async () => {
     const dirs = await project();
     const store = new ResultsStore(":memory:");
@@ -262,6 +284,7 @@ describe("PR-476 test 7: an old-form prior says so, naming both causes, on every
     expect(warnings).toHaveLength(1);
     expect(warnings[0]).toContain(SENTENCE);
     expect(warnings[0]).toContain(BOTH);
+    expect(warnings[0]).toContain(REBUILT);
     store.close();
   });
 });
