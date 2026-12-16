@@ -3381,6 +3381,8 @@ class PrefetchState {
    * on, since the last prefetch (this lane's) or layout (both clear it). `runOn` reads it.
    */
   timedOutMutants = new Map<string, Set<string>>();
+  /** R1453: per mutant whose step 2 was left out, its codeunits with the extra live tries each has left (`extraTry`). */
+  leftOut = new Map<string, Map<number, number>>();
   /**
    * R778: the kill pairs `batchKillPairs` sent after the prefetch, per `<artifactId>|<mutantId>`.
    * Single-use (deleted at the first lookup, match or not) and cleared by a deploy, this lane's prefetch,
@@ -3405,6 +3407,7 @@ class PrefetchState {
     this.pairStore.clear();
     this.prefetched = new Map();
     this.timedOutMutants = new Map();
+    this.leftOut = new Map();
   }
 
   /** A new layout (a deploy). */
@@ -13044,6 +13047,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     if (!this.entries) return;
     lane.prefetch.prefetched = new Map();
     lane.prefetch.timedOutMutants = new Map();
+    lane.prefetch.leftOut = new Map();
     this.registerPlans(plans, opts?.batchPlans);
     if (this.lanesBuilt) {
       if (lane.index === 0) await this.warmSessionFirst(lane, plans);
@@ -13280,7 +13284,16 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     );
     if (!askedRest) return;
     const sent = new Set(step2);
-    for (const p of split) note(p, sent.has(p) ? "sent" : "left-out");
+    for (const p of split) {
+      note(p, sent.has(p) ? "sent" : "left-out");
+      if (!sent.has(p))
+        lane.prefetch.leftOut.set(
+          p.mutantId,
+          new Map(
+            this.serveRefs(p.refs.filter((r) => !inFirst(p, r))).map((r) => [this.callId(r), 2]),
+          ),
+        );
+    }
   }
 
   /**
@@ -13665,20 +13678,51 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       if (call === undefined) {
         // Its echo was the unkept entry, so nothing of the group stands: this mutant's `error`
         // with the reason (build review r1 L2), never a verdict and never a batch stop.
+        const why = `${m}'s echo did not run, so nothing of its group is trusted (${out.cutWhy ?? "no reason"})`;
+        if (this.extraTry(lane, m, id, "echo", why)) return this.liveCall(lane, ref);
         return {
           verdict: refusalVerdict(
             ref,
-            `entries-echo-mismatch: ${m}'s echo did not run, so nothing of its group is trusted (${out.cutWhy ?? "no reason"}); never scored (R635 §6)`,
+            `entries-echo-mismatch: ${why}; never scored (R635 §6)`,
             monoNow() - started,
           ),
         };
       }
+      lane.prefetch.leftOut.get(m)?.delete(id); // answered: from here a failure counts, as after a prefetch
       this.noteBaselineRows(lane, id, call.rows, true);
       lane.rowsByCodeunit.set(id, call);
       return { call };
     } catch (err) {
+      if (
+        err instanceof AlRunnerServerRequestError &&
+        this.extraTry(lane, m, id, "request", `${err.kind}: ${err.message.slice(0, 300)}`)
+      )
+        return this.liveCall(lane, ref);
       return { verdict: this.liveFailure(lane, ref, err, monoNow() - started) };
     }
+  }
+
+  /**
+   * R1453, rule 3: whether a live request that failed for codeunit `id` of `m` is sent once more. Only where step 2 was left
+   * out: there the prefetch used to take the first failure. It sent a lost echo once more and a failed request not, so a lost
+   * echo costs one of the two tries and a failed request costs both. Never after a stop, the memory guard's included.
+   */
+  private extraTry(
+    lane: Lane,
+    m: string,
+    id: number,
+    failed: "echo" | "request",
+    why: string,
+  ): boolean {
+    const tries = lane.prefetch.leftOut.get(m);
+    const left = tries?.get(id) ?? 0;
+    if (tries === undefined || left === 0 || this.stopHandle?.spent() === true) return false;
+    tries.set(id, failed === "echo" ? left - 1 : 0);
+    this.notify(
+      "al-runner-v3-left-out-retry",
+      `[lethal] al-runner-v3-left-out-retry: a live request for Codeunit${id} under ${m} gave no usable answer (${why}); its step 2 was left out, so it is sent once more (R1453).`,
+    );
+    return true;
   }
 
   /**

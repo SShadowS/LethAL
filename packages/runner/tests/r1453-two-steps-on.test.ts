@@ -3,6 +3,7 @@
 // case also compares the requests. Codeunits A and B are step 1, C and D step 2. Two filler packs go first, one a lane, so
 // the case's pack is always taken after a pack has come back, and the number of split mutants does not depend on timing.
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { AlRunnerServer, AlRunnerServerRequestError } from "../src/al-runner-server";
 import { V3_NOT_RUN_SUFFIX, V3_STALE_BUFFER_TEXT } from "../src/al-runner-v3-backend";
 import type { SessionConfig } from "../src/orchestrator";
 import type { SessionReport } from "../src/report";
@@ -595,6 +596,196 @@ describe("R1453: another lane's prefetch runs between the steps (test 15)", () =
     expect(partsOf(rig, "P9#4", "live")).toEqual([]); // step 1's rows are still in hand after step 2
     expect(partsOf(rig, M, "live")).toEqual(["C"]);
   });
+});
+
+describe("R1453: a left-out codeunit gets the tries that its prefetch took today (test 10)", () => {
+  type Blow = "eof" | "deadline" | "echo";
+  // The kill count puts C first, so with two steps C goes live; then A kills. The first requests that hold M's C get `blows`.
+  const run = async (
+    blows: readonly Blow[],
+    prefetchSteps: 2 | undefined,
+    script: Script = led("C", failing("A")),
+    onBlow: (rig: SessionRig) => void = () => {},
+    more: More & { readonly afterCheckOf?: string } = {},
+  ) => {
+    // `afterCheckOf`: only live requests are hit, and only after a kill of that codeunit was checked.
+    const { extra, afterCheckOf, ...opts } = more;
+    const held: { rig?: SessionRig } = {};
+    const reqs = new Map<number, Req>();
+    const left = [...blows];
+    let echoLost = -1; // one blow a request
+    const holdsC = (text: string): boolean =>
+      held.rig !== undefined &&
+      text.includes(`"${idOf(held.rig, M)}"`) &&
+      text.includes(`Codeunit${CU_C.id}.`);
+    const blow = (kind: Blow, hit: boolean): boolean => {
+      const { rig } = held;
+      if (left[0] !== kind || !hit || rig === undefined) return false;
+      if (
+        afterCheckOf !== undefined &&
+        (rig.log.at(-1)?.kind !== "live" ||
+          !partsOf(rig, M, "pair", "pairs").includes(afterCheckOf))
+      )
+        return false;
+      left.shift();
+      onBlow(rig);
+      return true;
+    };
+    const runEntries = AlRunnerServer.prototype.runEntries;
+    const spy = spyOn(AlRunnerServer.prototype, "runEntries").mockImplementation(async function (
+      this: AlRunnerServer,
+      ...args
+    ) {
+      if (blow("deadline", holdsC(JSON.stringify(args[0]))))
+        throw new AlRunnerServerRequestError("deadline", "no summary line within 1 ms");
+      return runEntries.apply(this, args);
+    });
+    try {
+      const rig = await v3SessionRig(
+        optsOf(script, {
+          ...opts,
+          config: { ...opts.config, ...(prefetchSteps !== undefined ? { prefetchSteps } : {}) },
+          serve: {
+            hash: () => undefined, // no digest, so the echoes go out (PR-679)
+            hold: async (n, q) => {
+              reqs.set(n, q);
+            },
+            eofAt: (n, q) => n !== echoLost && blow("eof", holdsC(JSON.stringify(q))),
+            echo: (m, _daemon, n) => {
+              if (
+                held.rig?.names.get(m) !== M ||
+                !blow("echo", holdsC(JSON.stringify(reqs.get(n))))
+              )
+                return { method: "Echo", status: "fail", message: `LETHAL-ECHO:${m}:true` };
+              echoLost = n;
+              return refused("Echo");
+            },
+          },
+        }),
+      );
+      held.rig = rig;
+      const r = await rig.run(extra);
+      expect(left).toEqual([]); // every blow landed
+      return { rig, r, sent: reqs.size };
+    } finally {
+      spy.mockRestore();
+    }
+  };
+  const triesOfC = (rig: SessionRig): number =>
+    partsOf(rig, M, "prefetch", "live").filter((p) => p.includes("C")).length;
+  const KILLED = `${M} killed A1`;
+
+  for (const [blows, row, tries] of [
+    [["eof"], KILLED, 2],
+    [["eof", "eof"], KILLED, 3], // the third is the session's own retry
+    [["eof", "eof", "eof"], `${M} error`, 3],
+    [["deadline"], KILLED, 2],
+    [["deadline", "deadline"], `${M} error deadline-exceeded`, 2],
+    [["echo"], KILLED, 2],
+    [["echo", "echo"], KILLED, 3],
+    [["echo", "echo", "echo"], `${M} error runner-test-error`, 3],
+    [["echo", "eof"], KILLED, 3],
+    [["echo", "eof", "eof"], KILLED, 4],
+    [["eof", "echo"], `${M} error runner-test-error`, 2],
+  ] as const)
+    test(`${blows.join(", ")}: ${row}, with ${tries} tries, as today`, async () => {
+      const off = await run(blows, undefined);
+      const on = await run(blows, 2);
+      expect(recordOf(on.rig, M)).toBe("left-out");
+      expect(partsOf(on.rig, M, "prefetch")).toEqual(["AB"]);
+      expect(dead(off.r, off.rig)).toContain(row);
+      expect(dead(on.r, on.rig)).toEqual(dead(off.r, off.rig));
+      expect([triesOfC(off.rig), triesOfC(on.rig)]).toEqual([tries, tries]);
+      const said = on.rig.events.filter(
+        (e) => e.type === "warning" && e.code === "al-runner-v3-left-out-retry",
+      );
+      expect(said).toHaveLength(blows[0] === "echo" && blows.length > 1 ? 2 : 1);
+    });
+
+  test("the extra try hangs: one hang toward the cap of three, so after A's hang B still kills", async () => {
+    const script = led(
+      "C",
+      two((l) => (l === "A" || l === "C" ? [hang(`${l}1`)] : l === "B" ? [fail("B1")] : undefined)),
+    );
+    const off = await run(["eof"], undefined, script);
+    const on = await run(["eof"], 2, script);
+    expect(recordOf(on.rig, M)).toBe("left-out");
+    expect(partsOf(on.rig, M, "live")).toEqual(["C", "C"]);
+    expect(dead(off.r, off.rig)).toContain(`${M} killed B1`);
+    expect(dead(on.r, on.rig)).toEqual(dead(off.r, off.rig));
+  });
+
+  // Where today's prefetch had answered, the next failure counts: no extra try.
+  for (const [name, script, afterCheckOf, end, cus] of [
+    [
+      "A's kill does not repeat, so step 2 was sent, and then C goes live",
+      two((l, n) => (l === "A" ? [n === 2 ? pass("A1") : fail("A1")] : undefined)),
+      "A",
+      "sent",
+      ABCD,
+    ],
+    [
+      "C has answered, its kill does not repeat, and then C goes live for its second test",
+      (n: number, l: string, nth: number) =>
+        l === "C" && n <= 2
+          ? [n === 2 && nth === 2 ? pass("C1") : fail("C1"), pass("C2")]
+          : l === "A" && n === 2 && nth <= 2 // then A passes, or the walk would not come back to C
+            ? [fail("A1")]
+            : undefined,
+      "C",
+      "left-out",
+      [CU_A, CU_B, { ...CU_C, tests: ["C1", "C2"] }, CU_D],
+    ],
+  ] as const)
+    test(`${name}: a lost echo counts, as today`, async () => {
+      const off = await run(["echo"], undefined, script, undefined, { cus, afterCheckOf });
+      const on = await run(["echo"], 2, script, undefined, { cus, afterCheckOf });
+      expect(recordOf(on.rig, M)).toBe(end);
+      expect(dead(off.r, off.rig)).toContain(`${M} error runner-test-error`);
+      expect(dead(on.r, on.rig)).toEqual(dead(off.r, off.rig));
+    });
+
+  for (const by of ["a stop signal", "the memory guard"] as const)
+    test(`${by} has come when the first try fails: no extra try`, async () => {
+      const G = 2 ** 30;
+      let stop: (() => void) | undefined;
+      let full = false;
+      const { rig, r } = await run(
+        ["eof"],
+        2,
+        undefined,
+        (at) => {
+          if (by === "a stop signal") return stop?.();
+          full = true;
+          void (at.b as unknown as { memoryGate(): Promise<boolean> }).memoryGate(); // the guard fires
+        },
+        {
+          config: { memoryHeadroomGb: 4 },
+          seams: {
+            memoryWaitPolls: 0,
+            memoryReader: () => ({
+              usedBytes: full ? 63 * G : G,
+              maxBytes: 64 * G,
+              source: "rig/memory.max",
+            }),
+          },
+          extra: {
+            registerStopSignal: (s) => {
+              stop = s;
+              return () => {};
+            },
+          },
+        },
+      );
+      expect(recordOf(rig, M)).toBe("left-out");
+      // The second one is the session's own retry. As today, a signal refuses it before it is sent, and the memory guard
+      // lets the mutant in hand finish.
+      expect(partsOf(rig, M, "live")).toEqual(["C", "C"]);
+      const said = rig.events.flatMap((e) => (e.type === "warning" ? [e.code] : []));
+      expect(said).not.toContain("al-runner-v3-left-out-retry");
+      const row = dead(r, rig).filter((l) => l.startsWith(`${M} `));
+      expect(row).toEqual(by === "a stop signal" ? [] : [KILLED]);
+    });
 });
 
 describe("R1453: a stop between the steps (test 11)", () => {
