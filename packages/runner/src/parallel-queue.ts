@@ -124,17 +124,18 @@ export const LAST_WINDOW_PACK_ENTRIES = 32;
 
 /**
  * PR-281: the units, costliest first inside each window. A stable sort by window (ascending), then estimated
- * cost (descending), then original index. Windows stay non-decreasing (the look-ahead bound needs it); a unit's
+ * cost (descending), then `tieOf` (descending; R1447), then original index. Windows stay non-decreasing (the look-ahead bound needs it); a unit's
  * mutants are never touched, so no scope's internal order (the R197 ledger's) changes. Returns a new array.
  */
 export function orderUnitsCostliestFirst<U>(
   units: readonly U[],
   windowOf: (unit: U) => number,
   costOf: (unit: U) => number,
+  tieOf: (unit: U) => number = () => 0,
 ): U[] {
   return units
-    .map((unit, i) => ({ unit, i, w: windowOf(unit), c: costOf(unit) }))
-    .sort((a, b) => a.w - b.w || b.c - a.c || a.i - b.i)
+    .map((unit, i) => ({ unit, i, w: windowOf(unit), c: costOf(unit), t: tieOf(unit) }))
+    .sort((a, b) => a.w - b.w || b.c - a.c || b.t - a.t || a.i - b.i)
     .map((x) => x.unit);
 }
 

@@ -156,6 +156,8 @@ interface Script {
   slowT1OnP2?: boolean;
   /** R1447: the procedures that both tests cover (default P1 to P3). */
   procs?: readonly string[];
+  /** R1447: what each baseline test measures (default 5 ms). */
+  testMs?: number;
 }
 
 class ParStub implements ExecutionBackend {
@@ -228,7 +230,7 @@ class ParStub implements ExecutionBackend {
   baselineVerdict(r: TestMethodRef): TestVerdict {
     const split = this.script.slowT1OnP2 === true;
     const t1 = r.method === "T1";
-    const ms = split && t1 ? 500 : 5;
+    const ms = split && t1 ? 500 : (this.script.testMs ?? 5);
     const all = this.script.procs ?? ["P1", "P2", "P3"];
     const procs = !split ? all : t1 ? ["P2"] : ["P1", "P3"];
     return {
@@ -487,6 +489,7 @@ describe("R1447: costliest first in a batch's last window only, through a sessio
       failAt?: string;
       /** A second file with one procedure, in a batch of its own. */
       secondFile?: boolean;
+      testMs?: number;
       /** The pack cap and how many entries a mutant sends, from the mutant count of P1 (the smallest block). */
       pack?: (p1: number) => { cap: number; entries: number };
     } = {},
@@ -508,7 +511,11 @@ describe("R1447: costliest first in a batch's last window only, through a sessio
         .map((m) => [m.mutantCode, procAt(target, m.line)]),
     );
     const count = (p: string): number => [...procOf.values()].filter((v) => v === p).length;
-    const stub = new ParStub({ procOf, procs });
+    const stub = new ParStub({
+      procOf,
+      procs,
+      ...(o.testMs !== undefined ? { testMs: o.testMs } : {}),
+    });
     stub.unitOrderValue = o.order ?? "costliest-last-window";
     if (firstWindow !== undefined)
       stub.windowMethods = firstWindow.reduce((n, p) => n + count(p), 0) + (o.moreMutants ?? 0);
@@ -590,7 +597,18 @@ describe("R1447: costliest first in a batch's last window only, through a sessio
     expect([...all.lines, ...none.lines]).toEqual([]);
   });
 
-  test("equal costs in the last window keep manifest order", async () => {
+  test("with every test at 0 ms the last window goes by test methods, the first one stays", async () => {
+    const r = await run([1, 8, 1, 3, 2], ["P1", "P2"], {}, { testMs: 0 });
+    expect(r.order).toEqual(["P1", "P2", "P4", "P5", "P3"]);
+  });
+
+  for (const order of ["costliest", "manifest"] as const)
+    test(`with every test at 0 ms ${order} keeps manifest order everywhere, as before`, async () => {
+      const r = await run([1, 8, 1, 3, 2], ["P1", "P2"], {}, { testMs: 0, order });
+      expect(r.order).toEqual(["P1", "P2", "P3", "P4", "P5"]);
+    });
+
+  test("equal costs and equal test methods in the last window keep manifest order", async () => {
     const r = await run([1, 8, 2, 2, 3], ["P1", "P2"]);
     expect(r.lines[0]?.text).toContain("in force, the 3 blocks of the last of 2 windows");
     expect(r.order).toEqual(["P1", "P2", "P5", "P3", "P4"]);

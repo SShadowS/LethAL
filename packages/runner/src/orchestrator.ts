@@ -20339,15 +20339,23 @@ async function runMutantsParallel(
     }
     if (unitOrder === "costliest" || tailOn) {
       const totals = codeunitTotals(windowCostModel.baselineDuration);
-      queued = orderUnitsCostliestFirst(queued, windowOf, (u) =>
-        unitOrder === "costliest" || windowOf(u) === lastWindow
-          ? u.reduce((sum, m) => {
-              const refs = args.perMutantTests.get(m.mutantId);
-              return refs === undefined || refs.length === 0
-                ? sum
-                : sum + mutantCost(refs, windowCostModel, totals).ms;
-            }, 0)
-          : 0,
+      queued = orderUnitsCostliestFirst(
+        queued,
+        windowOf,
+        (u) =>
+          unitOrder === "costliest" || windowOf(u) === lastWindow
+            ? u.reduce((sum, m) => {
+                const refs = args.perMutantTests.get(m.mutantId);
+                return refs === undefined || refs.length === 0
+                  ? sum
+                  : sum + mutantCost(refs, windowCostModel, totals).ms;
+              }, 0)
+            : 0,
+        // R1447: a test under half a millisecond measures 0 ms but still costs its run: blocks of such tests go by their size.
+        (u) =>
+          tailOn && windowOf(u) === lastWindow
+            ? windowMethodsTotal(u, args.perMutantTests, windowCostModel)
+            : 0,
       );
     }
     const ran = await runScopeQueue({
