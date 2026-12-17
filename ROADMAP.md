@@ -1473,7 +1473,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1458** · al-runner v3: one hanging mutant at the end of a run holds it alone while every other lane waits: 235 s of wall time in a full Document Output run; the order of the blocks cannot see it · [R1458.md](docs/roadmap/R1458.md) · closed 2026-12-17 — giving a hang's repeats to idle lanes is not worth new plumbing across lanes…
 - **R1459** · al-runner v3: tests that the baseline refused run again under every mutant on the way to a later passing test; on a full Document Output run one test codeunit takes about 30 % of the prefetch time that way, about 18,000 lane seconds · [R1459.md](docs/roadmap/R1459.md) · tracked: PR-910
 - **R1461** · a report does not tell the user that many tests were refused for one cause that lies in an earlier test of their codeunit: it lists them one by one, and the cause stands only in each test's own refusal text · [R1461.md](docs/roadmap/R1461.md) · tracked: PR-911
-- **R1463** · al-runner v3, costliest-last-window: a mutant that hangs looks cheap to the order in every run, because the order prices a block only by this run's baseline times; with the order on, a known hang most likely comes last each time, up to about 200 s of wall time per full run · [R1463.md](docs/roadmap/R1463.md) · tracked
+- **R1463** · al-runner v3, costliest-last-window: a mutant that hangs looks cheap to the order in every run, because the order prices a block only by this run's baseline times; with the order on, a known hang most likely comes last each time, up to about 200 s of wall time per full run · [R1463.md](docs/roadmap/R1463.md) · tracked: PR-913
 
 ---
 
