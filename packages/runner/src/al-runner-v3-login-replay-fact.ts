@@ -559,7 +559,7 @@ export function judgeLoginReplay(read: LoginReplayRead): {
           diffs.push(`${where}: OFF printed ${JSON.stringify(r.lines[0]).slice(0, 200)}`);
         continue;
       }
-      onStarts += a === "on" ? starts.length : 0;
+      onStarts += starts.length; // ON and ON+CHECK: absent only when neither printed a start line
       const [s0] = starts;
       const sm = s0 === undefined ? null : START.exec(s0);
       const [c0] = checks;
@@ -577,6 +577,13 @@ export function judgeLoginReplay(read: LoginReplayRead): {
             `${where}: ON replayed/kept/not imaged/too large/refused/no key ${got.join("/")}, pinned ${exp.join("/")}${checks.length > 0 || sm[7] !== undefined ? ", and a check line or a replay-vs-run suffix on a non-CHECK daemon" : ""}`,
           );
       } else {
+        // PR-918 read, MUST 1: the CHECK daemon's start line is pinned too (c45721d7d: replayed 0 on every request, kept = ON's)
+        const sGot = [num(sm, 1), num(sm, 2), num(sm, 3), num(sm, 4), num(sm, 5), num(sm, 6)];
+        const sExp = [0, n(pin.kept), n(pin.notImaged), 0, 0, 0];
+        if (sGot.some((v, j) => v !== sExp[j]))
+          diffs.push(
+            `${where}: CHECK 'login start:' replayed/kept/not imaged/too large/refused/no key ${sGot.join("/")}, pinned ${sExp.join("/")}`,
+          );
         if (checks.length !== 1 || cm === null)
           diffs.push(
             `${where}: ${checks.length} 'login replay check:' lines${c0 !== undefined && cm === null ? ` (does not parse: ${c0.slice(0, 200)})` : ""}`,
@@ -602,7 +609,7 @@ export function judgeLoginReplay(read: LoginReplayRead): {
   if (onStarts === 0)
     return {
       verdict: "diverged",
-      measured: `${LOGIN_REPLAY_ABSENT_PREFIX} no ON daemon printed a 'login start:' line in any request (a build without the login-replay switch); rows equal the pins`,
+      measured: `${LOGIN_REPLAY_ABSENT_PREFIX} no ON or ON+CHECK daemon printed a 'login start:' line in any request (a build without the login-replay switch); rows equal the pins`,
     };
   if (diffs.length > 0) return { verdict: "diverged", measured: diffs.join("; ") };
   return {
@@ -622,7 +629,12 @@ const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms
 
 /** `unmeasurable` after this long without a request's own stderr lines (the premise probe's rule). */
 export const LOGIN_REPLAY_WAIT_MS = 30_000;
-/** Before any `login start:` line has ever appeared on a daemon, a request's lines get only this long after its `request N done` marker. */
+/**
+ * Before any `login start:` line has ever appeared on a daemon, a request's lines get only this long after its `request N
+ * done` marker. Measured on c45721d7d (premise stderr, test-on and test-on-check): each request's `login start:` and
+ * `login replay check:` lines are printed BEFORE that request's `[server] request N done` marker, so 3 s is a margin
+ * for a slow pipe, and a build with no switch costs 3 s per request.
+ */
 const NO_LINE_GRACE_MS = 3_000;
 
 function requestEntries(app: LoginReplayApp, order: readonly string[]): Record<string, unknown>[] {
@@ -711,7 +723,8 @@ async function oneDaemon(
   const errFile = join(dir, "stderr.txt");
   const daemonEnv = {
     ...v3MutantDaemonEnv(cache, arm !== "off"),
-    ...(arm === "on-check" ? { ALRUNNER_LOGIN_REPLAY_CHECK: "1" } : {}),
+    // set explicitly on every arm, so an inherited value never reaches OFF or ON (PR-918 read, MUST 2)
+    ALRUNNER_LOGIN_REPLAY_CHECK: arm === "on-check" ? "1" : "0",
   };
   const spawn: ServerSpawnFn = (argv) =>
     (env.serveSpawn ?? defaultServerSpawn)(argv, { cwd: dir, env: daemonEnv });
@@ -787,7 +800,22 @@ async function oneDaemon(
   }
   const full = await readFile(errFile, "utf8").catch(() => "");
   if (full.length === 0) return { unmeasurable: "no stderr file, or an empty one" };
+  // Lines that arrived after the wait are an infra condition (a slow stderr), not a build difference.
+  const late = lateLoginLines(full, requests);
+  if (late !== undefined) return { unmeasurable: late };
   return { requests, dataOff: v3TestDataOffNote(full) !== undefined };
+}
+
+/** A reason when the daemon's whole stderr holds login lines that no request read (they arrived after its wait). */
+export function lateLoginLines(
+  fullStderr: string,
+  requests: readonly LoginReplayRequestRead[],
+): string | undefined {
+  const seen = requests.reduce((s, r) => s + r.lines.length, 0);
+  const all = count(fullStderr, START_LINE) + count(fullStderr, CHECK_LINE);
+  return all === seen
+    ? undefined
+    : `${all - seen} login line(s) reached stderr after their request's wait ended (late stderr, not a build difference)`;
 }
 
 const START_LINE = /^\s*login start:/gm;

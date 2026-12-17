@@ -159,7 +159,7 @@ import {
 } from "../src/al-runner-v3-pin";
 import { baselineBatchingOffReason, carryWalkOffReason } from "../src/al-runner-v3-pins";
 import { V3_PREDEFINED_CANDIDATES } from "../src/al-runner-v3-probe";
-import { mergeChildEnv } from "../src/al-runner-v3-seed";
+import { V3_RUN_SEED, mergeChildEnv } from "../src/al-runner-v3-seed";
 import type { ArtifactIo } from "../src/artifact";
 import type { SpawnFn } from "../src/publisher";
 import {
@@ -3768,9 +3768,12 @@ describe("PR-340: the carry fact batch-sequential-carry", () => {
         expect(loginEnvs.map((e) => e.ALRUNNER_LOGIN_REPLAY)).toEqual(
           Array.from({ length: 4 }, () => ["0", "1", "1"]).flat(),
         );
+        // PR-918 read, MUST 2: _CHECK is explicit on every login daemon ("0" on OFF and ON), and every one carries R807's seed
         expect(loginEnvs.map((e) => e.ALRUNNER_LOGIN_REPLAY_CHECK)).toEqual(
-          Array.from({ length: 4 }, () => [undefined, undefined, "1"]).flat(),
+          Array.from({ length: 4 }, () => ["0", "0", "1"]).flat(),
         );
+        for (const e of envs.slice(-LOGIN_REPLAY_DAEMONS))
+          expect(e?.ALRUNNER_SEED).toBe(String(V3_RUN_SEED));
         expect(
           beforeLogin.every(
             (e) => mergeChildEnv(e ?? {}).ALRUNNER_LOGIN_REPLAY_CHECK === undefined,
@@ -4953,7 +4956,8 @@ describe("PR-918: login-replay through runV3ContractProbe and classifyLegC", () 
 
   test("a build with no login-replay switch (no ON line, every marker present): diverged absent:, leg C prints -absent and passes", async () => {
     const r = await probeLogin(
-      (a, ctx) => (ctx.key.endsWith("-on") ? { ...a, lines: [] } : a),
+      (a, ctx) =>
+        ctx.key.endsWith("-on") || ctx.key.endsWith("-on-check") ? { ...a, lines: [] } : a,
       250,
     );
     const f = fact(r);

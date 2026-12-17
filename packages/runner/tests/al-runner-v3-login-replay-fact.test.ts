@@ -16,6 +16,7 @@ import {
   type LoginReplayRead,
   expectedLoginReplayRows,
   judgeLoginReplay,
+  lateLoginLines,
   loginReplayKey,
 } from "../src/al-runner-v3-login-replay-fact";
 import { LOGIN_REPLAY_FACT } from "../src/al-runner-v3-pins";
@@ -375,5 +376,47 @@ describe("PR-918: login-replay judge, on the recorded c45721d7d answers", () => 
         "test-on",
         "test-on-check",
       ]);
+  });
+});
+
+describe("PR-918 read of build 1: the CHECK start line, absent over ON+CHECK, late lines", () => {
+  test("MUST 1: a CHECK daemon's start line with a non-zero 'refused by the gate' is diverged", () => {
+    const j = judgeLoginReplay(
+      edited("p443", "on-check", 0, (r) =>
+        swap(r.lines, /, 0 refused by the gate/, ", 5 refused by the gate"),
+      ),
+    );
+    expect(j.verdict).toBe("diverged");
+    expect(j.measured).toContain("CHECK 'login start:'");
+  });
+
+  test("MUST 1: a CHECK daemon's start line with kept off by one, or any other count moved, is diverged", () => {
+    const moves: [RegExp, string][] = [
+      [/, 2 kept/, ", 3 kept"],
+      [/: 0 replayed/, ": 1 replayed"],
+      [/, 0 not imaged/, ", 1 not imaged"],
+      [/, 0 too large/, ", 1 too large"],
+      [/, 0 no key/, ", 1 no key"],
+    ];
+    for (const [from, to] of moves) {
+      const j = judgeLoginReplay(edited("p443", "on-check", 0, (r) => swap(r.lines, from, to)));
+      expect([String(from), j.verdict]).toEqual([String(from), "diverged"]);
+    }
+  });
+
+  test("SHOULD 3: ON prints no start line but ON+CHECK does: diverged, not absent", () => {
+    const r = recorded();
+    for (const key of Object.keys(r))
+      if (key.endsWith("-on")) for (const req of r[key]?.requests ?? []) req.lines = [];
+    const j = judgeLoginReplay(r);
+    expect(j.verdict).toBe("diverged");
+    expect(j.measured.startsWith(LOGIN_REPLAY_ABSENT_PREFIX)).toBe(false);
+  });
+
+  test("SHOULD 1: login lines in the stderr that no request read (late) are named, for unmeasurable", () => {
+    const reqs = [{ rows: [], lines: ["login start: 0 replayed"] }];
+    const text = "  login start: 0 replayed\n  login start: 1 replayed\n[server] request 1 done\n";
+    expect(lateLoginLines(text, reqs)).toContain("1 login line(s) reached stderr after");
+    expect(lateLoginLines("  login start: 0 replayed\n", reqs)).toBeUndefined();
   });
 });
