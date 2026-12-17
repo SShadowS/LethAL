@@ -49,7 +49,7 @@ Figures from the stored full run. lethal-bugs' own script and mine agree on all 
 | Kills of split mutants with the killer in step 1 | **80 %** |
 | Entries left out for sure | 17,702 of 93,900 |
 | of them asked live after all, because the walk's order starts elsewhere | 321 codeunits, 181 mutants |
-| **Not known:** kills outside step 1 where the walk never reached all of step 1 | 351 mutants. If step 1 kills them too: 5,306 more left out, 441 more live |
+| **Not known:** kills outside step 1 where the walk never reached all of step 1 | A few hundred mutants. If step 1 kills them too: 5,306 more left out, 441 more live |
 | **Entries saved, prefetch and live together** | **17,381 to 22,246 = 18.5 to 23.7 %** |
 
 - **Estimated gain: 23 to 27 minutes of wall time** at 6 lanes, for the sure part, after the cost of echoes, more requests and live calls. The entry counts are exact for that run. The time is a model, because the events give no time per entry.
@@ -188,7 +188,7 @@ Kill counts are not given in this public text (the task's rule: no score). The j
 
 **Four limits are chosen, not worked out:**
 - **62 split mutants,** half of 123: below it nothing is claimed.
-- **5 % errors:** the stored run has 0.2 % and 2.4 %. A verdict that differs is a BLOCK in any case.
+- **5 % errors:** well above what the stored run has. A verdict that differs is a BLOCK in any case.
 - **2 % below what `count` says:** each kill that was not confirmed is named. In scope B it allows no difference at all.
 - **5 % live:** the replay says 2.8 to 4.0 %, so the margin is thin.
 
