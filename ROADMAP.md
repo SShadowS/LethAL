@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**57 of 1427 records have work left (`tracked: PR-NNN` names the coord task).**
+**59 of 1429 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -1475,6 +1475,8 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1461** · a report does not tell the user that many tests were refused for one cause that lies in an earlier test of their codeunit: it lists them one by one, and the cause stands only in each test's own refusal text · [R1461.md](docs/roadmap/R1461.md) · tracked: PR-911
 - **R1463** · al-runner v3, costliest-last-window: a mutant that hangs looks cheap to the order in every run, because the order prices a block only by this run's baseline times; with the order on, a known hang most likely comes last each time, up to about 200 s of wall time per full run · [R1463.md](docs/roadmap/R1463.md) · tracked: PR-913
 - **R1464** · al-runner v3: a covering test that stands behind tests refused at the baseline could run alone first, and today's entry only when it fails alone: the refused tests would then run again only for those mutants · [R1464.md](docs/roadmap/R1464.md) · tracked: PR-914
+- **R1465** · al-runner v3: reuse the login from a recording, with the mutant's number in a second file; an experiment on captured requests decides first whether the second file costs more than the replays save · [R1465.md](docs/roadmap/R1465.md) · tracked: PR-915
+- **R1466** · al-runner v3: stop a mutant's later test codeunits after its first failure, behind a switch, off by default; only in requests whose entries are all green at the baseline, a skipped codeunit counted as missing work, never a pass · [R1466.md](docs/roadmap/R1466.md) · tracked: PR-916
 
 ---
 
