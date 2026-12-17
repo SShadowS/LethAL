@@ -53,7 +53,7 @@ Figures from the stored full run. lethal-bugs' own script and mine agree on all 
 | **Entries saved, prefetch and live together** | **17,381 to 22,246 = 18.5 to 23.7 %** |
 
 - **Estimated gain: 23 to 27 minutes of wall time** at 6 lanes, for the sure part, after the cost of echoes, more requests and live calls. The entry counts are exact for that run. The time is a model, because the events give no time per entry.
-- **What goes whole at the start takes nothing from that estimate** (added 2026-12-17, read from the same run). The model did not subtract it. The run has one batch. Only lane 0's first prefetch call began before a prefetch had come back: it held 62 mutants with 62 entries, and none of them could be split. Lanes 1 to 5 began 6.9 to 19.9 s after lane 0's first answer. The most it can be is one pack a lane, 6 x 256 = 1,536 of 93,900 entries (1.6 %), if every lane started too early.
+- **What goes whole at the start takes nothing from that estimate** (added 2026-12-17, read from the same run). The model did not subtract it. The run has one batch. Only lane 0's first prefetch call began before a prefetch had come back: it held 62 mutants with 62 entries, and none of them could be split. Lanes 1 to 5 began 6.9 to 19.9 s after lane 0's first answer. If all six lanes had started too early, it would be the first six packs, and their mutants that can be split hold 324 of the 93,900 entries (0.3 %).
 - **A project with few covering codeunits per mutant gets little.** 70 % of DO's mutants have 1 to 3 and go as today. One run and one project so far.
 - It does not replace PR-901 (the order of the work at the end of a run). The two largest blocks of the last window, about 1,970 and 1,622 s, do not shrink.
 
@@ -158,15 +158,15 @@ Measured on a fake runner by lethal-bugs, 750 random sessions a mode, 47,250 mut
 | Test entries today (echoes, kill pairs, lone tail tests and re-sends not counted) | 16,695 |
 | Left out for sure, killer in step 1 | 4,383 entries |
 | Not known from the store | 2,403 entries |
-| **Saved, prefetch AND live entries together** | **25.5 to 39.0 %**, less what went whole at the start |
+| **Saved, prefetch AND live entries together** | **25.5 to 39.0 %**, the lower end less what went whole at the start (below) |
 | Live share of what is left out | 2.8 to 4.0 %, limit 5 % |
 
 - **The range is wide because stored walks stop at the killer.** The sharp bar is the run's own: what the arms with `2` leave out must be within 2 % of what the `count` arms say they would have left out.
-- **That 2 % is compared only over mutants that no arm marked as "whole at the start".** At 5 lanes and packs of up to 256 entries these can hold up to 1,280 entries, 8 % of this scope, and a correct build could then fail the bar. `count` marks them by the same rule. More than 1,280 in one arm is a missed bar.
+- **That 2 % is compared only over mutants that no arm marked as "whole at the start".** They can hold up to 1,388 entries, 8 % of this scope, and a correct build could then fail the bar. `count` marks them by the same rule. More than that in one arm is a missed bar.
 - `count` is an upper count, so the arms with `2` should be at or below it. Every step-1 kill that was not confirmed is named per mutant.
 - Saved entries count prefetch AND live, so that moved work does not read as saved work. Kill-pair entries and requests are reported beside them.
 
-**Scope B, the loss:** two files that only lose in the replay, as a pair of its own (`count`, `2`), because a request mixes files. **Limit: test entries equal (844), at most one echo more per split mutant, and prefetch requests by the formula below.** The two files always run together, in both arms, with packs of 256.
+**Scope B, the loss:** two files that only lose in the replay, as a pair of its own (`count`, `2`), because a request mixes files. **Limit: test entries equal (844), at most one echo more per split mutant, and prefetch requests by limit 3 below.** The two files always run together, in both arms, with packs of 256.
 
 | | Covered mutants | Can be split | Killed | Test entries |
 |---|---|---|---|---|
@@ -179,13 +179,16 @@ Measured on a fake runner by lethal-bugs, 750 random sessions a mode, 47,250 mut
 - **The second file was chosen from the replay for its shape** (53 can be split, none is killed), not from a run. It comes later in the manifest. **Expected: 40 go whole, all from the trigger code, and 83 are split.** Another number is to be explained first, and is no BLOCK by itself.
 - **What it does not add:** it has no kills. It helps to measure the cost of the split, not to show that kills stay. In scope B that rests on the 4 killed mutants among the 30.
 
-**How many prefetch requests more** (the orchestrator's ruling, 2026-12-17, before any arm with two steps ran). P is the number of packs that two steps split. The judge counts it from the `count` arm, never from the arm with `2`: it rebuilds the packs by the build's rule (whole procedures in the manifest's order, up to 256 entries with the echoes) and takes those with a split mutant in the step records.
-- **Up to P more: expected.** Each split pack sends its second step as a request of its own.
-- **Above P, up to 2P: a note.** Each request above P needs a reason, written down before the next arm. A request can go out twice: in `loss/c1` three of the 14 prefetch requests seem to be followed by the same request with the echoes added.
-- **Above 2P: a BLOCK.**
-- **Expected for the two files: P = 4** (6 packs, the first goes whole, and one holds no mutant that can be split).
-- **The text said "at most 2 more", and that was wrong.** It came from the replay, which put all second steps of a file into one request. A correct build would have failed it.
-- Scope A has no such limit. Its requests are reported beside the saved entries.
+**Three limits are worked out from the packs** (the orchestrator's rulings, 2026-12-17, before any arm with two steps ran). The judge rebuilds the packs from the `count` arm's report, never from an arm with `2`, by the build's rule: whole blocks (file, procedure, start line) in the report's order, each mutant counted as its codeunits and one echo, up to 256 entries. A block above 256 is a pack of its own. The rule gives the four packs of `loss/c1` (233, 255, 209 and 174 entries). If a pack's mutants went whole only in part, these are not the packs that ran, and the judge refuses the arm.
+1. **Whole at the start: at most the first L packs, L being the lanes.** Counted are the test entries of their mutants that can be split: 1,388 in scope A, 296 in scope B. Expected is the first pack alone: 280 and 181. The text said 1,280, which is 5 x 256. That was wrong, because 18 blocks of scope A are above 256.
+2. **Saved, the lower end: 25.5 % less the step 2 of killed mutants that went whole** in that arm, as a share of the `count` arm's entries. Never more than limit 1 is taken off, so an arm that sends too much whole fails there and does not lower its own bar. The judge prints the saving, what it takes off, and the result. The upper end stays 39.0 %.
+3. **Scope B, prefetch requests.** P is the number of packs with a mutant whose record in the `count` arm ends with "sent": each sends its step 2 as a request of its own. **Up to P more is expected. Above P, up to 2P, is a note:** the judge lists the requests of both arms, and the reason for each one above P is written down by hand before the next arm. **Above 2P is a BLOCK.** Expected for the two files: P = 4. The text said "at most 2 more". That was wrong: it came from no count of the packs, and a correct build would have failed it. Reasons that can be right are the rules that cut a request smaller (at most 16 entries of codeunits without a reading, the memory budget) and mutants sent again. Scope A has no such limit; its requests are reported.
+
+**Four limits are chosen, not worked out:**
+- **62 split mutants,** half of 123: below it nothing is claimed.
+- **5 % errors:** the stored run has 0.2 % and 2.4 %. A verdict that differs is a BLOCK in any case.
+- **2 % below what `count` says:** each kill that was not confirmed is named. In scope B it allows no difference at all.
+- **5 % live:** the replay says 2.8 to 4.0 %, so the margin is thin.
 
 **Scope B runs on 2 lanes in both arms** (the orchestrator's ruling, 2026-12-16, before any arm ran). A pack is never split if it starts before the batch's first prefetch has come back, and this scope has only 6 packs. At 6 lanes all of them could start too early, and then nothing is split. One lane does not pack, so 2 is the smallest number that works.
 - **Below 62 split mutants, half of the replay's 123, the result is "loss not measured".** That is no PASS and no BLOCK. The count is printed beside the 123. For the first file alone the floor was 35, half of its 70 (the orchestrator's ruling of 2026-12-17, before any arm of the two files).
