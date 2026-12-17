@@ -127,6 +127,12 @@ export const SELECTOR_RESOURCE_NAME = "active-mutant.txt";
 /** The folder added to the instrumented app's `resourceFolders` to hold that file. */
 export const SELECTOR_RESOURCE_FOLDER = "LethALResources";
 
+/** PR-918: the login-replay selector's two more resource files (same folder). */
+export const SELECTOR_START_RESOURCE_NAME = "start-mutant.txt";
+export const SELECTOR_LOGIN_IDS_RESOURCE_NAME = "login-ids.txt";
+/** PR-918: `login-ids.txt` holding exactly this puts the selector in census mode. */
+export const SELECTOR_CENSUS_MARKER = "CENSUS";
+
 /** Written to the resource file for the BASELINE, where no mutant is active. */
 export const SELECTOR_RESOURCE_NONE = "NONE";
 
@@ -181,7 +187,10 @@ export function emitResourceSelector(cfg: {
   objectId: number;
   artifactId: string;
   targetAppId: string;
+  /** PR-918: the login-replay variant (al-runner v3 only). Absent or false: today's bytes. */
+  loginReplay?: boolean;
 }): string {
+  if (cfg.loginReplay === true) return emitLoginReplaySelector(cfg);
   return `codeunit ${cfg.objectId} "Mutation Selector"
 {
     SingleInstance = true;
@@ -215,6 +224,125 @@ export function emitResourceSelector(cfg: {
     procedure TargetAppId(): Text
     begin
         exit('${cfg.targetAppId}');
+    end;
+}
+`;
+}
+
+/**
+ * PR-918 (design draft 4): the login-replay variant of the resource selector. Three resource files:
+ * `active-mutant.txt` (the body id), `start-mutant.txt` (the id when it belongs to the login set) and
+ * `login-ids.txt` (the set, one id per line; `CENSUS` turns the census on). An id in the set is compared with
+ * the start file, every other id with the body file, each read lazily, so a login that asks only set ids never
+ * reads the body file and its recording is the same for every body mutant. Lines of `login-ids.txt` that are
+ * no id (the confirm nonce, later) never match an id, so they are ignored. In CENSUS mode `Active()` is false for
+ * every id and the ids asked are recorded; `CensusIds()` returns them (this variant only).
+ *
+ * The login-path subscriber reads `login-ids.txt` unconditionally (condition 4): a login that asks no id would
+ * otherwise have no resource text in its key. It subscribes to the event the premise login stand-in
+ * (`/coord/handoff/PR-918/probe-b2`) subscribes to, the one al-runner images: `OnRegisterManualSetup` of
+ * `Codeunit "Guided Experience"`.
+ */
+function emitLoginReplaySelector(cfg: {
+  objectId: number;
+  artifactId: string;
+  targetAppId: string;
+}): string {
+  return `codeunit ${cfg.objectId} "Mutation Selector"
+{
+    SingleInstance = true;
+    ${SELECTOR_INHERENT_PERMISSIONS}
+
+    var
+        SetLoaded: Boolean;
+        StartLoaded: Boolean;
+        BodyLoaded: Boolean;
+        CensusOn: Boolean;
+        LoginSet: Dictionary of [Text, Boolean];
+        Asked: List of [Text];
+        StartId: Text;
+        BodyId: Text;
+
+    procedure Active(MutantId: Text): Boolean
+    begin
+        if GetExecutionContext() <> ExecutionContext::Normal then
+            exit(false);
+        LoadLoginIds();
+        if CensusOn then begin
+            if not Asked.Contains(MutantId) then
+                Asked.Add(MutantId);
+            exit(false);
+        end;
+        if LoginSet.ContainsKey(MutantId) then begin
+            if not StartLoaded then begin
+                StartId := NavApp.GetResourceAsText('${SELECTOR_START_RESOURCE_NAME}', TextEncoding::UTF8);
+                StartLoaded := true;
+            end;
+            exit(MutantId = StartId);
+        end;
+        if not BodyLoaded then begin
+            BodyId := NavApp.GetResourceAsText('${SELECTOR_RESOURCE_NAME}', TextEncoding::UTF8);
+            BodyLoaded := true;
+        end;
+        exit(MutantId = BodyId);
+    end;
+
+    procedure Reached(MutantId: Text)
+    begin
+        // ponytail: al-runner has no channel back to LethAL, so reach is not measured there (GH-24).
+    end;
+
+    procedure ArtifactId(): Text
+    begin
+        exit('${cfg.artifactId}');
+    end;
+
+    procedure TargetAppId(): Text
+    begin
+        exit('${cfg.targetAppId}');
+    end;
+
+    procedure CensusIds(): Text
+    var
+        Id: Text;
+        Result: Text;
+    begin
+        foreach Id in Asked do begin
+            if Result <> '' then
+                Result += ',';
+            Result += Id;
+        end;
+        exit(Result);
+    end;
+
+    [EventSubscriber(ObjectType::Codeunit, Codeunit::"Guided Experience", 'OnRegisterManualSetup', '', false, false)]
+    local procedure ReadLoginIdsOnLogin()
+    begin
+        LoadLoginIds();
+    end;
+
+    local procedure LoadLoginIds()
+    var
+        Content: Text;
+        Line: Text;
+        Lines: List of [Text];
+        CR: Text[1];
+        LF: Text[1];
+    begin
+        if SetLoaded then
+            exit;
+        Content := NavApp.GetResourceAsText('${SELECTOR_LOGIN_IDS_RESOURCE_NAME}', TextEncoding::UTF8);
+        SetLoaded := true;
+        if Content.Trim() = '${SELECTOR_CENSUS_MARKER}' then begin
+            CensusOn := true;
+            exit;
+        end;
+        CR[1] := 13;
+        LF[1] := 10;
+        Lines := Content.Replace(CR, '').Split(LF);
+        foreach Line in Lines do
+            if (Line.Trim() <> '') and not LoginSet.ContainsKey(Line.Trim()) then
+                LoginSet.Add(Line.Trim(), true);
     end;
 }
 `;

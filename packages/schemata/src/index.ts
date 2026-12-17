@@ -6,9 +6,12 @@ export {
   emitRegisterUpgrade,
   emitResourceSelector,
   emitStaticSelector,
+  SELECTOR_CENSUS_MARKER,
+  SELECTOR_LOGIN_IDS_RESOURCE_NAME,
   SELECTOR_RESOURCE_FOLDER,
   SELECTOR_RESOURCE_NAME,
   SELECTOR_RESOURCE_NONE,
+  SELECTOR_START_RESOURCE_NAME,
 } from "./selector";
 export type { SelectorConfig } from "./selector";
 export {

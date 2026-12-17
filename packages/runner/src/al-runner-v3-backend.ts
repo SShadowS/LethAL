@@ -52,9 +52,11 @@ import {
   CONTROL_REGISTER_FILENAME,
   CONTROL_SELECTOR_FILENAME,
   CONTROL_UPGRADE_FILENAME,
+  SELECTOR_LOGIN_IDS_RESOURCE_NAME,
   SELECTOR_RESOURCE_FOLDER,
   SELECTOR_RESOURCE_NAME,
   SELECTOR_RESOURCE_NONE,
+  SELECTOR_START_RESOURCE_NAME,
   emitResourceSelector,
   emitStaticSelector,
 } from "@lethal/schemata";
@@ -3309,6 +3311,9 @@ const OTHER_FILES_UNBOUND = (rel: string): boolean => {
   return (
     lower === "app.json" ||
     lower === `${SELECTOR_RESOURCE_FOLDER}/${SELECTOR_RESOURCE_NAME}`.toLowerCase() ||
+    // PR-918: the login-replay selector's two files; LethAL rewrites them per request. They exist only with the switch on.
+    lower === `${SELECTOR_RESOURCE_FOLDER}/${SELECTOR_START_RESOURCE_NAME}`.toLowerCase() ||
+    lower === `${SELECTOR_RESOURCE_FOLDER}/${SELECTOR_LOGIN_IDS_RESOURCE_NAME}`.toLowerCase() ||
     rel.split("/").some((p) => LINK_EXCUSED_DIRS.includes(p.toLowerCase()))
   );
 };
@@ -6285,9 +6290,14 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         JSON.parse(await readFile(join(toDir, "app.json"), "utf8")) as Record<string, unknown>,
         "resource",
       );
-      await installResourceSelector(toDir, this.cfg.selectorObjectId, artifactId);
+      const replay = this.cfg.loginReplay === true;
+      await installResourceSelector(toDir, this.cfg.selectorObjectId, artifactId, replay);
       const echoId = await readEchoId(toDir);
-      await writeFile(join(toDir, SELECTOR_ECHO_FILENAME), emitSelectorEcho(echoId), "utf8");
+      await writeFile(
+        join(toDir, SELECTOR_ECHO_FILENAME),
+        emitSelectorEcho(echoId, replay),
+        "utf8",
+      );
       return artifactId;
     }
     await writeFile(
@@ -9243,6 +9253,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         objectId: this.cfg.selectorObjectId,
         artifactId: proof.artifactId,
         targetAppId: "",
+        ...(this.cfg.loginReplay === true ? { loginReplay: true } : {}),
       });
       if (selector !== want) {
         throw new AlRunnerV3UnprovenBatchError(

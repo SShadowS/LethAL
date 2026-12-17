@@ -6,7 +6,11 @@
  * attributes rows only through the table of entries LethAL sent, never through the answer's own
  * grouping. The request shape and every edge used here are measured (`/coord/handoff/R-635/measure.md`).
  */
-import { SELECTOR_RESOURCE_NAME } from "@lethal/schemata";
+import {
+  SELECTOR_RESOURCE_NAME,
+  SELECTOR_RESOURCE_NONE,
+  SELECTOR_START_RESOURCE_NAME,
+} from "@lethal/schemata";
 import { isTimeoutLine, ranAfterRefusedRow, withRanAfterHeads } from "./al-runner-rows";
 import type { V3Row } from "./al-runner-v3-backend";
 
@@ -14,7 +18,15 @@ import type { V3Row } from "./al-runner-v3-backend";
 export const SELECTOR_ECHO_FILENAME = "LethALSelectorEcho.Codeunit.al";
 
 /** §2: errors `LETHAL-ECHO:<the override text>:<what the selector's cached read says>`. */
-export function emitSelectorEcho(objectId: number): string {
+export function emitSelectorEcho(objectId: number, loginReplay = false): string {
+  // PR-918: with the login-replay selector the override text sits in the start file for a login-set id, so the
+  // echo reads both files and vouches for the id from whichever holds it (the body file wins when it holds one).
+  const read = loginReplay
+    ? `        t := NavApp.GetResourceAsText('${SELECTOR_RESOURCE_NAME}', TextEncoding::UTF8);
+        s := NavApp.GetResourceAsText('${SELECTOR_START_RESOURCE_NAME}', TextEncoding::UTF8);
+        if t = '${SELECTOR_RESOURCE_NONE}' then
+            t := s;`
+    : `        t := NavApp.GetResourceAsText('${SELECTOR_RESOURCE_NAME}', TextEncoding::UTF8);`;
   return `codeunit ${objectId} "LethAL Selector Echo"
 {
     Subtype = Test;
@@ -23,10 +35,10 @@ export function emitSelectorEcho(objectId: number): string {
     procedure Echo()
     var
         Selector: Codeunit "Mutation Selector";
-        t: Text;
+        t: Text;${loginReplay ? "\n        s: Text;" : ""}
         r: Text;
     begin
-        t := NavApp.GetResourceAsText('${SELECTOR_RESOURCE_NAME}', TextEncoding::UTF8);
+${read}
         if Selector.Active(t) then
             r := 'true'
         else
@@ -416,6 +428,8 @@ export function assertEntriesWellFormed(
   entries: readonly object[],
   echoTest: string,
   echo = true,
+  /** PR-918: the login-replay selector; a login-set id's override text sits in `start-mutant.txt`. */
+  loginReplay = false,
 ): void {
   const ids = new Set<string>();
   const closed = new Set<string>();
@@ -434,7 +448,20 @@ export function assertEntriesWellFormed(
     ids.add(id);
     const bar = id.indexOf("|");
     const prefix = bar < 0 ? id : id.slice(0, bar);
-    const override = (e.resources as Record<string, unknown> | undefined)?.[SELECTOR_RESOURCE_NAME];
+    const resources = e.resources as Record<string, unknown> | undefined;
+    let override = resources?.[SELECTOR_RESOURCE_NAME];
+    if (loginReplay) {
+      // One id lives in exactly one file: the other holds NONE.
+      const start = resources?.[SELECTOR_START_RESOURCE_NAME];
+      if (typeof start === "string" && start !== SELECTOR_RESOURCE_NONE) {
+        if (override !== SELECTOR_RESOURCE_NONE) {
+          throw new AlRunnerV3EntriesEncodeError(
+            `entry ${id} names ${JSON.stringify(start)} in ${SELECTOR_START_RESOURCE_NAME} and ${JSON.stringify(override)} in ${SELECTOR_RESOURCE_NAME}`,
+          );
+        }
+        override = start;
+      }
+    }
     // R778 (A1): the id prefix is the group's KEY: the override itself, or the override, `#` and a
     // suffix; every entry of a key has the one override.
     if (
