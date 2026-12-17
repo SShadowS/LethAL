@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**56 of 1424 records have work left (`tracked: PR-NNN` names the coord task).**
+**57 of 1425 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -470,6 +470,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1451** · A mutant that only a refused test would reach reads as bare `no-coverage`, which tells a user to write a test that exists; no way to name the test per mutant was right often enough · [R1451.md](docs/roadmap/R1451.md) · done (67fbdc09f)
 - **R1452** · The record of which files the reach prune pays for does not name the test order, so after a change of the order a run can use the other order's record for up to 7 days; cost only, no verdict · [R1452.md](docs/roadmap/R1452.md) · closed 2026-12-16 — a limit of cost only, no verdict depends on it; reopen when the prune's measuring runs…
 - **R1460** · al-runner v3: 166 of the 203 tests that do not pass in Document Output's baseline pass when they run alone; they are lost because of what ran before them in their codeunit, so mutants that only they could kill can read `survived` or `no-coverage` · [R1460.md](docs/roadmap/R1460.md) · tracked: PR-910
+- **R1462** · al-runner v3, isolation `auto`: in a test codeunit that `auto` moved to `method`, a mutant that only state from an earlier test would reveal reads as a plain `survived`; nothing on the survivor says that its tests ran apart · [R1462.md](docs/roadmap/R1462.md) · tracked: PR-912
 
 ## Product gaps a real project hits
 
