@@ -6,6 +6,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { ownTimeout } from "@lethal/engine/own-timeout";
 import { emitResourceSelector } from "@lethal/schemata";
 import {
   AlRunnerV3LoginReplayError,
@@ -295,7 +296,7 @@ describe("PR-918 round 2: the census and the guard check", () => {
     expect(notices(r, "al-runner-v3-login-guard-check")[0]).toContain(
       "left no readable 'login start:' line",
     );
-  }, 30_000);
+  }, ownTimeout(30_000));
 });
 
 describe("PR-918 round 2: per-entry resources and the constant login-ids.txt", () => {
