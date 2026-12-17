@@ -137,7 +137,7 @@ describe("PR-906: leg TS", () => {
     const h = createHash("sha256");
     for (const p of Object.keys(TS_FILES).sort()) h.update(`${p}\0${TS_FILES[p] ?? ""}\0`);
     expect(h.digest("hex")).toBe(
-      "993fb5079cf8fa94cb2513bdc8825641fb093dd656c1aa60d944ce4a5f1e4d07",
+      "636f1bd239e8a810ad56c6e9903555667a2fd3176911bce7f5ea2b583c6c051c",
     );
   });
 });

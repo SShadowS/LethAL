@@ -21,7 +21,8 @@ const TARGET = {
   publisher: "LethAL",
   version: "1.0.0.0",
 } as const;
-const COMMON = { platform: "28.0.0.0", runtime: "17.0", features: ["NoImplicitWith"] } as const;
+/** No `platform`: with it al-runner says "test data is off", and B's refused test then stops the run before any mutant (R904). */
+const COMMON = { runtime: "17.0" } as const;
 
 /**
  * A test codeunit. Its first test runs no code of the target: the mutants of a first test also meet the later ones (R1431).
@@ -33,7 +34,6 @@ const testCodeunit = (id: number, name: string, body: string): string =>
 codeunit ${id} "Steps ${name} Tests"
 {
     Subtype = Test;
-    TestPermissions = Disabled;
 
     var
         Logic: Codeunit "Steps Logic";
