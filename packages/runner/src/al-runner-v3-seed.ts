@@ -50,6 +50,16 @@ export function v3MutantDaemonEnv(
 }
 
 /**
+ * PR-918 step 4: the replay daemons of a run carry these caps explicitly (never al-runner's defaults, which a build may move):
+ * at most 32 recordings, 1024 MB. The backend adds them to a replay-on mutant daemon; the fact probe does not (it was measured
+ * on the defaults).
+ */
+export const V3_LOGIN_REPLAY_CAPS: Readonly<Record<string, string>> = {
+  ALRUNNER_LOGIN_REPLAY_MAX_IMAGES: "32",
+  ALRUNNER_LOGIN_REPLAY_MAX_MB: "1024",
+};
+
+/**
  * O1's sensitivity check ONLY (serve daemons): `extra` with the seed variable REMOVED from the child's
  * environment (value `undefined`), so an ambient value cannot leak in either.
  */

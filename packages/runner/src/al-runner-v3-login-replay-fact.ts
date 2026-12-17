@@ -497,6 +497,29 @@ export const loginReplayKey = (app: LoginReplayApp, mode: string, arm: string): 
 
 const START =
   /^login start: (\d+) replayed, (\d+) kept \([\d.]+ MB\), (\d+) not imaged, (\d+) too large, (\d+) refused by the gate, (\d+) no key(?:; replay vs run: (\d+) checked, (\d+) differ)?$/;
+/** PR-918: one `login start:` line as numbers (cumulative over the daemon's life), or `undefined` when it does not parse. */
+export function parseLoginStartLine(line: string):
+  | {
+      readonly replayed: number;
+      readonly kept: number;
+      readonly notImaged: number;
+      readonly tooLarge: number;
+      readonly refused: number;
+      readonly noKey: number;
+    }
+  | undefined {
+  const m = START.exec(line.trim());
+  if (m === null) return undefined;
+  const n = (i: number): number => Number(m[i]);
+  return {
+    replayed: n(1),
+    kept: n(2),
+    notImaged: n(3),
+    tooLarge: n(4),
+    refused: n(5),
+    noKey: n(6),
+  };
+}
 const CHECK =
   /^login replay check: (\d+) sessions over \d+ keys \(a key seen before: \d+ sessions, \d+%\), (\d+) compared, (\d+) differ; across test codeunits: (\d+) compared, (\d+) differ$/;
 

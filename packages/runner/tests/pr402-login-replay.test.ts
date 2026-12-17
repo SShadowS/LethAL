@@ -21,6 +21,8 @@ const A = ref("A");
 const REPLAY = "ALRUNNER_LOGIN_REPLAY";
 const CHECK = "ALRUNNER_LOGIN_REPLAY_CHECK";
 const SEQ = "AL_STRICT_SEQUENTIAL";
+const CAP_IMAGES = "ALRUNNER_LOGIN_REPLAY_MAX_IMAGES";
+const CAP_MB = "ALRUNNER_LOGIN_REPLAY_MAX_MB";
 
 type Priv = {
   lane: unknown;
@@ -65,6 +67,11 @@ describe("PR-402: the env each spawn site hands to its spawn seam", () => {
     for (const d of ds) expect(d.env?.[REPLAY]).toBe("0");
     expect(r.one.envs.length).toBeGreaterThan(0);
     for (const env of r.one.envs) expect(env?.[REPLAY]).toBe("0");
+    // PR-918 step 4: the caps are on replay daemons only, never with the switch off
+    for (const d of ds) {
+      expect(d.env?.[CAP_IMAGES]).toBeUndefined();
+      expect(d.env?.[CAP_MB]).toBeUndefined();
+    }
   });
 
   // Red (a): `=1` put in `extra` instead of after v3ChildEnv (it is overwritten with =0). Red (b): `=1` reaching the baseline.
@@ -86,7 +93,12 @@ describe("PR-402: the env each spawn site hands to its spawn seam", () => {
     for (const d of mutantDaemons) {
       expect(d.mutant).toBe(true);
       expect(d.env?.[REPLAY]).toBe("1");
+      // PR-918 step 4: explicit caps on a replay daemon; the baseline daemon has none
+      expect(d.env?.[CAP_IMAGES]).toBe("32");
+      expect(d.env?.[CAP_MB]).toBe("1024");
     }
+    expect(daemonEnvs(r)[0]?.env?.[CAP_IMAGES]).toBeUndefined();
+    expect(daemonEnvs(r)[0]?.env?.[CAP_MB]).toBeUndefined();
   });
 
   test("on: a mutant daemon RESTARTED by spawnRestarted carries =1 too", async () => {
