@@ -843,3 +843,122 @@ export function lateLoginLines(
 
 const START_LINE = /^\s*login start:/gm;
 const CHECK_LINE = /^\s*login replay check:/gm;
+
+// ---- case 3 (PR-918 R1223, form G): a login that asks NO mutation id, with a nonce line in `login-ids.txt` -------------
+// NOT in the judge yet: its pins are TODO until the coordinator sets them from the first real-binary run. The question: does
+// a login that reads only `login-ids.txt` replay when the file holds the run's plain set, and not replay when a confirm
+// request adds one fresh nonce line (so the key can never match a recording)?
+
+const IDS_APP_JSON = `{"id":"82110000-0000-4000-8000-000000000919","name":"PR918 Login-ids Probe","publisher":"${APP_PUBLISHER}","version":"1.0.0.0","platform":"28.0.0.0","runtime":"17.0","idRanges":[{"from":50870,"to":50889}],"resourceFolders":["LethALResources"],${dep}}`;
+
+/** The login reads `login-ids.txt` and nothing else; the test body reads no resource. */
+const IDS_AL = `codeunit 50870 "P918 Ids Reader"
+{
+    [EventSubscriber(ObjectType::Codeunit, Codeunit::"Guided Experience", 'OnRegisterManualSetup', '', false, false)]
+    local procedure ReadFromLogin()
+    var
+        Seen: Text;
+    begin
+        Seen := NavApp.GetResourceAsText('login-ids.txt');
+    end;
+}
+
+codeunit 50871 "P918 Ids Tests"
+{
+    Subtype = Test;
+
+    [Test]
+    procedure G1_Body()
+    begin
+    end;
+}
+`;
+
+export const LOGIN_IDS_CASE_SOURCES = { appJson: IDS_APP_JSON, al: IDS_AL } as const;
+/** What each request writes into `login-ids.txt`: the plain set, or the plain set plus one nonce line (a confirm). */
+export const LOGIN_IDS_CASE_REQUESTS = ["plain", "plain", "nonce", "plain"] as const;
+/** Expected: request 2 replays, request 3 does not, request 4 replays (cumulative `replayed`: 0, 1, 1, 2). TODO: the pins. */
+export const LOGIN_IDS_CASE_PINS: readonly { readonly replayed: number }[] | undefined = undefined;
+
+/**
+ * Runs case 3 on ONE ON daemon in test mode (not the judge's 12) and returns each request's own `login start:` lines.
+ * Throws on a daemon that cannot start or a request whose lines do not arrive: a measurement run, never a verdict.
+ */
+export async function runLoginIdsCase(
+  env: V3ProbeEnv,
+  root: string,
+  waitMs: number = LOGIN_REPLAY_WAIT_MS,
+): Promise<{ readonly rows: readonly string[]; readonly lines: readonly string[] }[]> {
+  const base = join(root, "login-ids-case");
+  const dirs = { login: join(base, "login"), ids: join(base, "ids") };
+  for (const [d, src, file] of [
+    [dirs.login, LOGIN_APP_JSON, ["src", "login.al", LOGIN_AL]],
+    [dirs.ids, IDS_APP_JSON, ["src", "ids.al", IDS_AL]],
+  ] as const) {
+    await mkdir(join(d, file[0]), { recursive: true });
+    await writeFile(join(d, "app.json"), src);
+    await writeFile(join(d, file[0], file[1]), file[2]);
+  }
+  await mkdir(join(dirs.ids, "LethALResources"), { recursive: true });
+  await writeFile(join(dirs.ids, "LethALResources", "login-ids.txt"), "M0001\n");
+  const dir = resolve(base, "run");
+  const errFile = join(dir, "stderr.txt");
+  await mkdir(dir, { recursive: true });
+  const cache = env.cacheDir !== undefined ? { ALRUNNER_CACHE: resolve(env.cacheDir) } : undefined;
+  const daemonEnv = { ...v3MutantDaemonEnv(cache, true), ALRUNNER_LOGIN_REPLAY_CHECK: "0" };
+  const spawn: ServerSpawnFn = (argv) =>
+    (env.serveSpawn ?? defaultServerSpawn)(argv, { cwd: dir, env: daemonEnv });
+  const s = new AlRunnerServer(absToolPath(env.alRunnerPath), spawn, [], "serve", () => errFile);
+  const out: { rows: string[]; lines: string[] }[] = [];
+  await s.start(env.serveDeadlineMs ?? 600_000, [env.packagesDir], 30, [
+    "--bc-version",
+    env.bcVersion,
+    "--no-download",
+    "--dep",
+    resolve(dirs.login),
+    ...(env.environment !== undefined ? ["--environment", env.environment] : []),
+  ]);
+  try {
+    let seen = 0;
+    for (const [n, kind] of LOGIN_IDS_CASE_REQUESTS.entries()) {
+      const r = await s.runEntries(
+        {
+          command: "runTests",
+          sourcePaths: [resolve(dirs.ids)],
+          testIsolation: "test",
+          entries: [
+            {
+              id: `r${n + 1}-${kind}`,
+              resources: {
+                "login-ids.txt":
+                  kind === "plain" ? "M0001\n" : "M0001\n#nonce:0123456789abcdef0123456789abcdef\n",
+              },
+              test: "Codeunit50871.",
+            },
+          ],
+        },
+        env.serveDeadlineMs ?? 300_000,
+      );
+      let t = "";
+      for (let waited = 0; ; waited += 100) {
+        t = await readFile(errFile, "utf8").catch(() => "");
+        if (count(t, /request \d+ done/g) >= n + 1 && count(t, START_LINE) >= n + 1) break;
+        if (waited >= waitMs)
+          throw new Error(`case 3 request ${n + 1}: its lines did not arrive within ${waitMs} ms`);
+        await sleep(100);
+      }
+      const all = t.split("\n").slice(0, -1);
+      out.push({
+        rows: r.tests.map((x) => `${String(x.entry)}:${String(x.name)}:${String(x.status)}`),
+        lines: all
+          .slice(seen)
+          .filter((l) => /^\s*login start:/.test(l))
+          .map((l) => l.trim()),
+      });
+      seen = all.length;
+    }
+  } finally {
+    await s.close();
+  }
+  return out;
+}
