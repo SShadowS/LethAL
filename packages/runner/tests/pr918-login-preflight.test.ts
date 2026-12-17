@@ -283,20 +283,24 @@ describe("PR-918 round 2: the census and the guard check", () => {
     );
   });
 
-  test("a daemon that prints no login start line leaves the codeunit unread, never taken as replayed", async () => {
-    const r = await lanesRig({
-      lanes: 0,
-      mutants: ["M0001"],
-      loginReplay: true,
-      loginPreflight: true,
-      serve: { rows: rowsWith("LETHAL-CENSUS:M0001:END") },
-    });
-    await baseline(r);
-    await prefetch(r, ["M0001"]);
-    expect(notices(r, "al-runner-v3-login-guard-check")[0]).toContain(
-      "left no readable 'login start:' line",
-    );
-  }, ownTimeout(30_000));
+  test(
+    "a daemon that prints no login start line leaves the codeunit unread, never taken as replayed",
+    async () => {
+      const r = await lanesRig({
+        lanes: 0,
+        mutants: ["M0001"],
+        loginReplay: true,
+        loginPreflight: true,
+        serve: { rows: rowsWith("LETHAL-CENSUS:M0001:END") },
+      });
+      await baseline(r);
+      await prefetch(r, ["M0001"]);
+      expect(notices(r, "al-runner-v3-login-guard-check")[0]).toContain(
+        "left no readable 'login start:' line",
+      );
+    },
+    ownTimeout(30_000),
+  );
 });
 
 describe("PR-918 round 2: per-entry resources and the constant login-ids.txt", () => {

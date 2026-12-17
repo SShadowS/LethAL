@@ -708,7 +708,9 @@ describe("PR-340 test 8: AL_STRICT_SEQUENTIAL on every mutant-run daemon", () =>
     for (const c of mutantCalls) expect(c.trim().endsWith("true")).toBe(true);
     // PR-918 step 5: the login guard check's daemon runs mutants with replay on, so it is a mutant-run daemon too;
     // exactly one such call, with no cause.
-    const guardCalls = calls.filter((c) => c.replace(/\s+/g, " ").trim() === "lane, mode, s, undefined, true");
+    const guardCalls = calls.filter(
+      (c) => c.replace(/\s+/g, " ").trim() === "lane, mode, s, undefined, true",
+    );
     expect(guardCalls).toHaveLength(1);
     const others = calls.filter(
       (c) =>
