@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**57 of 1425 records have work left (`tracked: PR-NNN` names the coord task).**
+**56 of 1425 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -1465,7 +1465,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1446** · al-runner v3: every lane but the first hashes all its files that are not .al before each request, because the lane's copy loses the fractions of a millisecond of their times: about 1,100 lane seconds, 3 minutes, of a full DO run · [R1446.md](docs/roadmap/R1446.md) · done (12d2e588e)
 - **R1447** · al-runner v3: at the end of a full DO run most lanes wait for one or two large blocks that happen to come last: 2 to 12 minutes of wall time in five finished runs, 6.8 on average; costliest-first in the last window, with small packs there, would nearly end it, in a simulation · [R1447.md](docs/roadmap/R1447.md) · done (1a525365e)
 - **R1448** · A gate server whose target was left uninstalled by a refused upgrade can be recovered without a restart: publish a higher version, uninstall it with its data, unpublish, publish the old one (measured on two scratch apps, not on the fixtures) · [R1448.md](docs/roadmap/R1448.md) · done (47f635555)
-- **R1453** · al-runner v3: send a mutant's first two covering test codeunits, and the rest only if they did not kill it: on a full DO run 28,192 of 93,900 test-codeunit runs came after the kill; estimated gain 23 to 27 minutes, not built · [R1453.md](docs/roadmap/R1453.md) · tracked: PR-906
+- **R1453** · al-runner v3: send a mutant's first two covering test codeunits, and the rest only if they did not kill it: on a full DO run 28,192 of 93,900 test-codeunit runs came after the kill; estimated gain 23 to 27 minutes; built as an opt-in switch (PR-906) · [R1453.md](docs/roadmap/R1453.md) · done (49bf18006)
 - **R1454** · Tests: nothing ran a whole session on the real al-runner v3 backend, so faults between the walk and the backend showed only in a live gate; a rig now does, and today's behaviour is measured for nine sequences · [R1454.md](docs/roadmap/R1454.md) · done (26c83e0b6)
 - **R1455** · v3: if al-runner's answer lacks a row only when a kill is repeated, the mutant reads `killed` or `error` by the way its kill check was sent; seen only with an invented answer · [R1455.md](docs/roadmap/R1455.md) · closed 2026-12-16 — a limit, no build: no stored real run has a missing row…
 - **R1456** · A full Document Output run takes about 4 hours; three models (Fable 5.2, astra, neon) each propose, independently, how to make it much faster, with 2 hours as the stretch target · [R1456.md](docs/roadmap/R1456.md) · tracked: PR-908
