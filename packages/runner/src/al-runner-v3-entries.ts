@@ -56,7 +56,9 @@ export const CENSUS_TEST_FILENAME = "LethALLoginCensus.Codeunit.al";
 
 /**
  * PR-918: reports the ids the login asked while `login-ids.txt` read CENSUS, the way the echo reports: an error text,
- * `LETHAL-CENSUS:<id,id,...>:END`. `CensusIds()` exists on the login-replay selector only.
+ * `LETHAL-CENSUS:<id,id,...>:<read|noread>:END`. `CensusIds()` and `LoginRead()` exist on the login-replay selector only.
+ * `read` says the login-path subscriber really ran in this session: if it did not, the nonce changes nothing and the
+ * premise of form G does not hold for this project.
  */
 export function emitCensusTest(objectId: number): string {
   return `codeunit ${objectId} "LethAL Login Census"
@@ -67,20 +69,33 @@ export function emitCensusTest(objectId: number): string {
     procedure Census()
     var
         Selector: Codeunit "Mutation Selector";
+        Read: Text;
     begin
-        Error('LETHAL-CENSUS:%1:END', Selector.CensusIds());
+        if Selector.LoginRead() then
+            Read := 'read'
+        else
+            Read := 'noread';
+        Error('LETHAL-CENSUS:%1:%2:END', Selector.CensusIds(), Read);
     end;
 }
 `;
 }
 
-/** PR-918: the ids a census row's message reports, or a reason it cannot be read (never an empty default). */
+/**
+ * PR-918: the ids a census row's message reports, or a reason it cannot be read (never an empty default). A census whose
+ * login-path subscriber did not run (`noread`) is not readable: the project's login never raised the event, so the nonce
+ * would change nothing.
+ */
 export function parseCensusMessage(
   message: string | undefined,
 ): { readonly ids: readonly string[] } | { readonly why: string } {
-  const m = /LETHAL-CENSUS:([^:]*):END/.exec(message ?? "");
+  const m = /LETHAL-CENSUS:([^:]*):(read|noread):END/.exec(message ?? "");
   if (m === null)
     return { why: `no LETHAL-CENSUS text in ${JSON.stringify((message ?? "").slice(0, 120))}` };
+  if (m[2] !== "read")
+    return {
+      why: "the login-path read did not run: the login never raised OnRegisterManualSetup in the census session, so a nonce in login-ids.txt would change nothing for this project",
+    };
   const ids = (m[1] ?? "").split(",").filter((x) => x !== "");
   return { ids: [...new Set(ids)].sort() };
 }
@@ -330,7 +345,15 @@ export function encodeGroups(
    * other id in the body file (the start file holds NONE). `census`: `login-ids.txt` reads CENSUS, where `Active()` is false
    * for every id, so no scoring entry may be encoded. Absent: today's entries.
    */
-  loginReplay?: { readonly set: ReadonlySet<string>; readonly census: boolean },
+  loginReplay?: {
+    readonly set: ReadonlySet<string>;
+    readonly census: boolean;
+    /**
+     * R1223, form G: a confirm, kill-pair or reproduction request. EVERY entry of it (an echo too) gets its own
+     * `login-ids.txt` = `ids` + `next()` (a fresh nonce line), so no entry's login key can match another entry's recording.
+     */
+    readonly nonce?: { readonly ids: string; readonly next: () => string };
+  },
 ): SentEntry[] {
   if (loginReplay?.census === true) {
     throw new AlRunnerV3EntriesEncodeError(
@@ -348,6 +371,13 @@ export function encodeGroups(
             [SELECTOR_START_RESOURCE_NAME]: inSet ? g.mutantId : SELECTOR_RESOURCE_NONE,
           };
     const key = g.key ?? g.mutantId;
+    const nonce = loginReplay?.nonce;
+    const base = resources;
+    // one copy per entry: each carries its own nonce line (the entries of a pair never share a login key)
+    const resourcesOfEntry = (): Record<string, string> =>
+      nonce === undefined
+        ? base
+        : { ...base, [SELECTOR_LOGIN_IDS_RESOURCE_NAME]: `${nonce.ids}${nonce.next()}\n` };
     if (echo)
       out.push({
         id: `${key}|echo`,
@@ -355,7 +385,7 @@ export function encodeGroups(
         key,
         codeunit: echoCodeunit,
         echo: true,
-        resources,
+        resources: resourcesOfEntry(),
         test: `Codeunit${echoCodeunit}.`,
       });
     for (const cu of g.codeunits) {
@@ -367,7 +397,7 @@ export function encodeGroups(
           key,
           codeunit: one.codeunit,
           echo: false,
-          resources,
+          resources: resourcesOfEntry(),
           test: one.test,
           call: cu,
           ...(one.excludeTests !== undefined ? { excludeTests: one.excludeTests } : {}),
@@ -381,7 +411,7 @@ export function encodeGroups(
         key,
         codeunit: cu,
         echo: false,
-        resources,
+        resources: resourcesOfEntry(),
         test: `Codeunit${cu}.`,
         ...(leftOut !== undefined && leftOut.length > 0 ? { excludeTests: leftOut } : {}),
       });

@@ -1332,7 +1332,10 @@ describe("7: selector parity: v2's staged resource selector bytes, and the echo"
 
   // PR-918. Red: stage() without the `loginReplay` argument.
   test("PR-918: with loginReplay on, serve-entries stages the login-replay selector, its echo and the three files", async () => {
-    const r = await rig({ extra: { loginReplay: true } });
+    const r = await rig({
+      extra: { loginReplay: true },
+      appExtra: { application: "28.0.0.0" }, // the System Application dependency the selector needs
+    });
     const active = join(r.l.scratch, "active");
     expect(await readFile(join(active, "MutationSelector.Codeunit.al"), "utf8")).toBe(
       emitResourceSelector({

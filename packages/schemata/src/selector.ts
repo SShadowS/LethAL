@@ -262,6 +262,7 @@ function emitLoginReplaySelector(cfg: {
         Asked: List of [Text];
         StartId: Text;
         BodyId: Text;
+        LoginEventRead: Boolean;
 
     procedure Active(MutantId: Text): Boolean
     begin
@@ -315,9 +316,16 @@ function emitLoginReplaySelector(cfg: {
         exit(Result);
     end;
 
+    // True once the login-path subscriber below ran in this session: the census reports it (the read is proved per project).
+    procedure LoginRead(): Boolean
+    begin
+        exit(LoginEventRead);
+    end;
+
     [EventSubscriber(ObjectType::Codeunit, Codeunit::"Guided Experience", 'OnRegisterManualSetup', '', false, false)]
     local procedure ReadLoginIdsOnLogin()
     begin
+        LoginEventRead := true;
         LoadLoginIds();
     end;
 

@@ -6,8 +6,19 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { AlRunnerV3UnprovenBatchError } from "../src/al-runner-v3-backend";
-import { assertEntriesWellFormed, encodeGroups } from "../src/al-runner-v3-entries";
+import { emitResourceSelector } from "@lethal/schemata";
+import {
+  AlRunnerV3LoginReplayError,
+  AlRunnerV3UnprovenBatchError,
+  LOGIN_REPLAY_NO_SYSTEM_APP_CODE,
+  assertSystemApplicationDependency,
+} from "../src/al-runner-v3-backend";
+import {
+  assertEntriesWellFormed,
+  emitCensusTest,
+  encodeGroups,
+  parseCensusMessage,
+} from "../src/al-runner-v3-entries";
 import {
   CU,
   CU2,
@@ -32,9 +43,14 @@ const startLine = (replayed: number, kept: number): string =>
 
 /** Rows: the census codeunit reports `ids`; everything else passes. */
 const rowsWith =
-  (censusMessage: string | undefined) =>
-  (_m: string, cu: number): FakeRow[] =>
-    cu === CENSUS_CU
+  (short: string | undefined) =>
+  (_m: string, cu: number): FakeRow[] => {
+    // `LETHAL-CENSUS:<ids>:END` is shorthand for a census whose login read ran (`...:read:END`); a full message passes as is
+    const censusMessage = short?.replace(
+      /^LETHAL-CENSUS:([^:]*):END$/,
+      "LETHAL-CENSUS:$1:read:END",
+    );
+    return cu === CENSUS_CU
       ? [
           {
             method: "Census",
@@ -45,6 +61,7 @@ const rowsWith =
       : cu === CU2
         ? [{ method: "C", status: "pass" }]
         : allPass(_m, cu, 0, 0);
+  };
 
 /**
  * A daemon's cumulative `login start:` counts: a guard request (entries G1, G2 of one codeunit) replays once when its
@@ -408,5 +425,154 @@ describe("PR-918 round 2: the per-daemon line", () => {
     await prefetch(r, ["M0001"]);
     await r.b.closeDaemons();
     expect(notices(r, "al-runner-v3-login-replay-daemon")).toEqual([]);
+  });
+});
+
+describe("PR-918 round 4 (MUST 3): the guard check is report-only, in fact", () => {
+  const sleep = (ms: number) => new Promise<void>((res) => setTimeout(res, ms));
+  const isGuardOf = (req: Req, cu: number) =>
+    req.mutants.includes("G1") && (req.tests[0] ?? "").startsWith(`Codeunit${cu}.`);
+
+  // Red: rethrow a non-request error in the per-codeunit catch (the old `if (!(err instanceof AlRunnerServerRequestError)) throw err`).
+  test("a codeunit whose login start line does not parse is named unread with its reason; the other codeunit is checked and the run goes on", async () => {
+    const good = guardStderr([CU, CU2]);
+    const r = await lanesRig({
+      lanes: 0,
+      mutants: ["M0001"],
+      loginReplay: true,
+      loginPreflight: true,
+      secondCu: true,
+      rows: rowsWith("LETHAL-CENSUS:M0001:END"),
+      serve: {
+        rows: rowsWith("LETHAL-CENSUS:M0001:END"),
+        stderr: (n, req, daemon) =>
+          isGuardOf(req, CU2) ? ["login start: not a line"] : good(n, req, daemon),
+      },
+    });
+    await baseline(r);
+    await prefetch(r, ["M0001"]); // does not throw
+    const [text] = notices(r, "al-runner-v3-login-guard-check");
+    expect(text).toContain("2 test codeunit(s) checked");
+    expect(text).toContain(`1 test codeunit(s) unread: ${CU2} (`);
+    expect(text).toContain("does not parse");
+    expect(text).not.toContain(`unread: ${CU} `);
+    // the run went on: M0001's prefetched rows are served
+    await r.b.activate("M0001");
+    expect((await r.b.run(A, OPTS)).outcome).toBeDefined();
+  });
+
+  // Red: give the guard request `v3CallDeadlineMs(s, 2)` again, or drop the catch of a timeout.
+  test("a codeunit whose guard request times out is named, with a deadline of two times its test count; the run goes on", async () => {
+    const good = guardStderr([CU, CU2]);
+    const r = await lanesRig({
+      lanes: 0,
+      mutants: ["M0001"],
+      loginReplay: true,
+      loginPreflight: true,
+      secondCu: true,
+      rows: rowsWith("LETHAL-CENSUS:M0001:END"),
+      serve: {
+        rows: rowsWith("LETHAL-CENSUS:M0001:END"),
+        stderr: good,
+        hold: async (_n, req) => {
+          if (isGuardOf(req, CU2)) await sleep(1500);
+        },
+      },
+    });
+    const asked: number[] = [];
+    r.b.seams.guardDeadlineMs = (_s, tests) => {
+      asked.push(tests);
+      return tests * 100; // CU holds A and B (2 tests), CU2 holds C (1): 400 ms and 200 ms
+    };
+    await baseline(r);
+    await prefetch(r, ["M0001"]);
+    expect(asked).toEqual([4, 2]); // 2 x the codeunit's test count, in codeunit order
+    const [text] = notices(r, "al-runner-v3-login-guard-check");
+    expect(text).toContain(`1 test codeunit(s) unread: ${CU2} (`);
+    expect(text).toMatch(/no summary line within \d+ ms/);
+    expect(text).not.toContain(`unread: ${CU} `);
+    await r.b.activate("M0001");
+    expect((await r.b.run(A, OPTS)).outcome).toBeDefined();
+  });
+});
+
+describe("PR-918 round 4 (MUST 4): the login read is proved per project", () => {
+  // Red: parseCensusMessage ignores the flag.
+  test("a census whose login-path read did not run fails the census: replay is OFF for the run", async () => {
+    const r = await lanesRig({
+      lanes: 0,
+      mutants: ["M0001"],
+      loginReplay: true,
+      loginPreflight: true,
+      serve: { rows: rowsWith("LETHAL-CENSUS:M0001:noread:END"), stderr: guardStderr([CU]) },
+    });
+    await baseline(r);
+    await prefetch(r, ["M0001"]);
+    const [failed] = notices(r, "al-runner-v3-login-census-failed");
+    expect(failed).toContain("the login-path read did not run");
+    expect(notices(r, "al-runner-v3-login-census")).toEqual([]);
+    expect(notices(r, "al-runner-v3-login-guard-check")).toEqual([]);
+    // replay OFF: the daemons that scored M0001 started with =0
+    const after = r.serve.requests.findIndex((q) => q.ids.includes("NONE|census")) + 1;
+    for (const q of r.serve.requests.slice(after))
+      expect(r.serve.envs[q.daemon]?.[REPLAY]).toBe("0");
+  });
+
+  test("the census codeunit's text reports the flag beside the ids, and a text without it is refused", () => {
+    expect(parseCensusMessage("LETHAL-CENSUS:M0001,M0002:read:END")).toEqual({
+      ids: ["M0001", "M0002"],
+    });
+    expect(parseCensusMessage("LETHAL-CENSUS:M0001:END")).toHaveProperty("why");
+    expect(parseCensusMessage("LETHAL-CENSUS::noread:END")).toHaveProperty("why");
+    expect(emitCensusTest(79197)).toContain("Selector.LoginRead()");
+  });
+
+  test("the emitted selector sets its flag in the login-path subscriber, and exposes LoginRead()", () => {
+    const al = emitResourceSelector({
+      objectId: 79199,
+      artifactId: "a".repeat(32),
+      targetAppId: "",
+      loginReplay: true,
+    });
+    const sub = /ReadLoginIdsOnLogin\(\)\n {4}begin\n([\s\S]*?)\n {4}end;/.exec(al)?.[1] ?? "";
+    expect(sub).toContain("LoginEventRead := true;");
+    expect(al).toContain("procedure LoginRead(): Boolean");
+  });
+
+  // Red: drop assertSystemApplicationDependency in stage().
+  test("with replay ON and no System Application dependency, stage refuses with a clear code, not an alc error", async () => {
+    const err = await lanesRig({
+      lanes: 0,
+      mutants: ["M0001"],
+      loginReplay: true,
+      noApplication: true,
+      serve: { rows: rowsWith("LETHAL-CENSUS:M0001:END") },
+    }).then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+    expect(err).toBeInstanceOf(AlRunnerV3LoginReplayError);
+    expect((err as AlRunnerV3LoginReplayError).code).toBe(LOGIN_REPLAY_NO_SYSTEM_APP_CODE);
+    expect((err as Error).message).toContain("System Application");
+  });
+
+  test("the dependency check: the System Application directly, or `application`, passes; neither refuses; the switch off never asks", () => {
+    const SA = "63ca2fa4-4f03-4f2b-a480-172fef340d3f";
+    expect(() => assertSystemApplicationDependency({ dependencies: [{ id: SA }] })).not.toThrow();
+    expect(() => assertSystemApplicationDependency({ application: "28.0.0.0" })).not.toThrow();
+    expect(() => assertSystemApplicationDependency({ dependencies: [{ id: "x" }] })).toThrow(
+      /System Application/,
+    );
+    expect(() => assertSystemApplicationDependency({})).toThrow(/System Application/);
+  });
+
+  test("the switch off with no System Application dependency stages as before", async () => {
+    const r = await lanesRig({
+      lanes: 0,
+      mutants: ["M0001"],
+      noApplication: true,
+      serve: { rows: rowsWith("LETHAL-CENSUS:M0001:END") },
+    });
+    expect(r.b).toBeDefined();
   });
 });

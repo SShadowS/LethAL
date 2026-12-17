@@ -469,6 +469,8 @@ export async function lanesRig(
     confirmFreshKey?: boolean;
     /** PR-918: run the census and the guard check (default false in the rig: the seam skips them). */
     loginPreflight?: boolean;
+    /** PR-918: the target's app.json names no `application` and no dependency (no System Application). */
+    noApplication?: boolean;
     /** PR-679: add a second test codeunit (`CU2`, one test `C`) to the suite. */
     secondCu?: boolean;
     /** PR-679: `alRunnerV3.echoDrop`. */
@@ -506,7 +508,13 @@ export async function lanesRig(
   for (const d of [batch, testDir, deps]) await mkdir(d, { recursive: true });
   await writeFile(
     join(batch, "app.json"),
-    JSON.stringify({ id: TARGET_ID, name: "T", version: "1.0.0.0", runtime: "17.0" }),
+    JSON.stringify({
+      id: TARGET_ID,
+      name: "T",
+      version: "1.0.0.0",
+      runtime: "17.0",
+      ...(o.noApplication === true ? {} : { application: "28.0.0.0" }),
+    }),
   );
   await writeFile(
     join(batch, "mutant-manifest.json"),

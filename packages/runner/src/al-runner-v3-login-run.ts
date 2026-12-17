@@ -43,13 +43,14 @@ export const censusFailedText = (why: string, ms: number): string =>
   `[lethal] ${LOGIN_CENSUS_FAILED_CODE}: ${why} (after ${ms} ms); login replay is OFF for this run: its daemons start with ALRUNNER_LOGIN_REPLAY=0 and every id is a body id (PR-918)`;
 
 /**
- * The guard check's warning. `missed` are the test codeunit ids whose second entry did not replay; `unread` are the ones
- * whose request left no readable `login start:` line. All codeunits missed: the run says replay did nothing.
+ * The guard check's warning. `missed` are the test codeunit ids whose second entry did not replay; `unread` are the ones the
+ * check could not read (no `login start:` line, a timeout, an error), each with its reason. All codeunits missed: the run
+ * says replay did nothing. The wall time is the check's cost: it runs every test codeunit twice per deploy.
  */
 export function guardText(
   checked: number,
   missed: readonly number[],
-  unread: readonly number[],
+  unread: readonly { readonly cu: number; readonly why: string }[],
   ms: number,
 ): string {
   const parts: string[] = [];
@@ -59,7 +60,7 @@ export function guardText(
     );
   if (unread.length > 0)
     parts.push(
-      `${unread.length} test codeunit(s) left no readable 'login start:' line: ${unread.join(",")}`,
+      `${unread.length} test codeunit(s) unread: ${unread.map((u) => `${u.cu} (${u.why})`).join("; ")}`,
     );
   const nothing = checked > 0 && missed.length === checked;
   return `[lethal] ${LOGIN_GUARD_CODE}: ${checked} test codeunit(s) checked in ${ms} ms; ${parts.length === 0 ? "every one replayed its second entry" : parts.join("; ")}${nothing ? "; replay did nothing in this run" : ""}; their entries run as usual, a miss costs time and never a verdict (PR-918)`;

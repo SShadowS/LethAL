@@ -2476,6 +2476,45 @@ class LoginCensusError extends Error {
   }
 }
 
+/**
+ * PR-918 (R1223): a confirm, kill-pair or reproduction request was asked for on a replay daemon before the census gave the
+ * run its login set. Sent without a nonce it could replay a recording, so it is refused (never sent plain). Extends `Error`
+ * directly.
+ */
+export class AlRunnerV3LoginNonceError extends Error {
+  constructor(why: string) {
+    super(`al-runner-v3-login-replay-nonce-before-census: ${why} (PR-918)`);
+    this.name = "AlRunnerV3LoginNonceError";
+  }
+}
+
+/** The System Application's app id: the `Guided Experience` codeunit the login-path subscriber names lives there. */
+const SYSTEM_APPLICATION_ID = "63ca2fa4-4f03-4f2b-a480-172fef340d3f";
+export const LOGIN_REPLAY_NO_SYSTEM_APP_CODE = "al-runner-v3-login-replay-no-system-application";
+
+/**
+ * PR-918 (MUST 4): the login-replay selector names `Codeunit "Guided Experience"`, so the target must depend on the System
+ * Application: directly, or through app.json's `application` (the Microsoft Application, which includes it). Else alc would
+ * fail with AL0185 at the first compile; this is the clear refusal at stage.
+ */
+export function assertSystemApplicationDependency(
+  appJson: Readonly<Record<string, unknown>>,
+): void {
+  const deps = Array.isArray(appJson.dependencies) ? appJson.dependencies : [];
+  const direct = deps.some(
+    (d) =>
+      typeof d === "object" &&
+      d !== null &&
+      String((d as Record<string, unknown>).id ?? "").toLowerCase() === SYSTEM_APPLICATION_ID,
+  );
+  const viaApplication = typeof appJson.application === "string" && appJson.application !== "";
+  if (!direct && !viaApplication)
+    throw new AlRunnerV3LoginReplayError(
+      `"alRunnerV3.loginReplay" is on, but the target's app.json depends on neither the System Application (${SYSTEM_APPLICATION_ID}) nor the Microsoft Application ("application"); the login-replay selector subscribes to Codeunit "Guided Experience" and would not compile (AL0185). Add the dependency, or turn the switch off`,
+      LOGIN_REPLAY_NO_SYSTEM_APP_CODE,
+    );
+}
+
 /** PR-918: how long the guard check waits for a request's own `login start:` line (it is printed before the answer's marker). */
 const LOGIN_GUARD_WAIT_MS = 10_000;
 
@@ -4284,6 +4323,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     confirmFreshKey?: boolean;
     /** PR-918 (tests only): no census and no guard check, an empty login set; the PR-402 tests do not exercise them. */
     skipLoginPreflight?: boolean;
+    /** PR-918 (tests only): the guard check's request deadline in ms, given the stop seconds and the request's test count. */
+    guardDeadlineMs?: (stopSeconds: number, tests: number) => number;
     /** PR-256 (tests only): bends an entries body after it is built and before the shape guard. */
     entriesBodyTamper?: (body: Record<string, unknown>) => void;
     /** PR-115: replaces `BASELINE_BATCH_SIZE` (leg DBM and the unit tests). */
@@ -6361,11 +6402,13 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     }
     const { artifactId } = await readManifestIds(toDir);
     if (this.entries) {
-      assertResourceSelectorRuntime(
-        JSON.parse(await readFile(join(toDir, "app.json"), "utf8")) as Record<string, unknown>,
-        "resource",
-      );
+      const stagedJson = JSON.parse(await readFile(join(toDir, "app.json"), "utf8")) as Record<
+        string,
+        unknown
+      >;
+      assertResourceSelectorRuntime(stagedJson, "resource");
       const replay = this.cfg.loginReplay === true;
+      if (replay) assertSystemApplicationDependency(stagedJson);
       await installResourceSelector(toDir, this.cfg.selectorObjectId, artifactId, replay);
       const echoId = await readEchoId(toDir);
       await writeFile(
@@ -11395,11 +11438,17 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   }
 
   /** The login state `encodeGroups` takes; `undefined` with the switch off (today's entries, byte for byte). */
-  private loginEncode():
-    | { readonly set: ReadonlySet<string>; readonly census: boolean }
-    | undefined {
+  private loginEncode(nonce = false): Parameters<typeof encodeGroups>[5] {
     if (this.cfg.loginReplay !== true) return undefined;
-    return { set: this.loginSet ?? new Set<string>(), census: this.loginCensusActive };
+    const base = { set: this.loginSet ?? new Set<string>(), census: this.loginCensusActive };
+    if (!nonce) return base;
+    // R1223 (MUST 2): a confirm, pair or repro entry without a login set to key from is never sent plain.
+    const ids = this.loginIdsExpected;
+    if (ids === undefined)
+      throw new AlRunnerV3LoginNonceError(
+        "a confirm, kill-pair or reproduction request on a replay daemon was asked for before the census gave the run its login set",
+      );
+    return { ...base, nonce: { ids, next: () => this.freshLoginNonce() } };
   }
 
   /**
@@ -11412,6 +11461,13 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       await writeFile(lane.resourcePath(), SELECTOR_RESOURCE_NONE, "utf8");
       return;
     }
+    // a body id: the start file is written NONE here, not left to the last `clearMutant`
+    if (this.cfg.loginReplay === true)
+      await writeFile(
+        lane.resourcePathOf(SELECTOR_START_RESOURCE_NAME),
+        SELECTOR_RESOURCE_NONE,
+        "utf8",
+      );
     await writeFile(lane.resourcePath(), m, "utf8");
   }
 
@@ -11464,17 +11520,22 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   }
 
   /**
-   * R1223, form G. Runs `f`, a request on a replay daemon, with `login-ids.txt` = the run's login set plus a nonce line, so
-   * the key of its login can never match a recording: it does a real login and records one that nothing reuses. The plain
-   * set is put back after, even on a throw. A daemon that is not a replay daemon (the switch off, a failed census) gets nothing.
+   * R1223, form G, for the one request that has no entries: the carry walk (a batch body, one session). Runs `f` with the
+   * FILE `login-ids.txt` = the run's login set plus a nonce line, so the key of its login can never match a recording. The
+   * plain set is put back after, even on a throw. Every other request carries a nonce PER ENTRY (`encodeGroups`). A daemon
+   * that is not a replay daemon (the switch off, a failed census) gets nothing; a replay daemon before the census throws.
    */
   private async withLoginNonce<T>(
     lane: Lane,
     daemon: Daemon | undefined,
     f: () => Promise<T>,
   ): Promise<T> {
+    if (daemon?.replay !== true) return f();
     const plain = this.loginIdsExpected;
-    if (daemon?.replay !== true || plain === undefined) return f();
+    if (plain === undefined)
+      throw new AlRunnerV3LoginNonceError(
+        "a confirm-like carry walk on a replay daemon was asked for before the census gave the run its login set",
+      );
     const path = lane.resourcePathOf(SELECTOR_LOGIN_IDS_RESOURCE_NAME);
     lane.loginNonce = this.freshLoginNonce();
     try {
@@ -11572,7 +11633,11 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       );
       if ("why" in parsed) throw new LoginCensusError(parsed.why);
       const known = this.proof?.manifestIds;
-      const stray = known === undefined ? undefined : parsed.ids.find((id) => !known.has(id));
+      if (known === undefined)
+        throw new LoginCensusError(
+          "the run has no proven manifest to check the census ids against",
+        );
+      const stray = parsed.ids.find((id) => !known.has(id));
       if (stray !== undefined)
         throw new LoginCensusError(`the login asked id ${stray}, which the manifest does not know`);
       return parsed.ids;
@@ -11598,16 +11663,20 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       byMode.set(k, g);
     }
     const missed: number[] = [];
-    const unread: number[] = [];
+    const unread: { cu: number; why: string }[] = [];
     let checked = 0;
     for (const { mode, cus } of byMode.values()) {
       checked += cus.length;
-      let reached = 0;
       await this.closeLane(lane, "probe");
-      try {
-        const daemon = await this.spawnDaemon(lane, mode, s, undefined, true); // replay ON
-        for (const cu of cus) {
-          reached += 1;
+      let daemon: Daemon | undefined;
+      for (const cu of cus) {
+        // Report only, in fact (MUST 3): ANY error of one codeunit (a timeout, a dead daemon, a refusal, an unparsable
+        // line) marks that codeunit unread with its reason, and the check goes on with a fresh daemon. Only a stop signal
+        // ends it. The deadline is the codeunit's own: its guard request runs the codeunit TWICE (G1, G2), so two times its
+        // test count (a codeunit with no recorded suite counts 1).
+        const tests = 2 * (this.suitePerCodeunit.get(cu)?.length ?? 1);
+        try {
+          daemon ??= await this.spawnDaemon(lane, mode, s, undefined, true); // replay ON
           const test = `Codeunit${cu}.`;
           const entries = GUARD_BODY_IDS.map((id) => ({
             id: `${id}|${cu}`,
@@ -11621,7 +11690,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
           const before = loginStartsOf(daemon.server.stderrSoFar());
           await daemon.server.runEntries(
             { ...lane.requestBase(mode), entries },
-            v3CallDeadlineMs(s, 2),
+            (this.seams.guardDeadlineMs ?? v3CallDeadlineMs)(s, tests),
           );
           let after = before;
           for (let waited = 0; waited < LOGIN_GUARD_WAIT_MS; waited += 100) {
@@ -11629,21 +11698,25 @@ export class AlRunnerV3Backend implements ExecutionBackend {
             if (after.length > before.length) break;
             await new Promise((r) => setTimeout(r, 100));
           }
-          if (after.length <= before.length) unread.push(cu);
+          if (after.length <= before.length)
+            unread.push({ cu, why: "left no readable 'login start:' line" });
           else if (
             (after[after.length - 1]?.replayed ?? 0) - (before[before.length - 1]?.replayed ?? 0) <
             1
           )
             missed.push(cu);
+        } catch (err) {
+          await this.closeLane(lane, "probe");
+          if (this.endedByStop(err)) throw err;
+          // the daemon is unknown after any error: the next codeunit gets a fresh one
+          daemon = undefined;
+          unread.push({
+            cu,
+            why: (err instanceof Error ? err.message : String(err)).slice(0, 160),
+          });
         }
-      } catch (err) {
-        if (!(err instanceof AlRunnerServerRequestError)) throw err;
-        // a daemon that died in the check: the codeunits it did not reach are unread, never taken as replayed
-        // (the one it died in is the last one reached)
-        unread.push(...cus.slice(Math.max(0, reached - 1)).filter((c) => !unread.includes(c)));
-      } finally {
-        await this.closeLane(lane, "probe");
       }
+      await this.closeLane(lane, "probe");
     }
     this.notify(LOGIN_GUARD_CODE, guardText(checked, missed, unread, monoNow() - t0));
   }
@@ -12084,14 +12157,16 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     const prev = lane.inFlight;
     lane.inFlight = kind;
     try {
-      const go = () =>
-        this.sendInFlight(lane, groups, kind, mode, groupCount, alone, excluded, echoForced);
-      // R1223, form G: a confirm, a kill pair or a reproduction carries a nonce key. A scoring request (the warm-up,
-      // the prefetch, a first mutant request sent live) reads the plain set. The pair callers say so with `pairInFlight`;
-      // the others are told apart by the activation (`confirmLikeNow`), never by the entry text.
-      return kind === "live" && (lane.pairInFlight || this.confirmLikeNow(lane))
-        ? await this.withLoginNonce(lane, lane.daemonFor(mode), go)
-        : await go();
+      return await this.sendInFlight(
+        lane,
+        groups,
+        kind,
+        mode,
+        groupCount,
+        alone,
+        excluded,
+        echoForced,
+      );
     } finally {
       lane.inFlight = prev;
     }
@@ -12130,6 +12205,11 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     // exactly as an echoing session makes them. Only then is its set of paths known (the stop it really carries, the
     // sidecar the session runs), and only then may it drop its echoes: below, once `stop` is decided.
     let echo = true;
+    // R1223, form G: a confirm, a kill pair or a reproduction on a replay daemon gives EVERY entry its own nonce key. A scoring
+    // request (the warm-up, the prefetch, a first mutant request sent live) reads the plain set. The pair callers say so with
+    // `pairInFlight`; the others are told apart by the activation (`confirmLikeNow`), never by the entry text.
+    const nonceNow =
+      daemon.replay === true && kind === "live" && (lane.pairInFlight || this.confirmLikeNow(lane));
     const echoMayDrop = kind !== "warmup" && !echoForced && this.sessionEchoWhy() === undefined;
     // The choices the decision pass ended on, so a drop re-encodes the SAME groups the same way.
     let finalGroups: readonly EntryGroup[] = groups;
@@ -12141,7 +12221,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         (id) => alone?.calls.get(id) ?? this.isolated(id),
         excluded === undefined ? undefined : (cu, g) => excluded(cu, g, withRefusedCut),
         echo,
-        this.loginEncode(),
+        this.loginEncode(nonceNow),
       );
     // PR-94: a prefetch or live request whose entries are all whole or a prefix cut sends
     // `runSelectedOnly`, so the excluded tail does not run. Never in `requestBase` (the baseline and the
