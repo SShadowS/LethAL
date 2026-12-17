@@ -25,8 +25,17 @@ afterEach(cleanRigs);
 const C2 = ref2("C");
 const REFS = [A, B, C2];
 const pass = (method: string): FakeRow => ({ method, status: "pass" });
-const fail = (method: string): FakeRow => ({ method, status: "fail", message: `killed by ${method}` });
-const notRun = (method: string, message: string): FakeRow => ({ method, status: "error", notRun: true, message });
+const fail = (method: string): FakeRow => ({
+  method,
+  status: "fail",
+  message: `killed by ${method}`,
+});
+const notRun = (method: string, message: string): FakeRow => ({
+  method,
+  status: "error",
+  notRun: true,
+  message,
+});
 const rowsWith =
   (over?: (m: string, cu: number, n: number) => FakeRow[] | undefined): RowsFn =>
   (m, cu, _d, n) =>
@@ -63,7 +72,9 @@ const live = (ev: readonly V3RequestTimed[]) => ev.filter((e) => e.kind === "liv
 
 describe("R1471: a purpose on every live request, never unknown", () => {
   test("a session with a prefetch, a kill and walks: every live event has a purpose from the set, and no other kind has one", async () => {
-    const { r, ev } = await rig(rowsWith((m, cu) => (m === "M0001" && cu === CU ? [fail("A"), pass("B")] : undefined)));
+    const { r, ev } = await rig(
+      rowsWith((m, cu) => (m === "M0001" && cu === CU ? [fail("A"), pass("B")] : undefined)),
+    );
     await baseline(r);
     await prefetch(r, ["M0001", "M0002"]);
     for (const m of ["M0001", "M0002", "M0003"]) {
@@ -86,12 +97,12 @@ describe("R1471: a purpose on every live request, never unknown", () => {
     // biome-ignore lint/suspicious/noExplicitAny: the private send path, as a caller the types do not see
     const b = r.b as any;
     const before = r.serve.requests.length;
-    await expect(b.requestOne(b.lane, [{ mutantId: "M0001", codeunits: [CU] }], "liveMs", b.modeOfCall(CU), 1)).rejects.toBeInstanceOf(
-      AlRunnerV3LivePurposeError,
-    );
-    await expect(b.send(b.lane, [{ mutantId: "M0001", codeunits: [CU] }], "live", b.modeOfCall(CU), 1)).rejects.toBeInstanceOf(
-      AlRunnerV3LivePurposeError,
-    );
+    await expect(
+      b.requestOne(b.lane, [{ mutantId: "M0001", codeunits: [CU] }], "liveMs", b.modeOfCall(CU), 1),
+    ).rejects.toBeInstanceOf(AlRunnerV3LivePurposeError);
+    await expect(
+      b.send(b.lane, [{ mutantId: "M0001", codeunits: [CU] }], "live", b.modeOfCall(CU), 1),
+    ).rejects.toBeInstanceOf(AlRunnerV3LivePurposeError);
     expect(r.serve.requests.length).toBe(before);
   });
 });

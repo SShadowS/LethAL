@@ -2401,7 +2401,9 @@ export const V3_STOP_SKIP_TEXT =
  */
 export class AlRunnerV3LivePurposeError extends Error {
   constructor(where: string) {
-    super(`al-runner-v3-live-purpose-missing: a live request was sent without a purpose (${where}) (R1471)`);
+    super(
+      `al-runner-v3-live-purpose-missing: a live request was sent without a purpose (${where}) (R1471)`,
+    );
     this.name = "AlRunnerV3LivePurposeError";
   }
 }
@@ -11694,7 +11696,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     timed: SendTimed = {},
   ): Promise<SendAnswer> {
     // R1471: a live request names its purpose before anything is sent.
-    if (kind === "live" && timed.purpose === undefined) throw new AlRunnerV3LivePurposeError("send");
+    if (kind === "live" && timed.purpose === undefined)
+      throw new AlRunnerV3LivePurposeError("send");
     // PR-885: sticky, because the tail's stability runs read any error of one send as "unstable".
     if (this.hashMixed !== undefined) throw this.hashMixedError(this.hashMixed);
     const daemon = lane.daemonFor(mode);
@@ -12198,7 +12201,16 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     const outs: RequestOut[] = [];
     for (const { mode, groups: mine } of byMode.values()) {
       outs.push(
-        await this.requestOne(lane, mine, phase, mode, groups.length, alone, false, purpose !== undefined ? { purpose } : {}),
+        await this.requestOne(
+          lane,
+          mine,
+          phase,
+          mode,
+          groups.length,
+          alone,
+          false,
+          purpose !== undefined ? { purpose } : {},
+        ),
       );
     }
     const [first, ...rest] = outs;
@@ -12236,7 +12248,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     echoForced = false,
     tag: { readonly purpose?: V3LivePurpose; readonly resend?: V3RequestDiscard } = {},
   ): Promise<RequestOut> {
-    if (phase === "liveMs" && tag.purpose === undefined) throw new AlRunnerV3LivePurposeError("requestOne");
+    if (phase === "liveMs" && tag.purpose === undefined)
+      throw new AlRunnerV3LivePurposeError("requestOne");
     const hold: { rec?: V3RequestTimed } = {};
     let emitted = false;
     const emitHeld = (discarded?: V3RequestDiscard): void => {
@@ -12245,7 +12258,18 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       this.requestTimedSink?.({ ...hold.rec, ...(discarded !== undefined ? { discarded } : {}) });
     };
     try {
-      return await this.requestOneHeld(lane, groups, phase, mode, groupCount, alone, echoForced, tag, hold, emitHeld);
+      return await this.requestOneHeld(
+        lane,
+        groups,
+        phase,
+        mode,
+        groupCount,
+        alone,
+        echoForced,
+        tag,
+        hold,
+        emitHeld,
+      );
     } finally {
       emitHeld();
     }
@@ -12429,7 +12453,10 @@ export class AlRunnerV3Backend implements ExecutionBackend {
           lane,
           fallback === "cut" ? "timeout" : "unkept-row",
         );
-      return this.requestOne(lane, groups, phase, mode, groupCount, alone, true, { ...tag, resend: "echo-fallback" });
+      return this.requestOne(lane, groups, phase, mode, groupCount, alone, true, {
+        ...tag,
+        resend: "echo-fallback",
+      });
     }
     // PR-94 (H1): v3's test scan is shallow (a `[Test]` with another attribute on its line is missed), so
     // under `runSelectedOnly` a test LethAL knows can fail to run, and the kept tests after it start from
@@ -12458,7 +12485,10 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         }
         // The codeunit is now in neverFlag, so `sendInFlight` strips any pair cut (PR-102, H1).
         // PR-679: a re-send of an echoed fallback keeps its echoes (its fallback must not come back).
-        return this.requestOne(lane, groups, phase, mode, groupCount, alone, echoForced, { ...tag, resend: "scan-gap" });
+        return this.requestOne(lane, groups, phase, mode, groupCount, alone, echoForced, {
+          ...tag,
+          resend: "scan-gap",
+        });
       }
     }
     // PR-56: the request after a kept refusal must not differ from the baseline where it cannot. On
@@ -13874,11 +13904,15 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     try {
       // R1471: a codeunit that two steps left out is a live return of its own kind
       const purpose: V3LivePurpose = tries === undefined ? "walk" : "walk-left-out";
-      const out = await this.request(lane, [{ mutantId: m, codeunits: [id] }], "liveMs", undefined, purpose).finally(
-        () => {
-          if (step !== undefined) step.liveMs += monoNow() - started;
-        },
-      );
+      const out = await this.request(
+        lane,
+        [{ mutantId: m, codeunits: [id] }],
+        "liveMs",
+        undefined,
+        purpose,
+      ).finally(() => {
+        if (step !== undefined) step.liveMs += monoNow() - started;
+      });
       const call = out.results.get(m)?.get(id);
       if (call === undefined) {
         // Its echo was the unkept entry, so nothing of the group stands: this mutant's `error`
@@ -14022,7 +14056,13 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     this.tailPacks.sent += 1;
     let out: RequestOut;
     try {
-      out = await this.request(lane, [{ mutantId: m, codeunits: ids }], "liveMs", { calls, first }, "tail-pack");
+      out = await this.request(
+        lane,
+        [{ mutantId: m, codeunits: ids }],
+        "liveMs",
+        { calls, first },
+        "tail-pack",
+      );
     } catch (err) {
       const entries = err instanceof AlRunnerV3EntriesRefusedError;
       if (entries || err instanceof AlRunnerServerRequestError) {
