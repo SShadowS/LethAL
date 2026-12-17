@@ -166,7 +166,7 @@ Measured on a fake runner by lethal-bugs, 750 random sessions a mode, 47,250 mut
 - `count` is an upper count, so the arms with `2` should be at or below it. Every step-1 kill that was not confirmed is named per mutant.
 - Saved entries count prefetch AND live, so that moved work does not read as saved work. Kill-pair entries and requests are reported beside them.
 
-**Scope B, the loss:** two files that only lose in the replay, as a pair of its own (`count`, `2`), because a request mixes files. **Limit: test entries equal (844), at most one echo more per split mutant, at most 2 prefetch requests more.** The two files always run together, in both arms, with packs of 256.
+**Scope B, the loss:** two files that only lose in the replay, as a pair of its own (`count`, `2`), because a request mixes files. **Limit: test entries equal (844), at most one echo more per split mutant, and prefetch requests by the formula below.** The two files always run together, in both arms, with packs of 256.
 
 | | Covered mutants | Can be split | Killed | Test entries |
 |---|---|---|---|---|
@@ -179,7 +179,15 @@ Measured on a fake runner by lethal-bugs, 750 random sessions a mode, 47,250 mut
 - **The second file was chosen from the replay for its shape** (53 can be split, none is killed), not from a run. It comes later in the manifest. **Expected: 40 go whole, all from the trigger code, and 83 are split.** Another number is to be explained first, and is no BLOCK by itself.
 - **What it does not add:** it has no kills. It helps to measure the cost of the split, not to show that kills stay. In scope B that rests on the 4 killed mutants among the 30.
 
-**Scope B runs on 2 lanes in both arms** (the orchestrator's ruling, 2026-12-16, before any arm ran). A pack is never split if it starts before the batch's first prefetch has come back, and this scope has only about 4 prefetch requests. At 6 lanes all of them could start too early, and then nothing is split. One lane does not pack, so 2 is the smallest number that works.
+**How many prefetch requests more** (the orchestrator's ruling, 2026-12-17, before any arm with two steps ran). P is the number of packs that two steps split. The judge counts it from the `count` arm, never from the arm with `2`: it rebuilds the packs by the build's rule (whole procedures in the manifest's order, up to 256 entries with the echoes) and takes those with a split mutant in the step records.
+- **Up to P more: expected.** Each split pack sends its second step as a request of its own.
+- **Above P, up to 2P: a note.** Each request above P needs a reason, written down before the next arm. A request can go out twice: in `loss/c1` three of the 14 prefetch requests seem to be followed by the same request with the echoes added.
+- **Above 2P: a BLOCK.**
+- **Expected for the two files: P = 4** (6 packs, the first goes whole, and one holds no mutant that can be split).
+- **The text said "at most 2 more", and that was wrong.** It came from the replay, which put all second steps of a file into one request. A correct build would have failed it.
+- Scope A has no such limit. Its requests are reported beside the saved entries.
+
+**Scope B runs on 2 lanes in both arms** (the orchestrator's ruling, 2026-12-16, before any arm ran). A pack is never split if it starts before the batch's first prefetch has come back, and this scope has only 6 packs. At 6 lanes all of them could start too early, and then nothing is split. One lane does not pack, so 2 is the smallest number that works.
 - **Below 62 split mutants, half of the replay's 123, the result is "loss not measured".** That is no PASS and no BLOCK. The count is printed beside the 123. For the first file alone the floor was 35, half of its 70 (the orchestrator's ruling of 2026-12-17, before any arm of the two files).
 - **The `count` arm goes first.** It marks the mutants that go whole at the start by the same rule. If it leaves fewer than 62, the second arm is not started.
 - **The loss is given per split mutant,** as test entries with the echoes beside them, and as lane seconds: the time of all prefetch and live requests of all lanes together. It is not given as wall time, because 2 lanes say nothing about the wall time at 6 or 8. A figure for a full run is then a calculation, and is called one.
