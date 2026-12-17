@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**56 of 1426 records have work left (`tracked: PR-NNN` names the coord task).**
+**57 of 1427 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -1474,6 +1474,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1459** · al-runner v3: tests that the baseline refused run again under every mutant on the way to a later passing test; on a full Document Output run one test codeunit takes about 30 % of the prefetch time that way, about 18,000 lane seconds · [R1459.md](docs/roadmap/R1459.md) · tracked: PR-910
 - **R1461** · a report does not tell the user that many tests were refused for one cause that lies in an earlier test of their codeunit: it lists them one by one, and the cause stands only in each test's own refusal text · [R1461.md](docs/roadmap/R1461.md) · tracked: PR-911
 - **R1463** · al-runner v3, costliest-last-window: a mutant that hangs looks cheap to the order in every run, because the order prices a block only by this run's baseline times; with the order on, a known hang most likely comes last each time, up to about 200 s of wall time per full run · [R1463.md](docs/roadmap/R1463.md) · tracked: PR-913
+- **R1464** · al-runner v3: a covering test that stands behind tests refused at the baseline could run alone first, and today's entry only when it fails alone: the refused tests would then run again only for those mutants · [R1464.md](docs/roadmap/R1464.md) · tracked: PR-914
 
 ---
 
