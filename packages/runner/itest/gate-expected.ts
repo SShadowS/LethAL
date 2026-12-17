@@ -518,8 +518,8 @@ export const GATE_WARNINGS: Readonly<Record<string, readonly string[]>> = {
   ],
   "al-runner-v3/TC-alone": ["al-runner-v3-isolate-tests"],
   // PR-906 (spec 2026-12-16-pr906-two-step-send.md, section 8): TC-on's set (the app has a refused test and a killing tail
-  // test) and the lanes notice. The switch adds no warning event. PREDICTED, never observed: a difference on a live run is
-  // pre-committed in an amendment. Amendment of 2026-12-17: SR's demo-data notice is out (docs/gates/alrunner-v3.md, leg TS).
+  // test) and the lanes notice. The switch adds no warning event. Predicted, then observed on 2026-12-17, after an
+  // amendment before any mutant was scored: SR's demo-data notice is out (docs/gates/alrunner-v3.md, leg TS).
   ...Object.fromEntries(
     ["TS-off", "TS-2"].map((s) => [
       `al-runner-v3/${s}`,
