@@ -53,6 +53,7 @@ Figures from the stored full run. lethal-bugs' own script and mine agree on all 
 | **Entries saved, prefetch and live together** | **17,381 to 22,246 = 18.5 to 23.7 %** |
 
 - **Estimated gain: 23 to 27 minutes of wall time** at 6 lanes, for the sure part, after the cost of echoes, more requests and live calls. The entry counts are exact for that run. The time is a model, because the events give no time per entry.
+- **What goes whole at the start takes nothing from that estimate** (added 2026-12-17, read from the same run). The model did not subtract it. The run has one batch. Only lane 0's first prefetch call began before a prefetch had come back: it held 62 mutants with 62 entries, and none of them could be split. Lanes 1 to 5 began 6.9 to 19.9 s after lane 0's first answer. The most it can be is one pack a lane, 6 x 256 = 1,536 of 93,900 entries (1.6 %), if every lane started too early.
 - **A project with few covering codeunits per mutant gets little.** 70 % of DO's mutants have 1 to 3 and go as today. One run and one project so far.
 - It does not replace PR-901 (the order of the work at the end of a run). The two largest blocks of the last window, about 1,970 and 1,622 s, do not shrink.
 
@@ -165,14 +166,25 @@ Measured on a fake runner by lethal-bugs, 750 random sessions a mode, 47,250 mut
 - `count` is an upper count, so the arms with `2` should be at or below it. Every step-1 kill that was not confirmed is named per mutant.
 - Saved entries count prefetch AND live, so that moved work does not read as saved work. Kill-pair entries and requests are reported beside them.
 
-**Scope B, the loss:** one file with the largest loss in the replay, as a pair of its own (`count`, `2`), because a request mixes files. **Limit: test entries equal (630), at most one echo more per split mutant, at most 2 prefetch requests more.** The file has 241 mutants with a covering test, and the replay splits 70 of them.
+**Scope B, the loss:** two files that only lose in the replay, as a pair of its own (`count`, `2`), because a request mixes files. **Limit: test entries equal (844), at most one echo more per split mutant, at most 2 prefetch requests more.** The two files always run together, in both arms, with packs of 256.
+
+| | Covered mutants | Can be split | Killed | Test entries |
+|---|---|---|---|---|
+| `CDOCustomer.TableExt.al` | 241 | 70 | 55 | 630 |
+| `CDOUpgradeTagDefinitions.Codeunit.al` | 53 | 53 | 0 | 214 |
+| **Together** | **294** | **123** | **55** | **844** |
+
+**Amendment of 2026-12-17 (the orchestrator's ruling), after the first arm and before any arm of the two files.** Scope B was the first file alone. Its `count` arm (`loss/c1`, 395cece3c) was accepted by the judge and had the expected 241 covered mutants, 55 killed and 630 entries, but it split only 30 of the 70, so the result is "loss not measured". It stays on the A/B's page as that.
+- **Why 30:** lane 0's first pack goes whole, because no prefetch has come back yet. Packs take the procedures in the manifest's order, and the first is the file's trigger code: 43 mutants with 190 entries, 40 of them with 4 or more codeunits. All 40 are in that pack. Lane 1 began after lane 0's first answer, so its first pack could already be split. A repeat would give 30 again.
+- **The second file was chosen from the replay for its shape** (53 can be split, none is killed), not from a run. It comes later in the manifest. **Expected: 40 go whole, all from the trigger code, and 83 are split.** Another number is to be explained first, and is no BLOCK by itself.
+- **What it does not add:** it has no kills. It helps to measure the cost of the split, not to show that kills stay. In scope B that rests on the 4 killed mutants among the 30.
 
 **Scope B runs on 2 lanes in both arms** (the orchestrator's ruling, 2026-12-16, before any arm ran). A pack is never split if it starts before the batch's first prefetch has come back, and this scope has only about 4 prefetch requests. At 6 lanes all of them could start too early, and then nothing is split. One lane does not pack, so 2 is the smallest number that works.
-- **Below 35 split mutants, half of the replay's 70, the result is "loss not measured".** That is no PASS and no BLOCK. The count is printed beside the 70.
+- **Below 35 split mutants the result is "loss not measured".** That is no PASS and no BLOCK. The count is printed beside the replay's 123. The floor was set as half of the first file's 70, and the ruling keeps it for both files.
 - **The `count` arm goes first.** It marks the mutants that go whole at the start by the same rule. If it leaves fewer than 35, the second arm is not started.
 - **The loss is given per split mutant,** as test entries with the echoes beside them, and as lane seconds: the time of all prefetch and live requests of all lanes together. It is not given as wall time, because 2 lanes say nothing about the wall time at 6 or 8. A figure for a full run is then a calculation, and is called one.
 
-**What may be judged at all** (ruling of the same day). An arm is refused if it was stopped early, quarantined, resumed or overlapped a suspend, if it lacks its step records or a field that the judge compares, or if its step records do not match its report and its end line. The arms are refused if two of them are the same run, or if they differ in the sources, the test sources, the settings, the tests that passed the baseline or the al-runner build. Another scope is a BLOCK: 1,623 and 241 count the mutants with a covering test (a report of the same files lists 2,073 and 332), and scope B must have 630 test entries. So are errors above 5 % of those mutants. The judge is a script, reviewed by lethal-bugs before the first arm.
+**What may be judged at all** (ruling of the same day). An arm is refused if it was stopped early, quarantined, resumed or overlapped a suspend, if it lacks its step records or a field that the judge compares, or if its step records do not match its report and its end line. The arms are refused if two of them are the same run, or if they differ in the sources, the test sources, the settings, the tests that passed the baseline or the al-runner build. Another scope is a BLOCK: 1,623 and 294 count the mutants with a covering test (a report of the same files lists 2,073 and 395), and scope B must have 844 test entries. So are errors above 5 % of those mutants. The judge is a script, reviewed by lethal-bugs before the first arm.
 
 **The times of scope A are reported and not judged,** and only after a PASS: lane seconds, and the wall time at 5 lanes, which is always called that. Two equal full runs have differed by 21 % in wall time.
 
