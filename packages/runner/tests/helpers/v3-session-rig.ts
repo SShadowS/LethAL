@@ -188,6 +188,8 @@ interface Inside {
     groups: readonly EntryGroup[],
     phase: "prefetchMs" | "liveMs",
     alone?: unknown,
+    /** R1471: a live request's purpose, passed through untouched. */
+    purpose?: unknown,
   ): Promise<unknown>;
 }
 
@@ -330,7 +332,7 @@ export async function v3SessionRig(o: SessionRigOpts = {}): Promise<SessionRig> 
   }
 
   const request = inside.request.bind(b);
-  inside.request = (lane, groups, phase, alone) => {
+  inside.request = (lane, groups, phase, alone, purpose) => {
     const none = groups.some((g) => !names.has(g.mutantId));
     log.push({
       lane: lane.index,
@@ -350,7 +352,7 @@ export async function v3SessionRig(o: SessionRigOpts = {}): Promise<SessionRig> 
           `${names.get(g.mutantId) ?? "NONE"}:${g.codeunits.map((id) => (id < 0 ? "?" : lettersOf([cuOf(id)]))).join("")}`,
       ),
     });
-    return request(lane, groups, phase, alone);
+    return request(lane, groups, phase, alone, purpose);
   };
 
   const events: RunEvent[] = [];
