@@ -16,6 +16,7 @@ import type {
   TestVerdict,
 } from "../src/backend";
 import type { RunEvent } from "../src/events";
+import { type KnownHangs, knownHangKey } from "../src/known-hangs";
 import { type SessionConfig, runSession } from "../src/orchestrator";
 import { type V3UnitOrder, orderUnitsCostliestFirst } from "../src/parallel-queue";
 import type { SessionReport } from "../src/report";
@@ -182,6 +183,8 @@ class ParStub implements ExecutionBackend {
   readonly activations: { lane: number; mutant: string }[] = [];
   closeSink: ((c: V3DaemonClose) => void) | undefined;
   unitOrderValue: V3UnitOrder | undefined;
+  /** R1463: the owner's `knownHangs` (unset: the stub has none). */
+  knownHangsValue: KnownHangs | undefined;
   /** R1447: a window's test methods a lane (the backend's `testWindowMethods`); unset: production. */
   windowMethods: number | undefined;
   private inBaseline = false;
@@ -331,6 +334,7 @@ function splitOwner(stub: ParStub) {
     launchLane: () => {},
     releaseLane: () => {},
     ...(stub.unitOrderValue !== undefined ? { unitOrder: () => stub.unitOrderValue } : {}),
+    ...(stub.knownHangsValue !== undefined ? { knownHangs: () => stub.knownHangsValue } : {}),
     ...(stub.windowMethods !== undefined ? { testWindowMethods: () => stub.windowMethods } : {}),
   });
   const base = stub.lanes.bind(stub);
@@ -508,6 +512,8 @@ describe("R1447: costliest first in a batch's last window only, through a sessio
       testMs?: number;
       /** The pack cap and how many entries a mutant sends, from the mutant count of P1 (the smallest block). */
       pack?: (p1: number) => { cap: number; entries: number };
+      /** R1463: one mutant of this procedure hung in an earlier run (600 s); `changed`: its code changed since (another hash). */
+      hang?: { proc: string; changed?: boolean };
     } = {},
   ) {
     const target = targetOf(sizes);
@@ -533,6 +539,27 @@ describe("R1447: costliest first in a batch's last window only, through a sessio
       ...(o.testMs !== undefined ? { testMs: o.testMs } : {}),
     });
     stub.unitOrderValue = o.order ?? "costliest-last-window";
+    if (o.hang !== undefined) {
+      const hung = first.mutants.find((m) => procOf.get(m.mutantCode) === o.hang?.proc);
+      if (hung === undefined) throw new Error(`no mutant in ${o.hang.proc}`);
+      const key = knownHangKey(
+        {
+          astHash: o.hang.changed === true ? `${hung.astHash}0` : hung.astHash,
+          codeunitName: hung.codeunitName,
+          procedureName: hung.procedureName ?? "",
+          operatorName: hung.operatorName,
+          operatorMajor: hung.operatorMajor,
+          ordinal: hung.identityOrdinal ?? 0,
+        },
+        hung.file,
+      );
+      stub.knownHangsValue = {
+        path: "/earlier/lethal.sqlite",
+        runId: 7,
+        finishedAt: "2026-12-16 10:00:00",
+        byKey: new Map([[key, 600_000]]),
+      };
+    }
     if (firstWindow !== undefined)
       stub.windowMethods = firstWindow.reduce((n, p) => n + count(p), 0) + (o.moreMutants ?? 0);
     const { calls } = splitOwner(stub);
@@ -603,6 +630,33 @@ describe("R1447: costliest first in a batch's last window only, through a sessio
     expect(r.lines[0]?.text).toContain(
       `in force, the 2 blocks of the last of 2 windows (${2 * (r.count("P3") + r.count("P4"))} test methods) go out costliest first`,
     );
+  });
+
+  test("R1463: a block with a known hang goes first in the last window; the records' order and the verdicts stay", async () => {
+    const plain = await run([1, 3, 1, 3], ["P1", "P2"]);
+    expect(plain.order).toEqual(["P1", "P2", "P4", "P3"]); // the premise: P3 is the cheaper block, last
+    const r = await run([1, 3, 1, 3], ["P1", "P2"], {}, { hang: { proc: "P3" } });
+    expect(r.order).toEqual(["P1", "P2", "P3", "P4"]);
+    expect(r.scored).toEqual(r.manifest);
+    expect(verdicts(r.report)).toEqual(verdicts(plain.report));
+    expect(r.lines).toHaveLength(1);
+    expect(r.lines[0]?.text).toContain(
+      "; known hangs: 1 read from run 7 (ended 2026-12-16 10:00:00) of /earlier/lethal.sqlite, 1 in this last window (R1463) (R1447; opt-in)",
+    );
+  });
+
+  test("R1463: a known hang whose code changed since (another hash) matches nothing and moves nothing", async () => {
+    const r = await run([1, 3, 1, 3], ["P1", "P2"], {}, { hang: { proc: "P3", changed: true } });
+    expect(r.order).toEqual(["P1", "P2", "P4", "P3"]);
+    expect(r.lines[0]?.text).toContain(
+      "1 read from run 7 (ended 2026-12-16 10:00:00) of /earlier/lethal.sqlite, 0 in this last window (R1463)",
+    );
+  });
+
+  test("R1463: a known hang in the FIRST window moves nothing there, and the last window says 0", async () => {
+    const r = await run([1, 3, 1, 3], ["P1", "P2"], {}, { hang: { proc: "P1" } });
+    expect(r.order).toEqual(["P1", "P2", "P4", "P3"]);
+    expect(r.lines[0]?.text).toContain(", 0 in this last window (R1463)");
   });
 
   test("costliest still sorts every window, and manifest none", async () => {

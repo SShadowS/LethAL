@@ -268,6 +268,7 @@ import {
   scanTestDir,
 } from "./baseline-snapshot";
 import { monoNow } from "./clock";
+import { KNOWN_HANGS_ENV, type KnownHangs, readKnownHangs } from "./known-hangs";
 import { assertManifestObjectsDeclared, readManifestObjectKeys } from "./line-map";
 import {
   V3_MUTANT_CHURN_CAP_CAUSE,
@@ -1371,6 +1372,8 @@ export interface AlRunnerV3Config {
   readonly lookAhead?: number;
   /** R1453: the two-step send. Internal. Unset: `LETHAL_V3_PREFETCH_STEPS`. */
   readonly prefetchSteps?: V3PrefetchSteps;
+  /** R1463: an earlier run's store whose hangs the last window's order counts. Internal. Unset: `LETHAL_V3_KNOWN_HANGS`. */
+  readonly knownHangs?: string;
   /** PR-644: TEST-ONLY window cap a lane, in test methods (undefined: production). Internal. Unset: `LETHAL_V3_TEST_WINDOW_METHODS`. */
   readonly testWindowMethods?: number;
   /**
@@ -4254,6 +4257,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   private readonly packEntries: number | undefined;
   /** PR-281: `LETHAL_V3_UNIT_ORDER` (option or env, read at construction). */
   private readonly unitOrderKnob: V3UnitOrder;
+  /** R1463: `LETHAL_V3_KNOWN_HANGS` (option or env), read at construction under `costliest-last-window` only. */
+  private readonly knownHangsRead: KnownHangs | undefined;
   /** PR-592: `LETHAL_V3_LOOKAHEAD` (option or env, read at construction). */
   private readonly lookAheadKnob: number;
   /** R1453: `LETHAL_V3_PREFETCH_STEPS` (option or env, read at construction); undefined = off. */
@@ -4668,6 +4673,16 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     this.sequentialSamplesEnv = readSequentialSamples();
     this.packEntries = cfg.packEntries ?? readPackEntries(); // refuses a bad value here, at startup
     this.unitOrderKnob = cfg.unitOrder ?? readUnitOrder(); // refuses a bad value here, at startup
+    // R1463: read only for the order that uses it; a store that does not fit refuses here, at startup.
+    const hangs = (cfg.knownHangs ?? process.env[KNOWN_HANGS_ENV]) || undefined; // empty = unset
+    if (hangs !== undefined && this.unitOrderKnob !== "costliest-last-window")
+      console.warn(
+        `[lethal] ${KNOWN_HANGS_ENV} is set, but ${UNIT_ORDER_ENV} is not costliest-last-window: the known hangs are not read and change nothing (R1463)`,
+      );
+    this.knownHangsRead =
+      hangs !== undefined && this.unitOrderKnob === "costliest-last-window"
+        ? readKnownHangs(hangs)
+        : undefined;
     this.lookAheadKnob = cfg.lookAhead ?? readLookAhead(); // refuses a bad value here, at startup
     this.prefetchStepsKnob = cfg.prefetchSteps ?? readPrefetchSteps(); // refuses a bad value here, at startup
     // PR-644 Amendment 2: a config-set cap passes the env value's checks (range, the retired knob) at startup too.
@@ -13120,6 +13135,11 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   /** PR-281: the order the split queue hands out procedure scopes in. */
   unitOrder(): V3UnitOrder {
     return this.unitOrderKnob;
+  }
+
+  /** R1463: the hangs `LETHAL_V3_KNOWN_HANGS` named, read only under `costliest-last-window`; else undefined. */
+  knownHangs(): KnownHangs | undefined {
+    return this.knownHangsRead;
   }
 
   /** PR-592: the split queue's look-ahead in windows (Infinity: no bound). */

@@ -345,6 +345,7 @@ import {
   zeroGreenIsolationRow,
 } from "./isolation-auto";
 import type { TestCodeunitShape } from "./isolation-shape";
+import { type KnownHangs, knownHangKeyOf } from "./known-hangs";
 import {
   assertMethodGuards,
   largeMethodSuspect,
@@ -20209,6 +20210,8 @@ async function runMutantsParallel(
       packEntryCap?: () => number | undefined;
       /** PR-281: `LETHAL_V3_UNIT_ORDER` (opt-in): `costliest` orders units costliest first under the split, `costliest-last-window` (R1447) in the last window only; absent or `manifest` keeps the manifest order. */
       unitOrder?: () => V3UnitOrder;
+      /** R1463: hangs of an earlier run (`LETHAL_V3_KNOWN_HANGS`), read only under `costliest-last-window`; absent or undefined: none. */
+      knownHangs?: () => KnownHangs | undefined;
       /** PR-592: the split look-ahead in windows (`LETHAL_V3_LOOKAHEAD`; Infinity: no bound); absent: 1. */
       lookAheadWindows?: () => number;
       /** R1453: the two-step send (`LETHAL_V3_PREFETCH_STEPS`), or undefined = off. Only a packed prefetch uses it. */
@@ -20362,6 +20365,8 @@ async function runMutantsParallel(
     // R1447: the last window only. A budget wants answers before the costliest scopes, and with one window the
     // "last" is the whole run: every record would wait for it (PR-121a). Said before the queue, so a run that fails shows it too.
     let tailOn = false;
+    // R1463: a mutant that hung in an earlier run costs its stored time there, as this run's baseline cannot see it.
+    const hangs = unitOrder === "costliest-last-window" ? owner.knownHangs?.() : undefined;
     if (unitOrder === "costliest-last-window") {
       const tail = queued.filter((u) => windowOf(u) === lastWindow);
       const why =
@@ -20377,7 +20382,7 @@ async function runMutantsParallel(
       tailOn = why === undefined;
       const methods = windowMethodsTotal(tail.flat(), args.perMutantTests, windowCostModel);
       console.warn(
-        `[lethal] al-runner-v3 unit order costliest-last-window, batch ${args.batchIndex + 1}: ${why ?? `in force, the ${tail.length} blocks of the last of ${windows.length} windows (${methods} test methods) go out costliest first${packCap !== undefined && packOn ? `, in packs of at most ${Math.min(LAST_WINDOW_PACK_ENTRIES, packCap)} entries` : ""}`} (R1447; opt-in)`,
+        `[lethal] al-runner-v3 unit order costliest-last-window, batch ${args.batchIndex + 1}: ${why ?? `in force, the ${tail.length} blocks of the last of ${windows.length} windows (${methods} test methods) go out costliest first${packCap !== undefined && packOn ? `, in packs of at most ${Math.min(LAST_WINDOW_PACK_ENTRIES, packCap)} entries` : ""}`}${hangs !== undefined ? `; known hangs: ${hangs.byKey.size} read from run ${hangs.runId} (ended ${hangs.finishedAt}) of ${hangs.path}, ${tail.flat().filter((m) => hangs.byKey.has(knownHangKeyOf(m))).length} in this last window${tailOn ? "" : ", not used"} (R1463)` : ""} (R1447; opt-in)`,
       );
     }
     if (unitOrder === "costliest" || tailOn) {
@@ -20389,9 +20394,10 @@ async function runMutantsParallel(
           unitOrder === "costliest" || windowOf(u) === lastWindow
             ? u.reduce((sum, m) => {
                 const refs = args.perMutantTests.get(m.mutantId);
-                return refs === undefined || refs.length === 0
-                  ? sum
-                  : sum + mutantCost(refs, windowCostModel, totals).ms;
+                if (refs === undefined || refs.length === 0) return sum;
+                const est = mutantCost(refs, windowCostModel, totals).ms;
+                const hung = tailOn ? hangs?.byKey.get(knownHangKeyOf(m)) : undefined;
+                return sum + Math.max(est, hung ?? 0);
               }, 0)
             : 0,
         // R1447: a test can measure 0 ms (al-runner reports whole milliseconds, R934) but still costs its run: blocks of equal
