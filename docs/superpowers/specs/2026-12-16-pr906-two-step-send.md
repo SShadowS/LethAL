@@ -41,7 +41,7 @@ A refusal, an error, a timeout, a missing row, a pair that failed, was cut or ne
   In the full run no live request failed in this way and no prefetch was dropped.
 
 ## 3. Where the time goes, and what it is worth
-Figures from the stored full run. lethal-bugs' own script and mine agree on all of them.
+Figures from the stored full run. lethal-bugs' own script and mine agree on all of them. Counts of kills are given as shares only; the counts are in `/coord/handoff/PR-906/`.
 
 | | Full run |
 |---|---|
