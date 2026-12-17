@@ -369,6 +369,10 @@ describe("R896: the session", () => {
       expect(renderConsole(report)).toContain(
         "isolation: 1 codeunit(s) switched to method, 0 stayed on test (see report)",
       );
+      // R1462: every mutant is killed here, so no survivor line.
+      expect(renderConsole(report)).not.toContain(
+        "survivor(s) are covered by a codeunit that auto moved",
+      );
       // Review 4: refusals are re-noted from the CHOSEN rows (the method ones).
       expect(b.noted).toEqual([["A1=pass", "A2=pass"]]);
       expect(store.runIsolationChoice(1)).toEqual({ [A]: "method" });
@@ -380,6 +384,23 @@ describe("R896: the session", () => {
         n: number;
       };
       expect(snaps.n).toBe(0);
+    });
+  });
+
+  test("R1462: A moved to method and nothing kills: the run line counts the survivors that A's tests cover", async () => {
+    await inProject(async (root) => {
+      const store = new ResultsStore(":memory:");
+      const b = autoStub((ref, mode) => (ref.method === "A2" && mode === "test" ? "fail" : "pass"));
+      const { report } = await session(root, store, b);
+      expect(report.isolation?.codeunits).toEqual([
+        expect.objectContaining({ name: "A Tests", chosen: "method" }),
+      ]);
+      const survivors = report.mutants.filter((m) => m.verdict === "survived");
+      const apart = survivors.filter((m) => m.coveringTests.some((t) => t.startsWith("A Tests.")));
+      expect(apart.length).toBeGreaterThan(0);
+      expect(renderConsole(report)).toContain(
+        `isolation: ${apart.length} of ${survivors.length} survivor(s) are covered by a codeunit that auto moved to method.`,
+      );
     });
   });
 

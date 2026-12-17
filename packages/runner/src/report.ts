@@ -5024,6 +5024,27 @@ export function collapseNumberedRuns(symbols: readonly string[]): string[] {
   return symbols.flatMap((s) => (dropped.has(s) ? [] : [collapsed.get(s) ?? s]));
 }
 
+/**
+ * R1462: one line for the run when isolation `auto` moved a test codeunit to `method`. It says how many survivors a
+ * moved codeunit covers, and what that can mean. No survivor is marked: in two Microsoft apps every survivor was covered
+ * by a moved codeunit, so a mark on each would tell the reader nothing. Undefined: nothing moved, or no such survivor.
+ * A survivor covered by a moved codeunit and by one still on `test` counts once.
+ */
+export function isolationMethodSurvivorLine(
+  r: Pick<SessionReport, "isolation" | "mutants">,
+): string | undefined {
+  const moved = (r.isolation?.codeunits ?? [])
+    .filter((c) => c.chosen === "method")
+    .map((c) => `${c.name}.`);
+  if (moved.length === 0) return undefined;
+  const survivors = r.mutants.filter((m) => m.verdict === "survived");
+  const apart = survivors.filter((m) =>
+    m.coveringTests.some((t) => moved.some((p) => t.startsWith(p))),
+  ).length;
+  if (apart === 0) return undefined;
+  return `isolation: ${apart} of ${survivors.length} survivor(s) are covered by a codeunit that auto moved to method. There each test ran apart from the others, so a mutant that only state left by an earlier test would show survives. LethAL's own BC path also runs each test alone; BC's standard test runner keeps the session across a codeunit's tests (R890), so there such a mutant may be killed. Not measured per survivor (R1462).`;
+}
+
 export function renderConsole(r: SessionReport): string {
   const lines: string[] = [];
   if (!r.authoritative) {
@@ -5797,6 +5818,8 @@ export function renderConsole(r: SessionReport): string {
     lines.push(
       `isolation: ${switched} codeunit(s) switched to method, ${r.isolation.codeunits.length - switched} stayed on test (see report)`,
     );
+    const apart = isolationMethodSurvivorLine(r);
+    if (apart !== undefined) lines.push(apart);
   }
   // PR-537: the shaped-survivor recheck, next to the isolation choice it completes.
   if (r.shapedRecheck !== undefined) {
