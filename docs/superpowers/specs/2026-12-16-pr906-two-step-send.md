@@ -168,16 +168,18 @@ Measured on a fake runner by lethal-bugs, 750 random sessions a mode, 47,250 mut
 
 **Scope B, the loss:** two files that only lose in the replay, as a pair of its own (`count`, `2`), because a request mixes files. **Limit: test entries equal (844), at most one echo more per split mutant, and prefetch requests by limit 3 below.** The two files always run together, in both arms, with packs of 256.
 
-| | Covered mutants | Can be split | Killed | Test entries |
-|---|---|---|---|---|
-| `CDOCustomer.TableExt.al` | 241 | 70 | 55 | 630 |
-| `CDOUpgradeTagDefinitions.Codeunit.al` | 53 | 53 | 0 | 214 |
-| **Together** | **294** | **123** | **55** | **844** |
+| | Covered mutants | Can be split | Test entries |
+|---|---|---|---|
+| `CDOCustomer.TableExt.al` | 241 | 70 | 630 |
+| `CDOUpgradeTagDefinitions.Codeunit.al` | 53 | 53 | 214 |
+| **Together** | **294** | **123** | **844** |
 
-**Amendment of 2026-12-17 (the orchestrator's ruling), after the first arm and before any arm of the two files.** Scope B was the first file alone. Its `count` arm (`loss/c1`, 395cece3c) was accepted by the judge and had the expected 241 covered mutants, 55 killed and 630 entries, but it split only 30 of the 70, so the result is "loss not measured". It stays on the A/B's page as that.
+Kill counts are not given in this public text (the task's rule: no score). The judge checks them against the stored run; they are in `/coord/handoff/PR-906/`.
+
+**Amendment of 2026-12-17 (the orchestrator's ruling), after the first arm and before any arm of the two files.** Scope B was the first file alone. Its `count` arm (`loss/c1`, 395cece3c) was accepted by the judge and had the expected covered mutants (241), the stored run's kill count and the expected entries (630), but it split only 30 of the 70, so the result is "loss not measured". It stays on the A/B's page as that.
 - **Why 30:** lane 0's first pack goes whole, because no prefetch has come back yet. Packs take the procedures in the manifest's order, and the first is the file's trigger code: 43 mutants with 190 entries, 40 of them with 4 or more codeunits. All 40 are in that pack. Lane 1 began after lane 0's first answer, so its first pack could already be split. A repeat would give 30 again.
-- **The second file was chosen from the replay for its shape** (53 can be split, none is killed), not from a run. It comes later in the manifest. **Expected: 40 go whole, all from the trigger code, and 83 are split.** Another number is to be explained first, and is no BLOCK by itself.
-- **What it does not add:** it has no kills. It helps to measure the cost of the split, not to show that kills stay. In scope B that rests on the 4 killed mutants among the 30.
+- **The second file was chosen from the replay for its shape** (all 53 can be split, and step 1 holds no kill that would leave step 2 out), not from a run. It comes later in the manifest. **Expected: 40 go whole, all from the trigger code, and 83 are split.** Another number is to be explained first, and is no BLOCK by itself.
+- **What it does not add:** nothing in it can be left out. It helps to measure the cost of the split, not to show that kills stay. In scope B that rests on the few killed mutants among the 30 of the first file.
 
 **Three limits are worked out from the packs** (the orchestrator's rulings, 2026-12-17, before any arm with two steps ran). The judge rebuilds the packs from the `count` arm's report, never from an arm with `2`, by the build's rule: whole blocks (file, procedure, start line) in the report's order, each mutant counted as its codeunits and one echo, up to 256 entries. A block above 256 is a pack of its own. The rule gives the four packs of `loss/c1` (233, 255, 209 and 174 entries). If a pack's mutants went whole only in part, these are not the packs that ran, and the judge refuses the arm.
 1. **Whole at the start: at most the first L packs, L being the lanes.** Counted are the test entries of their mutants that can be split: 1,388 in scope A, 296 in scope B. Expected is the first pack alone: 280 and 181. The text said 1,280, which is 5 x 256. That was wrong, because 18 blocks of scope A are above 256.
@@ -207,7 +209,7 @@ Measured on a fake runner by lethal-bugs, 750 random sessions a mode, 47,250 mut
 One build (395cece3c, al-runner edge-c45721d7d), each arm one run without `--resume`, all with exit code 0, all their lanes and no memory hold. The judge (`ab-compare-8.ts`, read by lethal-bugs before its arms) and every arm's figures are in `/coord/handoff/PR-906/ab.md`.
 
 **Verdicts: none differ.**
-- **Scope A:** 0 of 2,073 mutants differ in any of the six pairs of the four arms. Each arm has 835 killed, 784 survived and 4 errors. Judge: PASS.
+- **Scope A:** 0 of 2,073 mutants differ in any of the six pairs of the four arms. Every verdict count is the same in all four arms and equals the stored run's. Judge: PASS.
 - **Scope B:** 0 of 395 differ between `count` and `2`. Every bar holds. The judge ended with exit 4 because of the requests below.
 - No kill in step 1 failed its check, and no codeunit was left out without a confirmed kill.
 
