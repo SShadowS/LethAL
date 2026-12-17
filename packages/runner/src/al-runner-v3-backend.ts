@@ -3654,6 +3654,12 @@ class Lane {
   startedMutantDaemon = false;
   /** PR-918 (R1223, form G): the nonce line `login-ids.txt` holds while a confirm, pair or repro request is in flight. */
   loginNonce: string | undefined;
+  /** PR-918: a kill-pair request (`sendKillPairOn`, `batchKillPairs`) is being sent: its callers set this. */
+  pairInFlight = false;
+  /** PR-918: `activate(null)` in the mutant phase was the confirm of this mutant (the last one activated). */
+  confirmOf: string | undefined;
+  /** PR-918: the mutant now active is being reproduced (it was activated right after its confirm). */
+  reproOf: string | undefined;
 
   /** PR-100: the mode keys of this lane's MUTANT-phase daemons (a baseline daemon's close causes nothing). */
   daemonKeys(): string[] {
@@ -9243,6 +9249,15 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         lane.prefetch.prefetched.delete(mutantId);
         lane.rowsByCodeunit = pre;
       }
+      // PR-918 (R1223): the orchestrator's order is the evidence. `activate(null)` in the mutant phase confirms the mutant
+      // activated last; the next activation of that same mutant is its reproduction.
+      if (mutantId === null) {
+        lane.confirmOf = this.inBaseline ? undefined : lane.lastMutant;
+        lane.reproOf = undefined;
+      } else {
+        lane.reproOf = lane.confirmOf === mutantId ? mutantId : undefined;
+        lane.confirmOf = undefined;
+      }
       if (mutantId !== null) {
         lane.lastMutant = mutantId;
         const step = this.stepRecords.get(mutantId);
@@ -10154,10 +10169,11 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         // S1: the mark of a REAL walk, at its first send (never for a call that sends nothing).
         if (answers.length === 0) this.carryWalkSink?.();
         daemon.requests += 1;
-        // R1223, form G: the carry walk is a confirm-like request (it re-runs a mutant's calls in one session).
-        answer = await this.withLoginNonce(lane, daemon, () =>
-          daemon.server.runEntries(body, v3CallDeadlineMs(s, tests)),
-        );
+        // R1223, form G: a carry walk is a scoring request, except when it re-runs a kill (a confirm or a reproduction).
+        const walk = () => daemon.server.runEntries(body, v3CallDeadlineMs(s, tests));
+        answer = this.confirmLikeNow(lane)
+          ? await this.withLoginNonce(lane, daemon, walk)
+          : await walk();
       } catch (err) {
         if (signalClosed) return failed("a stop signal ended the walk");
         // A timeout (or any request error) leaves the daemon unknown: it is replaced, never scored.
@@ -11411,6 +11427,28 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       );
   }
 
+  /**
+   * R1223: true while the lane's activation is a kill's confirm (`activate(null)` in the mutant phase) or its reproduction
+   * (a mutant activated right after its confirm). The orchestrator's order is the evidence; no entry text is read.
+   */
+  private confirmLikeNow(lane: Lane): boolean {
+    if (this.cfg.loginReplay !== true || this.inBaseline) return false;
+    return (
+      lane.lastActivated === null ||
+      (lane.reproOf !== undefined && lane.reproOf === lane.lastActivated)
+    );
+  }
+
+  /** Runs `f` (a kill pair's request) with the lane marked as sending a pair. */
+  private async asPair<T>(lane: Lane, f: () => Promise<T>): Promise<T> {
+    lane.pairInFlight = true;
+    try {
+      return await f();
+    } finally {
+      lane.pairInFlight = false;
+    }
+  }
+
   /** Every nonce line of this run: one is never used twice. */
   private readonly loginNonces = new Set<string>();
 
@@ -12049,9 +12087,10 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     try {
       const go = () =>
         this.sendInFlight(lane, groups, kind, mode, groupCount, alone, excluded, echoForced);
-      // R1223, form G: every live request (a confirm, a kill pair, a reproduction, or a mutant the prefetch did not
-      // reach) carries a nonce key. Only the warm-up and the prefetch, the first-of-key requests, read the plain set.
-      return kind === "live"
+      // R1223, form G: a confirm, a kill pair or a reproduction carries a nonce key. A scoring request (the warm-up,
+      // the prefetch, a first mutant request sent live) reads the plain set. The pair callers say so with `pairInFlight`;
+      // the others are told apart by the activation (`confirmLikeNow`), never by the entry text.
+      return kind === "live" && (lane.pairInFlight || this.confirmLikeNow(lane))
         ? await this.withLoginNonce(lane, lane.daemonFor(mode), go)
         : await go();
     } finally {
@@ -13971,7 +14010,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       const liveBefore = lane.stats.liveRequests; // PR-99: the lane's own counter
       let out: Awaited<ReturnType<AlRunnerV3Backend["request"]>>;
       try {
-        out = await this.request(lane, groups, "liveMs");
+        out = await this.asPair(lane, () => this.request(lane, groups, "liveMs"));
       } catch (err) {
         // Like `prefetchMutants`: only a request error is absorbed; a refusal, an unproven batch
         // or a skipped dependency stops the session (S1: never serve stored pairs after one).
@@ -14108,14 +14147,16 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     const started = monoNow();
     let out: Awaited<ReturnType<AlRunnerV3Backend["request"]>>;
     try {
-      out = await this.request(
-        lane,
-        [
-          // PR-102 (R1097): both entries stop after the killer, if the request is flagged
-          { mutantId: SELECTOR_RESOURCE_NONE, codeunits: [cu], through: ref.method },
-          { mutantId, codeunits: [cu], through: ref.method },
-        ],
-        "liveMs",
+      out = await this.asPair(lane, () =>
+        this.request(
+          lane,
+          [
+            // PR-102 (R1097): both entries stop after the killer, if the request is flagged
+            { mutantId: SELECTOR_RESOURCE_NONE, codeunits: [cu], through: ref.method },
+            { mutantId, codeunits: [cu], through: ref.method },
+          ],
+          "liveMs",
+        ),
       );
     } catch (err) {
       if (
@@ -14621,10 +14662,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     const prev = lane.inFlight;
     lane.inFlight = "baseline";
     try {
-      // R1223, form G: a coverage or echo window on a replay daemon is a confirm-like request too (a baseline daemon is not one).
-      return await this.withLoginNonce(lane, daemon, () =>
-        this.plainInFlight(lane, daemon, mode, call, coverage, stopSeconds, leaveOut),
-      );
+      // (R1223: a coverage or echo window scores a mutant's first run, so it reads the plain set; none re-runs a kill.)
+      return await this.plainInFlight(lane, daemon, mode, call, coverage, stopSeconds, leaveOut);
     } finally {
       lane.inFlight = prev;
     }

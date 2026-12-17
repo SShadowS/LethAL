@@ -155,6 +155,26 @@ describe("PR-918 round 3: the nonce on every confirm, pair and repro request", (
     for (const s of pairs) expect(nonceOf(s.text)).toMatch(NONCE);
   });
 
+  // Red: give every live request the nonce (drop the confirm/pair/repro condition in send()).
+  test("a FIRST mutant request sent live (a mutant the prefetch did not reach) is a scoring request: it reads the plain set", async () => {
+    const { r, seen } = await rig({ replay: true });
+    await baseline(r);
+    await prefetch(r, ["M0001"]);
+    const before = seen.length;
+    await r.b.activate("M0002"); // not prefetched: its first run is live
+    await r.b.run(A, OPTS);
+    const live = seen.slice(before).filter((s) => s.ids.some((i) => i.startsWith("M0002|")));
+    expect(live.length).toBeGreaterThan(0);
+    for (const s of live) expect(s.text).toBe("\n"); // the plain (empty) set, no nonce line
+    // and its own kill is then confirmed and reproduced with nonces
+    const mark = seen.length;
+    await r.b.activate(null);
+    await r.b.run(A, OPTS);
+    await r.b.activate("M0002");
+    await r.b.run(A, OPTS);
+    for (const s of seen.slice(mark)) expect(nonceOf(s.text)).toMatch(NONCE);
+  });
+
   // Red (reuse): hand out the same nonce twice.
   test("two confirm requests in one daemon never share login-ids.txt text, and no nonce line repeats in the run", async () => {
     const { r, seen } = await rig({ replay: true });
