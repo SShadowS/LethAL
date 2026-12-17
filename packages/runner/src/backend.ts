@@ -758,9 +758,43 @@ export type V3Timings = {
 };
 
 /**
+ * R1471: why a LIVE v3 request was sent, one closed set taken from the backend's send sites (PR-919's map). The
+ * recheck of withheld kills (PR-144) has no purpose of its own: it reuses the walk, so its requests carry the walk's.
+ * - `walk`: the walk needs a codeunit with no stored rows (incl. PR-20's L4 widening);
+ * - `walk-left-out`: the same, for a codeunit that two steps left out (R1453's live return);
+ * - `alone-confirm`: one test alone, a forced reproduction or confirm;
+ * - `alone-cut`: one test alone because a timeout cut the codeunit's call (elsewhere, or before this test's row);
+ * - `alone-rerun`: one test alone without the stop, stop groups' rule 5 (PR-256);
+ * - `alone-tail`: one PR-297 tail test alone, when no pack was made;
+ * - `tail-pack`: PR-344's pack of a tail test and its mates;
+ * - `kill-pair`: R653's [NONE, M] for one kill;
+ * - `kill-pair-batch`: R778's batched pairs after a prefetch window;
+ * - `tail-stability`, `tail-stability-pack`: the end-of-baseline stability pass (PR-297, PR-715).
+ */
+export const V3_LIVE_PURPOSES = [
+  "walk",
+  "walk-left-out",
+  "alone-confirm",
+  "alone-cut",
+  "alone-rerun",
+  "alone-tail",
+  "tail-pack",
+  "kill-pair",
+  "kill-pair-batch",
+  "tail-stability",
+  "tail-stability-pack",
+] as const;
+export type V3LivePurpose = (typeof V3_LIVE_PURPOSES)[number];
+
+/** R1471: why a request's answer was thrown away (R1429's echo fallback, PR-94's scan gap, PR-56's kept-refusal drift). */
+export type V3RequestDiscard = "echo-fallback" | "scan-gap" | "kept-refusal-drift";
+
+/**
  * PR-100: what the request-timed sink gets (`ExecutionBackend.setRequestTimedSink`), one per serve
  * `send()`; also the body of the `serve-request-timed` event. `wallMs` is LethAL's own clock around
  * the request. `cause` is set on warm-ups only.
+ * R1471: `purpose` on every `live` request and only there; `discarded` on a request whose answer was thrown away (its
+ * time was spent and counts), `resend` on the request that repeated it, with the same reason.
  */
 export type V3RequestTimed = {
   /** PR-113: `baseline` is a baseline `plain()` request (the daemon baseline fill), never a coverage or echo window. */
@@ -774,6 +808,12 @@ export type V3RequestTimed = {
   readonly failed?: true;
   readonly cause?: string;
   readonly timings?: V3Timings;
+  /** R1471: set on every `live` request, from the closed set; never on another kind. */
+  readonly purpose?: V3LivePurpose;
+  /** R1471: this request's answer was thrown away and the request sent again. */
+  readonly discarded?: V3RequestDiscard;
+  /** R1471: this request repeats one that was thrown away, for this reason. */
+  readonly resend?: V3RequestDiscard;
 };
 
 /**

@@ -270,6 +270,8 @@ import type {
   TestMethodRef,
   TestVerdict,
   V3BaselineOneShotTimed,
+  V3LivePurpose,
+  V3RequestDiscard,
   V3RequestSized,
   V3RequestTimed,
   V3TimingValue,
@@ -2413,6 +2415,29 @@ export function readStabilityPack(
  */
 export const V3_STOP_SKIP_TEXT =
   /^NotRun: out-of-scope: the test Codeunit(\d+)\.(.+?) failed before it, and stopAfterFirstFailure \(--stop-after-first-failure\) /;
+
+/**
+ * R1471: a live request reached `send` without a purpose. A caller-contract violation (CLAUDE.md: fail loudly): the
+ * types require one at every live send site, so this means a path the types did not see. Extends `Error` directly.
+ */
+export class AlRunnerV3LivePurposeError extends Error {
+  constructor(where: string) {
+    super(
+      `al-runner-v3-live-purpose-missing: a live request was sent without a purpose (${where}) (R1471)`,
+    );
+    this.name = "AlRunnerV3LivePurposeError";
+  }
+}
+
+/**
+ * R1471: how a request's timed event leaves `send`. With `hold`, `send` stores the finished record there (its `wallMs`
+ * is fixed at the answer) and its caller emits it, once, after deciding whether the answer is thrown away.
+ */
+type SendTimed = {
+  readonly purpose?: V3LivePurpose;
+  readonly resend?: V3RequestDiscard;
+  readonly hold?: { rec?: V3RequestTimed };
+};
 
 /**
  * PR-256 (rule 6): a stop request of the wrong shape, refused by name BEFORE it is sent (`-shape`), or the
@@ -6010,6 +6035,9 @@ export class AlRunnerV3Backend implements ExecutionBackend {
           mode,
           1,
           { calls: new Map([[id, selection]]), first: id },
+          undefined,
+          false,
+          { purpose: "tail-stability" }, // R1471
         );
         if (cut !== undefined) return false;
         const entry = sent.find((e) => !e.echo && e.call === id);
@@ -6150,6 +6178,9 @@ export class AlRunnerV3Backend implements ExecutionBackend {
             mode,
             1,
             { calls, first },
+            undefined,
+            false,
+            { purpose: "tail-stability-pack" }, // R1471
           ),
         );
       } finally {
@@ -9614,7 +9645,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       const made = toAlone
         ? tailAlone && !forced
           ? await this.tailCall(lane, ref)
-          : await this.aloneCall(lane, ref)
+          : // R1471: a forced call is a reproduction or confirm; otherwise a timeout cut elsewhere sent it alone
+            await this.aloneCall(lane, ref, forced ? "alone-confirm" : "alone-cut")
         : forced
           ? await this.callCodeunit(
               lane,
@@ -9658,7 +9690,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         const capped = this.churnCapVerdict(lane, ref); // PR-545
         if (capped !== undefined) return capped;
         this.stopCounts.reruns += 1;
-        const made = await this.aloneCall(lane, ref, true);
+        const made = await this.aloneCall(lane, ref, "alone-rerun");
         seen.alone = true;
         if ("verdict" in made) return made.verdict;
         cached = made.call;
@@ -9682,7 +9714,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     ) {
       const capped = this.churnCapVerdict(lane, ref); // PR-545
       if (capped !== undefined) return capped;
-      const made = await this.aloneCall(lane, ref);
+      const made = await this.aloneCall(lane, ref, "alone-cut"); // R1471: a cut call with no row for this ref
       seen.alone = true;
       if ("verdict" in made) return made.verdict;
       call = made.call;
@@ -12151,6 +12183,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     excluded?: ExcludedFn,
     /** PR-679: send every group with its echo, whatever the record says (the fallback re-send). */
     echoForced = false,
+    /** R1471: the live request's purpose (required for `live`), a resend's reason, and where to hold the timed record. */
+    timed: SendTimed = {},
   ): Promise<SendAnswer> {
     // PR-100: the kind in flight on the lane, for `serve-daemon-closed`'s phase; closes inside the
     // request (a failure, an unreadable answer, a dependency skip, a batch refusal) read it.
@@ -12166,6 +12200,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         alone,
         excluded,
         echoForced,
+        timed,
       );
     } finally {
       lane.inFlight = prev;
@@ -12185,7 +12220,11 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     /** R1004: the tests each plain codeunit entry leaves out (PR-20: per group, for the L4 cut). */
     excluded?: ExcludedFn,
     echoForced = false,
+    timed: SendTimed = {},
   ): Promise<SendAnswer> {
+    // R1471: a live request names its purpose before anything is sent.
+    if (kind === "live" && timed.purpose === undefined)
+      throw new AlRunnerV3LivePurposeError("send");
     // PR-885: sticky, because the tail's stability runs read any error of one send as "unstable".
     if (this.hashMixed !== undefined) throw this.hashMixedError(this.hashMixed);
     const daemon = lane.daemonFor(mode);
@@ -12414,7 +12453,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
           ? (daemon.cause ?? (daemon.proven !== undefined ? "lazy-prove" : "first"))
           : undefined;
       if (kind === "warmup") daemon.cause = undefined;
-      this.requestTimedSink?.({
+      const rec: V3RequestTimed = {
         kind,
         lane: lane.index,
         wallMs: monoNow() - timedAt,
@@ -12423,7 +12462,13 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         ...(selectedOnly.flag ? { selectedOnly: true as const } : {}),
         ...extra,
         ...(cause !== undefined ? { cause } : {}),
-      });
+        // R1471: the purpose on a live request only; a resend's reason on any kind
+        ...(kind === "live" && timed.purpose !== undefined ? { purpose: timed.purpose } : {}),
+        ...(timed.resend !== undefined ? { resend: timed.resend } : {}),
+      };
+      // R1471: a caller that decides afterwards whether the answer is thrown away holds the record and emits it once.
+      if (timed.hold !== undefined) timed.hold.rec = rec;
+      else this.requestTimedSink?.(rec);
     };
     // R1014: a stop signal ends a request that is still running (a hang waits out the whole test
     // timeout, 1,762 s on DO), by closing its daemon. The answer would be dropped anyway (R955: the
@@ -12650,12 +12695,27 @@ export class AlRunnerV3Backend implements ExecutionBackend {
    * and the entries before it stand, every later entry is returned in `resend` as groups (an
    * unkept ECHO's whole group too). A group's rows are `refusal`s when its echo is wrong.
    */
+  // R1471: a live request cannot be written without its purpose; a prefetch takes none.
+  private async request(
+    lane: Lane,
+    groups: readonly EntryGroup[],
+    phase: "prefetchMs",
+    alone?: AloneSelection,
+  ): Promise<RequestOut>;
+  private async request(
+    lane: Lane,
+    groups: readonly EntryGroup[],
+    phase: "liveMs",
+    alone: AloneSelection | undefined,
+    purpose: V3LivePurpose,
+  ): Promise<RequestOut>;
   private async request(
     lane: Lane,
     groups: readonly EntryGroup[],
     phase: "prefetchMs" | "liveMs",
     /** R895: one test alone (see `send`); its entry's rows are checked by the caller, not `suiteMissing`. */
     alone?: AloneSelection,
+    purpose?: V3LivePurpose,
   ): Promise<RequestOut> {
     // R896: a request holds one mode's entries. A group whose calls span two modes is split into
     // one group per mode (same mutant and key, each with its own echo), sent as one request per
@@ -12673,7 +12733,18 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     }
     const outs: RequestOut[] = [];
     for (const { mode, groups: mine } of byMode.values()) {
-      outs.push(await this.requestOne(lane, mine, phase, mode, groups.length, alone));
+      outs.push(
+        await this.requestOne(
+          lane,
+          mine,
+          phase,
+          mode,
+          groups.length,
+          alone,
+          false,
+          purpose !== undefined ? { purpose } : {},
+        ),
+      );
     }
     const [first, ...rest] = outs;
     if (first === undefined) throw new Error("al-runner-v3: request() with no entries");
@@ -12695,16 +12766,62 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     };
   }
 
+  /**
+   * R1471: one request, with its timed event emitted exactly once. `send` holds the record; the body emits it at the
+   * moment it decides (with `discarded` if the answer is thrown away), in the same tick as the answer; the `finally`
+   * emits it if the body threw first, so no sent request loses its event.
+   */
   private async requestOne(
+    lane: Lane,
+    groups: readonly EntryGroup[],
+    phase: "prefetchMs" | "liveMs",
+    mode: RequestMode,
+    groupCount: number,
+    alone?: AloneSelection,
+    echoForced = false,
+    tag: { readonly purpose?: V3LivePurpose; readonly resend?: V3RequestDiscard } = {},
+  ): Promise<RequestOut> {
+    if (phase === "liveMs" && tag.purpose === undefined)
+      throw new AlRunnerV3LivePurposeError("requestOne");
+    const hold: { rec?: V3RequestTimed } = {};
+    let emitted = false;
+    const emitHeld = (discarded?: V3RequestDiscard): void => {
+      if (emitted || hold.rec === undefined) return;
+      emitted = true;
+      this.requestTimedSink?.({ ...hold.rec, ...(discarded !== undefined ? { discarded } : {}) });
+    };
+    try {
+      return await this.requestOneHeld(
+        lane,
+        groups,
+        phase,
+        mode,
+        groupCount,
+        alone,
+        echoForced,
+        tag,
+        hold,
+        emitHeld,
+      );
+    } finally {
+      emitHeld();
+    }
+  }
+
+  private async requestOneHeld(
     lane: Lane,
     groups: readonly EntryGroup[],
     phase: "prefetchMs" | "liveMs",
     mode: RequestMode,
     /** Build review 4: how many groups the caller asked for, before the split by mode. */
     groupCount: number,
-    alone?: AloneSelection,
+    alone: AloneSelection | undefined,
     /** PR-679: the fallback re-send: every group with its echo. */
-    echoForced = false,
+    echoForced: boolean,
+    /** R1471: the live purpose and a resend's reason, passed to `send` and on to a re-send. */
+    tag: { readonly purpose?: V3LivePurpose; readonly resend?: V3RequestDiscard },
+    hold: { rec?: V3RequestTimed },
+    emitHeld: (discarded?: V3RequestDiscard) => void,
   ): Promise<RequestOut> {
     const seq = ++this.requestSeq;
     // PR-24 (L2): every entries request passes here (prefetch chunks, live calls, kill pairs, the
@@ -12784,6 +12901,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
               ? this.cutAfterKiller(cu, g.through, withRefusedCut)
               : this.mutantExcludes(lane, cu, g.mutantId, withRefusedCut),
           echoForced,
+          { ...tag, hold }, // R1471: the record is held; requestOne emits it once
         ),
       );
     } finally {
@@ -12857,6 +12975,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     const fallback = answer.noEcho?.fallback;
     if (fallback !== undefined) {
       uncount();
+      emitHeld("echo-fallback"); // R1471: this request's time was spent; its answer is thrown away
       if (fallback === "cut") lane.stats.echoFallbacksCut += 1;
       else if (fallback === "batch") lane.stats.echoFallbacksBatch += 1;
       else lane.stats.echoFallbacksKept += 1;
@@ -12867,7 +12986,10 @@ export class AlRunnerV3Backend implements ExecutionBackend {
           lane,
           fallback === "cut" ? "timeout" : "unkept-row",
         );
-      return this.requestOne(lane, groups, phase, mode, groupCount, alone, true);
+      return this.requestOne(lane, groups, phase, mode, groupCount, alone, true, {
+        ...tag,
+        resend: "echo-fallback",
+      });
     }
     // PR-94 (H1): v3's test scan is shallow (a `[Test]` with another attribute on its line is missed), so
     // under `runSelectedOnly` a test LethAL knows can fail to run, and the kept tests after it start from
@@ -12886,6 +13008,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       }
       if (gaps.size > 0) {
         uncount();
+        emitHeld("scan-gap"); // R1471
         for (const [cu, miss] of gaps) {
           this.neverFlag.add(cu);
           this.notify(
@@ -12895,7 +13018,10 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         }
         // The codeunit is now in neverFlag, so `sendInFlight` strips any pair cut (PR-102, H1).
         // PR-679: a re-send of an echoed fallback keeps its echoes (its fallback must not come back).
-        return this.requestOne(lane, groups, phase, mode, groupCount, alone, echoForced);
+        return this.requestOne(lane, groups, phase, mode, groupCount, alone, echoForced, {
+          ...tag,
+          resend: "scan-gap",
+        });
       }
     }
     // PR-56: the request after a kept refusal must not differ from the baseline where it cannot. On
@@ -12908,6 +13034,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       const drift = this.keptRefusalDrift(sent, rows, alone);
       if (drift !== undefined) {
         uncount();
+        emitHeld("kept-refusal-drift"); // R1471
         lane.stats.keptDrifts += 1;
         const event: V3KeptDrift = { lane: lane.index, refusal: prior.text, ...drift };
         this.driftSink?.(event);
@@ -12935,9 +13062,12 @@ export class AlRunnerV3Backend implements ExecutionBackend {
           groupCount,
           alone,
           echoForced,
+          { ...tag, resend: "kept-refusal-drift" },
         );
       }
     }
+    // R1471: the answer is kept: its timed event goes out now, before the sized event, in the same tick as the answer.
+    emitHeld();
     daemon.keptRefusal = this.firstKeptRefusal(sent, rows);
     // PR-98: the lane gate's per-daemon peak is the highest reading of the session.
     if (
@@ -14089,7 +14219,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       const liveBefore = lane.stats.liveRequests; // PR-99: the lane's own counter
       let out: Awaited<ReturnType<AlRunnerV3Backend["request"]>>;
       try {
-        out = await this.asPair(lane, () => this.request(lane, groups, "liveMs"));
+        out = await this.asPair(lane, () => this.request(lane, groups, "liveMs", undefined, "kill-pair-batch"));
       } catch (err) {
         // Like `prefetchMutants`: only a request error is absorbed; a refusal, an unproven batch
         // or a skipped dependency stops the session (S1: never serve stored pairs after one).
@@ -14235,6 +14365,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
             { mutantId, codeunits: [cu], through: ref.method },
           ],
           "liveMs",
+          undefined,
+          "kill-pair",
         ),
       );
     } catch (err) {
@@ -14308,11 +14440,17 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     const step = tries === undefined ? undefined : this.stepRecords.get(m);
     if (step !== undefined && tries === LEFT_OUT_TRIES) step.live += 1;
     try {
-      const out = await this.request(lane, [{ mutantId: m, codeunits: [id] }], "liveMs").finally(
-        () => {
-          if (step !== undefined) step.liveMs += monoNow() - started;
-        },
-      );
+      // R1471: a codeunit that two steps left out is a live return of its own kind
+      const purpose: V3LivePurpose = tries === undefined ? "walk" : "walk-left-out";
+      const out = await this.request(
+        lane,
+        [{ mutantId: m, codeunits: [id] }],
+        "liveMs",
+        undefined,
+        purpose,
+      ).finally(() => {
+        if (step !== undefined) step.liveMs += monoNow() - started;
+      });
       const call = out.results.get(m)?.get(id);
       if (call === undefined) {
         // Its echo was the unkept entry, so nothing of the group stands: this mutant's `error`
@@ -14392,7 +14530,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         if (made !== undefined) return made;
       }
     }
-    return this.aloneCall(lane, ref);
+    return this.aloneCall(lane, ref, "alone-tail"); // R1471: a PR-297 tail test with no pack
   }
 
   /** PR-344: the other tests of mutant `m`'s covering set that `runRow` would route alone now, in discovery order. */
@@ -14456,7 +14594,13 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     this.tailPacks.sent += 1;
     let out: RequestOut;
     try {
-      out = await this.request(lane, [{ mutantId: m, codeunits: ids }], "liveMs", { calls, first });
+      out = await this.request(
+        lane,
+        [{ mutantId: m, codeunits: ids }],
+        "liveMs",
+        { calls, first },
+        "tail-pack",
+      );
     } catch (err) {
       const entries = err instanceof AlRunnerV3EntriesRefusedError;
       if (entries || err instanceof AlRunnerServerRequestError) {
@@ -14522,9 +14666,11 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   private async aloneCall(
     lane: Lane,
     ref: TestMethodRef,
-    /** PR-256 (rule 5): the re-run of a ref the stop skipped goes without the stop. */
-    noStop = false,
+    /** R1471: why this test runs alone. `alone-rerun` is PR-256's rule 5: the re-run of a ref the stop skipped goes
+     *  without the stop. */
+    purpose: "alone-confirm" | "alone-cut" | "alone-rerun" | "alone-tail",
   ): Promise<{ readonly call: CallRows } | { readonly verdict: TestVerdict }> {
+    const noStop = purpose === "alone-rerun";
     const started = monoNow();
     if (this.entriesRefused !== undefined) {
       return { verdict: transportFailure(ref, this.entriesRefused.message, 0) };
@@ -14538,11 +14684,17 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       this.discovered.filter((t) => t.codeunitId === ref.codeunitId).map((t) => t.method),
     );
     try {
-      const out = await this.request(lane, [{ mutantId: m, codeunits: [id] }], "liveMs", {
-        calls: new Map([[id, selection]]),
-        first: id,
-        ...(noStop ? { noStop: true as const } : {}),
-      });
+      const out = await this.request(
+        lane,
+        [{ mutantId: m, codeunits: [id] }],
+        "liveMs",
+        {
+          calls: new Map([[id, selection]]),
+          first: id,
+          ...(noStop ? { noStop: true as const } : {}),
+        },
+        purpose,
+      );
       const call = out.results.get(m)?.get(id);
       if (call === undefined) {
         return {

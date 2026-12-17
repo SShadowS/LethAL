@@ -3785,6 +3785,38 @@
             }
           }
         },
+        "purpose": {
+          "type": "string",
+          "enum": [
+            "walk",
+            "walk-left-out",
+            "alone-confirm",
+            "alone-cut",
+            "alone-rerun",
+            "alone-tail",
+            "tail-pack",
+            "kill-pair",
+            "kill-pair-batch",
+            "tail-stability",
+            "tail-stability-pack"
+          ]
+        },
+        "discarded": {
+          "type": "string",
+          "enum": [
+            "echo-fallback",
+            "scan-gap",
+            "kept-refusal-drift"
+          ]
+        },
+        "resend": {
+          "type": "string",
+          "enum": [
+            "echo-fallback",
+            "scan-gap",
+            "kept-refusal-drift"
+          ]
+        },
         "seq": {
           "type": "number"
         },
