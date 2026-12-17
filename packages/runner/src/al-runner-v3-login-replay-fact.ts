@@ -519,7 +519,9 @@ export function judgeLoginReplay(read: LoginReplayRead): {
 } {
   const apps = Object.keys(ORDERS) as LoginReplayApp[];
   const keys = apps.flatMap((app) =>
-    LOGIN_REPLAY_MODES.flatMap((m) => LOGIN_REPLAY_ARMS.map((a) => ({ app, m, a, k: loginReplayKey(app, m, a) }))),
+    LOGIN_REPLAY_MODES.flatMap((m) =>
+      LOGIN_REPLAY_ARMS.map((a) => ({ app, m, a, k: loginReplayKey(app, m, a) })),
+    ),
   );
   const missing: string[] = [];
   for (const { app, k } of keys) {
@@ -527,7 +529,9 @@ export function judgeLoginReplay(read: LoginReplayRead): {
     if (d === undefined) missing.push(`${k}: no answer`);
     else if ("unmeasurable" in d) missing.push(`${k}: ${d.unmeasurable}`);
     else if (!d.dataOff)
-      missing.push(`${k}: test data is ON or its stderr has no data-off note (the fact is measured with data off)`);
+      missing.push(
+        `${k}: test data is ON or its stderr has no data-off note (the fact is measured with data off)`,
+      );
     else if (d.requests.length !== ORDERS[app].length)
       missing.push(`${k}: ${d.requests.length} requests answered, expected ${ORDERS[app].length}`);
   }
@@ -544,12 +548,15 @@ export function judgeLoginReplay(read: LoginReplayRead): {
       const where = `${k} request ${i + 1} [${LOGIN_REPLAY_CASES[app][i] ?? "?"}]`;
       const want = expectedLoginReplayRows(app, i);
       if (JSON.stringify(r.rows) !== JSON.stringify(want))
-        dead.push(`${where}: rows ${JSON.stringify(r.rows).slice(0, 400)}, pinned ${JSON.stringify(want).slice(0, 400)}`);
+        dead.push(
+          `${where}: rows ${JSON.stringify(r.rows).slice(0, 400)}, pinned ${JSON.stringify(want).slice(0, 400)}`,
+        );
       const starts = r.lines.filter((l) => l.startsWith("login start:"));
       const checks = r.lines.filter((l) => l.startsWith("login replay check:"));
       const n = (arr: readonly number[]): number => arr[i] ?? -1;
       if (a === "off") {
-        if (r.lines.length > 0) diffs.push(`${where}: OFF printed ${JSON.stringify(r.lines[0]).slice(0, 200)}`);
+        if (r.lines.length > 0)
+          diffs.push(`${where}: OFF printed ${JSON.stringify(r.lines[0]).slice(0, 200)}`);
         continue;
       }
       onStarts += a === "on" ? starts.length : 0;
@@ -559,20 +566,33 @@ export function judgeLoginReplay(read: LoginReplayRead): {
       const cm = c0 === undefined ? null : CHECK.exec(c0);
       const num = (x: RegExpExecArray | null, g: number): number => Number(x?.[g] ?? Number.NaN);
       if (starts.length !== 1 || sm === null) {
-        diffs.push(`${where}: ${starts.length} 'login start:' lines${s0 !== undefined && sm === null ? ` (does not parse: ${s0.slice(0, 200)})` : ""}`);
+        diffs.push(
+          `${where}: ${starts.length} 'login start:' lines${s0 !== undefined && sm === null ? ` (does not parse: ${s0.slice(0, 200)})` : ""}`,
+        );
       } else if (a === "on") {
         const got = [num(sm, 1), num(sm, 2), num(sm, 3), num(sm, 4), num(sm, 5), num(sm, 6)];
         const exp = [n(pin.replayed), n(pin.kept), n(pin.notImaged), 0, 0, 0];
         if (got.some((v, j) => v !== exp[j]) || checks.length > 0 || sm[7] !== undefined)
-          diffs.push(`${where}: ON replayed/kept/not imaged/too large/refused/no key ${got.join("/")}, pinned ${exp.join("/")}${checks.length > 0 || sm[7] !== undefined ? ", and a check line or a replay-vs-run suffix on a non-CHECK daemon" : ""}`);
+          diffs.push(
+            `${where}: ON replayed/kept/not imaged/too large/refused/no key ${got.join("/")}, pinned ${exp.join("/")}${checks.length > 0 || sm[7] !== undefined ? ", and a check line or a replay-vs-run suffix on a non-CHECK daemon" : ""}`,
+          );
       } else {
         if (checks.length !== 1 || cm === null)
-          diffs.push(`${where}: ${checks.length} 'login replay check:' lines${c0 !== undefined && cm === null ? ` (does not parse: ${c0.slice(0, 200)})` : ""}`);
+          diffs.push(
+            `${where}: ${checks.length} 'login replay check:' lines${c0 !== undefined && cm === null ? ` (does not parse: ${c0.slice(0, 200)})` : ""}`,
+          );
         else {
           const got = [num(cm, 1), num(cm, 2), num(cm, 4), num(sm, 7)];
           const exp = [n(pin.sessions), n(pin.compared), n(pin.across), n(pin.replayVsRun)];
-          if (got.some((v, j) => v !== exp[j]) || num(cm, 3) !== 0 || num(cm, 5) !== 0 || num(sm, 8) !== 0)
-            diffs.push(`${where}: CHECK sessions/compared/across/replay vs run ${got.join("/")}, pinned ${exp.join("/")}; differ ${num(cm, 3)}/${num(cm, 5)}/${num(sm, 8)} (all must be 0)`);
+          if (
+            got.some((v, j) => v !== exp[j]) ||
+            num(cm, 3) !== 0 ||
+            num(cm, 5) !== 0 ||
+            num(sm, 8) !== 0
+          )
+            diffs.push(
+              `${where}: CHECK sessions/compared/across/replay vs run ${got.join("/")}, pinned ${exp.join("/")}; differ ${num(cm, 3)}/${num(cm, 5)}/${num(sm, 8)} (all must be 0)`,
+            );
         }
       }
     }
@@ -646,7 +666,8 @@ export async function runLoginReplayProbe(
     }
     for (const app of ["p443", "p918"] as const) {
       await mkdir(join(dirs[app], "LethALResources"), { recursive: true });
-      if (app === "p443") await writeFile(join(dirs.p443, "LethALResources", "active-mutant.txt"), "NONE");
+      if (app === "p443")
+        await writeFile(join(dirs.p443, "LethALResources", "active-mutant.txt"), "NONE");
       else {
         await writeFile(join(dirs.p918, "LethALResources", "start-mutant.txt"), "S1");
         await writeFile(join(dirs.p918, "LethALResources", "active-mutant.txt"), "B1");
@@ -655,14 +676,24 @@ export async function runLoginReplayProbe(
   } catch (err) {
     for (const app of ["p443", "p918"] as const)
       for (const m of LOGIN_REPLAY_MODES)
-        for (const a of LOGIN_REPLAY_ARMS) read[loginReplayKey(app, m, a)] = { unmeasurable: String(err) };
+        for (const a of LOGIN_REPLAY_ARMS)
+          read[loginReplayKey(app, m, a)] = { unmeasurable: String(err) };
     return read;
   }
   const cache = env.cacheDir !== undefined ? { ALRUNNER_CACHE: resolve(env.cacheDir) } : undefined;
   for (const app of ["p443", "p918"] as const)
     for (const mode of LOGIN_REPLAY_MODES)
       for (const arm of LOGIN_REPLAY_ARMS)
-        read[loginReplayKey(app, mode, arm)] = await oneDaemon(env, base, dirs, cache, app, mode, arm, waitMs);
+        read[loginReplayKey(app, mode, arm)] = await oneDaemon(
+          env,
+          base,
+          dirs,
+          cache,
+          app,
+          mode,
+          arm,
+          waitMs,
+        );
   return read;
 }
 
@@ -716,7 +747,9 @@ async function oneDaemon(
         t = await text();
         if (count(t, /request \d+ done/g) >= n + 1) break;
         if (waited >= waitMs)
-          return { unmeasurable: `request ${n + 1}: its 'request ${n + 1} done' marker did not reach the stderr file within ${waitMs} ms` };
+          return {
+            unmeasurable: `request ${n + 1}: its 'request ${n + 1} done' marker did not reach the stderr file within ${waitMs} ms`,
+          };
         await sleep(100);
       }
       // 2. its own login lines: all of them, or, on a build that has never printed one, a short grace (an absent switch)
@@ -746,7 +779,9 @@ async function oneDaemon(
       });
     }
   } catch (err) {
-    return { unmeasurable: `${started ? "a request failed" : "the daemon did not start"}: ${String(err).slice(0, 300)}` };
+    return {
+      unmeasurable: `${started ? "a request failed" : "the daemon did not start"}: ${String(err).slice(0, 300)}`,
+    };
   } finally {
     await s.close();
   }

@@ -13,7 +13,9 @@ export interface RecordedRequest {
 export type Recorded = Readonly<Record<string, readonly RecordedRequest[]>>;
 
 const load = (f: string): Recorded =>
-  JSON.parse(readFileSync(join(import.meta.dir, "__fixtures__", "login-replay", f), "utf8")) as Recorded;
+  JSON.parse(
+    readFileSync(join(import.meta.dir, "__fixtures__", "login-replay", f), "utf8"),
+  ) as Recorded;
 /** The two premise probes' answers on c45721d7d: key `<mode>-<arm>`, one entry per request. */
 export const RECORDED: Readonly<Record<LoginReplayApp, Recorded>> = {
   p443: load("pr443-app-c45721d7d.json"),
@@ -27,7 +29,10 @@ export interface FakeAnswer {
   marker: boolean;
   dataOffNote: boolean;
 }
-export type FakeEdit = (a: FakeAnswer, ctx: { app: LoginReplayApp; key: string; index: number }) => FakeAnswer;
+export type FakeEdit = (
+  a: FakeAnswer,
+  ctx: { app: LoginReplayApp; key: string; index: number },
+) => FakeAnswer;
 
 const ROW = /^([^:]+):([^:]+):(pass|fail)(?:\((.*)\))?$/;
 const CU: Readonly<Record<string, number>> = { A: 50840, B: 50841, C: 50860, D: 50861, F: 50862 };
@@ -41,19 +46,37 @@ export class LoginReplayFake {
   ) {}
 
   static handles(req: Record<string, unknown>): boolean {
-    return Array.isArray(req.sourcePaths) && /login-replay[\\/]+p(443|918)$/.test(String(req.sourcePaths[0]));
+    return (
+      Array.isArray(req.sourcePaths) &&
+      /login-replay[\\/]+p(443|918)$/.test(String(req.sourcePaths[0]))
+    );
   }
 
   /** The wire lines of this request: `tests` (stdout test lines) and `stderr` (text for the daemon's stderr). */
   answer(req: Record<string, unknown>): { tests: Record<string, unknown>[]; stderr: string } {
-    const app: LoginReplayApp = /p443$/.test(String(Array.isArray(req.sourcePaths) ? req.sourcePaths[0] : "")) ? "p443" : "p918";
-    const arm = this.env?.ALRUNNER_LOGIN_REPLAY !== "1" ? "off" : this.env?.ALRUNNER_LOGIN_REPLAY_CHECK === "1" ? "on-check" : "on";
+    const app: LoginReplayApp = /p443$/.test(
+      String(Array.isArray(req.sourcePaths) ? req.sourcePaths[0] : ""),
+    )
+      ? "p443"
+      : "p918";
+    const arm =
+      this.env?.ALRUNNER_LOGIN_REPLAY !== "1"
+        ? "off"
+        : this.env?.ALRUNNER_LOGIN_REPLAY_CHECK === "1"
+          ? "on-check"
+          : "on";
     const mode = req.testIsolation === "codeunit" ? LOGIN_REPLAY_MODES[1] : LOGIN_REPLAY_MODES[0];
     const key = `${mode}-${arm}`;
     const index = this.n++;
     const rec = RECORDED[app][key]?.[index];
-    if (rec === undefined) throw new Error(`no recorded answer for ${app} ${key} request ${index + 1}`);
-    let a: FakeAnswer = { rows: [...rec.rows], lines: [...rec.lines], marker: true, dataOffNote: true };
+    if (rec === undefined)
+      throw new Error(`no recorded answer for ${app} ${key} request ${index + 1}`);
+    let a: FakeAnswer = {
+      rows: [...rec.rows],
+      lines: [...rec.lines],
+      marker: true,
+      dataOffNote: true,
+    };
     if (this.edit !== undefined) a = this.edit(a, { app, key, index });
     const tests = a.rows.map((r) => {
       const m = ROW.exec(r);
@@ -67,7 +90,9 @@ export class LoginReplayFake {
       };
     });
     const stderr = [
-      ...(index === 0 && a.dataOffNote ? ["note: test data is off: could not download the demo data of build 28.0.1.2"] : []),
+      ...(index === 0 && a.dataOffNote
+        ? ["note: test data is off: could not download the demo data of build 28.0.1.2"]
+        : []),
       ...a.lines.map((l) => `  ${l}`),
       ...(a.marker ? [`[server] request ${index + 1} done in 1 ms`] : []),
     ];

@@ -49,8 +49,8 @@ import {
   judgeCoverageProbe,
 } from "./al-runner-v3-coverage-facts";
 import { KEEP_MAIN_APP, keepCleanFact, keepKey } from "./al-runner-v3-keep-clean";
-import { baseAppJson, probeV3PredefinedSymbols } from "./al-runner-v3-probe";
 import { judgeLoginReplay, runLoginReplayProbe } from "./al-runner-v3-login-replay-fact";
+import { baseAppJson, probeV3PredefinedSymbols } from "./al-runner-v3-probe";
 import { v3ChildEnv, v3MutantDaemonEnv } from "./al-runner-v3-seed";
 import { decodeV3Coverage } from "./al-runner-v3-sleep";
 import { BC_HTTP_HUB_TEXT } from "./al-runner-v3-texts";
