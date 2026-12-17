@@ -20382,7 +20382,7 @@ async function runMutantsParallel(
       tailOn = why === undefined;
       const methods = windowMethodsTotal(tail.flat(), args.perMutantTests, windowCostModel);
       console.warn(
-        `[lethal] al-runner-v3 unit order costliest-last-window, batch ${args.batchIndex + 1}: ${why ?? `in force, the ${tail.length} blocks of the last of ${windows.length} windows (${methods} test methods) go out costliest first${packCap !== undefined && packOn ? `, in packs of at most ${Math.min(LAST_WINDOW_PACK_ENTRIES, packCap)} entries` : ""}`}${hangs !== undefined ? `; known hangs: ${hangs.byKey.size} read from run ${hangs.runId} (ended ${hangs.finishedAt}) of ${hangs.path}, ${tail.flat().filter((m) => hangs.byKey.has(knownHangKeyOf(m))).length} in this last window${tailOn ? "" : ", not used"} (R1463)` : ""} (R1447; opt-in)`,
+        `[lethal] al-runner-v3 unit order costliest-last-window, batch ${args.batchIndex + 1}: ${why ?? `in force, the ${tail.length} blocks of the last of ${windows.length} windows (${methods} test methods) go out costliest first${packCap !== undefined && packOn ? `, in packs of at most ${Math.min(LAST_WINDOW_PACK_ENTRIES, packCap)} entries` : ""}`}${hangs !== undefined ? `; known hangs: ${hangs.byKey.size} read from run ${hangs.runId} (ended ${hangs.finishedAt}) of ${hangs.path}, ${tail.flat().filter((m) => (args.perMutantTests.get(m.mutantId)?.length ?? 0) > 0 && hangs.byKey.has(knownHangKeyOf(m))).length} in this last window${tailOn ? "" : ", not used"} (R1463)` : ""} (R1447; opt-in)`,
       );
     }
     if (unitOrder === "costliest" || tailOn) {

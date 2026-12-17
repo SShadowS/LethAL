@@ -156,6 +156,13 @@ export function readKnownHangs(raw: string): KnownHangs {
       byKey.set(key, Math.max(byKey.get(key) ?? 0, r.duration_ms));
     }
     return { path, runId: run.id, finishedAt: run.finished_at, byKey };
+  } catch (err) {
+    if (err instanceof KnownHangsRefusedError) throw err;
+    // `immutable` takes no lock: a run still writing to the store can make the read fail.
+    throw new KnownHangsRefusedError(
+      path,
+      `reading it failed (${(err as Error).message}); a store that a run is still writing to cannot be read`,
+    );
   } finally {
     db.close();
   }

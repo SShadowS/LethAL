@@ -204,6 +204,22 @@ describe("R1463: readKnownHangs", () => {
       /its schema does not fit this LethAL \(missing runs\.id, .*test_results\.outcome\); its identity scheme is unknown \(no finished run read\)/,
     );
   });
+
+  test("a read that fails after the columns fit is refused by name, never a raw database error", () => {
+    const path = join(scratch(), "overflow.sqlite");
+    storeWith(path, [
+      { finished: true, mutants: [{ hash: "h", proc: "P3", ms: 1, timeout: true }] },
+    ]);
+    const db = new Database(path);
+    // `test_results` becomes a view whose rows overflow when read: its columns still read, its rows do not.
+    db.exec(
+      "ALTER TABLE test_results RENAME TO kept; CREATE VIEW test_results AS SELECT run_id, mutant_row_id, outcome FROM kept WHERE abs(-9223372036854775807 - 1) > 0; PRAGMA wal_checkpoint(TRUNCATE); PRAGMA journal_mode = DELETE;",
+    );
+    db.close();
+    expect(() => readKnownHangs(path)).toThrow(
+      /lethal-v3-known-hangs-refused: .*: reading it failed \(.*overflow.*\); a store that a run is still writing to cannot be read/,
+    );
+  });
 });
 
 describe("R1463: the setting, at the backend's construction", () => {
