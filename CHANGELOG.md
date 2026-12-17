@@ -135,6 +135,20 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 
 ### Added
 
+- **al-runner v3: known hangs for the last window's order, `LETHAL_V3_KNOWN_HANGS=<earlier lethal.sqlite>`** (R1463). With
+  `LETHAL_V3_UNIT_ORDER=costliest-last-window`, a mutant that ran into the test time limit in the named store's last finished run
+  counts at its stored time there, so its block goes first in the last window instead of last, while the other lanes wait. It
+  matches by the identity `--resume` uses, so a mutant whose code changed since does not match. The order moves whole blocks
+  only, so no verdict changes. The store is opened read-only and never written. A store that does not fit (no finished run,
+  another identity scheme, missing columns) stops the run with a message that names it. Without the order it is not read and
+  changes nothing.
+
+- **al-runner v3: an opt-in two-step send, `LETHAL_V3_PREFETCH_STEPS=2`** (R1453). A mutant with 4 or more covering test codeunits first sends
+  the 2 that its walk asks for first, and the rest only if those gave no confirmed kill. A confirmed kill is a failing row, judged as the scorer
+  judges it, whose repeat check passed. A refusal, an error or a timeout never leaves anything out. The scorer does not change; a codeunit that was left out and is still
+  needed is asked for live. Off by default. On one large project no verdict changed, and on a part of it about 30 % fewer test runs were sent.
+  A project whose mutants have few covering codeunits gains little.
+
 - **A freeze watch: a run now sees sub-second task freezes that its suspend check cannot** (PR-658, R1336). A timer on
   its own thread fires every 50 ms. A firing 150 ms or more late counts as a freeze, as a failed suspend attempt
   causes. The run then warns `run-froze` and the report carries the new `run-froze` caveat, on every host:
