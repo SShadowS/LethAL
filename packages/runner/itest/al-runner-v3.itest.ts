@@ -2554,12 +2554,14 @@ async function legTS(scratch: string): Promise<void> {
         ...more,
       }),
     );
-    // As in S1E-W2: a fixed memory reading, so both lanes may start on every host.
+    // As in S1E-W2: a fixed memory reading and declared peak, so both lanes may start on every host.
     b.seams.memoryReader = () => ({
       usedBytes: 2 ** 30,
       maxBytes: 32 * 2 ** 30,
       source: "/sys/fs/cgroup/memory.max",
     });
+    b.seams.classFilePath = () => "ts-fixed";
+    b.seams.readTextFile = () => "other 0 8";
     const r = await session(dir, b, { projectDir, testDir, selectorIds: TS_IDS, workers: 2 });
     return { r, mutants: r.mutants, records: b.prefetchStepRecords() };
   };
