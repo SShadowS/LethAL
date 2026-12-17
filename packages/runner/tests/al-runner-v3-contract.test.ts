@@ -64,8 +64,8 @@ import { COVERAGE_PROBES, V3_COVERAGE_FACTS } from "../src/al-runner-v3-coverage
 
 /** R1427: one daemon per probe asked codeunit by codeunit, and one more per probe also asked in a batch. */
 const COVERAGE_DAEMONS = 7;
-/** PR-918: login-replay's daemons: two apps x two isolation modes x OFF, ON, ON+CHECK. */
-const LOGIN_REPLAY_DAEMONS = 12;
+/** PR-918: login-replay's daemons: two apps x two isolation modes x OFF, ON, ON+CHECK, then case 3's one (ON, test mode). */
+const LOGIN_REPLAY_DAEMONS = 13;
 
 /**
  * R1427: a right answer to a coverage fact's app (found by its folder), one-shot or serve: rows and coverage document. Only
@@ -3765,13 +3765,20 @@ describe("PR-340: the carry fact batch-sequential-carry", () => {
         ).toEqual(["0", "1"]);
         // PR-918: per (app, mode): OFF keeps R1185's =0 pin, ON sets =1, ON+CHECK sets =1 and _CHECK=1 (in extra only).
         const loginEnvs = envs.slice(-LOGIN_REPLAY_DAEMONS).map((e) => mergeChildEnv(e ?? {}));
-        expect(loginEnvs.map((e) => e.ALRUNNER_LOGIN_REPLAY)).toEqual(
-          Array.from({ length: 4 }, () => ["0", "1", "1"]).flat(),
-        );
-        // PR-918 read, MUST 2: _CHECK is explicit on every login daemon ("0" on OFF and ON), and every one carries R807's seed
-        expect(loginEnvs.map((e) => e.ALRUNNER_LOGIN_REPLAY_CHECK)).toEqual(
-          Array.from({ length: 4 }, () => ["0", "0", "1"]).flat(),
-        );
+        // and the 13th, case 3's, is ON (=1)
+        expect(loginEnvs.map((e) => e.ALRUNNER_LOGIN_REPLAY)).toEqual([
+          ...Array.from({ length: 4 }, () => ["0", "1", "1"]).flat(),
+          "1",
+        ]);
+        // al-runner reads _CHECK by PRESENCE (any value is CHECK mode): the key is ABSENT on OFF, ON and case 3, "1" on ON+CHECK
+        expect(loginEnvs.map((e) => Object.hasOwn(e, "ALRUNNER_LOGIN_REPLAY_CHECK"))).toEqual([
+          ...Array.from({ length: 4 }, () => [false, false, true]).flat(),
+          false,
+        ]);
+        expect(loginEnvs.map((e) => e.ALRUNNER_LOGIN_REPLAY_CHECK)).toEqual([
+          ...Array.from({ length: 4 }, () => [undefined, undefined, "1"]).flat(),
+          undefined,
+        ]);
         for (const e of envs.slice(-LOGIN_REPLAY_DAEMONS))
           expect(e?.ALRUNNER_SEED).toBe(String(V3_RUN_SEED));
         expect(
@@ -5027,5 +5034,50 @@ describe("PR-918: login-replay through runV3ContractProbe and classifyLegC", () 
     );
     expect(fact(r)?.verdict).toBe("unmeasurable");
     expect(fact(r)?.measured).toContain("p918/test-on-check");
+  });
+
+  // Red (env fix): put `ALRUNNER_LOGIN_REPLAY_CHECK: "0"` back on OFF and ON (line ~750 of the fact): the fake reads the
+  // variable by PRESENCE, as the binary does, so those daemons run in CHECK mode and this reads diverged, not matches.
+  test('the old env (_CHECK="0" on every login daemon) is CHECK mode on the fake: the fact reads diverged, never matches', async () => {
+    const serve = fakeServe();
+    const spawn: ServerSpawnFn = (argv, opts) =>
+      serve.spawn(
+        argv,
+        String(opts?.cwd).includes("login-replay") && opts?.env?.ALRUNNER_LOGIN_REPLAY === "1"
+          ? { ...opts, env: { ...opts.env, ALRUNNER_LOGIN_REPLAY_CHECK: "0" } }
+          : opts,
+      );
+    const r = await probe({}, spawn);
+    expect(fact(r)?.verdict).toBe("diverged");
+  });
+
+  test("a parent env holding ALRUNNER_LOGIN_REPLAY_CHECK=0: OFF, ON and case 3 get no _CHECK key through mergeChildEnv, ON+CHECK gets 1", async () => {
+    const before = process.env.ALRUNNER_LOGIN_REPLAY_CHECK;
+    process.env.ALRUNNER_LOGIN_REPLAY_CHECK = "0";
+    try {
+      const serve = fakeServe();
+      const merged: Record<string, string | undefined>[] = [];
+      const spawn: ServerSpawnFn = (argv, opts) => {
+        if (String(opts?.cwd).includes("login-replay")) merged.push(mergeChildEnv(opts?.env ?? {}));
+        return serve.spawn(argv, opts);
+      };
+      const r = await probe({}, spawn);
+      expect(fact(r)?.verdict).toBe("matches");
+      expect(merged).toHaveLength(LOGIN_REPLAY_DAEMONS);
+      expect(merged.map((e) => e.ALRUNNER_LOGIN_REPLAY_CHECK)).toEqual([
+        ...Array.from({ length: 4 }, () => [undefined, undefined, "1"]).flat(),
+        undefined,
+      ]);
+      expect(
+        merged.every(
+          (e) =>
+            !Object.hasOwn(e, "ALRUNNER_LOGIN_REPLAY_CHECK") ||
+            e.ALRUNNER_LOGIN_REPLAY_CHECK === "1",
+        ),
+      ).toBe(true);
+    } finally {
+      if (before === undefined) Reflect.deleteProperty(process.env, "ALRUNNER_LOGIN_REPLAY_CHECK");
+      else process.env.ALRUNNER_LOGIN_REPLAY_CHECK = before;
+    }
   });
 });

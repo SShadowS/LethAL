@@ -35,7 +35,33 @@ export type FakeEdit = (
 ) => FakeAnswer;
 
 const ROW = /^([^:]+):([^:]+):(pass|fail)(?:\((.*)\))?$/;
-const CU: Readonly<Record<string, number>> = { A: 50840, B: 50841, C: 50860, D: 50861, F: 50862 };
+const CU: Readonly<Record<string, number>> = {
+  A: 50840,
+  B: 50841,
+  C: 50860,
+  D: 50861,
+  F: 50862,
+  G: 50871,
+};
+
+/**
+ * Case 3's recorded c45721d7d answers (`/coord/handoff/PR-918/case3b.out`, `case3.out`): one `login start:` line per request.
+ * CHECK variable unset: replayed 0,1,1,2. Variable SET (any value, "0" included): CHECK mode, nothing replays, and each line
+ * ends in `; replay vs run: N checked, 0 differ`.
+ */
+const TAIL = "0 not imaged, 0 too large, 0 refused by the gate, 0 no key";
+export const IDS_UNSET = [
+  `login start: 0 replayed, 1 kept (0.0 MB), ${TAIL}`,
+  `login start: 1 replayed, 1 kept (0.0 MB), ${TAIL}`,
+  `login start: 1 replayed, 2 kept (0.0 MB), ${TAIL}`,
+  `login start: 2 replayed, 2 kept (0.0 MB), ${TAIL}`,
+];
+const IDS_SET = [
+  `login start: 0 replayed, 1 kept (0.0 MB), ${TAIL}; replay vs run: 0 checked, 0 differ`,
+  `login start: 0 replayed, 1 kept (0.0 MB), ${TAIL}; replay vs run: 1 checked, 0 differ`,
+  `login start: 0 replayed, 2 kept (0.0 MB), ${TAIL}; replay vs run: 1 checked, 0 differ`,
+  `login start: 0 replayed, 2 kept (0.0 MB), ${TAIL}; replay vs run: 2 checked, 0 differ`,
+];
 
 /** One fake daemon (one spawn): counts its requests, and reads its arm from the env LethAL gave it. */
 export class LoginReplayFake {
@@ -48,12 +74,39 @@ export class LoginReplayFake {
   static handles(req: Record<string, unknown>): boolean {
     return (
       Array.isArray(req.sourcePaths) &&
-      /login-replay[\\/]+p(443|918)$/.test(String(req.sourcePaths[0]))
+      /login-replay[\\/]+(p(443|918)|ids)$/.test(String(req.sourcePaths[0]))
     );
+  }
+
+  /** Case 3's daemon: one test row per request and the recorded start line (CHECK read by PRESENCE, as the binary does). */
+  private idsAnswer(req: Record<string, unknown>): {
+    tests: Record<string, unknown>[];
+    stderr: string;
+  } {
+    if (this.env?.ALRUNNER_LOGIN_REPLAY !== "1")
+      throw new Error("case 3 runs on an ON daemon only");
+    const index = this.n++;
+    const lines = this.env?.ALRUNNER_LOGIN_REPLAY_CHECK !== undefined ? IDS_SET : IDS_UNSET;
+    const entry = (req.entries as { id: string }[] | undefined)?.[0]?.id ?? "e?";
+    const line = lines[index];
+    if (line === undefined) throw new Error(`no recorded case 3 answer for request ${index + 1}`);
+    const stderr = [
+      ...(index === 0
+        ? ["note: test data is off: could not download the demo data of build 28.0.1.2"]
+        : []),
+      `  ${line}`,
+      `[server] request ${index + 1} done in 1 ms`,
+    ];
+    return {
+      tests: [{ entry, name: "Codeunit50871.G1_Body", status: "pass" }],
+      stderr: `${stderr.join("\n")}\n`,
+    };
   }
 
   /** The wire lines of this request: `tests` (stdout test lines) and `stderr` (text for the daemon's stderr). */
   answer(req: Record<string, unknown>): { tests: Record<string, unknown>[]; stderr: string } {
+    if (/ids$/.test(String(Array.isArray(req.sourcePaths) ? req.sourcePaths[0] : "")))
+      return this.idsAnswer(req);
     const app: LoginReplayApp = /p443$/.test(
       String(Array.isArray(req.sourcePaths) ? req.sourcePaths[0] : ""),
     )
@@ -62,7 +115,7 @@ export class LoginReplayFake {
     const arm =
       this.env?.ALRUNNER_LOGIN_REPLAY !== "1"
         ? "off"
-        : this.env?.ALRUNNER_LOGIN_REPLAY_CHECK === "1"
+        : this.env?.ALRUNNER_LOGIN_REPLAY_CHECK !== undefined // by PRESENCE, as the binary does ("0" is CHECK mode too)
           ? "on-check"
           : "on";
     const mode = req.testIsolation === "codeunit" ? LOGIN_REPLAY_MODES[1] : LOGIN_REPLAY_MODES[0];

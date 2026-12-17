@@ -558,11 +558,55 @@ export function judgeLoginReplay(read: LoginReplayRead): {
     else if (d.requests.length !== ORDERS[app].length)
       missing.push(`${k}: ${d.requests.length} requests answered, expected ${ORDERS[app].length}`);
   }
+  const ids = read[LOGIN_IDS_CASE_KEY];
+  if (ids === undefined) missing.push(`${LOGIN_IDS_CASE_KEY}: no answer`);
+  else if ("unmeasurable" in ids) missing.push(`${LOGIN_IDS_CASE_KEY}: ${ids.unmeasurable}`);
+  else if (!ids.dataOff)
+    missing.push(`${LOGIN_IDS_CASE_KEY}: test data is ON or its stderr has no data-off note`);
+  else if (ids.requests.length !== LOGIN_IDS_CASE_REQUESTS.length)
+    missing.push(
+      `${LOGIN_IDS_CASE_KEY}: ${ids.requests.length} requests answered, expected ${LOGIN_IDS_CASE_REQUESTS.length}`,
+    );
   if (missing.length > 0) return { verdict: "unmeasurable", measured: missing.join("; ") };
 
   const dead: string[] = [];
   const diffs: string[] = [];
   let onStarts = 0;
+  // case 3: a login that asks no mutation id; the nonce request must NOT replay (R1223), the plain ones must
+  if (ids !== undefined && !("unmeasurable" in ids)) {
+    for (const [i, r] of ids.requests.entries()) {
+      const where = `${LOGIN_IDS_CASE_KEY} request ${i + 1} [case 3: ${LOGIN_IDS_CASE_REQUESTS[i] ?? "?"}]`;
+      const want = loginIdsCaseRows(i);
+      if (JSON.stringify(r.rows) !== JSON.stringify(want))
+        dead.push(
+          `${where}: rows ${JSON.stringify(r.rows).slice(0, 400)}, pinned ${JSON.stringify(want)}`,
+        );
+      const [s0, ...more] = r.lines;
+      const sm = s0 === undefined ? null : START.exec(s0);
+      if (more.length > 0 || sm === null) {
+        // no line at all on every daemon is `absent` (read below); a line that does not parse is a difference
+        if (s0 !== undefined || more.length > 0)
+          diffs.push(
+            `${where}: ${r.lines.length} lines, the first ${JSON.stringify(s0 ?? "").slice(0, 200)} (one parsing 'login start:' line expected)`,
+          );
+        else diffs.push(`${where}: no 'login start:' line`);
+        continue;
+      }
+      const got = [1, 2, 3, 4, 5, 6].map((g) => Number(sm[g]));
+      const exp = [
+        LOGIN_IDS_CASE_PINS.replayed[i] ?? -1,
+        LOGIN_IDS_CASE_PINS.kept[i] ?? -1,
+        0,
+        0,
+        0,
+        0,
+      ];
+      if (got.some((v, j) => v !== exp[j]) || sm[7] !== undefined)
+        diffs.push(
+          `${where}: replayed/kept/not imaged/too large/refused/no key ${got.join("/")}${sm[7] !== undefined ? " with a 'replay vs run' suffix (CHECK mode is on)" : ""}, pinned ${exp.join("/")}`,
+        );
+    }
+  }
   for (const { app, a, k } of keys) {
     const d = read[k];
     if (d === undefined || "unmeasurable" in d) continue;
@@ -637,7 +681,7 @@ export function judgeLoginReplay(read: LoginReplayRead): {
   if (diffs.length > 0) return { verdict: "diverged", measured: diffs.join("; ") };
   return {
     verdict: "matches",
-    measured: `all ${keys.length} daemons: rows equal the pins (OFF, ON, ON+CHECK), ON counts replayed ${LOGIN_REPLAY_PINS.p443.replayed.join(",")} and ${LOGIN_REPLAY_PINS.p918.replayed.join(",")}, every differ 0, OFF prints no login line (al-runner c45721d7d, #10124)`,
+    measured: `all ${keys.length + 1} daemons (case 3 replayed ${LOGIN_IDS_CASE_PINS.replayed.join(",")}): rows equal the pins (OFF, ON, ON+CHECK), ON counts replayed ${LOGIN_REPLAY_PINS.p443.replayed.join(",")} and ${LOGIN_REPLAY_PINS.p918.replayed.join(",")}, every differ 0, OFF prints no login line (al-runner c45721d7d, #10124)`,
   };
 }
 
@@ -680,9 +724,9 @@ function requestEntries(app: LoginReplayApp, order: readonly string[]): Record<s
 }
 
 /**
- * Writes the corpus under `<root>/login-replay` and runs the 12 daemons (2 apps x 2 modes x 3 arms): OFF, ON (`=1`), ON+CHECK
- * (`=1` and `ALRUNNER_LOGIN_REPLAY_CHECK=1` in `extra` only; R1185's `=0` off pin is untouched). Never throws: a daemon
- * that cannot be read is `{ unmeasurable }`.
+ * Writes the corpus under `<root>/login-replay` and runs the 13 daemons (2 apps x 2 modes x 3 arms, then case 3's one): OFF,
+ * ON (`=1`), ON+CHECK (`=1` and `ALRUNNER_LOGIN_REPLAY_CHECK=1` in `extra` only; R1185's `=0` off pin is untouched).
+ * Never throws: a daemon that cannot be read is `{ unmeasurable }`.
  */
 export async function runLoginReplayProbe(
   env: V3ProbeEnv,
@@ -713,6 +757,7 @@ export async function runLoginReplayProbe(
       for (const m of LOGIN_REPLAY_MODES)
         for (const a of LOGIN_REPLAY_ARMS)
           read[loginReplayKey(app, m, a)] = { unmeasurable: String(err) };
+    read[LOGIN_IDS_CASE_KEY] = { unmeasurable: String(err) };
     return read;
   }
   const cache = env.cacheDir !== undefined ? { ALRUNNER_CACHE: resolve(env.cacheDir) } : undefined;
@@ -729,6 +774,8 @@ export async function runLoginReplayProbe(
           arm,
           waitMs,
         );
+  // PR-918 case 3 (R1223): the 13th daemon, ON, test mode
+  read[LOGIN_IDS_CASE_KEY] = await runLoginIdsCase(env, base, waitMs);
   return read;
 }
 
@@ -746,8 +793,9 @@ async function oneDaemon(
   const errFile = join(dir, "stderr.txt");
   const daemonEnv = {
     ...v3MutantDaemonEnv(cache, arm !== "off"),
-    // set explicitly on every arm, so an inherited value never reaches OFF or ON (PR-918 read, MUST 2)
-    ALRUNNER_LOGIN_REPLAY_CHECK: arm === "on-check" ? "1" : "0",
+    // al-runner turns CHECK mode on when the variable is SET, whatever its value: so it is ABSENT on OFF and ON (the
+    // child env drops an inherited one) and "1" only on ON+CHECK
+    ...(arm === "on-check" ? { ALRUNNER_LOGIN_REPLAY_CHECK: "1" } : {}),
   };
   const spawn: ServerSpawnFn = (argv) =>
     (env.serveSpawn ?? defaultServerSpawn)(argv, { cwd: dir, env: daemonEnv });
@@ -845,9 +893,9 @@ const START_LINE = /^\s*login start:/gm;
 const CHECK_LINE = /^\s*login replay check:/gm;
 
 // ---- case 3 (PR-918 R1223, form G): a login that asks NO mutation id, with a nonce line in `login-ids.txt` -------------
-// NOT in the judge yet: its pins are TODO until the coordinator sets them from the first real-binary run. The question: does
-// a login that reads only `login-ids.txt` replay when the file holds the run's plain set, and not replay when a confirm
-// request adds one fresh nonce line (so the key can never match a recording)?
+// The question: does a login that reads only `login-ids.txt` replay when the file holds the run's plain set, and not replay
+// when a confirm request adds one fresh nonce line (so the key can never match a recording)? Measured on c45721d7d with
+// ALRUNNER_LOGIN_REPLAY_CHECK unset (`/coord/handoff/PR-918/case3b.out`); a set variable, any value, is CHECK mode.
 
 const IDS_APP_JSON = `{"id":"82110000-0000-4000-8000-000000000919","name":"PR918 Login-ids Probe","publisher":"${APP_PUBLISHER}","version":"1.0.0.0","platform":"28.0.0.0","runtime":"17.0","idRanges":[{"from":50870,"to":50889}],"resourceFolders":["LethALResources"],${dep}}`;
 
@@ -877,19 +925,42 @@ codeunit 50871 "P918 Ids Tests"
 export const LOGIN_IDS_CASE_SOURCES = { appJson: IDS_APP_JSON, al: IDS_AL } as const;
 /** What each request writes into `login-ids.txt`: the plain set, or the plain set plus one nonce line (a confirm). */
 export const LOGIN_IDS_CASE_REQUESTS = ["plain", "plain", "nonce", "plain"] as const;
-/** Expected: request 2 replays, request 3 does not, request 4 replays (cumulative `replayed`: 0, 1, 1, 2). TODO: the pins. */
-export const LOGIN_IDS_CASE_PINS: readonly { readonly replayed: number }[] | undefined = undefined;
+/** The judge's key for case 3's daemon (ON, test mode). */
+export const LOGIN_IDS_CASE_KEY = "ids/test-on";
+/**
+ * Request 2 replays, request 3 (the nonce) does not, request 4 replays. Cumulative `login start:` counts per request,
+ * measured on c45721d7d (case3b.out); not imaged, too large, refused and no key are 0, and no `replay vs run` suffix.
+ */
+export const LOGIN_IDS_CASE_PINS = {
+  replayed: [0, 1, 1, 2],
+  kept: [1, 1, 2, 2],
+} as const;
+/** The rows of request `n` (0-based): one passing test. */
+export const loginIdsCaseRows = (n: number): string[] => [
+  `r${n + 1}-${LOGIN_IDS_CASE_REQUESTS[n]}:G1_Body:pass`,
+];
 
 /**
- * Runs case 3 on ONE ON daemon in test mode (not the judge's 12) and returns each request's own `login start:` lines.
- * Throws on a daemon that cannot start or a request whose lines do not arrive: a measurement run, never a verdict.
+ * Runs case 3 on ONE ON daemon in test mode and returns what the judge reads: each request's rows and its own
+ * `login start:` lines. Never throws: a daemon that cannot be read is `{ unmeasurable }`.
  */
 export async function runLoginIdsCase(
   env: V3ProbeEnv,
-  root: string,
+  basePath: string,
   waitMs: number = LOGIN_REPLAY_WAIT_MS,
-): Promise<{ readonly rows: readonly string[]; readonly lines: readonly string[] }[]> {
-  const base = join(root, "login-ids-case");
+): Promise<LoginReplayDaemonRead> {
+  try {
+    return await loginIdsCaseDaemon(env, basePath, waitMs);
+  } catch (err) {
+    return { unmeasurable: `case 3: ${String(err).slice(0, 300)}` };
+  }
+}
+
+async function loginIdsCaseDaemon(
+  env: V3ProbeEnv,
+  base: string,
+  waitMs: number,
+): Promise<LoginReplayDaemonRead> {
   const dirs = { login: join(base, "login"), ids: join(base, "ids") };
   for (const [d, src, file] of [
     [dirs.login, LOGIN_APP_JSON, ["src", "login.al", LOGIN_AL]],
@@ -901,15 +972,15 @@ export async function runLoginIdsCase(
   }
   await mkdir(join(dirs.ids, "LethALResources"), { recursive: true });
   await writeFile(join(dirs.ids, "LethALResources", "login-ids.txt"), "M0001\n");
-  const dir = resolve(base, "run");
+  const dir = resolve(base, "run", "ids-test-on");
   const errFile = join(dir, "stderr.txt");
   await mkdir(dir, { recursive: true });
   const cache = env.cacheDir !== undefined ? { ALRUNNER_CACHE: resolve(env.cacheDir) } : undefined;
-  const daemonEnv = v3MutantDaemonEnv(cache, true); // CHECK left UNSET: any value turns CHECK mode on
+  const daemonEnv = v3MutantDaemonEnv(cache, true); // CHECK is ABSENT: any value turns CHECK mode on
   const spawn: ServerSpawnFn = (argv) =>
     (env.serveSpawn ?? defaultServerSpawn)(argv, { cwd: dir, env: daemonEnv });
   const s = new AlRunnerServer(absToolPath(env.alRunnerPath), spawn, [], "serve", () => errFile);
-  const out: { rows: string[]; lines: string[] }[] = [];
+  const out: LoginReplayRequestRead[] = [];
   await s.start(env.serveDeadlineMs ?? 600_000, [env.packagesDir], 30, [
     "--bc-version",
     env.bcVersion,
@@ -942,17 +1013,30 @@ export async function runLoginIdsCase(
       let t = "";
       for (let waited = 0; ; waited += 100) {
         t = await readFile(errFile, "utf8").catch(() => "");
-        if (count(t, /request \d+ done/g) >= n + 1 && count(t, START_LINE) >= n + 1) break;
+        if (count(t, /request \d+ done/g) >= n + 1) break;
         if (waited >= waitMs)
-          throw new Error(`case 3 request ${n + 1}: its lines did not arrive within ${waitMs} ms`);
+          throw new Error(
+            `request ${n + 1}: its 'request ${n + 1} done' marker did not arrive within ${waitMs} ms`,
+          );
+        await sleep(100);
+      }
+      // its start line: all of them, or, on a build that has never printed one, a short grace (an absent switch)
+      for (let waited = 0; ; waited += 100) {
+        t = await readFile(errFile, "utf8").catch(() => "");
+        const starts = count(t, START_LINE);
+        if (starts >= n + 1 || waited >= (starts > 0 ? waitMs : Math.min(NO_LINE_GRACE_MS, waitMs)))
+          break;
         await sleep(100);
       }
       const all = t.split("\n").slice(0, -1);
       out.push({
-        rows: r.tests.map((x) => `${String(x.entry)}:${String(x.name)}:${String(x.status)}`),
+        rows: r.tests.map(
+          (x) =>
+            `${String(x.entry)}:${String(x.name).replace(/^Codeunit\d+\./, "")}:${String(x.status)}`,
+        ),
         lines: all
           .slice(seen)
-          .filter((l) => /^\s*login start:/.test(l))
+          .filter((l) => /^\s*(login start:|login replay check:)/.test(l))
           .map((l) => l.trim()),
       });
       seen = all.length;
@@ -960,5 +1044,9 @@ export async function runLoginIdsCase(
   } finally {
     await s.close();
   }
-  return out;
+  const full = await readFile(errFile, "utf8").catch(() => "");
+  if (full.length === 0) return { unmeasurable: "case 3: no stderr file, or an empty one" };
+  const late = lateLoginLines(full, out);
+  if (late !== undefined) return { unmeasurable: `case 3: ${late}` };
+  return { requests: out, dataOff: v3TestDataOffNote(full) !== undefined };
 }

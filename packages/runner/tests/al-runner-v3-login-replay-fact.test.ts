@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { LOGIN_REPLAY_FACT_ID } from "../src/al-runner-v3-contract";
 import {
+  LOGIN_IDS_CASE_KEY,
   LOGIN_REPLAY_ABSENT_PREFIX,
   LOGIN_REPLAY_APP_SOURCES,
   LOGIN_REPLAY_DEAD_PREFIX,
@@ -17,10 +18,11 @@ import {
   expectedLoginReplayRows,
   judgeLoginReplay,
   lateLoginLines,
+  loginIdsCaseRows,
   loginReplayKey,
 } from "../src/al-runner-v3-login-replay-fact";
 import { LOGIN_REPLAY_FACT } from "../src/al-runner-v3-pins";
-import { RECORDED } from "./login-replay-fake";
+import { IDS_UNSET, RECORDED } from "./login-replay-fake";
 
 const APPS: LoginReplayApp[] = ["p443", "p918"];
 const ARMS = ["off", "on", "on-check"] as const;
@@ -42,6 +44,11 @@ function recorded(): Record<
             lines: [...r.lines],
           })),
         };
+  // case 3 (R1223): the recorded answer of the unset-CHECK daemon
+  out[LOGIN_IDS_CASE_KEY] = {
+    dataOff: true,
+    requests: IDS_UNSET.map((l, n) => ({ rows: loginIdsCaseRows(n), lines: [l] })),
+  };
   return out;
 }
 /** Edit one request of one daemon (every mode unless `mode` is given). */
@@ -411,6 +418,47 @@ describe("PR-918 read of build 1: the CHECK start line, absent over ON+CHECK, la
     const j = judgeLoginReplay(r);
     expect(j.verdict).toBe("diverged");
     expect(j.measured.startsWith(LOGIN_REPLAY_ABSENT_PREFIX)).toBe(false);
+  });
+
+  // Case 3 (R1223). Red: drop the case 3 block from the judge, and the first test here reads matches.
+  test("case 3: request 3 (the nonce) replays, so the nonce did not change the key: diverged, naming the request", () => {
+    const r = recorded();
+    const reqs = r[LOGIN_IDS_CASE_KEY];
+    if (reqs === undefined || "unmeasurable" in reqs) throw new Error("no case 3 read");
+    // the unit fake's request 3 replays (cumulative 1 -> 2) and request 4 follows it (3)
+    reqs.requests[2] = {
+      rows: loginIdsCaseRows(2),
+      lines: [
+        "login start: 2 replayed, 1 kept (0.0 MB), 0 not imaged, 0 too large, 0 refused by the gate, 0 no key",
+      ],
+    };
+    const j = judgeLoginReplay(r);
+    expect(j.verdict).toBe("diverged");
+    expect(j.measured).toContain(`${LOGIN_IDS_CASE_KEY} request 3 [case 3: nonce]`);
+  });
+
+  test("case 3: a plain request that does not replay, or a 'replay vs run' suffix (CHECK mode), is diverged too; a missing daemon is unmeasurable", () => {
+    const noReplay = recorded();
+    const d = noReplay[LOGIN_IDS_CASE_KEY];
+    if (d === undefined || "unmeasurable" in d) throw new Error("no case 3 read");
+    d.requests[1] = {
+      rows: loginIdsCaseRows(1),
+      lines: [
+        "login start: 0 replayed, 1 kept (0.0 MB), 0 not imaged, 0 too large, 0 refused by the gate, 0 no key",
+      ],
+    };
+    expect(judgeLoginReplay(noReplay).verdict).toBe("diverged");
+    const suffix = recorded();
+    const s = suffix[LOGIN_IDS_CASE_KEY];
+    if (s === undefined || "unmeasurable" in s) throw new Error("no case 3 read");
+    s.requests[0] = {
+      rows: loginIdsCaseRows(0),
+      lines: [`${IDS_UNSET[0]}; replay vs run: 0 checked, 0 differ`],
+    };
+    expect(judgeLoginReplay(suffix).verdict).toBe("diverged");
+    const gone = recorded();
+    Reflect.deleteProperty(gone, LOGIN_IDS_CASE_KEY);
+    expect(judgeLoginReplay(gone).verdict).toBe("unmeasurable");
   });
 
   test("SHOULD 1: login lines in the stderr that no request read (late) are named, for unmeasurable", () => {

@@ -6310,9 +6310,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         LOGIN_REPLAY_R1223_CODE,
       );
     // PR-918 step 4: the replay daemons carry the recording caps explicitly.
-    return {
-      env: { ...v3MutantDaemonEnv(extra, replay), ...(replay ? V3_LOGIN_REPLAY_CAPS : {}) },
-    };
+    const pinned = v3MutantDaemonEnv(extra, replay);
+    return { env: replay ? { ...pinned, ...V3_LOGIN_REPLAY_CAPS } : pinned };
   }
 
   /** R807: the seed the build reported (already checked to be the pinned one); absent when none. */
