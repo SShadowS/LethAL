@@ -630,6 +630,7 @@ leg, after SR, and it is NOT in `V3_GATE_LEGS`. It has no baseline file: its tab
 - **Two sessions** on the same build, serve-entries, two workers, packs of at most 8 entries: `TS-off` (the switch unset) and `TS-2`. Only packed requests go in two steps, and one worker does not pack.
   No figure depends on whether the second lane starts in time: the first two procedures have one covering codeunit and are never split, so a prefetch has always come back before the first mutant that can be.
 - **The 31 mutants, 23 killed and 8 survived, equal in both sessions.** 18 can go in two steps: step 2 is left out for 4 and sent for 14, and 2 codeunits run live.
+- **On a real project (the A/B of 2026-12-17, not part of this gate):** no verdict differed between the switch at `2` and at `count`. On 2,073 mutants 29.4 % fewer test entries were sent, and on 395 mutants that only lose, nothing was left out. The figures are in the spec's section 7a.
 
 | Procedure | Mutants | Result | Step 2 under `2` |
 |---|---|---|---|
