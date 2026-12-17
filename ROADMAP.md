@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**53 of 1421 records have work left (`tracked: PR-NNN` names the coord task).**
+**55 of 1423 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -469,6 +469,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1449** · A report layout, resource folder or logo outside the project's own folder is not in LethAL's copy: the app under test is then silently built with a layout that alc makes, and a copied test project stops · [R1449.md](docs/roadmap/R1449.md) · closed 2026-12-15 — 0 of 917 projects here name such a path; reopen at the first project that does, and build…
 - **R1451** · A mutant that only a refused test would reach reads as bare `no-coverage`, which tells a user to write a test that exists; no way to name the test per mutant was right often enough · [R1451.md](docs/roadmap/R1451.md) · done (67fbdc09f)
 - **R1452** · The record of which files the reach prune pays for does not name the test order, so after a change of the order a run can use the other order's record for up to 7 days; cost only, no verdict · [R1452.md](docs/roadmap/R1452.md) · closed 2026-12-16 — a limit of cost only, no verdict depends on it; reopen when the prune's measuring runs…
+- **R1460** · al-runner v3: 166 of the 203 tests that do not pass in Document Output's baseline pass when they run alone; they are lost because of what ran before them in their codeunit, so mutants that only they could kill can read `survived` or `no-coverage` · [R1460.md](docs/roadmap/R1460.md) · tracked: PR-910
 
 ## Product gaps a real project hits
 
@@ -1469,6 +1470,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1456** · A full Document Output run takes about 4 hours; three models (Fable 5.2, astra, neon) each propose, independently, how to make it much faster, with 2 hours as the stretch target · [R1456.md](docs/roadmap/R1456.md) · tracked: PR-908
 - **R1457** · al-runner's cheaper login (Own) cannot help Document Output: an app codeunit with cached state, held by both codeunits with login subscribers, keeps nearly every test codeunit on the full login · [R1457.md](docs/roadmap/R1457.md) · closed 2026-12-16 — a limit, read and not run; reopen when al-runner gets a rule that proves the login leaves…
 - **R1458** · al-runner v3: one hanging mutant at the end of a run holds it alone while every other lane waits: 235 s of wall time in a full Document Output run; the order of the blocks cannot see it · [R1458.md](docs/roadmap/R1458.md) · tracked: PR-909
+- **R1459** · al-runner v3: tests that the baseline refused run again under every mutant on the way to a later passing test; on a full Document Output run one test codeunit takes about 30 % of the prefetch time that way, about 18,000 lane seconds · [R1459.md](docs/roadmap/R1459.md) · tracked: PR-910
 
 ---
 
