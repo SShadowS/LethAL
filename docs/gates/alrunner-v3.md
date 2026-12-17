@@ -617,6 +617,52 @@ R332 and R849, equal per mutant to a pre-committed expected file. It was recorde
   No test codeunit has an Initialize guard, so the recheck does not start, and the report has no `shapedRecheck`: without R1431's rule all 4 survive. The baseline is one-shot, as SR's, and the warning set is SR's.
   Same judge, another table (`SR_CARRY_TABLE`). No baseline file. Live on 2026-12-15 (edge-c45721d7d) as pre-committed, and with the rule off all 4 `survived`.
 
+### Leg TS: the two-step send (PR-906, R1453)
+
+Pre-committed here and in `itest/v3-two-steps-leg.ts` before its first run; the design is `docs/superpowers/specs/2026-12-16-pr906-two-step-send.md`. It is a default itest
+leg, after SR, and it is NOT in `V3_GATE_LEGS`. It has no baseline file: its table pins every row.
+
+- **What it proves:** with `LETHAL_V3_PREFETCH_STEPS=2` a mutant's first two test codeunits go first, and the rest is sent only if they gave no confirmed kill. The result must
+  equal today's. A verdict alone proves nothing here, because a wrongly left-out codeunit is asked for live. So the leg also pins what was left out, sent and asked for live.
+- **No fixture:** the leg WRITES an invented app (`TS_FILES`, ids 76300-76399) into its scratch folder, as SR does. Four test codeunits, A to D, cover each procedure that can go in two steps.
+  The walk takes the test that covers the fewest procedures first, then goes by name. So `C4_CThenA`, `D3_KilledByD` and `D4_FormatLength` also call all six procedures, and step 1 is A and B.
+  The exception is `EndIt`: A, C, D and a fifth codeunit, E, cover it, and step 1 is D and E. B does not cover it, because a carry walk runs whole codeunits, and B's refused test would fail the walk.
+- **Two sessions** on the same build, serve-entries, two workers, packs of at most 8 entries: `TS-off` (the switch unset) and `TS-2`. Only packed requests go in two steps, and one worker does not pack.
+  No figure depends on whether the second lane starts in time: the first two procedures have one covering codeunit and are never split, so a prefetch has always come back before the first mutant that can be.
+- **The 31 mutants, 23 killed and 8 survived, equal in both sessions.** 18 can go in two steps: step 2 is left out for 4 and sent for 14, and 2 codeunits run live.
+- **On a real project (the A/B of 2026-12-17, not part of this gate):** no verdict differed between the switch at `2` and at `count`. On 2,073 mutants 29.4 % fewer test entries were sent, and on 395 mutants that only lose, nothing was left out. The figures are in the spec's section 7a.
+
+| Procedure | Mutants | Result | Step 2 under `2` |
+|---|---|---|---|
+| `FillOne`, `FillTwo` | 8 | killed by `A3_Fillers` | never split |
+| `KilledByA` | 2 | killed by `A4_KilledByA` | left out, 0 live |
+| `KilledByD` | 2 | killed by `D3_KilledByD` | sent |
+| `KilledByNone` | 2 | survived | sent |
+| `FormatLength`, empty body and `exit(0)` | 2 | survived (the value is 0 anyway) | sent |
+| `FormatLength`, the other two | 2 | al-runner refuses A's test under the mutant; killed by `D4_FormatLength` | sent |
+| `CThenA`, empty body | 1 | killed by `C4_CThenA`, which only step 2 holds | sent |
+| `CThenA`, the other two | 2 | A kills in step 1, but the kill counts start the walk at C: killed by `C4_CThenA` | left out, 1 live each |
+| `KilledByTail` | 2 | killed by `B5_KilledByTail`, which runs alone after B's refused test | sent |
+| `BeginIt` | 3 | survived | never split |
+| `EndIt` | 3 | killed by `C3_ModeIsOff` in the carry walk (A leaves the flag set, C reads it) | sent |
+| `IsSet`, empty body | 1 | survived | never split |
+| `IsSet`, the negated return | 1 | killed by `C3_ModeIsOff` | never split |
+
+- **The leg fails by name** (`judgeTwoStepsLeg`) on a missing or extra mutant, on any verdict or killing test, and on any step record that differs: whole, sent, left out, live, sent again, failed
+  kill checks. `TS-off` must have no record at all. Then `TS-2` is compared with `TS-off` per mutant, texts included.
+- **Warning set** (predicted, then observed), the same for both: `[al-runner-v3-baseline-refused-cut, al-runner-v3-lanes-started, al-runner-v3-refused-cut-tail, alone-confirm]`.
+- **Amendment of 2026-12-17, before any mutant of the leg was scored:** `al-runner-v3-test-data-off` is out of the warning sets of `TS-off` and `TS-2`. The first run (cd631d6f8, edge-c45721d7d) stopped `TS-off`
+  after its baseline and scored no mutant. The app's manifests named a `platform`, taken over from leg SR. With it al-runner says that test data is off, because the gate never downloads demo data, and LethAL then
+  stops if any baseline test did not pass (R904). `B4_RefusedFormat` is refused on purpose. Run directly in al-runner, the same app gives the note with `platform` and not without it, and the same result for each of
+  its 22 tests. So `platform` is gone, and with it two more lines of SR's without a reason here: `features` and `TestPermissions`. The table and the other four warnings are as they were first written.
+  The leg's setup changed once more the same day, with no expected figure: it also fixes the declared memory peak, as S1E-W2 does. A run of the leg alone had shown that the gate's 3 GiB slot held the second lane
+  (`al-runner-v3-lane-memory-hold`). That run had scored `TS-off`'s 31 mutants, but it stopped at the warning check, before any was compared with the table. The runs of the leg alone, this one and the ones below, are no gate results.
+- **First live result, 2026-12-17, leg TS alone** (edge-c45721d7d): as pre-committed.
+- **Red checks on the live leg, the same day,** each with the send broken on purpose: step 2 always left out fails on the 14 `sent` mutants; a refused test taken for a kill fails on 4 (`FormatLength`'s other two,
+  `KilledByTail`); step 2 never left out fails on the 4 `left out` mutants. **The breaks show only in the step records.**
+  No verdict moved, because a left-out codeunit is asked for live. A gate that compared verdicts alone would have been blind to all three.
+- **Not in the leg:** a hang (R164), and a kill that fails its check: a real al-runner with its fixed seed gives no flaky test. Both are in the fake-runner tests.
+
 ## `--workers N` (R766 step b)
 
 `lethal run --backend al-runner-v3 --workers N` (N 2 to 8) runs the mutants on N serve lanes of one backend. No gate

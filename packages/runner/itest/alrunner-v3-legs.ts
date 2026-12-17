@@ -17,6 +17,7 @@
 
 import { createHash } from "node:crypto"; // PR-537: SR's source pin (no IO)
 import { type ServerSpawnFn, V3_SERVE_SAFE_REFUSALS } from "../src/al-runner-server"; // R804: the one commit-refusal regex (a constant; no IO at import)
+import { V3_TS_LEG } from "./v3-two-steps-leg"; // PR-906: pure too
 
 export const V3_K_LEG = "K";
 /** Condition 1: K's leg-summary value on a candidate build. */
@@ -1579,6 +1580,7 @@ export function v3DefaultLegs(o: { readonly cdo: boolean; readonly tables: boole
     V3_RC_LEG, // PR-144: the withheld-kill recheck; not in V3_GATE_LEGS, as ISO and DB are not
     V3_TC_LEG, // PR-347: the refused-cut tail, off / default / alone; not in V3_GATE_LEGS, as RC is not
     V3_SR_LEG, // PR-537: the shaped-survivor recheck under `auto`; not in V3_GATE_LEGS, as RC is not
+    V3_TS_LEG, // PR-906: the two-step send, unset and `2`; not in V3_GATE_LEGS, as RC is not
     V3_K_LEG,
     ...(o.cdo ? ["D1", "D1c"] : []),
     ...(o.tables ? ["T"] : []),

@@ -8687,6 +8687,7 @@ async function scoreBatch(scope: BatchScope, input: ScoreBatchInput): Promise<Sc
   if (scope.parallel !== undefined) {
     await runMutantsParallel({ ...mutantLoopArgs, ...scope.parallel });
   } else {
+    backend.prefetchStepsOff?.("one worker sends no packed requests");
     await runMutantsOnBackend({ ...mutantLoopArgs, backend });
   }
   warmReplayCache.finish();
@@ -18133,12 +18134,15 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
     // PR-599: this mutant's `costMs`, the first walk's added on a re-walk (review 3). Review 1: a mutant that got a
     // prefetch share was answered from that prefetch (al-runner-v3), so its covering rows' time is already inside
     // `prefetch`: `covering` is 0 there, never counted twice. (A mutant served partly from a prefetch and partly live
-    // loses its live part from `covering`; named, rare.) `durationMs` is unchanged.
+    // loses its live part from `covering`; named, rare. R1453: not what two steps left out of the prefetch. On a re-walk
+    // that part is already in the first walk's.) `durationMs` is unchanged.
     const costOf = (coveringMs: number): MutantCostMs => {
       const prefetch = Math.round(prefetchShare.get(m.mutantId) ?? 0);
       const prior = rw.cur?.id === m.mutantId ? rw.cur.prior : undefined;
+      const liveMs =
+        prior === undefined ? Math.round(args.backend.leftOutOf?.(m.mutantId)?.liveMs ?? 0) : 0;
       return {
-        covering: (prefetch > 0 ? 0 : coveringMs) + (prior?.covering ?? 0),
+        covering: (prefetch > 0 ? liveMs : coveringMs) + (prior?.covering ?? 0),
         warmReplay: Math.round(extraMs.warmReplay + (prior?.warmReplay ?? 0)),
         reproduce: Math.round(extraMs.reproduce + (prior?.reproduce ?? 0)),
         confirm: Math.round(extraMs.confirm + (prior?.confirm ?? 0)),
@@ -20147,6 +20151,27 @@ function prefetchPlans(
 }
 
 /**
+ * R1453: `prefetchPlans` with each mutant's tests also in the walk's order without kill counts (the real counts are not
+ * final when the request goes out). `refs` keeps its order: the batched kill pairs take its first failing test.
+ */
+export function prefetchPlansWithOrder(
+  args: Pick<RunMutantsArgs, "mutants" | "perMutantTests" | "memberCountsByTest" | "addedByStart">,
+): { mutantId: string; refs: readonly TestMethodRef[]; order: readonly TestMethodRef[] }[] {
+  return args.mutants.flatMap((m) =>
+    prefetchPlans({ ...args, mutants: [m] }).map((p) => ({
+      ...p,
+      order: orderCoveringTests(
+        p.refs,
+        m,
+        newKillLedger(),
+        args.memberCountsByTest,
+        args.addedByStart?.get(m.mutantId),
+      ),
+    })),
+  );
+}
+
+/**
  * PR-599 (R1300): one prefetch request's wall, shared over the mutants it served by their test-call count (a mutant
  * with 10 covering tests carries twice the share of one with 5), into `share`. A request that served none charges
  * nobody.
@@ -20186,6 +20211,8 @@ async function runMutantsParallel(
       unitOrder?: () => V3UnitOrder;
       /** PR-592: the split look-ahead in windows (`LETHAL_V3_LOOKAHEAD`; Infinity: no bound); absent: 1. */
       lookAheadWindows?: () => number;
+      /** R1453: the two-step send (`LETHAL_V3_PREFETCH_STEPS`), or undefined = off. Only a packed prefetch uses it. */
+      prefetchSteps?: () => 2 | "count" | undefined;
       /** PR-644: TEST-ONLY window cap a lane, in test methods (`LETHAL_V3_TEST_WINDOW_METHODS`); undefined: production. */
       testWindowMethods?: () => number | undefined;
       /** PR-241: the entries a unit's plans would send. */
@@ -20241,6 +20268,15 @@ async function runMutantsParallel(
   // stop must lose at most one window's request (`budgeted`, above), never a packed one.
   const packCap = split && !budgeted ? owner.packEntryCap?.() : undefined;
   const packOn = packCap !== undefined && owner.prefetchEntryCount !== undefined;
+  const stepsOn = owner.prefetchSteps?.() !== undefined; // R1453: read in the packed prefetch alone
+  if (!packOn)
+    owner.prefetchStepsOff?.(
+      !budgeted
+        ? "requests are not packed"
+        : args.timeBudget?.internal === true
+          ? "the recheck runs under its own time budget, where requests are not packed"
+          : "requests are not packed under --time-budget",
+    );
   // PR-395 (R1200): the pack notice is said HERE, where the decision is made. It used to be printed by the
   // backend whenever the cap was set, so a budgeted run said "pack-entries 64" while running unpacked.
   const askedCap = split ? owner.packEntryCap?.() : undefined;
@@ -20436,14 +20472,22 @@ async function runMutantsParallel(
                 if (backend === undefined) throw new Error(`runMutantsParallel: no lane ${k}`);
                 if (backend.prefetchMutants === undefined || sink.closed || args.safety.isUnsafe)
                   return;
-                const per = batch.map((u) => prefetchPlans({ ...args, mutants: u }));
+                const plansOf = stepsOn ? prefetchPlansWithOrder : prefetchPlans;
+                const per = batch.map((u) => plansOf({ ...args, mutants: u }));
                 try {
                   const t0 = costNow();
                   await backend.prefetchMutants(per.flat(), {
                     ...prefetchOpts,
                     unitSizes: per.map((p) => p.length),
                   });
-                  chargePrefetch(prefetchShareMs, per.flat(), costNow() - t0); // PR-599
+                  // R1453: a mutant is charged for what was sent, not for a step 2 that was left out.
+                  const sent = per.flat().map((p) => {
+                    const left = backend.leftOutOf?.(p.mutantId)?.codeunits;
+                    return left === undefined
+                      ? p
+                      : { ...p, refs: p.refs.filter((r) => !left.has(r.codeunitId)) };
+                  });
+                  chargePrefetch(prefetchShareMs, sent, costNow() - t0); // PR-599
                 } catch (err) {
                   commit.fail(batch[0]?.[0]?.mutantId, err);
                   throw err;

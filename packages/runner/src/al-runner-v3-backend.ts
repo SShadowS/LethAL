@@ -224,6 +224,15 @@ import {
   testAppCacheKey,
 } from "./al-runner-v3-testapp-cache";
 import {
+  PREFETCH_STEPS_ENV,
+  PREFETCH_STEPS_OUT_ENV,
+  type V3PrefetchSteps,
+  type V3StepRecord,
+  readPrefetchSteps,
+  stepOneOf,
+  stepsSummary,
+} from "./al-runner-v3-two-steps";
+import {
   AlcCompileError,
   ArtifactCompiler,
   type ArtifactIo,
@@ -1360,6 +1369,8 @@ export interface AlRunnerV3Config {
   readonly unitOrder?: V3UnitOrder;
   /** PR-592: the split queue's look-ahead in windows (Infinity: no bound). Internal. Unset: `LETHAL_V3_LOOKAHEAD`. */
   readonly lookAhead?: number;
+  /** R1453: the two-step send. Internal. Unset: `LETHAL_V3_PREFETCH_STEPS`. */
+  readonly prefetchSteps?: V3PrefetchSteps;
   /** PR-644: TEST-ONLY window cap a lane, in test methods (undefined: production). Internal. Unset: `LETHAL_V3_TEST_WINDOW_METHODS`. */
   readonly testWindowMethods?: number;
   /**
@@ -2186,6 +2197,46 @@ interface BatchProof {
   /** INFORMATIONAL: nothing reads it. R780: `cached:<key>` when the test-app compile was skipped on a
    *  cache hit (no .app was built), else the built .app's sha256. */
   readonly testAppSha256: string;
+}
+
+/** `ref`'s one row in `call`; `undefined` when the call was refused or misses a row, or the row is not there exactly once. */
+function soleRow(call: CallRows, ref: TestMethodRef): V3Row | undefined {
+  if (call.refusal !== undefined || call.missing !== undefined) return undefined;
+  const mine = call.rows.filter(
+    (x) => x.codeunit === ref.codeunitId && x.method.toLowerCase() === ref.method.toLowerCase(),
+  );
+  return mine.length === 1 ? mine[0] : undefined;
+}
+
+/**
+ * R778: `ref`'s row in `call` if it is a kill by its RAW status (a plain `fail`), else `undefined`. It says which kills get
+ * a batched pair; the scorer judges the row itself. Exported for its unit test.
+ */
+export function rawFailRow(call: CallRows, ref: TestMethodRef): V3Row | undefined {
+  const row = soleRow(call, ref);
+  return row?.status === "fail" && row.notRun !== true ? row : undefined;
+}
+
+/** R1453: what the scorer makes of `ref`'s row in `call` under a mutant (`runRow`'s two functions); `undefined`: no row. */
+function rowOutcome(
+  call: CallRows | undefined,
+  ref: TestMethodRef,
+): TestVerdict["outcome"] | undefined {
+  const row = call === undefined ? undefined : soleRow(call, ref);
+  if (call === undefined || row === undefined) return undefined;
+  return staleBufferGuard(
+    v3RowVerdict(ref, row, call.stopSeconds, call.wallMs, undefined, call.callId),
+  ).outcome;
+}
+
+/** R1453: the extra live tries of a codeunit that step 2 would have held (`extraTry`). */
+const LEFT_OUT_TRIES = 2;
+
+/** A mutant to prefetch. `order` (R1453): its `refs` in the walk's order, when two steps may split it. */
+interface PrefetchPlan {
+  readonly mutantId: string;
+  readonly refs: readonly TestMethodRef[];
+  readonly order?: readonly TestMethodRef[];
 }
 
 /** One codeunit call's answer for the active mutant, cached until the next `activate()`/`deploy()`. */
@@ -3336,6 +3387,8 @@ class PrefetchState {
    * on, since the last prefetch (this lane's) or layout (both clear it). `runOn` reads it.
    */
   timedOutMutants = new Map<string, Set<string>>();
+  /** R1453: per mutant whose step 2 was left out, its codeunits with the extra live tries each has left (`extraTry`). */
+  leftOut = new Map<string, Map<number, number>>();
   /**
    * R778: the kill pairs `batchKillPairs` sent after the prefetch, per `<artifactId>|<mutantId>`.
    * Single-use (deleted at the first lookup, match or not) and cleared by a deploy, this lane's prefetch,
@@ -3360,6 +3413,7 @@ class PrefetchState {
     this.pairStore.clear();
     this.prefetched = new Map();
     this.timedOutMutants = new Map();
+    this.leftOut = new Map();
   }
 
   /** A new layout (a deploy). */
@@ -3404,6 +3458,8 @@ class Lane {
   pair: KillPair | undefined;
   /** R653: the confirm's verdict from the pair, for ONE `run`. */
   pairVerdict: TestVerdict | undefined;
+  /** R1453: the active half of this kill pair may have no stored answer (a lost echo), so a live request stands in for it. */
+  halfCheck: KillPair | undefined;
   /**
    * R937 review: the last one-shot echo's answer (`why` undefined: it named the mutant). The echo
    * does not depend on the codeunit, so one per mutant serves every one-shot call under it.
@@ -4200,6 +4256,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   private readonly unitOrderKnob: V3UnitOrder;
   /** PR-592: `LETHAL_V3_LOOKAHEAD` (option or env, read at construction). */
   private readonly lookAheadKnob: number;
+  /** R1453: `LETHAL_V3_PREFETCH_STEPS` (option or env, read at construction); undefined = off. */
+  private readonly prefetchStepsKnob: V3PrefetchSteps | undefined;
   private readonly testWindowMethodsKnob: number | undefined;
   /** PR-281: the manifest-first covered mutant of the batch (from `prepareBatch`); the session-first warm-up's mode comes from it. */
   private batchFirstPlan:
@@ -4611,6 +4669,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     this.packEntries = cfg.packEntries ?? readPackEntries(); // refuses a bad value here, at startup
     this.unitOrderKnob = cfg.unitOrder ?? readUnitOrder(); // refuses a bad value here, at startup
     this.lookAheadKnob = cfg.lookAhead ?? readLookAhead(); // refuses a bad value here, at startup
+    this.prefetchStepsKnob = cfg.prefetchSteps ?? readPrefetchSteps(); // refuses a bad value here, at startup
     // PR-644 Amendment 2: a config-set cap passes the env value's checks (range, the retired knob) at startup too.
     this.testWindowMethodsKnob =
       cfg.testWindowMethods !== undefined
@@ -6022,6 +6081,40 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     return { ...this.pairRefusals };
   }
 
+  /**
+   * R1453: one record per mutant that two steps could split, over every lane: this batch's by mutant id (an id is unique in
+   * its batch only), and the whole run's. Empty with the switch unset.
+   */
+  private stepRecords = new Map<string, V3StepRecord>();
+  private readonly allStepRecords: V3StepRecord[] = [];
+  private stepBatch = 0;
+
+  prefetchStepRecords(): ReadonlyMap<string, V3StepRecord> {
+    return this.stepRecords;
+  }
+
+  private stepsOffSaid = false;
+
+  /** R1453: see `ExecutionBackend.prefetchStepsOff`. */
+  prefetchStepsOff(why: string): void {
+    if (this.prefetchStepsKnob === undefined || this.stepsOffSaid) return;
+    this.stepsOffSaid = true;
+    this.notify(
+      "al-runner-v3-prefetch-steps-off",
+      `[lethal] al-runner-v3-prefetch-steps-off: ${PREFETCH_STEPS_ENV} is set, but ${why}; every mutant's test codeunits go in one step, as without it (R1453).`,
+    );
+  }
+
+  /** R1453: see `ExecutionBackend.leftOutOf`. */
+  leftOutOf(
+    mutantId: string,
+  ): { readonly codeunits: ReadonlySet<number>; readonly liveMs: number } | undefined {
+    const r = this.stepRecords.get(mutantId);
+    return this.prefetchStepsKnob === 2 && r?.end === "left-out"
+      ? { codeunits: r.rest, liveMs: r.liveMs }
+      : undefined;
+  }
+
   /** PR-99 (§10.2): per-unit scoring times and per-window prefetch walls of an N = 1 run, for the scheduling bound. */
   private readonly unitTimes: { units: UnitTiming[]; windows: WindowTiming[] } = {
     units: [],
@@ -6117,6 +6210,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     this.batchBlind = undefined;
     this.latchBy = undefined;
     this.coveringOf = new Map(); // PR-20: a new layout plans its mutants again
+    this.stepRecords = new Map(); // R1453
+    this.stepBatch += 1;
     this.mutantChurn.clear(); // PR-545
     this.l4Counted = new Set();
     this.refusedCutCounted = new Set();
@@ -8521,6 +8616,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       chooseIsolation: no("chooseIsolation"),
       // PR-99 (§2.1): a lane prefetches its own unit's covered mutants on its own daemon.
       prefetchMutants: (plans, opts) => b.prefetchMutantsOn(lane, plans, opts),
+      leftOutOf: (id) => b.leftOutOf(id), // R1453: the records are the batch's
       status: no("status"),
       close: no("close"),
     };
@@ -8991,6 +9087,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     // R653: the pair is taken out here; only the expected next activation puts anything back.
     const pair = lane.pair;
     lane.dropPair();
+    lane.halfCheck = undefined;
     const proof = this.proof;
     const dir = lane.deployedDir;
     if (proof === undefined || dir === undefined) {
@@ -9014,18 +9111,24 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         lane.prefetch.prefetched.delete(mutantId);
         lane.rowsByCodeunit = pre;
       }
-      if (mutantId !== null) lane.lastMutant = mutantId;
+      if (mutantId !== null) {
+        lane.lastMutant = mutantId;
+        const step = this.stepRecords.get(mutantId);
+        if (step !== undefined) step.scored = true;
+      }
       if (pair?.next === "null" && mutantId === null) {
         // The kill's confirm: its rows, or the verdict its server error maps to.
         if (pair.none !== undefined) lane.rowsByCodeunit.set(this.callId(pair.ref), pair.none);
         else if (pair.noneVerdict !== undefined) lane.pairVerdict = pair.noneVerdict;
         lane.pair = { ...pair, next: "mutant" };
+        if (pair.fallback !== undefined) lane.halfCheck = pair;
       } else if (pair?.next === "mutant" && mutantId === pair.mutantId) {
         // The reproduction, asked for only after the confirm passed (R577).
         lane.stats.pairRequests += 1;
         if (pair.fallback === 1) lane.stats.pairFallbacks1Passed += 1;
         if (pair.fallback === 2) lane.stats.pairFallbacks2Passed += 1;
         if (pair.m !== undefined) lane.rowsByCodeunit.set(this.callId(pair.ref), pair.m);
+        if (pair.fallback !== undefined) lane.halfCheck = pair;
       }
       lane.lastActivated = mutantId;
       return;
@@ -9306,7 +9409,12 @@ export class AlRunnerV3Backend implements ExecutionBackend {
             ? await this.liveCall(lane, ref)
             : await this.callCodeunit(lane, ref, opts.timeoutMs, opts.coverage !== "none");
       seen.alone = toAlone || forced;
-      if ("verdict" in made) return made.verdict;
+      if ("verdict" in made) {
+        const half = lane.halfCheck;
+        if (half !== undefined && refKey(half.ref) === refKey(ref))
+          this.countFailedCheck(half.mutantId, ref);
+        return made.verdict;
+      }
       call = made.call;
       alone = toAlone || forced;
     }
@@ -12974,7 +13082,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
    */
   private async prefetchMutantsOn(
     lane: Lane,
-    plans: readonly { readonly mutantId: string; readonly refs: readonly TestMethodRef[] }[],
+    plans: readonly PrefetchPlan[],
     opts?: {
       readonly remainingMs?: () => number;
       readonly unitSizes?: readonly number[];
@@ -12989,6 +13097,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     if (!this.entries) return;
     lane.prefetch.prefetched = new Map();
     lane.prefetch.timedOutMutants = new Map();
+    lane.prefetch.leftOut = new Map();
     this.registerPlans(plans, opts?.batchPlans);
     if (this.lanesBuilt) {
       if (lane.index === 0) await this.warmSessionFirst(lane, plans);
@@ -13016,6 +13125,11 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   /** PR-592: the split queue's look-ahead in windows (Infinity: no bound). */
   lookAheadWindows(): number {
     return this.lookAheadKnob;
+  }
+
+  /** R1453: the two-step send (`2`), its count only (`count`), or undefined (off). */
+  prefetchSteps(): V3PrefetchSteps | undefined {
+    return this.prefetchStepsKnob;
   }
 
   /** PR-644: TEST-ONLY window cap a lane, in test methods; undefined keeps `WINDOW_METHOD_CAP`. */
@@ -13127,9 +13241,10 @@ export class AlRunnerV3Backend implements ExecutionBackend {
 
   private async prefetchWindow(
     lane: Lane,
-    plans: readonly { readonly mutantId: string; readonly refs: readonly TestMethodRef[] }[],
+    plans: readonly PrefetchPlan[],
     unitSizes?: readonly number[],
   ): Promise<void> {
+    const ranBefore = this.prefetchBatch?.ran === true; // R1453: read before this call's own requests
     const groups = this.prefetchGroups(plans);
     for (const g of groups) for (const cu of g.codeunits) this.union.add(cu);
     // PR-241: the unit of each mutant of a packed call (absent: one unit, today's chunks).
@@ -13141,7 +13256,145 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         at += size;
       }
     }
-    const unitOf = (g: EntryGroup): number => unitOfMutant.get(g.mutantId) ?? 0;
+    const unitOfGroup = (g: EntryGroup): number => unitOfMutant.get(g.mutantId) ?? 0;
+    const unitOf = unitSizes === undefined ? undefined : unitOfGroup;
+    // R1453: the mutants two steps could split, with step 1's codeunits. Empty with the switch unset.
+    const firsts = new Map<string, ReadonlySet<number>>();
+    if (this.prefetchStepsKnob !== undefined)
+      for (const p of plans) {
+        const first = this.stepOne(p);
+        if (first !== undefined) firsts.set(p.mutantId, first);
+      }
+    const inFirst = (p: PrefetchPlan, r: TestMethodRef): boolean =>
+      firsts.get(p.mutantId)?.has(r.codeunitId) === true;
+    const note = (p: PrefetchPlan, end: V3StepRecord["end"]): void => {
+      const rest = this.serveRefs(p.refs).filter((r) => !inFirst(p, r));
+      const record: V3StepRecord = {
+        batch: this.stepBatch,
+        mutantId: p.mutantId,
+        rest: new Set(rest.map((r) => r.codeunitId)),
+        end,
+        scored: false,
+        live: 0,
+        liveMs: 0,
+        retries: 0,
+        checksFailed: 0,
+      };
+      this.stepRecords.set(p.mutantId, record);
+      this.allStepRecords.push(record);
+    };
+    const candidates = plans.filter((p) => firsts.has(p.mutantId));
+    // Not before a prefetch of the batch had an entry that ran: a first step 1 that is refused throughout would read as
+    // "the whole batch is refused" and stop the session (R912).
+    const split = this.prefetchStepsKnob === 2 && ranBefore ? candidates : [];
+    const resent = new Set<string>(); // one for both steps: a mutant is sent again at most once a call
+    const asked = await this.sendPrefetchGroups(
+      lane,
+      split.length === 0
+        ? groups
+        : this.prefetchGroups(
+            plans.map((p) =>
+              firsts.has(p.mutantId) ? { ...p, refs: p.refs.filter((r) => inFirst(p, r)) } : p,
+            ),
+          ),
+      resent,
+      unitOf,
+    );
+    // R1151 (PR-267): ONE kill-pair batch for the whole call, packed or not; it still chunks by cost
+    // (`groupsThatFit`). Every unit is scored after this, so each pair still follows its kill's prefetch.
+    await this.batchKillPairs(lane, plans);
+    if (!ranBefore) for (const p of candidates) note(p, "whole-at-start");
+    else if (this.prefetchStepsKnob === "count")
+      // An upper count: it sees that a step-1 test failed, not that the kill was confirmed.
+      for (const p of candidates) {
+        const calls = lane.prefetch.prefetched.get(p.mutantId);
+        const killed = p.refs.some(
+          (r) => inFirst(p, r) && rowOutcome(calls?.get(r.codeunitId), r) === "fail",
+        );
+        note(p, killed ? "left-out" : "sent");
+      }
+    // After an early stop nothing of this call is scored, so there is no step 2 and nothing to count.
+    if (split.length === 0 || !asked || this.stopHandle?.spent() === true) return;
+    const step2 = split.filter(
+      (p) =>
+        !this.confirmedKill(
+          lane,
+          p.mutantId,
+          p.refs.filter((r) => inFirst(p, r)),
+        ),
+    );
+    const askedRest = await this.sendPrefetchGroups(
+      lane,
+      this.prefetchGroups(step2.map((p) => ({ ...p, refs: p.refs.filter((r) => !inFirst(p, r)) }))),
+      resent,
+      unitOf,
+    );
+    // A mutant has room for one pair, and a second one would give a chance kill a second check. So a mutant with a failing
+    // row in step 1, by the raw test that picked the first batch, gets none here: its kill in step 2 is checked live.
+    await this.batchKillPairs(
+      lane,
+      step2.filter((p) => {
+        const calls = lane.prefetch.prefetched.get(p.mutantId);
+        return !p.refs.some((r) => {
+          const call = inFirst(p, r) ? calls?.get(r.codeunitId) : undefined;
+          return call !== undefined && rawFailRow(call, r) !== undefined;
+        });
+      }),
+    );
+    if (!askedRest) return;
+    const sent = new Set(step2);
+    for (const p of split) {
+      note(p, sent.has(p) ? "sent" : "left-out");
+      if (!sent.has(p))
+        lane.prefetch.leftOut.set(
+          p.mutantId,
+          new Map(
+            this.serveRefs(p.refs.filter((r) => !inFirst(p, r))).map((r) => [
+              this.callId(r),
+              LEFT_OUT_TRIES,
+            ]),
+          ),
+        );
+    }
+  }
+
+  /**
+   * R1453, rule 1: one of `refs` killed `mutantId` in this prefetch call, and the kill's stored pair confirms it (passes
+   * unmutated, fails again under the mutant), each row judged as the scorer judges it. Only this leaves a step 2 out.
+   */
+  private confirmedKill(lane: Lane, mutantId: string, refs: readonly TestMethodRef[]): boolean {
+    const artifactId = this.proof?.artifactId;
+    const calls = lane.prefetch.prefetched.get(mutantId);
+    return refs.some((r) => {
+      const cu = r.codeunitId;
+      const pair = lane.prefetch.pairStore.get(`${artifactId}|${this.pairTag(mutantId, cu)}`);
+      return (
+        rowOutcome(calls?.get(cu), r) === "fail" &&
+        rowOutcome(pair?.none, r) === "pass" &&
+        rowOutcome(pair?.m, r) === "fail"
+      );
+    });
+  }
+
+  /** R1453: step 1's codeunits of a plan; `undefined`: it goes whole. */
+  private stepOne(p: PrefetchPlan): ReadonlySet<number> | undefined {
+    return stepOneOf(p.order ?? [], {
+      oneShot: (cu) => this.oneShotCodeunits.has(cu),
+      perTest: (cu) => this.perTest(cu),
+    });
+  }
+
+  /**
+   * Sends `groups` as prefetch requests and stores their rows in the lane's record. `resent`: the mutants already sent
+   * again in this prefetch call (each one once). `unitOf`: the unit of a group of a packed call (PR-241); absent, one unit.
+   * False: it ended early (a stop, the budget, the memory guard), so the session stops and this call is not scored.
+   */
+  private async sendPrefetchGroups(
+    lane: Lane,
+    groups: readonly EntryGroup[],
+    resent: Set<string>,
+    unitOf: ((g: EntryGroup) => number) | undefined,
+  ): Promise<boolean> {
     // R987: each chunk is cut when it is sent, from the costs measured so far (`groupsThatFit`).
     // Resent groups form their own segment after the window's, as their own chunks did before.
     const segments: EntryGroup[][] = groups.length > 0 ? [[...groups]] : [];
@@ -13151,19 +13404,18 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       const fit = groupsThatFit(seg, this.costOf);
       const chunk = seg.splice(
         0,
-        unitSizes === undefined ? fit : this.packCut(lane, seg, fit, unitOf),
+        unitOf === undefined ? fit : this.packCut(lane, seg, fit, unitOf),
       );
       if (seg.length === 0) segments.shift();
       return chunk;
     };
-    const resent = new Set<string>();
     for (let chunk = nextChunk(); chunk !== undefined; chunk = nextChunk()) {
       // R948: a prefetch request starts no group while the container is over its memory bound; the
       // session stops by the guard (R955's path), so the rest is never scored.
-      if (!(await this.memoryGate())) break;
+      if (!(await this.memoryGate())) return false;
       // R1014: nor once the budget is spent or a stop signal arrived: each chunk (and each re-sent
       // segment after a cut) would start a daemon and a request no verdict can use.
-      if (this.stopHandle?.spent() === true) break;
+      if (this.stopHandle?.spent() === true) return false;
       let out: Awaited<ReturnType<AlRunnerV3Backend["request"]>>;
       try {
         // PR-99: the prefetch runs on the lane that scores these mutants, with today's grouping.
@@ -13172,7 +13424,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         if (err instanceof AlRunnerServerRequestError) {
           // R1014 (review 6): a request the budget or a stop signal ended: nothing runs live after
           // it, so the warning below would be wrong; the session stops with its report.
-          if (this.stopHandle?.spent() === true) break;
+          if (this.stopHandle?.spent() === true) return false;
           // Never silent: its mutants run live, so a cause like a timer overflow shows.
           lane.stats.prefetchDropped += 1;
           this.notify(
@@ -13192,9 +13444,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       for (const g of again) resent.add(g.mutantId);
       if (again.length > 0) segments.push([...again]);
     }
-    // R1151 (PR-267): ONE kill-pair batch for the whole call, packed or not; it still chunks by cost
-    // (`groupsThatFit`). Every unit is scored after this, so each pair still follows its kill's prefetch.
-    await this.batchKillPairs(lane, plans);
+    return true;
   }
 
   /**
@@ -13224,13 +13474,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     for (const p of plans) {
       for (const r of p.refs) {
         const call = lane.prefetch.prefetched.get(p.mutantId)?.get(this.callId(r));
-        if (call === undefined || call.refusal !== undefined || call.missing !== undefined)
-          continue;
-        const mine = call.rows.filter(
-          (x) => x.codeunit === r.codeunitId && x.method.toLowerCase() === r.method.toLowerCase(),
-        );
-        const row = mine[0];
-        if (mine.length === 1 && row?.status === "fail" && row.notRun !== true) {
+        if (call !== undefined && rawFailRow(call, r) !== undefined) {
           // PR-102: the kill ledger can make ANY failing covering test of this codeunit the killer
           // (R197), so the pair is cut after the LAST one in baseline order, never after `r` alone:
           // every possible killer is then inside the prefix (`takeStoredPair` refuses one past it).
@@ -13310,7 +13554,11 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         const none = out.results.get(noneKey)?.get(k.cu);
         const m = out.results.get(`${tag}#m`)?.get(k.cu);
         if (none !== undefined && m !== undefined) {
-          lane.prefetch.pairStore.set(`${proof.artifactId}|${tag}`, {
+          const key = `${proof.artifactId}|${tag}`;
+          // R1453: a second pair over a first one would lose a failed check, and a chance kill could pass the next.
+          if (lane.prefetch.pairStore.has(key))
+            throw new Error(`al-runner-v3: a second kill pair for ${tag} in one prefetch call`);
+          lane.prefetch.pairStore.set(key, {
             cu: k.cu,
             seq: out.seq,
             none,
@@ -13436,6 +13684,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         err instanceof AlRunnerV3EntriesRefusedError ||
         err instanceof AlRunnerServerRequestError
       ) {
+        this.countFailedCheck(mutantId, ref);
         // As `liveCall` maps the same throw (a refusal latches).
         const noneVerdict = this.liveFailure(lane, ref, err, monoNow() - started);
         lane.pair = { mutantId, ref, noneVerdict, next: "null" };
@@ -13474,6 +13723,16 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     };
   }
 
+  /**
+   * R1453: a kill check that got no answer. In a left-out codeunit it has no extra try (spec, rule 3), so it is counted.
+   * Not by `leftOut`: an answer clears it.
+   */
+  private countFailedCheck(mutantId: string, ref: TestMethodRef): void {
+    const step = this.stepRecords.get(mutantId);
+    if (step !== undefined && this.leftOutOf(mutantId)?.codeunits.has(ref.codeunitId) === true)
+      step.checksFailed += 1;
+  }
+
   /** R635 §4: one group (the echo + `ref`'s codeunit) under `lastActivated ?? NONE`. */
   private async liveCall(
     lane: Lane,
@@ -13486,26 +13745,67 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     const m = lane.lastActivated ?? SELECTOR_RESOURCE_NONE;
     const id = this.callId(ref);
     this.union.add(id);
+    // R1453: the count and the time of a codeunit that step 2 would have held, each codeunit counted at its first try.
+    const tries = lane.prefetch.leftOut.get(m)?.get(id);
+    const step = tries === undefined ? undefined : this.stepRecords.get(m);
+    if (step !== undefined && tries === LEFT_OUT_TRIES) step.live += 1;
     try {
-      const out = await this.request(lane, [{ mutantId: m, codeunits: [id] }], "liveMs");
+      const out = await this.request(lane, [{ mutantId: m, codeunits: [id] }], "liveMs").finally(
+        () => {
+          if (step !== undefined) step.liveMs += monoNow() - started;
+        },
+      );
       const call = out.results.get(m)?.get(id);
       if (call === undefined) {
         // Its echo was the unkept entry, so nothing of the group stands: this mutant's `error`
         // with the reason (build review r1 L2), never a verdict and never a batch stop.
+        const why = `${m}'s echo did not run, so nothing of its group is trusted (${out.cutWhy ?? "no reason"})`;
+        if (this.extraTry(lane, m, id, "echo", why)) return this.liveCall(lane, ref);
         return {
           verdict: refusalVerdict(
             ref,
-            `entries-echo-mismatch: ${m}'s echo did not run, so nothing of its group is trusted (${out.cutWhy ?? "no reason"}); never scored (R635 §6)`,
+            `entries-echo-mismatch: ${why}; never scored (R635 §6)`,
             monoNow() - started,
           ),
         };
       }
+      lane.prefetch.leftOut.get(m)?.delete(id); // answered: from here a failure counts, as after a prefetch
       this.noteBaselineRows(lane, id, call.rows, true);
       lane.rowsByCodeunit.set(id, call);
       return { call };
     } catch (err) {
+      if (
+        err instanceof AlRunnerServerRequestError &&
+        this.extraTry(lane, m, id, "request", `${err.kind}: ${err.message.slice(0, 300)}`)
+      )
+        return this.liveCall(lane, ref);
       return { verdict: this.liveFailure(lane, ref, err, monoNow() - started) };
     }
+  }
+
+  /**
+   * R1453, rule 3: whether a live request that failed for codeunit `id` of `m` is sent once more. Only where step 2 was left
+   * out: there the prefetch used to take the first failure. It sent a lost echo once more and a failed request not, so a lost
+   * echo costs one of the two tries and a failed request costs both. Never after a stop, the memory guard's included.
+   */
+  private extraTry(
+    lane: Lane,
+    m: string,
+    id: number,
+    failed: "echo" | "request",
+    why: string,
+  ): boolean {
+    const tries = lane.prefetch.leftOut.get(m);
+    const left = tries?.get(id) ?? 0;
+    if (tries === undefined || left === 0 || this.stopHandle?.spent() === true) return false;
+    tries.set(id, failed === "echo" ? left - 1 : 0);
+    const step = this.stepRecords.get(m);
+    if (step !== undefined) step.retries += 1;
+    this.notify(
+      "al-runner-v3-left-out-retry",
+      `[lethal] al-runner-v3-left-out-retry: a live request for Codeunit${id} under ${m} gave no usable answer (${why}); its step 2 was left out, so it is sent once more (R1453).`,
+    );
+    return true;
   }
 
   /**
@@ -13989,6 +14289,20 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     if (skipLine !== undefined) console.warn(skipLine);
     const premiseLine = this.carryPremiseLine();
     if (premiseLine !== undefined) console.warn(premiseLine);
+    // With nothing to split the line is said with zeros, unless the run already said that two steps are off.
+    if (
+      this.prefetchStepsKnob !== undefined &&
+      (this.allStepRecords.length > 0 || !this.stepsOffSaid)
+    ) {
+      for (const line of stepsSummary(this.prefetchStepsKnob, this.allStepRecords))
+        console.warn(line);
+      const out = process.env[PREFETCH_STEPS_OUT_ENV];
+      if (out !== undefined && out !== "")
+        writeFileSync(
+          out,
+          `${JSON.stringify(this.allStepRecords.map((r) => ({ ...r, rest: [...r.rest] })))}\n`,
+        );
+    }
     if (this.entries) {
       const s = this.entriesStats();
       const printPool = printPoolCounts();

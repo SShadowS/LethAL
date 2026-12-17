@@ -1324,7 +1324,12 @@ export interface ExecutionBackend {
    * and keeps each fully valid answer for that mutant's first activation.
    */
   prefetchMutants?(
-    plans: readonly { readonly mutantId: string; readonly refs: readonly TestMethodRef[] }[],
+    plans: readonly {
+      readonly mutantId: string;
+      readonly refs: readonly TestMethodRef[];
+      /** R1453: `refs` in the walk's order without kill counts; present only when the mutant may go in two steps. */
+      readonly order?: readonly TestMethodRef[];
+    }[],
     /**
      * R912: `remainingMs` is the time left of `--time-budget`. A prefetch request's outer deadline is
      * clamped to it; a live request never is (a live deadline is an `error` verdict).
@@ -1346,6 +1351,17 @@ export interface ExecutionBackend {
       }[];
     },
   ): Promise<void>;
+
+  /**
+   * R1453, OPTIONAL: the test codeunits of a mutant's plan that its prefetch left out, and the time its live requests for
+   * them took so far. `undefined`: the plan went whole. Costs only: no verdict reads it.
+   */
+  leftOutOf?(
+    mutantId: string,
+  ): { readonly codeunits: ReadonlySet<number>; readonly liveMs: number } | undefined;
+
+  /** R1453, OPTIONAL: this loop sends no mutant in two steps, and why. Said once, and only if the switch is set. */
+  prefetchStepsOff?(why: string): void;
 
   /**
    * PR-99 (§10.2), OPTIONAL: an N = 1 mutant loop hands over what it measured per procedure-scope unit (its

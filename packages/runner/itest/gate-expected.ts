@@ -517,6 +517,20 @@ export const GATE_WARNINGS: Readonly<Record<string, readonly string[]>> = {
     "alone-confirm",
   ],
   "al-runner-v3/TC-alone": ["al-runner-v3-isolate-tests"],
+  // PR-906 (spec 2026-12-16-pr906-two-step-send.md, section 8): TC-on's set (the app has a refused test and a killing tail
+  // test) and the lanes notice. The switch adds no warning event. Predicted, then observed on 2026-12-17, after an
+  // amendment before any mutant was scored: SR's demo-data notice is out (docs/gates/alrunner-v3.md, leg TS).
+  ...Object.fromEntries(
+    ["TS-off", "TS-2"].map((s) => [
+      `al-runner-v3/${s}`,
+      [
+        "al-runner-v3-baseline-refused-cut",
+        "al-runner-v3-lanes-started",
+        "al-runner-v3-refused-cut-tail",
+        "alone-confirm",
+      ],
+    ]),
+  ),
   // R866: leg ISO's own session runs under --isolate-tests, which says so.
   "al-runner-v3/ISO": ["al-runner-v3-isolate-tests"],
   "al-runner-v3/S1E": [],
