@@ -3,9 +3,9 @@ import { Database } from "bun:sqlite";
 // window's order. Each refusal is by name, never "no hangs"; the store's file is never changed.
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { IDENTITY_SCHEME } from "@lethal/schemata";
 import { UNIT_ORDER_ENV } from "../src/al-runner-v3-backend";
 import { KNOWN_HANGS_ENV, knownHangKey, readKnownHangs } from "../src/known-hangs";
@@ -126,10 +126,28 @@ describe("R1463: readKnownHangs", () => {
     ]);
     expect(existsSync(`${path}-wal`)).toBe(false); // the premise: the store merged on close
     const before = sha(path);
-    readKnownHangs(path);
-    readKnownHangs(path);
+    // A read-only folder: an ordinary (read-write) open of a WAL store cannot make its lock file there and fails.
+    chmodSync(dirname(path), 0o555);
+    try {
+      expect(() => new Database(path).query("SELECT 1 FROM runs").all()).toThrow(); // the premise
+      expect(readKnownHangs(path).byKey.size).toBe(1);
+      expect(readKnownHangs(path).byKey.size).toBe(1);
+    } finally {
+      chmodSync(dirname(path), 0o755);
+    }
     expect(sha(path)).toBe(before);
     for (const s of ["-wal", "-shm", "-journal"]) expect(existsSync(`${path}${s}`)).toBe(false);
+  });
+
+  test("an empty write-ahead file beside the store (a reader leaves one) is read; a non-empty one is refused", () => {
+    const path = join(scratch(), "earlier.sqlite");
+    storeWith(path, [
+      { finished: true, mutants: [{ hash: "h", proc: "P3", ms: 1, timeout: true }] },
+    ]);
+    writeFileSync(`${path}-wal`, "");
+    expect(readKnownHangs(path).byKey.size).toBe(1);
+    writeFileSync(`${path}-wal`, "x");
+    expect(() => readKnownHangs(path)).toThrow(/a non-empty write-ahead file lies beside it/);
   });
 
   test("refusals by name, never 'no hangs'", () => {
@@ -159,13 +177,6 @@ describe("R1463: readKnownHangs", () => {
     expect(() => readKnownHangs(junk)).toThrow(
       /lethal-v3-known-hangs-refused: .*(not a LethAL store|cannot open)/,
     );
-
-    const wal = join(d, "wal.sqlite");
-    storeWith(wal, [
-      { finished: true, mutants: [{ hash: "h", proc: "P3", ms: 1, timeout: true }] },
-    ]);
-    writeFileSync(`${wal}-wal`, "");
-    expect(() => readKnownHangs(wal)).toThrow(/a write-ahead file lies beside it/);
   });
 
   test("a store whose schema does not fit names the missing columns and its identity scheme", () => {

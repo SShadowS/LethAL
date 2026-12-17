@@ -10,7 +10,7 @@ import { constants, Database } from "bun:sqlite";
  * The store is opened read-only and immutable: it is never written, and no lock or journal file is made beside it.
  * A store that does not fit is refused by name; it is never read as "no hangs".
  */
-import { existsSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import { IDENTITY_SCHEME, type MutantManifestEntry } from "@lethal/schemata";
 import { type IdentityKey, identityKeyOf, serializeKey } from "./selection";
@@ -64,11 +64,11 @@ const NEEDED: Readonly<Record<string, readonly string[]>> = {
 export function readKnownHangs(raw: string): KnownHangs {
   const path = resolve(raw);
   if (!existsSync(path)) throw new KnownHangsRefusedError(path, "no such file");
-  // `immutable` skips the WAL; a store with one beside it may hold rows the read would miss.
-  if (existsSync(`${path}-wal`))
+  // `immutable` skips the WAL: a non-empty one may hold rows the read would miss. An empty one (a reader leaves it) holds none.
+  if (existsSync(`${path}-wal`) && statSync(`${path}-wal`).size > 0)
     throw new KnownHangsRefusedError(
       path,
-      "a write-ahead file lies beside it, so its last rows may not be in the file; open it once with LethAL or sqlite3 (it merges on close) and try again",
+      "a non-empty write-ahead file lies beside it, so its last rows may not be in the file; open it once with LethAL or sqlite3 (it merges on close) and try again",
     );
   let db: Database;
   try {
