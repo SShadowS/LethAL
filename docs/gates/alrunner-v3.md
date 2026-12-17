@@ -654,10 +654,12 @@ leg, after SR, and it is NOT in `V3_GATE_LEGS`. It has no baseline file: its tab
   after its baseline and scored no mutant. The app's manifests named a `platform`, taken over from leg SR. With it al-runner says that test data is off, because the gate never downloads demo data, and LethAL then
   stops if any baseline test did not pass (R904). `B4_RefusedFormat` is refused on purpose. Run directly in al-runner, the same app gives the note with `platform` and not without it, and the same result for each of
   its 22 tests. So `platform` is gone, and with it two more lines of SR's without a reason here: `features` and `TestPermissions`. The table and the other four warnings are as they were first written.
-- **First live result, 2026-12-17, leg TS alone** (edge-c45721d7d; no gate result): as pre-committed. One run before it showed that the leg must also fix the declared memory peak, as S1E-W2 does, because the gate's
-  3 GiB slot held the second lane (`al-runner-v3-lane-memory-hold`).
+  The leg's setup changed once more the same day, with no expected figure: it also fixes the declared memory peak, as S1E-W2 does. A run of the leg alone had shown that the gate's 3 GiB slot held the second lane
+  (`al-runner-v3-lane-memory-hold`). The runs of the leg alone, this one and the ones below, are no gate results.
+- **First live result, 2026-12-17, leg TS alone** (edge-c45721d7d): as pre-committed.
 - **Red checks on the live leg, the same day,** each with the send broken on purpose: step 2 always left out fails on the 14 `sent` mutants; a refused test taken for a kill fails on 4 (`FormatLength`'s other two,
-  `KilledByTail`); step 2 never left out fails on the 4 `left out` mutants. No break moved a verdict: a left-out codeunit is asked for live. Only the step records show them.
+  `KilledByTail`); step 2 never left out fails on the 4 `left out` mutants. **The breaks show only in the step records.**
+  No verdict moved, because a left-out codeunit is asked for live. A gate that compared verdicts alone would have been blind to all three.
 - **Not in the leg:** a hang (R164), and a kill that fails its check: a real al-runner with its fixed seed gives no flaky test. Both are in the fake-runner tests.
 
 ## `--workers N` (R766 step b)

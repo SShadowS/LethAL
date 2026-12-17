@@ -349,7 +349,10 @@ export interface TsSession {
 
 const keyOf = (procedure: string, operator: string): string => `${procedure} ${operator}`;
 
-/** Each session against `TS_TABLE`, then the step records: none with the switch unset, exactly the table's with `2`. Pure. */
+/**
+ * Each session against `TS_TABLE`, then the step records: none with the switch unset, exactly the table's with `2`. Pure.
+ * Never drop the records: three live breaks of the send (2026-12-17) moved no verdict and showed only there.
+ */
 export function judgeTwoStepsLeg(
   sessions: Readonly<Record<(typeof TS_SESSIONS)[number], TsSession>>,
 ): readonly string[] {
