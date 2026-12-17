@@ -203,6 +203,29 @@ Measured on a fake runner by lethal-bugs, 750 random sessions a mode, 47,250 mut
 
 **PR-901's seven files are not used:** the two steps leave out 0.9 % of the entries there.
 
+## 7a. The result of the A/B (2026-12-17)
+One build (395cece3c, al-runner edge-c45721d7d), each arm one run without `--resume`, all with exit code 0, all their lanes and no memory hold. The judge (`ab-compare-8.ts`, read by lethal-bugs before its arms) and every arm's figures are in `/coord/handoff/PR-906/ab.md`.
+
+**Verdicts: none differ.**
+- **Scope A:** 0 of 2,073 mutants differ in any of the six pairs of the four arms. Each arm has 835 killed, 784 survived and 4 errors. Judge: PASS.
+- **Scope B:** 0 of 395 differ between `count` and `2`. Every bar holds. The judge ended with exit 4 because of the requests below.
+- No kill in step 1 failed its check, and no codeunit was left out without a confirmed kill.
+
+**Scope A, the gain:**
+- **Entries:** 29.4 % fewer, prefetch and live together, in both arms with `2`. The bar was 24.78 to 39.0 %: 25.5 % less 0.72 points for what went whole.
+- **Left out:** 5,116 entries of 354 mutants in both arms with `2`, exactly what the `count` arms named.
+- **Live after all:** 203 of them, 4.0 %. The limit is 5 %, 255 entries, so 52 more would have missed it. The replay said 2.8 to 4.0 %, so the run is at the top of that range.
+- **Whole at the start:** 28 mutants, 280 entries, as expected.
+- **Time, a lower bound, one run each.** The pre-commitment said "no other heavy job", but alrunner built on cores 0 to 3 from 03:43:54Z to 04:43:33Z, with the orchestrator's leave. Both `count` arms ran without it and agree within 0.3 minutes and 0.6 % of lane seconds. Both `2` arms ran beside it, t1 for 21 of 35 minutes and t2 for nearly all of it. A neighbour can only make an arm slower. So at 5 lanes t1 took at least 22 % less wall time and 25 % fewer lane seconds, and t2 at least 16 % and 15 %. No arm with `2` ran without a neighbour.
+
+**Scope B, the loss:**
+- 844 entries in both arms, 83 mutants split, 40 whole, nothing left out: the shape that was chosen.
+- 5 echoes more, and 41.2 lane seconds more (0.50 s a split mutant), one run each at 2 lanes. Of that, 20.4 s is a difference in requests thrown away and sent again. One run cannot say whether the split causes them.
+- **8 prefetch requests more, with P = 4: the top of the range.** Four are the step 2 of the four packs. Two came from the limit of 16 entries without a reading, one of them by timing alone, and two from `packCut`'s rule on `runSelectedOnly`. One more would have been a BLOCK for a correct build. The rule 2P stays for this set; this is a limit of it.
+- The first arm on one file alone (`loss/c1`) stays "loss not measured".
+
+**For a full run** (a calculation): 3,415 to 3,766 of full-901's split mutants need both steps. At 0.25 s each the estimate stays 23 to 27 minutes, because the model took that much off already. At 0.50 s each it is about 2 minutes lower, 21 to 25.
+
 ## 8. Tests, each with its red check
 **A rule for every test (the orchestrator, 2026-12-16).** The verdict stays right even when step 2 is wrongly left out, because the walk then asks live. So a green verdict alone proves nothing. Every test:
 1. runs with packing and stored kill pairs ON in the rig, two or more lanes, and first asserts the number of mutants split and of step 2s left out;
