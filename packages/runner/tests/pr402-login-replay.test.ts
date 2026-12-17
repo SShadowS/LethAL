@@ -162,6 +162,24 @@ describe("PR-402: the spawn-time guard", () => {
     expect(daemonEnvs(r).some((d) => d.env?.[REPLAY] === "1")).toBe(false);
   });
 
+  // PR-918 (R1223). Red: remove the `confirmKeptOff` condition in cacheEnv().
+  test("fact present, confirm not kept off: a mutant daemon's spawn throws the R1223 code", async () => {
+    const r = await lanesRig({
+      lanes: 0,
+      mutants: ["M0001"],
+      loginReplay: true,
+      confirmKeptOff: false,
+    });
+    await baseline(r);
+    const err = await prefetch(r, "M0001").then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+    expect(err).toBeInstanceOf(AlRunnerV3LoginReplayError);
+    expect((err as AlRunnerV3LoginReplayError).code).toBe("al-runner-v3-login-replay-r1223");
+    expect(daemonEnvs(r).some((d) => d.env?.[REPLAY] === "1")).toBe(false);
+  });
+
   // Red (d): drop AlRunnerV3LoginReplayError from sendKillPairOn's rethrow list: the pair is "skipped" and the run goes on.
   test("the guard fires in the MUTANT phase (a kill pair): the session refuses with the code, never a skipped pair", async () => {
     const r = await lanesRig({

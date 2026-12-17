@@ -462,6 +462,8 @@ export async function lanesRig(
     loginReplay?: boolean;
     /** PR-402: the `login-replay` build fact (the seam; default: present when `loginReplay` is true). */
     loginReplayFact?: boolean;
+    /** PR-918 (R1223): the `confirmKeptOff` seam (default true in the rig). */
+    confirmKeptOff?: boolean;
     /** PR-679: add a second test codeunit (`CU2`, one test `C`) to the suite. */
     secondCu?: boolean;
     /** PR-679: `alRunnerV3.echoDrop`. */
@@ -599,6 +601,8 @@ export async function lanesRig(
     b.seams.stopGroupsFact = o.stopGroupsFact ?? true;
   if (o.loginReplayFact !== undefined || o.loginReplay === true)
     b.seams.loginReplayFact = o.loginReplayFact ?? true;
+  // PR-918 (R1223): the rig stands in for step 3's routing unless a test says otherwise.
+  b.seams.confirmKeptOff = o.confirmKeptOff ?? true;
   // R778: these tests measure today's per-kill pair; the batch has its own tests.
   (b as unknown as { pairBatch: boolean }).pairBatch = o.pairBatch === true;
   if (o.afterLaneCopy !== undefined) b.seams.afterLaneCopy = o.afterLaneCopy;

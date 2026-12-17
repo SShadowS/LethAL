@@ -2428,12 +2428,22 @@ export class AlRunnerV3EchoDropError extends Error {
  * Extends `Error` directly. Never absorbed as a skipped pair or a quiet fallback to one-shot calls.
  */
 export class AlRunnerV3LoginReplayError extends Error {
-  readonly code = "al-runner-v3-login-replay-unsupported";
-  constructor(why: string) {
-    super(`al-runner-v3-login-replay-unsupported: ${why} (PR-402)`);
+  readonly code: string;
+  constructor(why: string, code = "al-runner-v3-login-replay-unsupported") {
+    super(`${code}: ${why} (PR-402)`);
     this.name = "AlRunnerV3LoginReplayError";
+    this.code = code;
   }
 }
+
+/**
+ * PR-918 (R1223): confirm and reproduction requests must run on replay-off daemons. That routing is not built, so the
+ * flag is refused even with the fact `matches`. Step 3 builds it and flips this to true; nothing else changes.
+ */
+export const LOGIN_REPLAY_CONFIRM_KEPT_OFF = false;
+export const LOGIN_REPLAY_R1223_CODE = "al-runner-v3-login-replay-r1223";
+export const LOGIN_REPLAY_R1223_MESSAGE =
+  "confirm and reproduction requests are not yet kept off replay daemons (R1223)";
 
 const loginReplayUnsupported = (lethalCommit: string | undefined): string =>
   `al-runner-v3-login-replay-unsupported: "alRunnerV3.loginReplay" is on, but this build's gate record (lethalCommit ${lethalCommit || "none"}) does not read the capability fact ${LOGIN_REPLAY_FACT} \`matches\`; the run is refused rather than started with a replay nobody measured on this build. Turn the flag off, or gate a build that carries the replay (PR-402, R1182)`;
@@ -4198,6 +4208,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     noEmbeddedHelper?: boolean;
     /** PR-402: forces the `login-replay` build fact (unit tests that do not run `status()`). */
     loginReplayFact?: boolean;
+    /** PR-918 (R1223): overrides `LOGIN_REPLAY_CONFIRM_KEPT_OFF` (tests only, until step 3 builds the routing). */
+    confirmKeptOff?: boolean;
     /** PR-256 (tests only): bends an entries body after it is built and before the shape guard. */
     entriesBodyTamper?: (body: Record<string, unknown>) => void;
     /** PR-115: replaces `BASELINE_BATCH_SIZE` (leg DBM and the unit tests). */
@@ -5004,6 +5016,14 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     this.loginReplayFact = loginReplayFor(gatedRecord);
     if (this.cfg.loginReplay === true && !this.loginReplayFact)
       return { ok: false, details: loginReplayUnsupported(gatedRecord?.lethalCommit) };
+    if (
+      this.cfg.loginReplay === true &&
+      !(this.seams.confirmKeptOff ?? LOGIN_REPLAY_CONFIRM_KEPT_OFF)
+    )
+      return {
+        ok: false,
+        details: `${LOGIN_REPLAY_R1223_CODE}: "alRunnerV3.loginReplay" is on, but ${LOGIN_REPLAY_R1223_MESSAGE}; turn the flag off (PR-918)`,
+      };
     if (this.cfg.loginReplay === true && !this.loginReplayNoticed) {
       this.loginReplayNoticed = true;
       console.warn(LOGIN_REPLAY_NOTICE);
@@ -6205,6 +6225,11 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     if (replay && (this.seams.loginReplayFact ?? this.loginReplayFact) !== true)
       throw new AlRunnerV3LoginReplayError(
         `"alRunnerV3.loginReplay" is on, but this session read no ${LOGIN_REPLAY_FACT} fact for its build`,
+      );
+    if (replay && !(this.seams.confirmKeptOff ?? LOGIN_REPLAY_CONFIRM_KEPT_OFF))
+      throw new AlRunnerV3LoginReplayError(
+        `"alRunnerV3.loginReplay" is on, but ${LOGIN_REPLAY_R1223_MESSAGE}`,
+        LOGIN_REPLAY_R1223_CODE,
       );
     return { env: v3MutantDaemonEnv(extra, replay) };
   }
