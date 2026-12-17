@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**58 of 1429 records have work left (`tracked: PR-NNN` names the coord task).**
+**57 of 1429 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -1378,7 +1378,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1325** · PR-638: isolated storage (28 cells), ArrayLen (17) and XPath from an XmlNode (15 appended to xml-dom) on BC 28.4 and al-runner current: one silent difference (`..` from an attribute, #10153), one refusal kind (a non-constant ArrayLen dimension, #10152); BC rolls an isolated storage write back like a table row, and so does current · [R1325.md](docs/roadmap/R1325.md) · done (7aa995085)
 - **R1326** · #8002 on DO after upstream's 12-02 fixes (PR-639): main 8ffcb7556 still refuses 419 of 432 tests, the same as `current`, so a pin move gains DO nothing on #8002; the lever is two shapes, a Next followed by a Commit (427 lost kills) and a Next in a second or later test (287; on a COMPANY-specific sequence, which no measured cell covers, #10157) · [R1326.md](docs/roadmap/R1326.md) · done (PR-639)
 - **R1327** · Drop al-runner-v3's per-group echo entries (4-12% of DO's mutants phase) once al-runner ships a per-entry resourcesHash: first a gate-only sidecar-channel fact, then the build behind three conditions, then a DO proof · [R1327.md](docs/roadmap/R1327.md) · done (fb290addd): steps 1-3 done; the scoped A/B on a real project (PR-736) gave equal verdicts, killingTest…
-- **R1328** · On a bcdev fenced run, a test that passes at baseline and (by DOTests' probe) reaches a procedure is not in its mutants' coveringTests, so three survivors never ran against it: either fenced coverage lost the test's rows (an R175-class lost kill) or the test takes another branch in the fenced GuiAllowed=No session · [R1328.md](docs/roadmap/R1328.md) · tracked: PR-779
+- **R1328** · On a bcdev fenced run, a test that passes at baseline and (by DOTests' probe) reaches a procedure is not in its mutants' coveringTests, so three survivors never ran against it: either fenced coverage lost the test's rows (an R175-class lost kill) or the test takes another branch in the fenced GuiAllowed=No session · [R1328.md](docs/roadmap/R1328.md) · closed 2026-12-17 — not reproduced: no second miss in 237 later stores with per-test evidence…
 - **R1329** · A v3 failure that follows an earlier test LethAL demoted from a fail (stale-buffer guard, K1(a)) still scores as a kill, though the earlier test may pass on BC and leave state the later one needs · [R1329.md](docs/roadmap/R1329.md) · closed 2026-12-16 — a known limit, 0 such kills seen among 8,267; reopen when BC contradicts a kill of this…
 - **R1330** · A bcdev fenced run keeps no per-test coverage evidence (rows scanned and emitted per test), so a test whose coverage was lost cannot be told apart afterwards from one BC returned no rows for: R1328's miss runs could not be diagnosed · [R1330.md](docs/roadmap/R1330.md) · done (a348d6632) — PR-645: per-test record in test_results.coverage_evidence; 5 bcdev gates PASS on bc1
 - **R1332** · Design note for the reach prune's P2: a planned call that holds a known order-dependent test must be split up or left out, or one such test leaves a whole area undecided (P1-warm failed criterion 2 this way) · [R1332.md](docs/roadmap/R1332.md) · done (5d5ecdc93) — PR-646 built P2…
