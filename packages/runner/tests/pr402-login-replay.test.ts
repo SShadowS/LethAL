@@ -174,13 +174,13 @@ describe("PR-402: the spawn-time guard", () => {
     expect(daemonEnvs(r).some((d) => d.env?.[REPLAY] === "1")).toBe(false);
   });
 
-  // PR-918 (R1223). Red: remove the `confirmKeptOff` condition in cacheEnv().
-  test("fact present, confirm not kept off: a mutant daemon's spawn throws the R1223 code", async () => {
+  // PR-918 (R1223). Red: remove the `confirmFreshKey` condition in cacheEnv().
+  test("fact present, no fresh confirm key on this build: a mutant daemon's spawn throws the R1223 code", async () => {
     const r = await lanesRig({
       lanes: 0,
       mutants: ["M0001"],
       loginReplay: true,
-      confirmKeptOff: false,
+      confirmFreshKey: false,
     });
     await baseline(r);
     const err = await prefetch(r, "M0001").then(

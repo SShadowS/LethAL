@@ -465,8 +465,8 @@ export async function lanesRig(
     loginReplay?: boolean;
     /** PR-402: the `login-replay` build fact (the seam; default: present when `loginReplay` is true). */
     loginReplayFact?: boolean;
-    /** PR-918 (R1223): the `confirmKeptOff` seam (default true in the rig). */
-    confirmKeptOff?: boolean;
+    /** PR-918 (R1223): the `confirmFreshKey` seam (absent: the shipped constant, true). */
+    confirmFreshKey?: boolean;
     /** PR-918: run the census and the guard check (default false in the rig: the seam skips them). */
     loginPreflight?: boolean;
     /** PR-679: add a second test codeunit (`CU2`, one test `C`) to the suite. */
@@ -606,8 +606,7 @@ export async function lanesRig(
     b.seams.stopGroupsFact = o.stopGroupsFact ?? true;
   if (o.loginReplayFact !== undefined || o.loginReplay === true)
     b.seams.loginReplayFact = o.loginReplayFact ?? true;
-  // PR-918 (R1223): the rig stands in for step 3's routing unless a test says otherwise.
-  b.seams.confirmKeptOff = o.confirmKeptOff ?? true;
+  if (o.confirmFreshKey !== undefined) b.seams.confirmFreshKey = o.confirmFreshKey;
   // PR-918: no census and no guard check unless a test asks for them (`loginPreflight: true`).
   b.seams.skipLoginPreflight = o.loginPreflight !== true;
   // R778: these tests measure today's per-kill pair; the batch has its own tests.

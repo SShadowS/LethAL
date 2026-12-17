@@ -37,6 +37,7 @@ import {
   AlRunnerV3RowMissingError,
   AlRunnerV3SelectionError,
   AlRunnerV3UnprovenBatchError,
+  LOGIN_REPLAY_CONFIRM_FRESH_KEY,
   V3_NOT_RUN_SUFFIX,
   V3_REFUSED_NEARBY_TAG,
   V3_STALE_BUFFER_NOTE,
@@ -1181,8 +1182,8 @@ describe("PR-117: status() reads baseline batching from the build's own .gated",
     wantOk = true,
     /** PR-256 amendment 1: this session's probe reading of sleep-is-noop (gone: the rule is retired). */
     sleep: "gone" | "defect-present" = "gone",
-    /** PR-918 (R1223): the `confirmKeptOff` seam; true stands in for step 3's routing. */
-    confirmKeptOff = true,
+    /** PR-918 (R1223): the `confirmFreshKey` seam (default: the shipped constant, true). */
+    confirmFreshKey: boolean | undefined = undefined,
   ) {
     const sleepPin = pinsNs.V3_BUILD_PINS.find((p) => p.legC["sleep-is-noop"]?.verdict === "gone");
     if (sleepPin === undefined) throw new Error("no pin records sleep-is-noop gone");
@@ -1226,7 +1227,7 @@ describe("PR-117: status() reads baseline batching from the build's own .gated",
         },
       ],
     };
-    b.seams.confirmKeptOff = confirmKeptOff;
+    if (confirmFreshKey !== undefined) b.seams.confirmFreshKey = confirmFreshKey;
     const warn = spyOn(console, "warn").mockImplementation(() => {});
     try {
       const s = await b.status();
@@ -1293,8 +1294,9 @@ describe("PR-117: status() reads baseline batching from the build's own .gated",
     expect(lastWarns.filter((w) => w.includes("login replay"))).toEqual([]);
   });
 
-  // PR-918 (R1223). Red: remove the `confirmKeptOff` condition in status().
-  test("PR-918: loginReplay with the fact `matches` is refused by the R1223 code while confirm is not kept off; fact absent keeps the old refusal; flag off is no refusal", async () => {
+  // PR-918 (R1223). Red: remove the `confirmFreshKey` condition in status().
+  test("PR-918: loginReplay with the fact `matches` is refused by the R1223 code on a build without the fresh confirm key; fact absent keeps the old refusal; flag off is no refusal; the shipped constant is true", async () => {
+    expect(LOGIN_REPLAY_CONFIRM_FRESH_KEY).toBe(true);
     const eight = Object.fromEntries(V3_CAPABILITY_FACTS.map((n) => [n, "matches"]));
     const matches = { ...eight, "login-replay": "matches" };
     await batching(matches, { loginReplay: true }, false, "gone", false);
