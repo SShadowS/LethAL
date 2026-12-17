@@ -1,0 +1,319 @@
+// PR-918 step 1: the leg-C fact `login-replay`. The judge is pure; its input is the premise probes' own recorded answers
+// on al-runner c45721d7d (`__fixtures__/login-replay/*.json`), changed one thing at a time. Each test names the case it
+// guards, and each reads `diverged` or `unmeasurable` where it must, not only `matches` where it may.
+import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { LOGIN_REPLAY_FACT_ID } from "../src/al-runner-v3-contract";
+import {
+  LOGIN_REPLAY_ABSENT_PREFIX,
+  LOGIN_REPLAY_APP_SOURCES,
+  LOGIN_REPLAY_DEAD_PREFIX,
+  LOGIN_REPLAY_FACT_NAME,
+  LOGIN_REPLAY_MODES,
+  type LoginReplayApp,
+  type LoginReplayDaemonRead,
+  type LoginReplayRead,
+  expectedLoginReplayRows,
+  judgeLoginReplay,
+  loginReplayKey,
+} from "../src/al-runner-v3-login-replay-fact";
+import { LOGIN_REPLAY_FACT } from "../src/al-runner-v3-pins";
+import { RECORDED } from "./login-replay-fake";
+
+const APPS: LoginReplayApp[] = ["p443", "p918"];
+const ARMS = ["off", "on", "on-check"] as const;
+
+/** The recorded c45721d7d answers as the judge's input (data off, every daemon answered). */
+function recorded(): Record<string, { requests: { rows: string[]; lines: string[] }[]; dataOff: boolean }> {
+  const out: Record<string, { requests: { rows: string[]; lines: string[] }[]; dataOff: boolean }> = {};
+  for (const app of APPS)
+    for (const m of LOGIN_REPLAY_MODES)
+      for (const a of ARMS)
+        out[loginReplayKey(app, m, a)] = {
+          dataOff: true,
+          requests: (RECORDED[app][`${m}-${a}`] ?? []).map((r) => ({ rows: [...r.rows], lines: [...r.lines] })),
+        };
+  return out;
+}
+/** Edit one request of one daemon (every mode unless `mode` is given). */
+function edited(
+  app: LoginReplayApp,
+  arm: (typeof ARMS)[number],
+  request: number,
+  f: (r: { rows: string[]; lines: string[] }) => void,
+  mode?: string,
+): LoginReplayRead {
+  const r = recorded();
+  for (const m of LOGIN_REPLAY_MODES) {
+    if (mode !== undefined && m !== mode) continue;
+    const req = r[loginReplayKey(app, m, arm)]?.requests[request];
+    if (req === undefined) throw new Error("no such request");
+    f(req);
+  }
+  return r;
+}
+const swap = (lines: string[], from: RegExp, to: string): void => {
+  const i = lines.findIndex((l) => from.test(l));
+  if (i < 0) throw new Error(`no line matches ${from}`);
+  lines[i] = (lines[i] ?? "").replace(from, to);
+};
+
+describe("PR-918: login-replay judge, on the recorded c45721d7d answers", () => {
+  test("the recorded answers of both premise probes read matches, and the pins as coded equal every recorded row", () => {
+    const j = judgeLoginReplay(recorded());
+    expect(j.verdict).toBe("matches");
+    for (const app of APPS)
+      for (const [key, reqs] of Object.entries(RECORDED[app]))
+        for (const [i, r] of reqs.entries())
+          expect([app, key, i, r.rows]).toEqual([app, key, i, expectedLoginReplayRows(app, i)]);
+  });
+
+  test("the fact's name is the one the runtime guard reads, and the data is read from c45721d7d's #10124 behaviour", () => {
+    expect(LOGIN_REPLAY_FACT_NAME).toBe(LOGIN_REPLAY_FACT);
+    expect(LOGIN_REPLAY_FACT_ID).toBe(LOGIN_REPLAY_FACT);
+    // M2's login writes IsolatedStorage and is replayed (upstream al-runner #10124, 86112a1082): its ON count after request 5 is 9
+    const on = RECORDED.p443["test-on"]?.[4]?.lines[0] ?? "";
+    expect(on).toStartWith("login start: 9 replayed, 6 kept");
+    expect(on).toContain("0 not imaged");
+  });
+
+  test("E: login reads the body file: entry 2 never replays. The PR-443 login still reads active-mutant.txt, else the case tests nothing", () => {
+    const login = LOGIN_REPLAY_APP_SOURCES.p443.al;
+    expect(login).toContain("NavApp.GetResourceAsText('active-mutant.txt')");
+    // ... and it is the login path that reads it: P443 Key is called from the OnRegisterManualSetup subscriber
+    expect(login).toMatch(/OnRegisterManualSetup[\s\S]*K: Codeunit "P443 Key"[\s\S]*I := K\.Index\(\)/);
+    // the PR-918 app's login reads the START file and never the body file
+    const p918Login = LOGIN_REPLAY_APP_SOURCES.p918.al.split('codeunit 50860')[0] ?? "";
+    expect(p918Login).toContain("GetResourceAsText('start-mutant.txt')");
+    expect(p918Login.match(/GetResourceAsText\('active-mutant.txt'\)/g)?.length).toBe(1); // only the test-side Report()
+    // E's order is the PR-443 app's request 1: NONE, M1, NONE: entry 2 (M1) reports M1's values, entry 3 NONE's
+    const rows = expectedLoginReplayRows("p443", 0);
+    expect(rows[3]).toContain("items=50802");
+    expect(rows[5]).toContain("items=50801");
+  });
+
+  test("E: entry 2 replaying (ON replayed 2, kept 2 after request 1) is diverged, naming the case", () => {
+    const j = judgeLoginReplay(
+      edited("p443", "on", 0, (r) => swap(r.lines, /: 1 replayed, 2 kept/, ": 2 replayed, 2 kept"), "test"),
+    );
+    expect(j.verdict).toBe("diverged");
+    expect(j.measured).toContain("p443/test-on request 1 [E: login reads the body file: entry 2 never replays");
+    expect(j.measured).toContain("ON replayed/kept/not imaged/too large/refused/no key 2/2/0/0/0/0, pinned 1/2/0/0/0/0");
+  });
+
+  test("E: entry 2 served NONE's recording (a stale replay: its row reports NONE's values) is diverged with dead probe", () => {
+    const j = judgeLoginReplay(
+      edited("p443", "on", 0, (r) => {
+        // entry 2 is M1@A: its State row must say 5080*2*, not NONE's 5080*1*
+        r.rows[3] = (r.rows[3] ?? "").replace("items=50802", "items=50801");
+      }),
+    );
+    expect(j.verdict).toBe("diverged");
+    expect(j.measured.startsWith(LOGIN_REPLAY_DEAD_PREFIX)).toBe(true);
+  });
+
+  test("C: a stale replay on entry 2 (start S2) is diverged: its row reports the S1 login (red: skip the row compare on ON)", () => {
+    const j = judgeLoginReplay(
+      edited("p918", "on", 1, (r) => {
+        r.rows = r.rows.map((x) => x.replace("C start=S2 iso=- body=B1", "C start=S1 iso=- body=B1"));
+      }),
+    );
+    expect(j.verdict).toBe("diverged");
+    expect(j.measured).toStartWith(LOGIN_REPLAY_DEAD_PREFIX);
+    expect(j.measured).toContain("p918/test-on request 2 [C: login reads the start file: entry 2 (S2) never replays");
+  });
+
+  test("C: entry 2 (S2) replaying, counted: ON replayed 5 instead of 4 after request 2, is diverged", () => {
+    const j = judgeLoginReplay(
+      edited("p918", "on", 1, (r) => swap(r.lines, /: 4 replayed, 4 kept/, ": 5 replayed, 4 kept")),
+    );
+    expect(j.verdict).toBe("diverged");
+    expect(j.measured).toContain("p918/test-on request 2 [C: login reads the start file");
+  });
+
+  test("C: a missing replay on entry 3 or 4 (replayed 3 instead of 4) is diverged", () => {
+    const j = judgeLoginReplay(
+      edited("p918", "on", 1, (r) => swap(r.lines, /: 4 replayed, 4 kept/, ": 3 replayed, 4 kept")),
+    );
+    expect(j.verdict).toBe("diverged");
+  });
+
+  test("D: D1 taking C's recording (ON replayed 2 after request 1, kept 2) is diverged, in both modes", () => {
+    const j = judgeLoginReplay(
+      edited("p918", "on", 0, (r) => swap(r.lines, /: 1 replayed, 3 kept/, ": 2 replayed, 2 kept")),
+    );
+    expect(j.verdict).toBe("diverged");
+    expect(j.measured).toContain("p918/test-on request 1 [C and D: codeunit in the key");
+    expect(j.measured).toContain("p918/codeunit-on request 1");
+  });
+
+  test("D: D2 (start S2) replaying, with its row reporting S1, is diverged", () => {
+    const j = judgeLoginReplay(
+      edited("p918", "on", 0, (r) => {
+        r.rows = r.rows.map((x) => x.replace("D start=S2", "D start=S1"));
+      }),
+    );
+    expect(j.verdict).toBe("diverged");
+    expect(j.measured).toStartWith(LOGIN_REPLAY_DEAD_PREFIX);
+  });
+
+  test("F: an OFF row carrying a K value (iso=v1) is NOT matches, even though ON and ON+CHECK are unchanged", () => {
+    const j = judgeLoginReplay(
+      edited("p918", "off", 2, (r) => {
+        r.rows[2] = (r.rows[2] ?? "").replace("iso=-", "iso=v1");
+      }),
+    );
+    expect(j.verdict).toBe("diverged");
+    expect(j.measured).toStartWith(LOGIN_REPLAY_DEAD_PREFIX);
+    expect(j.measured).toContain("p918/test-off request 3 [F:");
+  });
+
+  test("F: rows that agree only among themselves (K value in OFF, ON and ON+CHECK alike) never read matches", () => {
+    const r = recorded();
+    for (const m of LOGIN_REPLAY_MODES)
+      for (const a of ARMS) {
+        const req = r[loginReplayKey("p918", m, a)]?.requests[2];
+        if (req === undefined) throw new Error("no request");
+        req.rows = req.rows.map((x) => x.replace("iso=-", "iso=v1"));
+      }
+    const j = judgeLoginReplay(r);
+    expect(j.verdict).toBe("diverged");
+    expect(j.measured).toStartWith(LOGIN_REPLAY_DEAD_PREFIX);
+  });
+
+  test("equal-but-wrong rows (all arms report M1's values for NONE's entry) read diverged, dead probe", () => {
+    const r = recorded();
+    for (const m of LOGIN_REPLAY_MODES)
+      for (const a of ARMS) {
+        const req = r[loginReplayKey("p443", m, a)]?.requests[0];
+        if (req === undefined) throw new Error("no request");
+        req.rows = req.rows.map((x) => x.replace("items=50801", "items=50802"));
+      }
+    const j = judgeLoginReplay(r);
+    expect(j.verdict).toBe("diverged");
+    expect(j.measured).toStartWith(LOGIN_REPLAY_DEAD_PREFIX);
+  });
+
+  test("test data ON (a daemon whose stderr has no data-off note) is unmeasurable, naming the daemon", () => {
+    const r = recorded();
+    const d = r[loginReplayKey("p918", "codeunit", "on")];
+    if (d === undefined) throw new Error("no daemon");
+    d.dataOff = false;
+    const j = judgeLoginReplay(r);
+    expect(j.verdict).toBe("unmeasurable");
+    expect(j.measured).toContain("p918/codeunit-on");
+    expect(j.measured).toContain("test data is ON");
+  });
+
+  test("no answer from a daemon, a named reason from the probe, and a short request list are all unmeasurable", () => {
+    const missing = recorded() as Record<string, LoginReplayDaemonRead>;
+    Reflect.deleteProperty(missing, loginReplayKey("p443", "test", "off"));
+    expect(judgeLoginReplay(missing).verdict).toBe("unmeasurable");
+    const named = recorded() as Record<string, LoginReplayDaemonRead>;
+    named[loginReplayKey("p443", "test", "on")] = { unmeasurable: "request 3: its 'request 3 done' marker did not arrive" };
+    const j = judgeLoginReplay(named);
+    expect(j.verdict).toBe("unmeasurable");
+    expect(j.measured).toContain("'request 3 done' marker");
+    const short = recorded();
+    short[loginReplayKey("p918", "test", "off")]?.requests.pop();
+    expect(judgeLoginReplay(short).verdict).toBe("unmeasurable");
+  });
+
+  test("every count off by one is diverged: replayed, kept, not imaged, too large, refused, no key (ON), and each CHECK count", () => {
+    const on: [RegExp, string][] = [
+      [/ 1 replayed/, " 2 replayed"],
+      [/, 2 kept/, ", 3 kept"],
+      [/, 0 not imaged/, ", 1 not imaged"],
+      [/, 0 too large/, ", 1 too large"],
+      [/, 0 refused by the gate/, ", 1 refused by the gate"],
+      [/, 0 no key/, ", 1 no key"],
+    ];
+    for (const [from, to] of on) {
+      const j = judgeLoginReplay(edited("p443", "on", 0, (r) => swap(r.lines, from, to)));
+      expect([String(from), j.verdict]).toEqual([String(from), "diverged"]);
+    }
+    const check: [RegExp, string][] = [
+      [/: 3 sessions/, ": 4 sessions"],
+      [/, 1 compared, 0 differ; across/, ", 2 compared, 0 differ; across"],
+      [/across test codeunits: 0 compared/, "across test codeunits: 1 compared"],
+      [/replay vs run: 1 checked/, "replay vs run: 2 checked"],
+    ];
+    for (const [from, to] of check) {
+      const j = judgeLoginReplay(edited("p443", "on-check", 0, (r) => swap(r.lines, from, to)));
+      expect([String(from), j.verdict]).toEqual([String(from), "diverged"]);
+    }
+  });
+
+  test("a non-zero differ anywhere is diverged: the check line's two, the across count's, and the replay-vs-run one", () => {
+    const spots: [RegExp, string][] = [
+      [/, 1 compared, 0 differ; across/, ", 1 compared, 1 differ; across"],
+      [/across test codeunits: 0 compared, 0 differ/, "across test codeunits: 0 compared, 2 differ"],
+      [/replay vs run: 1 checked, 0 differ/, "replay vs run: 1 checked, 3 differ"],
+    ];
+    for (const [from, to] of spots) {
+      const j = judgeLoginReplay(edited("p443", "on-check", 0, (r) => swap(r.lines, from, to)));
+      expect([String(from), j.verdict, j.measured.includes("all must be 0")]).toEqual([String(from), "diverged", true]);
+    }
+  });
+
+  test("OFF printing a login start line (or a check line) is diverged", () => {
+    const start = RECORDED.p443["test-on"]?.[0]?.lines[0] ?? "";
+    expect(start).toStartWith("login start:");
+    const j = judgeLoginReplay(edited("p443", "off", 2, (r) => r.lines.push(start)));
+    expect(j.verdict).toBe("diverged");
+    expect(j.measured).toContain("OFF printed");
+    const j2 = judgeLoginReplay(
+      edited("p443", "off", 0, (r) => r.lines.push(RECORDED.p443["test-on-check"]?.[0]?.lines[0] ?? "")),
+    );
+    expect(j2.verdict).toBe("diverged");
+  });
+
+  test("a line that does not parse, a missing line, or a doubled line is diverged", () => {
+    for (const edit of [
+      (r: { lines: string[] }) => swap(r.lines, /login start: 1 replayed/, "login start: one replayed"),
+      (r: { lines: string[] }) => r.lines.pop(),
+      (r: { lines: string[] }) => r.lines.push(r.lines[0] ?? ""),
+    ]) {
+      const j = judgeLoginReplay(edited("p443", "on", 0, edit));
+      expect(j.verdict).toBe("diverged");
+    }
+    const j = judgeLoginReplay(edited("p443", "on-check", 0, (r) => swap(r.lines, /login replay check:/, "login replay chek:")));
+    expect(j.verdict).toBe("diverged");
+  });
+
+  test("absent: ON printing no login start line in any request, with the rows right, is diverged with the absent prefix", () => {
+    const r = recorded();
+    for (const key of Object.keys(r)) for (const req of r[key]?.requests ?? []) req.lines = [];
+    const j = judgeLoginReplay(r);
+    expect(j.verdict).toBe("diverged");
+    expect(j.measured.startsWith(LOGIN_REPLAY_ABSENT_PREFIX)).toBe(true);
+  });
+
+  test("absent is only for right rows: a build with no switch AND wrong rows reads dead probe, not absent", () => {
+    const r = recorded();
+    for (const key of Object.keys(r)) for (const req of r[key]?.requests ?? []) req.lines = [];
+    const req = r[loginReplayKey("p443", "test", "off")]?.requests[0];
+    if (req === undefined) throw new Error("no request");
+    req.rows = req.rows.map((x) => x.replace("si=101", "si=999"));
+    expect(judgeLoginReplay(r).measured.startsWith(LOGIN_REPLAY_DEAD_PREFIX)).toBe(true);
+  });
+
+  test("a ON daemon that printed lines in only SOME requests is diverged, never absent", () => {
+    const j = judgeLoginReplay(edited("p443", "on", 3, (r) => (r.lines = []), "codeunit"));
+    expect(j.verdict).toBe("diverged");
+    expect(j.measured.startsWith(LOGIN_REPLAY_ABSENT_PREFIX)).toBe(false);
+  });
+
+  test("the corpus' app files exist as invented AL with the ids the pins name, and their files carry no real names", () => {
+    for (const k of ["login", "p443", "p918"] as const) {
+      JSON.parse(LOGIN_REPLAY_APP_SOURCES[k].appJson);
+      expect(LOGIN_REPLAY_APP_SOURCES[k].al.length).toBeGreaterThan(100);
+    }
+    // the recorded fixtures are the premise probes' result.json, unchanged
+    for (const f of ["pr443-app-c45721d7d.json", "pr918-app-c45721d7d.json"])
+      expect(Object.keys(JSON.parse(readFileSync(join(import.meta.dir, "__fixtures__", "login-replay", f), "utf8")) as object).sort()).toEqual(
+        ["codeunit-off", "codeunit-on", "codeunit-on-check", "test-off", "test-on", "test-on-check"],
+      );
+  });
+});

@@ -1,0 +1,544 @@
+{
+  "test-off": [
+    {
+      "order": [
+        "NONE@A",
+        "M1@A",
+        "NONE@A"
+      ],
+      "rows": [
+        "e0-NONE@A:A1_KeyRow:pass",
+        "e0-NONE@A:A2_State:fail(A items=50801; workdate=2031-01-01 language=1031 si=101 temp=201; manual=1 rows=301; iso=- seq=1;)",
+        "e1-M1@A:A1_KeyRow:fail(no NONE row)",
+        "e1-M1@A:A2_State:fail(A items=50802; workdate=2032-01-01 language=1032 si=102 temp=202; manual=1 rows=302; iso=- seq=2;)",
+        "e2-NONE@A:A1_KeyRow:pass",
+        "e2-NONE@A:A2_State:fail(A items=50801; workdate=2031-01-01 language=1031 si=101 temp=201; manual=1 rows=301; iso=- seq=1;)"
+      ],
+      "lines": []
+    },
+    {
+      "order": [
+        "M1@A",
+        "M1@B",
+        "NONE@B"
+      ],
+      "rows": [
+        "e0-M1@A:A1_KeyRow:fail(no NONE row)",
+        "e0-M1@A:A2_State:fail(A items=50802; workdate=2032-01-01 language=1032 si=102 temp=202; manual=1 rows=302; iso=- seq=2;)",
+        "e1-M1@B:B1_KeyRow:fail(no NONE row)",
+        "e1-M1@B:B2_State:fail(B items=50802; workdate=2032-01-01 language=1032 si=102 temp=202; manual=1 rows=302; iso=- seq=2;)",
+        "e2-NONE@B:B1_KeyRow:pass",
+        "e2-NONE@B:B2_State:fail(B items=50801; workdate=2031-01-01 language=1031 si=101 temp=201; manual=1 rows=301; iso=- seq=1;)"
+      ],
+      "lines": []
+    },
+    {
+      "order": [
+        "NONE@A",
+        "M1@B",
+        "NONE@B"
+      ],
+      "rows": [
+        "e0-NONE@A:A1_KeyRow:pass",
+        "e0-NONE@A:A2_State:fail(A items=50801; workdate=2031-01-01 language=1031 si=101 temp=201; manual=1 rows=301; iso=- seq=1;)",
+        "e1-M1@B:B1_KeyRow:fail(no NONE row)",
+        "e1-M1@B:B2_State:fail(B items=50802; workdate=2032-01-01 language=1032 si=102 temp=202; manual=1 rows=302; iso=- seq=2;)",
+        "e2-NONE@B:B1_KeyRow:pass",
+        "e2-NONE@B:B2_State:fail(B items=50801; workdate=2031-01-01 language=1031 si=101 temp=201; manual=1 rows=301; iso=- seq=1;)"
+      ],
+      "lines": []
+    },
+    {
+      "order": [
+        "M1@A",
+        "M2@A",
+        "NONE@A"
+      ],
+      "rows": [
+        "e0-M1@A:A1_KeyRow:fail(no NONE row)",
+        "e0-M1@A:A2_State:fail(A items=50802; workdate=2032-01-01 language=1032 si=102 temp=202; manual=1 rows=302; iso=- seq=2;)",
+        "e1-M2@A:A1_KeyRow:fail(no NONE row)",
+        "e1-M2@A:A2_State:fail(A items=50803; workdate=2033-01-01 language=1033 si=103 temp=203; manual=1 rows=303; iso=403 seq=3;)",
+        "e2-NONE@A:A1_KeyRow:pass",
+        "e2-NONE@A:A2_State:fail(A items=50801; workdate=2031-01-01 language=1031 si=101 temp=201; manual=1 rows=301; iso=- seq=1;)"
+      ],
+      "lines": []
+    },
+    {
+      "order": [
+        "M2@B",
+        "NONE@B",
+        "M2@A"
+      ],
+      "rows": [
+        "e0-M2@B:B1_KeyRow:fail(no NONE row)",
+        "e0-M2@B:B2_State:fail(B items=50803; workdate=2033-01-01 language=1033 si=103 temp=203; manual=1 rows=303; iso=403 seq=3;)",
+        "e1-NONE@B:B1_KeyRow:pass",
+        "e1-NONE@B:B2_State:fail(B items=50801; workdate=2031-01-01 language=1031 si=101 temp=201; manual=1 rows=301; iso=- seq=1;)",
+        "e2-M2@A:A1_KeyRow:fail(no NONE row)",
+        "e2-M2@A:A2_State:fail(A items=50803; workdate=2033-01-01 language=1033 si=103 temp=203; manual=1 rows=303; iso=403 seq=3;)"
+      ],
+      "lines": []
+    }
+  ],
+  "test-on": [
+    {
+      "order": [
+        "NONE@A",
+        "M1@A",
+        "NONE@A"
+      ],
+      "rows": [
+        "e0-NONE@A:A1_KeyRow:pass",
+        "e0-NONE@A:A2_State:fail(A items=50801; workdate=2031-01-01 language=1031 si=101 temp=201; manual=1 rows=301; iso=- seq=1;)",
+        "e1-M1@A:A1_KeyRow:fail(no NONE row)",
+        "e1-M1@A:A2_State:fail(A items=50802; workdate=2032-01-01 language=1032 si=102 temp=202; manual=1 rows=302; iso=- seq=2;)",
+        "e2-NONE@A:A1_KeyRow:pass",
+        "e2-NONE@A:A2_State:fail(A items=50801; workdate=2031-01-01 language=1031 si=101 temp=201; manual=1 rows=301; iso=- seq=1;)"
+      ],
+      "lines": [
+        "login start: 1 replayed, 2 kept (0.0 MB), 0 not imaged, 0 too large, 0 refused by the gate, 0 no key"
+      ]
+    },
+    {
+      "order": [
+        "M1@A",
+        "M1@B",
+        "NONE@B"
+      ],
+      "rows": [
+        "e0-M1@A:A1_KeyRow:fail(no NONE row)",
+        "e0-M1@A:A2_State:fail(A items=50802; workdate=2032-01-01 language=1032 si=102 temp=202; manual=1 rows=302; iso=- seq=2;)",
+        "e1-M1@B:B1_KeyRow:fail(no NONE row)",
+        "e1-M1@B:B2_State:fail(B items=50802; workdate=2032-01-01 language=1032 si=102 temp=202; manual=1 rows=302; iso=- seq=2;)",
+        "e2-NONE@B:B1_KeyRow:pass",
+        "e2-NONE@B:B2_State:fail(B items=50801; workdate=2031-01-01 language=1031 si=101 temp=201; manual=1 rows=301; iso=- seq=1;)"
+      ],
+      "lines": [
+        "login start: 2 replayed, 4 kept (0.0 MB), 0 not imaged, 0 too large, 0 refused by the gate, 0 no key"
+      ]
+    },
+    {
+      "order": [
+        "NONE@A",
+        "M1@B",
+        "NONE@B"
+      ],
+      "rows": [
+        "e0-NONE@A:A1_KeyRow:pass",
+        "e0-NONE@A:A2_State:fail(A items=50801; workdate=2031-01-01 language=1031 si=101 temp=201; manual=1 rows=301; iso=- seq=1;)",
+        "e1-M1@B:B1_KeyRow:fail(no NONE row)",
+        "e1-M1@B:B2_State:fail(B items=50802; workdate=2032-01-01 language=1032 si=102 temp=202; manual=1 rows=302; iso=- seq=2;)",
+        "e2-NONE@B:B1_KeyRow:pass",
+        "e2-NONE@B:B2_State:fail(B items=50801; workdate=2031-01-01 language=1031 si=101 temp=201; manual=1 rows=301; iso=- seq=1;)"
+      ],
+      "lines": [
+        "login start: 5 replayed, 4 kept (0.0 MB), 0 not imaged, 0 too large, 0 refused by the gate, 0 no key"
+      ]
+    },
+    {
+      "order": [
+        "M1@A",
+        "M2@A",
+        "NONE@A"
+      ],
+      "rows": [
+        "e0-M1@A:A1_KeyRow:fail(no NONE row)",
+        "e0-M1@A:A2_State:fail(A items=50802; workdate=2032-01-01 language=1032 si=102 temp=202; manual=1 rows=302; iso=- seq=2;)",
+        "e1-M2@A:A1_KeyRow:fail(no NONE row)",
+        "e1-M2@A:A2_State:fail(A items=50803; workdate=2033-01-01 language=1033 si=103 temp=203; manual=1 rows=303; iso=403 seq=3;)",
+        "e2-NONE@A:A1_KeyRow:pass",
+        "e2-NONE@A:A2_State:fail(A items=50801; workdate=2031-01-01 language=1031 si=101 temp=201; manual=1 rows=301; iso=- seq=1;)"
+      ],
+      "lines": [
+        "login start: 7 replayed, 5 kept (0.0 MB), 0 not imaged, 0 too large, 0 refused by the gate, 0 no key"
+      ]
+    },
+    {
+      "order": [
+        "M2@B",
+        "NONE@B",
+        "M2@A"
+      ],
+      "rows": [
+        "e0-M2@B:B1_KeyRow:fail(no NONE row)",
+        "e0-M2@B:B2_State:fail(B items=50803; workdate=2033-01-01 language=1033 si=103 temp=203; manual=1 rows=303; iso=403 seq=3;)",
+        "e1-NONE@B:B1_KeyRow:pass",
+        "e1-NONE@B:B2_State:fail(B items=50801; workdate=2031-01-01 language=1031 si=101 temp=201; manual=1 rows=301; iso=- seq=1;)",
+        "e2-M2@A:A1_KeyRow:fail(no NONE row)",
+        "e2-M2@A:A2_State:fail(A items=50803; workdate=2033-01-01 language=1033 si=103 temp=203; manual=1 rows=303; iso=403 seq=3;)"
+      ],
+      "lines": [
+        "login start: 9 replayed, 6 kept (0.0 MB), 0 not imaged, 0 too large, 0 refused by the gate, 0 no key"
+      ]
+    }
+  ],
+  "test-on-check": [
+    {
+      "order": [
+        "NONE@A",
+        "M1@A",
+        "NONE@A"
+      ],
+      "rows": [
+        "e0-NONE@A:A1_KeyRow:pass",
+        "e0-NONE@A:A2_State:fail(A items=50801; workdate=2031-01-01 language=1031 si=101 temp=201; manual=1 rows=301; iso=- seq=1;)",
+        "e1-M1@A:A1_KeyRow:fail(no NONE row)",
+        "e1-M1@A:A2_State:fail(A items=50802; workdate=2032-01-01 language=1032 si=102 temp=202; manual=1 rows=302; iso=- seq=2;)",
+        "e2-NONE@A:A1_KeyRow:pass",
+        "e2-NONE@A:A2_State:fail(A items=50801; workdate=2031-01-01 language=1031 si=101 temp=201; manual=1 rows=301; iso=- seq=1;)"
+      ],
+      "lines": [
+        "login replay check: 3 sessions over 2 keys (a key seen before: 1 sessions, 33%), 1 compared, 0 differ; across test codeunits: 0 compared, 0 differ",
+        "login start: 0 replayed, 2 kept (0.0 MB), 0 not imaged, 0 too large, 0 refused by the gate, 0 no key; replay vs run: 1 checked, 0 differ"
+      ]
+    },
+    {
+      "order": [
+        "M1@A",
+        "M1@B",
+        "NONE@B"
+      ],
+      "rows": [
+        "e0-M1@A:A1_KeyRow:fail(no NONE row)",
+        "e0-M1@A:A2_State:fail(A items=50802; workdate=2032-01-01 language=1032 si=102 temp=202; manual=1 rows=302; iso=- seq=2;)",
+        "e1-M1@B:B1_KeyRow:fail(no NONE row)",
+        "e1-M1@B:B2_State:fail(B items=50802; workdate=2032-01-01 language=1032 si=102 temp=202; manual=1 rows=302; iso=- seq=2;)",
+        "e2-NONE@B:B1_KeyRow:pass",
+        "e2-NONE@B:B2_State:fail(B items=50801; workdate=2031-01-01 language=1031 si=101 temp=201; manual=1 rows=301; iso=- seq=1;)"
+      ],
+      "lines": [
+        "login replay check: 6 sessions over 4 keys (a key seen before: 2 sessions, 33%), 2 compared, 0 differ; across test codeunits: 2 compared, 0 differ",
+        "login start: 0 replayed, 4 kept (0.0 MB), 0 not imaged, 0 too large, 0 refused by the gate, 0 no key; replay vs run: 2 checked, 0 differ"
+      ]
+    },
+    {
+      "order": [
+        "NONE@A",
+        "M1@B",
+        "NONE@B"
+      ],
+      "rows": [
+        "e0-NONE@A:A1_KeyRow:pass",
+        "e0-NONE@A:A2_State:fail(A items=50801; workdate=2031-01-01 language=1031 si=101 temp=201; manual=1 rows=301; iso=- seq=1;)",
+        "e1-M1@B:B1_KeyRow:fail(no NONE row)",
+        "e1-M1@B:B2_State:fail(B items=50802; workdate=2032-01-01 language=1032 si=102 temp=202; manual=1 rows=302; iso=- seq=2;)",
+        "e2-NONE@B:B1_KeyRow:pass",
+        "e2-NONE@B:B2_State:fail(B items=50801; workdate=2031-01-01 language=1031 si=101 temp=201; manual=1 rows=301; iso=- seq=1;)"
+      ],
+      "lines": [
+        "login replay check: 9 sessions over 4 keys (a key seen before: 5 sessions, 55%), 5 compared, 0 differ; across test codeunits: 2 compared, 0 differ",
+        "login start: 0 replayed, 4 kept (0.0 MB), 0 not imaged, 0 too large, 0 refused by the gate, 0 no key; replay vs run: 5 checked, 0 differ"
+      ]
+    },
+    {
+      "order": [
+        "M1@A",
+        "M2@A",
+        "NONE@A"
+      ],
+      "rows": [
+        "e0-M1@A:A1_KeyRow:fail(no NONE row)",
+        "e0-M1@A:A2_State:fail(A items=50802; workdate=2032-01-01 language=1032 si=102 temp=202; manual=1 rows=302; iso=- seq=2;)",
+        "e1-M2@A:A1_KeyRow:fail(no NONE row)",
+        "e1-M2@A:A2_State:fail(A items=50803; workdate=2033-01-01 language=1033 si=103 temp=203; manual=1 rows=303; iso=403 seq=3;)",
+        "e2-NONE@A:A1_KeyRow:pass",
+        "e2-NONE@A:A2_State:fail(A items=50801; workdate=2031-01-01 language=1031 si=101 temp=201; manual=1 rows=301; iso=- seq=1;)"
+      ],
+      "lines": [
+        "login replay check: 12 sessions over 5 keys (a key seen before: 7 sessions, 58%), 7 compared, 0 differ; across test codeunits: 2 compared, 0 differ",
+        "login start: 0 replayed, 5 kept (0.0 MB), 0 not imaged, 0 too large, 0 refused by the gate, 0 no key; replay vs run: 7 checked, 0 differ"
+      ]
+    },
+    {
+      "order": [
+        "M2@B",
+        "NONE@B",
+        "M2@A"
+      ],
+      "rows": [
+        "e0-M2@B:B1_KeyRow:fail(no NONE row)",
+        "e0-M2@B:B2_State:fail(B items=50803; workdate=2033-01-01 language=1033 si=103 temp=203; manual=1 rows=303; iso=403 seq=3;)",
+        "e1-NONE@B:B1_KeyRow:pass",
+        "e1-NONE@B:B2_State:fail(B items=50801; workdate=2031-01-01 language=1031 si=101 temp=201; manual=1 rows=301; iso=- seq=1;)",
+        "e2-M2@A:A1_KeyRow:fail(no NONE row)",
+        "e2-M2@A:A2_State:fail(A items=50803; workdate=2033-01-01 language=1033 si=103 temp=203; manual=1 rows=303; iso=403 seq=3;)"
+      ],
+      "lines": [
+        "login replay check: 15 sessions over 6 keys (a key seen before: 9 sessions, 60%), 9 compared, 0 differ; across test codeunits: 3 compared, 0 differ",
+        "login start: 0 replayed, 6 kept (0.0 MB), 0 not imaged, 0 too large, 0 refused by the gate, 0 no key; replay vs run: 9 checked, 0 differ"
+      ]
+    }
+  ],
+  "codeunit-off": [
+    {
+      "order": [
+        "NONE@A",
+        "M1@A",
+        "NONE@A"
+      ],
+      "rows": [
+        "e0-NONE@A:A1_KeyRow:pass",
+        "e0-NONE@A:A2_State:fail(A items=50801; workdate=2031-01-01 language=1031 si=101 temp=201; manual=1 rows=301; iso=- seq=1;)",
+        "e1-M1@A:A1_KeyRow:fail(no NONE row)",
+        "e1-M1@A:A2_State:fail(A items=50802; workdate=2032-01-01 language=1032 si=102 temp=202; manual=1 rows=302; iso=- seq=2;)",
+        "e2-NONE@A:A1_KeyRow:pass",
+        "e2-NONE@A:A2_State:fail(A items=50801; workdate=2031-01-01 language=1031 si=101 temp=201; manual=1 rows=301; iso=- seq=1;)"
+      ],
+      "lines": []
+    },
+    {
+      "order": [
+        "M1@A",
+        "M1@B",
+        "NONE@B"
+      ],
+      "rows": [
+        "e0-M1@A:A1_KeyRow:fail(no NONE row)",
+        "e0-M1@A:A2_State:fail(A items=50802; workdate=2032-01-01 language=1032 si=102 temp=202; manual=1 rows=302; iso=- seq=2;)",
+        "e1-M1@B:B1_KeyRow:fail(no NONE row)",
+        "e1-M1@B:B2_State:fail(B items=50802; workdate=2032-01-01 language=1032 si=102 temp=202; manual=1 rows=302; iso=- seq=2;)",
+        "e2-NONE@B:B1_KeyRow:pass",
+        "e2-NONE@B:B2_State:fail(B items=50801; workdate=2031-01-01 language=1031 si=101 temp=201; manual=1 rows=301; iso=- seq=1;)"
+      ],
+      "lines": []
+    },
+    {
+      "order": [
+        "NONE@A",
+        "M1@B",
+        "NONE@B"
+      ],
+      "rows": [
+        "e0-NONE@A:A1_KeyRow:pass",
+        "e0-NONE@A:A2_State:fail(A items=50801; workdate=2031-01-01 language=1031 si=101 temp=201; manual=1 rows=301; iso=- seq=1;)",
+        "e1-M1@B:B1_KeyRow:fail(no NONE row)",
+        "e1-M1@B:B2_State:fail(B items=50802; workdate=2032-01-01 language=1032 si=102 temp=202; manual=1 rows=302; iso=- seq=2;)",
+        "e2-NONE@B:B1_KeyRow:pass",
+        "e2-NONE@B:B2_State:fail(B items=50801; workdate=2031-01-01 language=1031 si=101 temp=201; manual=1 rows=301; iso=- seq=1;)"
+      ],
+      "lines": []
+    },
+    {
+      "order": [
+        "M1@A",
+        "M2@A",
+        "NONE@A"
+      ],
+      "rows": [
+        "e0-M1@A:A1_KeyRow:fail(no NONE row)",
+        "e0-M1@A:A2_State:fail(A items=50802; workdate=2032-01-01 language=1032 si=102 temp=202; manual=1 rows=302; iso=- seq=2;)",
+        "e1-M2@A:A1_KeyRow:fail(no NONE row)",
+        "e1-M2@A:A2_State:fail(A items=50803; workdate=2033-01-01 language=1033 si=103 temp=203; manual=1 rows=303; iso=403 seq=3;)",
+        "e2-NONE@A:A1_KeyRow:pass",
+        "e2-NONE@A:A2_State:fail(A items=50801; workdate=2031-01-01 language=1031 si=101 temp=201; manual=1 rows=301; iso=- seq=1;)"
+      ],
+      "lines": []
+    },
+    {
+      "order": [
+        "M2@B",
+        "NONE@B",
+        "M2@A"
+      ],
+      "rows": [
+        "e0-M2@B:B1_KeyRow:fail(no NONE row)",
+        "e0-M2@B:B2_State:fail(B items=50803; workdate=2033-01-01 language=1033 si=103 temp=203; manual=1 rows=303; iso=403 seq=3;)",
+        "e1-NONE@B:B1_KeyRow:pass",
+        "e1-NONE@B:B2_State:fail(B items=50801; workdate=2031-01-01 language=1031 si=101 temp=201; manual=1 rows=301; iso=- seq=1;)",
+        "e2-M2@A:A1_KeyRow:fail(no NONE row)",
+        "e2-M2@A:A2_State:fail(A items=50803; workdate=2033-01-01 language=1033 si=103 temp=203; manual=1 rows=303; iso=403 seq=3;)"
+      ],
+      "lines": []
+    }
+  ],
+  "codeunit-on": [
+    {
+      "order": [
+        "NONE@A",
+        "M1@A",
+        "NONE@A"
+      ],
+      "rows": [
+        "e0-NONE@A:A1_KeyRow:pass",
+        "e0-NONE@A:A2_State:fail(A items=50801; workdate=2031-01-01 language=1031 si=101 temp=201; manual=1 rows=301; iso=- seq=1;)",
+        "e1-M1@A:A1_KeyRow:fail(no NONE row)",
+        "e1-M1@A:A2_State:fail(A items=50802; workdate=2032-01-01 language=1032 si=102 temp=202; manual=1 rows=302; iso=- seq=2;)",
+        "e2-NONE@A:A1_KeyRow:pass",
+        "e2-NONE@A:A2_State:fail(A items=50801; workdate=2031-01-01 language=1031 si=101 temp=201; manual=1 rows=301; iso=- seq=1;)"
+      ],
+      "lines": [
+        "login start: 1 replayed, 2 kept (0.0 MB), 0 not imaged, 0 too large, 0 refused by the gate, 0 no key"
+      ]
+    },
+    {
+      "order": [
+        "M1@A",
+        "M1@B",
+        "NONE@B"
+      ],
+      "rows": [
+        "e0-M1@A:A1_KeyRow:fail(no NONE row)",
+        "e0-M1@A:A2_State:fail(A items=50802; workdate=2032-01-01 language=1032 si=102 temp=202; manual=1 rows=302; iso=- seq=2;)",
+        "e1-M1@B:B1_KeyRow:fail(no NONE row)",
+        "e1-M1@B:B2_State:fail(B items=50802; workdate=2032-01-01 language=1032 si=102 temp=202; manual=1 rows=302; iso=- seq=2;)",
+        "e2-NONE@B:B1_KeyRow:pass",
+        "e2-NONE@B:B2_State:fail(B items=50801; workdate=2031-01-01 language=1031 si=101 temp=201; manual=1 rows=301; iso=- seq=1;)"
+      ],
+      "lines": [
+        "login start: 2 replayed, 4 kept (0.0 MB), 0 not imaged, 0 too large, 0 refused by the gate, 0 no key"
+      ]
+    },
+    {
+      "order": [
+        "NONE@A",
+        "M1@B",
+        "NONE@B"
+      ],
+      "rows": [
+        "e0-NONE@A:A1_KeyRow:pass",
+        "e0-NONE@A:A2_State:fail(A items=50801; workdate=2031-01-01 language=1031 si=101 temp=201; manual=1 rows=301; iso=- seq=1;)",
+        "e1-M1@B:B1_KeyRow:fail(no NONE row)",
+        "e1-M1@B:B2_State:fail(B items=50802; workdate=2032-01-01 language=1032 si=102 temp=202; manual=1 rows=302; iso=- seq=2;)",
+        "e2-NONE@B:B1_KeyRow:pass",
+        "e2-NONE@B:B2_State:fail(B items=50801; workdate=2031-01-01 language=1031 si=101 temp=201; manual=1 rows=301; iso=- seq=1;)"
+      ],
+      "lines": [
+        "login start: 5 replayed, 4 kept (0.0 MB), 0 not imaged, 0 too large, 0 refused by the gate, 0 no key"
+      ]
+    },
+    {
+      "order": [
+        "M1@A",
+        "M2@A",
+        "NONE@A"
+      ],
+      "rows": [
+        "e0-M1@A:A1_KeyRow:fail(no NONE row)",
+        "e0-M1@A:A2_State:fail(A items=50802; workdate=2032-01-01 language=1032 si=102 temp=202; manual=1 rows=302; iso=- seq=2;)",
+        "e1-M2@A:A1_KeyRow:fail(no NONE row)",
+        "e1-M2@A:A2_State:fail(A items=50803; workdate=2033-01-01 language=1033 si=103 temp=203; manual=1 rows=303; iso=403 seq=3;)",
+        "e2-NONE@A:A1_KeyRow:pass",
+        "e2-NONE@A:A2_State:fail(A items=50801; workdate=2031-01-01 language=1031 si=101 temp=201; manual=1 rows=301; iso=- seq=1;)"
+      ],
+      "lines": [
+        "login start: 7 replayed, 5 kept (0.0 MB), 0 not imaged, 0 too large, 0 refused by the gate, 0 no key"
+      ]
+    },
+    {
+      "order": [
+        "M2@B",
+        "NONE@B",
+        "M2@A"
+      ],
+      "rows": [
+        "e0-M2@B:B1_KeyRow:fail(no NONE row)",
+        "e0-M2@B:B2_State:fail(B items=50803; workdate=2033-01-01 language=1033 si=103 temp=203; manual=1 rows=303; iso=403 seq=3;)",
+        "e1-NONE@B:B1_KeyRow:pass",
+        "e1-NONE@B:B2_State:fail(B items=50801; workdate=2031-01-01 language=1031 si=101 temp=201; manual=1 rows=301; iso=- seq=1;)",
+        "e2-M2@A:A1_KeyRow:fail(no NONE row)",
+        "e2-M2@A:A2_State:fail(A items=50803; workdate=2033-01-01 language=1033 si=103 temp=203; manual=1 rows=303; iso=403 seq=3;)"
+      ],
+      "lines": [
+        "login start: 9 replayed, 6 kept (0.0 MB), 0 not imaged, 0 too large, 0 refused by the gate, 0 no key"
+      ]
+    }
+  ],
+  "codeunit-on-check": [
+    {
+      "order": [
+        "NONE@A",
+        "M1@A",
+        "NONE@A"
+      ],
+      "rows": [
+        "e0-NONE@A:A1_KeyRow:pass",
+        "e0-NONE@A:A2_State:fail(A items=50801; workdate=2031-01-01 language=1031 si=101 temp=201; manual=1 rows=301; iso=- seq=1;)",
+        "e1-M1@A:A1_KeyRow:fail(no NONE row)",
+        "e1-M1@A:A2_State:fail(A items=50802; workdate=2032-01-01 language=1032 si=102 temp=202; manual=1 rows=302; iso=- seq=2;)",
+        "e2-NONE@A:A1_KeyRow:pass",
+        "e2-NONE@A:A2_State:fail(A items=50801; workdate=2031-01-01 language=1031 si=101 temp=201; manual=1 rows=301; iso=- seq=1;)"
+      ],
+      "lines": [
+        "login replay check: 3 sessions over 2 keys (a key seen before: 1 sessions, 33%), 1 compared, 0 differ; across test codeunits: 0 compared, 0 differ",
+        "login start: 0 replayed, 2 kept (0.0 MB), 0 not imaged, 0 too large, 0 refused by the gate, 0 no key; replay vs run: 1 checked, 0 differ"
+      ]
+    },
+    {
+      "order": [
+        "M1@A",
+        "M1@B",
+        "NONE@B"
+      ],
+      "rows": [
+        "e0-M1@A:A1_KeyRow:fail(no NONE row)",
+        "e0-M1@A:A2_State:fail(A items=50802; workdate=2032-01-01 language=1032 si=102 temp=202; manual=1 rows=302; iso=- seq=2;)",
+        "e1-M1@B:B1_KeyRow:fail(no NONE row)",
+        "e1-M1@B:B2_State:fail(B items=50802; workdate=2032-01-01 language=1032 si=102 temp=202; manual=1 rows=302; iso=- seq=2;)",
+        "e2-NONE@B:B1_KeyRow:pass",
+        "e2-NONE@B:B2_State:fail(B items=50801; workdate=2031-01-01 language=1031 si=101 temp=201; manual=1 rows=301; iso=- seq=1;)"
+      ],
+      "lines": [
+        "login replay check: 6 sessions over 4 keys (a key seen before: 2 sessions, 33%), 2 compared, 0 differ; across test codeunits: 2 compared, 0 differ",
+        "login start: 0 replayed, 4 kept (0.0 MB), 0 not imaged, 0 too large, 0 refused by the gate, 0 no key; replay vs run: 2 checked, 0 differ"
+      ]
+    },
+    {
+      "order": [
+        "NONE@A",
+        "M1@B",
+        "NONE@B"
+      ],
+      "rows": [
+        "e0-NONE@A:A1_KeyRow:pass",
+        "e0-NONE@A:A2_State:fail(A items=50801; workdate=2031-01-01 language=1031 si=101 temp=201; manual=1 rows=301; iso=- seq=1;)",
+        "e1-M1@B:B1_KeyRow:fail(no NONE row)",
+        "e1-M1@B:B2_State:fail(B items=50802; workdate=2032-01-01 language=1032 si=102 temp=202; manual=1 rows=302; iso=- seq=2;)",
+        "e2-NONE@B:B1_KeyRow:pass",
+        "e2-NONE@B:B2_State:fail(B items=50801; workdate=2031-01-01 language=1031 si=101 temp=201; manual=1 rows=301; iso=- seq=1;)"
+      ],
+      "lines": [
+        "login replay check: 9 sessions over 4 keys (a key seen before: 5 sessions, 55%), 5 compared, 0 differ; across test codeunits: 2 compared, 0 differ",
+        "login start: 0 replayed, 4 kept (0.0 MB), 0 not imaged, 0 too large, 0 refused by the gate, 0 no key; replay vs run: 5 checked, 0 differ"
+      ]
+    },
+    {
+      "order": [
+        "M1@A",
+        "M2@A",
+        "NONE@A"
+      ],
+      "rows": [
+        "e0-M1@A:A1_KeyRow:fail(no NONE row)",
+        "e0-M1@A:A2_State:fail(A items=50802; workdate=2032-01-01 language=1032 si=102 temp=202; manual=1 rows=302; iso=- seq=2;)",
+        "e1-M2@A:A1_KeyRow:fail(no NONE row)",
+        "e1-M2@A:A2_State:fail(A items=50803; workdate=2033-01-01 language=1033 si=103 temp=203; manual=1 rows=303; iso=403 seq=3;)",
+        "e2-NONE@A:A1_KeyRow:pass",
+        "e2-NONE@A:A2_State:fail(A items=50801; workdate=2031-01-01 language=1031 si=101 temp=201; manual=1 rows=301; iso=- seq=1;)"
+      ],
+      "lines": [
+        "login replay check: 12 sessions over 5 keys (a key seen before: 7 sessions, 58%), 7 compared, 0 differ; across test codeunits: 2 compared, 0 differ",
+        "login start: 0 replayed, 5 kept (0.0 MB), 0 not imaged, 0 too large, 0 refused by the gate, 0 no key; replay vs run: 7 checked, 0 differ"
+      ]
+    },
+    {
+      "order": [
+        "M2@B",
+        "NONE@B",
+        "M2@A"
+      ],
+      "rows": [
+        "e0-M2@B:B1_KeyRow:fail(no NONE row)",
+        "e0-M2@B:B2_State:fail(B items=50803; workdate=2033-01-01 language=1033 si=103 temp=203; manual=1 rows=303; iso=403 seq=3;)",
+        "e1-NONE@B:B1_KeyRow:pass",
+        "e1-NONE@B:B2_State:fail(B items=50801; workdate=2031-01-01 language=1031 si=101 temp=201; manual=1 rows=301; iso=- seq=1;)",
+        "e2-M2@A:A1_KeyRow:fail(no NONE row)",
+        "e2-M2@A:A2_State:fail(A items=50803; workdate=2033-01-01 language=1033 si=103 temp=203; manual=1 rows=303; iso=403 seq=3;)"
+      ],
+      "lines": [
+        "login replay check: 15 sessions over 6 keys (a key seen before: 9 sessions, 60%), 9 compared, 0 differ; across test codeunits: 3 compared, 0 differ",
+        "login start: 0 replayed, 6 kept (0.0 MB), 0 not imaged, 0 too large, 0 refused by the gate, 0 no key; replay vs run: 9 checked, 0 differ"
+      ]
+    }
+  ]
+}

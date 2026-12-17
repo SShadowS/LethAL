@@ -20,7 +20,7 @@ and R1223. Sources: PR-402's spec, PR-360 (R1185's off pin, which stays the defa
   - Rows are identical across all three daemons, with every channel at its own key's values. That includes a replay
     across test codeunits.
   - ON replays 8 logins and never images M2's login, which writes IsolatedStorage ("not imaged: field
-    isolated_set_in_test").
+    isolated_set_in_test"). **SUPERSEDED (PR-918, below): on c45721d7d such a login IS imaged and replayed.**
   - CHECK compares 9 sessions, 3 of them across test codeunits, 0 differ.
 - **`current`:** ON prints no `login start:` line.
 
@@ -94,3 +94,37 @@ and R1223. Sources: PR-402's spec, PR-360 (R1185's off pin, which stays the defa
      path; if none, say the A/B is silent on PR-402's SERIOUS 2.
   5. **Void rules, per mutant daemon:** an ON daemon that replayed 0 times, or any R786 fallback, voids the arm.
 - **`current` never moves.**
+
+## PR-918 (2026-12-17): step 1 built on al-runner c45721d7d, with the pins re-measured and four more cases
+Sources: `/coord/handoff/PR-918/design-fact.md` (drafts 1-3, reviewed by lethal-bugs), `premise-c457.md`, `premise-b2.md`.
+Code: `packages/runner/src/al-runner-v3-login-replay-fact.ts` (corpus, probe, pure judge `judgeLoginReplay`), plumbing as r2.
+- **r2's "never imaged" line is superseded.** On c45721d7d a login that writes IsolatedStorage IS imaged and replayed
+  (upstream al-runner #10124, commit 86112a1082): a login whose IsolatedStorage keys are a subset of the keys written in the
+  codeunit is imaged, and a replay restores `isolated_storage` and `isolated_committed`. So the fork build's counts for M2
+  no longer hold. Rows are unchanged (equal in all six daemons of the premise run, M2 still reads `iso=403`), and CHECK
+  compared the M2 replay with a real login: 0 differ.
+- **Pins as re-measured** (both isolation modes alike; `premise-c457.md` and `premise-b2.md`, with the exact rows):
+  - PR-443 app, five requests: ON replayed 1, 2, 5, 7, 9; kept 2, 4, 4, 5, 6; not imaged 0; ON+CHECK sessions 3, 6, 9, 12,
+    15; compared 1, 2, 5, 7, 9; across test codeunits 0, 2, 2, 2, 3; replay vs run 1, 2, 5, 7, 9. (r2: replayed ...8, kept
+    ...4, 4, not imaged ...1, 2.) Request 5's `M2@A` replays request 4's `M2@A` recording: the same key, so not a stale replay.
+  - PR-918 app, three requests: ON replayed 1, 4, 6; kept 3, 4, 5; ON+CHECK sessions 4, 8, 11; compared 1, 4, 6; across 1, 2,
+    3; replay vs run 1, 4, 6. Every `N differ` is 0.
+  - Besides `replayed`, `kept`, `not imaged`, the judge also pins `too large`, `refused by the gate` and `no key` at 0.
+- **The added cases** (a new invented app, ids 50850-50869, whose login reads the START file `start-mutant.txt` and
+  IsolatedStorage key `P918K`, never the body file):
+  - **E** (judge rule E): "login reads the body file: entry 2 never replays". It is the PR-443 app's own login (it reads
+    `active-mutant.txt`) in request 1 (NONE, M1, NONE): entry 2 must not replay, entry 3 replays and reports NONE's values. A
+    stale replay on entry 2 reads `diverged`. Editing that login so it stops reading the file fails a unit test.
+  - **C** (start file in the key): C(S1,B1), C(S2,B1), C(S1,B2), C(S1,B1): entry 2 (S2) records anew, entries 3 and 4 replay,
+    and a change of the body file alone keeps the recording.
+  - **D** (codeunit in the key): C(S1,B1), D(S1,B1), C(S1,B2), D(S2,B1): D1 does not take C's recording, C2 replays, D2 does not.
+  - **F** (a test body's IsolatedStorage write, later read by a login): F(S1,v1), F(S1,v2), F(S1,v1). Measured: every login
+    sees `iso=-`, replay OFF as well, because session state is fresh per run. So a replay cannot lose or wrongly keep such a
+    write here. **Judge rule F:** the OFF rows are pinned as `iso=-` too, so a K value in any row (OFF included) reads
+    `diverged` (`dead probe:`), never `matches` on rows that merely agree with each other.
+- **Data off by design.** The fact is measured with test data OFF, as both premise runs were: each daemon's stderr must carry
+  LethAL's own `v3TestDataOffNote`; a daemon with data, or no stderr, reads `unmeasurable` with the reason named.
+- **Verdicts as r2:** `absent` (recorded `diverged`, `measured` starts `absent:`; ON printed no `login start:` while the rows
+  equal the pins), `diverged` (`dead probe:` for rows), `unmeasurable` (no answer, a request's own `request N done` marker
+  or lines not arriving in 30 s, data on, no stderr). The runtime guard (`loginReplayFor`, `status()`) is unchanged in this
+  step: it reads `matches`; R1223's condition is a later step.

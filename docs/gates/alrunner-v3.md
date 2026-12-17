@@ -129,7 +129,7 @@ The legs:
   keyed by the binary sha256, LethAL's probe code, bcVersion, the packages folder, alc, the cache dir and the `.gated`
   commit. This gate never does: it sets `LETHAL_V3_FRESH_PROBE=1` for every session it starts, and leg C calls
   `runV3ContractProbe` directly, so the figures below are always measured fresh. The update gate runs this gate.
-- C: the contract probe, 59 facts (`runV3ContractProbe`, `V3_LEG_C_FACTS`): 9 defect, 18 contract,
+- C: the contract probe, 60 facts (`runV3ContractProbe`, `V3_LEG_C_FACTS`): 9 defect, 18 contract,
   1 warn and 8 capability (r9, below; capability since PR-114a), plus the carry fact `batch-sequential-carry`
   (PR-340), `stop-groups` (PR-342), since PR-442 the 14 `entry-no-cross-*` facts and, since PR-452,
   `stop-groups-earlier-killer` (PR-256 amendments 6-7, invented ids 50790-50792): one fresh daemon, `testIsolation`
@@ -189,7 +189,18 @@ The legs:
   50450-50469. They are gate-only like `stop-groups`: a `diverged` never fails the gate, and leg C prints
   `al-runner-v3-entry-carry: <fact>` (a state crossed) or `al-runner-v3-entry-probe-dead: <fact>` (the probe did not
   measure: wrong rows, or a positive control that reads the default); `unmeasurable` is an `infra-fail`. The readings
-  ride in the build's record (`batchFacts`). The 8 capability facts
+  ride in the build's record (`batchFacts`). Since PR-918 also `login-replay` (`LOGIN_REPLAY_FACT_ID`; spec
+  `docs/superpowers/specs/2026-11-25-pr443-login-replay-fact.md`, section "PR-918"; code `al-runner-v3-login-replay-fact.ts`;
+  invented ids 50830-50869 and a stand-in login `--dep`): twelve fresh daemons (two apps, both isolation modes, OFF, ON and
+  ON+CHECK with `ALRUNNER_LOGIN_REPLAY_CHECK=1`), measured with test data OFF by design (a daemon with data, or no stderr,
+  is `unmeasurable`). It reads `matches` only when every row equals the pinned row (OFF too, the IsolatedStorage case
+  included: a test body's write never reaches a later login, so no OFF row may carry a value), ON's `login start:` and
+  ON+CHECK's `login replay check:` counts equal the pins, every `N differ` is 0, and OFF prints no login line. The pins are
+  measured on c45721d7d, where a login that writes IsolatedStorage IS imaged and replayed (upstream al-runner #10124,
+  86112a1082). Cases: E (the login reads the body file: entry 2 never replays), C and D (the start file and the codeunit are
+  in the key), F. A `diverged` never fails the gate: `al-runner-v3-login-replay-absent` (ON prints no `login start:` line:
+  a build without the switch) or `al-runner-v3-login-replay-differs`; `unmeasurable` is an `infra-fail`. It rides in
+  `batchFacts`, and `loginReplayFor` reads it. The 8 capability facts
   (`V3_CAPABILITY_FACTS`, spec `docs/superpowers/specs/2026-11-17-pr114a-batching-capability-facts.md`) are what
   baseline batching (PR-114b) will rest on, each one made of 1, 2 or 3 serve requests of LethAL's batch body over its own
   invented app (ids 50700-50779): `batch-no-cross-singleinstance`, `-library-global`, `-row` and `-subscriber` (no state
