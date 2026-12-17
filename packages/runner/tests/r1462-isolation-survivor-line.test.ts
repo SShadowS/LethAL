@@ -13,7 +13,11 @@ const row = (name: string, chosen: "test" | "method") => ({
   reason: "",
   lostUnderMethod: [],
 });
-const mut = (verdict: string, coveringTests: string[]) => ({ verdict, coveringTests });
+const mut = (verdict: string, coveringTests: string[], coverageAttribution = "exact") => ({
+  verdict,
+  coveringTests,
+  coverageAttribution,
+});
 const report = (
   codeunits: ReturnType<typeof row>[] | undefined,
   mutants: ReturnType<typeof mut>[],
@@ -51,10 +55,36 @@ describe("R1462: the run line for survivors that a moved codeunit covers", () =>
     );
     const line = isolationMethodSurvivorLine(r);
     expect(line).toStartWith(
-      "isolation: 2 of 3 survivor(s) are covered by a codeunit that auto moved to method.",
+      "isolation: 2 of 3 survivor(s) are covered by a codeunit that auto moved to method (2 of them by exact or line coverage).",
     );
+    expect(line).toContain("only an earlier test's left-over state would reveal can survive there");
     expect(line).toContain("BC's standard test runner keeps the session");
     expect(line).toContain("(R1462)");
+  });
+
+  test("a codeunit name with a dot is matched whole: Foo moved, a survivor only Foo.Bar Tests covers gives no line", () => {
+    const r = report(
+      [row("Foo", "method"), row("Foo.Bar Tests", "test")],
+      [mut("survived", ["Foo.Bar Tests.T1"])],
+    );
+    expect(isolationMethodSurvivorLine(r)).toBeUndefined();
+    const moved = report([row("Foo.Bar Tests", "method")], [mut("survived", ["Foo.Bar Tests.T1"])]);
+    expect(isolationMethodSurvivorLine(moved)).toStartWith("isolation: 1 of 1 survivor(s)");
+  });
+
+  test("only exact and line coverage count as sure: object and all-green survivors are counted, not in the sure part", () => {
+    const r = report(
+      [row("A Tests", "method")],
+      [
+        mut("survived", ["A Tests.A1"], "exact"),
+        mut("survived", ["A Tests.A1"], "line"),
+        mut("survived", ["A Tests.A1"], "object"),
+        mut("survived", ["A Tests.A1", "B Tests.B1"], "all-green"),
+      ],
+    );
+    expect(isolationMethodSurvivorLine(r)).toStartWith(
+      "isolation: 4 of 4 survivor(s) are covered by a codeunit that auto moved to method (2 of them by exact or line coverage).",
+    );
   });
 
   test("a codeunit name that is a prefix of another does not match it", () => {

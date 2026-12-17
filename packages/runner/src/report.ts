@@ -5028,21 +5028,27 @@ export function collapseNumberedRuns(symbols: readonly string[]): string[] {
  * R1462: one line for the run when isolation `auto` moved a test codeunit to `method`. It says how many survivors a
  * moved codeunit covers, and what that can mean. No survivor is marked: in two Microsoft apps every survivor was covered
  * by a moved codeunit, so a mark on each would tell the reader nothing. Undefined: nothing moved, or no such survivor.
- * A survivor covered by a moved codeunit and by one still on `test` counts once.
+ * A survivor covered by a moved codeunit and by one still on `test` counts once. A test key is split at its LAST dot, as
+ * elsewhere in the codebase, so a codeunit name with a dot is matched whole. "Covered" is only sure for `exact` and
+ * `line` coverage (`object`: the test ran something in the object; `all-green`: every green test), so the line says how
+ * many of them rest on those two.
  */
 export function isolationMethodSurvivorLine(
   r: Pick<SessionReport, "isolation" | "mutants">,
 ): string | undefined {
-  const moved = (r.isolation?.codeunits ?? [])
-    .filter((c) => c.chosen === "method")
-    .map((c) => `${c.name}.`);
-  if (moved.length === 0) return undefined;
+  const moved = new Set(
+    (r.isolation?.codeunits ?? []).filter((c) => c.chosen === "method").map((c) => c.name),
+  );
+  if (moved.size === 0) return undefined;
   const survivors = r.mutants.filter((m) => m.verdict === "survived");
   const apart = survivors.filter((m) =>
-    m.coveringTests.some((t) => moved.some((p) => t.startsWith(p))),
+    m.coveringTests.some((t) => moved.has(t.slice(0, t.lastIndexOf(".")))),
+  );
+  if (apart.length === 0) return undefined;
+  const sure = apart.filter(
+    (m) => m.coverageAttribution === "exact" || m.coverageAttribution === "line",
   ).length;
-  if (apart === 0) return undefined;
-  return `isolation: ${apart} of ${survivors.length} survivor(s) are covered by a codeunit that auto moved to method. There each test ran apart from the others, so a mutant that only state left by an earlier test would show survives. LethAL's own BC path also runs each test alone; BC's standard test runner keeps the session across a codeunit's tests (R890), so there such a mutant may be killed. Not measured per survivor (R1462).`;
+  return `isolation: ${apart.length} of ${survivors.length} survivor(s) are covered by a codeunit that auto moved to method (${sure} of them by exact or line coverage). There each test ran apart from the others, so a mutant that only an earlier test's left-over state would reveal can survive there. LethAL's own BC path also runs each test alone; BC's standard test runner keeps the session across a codeunit's tests (R890), so there such a mutant may be killed. Not measured per survivor (R1462).`;
 }
 
 export function renderConsole(r: SessionReport): string {

@@ -399,7 +399,7 @@ describe("R896: the session", () => {
       const apart = survivors.filter((m) => m.coveringTests.some((t) => t.startsWith("A Tests.")));
       expect(apart.length).toBeGreaterThan(0);
       expect(renderConsole(report)).toContain(
-        `isolation: ${apart.length} of ${survivors.length} survivor(s) are covered by a codeunit that auto moved to method.`,
+        `isolation: ${apart.length} of ${survivors.length} survivor(s) are covered by a codeunit that auto moved to method (`,
       );
     });
   });
