@@ -905,7 +905,7 @@ export async function runLoginIdsCase(
   const errFile = join(dir, "stderr.txt");
   await mkdir(dir, { recursive: true });
   const cache = env.cacheDir !== undefined ? { ALRUNNER_CACHE: resolve(env.cacheDir) } : undefined;
-  const daemonEnv = { ...v3MutantDaemonEnv(cache, true), ALRUNNER_LOGIN_REPLAY_CHECK: "0" };
+  const daemonEnv = v3MutantDaemonEnv(cache, true); // CHECK left UNSET: any value turns CHECK mode on
   const spawn: ServerSpawnFn = (argv) =>
     (env.serveSpawn ?? defaultServerSpawn)(argv, { cwd: dir, env: daemonEnv });
   const s = new AlRunnerServer(absToolPath(env.alRunnerPath), spawn, [], "serve", () => errFile);
