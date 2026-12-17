@@ -517,6 +517,8 @@ export const EM_CODE_EXEMPT: Readonly<Record<string, string>> = {
     "leg C's fact serve-keep-clean (R1389); leg EM does not call it",
   "packages/runner/src/al-runner-v3-coverage-facts.ts":
     "leg C's three coverage facts (R1427, R1431); leg EM does not call them",
+  "packages/runner/src/al-runner-v3-login-replay-fact.ts":
+    "leg C's fact login-replay (R1469, PR-918); leg EM does not call it",
   "packages/runner/src/al-runner-v3-baseline-batch.ts":
     "only the batch request's body, for leg C's coverage facts; leg EM sends none",
   "packages/runner/src/al-runner-v3-sleep.ts":
