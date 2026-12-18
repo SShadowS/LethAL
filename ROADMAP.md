@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**46 of 1440 records have work left (`tracked: PR-NNN` names the coord task).**
+**45 of 1440 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -1487,7 +1487,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1473** · al-runner v3: kills in one batch with the same killing test could share one unmutated confirm (NONE); not sound while a serve entry may carry state from the one before it · [R1473.md](docs/roadmap/R1473.md) · closed 2026-12-18 — not sound without a no-carried-state contract from al-runner (#10573); reopen when that…
 - **R1475** · The next speed target for a large project's full run: where the remaining time goes, and what limits the mutant phase (not shown by instruction counts, which include waiting spin) · [R1475.md](docs/roadmap/R1475.md) · closed 2026-12-18 — sized; C2 and C3 closed by their own lines; C4 waits on alrunner PERF-39…
 - **R1476** · Counts, scores, shares and partner object ids stood beside partner project names in the public repo's records, plans, docs, data files and comments · [R1476.md](docs/roadmap/R1476.md) · done (1c25b4517)
-- **R1477** · R1476's leftovers that need a rebuild or a re-pin: figures beside partner names in fixture and control-app comments, and in one gated al-runner pin reading · [R1477.md](docs/roadmap/R1477.md) · tracked: PR-926
+- **R1477** · R1476's leftovers that need a rebuild or a re-pin: figures beside partner names in fixture and control-app comments, and in one gated al-runner pin reading · [R1477.md](docs/roadmap/R1477.md) · done (de27ce850)
 
 ---
 
