@@ -84,8 +84,8 @@ workflow as of the release. (`ci.yml`, its sibling, is verified — run 31961823
 `windows-latest` — but nothing that is specific to the release path has been exercised by it.)
 
 ```bash
-git tag v0.1.0-alpha.3     # must equal the root package.json version
-git push origin v0.1.0-alpha.3
+git tag v0.1.0-alpha.4     # must equal the root package.json version
+git push origin v0.1.0-alpha.4
 ```
 
 The workflow refuses a tag that disagrees with `package.json`, builds and checks the native parser

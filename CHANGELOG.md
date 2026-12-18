@@ -11,6 +11,8 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 
 ## [Unreleased]
 
+## [0.1.0-alpha.4] — 2026-12-18
+
 **How to read this release.** It gathers four months of work since 0.1.0-alpha.3. Within each heading,
 the entries run roughly newest first, and an older entry can describe a state a newer one changed. Two
 changes touch many entries:

@@ -2,7 +2,7 @@
 
 Mutation testing for Microsoft Dynamics 365 Business Central AL code. It tells you which of your AL tests actually catch bugs.
 
-[![Release](https://img.shields.io/badge/release-0.1.0--alpha.3-orange)](CHANGELOG.md)
+[![Release](https://img.shields.io/badge/release-0.1.0--alpha.4-orange)](CHANGELOG.md)
 [![TypeScript](https://img.shields.io/badge/typescript-7.0-blue)](https://typescriptlang.org)
 [![Bun](https://img.shields.io/badge/runtime-bun-black)](https://bun.sh)
 [![AL](https://img.shields.io/badge/target-Business%20Central-orange)](https://learn.microsoft.com/dynamics365/business-central/dev-itpro/developer/devenv-dev-overview)
@@ -83,7 +83,7 @@ platform (`windows-x64.exe`, `linux-x64`, `linux-arm64`, `darwin-x64` or `darwin
 
 ```bash
 ls build/
-./build/lethal-0.1.0-alpha.3-linux-x64 --version     # on Windows: build\lethal-0.1.0-alpha.3-windows-x64.exe
+./build/lethal-0.1.0-alpha.4-linux-x64 --version     # on Windows: build\lethal-0.1.0-alpha.4-windows-x64.exe
 ```
 
 Everywhere below, `lethal` means that executable. From a source checkout you can skip the build and
