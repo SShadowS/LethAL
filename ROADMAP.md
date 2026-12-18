@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**46 of 1437 records have work left (`tracked: PR-NNN` names the coord task).**
+**47 of 1438 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -1485,6 +1485,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1471** · al-runner v3: a live request does not say why it was sent; every live request should name its purpose, from a closed set, on the existing per-request progress event · [R1471.md](docs/roadmap/R1471.md) · done (3ca90bd41)
 - **R1472** · Login replay's form G drew a new nonce for every encoding of a request, so a confirm, kill pair or reproduction with the echoes dropped (PR-680) always failed its re-encode check: draw each entry's nonce once per request · [R1472.md](docs/roadmap/R1472.md) · done (7b97c5471)
 - **R1473** · al-runner v3: kills in one batch with the same killing test could share one unmutated confirm (NONE); not sound while a serve entry may carry state from the one before it · [R1473.md](docs/roadmap/R1473.md) · closed 2026-12-18 — not sound without a no-carried-state contract from al-runner (#10573); reopen when that…
+- **R1475** · The next speed target for a large project's full run: where the remaining time goes, and why the 2-hour goal needs fewer instructions per test or more CPU, not more lanes · [R1475.md](docs/roadmap/R1475.md) · tracked: PR-923
 
 ---
 
