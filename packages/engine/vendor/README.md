@@ -52,8 +52,8 @@ clang (clang-cl on Windows), and refuses any `--version` line other than
 | win32-x64 | windows-latest | `x86_64-pc-windows-msvc` | clang-cl 23.1.2 | `LLVM-23.1.2-win64.msi` |
 | linux-x64 | ubuntu-22.04 | `x86_64-unknown-linux-gnu` | clang 23.1.2 | `LLVM-23.1.2-Linux-X64.tar.xz` |
 | linux-arm64 | ubuntu-22.04-arm | `aarch64-unknown-linux-gnu` | clang 23.1.2 | `LLVM-23.1.2-Linux-ARM64.tar.xz` |
-| darwin-x64 | macos-14 (arm64), cross-built; checked on macos-15-intel | `x86_64-apple-darwin` | clang 23.1.2 | `LLVM-23.1.2-macOS-ARM64.tar.xz` |
-| darwin-arm64 | macos-14 | `aarch64-apple-darwin` | clang 23.1.2 | `LLVM-23.1.2-macOS-ARM64.tar.xz` |
+| darwin-x64 | macos-15 (arm64), cross-built; checked on macos-15-intel | `x86_64-apple-darwin` | clang 23.1.2 | `LLVM-23.1.2-macOS-ARM64.tar.xz` |
+| darwin-arm64 | macos-15 | `aarch64-apple-darwin` | clang 23.1.2 | `LLVM-23.1.2-macOS-ARM64.tar.xz` |
 
 LLVM 23.1.2 ships no macOS x64 build, so darwin-x64 is cross-built on the arm64 runner
 (`--target darwin-x64`) and its provenance is written on the Intel runner
