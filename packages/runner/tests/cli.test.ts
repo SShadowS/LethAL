@@ -68,12 +68,12 @@ import {
   UnfilteredExtensionsQueryError,
 } from "../src/harness";
 import { InstalledBundleError, bundleOfParts, openInstalledBundle } from "../src/installed-bundle";
+import { readOwnStoreHangs } from "../src/known-hangs";
 import { LeaseClient, LeaseUnavailableError } from "../src/lease";
 import { defaultQuarantineDir, generateMutationSet } from "../src/orchestrator";
 import { QuarantineStore } from "../src/quarantine-store";
 import type { SessionReport } from "../src/report";
 import { quarantineResourceKey } from "../src/resource-key";
-import { readOwnStoreHangs } from "../src/known-hangs";
 import { ResultsStore } from "../src/store";
 import { TestProjectNestedError } from "../src/verify";
 import {
@@ -2535,8 +2535,14 @@ describe("runFromCli: preprocessorSymbols reach the session (C02-06)", () => {
       if (p.dbPath !== undefined) seen.push(readOwnStoreHangs(p.dbPath));
       return new PassingBackend();
     };
-    await runFromCli(parsed, { validateSelectorIdsForProject: async () => {}, buildBackend: build });
-    await runFromCli(parsed, { validateSelectorIdsForProject: async () => {}, buildBackend: build });
+    await runFromCli(parsed, {
+      validateSelectorIdsForProject: async () => {},
+      buildBackend: build,
+    });
+    await runFromCli(parsed, {
+      validateSelectorIdsForProject: async () => {},
+      buildBackend: build,
+    });
     const store = new ResultsStore(dbPath);
     const runs = store.db.query("SELECT id FROM runs ORDER BY id").all() as { id: number }[];
     store.close();
