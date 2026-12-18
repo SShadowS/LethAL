@@ -72,7 +72,7 @@ Undo for the entire experiment is `git worktree remove`.
 **The worktree commit is pinned in the rung-0 record**, because the ladder's first step is a user
 `git pull` and every later "did a verdict change?" question is unanswerable if the source underneath
 it moved. (As of 2026-08-03 no commit has touched `Cloud/` or `Test/` since 2026-07-27, and
-`Codeunit 6175297` last changed 2025-12-01 — so pinning costs nothing today and is the only thing
+the target codeunit last changed 2025-12-01 — so pinning costs nothing today and is the only thing
 that keeps it costing nothing tomorrow.)
 
 ### Environment
@@ -184,7 +184,7 @@ action, with its per-operator composition recorded.
 
 ```
 --project U:/Git/do-lethal/Cloud
---only "Al/Codeunit/Codeunit 6175297 CDO Send Cust. Statement Mgt.al"
+--only "Al/Codeunit/Codeunit CDO Send Cust. Statement Mgt.al"
 --tests-only "Src/AutomaticDocuments/**"          # narrows 1,246 tests -> 56
 --stop-hung-sessions                              # see M0013 below
 ```

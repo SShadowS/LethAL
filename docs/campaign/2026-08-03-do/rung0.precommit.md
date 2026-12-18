@@ -9,7 +9,7 @@ Command, run against the pinned worktree:
 ```bash
 bun packages/runner/src/cli.ts run \
   --project U:/Git/do-lethal/Cloud --dry-run \
-  --only "Al/Codeunit/Codeunit 6175297 CDO Send Cust. Statement Mgt.al"
+  --only "Al/Codeunit/Codeunit CDO Send Cust. Statement Mgt.al"
 ```
 
 **Pre-committed result: 1 file, 176 mutant sites, 1 batch.**

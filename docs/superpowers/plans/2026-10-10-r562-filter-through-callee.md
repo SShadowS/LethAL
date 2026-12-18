@@ -86,7 +86,7 @@ Measured: 0 on every corpus, so the cost is 0.
 
 ## Measured (prototype vs master legs; the switch-off control was equal)
 - Census: 118 R-531-shaped loops, 24 pre-loop calls, 4 qualifying, all OnRename:
-  - CDO `CDO E-Mail Template Line` (Table 6175284) OnRename -> `SetTemplateFilter`, `SetEMailTemplateLineFilter`;
+  - CDO `CDO E-Mail Template Line` (Table) OnRename -> `SetTemplateFilter`, `SetEMailTemplateLineFilter`;
   - DO `CDOEMailTemplateLine.Table.al` OnRename -> the same two.
 
   BC.History, DC and the fixtures: 0.

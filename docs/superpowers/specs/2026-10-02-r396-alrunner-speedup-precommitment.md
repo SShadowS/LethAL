@@ -149,7 +149,7 @@ this addendum.
 | --- | --- | --- |
 | Source | `U:/Git/do-lethal-53470` | `/work/src/do-lethal`, branch `lethal/campaign-2026-08-03`; working copy = a detached git worktree at `/work/lethal-wt/cdo-r396`, clean. No source file is changed. |
 | App | `Cloud`, 572 `.al`, 29.0.0.0 | `Cloud`, 554 `.al` (417 outside `.dependencies`, 137 under `Cloud/.dependencies/`, git-tracked and inside LethAL's and alc's scope), 28.4.0.0 |
-| Scope `--only` | `src/Features/Recipients/CDORecipientMgt.Codeunit.al` | `.dependencies/CDO/Codeunit/CDORecipientMgt.Codeunit.al` (relative to `Cloud`; codeunit 6175295 "CDO Recipient Mgt.") |
+| Scope `--only` | `src/Features/Recipients/CDORecipientMgt.Codeunit.al` | `.dependencies/CDO/Codeunit/CDORecipientMgt.Codeunit.al` (relative to `Cloud`; codeunit "CDO Recipient Mgt.") |
 | Cardinality gate | 63 deployed | **63 deployed** (65 raw sites, 1 batch, nothing in `notInstrumented`), from the dry run on 5f2a71d. The gate still re-reads it with `--only` immediately before run (i). |
 | `--tests-only` | "the qualified name, copied from the dry-run listing" | Correction: `--tests-only` takes a path GLOB matched against the test file, and the dry run lists no tests. The value is `Src/Recipients/CDORecipientMgtTests.Codeunit.al` (relative to `Test`; it holds only codeunit 68933 "CDO Recipient Mgt. Tests", 21 `[Test]` procedures). Same string in every run. |
 | packagesDir | the copy's `Test/.alpackages` minus CDO's own `.app` | `/work/lethal-wt/cdo-r396/Test/.alpackages`, the 17 packages below |

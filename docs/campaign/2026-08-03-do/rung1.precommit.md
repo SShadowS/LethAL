@@ -7,7 +7,7 @@ Written and committed **before** the first run. Machine-readable half in `rung1.
 ```
 --project U:/Git/do-lethal/Cloud
 --config U:/Git/do-lethal/lethal.config.envtool.json
---only "Al/Codeunit/Codeunit 6175297 CDO Send Cust. Statement Mgt.al"
+--only "Al/Codeunit/Codeunit CDO Send Cust. Statement Mgt.al"
 --tests-only "Src/AutomaticDocuments/**"
 --stop-hung-sessions
 ```

@@ -9,7 +9,7 @@ predicted here. Roadmap: `docs/roadmap/R546.md`. Coord task: R-546. Plan and its
 | Item | Value |
 |---|---|
 | Project | Continia Document Output at `5f2a71d` (app 28.4), worktree `/work/lethal-wt/cdo-r396`, clean, detached |
-| Target | `Cloud`; `--only .dependencies/CDO/Codeunit/CDORecipientMgt.Codeunit.al` (codeunit 6175295 "CDO Recipient Mgt.") |
+| Target | `Cloud`; `--only .dependencies/CDO/Codeunit/CDORecipientMgt.Codeunit.al` (codeunit "CDO Recipient Mgt.") |
 | Tests | `Test`; `--tests-only <a partner test file>` (a partner test codeunit, 21 tests) |
 | Selector ids | `--selector-id 6175460 --control-id 6175459 --table-id 6175458` |
 | Operators | LethAL's default set at the measured commit; no `--operator` flag |

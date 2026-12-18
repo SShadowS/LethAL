@@ -19,7 +19,7 @@ three were filled on 2026-10-21.
 4. **Leg T `held` (I-3):** only a row of `precommitment-tables-52.txt` moving to the BC verdict recorded there is
    `held`; any other difference is `gate-fail`.
 5. **Precondition before the lane commits (plan Q23):** the D predictions hold only if v3's top-level
-   `--coverage-json` lists the two un-reached Sleep files (`Codeunit 6175274 CDO Continia Online PDF Mgt.al`,
+   `--coverage-json` lists the two un-reached Sleep files (`Codeunit CDO Continia Online PDF Mgt.al`,
    a second partner file) with their 3 Sleep lines at 0 hits, OR omits both files whole. If it
    lists either file WITHOUT its Sleep line, §6 case 2 fails closed and D1's 12 / D1c's 8 survivors would read `error`.
    One light CDO read settles it (the Q20 coverage files were deleted). **Measured by the lane, 2026-10-21, before

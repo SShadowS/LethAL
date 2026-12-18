@@ -4,7 +4,7 @@ Written and committed **before** the run.
 
 ## The module, and why this one
 
-**`Codeunit 6175296 CDO E-Mail Template Management`** + **`Codeunit 6175278 CDO E-MailTemplateImportExport`**
+**`Codeunit CDO E-Mail Template Management`** + **`Codeunit CDO E-MailTemplateImportExport`**
 — **991 mutation sites** across 2 files.
 
 Chosen by measurement, not by name:
@@ -41,8 +41,8 @@ Operator mix, recorded so drift is attributable:
 ## Invocation
 
 ```
---only "Al/Codeunit/Codeunit 6175296 CDO E-Mail Template Management.al"
---only "Al/Codeunit/Codeunit 6175278 CDO E-MailTemplateImportExport.al"
+--only "Al/Codeunit/Codeunit CDO E-Mail Template Management.al"
+--only "Al/Codeunit/Codeunit CDO E-MailTemplateImportExport.al"
 --tests-only "Src/Templates/**"
 --stop-hung-sessions
 --mutant-timeout-ms 180000
