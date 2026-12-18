@@ -188,9 +188,32 @@ card demo is in [examples/gift-card/README.md](examples/gift-card/README.md#run-
     6 could not be judged.
   - **To turn it off,** set `"refusedCutTail": false`. A `--resume` across the change, in either direction, is refused by
     name: start a fresh run.
-- **al-runner's login replay is always off under LethAL** (PR-360). LethAL sets `ALRUNNER_LOGIN_REPLAY=0` for every al-runner
-  it starts, and ignores any `ALRUNNER_LOGIN_REPLAY*` variable in your own environment. The replay is an al-runner speed-up
-  that LethAL has not yet measured for correctness.
+- **al-runner's login replay is off under LethAL by default** (PR-360). LethAL sets `ALRUNNER_LOGIN_REPLAY=0` for every
+  al-runner it starts, and ignores any `ALRUNNER_LOGIN_REPLAY*` variable in your own environment. Since then,
+  `"alRunnerV3": { "loginReplay": true }` turns it on, as an experiment (R1182, R1469). On one large project it changed no
+  verdict, but it did not make the run faster, so it stays off.
+
+**Settings for long runs** (al-runner v3, set as environment variables before `lethal run`):
+- **The last window's order, on by default** (R1447, R1468). With several lanes, a long run can end with most lanes idle
+  while one large block of mutants finishes. LethAL now hands out the blocks of each batch's last window costliest first.
+  It moves whole blocks only, never the tests inside a mutant's run, so it is designed not to change a verdict. A
+  mutant that hung in your previous run counts at its stored time, so its block goes early too ("known hangs"). Those
+  are read from the run's own results store (`--db`, by default `lethal.sqlite` in the project); with no earlier
+  finished run there, one line says so and the run goes on. At the end of each mutant phase a line gives the idle lane
+  seconds, so you can see whether the order helps on your project.
+  - To turn it off: `LETHAL_V3_UNIT_ORDER=manifest`. To read no hangs: `LETHAL_V3_KNOWN_HANGS=off`. To read another
+    store's hangs: `LETHAL_V3_KNOWN_HANGS=<path to its lethal.sqlite>`; a store that does not fit is refused by name.
+- **Two steps, off by default** (R1453). A mutant's first two covering test codeunits go first, and the rest only if
+  those two did not kill it. That saves the test runs that come after a kill.
+  - **To turn it on:** `LETHAL_V3_PREFETCH_STEPS=2`. It needs packed requests (`LETHAL_V3_PACK_ENTRIES=256`, and
+    `--workers 2` or more), and `"isolation": "test"` in the `alRunnerV3` section. Without packing it says so in one line
+    and sends everything in one step. Under the default isolation `auto`, it splits nothing: a test codeunit that `auto`
+    runs one test at a time is not split.
+  - **What it gave:** on one large project, a full run with two steps and the last window's order was clearly shorter,
+    with every verdict and every killing test unchanged. On a Microsoft app, two steps changed no verdict either.
+  - **Why it is off by default** (the owner's ruling, 2026-12-17): under the default isolation `auto` it would change no
+    run, so a default would only hide a setting that matters under `test`. Turn it on for a long run that uses isolation
+    `test`, and compare one run with it and one without, mutant by mutant, before you rely on it.
 
 ## Quick start
 

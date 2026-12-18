@@ -1,6 +1,6 @@
 {
   "name": "lethal",
-  "version": "0.1.0-alpha.3",
+  "version": "0.1.0-alpha.4",
   "description": "Mutation testing for Business Central AL: the lethal-mutation-testing skill, which runs the LethAL CLI in its safe order (doctor, dry run, scoped run, read, restore).",
   "author": { "name": "SShadowS" },
   "homepage": "https://github.com/SShadowS/LethAL",

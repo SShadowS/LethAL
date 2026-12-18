@@ -195,11 +195,11 @@ bun scripts/fetch-alc.ts ./alc                 # skip with the AL Language VS Co
 cp examples/gift-card/lethal.config.v3.example.json examples/gift-card/lethal.config.local.json
 
 # 5. check, then run
-./build/lethal-0.1.0-alpha.3-linux-x64 doctor --config examples/gift-card/lethal.config.local.json
-./build/lethal-0.1.0-alpha.3-linux-x64 run --project examples/gift-card \
+./build/lethal-0.1.0-alpha.4-linux-x64 doctor --config examples/gift-card/lethal.config.local.json
+./build/lethal-0.1.0-alpha.4-linux-x64 run --project examples/gift-card \
     --tests examples/gift-card-tests --backend al-runner-v3 \
     --config examples/gift-card/lethal.config.local.json --out report.json
-./build/lethal-0.1.0-alpha.3-linux-x64 explain report.json --top 10
+./build/lethal-0.1.0-alpha.4-linux-x64 explain report.json --top 10
 ```
 
 The `<tag>` in step 2 is the release tag LethAL lists. If the al-runner is missing or is not a gated

@@ -14,7 +14,7 @@ not estimated.
 ## Versioning
 
 The **root `package.json` `version` is the single source of truth.** It is currently
-`0.1.0-alpha.3`.
+`0.1.0-alpha.4`.
 
 Workspace packages under `packages/` stay pinned at `0.0.0` and are never bumped. They are not
 published and not independently consumable, so a version on them would be a number nobody reads and
