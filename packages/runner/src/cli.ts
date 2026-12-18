@@ -1260,9 +1260,10 @@ RUN — scope. These bound cost. --tests-only can change a verdict; the others c
                              refused, and so is giving --operator as well
   --profile slim             the older, faster default set: leaves out condition-true and
                              blank-argument (default operators since PR-209). The default set
-                             keeps every fact; slim saves time. Measured on DO: the default
-                             is +12.7% mutants (5,526 on 43,511) at 0.91x the per-mutant cost,
-                             about +11.5% wall; on two BC.History apps +81 and +154 mutants.
+                             keeps every fact; slim saves time. Measured on one large project:
+                             the default is +12.7% mutants (5,526 on 43,511) at 0.91x the
+                             per-mutant cost, about +11.5% wall; on two BC.History apps +81 and
+                             +154 mutants.
                              The report flags it 'operator-narrowed'. Adds to --exclude-operator;
                              refused with --operator; an unknown profile is refused. Resume or
                              compare a store or campaign stage made BEFORE PR-209 with this
