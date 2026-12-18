@@ -13,6 +13,15 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 
 ### Changed
 
+- **al-runner v3: the last window's order and known hangs are now the default** (R1468). With nothing set, `LETHAL_V3_UNIT_ORDER`
+  is `costliest-last-window` (below), and the known hangs come from the run's own results store (`--db`): its last finished run
+  before this one. With no store yet, or one that does not fit, one line says so and the run goes on without them; nothing is
+  refused. `LETHAL_V3_UNIT_ORDER=manifest` gives the old order, `LETHAL_V3_KNOWN_HANGS=off` reads no hangs, and a path there
+  still reads that store and refuses it by name if it does not fit. The order moves whole blocks only, never the tests inside a
+  mutant's walk, so it is designed not to change a verdict. Measured in full runs of one large project: the order alone and the
+  known hangs alone changed no verdict and no killing test, and most of the idle time at the end of the run was gone. A project
+  with few hangs gains little. A new line at the end of each mutant phase gives the idle lane
+  seconds after the lanes' last requests, so a run where the order stops helping shows it.
 - **On BC every mutant's tests now run in one fixed order; `--kill-ledger` brings the old order back** (R1412). The old default ran a procedure's earlier
   killers first. That could put a test ahead of another test of its codeunit whose leftover state it needs to fail, and the mutant was reported `survived`.
   In our own test project on BC, four mutants that a test can catch were reported `survived` until now; they are now `killed`. `lethal verify` changes too. What you lose: the two orders never share verdicts, so the first
@@ -21,7 +30,7 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
   **Time:** measured on one area of a real app (173 mutants with covering tests, two runs an order): no verdict changed, and a mutant took 19 % less time in all. A kill took 2.7 times as long, because the killing test
   comes later; a survivor was cheaper, because the old order often ran all its tests twice. So an app with many kills, and few survivors that ran twice, can take longer: up to about a tenth, by a replay of another area.
 - **al-runner v3: a third value of the opt-in setting `LETHAL_V3_UNIT_ORDER`** (R1447). With several lanes, a long run can end with most of them idle while one or two large blocks (one procedure's mutants each) finish.
-  `costliest-last-window` hands out the last window's blocks costliest first, and where packing is on, in packs of at most 32 entries. Blocks with the same estimated time go by their number of test runs (each mutant's tests, added up), larger first. A window is a share of the batch's work that LethAL plans together. With several lanes each batch says before its mutants start whether the setting applies: not with one window, and not under a time budget. The default stays as it was. It costs no measurable extra CPU time: 0.4 % more a test on one part of a real app with 8 lanes, where two equal runs differ by 1.1 %. How much waiting it saves in a full run is not measured yet.
+  `costliest-last-window` hands out the last window's blocks costliest first, and where packing is on, in packs of at most 32 entries. Blocks with the same estimated time go by their number of test runs (each mutant's tests, added up), larger first. A window is a share of the batch's work that LethAL plans together. With several lanes each batch says before its mutants start whether the setting applies: not with one window, and not under a time budget. The default stayed as it was then (it changed later, R1468, above). It costs no measurable extra CPU time: 0.4 % more a test on one part of a real app with 8 lanes, where two equal runs differ by 1.1 %. How much waiting it saves in a full run is not measured yet.
 - **al-runner v3: less waiting between requests on every lane but the first** (R1446). Before each request LethAL checks that the files are still the ones that were compiled. Every lane but the first works on a
   copy, and the copy's file times were cut to whole milliseconds, so nearly all resources and packages in it were read and hashed again each time. Now each copy is compared by its bytes once, and after that with its own
   sizes and times. A file changed later is still found, also when its modification time was put back, where the file system keeps a change time. Verdicts do not change.

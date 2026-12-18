@@ -463,6 +463,8 @@ export async function lanesRig(
     stopGroupsFact?: boolean;
     /** PR-402: `alRunnerV3.loginReplay` (true, false or absent). */
     loginReplay?: boolean;
+    /** R1468: the session's own results store, for the default known hangs. */
+    knownHangsOwnStore?: string;
     /** PR-402: the `login-replay` build fact (the seam; default: present when `loginReplay` is true). */
     loginReplayFact?: boolean;
     /** PR-918 (R1223): the `confirmFreshKey` seam (absent: the shipped constant, true). */
@@ -596,6 +598,7 @@ export async function lanesRig(
       ...(o.isolateTests !== undefined ? { isolateTests: o.isolateTests } : {}),
       ...(o.stopGroups !== undefined ? { stopGroups: o.stopGroups } : {}),
       ...(o.loginReplay !== undefined ? { loginReplay: o.loginReplay } : {}),
+      ...(o.knownHangsOwnStore !== undefined ? { knownHangsOwnStore: o.knownHangsOwnStore } : {}),
       ...(o.echoDrop !== undefined ? { echoDrop: o.echoDrop } : {}),
       ...(o.dotnetSidecar === true ? { dotnetSidecar: sidecarDll } : {}),
       ...(o.assemblyDirs !== undefined ? { assemblyProbingPaths: [...o.assemblyDirs] } : {}),

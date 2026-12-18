@@ -101,9 +101,9 @@ describe("PR-281: orderUnitsCostliestFirst (pure)", () => {
 });
 
 describe("PR-281: the knob", () => {
-  test("unset or empty is manifest; costliest is costliest; manifest is manifest; anything else is refused by name", () => {
-    expect(readUnitOrder(undefined)).toBe("manifest");
-    expect(readUnitOrder("")).toBe("manifest");
+  test("unset or empty is costliest-last-window (R1468); costliest is costliest; manifest is manifest; anything else is refused by name", () => {
+    expect(readUnitOrder(undefined)).toBe("costliest-last-window");
+    expect(readUnitOrder("")).toBe("costliest-last-window");
     expect(readUnitOrder("costliest")).toBe("costliest");
     expect(readUnitOrder("manifest")).toBe("manifest");
     expect(readUnitOrder("costliest-last-window")).toBe("costliest-last-window"); // R1447
@@ -641,7 +641,7 @@ describe("R1447: costliest first in a batch's last window only, through a sessio
     expect(verdicts(r.report)).toEqual(verdicts(plain.report));
     expect(r.lines).toHaveLength(1);
     expect(r.lines[0]?.text).toContain(
-      "; known hangs: 1 read from run 7 (ended 2026-12-16 10:00:00) of /earlier/lethal.sqlite, 1 in this last window (R1463) (R1447; opt-in)",
+      "; known hangs: 1 read from run 7 (ended 2026-12-16 10:00:00) of /earlier/lethal.sqlite, 1 in this last window (R1463) (R1447; the default since R1468, LETHAL_V3_UNIT_ORDER=manifest turns it off)",
     );
   });
 

@@ -68,6 +68,7 @@ import {
   AlRunnerV3ServeFallbackWarmupError,
   CARRY_WALK_ENV,
   REACH_PRUNE_ENV,
+  UNIT_ORDER_ENV,
   V3_SINGLEINSTANCE_NOTE,
   readCarrySkip,
 } from "./al-runner-v3-backend";
@@ -2194,6 +2195,8 @@ export interface SessionConfig {
    * shaped-survivor rechecks set it (`scaledRecheckBudget`); absent, the budget stays `timeBudgetSeconds`.
    */
   readonly rescaleTimeBudget?: (baselineSeconds: number) => number;
+  /** R1468: this is a recheck's nested session; its idle watch line says so, so the main run's line reads alone. */
+  readonly nestedRecheck?: true;
   /**
    * R955, test seam: registers the handler that spends the time budget on SIGTERM or SIGINT and
    * returns its remover (called when the session ends). Defaults to `registerProcessStopSignal`.
@@ -9547,6 +9550,12 @@ async function runSessionBody(
       baselineMsSoFar += e.elapsedMs;
       onBaselineLeft.rescale?.(baselineMsSoFar / 1000);
     },
+    // R1468: the default order's watch line, naming the session it measured
+    createTailIdleWatch(
+      monoNow,
+      (line) => console.warn(line),
+      cfg.nestedRecheck === true ? "a recheck's nested session" : "the main session",
+    ),
     // PR-252: a suspend is seen at the next event (ponytail: no timer; events are frequent in a run).
     () => {
       const s = suspendWatch.sample();
@@ -20382,7 +20391,7 @@ async function runMutantsParallel(
       tailOn = why === undefined;
       const methods = windowMethodsTotal(tail.flat(), args.perMutantTests, windowCostModel);
       console.warn(
-        `[lethal] al-runner-v3 unit order costliest-last-window, batch ${args.batchIndex + 1}: ${why ?? `in force, the ${tail.length} blocks of the last of ${windows.length} windows (${methods} test methods) go out costliest first${packCap !== undefined && packOn ? `, in packs of at most ${Math.min(LAST_WINDOW_PACK_ENTRIES, packCap)} entries` : ""}`}${hangs !== undefined ? `; known hangs: ${hangs.byKey.size} read from run ${hangs.runId} (ended ${hangs.finishedAt}) of ${hangs.path}, ${tail.flat().filter((m) => (args.perMutantTests.get(m.mutantId)?.length ?? 0) > 0 && hangs.byKey.has(knownHangKeyOf(m))).length} in this last window${tailOn ? "" : ", not used"} (R1463)` : ""} (R1447; opt-in)`,
+        `[lethal] al-runner-v3 unit order costliest-last-window, batch ${args.batchIndex + 1}: ${why ?? `in force, the ${tail.length} blocks of the last of ${windows.length} windows (${methods} test methods) go out costliest first${packCap !== undefined && packOn ? `, in packs of at most ${Math.min(LAST_WINDOW_PACK_ENTRIES, packCap)} entries` : ""}`}${hangs !== undefined ? `; known hangs: ${hangs.byKey.size} read from run ${hangs.runId} (ended ${hangs.finishedAt}) of ${hangs.path}, ${tail.flat().filter((m) => (args.perMutantTests.get(m.mutantId)?.length ?? 0) > 0 && hangs.byKey.has(knownHangKeyOf(m))).length} in this last window${tailOn ? "" : ", not used"} (R1463)` : ""} (R1447; the default since R1468, ${UNIT_ORDER_ENV}=manifest turns it off)`,
       );
     }
     if (unitOrder === "costliest" || tailOn) {
@@ -21749,4 +21758,32 @@ export function record(
     });
   }
   return mutantRowId;
+}
+
+/**
+ * R1468's watch line, now that the last window's order is the default: at each mutant phase's end, the idle lane
+ * seconds after the lanes' last requests, as R1447 measured them (the phase's end minus each lane's last timed
+ * request, summed). A request's event comes when it ends. Printed only when the phase timed any request.
+ */
+export function createTailIdleWatch(
+  now: () => number = monoNow,
+  warn: (line: string) => void = (line) => console.warn(line),
+  session = "the main session",
+): (e: RunEvent) => void {
+  let lastByLane: Map<number, number> | undefined;
+  return (e) => {
+    if (e.type === "phase-entered" && e.phase === "mutants") lastByLane = new Map();
+    else if (e.type === "serve-request-timed" && lastByLane !== undefined)
+      lastByLane.set(e.lane, now());
+    else if (e.type === "phase-left" && e.phase === "mutants" && lastByLane !== undefined) {
+      const end = now();
+      const lanes = [...lastByLane.values()];
+      lastByLane = undefined;
+      if (lanes.length === 0) return;
+      const idleS = lanes.reduce((sum, t) => sum + (end - t), 0) / 1000;
+      warn(
+        `[lethal] al-runner-v3 idle at the end of the mutant phase of ${session}: ${Math.round(idleS)} lane second(s) after the lanes' last requests, over ${lanes.length} lane(s) (R1468's watch line: two full runs over 600 bring the last window's order back for review)`,
+      );
+    }
+  };
 }

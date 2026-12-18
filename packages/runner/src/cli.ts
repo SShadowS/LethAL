@@ -3887,6 +3887,8 @@ export function v3NestedMethodRunner(
         reachTrace: null,
         // PR-303: nor does it prune: the recheck must run every covering test.
         reachPrune: false,
+        nestedRecheck: true, // R1468: its idle watch line names it
+
         instrumentedDir: join(a.scratchRoot, `${a.dir}-instrumented`),
         emit: [
           (e) => {
@@ -4417,6 +4419,8 @@ async function buildAlRunnerV3Backend(
       coverage,
       ...(coverageOffFiles.length > 0 ? { coverageOffFiles } : {}),
       sourceProjectDir: parsed.projectDir,
+      // R1468: known hangs default to this session's own store; built before the run opens it.
+      ...(parsed.dbPath !== undefined ? { knownHangsOwnStore: parsed.dbPath } : {}),
       ...(deps.candidate === true ? { candidate: true } : {}),
       ...(parsed.alRunnerMeasure !== undefined ? { measure: parsed.alRunnerMeasure } : {}),
       ...(deps.serveFallbackWarmup !== undefined
