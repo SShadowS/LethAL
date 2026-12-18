@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**48 of 1439 records have work left (`tracked: PR-NNN` names the coord task).**
+**47 of 1439 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -1486,7 +1486,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1472** · Login replay's form G drew a new nonce for every encoding of a request, so a confirm, kill pair or reproduction with the echoes dropped (PR-680) always failed its re-encode check: draw each entry's nonce once per request · [R1472.md](docs/roadmap/R1472.md) · done (7b97c5471)
 - **R1473** · al-runner v3: kills in one batch with the same killing test could share one unmutated confirm (NONE); not sound while a serve entry may carry state from the one before it · [R1473.md](docs/roadmap/R1473.md) · closed 2026-12-18 — not sound without a no-carried-state contract from al-runner (#10573); reopen when that…
 - **R1475** · The next speed target for a large project's full run: where the remaining time goes, and why the 2-hour goal needs fewer instructions per test or more CPU, not more lanes · [R1475.md](docs/roadmap/R1475.md) · tracked: PR-923
-- **R1476** · Counts, scores, shares and partner object ids stood beside partner project names in the public repo's records, plans, docs, data files and comments · [R1476.md](docs/roadmap/R1476.md) · tracked: PR-924
+- **R1476** · Counts, scores, shares and partner object ids stood beside partner project names in the public repo's records, plans, docs, data files and comments · [R1476.md](docs/roadmap/R1476.md) · done (1c25b4517)
 
 ---
 
