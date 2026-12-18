@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**51 of 1434 records have work left (`tracked: PR-NNN` names the coord task).**
+**50 of 1434 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -687,7 +687,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1118** · The large-method note cannot say how far each listed operator would shrink the file, and does not say that `--lines` will not shrink a fold inside one procedure · [R1118.md](docs/roadmap/R1118.md) · done (this commit) — PR-157: the note gives each listed operator's largest method from a real emit, the…
 - **R1121** · On Linux BC, a mutant that newly routes a test into an RDLC report render is scored KILLED by the platform's stub error ("RDLC report rendering is not implemented on Linux BC"), a false kill · [R1121.md](docs/roadmap/R1121.md) · done (this commit) — PR-143: R72's screen lists these kills under mechanism `linux-rdlc-stub`, kept killed…
 - **R1122** · Proposal: confirm only the noted al-runner v3 survivors on BC (the [v3-refused-test-nearby] ones), since the unnoted ones agreed with BC 945 of 947 times · [R1122.md](docs/roadmap/R1122.md) · done (d3ba626d, 7a062e09) — live proof on bc4 matched every pre-committed row (PR-171 retry, 2026-11-18)
-- **R1124** · Not measured: does Azure DevOps' PublishMutationReport@2 build tab render `lethal export --format mutation-elements-html`'s page, which loads its bundle from jsDelivr? Waits on Azure DevOps access · [R1124.md](docs/roadmap/R1124.md) · tracked: PR-801
+- **R1124** · Not measured: does Azure DevOps' PublishMutationReport@2 build tab render `lethal export --format mutation-elements-html`'s page, which loads its bundle from jsDelivr? Waits on Azure DevOps access · [R1124.md](docs/roadmap/R1124.md) · closed 2026-12-18 — no Azure DevOps access exists or is planned, and no user has asked; reopen when a user…
 - **R1133** · `lethal run --dry-run` passes on a config that the real run then refuses (al-runner v3: V3EnvironmentUnknownError, R938): a dry run never builds the backend, so none of the backend's config pre-flight refusals run · [R1133.md](docs/roadmap/R1133.md) · done (2498d46b)
 - **R1134** · The outbound-HTTP pre-run line lists every test codeunit with no blocking TestHttpRequestPolicy, unranked: on DO all 113; a procedure-level reach to HttpClient would order it by evidence · [R1134.md](docs/roadmap/R1134.md) · closed 2026-12-10 — its only revisit condition is gone: R1113 closed 2026-11-24 with the cause company shape…
 - **R1137** · Mutants that only left-out company-write tests would cover are judged by a static object reach (PR-212, §2c (i)); a coverage source from a run where those tests ran (§2c (iii)) would make it exact, and is not built · [R1137.md](docs/roadmap/R1137.md) · closed 2026-11-19 — measured no effect on DO's y2 and y3 ((b)=0: 14 of 16 left-out methods red at baseline)…
