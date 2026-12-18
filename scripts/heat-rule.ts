@@ -8,6 +8,9 @@
 //                                               -> the command's code; 103 stopped for heat; 2 wrong cores, or no sensor
 //                                                  (before the start, or lost during the run, which stops it).
 //                                                  An inner `taskset` can still widen the cores: never do that.
+//                                                  PR-925: a list that names LOANED_CORES (16-21) is refused while
+//                                                  giveBackFile() exists, and a job holding them is stopped when it
+//                                                  appears (exit 104, GIVE_BACK_EXIT). `-` stays 8-15.
 //   bun scripts/heat-rule.ts cap | cores <list> -> for heavy-slot.sh: the job-count cap; is this core list ours?
 //   bun scripts/heat-rule.ts clear             -> ends the stricter admission after a repeated stop (kraken answered)
 //
@@ -203,6 +206,21 @@ export function checkHeatLog(tsv: string): { readonly code: 0 | 3 | 4; readonly 
 
 /** lethal's cores on server1 (kraken, 2026-12-13); a caller may name fewer of them, never another project's. */
 export const JOB_CORES = "8-15";
+/**
+ * PR-925: tsal's E-cores, lent while tsal has no work (owner, q-20261218T105825-654b2dd3). Only a job that names them in
+ * its core list takes them; the default stays JOB_CORES. When the give-back file exists, no job may take them, and a
+ * running job that holds them is stopped (GIVE_BACK_EXIT).
+ */
+export const LOANED_CORES = "16-21";
+/** The exit code of a job stopped because the loaned cores were asked back. */
+export const GIVE_BACK_EXIT = 104;
+/** Written by kraken or the orchestrator when tsal needs its cores back; its presence alone counts. */
+export function giveBackFile(env: NodeJS.ProcessEnv = process.env): string {
+  return (
+    env.LETHAL_CORE_GIVE_BACK_FILE ||
+    join(env.LETHAL_HEAVY_LOCK_DIR || "/coord/locks", "cores-give-back")
+  );
+}
 /** A running job's sensor is read this often. */
 export const STOP_INTERVAL_S = 5;
 /** After SIGTERM a stopped job's process group gets this long, then SIGKILL. */
@@ -261,12 +279,25 @@ export function coresOf(list: string): number[] {
   return [...out].sort((a, b) => a - b);
 }
 
-/** The list, when every core in it is one of JOB_CORES; throws otherwise. */
-export function jobCores(list: string = JOB_CORES): string {
-  const ours = new Set(coresOf(JOB_CORES));
+/** Whether the list names any of LOANED_CORES. */
+export function takesLoan(list: string): boolean {
+  const loaned = new Set(coresOf(LOANED_CORES));
+  return coresOf(list).some((c) => loaned.has(c));
+}
+
+/**
+ * The list, when every core in it is one of JOB_CORES or (PR-925) LOANED_CORES while they are not given back; throws
+ * otherwise.
+ */
+export function jobCores(list: string = JOB_CORES, givenBack = false): string {
+  const ours = new Set([...coresOf(JOB_CORES), ...coresOf(LOANED_CORES)]);
   const other = coresOf(list).filter((c) => !ours.has(c));
   if (other.length > 0)
-    throw new Error(`cores ${other.join(",")} are not lethal's (${JOB_CORES}): another project's`);
+    throw new Error(
+      `cores ${other.join(",")} are not lethal's (${JOB_CORES}, lent ${LOANED_CORES}): another project's`,
+    );
+  if (givenBack && takesLoan(list))
+    throw new Error(`cores ${LOANED_CORES} are given back (${giveBackFile()} exists)`);
   return list;
 }
 
@@ -279,7 +310,9 @@ export async function watchHeat(o: {
   readonly sleep: (s: number) => Promise<void>;
   readonly running: () => boolean;
   readonly intervalS: number;
-}): Promise<{ readonly end: "done" | "hot"; readonly maxC: number }> {
+  /** PR-925: for a job on loaned cores; true once they are asked back. */
+  readonly givenBack?: () => boolean;
+}): Promise<{ readonly end: "done" | "hot" | "given-back"; readonly maxC: number }> {
   let hot = 0;
   let failed = false;
   let maxC = Number.NEGATIVE_INFINITY;
@@ -294,6 +327,7 @@ export async function watchHeat(o: {
       failed = true;
     }
     if (hot >= 2) return { end: "hot", maxC };
+    if (o.givenBack?.() === true) return { end: "given-back", maxC };
     await o.sleep(o.intervalS);
   }
   return { end: "done", maxC };
@@ -456,7 +490,15 @@ async function runGuarded(root: string, cores: string, cmd: readonly string[]): 
         return !overdue;
       },
       intervalS,
+      ...(takesLoan(cores) ? { givenBack: () => existsSync(giveBackFile()) } : {}),
     });
+    if (r.end === "given-back") {
+      console.error(
+        `heat-rule: STOP at ${at()}: cores ${LOANED_CORES} are asked back (${giveBackFile()}); exit ${GIVE_BACK_EXIT}`,
+      );
+      await stop();
+      return GIVE_BACK_EXIT;
+    }
     if (r.end === "hot") {
       console.error(
         `heat-rule: STOP at ${at()}: ${HEAT_ZONE} ${STOP_C} C or more twice in a row (max ${r.maxC} C); exit ${HEAT_STOP_EXIT}`,
@@ -481,7 +523,7 @@ async function main(): Promise<number> {
     if (arg === undefined || rest.length === 0)
       throw new Error("usage: bun scripts/heat-rule.ts run <cores, or - for all of ours> <cmd...>");
     try {
-      const cores = jobCores(arg === "-" ? JOB_CORES : arg);
+      const cores = jobCores(arg === "-" ? JOB_CORES : arg, existsSync(giveBackFile()));
       return await runGuarded(process.env.LETHAL_THERMAL_ROOT || "/sys/class/thermal", cores, rest);
     } catch (e) {
       console.error(`heat-rule: not running the command: ${e instanceof Error ? e.message : e}`);
@@ -502,7 +544,7 @@ async function main(): Promise<number> {
   // heavy-slot.sh checks a caller's cores before it queues.
   if (cmd === "cores") {
     try {
-      console.log(jobCores(arg));
+      console.log(jobCores(arg, existsSync(giveBackFile())));
       return 0;
     } catch (e) {
       console.error(`heavy-slot: --cores: ${e instanceof Error ? e.message : e}`);
