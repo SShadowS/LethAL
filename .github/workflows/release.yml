@@ -419,6 +419,9 @@ jobs:
           if [ -n "${{ vars.AZURE_SIGNING_ACCOUNT }}" ]; then
             signed="Authenticode-signed via Azure Trusted Signing, and the signature is verified in CI before publishing. The Linux and macOS binaries are NOT signed: Authenticode is a Windows PE format and macOS needs separate notarisation"
           fi
+          # R1474: the control app ships zipped (GitHub refuses .app assets); the footer names the zip by its version.
+          ctl="$(jq -r .version extensions/lethal-control/app.json)"
+          case "$ctl" in [0-9]*.[0-9]*.[0-9]*.[0-9]*) ;; *) echo "release-notes: control app version unreadable: '$ctl'" >&2; exit 1 ;; esac
           cat >> release-notes.md <<EOF
 
           ---
@@ -435,9 +438,11 @@ jobs:
           sha256, compiler and target; \`THIRD-PARTY-NOTICES.md\` holds the licenses of everything
           compiled into it.
 
-          **\`lethal-control.app\`** is the LethAL Control extension, attached to this release by
-          hand (building it needs \`alc\` from the AL VS Code extension, which no hosted runner has).
-          Publish it to your sandbox or dev container once and point \`controlSymbolPath\` at it.
+          **\`lethal-control-${ctl}.zip\`** holds \`lethal-control.app\`, the LethAL Control extension,
+          version ${ctl}, attached to this release by hand (building it needs \`alc\` from the AL VS
+          Code extension, which no hosted runner has; GitHub does not accept \`.app\` files as release
+          assets, hence the zip). Unzip it, publish \`lethal-control.app\` to your sandbox or dev
+          container once, and point \`controlSymbolPath\` at it.
 
           **Driving it from an agent or CI:** \`docs/using-lethal-from-an-agent.md\`, and a copyable
           skill at \`skills/lethal-mutation-testing/SKILL.md\`.
