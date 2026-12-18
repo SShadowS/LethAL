@@ -122,7 +122,7 @@ describe("PR-844 step B: the stop of a running job", () => {
       sleep: async () => {
         i++;
       },
-      running: () => true,
+      running: () => i < 5, // bounded, so a missing check ends "done" and fails, never hangs
       intervalS: STOP_INTERVAL_S,
       givenBack: () => i >= 2,
     });
