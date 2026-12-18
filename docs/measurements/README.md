@@ -167,7 +167,7 @@ for two independent reasons, and neither is visible by reading the output:
 A zero produced by a broken predicate is indistinguishable from a zero meaning "this project has no
 such code" — and the second reading is the reassuring one, which is how it would have been believed.
 
-Measured on Continia Document Output (the whole app): **well under 1% guarded** as a lower bound,
+Measured on one large partner app (the whole app): **well under 1% guarded** as a lower bound,
 **a few per cent** in procedures mentioning an interactive construct. `fixtures/sandbox-app` reports
 0/0, correctly — it contains no interactive AL.
 
@@ -733,7 +733,7 @@ shadow object carrying a reduced grant genuinely reduces — which is why the R1
 claim about the emit path.
 
 **Reachability, which is what bounds the operator's value:** a kill needs both a grant at the site
-and a covering test that lowers permissions. In Continia Document Output that is **under 1% of its
+and a covering test that lowers permissions. In one large partner app that is **under 1% of its
 tests, in a couple of its test files**, against hundreds of `tabledata` grants in its `Permissions`
 properties.
 
