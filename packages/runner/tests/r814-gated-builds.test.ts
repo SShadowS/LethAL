@@ -123,9 +123,10 @@ describe("R814: the committed file", () => {
   const NEW_DIGEST = "df57baf0e46da269f6f9e685be0f473a80092eea1c972dd77b8ca6877d13bb15";
   // PR-255: a row gated on (or judged against) the main-ccd0f823d pin (amendment 2; it replaced main-9835579c6 with the same
   // readings, so the same digest): the root's readings plus o1.partnerLoginRefusal. Its own digest, pinned here, so an edit
-  // of that pin (or a row naming it with another digest) fails like any other.
+  // of that pin (or a row naming it with another digest) fails like any other. R1477: its evidence text lost a count
+  // beside a partner name; the digest was recomputed by scripts/r1477-main-pin-digest.ts, not re-gated (was d60c889b…).
   const MAIN_PIN = "main-ccd0f823d";
-  const MAIN_DIGEST = "d60c889b7afb23a3077b667b7f6b512aca95923b6f3b4ae2266d1a0c5d045521";
+  const MAIN_DIGEST = "36d8a14656407b103d28119c6a265d68e1e786eaf73e2b953642372e74f0baa8";
   test("PR-255: the main-ccd0f823d pin's digest is the pinned one", () => {
     const p = handV3Pin(MAIN_PIN);
     if (p === undefined) throw new Error("no main pin");
