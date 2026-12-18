@@ -1016,7 +1016,8 @@ git commit -m "measure(campaign): rung 2 — <module>, <N> mutants, <k> survivor
 ### Task 8: Rung 3 — the agent reads the report
 
 **Files:**
-- Create: `docs/campaign/2026-08-03-do/rung3.precommit.md`, `rung3.transcript.jsonl`, `rung3.result.md`
+- Create: `docs/campaign/2026-08-03-do/rung3.precommit.md`, `rung3.transcript.jsonl` (removed 2026-12-18; see that
+  folder's README), `rung3.result.md`
 
 - [ ] **Step 1: Write the prediction BEFORE the agent starts**
 
