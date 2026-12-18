@@ -45,7 +45,7 @@ d=$(mktemp -d) && cp /work/tools/al-runner-v3/current/al-runner "$d/" &&
   LETHAL_ITEST_ALRUNNER_V3=1 bun run itest:alrunner-v3; rm -rf "$d"
 ```
 
-**The full gate** also sets `LETHAL_ITEST_V3_TABLES=1` (leg T) and `LETHAL_ITEST_V3_CDO=<the CDO checkout at 5f2a71d with its pinned
+**The full gate** also sets `LETHAL_ITEST_V3_TABLES=1` (leg T) and `LETHAL_ITEST_V3_CDO=<the partner checkout at 5f2a71d with its pinned
 `Test/.alpackages`>` (legs D1, D1c). Without them those legs do not run, and since R913 the PASS line says so: `PASS (PARTIAL, not the full
 gate: D1, D1c LETHAL_ITEST_V3_CDO unset; T LETHAL_ITEST_V3_TABLES unset)`. A receipt with that note is not the full gate.
 The leg-by-leg tables live in those pre-commitments and are asserted by the itest, not restated here.
@@ -55,7 +55,7 @@ The legs:
 - PR-680 (R1327 step 3 prerequisite), leg EM: run by the update script on a PASS only (after leg SC, never on a refresh
   or a private gate, never changing the outcome) as `timeout <ECHO_MODE_TIMEOUT_S> bun scripts/al-runner-v3-echo-mode-facts.ts
   --bin <binary> --out <file> --assembly-dir <dir> ... --probe-assembly <name> --probe-type <type>`, on the build WITH its
-  .NET sidecar beside it. It measures DO's shape only: a daemon started with `--dotnet-sidecar <the build's own sidecar
+  .NET sidecar beside it. It measures the large partner project's shape only: a daemon started with `--dotnet-sidecar <the build's own sidecar
   dll>` and one `--dotnet-assembly-dir` per folder of the gate's echo-mode entry (`<gate root>/echo-mode.config.json`:
   `assemblyDirs` and `probeType`; the repo names no path). With no entry, or an empty one, both keys read `unmeasurable`,
   no daemon is started and nothing is recorded.
@@ -74,7 +74,7 @@ The legs:
   - Making the entry on a fresh gate root: write `<gate root>/echo-mode.config.json` as
     `{"assemblyDirs": ["<folder>"], "probeType": {"assembly": "Newtonsoft.Json", "type": "Newtonsoft.Json.Linq.JObject"}}`.
     `<folder>` is the absolute path of a folder holding the BC service tier's .NET assemblies (`Newtonsoft.Json.dll`
-    among them). On server1 it is the folder DO's run configs name in `assemblyProbingPaths`, and PR-680's smoke
+    among them). On server1 it is the folder the large partner project's run configs name in `assemblyProbingPaths`, and PR-680's smoke
     measured both keys `matches` with it (2026-12-06, edge-2dc353892). The type must be top-level, with a public no-arg
     constructor (`parseEchoModeConfig` refuses anything else).
 
@@ -254,15 +254,15 @@ The legs:
   tests in all; `company-findset` cannot be probed here, since the daemon has no package cache and `Record Company`
   is then "outside the workspace"), each also accepted as a plain pass, and a row
   REFUSED with a text no keep-list entry accepts reads `unkept`, which is gate-fail in leg C: at a serve warm-up such
-  a row sends the whole run to one-shot (R786), as edge-847b1fa5a's reworded cascade did to R-984's DO run. Every
+  a row sends the whole run to one-shot (R786), as edge-847b1fa5a's reworded cascade did to R-984's partner-project run. Every
   row of the request is checked, with or without a message; a request with no row at all, or a daemon that does not
   start, reads `unmeasurable`, now infra-fail. Any other move still only warns. Since R998 and [[R1019]] (coord PR-14)
   the daemon runs sixteen codeunits (eighteen tests) and judges 14 entries, the last three families (R998's RecordRef,
   FieldRef and GetTable texts, and R1019's manual-binding cascade) each by its own case. Since coord PR-18 (lever 1) it
   runs seventeen codeunits and a report (nineteen tests) and judges 15 cases (16 keep-list entries; some entries have
-  several cases): DO's FormatRegion family has its case;
-  DO's ZipArchive family needs the .NET helper, so it is kept but not judged here. Since [[R1043]] it runs eighteen
-  codeunits, a report and a page (twenty tests) and judges 16 cases (17 keep-list entries): DO's DataCaptionExpression caption family has its case
+  several cases): a partner project's FormatRegion family has its case;
+  its ZipArchive family needs the .NET helper, so it is kept but not judged here. Since [[R1043]] it runs eighteen
+  codeunits, a report and a page (twenty tests) and judges 16 cases (17 keep-list entries): the partner project's DataCaptionExpression caption family has its case
   (page 50688, codeunit 50689). no-callee
   left with R705: a fixed build runs nothing in a request that does not compile. In serve-entries, a warm-up whose
   every entry refuses with one identical no-callee text now throws `al-runner-v3-entries-batch-refused`: the safe
@@ -386,13 +386,13 @@ The legs:
       (`edge-8078bcf49`) is predicted from the probe (`/coord/handoff/R-804/commit-probe/result.md`) and not yet run
       through the gate: its pin was not on master when this was built.
   - Package sets: the fixture's own (the Microsoft symbols of `sandbox-tests`), and, with `LETHAL_ITEST_V3_CDO`, the
-    CDO `Test/.alpackages` as a read-only package cache (skipped without it, as D1 is). For the CDO set the leg
-    copies the fixture into its scratch dir and adds to the tests app.json the dependencies the CDO Test
-    `app.json` declares (read at run time, Document Output left out), then runs the daemon with `--verbose` and
-    requires exactly 17 distinct `dependency:` lines (R807: the pin's `o1.cdoApps` when it has one; alpha.12 lists 18,
-    adding `Application` with 0 files); any other count is `infra-fail`, so the set cannot pass without the full install.
+    partner checkout's `Test/.alpackages` as a read-only package cache (skipped without it, as D1 is). For the partner
+    set the leg copies the fixture into its scratch dir and adds to the tests app.json the dependencies the partner
+    Test `app.json` declares (read at run time, the partner app itself left out), then runs the daemon with `--verbose`
+    and requires exactly the number of distinct `dependency:` lines the pin lists (R807: the pin's `o1.cdoApps` when it
+    has one; alpha.12 lists one more, `Application` with 0 files); any other count is `infra-fail`, so the set cannot pass without the full install.
   - Run seed sub-check (R807; pre-commitment `docs/superpowers/specs/2026-11-05-r807-alpha12-run-seed-precommitment.md`,
-    master 94b3337d), own package set only (the seed does not depend on the package set; a second daemon pair on the CDO
+    master 94b3337d), own package set only (the seed does not depend on the package set; a second daemon pair on the partner
     set would cost minutes of cold start for no extra proof). A test in `fixtures/sandbox-order-tests` (`Order Seed
     Reader`, 77055) reads `Random`, `CreateGuid` and a new row's SystemId and reports them in its failure message.
     Two daemons, two separate requests each. Pinned (LethAL's spawn environment, `ALRUNNER_SEED=1`): identical values.
@@ -430,8 +430,9 @@ The legs:
   and refused batches (`assertServeCounters`). A T re-record now records from a serve session unless
   `LETHAL_ITEST_V3_TRANSPORT=one-shot` is set (the rows were measured identical on both transports).
 - D1, D1c: the Continia Document Output slice under the default set, compared per mutant with the BC oracle extended by
-  R1139 (PR-229: `docs/measurements/r594/bc3-A.default.report.json`, `bc3-B.default.report.json`; 78 mutants, R594's
-  65 plus `condition-true` and `blank-argument`'s 13). D1 63 / 15 / 0, D1c 63 / 11 / 4. No source text is committed.
+  R1139 (PR-229: `docs/measurements/r594/bc3-A.default.report.json`, `bc3-B.default.report.json`; R594's mutants
+  plus those of `condition-true` and `blank-argument`). Each leg's verdicts must equal the oracle's per mutant; the
+  frozen figures are in the gate's baseline, not here. No source text is committed.
   - `LETHAL_ITEST_V3_CDO` names the checkout. It is `/work/lethal-wt/cdo-r396`, the read-only measurement checkout,
     which has the `Test/.alpackages` the legs compile against. `/work/src/do-lethal` has none.
   - The pre-commitment binds the corpus by content, not by path. Each D leg refuses to start
@@ -439,8 +440,8 @@ The legs:
     `aa47c61c1fcbb7e3` (`scripts/corpus-fingerprint.ts`). The fingerprint excludes `.dependencies`, so the
     slice's mutated file there and every `Test/.alpackages` app are also pinned by sha256 (`CDO_SLICE_SHA256`,
     `CDO_ALPACKAGES` in `al-runner-v3-gate.ts`).
-  - The oracle reports are redacted, so the per-mutant comparison checks the source text on only 24 of the 63
-    mutants. Verdicts and killing tests are compared on all 63.
+  - The oracle reports are redacted, so the per-mutant comparison checks the source text on only some of the
+    mutants. Verdicts and killing tests are compared on all of them.
 - T: `fixtures/sandbox-data`, frozen in `al-runner-v3.tables.baseline.json`, with the 58 known differences
   from `itest:tables` asserted by key AND transition (`TABLES_KNOWN_DIFFERENCES` in
   `al-runner-v3-tables-known.ts`), in the record run and in every confirm run. r9 §7 adds one narrow `held`: a
@@ -681,7 +682,7 @@ leg uses it: every figure on this page is N = 1 (no `--workers`). A run refuses 
 transport is not serve-entries, when the build's pin does not retire the §6 Sleep rule (R768's
 `sleepRuleRetired`), or above 8; a new build needs its own pin before it is allowed. **Parallel pays on large
 projects; each lane pays its own warm-up** (R781: four lanes' warm-ups cost about 62 s against 7 s for one, so a
-small run is slower at N = 4; whole apps such as CDO and DC have thousands of procedure scopes and spread fully). Since R785 `--workers N` is an upper bound, and one `al-runner-v3-lanes-started` notice says how many of N started and why. **Since PR-99 (R1093) the prefetch is split across the lanes** (spec `docs/superpowers/specs/2026-11-16-pr96-split-prefetch.md`, r6). Each lane prefetches the procedure unit it takes, on its own daemon, and the owner prepares the batch once. A window holds N lanes' work (N x 600 s of estimated tests, N x 256 entries), so the time budget is still read about every 600 s of wall. No lane above 0 takes a unit before lane 0's session-first warm-up has passed and the lane gate has a reading; then a lane starts while any unit of its window is untaken (R785's pacing is off under the split). A unit's prefetch failure is blamed on the unit's first mutant. On the DO slice of R-984 run 13 (243 mutants), N = 3 equalled N = 1 per mutant, with the mutant phase at 633 s against 1,025 s. Since PR-98 `--workers N` is allowed with `--resume`, and a lane beyond lane 0 starts only when the container's cgroup and the declared peak of the heavy-slot job (`LETHAL_HEAVY_CLASS_FILE`) have room for it, charged at the session's highest peak reading (no reading yet: no extra lane); with no cgroup limit, 10 GB of free host memory must stay free. The `al-runner-v3-lanes-started` notice names bytes per lane and the rule that limited the count. Under N > 1 the first latch
+small run is slower at N = 4; whole apps such as CDO and DC have very many procedure scopes and spread fully). Since R785 `--workers N` is an upper bound, and one `al-runner-v3-lanes-started` notice says how many of N started and why. **Since PR-99 (R1093) the prefetch is split across the lanes** (spec `docs/superpowers/specs/2026-11-16-pr96-split-prefetch.md`, r6). Each lane prefetches the procedure unit it takes, on its own daemon, and the owner prepares the batch once. A window holds N lanes' work (N x 600 s of estimated tests, N x 256 entries), so the time budget is still read about every 600 s of wall. No lane above 0 takes a unit before lane 0's session-first warm-up has passed and the lane gate has a reading; then a lane starts while any unit of its window is untaken (R785's pacing is off under the split). A unit's prefetch failure is blamed on the unit's first mutant. On the DO slice of R-984 run 13, N = 3 equalled N = 1 per mutant, with the mutant phase at 633 s against 1,025 s. Since PR-98 `--workers N` is allowed with `--resume`, and a lane beyond lane 0 starts only when the container's cgroup and the declared peak of the heavy-slot job (`LETHAL_HEAVY_CLASS_FILE`) have room for it, charged at the session's highest peak reading (no reading yet: no extra lane); with no cgroup limit, 10 GB of free host memory must stay free. The `al-runner-v3-lanes-started` notice names bytes per lane and the rule that limited the count. Under N > 1 the first latch
 (`batchBlind`, `entriesRefused`) or session-stopping error ends the session with an error that names the cause and
 the discarded mutants. Recorded: mutants that finished before the stop and come before the stopping one in manifest
 order, and the stopping mutant only if N = 1 would have recorded it (a throw before its record discards it).
@@ -1007,7 +1008,7 @@ Leg T is judged against the committed alpha.2 baseline with the pinned keys over
 
 **K and serve on alpha.5** (measured at LethAL `81e7f1b4`, alpha.5 as a candidate under the pin):
 - L2, the full gate: 14 of 14 legs pass; K reads 3 / 12 / 4 over 19.
-- L3, `serve-entries` (receipts `measure/L3r-*`): S1 3 / 12 / 4 with 0 differences; T 290 / 50 / 59 with 7 errors, the pinned 7 rows; D1 51 / 12 / 0 with 0 differences.
+- L3, `serve-entries` (receipts `measure/L3r-*`): S1 3 / 12 / 4 with 0 differences; T 290 / 50 / 59 with 7 errors, the pinned 7 rows; D1 with 0 differences.
 - L2b: alpha.3 and alpha.4 as candidates (no pin) both read `gate-fail` (D1 and D1c), as pre-committed in r18 table E.
 - **Leg N1 under `serve-entries` fails on alpha.5**: for a dotted test name, v3 writes a serve row without `codeunit` and `method` (upstream [#5798](https://github.com/aldevtools/BusinessCentral.AL.Runner/issues/5798)). alpha.2 has no serve-entries path. The serve path fails closed. It was opt-in until R761: since then it is the default where proven, an explicit serve-entries with a dotted test method name refuses by name before any test call (`AlRunnerV3ServeDottedTestNameError`), and the default falls back to one-shot for such names (re-measured on dcdf9e821, still unfixed). See [[R722]]. **Leg N1E (R722)** now runs exactly that case: the names fixture under `serve-entries`, whatever transport the run uses. Pre-committed reading on alpha.5: the session fails closed, and the error carries `the entries answer is invalid: a test line without v3's row shape: {...Codeunit<n>.Dot.Step...}` with no `codeunit` and no `method` in the line. That is `pass`. A session that completes, or a line that now has `codeunit` or `method`, is `held` ("re-pre-commit: upstream may have fixed #5798"). Any other error is `gate-fail`. N1E is a default itest leg (and so an agentflow sub-leg), and it is in `V3_GATE_LEGS` (alpha.2, with no serve-entries path, reads "not applicable"; S1E, R761, does the same). The itest still fails on anything but a pass, so `held` is never silent (`judgeN1Serve`, `r722-n1-serve.test.ts`). The virtual clock is upstream [#5793](https://github.com/aldevtools/BusinessCentral.AL.Runner/issues/5793).
 
@@ -1050,7 +1051,7 @@ Leg T is judged against the committed alpha.2 baseline with the pinned keys over
 
 - 2026-11-19 (PR-229, R1139; spec `docs/superpowers/specs/2026-11-19-pr229-r1139-cdo-slice-default-set.md`, amendment 1):
   D1 and D1c run the default set again, judged by the BC oracle extended on bc3 (`bc3-A.default`, `bc3-B.default`):
-  - D1 63 / 15 / 0 and D1c 63 / 11 / 4 over 78; 63 state notes (one per kill) and 63 kill pairs;
+  - D1 and D1c equal to the oracle per mutant, with one state note and one kill pair per kill;
   - `operator-narrowed-run` left their warning set;
   - 6 old rows (3 per leg) name a different killing test than R594's. The verdicts are unchanged, and the cause is the
     kill ledger's promotion after a new mutant's kill, measured.
