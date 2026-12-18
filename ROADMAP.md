@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**46 of 1436 records have work left (`tracked: PR-NNN` names the coord task).**
+**45 of 1436 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -1475,7 +1475,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1461** · a report does not tell the user that many tests were refused for one cause that lies in an earlier test of their codeunit: it lists them one by one, and the cause stands only in each test's own refusal text · [R1461.md](docs/roadmap/R1461.md) · tracked: PR-911
 - **R1463** · al-runner v3, costliest-last-window: a mutant that hangs looks cheap to the order in every run, because the order prices a block only by this run's baseline times; with the order on, a known hang most likely comes last each time, up to about 200 s of wall time per full run · [R1463.md](docs/roadmap/R1463.md) · done (f8d98cb0b)
 - **R1464** · al-runner v3: a covering test that stands behind tests refused at the baseline could run alone first, and today's entry only when it fails alone: the refused tests would then run again only for those mutants · [R1464.md](docs/roadmap/R1464.md) · closed 2026-12-17 — the owner ruled that `error` stays `error`; under that rule the gain does not pay for its…
-- **R1465** · al-runner v3: reuse the login from a recording, with the mutant's number in a second file; an experiment on captured requests decides first whether the second file costs more than the replays save · [R1465.md](docs/roadmap/R1465.md) · tracked: PR-915
+- **R1465** · al-runner v3: reuse the login from a recording, with the mutant's number in a second file; an experiment on captured requests decides first whether the second file costs more than the replays save · [R1465.md](docs/roadmap/R1465.md) · closed 2026-12-18 — stopped on its pre-committed cost line at stage 2…
 - **R1466** · al-runner v3: stop a mutant's later test codeunits after its first failure, behind a switch, off by default; only in requests whose entries are all green at the baseline, a skipped codeunit counted as missing work, never a pass · [R1466.md](docs/roadmap/R1466.md) · tracked: PR-916
 - **R1467** · The progress stream's baseline verdicts carry a time only for a pass: a price taken from them leaves out the time of refused tests; the store holds it · [R1467.md](docs/roadmap/R1467.md) · closed 2026-12-17 — a measurement limit by the event's contract; price from the store
 - **R1468** · al-runner v3: before two steps (R1453) and known hangs (R1463) become the default, their records' own conditions must hold: a second project for two steps, and a second full run under 600 idle lane seconds for the order that known hangs need (R1447) · [R1468.md](docs/roadmap/R1468.md) · done (8aac4b98f)
