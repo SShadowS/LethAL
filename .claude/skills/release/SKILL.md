@@ -125,11 +125,13 @@ The workflow opens a DRAFT, deliberately, because two things need a person:
    a version mismatch at run time, not at publish time. Build it with `/control-app`.
    **Attach it zipped:** GitHub refuses `.app` files as release assets ("name has a file extension
    that is not allowed"). Upload `lethal-control-<version>.zip` holding `lethal-control.app`
-   unchanged (check the member's sha256 against the pinned build), and add one body line saying to
-   unzip it (as v0.1.0-alpha.4 did).
-2. **Read the notes.** The body is the changelog section plus a fixed install footer, and GitHub
-   appends generated commit subjects underneath. Those were written for this repository's own
-   record, not for a stranger.
+   unchanged (check the member's sha256 against the pinned build). The workflow's footer already
+   names that zip by the version in `extensions/lethal-control/app.json` and says to unzip it, so
+   the zip's name must match it (v0.1.0-alpha.4 added that line by hand; the footer does it since).
+2. **Read the notes.** The body is `release-notes/<tag>.md` when the tagged commit has one (else the
+   changelog section), plus a fixed install footer. GitHub then appends its generated notes, which
+   list merged pull requests; this repository merges without GitHub pull requests, so on
+   v0.1.0-alpha.4 that was only a "Full Changelog" compare link. Read all of it as a stranger would.
 
 Then publish the draft.
 

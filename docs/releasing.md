@@ -129,10 +129,12 @@ Draft, not published, because two things still need a human:
    Say in the release notes which control-app version it is: a user pointing `controlSymbolPath` at
    the wrong one gets a version mismatch at run time, not at publish time. **Attach it zipped:**
    GitHub refuses `.app` release assets ("name has a file extension that is not allowed"), so upload
-   `lethal-control-<version>.zip` holding `lethal-control.app` unchanged, and say in the body to unzip
-   it.
-2. **Read the generated notes.** They come from commit subjects, which were written for this
-   repository's own record rather than for a stranger.
+   `lethal-control-<version>.zip` holding `lethal-control.app` unchanged. The install footer names
+   that zip by `extensions/lethal-control/app.json`'s version and says to unzip it, so the zip's name
+   must match.
+2. **Read the generated notes.** GitHub's generated notes list merged pull requests; this repository
+   merges without GitHub pull requests, so on v0.1.0-alpha.4 they were only a "Full Changelog" link.
+   Read the whole body as a stranger would.
 
 ### Talk cut: the scripted cut (R662)
 
