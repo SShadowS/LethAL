@@ -14,7 +14,7 @@ not estimated.
 ## Versioning
 
 The **root `package.json` `version` is the single source of truth.** It is currently
-`0.1.0-alpha.3`.
+`0.1.0-alpha.4`.
 
 Workspace packages under `packages/` stay pinned at `0.0.0` and are never bumped. They are not
 published and not independently consumable, so a version on them would be a number nobody reads and
@@ -84,8 +84,8 @@ workflow as of the release. (`ci.yml`, its sibling, is verified — run 31961823
 `windows-latest` — but nothing that is specific to the release path has been exercised by it.)
 
 ```bash
-git tag v0.1.0-alpha.3     # must equal the root package.json version
-git push origin v0.1.0-alpha.3
+git tag v0.1.0-alpha.4     # must equal the root package.json version
+git push origin v0.1.0-alpha.4
 ```
 
 The workflow refuses a tag that disagrees with `package.json`, builds and checks the native parser
@@ -360,14 +360,14 @@ Expected — and byte-identical to `bun packages/runner/src/cli.ts run --project
 --dry-run`:
 
 ```
-dry run: 2 file(s), 19 mutant site(s), 19 deployed mutant(s), 1 batch(es)
+dry run: 2 file(s), 26 mutant site(s), 26 deployed mutant(s), 1 batch(es)
 ...
-batch 0 (19 mutant site(s), 19 deployed):
+batch 0 (26 mutant site(s), 26 deployed):
   src\SandboxLogic.Codeunit.al:6  lethal.empty-block
   ...
 ```
 
-19 sites (the count `itest:bcdev` freezes) and exit 0. Anything less means the grammar did not make it into the binary.
+26 sites (the count `itest:bcdev` freezes; 19 until the operators added since 0.1.0-alpha.1) and exit 0. Anything less means the grammar did not make it into the binary.
 
 ## What a user downloads and runs
 

@@ -11,136 +11,31 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 
 ## [Unreleased]
 
-### Changed
+## [0.1.0-alpha.4] — 2026-12-18
 
-- **al-runner v3: the last window's order and known hangs are now the default** (R1468). With nothing set, `LETHAL_V3_UNIT_ORDER`
-  is `costliest-last-window` (below), and the known hangs come from the run's own results store (`--db`): its last finished run
-  before this one. With no store yet, or one that does not fit, one line says so and the run goes on without them; nothing is
-  refused. `LETHAL_V3_UNIT_ORDER=manifest` gives the old order, `LETHAL_V3_KNOWN_HANGS=off` reads no hangs, and a path there
-  still reads that store and refuses it by name if it does not fit. The order moves whole blocks only, never the tests inside a
-  mutant's walk, so it is designed not to change a verdict. Measured in full runs of one large project: the order alone and the
-  known hangs alone changed no verdict and no killing test, and most of the idle time at the end of the run was gone. A project
-  with few hangs gains little. A new line at the end of each mutant phase gives the idle lane
-  seconds after the lanes' last requests, so a run where the order stops helping shows it.
-- **On BC every mutant's tests now run in one fixed order; `--kill-ledger` brings the old order back** (R1412). The old default ran a procedure's earlier
-  killers first. That could put a test ahead of another test of its codeunit whose leftover state it needs to fail, and the mutant was reported `survived`.
-  In our own test project on BC, four mutants that a test can catch were reported `survived` until now; they are now `killed`. `lethal verify` changes too. What you lose: the two orders never share verdicts, so the first
-  `--skip-known-survivors` run skips nothing, and an unfinished older run needs `--kill-ledger` to resume (the identity scheme, below, can refuse it too). Some mutants can also move from killed to
-  survived, where the kill rested on the old order. `--no-kill-ledger` is the default and still accepted. al-runner-v3 does not change.
-  **Time:** measured on one area of a real app (173 mutants with covering tests, two runs an order): no verdict changed, and a mutant took 19 % less time in all. A kill took 2.7 times as long, because the killing test
-  comes later; a survivor was cheaper, because the old order often ran all its tests twice. So an app with many kills, and few survivors that ran twice, can take longer: up to about a tenth, by a replay of another area.
-- **al-runner v3: a third value of the opt-in setting `LETHAL_V3_UNIT_ORDER`** (R1447). With several lanes, a long run can end with most of them idle while one or two large blocks (one procedure's mutants each) finish.
-  `costliest-last-window` hands out the last window's blocks costliest first, and where packing is on, in packs of at most 32 entries. Blocks with the same estimated time go by their number of test runs (each mutant's tests, added up), larger first. A window is a share of the batch's work that LethAL plans together. With several lanes each batch says before its mutants start whether the setting applies: not with one window, and not under a time budget. The default stayed as it was then (it changed later, R1468, above). It costs no measurable extra CPU time: 0.4 % more a test on one part of a real app with 8 lanes, where two equal runs differ by 1.1 %. What it saves in full runs is in the R1468 entry above.
-- **al-runner v3: less waiting between requests on every lane but the first** (R1446). Before each request LethAL checks that the files are still the ones that were compiled. Every lane but the first works on a
-  copy, and the copy's file times were cut to whole milliseconds, so nearly all resources and packages in it were read and hashed again each time. Now each copy is compared by its bytes once, and after that with its own
-  sizes and times. A file changed later is still found, also when its modification time was put back, where the file system keeps a change time. Verdicts do not change.
-- **On a BC server, the refusal of a resume against another test app no longer says that its content must have changed** (PR-899, R1445). The same source, built again from a folder that lists its files in another order, also
-  counts as another test app. The refusal and the `history-test-app-changed` warning now name both causes, and the refusal says how to resume where that is possible: publish the old package again. What is refused does not change.
-- **al-runner v3: an empty placeholder test no longer stops the run** (PR-892, R1434). al-runner reports no coverage for a green test when nothing ran in it or just before it. LethAL
-  could not tell that from a lost answer, and stopped at baseline without a report. Now it goes on when two things prove that nothing ran: the test's source, and al-runner's own totals. Without both, or when the
-  test is its codeunit's first, it still stops, and the error names the test and says what is missing, and what to do where a change to the test helps. No run that finished before changes.
-- **al-runner v3: a table trigger in a table that no test reached now reads `no-coverage`, not `survived`** (PR-882, R1427). Such a mutant ran every passing test of the suite, and then counted as a survivor. Now
-  it does not run when every baseline test has a coverage answer and none of them, whatever its result, has a line in that table. What you see: fewer `survived`, more `no-coverage`, a shorter run, and a score that goes
-  up a little, because `no-coverage` is not in it. **No test got better.** On one large project the score rose slightly. Business Central's own coverage agrees for every passing test that it could measure. Some passing tests
-  failed there or were not run there, and the 203 tests that al-runner refused or that failed on al-runner were not run there either. Each such mutant carries a note that ends in `[v3-no-test-in-table]` and says how many
-  tests did not pass; the run's summary counts them. Any doubt keeps the old way: one test without an answer, or a refused test with a line in the table. Code that runs at install is not measured; a mutant is not
-  active there. `--confirm-from` sends one such mutant per table to BC, for at most 12 tables, and `confirm-merge` says first if BC contradicts al-runner there. Results of BC backends do not change.
-- **al-runner v3: a mutant in code that runs before a codeunit's first test is now run against the codeunit's other tests too** (PR-886, R1431).
-  al-runner runs the login and the test codeunit's `OnRun` once, before the first test, and reports that code under the first test only. So such a mutant ran
-  against the first test alone, and read `survived` when a later test checked what the code did. Now the codeunit's other green tests run against it as well. What you see: some
-  `survived` become `killed`, more tests run per mutant, and a run takes longer. A `survived` can also become `error` or `timeout-killed`, when an added test is
-  refused, is stopped, or is not stable alone under the mutant. al-runner does not say which lines came before the first test, so
-  the mutants in the first test's own code get the extra tests too. A mutant's new field `coveredByStart` names them, and they run last. New warning: `coverage-start-unknown`.
-  A mutant that only a red, refused or timed-out first test hit is as before. **The first `--resume` after this update runs a fresh baseline for each batch, on BC too,** because
-  a stored baseline does not say which test ran first. Across a BC restart that resume carries no survivor. Results of BC backends do not change.
-- **al-runner v3: a clearer stop when a test reaches the time limit without any mutant** (PR-888, R1433). Such a test still stops the run when a mutant needs its codeunit. The run now stops as
-  `al-runner-v3-entries-warmup-dirty`, where it often said `al-runner-v3-entries-warmup-disagrees`, and the message names the test and the way out: leave its test file out with `--tests-only`, or use the slower one-shot transport.
-  Also: when an error ends a run late, the report now says that the verdicts so far stand only if the error is about LethAL's own request. For a refused answer, a daemon that does not start and other signs
-  of a possible change on the machine it says that LethAL cannot say. The verdicts are kept in both cases.
-- **al-runner v3: a change of the files under a run is found in more places** (PR-893, R1435). After a batch's last request LethAL compares the batch, the test project and the package folder once more, so a change during that request is found too.
-  It also compares the al-runner binary at each start of it, and the .NET sidecar and the licence file there and after the last request. A difference stops the run and says what kind of file changed, in most cases with its name. With the binary replaced, the verdicts so
-  far stand; otherwise the current batch's verdicts become errors and the next run measures them again. For a changed file, batches that passed their last check are no longer taken back. The comparison now includes a resource folder and a logo that
-  lie outside the test project; a link inside such a folder refuses the run, as a link inside the project does. It leaves out LethAL's own report, results database, progress file and config file, and the licence, so these may lie inside the project.
-- **al-runner v3: all batches of a run are now measured on the same files** (PR-898, R1435). A package or a test project file that changed between two batches went unseen. Now the run stops before the next batch, names the
-  files, and the verdicts so far stand. Put the old files back and use `--resume`, or start a fresh run. The rechecks at the end of a run are dropped when the files changed. `--resume` refuses when any file of the test project
-  differs from the run's, and names it; before, it saw only `.al` files and packages. **A run made before this version can therefore not be resumed on al-runner v3,** and its baselines are not used again.
-  You may edit these files at the root of the test project at any time: `README.md`, `CHANGELOG.md`, `LICENSE`, `.gitignore`, `.gitattributes`, `.editorconfig`, `rad.json` and the test app's own built `.app`, unless `app.json` makes
-  them resources. The translation files that the AL compiler writes itself do not count either (new warning `al-runner-v3-translation-files-not-compared`, for an app name that Windows cannot use as a file name).
-  The run also stops when al-runner downloads its demo data during the run, after tests ran without it or with another build's: start a fresh run then.
-- **A test project given through a link keeps its `app.json`** (PR-893, R1438). When `app.json` named a path with `\` or in the wrong letter case, LethAL corrected it in a copy. With `--tests` pointing to a link, the correction went into your own
-  file, and on al-runner v3 the run then stopped. If you run LethAL that way, look at your `app.json`: the paths mean the same, but the file may have been rewritten.
-- **al-runner v3: an error late in a run no longer costs the report** (PR-887, R1432). Once a test has decided a mutant, any error that ends the run gives a `quarantined` report and exit code `3`, where
-  it gave no report and exit code `1`. The reason names the error and says whether the verdicts so far stand, or that LethAL cannot say. Two errors make the last verdicts doubtful: source or test files that
-  changed during the run, and a dependency that al-runner left out. Then that batch's verdicts become errors and the next run measures them again; before, a resume carried them. When no verdict is left,
-  `--resume` has nothing to continue: run from scratch. The error with its stack is on stderr. An error before the first verdict still ends the run with exit code `1`. Other backends are unchanged.
-  Also: the "dependency left out" line is now seen beside a failed request too, and changed files found at a kill's second run stop the run instead of giving a warning.
-- **al-runner v3: a stronger check that each test ran against its own mutant** (PR-885, R1430). al-runner sends a fingerprint of the mutant's text with every answer entry. LethAL now compares it on every
-  request, not only on those without check entries; a wrong one is an error, never a verdict. al-runner builds before 4 December 2026 send none: LethAL says so once and uses the check entry alone. A build
-  that sends it only sometimes ends the run: as `quarantined`, with the report and the reason, once a test has decided a mutant; before that with exit code `1`. An
-  answer cut at a timeout has none either: a survivor that rests on one gets the note `[v3-echo-only-cut]`, and the run's summary counts them.
-- **al-runner v3: fewer requests are sent twice** (PR-884, R1429). LethAL leaves out a check entry where it can, but threw the whole answer away and asked again when
-  al-runner refused a test in it. It now keeps the check entries from the start where the baseline already showed such a refusal. On one large project those second sends were
-  about a fifth of the request time. The end line now says how many entries were thrown away. No verdict changes.
-- **A resume refuses when a baseline test turned red under verdicts it carries** (R1298). A test that was green in an earlier run of the
-  resume chain and is red now stops the resume with exit `1` when a mutant depends on it, before that batch is scored. New flag
-  `--accept-baseline-drift` goes on, except in a batch with no green test. The campaign fence denies the flag. The caveat `resume-baseline-drift` and `resumeBaselineDrift.mutants` now name only mutants that
-  depend on a test turned red; a test turned green is in `resumeBaselineDrift.tests` and the warning, with no caveat.
-- **tree-sitter-al 4.6.0 to 5.4.0; the identity scheme is now 49** (PR-751, R14). What you lose: results stored by an earlier version
-  (history, `--resume` and equivalence marks) are not used, so the next run measures every mutant again. Marks files (`lethal.equivalent.json`) need
-  `"identityScheme": 49` after you re-check each mark against a fresh report. LethAL now also keeps a list of the
-  `#if` shapes it supports. `#if` around whole statements, members and objects is on it. A file with any other shape gets no mutants, and the
-  report names the file and the shape (`unhandled-directive-shape`). Examples: an `#if` directly under an `if`, a case label or `asserterror`, an `end;` split
-  by `#if`, a call whose closing parenthesis is inside the arms, an `#if` around one side of a comparison, a whole condition or one argument (R1421). The same holds for a file with an `#if` where the parser reports an error inside a
-  procedure body (`parse-error-beside-directive`). Some of these files were mutated before, and could give AL that does not compile.
-  One Base Application file that LethAL mutated before is now refused whole: `MfgCarryOutAction.Codeunit.al`, because of an `#if` directly under an `if`.
-- **A stopped run, a quarantined run and a hybrid run's BC half now read `reliability: "narrowed"` where they read `"full"`** (PR-877, R1423).
-  The rule: a report with fewer mutants than the run planned is `narrowed`, whatever ended the run (`--time-budget`, a signal, a guard, a
-  quarantine); a stop after the last mutant does not count. A quarantined run, a hybrid run's BC half and a slowdown stop are always
-  `narrowed`. With a red baseline it is `narrowed-degraded`. `validity.scoreDescribes` names the reason and the number of missing mutants, so
-  the console prints its SCOPE line for these runs. A resume that measures the rest carries no mark of the stop. No verdict, count, score or
-  exit code changes. Also, a stop signal that arrives as a quarantine ends the run no longer makes the report say that every mutant was scored.
-- **The exported HTML page says when the run did not measure the whole project** (PR-873, R199). `lethal export --format mutation-elements-html`
-  now starts the page with the run's scope, LethAL's own score, what the viewer's "of total" figure counts, and the caveats' names. A full
-  run's page is as before. A report too old to have `validity` is refused for the page; `--format mutation-elements` still takes it.
-  `scripts/export-mutation-elements.ts --html` writes the same page with the viewer inside it. That script's page broke when a source line
-  held `</script>`; the shipped command's page did not.
-- **The recheck of withheld kills no longer refuses a run with several `--operator` flags** (PR-867, R1419). On al-runner v3 the recheck was
-  refused when one of the operators had no mutant among the ones to recheck, so every withheld kill stayed `error`. The shaped-survivor
-  recheck had the same fault. When the recheck of withheld kills is skipped or fails, each one's `failureNote` now says why, and the
-  console's line on withheld kills gives the number (not when the session was stopped, which the report already says). An
-  `--operator` that finds nothing in the run itself is still refused.
-- **LethAL says when `alRunnerV3.noClient` is what stops a run** (PR-859, R1411). `al-runner-v3-baseline-uniformly-refused` names the
-  setting as the cause when al-runner refuses every test over `--no-client`. `hybrid-session-kind` and the `GUI EXECUTION (al-runner v3)`
-  line, which advise the setting, say when it cannot be used (upstream #10683). Only texts change.
-- **`confirm-merge` says which noted mutants BC did not settle** (PR-858, R1414). Before, a BC `survived` counted as measured even when the
-  refused test also failed or did not run on BC. Each such row now carries `notSettled` with the reason, `totals.noted` counts them, and they
-  stay in the "check first" sentence. No verdict and no score changes. `--confirm-from` also finds a survivor's mark behind another note
-  (R1410), so an older pair that holds one is refused: run the confirm again.
-- **`--confirm-noted only-alone`** (PR-858): `--confirm-from` sends only the survivors marked `[v3-only-alone-tests]` (R1406), and the merge
-  says how many noted mutants were left out. The default sends every noted mutant, as before.
-- **The summary at the end of a run says which survivors no test reached** (PR-861, R1289). "SURVIVORS BY PROCEDURE" now counts the
-  survivors no test reached (add a test case) apart from those a test reached (check the result), in total and per procedure. The
-  counts follow the same rule as `lethal explain`. Only the printed text changes: no verdict, no score and no report field.
-- **`--skip-known-survivors` says so when it skips nothing** (PR-854, R1407). A new warning, `history-nothing-skipped`, comes when no
-  mutant matched a survivor of the latest finished run and no other `history-*` warning says why. It lists the possible reasons. It and
-  `history-hidden-files-changed` name the remedy for alternating scopes: one results store per scope (`--db`). No verdict and no skip changes.
-- **`lethal verify` leaves out a requested test with no valid green unmutated run, in place of voiding the
-  survivor** (PR-650, R1331). The mutant runs against the remaining tests. A kill by a stable NEW test stands; a kill
-  by an old test and a survival read `error`, naming the tests left out in `invalidBaseline`. Any such row blocks
-  exit `0` (`5`, or `4` when every row is `error`). Before, one red new test made every survivor it reached `error`. Verify schema v10:
-  `invalidBaseline` may now sit on a `killed` row.
-- **`condition-true` and `blank-argument` are default operators; `--profile slim` is the old default set** (PR-209,
-  R868, R1136). A default run now holds both, with R868's hang rules. Measured on a partner project: more mutants
-  at a lower cost a mutant, and somewhat more wall time. `swap-workdate-today` stays opt-in. `--profile slim` on `run`
-  (and `run --dry-run`) leaves the two out: they are not walked at all, so slim is the old default set exactly. The
-  report flags it `operator-narrowed`. `--profile` with `--operator` is refused; with `--exclude-operator` the
-  exclusions add up; an unknown profile name is refused.
-  **Old stores and stages:** a new default run carries a fingerprint marker, so `--resume` of a store an older default
-  run wrote refuses by name and points to `--profile slim`. Slim keeps the OLD fingerprint, so it resumes that store.
-  **Compare old campaign stages with `--profile slim`:** a stage frozen before this change holds the old set.
-- **R1136, a new hang rule:** `condition-true` is refused on an `if` whose then-arm `exit(...)`s from a procedure that a
-  loop's exit test (`until`, `while`) of the same object calls, in both polarities, and `blank-argument` is refused
-  anywhere inside such a procedure. The shape `repeat ... until NextRow() = 0` could otherwise run forever.
+**How to read this release.** It gathers four months of work since 0.1.0-alpha.3. Within each heading,
+the entries run roughly newest first, and an older entry can describe a state a newer one changed. Two
+changes touch many entries:
+- The .NET al-runner backend (v2) is retired (R654). Entries about `--backend al-runner`, the `alRunner`
+  config section or its `--server` transport describe a backend that no longer exists; the Rust
+  al-runner (`al-runner-v3`) replaces it.
+- The identity scheme moved many times. An entry's "marks files need `"identityScheme": N`" was true
+  when it landed; at this release the scheme is 49.
+
+Statements below that were true when written and are not today:
+- "a third value of the opt-in setting `LETHAL_V3_UNIT_ORDER`": `costliest-last-window` is now the
+  default (R1468, first under Changed).
+- "`lethal.condition-true` and `lethal.blank-argument`, opt-in": both are default operators now (PR-209,
+  under Changed).
+- al-runner-v3's first entry, "one-shot only; `--workers > 1` … refused": v3 now runs serve-entries and
+  several lanes (R761, R766).
+- "LethAL Control 1.0.0.24 is the minimum": the minimum is now 1.0.0.29, and 1.0.0.32 for client mode and
+  1.0.0.34 for warm replay; this release's control app is 1.0.0.34.
+- "Today's eight lagging baselines wait on R690 … and R683": R690 is done, and R683 was merged into R1144.
+- Gaps an entry calls filed or open have since been closed: R299 (a stated limit), R407, R562, R563,
+  R568, R571, R572 and R674.
+- "the daemon stops a test at its own 60 s whatever the budget" (R515): since R517 the daemon is sent
+  `--test-timeout`.
 
 ### Added
 
@@ -231,153 +126,6 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
   a global or another procedure; a self-call or a call that leads back), and the refusal is counted. Name matching cannot
   see another object or a record field: the limits are in `docs/using-lethal-from-an-agent.md`. Fixture `sandbox-optin`,
   checked by hand on v3 and BC, not by a gate.
-
-### Fixed
-
-- **al-runner v3: LethAL no longer changes report layouts in your test project** (PR-898, R1435). When LethAL compiled the test app, the AL compiler created missing RDLC and Word layout files in your project and rewrote those that did
-  not fit the report's dataset. Now it leaves them alone, and tests run with the layouts you have. **A run can now stop on a missing layout file** (AL1081) where it was created before. The error names the file: build the test app once yourself, or commit the file.
-- **On al-runner v3, a restarted daemon no longer compiles the app again because of LethAL's own cross-checks** (R1443). LethAL runs some test codeunits once more in a process of their own, and each left a compiled copy that nothing read again; al-runner keeps four per project.
-  On a large app that cost one extra compile in the baseline (49 s in one run). No verdict changes.
-- **Messages no longer name servers, hosts or folders that exist only where LethAL is developed** (R1442). They say what the server or the machine does instead.
-- **On al-runner v3, a mutant that only a failing baseline test reaches is now an `error` that names the test** (R1428). LethAL dropped what a
-  failing test had reached, so such a mutant read `survived` in a table trigger and a plain `no-coverage` elsewhere, as if your suite had a gap.
-  If a baseline test fails in your run, some `survived` and `no-coverage` mutants can move to `error`, and the score can change with them. In a
-  trigger of an object no passing test touches, it is enough that the failing test touched the object. Fix the failing test, and they are measured
-  or read `no-coverage`. With no failing test nothing changes. A baseline test stopped by the time limit still says nothing about what it reached. `--backend bcdev` already named failing tests. A `--resume` of a run made before this version can keep the old reading; a run
-  without `--resume` does not.
-- **An old verdict no longer wins over a newer run's different one** (PR-857, R1409). After an edit outside a mutant's own procedure,
-  `--skip-known-survivors` could skip a mutant that a newer, interrupted run had killed, and a resume could copy an old survivor or an old
-  kill past a newer verdict. Now the mutant runs again, and the warning (`history-newer-verdict`, or a reason in `resume-recorded-not-carried`)
-  names the newer run. New warnings `history-source-changed` and `resume-source-changed`: old verdicts were reused although the source changed.
-  **A results store with a run resumed before this fix can still hold a stale survivor:** one finished run without the flag settles it.
-- **The `large-method` warning reads the real emitted text, and a quarantine names the suspect** (R826, R875, GitHub
-  #28). The warning now measures the largest method in the text LethAL actually emits, instead of estimating it, so it
-  catches files the estimate missed (a few, on partner projects), and it no longer fires on a long chain whose method is small.
-  The 512 KB figure is still not a measured limit, and the warning refuses nothing. When a batch holding such a method is
-  quarantined because a run's fate on the server is unknown, as when the service tier stops, the quarantine reason names
-  that method as one suspect, not as the cause.
-- **AL does not short-circuit, and the design no longer says it does** (R855). `false and Bump()` runs `Bump()`, measured
-  on BC 28.4. `design.md` keeps the name `short-circuit-operand`, which is historical.
-
-### Changed
-
-- **`bcdev` starts every test on the WorkDate a BC client session gets at login** (R1127, coord PR-180). In a demo
-  company such as CRONUS, that is the last G/L entry's posting date (Base Application's `GetDefaultWorkDate`), as BC's
-  own test runner and `al-runner-v3` see it. Before, it was the OData session's Today, so a test that reads the default
-  WorkDate could give a different verdict on the two backends. A non-demo company is unchanged. Needs LethAL Control
-  1.0.0.27: the minimum is now 1.0.0.27 (`MIN_CONTROL_VERSION`).
-- **`bcdev` refuses a start WorkDate that moved during a run** (R1131, coord PR-196). The control app now returns the
-  start date each test ran under. A batch's baseline fixes one date; a later answer on another date, and the rest of that
-  batch, is `error` / `workdate-changed` (never a kill or a survivor), and the report names `baselineWorkDate` (the first
-  batch's). Two baseline calls inside one batch that disagree stop the session (`BaselineWorkDateUnstableError`). A
-  `--resume` baseline snapshot, batch 0's included, is reused only when the server's start date, read by `HarnessInfo` at
-  that batch's deploy, equals the date stored with the snapshot; otherwise the baseline runs again. A snapshot with no
-  date is never reused. Needs LethAL Control 1.0.0.28: the minimum is now 1.0.0.28. The explain schema is v32.
-- **tree-sitter-al 4.5.0 to 4.6.0** (R855, coord R-861). Valid AL that 4.5.0 could not read now parses: long `if` chains with `#if` inside, `end;` in both arms of a `#if/#else`, `#if` regions in routine headers and var sections, qualified and numeric `extends`, and split procedure preambles. A dotted base name is read by its last segment (a numeric one by object id), so refusals such as R487's still fire. A member with two `#if` var blocks, or a nested one, gets one latch with every arm's `var` blanked, proved with `alc`. No mutant identity moves: the five-set diff is identical on 575 projects.
-
-- **The README's operator counts are per tier** (R868). Opt-in operators now sit in Tier 1 as well as Tier 2, so each tier's
-  default count leaves its own opt-ins out.
-- **Breaking: `--json` prints the bc-toolbox CLI envelope** (R870, GitHub #27). `lethal doctor --json` and
-  `lethal campaign compare --json` now print `{ schemaVersion: "1", status: "ok", data, warnings }`, and their former
-  document is `data`: read `data.checks[].name`, not `checks[].name`. When a command cannot produce its result, stdout is
-  `{ schemaVersion: "1", status: "error", warnings, error: { code, category, message, retryable, details, nextSteps } }`,
-  with `INVALID_ARGUMENT`, `CONFIGURATION_ERROR`, `UNCOMMITTED_PRECOMMITMENT` or `INTERNAL_ERROR`. Logs stay on stderr,
-  and no exit code changes. Without `--json` nothing changes. The schema is `schemas/cli-envelope-v1.schema.json`,
-  vendored from `@sshadows/bc-toolbox-envelope` 0.1.0.
-- **Behaviour change: a missing dependency now stops an al-runner-v3 run by name** (R860, upstream #7139). From al-runner
-  edge a461e6310, a dependency app that is not in the package folder no longer runs without it with a warning: al-runner
-  stops, and LethAL stops the session at the first request with the app's name, id, publisher and version, and the fix:
-  put the app's `.app` file in `packagesDir`. The `.app` must carry AL source: a symbols-only `.app` may stop the run
-  again. If v3 names more apps than the message lists, fix those too. It is never a kill or a survivor, and it is not retried. LethAL does not pass
-  `--allow-missing-dependencies`, because a run without the app would score kills Business Central never gives. Older
-  builds already stopped on their `dependency skipped:` line (R590); only the words differ. Leg C's
-  `dependency-skip-line` fact accepts both forms.
-- **A target that clashes with an installed app that is not its dependent is refused before it is published** (R847). The
-  check asks the server by key about only what is new in the target (objects and fields on tables it does not own), then
-  reads the named app's own package and refuses from that. A server answer alone never refuses. A table name that more than
-  one app in the target's dependency closure could give, or a dependency that cannot be read, only warns. Needs the control
-  app 1.0.0.25: the minimum is now 1.0.0.25 (`MIN_CONTROL_VERSION`).
-- **`--baseline-timeout-ms` is a real flag now** (R821, GitHub #46). The reports have told users to raise it since R658, but
-  `run` refused it. Default 120000; refused with `--dry-run`.
-- **BC 29 Ready-to-Run wrappers are read as the apps they hold** (R820, GitHub #47). System Application, Base Application
-  and Business Foundation from a BC 29 dev endpoint no longer read as missing or unreadable, in the v3 version check and in
-  the dependency digest. A wrapper that does not fit the exact shape still refuses. Synthetic wrappers only: not run on a
-  real BC 29 package.
-- **A test codeunit whose OnRun fails no longer reads as "selected no test" on one-shot v3** (R815). A mutant that makes
-  OnRun fail reads `error`, and the session goes on. On the unmutated build the run stops with
-  `al-runner-v3-codeunit-ran-no-test`, naming OnRun. A real selection miss reads as before.
-- **LethAL's own al-runner follows edge; users install a listed release** (R813, R814). The daily update gate has two
-  tracks: `edge` moves `current`, only forward, and a numbered release only joins a gate manifest that ships with LethAL.
-  A build whose readings equal `current`'s committed pin passes with no person, as a row that names that pin and holds no
-  reading; anything that moved still needs a pre-commitment first. The `al-runner-v3` backend now accepts a listed
-  release's exact binary with no local `.gated`, and any other binary is refused with the install command. That is a
-  **sibling build** of the commit LethAL tracks: edge's files are replaced in place, so an old edge build cannot be fetched.
-- **The v3 serve keep rule takes today's http refusal, and `serve-keep-reasons` reads `matches` again** (R808): the
-  `http` entry of `V3_SERVE_SAFE_REFUSALS` also keeps the serve daemon on alpha.7 and alpha.12's wording ("... that a test
-  handler does not answer ..."), exact at both ends; alpha.2's wording still keeps. A project whose test hits that refusal
-  no longer closes the daemon. The update gate's `serve-keep-reasons` fact now runs a public-host http test, and a build's
-  pin can record that `commit` is a plain pass and `onrun-failed` has no row for the test method (alpha.7 gives a
-  `Codeunit<n>.OnRun` fail row, alpha.12 no row at all), so the fact reads `matches` on alpha.6, alpha.7 and alpha.12
-  instead of a standing `diverged`. Speed and a warn fact only: no verdict moved.
-
-- **tree-sitter-al 4.4.1 to 4.5.0** (R796, R801). Members that 4.4.1 swallowed
-  into a global `var` section (R720, R327) are direct members; seven new statement containers are classified (none adds a
-  slot); `IDENTITY_SCHEME` 43. A loop condition's `#if` prefix is now read by the hang check (`loop-hazard.ts`), because 4.5.0
-  admits shapes 4.4.1 refused. Measured corpus moves: BC.History +98 -14 and 2 ordinals, a few on one partner project, the fixtures and the other partner projects identical.
-  The vendored WASM reference is the v4.5.0 release asset. Review fixes (addendum 0b929aed): every reader that follows a
-  `#if` tail now follows a prefix too (one `sideParts` helper), and a name declared under a `#if` inside `A, #if B, #endif
-  C: T` is conditionally declared (unknown); both only refuse or tag sites. The 12 gate baselines still at scheme 42 are
-  re-recorded under R810.
-- **One run seed for every al-runner v3 process** (R807): LethAL sets `ALRUNNER_SEED=1` in the environment of every
-  al-runner process it starts (one helper, `v3ChildEnv`), so `Random`, `CreateGuid` and SystemIds draw the same values in
-  every request and run (al-runner 3.0.0-alpha.11 and later draw a fresh seed otherwise). An answer that reports another
-  seed refuses the session by name (`AlRunnerV3SeedError`); an answer with no seed is accepted. The seed is recorded in the
-  report as the optional `runSeed` of the v3 execution context. A test that depends on those values now reads the same every
-  time, so v3 cannot report it as flaky. Leg O1 gains a seed sub-check, and `alpha.12-d4bc8d3a5` is pinned (O1's partner-project set
-  lists its package apps there).
-- **Update-gate leg O1 now probes Commit isolation** (R804 part 2): four more requests to the same serve daemon
-  (`[C,R]`, `[R,C]`, `[C1,R1,C2,R2]`, `[R]`) run a new `Order Commit Writer` codeunit, whose six tests each write one
-  kind of state and call `Commit()`. A build whose pin records `commit-under-test-isolation` as `gone` must pass them
-  all and leave the Readers at the defaults; any other build must refuse each with the commit refusal text. A build that
-  passes them without the pin is `held`. Judged by `judgeOrderProbe`; the pin lookup is `o1CommitRuns`.
-- **Tests with their own short timeout get 60 s on the Windows CI job** (R726c): `ownTimeout()` in
-  `@lethal/engine/own-timeout` raises a test's own timeout to at least verify's shared 60 s there, because a test's own
-  timeout wins over `--timeout`. Verify tells the test child through `LETHAL_VERIFY_OWN_TIMEOUT_FLOOR`, set only on
-  Windows CI (the child's `CI` is always true, so it cannot tell by itself). Linux and local runs are unchanged. A
-  guard test fails on a short own timeout left unwrapped, whether a literal, a constant or a computed value. R726 records the ruling: no Defender exclusion and no diagnostic step.
-- **Verify's console names every test that timed out in one line** (R726b): `timed out (N): <file> > <test>; ...`,
-  after the failure list. Hook timeouts count too, and each test is named under its own file. A run with no timeout
-  prints no such line. R726 also records two more Windows CI stalls since
-  its mitigation, and no proven cause.
-
-- **Leg C's `timeout-is-cpu` no longer reads `diverged` on a correct build when the machine is busy** (R789). It now
-  pins both calls and the busy loops to the least busy core (two `/proc/stat` samples; core 0 if unreadable), and a
-  stopped run A that took over 3000 ms reads `unmeasurable` (core contended), not `diverged`. A build that counts
-  wall time still reads `diverged`.
-- **The serve order probe is leg O1 of the al-runner-v3 update gate** (R784). One serve daemon takes Writer and
-  Reader entries in five request shapes; any state a Reader entry sees from a Writer entry fails the gate, so a build
-  that stops isolating entries cannot become `current`. R778's kill-pair batching rests on that isolation.
-  New fixtures `fixtures/sandbox-order` and `fixtures/sandbox-order-tests`.
-- **al-runner-v3 serve-entries sends the kill pairs in a few batched requests** (R778). Each kill's NONE confirm and
-  mutant reproduction used to cost one request (about 0.6 s on a partner project's slice, most of its mutant loop). Now
-  they travel in chunks right after the prefetch, and a stored pair is used only for a kill that came from the
-  prefetch and a pair that ran after it; anything else sends today's pair. Verdicts are meant to be identical (the gate
-  decides). New counters `pairBatchRequests`, `pairBatchStored`, `pairBatchServed`, `pairBatchRefused` in the
-  serve-entries close line.
-- **A forced fresh probe no longer writes the probe cache** (R770). `--fresh-probe`, `LETHAL_V3_FRESH_PROBE=1` and the
-  gates' sessions skip the write (the receipt says "forced; not cached"), so the pinned build folder stops filling with
-  entries no later session can match. A normal miss still writes.
-- **al-runner-v3: the Sleep coverage rule (§6) is retired on pinned builds that fixed Sleep** (R768, R-762 B). When
-  the build's pin and the session's own probe both read `sleep-is-noop` gone, a covering pass under a mutant is no
-  longer refused, mutant calls ask for no `--coverage-json`, and serve-entries opens no coverage window. Unpinned
-  builds keep the rule. Gate leg X (d) moves to 2 killed / 3 survived / 0 error there; X (e) and (f) are not applicable.
-- **al-runner-v3 one-shot kill confirms no longer ask v3 for coverage** (R764). The orchestrator already sends confirms
-  with coverage `none`; the backend ignored it and sent `--coverage-json` and joined the result. Now an unmutated
-  call that asked for `none` sends neither. The real baseline and every mutant call are unchanged. No verdict can
-  move: a confirm's coverage fed nothing scored.
-
-### Added
-
 - **`lethal verify` honours the source run's `--tests-only` and `--exclude-test`** (R759). A run now records what it
   left out (`runs.test_narrowing`), and verify reads it: those tests are not new, so they are not planned, rerun or
   counted toward `--max-new-tests`, and the JSON lists them in `excludedTests` (reasons `tests-only`,
@@ -660,6 +408,248 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 
 ### Changed
 
+- **al-runner v3: the last window's order and known hangs are now the default** (R1468). With nothing set, `LETHAL_V3_UNIT_ORDER`
+  is `costliest-last-window` (below), and the known hangs come from the run's own results store (`--db`): its last finished run
+  before this one. With no store yet, or one that does not fit, one line says so and the run goes on without them; nothing is
+  refused. `LETHAL_V3_UNIT_ORDER=manifest` gives the old order, `LETHAL_V3_KNOWN_HANGS=off` reads no hangs, and a path there
+  still reads that store and refuses it by name if it does not fit. The order moves whole blocks only, never the tests inside a
+  mutant's walk, so it is designed not to change a verdict. Measured in full runs of one large project: the order alone and the
+  known hangs alone changed no verdict and no killing test, and most of the idle time at the end of the run was gone. A project
+  with few hangs gains little. A new line at the end of each mutant phase gives the idle lane
+  seconds after the lanes' last requests, so a run where the order stops helping shows it.
+- **On BC every mutant's tests now run in one fixed order; `--kill-ledger` brings the old order back** (R1412). The old default ran a procedure's earlier
+  killers first. That could put a test ahead of another test of its codeunit whose leftover state it needs to fail, and the mutant was reported `survived`.
+  In our own test project on BC, four mutants that a test can catch were reported `survived` until now; they are now `killed`. `lethal verify` changes too. What you lose: the two orders never share verdicts, so the first
+  `--skip-known-survivors` run skips nothing, and an unfinished older run needs `--kill-ledger` to resume (the identity scheme, below, can refuse it too). Some mutants can also move from killed to
+  survived, where the kill rested on the old order. `--no-kill-ledger` is the default and still accepted. al-runner-v3 does not change.
+  **Time:** measured on one area of a real app (173 mutants with covering tests, two runs an order): no verdict changed, and a mutant took 19 % less time in all. A kill took 2.7 times as long, because the killing test
+  comes later; a survivor was cheaper, because the old order often ran all its tests twice. So an app with many kills, and few survivors that ran twice, can take longer: up to about a tenth, by a replay of another area.
+- **al-runner v3: a third value of the opt-in setting `LETHAL_V3_UNIT_ORDER`** (R1447). With several lanes, a long run can end with most of them idle while one or two large blocks (one procedure's mutants each) finish.
+  `costliest-last-window` hands out the last window's blocks costliest first, and where packing is on, in packs of at most 32 entries. Blocks with the same estimated time go by their number of test runs (each mutant's tests, added up), larger first. A window is a share of the batch's work that LethAL plans together. With several lanes each batch says before its mutants start whether the setting applies: not with one window, and not under a time budget. The default stayed as it was then (it changed later, R1468, above). It costs no measurable extra CPU time: 0.4 % more a test on one part of a real app with 8 lanes, where two equal runs differ by 1.1 %. What it saves in full runs is in the R1468 entry above.
+- **al-runner v3: less waiting between requests on every lane but the first** (R1446). Before each request LethAL checks that the files are still the ones that were compiled. Every lane but the first works on a
+  copy, and the copy's file times were cut to whole milliseconds, so nearly all resources and packages in it were read and hashed again each time. Now each copy is compared by its bytes once, and after that with its own
+  sizes and times. A file changed later is still found, also when its modification time was put back, where the file system keeps a change time. Verdicts do not change.
+- **On a BC server, the refusal of a resume against another test app no longer says that its content must have changed** (PR-899, R1445). The same source, built again from a folder that lists its files in another order, also
+  counts as another test app. The refusal and the `history-test-app-changed` warning now name both causes, and the refusal says how to resume where that is possible: publish the old package again. What is refused does not change.
+- **al-runner v3: an empty placeholder test no longer stops the run** (PR-892, R1434). al-runner reports no coverage for a green test when nothing ran in it or just before it. LethAL
+  could not tell that from a lost answer, and stopped at baseline without a report. Now it goes on when two things prove that nothing ran: the test's source, and al-runner's own totals. Without both, or when the
+  test is its codeunit's first, it still stops, and the error names the test and says what is missing, and what to do where a change to the test helps. No run that finished before changes.
+- **al-runner v3: a table trigger in a table that no test reached now reads `no-coverage`, not `survived`** (PR-882, R1427). Such a mutant ran every passing test of the suite, and then counted as a survivor. Now
+  it does not run when every baseline test has a coverage answer and none of them, whatever its result, has a line in that table. What you see: fewer `survived`, more `no-coverage`, a shorter run, and a score that goes
+  up a little, because `no-coverage` is not in it. **No test got better.** On one large project the score rose slightly. Business Central's own coverage agrees for every passing test that it could measure. Some passing tests
+  failed there or were not run there, and the 203 tests that al-runner refused or that failed on al-runner were not run there either. Each such mutant carries a note that ends in `[v3-no-test-in-table]` and says how many
+  tests did not pass; the run's summary counts them. Any doubt keeps the old way: one test without an answer, or a refused test with a line in the table. Code that runs at install is not measured; a mutant is not
+  active there. `--confirm-from` sends one such mutant per table to BC, for at most 12 tables, and `confirm-merge` says first if BC contradicts al-runner there. Results of BC backends do not change.
+- **al-runner v3: a mutant in code that runs before a codeunit's first test is now run against the codeunit's other tests too** (PR-886, R1431).
+  al-runner runs the login and the test codeunit's `OnRun` once, before the first test, and reports that code under the first test only. So such a mutant ran
+  against the first test alone, and read `survived` when a later test checked what the code did. Now the codeunit's other green tests run against it as well. What you see: some
+  `survived` become `killed`, more tests run per mutant, and a run takes longer. A `survived` can also become `error` or `timeout-killed`, when an added test is
+  refused, is stopped, or is not stable alone under the mutant. al-runner does not say which lines came before the first test, so
+  the mutants in the first test's own code get the extra tests too. A mutant's new field `coveredByStart` names them, and they run last. New warning: `coverage-start-unknown`.
+  A mutant that only a red, refused or timed-out first test hit is as before. **The first `--resume` after this update runs a fresh baseline for each batch, on BC too,** because
+  a stored baseline does not say which test ran first. Across a BC restart that resume carries no survivor. Results of BC backends do not change.
+- **al-runner v3: a clearer stop when a test reaches the time limit without any mutant** (PR-888, R1433). Such a test still stops the run when a mutant needs its codeunit. The run now stops as
+  `al-runner-v3-entries-warmup-dirty`, where it often said `al-runner-v3-entries-warmup-disagrees`, and the message names the test and the way out: leave its test file out with `--tests-only`, or use the slower one-shot transport.
+  Also: when an error ends a run late, the report now says that the verdicts so far stand only if the error is about LethAL's own request. For a refused answer, a daemon that does not start and other signs
+  of a possible change on the machine it says that LethAL cannot say. The verdicts are kept in both cases.
+- **al-runner v3: a change of the files under a run is found in more places** (PR-893, R1435). After a batch's last request LethAL compares the batch, the test project and the package folder once more, so a change during that request is found too.
+  It also compares the al-runner binary at each start of it, and the .NET sidecar and the licence file there and after the last request. A difference stops the run and says what kind of file changed, in most cases with its name. With the binary replaced, the verdicts so
+  far stand; otherwise the current batch's verdicts become errors and the next run measures them again. For a changed file, batches that passed their last check are no longer taken back. The comparison now includes a resource folder and a logo that
+  lie outside the test project; a link inside such a folder refuses the run, as a link inside the project does. It leaves out LethAL's own report, results database, progress file and config file, and the licence, so these may lie inside the project.
+- **al-runner v3: all batches of a run are now measured on the same files** (PR-898, R1435). A package or a test project file that changed between two batches went unseen. Now the run stops before the next batch, names the
+  files, and the verdicts so far stand. Put the old files back and use `--resume`, or start a fresh run. The rechecks at the end of a run are dropped when the files changed. `--resume` refuses when any file of the test project
+  differs from the run's, and names it; before, it saw only `.al` files and packages. **A run made before this version can therefore not be resumed on al-runner v3,** and its baselines are not used again.
+  You may edit these files at the root of the test project at any time: `README.md`, `CHANGELOG.md`, `LICENSE`, `.gitignore`, `.gitattributes`, `.editorconfig`, `rad.json` and the test app's own built `.app`, unless `app.json` makes
+  them resources. The translation files that the AL compiler writes itself do not count either (new warning `al-runner-v3-translation-files-not-compared`, for an app name that Windows cannot use as a file name).
+  The run also stops when al-runner downloads its demo data during the run, after tests ran without it or with another build's: start a fresh run then.
+- **A test project given through a link keeps its `app.json`** (PR-893, R1438). When `app.json` named a path with `\` or in the wrong letter case, LethAL corrected it in a copy. With `--tests` pointing to a link, the correction went into your own
+  file, and on al-runner v3 the run then stopped. If you run LethAL that way, look at your `app.json`: the paths mean the same, but the file may have been rewritten.
+- **al-runner v3: an error late in a run no longer costs the report** (PR-887, R1432). Once a test has decided a mutant, any error that ends the run gives a `quarantined` report and exit code `3`, where
+  it gave no report and exit code `1`. The reason names the error and says whether the verdicts so far stand, or that LethAL cannot say. Two errors make the last verdicts doubtful: source or test files that
+  changed during the run, and a dependency that al-runner left out. Then that batch's verdicts become errors and the next run measures them again; before, a resume carried them. When no verdict is left,
+  `--resume` has nothing to continue: run from scratch. The error with its stack is on stderr. An error before the first verdict still ends the run with exit code `1`. Other backends are unchanged.
+  Also: the "dependency left out" line is now seen beside a failed request too, and changed files found at a kill's second run stop the run instead of giving a warning.
+- **al-runner v3: a stronger check that each test ran against its own mutant** (PR-885, R1430). al-runner sends a fingerprint of the mutant's text with every answer entry. LethAL now compares it on every
+  request, not only on those without check entries; a wrong one is an error, never a verdict. al-runner builds before 4 December 2026 send none: LethAL says so once and uses the check entry alone. A build
+  that sends it only sometimes ends the run: as `quarantined`, with the report and the reason, once a test has decided a mutant; before that with exit code `1`. An
+  answer cut at a timeout has none either: a survivor that rests on one gets the note `[v3-echo-only-cut]`, and the run's summary counts them.
+- **al-runner v3: fewer requests are sent twice** (PR-884, R1429). LethAL leaves out a check entry where it can, but threw the whole answer away and asked again when
+  al-runner refused a test in it. It now keeps the check entries from the start where the baseline already showed such a refusal. On one large project those second sends were
+  about a fifth of the request time. The end line now says how many entries were thrown away. No verdict changes.
+- **A resume refuses when a baseline test turned red under verdicts it carries** (R1298). A test that was green in an earlier run of the
+  resume chain and is red now stops the resume with exit `1` when a mutant depends on it, before that batch is scored. New flag
+  `--accept-baseline-drift` goes on, except in a batch with no green test. The campaign fence denies the flag. The caveat `resume-baseline-drift` and `resumeBaselineDrift.mutants` now name only mutants that
+  depend on a test turned red; a test turned green is in `resumeBaselineDrift.tests` and the warning, with no caveat.
+- **tree-sitter-al 4.6.0 to 5.4.0; the identity scheme is now 49** (PR-751, R14). What you lose: results stored by an earlier version
+  (history, `--resume` and equivalence marks) are not used, so the next run measures every mutant again. Marks files (`lethal.equivalent.json`) need
+  `"identityScheme": 49` after you re-check each mark against a fresh report. LethAL now also keeps a list of the
+  `#if` shapes it supports. `#if` around whole statements, members and objects is on it. A file with any other shape gets no mutants, and the
+  report names the file and the shape (`unhandled-directive-shape`). Examples: an `#if` directly under an `if`, a case label or `asserterror`, an `end;` split
+  by `#if`, a call whose closing parenthesis is inside the arms, an `#if` around one side of a comparison, a whole condition or one argument (R1421). The same holds for a file with an `#if` where the parser reports an error inside a
+  procedure body (`parse-error-beside-directive`). Some of these files were mutated before, and could give AL that does not compile.
+  One Base Application file that LethAL mutated before is now refused whole: `MfgCarryOutAction.Codeunit.al`, because of an `#if` directly under an `if`.
+- **A stopped run, a quarantined run and a hybrid run's BC half now read `reliability: "narrowed"` where they read `"full"`** (PR-877, R1423).
+  The rule: a report with fewer mutants than the run planned is `narrowed`, whatever ended the run (`--time-budget`, a signal, a guard, a
+  quarantine); a stop after the last mutant does not count. A quarantined run, a hybrid run's BC half and a slowdown stop are always
+  `narrowed`. With a red baseline it is `narrowed-degraded`. `validity.scoreDescribes` names the reason and the number of missing mutants, so
+  the console prints its SCOPE line for these runs. A resume that measures the rest carries no mark of the stop. No verdict, count, score or
+  exit code changes. Also, a stop signal that arrives as a quarantine ends the run no longer makes the report say that every mutant was scored.
+- **The exported HTML page says when the run did not measure the whole project** (PR-873, R199). `lethal export --format mutation-elements-html`
+  now starts the page with the run's scope, LethAL's own score, what the viewer's "of total" figure counts, and the caveats' names. A full
+  run's page is as before. A report too old to have `validity` is refused for the page; `--format mutation-elements` still takes it.
+  `scripts/export-mutation-elements.ts --html` writes the same page with the viewer inside it. That script's page broke when a source line
+  held `</script>`; the shipped command's page did not.
+- **The recheck of withheld kills no longer refuses a run with several `--operator` flags** (PR-867, R1419). On al-runner v3 the recheck was
+  refused when one of the operators had no mutant among the ones to recheck, so every withheld kill stayed `error`. The shaped-survivor
+  recheck had the same fault. When the recheck of withheld kills is skipped or fails, each one's `failureNote` now says why, and the
+  console's line on withheld kills gives the number (not when the session was stopped, which the report already says). An
+  `--operator` that finds nothing in the run itself is still refused.
+- **LethAL says when `alRunnerV3.noClient` is what stops a run** (PR-859, R1411). `al-runner-v3-baseline-uniformly-refused` names the
+  setting as the cause when al-runner refuses every test over `--no-client`. `hybrid-session-kind` and the `GUI EXECUTION (al-runner v3)`
+  line, which advise the setting, say when it cannot be used (upstream #10683). Only texts change.
+- **`confirm-merge` says which noted mutants BC did not settle** (PR-858, R1414). Before, a BC `survived` counted as measured even when the
+  refused test also failed or did not run on BC. Each such row now carries `notSettled` with the reason, `totals.noted` counts them, and they
+  stay in the "check first" sentence. No verdict and no score changes. `--confirm-from` also finds a survivor's mark behind another note
+  (R1410), so an older pair that holds one is refused: run the confirm again.
+- **`--confirm-noted only-alone`** (PR-858): `--confirm-from` sends only the survivors marked `[v3-only-alone-tests]` (R1406), and the merge
+  says how many noted mutants were left out. The default sends every noted mutant, as before.
+- **The summary at the end of a run says which survivors no test reached** (PR-861, R1289). "SURVIVORS BY PROCEDURE" now counts the
+  survivors no test reached (add a test case) apart from those a test reached (check the result), in total and per procedure. The
+  counts follow the same rule as `lethal explain`. Only the printed text changes: no verdict, no score and no report field.
+- **`--skip-known-survivors` says so when it skips nothing** (PR-854, R1407). A new warning, `history-nothing-skipped`, comes when no
+  mutant matched a survivor of the latest finished run and no other `history-*` warning says why. It lists the possible reasons. It and
+  `history-hidden-files-changed` name the remedy for alternating scopes: one results store per scope (`--db`). No verdict and no skip changes.
+- **`lethal verify` leaves out a requested test with no valid green unmutated run, in place of voiding the
+  survivor** (PR-650, R1331). The mutant runs against the remaining tests. A kill by a stable NEW test stands; a kill
+  by an old test and a survival read `error`, naming the tests left out in `invalidBaseline`. Any such row blocks
+  exit `0` (`5`, or `4` when every row is `error`). Before, one red new test made every survivor it reached `error`. Verify schema v10:
+  `invalidBaseline` may now sit on a `killed` row.
+- **`condition-true` and `blank-argument` are default operators; `--profile slim` is the old default set** (PR-209,
+  R868, R1136). A default run now holds both, with R868's hang rules. Measured on a partner project: more mutants
+  at a lower cost a mutant, and somewhat more wall time. `swap-workdate-today` stays opt-in. `--profile slim` on `run`
+  (and `run --dry-run`) leaves the two out: they are not walked at all, so slim is the old default set exactly. The
+  report flags it `operator-narrowed`. `--profile` with `--operator` is refused; with `--exclude-operator` the
+  exclusions add up; an unknown profile name is refused.
+  **Old stores and stages:** a new default run carries a fingerprint marker, so `--resume` of a store an older default
+  run wrote refuses by name and points to `--profile slim`. Slim keeps the OLD fingerprint, so it resumes that store.
+  **Compare old campaign stages with `--profile slim`:** a stage frozen before this change holds the old set.
+- **R1136, a new hang rule:** `condition-true` is refused on an `if` whose then-arm `exit(...)`s from a procedure that a
+  loop's exit test (`until`, `while`) of the same object calls, in both polarities, and `blank-argument` is refused
+  anywhere inside such a procedure. The shape `repeat ... until NextRow() = 0` could otherwise run forever.
+- **`bcdev` starts every test on the WorkDate a BC client session gets at login** (R1127, coord PR-180). In a demo
+  company such as CRONUS, that is the last G/L entry's posting date (Base Application's `GetDefaultWorkDate`), as BC's
+  own test runner and `al-runner-v3` see it. Before, it was the OData session's Today, so a test that reads the default
+  WorkDate could give a different verdict on the two backends. A non-demo company is unchanged. Needs LethAL Control
+  1.0.0.27: the minimum is now 1.0.0.27 (`MIN_CONTROL_VERSION`).
+- **`bcdev` refuses a start WorkDate that moved during a run** (R1131, coord PR-196). The control app now returns the
+  start date each test ran under. A batch's baseline fixes one date; a later answer on another date, and the rest of that
+  batch, is `error` / `workdate-changed` (never a kill or a survivor), and the report names `baselineWorkDate` (the first
+  batch's). Two baseline calls inside one batch that disagree stop the session (`BaselineWorkDateUnstableError`). A
+  `--resume` baseline snapshot, batch 0's included, is reused only when the server's start date, read by `HarnessInfo` at
+  that batch's deploy, equals the date stored with the snapshot; otherwise the baseline runs again. A snapshot with no
+  date is never reused. Needs LethAL Control 1.0.0.28: the minimum is now 1.0.0.28. The explain schema is v32.
+- **tree-sitter-al 4.5.0 to 4.6.0** (R855, coord R-861). Valid AL that 4.5.0 could not read now parses: long `if` chains with `#if` inside, `end;` in both arms of a `#if/#else`, `#if` regions in routine headers and var sections, qualified and numeric `extends`, and split procedure preambles. A dotted base name is read by its last segment (a numeric one by object id), so refusals such as R487's still fire. A member with two `#if` var blocks, or a nested one, gets one latch with every arm's `var` blanked, proved with `alc`. No mutant identity moves: the five-set diff is identical on 575 projects.
+
+- **The README's operator counts are per tier** (R868). Opt-in operators now sit in Tier 1 as well as Tier 2, so each tier's
+  default count leaves its own opt-ins out.
+- **Breaking: `--json` prints the bc-toolbox CLI envelope** (GitHub #27). `lethal doctor --json` and
+  `lethal campaign compare --json` now print `{ schemaVersion: "1", status: "ok", data, warnings }`, and their former
+  document is `data`: read `data.checks[].name`, not `checks[].name`. When a command cannot produce its result, stdout is
+  `{ schemaVersion: "1", status: "error", warnings, error: { code, category, message, retryable, details, nextSteps } }`,
+  with `INVALID_ARGUMENT`, `CONFIGURATION_ERROR`, `UNCOMMITTED_PRECOMMITMENT` or `INTERNAL_ERROR`. Logs stay on stderr,
+  and no exit code changes. Without `--json` nothing changes. The schema is `schemas/cli-envelope-v1.schema.json`,
+  vendored from `@sshadows/bc-toolbox-envelope` 0.1.0.
+- **Behaviour change: a missing dependency now stops an al-runner-v3 run by name** (R860, upstream #7139). From al-runner
+  edge a461e6310, a dependency app that is not in the package folder no longer runs without it with a warning: al-runner
+  stops, and LethAL stops the session at the first request with the app's name, id, publisher and version, and the fix:
+  put the app's `.app` file in `packagesDir`. The `.app` must carry AL source: a symbols-only `.app` may stop the run
+  again. If v3 names more apps than the message lists, fix those too. It is never a kill or a survivor, and it is not retried. LethAL does not pass
+  `--allow-missing-dependencies`, because a run without the app would score kills Business Central never gives. Older
+  builds already stopped on their `dependency skipped:` line (R590); only the words differ. Leg C's
+  `dependency-skip-line` fact accepts both forms.
+- **A target that clashes with an installed app that is not its dependent is refused before it is published** (R847). The
+  check asks the server by key about only what is new in the target (objects and fields on tables it does not own), then
+  reads the named app's own package and refuses from that. A server answer alone never refuses. A table name that more than
+  one app in the target's dependency closure could give, or a dependency that cannot be read, only warns. Needs the control
+  app 1.0.0.25: the minimum is now 1.0.0.25 (`MIN_CONTROL_VERSION`).
+- **`--baseline-timeout-ms` is a real flag now** (R821, GitHub #46). The reports have told users to raise it since R658, but
+  `run` refused it. Default 120000; refused with `--dry-run`.
+- **BC 29 Ready-to-Run wrappers are read as the apps they hold** (R820, GitHub #47). System Application, Base Application
+  and Business Foundation from a BC 29 dev endpoint no longer read as missing or unreadable, in the v3 version check and in
+  the dependency digest. A wrapper that does not fit the exact shape still refuses. Synthetic wrappers only: not run on a
+  real BC 29 package.
+- **A test codeunit whose OnRun fails no longer reads as "selected no test" on one-shot v3** (R815). A mutant that makes
+  OnRun fail reads `error`, and the session goes on. On the unmutated build the run stops with
+  `al-runner-v3-codeunit-ran-no-test`, naming OnRun. A real selection miss reads as before.
+- **LethAL's own al-runner follows edge; users install a listed release** (R813, R814). The daily update gate has two
+  tracks: `edge` moves `current`, only forward, and a numbered release only joins a gate manifest that ships with LethAL.
+  A build whose readings equal `current`'s committed pin passes with no person, as a row that names that pin and holds no
+  reading; anything that moved still needs a pre-commitment first. The `al-runner-v3` backend now accepts a listed
+  release's exact binary with no local `.gated`, and any other binary is refused with the install command. That is a
+  **sibling build** of the commit LethAL tracks: edge's files are replaced in place, so an old edge build cannot be fetched.
+- **The v3 serve keep rule takes today's http refusal, and `serve-keep-reasons` reads `matches` again** (R808): the
+  `http` entry of `V3_SERVE_SAFE_REFUSALS` also keeps the serve daemon on alpha.7 and alpha.12's wording ("... that a test
+  handler does not answer ..."), exact at both ends; alpha.2's wording still keeps. A project whose test hits that refusal
+  no longer closes the daemon. The update gate's `serve-keep-reasons` fact now runs a public-host http test, and a build's
+  pin can record that `commit` is a plain pass and `onrun-failed` has no row for the test method (alpha.7 gives a
+  `Codeunit<n>.OnRun` fail row, alpha.12 no row at all), so the fact reads `matches` on alpha.6, alpha.7 and alpha.12
+  instead of a standing `diverged`. Speed and a warn fact only: no verdict moved.
+
+- **tree-sitter-al 4.4.1 to 4.5.0** (R796, R801). Members that 4.4.1 swallowed
+  into a global `var` section (R720, R327) are direct members; seven new statement containers are classified (none adds a
+  slot); `IDENTITY_SCHEME` 43. A loop condition's `#if` prefix is now read by the hang check (`loop-hazard.ts`), because 4.5.0
+  admits shapes 4.4.1 refused. Measured corpus moves: BC.History +98 -14 and 2 ordinals, a few on one partner project, the fixtures and the other partner projects identical.
+  The vendored WASM reference is the v4.5.0 release asset. Review fixes (addendum 0b929aed): every reader that follows a
+  `#if` tail now follows a prefix too (one `sideParts` helper), and a name declared under a `#if` inside `A, #if B, #endif
+  C: T` is conditionally declared (unknown); both only refuse or tag sites. The 12 gate baselines still at scheme 42 are
+  re-recorded under R810.
+- **One run seed for every al-runner v3 process** (R807): LethAL sets `ALRUNNER_SEED=1` in the environment of every
+  al-runner process it starts (one helper, `v3ChildEnv`), so `Random`, `CreateGuid` and SystemIds draw the same values in
+  every request and run (al-runner 3.0.0-alpha.11 and later draw a fresh seed otherwise). An answer that reports another
+  seed refuses the session by name (`AlRunnerV3SeedError`); an answer with no seed is accepted. The seed is recorded in the
+  report as the optional `runSeed` of the v3 execution context. A test that depends on those values now reads the same every
+  time, so v3 cannot report it as flaky. Leg O1 gains a seed sub-check, and `alpha.12-d4bc8d3a5` is pinned (O1's partner-project set
+  lists its package apps there).
+- **Update-gate leg O1 now probes Commit isolation** (R804 part 2): four more requests to the same serve daemon
+  (`[C,R]`, `[R,C]`, `[C1,R1,C2,R2]`, `[R]`) run a new `Order Commit Writer` codeunit, whose six tests each write one
+  kind of state and call `Commit()`. A build whose pin records `commit-under-test-isolation` as `gone` must pass them
+  all and leave the Readers at the defaults; any other build must refuse each with the commit refusal text. A build that
+  passes them without the pin is `held`. Judged by `judgeOrderProbe`; the pin lookup is `o1CommitRuns`.
+- **Tests with their own short timeout get 60 s on the Windows CI job** (R726c): `ownTimeout()` in
+  `@lethal/engine/own-timeout` raises a test's own timeout to at least verify's shared 60 s there, because a test's own
+  timeout wins over `--timeout`. Verify tells the test child through `LETHAL_VERIFY_OWN_TIMEOUT_FLOOR`, set only on
+  Windows CI (the child's `CI` is always true, so it cannot tell by itself). Linux and local runs are unchanged. A
+  guard test fails on a short own timeout left unwrapped, whether a literal, a constant or a computed value. R726 records the ruling: no Defender exclusion and no diagnostic step.
+- **Verify's console names every test that timed out in one line** (R726b): `timed out (N): <file> > <test>; ...`,
+  after the failure list. Hook timeouts count too, and each test is named under its own file. A run with no timeout
+  prints no such line. R726 also records two more Windows CI stalls since
+  its mitigation, and no proven cause.
+
+- **Leg C's `timeout-is-cpu` no longer reads `diverged` on a correct build when the machine is busy** (R789). It now
+  pins both calls and the busy loops to the least busy core (two `/proc/stat` samples; core 0 if unreadable), and a
+  stopped run A that took over 3000 ms reads `unmeasurable` (core contended), not `diverged`. A build that counts
+  wall time still reads `diverged`.
+- **The serve order probe is leg O1 of the al-runner-v3 update gate** (R784). One serve daemon takes Writer and
+  Reader entries in five request shapes; any state a Reader entry sees from a Writer entry fails the gate, so a build
+  that stops isolating entries cannot become `current`. R778's kill-pair batching rests on that isolation.
+  New fixtures `fixtures/sandbox-order` and `fixtures/sandbox-order-tests`.
+- **al-runner-v3 serve-entries sends the kill pairs in a few batched requests** (R778). Each kill's NONE confirm and
+  mutant reproduction used to cost one request (about 0.6 s on a partner project's slice, most of its mutant loop). Now
+  they travel in chunks right after the prefetch, and a stored pair is used only for a kill that came from the
+  prefetch and a pair that ran after it; anything else sends today's pair. Verdicts are meant to be identical (the gate
+  decides). New counters `pairBatchRequests`, `pairBatchStored`, `pairBatchServed`, `pairBatchRefused` in the
+  serve-entries close line.
+- **A forced fresh probe no longer writes the probe cache** (R770). `--fresh-probe`, `LETHAL_V3_FRESH_PROBE=1` and the
+  gates' sessions skip the write (the receipt says "forced; not cached"), so the pinned build folder stops filling with
+  entries no later session can match. A normal miss still writes.
+- **al-runner-v3: the Sleep coverage rule (§6) is retired on pinned builds that fixed Sleep** (R768, R-762 B). When
+  the build's pin and the session's own probe both read `sleep-is-noop` gone, a covering pass under a mutant is no
+  longer refused, mutant calls ask for no `--coverage-json`, and serve-entries opens no coverage window. Unpinned
+  builds keep the rule. Gate leg X (d) moves to 2 killed / 3 survived / 0 error there; X (e) and (f) are not applicable.
+- **al-runner-v3 one-shot kill confirms no longer ask v3 for coverage** (R764). The orchestrator already sends confirms
+  with coverage `none`; the backend ignored it and sent `--coverage-json` and joined the result. Now an unmutated
+  call that asked for `none` sends neither. The real baseline and every mutant call are unchanged. No verdict can
+  move: a confirm's coverage fed nothing scored.
 - **LethAL Control 1.0.0.24 is the minimum** (R689, R733). A test codeunit whose `OnRun` raises now has BC's own error
   text quoted in `TestCodeunitDiscoveryError`, and the installed-dependents warning names each extra app. An older
   control app is refused by name; republish it (`bun scripts/bc-demo-setup.ts`, or the envtool config's
@@ -686,7 +676,7 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
   variable handed to code the walk does not follow are folded instead (the object's code, or every procedure of
   the codeunit or implementer). `this`, a record, a page/report/xmlport/query variable, an array or collection
   element, a mixed `#if` declaration and an unreached caller's `Codeunit::X` into a traced Variant parameter keep
-  the fallback ([R386](docs/roadmap/R386.md) stays open for those).
+  the fallback ([R386](docs/roadmap/R386.md) stayed open for those; closed 2026-10-24, measured).
 - **al-runner v3: a timeout after an earlier refusal or stop in the same call is no longer a kill**
   ([R694](docs/roadmap/R694.md), upstream issue 5776). v3 marks a later failure after a refused test as not
   trusted, but not a later timeout, and a refusal can leave state behind. With a mutant active, such a timeout is
@@ -1422,6 +1412,30 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 
 ### Fixed
 
+- **al-runner v3: LethAL no longer changes report layouts in your test project** (PR-898, R1435). When LethAL compiled the test app, the AL compiler created missing RDLC and Word layout files in your project and rewrote those that did
+  not fit the report's dataset. Now it leaves them alone, and tests run with the layouts you have. **A run can now stop on a missing layout file** (AL1081) where it was created before. The error names the file: build the test app once yourself, or commit the file.
+- **On al-runner v3, a restarted daemon no longer compiles the app again because of LethAL's own cross-checks** (R1443). LethAL runs some test codeunits once more in a process of their own, and each left a compiled copy that nothing read again; al-runner keeps four per project.
+  On a large app that cost one extra compile in the baseline (49 s in one run). No verdict changes.
+- **Messages no longer name servers, hosts or folders that exist only where LethAL is developed** (R1442). They say what the server or the machine does instead.
+- **On al-runner v3, a mutant that only a failing baseline test reaches is now an `error` that names the test** (R1428). LethAL dropped what a
+  failing test had reached, so such a mutant read `survived` in a table trigger and a plain `no-coverage` elsewhere, as if your suite had a gap.
+  If a baseline test fails in your run, some `survived` and `no-coverage` mutants can move to `error`, and the score can change with them. In a
+  trigger of an object no passing test touches, it is enough that the failing test touched the object. Fix the failing test, and they are measured
+  or read `no-coverage`. With no failing test nothing changes. A baseline test stopped by the time limit still says nothing about what it reached. `--backend bcdev` already named failing tests. A `--resume` of a run made before this version can keep the old reading; a run
+  without `--resume` does not.
+- **An old verdict no longer wins over a newer run's different one** (PR-857, R1409). After an edit outside a mutant's own procedure,
+  `--skip-known-survivors` could skip a mutant that a newer, interrupted run had killed, and a resume could copy an old survivor or an old
+  kill past a newer verdict. Now the mutant runs again, and the warning (`history-newer-verdict`, or a reason in `resume-recorded-not-carried`)
+  names the newer run. New warnings `history-source-changed` and `resume-source-changed`: old verdicts were reused although the source changed.
+  **A results store with a run resumed before this fix can still hold a stale survivor:** one finished run without the flag settles it.
+- **The `large-method` warning reads the real emitted text, and a quarantine names the suspect** (R826, R875, GitHub
+  #28). The warning now measures the largest method in the text LethAL actually emits, instead of estimating it, so it
+  catches files the estimate missed (a few, on partner projects), and it no longer fires on a long chain whose method is small.
+  The 512 KB figure is still not a measured limit, and the warning refuses nothing. When a batch holding such a method is
+  quarantined because a run's fate on the server is unknown, as when the service tier stops, the quarantine reason names
+  that method as one suspect, not as the cause.
+- **AL does not short-circuit, and the design no longer says it does** (R855). `false and Bump()` runs `Bump()`, measured
+  on BC 28.4. `design.md` keeps the name `short-circuit-operand`, which is historical.
 - **`toggle-blank-string` claims a bare table field again** ([R752](docs/roadmap/R752.md)). R731 stopped it blanking a
   one-character literal assigned to a name of unknown type, and a bare field of the implicit record (`"No." := 'Z'` in a
   table trigger) has no type, so it was refused too. A table field can never be a `Char`, so the operator now blanks it
@@ -2062,8 +2076,8 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
   that call. Teardown waits once more (5 s at most, and only when a request is in flight) before
   taking the late refusal. A second late refusal is now logged rather than dropped. Recorded
   durations do not change. A transport factory must pass the new `controlState` argument to the
-  transport; one that ignores it is refused at deploy or attach. The watchdog's status poll still
-  has no timeout of its own (R503).
+  transport; one that ignores it is refused at deploy or attach. The watchdog's status poll then
+  had no timeout of its own (R503, since fixed: each poll ends after 15 s).
 - **A project with two `.al` files of the same name in different folders can be instrumented**
   (R219). Batches are written flat, so such a project used to be refused ("two source files share
   the basename"). That is how a partner project failed, with two files of one name. Now
@@ -2116,8 +2130,8 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
   The recorded identity, the history and the digests now need one installed proof; an env-tool resume
   is compared after the hook with the resumed run's proven identity (an env-tool session refuses older
   env-tool runs, and a hook that restores the resumed run's test app now resumes); a baseline snapshot
-  is reused only from a run that recorded its hash (and, on an env-tool session, digests). Still open:
-  sessions without a hook, and rows shared between hook and non-hook sessions (R495).
+  is reused only from a run that recorded its hash (and, on an env-tool session, digests). Left open then,
+  and closed since (R495): sessions without a hook, and rows shared between hook and non-hook sessions.
 
 - **al-runner one-shot: a result with two rows for the requested test is refused by name** (R491).
   Two rows carrying the requested name, exactly or ignoring case, were credited from the first row
@@ -2146,8 +2160,8 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
   is `error` with the new cause `stop-outcome-unconfirmed` (`--resume` re-runs it). Both stop calls
   are now time-bounded. With `--no-group-runs`, a stop 408 whose method had already recorded its
   completion is now `error` / `stopped-after-completion`, as the grouped path already did, instead
-  of `timeout-killed`. `lethal explain` is schema v13 (one new cause value). R202 and R204 stay
-  open.
+  of `timeout-killed`. `lethal explain` is schema v13 (one new cause value). R202 and R204 stayed
+  open then (both closed 2026-10-24).
 - **An env-tool run records test digests, so `lethal verify` accepts it** (R373). An env-tool
   session publishes its test apps (`envTool.publishApps`) after it takes the lease, after the
   published test app is read, so it recorded no digests and verify refused it as

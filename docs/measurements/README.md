@@ -1903,7 +1903,7 @@ if it were ever violated. Zero violations on either corpus (152 and 182 declined
 quoted-identifier widening above).
 
 **Correction: the split below was NOT reproducible from the committed script, and is now.** The
-figures first published here (19 of 30 on `do-rel2/Cloud`, 16 of 30 on `do-lethal-53470/Cloud`) came
+figures first published here (19 of 30 on a partner project's release worktree, 16 of 30 on its PR-53470 worktree) came
 from having a human read the underlying source directly, sample by sample, rather than from running
 `scripts/sample-declined-hang-capable.ts` as it was then committed. That script's own `diagnose`
 function called `ctx.symbols.localsOf`/`resolveProcedure`, the SAME name-keyed lookup
@@ -1994,7 +1994,7 @@ on spelling.
 **Limit 1: coverage is understated, and by a knowable amount.** About a quarter of in-loop
 assignments decline because the target does not resolve, 152 of 580 and 182 of 666. A 30-site sample
 per corpus, categorised reproducibly by `scripts/sample-declined-hang-capable.ts`, attributes 50
-percent (`do-rel2/Cloud`, 15 of 30) and 53 percent (`do-lethal-53470/Cloud`, 16 of 30) of those to
+percent (the release worktree, 15 of 30) and 53 percent (the PR-53470 worktree, 16 of 30) of those to
 [[R210]], a resolver defect in which AL's procedure overloading by parameter list meets a symbol
 table that resolves procedures by name alone, so a site inside the second or later overload is
 handed the first overload's locals. Those are sites the classifier should be seeing and is not. The
