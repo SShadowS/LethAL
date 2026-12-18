@@ -46,8 +46,8 @@ jobs:
           - { key: win32-x64, runner: windows-latest, arch: x64, llvm: win32-x64, cross: false, triple: x86_64-pc-windows-msvc }
           - { key: linux-x64, runner: ubuntu-22.04, arch: x64, llvm: linux-x64, cross: false, triple: x86_64-unknown-linux-gnu }
           - { key: linux-arm64, runner: ubuntu-22.04-arm, arch: arm64, llvm: linux-arm64, cross: false, triple: aarch64-unknown-linux-gnu }
-          - { key: darwin-x64, runner: macos-14, arch: arm64, llvm: darwin-arm64, cross: true, triple: x86_64-apple-darwin }
-          - { key: darwin-arm64, runner: macos-14, arch: arm64, llvm: darwin-arm64, cross: false, triple: aarch64-apple-darwin }
+          - { key: darwin-x64, runner: macos-15, arch: arm64, llvm: darwin-arm64, cross: true, triple: x86_64-apple-darwin }
+          - { key: darwin-arm64, runner: macos-15, arch: arm64, llvm: darwin-arm64, cross: false, triple: aarch64-apple-darwin }
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -331,7 +331,7 @@ jobs:
           - { key: linux-arm64, runner: ubuntu-22.04-arm, suffix: linux-arm64, triple: aarch64-unknown-linux-gnu, native_nodes: 56, machine: aarch64 }
           # macos-15-intel: GitHub's last Intel macOS image (macos-13 retired 2025-12-04).
           - { key: darwin-x64, runner: macos-15-intel, suffix: darwin-x64, triple: x86_64-apple-darwin, native_nodes: 56, machine: x86_64 }
-          - { key: darwin-arm64, runner: macos-14, suffix: darwin-arm64, triple: aarch64-apple-darwin, native_nodes: 56, machine: arm64 }
+          - { key: darwin-arm64, runner: macos-15, suffix: darwin-arm64, triple: aarch64-apple-darwin, native_nodes: 56, machine: arm64 }
     runs-on: ${{ matrix.runner }}
     steps:
       # For the fixture only. The binary runs from a directory with no packages/ tree, so it cannot
