@@ -1099,7 +1099,8 @@ describe("R-762 B: the §6 Sleep rule is retired only on a pinned build whose pr
       }
     });
 
-  // PR-281: the details line names the unit-order knob only when the order is `costliest` (opt-in).
+  // PR-281: the details line names the unit-order knob only when it is not the default: `costliest` (opt-in), or
+  // (R1468) `manifest`, the old order. `costliest-last-window`, the default, is not named.
   // PR-592: and the look-ahead knob only when it is not the default 1.
   for (const [unitOrder, lookAhead] of [
     ["costliest", undefined],
@@ -1149,9 +1150,9 @@ describe("R-762 B: the §6 Sleep rule is retired only on a pinned build whose pr
           expect(s.details).toContain(
             "procedure scopes handed out costliest first by LETHAL_V3_UNIT_ORDER=costliest (PR-281)",
           );
-        else if (unitOrder === "costliest-last-window")
+        else if (unitOrder === "manifest")
           expect(s.details).toContain(
-            "procedure scopes of a batch's last window asked for costliest first by LETHAL_V3_UNIT_ORDER=costliest-last-window (R1447",
+            "; procedure scopes in manifest order by LETHAL_V3_UNIT_ORDER=manifest (R1468: the default asks for a batch's last window costliest first)",
           );
         else expect(s.details).not.toContain("LETHAL_V3_UNIT_ORDER");
         if (lookAhead === 3)
