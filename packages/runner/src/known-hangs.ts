@@ -8,7 +8,11 @@ import { constants, Database } from "bun:sqlite";
  * first. The order moves whole blocks only, never a block's inside (PR-281), so no verdict can move.
  *
  * The store is opened read-only and immutable: it is never written, and no lock or journal file is made beside it.
- * A store that does not fit is refused by name; it is never read as "no hangs".
+ * A store that `LETHAL_V3_KNOWN_HANGS` names and that does not fit is refused by name; it is never read as "no hangs".
+ *
+ * R1468: with the variable unset, the session's own results store (`--db`) is read, softly: with no store yet, or one
+ * that does not fit, one line says so and nothing is refused. `off` reads none. A missing or unfitting earlier run can
+ * move no verdict, as the order moves whole blocks only.
  */
 import { existsSync, statSync } from "node:fs";
 import { resolve } from "node:path";
@@ -17,10 +21,37 @@ import { type IdentityKey, identityKeyOf, serializeKey } from "./selection";
 
 export const KNOWN_HANGS_ENV = "LETHAL_V3_KNOWN_HANGS";
 
+/** R1468: `LETHAL_V3_KNOWN_HANGS=off` reads no hangs, not even the session's own store. */
+export const KNOWN_HANGS_OFF = "off";
+
 export class KnownHangsRefusedError extends Error {
+  /** R1468: the reason alone, for the own store's one line. */
+  readonly why: string;
   constructor(path: string, why: string) {
     super(`lethal-v3-known-hangs-refused: ${KNOWN_HANGS_ENV} names ${path}: ${why}`);
     this.name = "KnownHangsRefusedError";
+    this.why = why;
+  }
+}
+
+/**
+ * R1468: the default source, the session's own store at `path`, read before this run opens it, so its last finished
+ * run is an earlier one. Never throws for the store: no store yet, or one that does not fit, gives no hangs and a line.
+ */
+export function readOwnStoreHangs(path: string): {
+  readonly hangs: KnownHangs | undefined;
+  readonly line: string | undefined;
+} {
+  const abs = resolve(path);
+  const why = (s: string): string =>
+    `[lethal] al-runner-v3 known hangs: none read from the session's own results store ${abs}: ${s}; the last window's order uses this run's baseline times only, and no verdict depends on it (R1468; ${KNOWN_HANGS_ENV}=off reads none, a path reads that store)`;
+  if (!existsSync(abs))
+    return { hangs: undefined, line: why("it does not exist yet (a first run)") };
+  try {
+    return { hangs: readKnownHangs(abs), line: undefined };
+  } catch (err) {
+    if (err instanceof KnownHangsRefusedError) return { hangs: undefined, line: why(err.why) };
+    throw err;
   }
 }
 

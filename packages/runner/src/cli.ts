@@ -4417,6 +4417,8 @@ async function buildAlRunnerV3Backend(
       coverage,
       ...(coverageOffFiles.length > 0 ? { coverageOffFiles } : {}),
       sourceProjectDir: parsed.projectDir,
+      // R1468: known hangs default to this session's own store; built before the run opens it.
+      ...(parsed.dbPath !== undefined ? { knownHangsOwnStore: parsed.dbPath } : {}),
       ...(deps.candidate === true ? { candidate: true } : {}),
       ...(parsed.alRunnerMeasure !== undefined ? { measure: parsed.alRunnerMeasure } : {}),
       ...(deps.serveFallbackWarmup !== undefined

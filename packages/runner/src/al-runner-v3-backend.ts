@@ -291,7 +291,13 @@ import {
   scanTestDir,
 } from "./baseline-snapshot";
 import { monoNow } from "./clock";
-import { KNOWN_HANGS_ENV, type KnownHangs, readKnownHangs } from "./known-hangs";
+import {
+  KNOWN_HANGS_ENV,
+  KNOWN_HANGS_OFF,
+  type KnownHangs,
+  readKnownHangs,
+  readOwnStoreHangs,
+} from "./known-hangs";
 import { assertManifestObjectsDeclared, readManifestObjectKeys } from "./line-map";
 import {
   V3_MUTANT_CHURN_CAP_CAUSE,
@@ -1397,6 +1403,8 @@ export interface AlRunnerV3Config {
   readonly prefetchSteps?: V3PrefetchSteps;
   /** R1463: an earlier run's store whose hangs the last window's order counts. Internal. Unset: `LETHAL_V3_KNOWN_HANGS`. */
   readonly knownHangs?: string;
+  /** R1468: the session's own results store (`--db`), read softly for known hangs when `knownHangs` and the variable are unset. */
+  readonly knownHangsOwnStore?: string;
   /** PR-644: TEST-ONLY window cap a lane, in test methods (undefined: production). Internal. Unset: `LETHAL_V3_TEST_WINDOW_METHODS`. */
   readonly testWindowMethods?: number;
   /**
@@ -1587,23 +1595,24 @@ export function readPackEntries(
 }
 
 /**
- * PR-281: `LETHAL_V3_UNIT_ORDER=costliest` hands out procedure scopes costliest first (opt-in A/B knob); unset, empty or `manifest`: manifest order.
+ * PR-281: `LETHAL_V3_UNIT_ORDER=costliest` hands out procedure scopes costliest first (opt-in A/B knob); `manifest`: manifest order.
  * R1447: `costliest-last-window` does it in a batch's last window only, where lanes would else run out of work.
+ * R1468: that is the default (unset or empty); `manifest` turns it off.
  */
 export const UNIT_ORDER_ENV = "LETHAL_V3_UNIT_ORDER";
 
 export class AlRunnerV3UnitOrderRefusedError extends Error {
   constructor(value: string) {
     super(
-      `lethal-v3-unit-order-refused: ${UNIT_ORDER_ENV} is "${value}"; use costliest to hand out the costliest scope first, costliest-last-window to do so in the last window only, manifest for the manifest order, or leave it unset (manifest)`,
+      `lethal-v3-unit-order-refused: ${UNIT_ORDER_ENV} is "${value}"; use costliest to hand out the costliest scope first, costliest-last-window to do so in the last window only, manifest for the manifest order, or leave it unset (costliest-last-window)`,
     );
     this.name = "AlRunnerV3UnitOrderRefusedError";
   }
 }
 
-/** Unset or empty: "manifest" (the default). Each of the three values: as named. Anything else throws. */
+/** Unset or empty: "costliest-last-window" (the default, R1468). Each of the three values: as named. Anything else throws. */
 export function readUnitOrder(raw: string | undefined = process.env[UNIT_ORDER_ENV]): V3UnitOrder {
-  if (raw === undefined || raw === "") return "manifest";
+  if (raw === undefined || raw === "") return "costliest-last-window";
   if (raw === "manifest" || raw === "costliest" || raw === "costliest-last-window") return raw;
   throw new AlRunnerV3UnitOrderRefusedError(raw);
 }
@@ -4825,16 +4834,21 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     this.sequentialSamplesEnv = readSequentialSamples();
     this.packEntries = cfg.packEntries ?? readPackEntries(); // refuses a bad value here, at startup
     this.unitOrderKnob = cfg.unitOrder ?? readUnitOrder(); // refuses a bad value here, at startup
-    // R1463: read only for the order that uses it; a store that does not fit refuses here, at startup.
+    // R1463: read only for the order that uses it; a named store that does not fit refuses here, at startup.
+    // R1468: unset reads the session's own store softly; `off` reads none.
     const hangs = (cfg.knownHangs ?? process.env[KNOWN_HANGS_ENV]) || undefined; // empty = unset
-    if (hangs !== undefined && this.unitOrderKnob !== "costliest-last-window")
+    const lastWindowOrder = this.unitOrderKnob === "costliest-last-window";
+    if (hangs !== undefined && hangs !== KNOWN_HANGS_OFF && !lastWindowOrder)
       console.warn(
         `[lethal] ${KNOWN_HANGS_ENV} is set, but ${UNIT_ORDER_ENV} is not costliest-last-window: the known hangs are not read and change nothing (R1463)`,
       );
-    this.knownHangsRead =
-      hangs !== undefined && this.unitOrderKnob === "costliest-last-window"
-        ? readKnownHangs(hangs)
-        : undefined;
+    if (!lastWindowOrder || hangs === KNOWN_HANGS_OFF) this.knownHangsRead = undefined;
+    else if (hangs !== undefined) this.knownHangsRead = readKnownHangs(hangs);
+    else if (cfg.knownHangsOwnStore !== undefined) {
+      const own = readOwnStoreHangs(cfg.knownHangsOwnStore);
+      if (own.line !== undefined) console.warn(own.line);
+      this.knownHangsRead = own.hangs;
+    } else this.knownHangsRead = undefined;
     this.lookAheadKnob = cfg.lookAhead ?? readLookAhead(); // refuses a bad value here, at startup
     this.prefetchStepsKnob = cfg.prefetchSteps ?? readPrefetchSteps(); // refuses a bad value here, at startup
     // PR-644 Amendment 2: a config-set cap passes the env value's checks (range, the retired knob) at startup too.

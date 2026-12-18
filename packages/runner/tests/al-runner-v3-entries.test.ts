@@ -3313,6 +3313,31 @@ describe("the CLI threads the option through (wiring)", () => {
     expect("alRunnerMeasure" in normal.capabilities()).toBe(false);
     expect(normal.alRunnerMeasure).toBeUndefined();
   });
+  // R1468: the default known hangs come from the run's own `--db` store; the CLI hands the backend that path.
+  test.skipIf(!LINUX)(
+    "--db reaches the backend as the store the default known hangs read",
+    async () => {
+      const keys = ["LETHAL_V3_UNIT_ORDER", "LETHAL_V3_KNOWN_HANGS"] as const;
+      const was = keys.map((k) => process.env[k]);
+      for (const k of keys) delete process.env[k];
+      const warn = spyOn(console, "warn").mockImplementation(() => {});
+      try {
+        const db = join(await mkdtemp(join(tmpdir(), "lethal-v3e-db-")), "own.sqlite");
+        roots.push(dirname(db));
+        await build({}, {}, { dbPath: db });
+        expect(
+          warn.mock.calls.map((c) => String(c[0])).filter((t) => t.includes("known hangs")),
+        ).toEqual([expect.stringContaining(`own results store ${db}: it does not exist yet`)]);
+      } finally {
+        warn.mockRestore();
+        keys.forEach((k, i) => {
+          const v = was[i];
+          if (v === undefined) delete process.env[k];
+          else process.env[k] = v;
+        });
+      }
+    },
+  );
   test("no transport builds a backend that is one-shot until the session decides (R761); transport serve-entries builds serve-entries", async () => {
     if (!LINUX) {
       await expect(build({})).rejects.toThrow(/al-runner-v3-(windows|platform)-unsupported/);
