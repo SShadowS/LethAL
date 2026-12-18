@@ -99,10 +99,21 @@ a red CI here is a release that will fail after burning five cross-compiles.
 ### 7. Tag
 
 ```bash
-git tag v<version>          # must equal package.json exactly
+git log -1 --format=%B <commit>   # no [skip ci], [ci skip], [no ci], [skip actions]: see below
+git tag v<version> <commit>        # must equal package.json exactly
 git push origin v<version>
 gh run list --workflow Release --limit 3
 ```
+
+- **Never tag a `[skip ci]` commit.** GitHub skips every workflow a push would start when the head
+  commit's message carries a skip marker, and a tag push counts: release.yml never starts and no
+  draft appears. Records commits pushed with `[skip ci]` are the usual trap; tag the last commit whose
+  CI ran instead (a records-only commit after it ships nothing in a binary). v0.1.0-alpha.4 hit this
+  first (2026-12-18).
+- **A macOS runner label is proven only by a release run or a `workflow_dispatch` trial.** ci.yml has
+  no macOS job, so a label GitHub has retired passes CI and fails only at release time (`macos-14`,
+  2026-12-18: "The configuration … is not supported"). Before a release, check GitHub's current
+  runner list (actions/runner-images) or run a dispatch trial, which never publishes.
 
 ### 8. Finish the draft by hand
 
@@ -112,6 +123,10 @@ The workflow opens a DRAFT, deliberately, because two things need a person:
    hosted runner has, and `*.app` is gitignored so there is no committed copy to attach. Say in the
    notes which control-app version it is: a user pointing `controlSymbolPath` at the wrong one gets
    a version mismatch at run time, not at publish time. Build it with `/control-app`.
+   **Attach it zipped:** GitHub refuses `.app` files as release assets ("name has a file extension
+   that is not allowed"). Upload `lethal-control-<version>.zip` holding `lethal-control.app`
+   unchanged (check the member's sha256 against the pinned build), and add one body line saying to
+   unzip it (as v0.1.0-alpha.4 did).
 2. **Read the notes.** The body is the changelog section plus a fixed install footer, and GitHub
    appends generated commit subjects underneath. Those were written for this repository's own
    record, not for a stranger.

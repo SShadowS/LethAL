@@ -88,6 +88,16 @@ git tag v0.1.0-alpha.4     # must equal the root package.json version
 git push origin v0.1.0-alpha.4
 ```
 
+**Never tag a commit whose message carries a skip marker** (`[skip ci]`, `[ci skip]`, `[no ci]`,
+`[skip actions]`): GitHub then skips every workflow the tag push would start, release.yml included,
+and no draft appears. Check with `git log -1 --format=%B <commit>`. v0.1.0-alpha.4 hit this first
+(2026-12-18), tagged on a records commit pushed with `[skip ci]`.
+
+**A macOS runner label is proven only by a release run or a dispatch trial:** ci.yml has no macOS
+job, so a label GitHub has retired passes CI and fails only at release time. `macos-14` did on
+2026-12-18 ("The configuration 'macos-14-arm64-us-default' is not supported"); release.yml now uses
+`macos-15`. Check GitHub's current runner list, or run the dispatch trial below, before a release.
+
 The workflow refuses a tag that disagrees with `package.json`, builds and checks the native parser
 on every target (see [The native parser](#the-native-parser-rust-03) below), runs typecheck and the
 unit suite, builds all five targets, signs and verifies the Windows binary, runs every compiled
@@ -117,7 +127,10 @@ Draft, not published, because two things still need a human:
 1. **Attach `lethal-control.app` by hand.** Building it needs `alc` from the AL VS Code extension,
    which no hosted runner has, and `*.app` is gitignored so there is no committed copy to attach.
    Say in the release notes which control-app version it is: a user pointing `controlSymbolPath` at
-   the wrong one gets a version mismatch at run time, not at publish time.
+   the wrong one gets a version mismatch at run time, not at publish time. **Attach it zipped:**
+   GitHub refuses `.app` release assets ("name has a file extension that is not allowed"), so upload
+   `lethal-control-<version>.zip` holding `lethal-control.app` unchanged, and say in the body to unzip
+   it.
 2. **Read the generated notes.** They come from commit subjects, which were written for this
    repository's own record rather than for a stranger.
 
