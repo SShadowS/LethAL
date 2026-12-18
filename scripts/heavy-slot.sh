@@ -4,7 +4,9 @@
 #   scripts/heavy-slot.sh [--wait] [--peak serve|baseline|gate|build|<GiB>] [--cores <list>] <baseapp|other> <cmd...>
 #
 # PR-925: `--cores 8-21` (any list naming 16-21) opts this one job into tsal's lent cores; refused while the give-back
-# file exists, and stopped with exit 104 when it appears (heat-rule.ts, LOANED_CORES).
+# file exists, and stopped with exit 104 when it appears (heat-rule.ts, LOANED_CORES), within one reading (5 s). Kraken or
+# the orchestrator writes /coord/locks/cores-give-back and removes it when tsal is idle again. Exit 104 = the run is VOID:
+# re-run it on 8-15 or when re-booked; it is not a heat stop and needs no heat report.
 # PR-844: the job runs under `heat-rule.ts run`: on lethal's cores (8-15; `--cores 14-15` names fewer, never others), in
 # its own session, and stopped at 103 C twice in a row with exit code 103. The stop ends everything the job started:
 # SIGTERM, 10 s, then SIGKILL. So start what must outlive it (a lease heartbeat, a signal writer) BESIDE this script, not
