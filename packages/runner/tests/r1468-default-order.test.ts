@@ -18,6 +18,7 @@ import {
 import { createTailIdleWatch } from "../src/orchestrator";
 import { ResultsStore } from "../src/store";
 import { cleanRigs, lanesRig } from "./helpers/v3-lanes-rig";
+import { cleanSessionRigs, fail, pass, v3SessionRig } from "./helpers/v3-session-rig";
 
 const dirs: string[] = [];
 const scratch = (): string => {
@@ -266,5 +267,32 @@ describe("R1468: the watch line, idle lane seconds at the end of a mutant phase"
     see(ev({ type: "phase-left", phase: "mutants", elapsedMs: 4_000 })); // a second end alone says nothing
     expect(lines).toHaveLength(1);
     expect(lines[0]).toContain(": 3 lane second(s) after the lanes' last requests, over 1 lane(s)");
+  });
+
+  test("a whole session on the real v3 backend prints the line once per mutant phase, after its timed requests", async () => {
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const rig = await v3SessionRig({
+        procedures: 2,
+        lanes: 2,
+        packEntries: 128,
+        mutant: (m, cu) => (m === "P1#1" && cu.name.startsWith("A") ? [fail("A1")] : undefined),
+        none: (cu) => cu.tests.map(pass),
+      });
+      await rig.run();
+      const timed = rig.events.filter((e) => e.type === "serve-request-timed");
+      expect(timed.length).toBeGreaterThan(0); // the premise: the session saw timed requests
+      const idle = warn.mock.calls
+        .map((c) => String(c[0]))
+        .filter((t) => t.includes("idle at the end of the mutant phase"));
+      const phases = rig.events.filter((e) => e.type === "phase-left" && e.phase === "mutants");
+      expect(idle).toHaveLength(phases.length);
+      expect(idle[0]).toMatch(
+        /^\[lethal\] al-runner-v3 idle at the end of the mutant phase: \d+ lane second\(s\) after the lanes' last requests, over [12] lane\(s\) \(R1468's watch line/,
+      );
+    } finally {
+      warn.mockRestore();
+      await cleanSessionRigs();
+    }
   });
 });
