@@ -218,8 +218,8 @@ into the addon (`nativeInfo().cCompiler`), where CI checks it again after the bu
 | win32-x64 | windows-latest | x64 | `x86_64-pc-windows-msvc` | clang-cl 23.1.2 | `LLVM-23.1.2-win64.msi` (administrative install, leaves the runner's own LLVM alone) |
 | linux-x64 | ubuntu-22.04 | x64 | `x86_64-unknown-linux-gnu` | clang 23.1.2 | `LLVM-23.1.2-Linux-X64.tar.xz` |
 | linux-arm64 | ubuntu-22.04-arm | arm64 | `aarch64-unknown-linux-gnu` | clang 23.1.2 | `LLVM-23.1.2-Linux-ARM64.tar.xz` |
-| darwin-x64 | macos-14, CROSS-built | arm64 | `x86_64-apple-darwin` | clang 23.1.2 | `LLVM-23.1.2-macOS-ARM64.tar.xz` |
-| darwin-arm64 | macos-14 | arm64 | `aarch64-apple-darwin` | clang 23.1.2 | `LLVM-23.1.2-macOS-ARM64.tar.xz` |
+| darwin-x64 | macos-15, CROSS-built | arm64 | `x86_64-apple-darwin` | clang 23.1.2 | `LLVM-23.1.2-macOS-ARM64.tar.xz` |
+| darwin-arm64 | macos-15 | arm64 | `aarch64-apple-darwin` | clang 23.1.2 | `LLVM-23.1.2-macOS-ARM64.tar.xz` |
 
 On macOS, `SDKROOT="$(xcrun --show-sdk-path)"` is exported for cc-rs. Each native job asserts the
 runner's `process.arch` before building and `nativeInfo().target` and the compiler after.
