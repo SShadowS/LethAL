@@ -56,5 +56,5 @@ to be written first — it belongs to the Continia stack, not to this skill or t
 | `analyse.ts` | the analysis, written and committed before any verdict is seen |
 | `rung2.report.json` | the run's own `--out` report |
 | `rung2.baseline.json` | per-mutant frozen baseline, minted by `campaign freeze` |
-| `rung2.analysis.txt` | `analyse.ts` output, verbatim |
+| `rung2.analysis.txt` | `analyse.ts` output, verbatim; removed 2026-12-18 (see README.md) |
 | `rung2.result.md` | the reading, written after |

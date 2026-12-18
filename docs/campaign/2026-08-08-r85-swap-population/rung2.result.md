@@ -7,7 +7,7 @@ it** — so the bar does not resolve, and saying which side it lands on would be
 estimate the pre-commitment explicitly forbids reading alone.
 
 Run 2026-08-08 against Continia environment `f5f11bf2`, DO `do-lethal/Cloud` at `5f2a71d3`, full
-1,311-test baseline. Report `rung2.report.json`, analysis `rung2.analysis.txt`, frozen per-mutant
+1,311-test baseline. Report `rung2.report.json`, analysis `rung2.analysis.txt` (removed 2026-12-18, see README.md), frozen per-mutant
 baseline `rung2.baseline.json`.
 
 ## The whole population ran, and nothing was truncated

@@ -58,3 +58,7 @@ Both are correct as written and both are narrower than they look:
   the census excluded.
 - **"80% of the chosen scope had no covering test."** A property of this campaign's seeded
   file-budget rule, not of the project. Over the whole population the split is **66%**.
+
+**Removed file (2026-12-18):** `rung1.analysis.txt`, `analyse.ts`'s output, is no longer in this public repo, by the
+owner's ruling: it quoted partner source statements (each mutant's text before and after). A private copy is kept
+outside the repo.

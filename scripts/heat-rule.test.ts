@@ -16,6 +16,7 @@ import { RefusedError, guardInSlot, slotHeld } from "./corpus-snapshot";
 import {
   ADMIT_BELOW_C,
   ADMIT_READINGS,
+  GIVE_BACK_EXIT,
   HEAT_STOP_EXIT,
   HEAVY_JOBS_MAX,
   NoHeatSensorError,
@@ -96,9 +97,37 @@ describe("PR-844 step B: the stop of a running job", () => {
     expect(jobCores()).toBe("8-15");
     expect(jobCores("14-15")).toBe("14-15");
     expect(() => jobCores("7-15")).toThrow("cores 7 are not lethal's");
-    expect(() => jobCores("14-16")).toThrow("cores 16 are not lethal's");
+    expect(() => jobCores("14-22")).toThrow("cores 22 are not lethal's");
     for (const bad of ["", "15-14", "8,", "all"])
       expect(() => jobCores(bad)).toThrow("not a core list");
+  });
+
+  // Red: drop LOANED_CORES from jobCores' union (8-21 refused), or its givenBack check (accepted when given back).
+  test("PR-925: the loaned cores 16-21 only when named, and never once given back; the default stays 8-15", () => {
+    expect(jobCores()).toBe("8-15");
+    expect(jobCores(undefined, true)).toBe("8-15");
+    expect(jobCores("8-21")).toBe("8-21");
+    expect(jobCores("16-19")).toBe("16-19");
+    expect(jobCores("8-15", true)).toBe("8-15");
+    for (const loan of ["8-21", "16-19", "15,21"])
+      expect(() => jobCores(loan, true)).toThrow("are given back");
+    expect(() => jobCores("7-21")).toThrow("cores 7 are not lethal's");
+  });
+
+  // Red: drop the givenBack check in watchHeat.
+  test("PR-925: asked back, a watched job on loaned cores ends at the next reading", async () => {
+    let i = 0;
+    const r = await watchHeat({
+      read: () => 90,
+      sleep: async () => {
+        i++;
+      },
+      running: () => i < 5, // bounded, so a missing check ends "done" and fails, never hangs
+      intervalS: STOP_INTERVAL_S,
+      givenBack: () => i >= 2,
+    });
+    expect(r).toEqual({ end: "given-back", maxC: 90 });
+    expect(i).toBe(2);
   });
 
   test("one failed reading is passed over, also between two hot ones; two in a row throw", async () => {
@@ -185,6 +214,35 @@ describe("PR-844 step B: the stop of a running job", () => {
       expect(await g.p.exited).toBe(7);
       expect((await Bun.file(g.cores).text()).trim()).toBe("14-15");
     },
+  );
+
+  // Red: drop the `givenBack` watch in runGuarded (the job runs on), or the check in `run` (it starts).
+  test.skipIf(process.platform === "win32")(
+    "PR-925: a job on loaned cores stops with 104 when they are asked back; none starts on them after; 8-15 still does",
+    async () => {
+      const root = thermal([["acpitz", 90]]);
+      const back = join(tmp(), "cores-give-back");
+      const env = { LETHAL_CORE_GIVE_BACK_FILE: back };
+      const g = guarded(
+        root,
+        "8-21",
+        ["bash", "-c", "echo $BASHPID; while :; do sleep 0.05; done"],
+        env,
+      );
+      const pid = await firstPid(g.p);
+      expect((await Bun.file(g.cores).text()).trim()).toBe("8-21");
+      writeFileSync(back, "");
+      expect(await g.p.exited).toBe(GIVE_BACK_EXIT);
+      expect(await ended(pid)).toBe(true);
+      expect(await new Response(g.p.stderr).text()).toContain("are asked back");
+      const refused = guarded(root, "16-19", ["bash", "-c", "exit 7"], env);
+      expect(await refused.p.exited).toBe(2);
+      expect(existsSync(refused.cores)).toBe(false);
+      const plain = guarded(root, "-", ["bash", "-c", "exit 7"], env);
+      expect(await plain.p.exited).toBe(7);
+      expect((await Bun.file(plain.cores).text()).trim()).toBe("8-15");
+    },
+    ownTimeout(15_000),
   );
 
   /** Ended, within 5 s; a container without a reaper may keep it as a zombie, which runs nothing. */
