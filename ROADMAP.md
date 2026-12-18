@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**45 of 1436 records have work left (`tracked: PR-NNN` names the coord task).**
+**46 of 1437 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -47,6 +47,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R16** · Run the `envtool` live gate and record its baseline · [R016.md](docs/roadmap/R016.md) · done (2026-07-26 — 3 killed / 10 survived / 3 no-coverage, matching the container gate)
 - **R133** · Vendored tree-sitter-al is 3.2.1; upstream 4.0.0 is a breaking release that moves named trees LethAL hashes · [R133.md](docs/roadmap/R133.md) · done (af3d9a3) — bumped 2026-08-12, same day as filed. One grammar-caused code fix…
 - **R856** · Operator batch #42 and #33: swap-call-arguments claims member arguments; opt-in swap-workdate-today · [R856.md](docs/roadmap/R856.md) · done (1be2bed9)
+- **R1474** · Release 0.1.0-alpha.4: ship the last window's order as the default and the two steps as a documented opt-in; the CHANGELOG read end to end for the release · [R1474.md](docs/roadmap/R1474.md) · tracked: PR-922
 
 ## Correctness risks
 
