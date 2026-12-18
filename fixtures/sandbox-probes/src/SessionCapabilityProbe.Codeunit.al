@@ -3,7 +3,7 @@ codeunit 79213 "Session Capability Probe"
     // R57: WHY do the bc-dev-mcp hub path and LethAL's fenced RunMutant path disagree about whether
     // a test passes?
     //
-    // Measured on Continia Document Output (R55): 12 of 56 tests fail through the hub and pass
+    // Measured on a partner project's code (R55): 12 of 56 tests fail through the hub and pass
     // through the fence, order-independently. The most informative failure is
     // `Unhandled UI: Confirm Document Output has not been activated ...` — raised from Continia
     // Core's `IsAppActiveOrAskToActivate`, in test codeunits that declare NO handler functions at

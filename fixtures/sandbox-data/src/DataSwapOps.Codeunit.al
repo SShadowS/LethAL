@@ -55,7 +55,7 @@ codeunit 79311 "Data Swap Ops"
     // ---------------------------------------------------------------------------------------
     // ARM B — EXPRESSION position, which is where the MAJORITY of real sites are.
     //
-    // 452 of the 893 sites measured on Continia Document Output are not in statement position, so
+    // 452 of the 893 sites measured on a partner project's code are not in statement position, so
     // a fixture that only exercised statement position would gate the minority shape. `InRange`'s
     // comparison is deliberately asymmetric: swapped, `InRange(Cap, Amount)` answers differently
     // for every pair except the equal one.
@@ -157,7 +157,7 @@ codeunit 79311 "Data Swap Ops"
     //
     // `Link(MainRow, RelatedRow)`: two bare identifiers whose truncated type heads both read
     // `Record`, and whose full declared types are different tables. Before R84 the type table
-    // answered `Record` for both — measured on Document Output as 135 of 893 sites (15.1%) — so
+    // answered `Record` for both — measured on the partner app as 135 of 893 sites (15.1%) — so
     // this is the shape that would have shipped an artifact that does not compile.
     //
     // An absence is a weak assertion on its own, so this site is load-bearing in TWO ways. If the

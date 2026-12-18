@@ -30,7 +30,8 @@ Statements below that were true when written and are not today:
 - al-runner-v3's first entry, "one-shot only; `--workers > 1` … refused": v3 now runs serve-entries and
   several lanes (R761, R766).
 - "LethAL Control 1.0.0.24 is the minimum": the minimum is now 1.0.0.29, and 1.0.0.32 for client mode and
-  1.0.0.34 for warm replay; this release's control app is 1.0.0.34.
+  1.0.0.34 for warm replay; this release's control app is 1.0.0.35 (1.0.0.34's code, comments only changed;
+  R1477).
 - "Today's eight lagging baselines wait on R690 … and R683": R690 is done, and R683 was merged into R1144.
 - Gaps an entry calls filed or open have since been closed: R299 (a stated limit), R407, R562, R563,
   R568, R571, R572 and R674.

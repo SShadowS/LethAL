@@ -99,7 +99,7 @@ function reportWith(
 ): SessionReport {
   const full = mutants.map((m, i) => ({
     mutantCode: m.mutantCode ?? `M${String(i).padStart(4, "0")}`,
-    file: m.file ?? "Codeunit 6175297 CDO Send Cust. Statement Mgt.al",
+    file: m.file ?? "Codeunit CDO Send Cust. Statement Mgt.al",
     line: m.line ?? 100,
     operatorName: m.operatorName ?? "lethal.negate-conditional",
     verdict: m.verdict ?? "no-coverage",
@@ -200,9 +200,9 @@ describe("checkAnchors", () => {
 describe("notInstrumentedOracle", () => {
   test("counts by object header kind, independent of LethAL's own accounting", () => {
     const files = [
-      { path: "a.al", source: 'codeunit 6175271 "A" { }' },
-      { path: "b.al", source: 'page 6175272 "B" { }' },
-      { path: "c.al", source: 'tableextension 6175273 "C" extends Customer { }' },
+      { path: "a.al", source: 'codeunit 91571 "A" { }' },
+      { path: "b.al", source: 'page 91572 "B" { }' },
+      { path: "c.al", source: 'tableextension 91573 "C" extends Customer { }' },
     ];
     const o = notInstrumentedOracle(files);
     expect(o.instrumentable).toBe(1);
@@ -848,7 +848,7 @@ Record the SHA in `manifest.md`. Every later "did a verdict change?" question is
 ```bash
 cd U:/Git/LethAL && bun packages/runner/src/cli.ts run \
   --project U:/Git/do-lethal/Cloud --dry-run \
-  --only "Al/Codeunit/Codeunit 6175297 CDO Send Cust. Statement Mgt.al"
+  --only "Al/Codeunit/Codeunit CDO Send Cust. Statement Mgt.al"
 ```
 
 Write the reported site count and its per-operator composition into `rung0.precommit.md` and commit that file. It was **176** on 2026-08-03 against `U:/Git/do-rel2/Cloud`; re-derive rather than assume, because any operator landing since moves it. Record the composition honestly: 13 are attributable by operator name to post-differential operators (`swap-call-arguments` 10 at `f9e055c`, `remove-commit` 3 at `9b541cf`); the rest of the delta against the historical 138 is unreconciled and cannot be reconciled without the lost per-mutant record.
@@ -917,7 +917,7 @@ Into `rung1.precommit.md`, committed before anything executes:
 cd U:/Git/LethAL && bun packages/runner/src/cli.ts run \
   --project U:/Git/do-lethal/Cloud \
   --config U:/Git/do-lethal/lethal.config.envtool.json \
-  --only "Al/Codeunit/Codeunit 6175297 CDO Send Cust. Statement Mgt.al" \
+  --only "Al/Codeunit/Codeunit CDO Send Cust. Statement Mgt.al" \
   --tests-only "Src/AutomaticDocuments/**" \
   --stop-hung-sessions \
   --out C:/Users/SShadowS/AppData/Local/Temp/claude/U--Git-LethAL/rung1-run1.json

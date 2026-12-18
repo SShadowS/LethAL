@@ -68,7 +68,7 @@ All 231 rows, one per line (site, call, tag before, tag after):
   AzureADAppSetupPart.Page :87; JobCreationWizard.Page :254; SalesQuote.Page :1237, :1286;
   CustomerReportSelections.Page :169; WorkflowEventConditions.Page :205;
   DocExchServiceSetup.Page :363; OCRServiceSetup.Page :343.
-- CDO: Page 6175468 CDO Output Profile Conflicts :58 `Rec.Modify(true)`.
+- CDO: Page CDO Output Profile Conflicts :58 `Rec.Modify(true)`.
 - AuditFileExport: AuditFileExportErrorHandl.Codeunit :21 Modify.
 - EDocumentConnectors: LogiqConnectionSetup.Page :95 Insert.
 - EDocument Core: EDocDeferralMatching :63, EDocGLAccountMatching :67, EDocHistoricalMatching :83
@@ -96,7 +96,7 @@ tableextension and no subscriber of the table in the project.
 
 | site | call | table | trigger at stake | ext / subscribers |
 | --- | --- | --- | --- | --- |
-| CDO Page 6175468 :58 | Modify | CDO Output Profile Conflict | OnModify: none | none |
+| CDO Page :58 | Modify | CDO Output Profile Conflict | OnModify: none | none |
 | AuditFileExportErrorHandl :21 | Modify | Audit File Export Line | OnModify: none (OnDelete only) | none |
 | EDocDeferralMatching :63, EDocGLAccountMatching :67, EDocHistoricalMatching :83 | Modify | E-Document Purchase Line | OnModify: none (OnDelete only) | none |
 | CreateCustSubContract :15 | Modify | Imported Cust. Sub. Contract | none | none |
@@ -273,8 +273,8 @@ OnBefore/OnAfterModify), so `skipCanRaise` still finds no observer and the drop 
 
 | site | call | table | trigger at stake | other triggers | extensions / subscribers |
 | --- | --- | --- | --- | --- | --- |
-| CDO Page 6175303 :32 | `Rec.DeleteAll(false)` force | CDO Payment Link MergeField | OnDelete: none | none | none |
-| CDO Page 6175303 :37 | `Rec.Insert(false)` force | CDO Payment Link MergeField | OnInsert: none | none | none |
+| CDO Page :32 | `Rec.DeleteAll(false)` force | CDO Payment Link MergeField | OnDelete: none | none | none |
+| CDO Page :37 | `Rec.Insert(false)` force | CDO Payment Link MergeField | OnInsert: none | none | none |
 | fixture LangRefusalRunner :17 | `Rec.Insert(false)` force | Rec XRec Probe | OnInsert: none | OnModify | none |
 | EDocOrderLineMatching.Page :388 | `Rec.Insert(false)` force | E-Document | OnInsert: none | OnDelete | none |
 | ShpfyVariantImageExport :63 | `Rec.Modify(false)` force | Shpfy Variant | OnModify: none | OnDelete | none |

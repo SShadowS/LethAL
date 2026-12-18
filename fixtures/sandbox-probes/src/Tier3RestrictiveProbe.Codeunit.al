@@ -5,7 +5,7 @@
 // never had to: under Restrictive, does the CALLED OBJECT's own `Permissions` property decide the
 // outcome? If the granting object inserts and the reduced one is refused, then a `PermissionReduce`
 // mutant IS killable — but only inside a suite that does not declare `TestPermissions = Disabled`,
-// which no real suite here does (Continia Document Output: 77 of 77 declare it).
+// which no real suite here does (a partner project's suites: all 77 declare it).
 //
 // If all three are refused identically, the property is inert in BOTH modes and the operator has
 // no kill mechanism anywhere on this path.

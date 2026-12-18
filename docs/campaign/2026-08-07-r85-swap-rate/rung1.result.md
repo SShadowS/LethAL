@@ -29,7 +29,7 @@ visible beside it.
 ## All three kills are the arm E shape. None is a test noticing anything.
 
 R86 (`4f3496b`) records the failing run's own text on every kill. Here is what it shows — all three
-kills, all in `Codeunit 6175287 CDO Essential Module License.al`, all the same call:
+kills, all in `Codeunit CDO Essential Module License.al`, all the same call:
 
 ```
 AddFeature(ProductCode, <featureCode>, <NameLbl>, <DescriptionLbl>, GetModuleCode())

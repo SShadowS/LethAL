@@ -37,7 +37,7 @@ settings, so the comparison is like for like:
 - `--selector-id <id> --control-id <id> --table-id <id>` (restart step 3 below). Run (i)'s
   first attempt passed no ids and was refused before measuring anything (`selector id out of
   range`: the default 79199 is outside the partner app's idRanges); it was restarted with these
-  ids. In `5f2a71d` no codeunit or table uses them (page 6175460 exists; AL numbers each object type
+  ids. In `5f2a71d` no codeunit or table uses them (a page has one of them; AL numbers each object type
   separately).
 - `--only .dependencies/CDO/Codeunit/CDORecipientMgt.Codeunit.al` (relative to `Cloud`) and
   `--tests-only Src/Recipients/CDORecipientMgtTests.Codeunit.al` (relative to `Test`).

@@ -594,7 +594,7 @@ work around the fenced `RunMutant` path refusing writes, and it was **masking a 
 `Data Tests` never declared `TestPermissions = Disabled`, so it defaulted to Restrictive and
 Microsoft's Permissions Mock refused every write from its body — on every runner, not just
 LethAL's. Measured by A/B on that one property (commit `769f667`); a real BC suite declares it
-(the Continia Document Output suite: 77 of 77 test codeunits) and carries `InherentPermissions`
+(a partner project's test suite: 77 of 77 test codeunits) and carries `InherentPermissions`
 on zero tables. **Every `Subtype = Test` codeunit here must declare `TestPermissions = Disabled`;
 no table here may reintroduce `InherentPermissions`.**
 
@@ -879,7 +879,7 @@ survive its own probe: a code-free page opened the same way (`fixtures/sandbox-p
 quarantine — while the same test on the hub opens and closes fine. So `TestPage` is REFUSED in a
 `GuiAllowed=No`/`ClientType=ODataV4` session, not slow, and a suite that uses it loses those tests
 from the green set rather than wedging the run. What hung on Cronus283 remains unexplained. Both
-halves are **R69**, now CLOSED as measured-unprofitable at 2.30% of a real app's mutants (see `docs/measurements`). The file-count sizing below is superseded and kept only because the number circulated: 9 of Document Output's 104 test files declare
+halves are **R69**, now CLOSED as measured-unprofitable at 2.30% of a real app's mutants (see `docs/measurements`). The file-count sizing below is superseded and kept only because the number circulated: 9 of a partner project's 104 test files declare
 a TestPage.
 
 So the `pageextension` half of R30's receiver resolution is **claimed, deployed and unproven live**:

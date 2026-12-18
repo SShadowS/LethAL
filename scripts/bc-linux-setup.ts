@@ -129,9 +129,11 @@ export const EXPECTED_KEYS = ["BC_DEV_USER", "BC_DEV_PASSWORD"] as const;
 // (PR-478 pre-commitment, amendment 6). PR-590 (PR-585 spec §3.1, §5): 1.0.0.34 adds RunMutantManyWithCoverage
 // (per-method coverage with a sentinel), `elapsedMs` on every RunMany answer and a 960 s RunMany run runway
 // (single calls stay at 600 s); compiled clean (no diagnostics). 1.0.0.33 (bc2 only, step 0) dropped elapsedMs.
+// R1477 (PR-926): 1.0.0.35 is 1.0.0.34's code with comments only changed (the .app ships its sources and
+// DocComments.xml, so no figure may stand beside a partner name there); compiled clean (errors 0, warnings 0).
 export const CONTROL_APP =
-  "/coord/handoff/PR-590/control/pinned/LethAL_LethAL Control_1.0.0.34.app";
-export const CONTROL_SHA256 = "72ae681bd74b0f924ee1b9bbf8a97f8a39f58c5aabaa8d327e5132d60a5ec1c2";
+  "/coord/handoff/PR-926/control/pinned/LethAL_LethAL Control_1.0.0.35.app";
+export const CONTROL_SHA256 = "9a223b2fa32a82995850c1892b5c89cdc7b451b109d13117920dbb6b423fd635";
 /**
  * PR-738 (R1386): older control builds a run opts into BY NAME with `--control-pin <name>`. Every server gets
  * CONTROL_APP otherwise. Until PR-738, bc4 and bc5 were pinned to `pr309` per server (PR-462), and a wiped server got

@@ -182,3 +182,8 @@ path and its minimum (1.0.0.29) are unchanged.
 
 No `client-run` op is ever opened on `bc1`-`bc5`: an op bound from an OData session could never be ended there (the PR-478
 pre-commitment, amendment 6). `bc-demo` stays on 1.0.0.29; `bc4` and `bc5` get it only through `--control-pin pr309`.
+
+From 1.0.0.34 (PR-590) `RunMutantManyWithCoverage` returns per-method coverage, every RunMany answer carries `elapsedMs`,
+and the replay path needs it (`REPLAY_MIN_CONTROL_VERSION`). 1.0.0.35 (R1477, PR-926) is 1.0.0.34's code with only
+comments changed: a `.app` ships its AL sources and `DocComments.xml`, so no measured figure may stand beside a partner
+name there. The wire surface and every minimum are unchanged.

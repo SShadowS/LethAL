@@ -319,7 +319,9 @@ describe("R307: sandbox-data is byte-identical with the trial in place", () => {
       // PR-586 (R1290): only the manifest moved it, by `bcReachLine` (was fc330803..., master's pin; the manifest with that key removed still gives it).
       // PR-588: call/foreach/exit joined the measured list (was ff1ca898...).
       // R14: only the manifest moved it, by that one astHash (was 6804613d...ca8f); no `.al` moved.
-      "003def7f916d37b2a9df58a98004385183e770edcedf760d1c917f3a5a2ef9dd",
+      // R1477: only DataMainListExt.PageExt.al's and DataSwapOps.Codeunit.al's comments moved it, rewritten at the
+      // same length (was 003def7f...9dd, ruling orchestrator 2026-12-18); the manifest did not move.
+      "6f31ebcf95f6640acde1397a771dabf4709a499be14cdb7bb0b24d693d3adfcf",
     );
   }, 60_000);
 });

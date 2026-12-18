@@ -17,7 +17,7 @@ namespace LethAL.Control;
 /// `TestPermissions = Disabled` -> writes SUCCEED. The invocation path is not the variable; the
 /// property on the test codeunit is. `continia test run` reaches the same 130454 runner with the
 /// mock started, exactly as `RunMutant` does, and refuses a Restrictive codeunit on that path too.
-/// Real suites declare the property — the Continia Document Output suite does so on 77 of 77 test
+/// Real suites declare the property — a partner project's own test suite does so on 77 of 77 test
 /// codeunits, and carries `InherentPermissions` on zero tables.
 ///
 /// So the question this canary answers is now the honest, WEAKER one:

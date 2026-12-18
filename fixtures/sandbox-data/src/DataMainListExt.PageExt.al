@@ -3,12 +3,12 @@
 // Until 2026-07-31 `buildSymbolTable` indexed a `pageextension`'s members NOWHERE — the node
 // matched neither the tableextension branch nor the object-kind map and fell through the loop — so
 // `lookupVar` found nothing here and every such call was refused as an unresolvable receiver.
-// Measured on Continia Document Output Cloud (`scripts/probe-r30-pageext.ts`): 18 sites of exactly
+// Measured on a partner project's cloud code (`scripts/probe-r30-pageext.ts`): 18 sites of exactly
 // this shape, against ZERO calls on a pageextension's implicit `Rec`.
 //
 // The implicit `Rec` is still refused here, and that refusal is deliberate: a page's record is its
 // `SourceTable`, declared on the EXTENDED page, which in a real project is routinely a dependency
-// the source cannot see. Zero of Document Output's 93 pageextensions extend a page it declares.
+// the source cannot see. Zero of the partner app's 93 pageextensions extend a page it declares.
 //
 // WHY THE WORK HAPPENS IN `OnOpenPage`: this fixture measures a TRIGGER, reached through a `TestPage`.
 // (A pageextension's procedures ARE callable from a test codeunit through a `Page` variable,

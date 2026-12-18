@@ -9,7 +9,7 @@
 // the same trivial page, opened the same way, run through the HUB (`coverageMode: "procedure"`,
 // GuiAllowed=Yes/ClientType=Web). If it passes there, the hang is a property of the SESSION TYPE
 // rather than of TestPage or of a particular page — which matters because R58 made the fenced path
-// the default for baselines, and 9 of Continia Document Output's 104 test files use TestPage.
+// the default for baselines, and 9 of the 104 test files of one partner project use TestPage.
 //
 // If it hangs here too, the finding is bigger and simpler: TestPage does not work under LethAL's
 // runner at all, on either path.

@@ -41,7 +41,7 @@ identified `CreateOrSendAutStatements` as the sole caller of nine unreached proc
 for ~102 of the 122 non-killed mutants. That is the correct reading and it is not the one I
 pre-committed.
 
-**Something I did not predict at all.** It found that `Tableextension 6175383 CDO Customer`
+**Something I did not predict at all.** It found that `Tableextension CDO Customer`
 lines 300–359 hold a near-verbatim copy of `CheckForStatement` / `EntriesInPeriod` / `CalcBalance` /
 `BalanceDue`, and that `CDO Aut Stat Bal Check Tests` tests *that copy* — which is why the logic
 looks covered while the codeunit's own copy is not. That is a genuine finding about the codebase,
