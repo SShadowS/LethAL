@@ -41,7 +41,7 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
   test is its codeunit's first, it still stops, and the error names the test and says what is missing, and what to do where a change to the test helps. No run that finished before changes.
 - **al-runner v3: a table trigger in a table that no test reached now reads `no-coverage`, not `survived`** (PR-882, R1427). Such a mutant ran every passing test of the suite, and then counted as a survivor. Now
   it does not run when every baseline test has a coverage answer and none of them, whatever its result, has a line in that table. What you see: fewer `survived`, more `no-coverage`, a shorter run, and a score that goes
-  up a little, because `no-coverage` is not in it. **No test got better.** On one large project the score went from 41.1 % to 41.7 %. Business Central's own coverage agrees for every passing test that it could measure. Some passing tests
+  up a little, because `no-coverage` is not in it. **No test got better.** On one large project the score rose slightly. Business Central's own coverage agrees for every passing test that it could measure. Some passing tests
   failed there or were not run there, and the 203 tests that al-runner refused or that failed on al-runner were not run there either. Each such mutant carries a note that ends in `[v3-no-test-in-table]` and says how many
   tests did not pass; the run's summary counts them. Any doubt keeps the old way: one test without an answer, or a refused test with a line in the table. Code that runs at install is not measured; a mutant is not
   active there. `--confirm-from` sends one such mutant per table to BC, for at most 12 tables, and `confirm-merge` says first if BC contradicts al-runner there. Results of BC backends do not change.
@@ -130,8 +130,8 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
   exit `0` (`5`, or `4` when every row is `error`). Before, one red new test made every survivor it reached `error`. Verify schema v10:
   `invalidBaseline` may now sit on a `killed` row.
 - **`condition-true` and `blank-argument` are default operators; `--profile slim` is the old default set** (PR-209,
-  R868, R1136). A default run now holds both, with R868's hang rules. Measured on DO: +12.7% mutants (5,526 on 43,511)
-  at 0.91x the per-mutant cost, about +11.5% wall. `swap-workdate-today` stays opt-in. `--profile slim` on `run`
+  R868, R1136). A default run now holds both, with R868's hang rules. Measured on a partner project: more mutants
+  at a lower cost a mutant, and somewhat more wall time. `swap-workdate-today` stays opt-in. `--profile slim` on `run`
   (and `run --dry-run`) leaves the two out: they are not walked at all, so slim is the old default set exactly. The
   report flags it `operator-narrowed`. `--profile` with `--operator` is refused; with `--exclude-operator` the
   exclusions add up; an unknown profile name is refused.
@@ -155,7 +155,7 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 - **al-runner v3: an opt-in two-step send, `LETHAL_V3_PREFETCH_STEPS=2`** (R1453). A mutant with 4 or more covering test codeunits first sends
   the 2 that its walk asks for first, and the rest only if those gave no confirmed kill. A confirmed kill is a failing row, judged as the scorer
   judges it, whose repeat check passed. A refusal, an error or a timeout never leaves anything out. The scorer does not change; a codeunit that was left out and is still
-  needed is asked for live. Off by default. On one large project no verdict changed, and on a part of it about 30 % fewer test runs were sent.
+  needed is asked for live. Off by default. On one large project no verdict changed, and on a part of it clearly fewer test runs were sent.
   A project whose mutants have few covering codeunits gains little.
 
 - **A freeze watch: a run now sees sub-second task freezes that its suspend check cannot** (PR-658, R1336). A timer on
@@ -224,7 +224,7 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
   names them, and a default run is unchanged: same mutants, same ordinals, same `numberingDigest`. `condition-true` turns
   the condition of an `if` without `else` into `true`, so the then-arm always runs: a survivor means no test drives the guard
   to false. `blank-argument` replaces a variable or field argument with its blank (`''`, `0`, `false`, `0D`) when the callee
-  is a project procedure that takes it by value. They add about 10% (DO) to 16% (DC) to a session that names both.
+  is a project procedure that takes it by value. On partner projects they add a noticeable share to a session that names both.
   **On a run that names them, `numberingDigest` changes** (the run gains sites), and a mark without `fileSingleton` reads
   `renumbered`. Both refuse a site a mutant could loop on or recurse through (a then-arm that restarts or steps back a
   cursor, writes a name a loop's exit reads, or holds a loop; a parameter a callee reads in a loop, also through a copy,
@@ -252,7 +252,7 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
   **A results store with a run resumed before this fix can still hold a stale survivor:** one finished run without the flag settles it.
 - **The `large-method` warning reads the real emitted text, and a quarantine names the suspect** (R826, R875, GitHub
   #28). The warning now measures the largest method in the text LethAL actually emits, instead of estimating it, so it
-  catches files the estimate missed (2 of 24 on DC and DO), and it no longer fires on a long chain whose method is small.
+  catches files the estimate missed (a few, on partner projects), and it no longer fires on a long chain whose method is small.
   The 512 KB figure is still not a measured limit, and the warning refuses nothing. When a batch holding such a method is
   quarantined because a run's fate on the server is unknown, as when the service tier stops, the quarantine reason names
   that method as one suspect, not as the cause.
@@ -323,7 +323,7 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 - **tree-sitter-al 4.4.1 to 4.5.0** (R796, R801). Members that 4.4.1 swallowed
   into a global `var` section (R720, R327) are direct members; seven new statement containers are classified (none adds a
   slot); `IDENTITY_SCHEME` 43. A loop condition's `#if` prefix is now read by the hang check (`loop-hazard.ts`), because 4.5.0
-  admits shapes 4.4.1 refused. Measured corpus moves: BC.History +98 -14 and 2 ordinals, DC +3, fixtures, CDO and DO identical.
+  admits shapes 4.4.1 refused. Measured corpus moves: BC.History +98 -14 and 2 ordinals, a few on one partner project, the fixtures and the other partner projects identical.
   The vendored WASM reference is the v4.5.0 release asset. Review fixes (addendum 0b929aed): every reader that follows a
   `#if` tail now follows a prefix too (one `sideParts` helper), and a name declared under a `#if` inside `A, #if B, #endif
   C: T` is conditionally declared (unknown); both only refuse or tag sites. The 12 gate baselines still at scheme 42 are
@@ -333,8 +333,8 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
   every request and run (al-runner 3.0.0-alpha.11 and later draw a fresh seed otherwise). An answer that reports another
   seed refuses the session by name (`AlRunnerV3SeedError`); an answer with no seed is accepted. The seed is recorded in the
   report as the optional `runSeed` of the v3 execution context. A test that depends on those values now reads the same every
-  time, so v3 cannot report it as flaky. Leg O1 gains a seed sub-check, and `alpha.12-d4bc8d3a5` is pinned (O1's CDO set
-  lists 18 package apps there).
+  time, so v3 cannot report it as flaky. Leg O1 gains a seed sub-check, and `alpha.12-d4bc8d3a5` is pinned (O1's partner-project set
+  lists its package apps there).
 - **Update-gate leg O1 now probes Commit isolation** (R804 part 2): four more requests to the same serve daemon
   (`[C,R]`, `[R,C]`, `[C1,R1,C2,R2]`, `[R]`) run a new `Order Commit Writer` codeunit, whose six tests each write one
   kind of state and call `Commit()`. A build whose pin records `commit-under-test-isolation` as `gone` must pass them
@@ -359,7 +359,7 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
   that stops isolating entries cannot become `current`. R778's kill-pair batching rests on that isolation.
   New fixtures `fixtures/sandbox-order` and `fixtures/sandbox-order-tests`.
 - **al-runner-v3 serve-entries sends the kill pairs in a few batched requests** (R778). Each kill's NONE confirm and
-  mutant reproduction used to cost one request (about 0.6 s on the CDO slice, 82% to 85% of its mutant loop). Now
+  mutant reproduction used to cost one request (about 0.6 s on a partner project's slice, most of its mutant loop). Now
   they travel in chunks right after the prefetch, and a stored pair is used only for a kill that came from the
   prefetch and a pair that ran after it; anything else sends today's pair. Verdicts are meant to be identical (the gate
   decides). New counters `pairBatchRequests`, `pairBatchStored`, `pairBatchServed`, `pairBatchRefused` in the
@@ -399,7 +399,7 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 - **Many breaking mutants are now isolated inside the compile budget** (R735). When a batch fails to compile, alc's own
   error lines are mapped to the mutant whose branch holds each line, and those mutants are compiled alone first. A
   suspect is blamed only if it fails alone; a line that maps to nothing falls back to the halving search of R734. On
-  DC, 30 breaking mutants among 2000 are isolated in 34 compiles (halving needed about 540). A new
+  a partner project, the breaking mutants are isolated in about one compile each, where halving needed over ten times as many. A new
   `compile-isolation-result` warning reports how many of the 64 compile-only runs were used and how many mutants were
   named alone, in pairs, or left unresolved.
 - **A mutant that breaks the compile no longer costs the whole batch its verdicts** (R734). When alc rejects a batch,
@@ -425,7 +425,7 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
   of its own table through any variable of its table (a Modify only through a second one) can revisit rows
   (measured on bc2). Its exits and their guards, the mover and its writes, and the pre-loop filters are refused for
   every operator. 5 forever stops are refused; at 3 of them no current operator deletes the exit. Cost, measured:
-  0.87% of BaseApp's mutants (6,501 of 743,985), 0.63% of DC's, 0.29% of DO's, 0.26% of CDO's. Limits are in R696
+  0.87% of BaseApp's mutants (6,501 of 743,985), and less on the partner projects measured. Limits are in R696
   and R702.
 - **The agentflow gate table now selects `harden`, `verify`, `testapp` and `agreement`** ([R271](docs/roadmap/R271.md)),
   with path rules, a container each and a place in the run order. A `lethal verify` test-app
@@ -458,8 +458,8 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
   - **Refused by name, never scored:** a warm-up that disagrees with the one-shot baseline, a
     warm-up row R612's rule does not keep, a whole batch refused for one reason, and an answer the
     decoder cannot attribute.
-  - **Measured on the CDO slice:** 164-200 s, against 495 s one-shot on the same edge build and
-    53-80 s on bcdev. Every mutant's verdict equals one-shot's and BC's.
+  - **Measured on a partner project's slice:** about a third of one-shot's time on the same edge build, and still
+    slower than bcdev. Every mutant's verdict equals one-shot's and BC's.
   - **`alRunnerV3.secondEcho`** (default on) adds an echo before each Sleep coverage window.
 
 - **A new backend, `al-runner-v3`, for the Rust al-runner** (R586). It sat beside the .NET
@@ -575,7 +575,7 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
   attributed now; its members also get a variable scope, so the typed operators reach it. A
   reportextension beside another object in one file is still refused (`object-mix`). Tier 2 does not
   yet claim record calls inside one (R463). Measured: BaseApp (w1-28.6) gains 543 mutants in 13
-  report-extension files, none of its other mutants moved, CDO none (it has no report extension). An admitted extension can share an
+  report-extension files, none of its other mutants moved, a partner project none (it has no report extension). An admitted extension can share an
   object name with another object, and its mutants then take identity ordinals ahead of that one's,
   so keys can move for unchanged source: marks files need `"identityScheme": 17` after re-checking
   each mark (R325), and the first run on a project with report extensions does not carry the
@@ -591,7 +591,7 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
   `--operator`, `--lines` and inactive `#if` arms. Only the hang-check refusals are counted; the
   loop-CONDITION literal refusals (R239) stay silent, as other operator refusals do. **Expect
   `reliability: full` to become rare on real projects.** Measured: Microsoft BaseApp has 1,463
-  hang-refused sites and CDO Cloud 136, so any whole-project run over either now reads `narrowed`.
+  hang-refused sites, and a partner project has some too, so any whole-project run over either now reads `narrowed`.
   That is the correct reading: those loop steps were never mutated, and until now the report did
   not say so. Operators opt in through the optional `MutationOperator.refusesHangCapable`; a
   plug-in without it is not counted. The report schema gains one enum value and the stream schema
@@ -793,8 +793,8 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
   runs with coverage `"none"` and one `al-runner-coverage-unsupported` warning, which now says
   coverage was "on by default" or "set by" the key and is turned OFF for the run (it no longer
   says a key the user never set is IGNORED). With the default, the advisory prints no coverage
-  note. Measured prevalence of the guard: it keeps coverage on in every project of the three
-  Continia corpora measured (27 projects), and turns it off in 15 of 519 BC.History projects
+  note. Measured prevalence of the guard: it keeps coverage on in every project of the
+  partner corpora measured, and turns it off in 15 of 519 BC.History projects
   (R579, R580). **`campaign compare` refuses an al-runner stage frozen under the old default** when
   that stage records its coverage mode (frozen since R355): the frozen side records `"none"`, a
   new run records `"al-runner"`, and R355 refuses the mismatch by name. A stage frozen before R355
@@ -822,10 +822,10 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 - **Typed operators reach a trigger's header names; identity scheme 37** (R340). A trigger's
   parameters, plain `var` locals and named return are now typed by their own declarations (they
   were unknown since R330/R323), so `swap-additive` and `swap-call-arguments` gain sites in
-  triggers (BaseApp +780 in trigger files, DC +59, DO +5, CDO +5, fixtures 0). The hang check now
+  triggers (BaseApp +780 in trigger files, a few on partner projects, fixtures 0). The hang check now
   also refuses a loop write to a trigger parameter or named return, and `swap-call-arguments`
   refuses a swap whose argument an enclosing loop reads (a `var` write redirected away from the
-  loop's variable never ends), in procedures too: BaseApp 560, DC 84, DO 20, CDO 9 such sites are
+  loop's variable never ends), in procedures too: BaseApp 560 such sites, and some on partner projects, are
   no longer emitted. History, `--resume` and equivalence marks recorded under scheme 36 are not
   carried: a swap can now pick a different argument pair under an unchanged identity key. Known
   residual, as in procedures: a loop whose progress goes through a call argument or an indirect flag
@@ -856,9 +856,9 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
   compiled-out arm no longer refuses the same object compiled in another file; two compiled
   declarations of one object are refused by name; whatever the deployed index refuses is refused in
   selection too. `lethal verify` is unchanged (it still refuses wrapped objects). Measured offline:
-  BaseApp 241 files with 5,987 mutation sites and DC 21 files with 320 move from refused to scored
-  on bcdev (an upper bound: a file whose instrumented text is refused after deploy stays refused);
-  CDO and DO have none. No key moves, but a key whose verdict was a refusal's `no-coverage` can now
+  BaseApp 241 files with 5,987 mutation sites, and some files of one partner project, move from refused
+  to scored on bcdev (an upper bound: a file whose instrumented text is refused after deploy stays refused);
+  the other partner projects have none. No key moves, but a key whose verdict was a refusal's `no-coverage` can now
   be scored, so history, `--resume` and marks recorded under 34 are not carried. A new gate,
   `itest:bcdev-wrapped` (`fixtures/sandbox-wrapped` on Cronus28, fenced and hub), pins it per
   mutant: 26 killed / 10 survived / 0 no-coverage.
@@ -890,8 +890,8 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
   on a document whose lines are all blank (DimensionLoop's `Continue` is never reset); LethAL refuses
   the mutants that could reach that state, but the hazard is BaseApp's own. Measured against master
   15c3a620 with production code, on BC.History: 23,944 deployed mutants removed (1.06%), 0 added, 165
-  keys move, `skipped` unchanged on every project; CDO and DO lose 2 each; DC, the fixtures and the
-  examples are unchanged. By shape, measured against master 15c3a620:
+  keys move, `skipped` unchanged on every project; two partner projects lose a few each; the others, the
+  fixtures and the examples are unchanged. By shape, measured against master 15c3a620:
 
   | shape | removed | shape | removed |
   |---|---:|---|---:|
@@ -929,8 +929,8 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
   `remove-setrange`, `loop-skip` and `loop-truncate`. Such sites are counted as `hang-refused` (R447),
   and the hang-refused wording now names both causes (R196, R487/R501). A report column's source
   is not counted. Measured with production code on BC.History: 13,435 generated mutants (12,612
-  deployed, after dedup) move to hang-refused, 0 appear, 0 change, and 378 keys move. CDO, DC, DO,
-  the fixtures and the examples are unchanged. By operator:
+  deployed, after dedup) move to hang-refused, 0 appear, 0 change, and 378 keys move. The partner
+  projects, the fixtures and the examples are unchanged. By operator:
 
   | operator | refused | operator | refused |
   |---|---:|---|---:|
@@ -981,7 +981,7 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
   for an `Integer` item of a report that any project reportextension extends, only `MaxIteration`
   counts as a bound. A namespace-qualified `System.Utilities.Integer` item counts as an `Integer`
   item. Measured offline: BC.History 5,149 sites move from emitted to refused (0 released, 0
-  changed), 203 keys move; CDO, DC, DO, the fixtures and the examples are unchanged.
+  changed), 203 keys move; the partner projects, the fixtures and the examples are unchanged.
   History, `--resume` and marks recorded under 29 are not carried: marks files need
   `"identityScheme": 30` after you re-check each mark (R325). Known exclusions, filed: code that
   runs before the item, other-object callees, items over ordinary tables or `Date`, XMLport
@@ -1003,7 +1003,7 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
   `no-coverage` can now be scored, so history, `--resume` and marks recorded under 28 (bcdev
   included) are not carried: marks files need `"identityScheme": 29` after you re-check each mark
   (R325). Measured offline on BC.History under an al-runner build: 137 admitted files with 6,984
-  mutation sites move from refused to scored; CDO and the gate fixtures have none. A new
+  mutation sites move from refused to scored; a partner project and the gate fixtures have none. A new
   `itest:alrunner` leg (`fixtures/sandbox-wrapped`) pins it: 22 killed / 9 survived / 3 no-coverage
   per mutant, with al-runner's `--define` measured to add to `app.json`'s symbols.
 
@@ -1012,7 +1012,7 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
   subscribes to THAT table; broken parses and other kinds keep the old any-table text check. On
   BaseApp one wrapped codeunit (Booking Manager) had kept the tag on every table: 331 tags drop (12
   `run-trigger-forced`, 319 `run-trigger-skipped-modify`), none on a table with an observer. No tag
-  moves in CDO, DC, DO or the fixtures; no mutant identity moves.
+  moves in the partner projects or the fixtures; no mutant identity moves.
 
 - **A report data item over `Integer` counts as a loop for the hang refusal; identity scheme 28**
   (R484). BC calls a data item's `OnAfterGetRecord` once per record. Over the virtual `Integer` table
@@ -1041,8 +1041,8 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
   body-exit guards unless its condition names a cursor method (`Next`, `Read`, `EOS`, `MoveNext`),
   which advances on its own; in a `while true` loop a write that FEEDS a guard's variable is refused
   too; and a write to an enclosing `for` loop's control variable is refused. Measured against master:
-  257 mutants move from emitted to hang-refused (BC.History 154, DC 66, DO 25, CDO 12), nothing else
-  changes, no gate fixture moves; 52 identity keys move (DC 12, BC.History 40), so marks files need
+  BC.History's 154 mutants, and some on partner projects, move from emitted to hang-refused, nothing else
+  changes, no gate fixture moves; identity keys move (BC.History 40, and some on a partner project), so marks files need
   `"identityScheme": 27` after re-checking each mark (R325). Still not refused, each a known
   exclusion: a cursor-named condition, a `for` end bound, `foreach`, `asserterror` as the only exit,
   `CurrReport.Skip`.
@@ -1063,8 +1063,8 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
   now the bare `F := V`, but only where nothing at the call declares `F` (no local, parameter,
   named return value, trigger local or object global, including inside `#if`); otherwise it is
   still refused. `alc` was used to measure which symbol each shape binds, and every emitted shape
-  compiles. Measured against master `963ee476`: 47 new mutants (Intrastat 39, SAF-T 3, BaseApp 1,
-  CDO 2, DO 2); 2 sites stay refused; DC, the fixtures and the examples are unchanged. No existing
+  compiles. Measured against master `963ee476`: new mutants (Intrastat 39, SAF-T 3, BaseApp 1,
+  and a few on partner projects); 2 sites stay refused; another partner project, the fixtures and the examples are unchanged. No existing
   key moved in any corpus, but a new mutant can take ordinal 0 ahead of a same-tuple twin in the
   same procedure, so re-check equivalence marks.
 - **A write a body-exit guard reads, in a `while true` loop, is hang-refused; identity scheme 25**
@@ -1076,7 +1076,7 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
   proof that no mutant hangs; the shapes it still misses are R480. Measured against master `fc9ff10a`:
   BC.History 74 sites move from mutated to hang-refused (remove-assignment 55,
   flip-boolean-literal 11, shift-integer 6, swap-additive 2) and 16 keys move ordinal in
-  `ItemJnlPostLine`; CDO, the fixtures and the examples unchanged.
+  `ItemJnlPostLine`; a partner project, the fixtures and the examples unchanged.
   Re-check equivalence marks.
 - **One implicit-record resolver; identity scheme 22** (R464; 20 was held for R-464 and is unused,
   21 is R459). Which record a bare name or a `Rec.`-qualified call binds to is decided in one place
@@ -1087,10 +1087,10 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
   on the record they bind to. `lookupVar` gains a precise guard: a record field wins over a
   variable only where AL binds it (a `with` subject's field over any variable, an implicit record's
   field over an object global, never in a table or tableextension) and only for a field the
-  project declares. Measured on BaseApp, CDO, the other BC.History apps and every fixture: +3,928
+  project declares. Measured on BaseApp, a partner project, the other BC.History apps and every fixture: +3,928
   Tier-2 mutants; 250 `true` RunTrigger flips cede to `swap-modify-flag` at the same call, none
   orphaned; no hang refusal moves. Run-trigger tags: 12 dropped where the receiver now resolves
-  and the real predicate proves the trigger absent (CDO Page 6175303 x2, EDocOrderLineMatching,
+  and the real predicate proves the trigger absent (a partner project's page x2, EDocOrderLineMatching,
   ShpfyVariantImageExport x2, SubBillingActivities, CreateSubContractRenewal,
   ItemServCommitmentPackages, sandbox-probes LangRefusalRunner, SustExciseJnlPost,
   AITLogEntries, CommandLineTestTool), 1 added (DeleteExpiredSalesQuotes). Of R473's new skip
@@ -1116,7 +1116,7 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
   first literal is tagged `run-trigger-skipped-insert` / `run-trigger-forced` by the same rules as
   `Insert(true)` / `Insert(false)`; the second gets no RunTrigger tag (a SystemId mechanism for it
   is R472). Measured: BC.History +30 mutants, 7 gain `run-trigger-forced`, 9 keys move ordinal;
-  CDO and the fixtures unchanged apart from the operator version in manifests. Re-check
+  a partner project and the fixtures unchanged apart from the operator version in manifests. Re-check
   equivalence marks.
 - **Identity scheme 19** (R468; 18 was R-458). Every object-level `var` section is now read
   (below), so call deletions move between operators, flips cede, hang-capable writes are removed,
@@ -1139,7 +1139,7 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
   split-header procedure call keeps the tag, and a bare `X.Y` counts as a field read only for the
   trigger's own `Rec`/`xRec` and its own table's fields. Verdicts and scores do not move; only the
   screen grows. Measured (probe, no `#if` arms): BC.History gains 22,523 tagged `Modify` mutants,
-  188 `ModifyAll` and 846 `DeleteAll`; CDO 35 and 9; the fixtures one (unpinned `grammar-probe`).
+  188 `ModifyAll` and 846 `DeleteAll`; a partner project some of each; the fixtures one (unpinned `grammar-probe`).
   It reads only this project: a subscriber in another app, such as the test app, is not seen.
 
 - **The results store no longer fsyncs on every commit** (R449). `lethal.sqlite` now runs with
@@ -1166,7 +1166,7 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
   version, equal to the package served, read by app id. Any failure refuses by name: the run
   records no digests (`test-digests-unavailable`) and verify refuses `dependency-unreadable`; it
   never falls back to declared versions and never treats every test as new. Cost: about 4.3 s per
-  run and per verify, measured on Cronus284 (BC 28.4): 3.2 s to download 14 packages (68.9 MB),
+  run and per verify, measured on a BC 28.4 server: 3.2 s to download 14 packages (68.9 MB),
   0.6 s for the per-id installed checks, 0.4 s to read the running control version. No cache.
   Stated limits, each of which verify reports as OLD tests with no warning: an installed app
   outside the closure, and a non-Microsoft dependency that is published but not installed (R434);
@@ -1205,7 +1205,7 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 - **`coverageFilter` takes an optional `warn` sink** (R384). `lethal run` prints the same lines.
 
 - **The hang tag reads loop-condition operands in `#if` arms the build compiles, and only those** (R402). A `while (A < 10)` `#if X and (B < 5) #endif` tail is now read, so `B := B + 1` is tagged `loop-condition-target` under `X`. Tails inside a condition (call arguments, subscripts, list elements) are no longer read when their arm is compiled out. Directive symbols are never read as variables.
-- **A file where a statement-level `#if` continues an unterminated statement is not mutated** (R402, R408). For example, `repeat ... until (A > 10)` `#if X or (B > 5) #endif ;`. The parser places the tail as a separate statement, and the instrumented artifact then failed alc (`AL0111`), taking down every mutant in its batch. Such a file is reported as `preproc-undecided` with the reason `directive-continues-statement at line N`, and it is still compiled and published. Measured on DC, System Application, Business Foundation and BaseApp: no file is refused by this, and no mutant, key or tag changes.
+- **A file where a statement-level `#if` continues an unterminated statement is not mutated** (R402, R408). For example, `repeat ... until (A > 10)` `#if X or (B > 5) #endif ;`. The parser places the tail as a separate statement, and the instrumented artifact then failed alc (`AL0111`), taking down every mutant in its batch. Such a file is reported as `preproc-undecided` with the reason `directive-continues-statement at line N`, and it is still compiled and published. Measured on a partner project, System Application, Business Foundation and BaseApp: no file is refused by this, and no mutant, key or tag changes.
 - **A file declaring more than one object still turns al-runner coverage off, for a new reason**
   (R383). Upstream #3713 (every object after a file's first was lost) is fixed. But on the pinned
   al-runner v2.12.0-main.c39ad5de those objects' lines come back in a mixed frame: when a source
@@ -1221,8 +1221,8 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
   codeunit then permission sets is not. An object whose header is split by `#if` (one shared body)
   counts as an object that carries code, so a plain codeunit followed by one is refused too; such
   an object as a file's first is simply the first object. Two separate objects are never merged
-  into one, so a second multiline `interface` with a procedure body is seen. Measured: no refused file is added or removed on DC,
-  System Application, Business Foundation, BaseApp, Continia Document Output or the fixtures. A
+  into one, so a second multiline `interface` with a procedure body is seen. Measured: no refused file is added or removed on two
+  partner projects, System Application, Business Foundation, BaseApp or the fixtures. A
   coverage row for a file the index skipped (multi-object, `#if`-wrapped, or with no
   indexed object) now stops at that file instead of matching a shorter path another file owns.
 - **Three platform-kill tags ignore code the build compiles out** (R378):
@@ -1230,7 +1230,7 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
   - **The bug:** a `Codeunit.Run`, a key assignment or an `Error` inside an `#if` arm the build does not compile could tag a mutant whose build never runs it.
   - **The fix:** each file's arms are now evaluated once and shared with every analysis (`SemanticContext.armOf`).
   - **Uncertainty keeps the tag:** a receiver table whose directives cannot be evaluated keeps both trigger tags. So does a primary key with no readable field list. The primary key is the first key the build compiles.
-  - **Measured on the four R214 corpora** (DC, System Application, Business Foundation and BaseApp, both symbol sets): no mutant gained, lost or renumbered, no tag changed, and peak memory within 110% of master. Every frozen gate fixture is unaffected.
+  - **Measured on the four R214 corpora** (a partner project, System Application, Business Foundation and BaseApp, both symbol sets): no mutant gained, lost or renumbered, no tag changed, and peak memory within 110% of master. Every frozen gate fixture is unaffected.
   - **Verdicts:** no verdict and no identity key moves.
 - **al-runner runs now measure the preprocessor symbols al-runner predefines, every session**
   (R392): one one-shot al-runner run of a generated probe project, after provisioning and before
@@ -1436,17 +1436,17 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 - **A hang check now follows a call through a receiver declared inside a `#if`** (R737). A callee receiver declared
   in a var-section `#if` got no type, so the callee was never followed and a hang-capable site in it could be mutated.
   The type is now read from the live arm (every arm when the file's `#if` cannot be decided); a receiver with two types
-  follows both. On BaseApp 2 mutants are no longer generated, on DC 7; DO, CDO and the fixtures do not change.
+  follows both. On BaseApp 2 mutants are no longer generated, and a few on one partner project; the other partner projects and the fixtures do not change.
 
 - **Two kinds of mutant that alc rejects are no longer generated** ([R731](docs/roadmap/R731.md),
-  [R732](docs/roadmap/R732.md)). Found by the second offline compile of DC's `Cloud` target, one mutant each, and
+  [R732](docs/roadmap/R732.md)). Found by the second offline compile of a partner project, one mutant each, and
   each one fails the whole batch. `toggle-blank-string` no longer blanks a one-character text literal assigned to a
   `Char`, to one element of a `Text` (`T[1] := 'x'`), or to a target whose type is unknown (AL0122); comparisons and
   record fields are unchanged. And one central check now drops any mutant whose changed `case` label would equal a
   sibling label of the same `case` (AL0402), for every operator, with a `case-label-collision` warning and a count per
   file. Two new shapes in the R402 sweep. The cost is counted in the roadmap items.
 - **Two shapes of emitted AL that did not parse are fixed** ([R729](docs/roadmap/R729.md)). Found by the first offline
-  compile of DC's `Cloud` target (30 syntax errors, AL0111 and AL0110). An `if X then;` as the whole body of an `if` or
+  compile of a partner project (syntax errors AL0111 and AL0110). An `if X then;` as the whole body of an `if` or
   case branch lost its `;` when a mutant inside it was wrapped, and a comment between a removed call and its `else`
   made the removal emit `then ; else`. Three new shapes in the R402 sweep. Two more invalid-mutant classes appeared at
   the next layer: R731, R732 (fixed above).
@@ -1518,7 +1518,7 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
   `Application Object Metadata` now takes the whole-source digest. That includes a page or codeunit whose implicit
   `Rec` is one, an array of one and a namespaced one. An id read from such a table may be a test-app
   object's that another app runs, and nothing in the source names it. Before, an edit to that object left the test
-  old. Measured cost over every test app of BC.History, CDO, DC and DO (53,936 tests): 20 more on the fallback. An
+  old. Measured cost over every test app of BC.History and the partner projects: a few more tests on the fallback. An
   id computed from data stays a stated limit.
 - **bcdev: a test codeunit whose `OnRun` raises is no longer reported as a stale test app** (R686).
   BC runs a test codeunit's `OnRun` while it builds the suite, and lists none of its methods when
@@ -1632,15 +1632,15 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
   the platform calls) the test takes the whole-source digest. A namespace-qualified name the test
   app does not declare now reads as a dependency's object instead of falling back. No scheme
   change: a test whose digest covers more, or that leaves the whole-source digest, gets a new
-  digest and reads as new once (the safe direction), and every other test keeps its digest. Measured: 5 of 1,854 DC
-  tests and 2 of 1,986 DO tests newly take the whole-source digest, CDO none; every DO test's
+  digest and reads as new once (the safe direction), and every other test keeps its digest. Measured: a few tests of
+  two partner projects newly take the whole-source digest, a third none; on one of them every test's
   digest moves once, because test-app codeunits implementing dependency interfaces now fold into
   every digest. A Variant parameter is traced through its callers only where no other app can call
   the procedure: always for a `local` one, and for a `public` or `internal` one only when the
   server reports that no published app depends on the test app (the new `DependentCount` action
   of LethAL Control 1.0.0.23, on bcdev; `internal` also needs no `internalsVisibleTo` in the test
   app.json). Otherwise (al-runner, an env-tool session, an older control app, an error, a
-  dependent app) the test takes the whole-source digest: on DC that is every test. The answer is
+  dependent app) the test takes the whole-source digest: on one partner project that is every test. The answer is
   part of every digest, so a run and a verify that got different answers share no digest.
   `MIN_CONTROL_VERSION` stays 1.0.0.22.
   After the upgrade, the first run whose guard answers closed-world gives every test a new digest
@@ -1683,7 +1683,7 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
   `Stone_Quoted`, `"Dot.Name"` is `Dota46Name`, `"2Lead"` is `_2Lead`, and even an unquoted
   `Default` is `_Default`. LethAL sent the AL name, al-runner selected nothing, and the test read as
   a baseline `error`: every mutant only it would kill read `survived` (coverage `none`) or
-  `no-coverage` (coverage `al-runner`), a false survive. DC has 248 such tests of 1,902. LethAL now
+  `no-coverage` (coverage `al-runner`), a false survive. One partner project has many such tests. LethAL now
   sends and looks up BC's name (`alRunnerMethodName`: a space or `"` to `_`, a leading non-start
   character prefixed `_`, any other non-identifier character as `a<code>`, a reserved C# keyword
   prefixed `_`, format characters deleted), measured on 58 names on two builds. A session-suite test
@@ -1722,7 +1722,7 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
   record's is not followed: assignment never shares the table (measured on BC,
   `scripts/r571-assign-probe`). Filed limits: a second cross-object hop, the body of the callee's
   own helper, and a codeunit set matched by global name only (R576); `this.P(R)` in the same object
-  and two variables of one SingleInstance codeunit (R575). Measured: DC Cloud -4, E-Document
+  and two variables of one SingleInstance codeunit (R575). Measured: a partner project a few fewer, E-Document
   Core -24 and BaseApp -37 mutants, no identity tuple or ordinal moved, and no scheme change.
 
 - **A loop that ends through a cursor procedure in another object is hang-refused** (R570). A
@@ -1735,8 +1735,8 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
   (its receiver, or a `var` argument) AND whose callee touches that record is refused. Touching
   means it moves it, filters, marks or changes rows, writes a key field or a field the loop
   filters on, calls `Modify(true)`, or hands it on to code that does, followed up to 8 calls
-  deep; unknown counts as touching. Measured against master 259a5eae: DC 31 mutants removed
-  (0.016%), BC.History 407 (0.018%; BaseApp 259, 0.036%), DO, CDO and fixtures 0; no identity
+  deep; unknown counts as touching. Measured against master 259a5eae: BC.History 407 mutants removed
+  (0.018%; BaseApp 259, 0.036%), a few on one partner project, the other partner projects and the fixtures 0; no identity
   tuple or ordinal moved. The same change fixes R531's hop into a `var` parameter named `Rec`
   (it never matched that parameter's consumers); measured on all 565 corpus projects it removes
   nothing. A loop flag fed by such a callee (R572) and a record consumer in another object (R571)
@@ -1834,8 +1834,8 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
   table, no candidate is split by `#if`, and exactly one candidate matches the arguments' tables
   (compared as objects, not by spelling), only that one is followed. Anything less certain keeps
   every candidate, as before. alc confirms a `Record A` argument cannot bind to a `Record B`
-  parameter, by value, `var` or `temporary` (AL0133). Measured: DO Cloud gains the 8 keys predicted,
-  no key moves anywhere in DO, and the identity scheme stays 39.
+  parameter, by value, `var` or `temporary` (AL0133). Measured: a partner project gains exactly the keys predicted,
+  no other key moves in it, and the identity scheme stays 39.
 - **A hook session whose test app has no `.al` source can now prove its identity** (R498). Before,
   the read-back after the env-tool hook was refused as `unavailable`, so such a run never resumed,
   skipped known survivors or reused a baseline. It is now proven when the served package's SHA-256
@@ -1856,9 +1856,9 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
   followed: its filters are the copy's. A call that cannot be followed, and `RecordRef.SetTable` of
   the record, is refused itself. R531's consumer HOP now resolves the implicit Rec's table the same
   way (`Rec.P()`, and a bare base-table procedure called from a tableextension or SourceTable page),
-  which it missed before; `SetAscending` is now a built-in. Measured on the built branch: CDO Cloud
-  15 deployed mutants removed (0.055%), DO Cloud 23 (0.079%; 8 of them an overload chosen by arity
-  that the call never reaches, filed as R564), every other corpus project and every fixture 0, the
+  which it missed before; `SetAscending` is now a built-in. Measured on the built branch: two partner projects
+  lose a few deployed mutants each (some of them an overload chosen by arity that the call never
+  reaches, filed as R564), every other corpus project and every fixture 0, the
   shared resolver's effect on R531 0; 0 identity tuples and 0 ordinals moved, so IDENTITY_SCHEME
   stays 39.
 - **A loop that ends only by consuming its record set is hang-refused; identity scheme 39** (R531). A
@@ -1872,8 +1872,8 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
   consumer one hop away in a same-object callee or a table procedure on the record. A
   `repeat ... until Rec.Next() = 0` loop is unaffected. A callee's `Delete`, `DeleteAll`, `Rename` or
   `Modify` is followed through a by-value record parameter too, since it changes the real rows.
-  Measured on the built branch: BC.History 984 deployed mutants removed (0.044%), CDO 9, DC 39, DO
-  9, fixtures 0; 0 identity tuples moved; 47 ordinals renumbered (43 BaseApp, 4 System
+  Measured on the built branch: BC.History 984 deployed mutants removed (0.044%), a few on each
+  partner project, fixtures 0; 0 identity tuples moved; 47 ordinals renumbered (43 BaseApp, 4 System
   Application), so IDENTITY_SCHEME is 39. History,
   `--resume` and marks recorded under scheme 38 are not carried. Four sampled loops with a counter beside the cursor test are refused
   anyway (a known cost). A filter set through a table procedure and a refilter through a FieldRef are
@@ -1949,8 +1949,8 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
   indexed like any other object (with its arm's own `namespace`, if it has one). An object in an
   inactive arm, in a file whose arms cannot be decided, or with a parse error stays unindexed, and
   R-364's hang refusal still guards it. Measured on BaseApp (BC.History w1-28): 546 wrapped objects
-  now indexed, and none left unindexed in a live arm; on DC 21. A few identity keys move (BaseApp: 4;
-  the fixtures, CDO, DC and DO: none). `itest:alrunner`'s wrapped leg now holds 36 mutants, and each
+  now indexed, and none left unindexed in a live arm; some on a partner project too. A few identity keys
+  move (BaseApp: 4; the fixtures and the partner projects: none). `itest:alrunner`'s wrapped leg now holds 36 mutants, and each
   wrapped file must equal its unwrapped twin in both directions.
 - **On bcdev and al-runner one-shot, a timeout at group position 1 is now confirmed by one
   unmutated run on every batch, not only a reused one, and on the worker that saw it** (R516). The
@@ -2012,7 +2012,7 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 - **A field of a temporary record now has a type** (R509). The type table read the type text
   `Record "Sales Line" temporary` with the keyword still on, found no table of that name, and gave
   every field of a temporary record no type, so `swap-additive` emitted nothing there. Measured:
-  CDO +1, DC +15, DO +3 and BC.History +554 `swap-additive` mutants; none removed, no tag changed.
+  BC.History +554 `swap-additive` mutants, and a few on each partner project; none removed, no tag changed.
   A few identity keys move (a new mutant takes a twin's ordinal), so **IDENTITY_SCHEME is 32**:
   history, `--resume` and marks recorded under an earlier scheme are not carried.
 - **A table named with a leading number binds by name** (R510). `resolveObject` read
@@ -2066,7 +2066,7 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
   has no timeout of its own (R503).
 - **A project with two `.al` files of the same name in different folders can be instrumented**
   (R219). Batches are written flat, so such a project used to be refused ("two source files share
-  the basename"). That is how Continia Document Capture failed, with its two `ScannerUI.al`. Now
+  the basename"). That is how a partner project failed, with two files of one name. Now
   each duplicate is written as `<stem>.<8 hex of its folder>.al`, and nothing replaces anything.
   Every message that quotes a batch file still names the project file: coverage and line-map
   refusals, and alc's compile errors, which gain a note naming each renamed file. A project without
@@ -2195,8 +2195,8 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
   through a helper (BaseApp `Sales Header` -> `InitInsert`) left a possible duplicate-key kill
   untagged. Now the tag also stays when `OnInsert` makes any call not proven harmless, or when the
   project subscribes to the table's insert events or extends its insert triggers (R452's rule for
-  `Modify` and `Delete`). Tags only, no mutant moved: 1,030 more `Insert` mutants are tagged
-  (BaseApp 759, other BC.History 175, CDO 8, DC 61, DO 26, the gift-card example 1); no gate
+  `Modify` and `Delete`). Tags only, no mutant moved: more `Insert` mutants are tagged
+  (BaseApp 759, other BC.History 175, some on each partner project, the gift-card example 1); no gate
   fixture changes.
 - **A mutant's covering tests run in the same order on every host** (R481). The last tie between
   two covering tests was broken by name with the host's default collation, which decides
@@ -2222,7 +2222,7 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
   twin's key under an equal source hash, so a recorded `killed` landed on a mutant that was never
   measured: a false kill, reproduced in a unit test. Every identity comparator (twin numbering,
   mutant codes, guard nesting order) now compares by code unit. Measured over 1.76M sites
-  (every fixture, CDO, BaseApp and its tests) under en, da, sv and upper-first collations: 0 keys
+  (every fixture, a partner project, BaseApp and its tests) under en, da, sv and upper-first collations: 0 keys
   and 0 codes move. Marks files need `"identityScheme": 24`; no key changes on those corpora.
 
 - **`validate-to-assign` writes the record the call binds to** (R464). Its bare form synthesized a
@@ -2254,7 +2254,7 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
   `flip-boolean-literal` flips its `true`, and that flip carried no `run-trigger-skipped-*` tag. It
   now carries the tag of its kind, as the `false` flip on the same receiver already did (R460).
   Tags only: no mutant added or removed and no identity key moved. Measured: BC.History 1116 flips
-  newly tagged (879 modify, 130 delete, 107 insert), CDO 1, fixtures none.
+  newly tagged (879 modify, 130 delete, 107 insert), one on a partner project, fixtures none.
 - **A bare `Insert(true)`, `Modify(true)` or `Delete(true)` in a pageextension keeps its tag**
   (R479). A call with no receiver binds the implicit `Rec`, and in a pageextension that is the
   extended page's source table, which LethAL cannot see, so the call is not claimed by
@@ -2268,10 +2268,10 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
   record's known table (or a tableextension of it), and a `with` whose subject is declared as a
   non-record such as a codeunit. A `with` subject LethAL cannot find a declaration for is tagged.
   Tags only: no mutant added or removed and no identity key moved. Measured: no change on
-  BC.History, CDO, DC, DO or the fixtures, none of which has this shape.
+  BC.History, the partner projects or the fixtures, none of which has this shape.
 - **The test-app scan reads a TableNo codeunit's `Rec` in its `OnRun` only** (R466), as AL does,
   instead of in every procedure of the codeunit. Measured: no test digest or TestPage result
-  changes on CDO or on 178 BC.History test apps, because none of them uses `Rec` outside `OnRun`.
+  changes on a partner project or on 178 BC.History test apps, because none of them uses `Rec` outside `OnRun`.
 - **The al-runner warning printed when no al-runner path is configured gives the current reason**
   (R255, R267): conditional coverage and unverified transaction semantics, not the v1 `asserterror`
   defect that al-runner v2 fixed.
@@ -2281,7 +2281,7 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
   (AL0155). Two reportextensions of one report collided the same way, even when the report itself
   had no mutants. On bcdev the whole batch then ended as `error`. Measured: 10 such groups in
   Microsoft's Base Application (13 reportextensions, about 2,700 mutants in those files), none in
-  CDO. A reportextension's selector is now named after its own object id
+  a partner project. A reportextension's selector is now named after its own object id
   (`MutationSelector<id>`, with a suffix if that name is already used in the file); every other
   object kind is unchanged. No mutant or key moves, and the gates' verdicts are unchanged; a batch
   that collided before stops ending as `error`. The instrumented text of
@@ -2298,7 +2298,7 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
   `remove-testfield` or `remove-calcfields` with the same deleted text; 25 `true` RunTrigger flips
   cede to `swap-modify-flag`; 637 new sites appear, mostly typed record operators and argument
   swaps; one `run-trigger-forced` tag drops where the table is now known to have no `OnModify`.
-  CDO: one site changes. No fixture changes. No name in a later section was found to bind where AL binds a
+  A partner project: one site changes. No fixture changes. No name in a later section was found to bind where AL binds a
   record field instead; that check, and the 39 places where an existing FIRST-section global
   already does, are recorded on R464.
 - **The loop-hang refusal now sees writes through an implicit record or a `with` subject** (R-458).
@@ -2307,8 +2307,8 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
   `modify(X)` or a `with` subject, and reads it back in its condition, was mutated with no refusal
   (for example a table's number-series loop). Such a site is now refused by name and counted in
   `hang-refused`, following R294's measured precedence (a local wins over the field outside a
-  `with`; a global wins in a table). Measured: 43 more refused sites (BaseApp 37, CDO 2, other
-  BC.History apps 4), nothing else changed; some are over-refusals (e.g. a loop that also ends on
+  `with`; a global wins in a table). Measured: more refused sites (BaseApp 37, other
+  BC.History apps 4, a few on a partner project), nothing else changed; some are over-refusals (e.g. a loop that also ends on
   `Next() = 0`).
 - **A target whose unmutated build alc rejects is refused as that, not blamed on a mutant or the
   environment** (R461). At a session's first compile failure (bcdev, sequential path), LethAL now
@@ -2338,9 +2338,9 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
   can force a table trigger to run, and was tagged only on a receiver the project resolves. An
   unresolved receiver now gets the tag too, the same conservative rule R-364 applied to the skip
   direction (`true`); where the receiver is not really a record this over-tags, the accepted
-  direction (R143). Measured, tags only (no mutant added, removed or re-keyed): 45 rows gain the
-  tag: 40 BaseApp rows (BC.History w1-28, 203 projects), 4 CDO rows covering 2 sites across two
-  symbol sets, and 1 `sandbox-probes` row. `sandbox-data` is unchanged.
+  direction (R143). Measured, tags only (no mutant added, removed or re-keyed): rows gain the
+  tag: 40 BaseApp rows (BC.History w1-28, 203 projects), a few rows of a partner project, and 1
+  `sandbox-probes` row. `sandbox-data` is unchanged.
 - **A `ModifyAll`/`DeleteAll` RunTrigger flip keeps its platform-kill tag when the receiver does
   not resolve** (R-364). `flip-boolean-literal` dropped the tag there, the unsafe direction for the
   screen (R143); it is now kept, in every object. Tier-2 claiming is unchanged. The tag is
@@ -2364,7 +2364,7 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
     - 2 are a global the symbol table does not read because a `#if` sits in the global var section
       (R369's class): `PurchReqLine.DeleteAll` in `CalculatePlanReqWksh.Report.al` and
       `SalesLine.DeleteAll` in `SalesHeader.Table.al`'s `RecreateSalesLines`.
-  - CDO and every fixture are unchanged.
+  - A partner project and every fixture are unchanged.
 
 - **Three more loop-hang shapes are refused; identity scheme 14** (R454). `shift-integer` now
   refuses a literal in a loop condition's `#if` tail; `flip-boolean-literal` refuses a literal
@@ -2372,7 +2372,7 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
   and all four value operators refuse a write to `R.Field` that an enclosing loop's condition
   reads (receiver and field compared separately; an unresolved receiver is still not seen). The
   first two are silent refusals; the third counts into `hang-refused`. Measured: BaseApp loses 47
-  mutants (15 more hang-refused), CDO 1, no fixture or gate figure moves. A later same-tuple twin
+  mutants (15 more hang-refused), a partner project one, no fixture or gate figure moves. A later same-tuple twin
   of a refused mutant can take its key, hence the scheme bump: marks files need
   `"identityScheme": 14` after re-checking each mark (R325).
 - **`swap-call-arguments` no longer swaps an argument that names a field** (R455). In
@@ -2381,11 +2381,11 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
   the field positions of each (SetRange, SetFilter, Validate, TestField and others at position 1;
   CalcFields, CalcSums, SetLoadFields, SetCurrentKey and others at every position; CopyFilter at 1
   and 3). Swaps between value arguments stay. BaseApp: 43 swaps removed, among them 28 that alc
-  rejects; CDO: 1.
+  rejects; a partner project: one.
 - **An unqualified call in a record scope has no type** (R455). Inside `with R do`, on a page with a
   `SourceTable`, in a `TableNo` codeunit's OnRun and in a report dataitem, a call `F()` binds to the
   table's method first, so typing it by the object's own procedure could emit `F() - F()` on Text
-  (AL0175). BaseApp: 13 `swap-additive` mutants removed; CDO: 0.
+  (AL0175). BaseApp: 13 `swap-additive` mutants removed; a partner project: none.
 - **A case-only pair is not swapped** (R455): `SetRange(ID, Id)` names one variable twice.
 - **Identity scheme 13** (R455; 12 is reserved for R254): swaps and additive flips are removed, so
   same-tuple ordinals can move. Every older store stops resuming once, the next
@@ -2398,14 +2398,14 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
   Codeunit's `SetRange`. Every name is now declared with the full shared type. A bare name inside a
   `with` body now types as nothing, because the record's field of that name wins there (an
   `alc`-failing swap was possible before too). Measured: BaseApp +1,169 sites, and all 129 wrong
-  rows of the later-name class gone (30 `swap-call-arguments`, 99 `flip-boolean-literal`); CDO +4,
-  and its 1 wrong row gone. No fixture or gate figure moves. These counts cover the class the
+  rows of the later-name class gone (30 `swap-call-arguments`, 99 `flip-boolean-literal`); a partner
+  project gains a few sites, and its wrong row is gone. No fixture or gate figure moves. These counts cover the class the
   census looked for (a later name typed by a global); they do not prove that no other class of
   wrong mutant exists.
 - **Member-expression receivers resolve again** (R294): the `R` of `R.Field` and `Txt` of
   `Txt.Contains(...)` were always refused, so a loop such as
   `while Txt.Contains('a') do Txt := Txt.Replace('a', 'b')` was not seen as hang-capable. Such sites
-  are now refused by R196's rule (36 BaseApp, 1 CDO, measured with the R295 fix: both together).
+  are now refused by R196's rule (36 BaseApp, one on a partner project, measured with the R295 fix: both together).
 - **No more swaps typed by a global that an implicit record's field hides** (R294 review). Some
   bodies run inside an implicit `with` over a record. There, a field of that record wins over an
   object global of the same name (a procedure's local or parameter still wins over the field). The
@@ -2415,7 +2415,7 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
   triggers, a report request page with a `SourceTable`, and reportextension dataset and request
   page triggers. Table, tableextension and xmlport triggers were measured safe and are unchanged.
   Before, on a page over a table with a Text field `Z`, two Integer page globals `Q2` and `Z` were
-  swapped, which `alc` rejects (AL0133). Measured: 1,961 BaseApp and 38 CDO rows removed
+  swapped, which `alc` rejects (AL0133). Measured: 1,961 BaseApp rows, and some of a partner project, removed
   (`swap-call-arguments` and `swap-additive`), and 12 BaseApp swaps moved to another argument pair,
   each new pair made of procedure locals, parameters or named returns of one type. A type-level
   check found none of the removed rows wrong in these corpora: in each one the implicit record has
@@ -2434,8 +2434,8 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
   same value. Treated as a correction like R307's: no report or explain version change. Measured
   at generation: the `fixtures/sandbox-data` run (its query object, 5 sites) and the r214
   `p12-refused` unit fixture flip from `full` to `narrowed`; every other `fixtures/` and `examples/`
-  project under its gate symbol sets, the r214 and r364 unit fixtures, and the six CDO at 5f2a71d
-  projects (with and without `DOSMTP`) do not move. No live-gate assertion reads these values.
+  project under its gate symbol sets, the r214 and r364 unit fixtures, and the projects of a partner
+  corpus do not move. No live-gate assertion reads these values.
 - **A codeunit after an enum, interface or permission set in the same file got the wrong base line**
   (R383). The line map moved a file's base line only past objects with a coverage identity, so every
   covered line of such a codeunit was looked up in the wrong place (latent on bcdev too; no fixture
@@ -2624,8 +2624,8 @@ can see are below, each citing its `R<n>` for the evidence.
   suite from VS Code runs GUI-allowed — the two are not measuring the same code, and nothing said
   so. Required rather than optional, and printed on every run including a clean one, because the
   reader most likely to quote a score without qualification is the one whose run had no other
-  caveats. Measured before it was written (`scripts/measure-gui-guarded.ts`, Continia Document
-  Output, 551 `.al` files): **62 of 19,850 mutation sites — 0.3% — sit inside a
+  caveats. Measured before it was written (`scripts/measure-gui-guarded.ts`, on a partner
+  project): **only a small share of its mutation sites sit inside a
   `GuiAllowed`/`Confirm`-guarded branch**, which is why this is a stated limit rather than a
   per-site signal. Note the three constructs differ: `Message` is a no-op, `Confirm` forces its
   DEFAULT answer (so the non-default arm is the unreachable one), and `Page.RunModal` errors.
@@ -2704,8 +2704,8 @@ measurably not authoritative, individual survivors are still not proven non-equi
 classes of AL construct are never mutated. Known gaps are listed at the bottom of this entry.
 
 What this release *can* now claim, and could not before: **coverage selection does not hide kills.**
-Two runs of one Continia Document Output codeunit, identical except for `coverageMode`, compared
-per-mutant across all 138 mutants — no mutant reported `survived` or `no-coverage` under selection
+Two runs of one codeunit of a partner project, identical except for `coverageMode`, compared
+per-mutant across all its mutants — no mutant reported `survived` or `no-coverage` under selection
 turned out killable by the full suite (R37). That is the failure mode (R29) that once produced 10
 false survivors out of 20 on a fixture, and on a real product it is empty.
 
@@ -2724,14 +2724,14 @@ false survivors out of 20 on a fixture, and on a real product it is empty.
 - **Page, report, `pageextension` and `tableextension` instrumentation** (R40). Previously only
   codeunits and tables could carry the injected selector variable, and the stated reason for that
   turned out to be wrong: the constraint is *where* in the object the `var` is anchored, not which
-  object kind. On a real app (Continia Document Output) this took mutant sites from **11,777 to
-  19,832** and instrumented files from **162 to 438** — app coverage 59% → 90%.
+  object kind. On a real partner app this raised the mutant sites and the instrumented files
+  by a large share.
 - **`--only <glob>`** (R41), repeatable, to scope which files contribute mutants, so a large project
   has a cheap first run. Narrows spec generation only: every file is still parsed into the
   project-wide semantic context, compiled and published, because narrowing the parse set would
   silently change verdicts through the Tier-2 shadowing guard.
-- **`--tests-only <glob>`** (R45), repeatable, to narrow the baseline test suite. On Document Output
-  this cut the baseline from **744.8 s to 25.0 s** and the total run from **953.8 s to 231.2 s**,
+- **`--tests-only <glob>`** (R45), repeatable, to narrow the baseline test suite. On a partner project
+  this cut the baseline from minutes to seconds and the total run to about a quarter,
   with identical verdicts. Unlike `--only` this *can* change a verdict — excluding a killing test
   turns a kill into a survivor — so it carries its own `tests-narrowed` report caveat and degrades
   `validity.reliability`.
@@ -2760,8 +2760,8 @@ false survivors out of 20 on a fixture, and on a real product it is empty.
 - **`guardObserved` per mutant** (R46) — whether any instrumented guard actually fired for a
   mutant's runs. Deliberately asymmetric: `false` is decisive (the mutation was never in play, so
   the mutant belongs with `no-coverage`, not with findings), `true` is weak (some selector fired
-  somewhere in the artifact), and absent means not measured. First measurement on Document Output:
-  86 of 86 survivors `true`.
+  somewhere in the artifact), and absent means not measured. First measurement on a partner project:
+  every survivor `true`.
 - **Stale-test-app detection** (R31). The runner discovers tests from source while the server holds
   an older published set; mutants then fall to `no-coverage` and read as a scoring problem rather
   than "your published test app is older than your source". Cost two debugging sessions before it
@@ -2811,8 +2811,8 @@ false survivors out of 20 on a fixture, and on a real product it is empty.
   category.
 - **Instrumented codeunits that declare object properties did not compile** (R38). The selector
   variable was anchored before the object's properties; AL requires properties before any `var`
-  section, so `alc` read `Permissions` as a variable name and never recovered. On Document Output:
-  **19 of 162 instrumented files, 246 alc errors, whole-app compile fails, zero mutants runnable**.
+  section, so `alc` read `Permissions` as a variable name and never recovered. On a partner project:
+  **several instrumented files failed alc, the whole-app compile failed, and no mutant could run**.
   Note tree-sitter recovers from the bad ordering with no ERROR node, so the error-node count was
   structurally blind to it — `alc` is the authority here.
 - **Declarative page properties were claimed as mutation sites** (R40). An AL page property parses
@@ -2876,7 +2876,7 @@ false survivors out of 20 on a fixture, and on a real product it is empty.
   an AL change plus a protocol bump. Today it is recorded as an unmeasured error, and `--resume`
   steps over it so the rest of the run completes.
 - **Coverage collection makes some tests fail, which under-reports what the suite exercises**
-  (R55). Measured on Document Output: with the default `coverageMode`, 12 of 56 tests fail and the
+  (R55). Measured on a partner project: with the default `coverageMode`, some of its tests fail and the
   baseline goes red; with coverage off the same tests on the same environment all pass. The knock-on
   is that 14 mutants are reported `no-coverage` when the suite does execute them — which tells a
   reader to write a new test when the real answer is to strengthen an existing one. Safe direction
