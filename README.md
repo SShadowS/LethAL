@@ -1055,19 +1055,18 @@ The rest of this section is the evidence for each, with the measurements behind 
 
 Stated plainly, because a mutation-testing tool that overstates its guarantees is worse than none.
 
-Several entries below cite measurements taken against one real commercial extension, **Continia
-Document Output** (438 of its 551 `.al` files carry mutation sites; 19,832 sites when the earlier
-entries below were measured, 19,850 on 2026-07-31, since the app and the grammar both move), because that
-is where these failure modes were actually observed rather than reasoned about. "Document Output" always means that app; it is not
+Several entries below cite measurements taken against one real commercial extension, **a large partner
+app** (most of its `.al` files carry mutation sites), because that is where these failure modes were
+actually observed rather than reasoned about. "The partner app" below always means that app; it is not
 a LethAL feature or a mode.
 
 - **Coverage and verdicts come from one runner** (the fenced `RunMutant` session, since the R58
   rollout made `coverageMode: "fenced"` the default). The older failure this replaces is worth
   remembering because it is what the legacy `coverageMode: "procedure"` still does if selected:
-  the baseline ran on a different session type than the mutants, 12 of 56 Document Output tests
-  failed on that runner and took their coverage out of the green set (14 mutants misreported
+  the baseline ran on a different session type than the mutants, some of the partner app's tests
+  failed on that runner and took their coverage out of the green set (mutants misreported
   `no-coverage`), and a coverage-attribution defect (R63) credited tests with procedures they
-  could not execute, so 77 mutants scored `survived` against tests that never ran the mutated
+  could not execute, so mutants scored `survived` against tests that never ran the mutated
   code. Under the default, `no-coverage` means exactly "no green test executed this on the
   runner that produces verdicts".
 
@@ -1080,7 +1079,7 @@ a LethAL feature or a mode.
   `Unhandled UI`, and code guarded by `GuiAllowed` or branching on `Confirm`/`Message`/
   `Page.RunModal` takes the non-interactive path, so a mutant inside a GUI-only branch can never be
   killed here, and reads as `survived` or `no-coverage` when the truth is that LethAL never ran it.
-  Measured on Document Output: nine statement-generation procedures are executed by NO test on
+  Measured on the partner app: several statement-generation procedures are executed by NO test on
   either runner, because the tests flip the customer to Manual at an earlier guard. That is a
   test-suite finding, not a tool finding, but the tool cannot tell the two apart for you yet.
   **On the al-runner v3 backend the opposite holds by default** (R895, measured): a test there answers
@@ -1091,34 +1090,34 @@ a LethAL feature or a mode.
   `executionContexts[].noClient: true`. It is not the default because al-runner refuses calls it has not
   measured for a session without a client (CurrentClientType, `Page.Run` with a record, a request page with
   a handler), so fewer tests run: on two Microsoft apps, 5 green tests became 1, and 27 became 18.
-  **It can refuse every test.** On Document Output (al-runner edge-c45721d7d, 2026-12-14) the first 10 test
+  **It can refuse every test.** On the partner app (al-runner edge-c45721d7d, 2026-12-14) its first test
   codeunits were refused whole ("the login: which login events BC raises in a session without a client"
   is not pinned, upstream #10683, open), and LethAL stops there with
   `al-runner-v3-baseline-uniformly-refused`. Take `noClient` out to run; the GUI branches then differ from bcdev.
 
-  **How much AL this affects, measured** (`scripts/measure-gui-guarded.ts`, 2026-07-31, whole app):
-  **62 of 19,850 mutation sites (0.3%) sit lexically inside a `GuiAllowed`- or `Confirm`-guarded
+  **How much AL this affects, measured** (`scripts/measure-gui-guarded.ts`, 2026-07-31, the whole partner
+  app): **well under 1% of its mutation sites sit lexically inside a `GuiAllowed`- or `Confirm`-guarded
   branch.** That is a lower bound (it does not follow calls into procedures invoked only from a
   guarded branch), but it is not hiding a large category: the `if not GuiAllowed then exit;` shape,
-  which guards a whole procedure without any site being lexically inside the `if`, occurs **3 times
-  in 551 files**. The same script reports 5.7% as an upper bound, but that figure counts every site
+  which guards a whole procedure without any site being lexically inside the `if`, is rare
+  there. The same script reports a much larger upper bound, but that figure counts every site
   in any procedure merely *mentioning* an interactive construct, and it is dominated by `Message`,
   which is a no-op under `GuiAllowed=No` and causes no unreachability at all.
 
   The three constructs are not interchangeable, and the difference decides what you should worry
   about: `Message` is a no-op; `Confirm` does not skip its branch but **forces the default answer**,
   so it is the non-default arm that becomes unreachable; `Page.RunModal` **errors**, which can fail
-  a test for a reason unrelated to the mutant (95 uses in Document Output). Every report states the
+  a test for a reason unrelated to the mutant (common in the partner app). Every report states the
   execution context in `validity.executionContext` and on the console, on every run.
 - **A survivor is a lead, not a proven test-suite gap.** What *has* been established, on a real
-  commercial product: coverage selection does not hide kills. Two runs of one Continia Document
-  Output codeunit, identical except for coverage mode, compared per-mutant across all 138 mutants:
+  commercial product: coverage selection does not hide kills. Two runs of one codeunit of the
+  partner app, identical except for coverage mode, compared per-mutant across all its mutants:
   **no mutant reported `survived` or `no-coverage` under selection was killable by the full suite.**
   That is the failure mode that once made 10 of 20 fixture survivors false, and it is empty here.
   What is still **not** established is that any individual survivor is non-equivalent: some
   survivors are unkillable by any test. Read `validity` before quoting `mutationScore`.
-- **Unscoped runs on a real project are refused by default.** 19,832 mutation sites is days of
-  execution, and the build carrying every guard is typically rejected by a hosting proxy before
+- **Unscoped runs on a real project are refused by default.** A large app's tens of thousands of
+  mutation sites are days of execution, and the build carrying every guard is typically rejected by a hosting proxy before
   it publishes. Use `--only`; `--allow-large-run` overrides.
 - **Single-tenant servers only.** App publication is service-instance-wide, so a second tenant
   publishing to the same instance is outside the lease entirely. Documented, **not enforced**, since
@@ -1129,7 +1128,7 @@ a LethAL feature or a mode.
   on [docs/gates/alrunner.md](docs/gates/alrunner.md).
 - **`al-runner-v3` (the Rust al-runner, R586) is not authoritative.** A gated build only (R586c, R814), and
   configured in an `alRunnerV3` section (`packagesDir` and the four-number `bcVersion` required, and `environment` (`"onprem"` or `"saas"`) unless the target's `.vscode/launch.json` names one, R938;
-  `coverage`, `path`, `alcPath`, `cacheDir`, `downloadDemoData` optional (R885: al-runner downloads the CRONUS demo data of `bcVersion` into `cacheDir` unless `downloadDemoData` is `false`; with it on, the feed's copy replaces an older Microsoft app in `.alpackages`), `dotnetSidecar` optional (R886: a path to al-runner's .NET helper, passed as `--dotnet-sidecar`; absent: the pinned build's own, when the update script built one; `false`: none is passed, and al-runner picks its own for a .NET call), `license` optional (R956: a path to a `.bclicense` file, passed as al-runner's license switch on every al-runner call that runs tests, one-shot and serve; refused by name when the file is missing; its path and sha256 (never its contents) are in the report's `executionContexts[]` and its hash is in the run fingerprint, so a run under another license is not resumed; a test al-runner refuses with "no license file loaded" is reported with a pointer to this setting), `memoryHeadroomGb` optional (R948: default 4, `0` = off; no new test call starts while the container's memory, read from its cgroup, is over `memory.max` less this many GiB; if it stays over for five minutes the run stops by name and the report says `timeBudget.stoppedByMemory`), `recheckWithheldKills` optional (PR-144: ON by default since PR-182; `false` opts out and saves about 10% of a run with many withheld rows, nothing when a run has none. Evidence (PR-170): of 58 sampled recovered kills, BC confirmed 42 and found 0 false; 16 could not be measured (9 TestPage-only killers, 7 killers red at BC's baseline). A row the recheck does not recover stays `error`, unmeasured, never a kill. The recheck re-runs the "withheld kill" `error` rows (a covering test failed, but v3 did not trust the failure after an earlier test of its codeunit was refused) alone, one test per session, after the main pass, as its own step with its own `recheckBudgetSeconds` (default 3600). Serve transport only, and not with `"isolation": "method"`. A row becomes `killed` only when the kill reproduced, the killing test passed alone at the recheck baseline, the same al-runner binary and source ran, and every test of the killing test's codeunit that passed in the main baseline still passes alone in the recheck (the recheck runs them all; one that fails, is refused or has no result keeps `error`). That rule cannot judge tests v3 refused at baseline, so it does not answer whether a refused test's state mattered; only a BC comparison does. Every other outcome keeps `error`. Warning: kills recovered this way are not measured against BC; they may be false where an earlier test that al-runner refused would have set state on BC. The recheck is exercised live by the al-runner-v3 gate's leg RC (PR-162) on a fixture built to withhold a kill, and measured against BC on a DO sample (PR-170: 42 of 58 recovered kills confirmed, 0 false). The report names them in the caveat `isolated-recheck-kills` and each row's `isolatedRecheck`; `--resume` does not carry them), `recheckBudgetSeconds` optional (PR-144: whole seconds, default 3600; PR-621 (R1299): the withheld-kill recheck scales it with its own baseline time B, as min(2 × C, max(C, 2 × B + 2.5 s × targets)), so a loaded host gets a longer recheck, never more than twice the configured C; the `recheck` phase's detail prints the budget and its inputs, and a budget that still runs out is named per row and warned as `recheck-budget-exhausted`. PR-622 (R1313): the shaped-survivor recheck scales it the same way, its `shaped-recheck` phase detail prints the budget, and a budget that runs out gives the same warning, naming each survivor it never reached (they stay `survived`)), `refusedCutTail` optional (PR-347: ON unless `false`; a stable test after a baseline-refusal cut runs alone under a mutant, see [Running without a BC server](#running-without-a-bc-server-the-al-runner-v3-backend)). The recheck shows as its own `recheck` phase in progress output and in the TIMING line (PR-370). A serve-entries session also records ` baseline-daemon` in its lending build (its baseline comes from one serve daemon), so runs stored before R948 are not lent to or resumed by a new serve-entries session, nor the other way round: start a fresh run; the section alone is a complete config, see
+  `coverage`, `path`, `alcPath`, `cacheDir`, `downloadDemoData` optional (R885: al-runner downloads the CRONUS demo data of `bcVersion` into `cacheDir` unless `downloadDemoData` is `false`; with it on, the feed's copy replaces an older Microsoft app in `.alpackages`), `dotnetSidecar` optional (R886: a path to al-runner's .NET helper, passed as `--dotnet-sidecar`; absent: the pinned build's own, when the update script built one; `false`: none is passed, and al-runner picks its own for a .NET call), `license` optional (R956: a path to a `.bclicense` file, passed as al-runner's license switch on every al-runner call that runs tests, one-shot and serve; refused by name when the file is missing; its path and sha256 (never its contents) are in the report's `executionContexts[]` and its hash is in the run fingerprint, so a run under another license is not resumed; a test al-runner refuses with "no license file loaded" is reported with a pointer to this setting), `memoryHeadroomGb` optional (R948: default 4, `0` = off; no new test call starts while the container's memory, read from its cgroup, is over `memory.max` less this many GiB; if it stays over for five minutes the run stops by name and the report says `timeBudget.stoppedByMemory`), `recheckWithheldKills` optional (PR-144: ON by default since PR-182; `false` opts out and saves about 10% of a run with many withheld rows, nothing when a run has none. Evidence (PR-170): of 58 sampled recovered kills, BC confirmed 42 and found 0 false; 16 could not be measured (9 TestPage-only killers, 7 killers red at BC's baseline). A row the recheck does not recover stays `error`, unmeasured, never a kill. The recheck re-runs the "withheld kill" `error` rows (a covering test failed, but v3 did not trust the failure after an earlier test of its codeunit was refused) alone, one test per session, after the main pass, as its own step with its own `recheckBudgetSeconds` (default 3600). Serve transport only, and not with `"isolation": "method"`. A row becomes `killed` only when the kill reproduced, the killing test passed alone at the recheck baseline, the same al-runner binary and source ran, and every test of the killing test's codeunit that passed in the main baseline still passes alone in the recheck (the recheck runs them all; one that fails, is refused or has no result keeps `error`). That rule cannot judge tests v3 refused at baseline, so it does not answer whether a refused test's state mattered; only a BC comparison does. Every other outcome keeps `error`. Warning: kills recovered this way are not measured against BC; they may be false where an earlier test that al-runner refused would have set state on BC. The recheck is exercised live by the al-runner-v3 gate's leg RC (PR-162) on a fixture built to withhold a kill, and measured against BC on a sample of the partner app (PR-170, the evidence above). The report names them in the caveat `isolated-recheck-kills` and each row's `isolatedRecheck`; `--resume` does not carry them), `recheckBudgetSeconds` optional (PR-144: whole seconds, default 3600; PR-621 (R1299): the withheld-kill recheck scales it with its own baseline time B, as min(2 × C, max(C, 2 × B + 2.5 s × targets)), so a loaded host gets a longer recheck, never more than twice the configured C; the `recheck` phase's detail prints the budget and its inputs, and a budget that still runs out is named per row and warned as `recheck-budget-exhausted`. PR-622 (R1313): the shaped-survivor recheck scales it the same way, its `shaped-recheck` phase detail prints the budget, and a budget that runs out gives the same warning, naming each survivor it never reached (they stay `survived`)), `refusedCutTail` optional (PR-347: ON unless `false`; a stable test after a baseline-refusal cut runs alone under a mutant, see [Running without a BC server](#running-without-a-bc-server-the-al-runner-v3-backend)). The recheck shows as its own `recheck` phase in progress output and in the TIMING line (PR-370). A serve-entries session also records ` baseline-daemon` in its lending build (its baseline comes from one serve daemon), so runs stored before R948 are not lent to or resumed by a new serve-entries session, nor the other way round: start a fresh run; the section alone is a complete config, see
   [Running without a BC server](#running-without-a-bc-server-the-al-runner-v3-backend)). Measured on alpha.2 and re-read on alpha.5 and its edge build (the same readings), it
   differs from BC in ways that change
   verdicts:
@@ -1163,7 +1162,7 @@ a LethAL feature or a mode.
   and rolls the first test's rows back, so that test fails on v3 and passes on BC. It is slower: a
   baseline is one process per test, four at a time (24 to 39 s against 3 s for 21 tests on a very
   loaded machine), and a resume runs the baseline again. Allow memory for four processes: about
-  6.4 GB on a project the size of Continia Document Output, and more on a larger one. On a small
+  6.4 GB on a project the size of the partner app above, and more on a larger one. On a small
   machine `--workers 1` runs them one at a time, or `--workers <n>` that many. It does not
   make v3 equal to BC: LethAL's grouped calls on BC
   keep the language and SingleInstance state between tests, where the mode starts each test fresh.
@@ -1306,6 +1305,6 @@ per-mutant baseline**, where a differing verdict is a regression, never "close e
 | `LETHAL_ITEST_BCDEV=1 bun run itest:bcdev` | End-to-end verdicts against real BC | 3 killed / 12 survived / 4 no-coverage |
 | `LETHAL_ITEST_TABLES=1 bun run itest:tables` | Tier-2 operators, table-trigger and extension-object mutation | 299 / 63 / 15 over 377 deployed |
 | `LETHAL_ITEST_ENVTOOL=1 bun run itest:envtool` | An externally-owned environment, reached through config | 3 / 12 / 4 |
-| `LETHAL_ITEST_ALRUNNER_V3=1 bun run itest:alrunner-v3` | The al-runner-v3 backend (R586): contract probe, sandbox-app, sandbox-names, the compile proof and its binding, the Sleep rule live; opt-in the R546 CDO slice (`LETHAL_ITEST_V3_CDO`) and the tables fixture (`LETHAL_ITEST_V3_TABLES=1`, the update gate's leg T) | 3 / 12 / 4 and 36 / 0 / 0, per mutant equal to bcdev; CDO 51 / 12 / 0 and 51 / 8 / 4; tables 290 / 57 / 59 against v3's own baseline (`docs/superpowers/specs/2026-10-21-r586-alrunner-v3-precommitment.md`) |
+| `LETHAL_ITEST_ALRUNNER_V3=1 bun run itest:alrunner-v3` | The al-runner-v3 backend (R586): contract probe, sandbox-app, sandbox-names, the compile proof and its binding, the Sleep rule live; opt-in the R546 partner slice (`LETHAL_ITEST_V3_CDO`) and the tables fixture (`LETHAL_ITEST_V3_TABLES=1`, the update gate's leg T) | 3 / 12 / 4 and 36 / 0 / 0, per mutant equal to bcdev; the partner slice per mutant equal to its frozen baseline; tables 290 / 57 / 59 against v3's own baseline (`docs/superpowers/specs/2026-10-21-r586-alrunner-v3-precommitment.md`) |
 | `LETHAL_ITEST_BCDEV=1 bun run itest:lease` | Lease lifecycle, contention, recovery | n/a |
 | `LETHAL_ITEST_BCDEV=1 bun run itest:stale-publish` | Publish serialization and staleness | n/a |
