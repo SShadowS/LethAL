@@ -11,6 +11,30 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 
 ## [Unreleased]
 
+**How to read this release.** It gathers four months of work since 0.1.0-alpha.3. Within each heading,
+the entries run roughly newest first, and an older entry can describe a state a newer one changed. Two
+changes touch many entries:
+- The .NET al-runner backend (v2) is retired (R654). Entries about `--backend al-runner`, the `alRunner`
+  config section or its `--server` transport describe a backend that no longer exists; the Rust
+  al-runner (`al-runner-v3`) replaces it.
+- The identity scheme moved many times. An entry's "marks files need `"identityScheme": N`" was true
+  when it landed; at this release the scheme is 49.
+
+Statements below that were true when written and are not today:
+- "a third value of the opt-in setting `LETHAL_V3_UNIT_ORDER`": `costliest-last-window` is now the
+  default (R1468, the first entry).
+- "`lethal.condition-true` and `lethal.blank-argument`, opt-in": both are default operators now (PR-209,
+  under Changed).
+- al-runner-v3's first entry, "one-shot only; `--workers > 1` … refused": v3 now runs serve-entries and
+  several lanes (R761, R766).
+- "LethAL Control 1.0.0.24 is the minimum": the minimum is now 1.0.0.29, and 1.0.0.32 for client mode and
+  1.0.0.34 for warm replay; this release's control app is 1.0.0.34.
+- "Today's eight lagging baselines wait on R690 … and R683": R690 is done, and R683 was merged into R1144.
+- Gaps an entry calls filed or open have since been closed: R299 (a stated limit), R407, R562, R563,
+  R568, R571, R572 and R674.
+- "the daemon stops a test at its own 60 s whatever the budget" (R515): since R517 the daemon is sent
+  `--test-timeout`.
+
 ### Changed
 
 - **al-runner v3: the last window's order and known hangs are now the default** (R1468). With nothing set, `LETHAL_V3_UNIT_ORDER`
@@ -686,7 +710,7 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
   variable handed to code the walk does not follow are folded instead (the object's code, or every procedure of
   the codeunit or implementer). `this`, a record, a page/report/xmlport/query variable, an array or collection
   element, a mixed `#if` declaration and an unreached caller's `Codeunit::X` into a traced Variant parameter keep
-  the fallback ([R386](docs/roadmap/R386.md) stays open for those).
+  the fallback ([R386](docs/roadmap/R386.md) stayed open for those; closed 2026-10-24, measured).
 - **al-runner v3: a timeout after an earlier refusal or stop in the same call is no longer a kill**
   ([R694](docs/roadmap/R694.md), upstream issue 5776). v3 marks a later failure after a refused test as not
   trusted, but not a later timeout, and a refusal can leave state behind. With a mutant active, such a timeout is
@@ -2062,8 +2086,8 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
   that call. Teardown waits once more (5 s at most, and only when a request is in flight) before
   taking the late refusal. A second late refusal is now logged rather than dropped. Recorded
   durations do not change. A transport factory must pass the new `controlState` argument to the
-  transport; one that ignores it is refused at deploy or attach. The watchdog's status poll still
-  has no timeout of its own (R503).
+  transport; one that ignores it is refused at deploy or attach. The watchdog's status poll then
+  had no timeout of its own (R503, since fixed: each poll ends after 15 s).
 - **A project with two `.al` files of the same name in different folders can be instrumented**
   (R219). Batches are written flat, so such a project used to be refused ("two source files share
   the basename"). That is how a partner project failed, with two files of one name. Now
@@ -2116,8 +2140,8 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
   The recorded identity, the history and the digests now need one installed proof; an env-tool resume
   is compared after the hook with the resumed run's proven identity (an env-tool session refuses older
   env-tool runs, and a hook that restores the resumed run's test app now resumes); a baseline snapshot
-  is reused only from a run that recorded its hash (and, on an env-tool session, digests). Still open:
-  sessions without a hook, and rows shared between hook and non-hook sessions (R495).
+  is reused only from a run that recorded its hash (and, on an env-tool session, digests). Left open then,
+  and closed since (R495): sessions without a hook, and rows shared between hook and non-hook sessions.
 
 - **al-runner one-shot: a result with two rows for the requested test is refused by name** (R491).
   Two rows carrying the requested name, exactly or ignoring case, were credited from the first row
@@ -2146,8 +2170,8 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
   is `error` with the new cause `stop-outcome-unconfirmed` (`--resume` re-runs it). Both stop calls
   are now time-bounded. With `--no-group-runs`, a stop 408 whose method had already recorded its
   completion is now `error` / `stopped-after-completion`, as the grouped path already did, instead
-  of `timeout-killed`. `lethal explain` is schema v13 (one new cause value). R202 and R204 stay
-  open.
+  of `timeout-killed`. `lethal explain` is schema v13 (one new cause value). R202 and R204 stayed
+  open then (both closed 2026-10-24).
 - **An env-tool run records test digests, so `lethal verify` accepts it** (R373). An env-tool
   session publishes its test apps (`envTool.publishApps`) after it takes the lease, after the
   published test app is read, so it recorded no digests and verify refused it as
