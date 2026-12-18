@@ -360,14 +360,14 @@ Expected — and byte-identical to `bun packages/runner/src/cli.ts run --project
 --dry-run`:
 
 ```
-dry run: 2 file(s), 19 mutant site(s), 19 deployed mutant(s), 1 batch(es)
+dry run: 2 file(s), 26 mutant site(s), 26 deployed mutant(s), 1 batch(es)
 ...
-batch 0 (19 mutant site(s), 19 deployed):
+batch 0 (26 mutant site(s), 26 deployed):
   src\SandboxLogic.Codeunit.al:6  lethal.empty-block
   ...
 ```
 
-19 sites (the count `itest:bcdev` freezes) and exit 0. Anything less means the grammar did not make it into the binary.
+26 sites (the count `itest:bcdev` freezes; 19 until the operators added since 0.1.0-alpha.1) and exit 0. Anything less means the grammar did not make it into the binary.
 
 ## What a user downloads and runs
 
