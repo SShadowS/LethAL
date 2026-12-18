@@ -86,3 +86,7 @@ See `rung2.result.md` for the result and `rung2.precommit.md` for what was predi
 `rung2.r121-eval.txt` is the committed output of scoring six candidate false-kill rules against the
 73-kill corpus; R121's own row carries the table and the conclusion (nothing is shippable as a
 classifier; the `Assert.`-prefix rule ships as a 100%-recall SCREEN instead).
+
+**Removed file (2026-12-18):** `rung2.analysis.txt`, `analyse.ts`'s output, is no longer in this public repo, by the
+owner's ruling: it quoted partner source statements (each mutant's text before and after). A private copy is kept
+outside the repo.
