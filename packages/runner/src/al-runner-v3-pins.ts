@@ -819,7 +819,7 @@ export const V3_BUILD_PINS: readonly V3BuildPin[] = [
         text: "NotRun: out-of-scope: a read of a global of SingleInstance codeunit Server Setting Impl.: OnAfterLogin raised to the login subscribers of the partner dependency apps changed it before the first test, and it is not the one codeunit of the one subscriber's app with the measured globals (two Integer, a List of [Text], a Text): what BC leaves there is not pinned",
         issue: "https://github.com/aldevtools/BusinessCentral.AL.Runner/issues/8239",
         evidence:
-          "/coord/handoff/PR-255/root/private/ (main 9835579c6, 2026-11-20): the 16 row inserts of O1's partner set refused with exactly this text, as PR-233 predicted; BC runs them (bc4, #8239 issuecomment-7014017475)",
+          "/coord/handoff/PR-255/root/private/ (main 9835579c6, 2026-11-20): the 16 row inserts of O1's CDO set refused with exactly this text, as PR-233 predicted; BC runs them (bc4, #8239 issuecomment-7014017475)",
       },
     },
   },
