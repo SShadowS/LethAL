@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**47 of 1435 records have work left (`tracked: PR-NNN` names the coord task).**
+**46 of 1436 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -1468,7 +1468,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1453** · al-runner v3: send a mutant's first two covering test codeunits, and the rest only if they did not kill it: on a full DO run 28,192 of 93,900 test-codeunit runs came after the kill; estimated gain 23 to 27 minutes; built as an opt-in switch (PR-906) · [R1453.md](docs/roadmap/R1453.md) · done (49bf18006)
 - **R1454** · Tests: nothing ran a whole session on the real al-runner v3 backend, so faults between the walk and the backend showed only in a live gate; a rig now does, and today's behaviour is measured for nine sequences · [R1454.md](docs/roadmap/R1454.md) · done (26c83e0b6)
 - **R1455** · v3: if al-runner's answer lacks a row only when a kill is repeated, the mutant reads `killed` or `error` by the way its kill check was sent; seen only with an invented answer · [R1455.md](docs/roadmap/R1455.md) · closed 2026-12-16 — a limit, no build: no stored real run has a missing row…
-- **R1456** · A full Document Output run takes about 4 hours; three models (Fable 5.2, astra, neon) each propose, independently, how to make it much faster, with 2 hours as the stretch target · [R1456.md](docs/roadmap/R1456.md) · tracked: PR-908
+- **R1456** · A full Document Output run takes about 4 hours; three models (Fable 5.2, astra, neon) each propose, independently, how to make it much faster, with 2 hours as the stretch target · [R1456.md](docs/roadmap/R1456.md) · closed 2026-12-18 — PR-908 done: one large project's full run 15.2 % shorter from the two steps…
 - **R1457** · al-runner's cheaper login (Own) cannot help Document Output: an app codeunit with cached state, held by both codeunits with login subscribers, keeps nearly every test codeunit on the full login · [R1457.md](docs/roadmap/R1457.md) · closed 2026-12-16 — a limit, read and not run; reopen when al-runner gets a rule that proves the login leaves…
 - **R1458** · al-runner v3: one hanging mutant at the end of a run holds it alone while every other lane waits: 235 s of wall time in a full Document Output run; the order of the blocks cannot see it · [R1458.md](docs/roadmap/R1458.md) · closed 2026-12-17 — giving a hang's repeats to idle lanes is not worth new plumbing across lanes…
 - **R1459** · al-runner v3: tests that the baseline refused run again under every mutant on the way to a later passing test; on a full Document Output run one test codeunit takes about 30 % of the prefetch time that way, about 18,000 lane seconds · [R1459.md](docs/roadmap/R1459.md) · tracked: PR-910
@@ -1483,6 +1483,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1470** · al-runner v3: where a full run's live request time goes, by purpose: half is kill-pair confirmation and a third is tests behind refused tests; no part over ten minutes can shrink without moving a verdict on today's al-runner · [R1470.md](docs/roadmap/R1470.md) · closed 2026-12-17 — a measurement; no part over the bar is removable without verdict risk
 - **R1471** · al-runner v3: a live request does not say why it was sent; every live request should name its purpose, from a closed set, on the existing per-request progress event · [R1471.md](docs/roadmap/R1471.md) · done (3ca90bd41)
 - **R1472** · Login replay's form G drew a new nonce for every encoding of a request, so a confirm, kill pair or reproduction with the echoes dropped (PR-680) always failed its re-encode check: draw each entry's nonce once per request · [R1472.md](docs/roadmap/R1472.md) · done (7b97c5471)
+- **R1473** · al-runner v3: kills in one batch with the same killing test could share one unmutated confirm (NONE); not sound while a serve entry may carry state from the one before it · [R1473.md](docs/roadmap/R1473.md) · closed 2026-12-18 — not sound without a no-carried-state contract from al-runner (#10573); reopen when that…
 
 ---
 
