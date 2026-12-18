@@ -552,7 +552,7 @@ Statements below that were true when written and are not today:
 
 - **The README's operator counts are per tier** (R868). Opt-in operators now sit in Tier 1 as well as Tier 2, so each tier's
   default count leaves its own opt-ins out.
-- **Breaking: `--json` prints the bc-toolbox CLI envelope** (R870, GitHub #27). `lethal doctor --json` and
+- **Breaking: `--json` prints the bc-toolbox CLI envelope** (GitHub #27). `lethal doctor --json` and
   `lethal campaign compare --json` now print `{ schemaVersion: "1", status: "ok", data, warnings }`, and their former
   document is `data`: read `data.checks[].name`, not `checks[].name`. When a command cannot produce its result, stdout is
   `{ schemaVersion: "1", status: "error", warnings, error: { code, category, message, retryable, details, nextSteps } }`,
