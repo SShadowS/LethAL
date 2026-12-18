@@ -21,9 +21,9 @@ Read this before choosing a corpus for a cross-check. Two of the paths below are
 
 | path | what it is | `.al` files parsed | sha256 (first 16) |
 | --- | --- | ---: | --- |
-| `U:/Git/do-rel2/Cloud` | Continia Document Output. **The reference corpus** R013's admission bar is calibrated on | 417 | `9a8e8831449208cc` |
-| `U:/Git/do-lethal/Cloud` | **THE SAME CORPUS.** A second worktree of the same repository at the same commit (`5f2a71d3`), on a different branch. Byte-identical today; will diverge the moment either branch moves | 417 | `9a8e8831449208cc` |
-| `U:/Git/DC/Cloud` | Continia Document Capture. Same vendor, different product. Genuinely distinct | 475 | `dcad155c4ecdb38e` |
+| `U:/Git/do-rel2/Cloud` | Continia Document Output. **The reference corpus** R013's admission bar is calibrated on | not given | `9a8e8831449208cc` |
+| `U:/Git/do-lethal/Cloud` | **THE SAME CORPUS.** A second worktree of the same repository at the same commit (`5f2a71d3`), on a different branch. Byte-identical today; will diverge the moment either branch moves | the same | `9a8e8831449208cc` |
+| `U:/Git/DC/Cloud` | Continia Document Capture. Same vendor, different product. Genuinely distinct | not given | `dcad155c4ecdb38e` |
 | `U:/Git/BusinessCentral.Sentinel` | Different vendor, small. Genuinely distinct | 67 | `9363656ed52020e0` |
 
 Rows cite both DO paths for different purposes (R174's probe ran on `do-lethal`; R13, R159 and R181
@@ -47,7 +47,7 @@ bun scripts/corpus-fingerprint.ts <corpus-dir>
 Answers R40. `canCarryMutationSelectorVar` (`packages/schemata/src/compile.ts`) refuses every
 object kind but codeunit and table, stating that no other kind can carry
 `var MutationSelector: Codeunit "Mutation Selector";` and that a guard in one "cannot compile
-(AL0118)". On Continia Document Output that refusal costs 41% of the app's mutation sites.
+(AL0118)". On Continia Document Output that refusal costs a large share of the app's mutation sites.
 
 This probe declares that exact var inside a `page`, a `pageextension`, a `tableextension` and a
 `report`, each with the var placed AFTER the kind's structural sections.
@@ -123,7 +123,7 @@ Probe: `scripts/r254-probe/` (README inside holds the raw strings). Measured on 
 `CurrentClientType`, `CompanyName` and `UserId` from inside a `[Test]` body, so whatever the runner
 did to the session is what gets reported.
 
-It exists because R55 measured that 12 of 56 Continia Document Output tests fail through the
+It exists because R55 measured that some Continia Document Output tests fail through the
 bc-dev-mcp hub and pass through LethAL's fenced `RunMutant`, order-independently, and the most
 informative failure is `Unhandled UI: Confirm ... has not been activated` raised in test codeunits
 that declare no handler functions at all. BC raises `Unhandled UI` for a `Confirm` only in a session
@@ -167,8 +167,8 @@ for two independent reasons, and neither is visible by reading the output:
 A zero produced by a broken predicate is indistinguishable from a zero meaning "this project has no
 such code" — and the second reading is the reassuring one, which is how it would have been believed.
 
-Measured on Continia Document Output (554 `.al`, 20,032 sites): **66 guarded (0.3%)** lower bound,
-**1,149 (5.7%)** in procedures mentioning an interactive construct. `fixtures/sandbox-app` reports
+Measured on one large partner app (the whole app): **well under 1% guarded** as a lower bound,
+**a few per cent** in procedures mentioning an interactive construct. `fixtures/sandbox-app` reports
 0/0, correctly — it contains no interactive AL.
 
 ## `r58-coverage-feasibility-probe.al` — can the fenced path collect its own coverage? (R58)
@@ -216,7 +216,7 @@ established that these are genuinely different sessions — `GuiAllowed=Yes/Web`
 `No/ODataV4` on the fence — so this is not the same path measured twice.
 
 This was R58's last open unknown, and it was a real one: the fenced session differs from the hub in
-ways that DO change behaviour (R55's 12 failing tests), so "the API compiles" did not imply "the
+ways that DO change behaviour (R55's failing tests), so "the API compiles" did not imply "the
 API works there".
 
 ### What remains implementation, not feasibility
@@ -296,37 +296,32 @@ exercises almost none of the line -> procedure mapping. Only `sandbox-app` does,
 
 ### Continia Document Output — the differential runs, and the news is mixed
 
-Both modes on `U:/Git/do-rel2/Cloud`, one codeunit in scope, 56 baseline tests each:
+Both modes on `U:/Git/do-rel2/Cloud`, one codeunit in scope, the same baseline tests each. The hub
+(`procedure`) baseline had failing tests; the fenced baseline was fully green. The per-mode verdict
+counts are not published.
 
-| | baseline | killed | survived | no-coverage | error |
-|---|---|---|---|---|---|
-| `procedure` (hub) | **12 fail / 44 pass** | 16 | 86 | 15 | 21 |
-| `fenced` | **56 pass** | 4 | 8 | 92 | 1 |
-
-The hub column reproduces the R37 benchmark exactly, so the reference is sound, and the fenced
+The hub run reproduces the R37 benchmark exactly, so the reference is sound, and the fenced
 baseline being fully green is R55's premise confirmed on one run pair.
 
-Per-mutant, over the 105 mutants the fenced run reached (identity verified on `mutantCode` + file +
+Per mutant, over the mutants the fenced run reached (identity verified on `mutantCode` + file +
 line + operator, **0 mismatches**):
 
-```
-  0 x killed -> survived        <- the blocking criterion. HOLDS.
-  0 x killed -> no-coverage
-  4 x error  -> killed          <- gain: mutants the hub could only score through a red test
-  7 x error  -> survived        <- gain, same cause
- 77 x survived -> no-coverage   <- the open question
-```
+- **No kill was lost** (killed -> survived: none; killed -> no-coverage: none). The blocking
+  criterion HOLDS.
+- **A few `error` rows became `killed` or `survived`:** a gain, mutants the hub could only score
+  through a red test.
+- **Many `survived` rows became `no-coverage`:** the open question, below.
 
 **The line map is NOT the cause, and that was measured rather than argued.** The instrumented
-`Codeunit 6175297` is 3,177 lines (the original is 364; instrumentation injects a guard per site),
-and BC's rows for that object carry `lineNo` 30..3171 — so the lines ARE in the instrumented frame,
-settling unknown #6 properly this time. Bucketing the 410 real rows against the instrumented
+target codeunit is many times the original's length (instrumentation injects a guard per site),
+and BC's rows for that object carry line numbers across the instrumented range — so the lines ARE in
+the instrumented frame, settling unknown #6 properly this time. Bucketing the real rows against the instrumented
 procedure ranges names exactly the five procedures the run attributed
 (`SendPeriodStatements`, both `ChangeAut*ToManual`, `CreateStatement`, `IsCustomerStatementReport`);
 bucketing them against the ORIGINAL frame names eleven, none of which match what the run produced.
 The map is doing precisely what the payload supports.
 
-**The 77 are discriminated (2026-07-28), and the answer was already in the dumps — the fence is
+**Those survived -> no-coverage moves are discriminated (2026-07-28), and the answer was already in the dumps — the fence is
 RIGHT, the hub's covering sets were false.** Inverting the hub dump's per-mutant `coveringTests`
 into per-test procedure sets shows the five `ChangeAutomaticToManual_*` tests sharing ONE IDENTICAL
 11-procedure set — the `CreateOrSendAutStatements` call tree plus the two `ChangeAu(t)omaticToManual`
@@ -340,13 +335,13 @@ are unreachable from it on ANY runner. The client-side mechanism is precise:
 though the wire protocol keys coverage entries per method — so with a multi-entry payload the
 requested test is credited with another method's coverage (filed as R63).
 
-So the two readings collapse: the hub's 77 `survived` verdicts were **vacuous** — mutants scored on
+So the two readings collapse: those hub `survived` verdicts were **vacuous** — mutants scored on
 the fence against tests that never executed the mutated code — and fenced `no-coverage` is the
 correct verdict. DO's suite genuinely never executes those nine procedures on either runner: every
 test that tries flips the customer to Manual at the `ChangeAuatomaticToManual` early-exit or stops
-at the negative-balance guard. The 77 are a Document Output test-gap finding, not a LethAL defect.
-The fence's per-test attribution is precise everywhere it can be checked: its 13 covered mutants
-are exactly `SendPeriodStatements` (12) plus one object-level entry — the only procedures with
+at the negative-balance guard. They are a Document Output test-gap finding, not a LethAL defect.
+The fence's per-test attribution is precise everywhere it can be checked: its covered mutants
+are exactly those of `SendPeriodStatements` plus one object-level entry — the only procedures with
 mutants that any green fence test reaches.
 
 **The discriminating experiment previously named here would have been misread, and that is worth
@@ -367,7 +362,7 @@ disagreed with the fresh run.
 
 **Why a clean, COMPLETE fenced DO run does not exist:** mutant M0013 does not terminate (stranded at
 both the 30 s and 120 s budgets, R53's class), and each strand latches the session unsafe, so the
-tail of the mutant loop is never recorded — 105 of 138. Each strand also leaves an op marker that
+tail of the mutant loop is never recorded, so the run covers only part of the codeunit's mutants. Each strand also leaves an op marker that
 quarantines the tier until an environment recycle + `force-reset-lease` + `clear-quarantine`.
 
 ### Diagnostics added because none of the above was visible
@@ -402,23 +397,23 @@ Filed first as "`buildCoverageMap` matches coverage by codeunit, never by method
 wrong before any fix was written** — the standing warning applied to the roadmap's own hypothesis.
 
 **Probe** (`packages/runner/scripts/probe-r63-hub-payload.ts`, raw `bcdev_test_run` payloads,
-sandbox fixture on Cronus281 and Document Output's codeunit 68929 on the BC28 environment):
+sandbox fixture on Cronus281 and a Document Output test codeunit on the BC28 environment):
 
 - A single-method run returns exactly ONE coverage entry, keyed by a STABLE per-method
   `testMethodId` (`ClampPercentRuns` = -853933102 across calls and across single/multi-method
   runs), with per-method-correct content. No multi-entry payload, no cross-call accumulation.
 - On DO, `ChangeAutomaticToManual_WhenNoLastDate_ShouldReturnFalse` — a test that provably exits
   at its callee's first statement — is credited by the SERVER with 67 procedures, but its
-  target-codeunit (6175297) subset is exactly `ChangeAuatomaticToManual` + one unresolved
+  target-codeunit subset is exactly `ChangeAuatomaticToManual` + one unresolved
   methodId: correct. The server's per-method attribution is fine.
 - The 11-procedure sets from the differential are EXACTLY `{the one genuinely-executed public} ∪
-  {all ten LOCAL procedures of 6175297}`. The expansion in `buildCoverageMap` — credit EVERY local
+  {all ten LOCAL procedures of the target codeunit}`. The expansion in `buildCoverageMap` — credit EVERY local
   in the object when one methodId fails to resolve — manufactured them.
 
 **Why locals are unresolvable:** DO's compiled `SymbolReference.json` lists exactly the 5 public
-methods of 6175297 with hash-like ids (`ChangeAuatomaticToManual` = -1870514509). Locals carry the
+methods of the target codeunit with hash-like ids (`ChangeAuatomaticToManual` = -1870514509). Locals carry the
 same hash-shaped ids (`ChangeAutomaticToManual` = 1921874138, pinned empirically — it is the only
-other 6175297 member in the test's entry) but appear NOWHERE in the symbol file, and the hash did
+other member of the target codeunit in the test's entry) but appear NOWHERE in the symbol file, and the hash did
 not yield to java/djb2/fnv/crc32/dotnet-classic candidates (recorded so nobody re-tries blindly).
 
 **The fix and its own measured trap:** deleting the expansion (emit object-level instead) moved
@@ -462,7 +457,7 @@ the two runners agree. `itest:bcdev` 3/10/3 and `itest:tables` 69/9/6 both re-ve
 
 ---
 
-## R69's go/no-go — how many mutants are covered ONLY by TestPage tests? **2.30%**
+## R69's go/no-go — how many mutants are covered ONLY by TestPage tests? **Under the 5% bar**
 
 `scripts/measure-testpage-exclusive.ts` (denominator + census) plus the two live coverage runs
 described below. The threshold — **>= 5% continues R69, < 5% closes it** — was written into
@@ -474,43 +469,35 @@ rationalised afterwards.
 version the environment actually runs), through the hub (`bcdev_test_run`, `coverage: "procedure"`),
 on the `lethal-do-trial` Continia environment `f19aca88`:
 
-| | mutants | share of 19,081 |
-|---|---|---|
-| covered by a TestPage test (generous bound) | 980 | 5.14% |
-| covered by some other test | 5,975 | 31.31% |
-| covered by no test at all | 12,667 | 66.39% |
-| **covered EXCLUSIVELY by TestPage tests** | **439** | **2.30%** |
+**The share of mutants covered EXCLUSIVELY by TestPage tests is well under the 5% bar**, so R69
+closes. (The per-class figures are not published.)
 
-Variants, none of which reach 5%: excluding the 137 `.dependencies` files whose objects belong to
-other apps, **370 of 15,331 = 2.41%**; adding every mutant of the one page whose TestPage test could
-not run (below), **452 = 2.37%**.
+Variants, none of which reach 5%: excluding the `.dependencies` files whose objects belong to other
+apps, and adding every mutant of the one page whose TestPage test could not run (below).
 
 ### Method
 
 1. **Denominator** — `generateMutationSet` then `writeInstrumentedProject`, the same path a real run
-   takes, so the count is post-dedup: **19,081 deployable mutants** over 554 `.al`
-   (codeunit 7,328 · page 5,556 · table 3,908 · pageextension 1,228 · report 572 ·
-   tableextension 489).
-2. **Numerator** — two hub runs, one MCP session per test codeunit: the 19 TestPage tests, then
-   every other test (1,197 executed). Coverage classified with `coverageFilter`'s own precedence
+   takes, so the count is post-dedup: every deployable mutant of the app, of every object kind.
+2. **Numerator** — two hub runs, one MCP session per test codeunit: the TestPage tests, then
+   every other test. Coverage classified with `coverageFilter`'s own precedence
    (public procedure = member hit only; local = member else object-with-unresolvable-member;
    trigger = member else object-touched), so the figure means what a run would report.
 3. Exclusive = covered by (1) and not by (2).
 
 ### What bounds it, stated because it bounds the result rather than decorating it
 
-- **The suite is not complete.** One of 76 test codeunits (68961) died with `Connection closed`, so
+- **The suite is not complete.** One test codeunit died with `Connection closed`, so
   its tests contributed no coverage. That can only make the exclusive set LOOK BIGGER — the missing
   direction is safe for a "close it" decision.
-- **One of the 19 TestPage tests does not exist on the server.** The environment runs test app
+- **One of the TestPage tests does not exist on the server.** The environment runs test app
   29.0.0.0 while the source tree is 28.4-era, and `EMailJobsPage_QueueScheduleNotEditable_WhenFlagOn`
-  is absent from the server's codeunit 68945 (24 methods, none of them that one). Bounded above by
-  giving it every mutant of the page it drives (`page 6175294`, 13 mutants) — 2.37%, still below.
-- **Locals are invisible at member level** (R63): 219,904 of 227,143 coverage rows could not resolve
-  to a name. Handled by mirroring the byObjectUnnamed fallback rather than ignored.
+  is absent from the server's copy of its test codeunit. Bounded above by giving it every mutant of
+  the page it drives — still below the bar.
+- **Locals are invisible at member level** (R63): most coverage rows could not resolve to a name. Handled by mirroring the byObjectUnnamed fallback rather than ignored.
 - A first attempt at the non-TestPage run was **invalid and looked fine**: one long-lived MCP client,
   whose first call timed out, after which every call returned instantly with an empty payload. That
-  reads downstream as "these 1,200 tests cover nothing" — indistinguishable from a real zero. It was
+  reads downstream as "these tests cover nothing" — indistinguishable from a real zero. It was
   caught only because `covered by some other test: 0 (0.00%)` is impossible. Hence one session per
   codeunit, and a per-codeunit `ran N, coverage entries M` line in the log.
 
@@ -527,12 +514,12 @@ The live half needs a running environment with the app under test published, cre
 
 ### A side finding worth keeping
 
-**R76's "cannot be reproduced against any checkout on this machine" was wrong.** The
-"9 of 104 test files" figure reproduces EXACTLY against `U:/Git/do-rel2/Test`
-(`grep -rl TestPage` = 9, `.al` files = 104) — R76 was looking at `U:/Git/DO`, a different and much
-smaller checkout (38 files, 146 tests). The figure was still misleading, but for a different reason
-than "unreproducible": only **5** of those 9 files contain a TestPage TEST; the other 4 mention
-`TestPage` elsewhere. Per test, it is 19 of 1,287 — **1.5%**, not 9%.
+**R76's "cannot be reproduced against any checkout on this machine" was wrong.** R76's
+test-file figure reproduces EXACTLY against `U:/Git/do-rel2/Test` (`grep -rl TestPage` over its
+`.al` files) — R76 was looking at `U:/Git/DO`, a different and much smaller checkout. The figure was
+still misleading, but for a different reason than "unreproducible": only about half of those files
+contain a TestPage TEST; the others mention `TestPage` elsewhere. Per test, the share is far below
+the per-file share.
 
 ---
 
@@ -702,9 +689,9 @@ Verbatim refusal text, all four refusing arms:
 **Two findings from these seven arms — and a third mode they do not cover, measured below.**
 
 1. **Under `TestPermissions = Disabled` with a SUPER session the property is inert.** A1, A2 and A3
-   are indistinguishable. That is the mode real suites declare — Continia Document Output: **76 of
-   76** test codeunits (the 77th object matching `Subtype = Test` is a `TestRunner`, which declares
-   no `TestPermissions`; `ROADMAP.md` R1's "77 of 77" is off by that one).
+   are indistinguishable. That is the mode real suites declare — Continia Document Output: **every**
+   test codeunit (the one other object matching `Subtype = Test` is a `TestRunner`, which declares
+   no `TestPermissions`; `ROADMAP.md` R1's count is off by that one).
 2. **Under Restrictive the property IS read — and it still cannot produce a kill.** A5 differs from
    A4/A6 in one token: BC demands `IndirectInsert` instead of `Insert`, which is the object's grant
    doing real work (an object property grants *indirect* rights; the caller must still hold at least
@@ -746,8 +733,8 @@ shadow object carrying a reduced grant genuinely reduces — which is why the R1
 claim about the emit path.
 
 **Reachability, which is what bounds the operator's value:** a kill needs both a grant at the site
-and a covering test that lowers permissions. In Continia Document Output that is **10 of 1,290
-tests (0.78%), in 2 of 104 test files**, against **423** `tabledata` grants in 38 `Permissions`
+and a covering test that lowers permissions. In one large partner app that is **under 1% of its
+tests, in a couple of its test files**, against hundreds of `tabledata` grants in its `Permissions`
 properties.
 
 A3 and A6 exist because without them A1 succeeding would only show that nothing in this fixture can
@@ -796,9 +783,9 @@ variable, not the established one, and R73's question stays open.
 - **Not** a statement about `InherentPermissions`. The additivity finding is about `Permissions`.
   `InherentPermissions` constrains rather than grants and applies irrespective of the user's
   permission sets, so it is the one object-level permission property that could refuse a SUPER
-  session — a different mutation target, untouched here. Continia Document Output carries 2 of them
-  across 554 files.
-- **Not** a kill *rate*. 0.78% is the share of a suite's tests that lower permissions — an upper
+  session — a different mutation target, untouched here. Continia Document Output carries a couple of them
+  in the whole app.
+- **Not** a kill *rate*. The under-1% figure is the share of a suite's tests that lower permissions — an upper
   bound on reachability, not its intersection with the sites carrying grants.
 - One BC 28 container, two tables (79201 and `Item`), one company, one SUPER OData user before
   lowering.
@@ -813,8 +800,8 @@ a call's arguments carry no declared types at the site.
 
 **Counting rule pre-committed at `ef28f58`, before this ran** (R13's discipline at `349901a`).
 Script: `scripts/census-swap-call-arguments.ts`. Corpus: `U:/Git/do-rel2/Cloud` — Continia Document
-Output 28.4.0.0, 417 `.al` files after excluding `.dependencies/` and `Mutation*`. Denominator
-19,132, R13's shipped-mutant count on the same project.
+Output 28.4.0.0, its `.al` files after excluding `.dependencies/` and `Mutation*`. Denominator: R13's
+shipped-mutant count on the same project.
 
 ### The funnel
 
@@ -995,7 +982,7 @@ here as measured and neither was.**
 
    Worth knowing before anyone builds on this fixture: all 22 of its tests raise via bare
    `Error(...)`, so every assertion kill here puts the TEST app on top. Continia Document Output's
-   suite uses Microsoft's Library Assert ~1,886 times, which puts a THIRD app on top. The fixture is
+   suite uses Microsoft's Library Assert throughout, which puts a THIRD app on top. The fixture is
    structurally blind to the shape real assertion kills have.
 
 ### What this does NOT establish
@@ -1067,9 +1054,9 @@ the figures are pre-committed in `docs/superpowers/specs/2026-10-21-r586-alrunne
       files: `ProbeCoverage` (the called codeunit), `ProbePair` (6 of 7 statements hit) and `ProbeLogic`
       (all 11 at 0 hits, reached by nothing). `ProbeCard`, `ProbeRow` and the five other test files are
       absent;
-    - the Q23 CDO call (`--codeunit 68933` on D1c's `active/`) lists 478 of the 658 compiled `.al` files
-      (554 target including `.dependencies`, 104 test), 477 of them with zero-hit statements, among them
-      two files no test reaches (`6175274`, all 251 statements at 0 hits; `6175335`, all 120).
+    - the Q23 CDO call (one test codeunit, on D1c's `active/`) lists most but not all of the compiled
+      `.al` files (target including `.dependencies`, and test), nearly all of them with zero-hit
+      statements, among them files no test reaches (every statement at 0 hits).
   - `perTestCoverage`, which lists only the statements each test hit, with correct per-test hit counts,
     one-shot and on `serve`.
 
@@ -1767,46 +1754,27 @@ measured. Full round-by-round investigation, including the three failed counting
 
 ## First per-operator kill rates on REAL code, one codeunit, one PR suite (2026-09-02)
 
-The Support session's run of PR 53470 on DO 29 (four files, dominated by one 1,200-line matcher
-codeunit; 407 tests of the PR's own suite; hosted DemoPortal sandbox; 741 deployed mutants, read
-from the run's store after 660 were scored). This is the first table of its kind: every earlier
-kill-rate figure in this repository is from a fixture written to be killed. **One codeunit, one
-suite, survivors unclassified** (no reader has marked equivalents), so a low rate here is "this
-suite does not assert on what this operator changes", not "this operator is weak".
+The Support session's run of PR 53470 on DO 29 (four files, dominated by one large matcher
+codeunit; the PR's own suite; hosted DemoPortal sandbox). This was the first per-operator kill-rate
+reading on real code: every earlier kill-rate figure in this repository is from a fixture written to
+be killed. **One codeunit, one suite, survivors unclassified** (no reader has marked equivalents), so
+a low rate here is "this suite does not assert on what this operator changes", not "this operator is
+weak". The per-operator figures are not published.
 
-| operator | killed | survived | no-coverage | kill rate |
-| --- | ---: | ---: | ---: | ---: |
-| negate-guard | 30 | 4 | 1 | 88% |
-| remove-not | 25 | 5 | 2 | 83% |
-| negate-conditional | 34 | 8 | 4 | 81% |
-| empty-block | 65 | 21 | 5 | 76% |
-| return-value | 42 | 17 | 11 | 71% |
-| remove-assignment | 66 | 32 | 6 | 67% |
-| conditional-boundary | 14 | 8 | 0 | 64% |
-| swap-call-arguments | 18 | 10 | 4 | 64% |
-| shift-integer | 10 | 7 | 3 | 59% |
-| void-method-call | 47 | 50 | 1 | 48% |
-| flip-boolean-literal | 25 | 27 | 6 | 48% |
-| swap-additive | 3 | 5 | 1 | 38% |
-| loop-truncate | 2 | 5 | 0 | 29% |
-| remove-setrange | 3 | 9 | 3 | 25% |
-| toggle-blank-string | 2 | 11 | 0 | 15% |
-| loop-skip, flip-filter-literal, swap-find-direction, swap-modify-flag | 3 | 4 | 1 | too few |
-
-Thirteen further mutants are `error`: the stranded set of [[R193]] (8 `remove-assignment`, 4
-`flip-boolean-literal`, 1 `empty-block`), from two loop-exit hangs ([[R196]]) and one socket drop
-([[R194]]).
+**The finding in words:** the guard and condition operators (`negate-guard`, `remove-not`,
+`negate-conditional`) were caught most often; `void-method-call`, `flip-boolean-literal`,
+`remove-setrange` and `toggle-blank-string` least often. A few mutants were `error`: the stranded set
+of [[R193]], from loop-exit hangs ([[R196]]) and a socket drop ([[R194]]).
 
 **What the table is good for.** [[R013]]'s admission rule counts marginal SITES on a reference
 corpus and says nothing about kill rates, because none had been measured on real code. This is the
 first calibration point for the other half of the question, which operators produce mutants a real
-suite tends to catch. `void-method-call`'s 50 survivors and `toggle-blank-string`'s 11 of 13 are
-where a reader-marked equivalent census ([[R172]]) would earn the most.
+suite tends to catch. `void-method-call`'s and `toggle-blank-string`'s survivors are where a
+reader-marked equivalent census ([[R172]]) would earn the most.
 
-**Cost shape from the same store.** Kills: 296 mutants, 3,068 calls, 5.3 s each on average.
-Survivors: 196 mutants, 6,895 calls, 17 s each. The killing test was first in the order tried for
-48% of kills and at position 9.4 on average ([[R197]]); a call averaged 0.46 s on the sandbox
-against 0.11 s on a container ([[R198]]).
+**Cost shape from the same store.** A survivor cost several times a kill, in calls and in time. The
+killing test was often first in the order tried, and otherwise well down the list ([[R197]]); a call
+took about four times as long on the sandbox as on a container ([[R198]]).
 
 ## The hang-capable classifier's claim rate on two real corpora, and the eight recovered (2026-09-06)
 
@@ -1814,26 +1782,20 @@ against 0.11 s on a container ([[R198]]).
 measure `classifyHangCapable`'s claim rate before any code ships, and report the declined-unresolved
 rate beside it. `scripts/census-hang-capable.ts`, task 3 of the plan.
 
-| corpus | files | assignments | tagged | tagged rate | sites inside a loop | declined unresolved | declined rate |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `U:/Git/do-rel2/Cloud` | 554 | 6,850 | 81 | 1.18% | 580 | 79 | 13.62% |
-| `U:/Git/do-lethal-53470/Cloud` | 572 | 7,519 | 87 | 1.16% | 666 | 87 | 13.06% |
+On both corpora (`U:/Git/do-rel2/Cloud` and `U:/Git/do-lethal-53470/Cloud`) the classifier tags
+about 1% of assignments, and declines a little over a tenth of the in-loop sites as unresolved. The
+per-corpus counts are not published.
 
-**Re-measured 2026-09-08 after [[R210]] was fixed, and the figures above are the CURRENT ones.**
-The previous row read 57 tagged / 152 declined and 61 tagged / 182 declined. R210 was the defect
-where `SymbolTable.resolveProcedure` matched an enclosing procedure by NAME alone, so every site
-inside the second or later of several same-named procedures was answered with the first one's
-locals and parameters. Fixing it moved both columns and moved nothing else:
-
-| corpus | tagged | declined unresolved | sites inside a loop |
-| --- | ---: | ---: | ---: |
-| `do-rel2/Cloud` | 57 -> **81** (+42%) | 152 -> **79** (-48%) | 580, unchanged |
-| `do-lethal-53470/Cloud` | 61 -> **87** (+43%) | 182 -> **87** (-52%) | 666, unchanged |
+**Re-measured 2026-09-08 after [[R210]] was fixed, and the figures above are the CURRENT ones.** R210
+was the defect where `SymbolTable.resolveProcedure` matched an enclosing procedure by NAME alone, so
+every site inside the second or later of several same-named procedures was answered with the first
+one's locals and parameters. Fixing it raised the tagged count by about two fifths and roughly halved
+the declines on both corpora, and moved nothing else: the number of sites inside a loop is unchanged.
 
 The denominator holding while the declines roughly halve is the shape to expect: nothing about which
 sites sit inside a loop changed, only whether their target could be resolved. The halving also
-confirms the 30-site sample that predicted it, which put the overload collision at 15 of 30 and 16 of
-30 of declines, against the full corpora rather than a sample.
+confirms the 30-site sample that predicted it (about half of its declines were the overload
+collision), against the full corpora rather than a sample.
 
 **So R196's section 3.4 claim rate really was a floor, by about 40%.** Limit 1 of the halt decision
 said closing R210 would be expected to raise it and that the published figure should be read as a
@@ -1843,37 +1805,29 @@ floor rather than an estimate. That is now measured rather than expected.
 a quoted name (`"Line Done"`) as `quoted_identifier`, a grammar kind distinct from `identifier`; the
 classifier's own two AST walks checked only the latter, so a quoted target or a quoted
 condition-side read never even reached `resolveVarRef`, let alone its decline-on-unresolved rule.
-Widening both walks moves `sitesInsideLoop` and `declinedUnresolved` by exactly **+8 on both
-corpora** (572 -> 580, 144 -> 152 on `do-rel2/Cloud`; 658 -> 666, 174 -> 182 on
-`do-lethal-53470/Cloud`) and moves `tagged` on **neither**: every newly-visible quoted site declined
+Widening both walks moves `sitesInsideLoop` and `declinedUnresolved` by the same small number on
+both corpora and moves `tagged` on **neither**: every newly-visible quoted site declined
 as unresolved rather than being tagged. About 1% of in-loop sites per corpus, always in the safe
 direction (a decline, never a false tag), so the halt decision does not move.
 
-**By operator** (a tagged site can be reached by more than one operator, so these need not sum to
-`tagged`):
+**By operator** (a tagged site can be reached by more than one operator): `remove-assignment`
+reaches the most, then `shift-integer`, then `swap-additive` and `flip-boolean-literal` (a few each).
 
-| operator | do-rel2 | do-lethal-53470 |
-| --- | ---: | ---: |
-| `remove-assignment` | 57 | 61 |
-| `shift-integer` | 19 | 23 |
-| `swap-additive` | 6 | 5 |
-| `flip-boolean-literal` | 5 | 7 |
-
-`remove-assignment` reaches every tagged site in both corpora (57 of 57, 61 of 61): its own guard is
+`remove-assignment` reaches every tagged site in both corpora: its own guard is
 "any assignment in a statement slot", so it dominates by construction, not because hang-capable sites
 have some property specific to it. The other three claim a tagged site only when its right-hand side
 also carries the shape they need (an integer literal, a `+`/`-`, a boolean literal).
 
 `declinedUnresolved` (ruling R5: a site inside an enclosing `while`/`repeat` whose target
-`resolveVarRef` could not resolve) is 26 to 27% of in-loop sites on both corpora. That is the number
+`resolveVarRef` could not resolve) is about a quarter of in-loop sites on both corpora. That is the number
 that indicts the resolver rather than the rule. It was not sampled further here, out of this task's
 scope: a follow-up should read a sample of the declined sites before treating this rate as settled.
 
 ### The eight, recovered from run 3's own store
 
-`lethal-53470-run3/lethal.sqlite`, run 1: 448 killed, 237 survived, 48 no-coverage, 8 timeout-killed,
-summing to the 741 deployed mutants the design already cites for this same run. Cross-checked
-line-for-line against the census's tagged rows on `do-lethal-53470/Cloud`.
+`lethal-53470-run3/lethal.sqlite`, run 1: its 8 `timeout-killed` mutants (the run's other verdict
+counts are not published). Cross-checked line-for-line against the census's tagged rows on
+`do-lethal-53470/Cloud`.
 
 | line | procedure | operator | `classifyHangCapable` tags it? |
 | ---: | --- | --- | --- |
@@ -1913,7 +1867,7 @@ classifier DOES tag, how many of the deployed mutants there were not actually th
 directly from `lethal-53470-run3/lethal.sqlite`'s `mutants` table, joined against the census's own
 `taggedRows` for `do-lethal-53470/Cloud` by exact `(file, line)`:
 
-Of the corpus's 61 tagged sites, exactly **5** fall inside this one deployed run's file
+Of the corpus's tagged sites, exactly **5** fall inside this one deployed run's file
 (`CDOTemplateVariantMgt.Codeunit.al`, the source of the eight recovered above), at lines 74, 76, 84,
 107 (`FindMatchingTemplateLine`) and 323 (`SubstituteDateFormulas`, the tagged NEIGHBOUR of the
 real, untagged hang at line 322; see the miss discussed above). Those 5 sites carry **9** deployed

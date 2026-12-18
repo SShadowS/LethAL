@@ -11,14 +11,13 @@ into a report, a commit, or a config that is tracked.
 
 | | |
 |---|---|
-| target | `<DO>/DocumentOutput/Cloud` — 551 `.al`, 70 tables, 191 pages, 114 codeunits |
-| tests | `<DO>/DocumentOutput/Test` — 78 test codeunits, ~1,246 `[Test]` methods |
+| target | `<DO>/DocumentOutput/Cloud` — a large app (hundreds of `.al` files) |
+| tests | `<DO>/DocumentOutput/Test` — its test app |
 | environment | a hosted Continia BC 28 DK sandbox, reached through `envTool` |
-| mutant sites | 19,832 across 438 files (was 11,777 across 162 before R40) |
+| mutant sites | tens of thousands across most of its files (far fewer before R40) |
 
-Frozen results for one codeunit (`Codeunit 6175297 CDO Send Cust. Statement Mgt.al`), stable
-across four runs: **16 killed / 86 survived / 15 no-coverage / 21 error**, score 15.7%. Costs are
-in `docs/benchmarks/runs.jsonl`; compare with `bun scripts/bench-record.ts compare --label <l>`.
+Results for one codeunit were frozen and stable across four runs; they are not published here. Costs
+are in `docs/benchmarks/runs.jsonl`; compare with `bun scripts/bench-record.ts compare --label <l>`.
 
 ## Environment setup, in order
 
@@ -95,18 +94,17 @@ bun packages/runner/src/cli.ts run \
   --tests   "<scratch>/Test" \
   --backend bcdev --config <config.json> \
   --db <run.sqlite> --out <report.json> \
-  --only       "Al/Codeunit/Codeunit 6175297 CDO Send Cust. Statement Mgt.al" \
+  --only       "<the one codeunit's file>" \
   --tests-only "Src/AutomaticDocuments/**" \
   --max-guards-per-batch 800
 ```
 
-- **selector ids** must sit inside DO's `idRanges`, and the range MOVES: it ended at 6175490 when this
-  runbook was written and ends at 6175468 on DO 29, so the 6175469–6175471 this page used to name
-  are out of range there (found 2026-09-02, first DO 29 run). Do not copy ids from a document; let
-  `lethal init --project <DO>/DocumentOutput/Cloud` read `app.json` and pick free ones, or put
-  `selectorIds` in the config. The campaign used 6175466–6175468, which are inside both ranges.
-- **`--only`** (R41) narrows mutants. Without it the artifact carries 19,832 guards and cannot be
-  published at all — see below.
+- **selector ids** must sit inside DO's `idRanges`, and the range MOVES between versions: ids this
+  page once named fell out of range on DO 29 (found 2026-09-02, first DO 29 run). Do not copy ids
+  from a document; let `lethal init --project <DO>/DocumentOutput/Cloud` read `app.json` and pick
+  free ones, or put `selectorIds` in the config.
+- **`--only`** (R41) narrows mutants. Without it the artifact carries a guard for every site and
+  cannot be published at all — see below.
 - **`--tests-only`** (R45) narrows the BASELINE, which is otherwise ~78% of the run. It is the one
   narrowing that can change verdicts: exclude the killing test and you manufacture a survivor. The
   report flags it `tests-narrowed`.
@@ -118,15 +116,15 @@ bun packages/runner/src/cli.ts run \
   keeps working after the cut and holds a tenant-wide extension lock, so a blind retry contends
   with the operation it is waiting on. Poll for the installed version instead.
 - **Publish cost scales with injected guard count**, because BC recompiles the extension
-  server-side: 163 guards published in 28 s, 11,777 hit the 504. This is what `--max-guards-per-batch`
+  server-side: a small artifact published in under a minute, a whole-app one hit the 504. This is what `--max-guards-per-batch`
   is for.
 - **A long fenced call can quarantine the run.** One trial run latched
-  `baseline test in-flight-unknown` and scored 0 of 138 mutants — correct behaviour (it refused to
+  `baseline test in-flight-unknown` and scored none of its mutants — correct behaviour (it refused to
   emit verdicts it could not vouch for), and it writes a durable quarantine. Clear it with
   `lethal clear-quarantine --server <origin> --instance <envId>`.
 - **Repeated interrupted publishes drove the tenant to `503 The tenant 'default' is not accessible`.**
-- **104 of 1,246 DO tests fail at baseline** on this environment. Pre-existing, not caused by
-  LethAL, but it bounds what any run here can measure and makes 21 mutants unscoreable.
+- **Some DO tests fail at baseline** on this environment. Pre-existing, not caused by
+  LethAL, but it bounds what any run here can measure and leaves some mutants unscoreable.
 
 ## Reading the result
 
@@ -138,7 +136,7 @@ Survivors carry `originalText`/`mutatedText`, `procedureName`, `coveringTests` a
 `coverageAttribution`. Treat `exact` as actionable and `object`/`all-green` as approximate — the
 tests ran the OBJECT, not necessarily the mutated member.
 
-**The 86 survivors have never been individually verified against their intended killers.** R29
+**That run's survivors have never been individually verified against their intended killers.** R29
 found 10 of 20 survivors false on a fixture; R32 had to drive each one. `coverageAttribution:
 exact` is evidence about coverage, not about killability. Nobody should act on that list as fact
 until it is checked.

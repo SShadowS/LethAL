@@ -1050,7 +1050,7 @@ describe("config and docs", () => {
 
   test("the not-yet-exercised-live sentence is pinned beside the warning, in the README and the caveat", async () => {
     expect(RECHECK_UNEXERCISED).toBe(
-      "The recheck is exercised live by the al-runner-v3 gate's leg RC (PR-162) on a fixture built to withhold a kill, and measured against BC on a DO sample (PR-170: 42 of 58 recovered kills confirmed, 0 false).",
+      "The recheck is exercised live by the al-runner-v3 gate's leg RC (PR-162) on a fixture built to withhold a kill, and measured against BC on a sample of a partner app (PR-170: every recovered kill BC could measure was confirmed, none false).",
     );
     const read = (p: string) => readFileSync(new URL(`../../../${p}`, import.meta.url), "utf8");
     expect(read("README.md")).toContain(`${RECHECK_WARNING} ${RECHECK_UNEXERCISED}`);

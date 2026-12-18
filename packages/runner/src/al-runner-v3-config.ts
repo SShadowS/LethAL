@@ -124,10 +124,10 @@ export const RECHECK_WARNING =
 
 /**
  * PR-144: said beside `RECHECK_WARNING` wherever it is. The al-runner-v3 gate's leg RC (PR-162) runs it live, and
- * PR-170 measured it against BC on a DO sample.
+ * PR-170 measured it against BC on a sample of a partner app. R1474: no partner figures in this shipped text.
  */
 export const RECHECK_UNEXERCISED =
-  "The recheck is exercised live by the al-runner-v3 gate's leg RC (PR-162) on a fixture built to withhold a kill, and measured against BC on a DO sample (PR-170: 42 of 58 recovered kills confirmed, 0 false).";
+  "The recheck is exercised live by the al-runner-v3 gate's leg RC (PR-162) on a fixture built to withhold a kill, and measured against BC on a sample of a partner app (PR-170: every recovered kill BC could measure was confirmed, none false).";
 
 /** PR-182 (owner ruling): THE default of `alRunnerV3.recheckWithheldKills`. The only place it is decided; `false` opts out. */
 export const V3_RECHECK_DEFAULT = true;
