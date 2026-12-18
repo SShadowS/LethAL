@@ -11506,7 +11506,7 @@ describe("R937: a one-shot codeunit inside a serve session", () => {
 
 // ---------------------------------------------------------------------------------------------
 // R1001 (coord R-991): a baseline whose first codeunits are all refused, every row with one text,
-// stops by name instead of running the rest (DC: 0 of 1,839, 4,656 s, 117 daemons). Call counters.
+// stops by name instead of running the rest (a partner project: 0 of 1,839, 4,656 s, 117 daemons). Call counters.
 // ---------------------------------------------------------------------------------------------
 const UNIFORM =
   'NotRun: out-of-scope: Company Triggers OnCompanyOpen(Completed) subscriber codeunit "X".InitCompany before the first test: Y row not found';

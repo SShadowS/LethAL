@@ -47,7 +47,7 @@ Coord PR-128 (lethal-code, 2026-11-17). Found by PR-67: on `bc4`, Continia Custo
 
 **Amendment (2026-11-17, before any live run of this check):**
 - **What changed on bc4:** the owner added SQL Full-Text Search to bc4 (q-20261117T183405-4c6fee36), which recreated its database.
-  PR-67 then published all 7 Continia 30 apps there, Customer Onboarding included. So prediction 2 is replaced by two live,
+  PR-67 then published all 7 partner apps at version 30 there, Customer Onboarding included. So prediction 2 is replaced by two live,
   read-only runs, one per direction, each under its own server's lease:
   - **bc2** (BC 28.4; no Continia 30, so Customer Onboarding is not installed): a doctor run with a config naming bc2 FAILS
     `text-search-dependencies`, naming Customer Onboarding and its 3 fields;

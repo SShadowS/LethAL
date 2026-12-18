@@ -783,7 +783,7 @@ export const V3_BUILD_PINS: readonly V3BuildPin[] = [
   },
   {
     // The v3.0.0-alpha.12 build (R807 pre-commitment, master 94b3337d): the same readings as alpha.7 (a masked diff of
-    // the gate logs moved no verdict), except O1's CDO set lists 18 package apps: alpha.12 adds `Application` (0 files,
+    // the gate logs moved no verdict), except O1's partner set lists 18 package apps: alpha.12 adds `Application` (0 files,
     // from the folder). The update gate's own run is the measurement; any reading off this table is a BLOCK.
     id: "alpha.12-d4bc8d3a5",
     version: "al-runner 3.0.0-alpha.12 (d4bc8d3a5)",
@@ -819,7 +819,7 @@ export const V3_BUILD_PINS: readonly V3BuildPin[] = [
         text: "NotRun: out-of-scope: a read of a global of SingleInstance codeunit Server Setting Impl.: OnAfterLogin raised to the login subscribers of the partner dependency apps changed it before the first test, and it is not the one codeunit of the one subscriber's app with the measured globals (two Integer, a List of [Text], a Text): what BC leaves there is not pinned",
         issue: "https://github.com/aldevtools/BusinessCentral.AL.Runner/issues/8239",
         evidence:
-          "/coord/handoff/PR-255/root/private/ (main 9835579c6, 2026-11-20): the 16 row inserts of O1's CDO set refused with exactly this text, as PR-233 predicted; BC runs them (bc4, #8239 issuecomment-7014017475)",
+          "/coord/handoff/PR-255/root/private/ (main 9835579c6, 2026-11-20): the 16 row inserts of O1's partner set refused with exactly this text, as PR-233 predicted; BC runs them (bc4, #8239 issuecomment-7014017475)",
       },
     },
   },

@@ -11,7 +11,7 @@ spec-adversary's verdict SAFE WITH CHANGES, whose 6 changes are all in here).
 - R384's reach filter sends every new test without a valid green baseline to EVERY survivor (fail-closed). So one
   red new test voids the whole verify.
 - 457 of 482 stored real-project runs carry red baseline tests, and a test-app edit re-digests them into "new", so
-  on DO a void after a test-app edit is near certain. PR-643's verify run 7 lost all 7 survivors this way.
+  on a partner project a void after a test-app edit is near certain. PR-643's verify run 7 lost all 7 survivors this way.
   Its survivors were all killable: 14 of 14 were killed by the survivor codeunit's green tests in scoped runs.
 
 ## 2. The rule

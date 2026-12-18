@@ -112,7 +112,7 @@ export interface DiscoverOptions {
    * test-dir-relative path with forward slashes. Absent (or empty) means the whole suite.
    *
    * This narrows the BASELINE, which is where a real project's run time goes: measured on
-   * Continia Document Output, baseline was 744.8s of a 953.8s run (78%), executing all 1,246
+   * a partner project, baseline was 744.8s of a 953.8s run (78%), executing all 1,246
    * discovered tests for a run scoped by `--only` to a single codeunit. `--only` selects mutants,
    * not tests, so it does not touch that phase at all.
    *

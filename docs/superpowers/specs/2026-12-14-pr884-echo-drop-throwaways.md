@@ -8,7 +8,7 @@ Status: choice and pre-commitment (lethal-preproc, 2026-12-14), before the build
 - The echo drop sends mutant requests without echoes, where a measured fact allows it.
 - A *kept refusal* is a test al-runner refuses to run, after which LethAL keeps the daemon. No fact measured an entry that runs after one in the same request.
 - So an answer with a kept refusal before its last entry is thrown away, and the same groups are sent again with echoes (the `kept` fallback).
-- On the full DO run of 2026-12-14 that was 270 requests by the stored events (the log counts 269: 259 kept, 9 batch, 1 cut), 35,095 entries and 16,019 s, 20 % of live and prefetch time. The drop saved 19,923 entries.
+- On the full partner-project run of 2026-12-14 that was 270 requests by the stored events (the log counts 269: 259 kept, 9 batch, 1 cut), 35,095 entries and 16,019 s, 20 % of live and prefetch time. The drop saved 19,923 entries.
 
 ## The options, priced on that run
 

@@ -35,7 +35,7 @@ at the 6 comparators: project.ts x4 (both sorts), ids.ts x1, components.ts x1. U
 `numberIdentityOrdinals` doc ("source order ... code unit, the order the generation hash uses").
 IDENTITY_SCHEME 24 with the doc line: "24: R-475, twins are numbered in code-unit file order (was
 the host's default collation), so a cross-file twin pair whose paths differ only in case or
-punctuation order can swap ordinals (fixtures, CDO, BaseApp: 0 keys)".
+punctuation order can swap ordinals (fixtures, a partner project, BaseApp: 0 keys)".
 Candidate B (fixed `Intl.Collator("en", {usage:"sort", sensitivity:"variant",
 ignorePunctuation:false, numeric:false, caseFirst:"false"})`) equals today on every corpus measured
 (0 keys, 0 codes) but keeps ICU-version drift; A has none and also moves 0. A it is.

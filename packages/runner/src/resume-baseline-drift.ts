@@ -1,5 +1,5 @@
 // PR-595 (R1298): a resumed run whose baseline grades a test differently from an earlier run whose verdicts it carries.
-// c8: a calendar-dependent DO test passed in runs 1-2 and failed after midnight in runs 3-4, so the 142 mutants only it
+// c8: a partner project's calendar-dependent test passed in runs 1-2 and failed after midnight in runs 3-4, so the 142 mutants only it
 // covered moved to `no-coverage` in the resumed runs while the report still carried runs 1-2's rows. This module is the
 // pure comparison: which tests changed grade, and against which run. The session decides which mutants that touches.
 import type { TestMethodRef, TestVerdict } from "./backend";

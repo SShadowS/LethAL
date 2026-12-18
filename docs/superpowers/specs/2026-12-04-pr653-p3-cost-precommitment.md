@@ -19,14 +19,14 @@ is measured with replay reuse, before any rule that skips tests. Nothing is skip
 
 | leg | area | scope | covered mutants | prior run |
 |---|---|---|---|---|
-| Q1, Q2 | Queue subset | `--only src/Features/Queue/CDOQueueManagement.Codeunit.al --lines src/Features/Queue/CDOQueueManagement.Codeunit.al:1-300` | 170 in PR-427 queue3 (92 killed, 78 survived); a different build, so ids differ | none with the prune |
+| Q1, Q2 | Queue subset | `--only <a partner codeunit's file> --lines <the same file>:1-300` | 170 in PR-427 queue3 (92 killed, 78 survived); a different build, so ids differ | none with the prune |
 | D1, D2 | E-Documents | A2's scope exactly: `--only` and `--lines` for `src/Features/EDocuments/CDOElectronicDocumentMgt.Codeunit.al:1-269` and `src/Features/EDocuments/CDOeDocumentsDispatcher.Codeunit.al:1-105` | 173 (A2) | PR-646 A2 (bc6, fresh tier) |
 
 - **Shared by every leg:**
   - **Config:** `/coord/handoff/PR-605/bc6/lethal.config.bc6-do.json`, passed by path and never read by this lane.
   - **Apps:** `--project /coord/handoff/PR-427/do-app --tests /coord/handoff/PR-427/do-test --backend bcdev`.
   - **Environment:** `LETHAL_BC_REACH_PRUNE=shadow LETHAL_BC_REACH_PRUNE_DOUBLE_REPLAY=1 LETHAL_BC_REACH_PRUNE_REUSE=1`.
-  - **Flags:** `--request-ceiling-ms 420000 --selector-id 6175468 --control-id 6175467 --table-id 6175466`, plus
+  - **Flags:** `--request-ceiling-ms 420000 --selector-id <id> --control-id <id> --table-id <id>`, plus
     `--no-kill-ledger --allow-large-run --stop-hung-sessions`.
   - **Exclusion:** `--exclude-test "CDO Duplicate EDoc Send Tests.Send_WhenUnderlyingJobQueueEntryIsOnHold_StillSendsImmediately"`.
   - Each leg writes its own results store, `--db <leg dir>/store.sqlite`.
@@ -70,7 +70,7 @@ is measured with replay reuse, before any rule that skips tests. Nothing is skip
      2026-12-04. Its sha256 is `e83241337159308cc05400495b3ae39bc4d2477dd18240862d72adcc0758d10f`.
    - **The closure.** DO's fingerprint closure was computed by the build's own `closureAppIds` over the DO apps'
      `.alpackages` (`/coord/handoff/PR-653/closure.ts`, whose output is `closure.out`). It holds 21 apps:
-     - 7 Continia 30.0.0.0 apps;
+     - 7 partner 30.0.0.0 apps;
      - 13 Microsoft apps at 29.0.54011.57673;
      - LethAL Control 1.0.0.34.
    - The target (`Continia Document Output`, installed as the instrumented 30.0.20790.41923) and the test app are
@@ -213,9 +213,9 @@ The series is filed as PR-657. Q1 starts at 00:00Z on 2026-12-05 (owner: no earl
 
 **bc6 was wiped by the reboot (tmpfs) and set up again** under a lease, by the kit's steps. The setup logs are in
 `/coord/handoff/PR-653/bc6-setup/`.
-- **Apps:** the control app 1.0.0.34 and the fixtures, then 7 Continia 30.0.0.0 apps, each read back by sha.
+- **Apps:** the control app 1.0.0.34 and the fixtures, then 7 partner 30.0.0.0 apps, each read back by sha.
 - **DO:** DO 03fe79a6 and its test app at 30.0.0.0.
-- **The CDO Setup row:** the probe read 0 rows, the seed added the row, and the probe read 1. Both helper apps were
+- **The partner setup row:** the probe read 0 rows, the seed added the row, and the probe read 1. Both helper apps were
   removed and read back absent by id.
 - **The doctor** passed on every check.
 

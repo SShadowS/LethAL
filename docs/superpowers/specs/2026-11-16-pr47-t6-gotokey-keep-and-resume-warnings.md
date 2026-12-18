@@ -7,7 +7,7 @@ Evidence: `/coord/handoff/PR-47/`. Invented AL only in anything committed.
 
 ## The cause (no merged change)
 
-- t6 reached a part of DO that t5 never ran: t5's budget ended after the first 14 mutants of a page, all no-coverage, and t6 went
+- t6 reached a part of a partner project that t5 never ran: t5's budget ended after the first 14 mutants of a page, all no-coverage, and t6 went
   on to its covered ones. Compared by file, line and operator: ids shifted by PR-37's 57 removed sites.
 - Their covering tests are in one test codeunit. Its 17th test in baseline order is refused at baseline, identically in t5 and
   t6, with `GoToKey on a list that opened on the last row of its descending view, with more rows above the rows it holds than a

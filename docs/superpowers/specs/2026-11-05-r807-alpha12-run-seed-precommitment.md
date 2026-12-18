@@ -10,7 +10,7 @@ Evidence: `/coord/handoff/R-807/probe.md`; the receipt
 A masked diff of the two gate logs (durations, paths, hashes, core and CPU figures, timing lines, version line) leaves only:
 1. **The run seed (ADR-061, since alpha.11).** Every one-shot run and every `serve` request now gets a fresh seed for
    `Random`, `CreateGuid` and SystemIds. The output gains `seed` and `seedSource`, and stderr a `Seed:` line.
-2. **O1's CDO set stops at 18 package apps, pre-committed 17.** alpha.12 lists `Application` (0 files, from the folder),
+2. **O1's partner-project set stops at 18 package apps, pre-committed 17.** alpha.12 lists `Application` (0 files, from the folder),
    most likely PR #6944. There is no shadowing: every other app loads as on alpha.7 and alpha.11.
    `Library Variable Storage` and `Business Foundation Test Libraries` are declared dependencies, loaded from the
    artifact cache on all three builds. An empty cache drops them, which LethAL already refuses (R590).
@@ -62,7 +62,7 @@ identical values with and without the variable; no `seed` reported.
 - C: 8 `pinned:` lines; `codeunit-runs-whole` defect-present; `serve-keep-reasons` diverged as a warn line; `timeout-is-cpu` and
   `dependency-skip-line` `matches`.
 - N1E: completed 36/0/0, 0 differences. S1, S1E, N1, N1S, X, L1, Y-A, Y-B, MO, WR as on alpha.7. K skipped as a candidate.
-- O1: pass on both sets, 18 apps on the CDO set, CDO WorkDate 2026-08-01, commit kind "runs", the seed sub-check passing.
+- O1: pass on both sets, 18 apps on the partner-project set, partner-project WorkDate 2026-08-01, commit kind "runs", the seed sub-check passing.
 - T: "T: pinned 48 rows (pin alpha.12-d4bc8d3a5, #5603, #5607)", 318/70/18 over 406, 0 refused tests.
 - D1 and D1c: 0 differences. Update gate `pass`, so `current` moves to alpha.12.
 - The later K run: every leg passes with the pin applied.

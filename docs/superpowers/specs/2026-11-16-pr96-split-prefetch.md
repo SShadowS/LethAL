@@ -16,7 +16,7 @@ Status: r6 (coord PR-99, 2026-11-17, lethal-preproc). Built on lethal/pr99; this
 - **The prefetch holds every lane back.** `runMutantsParallel` (orchestrator.ts) prefetches each window (R912) WHOLE and
   serially on the owner (lane 0), with `owner.prefetchMutants`, before any lane scores it.
 - **Its size.** It is 33-45% of DO windows t9-t11 (4,888 / 2,270 / 5,117 s), and 72% (1,670 of 2,603 s) of lethal-code's
-  4-lane scoped DO slice (`/coord/handoff/PR-89/m1/`). There only 1 of 4 lanes started.
+  4-lane scoped partner-project slice (`/coord/handoff/PR-89/m1/`). There only 1 of 4 lanes started.
 - **The estimate.** At N = 3 the prefetch's share of the wall falls to ~P/3:
   - plus ~30-40 s per extra lane (its first daemon's recompile, #8143, plus a lazy first proof);
   - plus one lane-0 warm-up of barrier (§2.3);
@@ -382,7 +382,7 @@ window). The per-mutant key file is `/coord/handoff/PR-99/slice-keys.tsv` (243 r
 | `CDOEMailTemplateManagement.Codeunit.al` | `GetReportParameters` | 22 |
 | `CDOEMailTemplateManagement.Codeunit.al` | `CreateDocumentsForRecord` | 102 |
 
-- A scope is (file, procedure): `CDODocumentTemplateLine.Table.al` has a `GetRecipients` of its own (6 mutants), which is
+- A scope is (file, procedure): a partner table file has a `GetRecipients` of its own (6 mutants), which is
   NOT in the slice.
 - **The pin (corrects §10.3):** (file, procedure, operator, `ast_hash`, `identity_ordinal`). Over the slice it is unique;
   without `identity_ordinal`, 82 mutants share 35 keys. The proof head's dry-run listing (`--lines` spans from it) must show

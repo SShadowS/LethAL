@@ -99,7 +99,7 @@ import {
  * Variables DECLARED inside an extension DO resolve, for both kinds: `buildSymbolTable` indexes an
  * extension's own members (globals, procedure locals, parameters) under `extensionScopeKey(kind,
  * name)`, so `lookupVar` finds them here while `resolveProcedure("My Ext", ...)` keeps answering
- * null. Measured value of that half: +18 mutants on Document Output for the `tableextension` kind,
+ * null. Measured value of that half: +18 mutants on a partner project for the `tableextension` kind,
  * and 18 more sites for the `pageextension` kind.
  *
  * - `reportextension` (R-463) — PARTIAL. Its own variables resolve under

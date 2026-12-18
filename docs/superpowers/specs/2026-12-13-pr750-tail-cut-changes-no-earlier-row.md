@@ -71,7 +71,7 @@ pre-commitment is recorded on the build that is `current` then.
   with separate code: 20,029 kept rows, 0 moved. All 1,742 passes of T1's stored baseline that could be compared passed again. Exact counts with both cut rules: 7,388
   of T1's 9,747 survivors have a cut (4,991 risk, 2,397 other), 2,214 have none, 145 are measured alone.
 - d2 used 5 daemons, not 8 (one took up to 3.5 GiB), and ran 52 minutes. Planted runs of (b), d1 and d2 each reported exactly their planted row.
-- **What this excludes** (95%): 3 / 400 = 0.75% of the risk group (about 37 survivors) and 3 / 200 = 1.5% of the other (about 36). DO only, two builds.
+- **What this excludes** (95%): 3 / 400 = 0.75% of the risk group (about 37 survivors) and 3 / 200 = 1.5% of the other (about 36). One partner project only, two builds.
 
 ## Earlier results, and the rulings of 2026-12-14 (written before d2 and (b) ran)
 - **(a): as predicted on both builds,** identical rows, 3 rounds. Both mid cuts moved the same 4 rows; no tail cut moved one.
@@ -101,14 +101,14 @@ unflagged and flagged; tail cut from the 5th test unflagged and flagged; tail cu
 Prediction: both mid cuts flip the same 4 rows; no tail cut flips any. Any other result refutes the source reading, and
 the work stops for a new reading.
 
-**(b) Breadth, NONE.** Every DO test codeunit with at least 2 tests, uncut against a flagged tail cut after the middle test.
+**(b) Breadth, NONE.** Every partner test codeunit with at least 2 tests, uncut against a flagged tail cut after the middle test.
 Prediction: 0 rows differ.
 
 **(d) Mutant active.** The only arm that can show a wrong verdict. Counted from the stores by `count-survivors.ts` (beside the evidence):
 
 | Run | Survivors | Had a tail cut | Of those, in a risk codeunit | (mutant, codeunit) pairs cut |
 |---|---|---|---|---|
-| PR-741's DO proof (0419267d4, 4 files) | 288 | 123 | 73 | 292 |
+| PR-741's proof on a partner project (0419267d4, 4 files) | 288 | 123 | 73 | 292 |
 | PR-717 T1 (a71594324, all of DO) | 9,747 | 7,336 | 4,998 | 39,899 |
 
 No covering test was missing from the baseline order in either run. The counts are estimates by PR-20's rule alone: cuts made only by R998 or PR-250

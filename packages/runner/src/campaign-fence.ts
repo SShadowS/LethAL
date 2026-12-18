@@ -255,7 +255,7 @@ export function evaluateFenceEvent(event: FenceEvent, cwd: string): FenceDecisio
     if (violatesLethalRun(cmd)) {
       return deny(
         "campaign fence: `lethal run` requires BOTH --only and --tests-only in this session " +
-          "(an unnarrowed DO run schedules 19,832 sites and can wedge the environment).",
+          "(an unnarrowed run on a partner project schedules 19,832 sites and can wedge the environment).",
       );
     }
     return ALLOW;

@@ -7,7 +7,7 @@ Coord PR-470 (lethal-preproc, 2026-11-27). Evidence: `/coord/handoff/PR-470/`. C
   - LethAL probe branch `lethal/pr-470-probe` b62d2c140 (never merged): master plus PR-467's recycle-once kit, plus a close
     that, after the shutdown reply, waits up to 60 s for the process to exit and logs the time;
   - al-runner main 80960b023 (contains #8446), PR-467's privately gated build.
-- **The run:** DO, PR-452's scope (1121 mutants), 5 workers, recycle once per lane, cores 3-11 (`probe/`).
+- **The run:** a partner project, PR-452's scope (1121 mutants), 5 workers, recycle once per lane, cores 3-11 (`probe/`).
 - **Result: 26 closes, every one answered the shutdown at once (0-2 ms) and exited on its own.** Time from reply to exit:
   min 2 ms, median 258 ms, p90 419 ms, max 859 ms. None needed the 60 s.
 - **With the wait,** a new `.alcw` entry was written at lane 0's recycle (05:56:56Z, 314 s into the run), and all 5

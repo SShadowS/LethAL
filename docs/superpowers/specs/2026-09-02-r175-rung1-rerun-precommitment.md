@@ -78,11 +78,11 @@ provoke.
 - `baselineGreen` true, **56** baseline tests under `--tests-only "Src/AutomaticDocuments/**"`,
   **0** failing. A red baseline on the local container would make the run a measurement of the
   container, not of the fix, and the comparison stops there.
-- The test app is compiled WITHOUT `CDOAutStatementFeatureTests.Codeunit.al`, the 24 tests rung3's
+- The test app is compiled WITHOUT a partner test file, the 24 tests rung3's
   agent wrote. They live in the same directory the glob admits, and with them present this would be
   a re-run of `rung3.independent-confirm` (147 exact, 1 object) and R175's claim would be untestable.
 - Corpus fingerprint printed before the run and equal to §2's.
-- Same scope as rung1: `--only "Al/Codeunit/Codeunit 6175297 CDO Send Cust. Statement Mgt.al"`,
+- Same scope as rung1: `--only "<a partner codeunit's file>"`,
   `--stop-hung-sessions`, alc 17.0.29 ([[R43]]), selector ids 6175466 to 6175468.
 
 ## 7. What refuses this run

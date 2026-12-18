@@ -45,7 +45,7 @@ Each dropped candidate gets an addendum with its figures, and R1052 or R1063 rec
 **Measured** (`/coord/handoff/PR-50/measure.md`): every kept candidate, alone and together, moves 0 sites on the 72 corpus modules,
 DO and the fixtures, and no golden moves.
 
-**H is narrowed.** As worded ("any call in the right side"), it removed 4 corpus and 13 DO sites (6 scored: 4 killed, 2 survived;
+**H is narrowed.** As worded ("any call in the right side"), it removed 4 corpus and 13 partner-project sites (6 scored: 4 killed, 2 survived;
 none timeout-killed), because built-ins (`CopyStr`, `StrLen`, `Get`) read as progress calls. That fails the bar, so that form is
 dropped. Kept: only a call that resolves to a procedure of the same object, which covers R1052's case H (`X := AdvE(Pos)`), at 0
 sites.

@@ -17,7 +17,7 @@ SingleInstance `Mutation Selector`.
 - **al-runner main 652f16918:** refuses the first test ("ClearAll of a global interface variable whose codeunit
   instance another variable shares, in a shape the corpus does not pin"), and the second cascades.
 - **Upstream:** posted as data on al-runner #9657.
-- **Why:** in DO's c7 run, this arm cost 6 tests and 3 kills (R1255).
+- **Why:** in a partner project's c7 run, this arm cost 6 tests and 3 kills (R1255).
 
 Run on al-runner: `al-runner test lib tests --package-cache <MS symbols> --bc-version 28.0.46665.47126 --no-download`.
 On BC: publish `lib`, then `tests`, and run codeunit 91812; uninstall with data and unpublish afterwards (tests first).

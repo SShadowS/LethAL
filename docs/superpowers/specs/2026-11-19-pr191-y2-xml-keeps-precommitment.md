@@ -112,7 +112,7 @@ the kit's reader only and is NOT evidence for any keep. The cells and readers be
 - **P2 (y2's own events and store):** the keeps cover 30 of y2's 59 refusal closes, 1,179.9 s of warm-up compile. Upper bound:
   a close event names one text, and a request in which another mutant's unkept text also refused still closes.
 - **P3 (the next DO window on a head with this change):** 0 closes on a kept text; any close on an XML text not kept is named.
-- **P4 (the next DO window, by full site key with y2):** the 8 mutants keep their y2 verdicts and refused-test sets; each kept
+- **P4 (the next partner-project window, by full site key with y2):** the 8 mutants keep their y2 verdicts and refused-test sets; each kept
   text is seen at least once and followed by no close; every mutant scored on that lane after such a kept refusal, up to the
   lane's next close, keeps its y2 verdict. Any difference is re-run on a fresh daemon before the window is accepted.
 - **The gates:** the al-runner-v3 gate on the final head shows that nothing else moved (no gate fixture produces these texts).

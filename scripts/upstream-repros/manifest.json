@@ -1006,7 +1006,7 @@
       "issue": "https://github.com/aldevtools/BusinessCentral.AL.Runner/issues/8267",
       "bcEvidence": "inferred, not measured on BC: documented AL behaviour, a bare Insert() of an existing primary key raises 'The record in table ... already exists', so both asserterror tests pass; the return-value form answers false (it passes on al-runner too). On edge-4ebfe7913 the two asserterror tests fail (no error raised). PR-175",
       "rerun": [
-        "R1116: re-score its 125 candidates (50 DO, measured clean in PR-155; 75 non-DO, not measured) on the build that fixes #8267"
+        "R1116: re-score its 125 candidates (50 on a partner project, measured clean in PR-155; 75 others, not measured) on the build that fixes #8267"
       ],
       "tests": {
         "Codeunit51831.BareInsertTwiceRaises": { "status": "pass" },

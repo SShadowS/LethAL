@@ -937,7 +937,7 @@ const PR56_SLOTS: Readonly<Record<string, string>> = {
   // PR-139 added every NUL width M28736's DO requests hold (3, 7, 9-14, 16, 21, 25, 27, 30, 37, 40), each by name: x3 closed on
   // 7 of them, and the rest share those requests, which a daemon keeps only if every refusal in it is kept. Family
   // `x3-refusals` measured every width CLEAN (/coord/handoff/PR-139/census2/; the width-10 class with an array, a TryFunction,
-  // a nested modal-page and an OnInsert refuser). Direct checks on DO: a daemon kept through 207 refusals gave the same 443
+  // a nested modal-page and an OnInsert refuser). Direct checks on a partner project: a daemon kept through 207 refusals gave the same 443
   // rows as fresh daemons, and its next request with no mutant matched fresh ones too.
   // Spec (with amendment 1): docs/superpowers/specs/2026-11-18-pr139-x3-restarts-precommitment.md.
   NULS: String.raw`(?:\x00{3}|\x00{4,6}|\x00{7}|\x00{9}|\x00{10}|\x00{11}|\x00{12}|\x00{13}|\x00{14}|\x00{16}|\x00{21}|\x00{25}|\x00{27}|\x00{30}|\x00{37}|\x00{40})`,
@@ -972,7 +972,7 @@ const PR56_SLOTS: Readonly<Record<string, string>> = {
   // bound is the longest y2 name (1,336) plus about 50%. A longer name, or any other character, closes. The empty name is
   // PR-56's `xml-name-empty`.
   XMLNAME: "[A-Za-z0-9+/=]{1,2000}",
-  // PR-195 (spec 2026-11-19-pr195-y2-collation-keep-precommitment.md): the two code points DO's codeunit 68986 meets under the
+  // PR-195 (spec 2026-11-19-pr195-y2-collation-keep-precommitment.md): the two code points a partner project's codeunit meets under the
   // four toggle-blank-string mutants of `IsAsciiAlphaNumeric`, each by name (U+516C CJK, U+041A Cyrillic). No code-point pattern.
   COLLCHAR: "(?:516C|041A)",
   // PR-354 (spec 2026-11-22-pr354-saveas-layout-keep.md): the four inner errors c2 and t1 met in a SaveAs of report
@@ -1332,8 +1332,8 @@ const PR56_KEPT: ReadonlyArray<readonly [string, string]> = [
   // placeholder Pdf reads, by name.)
   // PR-159 (spec 2026-11-18-pr159-y1-sibling-keeps-precommitment.md): 12345 joins 123 by name (slot %GETTABLEINT%).
   ["recordref-gettable-integer-123", "RecordRef.GetTable of Integer %GETTABLEINT%"],
-  // PR-191 (spec 2026-11-19-pr191-y2-xml-keeps-precommitment.md, with amendment 1): the five XML texts DO's y2 window closed
-  // its daemon on 30 times (8 mutants in DO's XML wrapper codeunits), each driven by invented cells of family `y2-xml` and
+  // PR-191 (spec 2026-11-19-pr191-y2-xml-keeps-precommitment.md, with amendment 1): the five XML texts a partner project's y2 window closed
+  // its daemon on 30 times (8 mutants in a partner project's XML wrapper codeunits), each driven by invented cells of family `y2-xml` and
   // measured CLEAN by the strict census with three extra readers that see a leftover subscriber binding, a SingleInstance
   // global and XML engine state (`--refusers 7`, /coord/handoff/PR-191/census3/). The refusers: a never-set wrapper global
   // reached through a `var` wrapper parameter, a value copied through a by-value one, a list child never fetched; an
@@ -1358,9 +1358,9 @@ const PR56_KEPT: ReadonlyArray<readonly [string, string]> = [
   // 214.2 s), an unmodelled sort weight, not a state question (BC's answer reported on upstream #8203). Family `y2-collation`
   // (a SingleInstance refuser with a global set, a TextBuilder filled in a loop, depth 3; after an insert or a SingleInstance
   // value) measured CLEAN by the strict census with readers for that global, a SingleInstance value and text ordering
-  // (`--refusers 7`, /coord/handoff/PR-195/census/), AND a direct DO check (P5, /coord/handoff/PR-195/p5/): the 4 mutants'
+  // (`--refusers 7`, /coord/handoff/PR-195/census/), AND a direct partner-project check (P5, /coord/handoff/PR-195/p5/): the 4 mutants'
   // requests, then no mutant, then 3 other mutants of the file, on ONE daemon, every row equal to fresh daemons. Not measured:
-  // the same code points from another operation (a key or record ordering); in DO only codeunit 68986 holds such characters.
+  // the same code points from another operation (a key or record ordering); in that project only one codeunit holds such characters.
   // Pinned by `al-runner-serve-pr195.test.ts`.
   ["collation-no-weight-measured", "ordering of the character U+%COLLCHAR% (no collation weight)"],
   // PR-354 (spec 2026-11-22-pr354-saveas-layout-keep.md, R1184): the SaveAs-with-layout refusal, 89 of c2's 146 refusal
@@ -1574,7 +1574,7 @@ export const V3_SERVE_SAFE_REFUSALS: Readonly<Record<string, RegExp>> = {
   "gettable-unassigned-variant":
     /^NotRun: out-of-scope: RecordRef\.GetTable of an unassigned Variant$/,
   /**
-   * R1009 (coord PR-29): DO's 7 of 10 remaining mutant-phase closes in R-998's window. Measured clean
+   * R1009 (coord PR-29): a partner project's 7 of 10 remaining mutant-phase closes in R-998's window. Measured clean
    * with R-967's kit on edge-5a58a0f16 (`/coord/handoff/R1009-keep/probe/`): refuser 51006 after
    * R-937's standard writes, one-shot text equal to DO's; on one kept daemon 27 readers equal to the
    * control, 20 fresh daemons one answer equal to it, the pid unchanged, no panic text. Shape reduced
@@ -1644,7 +1644,7 @@ export const V3_SERVE_SAFE_REFUSALS: Readonly<Record<string, RegExp>> = {
     String.raw`^NotRun: out-of-scope: a test before this one in the codeunit did not pass \(${SAFE_TAIL}.*\) and left a manual event subscription bound that it would have unbound later: the bindings this test starts with are not BC's; this failure is not trusted: The binding of codeunit \d+ was unsuccessful\. The codeunit has already been bound\.$`,
   ),
   /**
-   * PR-18 lever 1: DO's two biggest restart causes in R-984's window t3 (24 and 9 of 46 restarts, each a
+   * PR-18 lever 1: a partner project's two biggest restart causes in R-984's window t3 (24 and 9 of 46 restarts, each a
    * ~29 s compile plus a whole-suite warm-up). Measured clean with R-967's kit on edge-847b1fa5a and
    * edge-5a58a0f16 (`/coord/handoff/PR-18/probe/README.md`, invented AL), isolation "test" and "codeunit":
    * on one kept daemon 72 reader answers after refusals equal to the control, 20 fresh daemons equal it,
@@ -1662,7 +1662,7 @@ export const V3_SERVE_SAFE_REFUSALS: Readonly<Record<string, RegExp>> = {
   "format-region-std4":
     /^NotRun: out-of-scope: Format of a value \(standard format 4\) while CurrReport\.FormatRegion is 'en-GB' is not pinned \(docs\/probes-needed\.md\)$/,
   /**
-   * PR-18 follow-up (R1043): DO's dominant restart cause in R-984's window t4 (63 of 87 daemons, ~88 s each). The caption of a
+   * PR-18 follow-up (R1043): a partner project's dominant restart cause in R-984's window t4 (63 of 87 daemons, ~88 s each). The caption of a
    * TestPage on a page with DataCaptionExpression and no source table; al-runner refuses BEFORE the expression runs. Measured
    * clean with R-967's kit on edge-847b1fa5a and edge-5a58a0f16, isolation "test" and "codeunit"
    * (`/coord/handoff/PR-18/probe-caption/README.md`, invented AL): 72 kept-daemon reader answers and 40 fresh ones equal to the

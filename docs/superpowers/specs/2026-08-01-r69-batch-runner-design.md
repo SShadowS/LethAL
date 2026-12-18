@@ -21,7 +21,7 @@ that page action. LethAL Control 1.0.0.11 is published on Cronus281 and Cronus28
 R58 made the fenced session (`GuiAllowed=No`, `ClientType=ODataV4`) the default for the baseline as
 well as for the mutants. A test that opens a `TestPage` cannot run there: BC refuses to create a
 test service, in 87 ms. Those tests drop out of the green set, and every mutant they alone covered
-becomes unscored. Sized on a real project: 9 of Continia Document Output's 104 test files declare a
+becomes unscored. Sized on a real project: 9 of a partner project's 104 test files declare a
 `TestPage`.
 
 Phase 3 (shipped, commit `076b726`) NAMES that refusal so the reader is not sent to debug correct

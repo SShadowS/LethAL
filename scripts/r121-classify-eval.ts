@@ -4,7 +4,7 @@
  *
  * R121 is "blocked on a corpus, not on code". The corpus now exists: R85's rung 2
  * (`docs/campaign/2026-08-08-r85-swap-population/`) deployed the whole `swap-call-arguments`
- * population on Continia Document Output and produced **73 kills, every one carrying its
+ * population on a partner project and produced **73 kills, every one carrying its
  * `killingTestFailure`** (R86), each classified BY HAND in `rung2.result.md` before any rule was
  * written. That hand classification is the ground truth this script scores rules against — it was
  * performed for the campaign's own false-kill obligation, not for this evaluation, so it is not a
@@ -58,7 +58,7 @@ function messageOf(m: Mutant): string {
 
 /**
  * The top callstack frame, parsed. AL frames read
- * `Name(CodeUnit 6175287).ProcedureName line 6 - App Name by Publisher version X`.
+ * `Name(CodeUnit <id>).ProcedureName line 6 - App Name by Publisher version X`.
  *
  * NOTE the line number is PROCEDURE-RELATIVE. That is the finding in the "half 1" section below:
  * the mutant's own `line` is a FILE line, so the two cannot be compared without the procedure's

@@ -259,7 +259,7 @@ export function judgeOrderProbe(
 ): { readonly outcome: "pass" | "held" | "gate-fail"; readonly lines: string[] } {
   const bad: string[] = [];
   const held: string[] = [];
-  /** PR-233: one of the 4 row-insert tests in the CDO set; returns true when it judged the row (else: judge as before). */
+  /** PR-233: one of the 4 row-insert tests in a partner project's set; returns true when it judged the row (else: judge as before). */
   const partnerRow = (
     at: string,
     t: string,

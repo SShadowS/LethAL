@@ -79,7 +79,7 @@ Only mutants whose walk meets a timeout pay (F7: whatever their final verdict). 
   after the cut's daemon restart), not inside one call;
 - a later kill in such a codeunit no longer re-hangs inside an R653 pair (F1's alone confirm sends no pair).
 
-**DO, from R-984's latest window (dos3.sqlite run 8):** 6 mutants met a timeout (all `timeout-killed`; no `error` there came
+**A partner project, from R-984's latest window (dos3.sqlite run 8):** 6 mutants met a timeout (all `timeout-killed`; no `error` there came
 from a timeout), out of 4,846 scored, all at run position 1. Their remaining covering tests: 70 (9, 22, 10, 10, 10, 9), with
 1.9 s of baseline time in all. Bounds per window:
 - lower: 70 extra test runs, most as alone requests (request plus daemon start each), plus 1.9 s of test time;
@@ -132,7 +132,7 @@ and the cost question goes back to the orchestrator before merge.
   - a held timeout whose reproduction fails -> end-of-walk `error` with the held note, and no noted later timeout is scored;
   - the property: the same mutant gives the same class for its covering tests in every order and, on the grouped path, every
     packing (chunk size).
-- **DO cost measurement** after the build: the six run-8 sites' files re-run on v3 with `triage-baseline.ts --only`, before
+- **Partner-project cost measurement** after the build: the six run-8 sites' files re-run on v3 with `triage-baseline.ts --only`, before
   and after, timing each timeout-meeting mutant's walk.
 
 ## Not in scope (stated, not fixed)

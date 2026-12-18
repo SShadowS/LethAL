@@ -6,7 +6,7 @@ Coord PR-304 (lethal-code, 2026-11-21). Design only: no code, no live run.
 - **bcdev:** the harness runs each mutant's tests inside an ODataV4 call to the control app (`LC Run Method` / `LC Run
   Many`), so `GuiAllowed` is false.
 - **DO's CI** (and the BcContainerHelper / AL-Go default): tests run in a CLIENT session, where `GuiAllowed` is true.
-  - On DO, 60 of 422 tests change outcome by session kind.
+  - On a partner project, 60 of 422 tests change outcome by session kind.
   - 39 of those fail headless ("UI handlers were not executed") and therefore leave bcdev's green set.
 
 ## (a) How BcContainerHelper / AL-Go run tests

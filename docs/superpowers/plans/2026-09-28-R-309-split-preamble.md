@@ -119,7 +119,7 @@ So per-arm placement is valid AL. It was not built into the prototype and not pr
 
 ### Census
 
-`preamble-census.ts`: 0 `preproc_split_procedure_preamble` nodes in DC/Cloud (1135 files), System Application (1718), BusinessFoundation (104), and BaseApp in two halves (9620 files, parse-only). Every `fixtures/*` project has no `#if`, `#elif`, `#else` or `#endif` line at all (`grep -rlE '^\s*#(if|else|elif|endif)' --include=*.al fixtures` is empty). Fixture identity keys and emitted targets for `sandbox-app`, `sandbox-data`, `sandbox-hang`, `sandbox-harden` and `sandbox-coverage-probe`: HEAD and the prototype are identical (`diff` empty for both).
+`preamble-census.ts`: 0 `preproc_split_procedure_preamble` nodes in a partner project (1135 files), System Application (1718), BusinessFoundation (104), and BaseApp in two halves (9620 files, parse-only). Every `fixtures/*` project has no `#if`, `#elif`, `#else` or `#endif` line at all (`grep -rlE '^\s*#(if|else|elif|endif)' --include=*.al fixtures` is empty). Fixture identity keys and emitted targets for `sandbox-app`, `sandbox-data`, `sandbox-hang`, `sandbox-harden` and `sandbox-coverage-probe`: HEAD and the prototype are identical (`diff` empty for both).
 
 ### Decision: the named refusal, not per-arm placement
 

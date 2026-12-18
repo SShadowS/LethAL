@@ -465,8 +465,8 @@ export function stopIsRetrySafe(s: StopState | undefined): boolean {
  * branch on rather than a comparison against `"fenced"` by name.
  *
  * `"fenced"` exists because the mutants ALWAYS run fenced, so `"procedure"` measures the green set
- * on a different session type than the one that produces verdicts (R55: 12 of 56 Continia Document
- * Output tests fail on the hub and pass on the fence, taking their coverage with them).
+ * on a different session type than the one that produces verdicts (R55: 12 of 56 tests of a partner
+ * project fail on the hub and pass on the fence, taking their coverage with them).
  */
 export type CoverageMode =
   | "none"

@@ -199,7 +199,7 @@ export interface BcDevConfig {
    * Coverage the backend claims. **Default `"fenced"` (R58 rollout, spec step 5):** per-procedure
    * coverage collected on the SAME fenced session the mutants run on, via
    * `RunMutantWithCoverage` — so the green set and the verdicts come from ONE session type, and
-   * the dual-runner asymmetry (R55: 12 of 56 Continia Document Output tests fail on the hub and
+   * the dual-runner asymmetry (R55: 12 of 56 tests of a partner project fail on the hub and
    * pass on the fence, each taking its coverage out of the green set with it, for a measured 14
    * mutants wrongly reported `no-coverage`) no longer exists on the default path. It is also the
    * only mode that can name LOCAL procedures (the line map resolves by position; the hub's

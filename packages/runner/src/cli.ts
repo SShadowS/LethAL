@@ -644,7 +644,7 @@ export interface RunCliConfig {
    * Distinct from `only` in kind, not just in target. `--only` selects mutants and cannot change a
    * verdict. This selects tests and CAN: exclude the test that would have killed a mutant and that
    * mutant is reported `survived`. It exists because the baseline dominates a real run — 744.8s of
-   * 953.8s on Continia Document Output, all 1,246 tests, for a run scoped to one codeunit — and it
+   * 953.8s on a partner project, all 1,246 tests, for a run scoped to one codeunit — and it
    * is recorded as a report caveat (`tests-narrowed`) so the trade is never invisible.
    */
   readonly testsOnly?: readonly string[];
@@ -4751,7 +4751,7 @@ function sitesOf(files: readonly InstrumentedFile[]) {
 
 /**
  * R92: the DEPLOYED mutant count per file — what actually ships after §3.2 dedup drops a Tier-1
- * mutant wherever a Tier-2 operator claims the same site. Measured on Document Output: 176 sites
+ * mutant wherever a Tier-2 operator claims the same site. Measured on a partner project: 176 sites
  * -> 148 deployed (-16%), 991 -> 973, 476 -> 473. The gap is not a constant; it depends on the
  * operator mix of the specific file, so it cannot be estimated from the site count.
  *

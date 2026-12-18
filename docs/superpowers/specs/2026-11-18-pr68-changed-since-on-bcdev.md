@@ -18,7 +18,7 @@ This task measures the bcdev half on `bc4` (BC 29 W1), where Continia Document O
   - **The check:** the head tree is byte-identical to `do-app` (`diff -r`), so the run publishes exactly the installed DO.
   - **The tool:** `/coord/handoff/PR-68/port.ts`. Nothing from DO is committed.
 - **Sizes** (dry run, all operators):
-  - changed: 80 mutants in 4 files (the change to `CDOSubscribers.Codeunit.al` is a pure deletion, so it adds no line);
+  - changed: 80 mutants in 4 files (the change to a partner codeunit file is a pure deletion, so it adds no line);
   - full (`--only` the 5 files): 1,324 mutants.
 
 ## The runs (bc4, bcdev, one lease per run, from the task worktree, `--stop-hung-sessions`)

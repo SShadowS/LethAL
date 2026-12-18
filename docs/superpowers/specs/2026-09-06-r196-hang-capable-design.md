@@ -13,7 +13,7 @@ inline. Closes [[R196]] for the shapes it can see, and says plainly which it can
 ## 1. What breaks, and what it costs
 
 Four operators can turn a terminating loop into a non-terminating one by mutating a variable the
-loop's condition reads. Measured on the Document Output Templates slice (741 mutants, 2026-09-03):
+loop's condition reads. Measured on a partner project's slice (741 mutants, 2026-09-03):
 **eight mutants never terminate**. Without `--stop-hung-sessions` each cost a 180 s budget, an
 `in-flight-unknown` quarantine, a `force-reset-lease`, a redeploy and a resume: **about 40 of the
 run's 148 minutes**.

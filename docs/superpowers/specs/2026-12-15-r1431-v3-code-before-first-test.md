@@ -36,7 +36,7 @@ Measured (`/coord/handoff/PR-882/onrun/run-1`, `/coord/handoff/PR-886/run-2`, ed
 - **Only al-runner v3 has start lines.** The BC backends run one method per `RunTests`, with coverage on around it (read in the code, not run).
 
 Over-running is the price. The lines of the first test's own body also go to the other tests, because al-runner does not say which
-lines came before the test. On DO: 8,580 mutants get more tests, about 21 to 30 minutes on 6 lanes (`/coord/handoff/PR-886/NEXT.md`).
+lines came before the test. On a partner project: 8,580 mutants get more tests, about 21 to 30 minutes on 6 lanes (`/coord/handoff/PR-886/NEXT.md`).
 
 ## Left out: a verdict for a mutant that only a first test that is not green hit
 

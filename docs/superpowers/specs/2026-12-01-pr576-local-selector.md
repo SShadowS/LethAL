@@ -10,7 +10,7 @@ end); no false-kill path found.
   is `SingleInstance` (`packages/schemata/src/selector.ts`). al-runner refuses `ClearAll` on an owner whose global
   codeunit store is shared with another holder when the store holds a global kind the corpus has not pinned, and a
   SingleInstance codeunit is one (upstream #9657, open). An instrumented store always holds one: our selector. So tests
-  that pass uninstrumented are refused under LethAL. DO (c7, PR-546): 6 tests refused at baseline, 3 kills became errors.
+  that pass uninstrumented are refused under LethAL. A partner project (c7, PR-546): 6 tests refused at baseline, 3 kills became errors.
 - **Re-measured on edge-a71594324 (`current`, gated 2026-12-01)** with PR-508's invented probe
   (`/coord/handoff/PR-576/probe/result-edge-a71594324.txt`):
   - the store holding a SingleInstance codeunit GLOBAL: all 3 tests refused ("ClearAll of a global codeunit variable

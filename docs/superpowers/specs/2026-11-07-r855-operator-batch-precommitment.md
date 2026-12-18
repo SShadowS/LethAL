@@ -36,8 +36,8 @@ The two new hang shapes were scanned as part of this dump: the refused sites are
 
 `exit0` true on both the control and the instrumented build, at ed725872 (`/coord/handoff/R-855/real-compile.out`, `compile-DC-stub/`):
 
-- DO/Cloud: 45,090 specs, 0 errors.
-- DC/Cloud: 122,287 specs, 0 errors, on a scratch copy with 28 missing JS resource files stubbed. Without them `alc` stops at AL0327 in both builds.
+- Partner project 1: 45,090 specs, 0 errors.
+- Partner project 2: 122,287 specs, 0 errors, on a scratch copy with 28 missing JS resource files stubbed. Without them `alc` stops at AL0327 in both builds.
 - A typed probe, 117 specs, 0 errors: Byte, BigInteger, Decimal, Option, Enum, unary minus, array index, case selector.
 
 These are repeated on the final head before submit.
@@ -77,7 +77,7 @@ This addendum was written after lethal-code's full v3 gate at 88f67370 stopped o
 
 - **Leg K.** 3 / 14 / 5 over 22, with 5 no-coverage, all in `SandboxPricing.Codeunit.al`. The fifth is the row already predicted above. Its count of 4 was a stale pin, and it compared 0 differences with `bcdev.baseline.json`.
 - **S1E and N1S `entriesSent`:** 44 to 48, and 200 to 266. Cost figures, read from that run, not derived.
-- **Legs D1 and D1c, the CDO slice.** This file left them out, which was a gap: DO's `CDORecipientMgt.Codeunit.al` gains 2 rows, both in `MoveRecipientFromHeaderToTable` at line 60, `delete-logical-right` and `delete-logical-left`. v3 reads D1 53 / 12 / 0 over 65, and D1c 53 / 8 / 4 over 65, so it read both as killed. Those legs compare per mutant with a BC report (`docs/measurements/r594/`), which has no such rows.
+- **Legs D1 and D1c, a partner project's slice.** This file left them out, which was a gap: one of its codeunits gains 2 rows, both in one procedure at line 60, `delete-logical-right` and `delete-logical-left`. v3 reads D1 53 / 12 / 0 over 65, and D1c 53 / 8 / 4 over 65, so it read both as killed. Those legs compare per mutant with a BC report (`docs/measurements/r594/`), which has no such rows.
 
 **BC decides, not v3.** Before those figures move, both legs of `scripts/r594/run-leg.sh` run on bc3 at this branch, and their reports replace `bc3-A.report.json` and `bc3-B.report.json`, redacted. Pre-committed outcome: leg A 53 / 12 / 0 over 65, leg B 53 / 8 / 4 over 65, the 63 existing rows equal to the current reports on verdict and killing test, and both new rows `killed`. If BC reads a new row otherwise, that is a v3 difference and is filed upstream, and leg D's figures take BC's reading.
 

@@ -1905,8 +1905,8 @@ async function legO1(scratch: string, version: string): Promise<void> {
     },
   ];
   if (CDO !== undefined) {
-    // The CDO set is real only if al-runner loads the CDO's 17 apps, which it does for the
-    // dependencies the tests app declares: a scratch copy declares the CDO Test app's (read at run time).
+    // The partner set is real only if al-runner loads the partner project's 17 apps, which it does for the
+    // dependencies the tests app declares: a scratch copy declares the partner test app's (read at run time).
     const dep = join(scratch, "cdo-src", "sandbox-order");
     const tests = join(scratch, "cdo-src", "sandbox-order-tests");
     await cp(fixture("sandbox-order"), dep, { recursive: true });

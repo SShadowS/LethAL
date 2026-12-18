@@ -272,7 +272,7 @@ fallback, so its "unreached codeunit" half goes red). Report each red and the re
   procedure or an enum implementation (no entry procedures). That also means the snapshot cannot
   see this change; tests 6, 7 and 13 are the pins that can.
 - R-424's split-member tests and R-420's handler tests stay green as they are.
-- CDO (5f2a71d): a measurement script digests all 1,287 tests at master and at the branch and
+- A partner project (5f2a71d): a measurement script digests all 1,287 tests at master and at the branch and
   diffs them. Expected: 0 moved (the r2 probe below: every argument site a or d, every entry
   hand-out a or d, and the closure folds the tables already). Any move is explained by name before
   the build is called done.

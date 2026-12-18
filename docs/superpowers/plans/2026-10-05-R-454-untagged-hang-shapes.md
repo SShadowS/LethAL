@@ -30,7 +30,7 @@ offline. Scratch: `/tmp/claude-1000/-work-lethal-wt-lane-bugs/42bbe1d1-6c93-426d
 ## 1. Measurement (sites the current operators EMIT, untagged and not refused)
 
 Corpora: BaseApp = `/work/src/BC.History/BaseApp` Source + Test (9,707 files, one semantic context).
-CDO = `/work/src/do-lethal` Cloud + Test (658 files). Fixtures = every `fixtures/*` and `examples/*`
+A partner project = its Cloud + Test (658 files). Fixtures = every `fixtures/*` and `examples/*`
 project with an `app.json` (21). Preprocessor arms not evaluated (every arm read as active), so the
 counts are an upper bound.
 
@@ -93,7 +93,7 @@ hang when the data reaches the write as the only exit, which is their normal pat
 ### Out of scope, found on the way (to file as a new roadmap item)
 
 Writes to a target `resolveVarRef` cannot resolve, where the loop condition reads the same name:
-BaseApp 38 sites / 50 mutants, CDO 2 / 2. Mostly implicit-`Rec` fields (13 table
+BaseApp 38 sites / 50 mutants, a partner project 2 / 2. Mostly implicit-`Rec` fields (13 table
 `OnInsert`/`InitInsert` number-series loops, which hang on a number collision), plus report globals
 and xmlport procedure locals (a probe confirms an xmlport local does not resolve; R127 says xmlports
 deploy nothing, so those may be moot). `with` writes are the same unresolved case. R196 declines
@@ -192,7 +192,7 @@ does not advance, and the original never ran those.
 **Proposed ruling text** (for the R454 closing note and `swap-additive.ts`'s doc comment):
 
 > R454 point 4, closed 2026-10-05 by ruling: `swap-additive` keeps loop-condition bounds. Corpus
-> evidence, not a general rule: the 7 such sites on BaseApp (6 Source, 1 Test; 0 on CDO, 0 on
+> evidence, not a general rule: the 7 such sites on BaseApp (6 Source, 1 Test; 0 on a partner project, 0 on
 > fixtures) were each read and none can loop forever: `RecordMatchMgt`
 > `GetLongestCommonSubstring` x2 (inner loop, `j += 1`), `UserTask` `CreateRecurrence`
 > (`Counter := Counter + 1`) and the Test site (`SCMItemAttributes`, `I += 1`) advance their counter
@@ -232,7 +232,7 @@ shape), or, simpler and blunter, refuse equality bounds only (1 site). Neither i
   with generated-text hashes, and hang-refused identical). r1's `lethal run --dry-run` listings were
   also identical. No fixture loses a mutant, so no frozen gate figure moves (itest:hang included) and
   no pre-commitment is needed. Re-run `run-diff.sh` (fixtures part) on the real change before submit.
-- **Identity:** on real projects sites disappear (BaseApp 47 mutants, CDO 1), so a later same-tuple
+- **Identity:** on real projects sites disappear (BaseApp 47 mutants, a partner project 1), so a later same-tuple
   twin can take a refused mutant's ordinal and key. Bump `IDENTITY_SCHEME` to **S (assigned by the
   orchestrator)** (master is 11, R-254 holds 12) with a doc-comment entry in `project.ts`. Operator
   versions stay 1.0.0, as R196 and R239 left them.

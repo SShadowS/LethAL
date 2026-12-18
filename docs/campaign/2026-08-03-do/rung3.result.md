@@ -51,7 +51,7 @@ produced from a mutation report.
 
 Its first verification run came back `baseline-red` with all 22 new tests reporting
 `RunMutant returned 0 test lines, expected exactly 1`. It correctly diagnosed this as **not** a test
-bug: `continia test run <env> 68964` returned HTTP 500 while 68929 ran fine, because **codeunit 68964
+bug: a test run of the new test codeunit returned HTTP 500 while the existing one ran fine, because **the new codeunit
 did not exist on the server**. The test app publishes under a fixed version (`28.4.0.0`), and a
 same-version publish does not replace the installed app. `lethal` parsed the new source and knew 78
 test names while the server still ran the old build.
@@ -120,7 +120,7 @@ result.** The setup was exact — source carrying 82 tests in the area, the serv
 found 80 baseline tests and `staleTestApp` was **absent** from the report.
 
 So R31's detector was not exercised, and no hole in it is demonstrated. The likely explanation is
-that the agent hit the problem through `continia test run <env> 68964` directly — its own words —
+that the agent hit the problem through a direct test run of the new test codeunit — its own words —
 which is not LethAL's publish path; LethAL publishes with `--sync-mode ForceSync`, which replaced a
 same-version app here without complaint. **The agent's diagnosis stands for the path it used and does
 not generalise to a LethAL defect.** Not filed as a roadmap row on the strength of one unreproduced

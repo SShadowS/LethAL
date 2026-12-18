@@ -1,8 +1,8 @@
 /**
  * R121 — a SCREEN over kills, and deliberately not a classifier.
  *
- * WHAT THE CORPUS SAYS. R85's rung 2 deployed the whole `swap-call-arguments` population on Continia
- * Document Output and produced 73 kills, each carrying its `killingTestFailure` and each classified
+ * WHAT THE CORPUS SAYS. R85's rung 2 deployed the whole `swap-call-arguments` population on a partner
+ * project and produced 73 kills, each carrying its `killingTestFailure` and each classified
  * BY HAND before any rule was written (`docs/campaign/2026-08-08-r85-swap-population/`).
  * `scripts/r121-classify-eval.ts` scores rules against it. Measured 2026-08-08:
  *

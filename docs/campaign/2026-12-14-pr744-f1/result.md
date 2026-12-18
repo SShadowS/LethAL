@@ -4,8 +4,8 @@ Run 2026-12-14, 03:02:04Z to 03:33:29Z. Pre-commitment: [precommit.md](precommit
 `/coord/handoff/PR-744/` (`f1/report.json`, `f1/expect.out`, `f1/trace.out`, `l1888-prediction.md`). PRIVATE DO data: counts and names
 only here.
 
-**Answer: on f1, al-runner's verdicts can be trusted under R1282's rule.** This says something about f1 (`CDOEMailTemplateManagement`,
-1,703 mutants) and that rule. It says nothing about the rest of Document Output.
+**Answer: on f1, al-runner's verdicts can be trusted under R1282's rule.** This says something about f1 (a partner codeunit,
+1,703 mutants) and that rule. It says nothing about the rest of the partner project.
 
 The run: LethAL c20411011, al-runner edge-c45721d7d, demo data on. It was complete, with no stop and no resume. Each of the 1,703 site
 keys appears once, and all are joined with BC. No suspend, no heat stop (100 C at most).

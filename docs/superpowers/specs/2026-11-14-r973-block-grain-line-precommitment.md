@@ -21,9 +21,9 @@ bcdev itests do, instead of `odataBaseUrl`'s port 7048.
   `reachLine` of another mutant on the block's first statement; the other 11 have no mutant on that statement (checked by hand on two).
   Re-pinned: the five `fixture-emission` manifest hashes, the `sandbox-data` manifest hash (`discovered-paths`, `per-file-refusal`),
   and 26 `reachLine` lines in the `orchestrator`/`resume` characterization snapshots.
-- **DO** (`/coord/handoff/R-973/do-blast.out.txt`, the R-965 method on `/coord/handoff/R-942/dod.sqlite`): of the 46 block-grain survivors
+- **A partner project** (`/coord/handoff/R-973/do-blast.out.txt`, the R-965 method on `/coord/handoff/R-942/dod.sqlite`): of the 46 block-grain survivors
   R975 left on the object fallback, **43** are now decided: **37 → no-coverage**, 6 stay survived with attribution `line`; 3 still have no
-  reach line. All 204 DO survivors: 146 would be no-coverage, 55 line, 3 object.
+  reach line. All 204 survivors of that project: 146 would be no-coverage, 55 line, 3 object.
 
 ## Predictions
 

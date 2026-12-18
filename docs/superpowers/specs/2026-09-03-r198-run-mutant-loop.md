@@ -19,7 +19,7 @@ measurements are cited by experiment number and the numbers quoted are the commi
 
 ## 1. The cost this removes, measured
 
-Run 2 of the Document Output Templates slice (2026-09-03, hosted sandbox, 741 mutants): the 245
+Run 2 of a partner project's slice (2026-09-03, hosted sandbox, 741 mutants): the 245
 survivors cost 73 of 148 minutes, 10,134 test calls at 0.43 s each; the same tests run in ~0.11 s
 on a container, so ~0.3 s of every call is the HTTPS round trip and the fence. A survivor runs
 every covering test (median 14, p90 112, max 214). The probe's LOOP shape runs a method in ~55 ms

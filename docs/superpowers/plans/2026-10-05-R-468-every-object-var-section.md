@@ -66,10 +66,10 @@ Task: `/coord/tasks/R-468/task.md`. Measurement: r1 `/coord/handoff/R-468/measur
     - reportextension objects (not indexed at all).
   - A self-check project with planted clashes is flagged exactly.
 - **The same gap exists on master for FIRST-section globals:** 39 BaseApp uses, 11 name+file pairs
-  in 6 files; CDO 0. It is now recorded on R464 (the orchestrator ruled: no new item, and no fix
+  in 6 files; a partner project 0. It is now recorded on R464 (the orchestrator ruled: no new item, and no fix
   here). This fix adds no such use.
 - **Locals made global: none.**
-  - 690 objects have more than one direct `var_section` (BaseApp 686, CDO 4, fixtures 0): 704 extra
+  - 690 objects have more than one direct `var_section` (BaseApp 686, a partner project 4, fixtures 0): 704 extra
     sections, 621 `protected var` and 83 `var`.
   - Every one is a real object-level section (r1).
 - **Site diff** (BaseApp / CDO; fixtures identical, 25 jobs):

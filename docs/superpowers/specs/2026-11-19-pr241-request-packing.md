@@ -55,7 +55,7 @@ after the orchestrator's ruling. Scripts and outputs: `/coord/handoff/PR-241/` (
     are memory-heavy, so a request fills the budget at ~20 entries. The 16-unmeasured cap bit once in 5,052 requests.
   - Re-simulated with the budget enforced (the cap packing goes through): 64 entries: 5,052 -> 4,899 prefetch requests,
     **~94 s wall saved** (not ~1,770 s); 128: ~101 s; 256: ~105 s.
-- **So lever 2 as packing is about 0.4% of the mutant phase on DO**, and amendment 3's small 73 -> 59 on the slice had the
+- **So lever 2 as packing is about 0.4% of the mutant phase on a partner project**, and amendment 3's small 73 -> 59 on the slice had the
   same cause. The knob stays as merged (off by default, verdict-neutral); no speed A/B of packing is worth running on DO.
 - **Where the fixed cost could still be cut** (for the orchestrator; not measured here): R987's per-request budget
   (requests would grow only if the 4 GiB per-request budget grew, against the container's 32 GiB and 3 lanes), or the

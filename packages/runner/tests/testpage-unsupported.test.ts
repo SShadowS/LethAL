@@ -23,7 +23,7 @@ import { legacyBuildReport } from "./helpers/legacy-report";
  *     supported. at Microsoft.Dynamics.Nav.Runtime.NavSession.CreateNavTestService()
  *
  * Before this, such a test was reported only as "did not pass at baseline". On a real suite that
- * is N unexplained baseline failures — 9 of Continia Document Output's 104 test files declare a
+ * is N unexplained baseline failures — 9 of a partner project's 104 test files declare a
  * TestPage — and the reader is sent to debug tests that are perfectly correct.
  *
  * The distinction from R35 is the whole point and is asserted below: R35's refusal has a

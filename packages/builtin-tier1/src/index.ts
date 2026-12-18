@@ -59,7 +59,7 @@ export const tier1Operators: readonly MutationOperator[] = [
   removeAssignment,
   removeNot,
   // R159: `+` <-> `-` where BOTH operands are provably numeric. The type guard is the operator:
-  // 1,006 of 1,121 arithmetic tokens on `do-rel2/Cloud` are `+`, and most of those are string
+  // 1,006 of 1,121 arithmetic tokens on a partner project (its release worktree) are `+`, and most of those are string
   // concatenation, which does not compile as a subtraction. The multiplicative half is deliberately
   // a separate future operator — division by zero is a false kill needing its own screen.
   swapAdditive,

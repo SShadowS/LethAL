@@ -543,7 +543,7 @@ export function canCarryMutationSelectorVar(root: ALSyntaxNode): boolean {
  * (R40): a probe declaring the exact var inside a `page` (with layout, actions and a trigger) and
  * a `report` (with dataset, requestpage and a trigger) compiles clean — `alc 17.0.29`, exit 0.
  * The real constraint was never the KIND, it was WHERE the var is anchored, exactly as R38 turned
- * out to be for codeunits. On Continia Document Output the old refusal cost 41% of the app's
+ * out to be for codeunits. On a partner project the old refusal cost 41% of the app's
  * mutation sites; pages and reports are 6,492 of those 8,259.
  *
  * `pageextension`/`tableextension` were added by R30 after the coverage-attribution question this
@@ -636,7 +636,7 @@ export function describeObjectKinds(root: ALSyntaxNode): string {
  * `{ var MutationSelector … Permissions = …` and `alc` reads `Permissions` as a variable name,
  * never recovering. This had gone unnoticed because every fixture codeunit declares no
  * properties: `members[0]` was a `procedure` and the emission was legal by accident. Measured on
- * the real Continia Document Output app — 19 of 162 instrumented files, 246 errors, whole-app
+ * a real partner app — 19 of 162 instrumented files, 246 errors, whole-app
  * compile fails, so not one mutant could run. Note tree-sitter RECOVERS from the bad ordering
  * without an ERROR node, so re-parsing the emission does not catch it; only `alc` does.
  *

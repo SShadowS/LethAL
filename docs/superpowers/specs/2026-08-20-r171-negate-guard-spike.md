@@ -20,7 +20,7 @@ condition, does any operator claim a site at it or inside it. That census produc
 R159 spike ran `swap-additive`: registering moves every frozen gate figure, and a spike has to be
 answerable before that cost is paid.
 
-**Measured on `do-rel2/Cloud`** (554 files, 4,389 `if` guards in procedure/trigger bodies):
+**Measured on a partner project** (554 files, 4,389 `if` guards in procedure/trigger bodies):
 
 | condition kind | claimed | marginal |
 | --- | ---: | ---: |

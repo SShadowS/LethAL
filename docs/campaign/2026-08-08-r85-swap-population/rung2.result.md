@@ -1,6 +1,6 @@
 # Rung 2 — result
 
-**The rate exists now.** Continia Document Output's own suite kills **40.9%** of argument swaps in
+**The rate exists now.** A partner project's own suite kills **40.9%** of argument swaps in
 its first-party code (63 of 154 scored, Wilson 95% **33.5% – 48.8%**), falling to **37.0%** once the
 false kills are removed. The pre-committed bar puts the boundary at 40%, and **the interval straddles
 it** — so the bar does not resolve, and saying which side it lands on would be reading a point
@@ -134,8 +134,8 @@ report:
   reported here.
 - **66% of the population had no covering test** (346 of 523). Better than rung 1's 80%, and now a
   measured property of the whole population rather than a consequence of a scope rule.
-- **2 mutants recorded `error`** (M0119, M0120): covered only by `CDO Email Editor Page
-  Tests.EMailLogViewMode_PageOpensWithoutError`, which did not pass at baseline. Score-excluded, not
+- **2 mutants recorded `error`** (M0119, M0120): covered only by a partner page
+  test, which did not pass at baseline. Score-excluded, not
   silently counted.
 - **`tests-testpage-unsupported`**: some baseline tests open a TestPage, which the fenced session
   refuses (R69, closed as named-not-recovered). Their mutants land as `no-coverage`.

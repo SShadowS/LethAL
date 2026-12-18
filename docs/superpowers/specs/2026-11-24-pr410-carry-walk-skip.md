@@ -195,7 +195,7 @@ f8185a042. The orchestrator asked which predictions depend on the old build (c4 
 
   Both are re-stated for edge-e5176a9fd unchanged: 0 skips. A skip line in either gate is still a BLOCK. It would mean
   the new build flags a first test there, and it needs a new pre-commitment of the move, not a pass.
-- **The c4-based figures stay on c4's build, by design.** The premise numbers (129 of 129) and the DO check's
+- **The c4-based figures stay on c4's build, by design.** The premise numbers (129 of 129) and the partner-project check's
   comparison with c4 are about main-bf3a3e863.
   - The DO check pins that build by path and sha256 (`/coord/handoff/PR-410/v.*.json`, `arm.sh`: b3e1d2550b56…,
     "al-runner 3.0.0-alpha.15+main.20261122 (bf3a3e863)", checked before and after each arm). It is still gated (its

@@ -105,7 +105,7 @@ describe("normalizeAlName", () => {
  * declaration was answered with the FIRST one's locals and parameters.
  *
  * Measured as the single largest cause of unresolved sites in R196's corpus sampling, 15 of 30 on
- * `do-rel2/Cloud` and 16 of 30 on `do-lethal-53470/Cloud`.
+ * a partner project (its release worktree) and 16 of 30 on the same project (another worktree).
  *
  * The fixture gives both overloads a local of the SAME NAME and a DIFFERENT TYPE on purpose. A test
  * that only asserted "resolves to something" would pass on the wrong declaration, which is exactly

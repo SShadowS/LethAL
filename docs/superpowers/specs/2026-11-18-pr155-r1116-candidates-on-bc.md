@@ -5,7 +5,7 @@ bc4, under its bc4 lease"). DO stays under `/coord`.
 
 ## What and why
 R1116 (al-runner #8267): v3 raises no error on a bare `Insert()` of an existing key, so a mutant that lets a duplicate through can
-score SURVIVED on v3 where BC kills it. PR-135 counted 50 DO survivors that sit on an existence check
+score SURVIVED on v3 where BC kills it. PR-135 counted 50 partner-project survivors that sit on an existence check
 (`Get`/`IsEmpty`/`Find*`) with a bare `Insert` after them in their procedure. This measures how many of those 50 BC kills.
 
 ## The scope

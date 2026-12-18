@@ -49,7 +49,7 @@ const CEDED_INNER_KINDS: ReadonlySet<string> = new Set([
  * Rec.IsEmpty() then`, `if not Codeunit.Run(...) then`, `if not IsHandled then`, was reached by
  * nothing at all.
  *
- * **Measured on `do-rel2/Cloud`** (554 files) before this was written, by operand kind:
+ * **Measured on a partner project (its release worktree)** (554 files) before this was written, by operand kind:
  * `call_expression` 627, `identifier` 251, `member_expression` 172, `parenthesized_expression` 43,
  * `quoted_identifier` 1. Unary MINUS is a separate 30 and is not this operator's business. So 1,051
  * claimable sites after ceding the parenthesised ones, none of them claimed by anything today.

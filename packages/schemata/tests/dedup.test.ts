@@ -128,8 +128,8 @@ describe("dedupeSpecs", () => {
     //
     // The collision is concrete rather than hypothetical. The one Tier-3 candidate that fits the
     // existing emit path — `IsolationLevelSwap` deleting `LockTable()` — emits a byte-identical
-    // identity to the `void-method-call` mutant already shipped at 25 sites of Continia Document
-    // Output, so registering it as tier 3 would abort those sessions HERE, loudly, which is the
+    // identity to the `void-method-call` mutant already shipped at 25 sites of a partner
+    // project, so registering it as tier 3 would abort those sessions HERE, loudly, which is the
     // designed behaviour. This test is that decision as an executable assertion (R70's rule: a
     // premise written only in prose stops being true without anyone noticing).
     const tier1 = spec({ operatorName: "lethal.void-method-call", start: 10, end: 20, after: "" });

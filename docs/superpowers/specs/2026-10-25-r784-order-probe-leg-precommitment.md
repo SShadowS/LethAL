@@ -13,7 +13,7 @@ Basis: R-778's order probe (`/coord/handoff/R-778/order-probe/result.md`), NO CA
   codeunit in the dependency app, NumberSequence, IsolatedStorage.
 - Requests to ONE serve daemon, in this order, each entry one codeunit: `[R]`, `[W, R]`, `[R, W]`,
   `[W1, R1, W2, R2, R3]`, then a new request `[R]`.
-- Package sets: the fixture's own; and, when `LETHAL_ITEST_V3_CDO` is set, the CDO `Test/.alpackages` (17 apps) as the
+- Package sets: the fixture's own; and, when `LETHAL_ITEST_V3_CDO` is set, the partner project's `Test/.alpackages` (17 apps) as the
   package cache, read-only. Without CDO the second set is skipped the way D1 is.
 
 ## Predicted figures (both package sets, every build the gate judges, starting with whichever is `current`)

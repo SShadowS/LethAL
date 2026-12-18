@@ -10,7 +10,7 @@ a shared "sites we deliberately did not mutate" record (**A**), and a call-site 
 with A justified by B as its first consumer.
 
 **B did not survive its own measurement and is now R174.** The measurement also invalidated the
-reasoning that produced it: a first estimate read "229 of 476 mutants were in `CDO Telemetry`" off a
+reasoning that produced it: a first estimate read "229 of 476 mutants were in a partner codeunit" off a
 committed report and inferred that an ignore list would remove them. It would not. Those mutants are
 that codeunit's own control flow. Worse, the report could not have answered the question at all:
 43% of calls in real AL are not in a statement slot, `void-method-call` claims only statement-slot

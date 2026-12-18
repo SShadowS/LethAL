@@ -8,7 +8,7 @@ lethal-code, 2026-12-01. Coord task PR-570, from PR-569's proposal (R1285). Rela
   baseline, reads it and is refused (or fails) part-way; a later covering test T passes on X's leftovers. BC's walk never
   runs X, so T fails there (probe, pinned main-652f16918, /coord/handoff/PR-569/probe-main-652f16918.txt).
 - No note marks it. A v3 store keeps only covering rows, so X's refusal leaves no trace.
-- On DO's unseeded data: 629 survivors structurally exposed, 0 observed wrong survivors attributable.
+- On a partner project's unseeded data: 629 survivors structurally exposed, 0 observed wrong survivors attributable.
 
 ## The change (no verdict moves, no extra run)
 1. **The v3 backend** (`runRow`), on a covering test's PASS under the mutant, reads the earlier rows of the same entry

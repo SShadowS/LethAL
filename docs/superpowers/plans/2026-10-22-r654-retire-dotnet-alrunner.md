@@ -87,7 +87,7 @@ The guard that proves it: a new unit test, `tests/r654-v3-imports.test.ts`. It p
   - symbols-lethala 5/4/0;
   - symbols-lethalb 5/4/0;
   - kill reproduction: 2 killer rows per kill, cli-default 23 activations and 22 `runTests`.
-- `itest:alrunner-v3`: every leg configured on the gate host is unchanged. That is C (26 facts), S1 (3/12/4 equal to bcdev), S3 (refused by name), N1 (36/0/0), X, and T (290/57/59 over 406) when enabled. D1 and D1c run only if the CDO checkout is set.
+- `itest:alrunner-v3`: every leg configured on the gate host is unchanged. That is C (26 facts), S1 (3/12/4 equal to bcdev), S3 (refused by name), N1 (36/0/0), X, and T (290/57/59 over 406) when enabled. D1 and D1c run only if the partner checkout is set.
 - A difference anywhere is a BLOCK.
 
 **Size.** About 600 source lines moved and about 900 test lines moved or rewritten. About 15 import sites change: cli, orchestrator, report, the v3 files, the `scripts/r5xx-probe/*` probes, and the tests.

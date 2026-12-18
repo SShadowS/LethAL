@@ -4,7 +4,7 @@
 
 **Revision r3 (2026-09-29), final.** Review r2 (`H:/lethal-coord/reviews/R-302-plan/review-r2.md`) closed C1, C2, I1 and I2 and found one new Critical: identity reuse across an engine change. There is no round 3; the orchestrator verifies this change. What changed: Task 1A (the identity-scheme version, R325, filed in `d3941580`); the checker pins the EXACT old and new keys of every renumbering; the gate checker requires a whole-body row to be reached by its covering tests; the earlier "no live gate" and "System Application unchanged" passages are marked SUPERSEDED, not deleted. See "Revision r3" at the end. Task count: 9 (Task 0, Task 1A, Tasks 1 to 7).
 
-**Revision r1, second commit (2026-09-29).** Adds "Prototype check" (measured after the pre-commitment commit `d0e094ac`: 22 of 23 checks matched on the second round, DC/Cloud and BaseApp exactly; one pre-committed row was wrong, `d4`, and one place was missing, `findEnclosingStatement`), then Global Constraints, Review Focus, File structure, Tasks 0 to 6, Self-review, Notes and Open questions. Nothing above "Prototype check" was edited.
+**Revision r1, second commit (2026-09-29).** Adds "Prototype check" (measured after the pre-commitment commit `d0e094ac`: 22 of 23 checks matched on the second round, a partner project and BaseApp exactly; one pre-committed row was wrong, `d4`, and one place was missing, `findEnclosingStatement`), then Global Constraints, Review Focus, File structure, Tasks 0 to 6, Self-review, Notes and Open questions. Nothing above "Prototype check" was edited.
 
 **Revision r1 (2026-09-29), draft for the orchestrator's review.** Written in two commits on purpose. The first commit holds the measurements, the decisions and the PRE-COMMITMENT (the expected mutants per repro and per corpus, by member, operator and line). The prototype check and the tasks are added by a second commit, so git history shows the pre-commitment was written before any prototype fix existed.
 
@@ -44,7 +44,7 @@ Red-checked on `q1-twin-body` (`$S/rc/`): dropping a `+` row, duplicating one, a
 
 | corpus | files | `preproc_split_procedure` nodes | preamble nodes | arms |
 | --- | --- | --- | --- | --- |
-| DC/Cloud (`U:/Git/DC/Cloud`, 1135 files) | 3 | 11 | 0 | every node has ONE arm: `#if not CLEAN27`, a `#pragma warning disable` line, the header, a `#pragma warning restore` line, `#endif` |
+| A partner project (1135 files) | 3 | 11 | 0 | every node has ONE arm: `#if not CLEAN27`, a `#pragma warning disable` line, the header, a `#pragma warning restore` line, `#endif` |
 | BaseApp (`U:/Git/BC.History/BaseApp`, 9620 files) | 4 | 11 | 0 | every node has two arms (`#if not CLEAN27` or `#if not CLEAN26`, `#else`) |
 | System Application (1718), BusinessFoundation (104) | 0 | 0 | 0 | |
 | every `fixtures/*` project | 0 | 0 | 0 | no `#if`, `#else`, `#elif` or `#endif` line at all |
@@ -121,7 +121,7 @@ Negative control, measured (`$S/neg/`, `alc-plain.ts`): `d1` with the call swapp
 | `k1-dc-shape` | 10 | | `d7-caller-return` | 3 |
 | `k2-baseapp-shape` | 6 | | `a1-attribute-in-arm` | 2 |
 | `c1`, `c2`, `c3` | 4, 4, 6 | | | |
-| DC/Cloud | 97132 deployed, 102584 raw | | BaseApp scratch (the 4 files) | 1509 deployed, 1537 raw |
+| A partner project | 97132 deployed, 102584 raw | | BaseApp scratch (the 4 files) | 1509 deployed, 1537 raw |
 
 The BaseApp scratch project is `$S/ba-split`: the 4 affected files at their BaseApp paths and the R-303 repro `app.json`. It is exploratory, as R-303's was: without the rest of BaseApp, a name that resolves to a BaseApp table or codeunit elsewhere does not resolve here, so its numbers describe this project, not BaseApp.
 
@@ -152,7 +152,7 @@ Place 6's walks are allow-lists ("is this inside executable code"). For a plain 
 
 A new mutant in a named split member gets that member's name, as every existing mutant there already does (R301, R316). Existing mutants change in exactly three ways, all pre-committed below:
 
-- A `void-method-call` that a Tier-2 claim now takes over by precedence DISAPPEARS, and a Tier-2 mutant appears at the same span (DC: 7; `t5-loss-split`: 1; `k1-dc-shape`: 3). This is R302's "operator swap at one call".
+- A `void-method-call` that a Tier-2 claim now takes over by precedence DISAPPEARS, and a Tier-2 mutant appears at the same span (a partner project: 7; `t5-loss-split`: 1; `k1-dc-shape`: 3). This is R302's "operator swap at one call".
 - A mutant gains `hangCapable: "loop-condition-target"` (`t5-hang-split`: 2). The tag is not part of the identity key.
 - An identical site in a same-named overload AFTER an agreeing split member, under the same operator, is renumbered, because the split member now contributes the same site to that name's twin group (`c3`: the overload's `empty-block` and `return-value` gain ordinal 1). The same mechanism R316 measured for the procedure part.
 
@@ -276,7 +276,7 @@ The prototype is a scratch worktree, `$S/proto`, detached at `d0e094ac`, with th
 
 ### Round 1: the design as committed (`$S/cap/proto-v1/`, `$S/logs/check-proto-v1.txt`)
 
-**6 of 23 checks passed; 17 failed.** Every failure had the same shape: a pre-committed `empty-block` on a split member's body never appeared (every repro with a non-empty split body, DC's 4, BaseApp's 10), and BaseApp's `swap-call-arguments` at L279 and L288 and `k2`'s at L14 (all three inside an in-body `#if` in a split body) never appeared. The runner's warning said why: each was generated and then dropped as "not inside executable AL" (`isMutableSite`, `packages/schemata/src/enclosing.ts`), because `findEnclosingStatement` (`packages/engine/src/ast/tree-walks.ts`) treats a `code_block` as a statement only when its parent is in `BRANCH_PARENT_KINDS`, which lists `procedure` and not the split shapes. A plain procedure's body is its own statement; so is an in-body `#if`'s content, which climbs to the body. **That is a 12th place**, in neither R302's list nor this plan's table at `d0e094ac`. It is on the EMISSION path (`resolveSite` uses the same walk), so Decision 5's "no emission code changes" was wrong; see the corrections below.
+**6 of 23 checks passed; 17 failed.** Every failure had the same shape: a pre-committed `empty-block` on a split member's body never appeared (every repro with a non-empty split body, a partner project's 4, BaseApp's 10), and BaseApp's `swap-call-arguments` at L279 and L288 and `k2`'s at L14 (all three inside an in-body `#if` in a split body) never appeared. The runner's warning said why: each was generated and then dropped as "not inside executable AL" (`isMutableSite`, `packages/schemata/src/enclosing.ts`), because `findEnclosingStatement` (`packages/engine/src/ast/tree-walks.ts`) treats a `code_block` as a statement only when its parent is in `BRANCH_PARENT_KINDS`, which lists `procedure` and not the split shapes. A plain procedure's body is its own statement; so is an in-body `#if`'s content, which climbs to the body. **That is a 12th place**, in neither R302's list nor this plan's table at `d0e094ac`. It is on the EMISSION path (`resolveSite` uses the same walk), so Decision 5's "no emission code changes" was wrong; see the corrections below.
 
 The pre-commitment was right and the design was incomplete.
 
@@ -763,7 +763,7 @@ Everything else in the gate is as `afe11fca` states: Cronus28 only, the CONTROLL
 
 The prototype is `$S/proto` again: r1's code (`$S/proto-r2.patch`) plus `$S/proto-patch-r2.py`, which adds `uniqueProcedure` to the symbol table, makes `callType` read it (C1), compares variable names with a case-insensitive `sameName` (C2), and deletes `types.ts`'s private procedure walk in favour of the engine's `findEnclosingProcedure` (the Minor). The whole diff is `$S/proto-r3.patch`. The rows committed at `afe11fca` are not edited; the disagreements are recorded here.
 
-**The checker: 31 of 33 pre-committed checks matched** (`$S/logs/check-p3.txt`), totals included: every repro, DC/Cloud (102603 raw, 97144 deployed, r1's 19 and 7 rows exactly), BaseApp scratch (1568, 1540, 31 rows), BusinessFoundation (unchanged), the gate target (version 2: 13, 13, its 5 rows; the version 1 target's 10, 10 matched too before it was replaced), and all C1 and C2 site rows, System Application's 5 included (77291, 75832). Every runner warning (`.err`) is byte-identical to HEAD's.
+**The checker: 31 of 33 pre-committed checks matched** (`$S/logs/check-p3.txt`), totals included: every repro, a partner project (102603 raw, 97144 deployed, r1's 19 and 7 rows exactly), BaseApp scratch (1568, 1540, 31 rows), BusinessFoundation (unchanged), the gate target (version 2: 13, 13, its 5 rows; the version 1 target's 10, 10 matched too before it was replaced), and all C1 and C2 site rows, System Application's 5 included (77291, 75832). Every runner warning (`.err`) is byte-identical to HEAD's.
 
 **The two disagreements, both an existing mutant's key moving by ordinal, and both my error:**
 
@@ -1052,7 +1052,7 @@ Everything below was measured on a scratch prototype: `$S/proto4`, detached at `
 
 | scope | branch (raw, deployed) | with the rule | change |
 | --- | --- | --- | --- |
-| DC/Cloud | 102603, 97144 | **102584, 97126** | 19 removed, 1 added, 14 keys renumbered (rows below) |
+| A partner project | 102603, 97144 | **102584, 97126** | 19 removed, 1 added, 14 keys renumbered (rows below) |
 | BaseApp scratch project | 1568, 1540 | 1568, 1540 | 0 |
 | System Application | 77291, 75832 | 77291, 75832 | 0 |
 | BusinessFoundation | 3639, 3573 | 3639, 3573 | 0 |

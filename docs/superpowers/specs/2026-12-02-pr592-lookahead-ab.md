@@ -15,7 +15,7 @@ bound behind table field-trigger units, which `procedureScopeOf` merges into one
   lethal-bugs' jobs and alsem's windows). On c7: 2,369 mutants, 6,554 s of mutant time.
 - It holds c7's top stragglers: `CDO Merge Table Field`, `Merge Table Top/Bottom`, `Merge Table Link` and
   `Email Template Merge Table`. Files run in path order, so the heavy `CDOMergeTableField.Table.al` comes first, and
-  cheaper pages and codeunits (for example `CDOTableFieldArrayMgt.Codeunit.al`, 329 mutants, 82 s) come after it.
+  cheaper pages and codeunits (for example a partner codeunit file, 329 mutants, 82 s) come after it.
 - Whether this small scope still parks lanes is what prediction 2 checks.
 
 ## The run (c8's `arm.sh`, copied, with only these changes)

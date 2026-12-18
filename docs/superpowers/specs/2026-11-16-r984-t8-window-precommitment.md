@@ -11,7 +11,7 @@ GlobalLanguage 1030 refusal on the daemon) is not in this head; if it lands mid-
 SetFilter GlobalLanguage 1030 test riding in mutant requests) + 13 timeouts; 6 timeout kills, all `v3-cpu-stop` (PR-43).
 
 ## Measured before the window (`/coord/handoff/R-984/t6prep/dry-958ead14.txt` vs `dry-t8.txt`)
-DO's mutation set moves exactly as PR-44 and PR-48 announced: 43,526 -> **43,521** deployed (45,029 -> 45,024 sites; hang-refused
+A partner project's mutation set moves exactly as PR-44 and PR-48 announced: 43,526 -> **43,521** deployed (45,029 -> 45,024 sites; hang-refused
 732 -> 737). Removed: CDOeDocsSendCodeMigration:285 remove-assignment (PR-48), CDOeDocumentsDispatcher:650,
 CDOMailMessageBuilder:137, CDOEMailSignature:199, CDOEMailSignature:247, CDOEMailManagement:511 (toggle-blank-string, PR-44).
 Given back: CDOEMailTemplateManagement:104 empty-block (PR-48). So the instrumented tree differs from t7's.

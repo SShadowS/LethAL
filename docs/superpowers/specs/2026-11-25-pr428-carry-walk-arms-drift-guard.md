@@ -68,4 +68,4 @@ PR-410, which rewrote `carryWalkSend`.
   - **BC legs,** as `selectLegs` picks them: no moves (a v3-only change).
 - **No DO run:** the change only arms an existing check. Where that check fires, it replaces a drifted answer with a fresh
   daemon's, which can change that request's verdicts; that replacement is the correction R1207 asks for. On DO, PR-410
-  now skips every walk (129 of 129 in c4's files), so a DO run would not exercise it.
+  now skips every walk (129 of 129 in c4's files), so a partner-project run would not exercise it.

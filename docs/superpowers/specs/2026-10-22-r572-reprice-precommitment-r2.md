@@ -36,8 +36,8 @@ code on the affected objects (tools in `reprice/tools/`, logs in `reprice/`; no 
   hold a procedure declaring a parameter or local named like a global of its object: 31 in bch, 2 in dc, none
   needed for do/cdo (their only removal is CDO String Functions.CutAtSeperator, a chain member with no writer).
 - **What their value-path slices do.** `probe-slices.ts` (each object file ALONE, old 950e69a3 vs new b2bcbdc8):
-  slices shrink in 31 objects, and GROW in four (Item Jnl.-Post Line, Sales-Post, Azure AD Graph Impl., CDC
-  Capture Engine), because b2bcbdc8 also carries a callee's globals two or more calls deep (950e69a3 dropped them).
+  slices shrink in 31 objects, and GROW in four (Item Jnl.-Post Line, Sales-Post, Azure AD Graph Impl., a
+  partner codeunit), because b2bcbdc8 also carries a callee's globals two or more calls deep (950e69a3 dropped them).
 - **What their refusals do.** `probe-affected.ts` (each object's file plus every file of its project that names
   it, so the loops reaching it are in the probe; old vs new): the refused procedures change in ONE object, Item
   Jnl.-Post Line, 52 -> 3 procedures, 2,256 -> 9 keys (**-2,247**), gaining none. It reproduces 966 of the other

@@ -31,7 +31,7 @@ Related: PR-297 (`2026-11-21-pr297-refused-cut-tail.md`, review SF6), PR-302, PR
   - It matches none of the 134 `V3_SERVE_SAFE_REFUSALS` entries and has no keep near-miss: **unkept**.
   - LethAL's serve path (whole codeunit, `isolation: "test"`) closes the daemon with reason `refusal` and the family
     "Format of Integer N with length N and a format string".
-  - It is deliberate ("not pinned"). DO's 68906 cut came from it on the older build.
+  - It is deliberate ("not pinned"). a partner test codeunit's cut came from it on the older build.
 - The same fixture's baseline under the flag: the stability pass ran, and read T1, T2 and T3 stable and T4 unstable. T4 passes
   after T3 in the whole-codeunit baseline and fails alone ("T3 must run first").
 
@@ -180,7 +180,7 @@ If a key differs on the first run, the difference is pre-committed in an amendme
   - the fixture test ties the `IsBig(5)` check to T4;
   - the resume message says "with refusedCutTail off" or "on", not "the default".
 - **Packing flips with the flag** (orchestrator, 2026-11-23). PR-344's tail packing has no switch of its own: it runs
-  wherever `refusedCutTail` is on, so this flip makes it the default too. The evidence: PR-344's DO re-check (175 of 175
+  wherever `refusedCutTail` is on, so this flip makes it the default too. The evidence: PR-344's partner-project re-check (175 of 175
   mutants equal packed vs unpacked, 0 moves; packing never engaged there, with 1 stable tail test after PR-365), and TC-on's
   real packs (4 stable tail tests in one codeunit). TC's first run quotes its pack stats: packs sent > 0 is predicted. A
   separate knob would only add a fingerprint dimension with no measured need.

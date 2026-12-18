@@ -27,7 +27,7 @@ judgement only: "no kill rate, no live run". Equivalence was read from 12 sites 
 - **Covered kill rate** = (killed + timeout-killed) / (killed + timeout-killed + survived).
 - **Cost per site** = the mutant phase's wall time (phase events) / the operator's mutants (DO: the whole run is these
   two operators; corpus: the cost is apportioned by `mutant-scored` durations).
-- **Hand-read equivalent sample:** 12 survivors per operator, DO first, then the corpus. Each is read for "is this mutant
+- **Hand-read equivalent sample:** 12 survivors per operator, a partner project first, then the corpus. Each is read for "is this mutant
   equivalent (no test could kill it)?": yes / no / unsure. Recorded by names only (file, procedure, line, operator), never
   source text, under /coord/handoff/PR-187/.
 

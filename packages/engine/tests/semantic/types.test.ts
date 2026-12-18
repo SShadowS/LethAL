@@ -58,7 +58,7 @@ describe("buildTypeTable", () => {
    * `error AL0133: Argument 1: cannot convert from 'Record "Data Related"' to 'Record "Data Main"'`
    * — a whole-project compile failure, after the expensive part of a run.
    *
-   * Calibrated on `do-rel2/Cloud` (244 objects): 1,793 distinct procedure names, 184 of them
+   * Calibrated on a partner project (its release worktree; 244 objects): 1,793 distinct procedure names, 184 of them
    * (10.3%) declared by more than one object. So the precondition is ordinary, not exotic.
    */
   it("R87: types a local from its OWN object, not from whichever object parsed first", async () => {

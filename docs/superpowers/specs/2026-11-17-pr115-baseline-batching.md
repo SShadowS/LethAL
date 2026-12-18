@@ -104,7 +104,7 @@ summary `orderHints` is ignored, and its count goes into the stats line.
   observes, then the sample check or R951 replace, then R790, then keep. So:
   - R1001 never sees a discarded batch's rows;
   - R951's forward replacement works when its pick falls in the same batch.
-- **R951's sample plan is unchanged** (`baselineSampleIds` by position). At B = 8 on DO, 2 of 14 batches hold no sample. Index 1
+- **R951's sample plan is unchanged** (`baselineSampleIds` by position). At B = 8 on a partner project, 2 of 14 batches hold no sample. Index 1
   now shares its request with index 0, so index 0's exclusion ("its daemon is fresh") applies per request, not per codeunit.
   This is accepted on the measured 1,979-row equality.
 

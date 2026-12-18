@@ -92,6 +92,6 @@ Preproc reports PR-241's build (its spec amendment 1, master f38e7b778):
     merged batch runs before the first of them, as each unit's batch does today.
   - A pair still serves only its own kill (`takeStoredPair`'s checks are unchanged).
   - **Predicted** (`/coord/handoff/PR-242/pack-sim.py`, a lower bound): on top of arm B, pair-batch requests about 950 →
-    about 635, **about 157 s** of wall per DO run; at 128 entries about 245 s.
+    about 635, **about 157 s** of wall per partner-project run; at 128 entries about 245 s.
   - **Next:** a spec of its own, with red tests (the merged batch must store exactly what the per-unit batches stored,
     pair for pair) and an A/B against PR-241's arm B.

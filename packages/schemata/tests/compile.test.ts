@@ -652,8 +652,8 @@ describe("compileSchemataForFile — selector var reuses an existing object-leve
 /**
  * R38. AL requires an object's PROPERTIES before any `var` section, so anchoring the selector var
  * at `members[0]` emits `{ var MutationSelector … Permissions = …` — and `alc` then reads
- * `Permissions` as a variable name and never recovers (AL0104/AL0107/AL0105). Measured on the real
- * Continia Document Output app: 19 of 162 instrumented files, 246 errors, whole-app compile fails.
+ * `Permissions` as a variable name and never recovers (AL0104/AL0107/AL0105). Measured on a real
+ * partner app: 19 of 162 instrumented files, 246 errors, whole-app compile fails.
  * Every fixture codeunit here declared no properties, which is why `members[0]` looked safe.
  *
  * These assert POSITION rather than re-parsing, deliberately: tree-sitter recovers from the bad
@@ -922,7 +922,7 @@ describe("compileSchemataForFile — selector var injection into table objects",
 // R40: pages and reports CAN carry the selector var — measured against `alc 17.0.29`, which
 // accepts the declaration inside both with realistic sections present. The old refusal
 // ("only a codeunit or a table can carry it, AL0118 otherwise") was wrong about the reason, and
-// cost 41% of a real app's mutation sites: on Continia Document Output, 6,492 of the 8,259
+// cost 41% of a real app's mutation sites: on a partner project, 6,492 of the 8,259
 // skipped sites are pages and reports. The real constraint is anchor POSITION, exactly as R38
 // turned out to be — the var must follow the object's structural sections.
 // ————————————————————————————————————————————————————————————————————————

@@ -20,7 +20,7 @@ const VERSION = "1.0.0";
  *
  * WHAT A SURVIVOR MEANS: no test drives the guard to false, or none checks what the then-arm does
  * when it should not run. In a default run since PR-209 (`--profile slim` leaves it out): it adds 6%
- * (DO) to 8% (DC) mutants and about a third of its survivors are not a test gap (R-862 reading: 6
+ * (one partner project) to 8% (another) mutants and about a third of its survivors are not a test gap (R-862 reading: 6
  * real, 5 questionable, 1 equivalent of 12).
  *
  * Hang rules beyond `inLoopExitParts` and `deletedOperandHangs`: see `thenArmHangs` in

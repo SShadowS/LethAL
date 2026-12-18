@@ -4,7 +4,7 @@ Written and committed **before** the agent starts.
 
 ## Input
 
-**`rung1.report.json`** — 148 deployed mutants on `CDO Send Cust. Statement Mgt`, **107 survivors**,
+**`rung1.report.json`** — 148 deployed mutants on a partner codeunit, **107 survivors**,
 all `guardObserved === true`, baseline green, two runs verdict-identical.
 
 Rung 1's report is used rather than rung 2's, deliberately. Rung 2 has 66% `no-coverage`, so its

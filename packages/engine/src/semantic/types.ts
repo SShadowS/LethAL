@@ -255,7 +255,7 @@ function findBinaryOperands(
  * procedure name. The loop therefore resolved against whichever object declared a procedure of that
  * name FIRST IN PARSE ORDER, and then `return null`ed rather than trying the rest.
  *
- * Both halves were measured on `do-rel2/Cloud` (244 objects, 1,793 distinct procedure names, 184 of
+ * Both halves were measured on a partner project (its release worktree; 244 objects, 1,793 distinct procedure names, 184 of
  * them declared by more than one object — the precondition is ordinary):
  *
  *   - WRONG TYPE: 27 of 390 claimed sites were typed by an object other than the one declaring the

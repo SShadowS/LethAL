@@ -45,7 +45,7 @@ no longer refused. The first hop and rule 2 are unchanged.
 - Corpus, 72 of 72 modules: 13 sites given back. Filter Tokens gives back 8 helper bodies, all killed on v3. That is prediction 2
   missed in part: 3 of the 11 stay refused, because they still reach an exit-read name. Azure AD user sync gives back 5 bodies,
   all `error` on v3.
-- DO: 1 site given back, the body of a logging procedure with no loop (`CDOEMailTemplateManagement`:104). No window reached it.
+- A partner project: 1 site given back, the body of a logging procedure with no loop (a partner codeunit:104). No window reached it.
 - Fixtures byte-identical; no golden moves.
 - t7's timeouts are checked against the given-back list when t7 ends, before the merge.
 
@@ -62,7 +62,7 @@ same procedure is hang-refused only when all of these hold:
 4. X is a local variable or a global of the same object, not a field.
 
 **Part 2 acceptance** (as PR-44's): kept only if, measured alone on the 72 BC.History modules and DO, it reaches PR-37's bar (about
-1 hang per 8 scored sites lost) AND moves no fixture site and no emit golden. M7544's site (DO `CDOeDocsSendCodeMigration`:285,
+1 hang per 8 scored sites lost) AND moves no fixture site and no emit golden. M7544's site (a partner codeunit:285,
 `until BatchCounter < CommitBatchSize`) must be refused, and sandbox-hang's 3 and sandbox-optin's 1 (PR-44) must not. Otherwise it
 is dropped by an addendum, with its figures. Unit tests are red both ways per condition.
 
@@ -70,7 +70,7 @@ is dropped by an addendum, with its figures. Unit tests are red both ways per co
 
 Measured alone, with part 1 in (`/coord/handoff/PR-48/measure2.md`; built at lethal/pr-48 51441fd3):
 - Corpus: 72 of 72 modules, 0 sites removed.
-- DO: 1 site removed, M7544's (`CDOeDocsSendCodeMigration`:285). It was timeout-killed in t2b, t3, t4, t5 and t6.
+- A partner project: 1 site removed, M7544's (a partner codeunit:285). It was timeout-killed in t2b, t3, t4, t5 and t6.
 - Fixtures byte-identical: sandbox-hang's 3 sites and sandbox-optin's 1 stay mutated. No golden moves.
 - So 1 hang per 1 scored site lost: kept. It rests on one site; t7 and t8 are the check.
 

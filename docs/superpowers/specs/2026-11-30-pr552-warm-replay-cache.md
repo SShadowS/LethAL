@@ -95,7 +95,7 @@ lethal-code, 2026-11-30, before any code. The read-only work and its scripts are
     holding a separator cannot collide.
   - A test pins that a served replay still deactivates the mutant, as a live one does.
 - **Accepted as stated:** a lost lease is found at the next call instead of on a hit; and drift after two agreeing live
-  replays is the measured design risk (0 of 189 points on DO).
+  replays is the measured design risk (0 of 189 points on a partner project).
 
 ## Amendment 3 (2026-12-01, PR-565, after the A/B; before any code): only replays that decided about the killer vote
 - **The finding (lethal-bugs' A/B on bc4, /coord/handoff/PR-427/ab552/result.md):** on DO's order-dependent test, one

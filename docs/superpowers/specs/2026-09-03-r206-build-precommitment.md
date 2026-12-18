@@ -154,7 +154,7 @@ and as consequences of the cost cut rather than defects.
   `warm-timeout-unconfirmed`, `warm-confirmation-incomplete`, and `unstable` is zero too. Every
   one of the 201 warm kills confirmed: its call's prefix passed unmutated in a fresh session.
 - **R206's eight moved verdicts all stand**, each now carrying a confirmed warm position:
-  `CDOVariantMatchCache` 82/82/83/84 at 7/2/9/4 and `CDOTemplateVariantMgt` 531/533/533/913 at
+  a partner codeunit 82/82/83/84 at 7/2/9/4 and a second partner codeunit 531/533/533/913 at
   7/3/3/110.
 - **The named near-cap risk did not fire.** Both 158-method replays confirmed
   (`CDOVariantMatchCache.Codeunit.al:70` and `:71`, `killPosition` 158), as did the 110-method one.

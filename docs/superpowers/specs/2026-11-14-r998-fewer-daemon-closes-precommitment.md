@@ -63,7 +63,7 @@ Committed after the Opus build review of cebb52ff and before the gate or the win
    (`mutantLeftOutNames`). No test that still runs follows one of them. The warm-up keeps R1004's rule: it only
    compares, and a difference there fails loudly.
    
-   DO: in codeunit 68978 the ten refused ZipArchive tests are positions 6-15 of 15, so they are left out. In 68922
+   A partner project: in a partner test codeunit the ten refused ZipArchive tests are positions 6-15 of 15, so they are left out. In a second one
    (12 of 18) and 68958 (14 of 19) the refused test stays in, as before.
 2. **The §6 coverage window** (only where the Sleep rule is not retired) sends the same `excludeTests` as the entry it
    is compared with. Without it, the window ran the left-out test, disagreed with the entry, and the pass was never

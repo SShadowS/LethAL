@@ -5,7 +5,7 @@ here).
 
 **Question.** al-runner now runs 141 of the 419 DO tests that it refused for a number sequence. Do its verdicts on f1 match BC's?
 
-- **f1** is `CDOEMailTemplateManagement`, 1,703 mutants.
+- **f1** is a partner codeunit, 1,703 mutants.
 - **BC side:** PR-427's stored bcdev runs `tm7-a` and `tm7-b`. No server is needed.
 - **Old al-runner side:** PR-551's email run (main-652f16918, with demo data).
 

@@ -20,12 +20,12 @@ three were filled on 2026-10-21.
    `held`; any other difference is `gate-fail`.
 5. **Precondition before the lane commits (plan Q23):** the D predictions hold only if v3's top-level
    `--coverage-json` lists the two un-reached Sleep files (`Codeunit 6175274 CDO Continia Online PDF Mgt.al`,
-   `Codeunit 6175335 CDO Send Mail Management.al`) with their 3 Sleep lines at 0 hits, OR omits both files whole. If it
+   a second partner file) with their 3 Sleep lines at 0 hits, OR omits both files whole. If it
    lists either file WITHOUT its Sleep line, §6 case 2 fails closed and D1's 12 / D1c's 8 survivors would read `error`.
    One light CDO read settles it (the Q20 coverage files were deleted). **Measured by the lane, 2026-10-21, before
    this commit:** one `--isolation test --codeunit 68933 --coverage-json` call on the D1c instrumented `active/`
-   (exit 0). The top-level `coverage` lists 478 files, 477 with zero-hit statements. `6175274` lists all 251 of its
-   statements at 0 hits, including Sleep lines 414 and 539; `6175335` lists all 120 at 0 hits, including Sleep line 260.
+   (exit 0). The top-level `coverage` lists 478 files, 477 with zero-hit statements. the first file lists all 251 of its
+   statements at 0 hits, including Sleep lines 414 and 539; the second lists all 120 at 0 hits, including Sleep line 260.
    No per-test entry names either file. So the first branch holds: case 2 does not fire, and the D predictions stand.
 6. **m-3:** `plan-measure/state-notes.txt` now names its inputs; D1c's notes are computed from the ONE-SHOT D1c report
    (`/coord/handoff/R-586/cdo-alpha2-d1c/oneshot-cov.report.json`), the gate's mode. Same 51 codes.
@@ -52,7 +52,7 @@ Changed sections only: "Changes from r3" (item 5 is a precondition on committing
    `scripts/r586-probe/cdo-d1c-and-cost.sh`, and its result fills the placeholder. Filled: 0 of 63 differ.
 8. D oracles: the bc3 hook fired. R594 re-measured the slice live on bc3, and it equals R546's bc-A and bc-B per
    mutant, so `docs/measurements/r594/bc3-A` and `bc3-B` are the D oracles and R546's reports are the cross-check.
-9. The Sleep rule's cost on the CDO slice (Q20), measured: 5 calls of codeunit 68933 each, mean 1,696 ms plain and
+9. The Sleep rule's cost on the partner slice (Q20), measured: 5 calls of a partner test codeunit each, mean 1,696 ms plain and
    2,045 ms with `--coverage-json` (+20.6%, a 5.5 MB coverage file). That is under the plan's +25% limit, so option
    (b)'s coverage rule stands and the static fallback is not built
    (`/coord/handoff/R-586/plan-measure/covjson-cost-cdo.txt`).
@@ -119,7 +119,7 @@ arm included, matched on raw `--coverage-json` lines. Predicted size per leg (in
 | S1 | 0 | 0 | no `Sleep(` in `fixtures/sandbox-app` or `sandbox-tests` (counted) |
 | N1 | 0 | 0 | none in `sandbox-names` or `-tests` (counted) |
 | T | 0 | 0 | none in `sandbox-data` or `-tests` (counted) |
-| D1, D1c | 3 | 0 | 3 calls in 2 files of the measured D1c `active/` (`Codeunit 6175274 CDO Continia Online PDF Mgt.al`, `Codeunit 6175335 CDO Send Mail Management.al`); 0 in `Test` (counted). Neither file is mutated by the slice, so no extra arm |
+| D1, D1c | 3 | 0 | 3 calls in 2 files of the measured D1c `active/` (two partner codeunit files); 0 in `Test` (counted). Neither file is mutated by the slice, so no extra arm |
 | X (d) | at least 2: the original `WaitThenDouble` line plus every mutant arm that keeps a `Sleep(` call (the shift-integer arm on `600000` at least) | 4 (`ShortSleep`, `LongSleepA`, `LongSleepB`, `LongSleepThenAssert`) | `extras/` probe files |
 
 An index of another size is a miss and a BLOCK: an empty index on D cannot read as a match.
@@ -186,7 +186,7 @@ coverage, so no covering test precedes its killer). §6 refusals: none.
 
 Continia Document Output at `5f2a71d`, target `Cloud`, `--only .dependencies/CDO/Codeunit/CDORecipientMgt.Codeunit.al`,
 tests `Test`, `--tests-only Src/Recipients/CDORecipientMgtTests.Codeunit.al`, selector ids 6175460 / 6175459 /
-6175458, packages `Test/.alpackages`. One batch, 63 mutants, one test codeunit (21 tests).
+<id>, packages `Test/.alpackages`. One batch, 63 mutants, one test codeunit (21 tests).
 
 | Leg | Predicted | Basis |
 |---|---|---|

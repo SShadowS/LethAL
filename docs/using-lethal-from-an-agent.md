@@ -153,7 +153,7 @@ mutated, executes nothing, and reports both the raw site count and the deployed 
 
 On bcdev, `--dry-run` and the run's `large-method` warning name any file whose emitted text holds a method of 512 KB or more,
 measured on the real emitted text (R875). A 907-guard file stopped a BC service tier in GitHub #28, and such a method is the lead
-suspect, not a proven cause. The 512 KB is not a measured limit: it is the size only the outliers reach (24 of 986 DC and DO files),
+suspect, not a proven cause. The 512 KB is not a measured limit: it is the size only the outliers reach (24 of 986 files of the partner projects),
 and the warning refuses nothing. If a run is quarantined because a run's fate on the server is unknown, as when the tier stops, and
 its batch holds such a method, the quarantine reason names that method as one suspect. To shrink the method, leave out the
 operators the warning lists, with one `--exclude-operator` each, or narrow the run with `--only`.
@@ -590,7 +590,7 @@ placeholder), when no other code ran just before it. A lost answer looks the sam
     exists only in a client session stays in the merged result (R895).
   - Both runs must leave out the same tests. `--exclude-test` works on bcdev only, so a v3 report cannot match a BC run that uses
     it: narrow both runs with the same `--tests-only` instead.
-  - **Its limit:** the mark rests on one DO codeunit, where it would have marked all 9 survivors that BC refuted (R1406). A refused
+  - **Its limit:** the mark rests on one partner codeunit, where it would have marked all 9 survivors that BC refuted (R1406). A refused
     test can also hide a kill on a mutant that other tests cover normally, and such a mutant is not marked. A run with
     `isolateTests` or method isolation runs every test alone, has the same risk and marks none.
 - **Before quoting a survivor as a test gap, check this caveat.**

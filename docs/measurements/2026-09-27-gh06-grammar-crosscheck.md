@@ -293,7 +293,7 @@ Harness: tree-sitter-only `unary_expression` [191,200], `call_expression` [230,2
 call probe tree-sitter-only at 230 and 293; guarded 0. Container `preproc_split_case_extended`
 [118,450].
 
-Corpus: do-rel2 `Al/Codeunit/Codeunit 6175280 CDO E-Mail.al`, [5764,5784] (unary), [5815,5856] and
+Corpus: do-rel2 `Al/Codeunit/<a partner codeunit>.al`, [5764,5784] (unary), [5815,5856] and
 [5908,5933] (call), call probe at 5815 and 5908. App code.
 
 Pipeline check: SURVIVES. `remove-not` on line 9, `void-method-call` on lines 10 and 12, each an exact
@@ -519,8 +519,8 @@ clean, verdict inconclusive (exit 2). Scratch variants (not committed) also erro
 `Editable = Type <> Type::Beta;` and do not error on `Visible = Rec.Type = Rec.Type::Alpha;` or
 `Visible = Kind = Kind::Beta;`.
 
-Corpus: DC `Modules/Purchase Contracts/Base/src/Pages/CDCPurchContractCard.Page.al` (4 ERROR) and
-`CDCPurchContrArchCard.Page.al` (2 ERROR). Zero unhealthy files elsewhere. Filed as **R288**
+Corpus: a partner project's page file (4 ERROR) and
+a second partner page file (2 ERROR). Zero unhealthy files elsewhere. Filed as **R288**
 (correctness-risks).
 
 ### Upstream
@@ -540,7 +540,7 @@ list. C2, C3 and C5 to C7 are not grammar defects.
   MISSING column was always 0. Both now read `isMissing` through one `parseHealth()` helper.
 - **D3, `.dependencies` included.** Both parsers recursed into `.dependencies`, while the corpus
   fingerprint excludes it, so the harness measured a different file set than the hash named
-  (do-rel2/Cloud: 554 files, 137 under `.dependencies`; DC/Cloud: 1,135, 660 under it). Both parsers
+  (a partner project's Cloud app: 554 files, 137 under `.dependencies`; another partner project's Cloud app: 1,135, 660 under it). Both parsers
   now read the fingerprint's list, and the harness asserts both parsed exactly that many (and, since
 run 002, that the compiler dump recorded exactly those files).
 - **D4, no corpus identity.** The harness now prints the fingerprint first (R187).
@@ -631,7 +631,7 @@ pre-commitment row and matches run 002's fingerprint instead. Every verdict is D
 | --- | ---: | --- | ---: | --- | ---: | ---: |
 | `fixtures/` | 68 | 7641ce5c9470c8d4 | 68 | 0 | 0 | 0 -> 0 |
 | `U:/Git/do-rel2/Cloud` | 417 | 9a8e8831449208cc | 417 | 0 | 0 | 5 -> 5 |
-| `U:/Git/DC/Cloud` | 475 | dcad155c4ecdb38e | **475** (was 473) | **0** (was 2, 6 ERROR) | 0 | 8 -> 8 |
+| a partner project's Cloud app | 475 | dcad155c4ecdb38e | **475** (was 473) | **0** (was 2, 6 ERROR) | 0 | 8 -> 8 |
 | `U:/Git/BusinessCentral.Sentinel` | 67 | 9363656ed52020e0 | 67 | 0 | 0 | 0 -> 0 |
 | `U:/Git/BC.History/BusinessFoundation` | 104 | a56a8435136fc21f | 104 | 0 | 0 | 0 -> 0 |
 | `U:/Git/BC.History/System Application` | 1,718 | 7fae1831fda03a89 | 1,718 | 0 | 0 | 8 -> **0** |

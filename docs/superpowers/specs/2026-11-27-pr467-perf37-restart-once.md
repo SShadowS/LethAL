@@ -14,7 +14,7 @@ source text anywhere in the evidence or the answer.
   warm-up, which compiled), through R952's own `recycle` close. Without the variable the code path is master's.
 
 ## The two arms (the same shape twice)
-- PR-452's DO scope: `--only` CDOEMailHandler, CDOeSealServiceSetup.Page, CDOUnhandledServicePagesMgt (1121 mutants on
+- PR-452's scope on a partner project: `--only` three partner objects (1121 mutants on
   edge-e5176a9fd), `--workers 5`, `--profile slim`, isolation `test`, `ciSessionKind` client, PR-452's config with
   `alRunnerV3.path` set to the gated private copy, the warm demo-data cache (`/coord/handoff/PR-437/arms/cache`), a fresh
   store each.

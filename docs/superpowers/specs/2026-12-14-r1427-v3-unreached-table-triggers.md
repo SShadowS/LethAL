@@ -5,7 +5,7 @@ task PR-889. It is built on R1431's `coverageSplitter`, which covers a mutant al
 
 ## The problem
 When no green test's coverage names a table, `coverageFilter` runs EVERY green test against each mutant in that table's triggers (fallback 2, attribution `all-green`). The rule was made for
-BC, whose coverage once lost table triggers (R29). On the full DO run of PR-780, 260 such mutants in 11 tables took 14,668 of 76,744 s of lane time. All survived. `survived` tells the reader
+BC, whose coverage once lost table triggers (R29). On the full partner-project run of PR-780, 260 such mutants in 11 tables took 14,668 of 76,744 s of lane time. All survived. `survived` tells the reader
 "your tests run this and miss it"; here no test was seen to run it.
 
 ## The rule
@@ -20,7 +20,7 @@ In fallback 2, a mutant reads `no-coverage` with a note, and does not run, when 
 **Start lines count in 2 to 4.** A codeunit's first test that the session does not measure has no row. R1431 keeps its lines as the start lines of the rows after it. A start line in the table keeps the old rule for that table, and a start
 that is not known keeps it for the whole batch.
 
-The evidence is that no test has ANY line in the table. So the mutant's own line is not asked for: on DO 18 of the 260 mutants have none (their statement is known only by its enclosing block), and they sit in
+The evidence is that no test has ANY line in the table. So the mutant's own line is not asked for: on a partner project 18 of the 260 mutants have none (their statement is known only by its enclosing block), and they sit in
 the same triggers as the others.
 
 This is R975's trust in line coverage, carried from "a green test touched the table, none hit the line" to "no test touched the table". A mutant that any passing test may reach still runs.
@@ -71,7 +71,7 @@ Only when al-runner loses the lines of a trigger that a passing test runs. Then 
 - **Through LethAL's own requests, prediction first:** 8 of 8 tables placed by `line`: a direct call; a TryFunction and `if Codeunit.Run`, each succeeding and failing after the trigger;
   `asserterror`; a TryFunction inside the app; company open with a database write (`/coord/handoff/PR-882/common/lethal-1`). This was the stop rule.
 - **Ways into a trigger:** every way tried in a passing test had its lines, except install code (`/coord/handoff/PR-882/table-3.txt`).
-- **DO:** in PR-780's run none of the 1,971 tests with an answer has a line in the 11 tables. The 8 failed tests had no answer there, because that run is older than R1428. On current code all 8 have one, and none
+- **A partner project:** in PR-780's run none of the 1,971 tests with an answer has a line in the 11 tables. The 8 failed tests had no answer there, because that run is older than R1428. On current code all 8 have one, and none
   touches the tables (`/coord/handoff/PR-882/failed8/run-1`).
 
 ## Pinned facts in the v3 gate (leg C): the first step of the build
@@ -93,7 +93,7 @@ committed, with the new facts. Any other move stops the change. A stored v3 camp
    DONE 2026-12-15 (`/coord/handoff/PR-882/rule/run-1.log`): 15 of 286 mutants moved, as predicted, and no other; the 3 `OnRun` mutants on the old rule were killed.
 3. **The v3 gate** shows only that nothing else moves, not that the rule works: no leg has a table that no test reaches (scan: `/coord/handoff/PR-882/gate-scan/predicted.md`).
 
-**After landing, on DO** (pre-commitment, lists by name and comparer: `/coord/handoff/PR-882/do/`): a scoped pair on the 11 tables' files and two control files, rule off and on, where exactly the 260 move; then one full run,
+**After landing, on a partner project** (pre-commitment, lists by name and comparer: `/coord/handoff/PR-882/do/`): a scoped pair on the 11 tables' files and two control files, rule off and on, where exactly the 260 move; then one full run,
 compared per mutant with PR-780's, where only listed mutants may move.
 
 ## The BC plan, before DO's score is published with this rule (kraken, 2026-12-15)
@@ -109,11 +109,11 @@ bc3 only, under one lease, nothing else of ours on it. No setup row is seeded: n
    that the server is clean.
 
 ## What changes for a user
-On DO, 260 mutants go from `survived` to `no-coverage` (predicted offline), so the score goes up, because `no-coverage` is not in its base. The scores are written here only after the BC pass below. **No test got better and no killed
+On a partner project, 260 mutants go from `survived` to `no-coverage` (predicted offline), so the score goes up, because `no-coverage` is not in its base. The scores are written here only after the BC pass below. **No test got better and no killed
 mutant moves.** The first report and the release note give both scores, the 260 and the 51, and say exactly that. Kraken has agreed to this change of meaning.
 
 ## Considered and not chosen
 - **A check walk** (drafts 1 and 2): the instrumented guards themselves report whether a test asks them, in one extra run of all green tests. Two reviews found 18 and 9 faults. It needed `select` split in two, a
   second mutant loop with its own store, and an estimated 500 to 800 source lines. It gave a second witness on each run; the pinned facts watch the first witness on each al-runner update instead.
-- **A static rule for install code:** following object names from DO's one install codeunit reaches 399 of 424 objects and all 11 tables, so it would keep all 260 on the old rule.
+- **A static rule for install code:** following object names from a partner project's one install codeunit reaches 399 of 424 objects and all 11 tables, so it would keep all 260 on the old rule.
 - **One mutant per table still runs on v3** (PR-764): a survivor there proves nothing about the table's other triggers.

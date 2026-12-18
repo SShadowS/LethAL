@@ -14,7 +14,7 @@ PR-396 (lethal-code).
   error, which al-runner raises in #8721's shape). The #8721 repro (`/coord/handoff/PR-302bc/repro-main-bf3a3e863.json`)
   carries it.
 - **How often a v3 KILL carries it:** t1b 2 of 6,725; c3 1 of 6,548; c4 2 of 6,670; y3 2 of 6,442. Always the same two
-  mutants: **M13065** (68975, `CopyToTemplate_RunTwice_...`, a void-method-call in `CDODocumentTemplateLine.CopyToTemplate`)
+  mutants: **M13065** (a partner test codeunit, `CopyToTemplate_RunTwice_...`, a void-method-call in a partner table's `CopyToTemplate`)
   and **M13625** (68907, `Worksheet_AnOldFormatFileWithVariants_CollapsesToOneRow`, a remove-setrange in
   `CDOEMailTemplImpWorkshtL.CreateDocumentTemplateLines`).
 - **Against BC truth (PR-302's 228-kill check):** the only checked kill carrying the text is M13065, CONTRADICTED (a
@@ -25,7 +25,7 @@ PR-396 (lethal-code).
 ## Step 1 (before the build): M13625 on BC
 - One mutant (M13625's site, by the full site key) through PR-302bc's driver on bc4 under a lease (doctor before and
   after; released healthy), `--stop-hung-sessions`, the client at nice 19 on CPUs 0-11. The v3 hang check: c3 and c4 (the
-  same site, full DO) read 0 timeout-killed there.
+  same site, full partner-project run) read 0 timeout-killed there.
 - **BC survives** (its killing test passes under the mutant on BC): a second #8721 false kill. The text-only rule below is
   built; it catches 2 of 2 and has 0 false alarms on known truth.
 - **BC kills it with the same text:** the text alone over-flags a real kill. Stop, and narrow the signature (for example,

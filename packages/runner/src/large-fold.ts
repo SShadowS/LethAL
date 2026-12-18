@@ -23,7 +23,7 @@ import {
  * That is an inference: no crash has been measured here.
  *
  * R875: the warning reads the REAL emitted text, not an estimate. This figure is NOT a measured limit.
- * It was chosen to fire on the outliers of real code: 24 of 986 DC and DO files have a method this
+ * It was chosen to fire on the outliers of real code: 24 of 986 files of two partner projects have a method this
  * large (2026-11-08, `/coord/handoff/R-826-check/`). It warns, and never refuses.
  */
 export const LARGE_METHOD_BYTES = 512 * 1024;
@@ -130,7 +130,7 @@ export function largeMethodOf(file: FileIn, tierOf: TierResolver): LargeMethod |
   const methodBytes = largestMethodBytes(text);
   if (methodBytes < LARGE_METHOD_BYTES) return undefined;
   // R1118 (PR-157): what each listed operator would save, from a real emit each; only for a file already
-  // this large (24 of 986 DC and DO files), so the extra compiles are few.
+  // this large (24 of 986 files of two partner projects), so the extra compiles are few.
   const largestWithout = (drop: ReadonlySet<string>): number | undefined => {
     const kept = file.specs.filter((s) => !drop.has(bare(s.operatorName)));
     if (kept.length === 0) return largestMethodBytes(file.source);

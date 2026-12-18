@@ -11,7 +11,7 @@
  *     supported. at Microsoft.Dynamics.Nav.Runtime.NavSession.CreateNavTestService()
  *
  * Before this, those tests were reported only as "did not pass at baseline". On a real suite that
- * is N unexplained baseline failures — 9 of Continia Document Output's 104 test files declare a
+ * is N unexplained baseline failures — 9 of a partner project's 104 test files declare a
  * `TestPage` — and it sends the reader to debug tests that are entirely correct.
  *
  * HOW IT DIFFERS FROM R35, which is the whole reason it is a separate category rather than another

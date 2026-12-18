@@ -38,5 +38,5 @@ With #7978's compile cache on `current`, DO's daemon baseline still restarted 7 
   "test", coverage off); the basis for keeping the daemon is R-937's finding that nothing crosses requests under any isolation, and
   the cascade's firing shows the state existed inside its run. Company or User scope, `codeunit` isolation and coverage on were not
   re-measured here (R-937 covered `codeunit` isolation).
-- **The cascade regex takes a test name with no comma** (DO's 792 rows hold none), so two causes joined into one message close.
+- **The cascade regex takes a test name with no comma** (a partner project's 792 rows hold none), so two causes joined into one message close.
 - Predictions unchanged: no gate figure moves.

@@ -3,7 +3,7 @@
 Coord PR-102 (lethal-code, 2026-11-17).
 
 ## Why
-PR-101 measured the DO e-document slice: 864 mutants, `--workers 1`, c888648f, edge-4ebfe7913, `/coord/handoff/PR-101/`. On
+PR-101 measured a partner project's e-document slice: 864 mutants, `--workers 1`, c888648f, edge-4ebfe7913, `/coord/handoff/PR-101/`. On
 that slice the kill pairs (R653: one live request with a NONE entry and a mutant entry for the killing test's codeunit) ran
 1,248 entries and 5,986 tests, in 376 s.
 - The NONE entry has no covering set, so `mutantExcludes` gives it no cut, and it runs the WHOLE codeunit: 301 s.

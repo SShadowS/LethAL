@@ -63,7 +63,7 @@ Lane code, 2026-12-10. Written and committed BEFORE the first run it governs.
 - The scoped tests commit company data (per-company DO tables), as on bc6. They touch no Company record.
 
 ## 6. Limits stated now
-- **One area** (or two, with the fallback). The DO-wide exposure (sizing: up to 96% of the survivor saving) is an upper bound from shadow data, and this measures the rate on one area only.
+- **One area** (or two, with the fallback). The partner-project-wide exposure (sizing: up to 96% of the survivor saving) is an upper bound from shadow data, and this measures the rate on one area only.
 - **Reuse is uneven between the arms:**
   - N's sequences equal S0's, so N can borrow S0's evidence;
   - L's ledger orders are listed at batch start and differ from S0's, so L borrows less.

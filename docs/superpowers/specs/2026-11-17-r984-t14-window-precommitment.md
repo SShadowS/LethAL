@@ -1,4 +1,4 @@
-# R-984 DO window t14 pre-commitment: head 3fe3bd1a, --workers 3 (PR-99), PR-102 kill-pair cut, PR-103 proof readings
+# R-984 partner-project window t14 pre-commitment: head 3fe3bd1a, --workers 3 (PR-99), PR-102 kill-pair cut, PR-103 proof readings
 
 Lane lethal-bugs, 2026-11-17, committed before the window starts. Head: master 3fe3bd1a (t13's e83e0e23 + PR-102 1f850eb0 + PR-99
 a6c563a1 + PR-103 464726cf + docs). **al-runner: edge-847b1fa5a, pinned by explicit path in `/coord/handoff/R-984/v3.do-serve.json`

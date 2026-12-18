@@ -46,7 +46,7 @@ If any condition fails, keep ALL candidates, as today. The DO payoff passes all 
 ---
 
 
-Branch `lethal/r564` from master 0c967952. Measurement: `measure.md`. Only DO's 2 calls are affected (+8 keys); no
+Branch `lethal/r564` from master 0c967952. Measurement: `measure.md`. Only a partner project's 2 calls are affected (+8 keys); no
 key or ordinal moves, so the scheme stays 39.
 
 ## Rule (the orchestrator's, made concrete)

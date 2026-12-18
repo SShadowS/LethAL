@@ -12,7 +12,7 @@ interim (`/coord/handoff/PR-534/`). Written before any code.
 - **Measured** on the invented Initialize pair (`/coord/handoff/PR-534/pair/`, 4 mutants):
   - v3 `test`: 4 survived. v3 `auto`: 4 survived.
   - v3 `method`: 4 killed. BC: 4 killed.
-- **Exposure** (PR-534's census by parse): Microsoft 1,371 of 1,955 test codeunits; DO 24 of 122; DC 53 of 120.
+- **Exposure** (PR-534's census by parse): Microsoft 1,371 of 1,955 test codeunits; one partner project 24 of 122; another 53 of 120.
 
 ## The change
 1. **Shape, at generate time.** Parse the test app and mark each test codeunit of the R1269 shape. The rules are
@@ -51,10 +51,10 @@ interim (`/coord/handoff/PR-534/`). Written before any code.
 ## Predictions (each pre-committed)
 - **The Initialize pair** (`/coord/handoff/PR-534/pair/`, v3 `auto`): the main pass gives 4 survived. The recheck targets
   the 4, and all 4 become killed, marked. The 4 killers equal the `method` run's.
-- **DO file 5** (`CDOMailManagement`, 135 mutants; PR-534's `f5-test` against `f5-method`, sized by `size.ts`):
+- **Partner file 5** (a partner codeunit, 135 mutants; PR-534's `f5-test` against `f5-method`, sized by `size.ts`):
   - 0 survivors with a shaped covering codeunit, so 0 targets and 0 change.
   - The recheck does not start (no nested session), so it adds no time.
-- **DO file 1** (`CDOEMailTemplateManagement`, 1,703 mutants): the predicted kill count follows from PR-534's final
+- **Partner file 1** (a partner codeunit, 1,703 mutants): the predicted kill count follows from PR-534's final
   figures by amendment, before any DO run of this build.
 - **Cost per run:**
   - the nested session's start (generate, deploy) once, only when there are targets;

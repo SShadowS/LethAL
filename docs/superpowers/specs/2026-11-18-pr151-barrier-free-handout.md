@@ -7,7 +7,7 @@ PR-150 (TIMING's lane line).
 - **The gaps:** 9 synchronised lane gaps, 3,385 s of lane time (about 1,128 s of wall).
 - **Where they sit:** on 4 window boundaries. Each window was held open by ONE heavy procedure unit on one lane, while the other
   lanes had nothing left in that window.
-  - The worst was `CDOExtensionApp.Table.al`: 35 covered mutants, a covering set of about 1,681 tests, about 1,030 s on lane 0.
+  - The worst was a partner table file: 35 covered mutants, a covering set of about 1,681 tests, about 1,030 s on lane 0.
 - **The cause:** `runMutantsParallel` (orchestrator.ts) cuts the batch into windows (`cutWindows`, `splitWindowCaps`), and runs
   one `runScopeQueue` with one `OrderedCommit` per window. It awaits every lane before the next window starts. That await is the
   barrier.
@@ -69,7 +69,7 @@ Revision 2, after the spec-adversary (Opus). The F-numbers are its findings.
   - The floor stays: a heavy unit that is LAST in the batch still ends the phase on one lane. That is stated as a limit.
 
 ## Predictions (pre-committed; measured on a DO slice, fresh stores)
-- **The slice:** `--only` the 4 files whose units held x4's windows: `CDOContiniaPerformanceMgt.Codeunit.al`,
+- **The slice:** `--only` the 4 files whose units held x4's windows: a partner codeunit file,
   `CDOExtensionApp.Table.al`, `CDOFunctions.Codeunit.al` and `CDOSetupManagement.Codeunit.al`.
   - Plus no budget: the run completes.
   - `--workers 3`, `--peak 18 baseapp`, edge-4ebfe7913, R-984's config `v3.do-serve-xb.json`, fresh stores.

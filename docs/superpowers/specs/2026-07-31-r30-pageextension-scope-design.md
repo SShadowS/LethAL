@@ -55,7 +55,7 @@ a table". Scope and shadowing are separate indexes and stay separate. A test pin
 
 ### 2.2 The implicit `Rec` of a `pageextension` stays refused
 
-Unchanged, and now measured rather than reasoned: 0 such sites on DO, and 0 of 93 `pageextension`s
+Unchanged, and now measured rather than reasoned: 0 such sites on a partner project, and 0 of 93 `pageextension`s
 extend a page this project declares, so the `SourceTable` needed to resolve `Rec` is not available
 even in principle. Claiming it would be a guess, and a wrong receiver CLAIMS a site wrongly —
 mislabelling the mutation and suppressing the correct Tier-1 mutant under §3.2 dedup precedence.

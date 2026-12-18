@@ -7,7 +7,7 @@
       "narrowed",
       "tests-narrowed"
     ],
-    "scoreDescribes": "160 scored mutant(s) in Al/Codeunit/Codeunit 6175362 CDO Telemetry.al, Al/Codeunit/Codeunit 6175274 CDO Continia Online PDF Mgt.al, Al/Codeunit/Codeunit 6175317 CDO Core Event Handler.al, Al/Codeunit/Codeunit 6175370 CDO Merge Field Cache.al (4 of 554 .al files), with 11 of 409 baseline tests failing",
+    "scoreDescribes": "160 scored mutant(s) in partner files (4 of 554 .al files), with 11 of 409 baseline tests failing",
     "baselineTests": {
       "total": 409,
       "failing": 11
@@ -440,7 +440,7 @@
     "CDO Unhandled Purchase Tests": "Src\\Utilities\\CDOUnhandledPurchaseTests.Codeunit.al",
     "CDO Unhandled Sales Tests": "Src\\Utilities\\CDOUnhandledSalesTests.Codeunit.al",
     "CDO Unhandled Service Tests": "Src\\Utilities\\CDOUnhandledServiceTests.Codeunit.al",
-    "CDO PDF Merge Tests": "Src\\Utilities\\Codeunit 68958 CDO PDF Merge Tests.al"
+    "a partner test codeunit": "Src\\Utilities\\a partner test codeunit file"
   },
   "backend": "bcdev",
   "authoritative": true,

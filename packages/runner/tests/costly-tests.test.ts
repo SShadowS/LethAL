@@ -351,7 +351,7 @@ describe("costlyTests: amendment 1 (final outcomes, ambiguous kills, invalidated
 
   // PR-322 (R1167): the recovery carries the mutant's own covering set (plus its killer), not the recheck's whole run
   // set, so a test that only RAN in the recheck no longer counts as covering it. Named limit: a covering test of another
-  // codeunit with the killer's method name still makes the credit ambiguous (the test above; 0 of 349 on DO c2).
+  // codeunit with the killer's method name still makes the credit ambiguous (the test above; 0 of 349 on a partner project's c2).
   test("PR-322: a recovered row's covering list is the recovery's; a recheck-only test is not counted as covering", () => {
     const m = mutant("M0001");
     const events = seq([

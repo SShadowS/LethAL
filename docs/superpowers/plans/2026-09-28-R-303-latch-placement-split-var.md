@@ -40,7 +40,7 @@ So this is a defect in the product today, not a corpus artefact: any statement-g
 
 | corpus | files | BLOCK members | INBODY with `#if` as the LAST var child | other INBODY (`#if` not last) |
 | --- | --- | --- | --- | --- |
-| DC/Cloud | 1135 | 0 | 40 (17 procedures, 23 triggers) | 28 |
+| A partner project | 1135 | 0 | 40 (17 procedures, 23 triggers) | 28 |
 | System Application | 1718 | 0 | 1 (procedure) | 4 |
 | BusinessFoundation | 104 | 0 | 0 | 0 |
 | BaseApp, half 0 (`i % 2 = 0`, 4810 files), parse-only | 4810 | 8 | 3 | 11 |

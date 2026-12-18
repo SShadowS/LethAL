@@ -6,8 +6,7 @@ did not cover and should have.
 ## The module actually measured
 
 Four codeunits, 476 sites → **473 deployed mutants**, driven by `Src/Utilities`' 409 tests:
-`CDO Telemetry` (229 sites), `CDO Continia Online PDF Mgt` (196), `CDO Core Event Handler` (43),
-`CDO Merge Field Cache` (8). Four publish batches, `--max-guards-per-batch 200`.
+partner codeunits of 229, 196, 43 and 8 sites. Four publish batches, `--max-guards-per-batch 200`.
 
 | | run 1 | run 2 |
 |---|---|---|

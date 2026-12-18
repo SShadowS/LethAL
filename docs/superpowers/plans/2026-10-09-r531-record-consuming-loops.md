@@ -118,9 +118,9 @@ Orchestrator rulings:
 | corpus | deployed removed | % of corpus | tuples moved | ordinals moved |
 |---|---:|---:|---:|---:|
 | BC.History | 591 (base 447 + FILTER 84 + NEG 62) | 0.026% | 0 | 35 (all BaseApp: base 31 + FILTER 4) |
-| CDO | 6 | 0.011% | 0 | 0 |
-| DC | 17 | 0.009% | 0 | 0 |
-| DO | 6 | 0.008% | 0 | 0 |
+| Partner project 1 | 6 | 0.011% | 0 | 0 |
+| Partner project 2 | 17 | 0.009% | 0 | 0 |
+| Partner project 3 | 6 | 0.008% | 0 | 0 |
 | fixtures (19 projects) | 0 | 0 | 0 | 0 |
 
 - 0 added; `skipped` equal everywhere; hang-refused delta equals the spec delta.

@@ -3600,7 +3600,7 @@ describe("fenced coverage — the server-side object-id filter", () => {
  *
  * Neither is an error, neither changes a count, and both surface downstream only as mutants landing
  * `no-coverage` — which reads as "the suite does not cover this code", the reassuring misreading.
- * Measured on Continia Document Output: a 56/56 GREEN fenced baseline attributed 2 procedures where
+ * Measured on a partner project: a 56/56 GREEN fenced baseline attributed 2 procedures where
  * the hub attributed 13, and nothing anywhere said so.
  */
 describe("fenced coverage — the thin-coverage diagnostic", () => {

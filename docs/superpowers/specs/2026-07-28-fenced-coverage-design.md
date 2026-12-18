@@ -1,8 +1,8 @@
 # Fenced-path coverage — the client half of R58
 
 **Status:** SHIPPED 2026-07-28 — `"fenced"` is the DEFAULT (rollout step 5 done). The
-differential gate passed on both sandbox fixtures and passed its blocking criterion on Continia
-Document Output; the one open question it surfaced — 77 mutants moving `survived` -> `no-coverage`
+differential gate passed on both sandbox fixtures and passed its blocking criterion on a partner
+project; the one open question it surfaced — 77 mutants moving `survived` -> `no-coverage`
 — resolved in the fence's favour and produced R63/R61 (fixed in the same arc): the hub's covering
 sets were false, so the hub-mode `survived` verdicts were vacuous and fenced `no-coverage` is
 correct. All four frozen gates re-verified per-mutant under the new default (bcdev 3/10/3, tables
@@ -185,8 +185,8 @@ loaded and the batch dir's text is on disk. Parse it; the boundary cases come fr
    load-bearing for correctness — the client re-checks every row against the compiled package's
    `SymbolReference.json` — so a too-wide filter costs bytes and a too-narrow one loses coverage,
    which is why it is the artifact's declared ranges verbatim.
-5. ~~**Do the TARGET app's objects appear at all?**~~ **YES** — measured on Continia Document
-   Output: 12 of 13 scored mutants attributed `exact` (member level) to named DO tests.
+5. ~~**Do the TARGET app's objects appear at all?**~~ **YES** — measured on a partner
+   project: 12 of 13 scored mutants attributed `exact` (member level) to named tests.
 6. ~~**Do lines refer to the INSTRUMENTED source?**~~ **YES, confirmed by construction the moment #5
    was.** The resolved names are real procedures of the target on a 554-file project that also
    carries 137 `.dependencies` sources the map must not index (R39); a map built in the wrong frame

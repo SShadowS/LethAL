@@ -13,7 +13,7 @@
  * **What was actually missing.** The user is then told their test is `unstable`, which reads as
  * flakiness in their own suite. In a HUB coverage mode the deterministic cause is nameable: the
  * green set was measured on a `GuiAllowed=Yes` / `ClientType=Web` session and every verdict comes
- * from a `GuiAllowed=No` / `ClientType=ODataV4` one (R57, measured — 12 of 56 Document Output tests
+ * from a `GuiAllowed=No` / `ClientType=ODataV4` one (R57, measured — 12 of 56 partner-project tests
  * disagree, in the safe direction). Sending a developer to debug flakiness when the answer is "your
  * two runners are different session types" is R27/R35's shape exactly.
  *
