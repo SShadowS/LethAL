@@ -1089,8 +1089,8 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
   field over an object global, never in a table or tableextension) and only for a field the
   project declares. Measured on BaseApp, a partner project, the other BC.History apps and every fixture: +3,928
   Tier-2 mutants; 250 `true` RunTrigger flips cede to `swap-modify-flag` at the same call, none
-  orphaned; no hang refusal moves. Run-trigger tags: 12 dropped where the receiver now resolves
-  and the real predicate proves the trigger absent (a partner project's page x2, EDocOrderLineMatching,
+  orphaned; no hang refusal moves. Run-trigger tags are dropped where the receiver now resolves
+  and the real predicate proves the trigger absent (a partner project's page, EDocOrderLineMatching,
   ShpfyVariantImageExport x2, SubBillingActivities, CreateSubContractRenewal,
   ItemServCommitmentPackages, sandbox-probes LangRefusalRunner, SustExciseJnlPost,
   AITLogEntries, CommandLineTestTool), 1 added (DeleteExpiredSalesQuotes). Of R473's new skip
