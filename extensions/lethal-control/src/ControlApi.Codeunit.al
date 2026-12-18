@@ -134,8 +134,8 @@ codeunit 91003 "LC Control API"
     ///
     /// WHY THIS EXISTS: LethAL's coverage has always come from the bc-dev-mcp hub, so the BASELINE ran
     /// on one runner while every MUTANT ran on this fenced path. Measured (R55/R57), those two sessions
-    /// differ — `GuiAllowed=Yes/Web` on the hub versus `No/ODataV4` here — and 12 of 56 Continia
-    /// Document Output tests fail on the hub and pass here purely because of it. A test dropped from the
+    /// differ — `GuiAllowed=Yes/Web` on the hub versus `No/ODataV4` here — and 12 of 56 tests of
+    /// a partner project fail on the hub, and pass here, purely because of this. A test dropped from the
     /// green set takes its coverage with it, and its mutants are then reported `no-coverage`. Collecting
     /// coverage HERE lets the green set and the verdicts come from one runner.
     ///
@@ -143,7 +143,7 @@ codeunit 91003 "LC Control API"
     /// Verified (R58) that a fenced ODataV4 session records coverage identically to the hub session.</summary>
     /// <summary>OBJECT-ID FILTER (1.0.0.9, and the reason this action's signature changed): an AL
     /// `SetFilter` expression over `"Object ID"` — the target artifact's own `idRanges`, e.g.
-    /// `79000..79199` or `6175200..6175499|79000..79199`. Empty means NO filter, which is the
+    /// `79000..79199` or else `91500..91599|79000..79199`. Empty means NO filter, that is the
     /// measurement mode and not a mode any real run should use.
     ///
     /// It is not an optimisation. MEASURED 2026-07-28 on Cronus281: unfiltered, this action does not
