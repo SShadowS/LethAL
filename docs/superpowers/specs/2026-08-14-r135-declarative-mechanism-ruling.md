@@ -51,7 +51,7 @@ per-mutant artifact for a real app is a whole-project publish. The measured figu
 
 ## 3. The arithmetic Option A implies
 
-Today's DO campaign (R45's first live run, 163 mutant sites after `--only`): total 1065 s =
+Today's campaign on a partner project (R45's first live run, 163 mutant sites after `--only`): total 1065 s =
 generate 0.7 + **deploy 40.8** + baseline 863.8 + mutants 151.9 + overhead 8.5. One deploy, amortised
 over every mutant in the batch: **0.25 s of deployment per mutant**. Per-mutant execution is a median
 433 ms, p95 6.4 s (R91).

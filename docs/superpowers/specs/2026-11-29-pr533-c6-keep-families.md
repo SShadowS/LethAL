@@ -51,7 +51,7 @@ Coord PR-533 (lethal-code, 2026-11-29), on the orchestrator's word. Written befo
    - **Floor per row:** the row's own text is seen under at least one refusing mutant in the kept run.
    - **Pass:** 0 stops and 0 row differences between kept and fresh, including every NONE request and NONE entry after
      a refusal. The planted-difference self-test must catch its plant.
-3. **The baseline close** (SaveAs, 1 row): the DO check includes the refusing test's baseline request on a kept
+3. **The baseline close** (SaveAs, 1 row): the partner-project check includes the refusing test's baseline request on a kept
    daemon, with a NONE request after it, compared with fresh.
 
 ## Guards and gates

@@ -13,7 +13,7 @@ the run scored **3** swap mutants and a bar written for ~30 cannot be honestly r
 pre-commitment recorded a ±18-point limit at 30 observations; at 3 the Wilson interval is
 **43.9% – 100.0%**, which excludes nothing.
 
-Saying "100%, so DO's suite already catches argument swaps" would be the exact failure this campaign
+Saying "100%, so a partner project's suite already catches argument swaps" would be the exact failure this campaign
 was built to avoid. It is not stated, and the number below is reported only so the sample size is
 visible beside it.
 
@@ -58,7 +58,7 @@ resolvable sites; in this sample it is 100% of the scored swaps.
 ### This is the measured case for R86, in the wild
 
 Before R86, a killed mutant recorded no reason. All three of these would have read as ordinary kills,
-and the reported result would have been *"DO's suite catches 100% of argument swaps"* — a confident,
+and the reported result would have been *"a partner project's suite catches 100% of argument swaps"* — a confident,
 flattering, and entirely wrong claim, produced by machinery working exactly as designed. R86 landed
 this session; this is the first real project it has been used on, and it changed the conclusion from
 100% to 0% on the only evidence available.

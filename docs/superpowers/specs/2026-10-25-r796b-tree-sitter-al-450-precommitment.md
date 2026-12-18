@@ -31,7 +31,7 @@ which change no generation code.
 - **Per key:** the added and removed rows are exactly R796's.
   - Per operator: swap-call-arguments 71, swap-additive 1, empty-block 1, flip-boolean-literal 1, void-method-call 2, validate-to-assign 5, remove-setrange 7, swap-find-direction 5, swap-modify-flag 4, remove-testfield 4.
   - Removed: void-method-call 11, flip-boolean-literal 3.
-  - Per project: Application Test Library +36, Base Application +4, Tests-ERM +26/-5, Tests-SCM +15, Tests-SCM-Service +12/-5, Tests-VAT +5/-4, DC Cloud +3.
+  - Per project: Application Test Library +36, Base Application +4, Tests-ERM +26/-5, Tests-SCM +15, Tests-SCM-Service +12/-5, Tests-VAT +5/-4, a partner project's Cloud +3.
 - **Hang counts:** Tests-SCM's hang-capable count moves 152 -> 146. No other project's hang or skipped count moves.
 - **Gates:** every gate's frozen figures are unchanged, because the fixtures are identical. That covers the full `itest:alrunner-v3`, per mutant, on `current`. No BC leg is run. If a fixture figure moves, the work stops and the orchestrator is told.
 - **Identity bump:** the committed baselines at scheme 42 then lag the scheme. R682's check lists them; no verdict changes. Re-recording them is bookkeeping, in the merge window.

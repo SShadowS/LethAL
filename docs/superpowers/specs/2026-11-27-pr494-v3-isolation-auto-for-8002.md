@@ -1,7 +1,7 @@
 # PR-494: can LethAL lift al-runner #8002's refusals by itself? Measured on DOTests' Email area
 
 **Status:** measured, 2026-11-27 (lethal-code). **Ruled (orchestrator, 2026-11-27): NO-GO for DO.** About 12
-times the cost per covered mutant cannot be paid for by 152 kills, and DO speed is the owner's first priority. So
+times the cost per covered mutant cannot be paid for by 152 kills, and partner-project speed is the owner's first priority. So
 the 3 h recovery check is skipped: its answer could not change the decision.
 - **Reopen when either:** #8002 is fixed upstream (then `test` mode runs these tests at its own cost), or `method`
   isolation becomes much cheaper in al-runner.
@@ -86,7 +86,7 @@ holds DO data; only counts and test names appear here.
 - **The mutation rate:** about 21 mutants a minute until 19:22, then about 1 a minute once the mutants covered
   by `method`-chosen codeunits came up.
 - **The baseline:** 27 min against 7.7 (3.5 times).
-- **For DO's full project** (43,511 mutants), `auto` as it is would multiply the mutation phase by an order of
+- **For a partner project in full** (43,511 mutants), `auto` as it is would multiply the mutation phase by an order of
   magnitude.
 
 ## Recommendation (the ruling took 1 and 3, and skipped 2)

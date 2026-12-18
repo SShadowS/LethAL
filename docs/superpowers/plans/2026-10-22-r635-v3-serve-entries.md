@@ -28,7 +28,7 @@ Evidence: `/coord/handoff/R-635/measure.md`, `edge.md`, `upstream.md`. Roadmap: 
 | 4 | `lastActivated === null` is not "baseline" (confirm, Decision 11) | An explicit baseline-pass flag, set by the orchestrator around its baseline step. Tests for the confirm and Decision-11 null calls (coverage on: no throw; `baselineRefused` untouched) | §4, §9 tests 8, 14 |
 | 5 | The §5 row check cannot fail for passes | Added an echo to §5's window, AND its basis is stated plainly | §5 |
 | 6 | Wall-time projection ignores `cached:false` on codeunit-set switches | A union warm-up request per daemon; pre-committed `cached:false` count = daemons started; projection redone at about 6.5 s per extra compile | §3, §10, §11 |
-| 7 | Measure CDO's install read before building | Done (§8 of measure.md): no install read, 0 refusals, 0 of 63 differences against bc3-A. Still: a refusal of the WHOLE batch on a reason outside `V3_SERVE_SAFE_REFUSALS` refuses by name and never re-sends | §6, §7 |
+| 7 | Measure a partner project's install read before building | Done (§8 of measure.md): no install read, 0 refusals, 0 of 63 differences against bc3-A. Still: a refusal of the WHOLE batch on a reason outside `V3_SERVE_SAFE_REFUSALS` refuses by name and never re-sends | §6, §7 |
 | 8 | Codeunit selection is a case-insensitive substring match | Named as a limitation; the decoder's per-entry codeunit check is the guard | §3 |
 
 ## 0. Base, build, scope

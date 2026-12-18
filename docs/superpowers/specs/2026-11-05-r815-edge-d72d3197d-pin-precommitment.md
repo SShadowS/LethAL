@@ -26,7 +26,7 @@ code change.
 Identical to alpha.12's reading at a7ac7f50, except the version line and `timeout-is-cpu`'s figures:
 - C: 8 `pinned:` lines; `codeunit-runs-whole` defect-present; `serve-keep-reasons` `matches`.
 - N1E: completed 36/0/0.
-- O1: pass on both sets; 18 apps; CDO WorkDate 2026-08-01; commit kind "runs"; seed sub-check pass (seed 1 / `env`, identical when
+- O1: pass on both sets; 18 apps; partner-project WorkDate 2026-08-01; commit kind "runs"; seed sub-check pass (seed 1 / `env`, identical when
   pinned, differing with no variable).
 - X: (b) 3/0/0, (d) "Sleep rule RETIRED".
 - T: "T: pinned 48 rows (pin edge-d72d3197d, #5603, #5607)", 318/70/18, 0 refused tests.

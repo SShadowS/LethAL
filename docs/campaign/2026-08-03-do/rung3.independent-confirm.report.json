@@ -7,7 +7,7 @@
       "tests-narrowed",
       "stop-hung-sessions"
     ],
-    "scoreDescribes": "148 scored mutant(s) in Al/Codeunit/Codeunit 6175297 CDO Send Cust. Statement Mgt.al (1 of 554 .al files)",
+    "scoreDescribes": "148 scored mutant(s) in a partner codeunit file (1 of 554 .al files)",
     "baselineTests": {
       "total": 80,
       "failing": 0

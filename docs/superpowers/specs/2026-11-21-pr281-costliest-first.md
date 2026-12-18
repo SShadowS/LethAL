@@ -2,7 +2,7 @@
 
 Coord PR-281 (lethal-code, 2026-11-21). From PR-274 (`/coord/handoff/PR-274/result.md`).
 - **The idle tail:** at 6-8 lanes most lanes idle for their last 400-1,060 s while one lane finishes, so 8 lanes beat 6 by
-  only 10% on a 22-file DO slice.
+  only 10% on a 22-file partner-project slice.
 - **The cause:** `runScopeQueue` hands out procedure scopes strictly in manifest order (`nextUnit++`).
 
 ## The premise, measured before writing this

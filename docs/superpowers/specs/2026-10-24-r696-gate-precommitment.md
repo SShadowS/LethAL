@@ -40,6 +40,6 @@ Each BC gate runs on a server whose proof row in `docs/gates/servers.md` lists i
 | Corpus | Removed | Of | Share |
 |---|---:|---:|---:|
 | BaseApp | 6,495 | 743,985 | 0.87% |
-| DC | 1,257 | 200,517 | 0.63% |
-| DO | 239 | 81,017 | 0.29% |
-| CDO | 150 | 57,376 | 0.26% |
+| Partner project 1 | 1,257 | 200,517 | 0.63% |
+| Partner project 2 | 239 | 81,017 | 0.29% |
+| Partner project 3 | 150 | 57,376 | 0.26% |

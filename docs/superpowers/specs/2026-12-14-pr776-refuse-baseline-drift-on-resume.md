@@ -126,7 +126,7 @@ This is not drift: it needs no flip and no earlier baseline.
 - `--resume-run <refused run>` is refused with its own reason: that run was stopped for baseline drift or because no test passed, and which run to resume. Today's text would wrongly say that it was scoped differently.
 - The cost: verdicts the refused run scored itself in earlier batches are scored again. The message gives that number when it is not zero (killed, timeout-killed and survived rows), and the guide names this cost.
 - **Can that happen on a full DO run?** On al-runner-v3, no: every stored full DO run has one batch (c8's four runs, T1, T3, do1), so a refusal comes before any scoring. On bcdev it depends on `--max-guards-per-batch`. Without it there is
-  one batch. With the DO runbook's 800, the 43,511 mutants make at least 55 batches, and a refusal can come after hours. In the stores, only four runs have more than one batch, all with 10 mutants.
+  one batch. With the runbook's 800 for a partner project, the 43,511 mutants make at least 55 batches, and a refusal can come after hours. In the stores, only four runs have more than one batch, all with 10 mutants.
 - **Its baseline snapshot is not deleted** (except when no test is green, above). The next resume normally reuses it and meets the same flip. It is not always usable: a run with a closed test app stores it as pending, and a baseline with a test LethAL stopped
   stores none. Then the baseline usually runs again.
 - If an older green snapshot is reused while T is really red, no flip is seen. That exists today. It gives no false kill on bcdev or al-runner-v3: a kill counts only after its test passed again without the mutant (checked in the code for every kill path, not run). Those rows

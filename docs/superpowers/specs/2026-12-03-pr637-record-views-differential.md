@@ -3,12 +3,12 @@
 Coord PR-637, lethal-bugs, 2026-12-03. Written before any BC run. Branch `lethal/pr-637`.
 
 ## Why: picked by data
-- **The tool:** `scripts/census-builtin-use.ts` (new on this branch). It parses DO's cloud app (589 files) and keys every
+- **The tool:** `scripts/census-builtin-use.ts` (new on this branch). It parses a partner project's cloud app (589 files) and keys every
   built-in call by receiver type and method. A call counts only if al-runner's own `docs/language-catalog.json` names it,
   so project and dependency procedures never count. It runs the same keying over the 42 families' emitted apps, and
   weights each call by the c8 tests that reach its procedure.
 - **The result:**
-  - 10,218 built-in calls, 289 keys; the families cover 407 keys; 81 of DO's keys are not covered;
+  - 10,218 built-in calls, 289 keys; the families cover 407 keys; 81 of the partner project's keys are not covered;
   - the table (key names and counts only) is in `/coord/handoff/PR-637/ranking.md`.
 - **The top uncovered group** forms one family:
   - RecordRef: FindLast (105 tests), FieldExist (87), LockTable (62), SetView (45), GetPosition (43), SetPosition (29),

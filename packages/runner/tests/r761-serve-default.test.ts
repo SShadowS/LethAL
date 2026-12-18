@@ -391,7 +391,7 @@ describe("R761: the default transport", () => {
     }
   });
 
-  // R1002 (coord R-991): DC's three shapes, /coord/handoff/R-991/shapes/, 97 mutants equal on edge-847b1fa5a.
+  // R1002 (coord R-991): a partner project's three shapes, /coord/handoff/R-991/shapes/, 97 mutants equal on edge-847b1fa5a.
   test("R1002: DC's three measured shapes stay on serve (the dot one where the row fields carry the method); their unmeasured neighbours do not", async () => {
     // red when the widening is missing
     for (const name of ["(Test Case) W1 - Check 1 - Some Name", "// New Check feature"]) {

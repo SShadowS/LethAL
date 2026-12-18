@@ -8,7 +8,7 @@
       "tests-testpage-unsupported",
       "untargeted-triggers"
     ],
-    "scoreDescribes": "38 scored mutant(s) in **/Table 6175289 CDO E-Mail Templ.Imp.Worksht.L.al, **/Codeunit 6175312 CDO Unhandled Sales Pages Mgt.al, **/Page 6175444 CDO Html Colors.al, **/Table 6175296 CDO Temp Blob.al, **/Codeunit 6175317 CDO Core Event Handler.al, **/Codeunit 6175386 CDO DC Perm. Assignment Mgt.al, **/Page 6175468 CDO Output Profile Conflicts.al, **/Codeunit 6175366 CDO Email Translate Mgt.al, **/Codeunit 6175324 CDO Xml Node.al, **/Codeunit 6175287 CDO Essential Module License.al, **/Codeunit 6175357 CDO Master Data Mgt. Subsc.al, **/Codeunit 6175370 CDO Merge Field Cache.al (12 of 554 .al files), with 71 of 1311 baseline tests failing",
+    "scoreDescribes": "38 scored mutant(s) in partner files (12 of 554 .al files), with 71 of 1311 baseline tests failing",
     "baselineTests": {
       "total": 1311,
       "failing": 71
@@ -216,7 +216,7 @@
     "CDO Unhandled Purchase Tests": "Src\\Utilities\\CDOUnhandledPurchaseTests.Codeunit.al",
     "CDO Unhandled Sales Tests": "Src\\Utilities\\CDOUnhandledSalesTests.Codeunit.al",
     "CDO Unhandled Service Tests": "Src\\Utilities\\CDOUnhandledServiceTests.Codeunit.al",
-    "CDO PDF Merge Tests": "Src\\Utilities\\Codeunit 68958 CDO PDF Merge Tests.al"
+    "a partner test codeunit": "Src\\Utilities\\a partner test codeunit file"
   },
   "backend": "bcdev",
   "authoritative": true,
@@ -1370,7 +1370,7 @@
       "coverageAttribution": "exact",
       "guardObserved": true,
       "killingTest": "InLogFilter_WhenEmptyFilter_ReturnsTrue",
-      "killingTestFailure": "The Integer does not exist. Identification fields and values: Number='0'\nCDO Unhandled Sales Pages Mgt.(CodeUnit 6175312).InLogFilter line 23 - Continia Document Output by Continia Software version 28.4.20672.30757;CDO Unhandled Sales Tests(CodeUnit 68908).InLogFilter_WhenEmptyFilter_ReturnsTrue line 13 - Continia Document Output 365 - Test by Continia Software version 28.4.0.6;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.0.46665.48632;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.0.46665.48632;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.0.46665.48632;Test Suite Mgt.(CodeUnit 130456).RunAllTests line 9 - Test Runner by Microsoft version 28.0.46665.48632;LC Run Method(CodeUnit 71007).RunOneMethod line 41 - LethAL Control by LethAL version 1.0.0.14;LC Run Method(CodeUnit 71007).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.14;LC Control API(CodeUnit 71003).RunMutant line 31 - LethAL Control by LethAL version 1.0.0.14;"
+      "killingTestFailure": "The Integer does not exist. Identification fields and values: Number='0'\na partner codeunit.InLogFilter line 23 - a partner app;a partner test codeunit.InLogFilter_WhenEmptyFilter_ReturnsTrue line 13 - a partner app;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.0.46665.48632;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.0.46665.48632;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.0.46665.48632;Test Suite Mgt.(CodeUnit 130456).RunAllTests line 9 - Test Runner by Microsoft version 28.0.46665.48632;LC Run Method(CodeUnit 71007).RunOneMethod line 41 - LethAL Control by LethAL version 1.0.0.14;LC Run Method(CodeUnit 71007).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.14;LC Control API(CodeUnit 71003).RunMutant line 31 - LethAL Control by LethAL version 1.0.0.14;"
     },
     {
       "mutantCode": "M0040",
@@ -10101,7 +10101,7 @@
       "coverageAttribution": "exact",
       "guardObserved": true,
       "killingTest": "CheckFeatureIsEnabled_WhenFeatureEnabledAndCheckEnabled_ShouldNotShowMessage",
-      "killingTestFailure": "The Temp. App Feature does not exist. Identification fields and values: App Code='CDO',Code='GCMURLJYCQAGIZRRHPSS'\nCDO Core Event Handler(CodeUnit 6175317).CheckFeatureIsEnabled line 15 - Continia Document Output by Continia Software version 28.4.20672.30757;CDO Core Event Handler Tests(CodeUnit 68856).CheckFeatureIsEnabled_WhenFeatureEnabledAndCheckEnabled_ShouldNotShowMessage line 11 - Continia Document Output 365 - Test by Continia Software version 28.4.0.6;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.0.46665.48632;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.0.46665.48632;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.0.46665.48632;Test Suite Mgt.(CodeUnit 130456).RunAllTests line 9 - Test Runner by Microsoft version 28.0.46665.48632;LC Run Method(CodeUnit 71007).RunOneMethod line 41 - LethAL Control by LethAL version 1.0.0.14;LC Run Method(CodeUnit 71007).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.14;LC Control API(CodeUnit 71003).RunMutant line 31 - LethAL Control by LethAL version 1.0.0.14;"
+      "killingTestFailure": "The Temp. App Feature does not exist. Identification fields and values: App Code='<partner>',Code='GCMURLJYCQAGIZRRHPSS'\na partner codeunit.CheckFeatureIsEnabled line 15 - a partner app;a partner test codeunit.CheckFeatureIsEnabled_WhenFeatureEnabledAndCheckEnabled_ShouldNotShowMessage line 11 - a partner app;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.0.46665.48632;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.0.46665.48632;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.0.46665.48632;Test Suite Mgt.(CodeUnit 130456).RunAllTests line 9 - Test Runner by Microsoft version 28.0.46665.48632;LC Run Method(CodeUnit 71007).RunOneMethod line 41 - LethAL Control by LethAL version 1.0.0.14;LC Run Method(CodeUnit 71007).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.14;LC Control API(CodeUnit 71003).RunMutant line 31 - LethAL Control by LethAL version 1.0.0.14;"
     },
     {
       "mutantCode": "M0483",
@@ -10157,7 +10157,7 @@
       "coverageAttribution": "exact",
       "guardObserved": true,
       "killingTest": "CheckFeatureIsEnabled_WhenFeatureEnabledAndCheckNotEnabled_ShouldShowMessage",
-      "killingTestFailure": "The Temp. App Feature does not exist. Identification fields and values: App Code='CDO',Code='GCMURLJYCQAGIZRRHPSS'\nCDO Core Event Handler(CodeUnit 6175317).CheckFeatureIsEnabled line 37 - Continia Document Output by Continia Software version 28.4.20672.30757;CDO Core Event Handler Tests(CodeUnit 68856).CheckFeatureIsEnabled_WhenFeatureEnabledAndCheckNotEnabled_ShouldShowMessage line 14 - Continia Document Output 365 - Test by Continia Software version 28.4.0.6;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.0.46665.48632;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.0.46665.48632;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.0.46665.48632;Test Suite Mgt.(CodeUnit 130456).RunAllTests line 9 - Test Runner by Microsoft version 28.0.46665.48632;LC Run Method(CodeUnit 71007).RunOneMethod line 41 - LethAL Control by LethAL version 1.0.0.14;LC Run Method(CodeUnit 71007).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.14;LC Control API(CodeUnit 71003).RunMutant line 31 - LethAL Control by LethAL version 1.0.0.14;"
+      "killingTestFailure": "The Temp. App Feature does not exist. Identification fields and values: App Code='<partner>',Code='GCMURLJYCQAGIZRRHPSS'\na partner codeunit.CheckFeatureIsEnabled line 37 - a partner app;a partner test codeunit.CheckFeatureIsEnabled_WhenFeatureEnabledAndCheckNotEnabled_ShouldShowMessage line 14 - a partner app;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.0.46665.48632;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.0.46665.48632;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.0.46665.48632;Test Suite Mgt.(CodeUnit 130456).RunAllTests line 9 - Test Runner by Microsoft version 28.0.46665.48632;LC Run Method(CodeUnit 71007).RunOneMethod line 41 - LethAL Control by LethAL version 1.0.0.14;LC Run Method(CodeUnit 71007).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.14;LC Control API(CodeUnit 71003).RunMutant line 31 - LethAL Control by LethAL version 1.0.0.14;"
     },
     {
       "mutantCode": "M0485",

@@ -39,7 +39,7 @@ Options weighed:
 |---|---|---|
 | (i) batch level, after baseline: lend the batch's survivors only if green-now ⊆ green-at-source | Misses coverage that changed between runs. Needs a `batch_index` on baseline rows (none today). A `--resume`-carried batch has no baseline rows, and a partly carried batch's rows are the wrong run's. | Schema change. One new green test re-runs every survivor of the batch. |
 | **(ii) per mutant, after baseline, against `covering_tests`** | Exact: compares with what M actually faced. Covers carried rows, snapshot reuse, multi-batch, and coverage drift. No schema change. | Re-runs only mutants that face a new test. Known-survivor rows must record a list (below). |
-| (iii) refuse the whole history when the source baseline had any non-pass row | Still blind to fully carried batches and to coverage drift. | 40 of 101 local runs have a non-pass row. Tables fixture, DO rung 2 (11 Job Queue tests) and the R85 projects (71 TestPage) would never lend again. |
+| (iii) refuse the whole history when the source baseline had any non-pass row | Still blind to fully carried batches and to coverage drift. | 40 of 101 local runs have a non-pass row. Tables fixture, a partner project's rung 2 (11 Job Queue tests) and the R85 projects (71 TestPage) would never lend again. |
 
 Recommended: (ii).
 

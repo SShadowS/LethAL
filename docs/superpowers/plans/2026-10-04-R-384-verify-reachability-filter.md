@@ -25,7 +25,7 @@ Review (claude-adversary-r1) and rulings R1-R4. Changed sections are marked [r2]
 
 Since R-371 a shared-helper edit turns many tests "new", and `planVerify` adds every new test to
 every survivor's request (`verify.ts:914`). Extra runs are about S x N + 2N. Above
-`--max-new-tests` (50) verify refuses `too-many-new-tests`: about 1 procedure edit in 6 on DC,
+`--max-new-tests` (50) verify refuses `too-many-new-tests`: about 1 procedure edit in 6 on a partner project,
 1 in 9 on DO, every edit on BaseApp Test (R-371 r2 relaxed table).
 
 ## Key finding: the coverage is already being collected

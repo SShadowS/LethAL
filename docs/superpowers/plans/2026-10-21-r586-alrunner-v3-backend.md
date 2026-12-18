@@ -115,7 +115,7 @@ Words used below:
 |---|---|---|
 | Backend id | `al-runner-v3` | Upstream's product is now "AL Runner" v3; `al-runtime-rs` is archived. |
 | `kind` | required `BackendCapabilities.kind`; every backend branch keys on it, never on `authoritative` | today `!caps.authoritative` MEANS v2 (C1) |
-| Pin | `alrunner 3.0.0-alpha.2 (91253f2d6)` | ruling: alpha.3 refuses all 21 CDO-slice tests (#5606) |
+| Pin | `alrunner 3.0.0-alpha.2 (91253f2d6)` | ruling: alpha.3 refuses all 21 tests of a partner project's slice (#5606) |
 | Transport | one-shot only (`al-runner test`) | ruling |
 | Selection | ONE `--codeunit <id>` per call, rows read by structured `codeunit` + `method` | v3 runs the whole codeunit anyway (#5611); #5572 and #5612 disappear |
 | Compile proof | alc on every batch and the test app on every `deploy()`; bound at `run()` to the bytes, `app.json` files, package list and the last activated id | #5602 |
@@ -213,7 +213,7 @@ the batch's `execute` mutants `error`; `ArtifactPrepareError` -> the session sto
 | sandbox-app batch | 0.68-0.69 s |
 | sandbox-tests against the batch `.app` | 0.74-0.80 s |
 | broken sandbox-app batch | 0.56 s, exit 1, AL0118 (v3 on it: exit 7, 1 pass) |
-| CDO slice batch (1,112 files) | 6.91 s, 6.96 s |
+| Partner project slice batch (1,112 files) | 6.91 s, 6.96 s |
 | CDO test app against the batch `.app` | 4.36 s, 3.82 s |
 
 ## 4. Selection and kill attribution
@@ -328,13 +328,13 @@ stops matching.
 - An executed `Sleep(600000)` line (probe `ProbeHang.Codeunit.al` line 27) IS hit in `--coverage-json`.
 - sandbox-app, 10 one-shot `--codeunit 79100` calls each: 23 ms mean without `--coverage-json`, 20 ms with it
   (noise); the file is 28 KB.
-- CDO slice (measured by the lane, `plan-measure/covjson-cost-cdo.txt`): 5 calls of codeunit 68933 each, mean
+- Partner slice (measured by the lane, in its cost file under `plan-measure/`): 5 calls of a partner test codeunit each, mean
   1,696 ms plain and 2,045 ms with `--coverage-json` (+20.6%, a 5.5 MB file). Under the +25% limit, so the coverage
   rule stands and the static fallback is NOT built.
 - A covered Sleep costs 0 under a mutant (Sleep is a no-op), so the 10 x N outer bound needs no allowance for it.
 
 **Residual, stated:** Sleeps inside dependency code (on the CDO closure, counted: Base Application 28 lines, System
-Application 3, Business Foundation 1, Tests-TestLibraries 5; the Continia apps 0) are not in v3's coverage and are
+Application 3, Business Foundation 1, Tests-TestLibraries 5; the partner apps 0) are not in v3's coverage and are
 NOT caught. Known-difference row `v3-sleep-noop-dependency`. The CDO target's own 3 Sleep lines are in
 `CDO Continia Online PDF Mgt` and `CDO Send Mail Management`, not in the slice's codeunit; the gate fixtures hold no
 Sleep (sandbox-probes, which does, is in no gate). Predicted §6 refusals on every leg: 0.
@@ -407,10 +407,10 @@ compares the set of mutants carrying each note tag and each §6 refusal with the
 | S3 | same, `selectorMode: "resource"` | - | - | refused by name |
 | N1 | sandbox-names + -tests | al-runner | lethal-code's `itest:bcdev-names` result on bc1 (log cited), equal to `bcdev.names.baseline.json` | 36 / 0 / 0, 0 of 36 differ |
 | X | the sandbox-app batch, through the backend directly; and (d)-(f) on the Sleep probes | - / al-runner | - | (a) AlcCompileError, 0 spawns; (b) v3 alone exits 7 with 1 pass; (c1-c3) as r2; (c4) the selector rewritten to ANOTHER manifest id than the last activated -> `AlRunnerV3UnprovenBatchError`; (c5) one byte changed in `active/app.json` or one file added to `<deps>` -> the same; (d) the Sleep positive control (§6); (e) a removed coverage document; (f) a missing per-test entry, an absent indexed line, an unowned hit: each fails closed as the pre-commitment says |
-| D1 | R546 CDO slice (opt-in corpus) | none | bc3's live `docs/measurements/r594/bc3-A.report.json` (the hook fired); R546's Cronus28 `bc-A` the cross-check | 51 / 12 / 0, 0 of 63 differ |
+| D1 | R546 partner slice (opt-in corpus) | none | bc3's live `docs/measurements/r594/bc3-A.report.json` (the hook fired); R546's Cronus28 `bc-A` the cross-check | 51 / 12 / 0, 0 of 63 differ |
 | D1c | same | al-runner | bc3's live `bc3-B`; R546's `bc-B` the cross-check | 51 / 8 / 4, 0 of 63 differ |
 
-**bc3 hook (R594): fired.** R594 measured the slice live on bc3 (BC 28.4 W1, Continia stack in Dev scope) at 63 of 63
+**bc3 hook (R594): fired.** R594 measured the slice live on bc3 (BC 28.4 W1, partner stack in Dev scope) at 63 of 63
 equal to bc-A and bc-B per mutant, so `D_LEG_ORACLE` names bc3's reports.
 
 **M5, D1c through the shim: done** by the lane: 51 / 8 / 4, baseline green, 0 of 63 differ from bc-B, 560 s
@@ -494,7 +494,7 @@ Closed by the delta review: Q14 (merge order: second merger makes `kind` require
 (probe widened), Q18 (moot), Q19 (F4 package list and F6d). Open:
 - **Q17. Coverage of a refused row** (does `--coverage-json` report lines for a test v3 refused?). Branch (b) of the I3
   note works without it.
-- **Q20: closed, measured** (+20.6% on CDO, under the +25% limit; no static fallback).
+- **Q20: closed, measured** (+20.6% on a partner project, under the +25% limit; no static fallback).
 - **Q21: closed by rule** (I-1 (3)): a top-level hit on an indexed Sleep line that no per-test entry owns sends every
   covering pass of the call to `error`. Whether v3 attributes OnRun or subscriber lines to a test is still unmeasured,
   but either answer is now safe.
@@ -502,12 +502,12 @@ Closed by the delta review: Q14 (merge order: second merger makes `kind` require
   no test reached?** Case 2 of §6 assumes it (the reviewer saw zero-hit statements in the probe's `cov.json`). On the
   CDO slice the 3 indexed Sleep lines are in two files the slice's tests do not reach. If v3 omits such a file from the
   top-level list, case 2 sends every covering pass of the D legs to `error`, so D1's 12 and D1c's 8 survivors would
-  read `error` and the D predictions break. One light read of a D1c `--coverage-json` (does it list `Codeunit 6175274
-  CDO Continia Online PDF Mgt.al` and `Codeunit 6175335 CDO Send Mail Management.al` with their Sleep lines at 0 hits?)
+  read `error` and the D predictions break. One light read of a D1c `--coverage-json` (does it list two partner codeunit
+  files with their Sleep lines at 0 hits?)
   settles it; the Q20 runs deleted their 5.5 MB files, so this needs one CDO call. If they are absent, v3's list holds only files
   something ran, so an absent file was not executed in that call; case 2 then fails closed only for an indexed line
   missing from a file v3 DID list (a file present but the Sleep statement not, which means v3 cannot see that line).
   The pre-commitment's D figures stand only if this is measured before the lane commits it.
-- **Q22. The notes at 51 of 51 on a real suite.** The I1 note fires on every CDO kill. It is honest but carries
+- **Q22. The notes at 51 of 51 on a real suite.** The I1 note fires on every kill on the partner slice. It is honest but carries
   little signal there; should it be counted only, or narrowed (for example to kills where an earlier covering test
   FAILED under the mutant)?

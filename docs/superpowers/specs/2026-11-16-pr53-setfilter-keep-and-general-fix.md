@@ -1,6 +1,6 @@
 # PR-53 pre-commitment: the SetFilter-Boolean refusal joins the keep-list; rule A's assignment variant; a proposal for a general fix
 
-Status: pre-commitment (coord PR-53, lethal-code, 2026-11-16), before the build. DO window t7 (`/coord/handoff/R-984/`): 35 of 68
+Status: pre-commitment (coord PR-53, lethal-code, 2026-11-16), before the build. A partner-project window t7 (`/coord/handoff/R-984/`): 35 of 68
 daemon closes came from one baseline-refused test, sent once per mutant request. That is PR-47's GoToKey pattern again. Evidence:
 `/coord/handoff/PR-53/`. Invented AL only.
 

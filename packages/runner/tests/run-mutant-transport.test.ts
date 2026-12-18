@@ -769,7 +769,7 @@ describe("RunMutantTransport.runWithCoverage — filter + stats", () => {
 /**
  * R53. A non-terminating mutant makes RunMutant hang. Today the client aborts at its budget and
  * must classify `in-flight-unknown` — BC may still be executing — which quarantines the tier and
- * blocks every mutant behind it (125 of 138 on Document Output).
+ * blocks every mutant behind it (125 of 138 on a partner project).
  *
  * The mechanism, MEASURED (`scripts/r53-probe/`): a second session can stop the first, and BC then
  * answers the STILL-OPEN original request with an HTTP 408 naming the AL `StopSession` call. So the

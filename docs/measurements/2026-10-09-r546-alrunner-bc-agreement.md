@@ -31,7 +31,7 @@ No verdict moves. This closes the case [[R121]] recorded as unmeasured, and it i
 
 ## What this bounds
 
-- **One codeunit:** `CDO Recipient Mgt.`, 63 mutants, 21 tests, of one project. The result says the two backends agree on THIS slice. It is not an agreement rate for al-runner in general, and it does not explain the owner's report of differences on other code.
+- **One codeunit:** a partner codeunit, 63 mutants, 21 tests, of one project. The result says the two backends agree on THIS slice. It is not an agreement rate for al-runner in general, and it does not explain the owner's report of differences on other code.
 - **No UI coverage.** The slice's one UI call, a `Page.Run` in `ShowRecipientsSetup`, is reached by no test. Its agreement (survived on both sides in leg A, no-coverage on both in leg B) says nothing about UI behaviour.
 - **What is absent:** reports, `TestPage`s, multi-object files ([[R383]]) and `#if`-wrapped objects ([[R497]]). Code with those shapes is where differences are expected.
 

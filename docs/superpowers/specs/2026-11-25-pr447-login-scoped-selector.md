@@ -104,7 +104,7 @@ Evidence:
   | 64 | 8 | 17.0% | 33.6-35.0% |
 
   - Hashed buckets (id mod N) are worse at every cost: N=1024 gives 30.1-31.5%, and N=64 gives 0.7-0.9%.
-  - **The proposed default is K = 64,** decided by the price below. That gives about 680 files for DO, and the
+  - **The proposed default is K = 64,** decided by the price below. That gives about 680 files for a partner project, and the
     measured B shape.
 
 ## (F1) The on-disk activation paths

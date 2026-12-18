@@ -142,7 +142,7 @@ These are checked on the built branch from production keys, and the gate is 0 lo
 ## Expected price (production re-price against fresh master legs)
 - **BC.History:** about 0.049% (estimate). If it lands over 0.05% with a mostly over-refusal remainder, the
   residual groups go to the orchestrator for a ruling.
-- **DC:** about 0.110%, accepted over the bar. R572 shows its split into real 26, plausible 84 and over-refusal 101.
+- **Partner project 1:** about 0.110%, accepted over the bar. R572 shows its split into real 26, plausible 84 and over-refusal 101.
 - **DO and CDO:** 12 each, all real.
 - **Identity:** 0 tuples and 0 ordinals moved, measured. If any moves, I ask for the next scheme.
 
@@ -202,7 +202,7 @@ r1: `adversary-r1.md`.
   condition.
 - **2026-10-11:**
   - Option (b): the procedure-level D + reachable writers + cursor-touch rule.
-  - DC at about 0.083% is ACCEPTED over the bar, because about 110 of DC's refusals sit on real or plausible
+  - Partner project 1 at about 0.083% is ACCEPTED over the bar, because about 110 of its refusals sit on real or plausible
     hangs.
   - R572 shows DC's cost split into real, plausible and over-refusal, and names the hangs per corpus.
   - The site-level variant is filed as its own item, with its lower bound (DC about 87).
@@ -245,9 +245,9 @@ A refused chain gets R570's existing treatment. A test seam, `r572Seam = { on: t
 ## Expected price (re-measured on the built branch, against fresh master 4ca6b4d1 legs, per mutant)
 | corpus | estimate |
 |---|---|
-| DC | about 160 (0.083%), ACCEPTED over the bar |
-| DO | about 12 (0.015%) |
-| CDO | about 12 (0.022%) |
+| Partner project 1 | about 160 (0.083%), ACCEPTED over the bar |
+| Partner project 2 | about 12 (0.015%) |
+| Partner project 3 | about 12 (0.022%) |
 | BC.History | at most 931 (0.042%) |
 | fixtures | 0 |
 
@@ -276,7 +276,7 @@ R572 tables DC's cost split into real, plausible and over-refusal, with the hang
 
 ## Filed with this item
 The site-level variant gets a new item, with the next free id taken right before writing. It refuses only the
-state-writing sites plus the callee's local feeds. Its lower-bound estimate is DC about 87 (0.045%) and DO/CDO 11
+state-writing sites plus the callee's local feeds. Its lower-bound estimate is partner project 1 about 87 (0.045%) and partner projects 2 and 3 11
 each. The risk it carries is that local-feed tracking is a new place for misses.
 
 ## Tests (`packages/builtin-tier1/tests/r572-flag-fed.test.ts`; each red-checked alone, full output read)
@@ -340,7 +340,7 @@ A test seam (`r572Seam = { on: true }`) gives the R570-only leg.
 ## Expected price (re-measured on the built branch, against fresh master legs taken after R-570 merges)
 | corpus | price | share |
 |---|---|---|
-| DC Cloud | -26, all in `CDC Document`.BuildTempLinesTransLookup | 0.014% |
+| Partner project 1 Cloud | -26, all in one partner codeunit's procedure | 0.014% |
 | BaseApp | -145 | 0.020% of BaseApp; 0.007% of BC.History |
 | CDO, DO, the fixtures, and the other BC.History projects | 0 | |
 

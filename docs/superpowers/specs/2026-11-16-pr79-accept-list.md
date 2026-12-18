@@ -15,7 +15,7 @@ The owner can object here. The reasons, from a spec-adversary review of an R443-
      `carryOff`).
    - A probe counted the deployed sites that share their coarse tuple with a site on another line. Each of those is withheld
      on a pull request that touches only its own line:
-     - the private DO copy: 33,207 of 45,021 (73.8%);
+     - the private copy of a partner project: 33,207 of 45,021 (73.8%);
      - gift-card: 17 of 65 (26%).
    - So an R443-based accept list would fail for about three in four survivors in CI. `--fail-on-survivors` would exit 9 on
      reviewed survivors forever.

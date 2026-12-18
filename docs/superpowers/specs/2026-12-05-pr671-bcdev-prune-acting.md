@@ -130,7 +130,7 @@ Counts, file paths and test names only; no DO source.
 - A reaching test runs the mutated code and leaves state behind. A later test, which does not reach, reads that state
   and fails.
 - That is a kill today, and SUFFIX would drop it, since the later test never reaches.
-- The audit only samples this risk. 0 of 2,123 decided kills on DO had this shape (PR-575), but the shape is real
+- The audit only samples this risk. 0 of 2,123 decided kills on a partner project had this shape (PR-575), but the shape is real
   (R206's 8 warm-only kills).
 
 **The state that carries it**, and where:

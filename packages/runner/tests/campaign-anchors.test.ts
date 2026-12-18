@@ -25,7 +25,7 @@ function reportWith(
 ): SessionReport {
   const full = mutants.map((m, i) => ({
     mutantCode: m.mutantCode ?? `M${String(i).padStart(4, "0")}`,
-    file: m.file ?? "Codeunit 6175297 CDO Send Cust. Statement Mgt.al",
+    file: m.file ?? "Codeunit 91597 Stmt Mail Sender Mgt.al",
     line: m.line ?? 100,
     operatorName: m.operatorName ?? "lethal.negate-conditional",
     verdict: m.verdict ?? "no-coverage",
@@ -162,8 +162,8 @@ function reportListing(files: readonly string[]): SessionReport {
 describe("reconcileNotInstrumented", () => {
   test("passes when every file the report calls uninstrumentable really is, by object header", () => {
     const rec = reconcileNotInstrumented(reportListing(["Page/P.al", "Report/R.al"]), [
-      { path: "Page/P.al", source: 'page 6175272 "P" { }' },
-      { path: "Report/R.al", source: 'report 6175273 "R" { }' },
+      { path: "Page/P.al", source: 'page 91572 "P" { }' },
+      { path: "Report/R.al", source: 'report 91573 "R" { }' },
     ]);
     expect(rec.passed).toBe(true);
     expect(rec.checked).toBe(2);
@@ -171,8 +171,8 @@ describe("reconcileNotInstrumented", () => {
 
   test("FAILS, naming the file, when the report claims uninstrumentable and the header says codeunit", () => {
     const rec = reconcileNotInstrumented(reportListing(["Page/P.al", "Codeunit/C.al"]), [
-      { path: "Page/P.al", source: 'page 6175272 "P" { }' },
-      { path: "Codeunit/C.al", source: 'codeunit 6175271 "C" { }' },
+      { path: "Page/P.al", source: 'page 91572 "P" { }' },
+      { path: "Codeunit/C.al", source: 'codeunit 91571 "C" { }' },
     ]);
     expect(rec.passed).toBe(false);
     expect(rec.offenders).toEqual(["Codeunit/C.al"]);
@@ -182,7 +182,7 @@ describe("reconcileNotInstrumented", () => {
   test("throws rather than reconciling a subset when a listed file's source is missing", () => {
     expect(() =>
       reconcileNotInstrumented(reportListing(["Page/P.al", "Report/R.al"]), [
-        { path: "Page/P.al", source: 'page 6175272 "P" { }' },
+        { path: "Page/P.al", source: 'page 91572 "P" { }' },
       ]),
     ).toThrow(/no source supplied for 1 file/);
   });
@@ -190,8 +190,8 @@ describe("reconcileNotInstrumented", () => {
   test("throws when handed a file the report never listed — it classifies the report's own claims", () => {
     expect(() =>
       reconcileNotInstrumented(reportListing(["Page/P.al"]), [
-        { path: "Page/P.al", source: 'page 6175272 "P" { }' },
-        { path: "Codeunit/Other.al", source: 'codeunit 6175271 "Other" { }' },
+        { path: "Page/P.al", source: 'page 91572 "P" { }' },
+        { path: "Codeunit/Other.al", source: 'codeunit 91571 "Other" { }' },
       ]),
     ).toThrow(/not in the report's notInstrumented list/);
   });
@@ -206,9 +206,9 @@ describe("reconcileNotInstrumented", () => {
 describe("notInstrumentedOracle", () => {
   test("counts by object header kind, independent of LethAL's own accounting", () => {
     const files = [
-      { path: "a.al", source: 'codeunit 6175271 "A" { }' },
-      { path: "b.al", source: 'page 6175272 "B" { }' },
-      { path: "c.al", source: 'tableextension 6175273 "C" extends Customer { }' },
+      { path: "a.al", source: 'codeunit 91571 "A" { }' },
+      { path: "b.al", source: 'page 91572 "B" { }' },
+      { path: "c.al", source: 'tableextension 91573 "C" extends Customer { }' },
     ];
     const o = notInstrumentedOracle(files);
     expect(o.instrumentable).toBe(1);

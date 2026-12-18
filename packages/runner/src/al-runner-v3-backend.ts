@@ -1153,7 +1153,7 @@ function isCascadeRefusal(message: string | undefined): boolean {
  * and the same text, before the session stops by name. Measured over the baselines of 169 v3 stores
  * (R-983's 166 BC.History projects, DO, DC; `/coord/handoff/R-991/choose-n.py`), each in fill order:
  * a run of 3 such codeunits was once followed by green tests (a false stop), 5 or more never was; only
- * DC's baseline (0 of 1,839 tests ran, 4,656 s, 117 daemons) is uniform throughout. 10 keeps a margin.
+ * a partner project's baseline (0 of 1,839 tests ran, 4,656 s, 117 daemons) is uniform throughout. 10 keeps a margin.
  * One-shot answers in the orchestrator's order, not id order: in the order each store's run really answered,
  * the longest such run was 4 (`any-order.py`). In SOME order three stores could reach 11 to 50, so the
  * margin rests on the real orders, not on every order.
@@ -1210,7 +1210,7 @@ export class UniformRefusalWatch {
 /**
  * R761: the test-name shapes proven under serve-entries. Inventoried with `discoverTests` on D1, S1
  * and the gift card: plain method names, and codeunit names of letters, digits, `_`, space and `.`
- * (D1's "CDO Recipient Mgt. Tests", 21 tests).
+ * (D1's partner test codeunit, 21 tests).
  * R763: leg N1S ran fixtures/sandbox-names-tests WITHOUT `Dot.Step` under serve-entries, per mutant
  * equal to one-shot (0 differences over 36): it proves method names of letters, digits, `_`, space,
  * `-`, `(`, `)`, `/`, `&`, `å`, `æ`, with a leading digit allowed ("7Digit Step"). Exactly those: the

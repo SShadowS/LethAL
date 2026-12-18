@@ -14,7 +14,7 @@ Status: **CLOSED, NOT BUILT** (owner, q-20261116T214008-a938ded5, 2026-11-16). L
 | first request `compileMs` (the instrumented app, recompiled in full on every restart: upstream #8143) | 25,801 ms | 27,779 ms |
 | first request `baselineMs` (install baseline) | 1,052 ms | 1,283 ms |
 | first request `setupMs` | 730 ms | 631 ms |
-| full proofs of 5 DO codeunits, 170 tests (`testsMs`, kept daemon) | 2,515 ms | 3,464 ms |
+| full proofs of 5 partner-project codeunits, 170 tests (`testsMs`, kept daemon) | 2,515 ms | 3,464 ms |
 | the same as two-test `runSelectedOnly` sentinels | 661 ms | 742 ms |
 
 - **What follows.** A warm-up is the recompile. The sentinel would save ~0.4-0.55 s per proven codeunit, ~2-3% of a

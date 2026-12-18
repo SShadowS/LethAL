@@ -111,7 +111,7 @@ function lookupDeclaredType(scope: ALSyntaxNode, name: string): string | null {
   // `rawKind` wherever the kind sits OUTSIDE `ALNodeKind`: that union is a CURATED subset of the
   // grammar's node types and `ALSyntaxNode.kind` merely CASTS the raw type into it, so
   // `kind === "quoted_identifier"` is a type error that says nothing about runtime — it matched
-  // then and it matches now. Measured on this census's own corpus (do-rel2/Cloud, 554 files):
+  // then and it matches now. Measured on this census's own corpus (a partner project's release worktree, 554 files):
   // quoted_identifier 24,911 nodes, basic_type 5,883, argument_list 18,146. Nothing under-counted,
   // and the census output is byte-identical across this change. R120.
   const isName = (n: ALSyntaxNode): boolean =>

@@ -8,7 +8,7 @@ r2 answers the opus spec-adversary's review of r1 (§0). Evidence: `/coord/hando
 The review checked §1's figures and found them right:
 - the 9 closes (seq 39402 and 39452 prefetch; 39490-39523 live), their widths and the 365.0 s;
 - that no verdict changed;
-- that DO runs under isolation "test", with no BindSubscription in the 9 test codeunits.
+- that the partner project runs under isolation "test", with no BindSubscription in the 9 test codeunits.
 
 - **H1 (high): the planned cells do not cover DO's states at the refusal.**
   - Six of the 9 tests reach it deeper than a plain TryFunction:
@@ -91,7 +91,7 @@ prefetch close is not: a prefetch batch carries many mutants, and the next mutan
 
 - **PR-81's walk-on added 8 live closes (about 350 s), and none changed a verdict.**
 - The prefetch closes are flat. The 2 new-row closes and 2 Evaluate prefetch closes come from code x2 never reached: x2
-  scored 0 mutants in `CDOTableFieldArrayMgt` (both runs ended on their time budget).
+  scored 0 mutants in a partner codeunit (both runs ended on their time budget).
 
 **The Evaluate family, read byte by byte:** every one of x3's 9 texts is a run of NUL characters (code 0) of width 3, 10
 (3 times), 12, 14, 30, 37 or 40. It is NOT spaces: a terminal shows NULs as blanks.

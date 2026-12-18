@@ -56,7 +56,7 @@ Prototype diff (LethAL code): session scratchpad `r562/out/proto.diff`, about 90
 Orchestrator rulings 2026-10-10:
 - (a) keep arity-only overloads, name DO's 8 over-refusals in R562 as the known cost, and file "choose overloads
   by argument type" as one item covering R-531's HOP and R-562, with those 8 as its payoff;
-- (b) accept DO's 0.079%: the 0.05% line triggers a closer look and is not a cap; it is one project and one
+- (b) accept a partner project's 0.079%: the 0.05% line triggers a closer look and is not a cap; it is one project and one
   certain-hang shape that R-531 already sampled, and 8 of the 35 are (a)'s over-refusal;
 - no scheme bump (0 tuples, 0 ordinals), so 39 stands.
 
@@ -90,7 +90,7 @@ Measured: 0 on every corpus, so the cost is 0.
   - DO `CDOEMailTemplateLine.Table.al` OnRename -> the same two.
 
   BC.History, DC and the fixtures: 0.
-- **CDO Cloud** -15 deployed keys (0.055% of specs); **DO Cloud** -23 (0.079%). 0 added, 0 tuples, 0 ordinals, 0
+- **One partner project's Cloud** -15 deployed keys (0.055% of specs); **another's Cloud** -23 (0.079%). 0 added, 0 tuples, 0 ordinals, 0
   kill tags.
 - Named:
   - OnRename: `void-method-call` x2 (the two calls), `negate-conditional` x3 and `swap-rec-xrec` x2 in the guarding
@@ -116,7 +116,7 @@ Measured: 0 on every corpus, so the cost is 0.
 - **Mark:** a callee doing `MarkedOnly(true)` before a `Mark(false)` loop; refused. Red: drop the Mark case.
 
 ## Roadmap
-- R562: what was built, the 4 sites, the cost, the 8 DO over-refusals named as the known cost, and ruling (b)'s
+- R562: what was built, the 4 sites, the cost, the 8 over-refusals on a partner project named as the known cost, and ruling (b)'s
   reasoning for accepting 0.079%. Status `done (<commit>)` at submit.
 - File ONE new item, "choose overloads by argument type", covering R-531's HOP and R-562's hop, with DO's 8 as
   its measured payoff (next id checked immediately before writing).

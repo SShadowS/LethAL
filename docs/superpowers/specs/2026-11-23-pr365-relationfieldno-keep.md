@@ -26,7 +26,7 @@ mutant data stay under /coord.
     this set, so the DO check watches it.
 - **Both are needed:** the keep row is the faithful fix for these texts, and the flag stays the general route for every
   other unkept refusal (codeunits 68874, 68906 and 68959).
-  - Whichever lands second re-predicts: for PR-344's DO re-check, 68975 and 68984 leave the tail route. Agreed with
+  - Whichever lands second re-predicts: for PR-344's partner-project re-check, two test codeunits leave the tail route. Agreed with
     lethal-preproc, 2026-11-23.
   - The SaveAs-as-Pdf cut (54 mutants) is recovered in full by the flag, when the flag is on. It is NOT kept here (see
     below).

@@ -31,7 +31,7 @@ lethal-preproc, 2026-11-20. Pre-committed before any code. Background: PR-242's 
   finding.
 - The events do not record unit boundaries, so the merged count cannot be read offline from them (`pairs.py` showed
   that scoring's own live requests have the same shape). The live A/B below is the measurement.
-- **Prediction** (PR-242's `pack-sim.py`, a lower bound): on a full DO run at 64 entries, pair-batch requests about
+- **Prediction** (PR-242's `pack-sim.py`, a lower bound): on a full partner-project run at 64 entries, pair-batch requests about
   950 -> about 635, about 157 s of wall; at 128 entries about 245 s.
 
 ## 3. Pre-committed tests (unit, `pr241-pack-entries.test.ts`)

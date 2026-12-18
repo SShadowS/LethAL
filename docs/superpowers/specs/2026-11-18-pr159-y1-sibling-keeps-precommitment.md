@@ -42,7 +42,7 @@ Evidence: `/coord/handoff/R-984/y1.run.events.ndjson` (read-only) and `/coord/ha
 | text | closes | warm-up | kept sibling today | where DO reaches it |
 |---|---|---|---|---|
 | ``RecordRef.GetTable of Integer 12345`` | 1 (prefetch) | 29 s | `RecordRef.GetTable of Integer 123` (PR-133) | `CDO E-Mail Handler.GetLogInfo`: `RecRef.GetTable(VariantRecord)` after its `if not VariantRecord.IsRecord then exit` guard; the 12345 is the test's own Variant (`GetLogInfo_WhenVariantIsNotRecord_ShouldReturnZero`). |
-| WriteStartObject at JSON path `message.body.toRecipients[0].emailAddress` | 2 (prefetch) | 111 s | the same text at `message.body.ccRecipients[0].emailAddress` and four other paths (`JSONPATH`, PR-74/93/105) | `CDO Mail Message Builder` through `CDO Json Writer` (`CreateMail_WhenMultipleToRecipients_AddsAllToJson`) |
+| WriteStartObject at JSON path `message.body.toRecipients[0].emailAddress` | 2 (prefetch) | 111 s | the same text at `message.body.ccRecipients[0].emailAddress` and four other paths (`JSONPATH`, PR-74/93/105) | a partner mail-builder codeunit through a partner JSON-writer codeunit (`CreateMail_WhenMultipleToRecipients_AddsAllToJson`) |
 
 - **DO's state at both:**
   - an `AutoRollback` test with no handler functions and no TestPage;

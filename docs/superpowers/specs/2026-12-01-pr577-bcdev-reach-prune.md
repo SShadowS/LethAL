@@ -39,7 +39,7 @@ too. So an earlier test can change what a later test sees.
   - Continia: Core 33, Document Output (the target itself) 11;
   - DO's test app: 7, one of which (`CDO Library - Activation`) is a static subscriber to the test-mode check.
   - So no rule of the form "drop only tests that never touch SingleInstance state" would drop anything.
-- **It already moves verdicts.** R206 measured 8 of 741 Document Output verdicts that are kills only because state
+- **It already moves verdicts.** R206 measured 8 of 741 verdicts on a partner project that are kills only because state
   carries between a mutant's tests in one session. LethAL kept warm runs on purpose, and confirms each such kill with
   an unmutated warm replay of the same sequence (R206 option A).
 - **It already causes errors.** PR-575 found an E-Documents test that passes cold and fails in every warm replay with
@@ -93,7 +93,7 @@ undecided. Drop every decided non-reaching test after r. The note is `[bc-reach-
 - **Residual risk A.** A dropped test after r could fail ONLY because a reaching test before it left state that is not
   rolled back (SingleInstance, number sequences, isolated storage, files). That is R206's cache shape: a mutated write,
   then a later read that does not run the mutated statement. Today that is a kill; under SUFFIX it would be lost.
-  - **Measured on DO:** 0 of 2,123 decided kills have a killer outside the warm `reachedBy`, and no survivor's
+  - **Measured on a partner project:** 0 of 2,123 decided kills have a killer outside the warm `reachedBy`, and no survivor's
     non-reaching test failed (PR-575). That is from WARM reach. P1 must show the same against cold lines (S3).
   - **Sampled at run time** by the audit of §5, not guarded: 90% of mutants are not audited.
 

@@ -47,7 +47,7 @@ Modelled sizes over the 38 largest files, not emitted. O1's figure equals the re
 | 1.36 | 1 | 89,655 | 18% | 24,192 | 2 |
 | over 1.36 | none | 108,930 | 0% | 43,360 | 2 |
 
-`rp <= 2` holds 89.0%, 93.9% and 96.2% of the loops in DC/Cloud, DO/Cloud and DO/Test. Largest `rp`: 11.0, 5.0, 5.67. Largest own mutants of one statement, `mp`: 25, 28, 15. The step at `rp = 2` comes from `ImportXmlDocument`: two inner loops at exactly 2.0 keep its outer chain flat below that limit.
+`rp <= 2` holds 89.0%, 93.9% and 96.2% of the loops in three partner-project folders. Largest `rp`: 11.0, 5.0, 5.67. Largest own mutants of one statement, `mp`: 25, 28, 15. The step at `rp = 2` comes from `ImportXmlDocument`: two inner loops at exactly 2.0 keep its outer chain flat below that limit.
 
 **What we know of `F`: R246's one sample, 1.63, on a latch in a tight loop, with the loop's own cost not taken out. Taken at its word, O3 does not pass at any limit.** One sample cannot decide a constant, and a measurement costs about 30 minutes. `F` is read on the cheapest real statement, so it overstates a real loop: a pass bound, not a typical cost.
 

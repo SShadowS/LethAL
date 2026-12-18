@@ -28,7 +28,7 @@ function report(
     declarativeSites: { siteCount: 0, fileCount: 0, files: [] },
     mutants: mutants.map((m, i) => ({
       mutantCode: `M${String(i).padStart(4, "0")}`,
-      file: "Codeunit 6175297 CDO Send Cust. Statement Mgt.al",
+      file: "Codeunit 91597 Stmt Mail Sender Mgt.al",
       line: m.line,
       operatorName: "lethal.negate-conditional",
       verdict: m.verdict,
@@ -144,14 +144,14 @@ describe("runAnchorCheck", () => {
     const alPath = join(projectDir, "Al/Page/P.al");
     await mkdir(dirname(alPath), { recursive: true });
 
-    await writeFile(alPath, 'page 6175272 "P" { }', "utf8");
+    await writeFile(alPath, 'page 91572 "P" { }', "utf8");
     const pass = await runAnchorCheck({ reportPath, configPath, projectDir });
     expect(pass.ok).toBe(true);
     expect(pass.lines.join("\n")).toContain("PASS notinstrumented-reconciliation");
 
     // Same report, same claim — but the file is really a codeunit, which CAN carry the selector
     // var. The report's own claim is what fails, which is the identity this check asserts.
-    await writeFile(alPath, 'codeunit 6175271 "P" { }', "utf8");
+    await writeFile(alPath, 'codeunit 91571 "P" { }', "utf8");
     const fail = await runAnchorCheck({ reportPath, configPath, projectDir });
     expect(fail.ok).toBe(false);
     expect(fail.lines.join("\n")).toContain("FAIL notinstrumented-reconciliation");

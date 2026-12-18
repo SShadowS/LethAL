@@ -3,7 +3,7 @@
  * the replay runs. Spec: `docs/superpowers/specs/2026-11-30-pr552-warm-replay-cache.md`.
  *
  * A replay runs with no mutant active, so the same prefix on the same deployed build gives the same answer. Measured on
- * DO's E-Docs stores: 0 of 189 (prefix, failing method) points ever passed in another replay. So an `unstable` ending (the
+ * A partner project's stores: 0 of 189 (prefix, failing method) points ever passed in another replay. So an `unstable` ending (the
  * suite's own order failure at the killer) can be served again instead of re-run. It is the only one ever served: a
  * `confirmed` ending stays live for every mutant, and a timeout, cap, lease, transport or strand ending is load-dependent.
  *

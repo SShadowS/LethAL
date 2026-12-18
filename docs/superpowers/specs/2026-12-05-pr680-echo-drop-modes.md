@@ -28,7 +28,7 @@ with `--dotnet-sidecar`. So r5 measures exactly that shape.
 - **Two keys:** `echo-drop:sidecar` and `echo-drop:sidecar+stop`. A request drops its echoes only when its EXACT set has
   its key `matches`. The sets `{}` and `{stop}` never lift (PR-688: the embedded helper); `echo-drop:stop` is gone.
 - **Kept refusals stay out of scope** (r3, second review B1): a daemon holding one keeps its next request's echoes,
-  PR-679's `kept` fallback unchanged. On do1 that is 12.6% of DO's mutant-phase requests (417 of 3,306; PR-658's do1
+  PR-679's `kept` fallback unchanged. On do1 that is 12.6% of a partner project's mutant-phase requests (417 of 3,306; PR-658's do1
   run, `/coord/handoff/PR-658/do1/stderr.txt`); about 87% may drop with both keys `matches`.
 - **Only the first requests of a daemon are covered, and the consumer enforces it** (r5 adversary S2; second pass S-a):
   DO's daemons serve about 33 requests each ON AVERAGE (do1: 105 daemons, 139 warm-ups, 727 prefetch and 2,579 live

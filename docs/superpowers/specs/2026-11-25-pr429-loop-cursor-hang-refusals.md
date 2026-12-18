@@ -82,7 +82,7 @@ is refused although it cannot hang. The source-order test does not follow branch
 ## Out of scope (back to R1212)
 - M2284 removes a filter-setting call on the loop's record before a loop that walks that record and inserts into the
   same table. That is a filter removal; a narrow rule would need a data argument.
-- `conditional-boundary` on `R.Next() <= 0` (0 sites on DO) is noted, not built.
+- `conditional-boundary` on `R.Next() <= 0` (0 sites on a partner project) is noted, not built.
 
 ## Pre-committed results
 - **Unit tests,** each red-checked, on invented AL strings only (no fixture; R164):

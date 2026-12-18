@@ -7,7 +7,7 @@ c219bac3 roadmap, eb61c6ce the review fixes). Gate on the gated `current` al-run
 session's green baseline is line-complete (every green row's coverage granularity "line", every green row ran THIS session — no reused
 snapshot — and the object has no line-less entry) and some green test's coverage includes the object: its covering tests are the tests
 whose baseline hit that line (`coverageAttribution: "line"`); none → `no-coverage`. Otherwise R29's FALLBACK 1 / FALLBACK 2 and R140's
-decline apply unchanged. Explain schema v27 (v26 frozen). Direction measured on Continia DO's stored run: of 11 kills, 7 have a
+decline apply unchanged. Explain schema v27 (v26 frozen). Direction measured on a partner project's stored run: of 11 kills, 7 have a
 `reachLine` and every one is hit by 2-4 green tests (0 kills lose their covering tests); 4 have none (rule not applied).
 
 **Predicted gate moves (`itest:alrunner-v3`, Opus review of the diff reading the baselines and fixtures):**

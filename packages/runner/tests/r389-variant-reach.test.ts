@@ -417,7 +417,7 @@ describe("R-389 part 2: hand-outs from entry procedures", () => {
 });
 
 describe("R-389 bi:none: an interface with no test-app implementation folds nothing", () => {
-  // The shape that read "1,854 tests newly wider" in the probe's first DO run: an interface
+  // The shape that read "1,854 tests newly wider" in the probe's first partner-project run: an interface
   // handed out (in a test, and in the subscriber closure) that no test-app codeunit implements.
   const shape =
     (withImpl: boolean): Scenario =>

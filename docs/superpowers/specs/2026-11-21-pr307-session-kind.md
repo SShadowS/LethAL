@@ -11,7 +11,7 @@ ones are folded into this v2.
 ## Why
 - **bcdev runs headless; DO's CI runs a client session.** bcdev runs a test inside an ODataV4 call (`GuiAllowed` false).
   DO's CI runs a client session (`GuiAllowed` true).
-- **DO's figures** (PR-299): al-runner with a client vs bcdev differ on 60 tests that its GuiAllowed scan predicted as
+- **The partner project's figures** (PR-299): al-runner with a client vs bcdev differ on 60 tests that its GuiAllowed scan predicted as
   session-kind differences. Those 60 already leave out the 100 tests v3 refused, so they are a v3-vs-bcdev measure, not a
   CI-vs-bcdev one.
 - **The rule below flags 55 of those 60.** This is an approximate regex sizing, in `/coord/handoff/PR-307/sizing.txt`.

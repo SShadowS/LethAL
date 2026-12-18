@@ -3,7 +3,7 @@
 Committed before any gate ran on the change, 2026-11-13. Coord task R-951 (R961 follow-up). Build: lethal/r-951 at 053a903b (R1 3be8f56f,
 R2-R6 c11de5bf, review fixes 3ed6604d, master merged). Gate on the gated `current`, al-runner edge-c8fe56e05.
 
-**Why.** R-949's full Continia DO baseline dropped the daemon baseline with "the cross-check of codeunit 68903 got no clean one-shot
+**Why.** R-949's full partner-project baseline dropped the daemon baseline with "the cross-check of a partner test codeunit got no clean one-shot
 answer". R1 named the branch: `exit-7`. The cross-check's one-shot path accepted only exit 0/1, while a plain one-shot of 68903 exits 7
 (6 of 42 tests refused, "FindSet on the Company table") and decodes cleanly (`/coord/handoff/R-951/68903.*`). Design and its
 spec-adversary revision: `/coord/handoff/R-951/design.md`.
@@ -26,6 +26,6 @@ raises the same `al-runner-v3-dotnet-helper-missing` notice as a live call.
   and reported.
 - **Every other v3 leg and the four BC legs:** unchanged; any per-mutant difference is a BLOCK.
 
-**Live expectation (DO's full baseline, R-951 build, al-runner edge-2bd87774f per R-942's config):** codeunit 68903 is compared (exit 7 on
+**Live expectation (the partner project's full baseline, R-951 build, al-runner edge-2bd87774f per R-942's config):** that test codeunit is compared (exit 7 on
 both sides) instead of dropping the session; the daemon baseline is kept unless a sample really differs, in which case the drop names the
 field. Measured, not predicted: tests decided within the budget, time, and any drop.

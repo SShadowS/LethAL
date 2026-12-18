@@ -52,7 +52,7 @@ section it names.
 6. **The driver and the configs (overrides §5).**
    - e3.ts differs from e2.ts in:
      - the project and tests (`/coord/handoff/PR-427/do-app` and `do-test`);
-     - DO's `selectorIds` (6175468, 6175467 and 6175466, from `v3.do29.json`);
+     - the partner project's `selectorIds` (three ids, from its v3 config file);
      - the v3 context (`bcVersion` 29.0.54011.57673, the license, `companies`, `environment`, `packagesDir`
        `/coord/handoff/PR-427/v3pkgs`, from `v3.do29.current.json`, plus `noClient: true`);
      - the area's `--only` and `--tests-only`;
@@ -131,7 +131,7 @@ artifact stays non-authoritative (E5).
 |---|---|---|---|---|
 | Subscribers | `src/Features/SendOnPosting/CDOSubscribers.Codeunit.al` | `src/Features/SendOnPosting/**`, `src/Features/HandledState/**` | REUSE `from-dotests/subscribers-baseline/out/report.json` (store `PR-427/subs/`) | complete delivery |
 | Email | the 5 delivered files: `Templates/CDOEMailTemplateManagement.Codeunit.al`, `Templates/CDOEMailTemplateHeader.Table.al`, `Templates/CDODocumentTemplateLine.Table.al`, `Sending/CDOEMailHandler.Codeunit.al`, `Sending/CDOMailManagement.Codeunit.al` (under `src/Features/Email/`) | `src/Features/Email/**` | REUSE the 5 `from-dotests/email-narrowed/*/out` reports (files 1 and 4 in halves a/b), stores `PR-427/tm7-a`, `tm7-b`, `f2-header`, `f3-line`, `f4-a`, `f4-b`, `f5-mailmgmt` | complete delivery. `Sending/CDOEMail.Codeunit.al` (PR-427's 6th `--only` file) has no BC delivery, so it is left OUT of E3 |
-| Queue | PR-427's 6 Queue files | PR-427's list WITHOUT `src/Features/EDocuments/CDODuplicateEDocSendGuardTests.Codeunit.al` | FRESH pure BC run | BC's delivery is partial (847 scored), and it excluded one test of that file (a baseline hang on BC). v3 cannot exclude a single test (it runs whole codeunits), and R7 refuses a test on one side only. So the whole file is out on both sides |
+| Queue | PR-427's 6 Queue files | PR-427's list WITHOUT a partner test file | FRESH pure BC run | BC's delivery is partial (847 scored), and it excluded one test of that file (a baseline hang on BC). v3 cannot exclude a single test (it runs whole codeunits), and R7 refuses a test on one side only. So the whole file is out on both sides |
 | E-Documents | `src/Features/EDocuments/CDOeDocumentsDispatcher.Codeunit.al`, `src/Features/EDocuments/CDOElectronicDocumentMgt.Codeunit.al` | `src/Features/EDocuments/**` | FRESH pure BC run | BC's delivery is partial (229 of 853) |
 
 - **The order:** Subscribers, then Email, then Queue, then E-Documents.

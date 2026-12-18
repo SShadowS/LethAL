@@ -13,7 +13,7 @@ unreproducible aggregate, which is how the 2026-07-28 anchor died.
 | commit subject | Merged PR 51384: Bug #77641: Opt-in template-linked scheduling on Document Output queue |
 | cut from | `U:/Git/do-rel2`, branch `development/dfc491cc-814e-4739-b23f-6f647f140d38-promotion` |
 | pull performed? | **No** — `git fetch` only. The user's checkout was already current (`HEAD == @{u} == 5f2a71d3`), and their working tree was never touched. |
-| DO app | Continia Document Output `28.4.0.0`, `runtime 17.0`, `idRanges 6175271–6175468` |
+| DO app | Continia Document Output `28.4.0.0`, `runtime 17.0` |
 
 ## LethAL under test
 
@@ -72,6 +72,6 @@ Recorded per rung as each runs.
 
 | rung | flags |
 |---|---|
-| 1 | `--only "Al/Codeunit/Codeunit 6175297 CDO Send Cust. Statement Mgt.al" --tests-only "Src/AutomaticDocuments/**" --stop-hung-sessions` |
+| 1 | `--only "<a partner codeunit's file>" --tests-only "Src/AutomaticDocuments/**" --stop-hung-sessions` |
 | 2 | _(rung 2 — module chosen by measurement; `--allow-large-run` required above 1,000 sites)_ |
 | 3 | _(rung 3)_ |

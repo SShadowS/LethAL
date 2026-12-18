@@ -80,7 +80,7 @@ and which has no twin in its file. So it also covers "another file changed", whe
 3. The earlier run did not finish. The prune has the same limit.
 4. The test app was not proven. The prune has the same limit.
 
-`itest:lend`'s 17 of 17 is on the fixture. I found no record of the flag used on DO. A quick search, not a full one.
+`itest:lend`'s 17 of 17 is on the fixture. I found no record of the flag used on a partner project. A quick search, not a full one.
 
 ## Draft 2, claim 2: E-Mail at 0.37-0.42 of the default
 **Fair as an estimate; I would write 0.37-0.45.**

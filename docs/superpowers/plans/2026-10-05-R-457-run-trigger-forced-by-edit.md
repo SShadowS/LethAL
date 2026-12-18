@@ -13,7 +13,7 @@ so the skip path is untouched.
 ## Code
 1. Stage 1, no behaviour change: widen `SKIP_KINDS` and `projectObserves`. PROVEN in simulation:
    complete deterministic spec dumps (every `MutationSpec` field, sorted keys, full before/after
-   text and span) on 203 BC.History projects, CDO Cloud and Test, and 19 fixtures: 224 files,
+   text and span) on 203 BC.History projects, a partner project's Cloud and Test, and 19 fixtures: 224 files,
    2,335,631 specs, identical to master; 20/20 manifests byte-identical; 0 failures. An unchanged
    copy dumped identically first, proving the dump deterministic. Repeat on the branch.
 2. Stage 2: add `forceCanRaise` (exported, with `RunTriggerKind`); swap-modify-flag's

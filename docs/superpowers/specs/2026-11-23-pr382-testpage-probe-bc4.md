@@ -13,7 +13,7 @@ refused-test check to PR-365's kept codeunits before anything is reported from t
 - So first: can BC run these tests at all, outside LethAL's fenced session?
 
 ## The probe (one test, then at most one mutant)
-- **The test:** `CDO Variant Setup UI Tests.U_FieldPickerHopIntoAnUnpinnableKey_TakesTheValueTyped` (codeunit 68984).
+- **The test:** a partner test, `U_FieldPickerHopIntoAnUnpinnableKey_TakesTheValueTyped`.
   - **Guard (orchestrator):** no company created or deleted, no Commit. Checked from the source: the test is
     `AutoRollback`; `Initialize` seeds the setup row only; the company-creating library helper is called only by the Azure
     tests. If a step shows otherwise, stop and report.
@@ -90,7 +90,7 @@ Under the owner's standing yes ("lethal bcdev runs on DO ... including instrumen
 - **Measured under amendments 1 and 2 (`/coord/handoff/PR-382/run/result.md`):** the refused test failed unmutated on a plain
   DO build matching the test app, with "The part with ID = 1589389838 was not found on the page." bc4 was restored to the
   resident content at `30.0.20780.19324`.
-- **The discriminator:** `CDO Variant Setup UI Tests.U1_CreateLineFromLinesPart_LinePersisted` (codeunit 68984), NOT a
+- **The discriminator:** a partner test, `U1_CreateLineFromLinesPart_LinePersisted`, NOT a
   refused test: it opens the same card (`OpenEdit`) and drives the same `EMailTemplateLines` part. It passed at baseline in
   c3 (al-runner). Guards checked from the source: `AutoRollback`, no Commit, no company created or deleted.
 - **The run:** one lease, doctor before. One `bcdev_test_run` call on bc4's restored build with both methods: U1 and the

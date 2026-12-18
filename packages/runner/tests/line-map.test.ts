@@ -302,7 +302,7 @@ describe("buildLineMap — over a real batch dir", () => {
     end;
 }`,
       // Stands in for a copied `.dependencies` source: parses fine, is not in our SymbolReference.
-      "Theirs.Codeunit.al": `codeunit 6175297 "Theirs"
+      "Theirs.Codeunit.al": `codeunit 91597 "Theirs"
 {
     procedure Beta()
     begin
@@ -312,7 +312,7 @@ describe("buildLineMap — over a real batch dir", () => {
     try {
       const m = await buildLineMap(dir, new Set(["codeunit:79100"]));
       expect(m.lookup("Codeunit", 79100, 3)).toBe("Alpha");
-      expect(m.lookup("Codeunit", 6175297, 3)).toBeUndefined();
+      expect(m.lookup("Codeunit", 91597, 3)).toBeUndefined();
     } finally {
       await rm(dir, { recursive: true, force: true });
     }

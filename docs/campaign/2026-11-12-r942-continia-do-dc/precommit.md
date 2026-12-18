@@ -7,9 +7,9 @@ anywhere (not in this file, reports, roadmap items or upstream repros): names, p
 
 ## Part 1: DO (this file pre-commits it)
 
-- **Target:** `/work/src/DO/Cloud` (Continia Document Output 30.0.0.0, 589 files; corpus pinned per the source-corpora record),
+- **Target:** a partner project's `Cloud` folder under `/work/src` (a partner app 30.0.0.0, 589 files; corpus pinned per the source-corpora record),
   copied unchanged to `/coord/handoff/R-942/src/do-cloud`.
-- **Test app:** `/work/src/DO/Test` (Continia Document Output 365 - Test 30.0.0.0, 158 files, 1,986 `[Test]`s in 112 test
+- **Test app:** the same project's `Test` folder under `/work/src` (a partner test app 30.0.0.0, 158 files, 1,986 `[Test]`s in 112 test
   codeunits), copied unchanged to `src/do-test`.
 - **Packages** (`pkgs-do/`, 36 files): Microsoft 28.4.53241.56646 (System 28.0.54946.56477, System Application, Business Foundation,
   Base Application, Application, and the test libraries Any, Library Assert, Library Variable Storage, Permissions Mock, Test Runner,
@@ -33,14 +33,14 @@ anywhere (not in this file, reports, roadmap items or upstream repros): names, p
 
 | scope | files with mutants | sites | deployed | hang-refused |
 |---|---|---|---|---|
-| DO Cloud, whole app | 469 of 589 | 45,086 | 43,583 | 675 in 55 files |
+| Partner Cloud app, whole app | 469 of 589 | 45,086 | 43,583 | 675 in 55 files |
 
 Counts from `lethal run --dry-run` on master `bad3237a` (`/coord/handoff/R-942/dry-do.txt`). Three windows will not finish 43,583
 mutants at any rate R-925 measured (161 to 5,380 executed per hour); the run reports how far it got and what the rest would cost.
 
 ## Part 2: DC (pre-committed by an amendment to this file before it runs)
 
-DC's only test app with code is `/work/src/DC/Test` (Continia Document Capture Test Suite, 192 files); its target is DC Cloud. Its
+The second partner project's only test app with code is its `Test` folder under `/work/src` (a partner test suite, 192 files); its target is that project's `Cloud` folder. Its
 dependencies need the same two owner packages plus `Email - SMTP API`, which no held set has (a read-only dev-endpoint download from a
 leased bc server is the plan). The amendment states scope, packages, environment and figures before the first DC window.
 
@@ -80,7 +80,7 @@ recorded in R956 and the result.
 **What happened since amendment 1.** The fresh window 1b (license, master 81c59409) was OOM-killed 2 h 27 min into its baseline at a
 30.8 GB tree (R961); no figure of it is used. R-944, R-948, R-949 and R-951 followed (time budget bounds the baseline; memory guard;
 daemon baseline with an in-session cross-check). On DO the daemon baseline is not faster (R968: refusal restarts and per-request
-uncached compiles; a 3,564 s fill reached 1 of 1,979 tests), so DO runs on the one-shot baseline.
+uncached compiles; a 3,564 s fill reached 1 of 1,979 tests), so the first partner project runs on the one-shot baseline.
 
 **What changes.** Config `v3.do-lic-oneshot.json` = `v3.do-lic.json` plus `alRunnerV3.transport: "one-shot"` — the only switch that turns
 the daemon baseline off, and it makes the mutant phase one-shot too (slower per mutant than serve; the reason is R968, the deviation is
@@ -112,7 +112,7 @@ then the mutant phase.
 
 ## Amendment 4 (2026-11-14, before the serve windows): serve-entries on edge 736fc7677, a fresh store
 
-**Why.** Windows 1d and 2d (one-shot) scored 215 mutants in about 8 h: every one-shot call recompiles DO. Serve recompiled per
+**Why.** Windows 1d and 2d (one-shot) scored 215 mutants in about 8 h: every one-shot call recompiles the partner project. Serve recompiled per
 codeunit filter too ([[R968]], upstream #7978). Edge 736fc7677 (`current` since 2026-11-14) holds #7978's fix, measured on R-955's
 invented app: per-codeunit requests on one daemon answer `cached: true` after the first, with coverage on and off
 (`/coord/handoff/R-955/result.md`, last section).
@@ -159,7 +159,7 @@ Permissions Mock, Test Runner, System Application Test Library, Application Test
 Tests-TestLibraries). **Stated limit: DC is not measured on BC 28**, the platform its `app.json` names (`application` 28.0.0.0).
 
 **Packages:** `/coord/handoff/R-942/pkgs-dc29/` = the 23 Continia packages of `pkgs-dc/` (as supplied, including the owner's two) plus
-those 15. Smoke (plain alc, no LethAL): DC Cloud, then DC Test against it, both 0 errors (`smoke-dc29/`).
+those 15. Smoke (plain alc, no LethAL): the partner Cloud app, then its Test app against it, both 0 errors (`smoke-dc29/`).
 
 **Config** `v3.dc29.json`: al-runner `edge-847b1fa5a` by explicit path; `bcVersion` 29.0.54011.57673 (al-runner downloads that build's
 W1 demo data once; checked with an invented app); environment `saas` (DC Cloud's `target` is Cloud, R938); `isolation: "test"`

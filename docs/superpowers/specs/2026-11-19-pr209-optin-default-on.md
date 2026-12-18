@@ -163,7 +163,7 @@ baseline leg is narrowed; same-tier dedup collisions throw. The must-changes bel
      - Blanking that argument can stop the loop's date from advancing.
    - **Decision (the safe direction, R829): R1136's rule ALSO refuses `blank-argument` in a procedure called from a loop's exit
      test of the same object.**
-     - It costs 1 mutant on DO and none on any fixture (no fixture has the shape), so §3 and items 1-5 are unchanged.
+     - It costs 1 mutant on a partner project and none on any fixture (no fixture has the shape), so §3 and items 1-5 are unchanged.
      - A parsed red test for it joins R1136's.
 
 ## 0d. Amendment 3 (2026-11-19, after round 2's build; orchestrator ruling (2))
@@ -361,7 +361,7 @@ baseline leg is narrowed; same-tier dedup collisions throw. The must-changes bel
   - their warning sets (`CDO_D`, shared by both) gain `operator-narrowed-run`;
   - nothing else in the legs moves.
 - **The gap this leaves:** nothing compares the two default-on operators with BC on real code. Filed as R1139 (in
-  PR-209's branch): re-measure the CDO slice on BC with the default set and extend R594's oracle by the 13 rows. BC is
+  PR-209's branch): re-measure the partner-project slice on BC with the default set and extend R594's oracle by the 13 rows. BC is
   the oracle, so it needs no blind prediction. Scheduled by the orchestrator after PERF-10.
 
 ## 0j. Amendment 9 (2026-11-19, before the manifest re-gate): the v3 legs the earlier rounds never ran in full
@@ -441,7 +441,7 @@ baseline leg is narrowed; same-tier dedup collisions throw. The must-changes bel
    - `--profile` with `--operator` is refused by name, as `--exclude-operator` with `--operator` is. With `--exclude-operator`
      it adds to the exclusions.
    - An unknown profile name is refused by name.
-   - **The help text states the cost difference,** from PR-187: on DO, +12.7% mutants (5,526 on 43,511) at 0.91x the
+   - **The help text states the cost difference,** from PR-187: on a partner project, +12.7% mutants (5,526 on 43,511) at 0.91x the
      per-mutant cost, so about +11.5% wall. On the two BC.History apps, +81 and +154 mutants.
 3. **Unchanged:** no verdict rule, no operator's own behaviour, no report field.
    - The new mutants' sites are reported as any default operator's are.

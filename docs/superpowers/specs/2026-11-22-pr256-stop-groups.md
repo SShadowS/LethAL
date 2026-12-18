@@ -164,7 +164,7 @@ flag on and the DO measurement follow bugs' gate of a main build that carries it
 - **The six checked (orchestrator: "all 5 moves plus M12932"):**
   - **M4774, M4775, M4789, M4791, M4796:** `CDOeSealServiceSetup.Page.al`; codeunit 68861 "CDO eSeal Setup UI Tests".
     Their P is EnableService_FieldsNotEditable or OpenPage_NewRecord_DefaultValuesSet, as R1203's table pairs them.
-  - **M12932:** `CDOUnhandledServicePagesMgt.Codeunit.al`:40; codeunit 68910; P = GetLogInfo_WhenMovedLogExists_ExcludesIt.
+  - **M12932:** a partner codeunit file:40; a partner test codeunit; P = GetLogInfo_WhenMovedLogExists_ExcludesIt.
     It is P AFTER F (amendment 1's kind). The orchestrator asks that its (ii) check be run too: amendment 3 left it pending.
 - **Where (ii) runs:**
   - PR-411's kept-vs-fresh kit in fresh mode (a daemon per request), on `current` (edge-e5176a9fd, sha 9b0e90bd...).

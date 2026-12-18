@@ -17,7 +17,7 @@ batch 10 does not take; the split was agreed with lethal-preproc by message, and
 | pdf | System Application Test / Pdf | 23 | 299 | 0 | spare range (no idRanges) |
 | image | System Application Test / Image | 26 | 230 | 0 | spare range (no idRanges) |
 | planconf | _Exclude_PlanConfiguration_ Tests | 31 | 7 | 0 | spare range (R888 clash) |
-| continia | E-Document Connector - Continia Tests | 74 | 2,761 | 21 (2 files) | the hunt's pick |
+| partner | a partner app's tests | 74 | 2,761 | 21 (2 files) | the hunt's pick |
 | apiv1 | _Exclude_APIV1_ Tests | 478 | 5,442 | 0 | the hunt's pick |
 
 ## Method (as batch 10)
@@ -28,7 +28,7 @@ batch 10 does not take; the split was agreed with lethal-preproc by message, and
 - **Packages:** the hunt's pool, cached as `bch-notrun-closure@d9fad4a0933b+25661207`, copied (writable) into the task folder.
 - **Runs:** the full mutant set, one `--time-budget 3600` window each, one at a time, smallest first, through
   `scripts/heavy-slot.sh --wait --peak serve baseapp` (admission by memory, R972), retry on exit 75 only. APIV1's 5,442 and
-  Continia's 2,761 mutants may not finish inside the hour; the report then says how many were left out, and that is the figure.
+  The partner project's 2,761 mutants may not finish inside the hour; the report then says how many were left out, and that is the figure.
 
 **Nothing is pre-committed about verdicts**, with two expectations stated beforehand: Azure AD User is expected to score nothing at
 baseline (its tests use the MockGraphQuery library, refused upstream as #7934, as Azure AD User Management was in batch 8), and

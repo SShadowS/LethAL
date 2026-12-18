@@ -199,7 +199,7 @@ export interface BcDevConfig {
    * Coverage the backend claims. **Default `"fenced"` (R58 rollout, spec step 5):** per-procedure
    * coverage collected on the SAME fenced session the mutants run on, via
    * `RunMutantWithCoverage` — so the green set and the verdicts come from ONE session type, and
-   * the dual-runner asymmetry (R55: 12 of 56 Continia Document Output tests fail on the hub and
+   * the dual-runner asymmetry (R55: 12 of 56 tests of a partner project fail on the hub and
    * pass on the fence, each taking its coverage out of the green set with it, for a measured 14
    * mutants wrongly reported `no-coverage`) no longer exists on the default path. It is also the
    * only mode that can name LOCAL procedures (the line map resolves by position; the hub's
@@ -2696,7 +2696,7 @@ export class BcDevMcpBackend implements ExecutionBackend {
 
 /**
  * The artifact's own `idRanges`, as one AL `SetFilter` expression over `Code Coverage."Object ID"`
- * (e.g. `79000..79199`, or `6175200..6175499|79000..79199` for a multi-range app).
+ * (e.g. `79000..79199`, or `91500..91599|79000..79199` for a multi-range app).
  *
  * MEASURED, and the reason this exists at all: unfiltered, `RunMutantWithCoverage` does not return
  * headers within 300 s even for a fixture whose test body is three lines — the `Code Coverage` table

@@ -18,8 +18,8 @@ import type { MutantVerdict, MutantVerdictRow, RunnerKind, StoredReach } from ".
 /**
  * R47 — resuming an aborted run.
  *
- * The failure this exists for was measured, not imagined: attempting an all-tests sweep on Continia
- * Document Output, one slow (mutant, test) pair exceeded the per-mutant budget at mutant 13 of 138.
+ * The failure this exists for was measured, not imagined: attempting an all-tests sweep on a partner
+ * project, one slow (mutant, test) pair exceeded the per-mutant budget at mutant 13 of 138.
  * An exceeded budget is correctly indistinguishable from "the server may still be executing this",
  * so the session latched unsafe and wrote a durable quarantine — and the twelve verdicts already
  * measured went in the bin with it. `ResultsStore` had been writing them to SQLite the whole time;

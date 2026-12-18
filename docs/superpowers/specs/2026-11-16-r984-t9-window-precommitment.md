@@ -19,7 +19,7 @@ the pre/post test red). t9 is the first post-PR-51 window, so every pair with t1
 baseline 1,953 s, not reused and NOT named (PR-66, pre-committed b0093b13, not in this head).
 
 ## Measured before the window (`/coord/handoff/R-984/t6prep/dry-t8.txt` vs `dry-t9.txt`)
-PR-53 moves exactly 3 sites to hang-refused: CDOEMailSignature.Table.al:203, :221, :254 (toggle-blank-string). 43,521 -> **43,518**
+PR-53 moves exactly 3 sites to hang-refused: a partner table file:203, :221, :254 (toggle-blank-string). 43,521 -> **43,518**
 deployed (45,024 -> 45,021 sites; hang-refused 737 -> 740). The instrumented tree differs from t8's, so t8's baseline is not reused.
 
 ## Predictions

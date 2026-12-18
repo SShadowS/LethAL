@@ -3,7 +3,7 @@
 // R13 measured that `Permissions` is purely ADDITIVE: reducing it is observable only in a session
 // that already lacks the right, which is why a `PermissionReduce` kill needs the rare
 // permission-lowering test. `InherentPermissions` is a DIFFERENT property and R13's decision
-// explicitly does not cover it. R83 records the FOOTPRINT (2 sites on Continia Document Output,
+// explicitly does not cover it. R83 records the FOOTPRINT (2 sites on a partner project,
 // both codeunits, both `= X`) and states plainly that the SEMANTICS are unmeasured — that "it
 // constrains rather than grants" comes from reading the compiler's option list, not from a run.
 //

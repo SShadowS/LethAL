@@ -24,7 +24,7 @@ const VERSION = "1.0.0";
  * passed on.
  *
  * WHAT A SURVIVOR MEANS: the callee's tests do not tell a real value from a blank one. In a default
- * run since PR-209 (`--profile slim` leaves it out; about +3% mutants on DO, +5% on DC, and the
+ * run since PR-209 (`--profile slim` leaves it out; about +3% mutants on one partner project, +5% on another, and the
  * R-862 reading was 6 real of 12, the rest mostly attribute-by-attribute export lines and event
  * arguments).
  *

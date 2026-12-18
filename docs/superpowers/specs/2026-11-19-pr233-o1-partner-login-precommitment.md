@@ -23,7 +23,7 @@ code. The build merges AFTER PR-209 (both edit the v3 itest tables).
   plain row insert works. So the refusal is a fail-closed coverage loss, **not** a move toward BC. It is tracked on #8239.
   Upstream's planned probe (P2) would let these reads run with BC's value.
 - **DO itself hits none of it.** Upstream main c5861dcd9 contains f9116dc96 (checked by `git merge-base --is-ancestor`). PR-223's
-  "before" leg ran 90 DO mutants on it: 519 test rows, 0 refusal messages, verdicts equal to y2.
+  "before" leg ran 90 partner-project mutants on it: 519 test rows, 0 refusal messages, verdicts equal to y2.
 
 ## The change (itest tables and judge only; no product code)
 1. **A pin field.** `V3BuildPin.o1.partnerLoginRefusal?: { text, issue, evidence }`. It is set only on a hand pin for a build

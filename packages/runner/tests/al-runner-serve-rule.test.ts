@@ -475,7 +475,7 @@ describe("serveDaemonReusable, the rule alone", () => {
       `${P}an earlier test of this codeunit, B_Changes, changed a table that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured (only a new key's IsolatedStorage.Set and a new NumberSequence.Insert are)`,
       `${P}an earlier test of this codeunit, B_Changes, changed an isolated storage key or a number sequence that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured (only a new key's IsolatedStorage.Set and a new NumberSequence.Insert are) panic`,
       `${P}an earlier test of this codeunit, changed an isolated storage key or a number sequence that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured (only a new key's IsolatedStorage.Set and a new NumberSequence.Insert are)`,
-      // review: a "name" holding a comma could be two causes joined; DO's 792 rows hold none
+      // review: a "name" holding a comma could be two causes joined; a partner project's 792 rows hold none
       `${P}an earlier test of this codeunit, X, changed a table, then B_Changes, changed an isolated storage key or a number sequence that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured (only a new key's IsolatedStorage.Set and a new NumberSequence.Insert are)`,
       // PR-515: the same opening, another family after the prefix point; no note; two notes; a note holding a bracket
       `${P}an earlier test of this codeunit, B_ChangesSeq, changed number sequence 'R1000SEQ' that existed before it: what BC does is not pinned (docs/probes-needed.md)`,

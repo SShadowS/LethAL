@@ -61,7 +61,7 @@ routed path and control-app objects 71011-71014, KEEP `testpage-unsupported.ts` 
 ## THEN — R70, which has been waiting two days and is the dangerous one
 
 `buildSymbolTable` keys scope on the bare object name, so `page "CDO Setup"` overwrites
-`table "CDO Setup"` — 13 such collisions on Document Output, 12 page+table. Direction is UNSAFE: a
+a partner table — 13 such collisions on a partner project, 12 page+table. Direction is UNSAFE: a
 receiver that should be refused can be CLAIMED, and a wrong claim deletes the correct Tier-1 mutant
 at that site under §3.2 dedup precedence. All four gates are blind to it, so a fixture is part of the
 fix.

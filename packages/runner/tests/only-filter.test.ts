@@ -7,7 +7,7 @@ import { generateMutationSet } from "../src/orchestrator";
 
 /**
  * R41. `--only <glob>` narrows which files' mutation sites become mutants, so a large project has
- * a cheap first run: Continia Document Output generates 11,777 mutants in a single batch, and
+ * a cheap first run: a partner project generates 11,777 mutants in a single batch, and
  * before this there was no way to ask for fewer.
  *
  * The narrowing is applied to SPEC GENERATION only. Every file is still parsed and still feeds the

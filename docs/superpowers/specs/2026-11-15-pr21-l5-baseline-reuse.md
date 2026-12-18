@@ -9,7 +9,7 @@ Since R1008, a resumed session on the serve default re-runs its whole baseline (
 the al-runner v3 backend needs its own baseline state: the rows per codeunit in run order (the warm-up compares the daemon's NONE rows
 with them, R998's left-out run and L4's cut read their order), and the refused tests. On DO that costs about 1,986 s per window
 (PR-18): coverage 574 s, compile 248 s, tests 53 s, and about 655 s of one-shot cross-check processes. The last part is R948's
-cross-check of the daemon baseline: the 2nd, the last and every 10th codeunit also run one-shot (12 of DO's 110 codeunits, about 53 s
+cross-check of the daemon baseline: the 2nd, the last and every 10th codeunit also run one-shot (12 of a partner project's 110 codeunits, about 53 s
 each, `t3.procs.tsv` of R-984; the serve trace does not show them, and 593 of the 596 s of gaps between its baseline requests fall on
 one daemon).
 

@@ -27,7 +27,7 @@ Coord PR-114 (lethal-code, 2026-11-17). Draft 3 includes:
     - our body gives no re-run, `flagged` 0, and one `orderHints` entry;
     - the same body with `strictOrder: true` re-runs the reader (4 rows: the second reader row passes; `flagged` 1).
   - **The marker.** A re-run streams a second row with the same name; no row carries a lane marker.
-- **DO at B = 8** (`mem/result.md`; 112 test codeunits, 3 with OnRun sent singly, fresh daemons, 2 runs):
+- **A partner project at B = 8** (`mem/result.md`; 112 test codeunits, 3 with OnRun sent singly, fresh daemons, 2 runs):
   - setup plus install baseline: 96.8 -> 12.0 s, and 69.8 -> 15.2 s;
   - the requests' wall: 237.9 -> 57.2 s, and 170.6 -> 65.4 s;
   - the daemon peak: +103 to +129 MiB;
@@ -46,7 +46,7 @@ Coord PR-114 (lethal-code, 2026-11-17). Draft 3 includes:
   It carries none of `test`, `runSelectedOnly`, `strictOrder`, `testSuites`, `testRunner` or `testDriver`; a unit test pins the
   exact field set. `strictOrder` is the lane's switch.
 - **Never batched:**
-  - a test codeunit with an `OnRun` trigger in any `#if` arm of the deployed test tree (OnRun carry sources; DO has 3 of 112);
+  - a test codeunit with an `OnRun` trigger in any `#if` arm of the deployed test tree (OnRun carry sources; a partner project has 3 of 112);
   - the per-test fill (R866), R937's one-shot codeunits, the R1033 re-check and the mutant phase.
 - **A batch has its own decode, in this order** (delta H1). Any check that fails discards the whole answer, closes the daemon
   (R612's rule) and re-sends EACH codeunit of the batch alone, today's request:

@@ -11,7 +11,7 @@ Coord PR-98 (2026-11-16, lethal-preproc). It takes over PR-89 from lethal-code (
 - **Not in scope:** the lane-cost seeding and the lane proof wait for PR-97.
 
 ## Measured, for context
-On the scoped DO slice (864 mutants, `--workers 4`, fresh, master ff081a96 with PR-88), the run took 2,603 s:
+On the scoped slice of a partner project (864 mutants, `--workers 4`, fresh, master ff081a96 with PR-88), the run took 2,603 s:
 - serve wall time: prefetch 1,669,550 ms (72%), live 632,199 ms (27%), warm-up 21,988 ms;
 - **1 of 4 lanes started**, because "no lane 0 live unit finished with a measured warm-up to give a cost";
 - 2 daemons, 0 refusal closes;

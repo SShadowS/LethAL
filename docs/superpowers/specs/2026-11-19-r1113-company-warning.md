@@ -52,7 +52,7 @@ lethal-preproc, 2026-11-19 (coord PR-200's follow-up). No code yet.
   - PR-199 showed that outbound HTTP fails fast on bc4, so HTTP cannot have hung DO there.
   - **Company writes in tests are the measured cause on BC 29.**
 - **The unit is the METHOD, not the codeunit.** Excluding the 4 codeunits would drop every test in them.
-  - By a text reader over DO's test app (`/coord/handoff/PR-200/company-methods.ts`, `.tsv`; names only), **16 test methods
+  - By a text reader over a partner project's test app (`/coord/handoff/PR-200/company-methods.ts`, `.tsv`; names only), **16 test methods
     write a company, directly or through `CreateOtherCompanyWithSetup`:** Folder 12, ABS Auth 2, ABS Setup 1, Data Upgrade 1.
     That is out of about 1,979 tests.
   - **All three hung tests are among the 16.**
@@ -65,14 +65,14 @@ lethal-preproc, 2026-11-19 (coord PR-200's follow-up). No code yet.
     records, the baseline narrowed and said so).
   - **The opt-in:** `--keep-company-tests`, for a server the user can restart.
   - **The line:** the warning of §2 item 1 becomes the notice of what was left out and why, with the opt-in named.
-  - **The cost on DO:** 16 of about 1,979 tests; mutants covered only by those tests lose those killers. The report says so,
+  - **The cost on a partner project:** 16 of about 1,979 tests; mutants covered only by those tests lose those killers. The report says so,
     as for `--exclude-test`.
   - **All BC versions, not only 29:** LethAL cannot rely on knowing the server's version before the run. Where `Company.Insert`
     fails at once (bc1-bc3), leaving the tests out loses nothing: they would fail anyway.
   - al-runner v3 is unaffected: it opens no BC tier.
 - **The alternative (3b): warn only** (§2 as ruled), and leave the exclusion to the user. It loses no test by default. But a
   user who misses the line loses a whole server (two restarts measured) and the run, which is R1113's original harm.
-- **The detection in the build is the parser's**, not this text reader. The pre-committed DO figure is 16 methods, the three
+- **The detection in the build is the parser's**, not this text reader. The pre-committed figure for a partner project is 16 methods, the three
   hung ones included; any difference is explained before it lands.
 
 ## 2b. RULED (owner, q-20261119T085814-248f6f17): (a). Built as coord PR-212.
@@ -105,8 +105,8 @@ lethal-preproc, 2026-11-19 (coord PR-200's follow-up). No code yet.
   test app):
   - 12 target objects are named by the 16 methods or their helpers;
   - **1,346 of y2's 26,829 no-coverage mutants (5.0%) would read UNMEASURED.**
-  - The biggest contributors: `CDO Data Upgrade` 378 (1 method), `CDO Subscribers` 298 (1 method), `CDO Setup` 153 + 127 (the
-    hub: its table and page, named by 15 methods), `CDO Azure Blob Storage` 86, `CDO Azure Blob Folder Mgt.` 79.
+  - The biggest contributors: a partner upgrade codeunit 378 (1 method), a partner subscriber codeunit 298 (1 method), a partner setup object 153 + 127 (the
+    hub: its table and page, named by 15 methods), a partner storage codeunit 86, another partner storage codeunit 79.
   - The one-hop limit is not too wide: the two largest come from single methods that name those objects themselves.
 - **Built in PR-212:**
   - a no-coverage mutant in a named object becomes UNMEASURED with the reason `left-out-test-reach`, and is listed;
@@ -124,5 +124,5 @@ lethal-preproc, 2026-11-19 (coord PR-200's follow-up). No code yet.
 - **PR-197's line** no longer cites R1113.
 
 ## 4. Pre-committed figure for DO (offline, a dry run over DO's suite)
-4 of 113 codeunits listed: the three named in §1 plus `CDO Azure Blob Folder Tests` via `CDO Library - Setup`. Commit is
+4 of 113 codeunits listed: the three named in §1 plus one partner test codeunit via a partner library codeunit. Commit is
 shown for those whose writing path commits, as the parse finds it.

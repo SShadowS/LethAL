@@ -353,7 +353,7 @@ Why a text parser and not the tree's expression nodes: they disagree with alc on
 
 ### 3. The symbols: config plus `app.json`, from the snapshot; only a missing file means none
 
-alc unions `app.json`'s `preprocessorSymbols` with `/define` (rows 47, 48), and DC's `app.json` declares `BC20` to `BC27`, so the config list alone would drop DC's 48 real `#if BC22/24/25/26` arms. So a new `packages/runner/src/preprocessor-symbols.ts` holds:
+alc unions `app.json`'s `preprocessorSymbols` with `/define` (rows 47, 48), and a partner project's `app.json` declares `BC20` to `BC27`, so the config list alone would drop its 48 real `#if BC22/24/25/26` arms. So a new `packages/runner/src/preprocessor-symbols.ts` holds:
 
 - `validateSymbolList(raw, source)`: the rules `validatePreprocessorSymbols` (`packages/runner/src/cli.ts:2088`) applies today, moved here and parameterised by the file it names. `validatePreprocessorSymbols` becomes a one-line call with `"lethal.config.json"`, so its messages stay byte-identical (the tests in `packages/runner/tests/preprocessor-symbols.test.ts` pin them).
 - `appJsonSymbols(projectDir, snapshot)`: reads `app.json` from `snapshot.get("app.json")` when the snapshot has it (`readTargetSource` always adds it, `packages/runner/src/baseline-snapshot.ts`), else from disk. **Only `ENOENT` means "no `app.json` symbols"** (several callers pass a `src` directory). Any other read error, a JSON error, or a list that fails `validateSymbolList(raw, "<path>")` throws, naming the file.

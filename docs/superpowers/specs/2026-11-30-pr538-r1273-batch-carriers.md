@@ -97,7 +97,7 @@ unchanged:
 batched.
 
 **Predictions.**
-- **DO E-Docs half A** (PR-427's store, 205 mutants), not re-run here: adoption is lethal-bugs' and DOTests' call.
+- **Partner E-Docs half A** (PR-427's store, 205 mutants), not re-run here: adoption is lethal-bugs' and DOTests' call.
   - **35 rows are in scope:** the 35 `error` rows whose note starts `unstable test`. For each, the walk already ran
     every covering test (80 for the first), and the only non-pass rows, 95 of them across the 35, are this one test
     failing batched. Each row becomes `killed` (the test fails alone under the mutant) or `survived` (it passes alone):

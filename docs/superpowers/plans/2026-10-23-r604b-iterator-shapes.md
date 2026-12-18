@@ -94,7 +94,7 @@ Update `ZERO` and the M1 case in `tests/r572-flag-fed.test.ts`, whose probe is n
 
 | corpus | procedures added | mutants ≤ |
 |---|---|---|
-| DC (Cloud and PC Integration, 3 each: `CDC PCD Analyze Invoices` AssignInvoiceGroupToCombinedGroup, CombineInvoiceGroupsByAmounts, LineSetsDiffersOnlyByAmount, the last through the guard-writer) | 6 | 168 |
+| A partner project (Cloud and PC Integration, 3 each: three procedures of one partner codeunit, the last through the guard-writer) | 6 | 168 |
 | BaseApp | 7 | 266 |
 | DO, CDO, fixtures | 0 | 0 |
 
@@ -169,7 +169,7 @@ B″ is dropped from the plan. A′ replaces it.
 ### Re-price (pre-commitment: `r2-expected-refused.tsv`; master f31ae5ad; nothing removed anywhere)
 | corpus | procedures added | single guard sites added | mutants ≤ |
 |---|---|---|---|
-| DC (Cloud and PC Integration, 3 procedures each, plus 1 guard site each) | 6 | 2 | 170 |
+| A partner project (Cloud and PC Integration, 3 procedures each, plus 1 guard site each) | 6 | 2 | 170 |
 | BaseApp | 16 | 18 | 584 |
 | DO | 0 | 0 | 0 |
 | CDO | 0 | 0 | 0 |

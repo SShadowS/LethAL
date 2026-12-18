@@ -26,7 +26,7 @@ const CASE_STATEMENT = "case_statement";
  * SalesLine.Status := SalesLine.Status::Open;       // after
  * ```
  *
- * ROADMAP R162. Measured on `do-rel2/Cloud` (554 files): **2,355 `qualified_enum_value` nodes and
+ * ROADMAP R162. Measured on a partner project (its release worktree, 554 files): **2,355 `qualified_enum_value` nodes and
  * not one of them claimed by any operator**, the largest unclaimed BC-semantic surface in the
  * product. By context: 762 in an argument list, 619 as a `case` label, 268 as an assignment
  * right-hand side, 182 nested in an argument, 67 inside an `in` list.

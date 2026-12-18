@@ -142,7 +142,7 @@ points, aliases or fields. The proof does:
 3. **Sites, hashes, identity keys.** Census rows, `probe-fixture-hashes.ts` listings, and FULL
    identity-key listings (`selection.ts` `serializeKey(identityKeyOf(m))`, including the
    source-order `identityOrdinal` that `schemata/src/project.ts` assigns) on every fixture, on
-   `do-rel2/Cloud` and on the WHOLE BaseApp corpus (9,620 files): byte-identical. There is no
+   a partner project's release worktree and on the WHOLE BaseApp corpus (9,620 files): byte-identical. There is no
    waiver. The normal WASM pipeline cannot hold whole BaseApp (it keeps every tree for the shared
    context), so the WASM side of that one listing comes from a **scratch capture**: the real
    `generateMutationSet` and `writeInstrumentedProject`, unchanged, run in a scratch worktree whose

@@ -6,14 +6,14 @@
 
 | Suite | Tests | Unfollowed edge | Reach max / p90 / p50 | New tests for helper edits: most-shared / p90 / median / top handler / local |
 |---|---|---|---|---|
-| DC | 1,301 | 75.6% | 406 / 29 / 4 | 406 / 29 / 4 / 44 / 4 |
-| DO | 1,287 | 99.5% | 158 / 25 / 4 | 158 / 25 / 4 / 17 / 2 |
+| Partner project 1 | 1,301 | 75.6% | 406 / 29 / 4 | 406 / 29 / 4 / 44 / 4 |
+| Partner project 2 | 1,287 | 99.5% | 158 / 25 / 4 | 158 / 25 / 4 / 17 / 2 |
 | BaseApp Test | 40,291 | 99.4% | 5,734 / 19 / 3 | 5,734 / 19 / 3 / 125 / 2 |
 | sandbox-data-tests | 68 | 77.9% | 13 / 13 / 11 | 13 / 13 / 11 / none / 11 |
 
 - **Cost:** extra executions are about S x N + 2N. A typical edit (median to p90) costs 2 to 30 new tests. The tail is the problem: the most-shared helper on BaseApp gives 5,734 new tests, about 585k executions at S = 100.
 - **Unfollowed edges are almost all calls to codeunits in OTHER apps**, mainly test libraries such as Assert, Library Assert and Library - Sales. So R371's own example, "strengthen a shared assertion helper", is usually an edit OUTSIDE the test app.
-- **In-app edges the walk cannot follow:** BindSubscription subscribers (up to 12.4%), Codeunit.Run (1.6 to 5.1%), with-receivers (13.9% of DC), interface dispatch, and procedures in non-codeunit objects.
+- **In-app edges the walk cannot follow:** BindSubscription subscribers (up to 12.4%), Codeunit.Run (1.6 to 5.1%), with-receivers (13.9% of a partner project), interface dispatch, and procedures in non-codeunit objects.
 - **Handlers:** the top handler reaches 17 to 125 tests, and the product walk does not follow `[HandlerFunctions]`.
 - **RAM:** BaseApp peaks at 2.6 GB, 1.5 GB of it at the end of parsing, with about 1 GB from keeping per-test sets.
 
@@ -119,24 +119,24 @@ N is the number of tests one edit turns new, as p50 / p90 / max, over every test
 
 | Suite | Tests | On broad fallback | Procedure edit | P(N>50) | Object edit | P(N>50) |
 |---|---|---|---|---|---|---|
-| DC | 1,301 | 3.3% | 44 / 71 / 1,301 | **19.6%** | 51 / 284 / 1,301 | **53.8%** |
-| DO | 1,287 | 6.9% | 90 / 199 / 1,287 | **100%** | 107 / 1,287 / 1,287 | 100% |
+| Partner project 1 | 1,301 | 3.3% | 44 / 71 / 1,301 | **19.6%** | 51 / 284 / 1,301 | **53.8%** |
+| Partner project 2 | 1,287 | 6.9% | 90 / 199 / 1,287 | **100%** | 107 / 1,287 / 1,287 | 100% |
 | BaseApp | 40,291 | 15.8% | 6,383 / 40,291 / 40,291 | 100% | same shape | 100% |
 | sandbox | 68 | 0% | 1 / 1 / 13 | 0% | 68 (one object) | |
 
-- **Where the tail comes from:** subscriber codeunits hold 6.0% (DC), 9.9% (DO) and 14.6% (BaseApp) of test-app procedures. Any edit to one turns EVERY test new.
+- **Where the tail comes from:** subscriber codeunits hold 6.0% (partner project 1), 9.9% (partner project 2) and 14.6% (BaseApp) of test-app procedures. Any edit to one turns EVERY test new.
 - **Where the floor comes from:** the broad-fallback tests join every edit, which is why DO fails under the strict rule. 78 of its 89 fallback tests are there only because of BindSubscription.
 
-**Plainly: with a cap of 50, verify would refuse about 1 ordinary procedure edit in 5 on DC and about 1 object edit in 2. On DO it would refuse every edit, and on BaseApp every edit.**
+**Plainly: with a cap of 50, verify would refuse about 1 ordinary procedure edit in 5 on partner project 1 and about 1 object edit in 2. On partner project 2 it would refuse every edit, and on BaseApp every edit.**
 
 ## Rulings requested
 
 1. **Treat Bind or UnbindSubscription as not an edge.** I argue this is safe, because every subscriber codeunit it can bind is already in every digest (C2). It changes no coverage; it only stops a second, redundant trigger of the fallback. Relaxed numbers:
-   - DC: fallback 2.9%; procedure edit P(N>50) 15.9%; object edit 42.8%.
-   - DO: fallback 0.9%; procedure edit P(N>50) 10.9% (p50 12); object edit 22.1%.
+   - Partner project 1: fallback 2.9%; procedure edit P(N>50) 15.9%; object edit 42.8%.
+   - Partner project 2: fallback 0.9%; procedure edit P(N>50) 10.9% (p50 12); object edit 22.1%.
    - BaseApp: still 100%, because its p50 is 1,571.
    I recommend taking it.
-2. **The cap.** Even relaxed, 50 refuses 1 in 6 DC procedure edits and every BaseApp edit. The options:
+2. **The cap.** Even relaxed, 50 refuses 1 in 6 partner-project procedure edits and every BaseApp edit. The options:
    - (a) keep 50, and verify is a tool for small suites and local edits;
    - (b) a default of about 300, which covers DC's object-edit p90 of 284 (the cost is S x N; at S=10 that is about 3k extra executions);
    - (c) keep the default and make the refusal message give the number to pass as `--max-new-tests`.

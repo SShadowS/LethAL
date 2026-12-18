@@ -48,7 +48,7 @@ Step C DOES touch them. Almost every page, table and field in them carries bare 
 - Live gates run on Cronus28 only under a coord lease (owner authorization 2026-09-25), in the foreground, never polled.
 - Landing gates for this bump (ruling Q1): `itest:bcdev`, `itest:chunked`, `itest:alrunner`. `itest:tables` is NOT run by this lane; it is verified in the combined check after the GH-24 re-record and R-236c.
 - Roadmap closures (R283, R284, R288) and status moves (R216, R214) happen only after the three landing gates pass.
-- Corpus identity is the fingerprint (`bun scripts/corpus-fingerprint.ts <dir>`), not the path (R187). `do-rel2/Cloud` must print `9a8e8831449208cc...` over 417 files (R013). If a fingerprint differs from the spec's table, stop: that corpus moved and the comparison against run 002 is void.
+- Corpus identity is the fingerprint (`bun scripts/corpus-fingerprint.ts <dir>`), not the path (R187). a partner project's release worktree must print `9a8e8831449208cc...` over 417 files (R013). If a fingerprint differs from the spec's table, stop: that corpus moved and the comparison against run 002 is void.
 - No source text from `do-rel2`, `DC`, BC Base Application or any other non-public corpus goes into a committed file. File names, procedure names and counts are fine.
 - `ROADMAP.md` is generated: edit `docs/roadmap/R<nnn>.md`, then run `bun scripts/roadmap-index.ts`. Re-check the next free id with `ls docs/roadmap/` immediately before filing.
 - Commit with explicit paths (`git commit -- <paths>`), because other sessions commit here concurrently. Every edited file goes into the commit of the task that edited it.

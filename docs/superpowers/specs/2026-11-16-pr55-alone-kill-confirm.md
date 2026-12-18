@@ -50,7 +50,7 @@ Only mutants with an alone-marked kill or timeout can move.
 records an alone request):
 - `candidates.ts` over the 40 stored v3 streams with a timeout cut: a cut followed by a `mutant-scored`. Over-counts (a
   prefetch cut is credited to the next scored mutant) AND under-counts (a cut mutant scored after the window's first is missed;
-  one-shot R897 alone runs emit no daemon close). 76 kill scores, 25 sites, 6 killing tests; DO's t1-t7: 0 kills after a cut.
+  one-shot R897 alone runs emit no daemon close). 76 kill scores, 25 sites, 6 killing tests; a partner project's t1-t7: 0 kills after a cut.
 - The 5 BC.History killing tests pass alone unmutated (`iso/`, one-shot isolated baselines, one test file per app, v3
   edge-5a58a0f16). So none of those kills would move away. This does not cover the timeout candidates or the other
   directions.

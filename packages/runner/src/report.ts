@@ -260,7 +260,7 @@ export interface DeclarativeSiteFile {
   /**
    * Specs dropped here, counted per SPEC rather than per source position: two operators claiming
    * the same declarative property count twice, the same way `MutationSetResult.excludedByOperator`
-   * counts. The figure R135 recorded for Continia Document Output (154 across 47 files) is a spec
+   * counts. The figure R135 recorded for a partner project (154 across 47 files) is a spec
    * count too, so the two are comparable.
    */
   readonly sites: number;
@@ -1071,7 +1071,7 @@ export const CAVEAT_INTERPRETATIONS: Record<Caveat, Interpretation> = {
       "`survived`. Every `survived` and `known-survivor` row of the run is flagged, and the " +
       "`survivorsBesideUnrunTests` count is an UPPER BOUND on the survivors at risk. " +
       "`sharingACodeunit` (al-runner-v3 runs only) counts the survivors that carry the `[v3-refused-test-nearby]` note, a hint " +
-      "and not a bound (omitted when coverage is off). Evidence: on one DO run, 9 of 47 survivors " +
+      "and not a bound (omitted when coverage is off). Evidence: on one run of a partner project, 9 of 47 survivors " +
       "were killed on BC by a test v3 had refused at baseline. `onlyAloneTests` (al-runner-v3 runs only, omitted when " +
       "there is none) counts the survivors that carry `[v3-only-alone-tests]`: every test that covers them ran alone, " +
       "because v3 refused another test of the same codeunit. Such a survivor may be false; it is not known to be. Check " +
@@ -2253,7 +2253,7 @@ export interface SessionReport {
    *
    * MEASURED 2026-07-31 on Cronus281 (`fixtures/sandbox-probes`, codeunit 79218), and the
    * measurement corrected the original filing: the platform REFUSES in 87 ms rather than hanging.
-   * Sized on a real project: 9 of Continia Document Output's 104 test files declare a `TestPage`.
+   * Sized on a real project: 9 of a partner project's 104 test files declare a `TestPage`.
    *
    * Absent when no test hit the refusal.
    */

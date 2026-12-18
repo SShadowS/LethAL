@@ -5995,7 +5995,7 @@ function exitFedHop2(
  * NOT DONE, stated (each errs toward deploying, none can false-kill): the callee's other
  * same-object helpers (DC 31 -> 737 deployed, over the bar); `Codeunit.Run` targets; delegation
  * through a named return value; event subscribers of an exit callee; non-cursor callees (a "has
- * next page" Boolean read from JSON); a loop flag fed by a callee's result (I3a, R572: CDO 0.075%,
+ * next page" Boolean read from JSON); a loop flag fed by a callee's result (I3a, R572: a partner project 0.075%,
  * over the bar); a record consumer in another object on R531's side (R571).
  */
 const R570_CURSOR: ReadonlySet<string> = new Set([

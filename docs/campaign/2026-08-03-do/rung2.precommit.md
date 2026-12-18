@@ -78,7 +78,7 @@ and asserted against run 2.
 
 ## What this rung cannot tell us
 
-Unchanged from the spec: nothing about the ~41% of DO that no operator claims (R40), and nothing
+Unchanged from the spec: nothing about the ~41% of a partner project that no operator claims (R40), and nothing
 about GUI-guarded behaviour (R60) — every verdict describes the `GuiAllowed=No`, `ClientType=ODataV4`
 branch.
 
@@ -114,10 +114,10 @@ Four codeunits, each individually at or below rung 1's proven-publishable size, 
 
 | codeunit | sites |
 |---|---|
-| 6175362 `CDO Telemetry` | 229 |
-| 6175274 `CDO Continia Online PDF Mgt` | 196 |
-| 6175317 `CDO Core Event Handler` | 43 |
-| 6175370 `CDO Merge Field Cache` | 8 |
+| a partner codeunit (1) | 229 |
+| a partner codeunit (2) | 196 |
+| a partner codeunit (3) | 43 |
+| a partner codeunit (4) | 8 |
 | **total** | **476** |
 
 Below the 500–1500 band the plan named. That band was my invention and is not what rung 2 is for:

@@ -35,7 +35,7 @@ const ALREADY_POLARISED: ReadonlySet<string> = new Set([
  * else in either tier mutates a condition. So the commonest guard shape in Business Central code,
  * `if Rec.Get(No) then`, `if Rec.FindSet() then`, `if Blocked then`, had no polarity mutant at all.
  *
- * **Measured on `do-rel2/Cloud`** (554 files) by `scripts/census-branch-conditions.ts` before this
+ * **Measured on a partner project (its release worktree)** (554 files) by `scripts/census-branch-conditions.ts` before this
  * was written: 4,389 `if` guards, of which 2,013 carry no polarity or boundary mutant and 1,891 are
  * MARGINAL, meaning no operator claims any site inside the condition. By condition kind:
  * `call_expression` 1,068, `identifier` 620, `member_expression` 252, `quoted_identifier` 27,

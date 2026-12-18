@@ -363,7 +363,7 @@ export function mainBaselineOf(events: readonly RunEvent[]): Map<string, boolean
  * Then every main-baseline test of those candidates' codeunits, because rule (e) reads the killer's whole codeunit.
  *
  * A killer outside this set has no recheck-baseline row, so rule (c) keeps the row `error` (unmeasured, never a kill).
- * On y3 this was 497 tests instead of 1,161, about 20 minutes less per DO run; 12 of 409 recovered rows stayed `error`
+ * On y3 this was 497 tests instead of 1,161, about 20 minutes less per partner-project run; 12 of 409 recovered rows stayed `error`
  * (spec docs/superpowers/specs/2026-11-19-pr225-r1142-recheck-set.md).
  */
 export function recheckTestSetOf(
@@ -657,7 +657,7 @@ export async function runWithheldRecheck(d: RecheckDeps): Promise<RecheckSummary
     // lacks it: the reproduced kill proves the killer reached the code, and the kill credit looks it up there. Rule
     // (c) names the killer on every recovered row. Named limit: a covering test of ANOTHER codeunit with the killer's
     // method name makes report-fold's bare-name credit ambiguous (counted in `ambiguousKills`, no verdict effect); on
-    // DO c2 that was 0 of 349 recoveries, as with the old list.
+    // a partner project's c2 that was 0 of 349 recoveries, as with the old list.
     const killer = qualifiedKillerOf(r);
     const coveringTests =
       killer !== undefined && !target.coveringTests.includes(killer)

@@ -12,7 +12,7 @@ applied here as revision 5 and listed at the end. Amends
 
 ## 1. What was measured, and what it means
 
-Run 3 of the Document Output Templates slice (741 mutants, hosted sandbox): 8 verdicts moved
+Run 3 of a partner project's slice (741 mutants, hosted sandbox): 8 verdicts moved
 `survived` → `killed`, all cache code, every killer at position 2 or later of its group call,
 every failure a stale-cache assertion; 20 kills kept their verdict with a different killer; 0
 moved `killed` → `survived`. Mechanism: each method is its own `CODEUNIT.Run` under Microsoft's

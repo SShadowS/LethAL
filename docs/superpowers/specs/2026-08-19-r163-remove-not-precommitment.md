@@ -22,7 +22,7 @@ there would assert a difference that does not exist.
 
 | corpus / fixture | `remove-not` sites |
 | --- | ---: |
-| `do-rel2/Cloud` (554 files) | **1,106** |
+| a partner project (554 files) | **1,106** |
 | `fixtures/sandbox-data` | **1** |
 | `fixtures/sandbox-probes` | 7 (not gated) |
 | `fixtures/sandbox-app` | **0** |

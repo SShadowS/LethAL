@@ -29,7 +29,7 @@ Two questions are being answered, in this order:
 
 - **Not improving DO's test suite.** Tests the rung-3 agent writes are evidence. They live in a
   throwaway worktree and are never proposed upstream.
-- **Not a full-app score.** R48 measured the default DO invocation at 19,832 sites; at the measured
+- **Not a full-app score.** R48 measured the default invocation on a partner project at 19,832 sites; at the measured
   ~19.5 s/mutant that is days. The ladder stops at one module.
 - **Not a fix campaign.** A gate failure produces an `R<n>` row and an explicit decision to fix or
   continue. Fixing everything found is out of scope by construction.
@@ -137,7 +137,7 @@ Blocks rung 1. All five must hold:
 3. The resolved compiler is alc 17. **Observable:** the resolved `alcPath` is read back from the
    run's own config resolution (`resolveToolPaths`, `cli.ts:1098-1102`) and its version confirmed by
    invoking it — not inferred from the fact that a path was configured.
-4. `lethal run --dry-run --only "Al/Codeunit/Codeunit 6175297 CDO Send Cust. Statement Mgt.al"`
+4. `lethal run --dry-run --only "<a partner codeunit's file>"`
    reports **176 mutant sites**, 1 file, 1 batch.
 5. The instrumented project **compiles offline** under the chosen in-range selector ids. This is the
    item that actually exercises `validateSelectorIdsForProject` and the AL0297 class; without it
@@ -321,7 +321,7 @@ Gate:
   R69 Task 7 measured the R30-shape `TestPage` baseline hang as deterministic and unrescuable,
   twice. "We can explain it, it's the R30 shape" is precisely the rationalisation this rules out.
   **Screen candidate modules during selection** for covering tests that declare a `TestPage` — a
-  cheap grep; the corrected figure is 5 files carrying `TestPage` tests in `do-rel2/Test`.
+  cheap grep; the corrected figure is 5 files carrying `TestPage` tests in a partner project's test app.
 - A mutant-phase strand scored `timeout-killed` by `--stop-hung-sessions` is an expected outcome and
   not a gate failure. A mutant-phase *quarantine* is one, on the same terms as rung 1.
 - **Survivor count > 0.** Otherwise the survivor gate below passes vacuously, and on a module chosen
@@ -482,7 +482,7 @@ Watched, not fixable in flight:
 
 ## What this campaign will not tell us
 
-- **Nothing about the 41% of DO that is never instrumented.** R40: 287 of 449 files carrying sites,
+- **Nothing about the 41% of a partner project that is never instrumented.** R40: 287 of 449 files carrying sites,
   8,259 of 20,036 sites, are pages, reports, enums and extension objects that no operator claims.
   Any score here is over the instrumented remainder and the report says so.
 - **Nothing about GUI-guarded behaviour.** R60: every verdict describes the app's non-GUI branch,

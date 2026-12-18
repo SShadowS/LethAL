@@ -20,7 +20,7 @@ commit isolation unseen. R778's kill-pair batching and serve daemon reuse rest o
   - **Any other build:** every CommitWriter test is refused with text matching `V3_SERVE_SAFE_REFUSALS.commit`, and the
     Reader entries read the defaults. A CommitWriter test that passes on an unflagged build is `held` (re-pre-commit:
     upstream may have fixed it). Any other row is `gate-fail`.
-- Both package sets (own, CDO 17 apps), as O1 already runs.
+- Both package sets (own, a partner project's 17 apps), as O1 already runs.
 
 ## Predicted figures
 - **On `edge-8078bcf49`** (the flagged build): O1 passes. All 6 CommitWriter tests pass, and every Reader entry in the

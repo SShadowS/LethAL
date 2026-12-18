@@ -44,8 +44,8 @@ all. The split between them is a NAME heuristic (`/library|assert/i`), reported 
 
 | Suite | Tests | % tests with an unfollowed edge | % reaching a library outside the test app | Reach of a non-test procedure: max / p90 / p50 | Tests turned new: edits 1 / 2 / 3 / 4 / 5 | Today (per-method) | Peak RSS | Time |
 |---|---|---|---|---|---|---|---|---|
-| DC (`U:/Git/DC/Test`) | 1,301 | 75.6% | 74.1% | 406 / 29 / 4 | 406 / 29 / 4 / 44 / 4 | 0 | 260 MB | 0.8 s |
-| DO (`U:/Git/do-rel2/Test`) | 1,287 | 99.5% | 97.9% | 158 / 25 / 4 | 158 / 25 / 4 / 17 / 2 | 0 | 214 MB | 0.3 s |
+| partner project A | 1,301 | 75.6% | 74.1% | 406 / 29 / 4 | 406 / 29 / 4 / 44 / 4 | 0 | 260 MB | 0.8 s |
+| partner project B | 1,287 | 99.5% | 97.9% | 158 / 25 / 4 | 158 / 25 / 4 / 17 / 2 | 0 | 214 MB | 0.3 s |
 | BaseApp (`U:/Git/BC.History/BaseApp/Test`, whole tree) | 40,291 | 99.4% | 99.1% | 5,734 / 19 / 3 | 5,734 / 19 / 3 / 125 / 2 | 0 | 2,597 MB | 15.6 s |
 | sandbox-data-tests (fixture) | 68 | 77.9% | 5.9% (Library Assert, and the app's own Data Assert Ops matching the name rule) | 13 / 13 / 11 | 13 / 13 / 11 / none / 11 | 0 | 112 MB | 0.0 s |
 
@@ -180,8 +180,8 @@ procedures in the test app are never walked.
   walk does not follow `[HandlerFunctions]` today, so a digest built on it unchanged would miss
   every one of them.
 - Other unfollowed kinds are small but not zero: `BindSubscription` (subscribers of a bound
-  codeunit, 6.1% of DO, 12.4% of BaseApp), `Codeunit.Run` (1.6% to 5.1%), with-statement
-  receivers (13.9% of DC), interface dispatch (44 BaseApp tests).
+  codeunit, 6.1% of partner project B, 12.4% of BaseApp), `Codeunit.Run` (1.6% to 5.1%), with-statement
+  receivers (13.9% of partner project A), interface dispatch (44 BaseApp tests).
 - Cost of the walk is not the obstacle: under a second on DC and DO, 15.6 s on the whole of
   BaseApp. RAM is: 2.6 GB peak on BaseApp, most of it the source texts and parse facts that
   `planVerify` already holds today for the TestPage scan.
@@ -219,14 +219,14 @@ for a subscriber codeunit.
 
 | Suite | Tests | Fallback strict / relaxed | Subscriber share (procs / chars) | Procedure edit p50 / p90 / max, P(N>50), strict | same, relaxed | Object edit p50 / p90 / max, P(N>50), strict | same, relaxed | Peak RSS, time |
 |---|---|---|---|---|---|---|---|---|
-| DC | 1,301 | 3.3% (43) / 2.9% (38) | 6.0% / 2.9% | 44 / 71 / 1,301, 19.6% | 39 / 66 / 1,301, 15.9% | 51 / 284 / 1,301, 53.8% | 46 / 279 / 1,301, 42.8% | 290 MB, 0.8 s |
-| DO | 1,287 | 6.9% (89) / 0.9% (11) | 9.9% / 9.8% | 90 / 199 / 1,287, 100% | 12 / 163 / 1,287, 10.9% | 107 / 1,287 / 1,287, 100% | 29 / 1,287 / 1,287, 22.1% | 671 MB, 0.6 s |
+| partner project A | 1,301 | 3.3% (43) / 2.9% (38) | 6.0% / 2.9% | 44 / 71 / 1,301, 19.6% | 39 / 66 / 1,301, 15.9% | 51 / 284 / 1,301, 53.8% | 46 / 279 / 1,301, 42.8% | 290 MB, 0.8 s |
+| partner project B | 1,287 | 6.9% (89) / 0.9% (11) | 9.9% / 9.8% | 90 / 199 / 1,287, 100% | 12 / 163 / 1,287, 10.9% | 107 / 1,287 / 1,287, 100% | 29 / 1,287 / 1,287, 22.1% | 671 MB, 0.6 s |
 | BaseApp | 40,291 | 15.8% (6,382) / 3.9% (1,570) | 14.6% / 15.4% | 6,383 / 40,291 / 40,291, 100% | 1,571 / 40,291 / 40,291, 100% | 6,395 / 40,291 / 40,291, 100% | 1,587 / 40,291 / 40,291, 100% | 2,782 MB, 17.2 s |
 | sandbox-data-tests | 68 | 0% / 0% | 0% / 0% | 1 / 1 / 13, 0% | same | 68 / 68 / 68, 100% (one object) | same | 591 MB, 0.4 s |
 
 p99 is the "all tests" value on every real suite (the subscriber codeunits). Plainly: on DC one
 ordinary procedure edit turns more than 50 tests new about one time in five (19.6%), and one
-global/header/trigger edit about one time in two (53.8%). On DO the strict fallback alone is 89
+global/header/trigger edit about one time in two (53.8%). On partner project B the strict fallback alone is 89
 tests, so every edit exceeds 50. On BaseApp every edit exceeds 50 under either definition.
 
 ## The classifier's cases (walk.ts)
@@ -290,7 +290,7 @@ Unfollowed kinds that fired, in tests (tests where it is the only kind):
 | interface dispatch | 0 | 0 | 44 (44) |
 | object declared nowhere visible | 0 | 5 (5) | n/a (no symbols) |
 
-Most common targets: DC `RecordRef.DELETEALL` (32 tests), `"CDC Test Parameters Helper".AddParameter`
+Most common targets: partner project A `RecordRef.DELETEALL` (32 tests), a partner test helper's `AddParameter`
 and `.GetParameterValue` (5 each, a test-app table's procedures); DO BindSubscription in
 `CDO Events Tests` (23) and `CDO eDoc Batch Dispatch Tests` (21), `RecordRef.Modify` (6); BaseApp
 BindSubscription in `Library - CRM Integration` (826) and `API Mock Events` (349), `FieldRef.Validate`
@@ -314,8 +314,8 @@ these 7 sites reached by 181 tests. No with-edge is left UNFOLLOWED on any suite
 
 | Suite | Subscriber codeunits (manual / automatic) | [EventSubscriber] procedures | Codeunits named in BindSubscription (holding subscribers) | Procedures in subscriber codeunits | Chars in subscriber codeunits |
 |---|---|---|---|---|---|
-| DC | 8 (3 / 5) | 17 | 2 (2) | 199 of 3,311 (6.0%) | 2.9% |
-| DO | 13 (11 / 2) | 31 | 11 (11) | 169 of 1,703 (9.9%) | 9.8% |
+| partner project A | 8 (3 / 5) | 17 | 2 (2) | 199 of 3,311 (6.0%) | 2.9% |
+| partner project B | 13 (11 / 2) | 31 | 11 (11) | 169 of 1,703 (9.9%) | 9.8% |
 | BaseApp | 176 (168 / 8) | 549 | 157 (154) | 13,384 of 91,474 (14.6%) | 15.4% |
 | sandbox-data-tests | 0 | 0 | 0 | 0 | 0 |
 
@@ -327,12 +327,12 @@ in, and many of these are TEST codeunits that bind themselves as subscribers.
 ## Object parts (C1)
 
 Reached objects per test (codeunits plus non-codeunit test-app objects, including the test's own
-codeunit): DC avg 4.2 (p50 4, p90 8, max 12); DO avg 1.9 (1 / 4 / 9); BaseApp avg 1.5 (1 / 2 / 7);
+codeunit): partner project A avg 4.2 (p50 4, p90 8, max 12); partner project B avg 1.9 (1 / 4 / 9); BaseApp avg 1.5 (1 / 2 / 7);
 sandbox-data-tests 1.0.
 
-Tests reaching an object: DC p50 10, p90 184, p99 412, max 486 (`CDC Library - DC Document`; a
-test-app tableextension `CDC Vendor Test` is reached by 412); DO 16 / 46 / 229 / 229
-(`CDO Library - Setup`); BaseApp 17 / 79 / 279 / 5,738 (`Library - Application Area`).
+Tests reaching an object: partner project A p50 10, p90 184, p99 412, max 486 (a partner library codeunit; a
+test-app tableextension in a partner test app is reached by 412); partner project B 16 / 46 / 229 / 229
+(a partner library codeunit); BaseApp 17 / 79 / 279 / 5,738 (`Library - Application Area`).
 
 The five r1 edits, re-picked on the r2 walk, as a procedure edit and as a global/header/trigger edit
 to the same procedure's object (all tests, before the fallback and subscribers are added):
@@ -426,15 +426,15 @@ all of it Base Application's `SymbolReference.json` (parsed one package at a tim
 
 ## Reading (r2)
 
-- Failing closed costs little on DC (3.3% of tests on the fallback) and a lot on BaseApp (15.8%).
-  On DO the fallback is almost entirely BindSubscription (78 of 89). If BindSubscription stops
+- Failing closed costs little on partner project A (3.3% of tests on the fallback) and a lot on BaseApp (15.8%).
+  On partner project B the fallback is almost entirely BindSubscription (78 of 89). If BindSubscription stops
   counting as UNFOLLOWED because subscriber codeunits are already in every digest, DO falls to
   0.9% and BaseApp to 3.9%.
-- The subscriber rule is the larger cost. 6% (DC), 10% (DO) and 15% (BaseApp) of procedure edits
+- The subscriber rule is the larger cost. 6% (partner project A), 10% (partner project B) and 15% (BaseApp) of procedure edits
   land in a subscriber codeunit and turn EVERY test new. That alone sets p99 to "all tests" on
   every real suite.
-- On DC, routine edits still exceed the cap of 50: one procedure edit in five (19.6%, strict), and
-  one object-level edit in two (53.8%). On DO every edit exceeds 50 under the strict rule (10.9%
+- On partner project A, routine edits still exceed the cap of 50: one procedure edit in five (19.6%, strict), and
+  one object-level edit in two (53.8%). On partner project B every edit exceeds 50 under the strict rule (10.9%
   relaxed). On BaseApp every edit exceeds 50 under either rule, because the fallback alone is
   1,570 to 6,382 tests.
 - Object-level digests (C1) add few objects per test (1.5 to 4.2), but an edit to a test

@@ -36,7 +36,7 @@ restarts, all R612 cuts, and each restarted daemon served about 1-18 of the unio
     SingleInstance global) are not seen by a later entry of the same request, nor by a later request on the same daemon;
   - this holds under isolation test and codeunit, in 24 of 24 readings, and every reader is shown to work by a positive control.
 - **lethal-bugs' earlier probes** (R-937, R-998, PR-14, PR-18) agree: no state carried across requests or after refusals, and four
-  DO baselines are equal on 1,979 tests.
+  Partner-project baselines are equal on 1,979 tests.
 - **Limits stated:**
   - a leaked ROW was never observable (rows roll back per test, as for every entry today);
   - the .NET helper's own state across requests is unmeasured;

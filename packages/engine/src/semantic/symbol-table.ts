@@ -356,7 +356,7 @@ export function objectScopeKeyOfNode(node: ALSyntaxNode, objectName: string): st
  * R87. This exists because the alternative — iterating `symbols.objects` and asking each one
  * "does this node belong to you?" — is the defect it replaces. That loop ran in PARSE ORDER and
  * answered from the first object declaring a procedure of the right NAME, which on
- * `do-rel2/Cloud` (244 objects, 1,793 distinct procedure names, 184 of them declared by more than
+ * a partner project (its release worktree; 244 objects, 1,793 distinct procedure names, 184 of them declared by more than
  * one object) meant 27 of 390 claimed sites were typed by an object other than the one containing
  * them, and 73 of 463 candidate sites were lost outright.
  *

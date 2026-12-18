@@ -93,7 +93,7 @@ Three parts to this:
 was already settled by the 2026-08-09 ruling (names and paths yes, source no), and the source is
 now gone.
 
-The README cites Document Output throughout: 438 of 551 files carrying mutation sites, 19,850
+The README cites a partner project throughout: 438 of 551 files carrying mutation sites, 19,850
 sites, named procedures, named tests, measured failure modes. The 2026-08-09 ruling says names and
 paths are fine to publish and source is not, which settles the repository question. It does not
 settle whether you may put their product on a slide at their industry's conference. Ask them.
@@ -276,7 +276,7 @@ or plays as a recording, and build the recording either way.
   app's mutants. Decide whether you mention that recovery is built but deliberately unwired
   (R74 / R75).
 - **E2. Cost.** "Can I run this on my 500-file app?" Answer with the real numbers: 19,850 mutation
-  sites on Document Output, unscoped runs refused by default above 1,000 sites, 231 s for a
+  sites on a partner project, unscoped runs refused by default above 1,000 sites, 231 s for a
   narrowed slice, days unscoped. A slide with these numbers turns a weakness into candour.
 - **E3. GUI caveat.** 62 of 19,850 sites (0.3%) sit lexically inside a `GuiAllowed` or `Confirm`
   guarded branch, measured whole-app. Having the number defuses the objection; not having it makes

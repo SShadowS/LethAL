@@ -255,7 +255,7 @@ Status: **r2**, committed to master before any build (coord PR-144, lethal-prepr
     killer red at BC's baseline.
   - **PR-156 (a):** the recheck fixture on bc2. The 4 recovered Sevens kills were confirmed. Rule (e) kept SevensB `error`
     (the conservative side).
-  - **The cost** (the orchestrator's ask): about 12 s per withheld row, about 10% of a DO run (about 295 rows). The gain:
+  - **The cost** (the orchestrator's ask): about 12 s per withheld row, about 10% of a partner-project run (about 295 rows). The gain:
     DO errors from 446 to about 150.
   - **What it does not show** (PR-170): for 56 of the 58 rows the sample does not test H1, the earlier test's state.
     Rule (e) stays as the guard for that (ruling of amendment P5(a), R1125).
@@ -307,7 +307,7 @@ Status: **r2**, committed to master before any build (coord PR-144, lethal-prepr
   3. **The skip warning stays only for the real skips:** method isolation, a non-serve transport, and no baseline
      results at all. It is emitted once per run, with the reason and the row count, as today.
   4. **`RECHECK_UNEXERCISED`** becomes: "The recheck is exercised live by the al-runner-v3 gate's leg RC (PR-162) on a
-     fixture built to withhold a kill, and measured against BC on a DO sample (PR-170: 42 of 58 recovered kills
+     fixture built to withhold a kill, and measured against BC on a partner-project sample (PR-170: 42 of 58 recovered kills
      confirmed, 0 false)." The test that pins it changes in the same commit. RECHECK_WARNING stays verbatim.
 - **Pre-committed:**
   - **No frozen gate figure moves.** Leg RC runs fresh (no reuse, no resume), and no other leg builds the recheck
@@ -426,7 +426,7 @@ Status: **r2**, committed to master before any build (coord PR-144, lethal-prepr
 - A **withheld kill** (R1108, `withheldKillOf`) is an `error` row where a covering test FAILED under the mutant, but al-runner
   v3 did not trust the failure: an earlier test of its codeunit was refused, failed or ran out of time, and the state that
   test left is not BC's. LethAL scores it `error`, outside `mutationScore`.
-- On DO it is the largest error class: 295 of x3's 446 errors.
+- On a partner project it is the largest error class: 295 of x3's 446 errors.
 - Isolation `"auto"` recovers them (R1102: 450 of 451) for the whole run, at about 21 min more baseline and about 3x per
   mutant in moved codeunits. It is opt-in, and DO's default stays `"test"`.
 

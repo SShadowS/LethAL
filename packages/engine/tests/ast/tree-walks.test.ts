@@ -107,7 +107,7 @@ describe("tree-walks", () => {
   });
   /**
    * R161. `isStatementSlot` is a STRICT superset of `isStatementPosition`, and the six operators
-   * that guard on it gained 1,280 sites on `do-rel2/Cloud` with 0 lost. Each slot below is a
+   * that guard on it gained 1,280 sites on a partner project (its release worktree) with 0 lost. Each slot below is a
    * grammar field name read off a real parse, not guessed, and each negative is a position where
    * admitting a statement would be wrong.
    */

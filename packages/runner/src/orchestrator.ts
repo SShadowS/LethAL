@@ -667,8 +667,8 @@ export const BASELINE_TIMEOUT_DEFAULT = 120_000;
  * not a retry here, it becomes an `in-flight-unknown`, a durable tier quarantine
  * and an aborted session.
  *
- * R91: 30s was not generous enough. Three consecutive live runs against DO codeunit
- * 6175297 each stranded and quarantined the tier, costing ~10 min of recycle +
+ * R91: 30s was not generous enough. Three consecutive live runs against a partner
+ * project's codeunit each stranded and quarantined the tier, costing ~10 min of recycle +
  * force-reset-lease + clear-quarantine + resume EACH TIME. The stranding mutants were
  * `void-method-call` deleting a `SetCurrentKey` — which does not hang, it makes the
  * following filtered query pick a worse plan and scan. Slow, not hung.
@@ -723,8 +723,8 @@ export const STOP_GRACE_MS = 30_000;
 /**
  * R48: how many executable mutants a session may schedule before it refuses to start unasked.
  *
- * `lethal run --project <a real app>` used to be all-or-nothing, and the all was enormous: Continia
- * Document Output generates 19,832 mutant sites. At the per-mutant cost measured on that project
+ * `lethal run --project <a real app>` used to be all-or-nothing, and the all was enormous: a partner
+ * project generates 19,832 mutant sites. At the per-mutant cost measured on that project
  * against a hosted environment (~19.5 s mean, p95 43 s, under an all-tests baseline) a whole-app
  * run is measured in DAYS, and the first thing it does is publish an artifact carrying every guard
  * — which the hosting proxy severs at 362 s (R44). So the unscoped run does not merely take a long
@@ -2210,7 +2210,7 @@ export interface SessionConfig {
    *
    * A mutant that makes a test never terminate cannot be scored today: the client aborts at its
    * budget, and an abort is ambiguous (BC may still be executing), so it quarantines the tier and
-   * blocks every mutant behind it — 125 of 138 on Document Output.
+   * blocks every mutant behind it — 125 of 138 on a partner project.
    *
    * With this on, the request is held open at the budget and the server is asked to STOP THE
    * SESSION running that mutant; BC then answers the held request with a 408 naming the stop, and

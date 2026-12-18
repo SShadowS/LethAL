@@ -783,7 +783,7 @@ export const V3_BUILD_PINS: readonly V3BuildPin[] = [
   },
   {
     // The v3.0.0-alpha.12 build (R807 pre-commitment, master 94b3337d): the same readings as alpha.7 (a masked diff of
-    // the gate logs moved no verdict), except O1's CDO set lists 18 package apps: alpha.12 adds `Application` (0 files,
+    // the gate logs moved no verdict), except O1's partner set lists 18 package apps: alpha.12 adds `Application` (0 files,
     // from the folder). The update gate's own run is the measurement; any reading off this table is a BLOCK.
     id: "alpha.12-d4bc8d3a5",
     version: "al-runner 3.0.0-alpha.12 (d4bc8d3a5)",

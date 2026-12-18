@@ -131,7 +131,7 @@ replaying a held timeout, which happens after the walk, so they never reach the 
 Holding a `runner-refused` that did not follow a stop means the walk goes on past it. R639 deliberately did not: after such a
 refusal, "that partial state is unknown". That is safe only if v3 marks every later FAIL row of the same call as untrusted
 (`V3_REFUSAL_PREFIX`, al-runner-rows.ts). LethAL checks this itself for timeouts (R-435), not for fails. Reading T2's row after
-T1's refusal is not new: a walk that met T2 first read it before. But PR-81 makes it happen in every order, on DO's 1,670 refused
+T1's refusal is not new: a walk that met T2 first read it before. But PR-81 makes it happen in every order, on a partner project's 1,670 refused
 mutants. **Before the build**, the store data `cost.md` mines is counted: fail rows in the same call AFTER a `runner-refused`
 row that do NOT carry the marker. The result goes in addendum A.
 - **If the count is 0:** the reliance is stated in the code beside the hold.
@@ -139,7 +139,7 @@ row that do NOT carry the marker. The result goes in addendum A.
   call can become a kill. Otherwise it is terminal for that walk.
 
 ## What it costs (measured from DO's stored runs: `/coord/handoff/PR-81/cost.md`)
-- Every `error` in DO's ten R-984 windows (t1-t10) is `runner-refused`: 1,670 mutants. No `session-reused`, `unstable` or
+- Every `error` in a partner project's ten R-984 windows (t1-t10) is `runner-refused`: 1,670 mutants. No `session-reused`, `unstable` or
   warm error appears.
 - Store rows (`test_results`) show 25-40% of each such mutant's covering set ran before the error, usually 2-5 tests. Walking
   on adds 13,146 test runs over the ten windows (upper bound 18,012).

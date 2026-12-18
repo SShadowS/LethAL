@@ -23,14 +23,14 @@ most common unfollowed targets (tests hitting each):
   406  codeunit outside the test app: Codeunit "Library - Lower Permissions"
   400  codeunit outside the test app: Codeunit "Library - Random"
   397  codeunit outside the test app: Codeunit "Library - Utility"
-  347  codeunit outside the test app: Codeunit "CDC Capture Management"
-  346  codeunit outside the test app: Codeunit "CDC Record ID Mgt."
-  332  codeunit outside the test app: Codeunit "CDC Approvals Bridge"
-  233  codeunit outside the test app: Codeunit "CDC Document Importer"
-  221  codeunit outside the test app: Codeunit "CDC Temp File Storage"
+  347  codeunit outside the test app: a partner codeunit
+  346  codeunit outside the test app: a partner codeunit
+  332  codeunit outside the test app: a partner codeunit
+  233  codeunit outside the test app: a partner codeunit
+  221  codeunit outside the test app: a partner codeunit
   205  codeunit outside the test app: Codeunit "Library - Document Approvals"
   185  codeunit outside the test app: Codeunit "Workflow Setup"
-  185  codeunit outside the test app: Codeunit "CDC Workflow Setup"
+  185  codeunit outside the test app: a partner codeunit
 
 sharing: 2528 of 3191 procedures are reached by >= 1 test
 tests reaching a procedure (over reached procedures): p50 1, p90 18, p99 169, max 406
@@ -56,7 +56,7 @@ edit | procedure | tests new (reach digest) | tests new (per-method digest today
 4 most-shared handler | CDC Storage Models.NotificationHandler/1 | 44 | 0 | 528 | 4488 | 44x
 5 median codeunit-local helper | CDC Register (Test).PurchaserTranslationModalPageHandler/1 | 4 | 0 | 48 | 408 | 4x
 
-SUMMARY | DC | 1301 | 75.6% | 406/29/4 | 406 / 29 / 4 / 44 / 4 | 260 MB | 0.8 s
+SUMMARY | partner project A | 1301 | 75.6% | 406/29/4 | 406 / 29 / 4 / 44 / 4 | 260 MB | 0.8 s
 
 === DO: U:/Git/do-rel2/Test
 files 104, codeunits 103, procedures 1695, non-codeunit objects 1
@@ -78,16 +78,16 @@ most common unfollowed targets (tests hitting each):
   323  codeunit outside the test app: Codeunit Any
   238  codeunit outside the test app: Codeunit "Library - Sales"
   129  codeunit outside the test app: Codeunit "Library - Random"
-  114  codeunit outside the test app: Codeunit "CDO Core Event Handler"
-  95  codeunit outside the test app: Codeunit "CDO E-Document Response"
-  71  codeunit outside the test app: Codeunit "CDO Electronic Document Mgt."
-  62  codeunit outside the test app: Codeunit "CDO E-Mail"
-  49  codeunit outside the test app: Codeunit "CDO E-Mail Handler"
-  49  codeunit outside the test app: Codeunit "CDO Functions"
+  114  codeunit outside the test app: a partner codeunit
+  95  codeunit outside the test app: a partner codeunit
+  71  codeunit outside the test app: a partner codeunit
+  62  codeunit outside the test app: a partner codeunit
+  49  codeunit outside the test app: a partner codeunit
+  49  codeunit outside the test app: a partner codeunit
   45  codeunit outside the test app: Codeunit "Upgrade Tag"
-  43  codeunit outside the test app: Codeunit "CDO E-Mail Template Management"
+  43  codeunit outside the test app: a partner codeunit
   43  codeunit outside the test app: Codeunit "Upgrade Tag Library"
-  42  codeunit outside the test app: Codeunit "CDO Continia License Mgt."
+  42  codeunit outside the test app: a partner codeunit
 
 sharing: 1638 of 1695 procedures are reached by >= 1 test
 tests reaching a procedure (over reached procedures): p50 1, p90 5, p99 42, max 158
@@ -113,7 +113,7 @@ edit | procedure | tests new (reach digest) | tests new (per-method digest today
 4 most-shared handler | CDO Email Editor Page Tests.CancelEmailConfirmHandler/2 | 17 | 0 | 204 | 1734 | 17x
 5 median codeunit-local helper | CDO Set Handled On Posted Test.EnableChangeLogModificationFor/1 | 2 | 0 | 24 | 204 | 2x
 
-SUMMARY | DO | 1287 | 99.5% | 158/25/4 | 158 / 25 / 4 / 17 / 2 | 214 MB | 0.3 s
+SUMMARY | partner project B | 1287 | 99.5% | 158/25/4 | 158 / 25 / 4 / 17 / 2 | 214 MB | 0.3 s
 
 === BaseApp: U:/Git/BC.History/BaseApp/Test
 files 1600, codeunits 1486, procedures 89987, non-codeunit objects 109
@@ -247,19 +247,19 @@ tests per UNFOLLOWED kind (and tests where it is the ONLY kind):
   1 (0.1%), only: 1  object run by id or variable
 most common UNFOLLOWED targets (tests):
   32  RecordRef/FieldRef trigger-capable call: RecordRef.DELETEALL
-  5  procedure in a non-codeunit test-app object: "CDC Test Parameters Helper".AddParameter
-  5  procedure in a non-codeunit test-app object: "CDC Test Parameters Helper".GetParameterValue
+  5  procedure in a non-codeunit test-app object: a partner test helper object.AddParameter
+  5  procedure in a non-codeunit test-app object: a partner test helper object.GetParameterValue
   3  BindSubscription/UnbindSubscription: CDC Register eDoc. (Test)
   2  BindSubscription/UnbindSubscription: CDC Module Feature UI
   1  object run by id or variable: PAGE.RUNMODAL
 most common EXTERNAL targets (tests):
   841  codeunit Assert
-  601  table "CDC Document"
+  601  a partner table
   574  table "Purchase Header"
-  571  table "CDC Document Category"
+  571  a partner table
   540  codeunit "Library - Variable Storage"
   528  codeunit "Library - Purchase"
-  497  table "CDC Template Field"
+  497  a partner table
   426  codeunit "Library - ERM"
 with-receivers (I4): 7 bare-call sites inside a with that their own codeunit does not declare; 7 resolve through the with-target's declared type (100.0%), 0 stay UNFOLLOWED
 
@@ -273,11 +273,11 @@ procedures in subscriber codeunits: 199 of 3311 test-app procedures+triggers (6.
 reached objects per test: avg 4.2, p50 4, p90 8, max 12
 tests reaching an object (over 120 reached objects): p50 10, p90 184, p99 412, max 486
 top 5 objects by reach:
-  486  codeunit CDC Library - DC Document
+  486  a partner codeunit
   412  tableextension "CDC Vendor Test"
-  406  codeunit CDC Library - Permission
-  404  codeunit CDC Library - DC
-  317  codeunit CDC Test Open All Pages
+  406  a partner codeunit
+  404  a partner codeunit
+  317  a partner codeunit
 edit | procedure | tests reaching the procedure | tests reaching its object (global/header/trigger edit)
 1 most-shared helper | CDC Library - Permission.ResetPermissionLogging/0 | 406 | 406
 2 p90-shared helper | CDC Match (Test).AdjustRefDocument/3 | 29 | 34
@@ -293,9 +293,9 @@ relaxed: fallback F = 38 (2.9%)
   procedure edit: p50 39, p90 66, p99 1301, max 1301, P(N>50) 15.9% (over 3311)
   global/header/trigger edit, per object: p50 46, p90 279, p99 1301, max 1301, P(N>50) 42.8% (over 145)
 
-SUMMARY | DC | tests 1301 | subscriber share 6.0% | strict F 3.3% | proc 44/71/1301 P>50 19.6% | obj 51/284/1301 P>50 53.8% || relaxed F 2.9% | proc 39/66/1301 P>50 15.9% | obj 46/279/1301 P>50 42.8% | RSS 290 MB | 0.8 s
+SUMMARY | partner project A | tests 1301 | subscriber share 6.0% | strict F 3.3% | proc 44/71/1301 P>50 19.6% | obj 51/284/1301 P>50 53.8% || relaxed F 2.9% | proc 39/66/1301 P>50 15.9% | obj 46/279/1301 P>50 42.8% | RSS 290 MB | 0.8 s
 
-=== DC: 1 app.json under U:/Git/DC/Test
+=== partner project A: 1 app.json
 implicit (app.json "application"/"platform", resolved by BC to Microsoft apps): application 26.0.0.0 (1 app.json), platform 26.0.0.0 (1 app.json)
 direct dependencies (publisher | name | id | version | app.json files naming it):
   OTHER | Continia Software | Continia Approvals | 4ec0dd0d-89ca-4266-bdec-c0bdacf923e3 | 27.1.0.0 | 1
@@ -339,24 +339,24 @@ most common UNFOLLOWED targets (tests):
   6  RecordRef/FieldRef trigger-capable call: RecordRef.Modify
   6  BindSubscription/UnbindSubscription: CDO eDocuments Tests
   4  BindSubscription/UnbindSubscription: CDO eDoc Export Folder Tests
-  4  object declared nowhere visible: SetHandledOnPostedDocuments.Execute (codeunit "CDO Set Handled On Posted Docs")
+  4  object declared nowhere visible: SetHandledOnPostedDocuments.Execute (a partner codeunit)
   4  BindSubscription/UnbindSubscription: CDO Email Template Mgt Tests
   3  BindSubscription/UnbindSubscription: CDO Send on Posting Tests
   2  BindSubscription/UnbindSubscription: CDO Appended EDoc Fname Tests
   2  BindSubscription/UnbindSubscription: CDO Core Event Handler Tests
-  2  object declared nowhere visible: SetHandledOnPostedDocuments.IsChangeLogActivated (codeunit "CDO Set Handled On Posted Docs")
+  2  object declared nowhere visible: SetHandledOnPostedDocuments.IsChangeLogActivated (a partner codeunit)
   2  BindSubscription/UnbindSubscription: CDO E-Mail Handler Tests
   1  BindSubscription/UnbindSubscription: CDO Service Posting Tests
   1  BindSubscription/UnbindSubscription: CDO Universign eSeal Tests
 most common EXTERNAL targets (tests):
   794  codeunit "Library Assert"
   466  codeunit Assert
-  357  table "CDO Setup"
+  357  a partner table
   328  table Customer
   323  codeunit Any
-  245  table "CDO E-Mail Template Header"
+  245  a partner table
   238  codeunit "Library - Sales"
-  213  table "CDO E-Mail Template Line"
+  213  a partner table
 with-receivers (I4): 0 bare-call sites inside a with that their own codeunit does not declare; 0 resolve through the with-target's declared type (0.0%), 0 stay UNFOLLOWED
 
 -- subscribers (C2)
@@ -369,11 +369,11 @@ procedures in subscriber codeunits: 169 of 1703 test-app procedures+triggers (9.
 reached objects per test: avg 1.9, p50 1, p90 4, max 9
 tests reaching an object (over 98 reached objects): p50 16, p90 46, p99 229, max 229
 top 5 objects by reach:
-  229  codeunit CDO Library - Setup
-  190  codeunit CDO Library - Email Template
-  131  codeunit CDO Library - Output Profile
-  108  codeunit CDO Library - Features
-  88  codeunit CDO Library - CDN
+  229  a partner codeunit
+  190  a partner codeunit
+  131  a partner codeunit
+  108  a partner codeunit
+  88  a partner codeunit
 edit | procedure | tests reaching the procedure | tests reaching its object (global/header/trigger edit)
 1 most-shared helper | CDO Library - Setup.InitializeCDOSetup/0 | 158 | 229
 2 p90-shared helper | CDO Email Template Mgt Tests.Initialize/0 | 25 | 25
@@ -389,9 +389,9 @@ relaxed: fallback F = 11 (0.9%)
   procedure edit: p50 12, p90 163, p99 1287, max 1287, P(N>50) 10.9% (over 1703)
   global/header/trigger edit, per object: p50 29, p90 1287, p99 1287, max 1287, P(N>50) 22.1% (over 104)
 
-SUMMARY | DO | tests 1287 | subscriber share 9.9% | strict F 6.9% | proc 90/199/1287 P>50 100.0% | obj 107/1287/1287 P>50 100.0% || relaxed F 0.9% | proc 12/163/1287 P>50 10.9% | obj 29/1287/1287 P>50 22.1% | RSS 671 MB | 0.6 s
+SUMMARY | partner project B | tests 1287 | subscriber share 9.9% | strict F 6.9% | proc 90/199/1287 P>50 100.0% | obj 107/1287/1287 P>50 100.0% || relaxed F 0.9% | proc 12/163/1287 P>50 10.9% | obj 29/1287/1287 P>50 22.1% | RSS 671 MB | 0.6 s
 
-=== DO: 1 app.json under U:/Git/do-rel2/Test
+=== partner project B: 1 app.json
 implicit (app.json "application"/"platform", resolved by BC to Microsoft apps): application 28.0.0.0 (1 app.json), platform 28.0.0.0 (1 app.json)
 direct dependencies (publisher | name | id | version | app.json files naming it):
   OTHER | Continia Software | Continia Core | 4b915d7e-c02a-435f-85ab-649086c1e002 | 28.4.0.0 | 1

@@ -59,6 +59,9 @@ Both are correct as written and both are narrower than they look:
 - **"80% of the chosen scope had no covering test."** A property of this campaign's seeded
   file-budget rule, not of the project. Over the whole population the split is **66%**.
 
+**Removed file (R1476, 2026-12-18):** `swap-sites-437.txt`, the list of the 437 sites (partner object ids, file paths and
+line ranges), is no longer in this public repo, by the owner's ruling. A private copy is kept outside it.
+
 **Removed file (2026-12-18):** `rung1.analysis.txt`, `analyse.ts`'s output, is no longer in this public repo, by the
 owner's ruling: it quoted partner source statements (each mutant's text before and after). A private copy is kept
 outside the repo.

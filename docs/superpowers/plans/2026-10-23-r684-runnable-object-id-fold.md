@@ -8,7 +8,7 @@ Deep review: ADOPT with fixes (spec-adversary, Opus, on r1 f28b6050). Every find
    codeunit half conditional. A new red test covers it.
 2. **Important, tables.** A test can hand only a table's id (`Database::X`, or the literal) to external code that
    does `RecRef.Open(Id)` and fires the table's triggers (the Retention Policy / Data Archive pattern). The census,
-   re-run with tables: test apps declare 17 tables in BC.History and 1 each in DC and DO. About 4 sites store or hand
+   re-run with tables: test apps declare 17 tables in BC.History and 1 each in two partner projects. About 4 sites store or hand
    out a test-app table's id other than as a direct argument; a direct `Database::X` argument already falls back.
    r2 adds `table` to the kinds, `Database::` naming it.
 3. **Minor, the second codeunit-only `int` check, in `traceParam`.** r2 gives both `int` checks one helper.
@@ -117,7 +117,7 @@ move.
 
 - No new walk. The fold reuses `foldObject`, and per test the set of refs is the same, now including four more
   reference kinds.
-- **Measured exposure:** the 35 BC.History sites in 2 test apps, plus about 4 table-id sites (BC.History, DC, DO;
+- **Measured exposure:** the 35 BC.History sites in 2 test apps, plus about 4 table-id sites (BC.History, two partner projects;
   `census-t-*.json`). Only those apps' tests that reach a site gain a
   wider digest. CDO, DC and DO have none.
 - A coincidental literal equal to a runnable object's id (2 seen in Tests-ERM) widens one digest. It never narrows

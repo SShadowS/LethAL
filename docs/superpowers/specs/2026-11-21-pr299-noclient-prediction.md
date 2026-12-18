@@ -11,8 +11,8 @@ and fails on BC, because a Message behind `if GuiAllowed` feeds the test's only 
 ## The prediction (offline, parsed; /coord/handoff/PR-299/predict.ts)
 - **Method:** DO's AL and the Continia dependency apps' AL were parsed with LethAL's tree-sitter parser, finding the GuiAllowed and
   CurrentClientType sites:
-  - DO: 53 sites, 47 regions;
-  - Continia: 58 sites, 71 regions.
+  - A partner project: 53 sites, 47 regions;
+  - Another partner project: 58 sites, 71 regions.
   Each region is joined to the baseline tests that reach its procedure (perf10c's per-mutant coverage) and to each test's
   declared handlers, with static call following.
 - **Of DO's 1,979 baseline tests: 163 predicted to change, 334 unknown, 1,482 predicted unchanged.**

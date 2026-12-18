@@ -11,7 +11,7 @@ import { planArtifacts } from "../src/orchestrator";
  *   11,777 guards -> nginx 504 Gateway Time-out at 362 s
  *
  * So "every mutant in one artifact" is not publishable for a real app, and the fix is to bound a
- * batch by guards rather than by nothing. Document Output's largest single file holds 632 sites,
+ * batch by guards rather than by nothing. A partner project's largest single file holds 632 sites,
  * so file-granularity binning is sufficient there — but a file that alone exceeds the budget must
  * still be handled, and honestly.
  */

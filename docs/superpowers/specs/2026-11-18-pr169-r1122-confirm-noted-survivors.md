@@ -110,7 +110,7 @@ Two measurements, each joined per mutant against `bcdev` on the same scope:
 | Measurement | Noted v3 survivors BC killed | Unnoted v3 survivors BC killed |
 |---|---|---|
 | PR-137 (PR-67's pilot scope, 1,494 mutants) | 10 of 78 (plus 11 R1121 RDLC-stub kills) | 2 of 947, one mutant counted twice (a v3 wrong answer) |
-| PR-155/PR-166 (50 DO candidates, 86 deployed) | 8 of 35 | 0 of 29 |
+| PR-155/PR-166 (50 partner-project candidates, 86 deployed) | 8 of 35 | 0 of 29 |
 
 So a noted survivor is a lead that needs BC; an unnoted one almost never is. Running only the noted set on BC buys most
 of BC's correction at a fraction of its cost.

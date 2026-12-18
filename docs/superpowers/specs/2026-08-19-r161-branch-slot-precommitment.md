@@ -4,7 +4,7 @@ Written **before** the live run, per the project's pre-commitment discipline. A 
 from this document is a finding, not a number to update.
 
 R161 widens six operators' guard from `isStatementPosition` to `isStatementSlot`, so a call that is
-the un-braced body of a branch or loop is now claimed. Measured on `do-rel2/Cloud`: 1,280 sites
+the un-braced body of a branch or loop is now claimed. Measured on a partner project (its release worktree): 1,280 sites
 gained, 0 lost. On the fixtures the change is small and every new mutant is nameable in advance.
 
 ## What the new mutants ARE, which is the headline

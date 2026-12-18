@@ -62,6 +62,6 @@ After the R-788 merge, `--regate 5841b90a` of current (`edge-dcdf9e821`) passed 
 1. `--regate <the merge of this pin>` for current (`edge-dcdf9e821`): `pass`, every leg as at 5841b90a. The rejudge
    judges at `.gated`'s commit, so the pin must be there first.
 2. `--edge-rejudge a157b2d34`: as addendum 1 predicts (seven `C: pinned:` lines, no `pin-mismatch`, X (b), T and N1E
-   pinned, X (d) 2 / 3 / 0, K skipped), plus O1 `pass`, with the own set at the clock's date and the CDO set
+   pinned, X (d) 2 / 3 / 0, K skipped), plus O1 `pass`, with the own set at the clock's date and the partner set
    `WorkDate pinned 2026-08-01` in all five requests. Outcome `pass`; `current` moves.
 3. The K run on the new current: every leg pass, K 3 / 12 / 4 over 19, 0 differences. A failure is a BLOCK.

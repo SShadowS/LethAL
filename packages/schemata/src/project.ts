@@ -219,7 +219,7 @@ export function coarseIdentityTupleOf(
  * the record the call binds to or is refused, and a later same-tuple twin of a removed mutant takes
  * its ordinal. 23 was held for R-446 and is unused. 24: R475, twins are numbered in code-unit file
  * order (was the host's default collation), so a cross-file twin pair whose paths order
- * differently under the two can swap ordinals (fixtures, CDO and BaseApp measured: 0 keys move).
+ * differently under the two can swap ordinals (fixtures, a partner project and BaseApp measured: 0 keys move).
  * 25: R446, in a loop whose condition reads no name and calls nothing (`while true`), a write a
  * body-exit guard reads is hang-refused, so a later same-tuple twin of a refused mutant takes its
  * ordinal (BC.History: 16 keys). 26: R477, `validate-to-assign` emits the bare `F := V` where
@@ -229,17 +229,17 @@ export function coarseIdentityTupleOf(
  * body-exit guard's write is hang-refused under any `while`/`repeat` condition that names no
  * cursor method, a write feeding a guard of a `while true` loop is too, and so is a write to an
  * enclosing `for`'s control variable, so a later same-tuple twin of a refused mutant takes its
- * ordinal (prototype: 52 keys, DC 12, BC.History 40). 28: R484, an open `Integer` report data item
+ * ordinal (prototype: 52 keys, a partner project 12, BC.History 40). 28: R484, an open `Integer` report data item
  * is a loop, so a write its exit guards or its own range bounds read is hang-refused and a later
- * same-tuple twin of a refused mutant takes its ordinal (BC.History: 216 keys; fixtures, CDO, DC
- * and DO: none). 29: R-300b, no key tuple moves and the emitted AL is byte-identical, but on
+ * same-tuple twin of a refused mutant takes its ordinal (BC.History: 216 keys; fixtures and the partner
+ * projects: none). 29: R-300b, no key tuple moves and the emitted AL is byte-identical, but on
  * al-runner a `#if`-wrapped object alone in its file is now scored, so a key whose verdict was a
  * refusal's `no-coverage` can now be scored (R318's scheme-4 reason). The bump is global: history,
  * `--resume` and marks recorded under 28 are not carried, bcdev's included. 30: R487, every site
  * the four hang-capable operators mutate in an open `Integer` report data item's code (its
  * triggers, its child items, a reportextension dataset block anchored on it, and the same-object
  * procedures that code reaches) is hang-refused, so a later same-tuple twin of a refused mutant
- * takes its ordinal (BC.History: 5,010 sites refused, 203 keys; fixtures, CDO, DC and DO: none).
+ * takes its ordinal (BC.History: 5,010 sites refused, 203 keys; fixtures and the partner projects: none).
  * 32: R509, the type table reads a `Record "X" temporary` as table X, so `swap-additive` gains
  * mutants on a temporary record's fields, and a new mutant earlier in a procedure with an existing
  * one's tuple takes its ordinal (keys moved: CDO 1, DO 2, BC.History 3; fixtures and DC: none). 31
@@ -247,16 +247,16 @@ export function coarseIdentityTupleOf(
  * 33: R501, the same scope is hang-refused for EVERY operator at dispatch (`openItemHangRefuses`,
  * no exemption), and so is a site that deletes or alters a bounded item's only `SetRange` bound,
  * so a later same-tuple twin of a refused mutant takes its ordinal (BC.History: 13,435 mutants
- * refused, 378 keys; fixtures, CDO, DC and DO: none).
+ * refused, 378 keys; fixtures and the partner projects: none).
  * 34: R343, an object wrapped whole in `#if` is indexed when the build compiles its arm, so typed
  * operators gain its sites and Tier 1 cedes the ones Tier 2 claims, and a new or ceded mutant
- * earlier in a procedure moves a same-tuple twin's ordinal (BC.History: 4 keys; fixtures, CDO, DC
- * and DO: none).
+ * earlier in a procedure moves a same-tuple twin's ordinal (BC.History: 4 keys; fixtures and the
+ * partner projects: none).
  * 35: R500, the dispatch check also refuses `Date` items, one-hop callees of open-item code in other
  * objects (codeunits, records, interface implementers, event subscribers), outside filter calls on
  * an open item, and two stated limits (a preset exit name's writes, a self-inserting item's own
  * filter), so a later same-tuple twin of a refused mutant takes its ordinal (measured against master
- * 15c3a620, BC.History: 23,944 deployed mutants removed, 165 keys; CDO and DO 2 removed, 0 keys;
+ * 15c3a620, BC.History: 23,944 deployed mutants removed, 165 keys; the partner projects 2 removed, 0 keys;
  * fixtures and DC: none).
  * 36: R497, the BC paths score #if-wrapped objects of the measured shapes; no key moves, but a key whose verdict was a refusal's no-coverage on bcdev can now be scored, so history, --resume and marks recorded under 35 are not carried (the R-300b precedent, scheme 29).
  * 37: R340, a trigger's header names (parameters, plain var locals, the named return) are typed, so typed operators gain sites in triggers and swap-call-arguments can choose a different pair under an unchanged identity key (measured: DC +59, DO +5, CDO +5 sites, 0 keys moved, but a pair change is invisible to keys); history, --resume and marks recorded under 36 are not carried.
@@ -271,7 +271,7 @@ export function coarseIdentityTupleOf(
  * 46: R865 (coord task R-871), `swap-additive` and `delete-additive-*` refuse a direct recursion's depth argument, so sites leave the set and their same-tuple twins' ordinals move (measured against master 1aba1bf6: BC.History 24 removed and 4 ordinals moved, DC 2 removed, 0 tuples moved; fixtures, CDO and DO identical); history, --resume and marks recorded under 45 are not carried.
  * 47: R889 (coord task R-883), `empty-block` refuses a block with no statements and `swap-rec-xrec` refuses a field-designating argument and the receiver of a field call whose field argument is qualified, so sites leave the set and their same-tuple twins' ordinals move (BC.History 1,192 removed and 19 ordinals moved, CDO 12, DO 13 and DC 34 removed, 0 tuples moved; fixtures identical); history, --resume and marks recorded under 46 are not carried.
  * 48: R893 (coord task R-894), `swap-find-direction` is hang-refused on a FindFirst, FindLast or Find of a walk's own record inside its `Next()` walk (a swap can rewind the walk), so sites leave the set and their same-tuple twins' ordinals move (DC 12 removed and 4 ordinals moved, BC.History 43 and 2, CDO 2, DO 2, fixtures 1 in sandbox-optin, 0 tuples moved); history, --resume and marks recorded under 47 are not carried.
- * 49: R14, tree-sitter-al 4.6.0 -> 5.4.0. A `case`'s `else` is now inside `case_body`, so a mutant whose node contains one gets a new hash (master 4b86c01b8: fixtures 1, CDO 74, DO 80, DC 413, all `empty-block`; 0 sites and 0 ordinals moved). And a lone CR now ends a `//` comment, as in alc, so a statement 4.6.0 hid in the comment can take an older twin's ordinal, and the old key names another mutant for unchanged source (`r14-parser-keys.test.ts`). History, --resume and marks recorded under 48 are not carried.
+ * 49: R14, tree-sitter-al 4.6.0 -> 5.4.0. A `case`'s `else` is now inside `case_body`, so a mutant whose node contains one gets a new hash (master 4b86c01b8: fixtures 1, partner projects 74, 80 and 413, all `empty-block`; 0 sites and 0 ordinals moved). And a lone CR now ends a `//` comment, as in alc, so a statement 4.6.0 hid in the comment can take an older twin's ordinal, and the old key names another mutant for unchanged source (`r14-parser-keys.test.ts`). History, --resume and marks recorded under 48 are not carried.
  */
 export const IDENTITY_SCHEME = 49;
 

@@ -6,7 +6,7 @@ Coord PR-94 (2026-11-16). Evidence: R1094 (lethal-preproc, PR-91's probe) and th
 PR-20's L4 cut (R1030) gives each mutant's entry an `excludeTests` list: every test of the codeunit after the mutant's last
 covering test. The list also takes R998's left-out run. On v3 serve, `excludeTests` only HIDES rows: the excluded tests still run,
 unless the request carries `runSelectedOnly: true` (v3 `run.rs`: `run_only` is set only by `runSelectedOnly` or by a selection
-of exactly one method). On DO window t10, mutant entries reach 71% into their codeunit (23.4 of 33.0 tests), so about 29% of
+of exactly one method). On a partner project's window t10, mutant entries reach 71% into their codeunit (23.4 of 33.0 tests), so about 29% of
 the test execution in cut entries produces rows nobody reads.
 
 ## Measured facts this rests on
@@ -92,7 +92,7 @@ the test execution in cut entries produces rows nobody reads.
   counts do not change. The gate's fixtures are small, so few cuts apply. An observe run (`LETHAL_ITEST_V3_OBSERVE_PINS=1`)
   comes first; any moved pin goes in an addendum before the real gate.
 - **DO-scoped, before and after** (v3, same build, config and fresh store, sequential, under heavy-slot): PR-67's area, the
-  `CDOEMailTemplateImportExport` codeunit with its test codeunit (952 mutants, 849 s on one lane before).
+  a partner codeunit with its test codeunit (952 mutants, 849 s on one lane before).
   - **Preconditions** (review M3), or the slice is not evidence: `l4Entries > 0`, `selectedOnlyRequests > 0` and
     `selectedOnlyTestsSkipped > 0` in the AFTER run. `selectedOnlyRefusedGapped` is reported.
   - **Per mutant (scripts/report-diff.ts): IDENTICAL** in verdict, killing test, coverageFiltered, errorClass and mutated-text

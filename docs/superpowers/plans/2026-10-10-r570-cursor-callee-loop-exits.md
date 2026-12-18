@@ -9,7 +9,7 @@ override r1 where they differ):
 - **(I3a) a flag fed by the callee, and (I3b) a same-object first hop:** measured in the build. Built if each is
   below about 0.05% per corpus, otherwise filed.
 - **NOT built, stated:**
-  - the callee's same-object helper closure (DC 31 → 737, 0.38%);
+  - the callee's same-object helper closure (a partner project 31 → 737, 0.38%);
   - `Codeunit.Run` targets;
   - delegation through a named return value;
   - event subscribers of an exit callee;
@@ -34,7 +34,7 @@ Branch `lethal/r570` from master b163c255. Measurement: `measure.md`, on fresh p
 
 **Result:** 10 of 15 sampled sites can hang (Create Pick's FEFO, Business Chart Buffer, Sales Tax Calculate, Document
 Attachment Mgmt, TempStack, Power BI Report Aggregator, Price Source/Asset List, Workflow Step, Job Queue Entry, DC's
-Message Bus Socket), 1 plausibly can, and 4 cannot. The recommended scope costs DC 31 (0.016%), DO 0, CDO 0,
+Message Bus Socket), 1 plausibly can, and 4 cannot. The recommended scope costs one partner project 31 (0.016%), two others 0 and 0,
 BC.History 346 (0.016%; BaseApp 272, 0.038%), fixtures 0.
 
 ## Rule (refusal only)

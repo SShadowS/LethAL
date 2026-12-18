@@ -9,8 +9,8 @@ Saved by the bugs session from the Opus planner's hand-back. This is a measureme
 - **The slice already ran on al-runner in campaign R396.**
   - Sources: `docs/campaign/2026-10-02-r396/manifest.md`, and `docs/superpowers/specs/2026-10-02-r396-alrunner-speedup-precommitment.md` addendum 2.
   - Project: CDO `5f2a71d` (app 28.4), worktree `/work/lethal-wt/cdo-r396`, still at HEAD `5f2a71d`.
-  - `--only .dependencies/CDO/Codeunit/CDORecipientMgt.Codeunit.al` (codeunit 6175295 "CDO Recipient Mgt.", 1 object, no `#if`).
-  - `--tests-only Src/Recipients/CDORecipientMgtTests.Codeunit.al` (codeunit 68933, 21 tests, no TestPage).
+  - `--only <a partner codeunit's file>` (a partner codeunit, 1 object, no `#if`).
+  - `--tests-only <a partner test file>` (a partner test codeunit, 21 tests, no TestPage).
   - 63 deployed mutants from 65 sites, 1 batch, baseline 21 of 21 green.
   - al-runner `--server` took 3461 s with coverage off and 3709 s with coverage `al-runner`.
   - R383 counts 0 CDO files and R497 counts 0, while DC has 24 wrapped files. So CDO is preferred.

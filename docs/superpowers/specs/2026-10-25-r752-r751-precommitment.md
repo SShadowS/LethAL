@@ -27,6 +27,6 @@ Measured with `corpus-snapshot diff`, branch head vs master c1034f7c.
 - P5. do, cdo, baseapp (the Base Application): R731 never measured them, so the bound is P1 + P2 only.
 - P6. The hang count rises only by hang-tagged added specs, each named.
 - P7. The R402 shape sweep exits 0 with `w6_var_swallowed_table` at 29 (`[29, 15, 29, 15]` unchanged).
-- P8. `scripts/r315-dc-compile.ts` on the DC/Cloud scratch copy: 0 errors (in particular 0 AL0122).
+- P8. `scripts/r315-dc-compile.ts` on a partner project's scratch copy: 0 errors (in particular 0 AL0122).
 - P9. The R737 reach census re-run is identical to R-737's (R_amb = 0 on every corpus), so part B has no reach.
 - P10. Every selected gate (bcdev, tables, chunked, alrunner-v3) passes with its per-mutant table unchanged.

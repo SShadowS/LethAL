@@ -19176,7 +19176,7 @@ describe("runSession — R26 permission canary", () => {
 // binding would collide with the existing one.
 describe("MIN_MUTANT_BUDGET_MS (R91)", () => {
   test("is 180s — measured, not a guess", () => {
-    // R91: at the old 30s floor, three consecutive runs against DO codeunit 6175297 each
+    // R91: at the old 30s floor, three consecutive runs against a partner codeunit each
     // stranded and quarantined the tier, costing ~10 min of recycle + force-reset-lease +
     // clear-quarantine + resume EACH TIME. The stranding mutants were `void-method-call`
     // deleting a `SetCurrentKey` — which does not hang, it makes the following filtered

@@ -4,7 +4,7 @@ Coord PR-109 (lethal-code, 2026-11-17). Found by PR-108's analysis (`/coord/hand
 (`docs/superpowers/specs/2026-11-16-pr44-t5-hang-shapes.md`), unchanged. Invented AL only in anything committed.
 
 ## The shape
-- **The two DO hangs.** DO t13's M36641 (`ReadAsText`, hung in 19 of 22 covering tests, about 1,981 s) and M25653 (`GetEMail`,
+- **The two partner-project hangs.** Window t13's M36641 (`ReadAsText`, hung in 19 of 22 covering tests, about 1,981 s) and M25653 (`GetEMail`,
   timeout-killed, 60 s) are both `lethal.remove-not` on the exit of `while not S.EOS do`, where:
   - S is an InStream the procedure READS once before the loop (a straight-line `S.ReadText(...)` / `S.Read(...)`);
   - the body reads S again.
@@ -36,7 +36,7 @@ Everything else keeps today's R173 ruling:
 - **The classification.** Each removed site is classified against the stored verdicts (DO: t13's report, with t12's or
   earlier's for sites t13 never reached; the corpus: PR-37's stored verdicts, as PR-44 did), with timeout-killed counted as a
   hang.
-- **The bar.** The rule is kept only if its hang rate is at least PR-37's: 1 hang per 8 scored sites lost, corpus and DO
+- **The bar.** The rule is kept only if its hang rate is at least PR-37's: 1 hang per 8 scored sites lost, corpus and a partner project
   together.
 
 ## Predictions (pre-committed)
@@ -87,4 +87,4 @@ Everything else keeps today's R173 ruling:
   - 4 sibling `GetEMail`-style procedures: no-coverage.
 - **The bar.** 2 hangs per 3 scored sites lost, far above PR-37's 1 per 8. **Kept.**
 - **What stays mutated.** The 4 EOS sites with no pre-read or no loop.
-- **P1-P3 held** (P3's gates follow on the final head). P4 waits for a DO window. The 7 sites go to lethal-bugs before it.
+- **P1-P3 held** (P3's gates follow on the final head). P4 waits for a partner-project window. The 7 sites go to lethal-bugs before it.

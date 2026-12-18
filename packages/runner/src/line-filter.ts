@@ -8,7 +8,7 @@ import type { SpawnFn } from "./publisher";
  * Issue #19: a line-scoped mutant filter for PR runs (`--lines`, `--changed-since`).
  *
  * `--only` selects whole files, so a PR run spent most of its time on lines the PR never touched
- * (measured on a Document Output PR: 137 of 527 mutants on unchanged lines cost ~833 s of the first
+ * (measured on a partner project's PR: 137 of 527 mutants on unchanged lines cost ~833 s of the first
  * 935 s). This keeps a mutant when its span shares at least one line with a range. Applied after
  * per-file dedup, like `--operator`, so the result is a strict subset of an unfiltered run and
  * cannot change a verdict.

@@ -43,7 +43,7 @@ On `current` (edge-0419267d4), whose `.gated` reads `matches` for `echo-drop-leg
   - Config: PR-717's DO arm shape (`assemblyProbingPaths` as above, `ciSessionKind: "client"`, no `dotnetSidecar`),
     with only `alRunnerV3.path` (the pinned folder), `alRunnerV3.cacheDir` (per arm, fresh) and `alRunnerV3.echoDrop`
     set. The two arms' configs differ in `echoDrop` and `cacheDir` only (checked by `jq` diff before each arm).
-  - Scope: PR-644's scoped DO A/B, the same three files (826 mutants there, about 30 min of mutants phase per arm):
+  - Scope: PR-644's scoped A/B on a partner project, the same three files (826 mutants there, about 30 min of mutants phase per arm):
     `--only src/Features/MergeFields/CDOMergeTableField.Table.al`,
     `--only src/Features/MergeFields/CDOMergeTableTopBottom.Table.al`,
     `--only src/Features/MergeFields/CDOTableFieldArrayMgt.Codeunit.al`.
@@ -107,7 +107,7 @@ Today's daily update left `current` at 0419267d4 (edge 529ff818c failed leg C), 
   `--only src/Features/MergeFields/CDOTableFieldArrayMgt.Codeunit.al`,
   `--only src/Features/HandledState/CDOHandledFieldsManagement.Codeunit.al`,
   `--only src/Foundation/CDOStringFunctions.Codeunit.al`.
-  In PR-717's full DO run T1: 329 + 245 + 143 = 717 mutants, 223 + 170 + 107 = 500 killed.
+  In PR-717's full partner-project run T1: 329 + 245 + 143 = 717 mutants, 223 + 170 + 107 = 500 killed.
 - **How it was chosen:** per-mutant `coveringTests` in T1's report. A run pulls a test codeunit into its baseline
   through its files' covering tests. None of these three files' mutants is covered by a test of
   `CDO Aut Stat Bal Check Tests` (codeunit 68874). Cross-check: the 2026-12-08 run that stopped on this build had four

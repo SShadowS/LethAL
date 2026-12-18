@@ -52,7 +52,7 @@ const QUOTED_IDENTIFIER = "quoted_identifier";
  *      consequence as an accepted cost: `if Cond then Rec.Validate(F, V);` was refused even though
  *      `if Cond then Rec.F := V;` is perfectly legal AL. It was refused for no reason but the
  *      predicate. `isStatementSlot` admits the un-braced body of a branch or loop, which is where
- *      the grammar requires a statement, and this operator gained 19 sites on `do-rel2/Cloud`, 112
+ *      the grammar requires a statement, and this operator gained 19 sites on a partner project (its release worktree), 112
  *      to 131. No emit change was needed for a rewrite; the compiler already braced such a site.
  *   2. `claimsRecordMethod(node, ctx, "Validate")` (`./receiver.ts`). Carries the receiver proof,
  *      case-insensitivity, and the project-declared-procedure shadowing refusal, same as the other

@@ -600,7 +600,7 @@ first.
 | `bc2` | `itest:verify-scale` | 1.0.0.24 | R-783c, `/coord/handoff/R-783c/bc2/verify-scale.log` (+ `verify-scale.json`) |
 | `bc3` | `itest:stale-publish` | 1.0.0.24 | R-783d, `/coord/handoff/R-783d/stale-publish-bc3.log` |
 | `bc3` | R-759b's proof leg (the R740 probe, id set 1; V1 and V0) | 1.0.0.24 | R-783d, `/coord/handoff/R-783d/proof/` (driver `run-proof.sh`; exits are in `v1.json` and `v0.json`, both 6, not in `driver.log`) |
-| `bc3` | Continia stack, `--predict --with-continia --accept-build 28.4.53241.56646` (read-only) | 1.0.0.24 | R-783d, `/coord/handoff/R-783d/continia-predict-bc3.log` (all 5 apps resident and equal) |
+| `bc3` | Continia stack, `--predict --with-continia --accept-build 28.4.53241.56646` (read-only) | 1.0.0.24 | R-783d, `/coord/handoff/R-783d/continia-predict-bc3.log` (all the apps resident and equal) |
 
 **Added 2026-10-26 (R-783b, R-783c, R-783d).**
 - **One lease per gate.** Every row above was run under its own coord lease, released at once.
@@ -788,7 +788,7 @@ nothing about them changes.
   - **Then, under the lane-code lease (attempt 045, released):**
     - `bun scripts/bc-linux-setup.ts --server bc4` published the LethAL Control build that `extensions/lethal-control/app.json` names and every fixture app (doctor ok for all
       four fixtures);
-    - PR-67's `scripts/bc-continia-publish.ts` published all 7 Continia 30 apps (System Application, Core, Connector App,
+    - PR-67's `scripts/bc-continia-publish.ts` published all the Continia 30 apps (System Application, Core, Connector App,
       Customer Onboarding, Delivery Network, Delivery Network - Onboarding, Core Internal Activation App 30.0.0.35781). Each was
       read back: equal sha256, installed, one row.
 

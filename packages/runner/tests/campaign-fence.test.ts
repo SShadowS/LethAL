@@ -44,7 +44,7 @@ function write(file_path: string): FenceEvent {
 }
 
 const NARROWED_RUN =
-  'lethal run --project U:/Git/do-lethal/Cloud --only "Al/Codeunit/Codeunit 6175297 CDO Send Cust. Statement Mgt.al" --tests-only "Src/AutomaticDocuments/**" --stop-hung-sessions';
+  'lethal run --project U:/Git/do-lethal/Cloud --only "Al/Codeunit/Codeunit 91597 Stmt Mail Sender Mgt.al" --tests-only "Src/AutomaticDocuments/**" --stop-hung-sessions';
 
 const CASES: readonly ProbeCase[] = [
   // ── Round 1: the original rules ──────────────────────────────────────────────────────────────

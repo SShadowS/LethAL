@@ -32,10 +32,10 @@ unmutated). It adds no deploy (bcdev: `activate(null)` on the same artifact).
 | `itest:hang` OFF | 0 (no stop flag: hangs are `deadline-exceeded`, never `timeout`) | 0 |
 | `itest:bcdev`, `itest:envtool`, `itest:tables`, `itest:chunked`, `itest:harden` | 0 (`timeout-killed` count in every committed baseline: 0) | 0 |
 | every `itest:alrunner` leg (7 baselines) | 0 (verdict domain in all 7: killed 51 / survived 54 / no-coverage 7; no timeout, no error) | 0 |
-| DO rung1 (148 mutants), rung1 resumed, rung1 run2-partial | 1 each | 1 run |
+| A partner project's rung1 (148 mutants), rung1 resumed, rung1 run2-partial | 1 each | 1 run |
 | DO rung3 independent confirm (148) | 2 | 2 runs |
 | DO rung2, r85 rung1/rung2, gift-card, r396 i/ii/iii, credit-limit demo | 0 | 0 |
-| DO run 3 on the hosted sandbox (`docs/measurements/README.md` §"The eight", 741 mutants) | 8 (1.1 % of mutants) | 8 runs |
+| A partner project's run 3 on the hosted sandbox (`docs/measurements/README.md` §"The eight", 741 mutants) | 8 (1.1 % of mutants) | 8 runs |
 
 Per-run time of one confirm on the hang fixture: the R514 probe r3 measured exactly these confirms
 (reused path, same five tests, Cronus28): 437, 106, 130, 148, 144 ms. Each hang already costs the

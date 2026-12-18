@@ -28,7 +28,7 @@ Build: branch lethal/pr-408 (5bd783b49). Evidence: `/coord/handoff/PR-408/`.
   - the planted-difference self-test caught its one difference.
   - The compare sorts rows by name, because serve streams rows in completion order; the first run's by-position compare
     counted order alone as 4 differences.
-- **On DO:** c4 (main-bf3a3e863, so the old texts) meets the Code-to-BigInteger shape in one mutant (9 test rows), never at
+- **On a partner project:** c4 (main-bf3a3e863, so the old texts) meets the Code-to-BigInteger shape in one mutant (9 test rows), never at
   baseline, and the Text-to-Integer shape never (`c4census.txt`). Whether that one mutant's conversion comes from
   SetRange/SetFilter, which edge would reword, cannot be read from c4.
 

@@ -769,7 +769,7 @@ if (tool === "Bash") {
     if (!hasOnly || !hasTestsOnly) {
       deny(
         "campaign fence: `lethal run` requires BOTH --only and --tests-only in this session " +
-          "(an unnarrowed DO run schedules 19,832 sites and can wedge the environment).",
+          "(an unnarrowed run on a partner project schedules 19,832 sites and can wedge the environment).",
       );
     }
   }
@@ -855,7 +855,7 @@ Write the reported site count and its per-operator composition into `rung0.preco
 
 - [ ] **Step 3: Pick three selector ids inside DO's range**
 
-DO's `Cloud/app.json` declares `idRanges: [{ from: 6175271, to: 6175468 }]`. `DEFAULT_SELECTOR_IDS` (79197–79199) is outside it. **First look for the config the earlier DO sweeps used** rather than re-deriving. Otherwise pick three free codeunit ids in range (all three injected objects are codeunits, so the declared-codeunit set is the collision set). Record them in `manifest.md`.
+A partner project's `Cloud/app.json` declares one `idRanges` range. `DEFAULT_SELECTOR_IDS` (79197–79199) is outside it. **First look for the config the earlier partner-project sweeps used** rather than re-deriving. Otherwise pick three free codeunit ids in range (all three injected objects are codeunits, so the declared-codeunit set is the collision set). Record them in `manifest.md`.
 
 - [ ] **Step 4: Create the environment**
 
@@ -979,7 +979,7 @@ git commit -m "measure(campaign): rung 1 — <N> mutants, verdict-identical acro
 
 Rank candidates by sites × test-coverage density. **First confirm R69's per-test coverage data still exists on disk** — it is another uncommitted live-run artifact. If it is gone, rank on a cheaper offline proxy (sites per file × whether any test file names the object) and record that the ranking is weaker.
 
-**Screen candidates for `TestPage`** in their covering tests (cheap grep; 5 files in `do-rel2/Test` carry `TestPage` tests). A module whose covering tests include one risks a baseline hang, and a baseline quarantine is a flat gate failure — the stop machinery does not reach the baseline (`orchestrator.ts:2360-2365`) and R69 Task 7 measured that hang deterministic and unrescuable, twice.
+**Screen candidates for `TestPage`** in their covering tests (cheap grep; 5 files in a partner project's test app carry `TestPage` tests). A module whose covering tests include one risks a baseline hang, and a baseline quarantine is a flat gate failure — the stop machinery does not reach the baseline (`orchestrator.ts:2360-2365`) and R69 Task 7 measured that hang deterministic and unrescuable, twice.
 
 - [ ] **Step 2: Write the pre-commitment, then run**
 
@@ -1081,7 +1081,7 @@ siblings on one filesystem under one account. See `fixtures/do-campaign/README.m
   accidental path into the tool's own source.
 - An unnarrowed run is refused by LethAL itself: `assertRunSizeAcceptable`
   (`LARGE_RUN_MUTANT_THRESHOLD = 1_000`, `orchestrator.ts:106`) is a default-on pre-flight refusal,
-  and DO's default invocation schedules 19,832 sites.
+  and a partner project's default invocation schedules 19,832 sites.
 
 ```bash
 cd U:/Git/do-lethal && claude -p "<task authored from the rung-2 report>" \
@@ -1122,6 +1122,6 @@ git commit -m "measure(campaign): rung 3 — agent transcript, prediction diff, 
 
 Carried from the spec so a result cannot be over-read:
 
-- **Nothing about the 41% of DO that is never instrumented** (R40: 287 of 449 files carrying sites, 8,259 of 20,036 sites).
+- **Nothing about the 41% of a partner project that is never instrumented** (R40: 287 of 449 files carrying sites, 8,259 of 20,036 sites).
 - **Nothing about GUI-guarded behaviour** (R60: every verdict describes the non-GUI branch, `GuiAllowed=No`, `ClientType=ODataV4`).
 - **Nothing general about report legibility from a single agent run** — the asymmetric reading rule above.

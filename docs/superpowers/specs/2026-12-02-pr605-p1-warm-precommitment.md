@@ -69,7 +69,7 @@ A change needs a new dated revision of this file, committed before the leg it af
   coord lease, one leg at a time. LethAL Control 1.0.0.34 (pinned build sha256 `72ae681b…`). `bc4` and `bc5` stay on
   1.0.0.29 and are never used.
 - **Setup:** lethal-bugs' kit (`/coord/handoff/PR-427/do-setup-kit.md`): `bc-linux-setup --server bc6`, clear-quarantine,
-  the 7 Continia 30.0.0.0 apps through `bc-continia-publish` (one at a time), then DO and its test app through the bc-dev
+  the 7 partner 30.0.0.0 apps through the partner publish script (one at a time), then the partner project and its test app through the bc-dev
   publish, then doctor. The only data seeded is the kit's CDO Setup row (R1283). `bc-linux-setup --with-continia` is
   bc3's BC 28.4 stack and is refused on every BC 29 server, so it is not used.
 - **The run config is not drift** (added after PR-605's setup, before any leg): every leg uses

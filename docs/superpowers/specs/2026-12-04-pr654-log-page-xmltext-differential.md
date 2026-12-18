@@ -7,10 +7,10 @@ any run.
 ## Why these groups
 These are the next groups of PR-652's typed census on DO (c8) that do not depend on the server. Each count is the
 number of c8 tests that reach a call:
-- `Session.LogMessage`: 21 tests, 19 sites. They are all DO's own direct calls. Calls through a dependency's
+- `Session.LogMessage`: 21 tests, 19 sites. They are all the partner project's own direct calls. Calls through a dependency's
   telemetry codeunit are not counted.
 - `Page.SetTableView`: 16 tests, 13 sites.
-- `XmlNode.AsXmlText`: 10 tests, 1 site. DO writes `.Value` through it.
+- `XmlNode.AsXmlText`: 10 tests, 1 site. The partner project writes `.Value` through it.
 
 The orchestrator chose one family for all three.
 

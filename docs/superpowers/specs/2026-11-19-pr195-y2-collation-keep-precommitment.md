@@ -11,7 +11,7 @@ Evidence: `/coord/handoff/PR-163/` (y2's events and store, read-only) and `/coor
   never changes the active mutant between entries.
 - **The widened direct check** (`/coord/handoff/PR-195/p5/table.md`): every keep-list entry DO met in y2 (51 non-cascade entries,
   129 requests, PR-191's included): **129 of 129 equal**, each entry's own refusal exercised, a planted status change and a
-  dropped row each caught. 75 entries are never reached by DO in y2 and cannot be checked there.
+  dropped row each caught. 75 entries are never reached by a partner project in y2 and cannot be checked there.
 - **P5 for this keep** (`p5/plan195.json`): M39779, M39781, M39786, M39788 over codeunit 68986 (each holding both U+516C and
   U+041A refusals), then no mutant, then M39787, M39807, M39735, then no mutant: **9 of 9 equal** to fresh daemons.
 - **The census** (`census/`, edge-4ebfe7913, family `y2-collation` as amended: a SingleInstance refuser with a global set, readers
@@ -55,14 +55,14 @@ Committed before the census and any keep-list change. The family was built in pa
   from other mutants too); every refusal text in 68986's y2 rows is kept today or proposed here.
 - **L2:** bc3.md measured U+0416 (Ж), not U+041A (К). The verdict is NotRun either way, so it changes nothing here.
 - **L3:** the entry comment names that the same two code points from another operation (a key or record ordering) are kept
-  unmeasured; today only codeunit 68986's two tests hold such characters in DO.
+  unmeasured; today only a partner test codeunit's two tests hold such characters in a partner project.
 - **L4:** P3 is a shape check, not evidence the keep is safe; P4 and P5 are.
 - **P5 (new):** the direct DO check shows every row of every request on the kept daemon equal to a fresh daemon's, for both this
   keep and PR-191's. A difference blocks this keep, and is reported against PR-191's.
 
 ## 1. The measurement
 - **y2:** 4 of its 59 refusal closes, 214.2 s of warm-up compile, on `ordering of the character U+516C (no collation weight)`,
-  all in `CDO Azure Blob Folder Tests.Derivation_Explicit_NonLatinScript_CJK_FallsBackToCompany` (codeunit 68986).
+  all in a partner test, `Derivation_Explicit_NonLatinScript_CJK_FallsBackToCompany`.
 - **Attribution** (`test_results`): the 4 mutants M39779, M39781, M39786 and M39788, each `lethal.toggle-blank-string` on a
   literal of `CDO Azure Blob Folder Mgt.IsAsciiAlphaNumeric`'s ASCII-range check. The baseline passes.
 - **What the refusal is:** an unmodelled collation, not a state question. The mutant turns `Ch >= 'A'` into `Ch >= ''`, so a
@@ -101,7 +101,7 @@ Committed before the census and any keep-list change. The family was built in pa
 - **P2 (exact, from y2's store and `chars.json`):** the keep covers y2's 4 closes on this family, 214.2 s of warm-up compile;
   with it, the 4 mutants' requests hold no unkept refused row.
 - **P3 (the next DO window):** 0 closes on U+516C or U+041A. A close on another code point is named, not counted as a miss.
-- **P4 (the next DO window, by full site key with y2):** the 4 mutants keep their y2 verdicts. Their newly run tests (the
+- **P4 (the next partner-project window, by full site key with y2):** the 4 mutants keep their y2 verdicts. Their newly run tests (the
   Cyrillic test and the rest of codeunit 68986 after it) give new rows, which are named; any verdict that moves is re-run on a
   fresh daemon, and if a fresh daemon disagrees with the kept one, the keep is withdrawn before the window is accepted.
 - **The gates:** the al-runner-v3 gate on the final head shows that nothing else moved (no gate fixture produces these texts).

@@ -11,7 +11,7 @@
  * `page` (already supported) as controls.
  *
  * CALIBRATION — read this before quoting a number. The `tableextension` column is the control: that
- * kind was already supported, and this probe counts 17 sites for it on Document Output Cloud where
+ * kind was already supported, and this probe counts 17 sites for it on a partner project's Cloud app where
  * the change that enabled it actually gained +18 mutants. So the counts predict real gains to
  * within about one, and the `pageextension` count of 18 is a like-for-like figure rather than a
  * hopeful upper bound.

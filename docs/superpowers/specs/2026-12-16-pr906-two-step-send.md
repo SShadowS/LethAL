@@ -8,7 +8,7 @@ The *walk* is the scorer's loop over a mutant's covering tests, one at a time, u
 A *kill pair* checks a kill: the killing test unmutated (must pass), then under the mutant again (must fail again). An *echo* is an extra entry that proves which mutant was active. A *pack* is the set of procedures that one prefetch takes.
 
 ## 1. The idea
-In the full Document Output (DO) run of 2026-12-15, 28,192 of 93,900 first entries ran for a mutant after the codeunit that kills it.
+In the full run on a partner project of 2026-12-15, 28,192 of 93,900 first entries ran for a mutant after the codeunit that kills it.
 
 For a mutant with **4 or more** covering codeunits the prefetch becomes:
 1. **Step 1:** its first **2** codeunits, in the walk's order without kill counts. Mutants with 1 to 3 codeunits go whole, as today.
@@ -54,7 +54,7 @@ Figures from the stored full run. lethal-bugs' own script and mine agree on all 
 
 - **Estimated gain: 23 to 27 minutes of wall time** at 6 lanes, for the sure part, after the cost of echoes, more requests and live calls. The entry counts are exact for that run. The time is a model, because the events give no time per entry.
 - **What goes whole at the start takes nothing from that estimate** (added 2026-12-17, read from the same run). The model did not subtract it. The run has one batch. Only lane 0's first prefetch call began before a prefetch had come back: it held 62 mutants with 62 entries, and none of them could be split. Lanes 1 to 5 began 6.9 to 19.9 s after lane 0's first answer. If all six lanes had started too early, it would be the first six packs, and their mutants that can be split hold 324 of the 93,900 entries (0.3 %).
-- **A project with few covering codeunits per mutant gets little.** 70 % of DO's mutants have 1 to 3 and go as today. One run and one project so far.
+- **A project with few covering codeunits per mutant gets little.** 70 % of a partner project's mutants have 1 to 3 and go as today. One run and one project so far.
 - It does not replace PR-901 (the order of the work at the end of a run). The two largest blocks of the last window, about 1,970 and 1,622 s, do not shrink.
 
 ## 4. The orchestrator's questions

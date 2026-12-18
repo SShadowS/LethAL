@@ -46,7 +46,7 @@ lethal-preproc, 2026-11-21, committed before the run. The owner's critical path.
 ## 3. Verdicts (first; per mutant, joined on the full site key)
 - **The baseline on ccd0f823d** (bugs' one-shot, `/coord/handoff/PR-255/dotnet/new.json`): 1,907 passed.
   - 8 tests are newly NotRun on one upstream refusal ("value of field 'RelationFieldNo' of platform table 'Field' is not
-    known"): 3 in 68975 "CDO Doc Templ Line Tests" and 5 in 68984 "CDO Variant Setup UI Tests".
+    known"): 3 in a partner test codeunit and 5 in a second one.
   - The by-value refusal of 68874.CustomerWithNegativeBalance_... remains, so perf10c's 302 `error` carry over.
     68904.SetPostedDocumentsHandled_AlreadyHandledKeepsOriginalTimestamp passes, so perf10c's 10 error -> killed carry
     over.

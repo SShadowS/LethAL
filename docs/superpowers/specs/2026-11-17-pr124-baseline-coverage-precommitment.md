@@ -9,8 +9,8 @@ al-runner's own per-request `timings.coverageMs` in `serve-request-timed` events
 
 | run | baseline requests | coverage | a (per request) | b (per test) | r |
 |---|---|---|---|---|---|
-| x1 (R-984 window, full DO, 30,130 mutants, unbatched) | 110 | 542.1 s | 4,544 ms | 21.3 ms | 0.35 |
-| PR-119 DO 735fb42 arm (same app, 98 mutants, unbatched) | 75 | 19.7 s | 236 ms | 1.6 ms | 0.27 |
+| x1 (R-984 window, full partner project, 30,130 mutants, unbatched) | 110 | 542.1 s | 4,544 ms | 21.3 ms | 0.35 |
+| PR-119 partner-project 735fb42 arm (same app, 98 mutants, unbatched) | 75 | 19.7 s | 236 ms | 1.6 ms | 0.27 |
 | PR-119 BaseApp x 12 FA test codeunits (15,372 mutants) | 12 | 55.0 s | 4,398 ms | 11.3 ms | 0.40 |
 
 - **Reading:** the cost is mostly per request. On x1 the intercept times the request count is 499.9 of the 542.1 s.

@@ -9,7 +9,7 @@ time). Related: [[R1156]], R652, PR-297, PR-250.
 - Under `refusedCutTail`, each green tail test after a baseline-refusal cut runs ALONE under the mutant: one request, one
   entry, `runSelectedOnly` (PR-297, `aloneCall`). Each request is its own send, and each send is preceded by R652's bound
   check (every byte of the instrumented tree hashed).
-- On DO t1 that was 29,864 alone calls over 1,590 mutants (about 19 per mutant), most of the 34,619 checks.
+- On a partner project's t1 that was 29,864 alone calls over 1,590 mutants (about 19 per mutant), most of the 34,619 checks.
 
 ## What PR-343 measured (current main-bf3a3e863, al-runner's answers, `authoritative: false`)
 - In ONE request, single-test entries of the SAME codeunit are independent: each starts fresh (no test-codeunit global, no

@@ -34,9 +34,9 @@ Recorded while run (i) is running, before run (ii) starts. The project is now CD
 (addendum 2 of the pre-commitment, `678754ae`). Every run, (i), (ii) and (iii), uses EXACTLY these
 settings, so the comparison is like for like:
 
-- `--selector-id 6175460 --control-id 6175459 --table-id 6175458` (restart step 3 below). Run (i)'s
+- `--selector-id <id> --control-id <id> --table-id <id>` (restart step 3 below). Run (i)'s
   first attempt passed no ids and was refused before measuring anything (`selector id out of
-  range`: the default 79199 is outside CDO's idRanges 6175271-6175468); it was restarted with these
+  range`: the default 79199 is outside the partner app's idRanges); it was restarted with these
   ids. In `5f2a71d` no codeunit or table uses them (page 6175460 exists; AL numbers each object type
   separately).
 - `--only .dependencies/CDO/Codeunit/CDORecipientMgt.Codeunit.al` (relative to `Cloud`) and
@@ -56,8 +56,8 @@ settings, so the comparison is like for like:
 2. **Use the pinned al-runner build:** `v2.12.0-main.c39ad5de`, or record the build used if the new
    machine has another. A different build is a deviation from the pre-commitment, to be stated
    before the run.
-3. **Pass the selector ids.** The old machine's run used `--selector-id 6175460 --control-id 6175459
-   --table-id 6175458`, chosen outside CDO's id ranges.
+3. **Pass the selector ids.** The old machine's run used `--selector-id <id> --control-id <id>
+   --table-id <id>`, chosen outside CDO's id ranges.
 4. **Set the scope:** `--only src/Features/Recipients/CDORecipientMgt.Codeunit.al --tests-only
    src/Features/Recipients/CDORecipientMgtTests.Codeunit.al`.
 5. **Run (i) OLD, then (ii) NEW, then optionally (iii)** NEW plus `coverage: "al-runner"`. Run them

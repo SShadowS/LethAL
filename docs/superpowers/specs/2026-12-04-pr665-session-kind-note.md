@@ -3,7 +3,7 @@
 Pre-commitment, lethal-bugs, 2026-12-04, before any code.
 
 ## The gap
-On DO E-Docs half B (R1168, PR-601), 4 mutants were covered only by tests that failed at the bcdev baseline with "UI
+On a partner project's E-Docs half B (R1168, PR-601), 4 mutants were covered only by tests that failed at the bcdev baseline with "UI
 handlers were not executed". Each ended `error` with the generic note:
 
 > unsupported test type: mutant covered only by test(s) that did not pass at baseline (...)

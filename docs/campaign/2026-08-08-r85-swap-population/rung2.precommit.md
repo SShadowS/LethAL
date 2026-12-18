@@ -9,7 +9,7 @@ Rung 1 (`docs/campaign/2026-08-07-r85-swap-rate/`) stands unchanged. Nothing her
 
 ## The population, and a correction to R85's own frame
 
-R85 records the swap population as **437 sites across 91 files** on `do-rel2/Cloud`, measured by a
+R85 records the swap population as **437 sites across 91 files** on a partner project (its release worktree), measured by a
 census script running `swapCallArguments.targets` over the corpus. Measured again on 2026-08-08
 through the REAL pipeline (`lethal run --dry-run --operator swap-call-arguments`), on both
 `do-lethal/Cloud` and `do-rel2/Cloud`, which are the same AL source at commit `5f2a71d3`:
@@ -74,7 +74,7 @@ denominator and reported separately.
 
 | observed rate | pre-committed reading |
 | --- | --- |
-| **>= 90%** | DO's suite already catches argument swaps. The operator is mechanically sound (R82) but low-yield on this project; that is a reason to keep it off by default, not to withdraw it. |
+| **>= 90%** | A partner project's suite already catches argument swaps. The operator is mechanically sound (R82) but low-yield on this project; that is a reason to keep it off by default, not to withdraw it. |
 | **40-89%** | The operator finds real assertion gaps at a useful rate. Ships as a default Tier-1 operator. |
 | **< 40%** | A large gap. Before celebrating, the survivors must be checked for EQUIVALENT mutants — a commutative callee (`Max(a,b)`) survives a swap because the swap changed nothing, and R82 deliberately sets no `equivalenceHint`. An unexamined sub-40% rate is not a finding. |
 

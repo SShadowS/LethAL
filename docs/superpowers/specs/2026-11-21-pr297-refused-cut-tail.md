@@ -8,7 +8,7 @@ the tests after the cut in their own entry; measure first whether verdicts move,
   it that no earlier test name starts, are left out of every mutant entry of that codeunit (sent with `runSelectedOnly`).
 - **The verdict:** each cut test that covers the mutant scores `error` (`baseline-refused-cut: ...`, held by the walk).
   The mutant is `error` unless another measured test kills it.
-- **On DO:** one codeunit, 68874 (10 tests; the 6th is the first refused; 4 refused in all). In perf10c, 301 mutants were
+- **On a partner project:** one codeunit (10 tests; the 6th is the first refused; 4 refused in all). In perf10c, 301 mutants were
   `error` through it: 89% of all error test time (R1160).
 
 ## 2. The change: a TAIL entry, off by default

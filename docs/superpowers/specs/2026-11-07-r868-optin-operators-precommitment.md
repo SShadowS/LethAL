@@ -61,12 +61,12 @@ Hang-refused counts (before > after), and growth with both on:
 | set | `condition-true` | `blank-argument` | both | specs, both on |
 |---|---|---|---|---|
 | fixtures | 2 > 2 | 0 > 0 | 2 > 2 | +283 |
-| CDO | (round 1) 589 > 771 | 589 > 667 | 589 > 849 | +8.89% |
-| DO | (round 1) 701 > 925 | 701 > 821 | 701 > 1,045 | +9.01% |
-| DC | (round 1) 3,220 > 4,111 | 3,220 > 3,871 | 3,220 > 4,766 | +13.31% |
+| Partner project 1 | (round 1) 589 > 771 | 589 > 667 | 589 > 849 | +8.89% |
+| Partner project 2 | (round 1) 701 > 925 | 701 > 821 | 701 > 1,045 | +9.01% |
+| Partner project 3 | (round 1) 3,220 > 4,111 | 3,220 > 3,871 | 3,220 > 4,766 | +13.31% |
 | BC.History | (round 1) 72,164 > 82,311 | 72,136 > 81,350 | 72,165 > 91,533 | +9.35% |
 
-Refusal share of `blank-argument` candidates (refused / (claimed + refused)), after the review's narrowing (a `for` loop and a loop whose exit steps a record cursor no longer count): CDO 78 of 1,472 (5.3%), DO 120 of 2,554 (4.7%), DC 651 of 11,818 (5.5%), BC.History 9,214 of 110,102 (8.4%). Before it: DC 33%, BC.History 29%. The prototype refused about 12%. `condition-true` refuses about 5% on DC (round 1). These are safe-direction losses (R829).
+Refusal share of `blank-argument` candidates (refused / (claimed + refused)), after the review's narrowing (a `for` loop and a loop whose exit steps a record cursor no longer count): partner project 1 78 of 1,472 (5.3%), partner project 2 120 of 2,554 (4.7%), partner project 3 651 of 11,818 (5.5%), BC.History 9,214 of 110,102 (8.4%). Before it: partner project 3 33%, BC.History 29%. The prototype refused about 12%. `condition-true` refuses about 5% on partner project 3 (round 1). These are safe-direction losses (R829).
 
 **Round 3 (the skips made narrow, DC and BC.History only, at a43f50e9).** A `for` is skipped only if its body does not assign the control variable. A cursor loop is skipped only for exactly one plain `R.Next() = 0` (no argument, Record or RecordRef, alone or joined by `or`; a `while` only for `R.Next() <> 0`) with a body that does not restart or move the cursor. OFF: 0 added, 0 removed, 0 moved on both sets. `blank-argument` alone added 9,422 on DC and 94,749 on BC.History; both on added 25,433 and 214,521 (the sum of the two alone on both sets). Hang-refused: DC 3,220 > 5,616 (blank alone) and > 6,511 (both); BC.History 72,136 > 87,489 and 72,165 > 97,674. Refusal share of `blank-argument` candidates: DC 2,396 of 11,818 (20.3%), BC.History 15,353 of 110,102 (13.9%). The claimed set only went down against round 2 (DC 11,167 > 9,422, BC.History 100,888 > 94,749), so the round-2 compile checks still cover it.
 

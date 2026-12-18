@@ -8,7 +8,7 @@ driver, outputs and scoring: `/coord/handoff/PR-257/` (`drive257.ts`, `before.nd
 - **Before:** upstream main 9835579c6 (`al-runner 3.0.0-alpha.14+main.20261120`, lethal-bugs' PR-255 build), no stop field.
 - **After:** perf-18-stop-groups 55054f8bb (built here), `stopAfterFirstFailure: true`, each mutant's codeunit entry
   `stopGroup` = the mutant id, and each echo entry its OWN group (`<mutant>|echo`).
-- **Sample:** PR-223's 90 DO mutants (each covered by one all-green codeunit of at most 25 tests; y2: 39 killed, 51
+- **Sample:** PR-223's 90 mutants of a partner project (each covered by one all-green codeunit of at most 25 tests; y2: 39 killed, 51
   survived), 5 mutants per request, 18 requests per variant.
 - **LethAL's real layout:** each mutant a group `[echo, its codeunit]`; the echo (`LethAL Selector Echo`) FAILS on purpose
   (it reports what it read), and carries the mutant's resources.
@@ -33,7 +33,7 @@ driver, outputs and scoring: `/coord/handoff/PR-257/` (`drive257.ts`, `before.nd
 | after | 17 | 64.1 s | 37.1 s | 25.8 s | 569 | 79 |
 - **After vs before: wall −7.6%, tests −12.5%.** PR-223 (the fork's per-group stop, no echo entries) saw −23% and −20% on
   the same mutants: the same 79 rows are skipped, but LethAL's echo entries add test time to every request, so the same
-  saving is a smaller share. The saving is a lower bound for DO overall (57.5% of y2's killed mutants have larger covering
+  saving is a smaller share. The saving is a lower bound for that partner project overall (57.5% of y2's killed mutants have larger covering
   sets; PR-223).
 
 ## So

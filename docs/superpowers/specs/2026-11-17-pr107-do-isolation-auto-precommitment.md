@@ -22,7 +22,7 @@ moves nothing else. The answer decides DO's default isolation.
   - 42 candidate codeunits, **31 moved to method**: 68871, 68873, 68876, 68878, 68879, 68885, 68903, 68904, 68912, 68914,
     68922, 68953, 68958, 68959, 68960, 68961, 68962, 68963, 68968, 68970, 68973, 68978, 68979, 68986, 68991, 68994, 68995,
     69001, 69002, 69003, 69011.
-  - Of the 557 withheld kills, 451 sit in a moved codeunit. 106 do not: 96 in `CDO Variant Setup UI Tests`, where method
+  - Of the 557 withheld kills, 451 sit in a moved codeunit. 106 do not: 96 in one partner test codeunit, where method
     does not pass strictly more, and 10 in codeunits that are not candidates.
 
 ## The slice

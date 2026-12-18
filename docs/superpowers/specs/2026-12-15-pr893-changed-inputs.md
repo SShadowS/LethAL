@@ -87,7 +87,7 @@ Stopping would be worse (ruled by the orchestrator): a run stops wherever the fi
   **The rule:** LethAL compiles the test app with `/generatereportlayout-`. alc then writes no layout, the package is the same but for its build time when the layouts fit, and an old layout compiles. al-runner reads the layouts as the user has them, and LethAL no longer changes the user's files.
   **What gets worse:** a layout that is missing is then a compile error (AL1081, which names the report and the file), where alc creates it today. The user builds the test app once, or commits the file. LethAL puts its own sentence before alc's: which file, that alc no longer creates it here, and what to do. It comes at the deploy, before any test runs. The flag is for the test app's compile on al-runner v3 only, not for the batch's.
   **An old layout:** the tests then run with the user's old layout, where alc refreshed it before. In principle a verdict can move there.
-  **How common a missing layout is** (`layouts-count.py`, 2026-12-15): in DO 0 of 7 projects, in DC 0 of 14, in Microsoft's apps 0 of 519, in al-runner's own repository 1 of 309.
+  **How common a missing layout is** (`layouts-count.py`, 2026-12-15): in one partner's apps 0 of 7 projects, in another's 0 of 14, in Microsoft's apps 0 of 519, in al-runner's own repository 1 of 309.
   **An older compiler:** 17.0.34 (AL Language 17.0.2273547, the oldest stable one for runtime 17) did the same in every case, also for the `.g.lcg` file (`layout17.log`). LethAL names no oldest supported compiler; all its fixtures have runtime 17.0.
 - On Windows the rule with the warning holds for `*.g.lcg` too, with its own feature.
 

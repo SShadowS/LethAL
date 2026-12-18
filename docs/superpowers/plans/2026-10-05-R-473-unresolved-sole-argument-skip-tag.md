@@ -28,7 +28,7 @@ direction; claiming is not. Recommend tag only.
 
 ## Measured (complete dumps, master vs prototype, every operator)
 - Added 0, removed 0, changed other than the tag 0, identity keys moved 0, on every set.
-- Newly tagged (modify / delete / insert): fixtures 0/0/0, examples 0/0/0, CDO 1/0/0,
+- Newly tagged (modify / delete / insert): fixtures 0/0/0, examples 0/0/0, a partner project 1/0/0,
   BC.History 879/130/107 (1116 in 57 projects).
 - `IDENTITY_SCHEME` stays. Not 23.
 

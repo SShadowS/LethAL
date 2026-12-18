@@ -42,7 +42,7 @@ Task: `/coord/tasks/R-286/task.md`. Worktree `/work/lethal-wt/r286`, branch `let
 - the emptied-slot filler there;
 - an identity scheme bump, because a newly admitted twin moves later keys.
 
-All of that for at most about 10 sites in the corpus, and 0 on CDO and the fixtures. The pin records it as `NOT_A_SLOT` with this reason.
+All of that for at most about 10 sites in the corpus, and 0 on a partner project and the fixtures. The pin records it as `NOT_A_SLOT` with this reason.
 
 **(b) R217: the pin.**
 - `scripts/statement-containers.ts` resolves the exact `tree-sitter-al` crate with `cargo metadata --manifest-path packages/engine/native/Cargo.toml` and reads its `node-types.json`. It writes `packages/engine/src/ast/statement-containers.json`, which holds the crate version, the file's sha256, and every candidate: each `(container, field)` and each `container.children` whose allowed types include a `*_statement` kind.

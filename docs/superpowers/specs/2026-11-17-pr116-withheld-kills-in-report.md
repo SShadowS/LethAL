@@ -22,20 +22,20 @@ verdict, cause, failure note, exit code or gate-compared field changes.
    README row, the R233 enum list). The `report-equality` snapshot is added too.
 7. **Softer wording.**
    - "a kill candidate", not "a kill BC would score": had al-runner trusted the failure, it would still go through the
-     confirm and R577's reproduction, and on DO 2 of 35 withheld failures were al-runner conversion errors.
+     confirm and R577's reproduction, and on a partner project 2 of 35 withheld failures were al-runner conversion errors.
    - The count is a LOWER bound, and is said as "at least": a direct refusal met first hides a later withheld kill
      (PR-107's M2320); `kill-not-reproduced` takes precedence; a phrase on a plain `fail` row is `runner-test-error`.
 8. **Extraction.** The LAST occurrence of the phrase is used. The withheld failure runs up to v3's not-run suffix, or else
    up to LethAL's own appended suffixes (PR-51's held note, PR-108's cap note).
 
 ## Why
-- [[R1102]] (PR-106, PR-107): on DO, 557 of 868 error verdicts (run 15) are withheld kills.
+- [[R1102]] (PR-106, PR-107): on a partner project, 557 of 868 error verdicts (run 15) are withheld kills.
   - A covering test FAILED under the mutant, but al-runner v3 reported the failure as `NotRun`. An earlier test of the
     same codeunit had been refused, had failed, or had run out of time, so "the state it would have left is not BC's".
   - The row text holds `this failure is not trusted: <the failure>`.
 - LethAL records such a mutant as `error` with cause `runner-refused`, the same as a mutant whose own path al-runner
   refuses. A reader sees "error", and a score that leaves those mutants out, with no word that a covering test failed.
-- Per-test isolation recovers them: PR-107 measured 450 of 451 such errors become kills on DO under isolation "auto", at
+- Per-test isolation recovers them: PR-107 measured 450 of 451 such errors become kills on a partner project under isolation "auto", at
   +21 min of baseline and ~3x per mutant in moved codeunits. The ruling (orchestrator, 2026-11-17): DO's default stays
   "test"; "auto" is a measured opt-in.
 
@@ -70,7 +70,7 @@ report rebuilt from a store.
    - **remedy (LethAL's own machinery):** per-test isolation runs each test in its own session, where the earlier test is
      never sent.
      - Under a config that forces `"alRunnerV3.isolation": "test"`, the default `"auto"` moves to method the codeunits
-       whose baseline passes strictly more tests so, or ties with a test v3 refused by name. On DO it scored 450 of 451
+       whose baseline passes strictly more tests so, or ties with a test v3 refused by name. On a partner project it scored 450 of 451
        such errors, at about 21 min more baseline and about 3x the time per mutant in moved codeunits (R1102).
      - Under "auto", the ones left are in codeunits auto kept on "test". `"method"` runs every codeunit one test per
        session, which moves other baseline outcomes (R1102 measured 156 on DO). al-runner's own rule is asked about in

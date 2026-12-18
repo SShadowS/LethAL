@@ -52,7 +52,7 @@ The change: per cut codeunit, ONE throwaway daemon. On it, the codeunit's green 
 - If 1 holds and 2 is INDETERMINATE in both pairs, a third pair is run on the orchestrator's go.
 
 ## What the A/B cannot show
-The DO sample's green tail tests were all stable alone in c7 (62 of 62). So the A/B can show that packing keeps
+The partner-project sample's green tail tests were all stable alone in c7 (62 of 62). So the A/B can show that packing keeps
 stable tests stable and saves the time. It cannot show the risky direction, a test unstable alone that would pass
 packed (a false "stable" lets a flaky test run alone under mutants). That direction rests on the probe (no carried
 state on six channels), PR-344's measurements, and unit test 2. This limit is stated in the result.

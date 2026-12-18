@@ -84,7 +84,7 @@ x2 closed its daemon 26 times. Each warm-up's own `cause` field accounts for all
 - **P2:** the keep entries match x2's exact close texts for those two families (5 of the 17 refusal closes), and none of
   the other twelve. The unit test uses x2's texts for the two kept families (public-safe) and invented tails for the
   others.
-- **P3** (stated now, judged on the next fresh DO window, not here): 0 refusal closes on the two families. That saves
+- **P3** (stated now, judged on the next fresh partner-project window, not here): 0 refusal closes on the two families. That saves
   about 165.0 s of warm-up compile per x2-sized window (wall about 197 s), 26% of x2's refusal warm-up compile.
 - **The v3 gate** (`itest:alrunner-v3`, full) passes unchanged.
 

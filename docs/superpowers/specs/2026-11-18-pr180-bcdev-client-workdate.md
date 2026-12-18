@@ -20,7 +20,7 @@ gave predictions that could pass without measuring the change.
 - **LethAL's bcdev path runs tests in an `ODataV4` session**, where `GuiAllowed` is false. `CompanyOpen` then sets WorkDate to
   the current date in the user's time zone. So bcdev starts a test on Today, while a client and v3 start it on the last G/L
   date (measured on bc3, PR-161).
-- **The cost (R1127, by parse):** 699 tests read the default WorkDate without setting it, and 602 kills rest on them. On DO it is
+- **The cost (R1127, by parse):** 699 tests read the default WorkDate without setting it, and 602 kills rest on them. On a partner project it is
   101 tests and 206 kills. That is an upper bound.
 
 ## 2. The change
@@ -112,7 +112,7 @@ then the M2 1.0.0.26 run. Then 1.0.0.27 is published, then M1(b) and M2's 1.0.0.
     the client split them into two calls, P3 is "not measured", not passed.
   - Afterwards both probe apps are uninstalled and unpublished.
 - **M2, DO's WorkDate tests.**
-  - **The set:** the DO rows of PR-161's `workdate/tests.tsv` (101 tests), on bc4's DO Test 30.0.0.1.
+  - **The set:** the partner-project rows of PR-161's `workdate/tests.tsv` (101 tests), on bc4's partner test app 30.0.0.1.
   - **Runs:** a normal bcdev run under each version, narrowed to ONE `--lines` site, with `--tests-only` on those tests' files and
     `--stop-hung-sessions`.
     - Its baseline is the measurement. The mutant rows are recorded, not counted.

@@ -141,7 +141,7 @@ mode. Any other difference is a BLOCK.
 
 ## Addendum 5, from the build review (R-836, 2026-11-06)
 
-**Addendum 3's "longest chain 66" holds only for its sample.** Across DC and DO the longest chain is 461, where master has 496, and 24 files have a chain of
+**Addendum 3's "longest chain 66" holds only for its sample.** Across two partner projects the longest chain is 461, where master has 496, and 24 files have a chain of
 100 or more, where master has 65. The worst file, `CDOEMailTemplateImportExport`, goes from 46.1 MB to 44.3 MB: its largest chain is a `for` statement
 with 454 members, so the outermost-loop rule keeps it. The typical real file shrinks about as measured, and the worst ones hardly at all. So this
 change does not by itself remove the suspect in #28 for such a file. The rest is [[R828]], which covers loops and case arms as well as `if`.
@@ -153,8 +153,8 @@ exists in 1,622 corpus files, and no fixture has one. Accepted.
 
 **`design.md`** has no "never nested guards" text, so Addendum 2's reference to it was wrong and nothing changes there.
 
-Also fixed from that review: a statement that touches the body's `end` (`Foo()end`). Corpus check at 989f56c5: DC and DO, 1,622 files, 164,520 mutants,
-0 throws, 0 overlaps, 0 grain moves, 16,819 free bodies. Fold on DC/Cloud at step 6: 19,037 mutants, 0 findings. Figures: `/coord/handoff/R-836/review-figures.txt`.
+Also fixed from that review: a statement that touches the body's `end` (`Foo()end`). Corpus check at 989f56c5: two partner projects, 1,622 files, 164,520 mutants,
+0 throws, 0 overlaps, 0 grain moves, 16,819 free bodies. Fold on one partner project at step 6: 19,037 mutants, 0 findings. Figures: `/coord/handoff/R-836/review-figures.txt`.
 
 ## Addendum 6, the five rows, exactly (R-836, 2026-11-06)
 

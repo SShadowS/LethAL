@@ -16,7 +16,7 @@ Related: [[R1197]], [[R1160]].
 
 ## Why
 A test that al-runner v3 could not run at baseline can kill nothing, and v3 has no coverage for it. A mutant that only such a
-test would kill reads `survived`. On DO 68874, 9 of 47 tail survivors were killed on BC by one test that v3 refused at
+test would kill reads `survived`. On a partner test codeunit, 9 of 47 tail survivors were killed on BC by one test that v3 refused at
 baseline (a NotRun cascade). Until PR-383 can say which survivors such a test reaches, every survivor of the run is flagged,
 and no verdict changes.
 
@@ -161,7 +161,7 @@ one `survived` or `known-survivor` row (B1), then the caveat applies to every su
   `/coord/handoff/PR-381/redcheck.md`.
 - **NITs fixed:** the changed-since figure says "of the run"; confirm's "N survivors" counts known-survivors; "1 test" is
   singular; `NotRunView.backend` is required; report.ts no longer calls the static reach "planned".
-- **PR-386 is closed as "no gain"** (lethal-code: on DO the closure equals `ALWAYS_REACHES`; a 2.6% ceiling). The app-level
+- **PR-386 is closed as "no gain"** (lethal-code: on a partner project the closure equals `ALWAYS_REACHES`; a 2.6% ceiling). The app-level
   caveat is final (the owner agreed). Whether the unused `reaches` hook is removed is decided with lethal-code (PR-387) and
   stated in the result.
 - **The predictions are unchanged in direction.** c3's `notRunTests` may grow above 237 if c3 has deadline, marker-only or

@@ -1216,7 +1216,7 @@ export const SERVE_CASES: ReadonlyArray<readonly [string, string, boolean, boole
   ["cascade-manual-binding", "Codeunit50685.B_BindAgain", false, false],
   // PR-18 lever 1: DO's FormatRegion family, measured once (the zip family needs the .NET helper: not here).
   ["format-region-std4", "Codeunit50687.Refuses", false, false],
-  // R1043: DO's caption family (t4: 63 of 87 daemons), measured once.
+  // R1043: a partner project's caption family (t4: 63 of 87 daemons), measured once.
   ["caption-no-source-table", "Codeunit50689.Refuses", false, false],
   // R1009 (coord PR-29): the stale-buffer refusal, measured once on edge-5a58a0f16.
   ["stale-buffer-after-lock", "Codeunit50690.Refuses", false, false],

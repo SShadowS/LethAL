@@ -13,7 +13,7 @@ sets, and files the reach-based ranking as its own item.
   in Azure test codeunits (`CDO Azure Blob Folder Tests`, `CDO ABS Auth Settings Tests`).
 - **BC's default `TestHttpRequestPolicy` lets the request out** (PR-176, bc3): with no policy set, the call goes out exactly as
   under `AllowAllOutboundRequests`. `BlockOutboundRequests`, and `AllowOutboundFromHandler` with NO handler, error before sending.
-- **DO's test app sets the policy in 0 of its 113 test codeunits.**
+- **A partner project's test app sets the policy in 0 of its 113 test codeunits.**
 - **Nothing tells the user before the run.**
 
 ## 2. What was measured before designing (a regex prototype, `/coord/handoff/PR-197/proto-do2.tsv`)
@@ -74,7 +74,7 @@ sets, and files the reach-based ranking as its own item.
    - red checks in both directions: a `block` codeunit listed, and an `open` one not listed.
 
 ## 4. Predictions (offline, over DO's test app at `/coord/handoff/PR-67/do-test-new`)
-- **P1:** the dry run over DO lists 113 of 113 test codeunits as `open` (0 `block`, 0 `handler`, 0 `unread`), including
+- **P1:** the dry run over a partner project lists 113 of 113 test codeunits as `open` (0 `block`, 0 `handler`, 0 `unread`), including
   `CDO Azure Blob Folder Tests` and `CDO ABS Auth Settings Tests`.
 - **P2:** over a fixture whose test codeunit sets `BlockOutboundRequests`, the line says `all M ... block`. This is a unit test
   over invented sources; no fixture is changed.
