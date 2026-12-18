@@ -978,11 +978,11 @@ export const CAVEAT_INTERPRETATIONS: Record<Caveat, Interpretation> = {
       "lower bound: some are hidden behind a direct refusal met first. Per-test isolation runs each " +
       "test in its own session, where the earlier test is never sent. Under a config that forces " +
       '`"alRunnerV3.isolation": "test"`, the default `"auto"` moves to method the codeunits whose ' +
-      "baseline passes strictly more tests so, or ties with a test v3 refused by name. On DO it " +
-      "scored 450 of 451 such errors, at about 21 min more baseline and about 3x the time per mutant " +
-      'in moved codeunits (R1102). Under `"auto"`, the ones left are in codeunits auto kept on ' +
+      "baseline passes strictly more tests so, or ties with a test v3 refused by name. On one large " +
+      "project it scored nearly all such errors, at a longer baseline and several times the time per " +
+      'mutant in moved codeunits (R1102). Under `"auto"`, the ones left are in codeunits auto kept on ' +
       '"test". `"method"` runs every codeunit one test per session, which moves other baseline ' +
-      "outcomes (R1102 measured 156 on DO). al-runner's own rule is asked about in #8218.",
+      "outcomes (R1102 measured that too). al-runner's own rule is asked about in #8218.",
     entailedNegative:
       "Not a kill LethAL counts, not a wrong verdict, and not a claim that BC would kill each one: " +
       "the earlier test's effect on the state is unknown, and a trusted failure would still be " +
@@ -1774,8 +1774,8 @@ export interface ReportValidity {
    *       construction on the fenced path.
    *
    * MEASURED, so the caveat is neither alarmism nor complacency (`scripts/measure-gui-guarded.ts`,
-   * run 2026-07-31 against Continia Document Output `DocumentOutput/Cloud`, 551 `.al` files):
-   * **62 of 19,850 mutation sites — 0.3% — sit lexically inside a `GuiAllowed`- or
+   * run 2026-07-31 against one large partner app, the whole app):
+   * **well under 1% of its mutation sites sit lexically inside a `GuiAllowed`- or
    * `Confirm`-guarded branch.** A lower bound (it does not follow calls), but not one hiding a
    * large category: the `if not GuiAllowed then exit;` shape that would guard a whole procedure
    * without any site being lexically inside occurs 3 times in those 551 files. The 5.7% figure the
@@ -5509,7 +5509,7 @@ export function renderConsole(r: SessionReport): string {
   const fenced = summarizeRunnerContexts(r.validity.executionContexts, "fenced", false, false);
   if (fenced !== undefined && fenced.verdictCount > 0) {
     lines.push(
-      `NON-GUI EXECUTION: ${fenced.verdictCount} verdict(s) here describe the app's non-interactive branch (GuiAllowed=No, ClientType=${fenced.clientType}) — ${fenced.basisText}. Code reachable only when a user can be prompted never runs on this path, so its mutants cannot be killed here and land as survived or no-coverage — neither of which is a statement about your tests. Confirm() returns its DEFAULT rather than skipping the branch; Page.RunModal ERRORS. Measured on Continia Document Output: 0.3% of mutation sites (62 of 19,850).`,
+      `NON-GUI EXECUTION: ${fenced.verdictCount} verdict(s) here describe the app's non-interactive branch (GuiAllowed=No, ClientType=${fenced.clientType}) — ${fenced.basisText}. Code reachable only when a user can be prompted never runs on this path, so its mutants cannot be killed here and land as survived or no-coverage — neither of which is a statement about your tests. Confirm() returns its DEFAULT rather than skipping the branch; Page.RunModal ERRORS. Measured on one large app: well under 1% of its mutation sites sit in such a branch.`,
     );
   }
   const v3NoClient = summarizeRunnerContexts(r.validity.executionContexts, "fenced", false, true);

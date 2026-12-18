@@ -12,9 +12,9 @@ import { legacyBuildReport } from "./helpers/legacy-report";
  * same branches of the same app, and nothing in the report said so.
  *
  * Why a stated limit and not a per-site signal: measured with `scripts/measure-gui-guarded.ts`
- * against Continia Document Output (`DocumentOutput/Cloud`, 551 `.al` files, 2026-07-31), 62 of
- * 19,850 mutation sites — 0.3% — sit lexically inside a `GuiAllowed`/`Confirm`-guarded branch.
- * 0.3% does not justify machinery, and the fact is structural: no LethAL backend runs GUI-allowed,
+ * against one large partner app (the whole app, 2026-07-31), well under 1% of its mutation sites sit
+ * lexically inside a `GuiAllowed`/`Confirm`-guarded branch.
+ * A share that small does not justify machinery, and the fact is structural: no LethAL backend runs GUI-allowed,
  * so there is nothing to detect per run.
  */
 
@@ -194,8 +194,8 @@ describe("validity.executionContexts (R60, widened by R69 Phase 2 Task 5)", () =
     // code doesn't run" is the imprecision that makes the caveat useless.
     expect(text).toContain("DEFAULT");
     expect(text).toContain("Page.RunModal ERRORS");
-    // The measured figure, so the caveat is neither alarmism nor complacency.
-    expect(text).toContain("0.3%");
+    // The measured bound, so the caveat is neither alarmism nor complacency (R1477: no partner figure beside a name).
+    expect(text).toContain("well under 1% of its mutation sites");
   });
 
   test("the console line survives a degraded run alongside the SCOPE line", () => {
