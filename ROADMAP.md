@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**49 of 1435 records have work left (`tracked: PR-NNN` names the coord task).**
+**48 of 1435 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -417,7 +417,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1213** · PR-429's loop-cursor hang refusals leave three known gaps: an end test grouped below an outer or/and, a paren-less `R.Next = 0`, and the removal of a filter call before a loop that inserts into its own table (PR-427's M2284) · [R1213.md](docs/roadmap/R1213.md) · closed 2026-12-15 — gaps 1 and 2 have no site; gap 3 has one that a narrow rule would fit, the time limit…
 - **R1227** · A bcdev run on bc4 kept scoring for 2.5 h after the control app stopped answering lease renews, then quarantined on a mutant that is not a hang: 72 verdicts scored on a degraded tier are kept by --resume, and kills among them disagree with al-runner 3x as often · [R1227.md](docs/roadmap/R1227.md) · done (4c5058b18)
 - **R1215** · R949 marks every serve-daemon row `flaggedUnknown`, but both builds in use write `flagged` on serve rows: an unflagged daemon pass may be refused as unknown although the build reported it sound · [R1215.md](docs/roadmap/R1215.md) · closed 2026-11-25 — by ruling (PR-433): current's serve daemon omits `flagged` on an unflagged pass…
-- **R1223** · Login replay can split a mutant from its NONE confirm (NONE replays its warm-up image, a mutant's first entry logs in for real), so a kill could stand on replay evidence alone: run the kill pairs on a replay-OFF daemon before `alRunnerV3.loginReplay` may turn on · [R1223.md](docs/roadmap/R1223.md) · tracked: PR-918
+- **R1223** · Login replay can split a mutant from its NONE confirm (NONE replays its warm-up image, a mutant's first entry logs in for real), so a kill could stand on replay evidence alone: run the kill pairs on a replay-OFF daemon before `alRunnerV3.loginReplay` may turn on · [R1223.md](docs/roadmap/R1223.md) · done (7b97c5471)
 - **R1226** · Login replay can lose a mutant's login-time effect when a login's read set changes inside one daemon life (the date crosses midnight, or data the login reads changes): a mutant not on the login path by the image's read set replays it and may be scored survived; kill pairs confirm kills only · [R1226.md](docs/roadmap/R1226.md) · closed 2026-12-16 — it was a condition for login replay, and R1182 closed that as not worth building; no…
 - **R1228** · A BC tier that degrades while its lease renews stay ANSWERED goes undetected: PR-427 scored 44 kills, 16 survivors and 8 errors at 8.95-11.03 h with renews answered; its late kills disagree with al-runner far more often than its earlier ones (R1227: 22 of 72 late verdicts vs 7 of 60 before; al-runner is not authoritative) · [R1228.md](docs/roadmap/R1228.md) · closed 2026-12-10 — merged into R1320: the detector question now waits on R1319 (host-wide slowdowns) and…
 - **R1241** · The itests read the NEWEST run in a fixture's persistent store (MAX(id)) as their own, so two servers' gates running at once in one worktree check each other's half-written runs: R206's liveness invariant failed twice on PR-478's proofs this way, and the R582 repro check can pass for the wrong reason · [R1241.md](docs/roadmap/R1241.md) · done (lethal/pr-495, coord PR-495): a gate holds its fixture's shared store and reads only its own run…
