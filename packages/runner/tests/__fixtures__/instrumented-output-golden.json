@@ -77,7 +77,7 @@
       "mutants": 13
     },
     "fixtures/sandbox-data-tests/src/DataTests.Codeunit.al": {
-      "sha256": "d482fc6afc730fef68a85c4c5686cce938e649ee7d064f39a171ad2a57765490",
+      "sha256": "1e05ee51a8fcdab8c4d8120aee7ad614dcd0ab889cfe45adea0734d86305d576",
       "mutants": 647
     },
     "fixtures/sandbox-data/src/DataAssertOps.Codeunit.al": {
@@ -137,7 +137,7 @@
       "mutants": 5
     },
     "fixtures/sandbox-data/src/DataMainListExt.PageExt.al": {
-      "sha256": "29a206ee0f182a7edf526ea1453618f986147ad591a540d9ad5455e1a9842c0d",
+      "sha256": "1ff82d2841f6efdf2cfd2513952e6305f51728e23ee755776cf9099c235d61df",
       "mutants": 8
     },
     "fixtures/sandbox-data/src/DataNoTrigger.Table.al": {
@@ -173,7 +173,7 @@
       "mutants": 10
     },
     "fixtures/sandbox-data/src/DataSwapOps.Codeunit.al": {
-      "sha256": "ff12f8aee2cb7dfd76affb72543f95611eaf95a2c6619cd5c0606f7a58029ed5",
+      "sha256": "12b16ec75883f4a4c3f542376c8ee1fe70a91d6c50bce91e8b41d3b51bfc360a",
       "mutants": 54
     },
     "fixtures/sandbox-data/src/DataTemporalOps.Codeunit.al": {
@@ -341,7 +341,7 @@
       "mutants": 14
     },
     "fixtures/sandbox-probes/src/SessionCapabilityProbe.Codeunit.al": {
-      "sha256": "f295120120ce17c0af32dd6e0ac7c35c972480517073208cb19dc552eb595267",
+      "sha256": "3f54bb1d06ada2aa278661d9786b613b07f8f27d2ede6d7a88e93c8d6f672a74",
       "mutants": 2
     },
     "fixtures/sandbox-probes/src/SlowRunProbe.Codeunit.al": {
@@ -349,7 +349,7 @@
       "mutants": 4
     },
     "fixtures/sandbox-probes/src/TestPageProbe.Codeunit.al": {
-      "sha256": "40ca7cea1c1cae5c180934706dca47d37a1f9fe812f9906df2a2fda6192b073f",
+      "sha256": "1a5e45bd0c7f23b178d9995c02cf8f3075ba0800568047dd6093b9ada0b86048",
       "mutants": 14
     },
     "fixtures/sandbox-probes/src/Tier2Phase2Probe.Codeunit.al": {
@@ -377,7 +377,7 @@
       "mutants": 9
     },
     "fixtures/sandbox-probes/src/Tier3RestrictiveProbe.Codeunit.al": {
-      "sha256": "9e3fd862db36c4b8de8982ce87dbf7d9ff74caded20cca56718c445697f5532c",
+      "sha256": "a2a49402e1302d5cdd537adf2162957570888f5d23a218d4963b8e7eea06252d",
       "mutants": 9
     },
     "fixtures/sandbox-probes/src/WriteTxnProbe.Codeunit.al": {

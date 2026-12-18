@@ -182,9 +182,10 @@ const PINNED: Record<
       "DataMain.Table.al": "79a0fd81352c597fd4b2e7a3c675459a79f3a46890feb81d6b850857a2d8c897",
       "DataMainExt.TableExt.al": "75d470a73a0af15b3fa2bf69590249bfff5c50d8da2f306aaca84550174ddcd9",
       // R750: re-pinned (was c5e2fd4c...30acf, ruling orchestrator 2026-10-25): its header
-      // comment, rewritten at the same length.
+      // comment, rewritten at the same length. R1477: again, no figure beside a partner name (was 58997b89...4b90,
+      // ruling orchestrator 2026-12-18).
       "DataMainListExt.PageExt.al":
-        "58997b898cf0d20fbc5fbbe3314a8d537298c4379de63156d129765fec574b90",
+        "0b8b32bf5f5db79117419336fb2dac6e28093100650d1f34aa0764e076e470ac",
       "DataNoTrigger.Table.al": "4d98913dc372419c8eaeaf86b32025ff1f62e02a0350e161f1b157a6c60ed2b8",
       "DataOps.Codeunit.al": "5bbd7d2757a140b270355e33325713bedcadcda03683bf3c1147daad6e5af9ae",
       "DataReachOps.Codeunit.al":
@@ -195,7 +196,9 @@ const PINNED: Record<
       "DataShadow.Table.al": "e974229096eaf59b0ec7290afc13de4e9a3de0d48a2c0775d0c0071a704c8c0e",
       "DataShiftOps.Codeunit.al":
         "0cee9bdb59d86d7bfd34c53a512db42cfa62ba7287c8d9c2c09dff7733841444",
-      "DataSwapOps.Codeunit.al": "84f019a6d1b81ac5d77d4f62c460d410437cf3fc1022d4c2fe87a897f42292ab",
+      // R1477: two comments rewritten at the same length, no figure beside a partner name (was 84f019a6...92ab,
+      // ruling orchestrator 2026-12-18).
+      "DataSwapOps.Codeunit.al": "33810224ca48874c5e878fd7b627103dced9d780ff9034420cd37623dce6a479",
       // R985: the Date/DateTime stand-in 17530101D -> 17540102D (was f40de380...e742).
       "DataTemporalOps.Codeunit.al":
         "4ff5de7b6158e9964140f41440a717d9b0f8caa108f0b60fac7d1cf53dfa9faf",
