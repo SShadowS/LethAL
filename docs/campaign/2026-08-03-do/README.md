@@ -28,3 +28,7 @@ Per rung, committed BEFORE the next rung starts:
 
 The 2026-07-28 DO anchor is unusable because none of this was kept: only aggregates survived, in
 prose. `git worktree remove` would have deleted the rest of it here too.
+
+**Removed files (2026-12-18):** `rung3.transcript.jsonl`, `rung3.transcript-2.jsonl` and `rung3.agent-tests.al`
+are no longer in this public repo, by the owner's ruling: the transcripts recorded tool output from the partner app,
+and the test codeunit was written against its objects. A private copy is kept outside the repo.
