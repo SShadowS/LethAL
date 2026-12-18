@@ -11470,7 +11470,11 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   }
 
   /** The login state `encodeGroups` takes; `undefined` with the switch off (today's entries, byte for byte). */
-  private loginEncode(nonce = false): Parameters<typeof encodeGroups>[5] {
+  private loginEncode(
+    nonce = false,
+    /** PR-921: one request's nonces by entry id, so every encoding of that request gives an entry the same one. */
+    requestNonces: Map<string, string> = new Map(),
+  ): Parameters<typeof encodeGroups>[5] {
     if (this.cfg.loginReplay !== true) return undefined;
     const base = { set: this.loginSet ?? new Set<string>(), census: this.loginCensusActive };
     if (!nonce) return base;
@@ -11480,7 +11484,14 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       throw new AlRunnerV3LoginNonceError(
         "a confirm, kill-pair or reproduction request on a replay daemon was asked for before the census gave the run its login set",
       );
-    return { ...base, nonce: { ids, next: () => this.freshLoginNonce() } };
+    const next = (entryId: string): string => {
+      const had = requestNonces.get(entryId);
+      if (had !== undefined) return had;
+      const line = this.freshLoginNonce();
+      requestNonces.set(entryId, line);
+      return line;
+    };
+    return { ...base, nonce: { ids, next } };
   }
 
   /**
@@ -12253,6 +12264,9 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     // The choices the decision pass ended on, so a drop re-encodes the SAME groups the same way.
     let finalGroups: readonly EntryGroup[] = groups;
     let finalWithCut = true;
+    // PR-921: each entry's nonce is drawn once for THIS request and reused by every encoding below (the decision pass, the
+    // echo drop), so PR-680's re-encode can equal the echoed one. A new request (a fallback re-send) calls here again: new map.
+    const requestNonces = new Map<string, string>();
     const encode = (gs: readonly EntryGroup[], withRefusedCut: boolean) =>
       encodeGroups(
         gs,
@@ -12260,7 +12274,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         (id) => alone?.calls.get(id) ?? this.isolated(id),
         excluded === undefined ? undefined : (cu, g) => excluded(cu, g, withRefusedCut),
         echo,
-        this.loginEncode(nonceNow),
+        this.loginEncode(nonceNow, requestNonces),
       );
     // PR-94: a prefetch or live request whose entries are all whole or a prefix cut sends
     // `runSelectedOnly`, so the excluded tail does not run. Never in `requestBase` (the baseline and the
@@ -14219,7 +14233,9 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       const liveBefore = lane.stats.liveRequests; // PR-99: the lane's own counter
       let out: Awaited<ReturnType<AlRunnerV3Backend["request"]>>;
       try {
-        out = await this.asPair(lane, () => this.request(lane, groups, "liveMs", undefined, "kill-pair-batch"));
+        out = await this.asPair(lane, () =>
+          this.request(lane, groups, "liveMs", undefined, "kill-pair-batch"),
+        );
       } catch (err) {
         // Like `prefetchMutants`: only a request error is absorbed; a refusal, an unproven batch
         // or a skipped dependency stops the session (S1: never serve stored pairs after one).
