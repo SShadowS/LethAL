@@ -1171,6 +1171,7 @@ describe("v3RecheckOf (cli wiring)", () => {
     const targets = Array.from({ length: 419 }, (_, i) => target(`M${i + 1}`));
     const r = await recheck?.runner({ targets, tests: ["T Codeunit.T1"], budgetSeconds: 3600 });
     expect(seen[0]?.timeBudgetSeconds).toBe(7200);
+    expect(seen[0]?.nestedRecheck).toBe(true); // R1468: its idle watch line names the nested session
     const text = "budget 4398 s = min(7200, max(3600, 2 × 1674.8 + 2.5 × 419))";
     expect(r?.budgetScale).toBe(text);
     expect(r?.budgetSpent).toEqual({ budgetSeconds: 4398, inBaseline: false, scale: text });

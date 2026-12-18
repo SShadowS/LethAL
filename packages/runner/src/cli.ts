@@ -3887,6 +3887,8 @@ export function v3NestedMethodRunner(
         reachTrace: null,
         // PR-303: nor does it prune: the recheck must run every covering test.
         reachPrune: false,
+        nestedRecheck: true, // R1468: its idle watch line names it
+
         instrumentedDir: join(a.scratchRoot, `${a.dir}-instrumented`),
         emit: [
           (e) => {

@@ -2195,6 +2195,8 @@ export interface SessionConfig {
    * shaped-survivor rechecks set it (`scaledRecheckBudget`); absent, the budget stays `timeBudgetSeconds`.
    */
   readonly rescaleTimeBudget?: (baselineSeconds: number) => number;
+  /** R1468: this is a recheck's nested session; its idle watch line says so, so the main run's line reads alone. */
+  readonly nestedRecheck?: true;
   /**
    * R955, test seam: registers the handler that spends the time budget on SIGTERM or SIGINT and
    * returns its remover (called when the session ends). Defaults to `registerProcessStopSignal`.
@@ -9548,7 +9550,12 @@ async function runSessionBody(
       baselineMsSoFar += e.elapsedMs;
       onBaselineLeft.rescale?.(baselineMsSoFar / 1000);
     },
-    createTailIdleWatch(), // R1468: the default order's watch line
+    // R1468: the default order's watch line, naming the session it measured
+    createTailIdleWatch(
+      monoNow,
+      (line) => console.warn(line),
+      cfg.nestedRecheck === true ? "a recheck's nested session" : "the main session",
+    ),
     // PR-252: a suspend is seen at the next event (ponytail: no timer; events are frequent in a run).
     () => {
       const s = suspendWatch.sample();
@@ -21761,6 +21768,7 @@ export function record(
 export function createTailIdleWatch(
   now: () => number = monoNow,
   warn: (line: string) => void = (line) => console.warn(line),
+  session = "the main session",
 ): (e: RunEvent) => void {
   let lastByLane: Map<number, number> | undefined;
   return (e) => {
@@ -21774,7 +21782,7 @@ export function createTailIdleWatch(
       if (lanes.length === 0) return;
       const idleS = lanes.reduce((sum, t) => sum + (end - t), 0) / 1000;
       warn(
-        `[lethal] al-runner-v3 idle at the end of the mutant phase: ${Math.round(idleS)} lane second(s) after the lanes' last requests, over ${lanes.length} lane(s) (R1468's watch line: two full runs over 600 bring the last window's order back for review)`,
+        `[lethal] al-runner-v3 idle at the end of the mutant phase of ${session}: ${Math.round(idleS)} lane second(s) after the lanes' last requests, over ${lanes.length} lane(s) (R1468's watch line: two full runs over 600 bring the last window's order back for review)`,
       );
     }
   };
