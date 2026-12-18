@@ -350,9 +350,10 @@ export function encodeGroups(
     readonly census: boolean;
     /**
      * R1223, form G: a confirm, kill-pair or reproduction request. EVERY entry of it (an echo too) gets its own
-     * `login-ids.txt` = `ids` + `next()` (a fresh nonce line), so no entry's login key can match another entry's recording.
+     * `login-ids.txt` = `ids` + `next(entry id)` (its nonce line), so no entry's login key can match another entry's recording.
+     * PR-921: keyed by the entry id, so the caller gives an entry the SAME nonce in every encoding of one request.
      */
-    readonly nonce?: { readonly ids: string; readonly next: () => string };
+    readonly nonce?: { readonly ids: string; readonly next: (entryId: string) => string };
   },
 ): SentEntry[] {
   if (loginReplay?.census === true) {
@@ -374,10 +375,10 @@ export function encodeGroups(
     const nonce = loginReplay?.nonce;
     const base = resources;
     // one copy per entry: each carries its own nonce line (the entries of a pair never share a login key)
-    const resourcesOfEntry = (): Record<string, string> =>
+    const resourcesOfEntry = (id: string): Record<string, string> =>
       nonce === undefined
         ? base
-        : { ...base, [SELECTOR_LOGIN_IDS_RESOURCE_NAME]: `${nonce.ids}${nonce.next()}\n` };
+        : { ...base, [SELECTOR_LOGIN_IDS_RESOURCE_NAME]: `${nonce.ids}${nonce.next(id)}\n` };
     if (echo)
       out.push({
         id: `${key}|echo`,
@@ -385,7 +386,7 @@ export function encodeGroups(
         key,
         codeunit: echoCodeunit,
         echo: true,
-        resources: resourcesOfEntry(),
+        resources: resourcesOfEntry(`${key}|echo`),
         test: `Codeunit${echoCodeunit}.`,
       });
     for (const cu of g.codeunits) {
@@ -397,7 +398,7 @@ export function encodeGroups(
           key,
           codeunit: one.codeunit,
           echo: false,
-          resources: resourcesOfEntry(),
+          resources: resourcesOfEntry(`${key}|${one.codeunit}|${Math.abs(cu)}`),
           test: one.test,
           call: cu,
           ...(one.excludeTests !== undefined ? { excludeTests: one.excludeTests } : {}),
@@ -411,7 +412,7 @@ export function encodeGroups(
         key,
         codeunit: cu,
         echo: false,
-        resources: resourcesOfEntry(),
+        resources: resourcesOfEntry(`${key}|${cu}`),
         test: `Codeunit${cu}.`,
         ...(leftOut !== undefined && leftOut.length > 0 ? { excludeTests: leftOut } : {}),
       });

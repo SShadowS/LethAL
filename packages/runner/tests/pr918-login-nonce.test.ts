@@ -13,6 +13,7 @@ import {
   type FakeRow,
   type LanesRig,
   OPTS,
+  TIMEOUT_1S,
   allPass,
   cleanRigs,
   lanesRig,
@@ -52,7 +53,16 @@ interface Seen {
  * line the way al-runner does under replay: an entry REPLAYS when an earlier entry of the same daemon had the same login
  * key (its test, its `login-ids.txt` text, its start file), else it keeps a recording. Cumulative per daemon.
  */
-async function rig(o: { replay: boolean; preflight?: boolean; pairBatch?: boolean }) {
+async function rig(o: {
+  replay: boolean;
+  preflight?: boolean;
+  pairBatch?: boolean;
+  /** PR-921: the echo-drop record lifted (PR-679/680's seam), so no-echo requests are sent; the fake answers each hash. */
+  echoDrop?: boolean;
+  /** PR-921: bends the rows (a cut answer, to force the echo fallback). */
+  rowsOver?: (m: string, cu: number) => FakeRow[] | undefined;
+}) {
+  const rowsOf = (m: string, cu: number): FakeRow[] => o.rowsOver?.(m, cu) ?? rows(m, cu);
   const seen: Seen[] = [];
   const state = new Map<number, { keys: Set<string>; replayed: number; kept: number }>();
   const replayedByRequest: number[] = [];
@@ -60,12 +70,14 @@ async function rig(o: { replay: boolean; preflight?: boolean; pairBatch?: boolea
   const r = await lanesRig({
     lanes: 0,
     mutants: ["M0001", "M0002"],
-    rows,
+    rows: rowsOf,
     ...(o.replay ? { loginReplay: true } : {}),
     ...(o.preflight === true ? { loginPreflight: true } : {}),
     ...(o.pairBatch === true ? { pairBatch: true } : {}),
+    ...(o.echoDrop === true ? { echoDropRecord: true } : {}),
     serve: {
-      rows,
+      rows: rowsOf,
+      ...(o.echoDrop === true ? { hash: (_entry: string, correct: string) => correct } : {}),
       stderr: (n, req, daemon) => {
         if (req.ids.includes("NONE|census")) return [];
         const body = JSON.parse((holder.r as LanesRig).serve.bodies[n] ?? "{}") as {
@@ -344,5 +356,105 @@ describe("PR-918 round 3: the plain set for body requests, and off", () => {
         expect(Object.keys(e.resources)).toEqual(["active-mutant.txt"]);
     void allPass;
     void CU;
+  });
+});
+
+/**
+ * PR-921: form G under PR-680's echo drop. The drop re-encodes the request without echoes and requires the entries to equal
+ * the echoed encoding's own; a nonce drawn per ENCODING made that impossible (B-2's smoke: al-runner-v3-echo-drop-mismatch at
+ * the first kill pair). Now each entry's nonce is drawn once per REQUEST. Why VERIFY and the v3 gate missed it: no test or
+ * leg sent a confirm, pair or repro with replay on AND the echo-drop record lifted; these are that cover.
+ * Red: in `encodeGroups`' caller, give `loginEncode` a fresh map per encoding (the old draw), and all four go red.
+ */
+describe("PR-921: confirm, pair and repro on a replay daemon with the echoes dropped", () => {
+  const echoIdsOf = (s: Seen) => s.ids.filter((i) => i.endsWith("|echo"));
+
+  test("the kill pair: sent without echoes (no mismatch), every entry its own nonce", async () => {
+    const { r, seen } = await rig({ replay: true, echoDrop: true });
+    await baseline(r);
+    await prefetch(r, ["M0001"]);
+    await r.b.activate("M0001");
+    const before = seen.length;
+    await r.b.sendKillPair("M0001", A);
+    const pair = seen.slice(before);
+    expect(pair).toHaveLength(1);
+    expect(pair[0]?.ids.some((i) => i.startsWith("NONE|"))).toBe(true);
+    expect(echoIdsOf(pair[0] as Seen)).toEqual([]);
+    expectPerEntryNonces(pair[0] as Seen, "\n");
+  });
+
+  test("the confirm: sent without echoes, every entry its own nonce", async () => {
+    const { r, seen } = await rig({ replay: true, echoDrop: true });
+    await baseline(r);
+    await prefetch(r, ["M0001"]);
+    await r.b.activate("M0001");
+    await r.b.run(A, OPTS);
+    const before = seen.length;
+    await r.b.activate(null);
+    await r.b.run(A, OPTS);
+    const confirm = seen.slice(before);
+    expect(confirm.length).toBeGreaterThan(0);
+    for (const s of confirm) {
+      expect(echoIdsOf(s)).toEqual([]);
+      expectPerEntryNonces(s, "\n");
+    }
+  });
+
+  test("the reproduction: sent without echoes, every entry its own nonce", async () => {
+    const { r, seen } = await rig({ replay: true, echoDrop: true });
+    await baseline(r);
+    await prefetch(r, ["M0001"]);
+    await r.b.activate("M0001");
+    await r.b.run(A, OPTS);
+    await r.b.activate(null);
+    await r.b.run(A, OPTS);
+    const before = seen.length;
+    await r.b.activate("M0001");
+    await r.b.run(A, OPTS);
+    const repro = seen.slice(before);
+    expect(repro.length).toBeGreaterThan(0);
+    for (const s of repro) {
+      expect(echoIdsOf(s)).toEqual([]);
+      expectPerEntryNonces(s, "\n");
+    }
+  });
+
+  // Red (per request, not per run): keep ONE map for the whole lane, so the re-send reuses the thrown-away request's nonces.
+  test("a re-send after the echo fallback carries nonces the thrown-away request did not", async () => {
+    const arm = { cut: false };
+    const { r, seen } = await rig({
+      replay: true,
+      echoDrop: true,
+      rowsOver: (m, cu) => {
+        if (!arm.cut || m !== "NONE" || cu === CENSUS_CU) return undefined;
+        arm.cut = false; // one cut answer: the pair takes the fallback and is re-sent with its echoes
+        return [
+          { method: "A", status: "error", notRun: true, message: TIMEOUT_1S },
+          { method: "B", status: "pass" },
+        ];
+      },
+    });
+    await baseline(r);
+    await prefetch(r, ["M0001"]);
+    await r.b.activate("M0001");
+    const ev: { kind: string; purpose?: string; discarded?: string; resend?: string }[] = [];
+    r.b.setRequestTimedSink((e) => ev.push(e));
+    const before = seen.length;
+    arm.cut = true;
+    await r.b.sendKillPair("M0001", A);
+    // the thrown-away pair, the new daemon's warm-up after the timeout (a plain-set request by design), the re-send
+    expect(ev.map((e) => [e.kind, e.purpose, e.discarded ?? e.resend])).toEqual([
+      ["live", "kill-pair", "echo-fallback"],
+      ["warmup", undefined, undefined],
+      ["live", "kill-pair", "echo-fallback"],
+    ]);
+    const pairs = seen.slice(before).filter((s) => s.ids.some((i) => i.startsWith("M0001|")));
+    expect(pairs).toHaveLength(2);
+    expect(echoIdsOf(pairs[0] as Seen)).toEqual([]);
+    expect(echoIdsOf(pairs[1] as Seen).length).toBeGreaterThan(0);
+    for (const s of pairs) expectPerEntryNonces(s, "\n");
+    // the re-send draws new nonces: none is shared with the thrown-away request
+    const all = pairs.flatMap((s) => s.entries.map(nonceOf));
+    expect(new Set(all).size).toBe(all.length);
   });
 });
