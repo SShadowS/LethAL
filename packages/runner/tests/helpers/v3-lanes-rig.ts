@@ -158,6 +158,8 @@ export interface ServeCtl {
     lines: readonly Record<string, unknown>[],
     body: Readonly<Record<string, unknown>>,
   ) => readonly Record<string, unknown>[];
+  /** PR-918: the stderr lines a request prints (al-runner's `login start:` line), before its answer. */
+  stderr?: (n: number, req: Req, daemon: number) => readonly string[];
   /** PR-907: awaited after the request is logged and before any of its rows is made (hold it, or fire a stop signal). */
   hold?: (n: number, req: Req) => Promise<void> | void;
   /**
@@ -334,6 +336,7 @@ export function fakeServe(ctl: ServeCtl) {
           const cached = [...selected].every((c) => compiled.has(c));
           if (!cached) compiled = selected;
           lines.push({ type: "summary", cached, exitCode: 0, ...sums });
+          for (const l of ctl.stderr?.(n, req, daemon) ?? []) err.push(l); // PR-918: before the answer, as al-runner's are
           if (ctl.eofAt?.(n, req) === true) {
             if (ctl.eofBeforeSummary === true)
               for (const l of lines.slice(0, -1)) out.push(JSON.stringify(l));
@@ -462,6 +465,12 @@ export async function lanesRig(
     loginReplay?: boolean;
     /** PR-402: the `login-replay` build fact (the seam; default: present when `loginReplay` is true). */
     loginReplayFact?: boolean;
+    /** PR-918 (R1223): the `confirmFreshKey` seam (absent: the shipped constant, true). */
+    confirmFreshKey?: boolean;
+    /** PR-918: run the census and the guard check (default false in the rig: the seam skips them). */
+    loginPreflight?: boolean;
+    /** PR-918: the target's app.json names no `application` and no dependency (no System Application). */
+    noApplication?: boolean;
     /** PR-679: add a second test codeunit (`CU2`, one test `C`) to the suite. */
     secondCu?: boolean;
     /** PR-679: `alRunnerV3.echoDrop`. */
@@ -499,7 +508,13 @@ export async function lanesRig(
   for (const d of [batch, testDir, deps]) await mkdir(d, { recursive: true });
   await writeFile(
     join(batch, "app.json"),
-    JSON.stringify({ id: TARGET_ID, name: "T", version: "1.0.0.0", runtime: "17.0" }),
+    JSON.stringify({
+      id: TARGET_ID,
+      name: "T",
+      version: "1.0.0.0",
+      runtime: "17.0",
+      ...(o.noApplication === true ? {} : { application: "28.0.0.0" }),
+    }),
   );
   await writeFile(
     join(batch, "mutant-manifest.json"),
@@ -599,6 +614,9 @@ export async function lanesRig(
     b.seams.stopGroupsFact = o.stopGroupsFact ?? true;
   if (o.loginReplayFact !== undefined || o.loginReplay === true)
     b.seams.loginReplayFact = o.loginReplayFact ?? true;
+  if (o.confirmFreshKey !== undefined) b.seams.confirmFreshKey = o.confirmFreshKey;
+  // PR-918: no census and no guard check unless a test asks for them (`loginPreflight: true`).
+  b.seams.skipLoginPreflight = o.loginPreflight !== true;
   // R778: these tests measure today's per-kill pair; the batch has its own tests.
   (b as unknown as { pairBatch: boolean }).pairBatch = o.pairBatch === true;
   if (o.afterLaneCopy !== undefined) b.seams.afterLaneCopy = o.afterLaneCopy;

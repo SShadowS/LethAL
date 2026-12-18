@@ -328,6 +328,8 @@ function shell(
   }
   const b = Object.create(AlRunnerV3Backend.prototype) as Record<string, unknown>;
   b.entries = true;
+  // PR-918: the walk reads `cfg.loginReplay` (R1223 form G); the shell runs with the switch off, as today.
+  b.cfg = {};
   b.carryWalkWhyOff = o.whyOff;
   b.carryWalkStats = { walks: 0, ms: 0 };
   b.coverageIndex = {
@@ -704,7 +706,17 @@ describe("PR-340 test 8: AL_STRICT_SEQUENTIAL on every mutant-run daemon", () =>
     const mutantCalls = calls.filter((c) => c.includes("lane.takeCause(modeKey(mode))"));
     expect(mutantCalls).toHaveLength(2);
     for (const c of mutantCalls) expect(c.trim().endsWith("true")).toBe(true);
-    const others = calls.filter((c) => !c.includes("lane.takeCause(modeKey(mode))"));
+    // PR-918 step 5: the login guard check's daemon runs mutants with replay on, so it is a mutant-run daemon too;
+    // exactly one such call, with no cause.
+    const guardCalls = calls.filter(
+      (c) => c.replace(/\s+/g, " ").trim() === "lane, mode, s, undefined, true",
+    );
+    expect(guardCalls).toHaveLength(1);
+    const others = calls.filter(
+      (c) =>
+        !c.includes("lane.takeCause(modeKey(mode))") &&
+        c.replace(/\s+/g, " ").trim() !== "lane, mode, s, undefined, true",
+    );
     expect(others.length).toBeGreaterThanOrEqual(2);
     for (const c of others) expect(c.trim().endsWith("true")).toBe(false);
   });

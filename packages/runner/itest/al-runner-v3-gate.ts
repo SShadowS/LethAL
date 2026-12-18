@@ -17,12 +17,14 @@ import { AlRunnerCoverageFrameError } from "../src/al-runner-coverage";
 import type { AlRunnerV3Config, V3EntriesStats } from "../src/al-runner-v3-backend";
 import {
   ENTRY_CARRY_PREFIX,
+  LOGIN_REPLAY_FACT_ID,
   STOP_EARLIER_KILLER_FACT,
   STOP_GROUPS_FACT,
   TAIL_CUT_FACT,
   TAIL_CUT_WEAK,
   V3_ENTRY_FACTS,
 } from "../src/al-runner-v3-contract";
+import { LOGIN_REPLAY_ABSENT_PREFIX } from "../src/al-runner-v3-login-replay-fact";
 import { applyTPin, pinnedFactMatches } from "../src/al-runner-v3-pins";
 import type { V3BuildPin, XbPin } from "../src/al-runner-v3-pins";
 import { AlRunnerV3CoverageJoinError } from "../src/al-runner-v3-sleep";
@@ -676,9 +678,10 @@ export const V3_DEFECT_FACTS = [
  * `al-runner-v3-tail-cut-fact-weak`). R1389: 55, the fact `serve-keep-clean` (`KEEP_CLEAN_FACT`, gate-only; its `unclean`
  * is a gate-fail, so it must never join `V3_WARN_FACTS`). R1427, R1431: 58, three `V3_COVERAGE_FACTS`
  * (gate-only; a `diverged` is a gate-fail: a build that loses a trigger's coverage line can hide a kill). R1434: 59, the
- * fourth of them, `coverage-empty-test-entry`.
+ * fourth of them, `coverage-empty-test-entry`. PR-918: 60, the fact `login-replay` (`LOGIN_REPLAY_FACT_ID`, gate-only, outside
+ * `V3_CAPABILITY_FACTS`; a `diverged` only prints `al-runner-v3-login-replay-absent` or `-differs`, `unmeasurable` is an infra-fail).
  */
-export const V3_LEG_C_FACTS = 59;
+export const V3_LEG_C_FACTS = 60;
 
 /** F4 (R639): leg C's per-fact log line, with `measured` whole. */
 export const legCFactLine = (f: {
@@ -801,6 +804,12 @@ export function classifyLegC(
       // PR-342: a build without #8564 (or with a stop PR-256 cannot read) keeps `alRunnerV3.stopGroups` refused,
       // through its record; the flag is off by default, so it costs the build nothing.
       lines.push(`al-runner-v3-stop-groups-off: ${f.fact}: diverged${m}`);
+    } else if (f.fact === LOGIN_REPLAY_FACT_ID && f.verdict === "diverged") {
+      // PR-918: never fails the gate; `loginReplayFor` reads the record, and the flag stays refused unless it reads `matches`.
+      const code = (f.measured ?? "").startsWith(LOGIN_REPLAY_ABSENT_PREFIX)
+        ? "al-runner-v3-login-replay-absent"
+        : "al-runner-v3-login-replay-differs";
+      lines.push(`${code}: ${f.fact}${m}`);
     } else if (f.fact === STOP_EARLIER_KILLER_FACT && f.verdict === "diverged") {
       // PR-452 (PR-256 amendments 6-7): gate-only; a series move of form (a) then cannot count on this build.
       lines.push(`al-runner-v3-stop-groups-earlier-killer-moved: ${f.fact}: diverged${m}`);

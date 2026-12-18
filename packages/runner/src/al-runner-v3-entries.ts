@@ -6,7 +6,13 @@
  * attributes rows only through the table of entries LethAL sent, never through the answer's own
  * grouping. The request shape and every edge used here are measured (`/coord/handoff/R-635/measure.md`).
  */
-import { SELECTOR_RESOURCE_NAME } from "@lethal/schemata";
+import {
+  SELECTOR_CENSUS_MARKER,
+  SELECTOR_LOGIN_IDS_RESOURCE_NAME,
+  SELECTOR_RESOURCE_NAME,
+  SELECTOR_RESOURCE_NONE,
+  SELECTOR_START_RESOURCE_NAME,
+} from "@lethal/schemata";
 import { isTimeoutLine, ranAfterRefusedRow, withRanAfterHeads } from "./al-runner-rows";
 import type { V3Row } from "./al-runner-v3-backend";
 
@@ -14,7 +20,15 @@ import type { V3Row } from "./al-runner-v3-backend";
 export const SELECTOR_ECHO_FILENAME = "LethALSelectorEcho.Codeunit.al";
 
 /** §2: errors `LETHAL-ECHO:<the override text>:<what the selector's cached read says>`. */
-export function emitSelectorEcho(objectId: number): string {
+export function emitSelectorEcho(objectId: number, loginReplay = false): string {
+  // PR-918: with the login-replay selector the override text sits in the start file for a login-set id, so the
+  // echo reads both files and vouches for the id from whichever holds it (the body file wins when it holds one).
+  const read = loginReplay
+    ? `        t := NavApp.GetResourceAsText('${SELECTOR_RESOURCE_NAME}', TextEncoding::UTF8);
+        s := NavApp.GetResourceAsText('${SELECTOR_START_RESOURCE_NAME}', TextEncoding::UTF8);
+        if t = '${SELECTOR_RESOURCE_NONE}' then
+            t := s;`
+    : `        t := NavApp.GetResourceAsText('${SELECTOR_RESOURCE_NAME}', TextEncoding::UTF8);`;
   return `codeunit ${objectId} "LethAL Selector Echo"
 {
     Subtype = Test;
@@ -23,10 +37,10 @@ export function emitSelectorEcho(objectId: number): string {
     procedure Echo()
     var
         Selector: Codeunit "Mutation Selector";
-        t: Text;
+        t: Text;${loginReplay ? "\n        s: Text;" : ""}
         r: Text;
     begin
-        t := NavApp.GetResourceAsText('${SELECTOR_RESOURCE_NAME}', TextEncoding::UTF8);
+${read}
         if Selector.Active(t) then
             r := 'true'
         else
@@ -35,6 +49,55 @@ export function emitSelectorEcho(objectId: number): string {
     end;
 }
 `;
+}
+
+/** PR-918: the census test codeunit's file (login-replay only), in `active/` at the manifest's `selectorIds.tableId`. */
+export const CENSUS_TEST_FILENAME = "LethALLoginCensus.Codeunit.al";
+
+/**
+ * PR-918: reports the ids the login asked while `login-ids.txt` read CENSUS, the way the echo reports: an error text,
+ * `LETHAL-CENSUS:<id,id,...>:<read|noread>:END`. `CensusIds()` and `LoginRead()` exist on the login-replay selector only.
+ * `read` says the login-path subscriber really ran in this session: if it did not, the nonce changes nothing and the
+ * premise of form G does not hold for this project.
+ */
+export function emitCensusTest(objectId: number): string {
+  return `codeunit ${objectId} "LethAL Login Census"
+{
+    Subtype = Test;
+
+    [Test]
+    procedure Census()
+    var
+        Selector: Codeunit "Mutation Selector";
+        Read: Text;
+    begin
+        if Selector.LoginRead() then
+            Read := 'read'
+        else
+            Read := 'noread';
+        Error('LETHAL-CENSUS:%1:%2:END', Selector.CensusIds(), Read);
+    end;
+}
+`;
+}
+
+/**
+ * PR-918: the ids a census row's message reports, or a reason it cannot be read (never an empty default). A census whose
+ * login-path subscriber did not run (`noread`) is not readable: the project's login never raised the event, so the nonce
+ * would change nothing.
+ */
+export function parseCensusMessage(
+  message: string | undefined,
+): { readonly ids: readonly string[] } | { readonly why: string } {
+  const m = /LETHAL-CENSUS:([^:]*):(read|noread):END/.exec(message ?? "");
+  if (m === null)
+    return { why: `no LETHAL-CENSUS text in ${JSON.stringify((message ?? "").slice(0, 120))}` };
+  if (m[2] !== "read")
+    return {
+      why: "the login-path read did not run: the login never raised OnRegisterManualSetup in the census session, so a nonce in login-ids.txt would change nothing for this project",
+    };
+  const ids = (m[1] ?? "").split(",").filter((x) => x !== "");
+  return { ids: [...new Set(ids)].sort() };
 }
 
 /** The only echo message that vouches for override `m` (exact match, §6). */
@@ -277,11 +340,44 @@ export function encodeGroups(
   excluded?: (codeunit: number, group: EntryGroup) => readonly string[] | undefined,
   /** PR-679: false sends no echo entry; every group is then judged by `resourcesHash` (`groupHashVerdict`). */
   echo = true,
+  /**
+   * PR-918: the login-replay run's state. A login-set id travels in `start-mutant.txt` (the body file holds NONE), every
+   * other id in the body file (the start file holds NONE). `census`: `login-ids.txt` reads CENSUS, where `Active()` is false
+   * for every id, so no scoring entry may be encoded. Absent: today's entries.
+   */
+  loginReplay?: {
+    readonly set: ReadonlySet<string>;
+    readonly census: boolean;
+    /**
+     * R1223, form G: a confirm, kill-pair or reproduction request. EVERY entry of it (an echo too) gets its own
+     * `login-ids.txt` = `ids` + `next()` (a fresh nonce line), so no entry's login key can match another entry's recording.
+     */
+    readonly nonce?: { readonly ids: string; readonly next: () => string };
+  },
 ): SentEntry[] {
+  if (loginReplay?.census === true) {
+    throw new AlRunnerV3EntriesEncodeError(
+      "login-ids.txt reads CENSUS, where Active() is false for every id: no scoring entry may be encoded (PR-918)",
+    );
+  }
   const out: SentEntry[] = [];
   for (const g of groups) {
-    const resources = { [SELECTOR_RESOURCE_NAME]: g.mutantId };
+    const inSet = loginReplay?.set.has(g.mutantId) === true;
+    const resources: Record<string, string> =
+      loginReplay === undefined
+        ? { [SELECTOR_RESOURCE_NAME]: g.mutantId }
+        : {
+            [SELECTOR_RESOURCE_NAME]: inSet ? SELECTOR_RESOURCE_NONE : g.mutantId,
+            [SELECTOR_START_RESOURCE_NAME]: inSet ? g.mutantId : SELECTOR_RESOURCE_NONE,
+          };
     const key = g.key ?? g.mutantId;
+    const nonce = loginReplay?.nonce;
+    const base = resources;
+    // one copy per entry: each carries its own nonce line (the entries of a pair never share a login key)
+    const resourcesOfEntry = (): Record<string, string> =>
+      nonce === undefined
+        ? base
+        : { ...base, [SELECTOR_LOGIN_IDS_RESOURCE_NAME]: `${nonce.ids}${nonce.next()}\n` };
     if (echo)
       out.push({
         id: `${key}|echo`,
@@ -289,7 +385,7 @@ export function encodeGroups(
         key,
         codeunit: echoCodeunit,
         echo: true,
-        resources,
+        resources: resourcesOfEntry(),
         test: `Codeunit${echoCodeunit}.`,
       });
     for (const cu of g.codeunits) {
@@ -301,7 +397,7 @@ export function encodeGroups(
           key,
           codeunit: one.codeunit,
           echo: false,
-          resources,
+          resources: resourcesOfEntry(),
           test: one.test,
           call: cu,
           ...(one.excludeTests !== undefined ? { excludeTests: one.excludeTests } : {}),
@@ -315,13 +411,13 @@ export function encodeGroups(
         key,
         codeunit: cu,
         echo: false,
-        resources,
+        resources: resourcesOfEntry(),
         test: `Codeunit${cu}.`,
         ...(leftOut !== undefined && leftOut.length > 0 ? { excludeTests: leftOut } : {}),
       });
     }
   }
-  assertEntriesWellFormed(out, `Codeunit${echoCodeunit}.`, echo);
+  assertEntriesWellFormed(out, `Codeunit${echoCodeunit}.`, echo, loginReplay !== undefined);
   return out;
 }
 
@@ -416,6 +512,8 @@ export function assertEntriesWellFormed(
   entries: readonly object[],
   echoTest: string,
   echo = true,
+  /** PR-918: the login-replay selector; a login-set id's override text sits in `start-mutant.txt`. */
+  loginReplay = false,
 ): void {
   const ids = new Set<string>();
   const closed = new Set<string>();
@@ -434,7 +532,26 @@ export function assertEntriesWellFormed(
     ids.add(id);
     const bar = id.indexOf("|");
     const prefix = bar < 0 ? id : id.slice(0, bar);
-    const override = (e.resources as Record<string, unknown> | undefined)?.[SELECTOR_RESOURCE_NAME];
+    const resources = e.resources as Record<string, unknown> | undefined;
+    let override = resources?.[SELECTOR_RESOURCE_NAME];
+    if (loginReplay) {
+      // PR-918: CENSUS never reaches a scoring entry, even as an entry's own override of login-ids.txt.
+      if (resources?.[SELECTOR_LOGIN_IDS_RESOURCE_NAME] === SELECTOR_CENSUS_MARKER) {
+        throw new AlRunnerV3EntriesEncodeError(
+          `entry ${id} carries ${SELECTOR_LOGIN_IDS_RESOURCE_NAME} = ${SELECTOR_CENSUS_MARKER}: a scoring entry never reads the census (PR-918)`,
+        );
+      }
+      // One id lives in exactly one file: the other holds NONE.
+      const start = resources?.[SELECTOR_START_RESOURCE_NAME];
+      if (typeof start === "string" && start !== SELECTOR_RESOURCE_NONE) {
+        if (override !== SELECTOR_RESOURCE_NONE) {
+          throw new AlRunnerV3EntriesEncodeError(
+            `entry ${id} names ${JSON.stringify(start)} in ${SELECTOR_START_RESOURCE_NAME} and ${JSON.stringify(override)} in ${SELECTOR_RESOURCE_NAME}`,
+          );
+        }
+        override = start;
+      }
+    }
     // R778 (A1): the id prefix is the group's KEY: the override itself, or the override, `#` and a
     // suffix; every entry of a key has the one override.
     if (

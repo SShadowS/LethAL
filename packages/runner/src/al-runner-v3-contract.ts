@@ -49,6 +49,7 @@ import {
   judgeCoverageProbe,
 } from "./al-runner-v3-coverage-facts";
 import { KEEP_MAIN_APP, keepCleanFact, keepKey } from "./al-runner-v3-keep-clean";
+import { judgeLoginReplay, runLoginReplayProbe } from "./al-runner-v3-login-replay-fact";
 import { baseAppJson, probeV3PredefinedSymbols } from "./al-runner-v3-probe";
 import { v3ChildEnv, v3MutantDaemonEnv } from "./al-runner-v3-seed";
 import { decodeV3Coverage } from "./al-runner-v3-sleep";
@@ -1557,6 +1558,8 @@ export interface V3ProbeEnv {
    * run, and the fact cannot refuse a session on other hardware.
    */
   readonly gateOnlyTrusted?: string;
+  /** PR-918 test hook: how long `login-replay` waits for a request's own stderr lines (default 30 s). */
+  readonly loginReplayWaitMs?: number;
   /** PR-114a test hook: the deadline of one capability-fact request (default `SERVE_DEADLINE_MS`). */
   readonly serveDeadlineMs?: number;
   /**
@@ -3928,6 +3931,31 @@ export async function runEntryProbe(
   return { runs, summaries };
 }
 
+/**
+ * PR-918 (PR-443 r2): the leg-C fact `login-replay` that `alRunnerV3.loginReplay` needs (PR-402). GATE-ONLY like
+ * `stop-groups`, outside `V3_CAPABILITY_FACTS`: `loginReplayFor` reads the build's record (`batchFacts`). A `diverged`
+ * (`measured` starting `absent:` for a build without the switch) never fails the gate; `unmeasurable` is an infra-fail.
+ * Pins: al-runner c45721d7d, where a login that writes IsolatedStorage IS imaged and replayed (upstream #10124, 86112a1082).
+ * The name equals `LOGIN_REPLAY_FACT` in al-runner-v3-pins.ts (which imports this module, so it cannot be imported here).
+ */
+export const LOGIN_REPLAY_FACT_ID = "login-replay";
+
+/** PR-918: the `login-replay` fact on its own twelve daemons (OFF, ON, ON+CHECK x two modes x two apps). */
+export async function loginReplayFact(
+  env: V3ProbeEnv,
+  root: string,
+  waitMs?: number,
+): Promise<V3Fact> {
+  const expected =
+    "OFF, ON and ON+CHECK daemons (test data off), both isolation modes, three invented apps: rows exactly the pinned ones (login reads the body file: entry 2 never replays; codeunit and start file in the key; a test body's IsolatedStorage write never reaches a later login; M2's IsolatedStorage login is imaged and replayed, al-runner #10124 / 86112a1082), ON replayed/kept and CHECK sessions/compared/across/replay-vs-run equal to the pins, every differ 0, OFF prints no login line";
+  try {
+    const j = judgeLoginReplay(await runLoginReplayProbe(env, root, waitMs));
+    return fact(LOGIN_REPLAY_FACT_ID, "capability", j.verdict, expected, j.measured);
+  } catch (err) {
+    return fact(LOGIN_REPLAY_FACT_ID, "capability", "unmeasurable", expected, String(err));
+  }
+}
+
 /** The probe. Never throws for a v3 answer; a fact it could not read is `unmeasurable`. */
 export async function runV3ContractProbe(env: V3ProbeEnv): Promise<V3ContractResult> {
   const root = await mkdtemp(join(tmpdir(), "lethal-r586-contract-"));
@@ -4588,6 +4616,8 @@ export async function runV3ContractProbe(env: V3ProbeEnv): Promise<V3ContractRes
     if (env.gateOnlyTrusted === undefined) {
       const runs = await entryRuns(env, root);
       facts.push(...judgeEntryFacts(runs), await keepCleanFact(env, root, keepRows, runs));
+      // PR-918: login-replay, GATE-ONLY like stop-groups (12 daemons: PR-443 r2 plus the C, D, E, F cases).
+      facts.push(await loginReplayFact(env, root, env.loginReplayWaitMs));
     }
     // duplicate-key-insert-raises (#5603), r9 §6 (branch F): bc1 FAILS the test at its end.
     const keys = await call(["--codeunit", "50655"], { codeunit: 50655 });

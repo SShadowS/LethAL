@@ -7,9 +7,11 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
+  SELECTOR_LOGIN_IDS_RESOURCE_NAME,
   SELECTOR_RESOURCE_FOLDER,
   SELECTOR_RESOURCE_NAME,
   SELECTOR_RESOURCE_NONE,
+  SELECTOR_START_RESOURCE_NAME,
   emitResourceSelector,
 } from "@lethal/schemata";
 
@@ -60,6 +62,8 @@ export async function installResourceSelector(
   activeDir: string,
   selectorObjectId: number,
   artifactId: string,
+  /** PR-918: the login-replay selector and its two more files. Off: today's call, byte for byte. */
+  loginReplay = false,
 ): Promise<void> {
   const manifestPath = join(activeDir, "app.json");
   const raw = await readFile(manifestPath, "utf8");
@@ -82,9 +86,22 @@ export async function installResourceSelector(
     SELECTOR_RESOURCE_NONE,
     "utf8",
   );
+  if (loginReplay) {
+    // al-runner only replaces resource files that exist, so all three are written: NONE, NONE and an empty set.
+    // The empty set is one newline: alc refuses a zero-byte resource (AL0866, measured on alc 18.1), and the
+    // selector's parser skips blank lines.
+    const folder = join(activeDir, SELECTOR_RESOURCE_FOLDER);
+    await writeFile(join(folder, SELECTOR_START_RESOURCE_NAME), SELECTOR_RESOURCE_NONE, "utf8");
+    await writeFile(join(folder, SELECTOR_LOGIN_IDS_RESOURCE_NAME), "\n", "utf8");
+  }
   await writeFile(
     join(activeDir, "MutationSelector.Codeunit.al"),
-    emitResourceSelector({ objectId: selectorObjectId, artifactId, targetAppId: "" }),
+    emitResourceSelector({
+      objectId: selectorObjectId,
+      artifactId,
+      targetAppId: "",
+      ...(loginReplay ? { loginReplay: true } : {}),
+    }),
     "utf8",
   );
 }

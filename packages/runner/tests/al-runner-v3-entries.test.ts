@@ -1330,6 +1330,32 @@ describe("7: selector parity: v2's staged resource selector bytes, and the echo"
     ).toBe("gone");
   });
 
+  // PR-918. Red: stage() without the `loginReplay` argument.
+  test("PR-918: with loginReplay on, serve-entries stages the login-replay selector, its echo and the three files", async () => {
+    const r = await rig({
+      extra: { loginReplay: true },
+      appExtra: { application: "28.0.0.0" }, // the System Application dependency the selector needs
+    });
+    const active = join(r.l.scratch, "active");
+    expect(await readFile(join(active, "MutationSelector.Codeunit.al"), "utf8")).toBe(
+      emitResourceSelector({
+        objectId: SELECTOR_ID,
+        artifactId: ARTIFACT,
+        targetAppId: "",
+        loginReplay: true,
+      }),
+    );
+    expect(await readFile(join(active, SELECTOR_ECHO_FILENAME), "utf8")).toBe(
+      emitSelectorEcho(ECHO, true),
+    );
+    const res = (n: string) => readFile(join(active, "LethALResources", n), "utf8");
+    expect([await res("active-mutant.txt"), await res("start-mutant.txt")]).toEqual([
+      "NONE",
+      "NONE",
+    ]);
+    expect(await res("login-ids.txt")).toBe("\n");
+  });
+
   test("assertBound refuses a resource file that is not NONE between requests", async () => {
     const r = await readyRig({ mutants: [] });
     await writeFile(resourceFile(join(r.l.scratch, "active")), "M0001");

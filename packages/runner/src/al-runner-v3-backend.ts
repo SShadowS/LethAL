@@ -22,7 +22,7 @@
  * every other run goes to a warm `serve` daemon as entries with a per-entry resource override,
  * each mutant's group vouched for by an echo test (`al-runner-v3-entries.ts`).
  */
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import {
   closeSync,
   existsSync,
@@ -52,9 +52,12 @@ import {
   CONTROL_REGISTER_FILENAME,
   CONTROL_SELECTOR_FILENAME,
   CONTROL_UPGRADE_FILENAME,
+  SELECTOR_CENSUS_MARKER,
+  SELECTOR_LOGIN_IDS_RESOURCE_NAME,
   SELECTOR_RESOURCE_FOLDER,
   SELECTOR_RESOURCE_NAME,
   SELECTOR_RESOURCE_NONE,
+  SELECTOR_START_RESOURCE_NAME,
   emitResourceSelector,
   emitStaticSelector,
 } from "@lethal/schemata";
@@ -134,6 +137,7 @@ import {
 } from "./al-runner-v3-empty-test";
 import {
   AlRunnerV3EntriesRefusedError,
+  CENSUS_TEST_FILENAME,
   ENTRIES_CHUNK_CAP,
   ENTRIES_REQUEST_BUDGET_BYTES,
   ENTRIES_UNMEASURED_CAP,
@@ -142,23 +146,39 @@ import {
   SELECTOR_ECHO_FILENAME,
   type SentCut,
   type SentEntry,
+  assertEntriesWellFormed,
   batchRefusalReason,
   callOf,
   decodeEntriesAnswer,
   echoMismatch,
   effectiveExclusion,
+  emitCensusTest,
   emitSelectorEcho,
   encodeGroups,
   groupHashVerdict,
   groupsThatFit,
   isolatedSelection,
   missingKeptTests,
+  parseCensusMessage,
   readTimeoutStop,
   selectedOnlyDecision,
   serveRow,
   withoutThrough,
 } from "./al-runner-v3-entries";
 import { type V3EnvironmentChoice, V3EnvironmentUnknownError } from "./al-runner-v3-environment";
+import {
+  GUARD_BODY_IDS,
+  LOGIN_CENSUS_CODE,
+  LOGIN_CENSUS_FAILED_CODE,
+  LOGIN_DAEMON_CODE,
+  LOGIN_GUARD_CODE,
+  censusFailedText,
+  censusOkText,
+  daemonLifeText,
+  guardText,
+  loginIdsText,
+  loginStartsOf,
+} from "./al-runner-v3-login-run";
 import {
   AlRunnerV3UngatedBuildError,
   type GatedBuild,
@@ -200,6 +220,7 @@ import {
 } from "./al-runner-v3-probe-cache";
 import {
   AlRunnerV3SeedError,
+  V3_LOGIN_REPLAY_CAPS,
   checkRunSeed,
   v3ChildEnv,
   v3MutantDaemonEnv,
@@ -2453,12 +2474,74 @@ export class AlRunnerV3EchoDropError extends Error {
  * Extends `Error` directly. Never absorbed as a skipped pair or a quiet fallback to one-shot calls.
  */
 export class AlRunnerV3LoginReplayError extends Error {
-  readonly code = "al-runner-v3-login-replay-unsupported";
-  constructor(why: string) {
-    super(`al-runner-v3-login-replay-unsupported: ${why} (PR-402)`);
+  readonly code: string;
+  constructor(why: string, code = "al-runner-v3-login-replay-unsupported") {
+    super(`${code}: ${why} (PR-402)`);
     this.name = "AlRunnerV3LoginReplayError";
+    this.code = code;
   }
 }
+
+/**
+ * PR-918 (R1223, form G): every confirm, kill-pair and reproduction request on a replay daemon carries a login key that can
+ * never match: `login-ids.txt` is the run's login set plus one fresh nonce line, so its login does a real login and never
+ * replays a recording (`withLoginNonce`). True now that this is built; the refusal below is kept for a build without it.
+ */
+export const LOGIN_REPLAY_CONFIRM_FRESH_KEY = true;
+/** The code is kept from the first R1223 refusal (the tests and B-2's compare read it). */
+export const LOGIN_REPLAY_R1223_CODE = "al-runner-v3-login-replay-r1223";
+export const LOGIN_REPLAY_R1223_MESSAGE =
+  "confirm, kill-pair and reproduction requests are not yet given a login key that can never match (R1223)";
+
+/** PR-918: the census could not be read (no parse, a missing row, an id the manifest does not know). Extends `Error` directly. */
+class LoginCensusError extends Error {
+  constructor(why: string) {
+    super(why);
+    this.name = "LoginCensusError";
+  }
+}
+
+/**
+ * PR-918 (R1223): a confirm, kill-pair or reproduction request was asked for on a replay daemon before the census gave the
+ * run its login set. Sent without a nonce it could replay a recording, so it is refused (never sent plain). Extends `Error`
+ * directly.
+ */
+export class AlRunnerV3LoginNonceError extends Error {
+  constructor(why: string) {
+    super(`al-runner-v3-login-replay-nonce-before-census: ${why} (PR-918)`);
+    this.name = "AlRunnerV3LoginNonceError";
+  }
+}
+
+/** The System Application's app id: the `Guided Experience` codeunit the login-path subscriber names lives there. */
+const SYSTEM_APPLICATION_ID = "63ca2fa4-4f03-4f2b-a480-172fef340d3f";
+export const LOGIN_REPLAY_NO_SYSTEM_APP_CODE = "al-runner-v3-login-replay-no-system-application";
+
+/**
+ * PR-918 (MUST 4): the login-replay selector names `Codeunit "Guided Experience"`, so the target must depend on the System
+ * Application: directly, or through app.json's `application` (the Microsoft Application, which includes it). Else alc would
+ * fail with AL0185 at the first compile; this is the clear refusal at stage.
+ */
+export function assertSystemApplicationDependency(
+  appJson: Readonly<Record<string, unknown>>,
+): void {
+  const deps = Array.isArray(appJson.dependencies) ? appJson.dependencies : [];
+  const direct = deps.some(
+    (d) =>
+      typeof d === "object" &&
+      d !== null &&
+      String((d as Record<string, unknown>).id ?? "").toLowerCase() === SYSTEM_APPLICATION_ID,
+  );
+  const viaApplication = typeof appJson.application === "string" && appJson.application !== "";
+  if (!direct && !viaApplication)
+    throw new AlRunnerV3LoginReplayError(
+      `"alRunnerV3.loginReplay" is on, but the target's app.json depends on neither the System Application (${SYSTEM_APPLICATION_ID}) nor the Microsoft Application ("application"); the login-replay selector subscribes to Codeunit "Guided Experience" and would not compile (AL0185). Add the dependency, or turn the switch off`,
+      LOGIN_REPLAY_NO_SYSTEM_APP_CODE,
+    );
+}
+
+/** PR-918: how long the guard check waits for a request's own `login start:` line (it is printed before the answer's marker). */
+const LOGIN_GUARD_WAIT_MS = 10_000;
 
 const loginReplayUnsupported = (lethalCommit: string | undefined): string =>
   `al-runner-v3-login-replay-unsupported: "alRunnerV3.loginReplay" is on, but this build's gate record (lethalCommit ${lethalCommit || "none"}) does not read the capability fact ${LOGIN_REPLAY_FACT} \`matches\`; the run is refused rather than started with a replay nobody measured on this build. Turn the flag off, or gate a build that carries the replay (PR-402, R1182)`;
@@ -3084,6 +3167,8 @@ interface Daemon {
   keptRefusal?: { readonly text: string; readonly test: string } | undefined;
   /** R948: set on the baseline's own daemon: the stop (seconds) it was started with. Absent: a mutant-phase daemon. */
   baselineStop?: number;
+  /** PR-918: started with `ALRUNNER_LOGIN_REPLAY=1`; its close prints the one replay line (`daemonLifeText`). */
+  replay?: true;
   /** R952: entries requests sent to it through `send()` (warm-up included; not the coverage window's plain ones), for the recycle bound. */
   requests: number;
   /**
@@ -3324,6 +3409,9 @@ const OTHER_FILES_UNBOUND = (rel: string): boolean => {
   return (
     lower === "app.json" ||
     lower === `${SELECTOR_RESOURCE_FOLDER}/${SELECTOR_RESOURCE_NAME}`.toLowerCase() ||
+    // PR-918: the login-replay selector's two files; LethAL rewrites them per request. They exist only with the switch on.
+    lower === `${SELECTOR_RESOURCE_FOLDER}/${SELECTOR_START_RESOURCE_NAME}`.toLowerCase() ||
+    lower === `${SELECTOR_RESOURCE_FOLDER}/${SELECTOR_LOGIN_IDS_RESOURCE_NAME}`.toLowerCase() ||
     rel.split("/").some((p) => LINK_EXCUSED_DIRS.includes(p.toLowerCase()))
   );
 };
@@ -3358,6 +3446,23 @@ async function readEchoId(dir: string): Promise<number> {
   if (typeof id !== "number" || !Number.isInteger(id) || id <= 0) {
     throw new Error(
       `al-runner-v3: ${join(dir, "mutant-manifest.json")} has no selectorIds.controlId, the echo codeunit's id (R635 §2)`,
+    );
+  }
+  return id;
+}
+
+/**
+ * PR-918: the census codeunit's object id, the manifest's `selectorIds.tableId`: the id of the upgrade codeunit v3 never
+ * stages (`stage()` removes it), so it is free there. Missing = loud.
+ */
+async function readCensusId(dir: string): Promise<number> {
+  const m = JSON.parse(await readFile(join(dir, "mutant-manifest.json"), "utf8")) as {
+    selectorIds?: { tableId?: unknown };
+  };
+  const id = m.selectorIds?.tableId;
+  if (typeof id !== "number" || !Number.isInteger(id) || id <= 0) {
+    throw new Error(
+      `al-runner-v3: ${join(dir, "mutant-manifest.json")} has no selectorIds.tableId, the login census codeunit's id (PR-918)`,
     );
   }
   return id;
@@ -3580,6 +3685,11 @@ class Lane {
     return join(this.activeDir(), SELECTOR_RESOURCE_FOLDER, SELECTOR_RESOURCE_NAME);
   }
 
+  /** PR-918: the login-replay selector's other two resource files of this lane's tree. */
+  resourcePathOf(name: string): string {
+    return join(this.activeDir(), SELECTOR_RESOURCE_FOLDER, name);
+  }
+
   /**
    * R635 §3: `{ command, sourcePaths, testIsolation }`, the same two roots one-shot passes. R857,
    * R890, R896: `mode` is the request's (`modeOfCall`); a request holds the entries of one mode.
@@ -3606,6 +3716,14 @@ class Lane {
   private readonly deployTaken = new Set<string>();
   /** PR-100: this lane has started a mutant-phase daemon (a redeploy after that is `after-deploy`). */
   startedMutantDaemon = false;
+  /** PR-918 (R1223, form G): the nonce line `login-ids.txt` holds while a confirm, pair or repro request is in flight. */
+  loginNonce: string | undefined;
+  /** PR-918: a kill-pair request (`sendKillPairOn`, `batchKillPairs`) is being sent: its callers set this. */
+  pairInFlight = false;
+  /** PR-918: `activate(null)` in the mutant phase was the confirm of this mutant (the last one activated). */
+  confirmOf: string | undefined;
+  /** PR-918: the mutant now active is being reproduced (it was activated right after its confirm). */
+  reproOf: string | undefined;
 
   /** PR-100: the mode keys of this lane's MUTANT-phase daemons (a baseline daemon's close causes nothing). */
   daemonKeys(): string[] {
@@ -3675,12 +3793,15 @@ class Lane {
 
   /** Every daemon of the lane (each mode's): a failure on one costs the other its warm daemon only.
    *  R939: returns how many it closed (0 when the lane had none), so a close is counted per daemon. */
-  async closeDaemon(): Promise<number> {
+  async closeDaemon(onClosed?: (d: Daemon) => void): Promise<number> {
     // R653 C5: at most a lost saving; a pair is stored only after its request() returned.
     this.dropPair();
     const ds = [...this.daemons.values()];
     this.daemons.clear();
-    for (const d of ds) await d.server.close();
+    for (const d of ds) {
+      await d.server.close();
+      onClosed?.(d); // PR-918: after the close, so the daemon's last stderr is in
+    }
     return ds.length;
   }
 
@@ -4223,6 +4344,12 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     noEmbeddedHelper?: boolean;
     /** PR-402: forces the `login-replay` build fact (unit tests that do not run `status()`). */
     loginReplayFact?: boolean;
+    /** PR-918 (R1223): overrides `LOGIN_REPLAY_CONFIRM_FRESH_KEY` (tests only). */
+    confirmFreshKey?: boolean;
+    /** PR-918 (tests only): no census and no guard check, an empty login set; the PR-402 tests do not exercise them. */
+    skipLoginPreflight?: boolean;
+    /** PR-918 (tests only): the guard check's request deadline in ms, given the stop seconds and the request's test count. */
+    guardDeadlineMs?: (stopSeconds: number, tests: number) => number;
     /** PR-256 (tests only): bends an entries body after it is built and before the shape guard. */
     entriesBodyTamper?: (body: Record<string, unknown>) => void;
     /** PR-115: replaces `BASELINE_BATCH_SIZE` (leg DBM and the unit tests). */
@@ -4411,7 +4538,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     // R1426: the second signal and the signal watchers close a daemon under a running lane.
     if ((reason === "session-end" || reason === "stop-signal") && this.realStop())
       lane.markClosedForStop();
-    if ((await lane.closeDaemon()) === 0) return;
+    if ((await lane.closeDaemon((d) => this.noteDaemonLife(lane, d))) === 0) return;
     // PR-100: the next warm-up of each MUTANT-phase mode closed here is caused by this close; routine
     // closes cost no warm-up of their own, and a redeploy is noted on every lane (`noteDeploy`).
     if (!V3_ROUTINE_CLOSES.has(reason)) for (const k of keys) lane.lastClose.set(k, reason);
@@ -5029,6 +5156,14 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     this.loginReplayFact = loginReplayFor(gatedRecord);
     if (this.cfg.loginReplay === true && !this.loginReplayFact)
       return { ok: false, details: loginReplayUnsupported(gatedRecord?.lethalCommit) };
+    if (
+      this.cfg.loginReplay === true &&
+      !(this.seams.confirmFreshKey ?? LOGIN_REPLAY_CONFIRM_FRESH_KEY)
+    )
+      return {
+        ok: false,
+        details: `${LOGIN_REPLAY_R1223_CODE}: "alRunnerV3.loginReplay" is on, but ${LOGIN_REPLAY_R1223_MESSAGE}; turn the flag off (PR-918)`,
+      };
     if (this.cfg.loginReplay === true && !this.loginReplayNoticed) {
       this.loginReplayNoticed = true;
       console.warn(LOGIN_REPLAY_NOTICE);
@@ -6232,12 +6367,23 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     // PR-340 §1: a MUTANT-RUN serve daemon always carries AL_STRICT_SEQUENTIAL=1 (the walk needs it).
     if (!mutantRun) return { env: v3ChildEnv(extra) };
     // PR-402 (R1182): the replay is on only for a mutant-run daemon, and only with the build fact.
-    const replay = this.cfg.loginReplay === true;
-    if (replay && (this.seams.loginReplayFact ?? this.loginReplayFact) !== true)
+    // PR-918: a failed census turns replay off for the rest of the run (the artifact keeps its shape, the set is empty).
+    const replay = this.loginReplayLive();
+    if (
+      this.cfg.loginReplay === true &&
+      (this.seams.loginReplayFact ?? this.loginReplayFact) !== true
+    )
       throw new AlRunnerV3LoginReplayError(
         `"alRunnerV3.loginReplay" is on, but this session read no ${LOGIN_REPLAY_FACT} fact for its build`,
       );
-    return { env: v3MutantDaemonEnv(extra, replay) };
+    if (replay && !(this.seams.confirmFreshKey ?? LOGIN_REPLAY_CONFIRM_FRESH_KEY))
+      throw new AlRunnerV3LoginReplayError(
+        `"alRunnerV3.loginReplay" is on, but ${LOGIN_REPLAY_R1223_MESSAGE}`,
+        LOGIN_REPLAY_R1223_CODE,
+      );
+    // PR-918 step 4: the replay daemons carry the recording caps explicitly.
+    const pinned = v3MutantDaemonEnv(extra, replay);
+    return { env: replay ? { ...pinned, ...V3_LOGIN_REPLAY_CAPS } : pinned };
   }
 
   /** R807: the seed the build reported (already checked to be the pinned one); absent when none. */
@@ -6287,13 +6433,27 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     }
     const { artifactId } = await readManifestIds(toDir);
     if (this.entries) {
-      assertResourceSelectorRuntime(
-        JSON.parse(await readFile(join(toDir, "app.json"), "utf8")) as Record<string, unknown>,
-        "resource",
-      );
-      await installResourceSelector(toDir, this.cfg.selectorObjectId, artifactId);
+      const stagedJson = JSON.parse(await readFile(join(toDir, "app.json"), "utf8")) as Record<
+        string,
+        unknown
+      >;
+      assertResourceSelectorRuntime(stagedJson, "resource");
+      const replay = this.cfg.loginReplay === true;
+      if (replay) assertSystemApplicationDependency(stagedJson);
+      await installResourceSelector(toDir, this.cfg.selectorObjectId, artifactId, replay);
       const echoId = await readEchoId(toDir);
-      await writeFile(join(toDir, SELECTOR_ECHO_FILENAME), emitSelectorEcho(echoId), "utf8");
+      await writeFile(
+        join(toDir, SELECTOR_ECHO_FILENAME),
+        emitSelectorEcho(echoId, replay),
+        "utf8",
+      );
+      if (replay) {
+        await writeFile(
+          join(toDir, CENSUS_TEST_FILENAME),
+          emitCensusTest(await readCensusId(toDir)),
+          "utf8",
+        );
+      }
       return artifactId;
     }
     await writeFile(
@@ -6351,6 +6511,11 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     this.announceMemoryGuard(); // R948: the guard's first line, before any process starts
     await this.closeAllDaemons("deploy");
     this.resetLayoutState();
+    // PR-918: a new deploy stages a new login-ids.txt: the census of the last one no longer holds.
+    this.loginSet = undefined;
+    this.loginIdsExpected = undefined;
+    this.loginPreflight = undefined;
+    this.loginReplayOff = false;
     const active = this.lane.activeDir();
     const artifactId = await this.stage(instrumentedDir, active);
     if (this.entries) this.echoId = await readEchoId(active);
@@ -9157,6 +9322,15 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         lane.prefetch.prefetched.delete(mutantId);
         lane.rowsByCodeunit = pre;
       }
+      // PR-918 (R1223): the orchestrator's order is the evidence. `activate(null)` in the mutant phase confirms the mutant
+      // activated last; the next activation of that same mutant is its reproduction.
+      if (mutantId === null) {
+        lane.confirmOf = this.inBaseline ? undefined : lane.lastMutant;
+        lane.reproOf = undefined;
+      } else {
+        lane.reproOf = lane.confirmOf === mutantId ? mutantId : undefined;
+        lane.confirmOf = undefined;
+      }
       if (mutantId !== null) {
         lane.lastMutant = mutantId;
         const step = this.stepRecords.get(mutantId);
@@ -9249,6 +9423,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         objectId: this.cfg.selectorObjectId,
         artifactId: proof.artifactId,
         targetAppId: "",
+        ...(this.cfg.loginReplay === true ? { loginReplay: true } : {}),
       });
       if (selector !== want) {
         throw new AlRunnerV3UnprovenBatchError(
@@ -9260,6 +9435,34 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         throw new AlRunnerV3UnprovenBatchError(
           `${SELECTOR_RESOURCE_NAME} holds ${JSON.stringify(onDisk.slice(0, 40))}, not ${SELECTOR_RESOURCE_NONE}, outside the coverage window`,
         );
+      }
+      if (this.cfg.loginReplay === true) {
+        // PR-918: the start file holds an id only inside a window and only for a login-set id; login-ids.txt is the census's set, constant.
+        const start = await readFile(
+          lane.resourcePathOf(SELECTOR_START_RESOURCE_NAME),
+          "utf8",
+        ).catch(() => "<missing>");
+        if (
+          start !== SELECTOR_RESOURCE_NONE &&
+          !(this.inWindow && this.loginSet?.has(start) === true)
+        ) {
+          throw new AlRunnerV3UnprovenBatchError(
+            `${SELECTOR_START_RESOURCE_NAME} holds ${JSON.stringify(start.slice(0, 40))}, not ${SELECTOR_RESOURCE_NONE}, outside an entry for a login-set id`,
+          );
+        }
+        if (this.loginIdsExpected !== undefined) {
+          const ids = await readFile(
+            lane.resourcePathOf(SELECTOR_LOGIN_IDS_RESOURCE_NAME),
+            "utf8",
+          ).catch(() => "<missing>");
+          // A confirm, pair or repro request holds the plain set plus its own nonce line; nothing else is allowed.
+          const want = `${this.loginIdsExpected}${lane.loginNonce !== undefined ? `${lane.loginNonce}\n` : ""}`;
+          if (ids !== want) {
+            throw new AlRunnerV3UnprovenBatchError(
+              `${SELECTOR_LOGIN_IDS_RESOURCE_NAME} changed after the census (${JSON.stringify(ids.slice(0, 60))}); it is constant for the run (plus one nonce line on a confirm, pair or repro request), as it is in every recording's key`,
+            );
+          }
+        }
       }
     } else if (selector !== this.selectorText(proof.artifactId, id)) {
       throw new AlRunnerV3UnprovenBatchError(
@@ -10036,11 +10239,15 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       }, STOP_SIGNAL_POLL_MS);
       let answer: Awaited<ReturnType<AlRunnerServer["runEntries"]>>;
       try {
-        await writeFile(lane.resourcePath(), m, "utf8");
+        await this.putMutant(lane, m);
         // S1: the mark of a REAL walk, at its first send (never for a call that sends nothing).
         if (answers.length === 0) this.carryWalkSink?.();
         daemon.requests += 1;
-        answer = await daemon.server.runEntries(body, v3CallDeadlineMs(s, tests));
+        // R1223, form G: a carry walk is a scoring request, except when it re-runs a kill (a confirm or a reproduction).
+        const walk = () => daemon.server.runEntries(body, v3CallDeadlineMs(s, tests));
+        answer = this.confirmLikeNow(lane)
+          ? await this.withLoginNonce(lane, daemon, walk)
+          : await walk();
       } catch (err) {
         if (signalClosed) return failed("a stop signal ended the walk");
         // A timeout (or any request error) leaves the daemon unknown: it is replaced, never scored.
@@ -10060,6 +10267,12 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         if (prior !== undefined)
           await writeFile(lane.resourcePath(), prior, "utf8").catch(() => undefined);
         else await rm(lane.resourcePath(), { force: true }).catch(() => undefined);
+        if (this.cfg.loginReplay === true)
+          await writeFile(
+            lane.resourcePathOf(SELECTOR_START_RESOURCE_NAME),
+            SELECTOR_RESOURCE_NONE,
+            "utf8",
+          ).catch(() => undefined);
       }
       await this.refuseDaemonDependencySkip(lane, daemon);
       const rows: V3Row[] = [];
@@ -10289,6 +10502,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
           CONTROL_REGISTER_FILENAME,
           CONTROL_UPGRADE_FILENAME,
           SELECTOR_ECHO_FILENAME,
+          CENSUS_TEST_FILENAME,
         ].map(normalizeFileKey),
       );
       for (const f of entry.coverage) {
@@ -10445,14 +10659,13 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         // R652: the last await before the spawn; nothing below reads the disk before v3 does.
         beforeSpawn: async () => {
           await this.checkBound(lane);
-          if (mutantInFile !== undefined)
-            await writeFile(lane.resourcePath(), mutantInFile, "utf8");
+          if (mutantInFile !== undefined) await this.putMutant(lane, mutantInFile);
         },
         ...(onlyTest !== undefined ? { onlyTest } : {}),
         mutantActive: aloneTest === undefined && !this.isBaselineCall(lane),
       }).finally(async () => {
         if (mutantInFile !== undefined) {
-          await writeFile(lane.resourcePath(), SELECTOR_RESOURCE_NONE, "utf8");
+          await this.clearMutant(lane);
         }
         if (held) this.memoryRelease();
       });
@@ -10594,7 +10807,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         testDir: this.realTestDir ?? resolve(this.cfg.testDir),
         beforeSpawn: async () => {
           await this.checkBound(lane);
-          await writeFile(lane.resourcePath(), m, "utf8");
+          await this.putMutant(lane, m);
         },
       });
       if ("spawnError" in made) return `could not run v3 for the echo: ${made.spawnError}`;
@@ -10608,7 +10821,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       if ("why" in decoded) return decoded.why;
       return echoMismatch(decoded.rows, m);
     } finally {
-      await writeFile(lane.resourcePath(), SELECTOR_RESOURCE_NONE, "utf8");
+      await this.clearMutant(lane);
     }
   }
 
@@ -11178,6 +11391,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       warmupsSent: 0,
       sidecarShaAtStart,
       ...(cause !== undefined ? { cause } : {}),
+      ...(mutantRun && this.loginReplayLive() ? { replay: true as const } : {}),
     };
     if (cause !== undefined) lane.startedMutantDaemon = true;
     lane.setDaemon(mode, daemon);
@@ -11237,6 +11451,319 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   }
 
   private batchProbed = false;
+
+  // ---- PR-918 steps 2, 4, 5: the login-replay run (all of it only with `alRunnerV3.loginReplay` on) ----------------------
+
+  /** The run's login set, once the census parsed; `undefined` before it, with the switch off, and after a failed census. */
+  private loginSet: ReadonlySet<string> | undefined;
+  /** True only while `login-ids.txt` reads CENSUS: `encodeGroups` refuses every scoring entry then. */
+  private loginCensusActive = false;
+  /** A failed census turns replay off for the rest of the run: daemons started after it carry `=0`. */
+  private loginReplayOff = false;
+  /** What every lane's `login-ids.txt` must read from the census on (constant for the run); `undefined` before. */
+  private loginIdsExpected: string | undefined;
+  private loginPreflight: Promise<void> | undefined;
+
+  /** True while this run's mutant daemons start with replay on: the switch, and no failed census. */
+  private loginReplayLive(): boolean {
+    return this.cfg.loginReplay === true && !this.loginReplayOff;
+  }
+
+  /** The login state `encodeGroups` takes; `undefined` with the switch off (today's entries, byte for byte). */
+  private loginEncode(nonce = false): Parameters<typeof encodeGroups>[5] {
+    if (this.cfg.loginReplay !== true) return undefined;
+    const base = { set: this.loginSet ?? new Set<string>(), census: this.loginCensusActive };
+    if (!nonce) return base;
+    // R1223 (MUST 2): a confirm, pair or repro entry without a login set to key from is never sent plain.
+    const ids = this.loginIdsExpected;
+    if (ids === undefined)
+      throw new AlRunnerV3LoginNonceError(
+        "a confirm, kill-pair or reproduction request on a replay daemon was asked for before the census gave the run its login set",
+      );
+    return { ...base, nonce: { ids, next: () => this.freshLoginNonce() } };
+  }
+
+  /**
+   * Writes mutant `m` where the selector reads it: a login-set id in `start-mutant.txt` (the body file NONE), any other id
+   * in the body file. Off: the body file only, as before.
+   */
+  private async putMutant(lane: Lane, m: string): Promise<void> {
+    if (this.loginSet?.has(m) === true) {
+      await writeFile(lane.resourcePathOf(SELECTOR_START_RESOURCE_NAME), m, "utf8");
+      await writeFile(lane.resourcePath(), SELECTOR_RESOURCE_NONE, "utf8");
+      return;
+    }
+    // a body id: the start file is written NONE here, not left to the last `clearMutant`
+    if (this.cfg.loginReplay === true)
+      await writeFile(
+        lane.resourcePathOf(SELECTOR_START_RESOURCE_NAME),
+        SELECTOR_RESOURCE_NONE,
+        "utf8",
+      );
+    await writeFile(lane.resourcePath(), m, "utf8");
+  }
+
+  /** Puts both files back to NONE (the start file only with the switch on). */
+  private async clearMutant(lane: Lane): Promise<void> {
+    await writeFile(lane.resourcePath(), SELECTOR_RESOURCE_NONE, "utf8");
+    if (this.cfg.loginReplay === true)
+      await writeFile(
+        lane.resourcePathOf(SELECTOR_START_RESOURCE_NAME),
+        SELECTOR_RESOURCE_NONE,
+        "utf8",
+      );
+  }
+
+  /**
+   * R1223: true while the lane's activation is a kill's confirm (`activate(null)` in the mutant phase) or its reproduction
+   * (a mutant activated right after its confirm). The orchestrator's order is the evidence; no entry text is read.
+   */
+  private confirmLikeNow(lane: Lane): boolean {
+    if (this.cfg.loginReplay !== true || this.inBaseline) return false;
+    return (
+      lane.lastActivated === null ||
+      (lane.reproOf !== undefined && lane.reproOf === lane.lastActivated)
+    );
+  }
+
+  /** Runs `f` (a kill pair's request) with the lane marked as sending a pair. */
+  private async asPair<T>(lane: Lane, f: () => Promise<T>): Promise<T> {
+    lane.pairInFlight = true;
+    try {
+      return await f();
+    } finally {
+      lane.pairInFlight = false;
+    }
+  }
+
+  /** Every nonce line of this run: one is never used twice. */
+  private readonly loginNonces = new Set<string>();
+
+  /**
+   * A fresh nonce line: crypto random, from nothing any request sends, never reused in the run. It starts with `#`, which no
+   * mutant id does (ids are the manifest's), so the selector's set holds it as a key no id can equal: it is never an id.
+   */
+  private freshLoginNonce(): string {
+    const line = `#nonce:${randomBytes(16).toString("hex")}`;
+    if (this.loginNonces.has(line) || this.proof?.manifestIds.has(line) === true)
+      throw new Error(`al-runner-v3: login nonce ${line} was seen before or is an id (PR-918)`);
+    this.loginNonces.add(line);
+    return line;
+  }
+
+  /**
+   * R1223, form G, for the one request that has no entries: the carry walk (a batch body, one session). Runs `f` with the
+   * FILE `login-ids.txt` = the run's login set plus a nonce line, so the key of its login can never match a recording. The
+   * plain set is put back after, even on a throw. Every other request carries a nonce PER ENTRY (`encodeGroups`). A daemon
+   * that is not a replay daemon (the switch off, a failed census) gets nothing; a replay daemon before the census throws.
+   */
+  private async withLoginNonce<T>(
+    lane: Lane,
+    daemon: Daemon | undefined,
+    f: () => Promise<T>,
+  ): Promise<T> {
+    if (daemon?.replay !== true) return f();
+    const plain = this.loginIdsExpected;
+    if (plain === undefined)
+      throw new AlRunnerV3LoginNonceError(
+        "a confirm-like carry walk on a replay daemon was asked for before the census gave the run its login set",
+      );
+    const path = lane.resourcePathOf(SELECTOR_LOGIN_IDS_RESOURCE_NAME);
+    lane.loginNonce = this.freshLoginNonce();
+    try {
+      await writeFile(path, `${plain}${lane.loginNonce}\n`, "utf8");
+      return await f();
+    } finally {
+      lane.loginNonce = undefined;
+      await writeFile(path, plain, "utf8");
+    }
+  }
+
+  /** The one place the census and the guard check start from: once per run, after the baseline, before any mutant daemon. */
+  private async loginPreflightOnce(): Promise<void> {
+    if (this.cfg.loginReplay !== true) return;
+    if (this.seams.skipLoginPreflight === true) {
+      this.loginSet ??= new Set<string>();
+      this.loginIdsExpected ??= loginIdsText([]);
+      return;
+    }
+    this.loginPreflight ??= this.runLoginPreflight();
+    await this.loginPreflight;
+  }
+
+  private async setLoginIds(text: string): Promise<void> {
+    for (const l of this.laneList)
+      await writeFile(l.resourcePathOf(SELECTOR_LOGIN_IDS_RESOURCE_NAME), text, "utf8");
+  }
+
+  private async runLoginPreflight(): Promise<void> {
+    const lane = this.lane;
+    const s = this.serveStopSeconds();
+    if (s === undefined) throw new AlRunnerV3ServeStopUnsetError();
+    this.transportFrozen = true; // R761
+    const t0 = monoNow();
+    let ids: readonly string[];
+    this.loginCensusActive = true;
+    try {
+      ids = await this.runCensus(lane, s);
+    } catch (err) {
+      this.loginCensusActive = false;
+      if (!(err instanceof LoginCensusError || err instanceof AlRunnerServerRequestError))
+        throw err;
+      this.loginReplayOff = true;
+      this.loginSet = new Set<string>();
+      this.loginIdsExpected = loginIdsText([]);
+      await this.setLoginIds(this.loginIdsExpected);
+      this.notify(LOGIN_CENSUS_FAILED_CODE, censusFailedText(err.message, monoNow() - t0));
+      return;
+    }
+    this.loginCensusActive = false;
+    // login-ids.txt is written ONCE, to every lane, and is constant from here on (it is in every recording's key).
+    this.loginSet = new Set(ids);
+    this.loginIdsExpected = loginIdsText(ids);
+    await this.setLoginIds(this.loginIdsExpected);
+    this.notify(LOGIN_CENSUS_CODE, censusOkText(ids, monoNow() - t0));
+    await this.runGuardCheck(lane, s);
+  }
+
+  /** A fresh replay-OFF session (the lane's baseline daemon gives way) runs the census codeunit as one NONE entry. */
+  private async runCensus(lane: Lane, s: number): Promise<readonly string[]> {
+    const first = [...this.suitePerCodeunit.keys()].sort((a, b) => a - b)[0];
+    if (first === undefined)
+      throw new LoginCensusError("the suite has no test codeunit to take the mode from");
+    const mode = this.modeOfCall(first);
+    const censusId = await readCensusId(lane.activeDir());
+    const test = `Codeunit${censusId}.`;
+    const entries = [
+      {
+        id: `${SELECTOR_RESOURCE_NONE}|census`,
+        resources: {
+          [SELECTOR_RESOURCE_NAME]: SELECTOR_RESOURCE_NONE,
+          [SELECTOR_START_RESOURCE_NAME]: SELECTOR_RESOURCE_NONE,
+        },
+        test,
+      },
+    ];
+    assertEntriesWellFormed(entries, test, true, true); // the census entry is the group's one echo-shaped entry
+    await this.closeLane(lane, "probe");
+    await writeFile(
+      lane.resourcePathOf(SELECTOR_LOGIN_IDS_RESOURCE_NAME),
+      SELECTOR_CENSUS_MARKER,
+      "utf8",
+    );
+    try {
+      const daemon = await this.spawnDaemon(lane, mode, s); // replay OFF: a baseline-kind daemon
+      const answer = await daemon.server.runEntries(
+        { ...lane.requestBase(mode), entries },
+        v3CallDeadlineMs(s, 1),
+      );
+      const row = answer.tests.find((t) => String(t.entry) === entries[0]?.id);
+      if (row === undefined)
+        throw new LoginCensusError("the census entry has no row in the answer");
+      const parsed = parseCensusMessage(
+        row.message === undefined ? undefined : String(row.message),
+      );
+      if ("why" in parsed) throw new LoginCensusError(parsed.why);
+      const known = this.proof?.manifestIds;
+      if (known === undefined)
+        throw new LoginCensusError(
+          "the run has no proven manifest to check the census ids against",
+        );
+      const stray = parsed.ids.find((id) => !known.has(id));
+      if (stray !== undefined)
+        throw new LoginCensusError(`the login asked id ${stray}, which the manifest does not know`);
+      return parsed.ids;
+    } finally {
+      await this.closeLane(lane, "probe");
+    }
+  }
+
+  /**
+   * Step 5: on a replay-ON daemon, each test codeunit gets its OWN request with two entries, body ids G1 then G2 (start
+   * NONE). The `login start:` line is per request and its counts are cumulative over the daemon, so a codeunit's replays are
+   * the change in `replayed` across its request; one request holding several codeunits could not say which one replayed.
+   * A codeunit whose second entry did not replay is named in the warning. Report only: its entries run as usual.
+   */
+  private async runGuardCheck(lane: Lane, s: number): Promise<void> {
+    const t0 = monoNow();
+    const byMode = new Map<string, { mode: RequestMode; cus: number[] }>();
+    for (const cu of [...this.suitePerCodeunit.keys()].sort((a, b) => a - b)) {
+      const mode = this.modeOfCall(cu);
+      const k = modeKey(mode);
+      const g = byMode.get(k) ?? { mode, cus: [] };
+      g.cus.push(cu);
+      byMode.set(k, g);
+    }
+    const missed: number[] = [];
+    const unread: { cu: number; why: string }[] = [];
+    let checked = 0;
+    for (const { mode, cus } of byMode.values()) {
+      checked += cus.length;
+      await this.closeLane(lane, "probe");
+      let daemon: Daemon | undefined;
+      for (const cu of cus) {
+        // Report only, in fact (MUST 3): ANY error of one codeunit (a timeout, a dead daemon, a refusal, an unparsable
+        // line) marks that codeunit unread with its reason, and the check goes on with a fresh daemon. Only a stop signal
+        // ends it. The deadline is the codeunit's own: its guard request runs the codeunit TWICE (G1, G2), so two times its
+        // test count (a codeunit with no recorded suite counts 1).
+        const tests = 2 * (this.suitePerCodeunit.get(cu)?.length ?? 1);
+        try {
+          daemon ??= await this.spawnDaemon(lane, mode, s, undefined, true); // replay ON
+          const test = `Codeunit${cu}.`;
+          const entries = GUARD_BODY_IDS.map((id) => ({
+            id: `${id}|${cu}`,
+            resources: {
+              [SELECTOR_RESOURCE_NAME]: id,
+              [SELECTOR_START_RESOURCE_NAME]: SELECTOR_RESOURCE_NONE,
+            },
+            test,
+          }));
+          assertEntriesWellFormed(entries, "Codeunit0.", false, true);
+          const before = loginStartsOf(daemon.server.stderrSoFar());
+          await daemon.server.runEntries(
+            { ...lane.requestBase(mode), entries },
+            (this.seams.guardDeadlineMs ?? v3CallDeadlineMs)(s, tests),
+          );
+          let after = before;
+          for (let waited = 0; waited < LOGIN_GUARD_WAIT_MS; waited += 100) {
+            after = loginStartsOf(daemon.server.stderrSoFar());
+            if (after.length > before.length) break;
+            await new Promise((r) => setTimeout(r, 100));
+          }
+          if (after.length <= before.length)
+            unread.push({ cu, why: "left no readable 'login start:' line" });
+          else if (
+            (after[after.length - 1]?.replayed ?? 0) - (before[before.length - 1]?.replayed ?? 0) <
+            1
+          )
+            missed.push(cu);
+        } catch (err) {
+          await this.closeLane(lane, "probe");
+          if (this.endedByStop(err)) throw err;
+          // the daemon is unknown after any error: the next codeunit gets a fresh one
+          daemon = undefined;
+          unread.push({
+            cu,
+            why: (err instanceof Error ? err.message : String(err)).slice(0, 160),
+          });
+        }
+      }
+      await this.closeLane(lane, "probe");
+    }
+    this.notify(LOGIN_GUARD_CODE, guardText(checked, missed, unread, monoNow() - t0));
+  }
+
+  /** Step 5, per daemon life: one warning line at close from the daemon's own stderr. */
+  private noteDaemonLife(lane: Lane, d: Daemon): void {
+    if (d.replay !== true) return;
+    let text: string;
+    try {
+      text = daemonLifeText(lane.index, d.server.stderrSoFar());
+    } catch (err) {
+      text = `[lethal] ${LOGIN_DAEMON_CODE}: lane ${lane.index}: ${err instanceof Error ? err.message : String(err)}`;
+    }
+    this.notify(LOGIN_DAEMON_CODE, text);
+  }
 
   private async startDaemon(lane: Lane, mode: RequestMode): Promise<Daemon> {
     const s = this.serveStopSeconds();
@@ -11717,6 +12244,11 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     // exactly as an echoing session makes them. Only then is its set of paths known (the stop it really carries, the
     // sidecar the session runs), and only then may it drop its echoes: below, once `stop` is decided.
     let echo = true;
+    // R1223, form G: a confirm, a kill pair or a reproduction on a replay daemon gives EVERY entry its own nonce key. A scoring
+    // request (the warm-up, the prefetch, a first mutant request sent live) reads the plain set. The pair callers say so with
+    // `pairInFlight`; the others are told apart by the activation (`confirmLikeNow`), never by the entry text.
+    const nonceNow =
+      daemon.replay === true && kind === "live" && (lane.pairInFlight || this.confirmLikeNow(lane));
     const echoMayDrop = kind !== "warmup" && !echoForced && this.sessionEchoWhy() === undefined;
     // The choices the decision pass ended on, so a drop re-encodes the SAME groups the same way.
     let finalGroups: readonly EntryGroup[] = groups;
@@ -11728,6 +12260,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         (id) => alone?.calls.get(id) ?? this.isolated(id),
         excluded === undefined ? undefined : (cu, g) => excluded(cu, g, withRefusedCut),
         echo,
+        this.loginEncode(nonceNow),
       );
     // PR-94: a prefetch or live request whose entries are all whole or a prefix cut sends
     // `runSelectedOnly`, so the excluded tail does not run. Never in `requestBase` (the baseline and the
@@ -13240,6 +13773,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     lane.dropPair();
     lane.prefetch.pairStore.clear();
     if (!this.entries) return;
+    await this.loginPreflightOnce(); // PR-918: the census, then the guard check; a no-op with the switch off
     lane.prefetch.prefetched = new Map();
     lane.prefetch.timedOutMutants = new Map();
     lane.prefetch.leftOut = new Map();
@@ -13360,6 +13894,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
             (id) => this.isolated(id),
             // uncounted: `mutantExcludes` without its stats
             (cu, g) => this.cutAfterLastCovering(cu, g.mutantId, this.mutantLeftOutNames(cu)),
+            true,
+            this.loginEncode(),
           );
           const flag =
             !mode.runSelectedOnly &&
@@ -13683,7 +14219,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       const liveBefore = lane.stats.liveRequests; // PR-99: the lane's own counter
       let out: Awaited<ReturnType<AlRunnerV3Backend["request"]>>;
       try {
-        out = await this.request(lane, groups, "liveMs", undefined, "kill-pair-batch");
+        out = await this.asPair(lane, () => this.request(lane, groups, "liveMs", undefined, "kill-pair-batch"));
       } catch (err) {
         // Like `prefetchMutants`: only a request error is absorbed; a refusal, an unproven batch
         // or a skipped dependency stops the session (S1: never serve stored pairs after one).
@@ -13820,16 +14356,18 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     const started = monoNow();
     let out: Awaited<ReturnType<AlRunnerV3Backend["request"]>>;
     try {
-      out = await this.request(
-        lane,
-        [
-          // PR-102 (R1097): both entries stop after the killer, if the request is flagged
-          { mutantId: SELECTOR_RESOURCE_NONE, codeunits: [cu], through: ref.method },
-          { mutantId, codeunits: [cu], through: ref.method },
-        ],
-        "liveMs",
-        undefined,
-        "kill-pair",
+      out = await this.asPair(lane, () =>
+        this.request(
+          lane,
+          [
+            // PR-102 (R1097): both entries stop after the killer, if the request is flagged
+            { mutantId: SELECTOR_RESOURCE_NONE, codeunits: [cu], through: ref.method },
+            { mutantId, codeunits: [cu], through: ref.method },
+          ],
+          "liveMs",
+          undefined,
+          "kill-pair",
+        ),
       );
     } catch (err) {
       if (
@@ -14227,7 +14765,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       const windowT0 = this.now();
       this.inWindow = true;
       try {
-        await writeFile(lane.resourcePath(), m, "utf8");
+        await this.putMutant(lane, m);
         const echoOk = async (): Promise<string | undefined> => {
           lane.stats.echoRequests += 1;
           const why = echoMismatch(
@@ -14283,7 +14821,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
               : {}),
         };
       } finally {
-        await writeFile(lane.resourcePath(), SELECTOR_RESOURCE_NONE, "utf8");
+        await this.clearMutant(lane);
         this.inWindow = false;
         if (daemon.dirty)
           await this.closeLaneIn(
@@ -14355,6 +14893,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     const prev = lane.inFlight;
     lane.inFlight = "baseline";
     try {
+      // (R1223: a coverage or echo window scores a mutant's first run, so it reads the plain set; none re-runs a kill.)
       return await this.plainInFlight(lane, daemon, mode, call, coverage, stopSeconds, leaveOut);
     } finally {
       lane.inFlight = prev;

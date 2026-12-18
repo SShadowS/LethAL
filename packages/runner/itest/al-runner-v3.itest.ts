@@ -69,6 +69,7 @@ import {
 import { MEMORY_HEADROOM_GB_DEFAULT, baselineSampleIds } from "../src/al-runner-v3-baseline-check";
 import { AL_RUNNER_V3_NOT_AUTHORITATIVE } from "../src/al-runner-v3-config";
 import {
+  LOGIN_REPLAY_FACT_ID,
   STOP_EARLIER_KILLER_FACT,
   STOP_GROUPS_FACT,
   type V3KeepApp,
@@ -768,7 +769,9 @@ async function legC(scratch: string): Promise<readonly string[]> {
           // PR-452: and stop-groups-earlier-killer, which amendment 7's series reads from the record (form (a)).
           f.fact === STOP_EARLIER_KILLER_FACT ||
           // PR-442: and the 14 entry-no-cross facts, which C1 and the echo drop read from the record.
-          (V3_ENTRY_FACTS as readonly string[]).includes(f.fact),
+          (V3_ENTRY_FACTS as readonly string[]).includes(f.fact) ||
+          // PR-918: and login-replay, which `loginReplayFor` reads from the record (a `diverged` is recorded as `diverged`).
+          f.fact === LOGIN_REPLAY_FACT_ID,
       )
       .map((f) => [f.fact, f.verdict]),
   );

@@ -25,6 +25,7 @@ import {
   BURN_TRIES,
   EARLIER_KILLER_A,
   EARLIER_KILLER_B,
+  LOGIN_REPLAY_FACT_ID,
   MESSAGE_PREFIX_REASON,
   SERVE_CASES,
   SERVE_TESTS_AL,
@@ -63,6 +64,8 @@ import { COVERAGE_PROBES, V3_COVERAGE_FACTS } from "../src/al-runner-v3-coverage
 
 /** R1427: one daemon per probe asked codeunit by codeunit, and one more per probe also asked in a batch. */
 const COVERAGE_DAEMONS = 7;
+/** PR-918: login-replay's daemons: two apps x two isolation modes x OFF, ON, ON+CHECK, then case 3's one (ON, test mode). */
+const LOGIN_REPLAY_DAEMONS = 13;
 
 /**
  * R1427: a right answer to a coverage fact's app (found by its folder), one-shot or serve: rows and coverage document. Only
@@ -156,7 +159,7 @@ import {
 } from "../src/al-runner-v3-pin";
 import { baselineBatchingOffReason, carryWalkOffReason } from "../src/al-runner-v3-pins";
 import { V3_PREDEFINED_CANDIDATES } from "../src/al-runner-v3-probe";
-import { mergeChildEnv } from "../src/al-runner-v3-seed";
+import { V3_RUN_SEED, mergeChildEnv } from "../src/al-runner-v3-seed";
 import type { ArtifactIo } from "../src/artifact";
 import type { SpawnFn } from "../src/publisher";
 import {
@@ -166,6 +169,7 @@ import {
   tempFolder,
   writeKeepFamily,
 } from "./helpers/keep-clean-fake";
+import { type FakeEdit, LoginReplayFake } from "./login-replay-fake";
 
 const VERSION = "alrunner 3.0.0-alpha.2 (91253f2d6)";
 const BC = "28.0.46665.47126";
@@ -854,11 +858,13 @@ function fakeServe(
     family?: (
       dir: string,
     ) => { name: string; status: string; notRun?: boolean; message?: string }[];
+    /** PR-918: change a `login-replay` request's recorded c45721d7d answer (rows, stderr lines, marker, data-off note). */
+    loginReplay?: FakeEdit;
   } = {},
 ): { spawn: ServerSpawnFn; argvs: string[][]; requests: Record<string, unknown>[] } {
   const argvs: string[][] = [];
   const requests: Record<string, unknown>[] = [];
-  const spawn: ServerSpawnFn = (argv) => {
+  const spawn: ServerSpawnFn = (argv, spawnOpts) => {
     argvs.push([...argv]);
     const queue: Array<Uint8Array | null> = [];
     let waiter: (() => void) | undefined;
@@ -868,6 +874,15 @@ function fakeServe(
       waiter = undefined;
     };
     const emit = (l: string): void => push(new TextEncoder().encode(`${l}\n`));
+    // PR-918: the daemon's stderr (the login-replay fact reads its file); ends when the daemon is killed.
+    const errQueue: Array<string | null> = [];
+    let errWaiter: (() => void) | undefined;
+    const errPush = (c: string | null): void => {
+      errQueue.push(c);
+      errWaiter?.();
+      errWaiter = undefined;
+    };
+    const loginFake = new LoginReplayFake(spawnOpts?.env, o.loginReplay);
     queueMicrotask(() => (o.ready === false ? push(null) : emit('{"ready":true}')));
     let late: CapAnswer | undefined;
     return {
@@ -877,7 +892,13 @@ function fakeServe(
         const capFact = Array.isArray(req.sourcePaths)
           ? folderName(String(req.sourcePaths[0] ?? ""))
           : undefined;
-        if (
+        if (req.command === "runTests" && LoginReplayFake.handles(req)) {
+          // PR-918: the login-replay fact's request: the recorded c45721d7d rows on stdout, its lines on stderr
+          const a = loginFake.answer(req);
+          errPush(a.stderr);
+          for (const t of a.tests) emit(JSON.stringify({ type: "test", ...t }));
+          emit(JSON.stringify({ type: "summary", exitCode: 1 }));
+        } else if (
           req.command === "runTests" &&
           (capFact?.startsWith("batch-") === true ||
             capFact === "stop-groups" ||
@@ -965,8 +986,25 @@ function fakeServe(
           }
         },
       },
-      stderr: { async *[Symbol.asyncIterator]() {} },
-      kill: () => push(null),
+      stderr: {
+        async *[Symbol.asyncIterator]() {
+          for (;;) {
+            if (errQueue.length === 0) {
+              await new Promise<void>((r) => {
+                errWaiter = r;
+              });
+              continue;
+            }
+            const next = errQueue.shift();
+            if (next === null || next === undefined) return;
+            yield new TextEncoder().encode(next);
+          }
+        },
+      },
+      kill: () => {
+        push(null);
+        errPush(null);
+      },
     };
   };
   return { spawn, argvs, requests };
@@ -1008,7 +1046,11 @@ describe("R645: the probe's v3 processes run in its scratch dir, not the caller'
     // PR-442: and the entry facts' two (login replay off, on); PR-452: and stop-groups-earlier-killer's; R1390: and tail-cut-keeps-rows' six
     // R1389: and serve-keep-clean's two per app, the main one included; R1427: and five for the coverage facts
     expect(serveCwds).toHaveLength(
-      13 + COVERAGE_DAEMONS + V3_KEEP_APP_FAMILIES + 2 * (1 + V3_KEEP_APP_FAMILIES),
+      13 +
+        COVERAGE_DAEMONS +
+        V3_KEEP_APP_FAMILIES +
+        2 * (1 + V3_KEEP_APP_FAMILIES) +
+        LOGIN_REPLAY_DAEMONS,
     );
     for (const c of serveCwds) {
       expect(c).toBeDefined();
@@ -1170,6 +1212,20 @@ describe("R612 serve-keep-reasons: a warn fact that pins V3_SERVE_SAFE_REFUSALS 
       entryArgv,
       // R1389: serve-keep-clean's two per app (kept, fresh), started as serve-keep-reasons' are.
       ...Array.from({ length: 2 * (1 + V3_KEEP_APP_FAMILIES) }, () => serveArgv),
+      // PR-918: login-replay's twelve, last: the premise probes' argv (--test-timeout 30) plus --dep <the stand-in login app>
+      ...Array.from({ length: LOGIN_REPLAY_DAEMONS }, () => [
+        resolve("/fake/alrunner"),
+        "serve",
+        "--package-cache",
+        "/fake/deps",
+        "--test-timeout",
+        "30",
+        "--bc-version",
+        BC,
+        "--no-download",
+        "--dep",
+        expect.stringMatching(/login-replay[\\/]login$/),
+      ]),
     ]);
     const run = s.requests.filter(
       (q) =>
@@ -1180,6 +1236,7 @@ describe("R612 serve-keep-reasons: a warn fact that pins V3_SERVE_SAFE_REFUSALS 
         !isTailCutRequest(q) &&
         !isCoverageRequest(q) &&
         !isEntryRequest(q) &&
+        !LoginReplayFake.handles(q) &&
         keepCleanAppOf(q) === undefined &&
         !String((q.sourcePaths as string[])[0]).startsWith(`${FAKE_KEEP_DIR}/`),
     );
@@ -1680,6 +1737,8 @@ describe("§8 the contract probe", () => {
         "serve-keep-clean",
         // PR-442
         ...V3_ENTRY_FACTS,
+        // PR-918
+        LOGIN_REPLAY_FACT_ID,
       ].sort(),
     );
   });
@@ -1721,6 +1780,7 @@ describe("PR-114a: the eight capability facts", () => {
       ...V3_COVERAGE_FACTS,
       ...V3_ENTRY_FACTS,
       "serve-keep-clean",
+      LOGIN_REPLAY_FACT_ID,
     ]);
     expect(v3ContractRefusals(r)).toEqual([]);
     expect(classifyLegC(r.facts, V3_DEFECT_FACTS, V3_LEG_C_FACTS).outcome).toBe("pass");
@@ -1887,9 +1947,10 @@ describe("PR-114a: the eight capability facts", () => {
       ...V3_COVERAGE_FACTS,
       ...V3_ENTRY_FACTS,
       "serve-keep-clean",
+      LOGIN_REPLAY_FACT_ID,
     ])
       expect(r.facts.find((x) => x.fact === n)?.verdict, n).toBe("matches");
-    expect(r.facts.length).toBe(59);
+    expect(r.facts.length).toBe(60);
     expect(classifyLegC(r.facts, V3_DEFECT_FACTS, V3_LEG_C_FACTS).outcome).toBe("pass");
   });
 
@@ -1907,8 +1968,12 @@ describe("PR-114a: the eight capability facts", () => {
       expect(f(n)?.verdict, n).toBe("matches");
     // R1389: last, serve-keep-clean's two per app; R1427: 14 + the coverage facts' five
     expect(serve.argvs.length).toBe(
-      14 + COVERAGE_DAEMONS + V3_KEEP_APP_FAMILIES + 2 * (1 + V3_KEEP_APP_FAMILIES),
-    ); // serve-keep-reasons, then PR-363's family daemons, the capability daemon, its replacement, the carry fact's daemon, stop-groups', stop-groups-earlier-killer's (PR-452), tail-cut-keeps-rows' six (R1390), the two entry daemons (PR-442)
+      14 +
+        COVERAGE_DAEMONS +
+        V3_KEEP_APP_FAMILIES +
+        2 * (1 + V3_KEEP_APP_FAMILIES) +
+        LOGIN_REPLAY_DAEMONS,
+    ); // PR-918: login-replay's twelve daemons come last (2 apps x 2 isolation modes x OFF, ON, ON+CHECK); serve-keep-reasons, then PR-363's family daemons, the capability daemon, its replacement, the carry fact's daemon, stop-groups', stop-groups-earlier-killer's (PR-452), tail-cut-keeps-rows' six (R1390), the two entry daemons (PR-442)
   });
 
   test("batch-onrun-excluded-no-carry: diverged when the excluded OnRun writer's row reaches the batch", async () => {
@@ -2071,7 +2136,7 @@ describe("PR-114a: the eight capability facts", () => {
         seen.set(name, readFileSync(join(dir, "src", "Batch.Codeunit.al"), "utf8"));
       return def;
     });
-    expect(r.facts.length).toBe(59);
+    expect(r.facts.length).toBe(60);
     expect([...seen.keys()].sort()).toEqual([...V3_CAPABILITY_FACTS, V3_CARRY_FACT].sort());
     // PR-342: stop-groups' own AL, ids 50781-50785 (its own scratch folder, so the carry fact's 50780s do not meet it).
     const stopIds = [...(stopAl ?? "").matchAll(/^codeunit (\d+) /gm)].map((m) => Number(m[1]));
@@ -2661,7 +2726,7 @@ describe("§8 the contract probe, continued", () => {
       kind: "contract",
       verdict: "matches",
     });
-    expect(r.facts.length).toBe(59);
+    expect(r.facts.length).toBe(60);
     expect(classifyLegC(r.facts, V3_DEFECT_FACTS, V3_LEG_C_FACTS).outcome).toBe("pass");
   });
 
@@ -3010,7 +3075,7 @@ describe("R639 (pre-commitment r9): leg C's BC readings", () => {
   });
 
   // Red (PR-452): drop the `stopEarlierKillerFact` push in runV3ContractProbe, or set V3_LEG_C_FACTS back to 52.
-  test("P10 (R590, r13; PR-114a; PR-340; PR-342; PR-442; PR-452; R1390; R1389; R1427; R1434): 59 facts, 9 defect, 18 contract, 1 warn, 31 capability-kind (4 coverage facts + 8 + the carry fact + stop-groups + stop-groups-earlier-killer + tail-cut-keeps-rows + 14 entry facts + serve-keep-clean); the old counts 54, 53, 52, 38, 37, 36 and 28 are gate-fail", async () => {
+  test("P10 (R590, r13; PR-114a; PR-340; PR-342; PR-442; PR-452; R1390; R1389; R1427; R1434; PR-918): 60 facts, 9 defect, 18 contract, 1 warn, 32 capability-kind (4 coverage facts + 8 + the carry fact + stop-groups + stop-groups-earlier-killer + tail-cut-keeps-rows + 14 entry facts + serve-keep-clean + login-replay); the old counts 59, 54, 53, 52, 38, 37, 36 and 28 are gate-fail", async () => {
     const r = await probe();
     const kinds = (k: string) => r.facts.filter((f) => f.kind === k).length;
     expect([
@@ -3019,8 +3084,9 @@ describe("R639 (pre-commitment r9): leg C's BC readings", () => {
       kinds("contract"),
       kinds("warn"),
       kinds("capability"),
-    ]).toEqual([59, 9, 18, 1, 31]);
-    expect(V3_LEG_C_FACTS).toBe(59);
+    ]).toEqual([60, 9, 18, 1, 32]);
+    expect(V3_LEG_C_FACTS).toBe(60);
+    expect(classifyLegC(r.facts, V3_DEFECT_FACTS, 59).outcome).toBe("gate-fail");
     expect(classifyLegC(r.facts, V3_DEFECT_FACTS, 58).outcome).toBe("gate-fail");
     expect(classifyLegC(r.facts, V3_DEFECT_FACTS, 55).outcome).toBe("gate-fail");
     expect(classifyLegC(r.facts, V3_DEFECT_FACTS, 54).outcome).toBe("gate-fail");
@@ -3687,12 +3753,39 @@ describe("PR-340: the carry fact batch-sequential-carry", () => {
         // R1389: after them, serve-keep-clean's two per app (mutant-daemon env, login replay off).
         const keepClean = 2 * (1 + V3_KEEP_APP_FAMILIES);
         // R1427: between the tail cut's six and the entry facts' two, the coverage facts' (a baseline's env: no variable).
-        expect(envs).toHaveLength(6 + 6 + COVERAGE_DAEMONS + 1 + V3_KEEP_APP_FAMILIES + keepClean);
+        // PR-918: and last, login-replay's twelve (mutant-daemon env: AL_STRICT_SEQUENTIAL=1).
+        expect(envs).toHaveLength(
+          6 + 6 + COVERAGE_DAEMONS + 1 + V3_KEEP_APP_FAMILIES + keepClean + LOGIN_REPLAY_DAEMONS,
+        );
+        const beforeLogin = envs.slice(0, -LOGIN_REPLAY_DAEMONS);
         expect(
-          envs
+          beforeLogin
             .slice(-2 - keepClean, -keepClean)
             .map((e) => mergeChildEnv(e ?? {}).ALRUNNER_LOGIN_REPLAY),
         ).toEqual(["0", "1"]);
+        // PR-918: per (app, mode): OFF keeps R1185's =0 pin, ON sets =1, ON+CHECK sets =1 and _CHECK=1 (in extra only).
+        const loginEnvs = envs.slice(-LOGIN_REPLAY_DAEMONS).map((e) => mergeChildEnv(e ?? {}));
+        // and the 13th, case 3's, is ON (=1)
+        expect(loginEnvs.map((e) => e.ALRUNNER_LOGIN_REPLAY)).toEqual([
+          ...Array.from({ length: 4 }, () => ["0", "1", "1"]).flat(),
+          "1",
+        ]);
+        // al-runner reads _CHECK by PRESENCE (any value is CHECK mode): the key is ABSENT on OFF, ON and case 3, "1" on ON+CHECK
+        expect(loginEnvs.map((e) => Object.hasOwn(e, "ALRUNNER_LOGIN_REPLAY_CHECK"))).toEqual([
+          ...Array.from({ length: 4 }, () => [false, false, true]).flat(),
+          false,
+        ]);
+        expect(loginEnvs.map((e) => e.ALRUNNER_LOGIN_REPLAY_CHECK)).toEqual([
+          ...Array.from({ length: 4 }, () => [undefined, undefined, "1"]).flat(),
+          undefined,
+        ]);
+        for (const e of envs.slice(-LOGIN_REPLAY_DAEMONS))
+          expect(e?.ALRUNNER_SEED).toBe(String(V3_RUN_SEED));
+        expect(
+          beforeLogin.every(
+            (e) => mergeChildEnv(e ?? {}).ALRUNNER_LOGIN_REPLAY_CHECK === undefined,
+          ),
+        ).toBe(true);
         expect(
           envs.map((e) => mergeChildEnv(e ?? {}).AL_STRICT_SEQUENTIAL),
           `ambient ${ambient}`,
@@ -3707,6 +3800,7 @@ describe("PR-340: the carry fact batch-sequential-carry", () => {
           "1",
           "1",
           ...Array.from({ length: keepClean }, () => "1"),
+          ...Array.from({ length: LOGIN_REPLAY_DAEMONS }, () => "1"),
         ]);
       }
     } finally {
@@ -4607,7 +4701,8 @@ describe("PR-363: serve-keep-reasons' per-family apps, each on its own fresh dae
             !isEarlierKillerRequest(q) &&
             !isTailCutRequest(q) &&
             !isCoverageRequest(q) &&
-            !isEntryRequest(q),
+            !isEntryRequest(q) &&
+            !LoginReplayFake.handles(q),
         ),
       ).toBe(false);
     }
@@ -4795,7 +4890,7 @@ describe("R1427, R1431: the coverage facts ask as a baseline asks", () => {
     expect(factOf(r, "coverage-onrun-under-first-test")).toMatchObject({ verdict: "unmeasurable" });
     expect(factOf(r, "coverage-login-under-first-test")).toMatchObject({ verdict: "unmeasurable" });
     expect(factOf(r, "coverage-trigger-routes")).toMatchObject({ verdict: "matches" });
-    expect(r.facts.length).toBe(59);
+    expect(r.facts.length).toBe(60);
   });
 
   // Red: in coverageFacts' `answer`, drop `sumsDiffer`, or read a missing entry as an empty one; in `joined`, drop it.
@@ -4833,5 +4928,156 @@ describe("R1427, R1431: the coverage facts ask as a baseline asks", () => {
     const f = factOf(await probe({}, s.spawn), "coverage-trigger-routes");
     expect(f?.verdict).toBe("unmeasurable");
     expect(f?.measured).toContain("unexpected row Codeunit50882.LeftOut");
+  });
+});
+
+// PR-918: the login-replay fact through the probe (a fake serve that answers from the recorded c45721d7d answers), and leg C's reading of it.
+describe("PR-918: login-replay through runV3ContractProbe and classifyLegC", () => {
+  const probeLogin = (loginReplay: FakeEdit | undefined, loginReplayWaitMs: number) => {
+    const serve = fakeServe(SERVE_ROWS, loginReplay !== undefined ? { loginReplay } : {});
+    return runV3ContractProbe({
+      alRunnerPath: "/fake/alrunner",
+      expectedVersion: VERSION,
+      packagesDir: "/fake/deps",
+      bcVersion: BC,
+      alcPath: "/fake/alc",
+      alcIo: fakeAlcIo,
+      tasksetPath: "/usr/bin/taskset",
+      startBurner: () => ({ kill: () => {} }),
+      spawn: fakeV3(),
+      serveSpawn: serve.spawn,
+      libraryAssertApp: LIBRARY_ASSERT,
+      loginReplayWaitMs,
+    });
+  };
+  const fact = (r: V3ContractResult) => r.facts.find((f) => f.fact === LOGIN_REPLAY_FACT_ID);
+
+  test("the recorded c45721d7d answers: matches, kind capability, one fact, leg C passes with no line", async () => {
+    const r = await probeLogin(undefined, 5000);
+    expect(fact(r)).toMatchObject({ kind: "capability", verdict: "matches" });
+    expect(classifyLegC(r.facts, V3_DEFECT_FACTS, V3_LEG_C_FACTS)).toEqual({
+      outcome: "pass",
+      lines: [],
+    });
+  });
+
+  test("a build with no login-replay switch (no ON line, every marker present): diverged absent:, leg C prints -absent and passes", async () => {
+    const r = await probeLogin(
+      (a, ctx) =>
+        ctx.key.endsWith("-on") || ctx.key.endsWith("-on-check") ? { ...a, lines: [] } : a,
+      250,
+    );
+    const f = fact(r);
+    expect(f?.verdict).toBe("diverged");
+    expect(f?.measured.startsWith("absent:")).toBe(true);
+    const c = classifyLegC(r.facts, V3_DEFECT_FACTS, V3_LEG_C_FACTS);
+    expect(c.outcome).toBe("pass");
+    expect(
+      c.lines.filter((l) => l.startsWith("al-runner-v3-login-replay-absent: login-replay")),
+    ).toHaveLength(1);
+    expect(c.lines.some((l) => l.includes("-differs"))).toBe(false);
+  }, 60_000);
+
+  test("E's entry 2 replaying: diverged, leg C prints -differs and never fails the gate", async () => {
+    const r = await probeLogin(
+      (a, ctx) =>
+        ctx.key === "test-on" && ctx.app === "p443" && ctx.index === 0
+          ? {
+              ...a,
+              lines: a.lines.map((l) => l.replace(": 1 replayed, 2 kept", ": 2 replayed, 2 kept")),
+            }
+          : a,
+      5000,
+    );
+    expect(fact(r)?.verdict).toBe("diverged");
+    expect(fact(r)?.measured.startsWith("absent:")).toBe(false);
+    const c = classifyLegC(r.facts, V3_DEFECT_FACTS, V3_LEG_C_FACTS);
+    expect(c.outcome).toBe("pass");
+    expect(
+      c.lines.filter((l) => l.startsWith("al-runner-v3-login-replay-differs: login-replay")),
+    ).toHaveLength(1);
+  });
+
+  test("a request whose own 'request N done' marker never reaches stderr: unmeasurable, the marker named; leg C is an infra-fail", async () => {
+    const r = await probeLogin(
+      (a, ctx) =>
+        ctx.key === "codeunit-on" && ctx.app === "p918" && ctx.index === 1
+          ? { ...a, marker: false }
+          : a,
+      400,
+    );
+    expect(fact(r)?.verdict).toBe("unmeasurable");
+    expect(fact(r)?.measured).toContain("'request 2 done' marker");
+    expect(classifyLegC(r.facts, V3_DEFECT_FACTS, V3_LEG_C_FACTS).outcome).toBe("infra-fail");
+  });
+
+  test("a daemon with test data on (no data-off note on its stderr): unmeasurable, never matches", async () => {
+    const r = await probeLogin(
+      (a, ctx) =>
+        ctx.key === "test-off" && ctx.app === "p443" && ctx.index === 0
+          ? { ...a, dataOffNote: false }
+          : a,
+      5000,
+    );
+    expect(fact(r)?.verdict).toBe("unmeasurable");
+    expect(fact(r)?.measured).toContain("p443/test-off");
+    expect(classifyLegC(r.facts, V3_DEFECT_FACTS, V3_LEG_C_FACTS).outcome).toBe("infra-fail");
+  });
+
+  test("a daemon whose stderr stays empty (no note, no marker, no lines): unmeasurable on its first marker", async () => {
+    const r = await probeLogin(
+      (a, ctx) =>
+        ctx.key === "test-on-check" && ctx.app === "p918"
+          ? { ...a, lines: [], marker: false, dataOffNote: false }
+          : a,
+      300,
+    );
+    expect(fact(r)?.verdict).toBe("unmeasurable");
+    expect(fact(r)?.measured).toContain("p918/test-on-check");
+  });
+
+  // Red (env fix): put `ALRUNNER_LOGIN_REPLAY_CHECK: "0"` back on OFF and ON (line ~750 of the fact): the fake reads the
+  // variable by PRESENCE, as the binary does, so those daemons run in CHECK mode and this reads diverged, not matches.
+  test('the old env (_CHECK="0" on every login daemon) is CHECK mode on the fake: the fact reads diverged, never matches', async () => {
+    const serve = fakeServe();
+    const spawn: ServerSpawnFn = (argv, opts) =>
+      serve.spawn(
+        argv,
+        String(opts?.cwd).includes("login-replay") && opts?.env?.ALRUNNER_LOGIN_REPLAY === "1"
+          ? { ...opts, env: { ...opts.env, ALRUNNER_LOGIN_REPLAY_CHECK: "0" } }
+          : opts,
+      );
+    const r = await probe({}, spawn);
+    expect(fact(r)?.verdict).toBe("diverged");
+  });
+
+  test("a parent env holding ALRUNNER_LOGIN_REPLAY_CHECK=0: OFF, ON and case 3 get no _CHECK key through mergeChildEnv, ON+CHECK gets 1", async () => {
+    const before = process.env.ALRUNNER_LOGIN_REPLAY_CHECK;
+    process.env.ALRUNNER_LOGIN_REPLAY_CHECK = "0";
+    try {
+      const serve = fakeServe();
+      const merged: Record<string, string | undefined>[] = [];
+      const spawn: ServerSpawnFn = (argv, opts) => {
+        if (String(opts?.cwd).includes("login-replay")) merged.push(mergeChildEnv(opts?.env ?? {}));
+        return serve.spawn(argv, opts);
+      };
+      const r = await probe({}, spawn);
+      expect(fact(r)?.verdict).toBe("matches");
+      expect(merged).toHaveLength(LOGIN_REPLAY_DAEMONS);
+      expect(merged.map((e) => e.ALRUNNER_LOGIN_REPLAY_CHECK)).toEqual([
+        ...Array.from({ length: 4 }, () => [undefined, undefined, "1"]).flat(),
+        undefined,
+      ]);
+      expect(
+        merged.every(
+          (e) =>
+            !Object.hasOwn(e, "ALRUNNER_LOGIN_REPLAY_CHECK") ||
+            e.ALRUNNER_LOGIN_REPLAY_CHECK === "1",
+        ),
+      ).toBe(true);
+    } finally {
+      if (before === undefined) Reflect.deleteProperty(process.env, "ALRUNNER_LOGIN_REPLAY_CHECK");
+      else process.env.ALRUNNER_LOGIN_REPLAY_CHECK = before;
+    }
   });
 });

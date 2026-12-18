@@ -527,7 +527,8 @@ describe("(b) a spawn of the binary cannot bypass the helper", () => {
     // PR-340: both branches wrap v3ChildEnv (v3MutantDaemonEnv is v3ChildEnv plus AL_STRICT_SEQUENTIAL).
     // PR-402: the same two branches, now as an early return and `v3MutantDaemonEnv(extra, replay)`.
     expect(t).toContain("if (!mutantRun) return { env: v3ChildEnv(extra) };");
-    expect(t).toContain("env: v3MutantDaemonEnv(extra, replay)");
+    // PR-918 step 4: the replay caps are added to its result, never spread after the call (pr360's guard).
+    expect(t).toContain("const pinned = v3MutantDaemonEnv(extra, replay);");
   });
   test("the probe, the contract probe and doctor wrap their spawns in v3ChildEnv", async () => {
     const probe = eachFollowedBy(
