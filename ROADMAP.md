@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**48 of 1435 records have work left (`tracked: PR-NNN` names the coord task).**
+**47 of 1435 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -1478,7 +1478,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1465** · al-runner v3: reuse the login from a recording, with the mutant's number in a second file; an experiment on captured requests decides first whether the second file costs more than the replays save · [R1465.md](docs/roadmap/R1465.md) · tracked: PR-915
 - **R1466** · al-runner v3: stop a mutant's later test codeunits after its first failure, behind a switch, off by default; only in requests whose entries are all green at the baseline, a skipped codeunit counted as missing work, never a pass · [R1466.md](docs/roadmap/R1466.md) · tracked: PR-916
 - **R1467** · The progress stream's baseline verdicts carry a time only for a pass: a price taken from them leaves out the time of refused tests; the store holds it · [R1467.md](docs/roadmap/R1467.md) · closed 2026-12-17 — a measurement limit by the event's contract; price from the store
-- **R1468** · al-runner v3: before two steps (R1453) and known hangs (R1463) become the default, their records' own conditions must hold: a second project for two steps, and a second full run under 600 idle lane seconds for the order that known hangs need (R1447) · [R1468.md](docs/roadmap/R1468.md) · tracked: PR-917
+- **R1468** · al-runner v3: before two steps (R1453) and known hangs (R1463) become the default, their records' own conditions must hold: a second project for two steps, and a second full run under 600 idle lane seconds for the order that known hangs need (R1447) · [R1468.md](docs/roadmap/R1468.md) · done (8aac4b98f)
 - **R1469** · al-runner v3: login replay with the mutant's number in a second file (B-2), built behind a switch, off by default; LethAL's own gate check for replay comes first, and it is judged only on a new full run under its own pre-commitment · [R1469.md](docs/roadmap/R1469.md) · closed 2026-12-18 — not kept by its pre-committed bar…
 - **R1470** · al-runner v3: where a full run's live request time goes, by purpose: half is kill-pair confirmation and a third is tests behind refused tests; no part over ten minutes can shrink without moving a verdict on today's al-runner · [R1470.md](docs/roadmap/R1470.md) · closed 2026-12-17 — a measurement; no part over the bar is removable without verdict risk
 - **R1471** · al-runner v3: a live request does not say why it was sent; every live request should name its purpose, from a closed set, on the existing per-request progress event · [R1471.md](docs/roadmap/R1471.md) · done (3ca90bd41)
