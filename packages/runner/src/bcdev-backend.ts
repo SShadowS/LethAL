@@ -2696,7 +2696,7 @@ export class BcDevMcpBackend implements ExecutionBackend {
 
 /**
  * The artifact's own `idRanges`, as one AL `SetFilter` expression over `Code Coverage."Object ID"`
- * (e.g. `79000..79199`, or `6175200..6175499|79000..79199` for a multi-range app).
+ * (e.g. `79000..79199`, or `91500..91599|79000..79199` for a multi-range app).
  *
  * MEASURED, and the reason this exists at all: unfiltered, `RunMutantWithCoverage` does not return
  * headers within 300 s even for a fixture whose test body is three lines — the `Code Coverage` table

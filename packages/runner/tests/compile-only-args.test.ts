@@ -17,11 +17,11 @@ describe("parseCompileOnlyArgs", () => {
       "--project",
       "U:/Git/do-lethal/Cloud",
       "--selector-id",
-      "6175466",
+      "91566",
       "--control-id",
-      "6175467",
+      "91567",
       "--table-id",
-      "6175468",
+      "91568",
       "--alc",
       "C:/alc/alc.exe",
       "--package-cache",
@@ -31,9 +31,9 @@ describe("parseCompileOnlyArgs", () => {
     ]);
     expect(a.projectDir).toBe("U:/Git/do-lethal/Cloud");
     expect(a.selectorIds).toEqual({
-      selectorId: 6175466,
-      controlId: 6175467,
-      tableId: 6175468,
+      selectorId: 91566,
+      controlId: 91567,
+      tableId: 91568,
     });
     expect(a.controlSymbolPath).toBe("U:/Git/LethAL/extensions/lethal-control/lethal-control.app");
   });

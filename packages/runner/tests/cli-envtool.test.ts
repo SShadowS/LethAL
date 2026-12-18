@@ -1545,8 +1545,8 @@ describe("bcDevBackendConfig (Important 4 — coverageMode config surface)", () 
 
 // ————————————————————————————————————————————————————————————————————————
 // R43: the compiler BUILD is not interchangeable. Measured 2026-07-27 on Continia Document
-// Output: `alc 18` writes OPC part names with single-encoded spaces (`Codeunit%206175272%20...`)
-// where `alc 17` double-encodes them (`Codeunit%25206175272%2520...`), so BC 28 cannot find the
+// Output: `alc 18` writes OPC part names with single-encoded spaces (`Codeunit%2091572%20...`)
+// where `alc 17` double-encodes them (`Codeunit%252091572%2520...`), so BC 28 cannot find the
 // parts and refuses the package with "Specified part does not exist in the package." — for any
 // project whose source file names contain spaces. With no override, the machine's newest AL
 // extension decided which compiler ran, and losing that lottery made a real app unpublishable.

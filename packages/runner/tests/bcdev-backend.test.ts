@@ -3544,13 +3544,13 @@ describe("fenced coverage — the server-side object-id filter", () => {
     const calls: Array<{ url: string; body: Record<string, unknown> }> = [];
     const { backend, cleanup } = await deployFenced(calls, {
       idRanges: [
-        { from: 6175200, to: 6175499 },
+        { from: 91500, to: 91599 },
         { from: 79000, to: 79199 },
       ],
     });
     try {
       await backend.run(ref, { coverage: "fenced", timeoutMs: 1000 });
-      expect(calls[0]?.body.coverageObjectIdFilter).toBe("6175200..6175499|79000..79199");
+      expect(calls[0]?.body.coverageObjectIdFilter).toBe("91500..91599|79000..79199");
     } finally {
       await cleanup();
     }

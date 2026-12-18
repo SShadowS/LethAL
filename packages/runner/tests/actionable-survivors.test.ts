@@ -28,7 +28,7 @@ const CAPS = {
 function entry(over: Partial<MutantManifestEntry> = {}): MutantManifestEntry {
   return {
     mutantId: "M0001",
-    file: "Al/Codeunit/Codeunit 6175297 CDO Send Cust. Statement Mgt.al",
+    file: "Al/Codeunit/Codeunit 91597 Stmt Mail Sender Mgt.al",
     startIndex: 4120,
     endIndex: 4171,
     startLine: 316,
@@ -36,10 +36,10 @@ function entry(over: Partial<MutantManifestEntry> = {}): MutantManifestEntry {
     operatorVersion: "1.0.0",
     astHash: "hash",
     objectType: "codeunit",
-    codeunitId: 6175297,
-    codeunitName: "CDO Send Cust. Statement Mgt.",
+    codeunitId: 91597,
+    codeunitName: "Stmt Mail Sender Mgt.",
     procedureName: "IsCustomerStatementReport",
-    originalText: 'CDOEMailTemplateLine.SetRange("Report ID", ReportId);',
+    originalText: 'MailTemplateLine.SetRange("Report ID", ReportId);',
     mutatedText: "",
     ...over,
   };
@@ -67,12 +67,12 @@ describe("MutantOutcome — a survivor carries everything needed to act on it", 
         mutant: entry(),
         verdict: "survived",
         batchIndex: 0,
-        coveringTests: ["CDO Send Cust Statement Tests.SendsToCustomer"],
+        coveringTests: ["Stmt Mail Sender Tests.SendsToCustomer"],
       },
     ]);
     const m = r.mutants[0];
     if (m === undefined) throw new Error("fixture drift");
-    expect(m.originalText).toBe('CDOEMailTemplateLine.SetRange("Report ID", ReportId);');
+    expect(m.originalText).toBe('MailTemplateLine.SetRange("Report ID", ReportId);');
     // A deletion operator's mutation IS the empty string — meaningful, not a missing field.
     expect(m.mutatedText).toBe("");
     expect(m.procedureName).toBe("IsCustomerStatementReport");
@@ -115,7 +115,7 @@ describe("MutantOutcome — a survivor carries everything needed to act on it", 
 
 describe("clipMutationText", () => {
   test("passes an ordinary statement through whole", () => {
-    const stmt = 'CDOEMailTemplateLine.SetRange("Report ID", ReportId);';
+    const stmt = 'MailTemplateLine.SetRange("Report ID", ReportId);';
     expect(clipMutationText(stmt)).toBe(stmt);
   });
 
@@ -420,13 +420,13 @@ describe("MutantOutcome.guardObserved — was the survivor ever exercised?", () 
           "2 reached: tests ran it and still passed, so check its result; 1 unknown. " +
           "See each: lethal explain <report.json> --suggest",
       );
-      expect(first).toContain("4 survived (2 never reached, 1 unknown)  CDO Send Cust.");
-      expect(second).toContain("1 survived  CDO Send Cust.");
+      expect(first).toContain("4 survived (2 never reached, 1 unknown)  Stmt Mail Sender");
+      expect(second).toContain("1 survived  Stmt Mail Sender");
     });
 
     test("a run that measured no reach prints nothing about it", () => {
       const text = summaryOf([survivor("M0001"), survivor("M0002")]).join("\n");
-      expect(text).toContain("2 survived  CDO Send Cust.");
+      expect(text).toContain("2 survived  Stmt Mail Sender");
       expect(text).not.toMatch(/reached|unknown/);
     });
   });
