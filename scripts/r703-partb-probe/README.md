@@ -78,16 +78,25 @@ Things the probe adds that the rule does not mention, so read them with the numb
 - **Failed reads inside the watch** (agreed with lethal-bugs and the orchestrator; R1478: BC's license check can fail any fresh
   session with HTTP 500 before AL runs):
   - the FIRST reading after the stop's answer (production's timing) must succeed, or the round is rejected;
-  - a later failed read is counted, and does not reject the round, only if the round has at least 200 good readings, no gap over
-    1,000 ms between good readings, and a good reading in the window's final second (59-60 s). The floor was 250 until a smoke
-    round of B (k=1, before any counted round, agreed with lethal-bugs) showed 227 readings in 60 s, a largest gap of 353 ms
-    and the last good reading at 59,961 ms: each read takes about 65 ms beyond the 200 ms sleep, so 250 was unreachable;
+  - a later failed read is counted, and does not reject the round, only if there is no gap over 1,000 ms between good readings
+    across the 60 s (which forces at least 60 good readings) and a good reading in the window's final second (59-60 s);
+  - **there is no count floor.** The rule first said at least 250 good readings, then 200. Both changes came from smoke rounds
+    before any counted round, each agreed with lethal-bugs:
+    - B (k=1): 227 readings in 60 s, largest gap 353 ms, last good reading at 59,961 ms. Each read takes about 65 ms beyond the
+      200 ms sleep, so 250 was unreachable.
+    - S1 (k=1): 209 good readings, largest gap 393 ms, last at 60,010 ms; clean.
+    - S3 (k=1): 172 good, 0 failed, largest gap 545 ms, last at 60,155 ms. Reads are slower while op N's session is still dying,
+      so any fixed count rejects rounds whose coverage is fine.
   - a fresh Success or Failure at any good reading still fails the round;
   - an arm whose failed-read rate is above 5 % is reported INFRA-DEGRADED, and the orchestrator decides before it counts;
-  - every arm reports its first-reading failure rate: the expected rate at which Part B's production read falls back to
-    `timeout`;
+  - every arm reports its first-reading failure rate: the expected rate at which Part B's production read fails its first
+    try (production then retries twice, and only then scores `error`/`completion-unread`: the spec);
   - every other arm (A, A-lock, D, C, latency, spread) and the A-k1 rerun keep the strict rule: any failed read rejects.
-- **`latency`** reports the time from the stop to the held call's answer, labelled as that and not as "session gone".
+- **`latency`** reports the time from the stop SENT to the held call's answer, labelled so and not as "session gone". The time from
+  the stop's ANSWER is logged beside it; a smoke round measured it at −22 ms (the held call answered before the stop's own reply), so
+  it is no usable clock.
+- **FROZEN (lethal-bugs' condition, 2026-12-19):** from the first counted round of run 3, no watch rule changes. A rule that then
+  proves wrong rejects its arm, and the orchestrator rules.
 - **Every arm counts its status reads and failed reads** and reports the rate. A failed read still rejects its round.
 - **A-k1, first run** (`A-k1.jsonl`, run 2, 10:59Z): 9 of 10 ok; round 2 failed on HTTP 500 "Object reference not set to an instance of an
   object" on a Status read. The arm is REJECTED, and that stands as recorded. **One rerun only,** if the orchestrator confirms:

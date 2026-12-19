@@ -7,7 +7,7 @@
  *     with methodResult present fails the round ("fresh"). The round logs the reading count, the time (ms after the stop) of the LAST change
  *     to the line (count, rawResult, startTime, finishTime) and the line's last values. The held call must answer within 60 s of the stop,
  *     else the round is "void" (counted apart; it rejects the arm like an incomplete round). B's old second reading is this watch.
- *  3. latency: stopToHeldAnswerMs, the time from the stop's answer to the held call's answer. A held call with no answer by 60 s is void.
+ *  3. latency: stopToHeldAnswerMs, the time from the stop SENT to the held call's answer. A held call with no answer by 60 s is void.
  *  4. Every Status call and every failed one (HTTP status not 200, or unparsable) is counted per round and in total, with the first 300
  *     characters of each failure body. A failed read still rejects its round.
  *
@@ -261,7 +261,7 @@ interface Watch {
   readonly failedReadings: number;
   readonly maxGoodGapMs: number | null; // null: fewer than two good readings
   readonly lastGoodReadingMs: number | null; // ms after the stop's answer
-  /** The read rule: the first reading must succeed; later failures are tolerated only with >= 200 good readings, no good-to-good gap over 1000 ms, and a good reading in 59 000-60 000 ms. */
+  /** The read rule: the first reading must succeed; later failures are tolerated only with no good-to-good gap over 1000 ms (no count floor: README, frozen), and a good reading in 59 000-60 000 ms. */
   readonly readRuleFailure: string | null;
   readonly lastLineChangeMs: number | null; // null: the line never changed after the first reading
   readonly firstLine: LineKey | null;
@@ -314,7 +314,6 @@ async function watchAfterStop(server: Server, held: Tracked, stopAnsweredAt: num
   const problems: string[] = [];
   if (!firstReadingOk) problems.push("first reading failed");
   else {
-    if (readings < 200) problems.push(`only ${readings} good readings (need 200)`);
     if (maxGap !== null && maxGap > 1000) problems.push(`a gap of ${maxGap} ms between good readings (limit 1000)`);
     if (lastGoodAt === null || lastGoodAt < 59_000) problems.push(`no good reading in the final second (last at ${lastGoodAt} ms)`);
   }
@@ -539,7 +538,7 @@ async function armC(ctx: Ctx): Promise<Round> {
 
 // ---------- R703's two extra readings (no decision rule) ---------------------------------------------------------------------------
 
-/** latency: stop a CpuHang; stopToHeldAnswerMs is the time from the stop's answer to the held call's answer. No census. Void after 60 s. */
+/** latency: stop a CpuHang; stopToHeldAnswerMs is the time from the stop SENT to the held call's answer. No census. Void after 60 s. */
 async function armLatency(ctx: Ctx): Promise<Round> {
   const { server } = ctx;
   await call(server, "ClearAll", {});
@@ -547,12 +546,16 @@ async function armLatency(ctx: Ctx): Promise<Round> {
   const running = await waitStatus(server, (st) => st.row?.index === 1 && st.row.state === "running" && (st.row.sessionId ?? 0) > 0, 40_000);
   if (running?.row === undefined) return rejected(held.promise, "CpuHang never showed a running row");
   await sleep(2000);
+  // Measured from the stop SENT: the held call can answer before the stop call's own reply arrives (smoke: -22 ms
+  // from the stop's answer), so "stop sent -> held call's answer" is the reading; the old one is kept beside it.
+  const stopSentAt = performance.now();
   const stop = await post(server, "StopAt", { methodIndex: 1, methodToken: running.row.token, holdMs: 0 }, 60_000);
   const stopAnsweredAt = performance.now();
   const stopAnswer = parseStop(stop);
-  while (held.doneAt === undefined && performance.now() - stopAnsweredAt < WATCH_MS) await sleep(50);
+  while (held.doneAt === undefined && performance.now() - stopSentAt < WATCH_MS) await sleep(50);
   const answered = held.doneAt !== undefined && held.result !== undefined && held.result.status !== 0;
-  const ms = answered && held.doneAt !== undefined ? Math.round(held.doneAt - stopAnsweredAt) : null;
+  const ms = answered && held.doneAt !== undefined ? Math.round(held.doneAt - stopSentAt) : null;
+  const fromStopAnswerMs = answered && held.doneAt !== undefined ? Math.round(held.doneAt - stopAnsweredAt) : null;
   if (stopAnswer?.stopped !== true) {
     return { outcome: "rejected", reason: `the stop did not land: ${JSON.stringify(stopAnswer)}`, stop: brief(stop), stopAnswer, stopToHeldAnswerMs: null };
   }
@@ -563,6 +566,7 @@ async function armLatency(ctx: Ctx): Promise<Round> {
     stop: brief(stop),
     stopAnswer,
     stopToHeldAnswerMs: ms,
+    stopAnswerToHeldAnswerMs: fromStopAnswerMs,
     held: held.result === undefined ? "did not answer within 60 s of the stop" : brief(held.result),
   };
 }
