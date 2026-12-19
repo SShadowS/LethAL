@@ -110,6 +110,9 @@ the progress row shows the method completed (`lastCompletedIndex >= index`). It 
      - Part A's rule holds (unchanged), OR
      - the row is ours, its index AND token equal the stop decision's, and `methodResult` is a fresh Success or Failure;
    - an absent field, a read that fails, or a mismatch keeps `timeout`: today's rule, never a guess.
+   - **A failed read is "unknown", always** (the orchestrator's rule, 2026-12-19): the probe saw one HTTP 500 ("Object reference
+     not set") on this read on bc1. Whatever its cause, a status read that fails (an HTTP error, a timeout, or an answer that does
+     not parse) leaves the mutant with today's outcome. It never reads as a pass, a fail or a refusal, and a red test pins this.
 4. **Single path:** the stop hook first reads row 1's token (one bounded `getOperationStatus`), then calls
    `stopHungRunAt(1, token)`. If the token read fails, it falls back to today's `stopHungRun`; then Part B cannot apply,
    and the result is Part A's or `timeout`.

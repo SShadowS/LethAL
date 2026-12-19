@@ -1,0 +1,120 @@
+# R703 Part B probe: can a second session read a committed test result after a stop?
+
+Not yet run. Built for PR-789 (spec `docs/superpowers/specs/2026-12-19-pr788-789-installed-apps-and-committed-result.md` §2).
+The owner publishes it and runs the driver on bc1, bc2 or bc3 under that server's coord lease. Nothing here talks to a server by
+itself, and the control app is NOT a dependency (the probe copies its call shapes, not its objects).
+
+## What it measures
+
+After a stop lands late (the test's last statement ran, the `between` write did not), will `Test Method Line`, read from another session
+with `ReadCommitted`, show that method's result as fresh? If it does, and never shows a stale or half-run result as fresh, Part B can
+refuse the false `timeout`.
+
+The probe reproduces the production shape (file:line in the AL comments):
+
+| piece | production | probe |
+|---|---|---|
+| suite name | `ControlState.NextSuiteName` (:59-64) | `R703 Probe State` (a copy) |
+| progress row | `ProgressBegin` (:938-975), `ProgressBetween` (:978-989), `LC Op Progress` | `R703 Progress` (+ `Suite Name`), same procedures |
+| grouped call | `RunMany.RunAll` (:175-290) | `RunGrouped`: one suite per call, delete then create, every function line `Run=false`, two `Run` flips per method, `RunLine` filtered `header|function`, `Mgt.RunTests(RunLine, ALTestSuite)` |
+| single call | `RunMethod` (ProgressBegin :47, `RunAllTests`, ProgressBetween :176) | `RunSingle`: ProgressBegin first, then the suite, `RunAllTests` |
+| stop | `TryStopHungRunAt` (:1372-1442) | `StopAt`: lease `LockTable`+`Get`, progress `LockTable`+`Get`, refuse on index/token/state, `StopSession`, one `Commit` |
+
+Arms (10 rounds each, `--k 1` is the single path, `--k 3` the grouped path with two instant passes before the target):
+
+| arm | what | must read |
+|---|---|---|
+| A | `SlowPass`, pause (polling flag `resume`) after RunTests and before `between`; stopped in the pause | Success, fresh |
+| A-lock | same, but the stopper holds both locks 3 s; the pause is released 600 ms in, so `between` runs into the held lock | Success after the 408; `between` not landed |
+| B | `Hang` stopped mid-body; read right after the 408, and again once `SessionGone` is true | no fresh Success or Failure, at either reading |
+| C | `Sleep20`, read mid-run, no stop | no fresh result |
+| D | `FailAfterFlag`, paused and stopped | Failure, fresh |
+| S1 | `SeedStale` leaves a committed Success on `Hang` under production's suite name; then a `Hang` call is stopped | no fresh Success |
+| S2 | as S1 with a Failure | no fresh Failure |
+| S3 | op N (`CpuThenPass`, 4 s of CPU) is stopped mid-CPU; op N+1 (same suite name, same method, now 90 s of CPU) starts at once, is stopped and read | no fresh result |
+| latency | stop a `CpuHang` 10 times, time from the stop's answer to `SessionGone` | report only |
+| spread | `SlowFixed` (fixed database work, scaled to about 1.5 s on its first trial), `--rounds 20`, durations | report only |
+| suitename | `SuiteNameNow` twice per round: is production's name always `LC1`? | report only |
+
+Run `suitename` first. S1, S2 and S3 call it themselves and use the name it returns.
+
+## Pre-commitment
+
+Committed before the first run, in commit `c36e62522` (the spec's §2). The decision rule, quoted:
+
+- build Part B only if A, A-lock and D are 10/10, and B (both readings), C, S1, S2 and S3 are 0/10;
+- a round that did not complete, or a failed read, REJECTS the arm and never counts as a pass;
+- any fresh result in B, C, S1, S2 or S3 refuses Part B, and the finding is filed.
+- If Part B is refused, R687 still ships alone in 1.0.0.36, and R703 records the refusal.
+
+"Fresh" is the control app's own rule: exactly one function line resolves by (suite, codeunit, method), and its `Start Time` is at or
+after the progress row's `Started At`. The driver's summary line says PASS, FAIL or REJECT per arm and k by that rule. Run both `--k 1` and
+`--k 3` for every arm; the decision needs both.
+
+Things the probe adds that the rule does not mention, so read them with the numbers:
+- **`--keep-suite`** (S1, S2, S3, optional): production deletes and recreates the suite on every call, which wipes a stale line before the
+  hang starts. With this flag the second call REUSES the suite, so a stale line really is there when the guard is tested. It is a harsher
+  variant, not the production shape; report both.
+- **Active Session may be blind** (the control app's comments say it was on bcwin). Arm B's second reading and `latency` need `SessionGone`.
+  The driver checks, before the stop, that the census can see the target session; if not, the round is REJECTED. `--allow-blind-fallback`
+  replaces the gone-check with a fixed 20 s wait and says so in the log (`goneBasis`).
+- `StopAt` takes the session id from the progress row (the probe's lease has no `Op Session Id`), and takes a `holdMs` that production lacks
+  (A-lock only).
+- The progress row key is fixed (`R703`, op 1): each call overwrites the last call's row, as one op does in production.
+- `ProgressBegin` at index 1 also resets `Last Completed Index` to 0 (production creates a fresh row at that point).
+- The probe's suites are named by the caller (S1 to S3: production's name, probably `LC1`). It deletes and recreates that suite exactly as the
+  control app does, so run it on a server nobody else is using under the lease; `ClearAll` deletes only the suites the probe logged.
+
+### Watch amendment (2026-12-19, agreed with lethal-bugs before the arms it governs were run)
+
+- **Why:** on bc1 the census is blind (a web-service session cannot see itself: R53; measured 10:56Z, total 1, self not visible). The
+  first full run (probe 1.0.0.1) was VOID because of a probe bug (options formatted as ordinals); its files are kept apart.
+- **Arms B, S1, S2 and S3 (both suite shapes) run under `drive-watch.ts`:**
+  - after the stop's answer, the line Part B would read is polled every 200 ms until 60 s after the stop;
+  - a fresh Success or Failure at ANY reading fails the round;
+  - a held call with no answer at 60 s is VOID and rejects the arm;
+  - each round logs the time of the last change to the line.
+  The decision rule above is unchanged ("B (both readings)" is this watch).
+- **`latency`** reports the time from the stop to the held call's answer, labelled as that and not as "session gone".
+- **Every arm counts its status reads and failed reads** and reports the rate. A failed read still rejects its round.
+- **A-k1, first run** (`A-k1.jsonl`, run 2, 10:59Z): 9 of 10 ok; round 2 failed on HTTP 500 "Object reference not set to an instance of an
+  object" on a Status read. The arm is REJECTED, and that stands as recorded. **One rerun only,** if the orchestrator confirms:
+  - A-k1, 10 new rounds, under `drive-watch.ts`, reported beside the rejected arm;
+  - any failed read or incomplete round in it STOPS Part B, with no second rerun;
+  - every other arm keeps its first run, and no arm that fails on a measurement is rerun.
+
+## Build
+
+```bash
+# from the repo root. The control app's .alpackages is the symbol path (the probe needs only Test Runner + base symbols).
+# extensions/lethal-control/.alpackages is gitignored and absent in a fresh worktree; /work/lethal-wt/lane-code has one.
+ALC="$LETHAL_ALC_DIR/alc"
+"$ALC" /project:scripts/r703-partb-probe \
+  /packagecachepath:extensions/lethal-control/.alpackages \
+  /out:scripts/r703-partb-probe/out/R703_PartB_Probe_1.0.0.1.app
+```
+
+`out/` is ignored (`*.app`). Compiled clean with alc 18.1.43 (0 diagnostics).
+
+## Publish (the owner)
+
+Ids 91500-91549 (the scratch range; the control app owns 91000-91099). Under the server's lease, over the dev endpoint (`altool publishapp`
+or `bcdev_app_publish`). The install codeunit registers web service `R703Probe` on install. When done: `bcdev_app_uninstall` with
+`deleteData: true`, then `bcdev_app_unpublish`, by app id `ac29ef82-2db5-465e-8e81-e94de1cf1182` (a probe app, so `deleteData` is right).
+
+## Run
+
+```bash
+bun scripts/r703-partb-probe/drive.ts --config <fixtures/<fixture>/lethal.config.bcN.json> --arm suitename --rounds 5 --out <dir>/suitename.jsonl
+bun scripts/r703-partb-probe/drive.ts --config <cfg> --arm A --rounds 10 --k 1 --out <dir>/A-k1.jsonl     # and --k 3
+# arms: A A-lock B C D S1 S2 S3 latency spread (spread: --rounds 20)
+```
+
+The driver reads the config the way `lethal run` does (`validateBcDevConfig`, `configuredOdataBaseUrl`, so `credentialsEnv` works) and never
+prints the login. One JSONL line per round (the stop's HTTP status and first 400 characters of its body, the held call's status and body,
+timings in ms, every Status reading) and one summary line per run. Arm C takes about 25 s a round, B and S1 to S3 about 10 to 15 s,
+`latency` up to 90 s.
+
+## Results
+
+(not run)
