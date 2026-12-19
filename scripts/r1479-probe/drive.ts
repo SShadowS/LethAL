@@ -362,7 +362,10 @@ async function round(
     message: string | null;
   }[];
   ev.lateFromN = marks.some((c) => c.mark !== null && c.mark.op === opN);
-  ev.lateFromM = marks.some((c) => c.method === workMethod && c.mark !== null && c.mark.op === opM);
+  // H2 is only a question where op N+1 was STOPPED (P1, P2); elsewhere its own finished mark is expected.
+  ev.lateFromM =
+    (arm === "P1" || arm === "P2") &&
+    marks.some((c) => c.method === workMethod && c.mark !== null && c.mark.op === opM);
   ev.nonMarkFailure = marks.some((c) => c.mark === null && c.message !== null);
   ev.ownForeign = (ev.ownM as { foreign: number } | undefined)?.foreign ?? null;
   return ev;

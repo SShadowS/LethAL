@@ -49,6 +49,8 @@ op N+1 starts at once after the stop's answer.
   - 1.0.0.3 (smoke P0 k=1, 16:58Z): the tables get `InherentPermissions = RIMD`. A test runs under the runner's
     restricted permissions, so the flag read failed with a permission error, which P0 counted as foreign (rule 1
     worked). This changes no arm and no rule.
+  - Driver (smoke P0, 17:01Z): `lateFromM` is set only in P1 and P2, as rule 4 says. In P0 it flagged op N+1's own
+    finished mark, which is expected there. This is a label in the tally, not a rule change.
 - **Counted rounds:**
 
   | arm | k=3 | k=1 |
