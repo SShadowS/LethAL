@@ -1,10 +1,12 @@
 import { beforeAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { initParser } from "@lethal/engine";
 import type { ActivationConfig } from "../src/activation";
+import type { ExecutionBackend } from "../src/backend";
 import {
+  DependencyUnreadableError,
   InstalledAppsError,
   changedInstalledIds,
   installedAppsDigest,
@@ -17,6 +19,7 @@ import { testsInAlSource } from "../src/discovery";
 import { CONTROL_APP_ID, HarnessVerifier } from "../src/harness";
 import { explainNewTests, testDigestsOfModel } from "../src/test-digest";
 import { buildTestAppModel } from "../src/testpage-scan";
+import { verifyInstalledApps } from "../src/verify";
 
 /**
  * R687: the installed-app list in every BC test digest. Pure parts here (the `I` line, its
@@ -242,6 +245,106 @@ describe("R687 HarnessVerifier.fetchInstalledApps", () => {
     const f = fakeFetch(404, "no such action");
     await expect(new HarnessVerifier(CFG, f.fetchFn).fetchInstalledApps()).rejects.toThrow(
       "HTTP 404",
+    );
+  });
+});
+
+// Verify's side: the list it reads fresh, minus the project's target, its test app and the
+// control app; and the wiring that hands it to the plan (a red check found the call site untested).
+describe("R687 verifyInstalledApps and runVerify's wiring", () => {
+  const TARGET = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+  const TESTAPP = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+  const dirsWith = () => {
+    const root = mkdtempSync(join(tmpdir(), "r687-verify-"));
+    const projectDir = join(root, "app");
+    const testDir = join(root, "test");
+    for (const [dir, id] of [
+      [projectDir, TARGET],
+      [testDir, TESTAPP],
+    ] as const) {
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(
+        join(dir, "app.json"),
+        JSON.stringify({ id, name: `n-${id}`, publisher: "p", version: "1.0.0.0" }),
+      );
+    }
+    return { root, projectDir, testDir };
+  };
+  const backendListing = (reads: () => Promise<readonly { id: string; version: string }[]>) =>
+    ({ installedApps: reads }) as unknown as ExecutionBackend;
+  const own = () => [row(TARGET, "1.0.0.1"), row(TESTAPP, "1.0.0.2"), row(CONTROL_APP_ID, "1.0.0.36")];
+
+  test("the project's target, its test app and the control app are left out; another app is in", async () => {
+    const d = dirsWith();
+    try {
+      const first = await verifyInstalledApps(
+        backendListing(async () => [...own(), row(A, "1.0.0.0")]),
+        d.testDir,
+        d.projectDir,
+      );
+      expect(first).toBe(installedAppsDigest([row(A, "1.0.0.0")], new Set<string>()));
+      const ownMoved = await verifyInstalledApps(
+        backendListing(async () => [
+          row(TARGET, "9.0.0.0"),
+          row(TESTAPP, "9.0.0.0"),
+          row(CONTROL_APP_ID, "9.0.0.0"),
+          row(A, "1.0.0.0"),
+        ]),
+        d.testDir,
+        d.projectDir,
+      );
+      expect(ownMoved).toBe(first);
+      const otherMoved = await verifyInstalledApps(
+        backendListing(async () => [...own(), row(A, "2.0.0.0")]),
+        d.testDir,
+        d.projectDir,
+      );
+      expect(otherMoved).not.toBe(first);
+    } finally {
+      rmSync(d.root, { recursive: true, force: true });
+    }
+  });
+
+  test("a read that fails, or a malformed row, is dependency-unreadable, never an empty list", async () => {
+    const d = dirsWith();
+    try {
+      await expect(
+        verifyInstalledApps(
+          backendListing(async () => {
+            throw new InstalledAppsError("the server did not answer");
+          }),
+          d.testDir,
+          d.projectDir,
+        ),
+      ).rejects.toBeInstanceOf(DependencyUnreadableError);
+      await expect(
+        verifyInstalledApps(
+          backendListing(async () => [row("not-a-guid", "1.0.0.0")]),
+          d.testDir,
+          d.projectDir,
+        ),
+      ).rejects.toBeInstanceOf(DependencyUnreadableError);
+    } finally {
+      rmSync(d.root, { recursive: true, force: true });
+    }
+  });
+
+  test("a backend with no installedApps (no server) gives no I line input", async () => {
+    const d = dirsWith();
+    try {
+      expect(
+        await verifyInstalledApps({} as unknown as ExecutionBackend, d.testDir, d.projectDir),
+      ).toBeUndefined();
+    } finally {
+      rmSync(d.root, { recursive: true, force: true });
+    }
+  });
+
+  test("runVerify hands verifyInstalledApps to planVerify as `installed` (source pin)", async () => {
+    const src = await Bun.file(join(import.meta.dir, "../src/verify.ts")).text();
+    const call = src.slice(src.indexOf("const plan = await planVerify({"));
+    expect(call.slice(0, call.indexOf("});"))).toContain(
+      "installed: () => verifyInstalledApps(backend, args.testDir, projectPath)",
     );
   });
 });
