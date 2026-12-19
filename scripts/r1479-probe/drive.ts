@@ -51,6 +51,8 @@ interface CallAnswer {
   readonly opId: number;
   readonly sessionId: number;
   readonly results: LineRow[];
+  /** Single path only: production's own read, `Mgt.TestResultsToJSON(codeunit line)`, as text. */
+  readonly testResultsJson?: string;
   readonly endedAt: string;
 }
 
@@ -214,7 +216,28 @@ function ownCheck(ans: CallAnswer): { foreign: number; rows: unknown[] } {
       readAt: r.readAt,
     };
   });
-  return { foreign, rows };
+  // Single path: production's own answer (TestResultsToJSON) may carry every function line of the codeunit. The probe's
+  // methods never pass, so any Success, or any message that is not this call's own MARK, is foreign (README rule 2).
+  const prod: unknown[] = [];
+  if (ans.testResultsJson !== undefined) {
+    const parsed = JSON.parse(ans.testResultsJson) as {
+      testResults?: { method?: string; result?: number; message?: string }[];
+    };
+    for (const t of parsed.testResults ?? []) {
+      const mk = parseMark(t.message);
+      const ownMark = mk !== undefined && mk.op === ans.opId && mk.sid === ans.sessionId;
+      const isForeign = t.result === 2 || (t.message !== undefined && t.message !== "" && !ownMark);
+      if (isForeign) foreign++;
+      prod.push({
+        method: t.method ?? null,
+        result: t.result ?? null,
+        foreign: isForeign,
+        mark: mk ?? null,
+        message: t.message ?? null,
+      });
+    }
+  }
+  return { foreign, rows, ...(ans.testResultsJson !== undefined ? { production: prod } : {}) };
 }
 
 async function round(
@@ -348,6 +371,13 @@ async function round(
 async function main(): Promise<void> {
   const a = args();
   const s = await loadServer(a.config);
+  // Banner: the installed probe as the app itself reports it (by its own module info), so no result is placed by time.
+  const version = await call<Record<string, unknown>>(s, "Version", {});
+  appendFileSync(
+    a.out,
+    `${JSON.stringify({ banner: true, at: new Date().toISOString(), ...version, ...a, config: undefined })}\n`,
+  );
+  console.log(`[r1479 probe] ${JSON.stringify(version)}`);
   await call(s, "ClearAll", {});
   const tally = {
     rounds: 0,

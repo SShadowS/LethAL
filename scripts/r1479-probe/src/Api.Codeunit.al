@@ -15,6 +15,9 @@ using System.TestTools.TestRunner;
 /// fencing, and every result read also returns the line's full message and stack.</summary>
 codeunit 91585 "R1479 Probe API"
 {
+    var
+        SingleTestResultsJson: Text;
+
     [ServiceEnabled]
     procedure RunCall(SuiteLetter: Text; MethodsCsv: Text; OpId: Integer) Result: Text
     var
@@ -48,13 +51,31 @@ codeunit 91585 "R1479 Probe API"
         Obj.Add('sessionId', SessionId());
         Obj.Add('path', Methods.Count() = 1 ? 'single' : 'grouped');
         Obj.Add('results', Results);
+        if Methods.Count() = 1 then
+            Obj.Add('testResultsJson', SingleTestResultsJson);
         Obj.Add('endedAt', Format(CurrentDateTime, 0, 9));
+        Obj.WriteTo(Result);
+    end;
+
+    /// <summary>The probe's own installed identity, for each output file's banner (no extension list is read).</summary>
+    [ServiceEnabled]
+    procedure Version() Result: Text
+    var
+        Info: ModuleInfo;
+        Obj: JsonObject;
+    begin
+        NavApp.GetCurrentModuleInfo(Info);
+        Obj.Add('appId', Format(Info.Id));
+        Obj.Add('name', Info.Name);
+        Obj.Add('version', Format(Info.AppVersion));
+        Obj.Add('sessionId', SessionId());
         Obj.WriteTo(Result);
     end;
 
     local procedure RunSingle(CodeunitId: Integer; MethodName: Text; OpId: Integer): JsonArray
     var
         Line: Record "Test Method Line";
+        CodeunitLine: Record "Test Method Line";
         Mgt: Codeunit "Test Suite Mgt.";
         LogInMgt: Codeunit LogInManagement;
         ALTestSuite: Record "AL Test Suite";
@@ -75,6 +96,12 @@ codeunit 91585 "R1479 Probe API"
         WorkDate(LogInMgt.GetDefaultWorkDate());
         Mgt.RunAllTests(Line);
         ProgressBetween(OpId, 1);
+        // Production's own read, FIRST (RunMethod.Codeunit.al :178-181): the codeunit line into TestResultsToJSON, which
+        // may carry every function line of the codeunit. The probe's own line read comes after it.
+        CodeunitLine.SetRange("Test Suite", SuiteName());
+        CodeunitLine.SetRange("Line Type", CodeunitLine."Line Type"::Codeunit);
+        CodeunitLine.FindFirst();
+        SingleTestResultsJson := Mgt.TestResultsToJSON(CodeunitLine);
         Results.Add(LineResult(Mgt, FnLineNo));
         exit(Results);
     end;

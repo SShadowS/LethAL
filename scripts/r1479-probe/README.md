@@ -17,6 +17,17 @@ next call's line, and production's grouped and single paths read that line once 
   read>')`. The runner stores it on the line, so every result names the op and session that wrote it, and when and
   what that method read. Any other failure text (BC's stop text, a runner error) is logged in full with its stack.
 - **Progress rows** are keyed by op, as production's are. Each row holds its session id and the `between` commit time.
+- **Production's own read is copied on both paths.** Grouped: `FnLine.Get` after `ProgressBetween`'s Commit. Single:
+  `Mgt.TestResultsToJSON(codeunit line)` after `ProgressBetween` (RunMethod.Codeunit.al :178-181), which may carry every
+  function line of the codeunit. It is returned as `testResultsJson`, and the probe's own line read comes after it.
+  The probe's methods never pass, so in that answer any Success, or any message that is not the call's own MARK,
+  counts as foreign.
+- **The watch never overlaps the read it judges (lethal-code's SHOULD 2).** In P0, P3 and P4 no probe read touches LC1
+  while op N+1 runs. The driver waits for op N+1's answer, and only then starts the 60 s watch. (The only polling, for
+  op N's row to read running, ends before op N is stopped.) In P1 and P2 the driver polls op N+1's row to time its stop,
+  as R703 did.
+- **Banner:** each output file starts with the probe's own app id and version, read by the app itself through
+  `NavApp.GetCurrentModuleInfo`, so no result is placed by time.
 - **The driver** (`drive.ts`): one JSON line per round, one summary line. After op N+1, every round watches LC1 for
   60 s (a reading every 250 ms) and logs every change of any line, with times.
 
@@ -46,7 +57,8 @@ op N+1 starts at once after the stop's answer.
   | P0 | 5 rounds after each P-arm run, at its k | |
 
 - **What a zero means:** no event in 30 rounds bounds the rate below 10 % (95 %, rule of three); in 10 rounds, below
-  26 %. A zero never proves the rate is zero, and the verdict says so.
+  26 %. So P1, P3 and P2 at k=1, and P2 and P4 at k=3, bound only below 26 %. A zero never proves the rate is zero,
+  and the verdict says so.
 - **Decision rules:**
   1. **P0 must be clean.** Any foreign row in P0 means a probe bug: STOP, find it, and re-smoke.
   2. **EXPOSED:** in P3 or P4, any row of op N+1's own answer that is not op N+1's own MARK. That includes op N's MARK
