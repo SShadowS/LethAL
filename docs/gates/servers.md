@@ -352,8 +352,36 @@ pair is one ordinary run of the gate there; add the pair to this table when it p
 
 ### server1 (192.168.2.157), the default host since 2026-11-05
 
-**The current proof for `bc1`-`bc3` is coord PR-926's, on 2026-12-18, under LethAL Control 1.0.0.35 (R1477:
-1.0.0.34's code with comments only changed) and the fixtures whose comments R1477 rewrote** (the table right below).
+**The current proof for `bc1`-`bc3` is coord PR-789's, on 2026-12-19, under LethAL Control 1.0.0.36 (R687: the
+`InstalledApps` action, the only AL change)** (the table right below).
+- **Driver:** `/coord/handoff/PR-789/prove.sh` (PR-926's, with lane code, 1.0.0.36 and the PR-789 paths, plus R687's
+  measurement: the count of `installed-apps-changed-during-run` in every gate log), head 96237cc18 (branch
+  lethal/pr-788-789), each server under its own coord lease and in its OWN worktree (`pr789-bc1`, `pr789-bc2`,
+  `pr789-bc3`).
+- **Run 1** (5cded6850, from 14:53:38Z) stopped on `lend/R1` on all three: a warning outside its set, no verdict changed.
+  The orchestrator ruled that a resume of a run with no digests warns `test-digests-unavailable`, and pre-committed lend's
+  five resume legs gaining it (`docs/superpowers/specs/2026-12-19-pr789-lend-warning-sets-precommitment.md`). Run 1's
+  logs are kept in `prove/<server>/run1-lend-block/`.
+- **Run 2** (96237cc18, from 15:31:58Z, the same leases held):
+  - setup published the pinned 1.0.0.36 build (sha256 a31c3ddf…) as an upgrade from 1.0.0.35, read back as
+    `already-pinned` before the first gate and after the last, with doctor clean;
+  - every gate passed its own comparison with its baseline, at the same scope as PR-926's (`bcdev` 3/17/6, `tables`
+    342/83/25, `verify-scale` step 3 equal to `tables.baseline.json` on a fresh artifact);
+  - lend's resume legs showed exactly the pre-committed sets;
+  - R687's measurement was 0 in all 29 gate logs;
+  - no suspend overlapped (server1's alive marks run unbroken from 14:50 to 16:55Z);
+  - leases were released healthy: bc3 16:30:28Z, bc2 16:30:34Z.
+- **`itest:bcdev-prune` on bc1:** it refused at start (StaleTestAppError), because kraken's restart of bc1 at about 12:00Z had
+  removed the Sandbox Prune pair.
+  - bc1 was released healthy at 16:13Z, and `bc-republish.ts republish --mint sandbox-prune sandbox-prune
+    sandbox-prune-tests`, under its own lease, published the target at the minted 1.0.20806.29233 and the tests app at
+    1.0.0.0, both read back.
+  - Then, under a new lease, the gate was confirmed against its frozen baseline (no re-record), 16:15:06 to 16:57:08Z,
+    with R687's measurement 0. Released healthy at 16:57:22Z.
+- **The full al-runner v3 gate** passed at 96237cc18 (D1, D1c and T included), `/coord/handoff/PR-789/v3-gate-full.log`.
+
+**PR-926's proof, on 2026-12-18, under LethAL Control 1.0.0.35 (R1477: 1.0.0.34's code with comments only changed) and
+the fixtures whose comments R1477 rewrote, is the one before it.**
 - **Driver:** `/coord/handoff/PR-926/prove.sh` (PR-590's `prove-nt.sh` with lane bugs, 1.0.0.35, the PR-926 paths
   and cores 8-15), head 71e0c99cd (branch lethal/pr-926), each server under its own coord lease and in its OWN
   worktree (`pr926-bc1`, `pr926-bc2`, `pr926-bc3`), all three from 15:27:16Z.
@@ -385,15 +413,15 @@ pair is one ordinary run of the gate there; add the pair to this table when it p
   a1c599a6a, 48 killed, `/coord/handoff/PR-623/bcdev-names.log`); setup then kept its minted build, doctor clean
   (`bc2-setup3.log`).
 - **`bc4` and `bc5` stayed on 1.0.0.29** (the setup script's per-server pin, until PR-738): their proof rows are
-  unchanged. Since PR-738 setup publishes the current control there (1.0.0.35 since PR-926) unless a run names
+  unchanged. Since PR-738 setup publishes the current control there (1.0.0.36 since PR-789) unless a run names
   `--control-pin pr309`.
 
 | server | gate | LethAL Control | proof (log) |
 |---|---|---|---|
-| `bc1` | setup; `itest:bcdev`, `bcdev-names`, `bcdev-wrapped`, `tables`, `chunked`, `harden`, `lend`, `lease`, `verify`, `testapp`, `agreement`, `verify-scale`, `stale-publish` | 1.0.0.35 | `/coord/handoff/PR-926/prove/bc1/<gate>.log`, `run.log`, `setup.log`, `readback-*.log`, `doctor-*.log` beside them (PR-590's under 1.0.0.34: `/coord/handoff/PR-590/prove/bc1/`) |
-| `bc2` | setup; the same 13, and `itest:hang` | 1.0.0.35 | `/coord/handoff/PR-926/prove/bc2/<gate>.log`, `run.log`, `setup.log`, `readback-*.log`, `doctor-*.log` beside them (PR-590's: `/coord/handoff/PR-590/prove/bc2/`) |
-| `bc3` | setup; the same 13, and `itest:hang` | 1.0.0.35 | `/coord/handoff/PR-926/prove/bc3/<gate>.log`, `run.log`, `setup.log`, `readback-*.log`, `doctor-*.log` beside them (PR-590's: `/coord/handoff/PR-590/prove/bc3/`) |
-| `bc1` | `itest:bcdev-prune` (PR-671 step 5): proven on bc1 only, 2026-12-06: recorded 06:10:10 to 07:08:43Z, confirmed (PASS) 07:09:57 to 08:09:33Z on fc1d03d7f; its fixture pair is published by hand (R1364) and stays on bc1, see below; prove it on bc2 or bc3 before running it there. Passed again 2026-12-15, 22:07:13 to 22:59:18Z on 4dbab3292 (PR-847). **Recorded again 2026-12-16 for the fixed test order (R1412)**, 12:18:49 to 13:00:59Z, confirmed (PASS) 13:00:59 to 13:43:53Z on baeee4572. **Confirmed under 1.0.0.35 on 2026-12-18 (PR-926)**, 16:30:41 to 17:13:21Z on 71e0c99cd, against that baseline, no re-record | 1.0.0.35 | `/coord/handoff/PR-671/prove/bc1/bcdev-prune.record.log`, `bcdev-prune.confirm.log`, and the four stopped attempts beside them; `/coord/handoff/PR-847/bcdev-prune.log`; `/coord/handoff/PR-863/gates2/prune-record.log`, `prune-confirm.log`; `/coord/handoff/PR-926/prove/bc1/bcdev-prune.log`, `run-prune.log` |
+| `bc1` | setup; `itest:bcdev`, `bcdev-names`, `bcdev-wrapped`, `tables`, `chunked`, `harden`, `lend`, `lease`, `verify`, `testapp`, `agreement`, `verify-scale`, `stale-publish` | 1.0.0.36 | `/coord/handoff/PR-789/prove/bc1/<gate>.log`, `run.log`, `setup.log`, `readback-*.log`, `doctor-*.log` beside them (PR-926's under 1.0.0.35: `/coord/handoff/PR-926/prove/bc1/`) |
+| `bc2` | setup; the same 13, and `itest:hang` | 1.0.0.36 | `/coord/handoff/PR-789/prove/bc2/<gate>.log`, `run.log`, `setup.log`, `readback-*.log`, `doctor-*.log` beside them (PR-926's: `/coord/handoff/PR-926/prove/bc2/`) |
+| `bc3` | setup; the same 13, and `itest:hang` | 1.0.0.36 | `/coord/handoff/PR-789/prove/bc3/<gate>.log`, `run.log`, `setup.log`, `readback-*.log`, `doctor-*.log` beside them (PR-926's: `/coord/handoff/PR-926/prove/bc3/`) |
+| `bc1` | `itest:bcdev-prune` (PR-671 step 5): proven on bc1 only, 2026-12-06: recorded 06:10:10 to 07:08:43Z, confirmed (PASS) 07:09:57 to 08:09:33Z on fc1d03d7f; its fixture pair is published by hand (R1364) and stays on bc1, see below; prove it on bc2 or bc3 before running it there. Passed again 2026-12-15, 22:07:13 to 22:59:18Z on 4dbab3292 (PR-847). **Recorded again 2026-12-16 for the fixed test order (R1412)**, 12:18:49 to 13:00:59Z, confirmed (PASS) 13:00:59 to 13:43:53Z on baeee4572. **Confirmed under 1.0.0.35 on 2026-12-18 (PR-926)**, 16:30:41 to 17:13:21Z on 71e0c99cd, against that baseline, no re-record. **Confirmed under 1.0.0.36 on 2026-12-19 (PR-789)**, 16:15:06 to 16:57:08Z on 96237cc18, against that baseline, no re-record, after the pair was republished (kraken's restart had removed it) | 1.0.0.36 | `/coord/handoff/PR-789/prove/bc1/bcdev-prune.log`, `prune-republish2.log`; `/coord/handoff/PR-671/prove/bc1/bcdev-prune.record.log`, `bcdev-prune.confirm.log`, and the four stopped attempts beside them; `/coord/handoff/PR-847/bcdev-prune.log`; `/coord/handoff/PR-863/gates2/prune-record.log`, `prune-confirm.log`; `/coord/handoff/PR-926/prove/bc1/bcdev-prune.log`, `run-prune.log` |
 
 **The Sandbox Prune pair stays on `bc1`** (the orchestrator's ruling, 2026-12-15): `LethAL Sandbox Prune`, at the version of LethAL's last build of it (1.0.20802.41110 that day), and `LethAL Sandbox Prune Tests` 1.0.0.0.
 - **It does not disturb the other gates measured:** `itest:lend` and `itest:tables` passed on bc1 with the pair installed (`/coord/handoff/PR-847/with-pair-lend.log`, `with-pair-tables.log`).
@@ -815,7 +843,7 @@ nothing about them changes.
 
 ### bc4 proof table (2026-11-22, LethAL Control 1.0.0.29; the earlier proofs are kept below it)
 
-**Since PR-738 (R1386, 2026-12-10)** setup publishes the current control (1.0.0.35 since PR-926) to `bc4` and `bc5` unless
+**Since PR-738 (R1386, 2026-12-10)** setup publishes the current control (1.0.0.36 since PR-789) to `bc4` and `bc5` unless
 a run names `--control-pin pr309`. This proof is under 1.0.0.29; a gate run on `bc4` under the current control needs a new
 proof first.
 

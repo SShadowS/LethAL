@@ -165,6 +165,21 @@ prints the login. One JSONL line per round (the stop's HTTP status and first 400
 timings in ms, every Status reading) and one summary line per run. Arm C takes about 25 s a round, B and S1 to S3 about 10 to 15 s,
 `latency` up to 90 s.
 
-## Results
+## Results (bc1, 2026-12-19; probe 1.0.0.3 for every counted arm, read from the server by app id)
 
-(not run)
+**Part B is REFUSED** by the decision rule. The full verdict: `/coord/handoff/PR-789/probe/verdict-run5.md`; the
+raw files: `/coord/handoff/PR-789/probe/run2` (drive.ts), `run3`, `run4`, `run5` (drive-watch.ts).
+
+- **The failing round:** S3 at k=3 (production suite shape), round 10. The stopped op N+1's line read `Skipped` at production's
+  timing, then a FRESH Success 19,069 ms after the stop; the row moved to `between`. Which session wrote it is not proven.
+  That is filed as R1479 (coord PR-928).
+- **Every other counted arm passed:**
+  - A, A-lock and D: 10/10 at k=1 and k=3 (A-k1's first run was rejected on one R1478 500, and its one pre-committed rerun
+    passed);
+  - B, C and S1-S3: 0/10 fresh at k=1 and k=3, in both suite shapes. S3-k3 also had one probe read race (Count then
+    FindFirst while the suite was recreated).
+- **Void, kept apart:** run 1 (probe 1.0.0.1, options formatted as ordinals), A-k3's first 5 rounds (the grouped path paused
+  after every method, fixed in 1.0.0.3), and run 4's arms after bc1's SQL abort (~12:00Z, caused by a live CPU pinning).
+- **R703's readings:**
+  - cancel latency (stop sent → the stopped call's HTTP answer): median 76 ms, 64-142, n=10;
+  - spread (one fixed-work method, 20 runs): bimodal, 1,300-1,480 ms for 9 runs and 2,927-3,057 ms for 11 runs in a row.
