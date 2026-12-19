@@ -473,7 +473,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1460** · al-runner v3: 166 of the 203 tests that do not pass in one large project's baseline pass when they run alone, and 154 of these also pass on BC one at a time; 163 of them are refused for one number sequence, the cause that R1282 found before · [R1460.md](docs/roadmap/R1460.md) · tracked: PR-910
 - **R1462** · al-runner v3, isolation `auto`: in a test codeunit that `auto` moved to `method`, a mutant that only state from an earlier test would reveal reads as a plain `survived`; nothing on the survivor says that its tests ran apart · [R1462.md](docs/roadmap/R1462.md) · done (2ba671dac)
 - **R1478** · Any LethAL Control call can get HTTP 500 from BC's own license check when its fresh session opens the company, before any AL runs · [R1478.md](docs/roadmap/R1478.md) · tracked: PR-789
-- **R1479** · A stopped BC test execution's line can receive a fresh committed result about 20 s after BC answered the stop; one shared suite name (LC1) per call may let the previous op's dying session write into the current call's line · [R1479.md](docs/roadmap/R1479.md) · tracked: PR-789
+- **R1479** · A stopped BC test execution's line can receive a fresh committed result about 20 s after BC answered the stop; one shared suite name (LC1) per call may let the previous op's dying session write into the current call's line · [R1479.md](docs/roadmap/R1479.md) · tracked: PR-928
 
 ## Product gaps a real project hits
 
