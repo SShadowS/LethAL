@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**45 of 1443 records have work left (`tracked: PR-NNN` names the coord task).**
+**44 of 1443 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -1490,7 +1490,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1475** · The next speed target for a large project's full run: where the remaining time goes, and what limits the mutant phase (a per-request instruction excess was perf's scaling on mixed cores; corrected 2026-12-19) · [R1475.md](docs/roadmap/R1475.md) · closed 2026-12-18 — sized; C2 and C3 closed by their own lines; C4 closed 2026-12-19: no extra instructions…
 - **R1476** · Counts, scores, shares and partner object ids stood beside partner project names in the public repo's records, plans, docs, data files and comments · [R1476.md](docs/roadmap/R1476.md) · done (1c25b4517)
 - **R1477** · R1476's leftovers that need a rebuild or a re-pin: figures beside partner names in fixture and control-app comments, and in one gated al-runner pin reading · [R1477.md](docs/roadmap/R1477.md) · done (de27ce850)
-- **R1480** · A resume whose prior run's installed list is unknown never reports a real installed-app change during the run (R687 follow-up) · [R1480.md](docs/roadmap/R1480.md) · tracked: PR-929
+- **R1480** · A resume whose prior run's installed list is unknown never reports a real installed-app change during the run (R687 follow-up) · [R1480.md](docs/roadmap/R1480.md) · done (d3bce242e)
 
 ---
 
