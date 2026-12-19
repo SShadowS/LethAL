@@ -15,14 +15,23 @@ old. The digest's `D` line covers only the closure (`digest-inputs.ts`, its limi
 **The design:**
 1. **A new control procedure `InstalledApps`** (codeunit 91003, a new OData action; BC validates a request's shape, so a
    new action, never a new parameter on an old one).
-   - It reads `NAV App Installed App`, which the API already has read permission on (R733), and returns `[{id, version}]`:
-     `id` lowercase without braces, `version` as `major.minor.build.revision`, sorted by id.
-   - **It leaves out what LethAL itself changes:**
-     - every app id in `LC Target Artifact Registry` (table 91001: LethAL's instrumented targets; a republish keeps the
-       id while the minted version changes);
-     - the control app's own id.
+   - It reads `NAV App Installed App`, which the API already has read permission on (R733), and returns EVERY row as
+     `[{id, version}]`: `id` lowercase without braces, `version` as `major.minor.build.revision`, sorted by id. It
+     leaves nothing out.
    - R433 does not apply: this is an AL read of the table, not the automation `extensions` list.
-2. **The client leaves out the run's test app by id.** It is not in the registry, and every gate republishes it.
+2. **The client leaves out, by id, only what THIS run publishes, plus the control app:** its instrumented targets, its
+   test app, and every other app its config publishes (companion or library apps). Nothing else.
+   - Not the registry (lethal-bugs' read, MUST 1): `LC Target Artifact Registry` rows are never deleted and are keyed by
+     id only, so an app LethAL once instrumented would leave the list for good, its later plain versions too. That is
+     the unsafe direction (tests read as old).
+   - Other projects' targets and other gates' test apps then move `I` between runs: coarse, the safe direction.
+2a. **When it is read (MUST 2):**
+   - under the lease, at the same moment as the digests it goes into;
+   - in an env-tool session, AFTER the hook's publish, in the deferred read-back (R373), never from a pre-lease read;
+   - again after execution, as R389's closed-world check does. If the two reads differ, no digests are recorded and the
+     report carries a new warning, `installed-apps-changed-during-run`, naming the ids that changed. Verify of that run
+     then refuses through today's "no digests" path, and the warning says why. (A new warning code: pre-committed in the
+     gates' warning sets as absent.)
 3. **A new digest line, `I <sha256 of the sorted "id version" lines>`, and a new optional `DigestInputs.installed`.**
    - It is NOT folded into `dependencyFingerprint` (the `D` line). That fingerprint is also the test-app identity
      (`test_app_deps`) that `--resume`, `--skip-known-survivors`, baseline reuse and replay compare. Folding it there
@@ -46,20 +55,28 @@ old. The digest's `D` line covers only the closure (`digest-inputs.ts`, its limi
 
 **Measure, pre-committed, during the re-proof (no extra run):** the re-proof's driver reads `InstalledApps` before and
 after each gate on each server.
-- **Prediction:** within one gate, the list read at its start equals the list at its end on every server. Every app a
-  gate publishes is a registered target, the control app, or that gate's own test app (left out by the client, so not
-  read here).
-- **Between gates,** the list may change by other fixture test apps, which are left out only for their own run. That is
-  reported as the expected coarse churn, the safe direction.
+- **Prediction:** within one gate, the list read at its start equals the list at its end on every server, once that
+  gate's own published apps (its targets, test app and config apps) and the control app are left out. Every app a gate
+  publishes is one of those.
+- **Between gates,** the list changes by the other gates' targets and test apps (each left out only in its own run).
+  That is reported as the expected coarse churn, the safe direction, with a count of the ids that moved per server.
 - **Any within-gate difference is a finding,** filed before the change merges. The figures are counts and app ids only.
 
 **Red tests, one per direction:**
 - an installed app's version changes, or one is added or removed → every digest moves, and the cause is `installed-apps`;
-- a registered target is republished under a new version → no digest moves;
-- the run's test app is republished → no digest moves;
+- one of this run's targets is republished under a new version → no digest moves;
+- the run's test app, or a second app its config publishes, is republished → no digest moves;
+- an app registered on the server by an EARLIER run, not published by this one, changes → every digest moves;
+- the list differs between the read under the lease and the read after execution → no digests recorded, and the warning
+  names the changed ids;
+- an env-tool session reads the list after the hook's publish, not before (a call-order counter);
 - al-runner v3 → no `I` line;
 - a control app below 1.0.0.36 → refused at session start by name;
 - the `D` line, and so `test_app_deps`, does not move when only the installed list moves (resume identity unchanged).
+
+**A stated limit (SHOULD 3):** `I` hashes `id version` only. An outside app republished in place, at the same version
+with other content (setup does this, R623), is not seen. It goes into `digest-inputs.ts`'s limits as the remainder of
+L0. L0 is narrowed, not closed.
 
 ## 2. R703 Part B: a committed result after a stop refuses the `timeout`
 
@@ -96,6 +113,11 @@ the progress row shows the method completed (`lastCompletedIndex >= index`). It 
 4. **Single path:** the stop hook first reads row 1's token (one bounded `getOperationStatus`), then calls
    `stopHungRunAt(1, token)`. If the token read fails, it falls back to today's `stopHungRun`; then Part B cannot apply,
    and the result is Part A's or `timeout`.
+   - **The token read (SHOULD 1):** the progress row is read with `ReadIsolation::ReadCommitted`, so it never waits on a
+     lock the hung session holds. Its bound is `KEPT_ANSWER_READ_MS`, the bound `completedBeforeStop` already uses,
+     inside R503's clamp. The probe reports its latency during a hang (arm B).
+5. **Baselines (SHOULD 2):** an unmutated run's `stopped-after-completion` with a `stopState` is read back as `timeout`
+   by `ownStopAsTimeout` (orchestrator, R658). So Part B cannot change a baseline's verdict, and a red test pins it.
 
 **Probe first, pre-committed** (an al-probe app, ids 91500+, on bc1 under its lease; the R-204b plan's arms, in the
 production shape):
@@ -113,11 +135,17 @@ production shape):
 | D | a failing method, paused and stopped | Failure, fresh |
 | S1 | a stale Success: the same suite name and line ran and passed earlier, from another session; then a hang is stopped mid-body | not a fresh Success |
 | S2 | as S1, with a stale Failure | not a fresh Failure |
+| S3 | the still-dying session (lethal-bugs' MUST 3): op N's method is stopped while CPU-bound but would record soon after (inside the measured cancel latency); op N+1 starts at once on the same suite name with the same method, and hangs; op N+1 is stopped and read | not a fresh Success or Failure |
+
+- **The suite name:** the probe first records the name production uses for each call (`NextSuiteName()`, a per-session
+  counter; is it always `LC1`?), and S1, S2 and S3 use exactly that name.
+- **Arm B is read twice:** right after the 408 (production timing), and again once the session is confirmed gone. A
+  fresh result at either reading rejects the arm.
 
 - **Decision rule:**
-  - build Part B only if A, A-lock and D are 10/10, and B, C, S1 and S2 are 0/10;
+  - build Part B only if A, A-lock and D are 10/10, and B (both readings), C, S1, S2 and S3 are 0/10;
   - a round that did not complete, or a failed read, REJECTS the arm and never counts as a pass;
-  - any fresh result in B, C, S1 or S2 refuses Part B, and the finding is filed.
+  - any fresh result in B, C, S1, S2 or S3 refuses Part B, and the finding is filed.
 - **If Part B is refused,** R687 still ships alone in 1.0.0.36, and R703 records the refusal.
 - **R703's measurement,** in the same probe session, reported with no decision rule:
   - BC's cancel latency for CPU-only AL after `StopSession` (the time from the stop to the session gone, 10 rounds);
@@ -132,6 +160,7 @@ production shape):
 - the field absent → `timeout`;
 - single path: the hook reads the token and calls `stopHungRunAt(1, token)`; a failed token read falls back to
   `stopHungRun`, and the same rules apply;
+- a baseline (unmutated) run with a fresh Success after its stop still scores `timeout` (`ownStopAsTimeout`);
 - a source pin for the AL read's `ReadCommitted` and exactly-one rule (a supplement only).
 
 ## 3. One control version, one proof
