@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**47 of 1442 records have work left (`tracked: PR-NNN` names the coord task).**
+**44 of 1442 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -311,7 +311,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R681** · an unknown `bcdev.coverageMode` in lethal.config.json is not refused: `validateBcDevConfig` returns the section unchecked, so a typo runs silently as `none` and `"line"` reaches the hub · [R681.md](docs/roadmap/R681.md) · done (c9e416de)
 - **R682** · after every identity-scheme bump, a gate baseline's byte-identical twins are text-UNVERIFIED until it is re-recorded, and nothing schedules that re-record · [R682.md](docs/roadmap/R682.md) · done (7c0337c7) — the rule is on docs/gates/README.md and checked by gate-pages.test.ts; R690…
 - **R684** · lethal verify misses a test-app report, page, xmlport or query that another app runs by its id: the codeunit-id fold and fallback see codeunits only · [R684.md](docs/roadmap/R684.md) · done (9fc621d2; review ac8a7b02)
-- **R687** · After the release: fold the server's installed-app list (minus LethAL's own instrumented targets) into every verify digest, through a new LethAL Control procedure · [R687.md](docs/roadmap/R687.md) · tracked: PR-788
+- **R687** · After the release: fold the server's installed-app list (minus LethAL's own instrumented targets) into every verify digest, through a new LethAL Control procedure · [R687.md](docs/roadmap/R687.md) · done (fd8623ac7)
 - **R690** · Re-record the ten gate baselines that lag IDENTITY_SCHEME 42 (six BC gates and four al-runner-v3 legs), once, on master · [R690.md](docs/roadmap/R690.md) · done (fcfdd988)
 - **R692** · bcdev: RunMutant answered HTTP 500 while reproducing a kill (tables gate on bc1, M0232); the op could not be confirmed, so the session quarantined the tier and stopped · [R692.md](docs/roadmap/R692.md) · done (d8c0fe97; review a7cbd81e)
 - **R695** · `Fixed Asset - Projected Value`'s `GetNextDate` advances a loop's exit date but is not hang-refused: unverified by a read of the loop · [R695.md](docs/roadmap/R695.md) · closed 2026-10-23 — premise wrong: already refused by R487's inOpenItemCode scope
@@ -321,7 +321,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R700** · lethal verify puts a test app's Install and Upgrade codeunits in no digest: an edit to the code the platform runs at install or upgrade leaves every test's digest unchanged · [R700.md](docs/roadmap/R700.md) · done (02ac1d26; rename c2d51590)
 - **R701** · lethal verify puts no permission set in any digest: a test app's permission set (included through IncludedPermissionSets) can change a test's outcome without changing its digest · [R701.md](docs/roadmap/R701.md) · done (02ac1d26; rename c2d51590)
 - **R702** · Moved-walk refusal follows no callee from a Next loop's body, and does not cover temporary walks · [R702.md](docs/roadmap/R702.md) · done (d5054dba, 9b223183, 4cbc9b55)
-- **R703** · After the release: read the platform's committed test result after a stop (R-204b Part B, a LethAL Control change), and measure BC's CPU-only cancel latency and a slow test's spread near its budget, to size and narrow R204's residual false timeout-killed window · [R703.md](docs/roadmap/R703.md) · tracked: PR-789
+- **R703** · After the release: read the platform's committed test result after a stop (R-204b Part B, a LethAL Control change), and measure BC's CPU-only cancel latency and a slow test's spread near its budget, to size and narrow R204's residual false timeout-killed window · [R703.md](docs/roadmap/R703.md) · closed 2026-12-19 — Part B refused by its pre-committed probe (R1479 filed); Part A stands; cancel latency…
 - **R710** · Transport durations were measured with the wall clock, so a clock step could record a stop row shorter than its budget (hang gate, bc3) · [R710.md](docs/roadmap/R710.md) · done (94f23a82; rename 2502f82b)
 - **R717** · A callee's inserted copy kept ahead of a walk by a deleted statement (DC's Clone shape) is not refused · [R717.md](docs/roadmap/R717.md) · done (e0d07d57, 88c2ad75)
 - **R718** · R696 refuses a walk's own Insert as a mover, but an own Insert ahead of the cursor was measured finite · [R718.md](docs/roadmap/R718.md) · closed 2026-10-24 — ruling: keep the over-refusal…
@@ -472,7 +472,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1452** · The record of which files the reach prune pays for does not name the test order, so after a change of the order a run can use the other order's record for up to 7 days; cost only, no verdict · [R1452.md](docs/roadmap/R1452.md) · closed 2026-12-16 — a limit of cost only, no verdict depends on it; reopen when the prune's measuring runs…
 - **R1460** · al-runner v3: 166 of the 203 tests that do not pass in one large project's baseline pass when they run alone, and 154 of these also pass on BC one at a time; 163 of them are refused for one number sequence, the cause that R1282 found before · [R1460.md](docs/roadmap/R1460.md) · tracked: PR-910
 - **R1462** · al-runner v3, isolation `auto`: in a test codeunit that `auto` moved to `method`, a mutant that only state from an earlier test would reveal reads as a plain `survived`; nothing on the survivor says that its tests ran apart · [R1462.md](docs/roadmap/R1462.md) · done (2ba671dac)
-- **R1478** · Any LethAL Control call can get HTTP 500 from BC's own license check when its fresh session opens the company, before any AL runs · [R1478.md](docs/roadmap/R1478.md) · tracked: PR-789
+- **R1478** · Any LethAL Control call can get HTTP 500 from BC's own license check when its fresh session opens the company, before any AL runs · [R1478.md](docs/roadmap/R1478.md) · done (fd8623ac7)
 - **R1479** · A stopped BC test execution's line can receive a fresh committed result about 20 s after BC answered the stop; one shared suite name (LC1) per call may let the previous op's dying session write into the current call's line · [R1479.md](docs/roadmap/R1479.md) · tracked: PR-928
 
 ## Product gaps a real project hits
