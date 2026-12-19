@@ -58,9 +58,11 @@ import {
  * The scheme tag every digest this build records starts with. v1 (R-278, no tag): the test's own
  * method only. v2 (R-371): everything the test reaches, Microsoft dependencies by DECLARED version.
  * v3 (R-385): Microsoft dependencies, `System` and the control app's dependencies by the bytes the
- * server holds. A digest of another scheme never compares equal, so verify refuses it once.
+ * server holds. v4 (R687): on a BC server, the list of installed apps (id and version) outside this
+ * run's own apps, as the `I` line. A digest of another scheme never compares equal, so verify
+ * refuses it once.
  */
-export const TEST_DIGEST_SCHEME = "v3";
+export const TEST_DIGEST_SCHEME = "v4";
 const PREFIX = `${TEST_DIGEST_SCHEME}:`;
 
 /** Whether a recorded digest was made under this build's scheme. */
@@ -74,6 +76,7 @@ export const DIGEST_SCHEME_WORDS: Readonly<Record<string, string>> = {
   v1: "R-278's scheme, each test's own method only",
   v2: "R-371's scheme, Microsoft dependencies by declared version only",
   v3: "R-385's scheme, every helper, handler, subscriber and dependency a test reaches, with Microsoft dependencies, System and the control app's dependencies by the bytes the server holds",
+  v4: "R687's scheme, v3 plus (on a BC server) the id and version of every installed app outside the run's own apps",
 };
 
 /** The digest key: codeunit id plus method, the method compared case-insensitively as AL does. */
@@ -97,6 +100,12 @@ export interface DigestInputs {
   readonly buildInputs: string;
   /** R389: the closed-world guard's answer (`closed-world.ts`). Absent is `OPEN_WORLD`. */
   readonly closedWorld?: ClosedWorld;
+  /**
+   * R687: `installedAppsDigest`'s answer (a BC server's installed apps outside this run's own).
+   * Absent on al-runner (no server): no `I` line. Never part of `dependencies`, which is also the
+   * test-app identity a resume compares.
+   */
+  readonly installed?: string;
 }
 
 /**
@@ -125,6 +134,8 @@ export interface TestDigestParts {
   readonly buildInputs: string;
   /** R389: `closedWorldTag`. Absent on a run recorded before the guard, which read as `none`. */
   readonly closedWorld?: string;
+  /** R687: 16 hex of the `I` line's input. Absent when the digests carry no `I` line. */
+  readonly installed?: string;
 }
 
 const short = (h: string): string => h.slice(0, 16);
@@ -307,6 +318,7 @@ export function testDigestsOfModel(
     const lines = reachLines(st, ctx.keys);
     lines.push(`S ${ctx.subscribers.hash}`, `D ${inputs.dependencies}`, `B ${build}`);
     if (tag !== "none") lines.push(`W ${tag}`);
+    if (inputs.installed !== undefined) lines.push(`I ${inputs.installed}`);
     if (onFallback(ctx, st)) lines.push(`A ${ctx.app}`);
     digests[testDigestKey(t)] = `${PREFIX}${sha256(lines.sort().join("\n"))}`;
   }
@@ -326,6 +338,7 @@ export function testDigestsOfModel(
       dependencies: short(inputs.dependencies),
       buildInputs: short(build),
       closedWorld: tag,
+      ...(inputs.installed !== undefined ? { installed: short(inputs.installed) } : {}),
     },
   };
 }
@@ -359,6 +372,7 @@ export type NewTestCause =
   | "dependency"
   | "build"
   | "closed-world"
+  | "installed-apps"
   | "reach"
   | "unknown";
 
@@ -379,6 +393,7 @@ export function explainNewTests(
   const { keys } = ctx;
   const tag = closedWorldTag(inputs.closedWorld);
   const build = short(sha256(inputs.buildInputs));
+  const installedShort = inputs.installed === undefined ? undefined : short(inputs.installed);
   const testKeys = new Set<string>();
   for (const { ref, recorded } of tests) {
     const mine = new Set<NewTestCause>();
@@ -397,6 +412,7 @@ export function explainNewTests(
       if (was.dependencies !== short(inputs.dependencies)) mine.add("dependency");
       if (was.buildInputs !== build) mine.add("build");
       if ((was.closedWorld ?? "none") !== tag) mine.add("closed-world");
+      if ((was.installed ?? "") !== (installedShort ?? "")) mine.add("installed-apps");
       if (onFallback(ctx, st) && was.app !== short(ctx.app)) mine.add("fallback");
       if (mine.size === 0) mine.add("reach");
     }
@@ -429,7 +445,8 @@ export function parseDigestParts(v: unknown): TestDigestParts | null {
     !isMap(o.procs) ||
     !isMap(o.objects) ||
     ["subscribers", "app", "dependencies", "buildInputs"].some((k) => typeof o[k] !== "string") ||
-    (o.closedWorld !== undefined && typeof o.closedWorld !== "string")
+    (o.closedWorld !== undefined && typeof o.closedWorld !== "string") ||
+    (o.installed !== undefined && typeof o.installed !== "string")
   ) {
     throw new Error("test-digest.ts: a recorded test_digest_parts value is not TestDigestParts");
   }

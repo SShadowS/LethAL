@@ -284,13 +284,19 @@ import type { PublishOutcome } from "./deployment-verifier";
 import { describeThrown } from "./describe-error";
 import {
   DependencyUnreadableError,
+  InstalledAppsError,
+  type InstalledAppsRead,
   type MicrosoftMode,
   appInputsOfPackage,
+  changedInstalledIds,
   checkInstalled,
   dependencyFingerprint,
+  installedExclusions,
   packageFolderReader,
   publishedPackageReader,
+  readAppJsonId,
   readAppJsonInputs,
+  readInstalledApps,
   sourceZipReader,
   targetOf,
 } from "./digest-inputs";
@@ -323,7 +329,7 @@ import {
   defaultFreezeWatch,
   freezeWarnings,
 } from "./freeze-watch";
-import { UnfilteredExtensionsQueryError } from "./harness";
+import { HarnessVerificationError, UnfilteredExtensionsQueryError } from "./harness";
 import { homeDir } from "./home";
 import { type HttpPolicySummary, httpPolicyOf } from "./http-policy";
 import {
@@ -10167,6 +10173,7 @@ async function runSessionBody(
     testDigests,
     testDigestParts,
     testDigestDependencies,
+    testDigestInstalled,
     closedWorld: pendingClosedWorld,
     openWorldWhy,
   } = await testAppIdentity(
@@ -10180,6 +10187,10 @@ async function runSessionBody(
     sourceSnapshot,
     envPublishes !== undefined,
   );
+  // R687: the installed list the RECORDED digests were taken over: the pre-lease read here, or, on
+  // an env-tool session, the read after the hook's publish (set below). Read again after execution.
+  let digestedInstalled: InstalledAppsRead | undefined = testDigestInstalled;
+  const installedEnvApps = (envPublishes?.apps ?? []).map((a) => a.id);
   // R389: the session's closed-world answer, bound into every test-app hash it reads or records.
   const sessionClosedWorld = pendingClosedWorld?.guard.closedWorld ?? OPEN_WORLD;
   // R389: a closed-world run's identity is recorded PENDING (unmatchable) until its
@@ -11362,6 +11373,31 @@ async function runSessionBody(
     if (envPublishes !== undefined && readBack !== undefined && readBackProof !== undefined) {
       // A proof implies a readable read-back, so `unavailable` only narrows the type. R498: a lost
       // dependency fingerprint is named BEFORE a proven source-less read-back's "no AL source".
+      // R687: the installed apps, read HERE, after the hook's publish and the read-back, never
+      // before the lease (the hook publishes this run's own apps, and they are left out by id).
+      let envInstalled: InstalledAppsRead | undefined;
+      const readBackFingerprint =
+        readBackDeps !== undefined && "deps" in readBackDeps ? readBackDeps.deps : undefined;
+      const digestReadBack = async (
+        rb: Exclude<
+          PublishedTestSources,
+          { readonly kind: "unavailable" } | { readonly kind: "source-less" }
+        >,
+      ) => {
+        const taken = await takeInstalledApps(cfg, sourceSnapshot, installedEnvApps);
+        if ("why" in taken) return taken;
+        envInstalled = taken.read;
+        return digestsOf(
+          cfg,
+          rb,
+          tests,
+          testModel,
+          sourceSnapshot,
+          readBackFingerprint,
+          undefined,
+          taken.read,
+        );
+      };
       const got =
         "why" in readBackProof
           ? readBackProof
@@ -11371,16 +11407,12 @@ async function runSessionBody(
               }
             : readBack.kind === "unavailable" || readBack.kind === "source-less"
               ? { why: readBack.why }
-              : await digestsOf(
-                  cfg,
-                  readBack,
-                  tests,
-                  testModel,
-                  sourceSnapshot,
-                  readBackDeps?.deps,
-                );
+              : await digestReadBack(readBack);
       if ("why" in got) warnNoTestDigests(emit, got.why);
-      else cfg.store.setRunTestDigests(runId, got.digests, got.parts);
+      else {
+        cfg.store.setRunTestDigests(runId, got.digests, got.parts);
+        digestedInstalled = envInstalled;
+      }
     }
 
     // R496 (plan step 3): every session's test-app identity is its hash AND its dependency
@@ -13549,7 +13581,28 @@ async function runSessionBody(
   // R389 (sol's review): zero dependents is a point-in-time answer. Asked again now, after
   // execution: only the same closed answer upgrades the recorded open-world digests. Any other
   // answer keeps them open and revokes the run's test-app identity, so nothing carries from it.
-  if (pendingClosedWorld !== undefined) {
+  // R687: the installed list, read again after execution as R389's guard is. A difference (or a
+  // list that cannot be read) records NO test digests, and names the ids; verify then refuses
+  // through the no-digests path. The pending closed-world digests are not confirmed either.
+  let installedMoved = false;
+  if (digestedInstalled !== undefined) {
+    const why = await installedChangedAfterRun(
+      cfg,
+      sourceSnapshot,
+      digestedInstalled,
+      installedEnvApps,
+    );
+    if (why !== undefined) {
+      installedMoved = true;
+      if (cfg.store.testDigests(runId) !== null) cfg.store.clearRunTestDigests(runId);
+      emit({
+        type: "warning",
+        code: "installed-apps-changed-during-run",
+        message: `[lethal] this run records no test digests, so lethal verify will refuse it as source-predates-verify: ${why} (R687)`,
+      });
+    }
+  }
+  if (pendingClosedWorld !== undefined && !installedMoved) {
     const again = await pendingClosedWorld.recheck();
     if (sameClosedWorld(pendingClosedWorld.guard, again)) {
       // One transaction: the closed-world digests, and reuse enabled for the run and its snapshots.
@@ -15825,6 +15878,8 @@ async function testAppIdentity(
   testDigests?: Record<string, string>;
   testDigestParts?: TestDigestParts;
   closedWorld?: PendingClosedWorld;
+  /** R687: the installed-app list the digests were taken over (absent: no `I` line, no server). */
+  testDigestInstalled?: InstalledAppsRead;
   /** R496 F9: the full dependency fingerprint the digests were taken over. */
   testDigestDependencies?: string;
   /** R601 (review I3): why this session is open-world, when it is (no `closedWorld`). */
@@ -15859,7 +15914,21 @@ async function testAppIdentity(
     );
   }
   if (sources.kind === "unavailable" || sources.kind === "source-less") return none(sources.why);
-  const got = await digestsOf(cfg, sources, tests, diskModel, source);
+  // R687: the installed apps outside this run's own, read with the digests and read again after
+  // execution (`checkInstalledAfterRun`). A read that fails is no digests, never an empty list.
+  const taken = await takeInstalledApps(cfg, source);
+  if ("why" in taken) return none(taken.why);
+  const installed = taken.read;
+  const got = await digestsOf(
+    cfg,
+    sources,
+    tests,
+    diskModel,
+    source,
+    undefined,
+    undefined,
+    installed,
+  );
   if ("why" in got) return none(got.why);
   // R389: the closed-world guard, asked for the package actually DIGESTED (the published one on
   // bcdev; sol's review). The run records OPEN-world digests; the closed-world ones replace them
@@ -15876,7 +15945,16 @@ async function testAppIdentity(
     });
   }
   const c = isClosedWorld(guard.closedWorld)
-    ? await digestsOf(cfg, sources, tests, diskModel, source, got.dependencies, guard.closedWorld)
+    ? await digestsOf(
+        cfg,
+        sources,
+        tests,
+        diskModel,
+        source,
+        got.dependencies,
+        guard.closedWorld,
+        installed,
+      )
     : undefined;
   if (c !== undefined && "why" in c) return none(c.why);
   return {
@@ -15887,10 +15965,61 @@ async function testAppIdentity(
     testDigests: got.digests,
     testDigestParts: got.parts,
     testDigestDependencies: got.dependencies,
+    ...(installed !== undefined ? { testDigestInstalled: installed } : {}),
     ...(c !== undefined
       ? { closedWorld: { guard, digests: c.digests, parts: c.parts, recheck: ask } }
       : { openWorldWhy: guard.why }),
   };
+}
+
+/**
+ * R687: the installed apps of the server, left without this run's own apps (its target, its test
+ * app, every `publishApps` file's app, and the control app) and nothing else. `read` is undefined
+ * on a backend with no server (al-runner). A list that cannot be read is `why`, never "no apps".
+ */
+async function takeInstalledApps(
+  cfg: SessionConfig,
+  source: ReadonlyMap<string, Buffer>,
+  envApps: readonly string[] = [],
+): Promise<{ readonly read: InstalledAppsRead | undefined } | { readonly why: string }> {
+  if (cfg.backend.installedApps === undefined) return { read: undefined };
+  try {
+    const own = [
+      (await targetOf(cfg.projectDir, source)).id,
+      await readAppJsonId(cfg.testDir),
+      ...envApps,
+    ];
+    return { read: await readInstalledApps(cfg.backend, installedExclusions(own)) };
+  } catch (err) {
+    if (
+      err instanceof DependencyUnreadableError ||
+      err instanceof InstalledAppsError ||
+      err instanceof HarnessVerificationError
+    ) {
+      return { why: `the installed apps of the server could not be read (R687): ${err.message}` };
+    }
+    throw err;
+  }
+}
+
+/**
+ * R687: after execution, the installed list again. Equal to the one the digests were taken over:
+ * undefined. Different, or unreadable: why, naming the ids that moved.
+ */
+async function installedChangedAfterRun(
+  cfg: SessionConfig,
+  source: ReadonlyMap<string, Buffer>,
+  digested: InstalledAppsRead,
+  envApps: readonly string[],
+): Promise<string | undefined> {
+  const again = await takeInstalledApps(cfg, source, envApps);
+  if ("why" in again)
+    return `${again.why}, so the list the digests were taken over cannot be confirmed`;
+  if (again.read === undefined) {
+    throw new Error("installedChangedAfterRun: the backend answered no installed list this time");
+  }
+  if (again.read.digest === digested.digest) return undefined;
+  return `the installed apps outside this run's own changed while it ran: ${changedInstalledIds(digested.lines, again.read.lines).join(", ")}`;
 }
 
 /** R-278: the one `test-digests-unavailable` warning, said the same way on every path. */
@@ -15991,6 +16120,8 @@ async function digestsOf(
   takenDependencies?: string,
   /** R389: the closed-world answer the digests are taken under. Absent: open-world. */
   closedWorld?: ClosedWorld,
+  /** R687: the installed-app list the digests are taken over (the `I` line). Absent: no line. */
+  installed?: InstalledAppsRead,
 ): Promise<
   | {
       readonly digests: Record<string, string>;
@@ -16022,6 +16153,7 @@ async function digestsOf(
         dependencies,
         buildInputs: inputs.buildInputs,
         ...(closedWorld !== undefined ? { closedWorld } : {}),
+        ...(installed !== undefined ? { installed: installed.digest } : {}),
       },
     );
     return { digests, parts, dependencies };

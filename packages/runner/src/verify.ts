@@ -23,9 +23,13 @@ import {
 } from "./closed-world";
 import {
   DependencyUnreadableError,
+  InstalledAppsError,
   dependencyFingerprint,
+  installedExclusions,
   publishedPackageReader,
+  readAppJsonId,
   readAppJsonInputs,
+  readInstalledApps,
   targetOf,
 } from "./digest-inputs";
 import { discoverTests } from "./discovery";
@@ -41,6 +45,7 @@ import {
 } from "./equivalence-marks";
 import { createEmitter } from "./events";
 import { type GapRow, tallyGaps } from "./gaps";
+import { HarnessVerificationError } from "./harness";
 import { type AlSource, coverageRefusedObjects } from "./line-map";
 import {
   type InstalledArtifactRef,
@@ -923,6 +928,10 @@ export async function planVerify(a: {
   /** R389: the closed-world guard (`closedWorldGuard`), asked once with the digest inputs, unless
    *  the source run's parts record tag `none` (R600: then never asked). Absent is `OPEN_WORLD`. A source run recorded under another answer has other digests: none carries. */
   readonly closedWorld?: () => Promise<ClosedWorld>;
+  /** R687: a fresh read of the server's installed apps outside the project's own, as the `I`
+   *  line's input (`verifyInstalledApps`). Absent, or answering `undefined` (no server), is no `I`
+   *  line, as on al-runner. */
+  readonly installed?: () => Promise<string | undefined>;
   /** R-371: the cap: refuse above `maxNewTests x (S + 2)` extra test runs (R-384 counts runs, not
    *  tests). Default `DEFAULT_MAX_NEW_TESTS`. */
   readonly maxNewTests?: number;
@@ -1106,10 +1115,12 @@ export async function planVerify(a: {
   // re-run more. No parts keeps the old behaviour: ask the guard.
   const recordedParts = parseDigestParts(a.sourceTestDigestParts ?? null);
   const recordedOpen = recordedParts !== null && (recordedParts.closedWorld ?? "none") === "none";
+  const installed = a.installed === undefined ? undefined : await a.installed();
   const inputs = {
     dependencies: typeof a.dependencies === "string" ? a.dependencies : await a.dependencies(),
     buildInputs: (await readAppJsonInputs(testDir)).buildInputs,
     ...(a.closedWorld !== undefined && !recordedOpen ? { closedWorld: await a.closedWorld() } : {}),
+    ...(installed !== undefined ? { installed } : {}),
   };
   const digestsNow = testDigestsOfModel(model, discovered, inputs).digests;
   const recorded = new Map(Object.entries(sourceTestDigests));
@@ -1270,6 +1281,8 @@ const CAUSE_WORDS: Readonly<Record<NewTestCause, string>> = {
   build: "an app.json build input changed",
   "closed-world":
     "the closed-world guard answered differently (R389: whether another published app depends on the test app)",
+  "installed-apps":
+    "an app installed on the server, outside the test app's dependencies, changed (R687)",
   reach: "which procedures it reaches changed",
   unknown: "the source run recorded no parts to compare against",
 };
@@ -1370,6 +1383,31 @@ export async function verifyDependencyFingerprint(
     microsoft,
     await targetOf(projectPath),
   );
+}
+
+/**
+ * R687: verify's `I` line input: the server's installed apps, read fresh, without the project's
+ * target, its test app and the control app (verify runs on bcdev without an env-tool config, so it
+ * has no other config-published apps). `undefined` on a backend with no server. A read that fails
+ * is `DependencyUnreadableError` (refused as `dependency-unreadable`), never an empty list.
+ */
+export async function verifyInstalledApps(
+  backend: ExecutionBackend,
+  testDir: string,
+  projectPath: string,
+): Promise<string | undefined> {
+  if (backend.installedApps === undefined) return undefined;
+  try {
+    const own = [(await targetOf(projectPath)).id, await readAppJsonId(testDir)];
+    return (await readInstalledApps(backend, installedExclusions(own)))?.digest;
+  } catch (err) {
+    if (err instanceof InstalledAppsError || err instanceof HarnessVerificationError) {
+      throw new DependencyUnreadableError(
+        `the installed apps of the server could not be read (R687): ${err.message}`,
+      );
+    }
+    throw err;
+  }
 }
 
 /** C02-06 decision 7: the JSON `lethal verify` prints. 2 since C02-09 added two refusal reasons.
@@ -1909,6 +1947,7 @@ export async function runVerify(
       sourceTestDigestParts: store.testDigestParts(source.runId),
       testDir: args.testDir,
       dependencies: () => verifyDependencyFingerprint(backend, args.testDir, projectPath),
+      installed: () => verifyInstalledApps(backend, args.testDir, projectPath),
       closedWorld: async () => {
         const g = await closedWorldGuard(backend, args.testDir);
         if (g.closedWorld.public || g.closedWorld.internal) firstGuard = g;

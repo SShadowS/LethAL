@@ -77,6 +77,8 @@ const MIN_PROTOCOL_VERSION = 2;
  * lag behind only for an action the client treats as optional, and none is now. Raise it (to
  * app.json's version) whenever a client path REQUIRES a new control action and has no fallback:
  * that is why the two were once pinned equal.
+ * 1.0.0.36 (R687) adds `InstalledApps` (every installed app's id and version), which a BC run's and a verify's test
+ * digests read; there is no fallback, since a missing list must never read as "no apps".
  * 1.0.0.29 (R1138, PR-309) makes the lease renew read-only while a run claim's runway still covers it (no lock on the
  * lease row during a run), sizes that runway from the call's own bound, and trims it when the run marker clears.
  * No wire change; it is required so a client never runs against a build whose renew locks the row for a whole run.
@@ -98,7 +100,7 @@ const MIN_PROTOCOL_VERSION = 2;
  * 1.0.0.22 (R583) changes no behaviour: it is the runtime-17.0 build, raised so a container still on
  * the runtime-16 build is refused before any gate measures against it.
  */
-export const MIN_CONTROL_VERSION = "1.0.0.29";
+export const MIN_CONTROL_VERSION = "1.0.0.36";
 
 /**
  * R20: the harness could not be AUTHENTICATED — HTTP 401/403 — as distinct from "the control app is
@@ -597,6 +599,29 @@ export class HarnessVerifier {
         throw bad();
       }
       return { id: row.id, name: row.name, publisher: row.publisher, version: row.version };
+    });
+  }
+
+  /**
+   * R687 (needs control app 1.0.0.36 or newer): EVERY installed app, `id` (lowercase GUID) and
+   * `version` (four parts) only. Throws on every answer it cannot read as that list (not an object
+   * with an `installedApps` array, a row that is not `{id, version}`), never a plausible empty list.
+   * The caller leaves out its own apps and sorts (`installedAppsLines`).
+   */
+  async fetchInstalledApps(): Promise<
+    readonly { readonly id: string; readonly version: string }[]
+  > {
+    const parsed = await this.postAction("InstalledApps", {}, this.cfg.timeoutMs ?? 30_000);
+    const rows = parsed.installedApps;
+    const bad = () =>
+      new HarnessVerificationError(
+        `InstalledApps answered ${JSON.stringify(parsed).slice(0, 300)}, not a list of {id, version}`,
+      );
+    if (!Array.isArray(rows)) throw bad();
+    return rows.map((r: unknown) => {
+      const row = r as { id?: unknown; version?: unknown } | null;
+      if (typeof row?.id !== "string" || typeof row.version !== "string") throw bad();
+      return { id: row.id, version: row.version };
     });
   }
 

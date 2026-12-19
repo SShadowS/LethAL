@@ -884,7 +884,7 @@ describe("R424: digests", () => {
   test("the split test's digest moves on either arm's header and on the shared body", () => {
     for (const method of ["T10a", "T10b"]) {
       const before = digestOf(DIGEST, method);
-      expect(before).toStartWith("v3:");
+      expect(before).toStartWith("v4:");
       const edits = [
         DIGEST.replace("    procedure T10a()", "    internal procedure T10a()"),
         DIGEST.replace("    procedure T10b()", "    internal procedure T10b()"),
@@ -898,7 +898,7 @@ describe("R424: digests", () => {
     // Computed on 61ad4d84 (before R424) with the same inputs. R-385 moved the scheme tag from v2
     // to v3; the hash after the tag is unchanged.
     expect(digestOf(DIGEST, "Sibling")).toBe(
-      "v3:f6f51d3e6cbe002b62c4c0c877312b717051ba3d8f864e5328e994a43d181453",
+      "v4:f6f51d3e6cbe002b62c4c0c877312b717051ba3d8f864e5328e994a43d181453",
     );
   });
 
@@ -951,7 +951,7 @@ describe("R424: digests", () => {
     expect(reached(files, t)).toEqual(["92492:R424 Over.H", "92492:R424 Over.UsesPlain"]);
     expect(testDigestsOfSources(files, [t], INPUTS)["92492::usesplain"]).toBe(
       // R-385: scheme tag v2 -> v3, the hash unchanged.
-      "v3:fe7a88b4b2a85402b3a1e035d386e03fa3ca94f1a2ac3cf979efdb06140b32cc",
+      "v4:fe7a88b4b2a85402b3a1e035d386e03fa3ca94f1a2ac3cf979efdb06140b32cc",
     );
     const keys = buildTestAppModel(files)
       .units.flatMap((u) => u.procs)

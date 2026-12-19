@@ -72,7 +72,7 @@ import { createEmitter } from "../src/events";
 import type { RunEvent } from "../src/events";
 import { MalformedReportError, assertExplainableReport, explain } from "../src/explain";
 import { ActivationFailure } from "../src/failure-classes";
-import { UnfilteredExtensionsQueryError } from "../src/harness";
+import { CONTROL_APP_ID, UnfilteredExtensionsQueryError } from "../src/harness";
 import { InstalledBundleError, openInstalledBundle } from "../src/installed-bundle";
 import { LeaseClient, LeaseUnavailableError } from "../src/lease";
 import type {
@@ -111,6 +111,7 @@ import {
   type MicrosoftMode,
   appInputsOfPackage,
   dependencyFingerprint,
+  installedAppsDigest,
   publishedPackageReader,
   readAppJsonInputs,
   targetOf,
@@ -885,6 +886,8 @@ describe("runSession", () => {
       /** R389: the test app.json written, and the backend's `dependentCount`, if any. */
       testApp: Record<string, unknown> = TESTS_APP,
       dependentCount?: (appId: string) => Promise<number>,
+      /** R687: the backend's `installedApps`, if any (al-runner has none). */
+      installedApps?: () => Promise<readonly { readonly id: string; readonly version: string }[]>,
     ) {
       const dirs = await makeProject(NEW_AL);
       await Bun.write(join(dirs.testDir, "app.json"), JSON.stringify(testApp));
@@ -896,6 +899,7 @@ describe("runSession", () => {
         ? Object.assign(stub, {
             fetchPublishedAppPackage: typeof read === "function" ? read : async () => read,
             ...(microsoft !== null ? { microsoftMode: () => microsoft } : {}),
+            ...(installedApps !== undefined ? { installedApps } : {}),
             ...(dependentCount !== undefined
               ? { dependentCount: ignoreTargetAsk(TARGET_APP_ID, dependentCount) }
               : {}),
@@ -931,8 +935,156 @@ describe("runSession", () => {
           .query("SELECT test_app_hash AS h FROM baseline_snapshots WHERE run_id = ?")
           .all(runId) as { h: string }[]
       ).map((r) => r.h);
-      return { dirs, store, runId, digestWarning, guardWarning, recordedHash, snapshotHashes };
+      const installedWarning = events.flatMap((e) =>
+        e.type === "warning" && e.code === "installed-apps-changed-during-run" ? [e.message] : [],
+      );
+      return {
+        dirs,
+        store,
+        runId,
+        digestWarning,
+        guardWarning,
+        installedWarning,
+        recordedHash,
+        snapshotHashes,
+      };
     }
+
+    // R687: the installed apps outside this run's own are in every BC digest (the `I` line), read
+    // with the digests and again after execution. This run's own apps are the target (its
+    // app.json), the test app (the test project's) and the control app; nothing else is left out.
+    describe("R687: the installed-app list in the digests", () => {
+      const X_APP = "33333333-3333-3333-3333-333333333333";
+      const Y_APP = "44444444-4444-4444-4444-444444444444";
+      const listOf = (
+        o: { target?: string; test?: string; control?: string; x?: string; y?: string } = {},
+      ) => [
+        { id: TARGET_APP_ID, version: o.target ?? "1.0.0.1" },
+        { id: APP_ID, version: o.test ?? "1.0.0.2" },
+        { id: CONTROL_APP_ID, version: o.control ?? "1.0.0.36" },
+        ...(o.x === undefined ? [] : [{ id: X_APP, version: o.x }]),
+        ...(o.y === undefined ? [] : [{ id: Y_APP, version: o.y }]),
+      ];
+      const OWN = new Set([TARGET_APP_ID, APP_ID, CONTROL_APP_ID]);
+      const installedRun = (reads: () => ReturnType<typeof listOf>) =>
+        r372Run(
+          OLD_PKG,
+          {},
+          true,
+          provenMode(),
+          { ...TESTS_APP, id: APP_ID },
+          async () => 1, // a dependent exists: the guard stays open-world
+          async () => reads(),
+        );
+      const depsOf = (r: { store: ResultsStore; runId: number }) => {
+        const deps = r.store.getRun(r.runId)?.testAppDeps;
+        if (deps === null || deps === undefined) throw new Error("no test_app_deps recorded");
+        return deps;
+      };
+
+      test("the digests carry the I line over the list minus this run's own apps", async () => {
+        const rows = listOf({ x: "1.0.0.0", y: "5.0.0.0" });
+        const r = await installedRun(() => rows);
+        expect(r.digestWarning).toEqual([]);
+        expect(r.installedWarning).toEqual([]);
+        const inputs = await inputsFor(r.dirs, OLD_PKG);
+        expect(r.store.testDigests(r.runId)).toEqual(
+          testDigestsOfSources([{ path: "old.al", text: TEST_AL }], [K], {
+            ...inputs,
+            installed: installedAppsDigest(rows, OWN),
+          }),
+        );
+        expect(Object.values(r.store.testDigests(r.runId) ?? {})[0]).toStartWith("v4:");
+        expect(
+          (r.store.testDigestParts(r.runId) as { installed?: unknown }).installed,
+        ).toBeDefined();
+        r.store.close();
+      });
+
+      test("this run's target, test app and the control app republished: no digest moves", async () => {
+        const first = await installedRun(() => listOf({ x: "1.0.0.0" }));
+        const moved = await installedRun(() =>
+          listOf({ x: "1.0.0.0", target: "1.0.0.9", test: "1.0.0.9", control: "1.0.0.99" }),
+        );
+        expect(moved.store.testDigests(moved.runId)).toEqual(first.store.testDigests(first.runId));
+        first.store.close();
+        moved.store.close();
+      });
+
+      test("an app this run did not publish changes, is added or removed: every digest moves, D does not", async () => {
+        const first = await installedRun(() => listOf({ x: "1.0.0.0" }));
+        const firstDigests = first.store.testDigests(first.runId) ?? {};
+        expect(Object.keys(firstDigests).length).toBeGreaterThan(0);
+        const deps = depsOf(first);
+        for (const list of [
+          listOf({ x: "2.0.0.0" }), // version change
+          listOf({ x: "1.0.0.0", y: "1.0.0.0" }), // added
+          listOf(), // removed
+        ]) {
+          const r = await installedRun(() => list);
+          const digests = r.store.testDigests(r.runId) ?? {};
+          for (const [k, d] of Object.entries(firstDigests)) expect(digests[k]).not.toBe(d);
+          // The resume identity (test_app_deps, the D line's input) does not move with the list.
+          expect(depsOf(r)).toBe(deps);
+          r.store.close();
+        }
+        first.store.close();
+      });
+
+      test("the list read after execution differs: no digests, and the warning names the ids", async () => {
+        let reads = 0;
+        const r = await installedRun(() => {
+          reads++;
+          return reads === 1 ? listOf({ x: "1.0.0.0" }) : listOf({ x: "2.0.0.0", y: "1.0.0.0" });
+        });
+        expect(reads).toBe(2); // once with the digests, once after execution
+        expect(r.store.testDigests(r.runId)).toBeNull();
+        expect(r.store.testDigestParts(r.runId)).toBeNull();
+        expect(r.installedWarning).toHaveLength(1);
+        expect(r.installedWarning[0]).toContain(X_APP);
+        expect(r.installedWarning[0]).toContain(Y_APP);
+        expect(r.installedWarning[0]).not.toContain(TARGET_APP_ID);
+        r.store.close();
+      });
+
+      test("an unreadable list is no digests with the reason, never an empty list", async () => {
+        const r = await r372Run(
+          OLD_PKG,
+          {},
+          true,
+          provenMode(),
+          { ...TESTS_APP, id: APP_ID },
+          async () => 1,
+          async () => [{ id: "not-a-guid", version: "1.0.0.0" }],
+        );
+        expect(r.store.testDigests(r.runId)).toBeNull();
+        expect(r.digestWarning).toHaveLength(1);
+        expect(r.digestWarning[0]).toContain("installed apps");
+        r.store.close();
+      });
+
+      test("al-runner / a backend with no installedApps: no I line", async () => {
+        const r = await r372Run(
+          OLD_PKG,
+          {},
+          true,
+          provenMode(),
+          { ...TESTS_APP, id: APP_ID },
+          async () => 1,
+        );
+        expect(r.store.testDigests(r.runId)).toEqual(
+          testDigestsOfSources(
+            [{ path: "old.al", text: TEST_AL }],
+            [K],
+            await inputsFor(r.dirs, OLD_PKG),
+          ),
+        );
+        expect(
+          (r.store.testDigestParts(r.runId) as { installed?: unknown }).installed,
+        ).toBeUndefined();
+        r.store.close();
+      });
+    });
 
     // R389 guard: the run asks the backend by the PUBLISHED package's id (APP_ID in OLD_PKG's
     // manifest), before execution and again after it, and records the answer in every digest, in
@@ -11402,6 +11554,40 @@ describe("runSession — Layer 5C-B1 Task 8: publish fence + op-gated release (d
       expect(recorded).toEqual(await digestsOfPkg(r.dirs, P2, BODY_B, onlyP(P2)));
       expect(recorded).not.toEqual(await digestsOfPkg(r.dirs, P1, BODY_A, onlyP(P1)));
       expect(r.store.testDigestParts(r.runId)).not.toBeNull();
+      r.store.close();
+    });
+
+    // R687: the installed list is read AFTER the hook's publish (the file the hook writes is the
+    // call-order marker), never before the lease. An app the config publishes (Dep.app here) is
+    // left out by id, so its republish between the two reads moves nothing.
+    test("R687: the installed list is read after the hook's publish, and a publishApps app is left out", async () => {
+      const dirs = await makeProject(BODY_B);
+      const testAppFile = join(dirs.testDir, "..", "Tests.app");
+      const sawHookPublished: boolean[] = [];
+      const rowsFor = (depVersion: string) => [
+        { id: APP_ID, version: "1.0.0.2" },
+        { id: DEP.id, version: depVersion },
+        { id: "66666666-6666-6666-6666-666666666666", version: "1.0.0.0" },
+      ];
+      const r = await envRun({
+        post: P2,
+        dirs,
+        dependentCount: async () => 1,
+        dep: { pre: depPkg("one"), post: depPkg("two") },
+        installed: { [APP_ID]: ["1.0.0.2"], [DEP.id]: ["1.0.0.0"] },
+        backendOver: {
+          installedApps: async () => {
+            // true once the hook has written the post-hook test app
+            sawHookPublished.push(Buffer.from(readFileSync(testAppFile)).equals(Buffer.from(P2)));
+            return rowsFor(sawHookPublished.length === 1 ? "1.0.0.5" : "1.0.0.9");
+          },
+        },
+      });
+      expect(r.outcome).not.toBeInstanceOf(Error);
+      expect(sawHookPublished).toEqual([true, true]); // under the lease after the hook, then after execution
+      expect(r.warningsOf("installed-apps-changed-during-run")).toEqual([]);
+      expect(r.digestWarning).toEqual([]);
+      expect(r.store.testDigests(r.runId)).not.toBeNull();
       r.store.close();
     });
 

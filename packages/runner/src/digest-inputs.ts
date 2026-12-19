@@ -25,8 +25,14 @@
  * Stated limits (bytes mode). In each, verify reports the affected tests as OLD (not re-run, no
  * cause) with no warning; only the docs say it can happen.
  * - L0: an INSTALLED app outside the closure (any publisher) that changes a test, for example
- *   through a global event subscriber, is not read. (R496: every app IN the closure, any
- *   publisher, is checked to be the installed version; before R496 only Microsoft's were, R434.)
+ *   through a global event subscriber, is not read by this fingerprint. (R496: every app IN the
+ *   closure, any publisher, is checked to be the installed version; before R496 only Microsoft's
+ *   were, R434.) R687 NARROWS it: a BC digest also carries the `I` line (`installedAppsDigest`),
+ *   the id and version of every installed app except the run's own apps and the control app. The
+ *   remainder: `I` covers id and version only, so an outside app republished IN PLACE at the same
+ *   version with other content (setup does this, R623) is still not seen. L0 is narrowed, not
+ *   closed. `I` is never folded into this fingerprint: that is also the test-app identity a resume
+ *   compares.
  * - L1: a symbols-only package (no `.al` entries, only `SymbolReference.json`) keeps its bytes when
  *   only procedure bodies change. Measured on Cronus28 and Cronus284: `Application` (0 `.al`; that
  *   is expected, it is a wrapper app whose dependencies carry the source) and the `LethAL Control`
@@ -670,4 +676,113 @@ export async function bcdevDependencyFingerprint(
     microsoft,
     await targetOf(projectDir),
   );
+}
+
+/** R687: one installed app as the control app's `InstalledApps` names it. */
+export interface InstalledAppRow {
+  /** Lowercase GUID, no braces. */
+  readonly id: string;
+  /** `major.minor.build.revision`. */
+  readonly version: string;
+}
+
+/** R687: a row of the installed-app list that is not `{id, version}` as the control app writes it. */
+export class InstalledAppsError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "InstalledAppsError";
+  }
+}
+
+const INSTALLED_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const INSTALLED_VERSION_RE = /^\d+\.\d+\.\d+\.\d+$/;
+
+/**
+ * R687: the sorted `"<id> <version>"` lines of the installed apps, minus `excludeIds` (compared
+ * lowercase). Refuses a malformed row by throwing `InstalledAppsError`: a list that cannot be read is never read as a shorter one. An empty list
+ * after exclusion is a real answer (a server that holds only this run's apps).
+ */
+export function installedAppsLines(
+  rows: readonly InstalledAppRow[],
+  excludeIds: ReadonlySet<string>,
+): string[] {
+  const excluded = new Set([...excludeIds].map((i) => i.toLowerCase()));
+  const lines: string[] = [];
+  for (const r of rows) {
+    const row = r as Partial<Record<keyof InstalledAppRow, unknown>> | null;
+    if (
+      typeof row?.id !== "string" ||
+      !INSTALLED_ID_RE.test(row.id) ||
+      typeof row.version !== "string" ||
+      !INSTALLED_VERSION_RE.test(row.version)
+    ) {
+      throw new InstalledAppsError(
+        `an installed-app row is not {id: lowercase GUID, version: major.minor.build.revision}: ${JSON.stringify(r)}`,
+      );
+    }
+    if (!excluded.has(row.id)) lines.push(`${row.id} ${row.version}`);
+  }
+  return lines.sort();
+}
+
+/** R687: the `I` line's input, a SHA-256 hex of `installedAppsLines`. */
+export function installedAppsDigest(
+  rows: readonly InstalledAppRow[],
+  excludeIds: ReadonlySet<string>,
+): string {
+  return sha256(installedAppsLines(rows, excludeIds).join("\n"));
+}
+
+/** R687: an installed-app list as read, with the lines it was hashed from (to name what moved). */
+export interface InstalledAppsRead {
+  readonly digest: string;
+  readonly lines: readonly string[];
+}
+
+/**
+ * R687: reads the server's installed apps through `backend.installedApps` and hashes them without
+ * `excludeIds`. `undefined` only when the backend has no such read (al-runner: no server, so no `I`
+ * line). A read that fails throws; it is never answered as "no apps".
+ */
+export async function readInstalledApps(
+  backend: { readonly installedApps?: () => Promise<readonly InstalledAppRow[]> },
+  excludeIds: ReadonlySet<string>,
+): Promise<InstalledAppsRead | undefined> {
+  if (backend.installedApps === undefined) return undefined;
+  const lines = installedAppsLines(await backend.installedApps(), excludeIds);
+  return { digest: sha256(lines.join("\n")), lines };
+}
+
+/** R687: the ids whose `id version` line is in one list and not the other, sorted. */
+export function changedInstalledIds(a: readonly string[], b: readonly string[]): string[] {
+  const sa = new Set(a);
+  const sb = new Set(b);
+  const ids = new Set<string>();
+  for (const l of a) if (!sb.has(l)) ids.add(l.split(" ")[0] ?? l);
+  for (const l of b) if (!sa.has(l)) ids.add(l.split(" ")[0] ?? l);
+  return [...ids].sort();
+}
+
+/** R687: the app id in a project directory's `app.json`, lowercase. */
+export async function readAppJsonId(dir: string): Promise<string> {
+  let json: unknown;
+  try {
+    json = JSON.parse((await readFile(join(dir, "app.json"), "utf8")).replace(/^﻿/, ""));
+  } catch (err) {
+    throw new DependencyUnreadableError(
+      `the app.json in ${dir} could not be read (${err instanceof Error ? err.message : String(err)})`,
+    );
+  }
+  const id = str((json as Record<string, unknown>).id);
+  if (id === undefined) throw new DependencyUnreadableError(`the app.json in ${dir} has no id`);
+  return id.toLowerCase();
+}
+
+/**
+ * R687: the ids the installed list leaves out, and only these: this run's target, its test app,
+ * every other app its config publishes, and the control app. NOT the target registry (its rows
+ * are never deleted, so an app LethAL once instrumented would leave the list for good).
+ */
+export function installedExclusions(ids: Iterable<string>): ReadonlySet<string> {
+  return new Set([...ids, CONTROL_APP_ID].map((i) => i.toLowerCase()));
 }
