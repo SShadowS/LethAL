@@ -110,9 +110,26 @@ the progress row shows the method completed (`lastCompletedIndex >= index`). It 
      - Part A's rule holds (unchanged), OR
      - the row is ours, its index AND token equal the stop decision's, and `methodResult` is a fresh Success or Failure;
    - an absent field, a read that fails, or a mismatch keeps `timeout`: today's rule, never a guess.
-   - **A failed read is "unknown", always** (the orchestrator's rule, 2026-12-19): the probe saw one HTTP 500 ("Object reference
-     not set") on this read on bc1. Whatever its cause, a status read that fails (an HTTP error, a timeout, or an answer that does
-     not parse) leaves the mutant with today's outcome. It never reads as a pass, a fail or a refusal, and a red test pins this.
+   - **A failed after-stop read is retried, then `error`, never `timeout`** (R1478; lethal-bugs' ruling, accepted by the
+     orchestrator 2026-12-19: `/coord/handoff/PR-789/ruling-unread-stop-bugs.md`).
+     - BC's license check can fail any fresh session with HTTP 500 before AL runs (R1478). So `completedBeforeStop`'s read is
+       retried up to twice on a 500, inside the same `KEPT_ANSWER_READ_MS` bound.
+     - If it still fails, a MUTATED run scores `error` with the new stop cause `completion-unread`, and the message names the
+       read's last error. Never `timeout`, so never `timeout-killed`: a kill without its evidence step is R204's false kill.
+     - An UNMUTATED run (baseline, confirm) is unchanged: `ownStopAsTimeout` maps `completion-unread` to `timeout`, as it does
+       `stopped-after-completion`.
+     - R577's reproduction needs BOTH runs' after-stop reads to succeed and show no completion; a failed read in either is
+       `error`.
+     - A read that succeeds but cannot show completion (W1, W2, Part B's field absent) stays `timeout`: R204's accepted
+       residual.
+     - If the cause reaches `SessionReport`, the full CLAUDE.md ripple applies.
+     - Red tests, grouped and single:
+       - three 500s → `error`/`completion-unread`;
+       - a 500, then a read showing completion → `stopped-after-completion`;
+       - a 500, then a read with no completion → `timeout`;
+       - unmutated with three 500s → `timeout`;
+       - R577's second read fails → `error`.
+     - Gates: 0 `completion-unread`, pre-committed; any one is a BLOCK, and the orchestrator rules on it.
 4. **Single path:** the stop hook first reads row 1's token (one bounded `getOperationStatus`), then calls
    `stopHungRunAt(1, token)`. If the token read fails, it falls back to today's `stopHungRun`; then Part B cannot apply,
    and the result is Part A's or `timeout`.
