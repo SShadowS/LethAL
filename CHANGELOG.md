@@ -11,6 +11,28 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 
 ## [Unreleased]
 
+### Changed
+
+- **`lethal verify` now sees apps installed outside the test app's dependencies** (R687). On BC, every test's digest
+  carries the server's installed-app list (each app's id and version), leaving out only the apps the run itself
+  publishes and LethAL Control. A change to any other installed app makes every test new. If the list changes during a
+  run, that run records no digests and warns `installed-apps-changed-during-run`, naming the apps. An app republished
+  at the same version with other content is still not seen.
+- **The digest scheme is v4** (R687): `lethal verify` refuses a source run recorded before this version once; run the
+  source session again.
+- **LethAL Control 1.0.0.36 adds `InstalledApps`** (R687); `bun scripts/bc-linux-setup.ts` publishes it. It is needed to
+  record test digests and to verify. An older control (1.0.0.29 is still the minimum) runs as before, but the run records
+  no test digests, the warning names the control's version, and `lethal verify` refuses `dependency-unreadable`.
+
+### Fixed
+
+- **A stopped test whose completion could not be read is no longer a kill** (R1478). After LethAL stops a test that
+  ran past its budget, it reads whether the test had already finished. BC can fail that read with HTTP 500 when the
+  read's new session opens its company (its named-user license check), before any AL runs. The read is now retried
+  twice on a 500. If it still fails, a mutant scores `error` with the cause `completion-unread`, never
+  `timeout-killed`; an unmutated run is unchanged. Before, a failed read scored `timeout`, so a passing test could be
+  reported as a kill. The explain schema is v39 (the new cause).
+
 ## [0.1.0-alpha.4] — 2026-12-18
 
 **How to read this release.** It gathers four months of work since 0.1.0-alpha.3. Within each heading,

@@ -1193,6 +1193,50 @@ describe("planVerify", () => {
     expect(keys(plan.requests[0]?.methods ?? [])).toEqual(["50100::M"]);
   });
 
+  // R687: verify's fresh read of the installed list is the I line. Same list: nothing is new;
+  // another list: every test is new, and the cause is named. A thunk answering undefined (no
+  // server) adds no line, so a source run recorded with one reads every test as new.
+  test("R687: the installed list in the plan: same is unchanged, another moves every test and names the cause", async () => {
+    const codeunits = [{ id: 50100, name: "T", methods: ["M", "K"] }];
+    const dir = testDir(codeunits);
+    await initParser();
+    const recordedWith = async (installed: string) => {
+      const out = testDigestsOfModel(
+        buildTestAppModel(await readTestAppSources(dir)),
+        await discoverTests(dir),
+        { ...INPUTS, installed },
+      );
+      return out;
+    };
+    const was = await recordedWith("x".repeat(64));
+    let reads = 0;
+    const plan = (installed: string | undefined, maxNewTests = 1000) =>
+      planVerify({
+        coverage: "procedure",
+        source: source(project(), [{ mutantCode: "M0001", coveringTests: ["T.M"] }]),
+        manifest: manifest([entry("M0001")]),
+        sourceBaseline: [row(50100, "T", "M"), row(50100, "T", "K")],
+        sourceTestDigests: was.digests,
+        sourceTestDigestParts: was.parts,
+        dependencies: DEPS,
+        testDir: dir,
+        installed: async () => {
+          reads++;
+          return installed;
+        },
+        maxNewTests,
+      });
+    expect(keys((await plan("x".repeat(64))).newTests)).toEqual([]);
+    expect(reads).toBe(1);
+    expect(keys((await plan("y".repeat(64))).newTests).sort()).toEqual(["50100::K", "50100::M"]);
+    const refused = await planRefusal(plan("y".repeat(64), 0));
+    expect(refused.reason).toBe("too-many-new-tests");
+    expect(refused.detail).toContain(
+      "an app installed on the server, outside the test app's dependencies, changed",
+    );
+    expect(keys((await plan(undefined)).newTests).sort()).toEqual(["50100::K", "50100::M"]);
+  });
+
   test("R-278: a source run with no recorded test digests is source-predates-verify, never planned", async () => {
     const e = await planRefusal(
       planVerify({
@@ -1210,12 +1254,12 @@ describe("planVerify", () => {
   });
 
   // R-385: a v2 digest (R-371's) fingerprints Microsoft dependencies by declared version only, so
-  // it never equals a v3 one: verify refuses once per source run, naming both schemes.
+  // it never equals a v4 one: verify refuses once per source run, naming both schemes.
   test("R-385: a source run that recorded v2 digests is source-predates-verify, naming both schemes", async () => {
     const codeunits = [{ id: 50100, name: "T", methods: ["M"] }];
     const current = await recordedOver(codeunits);
     const v2 = Object.fromEntries(
-      Object.entries(current).map(([k, d]) => [k, d.replace(/^v3:/, "v2:")]),
+      Object.entries(current).map(([k, d]) => [k, d.replace(/^v4:/, "v2:")]),
     );
     expect(Object.values(v2).every((d) => d.startsWith("v2:"))).toBe(true);
     const e = await planRefusal(
@@ -1231,7 +1275,7 @@ describe("planVerify", () => {
       }),
     );
     expect(e.reason).toBe("source-predates-verify");
-    expect(e.detail).toContain("scheme v2, this build v3");
+    expect(e.detail).toContain("scheme v2, this build v4");
     expect(e.detail).toContain("once per source run");
   });
 
@@ -1241,7 +1285,7 @@ describe("planVerify", () => {
     const codeunits = [{ id: 50100, name: "T", methods: ["M"] }];
     const current = await recordedOver(codeunits);
     const v1 = Object.fromEntries(
-      Object.entries(current).map(([k, d]) => [k, d.replace(/^v3:/, "")]),
+      Object.entries(current).map(([k, d]) => [k, d.replace(/^v4:/, "")]),
     );
     const e = await planRefusal(
       planVerify({
@@ -1290,7 +1334,7 @@ describe("planVerify", () => {
     const codeunits = [{ id: 50100, name: "T", methods: ["M"] }];
     const current = await recordedOver(codeunits);
     const v1 = Object.fromEntries(
-      Object.entries(current).map(([k, d]) => [k, d.replace(/^v3:/, "")]),
+      Object.entries(current).map(([k, d]) => [k, d.replace(/^v4:/, "")]),
     );
     let reads = 0;
     const e = await planRefusal(

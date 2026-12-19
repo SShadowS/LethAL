@@ -841,6 +841,15 @@ export class BcDevMcpBackend implements ExecutionBackend {
     return verifier.fetchInstalledDependents(appId);
   }
 
+  /** R687: `ExecutionBackend.installedApps`, through the deployment's harness verifier. */
+  async installedApps(): Promise<readonly { readonly id: string; readonly version: string }[]> {
+    const verifier = this.deployment?.harnessVerifier;
+    if (verifier === undefined) {
+      throw new Error("this bcdev backend has no harness verifier (no BcDevDeployment)");
+    }
+    return verifier.fetchInstalledApps();
+  }
+
   private verifierFor(): HarnessVerifier {
     const verifier = this.deployment?.harnessVerifier;
     if (verifier === undefined) {

@@ -834,6 +834,36 @@ describe("ResultsStore", () => {
     rmSync(path, { force: true });
   });
 
+  // R687 (S2): the identity-only confirm strips `pending` from the run and its snapshots, writes no
+  // digest column, and refuses a row that holds no pending identity.
+  test("R687: confirmClosedWorldIdentityOnly strips pending from the run and its snapshots, leaves digests alone", () => {
+    const path = testDbPath("lethal-store-r687-identity-only.sqlite");
+    const store = new ResultsStore(path);
+    const PENDING = "|pending";
+    store.db.run(
+      "INSERT INTO runs (project_path, backend, app_version, identity_scheme, coverage_mode, test_app_hash) VALUES ('P','bcdev','0.0.0.0', ?, 'procedure', ?)",
+      [IDENTITY_SCHEME, `package:a|closed-world:x${PENDING}`],
+    );
+    store.db.run(
+      "INSERT INTO baseline_snapshots (run_id, batch_index, batch_hash, test_app_hash, payload) VALUES (1, 0, 'b', ?, '{}'), (1, 1, 'c', 'other', '{}')",
+      [`package:a|closed-world:x${PENDING}`],
+    );
+    store.confirmClosedWorldIdentityOnly(1, PENDING);
+    expect(store.getRun(1)?.testAppHash).toBe("package:a|closed-world:x");
+    const snaps = store.db
+      .query("SELECT test_app_hash AS h FROM baseline_snapshots ORDER BY batch_index")
+      .all() as Array<{ h: string }>;
+    expect(snaps.map((s) => s.h)).toEqual(["package:a|closed-world:x", "other"]);
+    const digestCols = store.db
+      .query("SELECT test_digests AS d, test_digest_parts AS p FROM runs WHERE id = 1")
+      .get() as { d: string | null; p: string | null };
+    expect(digestCols).toEqual({ d: null, p: null });
+    // A second call finds no pending identity and refuses.
+    expect(() => store.confirmClosedWorldIdentityOnly(1, PENDING)).toThrow(/no pending identity/);
+    store.close();
+    rmSync(path, { force: true });
+  });
+
   // R557 (I1): a runs table from before R557 gains `al_runner_names` (the column stays after R654,
   // which stopped reading it). R654: a retired .NET al-runner row lends no survivor at all; a
   // bcdev row lends as before.

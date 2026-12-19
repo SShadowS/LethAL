@@ -219,6 +219,32 @@ export const WATCHDOG_POLL_MS = 5_000;
 /** R236b: the upper bound on one `GetOpAnswer` readback; a call's own smaller budget wins. */
 export const KEPT_ANSWER_READ_MS = 15_000;
 
+/**
+ * R1478: how many more times the after-stop `GetOperationStatus` read is sent after an HTTP 500 (BC's
+ * license check can answer any LethAL Control call with a 500 at session open). Sent at once, all
+ * inside the one `KEPT_ANSWER_READ_MS` bound. Any other failure is not retried.
+ */
+export const AFTER_STOP_READ_RETRIES = 2;
+
+/** What `completedBeforeStop` found. `unread`: the read failed after its retries, so nothing is known. */
+export type CompletionRead =
+  | { readonly state: "completed" }
+  | { readonly state: "not-completed" }
+  | { readonly state: "unread"; readonly lastError: string };
+
+/**
+ * A LethAL Control action answered with a non-2xx HTTP status. Carries the status so a caller can tell a 500
+ * (R1478) from every other failure. Extends `Error` directly.
+ */
+export class ActionHttpError extends Error {
+  readonly status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = "ActionHttpError";
+    this.status = status;
+  }
+}
+
 /** R236b: what `GetOpAnswer` holds for one op. `found: false` names the op the server holds, if any. */
 export type KeptAnswer =
   | { readonly found: true; readonly answer: string }
@@ -454,7 +480,11 @@ export type GroupEndedBy = "complete" | "failure" | "cap";
  * `error` with that cause and then scores the NEXT mutant (never a session abort, never a
  * lease-loss latch, never a verdict).
  */
-export type GroupCause = "group-run-error" | "group-answer-malformed" | "stopped-after-completion";
+export type GroupCause =
+  | "group-run-error"
+  | "group-answer-malformed"
+  | "stopped-after-completion"
+  | "completion-unread";
 
 export type RunMutantManyResult =
   | {
@@ -955,30 +985,47 @@ export class RunMutantTransport {
 
   /**
    * R204: did the op's own progress row record method `methodIndex`'s completion before our stop
-   * landed? One status read, shared by both grains so they cannot drift. Unavailable evidence
-   * (the read throws, no row, a row that is not this attempt's) is `false`: today's answer stands.
+   * landed? One status read, shared by both grains so they cannot drift. A read that ANSWERS but
+   * shows no row, a row that is not this attempt's, or too low an index is `not-completed`
+   * (today's answer, the timeout). A read that FAILS is retried on HTTP 500 only, up to
+   * `AFTER_STOP_READ_RETRIES` more times at once (R1478), all inside one `KEPT_ANSWER_READ_MS`
+   * bound; if it still fails the answer is `unread`, which is never scored as a kill.
    */
   private async completedBeforeStop(
     lease: LeaseTuple & { readonly opSeq: number },
     attemptId: string,
     methodIndex: number,
-  ): Promise<boolean> {
+  ): Promise<CompletionRead> {
+    const startedMs = monoNow();
+    const readWithRetries = async (): Promise<OperationStatus> => {
+      for (let attempt = 0; ; attempt++) {
+        // R1478 (review N4): no time left in the outer bound means no further send (a 1 ms fetch
+        // would only be an orphan); the answer is `unread` through the catch below.
+        const remaining = KEPT_ANSWER_READ_MS - (monoNow() - startedMs);
+        if (remaining <= 0) {
+          throw new Error(
+            `GetOperationStatus: the ${KEPT_ANSWER_READ_MS} ms read bound was used up before attempt ${attempt + 1} could be sent`,
+          );
+        }
+        try {
+          return await this.getOperationStatus(lease, attemptId, lease.opSeq, remaining);
+        } catch (err) {
+          const is500 = err instanceof ActionHttpError && err.status === 500;
+          if (!is500 || attempt >= AFTER_STOP_READ_RETRIES) throw err;
+        }
+      }
+    };
     try {
-      // Bounded like the R236b readback: an unanswered read is unavailable evidence, not a hang.
-      const status = await bounded(
-        this.getOperationStatus(lease, attemptId, lease.opSeq, KEPT_ANSWER_READ_MS),
-        KEPT_ANSWER_READ_MS,
-        "GetOperationStatus",
-      );
+      const status = await bounded(readWithRetries(), KEPT_ANSWER_READ_MS, "GetOperationStatus");
       const row = status.opProgress;
-      return (
-        row !== undefined &&
+      return row !== undefined &&
         row.attemptId === attemptId &&
         row.opSeq === lease.opSeq &&
         row.lastCompletedIndex >= methodIndex
-      );
-    } catch {
-      return false;
+        ? { state: "completed" }
+        : { state: "not-completed" };
+    } catch (err) {
+      return { state: "unread", lastError: err instanceof Error ? err.message : String(err) };
     }
   }
 
@@ -1131,7 +1178,10 @@ export class RunMutantTransport {
       });
       gotHeaders = res;
       if (!res.ok) {
-        throw new Error(`${action} failed: HTTP ${res.status} ${await res.text().catch(() => "")}`);
+        throw new ActionHttpError(
+          `${action} failed: HTTP ${res.status} ${await res.text().catch(() => "")}`,
+          res.status,
+        );
       }
       const bytes: Uint8Array[] = [];
       const reader = res.body?.getReader();
@@ -1657,7 +1707,21 @@ export class RunMutantTransport {
       // R204's narrowing: one status read; a `between` write that committed before the session
       // died proves the method finished. Unavailable evidence (throw, no row, not ours) keeps
       // today's answer, the timeout.
-      if (await this.completedBeforeStop(lease, attemptId, decision.methodIndex)) {
+      const completion = await this.completedBeforeStop(lease, attemptId, decision.methodIndex);
+      if (completion.state === "unread") {
+        // R1478: the evidence step never answered, so no `timeout`: an honest `error`, never a kill. An
+        // unmutated run's `ownStopAsTimeout` (R658) reads it as the timeout it is.
+        return call(
+          {
+            ref: decision.ref,
+            outcome: "error",
+            durationMs,
+            failureMessage: `RunMutantMany: the stop for ${decision.ref.method} was confirmed, but the read that shows whether the method had completed failed (last error: ${completion.lastError}), so this run is not scored (R1478)`,
+          },
+          { cause: "completion-unread" },
+        );
+      }
+      if (completion.state === "completed") {
         return call(
           {
             ref: decision.ref,
@@ -2291,7 +2355,18 @@ export class RunMutantTransport {
       stopEvidence: StopEvidence,
     ): Promise<TestVerdict> => {
       // R204 (R-204b Part A): the same narrowing the grouped call makes, through the same helper.
-      if (await this.completedBeforeStop(lease, attemptId, 1)) {
+      const completion = await this.completedBeforeStop(lease, attemptId, 1);
+      if (completion.state === "unread") {
+        // R1478: see the grouped call. The read never answered, so the stop is not scored as a timeout.
+        return {
+          ref,
+          outcome: "error",
+          durationMs: monoNow() - started,
+          failureMessage: `RunMutant: BC answered our stop for ${ref.method} with ${how}, but the read that shows whether the method had completed failed (last error: ${completion.lastError}), so this run is not scored (R1478)`,
+          stopRefusal: "completion-unread",
+        };
+      }
+      if (completion.state === "completed") {
         return {
           ref,
           outcome: "error",

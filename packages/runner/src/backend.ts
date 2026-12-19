@@ -377,7 +377,7 @@ export interface TestVerdict {
    * op's progress row shows the method had already recorded its completion. Lifted into the step's
    * cause, exactly like the grouped call's `stopped-after-completion`.
    */
-  readonly stopRefusal?: "stopped-after-completion";
+  readonly stopRefusal?: "stopped-after-completion" | "completion-unread";
   /**
    * R586 (I1): on a `fail` or `timeout` under a mutant, a tagged note the backend attaches to the
    * kill (`[v3-codeunit-state-possible] ...`). The orchestrator writes it into the KILLED mutant's
@@ -620,6 +620,8 @@ export type RunManyCause =
   | "group-run-error"
   | "group-answer-malformed"
   | "stopped-after-completion"
+  // R1478: our stop was confirmed, but the read that shows whether the method had completed failed.
+  | "completion-unread"
   | "stop-outcome-unconfirmed"
   | "workdate-changed";
 
@@ -1126,6 +1128,13 @@ export interface ExecutionBackend {
    * dependents warning makes no call.
    */
   installedDependents?(appId: string): Promise<readonly import("./harness").InstalledDependent[]>;
+
+  /**
+   * R687, OPTIONAL: every INSTALLED app on the server, id and version (the control app's
+   * `InstalledApps`, 1.0.0.36). Present on bcdev only; absent (al-runner: no server) means the
+   * test digests carry no `I` line.
+   */
+  installedApps?(): Promise<readonly { readonly id: string; readonly version: string }[]>;
 
   /**
    * R847, OPTIONAL: the versions of `appId`'s INSTALLED rows, read by id (R433). Present on bcdev

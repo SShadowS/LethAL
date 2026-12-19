@@ -127,10 +127,10 @@ describe("continiaDependencyProblems", () => {
     expect(() => parseArgs(["--server", "bc7"])).toThrow(/usage/);
   });
 
-  // PR-738 (R1386): no server is pinned. Every run gets CONTROL_APP (1.0.0.35 since R1477; 1.0.0.34 from PR-590) unless
+  // PR-738 (R1386): no server is pinned. Every run gets CONTROL_APP (1.0.0.36 since R687; 1.0.0.35 from R1477) unless
   // it names an older build with --control-pin; `pr309` is PR-309's 1.0.0.29, DOTests' pinned series (PR-427).
-  test("PR-738: the default is CONTROL_APP (1.0.0.35); the one named pin, pr309, is 1.0.0.29", () => {
-    expect(CONTROL_APP).toContain("1.0.0.35");
+  test("PR-738: the default is CONTROL_APP (1.0.0.36); the one named pin, pr309, is 1.0.0.29", () => {
+    expect(CONTROL_APP).toContain("1.0.0.36");
     expect(controlFor(undefined)).toEqual({ path: CONTROL_APP, sha256: CONTROL_SHA256 });
     expect(controlFor("pr309")).toEqual({
       path: "/coord/handoff/PR-309/control/LethAL_LethAL Control_1.0.0.29.app",

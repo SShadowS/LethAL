@@ -1300,6 +1300,9 @@ export type MutantErrorCause =
   | "group-coverage-incomplete"
   | "op-stopped"
   | "stopped-after-completion"
+  // R1478: our stop was confirmed and BC answered it, but the read that shows whether the method had completed
+  // failed (HTTP 500 three times, or another failure once).
+  | "completion-unread"
   // R-204b (R202): a stop was sent, not refused, and the group's answer arrived but could not be
   // used. A lost answer after such a stop is `stranded` since R665.
   | "stop-outcome-unconfirmed"
@@ -1478,6 +1481,18 @@ export const ERROR_CAUSE_INTERPRETATIONS: Record<MutantErrorCause, Interpretatio
       "Not `timeout-killed`: R204's narrowing exists because a stop landing between a test's last " +
       "statement and its result being recorded would otherwise score a passing test as a kill. A " +
       "narrowing, not a proof: a session killed inside that write rolls it back and still scores.",
+    basis: "R204",
+  },
+  "completion-unread": {
+    meaning:
+      "LethAL's stop was confirmed and BC answered it, but the read that shows whether the stopped " +
+      "method had already RECORDED its completion failed: three times in a row on HTTP 500 (BC's " +
+      "license check can do this, R1478), or once on any other failure. Without that read the stop's " +
+      "408 is not evidence of a hang, so the run is not scored. Re-run with `--resume`.",
+    entailedNegative:
+      "Not `timeout-killed`: R204's narrowing needs that read to separate a test that ran past its " +
+      "budget from one that had finished, and a read that never came back is that step missing, not " +
+      'answering "no completion". Not `survived` either: the run was stopped. Outside the score.',
     basis: "R204",
   },
   "stop-outcome-unconfirmed": {
@@ -4964,6 +4979,7 @@ function errorBreakdown(r: SessionReport): string {
     "warm-timeout-unconfirmed",
     "warm-confirmation-incomplete",
     "stop-outcome-unconfirmed",
+    "completion-unread",
     "reused-budget-stale",
     "timeout-unconfirmed",
     "runner-test-error",

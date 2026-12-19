@@ -2358,6 +2358,7 @@
             "group-coverage-incomplete",
             "op-stopped",
             "stopped-after-completion",
+            "completion-unread",
             "stop-outcome-unconfirmed",
             "session-reused",
             "warm-prefix-unstable",

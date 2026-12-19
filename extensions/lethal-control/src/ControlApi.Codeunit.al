@@ -18,7 +18,7 @@ codeunit 91003 "LC Control API"
 {
     // R389: DependentCount reads the system table "Application Dependency". Declared so a gate
     // user without SUPER is not refused; the probe measured SUPER only.
-    // R733: InstalledDependents also reads "NAV App Installed App".
+    // R733: InstalledDependents also reads "NAV App Installed App". R687: so does InstalledApps.
     // R847: ObjectOwners reads AllObj and FieldOwners reads Field, both by key.
     Permissions = tabledata "Application Dependency" = R,
                   tabledata "NAV App Installed App" = R,
@@ -313,6 +313,28 @@ codeunit 91003 "LC Control API"
             until Dep.Next() = 0;
         Obj.Add('appId', AppId);
         Obj.Add('installedDependents', Rows);
+        Obj.WriteTo(ResultJson);
+    end;
+
+    /// <summary>R687 (1.0.0.36): EVERY INSTALLED app on the server, id and version only, nothing left out.
+    /// The client leaves out its own apps by id and sorts the rows (rows come in table order). Reads
+    /// "NAV App Installed App" directly (an AL read, not the automation extensions list, so R433 does not apply).
+    /// JSON: {installedApps: [{id, version}]}, id lower case without braces, version major.minor.build.revision.</summary>
+    procedure InstalledApps() ResultJson: Text
+    var
+        Installed: Record "NAV App Installed App";
+        Obj: JsonObject;
+        Rows: JsonArray;
+        Row: JsonObject;
+    begin
+        if Installed.FindSet() then
+            repeat
+                Clear(Row);
+                Row.Add('id', LowerCase(DelChr(Format(Installed."App ID"), '=', '{}')));
+                Row.Add('version', StrSubstNo('%1.%2.%3.%4', Format(Installed."Version Major", 0, 9), Format(Installed."Version Minor", 0, 9), Format(Installed."Version Build", 0, 9), Format(Installed."Version Revision", 0, 9)));
+                Rows.Add(Row);
+            until Installed.Next() = 0;
+        Obj.Add('installedApps', Rows);
         Obj.WriteTo(ResultJson);
     end;
 

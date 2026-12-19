@@ -26,7 +26,7 @@ describe("R-278: testDigestsOfSources", () => {
   test("a digest is recorded for every discovered test, keyed by codeunit id and lowercased method", () => {
     const d = digests(unit(A + B));
     expect(Object.keys(d).sort()).toEqual(["50100::a", "50100::b"]);
-    expect(d["50100::a"]).toMatch(/^v3:[0-9a-f]{64}$/);
+    expect(d["50100::a"]).toMatch(/^v4:[0-9a-f]{64}$/);
     expect(testDigestKey({ codeunitId: 50100, method: "MyTest" })).toBe(
       testDigestKey({ codeunitId: 50100, method: "mytest" }),
     );
@@ -163,7 +163,7 @@ ${procs}}
   /** The edit turns A new, and an unreached edit does not (A is not on the fallback). */
   function expectReached(files: Files, path: string, from: string, to: string): void {
     const was = digestA(files);
-    expect(was).toMatch(/^v3:/);
+    expect(was).toMatch(/^v4:/);
     expect(digestA(edit(files, path, from, to))).not.toBe(was);
     expect(digestA(unrelated(files))).toBe(was);
   }
@@ -730,7 +730,7 @@ codeunit 50120 "Sub"
       test("control: an ordinary Integer handed out moves nothing", () => {
         const f = files(al(id), "", "        DepCU.RunById(42);\n");
         const was = digestA(f);
-        expect(was).toMatch(/^v3:/); // PR-147: a real digest, not undefined vs undefined
+        expect(was).toMatch(/^v4:/); // PR-147: a real digest, not undefined vs undefined
         expect(digestA(objEdit(f))).toBe(was);
         expect(digestA(unrelated(f))).toBe(was);
       });
@@ -738,7 +738,7 @@ codeunit 50120 "Sub"
       test("control: a 4+ digit literal that is no object's id moves nothing (only object ids fold)", () => {
         const f = files(al(id), ID, "        Id := 77777;\n        DepCU.RunById(Id);\n");
         const was = digestA(f);
-        expect(was).toMatch(/^v3:/); // PR-147: a real digest, not undefined vs undefined
+        expect(was).toMatch(/^v4:/); // PR-147: a real digest, not undefined vs undefined
         expect(digestA(objEdit(f))).toBe(was);
         expect(digestA(unrelated(f))).toBe(was);
       });
@@ -834,14 +834,14 @@ codeunit 50120 "Sub"
           "        if C.FindFirst() then;\n",
         ),
       );
-      expect(digestA(f)).toMatch(/^v3:/);
+      expect(digestA(f)).toMatch(/^v4:/);
       expect(onFallback(f)).toBe(false);
     });
 
     test("control: such a record in UNREACHED code does not put the test on the fallback", () => {
       const lib = `codeunit 50112 "Unreached"\n{\n    procedure Z()\n    var\n        O: Record AllObj;\n    begin\n        if O.FindFirst() then;\n    end;\n}\n`;
       const f = base(body("        X: Integer;\n", "        X := 1;\n"), { "U.al": lib });
-      expect(digestA(f)).toMatch(/^v3:/);
+      expect(digestA(f)).toMatch(/^v4:/);
       expect(onFallback(f)).toBe(false);
     });
   });
@@ -1040,7 +1040,7 @@ ${procs}}
         },
       );
       const was = digestA(files);
-      expect(was).toMatch(/^v3:/);
+      expect(was).toMatch(/^v4:/);
       expect(digestA(edit(files, "TT.al", "Marks := 1;", "Marks := 2;"))).toBe(was);
       // Go itself IS reached, so the line above is not passing because Go fell out of the walk.
       expect(
@@ -1063,7 +1063,7 @@ ${procs}}
         },
       );
       const was = digestA(files);
-      expect(was).toMatch(/^v3:/);
+      expect(was).toMatch(/^v4:/);
       expect(digestA(edit(files, "TT.al", "Marks := 1;", "Marks := 2;"))).toBe(was);
       // The install trigger IS walked, so the line above is not passing because it fell out.
       expect(
@@ -1448,7 +1448,7 @@ describe("R685: a test-app object id, codeunit or Interface handed to external c
   /** The test A is off the fallback: an unrelated edit does not move it. */
   const folded = (files: Files): void => {
     const was = dg({ ...files, "Z.al": Z });
-    expect(was).toMatch(/^v3:/);
+    expect(was).toMatch(/^v4:/);
     expect(dg(edit({ ...files, "Z.al": Z }, "Z.al", "z1", "z2"))).toBe(was);
   };
   /** The folded object's edit moves the digest, an unrelated one does not. */
@@ -1549,7 +1549,7 @@ describe("R685: a test-app object id, codeunit or Interface handed to external c
     const page = `page 50300 "Pg"\n{\n    trigger OnOpenPage()\n    begin\n        Message('p1');\n    end;\n}\n`;
     const files = { "T.al": TEST("        Ext.Foo(500);\n"), "L.al": low, "P.al": page };
     const was = dg(files);
-    expect(was).toMatch(/^v3:/);
+    expect(was).toMatch(/^v4:/);
     expect(dg(edit(files, "L.al", "'a'", "'b'"))).not.toBe(was);
     expect(dg(edit(files, "P.al", "'p1'", "'p2'"))).toBe(was);
   });
@@ -1729,7 +1729,7 @@ describe("R700/R701: install, upgrade and permission-set code in every digest", 
   test("R701: an app without permission sets keeps its digest from before the change", () => {
     // Pinned from master before R700/R701: with no permission set there is no Q line.
     expect(both({ "T.al": T, "Z.al": Z })["50100::a"]).toBe(
-      "v3:e4f2cfbc5536b8e1f50faa2fccd00924b8d8bd283336da98e11c53ca782b96de",
+      "v4:e4f2cfbc5536b8e1f50faa2fccd00924b8d8bd283336da98e11c53ca782b96de",
     );
   });
 });
@@ -1760,7 +1760,7 @@ describe("R699: an integer literal with leading zeros is the number it names", (
   const folds = (files: Files): void => {
     const all = { ...files, "Z.al": Z };
     const was = dg(all);
-    expect(was).toMatch(/^v3:/);
+    expect(was).toMatch(/^v4:/);
     expect(dg(edit(all, "Z.al", "z1", "z2"))).toBe(was);
     expect(dg(edit(all, "O.al", "'a'", "'b'"))).not.toBe(was);
   };
@@ -1768,7 +1768,7 @@ describe("R699: an integer literal with leading zeros is the number it names", (
   const nothing = (files: Files): void => {
     const all = { ...files, "Z.al": Z };
     const was = dg(all);
-    expect(was).toMatch(/^v3:/);
+    expect(was).toMatch(/^v4:/);
     expect(dg(edit(all, "Z.al", "z1", "z2"))).toBe(was);
     expect(dg(edit(all, "O.al", "'a'", "'b'"))).toBe(was);
   };
@@ -1798,7 +1798,7 @@ describe("R699: an integer literal with leading zeros is the number it names", (
   const fallsBack = (files: Files): void => {
     const all = { ...files, "Z.al": Z };
     const was = dg(all);
-    expect(was).toMatch(/^v3:/);
+    expect(was).toMatch(/^v4:/);
     expect(dg(edit(all, "Z.al", "z1", "z2"))).not.toBe(was);
   };
   const VIA_VARIANT = (lit: string) =>

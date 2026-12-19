@@ -284,13 +284,19 @@ import type { PublishOutcome } from "./deployment-verifier";
 import { describeThrown } from "./describe-error";
 import {
   DependencyUnreadableError,
+  InstalledAppsError,
+  type InstalledAppsRead,
   type MicrosoftMode,
   appInputsOfPackage,
+  changedInstalledIds,
   checkInstalled,
   dependencyFingerprint,
+  installedExclusions,
   packageFolderReader,
   publishedPackageReader,
+  readAppJsonId,
   readAppJsonInputs,
+  readInstalledApps,
   sourceZipReader,
   targetOf,
 } from "./digest-inputs";
@@ -323,7 +329,7 @@ import {
   defaultFreezeWatch,
   freezeWarnings,
 } from "./freeze-watch";
-import { UnfilteredExtensionsQueryError } from "./harness";
+import { HarnessVerificationError, UnfilteredExtensionsQueryError } from "./harness";
 import { homeDir } from "./home";
 import { type HttpPolicySummary, httpPolicyOf } from "./http-policy";
 import {
@@ -573,7 +579,12 @@ import type {
   TestAppIdentity,
 } from "./store";
 import { TestAppError } from "./test-app-publish";
-import { TestDigestError, type TestDigestParts, testDigestsOfModel } from "./test-digest";
+import {
+  TestDigestError,
+  type TestDigestParts,
+  parseDigestParts,
+  testDigestsOfModel,
+} from "./test-digest";
 import {
   PublishAppUnreadableError,
   ServerGenerationChangedError,
@@ -7713,7 +7724,11 @@ async function dispatchUnmutated(
  */
 function ownStopAsTimeout(v: TestVerdict): TestVerdict {
   if (v.stopState === undefined) return v;
-  if (v.stopRefusal !== "stopped-after-completion" && v.leaseInvalidReason !== "op-stopped") {
+  if (
+    v.stopRefusal !== "stopped-after-completion" &&
+    v.stopRefusal !== "completion-unread" &&
+    v.leaseInvalidReason !== "op-stopped"
+  ) {
     return v;
   }
   const { operation: _operation, leaseInvalidReason: _reason, ...kept } = v;
@@ -10178,6 +10193,7 @@ async function runSessionBody(
     testDigests,
     testDigestParts,
     testDigestDependencies,
+    testDigestInstalled,
     closedWorld: pendingClosedWorld,
     openWorldWhy,
   } = await testAppIdentity(
@@ -10191,6 +10207,12 @@ async function runSessionBody(
     sourceSnapshot,
     envPublishes !== undefined,
   );
+  // R687: the installed list the RECORDED digests were taken over: the pre-lease read here, or, on
+  // an env-tool session, the read after the hook's publish (set below). Read again after execution.
+  let digestedInstalled: InstalledAppsRead | undefined = testDigestInstalled;
+  // R687: set when the list moved before the lease (S3) or the after-run check found it moved (S2).
+  let installedMoved = false;
+  const installedEnvApps = (envPublishes?.apps ?? []).map((a) => a.id);
   // R389: the session's closed-world answer, bound into every test-app hash it reads or records.
   const sessionClosedWorld = pendingClosedWorld?.guard.closedWorld ?? OPEN_WORLD;
   // R389: a closed-world run's identity is recorded PENDING (unmatchable) until its
@@ -11373,6 +11395,31 @@ async function runSessionBody(
     if (envPublishes !== undefined && readBack !== undefined && readBackProof !== undefined) {
       // A proof implies a readable read-back, so `unavailable` only narrows the type. R498: a lost
       // dependency fingerprint is named BEFORE a proven source-less read-back's "no AL source".
+      // R687: the installed apps, read HERE, after the hook's publish and the read-back, never
+      // before the lease (the hook publishes this run's own apps, and they are left out by id).
+      let envInstalled: InstalledAppsRead | undefined;
+      const readBackFingerprint =
+        readBackDeps !== undefined && "deps" in readBackDeps ? readBackDeps.deps : undefined;
+      const digestReadBack = async (
+        rb: Exclude<
+          PublishedTestSources,
+          { readonly kind: "unavailable" } | { readonly kind: "source-less" }
+        >,
+      ) => {
+        const taken = await takeInstalledApps(cfg, sourceSnapshot, installedEnvApps);
+        if ("why" in taken) return taken;
+        envInstalled = taken.read;
+        return digestsOf(
+          cfg,
+          rb,
+          tests,
+          testModel,
+          sourceSnapshot,
+          readBackFingerprint,
+          undefined,
+          taken.read,
+        );
+      };
       const got =
         "why" in readBackProof
           ? readBackProof
@@ -11382,16 +11429,12 @@ async function runSessionBody(
               }
             : readBack.kind === "unavailable" || readBack.kind === "source-less"
               ? { why: readBack.why }
-              : await digestsOf(
-                  cfg,
-                  readBack,
-                  tests,
-                  testModel,
-                  sourceSnapshot,
-                  readBackDeps?.deps,
-                );
+              : await digestReadBack(readBack);
       if ("why" in got) warnNoTestDigests(emit, got.why);
-      else cfg.store.setRunTestDigests(runId, got.digests, got.parts);
+      else {
+        cfg.store.setRunTestDigests(runId, got.digests, got.parts);
+        digestedInstalled = envInstalled;
+      }
     }
 
     // R496 (plan step 3): every session's test-app identity is its hash AND its dependency
@@ -11442,6 +11485,37 @@ async function runSessionBody(
             warnTestAppDependenciesUnproven(emit, String(why));
           }
         }
+      }
+    }
+    // R687 (review S3): the installed list was read BEFORE the lease, with the digests. Another
+    // lease holder may have changed it while this session waited, so it is read again here, beside
+    // F9's check of D, and the digests are withdrawn the same way when it differs. The after-run
+    // comparison then runs against THIS read. A hook session read its list after its own publish.
+    if (
+      envPublishes === undefined &&
+      digestedInstalled !== undefined &&
+      cfg.store.testDigests(runId) !== null
+    ) {
+      const underLease = await takeInstalledApps(cfg, sourceSnapshot, installedEnvApps);
+      const lateWhy =
+        "why" in underLease
+          ? `${underLease.why}, so the list the digests were taken over cannot be confirmed under the lease`
+          : underLease.read === undefined
+            ? undefined
+            : underLease.read.digest === digestedInstalled.digest
+              ? undefined
+              : `the installed apps outside this run's own changed before the lease was taken: ${changedInstalledIds(digestedInstalled.lines, underLease.read.lines).join(", ")}`;
+      if (lateWhy !== undefined) {
+        installedMoved = true;
+        cfg.store.clearRunTestDigests(runId);
+        emit({
+          type: "warning",
+          code: "installed-apps-changed-during-run",
+          message: `[lethal] this run records no test digests, so lethal verify will refuse it as source-predates-verify: ${lateWhy} (R687)`,
+        });
+      }
+      if (!("why" in underLease) && underLease.read !== undefined) {
+        digestedInstalled = underLease.read;
       }
     }
     // R496 (F1): a requested resume carries only from a run that proved the SAME identity: hash and
@@ -13560,13 +13634,66 @@ async function runSessionBody(
   // R389 (sol's review): zero dependents is a point-in-time answer. Asked again now, after
   // execution: only the same closed answer upgrades the recorded open-world digests. Any other
   // answer keeps them open and revokes the run's test-app identity, so nothing carries from it.
+  // R687: the installed list, read again after execution as R389's guard is. A difference (or a
+  // list that cannot be read) records NO test digests, and names the ids; verify then refuses
+  // through the no-digests path. The pending closed-world digests are not confirmed either.
+  if (digestedInstalled !== undefined) {
+    // A resume carries verdicts measured by the PRIOR run, which recorded its digests over its own
+    // list. This session's two reads are not enough: the prior run's recorded list must be this
+    // session's too, or carried verdicts would stand under digests of another list.
+    const prior =
+      resolvedResume === undefined
+        ? undefined
+        : parseDigestParts(cfg.store.testDigestParts(resolvedResume.runId));
+    // The orchestrator's ruling (2026-12-19, after the lend gate): a prior whose list is UNKNOWN (it
+    // recorded no digests, or recorded them before R687) is not a change. The safety rule stays (carried
+    // verdicts never stand under fresh digests), but it warns `test-digests-unavailable`, which says
+    // what happens; `installed-apps-changed-during-run` is kept for a real difference.
+    const unknown =
+      prior === null
+        ? `the resumed run ${resolvedResume?.runId} recorded no test digests, so the list of installed apps its carried verdicts were measured under is unknown (R687)`
+        : prior !== undefined && prior.installed === undefined
+          ? `the resumed run ${resolvedResume?.runId} predates the installed-app line (R687): its digests were recorded without a list of the installed apps outside its own, so the list its carried verdicts were measured under is unknown`
+          : undefined;
+    const changed =
+      unknown !== undefined
+        ? undefined
+        : prior !== undefined &&
+            prior !== null &&
+            prior.installed !== digestedInstalled.digest.slice(0, 16)
+          ? `the installed apps outside this run's own differ from those the resumed run ${resolvedResume?.runId} recorded its digests over`
+          : await installedChangedAfterRun(
+              cfg,
+              sourceSnapshot,
+              digestedInstalled,
+              installedEnvApps,
+            );
+    if (unknown !== undefined || changed !== undefined) {
+      installedMoved = true;
+      if (cfg.store.testDigests(runId) !== null) cfg.store.clearRunTestDigests(runId);
+    }
+    if (unknown !== undefined) warnNoTestDigests(emit, unknown);
+    if (changed !== undefined) {
+      emit({
+        type: "warning",
+        code: "installed-apps-changed-during-run",
+        message: `[lethal] this run records no test digests, so lethal verify will refuse it as source-predates-verify: ${changed} (R687)`,
+      });
+    }
+  }
+  // R687 (review S2): the recheck ALWAYS runs. When the installed list moved, the same answer only
+  // lifts the PENDING mark from the identity and the snapshots; no digests are written back.
   if (pendingClosedWorld !== undefined) {
     const again = await pendingClosedWorld.recheck();
     if (sameClosedWorld(pendingClosedWorld.guard, again)) {
       // One transaction: the closed-world digests, and reuse enabled for the run and its snapshots.
       // R495/R496: the row holds the pending identity only when it was recorded proven
       // (`historyTestApp`); a run whose digests were withdrawn under the lease (F9) gets none back.
-      if (historyTestApp !== undefined) {
+      if (installedMoved) {
+        if (historyTestApp !== undefined) {
+          cfg.store.confirmClosedWorldIdentityOnly(runId, PENDING_SUFFIX);
+        }
+      } else if (historyTestApp !== undefined) {
         cfg.store.confirmClosedWorld(
           runId,
           PENDING_SUFFIX,
@@ -15836,6 +15963,8 @@ async function testAppIdentity(
   testDigests?: Record<string, string>;
   testDigestParts?: TestDigestParts;
   closedWorld?: PendingClosedWorld;
+  /** R687: the installed-app list the digests were taken over (absent: no `I` line, no server). */
+  testDigestInstalled?: InstalledAppsRead;
   /** R496 F9: the full dependency fingerprint the digests were taken over. */
   testDigestDependencies?: string;
   /** R601 (review I3): why this session is open-world, when it is (no `closedWorld`). */
@@ -15870,12 +15999,13 @@ async function testAppIdentity(
     );
   }
   if (sources.kind === "unavailable" || sources.kind === "source-less") return none(sources.why);
-  const got = await digestsOf(cfg, sources, tests, diskModel, source);
-  if ("why" in got) return none(got.why);
   // R389: the closed-world guard, asked for the package actually DIGESTED (the published one on
   // bcdev; sol's review). The run records OPEN-world digests; the closed-world ones replace them
   // only after the same question, asked again after execution, gets the same answer (`recheck`).
   // An env-tool session returned above, so it stays open-world (the safe direction).
+  // R687 (review S1): asked BEFORE the installed-app read, so the session identity carries the
+  // closed-world tag whatever that read does: a failed read means "no test digests", never another
+  // identity (resume, skip-known and baseline reuse compare it).
   const digested = sources.kind === "published" ? digestedAppOfPackage(sources.pkg) : undefined;
   const ask = () => closedWorldGuard(cfg.backend, cfg.testDir, digested);
   const guard = await ask();
@@ -15886,22 +16016,111 @@ async function testAppIdentity(
       message: `[lethal] public and internal test-app procedures are digested open-world (the safe direction): ${guard.why}`,
     });
   }
+  const guardedHash =
+    testAppHash === undefined ? undefined : guardedTestAppHash(testAppHash, guard.closedWorld);
+  const guardedBytesHash =
+    bytesHash === undefined ? undefined : guardedTestAppHash(bytesHash, guard.closedWorld);
+  // R687: the installed apps outside this run's own, read with the digests and read again after
+  // execution (`checkInstalledAfterRun`). A read that fails is no digests, never an empty list.
+  // Review S1, settled: a list that cannot be read (after `takeInstalledApps`' retries of an HTTP 500,
+  // R1478) is handled exactly as any other failed digest read (`digestsOf` below): no digests, and the
+  // session is open-world with an untagged identity, the safe direction. A tagged identity here would
+  // need the pending closed-world state that only comes with closed-world digests, or the per-batch
+  // drift check reads the session's own untagged hash as drift.
+  const taken = await takeInstalledApps(cfg, source);
+  if ("why" in taken) return none(taken.why);
+  const installed = taken.read;
+  const got = await digestsOf(
+    cfg,
+    sources,
+    tests,
+    diskModel,
+    source,
+    undefined,
+    undefined,
+    installed,
+  );
+  if ("why" in got) return none(got.why);
   const c = isClosedWorld(guard.closedWorld)
-    ? await digestsOf(cfg, sources, tests, diskModel, source, got.dependencies, guard.closedWorld)
+    ? await digestsOf(
+        cfg,
+        sources,
+        tests,
+        diskModel,
+        source,
+        got.dependencies,
+        guard.closedWorld,
+        installed,
+      )
     : undefined;
   if (c !== undefined && "why" in c) return none(c.why);
   return {
-    testAppHash:
-      testAppHash === undefined ? undefined : guardedTestAppHash(testAppHash, guard.closedWorld),
-    bytesHash:
-      bytesHash === undefined ? undefined : guardedTestAppHash(bytesHash, guard.closedWorld),
+    testAppHash: guardedHash,
+    bytesHash: guardedBytesHash,
     testDigests: got.digests,
     testDigestParts: got.parts,
     testDigestDependencies: got.dependencies,
+    ...(installed !== undefined ? { testDigestInstalled: installed } : {}),
     ...(c !== undefined
       ? { closedWorld: { guard, digests: c.digests, parts: c.parts, recheck: ask } }
       : { openWorldWhy: guard.why }),
   };
+}
+
+/**
+ * R687: the installed apps of the server, left without this run's own apps (its target, its test
+ * app, every `publishApps` file's app, and the control app) and nothing else. `read` is undefined
+ * on a backend with no server (al-runner). A list that cannot be read is `why`, never "no apps".
+ */
+async function takeInstalledApps(
+  cfg: SessionConfig,
+  source: ReadonlyMap<string, Buffer>,
+  envApps: readonly string[] = [],
+): Promise<{ readonly read: InstalledAppsRead | undefined } | { readonly why: string }> {
+  if (cfg.backend.installedApps === undefined) return { read: undefined };
+  try {
+    const own = [
+      (await targetOf(cfg.projectDir, source)).id,
+      await readAppJsonId(cfg.testDir),
+      ...envApps,
+    ];
+    // R1478: BC's license check at session open can answer HTTP 500 once; a second or third ask,
+    // at once, gets the list. Only a 500 is asked again, at most twice more.
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return { read: await readInstalledApps(cfg.backend, installedExclusions(own)) };
+      } catch (err) {
+        const is500 = err instanceof HarnessVerificationError && err.status === 500;
+        if (!is500 || attempt >= 2) throw err;
+      }
+    }
+  } catch (err) {
+    // R687 (review S4): every failure of the read is "no list", never a thrown error that loses
+    // the run after its mutants ran: the harness can also raise a raw fetch TypeError or a
+    // HarnessAuthError. There is no caller-contract violation in this body to let through.
+    const message = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
+    return { why: `the installed apps of the server could not be read (R687): ${message}` };
+  }
+}
+
+/**
+ * R687: after execution, the installed list again. Equal to the one the digests were taken over:
+ * undefined. Different, or unreadable: why, naming the ids that moved.
+ */
+async function installedChangedAfterRun(
+  cfg: SessionConfig,
+  source: ReadonlyMap<string, Buffer>,
+  digested: InstalledAppsRead,
+  envApps: readonly string[],
+): Promise<string | undefined> {
+  const again = await takeInstalledApps(cfg, source, envApps);
+  if ("why" in again)
+    return `${again.why}, so the list the digests were taken over cannot be confirmed`;
+  if (again.read === undefined) {
+    throw new Error("installedChangedAfterRun: the backend answered no installed list this time");
+  }
+  if (again.read.digest === digested.digest) return undefined;
+  return `the installed apps outside this run's own changed while it ran: ${changedInstalledIds(digested.lines, again.read.lines).join(", ")}`;
 }
 
 /** R-278: the one `test-digests-unavailable` warning, said the same way on every path. */
@@ -16002,6 +16221,8 @@ async function digestsOf(
   takenDependencies?: string,
   /** R389: the closed-world answer the digests are taken under. Absent: open-world. */
   closedWorld?: ClosedWorld,
+  /** R687: the installed-app list the digests are taken over (the `I` line). Absent: no line. */
+  installed?: InstalledAppsRead,
 ): Promise<
   | {
       readonly digests: Record<string, string>;
@@ -16033,6 +16254,7 @@ async function digestsOf(
         dependencies,
         buildInputs: inputs.buildInputs,
         ...(closedWorld !== undefined ? { closedWorld } : {}),
+        ...(installed !== undefined ? { installed: installed.digest } : {}),
       },
     );
     return { digests, parts, dependencies };
@@ -16537,6 +16759,13 @@ async function confirmWarmLive(p: {
         `warm-timeout-unconfirmed ${what}: the replay's method ${j} (${verdict.ref.method}) ran past its budget and was stopped, but the stop landed after its completion was recorded (R204), so the replay could not establish that it completes inside the budget measured cold; the ${grain} at position ${k} is not attributed to the mutant (R206)`,
       );
     }
+    if (cause === "completion-unread") {
+      // R1478: the replay is unmutated, so, like `stopped-after-completion`, it scores nothing: k's duration is unestablished.
+      return undecidedError(
+        "warm-timeout-unconfirmed",
+        `warm-timeout-unconfirmed ${what}: the replay's method ${j} (${verdict.ref.method}) ran past its budget and was stopped, but the read that shows whether it had completed failed (${verdict.failureMessage ?? "no message"}), so the replay could not establish that it completes inside the budget measured cold; the ${grain} at position ${k} is not attributed to the mutant (R1478)`,
+      );
+    }
     const replayStep: CoveringStep = {
       ...provenance,
       ref: verdict.ref,
@@ -16942,6 +17171,9 @@ async function confirmFoundNone(p: Parameters<typeof confirmWarm>[0]): Promise<F
   const ref = step.ref;
   const what = `confirming ${ref.method} with no mutant active after BC's suite discovery listed none of it under mutant ${m.mutantId}`;
   await activateOnce(args.backend, args.safety, null);
+  // R1478 (deliberate): this unmutated step runs WITHOUT `ownStopAsTimeout`, so a `completion-unread`
+  // answer here is an `error` on the mutant, the same as `stopped-after-completion` already is: the
+  // test may have finished, but the answer was not read, so no verdict is made from it.
   const r = await singleStep(
     { backend: args.backend, safety: args.safety, leaseSession, emit: args.emit, resyncOpSeq },
     ref,
@@ -21153,7 +21385,7 @@ function nearestAlDir(alDirs: ReadonlySet<string>, rel: string): string | undefi
  * and the answer is not about the mutant. A cause not listed here is terminal. NOT
  * `runner-test-error` (it covers contract violations, a missing row, an echo mismatch and
  * R-435's untrusted timeout, which must never let the walk go on). `op-stopped`,
- * `stopped-after-completion` and `confirm-stopped` are terminal conservatively.
+ * `stopped-after-completion`, `completion-unread` (R1478) and `confirm-stopped` are terminal conservatively.
  */
 const HELD_ERROR_CAUSES: ReadonlySet<MutantErrorCause> = new Set<MutantErrorCause>([
   "session-reused",

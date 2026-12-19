@@ -721,7 +721,7 @@ describe("runMany — the watchdog (R198 §3.2)", () => {
     expect(r.cause).toBe("stopped-after-completion");
   });
 
-  test("R204: unavailable evidence after the 408 keeps today's answer, the timeout", async () => {
+  test("R1478: a failed status read after the 408 is error / completion-unread, never the timeout", async () => {
     let afterStop = false;
     const f = fakes({
       many: "hold",
@@ -734,7 +734,8 @@ describe("runMany — the watchdog (R198 §3.2)", () => {
     });
     const r = await transport(f.fetchFn).runMany(req({ stopHungSessions: true }));
     if (r.kind !== "call") throw new Error("expected a call-level answer");
-    expect(r.verdict.outcome).toBe("timeout");
+    expect(r.verdict.outcome).toBe("error");
+    expect(r.cause).toBe("completion-unread");
   });
 
   test("a 400 after a confirmed stop is in-flight-unknown, never a timeout (R202 stays open)", async () => {

@@ -77,6 +77,8 @@ const MIN_PROTOCOL_VERSION = 2;
  * lag behind only for an action the client treats as optional, and none is now. Raise it (to
  * app.json's version) whenever a client path REQUIRES a new control action and has no fallback:
  * that is why the two were once pinned equal.
+ * 1.0.0.36 (R687) adds `InstalledApps` (every installed app's id and version), which a BC run's and a verify's test
+ * digests read; there is no fallback, since a missing list must never read as "no apps".
  * 1.0.0.29 (R1138, PR-309) makes the lease renew read-only while a run claim's runway still covers it (no lock on the
  * lease row during a run), sizes that runway from the call's own bound, and trims it when the run marker clears.
  * No wire change; it is required so a client never runs against a build whose renew locks the row for a whole run.
@@ -97,6 +99,11 @@ const MIN_PROTOCOL_VERSION = 2;
  * fallback for an older control app (no back-compat before release).
  * 1.0.0.22 (R583) changes no behaviour: it is the runtime-17.0 build, raised so a container still on
  * the runtime-16 build is refused before any gate measures against it.
+ *
+ * 1.0.0.36 (R687) adds `InstalledApps` and is deliberately NOT the minimum (the orchestrator's ruling,
+ * 2026-12-19): `bc-demo` and lethal-bugs' DOTests series run 1.0.0.29 on purpose. On an older control the
+ * read fails by name (`fetchInstalledApps`), so the run executes and scores as before but records no test
+ * digests, and `lethal verify` refuses `dependency-unreadable`; never an empty list.
  */
 export const MIN_CONTROL_VERSION = "1.0.0.29";
 
@@ -146,9 +153,12 @@ export const SERVICE_UNAVAILABLE_HINT =
   "A known cause of this 503: the tenant was left in state OperationalWithSyncPending by an aborted publish of the target app. Container health does not show it and a container restart does not clear it. A force sync of the target app clears it (for example `Sync-BcContainerApp -Mode ForceSync` on a Windows container, then re-run). Check the tenant state (`Get-BcContainerTenants`) if you can.";
 
 export class HarnessVerificationError extends Error {
-  constructor(message: string) {
+  /** R687: the HTTP status, when the error came from a server answer (set by `postAction`). */
+  readonly status?: number;
+  constructor(message: string, status?: number) {
     super(message);
     this.name = "HarnessVerificationError";
+    if (status !== undefined) this.status = status;
   }
 }
 
@@ -601,6 +611,47 @@ export class HarnessVerifier {
   }
 
   /**
+   * R687 (needs control app 1.0.0.36 or newer): EVERY installed app, `id` (lowercase GUID) and
+   * `version` (four parts) only. Throws on every answer it cannot read as that list (not an object
+   * with an `installedApps` array, a row that is not `{id, version}`), never a plausible empty list.
+   * The caller leaves out its own apps and sorts (`installedAppsLines`).
+   */
+  async fetchInstalledApps(): Promise<
+    readonly { readonly id: string; readonly version: string }[]
+  > {
+    let parsed: Record<string, unknown>;
+    try {
+      parsed = await this.postAction("InstalledApps", {}, this.cfg.timeoutMs ?? 30_000);
+    } catch (err) {
+      // A control app older than 1.0.0.36 has no such action (BC answers 404): say which build it is.
+      if (err instanceof HarnessVerificationError && err.status === 404) {
+        let version = "of an unknown version";
+        try {
+          version = await this.fetchControlVersion();
+        } catch {
+          // The version is only for the message; the read has failed either way.
+        }
+        throw new HarnessVerificationError(
+          `LethAL Control ${version} has no InstalledApps action (it came in 1.0.0.36, R687), so this server's installed apps cannot be read: publish LethAL Control 1.0.0.36 or newer (bun scripts/bc-linux-setup.ts) to record test digests and to verify`,
+          404,
+        );
+      }
+      throw err;
+    }
+    const rows = parsed.installedApps;
+    const bad = () =>
+      new HarnessVerificationError(
+        `InstalledApps answered ${JSON.stringify(parsed).slice(0, 300)}, not a list of {id, version}`,
+      );
+    if (!Array.isArray(rows)) throw bad();
+    return rows.map((r: unknown) => {
+      const row = r as { id?: unknown; version?: unknown } | null;
+      if (typeof row?.id !== "string" || typeof row.version !== "string") throw bad();
+      return { id: row.id, version: row.version };
+    });
+  }
+
+  /**
    * R847 (needs control app 1.0.0.25 or newer): who owns each object in `items`, read by key from AllObj.
    * ONE ROW PER ITEM READ, in order. Throws on every answer it cannot read as that: a `read` that is
    * not a whole number from 0 to `items.length`, a `rows` list of another length, a row that is not the
@@ -757,7 +808,7 @@ export class HarnessVerifier {
     if (!res.ok) {
       const what = `${action} failed: HTTP ${res.status}${res.text ? `: ${res.text}` : ""}`;
       if (res.status === 401 || res.status === 403) throw new HarnessAuthError(what);
-      throw new HarnessVerificationError(what);
+      throw new HarnessVerificationError(what, res.status);
     }
     let value: unknown;
     try {

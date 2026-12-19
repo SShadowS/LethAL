@@ -394,6 +394,7 @@ export const LEND_FIGURES = {
 const COMPILED_OUT = ["compiled-out-sites"];
 const HARDEN_DEPENDENTS = ["installed-dependents"];
 const RESUME_REUSED = ["resume-baseline-reused", "resume-reusing-run"];
+const NO_DIGESTS = "test-digests-unavailable";
 const XD_NARROWED = ["only-narrowed-run", "tests-only-narrowed-baseline"];
 const TABLES = ["non-executable-sites-dropped", "not-instrumentable-files-skipped"];
 // R744: the D legs (CDO 5f2a71d, `only` + `testsOnly`): the two narrowing notices of XD_NARROWED, plus the
@@ -446,13 +447,15 @@ export const GATE_WARNINGS: Readonly<Record<string, readonly string[]>> = {
   "lend/L0": withStopOff([]),
   "lend/L1": withStopOff([]),
   "lend/N0": withStopOff([]),
-  "lend/R1": withStopOff(RESUME_REUSED),
-  "lend/R2": withStopOff(RESUME_REUSED),
-  "lend/RP": withStopOff(RESUME_REUSED),
+  // R687 (pre-commitment docs/superpowers/specs/2026-12-19-pr789-lend-warning-sets-precommitment.md): every leg that
+  // resumes a seeded clone (no digests by design, lend-seed.ts) records none and warns test-digests-unavailable.
+  "lend/R1": withStopOff([...RESUME_REUSED, NO_DIGESTS]),
+  "lend/R2": withStopOff([...RESUME_REUSED, NO_DIGESTS]),
+  "lend/RP": withStopOff([...RESUME_REUSED, NO_DIGESTS]),
   // R969 (PR-04, pre-commitment 2026-11-14-r969-lend-leg-precommitment.md, prediction 2): no snapshot under the new
   // generation, so no resume-baseline-reused; the carry across the reset is said by name.
-  "lend/RL": withStopOff(["resume-across-lease-reset", "resume-reusing-run"]),
-  "lend/R3": withStopOff(["resume-reusing-run", "snapshot-backend-build-changed"]),
+  "lend/RL": withStopOff(["resume-across-lease-reset", "resume-reusing-run", NO_DIGESTS]),
+  "lend/R3": withStopOff(["resume-reusing-run", "snapshot-backend-build-changed", NO_DIGESTS]),
   "lend/N1": withStopOff(["history-backend-build-changed"]),
   "lend/N5": withStopOff(["history-test-app-changed"]),
   "verify/run": withStopOff([]),

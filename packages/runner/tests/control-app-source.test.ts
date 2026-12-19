@@ -493,6 +493,22 @@ describe("R689: the discovery error is read from a cleared last error (RunOneMet
     expect(api).toContain("procedure DependentCount(AppId: Text)");
     expect(api).toContain('tabledata "NAV App Installed App" = R');
   });
+  test("InstalledApps (R687) takes no argument, reads every installed row, writes id and version the same way", () => {
+    const api = codeOnly(read("ControlApi.Codeunit.al"));
+    expect(api).toContain("procedure InstalledApps() ResultJson: Text");
+    const body = procedureBody(api, "InstalledApps");
+    // No filter on the table: every row, nothing left out (the client leaves out its own apps).
+    expect(body).not.toContain("SetRange");
+    expect(body).not.toContain("SetFilter");
+    expect(body).toContain("Installed.FindSet()");
+    expect(body).toContain(
+      "Row.Add('id', LowerCase(DelChr(Format(Installed.\"App ID\"), '=', '{}')));",
+    );
+    expect(body).toContain(
+      'StrSubstNo(\'%1.%2.%3.%4\', Format(Installed."Version Major", 0, 9), Format(Installed."Version Minor", 0, 9), Format(Installed."Version Build", 0, 9), Format(Installed."Version Revision", 0, 9))',
+    );
+    expect(body).toContain("Obj.Add('installedApps', Rows);");
+  });
   // AL's standard Format of an Integer may add a thousands separator ("93,890"), which would never
   // match BC's stack text "(CodeUnit 93890)": every id of 1000 or more would silently quote nothing.
   test("Integers go into those StrSubstNo calls as Format(..., 0, 9), never bare", () => {

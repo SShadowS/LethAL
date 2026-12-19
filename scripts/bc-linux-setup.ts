@@ -131,9 +131,11 @@ export const EXPECTED_KEYS = ["BC_DEV_USER", "BC_DEV_PASSWORD"] as const;
 // (single calls stay at 600 s); compiled clean (no diagnostics). 1.0.0.33 (bc2 only, step 0) dropped elapsedMs.
 // R1477 (PR-926): 1.0.0.35 is 1.0.0.34's code with comments only changed (the .app ships its sources and
 // DocComments.xml, so no figure may stand beside a partner name there); compiled clean (errors 0, warnings 0).
+// R687: 1.0.0.36 adds InstalledApps (every installed app's id and version, read in AL), the only AL change;
+// compiled clean (no diagnostics). MIN_CONTROL_VERSION stays 1.0.0.29 (an older control runs, with no test digests).
 export const CONTROL_APP =
-  "/coord/handoff/PR-926/control/pinned/LethAL_LethAL Control_1.0.0.35.app";
-export const CONTROL_SHA256 = "9a223b2fa32a82995850c1892b5c89cdc7b451b109d13117920dbb6b423fd635";
+  "/coord/handoff/PR-789/control/pinned/LethAL_LethAL Control_1.0.0.36.app";
+export const CONTROL_SHA256 = "a31c3ddfaeaf154300784ed4b039f40afe6b10fee8dadd99f91f056d9098f65f";
 /**
  * PR-738 (R1386): older control builds a run opts into BY NAME with `--control-pin <name>`. Every server gets
  * CONTROL_APP otherwise. Until PR-738, bc4 and bc5 were pinned to `pr309` per server (PR-462), and a wiped server got

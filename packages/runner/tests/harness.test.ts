@@ -348,6 +348,7 @@ describe("HarnessVerifier control-app version gate (R28)", () => {
 
   test("PR-590: a 1.0.0.29 server (DOTests' bc4/bc5 pin) still passes; only the replay path needs 1.0.0.34", async () => {
     // A literal, not MIN_CONTROL_VERSION: raising the minimum past 1.0.0.29 must turn this red (orchestrator ruling).
+    // R687 kept it so (the orchestrator, 2026-12-19): 1.0.0.36's InstalledApps is not the minimum.
     const info29 = await verifier(okFetch(info({ semver: "1.0.0.29" }))).verify();
     expect(info29.serverGeneration).toBeTruthy();
   });

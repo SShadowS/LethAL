@@ -40,6 +40,30 @@ const REQ = {
   lease: LEASE,
 } as const;
 
+/**
+ * R1478: a `GetOperationStatus` answer whose progress row is ours and shows no completion, for a test whose stop
+ * should score the timeout. An unanswered status read is no longer that: it is `completion-unread`.
+ */
+const NOT_COMPLETED_STATUS = {
+  opKind: "run",
+  opAttemptId: "a1",
+  opSeq: 7,
+  lastCompletedOpSeq: 6,
+  completed: false,
+  serverNow: "2026-12-19T10:00:10Z",
+  opProgress: {
+    attemptId: "a1",
+    opSeq: 7,
+    methodIndex: 1,
+    codeunitId: 79100,
+    method: "OverBudgetDetected",
+    token: "tok-m1",
+    startedAt: "2026-12-19T10:00:00Z",
+    lastCompletedIndex: 0,
+    state: "running",
+  },
+} as const;
+
 /** An identity-echoing RunMutant result, overridable per-field. */
 function echo(over: Record<string, unknown> = {}): Record<string, unknown> {
   return {
@@ -801,8 +825,12 @@ describe("RunMutantTransport.run — R53 server-side stop", () => {
     let resolveWith: ((r: Response) => void) | undefined;
     const fetchFn = ((url: unknown, init?: RequestInit) =>
       new Promise<Response>((resolve, reject) => {
-        // Only RunMutant is held. R-204b's status read after a stop 408 (and R236b's readback)
-        // find no server here: unavailable evidence, which keeps today's answers.
+        // Only RunMutant is held. R-204b's status read after a stop 408 answers "no completion" (R1478:
+        // an unanswered read is `completion-unread`, not the timeout); R236b's readback finds no server.
+        if (String(url).includes("_GetOperationStatus")) {
+          resolve(new Response(JSON.stringify({ value: JSON.stringify(NOT_COMPLETED_STATUS) })));
+          return;
+        }
         if (!String(url).includes("_RunMutant?")) {
           reject(new Error(`no ${String(url)} in this test`));
           return;
@@ -1524,7 +1552,12 @@ describe("R499: a scored result waits for control requests still in flight", () 
    * and settles only when the test calls `answer` or `refuse`, except the `unavailable` ones,
    * which fail at once (no server for them: unavailable evidence).
    */
-  function server(run: "pass" | "fail" | "truncated" | "held", unavailable = new Set<string>()) {
+  function server(
+    run: "pass" | "fail" | "truncated" | "held",
+    unavailable = new Set<string>(),
+    /** R1478: answer `GetOperationStatus` with "no completion", as a working server does after a stop. */
+    answersStatus = false,
+  ) {
     const mode = { run };
     const sent: string[] = [];
     const open = new Map<
@@ -1552,6 +1585,9 @@ describe("R499: a scored result waits for control requests still in flight", () 
             once: true,
           });
         });
+      }
+      if (action === "GetOperationStatus" && answersStatus) {
+        return new Response(wrap(NOT_COMPLETED_STATUS));
       }
       if (unavailable.has(action)) throw new Error(`no ${action} in this test`);
       return new Promise<Response>((resolve, reject) => open.set(action, { resolve, reject }));
@@ -1668,7 +1704,7 @@ describe("R499: a scored result waits for control requests still in flight", () 
   });
 
   test("S4 control: a stop answered in time and an AL-stop 408 score `timeout`, confirmed, with nothing left in flight", async () => {
-    const s = server("held", new Set(["GetOperationStatus"]));
+    const s = server("held", new Set(), true);
     const t = new RunMutantTransport(CFG, TA, AR, s.fetchFn, { drainMs: LONG_DRAIN_MS });
     const v = await t.run({
       ...REQ,
