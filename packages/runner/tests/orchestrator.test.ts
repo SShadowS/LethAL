@@ -1138,6 +1138,45 @@ describe("runSession", () => {
         expect(failing.digestWarning[0]).toContain("list unreadable");
         expect(failing.recordedHash).not.toBeNull();
         expect(failing.recordedHash).not.toContain("closed-world");
+        // The run still executes and scores every mutant (lethal-bugs' pin 1).
+        const verdicts = failing.store.mutantVerdicts(failing.runId);
+        expect(verdicts.length).toBeGreaterThan(0);
+        failing.store.close();
+      });
+
+      // lethal-bugs' pin 2: that open-world run, resumed by a session whose list reads and whose guard
+      // answers closed-world, is refused by name (R247's refusal), as after any failed digest read.
+      test("R687 S1: a closed-world session refuses to resume the run whose list could not be read", async () => {
+        const failing = await r372Run(
+          OLD_PKG,
+          {},
+          true,
+          provenMode(),
+          { ...TESTS_APP, id: APP_ID },
+          async () => 0,
+          async () => {
+            throw new Error("list unreadable");
+          },
+        );
+        failing.store.db.run("UPDATE runs SET finished_at = NULL WHERE id = ?", [failing.runId]);
+        const backend = Object.assign(
+          new StubBackend(CAPS_NST, (m) => (m === null ? "pass" : "fail"), ["IsOverBudget"]),
+          {
+            fetchPublishedAppPackage: async () => OLD_PKG,
+            microsoftMode: () => provenMode(),
+            dependentCount: ignoreTargetAsk(TARGET_APP_ID, async () => 0),
+            installedApps: async () => listOf({ x: "1.0.0.0" }),
+          },
+        );
+        await expect(
+          runSession({
+            backend,
+            store: failing.store,
+            ...failing.dirs,
+            selectorIds,
+            resume: failing.runId,
+          }),
+        ).rejects.toThrow(/closed-world:public.*R247/s);
         failing.store.close();
       });
 
