@@ -75,6 +75,16 @@ Things the probe adds that the rule does not mention, so read them with the numb
   - a held call with no answer at 60 s is VOID and rejects the arm;
   - each round logs the time of the last change to the line.
   The decision rule above is unchanged ("B (both readings)" is this watch).
+- **Failed reads inside the watch** (agreed with lethal-bugs and the orchestrator; R1478: BC's license check can fail any fresh
+  session with HTTP 500 before AL runs):
+  - the FIRST reading after the stop's answer (production's timing) must succeed, or the round is rejected;
+  - a later failed read is counted, and does not reject the round, only if the round has at least 250 good readings, no gap over
+    1,000 ms between good readings, and a good reading in the window's final second (59-60 s);
+  - a fresh Success or Failure at any good reading still fails the round;
+  - an arm whose failed-read rate is above 5 % is reported INFRA-DEGRADED, and the orchestrator decides before it counts;
+  - every arm reports its first-reading failure rate: the expected rate at which Part B's production read falls back to
+    `timeout`;
+  - every other arm (A, A-lock, D, C, latency, spread) and the A-k1 rerun keep the strict rule: any failed read rejects.
 - **`latency`** reports the time from the stop to the held call's answer, labelled as that and not as "session gone".
 - **Every arm counts its status reads and failed reads** and reports the rate. A failed read still rejects its round.
 - **A-k1, first run** (`A-k1.jsonl`, run 2, 10:59Z): 9 of 10 ok; round 2 failed on HTTP 500 "Object reference not set to an instance of an
