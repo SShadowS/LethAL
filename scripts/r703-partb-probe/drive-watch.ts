@@ -16,7 +16,11 @@
  * The probe app must already be published and the caller must hold the server's lease. Never prints the login.
  */
 import { appendFileSync } from "node:fs";
-import { configuredOdataBaseUrl, validateBcDevConfig } from "../../packages/runner/src/cli";
+import { configuredOdataBaseUrl, odataCfgFor, validateBcDevConfig } from "../../packages/runner/src/cli";
+import { HarnessVerifier } from "../../packages/runner/src/harness";
+
+/** The probe's app id (app.json). The banner records its installed version, read by this one id (R433: never the whole list). */
+const PROBE_APP_ID = "ac29ef82-2db5-465e-8e81-e94de1cf1182";
 
 const ARMS = ["A", "A-lock", "B", "C", "D", "S1", "S2", "S3", "latency", "spread", "suitename"] as const;
 type Arm = (typeof ARMS)[number];
@@ -66,6 +70,18 @@ interface Server {
 }
 
 /** Reads the config exactly as `lethal run` does (validateBcDevConfig, configuredOdataBaseUrl), so credentialsEnv works too. */
+/** The probe's installed version on the server, read by app id. Exactly one installed version, or this throws. */
+async function installedProbeVersion(configPath: string): Promise<string> {
+  const raw = JSON.parse(await Bun.file(configPath).text()) as { bcdev?: Parameters<typeof validateBcDevConfig>[0] };
+  const cfg = validateBcDevConfig(raw.bcdev);
+  const versions = await new HarnessVerifier(odataCfgFor(cfg)).fetchInstalledVersions(PROBE_APP_ID);
+  const [only, ...rest] = versions;
+  if (only === undefined || rest.length > 0) {
+    throw new Error(`probe ${PROBE_APP_ID}: expected exactly one installed version, read ${JSON.stringify(versions)}`);
+  }
+  return only;
+}
+
 async function loadServer(configPath: string): Promise<Server> {
   const raw = JSON.parse(await Bun.file(configPath).text()) as { bcdev?: Parameters<typeof validateBcDevConfig>[0] };
   const cfg = validateBcDevConfig(raw.bcdev);
@@ -701,7 +717,10 @@ async function main(): Promise<void> {
     appendFileSync(args.out, `${line}\n`);
     console.log(line.length > 600 ? `${line.slice(0, 600)}...` : line);
   };
-  log({ type: "banner", precommitment: PRECOMMITMENT });
+  // Every file says which probe build it measured, read from the server by app id (the orchestrator's rule after the
+  // 1.0.0.2 -> 1.0.0.3 fix): no result is placed by its time stamp.
+  const probeVersion = await installedProbeVersion(args.config);
+  log({ type: "banner", precommitment: PRECOMMITMENT, probeAppId: PROBE_APP_ID, probeVersion });
 
   let suite = "";
   if (args.arm === "S1" || args.arm === "S2" || args.arm === "S3") {
