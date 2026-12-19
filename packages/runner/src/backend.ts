@@ -377,7 +377,7 @@ export interface TestVerdict {
    * op's progress row shows the method had already recorded its completion. Lifted into the step's
    * cause, exactly like the grouped call's `stopped-after-completion`.
    */
-  readonly stopRefusal?: "stopped-after-completion";
+  readonly stopRefusal?: "stopped-after-completion" | "completion-unread";
   /**
    * R586 (I1): on a `fail` or `timeout` under a mutant, a tagged note the backend attaches to the
    * kill (`[v3-codeunit-state-possible] ...`). The orchestrator writes it into the KILLED mutant's
@@ -620,6 +620,8 @@ export type RunManyCause =
   | "group-run-error"
   | "group-answer-malformed"
   | "stopped-after-completion"
+  // R1478: our stop was confirmed, but the read that shows whether the method had completed failed.
+  | "completion-unread"
   | "stop-outcome-unconfirmed"
   | "workdate-changed";
 

@@ -18304,6 +18304,38 @@ describe("runSession — Layer 5C-B2: a proven-complete lost ack earns one fresh
     expect(report.mutants.find((m) => m.mutantCode === "M0003")).toBeDefined();
   });
 
+  // ——— R1478: the read after our confirmed stop failed; the single path's refusal is a step cause too ———
+  test("R1478 a single-path completion-unread refusal is recorded as error, never timeout-killed or survived", async () => {
+    const dir = freshTmpDir();
+    const client = new FakeLeaseClient();
+    client.reconcileStatus = tombstoned;
+    const { lease } = leaseCfg(client);
+    const dispatches = { count: 0 };
+    const report = await runSessionForTest(
+      m2Answers(
+        [
+          {
+            outcome: "error",
+            failureMessage:
+              "RunMutant: the read after our stop failed (last error: HTTP 500) (R1478)",
+            stopRefusal: "completion-unread",
+            stopState: "confirmed",
+          },
+        ],
+        dispatches,
+      ),
+      { quarantineDir: dir, lease },
+    );
+    const m2 = report.mutants.find((m) => m.mutantCode === "M0002");
+    expect(m2?.verdict).toBe("error");
+    expect(m2?.cause).toBe("completion-unread");
+    expect(m2?.failureNote).toContain("HTTP 500");
+    expect(dispatches.count).toBe(1);
+    expect(report.quarantined).toBeUndefined();
+    expect(report.mutants.find((m) => m.mutantCode === "M0003")).toBeDefined();
+    expect(renderConsole(report)).toContain("completion-unread 1");
+  });
+
   // ——— R1131 (PR-196): a start-WorkDate refusal is a step cause, never a plain transport error ———
   test("R1131 a covering answer on a moved WorkDate is error / workdate-changed, and the session runs on", async () => {
     const dir = freshTmpDir();
@@ -26019,6 +26051,29 @@ describe("R577: a kill must reproduce under the mutant", () => {
       if (action === "RunMutant") {
         return new Promise<Response>((res) => setTimeout(() => res(reply()), 60));
       }
+      if (action === "GetOperationStatus") {
+        // R1478: the read after a confirmed stop answers "no completion" (an unanswered one is `completion-unread`).
+        const inner = {
+          opKind: "run",
+          opAttemptId: "a1",
+          opSeq: 7,
+          lastCompletedOpSeq: 6,
+          completed: false,
+          serverNow: "2026-12-19T10:00:10Z",
+          opProgress: {
+            attemptId: "a1",
+            opSeq: 7,
+            methodIndex: 1,
+            codeunitId: 79100,
+            method: "OverBudgetDetected",
+            token: "tok-m1",
+            startedAt: "2026-12-19T10:00:00Z",
+            lastCompletedIndex: 0,
+            state: "running",
+          },
+        };
+        return Promise.resolve(new Response(JSON.stringify({ value: JSON.stringify(inner) })));
+      }
       return Promise.reject(new Error(`no ${action} in this test`));
     }) as typeof fetch;
     const transport = new RunMutantTransport(
@@ -26797,6 +26852,18 @@ describe("runSession — R658: a stopped unmutated run", () => {
       stopRefusal: "stopped-after-completion",
       stopState: "confirmed",
       failureMessage: "RunMutant: BC answered our stop with its 408, but ... (R204)",
+    });
+    expect(s.report.baselineStopped?.tests).toEqual([s.firstName]);
+    expect(s.report.validity.baselineTests.failing).toBe(0);
+    expect(s.record).toBeNull();
+  });
+
+  test("O3c. R1478's completion-unread on an unmutated run is baseline-test-stopped, a timeout like O3", async () => {
+    const s = await baselineSession({
+      outcome: "error",
+      stopRefusal: "completion-unread",
+      stopState: "confirmed",
+      failureMessage: "RunMutant: the read after our stop failed (last error: HTTP 500) (R1478)",
     });
     expect(s.report.baselineStopped?.tests).toEqual([s.firstName]);
     expect(s.report.validity.baselineTests.failing).toBe(0);

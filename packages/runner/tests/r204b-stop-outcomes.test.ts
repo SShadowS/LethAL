@@ -164,10 +164,10 @@ describe("R-204b Part A: a stop 408 after the method recorded its completion is 
     expect(v.stopEvidence).toBe("bc-named-stop");
   });
 
-  test("3. the status read throws: unavailable evidence stays timeout", async () => {
+  test("3. the status read throws: unread evidence is error / completion-unread, never timeout (R1478)", async () => {
     const { v } = await stoppedWith(() => new Error("GetOperationStatus unreachable"));
-    expect(v.outcome).toBe("timeout");
-    expect(v.stopRefusal).toBeUndefined();
+    expect(v.outcome).toBe("error");
+    expect(v.stopRefusal).toBe("completion-unread");
   });
 
   test("4. the row names another attemptId: not ours, timeout", async () => {

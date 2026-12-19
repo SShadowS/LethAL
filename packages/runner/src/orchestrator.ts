@@ -7713,7 +7713,11 @@ async function dispatchUnmutated(
  */
 function ownStopAsTimeout(v: TestVerdict): TestVerdict {
   if (v.stopState === undefined) return v;
-  if (v.stopRefusal !== "stopped-after-completion" && v.leaseInvalidReason !== "op-stopped") {
+  if (
+    v.stopRefusal !== "stopped-after-completion" &&
+    v.stopRefusal !== "completion-unread" &&
+    v.leaseInvalidReason !== "op-stopped"
+  ) {
     return v;
   }
   const { operation: _operation, leaseInvalidReason: _reason, ...kept } = v;
@@ -16675,6 +16679,13 @@ async function confirmWarmLive(p: {
         `warm-timeout-unconfirmed ${what}: the replay's method ${j} (${verdict.ref.method}) ran past its budget and was stopped, but the stop landed after its completion was recorded (R204), so the replay could not establish that it completes inside the budget measured cold; the ${grain} at position ${k} is not attributed to the mutant (R206)`,
       );
     }
+    if (cause === "completion-unread") {
+      // R1478: the replay is unmutated, so, like `stopped-after-completion`, it scores nothing: k's duration is unestablished.
+      return undecidedError(
+        "warm-timeout-unconfirmed",
+        `warm-timeout-unconfirmed ${what}: the replay's method ${j} (${verdict.ref.method}) ran past its budget and was stopped, but the read that shows whether it had completed failed (${verdict.failureMessage ?? "no message"}), so the replay could not establish that it completes inside the budget measured cold; the ${grain} at position ${k} is not attributed to the mutant (R1478)`,
+      );
+    }
     const replayStep: CoveringStep = {
       ...provenance,
       ref: verdict.ref,
@@ -21291,7 +21302,7 @@ function nearestAlDir(alDirs: ReadonlySet<string>, rel: string): string | undefi
  * and the answer is not about the mutant. A cause not listed here is terminal. NOT
  * `runner-test-error` (it covers contract violations, a missing row, an echo mismatch and
  * R-435's untrusted timeout, which must never let the walk go on). `op-stopped`,
- * `stopped-after-completion` and `confirm-stopped` are terminal conservatively.
+ * `stopped-after-completion`, `completion-unread` (R1478) and `confirm-stopped` are terminal conservatively.
  */
 const HELD_ERROR_CAUSES: ReadonlySet<MutantErrorCause> = new Set<MutantErrorCause>([
   "session-reused",

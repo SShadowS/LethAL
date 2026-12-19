@@ -494,7 +494,7 @@ code.
 Each surface below is versioned separately and has a published JSON Schema in [`../schemas/`](../schemas/):
 
 - the report: [../schemas/report-v3.schema.json](../schemas/report-v3.schema.json)
-- `lethal explain`: [../schemas/explain-v38.schema.json](../schemas/explain-v38.schema.json)
+- `lethal explain`: [../schemas/explain-v39.schema.json](../schemas/explain-v39.schema.json)
 - the event stream: [../schemas/stream-v1.schema.json](../schemas/stream-v1.schema.json)
 - `lethal doctor --json`: [../schemas/doctor-v1.schema.json](../schemas/doctor-v1.schema.json),
   as the `data` of [../schemas/cli-envelope-v1.schema.json](../schemas/cli-envelope-v1.schema.json)
@@ -602,7 +602,7 @@ placeholder), when no other code ran just before it. A lost answer looks the sam
 
 ### `lethal explain report.json`: what it MEANS (checked)
 
-`explainSchemaVersion: 38`. The top level carries `contract`, `score`, `survivors`, `notMeasured`,
+`explainSchemaVersion: 39`. The top level carries `contract`, `score`, `survivors`, `notMeasured`,
 `survivorSelection` and `markIdentityScheme`. Each `survivors` row carries `executionProven`,
 `reach` and `markKey`. The top level can also carry `markKeysStale`. Each `survivors` row can
 also carry `mark`. Explain writes it for a report that records its numbering facts.

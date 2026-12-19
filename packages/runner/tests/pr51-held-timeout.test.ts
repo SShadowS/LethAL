@@ -703,6 +703,29 @@ describe("PR-51: a timeout is held while the walk looks for a kill", () => {
     expect(m1(report)?.failureNote).toContain(`after the timeout: ${NAME("T2")}`);
   });
 
+  test("R1478: a timeout kill whose reproduction's after-stop read is unread -> error / completion-unread, not timeout-killed, not kill-not-reproduced", async () => {
+    const b = make({ T1: "timeout" }, (method, n, v) =>
+      method === "T1" && n === 2
+        ? {
+            ref: v.ref,
+            outcome: "error",
+            durationMs: 1,
+            failureMessage:
+              "RunMutant: the read after our stop failed (last error: HTTP 500) (R1478)",
+            stopRefusal: "completion-unread",
+            stopState: "confirmed",
+          }
+        : undefined,
+    );
+    const report = await session(b);
+    // The first run was a kill, the cold confirm passed, and the reproduction was the second mutated run.
+    expect(nthOf(b, "T1")).toBe(2);
+    expect(confirms(b, "T1")).toBe(1);
+    expect(m1(report)?.verdict).toBe("error");
+    expect(m1(report)?.cause).toBe("completion-unread");
+    expect(m1(report)?.killReproduced).toBeUndefined();
+  });
+
   test("P14 (Addendum 1): a flaky first hang, then a real later hang -> timeout-killed by the later one; the cut state is put back before each replay", async () => {
     const b = make({ T1: (n) => (n === 1 ? "timeout" : "pass"), T3: "timeout" });
     const report = await session(b);

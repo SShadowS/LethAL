@@ -325,8 +325,12 @@ import { refuseRetiredV2Report } from "./v2-retired";
  * `$.score.survivorsBesideUnrunTests.onlyAloneTests`. R1431 (still unreleased) adds the optional
  * `$.survivors[].coveredByStart` and `$.gaps[].coveringTests[].coveredByStart`. R1412 (still unreleased) adds the caveat
  * value `kill-ledger-on`; `kill-ledger-off` stays for older reports.
+ *
+ * 39: R1478 added the cause value `completion-unread` to `$.notMeasured[].cause`: our stop was confirmed, but the read
+ * that shows whether the method had completed failed. A new value, so it bumps (R233); v38 (shipped in 0.1.0-alpha.4)
+ * is frozen.
  */
-export const EXPLAIN_SCHEMA_VERSION = 38;
+export const EXPLAIN_SCHEMA_VERSION = 39;
 
 /**
  * Thrown when the input is not an explainable `SessionReport` — a caller-contract violation, not a
