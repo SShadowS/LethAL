@@ -116,6 +116,22 @@ Things the probe adds that the rule does not mention, so read them with the numb
 - **Timing arms** (`latency`, `spread`): they DO depend on BC's cores and on the driver sharing them. If they run inside the window, their
   figures are reported as "pinned (cores 8-19)" and are NOT R703's readings. Both arms are taken again after slot U ends, on all cores,
   and those unpinned figures are R703's.
+- **What happened (kraken, 2026-12-19):** the live pinning made `bc1-sql-1` abort (SIGABRT at 11:59:12Z). It restarted on its tmpfs and
+  lost the logins, so every call from about 12:00:12Z answered HTTP 400 "Cannot establish a connection to the SQL Server/Database".
+  kraken then un-pinned bc1 and restarted it (`scripts/bc-restart.sh`, SQL then BC; BC 28.4.53241.56590), which wiped every app on it.
+- **Run 4's void** (the orchestrator's ruling, recorded like a heat stop; `run4/void-infra-1200Z/README.txt`): S1-k1 rounds 4-10 and the
+  14 arms after it. S1-k1's clean rounds 1-3 stay on record but do not count. Run 4's counted results all ended before 11:58Z: A, A-lock
+  and D at k=3 10/10; C at k=3 and B at k=1 0/10 fresh (B: 2,254 status reads, 0 failed).
+- **Before run 5:**
+  - `bc-linux-setup.ts --server bc1 --held-lease` republished control 1.0.0.35 (read-back sha256 = the pin) and every fixture, and
+    doctor was ok on all four (`/coord/handoff/PR-789/bc1-setup-after-restart.log`);
+  - probe 1.0.0.3 was republished;
+  - the app list by id read the probe 1.0.0.3 and the control 1.0.0.35, both installed;
+  - the health check passed: a status read, then one uncounted round of arm A at k=1, PASS 1/1 with 0 failed reads, which writes and
+    commits a flag row, reads it in the test, and reads back the progress row and the committed result line.
+- **Run 5** redoes S1-k1 as a whole arm and runs every pass/fail arm still owed, under the frozen rules, with bc1 on all cores. kraken
+  allows it during slot U and will not pin again. The timing arms (`latency`, `spread`) wait until slot U is over, because that slot's
+  load on server1 would be in their figures.
 
 ## Build
 
