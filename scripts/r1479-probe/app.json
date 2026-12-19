@@ -1,0 +1,29 @@
+{
+  "id": "b7d4a1e2-3c59-4f08-9a61-0e5c2d8f1479",
+  "name": "R1479 Late Writer Probe",
+  "publisher": "LethAL",
+  "version": "1.0.0.1",
+  "brief": "R1479: which session writes a stopped test's late result, and can it reach the next call's line?",
+  "description": "Throwaway probe. Reproduces the control app's shared suite LC1, the grouped and single run shapes, per-op progress rows and the stop, and marks every test result with the op and session that wrote it.",
+  "platform": "28.0.0.0",
+  "application": "28.0.0.0",
+  "runtime": "17.0",
+  "target": "OnPrem",
+  "idRanges": [
+    {
+      "from": 91580,
+      "to": 91589
+    }
+  ],
+  "dependencies": [
+    {
+      "id": "23de40a6-dfe8-4f80-80db-d70f83ce8caf",
+      "name": "Test Runner",
+      "publisher": "Microsoft",
+      "version": "28.0.0.0"
+    }
+  ],
+  "features": [
+    "NoImplicitWith"
+  ]
+}
