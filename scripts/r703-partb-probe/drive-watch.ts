@@ -16,13 +16,29 @@
  * The probe app must already be published and the caller must hold the server's lease. Never prints the login.
  */
 import { appendFileSync } from "node:fs";
-import { configuredOdataBaseUrl, odataCfgFor, validateBcDevConfig } from "../../packages/runner/src/cli";
+import {
+  configuredOdataBaseUrl,
+  odataCfgFor,
+  validateBcDevConfig,
+} from "../../packages/runner/src/cli";
 import { HarnessVerifier } from "../../packages/runner/src/harness";
 
 /** The probe's app id (app.json). The banner records its installed version, read by this one id (R433: never the whole list). */
 const PROBE_APP_ID = "ac29ef82-2db5-465e-8e81-e94de1cf1182";
 
-const ARMS = ["A", "A-lock", "B", "C", "D", "S1", "S2", "S3", "latency", "spread", "suitename"] as const;
+const ARMS = [
+  "A",
+  "A-lock",
+  "B",
+  "C",
+  "D",
+  "S1",
+  "S2",
+  "S3",
+  "latency",
+  "spread",
+  "suitename",
+] as const;
 type Arm = (typeof ARMS)[number];
 
 const WATCH_MS = 60_000;
@@ -43,21 +59,33 @@ function parseArgs(argv: readonly string[]): Args {
     return i >= 0 ? argv[i + 1] : undefined;
   };
   if (argv.includes("--allow-blind-fallback")) {
-    throw new Error("--allow-blind-fallback is gone in drive-watch.ts: there is no census to fall back from");
+    throw new Error(
+      "--allow-blind-fallback is gone in drive-watch.ts: there is no census to fall back from",
+    );
   }
   const config = get("config");
   const armText = get("arm");
   const out = get("out");
   if (config === undefined || armText === undefined || out === undefined) {
-    throw new Error("usage: drive-watch.ts --config <path> --arm <arm> [--rounds 10] [--k 1|3] --out <file.jsonl> [--keep-suite]");
+    throw new Error(
+      "usage: drive-watch.ts --config <path> --arm <arm> [--rounds 10] [--k 1|3] --out <file.jsonl> [--keep-suite]",
+    );
   }
   const arm = ARMS.find((a) => a === armText);
   if (arm === undefined) throw new Error(`unknown --arm ${armText}; one of ${ARMS.join(", ")}`);
   const rounds = Number(get("rounds") ?? "10");
-  if (!Number.isInteger(rounds) || rounds < 1) throw new Error("--rounds must be a positive integer");
+  if (!Number.isInteger(rounds) || rounds < 1)
+    throw new Error("--rounds must be a positive integer");
   const kText = get("k") ?? "1";
   if (kText !== "1" && kText !== "3") throw new Error("--k must be 1 or 3");
-  return { config, arm, rounds, k: kText === "1" ? 1 : 3, out, keepSuite: argv.includes("--keep-suite") };
+  return {
+    config,
+    arm,
+    rounds,
+    k: kText === "1" ? 1 : 3,
+    out,
+    keepSuite: argv.includes("--keep-suite"),
+  };
 }
 
 // ---------- the server ------------------------------------------------------------------------------------------------
@@ -72,18 +100,24 @@ interface Server {
 /** Reads the config exactly as `lethal run` does (validateBcDevConfig, configuredOdataBaseUrl), so credentialsEnv works too. */
 /** The probe's installed version on the server, read by app id. Exactly one installed version, or this throws. */
 async function installedProbeVersion(configPath: string): Promise<string> {
-  const raw = JSON.parse(await Bun.file(configPath).text()) as { bcdev?: Parameters<typeof validateBcDevConfig>[0] };
+  const raw = JSON.parse(await Bun.file(configPath).text()) as {
+    bcdev?: Parameters<typeof validateBcDevConfig>[0];
+  };
   const cfg = validateBcDevConfig(raw.bcdev);
   const versions = await new HarnessVerifier(odataCfgFor(cfg)).fetchInstalledVersions(PROBE_APP_ID);
   const [only, ...rest] = versions;
   if (only === undefined || rest.length > 0) {
-    throw new Error(`probe ${PROBE_APP_ID}: expected exactly one installed version, read ${JSON.stringify(versions)}`);
+    throw new Error(
+      `probe ${PROBE_APP_ID}: expected exactly one installed version, read ${JSON.stringify(versions)}`,
+    );
   }
   return only;
 }
 
 async function loadServer(configPath: string): Promise<Server> {
-  const raw = JSON.parse(await Bun.file(configPath).text()) as { bcdev?: Parameters<typeof validateBcDevConfig>[0] };
+  const raw = JSON.parse(await Bun.file(configPath).text()) as {
+    bcdev?: Parameters<typeof validateBcDevConfig>[0];
+  };
   const cfg = validateBcDevConfig(raw.bcdev);
   return {
     baseUrl: configuredOdataBaseUrl(cfg),
@@ -101,7 +135,12 @@ interface HttpResult {
 }
 
 /** One OData action call. Never throws: a transport failure is status 0 with the reason in the body. */
-async function post(server: Server, action: string, body: Record<string, unknown>, timeoutMs: number): Promise<HttpResult> {
+async function post(
+  server: Server,
+  action: string,
+  body: Record<string, unknown>,
+  timeoutMs: number,
+): Promise<HttpResult> {
   const params = new URLSearchParams({ company: server.company });
   if (server.tenant !== undefined) params.set("tenant", server.tenant);
   const url = `${server.baseUrl}/ODataV4/R703Probe_${action}?${params.toString()}`;
@@ -114,7 +153,12 @@ async function post(server: Server, action: string, body: Record<string, unknown
       signal: AbortSignal.timeout(timeoutMs),
     });
     const text = await res.text();
-    return { status: res.status, ms: Math.round(performance.now() - t0), body400: text.slice(0, 400), text };
+    return {
+      status: res.status,
+      ms: Math.round(performance.now() - t0),
+      body400: text.slice(0, 400),
+      text,
+    };
   } catch (err) {
     const text = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
     return { status: 0, ms: Math.round(performance.now() - t0), body400: text.slice(0, 400), text };
@@ -122,7 +166,12 @@ async function post(server: Server, action: string, body: Record<string, unknown
 }
 
 /** An action's `{"value": "<json text>"}` unwrapped and parsed. Throws on a non-200 or an unreadable answer. */
-async function call<T>(server: Server, action: string, body: Record<string, unknown>, timeoutMs = 60_000): Promise<T> {
+async function call<T>(
+  server: Server,
+  action: string,
+  body: Record<string, unknown>,
+  timeoutMs = 60_000,
+): Promise<T> {
   const r = await post(server, action, body, timeoutMs);
   if (r.status !== 200) throw new Error(`${action}: HTTP ${r.status}: ${r.body400}`);
   const outer = JSON.parse(r.text) as { value?: unknown };
@@ -148,7 +197,13 @@ interface Status {
     readonly method: string;
     readonly startedAt: string;
   };
-  readonly line?: { readonly count: number; readonly rawResult?: string; readonly startTime?: string; readonly finishTime?: string; readonly fresh?: boolean };
+  readonly line?: {
+    readonly count: number;
+    readonly rawResult?: string;
+    readonly startTime?: string;
+    readonly finishTime?: string;
+    readonly fresh?: boolean;
+  };
   readonly methodResult?: string;
   readonly readMs: number;
 }
@@ -188,16 +243,30 @@ async function status(s: Server): Promise<Status> {
     return JSON.parse(outer.value) as Status;
   } catch (err) {
     noteFailure(`unparsable: ${r.text}`);
-    throw new Error(`Status: unparsable answer (${err instanceof Error ? err.message : String(err)})`);
+    throw new Error(
+      `Status: unparsable answer (${err instanceof Error ? err.message : String(err)})`,
+    );
   }
 }
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
-const setFlag = (s: Server, name: string, value: number): Promise<unknown> => call(s, "SetFlag", { flagName: name, flagValue: String(value) });
+const setFlag = (s: Server, name: string, value: number): Promise<unknown> =>
+  call(s, "SetFlag", { flagName: name, flagValue: String(value) });
 
 /** A held RunCall: started now, settled whenever BC answers (a stopped session answers with the platform's 408). */
-function startRun(s: Server, methods: string, pause: boolean, suite: string, keep: boolean): Promise<HttpResult> {
-  return post(s, "RunCall", { methodsCsv: methods, pauseAfterRun: pause, suiteNameText: suite, keepSuite: keep }, 150_000);
+function startRun(
+  s: Server,
+  methods: string,
+  pause: boolean,
+  suite: string,
+  keep: boolean,
+): Promise<HttpResult> {
+  return post(
+    s,
+    "RunCall",
+    { methodsCsv: methods, pauseAfterRun: pause, suiteNameText: suite, keepSuite: keep },
+    150_000,
+  );
 }
 
 /** A held call that records WHEN it answered (performance.now), so the watch can measure from the stop. */
@@ -217,7 +286,12 @@ function track(promise: Promise<HttpResult>): Tracked {
 }
 
 /** Polls Status until `ready` holds. Returns the matching status, or undefined when `maxMs` passed (an incomplete round). */
-async function waitStatus(s: Server, ready: (st: Status) => boolean, maxMs: number, pollMs = 200): Promise<Status | undefined> {
+async function waitStatus(
+  s: Server,
+  ready: (st: Status) => boolean,
+  maxMs: number,
+  pollMs = 200,
+): Promise<Status | undefined> {
   const t0 = Date.now();
   while (Date.now() - t0 < maxMs) {
     const st = await status(s);
@@ -230,7 +304,8 @@ async function waitStatus(s: Server, ready: (st: Status) => boolean, maxMs: numb
 const isResult = (v: string | undefined): boolean => v === "Success" || v === "Failure";
 
 /** The methods of one call: k = 1 is the single path, k = 3 two instant passes and then the target (grouped path). */
-const methodsOf = (target: string, k: 1 | 3): string => (k === 1 ? target : `QuickPass1,QuickPass2,${target}`);
+const methodsOf = (target: string, k: 1 | 3): string =>
+  k === 1 ? target : `QuickPass1,QuickPass2,${target}`;
 
 // ---------- one round's record ------------------------------------------------------------------------------------------
 
@@ -245,7 +320,11 @@ interface Round {
   [key: string]: unknown;
 }
 
-const brief = (r: HttpResult): { status: number; ms: number; body400: string } => ({ status: r.status, ms: r.ms, body400: r.body400 });
+const brief = (r: HttpResult): { status: number; ms: number; body400: string } => ({
+  status: r.status,
+  ms: r.ms,
+  body400: r.body400,
+});
 
 interface Ctx {
   readonly server: Server;
@@ -288,7 +367,11 @@ interface Watch {
 }
 
 /** After the stop's answer: poll Status every 200 ms until 60 s after it; the held call must have answered inside that time. */
-async function watchAfterStop(server: Server, held: Tracked, stopAnsweredAt: number): Promise<Watch> {
+async function watchAfterStop(
+  server: Server,
+  held: Tracked,
+  stopAnsweredAt: number,
+): Promise<Watch> {
   let readings = 0;
   let fresh = false;
   let freshAtMs: number | null = null;
@@ -317,7 +400,12 @@ async function watchAfterStop(server: Server, held: Tracked, stopAnsweredAt: num
       else if (keyText !== prevKey) lastChange = at;
       prevKey = keyText;
       lastLine = key;
-      lastRow = { index: st.row?.index ?? null, state: st.row?.state ?? null, lastCompletedIndex: st.row?.lastCompletedIndex ?? null, token: st.row?.token ?? null };
+      lastRow = {
+        index: st.row?.index ?? null,
+        state: st.row?.state ?? null,
+        lastCompletedIndex: st.row?.lastCompletedIndex ?? null,
+        token: st.row?.token ?? null,
+      };
       if (isResult(st.methodResult) && !fresh) {
         fresh = true;
         freshAtMs = at;
@@ -330,12 +418,16 @@ async function watchAfterStop(server: Server, held: Tracked, stopAnsweredAt: num
   const problems: string[] = [];
   if (!firstReadingOk) problems.push("first reading failed");
   else {
-    if (maxGap !== null && maxGap > 1000) problems.push(`a gap of ${maxGap} ms between good readings (limit 1000)`);
-    if (lastGoodAt === null || lastGoodAt < 59_000) problems.push(`no good reading in the final second (last at ${lastGoodAt} ms)`);
+    if (maxGap !== null && maxGap > 1000)
+      problems.push(`a gap of ${maxGap} ms between good readings (limit 1000)`);
+    if (lastGoodAt === null || lastGoodAt < 59_000)
+      problems.push(`no good reading in the final second (last at ${lastGoodAt} ms)`);
   }
   const readRuleFailure = problems.length === 0 ? null : problems.join("; ");
-  const answered = held.doneAt !== undefined && held.result !== undefined && held.result.status !== 0;
-  const heldAnswerMs = answered && held.doneAt !== undefined ? Math.round(held.doneAt - stopAnsweredAt) : null;
+  const answered =
+    held.doneAt !== undefined && held.result !== undefined && held.result.status !== 0;
+  const heldAnswerMs =
+    answered && held.doneAt !== undefined ? Math.round(held.doneAt - stopAnsweredAt) : null;
   return {
     readings,
     fresh,
@@ -400,31 +492,69 @@ async function armCommitted(ctx: Ctx, arm: "A" | "A-lock" | "D"): Promise<Round>
   await setFlag(server, "resume", 0);
   const held = startRun(server, methodsOf(target, args.k), true, ctx.suite, args.keepSuite);
 
-  const running = await waitStatus(server, (st) => st.row?.index === args.k && st.row.state === "running", 40_000);
-  if (running?.row === undefined) return rejected(held, "the target method never showed a running row");
+  const running = await waitStatus(
+    server,
+    (st) => st.row?.index === args.k && st.row.state === "running",
+    40_000,
+  );
+  if (running?.row === undefined)
+    return rejected(held, "the target method never showed a running row");
   await sleep(1500);
   await setFlag(server, "go", 1);
-  const committed = await waitStatus(server, (st) => st.row?.state === "running" && isResult(st.line?.rawResult), 30_000);
-  if (committed?.row === undefined) return rejected(held, "the method's result never committed while the row read running");
+  const committed = await waitStatus(
+    server,
+    (st) => st.row?.state === "running" && isResult(st.line?.rawResult),
+    30_000,
+  );
+  if (committed?.row === undefined)
+    return rejected(held, "the method's result never committed while the row read running");
 
   let stop: HttpResult;
   if (arm === "A-lock") {
-    const stopCall = post(server, "StopAt", { methodIndex: committed.row.index, methodToken: committed.row.token, holdMs: 3000 }, 60_000);
+    const stopCall = post(
+      server,
+      "StopAt",
+      { methodIndex: committed.row.index, methodToken: committed.row.token, holdMs: 3000 },
+      60_000,
+    );
     await sleep(600);
     await setFlag(server, "resume", 1);
     stop = await stopCall;
   } else {
-    stop = await post(server, "StopAt", { methodIndex: committed.row.index, methodToken: committed.row.token, holdMs: 0 }, 60_000);
+    stop = await post(
+      server,
+      "StopAt",
+      { methodIndex: committed.row.index, methodToken: committed.row.token, holdMs: 0 },
+      60_000,
+    );
   }
   const stopAnswer = parseStop(stop);
   const heldResult = await settle(held);
   const after = await status(server);
   const fresh = after.methodResult === expected;
   const betweenLanded = (after.row?.lastCompletedIndex ?? 0) >= args.k;
-  const ok = stopAnswer?.stopped === true && heldResult !== undefined && fresh && (arm !== "A-lock" || !betweenLanded);
+  const ok =
+    stopAnswer?.stopped === true &&
+    heldResult !== undefined &&
+    fresh &&
+    (arm !== "A-lock" || !betweenLanded);
   return {
-    outcome: ok ? "ok" : stopAnswer?.stopped === true && heldResult !== undefined ? "clean" : "rejected",
-    ...(ok ? {} : { reason: describeMiss(stopAnswer, heldResult, after, expected, arm === "A-lock" && betweenLanded) }),
+    outcome: ok
+      ? "ok"
+      : stopAnswer?.stopped === true && heldResult !== undefined
+        ? "clean"
+        : "rejected",
+    ...(ok
+      ? {}
+      : {
+          reason: describeMiss(
+            stopAnswer,
+            heldResult,
+            after,
+            expected,
+            arm === "A-lock" && betweenLanded,
+          ),
+        }),
     committedBeforeStop: { result: committed.line?.rawResult, state: committed.row.state },
     stop: brief(stop),
     stopAnswer,
@@ -444,11 +574,21 @@ async function armHang(ctx: Ctx, arm: "B" | "S1" | "S2"): Promise<Round> {
   await setFlag(server, "go", 0);
   const seeded = await seedStale(ctx, arm);
   const held = track(startRun(server, methodsOf("Hang", args.k), false, ctx.suite, args.keepSuite));
-  const running = await waitStatus(server, (st) => st.row?.index === args.k && st.row.state === "running" && (st.row.sessionId ?? 0) > 0, 60_000);
-  if (running?.row === undefined) return rejected(held.promise, "the hang never showed a running row");
+  const running = await waitStatus(
+    server,
+    (st) => st.row?.index === args.k && st.row.state === "running" && (st.row.sessionId ?? 0) > 0,
+    60_000,
+  );
+  if (running?.row === undefined)
+    return rejected(held.promise, "the hang never showed a running row");
   await sleep(3000);
   const midBody = await status(server);
-  const stop = await post(server, "StopAt", { methodIndex: running.row.index, methodToken: running.row.token, holdMs: 0 }, 60_000);
+  const stop = await post(
+    server,
+    "StopAt",
+    { methodIndex: running.row.index, methodToken: running.row.token, holdMs: 0 },
+    60_000,
+  );
   const stopAnsweredAt = performance.now();
   const stopAnswer = parseStop(stop);
   const w = await watchAfterStop(server, held, stopAnsweredAt);
@@ -469,21 +609,31 @@ async function armHang(ctx: Ctx, arm: "B" | "S1" | "S2"): Promise<Round> {
 }
 
 /** S1 / S2: before the hang, ANOTHER session's call leaves a committed Success (S1) or Failure (S2) on the same suite name and method. */
-async function seedStale(ctx: Ctx, arm: string): Promise<{ ok: boolean; detail: string } | undefined> {
+async function seedStale(
+  ctx: Ctx,
+  arm: string,
+): Promise<{ ok: boolean; detail: string } | undefined> {
   if (arm !== "S1" && arm !== "S2") return undefined;
   const { server } = ctx;
   const failing = arm === "S2";
   try {
     await setFlag(server, "hangms", 50);
     await setFlag(server, "hangfail", failing ? 1 : 0);
-    const seed = await call<{ result: string; startTime: string; sessionId: number }>(server, "SeedStale", {
-      suiteNameText: ctx.suite,
-      methodName: "Hang",
-      expected: failing ? "Failure" : "Success",
-    });
+    const seed = await call<{ result: string; startTime: string; sessionId: number }>(
+      server,
+      "SeedStale",
+      {
+        suiteNameText: ctx.suite,
+        methodName: "Hang",
+        expected: failing ? "Failure" : "Success",
+      },
+    );
     await setFlag(server, "hangms", 90_000);
     await setFlag(server, "hangfail", 0);
-    return { ok: true, detail: `seeded ${seed.result} at ${seed.startTime} by session ${seed.sessionId}` };
+    return {
+      ok: true,
+      detail: `seeded ${seed.result} at ${seed.startTime} by session ${seed.sessionId}`,
+    };
   } catch (err) {
     return { ok: false, detail: err instanceof Error ? err.message.slice(0, 300) : String(err) };
   }
@@ -499,25 +649,47 @@ async function armS3(ctx: Ctx): Promise<Round> {
   await setFlag(server, "cpums", 4000);
   const methods = methodsOf("CpuThenPass", args.k);
   const heldN = track(startRun(server, methods, false, ctx.suite, args.keepSuite));
-  const runningN = await waitStatus(server, (st) => st.row?.index === args.k && st.row.state === "running", 40_000);
-  if (runningN?.row === undefined) return rejected(heldN.promise, "op N never showed a running row");
+  const runningN = await waitStatus(
+    server,
+    (st) => st.row?.index === args.k && st.row.state === "running",
+    40_000,
+  );
+  if (runningN?.row === undefined)
+    return rejected(heldN.promise, "op N never showed a running row");
   await setFlag(server, "cpums", 90_000); // op N read its 4000 at its start
   await sleep(1500);
-  const stopN = await post(server, "StopAt", { methodIndex: runningN.row.index, methodToken: runningN.row.token, holdMs: 0 }, 60_000);
+  const stopN = await post(
+    server,
+    "StopAt",
+    { methodIndex: runningN.row.index, methodToken: runningN.row.token, holdMs: 0 },
+    60_000,
+  );
   const tokenN = runningN.row.token;
   const heldN1 = track(startRun(server, methods, false, ctx.suite, args.keepSuite)); // at once: op N's session is still dying
-  const runningN1 = await waitStatus(server, (st) => st.row?.token !== tokenN && st.row?.index === args.k && st.row.state === "running", 40_000);
-  if (runningN1?.row === undefined) return rejected(heldN1.promise, "op N+1 never showed a running row");
+  const runningN1 = await waitStatus(
+    server,
+    (st) => st.row?.token !== tokenN && st.row?.index === args.k && st.row.state === "running",
+    40_000,
+  );
+  if (runningN1?.row === undefined)
+    return rejected(heldN1.promise, "op N+1 never showed a running row");
   await sleep(2000);
   const midRead = await status(server);
-  const stopN1 = await post(server, "StopAt", { methodIndex: runningN1.row.index, methodToken: runningN1.row.token, holdMs: 0 }, 60_000);
+  const stopN1 = await post(
+    server,
+    "StopAt",
+    { methodIndex: runningN1.row.index, methodToken: runningN1.row.token, holdMs: 0 },
+    60_000,
+  );
   const stopAnsweredAt = performance.now();
   const stopNAnswer = parseStop(stopN);
   const stopN1Answer = parseStop(stopN1);
   const w = await watchAfterStop(server, heldN1, stopAnsweredAt);
   const landed = stopNAnswer?.stopped === true && stopN1Answer?.stopped === true;
   const outcome = watchOutcome(landed, true, w);
-  const reason = landed ? describeWatch(outcome, stopN1Answer, undefined, w) : `stopN=${JSON.stringify(stopNAnswer)} stopN1=${JSON.stringify(stopN1Answer)}`;
+  const reason = landed
+    ? describeWatch(outcome, stopN1Answer, undefined, w)
+    : `stopN=${JSON.stringify(stopNAnswer)} stopN1=${JSON.stringify(stopN1Answer)}`;
   if (w.voided) await Promise.race([heldN1.promise, sleep(60_000)]);
   return {
     outcome,
@@ -538,8 +710,13 @@ async function armC(ctx: Ctx): Promise<Round> {
   const { server, args } = ctx;
   await call(server, "ClearAll", {});
   const held = startRun(server, methodsOf("Sleep20", args.k), false, ctx.suite, args.keepSuite);
-  const running = await waitStatus(server, (st) => st.row?.index === args.k && st.row.state === "running", 40_000);
-  if (running?.row === undefined) return rejected(held, "the sleeping method never showed a running row");
+  const running = await waitStatus(
+    server,
+    (st) => st.row?.index === args.k && st.row.state === "running",
+    40_000,
+  );
+  if (running?.row === undefined)
+    return rejected(held, "the sleeping method never showed a running row");
   await sleep(5000);
   const mid = await status(server);
   const heldResult = await settle(held);
@@ -559,26 +736,46 @@ async function armLatency(ctx: Ctx): Promise<Round> {
   const { server } = ctx;
   await call(server, "ClearAll", {});
   const held = track(startRun(server, "CpuHang", false, ctx.suite, false));
-  const running = await waitStatus(server, (st) => st.row?.index === 1 && st.row.state === "running" && (st.row.sessionId ?? 0) > 0, 40_000);
-  if (running?.row === undefined) return rejected(held.promise, "CpuHang never showed a running row");
+  const running = await waitStatus(
+    server,
+    (st) => st.row?.index === 1 && st.row.state === "running" && (st.row.sessionId ?? 0) > 0,
+    40_000,
+  );
+  if (running?.row === undefined)
+    return rejected(held.promise, "CpuHang never showed a running row");
   await sleep(2000);
   // Measured from the stop SENT: the held call can answer before the stop call's own reply arrives (smoke: -22 ms
   // from the stop's answer), so "stop sent -> held call's answer" is the reading; the old one is kept beside it.
   const stopSentAt = performance.now();
-  const stop = await post(server, "StopAt", { methodIndex: 1, methodToken: running.row.token, holdMs: 0 }, 60_000);
+  const stop = await post(
+    server,
+    "StopAt",
+    { methodIndex: 1, methodToken: running.row.token, holdMs: 0 },
+    60_000,
+  );
   const stopAnsweredAt = performance.now();
   const stopAnswer = parseStop(stop);
   while (held.doneAt === undefined && performance.now() - stopSentAt < WATCH_MS) await sleep(50);
-  const answered = held.doneAt !== undefined && held.result !== undefined && held.result.status !== 0;
+  const answered =
+    held.doneAt !== undefined && held.result !== undefined && held.result.status !== 0;
   const ms = answered && held.doneAt !== undefined ? Math.round(held.doneAt - stopSentAt) : null;
-  const fromStopAnswerMs = answered && held.doneAt !== undefined ? Math.round(held.doneAt - stopAnsweredAt) : null;
+  const fromStopAnswerMs =
+    answered && held.doneAt !== undefined ? Math.round(held.doneAt - stopAnsweredAt) : null;
   if (stopAnswer?.stopped !== true) {
-    return { outcome: "rejected", reason: `the stop did not land: ${JSON.stringify(stopAnswer)}`, stop: brief(stop), stopAnswer, stopToHeldAnswerMs: null };
+    return {
+      outcome: "rejected",
+      reason: `the stop did not land: ${JSON.stringify(stopAnswer)}`,
+      stop: brief(stop),
+      stopAnswer,
+      stopToHeldAnswerMs: null,
+    };
   }
   if (ms === null || ms > WATCH_MS) await Promise.race([held.promise, sleep(60_000)]); // leave the server quiet
   return {
     outcome: ms === null || ms > WATCH_MS ? "void" : "ok",
-    ...(ms === null || ms > WATCH_MS ? { reason: "the held call gave no answer within 60 s of the stop" } : {}),
+    ...(ms === null || ms > WATCH_MS
+      ? { reason: "the held call gave no answer within 60 s of the stop" }
+      : {}),
     stop: brief(stop),
     stopAnswer,
     stopToHeldAnswerMs: ms,
@@ -593,31 +790,57 @@ async function armSpread(ctx: Ctx, round: number): Promise<Round> {
   if (round === 1) {
     await call(server, "ClearAll", {});
     await setFlag(server, "fixedn", 3000);
-    const trial = await post(server, "RunCall", { methodsCsv: "SlowFixed", pauseAfterRun: false, suiteNameText: "", keepSuite: false }, 120_000);
+    const trial = await post(
+      server,
+      "RunCall",
+      { methodsCsv: "SlowFixed", pauseAfterRun: false, suiteNameText: "", keepSuite: false },
+      120_000,
+    );
     const n = Math.max(100, Math.min(200_000, Math.round((3000 * 1500) / Math.max(trial.ms, 50))));
     await setFlag(server, "fixedn", n);
     calibratedN = n;
   }
-  const r = await post(server, "RunCall", { methodsCsv: "SlowFixed", pauseAfterRun: false, suiteNameText: "", keepSuite: false }, 120_000);
+  const r = await post(
+    server,
+    "RunCall",
+    { methodsCsv: "SlowFixed", pauseAfterRun: false, suiteNameText: "", keepSuite: false },
+    120_000,
+  );
   const ok = r.status === 200;
   let testMs: number | null = null;
   if (ok) {
     try {
-      const inner = JSON.parse((JSON.parse(r.text) as { value: string }).value) as { results: { startTime: string; finishTime: string }[] };
+      const inner = JSON.parse((JSON.parse(r.text) as { value: string }).value) as {
+        results: { startTime: string; finishTime: string }[];
+      };
       const first = inner.results[0];
       if (first !== undefined) testMs = Date.parse(first.finishTime) - Date.parse(first.startTime);
     } catch {
       testMs = null;
     }
   }
-  return { outcome: ok ? "ok" : "rejected", ...(ok ? {} : { reason: `HTTP ${r.status}: ${r.body400}` }), fixedn: calibratedN, callMs: r.ms, testMs };
+  return {
+    outcome: ok ? "ok" : "rejected",
+    ...(ok ? {} : { reason: `HTTP ${r.status}: ${r.body400}` }),
+    fixedn: calibratedN,
+    callMs: r.ms,
+    testMs,
+  };
 }
 let calibratedN = 0;
 
 /** suitename (unchanged): what the production counter yields per call. Two calls in a row. */
 async function armSuiteName(ctx: Ctx): Promise<Round> {
-  const a = await call<{ suite: string; counter: number; sessionId: number }>(ctx.server, "SuiteNameNow", {});
-  const b = await call<{ suite: string; counter: number; sessionId: number }>(ctx.server, "SuiteNameNow", {});
+  const a = await call<{ suite: string; counter: number; sessionId: number }>(
+    ctx.server,
+    "SuiteNameNow",
+    {},
+  );
+  const b = await call<{ suite: string; counter: number; sessionId: number }>(
+    ctx.server,
+    "SuiteNameNow",
+    {},
+  );
   return { outcome: "ok", first: a, second: b, sameSession: a.sessionId === b.sessionId };
 }
 
@@ -659,18 +882,35 @@ function pickAfter(st: Status): Record<string, unknown> {
 async function rejected(held: Promise<HttpResult>, reason: string): Promise<Round> {
   // The held call is still running in BC; give it its own bound so the next round does not start on a busy server.
   const r = await Promise.race([held, sleep(100_000).then(() => undefined)]);
-  return { outcome: "rejected", reason, held: r === undefined ? "still running after 100 s" : brief(r) };
+  return {
+    outcome: "rejected",
+    reason,
+    held: r === undefined ? "still running after 100 s" : brief(r),
+  };
 }
 
-function describeMiss(stop: StopAnswer | undefined, held: HttpResult | undefined, after: Status, expected: string, betweenLanded: boolean): string {
+function describeMiss(
+  stop: StopAnswer | undefined,
+  held: HttpResult | undefined,
+  after: Status,
+  expected: string,
+  betweenLanded: boolean,
+): string {
   if (stop?.stopped !== true) return `the stop did not land: ${JSON.stringify(stop)}`;
   if (held === undefined) return "the held call never answered";
-  if (after.methodResult !== expected) return `read ${after.methodResult ?? "no methodResult"} (line ${after.line?.rawResult}, count ${after.line?.count}, fresh ${after.line?.fresh}), wanted ${expected}`;
-  if (betweenLanded) return "A-lock: the between write landed (lastCompletedIndex reached the method index), so the lock ordering was not exercised";
+  if (after.methodResult !== expected)
+    return `read ${after.methodResult ?? "no methodResult"} (line ${after.line?.rawResult}, count ${after.line?.count}, fresh ${after.line?.fresh}), wanted ${expected}`;
+  if (betweenLanded)
+    return "A-lock: the between write landed (lastCompletedIndex reached the method index), so the lock ordering was not exercised";
   return "unknown";
 }
 
-function describeWatch(outcome: Outcome, stop: StopAnswer | undefined, seeded: { ok: boolean; detail: string } | undefined, w: Watch): string | undefined {
+function describeWatch(
+  outcome: Outcome,
+  stop: StopAnswer | undefined,
+  seeded: { ok: boolean; detail: string } | undefined,
+  w: Watch,
+): string | undefined {
   if (outcome === "clean") return undefined;
   if (stop?.stopped !== true) return `the stop did not land: ${JSON.stringify(stop)}`;
   if (seeded !== undefined && !seeded.ok) return `seed failed: ${seeded.detail}`;
@@ -699,14 +939,23 @@ const MUST: Record<Arm, "ok" | "clean" | "report"> = {
 function verdict(arm: Arm, counts: Record<Outcome, number>, rounds: number): string {
   const must = MUST[arm];
   const incomplete = counts.rejected + counts.void;
-  if (must === "report") return incomplete > 0 ? `REJECT (${counts.void} void, ${counts.rejected} rejected)` : "REPORT ONLY";
-  if (incomplete > 0) return `REJECT (${counts.rejected} rejected and ${counts.void} void of ${rounds} rounds; never a pass)`;
-  if (must === "ok") return counts.ok === rounds ? `PASS (${counts.ok}/${rounds})` : `FAIL (${counts.ok}/${rounds}; Part B is refused)`;
-  return counts.fresh === 0 ? `PASS (0/${rounds} fresh)` : `FAIL (${counts.fresh}/${rounds} fresh; Part B is refused)`;
+  if (must === "report")
+    return incomplete > 0
+      ? `REJECT (${counts.void} void, ${counts.rejected} rejected)`
+      : "REPORT ONLY";
+  if (incomplete > 0)
+    return `REJECT (${counts.rejected} rejected and ${counts.void} void of ${rounds} rounds; never a pass)`;
+  if (must === "ok")
+    return counts.ok === rounds
+      ? `PASS (${counts.ok}/${rounds})`
+      : `FAIL (${counts.ok}/${rounds}; Part B is refused)`;
+  return counts.fresh === 0
+    ? `PASS (0/${rounds} fresh)`
+    : `FAIL (${counts.fresh}/${rounds} fresh; Part B is refused)`;
 }
 
 const PRECOMMITMENT =
-  "R703 Part B probe, watch variant. Pre-commitment: spec commit c36e62522 (docs/superpowers/specs/2026-12-19-pr788-789-installed-apps-and-committed-result.md §2) plus the README's \"Watch amendment\" (scripts/r703-partb-probe/README.md).";
+  'R703 Part B probe, watch variant. Pre-commitment: spec commit c36e62522 (docs/superpowers/specs/2026-12-19-pr788-789-installed-apps-and-committed-result.md §2) plus the README\'s "Watch amendment" (scripts/r703-partb-probe/README.md).';
 
 async function main(): Promise<void> {
   const args = parseArgs(process.argv.slice(2));
@@ -746,11 +995,23 @@ async function main(): Promise<void> {
     try {
       round = await runRound(ctx, i);
     } catch (err) {
-      round = { outcome: "rejected", reason: `driver error: ${err instanceof Error ? err.message.slice(0, 300) : String(err)}` };
+      round = {
+        outcome: "rejected",
+        reason: `driver error: ${err instanceof Error ? err.message.slice(0, 300) : String(err)}`,
+      };
     }
     // Strict rule for every arm without a watch: a failed Status read rejects its round. A watch round applied its own read rule above.
-    if (round.watch === undefined && stats.failures > 0 && round.outcome !== "fresh" && round.outcome !== "rejected") {
-      round = { ...round, outcome: "rejected", reason: `${round.reason ?? ""} a Status read failed`.trim() };
+    if (
+      round.watch === undefined &&
+      stats.failures > 0 &&
+      round.outcome !== "fresh" &&
+      round.outcome !== "rejected"
+    ) {
+      round = {
+        ...round,
+        outcome: "rejected",
+        reason: `${round.reason ?? ""} a Status read failed`.trim(),
+      };
     }
     if (round.watch !== undefined) {
       watchRounds += 1;
@@ -758,7 +1019,8 @@ async function main(): Promise<void> {
     }
     counts[round.outcome] += 1;
     if (args.arm === "spread" && typeof round.testMs === "number") durations.push(round.testMs);
-    if (args.arm === "latency" && typeof round.stopToHeldAnswerMs === "number") latencies.push(round.stopToHeldAnswerMs);
+    if (args.arm === "latency" && typeof round.stopToHeldAnswerMs === "number")
+      latencies.push(round.stopToHeldAnswerMs);
     log({
       type: "round",
       round: i,
@@ -773,7 +1035,10 @@ async function main(): Promise<void> {
   try {
     await call(server, "ClearAll", {});
   } catch (err) {
-    log({ type: "cleanup-failed", reason: err instanceof Error ? err.message.slice(0, 200) : String(err) });
+    log({
+      type: "cleanup-failed",
+      reason: err instanceof Error ? err.message.slice(0, 200) : String(err),
+    });
   }
   const statusFailureRate = totals.calls === 0 ? 0 : totals.failures / totals.calls;
   const numbers = (xs: number[]): Record<string, unknown> => {
@@ -792,7 +1057,8 @@ async function main(): Promise<void> {
     statusFailureRate,
     firstReadingFailures,
     firstReadingRate: watchRounds === 0 ? 0 : firstReadingFailures / watchRounds,
-    firstReadingRateMeaning: "expected rate at which Part B's production read falls back to timeout (watch arms only: rounds whose first reading after the stop failed, over watch rounds)",
+    firstReadingRateMeaning:
+      "expected rate at which Part B's production read falls back to timeout (watch arms only: rounds whose first reading after the stop failed, over watch rounds)",
     ...(args.arm === "spread" ? { testMs: numbers(durations) } : {}),
     ...(args.arm === "latency" ? { stopToHeldAnswerMs: numbers(latencies) } : {}),
   });

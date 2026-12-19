@@ -302,7 +302,11 @@ describe("R687 verifyInstalledApps and runVerify's wiring", () => {
   };
   const backendListing = (reads: () => Promise<readonly { id: string; version: string }[]>) =>
     ({ installedApps: reads }) as unknown as ExecutionBackend;
-  const own = () => [row(TARGET, "1.0.0.1"), row(TESTAPP, "1.0.0.2"), row(CONTROL_APP_ID, "1.0.0.36")];
+  const own = () => [
+    row(TARGET, "1.0.0.1"),
+    row(TESTAPP, "1.0.0.2"),
+    row(CONTROL_APP_ID, "1.0.0.36"),
+  ];
 
   test("the project's target, its test app and the control app are left out; another app is in", async () => {
     const d = dirsWith();

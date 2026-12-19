@@ -116,6 +116,8 @@
     "r236-baseline-probe/probe.test.ts",
     "r236-baseline-probe/size-arm.ts",
     "r236-baseline-probe/size-arm.test.ts",
+    "r703-partb-probe/drive.ts",
+    "r703-partb-probe/drive-watch.ts",
     "r236c-testpage-census.ts",
     "r289-probe/sidecar.ts",
     "r289-probe/sidecar.test.ts",
