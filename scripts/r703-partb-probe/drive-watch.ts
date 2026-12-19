@@ -261,7 +261,7 @@ interface Watch {
   readonly failedReadings: number;
   readonly maxGoodGapMs: number | null; // null: fewer than two good readings
   readonly lastGoodReadingMs: number | null; // ms after the stop's answer
-  /** The read rule: the first reading must succeed; later failures are tolerated only with >= 250 good readings, no good-to-good gap over 1000 ms, and a good reading in 59 000-60 000 ms. */
+  /** The read rule: the first reading must succeed; later failures are tolerated only with >= 200 good readings, no good-to-good gap over 1000 ms, and a good reading in 59 000-60 000 ms. */
   readonly readRuleFailure: string | null;
   readonly lastLineChangeMs: number | null; // null: the line never changed after the first reading
   readonly firstLine: LineKey | null;
@@ -314,7 +314,7 @@ async function watchAfterStop(server: Server, held: Tracked, stopAnsweredAt: num
   const problems: string[] = [];
   if (!firstReadingOk) problems.push("first reading failed");
   else {
-    if (readings < 250) problems.push(`only ${readings} good readings (need 250)`);
+    if (readings < 200) problems.push(`only ${readings} good readings (need 200)`);
     if (maxGap !== null && maxGap > 1000) problems.push(`a gap of ${maxGap} ms between good readings (limit 1000)`);
     if (lastGoodAt === null || lastGoodAt < 59_000) problems.push(`no good reading in the final second (last at ${lastGoodAt} ms)`);
   }

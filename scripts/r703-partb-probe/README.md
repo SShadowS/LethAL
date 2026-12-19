@@ -78,8 +78,10 @@ Things the probe adds that the rule does not mention, so read them with the numb
 - **Failed reads inside the watch** (agreed with lethal-bugs and the orchestrator; R1478: BC's license check can fail any fresh
   session with HTTP 500 before AL runs):
   - the FIRST reading after the stop's answer (production's timing) must succeed, or the round is rejected;
-  - a later failed read is counted, and does not reject the round, only if the round has at least 250 good readings, no gap over
-    1,000 ms between good readings, and a good reading in the window's final second (59-60 s);
+  - a later failed read is counted, and does not reject the round, only if the round has at least 200 good readings, no gap over
+    1,000 ms between good readings, and a good reading in the window's final second (59-60 s). The floor was 250 until a smoke
+    round of B (k=1, before any counted round, agreed with lethal-bugs) showed 227 readings in 60 s, a largest gap of 353 ms
+    and the last good reading at 59,961 ms: each read takes about 65 ms beyond the 200 ms sleep, so 250 was unreachable;
   - a fresh Success or Failure at any good reading still fails the round;
   - an arm whose failed-read rate is above 5 % is reported INFRA-DEGRADED, and the orchestrator decides before it counts;
   - every arm reports its first-reading failure rate: the expected rate at which Part B's production read falls back to
