@@ -381,6 +381,7 @@ function assertNoNewCauses(report: SessionReport, leg: string): void {
     "warm-timeout-unconfirmed",
     "warm-confirmation-incomplete",
     "stop-outcome-unconfirmed",
+    "completion-unread", // R1478: a failed after-stop read; 0 pre-committed in every leg
     "unstable",
   ] as const) {
     const hit = report.mutants.filter((m) => m.cause === cause);

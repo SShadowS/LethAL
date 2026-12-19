@@ -1106,7 +1106,11 @@ function assertSingleLeg(leg: LegChecks): void {
   assertHangRefusedRow("SINGLE", report);
   assert.equal(report.baselineGreen, true, "[SINGLE] baseline must be green");
   assert.equal(report.mutants.length, EXPECTED_ON.length, "[SINGLE] every mutant must be scored");
-  for (const cause of ["stopped-after-completion", "stop-outcome-unconfirmed"] as const) {
+  for (const cause of [
+    "stopped-after-completion",
+    "stop-outcome-unconfirmed",
+    "completion-unread",
+  ] as const) {
     const hit = report.mutants.filter((m) => m.cause === cause);
     assert.equal(
       hit.length,

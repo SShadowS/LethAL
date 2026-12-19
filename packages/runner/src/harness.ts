@@ -148,9 +148,12 @@ export const SERVICE_UNAVAILABLE_HINT =
   "A known cause of this 503: the tenant was left in state OperationalWithSyncPending by an aborted publish of the target app. Container health does not show it and a container restart does not clear it. A force sync of the target app clears it (for example `Sync-BcContainerApp -Mode ForceSync` on a Windows container, then re-run). Check the tenant state (`Get-BcContainerTenants`) if you can.";
 
 export class HarnessVerificationError extends Error {
-  constructor(message: string) {
+  /** R687: the HTTP status, when the error came from a server answer (set by `postAction`). */
+  readonly status?: number;
+  constructor(message: string, status?: number) {
     super(message);
     this.name = "HarnessVerificationError";
+    if (status !== undefined) this.status = status;
   }
 }
 
@@ -782,7 +785,7 @@ export class HarnessVerifier {
     if (!res.ok) {
       const what = `${action} failed: HTTP ${res.status}${res.text ? `: ${res.text}` : ""}`;
       if (res.status === 401 || res.status === 403) throw new HarnessAuthError(what);
-      throw new HarnessVerificationError(what);
+      throw new HarnessVerificationError(what, res.status);
     }
     let value: unknown;
     try {

@@ -30,8 +30,9 @@
  *   were, R434.) R687 NARROWS it: a BC digest also carries the `I` line (`installedAppsDigest`),
  *   the id and version of every installed app except the run's own apps and the control app. The
  *   remainder: `I` covers id and version only, so an outside app republished IN PLACE at the same
- *   version with other content (setup does this, R623) is still not seen. L0 is narrowed, not
- *   closed. `I` is never folded into this fingerprint: that is also the test-app identity a resume
+ *   version with other content (setup does this, R623) is still not seen. A change reverted
+ *   before the run ends (v1, then v2, then v1 between the two reads) is invisible too, as with
+ *   R389's guard. L0 is narrowed, not closed. `I` is never folded into this fingerprint: that is also the test-app identity a resume
  *   compares.
  * - L1: a symbols-only package (no `.al` entries, only `SymbolReference.json`) keeps its bytes when
  *   only procedure bodies change. Measured on Cronus28 and Cronus284: `Application` (0 `.al`; that

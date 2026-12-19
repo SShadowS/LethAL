@@ -5,6 +5,7 @@ import {
   AFTER_STOP_READ_RETRIES,
   type RunMutantManyRequest,
   RunMutantTransport,
+  transportClock,
 } from "../src/run-mutant-transport";
 
 /**
@@ -166,6 +167,28 @@ describe("R1478 single path: the read after a confirmed stop", () => {
     expect(v.outcome).toBe("error");
     expect(v.stopRefusal).toBe("completion-unread");
     expect(v.failureMessage).toContain("ECONNREFUSED");
+  });
+
+  // Review N4: once the outer read bound is used up, no further read is sent (it would only be an
+  // orphan fetch); the answer is `unread`. The stub clock jumps past the bound at the first read.
+  test("no time left in the read bound after a 500: no second read is sent, completion-unread", async () => {
+    const real = transportClock.now;
+    let jumped = 0;
+    transportClock.now = () => real() + jumped;
+    try {
+      const { v, statusReads } = await stoppedWith([
+        () => {
+          jumped = 1_000_000_000;
+          return http500();
+        },
+        completed,
+      ]);
+      expect(statusReads).toBe(1);
+      expect(v.outcome).toBe("error");
+      expect(v.stopRefusal).toBe("completion-unread");
+    } finally {
+      transportClock.now = real;
+    }
   });
 
   test("an HTTP 503 is not retried either: the retry is for 500 only", async () => {

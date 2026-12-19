@@ -1298,6 +1298,34 @@ export class ResultsStore {
     })();
   }
 
+  /**
+   * R687: `confirmClosedWorld` for a run whose test digests were withdrawn (the installed list
+   * moved) while the guard gave the same closed answer. Same transaction, the same strip of
+   * `pending` from the run's identity and its snapshots, and NO digest column is written. Throws
+   * when the row holds no pending identity.
+   */
+  confirmClosedWorldIdentityOnly(runId: number, pending: string): void {
+    const strip = "substr(test_app_hash, 1, length(test_app_hash) - length(?1))";
+    this.db.transaction(() => {
+      const changed = this.db
+        .query(
+          `UPDATE runs SET test_app_hash = ${strip}
+           WHERE id = ?2 AND substr(test_app_hash, -length(?1)) = ?1`,
+        )
+        .run(pending, runId).changes;
+      if (changed !== 1)
+        throw new Error(
+          `store.ts: confirmClosedWorldIdentityOnly: run ${runId} holds no pending identity`,
+        );
+      this.db
+        .query(
+          `UPDATE baseline_snapshots SET test_app_hash = ${strip}
+           WHERE run_id = ?2 AND substr(test_app_hash, -length(?1)) = ?1`,
+        )
+        .run(pending, runId);
+    })();
+  }
+
   /** R389: the guard's answer changed during the run. In ONE transaction, the run's test-app
    *  identity and every baseline snapshot it recorded get `suffix`, so no later session carries or
    *  reuses from it. A revoked owner whose snapshot somehow kept the old key is excluded by

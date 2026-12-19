@@ -72,7 +72,11 @@ import { createEmitter } from "../src/events";
 import type { RunEvent } from "../src/events";
 import { MalformedReportError, assertExplainableReport, explain } from "../src/explain";
 import { ActivationFailure } from "../src/failure-classes";
-import { CONTROL_APP_ID, UnfilteredExtensionsQueryError } from "../src/harness";
+import {
+  CONTROL_APP_ID,
+  HarnessVerificationError,
+  UnfilteredExtensionsQueryError,
+} from "../src/harness";
 import { InstalledBundleError, openInstalledBundle } from "../src/installed-bundle";
 import { LeaseClient, LeaseUnavailableError } from "../src/lease";
 import type {
@@ -1037,7 +1041,7 @@ describe("runSession", () => {
           reads++;
           return reads === 1 ? listOf({ x: "1.0.0.0" }) : listOf({ x: "2.0.0.0", y: "1.0.0.0" });
         });
-        expect(reads).toBe(2); // once with the digests, once after execution
+        expect(reads).toBe(3); // before the lease with the digests, under the lease, after execution
         expect(r.store.testDigests(r.runId)).toBeNull();
         expect(r.store.testDigestParts(r.runId)).toBeNull();
         expect(r.installedWarning).toHaveLength(1);
@@ -1112,6 +1116,200 @@ describe("runSession", () => {
         expect(r.digestWarning).toHaveLength(1);
         expect(r.digestWarning[0]).toContain("installed apps");
         r.store.close();
+      });
+
+      // Review S1, settled: an unreadable list (after the 500 retries) is handled as any failed digest
+      // read: the run completes with no digests and an open-world, untagged identity (the safe
+      // direction), never a self-drift. A closed-world answer does not change that.
+      test("R687 S1: an installed read that fails: no digests, open-world identity, the run completes", async () => {
+        const failing = await r372Run(
+          OLD_PKG,
+          {},
+          true,
+          provenMode(),
+          { ...TESTS_APP, id: APP_ID },
+          async () => 0,
+          async () => {
+            throw new Error("list unreadable");
+          },
+        );
+        expect(failing.store.testDigests(failing.runId)).toBeNull();
+        expect(failing.digestWarning).toHaveLength(1);
+        expect(failing.digestWarning[0]).toContain("list unreadable");
+        expect(failing.recordedHash).not.toBeNull();
+        expect(failing.recordedHash).not.toContain("closed-world");
+        failing.store.close();
+      });
+
+      // Review S2: the list moves during a closed-world run. The same guard answer lifts PENDING
+      // from the identity and the snapshots without writing digests; a flipped answer revokes.
+      test("R687 S2: the list moved, the guard answer is the same: pending lifted, no digests", async () => {
+        let reads = 0;
+        const r = await r372Run(
+          OLD_PKG,
+          {},
+          true,
+          provenMode(),
+          { ...TESTS_APP, id: APP_ID },
+          async () => 0,
+          async () => {
+            reads++;
+            return reads <= 2 ? listOf({ x: "1.0.0.0" }) : listOf({ x: "2.0.0.0" });
+          },
+        );
+        expect(r.installedWarning).toHaveLength(1);
+        expect(r.store.testDigests(r.runId)).toBeNull();
+        expect(r.recordedHash).toMatch(/\|closed-world:public$/);
+        expect(r.recordedHash).not.toContain("pending");
+        expect(r.snapshotHashes.length).toBeGreaterThan(0);
+        for (const h of r.snapshotHashes) {
+          expect(h).toMatch(/\|closed-world:public$/);
+          expect(h).not.toContain("pending");
+        }
+        r.store.close();
+      });
+
+      test("R687 S2: the list moved and the guard answer flipped: the run is still revoked", async () => {
+        let reads = 0;
+        let asks = 0;
+        const r = await r372Run(
+          OLD_PKG,
+          {},
+          true,
+          provenMode(),
+          { ...TESTS_APP, id: APP_ID },
+          async () => (asks++ === 0 ? 0 : 1),
+          async () => {
+            reads++;
+            return reads <= 2 ? listOf({ x: "1.0.0.0" }) : listOf({ x: "2.0.0.0" });
+          },
+        );
+        expect(asks).toBe(2);
+        expect(r.installedWarning).toHaveLength(1);
+        expect(r.store.testDigests(r.runId)).toBeNull();
+        expect(r.recordedHash).toContain("revoked");
+        expect(r.guardWarning.some((w) => w.startsWith("closed-world-changed"))).toBe(true);
+        r.store.close();
+      });
+
+      // Review S3: the list is read again under the lease, beside F9's check of D.
+      test("R687 S3: the list moved before the lease: withdrawn with the before-the-lease message", async () => {
+        const lists = [
+          listOf({ x: "1.0.0.0" }),
+          listOf({ x: "2.0.0.0" }),
+          listOf({ x: "2.0.0.0" }),
+        ];
+        let reads = 0;
+        const r = await installedRun(() => lists[Math.min(reads++, 2)] ?? []);
+        expect(reads).toBe(3);
+        expect(r.store.testDigests(r.runId)).toBeNull();
+        expect(r.installedWarning).toHaveLength(1);
+        expect(r.installedWarning[0]).toContain("changed before the lease was taken");
+        expect(r.installedWarning[0]).toContain(X_APP);
+        expect(r.installedWarning[0]).not.toContain("while it ran");
+        r.store.close();
+      });
+
+      test("R687 S3: the list moved after the lease: still the while-it-ran message", async () => {
+        const lists = [
+          listOf({ x: "1.0.0.0" }),
+          listOf({ x: "1.0.0.0" }),
+          listOf({ x: "2.0.0.0" }),
+        ];
+        let reads = 0;
+        const r = await installedRun(() => lists[Math.min(reads++, 2)] ?? []);
+        expect(reads).toBe(3);
+        expect(r.store.testDigests(r.runId)).toBeNull();
+        expect(r.installedWarning).toHaveLength(1);
+        expect(r.installedWarning[0]).toContain("while it ran");
+        expect(r.installedWarning[0]).not.toContain("before the lease");
+        r.store.close();
+      });
+
+      // Review S4: any error of the post-run read is a named warning, never a lost run; an HTTP 500
+      // (BC's license check at session open, R1478) is asked again at once.
+      test("R687 S4: a post-run read that throws a TypeError completes the run, digests withdrawn", async () => {
+        let reads = 0;
+        const r = await installedRun(() => {
+          reads++;
+          if (reads === 3) throw new TypeError("fetch failed");
+          return listOf({ x: "1.0.0.0" });
+        });
+        expect(reads).toBe(3);
+        expect(r.store.testDigests(r.runId)).toBeNull();
+        expect(r.installedWarning).toHaveLength(1);
+        expect(r.installedWarning[0]).toContain("TypeError");
+        expect(r.installedWarning[0]).toContain("fetch failed");
+        r.store.close();
+      });
+
+      test("R687 S4: an HTTP 500 then a good answer: no warning, digests kept", async () => {
+        let calls = 0;
+        const r = await installedRun(() => {
+          calls++;
+          if (calls === 1) {
+            throw new HarnessVerificationError("InstalledApps failed: HTTP 500: license", 500);
+          }
+          return listOf({ x: "1.0.0.0" });
+        });
+        expect(calls).toBe(4); // the 500, then the three reads
+        expect(r.digestWarning).toEqual([]);
+        expect(r.installedWarning).toEqual([]);
+        expect(r.store.testDigests(r.runId)).not.toBeNull();
+        r.store.close();
+      });
+
+      // Review N1: a resume names why its prior run's list is unknown.
+      test("R687 N1: a resumed run without an installed line, or without digests, says which", async () => {
+        for (const [damage, expected] of [
+          ["strip-installed", "predates the installed-app line (R687)"],
+          ["no-digests", "recorded no test digests"],
+        ] as const) {
+          const first = await installedRun(() => listOf({ x: "1.0.0.0" }));
+          const parts = first.store.testDigestParts(first.runId) as Record<string, unknown>;
+          if (damage === "strip-installed") {
+            const { installed: _gone, ...rest } = parts;
+            first.store.db.run("UPDATE runs SET test_digest_parts = ? WHERE id = ?", [
+              JSON.stringify(rest),
+              first.runId,
+            ]);
+          } else {
+            first.store.db.run(
+              "UPDATE runs SET test_digests = NULL, test_digest_parts = NULL WHERE id = ?",
+              [first.runId],
+            );
+          }
+          first.store.db.run("UPDATE runs SET finished_at = NULL WHERE id = ?", [first.runId]);
+          const events: RunEvent[] = [];
+          const backend = Object.assign(
+            new StubBackend(CAPS_NST, (m) => (m === null ? "pass" : "fail"), ["IsOverBudget"]),
+            {
+              fetchPublishedAppPackage: async () => OLD_PKG,
+              microsoftMode: () => provenMode(),
+              dependentCount: ignoreTargetAsk(TARGET_APP_ID, async () => 1),
+              installedApps: async () => listOf({ x: "1.0.0.0" }),
+            },
+          );
+          await runSession({
+            backend,
+            store: first.store,
+            ...first.dirs,
+            selectorIds,
+            resume: first.runId,
+            emit: [createEmitter([(e) => events.push(e)])],
+          });
+          const warned = events.flatMap((e) =>
+            e.type === "warning" && e.code === "installed-apps-changed-during-run"
+              ? [e.message]
+              : [],
+          );
+          expect(warned).toHaveLength(1);
+          expect(warned[0]).toContain(expected);
+          if (damage === "no-digests")
+            expect(warned[0]).not.toContain("predates the installed-app line");
+          else expect(warned[0]).not.toContain("recorded no test digests");
+          first.store.close();
+        }
       });
 
       test("al-runner / a backend with no installedApps: no I line", async () => {

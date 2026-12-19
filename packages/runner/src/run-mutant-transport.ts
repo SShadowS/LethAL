@@ -999,13 +999,16 @@ export class RunMutantTransport {
     const startedMs = monoNow();
     const readWithRetries = async (): Promise<OperationStatus> => {
       for (let attempt = 0; ; attempt++) {
-        try {
-          return await this.getOperationStatus(
-            lease,
-            attemptId,
-            lease.opSeq,
-            Math.max(1, KEPT_ANSWER_READ_MS - (monoNow() - startedMs)),
+        // R1478 (review N4): no time left in the outer bound means no further send (a 1 ms fetch
+        // would only be an orphan); the answer is `unread` through the catch below.
+        const remaining = KEPT_ANSWER_READ_MS - (monoNow() - startedMs);
+        if (remaining <= 0) {
+          throw new Error(
+            `GetOperationStatus: the ${KEPT_ANSWER_READ_MS} ms read bound was used up before attempt ${attempt + 1} could be sent`,
           );
+        }
+        try {
+          return await this.getOperationStatus(lease, attemptId, lease.opSeq, remaining);
         } catch (err) {
           const is500 = err instanceof ActionHttpError && err.status === 500;
           if (!is500 || attempt >= AFTER_STOP_READ_RETRIES) throw err;
