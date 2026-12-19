@@ -49,9 +49,15 @@ old. The digest's `D` line covers only the closure (`digest-inputs.ts`, its limi
 6. **Scheme:** every BC digest changes, so `TEST_DIGEST_SCHEME` goes v3 → v4. A source run recorded before this version is
    refused by verify once, with today's `source-predates-verify` message (run the source session again). The CHANGELOG
    says so.
-7. **Version gate:** the run side and verify cannot do without the procedure (no fallback; a missing list must never read
-   as "no apps"). So `MIN_CONTROL_VERSION` rises to 1.0.0.36, which Part B needs too. Setup already publishes the current
-   control app on every gate server.
+7. **Version gate (corrected; the orchestrator's ruling, 2026-12-19):** `MIN_CONTROL_VERSION` STAYS 1.0.0.29.
+   - `bc-demo` (the owner's laptop mode) and lethal-bugs' DOTests series (`--control-pin pr309`) run 1.0.0.29 on purpose,
+     and raising the minimum would refuse every BC run there.
+   - On a control app without `InstalledApps` (BC answers 404), the read fails by name, with the control's version. The
+     run executes and scores as before, but records no test digests, and the warning names the version. `lethal verify`
+     against such a server refuses `dependency-unreadable`, naming it. Never an empty list.
+   - This is the S1 rule: an unreadable list is any failed digest read.
+   - Red tests: an older control (the run scores, no digests, the version named); verify refused (the version named); and
+     1.0.0.36 records digests.
 
 **Measure, pre-committed, during the re-proof (no extra run):** the re-proof's driver reads `InstalledApps` before and
 after each gate on each server.
@@ -185,10 +191,11 @@ production shape):
 
 ## 3. One control version, one proof
 
-- **The control app** 1.0.0.36 carries both: the `InstalledApps` action, and `Suite Name` plus `methodResult`. It is
-  compiled with alc, pinned under `/coord/handoff/PR-789/control/pinned/` with its sha256, and `CONTROL_APP` and
-  `CONTROL_SHA256` are updated. `MIN_CONTROL_VERSION` goes to 1.0.0.36, and docs/gates/README.md's feature-by-version list
-  gets the line.
+- **Outcome (2026-12-19): the probe REFUSED Part B** (`/coord/handoff/PR-789/probe/verdict-run5.md`; its finding is
+  R1479). So 1.0.0.36 carries only the `InstalledApps` action; Part B's commits were dropped.
+- **The control app** 1.0.0.36 is compiled with alc, pinned under `/coord/handoff/PR-789/control/pinned/` with its sha256
+  (a31c3ddf…f65f), and `CONTROL_APP` and `CONTROL_SHA256` are updated. `MIN_CONTROL_VERSION` stays 1.0.0.29 (§1 item 7),
+  and docs/gates/README.md's feature-by-version list gets the line.
 - **Re-proof** (the orchestrator is told before it starts):
   - bc1-bc3, each under its own lease, setup publishing 1.0.0.36;
   - all 13 gates on each, plus `itest:hang` on bc2 and bc3 and bcdev-prune on bc1, each per mutant equal to its
@@ -206,4 +213,4 @@ production shape):
     committed the result;
   - `lethal verify` treats a change to an installed app outside the test app's dependencies as making every test new;
   - verify refuses source runs from before this version once;
-  - control 1.0.0.36 is required.
+  - control 1.0.0.36 is needed to record test digests and to verify; an older control still runs, with no digests.

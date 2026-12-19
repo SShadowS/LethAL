@@ -20,8 +20,9 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
   at the same version with other content is still not seen.
 - **The digest scheme is v4** (R687): `lethal verify` refuses a source run recorded before this version once; run the
   source session again.
-- **LethAL Control 1.0.0.36 is required** on BC (its new `InstalledApps` action). `bun scripts/bc-linux-setup.ts`
-  publishes it.
+- **LethAL Control 1.0.0.36 adds `InstalledApps`** (R687); `bun scripts/bc-linux-setup.ts` publishes it. It is needed to
+  record test digests and to verify. An older control (1.0.0.29 is still the minimum) runs as before, but the run records
+  no test digests, the warning names the control's version, and `lethal verify` refuses `dependency-unreadable`.
 
 ### Fixed
 

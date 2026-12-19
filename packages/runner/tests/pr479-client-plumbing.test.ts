@@ -335,8 +335,8 @@ describe("PR-479: the built backend", () => {
     );
   });
 
-  test("MIN_CONTROL_VERSION is 1.0.0.36 (R687); a client run needs 1.0.0.32 (amendment 8's paged read)", () => {
-    expect(MIN_CONTROL_VERSION).toBe("1.0.0.36");
+  test("MIN_CONTROL_VERSION stays 1.0.0.29; a client run needs 1.0.0.32 (amendment 8's paged read)", () => {
+    expect(MIN_CONTROL_VERSION).toBe("1.0.0.29");
     expect(CLIENT_MIN_CONTROL_VERSION).toBe("1.0.0.32");
   });
 });

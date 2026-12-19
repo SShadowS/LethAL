@@ -1144,6 +1144,34 @@ describe("runSession", () => {
         failing.store.close();
       });
 
+      // The orchestrator's ruling (2026-12-19): 1.0.0.36 is not the minimum (bc-demo and the DOTests series run
+      // 1.0.0.29). A control without InstalledApps: the run executes and scores as before, records no test digests,
+      // and the warning names the control's version. A 1.0.0.36 control does record them (the test above it).
+      test("R687: a control app older than 1.0.0.36: the run scores, no digests, the warning names the version", async () => {
+        const old = await r372Run(
+          OLD_PKG,
+          {},
+          true,
+          provenMode(),
+          { ...TESTS_APP, id: APP_ID },
+          async () => 1,
+          async () => {
+            throw new HarnessVerificationError(
+              "LethAL Control 1.0.0.29 has no InstalledApps action (it came in 1.0.0.36, R687)",
+              404,
+            );
+          },
+        );
+        expect(old.store.mutantVerdicts(old.runId).length).toBeGreaterThan(0);
+        expect(old.store.testDigests(old.runId)).toBeNull();
+        expect(old.digestWarning).toHaveLength(1);
+        expect(old.digestWarning[0]).toContain("LethAL Control 1.0.0.29");
+        old.store.close();
+        const current = await installedRun(() => listOf({ x: "1.0.0.0" }));
+        expect(current.store.testDigests(current.runId)).not.toBeNull();
+        current.store.close();
+      });
+
       // lethal-bugs' pin 2: that open-world run, resumed by a session whose list reads and whose guard
       // answers closed-world, is refused by name (R247's refusal), as after any failed digest read.
       test("R687 S1: a closed-world session refuses to resume the run whose list could not be read", async () => {

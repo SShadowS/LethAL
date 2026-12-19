@@ -313,47 +313,44 @@ describe("HarnessVerifier control-app version gate (R28)", () => {
   test("GH-24: refuses 1.0.0.18", async () => {
     const message = await messageFrom(info({ semver: "1.0.0.18" }));
     expect(message).toContain("1.0.0.18");
-    expect(message).toContain("1.0.0.36");
+    expect(message).toContain("1.0.0.29");
   });
 
   test("R-689b: refuses 1.0.0.23, the build before the discovery error and InstalledDependents", async () => {
     const message = await messageFrom(info({ semver: "1.0.0.23" }));
-    expect(message).toContain("reports version 1.0.0.23, older than the 1.0.0.36");
+    expect(message).toContain("reports version 1.0.0.23, older than the 1.0.0.29");
   });
 
   test("R847: refuses 1.0.0.24, the build before ObjectOwners and FieldOwners", async () => {
     const message = await messageFrom(info({ semver: "1.0.0.24" }));
-    expect(message).toContain("reports version 1.0.0.24, older than the 1.0.0.36");
+    expect(message).toContain("reports version 1.0.0.24, older than the 1.0.0.29");
   });
 
   test("R969: refuses 1.0.0.25, the build before databaseId", async () => {
     const message = await messageFrom(info({ semver: "1.0.0.25" }));
-    expect(message).toContain("reports version 1.0.0.25, older than the 1.0.0.36");
+    expect(message).toContain("reports version 1.0.0.25, older than the 1.0.0.29");
   });
 
   test("R1127: refuses 1.0.0.26, the build whose tests start on the OData session's Today", async () => {
     const message = await messageFrom(info({ semver: "1.0.0.26" }));
-    expect(message).toContain("reports version 1.0.0.26, older than the 1.0.0.36");
+    expect(message).toContain("reports version 1.0.0.26, older than the 1.0.0.29");
   });
 
   test("R1131: refuses 1.0.0.27, the build whose answers carry no start WorkDate", async () => {
     const message = await messageFrom(info({ semver: "1.0.0.27" }));
-    expect(message).toContain("reports version 1.0.0.27, older than the 1.0.0.36");
+    expect(message).toContain("reports version 1.0.0.27, older than the 1.0.0.29");
   });
 
   test("PR-309: refuses 1.0.0.28, the build whose renew still locks the lease row during a run", async () => {
     const message = await messageFrom(info({ semver: "1.0.0.28" }));
-    expect(message).toContain("reports version 1.0.0.28, older than the 1.0.0.36");
+    expect(message).toContain("reports version 1.0.0.28, older than the 1.0.0.29");
   });
 
-  test("R687: refuses 1.0.0.35 and 1.0.0.29, the builds with no InstalledApps; 1.0.0.36 passes", async () => {
-    // Literals, not MIN_CONTROL_VERSION: PR-590's 1.0.0.29 pass-test said raising the minimum past 1.0.0.29 must turn it red.
-    for (const v of ["1.0.0.29", "1.0.0.35"]) {
-      const message = await messageFrom(info({ semver: v }));
-      expect(message).toContain(`reports version ${v}, older than the 1.0.0.36`);
-    }
-    const info36 = await verifier(okFetch(info({ semver: "1.0.0.36" }))).verify();
-    expect(info36.serverGeneration).toBeTruthy();
+  test("PR-590: a 1.0.0.29 server (DOTests' bc4/bc5 pin) still passes; only the replay path needs 1.0.0.34", async () => {
+    // A literal, not MIN_CONTROL_VERSION: raising the minimum past 1.0.0.29 must turn this red (orchestrator ruling).
+    // R687 kept it so (the orchestrator, 2026-12-19): 1.0.0.36's InstalledApps is not the minimum.
+    const info29 = await verifier(okFetch(info({ semver: "1.0.0.29" }))).verify();
+    expect(info29.serverGeneration).toBeTruthy();
   });
 
   test("R969: refuses a payload with no databaseId, and an empty one, rather than recording none", async () => {

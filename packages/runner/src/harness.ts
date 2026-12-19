@@ -99,8 +99,13 @@ const MIN_PROTOCOL_VERSION = 2;
  * fallback for an older control app (no back-compat before release).
  * 1.0.0.22 (R583) changes no behaviour: it is the runtime-17.0 build, raised so a container still on
  * the runtime-16 build is refused before any gate measures against it.
+ *
+ * 1.0.0.36 (R687) adds `InstalledApps` and is deliberately NOT the minimum (the orchestrator's ruling,
+ * 2026-12-19): `bc-demo` and lethal-bugs' DOTests series run 1.0.0.29 on purpose. On an older control the
+ * read fails by name (`fetchInstalledApps`), so the run executes and scores as before but records no test
+ * digests, and `lethal verify` refuses `dependency-unreadable`; never an empty list.
  */
-export const MIN_CONTROL_VERSION = "1.0.0.36";
+export const MIN_CONTROL_VERSION = "1.0.0.29";
 
 /**
  * R20: the harness could not be AUTHENTICATED — HTTP 401/403 — as distinct from "the control app is
@@ -614,7 +619,25 @@ export class HarnessVerifier {
   async fetchInstalledApps(): Promise<
     readonly { readonly id: string; readonly version: string }[]
   > {
-    const parsed = await this.postAction("InstalledApps", {}, this.cfg.timeoutMs ?? 30_000);
+    let parsed: Record<string, unknown>;
+    try {
+      parsed = await this.postAction("InstalledApps", {}, this.cfg.timeoutMs ?? 30_000);
+    } catch (err) {
+      // A control app older than 1.0.0.36 has no such action (BC answers 404): say which build it is.
+      if (err instanceof HarnessVerificationError && err.status === 404) {
+        let version = "of an unknown version";
+        try {
+          version = await this.fetchControlVersion();
+        } catch {
+          // The version is only for the message; the read has failed either way.
+        }
+        throw new HarnessVerificationError(
+          `LethAL Control ${version} has no InstalledApps action (it came in 1.0.0.36, R687), so this server's installed apps cannot be read: publish LethAL Control 1.0.0.36 or newer (bun scripts/bc-linux-setup.ts) to record test digests and to verify`,
+          404,
+        );
+      }
+      throw err;
+    }
     const rows = parsed.installedApps;
     const bad = () =>
       new HarnessVerificationError(

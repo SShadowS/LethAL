@@ -16,7 +16,7 @@ import {
   readInstalledApps,
 } from "../src/digest-inputs";
 import { testsInAlSource } from "../src/discovery";
-import { CONTROL_APP_ID, HarnessVerifier } from "../src/harness";
+import { CONTROL_APP_ID, HarnessVerificationError, HarnessVerifier } from "../src/harness";
 import { explainNewTests, testDigestsOfModel } from "../src/test-digest";
 import { buildTestAppModel } from "../src/testpage-scan";
 import { verifyInstalledApps } from "../src/verify";
@@ -241,10 +241,40 @@ describe("R687 HarnessVerifier.fetchInstalledApps", () => {
     expect(await new HarnessVerifier(CFG, f.fetchFn).fetchInstalledApps()).toEqual([]);
   });
 
-  test("a 404 is a plain failure", async () => {
+  // The orchestrator's ruling (2026-12-19): 1.0.0.36 is not the minimum. An older control app has no
+  // InstalledApps (BC answers 404); the read fails BY NAME, with the control's version, never an empty list.
+  test("an older control app (404 on InstalledApps) fails by name, with its version", async () => {
+    const harnessInfo = {
+      appId: CONTROL_APP_ID,
+      semver: "1.0.0.29",
+      protocolVersion: 2,
+      serverGeneration: "g".repeat(32),
+      databaseId: "d".repeat(32),
+      workDate: "2026-11-19",
+      tenantCountReachable: false,
+      isolationModes: ["Codeunit"],
+      testTypes: ["codeunit"],
+    };
+    const fetchFn = (async (url: unknown) =>
+      String(url).includes("_InstalledApps")
+        ? new Response("No HTTP resource was found", { status: 404 })
+        : new Response(JSON.stringify(answer(harnessInfo)), { status: 200 })) as typeof fetch;
+    const err = await new HarnessVerifier(CFG, fetchFn).fetchInstalledApps().then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+    expect(err).toBeInstanceOf(HarnessVerificationError);
+    expect((err as HarnessVerificationError).status).toBe(404);
+    expect(String((err as Error).message)).toContain(
+      "LethAL Control 1.0.0.29 has no InstalledApps action",
+    );
+    expect(String((err as Error).message)).toContain("1.0.0.36");
+  });
+
+  test("a 404 whose control version cannot be read still fails by name", async () => {
     const f = fakeFetch(404, "no such action");
     await expect(new HarnessVerifier(CFG, f.fetchFn).fetchInstalledApps()).rejects.toThrow(
-      "HTTP 404",
+      "LethAL Control of an unknown version has no InstalledApps action",
     );
   });
 });
@@ -324,6 +354,29 @@ describe("R687 verifyInstalledApps and runVerify's wiring", () => {
           d.projectDir,
         ),
       ).rejects.toBeInstanceOf(DependencyUnreadableError);
+    } finally {
+      rmSync(d.root, { recursive: true, force: true });
+    }
+  });
+
+  test("an older control app (no InstalledApps): verify refuses dependency-unreadable, naming the version", async () => {
+    const d = dirsWith();
+    try {
+      const err = await verifyInstalledApps(
+        backendListing(async () => {
+          throw new HarnessVerificationError(
+            "LethAL Control 1.0.0.29 has no InstalledApps action (it came in 1.0.0.36, R687)",
+            404,
+          );
+        }),
+        d.testDir,
+        d.projectDir,
+      ).then(
+        () => undefined,
+        (e: unknown) => e,
+      );
+      expect(err).toBeInstanceOf(DependencyUnreadableError);
+      expect(String((err as Error).message)).toContain("LethAL Control 1.0.0.29");
     } finally {
       rmSync(d.root, { recursive: true, force: true });
     }
