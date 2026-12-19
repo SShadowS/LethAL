@@ -187,3 +187,7 @@ From 1.0.0.34 (PR-590) `RunMutantManyWithCoverage` returns per-method coverage, 
 and the replay path needs it (`REPLAY_MIN_CONTROL_VERSION`). 1.0.0.35 (R1477, PR-926) is 1.0.0.34's code with only
 comments changed: a `.app` ships its AL sources and `DocComments.xml`, so no measured figure may stand beside a partner
 name there. The wire surface and every minimum are unchanged.
+
+1.0.0.36 (R687) adds `InstalledApps`: every row of `NAV App Installed App` as `{id, version}`, read in AL (not the
+automation `extensions` list, so R433 does not apply). Every BC run and `lethal verify` need it, so
+`MIN_CONTROL_VERSION` is 1.0.0.36.

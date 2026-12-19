@@ -11,6 +11,18 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 
 ## [Unreleased]
 
+### Changed
+
+- **`lethal verify` now sees apps installed outside the test app's dependencies** (R687). On BC, every test's digest
+  carries the server's installed-app list (each app's id and version), leaving out only the apps the run itself
+  publishes and LethAL Control. A change to any other installed app makes every test new. If the list changes during a
+  run, that run records no digests and warns `installed-apps-changed-during-run`, naming the apps. An app republished
+  at the same version with other content is still not seen.
+- **The digest scheme is v4** (R687): `lethal verify` refuses a source run recorded before this version once; run the
+  source session again.
+- **LethAL Control 1.0.0.36 is required** on BC (its new `InstalledApps` action). `bun scripts/bc-linux-setup.ts`
+  publishes it.
+
 ## [0.1.0-alpha.4] — 2026-12-18
 
 **How to read this release.** It gathers four months of work since 0.1.0-alpha.3. Within each heading,
