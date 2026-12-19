@@ -1047,6 +1047,57 @@ describe("runSession", () => {
         r.store.close();
       });
 
+      // lethal-bugs' read, SHOULD 1: a resumed run keeps its first session's digests, so a list
+      // that moved between the sessions (stable within the resumed one) must still clear them.
+      test("a resumed run whose list moved since its first session: no digests, the warning says why", async () => {
+        for (const [later, cleared] of [
+          ["2.0.0.0", true],
+          ["1.0.0.0", false],
+        ] as const) {
+          const first = await installedRun(() => listOf({ x: "1.0.0.0" }));
+          const recorded = first.store.testDigests(first.runId);
+          expect(recorded).not.toBeNull();
+          first.store.db.run("UPDATE runs SET finished_at = NULL WHERE id = ?", [first.runId]);
+          const events: RunEvent[] = [];
+          const backend = Object.assign(
+            new StubBackend(CAPS_NST, (m) => (m === null ? "pass" : "fail"), ["IsOverBudget"]),
+            {
+              fetchPublishedAppPackage: async () => OLD_PKG,
+              microsoftMode: () => provenMode(),
+              dependentCount: ignoreTargetAsk(TARGET_APP_ID, async () => 1),
+              installedApps: async () => listOf({ x: later }),
+            },
+          );
+          const resumed = await runSession({
+            backend,
+            store: first.store,
+            ...first.dirs,
+            selectorIds,
+            resume: first.runId,
+            emit: [createEmitter([(e) => events.push(e)])],
+          });
+          expect(resumed.resumedFrom?.runId).toBe(first.runId);
+          const warned = events.flatMap((e) =>
+            e.type === "warning" && e.code === "installed-apps-changed-during-run"
+              ? [e.message]
+              : [],
+          );
+          const newRunId = (
+            first.store.db.query("SELECT MAX(id) AS id FROM runs").get() as { id: number }
+          ).id;
+          expect(newRunId).not.toBe(first.runId); // a resume is a new run that carries verdicts
+          if (cleared) {
+            expect(first.store.testDigests(newRunId)).toBeNull();
+            expect(warned).toHaveLength(1);
+            expect(warned[0]).toContain(`the resumed run ${first.runId}`);
+          } else {
+            expect(first.store.testDigests(newRunId)).toEqual(recorded);
+            expect(warned).toEqual([]);
+          }
+          first.store.close();
+        }
+      });
+
       test("an unreadable list is no digests with the reason, never an empty list", async () => {
         const r = await r372Run(
           OLD_PKG,

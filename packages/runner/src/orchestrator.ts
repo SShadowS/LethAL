@@ -579,7 +579,12 @@ import type {
   TestAppIdentity,
 } from "./store";
 import { TestAppError } from "./test-app-publish";
-import { TestDigestError, type TestDigestParts, testDigestsOfModel } from "./test-digest";
+import {
+  TestDigestError,
+  type TestDigestParts,
+  parseDigestParts,
+  testDigestsOfModel,
+} from "./test-digest";
 import {
   PublishAppUnreadableError,
   ServerGenerationChangedError,
@@ -13586,12 +13591,24 @@ async function runSessionBody(
   // through the no-digests path. The pending closed-world digests are not confirmed either.
   let installedMoved = false;
   if (digestedInstalled !== undefined) {
-    const why = await installedChangedAfterRun(
-      cfg,
-      sourceSnapshot,
-      digestedInstalled,
-      installedEnvApps,
-    );
+    // A resume carries verdicts measured by the PRIOR run, which recorded its digests over its own
+    // list. This session's two reads are not enough: the prior run's recorded list must be this
+    // session's too, or carried verdicts would stand under digests of another list.
+    const prior =
+      resolvedResume === undefined
+        ? undefined
+        : parseDigestParts(cfg.store.testDigestParts(resolvedResume.runId));
+    const why =
+      prior === null
+        ? `the resumed run ${resolvedResume?.runId} recorded no test digests, so the list its carried verdicts were measured under is unknown`
+        : prior !== undefined && prior.installed !== digestedInstalled.digest.slice(0, 16)
+          ? `the installed apps outside this run's own differ from those the resumed run ${resolvedResume?.runId} recorded its digests over`
+          : await installedChangedAfterRun(
+              cfg,
+              sourceSnapshot,
+              digestedInstalled,
+              installedEnvApps,
+            );
     if (why !== undefined) {
       installedMoved = true;
       if (cfg.store.testDigests(runId) !== null) cfg.store.clearRunTestDigests(runId);
