@@ -147,7 +147,9 @@ codeunit 91502 "R703 Probe API"
             RunLine.FindFirst();
             WorkDate(LogInMgt.GetDefaultWorkDate());
             Mgt.RunTests(RunLine, ALTestSuite);
-            if PauseAfterRun then
+            // The pause is the window after the TARGET (the last method), not after every method: pausing after the
+            // instant passes held the call before index k (A-k3, run 3, 11:16Z: "never showed a running row").
+            if PauseAfterRun and (I = Methods.Count()) then
                 Util.WaitForFlag('resume', 60000);
             ProgressBetween(I);
             Results.Add(LineResult(SuiteName, FnLineNos.Get(I)));
