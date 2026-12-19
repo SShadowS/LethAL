@@ -3291,6 +3291,8 @@ const LEASE_BACKOFF_CAP_MS = 8_000;
  *  treated as stranded — design §5: poll/wait, and only quarantine if it never clears. */
 const OP_POLL_ATTEMPTS = 8;
 const OP_POLL_DELAY_MS = 1_000;
+/** R1478: how many more times `classifyRetryRefusal` reads the marker after BC answers HTTP 500. */
+export const MARKER_READ_500_RETRIES = 2;
 /** `QuarantineRecord.opKind` for the durable, tier-keyed record design §6/§8 calls
  *  `container-needs-recycle`. Cleared only by the §8 recovery sequence (restart + ForceResetLease
  *  + probe + `lethal clear-quarantine`), never by a session. */
@@ -5295,25 +5297,34 @@ export class LeaseSession {
    *
    * `budgetMs` is the mutant's own budget: a late original is running a real test, and the 8 s
    * rule-2 poll would call almost every one of them stuck (review finding F7).
+   *
+   * R1478: BC's named-user license check can answer HTTP 500 when the read's new session opens its
+   * company, before any AL runs. The read changes nothing, so a 500 is read again, at most
+   * `MARKER_READ_500_RETRIES` more times, at once. Any other failure, or a 500 every time, is
+   * still a genuine loss (fail closed).
    */
   async classifyRetryRefusal(
     original: { readonly attemptId: string; readonly opSeq: number },
     budgetMs: number,
   ): Promise<RetryRefusal> {
-    let status: Awaited<ReturnType<LeaseApi["getOperationStatus"]>>;
-    try {
-      status = await this.d.client.getOperationStatus(
-        this.d.lease,
-        original.attemptId,
-        original.opSeq,
-      );
-    } catch (err) {
-      this.d.emit({
-        type: "warning",
-        code: "lease-reconcile-failed",
-        message: `[lethal] could not read the marker after a refused retry of op ${original.opSeq} (attemptId ${original.attemptId}): ${messageOf(err)} — classifying the refusal as a genuine lease loss`,
-      });
-      return "genuine";
+    let status: Awaited<ReturnType<LeaseApi["getOperationStatus"]>> | undefined;
+    for (let retry = 0; status === undefined; retry++) {
+      try {
+        status = await this.d.client.getOperationStatus(
+          this.d.lease,
+          original.attemptId,
+          original.opSeq,
+        );
+      } catch (err) {
+        const bc500 = err instanceof LeaseUnavailableError && err.rejectedStatus === 500;
+        if (bc500 && retry < MARKER_READ_500_RETRIES) continue;
+        this.d.emit({
+          type: "warning",
+          code: "lease-reconcile-failed",
+          message: `[lethal] could not read the marker after a refused retry of op ${original.opSeq} (attemptId ${original.attemptId}${retry > 0 ? `, read ${retry + 1} times` : ""}): ${messageOf(err)} — classifying the refusal as a genuine lease loss`,
+        });
+        return "genuine";
+      }
     }
     if (status.completed || original.opSeq <= status.lastCompletedOpSeq) {
       return "original-completed";

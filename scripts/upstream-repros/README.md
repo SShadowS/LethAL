@@ -114,6 +114,17 @@ Two wrong answers (not refusals), so the daily update flags their fixes; 240 tes
 `0`. Three tests differ on current; the control matches. The daily scan's "#7995: no regression entry" becomes "entry still
 differs from BC in 3 test(s)".
 
+## Coverage (R1422, the folds into #9656)
+
+Three entries, 249 tests in all, so the daily scan no longer says "no repro stored, check it by hand" for #9633 and #9635,
+which upstream folded into the closed #9656. BC's figures are measured on BC 28.4 (in #9633 and #9635).
+- `u9633-code-from-variant-integer` (#9633): an Integer in a Variant into a Code filter, 3 tests. All three match BC on
+  edge-c45721d7d: a guard.
+- `u9635-guid-text-filter` (#9635): `SetFilter(Guid, '%1', <Text literal>)`. It matches BC: a guard.
+- `u10834-guid-filter-and` (#10834, the rest of #9635): `'<>%1&<>%2'` with two Text literals. al-runner does not run it yet.
+- The two Guid shapes are separate apps: a refused test marks the later tests of its app ("ran after refused test"), and that
+  would hide the guard.
+
 ## Coverage (R-997)
 
 In the set (13 repros, 44 tests, about 50 s for both builds): #7811, #7812, #7818, #7819, #7853, #7854, #7922, #8006, #8027,

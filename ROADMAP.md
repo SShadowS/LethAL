@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**45 of 1440 records have work left (`tracked: PR-NNN` names the coord task).**
+**47 of 1442 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -472,6 +472,8 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1452** · The record of which files the reach prune pays for does not name the test order, so after a change of the order a run can use the other order's record for up to 7 days; cost only, no verdict · [R1452.md](docs/roadmap/R1452.md) · closed 2026-12-16 — a limit of cost only, no verdict depends on it; reopen when the prune's measuring runs…
 - **R1460** · al-runner v3: 166 of the 203 tests that do not pass in one large project's baseline pass when they run alone, and 154 of these also pass on BC one at a time; 163 of them are refused for one number sequence, the cause that R1282 found before · [R1460.md](docs/roadmap/R1460.md) · tracked: PR-910
 - **R1462** · al-runner v3, isolation `auto`: in a test codeunit that `auto` moved to `method`, a mutant that only state from an earlier test would reveal reads as a plain `survived`; nothing on the survivor says that its tests ran apart · [R1462.md](docs/roadmap/R1462.md) · done (2ba671dac)
+- **R1478** · Any LethAL Control call can get HTTP 500 from BC's own license check when its fresh session opens the company, before any AL runs · [R1478.md](docs/roadmap/R1478.md) · tracked: PR-789
+- **R1479** · A stopped BC test execution's line can receive a fresh committed result about 20 s after BC answered the stop; one shared suite name (LC1) per call may let the previous op's dying session write into the current call's line · [R1479.md](docs/roadmap/R1479.md) · tracked: PR-928
 
 ## Product gaps a real project hits
 
@@ -1485,7 +1487,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1471** · al-runner v3: a live request does not say why it was sent; every live request should name its purpose, from a closed set, on the existing per-request progress event · [R1471.md](docs/roadmap/R1471.md) · done (3ca90bd41)
 - **R1472** · Login replay's form G drew a new nonce for every encoding of a request, so a confirm, kill pair or reproduction with the echoes dropped (PR-680) always failed its re-encode check: draw each entry's nonce once per request · [R1472.md](docs/roadmap/R1472.md) · done (7b97c5471)
 - **R1473** · al-runner v3: kills in one batch with the same killing test could share one unmutated confirm (NONE); not sound while a serve entry may carry state from the one before it · [R1473.md](docs/roadmap/R1473.md) · closed 2026-12-18 — not sound without a no-carried-state contract from al-runner (#10573); reopen when that…
-- **R1475** · The next speed target for a large project's full run: where the remaining time goes, and what limits the mutant phase (not shown by instruction counts, which include waiting spin) · [R1475.md](docs/roadmap/R1475.md) · closed 2026-12-18 — sized; C2 and C3 closed by their own lines; C4 waits on alrunner PERF-39…
+- **R1475** · The next speed target for a large project's full run: where the remaining time goes, and what limits the mutant phase (a per-request instruction excess was perf's scaling on mixed cores; corrected 2026-12-19) · [R1475.md](docs/roadmap/R1475.md) · closed 2026-12-18 — sized; C2 and C3 closed by their own lines; C4 closed 2026-12-19: no extra instructions…
 - **R1476** · Counts, scores, shares and partner object ids stood beside partner project names in the public repo's records, plans, docs, data files and comments · [R1476.md](docs/roadmap/R1476.md) · done (1c25b4517)
 - **R1477** · R1476's leftovers that need a rebuild or a re-pin: figures beside partner names in fixture and control-app comments, and in one gated al-runner pin reading · [R1477.md](docs/roadmap/R1477.md) · done (de27ce850)
 

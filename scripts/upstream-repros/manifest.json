@@ -1026,6 +1026,39 @@
         "Codeunit51850.SetControlInPremiumOnlyArea": { "status": "fail" },
         "Codeunit51851.SetControlInAreaAll": { "status": "pass" }
       }
+    },
+    {
+      "id": "u9633-code-from-variant-integer",
+      "issue": "https://github.com/aldevtools/BusinessCentral.AL.Runner/issues/9633",
+      "bcEvidence": "measured on BC 28.4 W1 (28.4.53241.56590) with this repro, renumbered here (PR-519; the figures are in #9633): each test ends in its Error, so the figures travel out. #9633 went into #9656 (closed 2026-12-07); edge-c45721d7d gives all three of BC's figures (PR-874, 2026-12-14), so this entry is a guard. R1422",
+      "rerun": [
+        "Microsoft's E-Document Core tests that set a Code filter from a FieldRef.Value (33 on 3b055a520); no record of ours waits on it"
+      ],
+      "tests": {
+        "Codeunit96332.SetRangeCodeFromFieldRefIntegerValue": { "status": "fail", "message": "MEASURED count=2 filter=[1]" },
+        "Codeunit96332.SetRangeCodeFromVariantInteger": { "status": "fail", "message": "MEASURED count=1 filter=[10]" },
+        "Codeunit96332.SetFilterCodeFromVariantInteger": { "status": "fail", "message": "MEASURED count=2 filter=[1]" }
+      }
+    },
+    {
+      "id": "u9635-guid-text-filter",
+      "issue": "https://github.com/aldevtools/BusinessCentral.AL.Runner/issues/9635",
+      "bcEvidence": "measured on BC 28.4 W1 (28.4.53241.56590) with #9635's repro, renumbered here (PR-519): SetFilter(Guid, '%1', <Text literal>) gives count=1 id=1. #9635 went into #9656 (closed 2026-12-07); edge-c45721d7d gives BC's figure (PR-874), so this entry is a guard. Its other shape, '<>%1&<>%2', is u10834-guid-filter-and, in its own app so a refusal there cannot mark this test. R1422",
+      "rerun": [],
+      "tests": {
+        "Codeunit96351.SetFilterGuidEqualTextLiteral": { "status": "fail", "message": "MEASURED count=1 id=1" }
+      }
+    },
+    {
+      "id": "u10834-guid-filter-and",
+      "issue": "https://github.com/aldevtools/BusinessCentral.AL.Runner/issues/10834",
+      "bcEvidence": "measured on BC 28.4 W1 (28.4.53241.56590) with #9635's repro, renumbered here (PR-519): SetFilter(Guid, '<>%1&<>%2', <Text literal>, <Text literal>) gives count=1 id=3. edge-c45721d7d does not run it (setrange-other-type-convert; PR-874, 2026-12-14). R1422",
+      "rerun": [
+        "The refusal ledger's row for #10834 (4 Microsoft Intrastat Core tests, R1342)"
+      ],
+      "tests": {
+        "Codeunit108341.SetFilterGuidNotEqualTwoTextLiterals": { "status": "fail", "message": "MEASURED count=1 id=3" }
+      }
     }
   ]
 }
