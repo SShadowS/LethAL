@@ -1365,16 +1365,21 @@ describe("runSession", () => {
             resume: first.runId,
             emit: [createEmitter([(e) => events.push(e)])],
           });
-          const warned = events.flatMap((e) =>
-            e.type === "warning" && e.code === "installed-apps-changed-during-run"
-              ? [e.message]
-              : [],
-          );
+          // The orchestrator's ruling (after the lend gate): an UNKNOWN prior list is not a change. It warns
+          // test-digests-unavailable, never installed-apps-changed-during-run, and still records no digests.
+          const of = (code: string) =>
+            events.flatMap((e) => (e.type === "warning" && e.code === code ? [e.message] : []));
+          expect(of("installed-apps-changed-during-run")).toEqual([]);
+          const warned = of("test-digests-unavailable");
           expect(warned).toHaveLength(1);
           expect(warned[0]).toContain(expected);
           if (damage === "no-digests")
             expect(warned[0]).not.toContain("predates the installed-app line");
           else expect(warned[0]).not.toContain("recorded no test digests");
+          const newRunId = (
+            first.store.db.query("SELECT MAX(id) AS id FROM runs").get() as { id: number }
+          ).id;
+          expect(first.store.testDigests(newRunId)).toBeNull();
           first.store.close();
         }
       });

@@ -13645,26 +13645,39 @@ async function runSessionBody(
       resolvedResume === undefined
         ? undefined
         : parseDigestParts(cfg.store.testDigestParts(resolvedResume.runId));
-    const why =
+    // The orchestrator's ruling (2026-12-19, after the lend gate): a prior whose list is UNKNOWN (it
+    // recorded no digests, or recorded them before R687) is not a change. The safety rule stays (carried
+    // verdicts never stand under fresh digests), but it warns `test-digests-unavailable`, which says
+    // what happens; `installed-apps-changed-during-run` is kept for a real difference.
+    const unknown =
       prior === null
-        ? `the resumed run ${resolvedResume?.runId} recorded no test digests, so the list its carried verdicts were measured under is unknown`
+        ? `the resumed run ${resolvedResume?.runId} recorded no test digests, so the list of installed apps its carried verdicts were measured under is unknown (R687)`
         : prior !== undefined && prior.installed === undefined
           ? `the resumed run ${resolvedResume?.runId} predates the installed-app line (R687): its digests were recorded without a list of the installed apps outside its own, so the list its carried verdicts were measured under is unknown`
-          : prior !== undefined && prior.installed !== digestedInstalled.digest.slice(0, 16)
-            ? `the installed apps outside this run's own differ from those the resumed run ${resolvedResume?.runId} recorded its digests over`
-            : await installedChangedAfterRun(
-                cfg,
-                sourceSnapshot,
-                digestedInstalled,
-                installedEnvApps,
-              );
-    if (why !== undefined) {
+          : undefined;
+    const changed =
+      unknown !== undefined
+        ? undefined
+        : prior !== undefined &&
+            prior !== null &&
+            prior.installed !== digestedInstalled.digest.slice(0, 16)
+          ? `the installed apps outside this run's own differ from those the resumed run ${resolvedResume?.runId} recorded its digests over`
+          : await installedChangedAfterRun(
+              cfg,
+              sourceSnapshot,
+              digestedInstalled,
+              installedEnvApps,
+            );
+    if (unknown !== undefined || changed !== undefined) {
       installedMoved = true;
       if (cfg.store.testDigests(runId) !== null) cfg.store.clearRunTestDigests(runId);
+    }
+    if (unknown !== undefined) warnNoTestDigests(emit, unknown);
+    if (changed !== undefined) {
       emit({
         type: "warning",
         code: "installed-apps-changed-during-run",
-        message: `[lethal] this run records no test digests, so lethal verify will refuse it as source-predates-verify: ${why} (R687)`,
+        message: `[lethal] this run records no test digests, so lethal verify will refuse it as source-predates-verify: ${changed} (R687)`,
       });
     }
   }
