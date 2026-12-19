@@ -23,6 +23,15 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 - **LethAL Control 1.0.0.36 is required** on BC (its new `InstalledApps` action). `bun scripts/bc-linux-setup.ts`
   publishes it.
 
+### Fixed
+
+- **A stopped test whose completion could not be read is no longer a kill** (R1478). After LethAL stops a test that
+  ran past its budget, it reads whether the test had already finished. BC can fail that read with HTTP 500 when the
+  read's new session opens its company (its named-user license check), before any AL runs. The read is now retried
+  twice on a 500. If it still fails, a mutant scores `error` with the cause `completion-unread`, never
+  `timeout-killed`; an unmutated run is unchanged. Before, a failed read scored `timeout`, so a passing test could be
+  reported as a kill. The explain schema is v39 (the new cause).
+
 ## [0.1.0-alpha.4] — 2026-12-18
 
 **How to read this release.** It gathers four months of work since 0.1.0-alpha.3. Within each heading,
