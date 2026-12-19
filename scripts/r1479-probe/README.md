@@ -92,3 +92,22 @@ op N+1 starts at once after the stop's answer.
 - **No Company insert or delete with Commit.** The probe writes only its own tables and the suite `LC1`, which the
   control app rebuilds on every call anyway. No gate may run on bc1 meanwhile (the lease ensures it).
 - No counting harness is used (no perf).
+
+## Results (bc1, BC 28.4, probe 1.0.0.3, control 1.0.0.36; 2026-12-19 17:12-20:12Z, no suspend)
+Verdict file: `/coord/handoff/PR-928/verdict-bugs.md`; rounds in `/coord/handoff/PR-928/out/count/`.
+
+| arm | k=3 | k=1 |
+|---|---|---|
+| P1 | 30 rounds: no late write from op N or op N+1, no other text | 10: none |
+| P2 | 10: none | 10: none |
+| P3 (production's read) | 30 (spin 4/8/15 s, 10 each): 0 foreign | 10: 0 foreign |
+| P4 | 10: 0 foreign | none |
+| P0 | 20: clean | 15: clean |
+
+- **Watch quality:** 145 rounds, 26,581 good reads, 0 failed, largest gap 533 ms.
+- **Every stopped line** (P1, P2) stayed `Skipped` through its 60 s watch.
+- **By the rules:**
+  - production is not shown exposed: P3 below 10 % at k=3, and every 10-round cell below 26 %;
+  - R703's event did not reproduce in 30 rounds (below 10 %), so no writer is named.
+- **Process slip:** the first run script stopped falsely after P0-k3-a. Its text check wanted a comma after the
+  summary's last field. The second script parses the summary and continued from P3, and no arm was skipped.
