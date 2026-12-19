@@ -104,6 +104,19 @@ Things the probe adds that the rule does not mention, so read them with the numb
   - any failed read or incomplete round in it STOPS Part B, with no second rerun;
   - every other arm keeps its first run, and no arm that fails on a measurement is rerun.
 
+### Run 4 and the CPU pinning window (noted 2026-12-19, before the timing arms ran)
+
+- **The window:** to protect another lane's timed run (alrunner's slot U), kraken pinned `bc1-bc-1` and `bc1-sql-1` to cores 8-19 (a
+  live docker update, no restart, both healthy) from about **11:58Z until slot U ends**; kraken sets them back to all cores then. The
+  probe's driver runs on cores 8-15, inside that range. Run 4's rounds in the window are the ones whose `ts` falls between 11:58Z and
+  the end time kraken reports (written here when known).
+- **Pass/fail arms** (A, A-lock, D, C, B, S1-S3): the decision does not depend on cores. One caveat: fewer cores can slow BC's reads, and
+  the watch's 1,000 ms gap rule can then reject a round. That rejection is infrastructure; it is reported with its gap figures, and the
+  orchestrator rules (the frozen rules stand).
+- **Timing arms** (`latency`, `spread`): they DO depend on BC's cores and on the driver sharing them. If they run inside the window, their
+  figures are reported as "pinned (cores 8-19)" and are NOT R703's readings. Both arms are taken again after slot U ends, on all cores,
+  and those unpinned figures are R703's.
+
 ## Build
 
 ```bash
