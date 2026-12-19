@@ -46,6 +46,9 @@ op N+1 starts at once after the stop's answer.
 ## Pre-commitment (frozen before any counted round; lethal-code reads it first)
 - **Smoke:** every arm once by hand at k=1 and k=3 (P4 at k=3 only; P3 at --spin 4000), 9 runs, not counted.
   Changes after the smoke are allowed only before the first counted round, and they are listed here.
+  - 1.0.0.3 (smoke P0 k=1, 16:58Z): the tables get `InherentPermissions = RIMD`. A test runs under the runner's
+    restricted permissions, so the flag read failed with a permission error, which P0 counted as foreign (rule 1
+    worked). This changes no arm and no rule.
 - **Counted rounds:**
 
   | arm | k=3 | k=1 |

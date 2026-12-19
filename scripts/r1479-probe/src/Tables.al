@@ -5,6 +5,8 @@ namespace R1479.Probe;
 table 91580 "R1479 Progress"
 {
     DataClassification = SystemMetadata;
+    // A test runs under the runner's restricted permissions; without this the read refuses (smoke P0, 1.0.0.2).
+    InherentPermissions = RIMD;
 
     fields
     {
@@ -30,6 +32,7 @@ table 91580 "R1479 Progress"
 table 91581 "R1479 Flag"
 {
     DataClassification = SystemMetadata;
+    InherentPermissions = RIMD;
 
     fields
     {
