@@ -253,6 +253,7 @@ describe("PR-565: confirmWarmLive marks exactly the endings that did not decide 
     expect(returns).toEqual([
       'undecided "stranded"',
       'undecided "warm-timeout-unconfirmed"', // a call-level stop after completion: k's duration not established
+      'undecided "warm-timeout-unconfirmed"', // R1478: the after-stop read failed (completion-unread): the same
       "undecided nonVerdict.cause", // lease, lost result, stopped op, deadline, transport
       'undecided "warm-prefix-unstable"', // an earlier method timed out
       'undecided "warm-timeout-unconfirmed"', // the killer itself timed out (load-dependent)

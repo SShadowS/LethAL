@@ -189,6 +189,6 @@ comments changed: a `.app` ships its AL sources and `DocComments.xml`, so no mea
 name there. The wire surface and every minimum are unchanged.
 
 1.0.0.36 (R687) adds `InstalledApps`: every row of `NAV App Installed App` as `{id, version}`, read in AL (not the
-automation `extensions` list, so R433 does not apply). It is NOT the minimum: `MIN_CONTROL_VERSION` stays 1.0.0.29, for
-`bc-demo` and the `pr309` pin. On an older control the read fails by name with its version, so the run executes and scores
+automation `extensions` list, so R433 does not apply). It does NOT raise `MIN_CONTROL_VERSION` (unchanged, for `bc-demo`
+and the `pr309` pin). On an older control the read fails by name with its version, so the run executes and scores
 but records no test digests, and `lethal verify` refuses `dependency-unreadable`.
