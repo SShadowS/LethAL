@@ -3166,6 +3166,9 @@ describe("lethal run then lethal verify on one store (R358)", () => {
       },
       // R-385: verify reads Microsoft dependencies, System and the control app by bytes.
       microsoftMode: () => fakeMicrosoftMode(),
+      // R687: the source run is al-runner-v3, which reads no installed list (no `I` line), so this
+      // fake has none either; otherwise the prototype's real read would run.
+      installedApps: undefined,
       close: async () => {},
     }) as BcDevMcpBackend;
   }
