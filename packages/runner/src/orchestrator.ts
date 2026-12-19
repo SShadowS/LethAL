@@ -13655,19 +13655,15 @@ async function runSessionBody(
         : prior !== undefined && prior.installed === undefined
           ? `the resumed run ${resolvedResume?.runId} predates the installed-app line (R687): its digests were recorded without a list of the installed apps outside its own, so the list its carried verdicts were measured under is unknown`
           : undefined;
+    // R1480: an unknown prior list does not skip this session's own after-run read, so a real change DURING
+    // the run is still reported (both codes then). The prior's recorded part is compared only when it exists.
     const changed =
-      unknown !== undefined
-        ? undefined
-        : prior !== undefined &&
-            prior !== null &&
-            prior.installed !== digestedInstalled.digest.slice(0, 16)
-          ? `the installed apps outside this run's own differ from those the resumed run ${resolvedResume?.runId} recorded its digests over`
-          : await installedChangedAfterRun(
-              cfg,
-              sourceSnapshot,
-              digestedInstalled,
-              installedEnvApps,
-            );
+      prior !== undefined &&
+      prior !== null &&
+      prior.installed !== undefined &&
+      prior.installed !== digestedInstalled.digest.slice(0, 16)
+        ? `the installed apps outside this run's own differ from those the resumed run ${resolvedResume?.runId} recorded its digests over`
+        : await installedChangedAfterRun(cfg, sourceSnapshot, digestedInstalled, installedEnvApps);
     if (unknown !== undefined || changed !== undefined) {
       installedMoved = true;
       if (cfg.store.testDigests(runId) !== null) cfg.store.clearRunTestDigests(runId);

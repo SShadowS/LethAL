@@ -1384,6 +1384,64 @@ describe("runSession", () => {
         }
       });
 
+      // R1480: an unknown prior list does not skip this session's own after-run read. A real change DURING the
+      // resumed run is still reported: both codes, the change naming the ids. (No change: the test above, one code.)
+      test("R1480: an unknown prior list and a change during the resumed run: both codes, the ids named", async () => {
+        for (const damage of ["strip-installed", "no-digests"] as const) {
+          const first = await installedRun(() => listOf({ x: "1.0.0.0" }));
+          const parts = first.store.testDigestParts(first.runId) as Record<string, unknown>;
+          if (damage === "strip-installed") {
+            const { installed: _gone, ...rest } = parts;
+            first.store.db.run("UPDATE runs SET test_digest_parts = ? WHERE id = ?", [
+              JSON.stringify(rest),
+              first.runId,
+            ]);
+          } else {
+            first.store.db.run(
+              "UPDATE runs SET test_digests = NULL, test_digest_parts = NULL WHERE id = ?",
+              [first.runId],
+            );
+          }
+          first.store.db.run("UPDATE runs SET finished_at = NULL WHERE id = ?", [first.runId]);
+          const events: RunEvent[] = [];
+          let reads = 0;
+          const backend = Object.assign(
+            new StubBackend(CAPS_NST, (m) => (m === null ? "pass" : "fail"), ["IsOverBudget"]),
+            {
+              fetchPublishedAppPackage: async () => OLD_PKG,
+              microsoftMode: () => provenMode(),
+              dependentCount: ignoreTargetAsk(TARGET_APP_ID, async () => 1),
+              // With the digests, under the lease: 1.0.0.0. After execution: 2.0.0.0.
+              installedApps: async () => {
+                reads++;
+                return listOf({ x: reads <= 2 ? "1.0.0.0" : "2.0.0.0" });
+              },
+            },
+          );
+          await runSession({
+            backend,
+            store: first.store,
+            ...first.dirs,
+            selectorIds,
+            resume: first.runId,
+            emit: [createEmitter([(e) => events.push(e)])],
+          });
+          expect(reads).toBe(3);
+          const of = (code: string) =>
+            events.flatMap((e) => (e.type === "warning" && e.code === code ? [e.message] : []));
+          expect(of("test-digests-unavailable")).toHaveLength(1);
+          const changed = of("installed-apps-changed-during-run");
+          expect(changed).toHaveLength(1);
+          expect(changed[0]).toContain("changed while it ran");
+          expect(changed[0]).toContain(X_APP);
+          const newRunId = (
+            first.store.db.query("SELECT MAX(id) AS id FROM runs").get() as { id: number }
+          ).id;
+          expect(first.store.testDigests(newRunId)).toBeNull();
+          first.store.close();
+        }
+      });
+
       test("al-runner / a backend with no installedApps: no I line", async () => {
         const r = await r372Run(
           OLD_PKG,
