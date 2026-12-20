@@ -15050,6 +15050,58 @@ describe("PR-119: cross-check samples beside the daemon", () => {
       expect(t.rep().samplesPrefetchDiscarded).toBe(1);
     });
 
+    test("P7b (lethal-bugs): a loop one-shot waiting for a place when a stop comes never starts; the fill ends as the switch-off arm does at that stop", async () => {
+      const slow: RowsFn = (_m, cu) =>
+        cu === at(0)
+          ? [{ method: "T", status: "fail" as const, message: "Test exceeded 9s timeout." }]
+          : (SUITE_METHODS[cu] ?? []).map((method) => ({ method, status: "pass" as const }));
+      const arm = async (on: boolean) => {
+        const flag = { stop: false };
+        const held: { b?: unknown } = {};
+        const slotsOf = () =>
+          (held.b as { sampleSlots?: { waiters: unknown[] } } | undefined)?.sampleSlots;
+        const t = await setup({
+          serve: { rows: slow },
+          oneShotRows: slow,
+          ...(on ? { seams: { samplePrefetchPeakBytes: PEAK } } : {}),
+          stopHandle: { spent: () => false, signalled: () => flag.stop, stopForMemory: () => {} },
+          hooks: {
+            // both prefetches hold their places until the loop's too-slow re-run of index 0 waits for one; then the stop
+            hold: (id) =>
+              id === at(1) || id === at(5)
+                ? longUntil(() => {
+                    if ((slotsOf()?.waiters.length ?? 0) > 0) flag.stop = true;
+                    return flag.stop;
+                  })
+                : Promise.resolve(),
+          },
+        });
+        held.b = t.r.b;
+        const w = watch(t);
+        const duringFill: Spawn[] = [];
+        w.around = (a) => {
+          if (a.id === at(0) && a.signal === undefined) {
+            flag.stop = true; // the switch-off arm: the stop comes as the re-run starts (where the on arm waits)
+            if (slotsOf() !== undefined) duringFill.push(a);
+          }
+          return undefined;
+        };
+        t.r.b.baselinePhase(true);
+        await t.r.b.activate(null);
+        await t.r.b.run(SUITE[0] ?? ref("T"), OPTS).catch(() => {});
+        t.r.b.baselinePhase(false);
+        return { t, w, duringFill };
+      };
+      const off = await arm(false);
+      const on = await arm(true);
+      expect(on.t.rep().samplesPrefetched).toBe(2);
+      expect(on.duringFill).toHaveLength(0); // the waiting re-run never started its process
+      expect(off.w.calls.some((c) => c.id === at(0))).toBe(true);
+      expect(on.w.now).toBe(0);
+      expect(on.t.rep().skippedTooSlow).toEqual([`Codeunit${at(0)}`]);
+      expect(pinned(on.t)).toEqual(pinned(off.t));
+    });
+
     test("P9: two one-shots at once never share a cwd: each reads back its own coverage.cobertura.xml", async () => {
       const t = await setup({ seams: { samplePrefetchPeakBytes: PEAK } });
       const w = watch(t);

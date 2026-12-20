@@ -1592,11 +1592,21 @@ export class AlRunnerV3SamplePrefetchRefusedError extends Error {
 }
 
 type SampleSlots = { live: number; readonly waiters: (() => void)[] };
-/** PR-933: waits for a free one-shot place, then takes it. */
-async function takeSampleSlot(s: SampleSlots): Promise<void> {
-  while (s.live >= SAMPLE_PREFETCH_PROCESSES) await new Promise<void>((r) => s.waiters.push(r));
+/** PR-933: waits for a free one-shot place, then takes it; true when it had to wait. */
+async function takeSampleSlot(s: SampleSlots): Promise<boolean> {
+  let waited = false;
+  while (s.live >= SAMPLE_PREFETCH_PROCESSES) {
+    waited = true;
+    await new Promise<void>((r) => s.waiters.push(r));
+  }
   s.live += 1;
+  return waited;
 }
+/**
+ * PR-933 (lethal-bugs): a loop-started baseline one-shot that waited for a place while a stop came never starts its
+ * process. The cross-check reads it as a stop; the too-slow re-run stops the fill. Only the prefetch reaches it.
+ */
+const STOPPED_BEFORE_START = "stopped-while-waiting-for-a-place";
 /** PR-933: takes a free place, or says no at once (a prefetch never waits). */
 function tryTakeSampleSlot(s: SampleSlots): boolean {
   if (s.live >= SAMPLE_PREFETCH_PROCESSES) return false;
@@ -7305,7 +7315,18 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     if (ahead === undefined && !(await this.memoryGate(true))) return { noAnswer: "memory-gate" };
     // PR-933: with the prefetch on, at most SAMPLE_PREFETCH_PROCESSES baseline one-shots run at once.
     const slots = this.sampleSlots;
-    if (slots !== undefined && ahead === undefined) await takeSampleSlot(slots);
+    if (slots !== undefined && ahead === undefined && (await takeSampleSlot(slots))) {
+      // PR-933: a stop that came while this run waited for a place: its process never starts.
+      if (
+        this.stopHandle?.spent() === true ||
+        this.stopHandle?.signalled() === true ||
+        this.memoryStopped
+      ) {
+        giveSampleSlot(slots);
+        this.memoryRelease();
+        return { noAnswer: STOPPED_BEFORE_START };
+      }
+    }
     const covDir = join(this.cfg.instrumentedDir, "cov");
     let covPath = "";
     let made: Awaited<ReturnType<AlRunnerV3Backend["spawnCodeunit"]>>;
@@ -7412,7 +7433,12 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     },
   ): CrossCheckResult {
     if ("noAnswer" in shot) {
-      if (this.stopHandle?.spent() === true || this.memoryStopped) return { kind: "stop" };
+      if (
+        this.stopHandle?.spent() === true ||
+        this.memoryStopped ||
+        shot.noAnswer === STOPPED_BEFORE_START // PR-933
+      )
+        return { kind: "stop" };
       if (SKIPPABLE_NO_ANSWER.includes(shot.noAnswer)) {
         this.uncleanCalls.add(s.key); // R6: never served from the daemon, for the whole session
         this.noteSkip("error", s.name, true, shot.noAnswer);
@@ -7960,6 +7986,10 @@ export class AlRunnerV3Backend implements ExecutionBackend {
             coverage,
             "too-slow",
           );
+          if ("noAnswer" in shot && shot.noAnswer === STOPPED_BEFORE_START) {
+            stopped = true; // PR-933: a stop came while it waited for a place
+            break;
+          }
           if ("noAnswer" in shot) continue; // no clean one-shot: its own call runs it
           if (this.stopHandle?.signalled() === true) {
             stopped = true;
