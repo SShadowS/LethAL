@@ -113,7 +113,7 @@ const ZERO = {
   readRepro: 0,
   warmup: 0,
   baseline: 0,
-  retired: 0,
+  window: 0,
 };
 
 /** The session's one accounting event. */

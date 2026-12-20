@@ -3870,7 +3870,7 @@
               "readRepro",
               "warmup",
               "baseline",
-              "retired",
+              "window",
               "balanced"
             ],
             "properties": {
@@ -3930,7 +3930,7 @@
               "baseline": {
                 "type": "number"
               },
-              "retired": {
+              "window": {
                 "type": "number"
               },
               "balanced": {

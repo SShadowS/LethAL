@@ -45,7 +45,7 @@ export const V3_ROWS_BUCKETS: readonly V3RowsBucket[] = [
   "readRepro",
   "warmup",
   "baseline",
-  "retired",
+  "window",
 ];
 
 type Counts = Record<V3RowsBucket | "answered", number>;
@@ -63,7 +63,7 @@ const emptyCounts = (): Counts => ({
   readRepro: 0,
   warmup: 0,
   baseline: 0,
-  retired: 0,
+  window: 0,
 });
 
 /** Why a row left its container unread: it is swept into the bucket that says so. */
@@ -100,7 +100,7 @@ export class RowsLedger {
     kind: V3RowsKind,
     source: V3RowsSource,
     n: number,
-    bucket: "warmup" | "baseline" | "retired",
+    bucket: "warmup" | "baseline" | "window",
   ): void {
     const c = this.bucketOf(kind, source);
     c.answered += n;

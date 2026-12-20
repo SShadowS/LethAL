@@ -845,7 +845,7 @@ export type V3RowsBucket =
   | "readRepro"
   | "warmup"
   | "baseline"
-  | "retired";
+  | "window";
 
 /**
  * R1488: one request kind and source. `answered` is the sum of the requests' `rowsAnswered`; the other counts say where those
@@ -878,8 +878,8 @@ export type V3RowsLine = {
   readonly readRepro: number;
   readonly warmup: number;
   readonly baseline: number;
-  /** Rows of a retired request path (a mutant-phase coverage or echo window) that ran anyway. */
-  readonly retired: number;
+  /** Rows of a mutant-phase coverage or echo window (a plain request; it runs where the §6 Sleep rule is in force). */
+  readonly window: number;
   readonly balanced: boolean;
 };
 

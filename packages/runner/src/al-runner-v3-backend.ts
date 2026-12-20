@@ -4625,8 +4625,6 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   private rowsAccountingSink: ((a: V3RowsAccounting) => void) | undefined;
   /** R1488: the rows a request entered, by its held-record object, so a throw after the answer can settle them as lost. */
   private readonly heldRows = new WeakMap<object, readonly V3Row[]>();
-  /** R1488: a retired plain request path ran this session (said once). */
-  private retiredPathSaid = false;
   /** R1488: see `ExecutionBackend.setRowsAccountingSink`. */
   setRowsAccountingSink(sink?: (a: V3RowsAccounting) => void): void {
     this.rowsAccountingSink = sink;
@@ -4638,7 +4636,6 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   finishRowsAccounting(ended: boolean): void {
     const complete =
       ended && this.stopHandle?.spent() !== true && this.stopHandle?.signalled() !== true;
-    this.retiredPathSaid = false; // once per session
     const accounting = this.rowsLedger.finish(complete);
     if (accounting.lines.length === 0) return;
     if (!accounting.balanced)
@@ -15491,18 +15488,9 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       }
       rows.push(r);
     }
-    // R1488: a plain request outside the baseline is a coverage or echo window of the mutant phase, a retired path (it runs
-    // only where the §6 Sleep rule applies). Its rows are counted, never silent, and said once.
-    if (!this.inBaseline) {
-      this.rowsLedger.direct("live", "daemon", rows.length, "retired");
-      if (!this.retiredPathSaid) {
-        this.retiredPathSaid = true;
-        this.notify(
-          "al-runner-v3-retired-request-path",
-          "[lethal] al-runner-v3-retired-request-path: a retired request path ran (R1488): a mutant-phase coverage or echo window (a plain request)",
-        );
-      }
-    }
+    // R1488: a plain request outside the baseline is a coverage or echo window of the mutant phase. It runs where the §6
+    // Sleep rule is in force (the lane-trace session reaches it), so it is a live path: its rows count as `window`.
+    if (!this.inBaseline) this.rowsLedger.direct("live", "daemon", rows.length, "window");
     if (!serveDaemonReusable(serveLines(rows), "v3")) {
       daemon.dirty = true;
       daemon.dirtyWhy ??= unkeptRowReason(serveLines(rows));
