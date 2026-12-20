@@ -15221,6 +15221,61 @@ describe("PR-119: cross-check samples beside the daemon", () => {
       }
     });
 
+    test("R1485: the fill prints its pinned quantities as one JSON line, equal to the report, a drop included", async () => {
+      const differs: RowsFn = (_m, cu) =>
+        cu === at(1)
+          ? [{ method: "T", status: "fail" as const, message: "differs" }]
+          : (SUITE_METHODS[cu] ?? []).map((method) => ({ method, status: "pass" as const }));
+      const cases: [RigOpts, number][] = [
+        [{}, 1],
+        [{ oneShotRows: differs }, 1],
+        [{ seams: { samplePrefetchPeakBytes: PEAK } }, 2],
+      ];
+      for (const [o, k] of cases) {
+        const warn = spyOn(console, "warn");
+        try {
+          const t = await setup(o);
+          const w = watch(t);
+          await run(t);
+          const lines = warn.mock.calls
+            .map((c) => String(c[0]))
+            .filter((l) => l.startsWith("[lethal] al-runner-v3-baseline-sample-pins: "));
+          expect(lines).toHaveLength(1);
+          const got = JSON.parse(
+            (lines[0] ?? "").slice("[lethal] al-runner-v3-baseline-sample-pins: ".length),
+          );
+          const r = t.rep();
+          expect(got).toEqual({
+            compared: r.compared,
+            sampledCodeunits: r.sampledCodeunits,
+            sampledSkipped: r.sampledSkipped,
+            skippedTooSlow: r.skippedTooSlow,
+            replacements: r.replacements,
+            dropped: r.dropped ?? null,
+            droppedDetail: r.droppedDetail,
+            skippedError: r.skippedError,
+            skippedOther: r.skippedOther,
+            sampledPerTest: r.sampledPerTest,
+            oneShotsMaxConcurrent: r.oneShotsMaxConcurrent,
+            samplesOverlapped: r.samplesOverlapped,
+            samplesSequential: r.samplesSequential,
+            samplesPrefetched: r.samplesPrefetched,
+            samplesPrefetchDiscarded: r.samplesPrefetchDiscarded,
+            samplesPrefetchAwaitedForMemory: r.samplesPrefetchAwaitedForMemory,
+          });
+          // K: the counter is the processes the spawn path saw at once
+          expect(got.oneShotsMaxConcurrent).toBe(k);
+          expect(got.oneShotsMaxConcurrent).toBe(w.max);
+          if (o.oneShotRows !== undefined) {
+            expect(got.dropped).toContain(`codeunit ${at(1)}`);
+            expect(got.droppedDetail.length).toBeGreaterThan(0);
+          } else expect(got).toMatchObject({ dropped: null, compared: 2 });
+        } finally {
+          warn.mockRestore();
+        }
+      }
+    });
+
     test("LETHAL_V3_SEQUENTIAL_SAMPLES=1 keeps the prefetch off", async () => {
       const t = await setup({ seams: { concurrentSamples: false, samplePrefetchPeakBytes: PEAK } });
       const w = watch(t);
