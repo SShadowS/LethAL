@@ -8061,6 +8061,23 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         console.warn(
           `[lethal] al-runner-v3 baseline sample prefetch (PR-933): ${s.samplesPrefetched} started ahead, ${s.samplesPrefetchDiscarded} discarded, ${s.samplesPrefetchAwaitedForMemory} daemon request(s) waited for one (memory).`,
         );
+      // R1485: the fill's pinned quantities, one JSON line, so a live run can compare them arm by arm.
+      const pins = this.daemonBaselineReport();
+      console.warn(
+        `[lethal] al-runner-v3-baseline-sample-pins: ${JSON.stringify({
+          compared: pins.compared,
+          sampledCodeunits: pins.sampledCodeunits,
+          sampledSkipped: pins.sampledSkipped,
+          skippedTooSlow: pins.skippedTooSlow,
+          replacements: pins.replacements,
+          dropped: pins.dropped ?? null,
+          samplesOverlapped: pins.samplesOverlapped,
+          samplesSequential: pins.samplesSequential,
+          samplesPrefetched: pins.samplesPrefetched,
+          samplesPrefetchDiscarded: pins.samplesPrefetchDiscarded,
+          samplesPrefetchAwaitedForMemory: pins.samplesPrefetchAwaitedForMemory,
+        })}`,
+      );
       if (sampleError !== undefined) {
         // The sample's error comes first in sequential order, so it wins; the loop's is named.
         if (loopError !== undefined)
