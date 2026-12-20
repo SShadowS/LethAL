@@ -2,7 +2,13 @@
 // fake daemon (the lane rig) answers, one mutant a case; each case reads the whole accounting: EVERY bucket of the line
 // it is about, and `balanced`. Counters and events only, never time.
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
-import type { V3RequestTimed, V3RowsAccounting, V3RowsLine } from "../src/backend";
+import type {
+  ExecutionBackend,
+  V3RequestTimed,
+  V3RowsAccounting,
+  V3RowsLine,
+} from "../src/backend";
+import { finishRowsAccountingSafely } from "../src/orchestrator";
 import {
   A,
   B,
@@ -70,7 +76,7 @@ async function rig(
     rows,
     ...(o.stopGroups === true ? { stopGroups: true } : {}),
     ...(o.pairBatch === true ? { pairBatch: true } : {}),
-    // the echoes are dropped, so a cut answer takes PR-679's fallback and is sent again (as r1471-live-purpose does)
+    // the echoes are dropped, so a cut answer takes R1327's echo-drop fallback and is sent again (as r1471-live-purpose does)
     ...(o.echoDrop === true
       ? { echoDropRecord: true, serve: { hash: (_e: string, correct: string) => correct } }
       : {}),
@@ -382,5 +388,23 @@ describe("R1488: a session that did not end normally", () => {
     expect(e.complete).toBe(false);
     expect(e.balanced).toBe(true);
     expect(e.lines.length).toBeGreaterThan(0);
+  });
+
+  // The call sits in a `finally`: a throw there would replace the session's report with its own error.
+  test("an accounting that throws only warns: the session's report is not lost", () => {
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const backend = {
+        finishRowsAccounting: () => {
+          throw new Error("ledger broke");
+        },
+      } as unknown as ExecutionBackend;
+      expect(() => finishRowsAccountingSafely(backend, true)).not.toThrow();
+      expect(
+        warn.mock.calls.some((c) => String(c[0]).includes("al-runner-v3-rows-accounting-failed")),
+      ).toBe(true);
+    } finally {
+      warn.mockRestore();
+    }
   });
 });

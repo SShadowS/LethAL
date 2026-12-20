@@ -752,7 +752,8 @@ al-runner-v3 `serve-request-timed` event, `tests` is an ESTIMATE (every method o
 excluded tests are not subtracted), never a count of tests run; the optional `rowsAnswered` is the
 number of rows the daemon returned (R1488). The `serve-rows-accounting` event, once per backend
 session, says where those rows went (`readMutant`, `readConfirm`, `readRepro`, and why the others
-were not read); the read counts are reads, not what the store wrote.
+were not read); the read counts are reads, not what the store wrote. It comes AFTER `session-finished`
+(a reader that stops there misses it), and a session that answered no rows has none.
 
 #### Stream notes (guidance)
 

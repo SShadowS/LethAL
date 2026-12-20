@@ -15356,6 +15356,9 @@ export class AlRunnerV3Backend implements ExecutionBackend {
             : v,
       };
     }
+    // R1488: the call this replaces leaves unread (a prefetch-kind call is not reached by the live sweep).
+    const replaced = lane.rowsByCodeunit.get(this.callId(ref));
+    if (replaced !== undefined) this.rowsLedger.sweep(replaced.rows);
     lane.rowsByCodeunit.set(this.callId(ref), next);
     return { call: next };
   }

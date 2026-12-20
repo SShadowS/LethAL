@@ -9383,6 +9383,20 @@ export function registerProcessStopSignal(
   };
 }
 
+/**
+ * R1488: the rows accounting runs in a `finally`, where a throw would replace the session's report with its own
+ * error and skip the cleanups. It is a measurement, so it may only warn.
+ */
+export function finishRowsAccountingSafely(backend: ExecutionBackend, ended: boolean): void {
+  try {
+    backend.finishRowsAccounting?.(ended);
+  } catch (err) {
+    console.warn(
+      `[lethal] al-runner-v3-rows-accounting-failed: the rows accounting threw at the session's end, so this session has no serve-rows-accounting event (R1488): ${err instanceof Error ? err.message : String(err)}`,
+    );
+  }
+}
+
 export async function runSession(cfg: SessionConfig): Promise<SessionReport> {
   // R631: a link in the target or test root refuses BY NAME before anything compiles. alc and
   // al-runner follow links, so measuring around one would measure a different build.
@@ -9395,7 +9409,7 @@ export async function runSession(cfg: SessionConfig): Promise<SessionReport> {
     return report;
   } finally {
     // R1488: before the sinks come off; a throw or a stop leaves `ended` false or the backend's own stop reading says so.
-    cfg.backend.finishRowsAccounting?.(ended);
+    finishRowsAccountingSafely(cfg.backend, ended);
     for (const c of cleanups) c();
   }
 }
@@ -14251,7 +14265,7 @@ export async function runNamedMutants(cfg: NamedMutantsConfig): Promise<NamedMut
     ended = true;
     return result;
   } finally {
-    cfg.backend.finishRowsAccounting?.(ended); // R1488
+    finishRowsAccountingSafely(cfg.backend, ended); // R1488
     for (const c of cleanups) c();
   }
 }

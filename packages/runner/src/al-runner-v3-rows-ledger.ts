@@ -71,6 +71,8 @@ export type RowsLeave = "unread" | "lost" | "discarded";
 
 export class RowsLedger {
   private readonly open = new Map<LedgerRow, Meta>();
+  /** The open rows by `${lane}|${kind}`, so `sweepLane` (on every activation) touches only its own rows. */
+  private readonly byLane = new Map<string, Set<LedgerRow>>();
   private counts = new Map<string, Counts>();
   /** The sessions already finished, for the stats line. */
   private readonly total = new Map<string, Counts>();
@@ -126,12 +128,22 @@ export class RowsLedger {
       readonly cu?: number;
     },
   ): void {
-    for (const r of rows)
+    const key = `${meta.lane}|${meta.kind}`;
+    let set = this.byLane.get(key);
+    if (set === undefined) {
+      set = new Set();
+      this.byLane.set(key, set);
+    }
+    for (const r of rows) {
+      const old = this.open.get(r);
+      if (old !== undefined) this.byLane.get(`${old.lane}|${old.kind}`)?.delete(r);
       this.open.set(r, {
         ...meta,
         activated: meta.kind !== "prefetch",
         pair: meta.kind === "pair",
       });
+      set.add(r);
+    }
   }
 
   /** The rows of a prefetched call became the active mutant's. */
@@ -148,6 +160,7 @@ export class RowsLedger {
       const m = this.open.get(r);
       if (m === undefined) continue;
       this.open.delete(r);
+      this.byLane.get(`${m.lane}|${m.kind}`)?.delete(r);
       this.bucketOf(m.kind, m.source)[bucket] += 1;
     }
   }
@@ -168,8 +181,10 @@ export class RowsLedger {
 
   /** Every open row of `lane` of these kinds (the lane's live answers are over when the next mutant is activated). */
   sweepLane(lane: number, kinds: readonly V3RowsKind[]): void {
-    const rows = [...this.open].filter(([, m]) => m.lane === lane && kinds.includes(m.kind));
-    for (const [r] of rows) this.sweep([r]);
+    for (const kind of kinds) {
+      const set = this.byLane.get(`${lane}|${kind}`);
+      if (set !== undefined) this.sweep([...set]);
+    }
   }
 
   private unreadBucket(r: LedgerRow, m: Meta): V3RowsBucket {
