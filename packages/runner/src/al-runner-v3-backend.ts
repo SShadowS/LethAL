@@ -4253,6 +4253,9 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     samplesPrefetched: 0,
     samplesPrefetchDiscarded: 0,
     samplesPrefetchAwaitedForMemory: 0,
+    /** R1485: the fill's baseline one-shot processes running now, and the most at once (1 off, at most 2 with the prefetch). */
+    oneShotsLive: 0,
+    oneShotsMaxConcurrent: 0,
     /** PR-707: the daemons (lanes) the per-test fill ran on, and its extra per-lane samples compared (apart from `compared`'s plan). */
     perTestDaemons: 0,
     laneSampleCompares: 0,
@@ -7330,6 +7333,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     const covDir = join(this.cfg.instrumentedDir, "cov");
     let covPath = "";
     let made: Awaited<ReturnType<AlRunnerV3Backend["spawnCodeunit"]>>;
+    let counted = false;
     try {
       await mkdir(covDir, { recursive: true });
       // PR-933: v3 writes coverage.cobertura.xml into its cwd (R645); a prefetch never shares the lane's.
@@ -7337,6 +7341,10 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       this.callSeq += 1;
       covPath = join(covDir, `call-${this.callSeq}.json`);
       await rm(covPath, { force: true });
+      const bs = this.baselineStats;
+      bs.oneShotsLive += 1; // R1485: the live check of K
+      counted = true;
+      bs.oneShotsMaxConcurrent = Math.max(bs.oneShotsMaxConcurrent, bs.oneShotsLive);
       made = await this.spawnCodeunit({
         id,
         stopSeconds,
@@ -7351,6 +7359,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       });
     } finally {
       this.memoryRelease(); // a throw anywhere from the mkdir on still gives the hold back
+      if (counted) this.baselineStats.oneShotsLive -= 1;
       if (slots !== undefined) giveSampleSlot(slots);
       if (ahead !== undefined)
         await rm(ahead.cwd, { recursive: true, force: true }).catch(() => {});
@@ -7560,6 +7569,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     this.baselineStats.samplesPrefetched = 0;
     this.baselineStats.samplesPrefetchDiscarded = 0;
     this.baselineStats.samplesPrefetchAwaitedForMemory = 0;
+    this.baselineStats.oneShotsLive = 0;
+    this.baselineStats.oneShotsMaxConcurrent = 0;
     this.announceMemoryGuard();
     if (prefetchPeak !== undefined) {
       const est = this.memoryEstimate();
@@ -8071,6 +8082,11 @@ export class AlRunnerV3Backend implements ExecutionBackend {
           skippedTooSlow: pins.skippedTooSlow,
           replacements: pins.replacements,
           dropped: pins.dropped ?? null,
+          droppedDetail: pins.droppedDetail,
+          skippedError: pins.skippedError,
+          skippedOther: pins.skippedOther,
+          sampledPerTest: pins.sampledPerTest,
+          oneShotsMaxConcurrent: pins.oneShotsMaxConcurrent,
           samplesOverlapped: pins.samplesOverlapped,
           samplesSequential: pins.samplesSequential,
           samplesPrefetched: pins.samplesPrefetched,
@@ -8690,6 +8706,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     readonly samplesPrefetchDiscarded: number;
     /** PR-933: daemon requests that first waited for a running prefetch, because the memory read had no room. */
     readonly samplesPrefetchAwaitedForMemory: number;
+    /** R1485: the most baseline one-shot processes at once in the fill (the live check of K). */
+    readonly oneShotsMaxConcurrent: number;
     /** PR-707: the daemons the per-test fill ran on (0: no per-test fill). */
     readonly perTestDaemons: number;
     /** PR-707: per-lane samples compared beyond the plan's; `compared` includes them. */
@@ -8708,6 +8726,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       samplesPrefetched: s.samplesPrefetched,
       samplesPrefetchDiscarded: s.samplesPrefetchDiscarded,
       samplesPrefetchAwaitedForMemory: s.samplesPrefetchAwaitedForMemory,
+      oneShotsMaxConcurrent: s.oneShotsMaxConcurrent,
       replaced: Object.keys(s.replacements).length,
       replacements: { ...s.replacements },
       served: s.served,

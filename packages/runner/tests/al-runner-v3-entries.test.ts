@@ -15226,10 +15226,16 @@ describe("PR-119: cross-check samples beside the daemon", () => {
         cu === at(1)
           ? [{ method: "T", status: "fail" as const, message: "differs" }]
           : (SUITE_METHODS[cu] ?? []).map((method) => ({ method, status: "pass" as const }));
-      for (const o of [{}, { oneShotRows: differs }] as RigOpts[]) {
+      const cases: [RigOpts, number][] = [
+        [{}, 1],
+        [{ oneShotRows: differs }, 1],
+        [{ seams: { samplePrefetchPeakBytes: PEAK } }, 2],
+      ];
+      for (const [o, k] of cases) {
         const warn = spyOn(console, "warn");
         try {
           const t = await setup(o);
+          const w = watch(t);
           await run(t);
           const lines = warn.mock.calls
             .map((c) => String(c[0]))
@@ -15246,14 +15252,24 @@ describe("PR-119: cross-check samples beside the daemon", () => {
             skippedTooSlow: r.skippedTooSlow,
             replacements: r.replacements,
             dropped: r.dropped ?? null,
+            droppedDetail: r.droppedDetail,
+            skippedError: r.skippedError,
+            skippedOther: r.skippedOther,
+            sampledPerTest: r.sampledPerTest,
+            oneShotsMaxConcurrent: r.oneShotsMaxConcurrent,
             samplesOverlapped: r.samplesOverlapped,
             samplesSequential: r.samplesSequential,
             samplesPrefetched: r.samplesPrefetched,
             samplesPrefetchDiscarded: r.samplesPrefetchDiscarded,
             samplesPrefetchAwaitedForMemory: r.samplesPrefetchAwaitedForMemory,
           });
-          if (o.oneShotRows !== undefined) expect(got.dropped).toContain(`codeunit ${at(1)}`);
-          else expect(got).toMatchObject({ dropped: null, compared: 2 });
+          // K: the counter is the processes the spawn path saw at once
+          expect(got.oneShotsMaxConcurrent).toBe(k);
+          expect(got.oneShotsMaxConcurrent).toBe(w.max);
+          if (o.oneShotRows !== undefined) {
+            expect(got.dropped).toContain(`codeunit ${at(1)}`);
+            expect(got.droppedDetail.length).toBeGreaterThan(0);
+          } else expect(got).toMatchObject({ dropped: null, compared: 2 });
         } finally {
           warn.mockRestore();
         }
