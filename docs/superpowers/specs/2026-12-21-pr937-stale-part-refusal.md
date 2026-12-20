@@ -1,0 +1,96 @@
+# PR-937 (R1486): on al-runner, a test that reads a page part after a host field edit is not sent
+
+lethal-code, 2026-12-21. For lethal-bugs' read before any code. Ruling: the owner via the orchestrator, 2026-12-20 and
+2026-12-21: a false kill is a wrong verdict, so the shape is refused on al-runner until upstream #11038 is fixed, scoped to
+the one stale shape. Source read: master at b2d951be1, `orchestrator.ts` (`testPageRefusedVerdict`,
+`dispatchUnmutated`, the session's scan at the R-236c and PR-36 call sites), `testpage-scan.ts` (`TestAppModel`),
+`restrictive-default.ts` (a static scan over the same model), `report.ts` (`testPageRefused`), `not-run-survivors.ts`.
+
+## The problem (R1486)
+al-runner (edge-ea26b3cf3) does not refresh a page part's rows after a HOST field's validate writes them; BC does
+(upstream #11038, measured on both runners with an invented repro, coord task PR-936).
+- **A false kill:** take a test that edits the host field and then reads the part, and passes on both runners (the
+  validate writes the value the part already showed). A mutant earlier in the code leaves the part's row at another value,
+  which the validate overwrites. BC shows the overwritten value: the test passes and the mutant survives. al-runner shows
+  the stale value: the test fails and the mutant is "killed".
+- **Not affected** (measured, PR-937, repro tests E and F): a part's own action that rewrites the part's rows, and a part
+  field edit whose validate writes sibling rows. Both refresh on al-runner as on BC. The refusal does not cover them.
+- **Reach** (PR-937 census, parsed): none in one partner project, none in the gate fixtures, 2 tests in a second partner
+  project, 2 in Microsoft's Tests-Fixed Asset 28.6. No reported result rests on the shape: the first project has no such
+  test, and the second has no run with verdicts. Per-project detail stays in `/coord/handoff/PR-937/`.
+
+## The rule
+1. **The scan, `staleSessionPartRefused(model, tests)`** in a new `stale-part-scan.ts`, over the session's one parse
+   (`TestAppModel`, as `restrictiveDefaultAtRisk` uses it). It returns `Map<testKey, reason>`, like `scanTestPageModel`.
+2. **A test is refused** when, on one TestPage variable, in statement order:
+   - a **host field edit**: a call whose callee chain is `<tp>.<control>.SetValue(...)` or `<tp>.<control>.Validate(...)`
+     (three segments: on a TestPage, a three-segment chain is a control of the page itself), and
+   - **later, a part field read**: `<tp>.<part>.<field>.Value` / `.AssertEquals` / `.AsInteger` / `.AsDecimal` /
+     `.AsDate` / `.AsBoolean` / `.AsTime` / `.AsDateTime` (four segments: a control of a part).
+   - `<tp>` is a variable or parameter whose type is `TestPage`.
+   - **Same-codeunit procedures are followed**, depth 5, as `restrictive-default.ts` does. A TestPage passed as an
+     argument maps to the callee's parameter. The edit and the read may be in different procedures; their order is the
+     walk's statement order.
+   - **The walk is flat** over every branch and every `#if` arm (as PR-36's): an edit in an untaken branch counts.
+   - The chain is split on dots outside double quotes; names compare by `normalizeAlName`.
+3. **The rule is wider than the shape, on purpose.** It does not resolve whether the host field's validate writes the
+   part's source table, which needs the app's page and table sources and often BaseApp's. The cost is measured: of the 4
+   tests it takes in the census, 3 have the confirmed shape. The fourth (`ERM Fixed Asset Card.TestFACardSaveSimpleBookOnChangetoMultibook`)
+   fails its baseline on both runners, so refusing it changes nothing. A refusal only withholds a test (a possible lost
+   kill), never a wrong verdict.
+4. **al-runner only.** The scan runs when `!isBcServer(caps.kind)`, beside PR-36's. On a BC server the map is empty: BC
+   refreshes the part.
+5. **Not sent, resume-safe: R-236c's path, under its own name.**
+   - `BatchScope` gains `stalePartRefused?: ReadonlyMap<string, string>`.
+   - A `stalePartRefusedVerdict(scope, ref)` gives the synthetic `skip` with `failureMessage`
+     `STALE_PART_NOT_RUN_PREFIX + reason`. It is consulted at every call site of `testPageRefusedVerdict` (today:
+     `dispatchUnmutated` for a fresh baseline, the reused-baseline paths, and the baseline classification that pushes
+     `tests-testpage-refused`). A `--resume` cannot bring the test back.
+   - Order: the R-236c check first, then this one. A test both would refuse is named by R-236c only.
+6. **No lift by itself.** The refusal stays until a later task, triggered by #11038's fix in a gated `current`, measures
+   the fixed build and removes it (`/coord/handoff/PR-937/recheck-11038.md`; a row in PR-871's trigger table).
+
+## The report (the SessionReport ripple, in CLAUDE.md's order)
+- `events.ts`: a `tests-stale-part-refused` event `{ tests: string[] }` (qualified names), emitted once at session start,
+  as `tests-testpage-refused` is.
+- `report-fold.ts`: `stalePartRefusedTests`, from the event and from baseline verdicts classified
+  `tests-stale-part-refused`.
+- `report.ts`:
+  - **the field** `stalePartRefused?: { tests: readonly string[]; issue: "#11038"; diagnosis: string }`, absent when no
+    test was refused. It is not part of `unsupportedTests` or `validity.baselineTests.failing`;
+  - **the caveat** `tests-stale-part-refused`, with its `CAVEAT_INTERPRETATIONS` line: "N test(s) were not run on al-runner:
+    each reads a page part after editing a field of the host page, and al-runner may show the part's old rows (#11038),
+    which can kill a mutant BC would not. Mutants they alone cover are reported without them.";
+  - **the banner:** one line with the count.
+- `not-run-survivors.ts`: the new classification joins `tests-testpage-refused` there, so a survivor whose covering tests
+  were all withheld is labelled as such.
+- `bun scripts/generate-schemas.ts`; `tests/schemas.test.ts` (root list and older-reports expectation);
+  `--update-snapshots` for report-equality; the caveat counts in `interpretation.test.ts` and `report.test.ts`.
+- **Committed sample reports:** the new field is optional and absent when nothing is refused, so samples from runs that
+  refused nothing stay valid. Which samples need a live regeneration is decided by the schema test, not assumed; any that
+  does is regenerated live, not edited.
+
+## Tests (each red-checked by reverting the one line that holds it)
+1. **The scan, on the invented repro's shapes** (source inline in the test, invented names):
+   - host edit, then part read, with and without a first read (repro A-D): refused;
+   - part action, then part read (E): not refused;
+   - part field edit, then part read (F): not refused;
+   - edit and read on two different TestPage variables: not refused;
+   - edit in a helper that takes the TestPage as `var` parameter, read in the test: refused (helper following);
+   - a part read with no host edit before it: not refused;
+   - quoted names with dots inside quotes (`<tp>."A.B".SetValue`): read as three segments.
+2. **The orchestrator, al-runner fake:** a refused test is never sent (the fake's run counter stays 0 for it), gets the
+   synthetic skip, and the report has `stalePartRefused` and the caveat.
+3. **The orchestrator, BC fake:** the same test IS sent; no field, no caveat.
+4. **Resume:** a reused baseline that has the test green still yields the skip (the `testPageRefusedVerdict` pattern).
+5. **Both refusals:** a test R-236c refuses is named by R-236c only.
+6. **The report ripple:** schema, caveat counts, report-equality snapshot.
+
+## Not in scope
+- Resolving the host validate's writes (rule 3).
+- Lifting the refusal on #11038's fix (rule 6).
+- The partner project's two tests are named only in `/coord/handoff/PR-937/` (public repo).
+
+## Gate impact
+The gate fixtures have no test with the shape (census: 0), so no gate verdict moves. The v3 gate runs once on the final
+head to show it.
