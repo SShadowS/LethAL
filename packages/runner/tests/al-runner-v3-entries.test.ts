@@ -14980,18 +14980,29 @@ describe("PR-119: cross-check samples beside the daemon", () => {
     });
 
     test("P4 and P8: a daemon error at a prefetched sample's position: its run is killed, never judged, and leaves no file", async () => {
-      // the 6th request (index 5, the last sample) has no usable answer
-      const { off, on, onW } = await both(() => ({
-        serve: { answer: (_q, n) => (n === 6 ? { lines: [], eof: true } : undefined) },
+      // the daemon's answer for index 5 (the last sample) lacks its rows, so it is unusable (`hasEveryRow`)
+      const { off, on, onW, offW } = await both(() => ({
+        serve: {
+          rows: (_m: unknown, cu: number) =>
+            cu === at(5)
+              ? [{ method: "NotItsTest", status: "pass" as const }]
+              : (SUITE_METHODS[cu] ?? []).map((method) => ({ method, status: "pass" as const })),
+        },
       }));
+      expect(off.rep().sampledSkipped).toHaveLength(1); // a sample's skip is recorded as a sampled skip
       expect(pinned(on)).toEqual(pinned(off));
       expect(on.rep()).toMatchObject({ samplesPrefetched: 2, samplesPrefetchDiscarded: 1 });
       expect(on.rep().compared).toBe(off.rep().compared);
       const ahead = onW.calls.find((c) => c.id === at(5) && c.signal !== undefined);
       expect(ahead?.signal?.aborted).toBe(true);
       expect(existsSync(ahead?.cwd ?? "")).toBe(false);
-      for (const c of onW.calls)
-        if (c.coverageJson !== undefined) expect(existsSync(c.coverageJson)).toBe(false);
+      const left = (w: { calls: Spawn[] }) =>
+        w.calls
+          .filter((c) => c.coverageJson !== undefined && existsSync(c.coverageJson))
+          .map((c) => ({ id: c.id, ahead: c.signal !== undefined }));
+      // a later plain call's file stays in both arms (today's behaviour); a prefetched run leaves none
+      expect(left(onW)).toEqual(left(offW));
+      expect(left(onW).some((l) => l.ahead)).toBe(false);
     });
 
     test("P5 and P6: two samples that differ, the later finishing first: the first in plan order drops, by codeunit, in both arms", async () => {
