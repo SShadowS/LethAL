@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**45 of 1449 records have work left (`tracked: PR-NNN` names the coord task).**
+**45 of 1450 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -1497,6 +1497,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1484** · The al-runner update gate let a build carrying runner PR #10827 without the #10882 fix become `current`, although a task note asked for a hold first; the gate does not know that commit pair · [R1484.md](docs/roadmap/R1484.md) · done (de4ff467a)
 - **R1485** · The baseline's cross-check samples form a serial chain that outlasts the daemon fill: run each planned sample's fresh-process run ahead (C1b) · [R1485.md](docs/roadmap/R1485.md) · tracked: PR-933
 - **R1486** · al-runner edge-ea26b3cf3 reads a stale part value after the host's field validate changed the part's rows (Card host, real rows; BC reads the new value): a wrong FAIL for ERM Fixed Asset Card's FA Posting Group sub-page test · [R1486.md](docs/roadmap/R1486.md) · tracked: PR-937
+- **R1487** · A DO baseline one-shot peaks at about 3.9 GiB VmHWM, above the memory guard's 3.0 GiB per-call estimate (measurement; reopen on a memory-guard trip or an OOM) · [R1487.md](docs/roadmap/R1487.md) · closed 2026-12-20 — measured: the estimate covers only a process the container reading does not yet show, so…
 
 ---
 
