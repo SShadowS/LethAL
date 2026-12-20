@@ -341,6 +341,13 @@
     "issue": "#10628"
   },
   {
+    "key": "NotRun: out-of-scope: an earlier test of this codeunit, <test>, changed number sequence <x> that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured; no cell has a test that did",
+    "state": "open",
+    "repro": "/coord/handoff/PR-389",
+    "note": "PR-934 (2026-12-20): the same cause as the row above (#10628), in edge-ea26b3cf3's new wording: the text ends with a `; <clause>` after `is not measured` instead of the parenthesised note (R1481; PR-931 keeps it in serve). Seen on the BaseApp x Tests-Fixed Asset baseline (PR-75's, re-run on edge-ea26b3cf3): Fixed Assets Plan-based E2E's three later tests, after FixedAssetJourneyAsBusinessManager changed a sequence. Key from refusal-ledger.ts's own normaliseRefusal.",
+    "issue": "#10628"
+  },
+  {
     "key": "NotRun: out-of-scope: an error in a SaveAsXml run (what the handler sees is not pinned): <error>",
     "state": "open",
     "note": "PR-39: still seen on edge-5a58a0f16 (11 mutant sighting(s); 0 run now; apps: bd) (was: PR-05: not re-run on edge-a184cfc79 (its projects are outside the PR-05 re-run: sources cleaned or not a BC.History sweep project) (was: R-983: not examined))",
