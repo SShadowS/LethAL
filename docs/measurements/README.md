@@ -1004,7 +1004,8 @@ here as measured and neither was.**
 Measured 2026-10-21 on `alrunner 3.0.0-alpha.2 (91253f2d6)` (binary sha256 `b23f8315…5d45`), Linux,
 in this container. The raw measurements are under `/coord/handoff/R-586/` (`measure.md`,
 `plan-measure/`, `contract-alpha2/`). LethAL re-measures the contract every session
-(`packages/runner/src/al-runner-v3-contract.ts`; leg C reads 36 facts since PR-114a) and gates the pin with
+(`packages/runner/src/al-runner-v3-contract.ts`; leg C reads its facts, and `docs/gates/alrunner-v3.md` records how the
+list grew: 36 after PR-114a, 60 readings in the 2026-12-19 full gate) and gates the pin with
 `itest:alrunner-v3`. **`current` moves only through the update gate (`bun scripts/al-runner-v3-update.ts`), so
 which build it names is `readlink /work/tools/al-runner-v3/current`, not this page** (on 2026-12-01: `edge-a71594324`,
 `3.0.0-alpha.16+edge.20261130`). The first builds after alpha.2 were alpha.5 (`07342060e`, from 2026-10-24) and its
