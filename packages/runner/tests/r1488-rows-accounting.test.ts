@@ -19,6 +19,7 @@ import {
   type RowsFn,
   TIMEOUT_1S,
   cleanRigs,
+  laneBaseline,
   lanesRig,
   ref,
   stopSkipText,
@@ -407,4 +408,37 @@ describe("R1488: a session that did not end normally", () => {
       warn.mockRestore();
     }
   });
+});
+
+describe("R1488: several lanes and the one-shot source", () => {
+  // DO runs six lanes: an activation on one lane sweeps that lane's live rows only. Lane 1 reads A, lane 0 moves on to
+  // the next mutant, and lane 1's B (same call, still open) must still count as read.
+  test("an activation on lane 0 leaves lane 1's open live rows to lane 1", async () => {
+    const all = (): FakeRow[] => [pass("A"), pass("B"), pass("C")];
+    const r = await lanesRig({
+      lanes: 2,
+      methods: ["A", "B", "C"],
+      mutants: ["M0001", "M0002", "M0003"],
+      rows: () => all(),
+    });
+    const acc: V3RowsAccounting[] = [];
+    r.b.setRowsAccountingSink((a) => acc.push(a));
+    await laneBaseline(r);
+    const [v0, v1] = r.views;
+    if (v0 === undefined || v1 === undefined) throw new Error("lanes");
+    await v0.activate("M0001");
+    await v0.run(A, OPTS);
+    await v1.activate("M0002");
+    await v1.run(A, OPTS);
+    await v0.activate("M0003");
+    await v1.run(B, OPTS);
+    r.b.finishRowsAccounting(true);
+    const a = acc[0];
+    if (a === undefined) throw new Error("no accounting event");
+    const live = a.lines.find((l) => l.kind === "live" && l.source === "daemon");
+    // M0001 read A on lane 0; M0002 read A and B on lane 1.
+    expect(live?.readMutant).toBe(3);
+    expectBalancedAll(a);
+  });
+  // The one-shot source case is in al-runner-v3-entries.test.ts (R937's describe): its rig answers the echo proxy.
 });
