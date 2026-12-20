@@ -88,6 +88,7 @@ import {
   refreshRows,
   resetEmNotMeasured,
   runToLog,
+  shippedRow,
   staleCause,
   updateExitCode,
   updateOnce,
@@ -3805,6 +3806,52 @@ linuxOnly("R814: the two tracks", () => {
     await publishPending(deps);
     expect(seen.published).toEqual(["edge-x"]);
     expect(seen.logs.join("\n")).toContain("an unreadable line skipped");
+  });
+
+  // R1483 (R1469, R1208). Red: drop `.map(shippedRow)` in publishPending, or the delete in shippedRow.
+  test("R1483: shippedRow drops only the login-replay fact; every other field and fact is kept", () => {
+    const base = {
+      id: "edge-x",
+      track: "edge",
+      version: "v",
+      binarySha256: "s",
+    } as unknown as GatedBuildEntry;
+    const both = {
+      ...base,
+      batchFacts: { "login-replay": "matches", "batch-lane-hint-only": "matches" },
+    };
+    expect(shippedRow(both)).toEqual({
+      ...base,
+      batchFacts: { "batch-lane-hint-only": "matches" },
+    });
+    expect(shippedRow({ ...base, batchFacts: { "login-replay": "diverged" } })).toEqual(base);
+    expect(shippedRow(base)).toBe(base);
+    const other = { ...base, batchFacts: { "stop-groups": "matches" } };
+    expect(shippedRow(other)).toBe(other);
+    expect(both.batchFacts["login-replay"]).toBe("matches"); // the ledger's own row is not changed
+  });
+
+  test("R1483: shipped rows never carry login-replay: a pending row with it goes to publishEntries without it", async () => {
+    await setupPinned();
+    const row = {
+      id: "edge-x",
+      track: "edge",
+      batchFacts: { "login-replay": "matches", "batch-no-cross-row": "matches" },
+    };
+    await writeFile(join(root, "gated-builds.jsonl"), `${JSON.stringify(row)}\n`);
+    const shipped: GatedBuildEntry[] = [];
+    const { deps } = edgeOf({
+      tags: ["edge"],
+      publish: async (e) => {
+        shipped.push(...e);
+        return { published: e.map((x) => x.id), refused: [] };
+      },
+    });
+    await publishPending(deps);
+    expect(shipped.map((e) => e.batchFacts)).toEqual([{ "batch-no-cross-row": "matches" }]);
+    expect(await readFile(join(root, "gated-builds.jsonl"), "utf8")).toContain(
+      '"login-replay":"matches"',
+    );
   });
 
   test("a candidate's pass with K not passed is infra-fail", async () => {
