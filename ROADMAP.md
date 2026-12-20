@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**44 of 1445 records have work left (`tracked: PR-NNN` names the coord task).**
+**43 of 1445 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -1491,7 +1491,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1476** · Counts, scores, shares and partner object ids stood beside partner project names in the public repo's records, plans, docs, data files and comments · [R1476.md](docs/roadmap/R1476.md) · done (1c25b4517)
 - **R1477** · R1476's leftovers that need a rebuild or a re-pin: figures beside partner names in fixture and control-app comments, and in one gated al-runner pin reading · [R1477.md](docs/roadmap/R1477.md) · done (de27ce850)
 - **R1480** · A resume whose prior run's installed list is unknown never reports a real installed-app change during the run (R687 follow-up) · [R1480.md](docs/roadmap/R1480.md) · done (d3bce242e)
-- **R1481** · Edge ea26b3cf3 ends the number-sequence cascade-existing-state refusal with "; <clause>", not PR-515's parenthesised note, so leg C reads it unkept and edge cannot move · [R1481.md](docs/roadmap/R1481.md) · tracked: PR-931
+- **R1481** · Edge ea26b3cf3 ends the number-sequence cascade-existing-state refusal with "; <clause>", not PR-515's parenthesised note, so leg C reads it unkept and edge cannot move · [R1481.md](docs/roadmap/R1481.md) · done (4987e21b1)
 - **R1482** · R-937/R-989's serve-refusal kit app is not valid AL (a local variable named Key, AL0519); al-runner edge ea26b3cf3 now refuses it as BC does, so the kit runs only without that file · [R1482.md](docs/roadmap/R1482.md) · closed 2026-12-20 — a limit of the measure kit, not of LethAL: edge matches BC; PR-931's kit leaves Types.al…
 
 ---
