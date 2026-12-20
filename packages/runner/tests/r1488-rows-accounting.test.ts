@@ -187,6 +187,19 @@ describe("R1488: a mutant's rows are read, or counted into the bucket that says 
     expectBalancedAll(a);
   });
 
+  test("(c') a new prefetch releases the old prefetch's rows (no count moves, but the ledger must not hold them)", async () => {
+    const open = (s: Awaited<ReturnType<typeof rig>>): number => s.r.b["rowsLedger"].openRows;
+    const fresh = await rig(() => [pass("A"), pass("B"), pass("C")]);
+    await prefetch(fresh.r, ["M0003"], [A, B]);
+    const one = open(fresh);
+    expect(one).toBeGreaterThan(0);
+    const s = await rig(() => [pass("A"), pass("B"), pass("C")]);
+    await prefetch(s.r, ["M0001", "M0002"], [A, B]);
+    expect(open(s)).toBeGreaterThan(one);
+    await prefetch(s.r, ["M0003"], [A, B]);
+    expect(open(s)).toBe(one);
+  });
+
   test("(d) an answer taken back and sent again: its rows are discarded, the re-send counts itself", async () => {
     let cutOnce = true;
     const s = await rig(

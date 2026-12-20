@@ -80,6 +80,14 @@ export class RowsLedger {
     private readonly covers: (mutantId: string, cu: number, method: string) => boolean,
   ) {}
 
+  /**
+   * Rows still open. The ledger holds each open row, so every place that drops rows must sweep them, or they stay
+   * in memory until the session ends: the reset sweeps change no count, only this.
+   */
+  get openRows(): number {
+    return this.open.size;
+  }
+
   private bucketOf(kind: V3RowsKind, source: V3RowsSource): Counts {
     const key = `${kind}|${source}`;
     let c = this.counts.get(key);
