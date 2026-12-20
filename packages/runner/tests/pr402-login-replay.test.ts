@@ -256,6 +256,11 @@ describe("PR-402: config, wiring, fingerprint and lending build", () => {
   test("no shipped gate record carries the `login-replay` fact; only `matches` allows the flag", () => {
     expect(gatedBuilds().length).toBeGreaterThan(0);
     for (const g of gatedBuilds()) expect(loginReplayFor(g)).toBe(false);
+    // R1483: no shipped row carries the fact at all, whatever its value (a third writer or a hand edit).
+    const carrying = gatedBuilds()
+      .filter((g) => g.batchFacts !== undefined && "login-replay" in g.batchFacts)
+      .map((g) => g.id);
+    expect(carrying).toEqual([]);
     expect(loginReplayFor(undefined)).toBe(false);
     expect(loginReplayFor({ batchFacts: { "login-replay": "diverged" } })).toBe(false);
     expect(loginReplayFor({ batchFacts: { "login-replay": "matches" } })).toBe(true);
