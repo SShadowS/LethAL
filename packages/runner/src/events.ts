@@ -30,6 +30,7 @@ import type {
   V3BaselineOneShotTimed,
   V3RequestSized,
   V3RequestTimed,
+  V3RowsAccounting,
 } from "./backend";
 import type { ConfirmGiven } from "./confirm";
 import type { DependencyReportSourceRecord } from "./dependency-report-source";
@@ -1032,6 +1033,14 @@ export type RunEventInput =
        */
       readonly type: "serve-request-timed";
     } & V3RequestTimed)
+  | ({
+      /**
+       * R1488: once per al-runner-v3 backend session, at its end: where the session's test rows went, per request kind and
+       * source (`answered`, `stored`, and the buckets of rows nobody stored). `complete` false: the session did not end
+       * normally. Events stream only, not the report.
+       */
+      readonly type: "serve-rows-accounting";
+    } & V3RowsAccounting)
   | ({
       /**
        * PR-113: one baseline one-shot call (a fresh process during the daemon baseline) and its wall time;

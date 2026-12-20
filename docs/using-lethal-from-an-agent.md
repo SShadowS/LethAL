@@ -746,6 +746,13 @@ rows every time. The cap bounds survivors only; `notMeasured` is never shortened
 `streamSchemaVersion: 1`. Line 1 is a header this sink writes itself, with `ndjsonHeader: true`.
 Every later line is an event. Every event carries `seq` and `type`. The `stream-started` event
 carries `runId`. The `type` values include `session-finished` and `batch-invalidated`.
+Optional fields and new event types are added without a version bump (precedent: R1471's `purpose`,
+`discarded` and `resend`): validate a stream against the schema of the same build. On an
+al-runner-v3 `serve-request-timed` event, `tests` is an ESTIMATE (every method of each codeunit sent;
+excluded tests are not subtracted), never a count of tests run; the optional `rowsAnswered` is the
+number of rows the daemon returned (R1488). The `serve-rows-accounting` event, once per backend
+session, says where those rows went (`readMutant`, `readConfirm`, `readRepro`, and why the others
+were not read); the read counts are reads, not what the store wrote.
 
 #### Stream notes (guidance)
 
