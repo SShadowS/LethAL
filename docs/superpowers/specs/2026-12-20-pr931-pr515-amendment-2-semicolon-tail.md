@@ -112,3 +112,16 @@ measure below). R612's rule is that the keep list widens only by measurement. So
 - **PR-75's BaseApp x Tests-Fixed Asset baseline re-run:** edge ea26b3cf3 flipped `u8194-request-page-queryclose` to
   BC.
 - **#8194:** a note in the ledger only. Any upstream reply goes to kraken first, as a draft.
+
+## Amendment 1 (lethal-code's read, 2026-12-20; no rule change)
+
+- **A panic word late in the clause already closes.** `SAFE_TAIL` (al-runner-server.ts L846) is a negative lookahead
+  over the whole rest of the text, `(?!.*(?:panic|timeout|timed out|exceeded|wall|deadline|time limit))`, any case.
+  Measured on today's (a): a note holding `thread 'main' panicked at src/x.rs` late in it is refused, and so is `wall`
+  after other words. (b) takes the same `SAFE_TAIL`, so the same holds for it.
+- **One new CLOSE pins that reach:** `; no cell has an OnRun that did more than read thread 'main' panicked at src/x.rs`
+  (one line). Red check 2 (drop `SAFE_TAIL` from (b)) also turns it red.
+- **Anchors:** every entry is anchored at both ends (`^…$`, L848-849), so "the clause ends the text" is the regex's.
+- **Line breaks:** (b)'s excluded set is the same as (a)'s: `\r`, `\n`, U+2028, U+2029. U+0085 (NEL), `\v` and `\f`
+  are not excluded in either branch. Measured on (a): a note holding a NEL is kept today. Keeping the two branches
+  alike is the rule here; narrowing both is a separate question.
