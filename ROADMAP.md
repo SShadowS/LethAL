@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**45 of 1450 records have work left (`tracked: PR-NNN` names the coord task).**
+**46 of 1451 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -1498,6 +1498,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1485** · The baseline's cross-check samples form a serial chain that outlasts the daemon fill: run each planned sample's fresh-process run ahead (C1b) · [R1485.md](docs/roadmap/R1485.md) · tracked: PR-933
 - **R1486** · al-runner edge-ea26b3cf3 reads a stale part value after the host's field validate changed the part's rows (Card host, real rows; BC reads the new value): a wrong FAIL for ERM Fixed Asset Card's FA Posting Group sub-page test · [R1486.md](docs/roadmap/R1486.md) · tracked: PR-937
 - **R1487** · A DO baseline one-shot peaks at about 3.9 GiB VmHWM, above the memory guard's 3.0 GiB per-call estimate (measurement; reopen on a memory-guard trip or an OOM) · [R1487.md](docs/roadmap/R1487.md) · closed 2026-12-20 — measured: the estimate covers only a process the container reading does not yet show, so…
+- **R1488** · al-runner v3: the `tests` field of `serve-request-timed` reads as a count of tests run, but it is a static estimate (every method of each sent codeunit) that ignores excluded tests; a speed proposal built on it overstated the unstored share (27 % stored where at least 35 % is right) · [R1488.md](docs/roadmap/R1488.md) · tracked: PR-938
 
 ---
 
