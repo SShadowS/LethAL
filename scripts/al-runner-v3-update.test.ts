@@ -20,6 +20,7 @@ import { V3_GATE_LEGS } from "../packages/runner/itest/al-runner-v3-gate";
 import { assemblyFingerprint } from "../packages/runner/src/al-runner-v3-assembly-fingerprint";
 import { resolveDotnetSidecar } from "../packages/runner/src/al-runner-v3-backend";
 import { V3_CAPABILITY_FACTS } from "../packages/runner/src/al-runner-v3-contract";
+import type { KnownPair } from "../packages/runner/src/al-runner-v3-known-pairs";
 import { type GatedBuild, checkGated, parseGated } from "../packages/runner/src/al-runner-v3-pin";
 import {
   type GatedBuildEntry,
@@ -152,6 +153,9 @@ function fake(o: {
   pinApplied?: string;
   order?: CommitOrder;
   orderThrows?: boolean;
+  /** R1484: per-call order (wins over `order`); and the known-pair list (default: none, so older tests see no pair). */
+  orderOf?: (base: string, head: string) => CommitOrder;
+  knownPairs?: readonly KnownPair[];
   noPinFromAt?: string[];
   /** R1258: per LethAL commit, the gate-input files that differ from HEAD (absent: none moved). */
   inputsMovedAt?: Readonly<Record<string, readonly string[]>>;
@@ -285,10 +289,11 @@ function fake(o: {
     },
     pinFromAt: async (c) => !(o.noPinFromAt ?? []).includes(c),
     gateInputsMovedSince: async (c) => o.inputsMovedAt?.[c] ?? [],
-    commitOrder: async () => {
+    commitOrder: async (base: string, head: string) => {
       if (o.orderThrows === true) throw new Error("compare failed");
-      return o.order ?? "ahead";
+      return o.orderOf?.(base, head) ?? o.order ?? "ahead";
     },
+    knownPairs: () => o.knownPairs ?? [],
     publishEntries:
       o.publish ??
       (async (e) => {
@@ -2135,6 +2140,146 @@ linuxOnly("R814: the two tracks", () => {
           .map((l) => JSON.parse(l))
       : [];
   const pinnedPass = { outcome: "pass", pinApplied: ROOT_PIN } as const;
+
+  // R1484 (PR-935): a known upstream pair. The edge build is c893e3633 (edgeOf).
+  const PRESENT = "a1".repeat(20);
+  const FIX = "b2".repeat(20);
+  const pairOf = (o: { fixedBy?: string | null; acks?: readonly string[] } = {}): KnownPair => ({
+    id: "10882",
+    present: PRESENT,
+    fixedBy: o.fixedBy ?? null,
+    issue: "https://example.invalid/10882",
+    caveat: "c",
+    acks: (o.acks ?? []).map((build) => ({ build, check: "k", date: "d", ruledBy: "r" })),
+  });
+  /** `commitOrder` with only the listed pair commits in the build; every other compare reads ahead. */
+  const inBuild =
+    (has: readonly string[]) =>
+    (base: string): CommitOrder =>
+      base === PRESENT || base === FIX ? (has.includes(base) ? "ahead" : "behind") : "ahead";
+  const HOLD_LINE =
+    "known pair 10882: not acknowledged for c893e3633: current not moved, no row; a person decides (R1484)";
+
+  // Red: drop the hold in gateOne (T1), or match an ack for any build (T3).
+  test("R1484 T1/T3: exposed, and no ack for THIS build: held in held/edge, current unchanged, no row", async () => {
+    for (const acks of [[], ["deadbee00"]]) {
+      await setupPinned();
+      const before = await current();
+      const { deps, seen } = edgeOf({
+        ...pinnedPass,
+        tags: ["edge"],
+        knownPairs: [pairOf({ acks })],
+        orderOf: inBuild([PRESENT]),
+      });
+      expect(await edgeOnce(deps)).toBe("held");
+      expect(await current()).toBe(before);
+      expect(await ledger()).toEqual([]);
+      expect(existsSync(join(root, "held", "edge-c893e3633", "al-runner"))).toBe(true);
+      expect(seen.logs.join("\n")).toContain(HOLD_LINE);
+    }
+  });
+
+  // Red: drop the fact from `withPairFacts` (the pass path).
+  test("R1484 T2: exposed with an ack for this build: current moves; .gated and the row carry the fact", async () => {
+    await setupPinned();
+    const { deps } = edgeOf({
+      ...pinnedPass,
+      tags: ["edge"],
+      knownPairs: [pairOf({ acks: ["c893e3633"] })],
+      orderOf: inBuild([PRESENT]),
+    });
+    expect(await edgeOnce(deps)).toBe("pass");
+    expect(await current()).toBe(join(root, EDGE_DIR));
+    expect((await gatedOf(EDGE_DIR)).warnFacts?.["known-pair:10882"]).toBe("acknowledged");
+    const [row] = await ledger();
+    expect(row.warnFacts?.["known-pair:10882"]).toBe("acknowledged");
+  });
+
+  // Red: drop the `fixedBy` skip (T4) or the `present` check (T5) in knownPairState.
+  test("R1484 T4/T5: not exposed when the fix is in the build, or `present` is not: moves, and no fact", async () => {
+    for (const [pair, has] of [
+      [pairOf({ fixedBy: FIX }), [PRESENT, FIX]],
+      [pairOf(), []],
+    ] as const) {
+      await setupPinned();
+      const { deps } = edgeOf({
+        ...pinnedPass,
+        tags: ["edge"],
+        knownPairs: [pair],
+        orderOf: inBuild(has),
+      });
+      expect(await edgeOnce(deps)).toBe("pass");
+      expect(await current()).toBe(join(root, EDGE_DIR));
+      expect((await gatedOf(EDGE_DIR)).warnFacts?.["known-pair:10882"]).toBeUndefined();
+    }
+  });
+
+  test("R1484 T6: a compare error while reading the pairs is infra-fail; current stays", async () => {
+    await setupPinned();
+    const before = await current();
+    const { deps } = edgeOf({
+      ...pinnedPass,
+      tags: ["edge"],
+      knownPairs: [pairOf()],
+      orderOf: (base) => {
+        if (base === PRESENT) throw new Error("compare down");
+        return "ahead";
+      },
+    });
+    expect(await edgeOnce(deps)).toBe("infra-fail");
+    expect(await current()).toBe(before);
+  });
+
+  // MUST 2. Red: let a plain daily promote a held build, or skip the ack on the rejudge path.
+  test("R1484 T9: held, then the ack, then --edge-rejudge: current moves with the fact; no daily promotes it before", async () => {
+    await setupPinned();
+    const before = await current();
+    const held = edgeOf({
+      ...pinnedPass,
+      tags: ["edge"],
+      knownPairs: [pairOf()],
+      orderOf: inBuild([PRESENT]),
+    });
+    expect(await edgeOnce(held.deps)).toBe("held");
+    expect(await edgeOnce(held.deps)).not.toBe("pass");
+    expect(await current()).toBe(before);
+    // The ack lands as a new master commit; the daily's regate of `current` moves its .gated there (R639: a rejudge
+    // never re-judges at the commit that judged it).
+    const gf = join(before, ".gated");
+    await writeFile(
+      gf,
+      JSON.stringify({ ...JSON.parse(await readFile(gf, "utf8")), lethalCommit: REGATE_COMMIT }),
+    );
+    const acked = edgeOf({
+      ...pinnedPass,
+      tags: ["edge"],
+      knownPairs: [pairOf({ acks: ["c893e3633"] })],
+      orderOf: inBuild([PRESENT]),
+    });
+    expect(await edgeRejudge(acked.deps, "c893e3633")).toBe("pass");
+    expect(await current()).toBe(join(root, EDGE_DIR));
+    expect((await gatedOf(EDGE_DIR)).warnFacts?.["known-pair:10882"]).toBe("acknowledged");
+  });
+
+  // Rule 8. Red: return held on a regate too, or drop the fact on that path.
+  test("R1484 T10: a --regate of an exposed, unacked current writes `unacknowledged` into its .gated and says so", async () => {
+    await setupPinned();
+    const cur = await current();
+    const { deps, seen } = fake({
+      ...pinnedPass,
+      receiptSha: sha("alpha2"),
+      knownPairs: [pairOf()],
+      orderOf: inBuild([PRESENT]),
+    });
+    deps.versionOf = async () => "alrunner 3.0.0-alpha.2 (91253f2d6)";
+    expect(await updateOnce(deps, { regateAt: REGATE_COMMIT })).toEqual(["pass"]);
+    expect(await current()).toBe(cur);
+    const g = JSON.parse(await readFile(join(cur, ".gated"), "utf8"));
+    expect(g.warnFacts?.["known-pair:10882"]).toBe("unacknowledged");
+    expect(seen.logs.join("\n")).toContain(
+      "91253f2d6 is exposed and not acknowledged: written into current's .gated as unacknowledged",
+    );
+  });
 
   test("daily: edge first and it moves current; the release then passes and does NOT move it", async () => {
     await setupPinned();
@@ -4768,6 +4913,29 @@ linuxOnly("R859: refreshRows", () => {
     expect(a.batchFacts).toEqual(OLD);
   });
 
+  // R1484 (lethal-code's SHOULD, settled as "write, never hold"). Red: hold a refresh like a candidate.
+  test("R1484 I: a refresh of an exposed, unacked row passes (no hold), and the row carries `unacknowledged`", async () => {
+    const p = await world();
+    const q = mk(p, {
+      ancestor: () => false,
+      knownPairs: [
+        {
+          id: "10882",
+          present: "a1".repeat(20),
+          fixedBy: null,
+          issue: "https://example.invalid/10882",
+          caveat: "c",
+          acks: [],
+        },
+      ],
+      orderOf: () => "ahead",
+    });
+    expect(await refreshRows(q.deps, ["edge-aaaaaaaaa"])).toEqual(["pass"]);
+    const [a] = JSON.parse(await readFile(p, "utf8"));
+    expect(a.warnFacts?.["known-pair:10882"]).toBe("unacknowledged");
+    expect(q.seen.logs.join("\n")).toContain("written into its refreshed row as unacknowledged");
+  });
+
   test("R-996 (review): a refresh runs no upstream repros", async () => {
     const p = await world({ warnFacts: { "serve-keep-reasons": "differs" } });
     const { deps } = mk(p, {
@@ -5429,6 +5597,31 @@ linuxOnly("PR-226: privateGateOnce", () => {
     expect(r.dir).toBe(join(priv, "private", dirs[0] ?? ""));
     expect(existsSync(join(r.dir ?? "", "receipt.json"))).toBe(true);
     expect(w.seen.gates).toEqual([GATED_COMMIT]);
+  });
+
+  // R1484 (lethal-code's MUST). Red: skip the known-pair check for a private gate.
+  test("R1484 H: a private gate of an exposed, unacked build passes (no hold), and its copy's .gated carries `unacknowledged`", async () => {
+    const present = "a1".repeat(20);
+    const w = await world({
+      knownPairs: [
+        {
+          id: "10882",
+          present,
+          fixedBy: null,
+          issue: "https://example.invalid/10882",
+          caveat: "c",
+          acks: [],
+        },
+      ],
+      orderOf: () => "ahead",
+    });
+    const r = await w.run();
+    expect(r.outcome).toBe("pass");
+    const g = JSON.parse(await readFile(join(priv, "builds", TAG, ".gated"), "utf8"));
+    expect(g.warnFacts?.["known-pair:10882"]).toBe("unacknowledged");
+    expect(w.seen.logs.join("\n")).toContain(
+      "is exposed and not acknowledged: written into this private copy's .gated as unacknowledged",
+    );
   });
 
   for (const [name, outcome] of [

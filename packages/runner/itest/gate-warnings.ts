@@ -88,6 +88,8 @@ export const LOGGED_ONLY: ReadonlySet<string> = new Set([
   // PR-658 (R1336): the freeze watch follows the host too: a freeze, or a watch that cannot vouch.
   "run-froze",
   "run-freeze-watch-blind",
+  // R1484 (PR-935): the known-pair caveat follows the al-runner build's upstream commits, not the code a gate measures.
+  "al-runner-v3-known-pair",
 ]);
 
 export function assertGateWarnings(

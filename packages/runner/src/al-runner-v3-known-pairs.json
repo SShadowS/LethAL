@@ -1,0 +1,17 @@
+[
+  {
+    "id": "10882",
+    "present": "126f1cbfa11c068b842fbc6f555fe89c203c1b60",
+    "fixedBy": null,
+    "issue": "https://github.com/aldevtools/BusinessCentral.AL.Runner/issues/10882",
+    "caveat": "this al-runner build keeps numbers drawn under Function isolation (#10827) but lacks #10882's fix: a codeunit whose test traps NumberSequence.Range(..., 0) and draws from another sequence that a later test reads can get a verdict where BC gives none",
+    "acks": [
+      {
+        "build": "ea26b3cf3",
+        "check": "R1484: partner-project source check, 2026-12-20 (no Range with count 0 is reachable)",
+        "date": "2026-12-20",
+        "ruledBy": "orchestrator, with the owner's agreement via kraken, 2026-12-20"
+      }
+    ]
+  }
+]
