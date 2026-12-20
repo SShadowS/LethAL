@@ -108,6 +108,7 @@ import {
   ECHO_MODE_FACTS,
   FROZEN_V3_PINS,
   type GatedBuildEntry,
+  LOGIN_REPLAY_FACT,
   type LegCPin,
   PRIVATE_PIN_DELTAS,
   type PrivatePinDelta,
@@ -1433,14 +1434,29 @@ async function readLedger(deps: UpdateDeps): Promise<GatedBuildEntry[]> {
 }
 
 /**
+ * R1483 (R1469, R1208): a SHIPPED row never carries the `login-replay` fact. R1469 kept login replay off by default,
+ * and a shipped record that read `matches` would let `alRunnerV3.loginReplay` turn on (`loginReplayFor`). The local
+ * `.gated` and the local ledger keep the fact: leg C and the login-replay checks read it there. Every other field,
+ * and every other batch fact, is shipped as written.
+ */
+export function shippedRow(e: GatedBuildEntry): GatedBuildEntry {
+  const facts = e.batchFacts;
+  if (facts === undefined || !(LOGIN_REPLAY_FACT in facts)) return e;
+  const { [LOGIN_REPLAY_FACT]: _kept, ...rest } = facts;
+  const { batchFacts: _all, ...row } = e;
+  return Object.keys(rest).length > 0 ? { ...row, batchFacts: rest } : row;
+}
+
+/**
  * R814: ledger rows not yet published go to master, once. An id is published at most once, so a row
  * a person recalled from master is not put back. A refused row stays pending, and does not block the
  * rest. A failure is logged and retried by the next run: `.gated` already carries the readings.
+ * R1483: each row goes out through `shippedRow`.
  */
 export async function publishPending(deps: UpdateDeps): Promise<void> {
   try {
     const done = new Set(await textLines(publishedPath(deps.root)));
-    const pending = (await readLedger(deps)).filter((e) => !done.has(e.id));
+    const pending = (await readLedger(deps)).filter((e) => !done.has(e.id)).map(shippedRow);
     if (pending.length === 0) return;
     const r = await deps.publishEntries(pending);
     if (r.published.length > 0)
@@ -2683,14 +2699,15 @@ export async function refreshRows(
           echoDropConfigSha: _oldEchoCfgSha,
           ...rest
         } = r;
-        return {
+        // R1483: a refreshed row is a shipped row too.
+        return shippedRow({
           ...rest,
           readingsDigest: v3ReadingsDigest(pin),
           lethalCommit: head,
           gatedAt: g.gatedAt,
           ...(g.warnFacts !== undefined ? { warnFacts: g.warnFacts } : {}),
           ...(g.batchFacts !== undefined ? { batchFacts: g.batchFacts } : {}),
-        };
+        });
       });
       parseGatedBuilds(next, new Set(allHandPinIds()));
       // The receipt goes first, so a crash cannot leave a row with no receipt.
