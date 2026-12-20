@@ -97,6 +97,11 @@ import {
   parseEchoModeFile,
 } from "../packages/runner/src/al-runner-v3-echo-mode";
 import {
+  type KnownPair,
+  knownPairFactKey,
+  knownPairs,
+} from "../packages/runner/src/al-runner-v3-known-pairs";
+import {
   type GatedBuild,
   V3_PIN_FROM_ENV,
   parseGated,
@@ -299,6 +304,8 @@ export interface UpdateDeps {
   selfCommit(): Promise<string>;
   /** R777: `git merge-base --is-ancestor a b` (a commit is its own ancestor). */
   isAncestor(a: string, b: string): Promise<boolean>;
+  /** R1484, tests: the known-pair list (default: the shipped `al-runner-v3-known-pairs.json`). */
+  knownPairs?(): readonly KnownPair[];
   /** R814: does LethAL `commit`'s gate read `LETHAL_V3_PIN_FROM`? An older one ignores it. */
   pinFromAt(commit: string): Promise<boolean>;
   /**
@@ -1433,6 +1440,45 @@ async function readLedger(deps: UpdateDeps): Promise<GatedBuildEntry[]> {
   return [...rows.values()];
 }
 
+/** R1484: one known pair this build is exposed to, and whether an ack names the build. */
+export interface KnownPairState {
+  readonly id: string;
+  readonly acked: boolean;
+}
+
+/** An ack names a build by its commit; either may be the longer form. Both are at least 7 hex. */
+const sameBuild = (a: string, b: string): boolean =>
+  a.length >= 7 && b.length >= 7 && (a.startsWith(b) || b.startsWith(a));
+
+/**
+ * R1484 (PR-935): the known pairs `build` (an upstream commit) is exposed to: `present` is in it and `fixedBy` is null
+ * or not in it. "In it" is `commitOrder(c, build)` reading `ahead` or `identical`. An error throws (infra-fail).
+ */
+export async function knownPairState(
+  deps: Pick<UpdateDeps, "commitOrder" | "knownPairs">,
+  build: string,
+): Promise<KnownPairState[]> {
+  const inBuild = async (c: string): Promise<boolean> => {
+    const o = await deps.commitOrder(c, build);
+    return o === "ahead" || o === "identical";
+  };
+  const out: KnownPairState[] = [];
+  for (const p of (deps.knownPairs ?? knownPairs)()) {
+    if (!(await inBuild(p.present))) continue;
+    if (p.fixedBy !== null && (await inBuild(p.fixedBy))) continue;
+    out.push({ id: p.id, acked: p.acks.some((a) => sameBuild(a.build, build)) });
+  }
+  return out;
+}
+
+/** R1484: a gate's warn facts with the known-pair facts added (`undefined` when both are empty). */
+function withPairFacts(
+  w: Readonly<Record<string, string>> | undefined,
+  pair: Readonly<Record<string, string>> | undefined,
+): Readonly<Record<string, string>> | undefined {
+  return pair === undefined ? w : { ...(w ?? {}), ...pair };
+}
+
 /**
  * R1483 (R1469, R1208): a SHIPPED row never carries the `login-replay` fact. R1469 kept login replay off by default,
  * and a shipped record that read `matches` would let `alRunnerV3.loginReplay` turn on (`loginReplayFor`). The local
@@ -1726,7 +1772,7 @@ export async function gateOne(
       }
       return "gate-fail";
     }
-    if (outcome === "held") {
+    const keepHeld = async (): Promise<void> => {
       const heldDir = join(root, "held", name);
       // R639: a rejudge never rewrites an existing held/<tag>/ (its record stays in rejudge/).
       if (opts.regateAt === undefined && !refresh && !(rejudge && existsSync(heldDir))) {
@@ -1734,12 +1780,43 @@ export async function gateOne(
         await cp(binary, join(heldDir, "al-runner"));
         await keep(heldDir);
       }
+    };
+    if (outcome === "held") {
+      await keepHeld();
       await deps.log(
         `${deps.now()} ${tag}: HELD for the orchestrator: every difference is a move toward BC or a named refusal; read the receipt's lines; re-pre-commit, then re-gate`,
       );
       return "held";
     }
     // pass
+    // R1484 (PR-935): a known upstream pair. A private gate's copy never becomes `current` or a row, so it is not asked.
+    let pairFacts: Record<string, string> | undefined;
+    if (!priv) {
+      const build = commitOfVersion(version);
+      let state: readonly KnownPairState[];
+      try {
+        state = await knownPairState(deps, build);
+      } catch (err) {
+        await deps.log(`${deps.now()} ${tag}: infra-fail: known pairs: ${String(err)}`);
+        return infra(deps, name);
+      }
+      const unacked = state.filter((s) => !s.acked).map((s) => s.id);
+      if (unacked.length > 0 && opts.regateAt === undefined) {
+        await keepHeld();
+        await deps.log(
+          `${deps.now()} ${tag}: known pair ${unacked.join(", ")}: not acknowledged for ${build}: current not moved, no row; a person decides (R1484)`,
+        );
+        return "held";
+      }
+      if (unacked.length > 0)
+        await deps.log(
+          `${deps.now()} ${tag}: known pair ${unacked.join(", ")}: current ${build} is exposed and not acknowledged: written into its .gated as unacknowledged; no candidate moves current until an ack (R1484)`,
+        );
+      if (state.length > 0)
+        pairFacts = Object.fromEntries(
+          state.map((s) => [knownPairFactKey(s.id), s.acked ? "acknowledged" : "unacknowledged"]),
+        );
+    }
     if (refresh) {
       // R859: the gate must have judged by the row's own pin, or the pass says nothing about the row.
       // PR-226: the same check for a private gate, against the pin it was asked to judge by (`pinRootOf`).
@@ -1783,7 +1860,7 @@ export async function gateOne(
             : `${deps.now()} ${tag}: PR-236: the pass applied ${pinApplied}, the candidate's own hand pin, which reads as ${want} plus o1.partnerLoginRefusal`,
         );
       }
-      const w = await receiptWarnFacts(receipt);
+      const w = withPairFacts(await receiptWarnFacts(receipt), pairFacts);
       const bf = await receiptBatchFacts(receipt);
       if (priv) {
         // The copy is what LethAL will run: its bytes must be the bytes the gate measured. It is written beside
@@ -1877,7 +1954,8 @@ export async function gateOne(
       await keep(dest);
     }
     // R612 M-2: this gate's warn-fact readings, so a session shows what the gate read.
-    const warnFacts = await receiptWarnFacts(receipt);
+    // R1484: a known pair's fact joins them, so `.gated`, the row and every session carry the caveat.
+    const warnFacts = withPairFacts(await receiptWarnFacts(receipt), pairFacts);
     // PR-117: only from a gate whose DBM batched and passed; never inherited, not even by a regate.
     const batchFacts = await receiptBatchFacts(receipt);
     // PR-679: only from a gate whose leg ED passed; never inherited, not even by a regate.

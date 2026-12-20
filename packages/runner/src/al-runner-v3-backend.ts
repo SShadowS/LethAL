@@ -166,6 +166,7 @@ import {
   withoutThrough,
 } from "./al-runner-v3-entries";
 import { type V3EnvironmentChoice, V3EnvironmentUnknownError } from "./al-runner-v3-environment";
+import { KNOWN_PAIR_NOTICE, knownPairNoticeLines } from "./al-runner-v3-known-pairs";
 import {
   GUARD_BODY_IDS,
   LOGIN_CENSUS_CODE,
@@ -5029,6 +5030,9 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       }
       binarySha256 = gated.binarySha256;
       gatedWarnFacts = gated.warnFacts;
+      // R1484: a build exposed to a known upstream pair says so, with the shipped list's caveat.
+      for (const line of knownPairNoticeLines(gated.warnFacts))
+        this.notify(KNOWN_PAIR_NOTICE, line);
       gatedRecord = gated;
       // R886: not a gate input; the contract probe below runs without it.
       const sidecar = await resolveDotnetSidecar(
