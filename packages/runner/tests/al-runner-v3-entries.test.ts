@@ -14875,6 +14875,360 @@ describe("PR-119: cross-check samples beside the daemon", () => {
       expect(t.rep()).toMatchObject({ samplesOverlapped: 0, samplesSequential: 2 });
     });
   });
+
+  describe("PR-933 (R1485): a planned sample's one-shot run starts ahead; every result equals the prefetch off", () => {
+    // The plan samples index 1 and index 5. With the prefetch on, both runs start before the loop reaches them.
+    const PEAK = 16 * GIBS;
+    type Spawn = { id: number; cwd: string; signal?: AbortSignal; coverageJson?: string };
+    type Setup = Awaited<ReturnType<typeof setup>>;
+    /** Wraps the rig's one-shot spawn: live and peak process counts, and each call's arguments. */
+    const watch = (t: Setup) => {
+      const h = t.r.b as unknown as { spawnCodeunit: (...a: Spawn[]) => Promise<unknown> };
+      const inner = h.spawnCodeunit;
+      const w = {
+        now: 0,
+        max: 0,
+        calls: [] as Spawn[],
+        around: undefined as ((a: Spawn) => Promise<unknown> | undefined) | undefined,
+      };
+      h.spawnCodeunit = async (...a) => {
+        const arg = a[0] as Spawn;
+        w.calls.push(arg);
+        w.now += 1;
+        w.max = Math.max(w.max, w.now);
+        try {
+          return (await w.around?.(arg)) ?? (await inner(...a));
+        } finally {
+          w.now -= 1;
+        }
+      };
+      return w;
+    };
+    const run = (t: Setup) => baseline(t.r.b, SUITE).catch(() => {});
+    /** The quantities lethal-bugs pinned, plus the rest of the fill's verdict-bearing report. */
+    const pinned = (t: Setup) => {
+      const r = t.rep();
+      return {
+        dropped: r.dropped,
+        droppedDetail: r.droppedDetail,
+        sampledCodeunits: r.sampledCodeunits,
+        compared: r.compared,
+        sampledSkipped: [...r.sampledSkipped].sort(),
+        replacements: r.replacements,
+        skippedTooSlow: r.skippedTooSlow,
+        skippedError: r.skippedError,
+        served: r.served,
+        requests: r.requests,
+      };
+    };
+    /** The same fill twice: the prefetch off, then on (a fresh rig each, from `mk`). */
+    const both = async (mk: () => RigOpts & { hooks?: Hooks }) => {
+      const off = await setup(mk());
+      const offW = watch(off);
+      await run(off);
+      const o = mk();
+      const on = await setup({
+        ...o,
+        seams: { ...(o.seams ?? {}), samplePrefetchPeakBytes: PEAK },
+      });
+      const onW = watch(on);
+      await run(on);
+      return { off, on, offW, onW };
+    };
+    const longUntil = async (pred: () => boolean) => {
+      for (let i = 0; i < 2000 && !pred(); i += 1) await Bun.sleep(1);
+    };
+
+    test("all clean: equal results; both samples' runs started ahead, never more than 2 one-shots at once (1 when off)", async () => {
+      const { off, on, offW, onW } = await both(() => ({}));
+      expect(pinned(on)).toEqual(pinned(off));
+      expect(on.rep()).toMatchObject({
+        dropped: undefined,
+        compared: 2,
+        samplesPrefetched: 2,
+        samplesPrefetchDiscarded: 0,
+      });
+      expect(off.rep()).toMatchObject({ samplesPrefetched: 0 });
+      // both runs started before the loop's first daemon request was answered for index 1
+      expect(on.idx(`start:${at(5)}`)).toBeLessThan(on.idx(`req:${at(2)}`));
+      expect(onW.max).toBe(2);
+      expect(offW.max).toBe(1);
+      // each prefetched run IS the sample's run: no second one-shot for it
+      expect(onW.calls.map((c) => c.id).sort()).toEqual(offW.calls.map((c) => c.id).sort());
+    });
+
+    test("P1: a skipped prefetched sample gets the same replacement as with the prefetch off", async () => {
+      const { off, on } = await both(() => ({ hooks: { stub: { [at(1)]: timedOut } } }));
+      expect(pinned(on)).toEqual(pinned(off));
+      expect(on.rep().replacements).toEqual(off.rep().replacements);
+      expect(Object.keys(on.rep().replacements)).toEqual([`Codeunit${at(1)}`]);
+      expect(on.rep().samplesPrefetched).toBe(2);
+    });
+
+    test("P2: the too-slow codeunits and their re-runs are the same", async () => {
+      const slow: RowsFn = (_m, cu) =>
+        cu === at(3)
+          ? [{ method: "T", status: "fail" as const, message: "Test exceeded 9s timeout." }]
+          : (SUITE_METHODS[cu] ?? []).map((method) => ({ method, status: "pass" as const }));
+      const { off, on, offW, onW } = await both(() => ({
+        serve: { rows: slow },
+        oneShotRows: slow,
+      }));
+      expect(pinned(on)).toEqual(pinned(off));
+      expect(on.rep().skippedTooSlow).toEqual([`Codeunit${at(3)}`]);
+      const reRuns = (w: { calls: Spawn[] }) => w.calls.filter((c) => c.id === at(3)).length;
+      expect(reRuns(onW)).toBe(reRuns(offW));
+      expect(onW.max).toBeLessThanOrEqual(2);
+    });
+
+    test("P4 and P8: a daemon error at a prefetched sample's position: its run is killed, never judged, and leaves no file", async () => {
+      // the daemon's answer for index 5 (the last sample) lacks its rows, so it is unusable (`hasEveryRow`)
+      const { off, on, onW, offW } = await both(() => ({
+        serve: {
+          rows: (_m: unknown, cu: number) =>
+            cu === at(5)
+              ? [{ method: "NotItsTest", status: "pass" as const }]
+              : (SUITE_METHODS[cu] ?? []).map((method) => ({ method, status: "pass" as const })),
+        },
+      }));
+      expect(off.rep().sampledSkipped).toHaveLength(1); // a sample's skip is recorded as a sampled skip
+      expect(pinned(on)).toEqual(pinned(off));
+      expect(on.rep()).toMatchObject({ samplesPrefetched: 2, samplesPrefetchDiscarded: 1 });
+      expect(on.rep().compared).toBe(off.rep().compared);
+      const ahead = onW.calls.find((c) => c.id === at(5) && c.signal !== undefined);
+      expect(ahead?.signal?.aborted).toBe(true);
+      expect(existsSync(ahead?.cwd ?? "")).toBe(false);
+      const left = (w: { calls: Spawn[] }) =>
+        w.calls
+          .filter((c) => c.coverageJson !== undefined && existsSync(c.coverageJson))
+          .map((c) => ({ id: c.id, ahead: c.signal !== undefined }));
+      // a later plain call's file stays in both arms (today's behaviour); a prefetched run leaves none
+      expect(left(onW)).toEqual(left(offW));
+      expect(left(onW).some((l) => l.ahead)).toBe(false);
+    });
+
+    test("P5 and P6: two samples that differ, the later finishing first: the first in plan order drops, by codeunit, in both arms", async () => {
+      const differs15: RowsFn = (_m, cu) =>
+        cu === at(1) || cu === at(5)
+          ? [{ method: "T", status: "fail" as const, message: "differs" }]
+          : (SUITE_METHODS[cu] ?? []).map((method) => ({ method, status: "pass" as const }));
+      const seen: { off: [string, string][]; on: [string, string][] } = { off: [], on: [] };
+      let arm: "off" | "on" = "off";
+      const { off, on } = await both(() => {
+        const mine = seen[arm];
+        arm = "on";
+        return {
+          oneShotRows: differs15,
+          notify: (c: string, m: string) => mine.push([c, m]),
+          // index 1's run waits for index 5's to end (with the prefetch on, it does; off, the wait runs out)
+          hooks: {
+            hold: (id: number, log: string[]) =>
+              id === at(1)
+                ? longUntil(() => log.includes(`end:${at(5)}`) || log.includes(`req:${at(5)}`))
+                : Promise.resolve(),
+          },
+        };
+      });
+      expect(on.idx(`end:${at(5)}`)).toBeLessThan(on.idx(`end:${at(1)}`)); // the later sample did finish first
+      expect(pinned(on)).toEqual(pinned(off));
+      expect(on.rep().dropped).toContain(`codeunit ${at(1)}`);
+      expect(dropNotice(seen.on)).toEqual(dropNotice(seen.off));
+      expect(dropNotice(seen.on).join("\n")).toContain(`codeunit ${at(1)}`);
+    });
+
+    test("P7: a stop with a prefetched run still going leaves no one-shot process running when the fill returns", async () => {
+      const held: { r?: Rig } = {};
+      const t = await setup({
+        seams: { samplePrefetchPeakBytes: PEAK },
+        stopHandle: {
+          spent: () => false,
+          signalled: () => (held.r?.serve.requests.length ?? 0) >= 3,
+          stopForMemory: () => {},
+        },
+      });
+      held.r = t.r;
+      const w = watch(t);
+      // index 5's run never ends by itself: only a kill ends it
+      w.around = (a) =>
+        a.id === at(5) && a.signal !== undefined
+          ? new Promise((res) =>
+              a.signal?.addEventListener("abort", () => res({ spawnError: "aborted", wallMs: 0 })),
+            )
+          : undefined;
+      t.r.b.baselinePhase(true);
+      await t.r.b.activate(null);
+      await t.r.b.run(SUITE[0] ?? ref("T"), OPTS).catch(() => {});
+      t.r.b.baselinePhase(false);
+      expect(w.now).toBe(0);
+      expect(t.rep().samplesPrefetchDiscarded).toBe(1);
+    });
+
+    test("P7b (lethal-bugs): a loop one-shot waiting for a place when a stop comes never starts; the fill ends as the switch-off arm does at that stop", async () => {
+      const slow: RowsFn = (_m, cu) =>
+        cu === at(0)
+          ? [{ method: "T", status: "fail" as const, message: "Test exceeded 9s timeout." }]
+          : (SUITE_METHODS[cu] ?? []).map((method) => ({ method, status: "pass" as const }));
+      const arm = async (on: boolean) => {
+        const flag = { stop: false };
+        const held: { b?: unknown } = {};
+        const slotsOf = () =>
+          (held.b as { sampleSlots?: { waiters: unknown[] } } | undefined)?.sampleSlots;
+        const t = await setup({
+          serve: { rows: slow },
+          oneShotRows: slow,
+          ...(on ? { seams: { samplePrefetchPeakBytes: PEAK } } : {}),
+          stopHandle: { spent: () => false, signalled: () => flag.stop, stopForMemory: () => {} },
+          hooks: {
+            // both prefetches hold their places until the loop's too-slow re-run of index 0 waits for one; then the stop
+            hold: (id) =>
+              id === at(1) || id === at(5)
+                ? longUntil(() => {
+                    if ((slotsOf()?.waiters.length ?? 0) > 0) flag.stop = true;
+                    return flag.stop;
+                  })
+                : Promise.resolve(),
+          },
+        });
+        held.b = t.r.b;
+        const w = watch(t);
+        const duringFill: Spawn[] = [];
+        w.around = (a) => {
+          if (a.id === at(0) && a.signal === undefined) {
+            flag.stop = true; // the switch-off arm: the stop comes as the re-run starts (where the on arm waits)
+            if (slotsOf() !== undefined) duringFill.push(a);
+          }
+          return undefined;
+        };
+        t.r.b.baselinePhase(true);
+        await t.r.b.activate(null);
+        await t.r.b.run(SUITE[0] ?? ref("T"), OPTS).catch(() => {});
+        t.r.b.baselinePhase(false);
+        return { t, w, duringFill };
+      };
+      const off = await arm(false);
+      const on = await arm(true);
+      expect(on.t.rep().samplesPrefetched).toBe(2);
+      expect(on.duringFill).toHaveLength(0); // the waiting re-run never started its process
+      expect(off.w.calls.some((c) => c.id === at(0))).toBe(true);
+      expect(on.w.now).toBe(0);
+      expect(on.t.rep().skippedTooSlow).toEqual([`Codeunit${at(0)}`]);
+      expect(pinned(on.t)).toEqual(pinned(off.t));
+    });
+
+    test("P9: two one-shots at once never share a cwd: each reads back its own coverage.cobertura.xml", async () => {
+      const t = await setup({ seams: { samplePrefetchPeakBytes: PEAK } });
+      const w = watch(t);
+      const mismatch: number[] = [];
+      let written = 0;
+      w.around = async (a) => {
+        if (a.signal === undefined) return undefined; // only the two prefetches run at once here
+        await mkdir(a.cwd, { recursive: true });
+        const file = join(a.cwd, "coverage.cobertura.xml");
+        await writeFile(file, `codeunit ${a.id}`);
+        written += 1;
+        await longUntil(() => written >= 2); // both have written before either reads back
+        if ((await readFile(file, "utf8")) !== `codeunit ${a.id}`) mismatch.push(a.id);
+        return undefined;
+      };
+      await run(t);
+      expect(written).toBe(2);
+      expect(w.max).toBe(2);
+      expect(mismatch).toEqual([]);
+    });
+
+    test("P3: K counts processes and the declared peak bounds admission; no room means no prefetch, no daemon closed, no stop", async () => {
+      const guardedPeak = async (peak: number) => {
+        const t = await setup({
+          extra: { memoryHeadroomGb: 4 },
+          seams: {
+            memoryReader: () => memSample(20 * GIBS),
+            memorySleep: async () => {},
+            anonReader: () => GIBS,
+            samplePrefetchPeakBytes: peak,
+          },
+        });
+        const b = t.r.b as unknown as {
+          closeBaselineDaemons: () => Promise<void>;
+          memoryStopped: boolean;
+        };
+        const realClose = b.closeBaselineDaemons.bind(t.r.b);
+        let closes = 0;
+        b.closeBaselineDaemons = async () => {
+          closes += 1;
+          return realClose();
+        };
+        await run(t);
+        return { t, closes: () => closes, stopped: () => b.memoryStopped };
+      };
+      const tight = await guardedPeak(GIBS); // the declared peak, not the 28 GiB bound, says no
+      expect(tight.t.rep()).toMatchObject({ samplesPrefetched: 0, dropped: undefined });
+      expect(tight.closes()).toBe(0);
+      expect(tight.stopped()).toBe(false);
+      const roomy = await guardedPeak(64 * GIBS); // the guard's bound decides, and it has room
+      expect(roomy.t.rep().samplesPrefetched).toBeGreaterThanOrEqual(1);
+      expect(roomy.closes()).toBe(0);
+    });
+
+    test("a daemon request with no room waits for a running prefetch to end (counted); results equal the switch off", async () => {
+      // used: 16 GiB plus 4 GiB per running one-shot. Bound 28 GiB, estimate 3 GiB: both prefetches are admitted at
+      // the start; with both running, the next request (16 + 8 used, + 2 held + 1 = 33 GiB) has no room.
+      const arm = async (on: boolean) => {
+        const ref: { w?: ReturnType<typeof watch> } = {};
+        const t = await setup({
+          extra: { memoryHeadroomGb: 4 },
+          seams: {
+            memoryReader: () => memSample(16 * GIBS + (ref.w?.now ?? 0) * 4 * GIBS),
+            memorySleep: async () => {},
+            anonReader: () => GIBS,
+            ...(on ? { samplePrefetchPeakBytes: 64 * GIBS } : {}),
+          },
+        });
+        const w = watch(t);
+        ref.w = w;
+        // a prefetched run lasts until a request has waited for it (bounded, so a missing wait cannot hang)
+        w.around = (a) =>
+          a.signal !== undefined
+            ? longUntil(() => t.rep().samplesPrefetchAwaitedForMemory >= 1).then(() => undefined)
+            : undefined;
+        await run(t);
+        return t;
+      };
+      const off = await arm(false);
+      const on = await arm(true);
+      expect(on.rep().samplesPrefetched).toBe(2);
+      expect(on.rep().samplesPrefetchAwaitedForMemory).toBeGreaterThanOrEqual(1);
+      expect(pinned(on)).toEqual(pinned(off));
+    });
+
+    test("the switch: absent is off; a number turns it on; anything else is refused by name", async () => {
+      const before = process.env.LETHAL_V3_SAMPLE_PREFETCH;
+      try {
+        Reflect.deleteProperty(process.env, "LETHAL_V3_SAMPLE_PREFETCH");
+        const off = await setup();
+        await run(off);
+        expect(off.rep().samplesPrefetched).toBe(0);
+        process.env.LETHAL_V3_SAMPLE_PREFETCH = "16";
+        const on = await setup();
+        await run(on);
+        expect(on.rep().samplesPrefetched).toBe(2);
+        for (const bad of ["0", "abc", "-4", "16GiB"]) {
+          process.env.LETHAL_V3_SAMPLE_PREFETCH = bad;
+          await expect(setup()).rejects.toThrow(/al-runner-v3-sample-prefetch-refused/);
+        }
+      } finally {
+        if (before === undefined) Reflect.deleteProperty(process.env, "LETHAL_V3_SAMPLE_PREFETCH");
+        else process.env.LETHAL_V3_SAMPLE_PREFETCH = before;
+      }
+    });
+
+    test("LETHAL_V3_SEQUENTIAL_SAMPLES=1 keeps the prefetch off", async () => {
+      const t = await setup({ seams: { concurrentSamples: false, samplePrefetchPeakBytes: PEAK } });
+      const w = watch(t);
+      await run(t);
+      expect(t.rep().samplesPrefetched).toBe(0);
+      expect(w.max).toBe(1);
+    });
+  });
 });
 
 describe("PR-252: a request's wallMs is a monotonic interval", () => {

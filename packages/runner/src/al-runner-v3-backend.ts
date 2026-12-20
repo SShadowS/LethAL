@@ -1573,6 +1573,60 @@ function readSequentialSamples(): boolean {
   throw new AlRunnerV3SequentialSamplesRefusedError(v);
 }
 
+/**
+ * PR-933 (R1485): `LETHAL_V3_SAMPLE_PREFETCH=<GiB>`, the run's declared heavy-slot peak, lets the daemon fill
+ * start a planned cross-check sample's one-shot run before the loop reaches it (at most 2 baseline one-shot
+ * processes at once). Absent: off, today's fill.
+ */
+export const SAMPLE_PREFETCH_ENV = "LETHAL_V3_SAMPLE_PREFETCH";
+/** PR-933: baseline one-shot processes at once while the prefetch is on (today's fill: 1). */
+export const SAMPLE_PREFETCH_PROCESSES = 2;
+
+export class AlRunnerV3SamplePrefetchRefusedError extends Error {
+  constructor(value: string) {
+    super(
+      `al-runner-v3-sample-prefetch-refused: ${SAMPLE_PREFETCH_ENV} is "${value}"; give the run's declared heavy-slot peak in GiB (a positive number), or leave it unset`,
+    );
+    this.name = "AlRunnerV3SamplePrefetchRefusedError";
+  }
+}
+
+type SampleSlots = { live: number; readonly waiters: (() => void)[] };
+/** PR-933: waits for a free one-shot place, then takes it; true when it had to wait. */
+async function takeSampleSlot(s: SampleSlots): Promise<boolean> {
+  let waited = false;
+  while (s.live >= SAMPLE_PREFETCH_PROCESSES) {
+    waited = true;
+    await new Promise<void>((r) => s.waiters.push(r));
+  }
+  s.live += 1;
+  return waited;
+}
+/**
+ * PR-933 (lethal-bugs): a loop-started baseline one-shot that waited for a place while a stop came never starts its
+ * process. The cross-check reads it as a stop; the too-slow re-run stops the fill. Only the prefetch reaches it.
+ */
+const STOPPED_BEFORE_START = "stopped-while-waiting-for-a-place";
+/** PR-933: takes a free place, or says no at once (a prefetch never waits). */
+function tryTakeSampleSlot(s: SampleSlots): boolean {
+  if (s.live >= SAMPLE_PREFETCH_PROCESSES) return false;
+  s.live += 1;
+  return true;
+}
+function giveSampleSlot(s: SampleSlots): void {
+  s.live -= 1;
+  s.waiters.shift()?.();
+}
+
+/** PR-933: the declared peak in bytes, or undefined (off). */
+function readSamplePrefetchPeak(): number | undefined {
+  const v = process.env[SAMPLE_PREFETCH_ENV];
+  if (v === undefined || v === "") return undefined;
+  const gib = Number(v);
+  if (!/^\d+(\.\d+)?$/.test(v) || !(gib > 0)) throw new AlRunnerV3SamplePrefetchRefusedError(v);
+  return gib * 2 ** 30;
+}
+
 /** PR-241: `LETHAL_V3_PACK_ENTRIES=<n>` packs consecutive prefetch units of a lane into one request (A/B knob, off by default). */
 export const PACK_ENTRIES_ENV = "LETHAL_V3_PACK_ENTRIES";
 
@@ -4195,6 +4249,10 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     samplesOverlapped: 0,
     samplesSequential: 0,
     sampleMemoryAtStart: undefined as number | undefined,
+    /** PR-933: one-shots started ahead, ahead runs never judged (killed), and daemon requests that first waited for one. */
+    samplesPrefetched: 0,
+    samplesPrefetchDiscarded: 0,
+    samplesPrefetchAwaitedForMemory: 0,
     /** PR-707: the daemons (lanes) the per-test fill ran on, and its extra per-lane samples compared (apart from `compared`'s plan). */
     perTestDaemons: 0,
     laneSampleCompares: 0,
@@ -4407,6 +4465,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     concurrentSamples?: boolean;
     /** PR-119: the baseline daemon's RSS for a sample's admission (the DBM gate leg fixes it). Absent: read per pid. */
     sampleRss?: () => number;
+    /** PR-933: the declared peak in bytes, which turns the sample prefetch on. Absent: `LETHAL_V3_SAMPLE_PREFETCH`. */
+    samplePrefetchPeakBytes?: number;
     /** R948: runs the daemon baseline's codeunits last to first (the order proof's second order). */
     reverseBaselineOrder?: true;
   } = {};
@@ -4414,6 +4474,13 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   private readonly speculateOn: boolean;
   /** PR-119: `LETHAL_V3_SEQUENTIAL_SAMPLES=1`, read at construction; `seams.concurrentSamples` overrides it. */
   private readonly sequentialSamplesEnv: boolean;
+  /** PR-933: `LETHAL_V3_SAMPLE_PREFETCH`'s declared peak in bytes, read at construction (a bad value refuses here). */
+  private readonly samplePrefetchEnv: number | undefined;
+  /**
+   * PR-933: while a fill runs with the prefetch on, the count of baseline one-shot processes and their waiters.
+   * A prefetch only takes a free place; any other baseline one-shot waits for one. Undefined: no limit (today).
+   */
+  private sampleSlots: SampleSlots | undefined;
   /** PR-241: the pack cap in entries (option or `LETHAL_V3_PACK_ENTRIES`, read at construction); undefined = off. */
   private readonly packEntries: number | undefined;
   /** PR-281: `LETHAL_V3_UNIT_ORDER` (option or env, read at construction). */
@@ -4832,6 +4899,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     this.sidecarBesideSeen = sidecarBesideBinary(cfg.alRunnerPath, this.cfg.alRunnerPath);
     this.speculateOn = cfg.speculateBaseline ?? readSpeculateBaseline();
     this.sequentialSamplesEnv = readSequentialSamples();
+    this.samplePrefetchEnv = readSamplePrefetchPeak();
     this.packEntries = cfg.packEntries ?? readPackEntries(); // refuses a bad value here, at startup
     this.unitOrderKnob = cfg.unitOrder ?? readUnitOrder(); // refuses a bad value here, at startup
     // R1463: read only for the order that uses it; a named store that does not fit refuses here, at startup.
@@ -7237,14 +7305,35 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     reason: V3BaselineOneShotTimed["reason"],
     /** One test alone (a per-test sample): its ref and `--test-exact` selection. Absent: the whole codeunit. */
     only?: { readonly ref: TestMethodRef; readonly test: string },
+    /**
+     * PR-933: a prefetch. The caller already took its memory hold (no blocking gate: over the bound that gate closes
+     * the baseline daemons) and its process place; the run has its own cwd and can be killed through `signal`.
+     */
+    ahead?: { readonly signal: AbortSignal; readonly cwd: string },
   ): Promise<BaselineAnswer | NoOneShotAnswer> {
     // Must stay the first statement, with no await before it: PR-119's `beforeRequest` relies on the gate being queued.
-    if (!(await this.memoryGate(true))) return { noAnswer: "memory-gate" };
+    if (ahead === undefined && !(await this.memoryGate(true))) return { noAnswer: "memory-gate" };
+    // PR-933: with the prefetch on, at most SAMPLE_PREFETCH_PROCESSES baseline one-shots run at once.
+    const slots = this.sampleSlots;
+    if (slots !== undefined && ahead === undefined && (await takeSampleSlot(slots))) {
+      // PR-933: a stop that came while this run waited for a place: its process never starts.
+      if (
+        this.stopHandle?.spent() === true ||
+        this.stopHandle?.signalled() === true ||
+        this.memoryStopped
+      ) {
+        giveSampleSlot(slots);
+        this.memoryRelease();
+        return { noAnswer: STOPPED_BEFORE_START };
+      }
+    }
     const covDir = join(this.cfg.instrumentedDir, "cov");
     let covPath = "";
     let made: Awaited<ReturnType<AlRunnerV3Backend["spawnCodeunit"]>>;
     try {
       await mkdir(covDir, { recursive: true });
+      // PR-933: v3 writes coverage.cobertura.xml into its cwd (R645); a prefetch never shares the lane's.
+      if (ahead !== undefined) await mkdir(ahead.cwd, { recursive: true });
       this.callSeq += 1;
       covPath = join(covDir, `call-${this.callSeq}.json`);
       await rm(covPath, { force: true });
@@ -7252,15 +7341,19 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         id,
         stopSeconds,
         coverageJson: coverage ? covPath : undefined,
-        cwd: lane.scratchCwd(),
+        cwd: ahead?.cwd ?? lane.scratchCwd(),
         activeDir: lane.realActive ?? resolve(lane.activeDir()),
         testDir: this.realTestDir ?? resolve(this.cfg.testDir),
         beforeSpawn: () => this.checkBound(lane),
+        ...(ahead !== undefined ? { signal: ahead.signal } : {}),
         // R1443: a whole codeunit is sampled once; a codeunit's single tests can be sampled often, and share one copy.
         ...(only !== undefined ? { onlyTest: only.test } : { storeCompiled: false }),
       });
     } finally {
       this.memoryRelease(); // a throw anywhere from the mkdir on still gives the hold back
+      if (slots !== undefined) giveSampleSlot(slots);
+      if (ahead !== undefined)
+        await rm(ahead.cwd, { recursive: true, force: true }).catch(() => {});
     }
     // PR-113: every baseline one-shot process is timed, whatever it answered (events stream only).
     if (!("spawnError" in made)) {
@@ -7320,8 +7413,32 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       "cross-check",
       s.only,
     );
+    return this.judgeSample(shot, s);
+  }
+
+  /**
+   * PR-933: the judgement of a cross-check sample's one-shot answer (every stats change of a sample is here), apart
+   * from the run, so a prefetched run is judged where the loop judges today's.
+   */
+  private judgeSample(
+    shot: BaselineAnswer | NoOneShotAnswer,
+    s: {
+      readonly key: number;
+      readonly name: string;
+      readonly id: number;
+      readonly subject: string;
+      readonly what: string;
+      readonly daemon: BaselineAnswer;
+      readonly only?: { readonly ref: TestMethodRef; readonly test: string };
+    },
+  ): CrossCheckResult {
     if ("noAnswer" in shot) {
-      if (this.stopHandle?.spent() === true || this.memoryStopped) return { kind: "stop" };
+      if (
+        this.stopHandle?.spent() === true ||
+        this.memoryStopped ||
+        shot.noAnswer === STOPPED_BEFORE_START // PR-933
+      )
+        return { kind: "stop" };
       if (SKIPPABLE_NO_ANSWER.includes(shot.noAnswer)) {
         this.uncleanCalls.add(s.key); // R6: never served from the daemon, for the whole session
         this.noteSkip("error", s.name, true, shot.noAnswer);
@@ -7414,6 +7531,19 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     // and nothing is applied until the loop settles it (`settle`), so one-shots never run beside a
     // daemon request the memory read did not admit, and the first drop still wins.
     const concurrent = this.seams.concurrentSamples ?? !this.sequentialSamplesEnv;
+    // PR-933 (R1485): with a declared peak, a planned sample's one-shot RUN may start before the loop reaches it.
+    // Its judgement, the settle, the apply and every drop stay where they are; only the time the run ends moves.
+    const prefetchPeak = concurrent
+      ? (this.seams.samplePrefetchPeakBytes ?? this.samplePrefetchEnv)
+      : undefined;
+    type AheadRun = { a: BaselineAnswer | NoOneShotAnswer } | { threw: unknown };
+    const prefetched = new Map<
+      number,
+      { readonly ac: AbortController; done: boolean; readonly run: Promise<AheadRun> }
+    >();
+    const startedAhead = new Set<number>();
+    const discarded: Promise<AheadRun>[] = [];
+    let fillOver = false;
     let inflight:
       | {
           readonly id: number;
@@ -7427,7 +7557,17 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     let curPos = 0; // the loop's position, for a `replace` at a settle
     this.baselineStats.samplesOverlapped = 0;
     this.baselineStats.samplesSequential = 0;
+    this.baselineStats.samplesPrefetched = 0;
+    this.baselineStats.samplesPrefetchDiscarded = 0;
+    this.baselineStats.samplesPrefetchAwaitedForMemory = 0;
     this.announceMemoryGuard();
+    if (prefetchPeak !== undefined) {
+      const est = this.memoryEstimate();
+      const gib = (b: number) => (b / 2 ** 30).toFixed(1);
+      console.warn(
+        `[lethal] al-runner-v3-sample-prefetch (PR-933): up to ${SAMPLE_PREFETCH_PROCESSES} baseline one-shots at once (today 1); declared peak ${gib(prefetchPeak)} GiB. Book this run's heavy-slot --peak at today's peak + ${Math.ceil(est / 2 ** 30)} GiB (one more one-shot, estimated ${gib(est)} GiB), and give that booked peak here.`,
+      );
+    }
     const guard = this.memoryGuard;
     // (read only when samples may overlap, so a sequential fill makes the guard's reads it always did)
     this.baselineStats.sampleMemoryAtStart =
@@ -7471,10 +7611,88 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         return "ok";
       return replace(`Codeunit${id}`, pos);
     };
+    /** PR-933: a sample's result: its prefetched run, judged now, else today's whole cross-check. */
+    const sampleResult = (id: number, daemon: BaselineAnswer): Promise<CrossCheckResult> => {
+      const pre = prefetched.get(id);
+      if (pre === undefined)
+        return this.crossCheckSample(lane, stopSeconds, coverage, sampleArgs(id, daemon));
+      prefetched.delete(id);
+      return pre.run.then((res) => {
+        if ("threw" in res) throw res.threw;
+        return this.judgeSample(res.a, sampleArgs(id, daemon));
+      });
+    };
     const check = async (id: number, daemon: BaselineAnswer, pos: number): Promise<Step> => {
       this.baselineStats.samplesSequential += 1;
-      const r = await this.crossCheckSample(lane, stopSeconds, coverage, sampleArgs(id, daemon));
+      const r = await sampleResult(id, daemon);
       return apply(id, r, pos, "place");
+    };
+    /**
+     * PR-933: a prefetch's admission, never the blocking gate: one more one-shot and the next daemon request fit under
+     * the lower of the guard's bound and the declared peak. With no guard, the process count alone limits it.
+     */
+    const admitAhead = (peak: number): boolean => {
+      const g = this.memoryGuard;
+      if (g === undefined || g === "off") return true;
+      const s = g.read();
+      if (s === undefined) return false;
+      const est = this.memoryEstimate();
+      return s.usedBytes + this.memoryHeld * est + est + est <= Math.min(g.boundBytes, peak);
+    };
+    /** PR-933: starts planned samples' runs ahead of the loop, in plan order, while a place and the memory allow. */
+    const pump = (): void => {
+      const slots = this.sampleSlots;
+      if (prefetchPeak === undefined || slots === undefined || fillOver) return;
+      for (const id of planned) {
+        if (
+          this.stopHandle?.spent() === true ||
+          this.stopHandle?.signalled() === true ||
+          this.memoryStopped
+        )
+          return;
+        if (startedAhead.has(id) || ids.indexOf(id) <= curPos) continue;
+        // plan order: when this one cannot start, no later one starts before it
+        if (!admitAhead(prefetchPeak) || !tryTakeSampleSlot(slots)) return;
+        const g = this.memoryGuard;
+        if (g !== undefined && g !== "off") this.memoryHeld += 1; // given back by the one-shot's finally
+        const ac = new AbortController();
+        const run = this.oneShotBaselineAnswer(
+          lane,
+          id,
+          stopSeconds,
+          coverage,
+          "cross-check",
+          undefined,
+          { signal: ac.signal, cwd: join(lane.scratchCwd(), `prefetch-${id}`) },
+        ).then(
+          (a) => ({ a }),
+          (threw: unknown) => ({ threw }),
+        );
+        const entry = { ac, done: false, run };
+        // The loop pumps at every position too, so an error a pump throws here is thrown there as well.
+        void run.then(() => {
+          entry.done = true;
+          try {
+            pump();
+          } catch {}
+        });
+        prefetched.set(id, entry);
+        startedAhead.add(id);
+        this.baselineStats.samplesPrefetched += 1;
+      }
+    };
+    /**
+     * PR-933: a prefetched run the loop will never judge: killed, never judged, awaited at the fill's end.
+     * Invariant: every planned id the loop reaches is judged (`sampleResult`) or discarded here; nothing removes an
+     * id from `plan` mid-fill. A change that does must discard its prefetch, or it holds a place until the finally.
+     */
+    const discard = (id: number): void => {
+      const pre = prefetched.get(id);
+      if (pre === undefined) return;
+      prefetched.delete(id);
+      pre.ac.abort();
+      this.baselineStats.samplesPrefetchDiscarded += 1;
+      discarded.push(pre.run);
     };
     /** Applies the in-flight sample's result, if any. A sample that threw throws its original error here. */
     const settle = async (when: "settle" | "stop" = "settle"): Promise<Step> => {
@@ -7518,6 +7736,14 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       return s.usedBytes + this.memoryHeld * est + Math.max(0, size - est) + est <= g.boundBytes;
     };
     const beforeRequest = async (): Promise<Step> => {
+      // PR-933: a running prefetch never makes the in-flight sample settle early: when the read has no room for the
+      // request, the prefetches end first (their runs only; nothing is judged here), oldest first.
+      for (;;) {
+        const running = [...prefetched.values()].find((p) => !p.done);
+        if (running === undefined || roomForRequest(this.memoryEstimate())) break;
+        this.baselineStats.samplesPrefetchAwaitedForMemory += 1;
+        await running.run;
+      }
       const size = inflight?.size;
       if (size === undefined) return "ok";
       // The sample's own gate is queued on the chain: wait for it, so its reservation is in `memoryHeld`.
@@ -7626,9 +7852,12 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       return batchFailed ? { got, batchFailed: true } : { got };
     };
     let loopError: { readonly e: unknown } | undefined;
+    // PR-933: set here, next to the `try` whose `finally` clears it.
+    if (prefetchPeak !== undefined) this.sampleSlots = { live: 0, waiters: [] };
     try {
       for (const [pos, id] of ids.entries()) {
         curPos = pos;
+        pump();
         let got = batched.get(id);
         if (got === undefined) {
           const group = this.batchingOn(coverage) ? groupAt.get(id) : undefined;
@@ -7674,6 +7903,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         const isSample = plan.has(id);
         reached(id);
         if (got === undefined) {
+          discard(id); // PR-933: today this sample's one-shot never runs, so its prefetch is never judged
           this.noteSkip("error", `Codeunit${id}`, isSample, "daemon-error");
           unusable += 1;
           if (unusable >= 2) {
@@ -7720,9 +7950,10 @@ export class AlRunnerV3Backend implements ExecutionBackend {
           const size = admit(pos);
           if (size !== undefined) {
             const chainBefore = this.memoryChain;
-            const p = this.crossCheckSample(lane, stopSeconds, coverage, sampleArgs(id, got));
+            const ahead = prefetched.has(id); // PR-933: its run holds no gate; its hold is given back when it ends
+            const p = sampleResult(id, got);
             // `beforeRequest` waits on `memoryChain` to see this sample's reservation: its gate must be queued now.
-            if (this.memoryChain === chainBefore)
+            if (!ahead && this.memoryChain === chainBefore)
               throw new Error(
                 "al-runner-v3-sample-gate-not-queued: a concurrent cross-check sample did not queue its memory gate before its first await (PR-119)",
               );
@@ -7759,6 +7990,10 @@ export class AlRunnerV3Backend implements ExecutionBackend {
             coverage,
             "too-slow",
           );
+          if ("noAnswer" in shot && shot.noAnswer === STOPPED_BEFORE_START) {
+            stopped = true; // PR-933: a stop came while it waited for a place
+            break;
+          }
           if ("noAnswer" in shot) continue; // no clean one-shot: its own call runs it
           if (this.stopHandle?.signalled() === true) {
             stopped = true;
@@ -7796,11 +8031,22 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       // PR-119: the sample never outlives the fill. Only a throw is acted on here: a skipped, dropped
       // or compared result is not applied (no replacement, no drop notice, no keep).
       let sampleError: { readonly e: unknown } | undefined;
+      // PR-933: no prefetch outlives the fill. A run the loop never judged is killed, then awaited; today it would
+      // not have run, so its throw is only logged.
+      fillOver = true;
+      for (const id of [...prefetched.keys()]) discard(id);
       if (inflight !== undefined) {
         const res = await inflight.promise;
         inflight = undefined;
         if ("threw" in res) sampleError = { e: res.threw };
       }
+      for (const res of await Promise.all(discarded)) {
+        if ("threw" in res)
+          console.warn(
+            `[lethal] al-runner-v3-sample-prefetch-discarded: a prefetched cross-check run the fill never judged threw (${res.threw instanceof Error ? res.threw.message : String(res.threw)}); it is not thrown, since without the prefetch that run would not have happened.`,
+          );
+      }
+      this.sampleSlots = undefined;
       // The test-mode daemon is not needed again; the per-test baseline starts its own.
       await this.closeLane(lane, "baseline-end");
       const s = this.baselineStats;
@@ -7811,6 +8057,10 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       console.warn(
         `[lethal] al-runner-v3 baseline samples (PR-119): ${s.samplesOverlapped} overlapped, ${s.samplesSequential} sequential.`,
       );
+      if (prefetchPeak !== undefined)
+        console.warn(
+          `[lethal] al-runner-v3 baseline sample prefetch (PR-933): ${s.samplesPrefetched} started ahead, ${s.samplesPrefetchDiscarded} discarded, ${s.samplesPrefetchAwaitedForMemory} daemon request(s) waited for one (memory).`,
+        );
       if (sampleError !== undefined) {
         // The sample's error comes first in sequential order, so it wins; the loop's is named.
         if (loopError !== undefined)
@@ -8417,6 +8667,12 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     readonly samplesSequential: number;
     /** PR-119: `memory.current` at the fill's start, or undefined (no guard, or unreadable). */
     readonly sampleMemoryAtStart: number | undefined;
+    /** PR-933: planned samples whose one-shot started before the loop reached them. */
+    readonly samplesPrefetched: number;
+    /** PR-933: of those, the ones never judged (the loop did not reach them as samples); their process was killed. */
+    readonly samplesPrefetchDiscarded: number;
+    /** PR-933: daemon requests that first waited for a running prefetch, because the memory read had no room. */
+    readonly samplesPrefetchAwaitedForMemory: number;
     /** PR-707: the daemons the per-test fill ran on (0: no per-test fill). */
     readonly perTestDaemons: number;
     /** PR-707: per-lane samples compared beyond the plan's; `compared` includes them. */
@@ -8432,6 +8688,9 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       samplesOverlapped: s.samplesOverlapped,
       samplesSequential: s.samplesSequential,
       sampleMemoryAtStart: s.sampleMemoryAtStart,
+      samplesPrefetched: s.samplesPrefetched,
+      samplesPrefetchDiscarded: s.samplesPrefetchDiscarded,
+      samplesPrefetchAwaitedForMemory: s.samplesPrefetchAwaitedForMemory,
       replaced: Object.keys(s.replacements).length,
       replacements: { ...s.replacements },
       served: s.served,
