@@ -2277,7 +2277,7 @@ linuxOnly("R814: the two tracks", () => {
     const g = JSON.parse(await readFile(join(cur, ".gated"), "utf8"));
     expect(g.warnFacts?.["known-pair:10882"]).toBe("unacknowledged");
     expect(seen.logs.join("\n")).toContain(
-      "is exposed and not acknowledged: written into its .gated as unacknowledged",
+      "91253f2d6 is exposed and not acknowledged: written into current's .gated as unacknowledged",
     );
   });
 
@@ -4913,6 +4913,29 @@ linuxOnly("R859: refreshRows", () => {
     expect(a.batchFacts).toEqual(OLD);
   });
 
+  // R1484 (lethal-code's SHOULD, settled as "write, never hold"). Red: hold a refresh like a candidate.
+  test("R1484 I: a refresh of an exposed, unacked row passes (no hold), and the row carries `unacknowledged`", async () => {
+    const p = await world();
+    const q = mk(p, {
+      ancestor: () => false,
+      knownPairs: [
+        {
+          id: "10882",
+          present: "a1".repeat(20),
+          fixedBy: null,
+          issue: "https://example.invalid/10882",
+          caveat: "c",
+          acks: [],
+        },
+      ],
+      orderOf: () => "ahead",
+    });
+    expect(await refreshRows(q.deps, ["edge-aaaaaaaaa"])).toEqual(["pass"]);
+    const [a] = JSON.parse(await readFile(p, "utf8"));
+    expect(a.warnFacts?.["known-pair:10882"]).toBe("unacknowledged");
+    expect(q.seen.logs.join("\n")).toContain("written into its refreshed row as unacknowledged");
+  });
+
   test("R-996 (review): a refresh runs no upstream repros", async () => {
     const p = await world({ warnFacts: { "serve-keep-reasons": "differs" } });
     const { deps } = mk(p, {
@@ -5574,6 +5597,31 @@ linuxOnly("PR-226: privateGateOnce", () => {
     expect(r.dir).toBe(join(priv, "private", dirs[0] ?? ""));
     expect(existsSync(join(r.dir ?? "", "receipt.json"))).toBe(true);
     expect(w.seen.gates).toEqual([GATED_COMMIT]);
+  });
+
+  // R1484 (lethal-code's MUST). Red: skip the known-pair check for a private gate.
+  test("R1484 H: a private gate of an exposed, unacked build passes (no hold), and its copy's .gated carries `unacknowledged`", async () => {
+    const present = "a1".repeat(20);
+    const w = await world({
+      knownPairs: [
+        {
+          id: "10882",
+          present,
+          fixedBy: null,
+          issue: "https://example.invalid/10882",
+          caveat: "c",
+          acks: [],
+        },
+      ],
+      orderOf: () => "ahead",
+    });
+    const r = await w.run();
+    expect(r.outcome).toBe("pass");
+    const g = JSON.parse(await readFile(join(priv, "builds", TAG, ".gated"), "utf8"));
+    expect(g.warnFacts?.["known-pair:10882"]).toBe("unacknowledged");
+    expect(w.seen.logs.join("\n")).toContain(
+      "is exposed and not acknowledged: written into this private copy's .gated as unacknowledged",
+    );
   });
 
   for (const [name, outcome] of [

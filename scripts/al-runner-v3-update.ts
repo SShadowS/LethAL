@@ -1789,34 +1789,40 @@ export async function gateOne(
       return "held";
     }
     // pass
-    // R1484 (PR-935): a known upstream pair. A private gate's copy never becomes `current` or a row, so it is not asked.
+    // R1484 (PR-935): a known upstream pair, on every path. Only a pass that would move `current` or write a NEW row is
+    // held. A regate (current itself), a refresh (the row exists) and a private gate (an explicit choice whose copy
+    // LethAL runs) are not held: their record carries the fact as `unacknowledged`, so every session shows the caveat.
     let pairFacts: Record<string, string> | undefined;
-    if (!priv) {
-      const build = commitOfVersion(version);
-      let state: readonly KnownPairState[];
-      try {
-        state = await knownPairState(deps, build);
-      } catch (err) {
-        await deps.log(`${deps.now()} ${tag}: infra-fail: known pairs: ${String(err)}`);
-        return infra(deps, name);
-      }
-      const unacked = state.filter((s) => !s.acked).map((s) => s.id);
-      if (unacked.length > 0 && opts.regateAt === undefined) {
-        await keepHeld();
-        await deps.log(
-          `${deps.now()} ${tag}: known pair ${unacked.join(", ")}: not acknowledged for ${build}: current not moved, no row; a person decides (R1484)`,
-        );
-        return "held";
-      }
-      if (unacked.length > 0)
-        await deps.log(
-          `${deps.now()} ${tag}: known pair ${unacked.join(", ")}: current ${build} is exposed and not acknowledged: written into its .gated as unacknowledged; no candidate moves current until an ack (R1484)`,
-        );
-      if (state.length > 0)
-        pairFacts = Object.fromEntries(
-          state.map((s) => [knownPairFactKey(s.id), s.acked ? "acknowledged" : "unacknowledged"]),
-        );
+    const build = commitOfVersion(version);
+    let state: readonly KnownPairState[];
+    try {
+      state = await knownPairState(deps, build);
+    } catch (err) {
+      await deps.log(`${deps.now()} ${tag}: infra-fail: known pairs: ${String(err)}`);
+      return infra(deps, name);
     }
+    const unacked = state.filter((s) => !s.acked).map((s) => s.id);
+    if (unacked.length > 0 && opts.regateAt === undefined && !refresh) {
+      await keepHeld();
+      await deps.log(
+        `${deps.now()} ${tag}: known pair ${unacked.join(", ")}: not acknowledged for ${build}: current not moved, no row; a person decides (R1484)`,
+      );
+      return "held";
+    }
+    if (unacked.length > 0) {
+      const what = priv
+        ? "this private copy's .gated"
+        : refresh
+          ? "its refreshed row"
+          : "current's .gated";
+      await deps.log(
+        `${deps.now()} ${tag}: known pair ${unacked.join(", ")}: ${build} is exposed and not acknowledged: written into ${what} as unacknowledged; no candidate moves current until an ack (R1484)`,
+      );
+    }
+    if (state.length > 0)
+      pairFacts = Object.fromEntries(
+        state.map((s) => [knownPairFactKey(s.id), s.acked ? "acknowledged" : "unacknowledged"]),
+      );
     if (refresh) {
       // R859: the gate must have judged by the row's own pin, or the pass says nothing about the row.
       // PR-226: the same check for a private gate, against the pin it was asked to judge by (`pinRootOf`).
