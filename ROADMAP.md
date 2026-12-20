@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**43 of 1446 records have work left (`tracked: PR-NNN` names the coord task).**
+**44 of 1447 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -1494,6 +1494,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1481** · Edge ea26b3cf3 ends the number-sequence cascade-existing-state refusal with "; <clause>", not PR-515's parenthesised note, so leg C reads it unkept and edge cannot move · [R1481.md](docs/roadmap/R1481.md) · done (4987e21b1)
 - **R1482** · R-937/R-989's serve-refusal kit app is not valid AL (a local variable named Key, AL0519); al-runner edge ea26b3cf3 now refuses it as BC does, so the kit runs only without that file · [R1482.md](docs/roadmap/R1482.md) · closed 2026-12-20 — a limit of the measure kit, not of LethAL: edge matches BC; PR-931's kit leaves Types.al…
 - **R1483** · A shipped gated-builds row must never carry the login-replay fact: the update script published .gated's batch facts whole, so edge-ea26b3cf3's row was refused by PR-402's reader test (R1208) · [R1483.md](docs/roadmap/R1483.md) · done (427be074f)
+- **R1485** · The baseline's cross-check samples form a serial chain that outlasts the daemon fill: run each planned sample's fresh-process run ahead (C1b) · [R1485.md](docs/roadmap/R1485.md) · tracked: PR-933
 
 ---
 
