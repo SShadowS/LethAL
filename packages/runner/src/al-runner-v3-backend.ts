@@ -7681,7 +7681,11 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         this.baselineStats.samplesPrefetched += 1;
       }
     };
-    /** PR-933: a prefetched run the loop will never judge: killed, never judged, awaited at the fill's end. */
+    /**
+     * PR-933: a prefetched run the loop will never judge: killed, never judged, awaited at the fill's end.
+     * Invariant: every planned id the loop reaches is judged (`sampleResult`) or discarded here; nothing removes an
+     * id from `plan` mid-fill. A change that does must discard its prefetch, or it holds a place until the finally.
+     */
     const discard = (id: number): void => {
       const pre = prefetched.get(id);
       if (pre === undefined) return;
