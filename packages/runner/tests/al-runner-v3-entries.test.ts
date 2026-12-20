@@ -14953,6 +14953,8 @@ describe("PR-119: cross-check samples beside the daemon", () => {
       expect(on.idx(`start:${at(5)}`)).toBeLessThan(on.idx(`req:${at(2)}`));
       expect(onW.max).toBe(2);
       expect(offW.max).toBe(1);
+      // each prefetched run IS the sample's run: no second one-shot for it
+      expect(onW.calls.map((c) => c.id).sort()).toEqual(offW.calls.map((c) => c.id).sort());
     });
 
     test("P1: a skipped prefetched sample gets the same replacement as with the prefetch off", async () => {
@@ -15165,6 +15167,37 @@ describe("PR-119: cross-check samples beside the daemon", () => {
       const roomy = await guardedPeak(64 * GIBS); // the guard's bound decides, and it has room
       expect(roomy.t.rep().samplesPrefetched).toBeGreaterThanOrEqual(1);
       expect(roomy.closes()).toBe(0);
+    });
+
+    test("a daemon request with no room waits for a running prefetch to end (counted); results equal the switch off", async () => {
+      // used: 16 GiB plus 4 GiB per running one-shot. Bound 28 GiB, estimate 3 GiB: both prefetches are admitted at
+      // the start; with both running, the next request (16 + 8 used, + 2 held + 1 = 33 GiB) has no room.
+      const arm = async (on: boolean) => {
+        const ref: { w?: ReturnType<typeof watch> } = {};
+        const t = await setup({
+          extra: { memoryHeadroomGb: 4 },
+          seams: {
+            memoryReader: () => memSample(16 * GIBS + (ref.w?.now ?? 0) * 4 * GIBS),
+            memorySleep: async () => {},
+            anonReader: () => GIBS,
+            ...(on ? { samplePrefetchPeakBytes: 64 * GIBS } : {}),
+          },
+        });
+        const w = watch(t);
+        ref.w = w;
+        // a prefetched run lasts until a request has waited for it (bounded, so a missing wait cannot hang)
+        w.around = (a) =>
+          a.signal !== undefined
+            ? longUntil(() => t.rep().samplesPrefetchAwaitedForMemory >= 1).then(() => undefined)
+            : undefined;
+        await run(t);
+        return t;
+      };
+      const off = await arm(false);
+      const on = await arm(true);
+      expect(on.rep().samplesPrefetched).toBe(2);
+      expect(on.rep().samplesPrefetchAwaitedForMemory).toBeGreaterThanOrEqual(1);
+      expect(pinned(on)).toEqual(pinned(off));
     });
 
     test("the switch: absent is off; a number turns it on; anything else is refused by name", async () => {
