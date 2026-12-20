@@ -188,6 +188,7 @@ describe("R1488: a mutant's rows are read, or counted into the bucket that says 
   });
 
   test("(c') a new prefetch releases the old prefetch's rows (no count moves, but the ledger must not hold them)", async () => {
+    // biome-ignore lint/complexity/useLiteralKeys: `rowsLedger` is private; only bracket access reads it from a test.
     const open = (s: Awaited<ReturnType<typeof rig>>): number => s.r.b["rowsLedger"].openRows;
     const fresh = await rig(() => [pass("A"), pass("B"), pass("C")]);
     await prefetch(fresh.r, ["M0003"], [A, B]);
