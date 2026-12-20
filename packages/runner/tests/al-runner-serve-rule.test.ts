@@ -464,6 +464,9 @@ describe("serveDaemonReusable, the rule alone", () => {
       // PR-515: R1000's "a kind with the other kind's tail" are kept now: the note after the prefix is free text
       `${P}an earlier test of this codeunit, A_NextTwice, changed number sequence 'TableSeq32' that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured (only a new key's IsolatedStorage.Set is)`,
       `${P}an earlier test of this codeunit, A_ChangesKey, changed isolated storage key 'R989KEY20' that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured (only a new NumberSequence.Insert is)`,
+      // R1481 (PR-515 amendment 2): edge-ea26b3cf3's number-sequence text ends with one clause, not a note
+      `${P}an earlier test of this codeunit, B_ChangesSeq, changed number sequence 'R1000SEQ' that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured; no cell has an OnRun that did more than read`,
+      `${P}an earlier test of this codeunit, A_NextTwice, changed number sequence 'CA3B3700-E56F-4BD6-A070-4F1AE1D97E85' that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured; no cell has an OnRun that did more than read`,
     ],
     closes: [
       // R1000: an unquoted or empty name, a quote inside the name, another kind
@@ -490,6 +493,34 @@ describe("serveDaemonReusable, the rule alone", () => {
       `${P}an earlier test of this codeunit, B_ChangesSeq, changed number sequence 'R1000SEQ' that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured (only a new NumberSequence.Insert Exceeded the wall time is)`,
       `${P}an earlier test of this codeunit, B_ChangesSeq, changed number sequence 'R1000SEQ' that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured (ok\rthen more)`,
       `${P}an earlier test of this codeunit, B_ChangesSeq, changed number sequence 'R1000SEQ' that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured (ok then more)`,
+      // R1481 (PR-515 amendment 2): the clause is kept for the number-sequence kind only; every unseen ending closes
+      ...[
+        // another kind with the same clause (not measured)
+        "isolated storage key 'R1000KEY'",
+        "an isolated storage key or a number sequence",
+      ].map(
+        (kind) =>
+          `${P}an earlier test of this codeunit, B_Changes, changed ${kind} that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured; no cell has an OnRun that did more than read`,
+      ),
+      ...[
+        "; timeout",
+        "; thread 'main' panicked at src/x.rs:1:1",
+        // lethal-code's read: SAFE_TAIL reaches past the clause's first words
+        "; no cell has an OnRun that did more than read thread 'main' panicked at src/x.rs:1:1",
+        "; no cell has an OnRun; that did more than read",
+        " (only a new NumberSequence.Insert is); no cell has an OnRun that did more than read",
+        "; no cell has an OnRun that did more than read (only a new NumberSequence.Insert is)",
+        "; no cell has an OnRun (that) did more than read",
+        "; no cell has an OnRun\rthat did more than read",
+        ";no cell has an OnRun that did more than read",
+        "; ",
+        ": no cell has an OnRun that did more than read",
+        ". no cell has an OnRun that did more than read",
+        "; no cell has an OnRun NotRun: out-of-scope: FindSet on the Company table",
+      ].map(
+        (end) =>
+          `${P}an earlier test of this codeunit, B_ChangesSeq, changed number sequence 'R1000SEQ' that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured${end}`,
+      ),
     ],
   };
   // R998 (coord R-998): DO's mutant-phase families, each text measured clean (`/coord/handoff/R-998/probe/`).

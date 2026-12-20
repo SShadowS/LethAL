@@ -587,6 +587,16 @@
       "from": "R-989/restart/out/serve.I.log"
     },
     {
+      "branch": "cascade-existing-state #2  \\((?!.*(?:[pP][aA][nN][iI][cC]|[tT][iI][mM][eE][oO][uU][tT]|[tT][iI][mM][eE][dD] [oO][uU][tT]|[eE][xX][cC][eE][eE][dD][eE][dD]|[wW][aA][lL][lL]|[dD][eE][aA][dD][lL][iI][nN][eE]|[tT][iI][mM][eE] [lL][iI][mM][iI][tT]))[^()\\r\\n\\u2028\\u2029]+\\)",
+      "line": "NotRun: out-of-scope: an earlier test of this codeunit, B_Changes, changed isolated storage key 'R937KEY' that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured (only a new key's IsolatedStorage.Set and the shapes of assumption runner-function-storage are)",
+      "from": "PR-931/kit/out/serve.I.log"
+    },
+    {
+      "branch": "cascade-existing-state #2 (?<=changed number sequence '[^'\\n]+' that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured); (?!.*(?:[pP][aA][nN][iI][cC]|[tT][iI][mM][eE][oO][uU][tT]|[tT][iI][mM][eE][dD] [oO][uU][tT]|[eE][xX][cC][eE][eE][dD][eE][dD]|[wW][aA][lL][lL]|[dD][eE][aA][dD][lL][iI][nN][eE]|[tT][iI][mM][eE] [lL][iI][mM][iI][tT]))(?!.*NotRun: out-of-scope:)[^();\\r\\n\\u2028\\u2029]+",
+      "line": "NotRun: out-of-scope: an earlier test of this codeunit, B_ChangesSeq, changed number sequence 'R937SEQ' that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured; no cell has an OnRun that did more than read",
+      "from": "PR-931/kit/out/serve.I2.log"
+    },
+    {
       "branch": "recordref-not-open #1 FieldCount",
       "line": "NotRun: out-of-scope: RecordRef.FieldCount on a RecordRef that is not open: BC's error text, and whether Get(RecordId) opens the table of the RecordId, are not pinned (docs/probes-needed.md)",
       "from": "R-913/repro/run2.json"
