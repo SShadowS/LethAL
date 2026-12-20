@@ -4753,6 +4753,21 @@ linuxOnly("R859: refreshRows", () => {
     expect(a2.batchFacts).toEqual(NEW);
   });
 
+  // R1483. Red: return the refreshed row without `shippedRow`.
+  test("R1483: a refresh whose gate wrote login-replay ships the row without it; other facts stay", async () => {
+    const OLD = Object.fromEntries(V3_CAPABILITY_FACTS.map((n) => [n, "matches"]));
+    const p = await world({ batchFacts: OLD });
+    const q = mk(p, {
+      ancestor: () => false,
+      batchFacts: { ...OLD, "login-replay": "matches" },
+      dbmBatched: true,
+      legs: { ...legsFor("pass"), DBM: "pass" },
+    });
+    expect(await refreshRows(q.deps, ["edge-aaaaaaaaa"])).toEqual(["pass"]);
+    const [a] = JSON.parse(await readFile(p, "utf8"));
+    expect(a.batchFacts).toEqual(OLD);
+  });
+
   test("R-996 (review): a refresh runs no upstream repros", async () => {
     const p = await world({ warnFacts: { "serve-keep-reasons": "differs" } });
     const { deps } = mk(p, {

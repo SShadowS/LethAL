@@ -2699,14 +2699,15 @@ export async function refreshRows(
           echoDropConfigSha: _oldEchoCfgSha,
           ...rest
         } = r;
-        return {
+        // R1483: a refreshed row is a shipped row too.
+        return shippedRow({
           ...rest,
           readingsDigest: v3ReadingsDigest(pin),
           lethalCommit: head,
           gatedAt: g.gatedAt,
           ...(g.warnFacts !== undefined ? { warnFacts: g.warnFacts } : {}),
           ...(g.batchFacts !== undefined ? { batchFacts: g.batchFacts } : {}),
-        };
+        });
       });
       parseGatedBuilds(next, new Set(allHandPinIds()));
       // The receipt goes first, so a crash cannot leave a row with no receipt.
