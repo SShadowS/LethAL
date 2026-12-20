@@ -1556,9 +1556,14 @@ export const V3_SERVE_SAFE_REFUSALS: Readonly<Record<string, RegExp>> = {
    * "(only a new NumberSequence.Insert and the shapes of assumption runner-function-storage are)") and will not keep a
    * wording: it is a diagnostic. The kinds and the name rules stay exact; an appended text still closes. Amendment 1
    * (c52818855): the note is a free-text tail, so it takes R612's SAFE_TAIL (no timeout or panic word) and no line break.
+   * R1481 (PR-515 Amendment 2, pre-commitment master cddd34835 and ea97f2e39): edge-ea26b3cf3 ends the number-sequence
+   * text with ONE clause instead of the note: "... is not measured; no cell has an OnRun that did more than read". The
+   * clause is kept for the kind `number sequence '<name>'` only (the lookbehind), the kind measured clean on that build
+   * with R-955's kit (`/coord/handoff/PR-931/kit/`). It takes SAFE_TAIL, holds no `(`, `)`, `;`, no line break (the
+   * note's set) and no second refusal. Every other ending, and a clause on another kind, still closes the daemon.
    */
   "cascade-existing-state": new RegExp(
-    String.raw`^NotRun: out-of-scope: an earlier test of this codeunit, [^,\n]+, changed (?:an isolated storage key or a number sequence|number sequence '[^'\n]+'|isolated storage key '[^'\n]+') that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured \(${SAFE_TAIL}[^()\r\n  ]+\)$`,
+    String.raw`^NotRun: out-of-scope: an earlier test of this codeunit, [^,\n]+, changed (?:an isolated storage key or a number sequence|number sequence '[^'\n]+'|isolated storage key '[^'\n]+') that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured(?: \(${SAFE_TAIL}[^()\r\n  ]+\)|(?<=changed number sequence '[^'\n]+' that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured); ${SAFE_TAIL}(?!.*NotRun: out-of-scope:)[^();\r\n  ]+)$`,
   ),
   /**
    * R998 (coord R-998): the families behind 19 of DO's 35 daemon closes in R-984's window t1. Each
