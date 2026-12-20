@@ -104,6 +104,7 @@ import type {
   TestVerdict,
   V3BaselineOneShotTimed,
   V3RequestTimed,
+  V3RowsAccounting,
 } from "../src/backend";
 import { baselineCoverageText } from "../src/backend";
 import { buildBackend } from "../src/cli";
@@ -11421,6 +11422,26 @@ describe("R937: a one-shot codeunit inside a serve session", () => {
     expect((await r.b.run(C, OPTS)).outcome).toBe("pass");
     expect(r.one.calls.length).toBe(one + 3); // unmutated: no echo
     expect(r.serve.requests.length).toBe(sent);
+  });
+
+  // R1488: the one-shot codeunit's rows are counted under source oneShot (C1b's prefetch serves from one-shots too).
+  test("R1488: a one-shot codeunit's mutant call is counted under source oneShot, read by the walk, balanced", async () => {
+    const r = await rig({ suite: SUITE2, serve: { rows: killsAllM1 } });
+    const acc: V3RowsAccounting[] = [];
+    r.b.setRowsAccountingSink((a) => acc.push(a));
+    markOneShot(r.b, CU2);
+    await baseline(r.b, SUITE2);
+    await r.b.prefetchMutants(plans(["M0001"], SUITE2));
+    await r.b.activate("M0001");
+    expect((await r.b.run(C, OPTS)).outcome).toBe("fail");
+    r.b.finishRowsAccounting(true);
+    const a = acc[0];
+    if (a === undefined) throw new Error("no accounting event");
+    const one = a.lines.find((l) => l.kind === "live" && l.source === "oneShot");
+    expect(one?.readMutant).toBe(1);
+    expect(one?.answered).toBeGreaterThan(0);
+    expect(one?.balanced).toBe(true);
+    expect(a.balanced).toBe(true);
   });
 
   test("a mutant call whose echo does not name the mutant is refused by name, never scored, and its call is not made", async () => {

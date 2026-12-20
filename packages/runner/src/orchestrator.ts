@@ -6603,7 +6603,10 @@ function handNotify(backend: ExecutionBackend, emit: RunEmitter): () => void {
   backend.setRequestTimedSink?.((t) => emit({ type: "serve-request-timed", ...t }));
   // PR-113: each baseline one-shot call's wall time (events stream only).
   backend.setBaselineOneShotSink?.((t) => emit({ type: "baseline-one-shot-timed", ...t }));
+  // R1488: where the session's test rows went, once, at its end (events stream only).
+  backend.setRowsAccountingSink?.((a) => emit({ type: "serve-rows-accounting", ...a }));
   return () => {
+    backend.setRowsAccountingSink?.(undefined);
     backend.setBaselineOneShotSink?.(undefined);
     backend.setRequestTimedSink?.(undefined);
     backend.setNotify?.(undefined);
@@ -9380,14 +9383,33 @@ export function registerProcessStopSignal(
   };
 }
 
+/**
+ * R1488: the rows accounting runs in a `finally`, where a throw would replace the session's report with its own
+ * error and skip the cleanups. It is a measurement, so it may only warn.
+ */
+export function finishRowsAccountingSafely(backend: ExecutionBackend, ended: boolean): void {
+  try {
+    backend.finishRowsAccounting?.(ended);
+  } catch (err) {
+    console.warn(
+      `[lethal] al-runner-v3-rows-accounting-failed: the rows accounting threw at the session's end, so this session has no serve-rows-accounting event (R1488): ${err instanceof Error ? err.message : String(err)}`,
+    );
+  }
+}
+
 export async function runSession(cfg: SessionConfig): Promise<SessionReport> {
   // R631: a link in the target or test root refuses BY NAME before anything compiles. alc and
   // al-runner follow links, so measuring around one would measure a different build.
   await refuseProjectLinks([cfg.projectDir, cfg.testDir]);
   const cleanups: Array<() => void> = [];
+  let ended = false;
   try {
-    return await runSessionBody(cfg, cleanups);
+    const report = await runSessionBody(cfg, cleanups);
+    ended = true;
+    return report;
   } finally {
+    // R1488: before the sinks come off; a throw or a stop leaves `ended` false or the backend's own stop reading says so.
+    finishRowsAccountingSafely(cfg.backend, ended);
     for (const c of cleanups) c();
   }
 }
@@ -14237,9 +14259,13 @@ function unmutatedRun(
  */
 export async function runNamedMutants(cfg: NamedMutantsConfig): Promise<NamedMutantsResult> {
   const cleanups: Array<() => void> = [];
+  let ended = false;
   try {
-    return await runNamedMutantsBody(cfg, cleanups);
+    const result = await runNamedMutantsBody(cfg, cleanups);
+    ended = true;
+    return result;
   } finally {
+    finishRowsAccountingSafely(cfg.backend, ended); // R1488
     for (const c of cleanups) c();
   }
 }

@@ -3714,6 +3714,9 @@
         "tests": {
           "type": "number"
         },
+        "rowsAnswered": {
+          "type": "number"
+        },
         "selectedOnly": {
           "const": true
         },
@@ -3817,6 +3820,124 @@
             "scan-gap",
             "kept-refusal-drift"
           ]
+        },
+        "seq": {
+          "type": "number"
+        },
+        "atMs": {
+          "type": "number"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "complete",
+        "balanced",
+        "lines",
+        "seq"
+      ],
+      "properties": {
+        "type": {
+          "const": "serve-rows-accounting"
+        },
+        "complete": {
+          "type": "boolean"
+        },
+        "balanced": {
+          "type": "boolean"
+        },
+        "lines": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "source",
+              "answered",
+              "readMutant",
+              "readConfirm",
+              "nonCovering",
+              "afterKill",
+              "unactivated",
+              "discarded",
+              "echo",
+              "pairUnused",
+              "lost",
+              "readRepro",
+              "warmup",
+              "baseline",
+              "window",
+              "balanced"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "warmup",
+                  "prefetch",
+                  "live",
+                  "pair",
+                  "baseline"
+                ]
+              },
+              "source": {
+                "type": "string",
+                "enum": [
+                  "daemon",
+                  "oneShot"
+                ]
+              },
+              "answered": {
+                "type": "number"
+              },
+              "readMutant": {
+                "type": "number"
+              },
+              "readConfirm": {
+                "type": "number"
+              },
+              "nonCovering": {
+                "type": "number"
+              },
+              "afterKill": {
+                "type": "number"
+              },
+              "unactivated": {
+                "type": "number"
+              },
+              "discarded": {
+                "type": "number"
+              },
+              "echo": {
+                "type": "number"
+              },
+              "pairUnused": {
+                "type": "number"
+              },
+              "lost": {
+                "type": "number"
+              },
+              "readRepro": {
+                "type": "number"
+              },
+              "warmup": {
+                "type": "number"
+              },
+              "baseline": {
+                "type": "number"
+              },
+              "window": {
+                "type": "number"
+              },
+              "balanced": {
+                "type": "boolean"
+              }
+            }
+          }
         },
         "seq": {
           "type": "number"

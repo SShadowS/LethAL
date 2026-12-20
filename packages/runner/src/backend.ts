@@ -804,7 +804,16 @@ export type V3RequestTimed = {
   readonly lane: number;
   readonly wallMs: number;
   readonly entries: number;
+  /**
+   * R1488: an ESTIMATE, never a count of tests run. It is every method of each codeunit the request sent (an echo entry or a
+   * single-call entry counts 1), and tests an entry excludes are NOT subtracted. `rowsAnswered` is the true count.
+   */
   readonly tests: number;
+  /**
+   * R1488: the rows the daemon actually returned for this request, counted after the rows a stop skipped are dropped. Absent
+   * on a request that threw, and on events from before it was added.
+   */
+  readonly rowsAnswered?: number;
   readonly selectedOnly?: true;
   readonly cut?: true;
   readonly failed?: true;
@@ -816,6 +825,73 @@ export type V3RequestTimed = {
   readonly discarded?: V3RequestDiscard;
   /** R1471: this request repeats one that was thrown away, for this reason. */
   readonly resend?: V3RequestDiscard;
+};
+
+/** R1488: the request kinds the rows accounting counts; `pair` is a kill pair's request (a `live` purpose, apart here). */
+export type V3RowsKind = "warmup" | "prefetch" | "live" | "pair" | "baseline";
+/** R1488: where a row came from: a serve daemon's answer, or a one-shot al-runner process. */
+export type V3RowsSource = "daemon" | "oneShot";
+/** R1488: where an answered row went. */
+export type V3RowsBucket =
+  | "readMutant"
+  | "readConfirm"
+  | "nonCovering"
+  | "afterKill"
+  | "unactivated"
+  | "discarded"
+  | "echo"
+  | "pairUnused"
+  | "lost"
+  | "readRepro"
+  | "warmup"
+  | "baseline"
+  | "window";
+
+/**
+ * R1488: one request kind and source. `answered` is the sum of the requests' `rowsAnswered`; the other counts say where those
+ * rows went. `balanced`: `answered` equals the sum of the buckets.
+ * The three `read*` counts are READS by the walk (`runTest`). The backend never claims what the store wrote; a reader
+ * compares them with the store.
+ * - `readMutant`: read while a mutant was active (a re-read of the same row counts once).
+ * - `readConfirm`: read with NONE active (the unmutated confirmation of a mutant).
+ * - `readRepro`: read while the mutant was active again right after its confirmation (a reproduction's re-read).
+ * - `nonCovering`, `afterKill`: unread rows of an activated answer, for a method the mutant's walk does not cover, and for a
+ *   covering one the walk never reached (it ended first, at the kill or another verdict).
+ * - `unactivated`: rows of a prefetched answer whose mutant was never activated.
+ * - `discarded`: rows of an answer thrown away and sent again. `echo`: an echo entry's rows. `pairUnused`: a kill pair's
+ *   rows nobody read. `warmup`, `baseline`: rows that are never mutant rows by design.
+ * - `lost`: rows of entries after a cut (re-sent), rows dropped when a daemon closed, and rows no sweep reached.
+ */
+export type V3RowsLine = {
+  readonly kind: V3RowsKind;
+  readonly source: V3RowsSource;
+  readonly answered: number;
+  readonly readMutant: number;
+  readonly readConfirm: number;
+  readonly nonCovering: number;
+  readonly afterKill: number;
+  readonly unactivated: number;
+  readonly discarded: number;
+  readonly echo: number;
+  readonly pairUnused: number;
+  readonly lost: number;
+  readonly readRepro: number;
+  readonly warmup: number;
+  readonly baseline: number;
+  /** Rows of a mutant-phase coverage or echo window (a plain request; it runs where the §6 Sleep rule is in force). */
+  readonly window: number;
+  readonly balanced: boolean;
+};
+
+/**
+ * R1488: the body of the `serve-rows-accounting` event, one per backend session. `complete` is false when the session did not
+ * end normally (an error, a stop signal, the time budget): its sweep then holds rows no walk would have read.
+ */
+export type V3RowsAccounting = {
+  readonly complete: boolean;
+  /** Every line is balanced. */
+  readonly balanced: boolean;
+  readonly lines: readonly V3RowsLine[];
 };
 
 /**
@@ -1051,6 +1127,13 @@ export interface ExecutionBackend {
   setRequestTimedSink?(sink?: (timed: V3RequestTimed) => void): void;
   /** PR-113, OPTIONAL: where the backend reports each baseline one-shot call (al-runner-v3 only); a `baseline-one-shot-timed` event. */
   setBaselineOneShotSink?(sink?: (timed: V3BaselineOneShotTimed) => void): void;
+  /** R1488, OPTIONAL: where the backend reports where the session's test rows went (al-runner-v3 only); a `serve-rows-accounting` event. */
+  setRowsAccountingSink?(sink?: (a: V3RowsAccounting) => void): void;
+  /**
+   * R1488, OPTIONAL: the session is over: sweep the rows still held and send the accounting to the sink once. `ended` is false
+   * when the session threw; a stop signal or a spent time budget also make it incomplete. Call it from a `finally`.
+   */
+  finishRowsAccounting?(ended: boolean): void;
   activate(mutantId: string | null): Promise<void>;
   run(ref: TestMethodRef, opts: RunOpts): Promise<TestVerdict>;
   /**
