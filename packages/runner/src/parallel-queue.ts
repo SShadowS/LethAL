@@ -27,6 +27,8 @@ export interface V3ParallelOwner {
   lanes(n: number): ExecutionBackend[];
   laneMayStart(k: number): boolean;
   parallelRefusal(): string | undefined;
+  /** R1490: why the lane charge switch is refused for `workers` lanes, or `undefined`. */
+  laneChargeRefusal?(workers: number): string | undefined;
 }
 
 export function asParallelOwner(b: ExecutionBackend): V3ParallelOwner | undefined {

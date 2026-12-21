@@ -170,6 +170,13 @@ class ParStub implements ExecutionBackend {
   parallelRefusal(): string | undefined {
     return this.parallelRefusalText;
   }
+  /** R1490: the lane charge refusal, by the workers asked; each ask is recorded. */
+  laneChargeAsks: number[] = [];
+  laneChargeRefusalText: ((workers: number) => string | undefined) | undefined;
+  laneChargeRefusal(workers: number): string | undefined {
+    this.laneChargeAsks.push(workers);
+    return this.laneChargeRefusalText?.(workers);
+  }
   laneMayStart(k: number): boolean {
     this.laneStarts.push(k > 0);
     return this.mayStart(k);
@@ -400,6 +407,20 @@ describe("R766 (b): --workers refusals", () => {
     );
     expect(stub.deploys).toBe(0);
     expect(stub.lanesCalls).toEqual([]);
+  });
+
+  test("R1490 T8: the lane charge refusal is asked with --workers and stops the session before a deploy, at N = 1 too", async () => {
+    for (const workers of [1, 3]) {
+      const root = await project();
+      const stub = new ParStub();
+      stub.laneChargeRefusalText = (w) => `al-runner-v3-lane-charge-refused: workers ${w}`;
+      await expect(session(root, stub, { workers })).rejects.toThrow(
+        `al-runner-v3-lane-charge-refused: workers ${workers}`,
+      );
+      expect(stub.laneChargeAsks).toEqual([workers]);
+      expect(stub.deploys).toBe(0);
+      expect(stub.lanesCalls).toEqual([]);
+    }
   });
 
   test("N = 1 is unchanged by a refusal: no lanes are built, the session runs", async () => {

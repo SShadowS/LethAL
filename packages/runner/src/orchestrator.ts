@@ -419,6 +419,7 @@ import {
   MAX_V3_WORKERS,
   OrderedCommit,
   ParallelStopError,
+  type V3ParallelOwner,
   type V3UnitOrder,
   asParallelOwner,
   lanesNotice,
@@ -11219,6 +11220,11 @@ async function runSessionBody(
   // selector binding and `compilePlainCheck` (R461) stay the owner's, once. Asked here, after
   // `decideTransport` (above): the transport and the §6 Sleep rule decide whether it may run.
   let v3Lanes: readonly ExecutionBackend[] | undefined;
+  // R1490: the lane charge switch with one lane or one-shot would do nothing; refused before anything is deployed.
+  if (caps.kind === "al-runner-v3") {
+    const why = (cfg.backend as Partial<V3ParallelOwner>).laneChargeRefusal?.(workers);
+    if (why !== undefined) throw new Error(why);
+  }
   if (caps.kind === "al-runner-v3" && workers > 1) {
     if (workers > MAX_V3_WORKERS) {
       throw new Error(

@@ -117,8 +117,10 @@ import {
   readProcessRssBytes,
 } from "./al-runner-v3-baseline-check";
 import {
+  AlRunnerV3ConfigError,
   V3_DAEMON_MAX_RSS_GB_DEFAULT,
   V3_DOWNLOAD_DEMO_DATA_DEFAULT,
+  V3_LANE_CHARGE_RECYCLE_BOUND,
   V3_NO_CLIENT_DEFAULT,
   assertBcVersionMatchesPackages,
 } from "./al-runner-v3-config";
@@ -1426,6 +1428,11 @@ export interface AlRunnerV3Config {
   readonly daemonMaxRssGb?: number;
   /** R952 (R948): recycle a serve daemon after this many requests (`alRunnerV3.daemonMaxRequests`); absent or 0 = off. */
   readonly daemonMaxRequests?: number;
+  /**
+   * R1490: `alRunnerV3.laneCharge`. Absent or `"session-max"`: today's lane gate. `"own-reading"`: each lane costs its own
+   * daemons' latest readings, and a guard sheds a lane before the memory line; needs `daemonMaxRequests` 1 to 60.
+   */
+  readonly laneCharge?: "session-max" | "own-reading";
   /** PR-227: `alRunnerV3.daemonStderrDir`: every serve daemon's full stderr, one file each. Absent: none written. */
   readonly daemonStderrDir?: string;
   /** PR-237: `alRunnerV3.serveTimings`: `--timings` on every serve daemon. Absent or false: not passed. */
@@ -4961,6 +4968,12 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     if (cfg.isolateTests === true && cfg.isolation === "auto") {
       throw new AlRunnerV3IsolateTestsWithAutoRefusedError();
     }
+    // R1490: the config parser sets the bound; a backend built directly must name it too (M rests on young daemons).
+    const bound = cfg.daemonMaxRequests ?? 0;
+    if (cfg.laneCharge === "own-reading" && !(bound >= 1 && bound <= V3_LANE_CHARGE_RECYCLE_BOUND))
+      throw new AlRunnerV3ConfigError(
+        `al-runner-v3-config-refused: laneCharge "own-reading" needs daemonMaxRequests 1 to ${V3_LANE_CHARGE_RECYCLE_BOUND}, got ${cfg.daemonMaxRequests ?? "none"} (R1490).`,
+      );
     this.cfg = {
       ...cfg,
       alRunnerPath: resolveV3Binary(cfg.alRunnerPath),
@@ -9477,6 +9490,20 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     if (!this.sleepRuleRetiredForParallel()) {
       return "al-runner-v3-workers-refused: parallel v3 needs a build whose pin retires the §6 Sleep rule (R766, R768)";
     }
+    return undefined;
+  }
+
+  /**
+   * R1490: why `"laneCharge": "own-reading"` is refused for a session of `workers`, or `undefined`. Asked where `--workers`
+   * is known, after `decideTransport`: with one lane, or on a transport but serve-entries, the switch would do nothing,
+   * and silence would read as "on".
+   */
+  laneChargeRefusal(workers: number): string | undefined {
+    if (this.cfg.laneCharge !== "own-reading") return undefined;
+    if (workers <= 1)
+      return `al-runner-v3-lane-charge-refused: "alRunnerV3.laneCharge" "own-reading" charges lanes, and --workers ${workers} runs one; use --workers 2 or more, or drop the key (R1490)`;
+    if (!this.entries)
+      return 'al-runner-v3-lane-charge-refused: "alRunnerV3.laneCharge" "own-reading" needs the serve-entries transport; this session runs one-shot (R1490)';
     return undefined;
   }
 

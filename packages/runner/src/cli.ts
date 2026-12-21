@@ -4369,6 +4369,7 @@ export function v3SectionPassThrough(c: AlRunnerV3ConfigSection) {
     memoryHeadroomGb: c.memoryHeadroomGb, // R948
     daemonMaxRssGb: c.daemonMaxRssGb, // R952
     daemonMaxRequests: c.daemonMaxRequests, // R952
+    ...(c.laneCharge === "own-reading" ? { laneCharge: "own-reading" as const } : {}), // R1490
     ...(c.daemonStderrDir !== undefined ? { daemonStderrDir: c.daemonStderrDir } : {}), // PR-227
     ...(c.serveTimings ? { serveTimings: true } : {}), // PR-237
     ...(c.companies !== undefined ? { companies: c.companies } : {}), // PR-282
