@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**44 of 1455 records have work left (`tracked: PR-NNN` names the coord task).**
+**45 of 1456 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -1503,6 +1503,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1490** · al-runner v3: a 7th lane on a full run of a large project may now fit in memory (R1181 was priced at R948's 28 GiB bound with old daemons; the cgroup is 32 GiB and 6 lanes run); re-price it by an offline replay of a full run's own per-lane readings before any build · [R1490.md](docs/roadmap/R1490.md) · tracked: PR-940
 - **R1491** · Census scripts that list files with Bun.Glob scan skip dot-folders (scan's default is dot: false), while the product's walker reads them; R737's recorded census was undercounted for one partner project; a source guard refuses an unmarked dot-skipping scan or walker · [R1491.md](docs/roadmap/R1491.md) · done (0bd6004fc)
 - **R1492** · Reusing the main session's daemons for the withheld-kill recheck (R1190's lever) is worth about 45 s on a current full partner-project run, against a design change in the verdict path · [R1492.md](docs/roadmap/R1492.md) · closed 2026-12-21 — measured limit: about 45 s of a 12,045 s run; the recheck keeps its own build and daemons
+- **R1493** · edge-b9ee01f4a reworded the GoToKey-descending refusal ("... for a row of the view that no case measures with this many rows above the rows held"), so the serve keep-list no longer matches it and leg C reads 56 kept rows, not 57 · [R1493.md](docs/roadmap/R1493.md) · tracked: PR-943
 
 ---
 
