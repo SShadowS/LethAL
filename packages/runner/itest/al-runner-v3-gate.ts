@@ -18,6 +18,7 @@ import type { AlRunnerV3Config, V3EntriesStats } from "../src/al-runner-v3-backe
 import {
   ENTRY_CARRY_PREFIX,
   LOGIN_REPLAY_FACT_ID,
+  REFUSAL_CAUSE_FACT,
   STOP_EARLIER_KILLER_FACT,
   STOP_GROUPS_FACT,
   TAIL_CUT_FACT,
@@ -680,8 +681,11 @@ export const V3_DEFECT_FACTS = [
  * (gate-only; a `diverged` is a gate-fail: a build that loses a trigger's coverage line can hide a kill). R1434: 59, the
  * fourth of them, `coverage-empty-test-entry`. PR-918: 60, the fact `login-replay` (`LOGIN_REPLAY_FACT_ID`, gate-only, outside
  * `V3_CAPABILITY_FACTS`; a `diverged` only prints `al-runner-v3-login-replay-absent` or `-differs`, `unmeasurable` is an infra-fail).
+ * R1461: 61, the warn fact `refusal-cause-parses` (`REFUSAL_CAUSE_FACT`, in `V3_WARN_FACTS`; read from `tail-cut-keeps-rows`'
+ * `midD` answer, so no new daemon; a `diverged` only prints `al-runner-v3-refusal-cause-moved`: the banner then lists
+ * those tests as "cause not recognised").
  */
-export const V3_LEG_C_FACTS = 60;
+export const V3_LEG_C_FACTS = 61;
 
 /** F4 (R639): leg C's per-fact log line, with `measured` whole. */
 export const legCFactLine = (f: {
@@ -694,7 +698,7 @@ export const legCFactLine = (f: {
  * R612 (plan r3 §2): leg C's warn facts, a third kind. Anything but `matches` prints
  * `al-runner-v3-serve-keep-reason-moved` in the log and receipt lines and changes no outcome.
  */
-export const V3_WARN_FACTS: readonly string[] = ["serve-keep-reasons"];
+export const V3_WARN_FACTS: readonly string[] = ["serve-keep-reasons", REFUSAL_CAUSE_FACT];
 
 /**
  * RC-2 (I-2): leg C's verdict. A contract fact must read `matches` and a defect fact (`defects`)
@@ -776,7 +780,12 @@ export function classifyLegC(
       );
     } else if (warns.includes(f.fact) && f.verdict !== "unmeasurable") {
       // R612 (plan r3 §2): costs only speed (the rule then closes), so it never blocks.
-      lines.push(`al-runner-v3-serve-keep-reason-moved: ${f.fact}: ${f.verdict}${m}`);
+      // R1461: each warn fact has its own code; `refusal-cause-parses` only costs the banner's cause lines.
+      const code =
+        f.fact === REFUSAL_CAUSE_FACT
+          ? "al-runner-v3-refusal-cause-moved"
+          : "al-runner-v3-serve-keep-reason-moved";
+      lines.push(`${code}: ${f.fact}: ${f.verdict}${m}`);
     } else if (f.verdict === "unmeasurable") {
       // R1000 review: a warn fact too, since an unmeasured serve-keep-reasons would let an unkept
       // refusal through unseen (a retry, never a block).

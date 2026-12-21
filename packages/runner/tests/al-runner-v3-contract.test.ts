@@ -1623,8 +1623,8 @@ describe("R612 serve-keep-reasons: a warn fact that pins V3_SERVE_SAFE_REFUSALS 
     expect(c.lines.join("\n")).toMatch(/infra-fail: serve-keep-reasons: unmeasurable/);
   });
 
-  test("V3_WARN_FACTS is exactly serve-keep-reasons, and the same divergence on a CONTRACT fact list would gate-fail", async () => {
-    expect([...V3_WARN_FACTS]).toEqual(["serve-keep-reasons"]);
+  test("V3_WARN_FACTS is exactly serve-keep-reasons and refusal-cause-parses (R1461), and the same divergence on a CONTRACT fact list would gate-fail", async () => {
+    expect([...V3_WARN_FACTS]).toEqual(["serve-keep-reasons", "refusal-cause-parses"]);
     const rows = {
       ...SERVE_ROWS,
       "Codeunit50671.CommitCall": { ...SERVE_ROWS["Codeunit50671.CommitCall"], message: "x" },
@@ -1733,6 +1733,8 @@ describe("§8 the contract probe", () => {
         "stop-groups-earlier-killer",
         // R1390
         "tail-cut-keeps-rows",
+        // R1461
+        "refusal-cause-parses",
         // R1389
         "serve-keep-clean",
         // PR-442
@@ -1950,7 +1952,7 @@ describe("PR-114a: the eight capability facts", () => {
       LOGIN_REPLAY_FACT_ID,
     ])
       expect(r.facts.find((x) => x.fact === n)?.verdict, n).toBe("matches");
-    expect(r.facts.length).toBe(60);
+    expect(r.facts.length).toBe(61);
     expect(classifyLegC(r.facts, V3_DEFECT_FACTS, V3_LEG_C_FACTS).outcome).toBe("pass");
   });
 
@@ -2136,7 +2138,7 @@ describe("PR-114a: the eight capability facts", () => {
         seen.set(name, readFileSync(join(dir, "src", "Batch.Codeunit.al"), "utf8"));
       return def;
     });
-    expect(r.facts.length).toBe(60);
+    expect(r.facts.length).toBe(61);
     expect([...seen.keys()].sort()).toEqual([...V3_CAPABILITY_FACTS, V3_CARRY_FACT].sort());
     // PR-342: stop-groups' own AL, ids 50781-50785 (its own scratch folder, so the carry fact's 50780s do not meet it).
     const stopIds = [...(stopAl ?? "").matchAll(/^codeunit (\d+) /gm)].map((m) => Number(m[1]));
@@ -2726,7 +2728,7 @@ describe("§8 the contract probe, continued", () => {
       kind: "contract",
       verdict: "matches",
     });
-    expect(r.facts.length).toBe(60);
+    expect(r.facts.length).toBe(61);
     expect(classifyLegC(r.facts, V3_DEFECT_FACTS, V3_LEG_C_FACTS).outcome).toBe("pass");
   });
 
@@ -3075,7 +3077,7 @@ describe("R639 (pre-commitment r9): leg C's BC readings", () => {
   });
 
   // Red (PR-452): drop the `stopEarlierKillerFact` push in runV3ContractProbe, or set V3_LEG_C_FACTS back to 52.
-  test("P10 (R590, r13; PR-114a; PR-340; PR-342; PR-442; PR-452; R1390; R1389; R1427; R1434; PR-918): 60 facts, 9 defect, 18 contract, 1 warn, 32 capability-kind (4 coverage facts + 8 + the carry fact + stop-groups + stop-groups-earlier-killer + tail-cut-keeps-rows + 14 entry facts + serve-keep-clean + login-replay); the old counts 59, 54, 53, 52, 38, 37, 36 and 28 are gate-fail", async () => {
+  test("P10 (R590, r13; PR-114a; PR-340; PR-342; PR-442; PR-452; R1390; R1389; R1427; R1434; PR-918; R1461): 61 facts, 9 defect, 18 contract, 2 warn (serve-keep-reasons, refusal-cause-parses), 32 capability-kind (4 coverage facts + 8 + the carry fact + stop-groups + stop-groups-earlier-killer + tail-cut-keeps-rows + 14 entry facts + serve-keep-clean + login-replay); the old counts 60, 59, 54, 53, 52, 38, 37, 36 and 28 are gate-fail", async () => {
     const r = await probe();
     const kinds = (k: string) => r.facts.filter((f) => f.kind === k).length;
     expect([
@@ -3084,8 +3086,9 @@ describe("R639 (pre-commitment r9): leg C's BC readings", () => {
       kinds("contract"),
       kinds("warn"),
       kinds("capability"),
-    ]).toEqual([60, 9, 18, 1, 32]);
-    expect(V3_LEG_C_FACTS).toBe(60);
+    ]).toEqual([61, 9, 18, 2, 32]);
+    expect(V3_LEG_C_FACTS).toBe(61);
+    expect(classifyLegC(r.facts, V3_DEFECT_FACTS, 60).outcome).toBe("gate-fail");
     expect(classifyLegC(r.facts, V3_DEFECT_FACTS, 59).outcome).toBe("gate-fail");
     expect(classifyLegC(r.facts, V3_DEFECT_FACTS, 58).outcome).toBe("gate-fail");
     expect(classifyLegC(r.facts, V3_DEFECT_FACTS, 55).outcome).toBe("gate-fail");
@@ -4890,7 +4893,7 @@ describe("R1427, R1431: the coverage facts ask as a baseline asks", () => {
     expect(factOf(r, "coverage-onrun-under-first-test")).toMatchObject({ verdict: "unmeasurable" });
     expect(factOf(r, "coverage-login-under-first-test")).toMatchObject({ verdict: "unmeasurable" });
     expect(factOf(r, "coverage-trigger-routes")).toMatchObject({ verdict: "matches" });
-    expect(r.facts.length).toBe(60);
+    expect(r.facts.length).toBe(61);
   });
 
   // Red: in coverageFacts' `answer`, drop `sumsDiffer`, or read a missing entry as an empty one; in `joined`, drop it.
