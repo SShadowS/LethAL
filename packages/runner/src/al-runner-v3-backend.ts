@@ -5017,6 +5017,11 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       throw new AlRunnerV3ConfigError(
         `al-runner-v3-config-refused: laneCharge "own-reading" needs daemonMaxRequests 1 to ${V3_LANE_CHARGE_RECYCLE_BOUND}, got ${cfg.daemonMaxRequests ?? "none"} (R1490).`,
       );
+    // R1490: with no R948 headroom there is no backstop behind the guard; the parser refuses it, and so does this.
+    if (cfg.laneCharge === "own-reading" && cfg.memoryHeadroomGb === 0)
+      throw new AlRunnerV3ConfigError(
+        'al-runner-v3-config-refused: laneCharge "own-reading" needs a memory headroom above 0 (R948 is its backstop) (R1490).',
+      );
     this.cfg = {
       ...cfg,
       alRunnerPath: resolveV3Binary(cfg.alRunnerPath),
@@ -9439,9 +9444,16 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   laneE(): number | undefined {
     const xs = this.youngReadings;
     if (xs.length < LANE_E_MIN_READINGS) return this.peakReading?.bytes;
-    const s = [...xs].sort((a, b) => a - b);
-    return s[Math.min(s.length - 1, Math.floor(0.9 * s.length))];
+    // Cached until the next young reading (review NIT 1): admission and the guard ask often, readings land less often.
+    if (this.laneECache === undefined) {
+      const s = [...xs].sort((a, b) => a - b);
+      this.laneECache = s[Math.min(s.length - 1, Math.floor(0.9 * s.length))];
+    }
+    return this.laneECache;
   }
+
+  /** R1490: `laneE`'s p90, cleared by every new young reading. */
+  private laneECache: number | undefined;
 
   /** R1490: the recycle bound the young/old rule reads (`daemonMaxRequests`, 1 to 60 under the switch). */
   private recycleBound(): number {
@@ -9452,7 +9464,10 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   private noteOwnReading(d: Daemon, reading: number | undefined): void {
     if (reading === undefined) return;
     d.reading = reading;
-    if (d.requests <= this.recycleBound()) this.youngReadings.push(reading);
+    if (d.requests <= this.recycleBound()) {
+      this.youngReadings.push(reading);
+      this.laneECache = undefined;
+    }
   }
 
   /** R1490: the request modes of this batch, by key (each a daemon a lane holds or will start). */
@@ -12612,7 +12627,10 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     let pick: { readonly k: number; readonly cost: number } | undefined;
     for (const k of this.activeLanes) {
       if (k === 0 || this.pendingSheds.has(k) || this.closingLanes.has(k)) continue;
-      const cost = v.costs.get(k)?.cg ?? 0;
+      const c = v.costs.get(k);
+      // Every active lane is priced (`ownChargedSet`); a missing cost is a broken invariant, never "costs nothing".
+      if (c === undefined) throw new Error(`al-runner-v3: shedGuard: active lane ${k} has no cost (R1490)`);
+      const cost = c.cg;
       if (pick === undefined || cost > pick.cost || (cost === pick.cost && k > pick.k))
         pick = { k, cost };
     }

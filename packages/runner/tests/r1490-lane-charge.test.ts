@@ -238,6 +238,11 @@ describe("R1490 T8: where the switch is checked", () => {
     expect(() => backend({ laneCharge: "own-reading", daemonMaxRequests: 61 })).toThrow(
       /needs daemonMaxRequests 1 to 60/,
     );
+    // review NIT 4: a backend built directly with no R948 headroom is refused too
+    expect(() =>
+      backend({ laneCharge: "own-reading", daemonMaxRequests: 60, memoryHeadroomGb: 0 }),
+    ).toThrow(/needs a memory headroom above 0/);
+    expect(() => backend({ daemonMaxRequests: 60, memoryHeadroomGb: 0 })).not.toThrow();
   });
 
   test("own-reading with --workers 1, or on one-shot, is refused by name; with 2+ on serve-entries it runs", () => {
@@ -263,6 +268,7 @@ interface Priv {
   peakReading: { bytes: number; source: "hwm" | "sampled" } | undefined;
   union: Set<number>;
   youngReadings: number[];
+  laneECache: number | undefined;
   laneParts: string | undefined;
   laneList: { daemons: Map<string, FakeDaemon> }[];
   batchModes(): string[];
@@ -331,6 +337,7 @@ const gate = (o: { own: boolean; lanes: number; usedGiB: number; peakGiB?: numbe
   /** 30 young readings of `eGiB` each: E is then `eGiB`. */
   const setE = (eGiB: number) => {
     p.youngReadings.splice(0, p.youngReadings.length, ...Array(30).fill(eGiB * G));
+    p.laneECache = undefined; // written behind noteOwnReading's back: clear its cache as it would
   };
   const notices: string[] = [];
   b.setNotify((code, message) => notices.push(`${code}: ${message}`));
@@ -957,7 +964,9 @@ describe("R1490 T7: across two batches", () => {
 });
 
 describe("R1490 T10: the recycle bound", () => {
-  test("with the parser's default the daemon recycles at request 60, on a shed (pending) lane too", () => {
+  // A shed lane's recycling needs no case of its own: the shed mark lives only in `runScopeQueue` (take and packing)
+  // and never reaches `ensureDaemon`/`overRecycleBound` (review S2: a pending-set case here could not go red).
+  test("with the parser's default the daemon recycles at request 60", () => {
     const bound = v3({ laneCharge: "own-reading" }).daemonMaxRequests;
     expect(bound).toBe(60);
     const g = guarded({ lanes: 3, usedGiB: 10, running: [1, 2] });
@@ -967,8 +976,6 @@ describe("R1490 T10: the recycle bound", () => {
     expect(p.overRecycleBound(d59)).toBe(false);
     d59.requests = 60;
     expect(p.overRecycleBound(d59)).toBe(true);
-    g.p.pendingSheds.add(2); // lane 2 shed: the unit it is running still recycles at the bound
-    expect(g.p.overRecycleBound(d59)).toBe(true);
     // off, the bound is as before: 0 never recycles
     const off = backend({}) as unknown as Priv;
     expect(off.overRecycleBound(d59)).toBe(false);
@@ -976,6 +983,31 @@ describe("R1490 T10: the recycle bound", () => {
 });
 
 describe("R1490 T11: close reason", () => {
+  test("[review S1] while a shed close runs, the lane is closing: it may not start, and it keeps the cost it had", async () => {
+    const g = guarded({ lanes: 4, usedGiB: 21, running: [1, 2, 3] });
+    g.setE(2.7);
+    for (const [k, r] of [3.0, 2.0, 3.3, 2.5].entries()) g.put(k, { readingGiB: r });
+    g.p.shedGuard();
+    expect(g.marks).toEqual([2]);
+    let release: () => void = () => {};
+    g.ctl.close = (lane) =>
+      lane === 2
+        ? new Promise<void>((res) => {
+            release = res;
+          })
+        : Promise.resolve();
+    const closing = g.b.closeShedLane(2);
+    await tick();
+    expect(g.p.closingLanes.has(2)).toBe(true);
+    expect(g.b.laneMayStart(2)).toBe(false);
+    g.b.laneMayStart(1);
+    // lane 2 is charged its cost from when the close began (3.3), not E (2.7) as an active lane with no daemon
+    expect(g.p.laneParts).toContain("lanes 0, 1, 2, 3 cost 3.0 + 2.0 + 3.3 + 2.5");
+    release();
+    await closing;
+    expect(g.p.closingLanes.has(2)).toBe(false);
+  });
+
   test("a shed lane's daemons close as lane-shed even when a hold runs closeIdleLanes as it ends", async () => {
     const g = gate({ own: true, lanes: 3, usedGiB: 10 });
     g.p.firstWarmupDone = true;
