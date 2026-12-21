@@ -2001,6 +2001,7 @@ describe("generated JSON Schemas — report and stream (R152)", () => {
         "tests-permission-refused",
         "tests-testpage-unsupported",
         "tests-testpage-refused",
+        "tests-stale-part-refused",
         "tests-restrictive-default-at-risk",
         "session-kind-mismatch",
         "runner-disagreement",

@@ -220,6 +220,7 @@ describe("Caveat union", () => {
       "tests-permission-refused": true,
       "tests-testpage-unsupported": true,
       "tests-testpage-refused": true,
+      "tests-stale-part-refused": true,
       "tests-restrictive-default-at-risk": true,
       "session-kind-mismatch": true,
       "runner-disagreement": true,
@@ -264,7 +265,7 @@ describe("Caveat union", () => {
       "prune-audit-mismatch": true,
       "bc-reach-prune-sampled": true,
     };
-    expect(Object.keys(all).length).toBe(54); // R1412: + kill-ledger-on; PR-537: + shaped-recheck-kills; PR-538: + alone-recheck-verdicts; PR-584: + run-timings-void; PR-595: + resume-baseline-drift; PR-596: + recheck-budget-exhausted; PR-658: + run-froze; PR-671: + prune-audit-mismatch, + bc-reach-prune-sampled; PR-739: + al-runner-v3-measure-mode
+    expect(Object.keys(all).length).toBe(55); // R1486: + tests-stale-part-refused; R1412: + kill-ledger-on; PR-537: + shaped-recheck-kills; PR-538: + alone-recheck-verdicts; PR-584: + run-timings-void; PR-595: + resume-baseline-drift; PR-596: + recheck-budget-exhausted; PR-658: + run-froze; PR-671: + prune-audit-mismatch, + bc-reach-prune-sampled; PR-739: + al-runner-v3-measure-mode
   });
 });
 

@@ -68,6 +68,7 @@
               "tests-permission-refused",
               "tests-testpage-unsupported",
               "tests-testpage-refused",
+              "tests-stale-part-refused",
               "tests-restrictive-default-at-risk",
               "session-kind-mismatch",
               "runner-disagreement",
@@ -1544,6 +1545,29 @@
           "items": {
             "type": "string"
           }
+        },
+        "diagnosis": {
+          "type": "string"
+        }
+      }
+    },
+    "stalePartRefused": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "tests",
+        "issue",
+        "diagnosis"
+      ],
+      "properties": {
+        "tests": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "issue": {
+          "const": "#11038"
         },
         "diagnosis": {
           "type": "string"

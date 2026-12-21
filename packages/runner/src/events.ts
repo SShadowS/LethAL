@@ -181,6 +181,7 @@ export const BASELINE_CLASSIFICATIONS = [
   "tests-permission-refused",
   "tests-testpage-unsupported",
   "tests-testpage-refused",
+  "tests-stale-part-refused",
   "stale-test-app",
   // R658: a `timeout` OUR stop ended (it carries a `stopState`); keyed on that, not on a message.
   "baseline-test-stopped",
@@ -414,6 +415,15 @@ export type RunEventInput =
        * names them when no baseline runs at all (a resume whose every batch carries).
        */
       readonly type: "tests-testpage-refused";
+      readonly tests: readonly string[];
+    }
+  | {
+      /**
+       * R1486 (upstream #11038): the session's own scan on an al-runner run, emitted once before anything is sent and only
+       * when it refused a test: every test not scored because it reads a page part after a host field edit, by qualified
+       * name. See `stale-part-scan.ts`.
+       */
+      readonly type: "tests-stale-part-refused";
       readonly tests: readonly string[];
     }
   | {

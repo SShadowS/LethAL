@@ -170,6 +170,7 @@ import { ResumeNoGreenBaselineError } from "../src/resume-baseline-drift";
 import { RestartBatchGateError } from "../src/resume-restart";
 import { identityKeyOf, serializeKey } from "../src/selection";
 import { SessionSafety, SessionUnsafeError } from "../src/session-safety";
+import { StalePartStopGroupsError, isStalePartNotRunMessage } from "../src/stale-part-scan";
 import {
   GROUP_SUITE_UNRESOLVED_HEAD,
   ONRUN_HINT,
@@ -198,7 +199,7 @@ import {
   TestAppRepublishedError,
 } from "../src/test-membership";
 import { TestPageScanError, buildTestAppModel, readTestAppSources } from "../src/testpage-scan";
-import { testPageNotRunMessage } from "../src/testpage-unsupported";
+import { isTestPageNotRunMessage, testPageNotRunMessage } from "../src/testpage-unsupported";
 import {
   type VerifyDeps,
   VerifyError,
@@ -4737,6 +4738,263 @@ describe("PR-36 (R1048, #8160): the session scan labels tests BC would refuse un
   test("the other direction: without the mock, and on bcdev, nothing is labelled", async () => {
     expect((await run(V3, false)).restrictiveDefault).toBeUndefined();
     expect((await run(CAPS_NST, true)).restrictiveDefault).toBeUndefined();
+  });
+});
+
+describe("R1486 (#11038): on al-runner a test that reads a page part after a host field edit is not scored", () => {
+  // invented names throughout
+  const STALE_TEST_AL = `codeunit 79100 "Sandbox Tests"
+{
+    Subtype = Test;
+
+    [Test]
+    procedure GreenTest()
+    begin
+    end;
+
+    [Test]
+    procedure StaleTest()
+    var
+        Card: TestPage "Some Card";
+    begin
+        Card.Amount.SetValue(5);
+        Card.Lines.Qty.AssertEquals(5);
+    end;
+}
+`;
+  // the same test with no host edit: a part read alone is not refused
+  const FRESH_TEST_AL = STALE_TEST_AL.replace("        Card.Amount.SetValue(5);\n", "");
+  const V3 = { ...CAPS_NST, kind: "al-runner-v3" as const, authoritative: false };
+
+  class CountingBackend extends QualificationBackend {
+    /** Calls to `run` per method: a refused test's counter stays 0. */
+    sentCount = new Map<string, number>();
+    constructor(private readonly caps: BackendCapabilities) {
+      super((method: string) =>
+        method === "StaleTest"
+          ? { outcome: "pass" as const, procedure: "IsUnderBudget" }
+          : { outcome: "pass" as const, procedure: "IsOverBudget" },
+      );
+      if (caps.authoritative) Object.assign(this, servesTestApp());
+    }
+    override capabilities() {
+      return this.caps;
+    }
+    override async run(ref: TestMethodRef, opts: RunOpts): Promise<TestVerdict> {
+      this.sentCount.set(ref.method, (this.sentCount.get(ref.method) ?? 0) + 1);
+      return super.run(ref, opts);
+    }
+  }
+
+  async function project(testAl = STALE_TEST_AL) {
+    const dirs = await makeProject(testAl);
+    await Bun.write(join(dirs.projectDir, "SandboxLogic.Codeunit.al"), TWO_PROC_AL);
+    await Bun.write(join(dirs.testDir, "app.json"), testAppJson());
+    return { ...dirs, ciSessionKind: "headless" as const };
+  }
+
+  test("al-runner: the test is never sent, is a synthetic skip, and the report names it with the caveat", async () => {
+    const dirs = await project();
+    const backend = new CountingBackend(V3);
+    const store = new ResultsStore(":memory:");
+    const events: RunEvent[] = [];
+    const report = await runSession({
+      backend,
+      store,
+      ...dirs,
+      selectorIds,
+      emit: [createEmitter([(e) => events.push(e)])],
+    });
+    expect(backend.sentCount.get("GreenTest")).toBeGreaterThan(0);
+    expect(backend.sentCount.get("StaleTest") ?? 0).toBe(0);
+    expect(report.stalePartRefused?.tests).toEqual(["Sandbox Tests.StaleTest"]);
+    expect(report.stalePartRefused?.issue).toBe("#11038");
+    expect(report.validity.caveats).toContain("tests-stale-part-refused");
+    expect(report.testPageRefused).toBeUndefined();
+    expect(report.unsupportedTests).toEqual([]);
+    expect(events.filter((e) => e.type === "tests-stale-part-refused").length).toBe(1);
+    const rows = store.db
+      .query("SELECT outcome, failure_message AS msg FROM test_results WHERE method = 'StaleTest'")
+      .all() as { outcome: string; msg: string }[];
+    expect(rows.map((r) => r.outcome)).toEqual(["skip"]);
+    expect(isStalePartNotRunMessage(rows[0]?.msg)).toBe(true);
+    expect(rows[0]?.msg).toContain("Card");
+    for (const m of report.mutants.filter((m) => m.procedureName === "IsUnderBudget"))
+      expect(m.verdict).toBe("no-coverage");
+  });
+
+  test("al-runner: a part read with no host edit is sent, with no field and no caveat", async () => {
+    const dirs = await project(FRESH_TEST_AL);
+    const backend = new CountingBackend(V3);
+    const report = await runSession({
+      backend,
+      store: new ResultsStore(":memory:"),
+      ...dirs,
+      selectorIds,
+    });
+    expect(backend.sentCount.get("StaleTest") ?? 0).toBeGreaterThan(0);
+    expect(report.stalePartRefused).toBeUndefined();
+    expect(report.validity.caveats).not.toContain("tests-stale-part-refused");
+  });
+
+  // A refused test may still execute inside its codeunit's run on serve-entries; under stop groups its false failure would
+  // stop the tests after it. So stop groups are refused by name while any test is refused, and only then.
+  test("al-runner with stopGroups on: refused by name while a test is stale-part refused, and not otherwise", async () => {
+    const refused = await project();
+    const backend = Object.assign(new CountingBackend(V3), { stopGroups: true });
+    const err = await runSession({
+      backend,
+      store: new ResultsStore(":memory:"),
+      ...refused,
+      selectorIds,
+    }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(StalePartStopGroupsError);
+    expect(err instanceof StalePartStopGroupsError ? err.tests : []).toEqual([
+      "Sandbox Tests.StaleTest",
+    ]);
+    expect(backend.sentCount.size).toBe(0);
+
+    const fresh = await project(FRESH_TEST_AL);
+    const ok = Object.assign(new CountingBackend(V3), { stopGroups: true });
+    const report = await runSession({
+      backend: ok,
+      store: new ResultsStore(":memory:"),
+      ...fresh,
+      selectorIds,
+    });
+    expect(report.stalePartRefused).toBeUndefined();
+    expect(ok.sentCount.get("StaleTest") ?? 0).toBeGreaterThan(0);
+  });
+
+  test("BC: the same test IS sent, with no field and no caveat", async () => {
+    const dirs = await project();
+    const backend = new CountingBackend(CAPS_NST);
+    const events: RunEvent[] = [];
+    const report = await runSession({
+      backend,
+      store: new ResultsStore(":memory:"),
+      ...dirs,
+      selectorIds,
+      emit: [createEmitter([(e) => events.push(e)])],
+    });
+    expect(backend.sentCount.get("StaleTest") ?? 0).toBeGreaterThan(0);
+    expect(report.stalePartRefused).toBeUndefined();
+    expect(report.validity.caveats).not.toContain("tests-stale-part-refused");
+    expect(events.some((e) => e.type === "tests-stale-part-refused")).toBe(false);
+  });
+
+  // The R-236c resume pattern: the stored snapshot is rewritten to hold the test GREEN (as a run from before this rule
+  // could have saved it), and the resumed run reuses it: the scan outranks the stored green row. al-runner's test app
+  // identity is its source hash, so the source stays the same between the two runs.
+  test("resume: a reused green baseline still yields the skip, and the test is not sent", async () => {
+    const dirs = await project();
+    const store = new ResultsStore(":memory:");
+    const first = await runSession({
+      backend: new CountingBackend(V3),
+      store,
+      ...dirs,
+      selectorIds,
+    });
+    expect(first.stalePartRefused?.tests).toEqual(["Sandbox Tests.StaleTest"]);
+    const [snap, ...rest] = store.db.query("SELECT id, payload FROM baseline_snapshots").all() as {
+      id: number;
+      payload: string;
+    }[];
+    if (snap === undefined || rest.length > 0) throw new Error("expected exactly one snapshot");
+    const planted = (
+      JSON.parse(snap.payload) as { ref: TestMethodRef; verdict: TestVerdict }[]
+    ).map((b) =>
+      b.ref.method === "StaleTest"
+        ? {
+            ref: b.ref,
+            verdict: {
+              ref: b.ref,
+              outcome: "pass",
+              durationMs: 5,
+              coverage: {
+                granularity: "procedure",
+                entries: [{ objectType: "Codeunit", objectId: 79000, procedure: "IsUnderBudget" }],
+              },
+            },
+          }
+        : b,
+    );
+    expect(JSON.stringify(planted)).not.toContain("not scored: LethAL refused this test");
+    store.db.run("UPDATE baseline_snapshots SET payload = ? WHERE id = ?", [
+      JSON.stringify(planted),
+      snap.id,
+    ]);
+    store.db.run("DELETE FROM test_results WHERE mutant_row_id IS NOT NULL");
+    store.db.run("DELETE FROM mutants");
+    store.db.run("UPDATE runs SET finished_at = NULL");
+    const backend = new CountingBackend(V3);
+    const events: RunEvent[] = [];
+    const report = await runSession({
+      backend,
+      store,
+      ...dirs,
+      selectorIds,
+      resume: 1,
+      emit: [createEmitter([(e) => events.push(e)])],
+    });
+    expect(events.some((e) => e.type === "warning" && e.code === "resume-baseline-reused")).toBe(
+      true,
+    );
+    expect(backend.sentCount.get("StaleTest") ?? 0).toBe(0);
+    expect(report.stalePartRefused?.tests).toEqual(["Sandbox Tests.StaleTest"]);
+    expect(report.validity.caveats).toContain("tests-stale-part-refused");
+  });
+
+  // A store written before this rule may hold kills the stale test made: on al-runner those may be the
+  // false kills the rule exists for. A resume re-scores them, never carries them (R-236c's carry rule).
+  test("resume: a saved kill by the stale-part test is re-scored without it, not carried", async () => {
+    const dirs = await project();
+    const store = new ResultsStore(":memory:");
+    await runSession({ backend: new CountingBackend(V3), store, ...dirs, selectorIds });
+    // Plant what a pre-rule run could have saved: the stale test killed IsUnderBudget's mutants.
+    store.db.run(
+      `UPDATE mutants SET verdict = 'killed', killing_test = 'StaleTest',
+         covering_tests = '["Sandbox Tests.StaleTest"]' WHERE procedure_name = 'IsUnderBudget'`,
+    );
+    store.db.run("UPDATE runs SET finished_at = NULL");
+    const events: RunEvent[] = [];
+    const report = await runSession({
+      backend: new CountingBackend(V3),
+      store,
+      ...dirs,
+      selectorIds,
+      resume: 1,
+      emit: [createEmitter([(e) => events.push(e)])],
+    });
+    const rescored = events.find(
+      (e) => e.type === "warning" && e.code === "resume-stale-part-rescored",
+    );
+    expect(rescored?.type === "warning" ? rescored.message : "").toContain(
+      "3 prior verdict(s) from run 1",
+    );
+    const underBudget = report.mutants.filter((m) => m.procedureName === "IsUnderBudget");
+    expect(underBudget.length).toBe(3);
+    for (const m of underBudget) {
+      expect(m.verdict).not.toBe("killed");
+      expect(m.carried === true).toBe(false);
+    }
+  });
+
+  test("both refusals: R-236c is checked first, so a test both refuse is named by R-236c only", () => {
+    const k = "79100::StaleTest";
+    const ref = { codeunitId: 79100, codeunitName: "Sandbox Tests", method: "StaleTest" };
+    // A BatchScope has many fields; the function reads only these two maps.
+    const scope = (testPage: boolean, stale: boolean) =>
+      ({
+        ...(testPage ? { testPageRefused: new Map([[k, "page reason"]]) } : {}),
+        ...(stale ? { stalePartRefused: new Map([[k, "stale reason"]]) } : {}),
+      }) as unknown as Parameters<typeof orchestratorModule.refusedBeforeSending>[0];
+    const both = orchestratorModule.refusedBeforeSending(scope(true, true), ref);
+    expect(isTestPageNotRunMessage(both?.failureMessage)).toBe(true);
+    expect(isStalePartNotRunMessage(both?.failureMessage)).toBe(false);
+    const staleOnly = orchestratorModule.refusedBeforeSending(scope(false, true), ref);
+    expect(isStalePartNotRunMessage(staleOnly?.failureMessage)).toBe(true);
+    expect(orchestratorModule.refusedBeforeSending(scope(false, false), ref)).toBeUndefined();
   });
 });
 
