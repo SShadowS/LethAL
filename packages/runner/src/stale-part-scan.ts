@@ -1,0 +1,171 @@
+/**
+ * R1486 (upstream #11038): which tests are not sent to al-runner because they read a page part after a host field edit.
+ *
+ * al-runner (edge-ea26b3cf3) does not refresh a page part's rows after a HOST field's validate writes them; BC does. A test that
+ * edits a host field and then reads the part can pass on BC and fail on al-runner, which would kill a mutant BC would not. A false
+ * kill is a wrong verdict, so the shape is refused on al-runner until #11038 is fixed (the caller scans only when
+ * `!isBcServer(caps.kind)`).
+ *
+ * A static reading over the session's one parse of the test app (`TestAppModel`), in the style of restrictive-default.ts. A test
+ * is refused when, on ONE TestPage variable, in statement order:
+ * - a host field edit comes first: `<tp>.<control>.SetValue(..)`, `.Validate(..)`, `.Value := x`, or `.Value(x)` (three segments:
+ *   on a TestPage a three-segment chain is a control of the page itself; `.Value` with no argument and not assigned is a read);
+ * - and a part field read comes later: `<tp>.<part>.<field>.Value | AssertEquals | AsInteger | AsDecimal | AsDate | AsBoolean |
+ *   AsTime | AsDateTime` (four segments).
+ * Same-codeunit procedures are followed to depth 5; a TestPage passed as an argument maps to the callee's parameter. AL has no
+ * `TestPart` type and a procedure cannot return a TestPage (AL0134, AL0159), so no other route to a part exists.
+ *
+ * Measured NOT affected (both runners, PR-937 repro): a part's own action, a part field edit whose validate writes sibling rows, a
+ * host action, and host navigation (`Next`). Only a host FIELD edit's validate leaves the part stale. They are not refused.
+ *
+ * Documented limits:
+ * - the walk is flat: every branch and every `#if` arm counts, so an edit in an untaken branch refuses the test;
+ * - wider than the shape on purpose: it does not resolve whether the host validate writes the part's source table (that needs the
+ *   page and table sources, often BaseApp's). A refusal only withholds a test (a possible lost kill), never a wrong verdict;
+ * - another codeunit's procedures are not followed; `this.Helper()` and a call inside `with` are not followed.
+ */
+import { normalizeAlName } from "@lethal/engine";
+import type { TestMethodRef } from "./backend";
+import { testKeyOf } from "./selection";
+import type { Proc, TestAppModel, Unit } from "./testpage-scan";
+
+/** An exact prefix, like `TESTPAGE_NOT_RUN_PREFIX`, so classification reads the VERDICT. It must not match the TestPage or permission regexes. */
+export const STALE_PART_NOT_RUN_PREFIX =
+  "not run: LethAL refused this test before sending it, because it reads a page part after editing a host field and al-runner may show the part's old rows";
+
+export function stalePartNotRunMessage(reason: string): string {
+  return `${STALE_PART_NOT_RUN_PREFIX} (${reason}).`;
+}
+
+export function isStalePartNotRunMessage(text: string | undefined): boolean {
+  return text?.startsWith(STALE_PART_NOT_RUN_PREFIX) ?? false;
+}
+
+export const STALE_PART_DIAGNOSIS =
+  "LethAL did not send these tests to al-runner. Each one edits a field of a TestPage's host page (SetValue, Validate, or " +
+  "Value assigned or called with an argument) and later reads a field of one of that page's parts, found by reading the test " +
+  "source before the run. al-runner does not refresh a part's rows after a host field's validate writes them, and Business " +
+  "Central does (upstream #11038), so the test could fail on al-runner and kill a mutant BC would not. The rule is wider than " +
+  "the shape: it does not check that the validate writes the part's table. Mutants these tests alone cover are reported without them.";
+
+const EDIT_MEMBERS = new Set(["setvalue", "validate"]);
+const PART_READS = new Set([
+  "value",
+  "assertequals",
+  "asinteger",
+  "asdecimal",
+  "asdate",
+  "asboolean",
+  "astime",
+  "asdatetime",
+]);
+const MAX_DEPTH = 5;
+const TESTPAGE_TYPE = /^testpage\b/i;
+
+/** Split on dots outside double quotes; each segment loses its quotes. */
+function segments(chain: string): string[] {
+  const out: string[] = [];
+  let cur = "";
+  let quoted = false;
+  for (const ch of chain) {
+    if (ch === '"') quoted = !quoted;
+    if (ch === "." && !quoted) {
+      out.push(cur);
+      cur = "";
+    } else cur += ch;
+  }
+  out.push(cur);
+  return out.map((s) => s.trim().replace(/^"|"$/g, ""));
+}
+
+const isTestPage = (types: readonly string[] | undefined): boolean =>
+  (types ?? []).some((t) => TESTPAGE_TYPE.test(t.replace(/\s+/g, " ").trim()));
+
+interface State {
+  /** TestPage identity -> the host control first edited on it. */
+  readonly edited: Map<string, string>;
+  reason: string | undefined;
+}
+
+/** `bound` maps a parameter name (normalised) to the caller's TestPage identity. */
+function walk(
+  proc: Proc,
+  unit: Unit,
+  depth: number,
+  bound: ReadonlyMap<string, string>,
+  stack: Set<Proc>,
+  st: State,
+): void {
+  if (stack.has(proc) || depth > MAX_DEPTH) return;
+  stack.add(proc);
+  const identOf = (raw: string): string | undefined => {
+    const n = normalizeAlName(raw);
+    const b = bound.get(n);
+    if (b !== undefined) return b;
+    if (proc.scope.has(n))
+      return isTestPage(proc.scope.get(n)) ? `${proc.display}|${n}` : undefined;
+    return isTestPage(unit.globals.get(n)) ? `global|${n}` : undefined;
+  };
+  for (const s of proc.sites ?? []) {
+    if (st.reason !== undefined) break;
+    if (s.kind === "member") {
+      const segs = segments(`${s.receiver}.${s.member}`);
+      const [first, control, field, last] = segs;
+      if (first === undefined) continue;
+      const id = identOf(first);
+      if (id === undefined) continue;
+      if (segs.length === 3 && control !== undefined && field !== undefined) {
+        const m = normalizeAlName(field);
+        if (EDIT_MEMBERS.has(m) || (m === "value" && (s.assigned === true || s.args >= 1)))
+          if (!st.edited.has(id)) st.edited.set(id, control);
+      } else if (segs.length === 4 && control !== undefined && field !== undefined) {
+        const m = normalizeAlName(last ?? "");
+        const edit = st.edited.get(id);
+        // `.Value := x` and `.Value(x)` on a part field are edits, not reads
+        if (
+          edit !== undefined &&
+          PART_READS.has(m) &&
+          s.assigned !== true &&
+          !(m === "value" && s.args >= 1)
+        )
+          st.reason = `TestPage variable ${first} edits host field ${edit} and then reads part ${control}.${field}`;
+      }
+    } else {
+      const args = s.args;
+      const target = unit.procs.find(
+        (p) => p.name === normalizeAlName(s.name) && p.params === args,
+      );
+      if (target === undefined) continue;
+      const next = new Map<string, string>();
+      for (const f of s.argFacts) {
+        if (f.k !== "expr" || f.recv.k !== "name") continue;
+        const id = identOf(f.recv.name);
+        const param = target.paramNames[f.at];
+        if (id !== undefined && param !== undefined) next.set(normalizeAlName(param), id);
+      }
+      walk(target, unit, depth + 1, next, stack, st);
+    }
+  }
+  stack.delete(proc);
+}
+
+/** Refused tests, keyed by `testKeyOf`, with the reason. A test the model cannot find is not refused. */
+export function staleSessionPartRefused(
+  model: TestAppModel,
+  tests: readonly TestMethodRef[],
+): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const t of tests) {
+    for (const unit of model.units.filter((u) => u.id === t.codeunitId)) {
+      const decl = unit.procs.find((p) => p.name === normalizeAlName(t.method) && p.params === 0);
+      if (decl === undefined) continue;
+      const st: State = { edited: new Map(), reason: undefined };
+      walk(decl, unit, 0, new Map(), new Set(), st);
+      if (st.reason !== undefined) {
+        out.set(testKeyOf(t), st.reason);
+        break;
+      }
+    }
+  }
+  return out;
+}

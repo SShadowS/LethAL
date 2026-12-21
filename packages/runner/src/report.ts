@@ -48,6 +48,7 @@ import { type FoldStatics, type FoldedReport, foldEvents } from "./report-fold";
 import { RESTRICTIVE_DEFAULT_DIAGNOSIS } from "./restrictive-default";
 import type { CoverageAttribution } from "./selection";
 import { identityKeyOf, isCarryDisabled, memberGroupNameOf, serializeKey } from "./selection";
+import { STALE_PART_DIAGNOSIS } from "./stale-part-scan";
 import type { BatchArtifact, MutantVerdict, RunnerKind } from "./store";
 import {
   REQUEST_PAGE_ALSO_SENTENCE,
@@ -335,6 +336,7 @@ export type Caveat =
   | "tests-permission-refused"
   | "tests-testpage-unsupported"
   | "tests-testpage-refused"
+  | "tests-stale-part-refused"
   | "tests-restrictive-default-at-risk"
   | "session-kind-mismatch"
   | "runner-disagreement"
@@ -585,6 +587,15 @@ export const CAVEAT_INTERPRETATIONS: Record<Caveat, Interpretation> = {
       "sent; this one is LethAL's static decision from the test source, and the test never reached " +
       "BC. It does not say the test is wrong, nor that it would open a page on this path.",
     basis: "R236",
+  },
+  "tests-stale-part-refused": {
+    meaning:
+      "N test(s) were not run on al-runner: each reads a page part after editing a field of the host page, and al-runner may show the part's old rows (#11038), which can kill a mutant BC would not. Mutants they alone cover are reported without them.",
+    entailedNegative:
+      "LethAL's static decision from the test source, on al-runner only: the test never reached al-runner. It does not say " +
+      "the test is wrong, nor that the host field's validate writes the part's table (the rule is wider than the shape " +
+      "and does not resolve that). Distinct from `tests-testpage-refused`.",
+    basis: "R1486",
   },
   "tests-restrictive-default-at-risk": {
     meaning: RESTRICTIVE_DEFAULT_DIAGNOSIS,
@@ -2284,6 +2295,16 @@ export interface SessionReport {
    */
   readonly testPageRefused?: {
     readonly tests: readonly string[];
+    readonly diagnosis: string;
+  };
+  /**
+   * R1486 (upstream #11038): on an al-runner run, tests LethAL did not send because each reads a page part after a host
+   * field edit (see `CAVEAT_INTERPRETATIONS["tests-stale-part-refused"]` and `stale-part-scan.ts`). NOT part of
+   * `unsupportedTests` or of `validity.baselineTests.failing`: nothing ran. Absent when no test was refused.
+   */
+  readonly stalePartRefused?: {
+    readonly tests: readonly string[];
+    readonly issue: "#11038";
     readonly diagnosis: string;
   };
   /**
@@ -4346,6 +4367,9 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
   // See CAVEAT_INTERPRETATIONS["tests-testpage-refused"].
   const testPageRefusedTests = input.testPageRefusedTests ?? [];
   if (testPageRefusedTests.length > 0) caveats.push("tests-testpage-refused");
+  // R1486 - see CAVEAT_INTERPRETATIONS["tests-stale-part-refused"].
+  const stalePartRefusedTests = input.stalePartRefusedTests ?? [];
+  if (stalePartRefusedTests.length > 0) caveats.push("tests-stale-part-refused");
   // R658 - see CAVEAT_INTERPRETATIONS["baseline-test-stopped"].
   if (input.baselineStopped !== undefined) caveats.push("baseline-test-stopped");
   // R403 phase C - see CAVEAT_INTERPRETATIONS["tests-compiled-out"] and ["test-symbols-unverified"].
@@ -4772,6 +4796,15 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
           testPageRefused: {
             tests: [...testPageRefusedTests].sort(),
             diagnosis: TESTPAGE_REFUSED_DIAGNOSIS,
+          },
+        }
+      : {}),
+    ...(stalePartRefusedTests.length > 0
+      ? {
+          stalePartRefused: {
+            tests: [...stalePartRefusedTests].sort(),
+            issue: "#11038" as const,
+            diagnosis: STALE_PART_DIAGNOSIS,
           },
         }
       : {}),
@@ -5342,6 +5375,12 @@ export function renderConsole(r: SessionReport): string {
     );
     for (const t of r.testPageRefused.tests.slice(0, 10)) lines.push(`  ${t}`);
     if (n > 10) lines.push(`  ... ${n - 10} more`);
+  }
+  // R1486: ONE line; the tests are in `stalePartRefused`.
+  if (r.stalePartRefused !== undefined) {
+    lines.push(
+      `STALE PART REFUSED, NOT RUN: ${r.stalePartRefused.tests.length} test(s) were not sent to al-runner (they read a page part after a host field edit, ${r.stalePartRefused.issue}).`,
+    );
   }
   // PR-36 (R1048): ONE line, by design. The tests and the labelled mutants are in `restrictiveDefault`.
   if (r.restrictiveDefault !== undefined) {

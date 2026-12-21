@@ -218,6 +218,9 @@ export interface FoldedReport {
   /** R-236c: baseline verdicts classified `tests-testpage-refused`, plus the session scan's
    *  `tests-testpage-refused` event; see `SessionReport.testPageRefused`. */
   readonly testPageRefusedTests?: readonly string[];
+  /** R1486: baseline verdicts classified `tests-stale-part-refused`, plus the session scan's event; see
+   *  `SessionReport.stalePartRefused`. */
+  readonly stalePartRefusedTests?: readonly string[];
   /** PR-36 (R1048): the session scan's `tests-restrictive-default-at-risk` event; see
    *  `SessionReport.restrictiveDefault`. */
   readonly restrictiveDefaultTests?: ReadonlyArray<{
@@ -676,6 +679,7 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
   const testPageUnsupportedTests = new Set<string>();
   const requestPageTests = new Set<string>();
   const testPageRefusedTests = new Set<string>();
+  const stalePartRefusedTests = new Set<string>();
   // PR-36: keyed by test, so an event seen twice (a resumed session) counts each test once
   const restrictiveDefaultTests = new Map<
     string,
@@ -911,6 +915,9 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
           if (v.classification.includes("tests-testpage-refused")) {
             testPageRefusedTests.add(v.name);
           }
+          if (v.classification.includes("tests-stale-part-refused")) {
+            stalePartRefusedTests.add(v.name);
+          }
           if (v.classification.includes("baseline-test-stopped")) baselineStoppedTests.add(v.name);
           // PR-381: refused (v3's NotRun text), timed out, or stopped. A fail or an error of the
           // test's own is not here: it is red on BC too.
@@ -957,6 +964,11 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
         for (const t of e.tests) testPageRefusedTests.add(t);
         // A refused test does not pass, so the baseline is not green, also on a resume whose
         // every batch carries and so runs no baseline (run 002, review r1 #3).
+        if (e.tests.length > 0) baselineGreen = false;
+        break;
+      case "tests-stale-part-refused":
+        // R1486: the session's scan, as `tests-testpage-refused` above.
+        for (const t of e.tests) stalePartRefusedTests.add(t);
         if (e.tests.length > 0) baselineGreen = false;
         break;
       case "tests-restrictive-default-at-risk":
@@ -1566,6 +1578,9 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
     ...(requestPageTests.size > 0 ? { requestPageTests: [...requestPageTests].sort() } : {}),
     ...(testPageRefusedTests.size > 0
       ? { testPageRefusedTests: [...testPageRefusedTests].sort() }
+      : {}),
+    ...(stalePartRefusedTests.size > 0
+      ? { stalePartRefusedTests: [...stalePartRefusedTests].sort() }
       : {}),
     ...(restrictiveDefaultTests.size > 0
       ? {

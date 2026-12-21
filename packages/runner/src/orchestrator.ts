@@ -549,6 +549,11 @@ import {
   suspendLogWarning,
 } from "./sleep-log";
 import {
+  isStalePartNotRunMessage,
+  stalePartNotRunMessage,
+  staleSessionPartRefused,
+} from "./stale-part-scan";
+import {
   StaleDependencyMemberError,
   StaleTargetMemberError,
   baselineFoundNoneRefusal,
@@ -6684,6 +6689,11 @@ interface BatchScope {
    * TestPage. `dispatchUnmutated` never sends one. Absent or empty: nothing refused.
    */
   readonly testPageRefused?: ReadonlyMap<string, string>;
+  /**
+   * R1486: `testKeyOf(ref)` to the reason, for each test that reads a page part after a host field edit (al-runner only,
+   * upstream #11038). Never sent, on R-236c's path: consulted after `testPageRefused`. Absent or empty: nothing refused.
+   */
+  readonly stalePartRefused?: ReadonlyMap<string, string>;
   /** PR-583 (R1292): the `--bcdev-warm-up` test, run once before each live baseline and never recorded. */
   readonly warmUp?: TestMethodRef;
   /** PR-298: the session's raw-reach trace, when asked for. */
@@ -7611,6 +7621,22 @@ function testPageRefusedVerdict(scope: BatchScope, ref: TestMethodRef): TestVerd
     : { ref, outcome: "skip", durationMs: 0, failureMessage: testPageNotRunMessage(reason) };
 }
 
+/** R1486: the synthetic `skip` for a test that reads a page part after a host field edit, or `undefined`. */
+function stalePartRefusedVerdict(scope: BatchScope, ref: TestMethodRef): TestVerdict | undefined {
+  const reason = scope.stalePartRefused?.get(testKeyOf(ref));
+  return reason === undefined
+    ? undefined
+    : { ref, outcome: "skip", durationMs: 0, failureMessage: stalePartNotRunMessage(reason) };
+}
+
+/** R-236c first, then R1486: a test both refuse is named by R-236c only. */
+export function refusedBeforeSending(
+  scope: BatchScope,
+  ref: TestMethodRef,
+): TestVerdict | undefined {
+  return testPageRefusedVerdict(scope, ref) ?? stalePartRefusedVerdict(scope, ref);
+}
+
 /**
  * One unmutated run of `ref` (no mutant active), recorded as a baseline row, with the lease and
  * in-flight rules a baseline run needs. `stop: true` means the session can do nothing more: the
@@ -7638,7 +7664,7 @@ async function dispatchUnmutated(
   // R-236c: a test with a reachable call that may open a TestPage is never sent. Its verdict is a
   // synthetic `skip` carrying the reason, recorded like any baseline row, so the report names it and
   // nothing downstream mistakes it for an answer from BC.
-  const refused = testPageRefusedVerdict(scope, ref);
+  const refused = refusedBeforeSending(scope, ref);
   if (refused !== undefined) {
     if (record) store.recordTestResult(runId, null, null, ref, "skip", 0, refused.failureMessage);
     return { verdict: refused, stop: false };
@@ -8099,8 +8125,7 @@ async function scoreBatch(scope: BatchScope, input: ScoreBatchInput): Promise<Sc
         const noGreen =
           kept.length > 0 &&
           !kept.some(
-            (b) =>
-              b.verdict.outcome === "pass" && testPageRefusedVerdict(scope, b.ref) === undefined,
+            (b) => b.verdict.outcome === "pass" && refusedBeforeSending(scope, b.ref) === undefined,
           );
         if (have === inScope.size && noGreen) {
           emit({
@@ -8178,7 +8203,7 @@ async function scoreBatch(scope: BatchScope, input: ScoreBatchInput): Promise<Sc
           // R-236c: the scan outranks the snapshot. A refused test's stored verdict (a pass from a
           // hub-mode run before R-236c, or BC's own refusal) is replaced by the refused skip, and
           // its stored coverage is dropped with it, so it can never enter a covering set.
-          const refused = testPageRefusedVerdict(scope, saved.ref);
+          const refused = refusedBeforeSending(scope, saved.ref);
           const b = refused !== undefined ? { ref: saved.ref, verdict: refused } : saved;
           baseline.push(b);
           store.recordTestResult(
@@ -8380,6 +8405,9 @@ async function scoreBatch(scope: BatchScope, input: ScoreBatchInput): Promise<Sc
       if (isTestPageNotRunMessage(b.verdict.failureMessage)) {
         classification.push("tests-testpage-refused");
       }
+      if (isStalePartNotRunMessage(b.verdict.failureMessage)) {
+        classification.push("tests-stale-part-refused");
+      }
       // R658: ran past --baseline-timeout-ms and OUR stop ended it (`ownStopAsTimeout`).
       if (stoppedByUs(b.verdict)) classification.push("baseline-test-stopped");
       const measured = b.verdict.measuredDurationMs;
@@ -8551,7 +8579,7 @@ async function scoreBatch(scope: BatchScope, input: ScoreBatchInput): Promise<Sc
         // Review 4: the same R-236c rewrite this session's reused rows get, so a refused TestPage test stored as a
         // pass is not a flip.
         baseline: stored?.map((b) => {
-          const refused = testPageRefusedVerdict(scope, b.ref);
+          const refused = refusedBeforeSending(scope, b.ref);
           return refused !== undefined ? { ref: b.ref, verdict: refused } : b;
         }),
       });
@@ -10108,6 +10136,18 @@ async function runSessionBody(
   // PR-36 (R1048, upstream #8160): on al-runner-v3 only (on BC the refusal is BC's own, which R35's
   // `tests-permission-refused` names), the tests al-runner passes that BC would refuse under the Restrictive
   // default. A label for the report; nothing here changes what runs or how it is scored.
+  // R1486 (upstream #11038): on al-runner only (BC refreshes a part after a host field edit), a test that reads a page part
+  // after a host field edit is never sent, on R-236c's path under its own name. R-236c names a test both refuse.
+  const stalePartRefused: ReadonlyMap<string, string> = isBcServer(caps.kind)
+    ? new Map()
+    : new Map(
+        [...staleSessionPartRefused(testModel, tests)].filter(([k]) => !testPageRefused.has(k)),
+      );
+  const stalePartRefusedNames = tests
+    .filter((t) => stalePartRefused.has(testKeyOf(t)))
+    .map(qualifiedTestName);
+  if (stalePartRefusedNames.length > 0)
+    emit({ type: "tests-stale-part-refused", tests: stalePartRefusedNames });
   if (!isBcServer(caps.kind) && (await testAppInstallsPermissionsMock(cfg.testDir))) {
     const restrictive = restrictiveDefaultAtRisk(testModel, tests);
     if (restrictive.length > 0)
@@ -11120,7 +11160,8 @@ async function runSessionBody(
   const testCosts: TestCostsAcc = new Map(); // PR-247: emitted as `test-costs` before `session-finished`
   // A scan-refused test does not pass, even when every batch carries and no baseline runs (R-236c
   // run 002, review r1 #3); the report fold reads the same fact from `tests-testpage-refused`.
-  let baselineGreenOverall = testPageRefusedNames.length === 0;
+  let baselineGreenOverall =
+    testPageRefusedNames.length === 0 && stalePartRefusedNames.length === 0;
   // R671: the worker fan-out is gone; `workers > 1` is refused by name below. The floor lets a
   // direct runSession caller pass 1.5 and run as 1; 2.5 is refused either way. The CLI only
   // accepts integers.
@@ -11616,6 +11657,7 @@ async function runSessionBody(
       minMutantBudgetMs,
       baselineTimeoutMs,
       testPageRefused,
+      stalePartRefused,
       ...(warmUpRef !== undefined ? { warmUp: warmUpRef } : {}),
       ...(isBcdevClient(caps.kind) && !isClientFencedMode(caps.coverage)
         ? { clientUnscored: new Set(testPageScan.keys()) }

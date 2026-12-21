@@ -1083,6 +1083,32 @@
       ],
       "properties": {
         "type": {
+          "const": "tests-stale-part-refused"
+        },
+        "tests": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "seq": {
+          "type": "number"
+        },
+        "atMs": {
+          "type": "number"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "tests",
+        "seq"
+      ],
+      "properties": {
+        "type": {
           "const": "tests-restrictive-default-at-risk"
         },
         "tests": {
@@ -1668,6 +1694,7 @@
                     "tests-permission-refused",
                     "tests-testpage-unsupported",
                     "tests-testpage-refused",
+                    "tests-stale-part-refused",
                     "stale-test-app",
                     "baseline-test-stopped"
                   ]

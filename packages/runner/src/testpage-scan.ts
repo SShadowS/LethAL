@@ -212,6 +212,9 @@ type Site =
       /** PR-36: the call sits inside an `asserterror` statement (an error there is expected). Read only by
        *  restrictive-default.ts. */
       readonly inAssertError?: true;
+      /** R1486: the member expression is the left side of an assignment (`a.b.Value := x`). Read only by
+       *  stale-part-scan.ts. */
+      readonly assigned?: true;
     };
 
 /**
@@ -1255,6 +1258,9 @@ function callSites(block: ALSyntaxNode): Site[] {
         inAssertError = true;
         break;
       }
+    const assigned =
+      m.parent?.rawKind === "assignment_statement" &&
+      m.parent.childForFieldName("left")?.startIndex === m.startIndex;
     out.push({
       kind: "member",
       recv: toRecv(receiver),
@@ -1264,6 +1270,7 @@ function callSites(block: ALSyntaxNode): Site[] {
       arg0,
       argFacts,
       ...(inAssertError ? { inAssertError: true as const } : {}),
+      ...(assigned ? { assigned: true as const } : {}),
     });
   };
   const bare = (

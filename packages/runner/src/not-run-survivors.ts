@@ -57,6 +57,7 @@ export function isBcdevNotRunBaselineRow(v: {
     v.classification.some(
       (c) =>
         c === "tests-testpage-refused" ||
+        c === "tests-stale-part-refused" ||
         c === "tests-testpage-unsupported" ||
         c === "tests-permission-refused" ||
         c === "baseline-test-stopped",
