@@ -419,6 +419,37 @@ describe("R1490 T2b [A2 A]: a running lane between a recycle's close and its nex
   });
 });
 
+describe("R1490 [O]: the share of guard checks at M 2.0 is printed for every run, with or without a shed", () => {
+  const closeLine = async (own: boolean) => {
+    const g = own ? guarded({ lanes: 2, usedGiB: 5, running: [1] }) : gate({ own: false, lanes: 2, usedGiB: 5 });
+    g.setE(2.7);
+    g.put(0, { readingGiB: 3 });
+    const old: FakeDaemon = g.put(1, { readingGiB: 3 });
+    if (own) {
+      (g.p as unknown as { shedGuard: () => void }).shedGuard(); // young: M 1.2, under the line
+      old.requests = 61; // past the bound: M 2.0
+      (g.p as unknown as { shedGuard: () => void }).shedGuard();
+    }
+    const said: string[] = [];
+    const warn = console.warn;
+    console.warn = (...a: unknown[]) => said.push(a.map(String).join(" "));
+    try {
+      await g.b.close();
+    } finally {
+      console.warn = warn;
+    }
+    return said.filter((l) => l.includes("serve-entries (R635)"));
+  };
+
+  test("own-reading: two checks, one at M 2.0, no shed; session-max: no such clause", async () => {
+    const [onLine] = await closeLine(true);
+    expect(onLine).toContain("lane charge own-reading (R1490): guard checks 2, at margin old (M 2.0) 1");
+    const [offLine] = await closeLine(false);
+    expect(offLine).toBeDefined();
+    expect(offLine).not.toContain("R1490");
+  });
+});
+
 describe("R1490 T9: E", () => {
   test("before 30 young readings E is the session's peak reading; after, the p90 of YOUNG readings only", () => {
     const g = gate({ own: true, lanes: 2, usedGiB: 10, peakGiB: 3.35 });
