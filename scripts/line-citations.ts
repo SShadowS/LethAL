@@ -216,7 +216,7 @@ export function isAllowlisted(citation: Citation): boolean {
 export function scannedFiles(root: string): string[] {
   const seen = new Set<string>();
   for (const pattern of SCANNED_GLOBS) {
-    for (const hit of new Glob(pattern).scanSync({ cwd: root, onlyFiles: true })) {
+    for (const hit of new Glob(pattern).scanSync({ cwd: root, onlyFiles: true, dot: true })) {
       const normalized = hit.replaceAll("\\", "/");
       if (!isExempt(normalized)) seen.add(normalized);
     }

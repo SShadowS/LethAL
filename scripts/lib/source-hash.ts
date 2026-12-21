@@ -40,6 +40,7 @@ export function sourceFiles(project: string): string[] {
     for (const entry of entries) {
       const full = join(dir, entry.name);
       if (entry.isDirectory()) {
+        // dot-skip-ok: R56's fixture hash; no fixture has `.al` under these two (checked by R1491), all else is read.
         if (entry.name === ".alpackages" || entry.name === ".vscode") continue;
         walk(full);
         continue;

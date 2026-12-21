@@ -32,7 +32,8 @@ async function census(dir: string): Promise<Out> {
   const ps = await import(join(tree, "packages/runner/src/preprocessor-symbols.ts"));
   await eng.initParser();
   const symbols: string[] = [...(await ps.effectiveBuildSymbols(dir, [], undefined, { kind: "bcdev" }))];
-  const rels = [...new Bun.Glob("**/*.al").scanSync({ cwd: dir, onlyFiles: true })]
+  // R1491: dot-folders too (`.dependencies`), as the product reads them.
+  const rels = [...new Bun.Glob("**/*.al").scanSync({ cwd: dir, onlyFiles: true, dot: true })]
     .filter((r) => !/(^|\/)\.alpackages\//.test(r))
     .sort();
   const out: Out = {

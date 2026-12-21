@@ -22,6 +22,7 @@ const inRequestPage = (n: Node): boolean => {
 const alFiles = (dir: string): string[] =>
   readdirSync(dir).flatMap((e) => {
     const p = join(dir, e);
+    // dot-skip-ok: `.alpackages` holds symbol packages, never `.al`; every other dot-folder is read.
     if (statSync(p).isDirectory()) return e === ".alpackages" ? [] : alFiles(p);
     return p.toLowerCase().endsWith(".al") ? [p] : [];
   });

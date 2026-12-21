@@ -398,6 +398,7 @@ export function discoverTestFiles(root: string): string[] {
     for (const e of readdirSync(join(root, rel), { withFileTypes: true })) {
       const path = rel === "" ? e.name : `${rel}/${e.name}`;
       if (e.isDirectory()) {
+        // dot-skip-ok: our own test-file discovery, not an AL reader; no test file sits in a repo dot-folder.
         if (e.name === "node_modules" || e.name.startsWith(".")) continue;
         walk(path);
       } else if (e.isFile() && TEST_FILE.test(e.name)) {

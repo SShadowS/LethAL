@@ -148,6 +148,7 @@ export async function stageTestProject(
 ): Promise<{ readonly projectDir: string; readonly changes: readonly AppJsonPathChange[] }> {
   const { manifest, changes } = testAppPathRewrite(appJsonText, testDir);
   if (changes.length === 0) return { projectDir: testDir, changes };
+  // dot-skip-ok: symbol packages and git metadata, not the test app's source; `.dependencies` and the rest are copied.
   const dropped = new Set([".alpackages", ".git"]);
   const modes: { readonly path: string; readonly mode: number }[] = [];
   try {

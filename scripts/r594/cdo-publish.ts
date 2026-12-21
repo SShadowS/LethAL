@@ -102,7 +102,8 @@ const remote = publishedAlSources(pkg)
   .map((x) => hash(x.text))
   .sort();
 const local: string[] = [];
-for (const f of new Glob("**/*.al").scanSync({ cwd: join(CDO, "Test") })) {
+for (const f of new Glob("**/*.al").scanSync({ cwd: join(CDO, "Test"), dot: true })) {
+  // dot-skip-ok: `.alpackages` holds symbol packages, not the test app's source; every other dot-folder is read.
   if (!f.startsWith(".alpackages")) local.push(hash(readFileSync(join(CDO, "Test", f), "utf8")));
 }
 local.sort();
