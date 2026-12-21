@@ -37,15 +37,21 @@ al-runner (edge-ea26b3cf3) does not refresh a page part's rows after a HOST fiel
      `.AsDate` / `.AsBoolean` / `.AsTime` / `.AsDateTime` (four segments: a control of a part).
    - `<tp>` is a variable or parameter whose type is `TestPage`.
    - **Same-codeunit procedures are followed**, depth 5, as `restrictive-default.ts` does. A TestPage passed as an
-     argument maps to the callee's parameter. The edit and the read may be in different procedures; their order is the
-     walk's statement order.
-   - **No other route to a part exists, so none is followed.** AL has no `TestPart` type to pass a part around
+     argument maps to the callee's parameter. Plain calls, calls inside `with`, and `this.X(..)` are followed. The edit
+     and the read may be in different procedures; their order is the walk's statement order.
+   - **Each `[HandlerFunctions]` handler of the test is walked as its own root** (added on review): a page handler
+     receives the TestPage as a parameter and can edit and read it there.
+   - **A part is reached only through a TestPage.** AL has no `TestPart` type to pass a part around
      (`'TestPart' is not recognized as a valid type`, AL0134), and a procedure cannot return a TestPage (AL0159). Both
      were checked with alc, 2026-12-21. So every part read is a four-segment chain on a TestPage variable or parameter.
+   - **Known misses** (each would leave a possible false kill; each has a census count of 0 or is not countable by this
+     scanner): another codeunit's helper (a library) that makes the host edit; a loop whose body reads the part and
+     then edits the host (source order, so the next pass's read is missed); a part inside a part (five segments).
    - **The walk is flat** over every branch and every `#if` arm (as PR-36's): an edit in an untaken branch counts.
    - The chain is split on dots outside double quotes; names compare by `normalizeAlName`.
    - **The census of this rule** (helpers followed, all four edit forms; 2026-12-21): the same 4 tests as before. The
-     `Value` forms add none, and no test reaches the shape through a helper.
+     `Value` forms add none, and no test reaches the shape through a helper. With page handlers as roots too (after
+     review): still the same 4; no handler has the shape.
 3. **The rule is wider than the shape, on purpose.** It does not resolve whether the host field's validate writes the
    part's source table, which needs the app's page and table sources and often BaseApp's. The cost is measured: of the 4
    tests it takes in the census, 3 have the confirmed shape. The fourth (`ERM Fixed Asset Card.TestFACardSaveSimpleBookOnChangetoMultibook`)
@@ -81,8 +87,9 @@ al-runner (edge-ea26b3cf3) does not refresh a page part's rows after a HOST fiel
     each reads a page part after editing a field of the host page, and al-runner may show the part's old rows (#11038),
     which can kill a mutant BC would not. Mutants they alone cover are reported without them.";
   - **the banner:** one line with the count.
-- `not-run-survivors.ts`: the new classification joins `tests-testpage-refused` there, so a survivor whose covering tests
-  were all withheld is labelled as such.
+- `not-run-survivors.ts`: the new classification joins `tests-testpage-refused` in the bcdev list, for symmetry only.
+  On al-runner both refusals' skips are left out of the not-run survivor rule, as that rule intends, so no survivor
+  is labelled by it there (found on review; consistent with R-236c).
 - `bun scripts/generate-schemas.ts`; `tests/schemas.test.ts` (root list and older-reports expectation);
   `--update-snapshots` for report-equality; the caveat counts in `interpretation.test.ts` and `report.test.ts`.
 - **Committed sample reports:** the new field is optional and absent when nothing is refused, so samples from runs that
