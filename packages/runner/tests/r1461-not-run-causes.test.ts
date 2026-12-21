@@ -217,12 +217,14 @@ describe("the fold", () => {
     });
     const r = build(
       "al-runner-v3",
-      [refused("CU1.B", EA26), refused("CU1.C", EA26), timeout("CU1.D")],
+      // The `extra` batch is folded first, so the timeout comes BEFORE D's parseable refusal: keeping only the last
+      // row's text would wrongly put D in the group.
+      [refused("CU1.B", EA26), refused("CU1.C", EA26), refused("CU1.D", EA26)],
       [
         {
           type: "baseline-batch-finished",
           batchIndex: 1,
-          verdicts: [refused("CU1.B", C457), refused("CU1.C", C457), refused("CU1.D", EA26)],
+          verdicts: [refused("CU1.B", C457), refused("CU1.C", C457), timeout("CU1.D")],
         },
       ],
     );
