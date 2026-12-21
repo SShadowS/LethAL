@@ -4916,6 +4916,41 @@ describe("R1486 (#11038): on al-runner a test that reads a page part after a hos
     expect(report.validity.caveats).toContain("tests-stale-part-refused");
   });
 
+  // A store written before this rule may hold kills the stale test made: on al-runner those may be the
+  // false kills the rule exists for. A resume re-scores them, never carries them (R-236c's carry rule).
+  test("resume: a saved kill by the stale-part test is re-scored without it, not carried", async () => {
+    const dirs = await project();
+    const store = new ResultsStore(":memory:");
+    await runSession({ backend: new CountingBackend(V3), store, ...dirs, selectorIds });
+    // Plant what a pre-rule run could have saved: the stale test killed IsUnderBudget's mutants.
+    store.db.run(
+      `UPDATE mutants SET verdict = 'killed', killing_test = 'StaleTest',
+         covering_tests = '["Sandbox Tests.StaleTest"]' WHERE procedure_name = 'IsUnderBudget'`,
+    );
+    store.db.run("UPDATE runs SET finished_at = NULL");
+    const events: RunEvent[] = [];
+    const report = await runSession({
+      backend: new CountingBackend(V3),
+      store,
+      ...dirs,
+      selectorIds,
+      resume: 1,
+      emit: [createEmitter([(e) => events.push(e)])],
+    });
+    const rescored = events.find(
+      (e) => e.type === "warning" && e.code === "resume-stale-part-rescored",
+    );
+    expect(rescored?.type === "warning" ? rescored.message : "").toContain(
+      "3 prior verdict(s) from run 1",
+    );
+    const underBudget = report.mutants.filter((m) => m.procedureName === "IsUnderBudget");
+    expect(underBudget.length).toBe(3);
+    for (const m of underBudget) {
+      expect(m.verdict).not.toBe("killed");
+      expect(m.carried === true).toBe(false);
+    }
+  });
+
   test("both refusals: R-236c is checked first, so a test both refuse is named by R-236c only", () => {
     const k = "79100::StaleTest";
     const ref = { codeunitId: 79100, codeunitName: "Sandbox Tests", method: "StaleTest" };

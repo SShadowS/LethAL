@@ -5979,6 +5979,9 @@ function resolveResume(
   buildSymbols: readonly string[],
   /** R-236c: the tests this session refuses; a carried verdict any of them took part in is re-scored. */
   refusedTests: ReadonlyArray<{ readonly qualifiedName: string; readonly method: string }> = [],
+  /** R1486: the tests refused for a stale part; a carried verdict any of them took part in may be a
+   *  false kill measured before the refusal existed, so it is re-scored too. */
+  stalePartTests: ReadonlyArray<{ readonly qualifiedName: string; readonly method: string }> = [],
   /** R492: an env-tool hook will publish the test app under the lease, so the pre-lease read can
    *  hold the OUTGOING one: the test app is compared after the hook (`runSession`), not here. */
   testAppAfterHook = false,
@@ -6414,7 +6417,7 @@ function resolveResume(
   // dir's hash and the test app. Every batch is rebuilt and republished (R-646c).
   // `lethal verify` keeps its refusal.
 
-  const { index, dropped: refusedDropped } = withoutRefusedTests(
+  const { index: testPageKept, dropped: refusedDropped } = withoutRefusedTests(
     buildResumeIndex(
       // R577's row-level rule refuses an unmarked kill among the rows.
       cfg.store.mutantVerdicts(priorRunId),
@@ -6429,6 +6432,14 @@ function resolveResume(
       type: "warning",
       code: "resume-testpage-rescored",
       message: `[lethal] --resume: ${refusedDropped} prior verdict(s) from run ${priorRunId} were measured with a test this session refuses because it has a reachable call that may open a TestPage (${refusedTests.map((t) => t.qualifiedName).join(", ")}). They are not carried; each is scored again without that test (R-236c).`,
+    });
+  }
+  const { index, dropped: staleDropped } = withoutRefusedTests(testPageKept, stalePartTests);
+  if (staleDropped > 0) {
+    emit({
+      type: "warning",
+      code: "resume-stale-part-rescored",
+      message: `[lethal] --resume: ${staleDropped} prior verdict(s) from run ${priorRunId} were measured with a test this session refuses because it reads a page part after a host field edit, where al-runner may show stale rows (${stalePartTests.map((t) => t.qualifiedName).join(", ")}). They are not carried; each is scored again without that test (R1486).`,
     });
   }
   // R1179: the carried kills that may seed R197's ledger (step 5b seeds those actually carried).
@@ -10143,9 +10154,10 @@ async function runSessionBody(
     : new Map(
         [...staleSessionPartRefused(testModel, tests)].filter(([k]) => !testPageRefused.has(k)),
       );
-  const stalePartRefusedNames = tests
+  const stalePartRefusedTests = tests
     .filter((t) => stalePartRefused.has(testKeyOf(t)))
-    .map(qualifiedTestName);
+    .map((t) => ({ qualifiedName: qualifiedTestName(t), method: t.method }));
+  const stalePartRefusedNames = stalePartRefusedTests.map((t) => t.qualifiedName);
   if (stalePartRefusedNames.length > 0)
     emit({ type: "tests-stale-part-refused", tests: stalePartRefusedNames });
   if (!isBcServer(caps.kind) && (await testAppInstallsPermissionsMock(cfg.testDir))) {
@@ -10532,6 +10544,7 @@ async function runSessionBody(
     emit,
     buildSymbols,
     testPageRefusedNames,
+    stalePartRefusedTests,
     envPublishes !== undefined,
     lendingSession,
     {
