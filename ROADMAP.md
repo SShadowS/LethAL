@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**44 of 1456 records have work left (`tracked: PR-NNN` names the coord task).**
+**44 of 1457 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -1414,7 +1414,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1364** · fixtures/sandbox-prune and sandbox-prune-tests (PR-671's itest:bcdev-prune pair) are in no fixture-symbol tar: compile:fixtures skips them until the next tar rebuild · [R1364.md](docs/roadmap/R1364.md) · tracked: PR-836
 - **R1370** · BC gates delete their scratch root even when they fail, so a failed live run leaves nothing to replay offline · [R1370.md](docs/roadmap/R1370.md) · done (7165b2caa)
 - **R1372** · Eight BC gates mix offline checks with live-server checks after their sessions, so a kept failed run can be read but not replayed · [R1372.md](docs/roadmap/R1372.md) · done (69d54174a)
-- **R1366** · al-runner writes a Modify after a failed Insert that BC rejects with DB:RecordChanged (assumption failed-insert-after-table-write; a test expecting the error fails, and a failed row carries no flag, R1368): a copied buffer whose key was moved onto a row the transaction inserted before another row · [R1366.md](docs/roadmap/R1366.md) · tracked: PR-871
+- **R1366** · al-runner writes a Modify after a failed Insert that BC rejects with DB:RecordChanged (assumption failed-insert-after-table-write; a test expecting the error fails, and a failed row carries no flag, R1368): a copied buffer whose key was moved onto a row the transaction inserted before another row · [R1366.md](docs/roadmap/R1366.md) · closed 2026-12-21 — al-runner raises the error since upstream PR 10862: 4 of 4 cells read as on BC on…
 - **R1369** · itest:alrunner-v3's bare command is refused on `current` (its dotnet-sidecar/), and CLAUDE.md gives the bare command: the itest should make R1360's plain copy itself · [R1369.md](docs/roadmap/R1369.md) · done (47c39d0c5): PR-712; the v3 itest makes R1360's plain copy itself, so the bare command works on current
 - **R1371** · The update gate's leg EM is skipped without a trace in the outcome: no echo-mode config on the gate machine, so PR-680's two echo-drop keys are never recorded, and the receipt still reads a plain pass · [R1371.md](docs/roadmap/R1371.md) · done (9d0f9b7b0)
 - **R1373** · The recheck's nested session runs unpacked on al-runner-v3 only because cli.ts gives it an internal time budget, which PR-241's rule reads as a user's --time-budget: a DO speed candidate · [R1373.md](docs/roadmap/R1373.md) · closed 2026-12-07 — speed half: best case about 10 s of about 1,734 s…
@@ -1504,6 +1504,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1491** · Census scripts that list files with Bun.Glob scan skip dot-folders (scan's default is dot: false), while the product's walker reads them; R737's recorded census was undercounted for one partner project; a source guard refuses an unmarked dot-skipping scan or walker · [R1491.md](docs/roadmap/R1491.md) · done (0bd6004fc)
 - **R1492** · Reusing the main session's daemons for the withheld-kill recheck (R1190's lever) is worth about 45 s on a current full partner-project run, against a design change in the verdict path · [R1492.md](docs/roadmap/R1492.md) · closed 2026-12-21 — measured limit: about 45 s of a 12,045 s run; the recheck keeps its own build and daemons
 - **R1493** · edge-b9ee01f4a reworded the GoToKey-descending refusal ("... for a row of the view that no case measures with this many rows above the rows held"), so the serve keep-list no longer matches it and leg C reads 56 kept rows, not 57 · [R1493.md](docs/roadmap/R1493.md) · done (f9ae4b231)
+- **R1494** · The daily upstream scan does not see a fix that is merged while its al-runner issue stays open (label `waits: pin-bump`), so records go on waiting after their trigger has fired · [R1494.md](docs/roadmap/R1494.md) · tracked: PR-945
 
 ---
 
