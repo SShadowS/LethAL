@@ -235,6 +235,148 @@ describe("R1490 T8: where the switch is checked", () => {
   });
 });
 
+/** The private parts of the backend the charge tests read and set. */
+interface Priv {
+  peakReading: { bytes: number; source: "hwm" | "sampled" } | undefined;
+  union: Set<number>;
+  youngReadings: number[];
+  laneParts: string | undefined;
+  laneList: { daemons: Map<string, FakeDaemon> }[];
+  batchModes(): string[];
+  laneE(): number | undefined;
+  noteOwnReading(d: FakeDaemon, reading: number | undefined): void;
+}
+interface FakeDaemon {
+  server: { pid?: number };
+  requests: number;
+  reading?: number;
+}
+
+/**
+ * A bare backend with `lanes` lane objects and fake daemons put on them (`put`): the lane gate's every input is a seam.
+ * The cgroup is 32 GiB; each daemon's rssAnon is 0.5 GiB unless `anon` names its pid.
+ */
+const gate = (o: { own: boolean; lanes: number; usedGiB: number; peakGiB?: number }) => {
+  const b = backend(o.own ? { laneCharge: "own-reading", daemonMaxRequests: 60 } : {});
+  b.seams.sleepRuleRetired = true;
+  b.lanes(o.lanes);
+  const p = b as unknown as Priv;
+  p.union = new Set([1]);
+  p.peakReading = { bytes: (o.peakGiB ?? 3.35) * G, source: "hwm" };
+  const state = { used: o.usedGiB, cls: 30 };
+  const anon = new Map<number, number>();
+  b.seams.memoryReader = () => ({ usedBytes: state.used * G, maxBytes: 32 * G, source: "cg" });
+  b.seams.anonReader = (pid) => (anon.get(pid) ?? 0.5) * G;
+  b.seams.lethalRss = () => 4 * G;
+  b.seams.availableBytes = () => 90 * G;
+  b.seams.classFilePath = () => "/fake/class";
+  b.seams.readTextFile = () => `other 1 ${state.cls}\n`;
+  let pid = 9000;
+  const put = (
+    k: number,
+    d: { readingGiB?: number; requests?: number; mode?: string; anonGiB?: number },
+  ): FakeDaemon => {
+    const lane = p.laneList[k];
+    const mode = d.mode ?? p.batchModes()[0];
+    if (lane === undefined || mode === undefined) throw new Error(`no lane ${k} or no mode`);
+    const fake: FakeDaemon = {
+      server: { pid: pid },
+      requests: d.requests ?? 5,
+      ...(d.readingGiB !== undefined ? { reading: d.readingGiB * G } : {}),
+    };
+    if (d.anonGiB !== undefined) anon.set(pid, d.anonGiB);
+    pid += 1;
+    lane.daemons.set(mode, fake);
+    return fake;
+  };
+  /** 30 young readings of `eGiB` each: E is then `eGiB`. */
+  const setE = (eGiB: number) => {
+    p.youngReadings.splice(0, p.youngReadings.length, ...Array(30).fill(eGiB * G));
+  };
+  return { b, p, put, setE, state };
+};
+
+describe("R1490 T2: admission under own-reading", () => {
+  const sixLanes = (own: boolean) => {
+    const g = gate({ own, lanes: 7, usedGiB: 9 });
+    for (let k = 0; k < 6; k++) g.put(k, { readingGiB: 2.85 }); // costs 6 x 2.85 = 17.1
+    g.setE(2.7);
+    return g;
+  };
+
+  test("six young lanes cost 17.1, E 2.7: lane 7 starts under own-reading (27.0 <= 28), and is refused under session-max (7 x 3.35)", () => {
+    const own = sixLanes(true);
+    expect(own.b.laneMayStart(6)).toBe(true);
+    expect(own.p.laneParts).toContain("= 19.8 GiB (E 2.7 GiB; M 1.2 GiB, every daemon young)");
+    const max = sixLanes(false);
+    expect(max.b.laneMayStart(6)).toBe(false);
+  });
+
+  test("a lane holding an IDLE daemon is charged", () => {
+    const g = gate({ own: true, lanes: 3, usedGiB: 18 });
+    g.setE(2.7);
+    g.put(0, { readingGiB: 3 });
+    const idle = g.put(2, { readingGiB: 2 }); // lane 2: not launched, holds a daemon
+    expect(g.b.laneMayStart(1)).toBe(true); // 18 - 1 + 3 + 2.7 + 2 + 1.2 = 25.9
+    expect(g.p.laneParts).toContain("lanes 0, 1, 2 cost 3.0 + 2.7 + 2.0");
+    idle.reading = 5.5 * G; // 29.4 > 28
+    expect(g.b.laneMayStart(1)).toBe(false);
+  });
+
+  test("a lane with two mode daemons is charged both", () => {
+    const g = gate({ own: true, lanes: 2, usedGiB: 10 });
+    g.setE(2.7);
+    g.put(0, { readingGiB: 3 });
+    g.put(1, { readingGiB: 2 });
+    g.put(1, { readingGiB: 2.5, mode: "codeunit" });
+    g.b.laneMayStart(1);
+    expect(g.p.laneParts).toContain("lanes 0, 1 cost 3.0 + 4.5 = 7.5 GiB");
+  });
+
+  test("[A2 A]: a daemon with no reading yet (just recycled) costs at least E, and its rssAnon when larger", () => {
+    const g = gate({ own: true, lanes: 2, usedGiB: 10 });
+    g.setE(2.7);
+    g.put(0, { readingGiB: 3 });
+    const fresh = g.put(1, { anonGiB: 0.3 });
+    g.b.laneMayStart(1);
+    expect(g.p.laneParts).toContain("lanes 0, 1 cost 3.0 + 2.7 = 5.7 GiB");
+    fresh.server.pid = 9100; // an rssAnon above E
+    g.b.seams.anonReader = (pid) => (pid === 9100 ? 3.1 : 0.5) * G;
+    g.b.laneMayStart(1);
+    expect(g.p.laneParts).toContain("lanes 0, 1 cost 3.0 + 3.1 = 6.1 GiB");
+  });
+
+  test("[A2 A]: a mode of the batch the lane holds no daemon for costs E", () => {
+    const g = gate({ own: true, lanes: 2, usedGiB: 10 });
+    g.p.union = new Set([7, 8]);
+    (g.b as unknown as { isolationOf: (cu: number) => string }).isolationOf = (cu) =>
+      cu === 8 ? "method" : "test";
+    expect(g.p.batchModes()).toHaveLength(2);
+    g.setE(2.7);
+    g.put(0, { readingGiB: 3, mode: "test" });
+    g.put(0, { readingGiB: 3, mode: "codeunit" });
+    g.put(1, { readingGiB: 2, mode: "test" });
+    g.b.laneMayStart(1);
+    expect(g.p.laneParts).toContain("lanes 0, 1 cost 6.0 + 4.7 = 10.7 GiB");
+  });
+});
+
+describe("R1490 T9: E", () => {
+  test("before 30 young readings E is the session's peak reading; after, the p90 of YOUNG readings only", () => {
+    const g = gate({ own: true, lanes: 2, usedGiB: 10, peakGiB: 3.35 });
+    const young: FakeDaemon = { server: {}, requests: 60 };
+    const old: FakeDaemon = { server: {}, requests: 61 };
+    for (let i = 0; i < 40; i++) g.p.noteOwnReading(old, 9 * G); // past the bound: never an input
+    for (let i = 1; i <= 29; i++) g.p.noteOwnReading(young, i * 0.1 * G);
+    expect(g.p.laneE()).toBe(3.35 * G);
+    g.p.noteOwnReading(young, 3.0 * G); // the 30th young reading
+    // sorted 0.1 .. 2.9, 3.0: index floor(0.9 x 30) = 27 -> 2.8
+    expect(g.p.laneE()).toBeCloseTo(2.8 * G, 0);
+    expect(young.reading).toBe(3.0 * G); // the daemon keeps its latest reading
+    expect(old.reading).toBe(9 * G);
+  });
+});
+
 /** A bare backend (nothing deployed) with `extra` over a serve-entries config. */
 const backend = (extra: Partial<AlRunnerV3Config>) =>
   new AlRunnerV3Backend({

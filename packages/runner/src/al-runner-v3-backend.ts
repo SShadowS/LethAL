@@ -3213,6 +3213,23 @@ export const LANE_RESERVE_BYTES = 4 * 2 ** 30;
 export const LANE_LETHAL_BYTES = 4 * 2 ** 30;
 /** PR-98: heavy-slot's default peak for the `other` class, used when no class file names one. */
 export const LANE_DEFAULT_DECLARED_GIB = 8;
+/**
+ * R1490: the growth margin M of `"laneCharge": "own-reading"`. 1.2 GiB while every charged daemon is young (its request
+ * count within the recycle bound; stage 3's summed growth over 20 readings never passed 1.01 GiB then), 2.0 GiB as soon as
+ * any is older (all samples: max 1.89 GiB).
+ */
+export const LANE_MARGIN_YOUNG_BYTES = 1.2 * 2 ** 30;
+export const LANE_MARGIN_OLD_BYTES = 2.0 * 2 ** 30;
+/** R1490: E, a lane's cost before its own reading, is the p90 of the young readings once this many exist. */
+export const LANE_E_MIN_READINGS = 30;
+
+/** R1490: what one lane costs under `"own-reading"`: with rssAnon (the cgroup line) and readings only (the declared peak). */
+interface LaneCost {
+  readonly cg: number;
+  readonly declared: number;
+  /** A daemon of the lane is past the recycle bound (M is then 2.0). */
+  readonly old: boolean;
+}
 
 /** PR-103: what `ensureDaemon` did for one request, for the `serve-request-sized` event. */
 interface ProveInfo {
@@ -3266,6 +3283,8 @@ interface Daemon {
    * decided when it started; used up by that warm-up. Every later warm-up on it is `lazy-prove`.
    */
   cause?: string | undefined;
+  /** R1490: its latest measured reading (hwm, else the sampled peak), kept under `"own-reading"` only. */
+  reading?: number;
 }
 
 /** R857, R890, R896: what one serve request (and its daemon) is sent under. */
@@ -3860,6 +3879,11 @@ class Lane {
   /** R1435: this lane's live daemons, of every mode. */
   liveDaemons(): Daemon[] {
     return [...this.daemons.values()];
+  }
+
+  /** R1490: this lane's daemons by mode key (the lane charge prices each mode). */
+  daemonsByMode(): [string, Daemon][] {
+    return [...this.daemons];
   }
 
   /** PR-98: the pids of this lane's daemons (the cgroup lane gate subtracts their resident RSS). */
@@ -4564,6 +4588,10 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   private readonly activeLanes = new Set<number>();
   /** PR-140: lanes whose idle daemons are closing; still charged until their processes are gone. */
   private readonly closingLanes = new Set<number>();
+  /** R1490: under `"own-reading"`, a closing lane's cost when its close began (its daemon map is cleared at once). */
+  private readonly closingCost = new Map<number, LaneCost>();
+  /** R1490: under `"own-reading"`, the session's readings made at daemon age <= the recycle bound (E's input). */
+  private readonly youngReadings: number[] = [];
   /** PR-98: the highest peak reading (PR-88) any serve request of this session gave, and where it came from. */
   private peakReading: { bytes: number; source: "hwm" | "sampled" } | undefined;
   /** PR-98: the latest refusal of the lane gate and its parts, for the lane notices. */
@@ -9268,7 +9296,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     // yet. Unmeasured is then no cap here: each lane's own `laneMayStart` refuses until a reading exists.
     if (this.peakReading === undefined) return n;
     let k = n;
-    while (k > 1 && !this.decideLanes(this.lanesCharged(k - 1)).ok) k -= 1;
+    while (k > 1 && !this.decideGate(k - 1).ok) k -= 1;
     if (k < n && !this.fitNoticed) {
       this.fitNoticed = true;
       const why = this.laneLimitNow();
@@ -9318,7 +9346,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     if (k === 0) return true;
     // PR-140 (delta review 6): a lane whose idle close has not finished waits for it (its `gateChanged`).
     if (this.closingLanes.has(k)) return false;
-    const v = this.decideLanes(this.lanesCharged(k));
+    const v = this.decideGate(k);
     if (v.ok) return true;
     const idle = this.closeIdleLanes(k);
     if (!this.memoryHoldNoticed) {
@@ -9349,15 +9377,194 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     for (const j of idle) {
       const lane = this.laneList[j];
       if (lane === undefined) continue;
+      if (this.ownReading()) this.holdClosingCost(j); // R1490: its last cost until the close finishes
       this.closingLanes.add(j);
       void this.closeLane(lane, "lane-idle")
         .catch(() => {}) // a failed close leaves the daemon map cleared (`closeDaemon`); nothing to retry
         .finally(() => {
           this.closingLanes.delete(j);
+          this.closingCost.delete(j);
           this.gateChanged();
         });
     }
     return idle;
+  }
+
+  /** R1490: `"laneCharge": "own-reading"` is on. */
+  private ownReading(): boolean {
+    return this.cfg.laneCharge === "own-reading";
+  }
+
+  /** R1490: the lane gate for lanes 0..`upto`: today's (`decideLanes`) unless `"own-reading"` is on. */
+  private decideGate(upto: number): {
+    readonly ok: boolean;
+    readonly rule: string;
+    readonly detail: string;
+  } {
+    return this.ownReading()
+      ? this.decideOwn(this.lanesChargedSet(upto), new Set(), "admit")
+      : this.decideLanes(this.lanesCharged(upto));
+  }
+
+  /**
+   * R1490: E, the cost of a daemon or mode with no reading of its own: the p90 of the session's young readings once
+   * `LANE_E_MIN_READINGS` exist (the replay's quantile), else the session's peak reading (conservative while unmeasured).
+   */
+  laneE(): number | undefined {
+    const xs = this.youngReadings;
+    if (xs.length < LANE_E_MIN_READINGS) return this.peakReading?.bytes;
+    const s = [...xs].sort((a, b) => a - b);
+    return s[Math.min(s.length - 1, Math.floor(0.9 * s.length))];
+  }
+
+  /** R1490: the recycle bound the young/old rule reads (`daemonMaxRequests`, 1 to 60 under the switch). */
+  private recycleBound(): number {
+    return this.cfg.daemonMaxRequests ?? 0;
+  }
+
+  /** R1490: a measured request's reading on its daemon; a young one is also an input of E. */
+  private noteOwnReading(d: Daemon, reading: number | undefined): void {
+    if (reading === undefined) return;
+    d.reading = reading;
+    if (d.requests <= this.recycleBound()) this.youngReadings.push(reading);
+  }
+
+  /** R1490: the request modes of this batch, by key (each a daemon a lane holds or will start). */
+  private batchModes(): string[] {
+    return [...new Set([...this.union].map((id) => modeKey(this.modeOfCall(id))))];
+  }
+
+  /**
+   * R1490 (spec §3): what lane `k` costs. Each daemon its latest reading, or E before it has one, and at least its
+   * rssAnon; each mode of the batch it holds no daemon for, E; plus today's one-shot term. A closing lane keeps the cost
+   * it had when its close began.
+   */
+  private laneCost(
+    k: number,
+    e: number,
+    modes: readonly string[],
+    oneShot: number,
+    anonOf: (pid: number) => number,
+  ): LaneCost {
+    const closing = this.closingCost.get(k);
+    if (closing !== undefined) return closing;
+    let cg = oneShot;
+    let declared = oneShot;
+    let old = false;
+    const held = this.laneList[k]?.daemonsByMode() ?? [];
+    for (const [, d] of held) {
+      const r = d.reading ?? e;
+      cg += Math.max(r, d.server.pid === undefined ? 0 : anonOf(d.server.pid));
+      declared += r;
+      if (d.requests > this.recycleBound()) old = true;
+    }
+    const keys = new Set(held.map(([key]) => key));
+    // An empty batch union still prices one mode (today's `max(1, modes)`), for a lane that holds nothing.
+    const unheld =
+      modes.length === 0 ? (held.length === 0 ? 1 : 0) : modes.filter((m) => !keys.has(m)).length;
+    cg += unheld * e;
+    declared += unheld * e;
+    return { cg, declared, old };
+  }
+
+  /** R1490: lane `j`'s cost now, held while its close runs (`closingLanes`). */
+  private holdClosingCost(j: number): void {
+    const e = this.laneE() ?? 0;
+    const anon = this.seams.anonReader ?? readProcessRssAnonBytes;
+    const oneShot = this.oneShotCodeunits.size > 0 ? this.memoryEstimate() : 0;
+    this.closingCost.set(j, this.laneCost(j, e, this.batchModes(), oneShot, anon));
+  }
+
+  /**
+   * R1490 (spec §3, §4): the lane gate under `"own-reading"`, for the `charged` lanes less the `pending` ones. Admission
+   * (`admit`) and the guard (`guard`) read the same two lines. cgroup: used - our daemons' rssAnon + the lanes' costs +
+   * LethAL's term + M <= memory.max - max(4 GiB, memoryHeadroomGb). Declared peak: the lanes' costs (readings only) +
+   * 4 GiB <= the heavy-slot job's peak. M is 1.2 GiB while every daemon of the lanes counted is young, else 2.0.
+   * Without a cgroup limit: the lanes' costs + M + 10 GB <= free memory.
+   */
+  private decideOwn(
+    charged: ReadonlySet<number>,
+    pending: ReadonlySet<number>,
+    use: "admit" | "guard",
+  ): {
+    readonly ok: boolean;
+    readonly rule: "unmeasured" | "cgroup" | "declared peak" | "free memory";
+    readonly detail: string;
+    readonly old: boolean;
+    readonly costs: ReadonlyMap<number, LaneCost>;
+  } {
+    const gib = (n: number) => (n / 2 ** 30).toFixed(1);
+    const e = this.laneE();
+    const counted = [...charged].filter((k) => !pending.has(k)).sort((a, b) => a - b);
+    const costs = new Map<number, LaneCost>();
+    const verdict = (
+      ok: boolean,
+      rule: "unmeasured" | "cgroup" | "declared peak" | "free memory",
+      parts: string,
+      more: string,
+      old: boolean,
+    ) => {
+      const detail = `${counted.length} lanes charged (own-reading, R1490)${pending.size > 0 ? `, ${pending.size} shed pending` : ""}; ${parts}${more}`;
+      if (use === "admit") {
+        if (!ok) this.laneLimit = { rule, detail };
+        this.laneParts = parts;
+      }
+      return { ok, rule, detail, old, costs };
+    };
+    if (e === undefined) return verdict(false, "unmeasured", "no peak reading yet", "", false);
+    const anonCache = new Map<number, number>();
+    const anon = (pid: number): number => {
+      const hit = anonCache.get(pid);
+      if (hit !== undefined) return hit;
+      const v = (this.seams.anonReader ?? readProcessRssAnonBytes)(pid);
+      anonCache.set(pid, v);
+      return v;
+    };
+    const modes = this.batchModes();
+    const oneShot = this.oneShotCodeunits.size > 0 ? this.memoryEstimate() : 0;
+    for (const k of counted) costs.set(k, this.laneCost(k, e, modes, oneShot, anon));
+    const sumCg = [...costs.values()].reduce((s, c) => s + c.cg, 0);
+    const sumDeclared = [...costs.values()].reduce((s, c) => s + c.declared, 0);
+    const old = [...costs.values()].some((c) => c.old);
+    const margin = old ? LANE_MARGIN_OLD_BYTES : LANE_MARGIN_YOUNG_BYTES;
+    const parts = `lanes ${counted.join(", ")} cost ${counted.map((k) => gib(costs.get(k)?.cg ?? 0)).join(" + ")} = ${gib(sumCg)} GiB (E ${gib(e)} GiB; M ${gib(margin)} GiB, ${old ? "a daemon past the recycle bound" : "every daemon young"})${oneShot > 0 ? `, each with ${gib(oneShot)} GiB one-shot` : ""}`;
+    const sample = (this.seams.memoryReader ?? (() => readCgroupMemory()))();
+    if (sample === undefined || sample.maxBytes === undefined) {
+      const avail = (this.seams.availableBytes ?? freemem)();
+      const need = sumCg + margin + LANE_MIN_AVAILABLE_BYTES;
+      return verdict(
+        need <= avail,
+        "free memory",
+        parts,
+        `; no cgroup limit, so ${gib(avail)} GB free must cover ${gib(need)} GB`,
+        old,
+      );
+    }
+    const own = this.laneList.flatMap((l) => l.daemonPids()).reduce((s, pid) => s + anon(pid), 0);
+    const lethalRss = (this.seams.lethalRss ?? (() => process.memoryUsage().rss))();
+    const lethalTerm = Math.max(0, LANE_LETHAL_BYTES - lethalRss);
+    const reserve = Math.max(LANE_RESERVE_BYTES, (this.cfg.memoryHeadroomGb ?? 0) * 2 ** 30);
+    const room = sample.maxBytes - reserve;
+    const cg = sample.usedBytes - own + sumCg + lethalTerm + margin;
+    if (cg > room)
+      return verdict(
+        false,
+        "cgroup",
+        parts,
+        `; ${gib(cg)} GiB would be in use with M, over ${gib(room)} GiB (${sample.source} less ${gib(reserve)} reserve)`,
+        old,
+      );
+    const declared = this.declaredPeakGib();
+    const need = sumDeclared + LANE_LETHAL_BYTES;
+    if (need > declared.gib * 2 ** 30)
+      return verdict(
+        false,
+        "declared peak",
+        parts,
+        `; ${gib(need)} GiB of readings needed (with LethAL's ${gib(LANE_LETHAL_BYTES)}), over the declared ${declared.gib} GiB (${declared.source})`,
+        old,
+      );
+    return verdict(true, "cgroup", parts, "", old);
   }
 
   private laneLimitNow(): { rule: string; detail: string } | undefined {
@@ -9371,6 +9578,11 @@ export class AlRunnerV3Backend implements ExecutionBackend {
    * daemon is still charged.
    */
   private lanesCharged(upto: number): number {
+    return this.lanesChargedSet(upto).size;
+  }
+
+  /** The lanes `lanesCharged` counts (R1490: the switch prices each of them). */
+  private lanesChargedSet(upto: number): Set<number> {
     const charged = new Set<number>();
     for (let i = 0; i <= upto; i++) charged.add(i);
     this.laneList.forEach((l, i) => {
@@ -9378,7 +9590,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     });
     for (const k of this.reservedLanes) charged.add(k); // PR-99 (§2.5): launched, first request not measured
     for (const k of this.closingLanes) charged.add(k); // PR-140: an idle close not finished yet
-    return charged.size;
+    return charged;
   }
 
   /**
@@ -13594,6 +13806,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       (this.peakReading === undefined || peakRss > this.peakReading.bytes)
     )
       this.peakReading = { bytes: peakRss, source: peakSource };
+    if (this.ownReading()) this.noteOwnReading(daemon, hwmPeak ?? sampledPeak); // R1490
     if (peakRss !== undefined) {
       // PR-99 (§2.5): this lane's first measured request ends its reservation; the lane gate may now admit more.
       this.reservedLanes.delete(lane.index);
