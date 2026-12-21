@@ -1,0 +1,206 @@
+{
+  "ran": { "started": 2, "warmupMs": 0, "reason": "memory" },
+  "decisions": [
+    "lane 1 starts at request 2",
+    "lane 2 held at request 2",
+    "lane 2 held at request 2",
+    "lane 2 held at request 4",
+    "lane 2 held at request 4",
+    "lane 2 held at request 5",
+    "lane 2 held at request 5",
+    "lane 2 held at request 6",
+    "lane 2 held at request 6",
+    "lane 2 held at request 7",
+    "lane 2 held at request 7",
+    "lane 2 held at request 8",
+    "lane 2 held at request 8",
+    "lane 2 held at request 9",
+    "lane 2 held at request 9",
+    "lane 2 held at request 10",
+    "lane 2 held at request 10",
+    "lane 2 held at request 11",
+    "lane 2 held at request 11",
+    "lane 2 held at request 12",
+    "lane 2 held at request 12",
+    "lane 2 held at request 13",
+    "lane 2 held at request 13",
+    "lane 2 held at request 14",
+    "lane 2 held at request 14",
+    "lane 2 held at request 15",
+    "lane 2 held at request 15",
+    "lane 2 held at request 16",
+    "lane 2 held at request 16"
+  ],
+  "events": [
+    { "type": "timed", "lane": 0, "kind": "warmup", "entries": 2, "cause": "first" },
+    { "type": "timed", "lane": 0, "kind": "prefetch", "entries": 2 },
+    {
+      "type": "sized",
+      "lane": 0,
+      "kind": "prefetch",
+      "daemonRequest": 2,
+      "sampledPeak": 3.35,
+      "reads": { "mem": 2, "anon": 2, "cls": 1 }
+    },
+    { "type": "timed", "lane": 1, "kind": "warmup", "entries": 2, "cause": "first" },
+    { "type": "timed", "lane": 1, "kind": "prefetch", "entries": 2 },
+    {
+      "type": "sized",
+      "lane": 1,
+      "kind": "prefetch",
+      "daemonRequest": 1,
+      "sampledPeak": 2,
+      "fresh": true,
+      "reads": { "mem": 4, "anon": 5, "cls": 1 }
+    },
+    { "type": "timed", "lane": 0, "kind": "prefetch", "entries": 2 },
+    {
+      "type": "sized",
+      "lane": 0,
+      "kind": "prefetch",
+      "daemonRequest": 3,
+      "sampledPeak": 3.35,
+      "reads": { "mem": 6, "anon": 9, "cls": 1 }
+    },
+    { "type": "timed", "lane": 1, "kind": "prefetch", "entries": 2 },
+    {
+      "type": "sized",
+      "lane": 1,
+      "kind": "prefetch",
+      "daemonRequest": 2,
+      "sampledPeak": 2,
+      "reads": { "mem": 8, "anon": 13, "cls": 1 }
+    },
+    { "type": "timed", "lane": 0, "kind": "prefetch", "entries": 2 },
+    {
+      "type": "sized",
+      "lane": 0,
+      "kind": "prefetch",
+      "daemonRequest": 4,
+      "sampledPeak": 3.35,
+      "reads": { "mem": 10, "anon": 17, "cls": 1 }
+    },
+    { "type": "timed", "lane": 1, "kind": "prefetch", "entries": 2 },
+    {
+      "type": "sized",
+      "lane": 1,
+      "kind": "prefetch",
+      "daemonRequest": 3,
+      "sampledPeak": 2,
+      "reads": { "mem": 12, "anon": 21, "cls": 1 }
+    },
+    { "type": "timed", "lane": 0, "kind": "prefetch", "entries": 2 },
+    {
+      "type": "sized",
+      "lane": 0,
+      "kind": "prefetch",
+      "daemonRequest": 5,
+      "sampledPeak": 3.35,
+      "reads": { "mem": 14, "anon": 25, "cls": 1 }
+    },
+    { "type": "timed", "lane": 1, "kind": "prefetch", "entries": 2 },
+    {
+      "type": "sized",
+      "lane": 1,
+      "kind": "prefetch",
+      "daemonRequest": 4,
+      "sampledPeak": 2,
+      "reads": { "mem": 16, "anon": 29, "cls": 1 }
+    },
+    { "type": "timed", "lane": 0, "kind": "prefetch", "entries": 2 },
+    {
+      "type": "sized",
+      "lane": 0,
+      "kind": "prefetch",
+      "daemonRequest": 6,
+      "sampledPeak": 3.35,
+      "reads": { "mem": 18, "anon": 33, "cls": 1 }
+    },
+    { "type": "timed", "lane": 1, "kind": "prefetch", "entries": 2 },
+    {
+      "type": "sized",
+      "lane": 1,
+      "kind": "prefetch",
+      "daemonRequest": 5,
+      "sampledPeak": 2,
+      "reads": { "mem": 20, "anon": 37, "cls": 1 }
+    },
+    { "type": "timed", "lane": 0, "kind": "prefetch", "entries": 2 },
+    {
+      "type": "sized",
+      "lane": 0,
+      "kind": "prefetch",
+      "daemonRequest": 7,
+      "sampledPeak": 3.35,
+      "reads": { "mem": 22, "anon": 41, "cls": 1 }
+    },
+    { "type": "timed", "lane": 1, "kind": "prefetch", "entries": 2 },
+    {
+      "type": "sized",
+      "lane": 1,
+      "kind": "prefetch",
+      "daemonRequest": 6,
+      "sampledPeak": 2,
+      "reads": { "mem": 24, "anon": 45, "cls": 1 }
+    },
+    { "type": "timed", "lane": 0, "kind": "prefetch", "entries": 2 },
+    {
+      "type": "sized",
+      "lane": 0,
+      "kind": "prefetch",
+      "daemonRequest": 8,
+      "sampledPeak": 3.35,
+      "reads": { "mem": 26, "anon": 49, "cls": 1 }
+    },
+    { "type": "timed", "lane": 1, "kind": "prefetch", "entries": 2 },
+    {
+      "type": "sized",
+      "lane": 1,
+      "kind": "prefetch",
+      "daemonRequest": 7,
+      "sampledPeak": 2,
+      "reads": { "mem": 28, "anon": 53, "cls": 1 }
+    },
+    { "type": "timed", "lane": 0, "kind": "prefetch", "entries": 2 },
+    {
+      "type": "sized",
+      "lane": 0,
+      "kind": "prefetch",
+      "daemonRequest": 9,
+      "sampledPeak": 3.35,
+      "reads": { "mem": 29, "anon": 55, "cls": 1 }
+    },
+    { "type": "timed", "lane": 1, "kind": "prefetch", "entries": 2 },
+    {
+      "type": "sized",
+      "lane": 1,
+      "kind": "prefetch",
+      "daemonRequest": 8,
+      "sampledPeak": 2,
+      "reads": { "mem": 29, "anon": 55, "cls": 1 }
+    }
+  ],
+  "verdicts": {
+    "M0001": "0:pass,pass",
+    "M0002": "1:pass,pass",
+    "M0003": "0:pass,pass",
+    "M0004": "1:pass,pass",
+    "M0005": "0:pass,pass",
+    "M0006": "1:pass,pass",
+    "M0007": "0:pass,pass",
+    "M0008": "1:pass,pass",
+    "M0009": "0:pass,pass",
+    "M0010": "1:pass,pass",
+    "M0011": "0:pass,pass",
+    "M0012": "1:pass,pass",
+    "M0013": "0:pass,pass",
+    "M0014": "1:pass,pass",
+    "M0015": "0:pass,pass",
+    "M0016": "1:pass,pass"
+  },
+  "notices": [
+    "al-runner-v3-lane-memory-hold: [lethal] al-runner-v3-lane-memory-hold: lane 2 does not start (rule: cgroup); 3 lanes charged; 3.4 GiB per lane = 1 mode(s) x 3.4 GiB sampled peak; 28.6 GiB would be in use, over 28.0 GiB (cg/memory.max less 4.0 reserve); the lane is asked again after each measured request (PR-98)."
+  ],
+  "reservations": [],
+  "reads": { "mem": 29, "anon": 55, "cls": 1 }
+}

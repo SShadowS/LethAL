@@ -10490,6 +10490,10 @@ describe("R952 (R948): a serve daemon past its size or request bound is recycled
     expect(s.r.serve.daemons.length).toBe(control.r.serve.daemons.length + recycles);
     expect(s.verdicts).toEqual(control.verdicts);
     expect(s.verdicts).toContain("M0001 A fail,"); // a kill is in the comparison, not only passes
+    // R1490 (A/B): each recycle's span is summed for the serve-entries line; none without a recycle
+    const spans = (b: unknown) => (b as { recycleSpans: { n: number } }).recycleSpans;
+    expect(spans(s.r.b).n).toBe(recycles);
+    expect(spans(control.r.b).n).toBe(0);
   });
 
   test("daemonMaxRssGb: only the daemon over the size is replaced; the default is 6 GiB", async () => {

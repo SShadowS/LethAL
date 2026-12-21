@@ -13,6 +13,8 @@ import type { RunEvent } from "./events";
 export const reachPruneMessage = (batch: number, entries: number, survived: number): string =>
   `[lethal] reach pruning (PR-303), batch ${batch}: ${entries} mutant entries left out, ${survived} mutant(s) recorded pruned-survived without running`;
 const REACH_PRUNE_COUNTS = /: (\d+) mutant entries left out, (\d+) mutant\(s\) recorded/;
+/** R1490: the guard checks at M 2.0 that an `al-runner-v3-lane-shed` warning names. */
+const MARGIN_OLD = /margin old: (\d+ of \d+) checks/;
 
 const PHASE_ORDER = [
   "generate",
@@ -70,6 +72,9 @@ export function createTimingFold(opts: { readonly now?: () => number } = {}): Ti
   const mutantPhases: { from: number; to: number; reqs: Map<number, Req[]> }[] = [];
   let untimed = false;
   let memoryHolds = 0;
+  /** R1490: `al-runner-v3-lane-shed` warnings, and the last one's guard checks at M 2.0 (`margin old: N of M checks`). */
+  let lanesShed = 0;
+  let marginOld: string | undefined;
   /** PR-252: `run-suspended` warnings and their total seconds. */
   let suspends = 0;
   let suspendedS = 0;
@@ -131,6 +136,10 @@ export function createTimingFold(opts: { readonly now?: () => number } = {}): Ti
           break;
         case "warning":
           if (e.code === "al-runner-v3-lane-memory-hold") memoryHolds += 1;
+          if (e.code === "al-runner-v3-lane-shed") {
+            lanesShed += 1;
+            marginOld = MARGIN_OLD.exec(e.message)?.[1] ?? marginOld;
+          }
           if (e.code === "reach-prune") {
             const c = REACH_PRUNE_COUNTS.exec(e.message);
             prunedSeen = true;
@@ -333,7 +342,7 @@ export function createTimingFold(opts: { readonly now?: () => number } = {}): Ti
             });
           lines.push(`  lanes over the mutants phase (${secs(total)}): ${parts.join("; ")}`);
           lines.push(
-            `    lane memory holds ${memoryHolds} (printed once per session), idle daemons closed ${idleCloses}`,
+            `    lane memory holds ${memoryHolds} (printed once per session), idle daemons closed ${idleCloses}, lanes shed ${lanesShed}${marginOld !== undefined ? ` (margin old: ${marginOld} checks at the last shed)` : ""}`,
           );
         }
       }

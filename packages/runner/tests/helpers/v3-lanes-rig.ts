@@ -496,6 +496,10 @@ export async function lanesRig(
     assemblyDirs?: readonly string[];
     /** PR-739: `--al-runner-measure`'s facts value (the backend's `measure`). */
     measure?: "none" | `pin:${string}`;
+    /** R1490: `alRunnerV3.laneCharge` (absent: not passed). */
+    laneCharge?: "session-max" | "own-reading";
+    /** R952: `alRunnerV3.daemonMaxRequests` (absent: not passed). */
+    daemonMaxRequests?: number;
   } = {},
 ): Promise<LanesRig> {
   const first = o.methods === undefined ? SUITE : o.methods.map(ref);
@@ -603,6 +607,8 @@ export async function lanesRig(
       ...(o.dotnetSidecar === true ? { dotnetSidecar: sidecarDll } : {}),
       ...(o.assemblyDirs !== undefined ? { assemblyProbingPaths: [...o.assemblyDirs] } : {}),
       ...(o.measure !== undefined ? { measure: o.measure } : {}),
+      ...(o.laneCharge !== undefined ? { laneCharge: o.laneCharge } : {}),
+      ...(o.daemonMaxRequests !== undefined ? { daemonMaxRequests: o.daemonMaxRequests } : {}),
     },
     one.spawn,
     fakeAlc(async () => o.beforeProof?.(join(scratch, "active"))),

@@ -16,7 +16,8 @@
  *     "isolation": "auto",                                    // R896; "auto" (default): per codeunit, "method" where the baseline passes strictly more tests so; R890: "test" or "method" force one mode
  *     "memoryHeadroomGb": 4,                                  // R948; no new test call starts while the container uses more than its cgroup limit less this many GiB; the run then stops with its report. 0 = guard off
  *     "daemonMaxRssGb": 6,                                    // R952 (R948); a serve daemon whose RSS passed this many GiB is replaced by a fresh one before its next request. 0 = off
- *     "daemonMaxRequests": 0,                                 // R952 (R948); a serve daemon is replaced after this many requests. 0 (default) = off
+ *     "daemonMaxRequests": 0,                                 // R952 (R948); a serve daemon is replaced after this many requests. 0 (default) = off; 60 under laneCharge "own-reading"
+ *     "laneCharge": "session-max",                            // R1490; "own-reading" charges each lane its own daemons' readings, recycles them at 60 requests and sheds a lane before the memory line (--workers 2+, serve-entries)
  *     "license": "<optional .bclicense file>",             // R956; passed as --license on every al-runner call that runs tests; its sha256 is in the fingerprint and the report
  *     "companies": "<optional>",                              // PR-282; passed as --companies on every al-runner call that runs tests (one-shot and serve), in al-runner's syntax: names, comma separated, the session company first, or `all` (needs test data). No default: absent passes nothing, and al-runner refuses "FindSet on the Company table" because it does not know the database's companies. In the fingerprint and the report.
  *     "refusedCutTail": false,                                // PR-297; ON by default since PR-347, only false turns it off (a resume across the change is refused by name). On: runs each green test after a baseline-refusal cut (PR-250) alone under a mutant, if it passed alone once at the end of the baseline, instead of scoring it error. Every such kill carries a note. In the fingerprint, the report and the lending build.
@@ -106,8 +107,13 @@ export interface AlRunnerV3ConfigSection {
   readonly memoryHeadroomGb: number;
   /** R952 (R948): replace a serve daemon whose RSS passed this many GiB; 0 = off. Default `V3_DAEMON_MAX_RSS_GB_DEFAULT`. */
   readonly daemonMaxRssGb: number;
-  /** R952 (R948): replace a serve daemon after this many requests; 0 (default) = off. */
+  /** R952 (R948): replace a serve daemon after this many requests; 0 (default) = off. R1490: 60 under "own-reading". */
   readonly daemonMaxRequests: number;
+  /**
+   * R1490: how the lane gate charges a lane. Absent = `"session-max"` (each lane costs the session's highest reading).
+   * `"own-reading"`: each lane its own daemons' latest readings, with recycling and a shed guard (needs `--workers` 2+).
+   */
+  readonly laneCharge?: "session-max" | "own-reading";
   /** PR-144: re-run the withheld-kill rows alone after the main pass. Default `true` (PR-182); `false` opts out. See `RECHECK_WARNING`. */
   readonly recheckWithheldKills: boolean;
   /** PR-144: the recheck's own time budget, whole seconds. Default `V3_RECHECK_BUDGET_SECONDS_DEFAULT`. */
@@ -170,6 +176,20 @@ export const V3_DOWNLOAD_DEMO_DATA_DEFAULT = true;
  */
 export const V3_DAEMON_MAX_RSS_GB_DEFAULT = 6;
 
+/**
+ * R1490: the recycle bound under `"laneCharge": "own-reading"`, and its highest allowed value. The growth margin M was
+ * measured over daemons of at most 60 requests (the young population), so a later recycle is refused.
+ */
+export const V3_LANE_CHARGE_RECYCLE_BOUND = 60;
+
+/** R1490: a refused `alRunnerV3` value of the lane charge switch. */
+export class AlRunnerV3ConfigError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "AlRunnerV3ConfigError";
+  }
+}
+
 /** R907: THE default of `alRunnerV3.noClient`: off, so a run is as before. */
 export const V3_NO_CLIENT_DEFAULT = false;
 
@@ -184,6 +204,7 @@ const KEYS = [
   "memoryHeadroomGb",
   "daemonMaxRssGb",
   "daemonMaxRequests",
+  "laneCharge",
   "license",
   "companies",
   "refusedCutTail",
@@ -436,12 +457,39 @@ export function validateAlRunnerV3Config(
       `al-runner-v3-config-refused: "alRunnerV3.recheckBudgetSeconds" must be a positive whole number of seconds, got ${JSON.stringify(r.recheckBudgetSeconds)} (PR-144).`,
     );
   }
+  if (
+    r.laneCharge !== undefined &&
+    r.laneCharge !== "session-max" &&
+    r.laneCharge !== "own-reading"
+  ) {
+    throw new AlRunnerV3ConfigError(
+      `al-runner-v3-config-refused: "alRunnerV3.laneCharge" must be "session-max" or "own-reading", got ${JSON.stringify(r.laneCharge)} (R1490).`,
+    );
+  }
+  // R1490: on the RAW values, before the defaults below. Off leaves `daemonMaxRequests` exactly as before.
+  const ownReading = r.laneCharge === "own-reading";
+  if (ownReading) {
+    const max = r.daemonMaxRequests;
+    if (max !== undefined && (max === 0 || max > V3_LANE_CHARGE_RECYCLE_BOUND)) {
+      throw new AlRunnerV3ConfigError(
+        `al-runner-v3-config-refused: "alRunnerV3.laneCharge" "own-reading" recycles each daemon within ${V3_LANE_CHARGE_RECYCLE_BOUND} requests (its growth margin was measured on daemons that young), so "alRunnerV3.daemonMaxRequests" must be 1 to ${V3_LANE_CHARGE_RECYCLE_BOUND} or absent (${V3_LANE_CHARGE_RECYCLE_BOUND}), got ${max} (R1490).`,
+      );
+    }
+    if (r.memoryHeadroomGb === 0) {
+      throw new AlRunnerV3ConfigError(
+        `al-runner-v3-config-refused: "alRunnerV3.laneCharge" "own-reading" needs R948's memory guard as its hard stop, so "alRunnerV3.memoryHeadroomGb" must not be 0 (R1490).`,
+      );
+    }
+  }
   return {
     recheckWithheldKills: r.recheckWithheldKills ?? V3_RECHECK_DEFAULT,
     recheckBudgetSeconds: r.recheckBudgetSeconds ?? V3_RECHECK_BUDGET_SECONDS_DEFAULT,
     memoryHeadroomGb: r.memoryHeadroomGb ?? MEMORY_HEADROOM_GB_DEFAULT,
     daemonMaxRssGb: r.daemonMaxRssGb ?? V3_DAEMON_MAX_RSS_GB_DEFAULT,
-    daemonMaxRequests: r.daemonMaxRequests ?? 0,
+    daemonMaxRequests: r.daemonMaxRequests ?? (ownReading ? V3_LANE_CHARGE_RECYCLE_BOUND : 0),
+    ...(r.laneCharge === "session-max" || r.laneCharge === "own-reading"
+      ? { laneCharge: r.laneCharge }
+      : {}),
     downloadDemoData: r.downloadDemoData ?? V3_DOWNLOAD_DEMO_DATA_DEFAULT,
     noClient: r.noClient ?? V3_NO_CLIENT_DEFAULT,
     path: (r.path as string | undefined) ?? defaultV3Path(exists, home),

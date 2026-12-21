@@ -17,6 +17,7 @@
  *   names the cause and the discarded mutants; it never reads green.
  */
 import type { ExecutionBackend } from "./backend";
+import { monoNow } from "./clock";
 import { SessionUnsafeError } from "./session-safety";
 
 /** `--workers` above this is refused by name. */
@@ -27,6 +28,8 @@ export interface V3ParallelOwner {
   lanes(n: number): ExecutionBackend[];
   laneMayStart(k: number): boolean;
   parallelRefusal(): string | undefined;
+  /** R1490: why the lane charge switch is refused for `workers` lanes, or `undefined`. */
+  laneChargeRefusal?(workers: number): string | undefined;
 }
 
 export function asParallelOwner(b: ExecutionBackend): V3ParallelOwner | undefined {
@@ -518,11 +521,22 @@ export async function runScopeQueue<M extends { readonly mutantId: string }>(o: 
   readonly split?: {
     readonly barrierPassed: () => boolean;
     readonly measured: () => boolean;
-    readonly watch: (cb: () => void) => () => void;
+    /**
+     * `cb` is the launcher. R1490: `shed(k)` is how the owner's guard asks lane `k`'s runner of THIS queue to take no
+     * more work; it is valid until the returned unwatch runs.
+     */
+    readonly watch: (cb: () => void, shed: (k: number) => void) => () => void;
     /** A lane above 0 was launched (it reserves its bytes). */
     readonly onLaunch?: (k: number) => void;
     /** A lane ended, with or without a measured request (it releases its reservation). */
     readonly onEnd?: (k: number) => void;
+    /**
+     * R1490: a shed lane's daemons close; awaited by its runner after its taken batch and before `onEnd`, so the queue
+     * cannot return while the close runs. It must not throw (the owner turns a failed close into a warning).
+     */
+    readonly closeShed?: (k: number) => Promise<void>;
+    /** R1490 (A/B): after the queue settled, each shed lane's idle wall: the settle time less its runner's end. */
+    readonly onShedIdle?: (k: number, ms: number) => void;
   };
 }): Promise<{
   readonly started: number;
@@ -569,6 +583,14 @@ export async function runScopeQueue<M extends { readonly mutantId: string }>(o: 
     if (!inBound()) return WAIT;
     queuedW -= weights[nextUnit] ?? 0;
     return o.units[nextUnit++];
+  };
+  // R1490: lanes the owner's guard shed in THIS queue (the mark is the runner's, never the Lane's): a shed lane takes and
+  // packs no more units, finishes what it took, and ends. A parked one is woken so it ends at once.
+  const shed = new Set<number>();
+  const shedEnded = new Map<number, number>(); // R1490 (A/B): a shed lane's runner end (monotonic ms)
+  const markShed = (k: number): void => {
+    shed.add(k);
+    wake();
   };
   const runners: Promise<void>[] = [];
   // Lane 0's finished live units: wall ms and live mutants. Its daemon was warmed before the queue,
@@ -618,15 +640,17 @@ export async function runScopeQueue<M extends { readonly mutantId: string }>(o: 
     started += 1;
     if (k > 0) split?.onLaunch?.(k);
     const { sink, current } = o.commit.laneSink();
+    // R1490: checked before every take, inside the look-ahead wait too.
+    const takeHere = (): ReturnType<typeof take> => (shed.has(k) ? undefined : take());
     const runner = (async () => {
       try {
-        for (let unit = take(); ; unit = take()) {
+        for (let unit = takeHere(); ; unit = takeHere()) {
           // PR-151: a lane that waits on the look-ahead is not ended; it asks again on every wake.
           while (unit === WAIT) {
             parked += 1;
             await new Promise<void>((r) => waiters.push(r));
             parked -= 1;
-            unit = take();
+            unit = takeHere();
           }
           if (unit === undefined) break;
           const idx = nextUnit - 1;
@@ -683,7 +707,13 @@ export async function runScopeQueue<M extends { readonly mutantId: string }>(o: 
           tryLaunch();
         }
       } finally {
-        if (k > 0) split?.onEnd?.(k);
+        try {
+          // R1490: after its whole taken batch; `onEnd` (the owner's `releaseLane`) only once the close is done.
+          if (shed.has(k)) await split?.closeShed?.(k);
+        } finally {
+          if (k > 0) split?.onEnd?.(k);
+          if (shed.has(k)) shedEnded.set(k, monoNow());
+        }
       }
     })();
     // A lane launched while others run is awaited only later (`allSettled` below): its rejection must not
@@ -727,7 +757,7 @@ export async function runScopeQueue<M extends { readonly mutantId: string }>(o: 
       launch(k);
     }
   };
-  const unwatch = split?.watch(tryLaunch);
+  const unwatch = split?.watch(tryLaunch, markShed);
   launch(0);
   tryLaunch();
   if (pace === undefined && split === undefined) {
@@ -738,6 +768,8 @@ export async function runScopeQueue<M extends { readonly mutantId: string }>(o: 
   while (settled.length < runners.length) {
     settled.push(...(await Promise.allSettled(runners.slice(settled.length))));
   }
+  const settledAt = monoNow();
+  for (const [k, end] of shedEnded) split?.onShedIdle?.(k, settledAt - end);
   unwatch?.();
   o.commit.conclude();
   // Only after a benign stop: `conclude()` threw for any other. PR-887: of several errors none is dropped, and a lane

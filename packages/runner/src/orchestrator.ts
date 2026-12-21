@@ -419,6 +419,7 @@ import {
   MAX_V3_WORKERS,
   OrderedCommit,
   ParallelStopError,
+  type V3ParallelOwner,
   type V3UnitOrder,
   asParallelOwner,
   lanesNotice,
@@ -11219,6 +11220,10 @@ async function runSessionBody(
   // selector binding and `compilePlainCheck` (R461) stay the owner's, once. Asked here, after
   // `decideTransport` (above): the transport and the §6 Sleep rule decide whether it may run.
   let v3Lanes: readonly ExecutionBackend[] | undefined;
+  // R1490: the lane charge switch with one lane or one-shot would do nothing; refused before anything is deployed.
+  // Only the v3 backend has `laneChargeRefusal`, so no backend-identity read is needed here.
+  const laneChargeWhy = (cfg.backend as Partial<V3ParallelOwner>).laneChargeRefusal?.(workers);
+  if (laneChargeWhy !== undefined) throw new Error(laneChargeWhy);
   if (caps.kind === "al-runner-v3" && workers > 1) {
     if (workers > MAX_V3_WORKERS) {
       throw new Error(
@@ -20562,9 +20567,13 @@ async function runMutantsParallel(
       prepareBatch?: (batchPlans: { mutantId: string; refs: readonly TestMethodRef[] }[]) => void;
       barrierPassed?: () => boolean;
       laneGateMeasured?: () => boolean;
-      watchLaneGate?: (cb: () => void) => () => void;
+      watchLaneGate?: (cb: () => void, shed?: (k: number) => void) => () => void;
       launchLane?: (k: number) => void;
       releaseLane?: (k: number) => void;
+      /** R1490: a shed lane's close, awaited by its runner. */
+      closeShedLane?: (k: number) => Promise<void>;
+      /** R1490 (A/B): a shed lane's idle wall after its runner ended, for the serve-entries line. */
+      noteShedIdle?: (k: number, ms: number) => void;
     };
     readonly lanes: readonly ExecutionBackend[];
     /** PR-281: a lane finished a mutant (the daemon-churn guard counts from there). */
@@ -20768,9 +20777,12 @@ async function runMutantsParallel(
             split: {
               barrierPassed: () => barrierPassed.call(owner),
               measured: () => laneGateMeasured.call(owner),
-              watch: (cb: () => void) => watchLaneGate.call(owner, cb),
+              watch: (cb: () => void, shed: (k: number) => void) =>
+                watchLaneGate.call(owner, cb, shed),
               onLaunch: (k: number) => owner.launchLane?.(k),
               onEnd: (k: number) => owner.releaseLane?.(k),
+              closeShed: (k: number) => owner.closeShedLane?.(k) ?? Promise.resolve(),
+              onShedIdle: (k: number, ms: number) => owner.noteShedIdle?.(k, ms),
             },
           }
         : {}),
