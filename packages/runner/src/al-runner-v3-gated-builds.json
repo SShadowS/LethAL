@@ -803,28 +803,14 @@
     "binarySha256": "13321e908cafb9d6646ad1decdf8cfdd652df314041d1c27eabe4190d66012e1",
     "readingsFrom": "main-10dd50ecb",
     "readingsDigest": "45b525b5b6478b4c58cf7f0f52b99704afdb8a07f70b995c4ea8eab617162e9f",
-    "lethalCommit": "4987e21b117efd350e50287d8645b73cd2cea625",
-    "gatedAt": "2026-12-20T09:45:59.043Z",
-    "warnFacts": {
-      "serve-keep-reasons": "diverged"
-    },
-    "sidecarFacts": {
-      "entry-no-cross-sidecar-static": "matches"
-    },
-    "sidecarPolicySha": "9d128d78537010c26061ec2a186a131f4af98e56",
-    "echoDropFacts": {
-      "echo-drop-leg": "matches",
-      "echo-drop:sidecar+timeout-stop": "matches",
-      "echo-drop:sidecar+stop": "matches"
-    },
-    "echoDropSidecarSha": "17166728ed2dfd7f2a7ff4b1c606fe1ade8bee7e435f751abb78cad734a92b75",
-    "echoDropAssemblyDirsSha": "25661207aa1c7bbe2ff1f11015bc265d5f55c02c8d26d2324a9e426944fb44b9",
-    "echoDropAssemblyHash": "fede51670ddbef3e0b7a84089e1a02bb86829633c3344a58526d415e12d50f13",
-    "echoDropAssemblyFiles": 1178,
-    "echoDropRequests": 600,
-    "echoDropPool": 4,
-    "echoDropConfigSha": "b6c6b719b2f1078d7d0a5cd5dfba9a49280ae53d39a8a763e7f9f779ae8b45d1",
+    "lethalCommit": "5dec18ddf639af0fd8cffb9990b0563b9f7faa9a",
+    "gatedAt": "2026-12-21T08:50:22.541Z",
     "dotnetSidecarSha256": "17166728ed2dfd7f2a7ff4b1c606fe1ade8bee7e435f751abb78cad734a92b75",
+    "warnFacts": {
+      "serve-keep-reasons": "diverged",
+      "refusal-cause-parses": "matches",
+      "known-pair:10882": "acknowledged"
+    },
     "batchFacts": {
       "batch-no-cross-singleinstance": "matches",
       "batch-no-cross-library-global": "matches",
