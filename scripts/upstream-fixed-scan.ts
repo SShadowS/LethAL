@@ -435,7 +435,7 @@ async function spawnOut(argv: string[]): Promise<{ code: number; out: string; er
   return { code, out, err };
 }
 
-async function run(argv: string[]): Promise<string> {
+export async function run(argv: string[]): Promise<string> {
   const { code, out, err } = await spawnOut(argv);
   if (code !== 0) throw new Error(`${argv.slice(0, 3).join(" ")} failed: ${err.slice(-300)}`);
   return out;
@@ -448,7 +448,7 @@ export function ancestorFromExit(code: number, err: string): boolean {
   throw new Error(`git merge-base --is-ancestor exited ${code}: ${err.slice(-300)}`);
 }
 
-const CLONE = "/coord/cache/al-runner-v3-src";
+export const CLONE = "/coord/cache/al-runner-v3-src";
 const CURRENT_LINK = "/work/tools/al-runner-v3/current";
 const MANIFEST = join(dirname(import.meta.path), "upstream-repros", "manifest.json");
 

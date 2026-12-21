@@ -157,6 +157,7 @@ import {
 } from "./heavy-slot-class";
 import { appendSmallAdmit, heldInputs } from "./heavy-slot-guard";
 import { type ReproRow, fixedScanLines, realScanDeps } from "./upstream-fixed-scan";
+import { mergedScanLines, realMergedDeps, scansOrWhy } from "./upstream-merged-scan";
 import { checkBuild } from "./upstream-repros";
 
 export const ROOT = "/work/tools/al-runner-v3";
@@ -3133,7 +3134,14 @@ export function realDeps(
       }
       return [
         ...head,
-        ...(await fixedScanLines(realScanDeps(reproRows !== undefined ? { reproRows } : {}))),
+        ...(await scansOrWhy([
+          {
+            name: "FIXED",
+            run: () => fixedScanLines(realScanDeps(reproRows !== undefined ? { reproRows } : {})),
+          },
+          // R1494: a fix that is merged while its issue stays open.
+          { name: "MERGED", run: async () => mergedScanLines(await realMergedDeps()) },
+        ])),
       ];
     },
     runGate: async (commit, env, log) => {
