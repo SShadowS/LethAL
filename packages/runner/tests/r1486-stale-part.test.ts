@@ -141,6 +141,24 @@ describe("R1486: the scan, on the invented repro's shapes", () => {
     expect(refusedBy(src, ["HostAction", "HostNext", "PartAction", "PartFieldEdit"])).toEqual([]);
   });
 
+  test("after a host edit, a part action or a part field edit with no part read: not refused (only reads count)", () => {
+    const src = codeunit(
+      [
+        test1(
+          "EditThenPartAction",
+          CARD,
+          "        Card.Amount.SetValue(5);\n        Card.Lines.Refresh.Invoke();",
+        ),
+        test1(
+          "EditThenPartEdit",
+          CARD,
+          "        Card.Amount.SetValue(5);\n        Card.Lines.Qty.SetValue(5);",
+        ),
+      ].join("\n"),
+    );
+    expect(refusedBy(src, ["EditThenPartAction", "EditThenPartEdit"])).toEqual([]);
+  });
+
   test("an edit and a read on two different TestPage variables: not refused", () => {
     const src = codeunit(
       test1(

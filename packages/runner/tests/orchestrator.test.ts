@@ -4832,7 +4832,7 @@ describe("R1486 (#11038): on al-runner a test that reads a page part after a hos
       ...dirs,
       selectorIds,
     });
-    expect(backend.sentCount.get("StaleTest")).toBeGreaterThan(0);
+    expect(backend.sentCount.get("StaleTest") ?? 0).toBeGreaterThan(0);
     expect(report.stalePartRefused).toBeUndefined();
     expect(report.validity.caveats).not.toContain("tests-stale-part-refused");
   });
@@ -4848,7 +4848,7 @@ describe("R1486 (#11038): on al-runner a test that reads a page part after a hos
       selectorIds,
       emit: [createEmitter([(e) => events.push(e)])],
     });
-    expect(backend.sentCount.get("StaleTest")).toBeGreaterThan(0);
+    expect(backend.sentCount.get("StaleTest") ?? 0).toBeGreaterThan(0);
     expect(report.stalePartRefused).toBeUndefined();
     expect(report.validity.caveats).not.toContain("tests-stale-part-refused");
     expect(events.some((e) => e.type === "tests-stale-part-refused")).toBe(false);
