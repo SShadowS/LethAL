@@ -4741,7 +4741,7 @@ describe("PR-36 (R1048, #8160): the session scan labels tests BC would refuse un
   });
 });
 
-describe("R1486 (#11038): on al-runner a test that reads a page part after a host field edit is not sent", () => {
+describe("R1486 (#11038): on al-runner a test that reads a page part after a host field edit is not scored", () => {
   // invented names throughout
   const STALE_TEST_AL = `codeunit 79100 "Sandbox Tests"
 {

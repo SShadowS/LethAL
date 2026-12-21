@@ -1,4 +1,4 @@
-# PR-937 (R1486): on al-runner, a test that reads a page part after a host field edit is not sent
+# PR-937 (R1486): on al-runner, a test that reads a page part after a host field edit is not scored
 
 lethal-code, 2026-12-21. For lethal-bugs' read before any code. Ruling: the owner via the orchestrator, 2026-12-20 and
 2026-12-21: a false kill is a wrong verdict, so the shape is refused on al-runner until upstream #11038 is fixed, scoped to
@@ -20,6 +20,10 @@ al-runner (edge-ea26b3cf3) does not refresh a page part's rows after a HOST fiel
   - G: a HOST action that rewrites the part's rows;
   - H: host navigation (`Next`) that moves the part's link to another record.
   Only a host FIELD edit's validate leaves the part stale. The refusal does not cover E to H.
+- **Same on both runners, so not affected either** (lethal-preproc's read; repro 1.0.0.5, bc3, 2026-12-21): I, a host
+  `Lookup()` through an `OnLookup` that returns a value, and J, a host `AssistEdit()` through an `OnAssistEdit` that
+  validates, each then a part read. The host field updates, and the part shows the old row on al-runner AND on BC. The
+  runners agree, so no false kill; not refused.
 - **Reach** (PR-937 census, parsed): none in one partner project, none in the gate fixtures, 2 tests in a second partner
   project, 2 in Microsoft's Tests-Fixed Asset 28.6. No reported result rests on the shape: the first project has no such
   test, and the second has no run with verdicts. Per-project detail stays in `/coord/handoff/PR-937/`.
@@ -32,7 +36,9 @@ al-runner (edge-ea26b3cf3) does not refresh a page part's rows after a HOST fiel
      is a control of the page): `<tp>.<control>.SetValue(...)`, `<tp>.<control>.Validate(...)`,
      `<tp>.<control>.Value := x` (an assignment whose left side is that chain), and `<tp>.<control>.Value(x)` (a call
      with an argument). `<tp>.<control>.Value` with no argument and not assigned is a read, not an edit. (The two
-     `Value` forms were added on lethal-bugs' read; both compile, checked with alc, 2026-12-21.) And then:
+     `Value` forms were added on lethal-bugs' read; both compile, checked with alc, 2026-12-21. `Validate` on a TestPage
+     field does NOT compile, "'TestField' does not contain a definition for 'Validate'", AL0132; it stays in the set and
+     costs nothing.) And then:
    - **later, a part field read**: `<tp>.<part>.<field>.Value` / `.AssertEquals` / `.AsInteger` / `.AsDecimal` /
      `.AsDate` / `.AsBoolean` / `.AsTime` / `.AsDateTime` (four segments: a control of a part).
    - `<tp>` is a variable or parameter whose type is `TestPage`.
@@ -46,7 +52,8 @@ al-runner (edge-ea26b3cf3) does not refresh a page part's rows after a HOST fiel
      were checked with alc, 2026-12-21. So every part read is a four-segment chain on a TestPage variable or parameter.
    - **Known misses** (each would leave a possible false kill; each has a census count of 0 or is not countable by this
      scanner): another codeunit's helper (a library) that makes the host edit; a loop whose body reads the part and
-     then edits the host (source order, so the next pass's read is missed); a part inside a part (five segments).
+     then edits the host (source order, so the next pass's read is missed); a part inside a part (five segments); an
+     old-style `with <tp> do <control>.SetValue(..)` (two segments).
    - **The walk is flat** over every branch and every `#if` arm (as PR-36's): an edit in an untaken branch counts.
    - The chain is split on dots outside double quotes; names compare by `normalizeAlName`.
    - **The census of this rule** (helpers followed, all four edit forms; 2026-12-21): the same 4 tests as before. The
@@ -59,7 +66,14 @@ al-runner (edge-ea26b3cf3) does not refresh a page part's rows after a HOST fiel
    kill), never a wrong verdict.
 4. **al-runner only.** The scan runs when `!isBcServer(caps.kind)`, beside PR-36's. On a BC server the map is empty: BC
    refreshes the part.
-5. **Not sent, resume-safe: R-236c's path, under its own name.**
+5. **Not scored, resume-safe: R-236c's path, under its own name.**
+   - **Not scored, not "never sent"** (lethal-preproc's read): on the serve-entries transport an entry runs a whole
+     codeunit, so a refused test may still execute inside it; its row is never read. It stays in on purpose: the backend
+     cuts only a codeunit's trailing run (R998), because a cut in the middle changes the state carried to later tests
+     against the baseline, and on BC the test runs too.
+   - **`alRunnerV3.stopGroups` is refused by name** (`StalePartStopGroupsError`) while any test is refused here: under
+     stop groups the refused test's false failure would stop the tests after it and decide their verdicts. A run with no
+     test refused this way is not affected. R1466's later-codeunit stop needs the same guard when it is built.
    - `BatchScope` gains `stalePartRefused?: ReadonlyMap<string, string>`.
    - A `stalePartRefusedVerdict(scope, ref)` gives the synthetic `skip` with `failureMessage`
      `STALE_PART_NOT_RUN_PREFIX + reason`. It is consulted at every call site of `testPageRefusedVerdict` (today:
@@ -83,7 +97,7 @@ al-runner (edge-ea26b3cf3) does not refresh a page part's rows after a HOST fiel
 - `report.ts`:
   - **the field** `stalePartRefused?: { tests: readonly string[]; issue: "#11038"; diagnosis: string }`, absent when no
     test was refused. It is not part of `unsupportedTests` or `validity.baselineTests.failing`;
-  - **the caveat** `tests-stale-part-refused`, with its `CAVEAT_INTERPRETATIONS` line: "N test(s) were not run on al-runner:
+  - **the caveat** `tests-stale-part-refused`, with its `CAVEAT_INTERPRETATIONS` line: "N test(s) were not scored on al-runner:
     each reads a page part after editing a field of the host page, and al-runner may show the part's old rows (#11038),
     which can kill a mutant BC would not. Mutants they alone cover are reported without them.";
   - **the banner:** one line with the count.
@@ -108,8 +122,9 @@ al-runner (edge-ea26b3cf3) does not refresh a page part's rows after a HOST fiel
    - edit in a helper that takes the TestPage as `var` parameter, read in the test: refused (helper following);
    - a part read with no host edit before it: not refused;
    - quoted names with dots inside quotes (`<tp>."A.B".SetValue`): read as three segments.
-2. **The orchestrator, al-runner fake:** a refused test is never sent (the fake's run counter stays 0 for it), gets the
-   synthetic skip, and the report has `stalePartRefused` and the caveat.
+2. **The orchestrator, al-runner fake:** a refused test is never asked of the backend (the fake's run counter stays 0 for
+   it), gets the synthetic skip, and the report has `stalePartRefused` and the caveat. With `stopGroups` on: refused by
+   name while a test is refused, and the run goes ahead when none is.
 3. **The orchestrator, BC fake:** the same test IS sent; no field, no caveat.
 4. **Resume:** a reused baseline that has the test green still yields the skip (the `testPageRefusedVerdict` pattern).
 5. **Both refusals:** a test R-236c refuses is named by R-236c only.
