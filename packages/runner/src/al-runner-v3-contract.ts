@@ -3078,7 +3078,7 @@ export function judgeRefusalCause(midD: StopAnswer): {
       .map(({ t, c, msg }) =>
         c !== undefined
           ? `${t}: parsed ${JSON.stringify(c)}`
-          : `${t}: not parsed [${(msg ?? "no row").slice(0, 120)}]`,
+          : `${t}: not parsed [${(msg ?? "no refusal text").slice(0, 120)}]`,
       )
       .join("; "),
   };
