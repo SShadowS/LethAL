@@ -247,10 +247,17 @@ describe("R1490 T8: where the switch is checked", () => {
 
   test("own-reading with --workers 1, or on one-shot, is refused by name; with 2+ on serve-entries it runs", () => {
     const serve = backend({ laneCharge: "own-reading", daemonMaxRequests: 60 });
+    const limit = { usedBytes: 10 * G, maxBytes: 32 * G, source: "memory.max" };
+    serve.seams.memoryReader = () => limit;
     expect(serve.laneChargeRefusal(1)).toMatch(
       /al-runner-v3-lane-charge-refused: .*--workers 1 runs one/,
     );
     expect(serve.laneChargeRefusal(3)).toBeUndefined();
+    // preproc S2: no readable cgroup limit (no file, or a file with no limit) is refused by name
+    serve.seams.memoryReader = () => undefined;
+    expect(serve.laneChargeRefusal(3)).toMatch(/needs a cgroup v2 memory limit/);
+    serve.seams.memoryReader = () => ({ usedBytes: 10 * G, source: "memory.max" });
+    expect(serve.laneChargeRefusal(3)).toMatch(/needs a cgroup v2 memory limit/);
     const oneShot = backend({
       laneCharge: "own-reading",
       daemonMaxRequests: 60,
@@ -428,7 +435,9 @@ describe("R1490 T2b [A2 A]: a running lane between a recycle's close and its nex
 
 describe("R1490 [O]: the share of guard checks at M 2.0 is printed for every run, with or without a shed", () => {
   const closeLine = async (own: boolean) => {
-    const g = own ? guarded({ lanes: 2, usedGiB: 5, running: [1] }) : gate({ own: false, lanes: 2, usedGiB: 5 });
+    const g = own
+      ? guarded({ lanes: 2, usedGiB: 5, running: [1] })
+      : gate({ own: false, lanes: 2, usedGiB: 5 });
     g.setE(2.7);
     g.put(0, { readingGiB: 3 });
     const old: FakeDaemon = g.put(1, { readingGiB: 3 });
@@ -450,10 +459,106 @@ describe("R1490 [O]: the share of guard checks at M 2.0 is printed for every run
 
   test("own-reading: two checks, one at M 2.0, no shed; session-max: no such clause", async () => {
     const [onLine] = await closeLine(true);
-    expect(onLine).toContain("lane charge own-reading (R1490): guard checks 2, at margin old (M 2.0) 1");
+    expect(onLine).toContain(
+      "lane charge own-reading (R1490): guard checks 2, at margin old (M 2.0) 1, shed lanes idle 0.0 lane-s;",
+    );
     const [offLine] = await closeLine(false);
     expect(offLine).toBeDefined();
     expect(offLine).not.toContain("R1490");
+    // (A/B) the R948 wait count is on the line in every arm, the switch off included; no recycle, no recycle clause
+    expect(offLine).toContain("; memory waits 0 (0 ms, R948); wall ms warm-up");
+    expect(onLine).toContain("; memory waits 0 (0 ms, R948); wall ms warm-up");
+  });
+});
+
+describe("R1490 (A/B): the TIMING clauses", () => {
+  test("an R948 wait that ends under the bound is counted once; a call that never waits is not", async () => {
+    const b = backend({ memoryHeadroomGb: 4 });
+    let used = 10;
+    const reads: number[] = [];
+    b.seams.memoryReader = () => {
+      reads.push(used);
+      return { usedBytes: used * G, maxBytes: 32 * G, source: "cg" };
+    };
+    b.seams.memorySleep = async () => {
+      used = 10; // the poll after the sleep finds use back under
+    };
+    b.seams.memoryWaitPolls = 3;
+    const p = b as unknown as {
+      memoryGateOne(hold: boolean): Promise<boolean>;
+      memoryWaits: number;
+    };
+    expect(await p.memoryGateOne(false)).toBe(true);
+    expect(p.memoryWaits).toBe(0);
+    used = 30; // over the 28 GiB bound: one sleep, then under
+    expect(await p.memoryGateOne(false)).toBe(true);
+    expect(p.memoryWaits).toBe(1);
+  });
+
+  test("a shed lane's idle time reaches the serve-entries clause, per lane and summed", () => {
+    const g = gate({ own: true, lanes: 3, usedGiB: 10 });
+    g.b.noteShedIdle(2, 1500);
+    g.b.noteShedIdle(1, 250);
+    g.b.noteShedIdle(2, 500); // a second queue
+    expect((g.b as unknown as { shedIdleText(): string }).shedIdleText()).toBe(
+      "shed lanes idle 2.3 lane-s (lane 1 0.3 s, lane 2 2.0 s)",
+    );
+  });
+
+  test("[preproc S1] a running mutant one-shot is counted by its real use, not again by its booking", () => {
+    const g = guarded({ lanes: 2, usedGiB: 20, running: [1] });
+    g.setE(2.7);
+    g.put(0, { readingGiB: 3 });
+    g.put(1, { readingGiB: 3 });
+    const p = g.p as unknown as {
+      oneShotCodeunits: ReadonlySet<number>;
+      mutantOneShotsRunning: number;
+      memoryEstimate(): number;
+    };
+    p.oneShotCodeunits = new Set([7]);
+    p.memoryEstimate = () => 2 * G; // each lane books 2 GiB one-shot
+    // 20 - 1.0 + (3 + 2) x 2 + 1.2 = 30.2 > 28: over, with no one-shot running (both bookings stand)
+    g.p.shedGuard();
+    expect(g.marks).toEqual([1]);
+    const h = guarded({ lanes: 2, usedGiB: 20, running: [1] });
+    h.setE(2.7);
+    h.put(0, { readingGiB: 3 });
+    h.put(1, { readingGiB: 3 });
+    const q = h.p as unknown as typeof p;
+    q.oneShotCodeunits = new Set([7]);
+    q.memoryEstimate = () => 2 * G;
+    q.mutantOneShotsRunning = 2; // both lanes' one-shots run: their 2 x 2 GiB are in the 20 GiB used
+    // 20 - 1.0 - 4 + 10 + 1.2 = 26.2: under, no shed
+    h.p.shedGuard();
+    expect(h.marks).toEqual([]);
+  });
+
+  test("[preproc S3] a close that throws leaves no daemon of the lane in `closing`", async () => {
+    const g = gate({ own: true, lanes: 2, usedGiB: 10 });
+    g.put(1, { readingGiB: 2, mode: "plain" });
+    g.put(1, { readingGiB: 2, mode: "codeunit" });
+    g.ctl.close = async () => {
+      throw new Error("close blew up");
+    };
+    const lane = g.p.laneList[1] as unknown as {
+      closeDaemon(): Promise<number>;
+      closingPids(): number[];
+    };
+    await expect(lane.closeDaemon()).rejects.toThrow("close blew up");
+    expect(lane.closingPids()).toEqual([]);
+  });
+
+  test("[preproc N1] under the switch, any lane's end wakes the gate; off, only a reserved lane's", () => {
+    for (const own of [true, false]) {
+      const g = gate({ own, lanes: 3, usedGiB: 10 });
+      let woken = 0;
+      const unwatch = g.b.watchLaneGate(() => {
+        woken += 1;
+      });
+      g.b.releaseLane(2); // never launched, so never reserved
+      expect(woken).toBe(own ? 1 : 0);
+      unwatch();
+    }
   });
 });
 
@@ -648,6 +753,7 @@ function shedQueue(o: {
   let shedOf: ((k: number) => void) | undefined;
   const q = { shed: (k: number) => shedOf?.(k) };
   const log: string[] = [];
+  const idle: [number, number][] = [];
   const runs = new Map<string, number>();
   const records = new Map<string, string>();
   const commit = new OrderedCommit(codes, () => undefined, o.lanes);
@@ -669,6 +775,10 @@ function shedQueue(o: {
       onEnd: (k) => log.push(`end ${k}`),
       closeShed: async (k) => {
         log.push(`close ${k}`);
+      },
+      onShedIdle: (k, ms) => {
+        log.push(`idle ${k}`);
+        idle.push([k, ms]);
       },
     },
     runUnit: async (k, unit, sink) => {
@@ -702,7 +812,7 @@ function shedQueue(o: {
         }
       : {}),
   });
-  return { done, log, runs, records, commit, codes };
+  return { done, log, runs, records, commit, codes, idle };
 }
 
 describe("R1490 T4: in-flight work finishes", () => {
@@ -731,6 +841,11 @@ describe("R1490 T4: in-flight work finishes", () => {
     expect(shed.log.indexOf("close 1")).toBeGreaterThan(shed.log.indexOf("run 1 M1"));
     expect(shed.log.indexOf("end 1")).toBeGreaterThan(shed.log.indexOf("close 1"));
     expect(plain.log).not.toContain("close 1");
+    // (A/B) the shed lane's idle time is reported once, after every runner ended; no other lane's, and none unshed
+    expect(shed.idle.map(([k]) => k)).toEqual([1]);
+    expect(shed.idle[0]?.[1]).toBeGreaterThanOrEqual(0);
+    expect(shed.log.indexOf("idle 1")).toBe(shed.log.length - 1);
+    expect(plain.idle).toEqual([]);
   });
 });
 

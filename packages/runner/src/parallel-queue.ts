@@ -17,6 +17,7 @@
  *   names the cause and the discarded mutants; it never reads green.
  */
 import type { ExecutionBackend } from "./backend";
+import { monoNow } from "./clock";
 import { SessionUnsafeError } from "./session-safety";
 
 /** `--workers` above this is refused by name. */
@@ -534,6 +535,8 @@ export async function runScopeQueue<M extends { readonly mutantId: string }>(o: 
      * cannot return while the close runs. It must not throw (the owner turns a failed close into a warning).
      */
     readonly closeShed?: (k: number) => Promise<void>;
+    /** R1490 (A/B): after the queue settled, each shed lane's idle wall: the settle time less its runner's end. */
+    readonly onShedIdle?: (k: number, ms: number) => void;
   };
 }): Promise<{
   readonly started: number;
@@ -584,6 +587,7 @@ export async function runScopeQueue<M extends { readonly mutantId: string }>(o: 
   // R1490: lanes the owner's guard shed in THIS queue (the mark is the runner's, never the Lane's): a shed lane takes and
   // packs no more units, finishes what it took, and ends. A parked one is woken so it ends at once.
   const shed = new Set<number>();
+  const shedEnded = new Map<number, number>(); // R1490 (A/B): a shed lane's runner end (monotonic ms)
   const markShed = (k: number): void => {
     shed.add(k);
     wake();
@@ -708,6 +712,7 @@ export async function runScopeQueue<M extends { readonly mutantId: string }>(o: 
           if (shed.has(k)) await split?.closeShed?.(k);
         } finally {
           if (k > 0) split?.onEnd?.(k);
+          if (shed.has(k)) shedEnded.set(k, monoNow());
         }
       }
     })();
@@ -763,6 +768,8 @@ export async function runScopeQueue<M extends { readonly mutantId: string }>(o: 
   while (settled.length < runners.length) {
     settled.push(...(await Promise.allSettled(runners.slice(settled.length))));
   }
+  const settledAt = monoNow();
+  for (const [k, end] of shedEnded) split?.onShedIdle?.(k, settledAt - end);
   unwatch?.();
   o.commit.conclude();
   // Only after a benign stop: `conclude()` threw for any other. PR-887: of several errors none is dropped, and a lane

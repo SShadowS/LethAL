@@ -3936,13 +3936,16 @@ class Lane {
     const ds = [...this.daemons.values()];
     this.daemons.clear();
     for (const d of ds) this.closing.add(d); // R1490: still in the cgroup until reaped
-    for (const d of ds) {
-      try {
+    try {
+      for (const d of ds) {
         await d.server.close();
-      } finally {
         this.closing.delete(d);
+        onClosed?.(d); // PR-918: after the close, so the daemon's last stderr is in
       }
-      onClosed?.(d); // PR-918: after the close, so the daemon's last stderr is in
+    } finally {
+      // R1490: a failed close leaves the rest unclosed (as before); none may stay in `closing`, or its RSS would be
+      // subtracted from use for good with nothing charging it.
+      for (const d of ds) this.closing.delete(d);
     }
     return ds.length;
   }
@@ -8918,24 +8921,33 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       this.seams.memorySleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
     let used = 0;
     let closed = false;
-    for (let i = 0; ; i += 1) {
-      // R970: the memory watch may stop the session while this gate waits: it then answers no.
-      // R970: the memory watch may stop the session while this gate waits: it then answers no.
-      if (this.memoryStopped) return false;
-      const s = g.read();
-      if (s === undefined) return true; // unreadable now: the first read decided the guard is on, so this is not a stop
-      used = s.usedBytes + this.memoryHeld * this.memoryEstimate();
-      if (used <= g.boundBytes) {
-        if (hold) this.memoryHeld += 1;
-        return true;
+    // R1490 (A/B): a wait printed nothing; each one is counted with its wall time, for the serve-entries line.
+    let waitedFrom: number | undefined;
+    try {
+      for (let i = 0; ; i += 1) {
+        // R970: the memory watch may stop the session while this gate waits: it then answers no.
+        if (this.memoryStopped) return false;
+        const s = g.read();
+        if (s === undefined) return true; // unreadable now: the first read decided the guard is on, so this is not a stop
+        used = s.usedBytes + this.memoryHeld * this.memoryEstimate();
+        if (used <= g.boundBytes) {
+          if (hold) this.memoryHeld += 1;
+          return true;
+        }
+        if (i >= polls) break;
+        waitedFrom ??= monoNow();
+        if (!closed) {
+          // Over the bound: the baseline's own daemon holds 2-3 GB and is not needed while waiting.
+          closed = true;
+          await this.closeBaselineDaemons();
+        }
+        await sleep(MEMORY_POLL_MS);
       }
-      if (i >= polls) break;
-      if (!closed) {
-        // Over the bound: the baseline's own daemon holds 2-3 GB and is not needed while waiting.
-        closed = true;
-        await this.closeBaselineDaemons();
+    } finally {
+      if (waitedFrom !== undefined) {
+        this.memoryWaits += 1;
+        this.memoryWaitMs += monoNow() - waitedFrom;
       }
-      await sleep(MEMORY_POLL_MS);
     }
     this.memoryStopped = true;
     const info = { usedBytes: used, boundBytes: g.boundBytes, source: g.source };
@@ -8949,6 +8961,10 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     this.stopHandle.stopForMemory(info);
     return false;
   }
+
+  /** R1490 (A/B): R948 waits (a gate call that found use over the bound and polled) and their summed wall ms. */
+  private memoryWaits = 0;
+  private memoryWaitMs = 0;
 
   /** R970: set by the memory watch when it stopped a session that has no stop handle; the fill throws it. */
   private memoryWatchError: AlRunnerV3MemoryBoundError | undefined;
@@ -9090,6 +9106,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     this.spawnCount += 1;
     this.transportFrozen = true; // R761
     let made: SpawnedCall | { readonly spawnError: string; readonly wallMs: number };
+    const mutantOneShot = o.mutantActive === true;
+    if (mutantOneShot) this.mutantOneShotsRunning += 1; // R1490: its RSS is in the cgroup's use while it runs
     try {
       const res = await this.spawn(argv, {
         signal: controller.signal,
@@ -9110,10 +9128,14 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     } finally {
       clearTimeout(timer);
       o.signal?.removeEventListener("abort", onAbort);
+      if (mutantOneShot) this.mutantOneShotsRunning -= 1;
     }
     await this.assertHeldFiles(); // R1435: outside the try, so it is never read as a failed spawn
     return made;
   }
+
+  /** R1490: mutant one-shot calls running now; the own-reading gate counts each by its real use, not its booking. */
+  private mutantOneShotsRunning = 0;
 
   /** R1435: the files every new al-runner process reads, as `status()` found them. Absent before it: nothing compared. */
   private heldFiles: readonly HeldFile[] | undefined;
@@ -9591,7 +9613,10 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     const lethalTerm = Math.max(0, LANE_LETHAL_BYTES - lethalRss);
     const reserve = Math.max(LANE_RESERVE_BYTES, (this.cfg.memoryHeadroomGb ?? 0) * 2 ** 30);
     const room = sample.maxBytes - reserve;
-    const cg = sample.usedBytes - own + sumCg + lethalTerm + margin;
+    // R1490 (preproc S1): a running mutant one-shot is in `usedBytes` AND booked in its lane's oneShot term; its
+    // booking is taken back (one per charged lane at most), so it is counted once, by its real use.
+    const running = Math.min(this.mutantOneShotsRunning, counted.length) * oneShot;
+    const cg = sample.usedBytes - own - running + sumCg + lethalTerm + margin;
     if (cg > room)
       return verdict(
         false,
@@ -9762,6 +9787,11 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       return `al-runner-v3-lane-charge-refused: "alRunnerV3.laneCharge" "own-reading" charges lanes, and --workers ${workers} runs one; use --workers 2 or more, or drop the key (R1490)`;
     if (!this.entries)
       return 'al-runner-v3-lane-charge-refused: "alRunnerV3.laneCharge" "own-reading" needs the serve-entries transport; this session runs one-shot (R1490)';
+    // preproc S2: without a cgroup limit the free-memory rule cannot subtract the lanes' own daemons, so every running
+    // lane would count twice and the guard would shed lanes just admitted; and R948 has no line to stop at.
+    const s = (this.seams.memoryReader ?? (() => readCgroupMemory()))();
+    if (s?.maxBytes === undefined)
+      return 'al-runner-v3-lane-charge-refused: "alRunnerV3.laneCharge" "own-reading" needs a cgroup v2 memory limit it can read; none is readable here (R1490)';
     return undefined;
   }
 
@@ -11853,12 +11883,15 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     info?: ProveInfo,
   ): Promise<Daemon> {
     let d = lane.daemonFor(mode);
+    let recycleAt: number | undefined; // R1490 (A/B): set when this call recycles the daemon
     // R954: a daemon started under another stop (before `useMutantStop`) is replaced.
     if (d !== undefined && d.stopSeconds === this.serveStopSeconds()) {
       // R952 (R948): a daemon past its size or request bound is replaced by a fresh one, warmed up and
       // checked against the baseline like any restarted daemon.
       if (this.overRecycleBound(d)) {
+        recycleAt = monoNow();
         await this.closeLane(lane, "recycle");
+        this.recycleSpans.closeMs += monoNow() - recycleAt;
         d = undefined;
       }
     } else if (d !== undefined) {
@@ -11885,10 +11918,36 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       lane.lastWarmupMs = lane.timers.warmupMs - before;
       lane.daemonStarts += 1;
       if (info !== undefined) info.fresh = true;
+      if (recycleAt !== undefined) this.recycleSpans.spawnMs += lane.lastWarmupMs;
     }
+    const proveFrom = monoNow();
     if (d.proven !== undefined) await this.proveOnDaemon(lane, d, mode, need, info);
+    if (recycleAt !== undefined) {
+      // The proofs this call needs before its own request; later lazy proofs on the new daemon are not counted.
+      this.recycleSpans.proveMs += monoNow() - proveFrom;
+      this.recycleSpans.n += 1;
+    }
     return d;
   }
+
+  /** R1490 (A/B): per shed lane, the summed wall from its runner's end to its queue's settle (summed over queues). */
+  private readonly shedIdleMs = new Map<number, number>();
+
+  /** R1490 (A/B): the queue's report of a shed lane's idle wall. */
+  noteShedIdle(k: number, ms: number): void {
+    this.shedIdleMs.set(k, (this.shedIdleMs.get(k) ?? 0) + ms);
+  }
+
+  /** R1490 (A/B): the serve-entries clause for `shedIdleMs`: total lane-seconds, then each lane's. */
+  private shedIdleText(): string {
+    const s = (ms: number) => (ms / 1000).toFixed(1);
+    const lanes = [...this.shedIdleMs].sort((a, b) => a[0] - b[0]);
+    const total = lanes.reduce((t, [, ms]) => t + ms, 0);
+    return `shed lanes idle ${s(total)} lane-s${lanes.length > 0 ? ` (${lanes.map(([k, ms]) => `lane ${k} ${s(ms)} s`).join(", ")})` : ""}`;
+  }
+
+  /** R1490 (A/B): the summed cost of request-bound and RSS-bound recycles, printed on the serve-entries line. */
+  private readonly recycleSpans = { n: 0, closeMs: 0, spawnMs: 0, proveMs: 0 };
 
   /** PR-24 (L2): a restarted daemon, started with no warm-up and nothing proven on it. */
   private async spawnRestarted(lane: Lane, mode: RequestMode): Promise<Daemon> {
@@ -12629,7 +12688,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       if (k === 0 || this.pendingSheds.has(k) || this.closingLanes.has(k)) continue;
       const c = v.costs.get(k);
       // Every active lane is priced (`ownChargedSet`); a missing cost is a broken invariant, never "costs nothing".
-      if (c === undefined) throw new Error(`al-runner-v3: shedGuard: active lane ${k} has no cost (R1490)`);
+      if (c === undefined)
+        throw new Error(`al-runner-v3: shedGuard: active lane ${k} has no cost (R1490)`);
       const cost = c.cg;
       if (pick === undefined || cost > pick.cost || (cost === pick.cost && k > pick.k))
         pick = { k, cost };
@@ -12704,8 +12764,13 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   /** PR-99: ends lane `k`'s reservation (its first request was measured, or the lane ended without one). */
   releaseLane(k: number): void {
     this.activeLanes.delete(k); // PR-140: the lane ended; a daemon it still holds is idle from now
-    if (this.ownReading()) this.pendingSheds.delete(k); // R1490: its runner ended, after its shed close
-    if (this.reservedLanes.delete(k)) this.gateChanged();
+    const reserved = this.reservedLanes.delete(k);
+    // R1490 (preproc N1): an ended lane is no longer charged as active, so a parked launch may pass now; under the
+    // switch the gate is woken for every end, not only a reserved one's.
+    if (this.ownReading()) {
+      this.pendingSheds.delete(k); // its runner ended, after its shed close
+      this.gateChanged();
+    } else if (reserved) this.gateChanged();
   }
 
   /** PR-99: the lanes holding a reservation, in lane order (tests, the lane notice). */
@@ -15908,7 +15973,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       const printPool = printPoolCounts();
       const rowsClause = this.rowsLedger.text(); // R1488
       console.warn(
-        `[lethal] al-runner-v3 serve-entries (R635): daemons ${s.daemons}, cached:false ${s.cachedFalse}, requests warm-up ${s.warmups} / prefetch ${s.prefetchRequests} / live ${s.liveRequests} / coverage ${s.coverageRequests} / echo ${s.echoRequests}, entries sent ${s.entriesSent}${s.discardedRequests > 0 ? ` (not counted: ${s.discardedEntries} in ${s.discardedRequests} request(s) thrown away and sent again, R1429; the wall ms below include their ${s.discardedMs} ms)` : ""}, echo mismatches ${s.echoMismatches}, kill pairs ${s.pairRequests} (fallbacks M cut ${s.pairFallbacks1}, confirm passed ${s.pairFallbacks1Passed} / NONE cut ${s.pairFallbacks2}, confirm passed ${s.pairFallbacks2Passed}; batched pairs: requests ${s.pairBatchRequests}, stored ${s.pairBatchStored}, served ${s.pairBatchServed}, refused ${s.pairBatchRefused} [another codeunit ${this.pairRefusals.otherCodeunit}, not prefetched ${this.pairRefusals.notPrefetched}, not after the kill ${this.pairRefusals.notAfterKill}, cut before the killer ${this.pairRefusals.cutBeforeKiller}]); mutant entries (PR-20) ${s.l4MutantEntries} of ${s.l4WholeTests} test(s), cut after the last covering test ${s.l4Entries}, tests left out ${s.l4Excluded}, widened ${s.l4Widened}, order broken ${s.l4OrderBroken}; cut before a baseline-refused test (PR-250) ${s.refusedCutEntries}; drift after a kept refusal (PR-56) ${s.keptDrifts}; selected-only requests (PR-94) ${s.selectedOnlyRequests}, tests skipped ${s.selectedOnlyTestsSkipped}, refused for a gap ${s.selectedOnlyRefusedGapped}${this.cfg.stopGroups === true ? `; stop-skipped rows (PR-256) ${this.stopCounts.skipped} (not counted as a saving ${this.stopCounts.uncounted}), re-run alone ${this.stopCounts.reruns}, requests without the stop for a baseline-red test ${this.stopCounts.heldForRed}` : ""}${this.ownReading() ? `; lane charge own-reading (R1490): guard checks ${this.guardChecks}, at margin old (M 2.0) ${this.guardChecksOld}` : ""}; wall ms warm-up ${s.warmupMs} / prefetch ${s.prefetchMs} / live ${s.liveMs} / windows ${s.windowMs} (coverage ${s.coverageMs}, echo ${s.echoMs}) / bound ${s.boundMs} over ${s.boundChecks} checks (PR-807, whole process: in the print workers ${Math.round(printPool.workerMs)} ms, prints that waited for a worker to start ${printPool.coldPrints}); ${this.echoDropLine()}: group echoes sent ${s.echoesSent}, entry groups sent ${s.groupsSent} in ${s.groupRequests} request(s) (PR-736), resourcesHash mismatches ${s.resourcesHashMismatches}, hashless notRun entries ${s.hashlessNotRun}, cuts proven by hash (PR-865) ${s.cutsProven}, re-sent with echoes (cut ${s.echoFallbacksCut}, batch ${s.echoFallbacksBatch}, kept ${s.echoFallbacksKept}), echoes kept on an unmeasured path (stop groups ${s.echoKeptStop}, kept refusal ${s.echoKeptKeptRefusal}, sidecar ${s.echoKeptSidecar}, daemon depth ${s.echoKeptDepth}), echoes kept for a refusal seen at baseline (R1429) ${s.echoKeptExpected}, groups that rest on one echo (R1430) (answer cut ${s.echoOnlyCut}, build without hashes ${s.echoOnlyOldBuild}), requests that dropped their echoes by set (plain ${s.echoDropsPlain}, sidecar ${s.echoDropsSidecar}, stop ${s.echoDropsStop}, sidecar+stop ${s.echoDropsSidecarStop}); test-app compile cache (R780) hits ${this.testAppCache.hits} / misses ${this.testAppCache.misses}; ${v3DaemonClosesText(this.daemonCloses())}${this.lanesBuilt ? `; ${this.splitStatsText()}` : ""}${rowsClause === undefined ? "" : `; ${rowsClause}`}.`,
+        `[lethal] al-runner-v3 serve-entries (R635): daemons ${s.daemons}, cached:false ${s.cachedFalse}, requests warm-up ${s.warmups} / prefetch ${s.prefetchRequests} / live ${s.liveRequests} / coverage ${s.coverageRequests} / echo ${s.echoRequests}, entries sent ${s.entriesSent}${s.discardedRequests > 0 ? ` (not counted: ${s.discardedEntries} in ${s.discardedRequests} request(s) thrown away and sent again, R1429; the wall ms below include their ${s.discardedMs} ms)` : ""}, echo mismatches ${s.echoMismatches}, kill pairs ${s.pairRequests} (fallbacks M cut ${s.pairFallbacks1}, confirm passed ${s.pairFallbacks1Passed} / NONE cut ${s.pairFallbacks2}, confirm passed ${s.pairFallbacks2Passed}; batched pairs: requests ${s.pairBatchRequests}, stored ${s.pairBatchStored}, served ${s.pairBatchServed}, refused ${s.pairBatchRefused} [another codeunit ${this.pairRefusals.otherCodeunit}, not prefetched ${this.pairRefusals.notPrefetched}, not after the kill ${this.pairRefusals.notAfterKill}, cut before the killer ${this.pairRefusals.cutBeforeKiller}]); mutant entries (PR-20) ${s.l4MutantEntries} of ${s.l4WholeTests} test(s), cut after the last covering test ${s.l4Entries}, tests left out ${s.l4Excluded}, widened ${s.l4Widened}, order broken ${s.l4OrderBroken}; cut before a baseline-refused test (PR-250) ${s.refusedCutEntries}; drift after a kept refusal (PR-56) ${s.keptDrifts}; selected-only requests (PR-94) ${s.selectedOnlyRequests}, tests skipped ${s.selectedOnlyTestsSkipped}, refused for a gap ${s.selectedOnlyRefusedGapped}${this.cfg.stopGroups === true ? `; stop-skipped rows (PR-256) ${this.stopCounts.skipped} (not counted as a saving ${this.stopCounts.uncounted}), re-run alone ${this.stopCounts.reruns}, requests without the stop for a baseline-red test ${this.stopCounts.heldForRed}` : ""}${this.ownReading() ? `; lane charge own-reading (R1490): guard checks ${this.guardChecks}, at margin old (M 2.0) ${this.guardChecksOld}, ${this.shedIdleText()}` : ""}; memory waits ${this.memoryWaits} (${Math.round(this.memoryWaitMs)} ms, R948)${this.recycleSpans.n > 0 ? `; recycles ${this.recycleSpans.n}: close ${Math.round(this.recycleSpans.closeMs)} ms, spawn and warm-up ${Math.round(this.recycleSpans.spawnMs)} ms, proofs before the first request ${Math.round(this.recycleSpans.proveMs)} ms (summed; R1490)` : ""}; wall ms warm-up ${s.warmupMs} / prefetch ${s.prefetchMs} / live ${s.liveMs} / windows ${s.windowMs} (coverage ${s.coverageMs}, echo ${s.echoMs}) / bound ${s.boundMs} over ${s.boundChecks} checks (PR-807, whole process: in the print workers ${Math.round(printPool.workerMs)} ms, prints that waited for a worker to start ${printPool.coldPrints}); ${this.echoDropLine()}: group echoes sent ${s.echoesSent}, entry groups sent ${s.groupsSent} in ${s.groupRequests} request(s) (PR-736), resourcesHash mismatches ${s.resourcesHashMismatches}, hashless notRun entries ${s.hashlessNotRun}, cuts proven by hash (PR-865) ${s.cutsProven}, re-sent with echoes (cut ${s.echoFallbacksCut}, batch ${s.echoFallbacksBatch}, kept ${s.echoFallbacksKept}), echoes kept on an unmeasured path (stop groups ${s.echoKeptStop}, kept refusal ${s.echoKeptKeptRefusal}, sidecar ${s.echoKeptSidecar}, daemon depth ${s.echoKeptDepth}), echoes kept for a refusal seen at baseline (R1429) ${s.echoKeptExpected}, groups that rest on one echo (R1430) (answer cut ${s.echoOnlyCut}, build without hashes ${s.echoOnlyOldBuild}), requests that dropped their echoes by set (plain ${s.echoDropsPlain}, sidecar ${s.echoDropsSidecar}, stop ${s.echoDropsStop}, sidecar+stop ${s.echoDropsSidecarStop}); test-app compile cache (R780) hits ${this.testAppCache.hits} / misses ${this.testAppCache.misses}; ${v3DaemonClosesText(this.daemonCloses())}${this.lanesBuilt ? `; ${this.splitStatsText()}` : ""}${rowsClause === undefined ? "" : `; ${rowsClause}`}.`,
       );
       // PR-297: the tail alone-call counts (spec section 4(b)); only with the flag on, so no other output moves.
       if (this.cfg.refusedCutTail !== false)

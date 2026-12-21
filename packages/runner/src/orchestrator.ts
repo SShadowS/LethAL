@@ -20572,6 +20572,8 @@ async function runMutantsParallel(
       releaseLane?: (k: number) => void;
       /** R1490: a shed lane's close, awaited by its runner. */
       closeShedLane?: (k: number) => Promise<void>;
+      /** R1490 (A/B): a shed lane's idle wall after its runner ended, for the serve-entries line. */
+      noteShedIdle?: (k: number, ms: number) => void;
     };
     readonly lanes: readonly ExecutionBackend[];
     /** PR-281: a lane finished a mutant (the daemon-churn guard counts from there). */
@@ -20780,6 +20782,7 @@ async function runMutantsParallel(
               onLaunch: (k: number) => owner.launchLane?.(k),
               onEnd: (k: number) => owner.releaseLane?.(k),
               closeShed: (k: number) => owner.closeShedLane?.(k) ?? Promise.resolve(),
+              onShedIdle: (k: number, ms: number) => owner.noteShedIdle?.(k, ms),
             },
           }
         : {}),
