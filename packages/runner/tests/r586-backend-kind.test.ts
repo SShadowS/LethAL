@@ -132,6 +132,8 @@ const CLASSIFIED: Readonly<Record<string, Readonly<Record<string, string>>>> = {
     // PR-381, PR-387: the field is written on al-runner-v3 and bcdev reports.
     'input.caps.kind === "al-runner-v3" || isBcServer(input.caps.kind)': "v3-and-bcdev",
   },
+  // R1461: notRunCauses is built on al-runner-v3 only.
+  "report-fold.ts": { 'statics.caps.kind === "al-runner-v3" && notRunList.length > 0': "v3" },
   "cli.ts": {
     'if (raw !== "bcdev" && raw !== "al-runner-v3" && raw !== "bcdev-client") {': "config",
     'if (backendArg === "al-runner-v3") {': "v3",

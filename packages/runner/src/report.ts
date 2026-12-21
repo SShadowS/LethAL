@@ -4833,9 +4833,8 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
       : {}),
     ...(input.baselineStopped !== undefined ? { baselineStopped: input.baselineStopped } : {}),
     ...notRunField,
-    ...(input.caps.kind === "al-runner-v3" && input.notRunCauses !== undefined
-      ? { notRunCauses: input.notRunCauses }
-      : {}),
+    // R1461: the fold sets it on al-runner-v3 only.
+    ...(input.notRunCauses !== undefined ? { notRunCauses: input.notRunCauses } : {}),
     ...(notRun !== undefined ? { survivorsBesideUnrunTests: notRun } : {}),
     ...(platformArtifactKills !== undefined ? { platformArtifactKills } : {}),
     ...(restrictiveDefault !== undefined ? { restrictiveDefault } : {}),
