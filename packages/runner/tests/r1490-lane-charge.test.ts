@@ -759,6 +759,8 @@ function backendQueue(
     lanes: number;
     body?: (k: number, id: string) => Promise<void> | void;
     onEnd?: (k: number) => void;
+    /** Replaces the owner's `closeShedLane` (a queue-level fault). */
+    closeShed?: (k: number) => Promise<void>;
   },
 ) {
   const runs: string[] = [];
@@ -778,7 +780,7 @@ function backendQueue(
         g.b.releaseLane(k);
         o.onEnd?.(k);
       },
-      closeShed: (k) => g.b.closeShedLane(k),
+      closeShed: o.closeShed ?? ((k) => g.b.closeShedLane(k)),
     },
     runUnit: async (k, unit, sink) => {
       for (const { mutantId } of unit) {
@@ -811,6 +813,25 @@ describe("R1490 T7: across two batches", () => {
     };
     return { g, trip };
   };
+
+  test("[A3 1] at the queue: a closeShed that REJECTS still runs onEnd, and the queue settles", async () => {
+    const { g, trip } = twoBatches();
+    const ended: number[] = [];
+    const q = backendQueue(g, {
+      units: ["A0", "A1", "A2", "A3", "A4", "A5"],
+      lanes: 3,
+      body: trip,
+      onEnd: (k) => ended.push(k),
+      closeShed: () => Promise.reject(new Error("close blew up")),
+    });
+    const settled = await q.done.then(
+      () => "resolved",
+      (e: unknown) => (e instanceof Error ? e.message : String(e)),
+    );
+    expect(ended).toContain(1); // the shed lane's onEnd (releaseLane) ran despite the rejection
+    expect(g.p.pendingSheds.has(1)).toBe(false);
+    expect(settled).toContain("close blew up"); // a broken owner contract is loud, never a hang
+  });
 
   test("the held close keeps batch 1 from returning; batch 2's lane 1 starts unmarked and takes units", async () => {
     const { g, trip } = twoBatches();
@@ -876,8 +897,7 @@ describe("R1490 T7: across two batches", () => {
     g.b.launchLane(2);
     g.p.shedGuard(); // 25 - 1.5 + 7 + 1.2 = 31.7: lane 2 is shed, and nothing closes it
     expect(first).toEqual([2]);
-    unwatch();
-    g.b.releaseLane(2);
+    unwatch(); // no releaseLane here: it would delete the pending entry itself, so only unwatch's clear is tested
     const second: number[] = [];
     g.b.watchLaneGate(
       () => {},

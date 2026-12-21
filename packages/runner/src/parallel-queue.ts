@@ -666,7 +666,6 @@ export async function runScopeQueue<M extends { readonly mutantId: string }>(o: 
             // `try`: a throw in `fits` fails the session and ends the units taken, never hangs the lane.
             while (
               pack !== undefined &&
-              !shed.has(k) && // R1490: a shed lane packs nothing more
               !o.commit.closed &&
               !o.isUnsafe() &&
               nextUnit < o.units.length &&
