@@ -20568,9 +20568,11 @@ async function runMutantsParallel(
       prepareBatch?: (batchPlans: { mutantId: string; refs: readonly TestMethodRef[] }[]) => void;
       barrierPassed?: () => boolean;
       laneGateMeasured?: () => boolean;
-      watchLaneGate?: (cb: () => void) => () => void;
+      watchLaneGate?: (cb: () => void, shed?: (k: number) => void) => () => void;
       launchLane?: (k: number) => void;
       releaseLane?: (k: number) => void;
+      /** R1490: a shed lane's close, awaited by its runner. */
+      closeShedLane?: (k: number) => Promise<void>;
     };
     readonly lanes: readonly ExecutionBackend[];
     /** PR-281: a lane finished a mutant (the daemon-churn guard counts from there). */
@@ -20774,9 +20776,11 @@ async function runMutantsParallel(
             split: {
               barrierPassed: () => barrierPassed.call(owner),
               measured: () => laneGateMeasured.call(owner),
-              watch: (cb: () => void) => watchLaneGate.call(owner, cb),
+              watch: (cb: () => void, shed: (k: number) => void) =>
+                watchLaneGate.call(owner, cb, shed),
               onLaunch: (k: number) => owner.launchLane?.(k),
               onEnd: (k: number) => owner.releaseLane?.(k),
+              closeShed: (k: number) => owner.closeShedLane?.(k) ?? Promise.resolve(),
             },
           }
         : {}),

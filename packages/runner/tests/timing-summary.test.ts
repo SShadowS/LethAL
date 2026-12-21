@@ -372,7 +372,25 @@ describe("R1119 (PR-150): per-lane busy and idle time over the mutants phase", (
     expect(line).toContain(
       "lane 1 busy 10.0 s (10.0%), waiting at window boundaries 0 (0.0 s), after its last request 90.0 s (90.0%)",
     );
-    expect(out).toContain("lane memory holds 1 (printed once per session), idle daemons closed 1");
+    expect(out).toEndWith(
+      "lane memory holds 1 (printed once per session), idle daemons closed 1, lanes shed 0",
+    );
+  });
+
+  test("R1490: lane sheds counted, with the last shed's margin-old share", () => {
+    const shed = (n: string) =>
+      `[lethal] al-runner-v3-lane-shed: lane 1 (cost 3.3 GiB) ...; margin old: ${n} checks (R1490).`;
+    const evs: RunEvent[] = [
+      req(0, 100_000, 100_000),
+      req(1, 50_000, 50_000),
+      at(41_000, { type: "warning", code: "al-runner-v3-lane-shed", message: shed("0 of 4") }),
+      at(51_000, { type: "warning", code: "al-runner-v3-lane-shed", message: shed("2 of 9") }),
+      at(52_000, { type: "serve-daemon-closed", reason: "lane-shed", lane: 1, phase: "idle" }),
+    ];
+    const out = foldTiming(bracket(evs, 100_000)) ?? "";
+    expect(out).toContain(
+      "idle daemons closed 0, lanes shed 2 (margin old: 2 of 9 checks at the last shed)",
+    );
   });
 
   test("R1154: requests that overlap on one lane count once in its busy time (merged, never summed)", () => {

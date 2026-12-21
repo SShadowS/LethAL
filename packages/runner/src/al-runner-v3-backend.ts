@@ -2734,7 +2734,9 @@ export type V3DaemonCloseReason =
   /** PR-56: the request after a kept refusal gave a row that differs from the baseline where it cannot (`keptRefusalDrift`). */
   | "kept-refusal-drift"
   /** PR-140 (R1120): a lane-gate hold closed this daemon of a lane that was not running (idle), which the gate charged. */
-  | "lane-idle";
+  | "lane-idle"
+  /** R1490: the lane charge's guard shed this lane; its daemons close after its taken batch. */
+  | "lane-shed";
 
 /**
  * PR-56: what the drift sink gets (`ExecutionBackend.setKeptDriftSink`): the kept refusal text the
@@ -12544,9 +12546,80 @@ export class AlRunnerV3Backend implements ExecutionBackend {
    * PR-99: `cb` runs when the barrier passes, a request is first measured, or a lane's reservation ends;
    * the queue uses it as its ONE launcher of lanes above 0. Returns the way to stop watching.
    */
-  watchLaneGate(cb: () => void): () => void {
+  watchLaneGate(cb: () => void, shed?: (k: number) => void): () => void {
     this.gateWatchers.add(cb);
-    return () => void this.gateWatchers.delete(cb);
+    // R1490: the guard-to-runner channel lives exactly as long as the queue's watch.
+    if (shed !== undefined) this.shedSink = shed;
+    return () => {
+      this.gateWatchers.delete(cb);
+      if (shed !== undefined && this.shedSink === shed) {
+        this.shedSink = undefined;
+        this.pendingSheds.clear();
+      }
+    };
+  }
+
+  /** R1490: the running split queue's way to shed a lane (`watchLaneGate`); none between queues. */
+  private shedSink: ((k: number) => void) | undefined;
+  /** R1490: lanes shed whose runner has not ended or whose close has not finished; the guard leaves them out. */
+  private readonly pendingSheds = new Set<number>();
+  /** R1490: guard checks made, and those made at M 2.0 (a daemon past the recycle bound). */
+  private guardChecks = 0;
+  private guardChecksOld = 0;
+
+  /**
+   * R1490 (spec §4): after a measured request, under `"own-reading"` only, while a split queue runs. Trips when the
+   * cgroup line (no new lane) or the declared-peak line is over, with the pending sheds' lanes left out (and out of M's
+   * age rule). Then the running lane above 0 that costs most (a tie: the highest index) is shed, once, with a notice.
+   */
+  private shedGuard(): void {
+    const mark = this.shedSink;
+    if (mark === undefined) return;
+    const v = this.decideOwn(this.lanesChargedSet(0), this.pendingSheds, "guard");
+    if (v.rule === "unmeasured") return;
+    this.guardChecks += 1;
+    if (v.old) this.guardChecksOld += 1;
+    if (v.ok) return;
+    let pick: { readonly k: number; readonly cost: number } | undefined;
+    for (const k of this.activeLanes) {
+      if (k === 0 || this.pendingSheds.has(k) || this.closingLanes.has(k)) continue;
+      const cost = v.costs.get(k)?.cg ?? 0;
+      if (pick === undefined || cost > pick.cost || (cost === pick.cost && k > pick.k))
+        pick = { k, cost };
+    }
+    if (pick === undefined) return; // nothing to shed: R948's guard is the stop
+    const before = this.pendingSheds.size;
+    this.pendingSheds.add(pick.k);
+    mark(pick.k);
+    this.notify(
+      "al-runner-v3-lane-shed",
+      `[lethal] al-runner-v3-lane-shed: lane ${pick.k} (cost ${(pick.cost / 2 ** 30).toFixed(1)} GiB) takes no more work and closes after its taken batch (rule: ${v.rule}); ${v.detail}; ${before} shed(s) already pending; margin old: ${this.guardChecksOld} of ${this.guardChecks} checks (R1490).`,
+    );
+  }
+
+  /**
+   * R1490 (spec §4): a shed lane's close, awaited by its runner before `onEnd`. The lane is charged its last cost in
+   * `closingLanes` until its daemons are reaped; a failed close becomes a warning (a committed session must not fail on a
+   * teardown error, as the idle close decides). Leaving `closingLanes`, it fires the gate.
+   */
+  async closeShedLane(k: number): Promise<void> {
+    const lane = this.laneList[k];
+    if (lane === undefined || k === 0)
+      throw new Error(`al-runner-v3: closeShedLane(${k}): no lane above 0 has that index (R1490)`);
+    this.holdClosingCost(k);
+    this.closingLanes.add(k);
+    try {
+      await this.closeLane(lane, "lane-shed");
+    } catch (err) {
+      this.notify(
+        "al-runner-v3-lane-shed-close-failed",
+        `[lethal] al-runner-v3-lane-shed-close-failed: lane ${k}'s daemons did not close cleanly after its shed (${err instanceof Error ? err.message : String(err)}); the session goes on (R1490).`,
+      );
+    } finally {
+      this.closingLanes.delete(k);
+      this.closingCost.delete(k);
+      this.gateChanged();
+    }
   }
 
   private gateChanged(): void {
@@ -12584,6 +12657,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   /** PR-99: ends lane `k`'s reservation (its first request was measured, or the lane ended without one). */
   releaseLane(k: number): void {
     this.activeLanes.delete(k); // PR-140: the lane ended; a daemon it still holds is idle from now
+    if (this.ownReading()) this.pendingSheds.delete(k); // R1490: its runner ended, after its shed close
     if (this.reservedLanes.delete(k)) this.gateChanged();
   }
 
@@ -13810,6 +13884,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     if (peakRss !== undefined) {
       // PR-99 (§2.5): this lane's first measured request ends its reservation; the lane gate may now admit more.
       this.reservedLanes.delete(lane.index);
+      if (this.ownReading()) this.shedGuard(); // R1490: before the launcher reads the gate
       this.gateChanged();
     }
     this.noteEntryCost(lane.index, startRss, daemon.floorRss, peakRss, sent, {
