@@ -54,6 +54,29 @@ export const RUNNER_REFUSAL =
  */
 export const V3_REFUSAL_PREFIX = "NotRun: out-of-scope:";
 
+/**
+ * R1461: the cause of a refusal that names an earlier test of the same codeunit: that test changed a number
+ * sequence or an isolated storage key that existed before it. Anchored at the head only; the tail after
+ * `that existed before it:` has changed between builds and is never read. Any other text gives `undefined`
+ * (nothing is guessed). A test name holding a comma would not parse; an AL method name cannot hold one.
+ */
+const EARLIER_TEST_CAUSE =
+  /^NotRun: out-of-scope: an earlier test of this codeunit, ([^,]+), changed (number sequence|isolated storage key) '([^']*)' that existed before it:/;
+
+export interface EarlierTestCause {
+  readonly test: string;
+  readonly changed: "number sequence" | "isolated storage key";
+  readonly name: string;
+}
+
+export function parseEarlierTestCause(message: string): EarlierTestCause | undefined {
+  const m = EARLIER_TEST_CAUSE.exec(message);
+  const [, test, changed, name] = m ?? [];
+  if (test === undefined || name === undefined) return undefined;
+  if (changed !== "number sequence" && changed !== "isolated storage key") return undefined;
+  return { test, changed, name };
+}
+
 /** v3's timeout row message (`notRun: true`), anchored: `Test exceeded <N>s timeout.` One source (R895). */
 export const V3_TIMEOUT_MESSAGE = /^Test exceeded (\d+)s timeout\.$/;
 

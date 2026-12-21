@@ -88,6 +88,7 @@ count must equal the number of sites it claims. An unclaimed site, or a count th
 | packages/runner/src/report-fold.ts | readonly backendSessionKind | 1 | new-arm | accumulator type |
 | packages/runner/src/report-fold.ts | backendSessionKind: e.backendSessionKind | 1 | new-arm | accumulator copy |
 | packages/runner/src/report-fold.ts | isBcServer(statics.caps.kind) | 1 | same-as-bcdev | the BC list of tests not run at baseline |
+| packages/runner/src/report-fold.ts | statics.caps.kind === "al-runner-v3" && notRunList.length > 0 | 1 | same-as-bcdev | notRunCauses is al-runner-v3 only (R1461): a client run gets none, as bcdev |
 | packages/runner/src/report.ts | if (caps.kind === "al-runner-v3") { | 1 | same-as-bcdev | the v3 execution context |
 | packages/runner/src/report.ts | if (isBcdevClient(caps.kind)) { | 1 | new-arm | a client execution context (unmeasured) |
 | packages/runner/src/report.ts | runnerBuild !== undefined && caps.kind === "al-runner-v3" | 1 | same-as-bcdev | v3 build stamp |

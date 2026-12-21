@@ -129,8 +129,8 @@ The legs:
   keyed by the binary sha256, LethAL's probe code, bcVersion, the packages folder, alc, the cache dir and the `.gated`
   commit. This gate never does: it sets `LETHAL_V3_FRESH_PROBE=1` for every session it starts, and leg C calls
   `runV3ContractProbe` directly, so the figures below are always measured fresh. The update gate runs this gate.
-- C: the contract probe, 60 facts (`runV3ContractProbe`, `V3_LEG_C_FACTS`): 9 defect, 18 contract,
-  1 warn and 8 capability (r9, below; capability since PR-114a), plus the carry fact `batch-sequential-carry`
+- C: the contract probe, 61 facts (`runV3ContractProbe`, `V3_LEG_C_FACTS`): 9 defect, 18 contract,
+  2 warn (`serve-keep-reasons`, and since R1461 `refusal-cause-parses`, below) and 8 capability (r9, below; capability since PR-114a), plus the carry fact `batch-sequential-carry`
   (PR-340), `stop-groups` (PR-342), since PR-442 the 14 `entry-no-cross-*` facts and, since PR-452,
   `stop-groups-earlier-killer` (PR-256 amendments 6-7, invented ids 50790-50792): one fresh daemon, `testIsolation`
   test, three requests over a codeunit whose GLOBAL `TestPage` its first test leaves open. It reads `matches` only when
@@ -200,7 +200,13 @@ The legs:
   86112a1082). Cases: E (the login reads the body file: entry 2 never replays), C and D (the start file and the codeunit are
   in the key), F. A `diverged` never fails the gate: `al-runner-v3-login-replay-absent` (ON prints no `login start:` line:
   a build without the switch) or `al-runner-v3-login-replay-differs`; `unmeasurable` is an `infra-fail`. It rides in
-  `batchFacts`, and `loginReplayFor` reads it. The 8 capability facts
+  `batchFacts`, and `loginReplayFor` reads it. Since R1461 also the WARN fact `refusal-cause-parses` (`REFUSAL_CAUSE_FACT`,
+  in `V3_WARN_FACTS`; no new daemon: it reads the answer of `tail-cut-keeps-rows`' mid cut): the refusals of B and C there
+  must parse with `parseEarlierTestCause` (`al-runner-rows.ts`) to `{A_TakesNumber, number sequence, LETHALTAILCUT}`. That
+  parser feeds the report's `notRunCauses` and its banner lines; a build that rewords the head makes those tests read "cause
+  not recognised". A `diverged` never fails the gate and changes no outcome: it prints `al-runner-v3-refusal-cause-moved` in
+  the log and the receipt `lines` (which `al-runner-v3-update.ts` prints on a pass, hold or fail) and rides in `warnFacts`
+  of `.gated`; `unmeasurable` is an `infra-fail`, as for every warn fact. The 8 capability facts
   (`V3_CAPABILITY_FACTS`, spec `docs/superpowers/specs/2026-11-17-pr114a-batching-capability-facts.md`) are what
   baseline batching (PR-114b) will rest on, each one made of 1, 2 or 3 serve requests of LethAL's batch body over its own
   invented app (ids 50700-50779): `batch-no-cross-singleinstance`, `-library-global`, `-row` and `-subscriber` (no state

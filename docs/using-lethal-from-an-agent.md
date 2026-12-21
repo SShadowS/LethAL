@@ -569,6 +569,13 @@ placeholder), when no other code ran just before it. A lost answer looks the sam
 - **Where it shows:** an al-runner-v3 or bcdev report lists the tests that could not reach a verdict at baseline in
   `notRunAtBaseline`. These are tests the runner refused, that timed out or that LethAL stopped; on bcdev also TestPage and
   permission refusals and tests whose body never ran.
+- **Why they did not run (al-runner-v3, R1461):** `notRunCauses` groups the same tests by cause. A group is the tests
+  al-runner refused because one earlier test of their codeunit changed a number sequence or an isolated storage key
+  that existed before it (`codeunit`, `earlierTest`, `changed`, `name`, `tests`). `notRecognised` holds every other test
+  of the list: timeouts, other refusals, and any refusal text LethAL does not recognise. The groups and `notRecognised`
+  add up to `notRunAtBaseline` exactly. The banner prints the total, up to 5 groups of 2 or more tests, and the
+  "cause not recognised" count. It is read from al-runner's message text, so a reworded text lands in `notRecognised`.
+  It only regroups names already listed: no verdict and no count changes.
 - **When the caveat is added:** when that list is not empty and the run has survivors, `validity.caveats` carries
   `survivors-beside-unrun-tests`, and `survivorsBesideUnrunTests` holds the counts (`survivors`, `notRunTests` and, on v3,
   `sharingACodeunit` and `onlyAloneTests`). The score line prints one sentence about it as well.

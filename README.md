@@ -530,7 +530,9 @@ or a permission refusal). The report names those tests in `notRunAtBaseline` and
 `survivors-beside-unrun-tests`. The count is an upper bound: it flags every survivor of the run, not
 only the ones those tests reach. No verdict or score changes. To narrow it, run those survivors where
 the tests can run (see the next section). Measured on one customer project: 9 of 47 such survivors
-were killed on BC by a test v3 had refused (PR-381, PR-387).
+were killed on BC by a test v3 had refused (PR-381, PR-387). On al-runner-v3, `notRunCauses` groups
+those tests by cause: often one earlier test of their codeunit changed a number sequence, and all the
+later tests were refused for it. The banner names that earlier test (R1461).
 
 The same tests can hide coverage: a mutant that only they would reach reads `no-coverage`. So another line beside the score says
 it too, also when nothing survived:

@@ -1,4 +1,5 @@
 import { compareCodeUnits } from "@lethal/schemata";
+import { parseEarlierTestCause } from "./al-runner-rows";
 import { type BackendCapabilities, type TestMethodRef, isBcServer } from "./backend";
 import { pruneUncheckedNote } from "./bc-reach-prune";
 import type { ConfirmGiven, ConfirmRecord } from "./confirm";
@@ -24,6 +25,8 @@ import {
   type DeclarativeSiteFile,
   type ExcludedTestRecord,
   type NotInstrumentedFile,
+  type NotRunCauseGroup,
+  type NotRunCauses,
   type ResumeBaselineDrift,
   type SessionOutcome,
   type ShapedRecheckSummary,
@@ -34,6 +37,74 @@ import {
 import type { BatchArtifact, CarryHidden } from "./store";
 import { describeRequestPageRefusal, describeTestPageUnsupported } from "./testpage-unsupported";
 import { TIER_SLOWDOWN_REASON_PREFIX, type TierSlowdownWouldStop } from "./tier-slowdown";
+
+/** R1461: the not-run cause groups plus `notRecognised` do not add up to `notRunAtBaseline`. Never a silent drop. */
+export class NotRunCausesSumError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "NotRunCausesSumError";
+  }
+}
+
+/**
+ * R1461: group the not-run tests by the cause in their refusal text. `messages` holds every not-run row's text per
+ * test. A test whose rows all parse to ONE cause joins the group (codeunit, earlier test, changed, name); any other
+ * test (timeout, another refusal, a reworded or conflicting text, no text) is `notRecognised`.
+ */
+export function groupNotRunCauses(
+  notRun: readonly string[],
+  messages: ReadonlyMap<string, readonly string[]>,
+): NotRunCauses {
+  const groups = new Map<string, { g: Omit<NotRunCauseGroup, "tests">; tests: string[] }>();
+  const notRecognised: string[] = [];
+  for (const test of notRun) {
+    const causes = (messages.get(test) ?? []).map(parseEarlierTestCause);
+    const [first] = causes;
+    const same =
+      first !== undefined &&
+      causes.every(
+        (c) => c?.test === first.test && c.changed === first.changed && c.name === first.name,
+      );
+    if (!same) {
+      notRecognised.push(test);
+      continue;
+    }
+    // A qualified name is always `<codeunit>.<method>` (qualifiedTestName), as report.ts reads it too.
+    const codeunit = test.slice(0, test.lastIndexOf("."));
+    const key = JSON.stringify([codeunit, first.test, first.changed, first.name]);
+    const hit = groups.get(key);
+    if (hit !== undefined) hit.tests.push(test);
+    else
+      groups.set(key, {
+        g: { codeunit, earlierTest: first.test, changed: first.changed, name: first.name },
+        tests: [test],
+      });
+  }
+  const sorted = [...groups.values()]
+    .map(({ g, tests }) => ({ ...g, tests: tests.sort(compareCodeUnits) }))
+    .sort(
+      (a, b) =>
+        b.tests.length - a.tests.length ||
+        compareCodeUnits(a.codeunit, b.codeunit) ||
+        compareCodeUnits(a.earlierTest, b.earlierTest) ||
+        compareCodeUnits(a.changed, b.changed) ||
+        compareCodeUnits(a.name, b.name),
+    );
+  return { groups: sorted, notRecognised: notRecognised.sort(compareCodeUnits) };
+}
+
+/** R1461: throws `NotRunCausesSumError` unless every `notRunAtBaseline` test is in exactly one place. */
+export function checkNotRunCausesSum(causes: NotRunCauses, notRun: readonly string[]): void {
+  const seen = [...causes.groups.flatMap((g) => g.tests), ...causes.notRecognised];
+  const dup = seen.find((t, i) => seen.indexOf(t) !== i);
+  if (dup !== undefined) throw new NotRunCausesSumError(`not-run cause: test ${dup} appears twice`);
+  const want = new Set(notRun);
+  if (seen.length !== want.size || seen.some((t) => !want.has(t))) {
+    throw new NotRunCausesSumError(
+      `not-run causes hold ${seen.length} test(s), notRunAtBaseline holds ${want.size}`,
+    );
+  }
+}
 
 /** R443: this run's numbering facts, from `mutation-set-generated`. All three or none. */
 export interface FoldedNumbering {
@@ -247,6 +318,8 @@ export interface FoldedReport {
    * same `baseline-batch-finished`, so a resumed run's carried batches are counted too.
    */
   readonly notRunAtBaseline: readonly string[];
+  /** R1461: see `SessionReport.notRunCauses`. Set only on al-runner-v3 with a non-empty `notRunAtBaseline`. */
+  readonly notRunCauses?: NotRunCauses;
   /** PR-556 (R1279): see `SessionReport.baselinePassed`. */
   readonly baselinePassed: readonly string[];
   readonly runnerDisagreementTests?: readonly string[];
@@ -689,6 +762,7 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
   let sessionKindSensitive: FoldedReport["sessionKindSensitive"];
   const baselineStoppedTests = new Set<string>();
   const v3NotRunTests = new Set<string>(); // PR-381
+  const v3NotRunMessages = new Map<string, string[]>(); // R1461: every not-run row's text, per test
   const bcdevNotRunTests = new Set<string>(); // PR-387
   let stoppedBudgetMs: number | undefined;
   // R1131: the first batch's baseline start WorkDate (ponytail: a later batch on another date, after midnight,
@@ -922,7 +996,13 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
           // PR-381: refused (v3's NotRun text), timed out, or stopped. A fail or an error of the
           // test's own is not here: it is red on BC too.
           // A stopped test is `timeout` (`stoppedByUs`), so its classification needs no branch here.
-          if (isNotRunBaselineRow(v)) v3NotRunTests.add(v.name);
+          if (isNotRunBaselineRow(v)) {
+            v3NotRunTests.add(v.name);
+            v3NotRunMessages.set(v.name, [
+              ...(v3NotRunMessages.get(v.name) ?? []),
+              v.failureMessage ?? "",
+            ]);
+          }
           if (isBcdevNotRunBaselineRow(v)) bcdevNotRunTests.add(v.name); // PR-387
           if (v.durationMs !== undefined) {
             baselineDurations.set(v.name, [...(baselineDurations.get(v.name) ?? []), v.durationMs]);
@@ -1509,6 +1589,14 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
         )
       : undefined;
 
+  // R1461: the causes of the al-runner-v3 not-run list; a regrouping of the same names, checked to add up.
+  const notRunList = [...v3NotRunTests];
+  const notRunCauses =
+    statics.caps.kind === "al-runner-v3" && notRunList.length > 0
+      ? groupNotRunCauses(notRunList, v3NotRunMessages)
+      : undefined;
+  if (notRunCauses !== undefined) checkNotRunCausesSum(notRunCauses, notRunList);
+
   return {
     caps: statics.caps,
     baselineGreen,
@@ -1593,6 +1681,7 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
     notRunAtBaseline: [
       ...(isBcServer(statics.caps.kind) ? bcdevNotRunTests : v3NotRunTests),
     ].sort(),
+    ...(notRunCauses !== undefined ? { notRunCauses } : {}),
     baselinePassed: [...passedTests].filter((t) => !notPassedTests.has(t)).sort(),
     ...(baselineStoppedTests.size > 0
       ? {

@@ -1695,6 +1695,56 @@
         "type": "string"
       }
     },
+    "notRunCauses": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "groups",
+        "notRecognised"
+      ],
+      "properties": {
+        "groups": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "codeunit",
+              "earlierTest",
+              "changed",
+              "name",
+              "tests"
+            ],
+            "properties": {
+              "codeunit": {
+                "type": "string"
+              },
+              "earlierTest": {
+                "type": "string"
+              },
+              "changed": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "tests": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "notRecognised": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
     "baselinePassed": {
       "type": "array",
       "items": {

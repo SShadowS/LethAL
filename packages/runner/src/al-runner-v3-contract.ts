@@ -14,7 +14,8 @@
  *   warns in the update gate's candidate legs, gate-fail in leg C).
  * - `warn` (R612, plan r3 §2): `serve-keep-reasons`. Never refuses a session; a non-`matches` reading
  *   prints `al-runner-v3-serve-keep-reason-moved` (`V3_WARN_FACTS`), except `unkept` (R1000: a refusal
- *   no keep-list entry accepts), which fails the gate.
+ *   no keep-list entry accepts), which fails the gate. R1461: also `refusal-cause-parses` (gate-only);
+ *   a non-`matches` reading prints `al-runner-v3-refusal-cause-moved` and fails nothing.
  * - `capability` (PR-114a): the eight `V3_CAPABILITY_FACTS` baseline batching rests on. `matches` /
  *   `diverged` / `unmeasurable`. Gate-fail in leg C when not `matches`; NEVER refuses a session (it only
  *   feeds `baselineBatchingFor`).
@@ -22,7 +23,12 @@
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { V3_TIMEOUT_MESSAGE, isV3RefusalText, ranAfterRefusedRow } from "./al-runner-rows";
+import {
+  V3_TIMEOUT_MESSAGE,
+  isV3RefusalText,
+  parseEarlierTestCause,
+  ranAfterRefusedRow,
+} from "./al-runner-rows";
 import {
   AlRunnerServer,
   AlRunnerServerRequestError,
@@ -3044,8 +3050,45 @@ export function judgeTailCut(a: Readonly<Record<TailCutRequest, StopAnswer>>): {
   };
 }
 
-/** R1390: the `tail-cut-keeps-rows` fact: six requests, each on its own fresh daemon (leg C only). */
-export async function tailCutFact(env: V3ProbeEnv, root: string): Promise<V3Fact> {
+/** R1461: the warn fact that pins the refusal head `parseEarlierTestCause` reads (the report's `notRunCauses`). */
+export const REFUSAL_CAUSE_FACT = "refusal-cause-parses";
+
+/**
+ * R1461: the `refusal-cause-parses` verdict, from the tail-cut fact's mid-cut answer (D left out, so B and C are
+ * refused because A took the sequence). `matches`: both rows parse to A, number sequence, LETHALTAILCUT. A build that
+ * rewords the head reads `diverged`, which only warns: the report lists those tests as "cause not recognised".
+ */
+export function judgeRefusalCause(midD: StopAnswer): {
+  readonly verdict: V3ContractVerdict;
+  readonly measured: string;
+} {
+  if ("failed" in midD)
+    return { verdict: "unmeasurable", measured: `the mid cut got no answer: ${midD.failed}` };
+  const read = [TAIL_CUT_B, TAIL_CUT_C].map((t) => {
+    const msg = only(midD, t)?.message;
+    const c = msg === undefined ? undefined : parseEarlierTestCause(msg);
+    return { t, c, msg };
+  });
+  const want = { test: "A_TakesNumber", changed: "number sequence", name: "LETHALTAILCUT" };
+  const ok = read.every(
+    ({ c }) => c?.test === want.test && c.changed === want.changed && c.name === want.name,
+  );
+  return {
+    verdict: ok ? "matches" : "diverged",
+    measured: read
+      .map(({ t, c, msg }) =>
+        c !== undefined
+          ? `${t}: parsed ${JSON.stringify(c)}`
+          : `${t}: not parsed [${(msg ?? "no refusal text").slice(0, 120)}]`,
+      )
+      .join("; "),
+  };
+}
+
+/** R1390: the `tail-cut-keeps-rows` fact: six requests, each on its own fresh daemon (leg C only). R1461: and `refusal-cause-parses`, read from the mid cut's answer. */
+export async function tailCutFact(env: V3ProbeEnv, root: string): Promise<V3Fact[]> {
+  const causeExpected =
+    "the mid cut's refusals of B and C parse to {A_TakesNumber, number sequence, LETHALTAILCUT} (R1461)";
   const expected =
     "four tail cuts of one codeunit: each kept test's row equals its uncut row (status and full text), and no left-out test has a row (R1390)";
   try {
@@ -3078,9 +3121,16 @@ export async function tailCutFact(env: V3ProbeEnv, root: string): Promise<V3Fact
     const tailC = await next(tailDUnflagged, "tailC");
     const midD = await next(tailC, "midD");
     const j = judgeTailCut({ uncut, tailE, tailD, tailDUnflagged, tailC, midD });
-    return fact(TAIL_CUT_FACT, "capability", j.verdict, expected, j.measured);
+    const c = judgeRefusalCause(midD);
+    return [
+      fact(TAIL_CUT_FACT, "capability", j.verdict, expected, j.measured),
+      fact(REFUSAL_CAUSE_FACT, "warn", c.verdict, causeExpected, c.measured),
+    ];
   } catch (err) {
-    return fact(TAIL_CUT_FACT, "capability", "unmeasurable", expected, String(err));
+    return [
+      fact(TAIL_CUT_FACT, "capability", "unmeasurable", expected, String(err)),
+      fact(REFUSAL_CAUSE_FACT, "warn", "unmeasurable", causeExpected, String(err)),
+    ];
   }
 }
 
@@ -4608,7 +4658,7 @@ export async function runV3ContractProbe(env: V3ProbeEnv): Promise<V3ContractRes
     // PR-452: stop-groups-earlier-killer, GATE-ONLY like stop-groups (PR-256 amendments 6-7).
     if (env.gateOnlyTrusted === undefined) facts.push(await stopEarlierKillerFact(env, root));
     // R1390: tail-cut-keeps-rows, GATE-ONLY; unlike the two above, its `diverged` fails the gate.
-    if (env.gateOnlyTrusted === undefined) facts.push(await tailCutFact(env, root));
+    if (env.gateOnlyTrusted === undefined) facts.push(...(await tailCutFact(env, root)));
     // R1427, R1431, R1434: the four coverage facts, GATE-ONLY; a `diverged` fails the gate (a lost line can hide a kill).
     if (env.gateOnlyTrusted === undefined) facts.push(...(await coverageFacts(env, root)));
     // PR-442: the 14 entry-no-cross facts (two daemons), GATE-ONLY like stop-groups.
