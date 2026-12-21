@@ -9404,8 +9404,19 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     readonly detail: string;
   } {
     return this.ownReading()
-      ? this.decideOwn(this.lanesChargedSet(upto), new Set(), "admit")
+      ? this.decideOwn(this.ownChargedSet(upto), new Set(), "admit")
       : this.decideLanes(this.lanesCharged(upto));
+  }
+
+  /**
+   * R1490 (spec §3, MUST A): under `"own-reading"`, today's charged set plus every ACTIVE lane. A running lane between a
+   * recycle's close and its new daemon's spawn holds no daemon and is not reserved, so `lanesChargedSet` misses it; its
+   * modes then cost E each (`laneCost`), as its next daemon is about to grow. The off path keeps `lanesChargedSet`.
+   */
+  private ownChargedSet(upto: number): Set<number> {
+    const charged = this.lanesChargedSet(upto);
+    for (const k of this.activeLanes) charged.add(k);
+    return charged;
   }
 
   /**
@@ -12575,7 +12586,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   private shedGuard(): void {
     const mark = this.shedSink;
     if (mark === undefined) return;
-    const v = this.decideOwn(this.lanesChargedSet(0), this.pendingSheds, "guard");
+    const v = this.decideOwn(this.ownChargedSet(0), this.pendingSheds, "guard");
     if (v.rule === "unmeasured") return;
     this.guardChecks += 1;
     if (v.old) this.guardChecksOld += 1;

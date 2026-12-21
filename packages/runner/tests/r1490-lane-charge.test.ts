@@ -406,6 +406,19 @@ describe("R1490 T2: admission under own-reading", () => {
   });
 });
 
+describe("R1490 T2b [A2 A]: a running lane between a recycle's close and its next daemon", () => {
+  test("holds no daemon and is no longer reserved, yet the guard charges it E", () => {
+    const g = guarded({ lanes: 4, usedGiB: 17, running: [1, 2, 3] });
+    g.setE(2.7);
+    for (const k of [0, 1, 2]) g.put(k, { readingGiB: 3 }); // 9.0 GiB, 0.5 GiB anonymous each
+    // Lane 3 ran its first request (reservation over), then its daemon was closed for a recycle: active, no daemon.
+    (g.b as unknown as { reservedLanes: Set<number> }).reservedLanes.delete(3);
+    // Charged: 17 - 1.5 + 9.0 + 2.7 (lane 3 at E) + 1.2 = 28.4 > 28. Left out, it would read 25.7 and shed nothing.
+    g.p.shedGuard();
+    expect(g.marks).toEqual([2]);
+  });
+});
+
 describe("R1490 T9: E", () => {
   test("before 30 young readings E is the session's peak reading; after, the p90 of YOUNG readings only", () => {
     const g = gate({ own: true, lanes: 2, usedGiB: 10, peakGiB: 3.35 });
