@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**41 of 1457 records have work left (`tracked: PR-NNN` names the coord task).**
+**42 of 1458 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -1505,6 +1505,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1492** · Reusing the main session's daemons for the withheld-kill recheck (R1190's lever) is worth about 45 s on a current full partner-project run, against a design change in the verdict path · [R1492.md](docs/roadmap/R1492.md) · closed 2026-12-21 — measured limit: about 45 s of a 12,045 s run; the recheck keeps its own build and daemons
 - **R1493** · edge-b9ee01f4a reworded the GoToKey-descending refusal ("... for a row of the view that no case measures with this many rows above the rows held"), so the serve keep-list no longer matches it and leg C reads 56 kept rows, not 57 · [R1493.md](docs/roadmap/R1493.md) · done (f9ae4b231)
 - **R1494** · The daily upstream scan does not see a fix that is merged while its al-runner issue stays open (label `waits: pin-bump`), so records go on waiting after their trigger has fired · [R1494.md](docs/roadmap/R1494.md) · tracked: PR-945
+- **R1495** · al-runner keeps a Blob that BC drops when a temporary record is read with FindSet without CalcFields, copied and inserted (al-runner #11072), so a remove-calcfields mutant can survive there and be killed on BC; R1282's trust rule cannot see it · [R1495.md](docs/roadmap/R1495.md) · tracked: PR-860
 
 ---
 
