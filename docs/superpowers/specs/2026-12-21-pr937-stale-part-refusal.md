@@ -13,8 +13,13 @@ al-runner (edge-ea26b3cf3) does not refresh a page part's rows after a HOST fiel
   validate writes the value the part already showed). A mutant earlier in the code leaves the part's row at another value,
   which the validate overwrites. BC shows the overwritten value: the test passes and the mutant survives. al-runner shows
   the stale value: the test fails and the mutant is "killed".
-- **Not affected** (measured, PR-937, repro tests E and F): a part's own action that rewrites the part's rows, and a part
-  field edit whose validate writes sibling rows. Both refresh on al-runner as on BC. The refusal does not cover them.
+- **Not affected** (measured on both runners, PR-937, invented repro 1.0.0.4, each test alone and in the whole
+  codeunit): the part refreshes on al-runner as on BC after
+  - E: a part's own action that rewrites the part's rows;
+  - F: a part field edit whose validate writes sibling rows;
+  - G: a HOST action that rewrites the part's rows;
+  - H: host navigation (`Next`) that moves the part's link to another record.
+  Only a host FIELD edit's validate leaves the part stale. The refusal does not cover E to H.
 - **Reach** (PR-937 census, parsed): none in one partner project, none in the gate fixtures, 2 tests in a second partner
   project, 2 in Microsoft's Tests-Fixed Asset 28.6. No reported result rests on the shape: the first project has no such
   test, and the second has no run with verdicts. Per-project detail stays in `/coord/handoff/PR-937/`.
@@ -23,16 +28,24 @@ al-runner (edge-ea26b3cf3) does not refresh a page part's rows after a HOST fiel
 1. **The scan, `staleSessionPartRefused(model, tests)`** in a new `stale-part-scan.ts`, over the session's one parse
    (`TestAppModel`, as `restrictiveDefaultAtRisk` uses it). It returns `Map<testKey, reason>`, like `scanTestPageModel`.
 2. **A test is refused** when, on one TestPage variable, in statement order:
-   - a **host field edit**: a call whose callee chain is `<tp>.<control>.SetValue(...)` or `<tp>.<control>.Validate(...)`
-     (three segments: on a TestPage, a three-segment chain is a control of the page itself), and
+   - a **host field edit**, in any of four forms on a control of the page itself (on a TestPage, a three-segment chain
+     is a control of the page): `<tp>.<control>.SetValue(...)`, `<tp>.<control>.Validate(...)`,
+     `<tp>.<control>.Value := x` (an assignment whose left side is that chain), and `<tp>.<control>.Value(x)` (a call
+     with an argument). `<tp>.<control>.Value` with no argument and not assigned is a read, not an edit. (The two
+     `Value` forms were added on lethal-bugs' read; both compile, checked with alc, 2026-12-21.) And then:
    - **later, a part field read**: `<tp>.<part>.<field>.Value` / `.AssertEquals` / `.AsInteger` / `.AsDecimal` /
      `.AsDate` / `.AsBoolean` / `.AsTime` / `.AsDateTime` (four segments: a control of a part).
    - `<tp>` is a variable or parameter whose type is `TestPage`.
    - **Same-codeunit procedures are followed**, depth 5, as `restrictive-default.ts` does. A TestPage passed as an
      argument maps to the callee's parameter. The edit and the read may be in different procedures; their order is the
      walk's statement order.
+   - **No other route to a part exists, so none is followed.** AL has no `TestPart` type to pass a part around
+     (`'TestPart' is not recognized as a valid type`, AL0134), and a procedure cannot return a TestPage (AL0159). Both
+     were checked with alc, 2026-12-21. So every part read is a four-segment chain on a TestPage variable or parameter.
    - **The walk is flat** over every branch and every `#if` arm (as PR-36's): an edit in an untaken branch counts.
    - The chain is split on dots outside double quotes; names compare by `normalizeAlName`.
+   - **The census of this rule** (helpers followed, all four edit forms; 2026-12-21): the same 4 tests as before. The
+     `Value` forms add none, and no test reaches the shape through a helper.
 3. **The rule is wider than the shape, on purpose.** It does not resolve whether the host field's validate writes the
    part's source table, which needs the app's page and table sources and often BaseApp's. The cost is measured: of the 4
    tests it takes in the census, 3 have the confirmed shape. The fourth (`ERM Fixed Asset Card.TestFACardSaveSimpleBookOnChangetoMultibook`)
@@ -46,7 +59,8 @@ al-runner (edge-ea26b3cf3) does not refresh a page part's rows after a HOST fiel
      `STALE_PART_NOT_RUN_PREFIX + reason`. It is consulted at every call site of `testPageRefusedVerdict` (today:
      `dispatchUnmutated` for a fresh baseline, the reused-baseline paths, and the baseline classification that pushes
      `tests-testpage-refused`). A `--resume` cannot bring the test back.
-   - Order: the R-236c check first, then this one. A test both would refuse is named by R-236c only.
+   - Order: the R-236c check first, then this one. A test both would refuse is named by R-236c only. Both withhold the
+     test, so the order decides only which name the report gives.
 6. **No lift by itself.** The refusal stays until a later task, triggered by #11038's fix in a gated `current`, measures
    the fixed build and removes it (`/coord/handoff/PR-937/recheck-11038.md`; a row in PR-871's trigger table).
 
@@ -73,6 +87,9 @@ al-runner (edge-ea26b3cf3) does not refresh a page part's rows after a HOST fiel
 ## Tests (each red-checked by reverting the one line that holds it)
 1. **The scan, on the invented repro's shapes** (source inline in the test, invented names):
    - host edit, then part read, with and without a first read (repro A-D): refused;
+   - the host edit as `<tp>.<control>.Value := x`, and as `<tp>.<control>.Value(x)`: refused (one test each);
+   - a host read `<tp>.<control>.Value` (no argument, not assigned) before a part read: not refused;
+   - a host action `<tp>.<action>.Invoke()` before a part read (G), and host navigation (H): not refused;
    - part action, then part read (E): not refused;
    - part field edit, then part read (F): not refused;
    - edit and read on two different TestPage variables: not refused;
