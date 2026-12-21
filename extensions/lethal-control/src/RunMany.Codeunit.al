@@ -170,11 +170,10 @@ codeunit 91012 "LC Run Many"
             Error('LC Run Many: testMethods is empty; a call that runs nothing is a caller-contract violation, not an empty answer.');
 
         // Build the suite ONCE per call (R206 §4 item 1), then resolve every pair before any method
-        // runs. `NextSuiteName` restarts per session, so the name recurs across calls and each call
-        // cleans the previous one's rows.
+        // runs. R1479: the name is unique per call, and earlier calls' suites are deleted first, so a
+        // late write from an earlier call's dying session finds no row.
         SuiteName := State.NextSuiteName();
-        if ALTestSuite.Get(SuiteName) then
-            ALTestSuite.Delete(true);
+        State.DeleteEarlierSuites();
         Mgt.CreateTestSuite(SuiteName);
         ALTestSuite.Get(SuiteName);
         SelectDistinctCodeunits(Mgt, ALTestSuite, Methods);

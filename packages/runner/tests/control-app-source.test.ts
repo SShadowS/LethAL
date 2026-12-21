@@ -1169,3 +1169,39 @@ describe("1.0.0.31 client sessions (PR-478)", () => {
     );
   });
 });
+
+/**
+ * R1479: a suite name unique per call, and earlier LethAL suites deleted before a call builds its own, so a late write
+ * from a stopped op's still-dying session finds no row instead of the next call's line (the old name was `LC1` on
+ * every call).
+ */
+describe("R1479: one suite per call, earlier suites deleted first", () => {
+  const state = read("ControlState.Codeunit.al");
+
+  test("NextSuiteName is LC + 8 hex from a fresh Guid; no per-session counter remains", () => {
+    const body = codeOnly(procedureBody(state, "NextSuiteName"));
+    expect(body).toContain("exit(CopyStr('LC' + CopyStr(DelChr(Format(CreateGuid()), '=', '{}-'), 1, 8), 1, 10));");
+    expect(codeOnly(state)).not.toContain("SuiteCounter");
+  });
+
+  test("DeleteEarlierSuites deletes only LC + 8 hex, never a bare LC* filter", () => {
+    const body = codeOnly(procedureBody(state, "DeleteEarlierSuites"));
+    expect(body).toContain("Suite.SetFilter(Name, 'LC????????');");
+    expect(body).toContain("if IsLethalSuiteName(Suite.Name) then");
+    expect(body).not.toMatch(/'LC\*'/);
+    const hex = codeOnly(procedureBody(state, "IsLethalSuiteName"));
+    expect(hex).toContain("(StrLen(SuiteName) <> 10) or (CopyStr(SuiteName, 1, 2) <> 'LC')");
+    expect(hex).toContain("StrPos('0123456789ABCDEF', CopyStr(SuiteName, I, 1)) = 0");
+  });
+
+  test("both run sites delete earlier suites immediately before creating their own, inside the runner", () => {
+    const method = statementsBefore(read("RunMethod.Codeunit.al"), "Mgt.CreateTestSuite(RunSuiteName);", 1);
+    expect(method).toEqual(["State.DeleteEarlierSuites();"]);
+    const many = statementsBefore(read("RunMany.Codeunit.al"), "Mgt.CreateTestSuite(SuiteName);", 2);
+    // statementsBefore lists the nearest statement first.
+    expect(many).toEqual(["State.DeleteEarlierSuites();", "SuiteName := State.NextSuiteName();"]);
+    // Never in ControlApi: there an error (a lock wait on a dying session's rows) would escape the catchable boundary
+    // of `Runner.Run()` and leave the op's claim held.
+    expect(codeOnly(read("ControlApi.Codeunit.al"))).not.toContain("DeleteEarlierSuites");
+  });
+});

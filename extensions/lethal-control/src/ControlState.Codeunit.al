@@ -1,5 +1,7 @@
 namespace LethAL.Control;
 
+using System.TestTools.TestRunner;
+
 /// <summary>
 /// Authoritative active-mutant state + target-artifact registry access, SingleInstance so the
 /// guard's repeated Active() checks within one run don't re-hit the DB. Owns the reads/writes of
@@ -35,7 +37,6 @@ codeunit 91002 "LC Control State"
         // 1.0.0.30: true after ResetAttestationState until the next WriteActive: the blank cache a phase 3
         // leaves must stay fail-closed, never refreshed from a row another attempt may now hold.
         ResetSinceLoad: Boolean;
-        SuiteCounter: Integer;
         // R206 §2.1: THE SESSION-FRESHNESS PREDICATE. Incremented by NoteTestMethodRun, immediately
         // before each of the three places a test method runs (LC Run Method's RunAllTests, LC Run
         // Many's RunTests, and the gated OnBeforeTestMethodRun of LC Client Subscribers, a client
@@ -54,14 +55,46 @@ codeunit 91002 "LC Control State"
         // Many resets it before each method.
         ObservedActive: Boolean;
 
-    /// <summary>Control-owned monotonic suite name within Code[10] (spec §5.4). SingleInstance, so
-    /// consecutive runs never collide on one shared suite name. Wraps to stay in 10 chars.</summary>
+    /// <summary>R1479: a suite name unique per call, `LC` + 8 hex from a fresh Guid (Code[10]). The old
+    /// per-session counter gave `LC1` on every call (each web-service call is a fresh session), so a
+    /// stopped op's still-dying session could write into the next call's line of the same suite.</summary>
     procedure NextSuiteName(): Code[10]
     begin
-        SuiteCounter += 1;
-        if SuiteCounter > 999999 then
-            SuiteCounter := 1;
-        exit(CopyStr('LC' + Format(SuiteCounter), 1, 10));
+        exit(CopyStr('LC' + CopyStr(DelChr(Format(CreateGuid()), '=', '{}-'), 1, 8), 1, 10));
+    end;
+
+    /// <summary>R1479: delete every earlier LethAL suite (exactly `LC` + 8 hex, never `LC*`) before a
+    /// call creates its own, so a late write from an earlier call's dying session finds no row. Called
+    /// inside the runner's catchable boundary only (LC Run Many, LC Run Method), after the op's claim:
+    /// the lease serialises ops and the permission canary, so no live call's suite is deleted.</summary>
+    procedure DeleteEarlierSuites()
+    var
+        Suite: Record "AL Test Suite";
+        Names: List of [Code[10]];
+        SuiteName: Code[10];
+    begin
+        Suite.SetFilter(Name, 'LC????????');
+        if Suite.FindSet() then
+            repeat
+                if IsLethalSuiteName(Suite.Name) then
+                    Names.Add(Suite.Name);
+            until Suite.Next() = 0;
+        foreach SuiteName in Names do
+            if Suite.Get(SuiteName) then
+                Suite.Delete(true);
+    end;
+
+    /// <summary>R1479: true only for `LC` followed by exactly 8 upper-case hex digits (NextSuiteName's form).</summary>
+    procedure IsLethalSuiteName(SuiteName: Code[10]): Boolean
+    var
+        I: Integer;
+    begin
+        if (StrLen(SuiteName) <> 10) or (CopyStr(SuiteName, 1, 2) <> 'LC') then
+            exit(false);
+        for I := 3 to 10 do
+            if StrPos('0123456789ABCDEF', CopyStr(SuiteName, I, 1)) = 0 then
+                exit(false);
+        exit(true);
     end;
 
     /// <summary>R206 §2.1: called immediately before a test method is run, at the three run sites (LC Run Method, LC Run Many, and the gated client-session subscriber). The

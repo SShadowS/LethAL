@@ -112,8 +112,8 @@ codeunit 91007 "LC Run Method"
         DiscoveryStack: Text;
         Frame: Text;
     begin
-        if ALTestSuite.Get(RunSuiteName) then
-            ALTestSuite.Delete(true);
+        // R1479: earlier calls' suites go first (the name is unique per call, so none is this one).
+        State.DeleteEarlierSuites();
         Mgt.CreateTestSuite(RunSuiteName);
         ALTestSuite.Get(RunSuiteName);
         // R689: BC's discovery catches a test codeunit's OnRun error and lists no methods. The error
