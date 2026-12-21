@@ -69,6 +69,7 @@ export function groupNotRunCauses(
       notRecognised.push(test);
       continue;
     }
+    // A qualified name is always `<codeunit>.<method>` (qualifiedTestName), as report.ts reads it too.
     const codeunit = test.slice(0, test.lastIndexOf("."));
     const key = JSON.stringify([codeunit, first.test, first.changed, first.name]);
     const hit = groups.get(key);

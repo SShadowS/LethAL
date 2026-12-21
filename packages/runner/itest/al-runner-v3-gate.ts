@@ -697,6 +697,7 @@ export const legCFactLine = (f: {
 /**
  * R612 (plan r3 §2): leg C's warn facts, a third kind. Anything but `matches` prints
  * `al-runner-v3-serve-keep-reason-moved` in the log and receipt lines and changes no outcome.
+ * R1461: `refusal-cause-parses` prints its own code, `al-runner-v3-refusal-cause-moved`, the same way.
  */
 export const V3_WARN_FACTS: readonly string[] = ["serve-keep-reasons", REFUSAL_CAUSE_FACT];
 

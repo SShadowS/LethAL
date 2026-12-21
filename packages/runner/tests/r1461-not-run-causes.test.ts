@@ -208,6 +208,29 @@ describe("the fold", () => {
     expect(JSON.stringify(r.notRunCauses)).not.toContain("Stale");
   });
 
+  test("two baseline batches: one cause in both joins the group; a refusal in one and a timeout in the other is not recognised", () => {
+    const timeout = (name: string) => ({
+      name,
+      outcome: "timeout" as const,
+      classification: [],
+      failureMessage: "Test exceeded 30s timeout.",
+    });
+    const r = build(
+      "al-runner-v3",
+      [refused("CU1.B", EA26), refused("CU1.C", EA26), timeout("CU1.D")],
+      [
+        {
+          type: "baseline-batch-finished",
+          batchIndex: 1,
+          verdicts: [refused("CU1.B", C457), refused("CU1.C", C457), refused("CU1.D", EA26)],
+        },
+      ],
+    );
+    expect(r.notRunAtBaseline).toEqual(["CU1.B", "CU1.C", "CU1.D"]);
+    expect(r.notRunCauses?.groups.map((g) => g.tests)).toEqual([["CU1.B", "CU1.C"]]);
+    expect(r.notRunCauses?.notRecognised).toEqual(["CU1.D"]);
+  });
+
   test("al-runner-v3 with nothing not run has no field, and a BC backend never has it", () => {
     expect(
       "notRunCauses" in
@@ -268,7 +291,7 @@ describe("the banner", () => {
     expect(lines[1]).toBe(
       "9 tests of codeunit C1 were not run: an earlier test, A, changed number sequence 'S' (R1461)",
     );
-    expect(lines).toContain("and 2 more group(s)");
+    expect(lines).toContain("and 2 more group(s) of 2 or more tests");
     expect(lines.join("\n")).not.toContain("C8");
     expect(lines.join("\n")).not.toContain("not recognised");
   });

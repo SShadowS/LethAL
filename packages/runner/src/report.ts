@@ -5142,7 +5142,7 @@ export function notRunCausesLines(r: Pick<SessionReport, "notRunCauses">): strin
       `${g.tests.length} tests of codeunit ${g.codeunit} were not run: an earlier test, ${g.earlierTest}, changed ${g.changed} '${g.name}' (R1461)`,
     );
   }
-  if (big.length > 5) lines.push(`and ${big.length - 5} more group(s)`);
+  if (big.length > 5) lines.push(`and ${big.length - 5} more group(s) of 2 or more tests`);
   if (c.notRecognised.length > 0) {
     lines.push(`${c.notRecognised.length} not-run test(s): cause not recognised`);
   }

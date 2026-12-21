@@ -14,7 +14,8 @@
  *   warns in the update gate's candidate legs, gate-fail in leg C).
  * - `warn` (R612, plan r3 §2): `serve-keep-reasons`. Never refuses a session; a non-`matches` reading
  *   prints `al-runner-v3-serve-keep-reason-moved` (`V3_WARN_FACTS`), except `unkept` (R1000: a refusal
- *   no keep-list entry accepts), which fails the gate.
+ *   no keep-list entry accepts), which fails the gate. R1461: also `refusal-cause-parses` (gate-only);
+ *   a non-`matches` reading prints `al-runner-v3-refusal-cause-moved` and fails nothing.
  * - `capability` (PR-114a): the eight `V3_CAPABILITY_FACTS` baseline batching rests on. `matches` /
  *   `diverged` / `unmeasurable`. Gate-fail in leg C when not `matches`; NEVER refuses a session (it only
  *   feeds `baselineBatchingFor`).
