@@ -59,6 +59,11 @@ al-runner (edge-ea26b3cf3) does not refresh a page part's rows after a HOST fiel
      `STALE_PART_NOT_RUN_PREFIX + reason`. It is consulted at every call site of `testPageRefusedVerdict` (today:
      `dispatchUnmutated` for a fresh baseline, the reused-baseline paths, and the baseline classification that pushes
      `tests-testpage-refused`). A `--resume` cannot bring the test back.
+   - **A carried verdict is re-scored too** (added in the build): `resolveResume` drops every prior verdict a refused
+     test took part in, by R-236c's `withoutRefusedTests`, with its own warning `resume-stale-part-rescored`. A store
+     written before this rule can hold the very false kills it exists for.
+   - **The baseline is not green** while a test is refused (`baselineGreenOverall`, the fold's `baselineGreen`), as
+     for R-236c.
    - Order: the R-236c check first, then this one. A test both would refuse is named by R-236c only. Both withhold the
      test, so the order decides only which name the report gives.
 6. **No lift by itself.** The refusal stays until a later task, triggered by #11038's fix in a gated `current`, measures
