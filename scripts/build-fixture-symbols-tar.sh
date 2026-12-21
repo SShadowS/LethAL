@@ -7,6 +7,9 @@
 # A dependency with a symbol-sets.json is built under its first set (R1128).
 # <workdir> is scratch (its tree/ and built/ are replaced). Packs reproducibly: ustar (the R614 reader),
 # sorted names, fixed mtime, owner and mode. alc is not byte-stable, so the sha256 pin is the identity.
+# R1364: a rebuild also adds the projects that NOT_YET_IN_TAR in packages/runner/itest/fixture-symbols.ts names. Put the
+# Microsoft symbols of each under its .alpackages in <old.tar> first; the script refuses while one is missing. Afterwards
+# remove their rows from that list.
 # Then name the result fixture-symbols-<first 12 hex of its sha256>.tar and follow docs/gates/alrunner-v3.md.
 set -euo pipefail
 # the unit test points this at a path that does not exist, so the refusal is seen on its own
@@ -29,6 +32,14 @@ alc="${LETHAL_ALC_DIR:?}/alc"
 tree=$work/tree
 rm -rf "$tree" "$work/built" && mkdir -p "$tree"
 tar -xf "$old" -C "$tree"
+list=$repo/packages/runner/itest/fixture-symbols.ts
+grep -q '^const NOT_YET_IN_TAR' "$list" || { echo "refused: no NOT_YET_IN_TAR in $list (R1364)" >&2; exit 2; }
+for proj in $(awk '/^const NOT_YET_IN_TAR/{on=1} on{print} on&&/\);$/{exit}' "$list" | { grep -oE '"(fixtures|examples)/[^"]+"' || true; } | tr -d '"'); do
+  compgen -G "$tree/$proj/.alpackages/*.app" >/dev/null || {
+    echo "refused: $proj is in NOT_YET_IN_TAR and has no symbols in $old; add its .alpackages there first (R1364)" >&2
+    exit 2
+  }
+done
 find "$tree" -path '*/.alpackages/*' \( -name 'LethAL_*.app' -o -name 'target.app' \) -print -delete
 # every project in the tree, and its LethAL dependencies by name
 for proj in $(cd "$tree" && ls -d fixtures/*/ examples/*/ | sed 's#/$##'); do

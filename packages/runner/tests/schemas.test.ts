@@ -1306,6 +1306,22 @@ describe("generated JSON Schemas — report and stream (R152)", () => {
   });
 
   /**
+   * R188: `excludedSites` replaces `notInstrumented` and `declarativeSites`. Removing the two and requiring the one is a
+   * new shape, so it waits for a schema bump that comes anyway, and must then ride on it. Red here: do R188 in this bump.
+   */
+  test("a report schema above v3 has dropped the two legacy site views (R188)", () => {
+    const { required, properties } = loadSchema(
+      `report-v${REPORT_SCHEMA_VERSION}.schema.json`,
+    ) as unknown as { required: readonly string[]; properties: Record<string, unknown> };
+    const legacy = ["notInstrumented", "declarativeSites"].filter((f) => f in properties);
+    expect({ legacy, excludedSitesRequired: required.includes("excludedSites") }).toEqual(
+      REPORT_SCHEMA_VERSION > 3
+        ? { legacy: [], excludedSitesRequired: true }
+        : { legacy: ["notInstrumented", "declarativeSites"], excludedSitesRequired: false },
+    );
+  });
+
+  /**
    * R157's decision, made EXECUTABLE rather than written down and forgotten.
    *
    * The old rule said "additive fields do not require a bump". True for a reader, false for a
