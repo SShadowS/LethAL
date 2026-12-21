@@ -212,6 +212,46 @@ describe("R1486: the scan, on the invented repro's shapes", () => {
     expect(refusedBy(src, ["HelperReads"])).toEqual(["HelperReads"]);
   });
 
+  test("a `this.` helper call is followed: refused", () => {
+    const src = codeunit(
+      [
+        `    local procedure Edit(var C: TestPage "Some Card")
+    begin
+        C.Amount.SetValue(5);
+    end;
+`,
+        test1(
+          "ThisEdits",
+          CARD,
+          "        this.Edit(Card);\n        Card.Lines.Qty.AssertEquals(5);",
+        ),
+      ].join("\n"),
+    );
+    expect(refusedBy(src, ["ThisEdits"])).toEqual(["ThisEdits"]);
+  });
+
+  test("a page handler named by [HandlerFunctions] that edits and then reads its TestPage: refused", () => {
+    const handler = `    [ModalPageHandler]
+    procedure DocHandler(var Doc: TestPage "Some Card")
+    begin
+        Doc.Amount.SetValue(5);
+        Doc.Lines.Qty.AssertEquals(5);
+    end;
+`;
+    const withHandler = `    [Test]
+    [HandlerFunctions('DocHandler')]
+    procedure OpensDoc()
+    var
+        ${CARD}
+    begin
+        Card.Post.Invoke();
+    end;
+`;
+    const withoutHandler = test1("NoHandler", CARD, "        Card.Post.Invoke();");
+    const src = codeunit([handler, withHandler, withoutHandler].join("\n"));
+    expect(refusedBy(src, ["OpensDoc", "NoHandler"])).toEqual(["OpensDoc"]);
+  });
+
   test("a helper given a different TestPage than the one edited: not refused", () => {
     const src = codeunit(
       [

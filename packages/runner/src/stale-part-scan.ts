@@ -12,17 +12,21 @@
  *   on a TestPage a three-segment chain is a control of the page itself; `.Value` with no argument and not assigned is a read);
  * - and a part field read comes later: `<tp>.<part>.<field>.Value | AssertEquals | AsInteger | AsDecimal | AsDate | AsBoolean |
  *   AsTime | AsDateTime` (four segments).
- * Same-codeunit procedures are followed to depth 5; a TestPage passed as an argument maps to the callee's parameter. AL has no
- * `TestPart` type and a procedure cannot return a TestPage (AL0134, AL0159), so no other route to a part exists.
+ * Same-codeunit procedures are followed to depth 5 (plain calls, calls inside `with`, and `this.X(..)`); a TestPage passed as an
+ * argument maps to the callee's parameter. Each `[HandlerFunctions]` handler of the test is walked as its own root (a page
+ * handler receives the TestPage as a parameter). AL has no `TestPart` type and a procedure cannot return a TestPage (AL0134,
+ * AL0159), so a part is reached only through a TestPage.
  *
- * Measured NOT affected (both runners, PR-937 repro): a part's own action, a part field edit whose validate writes sibling rows, a
+ * Measured NOT affected (both runners, R1486's invented repro): a part's own action, a part field edit whose validate writes sibling rows, a
  * host action, and host navigation (`Next`). Only a host FIELD edit's validate leaves the part stale. They are not refused.
  *
  * Documented limits:
  * - the walk is flat: every branch and every `#if` arm counts, so an edit in an untaken branch refuses the test;
  * - wider than the shape on purpose: it does not resolve whether the host validate writes the part's source table (that needs the
  *   page and table sources, often BaseApp's). A refusal only withholds a test (a possible lost kill), never a wrong verdict;
- * - another codeunit's procedures are not followed; `this.Helper()` and a call inside `with` are not followed.
+ * - another codeunit's procedures (a library helper) are not followed: a host edit made there is missed;
+ * - statement order is source order: in a loop that reads the part and then edits the host, the second pass's read is missed;
+ * - a part inside a part (`<tp>.<part>.<subpart>.<field>`, five segments) is not matched.
  */
 import { normalizeAlName } from "@lethal/engine";
 import type { TestMethodRef } from "./backend";
@@ -106,12 +110,34 @@ function walk(
       return isTestPage(proc.scope.get(n)) ? `${proc.display}|${n}` : undefined;
     return isTestPage(unit.globals.get(n)) ? `global|${n}` : undefined;
   };
+  /** Follows a call of a same-codeunit procedure, binding TestPage arguments to its parameters. */
+  const follow = (
+    name: string,
+    args: number,
+    argFacts: NonNullable<Proc["sites"]>[number]["argFacts"],
+  ) => {
+    const target = unit.procs.find((p) => p.name === normalizeAlName(name) && p.params === args);
+    if (target === undefined) return;
+    const next = new Map<string, string>();
+    for (const f of argFacts) {
+      if (f.k !== "expr" || f.recv.k !== "name") continue;
+      const id = identOf(f.recv.name);
+      const param = target.paramNames[f.at];
+      if (id !== undefined && param !== undefined) next.set(normalizeAlName(param), id);
+    }
+    walk(target, unit, depth + 1, next, stack, st);
+  };
   for (const s of proc.sites ?? []) {
     if (st.reason !== undefined) break;
     if (s.kind === "member") {
       const segs = segments(`${s.receiver}.${s.member}`);
       const [first, control, field, last] = segs;
       if (first === undefined) continue;
+      // `this.Helper(..)` is a same-codeunit call.
+      if (segs.length === 2 && control !== undefined && normalizeAlName(first) === "this") {
+        follow(control, s.args, s.argFacts);
+        continue;
+      }
       const id = identOf(first);
       if (id === undefined) continue;
       if (segs.length === 3 && control !== undefined && field !== undefined) {
@@ -130,21 +156,7 @@ function walk(
         )
           st.reason = `TestPage variable ${first} edits host field ${edit} and then reads part ${control}.${field}`;
       }
-    } else {
-      const args = s.args;
-      const target = unit.procs.find(
-        (p) => p.name === normalizeAlName(s.name) && p.params === args,
-      );
-      if (target === undefined) continue;
-      const next = new Map<string, string>();
-      for (const f of s.argFacts) {
-        if (f.k !== "expr" || f.recv.k !== "name") continue;
-        const id = identOf(f.recv.name);
-        const param = target.paramNames[f.at];
-        if (id !== undefined && param !== undefined) next.set(normalizeAlName(param), id);
-      }
-      walk(target, unit, depth + 1, next, stack, st);
-    }
+    } else follow(s.name, s.args, s.argFacts);
   }
   stack.delete(proc);
 }
@@ -159,10 +171,18 @@ export function staleSessionPartRefused(
     for (const unit of model.units.filter((u) => u.id === t.codeunitId)) {
       const decl = unit.procs.find((p) => p.name === normalizeAlName(t.method) && p.params === 0);
       if (decl === undefined) continue;
-      const st: State = { edited: new Map(), reason: undefined };
-      walk(decl, unit, 0, new Map(), new Set(), st);
-      if (st.reason !== undefined) {
-        out.set(testKeyOf(t), st.reason);
+      // The test, then each `[HandlerFunctions]` handler as its own root: a page handler gets the
+      // TestPage as its parameter and can edit and read it there.
+      const roots = [decl, ...decl.handlers.flatMap((h) => unit.procs.filter((p) => p.name === h))];
+      const reason = roots
+        .map((root) => {
+          const st: State = { edited: new Map(), reason: undefined };
+          walk(root, unit, 0, new Map(), new Set(), st);
+          return st.reason;
+        })
+        .find((r) => r !== undefined);
+      if (reason !== undefined) {
+        out.set(testKeyOf(t), reason);
         break;
       }
     }
