@@ -1928,6 +1928,19 @@ export interface CostlyTests {
   readonly top: readonly CostlyTestRow[];
 }
 
+/** R1461: see `SessionReport.notRunCauses`. */
+export interface NotRunCauseGroup {
+  readonly codeunit: string;
+  readonly earlierTest: string;
+  readonly changed: string;
+  readonly name: string;
+  readonly tests: readonly string[];
+}
+export interface NotRunCauses {
+  readonly groups: readonly NotRunCauseGroup[];
+  readonly notRecognised: readonly string[];
+}
+
 /** R272: one discovered test method — see `SessionReport.testMethods`. */
 export interface TestMethodRecord {
   /** Qualified `Codeunit.method`, the name `coveringTests` and `reachedBy` use. */
@@ -2362,6 +2375,15 @@ export interface SessionReport {
    * reader says "not recorded in this report". Sorted qualified test names.
    */
   readonly notRunAtBaseline?: readonly string[];
+  /**
+   * R1461: why the `notRunAtBaseline` tests were not run, read from the head of v3's refusal text (the tail is never
+   * read). Present on an al-runner-v3 report when `notRunAtBaseline` is non-empty. A group is the tests refused
+   * because one earlier test of their codeunit changed one number sequence or isolated storage key; `notRecognised`
+   * holds every other test of the list (timeouts, other refusals, a reworded text). Groups add up with `notRecognised`
+   * to `notRunAtBaseline` exactly (the fold throws otherwise). Groups sorted by size descending, then by codeunit,
+   * earlier test and name; every test list sorted. A regrouping of names already listed: no verdict moves.
+   */
+  readonly notRunCauses?: NotRunCauses;
   /**
    * PR-556 (R1279): the baseline tests that PASSED in every baseline batch they ran in, with a known R907 flag state
    * (a pass R949 marks `baselineFlaggedUnknown` is left out). The hybrid gate's v3 red set is every test in scope
@@ -4811,6 +4833,9 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
       : {}),
     ...(input.baselineStopped !== undefined ? { baselineStopped: input.baselineStopped } : {}),
     ...notRunField,
+    ...(input.caps.kind === "al-runner-v3" && input.notRunCauses !== undefined
+      ? { notRunCauses: input.notRunCauses }
+      : {}),
     ...(notRun !== undefined ? { survivorsBesideUnrunTests: notRun } : {}),
     ...(platformArtifactKills !== undefined ? { platformArtifactKills } : {}),
     ...(restrictiveDefault !== undefined ? { restrictiveDefault } : {}),
@@ -5101,6 +5126,29 @@ export function isolationMethodSurvivorLine(
   return `isolation: ${apart.length} of ${survivors.length} survivor(s) are covered by a codeunit that auto moved to method (${sure} of them by exact or line coverage). There each test ran apart from the others, so a mutant that only an earlier test's left-over state would reveal can survive there. LethAL's own BC path also runs each test alone; BC's standard test runner keeps the session across a codeunit's tests (R890), so there such a mutant may be killed. Not measured per survivor (R1462).`;
 }
 
+/**
+ * R1461: the banner lines for `notRunCauses`. The total is always shown; a group of 2 or more tests gets a line
+ * (at most 5, then "and N more"); a test of no recognised cause is always counted, even one, so a reworded refusal
+ * is seen. A one-test group stays in the report field only.
+ */
+export function notRunCausesLines(r: Pick<SessionReport, "notRunCauses">): string[] {
+  const c = r.notRunCauses;
+  if (c === undefined) return [];
+  const total = c.groups.reduce((n, g) => n + g.tests.length, 0) + c.notRecognised.length;
+  const lines = [`${total} test(s) were not run at baseline (notRunCauses, R1461)`];
+  const big = c.groups.filter((g) => g.tests.length >= 2);
+  for (const g of big.slice(0, 5)) {
+    lines.push(
+      `${g.tests.length} tests of codeunit ${g.codeunit} were not run: an earlier test, ${g.earlierTest}, changed ${g.changed} '${g.name}' (R1461)`,
+    );
+  }
+  if (big.length > 5) lines.push(`and ${big.length - 5} more group(s)`);
+  if (c.notRecognised.length > 0) {
+    lines.push(`${c.notRecognised.length} not-run test(s): cause not recognised`);
+  }
+  return lines;
+}
+
 export function renderConsole(r: SessionReport): string {
   const lines: string[] = [];
   if (!r.authoritative) {
@@ -5165,6 +5213,7 @@ export function renderConsole(r: SessionReport): string {
   }
   const notRunNoCoverage = notRunNoCoverageLine(r);
   if (notRunNoCoverage !== undefined) lines.push(notRunNoCoverage);
+  lines.push(...notRunCausesLines(r));
   // R844: the `error` rows are outside the score; say how far it could move had they run.
   // N is `counts.errors`, which already holds the deadline-exceeded and unstable rows, exactly the
   // rows `mutationScore` leaves out. With nothing scored (denominator 0) the range is 0% to 100%.
