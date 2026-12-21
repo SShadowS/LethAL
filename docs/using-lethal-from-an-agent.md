@@ -753,7 +753,9 @@ excluded tests are not subtracted), never a count of tests run; the optional `ro
 number of rows the daemon returned (R1488). The `serve-rows-accounting` event, once per backend
 session, says where those rows went (`readMutant`, `readConfirm`, `readRepro`, and why the others
 were not read); the read counts are reads, not what the store wrote. It comes AFTER `session-finished`
-(a reader that stops there misses it), and a session that answered no rows has none.
+(a reader that stops there misses it), and a session that answered no rows has none. It is not a
+complete count of every row al-runner answers: the rows of R937's one-shot echo proxy (about one per
+one-shot mutant call) are not counted.
 
 #### Stream notes (guidance)
 
