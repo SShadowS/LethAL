@@ -1597,9 +1597,12 @@ export const V3_SERVE_SAFE_REFUSALS: Readonly<Record<string, RegExp>> = {
    * record (so on the last row of its view) over more rows than a window, then one GoToKey. The text is
    * kept whole, no variable part. NOT kept: the sibling texts (for example "GoToKey on a list in a key
    * other than the primary key, after a move or a GoToKey"), the ascending wording, any other tail.
+   * R1493: edge-b9ee01f4a (al-runner 929bcbe5c) serves four measured cells by target and refuses every other target of
+   * them with a second text, checked BEFORE the read-up writes a field (as the first text's). Both texts are kept whole;
+   * the head is shared, and each tail is literal. The new tail measured on a kept daemon by leg C on edge-b9ee01f4a.
    */
   "gotokey-desc-last-row-above-window":
-    /^NotRun: out-of-scope: GoToKey on a list that opened on the last row of its descending view, with more rows above the rows it holds than a window \(not pinned\)$/,
+    /^NotRun: out-of-scope: GoToKey on a list that opened on the last row of its descending view, (?:with more rows above the rows it holds than a window|for a row of the view that no case measures with this many rows above the rows held) \(not pinned\)$/,
   /**
    * PR-53: DO t7's 35 closes. Measured CLEAN (`/coord/handoff/PR-53/README.md`, R-967's kit on
    * edge-5a58a0f16): 47 of 47 answers carry the text, 27 of 27 readers on a kept daemon equal the

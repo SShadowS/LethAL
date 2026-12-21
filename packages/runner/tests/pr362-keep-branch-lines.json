@@ -650,6 +650,16 @@
       "branch": "event-bound-by-id-getprintername #2 true, true",
       "line": "NotRun: out-of-scope: event getprintername: codeunit \"BT Printer Subscriber\".OnAfterFindPrinter subscribes to its publisher by the id 2000000005 with the Skip flags true, true; that BC binds it as it binds the name is measured for other publisher kinds and events only (al-runner issue 8470)",
       "from": "PR-737/byid-tt/tt.raw.json"
+    },
+    {
+      "branch": "gotokey-desc-last-row-above-window #1 with more rows above the rows it holds than a window",
+      "line": "NotRun: out-of-scope: GoToKey on a list that opened on the last row of its descending view, with more rows above the rows it holds than a window (not pinned)",
+      "from": "PR-47/probe/out-pr47/oneshot.json"
+    },
+    {
+      "branch": "gotokey-desc-last-row-above-window #1 for a row of the view that no case measures with this many rows above the rows held",
+      "line": "NotRun: out-of-scope: GoToKey on a list that opened on the last row of its descending view, for a row of the view that no case measures with this many rows above the rows held (not pinned)",
+      "from": "PR-943/serve-keep-clean.edge-b9ee01f4a.json"
     }
   ]
 }

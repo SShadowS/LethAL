@@ -635,8 +635,15 @@ describe("serveDaemonReusable, the rule alone", () => {
   R945["gotokey-desc-last-row-above-window"] = {
     keeps: [
       `${P}GoToKey on a list that opened on the last row of its descending view, with more rows above the rows it holds than a window (not pinned)`,
+      // R1493: edge-b9ee01f4a's second text, an unmeasured target of a measured cell
+      `${P}GoToKey on a list that opened on the last row of its descending view, for a row of the view that no case measures with this many rows above the rows held (not pinned)`,
     ],
     closes: [
+      // R1493's text: no "(not pinned)", a tail, the ascending wording, the two tails crossed
+      `${P}GoToKey on a list that opened on the last row of its descending view, for a row of the view that no case measures with this many rows above the rows held`,
+      `${P}GoToKey on a list that opened on the last row of its descending view, for a row of the view that no case measures with this many rows above the rows held (not pinned) again`,
+      `${P}GoToKey on a list that opened on the last row of its ascending view, for a row of the view that no case measures with this many rows above the rows held (not pinned)`,
+      `${P}GoToKey on a list that opened on the last row of its descending view, for a row of the view that no case measures with more rows above the rows it holds than a window (not pinned)`,
       `${P}GoToKey on a list that opened on the last row of its descending view, with more rows above the rows it holds than a window (not pinned) again`,
       `${P}GoToKey on a list that opened on the last row of its descending view, with more rows above the rows it holds than a window`,
       `${P}GoToKey on a list that opened on the last row of its ascending view, with more rows above the rows it holds than a window (not pinned)`,
