@@ -1180,7 +1180,9 @@ describe("R1479: one suite per call, earlier suites deleted first", () => {
 
   test("NextSuiteName is LC + 8 hex from a fresh Guid; no per-session counter remains", () => {
     const body = codeOnly(procedureBody(state, "NextSuiteName"));
-    expect(body).toContain("exit(CopyStr('LC' + CopyStr(DelChr(Format(CreateGuid()), '=', '{}-'), 1, 8), 1, 10));");
+    expect(body).toContain(
+      "exit(CopyStr('LC' + CopyStr(DelChr(Format(CreateGuid()), '=', '{}-'), 1, 8), 1, 10));",
+    );
     expect(codeOnly(state)).not.toContain("SuiteCounter");
   });
 
@@ -1195,9 +1197,17 @@ describe("R1479: one suite per call, earlier suites deleted first", () => {
   });
 
   test("both run sites delete earlier suites immediately before creating their own, inside the runner", () => {
-    const method = statementsBefore(read("RunMethod.Codeunit.al"), "Mgt.CreateTestSuite(RunSuiteName);", 1);
+    const method = statementsBefore(
+      read("RunMethod.Codeunit.al"),
+      "Mgt.CreateTestSuite(RunSuiteName);",
+      1,
+    );
     expect(method).toEqual(["State.DeleteEarlierSuites();"]);
-    const many = statementsBefore(read("RunMany.Codeunit.al"), "Mgt.CreateTestSuite(SuiteName);", 2);
+    const many = statementsBefore(
+      read("RunMany.Codeunit.al"),
+      "Mgt.CreateTestSuite(SuiteName);",
+      2,
+    );
     // statementsBefore lists the nearest statement first.
     expect(many).toEqual(["State.DeleteEarlierSuites();", "SuiteName := State.NextSuiteName();"]);
     // Never in ControlApi: there an error (a lock wait on a dying session's rows) would escape the catchable boundary
