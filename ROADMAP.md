@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**44 of 1452 records have work left (`tracked: PR-NNN` names the coord task).**
+**45 of 1453 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -1500,6 +1500,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1487** · A DO baseline one-shot peaks at about 3.9 GiB VmHWM, above the memory guard's 3.0 GiB per-call estimate (measurement; reopen on a memory-guard trip or an OOM) · [R1487.md](docs/roadmap/R1487.md) · closed 2026-12-20 — measured: the estimate covers only a process the container reading does not yet show, so…
 - **R1488** · al-runner v3: the `tests` field of `serve-request-timed` reads as a count of tests run, but it is a static estimate (every method of each sent codeunit) that ignores excluded tests; a speed proposal built on it overstated the unstored share (27 % stored where at least 35 % is right) · [R1488.md](docs/roadmap/R1488.md) · done (668d09c30): described exactly, with the true count beside it, not renamed…
 - **R1489** · R1486's stale-part refusal follows helpers in the test's own codeunit only; a census that also follows helpers in other codeunits finds 0 tests it would add, in two partner projects, the fixtures and Tests-Fixed Asset · [R1489.md](docs/roadmap/R1489.md) · closed 2026-12-21 — counted limit: 0 cross-codeunit cases in four corpora; the scan stays as built
+- **R1490** · al-runner v3: a 7th lane on a full run of a large project may now fit in memory (R1181 was priced at R948's 28 GiB bound with old daemons; the cgroup is 32 GiB and 6 lanes run); re-price it by an offline replay of a full run's own per-lane readings before any build · [R1490.md](docs/roadmap/R1490.md) · tracked: PR-940
 
 ---
 
