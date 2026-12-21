@@ -11221,10 +11221,9 @@ async function runSessionBody(
   // `decideTransport` (above): the transport and the §6 Sleep rule decide whether it may run.
   let v3Lanes: readonly ExecutionBackend[] | undefined;
   // R1490: the lane charge switch with one lane or one-shot would do nothing; refused before anything is deployed.
-  if (caps.kind === "al-runner-v3") {
-    const why = (cfg.backend as Partial<V3ParallelOwner>).laneChargeRefusal?.(workers);
-    if (why !== undefined) throw new Error(why);
-  }
+  // Only the v3 backend has `laneChargeRefusal`, so no backend-identity read is needed here.
+  const laneChargeWhy = (cfg.backend as Partial<V3ParallelOwner>).laneChargeRefusal?.(workers);
+  if (laneChargeWhy !== undefined) throw new Error(laneChargeWhy);
   if (caps.kind === "al-runner-v3" && workers > 1) {
     if (workers > MAX_V3_WORKERS) {
       throw new Error(

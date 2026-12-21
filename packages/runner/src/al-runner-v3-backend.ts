@@ -3935,11 +3935,24 @@ class Lane {
     this.dropPair("lost"); // R1488: a closed daemon's pair rows are lost, not unused
     const ds = [...this.daemons.values()];
     this.daemons.clear();
+    for (const d of ds) this.closing.add(d); // R1490: still in the cgroup until reaped
     for (const d of ds) {
-      await d.server.close();
+      try {
+        await d.server.close();
+      } finally {
+        this.closing.delete(d);
+      }
       onClosed?.(d); // PR-918: after the close, so the daemon's last stderr is in
     }
     return ds.length;
+  }
+
+  /** R1490: daemons whose close has begun and whose process is not yet reaped (they still count in the cgroup). */
+  private readonly closing = new Set<Daemon>();
+
+  /** R1490: the pids of `closing`; read only by the own-reading gate, so today's gate is unchanged. */
+  closingPids(): number[] {
+    return [...this.closing].flatMap((d) => (d.server.pid !== undefined ? [d.server.pid] : []));
   }
 
   /** C2 and R349: every field derived from the deployed layout or the active mutant. */
@@ -9553,7 +9566,12 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         old,
       );
     }
-    const own = this.laneList.flatMap((l) => l.daemonPids()).reduce((s, pid) => s + anon(pid), 0);
+    // R1490 (review M1): a closing daemon left `daemonPids()` at once but stays in `usedBytes` until reaped; it is
+    // subtracted too, and counted (if at all) through its lane's charge: E for a recycling lane, `closingCost` for an
+    // idle close, nothing for a pending shed. Else every close reads as new use and sheds a lane.
+    const own = this.laneList
+      .flatMap((l) => [...l.daemonPids(), ...l.closingPids()])
+      .reduce((s, pid) => s + anon(pid), 0);
     const lethalRss = (this.seams.lethalRss ?? (() => process.memoryUsage().rss))();
     const lethalTerm = Math.max(0, LANE_LETHAL_BYTES - lethalRss);
     const reserve = Math.max(LANE_RESERVE_BYTES, (this.cfg.memoryHeadroomGb ?? 0) * 2 ** 30);

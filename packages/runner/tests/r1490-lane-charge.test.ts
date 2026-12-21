@@ -504,6 +504,50 @@ describe("R1490 T3: one shed per excursion", () => {
     expect(g.marks).toEqual([2, 3]);
   });
 
+  test("[review M1] while the shed lane's close is still running, its daemon stays subtracted: no second shed", async () => {
+    const g = four(21);
+    g.p.shedGuard(); // sheds lane 2 (cost 3.3)
+    expect(g.marks).toEqual([2]);
+    let release: () => void = () => {};
+    g.ctl.close = (lane) =>
+      lane === 2
+        ? new Promise<void>((res) => {
+            release = res;
+          })
+        : Promise.resolve();
+    const closing = g.b.closeShedLane(2); // the map is cleared, the process lives on until reaped
+    await tick();
+    for (let i = 0; i < 3; i++) g.p.shedGuard(); // 21 - 2.0 (lane 2's rssAnon still subtracted) + 7.5 + 1.2 = 27.7
+    expect(g.marks).toEqual([2]);
+    release();
+    await closing;
+  });
+
+  test("[review M1] a recycle's close in flight on an active lane is not read as new use", async () => {
+    const g = four(17.5);
+    g.p.shedGuard(); // 17.5 - 2.0 + 10.8 + 1.2 = 27.5: under
+    expect(g.marks).toEqual([]);
+    let release: () => void = () => {};
+    g.ctl.close = (lane) =>
+      lane === 3
+        ? new Promise<void>((res) => {
+            release = res;
+          })
+        : Promise.resolve();
+    const b = g.b as unknown as {
+      laneList: readonly unknown[];
+      closeLane: (lane: unknown, reason: string) => Promise<void>;
+    };
+    const closing = b.closeLane(b.laneList[3], "recycle"); // lane 3 (2.5) recycles: active, no daemon, old one alive
+    await tick();
+    // lane 3 now costs E 2.7 and its closing daemon's 0.5 stays subtracted: 17.5 - 2.0 + 11.0 + 1.2 = 27.7, under.
+    // Without the subtraction: 17.5 - 1.5 + 11.0 + 1.2 = 28.2, over, and a lane would be shed for the whole phase.
+    g.p.shedGuard();
+    expect(g.marks).toEqual([]);
+    release();
+    await closing;
+  });
+
   test("with use back under after the close, none", async () => {
     const g = four(21);
     g.p.shedGuard();
