@@ -1,5 +1,8 @@
 /**
- * R1486 (upstream #11038): which tests are not sent to al-runner because they read a page part after a host field edit.
+ * R1486 (upstream #11038): which tests are not scored on al-runner because they read a page part after a host field edit.
+ * Not scored, not "never sent": on the serve-entries transport an entry runs a whole codeunit, so such a test may still execute
+ * there (it keeps the state it carries to later tests, as on BC); its row is never read. Because its false failure would stop
+ * the tests after it, `alRunnerV3.stopGroups` is refused while any test is refused here (`StalePartStopGroupsError`).
  *
  * al-runner (edge-ea26b3cf3) does not refresh a page part's rows after a HOST field's validate writes them; BC does. A test that
  * edits a host field and then reads the part can pass on BC and fail on al-runner, which would kill a mutant BC would not. A false
@@ -35,7 +38,17 @@ import type { Proc, TestAppModel, Unit } from "./testpage-scan";
 
 /** An exact prefix, like `TESTPAGE_NOT_RUN_PREFIX`, so classification reads the VERDICT. It must not match the TestPage or permission regexes. */
 export const STALE_PART_NOT_RUN_PREFIX =
-  "not run: LethAL refused this test before sending it, because it reads a page part after editing a host field and al-runner may show the part's old rows";
+  "not scored: LethAL refused this test, because it reads a page part after editing a host field and al-runner may show the part's old rows; it may still execute inside its codeunit's run, but its result is never read";
+
+/** R1486: `alRunnerV3.stopGroups` is on while a test is stale-part refused (see the header). */
+export class StalePartStopGroupsError extends Error {
+  constructor(readonly tests: readonly string[]) {
+    super(
+      `"alRunnerV3.stopGroups" is on, and ${tests.length} test(s) are not scored because they read a page part after a host field edit (R1486, upstream #11038): ${tests.join(", ")}. Such a test may still execute inside its codeunit's run, and a false failure there would stop the tests after it under stop groups, deciding their verdicts. Turn "alRunnerV3.stopGroups" off for this test app. A run in which no test is refused this way is not affected.`,
+    );
+    this.name = "StalePartStopGroupsError";
+  }
+}
 
 export function stalePartNotRunMessage(reason: string): string {
   return `${STALE_PART_NOT_RUN_PREFIX} (${reason}).`;
@@ -46,7 +59,8 @@ export function isStalePartNotRunMessage(text: string | undefined): boolean {
 }
 
 export const STALE_PART_DIAGNOSIS =
-  "LethAL did not send these tests to al-runner. Each one edits a field of a TestPage's host page (SetValue, Validate, or " +
+  "LethAL did not score these tests on al-runner (one may still execute inside its codeunit's run, but its result is never " +
+  "read). Each one edits a field of a TestPage's host page (SetValue, or " +
   "Value assigned or called with an argument) and later reads a field of one of that page's parts, found by reading the test " +
   "source before the run. al-runner does not refresh a part's rows after a host field's validate writes them, and Business " +
   "Central does (upstream #11038), so the test could fail on al-runner and kill a mutant BC would not. The rule is wider than " +

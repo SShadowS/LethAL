@@ -549,6 +549,7 @@ import {
   suspendLogWarning,
 } from "./sleep-log";
 import {
+  StalePartStopGroupsError,
   isStalePartNotRunMessage,
   stalePartNotRunMessage,
   staleSessionPartRefused,
@@ -10148,7 +10149,7 @@ async function runSessionBody(
   // `tests-permission-refused` names), the tests al-runner passes that BC would refuse under the Restrictive
   // default. A label for the report; nothing here changes what runs or how it is scored.
   // R1486 (upstream #11038): on al-runner only (BC refreshes a part after a host field edit), a test that reads a page part
-  // after a host field edit is never sent, on R-236c's path under its own name. R-236c names a test both refuse.
+  // after a host field edit is not scored, on R-236c's path under its own name. R-236c names a test both refuse.
   const stalePartRefused: ReadonlyMap<string, string> = isBcServer(caps.kind)
     ? new Map()
     : new Map(
@@ -10158,8 +10159,11 @@ async function runSessionBody(
     .filter((t) => stalePartRefused.has(testKeyOf(t)))
     .map((t) => ({ qualifiedName: qualifiedTestName(t), method: t.method }));
   const stalePartRefusedNames = stalePartRefusedTests.map((t) => t.qualifiedName);
-  if (stalePartRefusedNames.length > 0)
+  if (stalePartRefusedNames.length > 0) {
+    // Such a test may still execute inside its codeunit's run; under stop groups its false failure would stop the rest.
+    if (cfg.backend.stopGroups === true) throw new StalePartStopGroupsError(stalePartRefusedNames);
     emit({ type: "tests-stale-part-refused", tests: stalePartRefusedNames });
+  }
   if (!isBcServer(caps.kind) && (await testAppInstallsPermissionsMock(cfg.testDir))) {
     const restrictive = restrictiveDefaultAtRisk(testModel, tests);
     if (restrictive.length > 0)

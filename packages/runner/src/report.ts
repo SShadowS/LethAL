@@ -590,9 +590,10 @@ export const CAVEAT_INTERPRETATIONS: Record<Caveat, Interpretation> = {
   },
   "tests-stale-part-refused": {
     meaning:
-      "N test(s) were not run on al-runner: each reads a page part after editing a field of the host page, and al-runner may show the part's old rows (#11038), which can kill a mutant BC would not. Mutants they alone cover are reported without them.",
+      "N test(s) were not scored on al-runner: each reads a page part after editing a field of the host page, and al-runner may show the part's old rows (#11038), which can kill a mutant BC would not. Mutants they alone cover are reported without them.",
     entailedNegative:
-      "LethAL's static decision from the test source, on al-runner only: the test never reached al-runner. It does not say " +
+      "LethAL's static decision from the test source, on al-runner only: the test's result was never read (it may still " +
+      "have executed inside its codeunit's run). It does not say " +
       "the test is wrong, nor that the host field's validate writes the part's table (the rule is wider than the shape " +
       "and does not resolve that). Distinct from `tests-testpage-refused`.",
     basis: "R1486",
@@ -5379,7 +5380,7 @@ export function renderConsole(r: SessionReport): string {
   // R1486: ONE line; the tests are in `stalePartRefused`.
   if (r.stalePartRefused !== undefined) {
     lines.push(
-      `STALE PART REFUSED, NOT RUN: ${r.stalePartRefused.tests.length} test(s) were not sent to al-runner (they read a page part after a host field edit, ${r.stalePartRefused.issue}).`,
+      `STALE PART REFUSED, NOT SCORED: ${r.stalePartRefused.tests.length} test(s) were not scored on al-runner (they read a page part after a host field edit, ${r.stalePartRefused.issue}).`,
     );
   }
   // PR-36 (R1048): ONE line, by design. The tests and the labelled mutants are in `restrictiveDefault`.

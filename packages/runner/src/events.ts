@@ -419,7 +419,7 @@ export type RunEventInput =
   | {
       /**
        * R1486 (upstream #11038): the session's own scan on an al-runner run, emitted once before anything is sent and only
-       * when it refused a test: every test not sent because it reads a page part after a host field edit, by qualified
+       * when it refused a test: every test not scored because it reads a page part after a host field edit, by qualified
        * name. See `stale-part-scan.ts`.
        */
       readonly type: "tests-stale-part-refused";

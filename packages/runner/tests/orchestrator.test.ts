@@ -170,7 +170,7 @@ import { ResumeNoGreenBaselineError } from "../src/resume-baseline-drift";
 import { RestartBatchGateError } from "../src/resume-restart";
 import { identityKeyOf, serializeKey } from "../src/selection";
 import { SessionSafety, SessionUnsafeError } from "../src/session-safety";
-import { isStalePartNotRunMessage } from "../src/stale-part-scan";
+import { StalePartStopGroupsError, isStalePartNotRunMessage } from "../src/stale-part-scan";
 import {
   GROUP_SUITE_UNRESOLVED_HEAD,
   ONRUN_HINT,
@@ -4837,6 +4837,35 @@ describe("R1486 (#11038): on al-runner a test that reads a page part after a hos
     expect(report.validity.caveats).not.toContain("tests-stale-part-refused");
   });
 
+  // A refused test may still execute inside its codeunit's run on serve-entries; under stop groups its false failure would
+  // stop the tests after it. So stop groups are refused by name while any test is refused, and only then.
+  test("al-runner with stopGroups on: refused by name while a test is stale-part refused, and not otherwise", async () => {
+    const refused = await project();
+    const backend = Object.assign(new CountingBackend(V3), { stopGroups: true });
+    const err = await runSession({
+      backend,
+      store: new ResultsStore(":memory:"),
+      ...refused,
+      selectorIds,
+    }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(StalePartStopGroupsError);
+    expect(err instanceof StalePartStopGroupsError ? err.tests : []).toEqual([
+      "Sandbox Tests.StaleTest",
+    ]);
+    expect(backend.sentCount.size).toBe(0);
+
+    const fresh = await project(FRESH_TEST_AL);
+    const ok = Object.assign(new CountingBackend(V3), { stopGroups: true });
+    const report = await runSession({
+      backend: ok,
+      store: new ResultsStore(":memory:"),
+      ...fresh,
+      selectorIds,
+    });
+    expect(report.stalePartRefused).toBeUndefined();
+    expect(ok.sentCount.get("StaleTest") ?? 0).toBeGreaterThan(0);
+  });
+
   test("BC: the same test IS sent, with no field and no caveat", async () => {
     const dirs = await project();
     const backend = new CountingBackend(CAPS_NST);
@@ -4890,7 +4919,7 @@ describe("R1486 (#11038): on al-runner a test that reads a page part after a hos
           }
         : b,
     );
-    expect(JSON.stringify(planted)).not.toContain("refused this test before sending");
+    expect(JSON.stringify(planted)).not.toContain("not scored: LethAL refused this test");
     store.db.run("UPDATE baseline_snapshots SET payload = ? WHERE id = ?", [
       JSON.stringify(planted),
       snap.id,
