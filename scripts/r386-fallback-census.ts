@@ -191,6 +191,7 @@ const findAl = (app: string): string[] => {
   const walk = (d: string, top: boolean): void => {
     if (!top && existsSync(join(d, "app.json"))) return;
     for (const e of readdirSync(d)) {
+      // dot-skip-ok: no corpus has `.al` under these three (R1491); `.dependencies` and the rest are read.
       if (e === ".alpackages" || e === ".git" || e === "node_modules") continue;
       const p = join(d, e);
       if (statSync(p).isDirectory()) walk(p, false);

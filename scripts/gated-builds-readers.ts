@@ -32,7 +32,9 @@ const DECL =
 
 /** Repo-relative paths matching `globs`, with `/` separators on every OS (Bun's Glob gives `\` on Windows). */
 export function scanRel(root: string, globs: readonly string[]): string[] {
-  return globs.flatMap((g) => [...new Glob(g).scanSync(root)]).map((f) => f.replaceAll("\\", "/"));
+  return globs
+    .flatMap((g) => [...new Glob(g).scanSync({ cwd: root, dot: true })])
+    .map((f) => f.replaceAll("\\", "/"));
 }
 
 const word = (name: string) => new RegExp(`(?<![\\w$])${name.replace(/\$/g, "\\$")}(?![\\w$])`);

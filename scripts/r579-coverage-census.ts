@@ -129,7 +129,7 @@ export async function census(checkout: string, corpus: string) {
     const wrapped: string[] = support.wrappedObjectFiles;
     // shortcut: the multi-object list is recomputed by walking the dir with Bun.Glob; a link is followed.
     const multi: string[] = [];
-    for await (const rel of new Bun.Glob("**/*.al").scan({ cwd: dir })) {
+    for await (const rel of new Bun.Glob("**/*.al").scan({ cwd: dir, dot: true })) {
       const root = eng.wrapRoot(eng.parseAL(readFileSync(join(dir, rel), "utf8")));
       if (lm.refusedAsMultiObject(root)) multi.push(rel.replaceAll("\\", "/"));
     }

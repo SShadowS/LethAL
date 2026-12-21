@@ -85,6 +85,7 @@ export function probingKey(paths: readonly string[]): string {
 }
 
 export function entryName(name: string, corpusSha: string, probing: readonly string[]): string {
+  // dot-skip-ok: validates a cache entry NAME, not a source walk.
   if (!/^[A-Za-z0-9._-]+$/.test(name) || name.startsWith(".")) {
     throw new CacheRefusedError(
       `name '${name}': use letters, digits, '.', '_' or '-' (not first '.')`,
@@ -260,6 +261,7 @@ export function list(root: string): string[] {
   if (!existsSync(root)) return [];
   const out: string[] = [];
   for (const e of readdirSync(root).sort()) {
+    // dot-skip-ok: names the cache's own unfinished `.tmp-` entries; not a source walk.
     if (e.startsWith(".tmp-")) out.push(`unfinished (not an entry): ${e}`);
     else if (!existsSync(join(root, e, MANIFEST))) out.push(`no manifest (not an entry): ${e}`);
     else {

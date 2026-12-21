@@ -239,6 +239,8 @@
     "corpus-snapshot.test.ts",
     "corpus-snapshot.ts",
     "demo-reset.ts",
+    "dot-skip-guard.test.ts",
+    "dot-skip-guard.ts",
     "export-mutation-elements.ts",
     "fixtures/r393/late-write.fixture.ts",
     "gate-worktree-setup.ts",

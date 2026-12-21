@@ -199,6 +199,7 @@ export function findProjects(top: string): string[] {
   const walk = (d: string): void => {
     if (existsSync(join(d, "app.json"))) out.push(d);
     for (const e of readdirSync(d)) {
+      // dot-skip-ok: finds projects (app.json); `.dependencies` is walked, and these three hold no project.
       if (e === ".alpackages" || e === ".git" || e === "node_modules") continue;
       const p = join(d, e);
       const st = lstatSync(p);

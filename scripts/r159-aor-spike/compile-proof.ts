@@ -152,6 +152,7 @@ function compileWith(mutant: Candidate): readonly string[] {
   // packages per mutant would dominate the run time and change nothing about the result.
   cpSync(projectDir, work, {
     recursive: true,
+    // dot-skip-ok: a copy that leaves out the symbol packages, not a source census.
     filter: (src) => !relative(projectDir, src).startsWith(".alpackages"),
   });
   const original = sources.get(mutant.file);

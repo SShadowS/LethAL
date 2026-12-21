@@ -21150,6 +21150,7 @@ function isToolResourcePath(rel: string, resourceFolders: readonly string[] = []
   const lower = norm.toLowerCase();
   const named = resourceFolders.find((f) => f !== "" && lower.startsWith(`${f}/`));
   const below = named === undefined ? norm : norm.slice(named.length + 1);
+  // dot-skip-ok: the non-`.al` resource copy only; `.al` under a dot-folder is never filtered (see the doc above).
   return below.split("/").some((segment) => segment.startsWith("."));
 }
 

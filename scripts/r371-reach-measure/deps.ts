@@ -51,6 +51,7 @@ const appJsons: string[] = [];
 const look = (d: string, depth: number): void => {
   for (const e of readdirSync(d, { withFileTypes: true })) {
     if (e.isFile() && e.name.toLowerCase() === "app.json") appJsons.push(join(d, e.name));
+    // dot-skip-ok: R-371's dependency list (app.json only); no corpus has an app.json under a dot-folder (R1491).
     else if (e.isDirectory() && depth < 2 && !e.name.startsWith("."))
       look(join(d, e.name), depth + 1);
   }
