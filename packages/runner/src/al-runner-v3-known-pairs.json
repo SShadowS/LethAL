@@ -11,6 +11,12 @@
         "check": "R1484: partner-project source check, 2026-12-20 (no Range with count 0 is reachable)",
         "date": "2026-12-20",
         "ruledBy": "orchestrator, with the owner's agreement via kraken, 2026-12-20"
+      },
+      {
+        "build": "b9ee01f4a",
+        "check": "R1484: partner-project source check re-run, 2026-12-21, on the same unchanged source (no Range with count 0 is reachable)",
+        "date": "2026-12-21",
+        "ruledBy": "orchestrator, with the owner's agreement via kraken (q-20261221T094850-e555e3ac), 2026-12-21"
       }
     ]
   }
