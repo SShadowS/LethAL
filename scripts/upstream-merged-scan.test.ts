@@ -38,6 +38,8 @@ const CARRIED: Record<string, readonly string[]> = {
 function deps(over: {
   timelines?: Record<number, unknown[][] | Error>;
   shas?: Record<number, string | null | Error>;
+  /** Title and text of a pull request; its merge commit comes from `shas`. */
+  pulls?: Record<number, { title: string; body?: string }>;
   open?: number[];
   records?: MergedDeps["records"];
   unknown?: readonly string[];
@@ -58,7 +60,9 @@ function deps(over: {
     const n = Number(/\/(\d+)(?:\/|$)/.exec(path)?.[1]);
     const answer = path.includes("/timeline") ? over.timelines?.[n] : over.shas?.[n];
     if (answer instanceof Error) throw answer;
-    return JSON.stringify(path.includes("/timeline") ? answer : { merge_commit_sha: answer });
+    return JSON.stringify(
+      path.includes("/timeline") ? answer : { merge_commit_sha: answer, ...over.pulls?.[n] },
+    );
   });
   const candidate = over.candidate === undefined ? CANDIDATE : over.candidate;
   const d: MergedDeps = {
@@ -263,7 +267,131 @@ describe("mergedScanLines", () => {
   });
 });
 
+describe("a record that only names an issue", () => {
+  const at = "2026-12-17T00:00:00Z";
+  const timelines = { 10628: [[ref(1, at)]] };
+  const shas = { 1: "aaa1" };
+  const skip = 'merged: #10628 skipped for R1: the record says "is only named here"';
+
+  test("is not asked, and the skip is printed; another record is still asked", async () => {
+    const { d } = deps({
+      timelines,
+      shas,
+      records: [record("R1", "#10628 is only\nnamed here."), record("R2", "waits on #10628")],
+    });
+    const lines = await mergedScanLines(d);
+    expect(lines[0]).toBe(skip);
+    expect(lines[1]).toStartWith("merged: #10628 for R2: PR 1 merged");
+    expect(lines[2]).toContain("run the repro of R2,");
+    expect(lines).toHaveLength(3);
+  });
+
+  test("when no other record names the issue, its timeline is not read", async () => {
+    const { d, seen } = deps({
+      timelines,
+      shas,
+      records: [record("R1", "#10628 is only named here.")],
+    });
+    expect(await mergedScanLines(d)).toEqual([skip, "merged: action: none"]);
+    expect(seen.calls.some((c) => c.includes("/timeline"))).toBe(false);
+  });
+
+  test("the sentence for another issue does not skip this one", async () => {
+    for (const other of ["#1062", "#10629", "#110628"]) {
+      const { d } = deps({
+        timelines,
+        shas,
+        records: [record("R1", `waits on #10628; ${other} is only named here.`)],
+      });
+      const lines = await mergedScanLines(d);
+      expect(lines.at(-1)).toContain("run the repro of R1,");
+      expect(lines.join("\n")).not.toContain("skipped");
+    }
+  });
+});
+
+describe("a merge train", () => {
+  const at = "2026-12-17T00:00:00Z";
+  const title = (n: number) => `Merge train train-261217e: ${n} reviewed PRs`;
+  const list = (...prs: number[]) => prs.map((p) => `- Part ${p} (#9000) (#${p})`).join("\r\n");
+  /** Train 60 and its member 51 name #10598; member 52 is in the train's list only. */
+  const scan = async (over: {
+    train?: { title: string; body?: string };
+    member51?: string | Error;
+    member52?: { title: string; body?: string } | Error;
+    names51?: boolean;
+  }) => {
+    const m52 = over.member52 ?? { title: "other", body: "Fixes #10597" };
+    const { d } = deps({
+      timelines: {
+        10598: [[...(over.names51 === false ? [] : [ref(51, at)]), ref(60, at, title(2))]],
+      },
+      shas: {
+        51: over.member51 ?? "aaa1",
+        52: m52 instanceof Error ? m52 : "aaa1",
+        60: "aaa1",
+      },
+      pulls: {
+        60: over.train ?? { title: title(2), body: `Merge train.\r\n\r\n${list(51, 52)}\r\n` },
+        51: { title: "x" },
+        ...(m52 instanceof Error ? {} : { 52: m52 }),
+      },
+    });
+    const lines = await mergedScanLines(d);
+    expect(lines.some((l) => l.includes("PR 60 merged"))).toBe(true);
+    return lines.at(-1) ?? "";
+  };
+
+  test("gives no action when each member was looked at; its row stays", async () => {
+    expect(await scan({})).toContain("in current: PR 51: run the repro");
+  });
+
+  test("keeps its action when a member cannot be read, by its own row or by the train's list", async () => {
+    expect(await scan({ member52: new Error("HTTP 502") })).toContain("in current: PR 51, PR 60:");
+    expect(await scan({ member51: new Error("HTTP 502") })).toContain("in current: PR 60:");
+  });
+
+  test("keeps its action when a member names the issue and has no row that current has", async () => {
+    for (const body of ["Refs #10598", `see https://github.com/${UPSTREAM}/issues/10598`])
+      expect(await scan({ member52: { title: "x", body } })).toContain("PR 51, PR 60:");
+    expect(await scan({ member51: "aaa2" })).toContain("in current: PR 60:");
+  });
+
+  test("keeps its action when a member's own row is not in current, though its text does not name the issue", async () => {
+    const { d } = deps({
+      timelines: { 10598: [[ref(51, at), ref(52, at), ref(60, at, title(2))]] },
+      shas: { 51: "aaa1", 52: "aaa2", 60: "aaa1" },
+      pulls: { 52: { title: "x" }, 60: { title: title(2), body: list(51, 52) } },
+    });
+    expect((await mergedScanLines(d)).at(-1)).toContain("in current: PR 51, PR 60:");
+  });
+
+  test("keeps its action when it lists no member, or not as many as its title says", async () => {
+    expect(await scan({ train: { title: title(2) } })).toContain("PR 51, PR 60:");
+    expect(await scan({ train: { title: title(3), body: list(51, 52) } })).toContain(
+      "PR 51, PR 60:",
+    );
+  });
+
+  test("keeps its action when no member names the issue: it is the only trace", async () => {
+    expect(await scan({ names51: false })).toContain("in current: PR 60:");
+  });
+
+  test("a pull request that is no train keeps its action, whatever it lists", async () => {
+    expect(await scan({ train: { title: "Two parts", body: list(51, 52) } })).toContain(
+      "PR 51, PR 60:",
+    );
+  });
+});
+
 describe("the parts", () => {
+  test("isRead reads across a line break, and still needs the whole number", () => {
+    expect(isRead("PR 10910 read on\n  edge-ea26b3cf3", 10910)).toBe(true);
+    expect(isRead("PR\n10910 read\non edge-ea26b3cf3", 10910)).toBe(true);
+    expect(isRead("PR 1091 read on\nedge-ea26b3cf3", 10910)).toBe(false);
+    expect(isRead("PR 10910 read on\n", 10910)).toBe(false);
+  });
+
   test("isRead needs the whole number and a build", () => {
     expect(isRead("PR 10862 read on edge-ea26b3cf3", 10862)).toBe(true);
     expect(isRead("PR #10862 read on edge-ea26b3cf3", 10862)).toBe(true);
