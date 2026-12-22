@@ -10,7 +10,7 @@ import { type RunCliConfig, v3ShapedRecheckOf } from "../src/cli";
 import type { RunEvent, RunEventInput } from "../src/events";
 import type { TestCodeunitShape } from "../src/isolation-shape";
 import type { SessionConfig } from "../src/orchestrator";
-import { CAVEAT_INTERPRETATIONS, buildReport } from "../src/report";
+import { CAVEAT_INTERPRETATIONS, buildReport, renderConsole } from "../src/report";
 import type { SessionReport } from "../src/report";
 import type { FoldStatics } from "../src/report-fold";
 import {
@@ -78,6 +78,20 @@ const scored = (id: string, verdict: string, covering: string[]): RunEventInput 
     batchIndex: 0,
     durationMs: 10,
     coveringTests: covering,
+  }) as RunEventInput;
+/** R1505: a verdict `--resume` took from run 7, with that run's cost and reach. */
+const carried = (id: string, verdict: string, covering: string[]): RunEventInput =>
+  ({
+    type: "mutant-carried",
+    mutant: manifest(id),
+    verdict,
+    fromRunId: 7,
+    batchIndex: 0,
+    priorDurationMs: 500,
+    coveringTests: covering,
+    guardReached: true,
+    reachedBy: ["Pair Tests.First"],
+    reachMeasuredInRun: 7,
   }) as RunEventInput;
 const BASELINE: RunEventInput = {
   type: "baseline-batch-finished",
@@ -203,6 +217,24 @@ describe("PR-537: the shaped-survivor recheck", () => {
     ]);
   });
 
+  // Red: take `mutant-scored` rows only.
+  test("R1505: a survivor carried by --resume is a target as a scored one is; a carried kill or an unshaped one is not", async () => {
+    const { summary, emitted } = await run(
+      [
+        BASELINE,
+        carried("M1", "survived", ["Pair Tests.First"]),
+        carried("M2", "killed", ["Pair Tests.First"]),
+        carried("M3", "survived", ["Other Tests.Plain"]),
+      ],
+      () => nested([row("M1")]),
+    );
+    expect(summary).toEqual({ targets: 1, killed: 1 });
+    const kills = emitted.flatMap((e) =>
+      e.type === "mutant-shaped-rechecked" ? [e.mutant.mutantId] : [],
+    );
+    expect(kills).toEqual(["M1"]);
+  });
+
   // Red: let an unshaped survivor become a target.
   test("an unshaped survivor is never a target, and with no target no nested session starts", async () => {
     const { summary, emitted, calls } = await run(
@@ -250,6 +282,11 @@ describe("PR-537: the shaped-survivor recheck", () => {
     expect(summary.killed).toBe(0);
     const done = emitted.find((e) => e.type === "shaped-recheck-finished");
     expect(done?.type === "shaped-recheck-finished" ? done.skipped : "").toContain("sourceSha256");
+    // R1505: the run is stored finished, so the user must hear that a resume does not help and what does.
+    const warned = emitted.find((e) => e.type === "warning");
+    expect(warned?.type === "warning" ? warned.message : "").toContain(
+      "--resume does not repeat the recheck; a new run does",
+    );
   });
 
   // Red: go back to the own check (it skipped `version`, and any fact the main pass lacked).
@@ -465,6 +502,62 @@ describe("PR-537: the fold", () => {
     expect(m?.shapedRecheck).toEqual({ shapedCodeunits: ["Pair Tests"] });
     expect(r.validity.caveats).toContain("shaped-recheck-kills");
     expect(r.shapedRecheck).toMatchObject({ targets: 1, killed: 1, baselineTests: 2 });
+  });
+
+  // R1505. Red: keep `carried`, a prior-run figure or the carried counts on the row the recheck killed.
+  test("R1505: a carried survivor the recheck kills is this run's row; one that stays survived keeps `carried`", () => {
+    const r = report([
+      {
+        type: "resume-resolved",
+        fromRunId: 7,
+        mode: "last",
+        carryableCount: 2,
+        strandedKeyCount: 0,
+        retryStranded: false,
+      },
+      carried("M1", "survived", ["Pair Tests.First"]),
+      carried("M2", "survived", ["Pair Tests.First"]),
+      KILL("M1"),
+      FINISHED(1),
+      { type: "test-costs", tests: [] },
+    ]);
+    const m1 = r.mutants.find((x) => x.mutantCode === "M1");
+    expect(m1).toMatchObject({ verdict: "killed", killingTest: "Second", durationMs: 3000 });
+    for (const k of ["carried", "guardReached", "reachedBy", "reachMeasuredInRun"])
+      expect(m1 !== undefined && k in m1).toBe(false);
+    expect(r.mutants.find((x) => x.mutantCode === "M2")).toMatchObject({
+      verdict: "survived",
+      carried: true,
+      durationMs: 500,
+      reachMeasuredInRun: 7,
+    });
+    expect(r.resumedFrom).toMatchObject({ runId: 7, carriedMutants: 1 });
+    // the earlier run's test time is missing for both, killed now or not
+    expect(r.costlyTests).toMatchObject({ scope: "this-session", carriedMutants: 2 });
+    expect(r.validity.executionContexts.map((c) => c.verdictCount)).toEqual([1, 1]);
+  });
+
+  // Red: count a killed row as carried across a restart, call the session "whole-run", or say nothing was carried.
+  test("R1505: every carried survivor killed: 0 carried, but the costs and the banner do not claim a whole run", () => {
+    const resumed: RunEventInput = {
+      type: "resume-resolved",
+      fromRunId: 7,
+      mode: "last",
+      carryableCount: 1,
+      strandedKeyCount: 0,
+      retryStranded: false,
+    };
+    const across = {
+      ...carried("M1", "survived", ["Pair Tests.First"]),
+      acrossRestart: true,
+    } as RunEventInput;
+    const r = report([resumed, across, KILL("M1"), FINISHED(1), { type: "test-costs", tests: [] }]);
+    expect(r.resumedFrom?.carriedMutants).toBe(0);
+    expect(r.costlyTests).toMatchObject({ scope: "this-session", carriedMutants: 1 });
+    expect(r.validity.caveats).not.toContain("resumed-across-restart");
+    expect(renderConsole(r)).toContain("that kill is this run's own");
+    expect(renderConsole(r)).not.toContain("Nothing was actually carried");
+    expect(renderConsole(report([resumed]))).toContain("Nothing was actually carried");
   });
 
   // R1506: the store keeps the row's id, so the fold keeps its place in the stream.

@@ -146,6 +146,25 @@ describe("R14: an old key can name another mutant for unchanged source, so the s
         ),
     );
     expect(twins).toEqual([0, 1]);
-    expect(IDENTITY_SCHEME).toBe(49);
+    expect(IDENTITY_SCHEME).toBeGreaterThanOrEqual(49);
+  });
+});
+
+describe("R1501: a refused type part gives its ordinal to the next real twin, so the scheme is 50", () => {
+  // Under scheme 49 the type part of `Rec.Status::Open` held ordinal 1, always a survivor. The same
+  // key now names the second real `Rec.Status`, so a carried verdict would be the wrong one.
+  test("the second real Rec.Status holds ordinal 1", async () => {
+    const source = `table 50100 "T" { fields { field(1; Status; Option) { OptionMembers = Open,Released; trigger OnValidate() begin
+      if Rec.Status = Rec.Status::Open then Error('a');
+      if Rec.Status = 1 then Error('b'); end; } } }`;
+    const set = await setOf(source);
+    const keys = [...identityOrdinalsOf(set)]
+      .filter(([key]) => key.endsWith("lethal.swap-rec-xrec"))
+      .map(([key, ordinal]) => [Number(key.split("\0")[1]), ordinal]);
+    expect(keys).toEqual([
+      [source.indexOf("Rec.Status ="), 0],
+      [source.lastIndexOf("Rec.Status ="), 1],
+    ]);
+    expect(IDENTITY_SCHEME).toBe(50);
   });
 });

@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**37 of 1470 records have work left (`tracked: PR-NNN` names the coord task).**
+**38 of 1473 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -474,6 +474,8 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1462** · al-runner v3, isolation `auto`: in a test codeunit that `auto` moved to `method`, a mutant that only state from an earlier test would reveal reads as a plain `survived`; nothing on the survivor says that its tests ran apart · [R1462.md](docs/roadmap/R1462.md) · done (2ba671dac)
 - **R1478** · Any LethAL Control call can get HTTP 500 from BC's own license check when its fresh session opens the company, before any AL runs · [R1478.md](docs/roadmap/R1478.md) · done (fd8623ac7)
 - **R1479** · A stopped BC test execution's line can receive a fresh committed result about 20 s after BC answered the stop; one shared suite name (LC1) per call may let the previous op's dying session write into the current call's line · [R1479.md](docs/roadmap/R1479.md) · closed 2026-12-19 — not shown exposed (PR-928's probe: P3/P4 0 foreign in 50 rounds, below 10 % at k=3)…
+- **R1500** · `toggle-blank-temporal` was not hang-refused where `toggle-blank-string` is: a `0D`, `0T` or `0DT` in a loop's exit gave a mutant that never ends · [R1500.md](docs/roadmap/R1500.md) · done (19af0dc27)
+- **R1501** · `swap-rec-xrec` mutated the type part of `Rec.Field::Value`, a mutant that can never be killed; identity scheme 50 · [R1501.md](docs/roadmap/R1501.md) · done (19af0dc27)
 - **R1506** · A mutant re-run alone kept its verdict in the report inside a degraded window, while the store called it an error · [R1506.md](docs/roadmap/R1506.md) · done (f605b878b)
 - **R1509** · Two equal blocks on one source line stopped the whole run with "two blocks share gap id" · [R1509.md](docs/roadmap/R1509.md) · done (33c6fdc6f)
 - **R1510** · In the batch copy, a resource beside .al files silently replaced the project's own file of the same relative name · [R1510.md](docs/roadmap/R1510.md) · done (33c6fdc6f)
@@ -1516,6 +1518,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1502** · An empty `--db` ran the whole session on a throwaway database, and an empty `--out` failed only after the run · [R1502.md](docs/roadmap/R1502.md) · done (6ac93e11d)
 - **R1503** · An `envTool` time written as text became NaN: LethAL polled without end, or stopped the tool at once · [R1503.md](docs/roadmap/R1503.md) · done (6ac93e11d)
 - **R1504** · `force-reset-lease` printed a `clear-quarantine` command that could miss the quarantine record · [R1504.md](docs/roadmap/R1504.md) · done (6ac93e11d)
+- **R1505** · al-runner v3: survivors carried by `--resume` never got the shaped recheck, so a mutant that an unstopped run kills stayed `survived` · [R1505.md](docs/roadmap/R1505.md) · tracked: PR-964
 - **R1507** · `warmKills` counted kills that a lost batch or a degraded window had dropped · [R1507.md](docs/roadmap/R1507.md) · done (f605b878b)
 - **R1508** · SURVIVORS BY PROCEDURE merged two objects of one file when both had a member of the same name · [R1508.md](docs/roadmap/R1508.md) · done (f605b878b)
 
