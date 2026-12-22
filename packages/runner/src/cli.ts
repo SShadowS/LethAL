@@ -2154,6 +2154,15 @@ export function parseCliConfig(argv: readonly string[]): CliConfig {
 
   refuseFlagsThisSubcommandDoesNotOwn(subcommand, values);
 
+  // R1502: `--db "$UNSET"` ran on a throwaway database, and `--out "$UNSET"` failed after the run.
+  for (const flag of ["db", "out", "progress-out"] as const) {
+    if (values[flag] === "") {
+      throw new Error(
+        `--${flag} was given as an empty string (an unset shell variable?); give a path, or leave --${flag} out`,
+      );
+    }
+  }
+
   // No FLAG_OWNERS row names native-check, so the line above refused every flag already.
   if (subcommand === "native-check") return { mode: "native-check" };
 
@@ -7840,8 +7849,20 @@ export async function forceResetLeaseFromCli(
     );
   }
 
+  // R1504: a run's quarantine record is keyed on the config's own server text, port included, which
+  // the operator may have typed differently. The config's values are printed only when the reset
+  // went to the config's own tier; for any other tier they would name one that was not reset.
+  const typedPort = urlPortOf(parsed.server);
+  const configTier =
+    parsed.serverInstance === c.serverInstance &&
+    odataCfg.baseUrl === configuredOdataBaseUrl(c).replace(/\/+$/, "") &&
+    (typedPort === undefined || typedPort === (c.port ?? urlPortOf(c.server)));
+  const server = configTier ? c.server : parsed.server;
+  const hint = configTier
+    ? ""
+    : " A quarantine record is stored under the exact server text of the run's config, so that command may answer `not-quarantined`; then give it the config's own server.";
   console.log(
-    `force-reset-lease: reset OK — serverGeneration ${result.oldGeneration} -> ${result.newGeneration}, epoch -> ${result.newEpoch}. The committed "LC Mutation Active" row was cleared. Next: run a clean-state probe against the container, then \`lethal clear-quarantine --server ${parsed.server} --instance ${parsed.serverInstance}\`.`,
+    `force-reset-lease: reset OK — serverGeneration ${result.oldGeneration} -> ${result.newGeneration}, epoch -> ${result.newEpoch}. The committed "LC Mutation Active" row was cleared. Next: run a clean-state probe against the container, then \`lethal clear-quarantine --server ${server} --instance ${parsed.serverInstance}\`.${hint}`,
   );
   return 0;
 }

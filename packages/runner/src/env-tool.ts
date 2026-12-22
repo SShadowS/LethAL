@@ -262,6 +262,15 @@ const BLOCK_FIELDS = [
   "deleteEnv",
 ] as const;
 
+/** R1503: text such as "30m" became NaN: polling without end, or a tool killed at once. */
+function requireSeconds(v: unknown, path: string, zeroAllowed: boolean): void {
+  if (v === undefined) return;
+  if (typeof v === "number" && Number.isFinite(v) && (v > 0 || (zeroAllowed && v === 0))) return;
+  throw new EnvToolError(
+    `envTool.${path} must be a number of seconds, ${zeroAllowed ? "0 or more" : "above 0"}, written without quotes (got ${typeof v === "number" ? v : describeShape(v)})`,
+  );
+}
+
 /**
  * A shape pass over the RAW, untrusted config text — run BEFORE `substituteSection` (which
  * assumes every field already has its declared type) and before any later semantic check. This
@@ -278,6 +287,9 @@ function validateRawShape(raw: Partial<EnvToolConfigSection>): void {
     const v = raw[name];
     if (v !== undefined) validateBlockShape(v, name);
   }
+  requireSeconds(raw.timeoutSeconds, "timeoutSeconds", false);
+  requireSeconds(raw.readyWhen?.timeoutSeconds, "readyWhen.timeoutSeconds", false);
+  requireSeconds(raw.readyWhen?.pollSeconds, "readyWhen.pollSeconds", true);
   // `readyWhen.equals` isn't part of the generic block shape (only `createEnv`/`startEnv`/etc.
   // have it) — checked separately, and only for its TYPE; whether it's present at all is still
   // `validateEnvToolConfig`'s later "envTool.readyWhen.equals is required" check, not this one.
