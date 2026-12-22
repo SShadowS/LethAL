@@ -108,6 +108,62 @@ describe("PR-538: the fold of mutant-alone-rechecked", () => {
     expect(plain.validity.caveats).not.toContain("alone-recheck-verdicts");
   });
 
+  // R1506: the marked row is a new object, and the window pass finds its rows by object.
+  test("a marked row inside a degraded window is an error, as an unmarked one is", () => {
+    const window: RunEventInput = { type: "degraded-window", afterSeq: 4, reason: "tier degraded" };
+    for (const verdict of ["killed", "survived"]) {
+      // Seq 4 scores M1, before the window; M2 is inside it.
+      const r = report([scored("M1", verdict), scored("M2", verdict), marked("M2"), window]);
+      const row = (code: string) => r.mutants.find((m) => m.mutantCode === code);
+      expect(row("M1")?.verdict).toBe(verdict as "killed" | "survived");
+      expect(row("M2")?.verdict).toBe("error");
+      expect(row("M2")?.failureNote).toContain("tier degraded");
+    }
+  });
+
+  // R1506: the same for the pruned-survivor mark, which decides `prune-unchecked`.
+  test("a marked pruned survivor is unchecked after a prune audit mismatch", () => {
+    const pruned = {
+      ...scored("M1", "survived"),
+      pruneMarker: { prunedSurvivor: true },
+    } as RunEventInput;
+    const mismatch = {
+      type: "prune-audit-mismatch",
+      batchIndex: 0,
+      mutantId: "M2",
+    } as unknown as RunEventInput;
+    for (const events of [
+      [pruned, mismatch],
+      [pruned, marked("M1"), mismatch],
+    ]) {
+      const r = report(events);
+      expect(r.mutants.find((m) => m.mutantCode === "M1")?.cause).toBe("prune-unchecked");
+    }
+  });
+
+  // R1507: `warmKills` counts the report's own kills, so a dropped one is not in it.
+  test("warmKills leaves out a kill that a window or a lost batch dropped", () => {
+    const warm = (id: string, batchIndex: number): RunEventInput =>
+      ({ ...scored(id, "killed"), batchIndex, killPosition: 2 }) as RunEventInput;
+    const both = [warm("M1", 0), warm("M2", 1)];
+    expect(report(both).warmKills).toBe(2);
+    expect(
+      report([...both, { type: "degraded-window", afterSeq: 4, reason: "tier degraded" }])
+        .warmKills,
+    ).toBe(1);
+    expect(
+      report([...both, { type: "batch-invalidated", batchIndex: 1, reason: "lease lost" }])
+        .warmKills,
+    ).toBe(1);
+    // A kill at position 1, and one without a position, are not warm.
+    expect(
+      report([
+        { ...scored("M1", "killed"), killPosition: 1 } as RunEventInput,
+        scored("M2", "killed"),
+      ]).warmKills,
+    ).toBe(0);
+  });
+
   // Red: drop the no-row check (a mark with nothing to attach to would vanish silently).
   test("an event naming no row of the session is refused by name", () => {
     expect(() => report([marked("M9")])).toThrow("names no row of this session");

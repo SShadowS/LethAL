@@ -937,6 +937,23 @@ describe("fold and report", () => {
     expect(() => report([scored("M1"), re("M2")])).toThrow(/names no withheld-kill row/);
   });
 
+  // R1506: the store keeps the row's id, so the fold keeps its place in the stream.
+  test("a recovered kill whose row was scored inside a degraded window is an error", () => {
+    const r = report([
+      scored("M1"),
+      {
+        type: "mutant-rechecked",
+        mutant: manifest("M1", { startIndex: 100, endIndex: 105 }),
+        batchIndex: 0,
+        durationMs: 1,
+        recovery: RECOVERY,
+      },
+      { type: "degraded-window", afterSeq: 0, reason: "tier degraded" },
+    ]);
+    expect(r.mutants[0]?.verdict).toBe("error");
+    expect(r.mutants[0]?.failureNote).toContain("tier degraded");
+  });
+
   test("a mutant-rechecked with neither recovery nor note is refused", () => {
     expect(() =>
       report([

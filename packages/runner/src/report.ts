@@ -2821,7 +2821,7 @@ export interface SessionReport {
   /**
    * R206. How many of this run's `killed`/`timeout-killed` verdicts carry `killPosition > 1`:
    * kills measured WARM, in a session earlier covering tests had already run in, and confirmed by
-   * replaying that prefix unmutated. Folded from the scored and carried events, never from a
+   * replaying that prefix unmutated. Counted from the final rows (R1507), never from a
    * defaulted position: a kill without `killPosition` (recorded before the field existed) is not
    * counted. Optional in the schema for archived reports; always written by this build. The
    * gates pin it (bcdev 0, tables 13) and pin `groupedCalls` as `scored + warmKills`.
@@ -4288,7 +4288,8 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
   };
   const groups = new Map<string, MutableGroup>();
   for (const o of input.outcomes) {
-    const key = `${o.mutant.file}::${memberGroupNameOf(o.mutant) || "<object>"}`;
+    // R1508: one file can hold several objects with one member name, and an id is unique per object type only.
+    const key = `${o.mutant.file}::${o.mutant.objectType}::${o.mutant.codeunitId}::${memberGroupNameOf(o.mutant) || "<object>"}`;
     let g = groups.get(key);
     if (g === undefined) {
       g = {
