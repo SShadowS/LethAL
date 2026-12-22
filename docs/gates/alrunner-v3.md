@@ -1006,6 +1006,8 @@ A build can have a PIN: the exact readings that differ from alpha.2's expectatio
   count moves. The probe's runtime stays 16.0.
 - **Seen so far:** only in X (d), in a private gate of edge-53a5b8e20 at 61926c6ec, which failed on it and stopped the leg there. (e) and (f) are read
   from the code: the same target through the same function.
+- **What a gate can confirm today:** only `xd-d`. On a build where the Sleep rule is retired the leg ends after (d), so (e) and (f1) to (f3) do not run, and
+  edge-b9ee01f4a printed that. Their four sets stay a prediction until a build runs them.
 
 Leg T is judged against the committed alpha.2 baseline with the pinned keys overridden (`applyTPin`, S4).
 - If a pinned key is absent, repeated, or its committed row is not the pin's `from`, the leg reads at least `held`.

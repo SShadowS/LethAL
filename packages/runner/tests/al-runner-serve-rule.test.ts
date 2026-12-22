@@ -573,6 +573,8 @@ describe("serveDaemonReusable, the rule alone", () => {
       // R1498: other endings of the same guard, and the new text cut, with a tail, or joined to the old one
       `${P}a stale Issued Reminder Header buffer from its own write, after a Truncate in the open transaction (not pinned)`,
       `${P}a stale Issued Reminder Header buffer from its own write, beside a RecordRef lock (not pinned)`,
+      // the same words after another head (al-runner's stale_own_modify.rs)
+      `${P}Modify(true) through a stale Issued Reminder Header buffer read from a committed row, beside a RecordRef lock, in a shape no cell has: whether OnModify runs first is not pinned`,
       `${P}a stale Issued Reminder Header buffer from its own write, beside a Record lock, in a shape no cell has (not pinned)`,
       SBR("Issued Reminder Header", " (not pinned) again"),
       SBR("Issued Reminder Header", ""),
