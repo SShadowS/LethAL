@@ -436,7 +436,7 @@ describe("serveDaemonReusable, the rule alone", () => {
       `${P}Insert on virtual table 'Tenant Media': its rows are computed, not stored`,
     ],
   };
-  // R968 (coord R-955): DO's two restart families, measured clean (`/coord/handoff/R-955/restart/`).
+  // R968 (coord R-955): a partner project's two restart families, measured clean (`/coord/handoff/R-955/restart/`).
   R945["company-findset"] = {
     keeps: [
       `${P}FindSet on the Company table: the database may hold companies this runtime does not know (ADR-046 decision 4a)`,
@@ -594,7 +594,7 @@ describe("serveDaemonReusable, the rule alone", () => {
       MB("A1: failed (planted)").replace(P, ""),
     ],
   };
-  // PR-18 lever 1: DO's two restart families, measured clean (`/coord/handoff/PR-18/probe/`).
+  // PR-18 lever 1: a partner project's two restart families, measured clean (`/coord/handoff/PR-18/probe/`).
   R945["zip-dispose-over-held-bytes"] = {
     keeps: [
       `${P}DotNet System.IO.Compression.ZipArchive.Dispose: a .NET write over the bytes an AL OutStream held before the call (what the Blob then holds is not pinned)`,

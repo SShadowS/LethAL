@@ -55,7 +55,7 @@
  *
  * 1. **Indirect key assignment.** An `OnInsert` may reach the key through a helper or a No. Series
  *    call, which this predicate does not follow and would therefore mis-classify as "proven
- *    unavailable". CENSUSED 2026-08-14 on the 554-file Continia Document Output snapshot
+ *    unavailable". CENSUSED 2026-08-14 on a 554-file snapshot of a partner project
  *    (`scripts/r143-insert-census/`): 62 tables, 15 with an `OnInsert`, of which 6 assign a
  *    primary-key field DIRECTLY and 9 do not assign the key at all — every one of the 9 read by
  *    hand, and none reaches a key through its helper. Zero No. Series calls appear inside any

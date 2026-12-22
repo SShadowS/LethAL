@@ -5399,8 +5399,8 @@ export const r717Seam = { on: true };
  * unreadable. A key write is R696's mover already. LIMITS: a filter set outside this procedure
  * (by a caller, helper or subscriber) is not itself refused, as R696 accepts a caller's bound; a
  * fix-up made inside a callee; an insert through a callee on a temporary receiver, `this.P()`, or
- * a tableextension's bare call to its base table. Cost by parse (R-717): DC 11 specs, BaseApp 19
- * (all from the widening above, no real fix-up), DO and CDO 0.
+ * a tableextension's bare call to its base table. Cost by parse (R-717): BaseApp 19 specs, one
+ * partner project 11 (all from the widening above, no real fix-up), the other partner projects 0.
  */
 function r717Fixups(
   body: ALSyntaxNode,
@@ -5993,7 +5993,7 @@ function exitFedHop2(
  * - BY NAME: every overload of a refused name in that object is refused (R564 narrowing finds the
  *   callee but does not narrow the refusal).
  * NOT DONE, stated (each errs toward deploying, none can false-kill): the callee's other
- * same-object helpers (DC 31 -> 737 deployed, over the bar); `Codeunit.Run` targets; delegation
+ * same-object helpers (a partner project 31 -> 737 deployed, over the bar); `Codeunit.Run` targets; delegation
  * through a named return value; event subscribers of an exit callee; non-cursor callees (a "has
  * next page" Boolean read from JSON); a loop flag fed by a callee's result (I3a, R572: a partner project 0.075%,
  * over the bar); a record consumer in another object on R531's side (R571).

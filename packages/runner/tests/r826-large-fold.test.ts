@@ -297,7 +297,7 @@ describe("R826: the large-method warning", () => {
   });
 
   test("a long chain alone does not warn: only the method's size does (R875)", async () => {
-    // The old chain test fired at 100 members; on 986 DC and DO files it caught nothing the size did.
+    // The old chain test fired at 100 members; on 986 files of two partner projects it caught nothing the size did.
     const [f] = await project(40);
     if (f === undefined) throw new Error("no file");
     const deduped = dedupeSpecs(f.specs, tierOf);

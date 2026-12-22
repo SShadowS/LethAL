@@ -4238,7 +4238,7 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
   //
   // R54: a CARRIED verdict (`--resume`) is excluded too, and for a sharper reason than the zeros.
   // Its duration is real but was spent in a DIFFERENT run, so counting it here made `mutantsMs`
-  // exceed `totalMs` — measured on a resumed Document Output sweep: 2200.4 s of "mutants" inside a
+  // exceed `totalMs` — measured on a resumed partner project sweep: 2200.4 s of "mutants" inside a
   // 2109.7 s run, with `overhead` clamped to 0 to hide the contradiction. These numbers exist to
   // extrapolate what a bigger run will COST, and time this run never spent is the one thing that
   // must not be in them.

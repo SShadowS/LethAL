@@ -30,7 +30,7 @@ export interface ResolvedSite {
  * expressions. `NegateConditional`/`ConditionalBoundary` therefore claim them, and nothing can
  * wrap them — there is no statement to rewrite.
  *
- * Measured on Continia Document Output the moment R40 admitted pages: 154 such specs across 47
+ * Measured on a partner project the moment R40 admitted pages: 154 such specs across 47
  * files (152 negate-conditional, 2 conditional-boundary), which aborted the whole session at
  * `buildComponents`. Checked once here, at spec generation, rather than in each operator: it is a
  * structural precondition of emitting a mutant at all, and a per-operator fix would have to be

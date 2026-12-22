@@ -78,7 +78,7 @@ for (const rel of entries) {
       // `rawKind` wherever the kind being matched sits OUTSIDE `ALNodeKind`. That union is a
       // CURATED subset of the grammar's node types, and `ALSyntaxNode.kind` casts the raw type
       // into it, so `kind === "property_name"` is a TYPE error that says nothing about runtime —
-      // it matched then and it matches now. Measured on the same 554-file do-rel2/Cloud corpus
+      // it matched then and it matches now. Measured on the same 554-file partner project
       // this census was run on: property_name 16,230 nodes, argument_list 18,146,
       // attribute_content 369. Nothing here under-counted. R120.
       const name = n.namedChildren.find((c) => c.rawKind === "property_name")?.text ?? "";

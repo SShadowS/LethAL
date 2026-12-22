@@ -359,7 +359,7 @@ export function judgeOrderProbe(
 }
 
 /**
- * PR-233: the tests O1's CDO set loses on builds carrying al-runner f9116dc96: the 4 that insert a row (measured on plain
+ * PR-233: the tests O1's partner set loses on builds carrying al-runner f9116dc96: the 4 that insert a row (measured on plain
  * 0e6397742, `/coord/handoff/PR-233/o1-base/gate.log`: in every W and C entry, these and no others).
  */
 export const O1_PARTNER_LOGIN_TESTS: readonly string[] = [

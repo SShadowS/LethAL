@@ -21,7 +21,7 @@ export interface PublishOutcomeStore {
 /**
  * What one tier's publish history says about its ceiling — a BRACKET, never a constant.
  *
- * R90 measured 2026-08-05 on the campaign's hosted Continia tier, one file per publish: **176 and
+ * R90 measured 2026-08-05 on the campaign's hosted tier, one file per publish: **176 and
  * 229 guards publish; 331 and 660 time out.** A different container, a different reverse proxy, a
  * different NST memory budget puts the ceiling somewhere else entirely, so a hardcoded number
  * would be wrong in BOTH directions — refusing files that publish fine on a fat tier, and letting

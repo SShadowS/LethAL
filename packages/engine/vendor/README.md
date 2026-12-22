@@ -278,8 +278,8 @@ changes. Nothing renamed, nothing re-parented — which is what made the outcome
 predictable, and is exactly the reading the v2 -> v3 bump also had before it
 turned out to insert container nodes. So it was measured anyway.
 
-**Measured on 659 real AL files (6.0 MB): Continia Document Output's `Cloud`
-(554) plus its test app (105).**
+**Measured on 659 real AL files (6.0 MB): a partner project's app (554) plus
+its test app (105).**
 
 | | vendored 3.0.1 build | 3.2.1 |
 | --- | --- | --- |
@@ -464,8 +464,8 @@ reported from the issue #6 compiler cross-check
 | --- | ---: | --- | --- |
 | BaseApp | 8,020 | 94 `negate-conditional` | **1 `void-method-call`** |
 | System Application | 1,718 | 33 `negate-conditional` | 0 |
-| `do-rel2/Cloud` | 554 | 5 `negate-conditional` | 0 |
-| `do-lethal-53470/Cloud` | 572 | 5 `negate-conditional` | 0 |
+| a partner project | 554 | 5 `negate-conditional` | 0 |
+| the same project, another copy | 572 | 5 `negate-conditional` | 0 |
 
 **All 137 removed rows are the #20 shape**, checked mechanically rather than
 sampled: every one matches `<ident-or-quoted> = <ident-or-quoted>` and sits in a
@@ -638,7 +638,7 @@ Pre-commitment and outcome: `docs/superpowers/specs/2026-12-14-r14-tree-sitter-a
 
 - **The one change that reaches real code:** `case_else_branch` is now the last child of `case_body`
   (5.0.0); it was a child of `case_statement`. A mutant whose node contains one gets a new `astHash`.
-- **Old against new, same LethAL code:** keys moved: fixtures 1, CDO 74, DO 80, DC 413, all
+- **Old against new, same LethAL code:** keys moved: fixtures 1, partner projects 74, 80 and 413, all
   `empty-block` and all on the list made with the old parser. 0 sites gained or lost, 0 ordinals
   moved, and the replacement text of all 382,680 specs is the same. Parse errors: 0 before, 0 after.
 - **Why the scheme goes up:** a lone CR now ends a `//` comment, as in alc. A statement 4.6.0 hid in

@@ -257,7 +257,7 @@ codeunit 50001 "Theirs"
 }`;
 
   test("a parsed-but-undeclared object resolves to nothing, not to its own procedure name", () => {
-    // The batch dir contains Document Output's 137 copied `.dependencies` sources, whose objects
+    // A batch dir can hold copied `.dependencies` sources (137 on a partner project), whose objects
     // are published by their OWN apps: the copied text need not be the bytes BC is running, so a
     // member name read out of it is plausible and wrong. Passing only `codeunit:50000` as declared
     // must make 50001 unmappable even though it parsed perfectly.

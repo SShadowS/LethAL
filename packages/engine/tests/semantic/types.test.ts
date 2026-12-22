@@ -234,7 +234,7 @@ codeunit 50323 "Zzz Scope Victim"
   /**
    * R160. `computeType` had no case for `member_expression` or `call_expression`, so it answered
    * `null` for `Rec.Amount` and `GetAmount()` alike, which is exactly where Business Central keeps
-   * its numbers. Measured on `do-rel2/Cloud` while spiking R159: of 170 arithmetic expressions whose
+   * its numbers. Measured on a partner project while spiking R159: of 170 arithmetic expressions whose
    * operands could not be typed, 81 were a call and 49 a record field.
    *
    * The change is provably INERT for every shipped operator: the tier-1 site census over the same

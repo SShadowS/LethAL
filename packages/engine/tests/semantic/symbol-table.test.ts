@@ -160,7 +160,7 @@ describe("buildSymbolTable", () => {
    * `tableextension_declaration` and the object-kind map omits both extension kinds, so the node
    * fell through the loop entirely. Every call on a variable DECLARED inside a `pageextension` was
    * therefore refused as an unresolvable receiver by `claimsRecordMethod` (rule 4). Measured on
-   * Continia Document Output: 18 such sites (`scripts/probe-r30-pageext.ts`).
+   * a partner project: 18 such sites (`scripts/probe-r30-pageext.ts`).
    *
    * Scope only. A `pageextension` declares no object of its own, exactly like a `tableextension`,
    * and it must NOT enter `tableExtensions` — that array feeds the rule-3 shadowing guard, which is
@@ -234,7 +234,7 @@ pageextension 50005 "Dup" extends "Customer Card"
 // ————————————————————————————————————————————————————————————————————————
 // R70: scope was keyed on the BARE object name, so `table 50000 "CDO Setup"` and
 // `page 50000 "CDO Setup"` shared one key and whichever parsed LAST won WHOLESALE. That naming is
-// the ordinary BC convention, not an edge case — measured on Continia Document Output Cloud: 13
+// the ordinary BC convention, not an edge case — measured on a partner project: 13
 // names shared across kinds, 12 of them page+table.
 //
 // The direction is the dangerous one. `claimsRecordMethod`'s `lookupVar` is the consumer: a

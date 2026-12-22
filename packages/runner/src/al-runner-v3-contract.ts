@@ -1209,7 +1209,7 @@ export const SERVE_CASES: ReadonlyArray<readonly [string, string, boolean, boole
   // Not `company-findset`: this daemon runs with no package cache, so `Record Company` is "outside the
   // workspace" here (measured on the gate, R-989); its text is checked one-shot with packages instead
   // (`/coord/handoff/R-989/probe-cases/`, all 15 gated builds).
-  // R998 (coord R-998): the three families kept for DO's mutant phase, each measured text once.
+  // R998 (coord R-998): the three families kept for a partner project's mutant phase, each measured text once.
   // R1026: edge-5a58a0f16 runs the RecordRef and GetTable cases and fails them with BC's error, so
   // they also accept that plain fail (its text pinned in PLAIN_FAIL_TEXT); FieldRef.Class stays a refusal.
   ["recordref-not-open", "Codeunit50677.Refuses", true, false],
@@ -1250,7 +1250,7 @@ const PLAIN_FAIL_TEXT: Readonly<Record<string, string>> = {
 /**
  * R1000: a row the runtime REFUSED (notRun, error) with a text no `V3_SERVE_SAFE_REFUSALS` entry
  * accepts. On serve such a row closes the daemon, and at the warm-up it sends the whole run to
- * one-shot (R786): R-984's DO window scored 35 covered mutants in an hour. So this, unlike any other
+ * one-shot (R786): R-984's window on a partner project scored 35 covered mutants in an hour. So this, unlike any other
  * move, fails the update gate (`unkept`, `classifyLegC`). Review: the same condition as the daemon
  * rule's, so a refused row with NO message is unkept too, and every row of the request is checked,
  * not only the judged ones (an unjudged refused row closes a real warm-up just the same).

@@ -83,8 +83,8 @@ unpublished — see the `al-probe` skill) unless `-SkipCleanup` is passed.
 
 3. **4.4 s is a FLOOR, not the per-mutant cost on a real project.** BC publishes whole extensions, so
    a per-mutant artifact for a real app is a whole-project publish. The measured figure for one is
-   R45's Continia Document Output run: **deploy 40.8 s**, once, for the whole campaign. R90 measured
-   single-file DO publishes on a hosted environment at **36–97 s** for 176 guards, with 331 guards
+   R45's run on a partner project: **deploy 40.8 s**, once, for the whole campaign. R90 measured
+   single-file publishes of it on a hosted environment at **36–97 s** for 176 guards, with 331 guards
    timing out entirely. This probe's app is two tables; nothing here should be read as a real
    project's publish cost.
 

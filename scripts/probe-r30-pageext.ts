@@ -20,7 +20,7 @@
  * `lookupVar`, in any object kind (R68) — so the probe and the predicate agree, and the number for
  * trigger-declared receivers is unknown rather than zero.
  *
- * Results 2026-07-31, `U:/Git/do-rel2/Cloud` (554 `.al`):
+ * Results 2026-07-31, a partner project (554 `.al`):
  *   pageextension, receiver declared in the same object   18  (1 file, all procedure locals)
  *   pageextension, implicit Rec/xRec                        0
  *   pageextensions extending a page THIS project declares   0 of 93   <- why implicit Rec stays refused

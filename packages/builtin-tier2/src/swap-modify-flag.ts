@@ -299,7 +299,7 @@ export const swapModifyFlag: MutationOperator = {
  * to refuse.
  *
  * Both halves of that scope are refusals with reasons, measured before the operator was written
- * (`scripts/r165-probe/`, 394 argument-less calls on `do-rel2/Cloud`):
+ * (`scripts/r165-probe/`, 394 argument-less calls on a partner project):
  *
  *   - **table not declared here** (81 sites, plus 93 with an implicit `Rec` receiver). This project
  *     cannot see a base-app trigger, so no screen could classify a kill at such a site, and R143's

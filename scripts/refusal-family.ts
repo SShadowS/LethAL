@@ -2604,10 +2604,10 @@ page 51001 "X2 Card"
 };
 
 /**
- * PR-139: the NUL-run Evaluate text at the widths DO's x3 window closed on (3, 10, 12, 14, 30, 37, 40), each driven by an
+ * PR-139: the NUL-run Evaluate text at the widths a partner project's x3 window closed on (3, 10, 12, 14, 30, 37, 40), each driven by an
  * invented cell: the plain shape, a bare array-element Evaluate, a TryFunction, a nested TestPage/modal/TryFunction/OnValidate
  * chain (as X2's NestedValidate) and an OnInsert trigger after writes to a SingleInstance Dictionary. Amendment 1 appends the
- * widths 7, 9, 11, 13, 16, 21, 25 and 27 (the other NUL widths in M28736's DO requests). Every cell must give
+ * widths 7, 9, 11, 13, 16, 21, 25 and 27 (the other NUL widths in one mutant's requests there). Every cell must give
  * "Evaluate of `<N NULs>` into Decimal (form not pinned by the corpus)". Cell i is codeunit BASE_ID + 1 + i (51001 to 51019);
  * support codeunits 51000 and 51020, tables 51000 and 51001, pages 51000 and 51001 (the id block is 51000 to 51020).
  */
@@ -2768,7 +2768,7 @@ page 51001 "X3 Card"
       vars: ['R: Record "X3 Ins";', 'Cache: Codeunit "X3 Cache";'],
       setup: ["Cache.Put('a', 1);", "R.Id := 1;"],
     }),
-    // amendment 1: the other NUL widths M28736's DO requests hold (7, 9, 11, 13, 16, 21, 25, 27), appended so C0-C10 keep
+    // amendment 1: the other NUL widths that mutant's requests hold (7, 9, 11, 13, 16, 21, 25, 27), appended so C0-C10 keep
     // their codeunit ids
     ...[7, 9, 11, 13, 16, 21, 25, 27].map((n) =>
       t9("Evaluate", "NulInteger", `${n} NULs`, "if not Evaluate(V, T) then;", {
@@ -22325,8 +22325,8 @@ codeunit ${asCuId("AS Subscriber")} "AS Subscriber"
 };
 
 /**
- * PR-687: FlowFields as DO writes them, the next pick by DO weight (Record.CalcFields: 331 c8 tests). record-filters (PR-83)
- * holds sum/count/exist/max/min over one key link and a Date FlowFilter; this family holds what DO uses and no family does:
+ * PR-687: FlowFields as a partner project writes them, the next pick by its weight (Record.CalcFields: 331 c8 tests). record-filters (PR-83)
+ * holds sum/count/exist/max/min over one key link and a Date FlowFilter; this family holds what that project uses and no family does:
  * lookup FlowFields (first of many, none, each value type, a name lookup by a non-key field), CONST() on an enum, an Option
  * and a Boolean, FILTER() on an enum, FIELD() on a non-key field and on two fields, a Text field linked to a Code field,
  * FIELD() on enum and Code FlowFilters and on UPPERLIMIT() of a Date FlowFilter, exist, stale and fresh reads,
@@ -23048,8 +23048,8 @@ ${ffCu("FF Helper")}
 };
 
 /**
- * PR-690: field validation as DO writes it, PR-687's second pick by DO weight (Record.Validate: 69 c8 tests, 160 calls;
- * TestField: 73 and 115; DO's source: 288 Validate calls, 377 OnValidate triggers, 204 TableRelations). Validate against
+ * PR-690: field validation as a partner project writes it, PR-687's second pick by its weight (Record.Validate: 69 c8
+ * tests, 160 calls; TestField: 73 and 115; its source: 288 Validate calls, 377 OnValidate triggers, 204 TableRelations). Validate against
  * a plain, a conditional (`where`), an `if`/`else` and an unchecked (`ValidateTableRelation = false`) TableRelation, with
  * the related row present, missing, blank, lowercase, deleted, or only in a temporary record; NotBlank and
  * MinValue/MaxValue on Validate against direct assignment and Insert/Modify; TestField on each value type; OnValidate
@@ -23502,7 +23502,7 @@ export const FAMILIES: Readonly<Record<string, Family>> = {
   [T10_REFUSALS.name]: T10_REFUSALS,
   // PR-105: appended (BC-check number 18): the refusal texts t12 and t13 still closed on, for a keep census
   [T12_REFUSALS.name]: T12_REFUSALS,
-  // PR-133: appended (BC-check number 19): the two refusal texts DO's x2 window closed on, for a keep census
+  // PR-133: appended (BC-check number 19): the two refusal texts a partner project's x2 window closed on, for a keep census
   [X2_REFUSALS.name]: X2_REFUSALS,
   // PR-139: appended (BC-check number 20): the NUL-run Evaluate widths DO's x3 window closed on, for a keep census
   [X3_REFUSALS.name]: X3_REFUSALS,

@@ -121,7 +121,7 @@ describe("validateToAssign", () => {
    * the grounds that the guarded dispatch chain can only be spliced where a statement is expected.
    * A `then_branch` is exactly where a statement is expected; the predicate was the narrower
    * `isStatementPosition`, which asks whether the node is one of SEVERAL statements in a block.
-   * Measured on `do-rel2/Cloud`: this operator alone claims 19 more sites, 112 to 131.
+   * Measured on a partner project: this operator alone claims 19 more sites, 112 to 131.
    */
   it("claims a Validate sitting as an if's then-branch (R161)", () => {
     const src = `codeunit 50207 "T" {

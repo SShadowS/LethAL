@@ -17,13 +17,13 @@ const OPERATOR_VERSION = "1.0.0";
  * ROADMAP R179, and it is a HAZARD candidate rather than a coverage one. That distinction decides
  * whether it should exist at all, so it is stated first.
  *
- * **On coverage it fails R13's bar.** 33 `while` loops on `do-rel2/Cloud`, and `empty-block` already
+ * **On coverage it fails R13's bar.** 33 `while` loops on a partner project, and `empty-block` already
  * claims the BODY at 28 of them, leaving 5 marginal against a bar of 13.
  *
  * **On hazard it passes, and that is the ground it ships on.** At **19** of those 28, `empty-block`'s
  * existing mutant DOES NOT TERMINATE: a `while` loop's body is what advances its condition (it must
  * be, or the original would never end), so emptying the body freezes the condition forever. Measured
- * on `do-rel2/Cloud`, 25 loop bodies are frozen this way, 19 `while` and 6 `repeat`. Each one strands
+ * on that project, 25 loop bodies are frozen this way, 19 `while` and 6 `repeat`. Each one strands
  * its tier on the default path, where `--stop-hung-sessions` is off because it ends a session on the
  * user's own server.
  *

@@ -12,7 +12,7 @@ verdict this tool issues is produced. Re-runnable; see "Reproducing" below.
 R13 measured that `Permissions` is purely ADDITIVE: it grants indirect rights to code executing in
 the object, so reducing it is observable only in a session that already lacks the right — which is
 why a `PermissionReduce` kill needs the rare permission-lowering test. R83 asked whether
-`InherentPermissions` is different, recorded the footprint (Continia Document Output: 2 occurrences
+`InherentPermissions` is different, recorded the footprint (a partner project: 2 occurrences
 across 554 files, both on CODEUNITS, both `InherentPermissions = X`), and said plainly that the
 semantics were unmeasured — that "it constrains rather than grants" came from reading the AL
 compiler's option list rather than from any run.

@@ -241,7 +241,7 @@ function alEntries(all: readonly string[], skipRootControl: boolean): string[] {
 /*
  * PR-259 (R1156): al-runner v3's per-send bound check compares a BOUND PRINT, not the SHA-256: `Bun.hash`
  * (wyhash) chained over each file's path, then its bytes, in sorted order. Every byte is still read on
- * every send; only the comparison hash is cheaper (DO's 69 MB: about 36 ms against 68 ms). It guards
+ * every send; only the comparison hash is cheaper (a partner project's 69 MB: about 36 ms against 68 ms). It guards
  * against accidental drift after the proof, not an attacker (the orchestrator's ruling), and it is kept
  * in memory only: no stored hash uses it.
  */
@@ -295,7 +295,7 @@ export function printWalkedSync(dir: string, links: LinkPolicy, skipRootControl:
   printsHere += 1;
   const walk = walkFilesSync(dir, { links });
   assertNoUnexcusedLinks(dir, walk.skippedLinks);
-  // One file in memory at a time, as `hashAlFiles` reads (DO's tree is 69 MB, per send, per lane).
+  // One file in memory at a time, as `hashAlFiles` reads (a partner project's tree is 69 MB, per send, per lane).
   let h = PRINT_SEED;
   for (const rel of alEntries(walk.files, skipRootControl)) {
     h = printStep(h, rel, readFileSync(join(dir, rel)));

@@ -30,7 +30,7 @@ The five edits, picked among reached NON-test procedures, ranked by how many tes
 3. the helper at the median;
 4. the most-shared procedure named by some `[HandlerFunctions]`;
 5. the median "codeunit-local" helper: reached only by tests of its own codeunit (this set holds
-   handlers too, and on DC and BaseApp the median pick is one).
+   handlers too, and on partner project A and BaseApp the median pick is one).
 
 Request size. `planVerify` adds every new test to every survivor's request and runs each new test
 twice unmutated. With N new tests and S survivors that is at most S x N + 2N extra test executions
@@ -55,14 +55,14 @@ Extra test executions per edit (S x N + 2N, upper bound):
 
 | Suite | Edit 1 S=10 / S=100 | Edit 2 | Edit 3 | Edit 4 | Edit 5 |
 |---|---|---|---|---|---|
-| DC | 4,872 / 41,412 | 348 / 2,958 | 48 / 408 | 528 / 4,488 | 48 / 408 |
-| DO | 1,896 / 16,116 | 300 / 2,550 | 48 / 408 | 204 / 1,734 | 24 / 204 |
+| partner project A | 4,872 / 41,412 | 348 / 2,958 | 48 / 408 | 528 / 4,488 | 48 / 408 |
+| partner project B | 1,896 / 16,116 | 300 / 2,550 | 48 / 408 | 204 / 1,734 | 24 / 204 |
 | BaseApp | 68,808 / 584,868 | 228 / 1,938 | 36 / 306 | 1,500 / 12,750 | 24 / 204 |
 | sandbox-data-tests | 156 / 1,326 | 156 / 1,326 | 132 / 1,122 | none | 132 / 1,122 |
 
 Baseline (one new test): 12 at S=10, 102 at S=100.
 
-## DC (Continia Document Capture tests)
+## Partner project A
 
 145 files, 135 codeunits, 3,191 procedures; 1,301 tests, all walked, no parse errors. 458 tests
 carry `[HandlerFunctions]`; 17 event subscriber procedures in the test app are never walked.
@@ -73,24 +73,16 @@ carry `[HandlerFunctions]`; 17 event subscriber procedures in the test app are n
   (2.3%); a procedure in a non-codeunit test-app object 5; `BindSubscription` 5.
 - Most common targets: `Assert` (841 tests), `Library - Variable Storage` (540),
   `Library - Purchase` (528), `Library - ERM` (426), `Library - Lower Permissions` (406),
-  `Library - Random` (400), `Library - Utility` (397), then the app's own `CDC Capture Management`
-  (347), `CDC Record ID Mgt.` (346), `CDC Approvals Bridge` (332).
+  `Library - Random` (400), `Library - Utility` (397), then three of the app's own codeunits (347,
+  346 and 332).
 - Sharing, over 2,528 reached procedures: p50 1, p90 18, p99 169, max 406. Over the 1,227 reached
   non-test procedures: p50 4, p90 29, p99 185, max 406.
-- Top 10: `CDC Library - Permission.ResetPermissionLogging` 406,
-  `CDC Library - DC.GetPurchDocCatCode` 390, `CDC Library - DC Document.CreateDocumentValue` 334,
-  `CDC Library - DC Document.CreateDCDocument` 318, `CDC Library - DC.GetDocTypeForDCDocument` 318,
-  `CDC Library - Purchase.CreateVendor` 267,
-  `CDC Library - Document Pages.OpenDocumentListAndFindDocument` 221,
-  `CDC Library - User Mgt..UpdateUserEmail` 205, `CDC Library - Permission.SetSuperPermission` 201,
-  `CDC Library - Workflow.EnableDCWorkFlow2` 185.
-- Edits: (1) `CDC Library - Permission.ResetPermissionLogging` 406; (2)
-  `CDC Match (Test).AdjustRefDocument` 29; (3)
-  `CDC Test Field Trans (Test).CreateTemplateFieldBasedOnTranslation` 4; (4)
-  `CDC Storage Models.NotificationHandler` 44; (5)
-  `CDC Register (Test).PurchaserTranslationModalPageHandler` 4.
+- Top 10, all procedures of the app's own test libraries (permissions, documents, vendors, users,
+  workflow): 406, 390, 334, 318, 318, 267, 221, 205, 201, 185.
+- Edits: (1) a permission helper 406; (2) a match helper 29; (3) a field helper 4; (4) a
+  notification handler 44; (5) a modal page handler 4.
 
-## DO (Continia Document Output tests)
+## Partner project B
 
 104 files, 103 codeunits, 1,695 procedures; 1,287 tests, all walked, no parse errors. 82 tests
 carry `[HandlerFunctions]`; 31 event subscriber procedures in the test app are never walked.
@@ -99,24 +91,13 @@ carry `[HandlerFunctions]`; 31 event subscriber procedures in the test app are n
 - Unfollowed edges: 1,281 tests (99.5%): codeunit outside the test app 1,281, of which named like a
   library 1,260 (97.9%); `BindSubscription` 78 (6.1%); `Codeunit.Run` 20 (1.6%).
 - Most common targets: `Library Assert` 794, `Assert` 466, `Any` 323, `Library - Sales` 238,
-  `Library - Random` 129, then the app's `CDO Core Event Handler` 114,
-  `CDO E-Document Response` 95.
+  `Library - Random` 129, then two of the app's own codeunits (114 and 95).
 - Sharing, over 1,638 reached procedures: p50 1, p90 5, p99 42, max 158. Over the 351 reached
   non-test procedures: p50 4, p90 25, p99 104, max 158.
-- Top 10: `CDO Library - Setup.InitializeCDOSetup` 158,
-  `CDO Library - Email Template.MockEmailTemplateLine` 152,
-  `CDO Library - Features.GetProductCode` 108,
-  `CDO Library - Email Template.MockEmailTemplateHeader` 104,
-  `CDO Library - Features.DisableFeature` 85,
-  `CDO Library - Email Template.MockSalesInvoiceEmailTemplate` 84,
-  `CDO Library - Output Profile.MockOutputProfile` 75, `CDO Library - CDN.CreateSenderProfile` 73,
-  `CDO Library - CDN.CreateCDNCustomerSetupForCustomer` 72,
-  `CDO Library - Features.EnableFeature` 71.
-- Edits: (1) `CDO Library - Setup.InitializeCDOSetup` 158; (2)
-  `CDO Email Template Mgt Tests.Initialize` 25; (3)
-  `CDO Library - Payment Link.VerifyPaymentLinkTemplate` 4; (4)
-  `CDO Email Editor Page Tests.CancelEmailConfirmHandler` 17; (5)
-  `CDO Set Handled On Posted Test.EnableChangeLogModificationFor` 2.
+- Top 10, all procedures of the app's own test libraries (setup, templates, features, profiles):
+  158, 152, 108, 104, 85, 84, 75, 73, 72, 71.
+- Edits: (1) a setup helper 158; (2) a test codeunit's own initialize procedure 25; (3) a check
+  helper 4; (4) a confirm handler 17; (5) a change log helper 2.
 
 ## BaseApp (Microsoft BaseApp tests)
 
@@ -170,21 +151,21 @@ procedures in the test app are never walked.
 
 - The distribution is very skewed. A median helper edit turns 2 to 4 tests new on every real
   suite, and a p90 edit 19 to 29, which at S=100 is a 2k to 3k extra-execution verify. The top of
-  the tail is the problem: a shared setup helper turns 158 (DO), 406 (DC) or 5,734 (BaseApp) tests
-  new, which at S=100 is 16k, 41k and 585k extra test executions. A reachable-set digest would
+  the tail is the problem: a shared setup helper turns 406 (partner project A), 158 (partner
+  project B) or 5,734 (BaseApp) tests new, which at S=100 is 41k, 16k and 585k extra test executions. A reachable-set digest would
   need a cap or a refusal above some N, not only a digest change.
 - The most-shared procedures are all set-up or permission helpers, not assertion helpers: the
   assertion libraries (`Assert`, `Library Assert`) and the Microsoft test libraries are OUTSIDE
-  every one of these test apps. So on DC, DO and BaseApp, the "strengthen a shared assertion
+  every one of these test apps. So on both partner projects and BaseApp, the "strengthen a shared assertion
   helper" case R371 describes is mostly invisible to a TEST-APP reachable digest too: 74% to 99% of
   tests reach a library in another app, and the walk stops there.
-- Handlers matter: a handler edit turns 17 (DO), 44 (DC) and 125 (BaseApp) tests new; the product
+- Handlers matter: a handler edit turns 44 (partner project A), 17 (partner project B) and 125 (BaseApp) tests new; the product
   walk does not follow `[HandlerFunctions]` today, so a digest built on it unchanged would miss
   every one of them.
 - Other unfollowed kinds are small but not zero: `BindSubscription` (subscribers of a bound
   codeunit, 6.1% of partner project B, 12.4% of BaseApp), `Codeunit.Run` (1.6% to 5.1%), with-statement
   receivers (13.9% of partner project A), interface dispatch (44 BaseApp tests).
-- Cost of the walk is not the obstacle: under a second on DC and DO, 15.6 s on the whole of
+- Cost of the walk is not the obstacle: under a second on both partner projects, 15.6 s on the whole of
   BaseApp. RAM is: 2.6 GB peak on BaseApp, most of it the source texts and parse facts that
   `planVerify` already holds today for the TestPage scan.
 
@@ -198,10 +179,10 @@ bun scripts/r371-reach-measure/measure.ts <label> <test-dir> <symbol-packages-di
 bun scripts/r371-reach-measure/deps.ts    <label> <test-dir> <symbol-packages-dir | ->
 ```
 
-Symbol packages used: DO `U:/Git/do-rel2/Test/.alpackages` (20 packages); sandbox-data-tests
+Symbol packages used: partner project B's own `Test/.alpackages` (20 packages); sandbox-data-tests
 `U:/Git/LethAL-wt/lane-bugs/fixtures/sandbox-data-tests/.alpackages` (8 packages; the folder is
 gitignored and absent in the r371 worktree, so the one in the lane-bugs worktree was read, read-only).
-DC has no `.app` files anywhere under `U:/Git/DC` (both `.alpackages` folders are empty), and
+Partner project A has no `.app` files (both `.alpackages` folders are empty), and
 BaseApp's Test tree has none, so on those two an object is EXTERNAL when the test app does not
 declare it ("not in the test app" mode). BaseApp's tree is 35 test apps (35 `app.json`); as in r1
 it is measured as one test app, so a call between two of its apps is FOLLOWED.
@@ -226,7 +207,7 @@ for a subscriber codeunit.
 | BaseApp | 40,291 | 15.8% (6,382) / 3.9% (1,570) | 14.6% / 15.4% | 6,383 / 40,291 / 40,291, 100% | 1,571 / 40,291 / 40,291, 100% | 6,395 / 40,291 / 40,291, 100% | 1,587 / 40,291 / 40,291, 100% | 2,782 MB, 17.2 s |
 | sandbox-data-tests | 68 | 0% / 0% | 0% / 0% | 1 / 1 / 13, 0% | same | 68 / 68 / 68, 100% (one object) | same | 591 MB, 0.4 s |
 
-p99 is the "all tests" value on every real suite (the subscriber codeunits). Plainly: on DC one
+p99 is the "all tests" value on every real suite (the subscriber codeunits). Plainly: on partner project A one
 ordinary procedure edit turns more than 50 tests new about one time in five (19.6%), and one
 global/header/trigger edit about one time in two (53.8%). On partner project B the strict fallback alone is 89
 tests, so every edit exceeds 50. On BaseApp every edit exceeds 50 under either definition.
@@ -256,7 +237,7 @@ EXTERNAL (the test keeps its reachable digest; the dependency is covered by C3's
 
 8. A member on a variable of a codeunit or other object the test app does not declare (and no
    test-app extension answers the member), when a dependency symbol package declares it by name
-   or id (DO, sandbox). With no symbol packages (DC, BaseApp): whenever the test app does not
+   or id (partner project B, sandbox). With no symbol packages (partner project A, BaseApp): whenever the test app does not
    declare it.
 9. An object run by name (`Codeunit.Run(Codeunit::X)`, ...) of such an object.
 
@@ -282,7 +263,7 @@ UNFOLLOWED (the test takes the broad fallback):
 
 Unfollowed kinds that fired, in tests (tests where it is the only kind):
 
-| Kind | DC | DO | BaseApp |
+| Kind | partner project A | partner project B | BaseApp |
 |---|---|---|---|
 | BindSubscription | 5 (5) | 78 (78) | 5,057 (4,812) |
 | RecordRef/FieldRef trigger-capable | 32 (32) | 6 (6) | 1,054 (951) |
@@ -293,12 +274,11 @@ Unfollowed kinds that fired, in tests (tests where it is the only kind):
 | object declared nowhere visible | 0 | 5 (5) | n/a (no symbols) |
 
 Most common targets: partner project A `RecordRef.DELETEALL` (32 tests), a partner test helper's `AddParameter`
-and `.GetParameterValue` (5 each, a test-app table's procedures); DO BindSubscription in
-`CDO Events Tests` (23) and `CDO eDoc Batch Dispatch Tests` (21), `RecordRef.Modify` (6); BaseApp
+and `.GetParameterValue` (5 each, a test-app table's procedures); partner project B BindSubscription in
+two of its test codeunits (23 and 21), `RecordRef.Modify` (6); BaseApp
 BindSubscription in `Library - CRM Integration` (826) and `API Mock Events` (349), `FieldRef.Validate`
-(772), `RecordRef.Insert` (363). DO's five "declared nowhere visible" are all calls on codeunit
-`CDO Set Handled On Posted Docs`: the app's source under `U:/Git/do-rel2/Cloud` declares it, the
-local symbol package (Continia Document Output 28.4.0.333577) does not. That is a stale local symbol
+(772), `RecordRef.Insert` (363). Partner project B's five "declared nowhere visible" are all calls
+on one codeunit of the app: the app's source declares it, the local symbol package does not. That is a stale local symbol
 package, and failing closed did what it should.
 
 A first r2 run counted a Variant's `Is*` calls as UNFOLLOWED; that put 1,362 BaseApp tests on the
@@ -308,8 +288,8 @@ case 13 now excludes them. The figures here are from the corrected run.
 ## With-receivers (I4)
 
 Bare-call sites inside a `with` that their own codeunit does not declare (the only sites where the
-with-target decides the callee): DC 7, all 7 resolve through the target's declared type. DO,
-BaseApp and sandbox-data-tests have none. r1's "181 DC tests with a with-statement receiver" were
+with-target decides the callee): partner project A 7, all 7 resolve through the target's declared type.
+Partner project B, BaseApp and sandbox-data-tests have none. r1's 181 tests with a with-statement receiver were
 these 7 sites reached by 181 tests. No with-edge is left UNFOLLOWED on any suite.
 
 ## Subscribers (C2)
@@ -341,16 +321,16 @@ to the same procedure's object (all tests, before the fallback and subscribers a
 
 | Suite | Edit | Procedure | Procedure level | Object level |
 |---|---|---|---|---|
-| DC | 1 | CDC Library - Permission.ResetPermissionLogging | 406 | 406 |
-| DC | 2 | CDC Match (Test).AdjustRefDocument | 29 | 34 |
-| DC | 3 | CDC Test Field Trans (Test).CreateTemplateFieldBasedOnTranslation | 4 | 8 |
-| DC | 4 | CDC Storage Models.NotificationHandler | 44 | 54 |
-| DC | 5 | CDC Register (Test).PurchaserTranslationModalPageHandler | 4 | 59 |
-| DO | 1 | CDO Library - Setup.InitializeCDOSetup | 158 | 229 |
-| DO | 2 | CDO Email Template Mgt Tests.Initialize | 25 | 25 |
-| DO | 3 | CDO MergeFieldFinder Tests.CreateSalesperson | 4 | 21 |
-| DO | 4 | CDO Email Editor Page Tests.CancelEmailConfirmHandler | 17 | 18 |
-| DO | 5 | CDO Set Handled On Posted Test.EnableChangeLogModificationFor | 2 | 5 |
+| partner project A | 1 | a permission helper | 406 | 406 |
+| partner project A | 2 | a match helper | 29 | 34 |
+| partner project A | 3 | a field helper | 4 | 8 |
+| partner project A | 4 | a notification handler | 44 | 54 |
+| partner project A | 5 | a modal page handler | 4 | 59 |
+| partner project B | 1 | a setup helper | 158 | 229 |
+| partner project B | 2 | a test codeunit's own initialize procedure | 25 | 25 |
+| partner project B | 3 | a salesperson helper | 4 | 21 |
+| partner project B | 4 | a confirm handler | 17 | 18 |
+| partner project B | 5 | a change log helper | 2 | 5 |
 | BaseApp | 1 | Library - Application Area.ClearApplicationAreaCache | 5,734 | 5,738 |
 | BaseApp | 2 | SCM Warehouse Management II.ItemTrackingLinesPageHandler | 19 | 92 |
 | BaseApp | 3 | ERM Dimension Priority.CreateServiceContract | 3 | 32 |
@@ -366,25 +346,22 @@ grows most for helpers that live in test codeunits (edits 3 and 5).
 Sizes are the local `.app` files in the symbol-packages folder: a PROXY for what bcdev would
 download per run, not a measured download.
 
-**DC** (`Test/app.json`; implicit `application` 26.0.0.0 and `platform` 26.0.0.0). Non-Microsoft,
-all Continia Software 27.x: Continia Approvals, Continia Business Foundation, Continia Connector
-App, Continia Core, Continia Core Internal Activation App, Continia Core SMTP Connector, Continia
-Delivery Network, Continia Document Capture, Continia Online Connector, Continia System
-Application (10). Microsoft 23.0.0.0: Any, Email - SMTP API, Library Assert, Library Variable
+**Partner project A** (`Test/app.json`; implicit `application` 26.0.0.0 and `platform` 26.0.0.0).
+Non-Microsoft, all the partner's own apps: 10. Microsoft 23.0.0.0: Any, Email - SMTP API, Library Assert, Library Variable
 Storage, Permissions Mock, System Application Test Library, Test Runner, Tests-TestLibraries (8).
 No local packages, so no transitive closure and no sizes.
 
-**DO** (`Test/app.json`; implicit `application`/`platform` 28.0.0.0). Closure over the 20 local
+**Partner project B** (`Test/app.json`; implicit `application`/`platform` 28.0.0.0). Closure over the 20 local
 packages, all 20 in it:
 
 | Publisher | Name | Version | Direct / transitive | Bytes |
 |---|---|---|---|---|
-| Continia Software | Continia Document Output | 28.4.0.333577 | direct | 8,248,067 |
-| Continia Software | Continia Delivery Network | 28.4.0.334646 | direct | 3,847,269 |
-| Continia Software | Continia Core | 28.4.0.302270 | direct | 2,346,272 |
-| Continia Software | Continia System Application | 28.4.0.305675 | direct | 235,859 |
-| Continia Software | Continia Connector App | 28.4.0.305675 | transitive | 55,856 |
-| Continia Software | Continia Core Internal Activation App | 28.0.0.218906 | direct | 29,071 |
+| the partner | the app under test | 28.x | direct | 8,248,067 |
+| the partner | app 2 | 28.x | direct | 3,847,269 |
+| the partner | app 3 | 28.x | direct | 2,346,272 |
+| the partner | app 4 | 28.x | direct | 235,859 |
+| the partner | app 5 | 28.x | transitive | 55,856 |
+| the partner | app 6 | 28.x | direct | 29,071 |
 | Microsoft | Base Application | 28.0.46665.48632 | transitive | 46,321,577 |
 | Microsoft | System Application | 28.0.46665.48632 | transitive | 15,985,079 |
 | Microsoft | System | 28.0.48590.0 | transitive | 4,343,823 |
@@ -418,8 +395,8 @@ through the app's `Platform`). Read and SHA-256: 0 ms, RSS 74 to 75 MB.
 
 | Suite | Symbols | Parse | Walk | Peak RSS (after symbols / after parse) |
 |---|---|---|---|---|
-| DC | none | 0.5 s | 0.3 s | 290 MB (88 / 209) |
-| DO | 0.4 s | 0.2 s | 0.1 s | 671 MB (592 / 644) |
+| partner project A | none | 0.5 s | 0.3 s | 290 MB (88 / 209) |
+| partner project B | 0.4 s | 0.2 s | 0.1 s | 671 MB (592 / 644) |
 | BaseApp | none | 11.3 s | 5.9 s | 2,782 MB (89 / 1,588) |
 | sandbox-data-tests | 0.4 s | 0.0 s | 0.0 s | 591 MB (579 / 588) |
 
@@ -430,7 +407,7 @@ all of it Base Application's `SymbolReference.json` (parsed one package at a tim
 
 - Failing closed costs little on partner project A (3.3% of tests on the fallback) and a lot on BaseApp (15.8%).
   On partner project B the fallback is almost entirely BindSubscription (78 of 89). If BindSubscription stops
-  counting as UNFOLLOWED because subscriber codeunits are already in every digest, DO falls to
+  counting as UNFOLLOWED because subscriber codeunits are already in every digest, that project falls to
   0.9% and BaseApp to 3.9%.
 - The subscriber rule is the larger cost. 6% (partner project A), 10% (partner project B) and 15% (BaseApp) of procedure edits
   land in a subscriber codeunit and turn EVERY test new. That alone sets p99 to "all tests" on

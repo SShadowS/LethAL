@@ -41,13 +41,13 @@ collides: BC writes a fresh id.
 ## How many mutants this touches (offline, 2026-10-05, master 1b149422)
 
 Every `flip-boolean-literal` mutant whose literal is exactly the second argument of a two-argument
-Record `Insert` (claimed, or an unresolved receiver), counted on the fixtures (17 projects), CDO
-(6) and BC.History (519):
+Record `Insert` (claimed, or an unresolved receiver), counted on the fixtures (17 projects), a
+partner's projects (6) and BC.History (519):
 
 | set | `false -> true` (can collide) | `true -> false` (cannot) |
 |---|---|---|
 | fixtures | 0 | 0 |
-| CDO | 0 | 0 |
+| the partner's projects | 0 | 0 |
 | BC.History | **0** | 20 (17 claimed, 3 on unresolved `Rec` in `QltyCreateInspectionAPI.Page.al`) |
 
 No source anywhere writes a literal `false` as InsertWithSystemId, so the only direction that can

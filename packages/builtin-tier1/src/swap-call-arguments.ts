@@ -14,7 +14,7 @@ import { synthesizeAfter } from "./mutate-helpers";
  * `SwapCallArguments` — rewrite `Foo(A, B)` -> `Foo(B, A)` for two same-typed arguments.
  *
  * Spec: `docs/superpowers/specs/2026-08-03-r82-swap-call-arguments-design.md`.
- * Footprint: `docs/measurements/README.md` §R82 — 893 candidate sites on Continia Document Output,
+ * Footprint: `docs/measurements/README.md` §R82 — 893 candidate sites on a partner project,
  * 340 of them provable under the predicate below (26x the pre-committed cost bar).
  *
  * TIER 1, and that is a judgement rather than an accident: design.md §4 defines tier 1 as the

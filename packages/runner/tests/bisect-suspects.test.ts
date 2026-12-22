@@ -172,7 +172,7 @@ describe("isolateBreakingMutants: suspects from alc's diagnostics (R735)", () =>
 // budget on singleton compiles of innocents. At most MAX_CLEARED_SUSPECTS_PER_ROUND suspects may
 // compile fine alone in one round; then that round falls back to halving. A suspect that FAILS
 // alone (a culprit) does not count, so a round that names many real culprits is unchanged (R735's
-// DC run: 15 culprits named at once, none cleared).
+// partner project run: 15 culprits named at once, none cleared).
 describe("isolateBreakingMutants: a cascade of innocent suspects (R743)", () => {
   test("B11: one culprit, alc points at 60 innocents: isolated by halving after 8 of them", async () => {
     const culprit = m(1500);
