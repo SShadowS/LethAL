@@ -105,8 +105,8 @@ REPORTABLE, and each needs a stated cause before it is accepted:
 
 Rule these out with measurement, in this order — each is cheap and offline:
 
-1. **Which frame are the line numbers in?** Instrumentation multiplies file length (a 364-line
-   Continia codeunit becomes 3,177). Parse the INSTRUMENTED file, bucket the real rows against its
+1. **Which frame are the line numbers in?** Instrumentation multiplies file length (one real
+   364-line codeunit becomes 3,177). Parse the INSTRUMENTED file, bucket the real rows against its
    procedure ranges, and bucket them against the original's too. The frame that reproduces what the
    run actually attributed is the frame in use.
 2. **Are the rows even present?** `LETHAL_FENCED_COVERAGE_DUMP=<path>` writes the raw rows per test.

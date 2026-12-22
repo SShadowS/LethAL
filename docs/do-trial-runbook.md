@@ -100,7 +100,7 @@ bun packages/runner/src/cli.ts run \
 ```
 
 - **selector ids** must sit inside DO's `idRanges`, and the range MOVES between versions: ids this
-  page once named fell out of range on DO 29 (found 2026-09-02, first DO 29 run). Do not copy ids
+  page once named fell out of range on the next major version (found 2026-09-02, on its first run). Do not copy ids
   from a document; let `lethal init --project <DO>/DocumentOutput/Cloud` read `app.json` and pick
   free ones, or put `selectorIds` in the config.
 - **`--only`** (R41) narrows mutants. Without it the artifact carries a guard for every site and

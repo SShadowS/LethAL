@@ -293,6 +293,8 @@
     "probe-grammar-crosscheck.test.ts",
     "probe-parser-equivalence.ts",
     "prod-identity-keys.ts",
+    "public-text-check.test.ts",
+    "public-text-check.ts",
     "r121-classify-eval.ts",
     "r161-emit-proof.ts",
     "r216-classify-gained.test.ts",

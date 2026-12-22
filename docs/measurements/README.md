@@ -22,7 +22,7 @@ Read this before choosing a corpus for a cross-check. Two of the paths below are
 | path | what it is | `.al` files parsed | sha256 (first 16) |
 | --- | --- | ---: | --- |
 | `U:/Git/do-rel2/Cloud` | Continia Document Output. **The reference corpus** R013's admission bar is calibrated on | not given | `9a8e8831449208cc` |
-| `U:/Git/do-lethal/Cloud` | **THE SAME CORPUS.** A second worktree of the same repository at the same commit (`5f2a71d3`), on a different branch. Byte-identical today; will diverge the moment either branch moves | the same | `9a8e8831449208cc` |
+| `U:/Git/do-lethal/Cloud` | **THE SAME CORPUS.** A second worktree of the same repository at the same commit, on a different branch. Byte-identical today; will diverge the moment either branch moves | the same | `9a8e8831449208cc` |
 | `U:/Git/DC/Cloud` | Continia Document Capture. Same vendor, different product. Genuinely distinct | not given | `dcad155c4ecdb38e` |
 | `U:/Git/BusinessCentral.Sentinel` | Different vendor, small. Genuinely distinct | 67 | `9363656ed52020e0` |
 
@@ -316,20 +316,20 @@ line + operator, **0 mismatches**):
 target codeunit is many times the original's length (instrumentation injects a guard per site),
 and BC's rows for that object carry line numbers across the instrumented range — so the lines ARE in
 the instrumented frame, settling unknown #6 properly this time. Bucketing the real rows against the instrumented
-procedure ranges names exactly the five procedures the run attributed
+procedure ranges names exactly the procedures the run attributed
 (`SendPeriodStatements`, both `ChangeAut*ToManual`, `CreateStatement`, `IsCustomerStatementReport`);
-bucketing them against the ORIGINAL frame names eleven, none of which match what the run produced.
+bucketing them against the ORIGINAL frame names others, none of which match what the run produced.
 The map is doing precisely what the payload supports.
 
 **Those survived -> no-coverage moves are discriminated (2026-07-28), and the answer was already in the dumps — the fence is
 RIGHT, the hub's covering sets were false.** Inverting the hub dump's per-mutant `coveringTests`
-into per-test procedure sets shows the five `ChangeAutomaticToManual_*` tests sharing ONE IDENTICAL
-11-procedure set — the `CreateOrSendAutStatements` call tree plus the two `ChangeAu(t)omaticToManual`
-they genuinely execute. An identical set across five tests with different bodies is not genuine
-per-test coverage, and it is proven false for `...WhenNoLastDate...`: it calls
-`ChangeAuatomaticToManual('CUST001', 0D, ...)`, whose callee's first statement is
-`if LastDate = 0D then exit;`, and its setup library only INSERTs records — so nine of the eleven
-are unreachable from it on ANY runner. The client-side mechanism is precise:
+into per-test procedure sets shows the `ChangeAutomaticToManual_*` tests sharing ONE IDENTICAL
+procedure set — the `CreateOrSendAutStatements` call tree plus the two `ChangeAu(t)omaticToManual`
+they genuinely execute. An identical set across tests with different bodies is not genuine
+per-test coverage, and it is proven false for `...WhenNoLastDate...`: it passes a blank date to
+`ChangeAuatomaticToManual`, which leaves at its first statement when the date is blank,
+and its setup library only INSERTs records — so most of the set
+is unreachable from it on ANY runner. The client-side mechanism is precise:
 `buildCoverageMap` (bcdev-backend.ts) selects the payload entry with
 `wireCoverage.find(e => e.testObjectId === testCodeunitId)` and never matches `testMethodId`,
 though the wire protocol keys coverage entries per method — so with a multi-entry payload the
@@ -337,7 +337,7 @@ requested test is credited with another method's coverage (filed as R63).
 
 So the two readings collapse: those hub `survived` verdicts were **vacuous** — mutants scored on
 the fence against tests that never executed the mutated code — and fenced `no-coverage` is the
-correct verdict. DO's suite genuinely never executes those nine procedures on either runner: every
+correct verdict. DO's suite genuinely never executes those procedures on either runner: every
 test that tries flips the customer to Manual at the `ChangeAuatomaticToManual` early-exit or stops
 at the negative-balance guard. They are a Document Output test-gap finding, not a LethAL defect.
 The fence's per-test attribution is precise everywhere it can be checked: its covered mutants
@@ -403,16 +403,16 @@ sandbox fixture on Cronus281 and a Document Output test codeunit on the BC28 env
   `testMethodId` (`ClampPercentRuns` = -853933102 across calls and across single/multi-method
   runs), with per-method-correct content. No multi-entry payload, no cross-call accumulation.
 - On DO, `ChangeAutomaticToManual_WhenNoLastDate_ShouldReturnFalse` — a test that provably exits
-  at its callee's first statement — is credited by the SERVER with 67 procedures, but its
+  at its callee's first statement — is credited by the SERVER with many procedures, but its
   target-codeunit subset is exactly `ChangeAuatomaticToManual` + one unresolved
   methodId: correct. The server's per-method attribution is fine.
-- The 11-procedure sets from the differential are EXACTLY `{the one genuinely-executed public} ∪
-  {all ten LOCAL procedures of the target codeunit}`. The expansion in `buildCoverageMap` — credit EVERY local
+- The identical sets from the differential are EXACTLY `{the one genuinely-executed public} ∪
+  {all LOCAL procedures of the target codeunit}`. The expansion in `buildCoverageMap` — credit EVERY local
   in the object when one methodId fails to resolve — manufactured them.
 
-**Why locals are unresolvable:** DO's compiled `SymbolReference.json` lists exactly the 5 public
-methods of the target codeunit with hash-like ids (`ChangeAuatomaticToManual` = -1870514509). Locals carry the
-same hash-shaped ids (`ChangeAutomaticToManual` = 1921874138, pinned empirically — it is the only
+**Why locals are unresolvable:** DO's compiled `SymbolReference.json` lists exactly the public
+methods of the target codeunit, `ChangeAuatomaticToManual` among them, with hash-like ids. Locals carry the
+same hash-shaped ids (`ChangeAutomaticToManual`'s was pinned empirically — it is the only
 other member of the target codeunit in the test's entry) but appear NOWHERE in the symbol file, and the hash did
 not yield to java/djb2/fnv/crc32/dotnet-classic candidates (recorded so nobody re-tries blindly).
 
@@ -467,7 +467,7 @@ rationalised afterwards.
 
 **Measured 2026-08-02** on Continia Document Output (`U:/Git/do-rel2`, Cloud at 28.4.0.0 — the
 version the environment actually runs), through the hub (`bcdev_test_run`, `coverage: "procedure"`),
-on the `lethal-do-trial` Continia environment `f19aca88`:
+on a hosted Continia trial environment:
 
 **The share of mutants covered EXCLUSIVELY by TestPage tests is well under the 5% bar**, so R69
 closes. (The per-class figures are not published.)
@@ -517,7 +517,7 @@ The live half needs a running environment with the app under test published, cre
 **R76's "cannot be reproduced against any checkout on this machine" was wrong.** R76's
 test-file figure reproduces EXACTLY against `U:/Git/do-rel2/Test` (`grep -rl TestPage` over its
 `.al` files) — R76 was looking at `U:/Git/DO`, a different and much smaller checkout. The figure was
-still misleading, but for a different reason than "unreproducible": only about half of those files
+still misleading, but for a different reason than "unreproducible": only some of those files
 contain a TestPage TEST; the others mention `TestPage` elsewhere. Per test, the share is far below
 the per-file share.
 
@@ -702,9 +702,9 @@ Verbatim refusal text, all four refusing arms:
 
 The seven arms above supported the sentence *"there is no third mode"*, which an adversarial review
 of the R13 decision refuted by pointing at the censused project itself:
-`U:/Git/do-rel2/Test/Src/E-Seal/CDOESealSetupTests.Codeunit.al` declares `TestPermissions =
-Disabled` — so it is inside finding 1's evidence — and then calls
-`LibraryLowerPermissions.SetO365Basic()` in its own `Initialize()`. Permission checks are then ON
+`U:/Git/do-rel2/Test/Src/E-Seal/CDOESealSetupTests.Codeunit.al` switches the `TestPermissions` property
+off — so it is inside finding 1's evidence — and then lowers its own session to a basic user through
+Microsoft's `LibraryLowerPermissions` in its setup. Permission checks are then ON
 and the session is not SUPER while production code runs.
 
 `scripts/r13-probe/` (a standalone probe app, ids 71500–71510, depending on `Tests-TestLibraries`
@@ -799,8 +799,8 @@ had been counted, by a name census. This is the general count, and it needs the 
 a call's arguments carry no declared types at the site.
 
 **Counting rule pre-committed at `ef28f58`, before this ran** (R13's discipline at `349901a`).
-Script: `scripts/census-swap-call-arguments.ts`. Corpus: `U:/Git/do-rel2/Cloud` — Continia Document
-Output 28.4.0.0, its `.al` files after excluding `.dependencies/` and `Mutation*`. Denominator: R13's
+Script: `scripts/census-swap-call-arguments.ts`. Corpus: a partner
+project's release worktree, its `.al` files after excluding `.dependencies/` and `Mutation*`. Denominator: R13's
 shipped-mutant count on the same project.
 
 ### The funnel
@@ -885,7 +885,7 @@ mutants per component, so both mutants survive at one site. **Marginal == gross 
   fewer than two arguments the type table can type at all — member expressions (`Rec."No."`), call
   results, and anything declared outside `symbols.objects`. The true footprint is larger than 893
   by an unknown amount; nothing here estimates it.
-- **One project.** Document Output is one codebase with one house style. Argument-heavy call sites
+- **One project.** The corpus is one codebase with one house style. Argument-heavy call sites
   are a style artifact as much as a language one.
 - **The pair choice is deterministic, not exhaustive.** One mutant per site, on the first qualifying
   (i, j). A site with three same-typed arguments admits more swaps than are counted here.
@@ -989,7 +989,7 @@ here as measured and neither was.**
 
 - **Not a rate.** Six arms on a fixture written for them cannot say how often a real suite notices a
   real swap. That is R85, and its instrument must not be this fixture. Note for whoever runs it: the
-  population is **390** — what `swapCallArguments.targets` actually claims on `do-rel2/Cloud` — not
+  population is **390** — what `swapCallArguments.targets` actually claims on that census's corpus — not
   the census's 340. The census pairs over all arguments and then checks whether the chosen pair was
   two identifiers; the operator filters to identifiers first and then pairs, so it finds pairs the
   census skipped. Sampling 340 would describe something the product does not emit.
@@ -1755,7 +1755,7 @@ measured. Full round-by-round investigation, including the three failed counting
 
 ## First per-operator kill rates on REAL code, one codeunit, one PR suite (2026-09-02)
 
-The Support session's run of PR 53470 on DO 29 (four files, dominated by one large matcher
+The Support session's run of one pull request of a partner project (dominated by one large matcher
 codeunit; the PR's own suite; hosted DemoPortal sandbox). This was the first per-operator kill-rate
 reading on real code: every earlier kill-rate figure in this repository is from a fixture written to
 be killed. **One codeunit, one suite, survivors unclassified** (no reader has marked equivalents), so
@@ -1783,8 +1783,8 @@ took about four times as long on the sandbox as on a container ([[R198]]).
 measure `classifyHangCapable`'s claim rate before any code ships, and report the declined-unresolved
 rate beside it. `scripts/census-hang-capable.ts`, task 3 of the plan.
 
-On both corpora (`U:/Git/do-rel2/Cloud` and `U:/Git/do-lethal-53470/Cloud`) the classifier tags
-about 1% of assignments, and declines a little over a tenth of the in-loop sites as unresolved. The
+On both corpora (two worktrees of a partner project, below "the release worktree" and "the second
+worktree") the classifier tags about 1% of assignments, and declines a little over a tenth of the in-loop sites as unresolved. The
 per-corpus counts are not published.
 
 **Re-measured 2026-09-08 after [[R210]] was fixed, and the figures above are the CURRENT ones.** R210
@@ -1828,7 +1828,7 @@ scope: a follow-up should read a sample of the declined sites before treating th
 
 `lethal-53470-run3/lethal.sqlite`, run 1: its 8 `timeout-killed` mutants (the run's other verdict
 counts are not published). Cross-checked line-for-line against the census's tagged rows on
-`do-lethal-53470/Cloud`.
+the second worktree.
 
 | line | procedure | operator | `classifyHangCapable` tags it? |
 | ---: | --- | --- | --- |
@@ -1857,8 +1857,8 @@ line-322 reasoning) is stated in full in this section.
 Commands run:
 
 ```
-bun scripts/census-hang-capable.ts U:/Git/do-rel2/Cloud <out.json>
-bun scripts/census-hang-capable.ts U:/Git/do-lethal-53470/Cloud <out.json>
+bun scripts/census-hang-capable.ts <release worktree> <out.json>
+bun scripts/census-hang-capable.ts <second worktree> <out.json>
 ```
 
 ### Precision: how many of the eight recovered mutants' sites carry a false alarm alongside the real hang
@@ -1866,10 +1866,10 @@ bun scripts/census-hang-capable.ts U:/Git/do-lethal-53470/Cloud <out.json>
 Recall is the six-of-eight table above. Precision asks the other direction: at the sites the
 classifier DOES tag, how many of the deployed mutants there were not actually the hang? Re-derived
 directly from `lethal-53470-run3/lethal.sqlite`'s `mutants` table, joined against the census's own
-`taggedRows` for `do-lethal-53470/Cloud` by exact `(file, line)`:
+`taggedRows` for the second worktree by exact `(file, line)`:
 
 Of the corpus's tagged sites, exactly **5** fall inside this one deployed run's file
-(`CDOTemplateVariantMgt.Codeunit.al`, the source of the eight recovered above), at lines 74, 76, 84,
+(one codeunit, the source of the eight recovered above), at lines 74, 76, 84,
 107 (`FindMatchingTemplateLine`) and 323 (`SubstituteDateFormulas`, the tagged NEIGHBOUR of the
 real, untagged hang at line 322; see the miss discussed above). Those 5 sites carry **9** deployed
 mutants between them (some lines carry two operators). Their verdicts:
@@ -1904,7 +1904,7 @@ if it were ever violated. Zero violations on either corpus (152 and 182 declined
 quoted-identifier widening above).
 
 **Correction: the split below was NOT reproducible from the committed script, and is now.** The
-figures first published here (19 of 30 on a partner project's release worktree, 16 of 30 on its PR-53470 worktree) came
+figures first published here (19 of 30 on a partner project's release worktree, 16 of 30 on its second worktree) came
 from having a human read the underlying source directly, sample by sample, rather than from running
 `scripts/sample-declined-hang-capable.ts` as it was then committed. That script's own `diagnose`
 function called `ctx.symbols.localsOf`/`resolveProcedure`, the SAME name-keyed lookup
@@ -1926,13 +1926,13 @@ a page, the base table for a `tableextension`), and no source is read by a human
 this is now reproducible by anyone with the two corpora:
 
 ```
-bun scripts/sample-declined-hang-capable.ts U:/Git/do-rel2/Cloud <out.json>
-bun scripts/sample-declined-hang-capable.ts U:/Git/do-lethal-53470/Cloud <out.json>
+bun scripts/sample-declined-hang-capable.ts <release worktree> <out.json>
+bun scripts/sample-declined-hang-capable.ts <second worktree> <out.json>
 ```
 
 Re-run 2026-09-06, after the quoted-identifier widening (152/182 declined sites; stride 5/6):
 
-| cause | do-rel2 (of 30 sampled) | do-lethal-53470 (of 30 sampled) |
+| cause | release worktree (of 30 sampled) | second worktree (of 30 sampled) |
 | --- | ---: | ---: |
 | procedure name declared more than once in its object (overloading); resolves against the WRONG overload's locals/parameters | 15 | 16 |
 | AL named return value (`procedure X(...) Name: Type`), never captured as an assignable symbol | 10 | 10 |
@@ -1940,8 +1940,8 @@ Re-run 2026-09-06, after the quoted-identifier widening (152/182 declined sites;
 | a bare, unqualified reference to the bound record's own field | 3 | 2 |
 
 All 30 of 30 land in one of these four buckets on both corpora, with no residual "unexplained" decline
-in either sample. `do-lethal-53470/Cloud`'s overload count (16) is unchanged from the earlier,
-non-reproducible figure; `do-rel2/Cloud`'s (15, down from the earlier 19) is not. The earlier number
+in either sample. The second worktree's overload count (16) is unchanged from the earlier,
+non-reproducible figure; the release worktree's (15, down from the earlier 19) is not. The earlier number
 counted a site as "overloaded" whenever its procedure name appeared more than once as text in the
 file, which also counts a site sitting inside the FIRST such declaration (where resolution is
 actually correct) as an instance of the defect. The script's node-position check does not have that
@@ -1952,16 +1952,16 @@ fixed.** `collectAlFiles` (duplicated in both scripts at the time) called `readd
 true })` with no sort, and this machine's filesystem does not return a stable order between
 invocations. The sample stride-samples a fixed-size slice of the resulting array, so an unordered
 input handed a DIFFERENT 30 sites to the same corpus on different runs of the identical script. Four
-runs on `do-rel2/Cloud` before this fix gave overload counts of 14, 15, 15, 15 (the "15" first
-published above was one of those runs, not a reproducible result); one `do-lethal-53470/Cloud` run
+runs on the release worktree before this fix gave overload counts of 14, 15, 15, 15 (the "15" first
+published above was one of those runs, not a reproducible result); one run on the second worktree
 gave 14 against the 16 published above, and additionally produced a fifth, genuinely unexplained
 decline the published text said did not exist. `collectAlFiles` is now a single shared function
 (`scripts/lib/collect-al-files.ts`, imported by both scripts rather than duplicated) that sorts the
 file list before returning it. Verified rather than assumed: ran the sample script twice on each
 corpus after the sort and diffed the two runs' full JSON output, byte for byte, on both corpora:
 identical both times. The table above is that deterministic run's output, and it happens to differ
-from the pre-sort run this section previously published in four of its eight cells (do-rel2's named
-return value 11 -> 10 and bare field 2 -> 3; do-lethal-53470's implicit Rec 1 -> 2 and bare field
+from the pre-sort run this section previously published in four of its eight cells (the release worktree's named
+return value 11 -> 10 and bare field 2 -> 3; the second worktree's implicit Rec 1 -> 2 and bare field
 3 -> 2); the overload counts (15, 16) happen not to have moved. No fifth, unexplained bucket survives the
 deterministic run on either corpus, stated as a result of a run that is now reproducible, not as a
 property the method guarantees.
@@ -1983,7 +1983,7 @@ measure a rate for. Answered by construction, not left unmeasured.
 
 **Halt decision (section 3.4): PROCEED.** The bar the spec set was that a claim rate in the
 thousands would mean the rule is wrong rather than merely broad. The measured rate is 57 sites on
-`do-rel2/Cloud` and 61 on `do-lethal-53470/Cloud`, about 0.8 percent of assignments on both, three
+the release worktree and 61 on the second worktree, about 0.8 percent of assignments on both, three
 orders of magnitude below that bar. The stronger evidence is the recovery: of the eight mutants that
 actually hung run 3, the classifier tags six. Of the two it does not, one is correctly out of scope,
 being `empty-block` on a block rather than an assignment, and one is a genuine miss that falls
@@ -1995,7 +1995,7 @@ on spelling.
 **Limit 1: coverage is understated, and by a knowable amount.** About a quarter of in-loop
 assignments decline because the target does not resolve, 152 of 580 and 182 of 666. A 30-site sample
 per corpus, categorised reproducibly by `scripts/sample-declined-hang-capable.ts`, attributes 50
-percent (the release worktree, 15 of 30) and 53 percent (the PR-53470 worktree, 16 of 30) of those to
+percent (the release worktree, 15 of 30) and 53 percent (the second worktree, 16 of 30) of those to
 [[R210]], a resolver defect in which AL's procedure overloading by parameter list meets a symbol
 table that resolves procedures by name alone, so a site inside the second or later overload is
 handed the first overload's locals. Those are sites the classifier should be seeing and is not. The
