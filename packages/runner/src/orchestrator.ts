@@ -11876,7 +11876,7 @@ async function runSessionBody(
       ) as MutantManifest;
 
       // 1b'. R53: a mutant a prior run STRANDED the tier on is not retried by default. Measured on
-      // Document Output: M0013 negates `until DOCustSetup.Next() = 0;` into `<> 0`, which never
+      // Document Output: M0013 negates `until Rec.Next() = 0;` into `<> 0`, which never
       // terminates — so re-running it re-hangs, re-quarantines, and blocks the 125 mutants
       // queued behind it. No `--mutant-timeout-ms` value fixes that (180 s and 330 s both
       // aborted; 360 s is the hosting proxy's own ceiling), which makes retrying it not a

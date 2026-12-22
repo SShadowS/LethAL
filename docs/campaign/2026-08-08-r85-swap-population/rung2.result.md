@@ -64,9 +64,9 @@ reading the text, first-party:
 **The 6 false kills, and why they are false.** All six swap a description into a name field:
 
 ```
-M0133/M0134/M0135  AddFeature(ProductCode, <code>, <NameLbl>, <DescriptionLbl>, ...)   -> 80-char field
-M0136              AddFeature(ProductCode, GetESealFeatureCode(), <Name>, <Desc>, ...) -> 80-char field
-M0143/M0145        CreateMergeField(<UrlLbl>, <DescLbl>, MergeField)                   -> 50-char field
+M0133/M0134/M0135  a call that registers a feature: name label and description label swapped -> 80-char field
+M0136              the same call shape at a second place                                     -> 80-char field
+M0143/M0145        a call that creates a merge field: name and description swapped           -> 50-char field
 ```
 
 BC answers "The length of the string is 87, but it must be less than or equal to 80 characters."
@@ -77,10 +77,10 @@ it at 5.2% of resolvable sites.
 
 **The 16 runtime-detected kills are counted as real, and that is a judgement worth stating.** Under
 mutation testing's standard definition a mutant is killed when the suite FAILS, and these failed:
-`StartDate`/`EndDate` swapped and the report engine refused ("Start date must be earlier than End
+a start and an end date swapped and the report engine refused ("Start date must be earlier than End
 date", 4 of them), a dictionary key and value swapped ("The given key was not present in the
 dictionary", 3), an XML element name and its inner text swapped, a field number swapped, a
-`StrPos(String, Find)` reversed. In each case the swap made the program genuinely wrong and the
+`StrPos` call's two arguments reversed. In each case the swap made the program genuinely wrong and the
 program said so. They are counted separately anyway, because they say nothing about ASSERTION
 quality — which is the number the `assertion kills only` row above reports.
 
@@ -93,8 +93,8 @@ survives a swap that changed nothing.
 the swap**, which is the only equivalence a tool can settle without callee semantics.
 
 **Reading the distinct call shapes**, the survivors are real behaviour changes rather than no-ops.
-`CopyField(FromFieldRef, ToFieldRef)` reversed copies the wrong way. `CTSSYSAzureBlob.Put(File,
-ContainerName, Filename)` reversed uploads to a container named after the file. `StrSubstNo` swaps
+A field-copy call with its two sides reversed copies the wrong way. An upload call with its container
+and file names reversed uploads to a container named after the file. `StrSubstNo` swaps
 put the wrong values in a message. One callee dominates — `MoveEmailLog` accounts for 11 of the 91 —
 and its two swapped parameters are distinct record references.
 

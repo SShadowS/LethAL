@@ -6,7 +6,7 @@
  * LETHAL_ITEST_HANG is unset.
  *
  * WHY A WHOLE FIXTURE AND GATE EXIST FOR ONE FLAG. Measured on Continia Document Output, M0013 is
- * `negate-conditional` on `until DOCustSetup.Next() = 0;` — it never terminates, the client can
+ * `negate-conditional` on `until Rec.Next() = 0;` — it never terminates, the client can
  * only see its own abort, and an abort is ambiguous (BC may still be executing), so it quarantines
  * the tier and BLOCKS EVERY MUTANT BEHIND IT: 125 of 138 never ran. No other fixture in this repo
  * contains a non-terminating mutant, so before this gate the entire `--stop-hung-sessions` path

@@ -17,7 +17,7 @@ same session that would have to notice the deadline, and it never gets control b
 ## 2. What is actually broken
 
 Measured on Continia Document Output: **M0013 is `negate-conditional` on
-`until DOCustSetup.Next() = 0;`**, which becomes `<> 0` and never terminates. The client aborts, but
+`until Rec.Next() = 0;`**, which becomes `<> 0` and never terminates. The client aborts, but
 an abort is ambiguous — BC may still be executing — so it classifies `in-flight-unknown`, which
 quarantines the tier. **125 of 138 mutants have never run** on that codeunit.
 

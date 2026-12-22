@@ -81,7 +81,7 @@ export const STRANDED_SKIP_NOTE =
  * The distinction decides whether re-running it is progress or an infinite loop. An ordinary error
  * is transient and worth retrying — that is why `error` is not carryable. A stranding error means
  * the mutant's run outlived its budget and could not be confirmed complete, and on Continia
- * Document Output the cause was measured: mutant M0013 negates `until DOCustSetup.Next() = 0;` into
+ * Document Output the cause was measured: mutant M0013 negates `until Rec.Next() = 0;` into
  * `<> 0`, which never terminates. Re-running that reproduces the hang, re-quarantines, and blocks
  * the 125 mutants queued behind it — so a resume that retries it can never finish, no matter how
  * high `--mutant-timeout-ms` goes.

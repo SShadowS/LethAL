@@ -97,8 +97,8 @@ prefetch close is not: a prefetch batch carries many mutants, and the next mutan
 (3 times), 12, 14, 30, 37 or 40. It is NOT spaces: a terminal shows NULs as blanks.
 - The keep-list already keeps this exact text for widths 4-6 (PR-105, R1103: slot `NULS` = `\x00{4,6}`, entry
   `evaluate-decimal-nul-run`). x3's widths are all outside it.
-- How DO reaches it: M28736 removes `CurrentChar := ArrayAsText[CharIndex]`, so every split element becomes a NUL run. It
-  then reaches `if not Evaluate(<Integer>, ...)` (`GetTableFieldCaption`) and a bare `Evaluate(<Integer array>[i], ...)`
+- How DO reaches it: M28736 removes the assignment that reads the current character, so every split element becomes a NUL run. It
+  then reaches a guarded `Evaluate` into an Integer (`GetTableFieldCaption`) and a bare one into an Integer array element
   (`TextToArray`).
   - Two callers of that path are `[TryFunction]`s (`TryResolveChain`, `TryGetTerminalField`), so DO can reach the
     refusal unwinding through one.
