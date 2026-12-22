@@ -264,8 +264,9 @@ describe("Caveat union", () => {
       "client-suite-restore-failed": true,
       "prune-audit-mismatch": true,
       "bc-reach-prune-sampled": true,
+      "runtime-untested": true,
     };
-    expect(Object.keys(all).length).toBe(55); // R1486: + tests-stale-part-refused; R1412: + kill-ledger-on; PR-537: + shaped-recheck-kills; PR-538: + alone-recheck-verdicts; PR-584: + run-timings-void; PR-595: + resume-baseline-drift; PR-596: + recheck-budget-exhausted; PR-658: + run-froze; PR-671: + prune-audit-mismatch, + bc-reach-prune-sampled; PR-739: + al-runner-v3-measure-mode
+    expect(Object.keys(all).length).toBe(56); // R584: + runtime-untested; R1486: + tests-stale-part-refused; R1412: + kill-ledger-on; PR-537: + shaped-recheck-kills; PR-538: + alone-recheck-verdicts; PR-584: + run-timings-void; PR-595: + resume-baseline-drift; PR-596: + recheck-budget-exhausted; PR-658: + run-froze; PR-671: + prune-audit-mismatch, + bc-reach-prune-sampled; PR-739: + al-runner-v3-measure-mode
   });
 });
 

@@ -473,6 +473,7 @@ import type {
 import type { FoldStatics } from "./report-fold";
 import { applyBatchInvalidations } from "./report-fold";
 import { quarantineResourceKey } from "./resource-key";
+import { runtimeNotice } from "./resource-selector";
 import { restrictiveDefaultAtRisk, testAppInstallsPermissionsMock } from "./restrictive-default";
 import {
   CARRYABLE_VERDICTS,
@@ -10209,6 +10210,9 @@ async function runSessionBody(
   // (`SourceSnapshotUnreadableError`): every batch copies its files and `app.json` from this one
   // snapshot, so each compiles exactly the hashed bytes.
   const sourceSnapshot = cfg.source ?? (await readTargetSource(cfg.projectDir));
+  // R584: a notice, never a refusal. `runtime-untested` is also the caveat `buildReport` raises from it.
+  const runtimeNote = runtimeNotice(sourceSnapshot.get("app.json")?.toString("utf8"));
+  if (runtimeNote !== undefined) emit({ type: "warning", ...runtimeNote });
   // R738: the target's declared object ids, for the stale-member refusal at each baseline.
   const sessionTargetIds = targetObjectIdsOf(
     [...sourceSnapshot].map(([p, b]) => [p, b.toString("utf8")] as const),

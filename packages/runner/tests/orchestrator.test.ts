@@ -10588,10 +10588,14 @@ describe("runSession — fix round 1: stream-started carries the run's own id", 
     // `run-configured` and `tests-discovered` are both emitted BEFORE `createRun()` runs (they
     // don't need a runId, and the "no tests discovered" refusal must fire before any run row
     // exists at all), so in this minimal scenario — no --resume, no --only/--tests-only, a
-    // non-authoritative backend (skips the quarantine-consult warning) — those two are exactly
-    // what precedes it, and nothing else does.
-    const precedingTypes = events.slice(0, events.indexOf(streamStarted)).map((e) => e.type);
-    expect(precedingTypes).toEqual(["run-configured", "tests-discovered"]);
+    // non-authoritative backend (skips the quarantine-consult warning) — those two and R584's notice (this
+    // fixture's app.json has no `runtime`) are exactly what precedes it, and nothing else does.
+    const preceding = events.slice(0, events.indexOf(streamStarted));
+    expect(preceding.map((e) => (e.type === "warning" ? e.code : e.type))).toEqual([
+      "run-configured",
+      "tests-discovered",
+      "runtime-not-stated",
+    ]);
 
     // The property that actually matters for a consumer: neither of the two pre-runId statics
     // repeats after it — each declares its fact exactly once, and stream-started is the boundary.
