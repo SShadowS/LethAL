@@ -259,6 +259,7 @@ export const startClientDriver: ClientDriverLauncher = (cmd, opts = {}) => {
     stdout: "pipe",
     stderr: "pipe",
     detached: true,
+    windowsHide: true, // a detached console program can get a window of its own on Windows
   });
   return new ClientDriverSession(proc, cmd, opts.marginMs ?? MARGIN_MS);
 };
