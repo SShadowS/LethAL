@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**41 of 1458 records have work left (`tracked: PR-NNN` names the coord task).**
+**38 of 1458 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -520,7 +520,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R176** · Six shared CLI flags were accepted by subcommands that ignore them, and R151 had already named the hazard · [R176.md](docs/roadmap/R176.md) · done (`cae7057`) — the per-flag guard R151 built for `--json` is now a table over every shared flag, refusing…
 - **R178** · No CI system can display a LethAL run: four bespoke JSON surfaces and no interchange format · [R178.md](docs/roadmap/R178.md) · done (`854cdca`) — `lethal export <report.json> --format mutation-elements --project <dir> --out <path>`…
 - **R180** · `empty-block` names the wrong parent for a case arm, so 291 arm bodies have no mutant at all · [R180.md](docs/roadmap/R180.md) · done (this commit) — `empty-block` now claims a case ARM's body via `case_branch`, replacing the…
-- **R188** · `excludedSites` is OPTIONAL by design, and the release that deletes its two legacy views owes ONE schema bump, not two — nothing on the roadmap records that debt · [R188.md](docs/roadmap/R188.md) · tracked: PR-785
+- **R188** · `excludedSites` is OPTIONAL by design, and the release that deletes its two legacy views owes ONE schema bump, not two — nothing on the roadmap records that debt · [R188.md](docs/roadmap/R188.md) · closed 2026-12-22 — rides the next bump of the report schema, held by a test (schemas.test.ts, a981b2513)
 - **R190** · A run in which EVERY mutant scored `error` exits 0, reports `null` for its score, and carries no caveat saying nothing was measured · [R190.md](docs/roadmap/R190.md) · done (`all-errors` caveat, `NOTHING_SCORED_EXIT_CODE` = 4, bisection note) — 2026-09-02, same day. A run…
 - **R192** · `--resume` redeploys and re-baselines EVERY batch, including one whose mutants are all carried, so each resume on a hosted sandbox costs about nine minutes before a single new mutant runs · [R192.md](docs/roadmap/R192.md) · done — both halves 2026-09-02. Half 1 (`batchCarriesEntirely` / `replayCarriedBatch`): a batch whose every…
 - **R195** · `lethal doctor` has no company check, so a wrong `company` surfaces as a 404 inside the control-version check, with the configured name but not the ones that exist · [R195.md](docs/roadmap/R195.md) · done (`HarnessVerifier.fetchCompanies`, doctor `company` check) — 2026-09-02, same day. Reads BC's own…
@@ -1411,7 +1411,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1359** · On BC for Linux, a report SaveAs whose result is used answers false with no error and writes 0 bytes; R1121's linux-rdlc-stub screen keys only on the stub's error text, so a kill or a survival that goes through that silent false is not flagged as a platform artifact · [R1359.md](docs/roadmap/R1359.md) · done (5afabc8f9)
 - **R1361** · orchestrator.ts is over biome's 1 MiB file limit on lethal/pr-671, so biome skips it: the format hook and a by-file check do nothing there, silently in the hook · [R1361.md](docs/roadmap/R1361.md) · done (e73b2577f)
 - **R1360** · itest:alrunner-v3 cannot gate `current` by its documented route: the plain copy PR-685 asks for is refused as an ungated build · [R1360.md](docs/roadmap/R1360.md) · done (599383ce7)
-- **R1364** · fixtures/sandbox-prune and sandbox-prune-tests (PR-671's itest:bcdev-prune pair) are in no fixture-symbol tar: compile:fixtures skips them until the next tar rebuild · [R1364.md](docs/roadmap/R1364.md) · tracked: PR-836
+- **R1364** · fixtures/sandbox-prune and sandbox-prune-tests (PR-671's itest:bcdev-prune pair) are in no fixture-symbol tar: compile:fixtures skips them until the next tar rebuild · [R1364.md](docs/roadmap/R1364.md) · closed 2026-12-22 — the tar script refuses a rebuild that leaves the pair out (a981b2513); no tar was rebuilt
 - **R1370** · BC gates delete their scratch root even when they fail, so a failed live run leaves nothing to replay offline · [R1370.md](docs/roadmap/R1370.md) · done (7165b2caa)
 - **R1372** · Eight BC gates mix offline checks with live-server checks after their sessions, so a kept failed run can be read but not replayed · [R1372.md](docs/roadmap/R1372.md) · done (69d54174a)
 - **R1366** · al-runner writes a Modify after a failed Insert that BC rejects with DB:RecordChanged (assumption failed-insert-after-table-write; a test expecting the error fails, and a failed row carries no flag, R1368): a copied buffer whose key was moved onto a row the transaction inserted before another row · [R1366.md](docs/roadmap/R1366.md) · closed 2026-12-21 — al-runner raises the error since upstream PR 10862: 4 of 4 cells read as on BC on…
@@ -1504,7 +1504,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1491** · Census scripts that list files with Bun.Glob scan skip dot-folders (scan's default is dot: false), while the product's walker reads them; R737's recorded census was undercounted for one partner project; a source guard refuses an unmarked dot-skipping scan or walker · [R1491.md](docs/roadmap/R1491.md) · done (0bd6004fc)
 - **R1492** · Reusing the main session's daemons for the withheld-kill recheck (R1190's lever) is worth about 45 s on a current full partner-project run, against a design change in the verdict path · [R1492.md](docs/roadmap/R1492.md) · closed 2026-12-21 — measured limit: about 45 s of a 12,045 s run; the recheck keeps its own build and daemons
 - **R1493** · edge-b9ee01f4a reworded the GoToKey-descending refusal ("... for a row of the view that no case measures with this many rows above the rows held"), so the serve keep-list no longer matches it and leg C reads 56 kept rows, not 57 · [R1493.md](docs/roadmap/R1493.md) · done (f9ae4b231)
-- **R1494** · The daily upstream scan does not see a fix that is merged while its al-runner issue stays open (label `waits: pin-bump`), so records go on waiting after their trigger has fired · [R1494.md](docs/roadmap/R1494.md) · tracked: PR-945
+- **R1494** · The daily upstream scan does not see a fix that is merged while its al-runner issue stays open (label `waits: pin-bump`), so records go on waiting after their trigger has fired · [R1494.md](docs/roadmap/R1494.md) · done (53fe7f8e0)
 - **R1495** · al-runner keeps a Blob that BC drops when a temporary record is read with FindSet without CalcFields, copied and inserted (al-runner #11072), so a remove-calcfields mutant can survive there and be killed on BC; R1282's trust rule cannot see it · [R1495.md](docs/roadmap/R1495.md) · tracked: PR-860
 
 ---
