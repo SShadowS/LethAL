@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**37 of 1458 records have work left (`tracked: PR-NNN` names the coord task).**
+**37 of 1459 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -1506,6 +1506,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1493** · edge-b9ee01f4a reworded the GoToKey-descending refusal ("... for a row of the view that no case measures with this many rows above the rows held"), so the serve keep-list no longer matches it and leg C reads 56 kept rows, not 57 · [R1493.md](docs/roadmap/R1493.md) · done (f9ae4b231)
 - **R1494** · The daily upstream scan does not see a fix that is merged while its al-runner issue stays open (label `waits: pin-bump`), so records go on waiting after their trigger has fired · [R1494.md](docs/roadmap/R1494.md) · done (53fe7f8e0)
 - **R1495** · al-runner keeps a Blob that BC drops when a temporary record is read with FindSet, FindLast, Find or Next without CalcFields, copied by assignment and inserted (al-runner #11072), so a remove-calcfields mutant can survive there and be killed on BC; R1282's trust rule cannot see it · [R1495.md](docs/roadmap/R1495.md) · tracked: PR-860
+- **R1496** · BC test time read from a results store was wrong in the hybrid-run estimates: a sum over the whole store counts attempts that a resume replaced again, and the report row's durationMs holds only a kill's first test run · [R1496.md](docs/roadmap/R1496.md) · closed 2026-12-22 — a limit of the stored figures, not of a verdict: no product code sums a store this way…
 
 ---
 
