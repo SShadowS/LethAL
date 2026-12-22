@@ -202,7 +202,7 @@ const REFUSAL_HINTS: Partial<Record<VerifyRefusal, string>> = {
   "artifact-files-unusable":
     "the run's installed files in the store are pruned, over a limit or changed; run lethal run again, then verify",
   "unknown-gap":
-    "copy the gap id and its artifactId from one lethal explain gap of the run that published this artifact; an edited or moved block, or other line endings, give a new id, and only the run's last batch stays installed",
+    "copy the gap id and its artifactId from one lethal explain gap of the run that published this artifact; an edited or moved block gets a new id, and only the run's last batch stays installed",
   "gap-has-no-survivor":
     "every recorded mutant in this block is killed, not measured or no-coverage; there is nothing to verify as a gap",
   "dependency-unreadable":

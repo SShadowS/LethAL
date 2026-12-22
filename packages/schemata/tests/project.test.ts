@@ -1692,6 +1692,7 @@ describe("GH-24: the manifest records each mutant's reach grain", () => {
 // C02-09: two procedures, one mutant in each, so the writer sees two distinct gap blocks.
 function twoProcedureInput(
   src = `codeunit 51950 "Two" { procedure A() begin X := 1; end; procedure B() begin Y := 2; end; }`,
+  assignments = 2,
 ): WriteInput {
   const root = wrapRoot(parseAL(src));
   const specs: MutationSpec[] = findAll(root, ALNodeKind.assignment_statement).map((a) => ({
@@ -1702,7 +1703,8 @@ function twoProcedureInput(
     after: { ...a, text: "Z := 0" } as never,
     parentContext: "statement-position",
   }));
-  if (specs.length !== 2) throw new Error("fixture shape: expected two assignments");
+  if (specs.length !== assignments)
+    throw new Error(`fixture shape: expected ${assignments} assignments`);
   const files = [{ path: "Two.Codeunit.al", source: src, root, specs }];
   return {
     targetDir: mkdtempSync(join(tmpdir(), "lethal-gapcollide-")),
@@ -1831,6 +1833,64 @@ describe("gap ids (C02-09)", () => {
     const fromLf = await idsOf(lf);
     expect(new Set(fromLf).size).toBe(2);
     expect(await idsOf(lf.replaceAll("\n", "\r\n"))).toEqual(fromLf);
+  });
+
+  describe("R1509: two equal blocks on one line", () => {
+    const oneLine = (body: string): string =>
+      `codeunit 51950 "Two"\n{\n    procedure A()\n    begin\n        ${body}\n    end;\n}`;
+    // The gap ids of the assignments `keep` picks, by start offset, written by the real writer.
+    const idsOf = async (
+      src: string,
+      keep = [0, 1],
+      assignments = 2,
+    ): Promise<(string | undefined)[]> => {
+      const input = twoProcedureInput(src, assignments);
+      try {
+        const [file] = input.files;
+        if (file === undefined) throw new Error("fixture shape");
+        const specs = file.specs.filter((_, i) => keep.includes(i));
+        await writeInstrumentedProject({ ...input, files: [{ ...file, specs }] });
+        const manifest = JSON.parse(
+          await readFile(join(input.targetDir, "mutant-manifest.json"), "utf8"),
+        ) as { mutants: { gapId: string; startIndex: number }[] };
+        return specs.map(
+          (s) => manifest.mutants.find((m) => m.startIndex === s.before.startIndex)?.gapId,
+        );
+      } finally {
+        await rm(input.targetDir, { recursive: true, force: true });
+      }
+    };
+    const twins: Readonly<Record<string, string>> = {
+      "if/else": oneLine("if A = 5 then X := 2 else X := 2;"),
+      "case arms": oneLine("case A of 1: X := 2; 2: X := 2; end;"),
+      "two procedures": `codeunit 51950 "Two" { procedure A() begin X := 1; end; procedure B() begin X := 1; end; }`,
+    };
+
+    for (const [name, src] of Object.entries(twins)) {
+      it(`${name}: two ids, the same in a CRLF copy and in a write of the second block alone`, async () => {
+        const [first, second] = await idsOf(src);
+        expect(first).toMatch(/^G[0-9a-f]{12}$/);
+        expect(second).toMatch(/^G[0-9a-f]{12}$/);
+        expect(second).not.toBe(first);
+        expect(await idsOf(src.replaceAll("\n", "\r\n"))).toEqual([first, second]);
+        expect(await idsOf(src, [1])).toEqual([second]);
+        expect(await idsOf(src, [0])).toEqual([first]);
+      });
+    }
+
+    it("the first block keeps the id it had, and equal text that is no block does not count", async () => {
+      const src = twins["if/else"] ?? "";
+      expect((await idsOf(src))[0]).toBe(gapIdOf("Two.Codeunit.al", 5, 5, "X := 2"));
+      // An equal block on an earlier line counts for nothing: the twins below it are 0 and 1.
+      const above = oneLine("if B then X := 2;\n        if A = 5 then X := 2 else X := 2;");
+      const [line5, line6, line6Twin] = await idsOf(above, [0, 1, 2], 3);
+      expect(line5).toBe(gapIdOf("Two.Codeunit.al", 5, 5, "X := 2"));
+      expect(line6).toBe(gapIdOf("Two.Codeunit.al", 6, 6, "X := 2"));
+      expect(line6Twin).toBe(gapIdOf("Two.Codeunit.al", 6, 6, "X := 2", 1));
+      // The first statement has the block's text on its line, but it belongs to the procedure's body.
+      const [, afterStatement] = await idsOf(oneLine("X := 2; if A = 5 then X := 2;"));
+      expect(afterStatement).toBe(gapIdOf("Two.Codeunit.al", 5, 5, "X := 2"));
+    });
   });
 
   it("the WRITER refuses two blocks that hash to one id, never merges them", async () => {

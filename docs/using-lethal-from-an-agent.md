@@ -848,7 +848,7 @@ Verify replaces the gap id by the block's survivors and runs each of them. A gap
 #### Gap notes (guidance)
 
 An edited or moved block gets a new gap id, so an id from an older `explain` is refused as
-`unknown-gap`. A checkout with other line endings (CRLF against LF) also gives new gap ids.
+`unknown-gap`. Line endings (CRLF against LF) do not change a gap id.
 
 #### Recipe notes (guidance)
 
@@ -975,7 +975,7 @@ The set of reasons is checked; the advice is guidance.
 | `batch-not-installed` | Only the last batch is installed. Run the slice in one batch. |
 | `wrong-batch` | Take the artifact and the id from the same explain row. |
 | `unknown-mutant` | Re-copy the mutant code from explain. |
-| `unknown-gap` | Copy the gap id and its `artifactId` from one explain gap of the run that published this artifact. An edited or moved block, or other line endings, give a new id, and only the run's last batch stays installed. |
+| `unknown-gap` | Copy the gap id and its `artifactId` from one explain gap of the run that published this artifact. An edited or moved block gets a new id, and only the run's last batch stays installed. |
 | `gap-has-no-survivor` | Every recorded mutant in this block is killed, not measured or no-coverage; there is nothing to verify as a gap. |
 | `not-a-survivor` | That mutant was not a survivor. Drop the id. If it is a known survivor the run skipped, run again without `--skip-known-survivors`. |
 | `carried` | The verdict was carried, so nothing of it is installed. Run a fresh `lethal run`. |

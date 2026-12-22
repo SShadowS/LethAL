@@ -35,6 +35,11 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
   survivor that the results database already called an error.
 - **`warmKills` counts only the kills the report has** (R1507), and **SURVIVORS BY PROCEDURE keeps two objects of one file
   apart** when both have a member of the same name (R1508). No verdict or score moves.
+- **Two equal blocks on one source line no longer stop the run** (R1509), as in `if A then exit(1) else exit(1);`. Each
+  gets its own gap id; every id given before stays.
+- **A resource in a folder with `.al` files no longer replaces the project's own file of the same relative name** in the
+  instrumented copy (R1510). The project's file stays, and `resource-rebase-collision` names the other one when their
+  content differs.
 - **`force-reset-lease` prints a `clear-quarantine` command that finds the record** (R1504). When the server was typed
   without the port the config has, the printed command cleared nothing.
 - **A created environment is never left running unnamed** (R1499). When LethAL creates an environment and cannot go on, it
