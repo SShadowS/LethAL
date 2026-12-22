@@ -232,8 +232,6 @@ with `lethal clear-quarantine --config <path>`.
   (R669).
 - **Before runs of several hours,** ask kraken for 4 GB for the server's SQL. Restart BC between long runs, and read SQL's connection memory
   after it: an old connection can stay. Why: R1319. Gates of minutes do not need this.
-- **After such a run,** add its line to `/coord/handoff/PR-903/sessions.tsv`, slow or not. The head of that file says what counts. It needs a
-  fixed reference call during the run. Why: R1450 can only be solved with such runs.
 
 `scripts/bc-republish.ts` publishes named fixtures on their own. Every one of its modes works only
 under a coord lease in your own lane (`--lane <lane> --token-dir <dir>`, both required):
