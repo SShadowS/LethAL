@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**37 of 1471 records have work left (`tracked: PR-NNN` names the coord task).**
+**37 of 1473 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -477,6 +477,8 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1500** · `toggle-blank-temporal` was not hang-refused where `toggle-blank-string` is: a `0D`, `0T` or `0DT` in a loop's exit gave a mutant that never ends · [R1500.md](docs/roadmap/R1500.md) · done (19af0dc27)
 - **R1501** · `swap-rec-xrec` mutated the type part of `Rec.Field::Value`, a mutant that can never be killed; identity scheme 50 · [R1501.md](docs/roadmap/R1501.md) · done (19af0dc27)
 - **R1506** · A mutant re-run alone kept its verdict in the report inside a degraded window, while the store called it an error · [R1506.md](docs/roadmap/R1506.md) · done (f605b878b)
+- **R1509** · Two equal blocks on one source line stopped the whole run with "two blocks share gap id" · [R1509.md](docs/roadmap/R1509.md) · done (33c6fdc6f)
+- **R1510** · In the batch copy, a resource beside .al files silently replaced the project's own file of the same relative name · [R1510.md](docs/roadmap/R1510.md) · done (33c6fdc6f)
 
 ## Product gaps a real project hits
 
