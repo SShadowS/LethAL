@@ -815,6 +815,13 @@ export class EnvToolClient {
         }) — ${tail}`,
       );
     }
+    // R1499: an answer that names an environment and is then refused must still say which one. After
+    // `createEnv` it exists and bills, and the output below may be withheld.
+    const idRead = reads?.envId === undefined ? undefined : readPath(parsed, reads.envId);
+    const named =
+      (typeof idRead === "string" && idRead !== "") || typeof idRead === "number"
+        ? `\n[lethal] the output names environment ${redact(String(idRead), this.secrets)}; it may exist and be billing`
+        : "";
     // R107: exit 0 is NOT the whole verdict when the config says what success looks like. Fails
     // closed — a missing path, a non-scalar, or any other value all count as failure, because the
     // declaration is positive evidence ("success looks like this"), not a blocklist.
@@ -835,7 +842,7 @@ export class EnvToolClient {
         throw new EnvToolError(
           `envTool.${name}: ${shown} exited 0 but its own output does not report success: ` +
             `successWhen.path ${JSON.stringify(successWhen.path)} ${found}, expected ` +
-            `${JSON.stringify(successWhen.equals)}. Full output:\n${detail}`,
+            `${JSON.stringify(successWhen.equals)}. Full output:\n${detail}${named}`,
         );
       }
     }
@@ -846,14 +853,14 @@ export class EnvToolClient {
       if (typeof value !== "string" && typeof value !== "number") {
         throw new EnvToolError(
           `envTool.${name}: reads.${key} path ${JSON.stringify(path)} did not resolve to a ` +
-            `string or number in the output of ${shown}`,
+            `string or number in the output of ${shown}${named}`,
         );
       }
       const asString = String(value);
       if (asString.length === 0) {
         throw new EnvToolError(
           `envTool.${name}: reads.${key} path ${JSON.stringify(path)} resolved to an EMPTY value ` +
-            `in the output of ${shown} — refusing to carry an empty ${key} forward`,
+            `in the output of ${shown} — refusing to carry an empty ${key} forward${named}`,
         );
       }
       out[key] = asString;
