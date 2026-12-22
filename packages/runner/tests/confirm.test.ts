@@ -629,9 +629,7 @@ describe("narrowToConfirmed: after numbering, over the full set", () => {
       expect(twinKey).toBe(true);
       // Build the keys the same way a report row would carry them.
       const { identityEntriesOf } = await import("@lethal/schemata");
-      const entries = set.files.flatMap((f) =>
-        identityEntriesOf(f.path, f.source, dedupeSpecs(f.specs, tierOf)),
-      );
+      const entries = set.files.flatMap((f) => identityEntriesOf(f, dedupeSpecs(f.specs, tierOf)));
       const keyOfEntry = (e: (typeof entries)[number]) => {
         const o =
           ordinals.get(identitySiteKey(e.file, e.startIndex, e.endIndex, e.operatorName)) ?? 0;
@@ -677,9 +675,7 @@ describe("narrowToConfirmed: after numbering, over the full set", () => {
       const flat = new Map([...real.keys()].map((k) => [k, 0] as const));
       const { identityEntriesOf } = await import("@lethal/schemata");
       const tierOf = (n: string) => operatorTiers.get(n);
-      const entries = set.files.flatMap((f) =>
-        identityEntriesOf(f.path, f.source, dedupeSpecs(f.specs, tierOf)),
-      );
+      const entries = set.files.flatMap((f) => identityEntriesOf(f, dedupeSpecs(f.specs, tierOf)));
       const counts = new Map<string, number>();
       for (const e of entries) counts.set(e.tuple, (counts.get(e.tuple) ?? 0) + 1);
       const twin = [...counts].find(([, n]) => n > 1)?.[0];
@@ -702,9 +698,7 @@ describe("narrowToConfirmed: after numbering, over the full set", () => {
       const full = identityOrdinalsOf(set);
       const tierOf = (n: string) => operatorTiers.get(n);
       const { identityEntriesOf } = await import("@lethal/schemata");
-      const entries = set.files.flatMap((f) =>
-        identityEntriesOf(f.path, f.source, dedupeSpecs(f.specs, tierOf)),
-      );
+      const entries = set.files.flatMap((f) => identityEntriesOf(f, dedupeSpecs(f.specs, tierOf)));
       const second = entries.find(
         (e) =>
           (full.get(identitySiteKey(e.file, e.startIndex, e.endIndex, e.operatorName)) ?? 0) === 1,

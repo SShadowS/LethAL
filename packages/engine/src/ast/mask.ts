@@ -9,18 +9,15 @@
  * disagreed about string literals. Nothing misbehaved, but the next person to hit this class would
  * have written a third one.
  *
- * The two callers keep their DIFFERENT policies, because the difference is real and each is right
- * for its own consumer:
+ * The callers have two policies:
  *
- *   - **Test discovery** (`blankStringContents: true`) must blank string CONTENTS: a literal
- *     `'codeunit 50100 "Sales Post"'` has the same shape as a header, and R79 measured it opening
- *     a bogus section that swallowed every `[Test]` after it — silently, as `no-coverage`.
- *   - **Mutant attribution** (`blankStringContents: false`) does not, and must not change its mind
- *     casually: `objectHeadersOf` decides which object a mutant belongs to. Measured over 717 real
- *     `.al` files (Continia Document Output's Cloud + Test, every fixture, and the control app),
- *     the two policies produce IDENTICAL object-header sets — so the flag is a documented
- *     difference rather than a live disagreement, and either policy would attribute the same way
- *     today.
+ *   - **Test discovery and mutant attribution** (`blankStringContents: true`) must blank string
+ *     CONTENTS: a literal `'codeunit 50100 "Sales Post"'` has the same shape as a header, and R79
+ *     measured it opening a bogus section that swallowed every `[Test]` after it — silently, as
+ *     `no-coverage`. Attribution kept the contents until R1513: a header needs a line of its own, so
+ *     no one-line string could pose as one, but a line of a multi-line string can.
+ *   - **Name scans in the operators** (`blankStringContents: false`), where a match inside a string
+ *     only adds a refusal.
  *
  * Both policies share the lexing that is genuinely common, and that is the point: a future fix to
  * quote handling lands in one place instead of drifting between two.
@@ -42,11 +39,14 @@ export interface AlMaskOptions {
  * DOUBLE quotes are AL's QUOTED IDENTIFIER, not a string — `codeunit 79210 "First Suite"` needs
  * its name — so they are stepped over intact under both policies, never blanked.
  *
- * Unterminated `'` and `"` stop at end of line rather than running to EOF. Neither compiles in AL,
- * so a project LethAL can actually build cannot contain one; the rule matters for the project that
- * does NOT compile, where running a quote to EOF would blank the remainder of the file and
- * recreate exactly the silent whole-file drop this masking exists to prevent (R79). An
- * unterminated block comment still runs to EOF, because that IS what the AL compiler does with it.
+ * `@'...'` is AL's multi-line string: it runs over line ends to its closing quote (R1513).
+ *
+ * Any other `'`, and a `"`, that does not close on its line stops at end of line rather than running
+ * to EOF, and so does an `@'` that never closes. None of them compiles in AL, so a project LethAL can
+ * actually build cannot contain one in code; the rule matters for the project that does NOT compile,
+ * where running a quote to EOF would blank the remainder of the file and recreate exactly the silent
+ * whole-file drop this masking exists to prevent (R79). An unterminated block comment still runs to
+ * EOF, because that IS what the AL compiler does with it.
  */
 export function maskAlNonCode(source: string, options: AlMaskOptions): string {
   // R418: one element per UTF-16 UNIT, not per code point (`Array.from` splits by code point).
@@ -67,6 +67,20 @@ export function maskAlNonCode(source: string, options: AlMaskOptions): string {
     const nl = source.indexOf("\n", from);
     return nl === -1 ? source.length : nl;
   };
+  /** The index after the quote that closes the string opened at `open`, or -1 if none is before `limit`. */
+  const stringEnd = (open: number, limit: number): number => {
+    let j = open + 1;
+    while (j < limit) {
+      if (source[j] !== "'") j += 1;
+      // `''` inside a string is AL's escaped quote, not a close followed by an open.
+      else if (source[j + 1] === "'") j += 2;
+      else return j + 1;
+    }
+    return -1;
+  };
+  /** The text after `#region` or `#pragma` is free: an `@'` in it opens no string. */
+  const onDirectiveLine = (at: number): boolean =>
+    /^[ \t]*#/.test(source.slice(source.lastIndexOf("\n", at) + 1, at));
 
   let i = 0;
   while (i < source.length) {
@@ -87,23 +101,10 @@ export function maskAlNonCode(source: string, options: AlMaskOptions): string {
       continue;
     }
     if (c === "'") {
-      const lineEnd = endOfLine(i);
-      let j = i + 1;
-      let closed = false;
-      while (j < lineEnd) {
-        if (source[j] === "'") {
-          // `''` inside a string is AL's escaped quote, not a close followed by an open.
-          if (source[j + 1] === "'") {
-            j += 2;
-            continue;
-          }
-          j += 1;
-          closed = true;
-          break;
-        }
-        j += 1;
-      }
-      if (!closed) {
+      const multiLine = source[i - 1] === "@" && !onDirectiveLine(i);
+      const end = multiLine ? stringEnd(i, source.length) : -1;
+      const j = end === -1 ? stringEnd(i, endOfLine(i)) : end;
+      if (j === -1) {
         i += 1;
         continue;
       }

@@ -357,11 +357,10 @@ export interface IdentityEntry {
 /** R374: the identity entries of one file's DEDUPED specs, attributed by the writer's own header
  *  rule (`objectHeadersOf` + `attributeHeader`). Throws exactly where the writer would. */
 export function identityEntriesOf(
-  path: string,
-  source: string,
+  { path, source, root }: Pick<InstrumentedFile, "path" | "source" | "root">,
   deduped: readonly MutationSpec[],
 ): IdentityEntry[] {
-  const headers = objectHeadersOf(source, path);
+  const headers = objectHeadersOf(source, path, root);
   return deduped.map((spec) => {
     const header = attributeHeader(headers, spec, path);
     return {
@@ -425,10 +424,7 @@ export function runIdentityEntries(
   reserved: readonly IdentityEntry[] = [],
 ): IdentityEntry[] {
   const tierOf: TierResolver = (name) => operatorTiers.get(name);
-  return [
-    ...files.flatMap((f) => identityEntriesOf(f.path, f.source, dedupeSpecs(f.specs, tierOf))),
-    ...reserved,
-  ];
+  return [...files.flatMap((f) => identityEntriesOf(f, dedupeSpecs(f.specs, tierOf))), ...reserved];
 }
 
 export interface MutantManifestEntry {
@@ -653,13 +649,8 @@ export function lineOfIndex(starts: readonly number[], index: number): number {
   return Math.max(1, lo);
 }
 
-// R-307 O6: the header rules (H1-H3) and `stripAlComments` moved to project-plan.ts (PLAN).
-export {
-  type ObjectHeader,
-  attributeHeader,
-  scanDeclaredObjects,
-  stripAlComments,
-} from "./project-plan";
+// R-307 O6: the header rules (H1-H3) moved to project-plan.ts (PLAN).
+export { type ObjectHeader, attributeHeader, scanDeclaredObjects } from "./project-plan";
 
 function stripQuotes(s: string): string {
   if (s.length >= 2 && s.startsWith('"') && s.endsWith('"')) {

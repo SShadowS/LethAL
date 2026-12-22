@@ -56,9 +56,7 @@ const TEST_TOKEN = /\[\s*Test\s*\]/gi;
  * a commented-out `Subtype = Test;` no longer promotes a helper codeunit into a test suite.
  *
  * R80: the state machine itself now lives in `@lethal/engine` (`maskAlNonCode`), shared with
- * schemata's `stripAlComments`, which had grown a second copy of it. Discovery keeps the
- * blank-string-contents policy — that is the half this bug turned on — while attribution keeps
- * the other; the flag records the difference instead of two lexers drifting apart.
+ * schemata's object-header scan, which had grown a second copy of it.
  */
 function maskNonCode(source: string): string {
   return maskAlNonCode(source, { blankStringContents: true });

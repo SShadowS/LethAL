@@ -144,7 +144,7 @@ async function directOrdinals(projectDir: string): Promise<Map<string, number>> 
   const set = await generateMutationSet(projectDir, { emit: () => {} });
   const tierOf = (name: string) => operatorTiers.get(name);
   return numberIdentityOrdinals(
-    set.files.flatMap((f) => identityEntriesOf(f.path, f.source, dedupeSpecs(f.specs, tierOf))),
+    set.files.flatMap((f) => identityEntriesOf(f, dedupeSpecs(f.specs, tierOf))),
   );
 }
 
