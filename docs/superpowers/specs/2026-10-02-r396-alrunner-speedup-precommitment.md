@@ -9,7 +9,7 @@ Committed before any measured run. Task: `H:/lethal-coord/tasks/R-396/task.md`. 
 
 | Item | Value |
 | --- | --- |
-| Project | A partner project, `U:/Git/do-lethal-53470`, commit `166e2fd6` (detached, clean). App `Cloud` (572 `.al` files, version 29.0.0.0), tests `Test`. |
+| Project | A partner project, commit `166e2fd6` (detached, clean). App `Cloud` (572 `.al` files, version 29.0.0.0), tests `Test`. |
 | Working copy | A scratch copy of `Cloud` and `Test`, made fresh before run (i). The ONE change: the project's own compiled `.app` is deleted from the copy's `Test/.alpackages`, because otherwise al-runner refuses to start with `FATAL: duplicate app id f4b69b55… loaded at two different versions`. No source file is changed. All three runs use the SAME copy. |
 | al-runner | The pinned build `H:/al-runner-builds/c39ad5de/al-runner.exe`. Each run's log starts with its `--version`, which must print `al-runner v2.12.0-main.c39ad5de`. |
 | packagesDir | The copy's `Test/.alpackages`. |
