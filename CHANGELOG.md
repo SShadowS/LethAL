@@ -31,6 +31,9 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 
 ### Fixed
 
+- **A multi-line string `@'...'` no longer hides the tests after it** (R1513). Its text was read as code, so a `/*` in it hid
+  the rest of the file. And in a file with several objects, an object whose header starts on the line of the last `}`, or
+  whose unquoted name has a non-ASCII letter, now gets its own mutants and tests; the object before it got them.
 - **`swap-rec-xrec` no longer mutates the type part of an option or enum value; identity scheme 50** (R1501). In
   `if Rec.Status = Rec.Status::Open then`, the second `Rec.Status` only names the field's type, so swapping it to `xRec`
   changes nothing and the mutant always survived. Now only the compared `Rec.Status` is mutated. Runs stored under scheme

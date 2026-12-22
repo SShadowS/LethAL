@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**37 of 1470 records have work left (`tracked: PR-NNN` names the coord task).**
+**38 of 1471 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -477,6 +477,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1500** · `toggle-blank-temporal` was not hang-refused where `toggle-blank-string` is: a `0D`, `0T` or `0DT` in a loop's exit gave a mutant that never ends · [R1500.md](docs/roadmap/R1500.md) · done (19af0dc27)
 - **R1501** · `swap-rec-xrec` mutated the type part of `Rec.Field::Value`, a mutant that can never be killed; identity scheme 50 · [R1501.md](docs/roadmap/R1501.md) · done (19af0dc27)
 - **R1506** · A mutant re-run alone kept its verdict in the report inside a degraded window, while the store called it an error · [R1506.md](docs/roadmap/R1506.md) · done (f605b878b)
+- **R1513** · A multi-line string `@'...'` could hide the tests after it, and a missed object header gave mutants and tests to the object before · [R1513.md](docs/roadmap/R1513.md) · tracked: PR-966
 
 ## Product gaps a real project hits
 
