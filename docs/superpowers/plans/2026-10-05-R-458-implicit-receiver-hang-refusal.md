@@ -59,7 +59,7 @@ builtin-tier1 suite on protoA: 313 pass, 0 fail.
 ## 3. Exact site diff (run5.sh, one job at a time; before = b364 = master packages, after = protoA r3)
 92 labels, 0 operator exceptions (4 FAIL = BC.History dirs with no .al files, as r1/r2).
 Arm map: none (as r1/r2), so conditional properties count as present: an upper bound.
-| | BaseApp | CDO | other BC.History | fixtures+examples | total |
+| | BaseApp | partner project | other BC.History | fixtures+examples | total |
 | --- | --- | --- | --- | --- | --- |
 | hang-refused added | 37 | 2 | 4 | 0 | **43** |
 | specs removed (all hang-refused: 34 remove-assignment, 9 shift-integer) | 37 | 2 | 4 | 0 | 43 |

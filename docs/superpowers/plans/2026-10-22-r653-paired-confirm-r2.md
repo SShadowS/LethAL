@@ -133,7 +133,7 @@ Outcome map: confirm `fail` → `error unstable` (M rows unused); confirm `pass`
 `killReproduced`; confirm `pass` + M not `fail` → `kill-not-reproduced`; confirm `transportFailure`,
 `deadline-exceeded`, refusal or missing row → today's error branches; never a pass from an empty or partial entry.
 
-## 4. CDO saving, re-estimated
+## 4. Partner-slice saving, re-estimated
 
 E3a (R-652): boundChecks 141 = 1 + 1 + 102 + 37; liveMs 22.65 s / 102 = 222 ms per request; boundMs 25.27 s / 141 =
 179 ms per check.
@@ -223,7 +223,7 @@ F = `pairFallbacks`, expected 0; any F allowed only if the formulas hold exactly
 | E3b | 51 | 51 + 2F (was 102) | 90 + 2F (was 141) | 332 + 4F | echo 74, coverage 37, daemons 1, cachedFalse 1 |
 | E2 | 290 | 305 + 2F (was 595) | 317 + 2F (was 607) | 1932 + 4F | daemons 8, cachedFalse 8 |
 
-`boundChecks = warmups + prefetch + live + coverage` on every leg. CDO timing E3a: liveMs 10-16 s (was 22.65),
+`boundChecks = warmups + prefetch + live + coverage` on every leg. Partner-slice timing E3a: liveMs 10-16 s (was 22.65),
 boundMs 13-19 s (was 25.27), loop 64-76 s (was 83.5); E3b loop 55-70 s (was 76). E2 reported, not bounded.
 
 Controls and gates: E0 one-shot controls (G1 makes the pair a no-op; reuse R-652's or re-run, orchestrator decides);

@@ -54,7 +54,7 @@ Base: master 1d49fa1b (R-531 merged, scheme 39). Branch `lethal/r562`. Measureme
 Prototype diff (LethAL code): session scratchpad `r562/out/proto.diff`, about 90 lines in `r531AnalyzeOnce`.
 
 Orchestrator rulings 2026-10-10:
-- (a) keep arity-only overloads, name DO's 8 over-refusals in R562 as the known cost, and file "choose overloads
+- (a) keep arity-only overloads, name a partner project's 8 over-refusals in R562 as the known cost, and file "choose overloads
   by argument type" as one item covering R-531's HOP and R-562, with those 8 as its payoff;
 - (b) accept a partner project's 0.079%: the 0.05% line triggers a closer look and is not a cap; it is one project and one
   certain-hang shape that R-531 already sampled, and 8 of the 35 are (a)'s over-refusal;
@@ -86,16 +86,16 @@ Measured: 0 on every corpus, so the cost is 0.
 
 ## Measured (prototype vs master legs; the switch-off control was equal)
 - Census: 118 R-531-shaped loops, 24 pre-loop calls, 4 qualifying, all OnRename:
-  - CDO `CDO E-Mail Template Line` (Table) OnRename -> `SetTemplateFilter`, `SetEMailTemplateLineFilter`;
-  - DO `CDOEMailTemplateLine.Table.al` OnRename -> the same two.
+  - one partner checkout: a table's OnRename -> `SetTemplateFilter`, `SetEMailTemplateLineFilter`;
+  - the other: that table's OnRename -> the same two.
 
-  BC.History, DC and the fixtures: 0.
+  BC.History, the other partner project and the fixtures: 0.
 - **One partner project's Cloud** -15 deployed keys (0.055% of specs); **another's Cloud** -23 (0.079%). 0 added, 0 tuples, 0 ordinals, 0
   kill tags.
 - Named:
   - OnRename: `void-method-call` x2 (the two calls), `negate-conditional` x3 and `swap-rec-xrec` x2 in the guarding
     `if`;
-  - the callees' `remove-setrange` and `empty-block` (CDO 3 + 1 each callee; DO 6 + 2 each, of which 8 are the
+  - the callees' `remove-setrange` and `empty-block` (3 + 1 each callee in one checkout; 6 + 2 each in the other, of which 8 are the
     over-refused second overload).
 - Not refused, by design: the trigger body's and the `then` block's `empty-block`. Removing either removes the
   loop with the filter, so it cannot hang; direct FILTER behaves the same.
@@ -118,13 +118,13 @@ Measured: 0 on every corpus, so the cost is 0.
 ## Roadmap
 - R562: what was built, the 4 sites, the cost, the 8 over-refusals on a partner project named as the known cost, and ruling (b)'s
   reasoning for accepting 0.079%. Status `done (<commit>)` at submit.
-- File ONE new item, "choose overloads by argument type", covering R-531's HOP and R-562's hop, with DO's 8 as
+- File ONE new item, "choose overloads by argument type", covering R-531's HOP and R-562's hop, with the partner project's 8 as
   its measured payoff (next id checked immediately before writing).
 
 ## Gates
 - typecheck; `rm -rf packages/*/dist`; `bun scripts/verify.ts`; biome on touched files; line-citations and
   roadmap-index.
-- Re-dump CDO Cloud and DO Cloud on the built branch against the master legs (one job at a time), expecting
+- Re-dump both partner Cloud apps on the built branch against the master legs (one job at a time), expecting
   exactly -15 and -23, 0 tuples and 0 ordinals. The other census projects can be skipped: 0 sites each, by the
   census.
 - Opus build review, one CI push, submit. No scheme bump.

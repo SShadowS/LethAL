@@ -47,15 +47,15 @@ file 9,000 and 9,500). That item is a separate fix; only the TestPage scanner ch
 | `fixtures/sandbox-tests` | 1 | 2 | 0 | 0 | 7 |
 | `fixtures/sandbox-hang-tests` | 1 | 5 | 0 | 0 | 8 |
 | `fixtures/sandbox-harden-tests` | 1 | 6 | 0 | 0 | 5 |
-| `U:/Git/do-rel2/Cloud` | 554 | 0 (no tests) | 0 | 0 | 781 |
-| `U:/Git/DC/Cloud` | 1135 | 0 (no tests) | 0 | 0 | 2471 |
+| partner project A's Cloud app | 554 | 0 (no tests) | 0 | 0 | 781 |
+| partner project B's Cloud app | 1135 | 0 (no tests) | 0 | 0 | 2471 |
 | `U:/Git/BusinessCentral.Sentinel` | 67 | 54 | 0 | 0 | 65 |
 | `U:/Git/BC.History/BusinessFoundation` | 104 | 89 | 19 | 0 | 195 |
 | `U:/Git/BC.History/System Application` | 1718 | 1889 | 209 | 0 | 6718 |
 | `U:/Git/BC.History/BaseApp` | 9620 | 40291 | 11098 | **127** | 472935 |
 
 Every corpus that the first run scored gives the same files, tests and refused counts in the second.
-`do-rel2/Cloud` and `DC/Cloud` are the main app trees, not their `Test` siblings, so zero discovered
+Partner projects A and B are the main app trees, not their `Test` siblings, so zero discovered
 tests is expected there: recorded as "no tests", not as a pass. Refused/tests: BusinessFoundation
 19/89 (21.3%), System Application 209/1,889 (11.1%), BaseApp 11,098/40,291 (27.5%).
 
@@ -121,8 +121,8 @@ at `c7c5ea3`. All ten dumps are byte-identical, BaseApp's included (2,759,172 by
 | `fixtures/sandbox-tests` | 1 | 2 | 0 | 0 | 3 | 6 |
 | `fixtures/sandbox-hang-tests` | 1 | 5 | 0 | 0 | 2 | 1 |
 | `fixtures/sandbox-harden-tests` | 1 | 6 | 0 | 0 | 3 | 3 |
-| `U:/Git/do-rel2/Cloud` | 554 | 0 (no tests) | 0 | 0 | 770 | 750 |
-| `U:/Git/DC/Cloud` | 1135 | 0 (no tests) | 0 | 0 | 2348 | 2377 |
+| partner project A's Cloud app | 554 | 0 (no tests) | 0 | 0 | 770 | 750 |
+| partner project B's Cloud app | 1135 | 0 (no tests) | 0 | 0 | 2348 | 2377 |
 | `U:/Git/BusinessCentral.Sentinel` | 67 | 54 | 0 | 0 | 46 | 49 |
 | `U:/Git/BC.History/BusinessFoundation` | 104 | 89 | 19 | 0 | 144 | 156 |
 | `U:/Git/BC.History/System Application` | 1718 | 1889 | 209 | 0 | 5162 | 2897 |
@@ -151,8 +151,8 @@ Same command, same corpora, run after `0e5a017`:
 | `fixtures/sandbox-tests` | 1 | 2 | 0 | 0 | 0 | 4 |
 | `fixtures/sandbox-hang-tests` | 1 | 5 | 0 | 0 | 0 | 2 |
 | `fixtures/sandbox-harden-tests` | 1 | 6 | 0 | 0 | 0 | 3 |
-| `U:/Git/do-rel2/Cloud` | 554 | 0 (no tests) | 0 | 0 | 0 | 743 |
-| `U:/Git/DC/Cloud` | 1135 | 0 (no tests) | 0 | 0 | 0 | 2266 |
+| partner project A's Cloud app | 554 | 0 (no tests) | 0 | 0 | 0 | 743 |
+| partner project B's Cloud app | 1135 | 0 (no tests) | 0 | 0 | 0 | 2266 |
 | `U:/Git/BusinessCentral.Sentinel` | 67 | 54 | 0 | 0 | 0 | 50 |
 | `U:/Git/BC.History/BusinessFoundation` | 104 | 89 | 19 | 19 | 0 | 155 |
 | `U:/Git/BC.History/System Application` | 1718 | 1889 | 209 | 209 | 0 | 2863 |
@@ -184,8 +184,8 @@ Same command, same corpora, run at `c87e7d3`:
 | `fixtures/sandbox-tests` | 1 | 2 | 0 | 0 | 0 | 0 | 13 |
 | `fixtures/sandbox-hang-tests` | 1 | 5 | 0 | 0 | 0 | 0 | 4 |
 | `fixtures/sandbox-harden-tests` | 1 | 6 | 0 | 0 | 0 | 0 | 7 |
-| `U:/Git/do-rel2/Cloud` | 554 | 0 (no tests) | 0 | 0 | 0 | 0 | 1016 |
-| `U:/Git/DC/Cloud` | 1135 | 0 (no tests) | 0 | 0 | 0 | 0 | 2786 |
+| partner project A's Cloud app | 554 | 0 (no tests) | 0 | 0 | 0 | 0 | 1016 |
+| partner project B's Cloud app | 1135 | 0 (no tests) | 0 | 0 | 0 | 0 | 2786 |
 | `U:/Git/BusinessCentral.Sentinel` | 67 | 54 | 0 | 0 | 0 | 0 | 58 |
 | `U:/Git/BC.History/BusinessFoundation` | 104 | 89 | 19 | 19 | 0 | 0 | 179 |
 | `U:/Git/BC.History/System Application` | 1718 | 1889 | 209 | 209 | 0 | 0 | 3121 |
@@ -234,7 +234,7 @@ Everything else in this section is committed, and with it the census is unchange
 | --- | --- | --- |
 | `fixtures/sandbox-data-tests` | 1 | 0 |
 | `fixtures/sandbox-tests`, `sandbox-hang-tests`, `sandbox-harden-tests` | 0 | 0 |
-| `U:/Git/do-rel2/Cloud`, `U:/Git/DC/Cloud` (no tests) | 0 | 0 |
+| partner projects A and B (no tests) | 0 | 0 |
 | `U:/Git/BusinessCentral.Sentinel` | 0 | 0 |
 | `U:/Git/BC.History/BusinessFoundation` | 19 | 0 |
 | `U:/Git/BC.History/System Application` | 209 | 0 |
@@ -255,7 +255,7 @@ Same command, same corpora, run at `7e52ed8`:
 | --- | --- | --- | --- | --- |
 | `fixtures/sandbox-data-tests` | 1 | 1 | 0 | 0 |
 | `fixtures/sandbox-tests`, `sandbox-hang-tests`, `sandbox-harden-tests` | 0 | 0 | 0 | 0 |
-| `U:/Git/do-rel2/Cloud`, `U:/Git/DC/Cloud` (no tests) | 0 | 0 | 0 | 0 |
+| partner projects A and B (no tests) | 0 | 0 | 0 | 0 |
 | `U:/Git/BusinessCentral.Sentinel` | 0 | 0 | 0 | 0 |
 | `U:/Git/BC.History/BusinessFoundation` | 19 | 19 | 0 | 0 |
 | `U:/Git/BC.History/System Application` | 209 | 209 | 0 | 0 |

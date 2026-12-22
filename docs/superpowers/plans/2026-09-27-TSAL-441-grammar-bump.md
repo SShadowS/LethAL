@@ -142,8 +142,8 @@ Plan: docs/superpowers/plans/2026-09-27-TSAL-441-grammar-bump.md (r2).
 ## Corpora (identity is the fingerprint)
 | key | path | files | sha256 (first 16) |
 | --- | --- | ---: | --- |
-| do | U:/Git/do-rel2/Cloud | 417 | 9a8e8831449208cc |
-| dc | U:/Git/DC/Cloud | 475 | dcad155c4ecdb38e |
+| project A | partner project A's Cloud app | 417 | 9a8e8831449208cc |
+| project B | partner project B's Cloud app | 475 | dcad155c4ecdb38e |
 | sentinel | U:/Git/BusinessCentral.Sentinel | 67 | 9363656ed52020e0 |
 | bcf | U:/Git/BC.History/BusinessFoundation | 104 | a56a8435136fc21f |
 | sysapp | U:/Git/BC.History/System Application | 1,718 | 7fae1831fda03a89 |
@@ -174,9 +174,9 @@ check after the GH-24 re-record and R-236c verifies this live; any difference th
 GH-24's or R-236c's is this bump's and a BLOCK.
 
 ## P4. Corpus sites, g430 -> g441 end to end
-- do, sentinel, bcf: 0 rows moved.
+- project A, sentinel, bcf: 0 rows moved.
 - sysapp: 0 rows (8 asserterror assignment bodies change kind; no operator claims them).
-- dc: rows move only in `CDCPurchContractCard.Page.al` and `CDCPurchContrArchCard.Page.al`
+- project B: rows move only in two page files
   (P1 cluster, #27), and each such row is declarative (dropped by `isMutableSite`).
 - baseapp: the 34 `lethal.void-method-call` rows whose before-text starts with `[` (R284's
   fragments) REMOVED, all under `BaseApp/Test`, attributed to #26. Additions only at those 34
@@ -202,15 +202,15 @@ eight pass.
 ## P6. Cross-check re-run (scripts/probe-grammar-crosscheck.ts), g441, same seven corpora
 Buckets as guarded / explained / UNEXPLAINED, section 6 layout of
 docs/measurements/2026-09-27-gh06-grammar-crosscheck.md:
-- fixtures, do, sentinel, bcf: identical to run 002 (do keeps C2: 3 + 2 unexplained).
-- dc: comparable 475 (was 473), tree-sitter unhealthy 0 (was 2 files, 6 ERROR). Unexplained stays
+- fixtures, project A, sentinel, bcf: identical to run 002 (project A keeps C2: 3 + 2 unexplained).
+- project B: comparable 475 (was 473), tree-sitter unhealthy 0 (was 2 files, 6 ERROR). Unexplained stays
   8 (C3). The two re-admitted files add 0 unexplained records.
 - sysapp: assignment probe compiler-only 0 / 8 / 0 (was 0 / 0 / 8).
 - baseapp: kinds compiler-only UNEXPLAINED 34 -> 0 and tree-sitter-only UNEXPLAINED 34 -> 0
   (C1a, C1b gone); call probe compiler-only UNEXPLAINED 56 -> 22 (C5 20 + C6 2), the 34 moving to
   explained; call probe tree-sitter-only UNEXPLAINED 34 -> 0; assignment probe compiler-only
   UNEXPLAINED 82 -> 10 (C5 8 + C7 2), the 72 moving to explained.
-- Total unexplained: 261 -> 45 (do 5, dc 8, sysapp 0, baseapp 32). C2, C3, C5, C6, C7 unchanged.
+- Total unexplained: 261 -> 45 (project A 5, project B 8, sysapp 0, baseapp 32). C2, C3, C5, C6, C7 unchanged.
 
 ## P7. Cross-check controls
 - g430 on scripts/lib/al-kind-mapping-asserterror-index.al: compiler-only call_expression
@@ -501,7 +501,7 @@ use g430
 for k in "${!C[@]}"; do echo "== $k"; bun scripts/probe-census-diff.ts "$S/census-g430-$k.json" "$S/census-g441-$k.json"; bun "$S/rows-diff.ts" "$S/census-g430-$k.json" "$S/census-g441-$k.json" > "$S/moved-$k.txt"; done
 ```
 
-The census recurses and also reads `.dependencies` (the 4.3.0 bump's `do` count was 554 files for that reason). Record the parsed file count beside each fingerprint. Run it in the foreground; baseapp is the long one.
+The census recurses and also reads `.dependencies` (the 4.3.0 bump's project A count was 554 files for that reason). Record the parsed file count beside each fingerprint. Run it in the foreground; baseapp is the long one.
 
 - [ ] **Step 8: Attribute every moved row, using intermediate grammars only where needed.** For a corpus whose `moved-<k>.txt` is empty, nothing more is done. For each moved row, in this order:
 
@@ -524,7 +524,7 @@ A row belongs to the first commit at which it appears (or disappears). `tree-sit
 
 3. Write one line per cluster: step, commit, issue, operator, count, files, construct. A row that fits no upstream change is UNEXPLAINED: stop, minimise it to a hand-written `.al`, file it (next free id), and amend the spec before continuing.
 
-- [ ] **Step 9: dc's declarative check (P4).** For every dc row moved by #27, confirm `isMutableSite` drops it: copy only the two dc page files into `$S/dcp/`, run `bun scripts/census-fixture-mutants.ts "$S/dcp"` under g441, and check that none of those rows appears (that script applies `isMutableSite`). Never copy those files into the repo.
+- [ ] **Step 9: project B's declarative check (P4).** For every project B row moved by #27, confirm `isMutableSite` drops it: copy only the two project B page files into `$S/dcp/`, run `bun scripts/census-fixture-mutants.ts "$S/dcp"` under g441, and check that none of those rows appears (that script applies `isMutableSite`). Never copy those files into the repo.
 
 - [ ] **Step 10: Parse health for bc281, only when `BC281` is set.** Reuse `tree-dump.ts`, whose health file uses the cross-check's `parseHealth` (ERROR by type, MISSING by `isMissing`); the nodes file is large, write it to scratch and delete it after:
 
@@ -593,7 +593,7 @@ Expected: identical counts (P5). A grep at plan time found no test in `packages/
 
 Move the 4.3.0 bullets into a "Previously `4.3.0` at commit `f7af22a` (10,428,350 bytes, `sha256:c6e7fedb...`), built locally at the tag" paragraph, the way the 4.0.1 entry was kept. In "## How to reproduce / update", add one paragraph: from 4.4.1 on, the release asset is vendored and the local build is a comparison (orchestrator ruling 2026-09-27), because under tree-sitter 0.27.0 the two have been byte-identical and the release is the artifact upstream verified.
 
-- [ ] **Step 5: Add the section** `## The 4.3.0 -> 4.4.1 bump (<date>): <one-line result>` with, in order: the three-step upstream table; "Grammar-caused code changes needed: <none or list>"; the fixture results (tree diff classes and counts, census 0 rows, hash and identity-key listings identical, `sandbox-data` raw/deployed counts); the per-corpus census with every moved cluster attributed (Task 3 Step 8), including which intermediate grammars were built and why; the bc281 result, or "not measured, not found on this machine (searched: <list>)"; the `bun test` counts; the census-stability check; and a "What this bump does NOT prove" paragraph (the fixtures and `do` hold none of the #24/#25/#26/#28 shapes; the directive gain is measured only where bc281 was found). Leave a "### Landing gates" subsection with the line "Filled in by Task 7."
+- [ ] **Step 5: Add the section** `## The 4.3.0 -> 4.4.1 bump (<date>): <one-line result>` with, in order: the three-step upstream table; "Grammar-caused code changes needed: <none or list>"; the fixture results (tree diff classes and counts, census 0 rows, hash and identity-key listings identical, `sandbox-data` raw/deployed counts); the per-corpus census with every moved cluster attributed (Task 3 Step 8), including which intermediate grammars were built and why; the bc281 result, or "not measured, not found on this machine (searched: <list>)"; the `bun test` counts; the census-stability check; and a "What this bump does NOT prove" paragraph (the fixtures and project A hold none of the #24/#25/#26/#28 shapes; the directive gain is measured only where bc281 was found). Leave a "### Landing gates" subsection with the line "Filled in by Task 7."
 
 - [ ] **Step 6: Commit on the lane branch** (when allowed). The bump is not merged before Task 7 passes.
 
@@ -832,7 +832,7 @@ Each first line is the fingerprint; it must match the spec. bc281 has no run 002
 source "$S/bc281.env"; if [ -n "$BC281" ]; then run "$BC281" bc281; fi
 ```
 
-- [ ] **Step 3: Assign every unexplained record to a cluster** with run 002's mechanical rule (the tree-sitter node at the site offset, its field name, its parent's kind). Expected: C2 (do), C3 (dc), C5, C6, C7 (baseapp) only, with P6's counts. A record that fits no existing cluster is a new finding: minimise it to a hand-written `.al` under `scripts/lib/`, file it (next free id), and note it.
+- [ ] **Step 3: Assign every unexplained record to a cluster** with run 002's mechanical rule (the tree-sitter node at the site offset, its field name, its parent's kind). Expected: C2 (project A), C3 (project B), C5, C6, C7 (baseapp) only, with P6's counts. A record that fits no existing cluster is a new finding: minimise it to a hand-written `.al` under `scripts/lib/`, file it (next free id), and note it.
 
 - [ ] **Step 4: Append** `## 10. Run 003: tree-sitter-al 4.4.1 (<date>)` with: the grammar line (4.4.1, `7819df5`, release asset sha256); the harness commit (unchanged from `b645a9b` unless it moved, and say which); the controls table (P7 predicted vs measured); the corpus table and per-corpus deltas in the section 4 and 6 layouts; a per-cluster table with a "4.3.0 -> 4.4.1" column (`C1a 34+34 -> 0`, `C1b 34+34 -> 0`, `C4 80 unexplained -> 80 explained`, `P1 2 files -> 0`, others as measured); one sentence per closed cluster naming the upstream commit (`209d038` for C1 and C4's kind; `551829e` for P1); the bc281 first measurement or "not measured"; and a "What this does not cover" note: R2's guard still knows only `preproc_conditional*` while 4.4.1 adds six more `preproc_*` kinds (the new roadmap item from Task 8), and C4's records are explained, not claimed, because R216's slot is still missing. In section 1, add one sentence pointing to section 10.
 
@@ -904,7 +904,7 @@ Each edit changes the frontmatter `status` and appends a dated section with the 
 
 - [ ] **Step 2: R283 (the blind spot), ruling Q6.** `status: "closed <date>: superseded by R216"`. Section: the split is gone in 4.4.1 (#26, `209d038`, vendored at `<vendor>`), kind compiler-only 34 -> 0; the 34 call-probe records did not vanish, they are now explained-asserterror records, which is R216's gap. A "how many are open" count accepts this form (CLAUDE.md, the R77/R101 precedent).
 
-- [ ] **Step 3: R288 (parse health).** `status: "done (<vendor>), closed <date> by tree-sitter-al 4.4.1 (#27, upstream 551829e)"`. Section: DC comparable 473 -> 475, unhealthy 0, the two files' new records (0 expected), and Task 3 Step 9's declarative check.
+- [ ] **Step 3: R288 (parse health).** `status: "done (<vendor>), closed <date> by tree-sitter-al 4.4.1 (#27, upstream 551829e)"`. Section: partner project B comparable 473 -> 475, unhealthy 0, the two files' new records (0 expected), and Task 3 Step 9's declarative check.
 
 - [ ] **Step 4: R216 stays open.** New status: `"open, LOW; the grammar half (U3, tree-sitter-al #28) is fixed in 4.4.1 (<vendor>): an assignment under asserterror is now assignment_statement, so the LethAL half is one SINGLE_STATEMENT_SLOTS entry plus its census, a SEPARATE follow-on (orchestrator ruling Q2), not part of TSAL-441; run 003: C4's 80 records are explained, not claimed"`. Section: the kind fact the "WIDENED" section relied on no longer holds; `remove-assignment` would see these assignments once the slot is added; `grammar-shapes.test.ts` pins the current `false`; R283's residue now lives here.
 

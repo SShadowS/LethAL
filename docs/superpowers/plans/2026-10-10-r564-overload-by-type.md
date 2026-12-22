@@ -22,7 +22,7 @@ resolve, to different ones. Everything else is unknown.
 4. **Exactly one candidate matches POSITIVELY** (same table at every position), and **every other candidate
    mismatches DEFINITELY** (different tables at some position).
 
-If any condition fails, keep ALL candidates, as today. The DO payoff passes all four (measured: one argument,
+If any condition fails, keep ALL candidates, as today. The partner project's payoff passes all four (measured: one argument,
 `xRec`, and two all-Record overloads of two different project tables).
 
 **Tests** (r1's T1 to T7 stand, re-based on this rule), plus:
@@ -102,5 +102,5 @@ At `r531ProcsIn`, when more than one overload fits the call by parameter count, 
   `(xRec, 5)`. All kept, because rule 1 requires every argument known. (Relax rule 1: red.)
 
 ## Live
-No gate fixture has the shape (fixtures +0, measured). The live effect is the 8 DO keys, verified by the identity
+No gate fixture has the shape (fixtures +0, measured). The live effect is the 8 partner-project keys, verified by the identity
 diff. No scheme change.

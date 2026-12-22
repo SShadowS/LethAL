@@ -16,7 +16,7 @@ Task: `/coord/tasks/R-455/task.md`. Item: `docs/roadmap/R455.md`. Measurement: `
 
 ## 1. Measured (alc 18.0.43)
 - **The binding.** In a record builtin's field-designator argument, the record's FIELD wins over a same-named local: `R.SetRange(Amount, Value)` compiles; the swapped `R.SetRange(Value, Amount)` fails with AL0166 ("must be a member ..."). `R.Validate(Name, T)` compiles with an Integer local `Name`, because `Name` binds to the Text field. The same holds for SetFilter, Validate, TestField, FieldError and `Query.SetRange`. Value arguments do not see fields (AL0118).
-- **Item 1: WRONG mutants.** BaseApp: 28 swaps alc rejects (AL0166): Validate 16, SetRange 5, TestField 4, SetFilter 2, Query SetRange 1. Plus 1 swap that filters a different field, and 4 equivalent swaps. CDO: 0.
+- **Item 1: WRONG mutants.** BaseApp: 28 swaps alc rejects (AL0166): Validate 16, SetRange 5, TestField 4, SetFilter 2, Query SetRange 1. Plus 1 swap that filters a different field, and 4 equivalent swaps. A partner project: 0.
 - **Item 2:** inside `with R do`, and in R-294's implicit-record scopes, an unqualified `F()` calls the TABLE's method (AL0122, AL0175). Today's engine types it from the enclosing object. 0 wrong in either corpus; shown by synthetic shapes only.
 - **Side defect (3):** `swappablePair` can emit a case-only swap (`SetRange(ID, Id)`), an equivalent mutant: 1 in BaseApp.
 

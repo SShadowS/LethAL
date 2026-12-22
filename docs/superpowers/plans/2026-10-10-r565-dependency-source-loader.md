@@ -155,7 +155,7 @@ ordinals move (Application Test Library: 2). The nine pin places are updated: th
 - **Quality Management:** -7, R561's 5 plus 2 of R555's shape (negate-guard and loop-truncate in
   `QltyDispWarehousePutAway`).
 - **Application Test Library:** -15, test-side, with 2 ordinals moved.
-- **0 elsewhere:** DO, CDO, DC, Intrastat Core, Subcontracting, Contoso Coffee and Perf Toolkit.
+- **0 elsewhere:** the partner projects, Intrastat Core, Subcontracting, Contoso Coffee and Perf Toolkit.
 - Tuples moved: 0.
 - R561 is closed by this item (`done`), and R565 is `done`.
 

@@ -34,7 +34,7 @@ Today it reads only the loop's CONDITION. Extend it:
   the merge of R475 (scheme 24) renumbered it, and 23 is unused.
 
 ## Measured diff (all operators, identity-keyed, complete dumps; re-measured on the build)
-- fixtures 17 (incl. `sandbox-hang`), examples 4, CDO 6 projects: identical.
+- fixtures 17 (incl. `sandbox-hang`), examples 4, a partner project's 6 projects: identical.
 - BC.History: 74 specs move from emitted to hang-refused (remove-assignment 55, flip 11, shift 6,
   swap-additive 2), all in BaseApp Source (70) and Tests-Misc (4). No spec changes, none appears.
   The report exits and the `asserterror` rule leave the count where the prototype had it.

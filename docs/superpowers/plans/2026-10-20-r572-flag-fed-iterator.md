@@ -131,8 +131,8 @@ These are checked on the built branch from production keys, and the gate is 0 lo
   - NextDimEntryNo (7);
   - AppendFileNameWithIndex (6);
   - Serv-Amounts Mgt. InvoiceRounding (55).
-- **DC:** GetNextBottom (26) and CaptureFromPos2 (84).
-- **DO and CDO:** CutAtSeperator (12 each).
+- **Partner project 1:** GetNextBottom (26) and CaptureFromPos2 (84).
+- **Partner project 2 (both checkouts):** CutAtSeperator (12 each).
 - **System Application and the rest of BC.History:**
   - IsEndOfListing (External File Storage);
   - Shopify RetrieveOrderLinesJson and GetValueAsBoolean;
@@ -143,7 +143,7 @@ These are checked on the built branch from production keys, and the gate is 0 lo
 - **BC.History:** about 0.049% (estimate). If it lands over 0.05% with a mostly over-refusal remainder, the
   residual groups go to the orchestrator for a ruling.
 - **Partner project 1:** about 0.110%, accepted over the bar. R572 shows its split into real 26, plausible 84 and over-refusal 101.
-- **DO and CDO:** 12 each, all real.
+- **Partner project 2 (both checkouts):** 12 each, all real.
 - **Identity:** 0 tuples and 0 ordinals moved, measured. If any moves, I ask for the next scheme.
 
 ## Tests (each red-checked alone, full output read)
@@ -179,7 +179,7 @@ measurement.
 - Statefulness is read by name, with a 4-hop cap; anything past the cap is UNKNOWN, which counts as stateful.
 - (a)'s proof is name-based. An alias write through a `var` parameter of another name is caught by the var-pass
   scan, but a write through RecordRef or FieldRef counts as UNKNOWN, so it refuses.
-- The site-level variant is filed as its own item, with the lower bound DC about 87.
+- The site-level variant is filed as its own item, with the lower bound partner project 1 about 87.
 
 ## Gates
 - typecheck; `rm -rf packages/*/dist`; `bun scripts/verify.ts`; biome on touched files; doc tests.
@@ -204,8 +204,8 @@ r1: `adversary-r1.md`.
   - Option (b): the procedure-level D + reachable writers + cursor-touch rule.
   - Partner project 1 at about 0.083% is ACCEPTED over the bar, because about 110 of its refusals sit on real or plausible
     hangs.
-  - R572 shows DC's cost split into real, plausible and over-refusal, and names the hangs per corpus.
-  - The site-level variant is filed as its own item, with its lower bound (DC about 87).
+  - R572 shows its cost split into real, plausible and over-refusal, and names the hangs per corpus.
+  - The site-level variant is filed as its own item, with its lower bound (partner project 1 about 87).
 
 ## The rule (`packages/builtin-tier1/src/loop-hazard.ts`, extending R570's `r570LoopCallees`/`r570Reach`)
 Refusal only. It applies to an ordinary loop whose EXIT reads a flag fed by a call into another object.
@@ -261,7 +261,7 @@ branch:
   AppendFileNameWithIndex;
 - the plausible ones: CaptureFromPos2, GetDocsFromJson, GetStatus.
 
-R572 tables DC's cost split into real, plausible and over-refusal, with the hangs named per corpus.
+R572 tables partner project 1's cost split into real, plausible and over-refusal, with the hangs named per corpus.
 
 ## Stated limits (in R572)
 - **A stateless self-feed.** A pure callee fed its own last result, or whose result is added into a name the
@@ -342,9 +342,9 @@ A test seam (`r572Seam = { on: true }`) gives the R570-only leg.
 |---|---|---|
 | Partner project 1 Cloud | -26, all in one partner codeunit's procedure | 0.014% |
 | BaseApp | -145 | 0.020% of BaseApp; 0.007% of BC.History |
-| CDO, DO, the fixtures, and the other BC.History projects | 0 | |
+| Partner project 2 (both checkouts), the fixtures, and the other BC.History projects | 0 | |
 
-Identity: 0 tuples and 0 ordinals moved in the prototype's DC and CDO dumps. BaseApp is re-checked on the built
+Identity: 0 tuples and 0 ordinals moved in the prototype's partner project 1 and 2 dumps. BaseApp is re-checked on the built
 branch.
 
 **Kept hangs.** The sample covered the whole population, 76 loops. All 13 hang loops stay refused:
@@ -380,7 +380,7 @@ are not followed.
 ## Gates
 - typecheck; `rm -rf packages/*/dist`; `bun scripts/verify.ts`; biome on touched files; line-citations and
   roadmap-index.
-- Re-measure DC Cloud, CDO and BaseApp against fresh master legs taken after R-570 merges. Expect -26, 0 and -145,
+- Re-measure partner project 1 Cloud, partner project 2 and BaseApp against fresh master legs taken after R-570 merges. Expect -26, 0 and -145,
   with 0 tuples and 0 ordinals.
 - Opus build review; one CI push; R572 `done (<commit>)`; submit.
 

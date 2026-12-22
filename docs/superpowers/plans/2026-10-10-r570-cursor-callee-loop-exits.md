@@ -33,7 +33,7 @@ override r1 where they differ):
 Branch `lethal/r570` from master b163c255. Measurement: `measure.md`, on fresh production keys.
 
 **Result:** 10 of 15 sampled sites can hang (Create Pick's FEFO, Business Chart Buffer, Sales Tax Calculate, Document
-Attachment Mgmt, TempStack, Power BI Report Aggregator, Price Source/Asset List, Workflow Step, Job Queue Entry, DC's
+Attachment Mgmt, TempStack, Power BI Report Aggregator, Price Source/Asset List, Workflow Step, Job Queue Entry, a partner's
 Message Bus Socket), 1 plausibly can, and 4 cannot. The recommended scope costs one partner project 31 (0.016%), two others 0 and 0,
 BC.History 346 (0.016%; BaseApp 272, 0.038%), fixtures 0.
 

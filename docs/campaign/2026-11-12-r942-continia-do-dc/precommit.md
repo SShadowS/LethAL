@@ -68,7 +68,7 @@ re-baselined one test per process. Its time is not counted; no figure of it is u
   loads by default when the BC artifacts are present. It is used only inside this container, only for these local test runs; it is not
   copied, published or committed (al-runner reads it per run and caches nothing of it).
 - **Measured before this run** (one al-runner process, the whole Test app, the license, no LethAL): 1,805 pass, 49 fail, 125 not run of
-  1,979 in 14 s; 32 of the 49 fail "Document Output has not been activated" (the activation install path, not measured further here).
+  1,979 in 14 s; 32 of the 49 fail because the product is not activated (the activation install path, not measured further here).
   So the resumed baseline is expected to be mostly green; the exact LethAL baseline is recorded, not predicted.
 
 The resumed run is a fresh window 1 (no `--resume`: window 1 stored nothing usable), then windows 2 and 3 with `--resume`, as above.
@@ -79,8 +79,8 @@ recorded in R956 and the result.
 
 **What happened since amendment 1.** The fresh window 1b (license, master 81c59409) was OOM-killed 2 h 27 min into its baseline at a
 30.8 GB tree (R961); no figure of it is used. R-944, R-948, R-949 and R-951 followed (time budget bounds the baseline; memory guard;
-daemon baseline with an in-session cross-check). On DO the daemon baseline is not faster (R968: refusal restarts and per-request
-uncached compiles; a 3,564 s fill reached 1 of 1,979 tests), so the first partner project runs on the one-shot baseline.
+daemon baseline with an in-session cross-check). On the first partner project the daemon baseline is not faster (R968: refusal restarts and per-request
+uncached compiles; a 3,564 s fill reached 1 of 1,979 tests), so it runs on the one-shot baseline.
 
 **What changes.** Config `v3.do-lic-oneshot.json` = `v3.do-lic.json` plus `alRunnerV3.transport: "one-shot"` — the only switch that turns
 the daemon baseline off, and it makes the mutant phase one-shot too (slower per mutant than serve; the reason is R968, the deviation is
@@ -91,7 +91,7 @@ well (SIGTERM at a 20 GB tree or under 4 GiB container headroom; SIGKILL of its 
 
 **Windows.** A fresh window 1c (no `--resume`), then 2c and 3c with `--resume`, `--time-budget 14400` each. Expected from R-948's
 one-shot fallback (1,201 of 1,979 tests in 3,526 s): the baseline alone about 1.6 h, so window 1c reaches the mutant phase. Purpose, per
-the orchestrator: al-runner refusals and differences on real ISV code (each an invented repro and an upstream issue, no Continia source
+the orchestrator: al-runner refusals and differences on real ISV code (each an invented repro and an upstream issue, no partner source
 text); throughput is reported, not predicted.
 
 ## Amendment 3 (2026-11-13, before window 1d): isolation "test"
@@ -162,16 +162,16 @@ Tests-TestLibraries). **Stated limit: DC is not measured on BC 28**, the platfor
 those 15. Smoke (plain alc, no LethAL): the partner Cloud app, then its Test app against it, both 0 errors (`smoke-dc29/`).
 
 **Config** `v3.dc29.json`: al-runner `edge-847b1fa5a` by explicit path; `bcVersion` 29.0.54011.57673 (al-runner downloads that build's
-W1 demo data once; checked with an invented app); environment `saas` (DC Cloud's `target` is Cloud, R938); `isolation: "test"`
-(amendment 3); the CRONUS license and `assemblyProbingPaths` `/coord/cache/bc28-service-windows` as DO's (no BC 29 service folder is
+W1 demo data once; checked with an invented app); environment `saas` (the app's `target` is Cloud, R938); `isolation: "test"`
+(amendment 3); the CRONUS license and `assemblyProbingPaths` `/coord/cache/bc28-service-windows` as Part 1's (no BC 29 service folder is
 held: a .NET type that BC 29 moved would show as a refusal or difference, read by name); selector ids 6225750 / 6225749 / 6225748, the
-top of DC Cloud's highest idRange, above every codeunit and table id in DC Cloud and DC Test. Default transport (serve-entries).
+top of the app's highest idRange, above every codeunit and table id in the app and its test app. Default transport (serve-entries).
 
-**Scope** (`lethal run --dry-run`, master cf914df2, `dry-dc29.txt`): DC Cloud whole app, all of DC Test.
+**Scope** (`lethal run --dry-run`, master cf914df2, `dry-dc29.txt`): the partner Cloud app, whole app, all of its Test app.
 
 | scope | files with mutants | sites | deployed |
 |---|---|---|---|
-| DC Cloud, whole app | 955 | 122,267 | 116,416 |
+| Partner Cloud app, whole app | 955 | 122,267 | 116,416 |
 
 **Command:** master at the run (each report names its sha), `lethal run --backend al-runner-v3 --allow-large-run`, windows of
 `--time-budget 14400`, the first fresh (store `dcs.sqlite`), later ones `--resume`, **at most three windows (12 h)**; heavy slot

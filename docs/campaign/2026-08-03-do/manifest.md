@@ -7,13 +7,13 @@ unreproducible aggregate, which is how the 2026-07-28 anchor died.
 
 | field | value |
 |---|---|
-| DO worktree | `U:/Git/do-lethal` |
+| worktree | `U:/Git/do-lethal` |
 | worktree branch | `lethal/campaign-2026-08-03` |
 | **pinned commit** | `5f2a71d36215a83fa4a554de90637f151521feb5` |
-| commit subject | Merged PR 51384: Bug #77641: Opt-in template-linked scheduling on Document Output queue |
+| commit subject | not given |
 | cut from | `U:/Git/do-rel2`, branch `development/dfc491cc-814e-4739-b23f-6f647f140d38-promotion` |
 | pull performed? | **No** — `git fetch` only. The user's checkout was already current (`HEAD == @{u} == 5f2a71d3`), and their working tree was never touched. |
-| DO app | Continia Document Output `28.4.0.0`, `runtime 17.0` |
+| app | a partner app `28.4.0.0`, `runtime 17.0` |
 
 ## LethAL under test
 

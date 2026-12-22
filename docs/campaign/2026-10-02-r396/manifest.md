@@ -16,7 +16,7 @@ expectation.
 ## What happened on 2026-10-02 (old machine)
 
 - **The dry run passed its gate:** 63 deployed mutants for
-  `src/Features/Recipients/CDORecipientMgt.Codeunit.al`.
+  one partner codeunit.
 - **Run (i) started** with the OLD defaults (`serverMode: false`, `selectorMode: "static"`) on the
   pinned `al-runner v2.12.0-main.c39ad5de`. Its warning line named all three slow settings, as
   designed.
@@ -30,7 +30,7 @@ expectation.
 
 ## 2026-10-03, kraken container: run settings shared by every run
 
-Recorded while run (i) is running, before run (ii) starts. The project is now CDO at `5f2a71d`
+Recorded while run (i) is running, before run (ii) starts. The project is now a partner project at `5f2a71d`
 (addendum 2 of the pre-commitment, `678754ae`). Every run, (i), (ii) and (iii), uses EXACTLY these
 settings, so the comparison is like for like:
 
@@ -49,8 +49,8 @@ settings, so the comparison is like for like:
 
 ## To redo on the new machine (all from the pre-commitment)
 
-1. **Make the scratch copy.** Copy `Cloud` and `Test` of Continia Document Output at commit
-   `166e2fd6`. Delete ONLY CDO's own compiled `.app` from the copy's `Test/.alpackages`. Without
+1. **Make the scratch copy.** Copy `Cloud` and `Test` of the partner project at commit
+   `166e2fd6`. Delete ONLY its own compiled `.app` from the copy's `Test/.alpackages`. Without
    that, al-runner refuses with `FATAL: duplicate app id f4b69b55… loaded at two different
    versions`. Prove that no `.al` file changed with a sha256 listing.
 2. **Use the pinned al-runner build:** `v2.12.0-main.c39ad5de`, or record the build used if the new
@@ -78,7 +78,7 @@ as a hypothesis for run (ii) to settle.
 
 ## Results, 2026-10-04 (kraken container)
 
-**Read this first.** These figures describe Continia Document Output at `5f2a71d` (2026-07-07, app
+**Read this first.** These figures describe a partner project at `5f2a71d` (2026-07-07, app
 28.4), not the current product. They are a new baseline from the kraken container (32 cores) and
 are not comparable with any old-machine figure.
 

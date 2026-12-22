@@ -848,10 +848,10 @@ Record the SHA in `manifest.md`. Every later "did a verdict change?" question is
 ```bash
 cd U:/Git/LethAL && bun packages/runner/src/cli.ts run \
   --project U:/Git/do-lethal/Cloud --dry-run \
-  --only "Al/Codeunit/Codeunit CDO Send Cust. Statement Mgt.al"
+  --only "<a partner codeunit's file>"
 ```
 
-Write the reported site count and its per-operator composition into `rung0.precommit.md` and commit that file. It was **176** on 2026-08-03 against `U:/Git/do-rel2/Cloud`; re-derive rather than assume, because any operator landing since moves it. Record the composition honestly: 13 are attributable by operator name to post-differential operators (`swap-call-arguments` 10 at `f9e055c`, `remove-commit` 3 at `9b541cf`); the rest of the delta against the historical 138 is unreconciled and cannot be reconciled without the lost per-mutant record.
+Write the reported site count and its per-operator composition into `rung0.precommit.md` and commit that file. It was **176** on 2026-08-03 against the partner project's `Cloud` app; re-derive rather than assume, because any operator landing since moves it. Record the composition honestly: 13 are attributable by operator name to post-differential operators (`swap-call-arguments` 10 at `f9e055c`, `remove-commit` 3 at `9b541cf`); the rest of the delta against the historical 138 is unreconciled and cannot be reconciled without the lost per-mutant record.
 
 - [ ] **Step 3: Pick three selector ids inside DO's range**
 

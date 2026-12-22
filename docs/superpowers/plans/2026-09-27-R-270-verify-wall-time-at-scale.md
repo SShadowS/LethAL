@@ -372,7 +372,7 @@ assert.ok(worst < 0.2, `R270: worst ratio over all 63 survivors is ${worst.toFix
 
 ## Open questions for the orchestrator
 
-1. **Is sandbox-data "at scale"?** 377 mutants is the largest committed fixture, but real modules measured slower tests (DO rung 1: median 2957 ms per mutant against about 200 ms here). A larger synthetic fixture would be a separate plan.
+1. **Is sandbox-data "at scale"?** 377 mutants is the largest committed fixture, but real modules measured slower tests (a partner project's rung 1: median 2957 ms per mutant against about 200 ms here). A larger synthetic fixture would be a separate plan.
 2. **May Task 1 run offline on a real project checkout** (numbers only, nothing committed that names it unless you say it is public)? A live real-project run needs an environment outside Cronus28/Cronus284 and is out of scope by default.
 3. **The scratch codeunit id**, if Task 0 finds none free in 79300-79396.
 4. **Cronus28 time:** each session is three full sandbox-data runs (A, B1, B2), seven verify calls (three gated, three scaling, one library) and one `itest:tables`, roughly 30 to 60 minutes; two sessions, two more if Task 5a or 7A runs.

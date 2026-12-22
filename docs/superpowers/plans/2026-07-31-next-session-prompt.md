@@ -25,8 +25,8 @@ there in **87 ms** with
 `Unexpected CLR exception thrown.: System.NotSupportedException: Specified method is not supported.
  at Microsoft.Dynamics.Nav.Runtime.NavSession.CreateNavTestService()`.
 The same test through the bc-dev-mcp hub (`GuiAllowed=Yes`/`ClientType=Web`) **works** (1766 ms).
-So it is a session-TYPE limit, not permissions/licence/config. **9 of Continia Document Output's
-104 test files declare a `TestPage`** (38+ declarations), so this silently drops a real slice of a
+So it is a session-TYPE limit, not permissions/licence/config. **Some of Continia Document Output's
+test files declare a `TestPage`**, so this silently drops a real slice of a
 customer suite.
 
 **The design to prove.** `U:/Git/bc-mcp/` speaks BC's **native client-services WebSocket protocol**
@@ -81,7 +81,7 @@ instead of from priors, and R58 set the precedent by verifying `DevHostStartup` 
 
 | item | why it ranks there |
 |---|---|
-| **R70** | The only one pointing the DANGEROUS direction. `buildSymbolTable` keys scope on the bare object name, so `page "CDO Setup"` overwrites `table "CDO Setup"`'s variables — reproduced; **13 such names on Document Output**, the standard card-page convention. Fix is R30's shape one namespace over (`scopeKeyOf(kind, name)`), but it touches 4 call sites (`receiver.ts` `lookupVar`, `types.ts` ×2, `callers.ts`) plus every engine test that asks `globalsOf("Vars Test")` by bare name, and needs a fixture with a cross-kind collision because all four frozen gates are blind to it. |
+| **R70** | The only one pointing the DANGEROUS direction. `buildSymbolTable` keys scope on the bare object name, so a page overwrites the variables of the table with the same name — reproduced; **13 such names in a partner project**, the standard card-page convention. Fix is R30's shape one namespace over (`scopeKeyOf(kind, name)`), but it touches 4 call sites (`receiver.ts` `lookupVar`, `types.ts` ×2, `callers.ts`) plus every engine test that asks `globalsOf("Vars Test")` by bare name, and needs a fixture with a cross-kind collision because all four frozen gates are blind to it. |
 | **R72 / R73** | `RemoveCommit`'s two debts: BC's "cannot run codeunit in a write transaction" is not distinguished from a genuine kill, and no gate has ever GENERATED a `remove-commit` mutant (both fixture sites are the shadowed negatives). R73's fixture work also settles whether a committed write survives a later uncaught error under test isolation — the operator's actual kill mechanism, still unmeasured. |
 | **R66** | Now implementable, not blocked. Measured: `GetLastErrorCode()` returns `DB:ClientInsertDenied` in English AND Danish, and the `(TableData <id> <name> <op>: <suite>)` parenthetical survives translation byte-identically. The parenthetical is the cheap route (no AL change, no `MIN_CONTROL_VERSION` bump). Needs a red-check plus a control proving a non-refusal message with a similar parenthetical is NOT matched. |
 | **R71** | `SwapRecXRec` scoped to `OnValidate`/`OnRename`, where `xRec` measurably differs (`differ=Yes` both). Must NOT claim `OnModify`-shaped sites (measured equivalent) — the first Tier-2 operator whose targeting depends on the enclosing TRIGGER KIND rather than the receiver. |

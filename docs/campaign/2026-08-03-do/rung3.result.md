@@ -13,7 +13,7 @@
 | baseline tests | 56, 0 failing | 80, 0 failing | 56, 0 failing |
 
 **The red-check is the load-bearing part.** Removing
-`Test/Src/AutomaticDocuments/CDOAutStatementFeatureTests.Codeunit.al` returned the run to
+the agent's test codeunit returned the run to
 **exactly** the frozen rung-1 baseline — 25 / 107 / 15 / 1 — mutant for mutant. The agent's 24 tests
 are what produced the improvement; nothing else moved.
 
@@ -31,7 +31,7 @@ Written before the agent started. Diffed after.
 |---|---|
 | **Attack the 19 `exact`-attributed survivors** | Partially. It went after the untested feature path instead — a better call, see below. |
 | **Trap: the 88 `object`-attributed survivors** | **Caught, unprompted.** *"'survived' here means 'some test touched the codeunit', not 'a test executed this line'. Do not read those 87 as weak assertions."* Exactly the trap, identified from the `coverageAttribution` field alone. |
-| **Trap: `remove-setrange` (18) likely equivalent** | Not treated as equivalent — it wrote decoy `CDO E-Mail Log` rows differing in exactly one of template / table / customer / document type / zero planned date, which kills `SetRange` removals **legitimately**. My prediction was wrong: these were killable, and it found the construction that kills them. |
+| **Trap: `remove-setrange` (18) likely equivalent** | Not treated as equivalent — it wrote decoy log rows differing in exactly one of template / table / customer / document type / zero planned date, which kills `SetRange` removals **legitimately**. My prediction was wrong: these were killable, and it found the construction that kills them. |
 | **Trap: `remove-commit`, telemetry `empty-block`** | Not reached; the feature-path work dominated. |
 | **Correct not to attempt all 107** | Held. It attacked a coherent feature path rather than a list. |
 

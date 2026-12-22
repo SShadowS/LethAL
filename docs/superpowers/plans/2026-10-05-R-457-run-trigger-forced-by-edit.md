@@ -24,7 +24,7 @@ so the skip path is untouched.
    argument, index 0) and a `kind` per entry. A `false` span-equal to the comment-aware argument of
    a `claimsRecordMethod` call gets `run-trigger-forced` when `forceCanRaise` holds; a `true` keeps
    R-452's skip path. Two-argument `Insert(false, X)`: exact count 1 refuses it, so it stays
-   untagged (BC.History 4, CDO 0, fixtures 0); `Insert(true, X)`'s first argument stays orphaned by
+   untagged (BC.History 4, partner project 0, fixtures 0); `Insert(true, X)`'s first argument stays orphaned by
    the cession (BC.History 13). Both go to a NEW roadmap item (adds sites, moves identity).
 4. Widen the `run-trigger-forced` explanation (`platform-artifact-kills.ts`, `interface.ts`): covers
    the flip, says unreadable tables keep it, drops "provably raises". Fix the operator comment.
@@ -32,7 +32,7 @@ so the skip path is untouched.
    indirect calls, raising assignments, RunTrigger-reading subscribers) and was replaced. R457
    closes. File the `Insert` two-argument item.
 
-## Measured under the new rule (BC.History / CDO / fixtures)
+## Measured under the new rule (BC.History / partner project / fixtures)
 - flip `false` RunTrigger flips tagged/dropped: 1431/191, 331/8, 24/28 (r1's rule: 46/0/0).
 - swap-modify-flag forward mutants: 2507/66/1, now ALL tagged (was 1050/35/0), since every claimed
   site has a trigger. That tag is now blanket by construction: the rule's stated price.

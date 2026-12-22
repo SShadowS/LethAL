@@ -34,7 +34,7 @@ A partner project = its Cloud + Test (658 files). Fixtures = every `fixtures/*` 
 project with an `app.json` (21). Preprocessor arms not evaluated (every arm read as active), so the
 counts are an upper bound.
 
-| shape | BaseApp Source | BaseApp Test | CDO | fixtures |
+| shape | BaseApp Source | BaseApp Test | partner project | fixtures |
 | --- | ---: | ---: | ---: | ---: |
 | 1 `shift-integer`, literal in a loop's `#if` condition tail | 0 | 0 | 0 | 0 |
 | 2 `flip-boolean-literal`, literal inside a comparison in a loop condition | 3 | 25 | 0 | 0 |
@@ -78,7 +78,7 @@ data its tests do not obviously supply.
 measured hang: a flipped literal inside a loop's exit comparison removes or inverts the exit, and
 whether that hangs depends on runtime data the tool cannot see. 7 of the 28 are in production code
 or are page loops whose single-row case is ordinary data. The cost is 28 mutants in 9,707 files
-(none on CDO or fixtures). The 4 + 1 in-loop `if` sites are R239's existing rule, not a hang claim.
+(none on the partner project or fixtures). The 4 + 1 in-loop `if` sites are R239's existing rule, not a hang claim.
 
 ### Shape 3 (unchanged from r1)
 
@@ -136,7 +136,7 @@ wrong expected set (CDO's against BaseApp) answers "no" and exits 1.
 | corpus | targets before -> after | specs before -> after | hang-refused before -> after | expected silent / counted | removed by operator | removed set == expected set |
 | --- | --- | --- | --- | --- | --- | --- |
 | BaseApp | 1,815,104 -> 1,815,057 | 1,815,104 -> 1,815,057 | 1,772 -> 1,787 | 32 / 15 | flip 33, remove-assignment 11, swap-additive 2, shift-integer 1 | **yes** |
-| CDO | 56,914 -> 56,913 | 56,914 -> 56,913 | 143 -> 143 | 1 / 0 | flip 1 | **yes** |
+| partner project | 56,914 -> 56,913 | 56,914 -> 56,913 | 143 -> 143 | 1 / 0 | flip 1 | **yes** |
 | 21 fixture/example projects | identical, every project | identical | identical (sandbox-hang 2 -> 2) | 0 / 0 | none | **yes**, all 21 |
 
 Hang-refused added on BaseApp: remove-assignment 11, swap-additive 2, flip 1, shift-integer 1 (the

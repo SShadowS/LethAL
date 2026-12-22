@@ -8,7 +8,7 @@
    - `CONDITIONAL` (`preproc_conditional_statement.children`, supported when the wrapper is itself in list position, per `isStatementPosition`);
    - `NOT_A_SLOT` (reason plus item), split into **unsupported** (`with` = R286 ruling, `asserterror` = R216, the split-`if` block containers, `preproc_fragmented_else_tail` and `preproc_guarded_statement` = R304 or a new item filed now) and **not executable** (declaration containers such as `declaration_body`, which qualify only through `empty_statement`; no item needed).
 3. **Freshness:** `build-native-parser.ts` checks BEFORE its early returns. It compares the crate `node-types.json` sha256 AND regenerates the candidate list in memory, and refuses on any difference, so a hand-deleted candidate is caught too. Hosted CI runs this script on every build (`.github/workflows/ci.yml`), and release builds run it as well. Local `verify.ts` does not, which is stated.
-4. **R286's ruling** says "deliberately unsupported", with the measured counts (0 in fixtures and CDO, 10 grep lines in the BaseApp corpus; DC's 8 are R286's own record) and no upper-bound claim: multi-line syntax can evade grep, and one body can hold several sites.
+4. **R286's ruling** says "deliberately unsupported", with the measured counts (0 in fixtures and partner project A, 10 grep lines in the BaseApp corpus; partner project B's 8 are R286's own record) and no upper-bound claim: multi-line syntax can evade grep, and one body can hold several sites.
 
 Task: `/coord/tasks/R-286/task.md`. Worktree `/work/lethal-wt/r286`, branch `lethal/r286`, from master 8c6dcf4b. r1 was reviewed by gpt-6.1-sol (`/coord/handoff/R-286/sol-review-r1.md`); r2 answers every point.
 
@@ -27,10 +27,10 @@ Task: `/coord/tasks/R-286/task.md`. Worktree `/work/lethal-wt/r286`, branch `let
 
 `with … do` statements, counted by grep:
 - **0** in every gate fixture and example (one comment hit);
-- **0** in the CDO copy at 5f2a71d;
+- **0** in the copy of partner project A at 5f2a71d;
 - **10 lines** in the whole BaseApp history corpus (`/work/src/BC.History`).
 
-`with` is obsolete in modern AL. DC is not on this machine, so R286's "DC: 8" is not re-measured; stated as a limit.
+`with` is obsolete in modern AL. Partner project B is not on this machine, so R286's figure of 8 for it is not re-measured; stated as a limit.
 
 ## 2. Changes
 

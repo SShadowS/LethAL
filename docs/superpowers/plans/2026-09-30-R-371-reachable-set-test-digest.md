@@ -107,13 +107,13 @@ Every test-app subscriber codeunit is folded into EVERY digest. That covers both
 - **bcdev:** the resident package, through the same `/packages` read as R-372, one package at a time, hashed and then dropped.
 - **al-runner:** the resolved `.app` the run loaded, under the R147 pin.
 
-An unreadable package gives NULL plus `test-digests-unavailable`. Measured on DO: 6 non-Microsoft packages, 14.1 MB, hashed in 9 ms, RSS from 74 to 89 MB. The live download time on bcdev is measured in the build and stated in the submit.
+An unreadable package gives NULL plus `test-digests-unavailable`. Measured on partner project 2: 6 non-Microsoft packages, 14.1 MB, hashed in 9 ms, RSS from 74 to 89 MB. The live download time on bcdev is measured in the build and stated in the submit.
 
-**I4: with-receivers.** They are resolved through the declared type. On DC all 7 with-sites resolve; the other suites have none.
+**I4: with-receivers.** They are resolved through the declared type. On partner project 1 all 7 with-sites resolve; the other suites have none.
 
 **I5: subsets.** Any future subset mode must leave the survivors it did not test marked UNVERIFIED, never old.
 
-## Measured cost of r2 (166b9bbb): routine edits DO exceed the cap on DC
+## Measured cost of r2 (166b9bbb): routine edits do exceed the cap on partner project 1
 
 N is the number of tests one edit turns new, as p50 / p90 / max, over every test-app procedure edited in turn. "Object" means a global or header edit.
 
@@ -125,7 +125,7 @@ N is the number of tests one edit turns new, as p50 / p90 / max, over every test
 | sandbox | 68 | 0% | 1 / 1 / 13 | 0% | 68 (one object) | |
 
 - **Where the tail comes from:** subscriber codeunits hold 6.0% (partner project 1), 9.9% (partner project 2) and 14.6% (BaseApp) of test-app procedures. Any edit to one turns EVERY test new.
-- **Where the floor comes from:** the broad-fallback tests join every edit, which is why DO fails under the strict rule. 78 of its 89 fallback tests are there only because of BindSubscription.
+- **Where the floor comes from:** the broad-fallback tests join every edit, which is why partner project 2 fails under the strict rule. 78 of its 89 fallback tests are there only because of BindSubscription.
 
 **Plainly: with a cap of 50, verify would refuse about 1 ordinary procedure edit in 5 on partner project 1 and about 1 object edit in 2. On partner project 2 it would refuse every edit, and on BaseApp every edit.**
 
@@ -138,7 +138,7 @@ N is the number of tests one edit turns new, as p50 / p90 / max, over every test
    I recommend taking it.
 2. **The cap.** Even relaxed, 50 refuses 1 in 6 partner-project procedure edits and every BaseApp edit. The options:
    - (a) keep 50, and verify is a tool for small suites and local edits;
-   - (b) a default of about 300, which covers DC's object-edit p90 of 284 (the cost is S x N; at S=10 that is about 3k extra executions);
+   - (b) a default of about 300, which covers partner project 1's object-edit p90 of 284 (the cost is S x N; at S=10 that is about 3k extra executions);
    - (c) keep the default and make the refusal message give the number to pass as `--max-new-tests`.
    I recommend (c): the refusal is safe, and the operator sees the cost before paying it.
 3. **The per-survivor filter** (a new test joins only the survivors it can reach). It is the only thing that bends the BaseApp curve. It needs new-test coverage, so it stays a filed item, not this build.

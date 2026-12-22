@@ -141,7 +141,7 @@ One file at a time: count the directive lines in the text (`^[ \t]*#[ \t]*(if|el
 
 | corpus | root | `.al` files | files with a directive line | markers | text / tree mismatches | condition shapes | peak RSS |
 | --- | --- | ---: | ---: | ---: | ---: | --- | ---: |
-| DC | `U:/Git/DC/Cloud` | 1135 | 88 | 551 | 0 | `not S` 199, `S` 59 | 136 MB |
+| partner project | its `Cloud` app | 1135 | 88 | 551 | 0 | `not S` 199, `S` 59 | 136 MB |
 | System Application | `U:/Git/BC.History/System Application` | 1718 | 54 | 226 | 0 | `not S` 109 | 130 MB |
 | BusinessFoundation | `U:/Git/BC.History/BusinessFoundation` | 104 | 20 | 40 | 0 | `not S` 20 | 92 MB |
 | BaseApp | `U:/Git/BC.History/BaseApp` | 9620 | 671 | 4983 | 0 | `not S` 2364, `S` 50 | 198 MB |

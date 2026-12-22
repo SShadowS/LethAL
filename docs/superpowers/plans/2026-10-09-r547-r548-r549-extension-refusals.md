@@ -114,7 +114,7 @@ Base: master 0e017cb5. Branch `lethal/r547`. Measurement: `/coord/handoff/R-547/
   Hang-refused goes from 44,207 to 44,209.
 - **Both together:** 0 keys moved, 0 ordinals moved, 0 of 4,259 kill tags changed, `skipped` equal. Only BaseApp
   can change: its reportextensions extend in-project reports. E-Document Core, SubscriptionBilling and
-  Sustainability extend dependency reports. CDO, DC and DO have no reportextension.
+  Sustainability extend dependency reports. The partner projects have no reportextension.
 - **R549:** alc 18.0.43 shows that a bare `Commit()` in a pageextension BINDS a visible base page's
   `procedure Commit` (with or without a return value), across apps too. A `local` base procedure is invisible.
   - Corpus: all 6 bare `Commit()` in pageextensions are claimed `remove-commit` by master, and all are correct.

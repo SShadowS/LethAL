@@ -86,7 +86,7 @@ parameter is not followed, at any step. There is no hop 3.
   over-refusal); `Production BOM Line`.GetQtyPerUnitOfMeasure 10.
 - PEPPOL 0 (its 18 were `var`).
 - Quality Management, Subscription Billing, E-Document Core, Withholding Tax 0.
-- DC, DO, CDO, the fixtures and the other BC.History projects have no one-hop seeds (R-521 measure), and the rule
+- The partner projects, the fixtures and the other BC.History projects have no one-hop seeds (R-521 measure), and the rule
   adds no other entry path.
 - Expected 0 tuples and 0 ordinals moved. If anything moves, I ask for scheme 40.
 

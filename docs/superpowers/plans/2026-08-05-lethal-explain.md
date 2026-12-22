@@ -14,7 +14,7 @@
 
 ## Why this exists, in one measurement
 
-During the 2026-08-03 DO campaign, an agent given a mutation report derived this insight itself, at a cost of **$18.56**:
+During the 2026-08-03 partner-project campaign, an agent given a mutation report derived this insight itself, at a cost of **$18.56**:
 
 > *"'survived' here means 'some test touched the codeunit', not 'a test executed this line'. Do not read those 87 as weak assertions."*
 

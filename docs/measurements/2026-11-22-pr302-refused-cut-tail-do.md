@@ -68,7 +68,7 @@ session-dependent. It found 1 contradiction, so the check escalated to all 228.
   Not a like-for-like speed claim: the resume repeated the baseline and stability pass, and the tail calls added work.
 
 ## So
-- The flag wins back 984 verdicts (error 1,793 -> 812) on DO.
+- The flag wins back 984 verdicts (error 1,793 -> 812) on a partner project.
 - On BC, 140 of the 150 unmarked and unlisted kills are confirmed (136 plus 4), 5 more are killed by another test, and 1 is
   an al-runner false kill (#8721). The other 78 cannot be judged on headless BC.
 - **The ruling (orchestrator, 2026-11-22):** `refusedCutTail` becomes the default together with PR-344's packing, not before.

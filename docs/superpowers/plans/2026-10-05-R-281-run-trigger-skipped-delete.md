@@ -4,7 +4,7 @@
 - The shape is common. In Base Application, 139 of 286 `Delete(true)` sites have an `OnDelete`
   that deletes other rows. In a partner project, 3 of the 13 sites whose table resolves.
 - Most sites do not resolve (BC.History 1484 of 1797, a partner project 76 of 89, mostly test apps). They keep the tag.
-- Sites that lose the tag under r2: BC.History 81 (r1: 85), CDO 10, fixtures 0. Almost all have no OnDelete.
+- Sites that lose the tag under r2: BC.History 81 (r1: 85), the partner project 10, fixtures 0. Almost all have no OnDelete.
 
 ## Fix
 1. Engine `interface.ts`: add `"run-trigger-skipped-delete"` to `PlatformKillMechanism`. Rewrite

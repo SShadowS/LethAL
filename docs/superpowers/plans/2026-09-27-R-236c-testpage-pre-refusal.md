@@ -1097,7 +1097,7 @@ Add it to `scripts/tsconfig.json`'s file list (R280: a script missing there is n
 bun scripts/r236c-testpage-census.ts fixtures/sandbox-data-tests fixtures/sandbox-tests fixtures/sandbox-hang-tests fixtures/sandbox-harden-tests "U:/Git/do-rel2/Cloud" "U:/Git/DC/Cloud" "U:/Git/BusinessCentral.Sentinel" "U:/Git/BC.History/BusinessFoundation" "U:/Git/BC.History/System Application" "U:/Git/BC.History/BaseApp"
 ```
 
-- [ ] **Step 3: Decide.** Write the table (corpus, files, tests, refused, loud errors, time) to `docs/measurements/2026-09-27-r236c-testpage-census.md`, with each loud error's reason text (names and offsets only). If ANY real corpus has `loudErrors > 0` or `threw`, STOP: send the table to the orchestrator and do not start Task 4 until it rules. A corpus with zero discovered tests is recorded as "no tests", not as a pass. Also record the refused count as a sanity check of the policy's reach (Continia Document Output is known to have 9 of 104 test files declaring a TestPage).
+- [ ] **Step 3: Decide.** Write the table (corpus, files, tests, refused, loud errors, time) to `docs/measurements/2026-09-27-r236c-testpage-census.md`, with each loud error's reason text (names and offsets only). If ANY real corpus has `loudErrors > 0` or `threw`, STOP: send the table to the orchestrator and do not start Task 4 until it rules. A corpus with zero discovered tests is recorded as "no tests", not as a pass. Also record the refused count as a sanity check of the policy's reach (a partner project is known to have 9 of 104 test files declaring a TestPage).
 
 - [ ] **Step 4: Commit** (the report is names and counts only; check it for source text before committing, this repo is public):
 

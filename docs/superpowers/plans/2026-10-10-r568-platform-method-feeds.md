@@ -60,7 +60,7 @@ Master legs: `scratchpad/r532/fin2/*-b.json` (the a6b08d50 tree, byte-identical 
   Mechanism: the preset write `DateFilter := CopyStr("Acc. Schedule Line".GetFilter("Date Filter"), ...)` now feeds
   `GetFilter`'s argument; the `SetFilter` call on the dataitem receiver does not resolve, so R532's "unknown counts
   as a write" makes it a feed. It is a genuine same-scope feed (the filter it sets is the one `GetFilter` reads).
-- Withholding Tax, Tests-TestLibraries, all 19 fixtures: 0. CDO, DC, DO have no preset writes (R532 census), so
+- Withholding Tax, Tests-TestLibraries, all 19 fixtures: 0. The partner projects have no preset writes (R532 census), so
   they cannot move.
 - No scheme bump needed (0 tuples, 0 ordinals).
 

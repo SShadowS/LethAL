@@ -1,11 +1,11 @@
-# R594 reports: the R546 CDO slice measured live on bc3
+# R594 reports: the R546 slice measured live on bc3
 
 **The default operator set, measured 2026-11-19 for R1139 (coord PR-229).** `bc3-A.default.report.json` and
 `bc3-B.default.report.json` hold the slice under the default set, with `condition-true` and `blank-argument` on (PR-209
 head `b452b65b0`). They ran on bc3, BC 28.4.53241.56646, with the LethAL Control build the setup script pins (`lethal doctor` read it as the
 version in `extensions/lethal-control/app.json`).
 - **Results:** A 63 killed / 15 survived over 78; B 63 / 11 / 4 no-coverage over 78. The 65 rows below plus 13 new ones in
-  `CDORecipientMgt.Codeunit.al`: `condition-true` at lines 15, 28, 34, 36, 44, 60, 64, 70, 78 and 85, and
+  the slice's codeunit: `condition-true` at lines 15, 28, 34, 36, 44, 60, 64, 70, 78 and 85, and
   `blank-argument` at 36, 40 and 42. The new rows are 10 killed and 3 survived (`condition-true` at 44, 78, 85).
 - **The 65 old rows:** joined on the full site key, every verdict equals `bc3-A`/`bc3-B` below, and leg B's covering tests
   are equal. Every killing test is equal too, except 3 rows per leg:
@@ -26,7 +26,7 @@ version in `extensions/lethal-control/app.json`).
 - **Continia apps.** These are the sha256-pinned R396 addendum 2 files, published in **Dev** scope over the dev endpoint: System Application 28.5.0.336834, Core 28.5.0.336883, Connector App 28.5.0.336834, Delivery Network 28.5.0.336910 and Core Internal Activation 28.0.0.218906. R546's Cronus28 had the same versions in **Global** scope.
 - **LethAL Control.** Resident on bc3 as measured 2026-10-21: 1.0.0.22.
 - **LethAL.** `ef0e54ea` (branch `lethal/r586`), identity scheme 40. alc is 18.0.43.1464.
-- **CDO.** `5f2a71d`, corpus fingerprint `aa47c61c1fcbb7e3`. The CDO target (28.4.0.0) and the test app (28.4.0.0) were published uninstrumented first. The test app's 104 `.al` files equal the local `Test` sources by sha256.
+- **The partner project.** `5f2a71d`, corpus fingerprint `aa47c61c1fcbb7e3`. The target (28.4.0.0) and the test app (28.4.0.0) were published uninstrumented first. The test app's 104 `.al` files equal the local `Test` sources by sha256.
 - **Compile symbols.** bc3's own Microsoft packages, plus the 5 pinned Continia packages (`scripts/r594/cdo-publish.ts`).
 
 Pre-commitment: `docs/superpowers/specs/2026-10-21-r594-bc3-cdo-oracle-precommitment.md` (2fa33241). Roadmap: `docs/roadmap/R594.md`.

@@ -24,13 +24,13 @@ sample, no seed, and nothing to select on.
 
 | | |
 | --- | --- |
-| target project | `U:/Git/do-lethal/Cloud` (554 `.al` files) |
+| target project | `U:/Git/do-lethal/Cloud` |
 | test project | `U:/Git/do-lethal/Test` |
-| target source commit | `5f2a71d3` ("Merged PR 51384: Bug #77641: Opt-in template-linked scheduling on Document Output queue") |
+| target source commit | `5f2a71d3` |
 | target worktree state | `Test/app.json` differs by LINE ENDINGS only (CRLF); one UNTRACKED test file, `Test/Src/AutomaticDocuments/CDOAutStatementFeatureTests.Codeunit.al` |
 | LethAL provenance | run FROM SOURCE, `bun packages/runner/src/cli.ts`, at LethAL commit recorded in `rung2.result.md`; not the `U:/Git/do-lethal/lethal.exe` binary the 2026-08-07 campaign used, which predates `--operator` |
 | config | `U:/Git/do-lethal/lethal.config.envtool.json` (gitignored; holds credentials) |
-| selector ids | selector 6175468, control 6175467, table 6175466 — inside DO's own range 6175271..6175468 |
+| selector ids | selector 6175468, control 6175467, table 6175466 — inside the project's own range 6175271..6175468 |
 | environment | Continia hosted `f5f11bf2-4b02-48f1-9707-2bd49f81bf2b` ("lethal-do-campaign"), BC 28.0.0.0, expires 2026-08-18 |
 | environment tool | `U:/Git/CLI/continia.exe` via the config's `envTool` block |
 | results db | `U:/Git/do-lethal/lethal-r85-rung2.sqlite` (outside the LethAL tree) |

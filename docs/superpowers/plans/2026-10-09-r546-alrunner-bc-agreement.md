@@ -8,17 +8,17 @@ Saved by the bugs session from the Opus planner's hand-back. This is a measureme
   - The wrapped baselines: 36 against 36, 3 differ. All 3 are in `Wrapped Arms|Pick` and come from R497's refusal: empty-block and return-value are killed on BC and no-coverage on al-runner; conditional-boundary is survived on BC and no-coverage on al-runner.
 - **The slice already ran on al-runner in campaign R396.**
   - Sources: `docs/campaign/2026-10-02-r396/manifest.md`, and `docs/superpowers/specs/2026-10-02-r396-alrunner-speedup-precommitment.md` addendum 2.
-  - Project: CDO `5f2a71d` (app 28.4), worktree `/work/lethal-wt/cdo-r396`, still at HEAD `5f2a71d`.
+  - Project: partner project A at `5f2a71d` (app 28.4), worktree `/work/lethal-wt/cdo-r396`, still at HEAD `5f2a71d`.
   - `--only <a partner codeunit's file>` (a partner codeunit, 1 object, no `#if`).
   - `--tests-only <a partner test file>` (a partner test codeunit, 21 tests, no TestPage).
   - 63 deployed mutants from 65 sites, 1 batch, baseline 21 of 21 green.
   - al-runner `--server` took 3461 s with coverage off and 3709 s with coverage `al-runner`.
-  - R383 counts 0 CDO files and R497 counts 0, while DC has 24 wrapped files. So CDO is preferred.
+  - R383 counts 0 files in partner project A and R497 counts 0, while partner project B has 24 wrapped files. So partner project A is preferred.
   - Ids: 6175460 / 6175459 / 6175458.
   - packagesDir `/work/lethal-wt/cdo-r396/Test/.alpackages`: 17 packages pinned by sha256, downloaded from Cronus28.
 - **Cronus28 has had this stack** (R396 addendum 2, the R175 rerun, the R-316 inventory). "Still there" is likely, not proven; P1–P3 check it.
 - **Known BC risk, from R175 attempt 2:** Document Output is not activated on Cronus28, and tests that reach `CSC Core.IsAppActiveOrAskToActivate` fail. P4 checks this.
-- **DO master b3b4459 and DC c895a7d are v30.** Cronus28 is BC 28.4, so neither is used.
+- **Partner project A's master b3b4459 and partner project B's c895a7d are v30.** Cronus28 is BC 28.4, so neither is used.
 - **Tooling to reuse:**
   - `bun scripts/report-diff.ts <bc> <ar>`: diffs per `keyOf` from `packages/runner/itest/mutant-equality.ts`, multiset per key.
   - `report-summary.ts`, `lethal explain`, `redact-campaign-report.ts` (`--check`), `corpus-fingerprint.ts`, `coord-status.ts`.
@@ -26,7 +26,7 @@ Saved by the bugs session from the Opus planner's hand-back. This is a measureme
   - No new comparison code is needed.
 
 ## 1. Slice (fixed)
-- **Source:** `/work/lethal-wt/cdo-r396` (CDO 5f2a71d, detached, clean). Gate before each leg: `status --porcelain` is empty, HEAD is 5f2a71d, and the fingerprint is the same as at the first leg.
+- **Source:** `/work/lethal-wt/cdo-r396` (partner project A at 5f2a71d, detached, clean). Gate before each leg: `status --porcelain` is empty, HEAD is 5f2a71d, and the fingerprint is the same as at the first leg.
 - **Flags:**
   - `--project /work/lethal-wt/cdo-r396/Cloud`
   - `--tests /work/lethal-wt/cdo-r396/Test`
@@ -56,14 +56,14 @@ Saved by the bugs session from the Opus planner's hand-back. This is a measureme
 
 ## 3. BC prerequisites (inside the lease, checked by id only, never listing every extension)
 - **P1.** These dependencies are installed (by appId):
-  - Continia Core 4b915d7e-c02a-435f-85ab-649086c1e002
-  - Continia System Application e4b442d0-e8e3-4210-bfca-f1e66686caa0
-  - Continia Delivery Network 0745e76d-0b72-4641-87c2-ee45db5d2c32
-  - Continia Connector App 2b9992c2-5eaf-4cdc-b33b-592d917780d2
-  - Core Internal Activation c3755ece-dab0-4d16-987d-040661f18522
+  - partner dependency 1 4b915d7e-c02a-435f-85ab-649086c1e002
+  - partner dependency 2 e4b442d0-e8e3-4210-bfca-f1e66686caa0
+  - partner dependency 3 0745e76d-0b72-4641-87c2-ee45db5d2c32
+  - partner dependency 4 2b9992c2-5eaf-4cdc-b33b-592d917780d2
+  - partner dependency 5 c3755ece-dab0-4d16-987d-040661f18522
 
   If any is missing, `altool publishapp` it from the pinned packagesDir, in dependency order.
-- **P2.** Target CDO f4b69b55-c90d-4937-8f53-2742898fa948. LethAL republishes it, so just record the version before and after.
+- **P2.** The target app f4b69b55-c90d-4937-8f53-2742898fa948. LethAL republishes it, so just record the version before and after.
 - **P3.** Test app 1c350336-8dcb-42db-8c2f-b33d56c5e527 is installed AND built from the same Test source.
   - Check: `bcdev_package_download`, then compare the sha256 of the embedded `.al` files against `cdo-r396/Test`. Compare hashes only, no source printed.
   - If it is missing or differs: compile a scratch COPY with only the `app.json` version raised, prove every `.al` hash is unchanged, then publish.
@@ -86,7 +86,7 @@ Saved by the bugs session from the Opus planner's hand-back. This is a measureme
 
 ## 5. Classification (one class each; checks in order: flaky first, then the R383/R497 warnings, then leg A vs leg B, then message text, then a repro)
 - **LethAL limitation R383/R407:** al-runner coverage fell back to `none`, or the file was skipped by its coverage index.
-- **LethAL limitation R497:** the file holds a `#if`-wrapped object and the refusal is named. Expected 0 on CDO.
+- **LethAL limitation R497:** the file holds a `#if`-wrapped object and the refusal is named. Expected 0 on partner project A.
 - **LethAL limitation, other:** the key agrees in A but differs in B, and `lethal explain` shows an attribution gap. Cite the roadmap id, or file one.
 - **LethAL defect:** a different deployed AL or identity, or different LethAL handling. Filed as a roadmap item.
 - **Intended:** a documented environment or session fact named in the report or failure text (fenced non-GUI session, activation or licence, permissions, BC 28.4 vs 28.5 platform).

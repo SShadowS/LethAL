@@ -47,9 +47,9 @@ trigger that declares header names, generation narrowed to them with `only`; key
 
 | corpus | files with header-declaring triggers | header shapes (p param, v var, r named return, i #if) | sites ADDED | REMOVED | identity keys MOVED |
 |---|---|---|---|---|---|
-| DC | 435 | v 904, p 237, pv 77, vi 2 | 59 (swap-call-arguments 34, swap-additive 25) | 0 | 0 |
-| DO | 255 | v 770, p 56, pv 29 | 5 (swap-additive) | 0 | 0 |
-| CDO | 239 | v 736, p 55, pv 26 | 5 (swap-additive) | 0 | 0 |
+| partner project A | 435 | v 904, p 237, pv 77, vi 2 | 59 (swap-call-arguments 34, swap-additive 25) | 0 | 0 |
+| partner project B | 255 | v 770, p 56, pv 29 | 5 (swap-additive) | 0 | 0 |
+| partner project B, second checkout | 239 | v 736, p 55, pv 26 | 5 (swap-additive) | 0 | 0 |
 | fixtures | 5 | v 5 | 0 | 0 | 0 |
 | BaseApp | (running) | | | | |
 
@@ -99,7 +99,7 @@ loop by name and position, not by type, so it already sees these sites. The buil
   node -> the two-triggers test goes red; drop the `#if` rule -> the `#if` test goes red.
 
 ## 7. Identity and scheme
-Measured on DC, DO, CDO: 0 moved keys (every change is a new site). If BaseApp also shows 0 moved keys, no scheme bump
+Measured on the partner projects: 0 moved keys (every change is a new site). If BaseApp also shows 0 moved keys, no scheme bump
 is needed (R325's rule bumps only when an unchanged source's keys move); if any key moves, IDENTITY_SCHEME 37 (the
 orchestrator's number) with R325's procedure. Decided after the BaseApp result.
 

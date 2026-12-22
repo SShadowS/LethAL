@@ -119,6 +119,6 @@ move.
   reference kinds.
 - **Measured exposure:** the 35 BC.History sites in 2 test apps, plus about 4 table-id sites (BC.History, two partner projects;
   `census-t-*.json`). Only those apps' tests that reach a site gain a
-  wider digest. CDO, DC and DO have none.
+  wider digest. The partner checkouts have none.
 - A coincidental literal equal to a runnable object's id (2 seen in Tests-ERM) widens one digest. It never narrows
   one.
