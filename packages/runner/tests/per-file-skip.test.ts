@@ -74,12 +74,6 @@ ${BODY}`,
     shape: "no-header",
     detail: "the object header rule found no object header",
   },
-  siteBeforeHeader: {
-    source: `namespace Demo; codeunit 50100 "First"\n${BODY}\ncodeunit 50101 "Second"\n{\n}\n`,
-    kinds: "namespace_declaration, codeunit_declaration",
-    shape: "site-before-header",
-    detail: "a mutation site sits before the first object header the header rule found; lines 6-8",
-  },
 };
 
 // Report paths are always "/"-separated (targetAlFiles normalises them), so never `join` these (R448).
@@ -126,6 +120,7 @@ async function writeAndReadManifest(set: Awaited<ReturnType<typeof generateMutat
     return {
       written: (await readdir(out)).sort(),
       manifest: await readFile(join(out, "mutant-manifest.json"), "utf8"),
+      bad: await readFile(join(out, "Bad.al"), "utf8").catch(() => ""),
     };
   } finally {
     await rm(out, { recursive: true, force: true });
@@ -156,9 +151,7 @@ describe("R307: one refused row per shape, the rest of the run intact", () => {
             // R307 T6: a header-rule refusal reserves no exact entry, and its BODY is a loose twin
             // of the good file's three sites, so their cross-run carry is disabled and counted.
             detail: `${bad.shape} in ${BADFILE}: ${bad.detail}${
-              name === "noHeader" || name === "siteBeforeHeader"
-                ? "; identity carry disabled for 3 mutant(s)"
-                : ""
+              name === "noHeader" ? "; identity carry disabled for 3 mutant(s)" : ""
             }`,
           },
         ]);
@@ -173,6 +166,34 @@ describe("R307: one refused row per shape, the rest of the run intact", () => {
         expect(manifest).not.toContain("Bad.al");
       }));
   }
+
+  // R1513: this file was refused `site-before-header`: the scan found only "Second". The tree has both.
+  test("a first header the scan misses is no refusal when a second one is found", async () => {
+    const emitted = async (gap: string) => {
+      const source = `namespace Demo;${gap}codeunit 50100 "First"\n${BODY}\ncodeunit 50101 "Second"\n${BODY}`;
+      let text = "";
+      await withProject(source, async (projectDir) => {
+        const set = await generateMutationSet(projectDir, { emit: () => {} });
+        expect(set.refusedFiles).toEqual([]);
+        const { manifest, bad } = await writeAndReadManifest(set);
+        const rows: { file: string; codeunitId: number; codeunitName: string }[] =
+          JSON.parse(manifest).mutants;
+        const owners = rows
+          .filter((m) => m.file === BADFILE)
+          .map((m) => `${m.codeunitId} ${m.codeunitName}`);
+        expect(owners).toEqual([
+          ...Array<string>(3).fill("50100 First"),
+          ...Array<string>(3).fill("50101 Second"),
+        ]);
+        text = bad;
+      });
+      return text;
+    };
+    const oneLine = await emitted(" ");
+    expect(oneLine).toContain("MutationSelector");
+    // The same instrumented text as with the header on its own line.
+    expect(oneLine.replace("namespace Demo; ", "namespace Demo;\n")).toBe(await emitted("\n"));
+  });
 
   test("an unforeseen plain Error from the trial propagates and makes no row", async () => {
     const spy = spyOn(schemata, "planOneFile").mockImplementation(() => {
