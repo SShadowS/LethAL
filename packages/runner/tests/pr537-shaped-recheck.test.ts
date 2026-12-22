@@ -467,6 +467,17 @@ describe("PR-537: the fold", () => {
     expect(r.shapedRecheck).toMatchObject({ targets: 1, killed: 1, baselineTests: 2 });
   });
 
+  // R1506: the store keeps the row's id, so the fold keeps its place in the stream.
+  test("a shaped kill whose row was scored inside a degraded window is an error", () => {
+    const r = report([
+      scored("M1", "survived", ["Pair Tests.First"]),
+      KILL("M1"),
+      { type: "degraded-window", afterSeq: 0, reason: "tier degraded" },
+    ]);
+    expect(r.mutants[0]?.verdict).toBe("error");
+    expect(r.mutants[0]?.failureNote).toContain("tier degraded");
+  });
+
   // Red: let the fold replace a row that is not `survived`.
   test("a shaped kill for a row that did not survive is refused by name", () => {
     expect(() => report([scored("M1", "killed", ["Pair Tests.First"]), KILL("M1")])).toThrow(
