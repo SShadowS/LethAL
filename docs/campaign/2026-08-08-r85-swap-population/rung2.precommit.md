@@ -12,18 +12,18 @@ Rung 1 (`docs/campaign/2026-08-07-r85-swap-rate/`) stands unchanged. Nothing her
 R85 records the swap population as **437 sites across 91 files** on a partner project (its release worktree), measured by a
 census script running `swapCallArguments.targets` over the corpus. Measured again on 2026-08-08
 through the REAL pipeline (`lethal run --dry-run --operator swap-call-arguments`), on both
-`do-lethal/Cloud` and `do-rel2/Cloud`, which are the same AL source at commit `5f2a71d3`:
+of that project's worktrees, which are the same AL source at commit `5f2a71d3`:
 
 | | files | deployed swap mutants |
 | --- | --- | --- |
 | first-party (`Al/**`) | **91** | **437** |
-| vendored (`.dependencies/CDO/**`) | 20 | 86 |
+| vendored (`.dependencies/**`) | 20 | 86 |
 | **whole project** | **111** | **523** |
 
 Both corpora return byte-identical totals, so the two checkouts are confirmed to be the same source
 for this purpose. **The 437 is exactly right and the census was exactly right** — it is the
 first-party figure. What R85 does not say is that LethAL also mutates the 137 vendored `.al` files
-under `Cloud/.dependencies/CDO`, which the census skipped, and those hold 86 more swap mutants.
+under `Cloud/.dependencies`, which the census skipped, and those hold 86 more swap mutants.
 
 **This run deploys all 523.** Excluding the vendored files would mean reintroducing `--only`, and
 the split is better made in the ANALYSIS, where it is a pre-committed partition on a variable

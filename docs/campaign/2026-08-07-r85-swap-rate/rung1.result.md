@@ -3,7 +3,7 @@
 **The run did NOT produce a usable rate. It produced something more useful: every scored swap was a
 FALSE KILL, and without R86 all three would have been reported as the suite catching them.**
 
-Run 2026-08-07 against Continia environment `f5f11bf2`, DO `do-lethal/Cloud`, full 1,311-test
+Run 2026-08-07 against hosted environment `f5f11bf2`, a partner project's `Cloud` app, full 1,311-test
 baseline. Report: `rung1.report.json`.
 
 ## The bar is NOT applied, and that is the honest reading
@@ -29,12 +29,8 @@ visible beside it.
 ## All three kills are the arm E shape. None is a test noticing anything.
 
 R86 (`4f3496b`) records the failing run's own text on every kill. Here is what it shows — all three
-kills, all in `Codeunit CDO Essential Module License.al`, all the same call:
-
-```
-AddFeature(ProductCode, <featureCode>, <NameLbl>, <DescriptionLbl>, GetModuleCode())
-                                        ^^^^^^^^^^^^^^^^^^^^^^^^^ swapped
-```
+kills, all in one partner codeunit, all the same call: it registers a feature, and its name label and
+description label were swapped.
 
 | mutant | BC's own words |
 | --- | --- |

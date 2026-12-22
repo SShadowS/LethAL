@@ -3,7 +3,7 @@
 Written 2026-12-14, before the run. Roadmap item: R1282. Evidence: `/coord/handoff/PR-744/` (private DO data; counts and names only
 here).
 
-**Question.** al-runner now runs 141 of the 419 DO tests that it refused for a number sequence. Do its verdicts on f1 match BC's?
+**Question.** al-runner now runs 141 of the 419 tests of a partner project that it refused for a number sequence. Do its verdicts on f1 match BC's?
 
 - **f1** is a partner codeunit, 1,703 mutants.
 - **BC side:** PR-427's stored bcdev runs `tm7-a` and `tm7-b`. No server is needed.
@@ -41,7 +41,7 @@ The 3 known extra kills are expected again and get the same reading.
 
 ## What the results mean
 - **al-runner's verdicts can be trusted on f1:** 0 missed and 0 unexplained extra kills among the trusted, and at least 1,050 trusted.
-  It says something about f1 under this rule, not about DO.
+  It says something about f1 under this rule, not about the whole project.
 - **Not trusted:** 1 or more missed kills, or 1 or more false kills, among the trusted. Each is named, with its cause.
 - **The upstream fix did not reach the verdicts:** fewer than 140 of the 147 come back. Each one that does not is traced first.
 - **Void until explained:** a heat stop, a `test data is off` note, or BC sites missing from the join. A suspend of server1 voids the

@@ -45,9 +45,9 @@ In `Fixed Asset - Projected Value.CalculateFirstDeprAmount`, the until-date is a
 ## Expected re-price (upper bounds from the c03d5356 dump)
 | corpus | fewer deployed mutants |
 |---|---|
-| DC | ≤136 (`CDC PCD Analyze Invoices`: CombineInvoiceGroupsByAmounts 45 + AssignInvoiceGroupToCombinedGroup 23, in both Cloud and the PC Integration project) |
+| Partner project A | ≤136 (one partner codeunit: CombineInvoiceGroupsByAmounts 45 + AssignInvoiceGroupToCombinedGroup 23, in both Cloud and the PC Integration project) |
 | BaseApp | ≤211 (ModifyItemTrackingOnTempRec 150, MakeConnection 61) |
-| DO, CDO, fixtures, other BC.History | 0 |
+| Partner project B, fixtures, other BC.History | 0 |
 
 A STOP rule: any other procedure removed.
 
@@ -96,7 +96,7 @@ Update `ZERO` and the M1 case in `tests/r572-flag-fed.test.ts`, whose probe is n
 |---|---|---|
 | A partner project (Cloud and PC Integration, 3 each: three procedures of one partner codeunit, the last through the guard-writer) | 6 | 168 |
 | BaseApp | 7 | 266 |
-| DO, CDO, fixtures | 0 | 0 |
+| Partner project B, fixtures | 0 | 0 |
 
 The 7 BaseApp procedures:
 - `Late Binding Management.MakeConnection`
@@ -129,7 +129,7 @@ A cursor passed by value, with no table-level insert, keeps today's drop (`m1Dro
 
 **Stated limits (no hidden case):**
 - **I5 / R570_CONSUME.** A by-value `Insert` or `Rename` on the cursor itself is refused, not dropped: rule 2 sees it by table (probe `byvalue_insert`: refused). A by-value record parameter that is only written or modified stays mutated.
-- **A0-nocursor.** A callee that gets no cursor but inserts into the iterated table is counted only, not refused. Measured: DO 2, BaseApp 6, others 0. Limit L2.
+- **A0-nocursor.** A callee that gets no cursor but inserts into the iterated table is counted only, not refused. Measured: partner project B 2, BaseApp 6, others 0. Limit L2.
 - **Event subscribers** of an empty publisher (limit L1 from r1) are not followed.
 - **M2** is a stated limit: cap 12 was at least 75% slower than cap 4 (3,018 s, 12.6 GB), stopped on the orchestrator's ruling (`measure.md`, "## M2: cap 4 vs 12").
 
@@ -171,12 +171,12 @@ B″ is dropped from the plan. A′ replaces it.
 |---|---|---|---|
 | A partner project (Cloud and PC Integration, 3 procedures each, plus 1 guard site each) | 6 | 2 | 170 |
 | BaseApp | 16 | 18 | 584 |
-| DO | 0 | 0 | 0 |
-| CDO | 0 | 0 | 0 |
+| Partner project B, checkout 1 | 0 | 0 | 0 |
+| Partner project B, checkout 2 | 0 | 0 | 0 |
 | fixtures | 0 | 0 | 0 |
 | other BC.History | not run | not run | 0 (`near-bch.jsonl`: 0 M1 hook hits) |
 
-Measured: BaseApp one project, 3,356 s. By reason (procedure names): DC A0 2, var-touch 4; BaseApp A0 11, var-touch 3, unknown 5. `global` is 0 in every corpus. r1 listed 7 BaseApp procedures at ≤266; r2 adds the I3 and A0 ones and the guard sites.
+Measured: BaseApp one project, 3,356 s. By reason (procedure names): partner project A A0 2, var-touch 4; BaseApp A0 11, var-touch 3, unknown 5. `global` is 0 in every corpus. r1 listed 7 BaseApp procedures at ≤266; r2 adds the I3 and A0 ones and the guard sites.
 
 **STOP rule:** any refused procedure or guard site that is not a row of `r2-expected-refused.tsv`, or any entry removed from master's set, stops the build. Compare with `r2-reprice.ts` on the final head.
 
@@ -193,7 +193,7 @@ Measured: BaseApp one project, 3,356 s. By reason (procedure names): DC A0 2, va
   (AL compiles it, with only a CodeCop AA0008 warning) slips through. Add probe A0p: A0 with a paren-less Insert,
   which must be refused, with its own red check.
 - **N2 (limits, stated in R604).** These are not followed: `Codeunit.Run`, and page, report or XMLport inserts; an
-  insert more than `R570_HOPS` (4) calls deep; and a callee that gets NO cursor but inserts (counted only: DO 2,
+  insert more than `R570_HOPS` (4) calls deep; and a callee that gets NO cursor but inserts (counted only: partner project B 2,
   BaseApp 6). Such a mutant either hangs, which design §6.7 and R164 score as `timeout-killed` (a real kill), or is
   measured normally. `List.Insert` and `JsonArray.Insert` may over-refuse; that is a cost, not a risk.
 - **N3 (branch base).** Merge origin/master into lethal/r604b BEFORE building. The plan's base, f31ae5ad, predates

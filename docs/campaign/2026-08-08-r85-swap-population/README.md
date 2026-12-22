@@ -6,8 +6,8 @@ committed campaign record.
 
 ## ONE EXCEPTION, 2026-08-09: `rung2.report.json` was REDACTED
 
-Every mutant's `originalText` and `mutatedText` held verbatim AL statements from **Continia Document
-Output**, a commercial product, in a PUBLIC repository. Both fields are now the literal string
+Every mutant's `originalText` and `mutatedText` held verbatim AL statements from **a partner's
+commercial product**, in a PUBLIC repository. Both fields are now the literal string
 `[redacted: third-party source, see this directory's README]` — 1,046 fields across 523 mutants.
 
 **Nothing else changed.** Mutant ids, verdicts, operators, file paths, procedure names, covering test
@@ -50,7 +50,7 @@ actual operation — doing the first without the second accomplishes little.
 
 ## What is still published here, deliberately
 
-File paths (including `.dependencies\CDO\...`), procedure names, codeunit names and 398 fully
+File paths (including `.dependencies\CDO\...`), procedure names, codeunit names and fully
 qualified test names. These were ruled acceptable by the repository owner on 2026-08-09; the ruling
 was specifically that **filenames and paths are fine, source code is not**.
 
@@ -61,7 +61,7 @@ composition:
 
 | n | what it is |
 | --- | --- |
-| 50 | Microsoft Library Assert output, whose message text was written by Continia's test authors |
+| 50 | Microsoft Library Assert output, whose message text was written by the partner's test authors |
 | 15 | target-authored `Error(...)` literals |
 | 8 | Business Central platform messages |
 

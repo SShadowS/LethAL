@@ -37,7 +37,7 @@ No verdict moves. This closes the case [[R121]] recorded as unmeasured, and it i
 
 ## Builds and setup
 
-- **Slice.** Continia Document Output `5f2a71d`:
+- **Slice.** A partner project at `5f2a71d`:
   - `--only .dependencies/CDO/Codeunit/CDORecipientMgt.Codeunit.al`
   - `--tests-only Src/Recipients/CDORecipientMgtTests.Codeunit.al`
   - selector ids 6175460/6175459/6175458
@@ -54,7 +54,7 @@ No verdict moves. This closes the case [[R121]] recorded as unmeasured, and it i
   - the published test app 28.4.0.7's 104 `.al` files equal the local `Test` sources by sha256;
   - the 21 tests are green under `bcdev_test_run`;
   - `lethal doctor` passes every check.
-- **Apps published to Cronus28.** Only LethAL's own instrumented publishes of the CDO target (`f4b69b55`):
+- **Apps published to Cronus28.** Only LethAL's own instrumented publishes of the target (`f4b69b55`):
   - resident before: 28.4.20697.40267 (an earlier instrumented build);
   - 28.4.20735.22285 by leg A;
   - 28.4.20735.22335 by leg B, which stays resident.

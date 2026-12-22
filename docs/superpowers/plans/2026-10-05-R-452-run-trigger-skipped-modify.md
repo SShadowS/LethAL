@@ -2,7 +2,7 @@
 Evidence: `survey.md` beside this file (r1 section, then "r2"). **Scope widens:** R452.md also covers the post-merge R-281 findings 1-3 (`/coord/reviews/postmerge-2026-10-05/sol-R-259-R-281.md`) and its three weak tests.
 
 ## Numbers (probe; no `#if` arm map, so a probe output and not a production total; comment-aware arguments)
-| site | BC.History: total / drop now / drop under rule D | CDO | fixtures |
+| site | BC.History: total / drop now / drop under rule D | partner project | fixtures |
 |---|---|---|---|
 | `Delete(true)` (live R-281) | 1797 / 13 / 13 | 89 / 10 / 10 | 1 / 0 / 0 |
 | `Modify(true)` | 22644 / 123 / 123 | 45 / 10 / 10 | 4 / 3 / 3 (+1 grammar-probe tagged) |
@@ -22,7 +22,7 @@ Evidence: `survey.md` beside this file (r1 section, then "r2"). **Scope widens:*
   - A bare `X.Y` is a field read only when X is `Rec`/`xRec` and Y is a field of the trigger's OWN table. Anything else keeps the tag.
   - Removes 0 drops.
 - **Cross-app observers (post-merge finding 3): keep it as the stated limit, and file it.**
-  - Measured over each whole corpus: of the drops, one BC.History `Modify` site (`No. Series`, NoSeriesCopilotImpl.Codeunit.al:95) is observed by a TEST app's `OnAfterModifyEvent` subscriber. That subscriber only clears a cache and never reads RunTrigger. Delete, ModifyAll and DeleteAll: 0. CDO 0, fixtures 0.
+  - Measured over each whole corpus: of the drops, one BC.History `Modify` site (`No. Series`, NoSeriesCopilotImpl.Codeunit.al:95) is observed by a TEST app's `OnAfterModifyEvent` subscriber. That subscriber only clears a cache and never reads RunTrigger. Delete, ModifyAll and DeleteAll: 0. Partner project 0, fixtures 0.
   - The cost of reading the test app: `generateMutationSet` has no `testDir`, though the session has `cfg.testDir`. It would need a new option and a context field. The manifest would then depend on test sources (digest inputs, `--dry-run`, census and itest callers all change), and a run and a dry-run would disagree.
   - The cost is too high for 1 measured site. Name the limit in the explanation, which already says so.
   - Reasoned, not measured: table events fire whatever RunTrigger is, so only a subscriber that reads RunTrigger changes behaviour. That is why the limit is narrow.

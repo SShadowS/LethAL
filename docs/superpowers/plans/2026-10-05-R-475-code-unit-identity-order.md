@@ -44,8 +44,8 @@ ignorePunctuation:false, numeric:false, caseFirst:"false"})`) equals today on ev
 | corpus | sites | cross-file twin tuples | A keys/codes | B keys/codes | da | sv | en upper-first |
 |---|---|---|---|---|---|---|---|
 | every fixtures/* and examples/* project (21 with app.json) | 1,730 | 0 | 0/0 | 0/0 | 0/0 | 0/0 | 0/0 |
-| CDO Cloud | 36,882 | 7 | 0/0 | 0/0 | 0/0 | 0/0 | 0/0 |
-| CDO Test | 17,826 | 0 | 0/0 | 0/0 | 0/0 | 0/0 | 0/0 |
+| Partner project Cloud | 36,882 | 7 | 0/0 | 0/0 | 0/0 | 0/0 | 0/0 |
+| Partner project Test | 17,826 | 0 | 0/0 | 0/0 | 0/0 | 0/0 | 0/0 |
 | BaseApp Source/Base Application (5,668 files, 59 refused) | 755,964 | 124 | 0/0 | 0/0 | 0/0 | 0/0 | 0/0 |
 | BaseApp Test (all, 1,515 files) | 947,669 | 0 | 0/0 | 0/0 | 0/0 | 0/0 | 0/0 |
 | synthetic twinproj (scratch-copy/twinproj: table "Twin" in `src/Aa_Twin.Table.al`, codeunit "Twin" in `src/Z_Twin.Codeunit.al`, byte-identical source) | 8 | 4 | 0/0 | 0/0 | **8**/0 | 0/0 | 0/0 |

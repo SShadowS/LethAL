@@ -32,7 +32,7 @@ Keep option A unless A's BC.History deployed cost exceeds **1.5%** of BC.History
 | | of which RECORD callees (tables plus their tableextensions) | | 3,620 |
 | | of which interface implementers | | 605 |
 | | of which event subscribers | | 1,051 |
-| 3 | ordinary-table items | LIMIT: own-filter calls in OnPreDataItem of a self-inserting item | 41 (CDO 2, DO 2) |
+| 3 | ordinary-table items | LIMIT: own-filter calls in OnPreDataItem of a self-inserting item | 41 (partner project B: 2 in each of two checkouts) |
 | 4 | `Date` items | REFUSE: open unless `MaxIteration` | 241 |
 | 5 | XMLport Integer elements | REFUSE (dormant while xmlport is not a carrier); seeds shape 2 | 0 |
 | 5b | outside filter calls on an open item | REFUSE | 0 |
@@ -59,9 +59,9 @@ loop-skip 16, remove-commit 4. Per rule x operator: `scratch/attr-r3-A.log`.
 | set | A: deployed removed | A: keys moved | B: deployed removed | B: keys moved |
 |---|---:|---:|---:|---:|
 | BC.History | 23,848 (BaseApp 22,935, Quality Management 358, PEPPOL 329, SubscriptionBilling 203, Sustainability 13, Withholding Tax 6, Tests-TestLibraries 4) | 167 of 2,225,820 | 16,246 | 167 of 2,233,422 |
-| CDO | 2 | 0 | 2 | 0 |
-| DC | 0 | 0 | 0 | 0 |
-| DO | 2 | 0 | 2 | 0 |
+| partner project B, checkout 2 | 2 | 0 | 2 | 0 |
+| partner project A | 0 | 0 | 0 | 0 |
+| partner project B, checkout 1 | 2 | 0 | 2 | 0 |
 | fixtures + examples | 0 | 0 | 0 | 0 |
 
 The hang-refused delta equals the emitted-spec delta on every project (A: 24,881 both; B: 16,957 both), and

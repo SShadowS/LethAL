@@ -11,7 +11,7 @@ pre-commit the sampling rule with its seed, or the sample becomes the argument."
 
 ## The population changed since R85 was written, and the row is now stale
 
-R85 records the population as **390** sites, from `swapCallArguments.targets` over `do-rel2/Cloud`.
+R85 records the population as **390** sites, from `swapCallArguments.targets` over a partner project.
 That figure was measured before **R87** (`ac9ce94`), which fixed `resolveIdentifierType` answering
 from the wrong object. Re-measured on the same corpus with the same instrument, set-diffed rather
 than counted:

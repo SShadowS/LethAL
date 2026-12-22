@@ -175,7 +175,7 @@ Evidence: `/coord/handoff/R-635/measure.md`, `edge.md`, `upstream.md`. Roadmap: 
 
 - Coverage for selection stays the one-shot baseline pass (§4). Entries never carry coverage (upstream error).
 - R586 §6 needs a covering PASS under a mutant checked on that call's raw coverage. Empty Sleep index: nothing
-  changes. Non-empty (CDO: 3 target lines): every `pass` row under a mutant from an entries answer is confirmed in
+  changes. Non-empty (partner slice: 3 target lines): every `pass` row under a mutant from an entries answer is confirmed in
   ONE window on the same daemon, per (mutant, codeunit):
   1. write `active-mutant.txt` = the mutant id;
   2. a plain request `test: "Codeunit<echo>."`: its one row must be `LETHAL-ECHO:<mutantId>:true` (Q2, optional
@@ -305,8 +305,8 @@ does not move. No BC call, no lease. No new frozen baseline file (no R332 record
   one-shot leg itself differs from that alpha.2 record, that is a finding about edge; an addendum pre-names those
   moves before the entries leg is read (the entries leg never compares to a figure its one-shot leg did not
   reproduce). Daemons = 1 + the number of entries R612 does not keep; `cached:false` = daemons.
-- **E-D, the CDO slice** (D1's slice and guard: 5f2a71d, fingerprint `aa47c61c1fcbb7e3`, `CDO_SLICE_SHA256`,
-  `CDO_ALPACKAGES`, checkout `/work/lethal-wt/cdo-r396`), per mutant against
+- **E-D, the partner slice** (D1's slice and guard: 5f2a71d, fingerprint `aa47c61c1fcbb7e3`, the pinned slice
+  sha256 and packages, checkout `/work/lethal-wt/cdo-r396`), per mutant against
   `docs/measurements/r594/bc3-A.report.json`: 0 differences, 51 / 12 / 0, kills reproduced 51/51, Sleep index 3 +
   0, §6 refusals 0, echo mismatches 0, batch refusals 0, daemons 1, `cached:false` exactly 1. The §8 probe already
   read 0 of 63 differences and no refusal on this slice.
@@ -324,7 +324,7 @@ alpha.2, `/coord/handoff/R-586/gate/final/D1.log`).** The E-D one-shot leg on ed
 
 Projection, NOT pre-committed (redone for review r1 item 6):
 - fixed, as D1: the alc proof and ONE one-shot baseline call (one test codeunit, 68933, 21 tests). That call
-  compiles from cold, as every one-shot call does: at least the about 6.5 s CDO compile (R-586) plus its dependency
+  compiles from cold, as every one-shot call does: at least the about 6.5 s compile (R-586) plus its dependency
   load. It is now IN the estimate, at about 7-20 s, not measured separately for this plan;
 - daemon cold start + union compile: 18.4 s (measured, §8 probe's warm-up);
 - prefetch, 63 groups of 2 entries (echo + 68933): about 1.1-2 s (§8: 64 entries in 1.1 s, `cached:true`);
@@ -332,7 +332,7 @@ Projection, NOT pre-committed (redone for review r1 item 6):
 - §5 windows, Sleep index non-empty: up to 3 requests per (mutant, codeunit) with a pass consulted (echo,
   coverage, echo), at most 63 x 3 = 189.
 - At 0.05-0.3 s per warm one-codeunit request: about 15-87 s for the 291 live requests. That range was measured
-  on sandbox-app and the table fixture, NOT on CDO; CDO's single-request cost is unmeasured (upstream says
+  on sandbox-app and the table fixture, NOT on the partner slice; its single-request cost is unmeasured (upstream says
   0.2-2 s), so the upper end may be higher.
 - Total: 15-87 s + 18.4 s + 1-2 s + the one-shot baseline's 7-20 s, so roughly 41-127 s plus the alc proof.
   Inside or near bcdev's 53-80 s only at the low end.

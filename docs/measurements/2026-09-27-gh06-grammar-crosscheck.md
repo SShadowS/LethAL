@@ -15,7 +15,7 @@ listed across seven corpora, every delta between tree-sitter-al 4.3.0 and the AL
 either explained by a pre-committed rule (directive spans, R214; `asserterror` bodies, R216) or is
 one of 261 unexplained site records. All 261 fall into seven clusters (C1 to C7), each reproduced by
 a hand-written file. An eighth cluster, P1, is parse health: two files tree-sitter cannot read
-cleanly and the compiler can. Four corpora have unexplained records (do-rel2, DC, System Application,
+cleanly and the compiler can. Four corpora have unexplained records (partner projects A and B, System Application,
 BaseApp); three have none (fixtures, BusinessCentral.Sentinel, BC.History BusinessFoundation). Two
 clusters are grammar defects (C1, one construct seen from both sides, and P1), for which two upstream
 issues are drafted; C4 is a LethAL gap AND, re-assessed at review, a third grammar issue (U3). A ninth finding, C0 (`UnaryPlusExpression`), was a mapping gap in LethAL's own
@@ -24,7 +24,7 @@ statement-slot predicate or its directive handling; of those, only C4 also has a
 R285, R286, R287 and R288, plus R216 widened (C4). Predictions: the controls and the fixtures held
 exactly; "over-claims only under R2" held for BusinessFoundation and System Application but NOT for
 BaseApp (C1); "no reference corpus produces an over-claim that survives the filtered pipeline" did
-NOT hold (C1 in BaseApp, C2 in do-rel2).
+NOT hold (C1 in BaseApp, C2 in partner project A).
 
 Run 003 (section 10) repeats this under tree-sitter-al 4.4.1: C1a, C1b and P1 are gone, C4's 80
 records are now explained rather than unexplained, and the unexplained total falls from 261 to 45.
@@ -44,8 +44,8 @@ The command, per corpus, foreground, one at a time:
 ```bash
 run() { bun scripts/probe-grammar-crosscheck.ts "$1" --json "$S/gh06-$2.json" > "$S/gh06-$2.txt" 2>&1; echo "$2 exit $?"; head -3 "$S/gh06-$2.txt"; }
 run fixtures fixtures
-run U:/Git/do-rel2/Cloud do
-run U:/Git/DC/Cloud dc
+run <partner project A's Cloud folder> a
+run <partner project B's Cloud folder> b
 run U:/Git/BusinessCentral.Sentinel sentinel
 run U:/Git/BC.History/BusinessFoundation bcf
 run "U:/Git/BC.History/System Application" sysapp
@@ -107,8 +107,8 @@ empty result from this harness is not an empty pipe.
 | corpus | files | sha256 (first 16) | comparable | tree-sitter unhealthy files (ERROR / MISSING nodes) | compiler parse-error files | unexplained records |
 | --- | ---: | --- | ---: | --- | ---: | ---: |
 | `fixtures/` | 68 | 7641ce5c9470c8d4 | 68 | 0 (0 / 0) | 0 | 0 |
-| `U:/Git/do-rel2/Cloud` | 417 | 9a8e8831449208cc | 417 | 0 (0 / 0) | 0 | 5 |
-| `U:/Git/DC/Cloud` | 475 | dcad155c4ecdb38e | 473 | 2 (6 / 0) | 0 | 8 |
+| partner project A's Cloud app | 417 | 9a8e8831449208cc | 417 | 0 (0 / 0) | 0 | 5 |
+| partner project B's Cloud app | 475 | dcad155c4ecdb38e | 473 | 2 (6 / 0) | 0 | 8 |
 | `U:/Git/BusinessCentral.Sentinel` | 67 | 9363656ed52020e0 | 67 | 0 (0 / 0) | 0 | 0 |
 | `U:/Git/BC.History/BusinessFoundation` | 104 | a56a8435136fc21f | 104 | 0 (0 / 0) | 0 | 0 |
 | `U:/Git/BC.History/System Application` | 1,718 | 7fae1831fda03a89 | 1,718 | 0 (0 / 0) | 0 | 8 |
@@ -120,7 +120,7 @@ harness asserts both parsers parsed exactly that many.
 
 ## 5. Per-kind totals, comparable files only (tree-sitter / compiler)
 
-| kind | fixtures | do | dc | sentinel | bcf | sysapp | baseapp |
+| kind | fixtures | project A | project B | sentinel | bcf | sysapp | baseapp |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | additive | 20 / 20 | 987 / 987 | 506 / 506 | 5 / 5 | 161 / 161 | 1144 / 1144 | 37975 / 37974 |
 | call | 703 / 703 | 14291 / 14289 | 13538 / 13459 | 725 / 725 | 3092 / 3092 | 55961 / 55961 | 1099736 / 1099655 |
@@ -141,8 +141,8 @@ Each cell is guarded / explained / UNEXPLAINED. Guarded is R2 (inside a tree-sit
 | corpus | kinds, compiler only | kinds, tree-sitter only | call probe, compiler only | call probe, tree-sitter only | assignment probe, compiler only | assignment probe, tree-sitter only |
 | --- | --- | --- | --- | --- | --- | --- |
 | fixtures | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 9 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 |
-| do | 0 / 0 / 0 | 0 / 0 / **3** | 0 / 0 / 0 | 0 / 0 / **2** | 0 / 0 / 0 | 0 / 0 / 0 |
-| dc | 0 / 0 / 0 | 110 / 0 / 0 | 3 / 0 / **8** | 32 / 0 / 0 | 1 / 0 / 0 | 5 / 0 / 0 |
+| project A | 0 / 0 / 0 | 0 / 0 / **3** | 0 / 0 / 0 | 0 / 0 / **2** | 0 / 0 / 0 | 0 / 0 / 0 |
+| project B | 0 / 0 / 0 | 110 / 0 / 0 | 3 / 0 / **8** | 32 / 0 / 0 | 1 / 0 / 0 | 5 / 0 / 0 |
 | sentinel | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 1 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 |
 | bcf | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 35 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 |
 | sysapp | 0 / 0 / 0 | 1 / 0 / 0 | 9 / 291 / 0 | 0 / 0 / 0 | 0 / 0 / **8** | 0 / 0 / 0 |
@@ -171,15 +171,15 @@ offsets below are that file's.
 | C0 | tree-sitter only | unary | (6 before the fix) | baseapp | LethAL mapping | none, fixed `b645a9b` |
 | C1a | compiler only | call kind + call probe | 34 + 34 | baseapp | grammar | R283 |
 | C1b | tree-sitter only | call kind + call probe | 34 + 34 | baseapp | grammar | R284 |
-| C2 | tree-sitter only | unary + call kinds, call probe | 3 + 2 | do | LethAL directive framing (R214) | R285 |
-| C3 | compiler only | call probe | 8 | dc | LethAL slot list | R286 |
+| C2 | tree-sitter only | unary + call kinds, call probe | 3 + 2 | project A | LethAL directive framing (R214) | R285 |
+| C3 | compiler only | call probe | 8 | project B | LethAL slot list | R286 |
 | C4 | compiler only | assignment probe | 80 | sysapp 8, baseapp 72 | LethAL slot list (R216) | R216, widened |
 | C5 | compiler only | call + assignment probes | 20 + 8 | baseapp | LethAL slot list | R287 |
 | C6 | compiler only | call probe | 2 | baseapp | LethAL slot list | R287 |
 | C7 | compiler only | assignment probe | 2 | baseapp | LethAL slot list | R287 |
-| P1 | parse health | tree-sitter ERROR | 2 files, 6 nodes | dc | grammar | R288 |
+| P1 | parse health | tree-sitter ERROR | 2 files, 6 nodes | project B | grammar | R288 |
 
-The record total is 5 (do) + 8 (dc) + 8 (sysapp) + 240 (baseapp) = 261.
+The record total is 5 (project A) + 8 (project B) + 8 (sysapp) + 240 (baseapp) = 261.
 
 ### C0. `UnaryPlusExpression` was unmapped (a mapping gap, no item)
 
@@ -293,7 +293,7 @@ Harness: tree-sitter-only `unary_expression` [191,200], `call_expression` [230,2
 call probe tree-sitter-only at 230 and 293; guarded 0. Container `preproc_split_case_extended`
 [118,450].
 
-Corpus: do-rel2 `Al/Codeunit/<a partner codeunit>.al`, [5764,5784] (unary), [5815,5856] and
+Corpus: partner project A, `Al/Codeunit/<a partner codeunit>.al`, [5764,5784] (unary), [5815,5856] and
 [5908,5933] (call), call probe at 5815 and 5908. App code.
 
 Pipeline check: SURVIVES. `remove-not` on line 9, `void-method-call` on lines 10 and 12, each an exact
@@ -327,7 +327,7 @@ codeunit 50003 "With Body Probe"
 
 Harness: call probe compiler-only at 122 and 208; kinds agree.
 
-Corpus: DC `Modules/Approvals/Codeunits/CDCApprovalManagement.Codeunit.al`, offsets 19114, 22211,
+Corpus: one codeunit of partner project B, offsets 19114, 22211,
 25726, 30082, 99105, 100071, 106819, 136893. App code, so real lost sites. Filed as **R286**
 (product-gaps), linking R217.
 
@@ -575,7 +575,7 @@ The rest are refusals on the declarative surface (table relations, filters, `Cal
 query links, sorting and ordering, and two compiler-internal name-or-literal wrappers), where R135
 refuses mutation sites anyway.
 
-**Files not compared.** The two DC pages in P1 were removed from both sides by R1, so none of their
+**Files not compared.** Project B's two pages in P1 were removed from both sides by R1, so none of their
 sites were compared, in any family or probe. No other file in any corpus was excluded.
 
 **Other limits.**
@@ -630,8 +630,8 @@ pre-commitment row and matches run 002's fingerprint instead. Every verdict is D
 | corpus | files | sha256 (first 16) | comparable | tree-sitter unhealthy files | compiler parse-error files | unexplained records (run 002 -> run 003) |
 | --- | ---: | --- | ---: | --- | ---: | ---: |
 | `fixtures/` | 68 | 7641ce5c9470c8d4 | 68 | 0 | 0 | 0 -> 0 |
-| `U:/Git/do-rel2/Cloud` | 417 | 9a8e8831449208cc | 417 | 0 | 0 | 5 -> 5 |
-| a partner project's Cloud app | 475 | dcad155c4ecdb38e | **475** (was 473) | **0** (was 2, 6 ERROR) | 0 | 8 -> 8 |
+| partner project A's Cloud app | 417 | 9a8e8831449208cc | 417 | 0 | 0 | 5 -> 5 |
+| partner project B's Cloud app | 475 | dcad155c4ecdb38e | **475** (was 473) | **0** (was 2, 6 ERROR) | 0 | 8 -> 8 |
 | `U:/Git/BusinessCentral.Sentinel` | 67 | 9363656ed52020e0 | 67 | 0 | 0 | 0 -> 0 |
 | `U:/Git/BC.History/BusinessFoundation` | 104 | a56a8435136fc21f | 104 | 0 | 0 | 0 -> 0 |
 | `U:/Git/BC.History/System Application` | 1,718 | 7fae1831fda03a89 | 1,718 | 0 | 0 | 8 -> **0** |
@@ -641,7 +641,7 @@ pre-commitment row and matches run 002's fingerprint instead. Every verdict is D
 BaseApp ran whole, in one call (625 s). The census's wasm-memory limit (R292) did not apply to the
 cross-check.
 
-Per-kind totals (section 5) moved in two places only. DC, because its two re-admitted pages are now
+Per-kind totals (section 5) moved in two places only. Project B, because its two re-admitted pages are now
 compared: additive 507 / 507, call 13589 / 13510, comparison 2249 / 2239, logical 711 / 700,
 multiplicative 90 / 90, unary 1413 / 1403, call probe 7574 / 7553, assignment probe 5040 / 5036.
 BaseApp's call probe, tree-sitter side, 801918 -> 801884 (the 34 fragment calls of C1b are gone).
@@ -655,8 +655,8 @@ brackets.
 | corpus | kinds, compiler only | kinds, tree-sitter only | call probe, compiler only | call probe, tree-sitter only | assignment probe, compiler only | assignment probe, tree-sitter only |
 | --- | --- | --- | --- | --- | --- | --- |
 | fixtures | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 9 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 |
-| do | 0 / 0 / 0 | 0 / 0 / **3** | 0 / 0 / 0 | 0 / 0 / **2** | 0 / 0 / 0 | 0 / 0 / 0 |
-| dc | 0 / 0 / 0 | 110 / 0 / 0 | 3 / 0 / **8** | 32 / 0 / 0 | 1 / 0 / 0 | 5 / 0 / 0 |
+| project A | 0 / 0 / 0 | 0 / 0 / **3** | 0 / 0 / 0 | 0 / 0 / **2** | 0 / 0 / 0 | 0 / 0 / 0 |
+| project B | 0 / 0 / 0 | 110 / 0 / 0 | 3 / 0 / **8** | 32 / 0 / 0 | 1 / 0 / 0 | 5 / 0 / 0 |
 | sentinel | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 1 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 |
 | bcf | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 35 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 |
 | sysapp | 0 / 0 / 0 | 1 / 0 / 0 | 9 / 291 / 0 | 0 / 0 / 0 | 0 / 8 / 0 [0 / 0 / 8] | 0 / 0 / 0 |
@@ -666,7 +666,7 @@ The comparison against run 002 was made on the records, not on these counts. For
 every bucket, the set of `file|kind|start|end` records was diffed against run 002's `--json`. No
 record was added to any bucket, except the ones that moved from UNEXPLAINED to explained (the
 bracketed cells above): each one that left UNEXPLAINED for EXPLAINED is the same record (sysapp 8
-assignment; baseapp 34 call and 72 assignment, set-equal). DC's two re-admitted pages added no
+assignment; baseapp 34 call and 72 assignment, set-equal). Project B's two re-admitted pages added no
 record to any bucket.
 
 ### 10.4 Clusters, 4.3.0 -> 4.4.1
@@ -730,4 +730,4 @@ is 0 everywhere.
   `remove-assignment` and `void-method-call` still miss an `asserterror` assignment body, because
   R216's statement slot is still missing. `toggle-blank-string` does not gate on that slot, and
   does plant there: eight of the 72 baseapp records are real new mutants from it. See section 10.4.
-- Everything in section 9 still holds, apart from the two DC pages, which are now compared.
+- Everything in section 9 still holds, apart from project B's two pages, which are now compared.

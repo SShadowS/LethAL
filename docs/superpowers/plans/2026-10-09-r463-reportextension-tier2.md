@@ -75,7 +75,7 @@ Base: master 2e40f73f (R-500 scheme 35, R-497 scheme 36). Branch `lethal/r463`. 
    - **Named refusal (ruling 1): `modify(X)`.** The implicit record IS the base report's dataitem X's table, but it
      stays `table: null` (unresolved, refused). Reason, measured: resolving X through the base report (unique
      report by name, unique dataitem) adds 0 claimed sites on every corpus (BC.History's four projects with
-     reportextensions, the fixture; CDO/DC/DO have none). Documented on the `modify_modification` case and in R463.
+     reportextensions, the fixture; the partner projects have none). Documented on the `modify_modification` case and in R463.
    - a reportextension request page: `table: null`, refused (unchanged).
 4. Remove the now-dead `objectNode === null` reportextension special cases, since `enclosingObject` finds the extension:
    `receiverUnresolved` (the parent loop that returns `true`), `implicitRecordUnresolved` (the `owner` loop and

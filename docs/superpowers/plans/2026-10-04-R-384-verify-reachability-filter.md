@@ -25,8 +25,8 @@ Review (claude-adversary-r1) and rulings R1-R4. Changed sections are marked [r2]
 
 Since R-371 a shared-helper edit turns many tests "new", and `planVerify` adds every new test to
 every survivor's request (`verify.ts:914`). Extra runs are about S x N + 2N. Above
-`--max-new-tests` (50) verify refuses `too-many-new-tests`: about 1 procedure edit in 6 on a partner project,
-1 in 9 on DO, every edit on BaseApp Test (R-371 r2 relaxed table).
+`--max-new-tests` (50) verify refuses `too-many-new-tests`: about 1 procedure edit in 6 on partner project A,
+1 in 9 on partner project B, every edit on BaseApp Test (R-371 r2 relaxed table).
 
 ## Key finding: the coverage is already being collected
 
@@ -259,10 +259,10 @@ refuses after this change.
 
 ## Offline measurement (a separate sonnet run, on the Windows host: the corpora are on `U:`)
 
-**What the data allows: DO only.** The R-371 walk gives each edit's new-test set for DC, DO and
-BaseApp, but survivors and per-test coverage exist only for DO
+**What the data allows: partner project B only.** The R-371 walk gives each edit's new-test set for both partner projects and
+BaseApp, but survivors and per-test coverage exist only for partner project B
 (`docs/campaign/2026-08-08-r85-swap-population/rung2.report.json`: 104 survived, 344 no-coverage,
-per-mutant `coveringTests`, mode unrecorded). **DC and BaseApp after-filter numbers can only be
+per-mutant `coveringTests`, mode unrecorded). **Partner project A and BaseApp after-filter numbers can only be
 measured live**, by a fenced `lethal run` campaign with the baseline snapshot kept (store.ts:1351).
 Script `scripts/r384-filter-measure/measure.ts`, outputs `RESULTS.md` and `output.txt` there:
 

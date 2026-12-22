@@ -4,7 +4,7 @@ Written and committed **before** the run.
 
 ## The module, and why this one
 
-**`Codeunit CDO E-Mail Template Management`** + **`Codeunit CDO E-MailTemplateImportExport`**
+**Two partner codeunits**
 — **991 mutation sites** across 2 files.
 
 Chosen by measurement, not by name:
@@ -15,7 +15,7 @@ Chosen by measurement, not by name:
   does exceed 1,000 the run will be refused, and that refusal is correct — it is not to be overridden
   without recording the decision.
 - **Dedicated tests.** `Src/Templates/` holds **101 tests** in 6 files, including
-  `CDOEmailTemplateMgtTests` and `CDOTemplateImportExportTests` — tests written for exactly these two
+  two test codeunits — tests written for exactly these two
   codeunits, rather than an area that merely touches them.
 - **Zero `TestPage` files** in `Src/Templates/`, measured. This is the screening the plan requires: a
   baseline `in-flight-unknown` quarantines unconditionally (`orchestrator.ts:2360-2365`), the stop
@@ -90,7 +90,7 @@ of a precise covering set, so a survivor under it is a weaker statement than one
 
 # SUPERSEDED — module changed, and why
 
-The module above (`CDO E-Mail Template Management` 660 + `CDO E-MailTemplateImportExport` 331)
+The module above (two partner codeunits, 660 + 331)
 **cannot be published to a hosted environment at all.** Measured 2026-08-05:
 
 - Single batch, 991 guards → `continia publish` returned `{"success": false, "message": "The
@@ -125,7 +125,7 @@ the rung exists to run a real module through every gate with several publish bat
 across 4 files does that. Inflating it by re-adding an unpublishable file would fail the rung for a
 reason that has nothing to do with what it measures.
 
-**`CDO Telemetry` at 229 is deliberately included.** It sits in the unmeasured gap between 176 and
+**Partner codeunit (1) at 229 is deliberately included.** It sits in the unmeasured gap between 176 and
 331, so this run bounds the publish ceiling as a side effect of measuring the module. If its batch
 fails, the ceiling is < 229 and the run is repeated with the remaining three files (247 sites) —
 that outcome is recorded, not hidden.

@@ -34,7 +34,7 @@ supersede r1 below where they differ.**
 
 Claim: run 001, token 1d32a956-c35f-4123-a6c8-ef59e5370ba5. Branch `lethal/r550` from master a9a89955.
 Measured first: `step1.md` (30 admitted wrapped BaseApp reports deploy 1,945 sites: report procedures 811, data-item
-triggers 756, report triggers 213, request-page triggers 165; DC/DO/CDO none; the one report extension deploys 0).
+triggers 756, report triggers 213, request-page triggers 165; the partner projects none; the one report extension deploys 0).
 
 ## Goal
 Measure, live on both backends, that a `#if`-wrapped REPORT's covered lines are placed in the same member as its

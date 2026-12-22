@@ -49,8 +49,8 @@ Task: `/coord/tasks/R-468/task.md`. Measurement: r1 `/coord/handoff/R-468/measur
   - Checked: every use, inside a procedure or trigger, of a name declared in a second-or-later
     direct section that `lookupVar` now resolves:
     - BaseApp history: 4,807 names, 27,998 uses.
-    - CDO: 174 names, 727 uses.
-  - Of those, 17,830 BaseApp and 62 CDO uses sit in an implicit-record scope:
+    - Partner project: 174 names, 727 uses.
+  - Of those, 17,830 BaseApp and 62 partner-project uses sit in an implicit-record scope:
     - page with `SourceTable`;
     - pageextension through its base page;
     - TableNo `OnRun`;
@@ -72,16 +72,16 @@ Task: `/coord/tasks/R-468/task.md`. Measurement: r1 `/coord/handoff/R-468/measur
   - 690 objects have more than one direct `var_section` (BaseApp 686, a partner project 4, fixtures 0): 704 extra
     sections, 621 `protected var` and 83 `var`.
   - Every one is a real object-level section (r1).
-- **Site diff** (BaseApp / CDO; fixtures identical, 25 jobs):
+- **Site diff** (BaseApp / partner project; fixtures identical, 25 jobs):
 
-| | BaseApp | CDO |
+| | BaseApp | partner project |
 |---|---|---|
 | ADDED | 1,370 | 2 |
 | REMOVED | 736 | 2 |
 | RETAGGED | 1 | 0 |
 | `hang-refused` | +7 in 6 files | 0 |
 
-- **Key accounting.** 712 master identity keys are absent on the branch (BaseApp 710, CDO 2):
+- **Key accounting.** 712 master identity keys are absent on the branch (BaseApp 710, partner project 2):
   - **680 REPLACED**: `void-method-call` gives way to `remove-setrange` (445), `remove-testfield`
     (150) or `remove-calcfields` (85). Same span, same mutated text: the receiver now resolves to a
     Record, so Tier 2 claims the call.

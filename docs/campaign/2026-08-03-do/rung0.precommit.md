@@ -9,7 +9,7 @@ Command, run against the pinned worktree:
 ```bash
 bun packages/runner/src/cli.ts run \
   --project U:/Git/do-lethal/Cloud --dry-run \
-  --only "Al/Codeunit/Codeunit CDO Send Cust. Statement Mgt.al"
+  --only "<a partner codeunit's file>"
 ```
 
 **Pre-committed result: 1 file, 176 mutant sites, 1 batch.**
@@ -46,7 +46,7 @@ per-identity comparison to 2026-07-28 is dead rather than merely inconvenient.
 
 ## Selector ids
 
-DO's `Cloud/app.json` declares `idRanges: [{ from: 6175271, to: 6175468 }]`. `DEFAULT_SELECTOR_IDS`
+The project's `Cloud/app.json` declares `idRanges: [{ from: 6175271, to: 6175468 }]`. `DEFAULT_SELECTOR_IDS`
 (79197–79199) sits outside it, so `validateSelectorIdsForProject` refuses. Chosen, verified free
 against the 116 codeunit ids the project declares:
 

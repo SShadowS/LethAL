@@ -252,7 +252,7 @@ Green on HEAD and after (controls):
 6. `V := Cust; Ext.Go(V)` (a record): digest byte-identical to HEAD's, pinned as a literal.
 7. A RecordRef and a FieldRef handed out: unchanged, pinned.
 13. A subscriber whose `var Handler: Variant` is never assigned, and one with only by-value
-    Variant / Interface parameters: digests byte-identical to HEAD's, pinned (CDO has two of the
+    Variant / Interface parameters: digests byte-identical to HEAD's, pinned (partner project B has two of the
     first shape).
 
 Red-check (mutation-red-checker): remove the codeunit fold (1 and 3 go red); remove the
@@ -295,7 +295,7 @@ R-371 corpora (host-only), and the built product through `product-measure.ts` on
 
 **Stop and report before building on, if on any corpus:** more than half of the tests go newly
 to the whole-source digest; or the subscriber closure (folded into every digest) hits class c,
-which puts every test on the fallback. R-371's blow-up was exactly the second: one of DC's 194
+which puts every test on the fallback. R-371's blow-up was exactly the second: one of partner project A's 194
 Variant arguments sat in the closure. **r2:** "the closure hits class c" now also counts a class c
 hand-out from a subscriber or enum-implementation entry, or from a codeunit the closure folds.
 
@@ -326,17 +326,17 @@ r1 numbers (argument hand-outs only), kept:
 
 | Corpus | Tests | Today on fallback | Tests handing out Variant/RecordRef/FieldRef/Interface | Variant sites by class | Closure | New fallback | New fold only |
 |---|---|---|---|---|---|---|---|
-| CDO 5f2a71d (`/work/src/do-lethal/Test`; NOT R-371's do-rel2) | 1,287 | 6 | 263 (78 with a Variant, 0 with an Interface) | a 73, d 2, d (never assigned) 5; b 0, bi 0, c 0 | 2 Variant sites, both d; 36 RecordRef | 0 | 0 |
+| Partner project B at 5f2a71d (`Test`; NOT the checkout R-371 used) | 1,287 | 6 | 263 (78 with a Variant, 0 with an Interface) | a 73, d 2, d (never assigned) 5; b 0, bi 0, c 0 | 2 Variant sites, both d; 36 RecordRef | 0 | 0 |
 | 7 fixture test apps + 2 examples (the R-420 snapshot set) | 100 | 0 | 0 | none | none | 0 | 0 |
-| DC, do-rel2 | not available here (host-only) | | | | | | |
+| Partner project A, partner project B (R-371 checkout) | not available here (host-only) | | | | | | |
 
 r2 numbers (re-run 2026-10-04, same inputs; argument hand-outs AND entry hand-outs):
 
 | Corpus | Entry procedures | Entry hand-outs by class | Codeunits newly folded | New fallback | New fold only | Tests whose digest moves |
 |---|---|---|---|---|---|---|
-| CDO 5f2a71d | 31 subscriber procedures; 1 enum implementation codeunit; 0 per-test folds | RecordRef `var` 19 (a; the closure folds every table today already, so no cost); Variant `var` 2 (d, never assigned); Interface `var` or return 0; Variant return 0; c 0 | 0 | 0 | 0 | **0 of 1,287** |
+| Partner project B at 5f2a71d | 31 subscriber procedures; 1 enum implementation codeunit; 0 per-test folds | RecordRef `var` 19 (a; the closure folds every table today already, so no cost); Variant `var` 2 (d, never assigned); Interface `var` or return 0; Variant return 0; c 0 | 0 | 0 | 0 | **0 of 1,287** |
 | 7 fixture test apps + 2 examples | 0 (no subscriber, no enum implementation) | none | 0 | 0 | 0 | 0 of 100 |
-| DC, do-rel2 | not available here (host-only) | | | | | |
+| Partner project A, partner project B (R-371 checkout) | not available here (host-only) | | | | | |
 
 The stop rule does not trigger on this data. The data that matters (DC) is still missing.
 
@@ -347,7 +347,7 @@ The stop rule does not trigger on this data. The data that matters (DC) is still
 2. ~~Can external code actually RUN a test-app codeunit it receives in a Variant?~~ **Answered by
    the live probe (6e9b20ed): yes, by R1c, R1d and R4d.** R-389 is built, not closed as a ruling.
    `Codeunit.Run(<integer id>)` (S1) is R431, outside R-389.
-3. The 6 CDO tests on the fallback today hand a test-app MOCK codeunit straight to external code
+3. The 6 partner project B tests on the fallback today hand a test-app MOCK codeunit straight to external code
    (`SetHttpClient`). The same fold would take them off the fallback, and the same would hold for an
    Interface variable handed out directly as an argument. That is a narrowing and outside R-389;
    file it as its own item?

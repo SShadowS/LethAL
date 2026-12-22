@@ -82,14 +82,14 @@ kind of write: a FEED.
   - `ItemPriceList` `InitializeRequest`: 1;
   - `FinanceChargeMemoTest` `OnAfterGetRecord`: 1;
   - `ReminderTest` `OnAfterGetRecord`: 1.
-- **Withholding Tax, Tests-TestLibraries, all 19 fixtures:** 0. CDO, DC and DO have no preset writes at all.
+- **Withholding Tax, Tests-TestLibraries, all 19 fixtures:** 0. The partner projects have no preset writes at all.
 - No scheme bump.
 
 ## Ruling, A (written into R532)
 **"The cross-object part closed 2026-10-10 by ruling."**
 - **Census:** indirect feeds of preset exit names exist only in BaseApp. Of 280 writes, 34 call into another
   project object, 14 are same-object `var` calls (mostly empty OnAfter event publishers), and 49 are not
-  resolvable. Withholding Tax and Tests-TestLibraries reach only code outside their project. CDO, DC and DO have
+  resolvable. Withholding Tax and Tests-TestLibraries reach only code outside their project. The partner projects have
   no preset writes.
 - **Sample:** 15 sites read by hand, 0 certain or plausible hangs. Every preset name gates or filters an item that
   is ALSO bounded elsewhere: `Number = const(1)`, `SetRange(Number, 1, Buffer.Count)`, a finite Count, a filter on

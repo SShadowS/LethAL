@@ -85,10 +85,10 @@ would recover.
   number that would justify continuing and the number that would close R69. Committing it first is
   what stops the result being rationalised afterwards — this row has produced five retracted
   over-generalisations in two days and the pre-commitment is the countermeasure.
-- [ ] **2.2 — Measure.** On the available Document Output corpus (`/u/Git/DO`), run under
+- [ ] **2.2 — Measure.** On the available partner corpus, run under
   `coverageMode: "procedure"` so the baseline survives, and count mutants whose covering-test set
   consists ONLY of tests that declare a `TestPage`. Read the number off a report, not an estimate.
-  Note honestly that this corpus is NOT the one the original 9-of-104 figure came from.
+  Note honestly that this corpus is NOT the one the original `TestPage` test-file figure came from.
 - [ ] **2.3 — Apply the threshold. Do not re-argue it.**
 
 ### If ABOVE the threshold — R69 continues, in this order
@@ -128,8 +128,8 @@ Ranked first on 2026-07-31 and displaced by two days of R69. Unlike everything a
 produce a WRONG CLAIM rather than a missed one.
 
 `buildSymbolTable` keys scope on the BARE object name, so `page "CDO Setup"` overwrites
-`table "CDO Setup"` — whichever is parsed last wins wholesale. **Measured on Document Output: 13
-names shared across kinds, 12 of them page+table** — the ordinary "card page named after its table"
+`table "CDO Setup"` — whichever is parsed last wins wholesale. **Measured on Document Output:
+names are shared across kinds, page+table among them** — the ordinary "card page named after its table"
 convention, not an edge case.
 
 The direction is the unsafe one: a receiver that SHOULD be unresolvable (a rule-4 refusal) can

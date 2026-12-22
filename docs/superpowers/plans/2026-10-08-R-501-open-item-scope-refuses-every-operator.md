@@ -11,7 +11,7 @@ section). Scripts, prototype diff and samples: `scratch/` (README). Reviews: `/c
 | 1 HIGH: the loop-skip / loop-truncate exemption is wrong | Deleted. One predicate, no list. Measured: loop-truncate 192 and loop-skip 50 more refused. 28 sampled: 2 certain hangs (loop-skip on the BOMLoop shape), 0 for loop-truncate. The "cannot hang on any input" comments in `empty-block.ts` and `loop-skip.ts` are scoped to the inner loop. |
 | 2 MEDIUM: hang-refused wording names only R196 | Build step 6 rewords the three strings and their pins. |
 | 3 LOW: "sound by construction" overstates | Reworded below; R500 named. |
-| 4 LOW: production path checked only where the mirror flagged | Done for all 519 BC.History projects. The production hang-refused delta equals the mirror's H-added on every project (13,506). The spec deltas also match, except for 71 report-column sites that production never emits but the prototype counted as refused; the build fixes this (step 2). Unflagged projects of every other set have identical production keys (fixtures 19 of 19, examples 4 of 4, and 2 projects each of CDO, DC and DO). |
+| 4 LOW: production path checked only where the mirror flagged | Done for all 519 BC.History projects. The production hang-refused delta equals the mirror's H-added on every project (13,506). The spec deltas also match, except for 71 report-column sites that production never emits but the prototype counted as refused; the build fixes this (step 2). Unflagged projects of every other set have identical production keys (fixtures 19 of 19, examples 4 of 4, and 2 projects each of the partner checkouts). |
 | 5 LOW: build gaps | Build steps 1, 4 and 9. |
 
 ## The rule

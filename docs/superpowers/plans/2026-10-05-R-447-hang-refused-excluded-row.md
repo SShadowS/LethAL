@@ -151,7 +151,7 @@ version log comment says the field is now also withheld per file (R447).
 11. `packages/runner/tests/schemas.test.ts`: the reason-enum pin (the R214 test) gains
     `"hang-refused"`.
 12. `CHANGELOG.md` entry. It says plainly (M6): "Expect `reliability: full` to become rare on
-    real projects. Measured: Microsoft BaseApp has 1,463 hang-refused sites and CDO Cloud 136,
+    real projects. Measured: Microsoft BaseApp has 1,463 hang-refused sites and a partner project's Cloud app 136,
     so any whole-project run over either now reads `narrowed`. That is the correct reading:
     those loop steps were never mutated, and until now the report did not say so." It names only
     the `hangCapableForMutatedNode` refusals and does NOT claim the loop-condition refusals have

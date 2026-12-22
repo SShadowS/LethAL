@@ -15,10 +15,10 @@ snapshot reuse use the CURRENT batch; `explain` reads a report path).
 ## Sizes (measured 2026-09-30, read-only, in the real temp folder)
 | run folder | total | verify needs (.app + .al + manifest + app.json) | the rest |
 |---|---|---|---|
-| Continia Document Output (real, 1 batch) | 84.9 MB | 8.7 + 5.7 + 0.38 MB = 14.8 MB | 70.5 MB of `.xlf` |
+| a partner project (real, 1 batch) | 84.9 MB | 8.7 + 5.7 + 0.38 MB = 14.8 MB | 70.5 MB of `.xlf` |
 | `sandbox-data` fixture (1 batch) | 10.3 MB | 0.2 MB | 10.1 MB: a copy of `lethal.sqlite` (+wal) |
 BaseApp (`U:/Git/BC.History/BaseApp`: 9,620 `.al`, 196 MB, plus 88.6 MB other): about 0.3 GB per
-batch, estimated from those counts. `gzip -6` of the `.al` text: CDO 5.7 -> 0.68 MB, BaseApp 196 -> 23 MB in 3 s.
+batch, estimated from those counts. `gzip -6` of the `.al` text: the partner project 5.7 -> 0.68 MB, BaseApp 196 -> 23 MB in 3 s.
 
 ## Decision: option A, the lasting place is the store (tables), not a folder
 A folder beside the default store `<project>/lethal.sqlite` is unsafe: `targetAlFiles` includes
@@ -136,6 +136,6 @@ a file extension.
 
 ## Open questions
 1. A killed run's bundle is never pruned (it never finishes). Should a finishing run also prune
-   UNFINISHED older runs in its group? Cost today: up to one bundle (about 10 MB for CDO) per killed run.
+   UNFINISHED older runs in its group? Cost today: up to one bundle (about 10 MB for the partner project) per killed run.
 2. During one run every batch keeps its bundle until `finishRun`. For a many-batch BaseApp run that
    is N x (23 MB + `.app`). May a publish replace the SAME run's lower batch (never another run's)?

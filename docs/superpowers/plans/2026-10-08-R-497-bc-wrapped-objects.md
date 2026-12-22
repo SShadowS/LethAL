@@ -21,7 +21,7 @@ shape census below. Scheme: the next free number at merge (master 34, R-500 hold
 - bcdev `line` mode is not a coverage source (procedure payload only).
 
 ## 1. Shape census (offline, `scratch/shapes497.ts`; each project's effective bcdev symbols; master 15c3a620 dump for counts, each file counted once)
-| class | BaseApp files / mutants | DC | DO | CDO |
+| class | BaseApp files / mutants | partner project A | partner project B | partner project B, second checkout |
 |---|---|---|---|---|
 | ADMIT one arm, alone in its file (W1) | 241 / 5,987 | 21 / 320 | 0 | 0 |
 | ADMIT two arms, or bare object before/after | 0 | 0 | 0 | 0 |
@@ -29,7 +29,7 @@ shape census below. Scheme: the next free number at merge (master 34, R-500 hold
 | REFUSE an arm without an object (incl. step 1's 21 bare-after files) | 21 / 0 | 0 | 0 | 0 |
 | REFUSE no coverage identity (enum, interface, ...) | 35 / 0 | 0 | 0 | 0 |
 | REFUSE whole wrapper compiled out | 2 / 0 | 3 / 0 | 1 / 0 | 0 |
-So the live gain is the W1 shape: 5,987 BaseApp and 320 DC mutants move from refused to scored on
+So the live gain is the W1 shape: 5,987 BaseApp and 320 partner project A mutants move from refused to scored on
 bcdev. The two-arm/middle/after shapes are admitted because they are measured, with 0 corpus sites;
 they are pinned offline against the probe's measured numbers.
 (Step 1's 6,914 counted a nested-module file once per project that includes it; 5,987 counts it once.)
@@ -124,8 +124,8 @@ sentence for the new leg drafted for the owner.
 **A1 (F1, wrong verdict): a declaration in an inactive arm gives NO entry and NO refusal key on
 bcdev when arms are known.** Refusals and the `LineMap` merge by object key alone, so refusing a
 compiled-out wrapper's declaration also refused its compiled twin in ANOTHER file and quoted the
-wrong file. Measured (census, F1 column): DC 2 cases (`CDCTestUpgradeLibrary` 82445,
-`CDCTest2700Upgrade` 82443, each compiled in another test file), BaseApp 0, and the live fixture's
+wrong file. Measured (census, F1 column): partner project A 2 cases (two test codeunits,
+each compiled in another test file), BaseApp 0, and the live fixture's
 `WrappedPairB` vs `WrappedPairA` (78905). So `fileLineMapEntries` with arms drops inactive-arm
 declarations before any refusal (al-runner's `activeEntries` precedent); a file whose only wrapper
 is compiled out refuses only its bare neighbours (Q4), never the compiled-out key. Test: the

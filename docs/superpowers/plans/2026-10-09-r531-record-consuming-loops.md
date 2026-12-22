@@ -15,7 +15,7 @@ adds more than about 0.05% on a corpus, or needs a new resolution rule, is split
 - **F2, filter- and mark-changing calls are REFILTER consumers.** Reset, Copy, CopyFilter(s), SetView,
   SetRecFilter, FilterGroup, Mark, MarkedOnly and ClearMarks on R. A receiver that is a variable assigned from R
   (`R2 := R`) or shared by `Copy(R, true)` counts as R, through a same-procedure alias scan. Before the build I read
-  the 13 consumer-less cursor loops (BC 10, DC 3), classify them, and record them in R531.
+  the 13 consumer-less cursor loops (BC 10, a partner project 3), classify them, and record them in R531.
 - **F3, `modify-unseen` is stated, and the narrowing is bounded.** A `Modify` of R counts as a consumer when any
   field written before it is filtered. If R is NOT a plain local (a global, a parameter or the implicit Rec), every
   written field counts, because its filters can be set elsewhere.

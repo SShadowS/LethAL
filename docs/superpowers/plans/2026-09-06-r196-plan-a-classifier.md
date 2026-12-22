@@ -447,7 +447,7 @@ import { resolveVarRef } from "../../engine/src/semantic/resolve-var-ref";
 
 /**
  * WHY THIS EXISTS (R196). Four operators can turn a terminating loop into a non-terminating one by
- * mutating a variable the loop's condition reads. Measured on the Document Output Templates slice:
+ * mutating a variable the loop's condition reads. Measured on a slice of a partner project:
  * eight of 741 mutants never terminate, costing about 40 of the run's 148 minutes in strands,
  * quarantines and resumes.
  *

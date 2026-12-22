@@ -110,7 +110,7 @@ Each consumer and guard also gets its own red-check:
 | corpus | admitted shape (one arm, single object) | nested | two-arm | keys declared in 2+ files (any / active in 2+) |
 |---|---|---|---|---|
 | BaseApp (BC.History, 519 app.json dirs) | 142 files with sites, about 7,191 sites | 2 files, 68 sites | 1 file, 0 sites | 0 / 0 |
-| CDO (`/work/src/DO`, 7 projects) | 0 | 0 | 0 | 0 / 0 |
+| A partner project (7 projects) | 0 | 0 | 0 | 0 / 0 |
 | fixtures/ (17) | 0 | 0 | 0 | 0 / 0 |
 | unit fixtures | 1 file (r214/p13), 2 sites | 0 | 0 | not run |
 

@@ -59,7 +59,7 @@ receiver. No R-473 row is retagged in place, and none is removed without a repla
 | run-trigger-skipped-insert | untagged | 19 |
 | run-trigger-skipped-delete | run-trigger-skipped-delete | 15 |
 | run-trigger-skipped-delete | untagged | 2 |
-| **total** | | **231** (BaseApp 113, CDO 1, other BC.History 117) |
+| **total** | | **231** (BaseApp 113, partner project 1, other BC.History 117) |
 
 All 231 rows, one per line (site, call, tag before, tag after):
 `/coord/handoff/R-464/scratch-copy/r473rows.txt`. The 33 rows whose tag goes away:
@@ -216,7 +216,7 @@ Unchanged from r2: flips ceded 250, all 250 paired with a swap-modify-flag spec 
 0 orphans; the 12 dropped + 1 added run-trigger tags (same sites); hang rows 0 changed; fixtures
 (one tag on sandbox-probes `LangRefusalRunner`, no gate moves); B1 outcome.
 
-| | BaseApp | CDO | other BC.History | total | r2 total |
+| | BaseApp | partner project | other BC.History | total | r2 total |
 | --- | --- | --- | --- | --- | --- |
 | Tier-2 specs added | 3,131 | 15 | 782 | 3,928 | 3,934 |
 | of which validate-to-assign added | 382 | 0 | 146 | 528 | 534 |
@@ -224,7 +224,7 @@ Unchanged from r2: flips ceded 250, all 250 paired with a swap-modify-flag spec 
 | flips restored by our fix | - | - | - | 0 | 30 (now R-459's) |
 
 What the prefix refusals cost (reasons from `bareReceiverProof`, a scratch aid):
-- New claims not taken: CDO 2 (`CDO Update Customer Setup` report, bare `Validate` in dataitem
+- New claims not taken: partner project 2 (one report, bare `Validate` in dataitem
   `Customer`, a dependency table); Intrastat 4 (`with` over a dependency-table subject).
 - Master's own sites now refused, 29: Intrastat 23 and SAF-T 3 (bare `Validate` in a
   tableextension of a BaseApp table, so `Rec`'s table is not in the project); BaseApp 3
@@ -234,7 +234,7 @@ What the prefix refusals cost (reasons from `bareReceiverProof`, a scratch aid):
   only where a reachable record's table is outside the project or a name is not provably absent.
   The qualified form (`Rec.Validate`, `Cust.Validate`) keeps its receiver text and is unaffected.
   In dependent apps the price is the bare form inside tableextensions of dependency tables and
-  dataitems/with over dependency tables: CDO -2 (all of CDO's new bare ones), Intrastat -27,
+  dataitems/with over dependency tables: the partner project -2 (all of its new bare ones), Intrastat -27,
   SAF-T -3; every other dependent app 0.
 
 ## 1. Resolver API (engine, `semantic/receiver.ts`)

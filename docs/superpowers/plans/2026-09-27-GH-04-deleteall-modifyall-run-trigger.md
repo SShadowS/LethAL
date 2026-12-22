@@ -34,7 +34,7 @@
 
 **Why not `scripts/census-node-kind-coverage.ts`:** it counts raw node KINDS (`call_expression`, `boolean`), so it cannot tell a `DeleteAll(true)` from any other call with a `true` in it. The question is method-grain, which is what `scripts/r165-probe/census.ts` answered for R165. A probe of the same shape was written for this task (verbatim below) and run from the repo root.
 
-**Reference corpus identity (R013 §3, R187):** `U:/Git/do-rel2/Cloud`, 417 `.al` files, `scripts/corpus-fingerprint.ts` prints sha256 `9a8e8831449208cc48bdbc8f04ae1db42d6050ca67bd7487350f48cc6b933962`. Matches the floor's corpus, so the numbers below are comparable to the floor.
+**Reference corpus identity (R013 §3, R187):** a partner project's `Cloud` app, 417 `.al` files, `scripts/corpus-fingerprint.ts` prints sha256 `9a8e8831449208cc48bdbc8f04ae1db42d6050ca67bd7487350f48cc6b933962`. Matches the floor's corpus, so the numbers below are comparable to the floor.
 
 **Result on the reference corpus:**
 

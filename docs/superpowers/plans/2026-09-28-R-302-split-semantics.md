@@ -49,7 +49,7 @@ Red-checked on `q1-twin-body` (`$S/rc/`): dropping a `+` row, duplicating one, a
 | System Application (1718), BusinessFoundation (104) | 0 | 0 | 0 | |
 | every `fixtures/*` project | 0 | 0 | 0 | no `#if`, `#else`, `#elif` or `#endif` line at all |
 
-The task text says "DC/Cloud has 3 split procedures, BaseApp has 4". Those are FILE counts; there are 11 split members in each. The pre-commitment below is per member, all 22.
+The task text says "the partner project has 3 split procedures, BaseApp has 4". Those are FILE counts; there are 11 split members in each. The pre-commitment below is per member, all 22.
 
 Where the BaseApp arms disagree (the only corpus disagreements):
 
@@ -176,7 +176,7 @@ The change decides which specs exist; it changes no emission code (the wrapper, 
 
 1. **The definition.** R302 closes when a site inside a split member "is generated with the same operator and text as in its de-preprocessed twin". So the expected set for a member whose arms agree is what HEAD, unchanged, generates for its twin: `twin.ts` blanks the markers and the other arms, keeps every offset, and HEAD's `sites.ts` runs on the result (`$S/twin/`, `$S/dc-twin`, `$S/ba-a1`, `$S/ba-a2`). This runs no fix: it runs HEAD on a plain procedure, the shape HEAD already handles.
 2. **Every arm.** Each two-arm repro and BaseApp was twinned twice (arm 1 kept, arm 2 kept). For every repro whose arms agree, and for all of BaseApp, the two twins' captures are IDENTICAL (`diff` empty).
-3. **Then the rule, by hand.** Where arms disagree, the expected set is the twins' sites minus every site whose operator reads an ambiguous name or a disagreeing return type (Decision 2), and a renamed member keeps `procedureName` `""` where the twin names it. Each such adjustment is listed with its reason. For DC (one arm) the rule changes nothing. For BaseApp, the three disagreeing members were read site by site: `OnBeforeUpdateColumnCaptions` has an empty body; every `CalcRoutingLineCosts` site reads only parameters and shared locals both arms declare identically (the extra parameter is only a call receiver of a codeunit type, which no operator types); `GetSalesHeaderPageID`'s return type agrees and no site reads the named return value.
+3. **Then the rule, by hand.** Where arms disagree, the expected set is the twins' sites minus every site whose operator reads an ambiguous name or a disagreeing return type (Decision 2), and a renamed member keeps `procedureName` `""` where the twin names it. Each such adjustment is listed with its reason. For the partner project (one arm) the rule changes nothing. For BaseApp, the three disagreeing members were read site by site: `OnBeforeUpdateColumnCaptions` has an empty body; every `CalcRoutingLineCosts` site reads only parameters and shared locals both arms declare identically (the extra parameter is only a call receiver of a codeunit type, which no operator types); `GetSalesHeaderPageID`'s return type agrees and no site reads the named return value.
 4. **Then an audit, by hand.** Every `+` and `-` row was checked against its operator's rule: `empty-block` for each non-empty body; `return-value` for `exit(<expr>)` in a `Boolean` or numeric member, never `exit(0)`; `swap-additive` for `+` on two numeric operands; `swap-call-arguments` for the first pair of distinct same-typed identifier arguments; `flip-boolean-literal`, `toggle-blank-string`, `toggle-blank-temporal` and `shift-integer` for literals in the body; `remove-setrange`, `swap-modify-flag`, `swap-find-direction`, `validate-to-assign` and `flip-filter-literal` for calls on a record receiver whose table the project does not shadow, with `remove-setrange` taking the span from `void-method-call` by precedence; the loop operators and the hang tag for `while`/`repeat`.
 
 The expectation files are `$S/expect/<name>.txt`, in the checker's format; the rows below are the same content. Lines are 1-based file lines, as the manifest's `startLine`.
@@ -225,18 +225,18 @@ The rows, by member, operator and line:
 - `d5-split-shadows-setrange` and `d6-renamed-shadows-setrange`, `Pick` (a PLAIN procedure): L7 `-` `remove-setrange`, `+` `void-method-call`. In `d6` the arm-2 twin has no `SetRange` member and would claim; place 10 reads any arm.
 - `d7-caller-return`, `Caller` (a plain procedure): `+` `swap-additive` L21 (`Same(1)` now types as `Integer`). NOT L22 (`Differs` has no agreed return type).
 
-### DC/Cloud (whole project, `U:/Git/DC/Cloud`)
+### The partner project's Cloud app (whole project)
 
 Expected: deployed 97132 to **97144** (+12), raw 102584 to **102603** (+19): 19 `+` rows, 7 `-` rows, 0 `k` rows, and every other mutant's identity key unchanged.
 
 | file | member | HEAD | expected | rows |
 | --- | --- | --- | --- | --- |
-| `Modules/Approvals/Codeunits/CDCApprovalForwardSubscr.Codeunit.al` | `OnBeforeInsert` | 2 | 4 | `+` `empty-block` L19; `+` `flip-boolean-literal` L23 |
-| `Modules/Approvals/Codeunits/CDCApprovalManagement.Codeunit.al` | `FilterApprovalSharingToUser` | 4 | 7 | `+` `empty-block` L657; L660, L661 `-` `void-method-call`, `+` `remove-setrange`; `+` `flip-filter-literal` L662; `+` `return-value` L663 |
+| partner codeunit 1 | `OnBeforeInsert` | 2 | 4 | `+` `empty-block` L19; `+` `flip-boolean-literal` L23 |
+| partner codeunit 2 | `FilterApprovalSharingToUser` | 4 | 7 | `+` `empty-block` L657; L660, L661 `-` `void-method-call`, `+` `remove-setrange`; `+` `flip-filter-literal` L662; `+` `return-value` L663 |
 | same | `FilterApprovalSharingFromUser` | 4 | 7 | `+` `empty-block` L671; L674, L675 `-` `void-method-call`, `+` `remove-setrange`; `+` `flip-filter-literal` L676; `+` `return-value` L677 |
 | same | `FilterAppvlSharingToUserComp` | 7 | 11 | `+` `empty-block` L685; L689, L690, L693 `-` `void-method-call`, `+` `remove-setrange`; `+` `flip-filter-literal` L691; `+` `toggle-blank-string` L692; `+` `return-value` L694 |
 | same | `OnGetOutOfOfficeOnAfterSetFilter`, `OnBeforeInsertSharedApprovalEntryInTemp`, `OnSetOutOfOfficeOnBeforeInsertApprovalSharing`, `OnAfterSetOutOfOffice` | 0 each | 0 each | none: empty bodies |
-| `.dependencies/DC/Codeunit/CDCPurchApprovalEMail.Codeunit.al` | `OnBeforeSetSharedReminderHTMLBody2`, `OnAfterFilterSharedApprEntry`, `OnBeforeIncludeApprovalEntryInEmail` | 0 each | 0 each | none: empty bodies |
+| partner codeunit 3 | `OnBeforeSetSharedReminderHTMLBody2`, `OnAfterFilterSharedApprEntry`, `OnBeforeIncludeApprovalEntryInEmail` | 0 each | 0 each | none: empty bodies |
 
 Reasons: every node has one arm, so every name agrees and the rule is the twin. The receiver is a `var` parameter of a project table, so `SetRange` is claimed by Tier 2 (`remove-setrange`) and the `void-method-call` there goes by precedence; `SetFilter` keeps its `void-method-call` and gains `flip-filter-literal`; the parenthesis-free `FINDFIRST` gets no `swap-find-direction`, as in the twin; the `SETRANGE` with a date range (`0D, TODAY`) is a `remove-setrange` like the others; `0D` inside a call's arguments gets no `toggle-blank-temporal` in the twin either.
 
@@ -288,7 +288,7 @@ Place 12: `findEnclosingStatement`'s block case also admits a procedure-like par
 
 | scope | pre-committed | prototype |
 | --- | --- | --- |
-| DC/Cloud | 97144 deployed, 102603 raw; 19 `+`, 7 `-`, no other key moved | 97144, 102603; the same 19 and 7, no other key moved |
+| partner project | 97144 deployed, 102603 raw; 19 `+`, 7 `-`, no other key moved | 97144, 102603; the same 19 and 7, no other key moved |
 | BaseApp scratch | 1540 deployed, 1568 raw; 31 `+`, no other key moved | 1540, 1568; the same 31, no other key moved |
 | every repro except `d4` | the rows above | the same rows |
 | `d4-receiver-differs` | 4 deployed (`+` `empty-block` L12) | 5 deployed: also `flip-boolean-literal` L15 |
@@ -413,8 +413,8 @@ for f in fixtures/*/; do
   test "$(tail -n 1 "$S/logs/census-fixture-$n.txt" | sed -n 's/.*nodes=\([0-9]*\)$/\1/p')" -eq 0
 done
 if grep -rlE "^\s*#(if|else|elif|endif)" fixtures --include=*.al; then echo "a fixture has #if: STOP"; exit 1; fi
-bun "$S/split-census.ts" U:/Git/DC/Cloud > "$S/logs/census-dc.txt"
-test "$(tail -n 1 "$S/logs/census-dc.txt")" = "files 1135/1135 nodes=11"
+bun "$S/split-census.ts" "<partner project's Cloud folder>" > "$S/logs/census-partner.txt"
+test "$(tail -n 1 "$S/logs/census-partner.txt")" = "files 1135/1135 nodes=11"
 bun "$S/split-census.ts" U:/Git/BC.History/BaseApp > "$S/logs/census-baseapp.txt"
 test "$(tail -n 1 "$S/logs/census-baseapp.txt")" = "files 9620/9620 nodes=11"
 for k in sysapp bcf; do
@@ -573,18 +573,18 @@ echo "sites match the pre-commitment (with the listed corrections)"
 ### Task 6: Prove nothing else moved
 
 - [ ] **Step 1: Fixtures and BusinessFoundation.** The AFTER hashes, identity keys and emitted targets (Task 0 Step 3's loop into `*-after-*`) are byte-identical to BEFORE (`diff -r --exclude=app.json`, `maxRSS_KB` dropped). System Application is NOT byte-identical any more (C2 adds 5 mutants and renumbers one key); it is held by the checker in Task 4 Step 1 instead.
-- [ ] **Step 2: DC/Cloud, BaseApp and System Application** already pass the checker in Task 4 Step 1 (DC 102603 raw, 97144 deployed, 19 `+`, 7 `-`; BaseApp 1568, 1540, 31 `+`; System Application 77291, 75832, 5 `+`, 1 `k`; every other key unchanged).
+- [ ] **Step 2: the partner project, BaseApp and System Application** already pass the checker in Task 4 Step 1 (partner project 102603 raw, 97144 deployed, 19 `+`, 7 `-`; BaseApp 1568, 1540, 31 `+`; System Application 77291, 75832, 5 `+`, 1 `k`; every other key unchanged).
 - [ ] **Step 3: Whole suite.** `bun run typecheck`, `rm -rf packages/*/dist`, `bun test` from the root. Expected: green. `bun run compile:fixtures` is not needed (no fixture AL changes) and is not run.
 
 ### Task 7: Roadmap
 
-- [ ] Mark `docs/roadmap/R325.md` done with Task 1A's commit and its red-checks. Mark `docs/roadmap/R302.md` `done (<first>..<last>)`, recording as POST-PROTOTYPE EXCEPTIONS (found by the r2 prototype, not predicted at `afe11fca`) the two exact key transitions pinned in "Revision r3" (`o1` L13 and System Application `SFTPClient` L56, each with the new site that takes its old key), with a closing section: the 12 places, the per-arm rule (and its strict reading), the pre-committed counts and the measured result for each repro, DC/Cloud (+12 deployed) and BaseApp scratch (+31), the prototypes' corrections, the hang tag back, and the Cronus28 gate's archived evidence. Mark `R322.md` and `R324.md` done with the Task 1 commit and their red-checks. `R323.md` stays open (named return values, out of R-302's scope). Add one line to `R301.md` and `R316.md` pointing at the closing. Re-check the next free id across every worktree before filing anything new (R-316's Task 0 Step 5 loop). Then `bun scripts/roadmap-index.ts && bun test scripts/roadmap-index.test.ts`, and commit: `roadmap(R302): done`.
+- [ ] Mark `docs/roadmap/R325.md` done with Task 1A's commit and its red-checks. Mark `docs/roadmap/R302.md` `done (<first>..<last>)`, recording as POST-PROTOTYPE EXCEPTIONS (found by the r2 prototype, not predicted at `afe11fca`) the two exact key transitions pinned in "Revision r3" (`o1` L13 and System Application `SFTPClient` L56, each with the new site that takes its old key), with a closing section: the 12 places, the per-arm rule (and its strict reading), the pre-committed counts and the measured result for each repro, the partner project (+12 deployed) and BaseApp scratch (+31), the prototypes' corrections, the hang tag back, and the Cronus28 gate's archived evidence. Mark `R322.md` and `R324.md` done with the Task 1 commit and their red-checks. `R323.md` stays open (named return values, out of R-302's scope). Add one line to `R301.md` and `R316.md` pointing at the closing. Re-check the next free id across every worktree before filing anything new (R-316's Task 0 Step 5 loop). Then `bun scripts/roadmap-index.ts && bun test scripts/roadmap-index.test.ts`, and commit: `roadmap(R302): done`.
 
 ---
 
 ## Self-review
 
-- **Spec coverage.** R302's places 1 to 4 (Task 1), its "other walks" (Task 2 for the operator walks, Task 1 for `callers.ts`), R316's per-arm rule (Decision 2, Task 1), the hang tag (Task 2, pinned in Task 3), the operator swap at one call (DC's 7, pinned by the checker), and the closing criterion "a test per place" (Tasks 1 and 2, one twin test per place, each red-checked). Two places beyond R302's list: the Tier-2 rule-3 guard (place 10, the unsafe direction) and `findEnclosingStatement` (place 12, found by the prototype).
+- **Spec coverage.** R302's places 1 to 4 (Task 1), its "other walks" (Task 2 for the operator walks, Task 1 for `callers.ts`), R316's per-arm rule (Decision 2, Task 1), the hang tag (Task 2, pinned in Task 3), the operator swap at one call (the partner project's 7, pinned by the checker), and the closing criterion "a test per place" (Tasks 1 and 2, one twin test per place, each red-checked). Two places beyond R302's list: the Tier-2 rule-3 guard (place 10, the unsafe direction) and `findEnclosingStatement` (place 12, found by the prototype).
 - **Pre-commitment order.** `d0e094ac` holds the rows; this section and the tasks came after, and the rows were not edited. The one wrong row (`d4`) and the three wrong sentences are listed as corrections, with their evidence.
 - **Assert only what you own.** Task 1: engine answers and `return-value`'s sites; Task 2: body-walk sites; Task 3: the runner-level repros, ordinals and the hang tag; the checker: every key.
 - **No `!`, no em dashes, no corpus source text.** Checked by grep before each commit.
@@ -632,7 +632,7 @@ A read-only census of HEAD, `$S/case-census.ts`, visits only the positions the t
 | --- | --- | --- |
 | every fixture (`sandbox-app`, `-data`, `-hang`, `-harden`, `-coverage-probe`) | 0 | 0 |
 | BusinessFoundation, BaseApp scratch | 0 | 0 |
-| DC/Cloud | 0 | 7 (6 local, 1 global; none takes a wrong global) |
+| partner project | 0 | 7 (6 local, 1 global; none takes a wrong global) |
 | System Application | 0 | 19 (all local; 15 call arguments, 4 additive operands) |
 
 For DC and System Application, a CASE TWIN (`$S/case-twin.ts`) rewrites each trigger to its declaration's spelling (same length, every offset kept), and HEAD, unchanged, runs on it: the source a case-insensitive resolver sees. It is an oracle, like r1's twin, and runs no fix. Its keys are not usable (the AST hash is case-sensitive, so rewritten source hashes differently); its site set is. Each resulting site was then audited by hand.
@@ -660,7 +660,7 @@ Corpora, raw and deployed asserted separately (I2):
 
 | corpus | HEAD raw | HEAD deployed | expected raw | expected deployed | rows |
 | --- | --- | --- | --- | --- | --- |
-| DC/Cloud | 102584 | 97132 | **102603** | **97144** | r1's 19 `+` and 7 `-`; C1 and C2 add NOTHING (the case twin changes no site: each of the 7 calls already had an earlier same-typed pair, or the corrected type makes no new pair) |
+| partner project | 102584 | 97132 | **102603** | **97144** | r1's 19 `+` and 7 `-`; C1 and C2 add NOTHING (the case twin changes no site: each of the 7 calls already had an earlier same-typed pair, or the corrected type makes no new pair) |
 | BaseApp scratch | 1537 | 1509 | **1568** | **1540** | r1's 31 `+`; C1 and C2 add nothing (0 triggers) |
 | System Application | 77286 | 75827 | **77291** | **75832** | 5 `+`, 0 `-`, 0 `k`, below |
 | BusinessFoundation | 3639 | 3573 | 3639 | 3573 | none |
@@ -689,7 +689,7 @@ No existing key changes on any corpus. The case twin's own keys DO change (9 on 
 | `d4` (a1) | 3 | `Repro.Codeunit.al:13:lethal.void-method-call` and `Repro.Codeunit.al:15:lethal.flip-boolean-literal` (the ambiguous receiver keeps Tier-1 sites where the twin claims Tier 2) |
 | `e2`, `o1` (a1) | 5, 2 | |
 | `r302-gate` (a1) | 8 | |
-| DC/Cloud (`$S/dc-twin`) | 29 | |
+| partner project (`$S/dc-twin`) | 29 | |
 | BaseApp scratch (a1, then a2) | 68, 68 | |
 
 These counts come from the committed rows (the mutants HEAD has inside split members, plus `+`, minus `-`), not from a prototype.
@@ -772,7 +772,7 @@ The prototype is `$S/proto` again: r1's code (`$S/proto-r2.patch`) plus `$S/prot
 
 Both corrections go in `$S/expect-r2-final/` as `k` rows; with them, **33 of 33 checks PASS**. No other key moved on any project.
 
-**Twin parity: every pre-committed count matched** (`$S/logs/tp-*.txt`): `q1` 7, `q2` 7, `t5-loss-split` 29, `t5-lit-split` 10, `t5-hang-split` 8, `k1` 15, `k2` 14, `a1` 5, `c1` 8, `c2` 8, `c3` 4, `d1` 5, `d2` 3, `d3` 2, `d4` 3 with its two allowed rows, `e2` 5, `o1` 2, the gate target 11 (version 2; version 1's 8 also matched), DC/Cloud 29, BaseApp 68 against each arm-twin. Every compared mutant has an equal emitted guard branch (mutated text and marker placement), equal grain, gap block, member end and name. Red-checked: a count of 8 where 7 is due FAILS (`COUNT`); `d4` without its allow list FAILS with 2 `NO-TWIN`; a twin whose body differs by one character FAILS with 5 `DIFF` (every branch that holds that line).
+**Twin parity: every pre-committed count matched** (`$S/logs/tp-*.txt`): `q1` 7, `q2` 7, `t5-loss-split` 29, `t5-lit-split` 10, `t5-hang-split` 8, `k1` 15, `k2` 14, `a1` 5, `c1` 8, `c2` 8, `c3` 4, `d1` 5, `d2` 3, `d3` 2, `d4` 3 with its two allowed rows, `e2` 5, `o1` 2, the gate target 11 (version 2; version 1's 8 also matched), the partner project 29, BaseApp 68 against each arm-twin. Every compared mutant has an equal emitted guard branch (mutated text and marker placement), equal grain, gap block, member end and name. Red-checked: a count of 8 where 7 is due FAILS (`COUNT`); `d4` without its allow list FAILS with 2 `NO-TWIN`; a twin whose body differs by one character FAILS with 5 `DIFF` (every branch that holds that line).
 
 **alc, every repro, every subset: 47 of 47 PASS** (25 projects; `n1` excluded, as pre-committed). **Red-checks of C1 and C2**, one line reverted at a time in `types.ts`, then restored (the restored diff is byte-identical to `proto-r3.patch`):
 
@@ -790,7 +790,7 @@ Both corrections go in `$S/expect-r2-final/` as `k` rows; with them, **33 of 33 
 
 **al-runner, local, serial, 7 projects** (the six of r1 plus the gate target; NOT every repro), coverage on and off, every subset: every session PASS, every baseline green, 0 `error` verdicts; the six repros' counts are r1's exactly. The version 1 gate target's run is what exposed the attribution error (every `Note` mutant `exact`, one covering test); see "the gate, version 2". The version 2 target (`$S/logs/ar-p3g-r302-gate-cov<1|0>.log`), both subsets: 5 killed, 8 survived, 0 no-coverage, and all 13 verdicts equal the version 2 rows; with coverage on every `Pick` and `Note` mutant is `exact` with 2 covering tests and each `Other` mutant `exact` with 1, as pre-committed. al-runner reports no reach, so the `reachedBy` column (the control) is for the live gate alone. `alc` of the version 2 target: PASS under both configurations; the full alc run stays 47 of 47.
 
-**Result against the r2 pre-commitment, in one line:** C1 and C2 matched every site and every total (DC 102603 raw and 97144 deployed, BaseApp 1568 and 1540, System Application 77291 and 75832, BusinessFoundation and the fixtures unchanged); two ordinal renumberings were missed (`o1`, System Application `SFTPClient` L56); the version 1 gate rows were wrong on attribution and were replaced by version 2 before it ran; every twin-parity count matched.
+**Result against the r2 pre-commitment, in one line:** C1 and C2 matched every site and every total (partner project 102603 raw and 97144 deployed, BaseApp 1568 and 1540, System Application 77291 and 75832, BusinessFoundation and the fixtures unchanged); two ordinal renumberings were missed (`o1`, System Application `SFTPClient` L56); the version 1 gate rows were wrong on attribution and were replaced by version 2 before it ran; every twin-parity count matched.
 
 ### Revision r2: open questions for the orchestrator
 
@@ -879,7 +879,7 @@ The sources are the same as `$S/cap/merged/`, which matched every row above.
 
 | scope | before | with the guard | removals |
 | --- | --- | --- | --- |
-| DC/Cloud (the whole project) | 102603 raw, 97144 deployed | 102603, 97144 | **0**; the capture is byte-identical |
+| partner project (the whole project) | 102603 raw, 97144 deployed | 102603, 97144 | **0**; the capture is byte-identical |
 | BaseApp scratch project | 1568, 1540 | 1568, 1540 | **0** |
 | System Application | 77291, 75832 | 77291, 75832 | **0** |
 | BusinessFoundation | 3639, 3573 | 3639, 3573 | **0** |
@@ -890,7 +890,7 @@ The sources are the same as `$S/cap/merged/`, which matched every row above.
 Every runner warning (`.err`) is byte-identical too.
 
 **The review's 32 plain same-name pairs** (a direct procedure plus a `#if`-wrapped one of the same
-name, in DC and BaseApp) lose no mutant. No typed-operator site in those corpora reads a call to one
+name, in the partner project and BaseApp) lose no mutant. No typed-operator site in those corpora reads a call to one
 of those names, so no pair-by-pair list exists to pin. The full-BaseApp row above is the
 measurement that says so. It covers the qualified calls from other objects that the four-file
 scratch project cannot see.
@@ -958,7 +958,7 @@ compared with the branch at `00980729`.
 
 | scope | branch | with the rule | removals |
 | --- | --- | --- | --- |
-| DC/Cloud | 102603, 97144 | 102603, 97144 | **0**; the capture is byte-identical |
+| partner project | 102603, 97144 | 102603, 97144 | **0**; the capture is byte-identical |
 | BaseApp scratch project | 1568, 1540 | 1568, 1540 | **0** |
 | System Application | 77291, 75832 | 77291, 75832 | **0** |
 | BusinessFoundation | 3639, 3573 | 3639, 3573 | **0** |
@@ -1062,11 +1062,11 @@ Everything below was measured on a scratch prototype: `$S/proto4`, detached at `
 
 Every runner warning is byte-identical.
 
-**The DC deployed total** falls by 18, not 19. One removed row was a Tier-2 claim (`remove-calcfields`
+**The partner project's deployed total** falls by 18, not 19. One removed row was a Tier-2 claim (`remove-calcfields`
 in `CreateTableRow`), and the Tier-1 `void-method-call` it had displaced comes back at the same span.
 
 **Which rule caused each change.** A scratch walk over the removed rows (`$S/wrapped-of.ts`) puts
-every one of them, 19 in DC and 43 in BaseApp, inside a procedure the index does not hold:
+every one of them, 19 in the partner project and 43 in BaseApp, inside a procedure the index does not hold:
 
 - 60 are inside a `preproc_conditional`: a plain overload wrapped whole in `#if not CLEAN27`, next
   to a direct procedure of the same name.
@@ -1121,44 +1121,44 @@ at `$S/cap/head002/`: **45 of 45 pass** on the prototype.
 
 ### The rows
 
-**DC/Cloud (a committed corpus).**
+**The partner project (a committed corpus).**
 
 | row | file:line | operator | member | identity key |
 | --- | --- | --- | --- | --- |
-| `-` | `.dependencies\DC\Codeunit\CDCCaptureRTCLibrary.Codeunit.al:500` | `swap-call-arguments` | BuildStartScanningCommand | `c0b669bc93493eb324ce187e6da1c051e693cb8efe0d3c2a0fb8a4600684fb34\|CDC Capture RTC Library\|BuildStartScanningCommand\|lethal.swap-call-arguments\|1` |
-| `-` | `.dependencies\DC\Codeunit\CDCCaptureRTCLibrary.Codeunit.al:589` | `swap-call-arguments` | BuildSetSignParametersCommand | `1c058142c8f383328189a22c22b7eee06ac461797cc45331c64bd7f271aae706\|CDC Capture RTC Library\|BuildSetSignParametersCommand\|lethal.swap-call-arguments\|1` |
-| `-` | `.dependencies\DC\Codeunit\CDCCaptureRTCLibrary.Codeunit.al:625` | `swap-call-arguments` | BuildSetCertificateDataCommand | `8932fb09d565e1e400da8c03ea371cdf437e1edacc8bab1d4d0fa880ff2834e2\|CDC Capture RTC Library\|BuildSetCertificateDataCommand\|lethal.swap-call-arguments\|1` |
-| `-` | `.dependencies\DC\Codeunit\CDCCaptureRTCLibrary.Codeunit.al:661` | `swap-call-arguments` | BuildMatchInfoBarCommand | `769f8dd97415b7211e95e27ce413feac3bfdfb4c29844329b5db2d18684b2c81\|CDC Capture RTC Library\|BuildMatchInfoBarCommand\|lethal.swap-call-arguments\|1` |
-| `-` | `.dependencies\DC\Codeunit\CDCCaptureRTCLibrary.Codeunit.al:870` | `swap-call-arguments` | BuildDocHeaderFieldListCommand | `324fcd2caa612747a78347d50eb5c480d08749b74a6053f1421fdc52f9c25dd4\|CDC Capture RTC Library\|BuildDocHeaderFieldListCommand\|lethal.swap-call-arguments\|1` |
-| `-` | `.dependencies\DC\Codeunit\CDCPurchApprovalEMail.Codeunit.al:515` | `swap-call-arguments` | CreateTableHeaderRow | `ab77a65efb963feb79236f2ba9859a3040057c1b8fb22b6c44c186e199354448\|CDC Purch. Approval E-Mail\|CreateTableHeaderRow\|lethal.swap-call-arguments\|1` |
-| `-` | `.dependencies\DC\Codeunit\CDCPurchApprovalEMail.Codeunit.al:516` | `swap-call-arguments` | CreateTableHeaderRow | `ab77a65efb963feb79236f2ba9859a3040057c1b8fb22b6c44c186e199354448\|CDC Purch. Approval E-Mail\|CreateTableHeaderRow\|lethal.swap-call-arguments\|1\|1` |
-| `-` | `.dependencies\DC\Codeunit\CDCPurchApprovalEMail.Codeunit.al:517` | `swap-call-arguments` | CreateTableHeaderRow | `ab77a65efb963feb79236f2ba9859a3040057c1b8fb22b6c44c186e199354448\|CDC Purch. Approval E-Mail\|CreateTableHeaderRow\|lethal.swap-call-arguments\|1\|2` |
-| `-` | `.dependencies\DC\Codeunit\CDCPurchApprovalEMail.Codeunit.al:518` | `swap-call-arguments` | CreateTableHeaderRow | `ab77a65efb963feb79236f2ba9859a3040057c1b8fb22b6c44c186e199354448\|CDC Purch. Approval E-Mail\|CreateTableHeaderRow\|lethal.swap-call-arguments\|1\|3` |
-| `-` | `.dependencies\DC\Codeunit\CDCPurchApprovalEMail.Codeunit.al:519` | `swap-call-arguments` | CreateTableHeaderRow | `ab77a65efb963feb79236f2ba9859a3040057c1b8fb22b6c44c186e199354448\|CDC Purch. Approval E-Mail\|CreateTableHeaderRow\|lethal.swap-call-arguments\|1\|4` |
-| `-` | `.dependencies\DC\Codeunit\CDCPurchApprovalEMail.Codeunit.al:520` | `swap-call-arguments` | CreateTableHeaderRow | `ab77a65efb963feb79236f2ba9859a3040057c1b8fb22b6c44c186e199354448\|CDC Purch. Approval E-Mail\|CreateTableHeaderRow\|lethal.swap-call-arguments\|1\|5` |
-| `-` | `.dependencies\DC\Codeunit\CDCPurchApprovalEMail.Codeunit.al:521` | `swap-call-arguments` | CreateTableHeaderRow | `ab77a65efb963feb79236f2ba9859a3040057c1b8fb22b6c44c186e199354448\|CDC Purch. Approval E-Mail\|CreateTableHeaderRow\|lethal.swap-call-arguments\|1\|6` |
-| `-` | `Modules\Purchase Contracts\Base\src\Codeunits\CDCReviewEmail.Codeunit.al:154` | `swap-call-arguments` | CreateTableHeaderRow | `249767cb6894295170b85e9f33fb51d8020603a3bcc71233d8c809cdb0330fa7\|CDC Review E-mail\|CreateTableHeaderRow\|lethal.swap-call-arguments\|1` |
-| `-` | `Modules\Purchase Contracts\Base\src\Codeunits\CDCReviewEmail.Codeunit.al:155` | `swap-call-arguments` | CreateTableHeaderRow | `249767cb6894295170b85e9f33fb51d8020603a3bcc71233d8c809cdb0330fa7\|CDC Review E-mail\|CreateTableHeaderRow\|lethal.swap-call-arguments\|1\|1` |
-| `-` | `Modules\Purchase Contracts\Base\src\Codeunits\CDCReviewEmail.Codeunit.al:205` | `swap-call-arguments` | CreateTableRow | `249767cb6894295170b85e9f33fb51d8020603a3bcc71233d8c809cdb0330fa7\|CDC Review E-mail\|CreateTableRow\|lethal.swap-call-arguments\|1` |
-| `-` | `Modules\Purchase Contracts\Base\src\Codeunits\CDCReviewEmail.Codeunit.al:206` | `swap-call-arguments` | CreateTableRow | `249767cb6894295170b85e9f33fb51d8020603a3bcc71233d8c809cdb0330fa7\|CDC Review E-mail\|CreateTableRow\|lethal.swap-call-arguments\|1\|1` |
-| `-` | `Modules\Purchase Contracts\Base\src\Codeunits\CDCReviewEmail.Codeunit.al:208` | `swap-call-arguments` | CreateTableRow | `fe3c85f1d932041fb5dfb8b9ab888323a562b376a7c66b2827ac502e8adfa4f7\|CDC Review E-mail\|CreateTableRow\|lethal.swap-call-arguments\|1` |
-| `-` | `Modules\Purchase Contracts\Base\src\Codeunits\CDCReviewEmail.Codeunit.al:209` | `swap-call-arguments` | CreateTableRow | `fe3c85f1d932041fb5dfb8b9ab888323a562b376a7c66b2827ac502e8adfa4f7\|CDC Review E-mail\|CreateTableRow\|lethal.swap-call-arguments\|1\|1` |
-| `-` | `Modules\Purchase Contracts\Base\src\Codeunits\CDCReviewEmail.Codeunit.al:212` | `remove-calcfields` | CreateTableRow | `a3dabdcf07058f5836ffbaad6affb0f01835df0490aa11ff646f0ac3009f0184\|CDC Review E-mail\|CreateTableRow\|lethal.remove-calcfields\|1` |
-| `+` | `Modules\Purchase Contracts\Base\src\Codeunits\CDCReviewEmail.Codeunit.al:212` | `void-method-call` | CreateTableRow | `a3dabdcf07058f5836ffbaad6affb0f01835df0490aa11ff646f0ac3009f0184\|CDC Review E-mail\|CreateTableRow\|lethal.void-method-call\|1` |
-| `k` | `.dependencies\DC\Codeunit\CDCPurchApprovalEMail.Codeunit.al:547` | `swap-call-arguments` | CreateTableHeaderRow | `ab77a65efb963feb79236f2ba9859a3040057c1b8fb22b6c44c186e199354448\|CDC Purch. Approval E-Mail\|CreateTableHeaderRow\|lethal.swap-call-arguments\|1\|7 to ab77a65efb963feb79236f2ba9859a3040057c1b8fb22b6c44c186e199354448\|CDC Purch. Approval E-Mail\|CreateTableHeaderRow\|lethal.swap-call-arguments\|1` |
-| `k` | `.dependencies\DC\Codeunit\CDCPurchApprovalEMail.Codeunit.al:548` | `swap-call-arguments` | CreateTableHeaderRow | `ab77a65efb963feb79236f2ba9859a3040057c1b8fb22b6c44c186e199354448\|CDC Purch. Approval E-Mail\|CreateTableHeaderRow\|lethal.swap-call-arguments\|1\|8 to ab77a65efb963feb79236f2ba9859a3040057c1b8fb22b6c44c186e199354448\|CDC Purch. Approval E-Mail\|CreateTableHeaderRow\|lethal.swap-call-arguments\|1\|1` |
-| `k` | `.dependencies\DC\Codeunit\CDCPurchApprovalEMail.Codeunit.al:549` | `swap-call-arguments` | CreateTableHeaderRow | `ab77a65efb963feb79236f2ba9859a3040057c1b8fb22b6c44c186e199354448\|CDC Purch. Approval E-Mail\|CreateTableHeaderRow\|lethal.swap-call-arguments\|1\|9 to ab77a65efb963feb79236f2ba9859a3040057c1b8fb22b6c44c186e199354448\|CDC Purch. Approval E-Mail\|CreateTableHeaderRow\|lethal.swap-call-arguments\|1\|2` |
-| `k` | `.dependencies\DC\Codeunit\CDCPurchApprovalEMail.Codeunit.al:550` | `swap-call-arguments` | CreateTableHeaderRow | `ab77a65efb963feb79236f2ba9859a3040057c1b8fb22b6c44c186e199354448\|CDC Purch. Approval E-Mail\|CreateTableHeaderRow\|lethal.swap-call-arguments\|1\|10 to ab77a65efb963feb79236f2ba9859a3040057c1b8fb22b6c44c186e199354448\|CDC Purch. Approval E-Mail\|CreateTableHeaderRow\|lethal.swap-call-arguments\|1\|3` |
-| `k` | `.dependencies\DC\Codeunit\CDCPurchApprovalEMail.Codeunit.al:551` | `swap-call-arguments` | CreateTableHeaderRow | `ab77a65efb963feb79236f2ba9859a3040057c1b8fb22b6c44c186e199354448\|CDC Purch. Approval E-Mail\|CreateTableHeaderRow\|lethal.swap-call-arguments\|1\|11 to ab77a65efb963feb79236f2ba9859a3040057c1b8fb22b6c44c186e199354448\|CDC Purch. Approval E-Mail\|CreateTableHeaderRow\|lethal.swap-call-arguments\|1\|4` |
-| `k` | `.dependencies\DC\Codeunit\CDCPurchApprovalEMail.Codeunit.al:552` | `swap-call-arguments` | CreateTableHeaderRow | `ab77a65efb963feb79236f2ba9859a3040057c1b8fb22b6c44c186e199354448\|CDC Purch. Approval E-Mail\|CreateTableHeaderRow\|lethal.swap-call-arguments\|1\|12 to ab77a65efb963feb79236f2ba9859a3040057c1b8fb22b6c44c186e199354448\|CDC Purch. Approval E-Mail\|CreateTableHeaderRow\|lethal.swap-call-arguments\|1\|5` |
-| `k` | `.dependencies\DC\Codeunit\CDCPurchApprovalEMail.Codeunit.al:553` | `swap-call-arguments` | CreateTableHeaderRow | `ab77a65efb963feb79236f2ba9859a3040057c1b8fb22b6c44c186e199354448\|CDC Purch. Approval E-Mail\|CreateTableHeaderRow\|lethal.swap-call-arguments\|1\|13 to ab77a65efb963feb79236f2ba9859a3040057c1b8fb22b6c44c186e199354448\|CDC Purch. Approval E-Mail\|CreateTableHeaderRow\|lethal.swap-call-arguments\|1\|6` |
-| `k` | `Modules\Purchase Contracts\Base\src\Codeunits\CDCReviewEmail.Codeunit.al:246` | `swap-call-arguments` | CreateTableRow | `249767cb6894295170b85e9f33fb51d8020603a3bcc71233d8c809cdb0330fa7\|CDC Review E-mail\|CreateTableRow\|lethal.swap-call-arguments\|1\|2 to 249767cb6894295170b85e9f33fb51d8020603a3bcc71233d8c809cdb0330fa7\|CDC Review E-mail\|CreateTableRow\|lethal.swap-call-arguments\|1` |
-| `k` | `Modules\Purchase Contracts\Base\src\Codeunits\CDCReviewEmail.Codeunit.al:247` | `swap-call-arguments` | CreateTableRow | `249767cb6894295170b85e9f33fb51d8020603a3bcc71233d8c809cdb0330fa7\|CDC Review E-mail\|CreateTableRow\|lethal.swap-call-arguments\|1\|3 to 249767cb6894295170b85e9f33fb51d8020603a3bcc71233d8c809cdb0330fa7\|CDC Review E-mail\|CreateTableRow\|lethal.swap-call-arguments\|1\|1` |
-| `k` | `Modules\Purchase Contracts\Base\src\Codeunits\CDCReviewEmail.Codeunit.al:249` | `swap-call-arguments` | CreateTableRow | `fe3c85f1d932041fb5dfb8b9ab888323a562b376a7c66b2827ac502e8adfa4f7\|CDC Review E-mail\|CreateTableRow\|lethal.swap-call-arguments\|1\|2 to fe3c85f1d932041fb5dfb8b9ab888323a562b376a7c66b2827ac502e8adfa4f7\|CDC Review E-mail\|CreateTableRow\|lethal.swap-call-arguments\|1` |
-| `k` | `Modules\Purchase Contracts\Base\src\Codeunits\CDCReviewEmail.Codeunit.al:250` | `swap-call-arguments` | CreateTableRow | `fe3c85f1d932041fb5dfb8b9ab888323a562b376a7c66b2827ac502e8adfa4f7\|CDC Review E-mail\|CreateTableRow\|lethal.swap-call-arguments\|1\|3 to fe3c85f1d932041fb5dfb8b9ab888323a562b376a7c66b2827ac502e8adfa4f7\|CDC Review E-mail\|CreateTableRow\|lethal.swap-call-arguments\|1\|1` |
-| `k` | `Modules\Purchase Contracts\Base\src\Codeunits\CDCReviewEmail.Codeunit.al:253` | `remove-calcfields` | CreateTableRow | `a3dabdcf07058f5836ffbaad6affb0f01835df0490aa11ff646f0ac3009f0184\|CDC Review E-mail\|CreateTableRow\|lethal.remove-calcfields\|1\|1 to a3dabdcf07058f5836ffbaad6affb0f01835df0490aa11ff646f0ac3009f0184\|CDC Review E-mail\|CreateTableRow\|lethal.remove-calcfields\|1` |
-| `k` | `Modules\Purchase Contracts\Base\src\Codeunits\CDCReviewEmail.Codeunit.al:178` | `swap-call-arguments` | CreateTableHeaderRow | `249767cb6894295170b85e9f33fb51d8020603a3bcc71233d8c809cdb0330fa7\|CDC Review E-mail\|CreateTableHeaderRow\|lethal.swap-call-arguments\|1\|2 to 249767cb6894295170b85e9f33fb51d8020603a3bcc71233d8c809cdb0330fa7\|CDC Review E-mail\|CreateTableHeaderRow\|lethal.swap-call-arguments\|1` |
-| `k` | `Modules\Purchase Contracts\Base\src\Codeunits\CDCReviewEmail.Codeunit.al:179` | `swap-call-arguments` | CreateTableHeaderRow | `249767cb6894295170b85e9f33fb51d8020603a3bcc71233d8c809cdb0330fa7\|CDC Review E-mail\|CreateTableHeaderRow\|lethal.swap-call-arguments\|1\|3 to 249767cb6894295170b85e9f33fb51d8020603a3bcc71233d8c809cdb0330fa7\|CDC Review E-mail\|CreateTableHeaderRow\|lethal.swap-call-arguments\|1\|1` |
+| `-` | `.dependencies\X\Codeunit\CaptureRTCLibrary.Codeunit.al:500` | `swap-call-arguments` | BuildStartScanningCommand | `c0b669bc93493eb324ce187e6da1c051e693cb8efe0d3c2a0fb8a4600684fb34\|Capture RTC Library\|BuildStartScanningCommand\|lethal.swap-call-arguments\|1` |
+| `-` | `.dependencies\X\Codeunit\CaptureRTCLibrary.Codeunit.al:589` | `swap-call-arguments` | BuildSetSignParametersCommand | `1c058142c8f383328189a22c22b7eee06ac461797cc45331c64bd7f271aae706\|Capture RTC Library\|BuildSetSignParametersCommand\|lethal.swap-call-arguments\|1` |
+| `-` | `.dependencies\X\Codeunit\CaptureRTCLibrary.Codeunit.al:625` | `swap-call-arguments` | BuildSetCertificateDataCommand | `8932fb09d565e1e400da8c03ea371cdf437e1edacc8bab1d4d0fa880ff2834e2\|Capture RTC Library\|BuildSetCertificateDataCommand\|lethal.swap-call-arguments\|1` |
+| `-` | `.dependencies\X\Codeunit\CaptureRTCLibrary.Codeunit.al:661` | `swap-call-arguments` | BuildMatchInfoBarCommand | `769f8dd97415b7211e95e27ce413feac3bfdfb4c29844329b5db2d18684b2c81\|Capture RTC Library\|BuildMatchInfoBarCommand\|lethal.swap-call-arguments\|1` |
+| `-` | `.dependencies\X\Codeunit\CaptureRTCLibrary.Codeunit.al:870` | `swap-call-arguments` | BuildDocHeaderFieldListCommand | `324fcd2caa612747a78347d50eb5c480d08749b74a6053f1421fdc52f9c25dd4\|Capture RTC Library\|BuildDocHeaderFieldListCommand\|lethal.swap-call-arguments\|1` |
+| `-` | `.dependencies\X\Codeunit\PurchApprovalEMail.Codeunit.al:515` | `swap-call-arguments` | CreateTableHeaderRow | `ab77a65efb963feb79236f2ba9859a3040057c1b8fb22b6c44c186e199354448\|Purch. Approval E-Mail\|CreateTableHeaderRow\|lethal.swap-call-arguments\|1` |
+| `-` | `.dependencies\X\Codeunit\PurchApprovalEMail.Codeunit.al:516` | `swap-call-arguments` | CreateTableHeaderRow | `ab77a65efb963feb79236f2ba9859a3040057c1b8fb22b6c44c186e199354448\|Purch. Approval E-Mail\|CreateTableHeaderRow\|lethal.swap-call-arguments\|1\|1` |
+| `-` | `.dependencies\X\Codeunit\PurchApprovalEMail.Codeunit.al:517` | `swap-call-arguments` | CreateTableHeaderRow | `ab77a65efb963feb79236f2ba9859a3040057c1b8fb22b6c44c186e199354448\|Purch. Approval E-Mail\|CreateTableHeaderRow\|lethal.swap-call-arguments\|1\|2` |
+| `-` | `.dependencies\X\Codeunit\PurchApprovalEMail.Codeunit.al:518` | `swap-call-arguments` | CreateTableHeaderRow | `ab77a65efb963feb79236f2ba9859a3040057c1b8fb22b6c44c186e199354448\|Purch. Approval E-Mail\|CreateTableHeaderRow\|lethal.swap-call-arguments\|1\|3` |
+| `-` | `.dependencies\X\Codeunit\PurchApprovalEMail.Codeunit.al:519` | `swap-call-arguments` | CreateTableHeaderRow | `ab77a65efb963feb79236f2ba9859a3040057c1b8fb22b6c44c186e199354448\|Purch. Approval E-Mail\|CreateTableHeaderRow\|lethal.swap-call-arguments\|1\|4` |
+| `-` | `.dependencies\X\Codeunit\PurchApprovalEMail.Codeunit.al:520` | `swap-call-arguments` | CreateTableHeaderRow | `ab77a65efb963feb79236f2ba9859a3040057c1b8fb22b6c44c186e199354448\|Purch. Approval E-Mail\|CreateTableHeaderRow\|lethal.swap-call-arguments\|1\|5` |
+| `-` | `.dependencies\X\Codeunit\PurchApprovalEMail.Codeunit.al:521` | `swap-call-arguments` | CreateTableHeaderRow | `ab77a65efb963feb79236f2ba9859a3040057c1b8fb22b6c44c186e199354448\|Purch. Approval E-Mail\|CreateTableHeaderRow\|lethal.swap-call-arguments\|1\|6` |
+| `-` | `Modules\Purchase Contracts\Base\src\Codeunits\ReviewEmail.Codeunit.al:154` | `swap-call-arguments` | CreateTableHeaderRow | `249767cb6894295170b85e9f33fb51d8020603a3bcc71233d8c809cdb0330fa7\|Review E-mail\|CreateTableHeaderRow\|lethal.swap-call-arguments\|1` |
+| `-` | `Modules\Purchase Contracts\Base\src\Codeunits\ReviewEmail.Codeunit.al:155` | `swap-call-arguments` | CreateTableHeaderRow | `249767cb6894295170b85e9f33fb51d8020603a3bcc71233d8c809cdb0330fa7\|Review E-mail\|CreateTableHeaderRow\|lethal.swap-call-arguments\|1\|1` |
+| `-` | `Modules\Purchase Contracts\Base\src\Codeunits\ReviewEmail.Codeunit.al:205` | `swap-call-arguments` | CreateTableRow | `249767cb6894295170b85e9f33fb51d8020603a3bcc71233d8c809cdb0330fa7\|Review E-mail\|CreateTableRow\|lethal.swap-call-arguments\|1` |
+| `-` | `Modules\Purchase Contracts\Base\src\Codeunits\ReviewEmail.Codeunit.al:206` | `swap-call-arguments` | CreateTableRow | `249767cb6894295170b85e9f33fb51d8020603a3bcc71233d8c809cdb0330fa7\|Review E-mail\|CreateTableRow\|lethal.swap-call-arguments\|1\|1` |
+| `-` | `Modules\Purchase Contracts\Base\src\Codeunits\ReviewEmail.Codeunit.al:208` | `swap-call-arguments` | CreateTableRow | `fe3c85f1d932041fb5dfb8b9ab888323a562b376a7c66b2827ac502e8adfa4f7\|Review E-mail\|CreateTableRow\|lethal.swap-call-arguments\|1` |
+| `-` | `Modules\Purchase Contracts\Base\src\Codeunits\ReviewEmail.Codeunit.al:209` | `swap-call-arguments` | CreateTableRow | `fe3c85f1d932041fb5dfb8b9ab888323a562b376a7c66b2827ac502e8adfa4f7\|Review E-mail\|CreateTableRow\|lethal.swap-call-arguments\|1\|1` |
+| `-` | `Modules\Purchase Contracts\Base\src\Codeunits\ReviewEmail.Codeunit.al:212` | `remove-calcfields` | CreateTableRow | `a3dabdcf07058f5836ffbaad6affb0f01835df0490aa11ff646f0ac3009f0184\|Review E-mail\|CreateTableRow\|lethal.remove-calcfields\|1` |
+| `+` | `Modules\Purchase Contracts\Base\src\Codeunits\ReviewEmail.Codeunit.al:212` | `void-method-call` | CreateTableRow | `a3dabdcf07058f5836ffbaad6affb0f01835df0490aa11ff646f0ac3009f0184\|Review E-mail\|CreateTableRow\|lethal.void-method-call\|1` |
+| `k` | `.dependencies\X\Codeunit\PurchApprovalEMail.Codeunit.al:547` | `swap-call-arguments` | CreateTableHeaderRow | `ab77a65efb963feb79236f2ba9859a3040057c1b8fb22b6c44c186e199354448\|Purch. Approval E-Mail\|CreateTableHeaderRow\|lethal.swap-call-arguments\|1\|7 to ab77a65efb963feb79236f2ba9859a3040057c1b8fb22b6c44c186e199354448\|Purch. Approval E-Mail\|CreateTableHeaderRow\|lethal.swap-call-arguments\|1` |
+| `k` | `.dependencies\X\Codeunit\PurchApprovalEMail.Codeunit.al:548` | `swap-call-arguments` | CreateTableHeaderRow | `ab77a65efb963feb79236f2ba9859a3040057c1b8fb22b6c44c186e199354448\|Purch. Approval E-Mail\|CreateTableHeaderRow\|lethal.swap-call-arguments\|1\|8 to ab77a65efb963feb79236f2ba9859a3040057c1b8fb22b6c44c186e199354448\|Purch. Approval E-Mail\|CreateTableHeaderRow\|lethal.swap-call-arguments\|1\|1` |
+| `k` | `.dependencies\X\Codeunit\PurchApprovalEMail.Codeunit.al:549` | `swap-call-arguments` | CreateTableHeaderRow | `ab77a65efb963feb79236f2ba9859a3040057c1b8fb22b6c44c186e199354448\|Purch. Approval E-Mail\|CreateTableHeaderRow\|lethal.swap-call-arguments\|1\|9 to ab77a65efb963feb79236f2ba9859a3040057c1b8fb22b6c44c186e199354448\|Purch. Approval E-Mail\|CreateTableHeaderRow\|lethal.swap-call-arguments\|1\|2` |
+| `k` | `.dependencies\X\Codeunit\PurchApprovalEMail.Codeunit.al:550` | `swap-call-arguments` | CreateTableHeaderRow | `ab77a65efb963feb79236f2ba9859a3040057c1b8fb22b6c44c186e199354448\|Purch. Approval E-Mail\|CreateTableHeaderRow\|lethal.swap-call-arguments\|1\|10 to ab77a65efb963feb79236f2ba9859a3040057c1b8fb22b6c44c186e199354448\|Purch. Approval E-Mail\|CreateTableHeaderRow\|lethal.swap-call-arguments\|1\|3` |
+| `k` | `.dependencies\X\Codeunit\PurchApprovalEMail.Codeunit.al:551` | `swap-call-arguments` | CreateTableHeaderRow | `ab77a65efb963feb79236f2ba9859a3040057c1b8fb22b6c44c186e199354448\|Purch. Approval E-Mail\|CreateTableHeaderRow\|lethal.swap-call-arguments\|1\|11 to ab77a65efb963feb79236f2ba9859a3040057c1b8fb22b6c44c186e199354448\|Purch. Approval E-Mail\|CreateTableHeaderRow\|lethal.swap-call-arguments\|1\|4` |
+| `k` | `.dependencies\X\Codeunit\PurchApprovalEMail.Codeunit.al:552` | `swap-call-arguments` | CreateTableHeaderRow | `ab77a65efb963feb79236f2ba9859a3040057c1b8fb22b6c44c186e199354448\|Purch. Approval E-Mail\|CreateTableHeaderRow\|lethal.swap-call-arguments\|1\|12 to ab77a65efb963feb79236f2ba9859a3040057c1b8fb22b6c44c186e199354448\|Purch. Approval E-Mail\|CreateTableHeaderRow\|lethal.swap-call-arguments\|1\|5` |
+| `k` | `.dependencies\X\Codeunit\PurchApprovalEMail.Codeunit.al:553` | `swap-call-arguments` | CreateTableHeaderRow | `ab77a65efb963feb79236f2ba9859a3040057c1b8fb22b6c44c186e199354448\|Purch. Approval E-Mail\|CreateTableHeaderRow\|lethal.swap-call-arguments\|1\|13 to ab77a65efb963feb79236f2ba9859a3040057c1b8fb22b6c44c186e199354448\|Purch. Approval E-Mail\|CreateTableHeaderRow\|lethal.swap-call-arguments\|1\|6` |
+| `k` | `Modules\Purchase Contracts\Base\src\Codeunits\ReviewEmail.Codeunit.al:246` | `swap-call-arguments` | CreateTableRow | `249767cb6894295170b85e9f33fb51d8020603a3bcc71233d8c809cdb0330fa7\|Review E-mail\|CreateTableRow\|lethal.swap-call-arguments\|1\|2 to 249767cb6894295170b85e9f33fb51d8020603a3bcc71233d8c809cdb0330fa7\|Review E-mail\|CreateTableRow\|lethal.swap-call-arguments\|1` |
+| `k` | `Modules\Purchase Contracts\Base\src\Codeunits\ReviewEmail.Codeunit.al:247` | `swap-call-arguments` | CreateTableRow | `249767cb6894295170b85e9f33fb51d8020603a3bcc71233d8c809cdb0330fa7\|Review E-mail\|CreateTableRow\|lethal.swap-call-arguments\|1\|3 to 249767cb6894295170b85e9f33fb51d8020603a3bcc71233d8c809cdb0330fa7\|Review E-mail\|CreateTableRow\|lethal.swap-call-arguments\|1\|1` |
+| `k` | `Modules\Purchase Contracts\Base\src\Codeunits\ReviewEmail.Codeunit.al:249` | `swap-call-arguments` | CreateTableRow | `fe3c85f1d932041fb5dfb8b9ab888323a562b376a7c66b2827ac502e8adfa4f7\|Review E-mail\|CreateTableRow\|lethal.swap-call-arguments\|1\|2 to fe3c85f1d932041fb5dfb8b9ab888323a562b376a7c66b2827ac502e8adfa4f7\|Review E-mail\|CreateTableRow\|lethal.swap-call-arguments\|1` |
+| `k` | `Modules\Purchase Contracts\Base\src\Codeunits\ReviewEmail.Codeunit.al:250` | `swap-call-arguments` | CreateTableRow | `fe3c85f1d932041fb5dfb8b9ab888323a562b376a7c66b2827ac502e8adfa4f7\|Review E-mail\|CreateTableRow\|lethal.swap-call-arguments\|1\|3 to fe3c85f1d932041fb5dfb8b9ab888323a562b376a7c66b2827ac502e8adfa4f7\|Review E-mail\|CreateTableRow\|lethal.swap-call-arguments\|1\|1` |
+| `k` | `Modules\Purchase Contracts\Base\src\Codeunits\ReviewEmail.Codeunit.al:253` | `remove-calcfields` | CreateTableRow | `a3dabdcf07058f5836ffbaad6affb0f01835df0490aa11ff646f0ac3009f0184\|Review E-mail\|CreateTableRow\|lethal.remove-calcfields\|1\|1 to a3dabdcf07058f5836ffbaad6affb0f01835df0490aa11ff646f0ac3009f0184\|Review E-mail\|CreateTableRow\|lethal.remove-calcfields\|1` |
+| `k` | `Modules\Purchase Contracts\Base\src\Codeunits\ReviewEmail.Codeunit.al:178` | `swap-call-arguments` | CreateTableHeaderRow | `249767cb6894295170b85e9f33fb51d8020603a3bcc71233d8c809cdb0330fa7\|Review E-mail\|CreateTableHeaderRow\|lethal.swap-call-arguments\|1\|2 to 249767cb6894295170b85e9f33fb51d8020603a3bcc71233d8c809cdb0330fa7\|Review E-mail\|CreateTableHeaderRow\|lethal.swap-call-arguments\|1` |
+| `k` | `Modules\Purchase Contracts\Base\src\Codeunits\ReviewEmail.Codeunit.al:179` | `swap-call-arguments` | CreateTableHeaderRow | `249767cb6894295170b85e9f33fb51d8020603a3bcc71233d8c809cdb0330fa7\|Review E-mail\|CreateTableHeaderRow\|lethal.swap-call-arguments\|1\|3 to 249767cb6894295170b85e9f33fb51d8020603a3bcc71233d8c809cdb0330fa7\|Review E-mail\|CreateTableHeaderRow\|lethal.swap-call-arguments\|1\|1` |
 
 **All of `BC.History/BaseApp` (not a committed corpus). Keys were measured by generating the whole project, then instrumenting only the 18 affected files. Ordinals are per object, so each of those files keeps its full-run keys.**
 

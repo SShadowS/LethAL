@@ -53,7 +53,7 @@
   kind `report`, with a comment naming why: widening it would also widen R500 shape 2's callee follow, which is a
   separate decision.
   - A unit test pins `objectsOfType("report")` returning `[]`, so a later change is deliberate.
-- **Measured** (BaseApp; CDO, DC and DO have 0 resolvable sites):
+- **Measured** (BaseApp; the partner projects have 0 resolvable sites):
   - +86 refused for this rule;
   - 483 in total with the in-report rule (0.064% of BaseApp), 0 added;
   - 0 tuples moved, 5 ordinals moved (the in-report 3, plus AssemblyHeader `RunWhseSourceCreateDocument`

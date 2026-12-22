@@ -50,7 +50,7 @@ Also measured, and load-bearing for C2: the compiler's `AssignmentStatement` spa
 
 - **D1. Stale compiler path.** `DEFAULT_ALC_BIN` (`probe-grammar-crosscheck.ts:35`) hardcodes `ms-dynamics-smb.al-18.0.2668733`, which is no longer installed on this machine (18.0.2732683 is). The script dies with `not found: ...Microsoft.Dynamics.Nav.CodeAnalysis.dll`. R167's failure again. Fix: reuse `defaultAlToolPaths()` from `packages/runner/src/publisher.ts`, which walks newest first and checks existence.
 - **D2. MISSING nodes are invisible.** The harness counts only `rawKind === "ERROR"`. A tree-sitter MISSING node is not named `MISSING`; it carries the type of the token it stands in for. Measured: `if (R > 1 then R := 2;` parses with ZERO `ERROR` nodes and one MISSING node of type `)`. `scripts/probe-grammar-corpus.ts:84-90` has the worse form: it tests `n.rawKind === "MISSING"`, which can never be true, so its `missingNodes` column is always 0. Fix: one `parseHealth()` helper reading `isMissing`, used by both scripts.
-- **D3. `.dependencies` is included.** Both parsers recurse into `.dependencies` (`probe-grammar-crosscheck.ts:51-65`, `dump-compiler-kinds.ps1:24-30`), while `corpusEntries()` in `scripts/corpus-fingerprint.ts` excludes it, so the harness measures a different file set than the corpus hash names. `do-rel2/Cloud`: 554 `.al` files, 137 under `.dependencies`; `DC/Cloud`: 1,135, 660 under it. (Not every instrument excludes them: `census-operator-sites.ts:87-90` includes them. That matters for Task 7, which does not use it.) Fix: both parsers read one file list built by `corpusEntries()`, and the harness asserts both parsers' file counts equal the fingerprint's.
+- **D3. `.dependencies` is included.** Both parsers recurse into `.dependencies` (`probe-grammar-crosscheck.ts:51-65`, `dump-compiler-kinds.ps1:24-30`), while `corpusEntries()` in `scripts/corpus-fingerprint.ts` excludes it, so the harness measures a different file set than the corpus hash names. Partner project A's Cloud app: 554 `.al` files, 137 under `.dependencies`; partner project B's: 1,135, 660 under it. (Not every instrument excludes them: `census-operator-sites.ts:87-90` includes them. That matters for Task 7, which does not use it.) Fix: both parsers read one file list built by `corpusEntries()`, and the harness asserts both parsers' file counts equal the fingerprint's.
 - **D4. No corpus identity.** R187 asks every corpus-taking instrument to print `describeFingerprint()` first. This one prints grammar and totals first. Fix: print it.
 - **D5. The `#if` split is one-sided.** `guardedKeys` classifies only tree-sitter-only deltas (`:318-325`). A compiler-only site inside a directive is reported as an unexplained blind spot. Fix: tree-sitter `preproc_conditional*` spans per file, containment applied in BOTH directions.
 
@@ -867,8 +867,8 @@ Control rule, applied mechanically:
 | path | files expected |
 | --- | ---: |
 | fixtures/ | 68 |
-| U:/Git/do-rel2/Cloud (reference corpus; do-lethal/Cloud is the SAME hash, not run) | 417 |
-| U:/Git/DC/Cloud | 475 |
+| partner project A's Cloud app (reference corpus; a second checkout is the SAME hash, not run) | 417 |
+| partner project B's Cloud app | 475 |
 | U:/Git/BusinessCentral.Sentinel | 67 |
 | U:/Git/BC.History/BusinessFoundation | [corpusEntries count] |
 | U:/Git/BC.History/System Application | [corpusEntries count] |

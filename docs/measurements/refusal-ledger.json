@@ -282,7 +282,7 @@
   {
     "key": "NotRun: out-of-scope: an earlier test of this codeunit was refused while it ran (<test>: did not run (<refusal>",
     "state": "unexamined",
-    "note": "PR-678 (R1342): stays unexamined; its 2 tests in BC.History row 44 now cascade from another earlier refusal (NavUserAccountHelper), so they are still not run. PR-497: 18 sightings on e5176a9fd (DOTests). A cascade key masks the earlier test's refusal, so it stands for every cause's cascade and one fixed cause cannot make it fixed; a cascade is costed by its earlier test's own family (v3-refusal-cost.ts, PR-492) (was: PR-05: 1 previously refused test(s) run on edge-a184cfc79 (PR-05 re-run), none still refused for it (0 now another refusal, 0 not reached); R-983: not examined)",
+    "note": "PR-678 (R1342): stays unexamined; its 2 tests in BC.History row 44 now cascade from another earlier refusal (NavUserAccountHelper), so they are still not run. PR-497: 18 sightings on e5176a9fd (partner project B). A cascade key masks the earlier test's refusal, so it stands for every cause's cascade and one fixed cause cannot make it fixed; a cascade is costed by its earlier test's own family (v3-refusal-cost.ts, PR-492) (was: PR-05: 1 previously refused test(s) run on edge-a184cfc79 (PR-05 re-run), none still refused for it (0 now another refusal, 0 not reached); R-983: not examined)",
     "issue": "#7609, #10601"
   },
   {
@@ -307,7 +307,7 @@
     "key": "NotRun: out-of-scope: an earlier test of this codeunit was refused while it ran (<test>: did not run (<refusal>): part of its reach is not known (<reach>), so it may change anything, so the state it would have left is no",
     "state": "unexamined",
     "repro": "/coord/handoff/R-983/recheck",
-    "note": "PR-497: 763 sightings on e5176a9fd (DOTests; mostly #8592 RelationFieldNo and #8172 GoToKey cascades, PR-492/493). A cascade key masks the earlier test's refusal, so it stands for every cause's cascade and one fixed cause cannot make it fixed; costed by the earlier test's family (v3-refusal-cost.ts) (was: R-983: fixed on current (re-run); Bank Deposits files re-run: cascade gone)"
+    "note": "PR-497: 763 sightings on e5176a9fd (partner project B; mostly #8592 RelationFieldNo and #8172 GoToKey cascades, PR-492/493). A cascade key masks the earlier test's refusal, so it stands for every cause's cascade and one fixed cause cannot make it fixed; costed by the earlier test's family (v3-refusal-cost.ts) (was: R-983: fixed on current (re-run); Bank Deposits files re-run: cascade gone)"
   },
   {
     "key": "NotRun: out-of-scope: an earlier test of this codeunit was refused while it ran (<test>: did not run (<refusal>)): it can change session state the analysis does not follow, so the state it would have left is not BC's; th",
@@ -325,7 +325,7 @@
     "key": "NotRun: out-of-scope: an earlier test of this codeunit was refused while it ran (<test>: did not run (<refusal>)): part of its reach is not known (<reach>), so it may change anything, so the state it would have left is n",
     "state": "unexamined",
     "repro": "/coord/handoff/R-983/recheck",
-    "note": "PR-497: 2 sightings on e5176a9fd (DOTests). A cascade key masks the earlier test's refusal, so it stands for every cause's cascade and one fixed cause cannot make it fixed; costed by the earlier test's family (v3-refusal-cost.ts) (was: R-983: fixed on current (re-run); Bank Deposits files re-run: cascade gone)"
+    "note": "PR-497: 2 sightings on e5176a9fd (partner project B). A cascade key masks the earlier test's refusal, so it stands for every cause's cascade and one fixed cause cannot make it fixed; costed by the earlier test's family (v3-refusal-cost.ts) (was: R-983: fixed on current (re-run); Bank Deposits files re-run: cascade gone)"
   },
   {
     "key": "NotRun: out-of-scope: an earlier test of this codeunit, <test>, changed an isolated storage key or a number sequence that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured (onl",
@@ -1384,7 +1384,7 @@
     "key": "NotRun: out-of-scope: IsolatedStorage.Get of a missing Guid key as a statement (the Key of the error text is not pinned)",
     "state": "unexamined",
     "repro": "/coord/handoff/R-983/repro",
-    "note": "PR-497: still refused on e5176a9fd in another shape (1 DOTests mutant), though R-983's repro cell passes on both 5a58a0f16 and e5176a9fd: the fix covers R-983's shape only; that shape not reduced yet (was: R-983: fixed on current (repro))"
+    "note": "PR-497: still refused on e5176a9fd in another shape (1 partner project B mutant), though R-983's repro cell passes on both 5a58a0f16 and e5176a9fd: the fix covers R-983's shape only; that shape not reduced yet (was: R-983: fixed on current (repro))"
   },
   {
     "key": "NotRun: out-of-scope: MCP Config Implementation.GetAPIQueryPublishers: column N of platform table <x> (N) is not pinned: no corpus test fixes its value (docs/probes-needed.md)",
@@ -1659,7 +1659,7 @@
     "key": "NotRun: out-of-scope: SetFilter: empty filter term",
     "state": "unexamined",
     "repro": "/coord/handoff/R-983/repro",
-    "note": "PR-497: still refused on e5176a9fd in another shape (2 DOTests mutants, toggle-blank-string), though R-983's 'A|' cell gives BC's error on both 5a58a0f16 and e5176a9fd: the fix covers R-983's shape only; that shape not reduced yet (was: R-983: fixed on current (repro); BC error now)"
+    "note": "PR-497: still refused on e5176a9fd in another shape (2 partner project B mutants, toggle-blank-string), though R-983's 'A|' cell gives BC's error on both 5a58a0f16 and e5176a9fd: the fix covers R-983's shape only; that shape not reduced yet (was: R-983: fixed on current (repro); BC error now)"
   },
   {
     "key": "NotRun: out-of-scope: SetFilter: filter value not evaluated: Integer <value>",
@@ -1831,7 +1831,7 @@
     "key": "NotRun: out-of-scope: use of an OutStream that was never created",
     "state": "unexamined",
     "repro": "/coord/handoff/R-983/repro",
-    "note": "PR-497: still refused on e5176a9fd in another shape (4 DOTests mutants, void-method-call), though R-983's cell passes on both 5a58a0f16 and e5176a9fd: the fix covers R-983's shape only; that shape not reduced yet (was: R-983: fixed on current (repro))"
+    "note": "PR-497: still refused on e5176a9fd in another shape (4 partner project B mutants, void-method-call), though R-983's cell passes on both 5a58a0f16 and e5176a9fd: the fix covers R-983's shape only; that shape not reduced yet (was: R-983: fixed on current (repro))"
   },
   {
     "key": "NotRun: out-of-scope: use of an unassigned XmlElement",
@@ -1968,7 +1968,7 @@
     "key": "NotRun: out-of-scope: SetFilter: value expected after @",
     "state": "open",
     "issue": "#8928",
-    "note": "PR-678 (R1342): not decided; not sighted in any store the sweep re-ran (18 BC.History stores, the DO baseline triage, code's full-DO store), and its 2 DO mutants are not re-run. PR-668: re-pointed from #8256, closed as a duplicate of #8928. PR-130: reproduced on edge-4ebfe7913 by an invented app: 'A|@' and '@..B' refuse while '@', '@*', '@ ' and '@%1' run; 2 DO mutants (dos4 x2). Was: PR-06: NEW on edge-a184cfc79, 1 sighting(s) from error mutants, in the scoring store of project 11"
+    "note": "PR-678 (R1342): not decided; not sighted in any store the sweep re-ran (18 BC.History stores, the partner project B baseline triage, code's full partner project B store), and its 2 partner project B mutants are not re-run. PR-668: re-pointed from #8256, closed as a duplicate of #8928. PR-130: reproduced on edge-4ebfe7913 by an invented app: 'A|@' and '@..B' refuse while '@', '@*', '@ ' and '@%1' run; 2 partner project B mutants (dos4 x2). Was: PR-06: NEW on edge-a184cfc79, 1 sighting(s) from error mutants, in the scoring store of project 11"
   },
   {
     "key": "NotRun: out-of-scope: SetFilter: value expected after ..",
@@ -2086,13 +2086,13 @@
     "key": "NotRun: out-of-scope: Report.SaveAs#N of id N, which no report declares (error text not pinned)",
     "state": "open",
     "issue": "#7760",
-    "note": "PR-130: named in #7760 ('Report.SaveAs#2 of id 0, which no report declares'); 1 DO mutant (dos4 x2). Was: PR-06: NEW on edge-a184cfc79, 2 sighting(s) from error mutants, in the scoring store of project 982-9"
+    "note": "PR-130: named in #7760 ('Report.SaveAs#2 of id 0, which no report declares'); 1 partner project B mutant (dos4 x2). Was: PR-06: NEW on edge-a184cfc79, 2 sighting(s) from error mutants, in the scoring store of project 982-9"
   },
   {
     "key": "NotRun: out-of-scope: an error in a SaveAs of report <x>, which has a layout of this kind or an extension (whether SaveAs raises it or answers false is not pinned): <message>",
     "state": "open",
     "issue": "#7760, #8486",
-    "note": "PR-673: #8486 §3 names this text verbatim. PR-130: named in #7760 and #7964 (an error in a SaveAs of a report with a layout of this kind); 3 DO mutants (dos4 x2). Was: PR-06: NEW on edge-a184cfc79, 1 sighting from error mutants, in the scoring store of project 982-9; withheld in PR-06 until the normaliser masked the raised message (code PR-13, 5fddfb6d); added by PR-10"
+    "note": "PR-673: #8486 §3 names this text verbatim. PR-130: named in #7760 and #7964 (an error in a SaveAs of a report with a layout of this kind); 3 partner project B mutants (dos4 x2). Was: PR-06: NEW on edge-a184cfc79, 1 sighting from error mutants, in the scoring store of project 982-9; withheld in PR-06 until the normaliser masked the raised message (code PR-13, 5fddfb6d); added by PR-10"
   },
   {
     "key": "NotRun: out-of-scope: a permission denial (read permission on object type N id N) whose error is not pinned yet (a page control over a FlowField the session cannot read: BC leaves the control off the page); the test is n",
@@ -2113,90 +2113,90 @@
     "key": "NotRun: out-of-scope: Format of a value (standard format N) while CurrReport.FormatRegion is <x> is not pinned (docs/probes-needed.md)",
     "state": "open",
     "issue": "#8094",
-    "note": "PR-130: #8094's case exactly (standard format 4 under en-GB); 10 DO mutants (dos4 x2)"
+    "note": "PR-130: #8094's case exactly (standard format 4 under en-GB); 10 partner project B mutants (dos4 x2)"
   },
   {
     "key": "NotRun: out-of-scope: RecordRef.Duplicate on a RecordRef that is not open: BC's error text, and whether Get(RecordId) opens the table of the RecordId, are not pinned (docs/probes-needed.md)",
     "state": "open",
     "issue": "#10647",
-    "note": "PR-130: reproduced on edge-4ebfe7913 by an invented app, on a plain unopened RecordRef and after a failed Get(RecordId); 3 DO mutants (dos4 x2)"
+    "note": "PR-130: reproduced on edge-4ebfe7913 by an invented app, on a plain unopened RecordRef and after a failed Get(RecordId); 3 partner project B mutants (dos4 x2)"
   },
   {
     "key": "NotRun: out-of-scope: RecordRef.FindFirst on a RecordRef that is not open: BC's error text, and whether Get(RecordId) opens the table of the RecordId, are not pinned (docs/probes-needed.md)",
     "state": "open",
     "issue": "#10647",
-    "note": "PR-130: reproduced on edge-4ebfe7913 after Open(0); a plain unopened RecordRef already fails with BC's 'The record is not open.'; 2 DO mutants (dos4 x2)"
+    "note": "PR-130: reproduced on edge-4ebfe7913 after Open(0); a plain unopened RecordRef already fails with BC's 'The record is not open.'; 2 partner project B mutants (dos4 x2)"
   },
   {
     "key": "NotRun: out-of-scope: RecordRef.SetLoadFields on a RecordRef that is not open: BC's error text, and whether Get(RecordId) opens the table of the RecordId, are not pinned (docs/probes-needed.md)",
     "state": "open",
     "issue": "#10647",
-    "note": "PR-130: reproduced on edge-4ebfe7913 after a failed Get(RecordId); plain unopened and after Open(0) fail with BC's text; 1 DO mutant (dos4 x2)"
+    "note": "PR-130: reproduced on edge-4ebfe7913 after a failed Get(RecordId); plain unopened and after Open(0) fail with BC's text; 1 partner project B mutant (dos4 x2)"
   },
   {
     "key": "NotRun: out-of-scope: RecordRef.SetRecFilter on a RecordRef that is not open: BC's error text, and whether Get(RecordId) opens the table of the RecordId, are not pinned (docs/probes-needed.md)",
     "state": "open",
     "issue": "#10647",
-    "note": "PR-130: reproduced on edge-4ebfe7913 after a failed Get(RecordId); plain unopened and after Open(0) fail with BC's text; 1 DO mutant (dos4 x2)"
+    "note": "PR-130: reproduced on edge-4ebfe7913 after a failed Get(RecordId); plain unopened and after Open(0) fail with BC's text; 1 partner project B mutant (dos4 x2)"
   },
   {
     "key": "NotRun: out-of-scope: RecordRef.ClearMarks on a RecordRef that is not open: BC's error text, and whether Get(RecordId) opens the table of the RecordId, are not pinned (docs/probes-needed.md)",
     "state": "open",
     "issue": "#10647",
-    "note": "PR-130: reproduced on edge-4ebfe7913 on a plain unopened RecordRef; 1 DO mutant (dos4 x2)"
+    "note": "PR-130: reproduced on edge-4ebfe7913 on a plain unopened RecordRef; 1 partner project B mutant (dos4 x2)"
   },
   {
     "key": "NotRun: out-of-scope: RecordRef.FilterGroup on a RecordRef that is not open: BC's error text, and whether Get(RecordId) opens the table of the RecordId, are not pinned (docs/probes-needed.md)",
     "state": "open",
     "issue": "#7819, #10647",
-    "note": "PR-130: named in #7819 (FilterGroupOnUnopenedRecordRef); 1 DO mutant (dos4 x2); PR-673: #8254's maintainer comment of 2026-11-28 serves FilterGroup on a not-open RecordRef, but u7819-refusals' cell is still refused on edge-2dc353892"
+    "note": "PR-130: named in #7819 (FilterGroupOnUnopenedRecordRef); 1 partner project B mutant (dos4 x2); PR-673: #8254's maintainer comment of 2026-11-28 serves FilterGroup on a not-open RecordRef, but u7819-refusals' cell is still refused on edge-2dc353892"
   },
   {
     "key": "NotRun: out-of-scope: Page.Run with RecordRef as the record",
     "state": "open",
     "issue": "#10647",
-    "note": "PR-130: NOT reproduced: an invented Page.Run(page, RecordRef) with an open RecordRef runs and passes; asked in #8254 which state leads to it; 3 DO mutants (dos4 x2)"
+    "note": "PR-130: NOT reproduced: an invented Page.Run(page, RecordRef) with an open RecordRef runs and passes; asked in #8254 which state leads to it; 3 partner project B mutants (dos4 x2)"
   },
   {
     "key": "NotRun: out-of-scope: FieldRef.EnumValueCount on a FieldRef that was never assigned: what BC does (an error, or a no-op) is not pinned (docs/probes-needed.md)",
     "state": "open",
     "issue": "#10647",
-    "note": "PR-130: reproduced on edge-4ebfe7913 by an invented app; 2 DO mutants (dos4 x2)"
+    "note": "PR-130: reproduced on edge-4ebfe7913 by an invented app; 2 partner project B mutants (dos4 x2)"
   },
   {
     "key": "NotRun: out-of-scope: FieldRef.Class on a FieldRef that was never assigned: what BC does (an error, or a no-op) is not pinned (docs/probes-needed.md)",
     "state": "open",
     "issue": "#7760",
-    "note": "PR-130: named in #7760 (FieldRef.Class never assigned); 1 DO mutant (dos4 x2)"
+    "note": "PR-130: named in #7760 (FieldRef.Class never assigned); 1 partner project B mutant (dos4 x2)"
   },
   {
     "key": "NotRun: out-of-scope: FieldRef.SetFilter on a FieldRef that was never assigned: what BC does (an error, or a no-op) is not pinned (docs/probes-needed.md)",
     "state": "open",
     "issue": "#7964",
-    "note": "PR-130: named in #7964 (FieldRef.SetRange and SetFilter never assigned); 1 DO mutant (dos4 x2)"
+    "note": "PR-130: named in #7964 (FieldRef.SetRange and SetFilter never assigned); 1 partner project B mutant (dos4 x2)"
   },
   {
     "key": "NotRun: out-of-scope: a parameters string without the XML declaration in this form, given to Report.SaveAs (which character BC's filter error names is not pinned)",
     "state": "open",
     "issue": "#9502",
-    "note": "PR-678 (R1342): a mutant-only row, still sighted 2 times in code's full-DO store (do1, edge-c15a53a36, a run stopped for heat; read as accepted). PR-668: re-pointed from #7908, closed as a duplicate of #9502. PR-130: #7908's family; its fix covers two measured layouts, and DO's string has another (not reproduced); 2 DO mutants (dos4 x2)"
+    "note": "PR-678 (R1342): a mutant-only row, still sighted 2 times in code's full partner project B store (do1, edge-c15a53a36, a run stopped for heat; read as accepted). PR-668: re-pointed from #7908, closed as a duplicate of #9502. PR-130: #7908's family; its fix covers two measured layouts, and partner project B's string has another (not reproduced); 2 partner project B mutants (dos4 x2)"
   },
   {
     "key": "NotRun: out-of-scope: a parameters string without the XML declaration in this form, given to Report.RunRequestPage (which character BC's filter error names is not pinned)",
     "state": "open",
     "issue": "#9502",
-    "note": "PR-668: re-pointed from #7908, closed as a duplicate of #9502. PR-130: reproduced on edge-4ebfe7913 with #7908's WriteTo form through RunRequestPage (SaveAs now runs it); commented on #7908; 1 DO mutant (dos4 x2)"
+    "note": "PR-668: re-pointed from #7908, closed as a duplicate of #9502. PR-130: reproduced on edge-4ebfe7913 with #7908's WriteTo form through RunRequestPage (SaveAs now runs it); commented on #7908; 1 partner project B mutant (dos4 x2)"
   },
   {
     "key": "NotRun: out-of-scope: XmlDocument.ReadFrom of something that is not an InStream",
     "state": "open",
     "issue": "#10603",
-    "note": "PR-130: reproduced on edge-4ebfe7913 with an InStream that was never created; 1 DO mutant (dos4 x2)"
+    "note": "PR-130: reproduced on edge-4ebfe7913 with an InStream that was never created; 1 partner project B mutant (dos4 x2)"
   },
   {
     "key": "NotRun: out-of-scope: a read of the content of a placeholder Pdf of report Standard Sales - Invoice (the runtime writes a placeholder, not BC's rendering: only that the output exists and is not empty, and that a PDF star",
     "state": "by-design",
-    "note": "PR-130: the runtime renders no report output, only a placeholder; reading its content is out of scope by design; 1 DO mutant (dos4 x2)"
+    "note": "PR-130: the runtime renders no report output, only a placeholder; reading its content is out of scope by design; 1 partner project B mutant (dos4 x2)"
   },
   {
     "key": "NotRun: out-of-scope: the ModalPageHandler GeneralJournalBatchesPageHandler, which takes a TestPage or TestRequestPage, in a session without a client (--no-client): BC fails a TestPage open there (al-runner issue N), and",
@@ -2637,19 +2637,19 @@
     "key": "NotRun: out-of-scope: RecordRef.KeyIndex on a RecordRef that is not open: BC's error text, and whether Get(RecordId) opens the table of the RecordId, are not pinned (docs/probes-needed.md)",
     "state": "open",
     "issue": "#10647",
-    "note": "PR-497: seen on e5176a9fd in DOTests' stores (8: (mutant 8)); family recordref-not-open (v3-refusal-cost.ts, PR-492/493)"
+    "note": "PR-497: seen on e5176a9fd in partner project B's test stores (8: (mutant 8)); family recordref-not-open (v3-refusal-cost.ts, PR-492/493)"
   },
   {
     "key": "NotRun: out-of-scope: DotNet System.IO.Compression.ZipArchive.Dispose: a .NET write over the bytes an AL OutStream held before the call (what the Blob then holds is not pinned)",
     "state": "fixed",
     "issue": "#8360",
-    "note": "PR-874: fixed on edge-c45721d7d: #8360's repro gives BC 28.4's answer in both tests (one repro, not a re-run of the DOTests tests below); #8360 closed as completed 2026-11-27; never #7924's shape, it is no exception (was: PR-497: seen on e5176a9fd in DOTests' stores (5: (test 4, mutant 1)); family zip-archive (v3-refusal-cost.ts, PR-492/493))"
+    "note": "PR-874: fixed on edge-c45721d7d: #8360's repro gives BC 28.4's answer in both tests (one repro, not a re-run of partner project B's tests below); #8360 closed as completed 2026-11-27; never #7924's shape, it is no exception (was: PR-497: seen on e5176a9fd in partner project B's test stores (5: (test 4, mutant 1)); family zip-archive (v3-refusal-cost.ts, PR-492/493))"
   },
   {
     "key": "NotRun: out-of-scope: Report.SaveAs as Pdf of report <x>: not measured on BC. Never measured: data items = another tree (measured: one; three top-level; two top-level). Nearest measured rows differ in: data items another",
     "state": "open",
     "issue": "#10378",
-    "note": "PR-683: re-pointed from #9266 (closed; it fixed chains) to #10378 (PR-682: DO's report is a tree that branches below the top; with no rows BC 28.4 raises the empty-report error, and #10378's repro passes on bc2). Its sightings now carry the newer wording, the next row. PR-678 (R1342): not sighted under this key on edge-2dc353892 (18 BC.History stores, the DO baseline triage) or in code's full-DO store (edge-c15a53a36); DO's report test is refused there under a newer wording of the same text, for a tree #9266's fix does not cover. PR-497: seen on e5176a9fd in DOTests' stores (5: (mutant 4, test 1)); family saveas-pdf-tree (v3-refusal-cost.ts, PR-492/493)"
+    "note": "PR-683: re-pointed from #9266 (closed; it fixed chains) to #10378 (PR-682: partner project B's report is a tree that branches below the top; with no rows BC 28.4 raises the empty-report error, and #10378's repro passes on bc2). Its sightings now carry the newer wording, the next row. PR-678 (R1342): not sighted under this key on edge-2dc353892 (18 BC.History stores, the partner project B baseline triage) or in code's full partner project B store (edge-c15a53a36); partner project B's report test is refused there under a newer wording of the same text, for a tree #9266's fix does not cover. PR-497: seen on e5176a9fd in partner project B's test stores (5: (mutant 4, test 1)); family saveas-pdf-tree (v3-refusal-cost.ts, PR-492/493)"
   },
   {
     "key": "NotRun: out-of-scope: Report.SaveAs as Pdf of report <x>: not measured on BC. Never measured: data items = another tree (measured: one; one inside one inside one, the top one breaks as measured; one inside one inside one",
@@ -2661,7 +2661,7 @@
     "key": "NotRun: out-of-scope: an action left another row (another primary key) in Rec with changes to save (not pinned)",
     "state": "open",
     "issue": "#7821",
-    "note": "PR-497: seen on e5176a9fd in DOTests' stores (4: (mutant 4)); family page-row-state (v3-refusal-cost.ts, PR-492/493)"
+    "note": "PR-497: seen on e5176a9fd in partner project B's test stores (4: (mutant 4)); family page-row-state (v3-refusal-cost.ts, PR-492/493)"
   },
   {
     "key": "NotRun: out-of-scope: GoToKey on a list that opened on the last row of its descending view, with more rows above the rows it holds than a window (not pinned)",
@@ -2673,53 +2673,53 @@
     "key": "NotRun: out-of-scope: SetRange or SetFilter of Code <x> into a BigInteger field in a shape no cell measures (assumption setrange-other-type-convert)",
     "state": "open",
     "issue": "#9263",
-    "note": "PR-497: seen on e5176a9fd in DOTests' stores (4: (mutant 4)); family filter-number-field (v3-refusal-cost.ts, PR-492/493)"
+    "note": "PR-497: seen on e5176a9fd in partner project B's test stores (4: (mutant 4)); family filter-number-field (v3-refusal-cost.ts, PR-492/493)"
   },
   {
     "key": "NotRun: out-of-scope: The test result of an error whose text is not pinned (probe wanted: the missing-object text: it ends with the emit version of the run's BC build, which is not known (the run has no BC build to read",
     "state": "by-design",
-    "note": "PR-497: seen on e5176a9fd in DOTests' stores (4: (mutant 4)); unpinned-error-text: by design"
+    "note": "PR-497: seen on e5176a9fd in partner project B's test stores (4: (mutant 4)); unpinned-error-text: by design"
   },
   {
     "key": "NotRun: out-of-scope: SystemRowVersion of a row of Service Invoice Header that the open transaction inserted before a row version sent ahead of it: BC gives the row its row version when it sends it, this runtime the Inse",
     "state": "open",
     "issue": "#10600",
-    "note": "PR-678 (R1342): a mutant-only row, still sighted 3 times in code's full-DO store (do1, edge-c15a53a36, a run stopped for heat; read as accepted, one pin behind 2dc353892). PR-668: re-pointed from #8993, closed as a duplicate of #10074. PR-497: seen on e5176a9fd in DOTests' stores (3: (mutant 3)); family rowversion (v3-refusal-cost.ts, PR-492/493)"
+    "note": "PR-678 (R1342): a mutant-only row, still sighted 3 times in code's full partner project B store (do1, edge-c15a53a36, a run stopped for heat; read as accepted, one pin behind 2dc353892). PR-668: re-pointed from #8993, closed as a duplicate of #10074. PR-497: seen on e5176a9fd in partner project B's test stores (3: (mutant 3)); family rowversion (v3-refusal-cost.ts, PR-492/493)"
   },
   {
     "key": "NotRun: out-of-scope: CopyStream from an untouched handle into a DotNet stream",
     "state": "open",
     "issue": "#7760",
-    "note": "PR-497: seen on e5176a9fd in DOTests' stores (2: (mutant 2)); family untouched-handle (v3-refusal-cost.ts, PR-492/493)"
+    "note": "PR-497: seen on e5176a9fd in partner project B's test stores (2: (mutant 2)); family untouched-handle (v3-refusal-cost.ts, PR-492/493)"
   },
   {
     "key": "NotRun: out-of-scope: DotNet Newtonsoft.Json.JsonTextWriter.WritePropertyName: <x> is an instance member and the variable holds no object",
     "state": "open",
     "issue": "#8219",
-    "note": "PR-497: seen on e5176a9fd in DOTests' stores (2: (mutant 2)); family json-writer (v3-refusal-cost.ts, PR-492/493)"
+    "note": "PR-497: seen on e5176a9fd in partner project B's test stores (2: (mutant 2)); family json-writer (v3-refusal-cost.ts, PR-492/493)"
   },
   {
     "key": "NotRun: out-of-scope: event getprintername: codeunit <x>.OnAfterFindPrinter subscribes to its publisher by the id N; that BC binds it as it binds the name is measured for other publisher kinds and events only (al-runner",
     "state": "open",
     "issue": "#8470",
-    "note": "PR-497: seen on e5176a9fd in DOTests' stores (2: (mutant 2)); family subscriber-by-id (v3-refusal-cost.ts, PR-492/493)"
+    "note": "PR-497: seen on e5176a9fd in partner project B's test stores (2: (mutant 2)); family subscriber-by-id (v3-refusal-cost.ts, PR-492/493)"
   },
   {
     "key": "NotRun: out-of-scope: event onafterreleasepurchasedoc: codeunit <x>.OnAfterReleasePurchaseDoc subscribes to its publisher by the id N; that BC binds it as it binds the name is measured for other publisher kinds and event",
     "state": "open",
     "issue": "#8470",
-    "note": "PR-497: seen on e5176a9fd in DOTests' stores (2: (test 2)); family subscriber-by-id (v3-refusal-cost.ts, PR-492/493)"
+    "note": "PR-497: seen on e5176a9fd in partner project B's test stores (2: (test 2)); family subscriber-by-id (v3-refusal-cost.ts, PR-492/493)"
   },
   {
     "key": "NotRun: out-of-scope: Record.SetFilter(): a record handed by value whose view the probe did not measure (a filter in filter group N or in a group other than -N, N, N and N, the caller standing in a group other than N and",
     "state": "open",
     "issue": "#8596",
-    "note": "PR-497: seen on e5176a9fd in DOTests' stores (2: (mutant 1, test 1)); family by-value-view (v3-refusal-cost.ts, PR-492/493)"
+    "note": "PR-497: seen on e5176a9fd in partner project B's test stores (2: (mutant 1, test 1)); family by-value-view (v3-refusal-cost.ts, PR-492/493)"
   },
   {
     "key": "NotRun: out-of-scope: SetFilter: a Boolean filter value under GlobalLanguage N (the words of that language are not pinned)",
     "state": "by-design",
-    "note": "PR-497: seen on e5176a9fd in DOTests' stores (2: (test 2)); culture-dependent, answered from Linux BC's culture data, not filed (R1210)"
+    "note": "PR-497: seen on e5176a9fd in partner project B's test stores (2: (test 2)); culture-dependent, answered from Linux BC's culture data, not filed (R1210)"
   },
   {
     "key": "NotRun: out-of-scope: the caption of a page with DataCaptionExpression and no source table (not pinned)",
@@ -2731,58 +2731,58 @@
     "key": "NotRun: out-of-scope: a list without the new-row line that lost its only row to an action (not pinned)",
     "state": "open",
     "issue": "#7821",
-    "note": "PR-497: seen on e5176a9fd in DOTests' stores (1: (mutant 1)); family page-row-state (v3-refusal-cost.ts, PR-492/493)"
+    "note": "PR-497: seen on e5176a9fd in partner project B's test stores (1: (mutant 1)); family page-row-state (v3-refusal-cost.ts, PR-492/493)"
   },
   {
     "key": "NotRun: out-of-scope: a read of the content of a placeholder Pdf of report Standard Statement (the runtime writes a placeholder, not BC's rendering: only that the output exists and is not empty, and that a PDF starts wit",
     "state": "by-design",
-    "note": "PR-497: seen on e5176a9fd in DOTests' stores (1: (mutant 1)); placeholder-pdf: by design"
+    "note": "PR-497: seen on e5176a9fd in partner project B's test stores (1: (mutant 1)); placeholder-pdf: by design"
   },
   {
     "key": "NotRun: out-of-scope: conversion of Integer N to Date",
     "state": "unexamined",
-    "note": "PR-497: seen on e5176a9fd in DOTests' stores (1: (mutant 1)); no family or issue yet (one sighting; no BC check)"
+    "note": "PR-497: seen on e5176a9fd in partner project B's test stores (1: (mutant 1)); no family or issue yet (one sighting; no BC check)"
   },
   {
     "key": "NotRun: out-of-scope: ordering of the character U+NC (no collation weight)",
     "state": "open",
     "issue": "#8203",
-    "note": "PR-497: seen on e5176a9fd in DOTests' stores (1: (mutant 1)); family collation-no-weight (v3-refusal-cost.ts, PR-492/493)"
+    "note": "PR-497: seen on e5176a9fd in partner project B's test stores (1: (mutant 1)); family collation-no-weight (v3-refusal-cost.ts, PR-492/493)"
   },
   {
     "key": "NotRun: out-of-scope: Report.SaveAs#N to an untouched handle, which is not an OutStream",
     "state": "open",
     "issue": "#7760",
-    "note": "PR-497: seen on e5176a9fd in DOTests' stores (1: (mutant 1)); family untouched-handle (v3-refusal-cost.ts, PR-492/493)"
+    "note": "PR-497: seen on e5176a9fd in partner project B's test stores (1: (mutant 1)); family untouched-handle (v3-refusal-cost.ts, PR-492/493)"
   },
   {
     "key": "NotRun: out-of-scope: SystemRowVersion of a row of Service Header that the open transaction inserted before a row version sent ahead of it: BC gives the row its row version when it sends it, this runtime the Insert's",
     "state": "open",
     "issue": "#10600",
-    "note": "PR-678 (R1342): not decided. Its one mutant (an Email-area store) has no mutant at the same site in code's full-DO store (do1, edge-c15a53a36), so nothing re-ran it. PR-668: re-pointed from #8993, closed as a duplicate of #10074. PR-497: seen on e5176a9fd in DOTests' stores (1: (mutant 1)); family rowversion (v3-refusal-cost.ts, PR-492/493)"
+    "note": "PR-678 (R1342): not decided. Its one mutant (an Email-area store) has no mutant at the same site in code's full partner project B store (do1, edge-c15a53a36), so nothing re-ran it. PR-668: re-pointed from #8993, closed as a duplicate of #10074. PR-497: seen on e5176a9fd in partner project B's test stores (1: (mutant 1)); family rowversion (v3-refusal-cost.ts, PR-492/493)"
   },
   {
     "key": "NotRun: out-of-scope: the test ends while the error of a duplicate-key Insert into table CDO Setup is deferred: whether the test runner raises it at the end of the test is measured only for the default TransactionModel",
     "state": "open",
     "issue": "#10317",
-    "note": "PR-678 (R1342): not decided. In code's full-DO store (do1, edge-c15a53a36) the mutant's site (the setup wizard page, remove-not) is no-coverage, so no test reached it; #10317 is open. PR-669: filed as #10317 (2026-12-04). #8267 is closed as not planned, and #8289 covers only leaving an asserterror body. BC 28.4 (bc2) PASSES a TransactionModel AutoRollback test that ends with a deferred duplicate-key Insert (2 runs): the held insert rolls back with its error. al-runner edge-c15a53a36 refuses that test with this key. The default model, AutoCommit and None agree with BC. Which TransactionModel the sighted test used is not re-checked (PR-497's DOTests stores). PR-668: #8267 is closed (not planned, 'answered'). PR-497: seen on e5176a9fd in DOTests' stores (1: (mutant 1)); family deferred-duplicate-insert (v3-refusal-cost.ts, PR-492/493)"
+    "note": "PR-678 (R1342): not decided. In code's full partner project B store (do1, edge-c15a53a36) the mutant's site (the setup wizard page, remove-not) is no-coverage, so no test reached it; #10317 is open. PR-669: filed as #10317 (2026-12-04). #8267 is closed as not planned, and #8289 covers only leaving an asserterror body. BC 28.4 (bc2) PASSES a TransactionModel AutoRollback test that ends with a deferred duplicate-key Insert (2 runs): the held insert rolls back with its error. al-runner edge-c15a53a36 refuses that test with this key. The default model, AutoCommit and None agree with BC. Which TransactionModel the sighted test used is not re-checked (PR-497's partner project B test stores). PR-668: #8267 is closed (not planned, 'answered'). PR-497: seen on e5176a9fd in partner project B's test stores (1: (mutant 1)); family deferred-duplicate-insert (v3-refusal-cost.ts, PR-492/493)"
   },
   {
     "key": "NotRun: out-of-scope: view condition <x>",
     "state": "unexamined",
-    "note": "PR-497: seen on e5176a9fd in DOTests' stores (1: (mutant 1)); no family or issue yet (one sighting; no BC check)"
+    "note": "PR-497: seen on e5176a9fd in partner project B's test stores (1: (mutant 1)); no family or issue yet (one sighting; no BC check)"
   },
   {
     "key": "NotRun: out-of-scope: XmlAttributeCollection method on something else",
     "state": "open",
     "issue": "#8486",
-    "note": "PR-497: seen on e5176a9fd in DOTests' stores (1: (mutant 1)); family xml-attribute-collection (v3-refusal-cost.ts, PR-492/493)"
+    "note": "PR-497: seen on e5176a9fd in partner project B's test stores (1: (mutant 1)); family xml-attribute-collection (v3-refusal-cost.ts, PR-492/493)"
   },
   {
     "key": "NotRun: out-of-scope: XmlNode as XML content (only XML nodes and text are pinned)",
     "state": "open",
     "issue": "#8084",
-    "note": "PR-497: seen on e5176a9fd in DOTests' stores (1: (mutant 1)); family xml-node (v3-refusal-cost.ts, PR-492/493)"
+    "note": "PR-497: seen on e5176a9fd in partner project B's test stores (1: (mutant 1)); family xml-node (v3-refusal-cost.ts, PR-492/493)"
   },
   {
     "key": "NotRun: out-of-scope: the decimalformatter of a report column: AutoFormatType N while codeunit <x>.ResolveAutoFormatTypes subscribes to OnResolveAutoFormat of Auto Format and can set its result (BC resolves the format th",
@@ -2870,13 +2870,13 @@
     "key": "NotRun: out-of-scope: RecordRef.GetTable of a record: a record handed by value whose view the probe did not measure (a filter in filter group N or in a group other than -N, N, N and N, the caller standing in a group othe",
     "state": "fixed",
     "issue": "#8596",
-    "note": "PR-678 (R1342): 81 previously refused test(s) run on edge-2dc353892 (BC.History re-sweep, rows 1 and 102; PR-499's stores hold 81 sightings of this key, 69 and 12, not the 83 its note said, a count this sweep could not reproduce from them), none still refused for it (4 now another refusal, Text into a Guid field #9656; 0 not reached); 0 sightings in any of the 18 stores or the DO stores (was: PR-499: 83 on the BC.History re-sweep (edge e5176a9fd); same family as ledger key 'Record.SetFilter(): a record handed by value whose view the probe did not measure')"
+    "note": "PR-678 (R1342): 81 previously refused test(s) run on edge-2dc353892 (BC.History re-sweep, rows 1 and 102; PR-499's stores hold 81 sightings of this key, 69 and 12, not the 83 its note said, a count this sweep could not reproduce from them), none still refused for it (4 now another refusal, Text into a Guid field #9656; 0 not reached); 0 sightings in any of the 18 stores or partner project B's stores (was: PR-499: 83 on the BC.History re-sweep (edge e5176a9fd); same family as ledger key 'Record.SetFilter(): a record handed by value whose view the probe did not measure')"
   },
   {
     "key": "NotRun: out-of-scope: Database.CurrentTransactionType after a test method of the codeunit that did not run to its end and could set it (the type it left is not known)",
     "state": "fixed",
     "issue": "#8800",
-    "note": "PR-678 (R1342): 74 previously refused test(s) run on edge-2dc353892 (BC.History re-sweep, rows 10 and 53), none still refused for it (71 now another refusal: 58 xRec in a table procedure #9498 and 4 cascades after it, 7 Api Web Service has no provider #8259 and 1 cascade after it, 1 number sequence #8002; 0 not reached); 0 sightings in any of the 18 stores or the DO stores (was: PR-499: 74 on the BC.History re-sweep (edge e5176a9fd); nearest: issue #8800 'CurrentTransactionType: probe the write paths that still refuse' and #9491 'CurrentTransactionType saved and set back'; exact shape not named (confirm). PR-668: #9491 dropped (closed as a duplicate of #8800))"
+    "note": "PR-678 (R1342): 74 previously refused test(s) run on edge-2dc353892 (BC.History re-sweep, rows 10 and 53), none still refused for it (71 now another refusal: 58 xRec in a table procedure #9498 and 4 cascades after it, 7 Api Web Service has no provider #8259 and 1 cascade after it, 1 number sequence #8002; 0 not reached); 0 sightings in any of the 18 stores or partner project B's stores (was: PR-499: 74 on the BC.History re-sweep (edge e5176a9fd); nearest: issue #8800 'CurrentTransactionType: probe the write paths that still refuse' and #9491 'CurrentTransactionType saved and set back'; exact shape not named (confirm). PR-668: #9491 dropped (closed as a duplicate of #8800))"
   },
   {
     "key": "NotRun: out-of-scope: xRec in a table procedure called through other code on a record whose trigger or procedure runs: real BC hands it the running call's xRec in the shapes XRecTableProcThroughCodeunit.al and XRecTableP",

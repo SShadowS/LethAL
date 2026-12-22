@@ -6,7 +6,7 @@ false kills are removed. The pre-committed bar puts the boundary at 40%, and **t
 it** — so the bar does not resolve, and saying which side it lands on would be reading a point
 estimate the pre-commitment explicitly forbids reading alone.
 
-Run 2026-08-08 against Continia environment `f5f11bf2`, DO `do-lethal/Cloud` at `5f2a71d3`, full
+Run 2026-08-08 against hosted environment `f5f11bf2`, the project's `Cloud` app at `5f2a71d3`, full
 1,311-test baseline. Report `rung2.report.json`, analysis `rung2.analysis.txt` (removed 2026-12-18, see README.md), frozen per-mutant
 baseline `rung2.baseline.json`.
 
@@ -16,7 +16,7 @@ baseline `rung2.baseline.json`.
 | --- | --- |
 | swap mutants deployed | **523** — exactly the pre-committed cardinality |
 | of those, first-party (`Al/**`) | 437 |
-| of those, vendored (`.dependencies/CDO/**`) | 86 |
+| of those, vendored (`.dependencies/**`) | 86 |
 | non-swap mutants in the report | **0** |
 | baseline | 1,311 discovered, 71 failing (pre-committed band: 1,250–1,400, at most 100) |
 | coverage split | 177 covered / 346 no-coverage (66%) |
@@ -141,4 +141,4 @@ report:
   refuses (R69, closed as named-not-recovered). Their mutants land as `no-coverage`.
 - **Non-GUI execution**: all 523 verdicts describe the app's non-interactive branch
   (`GuiAllowed=No`, `ClientType=ODataV4`).
-- **One project, one suite.** This is Document Output's rate, not "the" rate.
+- **One project, one suite.** This is that project's rate, not "the" rate.

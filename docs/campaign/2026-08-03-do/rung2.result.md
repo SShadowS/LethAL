@@ -34,7 +34,7 @@ partner codeunits of 229, 196, 43 and 8 sites. Four publish batches, `--max-guar
 **The baseline is RED: 11 of 409 tests fail.** The report flags itself
 `narrowed-degraded [baseline-red, narrowed, tests-narrowed]`.
 
-All 11 are in one unrelated codeunit — `CDO Log Management Tests`, every one a Job Queue test
+All 11 are in one unrelated test codeunit, every one a Job Queue test
 (`CreateLogCleanupJob_*`, `EnableDeleteLogJob_*`). None exercises the module under measurement; they
 are in `Utilities` because that area is a grab-bag.
 
@@ -54,8 +54,8 @@ converted into a non-finding.
 Attribution split: `exact` 135, `object` 25, absent 313.
 
 `Utilities` has the largest clean test count in the suite (409 tests, zero `TestPage`), but its tests
-barely exercise these four codeunits — the area references `CDO Telemetry` and
-`CDO Contnia Online PDF Mgt.` once each. The plan called for ranking candidate modules by **coverage
+barely exercise these four codeunits — the area references two of them
+once each. The plan called for ranking candidate modules by **coverage
 density** using R69's per-test coverage data; I never confirmed that data still exists and
 substituted a name-matching proxy. The substitution is visible in the result.
 
@@ -64,7 +64,7 @@ covering one.
 
 ## Publish ceiling, now bounded by measurement
 
-The originally-chosen module (`CDO E-Mail Template Management` 660 + `CDO E-MailTemplateImportExport`
+The originally-chosen module (two partner codeunits, 660 +
 331) **could not be published at all**:
 
 - 991 guards in one batch → `{"success": false, "message": "The operation timed out."}`, then a
@@ -77,9 +77,9 @@ The originally-chosen module (`CDO E-Mail Template Management` 660 + `CDO E-Mail
 | guards in one file | publishes? |
 |---|---|
 | 176 (rung 1) | yes, 36–97 s |
-| **229 (`CDO Telemetry`, this rung)** | **yes** |
-| 331 (`CDO E-MailTemplateImportExport`) | **no — times out** |
-| 660 (`CDO E-Mail Template Management`) | **no — times out** |
+| **229 (this rung)** | **yes** |
+| 331 | **no — times out** |
+| 660 | **no — times out** |
 
 So the ceiling on this hosted environment lies between **229 and 331 guards per file**, and
 `--max-guards-per-batch` cannot rescue a file above it. A file that large is unmeasurable here.

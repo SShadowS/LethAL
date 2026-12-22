@@ -214,7 +214,7 @@ the batch's `execute` mutants `error`; `ArtifactPrepareError` -> the session sto
 | sandbox-tests against the batch `.app` | 0.74-0.80 s |
 | broken sandbox-app batch | 0.56 s, exit 1, AL0118 (v3 on it: exit 7, 1 pass) |
 | Partner project slice batch (1,112 files) | 6.91 s, 6.96 s |
-| CDO test app against the batch `.app` | 4.36 s, 3.82 s |
+| Partner project test app against the batch `.app` | 4.36 s, 3.82 s |
 
 ## 4. Selection and kill attribution
 
@@ -314,7 +314,7 @@ green baseline stays green), so a baseline cannot be emptied by the rule. With a
 and step 1 still does.
 
 **Index size, pre-committed per leg (I-1 (5)):** S1 0, N1 0, T 0, D1/D1c 3 target lines + 0 test lines (counted in the
-measured D1c `active/` and the CDO test dir), X (d) at least 2 + 4. An index of any other size is a miss, so an index
+measured D1c `active/` and the partner test dir), X (d) at least 2 + 4. An index of any other size is a miss, so an index
 that found nothing can never pass as a match.
 
 **Live positive control (I-1 (4)):** leg X (d) runs the probe target `Probe Sleeper` (`WaitThenDouble`: `Sleep(600000);
@@ -333,10 +333,10 @@ stops matching.
   rule stands and the static fallback is NOT built.
 - A covered Sleep costs 0 under a mutant (Sleep is a no-op), so the 10 x N outer bound needs no allowance for it.
 
-**Residual, stated:** Sleeps inside dependency code (on the CDO closure, counted: Base Application 28 lines, System
+**Residual, stated:** Sleeps inside dependency code (on the partner project's closure, counted: Base Application 28 lines, System
 Application 3, Business Foundation 1, Tests-TestLibraries 5; the partner apps 0) are not in v3's coverage and are
-NOT caught. Known-difference row `v3-sleep-noop-dependency`. The CDO target's own 3 Sleep lines are in
-`CDO Continia Online PDF Mgt` and `CDO Send Mail Management`, not in the slice's codeunit; the gate fixtures hold no
+NOT caught. Known-difference row `v3-sleep-noop-dependency`. The target's own 3 Sleep lines are in
+two partner codeunits, not in the slice's codeunit; the gate fixtures hold no
 Sleep (sandbox-probes, which does, is in no gate). Predicted §6 refusals on every leg: 0.
 
 **Static fallback: not built** (Q20 measured +20.6%). For the record, the reach that exists is `loop-hazard.ts`'s
@@ -500,11 +500,11 @@ Closed by the delta review: Q14 (merge order: second merger makes `kind` require
   but either answer is now safe.
 - **Q23 (new, decides the D predictions). Does v3's top-level `coverage` list every statement of a compiled file that
   no test reached?** Case 2 of §6 assumes it (the reviewer saw zero-hit statements in the probe's `cov.json`). On the
-  CDO slice the 3 indexed Sleep lines are in two files the slice's tests do not reach. If v3 omits such a file from the
+  partner slice the 3 indexed Sleep lines are in two files the slice's tests do not reach. If v3 omits such a file from the
   top-level list, case 2 sends every covering pass of the D legs to `error`, so D1's 12 and D1c's 8 survivors would
   read `error` and the D predictions break. One light read of a D1c `--coverage-json` (does it list two partner codeunit
   files with their Sleep lines at 0 hits?)
-  settles it; the Q20 runs deleted their 5.5 MB files, so this needs one CDO call. If they are absent, v3's list holds only files
+  settles it; the Q20 runs deleted their 5.5 MB files, so this needs one partner-slice call. If they are absent, v3's list holds only files
   something ran, so an absent file was not executed in that call; case 2 then fails closed only for an indexed line
   missing from a file v3 DID list (a file present but the Sleep statement not, which means v3 cannot see that line).
   The pre-commitment's D figures stand only if this is measured before the lane commits it.

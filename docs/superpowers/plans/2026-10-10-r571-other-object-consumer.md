@@ -75,7 +75,7 @@ At merge, use R570's `r531ParamKey` in place of the inline copy.
 ## 7. Price
 
 The re-measure on the built branch is expected to give:
-- DC: -4;
+- the partner project: -4;
 - E-Document Core: -24;
 - BaseApp: about -34 with the skip, or about -71 with 1 ordinal moved without it;
 - plus whatever T14 and T15's rules add. Their sites are named in the re-measure.
@@ -131,13 +131,13 @@ R574.
 A test seam (`r571Seam = { on: true }`) gives the master leg.
 
 ## Expected price (re-measured on the built branch)
-- **DC Cloud: -4.** `CDC Document Card` OnAfterGetCurrRecord and OnAfterGetRecord, calling `CDC Message Bus
-  Socket`.Pop. The refused mutants are void-method-call on the Delete, remove-not on the FindLast guard,
+- **The partner project's Cloud: -4.** A page's OnAfterGetCurrRecord and OnAfterGetRecord, calling a socket
+  codeunit's Pop. The refused mutants are void-method-call on the Delete, remove-not on the FindLast guard,
   swap-find-direction and empty-block.
 - **E-Document Core: -24.** `E-Doc. Payment Occurrence Mgt.`.ProcessPaymentOccurrence.
 - **BaseApp: about -34.** That is -71 minus MatchSurplus's 37, which the temp-flag skip removes. It includes
   `Calendar Absence Management`.UpdateAbsence.
-- **Other projects: 0.** DO, CDO, the fixtures and the other BC.History projects have no hop at all.
+- **Other projects: 0.** The other partner project, the fixtures and the other BC.History projects have no hop at all.
 - **Identity:** 0 tuples and 0 ordinals moved are expected once MatchSurplus is skipped, so there is no scheme
   bump. If an ordinal still moves, I ask.
 
@@ -160,7 +160,7 @@ A test seam (`r571Seam = { on: true }`) gives the master leg.
 ## Gates
 - typecheck; `rm -rf packages/*/dist`; `bun scripts/verify.ts`; biome on touched files; line-citations and
   roadmap-index.
-- Re-measure DC Cloud, E-Document Core and BaseApp against fresh master legs. Check 0 tuples and 0 ordinals.
+- Re-measure the partner project's Cloud, E-Document Core and BaseApp against fresh master legs. Check 0 tuples and 0 ordinals.
 - Merge R-570 if it lands first, switching to its `r531ParamKey`, then re-measure.
 - Opus build review; one CI push; R571 `done (<commit>)` (once R571.md is on master through R-570, or filed here
   if not); submit.

@@ -288,7 +288,7 @@ Prototype `$R/names-proto.ts`, log `$R/logs/b656-names-proto.log`, already match
 | corpus | `.al` files | split members | renamed | files with a parse error |
 |---|---|---|---|---|
 | `fixtures/` (all, `sandbox-symbols` included) | 70 | 0 | 0 | 0 |
-| DC/Cloud | 1135 | 11 | 0 | 0 |
+| partner project | 1135 | 11 | 0 | 0 |
 | System Application | 1718 | 0 | 0 | 0 |
 | BusinessFoundation | 104 | 0 | 0 | 0 |
 | BaseApp | 9620 | 11 | 0 | 0 |
