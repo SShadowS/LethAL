@@ -39,6 +39,10 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 - **`toggle-blank-temporal` is refused where it would stop a loop from ending** (R1500), as `toggle-blank-string` already
   was: `until D = 0D`, `while T <> 0T do`, and a body's `X := 0DT` when the loop ends on `X = 0DT`. Such a mutant ended as a
   timeout and, without `--stop-hung-sessions`, could stop the rest of the run.
+- **A mutant re-run alone no longer keeps its verdict inside a degraded window** (R1506). The report kept a kill or a
+  survivor that the results database already called an error.
+- **`warmKills` counts only the kills the report has** (R1507), and **SURVIVORS BY PROCEDURE keeps two objects of one file
+  apart** when both have a member of the same name (R1508). No verdict or score moves.
 - **`force-reset-lease` prints a `clear-quarantine` command that finds the record** (R1504). When the server was typed
   without the port the config has, the printed command cleared nothing.
 - **A created environment is never left running unnamed** (R1499). When LethAL creates an environment and cannot go on, it
