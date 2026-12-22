@@ -18,9 +18,14 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, isAbsolute, join, normalize, resolve } from "node:path";
+import { isAbsolute, join, normalize, resolve } from "node:path";
 import { initParser } from "@lethal/engine";
-import { emitStaticSelector } from "@lethal/schemata";
+import {
+  FLAT_NAMES_FILENAME,
+  emitStaticSelector,
+  flatNamesFor,
+  flatNamesSidecar,
+} from "@lethal/schemata";
 import { v3BaselineCoverage } from "../src/al-runner-rows";
 import {
   AL_RUNNER_V3_VERSION,
@@ -4234,16 +4239,20 @@ describe("§6 the Sleep rule through the backend (T12, T31, T32)", () => {
     expect(v.coverage?.entries.length ?? -1).toBe(0);
   });
 
-  // R1514: a test-app file with the name of a target file. `extra`: more target files; `hitIn`: the file with the hits.
+  // R1514: a test-app file with the name of a target file. `hitIn`: the file with the hits; `twins`: the target has two
+  // files of that name, so the batch holds both under names of their own (R219).
   const SECOND = SLEEPER.replace("79000", "79001").replace('"Logic"', '"Logic Two"');
   const sameName = async (
     hitIn: (testDir: string) => string,
-    opts: { target?: string; extra?: Readonly<Record<string, string>> } = {},
+    opts: { target?: string; twins?: true } = {},
   ) => {
     const l = await layout(opts.target ?? SLEEPER);
-    for (const [path, text] of Object.entries(opts.extra ?? {})) {
-      await mkdir(dirname(join(l.batch, path)), { recursive: true });
-      await writeFile(join(l.batch, path), text);
+    if (opts.twins === true) {
+      const flat = flatNamesFor(["a/Logic.Codeunit.al", "b/Logic.Codeunit.al"]);
+      await rm(join(l.batch, "Logic.Codeunit.al"));
+      await writeFile(join(l.batch, flat.flatOf("a/Logic.Codeunit.al")), SLEEPER);
+      await writeFile(join(l.batch, flat.flatOf("b/Logic.Codeunit.al")), SECOND);
+      await writeFile(join(l.batch, FLAT_NAMES_FILENAME), flatNamesSidecar(flat.renamed) ?? "");
     }
     await writeFile(join(l.testDir, "Logic.Codeunit.al"), "codeunit 79150 LogicHelper { }");
     const cov = (_id: string, _active: string, testDir: string) => {
@@ -4286,8 +4295,7 @@ describe("§6 the Sleep rule through the backend (T12, T31, T32)", () => {
   });
 
   test("R1514: the same with two target files of that name: no throw", async () => {
-    const extra = { "Sub/Logic.Codeunit.al": SECOND };
-    expect(await sameName(inTests, { extra })).toEqual(NOTHING);
+    expect(await sameName(inTests, { twins: true })).toEqual(NOTHING);
   });
 
   // Red: drop every file outside the batch (R219: a label may name the project's own source path), or cut the test
