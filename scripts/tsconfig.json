@@ -210,6 +210,8 @@
     "al-runner-v3-echo-mode-facts.test.ts",
     "upstream-fixed-scan.test.ts",
     "upstream-fixed-scan.ts",
+    "upstream-merged-scan.test.ts",
+    "upstream-merged-scan.ts",
     "upstream-repros.test.ts",
     "upstream-repros.ts",
     "refusal-family.test.ts",
