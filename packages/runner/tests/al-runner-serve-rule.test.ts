@@ -559,9 +559,29 @@ describe("serveDaemonReusable, the rule alone", () => {
   // R1009 (coord PR-29): the stale-buffer refusal, measured clean (`/coord/handoff/R1009-keep/probe/`).
   const SB = (t: string, tail = " (not pinned)") =>
     `${P}a stale ${t} buffer from its own write, after a lock other than LockTable or a ReadIsolation read in the open transaction${tail}`;
+  // R1498: edge-53a5b8e20's second text
+  const SBR = (t: string, tail = " (not pinned)") =>
+    `${P}a stale ${t} buffer from its own write, beside a RecordRef lock, in a shape no cell has${tail}`;
   R945["stale-buffer-after-lock"] = {
-    keeps: [SB("Issued Reminder Header"), SB("R1009 Keep Row")],
+    keeps: [
+      SB("Issued Reminder Header"),
+      SB("R1009 Keep Row"),
+      SBR("Serve Stale Row"),
+      SBR("Issued Reminder Header"),
+    ],
     closes: [
+      // R1498: other endings of the same guard, and the new text cut, with a tail, or joined to the old one
+      `${P}a stale Issued Reminder Header buffer from its own write, after a Truncate in the open transaction (not pinned)`,
+      `${P}a stale Issued Reminder Header buffer from its own write, beside a RecordRef lock (not pinned)`,
+      // the same words after another head (al-runner's stale_own_modify.rs)
+      `${P}Modify(true) through a stale Issued Reminder Header buffer read from a committed row, beside a RecordRef lock, in a shape no cell has: whether OnModify runs first is not pinned`,
+      `${P}a stale Issued Reminder Header buffer from its own write, beside a Record lock, in a shape no cell has (not pinned)`,
+      SBR("Issued Reminder Header", " (not pinned) again"),
+      SBR("Issued Reminder Header", ""),
+      SB(
+        "Issued Reminder Header",
+        ", beside a RecordRef lock, in a shape no cell has (not pinned)",
+      ),
       `${P}a Delete through a stale Issued Reminder Header buffer, with triggers or events: not pinned`,
       `${P}a stale Issued Reminder Header buffer from its own write, after a rollback other than a failed guarded Codeunit.Run in the open transaction (not pinned)`,
       SB("Issued Reminder Header", " (not pinned) again"),
