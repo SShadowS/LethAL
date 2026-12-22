@@ -252,7 +252,14 @@ export type ClientDriverLauncher = (
 
 export const startClientDriver: ClientDriverLauncher = (cmd, opts = {}) => {
   const argv = opts.argv ?? resolveClientDriverArgv(opts.clientDriverPath);
-  const proc = Bun.spawn([...argv], { stdin: "pipe", stdout: "pipe", stderr: "pipe" });
+  // R1511: its own process group. A Ctrl-C reaches LethAL's whole group, and a driver that died of it mid-op left the
+  // op running on the server, which quarantines it. When LethAL dies the driver's stdin closes, and it ends at its next go.
+  const proc = Bun.spawn([...argv], {
+    stdin: "pipe",
+    stdout: "pipe",
+    stderr: "pipe",
+    detached: true,
+  });
   return new ClientDriverSession(proc, cmd, opts.marginMs ?? MARGIN_MS);
 };
 

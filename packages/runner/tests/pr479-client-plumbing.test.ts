@@ -21,8 +21,10 @@ import type { BcDevConfig, BcDevDeployment } from "../src/bcdev-backend";
 import { changedLineSurvivors } from "../src/changed-line-survivors";
 import {
   type BcDevConfigSection,
+  TIME_BUDGET_EXIT_CODE,
   bcDevBackendConfig,
   buildBackend,
+  exitCodeForReport,
   helpText,
   initFromCli,
   parseCliConfig,
@@ -788,6 +790,44 @@ describe("PR-479: a client session", () => {
       }, "-inc"),
     ).toContain("1 op(s) ended client-incomplete");
     expect(await counts(() => {}, "-none")).toContain("0 op(s) ended client-incomplete");
+  });
+
+  // R1512. Red: drop the `baselineStop()` check before each codeunit in scoreClientBatch.
+  test("a stop signal or a spent budget during baseline op 1 of 2 sends no op 2 and scores nothing", async () => {
+    const stopped = async (how: "signal" | "budget") => {
+      const s = new Stub(CLIENT);
+      let stop = (): void => {};
+      let ops = 0;
+      const run = s.runClientCodeunit.bind(s);
+      s.runClientCodeunit = async (req) => {
+        ops += 1;
+        if (how === "signal") stop();
+        return await run(req);
+      };
+      const r = await session(
+        s,
+        how === "signal"
+          ? {
+              registerStopSignal: (spend) => {
+                stop = spend;
+                return () => {};
+              },
+            }
+          : { timeBudgetSeconds: 1, clockMs: () => 1_000_000 + ops * 2000 },
+        { tag: `-${how}` },
+      );
+      r.store.close();
+      return { report: r.report, ops };
+    };
+    for (const how of ["signal", "budget"] as const) {
+      const { report, ops } = await stopped(how);
+      expect(ops).toBe(1);
+      expect(report.timeBudget?.baselineStopped).toEqual({ testsRun: 1, testsTotal: 2 });
+      expect(report.timeBudget?.stoppedBySignal).toBe(how === "signal" ? true : undefined);
+      expect(report.mutants).toEqual([]);
+      expect(report.quarantined).toBeUndefined();
+      expect(exitCodeForReport(report)).toBe(TIME_BUDGET_EXIT_CODE);
+    }
   });
 
   test("the /cs probe and version gate run before anything is published; a refusal means deploy was never called", async () => {
