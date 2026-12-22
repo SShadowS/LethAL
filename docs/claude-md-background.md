@@ -63,7 +63,7 @@ anyone who writes a new screen, a check that tags kills as suspect.
 
 ## Campaign reports
 
-- Two Continia Document Output reports were committed with 2,550 `originalText`/`mutatedText`
+- Two reports on a partner project were committed with their `originalText`/`mutatedText`
   fields before anyone noticed (redacted 2026-08-09). The ruling that filenames, paths, procedure
   names and test names may be published but source code may not dates from that day.
 - `freeze` started recording `coverageMode` with R355. It refuses a report without
