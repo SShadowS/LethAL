@@ -615,7 +615,7 @@ describe("extension objects (R30)", () => {
   });
 
   it("claims the RECEIVERLESS form inside a tableextension — the shape that actually occurs", () => {
-    // Measured on Continia Document Output: its 31 tableextensions contain ZERO `Rec.`-qualified
+    // Measured on a partner project: its 31 tableextensions contain ZERO `Rec.`-qualified
     // calls, but do contain bare `SetRange(...)` / `TestField(...)`. Handling only the qualified
     // form gained exactly nothing there — the totals were byte-identical with and without it.
     const src = `tableextension 50002 "My Ext" extends "Other Table"
@@ -733,7 +733,7 @@ describe("extension objects (R30)", () => {
     // `buildSymbolTable` indexed a `pageextension`'s members nowhere at all, so `lookupVar` found
     // nothing and every such call was refused as an unresolvable receiver.
     //
-    // Measured on Continia Document Output Cloud (`scripts/probe-r30-pageext.ts`): 18 such sites,
+    // Measured on a partner project (`scripts/probe-r30-pageext.ts`): 18 such sites,
     // against ZERO calls on a `pageextension`'s implicit `Rec` — so this is the whole of what is
     // left to win in a `pageextension`.
     const src = `pageextension 50003 "My Page Ext" extends "Customer Card"
@@ -1019,7 +1019,7 @@ describe("a receiver declared in a trigger's own var section (R68)", () => {
 // `resolveReceiver` resolved the implicit `Rec`/`xRec` for a `table` (its own name) and for a
 // `tableextension` (the header's `base_object`) and refused every other kind — including `page`,
 // whose record is named by its own `SourceTable = "X";` property, in the same file, with nothing
-// to guess. Measured with `scripts/probe-r30-pageext.ts` on Continia Document Output Cloud: 66
+// to guess. Measured with `scripts/probe-r30-pageext.ts` on a partner project: 66
 // Tier-2-shaped calls on a page's implicit `Rec`, against 210 on record vars declared in the same
 // page which already claimed.
 //

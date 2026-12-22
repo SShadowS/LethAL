@@ -2786,7 +2786,7 @@ interface BesideMembers {
  * Spec decision 3: keep the RAW line rows as a diagnostic artifact, not only their collapsed
  * `CoverageMap` form. Opt-in via `LETHAL_FENCED_COVERAGE_DUMP=<path>` (JSONL, one object per test).
  *
- * Earned, not speculative. On Continia Document Output the fenced baseline was 56/56 green, every
+ * Earned, not speculative. On a partner project the fenced baseline was 56/56 green, every
  * test resolved at least one member, no diagnostic fired — and the union across all 56 tests was a
  * single procedure where the hub named thirteen. Nothing in the verdicts, the counts, the warnings
  * or the exit code distinguished that from "the suite genuinely covers one procedure", and the only

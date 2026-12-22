@@ -54,7 +54,7 @@ const BLANK: Readonly<Record<string, string>> = {
  * Parent kinds where a temporal literal is a value the program BRANCHES ON or STORES.
  *
  * The same set `toggle-blank-string` uses, and for the same measured reason. Of 125 temporal
- * literals in procedure and trigger bodies on `do-rel2/Cloud`, 96 sit here (50 comparison operands,
+ * literals in procedure and trigger bodies on a partner project, 96 sit here (50 comparison operands,
  * 46 assigned values). The 29 dropped are 27 in an `argument_list`, where the literal's meaning
  * depends on a callee this layer cannot resolve, plus one `exit_statement` and one
  * `additive_expression`.

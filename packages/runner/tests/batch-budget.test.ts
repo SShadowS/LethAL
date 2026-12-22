@@ -84,7 +84,7 @@ describe("planArtifacts — guard budget (R44)", () => {
     expect(batches).toHaveLength(1);
   });
 
-  test("DO's real shape: 11,777 guards, largest file 632, budget 800", () => {
+  test("a partner project's real shape: 11,777 guards, largest file 632, budget 800", () => {
     // The measured distribution. Confirms file-granularity binning is sufficient for this app —
     // no batch is oversized, so nothing needs intra-file splitting.
     const sizes = [632, 473, 437, 387, 355];

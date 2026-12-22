@@ -208,7 +208,7 @@ describe("SessionReport.timings — carried verdicts (R54)", () => {
   }
 
   test("a CARRIED mutant's duration is excluded from mutantsMs", () => {
-    // Measured on a resumed Document Output sweep: 2200.4 s of "mutants" reported inside a 2109.7 s
+    // Measured on a resumed partner project sweep: 2200.4 s of "mutants" reported inside a 2109.7 s
     // run, because 10 carried mutants' durations were spent in a DIFFERENT run and counted here
     // anyway. `overhead` then clamped to 0, hiding the contradiction rather than showing it.
     const r = build([outcome("M0001", "killed", 1_000), carriedOutcome("M0002", 900_000)]);

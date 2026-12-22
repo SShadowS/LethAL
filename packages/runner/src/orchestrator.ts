@@ -749,7 +749,7 @@ export const STOP_GRACE_MS = 30_000;
  * — which the hosting proxy severs at 362 s (R44). So the unscoped run does not merely take a long
  * time; on a real project it usually cannot succeed at all, and it fails after burning an hour.
  *
- * 1,000 sits above every fixture and every plausible "try one area" invocation (one DO codeunit is
+ * 1,000 sits above every fixture and every plausible "try one area" invocation (on a partner project one codeunit is
  * 163 mutants; `Al/Codeunit/**` is 6,572 and is correctly refused) and below anything whose cost is
  * measured in hours. It is a guardrail on a FIRST run, not a policy: `--allow-large-run`
  * (`SessionConfig.allowLargeRun`) turns it off in full, and the refusal names that flag.
@@ -2513,7 +2513,7 @@ export interface PlanOptions {
    *
    * Costed against the OTHER phases before choosing a value: each batch pays its own deploy AND
    * its own baseline (the baseline sits inside the batch loop), so halving the budget doubles both.
-   * On Document Output that is ~40 s deploy + 25 s baseline per batch once `--tests-only` (R45)
+   * On a partner project that is ~40 s deploy + 25 s baseline per batch once `--tests-only` (R45)
    * has narrowed the suite — tolerable at ~15 batches, ruinous at 15 x the unnarrowed 745 s.
    */
   readonly maxGuardsPerBatch?: number;
@@ -8615,7 +8615,7 @@ async function scoreBatch(scope: BatchScope, input: ScoreBatchInput): Promise<Sc
   } = plan;
   // R954: the floor every mutant budget uses; v3's own rule after its baseline, else the configured one.
   // R1015: from each green test's OWN time (al-runner stops a test by its own time); `baselineDuration`
-  // is the call's wall, a whole codeunit's run on serve (DO: 87.8 s for a 1.3 s test, so 1,762 s).
+  // is the call's wall, a whole codeunit's run on serve (a partner project: 87.8 s for a 1.3 s test, so 1,762 s).
   const minMutantBudgetMs = applyV3MutantStop(scope, measuredDuration);
   // R926: read now, after any `isolation: "auto"` choice, while `baseline` holds the chosen rows.
   const baselineReach = baselineReachOf(baseline, lineEvidence, backend);
@@ -15208,7 +15208,7 @@ export class ReachPruneError extends Error {
 
 /**
  * PR-303: `LETHAL_V3_REACH_PRUNE` (unset or empty: off; `on`: on; else refused), with the backend check. Amendment 1's
- * M1 (`/coord/handoff/PR-303/m1/`) measured the batched baseline's kill side: 0 of PR-235's 342 undecided DO kills read
+ * M1 (`/coord/handoff/PR-303/m1/`) measured the batched baseline's kill side: 0 of PR-235's 342 undecided kills read
  * unreached, so rule 5 allows either baseline mode (batched, the default, or unbatched).
  */
 export function readReachPrune(
@@ -19693,7 +19693,7 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
       // with a note, when the walk meets it first). What can NOT be trusted is a row after an
       // UNFINISHED test: v3 marks it (upstream #5776) and R-435 maps it to `runner-test-error`, which
       // is terminal (never held). Leg C pins those markings: `refusal-cascade` and
-      // `dependent-fail-after-timeout-is-notrun` (al-runner-v3-contract.ts). DO's store count (0
+      // `dependent-fail-after-timeout-is-notrun` (al-runner-v3-contract.ts). A partner store's count (0
       // unmarked fail rows) is NOT evidence: those walks broke at the refusal (spec addendum A).
       if (
         !replaying &&
@@ -21154,8 +21154,8 @@ export function appJsonPathWarning(changes: readonly AppJsonPathChange[]): strin
  * hundreds of megabytes of symbol packages that would otherwise be duplicated into every batch
  * dir.
  *
- * Applied ONLY to the resource copy, never to `.al`. A dot-directory can hold real source: the
- * Continia Document Output app keeps 137 genuine `.al` files under `.dependencies`, and `alc`
+ * Applied ONLY to the resource copy, never to `.al`. A dot-directory can hold real source: a
+ * partner project's app keeps 137 genuine `.al` files under `.dependencies`, and `alc`
  * compiles them, so filtering them out would silently shrink the app. The `.al` sweep therefore
  * stays exactly as broad as it has always been.
  */

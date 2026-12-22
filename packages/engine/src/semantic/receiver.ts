@@ -184,7 +184,7 @@ export function claimsRecordMethod(
     // can prove, so do not claim.
     //
     // R30: a `tableextension` has the same implicit `Rec`, and it is the EXTENDED table's. This
-    // is the shape that actually occurs — measured on Continia Document Output, whose 31
+    // is the shape that actually occurs — measured on a partner project, whose 31
     // tableextensions contain ZERO `Rec.`-qualified calls but do contain bare `SetRange(...)` /
     // `TestField(...)`. Handling only the qualified form gained exactly nothing there.
     //
@@ -1451,7 +1451,7 @@ function extendedTableOf(objectNode: ALSyntaxNode): string | null {
  *
  * A page's implicit `Rec` is that table, named in the same file with nothing to guess — which is
  * why this is RESOLUTION and not the inference `resolveReceiver` refuses elsewhere. Measured with
- * `scripts/probe-r30-pageext.ts` on Continia Document Output Cloud: 66 Tier-2-shaped calls sit on
+ * `scripts/probe-r30-pageext.ts` on a partner project: 66 Tier-2-shaped calls sit on
  * a page's implicit `Rec` (against 210 on record vars declared in the same page, which already
  * claimed).
  *

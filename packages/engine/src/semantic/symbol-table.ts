@@ -92,7 +92,7 @@ export interface VarSymbol {
  *
  * R160. Indexed because `types.ts` could not type `Rec.Amount` at all — `computeType` had no
  * `member_expression` case and fell through to `null` — and BC code does its arithmetic and its
- * comparisons on record fields. Measured on `do-rel2/Cloud` while spiking R159: of 170 arithmetic
+ * comparisons on record fields. Measured on a partner project while spiking R159: of 170 arithmetic
  * expressions whose operands could not be typed, 49 were a `member_expression`.
  *
  * `typeText` is VERBATIM, `Code[20]` and not `Code`, matching `VarSymbol.typeText`. Consumers
@@ -287,7 +287,7 @@ export function extensionScopeKey(kind: ExtensionKind, extensionName: string): s
  * convention in the platform — a card page named after its table — puts `table 50000 "CDO Setup"`
  * and `page 50000 "CDO Setup"` in one project. Under a bare-name key whichever parsed LAST won
  * WHOLESALE: `globalsOf("CDO Setup")` returned the page's variables and the table's were simply
- * gone. Measured on Continia Document Output Cloud: 13 names shared across kinds, 12 of them
+ * gone. Measured on a partner project: 13 names shared across kinds, 12 of them
  * page+table.
  *
  * The consumer is `claimsRecordMethod`'s `lookupVar`, and the direction is the unsafe one — a

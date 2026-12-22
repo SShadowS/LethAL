@@ -9,7 +9,7 @@
  * mutates. The old 53 reproduces to the digit with the filter removed, so the gap is the filter and
  * nothing else.
  *
- * It is corpus-relative in exactly the way R181 measured: 80 on `DC/Cloud`, 0 on
+ * It is corpus-relative in exactly the way R181 measured: 80 on a partner project, 0 on
  * `BusinessCentral.Sentinel`. The rule prices on the reference corpus by hash, and there it refuses.
  *
  * Kept because a refusal on one number should be re-runnable: the shape breakdown (what the object

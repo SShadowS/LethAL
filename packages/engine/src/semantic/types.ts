@@ -115,7 +115,7 @@ function objectNameIn(
  * that table (or a `tableextension` on it) declares the member as a field.
  *
  * R160. `computeType` had no case for this at all and answered `null`, which is where BC keeps its
- * numbers: measured on `do-rel2/Cloud`, 49 of the 170 untypeable arithmetic operands were a
+ * numbers: measured on a partner project, 49 of the 170 untypeable arithmetic operands were a
  * `member_expression`.
  *
  * Deliberately narrow. It resolves ONE shape, a field on a record variable, and answers `null` for
@@ -143,7 +143,7 @@ function memberType(node: ALSyntaxNode, symbols: SymbolTable): string | null {
 /**
  * The declared return type of a call, when the call resolves to a procedure THIS PROJECT declares.
  *
- * R160. 81 of the 170 untypeable arithmetic operands on `do-rel2/Cloud` were a `call_expression`,
+ * R160. 81 of the 170 untypeable arithmetic operands on a partner project were a `call_expression`,
  * the largest single group.
  *
  * A platform method (`Rec.Count()`, `StrLen(...)`, `Rec.Get(...)`) keeps answering `null`, and that

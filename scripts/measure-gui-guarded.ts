@@ -59,7 +59,7 @@ function guardedRanges(root: ALSyntaxNode): Array<[number, number]> {
       // `rawKind`, not `kind`: `if_keyword`/`then_keyword` are real grammar nodes but are outside
       // the CURATED `ALNodeKind` union, and `ALSyntaxNode.kind` merely casts the raw type into
       // that union — so an `indexOf` on `kind` is a type error that says nothing about runtime.
-      // Measured on the 554-file do-rel2/Cloud corpus: 4,389 of each. R120.
+      // Measured on a 554-file partner project: 4,389 of each. R120.
       const kinds = n.children.map((c) => c.rawKind);
       const ifAt = kinds.indexOf("if_keyword");
       const thenAt = kinds.indexOf("then_keyword");

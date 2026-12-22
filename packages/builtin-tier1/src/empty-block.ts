@@ -26,7 +26,7 @@ const BODY_PARENT_KINDS: ReadonlySet<string> = new Set([
   // R180: a case ARM's body. `case_statement` used to be listed here and matched NOTHING — an arm's
   // body is a `code_block` whose parent is `case_branch`, never the `case_statement` itself, so
   // every `begin ... end` case arm in every AL project went unmutated while the list looked like it
-  // covered them. MEASURED on `do-rel2/Cloud`: 233 such blocks, 0 claimed before this. R161's shape
+  // covered them. MEASURED on a partner project: 233 such blocks, 0 claimed before this. R161's shape
   // one construct over, a guard naming a plausible node kind rather than the one the grammar emits.
   //
   // The `else` arm is NOT covered by this and is deliberately left: its block parses as
@@ -52,7 +52,7 @@ export const emptyBlock: MutationOperator = {
     //
     // A `while` loop's body is what advances its condition — it must be, or the original would never
     // end — so emptying the body freezes the condition and the mutant CANNOT terminate. MEASURED on
-    // `do-rel2/Cloud` at 19 of the 28 `while` bodies claimed here, and MEASURED live on
+    // a partner project at 19 of the 28 `while` bodies claimed here, and MEASURED live on
     // `itest:hang`'s `DrainQueue` arm, where this exact mutant was scored `timeout-killed` before
     // this cession landed. Each one strands its tier on the default path, where
     // `--stop-hung-sessions` is off because it ends a session on the user's own server.

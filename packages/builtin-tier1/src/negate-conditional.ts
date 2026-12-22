@@ -133,7 +133,7 @@ function findOperator(node: ALSyntaxNode): string | null {
  *
  * EXACT SPAN only. A comparison NESTED inside a bigger condition (`until (X = 0) or B`) is a
  * different mutation that `loop-truncate` does not express, so it is still claimed. One such site
- * exists on `do-rel2/Cloud` against 326 exact-span ones.
+ * exists on a partner project against 326 exact-span ones.
  */
 function isRepeatExitCondition(node: ALSyntaxNode): boolean {
   const parent = node.parent;

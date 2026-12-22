@@ -6229,7 +6229,7 @@ describe("runSession — per-mutant budget floor (Tier 6B Phase 0 Task 6)", () =
       for (const ms of mutantBudgets(backend)) expect(ms).toBe(60_000);
     });
 
-    // R1015 (coord PR-08): DO's 87.8 s "largest test" was a whole serve call; the test's own time was
+    // R1015 (coord PR-08): a partner project's 87.8 s "largest test" was a whole serve call; the test's own time was
     // 1.3 s, so every test got a 1,762 s stop. The stop reads the own time; the call's budget keeps
     // 2 x its wall. Red with `baselineDuration`: the stop would be 20 x 87000 + 5000.
     test("R1015: S comes from the green test's OWN time (measuredDurationMs), not the call's wall; each call's budget keeps 2 x its wall", async () => {

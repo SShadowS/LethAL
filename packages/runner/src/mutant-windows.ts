@@ -15,8 +15,8 @@ import type { TierSlowdownStop } from "./tier-slowdown";
  * PR-644 (R1315): a window holds mutants until their covering TEST METHODS would pass this (a lane's worth; under the
  * split, times the lanes). A count, never a clock: the baseline's measured time moved with load (one scope cut 2 to 7
  * windows; the same 410 mutants were 228,885 test methods in every arm). Amendment 4: 75,000, since a test method's
- * cost varies 5-10x between scopes (about 6.5 ms on that scope, 35.5-75 ms on c8's full DO). At 12,000 that scope cut
- * 5 windows where the time cut gave 1, at +10.5% wall. 75,000 gives it 1 window and c8's full partner project 4, replayed per batch.
+ * cost varies 5-10x between scopes (about 6.5 ms on that scope, 35.5-75 ms on c8, a full partner project). At 12,000 that scope cut
+ * 5 windows where the time cut gave 1, at +10.5% wall. 75,000 gives it 1 window and c8 4, replayed per batch.
  * Spec: docs/superpowers/specs/2026-12-03-pr644-load-independent-windows.md.
  */
 export const WINDOW_METHOD_CAP = 75_000;

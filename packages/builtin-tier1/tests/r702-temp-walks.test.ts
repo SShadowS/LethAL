@@ -255,7 +255,7 @@ ${INSERT_R2}
     const enclosed = `        while R.IsEmpty() do begin
 ${walk}
         end;`;
-    // the AFTER case is DC's AlterSourceNames shape (R-702 cost run: the one hit, a false positive)
+    // the AFTER case is a partner project's shape (R-702 cost run: the one hit, a false positive)
     const p = project(files(proc("After", walk), proc("Enclosed", enclosed)));
     // red when a Copy anywhere in the procedure binds
     expect(p.refused("cu.al", "R2.Insert()", 1)).toBe(false);

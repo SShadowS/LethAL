@@ -1246,7 +1246,7 @@ export class UniformRefusalWatch {
  * space, a first `)`. The
  * inner dot is not in this pattern: it depends on the build (#5798) and is read through
  * `serveRowFields` in `pickTransport`.
- * R1002 (coord R-991): DC's three shapes ran the same way on edge-847b1fa5a, per mutant equal (97
+ * R1002 (coord R-991): a partner project's three shapes ran the same way on edge-847b1fa5a, per mutant equal (97
  * mutants, 0 differences; killingTest equal to the declared name; `/coord/handoff/R-991/shapes/`):
  * a FIRST `(` whose name later holds `) ` and a letter or digit (`(Test Case) W1 - Check 1 - Some
  * Name`), a FIRST `// ` before a letter or digit (`// New Check feature`), and (through
@@ -2803,7 +2803,7 @@ export function daemonStderrFileFor(
 }
 
 /**
- * PR-227: `V3Timings.extra` rides on every `serve-request-timed` event (about 7,000 in a DO run), so its
+ * PR-227: `V3Timings.extra` rides on every `serve-request-timed` event (about 7,000 in a partner project's run), so its
  * kept fields are capped at this many bytes of JSON. Fields are kept in al-runner's order while they fit;
  * the number of fields left out is `extra[V3_TIMING_EXTRA_TRUNCATED]`.
  */
@@ -13356,7 +13356,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       else this.requestTimedSink?.(rec);
     };
     // R1014: a stop signal ends a request that is still running (a hang waits out the whole test
-    // timeout, 1,762 s on DO), by closing its daemon. The answer would be dropped anyway (R955: the
+    // timeout, 1,762 s on a partner project), by closing its daemon. The answer would be dropped anyway (R955: the
     // orchestrator records nothing that ended under a signal), so nothing scored is lost.
     let signalClosed = false;
     const watch = setInterval(() => {

@@ -16,7 +16,7 @@ const OPERATOR_VERSION = "1.0.0";
  * `RemoveAssignment`: delete an assignment statement.
  *
  * ROADMAP R159. `assignment_statement` is the largest kind the node-kind census leaves unclaimed:
- * **6,850 occurrences** inside procedure and trigger bodies on `do-rel2/Cloud`, with **zero**
+ * **6,850 occurrences** inside procedure and trigger bodies on a partner project, with **zero**
  * exact-span overlap against any shipped operator. That is 527x R13's bar of 13.
  *
  * It is the direct analogue of `void-method-call`, which deletes a statement-position CALL and has

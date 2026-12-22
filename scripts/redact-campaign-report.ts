@@ -5,7 +5,7 @@
  * WHY THIS EXISTS. A real-project campaign report carries `originalText` and `mutatedText` on every
  * mutant — the AL statement the operator replaced, and what it replaced it with. On a fixture that is
  * harmless. On a commercial product it is that product's source code, and this repository is PUBLIC.
- * Two campaign reports against Continia Document Output were committed with 2,550 such fields before
+ * Two campaign reports against a partner project were committed with 2,550 such fields before
  * anyone noticed (2026-08-07 and 2026-08-08); both were redacted on 2026-08-09.
  *
  * THE RULING this implements, from the repository owner on 2026-08-09: **filenames, paths, procedure

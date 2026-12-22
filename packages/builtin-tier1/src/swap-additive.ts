@@ -35,7 +35,7 @@ const NUMERIC_TYPES: ReadonlySet<string> = new Set(["Integer", "Decimal", "BigIn
  *
  * **The measurement that decided its shape.** Spiked before it was built
  * (`scripts/r159-aor-spike/`, `docs/superpowers/specs/2026-08-19-r159-aor-spike.md`) against
- * `do-rel2/Cloud`, 554 real files:
+ * a partner project, 554 real files:
  *
  *   - 1,121 arithmetic expressions, of which **1,006 of the tokens are `+`**;
  *   - 844 refused because an operand is provably NOT numeric, overwhelmingly `Text + Text` and

@@ -469,7 +469,7 @@ function inExecutableBody(node: ALSyntaxNode): boolean {
  *
  * Such a literal is CEDED: flipping `Rec.Modify(true)` to `Modify(false)` is the same mutation
  * whether reached through the call or the literal, and §3.2 dedup would NOT catch the pair, because
- * it compares SPANS (the call node against the literal inside it). Measured on `do-rel2/Cloud`: 72
+ * it compares SPANS (the call node against the literal inside it). Measured on a partner project: 72
  * sites.
  *
  * R459: the cession is `claimedRunTriggerSkip`, the SAME engine answer that operator claims with,

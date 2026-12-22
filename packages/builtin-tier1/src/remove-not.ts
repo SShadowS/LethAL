@@ -18,7 +18,7 @@ const OPERATOR_VERSION = "1.0.0";
  * comparisons, so claiming it here would put two operators on one condition for the same reason. But
  * that operator claims comparisons and logical expressions and NOTHING else, so `not (X in [...])`
  * was ceded to an operator that does not want it and reached by neither (R171). `CEDED_INNER_KINDS`
- * is the corrected line. Measured on `do-rel2/Cloud`: 43 parenthesized `not` sites, of which 15 come
+ * is the corrected line. Measured on a partner project: 43 parenthesized `not` sites, of which 15 come
  * back.
  */
 const STRIPPABLE_OPERAND_KINDS: ReadonlySet<string> = new Set([
@@ -197,7 +197,7 @@ function strippableOperand(node: ALSyntaxNode): ALSyntaxNode | null {
   // R171: the cession above is to `negate-conditional`, and it only holds where that operator
   // actually claims the inner expression. It claims comparisons and logical expressions, and
   // nothing else — so `not (X in [...])` and `not (Rec.Field)` were ceded to an operator that does
-  // not want them and reached by neither. Measured on do-rel2/Cloud: 15 `if` guards, 13 of them
+  // not want them and reached by neither. Measured on a partner project: 15 `if` guards, 13 of them
   // marginal. Take back exactly the operands the cession never covered.
   if (operand.rawKind === "parenthesized_expression") {
     const inner = operand.namedChildren[0];

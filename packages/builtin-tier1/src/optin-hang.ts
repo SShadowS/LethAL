@@ -261,7 +261,7 @@ export function helperGuardHangs(ifNode: ALSyntaxNode, ctx: SemanticContext): bo
 
 /**
  * R1136, `lethal.blank-argument`: a site anywhere inside a procedure that a loop's exit test of the
- * same object calls (`GetNextPeriodStart` in `while Date < Limit do Date := GetNextPeriodStart(...)`).
+ * same object calls (`StepDate` in `while StepDate(D) < Limit do D := StepDate(D)`).
  * `inLoopExitParts` covers an argument written IN the test, not one inside the helper it calls.
  */
 export const siteInExitTestHelper = inProcCalledInExitTest;
@@ -371,7 +371,7 @@ const CURSOR_STEPS: ReadonlySet<string> = new Set(["next", "read", "movenext"]);
  *  3. T calls back into the enclosing procedure (recursion, see `recursionRule`).
  *  4. The condition steps a cursor (`if R.Next() = 0 then`) inside a loop: true, it never steps.
  * A forced `break` or `exit` is NOT narrowed here: it ends the loop, it cannot hang it, and the
- * existing exit-guard rule still refuses most of them (measured, R-862: about 37 on DO, 85 on DC).
+ * existing exit-guard rule still refuses most of them (measured, R-862: about 37 and 85 on two partner projects).
  *
  * NOT SEEN: a key field written on a cursor record (`R."No." := 'A'`, then `Next`), a loop inside a
  * callee T calls, a helper that restarts a cursor held in a global when it only reads it.

@@ -934,7 +934,7 @@ const PR56_SLOTS: Readonly<Record<string, string>> = {
   // /coord/handoff/PR-133/census2/ with two refusers: a plain SetFilter, and one that unwinds through a TryFunction,
   // an OnValidate, a ModalPageHandler and an open TestPage (the state DO reaches it in).
   BIGCODE: String.raw`(?:GL00000000|GU00000001|C10000|C\*)`,
-  // PR-139 added every NUL width M28736's DO requests hold (3, 7, 9-14, 16, 21, 25, 27, 30, 37, 40), each by name: x3 closed on
+  // PR-139 added every NUL width one mutant's requests hold on a partner project (3, 7, 9-14, 16, 21, 25, 27, 30, 37, 40), each by name: x3 closed on
   // 7 of them, and the rest share those requests, which a daemon keeps only if every refusal in it is kept. Family
   // `x3-refusals` measured every width CLEAN (/coord/handoff/PR-139/census2/; the width-10 class with an array, a TryFunction,
   // a nested modal-page and an OnInsert refuser). Direct checks on a partner project: a daemon kept through 207 refusals gave the same 443
@@ -943,8 +943,8 @@ const PR56_SLOTS: Readonly<Record<string, string>> = {
   NULS: String.raw`(?:\x00{3}|\x00{4,6}|\x00{7}|\x00{9}|\x00{10}|\x00{11}|\x00{12}|\x00{13}|\x00{14}|\x00{16}|\x00{21}|\x00{25}|\x00{27}|\x00{30}|\x00{37}|\x00{40})`,
   INTTEXT: "(?:=18|1=18)",
   // PR-431 (R1214): the values edge's setrange-other-type-convert texts carry are test data, some random per run, so each
-  // row takes a bounded class instead of names: a Code of up to 15 (DO's longest is 10, plus about half), and a Text of up
-  // to 20 capitals (DO's random strings are exactly 20) or the two measured filter texts.
+  // row takes a bounded class instead of names: a Code of up to 15 (the longest met is 10, plus about half), and a Text of up
+  // to 20 capitals (the random strings met are exactly 20) or the two measured filter texts.
   CONVCODE: "[A-Z0-9]{1,15}",
   CONVTEXT: "(?:=18|1=18|[A-Z]{0,20})",
   // PR-431: the table a #8801 restamped-row text names (DO met four BaseApp tables; leg C's are invented).
@@ -980,7 +980,7 @@ const PR56_SLOTS: Readonly<Record<string, string>> = {
   SAVEASSTMTERR: String.raw`(?:Start Date must have a value\.|End Date must have a value\.|Start date must be earlier than End date\.|The payment reference must be unique\. Payment reference \d{15} already exists\.)`,
   // PR-533: an AL object name inside double quotes (AL caps it at 30; no quote, no line break).
   OBJNAME: '[^"\\r\\n]{1,30}',
-  // PR-533: a report column name (DO's is 24 characters; the longest plus the house margin, an identifier class).
+  // PR-533: a report column name (the one met is 24 characters; the longest plus the house margin, an identifier class).
   COLUMN: "[A-Za-z][A-Za-z0-9_]{0,59}",
   // PR-737 (spec 2026-12-10-pr737-byid-skip-flags.md): edge 529ff818c names the by-id subscriber's Skip flags. Optional
   // (older builds have no clause), and only the two pairs measured kept = fresh on 529ff818c (/coord/handoff/PR-737/).
@@ -1379,10 +1379,10 @@ const PR56_KEPT: ReadonlyArray<readonly [string, string]> = [
     'an error in a SaveAs of report "Standard Sales - Invoice", which has a layout of this kind or an extension (whether SaveAs raises it or answers false is not pinned): Tests cannot call the Commit function if TransactionModel property is set to AutoRollback.',
   ],
   // PR-365 (spec 2026-11-23-pr365-relationfieldno-keep.md, R1187): upstream 1bea5bc7a's refusal of Field.RelationFieldNo for a
-  // TableRelation without a field of an unmeasured shape, refused at BASELINE in 7 DO test runs. Unkept, PR-250 cut each
+  // TableRelation without a field of an unmeasured shape, refused at BASELINE in 7 test runs of a partner project. Unkept, PR-250 cut each
   // codeunit's entry before it, leaving 1,504 of c3's mutants `error`. One exact row per measured (field, table) pair, BaseApp
   // names; no slot, so a fourth pair or a reworded text still closes. Landed on the orchestrator's ruling of 2026-11-23 after the
-  // kept-vs-fresh DO check: A and B equal; C's 10 differences each `error` from 1bea5bc7a's out-of-scope withholding.
+  // kept-vs-fresh check on that project: A and B equal; C's 10 differences each `error` from 1bea5bc7a's out-of-scope withholding.
   [
     "relation-field-no-dimension-set-entry-dimension-code",
     "the value of field 'RelationFieldNo' of platform table 'Field' is not known for field 'Dimension Code' of table 'Dimension Set Entry', a TableRelation without a field of a shape not measured: no corpus test pins it (docs/probes-needed.md)",
@@ -1450,7 +1450,7 @@ const PR56_KEPT: ReadonlyArray<readonly [string, string]> = [
     "run-request-page-parameters-no-xml-declaration",
     "a parameters string without the XML declaration in this form, given to Report.RunRequestPage (which character BC's filter error names is not pinned)",
   ],
-  // PR-533 (spec 2026-11-29-pr533-c6-keep-families.md, amendments 1 and 2): three families DO's c6 (edge-e5176a9fd) still
+  // PR-533 (spec 2026-11-29-pr533-c6-keep-families.md, amendments 1 and 2): three families a partner project's c6 (edge-e5176a9fd) still
   // closed daemons on, each met in c6 only under a mutant, never at baseline (the SaveAs-as-Pdf text, met at baseline too,
   // is R1271). Another project can meet them at baseline (the missing-object text covers any missing object); there the
   // baseline batch decoder and the odd-row check read them as kept, as for every other kept row. Each kept by its leg C cell (family `c6-refusals`), a CLEAN
@@ -1530,7 +1530,7 @@ export const V3_SERVE_SAFE_REFUSALS: Readonly<Record<string, RegExp>> = {
   "platform-no-provider":
     /^NotRun: out-of-scope: (?:store error )?platform table '[^'\n]+' \(\d+\) has no provider$/,
   /**
-   * R968 (coord R-955): the two families that restarted Continia DO's daemon baseline 7 times in 16 min
+   * R968 (coord R-955): the two families that restarted a partner project's daemon baseline 7 times in 16 min
    * on edge-736fc7677. Measured clean as R945's were (`/coord/handoff/R-955/restart/result.md`): per
    * family 47 refused requests, 27 readers on one kept daemon all equal to the control, 20 fresh
    * daemons equal, the pid unchanged, no panic text. The reader never saw the key or the sequence

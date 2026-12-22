@@ -63,7 +63,7 @@ export class AlRunnerV3CoverageJoinError extends Error {
  * holds the files in the CALLED codeunit's static reach, each with every statement, zero-hit ones
  * included; it is NOT every compiled file. `contract-alpha2/cov.json` (`--codeunit 50652` on the
  * `scripts/r586-probe` project, not the contract probe's "Probe Cut") lists 3 of the 10 compiled
- * files, one of them reached by nothing with all its statements at 0 hits; the Q23 CDO call lists 478 of the 658 compiled files, unreached files included whole.
+ * files, one of them reached by nothing with all its statements at 0 hits; the Q23 call on a partner project lists 478 of the 658 compiled files, unreached files included whole.
  *
  * With an EMPTY index (0 + 0) nothing can hide, so the function returns before any comparison.
  * Otherwise:

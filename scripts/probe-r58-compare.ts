@@ -20,7 +20,7 @@
  *  - a fenced baseline that is not green while the hub's was
  *
  * REPORTED but not blocking, because each is a known-shaped GAIN or a bounded loss the operator
- * must read: `no-coverage` -> `survived`/`killed` (the 14 DO mutants R55 measured), `survived` ->
+ * must read: `no-coverage` -> `survived`/`killed` (the 14 mutants R55 measured), `survived` ->
  * `killed` (the hub was under-reporting), covering-set and `attribution` changes, moves to `error`.
  */
 import { readFile } from "node:fs/promises";

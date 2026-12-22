@@ -31,7 +31,7 @@ const OPERATOR_VERSION = "1.0.0";
  *
  * A one-row fixture is the common case, so a large share of those strand their tier on the default
  * path, where `--stop-hung-sessions` is off because it ends a session on the user's own server.
- * Measured on `do-rel2/Cloud`: 334 `repeat` loops, **313** comparing against `.Next(...)` and **292**
+ * Measured on a partner project: 334 `repeat` loops, **313** comparing against `.Next(...)` and **292**
  * matching `<rec>.Next(...) = 0` exactly.
  *
  * **The cession is the load-bearing half, and it had to be coded.** §3.2 dedup keys on the

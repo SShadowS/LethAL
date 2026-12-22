@@ -415,7 +415,7 @@ export class AppMethodIndex {
    * path needs a hard answer to "is this row from the artifact we compiled?" before it dares name a
    * procedure. The compiled package's own symbol reference is that answer — and it is the reason
    * the map must NOT be built by walking the batch dir: `prepareBatchProject` deliberately copies
-   * Document Output's 137 `.dependencies` sources (R39), whose objects are published by their OWN
+   * a project's `.dependencies` sources (137 on one partner project) (R39), whose objects are published by their OWN
    * apps, and naming a member from that copied text would be R29 with extra steps.
    */
   declaredObjects(): ReadonlySet<string> {

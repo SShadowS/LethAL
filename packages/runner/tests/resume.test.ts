@@ -2320,7 +2320,7 @@ describe("runSession --resume (R47)", () => {
   });
 
   test("a carried verdict's duration is excluded from this run's cost (R54)", async () => {
-    // Measured on a resumed Document Output sweep: timings reported 2200.4 s of "mutants" inside a
+    // Measured on a resumed partner project sweep: timings reported 2200.4 s of "mutants" inside a
     // 2109.7 s run, with `overhead` clamped to 0 hiding the contradiction — because a carried
     // mutant's duration was spent in a DIFFERENT run. These numbers exist to extrapolate what a
     // bigger run will COST, so time this run never spent must not be in them.

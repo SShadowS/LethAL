@@ -15,7 +15,7 @@
  *   2. A site qualifies iff: >=2 arguments; >=2 of them resolve to the SAME non-null type;
  *      those two differ in whitespace-normalised source text (a swap of identical text is a
  *      no-op, equivalent by construction); and `isMutableSite` holds.
- *   3. Denominator 19,132 — R13's shipped-mutant count on do-rel2/Cloud.
+ *   3. Denominator 19,132 — R13's shipped-mutant count on a partner project.
  *   4. Bar (a): >=13 MARGINAL mutants. Overlap with a shipped operator at the same site is
  *      reported, not subtracted — see the `--- overlap ---` section for why.
  *   5. The untyped share is reported, because it bounds the qualifying count from BELOW.
@@ -34,7 +34,7 @@ import { findEnclosingStatement, isStatementPosition } from "../packages/engine/
 import { buildSemanticContext } from "../packages/engine/src/semantic/context";
 import type { SourceFile } from "../packages/engine/src/semantic/symbol-table";
 
-/** R13's shipped-mutant count on do-rel2/Cloud — the axis bar (a) and bar (b) are stated on. */
+/** R13's shipped-mutant count on a partner project — the axis bar (a) and bar (b) are stated on. */
 const DENOM = 19132;
 
 const projectDir = process.argv[2] ?? "U:/Git/do-rel2/Cloud";
@@ -133,7 +133,7 @@ function lookupDeclaredType(scope: ALSyntaxNode, name: string): string | null {
       const ids = decl.namedChildren.filter(isName);
       if (!ids.some((i) => unquote(i.text) === wanted)) continue;
       // A `Label` declares as `basic_type` + `string_literal`, NOT `type_specification` — reading
-      // only the latter silently dropped every Label pair (50 of them on Document Output) into
+      // only the latter silently dropped every Label pair (50 of them on a partner project) into
       // "no declaration to read". Found by the discrepancy check below, not by inspection.
       const type =
         decl.namedChildren.find((c) => c.kind === "type_specification") ??

@@ -228,7 +228,7 @@ function text(t: string): PlannedPayload {
  * PR-576 (R1255, review BLOCK 1): the objects (start offsets) that keep today's object-level selector global: those
  * holding a guarded routine in one of `reachLatchRefusedOwner`'s four shapes (R313, R316, R303, R877). Such a routine has
  * no local placement, and its members are instrumented and scored today only because the global is in scope; the whole
- * object keeps it, and every routine of that object calls it. Measured population: 0 on DO (c7) and on every gate fixture.
+ * object keeps it, and every routine of that object calls it. Measured population: 0 on a partner project and on every gate fixture.
  */
 function objectsKeepingGlobal(components: readonly Component[]): Set<number> {
   const out = new Set<number>();

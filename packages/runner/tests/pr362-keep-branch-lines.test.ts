@@ -46,7 +46,7 @@ describe("PR-362: every keep entry branch against a real al-runner line", () => 
   test("4. the fixture holds no DO, DC or Continia text", () => {
     const corpus = /Continia|Document Output|Document Capture|\bCDO\b|\bCDC\b|\b6[89]\d{3}\b/;
     expect(corpus.test(raw)).toBe(false);
-    // The one replaced value: the 15-digit payment reference from a DO run became an invented one.
+    // The one replaced value: the 15-digit payment reference from a partner project's run became an invented one.
     expect([...raw.matchAll(/\b\d{15}\b/g)].map((m) => m[0])).toEqual(["000000001234567"]);
   });
 });

@@ -232,7 +232,7 @@ export const CONDITIONAL_LISTS: ReadonlySet<string> = new Set([
  * `begin ... end`", and ten operators used it as a proxy for "is this a statement at all". It is
  * not one: `if Cond then Rec.Validate(F, V);` puts the call in the `then_branch` slot, where a
  * statement is exactly what the grammar requires, and every one of those operators refused the site.
- * Measured on `do-rel2/Cloud` (R161): **1,118 call sites**, 723 in a `then_branch`, 253 in a
+ * Measured on a partner project (R161): **1,118 call sites**, 723 in a `then_branch`, 253 in a
  * `case_branch` body, 138 in an `else_branch`, 4 in loop bodies.
  *
  * The two predicates are kept SEPARATE rather than one widened, because the schemata compiler reads
