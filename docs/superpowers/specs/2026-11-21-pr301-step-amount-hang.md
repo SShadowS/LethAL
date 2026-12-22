@@ -1,5 +1,7 @@
 # PR-301 pre-commitment: a removed step amount set before the loop is hang-refused; an overrun quarantine names the stop (GitHub #52)
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Status: pre-commitment (coord PR-301, lethal-preproc, 2026-11-21), after the spec-adversary and the Opus build review
 (both: no BLOCK, every finding applied and red-checked), before the gates. Branch `lethal/pr-301`. Evidence:
 `/coord/handoff/PR-301/`. Invented AL only in anything committed.
@@ -53,9 +55,9 @@ Evidence: `/coord/handoff/PR-301/final-diff-<set>.txt`, `corpus4.log`.
 | set | removed | added | tuples moved | ordinals moved |
 |---|---|---|---|---|
 | fixtures (31 projects) | 1 (`sandbox-optin` `OptinLogic.Codeunit.al`, `remove-assignment`) | 0 | 0 | 0 |
-| CDO (6) | 0 | 0 | 0 | 0 |
-| DC (14) | 0 | 0 | 0 | 0 |
-| DO (7) | 0 | 0 | 0 | 0 |
+| partner corpus A (6) | 0 | 0 | 0 | 0 |
+| partner corpus B (14) | 0 | 0 | 0 | 0 |
+| partner corpus C (7) | 0 | 0 | 0 | 0 |
 | BC.History (519) | 5 (3 distinct files, `remove-assignment`) | 0 | 0 | 0 |
 
 - **Every removed site is a real hang, read by eye:**

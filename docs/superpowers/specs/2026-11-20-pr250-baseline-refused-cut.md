@@ -1,12 +1,14 @@
 # PR-250 pre-commitment: cut a mutant request's codeunit entry before a test whose BASELINE answer is an unkept refusal; stop a session that churns daemons without scoring
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Lane lethal-bugs, coord PR-250, 2026-11-20. The orchestrator's rulings (option (2); the owner's guard). Committed before any
 code.
 
 ## What happened (PERF-10b, 2026-11-19 22:36Z - 2026-11-20 01:09Z; `/coord/handoff/PR-217/perf10b.run.events.ndjson`)
-Test `CDO Aut Stat Bal Check Tests` (codeunit 68874).`CustomerWithNegativeBalance_WithDoNotSendNegativeBalanceFlag_ShouldNotCreateJournalLine`
+A partner test, `CustomerWithNegativeBalance_WithDoNotSendNegativeBalanceFlag_ShouldNotCreateJournalLine`,
 answers `NotRun` with upstream's by-value SetFilter refusal (correct upstream, alrunner's PERF-17) in the BASELINE, with no
-mutant. Every mutant request that holds codeunit 68874 meets the same refusal, which is not in the keep list, so the daemon closes
+mutant. Every mutant request that holds its codeunit meets the same refusal, which is not in the keep list, so the daemon closes
 (R612's cut), an after-refusal warm-up re-proves the lane's codeunits (~73 s, ~1,980 tests), and the rest of the mutant's group is
 re-sent once. It is not an unbounded loop: each mutant is re-sent at most once (the `resent` set). But y3 has 614 mutants covered by
 codeunit 68874, 457 of them by >= 50 codeunits: about 25 h of lane time of churn. Lane 2 closed 69 times on that one test; no

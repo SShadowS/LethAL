@@ -1,5 +1,7 @@
 # R396 pre-commitment: the R-387 al-runner speed-up on a real app
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Committed before any measured run. Task: `H:/lethal-coord/tasks/R-396/task.md`. Roadmap:
 `docs/roadmap/R396.md`.
 
@@ -7,8 +9,8 @@ Committed before any measured run. Task: `H:/lethal-coord/tasks/R-396/task.md`. 
 
 | Item | Value |
 | --- | --- |
-| Project | Continia Document Output, `U:/Git/do-lethal-53470`, commit `166e2fd6` (detached, clean). App `Cloud` (572 `.al` files, version 29.0.0.0), tests `Test`. |
-| Working copy | A scratch copy of `Cloud` and `Test`, made fresh before run (i). The ONE change: CDO's own compiled `.app` is deleted from the copy's `Test/.alpackages`, because otherwise al-runner refuses to start with `FATAL: duplicate app id f4b69b55… loaded at two different versions`. No source file is changed. All three runs use the SAME copy. |
+| Project | A partner project, commit `166e2fd6` (detached, clean). App `Cloud` (572 `.al` files, version 29.0.0.0), tests `Test`. |
+| Working copy | A scratch copy of `Cloud` and `Test`, made fresh before run (i). The ONE change: the project's own compiled `.app` is deleted from the copy's `Test/.alpackages`, because otherwise al-runner refuses to start with `FATAL: duplicate app id f4b69b55… loaded at two different versions`. No source file is changed. All three runs use the SAME copy. |
 | al-runner | The pinned build `H:/al-runner-builds/c39ad5de/al-runner.exe`. Each run's log starts with its `--version`, which must print `al-runner v2.12.0-main.c39ad5de`. |
 | packagesDir | The copy's `Test/.alpackages`. |
 | Scope | `--only src/Features/Recipients/CDORecipientMgt.Codeunit.al --tests-only <RecipientMgtTests>`, identical in every run. |
@@ -19,7 +21,7 @@ Committed before any measured run. Task: `H:/lethal-coord/tasks/R-396/task.md`. 
 
 **Why this scope.** The whole app is 41,352 deployed mutants, which is not feasible. That is an
 estimate: about 36 days on the new path and years on the old one (see "Estimates"). I chose
-`CDORecipientMgt` over the other two candidates for three reasons:
+the recipient codeunit over the other two candidates for three reasons:
 
 - its test codeunit has 21 tests, all green in a whole-suite al-runner probe;
 - it opens no `TestPage`;
@@ -40,7 +42,7 @@ the dry-run listing. It is written into the run log, and it is the same string i
 2. **Baseline green:** all 21 tests in the narrowed set are green at baseline in every run (no
    `baseline-red` caveat).
 3. **Coverage mode:** `coverageMode: "none"` in runs (i) and (ii). In run (iii) it is
-   `"al-runner"`; R383 measured that the multi-object guard refuses 0 CDO files.
+   `"al-runner"`; R383 measured that the multi-object guard refuses 0 of its files.
 4. **Build:** the `--version` line equals `al-runner v2.12.0-main.c39ad5de` in every run.
 
 ## The expectation
@@ -121,22 +123,22 @@ kraken container (Linux). What changes, and what does not:
 - **al-runner:** the same pinned source build, `c39ad5de`, now the Linux binary
   `/opt/al-runner/c39ad5de/al-runner`. Each run's log still starts with its `--version`, which
   must print `al-runner v2.12.0-main.c39ad5de`.
-- **Project:** the same Continia Document Output commit, `166e2fd6`, read from a checkout under
+- **Project:** the same partner project commit, `166e2fd6`, read from a checkout under
   `/work/src` once the owner has placed it there. The working copy is made from it exactly as
-  above (the one change is deleting CDO's own `.app` from `Test/.alpackages`).
+  above (the one change is deleting the project's own `.app` from `Test/.alpackages`).
 - **Scratch:** the run logs go to the session's scratch folder in the container instead of
   `C:/Users/SShadowS/AppData/Local/Temp/claude/r396/`. They are still not committed.
 - **Unchanged:** the scope, the three configs, the gates, the verdict expectation (per-mutant
   IDENTICAL between (i) and (ii)), the stop rules and the reporting rules.
 
-## Addendum 2, 2026-10-03: the project is CDO at 5f2a71d, not 166e2fd6
+## Addendum 2, 2026-10-03: the project is at 5f2a71d, not 166e2fd6
 
 Written before any measured run. Commit `166e2fd6` is not available in the container. The owner
 provided a different copy on purpose, and the orchestrator ruled (2026-10-03) to pin it instead of
 asking for `166e2fd6`. The verdict expectation ((i) against (ii): per-mutant IDENTICAL) does not
 depend on which commit is measured, because both runs measure the same tree.
 
-**What the figures describe.** Every figure from these runs describes Continia Document Output at
+**What the figures describe.** Every figure from these runs describes the partner project at
 `5f2a71d36215a83fa4a554de90637f151521feb5` (2026-07-07, app version 28.4.0.0), NOT the current
 product and NOT `166e2fd6`. They are a new baseline on the kraken container. The result says this
 again.
@@ -151,24 +153,24 @@ this addendum.
 | App | `Cloud`, 572 `.al`, 29.0.0.0 | `Cloud`, 554 `.al` (417 outside `.dependencies`, 137 under `Cloud/.dependencies/`, git-tracked and inside LethAL's and alc's scope), 28.4.0.0 |
 | Scope `--only` | `src/Features/Recipients/CDORecipientMgt.Codeunit.al` | `.dependencies/CDO/Codeunit/CDORecipientMgt.Codeunit.al` (relative to `Cloud`; codeunit "CDO Recipient Mgt.") |
 | Cardinality gate | 63 deployed | **63 deployed** (65 raw sites, 1 batch, nothing in `notInstrumented`), from the dry run on 5f2a71d. The gate still re-reads it with `--only` immediately before run (i). |
-| `--tests-only` | "the qualified name, copied from the dry-run listing" | Correction: `--tests-only` takes a path GLOB matched against the test file, and the dry run lists no tests. The value is `Src/Recipients/CDORecipientMgtTests.Codeunit.al` (relative to `Test`; it holds only codeunit 68933 "CDO Recipient Mgt. Tests", 21 `[Test]` procedures). Same string in every run. |
-| packagesDir | the copy's `Test/.alpackages` minus CDO's own `.app` | `/work/lethal-wt/cdo-r396/Test/.alpackages`, the 17 packages below |
+| `--tests-only` | "the qualified name, copied from the dry-run listing" | Correction: `--tests-only` takes a path GLOB matched against the test file, and the dry run lists no tests. The value is the path of one test codeunit file under `Src/Recipients/` (relative to `Test`; it holds only codeunit 68933, 21 `[Test]` procedures). Same string in every run. |
+| packagesDir | the copy's `Test/.alpackages` minus the project's own `.app` | `/work/lethal-wt/cdo-r396/Test/.alpackages`, the 17 packages below |
 | al-runner | (addendum 1) | `/opt/al-runner/c39ad5de/al-runner --version` prints `al-runner v2.12.0-main.c39ad5de` (checked). |
 
 **Packages, pinned.** The copy has no `.alpackages`. These 17 were downloaded from Cronus28's dev
-endpoint (under coord leases 002 and 003, released) with the bc-dev package download. The Continia
-apps resolve at 28.5 (Core Internal Activation at 28.0) while CDO declares 28.4.0.0 as the
-minimum; alc accepts that without a warning. **CDO's own app on Cronus28
-(`Continia Document Output_28.4.20697.40267`, an earlier LethAL-instrumented publish) is
+endpoint (under coord leases 002 and 003, released) with the bc-dev package download. The partner's
+apps resolve at 28.5 (its activation app at 28.0) while the project declares 28.4.0.0 as the
+minimum; alc accepts that without a warning. **The project's own app on Cronus28
+(version 28.4.20697.40267, an earlier LethAL-instrumented publish) is
 deliberately NOT in packagesDir**, as the original pre-commitment requires.
 
 | Package file | sha256 |
 | --- | --- |
-| `Continia Software_Continia Connector App_28.5.0.336834.app` | `82487ec6ad0f2e5b105aecdd4b09060898e69f49a7cc6ada06d88664fd8b3966` |
-| `Continia Software_Continia Core Internal Activation App_28.0.0.218906.app` | `c57fb082a313d61c8e7b1b6811c9e220dd54af9916e7d9999ad5ea270f60d3b8` |
-| `Continia Software_Continia Core_28.5.0.336883.app` | `8b09259ac3d5d7fb407c4aa64e4df2311293879b6cffa37abea414eaebafa52d` |
-| `Continia Software_Continia Delivery Network_28.5.0.336910.app` | `922e59ea6d22746714a032fe548d9dd8520757f6f6d5c560f1c1b5622f34cf6f` |
-| `Continia Software_Continia System Application_28.5.0.336834.app` | `5eee39f7f79dd7242e632c9bb3a8872870105618ac997f95fc2990ea6a0af7d4` |
+| partner dependency 1, 28.5.0.336834 | `82487ec6ad0f2e5b105aecdd4b09060898e69f49a7cc6ada06d88664fd8b3966` |
+| partner dependency 2, 28.0.0.218906 | `c57fb082a313d61c8e7b1b6811c9e220dd54af9916e7d9999ad5ea270f60d3b8` |
+| partner dependency 3, 28.5.0.336883 | `8b09259ac3d5d7fb407c4aa64e4df2311293879b6cffa37abea414eaebafa52d` |
+| partner dependency 4, 28.5.0.336910 | `922e59ea6d22746714a032fe548d9dd8520757f6f6d5c560f1c1b5622f34cf6f` |
+| partner dependency 5, 28.5.0.336834 | `5eee39f7f79dd7242e632c9bb3a8872870105618ac997f95fc2990ea6a0af7d4` |
 | `Microsoft_Any_28.4.53241.53758.app` | `e08ef542779c8758a6c1780bc25cb804ae833d6967c77fc430b25d2729b2fe22` |
 | `Microsoft_Application Test Library_28.4.53241.53758.app` | `cd619b16b502051041123a62f5c70629b98012f609328f2f1ff217f97b89ca6c` |
 | `Microsoft_Application_28.4.53241.53758.app` | `6e80099c53b4395f0fe22c62dd03ae8acd0daea9c055160047efa43b43261470` |

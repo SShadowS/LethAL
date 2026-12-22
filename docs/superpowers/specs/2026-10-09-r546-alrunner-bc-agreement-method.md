@@ -8,15 +8,15 @@ predicted here. Roadmap: `docs/roadmap/R546.md`. Coord task: R-546. Plan and its
 
 | Item | Value |
 |---|---|
-| Project | Continia Document Output at `5f2a71d` (app 28.4), worktree `/work/lethal-wt/cdo-r396`, clean, detached |
-| Target | `Cloud`; `--only .dependencies/CDO/Codeunit/CDORecipientMgt.Codeunit.al` (codeunit "CDO Recipient Mgt.") |
+| Project | A partner project at `5f2a71d` (app 28.4), worktree `/work/lethal-wt/cdo-r396`, clean, detached |
+| Target | `Cloud`; `--only <the recipient codeunit's file under .dependencies>` |
 | Tests | `Test`; `--tests-only <a partner test file>` (a partner test codeunit, 21 tests) |
 | Selector ids | `--selector-id 6175460 --control-id 6175459 --table-id 6175458` |
 | Operators | LethAL's default set at the measured commit; no `--operator` flag |
 | Packages | `/work/lethal-wt/cdo-r396/Test/.alpackages`, the 17 packages pinned by sha256 in the R396 pre-commitment, addendum 2 |
 
 Chosen because R396 already ran this slice end to end on al-runner (one batch, 63 mutants, green
-baseline, coverage not refused), because Cronus28 (BC 28.4) has run CDO 5f2a71d before, and because
+baseline, coverage not refused), because Cronus28 (BC 28.4) has run the project at 5f2a71d before, and because
 the file is one object with no `#if` (so neither [[R383]] nor [[R497]] applies). It is ONE codeunit
 and about 63 mutants: the agreement rate it yields bounds nothing beyond this slice, and the
 write-up says so.
@@ -48,8 +48,8 @@ that difference is the finding.
 - Flag: `--stop-hung-sessions`.
 
 **BC prerequisites, inside the lease.** Every check is per app id: the dev endpoint's per-app `dev/packages` read, or an extensions query `$filter=id eq <GUID>`. A list call filtered on our side does not count, and nothing lists every extension.
-- **P1.** The 5 Continia dependencies are installed (Core, System Application, Delivery Network, Connector App, Core Internal Activation), along with the Microsoft apps in the packagesDir. Each installed version must EQUAL the packagesDir file's version. If anything is missing or differs: STOP and report. A third-party dependency is never published.
-- **P2.** Record the resident CDO target (`f4b69b55-c90d-4937-8f53-2742898fa948`) version before and after. LethAL republishes the instrumented target itself.
+- **P1.** The 5 partner dependencies are installed, along with the Microsoft apps in the packagesDir. Each installed version must EQUAL the packagesDir file's version. If anything is missing or differs: STOP and report. A third-party dependency is never published.
+- **P2.** Record the resident partner target (`f4b69b55-c90d-4937-8f53-2742898fa948`) version before and after. LethAL republishes the instrumented target itself.
 - **P3.** Test app `1c350336-8dcb-42db-8c2f-b33d56c5e527`.
   - Fetch the published package into scratch, never into any `.alpackages`.
   - Normalise the `.al` sources to LF, then sha256 them. The multiset of hashes must equal the local `Test` sources', and the count must equal the number of local `.al` files, which must be more than 0.

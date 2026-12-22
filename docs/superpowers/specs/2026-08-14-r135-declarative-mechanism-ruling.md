@@ -45,9 +45,9 @@ per-mutant artifact for a real app is a whole-project publish. The measured figu
 | what | measured | source |
 | --- | --- | --- |
 | this probe, 2 tables, local container | 4.4 s publish + 0.66 s compile | this wave |
-| Continia Document Output, whole project, one deploy | 40.8 s | R45 |
-| DO, single file, 176 guards, hosted | 36–97 s | R90 |
-| DO, single file, 331 guards, hosted | publish TIMES OUT | R90 |
+| Partner project, whole project, one deploy | 40.8 s | R45 |
+| Partner project, single file, 176 guards, hosted | 36–97 s | R90 |
+| Partner project, single file, 331 guards, hosted | publish TIMES OUT | R90 |
 
 ## 3. The arithmetic Option A implies
 
@@ -59,14 +59,14 @@ over every mutant in the batch: **0.25 s of deployment per mutant**. Per-mutant 
 Under Option A each declarative mutant is its own artifact, so it pays a whole-project publish:
 
 - at this probe's local floor, 4.4 s + compile — **~18x** today's amortised per-mutant deployment;
-- at DO's own measured whole-project deploy, 40.8 s — **~163x**, because "amortised over 163" becomes
+- at the partner project's own measured whole-project deploy, 40.8 s — **~163x**, because "amortised over 163" becomes
   "once each".
 
-For the surface R135 names, the 658-file DO snapshot holds **91 CalcFormula lines** and **zero query
+For the surface R135 names, the 658-file partner project snapshot holds **91 CalcFormula lines** and **zero query
 objects** (2026-08-12 census, recorded on the row). Deploying 91 declarative mutants:
 
 - 91 x 4.4 s = **6.7 minutes** at the probe's floor, which no real project will see;
-- 91 x 40.8 s = **62 minutes** at DO's own measured publish cost, deployment alone, against the
+- 91 x 40.8 s = **62 minutes** at that project's own measured publish cost, deployment alone, against the
   40.8 s that campaign spends on deployment today for all 523 of its mutants.
 
 ## 4. The costs that are not time
@@ -114,16 +114,16 @@ publishing, and an answer to the coverage question in §4.3.
 
 ## 6. What this ruling costs, named
 
-- **91 CalcFormula lines** in the 658-file Document Output snapshot are unreachable. A wrong filter
+- **91 CalcFormula lines** in the 658-file partner project snapshot are unreachable. A wrong filter
   in a `CalcFormula` is a classic silent BC bug and LethAL will not find it. `lethal.remove-calcfields`
   mutates the executable `CalcFields(...)` CALL, which is a different bug; the formula itself is
   untouched.
-- **Query objects**: zero in the DO corpus, so this surface has no measured population at all. A
+- **Query objects**: zero in the partner project, so this surface has no measured population at all. A
   corpus that has them (BC.History) would need a census before the ruling could be said to cover it.
   Stated as a limit of the evidence, not as a claim that queries do not matter.
 - **Filter-bearing properties** — `DataItemTableFilter`, `SourceTableView`, `RunPageLink`/`SubPageLink`,
   `TableRelation` conditions — are uncounted. The nearest figure is the 154 declarative specs across
-  47 DO files that `isMutableSite` dropped when R40 first admitted pages (152 `negate-conditional`,
+  47 partner-project files that `isMutableSite` dropped when R40 first admitted pages (152 `negate-conditional`,
   2 `conditional-boundary`), which is a count of SPECS operators wrongly claimed, not of sites worth
   mutating. R144's report surface would turn that into a number a reader sees.
 

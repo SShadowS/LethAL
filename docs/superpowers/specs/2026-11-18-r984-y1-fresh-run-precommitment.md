@@ -1,4 +1,6 @@
-# R-984 y1 pre-commitment: one fresh end-to-end DO run on edge-4ebfe7913, every lever since t14 in, 3 lanes
+# R-984 y1 pre-commitment: one fresh end-to-end partner-project run on edge-4ebfe7913, every lever since t14 in, 3 lanes
+
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
 
 Lane lethal-bugs, 2026-11-18. Coord PR-154. Committed before the run.
 

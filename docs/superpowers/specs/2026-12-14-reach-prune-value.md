@@ -1,4 +1,4 @@
-# Is the bcdev reach prune worth more bc4 nights on Document Output (DO)?
+# Is the bcdev reach prune worth more bc4 nights on a partner project?
 
 Version 3, 2026-12-13, lethal-preproc, for the orchestrator. **Checked by lane code** (`review-code.md`, with its own scripts): it agrees with the
 recommendation, and its corrections are in. Offline only; no server was used.
@@ -60,7 +60,7 @@ and baseline times) and which sequences get audited. One in ten pruned survivors
 
 - The low ends for E-Mail and the Mgt file are lane code's: the same drops at PR-427's real test times.
 - The Q2 figure in the fourth column is left out: Q2 replayed nothing itself, so its run times cannot price that case.
-- **`on` on DO also needs `--no-kill-ledger`** (R1362). On Subscribers that alone costs 3-13% (R1403, by replay), so against today's
+- **`on` on this project also needs `--no-kill-ledger`** (R1362). On Subscribers that alone costs 3-13% (R1403, by replay), so against today's
   default its range spans zero. On E-Mail the run without the ledger is already the faster one (0.69, one real pair).
 - E-Mail's figure rests on one run. Nearly all of it is mutants that no covering test reaches (E0).
 
@@ -105,7 +105,7 @@ rule (PR-671 spec, section 2). The expected net is the "one replay each" column,
   is near that, from one run on a slowing server.
 
 ## If you agree
-1. PR-746 is dropped, and R1346 is closed with this page as evidence. PR-849 is parked: R1402 stays open, and "`on` is not recommended on DO"
+1. PR-746 is dropped, and R1346 is closed with this page as evidence. PR-849 is parked: R1402 stays open, and "`on` is not recommended on [the partner project]"
    stands. No bc4 request goes to the owner for either.
 2. PR-847 and PR-848 are finished, because both are built: one stops bad evidence, the other a false pass.
 3. One P3 item is filed: "drop in the first run". Its first step is offline: how many of the never-reached mutants the baseline's coverage
@@ -119,4 +119,4 @@ rule (PR-671 spec, section 2). The expected net is the "one replay each" column,
 - Test time only. Wall time also holds publishes, compiles and the time around each call.
 - All runs are from bc6, and three of them slowed (E-Mail, D1, D1m). The two scales are given because neither is right alone.
 - An audit at run times is priced at half of the double replay, as the product does. Q2's two measured audits cost 14.8 s.
-- Five files of DO are covered, not the whole app.
+- Five files of the project are covered, not the whole app.

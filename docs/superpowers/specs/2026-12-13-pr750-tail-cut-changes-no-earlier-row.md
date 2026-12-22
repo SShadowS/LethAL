@@ -27,7 +27,7 @@ does that: both stop after the killer (`cutAfterKiller`). A change made by the l
 under NONE fails the confirm. Every live confirm breaks the rule: it runs without PR-20's cut, because `cutAfter` has no covering
 set for NONE, while a live reproduction keeps the kill's cut. So does every live reproduction after a pair's confirm (a pair that gave a NONE answer but no
 mutant answer). There the confirm can pass and the kill reproduce, and it is scored. Examples of live confirms: a pair whose cut was stripped (unflagged, or the
-re-run after a kept-refusal drift), a timeout kill, a pair that was not sent or gave no NONE answer. T1 and the DO proof counted 0 half-answered pairs.
+re-run after a kept-refusal drift), a timeout kill, a pair that was not sent or gave no NONE answer. T1 and the partner-project proof counted 0 half-answered pairs.
 
 ## What is known
 - **Measured (PR-741, R1388):** one codeunit, no mutant, 2 builds (0419267d4 and a71594324). The mid cut changed 4 rows on 0419267d4. Two tail cuts
@@ -109,19 +109,19 @@ Prediction: 0 rows differ.
 | Run | Survivors | Had a tail cut | Of those, in a risk codeunit | (mutant, codeunit) pairs cut |
 |---|---|---|---|---|
 | PR-741's proof on a partner project (0419267d4, 4 files) | 288 | 123 | 73 | 292 |
-| PR-717 T1 (a71594324, all of DO) | 9,747 | 7,336 | 4,998 | 39,899 |
+| PR-717 T1 (a71594324, all of a partner project) | 9,747 | 7,336 | 4,998 | 39,899 |
 
 No covering test was missing from the baseline order in either run. The counts are estimates by PR-20's rule alone: cuts made only by R998 or PR-250
 are missed, and a tail that has to stay in because of a name clash (#8059) is counted. The harness applies both rules (after the last covering
 test, or before the first refusal the daemon does not keep) to its own baseline on `current`, leaves name clashes aside, and prints the exact numbers. "Risk codeunit": the test codeunit's own source names a number sequence, a single-instance codeunit, a bound subscriber,
 isolated storage or `Random`. State reached through other code is missed.
-- **d1, survivors: all 123** of the DO proof, every cut pair, uncut against cut. A finding is a covering row that passes with the cut and
+- **d1, survivors: all 123** of the partner-project proof, every cut pair, uncut against cut. A finding is a covering row that passes with the cut and
   fails or is refused uncut.
 - **d1k, kills:** the kills of the same run (217 in all) whose killing test ran inside a cut entry. Kills measured alone are left out and counted. The cut version must
   first show the stored fail; if not, the kill is listed apart. A finding is a kill whose killing test fails with the cut and gives anything but a fail uncut.
   The time of every uncut run is recorded.
 - **d2, survivors: 600 of T1's 7,336**, a seeded random draw: 400 of the 4,998 in a risk codeunit, 200 of the other 2,338. It needs an
-  instrumented app of all of DO. T1's verdicts come from another build, so a survivor whose cut version does not pass on
+  instrumented app of all of that project. T1's verdicts come from another build, so a survivor whose cut version does not pass on
   `current` is listed apart and replaced by the next one drawn.
 - **The instrumented app for d1:** a captured run of the same four files left one, built by another LethAL head. d1 first checks that every
   mutant id names the same site, and that the cut version reproduces the stored row. If not, it is built again.
@@ -167,7 +167,7 @@ uncut; tail cut of `E` alone, flagged (it keeps the refused `D`); tail cut from 
   would have shown R1094 going stale.
 - The fact is gate-only: a session does not measure it and does not read it.
 - **What it cannot see:** other shapes that al-runner judges over the whole set of tests. Read in source: the BC 29 test-handler
-  callback after the last test can turn every earlier pass into a refusal, and a data-driven test changes the runner. A search of DO's source found
+  callback after the last test can turn every earlier pass into a refusal, and a data-driven test changes the runner. A search of the partner project's source found
   neither, so part 1 cannot measure them either. They are filed as a known limit.
 
 **Pre-commitment:** before the code, the six answers of the app on `current` are recorded here, with the exact texts. Uncut `E` must show `DRan` set: if
@@ -213,7 +213,7 @@ Three comments in LethAL's code rest on R1094 and are corrected: the `through` c
 - Stripping the `through` cut from an unflagged pair makes the uncut confirm described above. Whether an unflagged pair may now keep its cut is a
   verdict change: filed apart, not done here.
 - A gapped entry (a name clash, #8059) goes out unflagged. With the new rule its middle test is really skipped, and rows can turn to
-  refused: a lost verdict, not a wrong one. T1, T2, U1, U2 and the DO proof counted 0 such requests.
+  refused: a lost verdict, not a wrong one. T1, T2, U1, U2 and the partner-project proof counted 0 such requests.
 
 R1094 and R1388 are corrected in the docs push after PR-844.
 
@@ -246,7 +246,7 @@ d1k or d1 finds something. Neither option touches the false-survivor direction.
 |---|---|---|
 | (a) | 18 requests; PR-741's took 3 to 9 s each | 5 min |
 | d1 and d1k | about 510 pairs, two versions; T1 averaged 0.74 lane-seconds per mutant entry, plus daemon restarts | 20 to 30 min |
-| (b) | about 2 baseline passes of DO's tests | 15 min |
+| (b) | about 2 baseline passes of the partner project's tests | 15 min |
 | d2 | about 3,300 pairs, two versions, 8 lanes, plus building the instrumented app | 60 to 90 min |
 
 Order: (a), d1 with d1k, (b), d2. Each stops the next if it finds something.

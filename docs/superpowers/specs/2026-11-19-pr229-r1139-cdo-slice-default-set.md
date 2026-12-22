@@ -1,4 +1,6 @@
-# PR-229 pre-commitment: the CDO slice re-measured on BC with the default operator set (R1139)
+# PR-229 pre-commitment: the partner slice re-measured on BC with the default operator set (R1139)
+
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
 
 Coord PR-229 (lethal-code, 2026-11-19). Roadmap: R1139 (on lethal/pr209 until PR-209 merges). Related: R594, R855,
 R1136, PR-209 (`condition-true` and `blank-argument` default-on). Evidence: `/coord/handoff/PR-229/`.
@@ -6,7 +8,7 @@ R1136, PR-209 (`condition-true` and `blank-argument` default-on). Evidence: `/co
 ## 1. What runs
 - **LethAL:** PR-209's head `b452b65b0`, which is the default operator set with the two new operators on. Its worktree is
   `/work/lethal-wt/pr209-bc3`.
-- **CDO:** `/work/lethal-wt/cdo-r396` at `5f2a71d`, read-only.
+- **Source:** the pinned partner checkout at `5f2a71d`, read-only.
 - **The v3 scope check, first:** R594's exact scope on al-runner v3 `current` (`edge-4ebfe7913`), default set
   (`v3-scope.sh`).
   - It must show **0 `timeout-killed`**, or nothing is leased.
@@ -21,7 +23,7 @@ R1136, PR-209 (`condition-true` and `blank-argument` default-on). Evidence: `/co
 - **No `--profile`:** the default set.
 
 ## 2. The predictions (BC is the oracle, R1139)
-- **Mutant count per leg: 78** = R594's 65 + R1139's 13. The 13 are in `CDORecipientMgt.Codeunit.al`: `condition-true`
+- **Mutant count per leg: 78** = R594's 65 + R1139's 13. The 13 are in one codeunit: `condition-true`
   at lines 15, 28, 34, 36, 44, 60, 64, 70, 78, 85; `blank-argument` at 36, 40, 42.
 - **The 65 old rows:** joined with `docs/measurements/r594/bc3-A.report.json` and `bc3-B.report.json` on the full site
   key (file, start and end index, line, operator).
@@ -50,7 +52,7 @@ R1136, PR-209 (`condition-true` and `blank-argument` default-on). Evidence: `/co
   order; every old VERDICT equal (A 53 / 12, B 53 / 8 / 4); leg B's covering sets equal; all 13 new rows equal to v3's
   row, verdict and killer.
 - **The BLOCK:** 3 old rows per leg (6 rows) changed their KILLING TEST, with the verdict unchanged:
-  - `CDORecipientMgt.Codeunit.al` line 34 `lethal.negate-conditional`;
+  - the same codeunit, line 34 `lethal.negate-conditional`;
   - line 34 `lethal.toggle-blank-string`;
   - line 35 `lethal.remove-assignment`.
   - R594's `AddRecipientsFromTable_WhenFirstToRecipientHasContactNo_ShouldSetFirstToContactNo` became

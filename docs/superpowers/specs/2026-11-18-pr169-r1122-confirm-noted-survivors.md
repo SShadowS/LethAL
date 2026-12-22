@@ -93,7 +93,7 @@ duplicate and no unmatched keys).
 ## 0d. Amendment 4 (2026-11-18, before the retry): bc4 now runs LethAL Control 1.0.0.27 (PR-180, R1127)
 - **What changed on bc4:** bcdev starts each test on Base Application's default WorkDate (2026-11-01 on bc4), not today.
   1.0.0.26 cannot come back (a downgrade). DO was restored again, at 30.0.20775.39390.
-- **Checked offline:** PR-180 lists 101 DO tests that read WorkDate (`/coord/handoff/PR-180/m2/compare.tsv`). NONE of
+- **Checked offline:** PR-180 lists 101 partner-project tests that read WorkDate (`/coord/handoff/PR-180/m2/compare.tsv`). NONE of
   them covers any of the 64 selected mutants (their covering tests in PR-155's v3 report). PR-180 also measured 0
   baseline-outcome changes between 1.0.0.26 and 1.0.0.27 over those 101.
 - **Pre-committed: the bc rows of §0a item 5 stand unchanged, with no exception for WorkDate.** Any row difference is
@@ -213,7 +213,7 @@ of BC's correction at a fraction of its cost.
   edit that keeps every key the same and changes behaviour is not caught. The docs say: run both from one commit.
 
 ## 8. Pre-committed predictions for the first live use (if built)
-On PR-155's scope (DO, the 50 candidates' lines and 7 operators, edge-4ebfe7913, bc4), reusing PR-155's v3 report:
+On PR-155's scope (a partner project, the 50 candidates' lines and 7 operators, edge-4ebfe7913, bc4), reusing PR-155's v3 report:
 - **The confirm run selects 35 noted keys plus 29 unnoted ones** (n = 30 is above the 29 unnoted, so all are taken):
   64 mutants in all. No selection refusal.
 - **BC kills 8 of the 35 noted ones,** M0001, M0002, M0047, M0048, M0049, M0082, M0083 and M0084 by PR-155's codes,

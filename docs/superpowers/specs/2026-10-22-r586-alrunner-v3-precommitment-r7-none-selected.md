@@ -1,5 +1,7 @@
 # R-586 pre-commitment r7 (R-632): `none-selected-exit` becomes a defect fact
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 This was drafted on 2026-10-22 by the R-632 builder. The draft came BEFORE any code for it and before any live run.
 Lane bugs committed it to master before B's code and before any live `--regate`.
 
@@ -74,7 +76,7 @@ release notes or another build.
      is a BLOCK to investigate, never a reason to re-record.
    - **On `pass`,** `current/.gated` takes the new commit. Nothing moves in `failed/` or `held/`.
 2. **alpha.3, gated at the new commit by the next alpha run. Predicted: `gate-fail` on D1 and D1c.**
-   - The cause is #5606: the pre-commitment's `v3-alpha3-companyopen` row, "all 63 CDO mutants `error` on alpha.3".
+   - The cause is #5606: the pre-commitment's `v3-alpha3-companyopen` row, "all 63 partner-slice mutants `error` on alpha.3".
      It was measured on alpha.3 before the pin ruling.
    - Leg C on alpha.3: `pass`, because exit 6 comes with no document, which reads `defect-present`. It was measured
      on 2026-10-22 under the old classification, where the fact read `matches`; the observable is the same.

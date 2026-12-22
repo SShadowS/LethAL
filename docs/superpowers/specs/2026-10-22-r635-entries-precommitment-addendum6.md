@@ -1,5 +1,7 @@
 # R-635 pre-commitment, addendum 6: the merged head after R-646b
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Committed by lethal-code on 2026-10-22, before any run it names. It amends addenda 4 and 5. Everything not restated
 stands.
 
@@ -19,7 +21,7 @@ stands.
   - **`itest:lend`** on a free bc server: PASS against its own frozen expectations (`docs/gates/lend.md`).
   - **v3 leg E1** (sandbox-app, entries): 0 per-mutant differences against its edge one-shot control (E0-S's report
     from run 5) and `bcdev.baseline.json`, 1 daemon, prefetch drops 0, echo mismatches 0.
-  - **v3 leg E3a** (CDO, entries, secondEcho on): 0 per-mutant differences against its edge one-shot control (E0-D's
+  - **v3 leg E3a** (partner slice, entries, secondEcho on): 0 per-mutant differences against its edge one-shot control (E0-D's
     report from run 5) and bc3-A, 1 daemon, prefetch drops 0, echo and second-echo mismatches 0.
 - **Concurrency:** one gate per server, under leases taken only when a slot is free and released at once. E1 and E3a
   are local heavy jobs (the limit is 3).

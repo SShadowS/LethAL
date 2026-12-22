@@ -1,5 +1,7 @@
 # Pre-commitment: GH-06, tree-sitter-al 4.3.0 against the AL compiler parser
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Written and committed BEFORE the positive controls and the reference-corpus runs. Nothing above
 "Measured" is edited after. Plan: docs/superpowers/plans/2026-09-27-GH-06-tree-sitter-vs-compiler-ast.md.
 Issue: GitHub #6.
@@ -34,8 +36,8 @@ Control rule, applied mechanically:
 | path | files expected |
 | --- | ---: |
 | fixtures/ | 68 |
-| U:/Git/do-rel2/Cloud (reference corpus; do-lethal/Cloud is the SAME hash, not run) | 417 |
-| U:/Git/DC/Cloud | 475 |
+| partner project A's Cloud app (reference corpus; a second checkout is the SAME hash, not run) | 417 |
+| partner project B's Cloud app | 475 |
 | U:/Git/BusinessCentral.Sentinel | 67 |
 | U:/Git/BC.History/BusinessFoundation | 104 |
 | U:/Git/BC.History/System Application | 1718 |
@@ -111,10 +113,10 @@ comparable files (12,467 of 12,469 listed).
 | fixtures/: six kinds agree; call-probe gap 9 explained, 0 unexplained; U = 0 | exactly that (68 of 68 comparable) | yes |
 | BC.History parts: over-claims only under R2 | BusinessFoundation 0 tree-sitter-only; System Application 1, guarded; BaseApp 34 tree-sitter-only UNEXPLAINED (C1b, `asserterror` before a call on an array element) | no, for BaseApp |
 | BC.History parts: the R215 and #20 to #23 shapes at ZERO | none of the 261 unexplained records is one of those shapes | yes |
-| No reference corpus produces an over-claim that survives the filtered pipeline | two survive: C1b (BaseApp, `void-method-call` on the split fragment) and C2 (do-rel2, `remove-not` and `void-method-call` in an inactive `#if` arm) | no |
+| No reference corpus produces an over-claim that survives the filtered pipeline | two survive: C1b (BaseApp, `void-method-call` on the split fragment) and C2 (partner project A, `remove-not` and `void-method-call` in an inactive `#if` arm) | no |
 
 Rule outcomes: R4 fired once (BaseApp, `UnaryPlusExpression`); ruled in `f11a9fc`, then corrected to a
-mapping in `b645a9b`, and all seven corpora re-run. R1 excluded two DC files (tree-sitter ERROR 6,
+mapping in `b645a9b`, and all seven corpora re-run. R1 excluded two partner project B files (tree-sitter ERROR 6,
 MISSING 0; the compiler parses both clean): cluster P1. No cluster was UNRESOLVED.
 
 Recorded, not changed: R2 recognises only `preproc_conditional*` spans, and tree-sitter-al 4.x also

@@ -1,4 +1,6 @@
-# R-984 DO window t11 pre-commitment: head 045a15cc (PR-55's alone confirm), same build edge-847b1fa5a, resume dos3
+# R-984 partner-project window t11 pre-commitment: head 045a15cc (PR-55's alone confirm), same build edge-847b1fa5a, resume dos3
+
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
 
 Lane lethal-bugs, 2026-11-16, committed before the window starts. Head: master 045a15cc (t10's 4ad78fa6 + PR-55 1040c95b + PR-79 +
 PR-82; since 1040c95b no file under `packages/` changed). **al-runner: edge-847b1fa5a, pinned by explicit path in

@@ -1,5 +1,7 @@
 # Rung 2 — pre-commitment
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 **Written and COMMITTED before the run, before any verdict is seen.** Campaign
 `2026-08-08-r85-swap-population`. R85 instrument (b), second attempt, using R127's `--operator`.
 

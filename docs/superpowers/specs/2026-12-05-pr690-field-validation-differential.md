@@ -1,10 +1,12 @@
 # PR-690 pre-commitment: field validation as a generated BC differential (family `field-validation`)
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Coord PR-690, lethal-bugs, 2026-12-05. Written before any al-runner or BC run. Branch `lethal/pr-690`.
 
 ## Why
-- **The pick:** PR-687's candidate A, the orchestrator's next family after FlowFields. DO weight: `Record.Validate`
-  is reached by 69 of DO's c8 tests (160 calls) and `TestField` by 73 (115 calls). DO's source holds 288 Validate calls,
+- **The pick:** PR-687's candidate A, the orchestrator's next family after FlowFields. A partner project's weight: `Record.Validate`
+  is reached by 69 of its c8 tests (160 calls) and `TestField` by 73 (115 calls). Its source holds 288 Validate calls,
   377 OnValidate triggers, 204 TableRelations (63 conditional, 7 with ValidateTableRelation = false), 33 NotBlank and
   49 MinValue/MaxValue properties.
 - **Family depth:** `TableRelation` appears in 4 family lines, NotBlank in 1, MinValue/MaxValue in none, TestField in

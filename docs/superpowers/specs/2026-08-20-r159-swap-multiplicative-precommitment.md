@@ -1,5 +1,7 @@
 # R159 pre-commitment: `swap-multiplicative`, the half that was held
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Written **before** the live run. A verdict that differs from this document is a finding, not a
 number to update.
 
@@ -19,7 +21,7 @@ zero is impossible BY CONSTRUCTION:
 `x * y` with a variable, field or call divisor — the only shape that could divide by zero — is
 simply not claimed.
 
-**Measured on `do-rel2/Cloud`:** 34 multiplicative expressions, 27 with both operands numeric
+**Measured on a partner project:** 34 multiplicative expressions, 27 with both operands numeric
 (20 `*`, 7 `/`), of which **25 qualify** — 18 `*` sites with a literal divisor, all 7 `/` sites, and
 2 `*` sites refused. 25 clears R13's bar of 13 **with no screen at all**, where the spike's unscoped
 27 needed one.
@@ -31,7 +33,7 @@ a judgement.
 
 | project | sites |
 | --- | ---: |
-| `do-rel2/Cloud` | **25** |
+| partner project | **25** |
 | `fixtures/sandbox-data` | **4** |
 | `fixtures/sandbox-app` | **1** |
 | `examples/gift-card` | 0 |

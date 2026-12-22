@@ -1,5 +1,7 @@
 # PR-463 (R1219): where the ~0.25 s of login wall per entry goes — pre-commitment r3 (measure only)
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 lethal-code, 2026-11-27. Written before any run. Nothing is built.
 - **r1** was 970a40036.
 - **r2** (3e11e166c) answered its spec-adversary: B1-B3, S1-S5 and the NITs.
@@ -50,7 +52,7 @@ lethal-code, 2026-11-27. Written before any run. Nothing is built.
 
 ## The question, restated (B2)
 
-- PR-439 attributed ≈ 43% of DO's mutants phase to `testsParts.loginMs`, ≈ 240-265 ms of WALL per entry.
+- PR-439 attributed ≈ 43% of a partner project's mutants phase to `testsParts.loginMs`, ≈ 240-265 ms of WALL per entry.
   - That was measured with 3 workers on cores 0-11 at a mean load1 of ≈ 89 (PR-439 findings): about 5-7× CPU
     oversubscription.
 - PR-458's "≈ 6 ms per replayed login" was a NET figure, and it has been corrected. The GROSS saving per replay is

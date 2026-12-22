@@ -1,5 +1,7 @@
 # PR-94 pre-commitment: send `runSelectedOnly` on serve requests whose entries are all whole or prefix-cut, so L4's cut stops running the tail (R1094)
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Coord PR-94 (2026-11-16). Evidence: R1094 (lethal-preproc, PR-91's probe) and this spec's own probe (`/coord/handoff/PR-94/probe.ts`).
 
 ## The problem
@@ -102,7 +104,7 @@ the test execution in cut entries produces rows nobody reads.
   declaration order. If not, the build stops.
   - **Reported, not predicted:** the wall, `testsMs` summed over requests, `selectedOnlyRequests`, `selectedOnlyTestsSkipped`,
     daemon closes, and `serve-drift-after-kept-refusal` count, before and after.
-  - The expected direction: less test time. preproc's estimate is about 400 s per full DO window. This slice's figure is
+  - The expected direction: less test time. preproc's estimate is about 400 s per full window. This slice's figure is
     reported as measured.
 - **R1094's status** moves to done when this lands (`done (<commit>)`), with the measured slice saving.
 
@@ -113,8 +115,8 @@ The text above is left as it was committed. Two things are settled before any me
   Mid, Beta, each carrying state forward from OnRun). The full run gave Zeta 101, Alpha 202, Mid 209, Beta 210. A
   `runSelectedOnly` prefix of 2 gave Zeta 101 and Alpha 202; a prefix of 3 added Mid 209. Both are equal to the full run's
   first rows, in DECLARATION order, not alphabetical. So the build went ahead.
-- **The DO slice is changed, at the orchestrator's direction (2026-11-16):** it is the e-document slice PR-89's measurement ran
-  (`/coord/handoff/PR-89/m1/`; CDOEDocumentResponse, CDOSetupMigrationMgt, CDOeDocsSendingProfileSubs, CDOeDocumentsDispatcher;
+- **The slice is changed, at the orchestrator's direction (2026-11-16):** it is the e-document slice PR-89's measurement ran
+  (`/coord/handoff/PR-89/m1/`; four partner codeunits;
   864 mutants). It replaces PR-67's import/export codeunit, because its prefetch, 72% of its serve time, is where L4's cut
   entries are. Both arms are fresh runs at `--workers 1`, on the same build pin and config:
   - BEFORE on master at this PR's base;

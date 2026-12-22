@@ -170,8 +170,8 @@ Measured on a fake runner by lethal-bugs, 750 random sessions a mode, 47,250 mut
 
 | | Covered mutants | Can be split | Test entries |
 |---|---|---|---|
-| `CDOCustomer.TableExt.al` | 241 | 70 | 630 |
-| `CDOUpgradeTagDefinitions.Codeunit.al` | 53 | 53 | 214 |
+| table extension 1 | 241 | 70 | 630 |
+| codeunit 1 | 53 | 53 | 214 |
 | **Together** | **294** | **123** | **844** |
 
 Kill counts are not given in this public text (the task's rule: no score). The judge checks them against the stored run; they are in `/coord/handoff/PR-906/`.

@@ -1,5 +1,7 @@
 # PR-199 design and pre-commitment: a hung BASELINE test should cost one test, not the run (R1113 fix 3)
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Coord PR-199 (lethal-code, 2026-11-19). Roadmap: R1113, fix 3. Evidence: `/coord/handoff/PR-199/`, `/coord/handoff/PR-67/before/`,
 `/coord/handoff/PR-68/full-quarantined/` and `changed-quarantined2/`, and `/coord/handoff/PR-68/friction.md`.
 
@@ -20,9 +22,9 @@ Coord PR-199 (lethal-code, 2026-11-19). Roadmap: R1113, fix 3. Evidence: `/coord
   `in-flight-unknown`, the session is latched unsafe, and a quarantine is recorded. R658's message follows: "LethAL's stop was
   confirmed and tombstoned the op, but BC never sent its 408; the control-app lease will read clean and must not be trusted
   until an NST restart".
-- **All three DO hangs on bc4 (BC 29) were this case:** LethAL's own stop `confirmed`, and no answer from BC within 30 s.
-  - two were Azure tests, which reach `CTS-SYS Http`;
-  - one, `CDO Data Upgrade Tests.StaleExpiryUpgrade_ClearsOnlyTheCurrentCompany`, has no network call.
+- **All three partner-project hangs on bc4 (BC 29) were this case:** LethAL's own stop `confirmed`, and no answer from BC within 30 s.
+  - two were Azure tests, which reach a vendor HTTP codeunit;
+  - one, `StaleExpiryUpgrade_ClearsOnlyTheCurrentCompany`, has no network call.
 - **So the question is not the budget.** It is why BC does not answer the held request after `StopSession`, and what can
   safely count as a stop when it does not.
 
@@ -97,7 +99,7 @@ This version measures only shapes whose wait ends by itself first. Every shape i
 - **bc2, for BC 28's 408 form:** after M1a, S3 once on bc2 under its own lease, with the same witness. This is a measurement
   before any bc2 gate leg is pre-committed.
 - **What this cannot show:**
-  - the third DO hang (no network);
+  - the third hang (no network);
   - an unbounded network wait.
 
   The chosen design states both gaps. The DO test itself is not rerun, because it hung only intermittently.
@@ -184,12 +186,12 @@ DO Test, then doctor ok. The run used lease attempt 075 throughout. Evidence: `/
 
 **So no change to LethAL's stop or confirmation is justified by this measurement.**
 
-**Where fix 3 goes instead.** PR-200's company-creation probe on bc4, on the same day, found the likelier cause of DO's baseline
+**Where fix 3 goes instead.** PR-200's company-creation probe on bc4, on the same day, found the likelier cause of the partner project's baseline
 quarantines (`/coord/handoff/PR-200/bc4/result.md`):
 - a test that creates a company, commits, deletes it and commits (T3) got an unprompted BC 400 "begin transaction world not
   called", and the run was quarantined;
 - from then on, every web-service call was 401, and bc4 needed a restart;
-- DO's hung tests create companies, and two of them commit.
+- The partner project's hung tests create companies, and two of them commit.
 
 Fix 3 therefore continues in the company-writes work, preproc's PR-212, not here. PR-199 is submitted as this measurement,
 with no code change.

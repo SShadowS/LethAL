@@ -1,4 +1,6 @@
-# R-984 DO window t12 pre-commitment: head ca65306e (PR-88's VmHWM memory sensor), same build edge-847b1fa5a, resume dos3
+# R-984 partner-project window t12 pre-commitment: head ca65306e (PR-88's VmHWM memory sensor), same build edge-847b1fa5a, resume dos3
+
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
 
 Lane lethal-bugs, 2026-11-16, committed before the window starts. Head: master ca65306e (t11's 045a15cc + PR-88 10cfbfca + PR-92;
 since 10cfbfca no file under `packages/` changed). **al-runner: edge-847b1fa5a, pinned by explicit path in

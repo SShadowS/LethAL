@@ -5,7 +5,7 @@ Written before any operator code. Nothing below is edited afterwards; an OUTCOME
 ## 0. Why this candidate and not another
 
 [[R181]]'s ruling landed on [[R013]] on 2026-08-31: canonical minimal edit, three admission grounds,
-floor of 36 marginal SITES on the reference corpus `do-rel2/Cloud`, with a 36-to-44 band treated as
+floor of 36 marginal SITES on the reference corpus (a partner project), with a 36-to-44 band treated as
 undecided because the floor moves that far across corpora.
 
 Temporal was chosen over `subscript_expression` (53) for one reason: **its margin makes it robust to

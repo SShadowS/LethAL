@@ -240,7 +240,7 @@ No verdict, count or warning of a run without such a change moves, and no figure
 ## Cost
 A: one more bound check per lane and batch. B: one digest at the start and one per deploy (about 0.1 s for 70 MB of packages). The binary and the two files: three stats per daemon start and per one-shot call.
 
-No Document Output run was made for it (the orchestrator's ruling, 2026-12-15): a full run varies by more than the cost. Estimated from a stored full run (1 batch, 6 lanes, 7,449 bound checks at 0.23 s, 245 minutes):
+No partner-project run was made for it (the orchestrator's ruling, 2026-12-15): a full run varies by more than the cost. Estimated from a stored full run (1 batch, 6 lanes, 7,449 bound checks at 0.23 s, 245 minutes):
 A about 3 s, B under 1 s, the stats well under 1 s. Measured: `listTestInputs` on that run's test project takes 0.531 ms, the plain list 0.509 ms (1,000 calls each, in turns, one core), so about 0.2 s in all. Together under 5 s, less than 0.1 %.
 
 ## Not covered

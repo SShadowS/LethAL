@@ -1,5 +1,7 @@
 # PR-44 pre-commitment: hang refusals for t5's remaining real-hang shapes (PR-41 step 2)
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Status: pre-commitment (coord PR-44, lethal-code, 2026-11-16), before the build. It lands only after lethal-bugs confirms DO window
 t7 has started: t7 pins its own head, and a change to the mutation set would void its baseline reuse. Evidence:
 `/coord/handoff/R-984/t5-timeouts.md`, `/coord/handoff/R-984/t6.run.report.json`, `/coord/handoff/PR-44/`. Method: PR-37's
@@ -54,7 +56,7 @@ most loop bounds set before a loop end the loop when left at their default.
 
 ## Addendum 1 (2026-11-16, the measurement; the orchestrator's ruling: rule A alone)
 
-Measured (`/coord/handoff/PR-44/measure.md`; corpus before = PR-37's `corpus-after2`, unchanged since; DO against t6's report,
+Measured (`/coord/handoff/PR-44/measure.md`; corpus before = PR-37's `corpus-after2`, unchanged since; the partner project against t6's report,
 t5's for sites t6 never reached):
 - **Rule A** removes 1 corpus site (killed) and 6 sites on a partner project (3 timeout-killed: M11468's, M11934's and a third t6 timeout, at line
   247 of the same table; 1 killed, 1 no-coverage, 1 never reached). That is **3 hangs per 5 scored sites lost**, far above PR-37's
@@ -74,7 +76,7 @@ covers it.
 Rule A as built climbed any `and`/`or` and accepted `=` and `<>` alike, so it also refused exits a toggle cannot hang. Examples:
 - `until X <> ''` or `while X = ''`: the toggle ends the loop sooner;
 - `until (X = '') or (N > 10)`: the other side still ends the loop;
-- one of the six DO sites it removed was such an exit (`... <> '') or (... Next() = 0)`).
+- one of the six partner-project sites it removed was such an exit (`... <> '') or (... Next() = 0)`).
 
 Once X has emptied, the toggled comparison is fixed: `=` is false, `<>` is true. A `not` flips it. Rule A now follows that value
 up to the loop, as R572's walk does:

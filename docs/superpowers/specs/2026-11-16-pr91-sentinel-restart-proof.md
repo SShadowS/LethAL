@@ -4,9 +4,9 @@ Status: **CLOSED, NOT BUILT** (owner, q-20261116T214008-a938ded5, 2026-11-16). L
 
 **The close note: do not reuse the old figure.**
 - **The old estimate.** This spec (and R1092, PR-90) gave the restart warm-up as "~16-20 s of each ~25 s re-proving the
-  codeunits' tests", 2,400-3,000 s per DO window. That was inferred by subtracting plain-source start costs (a cached compile
+  codeunits' tests", 2,400-3,000 s per window. That was inferred by subtracting plain-source start costs (a cached compile
   of 2-5 s) from ~25 s. It was wrong.
-- **The measured split** (r2 review finding 6, then `/coord/handoff/PR-91/p3.ts` on the FULL instrumented DO app: 43,518
+- **The measured split** (r2 review finding 6, then `/coord/handoff/PR-91/p3.ts` on the FULL instrumented partner app: 43,518
   deployed mutants, edge-4ebfe7913, two fresh daemons in turn):
 
 | part of a restarted daemon's cost | daemon 1 | daemon 2 |
@@ -27,7 +27,7 @@ r2's own review (finding 6) is what stopped it.
 
 Owner ruling (q-20261116T202251-10c61454): build it as an opt-in profile; the default stays today's full proof. Conditions:
 - (a) every run and verdict under the profile says so, in the report and the store;
-- (b) spec and spec-adversary first, then a DO window comparison against a full-proof window, with 0 verdict moves committed
+- (b) spec and spec-adversary first, then a window comparison against a full-proof window, with 0 verdict moves committed
   before the run; a different result blocks;
 - (c) any sentinel mismatch falls back to the full proof;
 - (d) the 0-of-1,028 figure is recorded as evidence, not proof.
@@ -37,9 +37,9 @@ Owner ruling (q-20261116T202251-10c61454): build it as an opt-in profile; the de
   1. it sends one NONE warm-up entry over the codeunit (all tests, minus `leftOutNames`);
   2. `judgeWarmup` checks the echo, agreement with this batch's baseline, and no unkept refusal row;
   3. a difference throws `al-runner-v3-entries-warmup-disagrees` and the session stops.
-- **What it costs on DO.** ~16-20 s of each ~25 s DO warm-up are those tests (PR-90). That is an estimated 2,400-3,000 s of
+- **What it costs on a partner project.** ~16-20 s of each ~25 s warm-up are those tests (PR-90). That is an estimated 2,400-3,000 s of
   t10's 6,992 s mutant phase.
-- **Evidence (not proof, (d)).** 1,028 DO warm-ups in t1-t10 and 0 failures (`/coord/handoff/PR-91/options.md`).
+- **Evidence (not proof, (d)).** 1,028 partner-project warm-ups in t1-t10 and 0 failures (`/coord/handoff/PR-91/options.md`).
 
 ## 2. The measured fact the design rests on (probe, `/coord/handoff/PR-91/probe/`, edge-4ebfe7913, invented app)
 - **`excludeTests` alone hides rows; it does not skip execution.** A codeunit entry with `excludeTests` still RUNS the

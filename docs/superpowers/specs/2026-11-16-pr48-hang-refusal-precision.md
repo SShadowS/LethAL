@@ -1,5 +1,7 @@
 # PR-48 pre-commitment, part 1: R1053, narrow R1050's transitive step
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Status: pre-commitment (coord PR-48, lethal-code, 2026-11-16), before the build. Part 2 (R1061, the narrowed rule B) gets its own
 addendum before it is built. Evidence: `/coord/handoff/PR-48/`. Method and bar: PR-37's (`2026-11-15-pr37-r1050-emptied-progress.md`)
 and PR-44's (`2026-11-16-pr44-t5-hang-shapes.md`). Invented AL only in anything committed.
@@ -40,7 +42,7 @@ no longer refused. The first hop and rule 2 are unchanged.
 ## Addendum 1 (2026-11-16): part 1 measured; part 2 pre-committed
 
 **Part 1 measured** (`/coord/handoff/PR-48/measure1.md`; built at lethal/pr-48 024ba0b2):
-- Hang evidence: 33 distinct timeout-killed sites, from the BC.History v3 stores, PR-34's Filter Tokens runs and DO t1-t6
+- Hang evidence: 33 distinct timeout-killed sites, from the BC.History v3 stores, PR-34's Filter Tokens runs and partner-project t1-t6
   (`timeouts.tsv`; t2 has no report, and t7 was still running). None is given back.
 - Corpus, 72 of 72 modules: 13 sites given back. Filter Tokens gives back 8 helper bodies, all killed on v3. That is prediction 2
   missed in part: 3 of the 11 stay refused, because they still reach an exit-read name. Azure AD user sync gives back 5 bodies,

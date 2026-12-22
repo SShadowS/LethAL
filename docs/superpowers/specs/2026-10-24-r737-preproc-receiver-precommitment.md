@@ -1,5 +1,7 @@
 # R737: callee receivers declared inside a var-section `#if`: corpus cost pre-commitment (lane bugs, R-737, 2026-10-24)
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Committed after the parse-only reach census and before the build and the cost run. Never edited after;
 changes go in a dated addendum file. Plan: `/coord/handoff/R-737/plan.md`.
 
@@ -19,12 +21,12 @@ types.
 | set | projects | R | R_loop | R_target | R_amb |
 |---|---|---|---|---|---|
 | fixtures | 23 | 0 | 0 | 0 | 0 |
-| do | 7 | 0 | 0 | 0 | 0 |
-| cdo | 6 | 0 | 0 | 0 | 0 |
-| dc | 14 | 30 | 1 | 5 | 0 |
+| partner project A | 7 | 0 | 0 | 0 | 0 |
+| partner project A, second checkout | 6 | 0 | 0 | 0 | 0 |
+| partner project B | 14 | 30 | 1 | 5 | 0 |
 | baseapp (Base Application) | 1 | 236 | 23 | 228 | 0 |
 
-R_loop files: dc `Al/Overrides/CDCAllocationAccountMgt.Codeunit.al` (project Cloud); baseapp
+R_loop files: partner project B, one override codeunit (project Cloud); baseapp
 `Assembly/Costing/CalculateAssemblyCost.Codeunit.al`, `Assembly/Document/AssemblyLinePlanning.Codeunit.al`,
 `Assembly/Inventory/Requisition/AsmCarryOutAction.Codeunit.al`, `Inventory/Item/Substitution/ItemSubst.Codeunit.al`,
 `Manufacturing/Document/ProdOrderAvailabilityMgt.Codeunit.al`, `Manufacturing/Document/ProdOrderLinePlanning.Codeunit.al`,
@@ -34,9 +36,9 @@ R_loop files: dc `Al/Overrides/CDCAllocationAccountMgt.Codeunit.al` (project Clo
 
 ## Predictions for the cost run (`scripts/r737/cost.ts`: `generateMutationSet` with `r737Seam` off, then on,
 per project, per file; specs removed and added counted separately). Any miss is a BLOCK until explained.
-- C1. fixtures, do, cdo: exactly 0 specs removed, 0 added, no changed file.
-- C2. dc: every changed file is `Al/Overrides/CDCAllocationAccountMgt.Codeunit.al` (project Cloud); specs
-  removed <= that file's spec count; no other dc project changes.
+- C1. fixtures, partner project A (both checkouts): exactly 0 specs removed, 0 added, no changed file.
+- C2. partner project B: every changed file is that override codeunit (project Cloud); specs
+  removed <= that file's spec count; no other project B project changes.
 - C3. baseapp: every changed file is one of the ten R_loop files above; specs removed <= the sum of their spec
   counts.
 - C4. Every spec ADDED (fewer refusals) is in a C2/C3 file and is traced to a receiver whose type is certain

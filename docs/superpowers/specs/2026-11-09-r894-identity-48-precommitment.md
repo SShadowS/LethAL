@@ -1,5 +1,7 @@
 # R-894: `IDENTITY_SCHEME` 48, pre-committed before any live run
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Coord task R-894, run 001, branch `lethal/r894`. Written before any gate ran on the bumped branch.
 
 ## What changes
@@ -9,9 +11,9 @@ R893: `r893WalkJump`, in `openItemHangRefuses`, refuses `swap-find-direction` on
 | set | removed | added | tuples moved | ordinals moved |
 |---|---|---|---|---|
 | fixtures (29) | 1 (`sandbox-optin`, which no gate reads) | 0 | 0 | 0 |
-| cdo | 2 | 0 | 0 | 0 |
-| do | 2 | 0 | 0 | 0 |
-| dc | 12 | 0 | 0 | 4 (`CDCApprovalManagement.Codeunit.al`) |
+| partner project A, second checkout | 2 | 0 | 0 | 0 |
+| partner project A | 2 | 0 | 0 | 0 |
+| partner project B | 12 | 0 | 0 | 4 (one codeunit) |
 | bch (519) | 43 | 0 | 0 | 2 (`WhsePostShipment.Codeunit.al`) |
 
 Ordinals move, so `IDENTITY_SCHEME` goes from 47 to 48. History, `--resume` and marks recorded under 47 are not carried.

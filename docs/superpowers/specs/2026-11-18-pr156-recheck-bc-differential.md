@@ -1,5 +1,7 @@
 # PR-156 pre-commitment (measure only): the BC differential for PR-144's isolated recheck (its P5)
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Coord PR-156 (lethal-code, 2026-11-18). PR-144's recheck (opt-in, default off) turns a v3 withheld kill into a kill when the kill
 reproduces with its test run alone. Its spec's P5: no default-on until BC confirms the recheck's kills. Fixture: PR-162's
 `sandbox-recheck` and `sandbox-recheck-tests` (invented code, ids 76000-76099). Leg RC records v3's side; its page is
@@ -29,7 +31,7 @@ reproduces with its test run alone. Its spec's P5: no default-on until BC confir
 - **`A0` and `B0` on BC:** they `Evaluate` a 10-NUL text into a Decimal, then `Error` when it does not parse. BC's answer is not
   predicted; it is recorded (red or green) and decides only the baseline-red caveat on BC.
 
-## Part (b): a sample of DO's 294 recovered kills on bc4
+## Part (b): a sample of the partner project's 294 recovered kills on bc4
 - **Needs its own owner yes:** q-20261118T191953-697aec50. If it is allowed, its sample and predictions are pre-committed in an
   amendment here, before it runs.
 

@@ -1,5 +1,7 @@
 # PR-457 (R1230): hash the served System package by content — pre-commitment r2
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 lethal-code, 2026-11-26.
 - **Ruling (orchestrator):** build now, fingerprinting each entry by the sha256 of its uncompressed bytes, not its
   CRC-32, so R496's guard does not get weaker.
@@ -43,7 +45,7 @@ lethal-code, 2026-11-26.
   - ONE red test per error branch;
   - test 10: two entries swap contents → a different digest.
 - **(S5) The X lines stay on raw bytes** (the stronger guard; unstable only refuses).
-  - The claim is narrowed: ONE partner app (Continia Core) was measured byte-stable; the other 6 Continia apps and all
+  - The claim is narrowed: ONE partner app (a dependency) was measured byte-stable; the other 6 partner apps and all
     Microsoft X lines (Application, Base, System Application, ...) are NOT measured.
   - So R1230 alone does not unblock R1229. R1229's checklist gains a LINE-BY-LINE fingerprint diff across the next
     restart: the line set, not only the final hash.

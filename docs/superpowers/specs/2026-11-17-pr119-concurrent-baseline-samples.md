@@ -95,7 +95,7 @@ committed to master, with this spec's final text, before any proof run.
 - `fillDaemonBaseline` (al-runner-v3-backend.ts) answers every suite codeunit through one serve daemon. R948 cross-checks a
   sample of them (`baselineSampleIds`: index 1, the last, and every 10th) against a fresh one-shot process, test by test.
 - Each sample runs while the daemon idles, because `check()` is awaited in the loop.
-- On DO's 735fb42 arm, on master with PR-115's batched baseline (PR-118), the baseline took 67.0 s. Of that, the 9 samples
+- On the 735fb42 arm, on master with PR-115's batched baseline (PR-118), the baseline took 67.0 s. Of that, the 9 samples
   took 35.2 s (53%), and the daemon's own work about 32 s (R1107, `/coord/handoff/PR-118/result.md`).
 
 ## 2. The change
@@ -224,7 +224,7 @@ No lane daemon lives during a fill: `deploy` closes them, and lanes start after 
          `memory-guard`.
        - The new "baseline samples (PR-119)" line is a `console.warn`, never a `notify` code.
      - `docs/gates/alrunner-v3.md`'s DBM bullet says the reader is fixed and that the leg asserts the overlap.
-2. **DO's 735fb42 arm** (PR-118's setup), on the PR head, one after the other in one heavy slot:
+2. **The 735fb42 arm** (PR-118's setup), on the PR head, one after the other in one heavy slot:
    - (a) `LETHAL_V3_SEQUENTIAL_SAMPLES=1`;
    - (b) concurrent.
 

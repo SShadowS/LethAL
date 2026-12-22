@@ -1,5 +1,7 @@
 # PR-307 pre-commitment: label session-kind-sensitive tests, and the `ciSessionKind` setting with no default (R1168)
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Coord PR-307 (lethal-code, 2026-11-21).
 
 **The ruling:** q-20261121T205341-a906f8b9. It was kraken applying the owner's mantra (principles 5, 6 and 9). The owner is
@@ -15,8 +17,8 @@ ones are folded into this v2.
   session-kind differences. Those 60 already leave out the 100 tests v3 refused, so they are a v3-vs-bcdev measure, not a
   CI-vs-bcdev one.
 - **The rule below flags 55 of those 60.** This is an approximate regex sizing, in `/coord/handoff/PR-307/sizing.txt`.
-  - How many of DO's tests the rule flags in total, and so its precision, is NOT measured. The build reports the total
-    flagged count on DO from the parser.
+  - How many of the partner project's tests the rule flags in total, and so its precision, is NOT measured. The build reports the total
+    flagged count on that project from the parser.
   - **The 5 it misses** fail with a client and pass headless (an unhandled Confirm in app code). They need a coverage
     join, filed as a new roadmap item.
 

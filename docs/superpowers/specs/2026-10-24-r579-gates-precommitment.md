@@ -1,5 +1,7 @@
 # R-579 (roadmap R579, R580): pre-commitment for the gates (2026-10-24)
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Written BEFORE any live gate of the R-579 head (`lethal/r579`), from `/coord/handoff/R-579/plan.md` (with its plan and
 build reviews). Any difference is a BLOCK.
 
@@ -14,7 +16,7 @@ build reviews). Any difference is a BLOCK.
 
 ## Offline evidence (ran before this file; no live gate has)
 - Census on the built `alRunnerCoverageSupport`: BC.History 14 -> 3 coverage-off source projects (Base Application,
-  E-Document Core, EU 3-Party Trade Purchase); CDO, DC and DO 0.
+  E-Document Core, EU 3-Party Trade Purchase); the partner projects 0.
 - v3 coverage differential on `sandbox-codefree` (per-procedure tests, a driver that fails if coverage is off):
   coverage on (14 tests with coverage sets, 43 covered), verdicts identical to coverage none (38 killed, 5
   survived), no lost kill.

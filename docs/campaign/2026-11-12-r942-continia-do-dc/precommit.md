@@ -1,5 +1,7 @@
 # R-942 pre-commitment: Continia Document Output (and then Document Capture) on al-runner v3
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Committed before any run, 2026-11-12. Coord task R-942: the first live runs of the Continia corpora (R-878/R-879 only instrumented and
 compiled them offline). Evidence goes to `/coord/handoff/R-942/`. **Customer code:** no DO/DC source text is committed or posted
 anywhere (not in this file, reports, roadmap items or upstream repros): names, paths and counts only. A report is redacted with

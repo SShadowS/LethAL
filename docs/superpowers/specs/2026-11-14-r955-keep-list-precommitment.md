@@ -1,5 +1,7 @@
 # R-955 (R968) pre-commitment: two refusal families join the v3 serve keep list; no gate figure moves
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Written 2026-11-14 by lane code, before any gate run of the change. al-runner `current`: edge-736fc7677.
 
 ## The change
@@ -12,7 +14,7 @@ daemon (R612).
 
 ## Why
 
-With #7978's compile cache on `current`, DO's daemon baseline still restarted 7 times in 16 minutes: 1 `company-findset`, 6
+With #7978's compile cache on `current`, the partner project's daemon baseline still restarted 7 times in 16 minutes: 1 `company-findset`, 6
 `cascade-existing-state` (R-942's serve window 1). Both families were measured clean on an invented app with R-937's kit
 (`/coord/handoff/R-955/restart/result.md`): per family 47 refused requests, 27 readers on one kept daemon all equal to the control
 (the reader now also reads the key's value and the sequence's current number), 20 fresh daemons equal, pid unchanged, no panic.

@@ -1,5 +1,7 @@
 # PR-344 pre-commitment: pack a mutant's refused-cut tail "alone" calls into one send (R1156)
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Status: pre-commitment (coord PR-344, lethal-preproc, 2026-11-22), after the spec-adversary (4 BLOCKs, 6 SHOULD-FIXes,
 4 NITs, all taken below), before the build. Sources: PR-341 part 2's design (`/coord/handoff/PR-341/part2-bound-design.md`),
 PR-343's probe (`/coord/handoff/PR-343/result.md`), PR-302's t1 resume (34,619 bound checks at 282 ms, 9,777 s of lane
@@ -60,8 +62,8 @@ time). Related: [[R1156]], R652, PR-297, PR-250.
   S2's probe), read by the same walk in the same order. A row that could differ (after a cut, a refusal, a failed pack) is
   never stored, so its test is sent alone as today.
 - **Limit 1 (cost, and under `--time-budget`, verdicts):** the pack runs M's tail tests after the one that kills M. A test that
-  hangs only there costs a full stop (about 1,762 s on DO) and a daemon restart the unpacked walk never paid. With a time
-  budget, that wall time can make a budget cut fire earlier, which moves later mutants' verdicts (S6). The DO re-check
+  hangs only there costs a full stop (about 1,762 s on a partner project) and a daemon restart the unpacked walk never paid. With a time
+  budget, that wall time can make a budget cut fire earlier, which moves later mutants' verdicts (S6). The partner-project re-check
   measures how often it happens (failed packs and pack cuts after entry 0).
 - **Limit 2 (al-runner):** the equality rests on PR-343 and S2's probe of one build. No gate measures multi-entry freshness
   today (named, not built here).
@@ -89,7 +91,7 @@ time). Related: [[R1156]], R652, PR-297, PR-250.
 ## Predictions
 - **Gates:** no gate turns `refusedCutTail` on, so no gate figure, warning set or code list moves (`itest:alrunner-v3` and
   the BC legs `selectLegs` names). (PR-347 note: leg TC of `itest:alrunner-v3` now does, and the default is on since PR-347.)
-- **DO, a narrowed re-check against PR-302's t1** (after S2's probe; the mutants t1 scored with tail alone calls, flag on,
+- **The partner project, a narrowed re-check against PR-302's t1** (after S2's probe; the mutants t1 scored with tail alone calls, flag on,
   same build and config): equal verdict and `killingTest` per mutant; bound checks at least about 6,300 (from 34,619; a
   lower bound, see above); bound time about 1,800 s (from 9,777). Test time may rise (Limit 1); failed packs and late cuts
   are reported. Any verdict difference is a BLOCK until explained.

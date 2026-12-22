@@ -1,12 +1,14 @@
 # PR-41 pre-commitment, step 1: a v3 timeout kill whose NONE confirm passed is not reproduced (R577), so a hang meets the timeout once or twice, not four times
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Status: pre-commitment (coord PR-41, lethal-code, 2026-11-15), before the build. Approved in design by the orchestrator (2026-11-15,
 five conditions, below). Step 2 (refusing hang shapes up front) is separate and lands only after DO window t7 has started (it
 changes the emitted AL, which L5's baseline reuse keys on). Evidence: `/coord/handoff/PR-41/`, `/coord/handoff/R-984/t5-timeouts.md`.
 
 ## Why
 
-R-984 t5 (DO): 19 serve-daemon timeout closes came from 5 real hangs, about 2,670 s of a 10,525 s mutant phase. The trace
+R-984 t5 (partner project): 19 serve-daemon timeout closes came from 5 real hangs, about 2,670 s of a 10,525 s mutant phase. The trace
 (`trace.md`, inferred from code and event order; no per-request log exists) gives, per hang: P, the prefetch request cut at the
 first timeout; A, an alone call of the killer when P stopped at another test; then R577's reproduction (`reproduceKill`) as a live
 call of the whole codeunit (L) and, when that stops at another test, another alone call (A2). L and A2 exist only for the

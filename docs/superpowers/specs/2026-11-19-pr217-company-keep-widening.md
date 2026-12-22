@@ -1,5 +1,7 @@
 # PR-217 pre-commitment: the Company-table keep entries also accept upstream's reworded text
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Lane lethal-bugs, coord PR-217, 2026-11-19. The orchestrator's ruling (option (a)), and the owner's: widen ONLY with the kept-vs-fresh
 proof (principle 9).
 
@@ -21,7 +23,7 @@ found no other entry reworded upstream.
 
 ## The proof (before the code lands)
 The keep standard's direct DO check on perf-combined (`/coord/handoff/PR-217/keepcheck/`): perf-combined's gated copy and its own
-.NET sidecar, y2's flags, test mode, 28 requests over the 9 DO test codeunits that refused with the new text (per codeunit: the
+.NET sidecar, y2's flags, test mode, 28 requests over the 9 partner test codeunits that refused with the new text (per codeunit: the
 refusing no-mutant request, up to 2 y3 mutants that codeunit alone covers, then a no-mutant control). KEPT (one daemon for all) vs
 FRESH (one daemon per request), every row compared, plus EXERCISED (the new text occurs on the kept daemon, with requests after
 it) and the planted-difference self-test.

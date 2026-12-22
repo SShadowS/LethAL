@@ -1,6 +1,8 @@
 # R-984 cross-build window x1 pre-commitment: a fresh store on al-runner edge-4ebfe7913, compared per mutant with t1-t14 (847b1fa5a)
 
-Lane lethal-bugs, 2026-11-17, committed before the window starts. The DO campaign on edge-847b1fa5a is complete (t14: 16,685
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
+Lane lethal-bugs, 2026-11-17, committed before the window starts. The partner project's campaign on edge-847b1fa5a is complete (t14: 16,685
 covered mutants, all scored). By the orchestrator's ruling (2026-11-16, after the t10 build-move question), one fresh-store window now
 runs on the then-current build, as a per-mutant cross-build comparison. It starts after preproc's PR-107 run on 847b1fa5a ends.
 
@@ -18,13 +20,13 @@ touched), triage first, `--workers 3`, `--peak 15 baseapp`, watchdog at a 17 GiB
 
 ## Measured before the window (`/coord/handoff/R-984/t6prep/dry-xb.txt`, on 42c84fbe with the xb config)
 45,014 sites, **43,511 deployed** (t14: 45,021 and 43,518), 747 hang-refused (t14: 740). The 7 sites PR-109 refuses (lethal-code,
-R1104's P4): M25582, M25600, M25618, M25636, M25653 (CDOEMailLog), M36508 (CDOStringFunctions), M36641 (CDOTempBlob).
+R1104's P4): M25582, M25600, M25618, M25636, M25653 (object 1), M36508 (object 2), M36641 (object 3).
 
 ## What PR-65 measured, and what of it applies here
 PR-65 (2026-11-16) compared edge-5a58a0f16 with edge-4ebfe7913 under `noClient`: its only moves (29 Payment Practices survivors to
-no-coverage) came from the new `TestPage.OpenEdit` refusal without a client (#8028); #8154's fix freed nothing. DO's config sets
+no-coverage) came from the new `TestPage.OpenEdit` refusal without a client (#8028); #8154's fix freed nothing. The config sets
 no `noClient`, so **#8028's move is predicted absent here (0)**. The builds between 847b1fa5a and 4ebfe7913 carry upstream fixes
-named in the daily scan (#7996's narrowing among them); which DO tests they touch is not known in advance.
+named in the daily scan (#7996's narrowing among them); which of its tests they touch is not known in advance.
 
 ## Agreement and classification (compare.ts and verdict-rule.ts as of amendment 2)
 x1 vs t9-t14: strict (both on PR-51), with the walk-cap clause ON (x1 contains PR-108, they do not). x1 vs t1-t8: relaxed + walk

@@ -1,5 +1,7 @@
 # PR-362 pre-commitment (R1186): every BRANCH of a serve keep entry is tested against a real al-runner line
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Written 2026-11-23, before the build. Measured first (`/coord/handoff/PR-362/branches.ts`, `draft.json`), on PR-361's mined
 rows (`/coord/handoff/PR-361/mined6.json`: 2,347 distinct real row messages, al-runner rows only). Names and numbers only.
 
@@ -25,7 +27,7 @@ PR-361 proved each keep entry with ONE real line, but many entries hold alternat
 ## The fixture (`packages/runner/tests/pr362-keep-branch-lines.json`)
 - **One real line per proven branch,** with `branch` and `from`. It prefers an invented-app source, and is copied byte for
   byte (`cmp` against `/coord/handoff/PR-362/fixture.json`) with ONE exception:
-  - the payment reference in `saveas-layout-statement #1 The payment reference ...` is a DO data value. It becomes the
+  - the payment reference in `saveas-layout-statement #1 The payment reference ...` is a partner project's data value. It becomes the
     invented `000000001234567`, which its `\d{15}` slot accepts.
 - The other 12 corpus-sourced lines carry BaseApp text or JSON paths already in committed source
   (`al-runner-server.ts`'s `JSONPATH` slot), and no DO names.
@@ -39,7 +41,7 @@ PR-361 proved each keep entry with ONE real line, but many entries hold alternat
    - an alternation, an optional group and nested groups split as described;
    - a lookahead is not split;
    - `|` and parentheses inside a character class or escaped are not group syntax.
-4. The names guard: no `Continia`, `Document Output`, `Document Capture`, `CDO`, `CDC`, 68xxx or 69xxx object numbers, and no
+4. The names guard: no vendor or product name of the partner (or its short form), 68xxx or 69xxx object numbers, and no
    15-digit number other than `000000001234567`.
 
 ## The limit (stated in R1186's status as well)

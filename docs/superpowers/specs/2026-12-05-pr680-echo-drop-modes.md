@@ -1,5 +1,7 @@
 # PR-680 design note and pre-commitment: the echo drop with a passed sidecar, with and without stop groups
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Status: r5b (coord PR-680, lethal-code, claimed 2026-12-05), before the rebuild. r5b answers the spec-adversary pass on
 r5 (B1 the assembly dirs, B2 a positive helper identity and a warm cache, S1 a .NET call inside a reader, S2 warm-up
 and an echoed request; orchestrator rulings 2026-12-05). r5 follows the smoke run of the r4 build
@@ -31,7 +33,7 @@ with `--dotnet-sidecar`. So r5 measures exactly that shape.
   PR-679's `kept` fallback unchanged. On do1 that is 12.6% of a partner project's mutant-phase requests (417 of 3,306; PR-658's do1
   run, `/coord/handoff/PR-658/do1/stderr.txt`); about 87% may drop with both keys `matches`.
 - **Only the first requests of a daemon are covered, and the consumer enforces it** (r5 adversary S2; second pass S-a):
-  DO's daemons serve about 33 requests each ON AVERAGE (do1: 105 daemons, 139 warm-ups, 727 prefetch and 2,579 live
+  The partner project's daemons serve about 33 requests each ON AVERAGE (do1: 105 daemons, 139 warm-ups, 727 prefetch and 2,579 live
   requests), but the mean hides many short-lived restarts: per request, its position on its own daemon
   (`serve-request-sized.daemonRequest`, do1's events, 3,198 mutant-phase requests) has p50 171, p90 428, p95 472, p99
   516, max 534, and 83.6% of requests come after position 40. do1 was a stopped, partial run, so a full run's
@@ -266,7 +268,7 @@ In `sendInFlight`, after PR-679's condition 1 (the record) holds:
   `unmeasurable`. **B2**, "nothing built" proved an absence in a cold cache: each `es` reports the helper's
   `BaseDirectory`, which must be the passed sidecar's folder; a warm step builds the embedded helper into the probe's
   cache first; the cache is judged positively. **S1**, no reader called .NET: `A_Reader1` round-trips AppContext after
-  its read, pinned by its own test. **S2**, daemons serve about 33 requests in DO: a real warm-up first, one echoed
+  its read, pinned by its own test. **S2**, daemons serve about 33 requests in the partner project: a real warm-up first, one echoed
   request in each run, and the coverage limit stated in the scope. Minors: `--no-download` was already passed; the
   passed sidecar is re-hashed at each daemon start.
 - r5b second pass (2026-12-05), no blocker: **S-a**, the consumer dropped echoes past the measured depth: 600 requests

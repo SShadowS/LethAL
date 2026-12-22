@@ -1,5 +1,7 @@
 # R-586 pre-commitment r13 (R590): a contract fact pins that v3 says when it leaves a dependency out
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Master path: `docs/superpowers/specs/2026-10-23-r586-alrunner-v3-precommitment-r13-dependency-skip.md`
 (docs/gates/alrunner-v3.md on `lethal/r537` names it).
 
@@ -78,7 +80,7 @@ the first stderr line, without `--verbose`, on every run (cold and warm cache). 
 
 R-537 checked every leg's own inputs on both builds with plain v3 and a real test codeunit
 (`/coord/handoff/R-537/depcheck/summary.txt`): sandbox-app (MS deps and sandbox-tests/.alpackages), sandbox-data,
-sandbox-names, sandbox-symbols and CDO (Cloud + Test, Test/.alpackages). 0 `dependency skipped` lines in all 12
+sandbox-names, sandbox-symbols and the partner slice (Cloud + Test, Test/.alpackages). 0 `dependency skipped` lines in all 12
 runs. So no leg is refused by the new check, and no other figure, verdict, killing test, note set, refusal set,
 Sleep index size or baseline moves.
 

@@ -48,7 +48,7 @@ rule `CLAUDE.md` already applies to a differing live-gate verdict.
 
 | rung | goal | gate |
 |---|---|---|
-| **0 — plumbing** | Fresh Continia environment running DO; LethAL Control published and harness-verified; DO's test app published; the target parses **and compiles instrumented** | `--dry-run` reports **176** mutant sites; the instrumented project compiles offline under the chosen in-range selector ids; harness verification passes; compiler resolves to alc 17 |
+| **0 — plumbing** | Fresh environment running the partner project; LethAL Control published and harness-verified; its test app published; the target parses **and compiles instrumented** | `--dry-run` reports **176** mutant sites; the instrumented project compiles offline under the chosen in-range selector ids; harness verification passes; compiler resolves to alc 17 |
 | **1 — smoke** | Establish a per-mutant baseline on real code that later rungs can be compared against | **Two runs, verdict-identical per mutant**, run 1 frozen per-mutant to a committed file, plus four falsifiable prose anchors. Determinism *and* a coarse regression payload — see below for why the historical per-mutant anchor cannot serve |
 | **2 — module** | One real DO module, several publish batches | Completes without an unexplained quarantine; **survivor count > 0**; every survivor has `guardObserved === true`; `notInstrumented` accounting reconciles against a stated oracle |
 | **3 — agent** | A real agent reads the rung-2 report and tries to kill survivors | Pre-committed prediction of what it should attack and what it should refuse, diffed against the transcript; **every claimed kill red-checked** |
@@ -57,7 +57,7 @@ rule `CLAUDE.md` already applies to a differing live-gate verdict.
 
 ### Worktree
 
-The user pulls `U:/Git/do-rel2` (currently on `development/dfc491cc-814e-4739-b23f-6f647f140d38-promotion`
+The user pulls `U:/Git/do-rel2` (currently on a `development/…-promotion` branch
 with an untracked `.promotion-state.json`) — their repo, their call, done by them and not silently.
 Then:
 
@@ -98,7 +98,7 @@ passed through is **unmeasured** and rung 0 settles it.
 
 ### Selector ids — a blocker, not a detail
 
-DO's `Cloud/app.json` declares `idRanges: [{ from: 6175271, to: 6175468 }]`. `DEFAULT_SELECTOR_IDS`
+The partner project's `Cloud/app.json` declares `idRanges: [{ from: 6175271, to: 6175468 }]`. `DEFAULT_SELECTOR_IDS`
 (79197–79199, `cli.ts:80-84`) is outside it, so `validateSelectorIdsForProject` refuses. This is
 exactly the scenario R3 was closed for, which also means the earlier DO sweeps already solved it —
 **recover the config those runs used before re-deriving three ids**, then validate the chosen ids
@@ -185,7 +185,7 @@ action, with its per-operator composition recorded.
 ```
 --project U:/Git/do-lethal/Cloud
 --only "Al/Codeunit/Codeunit CDO Send Cust. Statement Mgt.al"
---tests-only "Src/AutomaticDocuments/**"          # narrows 1,246 tests -> 56
+--tests-only "Src/AutomaticDocuments/**"          # narrows the test set
 --stop-hung-sessions                              # see M0013 below
 ```
 
@@ -205,12 +205,12 @@ preference:
 - **`4 / 8 / 92 / 1` over 105 is not a complete run's result.** It is what the 2026-07-28 fenced run
   *reached* before M0013 latched the session and the tail was lost — "105 of 138"
   (`docs/measurements/README.md:313-316`). The deployed count that day was 138. `docs/measurements`
-  says outright: *a clean, COMPLETE fenced DO run does not exist*.
+  says outright: *a clean, COMPLETE fenced run on the partner project does not exist*.
 - **Today the same scope generates 176.** Neither 105 nor 138 is comparable to it.
 - **The per-mutant record is gone.** The 2026-07-28 differential was never bench-recorded
   (`docs/benchmarks/runs.jsonl` jumps 07-27 → 07-31), `scripts/probe-r58-differential.ts` wrote its
   dumps to a scratch `--out` and its store to a `mkdtemp` sqlite, and no surviving temp dir holds a
-  DO run. Only the aggregate and the transition counts survive, in prose.
+  run on that project. Only the aggregate and the transition counts survive, in prose.
 
 So a "compare per mutant against 2026-07-28" gate consumes a reference that does not exist — and its
 natural implementation (*join today's run to the reference by identity, count mismatches*) reports
@@ -296,7 +296,7 @@ Expect more of this at rung 2, not less: 19 `remove-setrange` mutants now sit in
 codeunit, and deleting a `SetRange` that bounds a `repeat … until Next() = 0` is a near-hang shape on
 real data.
 
-Cost anchors for planning, all measured on DO: total 1065 s unnarrowed (generate 0.7 + deploy 40.8 +
+Cost anchors for planning, all measured on the partner project: total 1065 s unnarrowed (generate 0.7 + deploy 40.8 +
 baseline 863.8 + mutants 151.9 + overhead 8.5), 231.2 s with `--tests-only` (baseline 744.8 → 25.0
 s); publish 36.8 s per batch. Rung 1 pays that twice.
 

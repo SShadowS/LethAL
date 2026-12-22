@@ -1,5 +1,7 @@
 # R804 pre-commitment (R-804): pin edge-8078bcf49 (3.0.0-alpha.5+edge.20261026)
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Written 2026-10-26 by lethal-bugs. Lethal-spare builds the pin (lethal/r8078-pin 454d1350) and runs the
 merge, regate, rejudge, K and timing sequence. Basis: the update-gate receipt
 `/work/tools/al-runner-v3/failed/edge-8078bcf49@4aa6ca6df8e3770713f3dc4b31b105b710ddff45/` (judged at .gated 4aa6ca6d:
@@ -13,7 +15,7 @@ Build: `al-runner 3.0.0-alpha.5+edge.20261026 (8078bcf49)`, sha256 `614dc78c8513
   per-test isolation PASSES, and a failing OnRun gives no row, which fails closed as a missing row. So the list can only
   close daemons more often.
   - The commit move needed one more proof: a committing test now RUNS, so its committed state must stay inside its own
-    entry. The probe measured that on this build and found NO CARRY-OVER: 7 kinds after `Commit()`, on the own and CDO
+    entry. The probe measured that on this build and found NO CARRY-OVER: 7 kinds after `Commit()`, on the own and partner
     17-app sets, within a request and across requests of one daemon, and in one-shot runs.
   - A commit kind in leg O1 makes this permanent. It is built and pre-committed separately; it is not part of this pin.
 - **(b)** Relaxing LethAL's own refusals for the defects this build fixed is R803, after the talk. This pin moves no

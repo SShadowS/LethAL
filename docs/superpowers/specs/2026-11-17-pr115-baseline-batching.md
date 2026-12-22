@@ -1,5 +1,7 @@
 # PR-115 pre-commitment (R1106 part b): batch the v3 daemon baseline's codeunits, gated on PR-114's accessor
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Coord PR-115 (lethal-code, 2026-11-17).
 - **The base:** draft 3 (`2026-11-17-pr114b-baseline-batching-draft3.md`), plus every fix of its final spec-adversary review.
 - **What PR-114 landed:** the 8 capability facts in leg C, `baselineBatchingFor`, and leg DBM.
@@ -136,7 +138,7 @@ summary `orderHints` is ignored, and its count goes into the stats line.
   - the per-mutant table equals the one-shot session's, 15/3/104 over 122;
   - the daemon baseline is not dropped;
   - the warning sets are unchanged.
-- **The DO PR run** (PR-113's `live/arm.sh`, the 735fb42 changed arm) on the PR head:
+- **The PR run** (PR-113's `live/arm.sh`, the 735fb42 changed arm) on the PR head:
   - the baseline phase falls by at least 40 s of its 152.4 s;
   - `scripts/report-diff.ts --by-line --subset` against PR-113's live run shows 0 differences.
 - **The next DO window on a head with PR-115, while `current` is still edge-4ebfe7913:** its baseline phase falls by at least 60 s

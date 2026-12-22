@@ -1,4 +1,4 @@
-# PR-243 spec-light: DO's most expensive tests under mutation, and a report section for them
+# PR-243 spec-light: a partner project's most expensive tests under mutation, and a report section for them
 
 Coord PR-243, lethal-code, 2026-11-19. Offline from y3 (`/coord/handoff/PR-204/`: store, events, report; al-runner
 `edge-4ebfe7913`). Scripts: `tests.py` (`tests.txt`), `reach-top10.txt`. Names and numbers only.
@@ -6,11 +6,11 @@ Coord PR-243, lethal-code, 2026-11-19. Offline from y3 (`/coord/handoff/PR-204/`
 ## 1. Why ten tests take 44% of the per-mutant test time
 Own time under mutation over every test is 11,736 s. The top 10 take 5,123 s (43.7%); the top one alone 1,517 s (12.9%).
 - **It is breadth, not slowness under mutation.** Cost is roughly (mutants covered) × (time per run).
-  - The top test, `CDO eDoc Send Prof Subs Tests.OnBeforeSendPath_WhenBatchWrapsRecordRefInVariant_…`, covers 3,234
+  - The top test, `OnBeforeSendPath_WhenBatchWrapsRecordRefInVariant_…`, covers 3,234
     mutants and ran 2,179 times.
   - Its mean is 696 ms against 627 ms at baseline (×1.11). It is a slow end-to-end test that covers very many procedures.
   - Most of the top 10 run at ×0.8 to ×1.5 of their baseline. A few are slower under mutation (×2.0 to ×2.7: the
-    `CDO Setup Data Tests` batch tests), as loops run longer under some mutants.
+    setup-data batch tests), as loops run longer under some mutants.
 - **They rarely kill.**
   - Kill rate (named killer ÷ mutants covered): the top test 1.3%; 7 of the top 10 under 3%; 3 of the top 20 kill nothing.
   - 25 of the top 50 kill under 1% of what they cover, and take 2,619 s.
@@ -28,14 +28,14 @@ Own time under mutation over every test is 11,736 s. The top 10 take 5,123 s (43
    (PR-101 measured about 10% of serve on a DO slice). It changes no verdict: a kill is a kill at its first failure, and
    the reproduction runs anyway.
 3. **Ordering a slow, rarely-killing test later.** It saves time ONLY after lever 2, and only on killed mutants (y3: 592
-   s of per-mutant time in all, against 9,829 s for survivors). So it is worth little on DO.
+   s of per-mutant time in all, against 9,829 s for survivors). So it is worth little here.
    - Its risk: `test-order.ts` removed duration as a key because it made `killingTest` nondeterministic between two runs.
    - If wanted, use a deterministic cost key: the baseline's member count is already key 2. A static cost class (for
      example the test's covered-procedure count) would be one too.
    - **Recommendation: do not build it** until lever 2 is in and a run shows killed-mutant time is worth chasing.
 
 ## 3. The report section: "Most expensive tests under mutation"
-**Why:** the user's own lever is the test project's shape. Ten broad end-to-end tests that rarely kill dominate DO's
+**Why:** the user's own lever is the test project's shape. Ten broad end-to-end tests that rarely kill dominate the partner project's
 time, and only the user can split or narrow them. Today the report does not show it.
 
 **Proposal:** a `SessionReport` field `costlyTests`: the top N (default 20) tests by own time under mutation. Each entry:

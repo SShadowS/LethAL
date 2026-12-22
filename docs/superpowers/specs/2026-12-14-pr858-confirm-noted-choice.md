@@ -61,7 +61,7 @@ Output report (U2; counts in `/coord/handoff/PR-858/`):
 Points 1 and 2 are holes of today's merge too, with `all`. They are fixed for either choice, in their own commit, before the choice.
 No verdict and no score moves.
 
-**Evidence, PR-171's stored pair** (Document Output, 2026-11-18, joined on LethAL's own key: `/coord/handoff/PR-858/pr171-keyed.ts`). Of 35
+**Evidence, PR-171's stored pair** (a partner project, 2026-11-18, joined on LethAL's own key: `/coord/handoff/PR-858/pr171-keyed.ts`). Of 35
 noted survivors sent: 8 killed; 7 survived and settled; 17 survived and NOT settled (a named test failed at BC's baseline for 16, was skipped
 for 1); 2 `error`, 1 `no-coverage`. The merged report says only "55 survivors, 52 of them measured on BC".
 

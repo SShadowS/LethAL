@@ -1,5 +1,7 @@
 # PR-363 pre-commitment v2 (R1152): leg C's serve-keep-reasons gets a case for every keep entry its daemon can produce
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Written 2026-11-23, before the build. v2 folds in an Opus spec review of v1 (`/coord/handoff/PR-363/spec-review.md`: 5
 SERIOUS, no BLOCK). v2.1 folds in its delta review: the generator runs as a subprocess, and a missing app is `unmeasurable`.
 The orchestrator ruled to keep the 9 platform entries in. Measured first on current main-bf3a3e863 (`/coord/handoff/PR-363/`: `families/`, `map.ts`,
@@ -51,7 +53,7 @@ first full DO run then restarted its daemon 32 times.
   `api-webhook-entity`, `page-action-promoted-area`, `power-bi-blob`, `power-bi-default-selection`, `media-read`,
   `application-object-metadata`, `permission-set-whole-object-type` and `platform-no-provider`.
   - **That makes 47 new cases.** R1152 had left platform tables out on the belief that they cannot be produced, but they
-    are produced. A reworded `platform-no-provider` (239 cells in DO's shape) is PERF-10 again. This departure is flagged
+    are produced. A reworded `platform-no-provider` (239 cells in a partner project's shape) is PERF-10 again. This departure is flagged
     to the orchestrator.
   - v1's 38, by family:
     - **platform-table-read:** `company-table-read-named`;

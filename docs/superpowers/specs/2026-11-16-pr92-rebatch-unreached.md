@@ -24,7 +24,7 @@ Original draft (lethal-preproc):
 ## 1. The measured problem
 - **A request's fixed cost.** Every serve request pays a fixed al-runner cost of ~0.7 s, whatever it carries. It is split
   into `setupMs` (~0.3-0.4 s, #8205) and the install baseline, which runs again because every LethAL entry carries
-  `resources` (~0.3-0.4 s, #8206). Measured on PR-90's DO scope (`/coord/handoff/PR-92/result.md`, E1):
+  `resources` (~0.3-0.4 s, #8206). Measured on PR-90's partner-project scope (`/coord/handoff/PR-92/result.md`, E1):
   - 14 mutants sent one per request: 16.3 s wall;
   - the same 14 in one request: 5.9 s;
   - saved: 0.74 s per mutant, with identical verdicts.

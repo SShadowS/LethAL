@@ -1,6 +1,8 @@
 # PR-101 pre-commitment (measure only): where al-runner's "tests" time goes, per verdict class
 
-Coord PR-101 (lethal-code, 2026-11-17). PR-100's TIMING on the DO e-document slice (`/coord/handoff/PR-94/pr100/`, 864
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
+Coord PR-101 (lethal-code, 2026-11-17). PR-100's TIMING on a partner project's e-document slice (`/coord/handoff/PR-94/pr100/`, 864
 mutants, `--workers 1`, c888648f, edge-4ebfe7913): al-runner's `tests` time is 1,749 s of the 1,809 s of serve time (97%).
 This task finds out which part of that LethAL can still remove. **No product change.**
 
@@ -42,5 +44,5 @@ This task finds out which part of that LethAL can still remove. **No product cha
 - Kills come early: the median `killPosition` is 1.
 - Tests after a kill within its entry, and passes after a killing entry, are under 15% of the killed class's tests seconds.
 - Survivors (370 of 864) carry most of the tests seconds, over 50%.
-- The per-pass floor is under 10% of the tests seconds on this slice. DO's slice may not load a .NET sidecar at all; if
+- The per-pass floor is under 10% of the tests seconds on this slice. The slice may not load a .NET sidecar at all; if
   `--timings` shows none, the #8204 share here is 0 and the comment says so.

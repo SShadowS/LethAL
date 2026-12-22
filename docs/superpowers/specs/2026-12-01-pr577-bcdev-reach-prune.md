@@ -14,7 +14,7 @@ each marked where it lands (for example "(S1)").
 ## 1. Goal
 
 On BC, a survivor runs every covering test, and most survivor time goes to tests that never run the mutated statement
-(PR-575: up to 43% of the tests' own time in DO's mutant runs). This spec designs a prune that drops some of those
+(PR-575: up to 43% of the tests' own time in a partner project's mutant runs). This spec designs a prune that drops some of those
 tests, chosen so that every mutant's verdict and `killingTest` stay what an unpruned run gives, apart from a named
 class of order-dependent `error` verdicts (§3, §8).
 
@@ -33,11 +33,11 @@ PR-575's rule T (drop every non-reaching test) assumes tests do not affect each 
 own CODEUNIT.Run, so the database is rolled back per method (R198). But **some state is not rolled back: SingleInstance
 codeunits keep theirs for the whole session**, and number sequences, isolated storage and server-side files persist
 too. So an earlier test can change what a later test sees.
-- **SingleInstance is everywhere.** Counted from the symbols DO's tests compile against (`si-symbols.out`):
+- **SingleInstance is everywhere.** Counted from the symbols a partner project's tests compile against (`si-symbols.out`):
   - Microsoft: Base Application 90 SingleInstance codeunits, System Application 38, System 19, Test Runner 6,
     `Library - Random` 1;
-  - Continia: Core 33, Document Output (the target itself) 11;
-  - DO's test app: 7, one of which (`CDO Library - Activation`) is a static subscriber to the test-mode check.
+  - the partner's vendor: its core app 33, the target app itself 11;
+  - the partner test app: 7, one of which (an activation library codeunit) is a static subscriber to the test-mode check.
   - So no rule of the form "drop only tests that never touch SingleInstance state" would drop anything.
 - **It already moves verdicts.** R206 measured 8 of 741 verdicts on a partner project that are kills only because state
   carries between a mutant's tests in one session. LethAL kept warm runs on purpose, and confirms each such kill with
@@ -198,14 +198,14 @@ With the prune on, 1 in N pruned mutants also runs the full S in shadow (N = `LE
 
 - **Where:** a DO-capable BC 29 server (bc4 or bc5, by hand-over from lethal-bugs/DOTests), under a coord lease, one
   run at a time.
-- **What:** DO 03fe79a6 and its test app, both arms on the same LethAL commit, with the flag off (A) and on (B, audit
+- **What:** a partner project at `03fe79a6` and its test app, both arms on the same LethAL commit, with the flag off (A) and on (B, audit
   share 10), and the same baseline snapshot, carrying the line field.
 - **Slice:** about 72,000 s of test time in A. B is predicted to drop about 24,700 s, from the codeunit figures of
   `rules.out` (Subscribers 2,254, edocs-a 5,510, f4-a 16,987), regenerated after P1:
-  - Subscribers, all of it (`CDOSubscribers.Codeunit.al`);
-  - E-Documents, the two files of PR-427's edocs-a (`CDOeDocumentsDispatcher.Codeunit.al`,
-    `CDOElectronicDocumentMgt.Codeunit.al`);
-  - Email, PR-427's f4-a scope (the first half of `CDOEMailHandler.Codeunit.al`).
+  - Subscribers, all of it (codeunit 1);
+  - E-Documents, the two files of PR-427's edocs-a (codeunit 2,
+    codeunit 3);
+  - Email, PR-427's f4-a scope (the first half of codeunit 4).
   - Every one of these is a codeunit, which is §3's eligible kind.
 - **Determinism control (MINOR):** A runs twice on Subscribers AND on the E-Documents files (A′). A key where A and A′
   differ is reported as non-deterministic, and makes the A/B inconclusive for that key, never a pass.
@@ -218,7 +218,7 @@ With the prune on, 1 in N pruned mutants also runs the full S in shadow (N = `LE
    `coveringTests` (MINOR).
    - The only exceptions are the keys of the regenerated `predicted-moves.tsv` (§4). Each must move from `error` to
      `survived`. The revision-1 list, from warm evidence, has 16, all in E-Documents: 10 in
-     `CDOElectronicDocumentMgt.Codeunit.al` and 6 in `CDOeDocumentsDispatcher.Codeunit.al`.
+     codeunit 3 and 6 in codeunit 2.
    - A predicted key that does NOT move is a difference too.
 3. **No dropped test reached (S3).** For every key, A's `reachedBy` is a subset of B's kept tests.
 4. **The audit is clean.** 0 audit mismatches. Order-dependent records are allowed only for keys on the predicted list.
@@ -236,7 +236,7 @@ Any other difference is a BLOCK, and so is an inconclusive key that is a kill in
 - the §G attestation pick;
 - the audit-failed resume refusal.
 
-## 9. Expected saving on DO after the safety rule
+## 9. Expected saving on the partner project after the safety rule
 
 From the PR-575 data, from WARM reach (`rules.out`). The shares are of the tests' own time in mutant runs, 252,781 s
 over the four areas. These figures are re-stated from cold evidence after P1.
@@ -262,7 +262,7 @@ over the four areas. These figures are re-stated from cold evidence after P1.
   - The tables hold 49,276 s of SUFFIX's 84,423 s: Email's template header and line tables, and Queue's tables. That
     is the larger half, and it returns only when a tables leg shows BC's line coverage matches warm reach there.
   - Each batch's attested run (§3) costs a little more, not yet measured.
-- **So the honest first figure is about 12–14% of DO's per-mutant test time.** A tables leg could take it towards 30%.
+- **So the honest first figure is about 12–14% of that project's per-mutant test time.** A tables leg could take it towards 30%.
 - E0's wall-time saving is larger than its test time, because it also removes calls, activations and confirmations.
 - These shares rest on PR-575's caveats: reach for carried mutants comes from event files, and Queue and E-Documents
   are partial.

@@ -1,5 +1,7 @@
 # PR-361 pre-commitment (R1153 (b)): every serve keep entry is tested against a REAL al-runner line
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Written 2026-11-23, before the build. Measured first (`/coord/handoff/PR-361/`: `mine.ts`, `select.ts`, `near.ts`,
 `mined6.json`, `draft.json`). Names and numbers only; the fixture holds no DO, DC or Continia text.
 
@@ -31,10 +33,10 @@ reason. (b) is the guard: every keep entry is tested against a line al-runner re
   run), with `from`, the handoff path it came from.
 - **`nearMiss`:** for each of the 12, its real near-miss line.
 - **Names:** al-runner's words stay byte for byte. Only a value from a corpus run may be replaced by an invented one of the
-  same shape. Today that is one: the 15-digit payment reference in `saveas-layout-statement`'s line, from a DO run, becomes
+  same shape. Today that is one: the 15-digit payment reference in `saveas-layout-statement`'s line, from a partner-project run, becomes
   `000000001234567` (its slot is `\d{15}`). The other lines carry BaseApp, Microsoft or invented-app names only; 4 came from
   a corpus run and carry no names at all.
-- A guard test refuses `Continia`, `Document Output`, `Document Capture`, `CDO`, `CDC`, a 68xxx or 69xxx object number, and
+- A guard test refuses the partner's vendor and product names and their short forms, a 68xxx or 69xxx object number, and
   any 15-digit number other than `000000001234567` anywhere in the fixture.
 
 ## The test (`packages/runner/tests/pr361-keep-real-lines.test.ts`)

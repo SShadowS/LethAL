@@ -1,5 +1,7 @@
 # R143 pre-commitment: the Insert platform tag gets a detector, and one kill leaves the screen
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Written 2026-08-14, BEFORE the `itest:tables` run that judges it. Never edited afterwards: a
 contradicted prediction is the finding.
 
@@ -38,7 +40,7 @@ LOSES the tag lost it to a proof.
 
 ## 3. The two limits R143 named, measured rather than reasoned
 
-Both censused 2026-08-14 on the 554-file Continia Document Output snapshot
+Both censused 2026-08-14 on the 554-file partner project snapshot
 (`U:/Git/do-lethal/Cloud`), with `scripts/r143-insert-census/census.ts` plus a hand read of every
 residual case.
 

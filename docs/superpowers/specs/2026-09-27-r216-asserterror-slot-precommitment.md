@@ -1,5 +1,7 @@
 # R216 pre-commitment: `asserterror_statement.body` as a statement slot
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Written and committed on top of HEAD 3a27c64 before any corpus census under the changed predicate.
 Nothing above OUTCOME changes after a run.
 Plan: docs/superpowers/plans/2026-09-27-R-216-asserterror-statement-slot.md (r3)
@@ -30,8 +32,8 @@ No input holds a `Mutation*` file, so the census list equals the runner's `isEnu
 
 | key | path | census-inputs files | census-inputs sha256 (first 16) | reference files | reference sha256 (first 16) |
 | --- | --- | ---: | --- | ---: | --- |
-| do | U:/Git/do-rel2/Cloud | 554 | f380b94036704699 | 417 | 9a8e8831449208cc |
-| dc | U:/Git/DC/Cloud | 1135 | 57e93501bdbf9ab8 | 475 | dcad155c4ecdb38e |
+| project A | partner project A's Cloud app | 554 | f380b94036704699 | 417 | 9a8e8831449208cc |
+| project B | partner project B's Cloud app | 1135 | 57e93501bdbf9ab8 | 475 | dcad155c4ecdb38e |
 | sentinel | U:/Git/BusinessCentral.Sentinel | 67 | 9363656ed52020e0 | 67 | 9363656ed52020e0 |
 | bcf | U:/Git/BC.History/BusinessFoundation | 104 | a56a8435136fc21f | 104 | a56a8435136fc21f |
 | sysapp | U:/Git/BC.History/System Application | 1718 | 7fae1831fda03a89 | 1718 | 7fae1831fda03a89 |
@@ -52,10 +54,10 @@ is why Task 2 compiles it again with no Subtype.
 - LOST: 0 on every input. BAD (a gained row not at an asserterror body): 0. Either is a BLOCK.
 - Every gained row is from one of the seven gated operators.
 - Fixtures: 0 gained.
-- do, dc: 0 gained, any role.
+- projects A, B: 0 gained, any role.
 - sentinel: 0 gained.
 - DEPLOYABLE PRODUCT gained, per corpus and operator: predicted 0 on every corpus.
-- UNKNOWN: predicted 0 on every corpus (every BC.History half holds app.json files; do and dc
+- UNKNOWN: predicted 0 on every corpus (every BC.History half holds app.json files; projects A and B
   gain nothing to classify). Any unknown row stops the lane (see P4).
 - TEST gained, reported, predictions as lower bounds only: bcf void-method-call >= 35 (R216);
   sysapp remove-assignment 8 (C4); BaseApp/Test remove-assignment 72 (C4) and
@@ -105,7 +107,7 @@ STOP (a) does not apply.
 BEFORE twice on BaseApp/Test: 977451 rows both times, 0 only-in-A, 0 only-in-B.
 
 ### Inputs read
-Census file counts equal the pre-committed census-inputs counts on every corpus: do 554, dc 1135,
+Census file counts equal the pre-committed census-inputs counts on every corpus: project A 554, project B 1135,
 sentinel 67, bcf 104, sysapp 1718, baseapp-source 8020, baseapp-test 1600. Fixtures: sandbox-app 2,
 sandbox-data 32, sandbox-hang 1, sandbox-harden 2, sandbox-coverage-probe 3, gift-card 4,
 credit-limit 5. Every census, diff and classifier run exited 0.
@@ -122,8 +124,8 @@ Gained / lost / bad / unknown, then gained rows by role, deployability and opera
 | sandbox-coverage-probe | 86 | 0 | 0 | 0 | 0 | 0 | 0 |
 | gift-card | 64 | 0 | 0 | 0 | 0 | 0 | 0 |
 | credit-limit | 46 | 0 | 0 | 0 | 0 | 0 | 0 |
-| do | 38583 | 0 | 0 | 0 | 0 | 0 | 0 |
-| dc | 103205 | 0 | 0 | 0 | 0 | 0 | 0 |
+| project A | 38583 | 0 | 0 | 0 | 0 | 0 | 0 |
+| project B | 103205 | 0 | 0 | 0 | 0 | 0 | 0 |
 | sentinel | 1422 | 1 | 0 | 0 | 0 | 0 | 1 |
 | bcf | 3643 | 35 | 0 | 0 | 0 | 0 | 35 |
 | sysapp | 78504 | 305 | 0 | 0 | 0 | 0 | 305 |
@@ -147,9 +149,9 @@ Prediction lines:
 - Every gained row from one of the seven gated operators: MATCHED (five of them appear:
   void-method-call, remove-assignment, validate-to-assign, remove-testfield, remove-commit).
 - Fixtures 0 gained: MATCHED.
-- do, dc 0 gained: MATCHED.
-- sentinel 0 gained: MISSED. 1 gained, a test row (above). The plan's grep facts covered do and
-  dc only; sentinel's test app holds `asserterror` with a call body.
+- projects A, B 0 gained: MATCHED.
+- sentinel 0 gained: MISSED. 1 gained, a test row (above). The plan's grep facts covered projects A and
+  B only; sentinel's test app holds `asserterror` with a call body.
 - Deployable product gained 0 on every corpus and operator: MATCHED.
 - Unknown 0 on every corpus: MATCHED.
 - bcf void-method-call >= 35: MATCHED (35).
@@ -163,7 +165,7 @@ Prediction lines:
 removed on any fixture. No live gate was run, as predicted.
 
 ### Decision
-Decision: STOP (b). 0 deployable product sites on every input (seven fixture targets, do, dc,
+Decision: STOP (b). 0 deployable product sites on every input (seven fixture targets, projects A, B,
 sentinel, bcf, sysapp, BaseApp/Source, BaseApp/Test; fingerprints in the Corpora table). All
 7,846 gained sites are in test apps (sentinel 1, bcf 35, sysapp 305, BaseApp/Test 7,505), which
 LethAL does not mutate. P1 shows alc accepts asserterror in a codeunit with no Subtype, so the
@@ -179,6 +181,6 @@ does not mutate (a run targeting a test project would enumerate them).]
 test-library dependency counts only when its `publisher` is exactly `Microsoft` (retained test
 `scripts/r216-classify-gained.test.ts`). Re-run on the saved census rows of all fourteen inputs, each
 output byte-identical to the original, so no count moved: sandbox-app, sandbox-data, sandbox-hang,
-sandbox-harden, sandbox-coverage-probe, gift-card, credit-limit, do, dc and baseapp-source gained 0;
+sandbox-harden, sandbox-coverage-probe, gift-card, credit-limit, projects A, B and baseapp-source gained 0;
 sentinel 1 test; bcf 35 test; sysapp 305 test; baseapp-test 7,505 test; product 0 and unknown 0
 everywhere.]

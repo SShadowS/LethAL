@@ -62,7 +62,7 @@ they appear: the target fixture's census of all six shapes, the non-zero constra
 
 ## 0. What is already settled, and what this document is for
 
-**Populations, from R136's own census** (658-file Continia Document Output snapshot, 2026-08-12).
+**Populations, from R136's own census** (658-file partner project snapshot, 2026-08-12).
 `FindFirst` 236 sites and `FindLast` 42. `Validate(` calls at most 179, which is an upper bound
 because the census counts the single-argument form this operator refuses. `Insert(true)` 91 and
 `Delete(true)` 86, against the 43 `Modify(true)` sites `swap-modify-flag` covers today. So the
@@ -369,7 +369,7 @@ that, and it measures `false` for an un-braced then-branch.
 That costs a real shape: `if Cond then Rec.Validate(F, V);` is refused, even though
 `if Cond then Rec.F := V;` would be perfectly legal AL. The refusal is the safe direction and it
 stands for Wave A. Its cost is UNMEASURED, and the cheap way to measure it is a census of
-`then <receiver>.Validate(` shapes on the Document Output snapshot alongside the 179 total. If that
+`then <receiver>.Validate(` shapes on the partner project snapshot alongside the 179 total. If that
 population turns out to be material, widening the guard is a MINOR bump on this operator by the same
 identity reasoning as section 2.1, so the decision is reversible without a re-key.
 
@@ -725,7 +725,7 @@ The one permitted baseline failure stays exactly `Data Tests.PageActionComputesN
 | `Validate` first argument that is not a plain field identifier | refused | the rewrite would have to reason about what the expression denotes |
 | `Validate` outside statement position | refused | an assignment can only be spliced where a statement is expected; the cost is the un-braced then-branch shape, and widening later is a MINOR bump (section 2.3) |
 | the parenthesis-less call form (`Rec.FindFirst;`) | not claimable | it parses as a member expression, never reaches `claimsRecordMethod`, and is silently not claimed. A documented grammar limit shared with Tier-1 `void-method-call` |
-| a `pageextension`'s implicit `Rec` | refused, inherited | its record is the extended page's source table, which this project usually cannot see, and guessing it would claim sites wrongly. Measured on Document Output: zero Tier-2-shaped calls of that shape exist there |
+| a `pageextension`'s implicit `Rec` | refused, inherited | its record is the extended page's source table, which this project usually cannot see, and guessing it would claim sites wrongly. Measured on the partner project: zero Tier-2-shaped calls of that shape exist there |
 | a fifth guard requiring the value argument's type to equal the field's declared type | **REFUSED on measurement, and this is the A2 review's one rejected finding** | the demand rested on `Validate`'s value parameter being `Any` and therefore unchecked at compile time. Eight offline compiles measured the opposite (section 0): the compiler checks argument 2 against the field's type and reports `AL0193`, and two of the finding's three examples fail in the CALL form too, so they are not sites this operator can ever see. Wherever the call compiles, the assignment compiles. A type guard would refuse safe sites to prevent a failure measured not to occur, and it would need `ctx.types` to answer for base-app fields, which a source-derived type table cannot |
 | an Integer value assigned into an Enum field | **accepted, recorded** | the single measured asymmetry between the two forms. Both compile; only the assignment earns the `AL0603` implicit-conversion WARNING. The artifact compiler passes no warnings-as-errors flag and fails only on a non-zero exit code, so this cannot fail a batch. It does mean a campaign's build output can carry `AL0603` lines the original source did not, which is noise rather than a defect |
 | field kinds and value shapes beyond the five measured | **residual risk, recorded, not cleared** | the probes covered a FlowField in both forms plus four value shapes (Text into Decimal, Integer into Enum, Variant into Decimal, Text into Date). A FlowFilter field, or a kind nobody has thought of, could still differ. What would settle it is the same compile recipe with more kinds added, and it is cheap. Until then the exposure is limited to real projects, because this fixture's fields are all normal, and the failure mode is the safe one: `AlcCompileError`, then bisection, then `error` verdicts for that shard, never a mis-scored kill |

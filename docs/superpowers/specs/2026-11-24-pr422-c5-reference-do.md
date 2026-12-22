@@ -1,5 +1,7 @@
 # PR-422 pre-commitment: c5, the next full-DO reference run (edge-e5176a9fd, master with PR-396, PR-408/419, PR-411)
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Coord PR-422 (lethal-preproc, 2026-11-24), on the orchestrator's word. Written and committed before the run. The kit is in
 `/coord/handoff/PR-422/`:
 - `arm.sh` (PR-379's, copied);
@@ -56,7 +58,7 @@ Coord PR-422 (lethal-preproc, 2026-11-24), on the orchestrator's word. Written a
 4. **PR-410, if in:**
    - A walk the skip predicts is not sent. Its mutant's note names the skip ("skipped before request 1: …").
    - Its verdict equals c4's, which was `survived` for all 129 c4 walks, unless another class explains it.
-   - **The count of skipped walks is reported, not pinned:** PR-410's amendment 1 leaves open whether edge flags the same DO
+   - **The count of skipped walks is reported, not pinned:** PR-410's amendment 1 leaves open whether edge flags the same partner-project
      tests c4's build did.
    - A skipped mutant that c4's walk KILLED is a BLOCK (c4 had none).
 5. **The not-run caveat and the headline (PR-381), as c4's amendment 2 checked them:**

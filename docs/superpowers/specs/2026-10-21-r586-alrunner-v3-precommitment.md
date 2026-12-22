@@ -1,5 +1,7 @@
 # R-586 pre-commitment r4: `itest:alrunner-v3` on al-runner v3 alpha.2
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Written 2026-10-21, BEFORE any of the backend exists. Every figure below is a prediction for the gate legs of
 `plan.md` r4 §11 and §12. A differing verdict, killing test, note set or refusal set in any leg is a BLOCK, never
 "close enough". The lane commits this file to master `[skip ci]` before the first live run, and ONLY after the
@@ -19,10 +21,10 @@ three were filled on 2026-10-21.
 4. **Leg T `held` (I-3):** only a row of `precommitment-tables-52.txt` moving to the BC verdict recorded there is
    `held`; any other difference is `gate-fail`.
 5. **Precondition before the lane commits (plan Q23):** the D predictions hold only if v3's top-level
-   `--coverage-json` lists the two un-reached Sleep files (`Codeunit CDO Continia Online PDF Mgt.al`,
-   a second partner file) with their 3 Sleep lines at 0 hits, OR omits both files whole. If it
+   `--coverage-json` lists the two un-reached Sleep files (two partner codeunit files)
+   with their 3 Sleep lines at 0 hits, OR omits both files whole. If it
    lists either file WITHOUT its Sleep line, §6 case 2 fails closed and D1's 12 / D1c's 8 survivors would read `error`.
-   One light CDO read settles it (the Q20 coverage files were deleted). **Measured by the lane, 2026-10-21, before
+   One light partner-slice read settles it (the Q20 coverage files were deleted). **Measured by the lane, 2026-10-21, before
    this commit:** one `--isolation test --codeunit 68933 --coverage-json` call on the D1c instrumented `active/`
    (exit 0). The top-level `coverage` lists 478 files, 477 with zero-hit statements. the first file lists all 251 of its
    statements at 0 hits, including Sleep lines 414 and 539; the second lists all 120 at 0 hits, including Sleep line 260.
@@ -66,7 +68,7 @@ Changed sections only: "Changes from r3" (item 5 is a precondition on committing
 | Tarball sha256 (linux-x64) | `46a6c7f36612383859da7a755033e0fc60c49606ef0bd67f1c164ef502311748` |
 | Binary sha256 | `b23f831575f0a4f33346682766b6e06f8376ac2682861bc8fb91342592e15d45` |
 | Installed as | `/work/tools/al-runner-v3/3.0.0-alpha.2-91253f2d6/al-runner`, `current` -> it, `.gated` with `lethalCommit` |
-| Why this build | ruling 2026-10-21: defects identical to alpha.3; alpha.3 refuses every CDO-slice test (#5606) |
+| Why this build | ruling 2026-10-21: defects identical to alpha.3; alpha.3 refuses every partner-slice test (#5606) |
 | alc | `Microsoft (R) AL Compiler version 18.0.43.1464` |
 | v3 `--bc-version` (with `--no-download`) | sandbox-app, sandbox-names, sandbox-data: `28.0.46665.47126`; CDO slice: `28.4.53241.53758` |
 | Transport | one-shot only, one `--codeunit` per call |
@@ -77,7 +79,7 @@ Changed sections only: "Changes from r3" (item 5 is a precondition on committing
 |---|---|---|
 | S1 | `packages/runner/itest/bcdev.baseline.json`, as reproduced live | **bc1** (`192.168.2.157:7049`, BC 28.4.53241.56590 W1, Base Application build measured by itest:testapp, `/coord/handoff/R-583/gates/p1-testapp-bc1.log`). itest:bcdev PASS, 3/12/4 per mutant equal to the baseline: master f17a41d9 `/coord/handoff/R-589/runs/itest-bcdev-bc1-4.log`; R-583 code `/coord/handoff/R-583/gates/p2-bcdev-bc1.log` (bc2, bc3 also PASS: `itest-bcdev-bc2-2.log`, `itest-bcdev-bc3-2.log`). Run by lethal-code, cited, not re-run |
 | N1 | lethal-code's `itest:bcdev-names` result, equal to `bcdev.names.baseline.json` | **bc1**, the same build. itest:bcdev-names PASS, 36/0/0 per mutant: master 209360d8 `/coord/handoff/R-583/gates/p1-bcdev-names-bc1.log`; R-583 code `/coord/handoff/R-583/gates/p2-bcdev-names-bc1.log`. Run by lethal-code, cited, not re-run |
-| D1 | `docs/measurements/r594/bc3-A.report.json` (live) | **bc3**, BC 28.4 W1: Microsoft apps 28.4.53241.56646, System 28.0.54946.56477, control 1.0.0.22, Continia stack in Dev scope (R594, pre-commitment 2fa33241, done c9fc4573). It equals R546's `bc-A` (Cronus28: DK 28.4.53241.53758, Continia in Global scope) on all 63 mutants by verdict and killing test, so R546's report stays as the cross-check |
+| D1 | `docs/measurements/r594/bc3-A.report.json` (live) | **bc3**, BC 28.4 W1: Microsoft apps 28.4.53241.56646, System 28.0.54946.56477, control 1.0.0.22, partner app stack in Dev scope (R594, pre-commitment 2fa33241, done c9fc4573). It equals R546's `bc-A` (Cronus28: DK 28.4.53241.53758, partner apps in Global scope) on all 63 mutants by verdict and killing test, so R546's report stays as the cross-check |
 | D1c | `docs/measurements/r594/bc3-B.report.json` (live) | the same bc3 build; it equals R546's `bc-B` on all 63 mutants, covering tests included |
 | T | `al-runner-v3.tables.baseline.json` (v3's own, recorded once on alpha.2) | not a BC oracle (the BC cross-check is suspended) |
 
@@ -184,8 +186,8 @@ coverage, so no covering test precedes its killer). §6 refusals: none.
 
 ## Legs D1 (coverage none) and D1c (coverage al-runner): the R546 CDO slice
 
-Continia Document Output at `5f2a71d`, target `Cloud`, `--only .dependencies/CDO/Codeunit/CDORecipientMgt.Codeunit.al`,
-tests `Test`, `--tests-only Src/Recipients/CDORecipientMgtTests.Codeunit.al`, selector ids 6175460 / 6175459 /
+A partner project at `5f2a71d`, target `Cloud`, `--only <its recipient codeunit file>`,
+tests `Test`, `--tests-only <its one test codeunit file>`, selector ids 6175460 / 6175459 /
 <id>, packages `Test/.alpackages`. One batch, 63 mutants, one test codeunit (21 tests).
 
 | Leg | Predicted | Basis |
@@ -219,7 +221,7 @@ D1c: `0/M0001`-`0/M0030`, `0/M0035`, `0/M0036`, `0/M0037`, `0/M0039`, `0/M0042`-
 D1c from the ONE-SHOT `cdo-alpha2-d1c/oneshot-cov.report.json`, the gate's mode; the serve+coverage report gives the
 same 51 as a cross-check.) The note never
 moves a verdict. `v3-refused-test-nearby`: none (0 refused tests). §6 refusals: none (the target's 3 Sleep lines are
-in `CDO Continia Online PDF Mgt` and `CDO Send Mail Management`, predicted not covered by the slice's tests; if a
+in two other partner codeunits, predicted not covered by the slice's tests; if a
 covering pass hits one, that is a miss of this pre-commitment and a BLOCK to investigate).
 
 ## Leg X: the compile proof and its binding
@@ -299,12 +301,12 @@ New R10: treat a missing coverage document as "no hit" -> leg X (e) red.
 | `v3-duplicate-key-insert` | #5603 | 7 tables rows | 0 |
 | `v3-commit-refused` | #5607 | 41 tables rows | 0 |
 | `v3-testpage-runs` | none (a BC-side limit) | 4 tables rows | 0 |
-| `v3-codeunit-state` | #5611 | 0 under `--isolation test` measured; noted on 51 CDO kills (verdicts equal BC) | noted only |
+| `v3-codeunit-state` | #5611 | 0 under `--isolation test` measured; noted on 51 partner-slice kills (verdicts equal BC) | noted only |
 | `v3-sleep-noop` (project) | #5605 | fail-closed to `error` | 0 |
 | `v3-sleep-noop-dependency` | #5605 | residual: Sleeps in dependency code pass on v3 | 0 measured |
 | `v3-refusal-cascade` | #5610 | none at mutant time | 0 |
 | `v3-no-cleanschema` | #5615 | none | 0 |
-| `v3-alpha3-companyopen` | #5606 | all 63 CDO mutants `error` on alpha.3 | pinned away |
+| `v3-alpha3-companyopen` | #5606 | all 63 partner-slice mutants `error` on alpha.3 | pinned away |
 
 ## Every existing itest figure unchanged
 

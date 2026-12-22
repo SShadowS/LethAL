@@ -1,5 +1,7 @@
 # PR-347 pre-commitment: flip `alRunnerV3.refusedCutTail` to default-on, with the fixture leg PR-297 asked for (R1160)
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Status: pre-commitment (coord PR-347, lethal-preproc, 2026-11-23), after the spec-adversary (1 BLOCK, 7 SHOULD-FIXes and
 3 NITs, all taken below) and two premise probes, before the build. Evidence: `/coord/handoff/PR-347/`: `plan.md`, `flipped/`,
 `compare.txt`, `probe-format/`, `probe-tailcut/`, `kept-check.ts`, `bc68874/`. Also `/coord/handoff/PR-371/control/`.
@@ -16,7 +18,7 @@ Related: PR-297 (`2026-11-21-pr297-refused-cut-tail.md`, review SF6), PR-302, PR
   recheck, by design.
 
 ## What the flip does on DO today (R1160's evidence, corrected; adversary S1)
-- On current master (PR-365 landed), the tail route fires only in DO codeunit 68874. That is the rest of c3's cuts on
+- On current master (PR-365 landed), the tail route fires only in partner-project codeunit 68874. That is the rest of c3's cuts on
   main-bf3a3e863: 68874 (54 errors, "Report.SaveAs as Pdf of report ...: not measured on BC", which matches no kept row),
   68975 and 68984 (now kept by PR-365). 68906 is not cut on current.
 - PR-302's M13065 (#8721) is an al-runner false kill that the flag SURFACES, not a flag-free one: with the flag off it was

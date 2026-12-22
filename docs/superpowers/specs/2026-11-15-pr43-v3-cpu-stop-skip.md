@@ -1,5 +1,7 @@
 # PR-43 pre-commitment: skip R577's reproduction for a provable al-runner v3 CPU-time stop
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Status: pre-commitment (coord PR-43, lethal-code, 2026-11-15), before the build. Follow-up of PR-41 (R1055), whose first version
 of this skip was withdrawn (that spec's addendum 1: review findings B1 and B2). The orchestrator approved the four conditions below
 (2026-11-15). Evidence: `/coord/handoff/PR-41/` (trace), `/coord/handoff/R-984/t5-timeouts.md`, upstream #8168 (comment with the
@@ -39,7 +41,7 @@ conditions 1-2); the orchestrator adds condition 3. bcdev never sets the flag, s
 2. The schemas gain the enum value (and the report its count); SessionReport ripple rules followed; every committed sample report
    still validates. A committed sample or frozen baseline that pins a moving stop-evidence value is reported before any re-record.
 3. `itest:alrunner-v3` passes every leg; no frozen verdict moves.
-4. DO, the next window carrying it: verdicts and killing tests equal. t5's five real hangs all meet the conditions (killing tests'
+4. The partner project, the next window carrying it: verdicts and killing tests equal. t5's five real hangs all meet the conditions (killing tests'
    unmutated own time 0-449 ms, under 15 s; kill rows 63-183 s, under 600 s), so their reproductions go: about 450 s of single runs
    plus about 5 x 32 s of restarts, about 610 s of t5's 10,525 s mutant phase. Each such hang meets the timeout once (P) or twice
    (P and A).

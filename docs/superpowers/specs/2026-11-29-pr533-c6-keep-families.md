@@ -1,5 +1,7 @@
 # PR-533 pre-commitment v1: keep rows for c6's four largest keepable daemon-closing refusal families
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Coord PR-533 (lethal-code, 2026-11-29), on the orchestrator's word. Written before any build, cell or DO check.
 - **Method:** PR-93's, PR-105's, PR-411's and PR-431's (`docs/superpowers/specs/2026-11-25-pr431-r1214-edge-keep-families.md`).
 - **Measured first,** offline, from c6 (`/coord/handoff/PR-520/c6`: full DO, al-runner edge-e5176a9fd, master
@@ -19,7 +21,7 @@ Coord PR-533 (lethal-code, 2026-11-29), on the orchestrator's word. Written befo
 | family (c6 closes) | text on c6 | refusing mutants in c6's store |
 |---|---|---|
 | SaveAs as Pdf, data items "another tree" (10 + 1 at baseline) | `Report.SaveAs as Pdf of report "<BaseApp report>": not measured on BC. Never measured: data items = another tree (measured: one; three top-level; two top-level). Nearest measured rows differ in: <3 corpus diffs>.` | 7 mutants, 4 test codeunits, 1 baseline row |
-| event bound by publisher id (4) | `event getprintername: codeunit "<DO codeunit>".<subscriber> subscribes to its publisher by the id 2000000005; that BC binds it as it binds the name is measured for other publisher kinds and events only (al-runner issue 8470)` | 2 mutants, 2 codeunits |
+| event bound by publisher id (4) | `event getprintername: codeunit "<partner codeunit>".<subscriber> subscribes to its publisher by the id 2000000005; that BC binds it as it binds the name is measured for other publisher kinds and events only (al-runner issue 8470)` | 2 mutants, 2 codeunits |
 | the missing-object error text (4) | `The test result of an error whose text is not pinned (probe wanted: the missing-object text: it ends with the emit version of the run's BC build, which is not known (the run has no BC build to read it from), docs/probes-needed.md)` | 3 mutants, 3 codeunits |
 | IncludeCaption on a computed column (2) | `report column <column>: IncludeCaption on a column that is not one field (not pinned)` | 2 mutants, 1 codeunit |
 
@@ -37,7 +39,7 @@ Coord PR-533 (lethal-code, 2026-11-29), on the orchestrator's word. Written befo
   - The event and the publisher id are exact, as DO met them. Another event or id closes.
 - `missing-object-error-text`: exact, no slot.
 - `report-column-includecaption`: `report column %COLUMN%: IncludeCaption on a column that is not one field (not pinned)`.
-  - New slot `%COLUMN%`: `[A-Za-z][A-Za-z0-9_]{0,59}` (DO's column is 24 characters, plus the house margin).
+  - New slot `%COLUMN%`: `[A-Za-z][A-Za-z0-9_]{0,59}` (the partner column is 24 characters, plus the house margin).
 
 ## Evidence each row needs before it lands (a row missing any of these is not kept)
 1. **Leg C, a new family `c6-refusals`.** At least one invented cell per row, refused on edge-e5176a9fd with exactly the

@@ -1,5 +1,7 @@
 # PR-180 design and pre-commitment: bcdev starts every test with the client's default WorkDate (R1127)
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Coord PR-180 (lethal-code, 2026-11-18). Roadmap: R1127. Evidence so far: PR-161 (`/coord/handoff/PR-161/result.md`, cell
 `Session.WorkDateAgainstToday`; sizing in `workdate/`).
 
@@ -111,7 +113,7 @@ then the M2 1.0.0.26 run. Then 1.0.0.27 is published, then M1(b) and M2's 1.0.0.
     `survived`, with A and B run in ONE `RunMutantMany` call. That means `ranCount` 2, read from the `group-call` events. If
     the client split them into two calls, P3 is "not measured", not passed.
   - Afterwards both probe apps are uninstalled and unpublished.
-- **M2, DO's WorkDate tests.**
+- **M2, the partner project's WorkDate tests.**
   - **The set:** the partner-project rows of PR-161's `workdate/tests.tsv` (101 tests), on bc4's partner test app 30.0.0.1.
   - **Runs:** a normal bcdev run under each version, narrowed to ONE `--lines` site, with `--tests-only` on those tests' files and
     `--stop-hung-sessions`.

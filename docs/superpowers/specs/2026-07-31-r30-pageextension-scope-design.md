@@ -9,12 +9,12 @@ Two of R30's three halves shipped 2026-07-28:
 
 1. `OBJECT_KINDS` (`packages/builtin-tier2/src/receiver.ts`) admits `tableextension`/`pageextension`,
    and an implicit `Rec`/`xRec` inside a `tableextension` resolves to the EXTENDED table through the
-   header's `base_object` field. Measured on Continia Document Output: **+2** mutants.
+   header's `base_object` field. Measured on a partner project: **+2** mutants.
 2. `buildSymbolTable` indexes a `tableextension`'s own members (globals, procedure locals and
    parameters) for VARIABLE SCOPE, under a namespaced key (`extensionScopeKey`), so a call on a
-   variable DECLARED inside a `tableextension` resolves. Measured on DO: **+18** (961 → 979).
+   variable DECLARED inside a `tableextension` resolves. Measured on the same project: **+18** (961 → 979).
 
-**What is left, measured 2026-07-31 with `scripts/probe-r30-pageext.ts` against DO Cloud (554 `.al`
+**What is left, measured 2026-07-31 with `scripts/probe-r30-pageext.ts` against that project's Cloud app (554 `.al`
 files):**
 
 | shape | sites |
@@ -169,7 +169,7 @@ declarations to the extension's own `var` section made the site claimable. The g
 - `pageextension` scope resolution is proven live only if the `TestPage` leg works; otherwise it is
   unit-proven plus the DO measurement, and the roadmap row must say so.
 - The implicit `Rec` of a `pageextension` remains unresolvable by design. A project whose
-  `pageextension`s extend its OWN pages would have a resolvable `SourceTable`; DO has zero such
+  `pageextension`s extend its OWN pages would have a resolvable `SourceTable`; the partner project has zero such
   cases, so it is not built. Filed separately if a project ever wants it.
 - Nothing here changes coverage attribution for extension objects — R40 measured BC reports an
   extension's code under the EXTENSION's own object id, and `buildCoverageMap` already maps types 14

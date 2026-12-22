@@ -1,15 +1,17 @@
-# PR-112 pre-commitment (measure only): `--changed-since` on al-runner v3 against real DO pull requests (R227's v3 half)
+# PR-112 pre-commitment (measure only): `--changed-since` on al-runner v3 against real partner-project pull requests (R227's v3 half)
+
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
 
 Coord PR-112 (lethal-code, 2026-11-17). R227 landed `--lines` and `--changed-since`. Its "Not measured live yet" is the open
 part: no run has exercised the flag on a real change. This task measures it on v3, offline. The bcdev half is PR-68, which waits
 on PR-67's bc4.
 
 ## Source
-- **The repository.** `/work/src/do-lethal` is DO's own repository (679 commits, not shallow; pinned at 5f2a71d), read-only, no
-  fetch. `/work/src/DO` and `/work/src/DC` are shallow (1 commit), so they hold no history to take ranges from.
+- **The repository.** The partner project's own repository (679 commits, not shallow; pinned at 5f2a71d), read-only, no
+  fetch. The other checkouts under `/work/src` are shallow (1 commit), so they hold no history to take ranges from.
 - **The private clone.** A local clone (`git clone --no-hardlinks`, which reads only the local repository) goes in
   `/coord/handoff/PR-112/do-git`. All checkouts are made there. Nothing from it is committed.
-- **The ranges.** 2 or 3 "Merged PR" commits from do-lethal's main line, each a squashed pull request changing 2-8 `.al`
+- **The ranges.** 2 or 3 "Merged PR" commits from that repository's main line, each a squashed pull request changing 2-8 `.al`
   files under `Cloud/`. The candidates, newest first: 5f2a71d (5 files), 735fb42 (5), 14cc704 (6), 9d4491a (2).
   - A candidate is used only if, checked out at the commit, `Cloud` and the test project compile on the pinned v3 build with
     R-942's symbols. Otherwise the next candidate is tried.

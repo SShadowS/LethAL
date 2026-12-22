@@ -1,5 +1,7 @@
 # PR-159: y1's remaining sibling refusal texts on the serve keep-list (pre-commitment)
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Status: r1, committed to master before the census and any keep-list change (coord PR-159, lethal-preproc, 2026-11-18).
 Evidence: `/coord/handoff/R-984/y1.run.events.ndjson` (read-only) and `/coord/handoff/PR-159/`.
 
@@ -8,7 +10,7 @@ Evidence: `/coord/handoff/R-984/y1.run.events.ndjson` (read-only) and `/coord/ha
   report attribute every close:
   - GetTable 12345 comes from **M10951** (`lethal.remove-not` on `GetLogInfo`'s `IsRecord` guard). It is killed in the
     same request by another test, so the keep does not touch its own verdict.
-  - The JSON text comes from **M36459 and M36460** (`WriteEndObject` emptied or removed in `CDO Json Writer`).
+  - The JSON text comes from **M36459 and M36460** (`WriteEndObject` emptied or removed in a JSON writer codeunit).
   - The 2 NUL prefetch closes come from **M28736**.
   - Every non-pass row of these mutants, with today's keep-list plus the two new texts, holds **0 unkept** refusals
     (M36459: 3 rows; M36460: 3; M28736: 184).
@@ -25,7 +27,7 @@ Evidence: `/coord/handoff/R-984/y1.run.events.ndjson` (read-only) and `/coord/ha
   refusing at least once under serve.
 - **L4: the JSON keep's comment names a deeper caller as not measured.** `CDO Microsoft Graph Rest Api`, reached from
   `CDO Send Mail Management.SendMSGraphMail` after an access-token HTTP call and the `StartEvents` publishers, can reach
-  the same text in a deeper state. No DO test reaches it today; the kept `ccRecipients[0]` path has the same exposure. P4
+  the same text in a deeper state. No test reaches it today; the kept `ccRecipients[0]` path has the same exposure. P4
   is what would catch it.
 
 ## 1. The measurement (y1, a fresh DO run on 8ff134f1, before PR-139)
@@ -61,7 +63,7 @@ Evidence: `/coord/handoff/R-984/y1.run.events.ndjson` (read-only) and `/coord/ha
      the same shape becomes a census class of its own.
    - the JSON writer reaching `WriteStartObject` at path `message.body.toRecipients[0].emailAddress`, built the way
      PR-105's JSONPATH cells are;
-   - the same at `message.body.toRecipients[1].emailAddress`, the second To recipient. DO's test sends two.
+   - the same at `message.body.toRecipients[1].emailAddress`, the second To recipient. The test sends two.
 2. **The census:** `keep-census.ts --family y1-refusals --refusers 7`, on edge-4ebfe7913.
 3. **Keep only CLEAN classes, each text by name:**
    - `GetTable`: the measured Integer values join the PR-133 entry as a named slot. The slot is generalised only to the

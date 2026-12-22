@@ -1,5 +1,7 @@
 # R-613 CDO pre-commitment: the R546 slice on serve, on R-613's combined build
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Drafted 2026-10-21 by the bugs lane's agent, BEFORE any leg ran. The lane commits it; the legs start
 only after that. It decides the owner's PR ruling: **63 of 63 on leg (a) means GO.**
 
@@ -16,7 +18,7 @@ the resource at test time, not in the install baseline, so it is not needed here
 
 ## 2. Slice, driver, legs (the slice exactly as in `932247bf`)
 
-- CDO `5f2a71d`, from the read-only `/work/lethal-wt/cdo-r396`. It must be clean, with corpus
+- The partner project at `5f2a71d`, from the read-only `/work/lethal-wt/cdo-r396`. It must be clean, with corpus
   fingerprint `aa47c61c1fcbb7e3`. This is checked at the start of every leg, and any mismatch
   refuses the leg.
 - `--only .dependencies/CDO/Codeunit/CDORecipientMgt.Codeunit.al`,
@@ -83,7 +85,7 @@ the resource at test time, not in the install baseline, so it is not needed here
     `blocked_reason`, still refuses every test before the first test runs.
   - If the baseline is refused, the results record the routine named in the reason, **by name
     only**, with no source text, and classify it as a FINDING.
-- **#5623's own per-test rule.** The subscriber does write the database. So a CDO test that can
+- **#5623's own per-test rule.** The subscriber does write the database. So a partner test that can
   READ a table it writes is still NotRun ("this test can read table <name>"), as in the invented
   repro's control.
   - If any of the 21 tests is NotRun for that reason, the baseline is not 21 of 21. The tests and

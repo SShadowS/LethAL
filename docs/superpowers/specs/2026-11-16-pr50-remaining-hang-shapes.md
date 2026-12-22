@@ -1,5 +1,7 @@
 # PR-50 pre-commitment: the remaining hang shapes (R1052, R1063)
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Status: pre-commitment (coord PR-50, lethal-code, 2026-11-16), before the build. Method, bar and evidence sets: PR-37, PR-44 and
 PR-48 (`2026-11-16-pr48-hang-refusal-precision.md`; `/coord/handoff/PR-48/timeouts.tsv`, extended with t7 when it ends). Evidence:
 `/coord/handoff/PR-50/`. Invented AL only in anything committed.
@@ -43,7 +45,7 @@ Each dropped candidate gets an addendum with its figures, and R1052 or R1063 rec
 ## Addendum 1 (2026-11-16, after the measurement and the Opus build review, before any gate)
 
 **Measured** (`/coord/handoff/PR-50/measure.md`): every kept candidate, alone and together, moves 0 sites on the 72 corpus modules,
-DO and the fixtures, and no golden moves.
+a partner project and the fixtures, and no golden moves.
 
 **H is narrowed.** As worded ("any call in the right side"), it removed 4 corpus and 13 partner-project sites (6 scored: 4 killed, 2 survived;
 none timeout-killed), because built-ins (`CopyStr`, `StrLen`, `Get`) read as progress calls. That fails the bar, so that form is

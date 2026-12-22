@@ -25,7 +25,7 @@ the same triggers as the others.
 
 This is R975's trust in line coverage, carried from "a green test touched the table, none hit the line" to "no test touched the table". A mutant that any passing test may reach still runs.
 
-**An empty answer is an answer** (kraken, 2026-12-15): al-runner wrote an entry for the test, with no hit in the app. A green test with no entry, two entries or a malformed file already stops a v3 session. On DO 51 of
+**An empty answer is an answer** (kraken, 2026-12-15): al-runner wrote an entry for the test, with no hit in the app. A green test with no entry, two entries or a malformed file already stops a v3 session. On a partner project 51 of
 1,776 green tests are empty. Their sources were read one by one: none ran app code (`/coord/handoff/PR-882/login/empty-checked.md`; for three of them the demo data decides, and it holds no posted service document).
 
 **Why tests that are not green count.** Login code and a test codeunit's own `OnRun` run before its first test, with the mutant active, and al-runner reports their lines under that FIRST test. Measured through LethAL
@@ -96,14 +96,14 @@ committed, with the new facts. Any other move stops the change. A stored v3 camp
 **After landing, on a partner project** (pre-commitment, lists by name and comparer: `/coord/handoff/PR-882/do/`): a scoped pair on the 11 tables' files and two control files, rule off and on, where exactly the 260 move; then one full run,
 compared per mutant with PR-780's, where only listed mutants may move.
 
-## The BC plan, before DO's score is published with this rule (kraken, 2026-12-15)
+## The BC plan, before the partner project's score is published with this rule (kraken, 2026-12-15)
 bc3 only, under one lease, nothing else of ours on it. No setup row is seeded: none of 1,261 stored tests has a line in the 11 tables with or without it.
 1. **A small app first** (`/coord/handoff/PR-882/bcprobe`): does BC's coverage show a trigger after a swallowed error, and through an event subscriber? If the swallowed errors are not shown: one mutant per table, 11 in all, each
    with every green test.
 2. **Else one pass** of all green tests with BC's own coverage. For a table that some test touches, its mutants run on BC with the tests that touch it.
 3. **A kill by a test that was green on al-runner stops the change.** A kill by a refused or failed test is listed by test and mutant, and those mutants are counted beside the score. If it is more than a handful, the first
    report says so in its text.
-4. **Limits the result must state.** Tests that fail or cannot run on BC are listed, with their number. BC's coverage starts after login, so it is no witness for login code: there DO rests on al-runner alone (110 first tests
+4. **Limits the result must state.** Tests that fail or cannot run on BC are listed, with their number. BC's coverage starts after login, so it is no witness for login code: there that project rests on al-runner alone (110 first tests
    with an answer and no line in the 11 tables). This says nothing about other projects.
 5. **Afterwards:** copy the files off, one `bc-restart` ask for bc3 ("PR-882 reset"), `bc-linux-setup.ts`, one gate with its frozen figures, and only then release. DO's tests commit company data, so that gate must prove
    that the server is clean.

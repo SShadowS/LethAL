@@ -19,7 +19,7 @@ than suspected. The rule itself is correct: it is what lets a swap and a deletio
 site (R82) and a filter splice coexist with a deletion (R134). It just does not do what this row
 needs.
 
-## 2. Measured: the loop landscape on `do-rel2/Cloud`
+## 2. Measured: the loop landscape on a partner project
 
 426 loops in executable bodies, 367 of them carrying an exit condition:
 

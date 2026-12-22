@@ -1,5 +1,7 @@
 # PR-576 (R1255): the mutation selector as a LOCAL of each guarded routine, not an object global — design and pre-commitment
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 lethal-code, 2026-12-01. Coord task PR-576, from the orchestrator. Related: [[R1255]], [[R246]] (reach latches as
 locals), [[R470]] (the reportextension selector name), [[R303]], [[R316]] (#if-split var sections), upstream #9657.
 r2 after the spec-adversary review (Opus, 2026-12-01): two BLOCKs and three SHOULDs, all taken (see "Review r1" at the
@@ -30,7 +32,7 @@ end); no false-kill path found.
      `reachLatchRefusedOwner` shapes: R313 unparsed var section, R316 preamble with no arm ends, R303 split var with no
      anchor, R877 `preproc_split_trigger_preamble`) keeps today's object-level global, declared exactly as today, and
      every routine of THAT object calls it (no locals there). Those members stay instrumented and scored as today; only
-     that object keeps al-runner's ClearAll refusal. Measured population: 0 on DO (c7: no `reach-latch-refused`
+     that object keeps al-runner's ClearAll refusal. Measured population: 0 on a partner project (c7: no `reach-latch-refused`
      warning) and 0 on every gate fixture (every leg pins its warning set and none holds the code).
 2. **One local per guarded routine.** Every procedure or trigger that holds a guard (an `Active(...)` call) or a reach
    marker (`Reached(...)`) declares `<name>: Codeunit "Mutation Selector"` as a LOCAL, once. The placement is R246's
@@ -53,7 +55,7 @@ end); no false-kill path found.
 4. **The guards and markers** call the routine's own name: the dispatch emitter's `selector` argument is per routine
    (it is per object today).
 5. **Refusals by name:** a guard or marker with no enclosing procedure or trigger body is a `FileRefusedError` with its
-   own `site`, never a compile error (PR-520's parse: no such guarded line on sandbox-app, sandbox-data or DO). The
+   own `site`, never a compile error (PR-520's parse: no such guarded line on sandbox-app, sandbox-data or the partner project). The
    latch-refused shapes are NOT refused: item 1's exception keeps them on the global. The owner walk recognises
    `preproc_split_trigger_preamble` before it can walk past it to the object.
 6. **Unchanged:** `selector.ts`'s emitters keep the identical procedure set: `emitResourceSelector` (al-runner's,
@@ -67,7 +69,7 @@ end); no false-kill path found.
 
 ## Cost
 - **Declarations** (PR-520's sizing, `/coord/handoff/PR-520/r1255-sizing/counts.md`): sandbox-app 2 globals -> 5 locals;
-  sandbox-data 30 -> 103; DO 469 -> 5,355 (11.4x).
+  sandbox-data 30 -> 103; a partner project 469 -> 5,355 (11.4x).
 - **Per call:** a local `Codeunit` variable of a SingleInstance codeunit binds to the one instance on first use in the
   call. To be measured in the build, not assumed: the v3 gate's per-leg timings against the early run, and one
   instruction count of a guarded routine on al-runner (`perf stat -e instructions:u` of the daemon, mantra "price by
@@ -90,7 +92,7 @@ end); no false-kill path found.
 - **Gate figures: none move.** No verdict, killing test, note set or warning set changes on any leg of `itest:bcdev`,
   `itest:tables`, `itest:hang` or the full v3 gate. `compile:fixtures` compiles clean. Any move is a BLOCK, never a
   re-record.
-- **DO, after the build** (pinned current, PR-546's scope for the affected Rest Client tests): the 6 baseline refusals
+- **The partner project, after the build** (pinned current, PR-546's scope for the affected Rest Client tests): the 6 baseline refusals
   pass and the 3 kills are kills again. Not a gate; recorded in R1255.
 
 ## Tests (red each way)

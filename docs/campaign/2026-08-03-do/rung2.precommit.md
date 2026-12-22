@@ -1,5 +1,7 @@
 # Rung 2 — pre-commitment
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Written and committed **before** the run.
 
 ## The module, and why this one

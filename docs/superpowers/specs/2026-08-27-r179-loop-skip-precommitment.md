@@ -1,12 +1,14 @@
 # R179 build: `loop-skip`, every verdict pre-committed, in two stages
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Written before either run. Nothing above the OUTCOME line is edited afterwards.
 
 ## 0. The ruling this build required, made explicitly rather than by shipping
 
 `loop-skip` is a **hazard** candidate, and R13's bar was calibrated for a **coverage** one.
 
-- On coverage it FAILS: 33 `while` loops on `do-rel2/Cloud`, `empty-block` already claims the body at
+- On coverage it FAILS: 33 `while` loops on a partner project, `empty-block` already claims the body at
   28 of them, so 5 are marginal against a bar of 13.
 - On hazard it PASSES: at **19** of those 28 the existing `empty-block` mutant cannot terminate,
   because a `while` loop's body is what advances its condition (it must be, or the original would

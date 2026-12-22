@@ -1,5 +1,7 @@
 # R737 pre-commitment, addendum 1 (lane bugs, R-737, 2026-10-24): C3 missed as worded, explained
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Written after the cost run. The pre-commitment (`2026-10-24-r737-preproc-receiver-precommitment.md`, master
 3df6e2c9) is not edited; this records the one miss and its explanation.
 
@@ -18,7 +20,7 @@ outcome. Those mutants live in the CALLEE's file. C3's wording assumed every ref
 (loop) file; the reach census lists the loop files, not the files of the procedures they call.
 
 The change is fail-closed (2 refusals gained, 0 lost), it is caused by exactly the mechanism R737 adds, and it
-stays within C3's intent (refusals reached only from the census's loop sites). C2 held as worded: dc's 7
+stays within C3's intent (refusals reached only from the census's loop sites). C2 held as worded: partner project B's 7
 removed specs are in the loop file itself because the callee is in the same file.
 
 ## Corrected statement of C3 (for the record, not a new prediction)

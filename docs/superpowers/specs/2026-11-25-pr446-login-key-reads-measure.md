@@ -1,5 +1,7 @@
 # PR-446 (R1182 unpark): gate and measure alrunner's login-key-reads draft on DO — pre-commitment r3
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 lethal-code, 2026-11-25.
 - **r1** was b2b8cf1af.
 - **r2** (7f1864d83) answers r1's spec-adversary: BLOCKs 1-2, SHOULDs 3-9, NIT 10. Each change is marked with its
@@ -77,12 +79,12 @@ lethal-code, 2026-11-25.
 - **Rule.** If the precondition holds and a prediction fails (the draft misses the selector's read), DO's P2 reading
   cannot be trusted. That goes to alrunner as a BLOCK, and P4 is reported as "unsafe, not sized".
 
-## The input: DO's REAL instrumented app (finding 8)
+## The input: the partner project's REAL instrumented app (finding 8)
 
 PR-443's CHECK run used the plain app. The real run serves the instrumented app.
 
 - **How it is made.**
-  - A full DO `lethal run`: no `--only`, a scratch store, `--progress-out`, on the build `current` names.
+  - A full partner-project `lethal run`: no `--only`, a scratch store, `--progress-out`, on the build `current` names.
     - The instrumented source is LethAL's own output and does not depend on the al-runner build.
     - This avoids R814 refusing an ungated pin.
   - LethAL's own pid is recorded (the `exec` trick).
@@ -100,7 +102,7 @@ PR-443's CHECK run used the plain app. The real run serves the instrumented app.
   - (dG) The selector file is the resource selector (`emitResourceSelector`), not the static one.
   - (dG) A daemon pid still alive 2 minutes after LethAL's pid exits gets TERM, by that recorded pid only.
   - The test-codeunit list is the run's own union, recorded and compared with PR-443's 110.
-- The copy holds DO source: it stays under `/coord/handoff`, is never committed, and is deleted at submit.
+- The copy holds partner source: it stays under `/coord/handoff`, is never committed, and is deleted at submit.
 
 ## The requests, built the way LethAL builds them (findings 2, 3)
 

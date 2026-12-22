@@ -78,8 +78,8 @@ Six arms of one scope (410 covered mutants, one build, one config), green baseli
 
 - **Which time to calibrate against.** Not real lane-wall (the reviewer's L): under the split the idle comes from the
   look-ahead bound at each window (PR-591), so calibrating on lane-wall (about 3x the estimate on c8) would roughly
-  triple DO's window count and its bound points, against item 5's idle bound. Calibrate against the SAME estimate
-  today's 600 s cap is applied to, so DO keeps about today's count: C = 600,000 ms / (estimate ms per test method).
+  triple the partner project's window count and its bound points, against item 5's idle bound. Calibrate against the SAME estimate
+  today's 600 s cap is applied to, so that project keeps about today's count: C = 600,000 ms / (estimate ms per test method).
 - **Measured, estimate ms per test method:** c8's baselines 35.5 ms (run 4: 61,056 s over 1,722,157 test methods,
   16,695 covered mutants) to 75 ms (run 1: 28,842 s over 384,463); PR-592's arms 8.8 ms (B6) to 32.6 ms (A1r).
 - **Chosen: C = 12,000 test methods a lane** (600 s at 50 ms a test method, inside c8's 35.5-75 ms).
@@ -112,10 +112,10 @@ Six arms of one scope (410 covered mutants, one build, one config), green baseli
 4. **PR-592's scope.** One predicted window count (section 4), and identical per-mutant covering sets across arms.
 5. **Lane idle must not grow (orchestrator, 2026-12-03).** On one scoped DO set, interleaved arms, today's cut
    against the unit cut, same build and config otherwise. **The set (named 2026-12-03, before any run):** PR-592's
-   scope, run exactly as its `arm.sh` runs it (DO via R-942's sources, `--only` the three MergeFields files
-   CDOMergeTableField.Table.al, CDOMergeTableTopBottom.Table.al, CDOTableFieldArrayMgt.Codeunit.al, `--workers 4`,
-   `--profile slim`, look-ahead knob unset), 410 covered mutants; it holds PR-591's worst straggler unit (CDO Merge
-   Table Field | OnValidate), so boundary idle is present to measure. "Today's cut" is the build with the unit cut
+   scope, run exactly as its `arm.sh` runs it (a partner project via R-942's sources, `--only` the three MergeFields files
+   (two tables, one codeunit), `--workers 4`,
+   `--profile slim`, look-ahead knob unset), 410 covered mutants; it holds PR-591's worst straggler unit (a merge
+   table's OnValidate), so boundary idle is present to measure. "Today's cut" is the build with the unit cut
    switched back by a test-only knob, or master at the merge base, named in the arm plan; run by lethal-code in an
    owner-named calm window.
    - each arm's TIMING lanes line: boundary idle as a share of lane time (R1294: 23% on PR-151's look-ahead);
@@ -180,7 +180,7 @@ four arms in verdict, killing test and covering set):
 - U went over both bounds in both pairs: boundary idle +38.2 and +38.7 points, and mutants-phase wall +10.5% twice.
 - On a quiet host T cut 1 window (no boundary). U always cut 5 windows.
 - **Cause: the unit's cost varies 5-10x between scopes.** On this scope a test method costs about 6.5 ms of
-  estimate (1,494 s over 228,885). On c8's full DO it costs 35.5-75 ms. Section 4 calibrated C on the second, so
+  estimate (1,494 s over 228,885). On c8's full partner project it costs 35.5-75 ms. Section 4 calibrated C on the second, so
   this scope's count windows each held about 80 s of estimate, not 600 s.
 
 **What a boundary buys** (read from the code at 004fec293):
@@ -198,7 +198,7 @@ four arms in verdict, killing test and covering set):
 **The new C, replayed per batch** (`/coord/handoff/PR-644/cut-batches.ts`: cut.ts per batch, since a real run cuts
 per call):
 
-| C (test methods a lane) | this scope, 4 lanes (228,885) | c8 full DO run 4, 7 lanes (1,722,157) |
+| C (test methods a lane) | this scope, 4 lanes (228,885) | c8 full partner-project run 4, 7 lanes (1,722,157) |
 |---|---|---|
 | 12,000 (built) | 5 | 21 |
 | 57,300 | 1 | 5 |
@@ -207,7 +207,7 @@ per call):
 
 - **Chosen: `WINDOW_METHOD_CAP` = 75,000.**
   - This scope gets 1 window, with 31% headroom: its cap is 300,000 against 228,885.
-  - c8's full DO gets 4 windows. Today's time cut gives it about 15 (61,056 s / 4,200 s), so DO has fewer
+  - c8's full partner project gets 4 windows. Today's time cut gives it about 15 (61,056 s / 4,200 s), so it has fewer
     boundaries, each a look-ahead wait.
   - Still a count, so the window count does not move with load (R1315).
   - The knob's range (1-100,000) is unchanged.
@@ -272,7 +272,7 @@ per call):
   - Boundary idle is 0 on both sides, and wall is within +5%.
   - Per-mutant results equal T3's: 223 killed, 176 survived, 416 no-coverage, 11 errors.
 - **What this can show:** at this scope both arms cut 1 window by construction, so the A/B tests C = 75,000 for HARM
-  here, not for its benefit. The benefit (on full DO, 4 windows against about 15) needs a later DO-scale measurement.
+  here, not for its benefit. The benefit (on the full partner project, 4 windows against about 15) needs a later measurement at that scale.
 
 ## Amendment 7 (2026-12-04, about 14:30Z): a thermal rule for (T5, U5); written before the window
 

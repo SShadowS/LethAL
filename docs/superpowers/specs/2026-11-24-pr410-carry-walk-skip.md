@@ -1,11 +1,13 @@
 # PR-410 pre-commitment (R1204): skip a carry walk a baseline-flagged pass dooms, stop one early, and say why a walk closes the daemon
 
-**Source:** R1204, from PR-409's findings (`/coord/handoff/PR-409/findings.md`). On c4 (full DO, b1a0e6717,
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
+**Source:** R1204, from PR-409's findings (`/coord/handoff/PR-409/findings.md`). On c4 (a full partner project, b1a0e6717,
 main-bf3a3e863):
 - All 129 PR-340 carry walks failed at request 1 on a pass al-runner flags. PR-340's B1 leftover rule makes such a pass
   "no sound pass".
 - They made 0 kills and cost 12,197 s.
-- 115 of them then closed the lane's daemon (`unkept-row`), and each close was followed by a full-DO warm-up (6,407 s).
+- 115 of them then closed the lane's daemon (`unkept-row`), and each close was followed by a full-project warm-up (6,407 s).
 - Together that is about 33% of the 56,873 s of lane time.
 
 The orchestrator chose (B) plus (A) below, 2026-11-24.

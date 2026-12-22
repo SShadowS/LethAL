@@ -1,5 +1,7 @@
 # R-434 pre-commitment: can a server's full installed-app list be read safely, from AL?
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Committed by lethal-bugs on 2026-10-23, before any lease or server call for R-434.
 
 **What it covers.** The probe on `lethal/r434`, head `802d2a1b122b953e21c77ec718595597608b887b` (probe tree
@@ -82,8 +84,8 @@ procedure would take.
   - LethAL Control;
   - the gates' fixture apps (`LethAL Sandbox ...`, the tests apps, the credit-limit demo on bc1);
   - the probe itself;
-  - on bc3 also the 5 Continia apps.
-  - bc1 and bc2 have the same Microsoft set; bc3 adds Continia.
+  - on bc3 also the 5 partner apps.
+  - bc1 and bc2 have the same Microsoft set; bc3 adds the partner apps.
 - **The fixture targets that gates publish instrumented carry minted versions** (`<major>.<minor>.<days>.<halfSeconds>`),
   so the list changes every time any gate runs on that server. Folding the raw list into a digest would therefore
   invalidate every project's verify on a shared server whenever any other project publishes. The ruling must weigh

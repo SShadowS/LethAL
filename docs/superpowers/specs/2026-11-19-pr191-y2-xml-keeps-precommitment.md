@@ -1,5 +1,7 @@
 # PR-191: y2's XML refusal texts on the serve keep-list (pre-commitment)
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Status: r1 (0e295901), committed to master before the family, the census and any keep-list change; amendment 1 (§0), committed
 before any keep-list change (coord PR-191, lethal-bugs, 2026-11-19).
 Evidence: `/coord/handoff/PR-163/y2.run.events.ndjson` and `doy2.sqlite` (read-only), and `/coord/handoff/PR-191/`
@@ -69,13 +71,13 @@ the kit's reader only and is NOT evidence for any keep. The cells and readers be
 | `XmlAttributeCollection method on something else` | 2 | 82.8 s | M36716 |
 
 - **Attribution** (`attrib.ts`, `test_results` of the store): all rows holding these texts belong to the 8 mutants above, all in
-  DO's XML wrapper codeunits (`CDO Xml Node`, `CDO Xml Node List`, `CDO Xml Management`). Each mutant's other refused rows are
+  the partner project's XML wrapper codeunits. Each mutant's other refused rows are
   the cascade text (`an earlier test of this codeunit was refused while it ran (...)`), which is kept today (`cascade`).
   So with these five texts kept, **every refused row of the 8 mutants is kept** (`others.txt`).
 - **The XML names y2 met** (M36754, `swap-call-arguments` makes an inner text the element name): 0 to 1,336 characters, only
   letters, digits, `+`, `/` and `=` (base64 of a blob, a MIME type such as `image/jpeg`, `application/pdf`). The empty name is
   kept already (PR-56's `xml-name-empty`). The base64 names hold random test data, so naming each value cannot keep the next run.
-- **DO's state at the refusals** (`do-state.md`; checked against the mutants' lines in DO):
+- **The partner project's state at the refusals** (`do-state.md`; checked against the mutants' lines in its source):
   - the wrapper codeunits are not SingleInstance; each holds its XML object in a global, and callers hold the wrapper as a local;
   - no refusing statement is in a `[TryFunction]` or under `Codeunit.Run`; no refusing test has a TestPage or handler functions;
   - `ItemOf`/`SelectSingleNode` pass the target wrapper by value (a reference: the callee writes the caller's instance);

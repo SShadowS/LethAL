@@ -1,5 +1,7 @@
 # R-604b (roadmap R604): pre-commitment for the gates at IDENTITY_SCHEME 42 (2026-10-23)
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Written BEFORE the build and before any live run, from the adopted plan
 (`docs/superpowers/plans/2026-10-23-r604b-iterator-shapes.md`, 94ec393f) and its pre-committed list
 (`2026-10-23-r604b-expected-refused.tsv`). Any difference is a BLOCK, recorded and not reinterpreted.
@@ -20,8 +22,8 @@ Written BEFORE the build and before any live run, from the adopted plan
 ## What "nothing is removed" means
 The re-price compared master's refused set with r2's, at master f31ae5ad.
 - **r2 only ADDS refusals.** No procedure or guard site that master refuses today becomes mutated, in any corpus.
-- **The added refusals cost at most** 170 deployed mutants in a partner project (6 procedures, 2 guard sites) and 584 in BaseApp (16
-  procedures, 18 guard sites). DO, CDO and the fixtures cost 0.
+- **The added refusals cost at most** 170 deployed mutants in partner project B (6 procedures, 2 guard sites) and 584 in BaseApp (16
+  procedures, 18 guard sites). Partner project A's two checkouts and the fixtures cost 0.
 - **So no fixture or gate mutant changes:** none becomes refused, and none becomes newly mutated.
 - **The STOP rule:** any refused procedure or guard site outside the expected list.
 

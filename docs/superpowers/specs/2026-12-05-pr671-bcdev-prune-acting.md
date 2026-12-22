@@ -175,8 +175,8 @@ the decided non-reaching tests in calls AFTER c(r). Tests after r in c(r) itself
 - So no dropped test ever shares a session with a test that ran the mutated code. That closes the session path of
   residual risk A by construction, not by sampling.
 - The cross-session path cannot cost a reproduced kill either (the premise above), except through a value-dependent
-  test; that, and an error read as a survivor, is sampled by the audit (§4), at 1 in N. Not seen on measured DO areas: the shadow legs P1, A2 and P3
-  found 0 dropped kills over DO's measured pairs (7,286 on E-Documents Mgt alone).
+  test; that, and an error read as a survivor, is sampled by the audit (§4), at 1 in N. Not seen on measured partner-project areas: the shadow legs P1, A2 and P3
+  found 0 dropped kills over that project's measured pairs (7,286 on E-Documents Mgt alone).
 - E0 is unchanged: no test reaches, so no mutated state exists to carry.
 - A note `[bc-reach-pruned: suffix N]` names the dropped count, as PR-577 r2 specified.
 

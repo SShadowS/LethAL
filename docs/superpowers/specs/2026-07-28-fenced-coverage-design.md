@@ -27,12 +27,12 @@ LethAL's coverage comes from the bc-dev-mcp hub, but every mutant runs through t
 | `coverageMode: "procedure"` (default) | bc-dev-mcp hub — `GuiAllowed=Yes`, `ClientType=Web` | fenced — `GuiAllowed=No`, `ClientType=ODataV4` |
 | `coverageMode: "none"` | fenced | fenced |
 
-Consequences, each measured on Continia Document Output (R55, R57):
+Consequences, each measured on a partner project (R55, R57):
 
 - **12 of 56 tests fail on the hub and pass on the fence**, order-independent (verified in both
   orderings). BC treats a handler-less `Confirm` as UI in a GUI-allowed session and raises
   `Unhandled UI`; a non-GUI session returns the default silently and the caller takes the other
-  branch. Continia Core's `IsAppActiveOrAskToActivate` is exactly that shape.
+  branch. A dependency app's `IsAppActiveOrAskToActivate` is exactly that shape.
 - A failing test leaves the green set and **takes its coverage with it**, so mutants in the
   procedures it covered are reported `no-coverage`. Measured: **14 mutants**, all in
   `CreateOrSendAutStatements`, with 9 of the 12 failures being the tests that cover it. Plus **21**
@@ -94,7 +94,7 @@ Two consequences the first draft got wrong:
 
 - **The map is built only over objects the compiled artifact declares**, cross-checked against the
   `SymbolReference.json` that `AppMethodIndex.fromAppFile` already extracts — never over everything
-  in the batch dir. `prepareBatchProject` deliberately copies DO's 137 `.dependencies` sources
+  in the batch dir. `prepareBatchProject` deliberately copies the partner project's 137 `.dependencies` sources
   (R39), and those objects are published by their *own* installed apps whose bytes need not match
   the copied text. Indexing them would resolve real coverage rows to plausible-but-wrong procedure
   names at member level, feeding `byMember`. That is the R29 shape with extra steps.
@@ -235,7 +235,7 @@ identical except `coverageMode`, compared per-mutant with `mutantCode` verified 
   survives in both runs while the fenced run's covering set is wrong has a corrupted *finding* with
   an intact verdict, and `CoverageSplit.attribution` exists precisely to be trustworthy
 - **moves to `error` are bounded**, not merely reported
-- **the fenced baseline is 56/56 green on DO**, or the exceptions are named
+- **the fenced baseline is 56/56 green on the partner project**, or the exceptions are named
 
 Run it on **two** projects: DO exercises the Confirm-branch shape but not multi-object files,
 trigger-heavy code or extensions — `itest:tables` differential covers what DO does not.
@@ -264,9 +264,9 @@ and its table-trigger mutants matched through `coverageFilter`'s `byObject` fall
 equally memberless there, so the comparison is honest — it simply exercises almost none of the
 line -> procedure mapping. Only `sandbox-app` does, on four members.
 
-### Document Output
+### The partner project
 
-Both modes on `U:/Git/do-rel2/Cloud`, 56 baseline tests each. The hub reproduces the R37 benchmark
+Both modes on the partner project's `Cloud` app, 56 baseline tests each. The hub reproduces the R37 benchmark
 exactly (12 fail / 44 pass, 16/86/15/21); the fenced baseline is **56/56 green**. Per-mutant over
 the 105 the fenced run reached, identity verified with 0 mismatches:
 
@@ -348,7 +348,7 @@ because none of the three can invalidate the design — they calibrate it:
 1. **Mode name: `"fenced"`.** The existing `"none"` already encodes *routing* rather than
    granularity, so the union is a routing axis and `"fenced"` is consistent with it.
 2. **The hub does not survive.** Keeping it as a periodic cross-check sounds cautious and is not:
-   the hub measures a *different session type*, so the diff is permanently red-noisy (12/56 on DO)
+   the hub measures a *different session type*, so the diff is permanently red-noisy (12/56 on the partner project)
    for reasons unrelated to any fenced-coverage bug — inviting exactly the R55-shaped misdiagnosis
    that took two roadmap items to untangle. The genuinely independent check is the R58 byte-identity
    probe, which survives as a probe fixture without keeping a production code path.

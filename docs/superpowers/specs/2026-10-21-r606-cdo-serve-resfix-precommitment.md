@@ -1,5 +1,7 @@
 # R-606 CDO pre-commitment: the R546 slice on serve, patched and unpatched al-runner v3 at 93415c0bb
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Drafted 2026-10-21 by the bugs lane's agent, BEFORE any leg ran. Nothing below has been measured on
 these builds yet. The lane commits this file; the legs start only after that commit.
 
@@ -18,7 +20,7 @@ Both hashes were checked at draft time and equal the `SHA256SUM` files beside th
 
 ## 2. The slice (exactly R546's and R594's)
 
-- CDO `5f2a71d36215a83fa4a554de90637f151521feb5`, read-only checkout `/work/lethal-wt/cdo-r396`.
+- The partner project at `5f2a71d36215a83fa4a554de90637f151521feb5`, read-only checkout `/work/lethal-wt/cdo-r396`.
   Checked at draft time: clean (0 lines of `git status --porcelain`), at that commit, corpus
   fingerprint `aa47c61c1fcbb7e3` (540 `.al`, `scripts/corpus-fingerprint.ts`). Re-checked at the
   start of every leg; any difference refuses the leg.

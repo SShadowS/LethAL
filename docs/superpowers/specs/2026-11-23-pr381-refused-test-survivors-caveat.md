@@ -1,5 +1,7 @@
 # PR-381 pre-commitment: survivors in a run with tests v3 could not run at baseline carry a caveat, headline included (R1197)
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Status: pre-commitment (coord PR-381, lethal-preproc, 2026-11-23), after the spec-adversary (1 BLOCK, 8 SHOULD-FIXes and
 2 NITs, all taken below), before the build.
 Rulings ([kraken, from the mantra; owner may overrule]):
@@ -8,7 +10,7 @@ Rulings ([kraken, from the mantra; owner may overrule]):
   the headline included;
 - the trigger is the whole test suite of the run (orchestrator, 2026-11-23), with the codeunit figure as a named hint.
 The static call-graph reach that will narrow it is PR-383. Evidence:
-- `/coord/handoff/PR-347/bc68874/` (9 false survivors on DO 68874);
+- `/coord/handoff/PR-347/bc68874/` (9 false survivors in partner-project codeunit 68874);
 - `/coord/handoff/PR-347/refused-codeunit-survivors.md` (with its correction);
 - `/coord/handoff/PR-381/predicate/result.md` (y3 scoring);
 - `/coord/handoff/PR-381/legs.txt`.
@@ -91,7 +93,7 @@ one `survived` or `known-survivor` row (B1), then the caveat applies to every su
   - the committed gift-card sample (bcdev) validates unchanged and is not regenerated.
 
 ## Predictions
-- **c3** (DO, current, the flag off), through `notRunSurvivors` applied to c3's report plus its baseline rows from
+- **c3** (a partner project, current, the flag off), through `notRunSurvivors` applied to c3's report plus its baseline rows from
   `events.ndjson` (the offline script in the build; c3 predates the field):
   - `v3NotRunAtBaseline` is the not-run subset of the 244 non-green tests (its exact count is pinned by the script before
     the build; the 7 FAILS are not in it);

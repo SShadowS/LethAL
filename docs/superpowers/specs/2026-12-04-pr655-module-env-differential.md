@@ -1,5 +1,7 @@
 # PR-655: the census's chained returns, then NavApp module info, permissions and the session as a generated BC differential, pre-commitment r1
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 lethal-bugs, 2026-12-04. Written before any run of the family. It uses the same method as PR-652 and PR-654:
 - invented AL, prefix `ME`;
 - one test codeunit per cell;
@@ -14,7 +16,7 @@ resolve that type:
 - **A global function's return** (`LowerCase(T).EndsWith(...)`). It now types the chain too. The unqualified lookup
   that keys such a call and the one that types it are now one function.
 
-**Effect on DO (c8):** the calls keyed `(chain).X` drop from 39 to 21. The 21 that remain are fields of tables the
+**Effect on a partner project (c8):** the calls keyed `(chain).X` drop from 39 to 21. The 21 that remain are fields of tables the
 project does not declare, which correctly stay unestablished. EndsWith, ContainsKey and Add are now keyed by type and
 are covered. The top of the ranking does not move.
 

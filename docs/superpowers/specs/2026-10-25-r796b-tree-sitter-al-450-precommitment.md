@@ -1,5 +1,7 @@
 # R796 pre-commitment (R-796b): the tree-sitter-al 4.5.0 upgrade
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Written 2026-10-25 by lethal-bugs, before any build of the upgrade. The merge is HELD until after the talk (not before
 Wed 28 Oct unless the owner says so).
 Basis: R-796's scratch measurement (R796 §"Big-corpus dumps (2026-10-25/26)", master 601b2e98) and R-726c's
@@ -23,10 +25,10 @@ which change no generation code.
 | corpus | projects | added | removed | tuples moved | ordinals moved | tags changed |
 |---|---|---|---|---|---|---|
 | fixtures | 25 | 0 | 0 | 0 | 0 | 0 |
-| CDO | 6 | 0 | 0 | 0 | 0 | 0 |
-| DO | 7 | 0 | 0 | 0 | 0 | 0 |
+| partner project A, second checkout | 6 | 0 | 0 | 0 | 0 | 0 |
+| partner project A | 7 | 0 | 0 | 0 | 0 | 0 |
 | BC.History (`bch`) | 519 | 98 | 14 | 0 | 2 | 0 |
-| DC | 14 | 3 | 0 | 0 | 0 | 0 |
+| partner project B | 14 | 3 | 0 | 0 | 0 | 0 |
 
 - **Per key:** the added and removed rows are exactly R796's.
   - Per operator: swap-call-arguments 71, swap-additive 1, empty-block 1, flip-boolean-literal 1, void-method-call 2, validate-to-assign 5, remove-setrange 7, swap-find-direction 5, swap-modify-flag 4, remove-testfield 4.

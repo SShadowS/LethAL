@@ -1,5 +1,7 @@
 # Rung 0 — pre-commitment
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Written and committed **before** the Continia environment was created, per the plan's gate rule.
 
 ## The dry-run pre-commitment

@@ -1,4 +1,6 @@
-# R-984 DO window t5 pre-commitment: L1 + L2 + L4 + L5 + R1043 together
+# R-984 partner window t5 pre-commitment: L1 + L2 + L4 + L5 + R1043 together
+
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
 
 Lane lethal-bugs, 2026-11-15, committed before the window starts. Head: master 50de4829 or later (L1 and R1043 via
 lethal/pr-18b, L2 PR-24 d395ac3f, L4 PR-20 6ad3bace, L5 PR-21 ea551c6b). PR-29 (the stale-buffer keep, R1009) is not in it

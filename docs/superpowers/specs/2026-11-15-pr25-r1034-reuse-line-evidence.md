@@ -25,7 +25,7 @@ of a reused snapshot's rows), on every transport. The reused rows still do not c
 - R192 already trusts the snapshot's coverage maps to build every covering set; the lines are part of those same maps. Leaving them
   out of R926/R975 made the resumed session answer differently from the uninterrupted one on the same inputs, which is the defect.
 - The snapshot is found only under R192's keys (instrumented source, test app, dependencies, coverage mode, server generation) and
-  `runMayLend` (the backend build), so its lines are the lines of these inputs. On DO, three stored baselines and a fourth fresh one
+  `runMayLend` (the backend build), so its lines are the lines of these inputs. On the partner project, three stored baselines and a fourth fresh one
   agree on every test's coverage (PR-21).
 - The line rules' own guards still apply to reused rows: line granularity, no naming gap, a passing row.
 

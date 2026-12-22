@@ -5,17 +5,17 @@ lethal-preproc, 2026-11-19 (coord PR-200's follow-up). No code yet.
   - bc4: a test that commits a company creation (T3) drew an unprompted HTTP 400 and then 401 on every web-service call with
     LethAL's login (`/coord/handoff/PR-200/bc4/result.md`).
   - bc1-bc3: `Company.Insert` fails at once, because SQL lacks Full-Text Search.
-  - DO's three hung tests reach no HttpClient send through explicit calls.
+  - The partner project's three hung tests reach no HttpClient send through explicit calls.
 
-## 1. Measured on DO before writing (test tree `/coord/handoff/PR-67/do-test-new`, names only)
+## 1. Measured on a partner project before writing (test tree `/coord/handoff/PR-67/do-test-new`, names only)
 - **The test-app objects that write the Company table** (a `Record Company` variable with `.Insert(`, `.Delete(` or
   `.Rename(`):
-  - `CDO Data Upgrade Tests`;
-  - `CDO ABS Setup Tests`;
-  - `CDO ABS Auth Settings Tests`;
-  - the library `CDO Library - Setup` (`CreateOtherCompanyWithSetup`).
+  - the data-upgrade tests;
+  - the ABS setup tests;
+  - the ABS auth settings tests;
+  - the setup test library (`CreateOtherCompanyWithSetup`).
 - **Test codeunits that write a company, directly or through that library: 4 of 113.**
-  - The three above, plus `CDO Azure Blob Folder Tests`, through the library.
+  - The three above, plus the Azure blob folder tests, through the library.
   - **All three codeunits whose tests hung DO baselines are among the four.**
   - PR-197's HTTP line names 113 of 113.
 
@@ -82,7 +82,7 @@ lethal-preproc, 2026-11-19 (coord PR-200's follow-up). No code yet.
   (principles 5 and 6).
 - **The wording of the rule:** the owner's restart answer (q-20261119T085347-4e338329) says "company writes with Commit". The
   ruled question is "tests that write a company", and that is what is built: it includes every committing one, and a
-  commit-only rule would miss two of DO's three hung tests (§2a).
+  commit-only rule would miss two of the three hung tests (§2a).
 - A platform-bug note on the BC 29 tier break is drafted for the owner (principle 3): `/coord/handoff/PR-212/`.
 
 ## 2c. Amendment 2: "the mutants only those tests would cover" (NEEDS A RULING)
@@ -101,7 +101,7 @@ lethal-preproc, 2026-11-19 (coord PR-200's follow-up). No code yet.
   mutants (i) would mark is measured and stated.
 - **RULED (orchestrator, 2026-11-19): (i), with (iii) when a store with those tests' coverage is given.** Over-approximating
   toward "unmeasured" is the safe direction, and the list makes it checkable.
-- **Measured on DO before the build** (`/coord/handoff/PR-212/reach-count.ts`, `.txt`; a text reader over y2's store and DO's
+- **Measured on the partner project before the build** (`/coord/handoff/PR-212/reach-count.ts`, `.txt`; a text reader over y2's store and its
   test app):
   - 12 target objects are named by the 16 methods or their helpers;
   - **1,346 of y2's 26,829 no-coverage mutants (5.0%) would read UNMEASURED.**
@@ -111,7 +111,7 @@ lethal-preproc, 2026-11-19 (coord PR-200's follow-up). No code yet.
 - **Built in PR-212:**
   - a no-coverage mutant in a named object becomes UNMEASURED with the reason `left-out-test-reach`, and is listed;
   - with a coverage source, only the mutants those tests actually cover.
-  - Pre-committed on DO: 1,346 ± the parser's difference from the text reader, explained.
+  - Pre-committed on the partner project: 1,346 ± the parser's difference from the text reader, explained.
 
 ## 3. Tests, if built (red-checked both ways)
 - **Detection, on parsed AL:**
@@ -123,6 +123,6 @@ lethal-preproc, 2026-11-19 (coord PR-200's follow-up). No code yet.
 - **The line:** listed names and paths; nothing printed when none; BC backends only (an al-runner v3 run prints nothing).
 - **PR-197's line** no longer cites R1113.
 
-## 4. Pre-committed figure for DO (offline, a dry run over DO's suite)
+## 4. Pre-committed figure for the partner project (offline, a dry run over its suite)
 4 of 113 codeunits listed: the three named in §1 plus one partner test codeunit via a partner library codeunit. Commit is
 shown for those whose writing path commits, as the parse finds it.

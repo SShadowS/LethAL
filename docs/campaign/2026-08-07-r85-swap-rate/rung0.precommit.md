@@ -1,5 +1,7 @@
 # R85 — the rate at which a real suite notices a real argument swap
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 **Pre-commitment. Written and committed BEFORE the run, before any verdict is seen.**
 Campaign id `2026-08-07-r85-swap-rate`. Instrument **(b)** of R85: a LethAL run against Continia
 Document Output, which measures the pipeline at scale and yields the swap rate as a by-product.

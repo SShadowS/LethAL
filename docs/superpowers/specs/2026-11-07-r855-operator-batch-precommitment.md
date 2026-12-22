@@ -1,5 +1,7 @@
 # R855: pre-commitment for the operator batch (#35, #41, with R-856's #33 and #42)
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Committed before any live run of the batch's code. Branch `lethal/r855`, code at 474e672e. Plan: `/coord/handoff/R-834/plan.md`. Every added row's predicted verdict: [predictions](2026-11-07-r855-predictions.md).
 
 ## What is built
@@ -21,14 +23,14 @@ Production dump on all five sets, every operator, dedup and dispatch included. L
 | set | specs | added | hang-refused | removed | tuples moved | ordinals moved |
 |---|---|---|---|---|---|---|
 | fixtures (25) | 693 > 738 | 45 | 0 > 0 | 0 | 0 | 0 |
-| CDO | 57,138 > 58,179 | 1,041 | 539 > 589 | 0 | 0 | 0 |
-| DO | 80,646 > 81,973 | 1,327 | 639 > 701 | 0 | 0 | 0 |
-| DC | 198,780 > 204,167 | 5,387 | 2,831 > 3,220 | 0 | 0 | 0 |
+| partner project 1, second checkout | 57,138 > 58,179 | 1,041 | 539 > 589 | 0 | 0 | 0 |
+| partner project 1 | 80,646 > 81,973 | 1,327 | 639 > 701 | 0 | 0 | 0 |
+| partner project 2 | 198,780 > 204,167 | 5,387 | 2,831 > 3,220 | 0 | 0 | 0 |
 | BC.History (519) | 2,275,749 > 2,320,454 | 44,705 | 66,817 > 72,084 | 0 | 0 | 0 |
 
 **No bump.** Add-only on every set. `IDENTITY_SCHEME` stays. Project-wide M-codes of existing mutants DO shift (`mutantId` is positional): baselines key on the identity tuple, so that moves no row, but the hand tables that quote M-codes moved, and those edits are in the branch. `numberingDigest` changes for a project that gains a site, so a mark without `fileSingleton` reads `renumbered` and stays a survivor. That goes in the CHANGELOG, with ruling 3.
 
-By operator (logical-right, logical-left, additive-right, additive-left): CDO 480, 425, 88, 5. DO 612, 522, 141, 6. DC 2,355, 1,928, 704, 121. BC.History 16,207, 13,256, 9,000, 2,541.
+By operator (logical-right, logical-left, additive-right, additive-left): partner project 1's second checkout 480, 425, 88, 5. Partner project 1 612, 522, 141, 6. Partner project 2 2,355, 1,928, 704, 121. BC.History 16,207, 13,256, 9,000, 2,541.
 
 The two new hang shapes were scanned as part of this dump: the refused sites are the `hang-refused` column.
 

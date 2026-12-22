@@ -133,7 +133,7 @@ note that its suite raises through bare `Error(...)` only.
 ## What this is NOT
 
 **It is not evidence about the rule's precision.** The 26.1% figure comes from 73 hand-classified
-kills on Continia Document Output. A fixture built to produce `partial` proves the PIPELINE runs and
+kills on a partner project. A fixture built to produce `partial` proves the PIPELINE runs and
 reports what the unit tests say it reports; it says nothing about how often a flagged kill is really
 false. R132 names confusing these two as the specific mistake it exists to prevent, and the arm's own
 AL comments say so at the site.
