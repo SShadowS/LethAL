@@ -119,6 +119,25 @@ describe("swapRecXRec", () => {
     expect(receivers(specsFor(triggerWith(`Rec.Validate(Amount, 1);`)))).toEqual(["Rec.Validate"]);
   });
 
+  // R1501: `Rec.Status::Open` and `xRec.Status::Open` are the same constant, because `::` reads the
+  // field's type. Revert: drop the `qualified_enum_value` line in `plan`.
+  const enumTrigger = (body: string) =>
+    `table 50168 "T" { fields { field(1; Status; Option) { OptionMembers = Open,Released; trigger OnValidate() begin ${body} end; } } procedure Handle(S: Option) begin end; }`;
+  for (const [label, body, expected] of [
+    ["a comparison", "if Rec.Status = Rec.Status::Open then exit;", ["Rec.Status"]],
+    ["a comparison on xRec", "if xRec.Status = xRec.Status::Open then exit;", ["xRec.Status"]],
+    ["a case label", "case Rec.Status of Rec.Status::Open: exit; end;", ["Rec.Status"]],
+    ["an argument", "Handle(Rec.Status::Open);", []],
+    ["an assignment", "Rec.Status := Rec.Status::Open;", []],
+  ] as const) {
+    it(`refuses the type part of an option value in ${label}`, () => {
+      const specs = specsFor(enumTrigger(body));
+      expect(specs.map((s) => s.before.text)).toEqual([...expected]);
+      // the one that stays is the value read, never the type part
+      expect(specs.map((s) => s.before.parent?.rawKind)).not.toContain("qualified_enum_value");
+    });
+  }
+
   it("keeps the VALUE argument of Validate and SetRange swappable", () => {
     const specs = specsFor(
       triggerWith(`Rec.Validate(Amount, xRec.Amount); Rec.SetRange(Amount, xRec.Amount);`),

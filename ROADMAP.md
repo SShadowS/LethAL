@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**37 of 1461 records have work left (`tracked: PR-NNN` names the coord task).**
+**39 of 1463 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -474,6 +474,8 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1462** · al-runner v3, isolation `auto`: in a test codeunit that `auto` moved to `method`, a mutant that only state from an earlier test would reveal reads as a plain `survived`; nothing on the survivor says that its tests ran apart · [R1462.md](docs/roadmap/R1462.md) · done (2ba671dac)
 - **R1478** · Any LethAL Control call can get HTTP 500 from BC's own license check when its fresh session opens the company, before any AL runs · [R1478.md](docs/roadmap/R1478.md) · done (fd8623ac7)
 - **R1479** · A stopped BC test execution's line can receive a fresh committed result about 20 s after BC answered the stop; one shared suite name (LC1) per call may let the previous op's dying session write into the current call's line · [R1479.md](docs/roadmap/R1479.md) · closed 2026-12-19 — not shown exposed (PR-928's probe: P3/P4 0 foreign in 50 rounds, below 10 % at k=3)…
+- **R1500** · `toggle-blank-temporal` was not hang-refused where `toggle-blank-string` is: a `0D`, `0T` or `0DT` in a loop's exit gave a mutant that never ends · [R1500.md](docs/roadmap/R1500.md) · tracked: PR-963
+- **R1501** · `swap-rec-xrec` mutated the type part of `Rec.Field::Value`, a mutant that can never be killed; identity scheme 50 · [R1501.md](docs/roadmap/R1501.md) · tracked: PR-963
 
 ## Product gaps a real project hits
 

@@ -195,8 +195,8 @@ function toggled(node: ALSyntaxNode): string | null {
   // Executable only. An allow-list, for the reason `flip-boolean-literal` learned the hard way: a
   // deny-list of declarative parents is only ever as complete as the last person's memory.
   if (!inExecutableBody(node)) return null;
-  // Case-insensitive: AL accepts `0d` and `0D`, and a literal written either way is the same blank.
-  return node.text.trim().toUpperCase() === blank ? nonBlank : blank;
+  // Exact case: alc rejects `0d`, `0t` and `0dt`, and the grammar reads none of them as a literal.
+  return node.text.trim() === blank ? nonBlank : blank;
 }
 
 function inExecutableBody(node: ALSyntaxNode): boolean {

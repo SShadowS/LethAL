@@ -26,6 +26,14 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 
 ### Fixed
 
+- **`swap-rec-xrec` no longer mutates the type part of an option or enum value; identity scheme 50** (R1501). In
+  `if Rec.Status = Rec.Status::Open then`, the second `Rec.Status` only names the field's type, so swapping it to `xRec`
+  changes nothing and the mutant always survived. Now only the compared `Rec.Status` is mutated. Runs stored under scheme
+  49 are not carried: `--resume-run` refuses one by name, `--skip-known-survivors` runs its survivors again, and marks
+  files need `"identityScheme": 50`.
+- **`toggle-blank-temporal` is refused where it would stop a loop from ending** (R1500), as `toggle-blank-string` already
+  was: `until D = 0D`, `while T <> 0T do`, and a body's `X := 0DT` when the loop ends on `X = 0DT`. Such a mutant ended as a
+  timeout and, without `--stop-hung-sessions`, could stop the rest of the run.
 - **A stopped test whose completion could not be read is no longer a kill** (R1478). After LethAL stops a test that
   ran past its budget, it reads whether the test had already finished. BC can fail that read with HTTP 500 when the
   read's new session opens its company (its named-user license check), before any AL runs. The read is now retried

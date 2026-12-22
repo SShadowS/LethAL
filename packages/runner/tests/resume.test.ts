@@ -767,7 +767,8 @@ describe("sessionFingerprint (R47)", () => {
   // It moved again for R889 (scheme 47, empty-block and swap-rec-xrec refuse more sites); it was c85c9364...ecd1 under scheme 46.
   // It moved again for R893 (scheme 48, swap-find-direction is hang-refused inside a Next() walk); it was 48b264db...ecf7 under scheme 47.
   // It moved again for R14 (scheme 49, tree-sitter-al 5.4.0); it was 727533a8...068f under scheme 48.
-  const PINNED = "e12f2e00a5e20934fcaeecee5f09d9bd265c0b3e0babb751b3bf6bcd60f9bc3e";
+  // It moved again for R1501 (scheme 50, swap-rec-xrec refuses an option value's type part); it was e12f2e00...bc3e under scheme 49.
+  const PINNED = "aff8f68ba502bd325da468db4d23de26e3574d9ef004f3342eea0ed9ec4adfb9";
   test("a run with no exclusions adds nothing to the digest", () => {
     expect(sessionFingerprint(base)).toBe(PINNED);
   });
@@ -2989,7 +2990,8 @@ describe("R325: no verdict crosses an identity-scheme change", () => {
     // outside report's preset writers are read from the dependency packages). 41 is R572 (a guard
     // refused as a single site renumbers its procedure's same-tuple twins). 42 is R-604b (a
     // same-object callee that inserts into the iterated table or touches a `var` cursor is refused). 43 is R796 (tree-sitter-al 4.5.0 parses shapes 4.4.1 swallowed or broke). 44 is R829 (a name-reading loop condition gets feeds: sites leave the set). 45 is R830 (a call a loop's progress rests on is hang-refused). 46 is R865 (a direct recursion's depth argument is refused by swap-additive and delete-additive-*). 47 is R889 (empty-block refuses a block with no statements and swap-rec-xrec refuses a field-designating argument). 48 is R893 (swap-find-direction is hang-refused on a FindFirst, FindLast or Find of a walk's own record inside its Next() walk). 49 is R14 (tree-sitter-al 5.4.0: a case's else moves into case_body, and files with a parse error gain sites).
-    expect(IDENTITY_SCHEME).toBe(49);
+    // 50 is R1501 (swap-rec-xrec refuses the type part of `Rec.Status::Open`; R1500's temporal blanks are hang-refused).
+    expect(IDENTITY_SCHEME).toBe(50);
     expect(report.identityScheme).toBe(IDENTITY_SCHEME);
   });
 
