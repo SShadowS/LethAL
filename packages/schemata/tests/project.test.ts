@@ -1522,8 +1522,9 @@ page 51053 "Not Injectable"
 
     // R1513: every shape compiles with alc 18.1. The mutants of the second object were filed under
     // the first one, or under a "header" that is only text in a string.
+    // Two assignments each: a header inside `value` can only take the one after it.
     const cu = (id: number, name: string, value: string) =>
-      `codeunit ${id} ${name}\n{\n    procedure P(): Text\n    var\n        X: Text;\n    begin\n        X := ${value};\n        exit(X);\n    end;\n}`;
+      `codeunit ${id} ${name}\n{\n    procedure P(): Text\n    var\n        X: Text;\n    begin\n        X := ${value};\n        X := 'z';\n        exit(X);\n    end;\n}`;
     const ownersOf = (source: string): string[] => {
       const root = wrapRoot(parseAL(source));
       const specs = findAll(root, ALNodeKind.assignment_statement).map(
@@ -1548,13 +1549,13 @@ page 51053 "Not Injectable"
       ],
     ] as const) {
       it(`gives each mutant to its own object: ${what}`, () => {
-        expect(ownersOf(source)).toEqual(["A", "B"]);
+        expect(ownersOf(source)).toEqual(["A", "A", "B", "B"]);
       });
     }
 
     it("gives each mutant to its own object: an unquoted non-ASCII name, and a third object", () => {
       const source = `${cu(50100, "A", "'a'")}\n${cu(50101, "Østlig", "'b'")}\n${cu(50102, '"C"', "'c'")}\n`;
-      expect(ownersOf(source)).toEqual(["A", "Østlig", "C"]);
+      expect(ownersOf(source)).toEqual(["A", "A", "Østlig", "Østlig", "C", "C"]);
     });
 
     it("adds the tree's missed object with its kind and id, and does not double a found one", () => {
