@@ -136,27 +136,39 @@ export async function startEnvToolSession(args: {
   if (envId === undefined || envId === "") {
     const createBlock = cfg.createEnv;
     if (createBlock === undefined) throw new EnvToolError("create-mode without envTool.createEnv");
+    // R1499: the delete command must be known to render BEFORE anything is created. Config
+    // validation only checks that each placeholder is a known one, and `{appFile}` is known but
+    // has no value here. Every later render uses this same map with the real id, so none can throw.
+    if (cfg.deleteEnv !== undefined) {
+      try {
+        renderCommand(cfg.deleteEnv, cfg, { ...supplied, envId: "{envId}" });
+      } catch (err) {
+        throw new EnvToolError(
+          `envTool.deleteEnv cannot be used, so no environment was created: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+    }
     const out = await client.run(createBlock, "createEnv", supplied);
     const created = out.envId;
     if (created === undefined) throw new EnvToolError("createEnv produced no envId");
     envId = created;
     createdEnvId = created;
-    await recordCreatedEnv(stateDir, args.runId, created, cfg, now);
   }
   supplied.envId = envId;
 
   // Everything below this point runs against an environment that — if THIS call just created it
-  // — is already real and billed, with nothing pointing back to it yet except the crash-recovery
-  // record `recordCreatedEnv` just wrote above. A failure anywhere in here (a `readyWhen` timeout,
-  // a symbols failure, a `publishApps` typo, a control-app publish rejection) must not leak it:
+  // — is already real and billed. R1499: so NOTHING may stand between the id above and this `try`,
+  // the crash-recovery record included. A failure anywhere in here (that record, a `readyWhen`
+  // timeout, a symbols failure, a control-app publish rejection) must not leak the environment:
   // this function's own caller (`resolveEnvToolSession`) only gets an `EnvToolSession` — and hence
   // a `teardown` to call — once this function RETURNS, so a throw from anywhere below would
   // otherwise escape with no teardown ever attempted. The catch below performs the same delete
-  // `teardown` would, before rethrowing the ORIGINAL error unchanged — a failed delete is logged,
-  // never allowed to replace or mask it. A reused (non-created) environment has nothing here to
-  // delete, so the catch is a no-op rethrow for that case.
+  // `teardown` would, then rethrows the ORIGINAL error object with the environment's id and fate
+  // added to its message — a failed delete never replaces or masks it. A reused (non-created)
+  // environment has nothing here to delete, so the catch is a no-op rethrow for that case.
   try {
     if (createdEnvId !== undefined) {
+      await recordCreatedEnv(stateDir, args.runId, createdEnvId, cfg, supplied, now);
       // 1b. Start, then WAIT — unconditionally required once THIS call created the environment.
       // `validateEnvToolConfig` (env-tool.ts) already makes both mandatory in create-mode with no
       // carve-out: `env create` returns a Draft environment with nothing listening, and `env start`
@@ -381,27 +393,43 @@ export async function startEnvToolSession(args: {
     const block = cfg.deleteEnv;
     // Unreachable once `validateEnvToolConfig` has run (it requires `deleteEnv` in create-mode) —
     // this only guards a caller (a unit test, or a future caller) that skipped validation.
-    if (block === undefined) throw err;
+    if (block === undefined) {
+      throw withEnvFate(err, createdEnvId, "may still exist and be billing (no envTool.deleteEnv)");
+    }
     try {
       await client.run(block, "deleteEnv", { ...supplied, envId: createdEnvId });
     } catch (deleteErr) {
       // The delete attempt's own failure must NEVER replace or mask the original error — that is
       // what the caller needs to see and act on. Logged at `error` (not `teardown`'s `warn`):
-      // unlike a normal end-of-session teardown, this is a first-run failure mode with the
-      // crash-recovery record as the only other trace, so it must not be easy to miss.
+      // unlike a normal end-of-session teardown, this is a first-run failure mode, so it must not
+      // be easy to miss.
       const deleteArgv = renderCommand(block, cfg, { ...supplied, envId: createdEnvId }).join(" ");
       const deleteDetail = deleteErr instanceof Error ? deleteErr.message : String(deleteErr);
       console.error(
         `[lethal] environment ${createdEnvId} could not be deleted after a startup failure — it may still exist and be billing. Delete it manually: ${deleteArgv}\n[lethal] delete failure: ${deleteDetail}`,
       );
-      throw err;
+      throw withEnvFate(
+        err,
+        createdEnvId,
+        `could NOT be deleted and may still be billing. Delete it manually: ${deleteArgv}`,
+      );
     }
     // Deleted successfully — the crash-recovery record now describes an environment that is
     // already gone; remove it the same way a normal successful teardown would (best-effort:
     // `removeRecordedEnv` itself never throws, matching every other call site of it here).
     await removeRecordedEnv(stateDir, args.runId);
-    throw err;
+    throw withEnvFate(err, createdEnvId, "was deleted again");
   }
+}
+
+/**
+ * R1499: once an environment is created, no error leaves without its id. The SAME error object goes
+ * on (callers tell the error classes apart); only its message grows.
+ */
+function withEnvFate(err: unknown, envId: string, fate: string): Error {
+  const known = err instanceof Error ? err : new EnvToolError(String(err));
+  known.message += `\n[lethal] environment ${envId}, created by this run, ${fate}`;
+  return known;
 }
 
 /**
@@ -546,11 +574,12 @@ async function recordCreatedEnv(
   runId: string,
   envId: string,
   cfg: EnvToolConfigSection,
+  /** Every value a delete is rendered with, the new id included (R1499). */
+  supplied: Readonly<Record<string, string>>,
   now: () => number,
 ): Promise<void> {
   await mkdir(stateDir, { recursive: true });
-  const deleteArgv =
-    cfg.deleteEnv === undefined ? [] : renderCommand(cfg.deleteEnv, cfg, { envId });
+  const deleteArgv = cfg.deleteEnv === undefined ? [] : renderCommand(cfg.deleteEnv, cfg, supplied);
   await writeFile(
     join(stateDir, `${runId}.json`),
     `${JSON.stringify({ runId, envId, deleteArgv, startedAtMs: now() }, null, 2)}\n`,

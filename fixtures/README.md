@@ -1319,6 +1319,10 @@ delete command already recorded (`warnStaleEnvRecords`, `env-tool-session.ts`); 
 manual and deliberate, since LethAL cannot know whether another session still owns the
 environment.
 
+`deleteEnv` may use every placeholder that `createEnv` may, and `{envId}`. One that has no value there
+(`{appFile}`) is refused before an environment is created. If the start fails after that, LethAL
+deletes the environment again, and the error names its id and says whether the delete worked.
+
 The one window this file cannot close: a crash **during** `createEnv` itself, before the
 environment's id is ever read back into LethAL — nothing has been written yet because the id does
 not exist until the call returns. Recovery for that case is the tool's own listing command

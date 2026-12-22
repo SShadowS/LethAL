@@ -5137,10 +5137,9 @@ export async function printDryRun(
  *
  * Task 7 review, Important 2: `teardown`'s own failure is caught here and only `console.warn`ed —
  * the SAME posture `env-tool-session.ts`'s own `teardown` already uses internally for a failed
- * `deleteEnv` spawn. `teardown` can also reject for a reason `env-tool-session.ts` cannot catch
- * itself: `validateEnvToolConfig` only checks that a `deleteEnv` placeholder is KNOWN, not that
- * it's suppliable at teardown time, so a `deleteEnv` block naming `{appFile}` makes `renderCommand`
- * throw from inside `teardown`'s own `catch`. Left unguarded, that would discard `body`'s report
+ * `deleteEnv` spawn. The case it was written for, a `deleteEnv` block naming `{appFile}` that throws
+ * from inside `teardown`'s own `catch`, is refused before anything is created since R1499; the guard
+ * stays for any other rejection. Left unguarded, that would discard `body`'s report
  * and error, turning exit 0 or the quarantine exit code 3 into an ordinary uncaught-throw exit 1 —
  * exactly the "fix your config and retry" signal the quarantine code exists to avoid sending when
  * the real state is a stranded tier.
