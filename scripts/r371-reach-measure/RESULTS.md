@@ -1,6 +1,8 @@
 # R-371: how many tests a reachable-set digest turns new per helper edit
 
-Measured 2026-09-30, offline, on master 4491a866 (branch lethal/r371). Raw output: `output.txt`.
+Measured 2026-09-30, offline, on master 4491a866 (branch lethal/r371). The raw output is not kept
+here. To make it again, run the two commands under "r2 re-measure" once per suite and save what they
+print; for r1, run the r1 scripts the same way.
 Two rounds: r1 (below, first) and the "r2 re-measure" section at the end, which answers plan r2's
 rulings (H:/lethal-coord/reviews/R-371-plan/rulings-r1.md). The r1 scripts are in commit eb250b2c
 (`git show eb250b2c:scripts/r371-reach-measure/measure.ts`); the files here now hold r2.
@@ -301,7 +303,7 @@ package, and failing closed did what it should.
 
 A first r2 run counted a Variant's `Is*` calls as UNFOLLOWED; that put 1,362 BaseApp tests on the
 fallback (`ExpectedValue.IsDecimal` and its siblings in 1,258). They are type tests, not calls, so
-case 13 now excludes them. `output.txt` holds only the corrected run.
+case 13 now excludes them. The figures here are from the corrected run.
 
 ## With-receivers (I4)
 
@@ -370,7 +372,7 @@ App, Continia Core, Continia Core Internal Activation App, Continia Core SMTP Co
 Delivery Network, Continia Document Capture, Continia Online Connector, Continia System
 Application (10). Microsoft 23.0.0.0: Any, Email - SMTP API, Library Assert, Library Variable
 Storage, Permissions Mock, System Application Test Library, Test Runner, Tests-TestLibraries (8).
-No local packages, so no transitive closure and no sizes. Ids are in `output.txt`.
+No local packages, so no transitive closure and no sizes.
 
 **DO** (`Test/app.json`; implicit `application`/`platform` 28.0.0.0). Closure over the 20 local
 packages, all 20 in it:
