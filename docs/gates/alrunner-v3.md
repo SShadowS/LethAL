@@ -710,6 +710,12 @@ request before the baseline: one NONE entry for the test codeunit with the fewes
 only whether serve refuses every entry with one reason (`entries-batch-refused`), so such a run stops in seconds instead of
 after the whole baseline (R927). No gate figure counts it, since no leg sets the transport source.
 
+## A change to a run warning runs this gate before it is merged
+
+Ruled 2026-12-22 (R1497): a change that adds, removes or moves a run warning (an event of type `warning`) runs the full v3 gate on its branch, and the gate
+passes, before the merge. Each leg compares its warning codes with a committed set (`GATE_WARNINGS`), and whether a run gives a warning shows only in a run:
+no unit test covers it. A set that has to change is pre-committed on this page first. R584 was merged without this, and the gate was red on master for every build.
+
 ## The pin and the update gate
 
 - `/work/tools/al-runner-v3/current` points at the gated build; read `current/.gated` for which one. That file names
@@ -1006,8 +1012,12 @@ A build can have a PIN: the exact readings that differ from alpha.2's expectatio
   count moves. The probe's runtime stays 16.0.
 - **Seen so far:** only in X (d), in a private gate of edge-53a5b8e20 at 61926c6ec, which failed on it and stopped the leg there. (e) and (f) are read
   from the code: the same target through the same function.
-- **What a gate can confirm today:** only `xd-d`. On a build where the Sleep rule is retired the leg ends after (d), so (e) and (f1) to (f3) do not run, and
-  edge-b9ee01f4a printed that. Their four sets stay a prediction until a build runs them.
+- **Confirmed for `xd-d`:** the full gate at a63a1a92d passed all 29 legs on edge-ea26b3cf3 and on edge-53a5b8e20. Nothing else moved.
+- **`xd-e`, `xd-f1`, `xd-f2` and `xd-f3` are predicted, NOT run.** On both builds the Sleep rule is retired ("X (d): Sleep rule RETIRED"), and the leg ends
+  after (d).
+- **What would run them again:** a build on which the Sleep rule applies (`sleepRuleRetiredFor` is false). That is a build with no pin or readings that
+  record `sleep-is-noop` as `gone`, or one whose own probe does not read it `gone`, so one that no longer does what BC does with `Sleep`. If that
+  happens and one of the four fails on its warning codes alone, check this prediction first.
 
 Leg T is judged against the committed alpha.2 baseline with the pinned keys overridden (`applyTPin`, S4).
 - If a pinned key is absent, repeated, or its committed row is not the pin's `from`, the leg reads at least `held`.
