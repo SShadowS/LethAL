@@ -9,9 +9,9 @@
  *      do not know (`PUBLIC_WORDS`), so it may be quoted from the project. Quote it with an invented short name instead.
  * A name alone, an object, file, procedure or test name alone, and a figure without a name all pass.
  *
- * It cannot catch: a number written as a word; a name and its figure on two lines of one paragraph; quoted AL that is only a
- * call or a declaration, or has only short names; a customer's name (a list of those would itself be public). Those need a
- * reader.
+ * It cannot catch: a number written as a word; a name and its figure on two lines of one paragraph; a figure beside an object or
+ * folder name that itself shows the product (not allowed either); quoted AL that is only a call or a declaration, or has only
+ * short names; a customer's name (a list of those would itself be public). Those need a reader.
  *
  * A line that is right but refused goes into `public-text-allow.json` with its reason, in the same commit.
  *
