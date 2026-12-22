@@ -37,7 +37,7 @@ one session.
   unmeasured variant; it closes the daemon as before`. Once per text per session.
 - **Measured** (`nearmiss.txt`, against the real exported `V3_SERVE_SAFE_REFUSALS`):
   - **the true positive:** PERF-10's text holds 15 of 15 words of `company-findset`. It would print at the FIRST close.
-  - **2 false alarms per DO run** (y2 and y3 alike), both unmeasured VARIANTS the list leaves out on purpose:
+  - **2 false alarms per partner-project run** (y2 and y3 alike), both unmeasured VARIANTS the list leaves out on purpose:
     - `a parameters string … given to Report.RunRequestPage`, 17 of 18 words of `report-parameters-no-xml-declaration`,
       whose `%REPORTM%` covers only the measured methods;
     - a `cascade` text whose tail differs ("An error was expected inside an ASSERTERROR"), 27 of 32 words of

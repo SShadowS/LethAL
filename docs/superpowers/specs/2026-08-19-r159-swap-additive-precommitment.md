@@ -22,7 +22,7 @@ operands of type 'Text' and 'Text'`.
 
 | project | `swap-additive` sites |
 | --- | ---: |
-| `do-rel2/Cloud` | **93** |
+| partner project | **93** |
 | `fixtures/sandbox-data` | **8** |
 | `fixtures/sandbox-app` | **1** |
 | `examples/gift-card` | 0 |

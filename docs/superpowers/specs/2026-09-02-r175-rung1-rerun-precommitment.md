@@ -15,7 +15,7 @@ deleted, so the re-run is on a local BC 28.4 DK container, Cronus28, which nothi
 
 `rung1.baseline.json` is keyed on `astSubtreeHash`, and [[R166]] (2026-08-19) changed every hash.
 So `campaign compare` cannot be used and no rung1 key will match today's. The source is unchanged:
-`U:/Git/do-lethal/Cloud` fingerprints `9a8e8831449208cc48bdbc8f04ae1db42d6050ca67bd7487350f48cc6b933962`
+The partner project's `Cloud` app fingerprints `9a8e8831449208cc48bdbc8f04ae1db42d6050ca67bd7487350f48cc6b933962`
 today ([[R187]]), the same content the campaign measured (the worktree is at `5f2a71d3`, the
 campaign branch's commit). A mutant is therefore matched by `startIndex|operatorName|operatorMajor`,
 which is unique in both reports and does not depend on the hash. The END offset is deliberately not
@@ -118,7 +118,7 @@ an AL0110 negative control added to `scripts/r161-emit-proof.ts`. The run's own 
 having measured nothing is [[R190]].
 
 The same attempt warned that the published test app lacks the 24 tests
-`CDOAutStatementFeatureTests.Codeunit.al` declares in the source tree. That file is rung3's, and it
+one test codeunit file declares in the source tree. That file is rung3's, and it
 is untracked in the worktree; §6 said it must be absent from the compiled app and it was, but the
 DIRECTORY glob still admitted it into the discovered baseline (80 tests, not 56). Attempt 2 names
 rung1's four test files explicitly instead.
@@ -130,12 +130,12 @@ ran 21 green, and then `LegacySystem_CustomerWithBalance_ShouldCreateJournalLine
 272 s, quarantined the tier (`in-flight-unknown`), exit 3.
 
 Diagnosed read-only afterwards: under bc-dev's own test runner the same test fails in 489 ms with
-**"App Document Output is not activated"** (`CSC Core.IsAppActiveOrAskToActivate`, reached from
-`CDO Statement Journal Line.CreatePDF`). Document Output needs Continia activation, which the hosted
-environment had and a local container does not. The Core Internal Activation App that was
-published only enables HttpClient for Core and reads secrets from an Azure Key Vault; activation
-itself talks to Continia Online with those secrets. So every PDF-creating test in the 56 fails here
-until DO is activated on Cronus28, and §6's first precondition (56 green) cannot hold.
+**"App <partner app> is not activated"** (`IsAppActiveOrAskToActivate`, reached from
+a report-creation procedure). The app needs activation by its vendor, which the hosted
+environment had and a local container does not. The activation helper app that was
+published only enables HttpClient for the vendor's core app and reads secrets from an Azure Key Vault; activation
+itself talks to the vendor's online service with those secrets. So every PDF-creating test in the 56 fails here
+until the app is activated on Cronus28, and §6's first precondition (56 green) cannot hold.
 
 The 272 s stall rather than a 489 ms failure is [[R191]]: in the non-GUI fenced session the
 `Message` that fails the test under bc-dev is a no-op, the activation path continues, and its wait

@@ -151,14 +151,14 @@ baseline leg is narrowed; same-tier dedup collisions throw. The must-changes bel
 
    | app | default | + ct | + ba | R1136 refused |
    |---|---:|---:|---:|---:|
-   | DO (PR-187's project) | 43,511 | 4,213 | 1,313 | 0 |
+   | partner project (PR-187's) | 43,511 | 4,213 | 1,313 | 0 |
    | PaymentPractices | 873 | 81 | 2 | 0 |
    | ServiceDeclaration | 1,044 | 150 | 4 | 0 |
 
    - The counts equal PR-187's. In every app, the flipped set minus the two operators has exactly the old default keys.
    - **The endless `condition-true` shape does not occur in this real code.**
-   - **One `blank-argument` analogue, in DO:** a `blank-argument` site inside `GetNextPeriodStart`
-     (`CDOAutomaticPeriodStatement.Table.al`), a procedure called from a `while` loop's exit test (`GetCalcPeriodDates`).
+   - **One `blank-argument` analogue, in the partner project:** a `blank-argument` site inside `GetNextPeriodStart`
+     (a table), a procedure called from a `while` loop's exit test (`GetCalcPeriodDates`).
      - R868's `inLoopExitParts` covers an argument written IN the exit test, not one inside a helper the test calls.
      - Blanking that argument can stop the loop's date from advancing.
    - **Decision (the safe direction, R829): R1136's rule ALSO refuses `blank-argument` in a procedure called from a loop's exit
@@ -233,7 +233,7 @@ baseline leg is narrowed; same-tier dedup collisions throw. The must-changes bel
        - Gating the new operators' multi-object behaviour, if it is wanted, is its own task with a blind prediction.
   4. **S1, S1E, DB, DBI, ISO** compare against `bcdev.baseline.json`. They pass once bcdev's re-recorded file lands
      (observed 3 / 17 / 6 over 26, equal to bc1's).
-  5. **O1 and D1 were run with `LETHAL_ITEST_V3_CDO=1`** instead of the checkout path (`/work/src/do-lethal`, at 5f2a71d):
+  5. **O1 and D1 were run with `LETHAL_ITEST_V3_CDO=1`** instead of the checkout path (the checkout at 5f2a71d):
      my mistake. They are invalid, and re-run with the path.
 
 ## 0f. Amendment 5 (2026-11-19): §0c item 5's "kill position unchanged" over-claimed; the corrected rule
@@ -270,8 +270,8 @@ baseline leg is narrowed; same-tier dedup collisions throw. The must-changes bel
   (recorded on bc3) now holds four `Wrapped Arms|Pick` rows (empty-block, return-value, condition-true,
   conditional-boundary), three before. **Pre-committed:** exactly FOUR rows, each still `no-coverage` with the refusal
   note, and no other row carrying it. The rule is unchanged; only the count follows the generated set.
-- **2. O1 and D1's checkout is `/work/lethal-wt/cdo-r396`** (at 5f2a71d, with the 17 pinned `Test/.alpackages` apps), as
-  docs/gates/alrunner-v3.md names it. Amendment 4 item 5 named `/work/src/do-lethal`, which has no `.alpackages`: wrong
+- **2. O1 and D1's checkout is the pinned partner checkout** (at 5f2a71d, with the 17 pinned `Test/.alpackages` apps), as
+  docs/gates/alrunner-v3.md names it. Amendment 4 item 5 named another checkout, which has no `.alpackages`: wrong
   again; the run refused it by name (0 of 17 apps).
 - **3. T's expected file** (`packages/runner/itest/expected/al-runner-v3.tables.baseline.json`, committed with this
   amendment, before any T record):
@@ -352,7 +352,7 @@ baseline leg is narrowed; same-tier dedup collisions throw. The must-changes bel
   78, pinned 53 / 12 / 0 over 65.
 - **Why not re-pin:** D1 and D1c compare per mutant with R594's BC oracle (`docs/measurements/r594/bc3-A.report.json`,
   `bc3-B.report.json`), recorded with the OLD operator set; the 13 new mutants have no oracle row. A dry-run diff of the
-  slice (default against `--profile slim`) names them: `CDORecipientMgt.Codeunit.al` lines 15, 28, 34, 36, 44, 60, 64, 70,
+  slice (default against `--profile slim`) names them: one codeunit, lines 15, 28, 34, 36, 44, 60, 64, 70,
   78, 85 condition-true and 36, 40, 42 blank-argument; slim has no mutant the default lacks.
 - **RULED (b)**, as for MO: the run has been seen, so a prediction of the new rows cannot be blind, and D1's job is v3
   against BC on a real slice, not the operator set.
@@ -465,7 +465,7 @@ baseline leg is narrowed; same-tier dedup collisions throw. The must-changes bel
 | v3 recheck; v3 symbols A and B | 8; 11; 11 | 0 | 0 | unchanged | 0 |
 | v3 DBM (sandbox-optin) | 122 (`DBM_FIGURES`) | 2 | 2 | 126 | 21 (12 ct, 9 ba) |
 | chunked (`only` DataMain.Table.al; legs compared with each other, no file) | 28 | 2 | 0 | 30 | 0 |
-| v3 D1, D1c (do-lethal 5f2a71d, `only` CDORecipientMgt) | 65 | 10 | 3 | 78 | 0 |
+| v3 D1, D1c (partner project at 5f2a71d, `only` one codeunit) | 65 | 10 | 3 | 78 | 0 |
 
 - **The predictions, for every leg, on its re-record run:**
   1. **Every existing row is byte-identical:** the same key, verdict, killing test, error class and mutated-text sha.
@@ -505,7 +505,7 @@ baseline leg is narrowed; same-tier dedup collisions throw. The must-changes bel
     no planted entry changes.
   - **envtool:** host-only. Its file (19 rows) is the stale pre-R159 table; the default scope generates 22, the same as
     bcdev. It is not re-recorded here. The owner's next envtool run (R683) should expect 26: 22 plus 3 ct plus 1 ba.
-  - **v3 D1/D1c:** do-lethal's pinned checkout. +13 rows, recorded offline with the rest of the v3 legs.
+  - **v3 D1/D1c:** the pinned partner checkout. +13 rows, recorded offline with the rest of the v3 legs.
 
 ## 3a. The order of the first runs on the build
 v3 legs L1 (layout) and WR (wrapped) run first, because they test the span premises above. Then the rest of the v3 legs

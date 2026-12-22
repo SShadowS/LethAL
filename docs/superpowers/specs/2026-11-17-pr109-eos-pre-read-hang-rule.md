@@ -12,7 +12,7 @@ Coord PR-109 (lethal-code, 2026-11-17). Found by PR-108's analysis (`/coord/hand
   end, and reading at the end never moves it, so the loop never exits.
 - **What R173 ruled.** R173 ruled this `remove-not` safe because "EOS is false at the start". That holds only with no
   pre-read.
-- **DO's numbers.** DO has 11 `remove-not` sites on an EOS exit. The scored ones with a pre-read are ReadAsText
+- **The partner project's numbers.** It has 11 `remove-not` sites on an EOS exit. The scored ones with a pre-read are ReadAsText
   (timeout-killed), GetEMail (timeout-killed) and ReadStreamToString (killed): 2 hangs of 3. The scored one without a pre-read
   was an error.
 
@@ -40,7 +40,7 @@ Everything else keeps today's R173 ruling:
   together.
 
 ## Predictions (pre-committed)
-- **P1, DO.** DO loses the sites of ReadAsText, GetEMail and ReadStreamToString, and possibly others the diff lists: at least 2
+- **P1, the partner project.** It loses the sites of ReadAsText, GetEMail and ReadStreamToString, and possibly others the diff lists: at least 2
   hangs per 3 scored. The rule's no-pre-read EOS sites stay.
 - **P2, the corpus.** The corpus loses few or no sites. With fewer than 3 corpus sites removed, the combined rate is above the
   bar.
@@ -78,10 +78,10 @@ Everything else keeps today's R173 ruling:
 | target | sites before | after | removed |
 |---|---|---|---|
 | corpus (72 BC.History modules) | — | byte-identical | 0 |
-| DO | 45021 | 45014 | 7 |
+| partner project | 45021 | 45014 | 7 |
 | 15 `fixtures/*` targets | — | byte-identical | 0 (no emit golden moves) |
 
-- **The 7 DO sites, t13 verdicts.** All are `lethal.remove-not`:
+- **The 7 partner-project sites, t13 verdicts.** All are `lethal.remove-not`:
   - `GetEMail` (M25653) and `ReadAsText` (M36641): timeout-killed;
   - `ReadStreamToString` (M36508): killed;
   - 4 sibling `GetEMail`-style procedures: no-coverage.

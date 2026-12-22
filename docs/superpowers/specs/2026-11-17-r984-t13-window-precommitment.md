@@ -1,4 +1,4 @@
-# R-984 DO window t13 pre-commitment: head e83e0e23 (PR-94 runSelectedOnly on L4 cuts, PR-98, PR-100 TIMING), same build, resume dos3
+# R-984 partner-project window t13 pre-commitment: head e83e0e23 (PR-94 runSelectedOnly on L4 cuts, PR-98, PR-100 TIMING), same build, resume dos3
 
 Lane lethal-bugs, 2026-11-17, committed before the window starts. Head: master e83e0e23 (t12's 4763e43d + PR-94 3b0f7f49 + PR-98 +
 PR-100 62217afa + PR-101's measurements; PR-102 is pre-committed only). **al-runner: edge-847b1fa5a, pinned by explicit path in
@@ -22,7 +22,7 @@ Per-pair rule: t13 vs t9-t12 STRICT; vs t1-t8 relaxed.
 2. **Mutation set:** 43,518 deployed.
 3. **Baseline: REUSED from run 10's snapshot**, named; no not-reused, no build-changed; phase <= 300 s.
 4. **PR-94:** requests whose entries are prefix-cut carry `runSelectedOnly` (visible in the `serve-request-timed` events or the
-   TIMING section; counted). **Time per covered mutant scored at most 6.8 s** (t12 7.6 s; the orchestrator's DO-slice figure is
+   TIMING section; counted). **Time per covered mutant scored at most 6.8 s** (t12 7.6 s; the orchestrator's slice figure is
    about 20% less mutant-phase wall), and prefetch wall per prefetch request lower than t12's 15.5 s.
 5. **PR-100:** `serve-request-timed` events present; the end-of-run TIMING section printed; t13's entry quotes it (warm-ups by
    cause, prefetch, live, restarts by family and phase). Its totals agree with the R635 stats line within rounding.

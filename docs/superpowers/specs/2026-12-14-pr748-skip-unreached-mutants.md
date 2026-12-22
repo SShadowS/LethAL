@@ -151,7 +151,7 @@ its effect there is not known. The audit takes back about a tenth of the saving.
    `no-coverage`. The test pins the limit, so nobody believes it is covered.
 4. The sandbox bcdev gate with the option off: no verdict moves. With it on: a new frozen table, written first, with **at least one named skipped row**. Today's small fixtures have none, so
    one must be added.
-5. One live pair on a whole Document Output area, interleaved, option on and off. It needs at least 50 skipped mutants. Pass: every mutant that ran on both sides has the same verdict, and no
+5. One live pair on a whole partner-project area, interleaved, option on and off. It needs at least 50 skipped mutants. Pass: every mutant that ran on both sides has the same verdict, and no
    skipped one is killed or reached on the other side. An `error` there is listed and judged by hand (E-Mail has 1 in 72).
 
 ## 9. What I am least sure of

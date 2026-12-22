@@ -27,7 +27,7 @@ Status: r1, committed to master before any build (coord PR-160, lethal-preproc, 
   - PR-51 holds the FIRST timeout and replays it after the walk. A later timeout is only noted, and is scored only if
     every timeout before it fails to reproduce.
   - In y1, the 17 timeout rows belong to 8 mutants: 9 hangs beyond each mutant's first.
-- **What continuing past a hang has bought, in every DO store** (dos3 runs 2-15, dos4 runs 1-4, y1; 18 runs):
+- **What continuing past a hang has bought, in every partner-project store** (dos3 runs 2-15, dos4 runs 1-4, y1; 18 runs):
   - every mutant that met a hang ended `timeout-killed`;
   - the one `killed` (M10447, 3 runs) was killed by its FIRST covering test, before its hang;
   - **0 walks went on past a hang and found a normal kill.**

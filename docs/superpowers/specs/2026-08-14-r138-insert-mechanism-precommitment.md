@@ -102,7 +102,7 @@ which it can prove, not on the reason the test went red, which it cannot.
 ## What this run may NOT conclude
 
 - It does not measure how often a real project's `Insert(true)` sites sit on a table whose `OnInsert`
-  assigns the key. The 91 `Insert(true)` sites in the 658-file Document Output snapshot are a
+  assigns the key. The 91 `Insert(true)` sites in the 658-file partner project snapshot are a
   population, not a classification.
 - Arm K's other two untagged kills (the `empty-block` on `Data Key Probe`'s `OnInsert` body and the
   `negate-conditional` on its blank-key guard) reach the SAME duplicate-key mechanism through Tier-1

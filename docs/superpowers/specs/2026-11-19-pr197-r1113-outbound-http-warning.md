@@ -9,8 +9,8 @@ dependency source can fail to load. This version ships the fact that cannot be m
 sets, and files the reach-based ranking as its own item.
 
 ## 1. The problem
-- **One test that waits on the network can quarantine a whole bcdev baseline** (R1113: three DO hangs on bc4). Two of them were
-  in Azure test codeunits (`CDO Azure Blob Folder Tests`, `CDO ABS Auth Settings Tests`).
+- **One test that waits on the network can quarantine a whole bcdev baseline** (R1113: three partner-project hangs on bc4). Two of them were
+  in Azure test codeunits.
 - **BC's default `TestHttpRequestPolicy` lets the request out** (PR-176, bc3): with no policy set, the call goes out exactly as
   under `AllowAllOutboundRequests`. `BlockOutboundRequests`, and `AllowOutboundFromHandler` with NO handler, error before sending.
 - **A partner project's test app sets the policy in 0 of its 113 test codeunits.**
@@ -18,9 +18,9 @@ sets, and files the reach-based ranking as its own item.
 
 ## 2. What was measured before designing (a regex prototype, `/coord/handoff/PR-197/proto-do2.tsv`)
 - **Object-level reach** (a test codeunit, then every codeunit it names, ending at a codeunit that declares `HttpClient`), over
-  DO's test app, DO, and the source shipped inside every dependency `.app` in bc4's package cache:
+  the partner project's test app and app, and the source shipped inside every dependency `.app` in bc4's package cache:
   - it flags **83 of 113**;
-  - it finds both Azure codeunits, through `CDO Azure Blob Storage`, then `CTS-SYS Azure Blob`, then `CTS-SYS Http`;
+  - it finds both Azure codeunits, through three storage and HTTP codeunits of the app and its vendor;
   - most hits pass through hub codeunits, which makes it too noisy to act on (owner principle 34).
 - **Matching dependency codeunits by name** (Http, Azure, Blob) flagged 88, through `Temp Blob`, a memory buffer. Dropped.
 - **Procedure-level reach** would be more precise, but it costs a parse of up to about 11,500 dependency files per run, and it
@@ -75,7 +75,7 @@ sets, and files the reach-based ranking as its own item.
 
 ## 4. Predictions (offline, over DO's test app at `/coord/handoff/PR-67/do-test-new`)
 - **P1:** the dry run over a partner project lists 113 of 113 test codeunits as `open` (0 `block`, 0 `handler`, 0 `unread`), including
-  `CDO Azure Blob Folder Tests` and `CDO ABS Auth Settings Tests`.
+  both Azure test codeunits.
 - **P2:** over a fixture whose test codeunit sets `BlockOutboundRequests`, the line says `all M ... block`. This is a unit test
   over invented sources; no fixture is changed.
 - **P3:** the gate fixtures print the line, with no warning code added and no figure moved. The fixtures set no policy, so it
@@ -89,7 +89,7 @@ sets, and files the reach-based ranking as its own item.
 
 ## Amendment 1 (2026-11-19, after the build and its opus review; not a prediction)
 - **P1 missed.** The dry run on the build prints 112 of 112, not 113.
-  - The 113th codeunit is `CDOTestRunnerGetMethods`, which has `Subtype = Test` but no `[Test]` method, so no run executes
+  - The 113th codeunit is a test-runner helper, which has `Subtype = Test` but no `[Test]` method, so no run executes
     it. The prototype counted `Subtype = Test`; discovery counts codeunits with tests, rightly.
   - Both Azure codeunits are listed, as predicted.
   - Evidence, re-run on the final head: `/coord/handoff/PR-197/dryrun-do.txt`.

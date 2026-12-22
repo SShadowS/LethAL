@@ -26,7 +26,7 @@ lethal-preproc, 2026-11-20. Pre-committed before any code. Background: PR-242's 
   order is unchanged.
 
 ## 2. Measured (`/coord/handoff/PR-267/`)
-- PR-241's A/B on DO's e-document slice (4 `--only` files, 3 lanes) ran 45 pair-batch requests in BOTH arms, packed
+- PR-241's A/B on a partner project's e-document slice (4 `--only` files, 3 lanes) ran 45 pair-batch requests in BOTH arms, packed
   (`PACK_ENTRIES=64`) and unpacked. Packing saved prefetch requests (73 -> 59) but no pair requests, which is R1151's
   finding.
 - The events do not record unit boundaries, so the merged count cannot be read offline from them (`pairs.py` showed
@@ -93,7 +93,7 @@ Every leg `selectLegs` names, on the final head.
 - **Why:** no arm has finished:
   - the first was killed for memory (rc 137, at 42 min, 367 mutants scored);
   - the second waited 4.5 h for a heavy slot and was then stopped by a signal (rc 7);
-  - the third stopped after 39 s with no baseline (rc 7). That matches `SessionKindUnsetError`: since PR-307 a DO config needs
+  - the third stopped after 39 s with no baseline (rc 7). That matches `SessionKindUnsetError`: since PR-307 a config needs
     `ciSessionKind`.
 - **The head:** lethal/pr-267 with origin/master merged in (merge 9a75c8233, or the final head after VERIFY and the gates).
   **P is the new merge base, master b521dd2b7** (PR-381 included), in its own checkout. M is the branch head.

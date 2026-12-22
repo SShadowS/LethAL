@@ -38,7 +38,7 @@ LOSES the tag lost it to a proof.
 
 ## 3. The two limits R143 named, measured rather than reasoned
 
-Both censused 2026-08-14 on the 554-file Continia Document Output snapshot
+Both censused 2026-08-14 on the 554-file partner project snapshot
 (`U:/Git/do-lethal/Cloud`), with `scripts/r143-insert-census/census.ts` plus a hand read of every
 residual case.
 

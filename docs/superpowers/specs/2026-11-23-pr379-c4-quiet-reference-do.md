@@ -111,7 +111,7 @@ first quiet speed reference. Otherwise the BLOCKs are the finding, and the orche
     transport failure.
   - The caveat: survivors 8618, notRunTests 237, sharingACodeunit 4886. These equal PR-381's own c3 prediction.
 - **Predictions for c4, by name:**
-  9. **The not-run list** is c3's 237 minus `CDO Variant Setup UI Tests.U_ChainThroughTwoCompositeKeys_AsksOnceAndFillsTheSameKindOfValue`:
+  9. **The not-run list** is c3's 237 minus the partner test `U_ChainThroughTwoCompositeKeys_AsksOnceAndFillsTheSameKindOfValue`:
      **236 tests** (`amend2/c4-notrun-predicted.txt`). Under PR-365's keep rows that test runs and fails its own assertion at
      baseline (PR-365's result, rows 11-15: "red on both"), so it is no longer counted. The 7 RelationFieldNo tests stay refused.
      No other change since c3 touches the baseline: PR-354's claim is verdicts equal, and the SaveAs texts in c3's two
@@ -143,7 +143,7 @@ first quiet speed reference. Otherwise the BLOCKs are the finding, and the orche
 - **PR-347, the moves, by site key** (`amend3/allowed-moves.tsv`, read by `compare.py --allowed-moves`):
   - c3's cut errors are 838 in codeunit 68975, 662 in 68984 and 54 in 68874 (c3's notes, "baseline-refused-cut").
     PR-365 keeps 68975's and 68984's refusals, which are the 1,504 of claims 1-2. So the tail route reaches only **68874's
-    54**, as PR-347's spec states. Nothing else on DO.
+    54**, as PR-347's spec states. Nothing else in the partner project.
   - **Each of the 54 moves from `error` to the verdict and killing test of PR-344's arm A.** Arm A ran on master 8847f29c8
     (PR-365's merge) with the flag on and the same binary: 47 survived and 7 killed. They are listed by name. Their BC
     check in both directions (`/coord/handoff/PR-347/bc68874/`) reads 9 false survivors and 6 not judgeable. That is

@@ -5,9 +5,9 @@ Coord PR-128 (lethal-code, 2026-11-17). Found by PR-67: on `bc4`, Continia Custo
 
 ## What LethAL can see (measured, `/coord/handoff/PR-128/scan-app.ts`)
 - **The package says it:** the field property `OptimizeForTextSearch` appears in the package's `SymbolReference.json`, so no
-  source is needed. Customer Onboarding declares it on 3 fields:
-  - `CTS-KYC Alternate Company Name`: `Name`;
-  - `CTS-KYC Onboarding Company`: `Name` and `VAT Registration No.`.
+  source is needed. One partner app declares it on 3 fields:
+  - one table: `Name`;
+  - another table: `Name` and `VAT Registration No.`.
 - **The rest:** Continia Core and Connector App declare none, and those installed on bc4. DO's and DC's own sources declare none.
 - **The server side cannot be read.** No call LethAL makes (the dev endpoint's publish and metadata, OData, the API's
   installed-apps read by id) reports whether the server's SQL has the Full-Text Search component. Only a publish shows it, which is
@@ -42,15 +42,15 @@ Coord PR-128 (lethal-code, 2026-11-17). Found by PR-67: on `bc4`, Continia Custo
    - the predict note names the app.
 2. **Live, read-only, under a bc4 lease** (no publish): `lethal doctor --project <DO checkout copy> --config <PR-67's bc4 config>`
    with the Continia 30 packages in the cache:
-   - `text-search-dependencies` FAILS, naming Continia Customer Onboarding and its 3 fields;
+   - `text-search-dependencies` FAILS, naming the refused app and its 3 fields;
    - Core and Connector App are not named (installed, and no such fields).
 
 **Amendment (2026-11-17, before any live run of this check):**
 - **What changed on bc4:** the owner added SQL Full-Text Search to bc4 (q-20261117T183405-4c6fee36), which recreated its database.
   PR-67 then published all 7 partner apps at version 30 there, Customer Onboarding included. So prediction 2 is replaced by two live,
   read-only runs, one per direction, each under its own server's lease:
-  - **bc2** (BC 28.4; no Continia 30, so Customer Onboarding is not installed): a doctor run with a config naming bc2 FAILS
-    `text-search-dependencies`, naming Customer Onboarding and its 3 fields;
+  - **bc2** (BC 28.4; no partner apps at version 30, so the refused app is not installed): a doctor run with a config naming bc2 FAILS
+    `text-search-dependencies`, naming that app and its 3 fields;
   - **bc4** (Customer Onboarding 30.0.0.0 installed): the same doctor run PASSES the check, naming Customer Onboarding as installed.
 - **The predict note** in `scripts/bc-continia-publish.ts` moves to PR-67, which owns that script; it is not on master. PR-128
   exports `textSearchApp` and `textSearchNote` for it. Unit test 1's "the predict note names the app" is met by the note's own test.

@@ -5,7 +5,7 @@ Written before any build or measured run, 2026-11-15. Coord task PR-24. Full saf
 
 ## Today
 Every new serve daemon, first or restarted, sends one NONE warm-up over the session's whole union of codeunits for its mode
-(`startDaemon`, R635 §3, R896). On DO that is the whole suite, about 70-100 s per start (PR-18). In t4 so far there have been 18
+(`startDaemon`, R635 §3, R896). On the partner project that is the whole suite, about 70-100 s per start (PR-18). In t4 so far there have been 18
 restarts, all R612 cuts, and each restarted daemon served about 1-18 of the union's codeunits (rough: scoring lags the daemons).
 
 ## The change
@@ -77,7 +77,7 @@ Today t4 is still running. The amendment will give:
 - the warm-up time per start, split into start and compile against running tests;
 - codeunits per restarted daemon.
 
-## Amendment 1 (2026-11-15): the DO figure, from t4's stored data, before any DO window measures L2
+## Amendment 1 (2026-11-15): the partner figure, from t4's stored data, before any partner window measures L2
 t4 (`/coord/handoff/R-984/t4.run.*`, edge-5a58a0f16, before L2) ended on its 12,600 s budget, with 14,378 mutants left.
 
 **Restarts.**
@@ -94,7 +94,7 @@ t4 (`/coord/handoff/R-984/t4.run.*`, edge-5a58a0f16, before L2) ended on its 12,
 - the restarted daemons then used 24, 4 and 3 of 110 codeunits;
 - so their lazy warm-ups' entries would take 32.3, 1.3 and 0.9 s, against 69.1, 45.9 and 36.8 s: about 39 s saved per restart.
 
-**Prediction for the next DO window that runs L2,** on the same config and build line as t4:
+**Prediction for the next partner window that runs L2,** on the same config and build line as t4:
 1. **Per restarted daemon:** the warm-up wall time falls from about 88 s to **at most 60 s** on average. The start and compile stay,
    plus a short warm-up of the codeunits used.
 2. **Per window:** with about as many restarts as t4 (80 or more), the total warm-up time falls by **at least 1,600 s**, with

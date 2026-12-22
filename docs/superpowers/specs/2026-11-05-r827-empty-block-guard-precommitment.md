@@ -30,7 +30,7 @@ Any difference in any of these is a BLOCK. It is not re-recorded here.
 
 ## Predicted: these move
 
-- Emitted AL, the artifact hash and app size. On 8 DO codeunits, an offline estimate: 638-2415 KB falls to 146-916 KB, and with
+- Emitted AL, the artifact hash and app size. On 8 partner-project codeunits, an offline estimate: 638-2415 KB falls to 146-916 KB, and with
   `empty-block` removed altogether it would be 129-842 KB.
 - Tests that pin emitted AL (goldens and snapshots), updated by hand and each read.
 - `bisect.ts`' blame for a compile error in a body can name E where it named a nested mutant.
@@ -104,7 +104,7 @@ mutants left out.
 **The gates that would have gone blind (R827 point 4).** `Grow` gains a `#pragma` line in the two wrapped files, their twins and `LayoutBeta`,
 which keeps it a chain as long as today. Each comment loses a line, so no mutant's line moves, and that puts the directive rule on a live gate.
 Measured with this build: 9 fixture keys move by byte offset, all in `sandbox-layout` and `sandbox-wrapped`. No tuple, ordinal or tag moves
-on any fixture, and DO's keys are identical (0 added, 0 removed). So no baseline changes for this.
+on any fixture, and the partner project's keys are identical (0 added, 0 removed). So no baseline changes for this.
 
 **What else moves, adding to the list:**
 - `itest:alrunner-v3` leg X (d): the Sleep index is 1 + 5, it was 4 + 5, and SLEEP_LINES and R5's table lines read 18. No verdict moves.
@@ -115,8 +115,8 @@ on any fixture, and DO's keys are identical (0 added, 0 removed). So no baseline
 - `large-fold.ts`: the warning named `lethal.empty-block`, which is no longer the largest cause. It now names `if` conditions and `case` arms.
 - Tests and goldens that pin emitted text: emission hashes re-pinned, manifests unchanged, grain golden unchanged.
 
-**Size, 21 of DO's codeunits, offline, with the loop rule:** with `empty-block` against without it, 1.0 to 1.6 x, down from 1.8 to 7.6 x. 96 KB to
-1,226 KB, longest chain 66. On 10 DO files in total: 10,863 KB on master, 3,303 KB now, 2,721 KB with no `empty-block`.
+**Size, 21 of the partner project's codeunits, offline, with the loop rule:** with `empty-block` against without it, 1.0 to 1.6 x, down from 1.8 to 7.6 x. 96 KB to
+1,226 KB, longest chain 66. On 10 of its files in total: 10,863 KB on master, 3,303 KB now, 2,721 KB with no `empty-block`.
 
 **Predictions, as before:** every gate, per mutant, nothing moves. Early gates run against the committed rows. `itest:alrunner-v3` first, then
 `itest:bcdev`, `-wrapped`, `tables` and `harden` on `bc2`, and `itest:hang` on `bc3`. Time is measured and reported per gate. A verdict that moves
@@ -142,7 +142,7 @@ mode. Any other difference is a BLOCK.
 ## Addendum 5, from the build review (R-836, 2026-11-06)
 
 **Addendum 3's "longest chain 66" holds only for its sample.** Across two partner projects the longest chain is 461, where master has 496, and 24 files have a chain of
-100 or more, where master has 65. The worst file, `CDOEMailTemplateImportExport`, goes from 46.1 MB to 44.3 MB: its largest chain is a `for` statement
+100 or more, where master has 65. The worst file, a template import and export codeunit, goes from 46.1 MB to 44.3 MB: its largest chain is a `for` statement
 with 454 members, so the outermost-loop rule keeps it. The typical real file shrinks about as measured, and the worst ones hardly at all. So this
 change does not by itself remove the suspect in #28 for such a file. The rest is [[R828]], which covers loops and case arms as well as `if`.
 

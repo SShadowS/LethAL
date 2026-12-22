@@ -9,7 +9,7 @@ Evidence: `/coord/handoff/PR-163/` (y2's events and store, read-only) and `/coor
   shape: the refusing mutants' requests, then a request with no mutant, then other mutants of the same file, all on ONE daemon,
   every row equal to the same request on a fresh daemon) wherever DO reaches the text. A census alone is not enough, because it
   never changes the active mutant between entries.
-- **The widened direct check** (`/coord/handoff/PR-195/p5/table.md`): every keep-list entry DO met in y2 (51 non-cascade entries,
+- **The widened direct check** (`/coord/handoff/PR-195/p5/table.md`): every keep-list entry the partner project met in y2 (51 non-cascade entries,
   129 requests, PR-191's included): **129 of 129 equal**, each entry's own refusal exercised, a planted status change and a
   dropped row each caught. 75 entries are never reached by a partner project in y2 and cannot be checked there.
 - **P5 for this keep** (`p5/plan195.json`): M39779, M39781, M39786, M39788 over codeunit 68986 (each holding both U+516C and
@@ -38,11 +38,11 @@ Committed before the census and any keep-list change. The family was built in pa
   kept collation refusal, up to the lane's next close, keeps its y2 verdict and `killingTest` (full site key). Any difference is
   re-run on a fresh daemon; if the fresh daemon gives y2's answer and the kept one did not, the keep is withdrawn before the
   window is accepted.
-- **HIGH-2: the census never changes the active mutant between entries** (its requests send `NONE` throughout), and DO's
+- **HIGH-2: the census never changes the active mutant between entries** (its requests send `NONE` throughout), and the instrumented app's
   `MutationSelector` is a SingleInstance codeunit that caches `active-mutant.txt` on first use. A daemon that kept the previous
-  mutant after a refusal would look clean to the census. **Added: a direct DO check (P5)**, as PR-139 did: on ONE daemon, the
+  mutant after a refusal would look clean to the census. **Added: a direct check (P5)**, as PR-139 did: on ONE daemon, the
   4 mutants' requests over codeunit 68986 (each test its own entry), then a request with no mutant, then requests for other
-  mutants of `CDO Azure Blob Folder Mgt.` with a stable y2 verdict; every row compared with the same request on a fresh daemon.
+  mutants of the same mutated codeunit with a stable y2 verdict; every row compared with the same request on a fresh daemon.
   The same check is run for PR-191's 8 XML mutants (merged in f1148eb6), whose census had the same gap.
 - **MED-1: DO's refusing codeunit is SingleInstance** (`CDO Azure Blob Folder Mgt.`, with a global tests set) and the refusal
   unwinds through it. The family's refusing codeunit becomes SingleInstance with a global set before the call, and a reader
@@ -64,7 +64,7 @@ Committed before the census and any keep-list change. The family was built in pa
 - **y2:** 4 of its 59 refusal closes, 214.2 s of warm-up compile, on `ordering of the character U+516C (no collation weight)`,
   all in a partner test, `Derivation_Explicit_NonLatinScript_CJK_FallsBackToCompany`.
 - **Attribution** (`test_results`): the 4 mutants M39779, M39781, M39786 and M39788, each `lethal.toggle-blank-string` on a
-  literal of `CDO Azure Blob Folder Mgt.IsAsciiAlphaNumeric`'s ASCII-range check. The baseline passes.
+  literal of a partner codeunit's `IsAsciiAlphaNumeric` ASCII-range check. The baseline passes.
 - **What the refusal is:** an unmodelled collation, not a state question. The mutant turns `Ch >= 'A'` into `Ch >= ''`, so a
   Char compare becomes a Text compare, and al-runner has no collation weight for the character.
   - BC (bc3, an invented pair, `bc3.md`): U+516C, U+4E2D, U+3042, U+D55C and U+0416 each sort after every ASCII letter, digit and
@@ -76,7 +76,7 @@ Committed before the census and any keep-list change. The family was built in pa
   **U+516C** (the CJK test) and **U+041A** (`Derivation_Explicit_NonLatinScript_Cyrillic_FallsBackToCompany`, which y2 never
   reached: it followed the refused CJK test and was cascaded). Every other refused row is kept today (`FindSet on the Company
   table`, the same 22 tests as y2's baseline, and the cascade).
-- **DO's state at the refusal:** a plain test (no handler functions, no TestPage, no Commit) calls
+- **The partner project's state at the refusal:** a plain test (no handler functions, no TestPage, no Commit) calls
   `DeriveFolderFromCompanyName`, then `Sanitize` (an UpperCase and a TextBuilder being filled in a loop over the characters),
   then `IsAsciiAlphaNumeric`: depth 3, a TextBuilder local holding part of the result.
 

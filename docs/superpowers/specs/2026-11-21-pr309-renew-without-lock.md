@@ -24,8 +24,8 @@ Words used below:
   answer for ~30 s, then HTTP 400, then 401 on every call until a restart. Without the renew (scratch client): 1 clean,
   1 "rolled back every company create", no 401 break. BC's own runner once broke the tier with T3 and no LethAL in the
   path. Evidence: `/coord/handoff/PR-221/result.md`, R1113, R1138.
-- **PR-300 (no company write, bc4, DO, company-write guard on):** mutant M0089
-  (`src/Platform/Licensing/CDOSecurityModuleLicense.Codeunit.al` line 91, flip-boolean-literal) made its covering batch slow.
+- **PR-300 (no company write, bc4, a partner project, company-write guard on):** mutant M0089
+  (a licensing codeunit, line 91, flip-boolean-literal) made its covering batch slow.
   `/coord/handoff/PR-300/bc/events.ndjson`, by atMs:
   - 4,498,929 group call a2110 ends `cap` (67/80); 4,592,363 a2111 ends `cap` (10/13). ~93 s each.
   - 4,619,938 `lease-renew-blip`: RenewLease HTTP 400 twice (during a2112, 3 methods, opened 4,592,363).
@@ -168,9 +168,9 @@ the lane's own session, never through a subagent.
 
 ### 4.1 Shapes, in order
 
-- **S2 FIRST: PR-300's measured shape (MED-5).** The DO pair already used on bc4 by PR-300 (republish only if doctor says
-  it is gone); `lethal run --backend bcdev --stop-hung-sessions` scoped to M0089's site (file
-  `src/Platform/Licensing/CDOSecurityModuleLicense.Codeunit.al`, line 91, `lethal.flip-boolean-literal`), with
+- **S2 FIRST: PR-300's measured shape (MED-5).** The partner app pair already used on bc4 by PR-300 (republish only if doctor says
+  it is gone); `lethal run --backend bcdev --stop-hung-sessions` scoped to M0089's site (the
+  licensing codeunit, line 91, `lethal.flip-boolean-literal`), with
   `--tests-only` on the covering tests PR-300's events name for a2110-a2112 (no `--keep-company-tests`). Before counting,
   check the scoped run reproduces PR-300's shape: the same group calls ending `cap` at ~93 s. If it does not, the attempt is
   recorded but not counted. Cost per attempt: one baseline of those tests plus ~3-4 min for M0089.

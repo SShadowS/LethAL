@@ -13,7 +13,7 @@ Build: `al-runner 3.0.0-alpha.5+edge.20261026 (8078bcf49)`, sha256 `614dc78c8513
   per-test isolation PASSES, and a failing OnRun gives no row, which fails closed as a missing row. So the list can only
   close daemons more often.
   - The commit move needed one more proof: a committing test now RUNS, so its committed state must stay inside its own
-    entry. The probe measured that on this build and found NO CARRY-OVER: 7 kinds after `Commit()`, on the own and CDO
+    entry. The probe measured that on this build and found NO CARRY-OVER: 7 kinds after `Commit()`, on the own and partner
     17-app sets, within a request and across requests of one daemon, and in one-shot runs.
   - A commit kind in leg O1 makes this permanent. It is built and pre-committed separately; it is not part of this pin.
 - **(b)** Relaxing LethAL's own refusals for the defects this build fixed is R803, after the talk. This pin moves no

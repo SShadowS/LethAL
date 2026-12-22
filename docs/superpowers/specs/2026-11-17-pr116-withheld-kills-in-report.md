@@ -36,7 +36,7 @@ verdict, cause, failure note, exit code or gate-compared field changes.
 - LethAL records such a mutant as `error` with cause `runner-refused`, the same as a mutant whose own path al-runner
   refuses. A reader sees "error", and a score that leaves those mutants out, with no word that a covering test failed.
 - Per-test isolation recovers them: PR-107 measured 450 of 451 such errors become kills on a partner project under isolation "auto", at
-  +21 min of baseline and ~3x per mutant in moved codeunits. The ruling (orchestrator, 2026-11-17): DO's default stays
+  +21 min of baseline and ~3x per mutant in moved codeunits. The ruling (orchestrator, 2026-11-17): its default stays
   "test"; "auto" is a measured opt-in.
 
 ## 1. The detection rule (one pure function)
@@ -73,7 +73,7 @@ report rebuilt from a store.
        whose baseline passes strictly more tests so, or ties with a test v3 refused by name. On a partner project it scored 450 of 451
        such errors, at about 21 min more baseline and about 3x the time per mutant in moved codeunits (R1102).
      - Under "auto", the ones left are in codeunits auto kept on "test". `"method"` runs every codeunit one test per
-       session, which moves other baseline outcomes (R1102 measured 156 on DO). al-runner's own rule is asked about in
+       session, which moves other baseline outcomes (R1102 measured 156 on a partner project). al-runner's own rule is asked about in
        #8218.
    - **entailedNegative:** not a kill LethAL counts, not a wrong verdict, and not a claim that BC would kill each one: the
      earlier test's effect on the state is unknown, and a trusted failure would still be confirmed and reproduced.

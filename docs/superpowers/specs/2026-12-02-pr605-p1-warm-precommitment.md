@@ -26,8 +26,8 @@ A change needs a new dated revision of this file, committed before the leg it af
   baseline, and the later legs reuse its snapshot (same batch hash, test app, server generation, BC build and control).
   A leg that re-measures a baseline instead says so, and its moves are read with that in mind.
 - Driver: `/coord/handoff/PR-613/run-leg.sh`, run from `/work/lethal-wt/pr-613` at c29c686d7.
-- **Selector ids, as PR-427's config:** `--selector-id 6175468 --control-id 6175467 --table-id 6175466` (the top of DO's
-  id range). The bc6 config has no `selectorIds` section, and the default 79199 is refused outside DO's ranges; the
+- **Selector ids, as PR-427's config:** `--selector-id 6175468 --control-id 6175467 --table-id 6175466` (the top of the target app's
+  id range). The bc6 config has no `selectorIds` section, and the default 79199 is refused outside that app's ranges; the
   first start of leg A stopped there, before any server call. Passed as flags, so the config file is unchanged.
 
 **Revision 4 (2026-12-03, before any further run; PR-613, orchestrator's ruling):**
@@ -35,8 +35,8 @@ A change needs a new dated revision of this file, committed before the leg it af
   test (kraken, owner-approved, from 01:00Z). The cause is that test, not the data. It had scored 157 of 173 covered
   mutants. A reach-prune run refuses `--resume` (PR-606, S3), so it cannot be picked up.
 - **Leg A's E-Documents = the stopped run (store run 1) plus a top-up run** of the 16 covered mutants it did not
-  score. All 16 are on `CDOeDocumentsDispatcher.Codeunit.al` lines 71–103, so the top-up runs `--only` that file with
-  `--lines CDOeDocumentsDispatcher.Codeunit.al:71-103`. Everything else is leg A's: same config, flags, warm-up, LethAL
+  score. All 16 are on lines 71–103 of the dispatcher codeunit, so the top-up runs `--only` that file with
+  `--lines` 71-103. Everything else is leg A's: same config, flags, warm-up, LethAL
   commit and store (`edocs/store.sqlite`).
   - A different line filter is a different instrumented tree, so the top-up measures its own baseline (its batch hash
     differs). Its cold lines come from that baseline.
@@ -79,7 +79,7 @@ A change needs a new dated revision of this file, committed before the leg it af
     setup's symbol cache for bc6 holds no Continia package, and the doctor's `dependencies` check fails without them;
   - `ciSessionKind` is `client` (PR-307; DOTests' setting).
   If the server is set up again, the config is rebuilt the same way, and that is not a change to this pre-commitment.
-- **Code under test:** DO 03fe79a6, the apps `/coord/handoff/PR-427/build/do-app.app` (sha256 9018b8b5…) and
+- **Code under test:** a partner project at `03fe79a6`, the apps `/coord/handoff/PR-427/build/do-app.app` (sha256 9018b8b5…) and
   `do-test.app` (f5abccd7…). Sources `/coord/handoff/PR-427/do-app` and `/coord/handoff/PR-427/do-test`.
 - **LethAL:** every leg runs on ONE LethAL commit (PR-606's merged head), and its sha is recorded in each leg's log.
 - **Slice:** PR-577 r2 §8's slice, unchanged:
@@ -137,7 +137,7 @@ If P1-warm fails, the series STOPS: no leg B, and the failure goes to the orches
   only where both replays agree, and the key is off when they disagree. That rule is committed HERE, before B, so it
   holds whatever A shows.
 - **P-b. The warm-only reach of revision 2 §1** (edocs-a M0070–M0073, 26 pairs reached only warm, by tests such as
-  `CDO Stale XML Session Tests.*`): every one of the 26 is decided "reached" by the warm replay, or is undecided. None
+  a partner XML-session test codeunit's): every one of the 26 is decided "reached" by the warm replay, or is undecided. None
   is "not reached".
   - The 26 pairs are a FIXED input, `/coord/handoff/PR-606/pb-pairs.tsv`: PR-578's MISMATCH rows for those mutants
     (`/coord/handoff/PR-578/p1-result.txt`), joined to PR-427's edocs-a report by the full site key, written before A.
@@ -168,8 +168,8 @@ Full result: `/coord/handoff/PR-613/result.md`.
   - Email 99.2% (14,251 of 14,360).
 - **Criteria 1, 3 and 4 held in every area:** 0 false drops, 0 kills by a dropped test (446 kills, all with a killer),
   and 0 keys whose two replays disagree.
-- **The cause:** one order-dependent E-Documents test (68961
-  `Modern_ModifyCDOFileName_WhenMergeResolvesToNonEmpty_UsesConfiguredFilename`) fails, with no mutation, the planned
+- **The cause:** one order-dependent E-Documents test (a partner
+  test) fails, with no mutation, the planned
   call that holds it (call 2, 8, 9, 10 or 14, depending on the key). That ends the replay of every key whose sequence
   holds it (7 of 11) and deviates every such walk. It covers 89% of E-Documents' pairs. The
   P2 proposal is R1332.

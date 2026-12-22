@@ -7,7 +7,7 @@ Coord PR-113 (lethal-code, 2026-11-17). Part 1 (report-diff `--by-line`/`--subse
   probe as its gate. (1)'s data then decides between R1106 (batching) and R1107.
 
 ## What was measured (`/coord/handoff/PR-113/trace/split.md`)
-The DO 735fb42 `--changed-since` arm's baseline phase took 142.7 s:
+The `--changed-since` arm of a partner project at 735fb42 had a baseline phase of 142.7 s:
 - the daemon's 74 per-codeunit requests: about 108 s (about 11 s of test time);
 - R948's 9 sequential one-shot samples: 33.3 s;
 - compile: about 1%.
@@ -31,7 +31,7 @@ About 95 s per baseline is per-request overhead no event shows.
 ## Predictions (pre-committed)
 - **No verdict, warning-set or report change.** `itest:alrunner-v3` passes unchanged: every leg and pin. No leg pins these events
   (DB/DBI pin `daemonBaselineReport()`).
-- **A live check.** A re-run of the DO 735fb42 changed arm on the PR head prints:
+- **A live check.** A re-run of the changed arm at 735fb42 on the PR head prints:
   - the baseline request count (74 in the trace);
   - the one-shots (9, about 33 s);
   - a per-kind al-runner split that shows where the per-request time goes.

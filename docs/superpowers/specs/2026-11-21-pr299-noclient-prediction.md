@@ -9,13 +9,13 @@ LethAL's bcdev backend scores tests with `GuiAllowed() = false` (ODataV4). al-ru
 and fails on BC, because a Message behind `if GuiAllowed` feeds the test's only MessageHandler.
 
 ## The prediction (offline, parsed; /coord/handoff/PR-299/predict.ts)
-- **Method:** DO's AL and the Continia dependency apps' AL were parsed with LethAL's tree-sitter parser, finding the GuiAllowed and
+- **Method:** the partner project's AL and its dependency apps' AL were parsed with LethAL's tree-sitter parser, finding the GuiAllowed and
   CurrentClientType sites:
   - A partner project: 53 sites, 47 regions;
   - Another partner project: 58 sites, 71 regions.
   Each region is joined to the baseline tests that reach its procedure (perf10c's per-mutant coverage) and to each test's
   declared handlers, with static call following.
-- **Of DO's 1,979 baseline tests: 163 predicted to change, 334 unknown, 1,482 predicted unchanged.**
+- **Of the partner project's 1,979 baseline tests: 163 predicted to change, 334 unknown, 1,482 predicted unchanged.**
 
 | prediction | reason | confidence | tests | test codeunits |
 |---|---|---|---|---|

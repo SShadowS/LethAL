@@ -15,7 +15,7 @@ later commits, and the rest a stack-trace path.
 - T: the same reading, 318 / 70 / 18 over 406, 48 rows held, gate-fail only on "0 refused tests, pre-committed 3".
 - D1 and D1c: 0 differences.
 - C: the 8 facts held, `serve-keep-reasons` diverged (the unpinned reading, R808).
-- O1 stops at 18 package apps, as alpha.12 did unpinned. **So O1's CDO requests and its seed sub-check are not yet measured on
+- O1 stops at 18 package apps, as alpha.12 did unpinned. **So O1's partner-set requests and its seed sub-check are not yet measured on
   this build.** The rejudge under the pin is that measurement.
 
 ## The pin `edge-d72d3197d`

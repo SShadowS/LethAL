@@ -91,7 +91,7 @@ needs nothing new, and the third is a different operator that should be specifie
 
 ## 2. Is any of the three worth it?
 
-Census of `U:/Git/do-rel2/Cloud` (Continia Document Output 28.4.0.0 — the version the environment
+Census of a partner project (its app version 28.4.0.0 — the version the environment
 runs, and the same `censusMutants` denominator R69 used): 554 `.al` files, **19,132 deployable
 mutants**. Counting rule fixed in advance: SITES, one mutant per site.
 
@@ -223,7 +223,7 @@ anyone noticing.
 - **Not** a statement about `InherentPermissions`. §1's additivity finding is about `Permissions`.
   AL's `InherentPermissions` constrains rather than grants and applies irrespective of the user's
   permission sets — the one object-level permission property that could refuse a SUPER session, and
-  therefore a materially different (possibly better) mutation target. Continia Document Output
+  therefore a materially different (possibly better) mutation target. The partner project
   carries **2** of them across 554 files, so it is not a footprint worth building for today, but the
   refusal above should not be read as covering it.
 - The census is one real project. It is a large one in the relevant idiom (140 event publishers, 423

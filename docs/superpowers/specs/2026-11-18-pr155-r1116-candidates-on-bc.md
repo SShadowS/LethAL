@@ -1,7 +1,7 @@
-# PR-155 pre-commitment (measure only): R1116's 50 DO candidates on BC
+# PR-155 pre-commitment (measure only): R1116's 50 partner-project candidates on BC
 
-Coord PR-155 (lethal-code, 2026-11-18). The owner allowed it: q-20261117T235953-15e3ab87 ("just those 50 DO mutants, lethal bcdev on
-bc4, under its bc4 lease"). DO stays under `/coord`.
+Coord PR-155 (lethal-code, 2026-11-18). The owner allowed it: q-20261117T235953-15e3ab87 ("just those 50 [partner] mutants, lethal bcdev on
+bc4, under its bc4 lease"). Its source stays under `/coord`.
 
 ## What and why
 R1116 (al-runner #8267): v3 raises no error on a bare `Insert()` of an existing key, so a mutant that lets a duplicate through can
@@ -10,7 +10,7 @@ score SURVIVED on v3 where BC kills it. PR-135 counted 50 partner-project surviv
 
 ## The scope
 - **The 50:** listed by `/coord/handoff/PR-155/list50.ts`, PR-135's own selection, from `/coord/handoff/R-984/x2.run.report.json`
-  over DO 30's source. That source is identical to the DO installed on bc4. The list is in `list50.tsv`, with the full site key per
+  over the partner app's version 30 source. That source is identical to the one installed on bc4. The list is in `list50.tsv`, with the full site key per
   mutant.
 - **The run:**
   - `--lines` on the candidates' 38 lines, plus `--operator` on their 7 operators. That is 86 deployed mutants, a superset;

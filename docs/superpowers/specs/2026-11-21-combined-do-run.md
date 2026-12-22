@@ -67,7 +67,7 @@ lethal-preproc, 2026-11-21, committed before the run. The owner's critical path.
   - 5 more lanes' first daemon starts +360 (about 72 s each);
   - **about 45,550 lane-s.**
 - **Wall at 8 lanes:** 45,550 / 8 = 5,690 s if every lane were busy all phase.
-  - PR-274's slice had its lanes 56-80% busy at 8, with a floor of about 2,500 s from one scope chain. A full DO run is
+  - PR-274's slice had its lanes 56-80% busy at 8, with a floor of about 2,500 s from one scope chain. A full partner-project run is
     about 6× the slice, so the tail is a smaller share. Taking 85% busy (75-95%):
   - **central about 6,700 s (6,000 to 7,600; 8,100 if the warm-up share is at its top and efficiency at 75%).**
   - That is 0.40 s per covered mutant: −72% against y3 and −59% against perf10c (in this configuration).

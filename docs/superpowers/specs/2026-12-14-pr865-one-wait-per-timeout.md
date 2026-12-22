@@ -6,7 +6,7 @@ Evidence: `/coord/handoff/PR-864/page.md`, `/coord/handoff/PR-865/probe-result.m
 ## The problem
 An *echo* is an extra entry that proves which mutant a request's tests ran with. Since R1327, LethAL leaves echoes out where it may, and reads the proof from each entry's `resourcesHash`. al-runner sends the hashes
 at the end of a request. At a test timeout LethAL kills the daemon (R895), so they never come. LethAL throws the rows away and sends the same request again with echoes, and that one times out too.
-The cost on a full DO run is an estimate, at most about 2% of request time. No wrong verdict is known from it.
+The cost on a full partner-project run is an estimate, at most about 2% of request time. No wrong verdict is known from it.
 
 ## The change in one paragraph
 On a request without echoes, send `stopAfterTimeout: true` and do not kill the daemon at the timeout row. al-runner skips the rest and ends the request, with its hashes. LethAL checks the full answer, cuts it at the

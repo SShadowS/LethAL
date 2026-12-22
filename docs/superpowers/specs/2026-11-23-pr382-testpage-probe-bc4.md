@@ -47,8 +47,8 @@ refused-test check to PR-365's kept codeunits before anything is reported from t
 ## Amendment 1 (2026-11-23, before any publish): a plain DO build on bc4, step 1 again, then an exact restore
 Under the owner's standing yes ("lethal bcdev runs on DO ... including instrumenting and then restoring DO", on a leased BC).
 - **bc4's present state, read by app id under a lease (11:42-11:44Z, doctor ok before and after; `/coord/handoff/PR-382/amend/`):**
-  DO `30.0.20780.19322` (a version LethAL minted: an instrumented build left by the last bcdev run), published Dev, installed;
-  DO Test `30.0.0.1`, Dev, installed; LethAL Control `1.0.0.29`. The resident DO package was downloaded as the restore copy
+  the target app `30.0.20780.19322` (a version LethAL minted: an instrumented build left by the last bcdev run), published Dev, installed;
+  its test app `30.0.0.1`, Dev, installed; LethAL Control `1.0.0.29`. The resident target package was downloaded as the restore copy
   (8,655,233 bytes, sha256 `4bd73e99...`; a full package, 592 `.al` files against 589 in a plain build, so republishable).
 - **Why the first run may have failed:** the installed DO is an instrumented build, and the test app (30.0.0.1, built against
   plain DO) did not find a page part. Unknown until measured; a plain build settles it.
@@ -80,7 +80,7 @@ Under the owner's standing yes ("lethal bcdev runs on DO ... including instrumen
 - **The restore instead (LethAL's own advice when a run leaves an instrumented build):** the downloaded resident package
   holds its full source (592 `.al` files, the instrumentation included). Extract it to `/coord/handoff/PR-382/restore-src/`,
   change ONLY its `app.json` version to `30.0.20780.19324`, compile with `alc` against the same symbols, and publish it as an
-  upgrade over the probe build. Nothing is unpublished; DO Test `30.0.0.1` stays installed.
+  upgrade over the probe build. Nothing is unpublished; the test app `30.0.0.1` stays installed.
 - **The read-back:** DO reads `30.0.20780.19324` (the resident's content one version up), DO Test `30.0.0.1`, Control
   `1.0.0.29`, by id; doctor clean. The restored build is recorded as "the resident content at one version up", not as the
   identical package.
@@ -88,7 +88,7 @@ Under the owner's standing yes ("lethal bcdev runs on DO ... including instrumen
 
 ## Amendment 3 (2026-11-23, before the run): red on BC, or a runner that cannot host the page part?
 - **Measured under amendments 1 and 2 (`/coord/handoff/PR-382/run/result.md`):** the refused test failed unmutated on a plain
-  DO build matching the test app, with "The part with ID = 1589389838 was not found on the page." bc4 was restored to the
+  build of the target matching the test app, with "The part with ID = 1589389838 was not found on the page." bc4 was restored to the
   resident content at `30.0.20780.19324`.
 - **The discriminator:** a partner test, `U1_CreateLineFromLinesPart_LinePersisted`, NOT a
   refused test: it opens the same card (`OpenEdit`) and drives the same `EMailTemplateLines` part. It passed at baseline in

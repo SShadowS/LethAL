@@ -45,7 +45,7 @@ review); a snapshot recorded before PR-645 has none, so those rows read NULL.
 - **Only fenced baseline rows** (bcdev with `coverageMode: "fenced"`): those are the only rows that carry coverage.
   NULL on every other row, on every al-runner row, on a `procedure`/`none` run, and on every older store (added by
   the store's migration, like `own_duration_ms`).
-- **Size:** one object of about 150 bytes per baseline test per batch (per test, never per row). A DO run of
+- **Size:** one object of about 150 bytes per baseline test per batch (per test, never per row). A partner-project run of
   about 2,000 tests over a few batches adds well under 1 MB.
 - **No verdict path reads it.** It is written beside the baseline row and read by nobody inside LethAL. No
   `SessionReport` field and no event, so CLAUDE.md's report ripple does not apply. A warning built on it ("a green

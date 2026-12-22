@@ -47,7 +47,7 @@ The end line prints them directly after "entries sent".
 - **Verdicts, killing tests, covering tests and killer texts: no change anywhere.** Any difference is a BLOCK.
 - **v3 gate:** entry counts may move only in a leg that drops echoes and has a kept baseline refusal before a request's last entry. There `echoFallbacksKept` falls and `echoKeptExpected` rises by
   at least as much. (Corrected in review, before the gate: not "by as much". A request whose mutant stops the refusal, or that times out before it, also counts as `echoKeptExpected`.) The pinned counter shapes (the lane trace and the gate's list of counters) gain the four new names.
-- **The next full DO run with the drop on:** `kept` re-sends fall from 259 to below 60, and the discarded entries from about 34,000 to below 6,000. If not, the rule missed its cause, and R1429 stays open.
+- **The next full partner-project run with the drop on:** `kept` re-sends fall from 259 to below 60, and the discarded entries from about 34,000 to below 6,000. If not, the rule missed its cause, and R1429 stays open.
 
 ## Tests, each with its red check
 1. A request with a kept baseline refusal in a non-last entry goes out once, with echoes, and counts `echoKeptExpected`. Red: remove the new reason.

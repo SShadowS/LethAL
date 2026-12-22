@@ -3,9 +3,9 @@
 Status: pre-commitment, 2026-12-01 (lethal-code). Roadmap R1292.
 
 ## Why
-DOTests measured a cold BC server: the first test after an environment start took 47.0 s, the same test straight after
+A partner project's test lane measured a cold BC server: the first test after an environment start took 47.0 s, the same test straight after
 1.9 s, and it stayed warm (1.8-2.3 s) across later test runs (`/coord/handoff/from-dotests/
-20261201-edocs-b2-slow-test-question.md`, Correction). On bc5 that first-touch load pushed two DO tests over
+20261201-edocs-b2-slow-test-question.md`, Correction). On bc5 that first-touch load pushed two of its tests over
 `BASELINE_TIMEOUT_DEFAULT` (120 s). A timeout changes which tests can kill a mutant in that segment, and a flip
 between segments re-walks every survivor the test covers (174 min in the bugs lane's segment 2).
 
@@ -20,7 +20,7 @@ between segments re-walks every survivor the test covers (174 min in the bugs la
 - **When:** once per BASELINE that runs live: in `scoreBatch`, inside the baseline bracket after the null activation,
   before the first baseline test, only when no reused snapshot stands in (`reused === undefined`) and the time budget
   is not spent. Every batch of every session and segment that runs a baseline gets one.
-  - **Not once per session, from DOTests' numbers:** each segment is its own `lethal run` with its own baseline, and a
+  - **Not once per session, from that measurement's numbers:** each segment is its own `lethal run` with its own baseline, and a
     run cannot know whether the server restarted since the last one. A warm-up costs about one warm test (~2 s) when
     the server is already warm, and saves up to ~47 s plus a timeout and a survivor re-walk when it is cold.
 - **How:** through `dispatchUnmutated`, the one path every baseline test takes, with a new `record = false` argument.

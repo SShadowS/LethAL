@@ -93,7 +93,7 @@ are running live gates concurrently and this task must not touch a gate or `fixt
 
 ## 0. What this document assumes, and where each assumption comes from
 
-**The population.** From `docs/roadmap/R134.md`, a census of a 658-file Continia Document Output
+**The population.** From `docs/roadmap/R134.md`, a census of a 658-file partner project
 snapshot taken 2026-08-12: 288 `SetFilter` calls total, 95 carrying `<>`, about 134 carrying some
 comparator (`<>` presumably counted inside that figure, so the non-`<>` comparators are roughly
 134 minus 95, about 39. The roadmap's own wording does not say whether 134 includes the 95, and

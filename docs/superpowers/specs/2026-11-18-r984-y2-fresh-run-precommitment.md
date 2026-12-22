@@ -1,4 +1,4 @@
-# R-984 y2 pre-commitment: a fresh end-to-end DO run on master 196afaf7 (PR-151, PR-139, PR-159 in), compared with y1
+# R-984 y2 pre-commitment: a fresh end-to-end partner-project run on master 196afaf7 (PR-151, PR-139, PR-159 in), compared with y1
 
 Lane lethal-bugs, 2026-11-18, coord PR-163. Committed before the run.
 

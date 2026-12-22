@@ -1,6 +1,6 @@
 # PR-494: can LethAL lift al-runner #8002's refusals by itself? Measured on DOTests' Email area
 
-**Status:** measured, 2026-11-27 (lethal-code). **Ruled (orchestrator, 2026-11-27): NO-GO for DO.** About 12
+**Status:** measured, 2026-11-27 (lethal-code). **Ruled (orchestrator, 2026-11-27): NO-GO for the partner project.** About 12
 times the cost per covered mutant cannot be paid for by 152 kills, and partner-project speed is the owner's first priority. So
 the 3 h recovery check is skipped: its answer could not change the decision.
 - **Reopen when either:** #8002 is fixed upstream (then `test` mode runs these tests at its own cost), or `method`
@@ -9,7 +9,7 @@ the 3 h recovery check is skipped: its answer could not change the decision.
 holds DO data; only counts and test names appear here.
 
 ## The question
-- #8002 is DO's largest al-runner cost (R1239):
+- #8002 is the partner project's largest al-runner cost (R1239):
   - 95 of the Email area's 108 baseline-refused tests;
   - 198 tests across the whole project;
   - 152 BC kills lost on file 1 alone, and 193 on files 1 and 3.
@@ -19,7 +19,7 @@ holds DO data; only counts and test names appear here.
 
 ## What creates the sequence
 - **All 95 refusals** name ONE sequence, a GUID name.
-- **DO's own code** never calls `NumberSequence`.
+- **The partner project's own code** never calls `NumberSequence`.
 - **The name comes from Business Foundation's** `No. Series - Sequence Impl.` (`CreateNewSequence`:
   `"Sequence Name" := Format(CreateGuid(), 0, 4)`, then `NumberSequence.Insert`). So it is a No. Series line
   that allows gaps, from the demo data. It exists before any test.
@@ -50,7 +50,7 @@ holds DO data; only counts and test names appear here.
   - The other 3 are red at BC's own baseline, for environment reasons: a Linux font shaper, a CLR NotSupported
     error, and a UI handler.
   - The 7 left are refused by other families: a .NET ZipArchive write (5) and a placeholder Pdf (2).
-- **`method`'s one move:** `CDO Variant Setup UI Tests.U_CopyCriteriaFromLine_TakesTheCriteriaOfThePickedLine`
+- **`method`'s one move:** the partner test `U_CopyCriteriaFromLine_TakesTheCriteriaOfThePickedLine`
   goes from pass to fail.
   - Its message handler reads codeunit globals that only earlier tests set.
   - BC's runner keeps a test codeunit's globals between tests, as `test` mode does. `method` resets them.
@@ -67,7 +67,7 @@ holds DO data; only counts and test names appear here.
   - 739 of the 747 have the same verdict on all three sides: 396 no-coverage, 135 killed, 208 survived.
   - Of the 4 where `test` agreed with BC and `auto` does not, **none is a wrong verdict**:
     - 2 kills (line 508, `condition-true` and `negate-guard`) by
-      `CDO Email Send Tests.SendQueue_MockSenderFailsThenWorks_RetrySendsOnce`. That is a #8002-refused test
+      the partner test `SendQueue_MockSenderFailsThenWorks_RetrySendsOnce`. That is a #8002-refused test
       that `auto` recovered, and BC fails it at its own baseline (the Linux font shaper), so BC cannot confirm or
       deny the kill. A baseline difference.
     - 2 errors (lines 449 and 594): refusals from OTHER families (unpinned `Report.SaveAs` shapes) in tests that
@@ -90,7 +90,7 @@ holds DO data; only counts and test names appear here.
   magnitude.
 
 ## Recommendation (the ruling took 1 and 3, and skipped 2)
-1. **Do not set `auto` in DOTests' v3 config now.**
+1. **Do not set `auto` in the partner project's v3 config now.**
    - Its baseline is clean (0 moves, 88 tests recovered).
    - But it is about 12 times slower per covered mutant.
    - Its recovery of the 152 lost kills is unmeasured.

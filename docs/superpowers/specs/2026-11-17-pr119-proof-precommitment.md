@@ -15,10 +15,10 @@ Evidence goes to `/coord/handoff/PR-119/`. Every run below uses the PR head that
 - Since a DBM pass gates the al-runner update script (R1109), this check becomes a condition of every later build's update.
   No build can move it: a build changes neither the order of DBM's 4 codeunits nor the request that codeunit 2 needs.
 
-## P2. DO's 735fb42 arm, sequential vs concurrent (spec §7.2)
+## P2. The 735fb42 arm, sequential vs concurrent (spec §7.2)
 - **Setup:** PR-118's (`/coord/handoff/PR-118/run.sh`), with the same changes, `--workers 1`, `--changed-since 735fb42^` and
   config `PR-67/v3.json`.
-  - DO is cloned again from `/work/src/do-lethal` at 735fb42 into `/coord/handoff/PR-119/do-git`.
+  - The project is cloned again at 735fb42 into `/coord/handoff/PR-119/do-git`.
   - The CLI is the PR-119 worktree's.
   - PR-118's 200 ms RSS sampler records children of the run's own CLI pid only.
 - **Runs:** one after the other in one heavy slot (`--peak 10 baseapp`):

@@ -73,7 +73,7 @@ C=/coord/handoff/R-635/live/control; E=/coord/handoff/R-635/live/entries
   `TABLES_KNOWN_DIFFERENCES` (`al-runner-v3-tables-known.ts`), asserted by key AND transition through leg T's existing
   code. That handling is unchanged. A row that edge one-shot (E0-T) moves against the alpha.2 record is an
   edge-binary difference. E2 is held to E0-T with 0 differences.
-- **E0-D / E3:** the existing guard pins the CDO checkout: `/work/lethal-wt/cdo-r396` at 5f2a71d, clean,
+- **E0-D / E3:** the existing guard pins the partner checkout: `/work/lethal-wt/cdo-r396` at 5f2a71d, clean,
   fingerprint `aa47c61c1fcbb7e3`, plus `CDO_SLICE_SHA256` and `CDO_ALPACKAGES`. Coverage is `none`, as in bc3-A.
   The Sleep index is 3 + 0, so §5 windows run in E3a (with the second echo) and E3b (without it).
 - **Reading a leg's later assertions:** after the control comparison, a leg runs the existing oracle assertions

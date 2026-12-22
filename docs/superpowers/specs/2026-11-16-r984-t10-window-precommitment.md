@@ -1,4 +1,4 @@
-# R-984 DO window t10 pre-commitment: same build (edge-847b1fa5a), head 1b6ac882 (PR-66, PR-65, PR-57, PR-72, PR-73)
+# R-984 partner-project window t10 pre-commitment: same build (edge-847b1fa5a), head 1b6ac882 (PR-66, PR-65, PR-57, PR-72, PR-73)
 
 Lane lethal-bugs, 2026-11-16, committed before the window starts. Head: master 1b6ac882. **al-runner: edge-847b1fa5a, pinned by
 explicit path in `/coord/handoff/R-984/v3.do-serve.json` as in t1-t9.** The build move to edge-4ebfe7913 is NOT this window

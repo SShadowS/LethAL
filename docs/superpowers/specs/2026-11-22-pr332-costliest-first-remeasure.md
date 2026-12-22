@@ -46,7 +46,7 @@ support that diagnosis.
   alike.
   - The pairs are (1,2), (3,4), (5,6) and (7,8). Each pair holds one A and one B, adjacent in time.
 - **Unchanged from PR-281:**
-  - PR-274's 22-file DO slice (`/coord/handoff/PR-274/slice.txt`), its config `v3.json` (the binary main-ccd0f823d by path)
+  - PR-274's 22-file partner-project slice (`/coord/handoff/PR-274/slice.txt`), its config `v3.json` (the binary main-ccd0f823d by path)
     and its warmed cache;
   - 8 lanes, `--profile slim`, no budget and no CPU pinning;
   - a fresh store per arm, every other `LETHAL_*` variable unset, and one head for every arm (master at the run, recorded).

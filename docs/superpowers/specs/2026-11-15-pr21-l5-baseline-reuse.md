@@ -7,7 +7,7 @@ Evidence: `/coord/handoff/PR-21/` (`gaps.ts`, `exp/do-snaps.ts`, `exp/`).
 
 Since R1008, a resumed session on the serve default re-runs its whole baseline (`resumeRunsBaseline`, `allowReuse` false), because
 the al-runner v3 backend needs its own baseline state: the rows per codeunit in run order (the warm-up compares the daemon's NONE rows
-with them, R998's left-out run and L4's cut read their order), and the refused tests. On DO that costs about 1,986 s per window
+with them, R998's left-out run and L4's cut read their order), and the refused tests. On the partner project that costs about 1,986 s per window
 (PR-18): coverage 574 s, compile 248 s, tests 53 s, and about 655 s of one-shot cross-check processes. The last part is R948's
 cross-check of the daemon baseline: the 2nd, the last and every 10th codeunit also run one-shot (12 of a partner project's 110 codeunits, about 53 s
 each, `t3.procs.tsv` of R-984; the serve trace does not show them, and 593 of the 596 s of gaps between its baseline requests fall on
@@ -29,14 +29,14 @@ Not stored and not reused under isolation "auto" (R896) or `--isolate-tests` (R8
 4. Before anything is served from the reused baseline, still inside the baseline phase, a CHECK on the session's daemon (lethal-bugs'
    review: the re-run of the whole suite is the main guard, the coverage sample is the extra):
    - every codeunit of the reused baseline runs once, unmutated (NONE), without coverage, and each row must equal the stored row:
-     status, notRun, and the failure text with LethAL's minted app version masked (below). On DO this is the union warm-up's work,
+     status, notRun, and the failure text with LethAL's minted app version masked (below). On the partner project this is the union warm-up's work,
      about 70 s;
    - three codeunits (the 2nd, the middle and the last, in baseline order) also run with coverage, and each test's coverage set must
      equal the stored one (a coverage difference does not show in a row).
    Each codeunit is re-checked in the mode the baseline ran it in (R890/R896's per-codeunit isolation, a test run alone, a one-shot
    codeunit one-shot) and with the same tests left out (R1004's refused ones); otherwise a mode difference would read as a mismatch
    and force a needless full baseline (safe, but it would hide the saving). The re-check's own refusals close daemons as any
-   request's do (DO's ZipArchive tests are in it); the 300 s below allows for a few such restarts (lethal-bugs' trace: the
+   request's do (the partner project's ZipArchive tests are in it); the 300 s below allows for a few such restarts (lethal-bugs' trace: the
    whole-suite NONE request took 69-104 s with a 27-42 s compile).
    Any difference: the reuse is dropped, the whole baseline runs as today, and the session says which test differed and how.
    R948's one-shot cross-check processes do not run on a reused baseline (there is no daemon fill to cross-check): they are the
@@ -52,7 +52,7 @@ Not stored and not reused under isolation "auto" (R896) or `--isolate-tests` (R8
   - the seed is fixed for the baseline (`seed: 1`, `seedSource: env` in PR-18's trace), and an early test's `Random`, `CreateGuid`
     and `Time` draws are the same across entries and requests with one seed (PR-20's seed probe);
   - install and company-initialize run on the cached install baseline (`serve --help`: keyed by build, apps, sources, target);
-  - measured on DO: the three stored baselines (runs 1-3 of `dos3.sqlite`, 2026-11-14 17:21, 2026-11-15 03:31 and 08:13, one key)
+  - measured on the partner project: the three stored baselines (runs 1-3 of `dos3.sqlite`, 2026-11-14 17:21, 2026-11-15 03:31 and 08:13, one key)
     agree on all 1,979 tests: outcome, coverage set, and every other verdict field but one (42 failure texts differ only in the
     minted app version in a call stack: `version 30.0.20771.29933` vs `30.0.20772.5228`). A fourth, lethal-bugs' traced run
     (`/coord/handoff/PR-18/tr.sqlite`, a fresh store, 2026-11-15 11:28), agrees with run 3 on all 1,979: outcome and failure text
@@ -66,10 +66,10 @@ Not stored and not reused under isolation "auto" (R896) or `--isolate-tests` (R8
   - al-runner state outside the inputs: the contents of `ALRUNNER_CACHE` (demo data, downloaded apps), the license's expiry, the .NET
     sidecar and assembly dirs. The license file's hash and the environment are in the run build; the rest is not keyed, and the
     re-check is what sees a change;
-  - a flaky or timing-dependent test: four identical DO baselines show none there; the re-check would see one that flips now. A test
+  - a flaky or timing-dependent test: four identical partner baselines show none there; the re-check would see one that flips now. A test
     that flips only sometimes can pass the re-check and differ later; that risk exists inside every run and is stated in the reuse
     warning, as R192's is;
-  - coverage: the re-check carries no coverage; the three-codeunit sample compares coverage sets, and DO's three snapshots had equal
+  - coverage: the re-check carries no coverage; the three-codeunit sample compares coverage sets, and the partner project's three snapshots had equal
     sets for all 1,979 tests.
 - **Durations** are the stored run's, measured on the same build and inputs; budgets are derived from them as in that run.
 - **Coverage** is the stored run's per-test sets, the same sets a re-run gives (measured above); the covering set of every mutant is
@@ -102,7 +102,7 @@ src/Processing/GetServiceDeclarationLines.Codeunit.al`, al-runner `current`, fre
 - B3: B2's store with one input changed (the test app's one test file touched by a comment) and `--resume`: re-runs its baseline and
   names the test app.
 
-DO (no new window for this task; the next DO window after t4 measures it): the baseline phase of a resumed window falls from about
+The partner project (no new window for this task; its next window after t4 measures it): the baseline phase of a resumed window falls from about
 1,986 s to at most 300 s (one daemon start with its compile, the whole-suite re-check without coverage, three coverage requests, no
 one-shot cross-check processes).
 

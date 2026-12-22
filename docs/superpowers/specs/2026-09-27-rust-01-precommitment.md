@@ -37,8 +37,8 @@ All fingerprints equal TSAL-441's table.
 
 | key | path | files | sha256 (first 16) |
 | --- | --- | ---: | --- |
-| do | U:/Git/do-rel2/Cloud | 417 | 9a8e8831449208cc |
-| dc | U:/Git/DC/Cloud | 475 | dcad155c4ecdb38e |
+| project A | partner project A's Cloud app | 417 | 9a8e8831449208cc |
+| project B | partner project B's Cloud app | 475 | dcad155c4ecdb38e |
 | sentinel | U:/Git/BusinessCentral.Sentinel | 67 | 9363656ed52020e0 |
 | bcf | U:/Git/BC.History/BusinessFoundation | 104 | a56a8435136fc21f |
 | sysapp | U:/Git/BC.History/System Application | 1,718 | 7fae1831fda03a89 |
@@ -109,7 +109,7 @@ How the capture was validated:
 - Whole BaseApp cannot be listed through the normal WASM pipeline: spec generation aborts with
   `RuntimeError: Aborted()` (R292). Its listing exists only through the validated capture.
 
-Spec-level identity counts (normal WASM pipeline): do raw 38,391 / deployed 37,058; dc 102,583 /
+Spec-level identity counts (normal WASM pipeline): project A raw 38,391 / deployed 37,058; project B 102,583 /
 97,131; sentinel 1,401 / 1,307; bcf 3,639 / 3,573; sysapp 77,285 / 75,826 (7 files skipped).
 No waiver.
 

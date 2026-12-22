@@ -6,9 +6,9 @@ Evidence: `/coord/handoff/R1009-trace/` (the reduction), `/coord/handoff/R1009-k
 
 ## Why
 
-R-998's DO window left 10 daemon closes by a refusal in a mutant request; 7 of them were one family, `a stale <table> buffer
+R-998's partner window left 10 daemon closes by a refusal in a mutant request; 7 of them were one family, `a stale <table> buffer
 from its own write, after a lock other than LockTable or a ReadIsolation read in the open transaction (not pinned)` (R1009).
-Each close costs DO a new daemon and its warm-up (t1: about 100 s each). The family could not be measured until its trigger
+Each close costs that project a new daemon and its warm-up (t1: about 100 s each). The family could not be measured until its trigger
 was known. Reduced on 2026-11-15 and posted on #8139: own `Insert`, another record variable modifies the row, `Commit()`,
 `RecordRef.Open` + `LockTable()` (the lock that starts the new write transaction), own `Delete`. Upstream says a serve daemon
 keeps running after this refusal (#8139).
@@ -48,6 +48,6 @@ These are arguments; the DO window below compares per mutant.
 
 - `itest:alrunner-v3` on `current` (edge-5a58a0f16) passes every leg. Leg C's `serve-keep-reasons` reads `matches`, its
   `measured` naming the new case as `refusal`. No pinned verdict, figure or leg outcome moves.
-- At the next DO window that carries this change (R-984's config, lethal-bugs): the stale-buffer family closes no daemon in a
+- At the next partner window that carries this change (R-984's config, lethal-bugs): the stale-buffer family closes no daemon in a
   mutant request (R-998's window: 7 of 10), and every mutant both windows score has the same verdict and killing test as in
   t1/t2b/t3/t4. Any difference is a BLOCK.

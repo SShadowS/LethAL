@@ -38,7 +38,7 @@ disagree. Upstream's ADR-061 gives its impact runs one seed for the same reason.
   `--seed 1`. Absent on a build that reports no seed. It goes through the normal field ripple; older reports stay valid.
 - **Pin `alpha.12-d4bc8d3a5`:** version `al-runner 3.0.0-alpha.12 (d4bc8d3a5)`, sha256
   `c406b57f178066ebbca3a66d7f6436730b2a1956292a7ccb6120479a93ec12cf`, on the shared `READINGS_8078BCF49`, plus a new
-  optional pin field for O1's CDO package-app count: 18 here, default 17.
+  optional pin field for O1's partner-set package-app count: 18 here, default 17.
 
 ## What the seed means for kill confirmation
 Under one seed, the prefetch run, the pair's NONE run and its M run all draw the same values for a test method,

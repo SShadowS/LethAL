@@ -1,4 +1,4 @@
-# R-984 DO window t6 pre-commitment: t5's head + PR-29 (stale buffer) + PR-37 (R1050)
+# R-984 partner window t6 pre-commitment: t5's head + PR-29 (stale buffer) + PR-37 (R1050)
 
 Lane lethal-bugs, 2026-11-15, committed before the window starts. Head: master dfa4be2a or later (contains e63fb976: PR-29 and
 PR-37), named in `/coord/handoff/R-984/run.log`. Config as t1-t5: `/coord/handoff/R-984/v3.do-serve.json` (edge-847b1fa5a),
@@ -16,10 +16,10 @@ FormatRegion families, and L4's line. It missed the other four:
 
 ## What changes in t6, measured before the window
 
-A `--dry-run` of DO at b0fcb731 and at dfa4be2a (`/coord/handoff/R-984/t6prep/dry-*.txt`): PR-37 removes 57 deployed mutants
+A `--dry-run` of the partner project at b0fcb731 and at dfa4be2a (`/coord/handoff/R-984/t6prep/dry-*.txt`): PR-37 removes 57 deployed mutants
 (43,583 -> 43,526; 45,086 -> 45,029 sites), the new hang refusals of R1050. So t6's instrumented tree differs from t5's,
 `snapshotApplies` (batch hash) is false, and **L5 cannot reuse t5's baseline in t6**. L5's first real measurement moves to the
-first window whose head does not change DO's mutation set again (t7 if nothing lands in between). PR-29 changes no instrumentation.
+first window whose head does not change that project's mutation set again (t7 if nothing lands in between). PR-29 changes no instrumentation.
 
 ## Predictions
 

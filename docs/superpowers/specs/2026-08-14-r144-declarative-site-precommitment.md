@@ -43,8 +43,8 @@ probed, only a page property whose value is a boolean EXPRESSION still produces 
 | `RunPageLink = "No." = field("Code")` | 0 |
 
 That matches R135 §6's note that grammar 4.0.x parses single-entry links as `link_value` with named
-markers instead of as comparison expressions. The 154-spec figure R135 quotes for Continia Document
-Output was measured under the OLD grammar and is not what a re-run would produce today.
+markers instead of as comparison expressions. The 154-spec figure R135 quotes for a partner
+project was measured under the OLD grammar and is not what a re-run would produce today.
 
 ## 3. The prediction
 

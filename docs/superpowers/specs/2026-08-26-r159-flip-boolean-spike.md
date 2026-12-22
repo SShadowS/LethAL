@@ -4,7 +4,7 @@ Written before the live half. §5's verdicts were fixed before the operator was 
 
 ## 1. Why this candidate
 
-`scripts/census-node-kind-coverage.ts`, re-run 2026-08-26 on `do-rel2/Cloud`: **23 behaviour-carrying
+`scripts/census-node-kind-coverage.ts`, re-run 2026-08-26 on a partner project: **23 behaviour-carrying
 node kinds are claimed by no operator, over 20,265 occurrences**. That is down from R159's recorded
 26 / 26,865, and the difference is exactly `if_statement` + `unary_expression` +
 `additive_expression` — now claimed by `negate-guard`, `remove-not` and `swap-additive`.

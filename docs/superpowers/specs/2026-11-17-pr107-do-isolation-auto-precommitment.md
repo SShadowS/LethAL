@@ -1,10 +1,10 @@
-# PR-107 pre-commitment: DO's withheld kills under isolation "auto" (R1102)
+# PR-107 pre-commitment: a partner project's withheld kills under isolation "auto" (R1102)
 
 Status: committed before any run of PR-107 part 1 (coord PR-107, lethal-preproc, 2026-11-17). Evidence:
 `/coord/handoff/PR-107/`.
 
 ## What it tests
-[[R1102]] (PR-106): DO's config forces isolation "test". Under it al-runner withholds kills: the covering test fails under
+[[R1102]] (PR-106): the partner project's config forces isolation "test". Under it al-runner withholds kills: the covering test fails under
 the mutant, but an earlier test of its codeunit was refused, and al-runner reports the failure as `NotRun` ("this failure
 is not trusted"). Isolation "auto" (R896/R921/R956) moves a codeunit to per-test calls, where the refused test is never
 sent, when its baseline shows the need. On PR-106's 60-mutant slice, "method" turned 39 of 39 such errors into kills and
@@ -14,7 +14,7 @@ This run asks, on the whole affected part of DO, whether "auto" scores the withh
 moves nothing else. The answer decides DO's default isolation.
 
 ## The data the predictions come from
-- **DO run 15** = R-984 window t14 (head 3fe3bd1a, build edge-847b1fa5a, `dos3.sqlite`). It completed the campaign's
+- **Partner-project run 15** = R-984 window t14 (head 3fe3bd1a, build edge-847b1fa5a, `dos3.sqlite`). It completed the campaign's
   covered set (rc 0, no budget stop). It has 868 error verdicts: 557 withheld kills (cascades) and 311 direct refusals.
 - **The auto choice** is predicted with LethAL's own `isolationCandidates`, `isZeroGreen` and `chooseCodeunitIsolation`,
   applied to the two whole-suite DO baselines of PR-106's slice runs (same build and config, isolation test and method;
@@ -89,7 +89,7 @@ master has gained PR-100 to PR-106 since.
   - **Scope:** the 353 lines of all 451 P1 mutants, as one-line `--lines` spans (`/coord/handoff/PR-107/lines-narrow.args`,
     sha256 `b28d176f69f593b49e0a86509963f07f15e31d9222ebad55f48b0af49f630098`). Its dry run deploys 606 mutants, all of
     them slice mutants with their committed class: P1 451, P4 149, P3 6.
-  - **`--workers 3`**, under `heavy-slot.sh --wait --peak 16 baseapp`. PR-99 proved N = 1 equal to N = 3 per mutant on DO.
+  - **`--workers 3`**, under `heavy-slot.sh --wait --peak 16 baseapp`. PR-99 proved N = 1 equal to N = 3 per mutant on this project.
     Any lane effect would show as an unexplained move against the N = 1 control, and block.
 - **Unchanged:** the classes, the allowed exception, the killingTest rule, P0 and the bar. They are read over these 606
   mutants, the 451 P1 included. P2 is not measured: the narrowed scope holds no P2 mutant.

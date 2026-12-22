@@ -60,8 +60,8 @@ time). Related: [[R1156]], R652, PR-297, PR-250.
   S2's probe), read by the same walk in the same order. A row that could differ (after a cut, a refusal, a failed pack) is
   never stored, so its test is sent alone as today.
 - **Limit 1 (cost, and under `--time-budget`, verdicts):** the pack runs M's tail tests after the one that kills M. A test that
-  hangs only there costs a full stop (about 1,762 s on DO) and a daemon restart the unpacked walk never paid. With a time
-  budget, that wall time can make a budget cut fire earlier, which moves later mutants' verdicts (S6). The DO re-check
+  hangs only there costs a full stop (about 1,762 s on a partner project) and a daemon restart the unpacked walk never paid. With a time
+  budget, that wall time can make a budget cut fire earlier, which moves later mutants' verdicts (S6). The partner-project re-check
   measures how often it happens (failed packs and pack cuts after entry 0).
 - **Limit 2 (al-runner):** the equality rests on PR-343 and S2's probe of one build. No gate measures multi-entry freshness
   today (named, not built here).
@@ -89,7 +89,7 @@ time). Related: [[R1156]], R652, PR-297, PR-250.
 ## Predictions
 - **Gates:** no gate turns `refusedCutTail` on, so no gate figure, warning set or code list moves (`itest:alrunner-v3` and
   the BC legs `selectLegs` names). (PR-347 note: leg TC of `itest:alrunner-v3` now does, and the default is on since PR-347.)
-- **DO, a narrowed re-check against PR-302's t1** (after S2's probe; the mutants t1 scored with tail alone calls, flag on,
+- **The partner project, a narrowed re-check against PR-302's t1** (after S2's probe; the mutants t1 scored with tail alone calls, flag on,
   same build and config): equal verdict and `killingTest` per mutant; bound checks at least about 6,300 (from 34,619; a
   lower bound, see above); bound time about 1,800 s (from 9,777). Test time may rise (Limit 1); failed packs and late cuts
   are reported. Any verdict difference is a BLOCK until explained.

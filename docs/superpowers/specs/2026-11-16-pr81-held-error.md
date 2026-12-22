@@ -43,7 +43,7 @@ An error is held only when ALL of these hold:
     - an echo mismatch, where the request may not have run under the mutant's selector;
     - an unclassified error row;
     - R-435's untrusted timeout, whose comment says it must never let the walk go on.
-    It stays terminal as a whole until its sub-kinds are split, each with a reason. DO's stored errors are all `runner-refused`
+    It stays terminal as a whole until its sub-kinds are split, each with a reason. The partner project's stored errors are all `runner-refused`
     (cost.md), so this costs nothing measured;
 - the step set no `transportErrorRef` and no `abortAfterRecord`;
 - `safety` is not latched unsafe after the step;
@@ -147,7 +147,7 @@ row that do NOT carry the marker. The result goes in addendum A.
   per-test medians. Per window that is 3-133 s, under 1% of any window.
 - Most of these refusals are al-runner's "an earlier test of this codeunit was refused" cascade, so tests of the SAME codeunit
   refuse again. Only tests in other codeunits can turn such an error into a kill.
-- **Not in the stored runs:** v3 daemon restarts. A test after an unkept refusal row pays one (29-88 s on DO, R-984). Errors met
+- **Not in the stored runs:** v3 daemon restarts. A test after an unkept refusal row pays one (29-88 s on the partner project, R-984). Errors met
   on the covering row leave the mutant active (review M3, so no prefetch is thrown away), but a refusal's daemon close is
   today's behaviour, now followed by more requests. That cost is measured after the build on one DO window, before and after.
 - **bcdev:** not measured. Tests take seconds there, so the cost is higher per walk.
@@ -203,7 +203,7 @@ row that do NOT carry the marker. The result goes in addendum A.
 
 ## Addendum A (2026-11-16, before the build merged): the L4 count and the hang-gate check
 
-**L4 measurement** (source: `/coord/handoff/PR-81/cost.md`, section L4; DO's stored R-984 runs). Marker: `V3_REFUSAL_PREFIX`.
+**L4 measurement** (source: `/coord/handoff/PR-81/cost.md`, section L4; the partner project's stored R-984 runs). Marker: `V3_REFUSAL_PREFIX`.
 - Scope: 1,670 mutants scored `error` (the walks a non-after-stop refusal ended), 1,848 refusal rows. Every error row in them carries the marker.
 - Rows after a refusal, same mutant and codeunit (1,680): 1,483 pass; 197 error, refused again and marked; 0 fail without the marker; 0 fail with it. Widened to any codeunit of the same mutant: also 0 fail rows.
 - The store has no call id, so "the same call" is approximated by mutant, codeunit and row order. It covers walks that ended as `error` only.

@@ -1,4 +1,4 @@
-# R-984 DO window t9 pre-commitment: PR-56 (66 kept refusal classes + drift guard), PR-53, PR-51; first window with the per-pair rule
+# R-984 partner-project window t9 pre-commitment: PR-56 (66 kept refusal classes + drift guard), PR-53, PR-51; first window with the per-pair rule
 
 Lane lethal-bugs, 2026-11-16, committed before the window starts. Head: master c21bcbed (contains PR-51 dddf01f3, PR-53, PR-56
 fae3121f, PR-60, PR-42). **al-runner: edge-847b1fa5a, pinned by explicit path in `/coord/handoff/R-984/v3.do-serve.json` as in t1-t8**

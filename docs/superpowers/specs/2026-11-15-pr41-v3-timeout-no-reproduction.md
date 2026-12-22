@@ -6,7 +6,7 @@ changes the emitted AL, which L5's baseline reuse keys on). Evidence: `/coord/ha
 
 ## Why
 
-R-984 t5 (DO): 19 serve-daemon timeout closes came from 5 real hangs, about 2,670 s of a 10,525 s mutant phase. The trace
+R-984 t5 (partner project): 19 serve-daemon timeout closes came from 5 real hangs, about 2,670 s of a 10,525 s mutant phase. The trace
 (`trace.md`, inferred from code and event order; no per-request log exists) gives, per hang: P, the prefetch request cut at the
 first timeout; A, an alone call of the killer when P stopped at another test; then R577's reproduction (`reproduceKill`) as a live
 call of the whole codeunit (L) and, when that stops at another test, another alone call (A2). L and A2 exist only for the

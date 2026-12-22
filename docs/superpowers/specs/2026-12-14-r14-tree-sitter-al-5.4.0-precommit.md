@@ -36,11 +36,11 @@ The comparison runs `scripts/corpus-snapshot.ts diff` with the same LethAL code 
 | Set | Projects | Mutants | Keys that move |
 |---|---|---|---|
 | fixtures | 39 | 3,070 | 1: `lethal.empty-block` on `ClassifyLevel` in `sandbox-data` |
-| CDO | 6 | 62,984 | 74, all `lethal.empty-block` |
-| DC | 14 | 227,711 | 413, all `lethal.empty-block` |
-| DO | 7 | 88,915 | 80, all `lethal.empty-block` |
+| partner corpus A | 6 | 62,984 | 74, all `lethal.empty-block` |
+| partner corpus B | 14 | 227,711 | 413, all `lethal.empty-block` |
+| partner corpus C | 7 | 88,915 | 80, all `lethal.empty-block` |
 
-List fingerprints (sha256): fixtures `6050d909ab9c`, CDO `09a81b36c738`, DC `c76e3e951ea3`, DO `2f0bd7131053`.
+List fingerprints (sha256): fixtures `6050d909ab9c`, partner corpus A `09a81b36c738`, B `c76e3e951ea3`, C `2f0bd7131053`.
 
 Today's parser reads every file of these four sets without an error (139, 677, 1,773 and 814 files), so no file there can start to parse.
 
@@ -58,7 +58,7 @@ Today's parser reads every file of these four sets without an error (139, 677, 1
 skipped count changed, and no file has a parse error. Every replacement text is the same too (382,680).
 
 **The "Mutants" column counts too much.** It counts every generated change. When two operators make the same change at one place, only one is deployed and gets a key. The keys
-compared are 3,026 (fixtures), 61,247 (CDO), 86,389 (DO) and 219,381 (DC). The other 12,637 are all such duplicates.
+compared are 3,026 (fixtures), 61,247 (partner corpus A), 86,389 (C) and 219,381 (B). The other 12,637 are all such duplicates.
 
 **The scheme ruling stands.** The real 5.4.0 build repeats the example above through the whole pipeline: the first key now names the call's argument, and the assignment is twin 1.
 

@@ -58,7 +58,7 @@ interim (`/coord/handoff/PR-534/`). Written before any code.
   figures by amendment, before any DO run of this build.
 - **Cost per run:**
   - the nested session's start (generate, deploy) once, only when there are targets;
-  - plus the shaped codeunits' tests under `method` (DO: about 1.77 s per test, from file 5's `method` baseline of
+  - plus the shaped codeunits' tests under `method` (a partner project: about 1.77 s per test, from file 5's `method` baseline of
     1,180.9 s for 667 tests);
   - plus about 3 s per target (PR-534's estimate).
   - Measured and reported per run, never pre-claimed as a total.

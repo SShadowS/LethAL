@@ -18,7 +18,7 @@ Identical to t13's: 43,518 deployed.
 Per-pair rule: t14 vs t9-t13 STRICT; vs t1-t8 relaxed.
 
 ## Predictions
-1. **BLOCK line:** 0 differ against t1-t8 (relaxed) and t9-t13 (strict). Neither lanes (PR-99: per-mutant identical on the DO
+1. **BLOCK line:** 0 differ against t1-t8 (relaxed) and t9-t13 (strict). Neither lanes (PR-99: per-mutant identical on the
    slice) nor PR-102's cut (R1097: rows after the killer are not read) moves a verdict or a killing test.
 2. **Mutation set:** 43,518 deployed.
 3. **Baseline: REUSED from run 10's snapshot**, named; phase <= 300 s.
@@ -26,7 +26,7 @@ Per-pair rule: t14 vs t9-t13 STRICT; vs t1-t8 relaxed.
 5. **Speed:** mutant-phase wall per covered mutant scored **at most 3.3 s** (about 0.6 x t13's 4.34 s is 2.6 s; the bound allows
    0.75 x). PR-102: lane-summed live time per covered mutant below t13's 1.13 s.
 6. **The covered set completes:** at that rate the 2,964 remaining covered mutants fit in the budget, so the session ends with
-   none left out (no `TIME BUDGET REACHED`), and the report is the whole DO campaign's (carried + scored = every deployed mutant
+   none left out (no `TIME BUDGET REACHED`), and the report is the whole campaign's (carried + scored = every deployed mutant
    with coverage).
 7. **Memory:** the tree stays at or under the declared 15 GiB (tree peak reported; above 15 is a missed prediction, re-declared
    next window); no watchdog stop.

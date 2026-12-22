@@ -70,7 +70,7 @@ and checks 4 to 6 passed, or runs today's code.
    - the stats line, both ways;
    - after a batched reuse, a warm-up NONE row that differs from an imported row throws by name.
 2. **`itest:alrunner-v3`** passes unchanged. `itest:chunked` does not run this path (bcdev).
-3. **A DO resumed slice** (`/coord/handoff/PR-123/resume.sh`: PR-94's e-document slice, `--workers 1`, `--time-budget 900`):
+3. **A resumed slice of a partner project** (`/coord/handoff/PR-123/resume.sh`: PR-94's e-document slice, `--workers 1`, `--time-budget 900`):
    - **Measured before this commitment, on master:** `setup/` (a fresh run that stores the snapshot) and `before/` (a resume
      with today's unbatched re-check). Their figures are added to this section in a dated note before the after arm runs.
    - **The after arm** (`after/`) is a resume of a copy of the same setup store, on the fix. Predicted:

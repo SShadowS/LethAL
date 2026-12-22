@@ -54,7 +54,7 @@ C=/coord/handoff/R-652/live/control; E=/coord/handoff/R-652/live/entries; P=/coo
 - The `report-diff` rows are new to R-652. A one-shot control is compared with R-635 run5's control of the same
   leg, on the same binary. This proves that moving the check on the one-shot path moved no verdict. It must exit 0
   (IDENTICAL).
-- The CDO pin is unchanged: `/work/lethal-wt/cdo-r396` at 5f2a71d, clean, fingerprint `aa47c61c1fcbb7e3`,
+- The partner pin is unchanged: `/work/lethal-wt/cdo-r396` at 5f2a71d, clean, fingerprint `aa47c61c1fcbb7e3`,
   `CDO_SLICE_SHA256`, `CDO_ALPACKAGES`, coverage `none`, Sleep index 3 + 0.
 
 ## 2. Pre-committed figures (any miss is a STOP)

@@ -85,7 +85,7 @@ from a timeout), out of 4,846 scored, all at run position 1. Their remaining cov
 - lower: 70 extra test runs, most as alone requests (request plus daemon start each), plus 1.9 s of test time;
 - upper: 70 x the budget (60-180 s) if every remaining test hung, about 1.9 h;
 - known: the `:137` site has at least one more hanging test (t5 and t6 met different ones): one more full budget (~180 s).
-The real figure is measured after the build (below). If the extra wall time exceeds 10 % of a DO window's, the result says so
+The real figure is measured after the build (below). If the extra wall time exceeds 10 % of a window's, the result says so
 and the cost question goes back to the orchestrator before merge.
 
 ## Predictions (pre-committed)

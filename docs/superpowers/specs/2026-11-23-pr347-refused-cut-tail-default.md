@@ -16,7 +16,7 @@ Related: PR-297 (`2026-11-21-pr297-refused-cut-tail.md`, review SF6), PR-302, PR
   recheck, by design.
 
 ## What the flip does on DO today (R1160's evidence, corrected; adversary S1)
-- On current master (PR-365 landed), the tail route fires only in DO codeunit 68874. That is the rest of c3's cuts on
+- On current master (PR-365 landed), the tail route fires only in partner-project codeunit 68874. That is the rest of c3's cuts on
   main-bf3a3e863: 68874 (54 errors, "Report.SaveAs as Pdf of report ...: not measured on BC", which matches no kept row),
   68975 and 68984 (now kept by PR-365). 68906 is not cut on current.
 - PR-302's M13065 (#8721) is an al-runner false kill that the flag SURFACES, not a flag-free one: with the flag off it was

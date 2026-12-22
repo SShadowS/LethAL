@@ -236,8 +236,8 @@ dc `U:/Git/DC/Cloud` (effective set 0 includes its `app.json`'s `BC20` to `BC27`
 
 | corpus.set | BEFORE | expected | removed | added | approxKeys | attrDiffs | undecided | key moves |
 | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| dc.0 | raw 102654 deployed 97196 skippedFiles 0 | raw 102633 deployed 97175 skippedFiles 0 | 97 | 76 | 0 | 0 | 0 | 1 |
-| dc.1 | | raw 101947 deployed 96489 skippedFiles 0 | 764 | 57 | 0 | 0 | 0 | 72 |
+| partner project, set 0 | raw 102654 deployed 97196 skippedFiles 0 | raw 102633 deployed 97175 skippedFiles 0 | 97 | 76 | 0 | 0 | 0 | 1 |
+| partner project, set 1 | | raw 101947 deployed 96489 skippedFiles 0 | 764 | 57 | 0 | 0 | 0 | 72 |
 | sysapp.0 | raw 77298 deployed 75839 skippedFiles 7 | raw 77301 deployed 75842 skippedFiles 7 | 36 | 39 | 0 | 0 | 0 | 0 |
 | sysapp.1 | | raw 76406 deployed 74952 skippedFiles 7 | 887 | 0 | 0 | 0 | 0 | 31 |
 | bcf.0 | raw 3639 deployed 3573 skippedFiles 0 | raw 3639 deployed 3573 skippedFiles 0 | 0 | 0 | 0 | 0 | 0 | 0 |
@@ -251,8 +251,8 @@ dc `U:/Git/DC/Cloud` (effective set 0 includes its `app.json`'s `BC20` to `BC27`
 
 | corpus.set | exclusions |
 | --- | --- |
-| dc.0 | R304 4, R343 9, cond-var-typing 3, dup-arm-typing 29, split-call-statement 2, typing-unmatched 48, displaced-by:R343 4, displaced-by:dup-arm-typing 2, displaced-by:typing-unmatched 45 |
-| dc.1 | unbuildable-under-set 5 files, typing-unmatched 5, displaced-by:typing-unmatched 5 |
+| partner project, set 0 | R304 4, R343 9, cond-var-typing 3, dup-arm-typing 29, split-call-statement 2, typing-unmatched 48, displaced-by:R343 4, displaced-by:dup-arm-typing 2, displaced-by:typing-unmatched 45 |
+| partner project, set 1 | unbuildable-under-set 5 files, typing-unmatched 5, displaced-by:typing-unmatched 5 |
 | sysapp.0 | R343 55, dup-arm-typing 5, displaced-by:R343 1 |
 | sysapp.1 | none |
 | bcf.0 | R343 2, dup-arm-typing 5, displaced-by:R343 2 |
@@ -260,16 +260,15 @@ dc `U:/Git/DC/Cloud` (effective set 0 includes its `app.json`'s `BC20` to `BC27`
 | baseapp.0 | R287-C7 4, R343 392, cond-var-typing 72, dup-arm-typing 745, split-if-operators 2, typing-unmatched 3, displaced-by:R343 131, displaced-by:cond-var-typing 14, displaced-by:dup-arm-typing 284 |
 | baseapp.1 | R287-C7 3, typing-unmatched 1 |
 
-The five `unbuildable-under-set` files (dc.1): `.dependencies/DC/Codeunit/CDCContiniaConfigMgt.Codeunit.al`,
-`.dependencies/DC/Codeunit/CDCPurchApprovalEMail.Codeunit.al`, `.dependencies/DC/Page/CDCReqAppvlReasonCmt.Page.al`,
-`Modules/Approvals/Codeunits/CDCApprovalForwardSubscr.Codeunit.al`, `Modules/Approvals/Codeunits/CDCApprovalManagement.Codeunit.al` (R370).
+The five `unbuildable-under-set` files (partner project, set 1): three under `.dependencies` and
+two under `Modules/Approvals/Codeunits` (R370).
 
 **Typing differences by operator** (semantic operators; twin-only / expected-only rows):
 
 | corpus.set | counts |
 | --- | --- |
-| dc.0 | flip-boolean-literal 0/6, flip-filter-literal 3/0, remove-assignment 2/0, remove-calcfields 2/0, remove-setrange 42/0, remove-testfield 1/0, swap-additive 2/0, swap-call-arguments 33/0, swap-modify-flag 6/0 |
-| dc.1 | remove-setrange 5/0 |
+| partner project, set 0 | flip-boolean-literal 0/6, flip-filter-literal 3/0, remove-assignment 2/0, remove-calcfields 2/0, remove-setrange 42/0, remove-testfield 1/0, swap-additive 2/0, swap-call-arguments 33/0, swap-modify-flag 6/0 |
+| partner project, set 1 | remove-setrange 5/0 |
 | sysapp.0 | remove-calcfields 1/0, swap-call-arguments 59/0 |
 | bcf.0 | remove-setrange 2/0, swap-additive 3/0, swap-call-arguments 2/0 |
 | baseapp.0 | flip-boolean-literal 0/74, flip-filter-literal 14/0, remove-assignment 2/0, remove-calcfields 22/0, remove-setrange 277/0, remove-testfield 56/0, swap-additive 168/0, swap-call-arguments 363/0, swap-enum-member 2/0, swap-find-direction 84/0, swap-modify-flag 97/0, validate-to-assign 130/0 |
@@ -313,7 +312,7 @@ size **2,798,409 bytes** (ceiling 20,000,000; it was 24,964,917 before T1-h).
 | baseapp.1.files.tsv | 5e53afb634c2bfe3ae78df5b6f91d8af661bd133ca035b21153f07584decae62 |
 | baseapp.1.rows.tsv.gz | f7111489fecb187d5978c087f10e3252d69d8bb987afb689c826bebe8a654bbc |
 
-Corpus identity (each file's header): dc `hashTargetSource(root, [])` =
+Corpus identity (each file's header): partner project `hashTargetSource(root, [])` =
 `bfd5f11c8a92b254b08ecd2b90887e1cde5d611581ece6cdab92bb2f34c0ffe7`, git
 `5d1bf414225459aff9e447158b139c6d1702bcc7`. The three BC.History roots have no `app.json`, which
 `hashTargetSource` requires, so (ruling T1-j) the header records `hashSourceSnapshot` over the
@@ -337,7 +336,7 @@ Master's peak per corpus and set, `bun scripts/r214-capture.ts <root> --symbols 
 
 | corpus | set 0 | set 1 |
 | --- | ---: | ---: |
-| dc | 1176336 | 1109400 |
+| partner project | 1176336 | 1109400 |
 | sysapp | 949932 | 958476 |
 | bcf | 313728 | 300936 |
 | baseapp | 15931300 | 15968956 |

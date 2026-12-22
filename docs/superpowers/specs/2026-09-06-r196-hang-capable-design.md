@@ -36,7 +36,7 @@ and fill this table exactly; the design does not ship on an estimate.
 **Recovered exactly, task 3 (2026-09-06), from run 3's own store** (`lethal-53470-run3/lethal.sqlite`,
 run 1: killed 448, survived 237, no-coverage 48, timeout-killed 8, summing to the 741 deployed
 mutants this section already cites) and cross-checked line-for-line against
-`scripts/census-hang-capable.ts`'s tagged rows on `do-lethal-53470/Cloud`. Full measurement in
+`scripts/census-hang-capable.ts`'s tagged rows on the partner project's `Cloud` app. Full measurement in
 `docs/measurements/README.md`, section "The hang-capable classifier's claim rate on two real
 corpora, and the eight recovered".
 
@@ -62,7 +62,7 @@ squarely inside the design's own documented exclusion (row 8, §3.2.3). No row o
 table above was tagged that should not have been.
 
 **That is recall over the eight; precision over the classifier's OWN tagged sites is a separate,
-weaker number, measured rather than left to inference.** Of `do-lethal-53470/Cloud`'s 61 tagged
+weaker number, measured rather than left to inference.** Of the partner project's 61 tagged
 sites, 5 fall inside this same run's single deployed file (the source of the eight above), carrying
 9 deployed mutants between them. Their verdicts: 6 `timeout-killed`, 2 `killed`, 1 `survived`. So 3
 of those 9 mutants (33%) would take this design's forced stop and confirmation replay without ever

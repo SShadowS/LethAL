@@ -20,7 +20,7 @@ is measured with replay reuse, before any rule that skips tests. Nothing is skip
 | leg | area | scope | covered mutants | prior run |
 |---|---|---|---|---|
 | Q1, Q2 | Queue subset | `--only <a partner codeunit's file> --lines <the same file>:1-300` | 170 in PR-427 queue3 (92 killed, 78 survived); a different build, so ids differ | none with the prune |
-| D1, D2 | E-Documents | A2's scope exactly: `--only` and `--lines` for `src/Features/EDocuments/CDOElectronicDocumentMgt.Codeunit.al:1-269` and `src/Features/EDocuments/CDOeDocumentsDispatcher.Codeunit.al:1-105` | 173 (A2) | PR-646 A2 (bc6, fresh tier) |
+| D1, D2 | E-Documents | A2's scope exactly: `--only` and `--lines` for codeunit 1 lines 1-269 and codeunit 2 lines 1-105 (under `src/Features/EDocuments/`) | 173 (A2) | PR-646 A2 (bc6, fresh tier) |
 
 - **Shared by every leg:**
   - **Config:** `/coord/handoff/PR-605/bc6/lethal.config.bc6-do.json`, passed by path and never read by this lane.
@@ -68,13 +68,13 @@ is measured with replay reuse, before any rule that skips tests. Nothing is skip
 2. **Co-installed apps (amendment 1, the stated risk; the unaudited window's precondition).**
    - **The source.** kraken supplied bc6's full app list, `/coord/handoff/PR-653/bc6-apps.txt` (165 apps), on
      2026-12-04. Its sha256 is `e83241337159308cc05400495b3ae39bc4d2477dd18240862d72adcc0758d10f`.
-   - **The closure.** DO's fingerprint closure was computed by the build's own `closureAppIds` over the DO apps'
+   - **The closure.** The partner project's fingerprint closure was computed by the build's own `closureAppIds` over its apps'
      `.alpackages` (`/coord/handoff/PR-653/closure.ts`, whose output is `closure.out`). It holds 21 apps:
      - 7 partner 30.0.0.0 apps;
      - 13 Microsoft apps at 29.0.54011.57673;
      - LethAL Control 1.0.0.34.
-   - The target (`Continia Document Output`, installed as the instrumented 30.0.20790.41923) and the test app are
-     excluded. No Continia app is installed outside the closure.
+   - The target (installed as the instrumented 30.0.20790.41923) and the test app are
+     excluded. No app of the partner's vendor is installed outside the closure.
    - **Outside the closure and installed: 104 apps**, in
      `/coord/handoff/PR-653/bc6-outside-closure-installed.txt`. Its sha256 is
      `420d35af8c8428eef2ff84ae219836988cd78e7be8b5c40082e8c9fe56f16036`. They are:
@@ -214,7 +214,7 @@ The series is filed as PR-657. Q1 starts at 00:00Z on 2026-12-05 (owner: no earl
 **bc6 was wiped by the reboot (tmpfs) and set up again** under a lease, by the kit's steps. The setup logs are in
 `/coord/handoff/PR-653/bc6-setup/`.
 - **Apps:** the control app 1.0.0.34 and the fixtures, then 7 partner 30.0.0.0 apps, each read back by sha.
-- **DO:** DO 03fe79a6 and its test app at 30.0.0.0.
+- **The target:** a partner project at `03fe79a6` and its test app at 30.0.0.0.
 - **The partner setup row:** the probe read 0 rows, the seed added the row, and the probe read 1. Both helper apps were
   removed and read back absent by id.
 - **The doctor** passed on every check.
@@ -291,8 +291,8 @@ replay rules (`/coord/handoff/PR-657/perfile.sh`):
 
 | half | covered rows | rows with E0/SUFFIX | keys | skipped s | replay s (double) | mutant h |
 |---|---|---|---|---|---|---|
-| Mgt (`CDOElectronicDocumentMgt.Codeunit.al:1-269`) | 115 | 33 | 7 | 650 / 1,168 | 1,056 / 2,536 | 1.0 / 2.1 |
-| Dispatcher (`CDOeDocumentsDispatcher.Codeunit.al:1-105`) | 58 | **0** | 2 | **0 / 0** | 948 / 1,380 | 1.7 / 1.8 |
+| Mgt (codeunit 1, lines 1-269) | 115 | 33 | 7 | 650 / 1,168 | 1,056 / 2,536 | 1.0 / 2.1 |
+| Dispatcher (codeunit 2, lines 1-105) | 58 | **0** | 2 | **0 / 0** | 948 / 1,380 | 1.7 / 1.8 |
 
 (D1 / A2. No key is shared between the halves.)
 

@@ -11,7 +11,7 @@ expression-position arms, and "mechanism proven / rate open" as the closure word
 
 ## 0. What is already settled, and what this document is for
 
-Measured and committed (`b64ec15`, `docs/measurements/README.md` §R82): on `do-rel2/Cloud` the
+Measured and committed (`b64ec15`, `docs/measurements/README.md` §R82): on a partner project the
 operator has **893** candidate sites under the rule pre-committed at `ef28f58`, of which **340** are
 provably type-safe from source alone. That is 26x bar (a)'s >= 13, so **R82 cannot be refused on
 cost**. Boolean/Boolean — the equivalence-risk slice — is 40 of 340 (11.76%).
@@ -91,7 +91,7 @@ pipeline question, unanswerable by editing AL by hand.
 
 ### 2.4 Not restricted to statement position
 
-452 of the 893 DO sites (the majority) are NOT in statement position. `swap-modify-flag` already
+452 of the 893 partner-project sites (the majority) are NOT in statement position. `swap-modify-flag` already
 established that an argument rewrite is safe outside statement position — it changes no
 control flow, unlike a deletion — and restricting there would gate the minority shape. Arm B is the
 fixture's expression-position site.
@@ -247,8 +247,8 @@ see R85.
 ## 7. R85 — the rate, filed before anyone sees one
 
 The fixture cannot produce a rate. The instrument that can, without self-construction: hand-swap a
-pre-committed SEEDED random sample of the 340 provable DO sites, run Continia's own suite per swap,
+pre-committed SEEDED random sample of the 340 provable sites, run the partner project's own suite per swap,
 and count how many the suite notices. It exercises none of LethAL, which is the point — it measures
 the half the fixture cannot. Its bar is pre-committed BEFORE any rate is seen, per R13's discipline.
-If DO's suite is not runnable that way, the rate stays open as a post-ship LethAL-on-DO run and the
+If that suite is not runnable that way, the rate stays open as a post-ship LethAL run on that project and the
 row says so — R30's "partly done; measured value on a real project is +2" is the honest phrasing.

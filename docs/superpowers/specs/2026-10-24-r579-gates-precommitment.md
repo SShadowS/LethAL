@@ -14,7 +14,7 @@ build reviews). Any difference is a BLOCK.
 
 ## Offline evidence (ran before this file; no live gate has)
 - Census on the built `alRunnerCoverageSupport`: BC.History 14 -> 3 coverage-off source projects (Base Application,
-  E-Document Core, EU 3-Party Trade Purchase); CDO, DC and DO 0.
+  E-Document Core, EU 3-Party Trade Purchase); the partner projects 0.
 - v3 coverage differential on `sandbox-codefree` (per-procedure tests, a driver that fails if coverage is off):
   coverage on (14 tests with coverage sets, 43 covered), verdicts identical to coverage none (38 killed, 5
   survived), no lost kill.

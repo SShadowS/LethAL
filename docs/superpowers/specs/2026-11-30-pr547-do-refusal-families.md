@@ -3,7 +3,7 @@
 lethal-preproc, 2026-11-30. Written before any family is re-measured.
 
 ## The ranking
-- **The source:** PR-546's `scripts/v3-refusal-cost.ts` output for DO's c6 (43,486 v3 mutants, no BC join), in
+- **The source:** PR-546's `scripts/v3-refusal-cost.ts` output for a partner project's c6 (43,486 v3 mutants, no BC join), in
   `/coord/handoff/PR-546/c6-costs.json`. c7 is added when lethal-code says its run is done.
 - **Coverage cost:** a family's error mutants plus its cascade errors (the mutants v3 cannot score because of it).
   Ties go to the number of tests it refuses at baseline. Kills lost need a BC join, which c6 lacks.

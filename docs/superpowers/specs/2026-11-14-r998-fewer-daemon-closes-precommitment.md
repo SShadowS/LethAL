@@ -1,7 +1,7 @@
 # R-998 pre-commitment: fewer serve daemon closes in the mutant phase
 
 Committed before any gate run or DO window, 2026-11-14. Evidence: `/coord/handoff/R-998/`. Invented AL only. Source:
-R-984's DO window t1 (`/coord/handoff/R-984/result.md`): 42 daemons, 35 closed by a refusal met in a MUTANT request, 3,625 s
+R-984's partner window t1 (`/coord/handoff/R-984/result.md`): 42 daemons, 35 closed by a refusal met in a MUTANT request, 3,625 s
 of warm-ups (about a quarter of the 3.4 h window).
 
 ## What changes
@@ -33,7 +33,7 @@ of warm-ups (about a quarter of the 3.4 h window).
    GetTable of a Variant), each judged by its new entry. A build that rewords one reads `unkept` and fails the gate
    (R1000).
 
-Not in this change: DO's 7 closes on `a stale Issued Reminder Header buffer from its own write, after a lock other
+Not in this change: the partner project's 7 closes on `a stale Issued Reminder Header buffer from its own write, after a lock other
 tha...`. LethAL's close summary cuts the text and no store holds it whole, so its trigger is not known and it cannot be
 measured: filed as R1009.
 
@@ -43,7 +43,7 @@ measured: filed as R1009.
   its `measured` naming the six new cases as `refusal`. No pinned verdict, figure or leg outcome moves. (a) changes only
   requests whose codeunit had a baseline refusal the daemon cannot keep; if a pinned serve counter of a leg moves, it is
   examined as a BLOCK, not accepted.
-- One DO window on the R-998 head, of t1's length and config, run with lethal-bugs (R-984 owner):
+- One partner window on the R-998 head, of t1's length and config, run with lethal-bugs (R-984 owner):
   - daemon closes by a refusal in a mutant request: at most 16 (t1: 35; expected 13 = the 7 stale-buffer closes plus 6
     others);
   - warm-up wall time at most 1,800 s (t1: 3,625 s);

@@ -92,7 +92,7 @@ would report it as unchanged.
 
 ## 5. Corpus effect, measured
 
-334 `loop-truncate` sites on `do-rel2/Cloud`, with **326** exact-span `negate-conditional` collisions
+334 `loop-truncate` sites on a partner project, with **326** exact-span `negate-conditional` collisions
 that the cession removes. Net **+8 mutants**, and 326 potential strandings become mutants that cannot
 hang. Five exact-span collisions remain and are deliberately kept: `remove-not` 3,
 `conditional-boundary` 2.
@@ -183,7 +183,7 @@ have reported this as "no change".
 
 ### Corpus effect, measured before and after
 
-334 `loop-truncate` sites on `do-rel2/Cloud`. Exact-span collisions fell from **331 to 5**
+334 `loop-truncate` sites on a partner project. Exact-span collisions fell from **331 to 5**
 (`negate-conditional` 326 -> 0, `remove-not` 3, `conditional-boundary` 2). Net **+8 mutants**, and
 326 potential strandings became mutants that cannot hang.
 

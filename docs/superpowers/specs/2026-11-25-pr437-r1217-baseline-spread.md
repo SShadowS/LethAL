@@ -17,7 +17,7 @@ It starts from R1190's parked r2 (`2026-11-25-pr434-per-test-baseline-spread.md`
   each is marked "(C<n>)" where it changed the text, and listed in §"Answers".
 
 ## What was measured
-- **The prize holds at every load (premise.md).** In every full DO run on record, the baseline phase is 3.6-6.8% of the
+- **The prize holds at every load (premise.md).** In every full partner-project run on record, the baseline phase is 3.6-6.8% of the
   run's wall: c3, c3off, c4, c5, PR-330/A1, PR-359/A1 and PR-359/B2, at loads from about 5 to 146.
 - **Today the fill runs on ONE lane,** and lanes k ≥ 1 sit idle until the mutants phase.
 - **The cross-check samples (R951, 12 one-shots) are 61-76% of the phase** in those full runs (PR-359/A1: 42%). PR-119
@@ -71,7 +71,7 @@ requests, its overlap 1/1 and throw order, R955) and the DB, DBI and DBM legs.
   - the batch request, or the single request;
   - on `batchFailed`, the unit's codeunits re-sent alone, in order;
   - `signalled()` after, which drops that request's answers, a whole batch included.
-- **It stores per position, and NEVER the raw answer (r2-A1; DO coverage documents are about 67 MB each):**
+- **It stores per position, and NEVER the raw answer (r2-A1; a partner project's coverage documents are about 67 MB each):**
   - `keptAnswer(got)` (or "no usable answer");
   - `wallMs`;
   - the answering lane.
@@ -212,7 +212,7 @@ happens today, and nothing in v3 reads it. Accepted, and named.
 - the most one-shots in flight at once.
 
 ## Pre-committed outcomes (any difference is a BLOCK)
-1. **DO, paired.**
+1. **The partner project, paired.**
    - Four scoped runs on the PR head, interleaved A, B, A, B:
      - c5's settings (`isolation: test`) on `current`;
      - `--only` one busy file, so the baseline is the full suite (1979 tests) and the mutants phase is short;
@@ -334,7 +334,7 @@ happens today, and nothing in v3 reads it. Accepted, and named.
   - after the loop drops, no worker sends another request.
 
 ## Predictions (not gates)
-At the next full DO run on `current`: the baseline phase falls to about 30-50% of its paired figure. That saves about 2-4%
+At the next full partner-project run on `current`: the baseline phase falls to about 30-50% of its paired figure. That saves about 2-4%
 of the run's wall, from c5's 6.8%. It is read from TIMING and the phase events, and reported.
 
 ## Amendment 1 (2026-11-25, from the build; no outcome bar or prediction changes)

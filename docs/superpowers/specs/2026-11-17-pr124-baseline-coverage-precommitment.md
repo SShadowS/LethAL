@@ -22,7 +22,7 @@ al-runner's own per-request `timings.coverageMs` in `serve-request-timed` events
 ## Runs
 - **Setup:**
   - LethAL master 8025f5ce or later, al-runner `current` (edge-4ebfe7913);
-  - DO cloned from `/work/src/do-lethal` at 735fb42 into `/coord/handoff/PR-124/do-git`;
+  - the project cloned at 735fb42 into `/coord/handoff/PR-124/do-git`;
   - config PR-67's `v3.json`, `--workers 1`;
   - baseline only (one SIGTERM at `baseline-batch-finished`), except A, which runs whole;
   - one heavy slot, `--peak 10 baseapp`; never beside a DO window.

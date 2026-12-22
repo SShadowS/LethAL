@@ -40,7 +40,7 @@ lines came before the test. On a partner project: 8,580 mutants get more tests, 
 
 ## Left out: a verdict for a mutant that only a first test that is not green hit
 
-The orchestrator asked for it if it is small. It is not, and it wins nothing on DO (one codeunit has such a first test, and no green test).
+The orchestrator asked for it if it is small. It is not, and it wins nothing on a partner project (one codeunit has such a first test, and no green test).
 - The later green tests may never run the mutated line: it can be in the first test's own body. `survived` would then be false, so the run would have to keep
   today's verdict when nothing kills, and an `error` when an added test errors.
 - That needs a fallback verdict handed from `select` to the mutant loop, and new rules in the resume, the history lend and the drift check. Without those, a
@@ -151,7 +151,7 @@ From an independent review. No figure above moves.
   trigger 5 and 0; with a refused first test 2 and 0. When no test checks the result, all 7 still read `survived`.
 - **Leg C pins what this rests on:** `OnRun` lines and login lines are under the codeunit's first test and no other, for a first test that is green, red, refused or
   stopped at the CPU limit, one-shot and through the daemon. lethal-code adds it (shared with PR-882).
-- DO: the next full run. 176 login mutants read `survived` in PR-780's run; that run says how many were wrong. In PR-780 no tail test was unstable, so no
+- A partner project: the next full run. 176 login mutants read `survived` in PR-780's run; that run says how many were wrong. In PR-780 no tail test was unstable, so no
   `survived` to `error` is expected from the cut.
 
 ## Limits

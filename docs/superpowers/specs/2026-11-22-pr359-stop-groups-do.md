@@ -78,7 +78,7 @@ From B's `serve-entries (R635)` line:
     `"phase":"mutants"`). The baseline ms per test: the median over the `kind:"baseline"` requests of the baseline phase,
     as PR-332 used (normalising by the mutant phase's own ms per test would divide the effect away).
   - The bound: PR-257's warm fork measurement (PERF-18) gave wall -7.6% and tests -12.5%; R1098's 10.7% of serve test time
-    after a kill is an upper bound. On full DO, with heldForRed and alone re-runs, less is expected, so 0.95 is the claim.
+    after a kill is an upper bound. On the full partner project, with heldForRed and alone re-runs, less is expected, so 0.95 is the claim.
   - **The noise of one pair is not known here.** PR-332's single arms moved 10-16% from load alone, and A and B run hours
     apart. So a passing S1 is recorded as "a saving seen in one pair", and a default flip needs a later interleaved series
     of pairs (its own pre-commitment), not this result.
@@ -194,7 +194,7 @@ From B's `serve-entries (R635)` line:
   CPUs 12-21 about 0.35 busy from outside load during c4), and no absolute speed figure is compared with quiet-machine
   numbers.
 - **The design (ABBA over two halves):**
-  - DO's 469 mutated files are split into two halves balanced by c4's mutant count (`/coord/handoff/PR-359/halves.py`:
+  - The partner project's 469 mutated files are split into two halves balanced by c4's mutant count (`/coord/handoff/PR-359/halves.py`:
     largest file first, to the lighter half, ties by name; whole files, so every procedure unit stays whole):
     `half1.txt` 234 files / 21,756 mutants, `half2.txt` 235 files / 21,755 mutants.
   - **Four arms, in this order:** A1 (flag off, half 1), B1 (flag on, half 1), B2 (flag on, half 2), A2 (flag off,

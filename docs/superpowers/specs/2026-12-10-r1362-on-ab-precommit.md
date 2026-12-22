@@ -9,7 +9,7 @@ Lane code, 2026-12-10. Written and committed BEFORE the first run it governs.
 
 ## 1. Where, with what
 - **Server:** `bc4` **if the owner says yes**, under a coord lease. Otherwise the A/B does not run today, and only this plan stands.
-  - **Why the owner is asked:** the scoped tests create customers and post sales documents through the Base App's sales library, which draws No. Series numbers. On BC 28/29 a gap-allowing series draws through `NumberSequence`, which the runner does not roll back, and the owner's rule puts number-sequence writes on `bc3` only. DO's own code has no `NumberSequence` and no No. Series use.
+  - **Why the owner is asked:** the scoped tests create customers and post sales documents through the Base App's sales library, which draws No. Series numbers. On BC 28/29 a gap-allowing series draws through `NumberSequence`, which the runner does not roll back, and the owner's rule puts number-sequence writes on `bc3` only. The partner project's own code has no `NumberSequence` and no No. Series use.
   - **The BC 28 alternative on `bc3` is not used:** it is a new, unproven DO pairing, needing setup.
   - **If there is no answer by 12:00Z, the A/B is dropped for today.**
 - `bc4` is **BC 29**. The earlier DO prune evidence (PR-657's Queue legs) is from `bc6`, also BC 29. Different server, same major version.

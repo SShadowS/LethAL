@@ -17,12 +17,12 @@ section it names.
 1. **Trusted rows that disagree with BC, by key (adds to §6 and §7).** `e3-gate.ts` now writes
    `/coord/handoff/PR-562/e3-trusted-diffs.tsv` (482 rows, NO-8002).
    - **5 trusted v3 kills are not BC kills:**
-     - 4 are the session kind (R895): Email `CDOEMailTemplateManagement` line 1888 (a RequestPage) and `CDOEMailHandler`
-       line 1542, and Queue `CDOQueueManagement` lines 65 and 66 ("the dialog box is not open"). PR-551's v3 runs were
+     - 4 are the session kind (R895): Email codeunit 1 line 1888 (a RequestPage) and codeunit 2
+       line 1542, and Queue codeunit 3 lines 65 and 66 ("the dialog box is not open"). PR-551's v3 runs were
        client sessions; E3's v3 runs use `noClient` (§5.1).
        - **Prediction:** on E3, all 4 are v3 `survived`, equal to BC.
        - **If any stays a v3 kill while BC survives, Email (a required area) BLOCKS** (§8).
-     - 1 is BC `error` (Email `CDODocumentTemplateLine` line 473): not comparable (§7.3).
+     - 1 is BC `error` (Email table 1 line 473): not comparable (§7.3).
    - **477 trusted v3 survivors are BC kills** (Email 293, Subscribers 40, Queue 115, E-Documents 29). In every one, BC's
      killer is an #8002 test, so the counterfactual left v3's verdict as today's.
      - **Prediction:** on the fixed build, EVERY one of them is a v3 kill (or leaves the trusted set).
@@ -116,9 +116,9 @@ artifact stays non-authoritative (E5).
 2. **A smoke check on the new `current` before E3:**
    - Subscribers' v3 run (below, 14 min on e5176a9fd) has NO baseline test refused for the `number-sequence` family
      (`v3-refusal-cost.ts`), where today it has 89.
-   - If any remain, #8002 is not fixed for DO: STOP and report it to alrunner with the test names.
+   - If any remain, #8002 is not fixed for the partner project: STOP and report it to alrunner with the test names.
 3. **Servers:**
-   - bc4 and bc5 carry BC 29.0.54011.57673 W1 with DO 03fe79a6's stack (Continia 30 apps) and LethAL Control 1.0.0.29. They
+   - bc4 and bc5 carry BC 29.0.54011.57673 W1 with a partner project's stack at `03fe79a6` (its vendor's apps at 30) and LethAL Control 1.0.0.29. They
      are lethal-bugs' servers (DOTests).
    - E3 runs there only in slots that lethal-bugs and the orchestrator agree, one BC run per server, under a coord lease.
    - If either server's BC build, Control version or DO stack has changed since PR-427's deliveries, the deliveries cannot be
@@ -126,13 +126,13 @@ artifact stays non-authoritative (E5).
 4. **Heavy slots:** every v3 run goes through `scripts/heavy-slot.sh --peak 10`, on cores 12-21, outside any calm window the
    orchestrator has announced.
 
-## 3. The areas (PR-427's scopes, on DO 03fe79a6 `do-app` / `do-test`)
+## 3. The areas (PR-427's scopes, on a partner project at `03fe79a6`)
 | area | `--only` | `--tests-only` | pure-BC side | why |
 |---|---|---|---|---|
-| Subscribers | `src/Features/SendOnPosting/CDOSubscribers.Codeunit.al` | `src/Features/SendOnPosting/**`, `src/Features/HandledState/**` | REUSE `from-dotests/subscribers-baseline/out/report.json` (store `PR-427/subs/`) | complete delivery |
-| Email | the 5 delivered files: `Templates/CDOEMailTemplateManagement.Codeunit.al`, `Templates/CDOEMailTemplateHeader.Table.al`, `Templates/CDODocumentTemplateLine.Table.al`, `Sending/CDOEMailHandler.Codeunit.al`, `Sending/CDOMailManagement.Codeunit.al` (under `src/Features/Email/`) | `src/Features/Email/**` | REUSE the 5 `from-dotests/email-narrowed/*/out` reports (files 1 and 4 in halves a/b), stores `PR-427/tm7-a`, `tm7-b`, `f2-header`, `f3-line`, `f4-a`, `f4-b`, `f5-mailmgmt` | complete delivery. `Sending/CDOEMail.Codeunit.al` (PR-427's 6th `--only` file) has no BC delivery, so it is left OUT of E3 |
+| Subscribers | codeunit 6 | `src/Features/SendOnPosting/**`, `src/Features/HandledState/**` | REUSE `from-dotests/subscribers-baseline/out/report.json` (store `PR-427/subs/`) | complete delivery |
+| Email | the 5 delivered files: codeunit 1, table 2, table 1, codeunit 2, codeunit 4 (under `src/Features/Email/`) | `src/Features/Email/**` | REUSE the 5 `from-dotests/email-narrowed/*/out` reports (files 1 and 4 in halves a/b), stores `PR-427/tm7-a`, `tm7-b`, `f2-header`, `f3-line`, `f4-a`, `f4-b`, `f5-mailmgmt` | complete delivery. Codeunit 5 (PR-427's 6th `--only` file) has no BC delivery, so it is left OUT of E3 |
 | Queue | PR-427's 6 Queue files | PR-427's list WITHOUT a partner test file | FRESH pure BC run | BC's delivery is partial (847 scored), and it excluded one test of that file (a baseline hang on BC). v3 cannot exclude a single test (it runs whole codeunits), and R7 refuses a test on one side only. So the whole file is out on both sides |
-| E-Documents | `src/Features/EDocuments/CDOeDocumentsDispatcher.Codeunit.al`, `src/Features/EDocuments/CDOElectronicDocumentMgt.Codeunit.al` | `src/Features/EDocuments/**` | FRESH pure BC run | BC's delivery is partial (229 of 853) |
+| E-Documents | codeunit 7, codeunit 8 (under `src/Features/EDocuments/`) | `src/Features/EDocuments/**` | FRESH pure BC run | BC's delivery is partial (229 of 853) |
 
 - **The order:** Subscribers, then Email, then Queue, then E-Documents.
 - **Stopping early:** Subscribers and Email (5,420 mutants, both reusing complete deliveries) are the REQUIRED part of E3.
@@ -142,7 +142,7 @@ artifact stays non-authoritative (E5).
 ## 4. Reusing a delivery as the pure-BC side: the conditions
 A delivery stands for the pure BC run only when ALL of these hold. Otherwise that area's pure-BC side is run fresh with the
 same scope, before the comparison.
-1. The same DO commit (03fe79a6), BC build (29.0.54011.57673), Control version (1.0.0.29) and scope as §3.
+1. The same partner-project commit (03fe79a6), BC build (29.0.54011.57673), Control version (1.0.0.29) and scope as §3.
 2. The hybrid run's `publishedTestAlSetSha256` equals the local `do-test` `.al` set (R2 checks this). Also, the delivery's
    `testMethods` (name, file, line) equal the hybrid run's: `bc-v3-join.ts` refuses otherwise.
 3. **A consistency check, pre-committed as a reuse condition:** every row the hybrid run measured on BC (`source: bc`) has

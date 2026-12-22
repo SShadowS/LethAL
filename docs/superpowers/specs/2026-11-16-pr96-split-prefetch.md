@@ -161,10 +161,10 @@ Status: r6 (coord PR-99, 2026-11-17, lethal-preproc). Built on lethal/pr99; this
 `--lines` to one procedure, with the spans taken from a dry-run listing at build time:
 - **The timeout kills.** Two stable `v3-cpu-stop` kills, timeout-killed in every window t10-t13 (re-scored each window; the
   "7" of r2 counted the same mutants again):
-  - M13125, `CDODocumentTemplateLine.Table.al` `CopyAttachmentsTo` (line 1636);
-  - M14760, `CDOEMailTemplateHeader.Table.al` `GetRecipients` (line 875).
-  - r2's third file, `CDOEMailLog.Table.al` (M25653, seen in t11 only), is dropped.
-- **The refusals that still close a daemon after PR-93.** Four procedures of `CDOEMailTemplateManagement.Codeunit.al` produced
+  - M13125, table 1 `CopyAttachmentsTo` (line 1636);
+  - M14760, table 2 `GetRecipients` (line 875).
+  - r2's third file, table 3 (M25653, seen in t11 only), is dropped.
+- **The refusals that still close a daemon after PR-93.** Four procedures of codeunit 1 produced
   the four texts PR-93 did not keep, per mutant (verdict `error` with that text, runs 11-12):
   - `CreateDocumentsForRecord`: the placeholder Pdf read (2 mutants);
   - `CreateReportUsingReportSelection` (4) and `CreateReports` (2): SaveAs of a report with a layout;
@@ -366,7 +366,7 @@ them.
 8. **§2.6 needed no code.** After the PR-94 merge, the decision is made per request, and the counters go to the sending
    lane. Test 10 pins the decision and the counters at N = 1 and N = 3, red both ways.
 
-## 12. The pre-commitment (r5; overrides §6), from DO run 13
+## 12. The pre-commitment (r5; overrides §6), from run 13
 Run 13 is window t12 of R-984 (head 4763e43d, `dos3.sqlite`). It ended on its time budget (exit 7, the normal end of a
 window). The per-mutant key file is `/coord/handoff/PR-99/slice-keys.tsv` (243 rows, sha256
 `3058ae43d629927c297d86a84ccac5db16d956f708a4a9311d3d5eb9c7ad4b04`).
@@ -375,12 +375,12 @@ window). The per-mutant key file is `/coord/handoff/PR-99/slice-keys.tsv` (243 r
 
 | File | Procedure | Mutants |
 |---|---|---|
-| `CDODocumentTemplateLine.Table.al` | `CopyAttachmentsTo` | 7 |
-| `CDOEMailTemplateHeader.Table.al` | `GetRecipients` | 10 |
-| `CDOEMailTemplateManagement.Codeunit.al` | `CreateReports` | 72 |
-| `CDOEMailTemplateManagement.Codeunit.al` | `CreateReportUsingReportSelection` | 30 |
-| `CDOEMailTemplateManagement.Codeunit.al` | `GetReportParameters` | 22 |
-| `CDOEMailTemplateManagement.Codeunit.al` | `CreateDocumentsForRecord` | 102 |
+| table 1 | `CopyAttachmentsTo` | 7 |
+| table 2 | `GetRecipients` | 10 |
+| codeunit 1 | `CreateReports` | 72 |
+| codeunit 1 | `CreateReportUsingReportSelection` | 30 |
+| codeunit 1 | `GetReportParameters` | 22 |
+| codeunit 1 | `CreateDocumentsForRecord` | 102 |
 
 - A scope is (file, procedure): a partner table file has a `GetRecipients` of its own (6 mutants), which is
   NOT in the slice.
@@ -462,7 +462,7 @@ A short Opus delta review checked this section against the code; its three findi
    that much less often. That costs time precision, never a verdict.
 2. **The launch rule.** A lane above 0 starts while ANY unit of its window is untaken. The k + 1 rule is dropped. PR-98's
    cgroup lane gate (`mayStart`: modes x the highest peak reading per resident lane, no lane before a reading) stays the only
-   memory brake. A lane started for a single unit pays its start (~30 s: #8143's recompile, plus lazy proofs); DO units take
+   memory brake. A lane started for a single unit pays its start (~30 s: #8143's recompile, plus lazy proofs); units take
    minutes.
 3. **The bound.** `scripts/simulate-lanes.ts` applies both:
    - the r6 launch rule;

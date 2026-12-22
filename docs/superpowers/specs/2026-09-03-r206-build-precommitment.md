@@ -100,16 +100,16 @@ mutants are near it:
 
 | site (the identity; see the note below) | operator | position | prefix elapsed in run 3 |
 |---|---|---|---|
-| **`CDOVariantMatchCache.Codeunit.al:70`** (`InvalidateCache`) | `void-method-call` | 158 | **88.3 s** |
-| `CDOVariantMatchCache.Codeunit.al:71` (`InvalidateCache`) | `void-method-call` | 158 | 72.9 s |
-| `CDOTemplateVariantMgt.Codeunit.al:913` (`UpdateLineFromCriteria`) | `empty-block` | 110 | 36.1 s |
+| **codeunit 1, line 70** (`InvalidateCache`) | `void-method-call` | 158 | **88.3 s** |
+| codeunit 1, line 71 (`InvalidateCache`) | `void-method-call` | 158 | 72.9 s |
+| codeunit 2, line 913 (`UpdateLineFromCriteria`) | `empty-block` | 110 | 36.1 s |
 
 Nothing else exceeds 45 s. The first has 1.9% of headroom at run 3's speed.
 
 **Named by SITE, not by mutant code, and that correction is itself worth recording.** An earlier
 draft of this table called them M0020, M0021 and M0456. Mutant codes RESTART PER BATCH: run 3 has
 three batches, 741 mutants and only 633 distinct codes, so `M0020` names three different mutants
-(`CDOTemplateVariantEntry.Table.al:148 empty-block` in batch 0, `CDOTemplateVariantMgt.Codeunit.al:72
+(table 1 line 148 `empty-block` in batch 0, codeunit 2 line 72
 remove-not` in batch 1, and the cache mutant above in batch 2). The positions in this table were
 computed from unique store row ids and are correct; only the labels were ambiguous. Found by
 smoke-testing the run-3-vs-run-4 comparison script against run 3 twice before run 4 existed: it
@@ -157,7 +157,7 @@ and as consequences of the cost cut rather than defects.
   a partner codeunit 82/82/83/84 at 7/2/9/4 and a second partner codeunit 531/533/533/913 at
   7/3/3/110.
 - **The named near-cap risk did not fire.** Both 158-method replays confirmed
-  (`CDOVariantMatchCache.Codeunit.al:70` and `:71`, `killPosition` 158), as did the 110-method one.
+  (codeunit 1 lines 70 and 71, `killPosition` 158), as did the 110-method one.
   Predicted 0 `warm-confirmation-incomplete`, measured 0.
 - **The session guard fired on nothing**, and its data is live: 15,004 answered rows, **0** without
   a session id, 2,357 distinct sessions.

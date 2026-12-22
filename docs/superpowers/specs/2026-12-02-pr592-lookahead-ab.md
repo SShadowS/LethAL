@@ -13,8 +13,8 @@ bound behind table field-trigger units, which `procedureScopeOf` merges into one
 ## The scope
 - `--only "src/Features/MergeFields/**"` alone (the orchestrator's choice: about 5 h for the four arms, beside
   lethal-bugs' jobs and alsem's windows). On c7: 2,369 mutants, 6,554 s of mutant time.
-- It holds c7's top stragglers: `CDO Merge Table Field`, `Merge Table Top/Bottom`, `Merge Table Link` and
-  `Email Template Merge Table`. Files run in path order, so the heavy `CDOMergeTableField.Table.al` comes first, and
+- It holds c7's top stragglers: four merge-table objects. Files run in path order, so the heavy table 1
+  comes first, and
   cheaper pages and codeunits (for example a partner codeunit file, 329 mutants, 82 s) come after it.
 - Whether this small scope still parks lanes is what prediction 2 checks.
 
@@ -68,9 +68,9 @@ A1 also showed the old idle metric was wrong:
 - lanes.ts (waits over 60 s between requests) read 0, because a parked lane sends no further request.
 
 **The scope, replaced.** `--only` for these three files, in this path order (heavy, heavy, then cheap):
-- `src/Features/MergeFields/CDOMergeTableField.Table.al`: 47 covered in c7;
-- `src/Features/MergeFields/CDOMergeTableTopBottom.Table.al`: 34 covered;
-- `src/Features/MergeFields/CDOTableFieldArrayMgt.Codeunit.al`: 329 covered, cheap (82 s of mutant time in c7).
+- table 1: 47 covered in c7;
+- table 2: 34 covered;
+- codeunit 1: 329 covered, cheap (82 s of mutant time in c7).
 
 **Expected time per arm, checked against A1.**
 - Busy lane-s: 81 heavy x about 255 lane-s plus 329 cheap x about 10 lane-s, about 24,000 lane-s. That is about

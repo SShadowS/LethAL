@@ -27,14 +27,14 @@ stay BLOCKs, as does any E row failing a condition.
 
 ## Predictions
 1. **vs x2 (same build, strict): 0 differ except (E).** (E) counted and named, not predicted in number (PR-81's spec: only tests of
-   other codeunits can turn such an error into a kill; most DO refusals cascade within one codeunit).
+   other codeunits can turn such an error into a kill; most refusals cascade within one codeunit).
 2. **vs t1-t14:** (C) = 0; (A), (B), (D) counted and named (an (E) row shows there as (A)).
 3. **Mutation set:** 43,511 deployed.
 4. **Baseline: REUSED from x1's snapshot, named; the L5 re-check is BATCHED** (PR-123), with coverage only on its samples (PR-126):
    a batching stats line for the re-check is printed, and the baseline phase is **at most 120 s** (x2 233.6 s).
 5. **PR-121a:** lane barrier time in TIMING at most 60 s summed over lanes (windows close on time only).
 6. **PR-81's restart cost (reported, not predicted):** restarts after a refusal and their warm-up seconds (TIMING's after-refusal
-   cause) against x2's 17 and 728.3 s, with the count of (E) rows; PR-81's spec asked for this measurement on one DO window.
+   cause) against x2's 17 and 728.3 s, with the count of (E) rows; PR-81's spec asked for this measurement on one window.
 7. **Speed:** at most 3.3 s per covered mutant scored (x2 3.28 s), at least 3,500 covered mutants scored; the window does NOT complete
    the covered set (6,880 left need more than one budget at this rate).
 8. **Closes:** 0 GoToKey and 0 SetFilter-1030 refusal closes; every timeout kill `v3-cpu-stop`; capped walks counted if any.

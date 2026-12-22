@@ -136,7 +136,7 @@ summary `orderHints` is ignored, and its count goes into the stats line.
   - the per-mutant table equals the one-shot session's, 15/3/104 over 122;
   - the daemon baseline is not dropped;
   - the warning sets are unchanged.
-- **The DO PR run** (PR-113's `live/arm.sh`, the 735fb42 changed arm) on the PR head:
+- **The PR run** (PR-113's `live/arm.sh`, the 735fb42 changed arm) on the PR head:
   - the baseline phase falls by at least 40 s of its 152.4 s;
   - `scripts/report-diff.ts --by-line --subset` against PR-113's live run shows 0 differences.
 - **The next DO window on a head with PR-115, while `current` is still edge-4ebfe7913:** its baseline phase falls by at least 60 s

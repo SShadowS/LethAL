@@ -250,13 +250,13 @@ Status: **r2**, committed to master before any build (coord PR-144, lethal-prepr
   - turn it on by default, with an opt-out for speed;
   - report the rows BC could not measure as unmeasured, never as kills.
 - **The evidence, as stated in help and docs:**
-  - **PR-170 (DO sample on bc4, bcdev):** of 58 sampled recovered kills, BC confirmed 42 (K) and found 0 false (S). 16
+  - **PR-170 (partner-project sample on bc4, bcdev):** of 58 sampled recovered kills, BC confirmed 42 (K) and found 0 false (S). 16
     could not be measured on BC (N): 9 are `no-coverage` because the killer is a TestPage test bcdev skips, and 7 have a
     killer red at BC's baseline.
   - **PR-156 (a):** the recheck fixture on bc2. The 4 recovered Sevens kills were confirmed. Rule (e) kept SevensB `error`
     (the conservative side).
   - **The cost** (the orchestrator's ask): about 12 s per withheld row, about 10% of a partner-project run (about 295 rows). The gain:
-    DO errors from 446 to about 150.
+    its errors from 446 to about 150.
   - **What it does not show** (PR-170): for 56 of the 58 rows the sample does not test H1, the earlier test's state.
     Rule (e) stays as the guard for that (ruling of amendment P5(a), R1125).
 - **The change:**
@@ -428,7 +428,7 @@ Status: **r2**, committed to master before any build (coord PR-144, lethal-prepr
   test left is not BC's. LethAL scores it `error`, outside `mutationScore`.
 - On a partner project it is the largest error class: 295 of x3's 446 errors.
 - Isolation `"auto"` recovers them (R1102: 450 of 451) for the whole run, at about 21 min more baseline and about 3x per
-  mutant in moved codeunits. It is opt-in, and DO's default stays `"test"`.
+  mutant in moved codeunits. It is opt-in, and its default stays `"test"`.
 
 ## 2. The measurement (arm M, PR-144)
 - **Arm M:** x3's 295 withheld-kill sites (`--lines`), baseline narrowed to their 51 covering test FILES (928 tests),

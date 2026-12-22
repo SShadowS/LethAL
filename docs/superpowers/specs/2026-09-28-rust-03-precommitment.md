@@ -364,12 +364,12 @@ placeholders and changes nothing above OUTCOME.
   outside this document differs from `37190d5` apart from the switch itself.
 - Corpus revisions (`git -C <corpus> rev-parse HEAD`):
   - BC.History (bcf, sysapp, bsrc, btest, BaseApp): `4d61fc58bc55dd0acb78f8b9b6ea54109b960785`
-  - do-rel2 (do): `5f2a71d36215a83fa4a554de90637f151521feb5`
-  - DC (dc): `5d1bf414225459aff9e447158b139c6d1702bcc7`
+  - partner project A: `5f2a71d36215a83fa4a554de90637f151521feb5`
+  - partner project B: `5d1bf414225459aff9e447158b139c6d1702bcc7`
   - BusinessCentral.Sentinel (sentinel): `49af76ae53e96e3eee81eae445252767c2e94e6b`
   Untracked files present at that time, none inside a scanned directory: BC.History `.tmp/`,
-  `SubscriptionBilling/Source/Subscription & Recurring Billing/`, `parsed.txt`; do-rel2
-  `.promotion-state.json`; DC `Cloud/CLAUDE.md`, `Cloud/Description3_Capture_Solution.md`;
+  `SubscriptionBilling/Source/Subscription & Recurring Billing/`, `parsed.txt`; partner project A
+  `.promotion-state.json`; partner project B `Cloud/CLAUDE.md`, one notes file under `Cloud/`;
   Sentinel `.caltestrunner/`.
 - Native addon under test: `lethal-parser.win32-x64.node`, sha256
   `19f5d477c475df3126791fec516d0a9ed8151f9fd8a1b9d96f3fb425e36aa767`, built at `37190d5` with

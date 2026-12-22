@@ -21,7 +21,7 @@ Coord PR-110 (lethal-code, 2026-11-17). Filed as R1105 by PR-109's review. Metho
 - **The bar.** PR-37's: at least 1 hang per 8 scored sites lost.
 
 ## Predictions (committed before the measurement)
-- **P1.** DO has 1 such loop site (`GetErrorMessage`; t13 `error`, not a hang).
+- **P1.** The partner project has 1 such loop site (`GetErrorMessage`; t13 `error`, not a hang).
 - **P2.** The corpus has a handful. Most such loops read a stream filled just before by the same procedure, so they are rarely
   empty in tests.
 - **P3, the verdict.** The rule FAILS the bar (fewer than 1 hang per 8 scored lost), and R1105 is closed as measured: R173's

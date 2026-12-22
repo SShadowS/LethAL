@@ -18,7 +18,7 @@ Both hashes were checked at draft time and equal the `SHA256SUM` files beside th
 
 ## 2. The slice (exactly R546's and R594's)
 
-- CDO `5f2a71d36215a83fa4a554de90637f151521feb5`, read-only checkout `/work/lethal-wt/cdo-r396`.
+- The partner project at `5f2a71d36215a83fa4a554de90637f151521feb5`, read-only checkout `/work/lethal-wt/cdo-r396`.
   Checked at draft time: clean (0 lines of `git status --porcelain`), at that commit, corpus
   fingerprint `aa47c61c1fcbb7e3` (540 `.al`, `scripts/corpus-fingerprint.ts`). Re-checked at the
   start of every leg; any difference refuses the leg.

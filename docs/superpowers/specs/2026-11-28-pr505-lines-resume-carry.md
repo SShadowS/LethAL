@@ -5,7 +5,7 @@ Pre-commitment (lethal-bugs, 2026-11-28), written before any code. R1229. Eviden
 
 ## What was measured
 
-- DOTests' file 4 half A (`--lines …CDOEMailHandler.Codeunit.al:1-650`) was resumed across a lost-database restart with
+- A partner project's file 4 half A (`--lines` 1-650 of one codeunit) was resumed across a lost-database restart with
   an equal baseline. It carried 79 of its 133 run-1 survivors and silently re-ran 54.
 - **All 54 fall to `isCarryDisabled`** (R307 section 3, fail closed), and none of the 79 does. The disabled set (404
   coarse tuples) is EXACTLY the coarse tuples of the file's sites outside the `--lines` range: `--lines` keeps those

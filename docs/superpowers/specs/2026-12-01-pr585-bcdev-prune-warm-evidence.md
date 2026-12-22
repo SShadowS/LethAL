@@ -39,8 +39,8 @@ Both reviews found no false-kill door.
 PR-578's pre-committed P1 compared the cold baseline's lines with PR-427's warm `reachedBy`, and it failed: 194 of
 17,417 pairs were warm-reached but not cold. The orchestrator ruled that the criterion stays. There are two causes:
 - **BC does not record a `repeat` statement's own line** (R1290). This is fixed by `bcReachLine` (§4).
-- **Real warm-only reach.** 4 mutants (edocs-a M0070–M0073, 26 pairs) are reached by tests such as
-  `CDO Stale XML Session Tests.*` only in a warm session.
+- **Real warm-only reach.** 4 mutants (edocs-a M0070–M0073, 26 pairs) are reached by tests of
+  a partner XML-session test codeunit only in a warm session.
   - The cause is inferred to be SingleInstance mock state, not measured (MINOR). Time-dependence is not ruled out,
     and P1-warm's double replay (§6) checks it.
 
@@ -63,7 +63,7 @@ caused by mutated state".
     (`sequences.out`).
 - **Today's session boundaries are not deterministic.** One ordered sequence appears in many split layouts: f4-a has
   8 sequences in 101 layouts.
-  - The cause is RunMany's time-based cap. With DO's defaults (ceiling 300 s, budget floor 180 s, grace 30 s), a call
+  - The cause is RunMany's time-based cap. With the partner project's defaults (ceiling 300 s, budget floor 180 s, grace 30 s), a call
     caps once about 90 s have passed.
 
 ## 3. The warm replay
@@ -145,7 +145,7 @@ cap rule). Rows at 420 s (revision 4a) and 450 s (revision 4), all eight areas, 
 | 450 s | 90 s | 67 (2.9%) | 76.8% | 2,758 |
 
 - At 420 s, P = 30 s against 45 s: about 750 more sessions, at about a second each, against about 3% more of the saving
-  pool (about 1,100 s a DO run), and no planned sequence deviates. Below 30 s, the extra sessions buy nothing.
+  pool (about 1,100 s a partner-project run), and no planned sequence deviates. Below 30 s, the extra sessions buy nothing.
 - Like revision 3's figures, these use no inter-method time and only the probe's coverage overhead (about 30 ms per
   method). They are re-stated from A's shadow run before they are quoted as a result.
 
@@ -321,8 +321,8 @@ and it is expected to be empty: order-dependent sequences give no evidence.
   no evidence. Under revision 4a's 420 s / 30 s plan, no survivor sequence's plan would cap on PR-427's data (§3.1).
 - **Sessions:** revision 4a's plan sends about 4,300 calls for those survivors, against about 3,000 today (§3.1). That is
   about 1,300 more calls, at about a second each, a small added cost against the saving.
-- **So the net is at most about 22,000–26,000 s per DO run of these areas,** before the audit's tenth.
-  - Calls, `foreach` and `exit` joined the allowlist after PR-587's probe (PR-588), so DO's common kinds are decided.
+- **So the net is at most about 22,000–26,000 s per partner-project run of these areas,** before the audit's tenth.
+  - Calls, `foreach` and `exit` joined the allowlist after PR-587's probe (PR-588), so that project's common kinds are decided.
   - The real figure is re-stated from A's shadow decisions, per kind.
   - B's wall time against A's and A0's is reported per area.
 

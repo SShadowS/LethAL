@@ -29,7 +29,7 @@ reproduces with its test run alone. Its spec's P5: no default-on until BC confir
 - **`A0` and `B0` on BC:** they `Evaluate` a 10-NUL text into a Decimal, then `Error` when it does not parse. BC's answer is not
   predicted; it is recorded (red or green) and decides only the baseline-red caveat on BC.
 
-## Part (b): a sample of DO's 294 recovered kills on bc4
+## Part (b): a sample of the partner project's 294 recovered kills on bc4
 - **Needs its own owner yes:** q-20261118T191953-697aec50. If it is allowed, its sample and predictions are pre-committed in an
   amendment here, before it runs.
 

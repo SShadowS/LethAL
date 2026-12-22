@@ -13,7 +13,7 @@ in /coord.
   - `--workers 8 --peak 24`: at c2's 3.3 GiB per lane, 6 lanes need 23.6 GiB, so R1156 can be read at 6 lanes.
 - **OFF arm: c2** (`/coord/handoff/combined-do/c2.*`, master 5ce080dce, the same binary and settings, the flag absent,
   which is the off behaviour PR-297 pins byte for byte). Master's code commits since then:
-  - PR-301: measured at 0 DO sites.
+  - PR-301: measured at 0 partner-project sites.
   - PR-297: off-identical.
   - PR-292: bound print in a worker; no verdict path.
   - PR-298: an env-gated trace, off.

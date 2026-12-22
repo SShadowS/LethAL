@@ -1,4 +1,4 @@
-# R-984 DO window t7 pre-commitment: PR-47 (GoToKey kept), PR-43 (CPU-time stop), L5's first real measurement
+# R-984 partner-project window t7 pre-commitment: PR-47 (GoToKey kept), PR-43 (CPU-time stop), L5's first real measurement
 
 Lane lethal-bugs, 2026-11-16, committed before the window starts. Head: master 958ead14 (PR-47 merged; contains PR-43 e71c6077 and
 everything t6 had). Config as t1-t6: `/coord/handoff/R-984/v3.do-serve.json` (edge-847b1fa5a), `--resume dos3.sqlite`,
@@ -15,7 +15,7 @@ analysis; PR-47 keeps that refusal on the daemon). Its BLOCK cleared under the a
 - A `--dry-run` at 958ead14 equals t6's head (da597fdb) file by file: 43,526 deployed mutants
   (`/coord/handoff/R-984/t6prep/dry-958ead14.txt`).
 - The generation-side changes since t6 (PR-45) cannot move the hashed tree: `hashAlTree` hashes `.al` files only, and the new
-  `nonDebuggable` flag is in the manifest; DO has no object header glued to a quoted name (the other change).
+  `nonDebuggable` flag is in the manifest; the partner project has no object header glued to a quoted name (the other change).
 - t6's stored snapshot (dos3 run 7, batch hash 46f5091c...) carries backend state (PR-21).
 
 ## Predictions

@@ -14,9 +14,9 @@ one mutant, a miss can end a run.
 | corpus | specs | hang-refused | removed | ordinals moved |
 |---|---|---|---|---|
 | fixtures (25) | 2131 = | 2 = | 0 | 0 |
-| CDO | 57226 > 57189 | 471 > 508 | 37 | 4 |
-| DO | 80778 > 80740 | 579 > 617 | 38 | 3 |
-| DC | 199146 > 199026 | 2485 > 2605 | 120 | 14 |
+| partner project A, second checkout | 57226 > 57189 | 471 > 508 | 37 | 4 |
+| partner project A | 80778 > 80740 | 579 > 617 | 38 | 3 |
+| partner project B | 199146 > 199026 | 2485 > 2605 | 120 | 14 |
 | BC.History (519) | 2322798 > 2322158 | 64665 > 65308 | 640 | 77 |
 
 Every set: 0 keys added, 0 tags moved, 0 tuples moved, 0 errors.
@@ -24,9 +24,9 @@ BC.History's hang-refused rises 643 for 640 specs. The other 3 sites are in `Ema
 that cannot be instrumented: they move from `skipped` (570 > 567) to hang-refused, and no spec is lost there.
 
 By operator:
-- CDO: remove-assignment 25, shift-integer 3, swap-additive 4, swap-call-arguments 5.
-- DO: remove-assignment 26, shift-integer 4, swap-additive 5, swap-call-arguments 3.
-- DC: flip-boolean-literal 11, remove-assignment 84, shift-integer 2, swap-additive 18, swap-call-arguments 5.
+- partner project A, second checkout: remove-assignment 25, shift-integer 3, swap-additive 4, swap-call-arguments 5.
+- partner project A: remove-assignment 26, shift-integer 4, swap-additive 5, swap-call-arguments 3.
+- partner project B: flip-boolean-literal 11, remove-assignment 84, shift-integer 2, swap-additive 18, swap-call-arguments 5.
 - BC.History: flip-boolean-literal 13, remove-assignment 421, shift-integer 34, swap-additive 70, swap-call-arguments 102.
 
 Site lists: `/coord/handoff/R-818/evidence/removed-FINAL-<set>.tsv`.
@@ -36,5 +36,5 @@ Ordinals move, so `IDENTITY_SCHEME` goes 43 > 44. Ruling (orchestrator, 2026-11-
 and records them once at 44. No fixture key moves, so R810's pinned record stands.
 
 ## Not sampled
-The over-refusal sample in R829 (DC 17, BC.History 15) was taken before the guards were added. The sites the guards add (about
-54 on DC, about 180 on BC.History) were not sampled.
+The over-refusal sample in R829 (partner project B 17, BC.History 15) was taken before the guards were added. The sites the guards add (about
+54 on partner project B, about 180 on BC.History) were not sampled.

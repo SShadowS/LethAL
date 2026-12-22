@@ -14,7 +14,7 @@ resolve that type:
 - **A global function's return** (`LowerCase(T).EndsWith(...)`). It now types the chain too. The unqualified lookup
   that keys such a call and the one that types it are now one function.
 
-**Effect on DO (c8):** the calls keyed `(chain).X` drop from 39 to 21. The 21 that remain are fields of tables the
+**Effect on a partner project (c8):** the calls keyed `(chain).X` drop from 39 to 21. The 21 that remain are fields of tables the
 project does not declare, which correctly stay unestablished. EndsWith, ContainsKey and Add are now keyed by type and
 are covered. The top of the ranking does not move.
 

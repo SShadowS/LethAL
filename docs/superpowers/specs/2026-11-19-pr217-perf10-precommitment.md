@@ -1,4 +1,4 @@
-# PR-217 (PERF-10) pre-commitment: one full DO run on al-runner perf-combined 2bb4b686 (candidate mode), vs y2 and y3
+# PR-217 (PERF-10) pre-commitment: one full partner-project run on al-runner perf-combined 2bb4b686 (candidate mode), vs y2 and y3
 
 Committed before the run, after y3 (PR-204) was scored. Lane lethal-bugs, coord PR-217. Requests: /coord/handoff/from-alrunner/PERF-10-run-request.md and
 PERF-10-what-to-record.md (followed exactly), plus the orchestrator's addition (y3 comparison, a candidate-mode control).
@@ -123,7 +123,7 @@ stands.
   first test").
 - Set-aside mutants are left out of BOTH the verdict comparison and the speed comparison (seconds per covered mutant and every
   total), and reported apart: how many, which reason, and their y2 verdicts (killed / survived).
-- **Prediction: 0 set aside.** Upstream main c5861dcd9, which carries f9116dc96, refused nothing over PR-223's 90 DO mutants
+- **Prediction: 0 set aside.** Upstream main c5861dcd9, which carries f9116dc96, refused nothing over PR-223's 90 partner-project mutants
   (519 test rows). Any set-aside count above 0 is reported with its reason, and is not a failure of this prediction's purpose.
 - Every other moved verdict is a correctness question explained before any speed claim, as in prediction 2.
 

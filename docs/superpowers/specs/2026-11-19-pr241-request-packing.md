@@ -30,7 +30,7 @@ after the orchestrator's ruling. Scripts and outputs: `/coord/handoff/PR-241/` (
   budget** (R912's deadline clamp would otherwise drop a whole packed request), so §2's "a stop loses at most one window"
   holds.
 - **The A/B** (`/coord/handoff/PR-241/ab.sh`), after PERF-10's control ends, on `current` (4ebfe7913):
-  - PR-94's DO e-document slice (`--only` its four codeunits, R-942's source and the PR-67 v3 config), `--workers 3`,
+  - PR-94's e-document slice (`--only` its four codeunits, R-942's source and the PR-67 v3 config), `--workers 3`,
     NO `--time-budget` (an outer `timeout` of 7,200 s only), fresh stores, heavy slot `--peak 18`.
   - One checkout (`lethal/pr-241`); arms run back to back: A (knob unset), B (`LETHAL_V3_PACK_ENTRIES=64`), then A2
     (unset again) to see drift.

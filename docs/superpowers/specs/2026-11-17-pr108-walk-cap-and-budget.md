@@ -57,7 +57,7 @@ Coord PR-108 (lethal-code, 2026-11-17). Analysis: `/coord/handoff/PR-108/analysi
   timeout. Windows t9-t14 had 2-3 timeout-killed walks each ("after the timeout: ...").
   - The cap moves no verdict and no `killingTest` there; only the walk's length.
 - **The saving per window** is the sum over timeout-killed walks of max(0, hangs - 3) x the hang cost (about 104 s on t13). On
-  t13 that is M36641's 16 hangs, about 1,660 s. The next DO window's TIMING section should show its live timeout restarts
+  t13 that is M36641's 16 hangs, about 1,660 s. The next window's TIMING section should show its live timeout restarts
   bounded by 3 per mutant.
 - **Gates:**
   - `itest:alrunner-v3` passes unchanged: its timeout legs have fewer than 3 hangs per mutant;

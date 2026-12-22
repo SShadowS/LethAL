@@ -44,9 +44,9 @@ On `current` (edge-0419267d4), whose `.gated` reads `matches` for `echo-drop-leg
     with only `alRunnerV3.path` (the pinned folder), `alRunnerV3.cacheDir` (per arm, fresh) and `alRunnerV3.echoDrop`
     set. The two arms' configs differ in `echoDrop` and `cacheDir` only (checked by `jq` diff before each arm).
   - Scope: PR-644's scoped A/B on a partner project, the same three files (826 mutants there, about 30 min of mutants phase per arm):
-    `--only src/Features/MergeFields/CDOMergeTableField.Table.al`,
-    `--only src/Features/MergeFields/CDOMergeTableTopBottom.Table.al`,
-    `--only src/Features/MergeFields/CDOTableFieldArrayMgt.Codeunit.al`.
+    `--only` table 1,
+    `--only` table 2,
+    `--only` codeunit 1 (all under `src/Features/MergeFields/`).
     Why not PR-715's: its A/B stops at `baseline-batch-finished`, which sends no mutant request, so it never drops.
   - Run flags: PR-644's (`--ci-session-kind client --allow-large-run --workers 4 --profile slim`, fresh `--db`,
     `--out`, `--progress-out`), and the triage step before it, as PR-644's arm ran it.
@@ -73,9 +73,9 @@ On `current` (edge-0419267d4), whose `.gated` reads `matches` for `echo-drop-leg
 
 ## Reported (not PASS criteria)
 - **The saving, primary:** `(entriesSent(E) - entriesSent(D)) / entriesSent(E)` per pair, and the same per mutant
-  request, from each arm's end notice. **Prior:** 4-12%, R1327's estimate of the echoes' share of DO's mutants phase
+  request, from each arm's end notice. **Prior:** 4-12%, R1327's estimate of the echoes' share of a partner project's mutants phase
   (PR-640). Judged against it: inside is as expected; below 4% or above 12% is reported with its cause (for example a
-  scope whose groups carry more or fewer codeunit entries than DO's average), not scored as a failure.
+  scope whose groups carry more or fewer codeunit entries than that project's average), not scored as a failure.
 - **instructions:u:** `D / E` per pair (both counters summed). Expected below 1. Reported with the arms' mutant-phase
   request counts, since the baseline (equal work on both arms) is inside each figure.
 - **Groups per request** (`groupsSent / groupRequests`) on both arms (PR-679 S4). Expected about equal (sizing is
@@ -92,7 +92,7 @@ On `current` (edge-0419267d4), whose `.gated` reads `matches` for `echo-drop-leg
 - The run exits other than normally, or the arm's mutant count differs from its pair's.
 - Rule 2 above failing.
 - **A warmup-disagrees stop** (amendment 1, 2026-12-10, before any arm): the session stops with
-  `al-runner-v3-entries-warmup-disagrees`. Measured by lethal-bugs on this build (0419267d4) for DO runs that reach
+  `al-runner-v3-entries-warmup-disagrees`. Measured by lethal-bugs on this build (0419267d4) for partner-project runs that reach
   codeunit 68874 (a `TableSeq5065` number sequence); a71594324 does not stop. The build stays 0419267d4, the only one
   whose record carries the echo-drop keys. The MergeFields scope DOES reach 68874: in PR-644's arm T5, 125 of its
   mutants-phase requests carried codeunit 68874 entries (`serve-request-sized` events after the mutants
@@ -104,19 +104,19 @@ On `current` (edge-0419267d4), whose `.gated` reads `matches` for `echo-drop-leg
 Today's daily update left `current` at 0419267d4 (edge 529ff818c failed leg C), so the build stays and the scope moves.
 - **The scope** (replaces the three `--only` lines under "The arms"; every other flag is unchanged, `--profile slim`
   included):
-  `--only src/Features/MergeFields/CDOTableFieldArrayMgt.Codeunit.al`,
-  `--only src/Features/HandledState/CDOHandledFieldsManagement.Codeunit.al`,
-  `--only src/Foundation/CDOStringFunctions.Codeunit.al`.
+  `--only` codeunit 1,
+  `--only` codeunit 2,
+  `--only` codeunit 3.
   In PR-717's full partner-project run T1: 329 + 245 + 143 = 717 mutants, 223 + 170 + 107 = 500 killed.
 - **How it was chosen:** per-mutant `coveringTests` in T1's report. A run pulls a test codeunit into its baseline
   through its files' covering tests. None of these three files' mutants is covered by a test of
-  `CDO Aut Stat Bal Check Tests` (codeunit 68874). Cross-check: the 2026-12-08 run that stopped on this build had four
-  files; three had 0 such mutants and `CDODocumentTemplateLine.Table.al` had 104. Among DO files with 0, these three
+  one partner test codeunit (68874). Cross-check: the 2026-12-08 run that stopped on this build had four
+  files; three had 0 such mutants and table 3 had 104. Among the project's files with 0, these three
   have the most kills, and together they are close to MergeFields' size.
 - **Coverage is a prediction; the proof is a run.** Before the arms get a go: smoke E on this FULL three-file scope
   (`--profile slim`, no triage) completes with no stop, and smoke D on the same scope completes with
   `echoDropsSidecar` > 0 in its end notice. Either failing: report, no arms.
-- **The prior is loose here.** The 4-12% came from DO's whole mutants phase, not from these files, so the measured saving
+- **The prior is loose here.** The 4-12% came from the project's whole mutants phase, not from these files, so the measured saving
   is judged against it loosely: a figure outside it is reported with its cause and is not a finding on its own.
 - The per-pair mutant count is this scope's, not PR-644's 826; "the arm's mutant count differs from its pair's" (VOID)
   is unchanged.

@@ -1,4 +1,4 @@
-# R-984 DO windows: the per-mutant agreement rule from t7 on
+# R-984 partner-project windows: the per-mutant agreement rule from t7 on
 
 Lane lethal-bugs, 2026-11-16, committed before window t7 (orchestrator ruling on t6's BLOCK). Applies to every DO window's BLOCK
 line from t7 on, and re-scores t6.
@@ -15,7 +15,7 @@ Everything else stays strict, including survived against either kind of kill, er
 relaxation are counted and listed apart (`TIMEOUT-RULE`), never folded into "same". Why: [[R1057]] (a mutant with a second
 killing test, one of which hangs, is met in a different order per window).
 
-**t6 under the rule:** vs t5, 27,014 same, 2 under the timeout rule (CDOEMailHandler:462, CDOMailMessageBuilder:137), 0 differ; vs t1,
+**t6 under the rule:** vs t5, 27,014 same, 2 under the timeout rule (codeunit 1:462, codeunit 2:137), 0 differ; vs t1,
 t2b, t3 and t4: 0 under the rule, 0 differ. So t6's BLOCK clears on (1); its slowdown is explained separately (codeunit 68984's
 baseline-refused GoToKey test sent in every mutant request, PR-47).
 
@@ -26,7 +26,7 @@ Condition (b) becomes: **each side either reproduced its kill (`killReproduced` 
 carries no `killReproduced`. Any other stop evidence does not count. Tests: two more cases in `verdict-rule.test.ts` (11 in all);
 red-checked both ways (without the amendment the CPU-stop case fails; accepting any `stopEvidence` makes the other-evidence case fail).
 
-**t7 under the amended rule:** vs t5, 27,014 same, 1 under the timeout rule (CDOMailMessageBuilder:137: timeout-killed both sides,
+**t7 under the amended rule:** vs t5, 27,014 same, 1 under the timeout rule (codeunit 2:137: timeout-killed both sides,
 t7's by v3-cpu-stop), 0 differ; vs t1, t2b, t3, t4 and t6: 0 differ. Before the amendment that row read "differ" only on (b).
 
 ## Amendment 2 (orchestrator ruling 2026-11-17, PR-108's walk cap; committed before the first PR-108 window)

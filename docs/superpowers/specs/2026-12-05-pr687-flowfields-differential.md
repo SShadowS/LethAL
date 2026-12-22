@@ -4,8 +4,8 @@ Coord PR-687, lethal-bugs, 2026-12-05. Written before any al-runner or BC run. B
 
 ## Why
 - **The pick (step 1, the orchestrator's choice):** the built-in census (PR-659) has no uncovered key with weight left,
-  so areas were ranked by DO weight against family depth. `Record.CalcFields` is reached by 331 of DO's c8 tests (297
-  calls), `SetAutoCalcFields` by 44. DO's source holds 66 lookup, 31 count and 4 exist FlowFields, with 124 FIELD() and
+  so areas were ranked by a partner project's weight against family depth. `Record.CalcFields` is reached by 331 of its c8 tests (297
+  calls), `SetAutoCalcFields` by 44. Its source holds 66 lookup, 31 count and 4 exist FlowFields, with 124 FIELD() and
   64 CONST() links. The families hold 3 lookup, 4 count and 2 exist FlowFields, 20 FIELD() and 4 CONST() links.
 - **What exists:** record-filters (PR-83) measures sum, count, exist, max and min over one key link with a Date
   FlowFilter; query, report and record-ops families hold a few sum and count FlowFields; pubapp-flowfield holds lookups

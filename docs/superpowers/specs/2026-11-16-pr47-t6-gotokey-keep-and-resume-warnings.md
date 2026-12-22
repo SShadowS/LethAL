@@ -1,7 +1,7 @@
 # PR-47 pre-commitment: the GoToKey refusal joins the serve keep-list if measured clean; a resume that finds no stored baseline says so
 
 Status: pre-commitment (coord PR-47, lethal-code, 2026-11-16), before any build. Cause found offline on R-984's t5/t6 events
-(`/coord/handoff/R-984/`): DO window t6 ran about 65 s per new covered mutant against t5's 8.3 s. Option A and the named warnings
+(`/coord/handoff/R-984/`): partner-project window t6 ran about 65 s per new covered mutant against t5's 8.3 s. Option A and the named warnings
 are approved by the orchestrator (2026-11-16); option B (leaving a mid-order refused test out of mutant entries) is out of scope.
 Evidence: `/coord/handoff/PR-47/`. Invented AL only in anything committed.
 

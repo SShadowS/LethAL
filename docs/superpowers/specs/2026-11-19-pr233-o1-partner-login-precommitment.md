@@ -22,7 +22,7 @@ code. The build merges AFTER PR-209 (both edit the v3 itest tables).
   once, before the first test, in the test's own session. The memo values it leaves are those the test computes itself, and a
   plain row insert works. So the refusal is a fail-closed coverage loss, **not** a move toward BC. It is tracked on #8239.
   Upstream's planned probe (P2) would let these reads run with BC's value.
-- **DO itself hits none of it.** Upstream main c5861dcd9 contains f9116dc96 (checked by `git merge-base --is-ancestor`). PR-223's
+- **The partner project hits none of it.** Upstream main c5861dcd9 contains f9116dc96 (checked by `git merge-base --is-ancestor`). PR-223's
   "before" leg ran 90 partner-project mutants on it: 519 test rows, 0 refusal messages, verdicts equal to y2.
 
 ## The change (itest tables and judge only; no product code)
@@ -60,6 +60,6 @@ code. The build merges AFTER PR-209 (both edit the v3 itest tables).
 - The daily update stops the first edge carrying f9116dc96 as held. A hand pin with `o1.partnerLoginRefusal` (pre-committed)
   then lets `current` move past edge-4ebfe7913 legitimately.
 - PERF-10 can be gated privately through PR-226 the same way. Every mutant whose covering tests hit this refusal is set aside in
-  verdict AND speed, with the count reported (expected about 0 on DO, by the c5861dcd9 evidence).
+  verdict AND speed, with the count reported (expected about 0 on the partner project, by the c5861dcd9 evidence).
 - **A roadmap item** (filed with this commit) restores the old expectation when upstream's P2 lands. We would value P2, and alrunner
   is told so in PR-233's result.

@@ -110,7 +110,7 @@ flag on and the DO measurement follow bugs' gate of a main build that carries it
   counts, pinned). Build: `lethal/pr-256` 2281acb4e.
 
 ## Amendment 3 (2026-11-24, lethal-bugs, after PR-359; the orchestrator's "amendment 2" for R1203): a second allowed kind
-- **Why:** PR-359's ABBA run (R1203) moved 5 `killingTest`s in codeunit 68861 ("CDO eSeal Setup UI Tests") with B's killer
+- **Why:** PR-359's ABBA run (R1203) moved 5 `killingTest`s in one partner test codeunit with B's killer
   P BEFORE A's killer F in R197's order. Amendment 1's change 3 allows only P after F, so each was a BLOCK. R1203's reading
   (master 845051787; `/coord/handoff/R1203/rows.txt`, `cov.txt`) explains them:
   - the walk starts at F (DisableService) in both arms;
@@ -128,9 +128,9 @@ flag on and the DO measurement follow bugs' gate of a main build that carries it
   4. each such move is listed by mutant and site key in the result.
   - Anything else with P before F stays a BLOCK.
 - **The five it covers** (PR-359 half 1, A1 against B1): M4774, M4775, M4789, M4791, M4796, all in
-  `src/Features/ESeal/CDOeSealServiceSetup.Page.al` (lines 109, 110, 137, 138, 145; site keys in R1203).
-- **M12932 is a different shape, NOT covered by this rule, and stays listed on its own** (`src/Features/HandledState/
-  CDOUnhandledServicePagesMgt.Codeunit.al`:40 remove-not 963-989):
+  page 1 (lines 109, 110, 137, 138, 145; site keys in R1203).
+- **M12932 is a different shape, NOT covered by this rule, and stays listed on its own** (codeunit 2,
+  line 40, remove-not 963-989):
   - In R197's order P comes AFTER F, so amendment 1's change 3 is the kind that applies.
   - In A, P (GetLogInfo_WhenMovedLogExists_ExcludesIt) is `error`: a cascade after a REFUSED earlier test
     (GetLogInfo_WhenNonRecordVariant_ReturnsZero, a `RecordRef.GetTable` refusal), so A's walk went on to F
@@ -140,7 +140,7 @@ flag on and the DO measurement follow bugs' gate of a main build that carries it
     - **same entry: holds.** P and F are both in codeunit 68910, and one entry is one codeunit's call, so every request
       that carries the call carries both (PR-359's `serve-request-sized` names codeunit calls);
     - **keepcheck (P alone under the mutant fails twice, alone without it passes, on a fresh daemon): PENDING.** It needs
-      the full instrumented DO build at the run's head. It runs as part of the next stop-groups A/B on a fresh head
+      the full instrumented partner-project build at the run's head. It runs as part of the next stop-groups A/B on a fresh head
       (the orchestrator, 2026-11-24).
 
 ## Amendment 4 (2026-11-25, coord PR-452, lethal-preproc): the orchestrator's ruling on R1203, which supersedes amendment 3's rule
@@ -162,7 +162,7 @@ flag on and the DO measurement follow bugs' gate of a main build that carries it
   - Amendment 3's item 1 (the note names P as an earlier FAILED covering test) is kept as part of (i).
   - Amendment 3's item 4 (each move listed by mutant and site key) is kept.
 - **The six checked (orchestrator: "all 5 moves plus M12932"):**
-  - **M4774, M4775, M4789, M4791, M4796:** `CDOeSealServiceSetup.Page.al`; codeunit 68861 "CDO eSeal Setup UI Tests".
+  - **M4774, M4775, M4789, M4791, M4796:** page 1; one partner test codeunit.
     Their P is EnableService_FieldsNotEditable or OpenPage_NewRecord_DefaultValuesSet, as R1203's table pairs them.
   - **M12932:** a partner codeunit file:40; a partner test codeunit; P = GetLogInfo_WhenMovedLogExists_ExcludesIt.
     It is P AFTER F (amendment 1's kind). The orchestrator asks that its (ii) check be run too: amendment 3 left it pending.
@@ -245,9 +245,9 @@ flag on and the DO measurement follow bugs' gate of a main build that carries it
 - **Four scoped DO runs on master, interleaved A, B, A, B:**
   - c5's settings (`isolation: test`) on `current`;
   - `--only` three files:
-    - `src/Features/Email/Sending/CDOEMailHandler.Codeunit.al` (busy);
-    - `src/Features/ESeal/CDOeSealServiceSetup.Page.al` (R1203's five);
-    - `src/Features/HandledState/CDOUnhandledServicePagesMgt.Codeunit.al` (M12932);
+    - codeunit 1 (busy);
+    - page 1 (R1203's five);
+    - codeunit 2 (M12932);
   - `--workers 5`, CPUs 0-11, heavy-slot `--peak 22`;
   - PR-437's arm driver (LethAL's own pid; the watchdog TERMs only it);
   - a fresh store per arm;

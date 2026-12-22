@@ -62,9 +62,9 @@ proof run.
   - a queue-full settle among a batch's cached answers holds, and gets a unit test.
 
 ## 1. Why
-- On DO 735fb42's whole project, batched, the 9 cross-check one-shots summed 199-250 s, against 132-189 s of daemon
+- On the whole project at 735fb42, batched, the 9 cross-check one-shots summed 199-250 s, against 132-189 s of daemon
   requests (PR-124's B-on, PR-125's re-run). The baseline phase took 231-288 s.
-- Each whole-DO one-shot takes 12-14 s on a quiet box (PR-125): a 7 s workspace compile, 4.4 s of coverage, 0.2 s of tests.
+- Each whole-project one-shot takes 12-14 s on a quiet box (PR-125): a 7 s workspace compile, 4.4 s of coverage, 0.2 s of tests.
 - The fill settles a sample before it starts the next one (PR-119 allows one in flight). A one-shot takes longer than
   the daemon requests between two samples, so the daemon waits, and the chain of one-shots is the critical path.
 
@@ -194,7 +194,7 @@ is served.
    - DBM keeps `concurrentSamples` true and asserts `samplesOverlapped >= 1`.
    - DBM cannot pair: of its 2 samples, the last is never admitted. So pairing is not exercised by the gate. That is
      stated, not hidden: the unit tests and P2 carry it.
-2. **P2, DO 735fb42, (a) `LETHAL_V3_SAMPLES_IN_FLIGHT=1` against (b) the default 2,** one after the other in one heavy slot.
+2. **P2, a partner project at 735fb42, (a) `LETHAL_V3_SAMPLES_IN_FLIGHT=1` against (b) the default 2,** one after the other in one heavy slot.
    Setup as PR-124's (config PR-67's `v3.json`, `--workers 1`).
    - **"The compared codeunits"** is the planned samples, less `sampledSkipped`, plus the values of `replacements`,
      taken from `daemonBaselineReport()` in the stderr's daemon-baseline line, or else from the `baseline-one-shot-timed`

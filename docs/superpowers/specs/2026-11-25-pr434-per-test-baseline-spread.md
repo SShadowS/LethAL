@@ -95,14 +95,14 @@ not moved under r2. Where the build differs from r2, or r2 was silent:
   `fillIsolatedBaseline` → `fillIsolatedViaDaemon`. That loop sends one request per test, on ONE lane's daemon, in
   sequence. R951's cross-check samples are awaited in the loop: PR-119 made the whole-codeunit fill's samples
   concurrent, but left the per-test fill's sequential.
-- **m1** (part 1's receipt line; one method-isolation DO run, CPUs 0-11, heavy-slot `--peak 8`, mean load1 29.3,
+- **m1** (part 1's receipt line; one method-isolation partner-project run, CPUs 0-11, heavy-slot `--peak 8`, mean load1 29.3,
   with preproc and bugs on CPUs 12-21): fill wall 1,788.0 s.
   - Daemon requests: **1,979, taking 1,695.1 s (94.8%)**.
   - Cross-check one-shots: **16, taking 91.0 s (5.1%)**.
   - That is 0.86 s per request. Scaled to c5's 593-test recheck: about 508 s of requests and about 91 s of samples.
 - **The prize:**
   - c5's recheck: about 400 s (19%) at 5 lanes.
-  - **The larger one is the main session.** Every method-isolated or `--isolate-tests` run on DO spends about 1,700 s
+  - **The larger one is the main session.** Every method-isolated or `--isolate-tests` run on that project spends about 1,700 s
     of its baseline on this one daemon, and this change covers it too.
   - The concurrent samples are left out (at most about 91 s, 4.3% of c5's recheck: under the 5% bar).
 

@@ -1,4 +1,4 @@
-# R-984 DO window t8 pre-commitment: PR-44 + PR-48 move DO's mutation set; PR-42, PR-49, PR-50 ride along
+# R-984 partner-project window t8 pre-commitment: PR-44 + PR-48 move its mutation set; PR-42, PR-49, PR-50 ride along
 
 Lane lethal-bugs, 2026-11-16, committed before the window starts. Head: master 67f1ed0e (no code change since 65090565, where the dry
 run below was taken). Config as t1-t7 (`/coord/handoff/R-984/v3.do-serve.json`, edge-847b1fa5a), `--resume dos3.sqlite`,
@@ -12,9 +12,9 @@ SetFilter GlobalLanguage 1030 test riding in mutant requests) + 13 timeouts; 6 t
 
 ## Measured before the window (`/coord/handoff/R-984/t6prep/dry-958ead14.txt` vs `dry-t8.txt`)
 A partner project's mutation set moves exactly as PR-44 and PR-48 announced: 43,526 -> **43,521** deployed (45,029 -> 45,024 sites; hang-refused
-732 -> 737). Removed: CDOeDocsSendCodeMigration:285 remove-assignment (PR-48), CDOeDocumentsDispatcher:650,
-CDOMailMessageBuilder:137, CDOEMailSignature:199, CDOEMailSignature:247, CDOEMailManagement:511 (toggle-blank-string, PR-44).
-Given back: CDOEMailTemplateManagement:104 empty-block (PR-48). So the instrumented tree differs from t7's.
+732 -> 737). Removed: codeunit 1:285 remove-assignment (PR-48), codeunit 2:650,
+codeunit 3:137, codeunit 4:199, codeunit 4:247, codeunit 5:511 (toggle-blank-string, PR-44).
+Given back: codeunit 6:104 empty-block (PR-48). So the instrumented tree differs from t7's.
 
 ## Predictions
 1. **BLOCK line:** under the amended agreement rule, 0 differ against t1, t2b, t3, t4, t5, t6 and t7. The 6 removed mutants are

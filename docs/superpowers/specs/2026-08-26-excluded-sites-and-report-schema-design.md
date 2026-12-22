@@ -247,7 +247,7 @@ Recorded so the refusal is legible from this document, since R174 cites this sec
 
 `ignoreMethods`: a `lethal.config.json` glob list matched case-insensitively against the callee as
 written (`Name`, or `Receiver.Name`), dropping any spec whose `before` span lies within a matching
-call's span. Measured on `do-lethal/Cloud`: **0.38% of raw specs** for a telemetry-only pattern set,
+call's span. Measured on a partner project: **0.38% of raw specs** for a telemetry-only pattern set,
 **1.70%** for one that also includes UI predicates, against R13's already-calibrated 5% bar for a
 candidate needing a new mechanism. The upper figure is reached only by also dropping 88 specs inside
 non-statement-slot calls, 27 of them `negate-guard` mutants on live branches. Full reasoning, both

@@ -64,7 +64,7 @@ build (lethal-bugs, PR-255: 9835579c66, which contains #8484); LethAL builds its
   fixed cost per request is a median of 1,695 ms on main 9835579c6 (`current`; p90 3,352 ms; setup 1,623 ms) and 2,159 ms
   on edge-4ebfe7913 (p90 4,274 ms). Each extra request that (b) creates costs about 1.7 s on `current`, so (b) is a net loss
   on main as on y3 (`model-b-reading.md`). It pays only on a build that keeps sources between requests (PERF-10's
-  perf-combined: 90 ms median; #8365, not upstream). The path is stop groups: PR-257 measured them on DO's multi-mutant
+  perf-combined: 90 ms median; #8365, not upstream). The path is stop groups: PR-257 measured them on a partner project's multi-mutant
   layout (`docs/measurements/2026-11-20-pr257-perf18-stop-groups.md`: 0 verdicts moved, every stop accepted by §0a's rule,
   none triggered by an echo). PR-256 stays held until upstream merges stop groups and `current` carries them.
 
@@ -100,9 +100,9 @@ build (lethal-bugs, PR-255: 9835579c66, which contains #8484); LethAL builds its
 ## 3. Verification (pre-committed)
 - Unit: the trap (§2.3) red first; a single-mutant request carries the field and a multi-mutant / kill-pair / prefetch /
   baseline / warm-up / recheck request never does (each red-checked); capability absent = the field never sent.
-- Live (after bugs gates 9835579c6 as `current`): PR-223's 90-mutant DO sample, LethAL's own run path, before (stop off)
+- Live (after bugs gates 9835579c6 as `current`): PR-223's 90-mutant partner-project sample, LethAL's own run path, before (stop off)
   and after (stop on), back to back, per mutant on the full site key: **every verdict and killing test equal**; test time
   on the requests that carried the stop recorded (no speed bound pre-committed: (a) acts on live requests only, at most
-  14% of PERF-10's test time). Then it joins the combined DO run with PR-246.
+  14% of PERF-10's test time). Then it joins the combined partner-project run with PR-246.
 - (b) is not built: worth it only on a build that keeps the engine between requests (`model-b-reading.md`); (c) is
   upstream's.

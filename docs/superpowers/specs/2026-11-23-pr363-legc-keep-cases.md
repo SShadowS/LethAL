@@ -51,7 +51,7 @@ first full DO run then restarted its daemon 32 times.
   `api-webhook-entity`, `page-action-promoted-area`, `power-bi-blob`, `power-bi-default-selection`, `media-read`,
   `application-object-metadata`, `permission-set-whole-object-type` and `platform-no-provider`.
   - **That makes 47 new cases.** R1152 had left platform tables out on the belief that they cannot be produced, but they
-    are produced. A reworded `platform-no-provider` (239 cells in DO's shape) is PERF-10 again. This departure is flagged
+    are produced. A reworded `platform-no-provider` (239 cells in a partner project's shape) is PERF-10 again. This departure is flagged
     to the orchestrator.
   - v1's 38, by family:
     - **platform-table-read:** `company-table-read-named`;

@@ -3,7 +3,7 @@
 Committed before any gate ran on the change, 2026-11-13. Coord task R-949 (R961 follow-up). Build: lethal/r-949 at 5be22dc7 (on master
 c518c271 plus the drop-detail commits b9569a66 and 9bacfc9c). al-runner: the gated `current`, edge-2bd87774f.
 
-**Why.** R-948's in-session cross-check dropped the daemon baseline on Continia DO in every run. The drop detail names the field:
+**Why.** R-948's in-session cross-check dropped the daemon baseline on a partner project in every run. The drop detail names the field:
 `flagged` (R907) only — six passes are "pass, flagged" one-shot and "pass" from the daemon; status, notRun, fail text and coverage are
 equal. Measured on invented apps (`/coord/handoff/R-949/flag-probe/result.md`): al-runner's serve rows never carry `flagged`, while
 `test --output-json` does (upstream https://github.com/aldevtools/BusinessCentral.AL.Runner/issues/7954). Verified by reading the code:
@@ -25,7 +25,7 @@ pass the daemon answered has its flagged state UNKNOWN: `testMethods[].baselineF
   `serveSpawns` 2, `oneShotTestCalls` 1.
 - Every other leg: unchanged. Any per-mutant difference anywhere is a BLOCK.
 
-**Live expectation (DO, measured after the gates):** on the 38-test slice the daemon baseline is no longer dropped for `flagged`; if it
+**Live expectation (the partner project, measured after the gates):** on the 38-test slice the daemon baseline is no longer dropped for `flagged`; if it
 is dropped, the detail names another field and that is reported, not hidden.
 
 ## Amendment 1 (2026-11-13, before any gate ran on the change)
@@ -36,5 +36,5 @@ is dropped, the detail names another field and that is reported, not hidden.
   The predictions above stand on that build (DBI gains exactly `al-runner-v3-serve-flagged-unknown`; DB and K unchanged; every other
   leg unchanged; any per-mutant difference a BLOCK). If c8fe56e05's serve rows carried `flagged`, nothing here changes: the notice
   keys on a daemon answer being used, not on the field's absence.
-- **Live, already measured on DO's 38-test slice** (R-949 build 5be22dc7, al-runner edge-2bd87774f as R-942's config pins, before the
+- **Live, already measured on the partner project's 38-test slice** (R-949 build 5be22dc7, al-runner edge-2bd87774f as R-942's config pins, before the
   gates): the daemon baseline was kept (no drop), the notice printed, 33 of 38 green as before; baseline 39.8 s.

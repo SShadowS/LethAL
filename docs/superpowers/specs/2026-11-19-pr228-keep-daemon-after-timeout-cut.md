@@ -10,7 +10,7 @@ priority. Evidence: `/coord/handoff/PR-228/` (`census.md`, `check.ts`, `selfchec
    void-method-call, 2 negate-conditional, 3 remove-not, 1 return-value; 7 timeout-killed, 1 killed. y3's 23 timeout closes are
    these 8 mutants cut more than once (prefetch, then live).
 2. **Direct check, kept daemon vs a fresh daemon per request, every row compared** (`check.ts`):
-   - TEST mode (DO's own isolation; PR-222's 16 requests: each timeout mutant, then a no-mutant control): all 8 cut requests
+   - TEST mode (the partner project's own isolation; PR-222's 16 requests: each timeout mutant, then a no-mutant control): all 8 cut requests
      cut (11 timed-out rows), one kept daemon, **16 of 16 requests equal**.
    - METHOD mode (the recheck's isolation; 34 per-test requests: each of the 17 timed-out tests cut, then the same test with no
      mutant): all 17 cut requests cut (17 timed-out rows), one kept daemon, **34 of 34 requests equal**.
@@ -38,7 +38,7 @@ y2: 23 closes, about 1,305 lane-seconds.
 ## What could make a verdict differ, and what guards it
 - State the cut test left half-written (rows, SingleInstance globals, an open transaction, the .NET sidecar) leaking into the next
   request. Guard: test isolation rolls back per test or codeunit; the drift check on the next request; measured 0 of 50 requests
-  (16 + 34) differing on DO, including the control right after each cut.
+  (16 + 34) differing on the partner project, including the control right after each cut.
 - A cut kind DO does not have (another project's slow test, a cut in a codeunit with SingleInstance state across tests). Guard:
   the drift check, plus a census in the first full run with the keep on.
 - The NEXT request being the very same mutant's live re-run (prefetch cut, then live): measured as the control pattern here; the

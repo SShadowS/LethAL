@@ -8,7 +8,7 @@ mutant data stay under /coord.
 
 ## Why
 - **The refusal:** on current main-bf3a3e863, al-runner refuses `Field.RelationFieldNo` for three BaseApp TableRelations
-  without a field (upstream `1bea5bc7a`, a deliberate refusal of unmeasured shapes). It hits 7 baseline test runs in two DO
+  without a field (upstream `1bea5bc7a`, a deliberate refusal of unmeasured shapes). It hits 7 baseline test runs in two partner-project
   test codeunits.
 - **What it costs:** the daemon does not keep that refusal, so PR-250 cuts each codeunit's entry before the refused test.
   **1,504 c3 mutants read `error`**; in y3 the same sites were 182 killed and 1,233 survived (R1187).
@@ -23,7 +23,7 @@ mutant data stay under /coord.
 - **What a keep row does:** no cut for this text at all, so those codeunits' tests run in sequence with the earlier tests'
   state intact, and the tail route never fires there. It covers the 895 AND the 595.
   - The flag runs tails alone, and PR-302 found one al-runner false kill that way (M13065, upstream #8721). That mutant is in
-    this set, so the DO check watches it.
+    this set, so the kept-vs-fresh check watches it.
 - **Both are needed:** the keep row is the faithful fix for these texts, and the flag stays the general route for every
   other unkept refusal (codeunits 68874, 68906 and 68959).
   - Whichever lands second re-predicts: for PR-344's partner-project re-check, two test codeunits leave the tail route. Agreed with
@@ -70,8 +70,8 @@ mutant data stay under /coord.
   - These rows reach no leg-C case (no family cell produces them), so PR-363's pinned map lists them under "no family
     cell yet".
 
-## The kept-vs-fresh DO check (before the rows can land; PR-354's kit, `keepcheck/`)
-- **The workspace:** PR-190's instrumented DO workspace and the test app, with the binary pinned to main-bf3a3e863
+## The kept-vs-fresh partner-project check (before the rows can land; PR-354's kit, `keepcheck/`)
+- **The workspace:** PR-190's instrumented partner-project workspace and the test app, with the binary pinned to main-bf3a3e863
   (sha256 and version checked).
 - **The mutants (review):** chosen by reach (y3's coverage), not by t1 verdict.
   - Per codeunit: 4 from the 775 covered by a refused test AND a later test, spread over the refused tests that reach them.
@@ -98,7 +98,7 @@ mutant data stay under /coord.
   and it is filed with R1187.
 - **When:** the check runs after PR-359's A+B, on the orchestrator's word (one light process, CPUs 0-11 or 12-21 as given).
 
-## The prediction for the next full DO run on current with the rows (the hard claims)
+## The prediction for the next full partner-project run on current with the rows (the hard claims)
 - **The run pinned (review LOW):** main-bf3a3e863 (sha256 and version checked), c3's settings, and `refusedCutTail` as in
   c3 (absent, so off). V below holds only if both match c3; otherwise it is void.
 - **V:** no verdict moves outside the cut mutants of codeunits 68975 and 68984 (per site key, against c3).
@@ -110,7 +110,7 @@ mutant data stay under /coord.
   `survived` is listed by mutant, with its killing test.
   - A killing test after a refused test in the same codeunit is a BLOCK, unless that mutant is explained one by one (for
     example, a kill y3 missed for a named reason).
-  - y3 ran these tests with no refusal, so it is the closest stand-in for a full run on DO.
+  - y3 ran these tests with no refusal, so it is the closest stand-in for a full run on that project.
 - **Lost kills:** of the 182 y3 kills among them, at least 150 read `killed` again. Each that does not is listed.
 - **Against t1:** every verdict that differs from t1's among the 895 is listed. That is not a block, since t1 ran on another
   binary (main-ccd0f823d) and ran tails alone.

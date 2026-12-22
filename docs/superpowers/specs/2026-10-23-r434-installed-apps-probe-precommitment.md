@@ -82,8 +82,8 @@ procedure would take.
   - LethAL Control;
   - the gates' fixture apps (`LethAL Sandbox ...`, the tests apps, the credit-limit demo on bc1);
   - the probe itself;
-  - on bc3 also the 5 Continia apps.
-  - bc1 and bc2 have the same Microsoft set; bc3 adds Continia.
+  - on bc3 also the 5 partner apps.
+  - bc1 and bc2 have the same Microsoft set; bc3 adds the partner apps.
 - **The fixture targets that gates publish instrumented carry minted versions** (`<major>.<minor>.<days>.<halfSeconds>`),
   so the list changes every time any gate runs on that server. Folding the raw list into a digest would therefore
   invalidate every project's verify on a shared server whenever any other project publishes. The ruling must weigh

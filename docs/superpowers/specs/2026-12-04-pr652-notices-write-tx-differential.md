@@ -11,7 +11,7 @@ call. Branch `lethal/pr-652` first fixes how it keys a call: by the receiver's r
   name used statically types its chain.
 - Unqualified static Database and Text calls (`Commit()`, `CopyStr(...)`) now key like their qualified form. Before
   the fix they were not counted at all.
-- On DO, 10,218 keyed calls became 11,200.
+- On a partner project, 10,218 keyed calls became 11,200.
 - Blob field streams, which the old keying ranked first, are already covered by io-streams.
 
 The top group that does not depend on the server (union of c8 tests that reach a call):
@@ -41,7 +41,7 @@ Left out because the answer depends on the server or on the runner: `Today`, `Ta
   cells (AL0821, AL0820, AL0667).
 
 ## Runs, and which runner (the orchestrator's condition)
-DO's test codeunits set `TestPermissions = Disabled`, which forces codeunit isolation. None of them sets
+The partner project's test codeunits set `TestPermissions = Disabled`, which forces codeunit isolation. None of them sets
 `RequiredTestIsolation`. LethAL runs each DO test method as its own `Codeunit.Run` under the stock runner
 (`LC Run Many`). The family uses the same `TestPermissions = Disabled`.
 

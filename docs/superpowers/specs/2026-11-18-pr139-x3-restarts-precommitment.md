@@ -10,7 +10,7 @@ The review checked §1's figures and found them right:
 - that no verdict changed;
 - that the partner project runs under isolation "test", with no BindSubscription in the 9 test codeunits.
 
-- **H1 (high): the planned cells do not cover DO's states at the refusal.**
+- **H1 (high): the planned cells do not cover the partner project's states at the refusal.**
   - Six of the 9 tests reach it deeper than a plain TryFunction:
     - a TestPage with four modal handlers (`U_FieldPickerHopIntoAnUnpinnableKey_TakesTheValueTyped`);
     - a table's `OnInsert` mid-Insert (`VariantEntry_Insert_CreatesRecord`);
@@ -19,7 +19,7 @@ The review checked §1's figures and found them right:
     `TryCanonicalizeTypedValue`.
   - **Why it matters:** the drift guard (`keptRefusalDrift`) compares only rows before the first covering test. So a
     dirty kept daemon could score a later covering test's failure as a kill, unchecked.
-  - **Fixed: a direct check on DO itself is now a condition of the keep (§2 step 3),** PR-134's method (`drive.ts`, the
+  - **Fixed: a direct check on the project itself is now a condition of the keep (§2 step 3),** PR-134's method (`drive.ts`, the
     guarded `do-cloud-guard` copy). It covers every DO state at once.
   - The census stays as the class proof, with two state cells added (§2 step 1).
 - **M2 (medium): no prediction could catch a moved verdict.**
@@ -123,7 +123,7 @@ prefetch close is not: a prefetch batch carries many mutants, and the next mutan
    - a cell per extra target type from step 0.
 2. **The census:** `keep-census.ts --family x3-refusals --refusers 7` under `heavy-slot.sh --peak serve`, on
    edge-4ebfe7913.
-3. **(H1) The direct check on DO** (PR-134's method: `drive.ts` over a guarded copy of DO, with M28736's mutation applied
+3. **(H1) The direct check on the partner project** (PR-134's method: `drive.ts` over a guarded copy of it, with M28736's mutation applied
    behind its guard):
    - drive the 7 test codeunits that closed the daemon live in x3 (68936, 68975, 68916, 68973, 68984, 68972, 68985),
      then M28736's remaining plan;

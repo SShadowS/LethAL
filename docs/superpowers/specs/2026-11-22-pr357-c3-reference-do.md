@@ -42,7 +42,7 @@ PR-330's). c3 becomes the reference for PR-256's stop-groups A/B and PR-347's fl
 2. **PR-340's carry walk:** a c2 `survived` may become `killed` only with the `[singleinstance-carry-killed]` note. A
    survivor may gain `[singleinstance-carry-unobservable]`, `[singleinstance-carry-walked]` or
    `[singleinstance-carry-walk-failed: …]` with no verdict change. The counts are reported.
-3. **0 partner-login refusals** (#8239's fix; DO never hit it, PR-334).
+3. **0 partner-login refusals** (#8239's fix; the partner project never hit it, PR-334).
 4. **Every other verdict or `killingTest` move against c2 is a BLOCK to analyse, not to excuse.** That covers any move outside
    predictions 1 and 2, joined on the full site key (file, line, operator, start, end). Each is listed with c2's and c3's
    verdict, killingTest and note.

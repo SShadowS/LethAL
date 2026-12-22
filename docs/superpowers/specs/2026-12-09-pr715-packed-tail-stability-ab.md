@@ -2,7 +2,7 @@
 
 ## The change
 Today `measureTailStability` (al-runner-v3-backend.ts, PR-297) runs each green test of a PR-250 cut ALONE, with no
-mutant active, each on its own throwaway daemon. On a full DO run that is 62 serial calls, 443.7 s on the critical
+mutant active, each on its own throwaway daemon. On a full partner-project run that is 62 serial calls, 443.7 s on the critical
 path (PR-715's pricing).
 
 The change: per cut codeunit, ONE throwaway daemon. On it, the codeunit's green tail tests go as single-test entries

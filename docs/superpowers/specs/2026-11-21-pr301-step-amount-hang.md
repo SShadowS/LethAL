@@ -53,9 +53,9 @@ Evidence: `/coord/handoff/PR-301/final-diff-<set>.txt`, `corpus4.log`.
 | set | removed | added | tuples moved | ordinals moved |
 |---|---|---|---|---|
 | fixtures (31 projects) | 1 (`sandbox-optin` `OptinLogic.Codeunit.al`, `remove-assignment`) | 0 | 0 | 0 |
-| CDO (6) | 0 | 0 | 0 | 0 |
-| DC (14) | 0 | 0 | 0 | 0 |
-| DO (7) | 0 | 0 | 0 | 0 |
+| partner corpus A (6) | 0 | 0 | 0 | 0 |
+| partner corpus B (14) | 0 | 0 | 0 | 0 |
+| partner corpus C (7) | 0 | 0 | 0 | 0 |
 | BC.History (519) | 5 (3 distinct files, `remove-assignment`) | 0 | 0 | 0 |
 
 - **Every removed site is a real hang, read by eye:**
