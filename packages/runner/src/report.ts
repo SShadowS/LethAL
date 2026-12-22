@@ -5579,7 +5579,8 @@ export function renderConsole(r: SessionReport): string {
   if (r.resumedFrom !== undefined) {
     lines.push(
       `RESUMED: ${r.resumedFrom.carriedMutants} verdict(s) carried from run ${r.resumedFrom.runId} without re-executing. They were measured over the same source (identity-matched) and the same scope, but by a different published artifact in an earlier session.${
-        r.resumedFrom.carriedMutants === 0
+        // R1505: with a shaped kill the count can be 0 although verdicts were carried and then replaced.
+        r.resumedFrom.carriedMutants === 0 && (r.shapedRecheck?.killed ?? 0) === 0
           ? " Nothing was actually carried — the prior run had no reusable verdict, so this run measured everything itself."
           : ""
       }${

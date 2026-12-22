@@ -882,7 +882,8 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
   let sawTestCosts = false;
   let currentRunId: number | undefined;
   const runIdsWithTestCosts = new Set<number>();
-  const carriedFromRunIds: number[] = [];
+  /** The rows still carried at the end: the shaped recheck takes out one it kills (R1505). */
+  const carriedRows: Extract<RunEvent, { type: "mutant-carried" }>[] = [];
   const outcomes: SessionOutcome[] = [];
   const invalidations: BatchInvalidation[] = [];
   const degradedWindows: DegradedWindow[] = [];
@@ -894,8 +895,6 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
   const pruneAudits: FoldedPrune["audits"][number][] = [];
   let sawPrune = false;
   let pruneUnchecked: string | undefined;
-  let carriedCount = 0;
-  let carriedAcrossRestartCount = 0;
   let strandedSkipCount = 0;
 
   for (const e of events) {
@@ -1231,9 +1230,7 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
         }
         break;
       case "mutant-carried":
-        carriedCount += 1;
-        if (e.acrossRestart === true) carriedAcrossRestartCount += 1;
-        carriedFromRunIds.push(e.fromRunId);
+        carriedRows.push(e);
         outcomes.push({
           mutant: e.mutant,
           verdict: e.verdict,
@@ -1404,8 +1401,25 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
           stopEvidence: _stopEvidence,
           killingTestRef: _killingTestRef,
           coveredByStart: _coveredByStart,
-          ...rest
+          ...kept
         } = prior;
+        let rest = kept;
+        if (prior.carried === true) {
+          // R1505: this run decided the verdict, so the row is no longer carried, and the earlier run's figures go.
+          const {
+            carried: _carried,
+            priorDurationMs: _priorDurationMs,
+            guardReached: _guardReached,
+            reachedBy: _reachedBy,
+            reachMeasuredInRun: _reachMeasuredInRun,
+            ...own
+          } = kept;
+          rest = own;
+          const c = carriedRows.findIndex(
+            (r) => r.batchIndex === e.batchIndex && r.mutant.mutantId === e.mutant.mutantId,
+          );
+          if (c >= 0) carriedRows.splice(c, 1);
+        }
         const coveringTests = [
           ...new Set([...(prior.coveringTests ?? []), ...e.coveringTests]),
         ].sort();
@@ -1471,6 +1485,7 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
     }
   }
 
+  const carriedAcrossRestart = carriedRows.filter((r) => r.acrossRestart === true).length;
   if (!sawMutationSetGenerated) {
     throw new Error(
       "foldEvents: no mutation-set-generated event in this stream — a report cannot be built " +
@@ -1712,15 +1727,15 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
       ? { testSymbolsUnverifiedFiles: [...unverifiedTestFiles] }
       : {}),
     ...(statics.stopHungSessions === true ? { stopHungSessions: true } : {}),
-    // R47: `carriedMutants`/`skippedStranded` are counted 1:1 from `mutant-carried`/
-    // `mutant-skipped-stranded` events, NOT threaded through `resume-resolved` — see that event's
+    // R47: `carriedMutants`/`skippedStranded` are counted 1:1 from `mutant-carried` (less the rows the shaped
+    // recheck killed, R1505)/`mutant-skipped-stranded` events, NOT threaded through `resume-resolved` — see that event's
     // doc comment (events.ts) for why: it is emitted before any mutant event runs, so it can only
     // ever carry what --resume found CARRYABLE, never what this run actually carried.
     ...(resumeFromRunId !== undefined
       ? {
           resumedFrom: {
             runId: resumeFromRunId,
-            carriedMutants: carriedCount,
+            carriedMutants: carriedRows.length,
             skippedStranded: strandedSkipCount,
             ...(resumePriorBcBuild !== undefined ? { bcBuild: resumePriorBcBuild } : {}),
             ...(resumePriorControlVersion !== undefined
@@ -1729,7 +1744,7 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
           },
         }
       : {}),
-    ...(carriedAcrossRestartCount > 0 ? { carriedAcrossRestart: carriedAcrossRestartCount } : {}),
+    ...(carriedAcrossRestart > 0 ? { carriedAcrossRestart } : {}),
     timings: { totalMs, generateMutationSetMs, deployMs, baselineMs },
     baselineTests,
     ...(testMethods !== undefined ? { testMethods } : {}),
@@ -1739,7 +1754,7 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
             testCostEntries,
             outcomes,
             new Set(invalidations.map((i) => i.batchIndex)),
-            carriedFromRunIds.filter((id) => !runIdsWithTestCosts.has(id)).length,
+            carriedRows.filter((r) => !runIdsWithTestCosts.has(r.fromRunId)).length,
             testMethods,
           ),
         }

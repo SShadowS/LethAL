@@ -37,14 +37,18 @@ export interface ShapedTarget extends RecheckTarget {
   readonly shapedCodeunits: readonly string[];
 }
 
-/** The `survived` rows whose covering codeunits include a shaped one (by name, case-insensitive). */
+/**
+ * The `survived` rows whose covering codeunits include a shaped one (by name, case-insensitive). R1505: a row `--resume`
+ * carried counts too. The run that scored it was stopped, so it was never rechecked; its `coveringTests` are this run's.
+ */
 export function shapedTargetsOf(
   events: readonly RunEvent[],
   shaped: ReadonlyMap<string, TestCodeunitShape>,
 ): ShapedTarget[] {
   const out: ShapedTarget[] = [];
   for (const e of events) {
-    if (e.type !== "mutant-scored" || e.verdict !== "survived") continue;
+    if (e.type !== "mutant-scored" && e.type !== "mutant-carried") continue;
+    if (e.verdict !== "survived") continue;
     const cus = [...new Set(e.coveringTests.map(codeunitOfQualified))];
     const hit = cus.filter((c) => shaped.has(c.toLowerCase()));
     if (hit.length === 0) continue;
