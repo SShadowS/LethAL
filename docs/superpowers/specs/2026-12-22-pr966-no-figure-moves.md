@@ -2,7 +2,8 @@
 
 Written 2026-12-22, before any gate ran on the branch.
 
-**The change.** `maskAlNonCode` reads a multi-line string `@'...'` to its closing quote. Object headers and test codeunits that the line scans missed are found.
+**The change.** `maskAlNonCode` reads a multi-line string `@'...'` to its closing quote, and no string or `/*` in `#region` text. Object headers that
+the line scan missed are taken from the parse tree, and unquoted names are read in any letters.
 
 **The scheme stays at 50.** R1513 says why.
 
