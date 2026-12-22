@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**38 of 1458 records have work left (`tracked: PR-NNN` names the coord task).**
+**37 of 1458 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -914,7 +914,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R581** · An al-runner --server baseline that fails before running any test reports "returned: <no tests>" and hides al-runner's own reason ("BC version selection failed ... minimum 28.6") · [R581.md](docs/roadmap/R581.md) · closed 2026-10-23 — retired with the .NET al-runner (R654): the v2 --server baseline path was deleted in R654…
 - **R583** · al-runner 069cbf32 fails itest:alrunner's --server + resource-selector leg: NavNclResourceNotFoundException for 'active-mutant.txt' · [R583.md](docs/roadmap/R583.md) · done (3d826909)
 - **R586** · The al-runner-v3 backend: the Rust al-runner v3 (formerly al-runtime-rs), its contract measured first (owner request) · [R586.md](docs/roadmap/R586.md) · done (8a71e87d)
-- **R584** · Backwards compatibility for user apps below runtime 17 (after LethAL's release) · [R584.md](docs/roadmap/R584.md) · tracked: PR-787
+- **R584** · Backwards compatibility for user apps below runtime 17 (after LethAL's release) · [R584.md](docs/roadmap/R584.md) · done (86add0877)
 - **R594** · Owner step: install the Continia stack on a Linux BC server, so the CDO slice can be measured live again now that Cronus28 is parked · [R594.md](docs/roadmap/R594.md) · done (c9fc4573)
 - **R589** · Three extra BC 28.4 servers (BC on Linux) on server1 for parallel LethAL gates: bc1, bc2, bc3 · [R589.md](docs/roadmap/R589.md) · done (f17a41d9)
 - **R591** · The bcdev itests and LethAL's altool publish ignore a non-default port, so bc2 and bc3 configs would reach bc1 · [R591.md](docs/roadmap/R591.md) · done (f17a41d9)
@@ -1339,7 +1339,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1276** · The daemon-churn guard's unit: one mutant's refusals can stop a whole session (ServiceDeclaration: one mutant closed the daemon 50 times in a row, then about 345 mutants went unscored); proposed: a per-mutant cap of 9 refusal closes beside the unchanged session guard · [R1276.md](docs/roadmap/R1276.md) · done (d482c0697, PR-545) — a per-mutant cap of 9 LIVE refusal closes; a capped finish does not reset the…
 - **R1277** · DO's refusal families by coverage cost (c6): of the top 6, five are still refused on main-652f16918 (#8592's new key shape, #8254, #8219, #8486, #8213) and #8172's shape now runs; BC 28.4 answers every refused shape, so all five went to al-runner as data and nothing needed a new issue · [R1277.md](docs/roadmap/R1277.md) · tracked: PR-871
 - **R1279** · A hybrid run (al-runner-v3's verdict where a gate trusts it, BC for the rest) could trust 43-55% of a partner project's mutants (46-77% of BC's test time) once upstream #8002 is fixed: built (PR-556), not yet usable (no proven configuration) · [R1279.md](docs/roadmap/R1279.md) · tracked: PR-775
-- **R1282** · What stands between al-runner's verdicts and BC's on DO (PR-551): over 6,953 joined mutants, v3 current misses 781 BC kills (777 of them #8002) and adds 117 (112 are tests BC's headless session cannot pass); a safe trust rule saves about 0.5% of BC's time today and would cover 94% of mutants once #8002, and on Queue #7854's system-table permission denial, are fixed · [R1282.md](docs/roadmap/R1282.md) · tracked: PR-860
+- **R1282** · What stands between al-runner's verdicts and BC's on a partner project (PR-551): over 6,953 joined mutants, v3 current misses 781 BC kills (777 of them #8002) and adds 117 (112 are tests BC's headless session cannot pass); a safe trust rule saves about 0.5% of BC's time today and would cover 94% of mutants once #8002, and on Queue #7854's system-table permission denial, are fixed · [R1282.md](docs/roadmap/R1282.md) · tracked: PR-860
 - **R1283** · Lever #1 of the hybrid gate (PR-563: 207 Email rows, 46,850 s of BC time held by G5) is COMPANY STATE, not al-runner: bc4's company has a "CDO Setup" row, so DO's license gate opens and the test reaches template discovery; al-runner's fresh company has none, so DO runs unlicensed on that path · [R1283.md](docs/roadmap/R1283.md) · closed 2026-12-10 — merged into R1279: the project's reference has no such setup row (answered), so v3 stays…
 - **R1284** · A same-server pause-and-resume re-runs every error: decide a resume carry (or a cross-resume warm cache) from a master-pin measurement · [R1284.md](docs/roadmap/R1284.md) · closed 2026-12-01 — no resume carry needed on master; PR-538 leaves no unstable rows, measured by resume565…
 - **R1286** · VERIFY's CLI-spawning script tests time out at the default 5 s when load rises DURING the run: the 15 s per-test timeout is chosen from pressure at START only, so a quiet start and a busy middle fails a clean head · [R1286.md](docs/roadmap/R1286.md) · done (8247a77b8)
@@ -1505,7 +1505,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1492** · Reusing the main session's daemons for the withheld-kill recheck (R1190's lever) is worth about 45 s on a current full partner-project run, against a design change in the verdict path · [R1492.md](docs/roadmap/R1492.md) · closed 2026-12-21 — measured limit: about 45 s of a 12,045 s run; the recheck keeps its own build and daemons
 - **R1493** · edge-b9ee01f4a reworded the GoToKey-descending refusal ("... for a row of the view that no case measures with this many rows above the rows held"), so the serve keep-list no longer matches it and leg C reads 56 kept rows, not 57 · [R1493.md](docs/roadmap/R1493.md) · done (f9ae4b231)
 - **R1494** · The daily upstream scan does not see a fix that is merged while its al-runner issue stays open (label `waits: pin-bump`), so records go on waiting after their trigger has fired · [R1494.md](docs/roadmap/R1494.md) · done (53fe7f8e0)
-- **R1495** · al-runner keeps a Blob that BC drops when a temporary record is read with FindSet without CalcFields, copied and inserted (al-runner #11072), so a remove-calcfields mutant can survive there and be killed on BC; R1282's trust rule cannot see it · [R1495.md](docs/roadmap/R1495.md) · tracked: PR-860
+- **R1495** · al-runner keeps a Blob that BC drops when a temporary record is read with FindSet, FindLast, Find or Next without CalcFields, copied by assignment and inserted (al-runner #11072), so a remove-calcfields mutant can survive there and be killed on BC; R1282's trust rule cannot see it · [R1495.md](docs/roadmap/R1495.md) · tracked: PR-860
 
 ---
 
