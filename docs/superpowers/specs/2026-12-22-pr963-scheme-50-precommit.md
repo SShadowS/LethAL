@@ -18,6 +18,7 @@ The comparison is not blind: on an invented table with both shapes it shows both
 | file | expected change |
 |---|---|
 | `al-runner-v3.` `carry`, `layout`, `multiobject`, `recheck`, `shaped`, `symbols-lethala`, `symbols-lethalb`, `tables`, `tailcut`, `wrapped` (`.baseline.json`) | one line each: `"identityScheme": 49` becomes `50` |
+| `fixtures/sandbox-harden/lethal.equivalent.json` (the committed mark of `itest:harden`) | its scheme line, 49 to 50; the key stays |
 | every BC baseline | none. `tables` and `bcdev.prune` join `LAGGING_SCHEME` |
 | any figure, warning set, verdict, killing test, key or text hash | none |
 
