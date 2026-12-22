@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { ownTimeout } from "@lethal/engine/own-timeout";
 import {
   type ClientDriverCommand,
   ClientDriverCommandError,
@@ -253,27 +254,35 @@ describe("client driver (fake sidecar)", () => {
       return { parent, logFile, readUntil };
     }
 
-    test("the first one leaves the driver alive: the op runs to End and close", async () => {
-      const { parent, logFile, readUntil } = await parentMidOp();
-      process.kill(-parent.pid, "SIGINT");
-      expect(await readUntil("finished\n")).toBe("mid-op\nfinished\n");
-      expect(await parent.exited).toBe(0);
-      const log = readFileSync(logFile, "utf8");
-      expect(log).toContain('"end"');
-      expect(log).toContain('"close"');
-    }, 30_000);
+    test(
+      "the first one leaves the driver alive: the op runs to End and close",
+      async () => {
+        const { parent, logFile, readUntil } = await parentMidOp();
+        process.kill(-parent.pid, "SIGINT");
+        expect(await readUntil("finished\n")).toBe("mid-op\nfinished\n");
+        expect(await parent.exited).toBe(0);
+        const log = readFileSync(logFile, "utf8");
+        expect(log).toContain('"end"');
+        expect(log).toContain('"close"');
+      },
+      ownTimeout(30_000),
+    );
 
-    test("when LethAL itself is killed, the driver sees its input close and ends, without End", async () => {
-      const { parent, logFile } = await parentMidOp();
-      parent.kill("SIGKILL");
-      await parent.exited;
-      const until = Date.now() + 10_000;
-      while (!readFileSync(logFile, "utf8").includes("closed-on-stdin") && Date.now() < until)
-        await Bun.sleep(20);
-      const log = readFileSync(logFile, "utf8");
-      expect(log).toContain("closed-on-stdin");
-      expect(log).not.toContain('"end"');
-    }, 30_000);
+    test(
+      "when LethAL itself is killed, the driver sees its input close and ends, without End",
+      async () => {
+        const { parent, logFile } = await parentMidOp();
+        parent.kill("SIGKILL");
+        await parent.exited;
+        const until = Date.now() + 10_000;
+        while (!readFileSync(logFile, "utf8").includes("closed-on-stdin") && Date.now() < until)
+          await Bun.sleep(20);
+        const log = readFileSync(logFile, "utf8");
+        expect(log).toContain("closed-on-stdin");
+        expect(log).not.toContain('"end"');
+      },
+      ownTimeout(30_000),
+    );
   });
 
   test("the driver sends nothing between End and close except on go", async () => {
