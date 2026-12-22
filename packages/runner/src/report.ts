@@ -288,6 +288,8 @@ export interface DeclarativeSiteFile {
  * already written and archived as v2, which is a worse lie than the one it corrects. v2 is recorded
  * as having two shapes, the schema describes the one this build writes, and the rule applies from
  * here.
+ *
+ * R188: the next bump also removes `notInstrumented` and `declarativeSites` and makes `excludedSites` required (a test holds this).
  */
 export const REPORT_SCHEMA_VERSION = 3;
 

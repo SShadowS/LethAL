@@ -297,6 +297,12 @@ export function bcReachPruneFromEnv(
   };
 }
 
+/** R1450: said when a run uses the evidence store. Set in the config but not used, the store is never opened, so nothing is said. */
+export function replayEvidenceWarning(s: BcReachPruneSettings | undefined): string | undefined {
+  if (s?.reuse === undefined) return undefined;
+  return "[lethal] replay evidence is on (bcdev.replayEvidenceStore): the slowdown check compares a run only with its own baseline, so it can miss a server that was slow from the start or got slower, and the stored evidence may be wrong (R1450).";
+}
+
 /** PR-671 §3 refusals of `on`, by name, before any call: it needs the evidence store (the qualification lives there) and never seeds. */
 export function assertBcReachPruneOn(s: BcReachPruneSettings): void {
   if (s.mode !== "on") return;

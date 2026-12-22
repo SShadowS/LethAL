@@ -1511,6 +1511,39 @@ describe("runFromCli (R674 — envTool configured but ignored under al-runner-v3
     expect(error).toContain('missing the "bcdev" section');
     expect(warnings.some((w) => w.includes("envTool") && w.includes("IGNORED"))).toBe(false);
   });
+
+  // R1450: a run that uses the evidence store says that the slowdown check can miss a slow server.
+  it("R1450: a bcdev run that uses replayEvidenceStore says so once; one that only names it does not", async () => {
+    const path = join(scratch("lethal-cfgtest-"), "lethal.config.json");
+    await writeFile(
+      path,
+      JSON.stringify({
+        bcdev: {
+          ...BCDEV_RAW,
+          coverageMode: "fenced",
+          replayEvidenceStore: "/x/evidence.sqlite",
+        },
+      }),
+      "utf8",
+    );
+    const run = {
+      ...RUN_CONFIG_BCDEV,
+      configPath: path,
+      dbPath: ":memory:",
+      groupRuns: { requestCeilingMs: 420_000 }, // the prune refuses any other
+    };
+    const said = async () =>
+      (await warningsOf(run)).warnings.filter((w) => w.includes("R1450")).length;
+    const before = process.env.LETHAL_BC_REACH_PRUNE ?? ""; // empty is read as unset
+    try {
+      process.env.LETHAL_BC_REACH_PRUNE = "";
+      expect(await said()).toBe(0);
+      process.env.LETHAL_BC_REACH_PRUNE = "on";
+      expect(await said()).toBe(1);
+    } finally {
+      process.env.LETHAL_BC_REACH_PRUNE = before;
+    }
+  });
 });
 
 // ————————————————————————————————————————————————————————————————————————

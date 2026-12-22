@@ -1,10 +1,11 @@
 // R670: the tar rebuild script's argument refusals. They run before anything is extracted or built,
 // so no tar and no alc are needed here. Linux only, like kraken-setup.test.ts: the script runs only
 // in the kraken image, and Git Bash's `realpath` spells Windows paths differently (CI run 39882085249).
-import { test as bunTest, afterEach, expect } from "bun:test";
+import { afterEach, test as bunTest, expect } from "bun:test";
 import { spawnSync } from "node:child_process";
 import {
   chmodSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -78,8 +79,22 @@ test("the default secret path is the real kraken delivery, refused as such wheth
 // R1128: a dependency with a symbol-sets.json is built under its first set. A fake alc records its
 // arguments and writes its /out file, so the whole script runs on a two-project tar.
 function rebuild(symbolSets: string | undefined): string[] {
+  const { r, log } = rebuildRun(symbolSets, "new Map([])");
+  expect(r.stderr).toBe("");
+  expect(r.status).toBe(0);
+  return readFileSync(log, "utf8").trim().split("\n");
+}
+
+/** `pending`: the value of NOT_YET_IN_TAR in the repo's fixture-symbols.ts; undefined leaves the constant out. */
+function rebuildRun(symbolSets: string | undefined, pending: string | undefined) {
   dir = realpathSync(mkdtempSync(join(tmpdir(), "lethal-r1128-")));
   const repo = join(dir, "repo");
+  const itest = join(repo, "packages", "runner", "itest");
+  mkdirSync(itest, { recursive: true });
+  writeFileSync(
+    join(itest, "fixture-symbols.ts"),
+    `${pending === undefined ? "" : `const NOT_YET_IN_TAR: ReadonlyMap<string, string> = ${pending};\n`}const other = ["fixtures/elsewhere"];\n`,
+  );
   const dep = { name: "Dep", publisher: "LethAL", version: "1.0.0.0" };
   mkdirSync(join(repo, "fixtures", "dep"), { recursive: true });
   writeFileSync(join(repo, "fixtures", "dep", "app.json"), JSON.stringify(dep));
@@ -103,7 +118,10 @@ function rebuild(symbolSets: string | undefined): string[] {
   mkdirSync(join(src, "examples", "ex", ".alpackages"), { recursive: true });
   writeFileSync(join(src, "examples", "ex", ".alpackages", "Microsoft_System.app"), "sys");
   mkdirSync(join(src, "extensions"));
-  expect(spawnSync("tar", ["-cf", join(dir, "old.tar"), "-C", src, "fixtures", "examples", "extensions"]).status).toBe(0);
+  expect(
+    spawnSync("tar", ["-cf", join(dir, "old.tar"), "-C", src, "fixtures", "examples", "extensions"])
+      .status,
+  ).toBe(0);
   const alcDir = join(dir, "alc");
   mkdirSync(alcDir);
   const log = join(dir, "alc-args.txt");
@@ -116,10 +134,32 @@ function rebuild(symbolSets: string | undefined): string[] {
     LETHAL_ALC_DIR: alcDir,
     FIXTURE_SYMBOLS_OLD_TAR: join(dir, "absent.tar"),
   });
+  return { r, log };
+}
+
+test("R1364: a project in NOT_YET_IN_TAR that the old tar has no symbols for is refused, before any build", () => {
+  const { r, log } = rebuildRun(
+    undefined,
+    'new Map([\n  ["fixtures/dep", "R1"],\n  ["fixtures/new-pair", "R2"],\n])',
+  );
+  expect(r.status).toBe(2);
+  expect(r.stderr).toContain("refused: fixtures/new-pair is in NOT_YET_IN_TAR");
+  expect(existsSync(log)).toBe(false);
+});
+
+test("R1364: a listed project whose symbols are in the tar does not stop the rebuild", () => {
+  const { r } = rebuildRun(undefined, 'new Map([["fixtures/dep", "R1"]])');
   expect(r.stderr).toBe("");
   expect(r.status).toBe(0);
-  return readFileSync(log, "utf8").trim().split("\n");
-}
+});
+
+test("R1364: the list that cannot be found is refused, never read as empty; the real file has it", () => {
+  const { r } = rebuildRun(undefined, undefined);
+  expect(r.status).toBe(2);
+  expect(r.stderr).toContain("no NOT_YET_IN_TAR");
+  const real = join(import.meta.dir, "..", "packages", "runner", "itest", "fixture-symbols.ts");
+  expect(readFileSync(real, "utf8")).toMatch(/^const NOT_YET_IN_TAR/m);
+});
 
 test("a dependency with a symbol-sets.json is built under its first set (sandbox-wrapped: WRAPDEF)", () => {
   const args = rebuild('[["WRAPDEF", "WRAPX"], ["OTHER"]]');

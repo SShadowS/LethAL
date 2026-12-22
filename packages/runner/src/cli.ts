@@ -78,7 +78,11 @@ import { readTargetSource } from "./baseline-snapshot";
 import { bcFetch } from "./bc-fetch";
 import { refuseRetiredBcHost } from "./bc-host";
 import { BC_OPERATION_LIMIT_MS, bcBudgetCapMs } from "./bc-operation-limit";
-import { assertBcReachPruneConfig, bcReachPruneFromEnv } from "./bc-reach-prune";
+import {
+  assertBcReachPruneConfig,
+  bcReachPruneFromEnv,
+  replayEvidenceWarning,
+} from "./bc-reach-prune";
 import { BcDevMcpBackend, DEFAULT_COVERAGE_MODE } from "./bcdev-backend";
 import type { BcDevConfig } from "./bcdev-backend";
 import { renderVersion } from "./build-info";
@@ -5376,6 +5380,8 @@ export async function runFromCliWithAccept(
       lend: parsed.skipKnownSurvivors,
     });
   }
+  const evidenceWarning = replayEvidenceWarning(bcReachPrune);
+  if (evidenceWarning !== undefined) console.warn(evidenceWarning);
   // R674 (R18's warning, which R654 S3 deleted with the .NET al-runner's branch): a configured
   // `envTool` section is silently unused on a local runner, since `resolveEnvToolSession` returns
   // early for every backend but bcdev. Warned, not refused: a config file is often shared across

@@ -9,6 +9,7 @@ import {
   capEdge,
   decideShadow,
   layoutDeviation,
+  replayEvidenceWarning,
   replaysDisagree,
   warmEvidence,
 } from "../src/bc-reach-prune";
@@ -44,6 +45,18 @@ describe("bcReachPruneFromEnv", () => {
       { LETHAL_BC_REACH_PRUNE: "shadow", LETHAL_BC_REACH_PRUNE_DOUBLE_REPLAY: "2" },
       "bc-reach-prune-bad-value",
     );
+  });
+  test("R1450: the evidence warning is said only when the run uses the store", () => {
+    const store = "/scratch/evidence.sqlite";
+    const said = (env: Record<string, string>) =>
+      replayEvidenceWarning(bcReachPruneFromEnv(env, store));
+    expect(said({})).toBeUndefined();
+    expect(said({ LETHAL_BC_REACH_PRUNE: "plan" })).toBeUndefined();
+    for (const env of [
+      { LETHAL_BC_REACH_PRUNE: "on" },
+      { LETHAL_BC_REACH_PRUNE: "plan", LETHAL_BC_REACH_PRUNE_REUSE: "1" },
+    ])
+      expect(said(env)).toContain("the stored evidence may be wrong (R1450)");
   });
   test("PR-671: on is read with the evidence store and the audit share; each misuse refused by name", () => {
     const store = "/scratch/evidence.sqlite";
