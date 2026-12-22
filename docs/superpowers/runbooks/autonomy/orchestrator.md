@@ -39,6 +39,10 @@ You coordinate LethAL's autonomous run. You write plans, `task.md` files, decisi
    `/work/tools/al-runner-v3/current` onto a new build only if `itest:alrunner-v3` passes on it, and
    records the result in `.gated`. On failure keep working on the current build and file what
    broke (an R file with the failing summary the script printed, and a coord task that cites it).
+   - **A log line `merged: action:` obliges you** (R1494): a fix that a live record waits on is merged and in `current`, although
+     its issue may still be open. Merged does not mean that our case is served. Run the record's own repro, write
+     `PR <n> read on edge-<commit>` with the reading into the record, then tell the orchestrator. The line comes back
+     each day until the record has those words. A `NOT READ` line means that the scan does not know: read it by hand.
 7. Rewrite your handoff file. Next sweep in 5 to 10 minutes while work is active, 20 to 30
    when waiting on long gates.
 
