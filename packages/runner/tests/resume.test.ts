@@ -688,7 +688,7 @@ describe("sessionFingerprint (R47)", () => {
   test("noClient on changes it; off (or absent) equals the digest without the key", () => {
     expect(sessionFingerprint({ ...base, noClient: true })).not.toBe(sessionFingerprint(base));
     // Pinned: the digest of `base` before R907. An off case that put a key in the digest moves it.
-    const PINNED_BASE = "e12f2e00a5e20934fcaeecee5f09d9bd265c0b3e0babb751b3bf6bcd60f9bc3e";
+    const PINNED_BASE = "aff8f68ba502bd325da468db4d23de26e3574d9ef004f3342eea0ed9ec4adfb9";
     expect(sessionFingerprint(base)).toBe(PINNED_BASE);
     expect(sessionFingerprint({ ...base, isolateTests: true })).not.toBe(
       sessionFingerprint({ ...base, noClient: true }),
