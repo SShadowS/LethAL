@@ -2523,7 +2523,9 @@ export interface SessionReport {
    *
    * `carriedMutants: 0` with a `runId` present is meaningful and not a bug: the prior run had
    * nothing carryable (every verdict was an `error`, or every identity key collided), and the
-   * reader should see that the resume bought nothing rather than assume it worked.
+   * reader should see that the resume bought nothing rather than assume it worked. R1505: a carried
+   * survivor that the shaped recheck killed is this run's row and is not counted, so with
+   * `shapedRecheck.killed` above 0 the count can also be 0 for that reason.
    */
   readonly resumedFrom?: {
     readonly runId: number;
@@ -5580,9 +5582,12 @@ export function renderConsole(r: SessionReport): string {
   if (r.resumedFrom !== undefined) {
     lines.push(
       `RESUMED: ${r.resumedFrom.carriedMutants} verdict(s) carried from run ${r.resumedFrom.runId} without re-executing. They were measured over the same source (identity-matched) and the same scope, but by a different published artifact in an earlier session.${
-        r.resumedFrom.carriedMutants === 0
-          ? " Nothing was actually carried — the prior run had no reusable verdict, so this run measured everything itself."
-          : ""
+        // R1505: with a shaped kill the count can be 0 although verdicts were carried and then replaced.
+        (r.shapedRecheck?.killed ?? 0) > 0
+          ? " A carried survivor that the shaped-survivor recheck killed is not in this number: that kill is this run's own."
+          : r.resumedFrom.carriedMutants === 0
+            ? " Nothing was actually carried — the prior run had no reusable verdict, so this run measured everything itself."
+            : ""
       }${
         // R53: stated separately from the carried count, because it is the opposite kind of fact —
         // these mutants have NO verdict from either run and must not be read as covered.

@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**37 of 1470 records have work left (`tracked: PR-NNN` names the coord task).**
+**38 of 1471 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -1516,6 +1516,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1502** · An empty `--db` ran the whole session on a throwaway database, and an empty `--out` failed only after the run · [R1502.md](docs/roadmap/R1502.md) · done (6ac93e11d)
 - **R1503** · An `envTool` time written as text became NaN: LethAL polled without end, or stopped the tool at once · [R1503.md](docs/roadmap/R1503.md) · done (6ac93e11d)
 - **R1504** · `force-reset-lease` printed a `clear-quarantine` command that could miss the quarantine record · [R1504.md](docs/roadmap/R1504.md) · done (6ac93e11d)
+- **R1505** · al-runner v3: survivors carried by `--resume` never got the shaped recheck, so a mutant that an unstopped run kills stayed `survived` · [R1505.md](docs/roadmap/R1505.md) · tracked: PR-964
 - **R1507** · `warmKills` counted kills that a lost batch or a degraded window had dropped · [R1507.md](docs/roadmap/R1507.md) · done (f605b878b)
 - **R1508** · SURVIVORS BY PROCEDURE merged two objects of one file when both had a member of the same name · [R1508.md](docs/roadmap/R1508.md) · done (f605b878b)
 

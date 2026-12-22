@@ -31,6 +31,10 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 
 ### Fixed
 
+- **al-runner v3: `--resume` now rechecks the survivors it carries** (R1505). A stopped run never did the shaped-survivor
+  recheck for them, and the resumed run left them out, so a mutant that an unstopped run kills could stay `survived`. One
+  the recheck kills now is this run's own row, not `carried`. When the recheck itself is stopped or fails, the warning
+  says that `--resume` does not repeat it and a new run does.
 - **`swap-rec-xrec` no longer mutates the type part of an option or enum value; identity scheme 50** (R1501). In
   `if Rec.Status = Rec.Status::Open then`, the second `Rec.Status` only names the field's type, so swapping it to `xRec`
   changes nothing and the mutant always survived. Now only the compared `Rec.Status` is mutated. Runs stored under scheme
