@@ -23,6 +23,11 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 - **LethAL Control 1.0.0.36 adds `InstalledApps`** (R687); `bun scripts/bc-linux-setup.ts` publishes it. It is needed to
   record test digests and to verify. An older control (1.0.0.29 is still the minimum) runs as before, but the run records
   no test digests, the warning names the control's version, and `lethal verify` refuses `dependency-unreadable`.
+- **`envTool` times must be numbers** (R1503): `timeoutSeconds`, `readyWhen.timeoutSeconds` (both above 0) and
+  `readyWhen.pollSeconds` (0 or more). A quoted number such as `"1800"`, which worked by accident, is refused too: remove
+  the quotes. Text such as `"30m"` made LethAL poll without end, or stop the tool at once.
+- **An empty `--db`, `--out` or `--progress-out` is refused** on every command (R1502). An unset shell variable in
+  `--db "$VAR"` ran the whole session on a throwaway database.
 
 ### Fixed
 
@@ -34,6 +39,11 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 - **`toggle-blank-temporal` is refused where it would stop a loop from ending** (R1500), as `toggle-blank-string` already
   was: `until D = 0D`, `while T <> 0T do`, and a body's `X := 0DT` when the loop ends on `X = 0DT`. Such a mutant ended as a
   timeout and, without `--stop-hung-sessions`, could stop the rest of the run.
+- **`force-reset-lease` prints a `clear-quarantine` command that finds the record** (R1504). When the server was typed
+  without the port the config has, the printed command cleared nothing.
+- **A created environment is never left running unnamed** (R1499). When LethAL creates an environment and cannot go on, it
+  deletes it, and the error names its id. Before, a `deleteEnv` that used a placeholder other than `{envId}` left the
+  environment running. A `deleteEnv` that can never work is refused before anything is created.
 - **A stopped test whose completion could not be read is no longer a kill** (R1478). After LethAL stops a test that
   ran past its budget, it reads whether the test had already finished. BC can fail that read with HTTP 500 when the
   read's new session opens its company (its named-user license check), before any AL runs. The read is now retried

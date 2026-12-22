@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**37 of 1464 records have work left (`tracked: PR-NNN` names the coord task).**
+**37 of 1467 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -1512,6 +1512,9 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1497** · R584's notice `runtime-untested` made the v3 gate fail on master in leg X: the leg's probe app names runtime 16.0, and the committed warning sets did not have the code · [R1497.md](docs/roadmap/R1497.md) · done (5243f0225)
 - **R1498** · edge-53a5b8e20 refuses a stale record buffer beside a RecordRef lock with a new ending ("beside a RecordRef lock, in a shape no cell has"), so the serve keep-list no longer matches leg C's probe · [R1498.md](docs/roadmap/R1498.md) · done (5243f0225)
 - **R1499** · A created, billed environment was left running, with no record and no id in the error, when `envTool.deleteEnv` used a placeholder other than `{envId}` · [R1499.md](docs/roadmap/R1499.md) · done (8315900ad)
+- **R1502** · An empty `--db` ran the whole session on a throwaway database, and an empty `--out` failed only after the run · [R1502.md](docs/roadmap/R1502.md) · done (6ac93e11d)
+- **R1503** · An `envTool` time written as text became NaN: LethAL polled without end, or stopped the tool at once · [R1503.md](docs/roadmap/R1503.md) · done (6ac93e11d)
+- **R1504** · `force-reset-lease` printed a `clear-quarantine` command that could miss the quarantine record · [R1504.md](docs/roadmap/R1504.md) · done (6ac93e11d)
 
 ---
 
