@@ -1586,9 +1586,12 @@ export const V3_SERVE_SAFE_REFUSALS: Readonly<Record<string, RegExp>> = {
    * on #8139 (the measured table has an OnBeforeDeleteEvent subscriber, as leg C's case does). The
    * table name is the only variable part, at most 30 characters (an AL object name) and on one line;
    * the rest is literal.
+   * R1498: edge-53a5b8e20 (al-runner #10898) refuses a RecordRef lock in an unmeasured shape with a second text, in the
+   * same guard, before the write. Both texts are kept whole: the head is shared, and each tail is literal. The new tail
+   * was measured on a kept daemon by leg C's clean check on that build: the readers after it equal a fresh daemon's.
    */
   "stale-buffer-after-lock":
-    /^NotRun: out-of-scope: a stale [^\n]{1,30} buffer from its own write, after a lock other than LockTable or a ReadIsolation read in the open transaction \(not pinned\)$/,
+    /^NotRun: out-of-scope: a stale [^\n]{1,30} buffer from its own write, (?:after a lock other than LockTable or a ReadIsolation read in the open transaction|beside a RecordRef lock, in a shape no cell has) \(not pinned\)$/,
   /**
    * PR-47: DO t6's 64 closes. Measured clean with R-967's kit on edge-5a58a0f16 (`/coord/handoff/PR-47/`):
    * one-shot text equal to DO's; on one kept daemon 27 readers equal to the control, 20 fresh daemons one

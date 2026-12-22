@@ -660,6 +660,16 @@
       "branch": "gotokey-desc-last-row-above-window #1 for a row of the view that no case measures with this many rows above the rows held",
       "line": "NotRun: out-of-scope: GoToKey on a list that opened on the last row of its descending view, for a row of the view that no case measures with this many rows above the rows held (not pinned)",
       "from": "PR-943/serve-keep-clean.edge-b9ee01f4a.json"
+    },
+    {
+      "branch": "stale-buffer-after-lock #1 after a lock other than LockTable or a ReadIsolation read in the open transaction",
+      "line": "NotRun: out-of-scope: a stale R1009 Keep Row buffer from its own write, after a lock other than LockTable or a ReadIsolation read in the open transaction (not pinned)",
+      "from": "R1009-keep/probe/out-edge-5a58a0f16-5a58a0f16/oneshot.json"
+    },
+    {
+      "branch": "stale-buffer-after-lock #1 beside a RecordRef lock, in a shape no cell has",
+      "line": "NotRun: out-of-scope: a stale Serve Stale Row buffer from its own write, beside a RecordRef lock, in a shape no cell has (not pinned)",
+      "from": "PR-960/serve-keep-clean.edge-53a5b8e20.json"
     }
   ]
 }
