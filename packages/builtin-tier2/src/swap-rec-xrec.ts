@@ -146,6 +146,9 @@ function plan(node: ALSyntaxNode): string | null {
   if (replacement === null) return null;
 
   if (!inObservableTrigger(node)) return null;
+  // R1501: in `Rec.Status::Open` the access names the field's TYPE; `xRec.Status::Open` is the same
+  // constant, so the mutant could never be killed.
+  if (node.parent?.rawKind === "qualified_enum_value") return null;
   if (isAssignmentTarget(node)) return null;
   if (isFieldDesignatingArgument(node)) return null;
   if (isReceiverOfQualifiedFieldCall(node)) return null;

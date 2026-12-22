@@ -1515,19 +1515,22 @@ function removeNotEosAfterReadHangs(
   return !reopened;
 }
 
+/** R1500: the blank literals. Exact text: alc rejects `0d`, `0t` and `0dt`. */
+const BLANKS: ReadonlySet<string> = new Set(["''", "0D", "0T", "0DT"]);
+const isBlank = (n: ALSyntaxNode | null): boolean => n !== null && BLANKS.has(n.text.trim());
+
 /**
- * PR-44: `toggle-blank-string` on a blank literal that is an operand of `=` / `<>` in a loop's
- * exit condition, when the other operand is a name the loop body writes. Once the name has emptied,
- * the toggled comparison is stuck at `forced` (`<>`: true, `=`: false). The walk to the loop follows
+ * PR-44, R1500: `toggle-blank-string` or `toggle-blank-temporal` on a blank literal that is an
+ * operand of `=` / `<>` in a loop's exit condition, when the other operand is a name the loop body
+ * writes. Once the name has emptied, the toggled comparison is stuck at `forced` (`<>`: true, `=`: false). The walk to the loop follows
  * R572's polarity: parentheses change nothing, `not` flips `forced`, and a logical node keeps the
  * value stuck only through `and` while it is false or `or` while it is true. The loop then never
  * ends when `forced` is false for a `repeat .. until` or true for a `while`.
  */
 function toggledExitBlankHangs(node: ALSyntaxNode, ctx: SemanticContext, op: string | undefined) {
-  if (op !== "lethal.toggle-blank-string") return false;
+  if (op !== "lethal.toggle-blank-string" && op !== "lethal.toggle-blank-temporal") return false;
   const cmp = node.parent;
-  if (node.rawKind !== ALNodeKind.text_literal || cmp === null) return false;
-  if (node.text.trim() !== "''") return false;
+  if (cmp === null || !isBlank(node)) return false;
   if (cmp.rawKind === "assignment_statement") return toggledAssignedBlankHangs(node, cmp);
   if (cmp.rawKind !== "comparison_expression") return false;
   const pol = exitPolarity(cmp);
@@ -1541,7 +1544,7 @@ function toggledExitBlankHangs(node: ALSyntaxNode, ctx: SemanticContext, op: str
 }
 
 /**
- * PR-53: `X := ''` as a statement of a loop's body (directly or in a branch), toggled: X never
+ * PR-53: `X := ''` (R1500: or a temporal blank) as a statement of a loop's body (directly or in a branch), toggled: X never
  * empties. Refused when the loop's exit, read by `exitPolarity`, needs X blank.
  */
 function toggledAssignedBlankHangs(lit: ALSyntaxNode, asg: ALSyntaxNode): boolean {
@@ -1564,8 +1567,7 @@ function toggledAssignedBlankHangs(lit: ALSyntaxNode, asg: ALSyntaxNode): boolea
     if (hangs || n.rawKind !== "comparison_expression") return;
     const l = n.childForFieldName("left");
     const r = n.childForFieldName("right");
-    const blank = (c: ALSyntaxNode | null) => c !== null && c.text.trim() === "''";
-    const other = blank(l) ? r : blank(r) ? l : null;
+    const other = isBlank(l) ? r : isBlank(r) ? l : null;
     if (other === null || baseNameOf(other) !== name) return;
     const pol = exitPolarity(n);
     hangs = pol?.refuses === true && pol.loop.startIndex === loop.startIndex;
