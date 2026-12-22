@@ -395,9 +395,10 @@ const COMPILED_OUT = ["compiled-out-sites"];
 const HARDEN_DEPENDENTS = ["installed-dependents"];
 const RESUME_REUSED = ["resume-baseline-reused", "resume-reusing-run"];
 const NO_DIGESTS = "test-digests-unavailable";
-const XD_NARROWED = ["only-narrowed-run", "tests-only-narrowed-baseline"];
+// X (d) to (f) run scripts/r586-probe with `only` and `testsOnly`. R1497: its app.json names runtime 16.0, so R584's notice is expected.
+const XD_RUN = ["only-narrowed-run", "runtime-untested", "tests-only-narrowed-baseline"];
 const TABLES = ["non-executable-sites-dropped", "not-instrumentable-files-skipped"];
-// R744: the D legs (CDO 5f2a71d, `only` + `testsOnly`): the two narrowing notices of XD_NARROWED, plus the
+// R744: the D legs (CDO 5f2a71d, `only` + `testsOnly`): the two narrowing notices, plus the
 // pinned checkout's own app.json `logo` path with a backslash (app-json-backslash-path) and five pinned
 // Test/.alpackages apps whose build number exceeds 65535 (dependency-report-source-unavailable).
 // R739: plus resource-rebase-collision (three control-add-ins' Script/Start.js and Script/events.js rebase onto
@@ -575,11 +576,11 @@ export const GATE_WARNINGS: Readonly<Record<string, readonly string[]>> = {
   // docs/superpowers/specs/2026-10-25-r782-serve-row-fields-precommitment-addendum-1.md).
   "al-runner-v3/N1E": [],
   // PR-55 addendum 1 (master 7d4f2688): X (d)'s sleep-mutant cuts run SleeperDoubles alone, so its kills are confirmed alone
-  "al-runner-v3/xd-d": ["alone-confirm", ...XD_NARROWED],
-  "al-runner-v3/xd-e": XD_NARROWED,
-  "al-runner-v3/xd-f1": XD_NARROWED,
-  "al-runner-v3/xd-f2": XD_NARROWED,
-  "al-runner-v3/xd-f3": XD_NARROWED,
+  "al-runner-v3/xd-d": ["alone-confirm", ...XD_RUN],
+  "al-runner-v3/xd-e": XD_RUN,
+  "al-runner-v3/xd-f1": XD_RUN,
+  "al-runner-v3/xd-f2": XD_RUN,
+  "al-runner-v3/xd-f3": XD_RUN,
   "al-runner-v3/Y-A": COMPILED_OUT,
   "al-runner-v3/Y-B": COMPILED_OUT,
   // R739: the wrapped fixture's two-arm #if object is refused by the v3 coverage index (R298), and its 3 mutants

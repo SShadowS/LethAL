@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import {
   legOutcomeOfError,
   observeWithReceiptRefusal,
@@ -22,6 +24,7 @@ import {
   settleThrown,
 } from "../itest/gate-warnings";
 import { HANG_BASELINE_WARNING_CODES } from "../itest/hang-baseline-leg";
+import { runtimeNotice } from "../src/resource-selector";
 
 const warn = (code: string, message: string) => ({ type: "warning", code, message }) as never;
 
@@ -327,6 +330,36 @@ describe("GATE_WARNINGS", () => {
     expect(() => assertGateWarnings("envtool", "run", [], GATE_WARNINGS["envtool/run"])).toThrow(
       /envtool\/run: no committed warning set/,
     );
+  });
+
+  // R1497: R584's notice reached leg X through scripts/r586-probe, a folder its author did not look in.
+  test("R1497: every tracked app.json with a runtime notice is listed with the gate runs that mutate it, and those runs expect the notice", async () => {
+    const runs: Readonly<Record<string, readonly string[]>> = {
+      "scripts/r586-probe/": ["d", "e", "f1", "f2", "f3"].map((x) => `al-runner-v3/xd-${x}`),
+      // no gate runs these
+      "scripts/r389-probe/": [],
+      "packages/runner/tests/fixtures/r214/": [],
+      "packages/runner/tests/fixtures/r364/": [],
+    };
+    const repo = join(import.meta.dir, "../../..");
+    const ls = Bun.spawnSync(["git", "ls-files", "-z", "--", "*app.json"], { cwd: repo });
+    expect(ls.exitCode).toBe(0);
+    const files = ls.stdout.toString().split("\0").filter(Boolean);
+    expect(files.length).toBeGreaterThan(50);
+    const noticed = files.flatMap((file) => {
+      const code = runtimeNotice(readFileSync(join(repo, file), "utf8"))?.code;
+      return code === undefined
+        ? []
+        : [{ dir: Object.keys(runs).find((d) => file.startsWith(d)), file, code }];
+    });
+    expect(noticed.filter((n) => n.dir === undefined)).toEqual([]);
+    expect([...new Set(noticed.map((n) => n.dir))].sort()).toEqual(Object.keys(runs).sort());
+    for (const { dir, code } of noticed)
+      for (const run of runs[dir ?? ""] ?? []) expect(GATE_WARNINGS[run], run).toContain(code);
+    const expecting = Object.keys(GATE_WARNINGS).filter((k) =>
+      GATE_WARNINGS[k]?.some((c) => c.startsWith("runtime-")),
+    );
+    expect(expecting.sort()).toEqual(Object.values(runs).flat().sort());
   });
 
   test("every al-runner-v3 leg that runs a session is pinned, so the update gate never hits an unrecorded set", () => {

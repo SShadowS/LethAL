@@ -999,6 +999,14 @@ A build can have a PIN: the exact readings that differ from alpha.2's expectatio
   `al-runner-v3/xd-d` changes. The re-run at a1aae539 passed every leg, X (d)'s per-mutant checks included: M0001 and M0005
   are killed by `SleeperDoubles`, and M0002-M0004 survive.
 
+**Pre-commitment, R1497 (2026-12-22, before any run with it): the warning sets of leg X (d), (e) and (f) gain `runtime-untested`.**
+- **Why:** these runs mutate `scripts/r586-probe`, whose `app.json` names runtime 16.0. Since R584 (ead5aa7cd) a run on an app below 17.0
+  says so once, at its start. The notice is true and does not depend on the al-runner build.
+- **Exactly five sets change, by this one code each:** `al-runner-v3/xd-d`, `xd-e`, `xd-f1`, `xd-f2` and `xd-f3`. No other set, verdict, killing test or
+  count moves. The probe's runtime stays 16.0.
+- **Seen so far:** only in X (d), in a private gate of edge-53a5b8e20 at 61926c6ec, which failed on it and stopped the leg there. (e) and (f) are read
+  from the code: the same target through the same function.
+
 Leg T is judged against the committed alpha.2 baseline with the pinned keys overridden (`applyTPin`, S4).
 - If a pinned key is absent, repeated, or its committed row is not the pin's `from`, the leg reads at least `held`.
   The default `from` is `survived`/`null`/`null`. Since R804 a row may name another `from`: edge-8078bcf49's
