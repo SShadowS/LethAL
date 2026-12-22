@@ -1,5 +1,7 @@
 # R830 and R831 pre-commitment: a call a loop's progress rests on, and array elements (coord task R-833)
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Build: `lethal/r833` at 37084799, dumped against master's cached dump at 22effbcd (production identity keys, every operator). Dumps ran
 before any live gate. Evidence, with the removed sites: `/coord/handoff/R-833/final/`.
 

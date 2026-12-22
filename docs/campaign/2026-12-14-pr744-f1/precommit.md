@@ -1,5 +1,7 @@
 # PR-744 step 2, f1 only: pre-commitment
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Written 2026-12-14, before the run. Roadmap item: R1282. Evidence: `/coord/handoff/PR-744/` (private DO data; counts and names only
 here).
 

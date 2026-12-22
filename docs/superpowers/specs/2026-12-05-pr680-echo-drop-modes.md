@@ -1,5 +1,7 @@
 # PR-680 design note and pre-commitment: the echo drop with a passed sidecar, with and without stop groups
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Status: r5b (coord PR-680, lethal-code, claimed 2026-12-05), before the rebuild. r5b answers the spec-adversary pass on
 r5 (B1 the assembly dirs, B2 a positive helper identity and a warm cache, S1 a .NET call inside a reader, S2 warm-up
 and an echoed request; orchestrator rulings 2026-12-05). r5 follows the smoke run of the r4 build

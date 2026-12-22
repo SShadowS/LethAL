@@ -1,5 +1,7 @@
 # PR-81 pre-commitment: a non-terminal error met first is held like PR-51's timeout (R1066)
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Coord PR-81 (2026-11-16). R1066, left out of PR-51/R1057 (`2026-11-16-pr51-timeout-class-stable.md`, "Not in scope").
 
 ## The problem

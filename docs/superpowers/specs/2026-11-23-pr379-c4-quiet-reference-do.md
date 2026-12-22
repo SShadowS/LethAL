@@ -1,5 +1,7 @@
 # PR-379 pre-commitment: c4, the next full-DO reference run, and the QUIET speed reference
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Coord PR-379 (lethal-bugs, 2026-11-23), on the orchestrator's word. Written and committed before the run. The kit is in
 `/coord/handoff/PR-379/`: `arm.sh`, `v4.json`, `cut1504.txt`, `compare.py`, and `selftest-c3.txt` (the compare run on c3 itself).
 

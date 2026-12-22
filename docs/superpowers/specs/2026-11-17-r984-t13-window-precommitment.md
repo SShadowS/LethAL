@@ -1,5 +1,7 @@
 # R-984 partner-project window t13 pre-commitment: head e83e0e23 (PR-94 runSelectedOnly on L4 cuts, PR-98, PR-100 TIMING), same build, resume dos3
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Lane lethal-bugs, 2026-11-17, committed before the window starts. Head: master e83e0e23 (t12's 4763e43d + PR-94 3b0f7f49 + PR-98 +
 PR-100 62217afa + PR-101's measurements; PR-102 is pre-committed only). **al-runner: edge-847b1fa5a, pinned by explicit path in
 `/coord/handoff/R-984/v3.do-serve.json` as in t1-t12.** `--resume dos3.sqlite`, `--time-budget 12600` under

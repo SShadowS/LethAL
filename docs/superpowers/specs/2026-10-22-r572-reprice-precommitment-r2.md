@@ -1,5 +1,7 @@
 # R-572 corpus re-price r2: pre-commitment
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Written before any r2 corpus job, and committed to master by lethal-code before the run, on 2026-10-22. Paths, object and procedure names,
 operators and counts only: no corpus source text.
 

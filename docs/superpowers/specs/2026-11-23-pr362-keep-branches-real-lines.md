@@ -1,5 +1,7 @@
 # PR-362 pre-commitment (R1186): every BRANCH of a serve keep entry is tested against a real al-runner line
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Written 2026-11-23, before the build. Measured first (`/coord/handoff/PR-362/branches.ts`, `draft.json`), on PR-361's mined
 rows (`/coord/handoff/PR-361/mined6.json`: 2,347 distinct real row messages, al-runner rows only). Names and numbers only.
 

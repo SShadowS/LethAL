@@ -1,5 +1,7 @@
 # PR-228 spec and pre-commitment: keep the serve daemon after a timeout cut (R1147)
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Lane lethal-bugs, coord PR-228. The measurement is complete (2026-11-19 18:18Z; the method-mode fresh leg paused 17:50-18:01Z for
 preproc's refresh, resumed at request 22). **Ruled YES by the orchestrator (2026-11-19):** keep the daemon after a cut, behind the
 existing drift check, with an off switch; default-on only after a full DO run confirms it. It is built after PERF-10 in

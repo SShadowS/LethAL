@@ -1,5 +1,7 @@
 # PR-41 pre-commitment, step 1: a v3 timeout kill whose NONE confirm passed is not reproduced (R577), so a hang meets the timeout once or twice, not four times
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Status: pre-commitment (coord PR-41, lethal-code, 2026-11-15), before the build. Approved in design by the orchestrator (2026-11-15,
 five conditions, below). Step 2 (refusing hang shapes up front) is separate and lands only after DO window t7 has started (it
 changes the emitted AL, which L5's baseline reuse keys on). Evidence: `/coord/handoff/PR-41/`, `/coord/handoff/R-984/t5-timeouts.md`.

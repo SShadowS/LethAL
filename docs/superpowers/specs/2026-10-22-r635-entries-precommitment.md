@@ -1,5 +1,7 @@
 # R-635 pre-commitment: the serve-entries transport, live legs (nothing run yet)
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Source: plan r3 §10 (`docs/superpowers/plans/2026-10-22-r635-v3-serve-entries.md`), the orchestrator's additions
 (2026-10-22: secondEcho ON/OFF, edge one-shot CONTROL legs) and the build review r1
 (`/coord/reviews/R-635-build/review-r1.md`). No BC server and no lease are needed.

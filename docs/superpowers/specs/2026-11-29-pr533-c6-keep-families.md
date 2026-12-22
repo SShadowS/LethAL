@@ -1,5 +1,7 @@
 # PR-533 pre-commitment v1: keep rows for c6's four largest keepable daemon-closing refusal families
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Coord PR-533 (lethal-code, 2026-11-29), on the orchestrator's word. Written before any build, cell or DO check.
 - **Method:** PR-93's, PR-105's, PR-411's and PR-431's (`docs/superpowers/specs/2026-11-25-pr431-r1214-edge-keep-families.md`).
 - **Measured first,** offline, from c6 (`/coord/handoff/PR-520/c6`: full DO, al-runner edge-e5176a9fd, master

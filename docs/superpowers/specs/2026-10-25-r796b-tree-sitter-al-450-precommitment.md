@@ -1,5 +1,7 @@
 # R796 pre-commitment (R-796b): the tree-sitter-al 4.5.0 upgrade
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Written 2026-10-25 by lethal-bugs, before any build of the upgrade. The merge is HELD until after the talk (not before
 Wed 28 Oct unless the owner says so).
 Basis: R-796's scratch measurement (R796 §"Big-corpus dumps (2026-10-25/26)", master 601b2e98) and R-726c's

@@ -1,5 +1,7 @@
 # PR-191: y2's XML refusal texts on the serve keep-list (pre-commitment)
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Status: r1 (0e295901), committed to master before the family, the census and any keep-list change; amendment 1 (§0), committed
 before any keep-list change (coord PR-191, lethal-bugs, 2026-11-19).
 Evidence: `/coord/handoff/PR-163/y2.run.events.ndjson` and `doy2.sqlite` (read-only), and `/coord/handoff/PR-191/`

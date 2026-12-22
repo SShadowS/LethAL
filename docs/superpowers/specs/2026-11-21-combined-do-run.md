@@ -1,5 +1,7 @@
 # Pre-commitment: the COMBINED full DO run (8 lanes, main-ccd0f823d, every landed speed change)
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 lethal-preproc, 2026-11-21, committed before the run. The owner's critical path. Draft history:
 `/coord/handoff/combined-do/precommit-draft.md`. Prediction scripts: `/coord/handoff/combined-do/`.
 

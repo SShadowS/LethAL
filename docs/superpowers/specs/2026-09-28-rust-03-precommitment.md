@@ -1,5 +1,7 @@
 # RUST-03 pre-commitment: native parser switch-over
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Written and committed at 3383f6d, before any RUST-03 measurement is read. Nothing above OUTCOME
 changes after a run. Plan: docs/superpowers/plans/2026-09-28-RUST-03-native-switch-over.md.
 Carries forward: the RUST-01 pre-commitment's corpora table, its baseline table (WASM medians) and

@@ -1,5 +1,7 @@
 # PR-537 pre-commitment (R1269 (b)): a shaped-survivor recheck under isolation `method` for al-runner-v3 `auto`
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Coord PR-537 (lethal-code, 2026-11-29). The shape is the orchestrator's ruling of 2026-11-29 on lethal-preproc's PR-534
 interim (`/coord/handoff/PR-534/`). Written before any code.
 

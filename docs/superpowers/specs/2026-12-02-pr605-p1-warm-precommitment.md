@@ -1,5 +1,7 @@
 # PR-605: P1-warm pre-commitment (the PR-585 prune spec, revision 4a, §6 and §8 step 4)
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Written 2026-12-02 by lethal-preproc, BEFORE any leg runs. The legs run under PR-606 (the spec's step 3: shadow mode,
 the replay caller, the planner and the report fields) once it has landed. Nothing below may change after a leg starts.
 A change needs a new dated revision of this file, committed before the leg it affects.

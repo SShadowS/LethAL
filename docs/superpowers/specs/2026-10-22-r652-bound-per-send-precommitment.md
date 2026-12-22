@@ -1,5 +1,7 @@
 # R-652 pre-commitment: the bound check per send (Rule A), live legs (nothing run yet)
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Source: plan r3 (`/coord/reviews/R-652-plan/plan.r3.md`, on r2 and r1), the build (`/coord/handoff/R-652/build.md`),
 build review r1 (APPROVE, `/coord/reviews/R-652-build/review-r1.md`). It reuses R-635's commands, leg runner and
 STOP rules (`docs/superpowers/specs/2026-10-22-r635-entries-precommitment.md` and its addenda 1-6). Everything there

@@ -1,5 +1,7 @@
 # PR-344 pre-commitment: pack a mutant's refused-cut tail "alone" calls into one send (R1156)
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Status: pre-commitment (coord PR-344, lethal-preproc, 2026-11-22), after the spec-adversary (4 BLOCKs, 6 SHOULD-FIXes,
 4 NITs, all taken below), before the build. Sources: PR-341 part 2's design (`/coord/handoff/PR-341/part2-bound-design.md`),
 PR-343's probe (`/coord/handoff/PR-343/result.md`), PR-302's t1 resume (34,619 bound checks at 282 ms, 9,777 s of lane

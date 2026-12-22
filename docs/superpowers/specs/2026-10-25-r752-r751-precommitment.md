@@ -1,5 +1,7 @@
 # R752 + R751: pre-commitment (lane bugs, R-752, 2026-10-25)
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Committed before the build and before any measuring run. Never edited after; changes go in a dated addendum.
 Plan: `/coord/handoff/R-752/plan.md`. Trace: `/coord/handoff/R-752/trace.md`.
 

@@ -1,5 +1,7 @@
 # PR-357 pre-commitment: c3, a new reference full-DO run on current main-bf3a3e863 and current master, with R1180's control
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Coord PR-357 (lethal-bugs, 2026-11-22), on the orchestrator's word. Written and committed before any arm runs. Driver and
 comparison: `/coord/handoff/PR-357/` (`predict.py`, `predicted.tsv`, sha256 `fae2c8e0…`; the arm and compare scripts follow
 PR-330's). c3 becomes the reference for PR-256's stop-groups A/B and PR-347's flip.

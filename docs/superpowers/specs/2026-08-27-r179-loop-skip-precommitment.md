@@ -1,5 +1,7 @@
 # R179 build: `loop-skip`, every verdict pre-committed, in two stages
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Written before either run. Nothing above the OUTCOME line is edited afterwards.
 
 ## 0. The ruling this build required, made explicitly rather than by shipping

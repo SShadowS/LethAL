@@ -1,5 +1,7 @@
 # PR-112 pre-commitment (measure only): `--changed-since` on al-runner v3 against real partner-project pull requests (R227's v3 half)
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Coord PR-112 (lethal-code, 2026-11-17). R227 landed `--lines` and `--changed-since`. Its "Not measured live yet" is the open
 part: no run has exercised the flag on a real change. This task measures it on v3, offline. The bcdev half is PR-68, which waits
 on PR-67's bc4.

@@ -1,5 +1,7 @@
 # R827 pre-commitment (2026-11-05): an empty-block mutant emitted as one guard, not a chain
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 **Addendum 1, same day: PARKED, not to be built as written.** The plan review found it unsafe as specified. Its "time may move" line
 understates a verdict risk, and its "free" rule and its list of what moves are incomplete. R827's section "The fix: planned, reviewed,
 parked" holds the seven things a pick-up must do. Any pick-up writes a new addendum first.

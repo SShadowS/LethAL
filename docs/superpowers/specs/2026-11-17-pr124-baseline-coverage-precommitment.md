@@ -1,5 +1,7 @@
 # PR-124 (R1092): where a fresh DO baseline's coverage seconds go: pre-commitment
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Status: committed to master before any measured run (coord PR-124, lethal-preproc, 2026-11-17). Measure only. Evidence goes
 to `/coord/handoff/PR-124/`.
 

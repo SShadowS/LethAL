@@ -1,5 +1,7 @@
 # PR-547: DO's refusal families by coverage cost, the top 6 still refused on main-652f16918, pre-commitment r1
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 lethal-preproc, 2026-11-30. Written before any family is re-measured.
 
 ## The ranking

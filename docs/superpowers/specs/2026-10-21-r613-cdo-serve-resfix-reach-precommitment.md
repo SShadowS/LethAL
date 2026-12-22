@@ -1,5 +1,7 @@
 # R-613 CDO pre-commitment: the R546 slice on serve, on R-613's combined build
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Drafted 2026-10-21 by the bugs lane's agent, BEFORE any leg ran. The lane commits it; the legs start
 only after that. It decides the owner's PR ruling: **63 of 63 on leg (a) means GO.**
 

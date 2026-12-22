@@ -1123,6 +1123,8 @@ at `$S/cap/head002/`: **45 of 45 pass** on the prototype.
 
 **The partner project (a committed corpus).**
 
+_2026-12-22: the file and object names in this table were shortened and do not exist as written; line numbers and hashes are unchanged._
+
 | row | file:line | operator | member | identity key |
 | --- | --- | --- | --- | --- |
 | `-` | `.dependencies\X\Codeunit\CaptureRTCLibrary.Codeunit.al:500` | `swap-call-arguments` | BuildStartScanningCommand | `c0b669bc93493eb324ce187e6da1c051e693cb8efe0d3c2a0fb8a4600684fb34\|Capture RTC Library\|BuildStartScanningCommand\|lethal.swap-call-arguments\|1` |

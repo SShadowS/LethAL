@@ -1,5 +1,7 @@
 # PR-123 pre-commitment: batch the L5 re-check of a reused baseline (PR-121 part b)
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Coord PR-123 (lethal-code, 2026-11-17).
 - **Lever:** [[R1092]]'s PR-120 refresh, item 2. A resumed window re-checks its reused baseline with one plain request per
   codeunit (`recheckReusedBaseline`, PR-21 L5), never batched. In t14 that took 200.1 s.

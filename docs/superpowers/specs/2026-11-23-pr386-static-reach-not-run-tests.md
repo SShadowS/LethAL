@@ -1,5 +1,7 @@
 # PR-386 pre-commitment: static reach from each not-run test into the target app, over-approximating (0 false negatives)
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Written 2026-11-23, before the build. Moved from preproc (PR-383's groundwork). Interface agreed in writing with PR-381:
 `/coord/handoff/PR-386/interface.md`. Inputs: `/coord/handoff/PR-383/inventory.md` (what exists),
 `/coord/handoff/PR-381/predicate/result.md` (the truth set and the codeunit proxy's score).

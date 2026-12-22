@@ -1,5 +1,7 @@
 # R-984 y2 pre-commitment: a fresh end-to-end partner-project run on master 196afaf7 (PR-151, PR-139, PR-159 in), compared with y1
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Lane lethal-bugs, 2026-11-18, coord PR-163. Committed before the run.
 
 **Head: master 196afaf7.** That is y1's code head 8ff134f1 plus these code changes:

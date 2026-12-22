@@ -1,5 +1,7 @@
 # PR-119 (R1107): pre-commitment of the proof runs
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Status: committed to master before any proof run (coord PR-119, lethal-preproc, 2026-11-17). The design is
 `2026-11-17-pr119-concurrent-baseline-samples.md` (r5 or later; the version committed beside this file is the one measured).
 Evidence goes to `/coord/handoff/PR-119/`. Every run below uses the PR head that is submitted, and al-runner `current`

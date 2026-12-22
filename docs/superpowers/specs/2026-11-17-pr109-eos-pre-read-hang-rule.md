@@ -1,5 +1,7 @@
 # PR-109 pre-commitment: a hang refusal for `remove-not` on `while not S.EOS` when S is read before the loop
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Coord PR-109 (lethal-code, 2026-11-17). Found by PR-108's analysis (`/coord/handoff/PR-108/analysis.md` §4). Method: PR-44's
 (`docs/superpowers/specs/2026-11-16-pr44-t5-hang-shapes.md`), unchanged. Invented AL only in anything committed.
 

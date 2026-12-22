@@ -1,5 +1,7 @@
 # PR-44 pre-commitment: hang refusals for t5's remaining real-hang shapes (PR-41 step 2)
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Status: pre-commitment (coord PR-44, lethal-code, 2026-11-16), before the build. It lands only after lethal-bugs confirms DO window
 t7 has started: t7 pins its own head, and a change to the mutation set would void its baseline reuse. Evidence:
 `/coord/handoff/R-984/t5-timeouts.md`, `/coord/handoff/R-984/t6.run.report.json`, `/coord/handoff/PR-44/`. Method: PR-37's

@@ -1,5 +1,7 @@
 # PR-229 pre-commitment: the partner slice re-measured on BC with the default operator set (R1139)
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Coord PR-229 (lethal-code, 2026-11-19). Roadmap: R1139 (on lethal/pr209 until PR-209 merges). Related: R594, R855,
 R1136, PR-209 (`condition-true` and `blank-argument` default-on). Evidence: `/coord/handoff/PR-229/`.
 

@@ -1,5 +1,7 @@
 # PR-736 pre-commitment: R1327 step 3, the echo drop proved on DO (scoped A/B, echoes kept vs dropped)
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Lane preproc, 2026-12-10. Written and committed BEFORE any arm runs. Coord PR-736; step 1 (read only) was sent to the
 orchestrator before this.
 

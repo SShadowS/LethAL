@@ -1,5 +1,7 @@
 # PR-48 pre-commitment, part 1: R1053, narrow R1050's transitive step
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Status: pre-commitment (coord PR-48, lethal-code, 2026-11-16), before the build. Part 2 (R1061, the narrowed rule B) gets its own
 addendum before it is built. Evidence: `/coord/handoff/PR-48/`. Method and bar: PR-37's (`2026-11-15-pr37-r1050-emptied-progress.md`)
 and PR-44's (`2026-11-16-pr44-t5-hang-shapes.md`). Invented AL only in anything committed.

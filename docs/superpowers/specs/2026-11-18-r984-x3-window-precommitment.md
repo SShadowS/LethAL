@@ -1,5 +1,7 @@
 # R-984 cross-build window x3 pre-commitment: resume dos4 on edge-4ebfe7913, head c7316cf7 (PR-81, PR-121a, PR-123/126 batched re-check)
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Lane lethal-bugs, 2026-11-17/18, committed before the window starts. Third window of `dos4.sqlite` (x1 4ac7a4a2 + 2fc7612b, x2
 ed96cd23). Head: master c7316cf7 (x2's 7c6bba1c + PR-119 concurrent cross-check samples, PR-121a windows close on time only, PR-81
 held errors (R1066), PR-124/125 measurements, PR-123 batched L5 re-check, PR-126 coverage only on its samples, PR-128, PR-129).

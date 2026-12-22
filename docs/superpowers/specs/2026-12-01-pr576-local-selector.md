@@ -1,5 +1,7 @@
 # PR-576 (R1255): the mutation selector as a LOCAL of each guarded routine, not an object global — design and pre-commitment
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 lethal-code, 2026-12-01. Coord task PR-576, from the orchestrator. Related: [[R1255]], [[R246]] (reach latches as
 locals), [[R470]] (the reportextension selector name), [[R303]], [[R316]] (#if-split var sections), upstream #9657.
 r2 after the spec-adversary review (Opus, 2026-12-01): two BLOCKs and three SHOULDs, all taken (see "Review r1" at the

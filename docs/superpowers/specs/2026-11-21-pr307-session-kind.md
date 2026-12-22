@@ -1,5 +1,7 @@
 # PR-307 pre-commitment: label session-kind-sensitive tests, and the `ciSessionKind` setting with no default (R1168)
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Coord PR-307 (lethal-code, 2026-11-21).
 
 **The ruling:** q-20261121T205341-a906f8b9. It was kraken applying the owner's mantra (principles 5, 6 and 9). The owner is

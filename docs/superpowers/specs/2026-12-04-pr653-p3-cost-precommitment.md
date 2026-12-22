@@ -1,5 +1,7 @@
 # PR-653 P3-cost: pre-commitment (shadow, reuse on, two runs per area)
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Status: revision 2, written before any run. The delta review's findings are taken too: the lent-key count K, the
 store copy, the audit count, the audit records, the join, the lineage check and the tie order.
 - Revision 1 was reviewed by the spec-adversary on 2026-12-04, and every finding is taken.

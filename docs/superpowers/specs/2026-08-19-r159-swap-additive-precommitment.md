@@ -1,5 +1,7 @@
 # R159 pre-commitment: `swap-additive`, and the nine mutants it adds
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Written **before** the live run. A verdict that differs from this document is a finding, not a
 number to update.
 

@@ -1,5 +1,7 @@
 # PR-690 pre-commitment: field validation as a generated BC differential (family `field-validation`)
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Coord PR-690, lethal-bugs, 2026-12-05. Written before any al-runner or BC run. Branch `lethal/pr-690`.
 
 ## Why

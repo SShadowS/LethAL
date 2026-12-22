@@ -1,5 +1,7 @@
 # R-586 pre-commitment r13 (R590): a contract fact pins that v3 says when it leaves a dependency out
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Master path: `docs/superpowers/specs/2026-10-23-r586-alrunner-v3-precommitment-r13-dependency-skip.md`
 (docs/gates/alrunner-v3.md on `lethal/r537` names it).
 

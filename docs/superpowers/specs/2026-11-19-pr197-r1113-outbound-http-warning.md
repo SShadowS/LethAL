@@ -1,5 +1,7 @@
 # PR-197 design and pre-commitment: warn before a run about test codeunits that can make real outbound HTTP calls (R1113 fix 2)
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Coord PR-197 (lethal-code, 2026-11-19). Roadmap: R1113, fix 2. Evidence: `/coord/handoff/PR-197/`.
 
 **Revised before any build** after the spec-adversary review (2026-11-19). The first version (master a1511e10) proposed a

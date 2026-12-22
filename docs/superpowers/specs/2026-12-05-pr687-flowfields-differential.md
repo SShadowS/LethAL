@@ -1,5 +1,7 @@
 # PR-687 pre-commitment: FlowFields as DO writes them, as a generated BC differential (family `flowfields`)
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Coord PR-687, lethal-bugs, 2026-12-05. Written before any al-runner or BC run. Branch `lethal/pr-687`.
 
 ## Why

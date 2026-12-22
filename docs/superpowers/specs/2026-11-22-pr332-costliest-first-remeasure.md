@@ -1,5 +1,7 @@
 # PR-332 pre-commitment: re-measure costliest-first scope order with load-robust criteria (R1165)
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 lethal-code, 2026-11-22. A measurement only: no code changes. PR-281 built `LETHAL_V3_UNIT_ORDER=costliest` (opt-in) and
 measured it (`/coord/handoff/PR-281/result.md`, `ab/compare.txt`). Its wall prediction missed (B / A 1.13 against ≤ 0.85).
 R1165 put the miss down to heavier outside load on both B arms (per-test time 1.65 × A's). This file's premise does not

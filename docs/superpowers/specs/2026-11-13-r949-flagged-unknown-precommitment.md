@@ -1,5 +1,7 @@
 # R-949 pre-commitment: the daemon-baseline cross-check stops comparing `flagged`; leg DBI gains one notice
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Committed before any gate ran on the change, 2026-11-13. Coord task R-949 (R961 follow-up). Build: lethal/r-949 at 5be22dc7 (on master
 c518c271 plus the drop-detail commits b9569a66 and 9bacfc9c). al-runner: the gated `current`, edge-2bd87774f.
 

@@ -1,5 +1,7 @@
 # PR-250 pre-commitment: cut a mutant request's codeunit entry before a test whose BASELINE answer is an unkept refusal; stop a session that churns daemons without scoring
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Lane lethal-bugs, coord PR-250, 2026-11-20. The orchestrator's rulings (option (2); the owner's guard). Committed before any
 code.
 

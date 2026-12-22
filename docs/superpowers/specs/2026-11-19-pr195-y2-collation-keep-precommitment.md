@@ -1,5 +1,7 @@
 # PR-195: y2's "ordering of the character" refusals on the serve keep-list (pre-commitment)
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Status: r1, committed to master before the family, the census and any keep-list change (coord PR-195, lethal-bugs, 2026-11-19).
 Evidence: `/coord/handoff/PR-163/` (y2's events and store, read-only) and `/coord/handoff/PR-195/` (`bc3.md`, `chars.json`,
 `v3.json`, `comment-8203.md`). Roadmap: R1092. Method: PR-191's (spec 2026-11-19-pr191-y2-xml-keeps-precommitment.md).

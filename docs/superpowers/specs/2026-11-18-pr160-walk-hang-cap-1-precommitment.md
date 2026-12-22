@@ -1,5 +1,7 @@
 # PR-160: stop a mutant's walk at its first hang (WALK_HANG_CAP 3 -> 1): pre-commitment
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Status: r1, committed to master before any build (coord PR-160, lethal-preproc, 2026-11-18). The orchestrator's ruling of
 2026-11-18: build (d) with the cap at 1, and skip (a). Evidence: `/coord/handoff/PR-160/` (`result.md`, `cuts.ts`,
 `after-hang.ts` / `after-hang.txt`, `held-fallback.ts`) and `/coord/handoff/PR-159/timeouts-notes.md`.

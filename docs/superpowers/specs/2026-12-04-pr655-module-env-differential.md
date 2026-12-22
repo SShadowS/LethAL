@@ -1,5 +1,7 @@
 # PR-655: the census's chained returns, then NavApp module info, permissions and the session as a generated BC differential, pre-commitment r1
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 lethal-bugs, 2026-12-04. Written before any run of the family. It uses the same method as PR-652 and PR-654:
 - invented AL, prefix `ME`;
 - one test codeunit per cell;

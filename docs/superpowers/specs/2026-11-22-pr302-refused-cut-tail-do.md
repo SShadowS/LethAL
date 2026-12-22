@@ -1,5 +1,7 @@
 # PR-302 pre-commitment: `alRunnerV3.refusedCutTail` measured on DO (flag on against off), and R1156's live claim
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Status: pre-commitment (coord PR-302, lethal-preproc, 2026-11-22), before the run. Evidence and scripts:
 `/coord/handoff/PR-302/` (`size.py/.txt`, `run-on.sh`, `v3.tail-on.json`). Names and numbers only; DO test names stay
 in /coord.

@@ -1,5 +1,7 @@
 # R-586 pre-commitment r4: `itest:alrunner-v3` on al-runner v3 alpha.2
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Written 2026-10-21, BEFORE any of the backend exists. Every figure below is a prediction for the gate legs of
 `plan.md` r4 §11 and §12. A differing verdict, killing test, note set or refusal set in any leg is a BLOCK, never
 "close enough". The lane commits this file to master `[skip ci]` before the first live run, and ONLY after the

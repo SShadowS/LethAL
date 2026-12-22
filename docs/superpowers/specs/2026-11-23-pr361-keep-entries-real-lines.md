@@ -1,5 +1,7 @@
 # PR-361 pre-commitment (R1153 (b)): every serve keep entry is tested against a REAL al-runner line
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Written 2026-11-23, before the build. Measured first (`/coord/handoff/PR-361/`: `mine.ts`, `select.ts`, `near.ts`,
 `mined6.json`, `draft.json`). Names and numbers only; the fixture holds no DO, DC or Continia text.
 

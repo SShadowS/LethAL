@@ -1,5 +1,7 @@
 # R-635 pre-commitment, addendum 6: the merged head after R-646b
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Committed by lethal-code on 2026-10-22, before any run it names. It amends addenda 4 and 5. Everything not restated
 stands.
 

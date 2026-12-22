@@ -1,5 +1,7 @@
 # Pre-commitment: GH-06, tree-sitter-al 4.3.0 against the AL compiler parser
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Written and committed BEFORE the positive controls and the reference-corpus runs. Nothing above
 "Measured" is edited after. Plan: docs/superpowers/plans/2026-09-27-GH-06-tree-sitter-vs-compiler-ast.md.
 Issue: GitHub #6.

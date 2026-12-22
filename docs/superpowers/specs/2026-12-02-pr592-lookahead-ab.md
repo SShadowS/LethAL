@@ -1,5 +1,7 @@
 # PR-592 pre-commitment: a scoped DO A/B, look-ahead bound 1 against no bound
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Coord PR-592 (lethal-code, 2026-12-02), on the orchestrator's word; roadmap R1294. Written and committed before any
 arm runs. Kit in `/coord/handoff/PR-592/`. The finding it tests is PR-591's (`/coord/handoff/PR-591/design.md`):
 on c7, v3 lanes sat idle for 23.4% of the mutants phase's lane time. They were parked on PR-151's one-window look-ahead

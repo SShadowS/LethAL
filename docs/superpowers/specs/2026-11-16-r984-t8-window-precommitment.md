@@ -1,5 +1,7 @@
 # R-984 partner-project window t8 pre-commitment: PR-44 + PR-48 move its mutation set; PR-42, PR-49, PR-50 ride along
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Lane lethal-bugs, 2026-11-16, committed before the window starts. Head: master 67f1ed0e (no code change since 65090565, where the dry
 run below was taken). Config as t1-t7 (`/coord/handoff/R-984/v3.do-serve.json`, edge-847b1fa5a), `--resume dos3.sqlite`,
 `--time-budget 12600` under `timeout --foreground -k 900 15300`, triage first, run.sh's watchdog. Per-mutant agreement:

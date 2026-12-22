@@ -1,5 +1,7 @@
 # R143 pre-commitment: the Insert platform tag gets a detector, and one kill leaves the screen
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Written 2026-08-14, BEFORE the `itest:tables` run that judges it. Never edited afterwards: a
 contradicted prediction is the finding.
 

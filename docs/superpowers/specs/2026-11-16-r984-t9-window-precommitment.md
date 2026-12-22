@@ -1,5 +1,7 @@
 # R-984 partner-project window t9 pre-commitment: PR-56 (66 kept refusal classes + drift guard), PR-53, PR-51; first window with the per-pair rule
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Lane lethal-bugs, 2026-11-16, committed before the window starts. Head: master c21bcbed (contains PR-51 dddf01f3, PR-53, PR-56
 fae3121f, PR-60, PR-42). **al-runner: edge-847b1fa5a, pinned by explicit path in `/coord/handoff/R-984/v3.do-serve.json` as in t1-t8**
 (not `current`, which moved to edge-4ebfe7913 today; the build move is its own window, t10, after PR-65; orchestrator 2026-11-16). R814

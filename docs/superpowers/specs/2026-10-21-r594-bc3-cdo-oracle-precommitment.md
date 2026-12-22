@@ -1,5 +1,7 @@
 # R594: bc3 as a new live CDO oracle, pre-commitment
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Written 2026-10-21, before any live leg on bc3. To be committed to master by the lane as
 `docs/superpowers/specs/2026-10-21-r594-bc3-cdo-oracle-precommitment.md`. Roadmap: `docs/roadmap/R594.md`.
 Ruling (orchestrator, 2026-10-21): bc3 becomes a NEW live oracle for the R546 CDO slice under this

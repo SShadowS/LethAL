@@ -1,5 +1,7 @@
 # R1362: does an R1174 re-walk eat the reach prune's saving on DO? An `on` A/B, ledger on against ledger off (pre-commitment)
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 **Dropped 2026-12-13, before any leg ran:** R1362 was closed by the orchestrator's ruling, from a replay of stored runs. See R1362.
 
 Lane code, 2026-12-10. Written and committed BEFORE the first run it governs.

@@ -1,5 +1,7 @@
 # PR-381 pre-commitment: survivors in a run with tests v3 could not run at baseline carry a caveat, headline included (R1197)
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Status: pre-commitment (coord PR-381, lethal-preproc, 2026-11-23), after the spec-adversary (1 BLOCK, 8 SHOULD-FIXes and
 2 NITs, all taken below), before the build.
 Rulings ([kraken, from the mantra; owner may overrule]):

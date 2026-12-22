@@ -1,5 +1,7 @@
 # PR-434 pre-commitment (R1190): spread the per-test baseline fill over the lanes' daemons
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Coord PR-434 (lethal-code, 2026-11-25). Ruling (orchestrator): build only the largest LethAL-side lever, and only if it
 saves at least 5% of the recheck. No verdict may move. Evidence: `/coord/handoff/PR-434/findings.md`, `measure.sh`,
 `m1/`.

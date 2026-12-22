@@ -1,5 +1,7 @@
 # PR-437 pre-commitment v4 (R1217): spread the whole-codeunit daemon baseline over the lanes
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Coord PR-437 (lethal-preproc, 2026-11-25). Written before any code. Evidence lives in `/coord/handoff/PR-437/`:
 - `premise.md`: the measured share, offline from earlier runs' events;
 - `code-map.md`: the code read at bc61c7e88, with line numbers;

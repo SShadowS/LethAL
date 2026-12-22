@@ -1,5 +1,7 @@
 # PR-422 pre-commitment: c5, the next full-DO reference run (edge-e5176a9fd, master with PR-396, PR-408/419, PR-411)
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Coord PR-422 (lethal-preproc, 2026-11-24), on the orchestrator's word. Written and committed before the run. The kit is in
 `/coord/handoff/PR-422/`:
 - `arm.sh` (PR-379's, copied);

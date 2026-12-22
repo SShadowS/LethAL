@@ -1,5 +1,7 @@
 # R1000 pre-commitment (coord R-989): the reworded cascade text, and a gate check for keep-list texts
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Committed before any gate run, 2026-11-14. Evidence: `/coord/handoff/R-989/`. Invented AL only.
 
 ## What changes

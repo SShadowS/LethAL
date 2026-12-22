@@ -1,5 +1,7 @@
 # PR-363 pre-commitment v2 (R1152): leg C's serve-keep-reasons gets a case for every keep entry its daemon can produce
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Written 2026-11-23, before the build. v2 folds in an Opus spec review of v1 (`/coord/handoff/PR-363/spec-review.md`: 5
 SERIOUS, no BLOCK). v2.1 folds in its delta review: the generator runs as a subprocess, and a missing app is `unmeasurable`.
 The orchestrator ruled to keep the 9 platform entries in. Measured first on current main-bf3a3e863 (`/coord/handoff/PR-363/`: `families/`, `map.ts`,

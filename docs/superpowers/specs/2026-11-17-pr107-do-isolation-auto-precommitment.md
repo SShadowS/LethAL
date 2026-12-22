@@ -1,5 +1,7 @@
 # PR-107 pre-commitment: a partner project's withheld kills under isolation "auto" (R1102)
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Status: committed before any run of PR-107 part 1 (coord PR-107, lethal-preproc, 2026-11-17). Evidence:
 `/coord/handoff/PR-107/`.
 

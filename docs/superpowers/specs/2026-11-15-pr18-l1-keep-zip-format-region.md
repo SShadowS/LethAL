@@ -1,5 +1,7 @@
 # PR-18 L1 pre-commitment: keep the serve daemon after DO's ZipArchive.Dispose and FormatRegion refusals
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Lane lethal-bugs, coord PR-18 (lever 1 of the DO speed plan), 2026-11-15. Committed before the DO window that measures it
 together with lethal-code's L4 (PR-20, `docs/superpowers/specs/2026-11-15-pr20-l4-entry-cut.md`). Split agreed with code
 (keep-list owner): lethal-bugs builds L1, code reviews.

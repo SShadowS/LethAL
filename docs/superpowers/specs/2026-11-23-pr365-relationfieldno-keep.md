@@ -1,5 +1,7 @@
 # PR-365 pre-commitment v2 (R1187): keep the v3 serve daemon after the Field.RelationFieldNo baseline refusal
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Written 2026-11-23, before the build and before the DO check. v2 folds in an Opus spec review of v1
 (`/coord/handoff/PR-365/spec-review.md`: 1 BLOCK, 2 SERIOUS, LOWs). v2.1 folds in its delta review: reach is measured on
 y3's coverage, because c3 keeps none for a refused test. Measured first (`/coord/handoff/PR-365/`: `overlap.py`,

@@ -1,5 +1,7 @@
 # R14: tree-sitter-al 4.6.0 to 5.4.0, pre-commitment
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Written 2026-12-14, before the new parser was built here. Item: [R14](../../roadmap/R014.md).
 
 ## What changes upstream

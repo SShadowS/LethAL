@@ -1,5 +1,7 @@
 # R-579 (roadmap R579, R580): pre-commitment for the gates (2026-10-24)
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Written BEFORE any live gate of the R-579 head (`lethal/r579`), from `/coord/handoff/R-579/plan.md` (with its plan and
 build reviews). Any difference is a BLOCK.
 

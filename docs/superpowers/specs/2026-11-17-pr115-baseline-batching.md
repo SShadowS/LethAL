@@ -1,5 +1,7 @@
 # PR-115 pre-commitment (R1106 part b): batch the v3 daemon baseline's codeunits, gated on PR-114's accessor
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Coord PR-115 (lethal-code, 2026-11-17).
 - **The base:** draft 3 (`2026-11-17-pr114b-baseline-batching-draft3.md`), plus every fix of its final spec-adversary review.
 - **What PR-114 landed:** the 8 capability facts in leg C, `baselineBatchingFor`, and leg DBM.

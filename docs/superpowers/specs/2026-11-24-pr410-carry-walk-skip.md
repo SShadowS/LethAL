@@ -1,5 +1,7 @@
 # PR-410 pre-commitment (R1204): skip a carry walk a baseline-flagged pass dooms, stop one early, and say why a walk closes the daemon
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 **Source:** R1204, from PR-409's findings (`/coord/handoff/PR-409/findings.md`). On c4 (a full partner project, b1a0e6717,
 main-bf3a3e863):
 - All 129 PR-340 carry walks failed at request 1 on a pass al-runner flags. PR-340's B1 leftover rule makes such a pass

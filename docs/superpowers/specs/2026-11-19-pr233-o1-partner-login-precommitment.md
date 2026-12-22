@@ -1,5 +1,7 @@
 # PR-233 pre-commitment: leg O1's corpus set on builds that refuse row inserts after a partner login (al-runner f9116dc96)
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Lane lethal-bugs, coord PR-233, 2026-11-19. Ruling: the orchestrator's (2026-11-19, the "reshape"). It is committed before any
 code. The build merges AFTER PR-209 (both edit the v3 itest tables).
 

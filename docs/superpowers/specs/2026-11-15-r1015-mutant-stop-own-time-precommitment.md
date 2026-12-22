@@ -1,5 +1,7 @@
 # R1015 pre-commitment (coord PR-08): R954's mutant stop from each green test's OWN time
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Committed before any code change, gate run or DO window, 2026-11-15. Evidence: `/coord/handoff/PR-08/` (`measure.ts`,
 `corpus.ts` and their `.out.txt`). Names and counts only.
 

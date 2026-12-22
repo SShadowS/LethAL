@@ -1,5 +1,7 @@
 # PR-199 design and pre-commitment: a hung BASELINE test should cost one test, not the run (R1113 fix 3)
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Coord PR-199 (lethal-code, 2026-11-19). Roadmap: R1113, fix 3. Evidence: `/coord/handoff/PR-199/`, `/coord/handoff/PR-67/before/`,
 `/coord/handoff/PR-68/full-quarantined/` and `changed-quarantined2/`, and `/coord/handoff/PR-68/friction.md`.
 

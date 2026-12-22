@@ -1,5 +1,7 @@
 # PR-139 (R1092): why x3 restarted DO's serve daemon 10 more times than x2, and the safe cut: pre-commitment
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Status: r2, committed to master before the census and any keep-list change (coord PR-139, lethal-preproc, 2026-11-18).
 r2 answers the opus spec-adversary's review of r1 (§0). Evidence: `/coord/handoff/PR-139/` (`attr.py`, `attr-x3-x2.txt`,
 `attr-x2-x3.txt`, `probe/`).

@@ -1,5 +1,7 @@
 # PR-113 pre-commitment (part 2): baseline timing events; concurrent R948 samples withdrawn to R1107
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Coord PR-113 (lethal-code, 2026-11-17). Part 1 (report-diff `--by-line`/`--subset`) is built at 7051b64b.
 - **The first ruling** (orchestrator, 2026-11-17): part 2 = (1) baseline timing events + (2) concurrent one-shot samples;
   baseline reuse dropped (R1106 records why).

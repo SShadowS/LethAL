@@ -1,5 +1,7 @@
 # R-984 partner window t6 pre-commitment: t5's head + PR-29 (stale buffer) + PR-37 (R1050)
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Lane lethal-bugs, 2026-11-15, committed before the window starts. Head: master dfa4be2a or later (contains e63fb976: PR-29 and
 PR-37), named in `/coord/handoff/R-984/run.log`. Config as t1-t5: `/coord/handoff/R-984/v3.do-serve.json` (edge-847b1fa5a),
 `--resume dos3.sqlite`, `--time-budget 12600` under `timeout --foreground -k 900 15300`, triage first (R-994), run.sh's watchdog

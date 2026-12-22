@@ -1,5 +1,7 @@
 # R138 pre-commitment: the second platform-kill mechanism
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Written 2026-08-14, BEFORE any live run and before the operator change was written. Nothing in this
 file may be edited after the run. A contradicted prediction is the finding.
 

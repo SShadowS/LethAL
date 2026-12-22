@@ -1,5 +1,7 @@
 # PR-209: condition-true and blank-argument on by default; the old default set becomes the named profile `slim` — design and gate pre-commitment, r1
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Coord task PR-209, lethal-preproc, 2026-11-19. Spec and pre-commitment before any code. Spec-adversary next.
 - **The ruling:** the owner's answer to q-20261119T030029-37d3cc6f, (a), via kraken from the design mantra:
   - both operators met PR-187's pre-committed default-on rule (principle 9);

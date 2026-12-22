@@ -1,5 +1,7 @@
 # Pre-commitment: the R206 build's gate numbers, written before any gate runs
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Design: `2026-09-03-r206-warm-confirmation.md` (revision 5, approved). Code: `a4ece0b` (control
 app 1.0.0.18 and the transport), `59081aa` (the orchestrator, store and report). This file is
 committed BEFORE the first gate runs against that build, so a number that turns out wrong is a

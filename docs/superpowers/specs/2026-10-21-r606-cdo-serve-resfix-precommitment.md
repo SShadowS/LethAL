@@ -1,5 +1,7 @@
 # R-606 CDO pre-commitment: the R546 slice on serve, patched and unpatched al-runner v3 at 93415c0bb
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Drafted 2026-10-21 by the bugs lane's agent, BEFORE any leg ran. Nothing below has been measured on
 these builds yet. The lane commits this file; the legs start only after that commit.
 

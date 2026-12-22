@@ -1,5 +1,7 @@
 # PR-217 (PERF-10) pre-commitment: one full partner-project run on al-runner perf-combined 2bb4b686 (candidate mode), vs y2 and y3
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Committed before the run, after y3 (PR-204) was scored. Lane lethal-bugs, coord PR-217. Requests: /coord/handoff/from-alrunner/PERF-10-run-request.md and
 PERF-10-what-to-record.md (followed exactly), plus the orchestrator's addition (y3 comparison, a candidate-mode control).
 

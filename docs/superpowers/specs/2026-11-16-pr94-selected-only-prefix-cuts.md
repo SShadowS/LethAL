@@ -1,5 +1,7 @@
 # PR-94 pre-commitment: send `runSelectedOnly` on serve requests whose entries are all whole or prefix-cut, so L4's cut stops running the tail (R1094)
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Coord PR-94 (2026-11-16). Evidence: R1094 (lethal-preproc, PR-91's probe) and this spec's own probe (`/coord/handoff/PR-94/probe.ts`).
 
 ## The problem

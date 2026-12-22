@@ -1,5 +1,7 @@
 # PR-43 pre-commitment: skip R577's reproduction for a provable al-runner v3 CPU-time stop
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Status: pre-commitment (coord PR-43, lethal-code, 2026-11-15), before the build. Follow-up of PR-41 (R1055), whose first version
 of this skip was withdrawn (that spec's addendum 1: review findings B1 and B2). The orchestrator approved the four conditions below
 (2026-11-15). Evidence: `/coord/handoff/PR-41/` (trace), `/coord/handoff/R-984/t5-timeouts.md`, upstream #8168 (comment with the

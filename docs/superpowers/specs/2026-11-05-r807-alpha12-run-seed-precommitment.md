@@ -1,5 +1,7 @@
 # R807 pre-commitment (R-807): one run seed, and al-runner 3.0.0-alpha.12
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Written 2026-11-05 by lethal-bugs, before the build. Orchestrator's ruling: no build from alpha.11 on becomes
 `current` until LethAL pins one run seed and the gate proves it.
 Evidence: `/coord/handoff/R-807/probe.md`; the receipt

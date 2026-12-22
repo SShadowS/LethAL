@@ -1,5 +1,7 @@
 # PR-299 pre-commitment: which DO baseline tests change between al-runner's client session and `--no-client`
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Lane lethal-bugs, 2026-11-21. Committed before the run. DO is private: only counts and test codeunit ids are here. The per-test
 list is /coord/handoff/PR-299/prediction.tsv (sha256 recorded in the result).
 

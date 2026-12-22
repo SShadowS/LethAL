@@ -1,5 +1,7 @@
 # PR-652: notifications, ErrorInfo actions and IsInWriteTransaction as a generated BC differential, pre-commitment r1
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 lethal-bugs, 2026-12-04. Written before any run of the family. Method: PR-610's and PR-637's
 (`scripts/refusal-family.ts`): invented AL (prefix `NW`), one test codeunit per cell, each answering through
 `Error('V:[...]')`. An Opus review comes before the BC run.

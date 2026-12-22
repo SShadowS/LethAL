@@ -1,5 +1,7 @@
 # TSAL-441 pre-commitment: tree-sitter-al 4.3.0 -> 4.4.1
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Written and committed at HEAD 03e276ce0ab9f0ca97cf1c861728bb582a10de4c before any census, tree diff,
 cross-check or live run under a 4.4.1 build or an intermediate build. Nothing above OUTCOME changes
 after a run.

@@ -1,5 +1,7 @@
 # R-604b (roadmap R604): pre-commitment for the gates at IDENTITY_SCHEME 42 (2026-10-23)
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Written BEFORE the build and before any live run, from the adopted plan
 (`docs/superpowers/plans/2026-10-23-r604b-iterator-shapes.md`, 94ec393f) and its pre-committed list
 (`2026-10-23-r604b-expected-refused.tsv`). Any difference is a BLOCK, recorded and not reinterpreted.

@@ -1,5 +1,7 @@
 # PR-562: E3, the hybrid run's DO evidence run, pre-committed (r3)
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 lethal-preproc, 2026-12-01 (coord PR-562). This pre-commits step E3 of `2026-12-01-hybrid-v3-bc.md` (§7, with its
 amendments 1-4), so that it can start as soon as al-runner's #8002 fix is in a gated `current`. Nothing here runs before
 that. No code changes and no default changes.

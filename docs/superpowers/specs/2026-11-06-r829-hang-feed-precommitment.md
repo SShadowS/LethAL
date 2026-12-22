@@ -1,5 +1,7 @@
 # R829 pre-commitment: the hang refusal follows a loop's feeds (GitHub #50, coord task R-818)
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Build: `lethal/r818` at 08605e4d, dumped against master's cached dump at e3b53bfc (production identity keys, every operator).
 `packages/builtin-tier1`, `engine` and `schemata` did not change on master between that dump and this build's base.
 The dumps ran after the v3, lend and hang gates. Those gates rest on the fixture set, and no fixture key moves; the corpus figures

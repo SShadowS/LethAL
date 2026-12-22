@@ -1,5 +1,7 @@
 # PR-24 (speed lever L2): a restarted serve daemon warms each codeunit on first use — pre-commitment
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Written before any build or measured run, 2026-11-15. Coord task PR-24. Full safety argument with both reviews:
 `/coord/handoff/PR-24/safety.md` (lethal-code and lethal-bugs reviewed it; code: "the five rules are the ones I'd have written").
 

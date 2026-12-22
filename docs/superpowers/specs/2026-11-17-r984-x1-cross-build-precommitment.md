@@ -1,5 +1,7 @@
 # R-984 cross-build window x1 pre-commitment: a fresh store on al-runner edge-4ebfe7913, compared per mutant with t1-t14 (847b1fa5a)
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Lane lethal-bugs, 2026-11-17, committed before the window starts. The partner project's campaign on edge-847b1fa5a is complete (t14: 16,685
 covered mutants, all scored). By the orchestrator's ruling (2026-11-16, after the t10 build-move question), one fresh-store window now
 runs on the then-current build, as a per-mutant cross-build comparison. It starts after preproc's PR-107 run on 847b1fa5a ends.

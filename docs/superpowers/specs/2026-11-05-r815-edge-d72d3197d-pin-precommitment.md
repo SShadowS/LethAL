@@ -1,5 +1,7 @@
 # R-815 pre-commitment (2026-11-05): `current` moves to edge d72d3197d, on alpha.12's readings
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Written by lethal-bugs before the pin is built or merged. Owner's ruling (via the orchestrator): `current` follows edge; a
 release only joins a shipped manifest.
 

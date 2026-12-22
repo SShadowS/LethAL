@@ -1,5 +1,7 @@
 # PR-101 pre-commitment (measure only): where al-runner's "tests" time goes, per verdict class
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Coord PR-101 (lethal-code, 2026-11-17). PR-100's TIMING on a partner project's e-document slice (`/coord/handoff/PR-94/pr100/`, 864
 mutants, `--workers 1`, c888648f, edge-4ebfe7913): al-runner's `tests` time is 1,749 s of the 1,809 s of serve time (97%).
 This task finds out which part of that LethAL can still remove. **No product change.**

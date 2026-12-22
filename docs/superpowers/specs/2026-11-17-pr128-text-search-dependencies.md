@@ -1,5 +1,7 @@
 # PR-128 pre-commitment (R1110): warn before publish when a dependency needs SQL Server Full-Text Search
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Coord PR-128 (lethal-code, 2026-11-17). Found by PR-67: on `bc4`, Continia Customer Onboarding 30.0.0.0 was refused with HTTP 422
 ("Text optimized index cannot be created/queried because the SQL Server Full-Text Search component is not installed").
 

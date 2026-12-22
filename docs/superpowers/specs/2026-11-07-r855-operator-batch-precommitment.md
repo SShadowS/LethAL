@@ -1,5 +1,7 @@
 # R855: pre-commitment for the operator batch (#35, #41, with R-856's #33 and #42)
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Committed before any live run of the batch's code. Branch `lethal/r855`, code at 474e672e. Plan: `/coord/handoff/R-834/plan.md`. Every added row's predicted verdict: [predictions](2026-11-07-r855-predictions.md).
 
 ## What is built

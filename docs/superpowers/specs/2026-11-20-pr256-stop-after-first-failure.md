@@ -1,5 +1,7 @@
 # PR-256 (R1146): use al-runner's stopAfterFirstFailure on single-mutant requests — pre-commitment
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 lethal-preproc, 2026-11-20 (coord PR-256). Owner ruling (via the orchestrator): `current` moves to a gated upstream main
 build (lethal-bugs, PR-255: 9835579c66, which contains #8484); LethAL builds its side. Orchestrator's ruling on scope:
 **(a) + (c)** — (a) the stop only on requests that carry ONE mutant, built now; (c) per-entry stop groups asked of upstream

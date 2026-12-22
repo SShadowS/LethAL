@@ -1,5 +1,7 @@
 # PR-217 pre-commitment: the Company-table keep entries also accept upstream's reworded text
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Lane lethal-bugs, coord PR-217, 2026-11-19. The orchestrator's ruling (option (a)), and the owner's: widen ONLY with the kept-vs-fresh
 proof (principle 9).
 

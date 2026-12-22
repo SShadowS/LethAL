@@ -1,5 +1,7 @@
 # R-955 (R968) pre-commitment: two refusal families join the v3 serve keep list; no gate figure moves
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Written 2026-11-14 by lane code, before any gate run of the change. al-runner `current`: edge-736fc7677.
 
 ## The change

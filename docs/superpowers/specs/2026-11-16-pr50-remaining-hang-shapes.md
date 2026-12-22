@@ -1,5 +1,7 @@
 # PR-50 pre-commitment: the remaining hang shapes (R1052, R1063)
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Status: pre-commitment (coord PR-50, lethal-code, 2026-11-16), before the build. Method, bar and evidence sets: PR-37, PR-44 and
 PR-48 (`2026-11-16-pr48-hang-refusal-precision.md`; `/coord/handoff/PR-48/timeouts.tsv`, extended with t7 when it ends). Evidence:
 `/coord/handoff/PR-50/`. Invented AL only in anything committed.

@@ -1,5 +1,7 @@
 # R804 pre-commitment (R-804): pin edge-8078bcf49 (3.0.0-alpha.5+edge.20261026)
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Written 2026-10-26 by lethal-bugs. Lethal-spare builds the pin (lethal/r8078-pin 454d1350) and runs the
 merge, regate, rejudge, K and timing sequence. Basis: the update-gate receipt
 `/work/tools/al-runner-v3/failed/edge-8078bcf49@4aa6ca6df8e3770713f3dc4b31b105b710ddff45/` (judged at .gated 4aa6ca6d:

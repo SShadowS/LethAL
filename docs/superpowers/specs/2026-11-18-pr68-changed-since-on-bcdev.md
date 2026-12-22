@@ -1,5 +1,7 @@
 # PR-68 pre-commitment (measure only): `--changed-since` on bcdev against a real partner-project change (R227's bcdev half)
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Coord PR-68 (lethal-code, 2026-11-18). PR-112 measured `--changed-since` on al-runner v3 with three real partner-project pull requests (R227).
 This task measures the bcdev half on `bc4` (BC 29 W1), where version 30 of the partner app is installed (PR-67).
 

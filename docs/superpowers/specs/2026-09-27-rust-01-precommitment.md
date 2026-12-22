@@ -1,5 +1,7 @@
 # RUST-01 pre-commitment: native parser vs WASM
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Written and committed at HEAD b030751 (R-236c merged at 71b8df1; later commits on this branch are
 roadmap files only) before any native parse, census, dump or run was read. Nothing above OUTCOME
 changes after a run.

@@ -1,5 +1,7 @@
 # PR-301 pre-commitment: a removed step amount set before the loop is hang-refused; an overrun quarantine names the stop (GitHub #52)
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Status: pre-commitment (coord PR-301, lethal-preproc, 2026-11-21), after the spec-adversary and the Opus build review
 (both: no BLOCK, every finding applied and red-checked), before the gates. Branch `lethal/pr-301`. Evidence:
 `/coord/handoff/PR-301/`. Invented AL only in anything committed.

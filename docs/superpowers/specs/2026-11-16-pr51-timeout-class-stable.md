@@ -1,5 +1,7 @@
 # PR-51: a timeout-killed verdict that does not depend on which covering test is met first (R1057), spec and pre-commitment
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Written 2026-11-16, before any code or run for this task. Revised the same day after the spec-adversary review (Opus; F1-F8
 name its findings), and again after its delta review: walking past non-terminal errors (F5) is dropped, noted later timeouts
 are never scored, and F1 gets an explicit interface.

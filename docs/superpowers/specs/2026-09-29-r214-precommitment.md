@@ -1,5 +1,7 @@
 # R-214 pre-commitment: per-mutant sites per build, before any product code
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Plan: `docs/superpowers/plans/2026-09-29-R-214-symbol-aware-site-enumeration.md` (Decisions 6 and 7).
 Made at `48973f1864c18a802abd3db8188ee46d7496d90a` (branch `lethal/lane-preproc`, master merged),
 2026-09-30, on master's engine: nothing of the fix exists yet. This file and everything it names

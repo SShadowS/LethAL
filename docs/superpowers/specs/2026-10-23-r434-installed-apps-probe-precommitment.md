@@ -1,5 +1,7 @@
 # R-434 pre-commitment: can a server's full installed-app list be read safely, from AL?
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Committed by lethal-bugs on 2026-10-23, before any lease or server call for R-434.
 
 **What it covers.** The probe on `lethal/r434`, head `802d2a1b122b953e21c77ec718595597608b887b` (probe tree

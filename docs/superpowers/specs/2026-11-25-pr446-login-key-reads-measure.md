@@ -1,5 +1,7 @@
 # PR-446 (R1182 unpark): gate and measure alrunner's login-key-reads draft on DO — pre-commitment r3
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 lethal-code, 2026-11-25.
 - **r1** was b2b8cf1af.
 - **r2** (7f1864d83) answers r1's spec-adversary: BLOCKs 1-2, SHOULDs 3-9, NIT 10. Each change is marked with its

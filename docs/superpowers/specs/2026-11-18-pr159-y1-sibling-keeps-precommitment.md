@@ -1,5 +1,7 @@
 # PR-159: y1's remaining sibling refusal texts on the serve keep-list (pre-commitment)
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Status: r1, committed to master before the census and any keep-list change (coord PR-159, lethal-preproc, 2026-11-18).
 Evidence: `/coord/handoff/R-984/y1.run.events.ndjson` (read-only) and `/coord/handoff/PR-159/`.
 

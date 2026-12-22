@@ -1,5 +1,7 @@
 # PR-347 pre-commitment: flip `alRunnerV3.refusedCutTail` to default-on, with the fixture leg PR-297 asked for (R1160)
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Status: pre-commitment (coord PR-347, lethal-preproc, 2026-11-23), after the spec-adversary (1 BLOCK, 7 SHOULD-FIXes and
 3 NITs, all taken below) and two premise probes, before the build. Evidence: `/coord/handoff/PR-347/`: `plan.md`, `flipped/`,
 `compare.txt`, `probe-format/`, `probe-tailcut/`, `kept-check.ts`, `bc68874/`. Also `/coord/handoff/PR-371/control/`.

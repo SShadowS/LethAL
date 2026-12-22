@@ -1,5 +1,7 @@
 # PR-108 pre-commitment: a 3-hang cap on PR-51's held-timeout walk (R1057 re-opened), and the clock budget inside a walk (R1014)
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Coord PR-108 (lethal-code, 2026-11-17). Analysis: `/coord/handoff/PR-108/analysis.md` (DO t13). Orchestrator rulings
 (2026-11-17):
 - (1) the in-walk budget check: go;

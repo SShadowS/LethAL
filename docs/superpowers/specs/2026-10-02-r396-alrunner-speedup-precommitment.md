@@ -1,5 +1,7 @@
 # R396 pre-commitment: the R-387 al-runner speed-up on a real app
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Committed before any measured run. Task: `H:/lethal-coord/tasks/R-396/task.md`. Roadmap:
 `docs/roadmap/R396.md`.
 

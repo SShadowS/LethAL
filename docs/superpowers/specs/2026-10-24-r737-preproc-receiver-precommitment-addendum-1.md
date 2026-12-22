@@ -1,5 +1,7 @@
 # R737 pre-commitment, addendum 1 (lane bugs, R-737, 2026-10-24): C3 missed as worded, explained
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Written after the cost run. The pre-commitment (`2026-10-24-r737-preproc-receiver-precommitment.md`, master
 3df6e2c9) is not edited; this records the one miss and its explanation.
 

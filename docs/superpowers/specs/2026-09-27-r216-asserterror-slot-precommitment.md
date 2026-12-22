@@ -1,5 +1,7 @@
 # R216 pre-commitment: `asserterror_statement.body` as a statement slot
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Written and committed on top of HEAD 3a27c64 before any corpus census under the changed predicate.
 Nothing above OUTCOME changes after a run.
 Plan: docs/superpowers/plans/2026-09-27-R-216-asserterror-statement-slot.md (r3)

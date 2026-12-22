@@ -1,5 +1,7 @@
 # PR-156 pre-commitment (measure only): the BC differential for PR-144's isolated recheck (its P5)
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Coord PR-156 (lethal-code, 2026-11-18). PR-144's recheck (opt-in, default off) turns a v3 withheld kill into a kill when the kill
 reproduces with its test run alone. Its spec's P5: no default-on until BC confirms the recheck's kills. Fixture: PR-162's
 `sandbox-recheck` and `sandbox-recheck-tests` (invented code, ids 76000-76099). Leg RC records v3's side; its page is

@@ -1,5 +1,7 @@
 # R-894: `IDENTITY_SCHEME` 48, pre-committed before any live run
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Coord task R-894, run 001, branch `lethal/r894`. Written before any gate ran on the bumped branch.
 
 ## What changes

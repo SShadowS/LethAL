@@ -1,5 +1,7 @@
 # R-984 partner-project window t7 pre-commitment: PR-47 (GoToKey kept), PR-43 (CPU-time stop), L5's first real measurement
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Lane lethal-bugs, 2026-11-16, committed before the window starts. Head: master 958ead14 (PR-47 merged; contains PR-43 e71c6077 and
 everything t6 had). Config as t1-t6: `/coord/handoff/R-984/v3.do-serve.json` (edge-847b1fa5a), `--resume dos3.sqlite`,
 `--time-budget 12600` under `timeout --foreground -k 900 15300`, triage first, run.sh's watchdog (inactive file cache counted free).

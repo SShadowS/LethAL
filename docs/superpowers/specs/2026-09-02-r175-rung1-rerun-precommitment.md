@@ -1,5 +1,7 @@
 # Pre-commitment: re-running `do rung1` after R175's fix, on Cronus28
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Written and committed BEFORE the run. Nothing above the OUTCOME line is edited afterwards.
 Machine-checkable half: `scripts/r175-rung1-rerun-compare.ts`, whose constants are this document.
 

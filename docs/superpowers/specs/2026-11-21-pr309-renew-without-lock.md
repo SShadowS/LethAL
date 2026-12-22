@@ -1,5 +1,7 @@
 # PR-309: a lease renew that does not lock during a run (R1138 option (b)) — pre-commitment DRAFT (rev 2)
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Status: draft, revised after an adversarial review (HIGH-1..2, MED-3..5, LOW-6..9). Nothing here is built, published or
 run yet.
 

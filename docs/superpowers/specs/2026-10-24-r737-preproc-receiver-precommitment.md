@@ -1,5 +1,7 @@
 # R737: callee receivers declared inside a var-section `#if`: corpus cost pre-commitment (lane bugs, R-737, 2026-10-24)
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Committed after the parse-only reach census and before the build and the cost run. Never edited after;
 changes go in a dated addendum file. Plan: `/coord/handoff/R-737/plan.md`.
 

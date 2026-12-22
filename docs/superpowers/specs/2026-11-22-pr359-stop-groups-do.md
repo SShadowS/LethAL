@@ -1,5 +1,7 @@
 # PR-359 pre-commitment v2.1 (R1146): PR-256's stop groups measured on full DO, flag on (arm B) against c3 (arm A)
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Written 2026-11-22, before arm B runs. Sources: PR-256's spec (`2026-11-22-pr256-stop-groups.md`, amendments 1-2), PR-357's
 c3 (`/coord/handoff/PR-357/`), PR-332's void rules. Names and numbers only; no DO source text.
 

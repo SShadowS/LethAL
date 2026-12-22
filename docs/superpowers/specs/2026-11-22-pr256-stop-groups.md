@@ -1,5 +1,7 @@
 # PR-256 pre-commitment (R1146): per-entry stop groups on v3 mutant requests, behind `alRunnerV3.stopGroups` (default off)
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Status: pre-commitment (coord PR-256, lethal-preproc, 2026-11-22), after the spec-adversary (2 BLOCKs and 4 SHOULD-FIXes,
 all taken below), before the build. The build does not need #8564 in `current`. The `stop-groups` probe, the gates with the
 flag on and the DO measurement follow bugs' gate of a main build that carries it. Sources: `/coord/handoff/PR-256/plan.md`,

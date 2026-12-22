@@ -1,5 +1,7 @@
 # R-998 pre-commitment: fewer serve daemon closes in the mutant phase
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Committed before any gate run or DO window, 2026-11-14. Evidence: `/coord/handoff/R-998/`. Invented AL only. Source:
 R-984's partner window t1 (`/coord/handoff/R-984/result.md`): 42 daemons, 35 closed by a refusal met in a MUTANT request, 3,625 s
 of warm-ups (about a quarter of the 3.4 h window).

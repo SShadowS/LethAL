@@ -1,5 +1,7 @@
 # R868: pre-commitment for the opt-in operators `condition-true` (#36) and `blank-argument` (#34)
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Written from reading the fixture's source and the operators' rules, before any run of the fixture on a server or on al-runner v3. Branch `lethal/r868`. The expected claimed and refused sites were checked offline against the generator (`generateMutationSet`, no test run, no server): the generator gave exactly the four claimed sites below and the refused counts below.
 
 ## What is built

@@ -1,5 +1,7 @@
 # PR-180 design and pre-commitment: bcdev starts every test with the client's default WorkDate (R1127)
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Coord PR-180 (lethal-code, 2026-11-18). Roadmap: R1127. Evidence so far: PR-161 (`/coord/handoff/PR-161/result.md`, cell
 `Session.WorkDateAgainstToday`; sizing in `workdate/`).
 

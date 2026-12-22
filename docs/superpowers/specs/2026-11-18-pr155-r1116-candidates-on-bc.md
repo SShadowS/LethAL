@@ -1,5 +1,7 @@
 # PR-155 pre-commitment (measure only): R1116's 50 partner-project candidates on BC
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Coord PR-155 (lethal-code, 2026-11-18). The owner allowed it: q-20261117T235953-15e3ab87 ("just those 50 [partner] mutants, lethal bcdev on
 bc4, under its bc4 lease"). Its source stays under `/coord`.
 

@@ -1,5 +1,7 @@
 # PR-29 pre-commitment: the stale-buffer refusal joins the serve keep-list (R1009)
 
+_2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
+
 Status: pre-commitment (coord PR-29, lethal-code, 2026-11-15), before any build or run. Related: R1009, R-998 (the keep-list
 entries it added, its pre-commitment `2026-11-14-r998-fewer-daemon-closes-precommitment.md`), R945, R981, R1004, R1007.
 Evidence: `/coord/handoff/R1009-trace/` (the reduction), `/coord/handoff/R1009-keep/probe/` (the measurement). Invented AL only.
