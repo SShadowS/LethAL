@@ -1319,10 +1319,15 @@ delete command already recorded (`warnStaleEnvRecords`, `env-tool-session.ts`); 
 manual and deliberate, since LethAL cannot know whether another session still owns the
 environment.
 
-The one window this file cannot close: a crash **during** `createEnv` itself, before the
-environment's id is ever read back into LethAL — nothing has been written yet because the id does
-not exist until the call returns. Recovery for that case is the tool's own listing command
-(`continia env list`), not LethAL.
+`deleteEnv` may use every placeholder that `createEnv` may, and `{envId}`. One that has no value there
+(`{appFile}`) is refused before an environment is created. If the start fails after that, LethAL
+deletes the environment again, and the error names its id and says whether the delete worked.
+
+The one window this file cannot close: `createEnv` itself, before the environment's id is read back
+into LethAL. That is a crash of LethAL during the call, a call that is stopped at its timeout, and a
+call that fails after its request went out. Nothing is written and no error can name an id, because
+the id does not exist for LethAL until the call returns. An environment may still exist and be
+billing: check the tool's own listing command (`continia env list`), and delete it there.
 
 Honest reading: this is **one data point on one small fixture**, not a growth curve. A single
 measurement cannot by itself distinguish "linear in mutant count" from "some other sub-2^depth

@@ -272,8 +272,9 @@ export function coarseIdentityTupleOf(
  * 47: R889 (coord task R-883), `empty-block` refuses a block with no statements and `swap-rec-xrec` refuses a field-designating argument and the receiver of a field call whose field argument is qualified, so sites leave the set and their same-tuple twins' ordinals move (BC.History 1,192 removed and 19 ordinals moved, partner projects 12, 13 and 34 removed, 0 tuples moved; fixtures identical); history, --resume and marks recorded under 46 are not carried.
  * 48: R893 (coord task R-894), `swap-find-direction` is hang-refused on a FindFirst, FindLast or Find of a walk's own record inside its `Next()` walk (a swap can rewind the walk), so sites leave the set and their same-tuple twins' ordinals move (BC.History 43 removed and 2 ordinals moved, partner projects 12 and 4, 2 and 0, and 2 and 0, fixtures 1 in sandbox-optin, 0 tuples moved); history, --resume and marks recorded under 47 are not carried.
  * 49: R14, tree-sitter-al 4.6.0 -> 5.4.0. A `case`'s `else` is now inside `case_body`, so a mutant whose node contains one gets a new hash (master 4b86c01b8: fixtures 1, partner projects 74, 80 and 413, all `empty-block`; 0 sites and 0 ordinals moved). And a lone CR now ends a `//` comment, as in alc, so a statement 4.6.0 hid in the comment can take an older twin's ordinal, and the old key names another mutant for unchanged source (`r14-parser-keys.test.ts`). History, --resume and marks recorded under 48 are not carried.
+ * 50: R1501 and R1500 (coord task PR-963), `swap-rec-xrec` refuses the type part of `Rec.Status::Open`, and `toggle-blank-temporal` is hang-refused in a loop's exit as `toggle-blank-string` is, so sites leave the set and their same-tuple twins' ordinals move: the type part's old key, always a survivor, names the next real `Rec.Status` (`r14-parser-keys.test.ts`; fixtures identical; figures: R1501). History, --resume and marks recorded under 49 are not carried.
  */
-export const IDENTITY_SCHEME = 49;
+export const IDENTITY_SCHEME = 50;
 
 /**
  * R193: number each mutant among its identity twins in SOURCE order (file, then start offset,

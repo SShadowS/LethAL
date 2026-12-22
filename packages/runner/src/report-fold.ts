@@ -465,6 +465,26 @@ const noteAfter = (o: SessionOutcome, reason: string): { failureNote?: string } 
     : { failureNote: reason };
 
 /**
+ * R1506: the ONE way to replace an outcome. The seq that scored it and its pruned-survivor mark are kept by OBJECT, and
+ * the passes after the loop find their rows by them; a new object without them silently escapes those passes. The row
+ * keeps the seq of its first scoring, as a store row keeps its id.
+ */
+function replaceOutcome(
+  outcomes: SessionOutcome[],
+  at: number,
+  next: SessionOutcome,
+  scoredSeq: WeakMap<SessionOutcome, number> | undefined,
+  pruned?: WeakSet<SessionOutcome>,
+): void {
+  const old = outcomes[at];
+  if (old === undefined) throw new Error(`replaceOutcome: there is no outcome ${at} to replace`);
+  const seq = scoredSeq?.get(old);
+  if (seq !== undefined) scoredSeq?.set(next, seq);
+  if (pruned?.has(old) === true) pruned.add(next);
+  outcomes[at] = next;
+}
+
+/**
  * PR-671 §9: a batch-end audit (a `prune-audit` after its mutant's `mutant-scored`) joins its outcome's `prune`, keyed
  * by (batch, mutant code). The replaced outcome keeps its seq and its pruned-survivor mark (the passes below read both).
  */
@@ -487,10 +507,7 @@ export function attachBatchEndAudits(
     const a = byKey.get(`${o.batchIndex}|${o.mutant.mutantId}`);
     if (a === undefined) continue;
     const next: SessionOutcome = { ...o, prune: { ...o.prune, audit: a } };
-    const seq = scoredSeq.get(o);
-    if (seq !== undefined) scoredSeq.set(next, seq);
-    if (pruned.has(o)) pruned.add(next);
-    outcomes[i] = next;
+    replaceOutcome(outcomes, i, next, scoredSeq, pruned);
   }
 }
 
@@ -518,9 +535,7 @@ export function applyPruneUnchecked(
       ...(o.prune !== undefined ? { prune: o.prune } : {}), // §9: what was dropped is why it is unchecked
     };
     // Review 3d B1: the window pass finds its rows by this map, so the new object keeps the old one's seq.
-    const seq = scoredSeq.get(o);
-    if (seq !== undefined) scoredSeq.set(next, seq);
-    outcomes[i] = next;
+    replaceOutcome(outcomes, i, next, scoredSeq);
   }
 }
 
@@ -547,9 +562,7 @@ export function applyBatchInvalidations(
         // PR-671 §9: how the walk ran is a fact of the walk (R1289 item 6 counts an all-unattested batch's E0 walks).
         ...(o.prune !== undefined ? { prune: o.prune } : {}),
       };
-      const seq = scoredSeq?.get(o);
-      if (seq !== undefined) scoredSeq?.set(next, seq);
-      outcomes[i] = next;
+      replaceOutcome(outcomes, i, next, scoredSeq);
     }
   }
 }
@@ -627,8 +640,7 @@ export function applyDegradedWindows(
       ...(o.prune !== undefined ? { prune: o.prune } : {}), // PR-671 §9: a fact of the walk
     };
     // R1365: the replaced outcome keeps its seq, as `applyBatchInvalidations`' does, so `rowsInTierWindow` finds it.
-    if (seq !== undefined) scoredSeq.set(next, seq);
-    outcomes[i] = next;
+    replaceOutcome(outcomes, i, next, scoredSeq);
   }
 }
 
@@ -825,7 +837,6 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
   // scope to this task without a concrete failure it is known to prevent.
   let untargetedTriggerCount = 0;
   let groupedCalls = 0;
-  let warmKills = 0;
   let unplaceableCount = 0;
   // R231: qualified by the event's batch here, because ids restart per batch. A Set of bare codes
   // collapsed two batches' `M0001` into one entry while `unplaceableCount` counted both.
@@ -1218,9 +1229,6 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
           scoredSeq.set(pushed, e.seq);
           if (e.pruneMarker?.prunedSurvivor === true) prunedSurvivors.add(pushed);
         }
-        // R206: a warm kill is a kill whose position is KNOWN and greater than 1; a kill without a
-        // position is never counted (it predates the field), so this cannot read a default.
-        if (isKill(e.verdict) && e.killPosition !== undefined && e.killPosition > 1) warmKills += 1;
         if (e.runnerDisagreementTest !== undefined) {
           runnerDisagreementTests.add(e.runnerDisagreementTest);
         }
@@ -1264,7 +1272,6 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
             ? { reachMeasuredInRun: e.reachMeasuredInRun }
             : {}),
         });
-        if (isKill(e.verdict) && e.killPosition !== undefined && e.killPosition > 1) warmKills += 1;
         break;
       case "mutant-skipped-stranded":
         strandedSkipCount += 1;
@@ -1338,11 +1345,12 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
             );
           }
           // After the whole old note, so it still ends with V3_NOT_RUN_SUFFIX where `withheldKillOf` looks.
-          outcomes[at] = {
+          const kept: SessionOutcome = {
             ...prior,
             failureNote: `${prior.failureNote ?? ""} ${e.keptNote}`,
             durationMs: (prior.durationMs ?? 0) + e.durationMs,
           };
+          replaceOutcome(outcomes, at, kept, scoredSeq, prunedSurvivors);
           break;
         }
         const r = e.recovery;
@@ -1358,7 +1366,7 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
           coveredByStart: _coveredByStart,
           ...rest
         } = prior;
-        outcomes[at] = {
+        const recovered: SessionOutcome = {
           ...rest,
           verdict: "killed",
           durationMs: (prior.durationMs ?? 0) + e.durationMs,
@@ -1373,6 +1381,7 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
           ...(r.reproducedFailure !== undefined ? { reproducedFailure: r.reproducedFailure } : {}),
           isolatedRecheck: r.isolatedRecheck,
         };
+        replaceOutcome(outcomes, at, recovered, scoredSeq, prunedSurvivors);
         break;
       }
       case "mutant-shaped-rechecked": {
@@ -1425,7 +1434,7 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
         const coveringTests = [
           ...new Set([...(prior.coveringTests ?? []), ...e.coveringTests]),
         ].sort();
-        outcomes[at] = {
+        const shaped: SessionOutcome = {
           ...rest,
           verdict: "killed",
           durationMs: (prior.durationMs ?? 0) + e.durationMs,
@@ -1440,6 +1449,7 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
           ...(e.reproducedFailure !== undefined ? { reproducedFailure: e.reproducedFailure } : {}),
           shapedRecheck: { shapedCodeunits: e.shapedCodeunits },
         };
+        replaceOutcome(outcomes, at, shaped, scoredSeq, prunedSurvivors);
         break;
       }
       case "mutant-alone-rechecked": {
@@ -1458,7 +1468,8 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
             `foldEvents: mutant-alone-rechecked for ${e.mutant.mutantId} names no test (PR-538).`,
           );
         }
-        outcomes[at] = { ...prior, aloneRecheck: { tests: e.tests } };
+        const alone: SessionOutcome = { ...prior, aloneRecheck: { tests: e.tests } };
+        replaceOutcome(outcomes, at, alone, scoredSeq, prunedSurvivors);
         break;
       }
       case "shaped-recheck-finished": {
@@ -1562,6 +1573,11 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
   applyPruneUnchecked(outcomes, prunedSurvivors, pruneUnchecked, scoredSeq); // first: the two below override it (spec r8)
   applyBatchInvalidations(outcomes, invalidations, scoredSeq);
   applyDegradedWindows(outcomes, scoredSeq, degradedWindows, invalidations); // R1358: the lost batch wins
+  // R206: a warm kill is a kill whose position is KNOWN and greater than 1; a kill without a position is never counted
+  // (it predates the field). R1507: counted from the final outcomes, so a kill that a pass above dropped is not in it.
+  const warmKills = outcomes.filter(
+    (o) => isKill(o.verdict) && o.killPosition !== undefined && o.killPosition > 1,
+  ).length;
   // R1365: counted here, by the window's own rule, while every outcome still maps to its seq.
   const tierSlow = timeBudget?.stoppedByTierSlowdown;
   const timeBudgetOut = (() => {

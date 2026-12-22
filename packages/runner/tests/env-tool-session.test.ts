@@ -628,6 +628,175 @@ describe("startEnvToolSession", () => {
     ).rejects.toThrow(/symbols download failed/);
   });
 
+  describe("a created environment is never left unnamed", () => {
+    /** Starts in create-mode; `answer` may replace the answer to one command. */
+    const create = async (
+      over: EnvToolConfigOverride,
+      answer: (line: string) => { exitCode: number; stdout: string; stderr: string } | undefined,
+      stateDir = scratch("lethal-envstate-"),
+      verifyHarness: () => Promise<void> = async () => {},
+    ) => {
+      const { cfg } = harness({ envId: undefined, ...over });
+      const calls: string[] = [];
+      const client = new EnvToolClient(cfg, {
+        spawn: async (argv) => {
+          const line = argv.slice(1).join(" ");
+          calls.push(line);
+          const own = answer(line);
+          if (own !== undefined) return own;
+          if (line.startsWith("env status"))
+            return { exitCode: 0, stdout: '{"status":"Running"}', stderr: "" };
+          const out = resolveOut();
+          const key = Object.keys(out).find((k) => line.startsWith(k));
+          return { exitCode: 0, stdout: key === undefined ? "{}" : (out[key] ?? "{}"), stderr: "" };
+        },
+      });
+      const errors = spyOn(console, "error").mockImplementation(() => {});
+      const warnings = spyOn(console, "warn").mockImplementation(() => {});
+      try {
+        const settled = await startEnvToolSession({
+          cfg,
+          bcdevRaw: BCDEV_RAW,
+          projectDir: "/proj",
+          testDir: "/tests",
+          runId: "r-named",
+          client,
+          makePublisher: () => ({ publishFile: async () => {} }),
+          verifyHarness,
+          stateDir,
+        }).then(
+          (session) => ({ session, err: undefined }),
+          (err: unknown) => ({ session: undefined, err }),
+        );
+        const message = settled.err instanceof Error ? settled.err.message : "";
+        return { ...settled, message, calls, stateDir };
+      } finally {
+        errors.mockRestore();
+        warnings.mockRestore();
+      }
+    };
+    const verbs = (calls: readonly string[]) => calls.map((c) => c.split(" ")[1]);
+    const symbolsFail = { downloadSymbols: { command: ["deps", "download", "{envId}"] } };
+    const failSymbols = (line: string) =>
+      line.startsWith("deps") ? { exitCode: 1, stdout: "", stderr: "HTTP 403" } : undefined;
+
+    it("a deleteEnv with more placeholders than {envId} starts, and the crash record holds the whole command", async () => {
+      const { err, calls, stateDir } = await create(
+        {
+          vars: { tag: "lethal-{runId}" },
+          deleteEnv: {
+            command: ["env", "delete", "{envId}", "--project", "{projectDir}", "--tag", "{tag}"],
+          },
+        },
+        () => undefined,
+      );
+      expect(err).toBeUndefined();
+      expect(verbs(calls)).toContain("start");
+      const record = JSON.parse(await readFile(join(stateDir, "r-named.json"), "utf8"));
+      expect(record.envId).toBe("env-new");
+      expect(record.deleteArgv).toEqual([
+        "tool.exe",
+        "env",
+        "delete",
+        "env-new",
+        "--project",
+        resolve("/proj"),
+        "--tag",
+        "lethal-r-named",
+      ]);
+    });
+
+    it("a crash record that cannot be written still ends in a delete, and the error names the id", async () => {
+      const file = join(scratch("lethal-envstate-"), "a-file");
+      await writeFile(file, "", "utf8");
+      const { message, calls } = await create({}, () => undefined, join(file, "env-state"));
+      expect(calls.at(-1)).toBe("env delete env-new");
+      expect(verbs(calls)).not.toContain("start");
+      expect(message).toContain("env-new");
+      expect(message).toContain("was deleted again");
+    });
+
+    it("a deleteEnv that can never be rendered is refused before anything is created", async () => {
+      const { err, message, calls } = await create(
+        { deleteEnv: { command: ["env", "delete", "{envId}", "{appFile}"] } },
+        () => undefined,
+      );
+      expect(err).toBeInstanceOf(EnvToolError);
+      expect(message).toContain("deleteEnv");
+      expect(message).toContain("{appFile}");
+      expect(calls).toEqual([]);
+    });
+
+    it("the error names the id and the delete command when the delete itself fails", async () => {
+      const { message } = await create(symbolsFail, (line) =>
+        line.startsWith("env delete")
+          ? { exitCode: 1, stdout: "", stderr: "delete also failed" }
+          : failSymbols(line),
+      );
+      expect(message).toContain("HTTP 403");
+      expect(message).toContain("could NOT be deleted");
+      expect(message).toContain("tool.exe env delete env-new");
+    });
+
+    it("naming the id keeps the error itself: same object, same class", async () => {
+      const refusal = new MultiTenantContainerError("refused: multi-tenant");
+      const { err, message } = await create(
+        {},
+        () => undefined,
+        undefined,
+        async () => {
+          throw refusal;
+        },
+      );
+      expect(err).toBe(refusal);
+      expect(message).toStartWith("refused: multi-tenant");
+      expect(message).toContain("environment env-new");
+    });
+
+    it("a createEnv answer with the id but without another declared value names the id", async () => {
+      for (const stdout of ['{"id":"env-new"}', '{"id":"env-new","url":""}']) {
+        const { message } = await create(
+          {
+            createEnv: { command: ["env", "create"], reads: { baseUrl: "url", envId: "id" } },
+          },
+          (line) =>
+            line.startsWith("env create") ? { exitCode: 0, stdout, stderr: "" } : undefined,
+        );
+        expect(message).toContain("reads.baseUrl");
+        expect(message).toContain("env-new");
+      }
+    });
+
+    it("a createEnv answer that is no success names the id, also when its output is withheld", async () => {
+      const { message } = await create(
+        {
+          createEnv: {
+            command: ["env", "create"],
+            reads: { envId: "id", password: "pw" },
+            successWhen: { path: "ok", equals: "true" },
+          },
+        },
+        (line) =>
+          line.startsWith("env create")
+            ? { exitCode: 0, stdout: '{"id":"env-new","pw":"s3cret","ok":false}', stderr: "" }
+            : undefined,
+      );
+      expect(message).toContain("output withheld");
+      expect(message).toContain("env-new");
+      expect(message).not.toContain("s3cret");
+    });
+
+    it("a failure in a reused environment names no created environment", async () => {
+      await expect(
+        start(
+          {},
+          {},
+          { ...resolveOut(), "env get": '{"expiresUtc":"2099-01-01T00:00:00Z"}' },
+        ).catch((e: unknown) => (e instanceof Error ? e.message : String(e))),
+      ).resolves.not.toContain("created by this run");
+    });
+  });
+
   it("refuses to start when the env expires within the hour", async () => {
     const soon = new Date(Date.now() + 10 * 60_000).toISOString();
     await expect(start({}, {}, resolveOut(soon))).rejects.toThrow(/expires/);

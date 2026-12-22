@@ -300,6 +300,34 @@ describe("SessionReport.survivorsByProcedure — the ranking input", () => {
     expect(beta?.survivorCodes).toEqual(["M2", "M3"]);
   });
 
+  test("R1508: two objects of one file with one member name are two groups", () => {
+    const first = { procedureName: "", triggerName: "OnRun", codeunitId: 50100 };
+    // The second differs by id only, the third by type only.
+    const others = [
+      { ...first, codeunitId: 50101, codeunitName: "Second" },
+      { ...first, objectType: "table", codeunitName: "Second" },
+    ];
+    for (const other of others) {
+      const r = build([
+        {
+          mutant: entry({ ...first, mutantId: "M1", codeunitName: "First" }),
+          verdict: "killed",
+          batchIndex: 0,
+        },
+        { mutant: entry({ ...other, mutantId: "M2" }), verdict: "survived", batchIndex: 0 },
+        { mutant: entry({ ...other, mutantId: "M3" }), verdict: "survived", batchIndex: 0 },
+      ]);
+      expect(r.survivorsByProcedure).toHaveLength(1);
+      expect(r.survivorsByProcedure[0]).toMatchObject({
+        codeunitName: "Second",
+        procedureName: "OnRun",
+        survived: 2,
+        killed: 0,
+        survivorCodes: ["M2", "M3"],
+      });
+    }
+  });
+
   test("a procedure with no survivors is omitted entirely", () => {
     const r = build([
       {

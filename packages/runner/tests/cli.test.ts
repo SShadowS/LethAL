@@ -189,6 +189,24 @@ describe("R912: --time-budget <seconds>", () => {
       /--tests needs a folder/,
     );
   });
+  test("R1502: an empty --db, --out or --progress-out is refused by name, on every command", () => {
+    const run = ["run", "--project", "P", "--tests", "T", "--backend", "bcdev"];
+    const cases: [string, string[]][] = [
+      ["db", run],
+      ["out", run],
+      ["progress-out", run],
+      ["db", ["run", "--project", "P", "--dry-run"]],
+      ["out", ["run", "--project", "P", "--dry-run"]],
+      ["db", ["clear-ceiling", "--project", "P", "--server", "http://h", "--instance", "BC"]],
+      ["out", ["init", "--project", "P"]],
+    ];
+    for (const [flag, argv] of cases) {
+      expect(() => parseCliConfig(argv)).not.toThrow();
+      expect(() => parseCliConfig([...argv, `--${flag}`, ""])).toThrow(
+        `--${flag} was given as an empty string`,
+      );
+    }
+  });
   test("R917: the large-scope note says what --allow-large-run does, and following it works", () => {
     expect(dryRunLargeScopeNote(1200, false)).toContain("'lethal run' will refuse this scope");
     expect(dryRunLargeScopeNote(1200, false)).toContain("pass --allow-large-run");
@@ -2118,6 +2136,121 @@ describe("forceResetLeaseFromCli — the wiring (R51 follow-on)", () => {
         new Response(JSON.stringify({ value: JSON.stringify({}) }), { status: 200 }),
     });
     expect(String(err)).toContain("ForceResetLease may have been applied");
+  });
+
+  describe("R1504: the printed clear-quarantine names the tier that was reset", () => {
+    const bcdev = {
+      mcpCommand: ["bun", "mcp"],
+      server: "http://bc-host:7149",
+      serverInstance: "BC",
+      company: "CRONUS",
+      username: "admin",
+      password: "hunter2",
+      packageCachePath: ".alpackages",
+      controlSymbolPath: "c.app",
+    };
+    /** Resets as typed beside `config`, then runs the printed command on a store with a record for `recordFor`. */
+    async function resetThenClear(
+      typed: { server: string; serverInstance: string },
+      config: Record<string, unknown>,
+      recordFor: { server: string; serverInstance: string },
+    ): Promise<{ next: string; cleared: boolean; resetUrl: string }> {
+      const dir = scratch("lethal-force-reset-next-");
+      const configPath = join(dir, "lethal.config.json");
+      await writeFile(configPath, JSON.stringify({ bcdev: { ...bcdev, ...config } }), "utf8");
+      const store = new QuarantineStore(join(dir, "quarantine"));
+      const key = quarantineResourceKey(recordFor);
+      await store.record({
+        resourceKey: key,
+        opKind: "test-run",
+        detail: "prior strand",
+        recordedAtIso: "2026-12-22T10:00:00.000Z",
+      });
+      let resetUrl = "";
+      const fetchFn = (async (url: unknown) => {
+        const u = String(url);
+        const reset = u.includes("LethALControl_ForceResetLease");
+        if (reset) resetUrl = u;
+        const value = reset
+          ? { reset: true, serverGeneration: "e".repeat(32), epoch: 3 }
+          : {
+              appId: CONTROL_APP_ID,
+              semver: MIN_CONTROL_VERSION,
+              protocolVersion: 2,
+              serverGeneration: "d".repeat(32),
+              databaseId: "f".repeat(32),
+              workDate: "2026-11-19",
+              tenantCountReachable: false,
+              isolationModes: ["Codeunit"],
+              testTypes: ["codeunit"],
+            };
+        return new Response(JSON.stringify({ value: JSON.stringify(value) }), { status: 200 });
+      }) as typeof fetch;
+      const lines: string[] = [];
+      const log = spyOn(console, "log").mockImplementation((...a: unknown[]) => {
+        lines.push(a.join(" "));
+      });
+      try {
+        await forceResetLeaseFromCli(
+          { mode: "force-reset-lease", ...typed, configPath },
+          { fetchFn },
+        );
+        const next = lines.find((l) => l.includes("reset OK")) ?? "";
+        const command = /`lethal (clear-quarantine [^`]+)`/.exec(next)?.[1];
+        if (command === undefined) throw new Error(`no command printed: ${next}`);
+        const parsed = parseCliConfig(command.split(" "));
+        if (parsed.mode !== "clear-quarantine") throw new Error(`parsed as ${parsed.mode}`);
+        await clearQuarantineFromCli(parsed, join(dir, "quarantine"));
+        return { next, cleared: (await store.read(key)) === null, resetUrl };
+      } finally {
+        log.mockRestore();
+      }
+    }
+    const HINT = "exact server text of the run's config";
+
+    test("typed without the config's port: the command clears the run's record", async () => {
+      for (const config of [{}, { baseUrl: "http://bc-host:7148/BC/", port: 7149 }]) {
+        const r = await resetThenClear(
+          { server: "http://bc-host", serverInstance: "BC" },
+          config,
+          bcdev,
+        );
+        expect(r.cleared).toBe(true);
+        expect(r.next).not.toContain(HINT);
+      }
+    });
+
+    test("another server than the config's: its record is neither cleared nor named", async () => {
+      const r = await resetThenClear({ server: "http://other", serverInstance: "BC" }, {}, bcdev);
+      expect(r.resetUrl).toContain("http://other:7048/");
+      expect(r.cleared).toBe(false);
+      expect(r.next).not.toContain("bc-host");
+      expect(r.next).toContain("--server http://other --instance BC");
+      expect(r.next).toContain(HINT);
+    });
+
+    test("another port or another instance is not the config's tier", async () => {
+      for (const typed of [
+        { server: "http://bc-host:7049", serverInstance: "BC" },
+        { server: "http://bc-host:7149", serverInstance: "BC2" },
+      ]) {
+        const r = await resetThenClear(typed, {}, bcdev);
+        expect(r.cleared).toBe(false);
+        expect(r.next).toContain(`--server ${typed.server} --instance ${typed.serverInstance}`);
+        expect(r.next).toContain(HINT);
+      }
+    });
+
+    test("a baseUrl path that holds both instances is matched on the config's own instance", async () => {
+      const r = await resetThenClear(
+        { server: "http://bc-host", serverInstance: "BC2" },
+        { baseUrl: "http://bc-host:7148/BC2/BC" },
+        bcdev,
+      );
+      expect(r.cleared).toBe(false);
+      expect(r.next).toContain("--server http://bc-host --instance BC2");
+      expect(r.next).toContain(HINT);
+    });
   });
 
   // R507 R8: a refused redirect on ForceResetLease stays the refusal itself, with the warning that
