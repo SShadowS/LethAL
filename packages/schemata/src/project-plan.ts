@@ -70,8 +70,10 @@ export function planOneFile(
 /** Global, so `matchAll` can find EVERY object header in the file, not just the first. */
 // Extension kinds first: alternation is tried left to right, so a bare `page`/`table` would
 // engage on `pageextension`/`tableextension`/`reportextension` before failing its `\s+\d+`.
+// R1513: a bare name is read whole (`Møller` was read as `M`). One that STARTS with a non-ASCII letter
+// stays unmatched: alone in its file the object is refused `no-header`, as R398 ruled.
 const OBJECT_HEADER =
-  /^\s*(codeunit|tableextension|pageextension|reportextension|table|page|report|query|xmlport|enum)\s+(\d+)(?=\s|")\s*("([^"]+)"|(\w+))/gim;
+  /^\s*(codeunit|tableextension|pageextension|reportextension|table|page|report|query|xmlport|enum)\s+(\d+)(?=\s|")\s*("([^"]+)"|(\w[\p{L}\p{N}_]*))/gimu;
 
 /** The same kinds as `OBJECT_HEADER`, as the parse tree names them. */
 const OBJECT_NODE =

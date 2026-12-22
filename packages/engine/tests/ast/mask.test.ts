@@ -129,6 +129,21 @@ describe("maskAlNonCode", () => {
       expect(maskAlNonCode(src, discovery)).toBe("  #region mail@'x\nX :=    ;\n  #endregion\n");
     });
 
+    it("reads a line of a multi-line string that starts with # as string, not as a directive", () => {
+      const src = "X := @'a\n#region b' + @'c\n/* d';\nY\n";
+      expect(maskAlNonCode(src, attribution)).toBe(src);
+      expect(maskAlNonCode(src, discovery)).toBe(
+        `X := @  \n${" ".repeat(10)} + @  \n${" ".repeat(5)};\nY\n`,
+      );
+    });
+
+    it("does not run an @' in a compiled-out arm past its #endif", () => {
+      const src = "#if NEVER\nask mail@'x\n#endif\ncodeunit 51072 \"After\"\nX := 'a';\n";
+      for (const opts of [attribution, discovery]) {
+        expect(maskAlNonCode(src, opts)).toContain('codeunit 51072 "After"');
+      }
+    });
+
     it("preserves carriage returns inside blanked comments", () => {
       // Every consumer reads this text with `^`/`$`-anchored multiline regexes, so line structure
       // is part of the output contract. The pre-R80 schemata stripper turned `\r` into a space

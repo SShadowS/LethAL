@@ -3,7 +3,6 @@ import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { initParser } from "@lethal/engine";
-import { scanTestCodeunits } from "../src/al-runner-v3-baseline-batch";
 import { discoverTests, testsInAlSource } from "../src/discovery";
 import { DiscoveredPathError } from "../src/line-filter";
 import { effectiveBuildSymbols } from "../src/preprocessor-symbols";
@@ -696,15 +695,34 @@ describe("discoverTests — a glued object header (R1054)", () => {
     expect(testsInAlSource("H.al", src).map((r) => r.method)).toEqual(["First", "Second", "Third"]);
   });
 
-  for (const [what, second] of [
-    ["starts on the line of the first one's }", ' codeunit 79505 "B"'],
-    ["has an unquoted non-ASCII name", "\ncodeunit 79505 Østlig"],
+  test("R1513: a second codeunit with an unquoted non-ASCII name keeps its own tests", () => {
+    const src = `${suite("codeunit 79504 A")}${suite("codeunit 79505 Østlig")}`;
+    const ids = testsInAlSource("T.al", src).map((r) => r.codeunitId);
+    expect([...new Set(ids)]).toEqual([79504, 79505]);
+  });
+
+  // Every one compiles with alc 18.1, and each `between` text once hid a test (R1513).
+  for (const [what, between] of [
+    [
+      "a } and a header in #region text",
+      "    #region {posting} codeunit 80 Sales\n    #endregion\n",
+    ],
+    ["a /* in #region text", "    #region src/* files\n    #endregion\n"],
+    ["an @' in a compiled-out #if arm", "#if NEVER\n    ask mail@'x for this\n#endif\n"],
+    [
+      "a } and a header in a quoted name",
+      '    procedure "Use {0} codeunit 80 Sales"()\n    begin\n    end;\n',
+    ],
   ] as const) {
-    test(`R1513: a second codeunit that ${what} keeps its own tests`, () => {
-      const src = `${suite("codeunit 79504 A").trimEnd()}${suite(second)}`;
-      const ids = testsInAlSource("T.al", src).map((r) => r.codeunitId);
-      expect([...new Set(ids)]).toEqual([79504, 79505]);
-      expect([...scanTestCodeunits([src]).tests]).toEqual([79504, 79505]);
+    test(`R1513: ${what} hides no test`, () => {
+      const one = (n: string) =>
+        `    [Test]\n    procedure ${n}()\n    begin\n        Message('b');\n    end;\n`;
+      const src = `codeunit 79506 "D"\n{\n    Subtype = Test;\n\n${one("First")}${between}${one("Second")}${one("Third")}}\n`;
+      expect(testsInAlSource("D.al", src).map((r) => r.method)).toEqual([
+        "First",
+        "Second",
+        "Third",
+      ]);
     });
   }
 

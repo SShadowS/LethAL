@@ -11,13 +11,14 @@
  *
  * The callers have two policies:
  *
- *   - **Test discovery and mutant attribution** (`blankStringContents: true`) must blank string
+ *   - **Every scan for a declaration, test discovery and mutant attribution above all**
+ *     (`blankStringContents: true`) must blank string
  *     CONTENTS: a literal `'codeunit 50100 "Sales Post"'` has the same shape as a header, and R79
  *     measured it opening a bogus section that swallowed every `[Test]` after it — silently, as
  *     `no-coverage`. Attribution kept the contents until R1513: a header needs a line of its own, so
  *     no one-line string could pose as one, but a line of a multi-line string can.
- *   - **Name scans in the operators** (`blankStringContents: false`), where a match inside a string
- *     only adds a refusal.
+ *   - **Two name scans of the operators** (`identifierTokens`, `declaredProcedureNames`;
+ *     `blankStringContents: false`), where a match inside a string only adds a refusal.
  *
  * Both policies share the lexing that is genuinely common, and that is the point: a future fix to
  * quote handling lands in one place instead of drifting between two.
@@ -43,8 +44,8 @@ export interface AlMaskOptions {
  *
  * Any other `'`, and a `"`, that does not close on its line stops at end of line rather than running
  * to EOF, and so does an `@'` that never closes. None of them compiles in AL, so a project LethAL can
- * actually build cannot contain one in code; the rule matters for the project that does NOT compile,
- * where running a quote to EOF would blank the remainder of the file and recreate exactly the silent
+ * actually build holds one only in the free text of a compiled-out `#if` arm; the rule matters there and
+ * for the project that does NOT compile, where running a quote to EOF would blank the remainder of the file and recreate exactly the silent
  * whole-file drop this masking exists to prevent (R79). An unterminated block comment still runs to
  * EOF, because that IS what the AL compiler does with it.
  */
@@ -78,15 +79,30 @@ export function maskAlNonCode(source: string, options: AlMaskOptions): string {
     }
     return -1;
   };
-  /** The text after `#region` or `#pragma` is free: an `@'` in it opens no string. */
-  const onDirectiveLine = (at: number): boolean =>
-    /^[ \t]*#/.test(source.slice(source.lastIndexOf("\n", at) + 1, at));
+  /** R1513: `@'...'` runs over line ends, but not over an `#else`, `#elif` or `#endif` line: the text of
+   *  a compiled-out arm is free, and an `@'` in it must not blank the code after the arm. */
+  const multiLineEnd = (open: number): number => {
+    const end = stringEnd(open, source.length);
+    return /^[ \t]*#(?:else|elif|endif)\b/im.test(source.slice(open, end)) ? -1 : end;
+  };
 
   let i = 0;
   while (i < source.length) {
     const c = source[i];
     const next = source[i + 1];
 
+    // The text after `#region` or `#pragma` is free: only a `//` in it is a comment, no quote in it
+    // opens a string and no `/*` a comment (alc 18.1).
+    if (c === "#" && source.slice(source.lastIndexOf("\n", i) + 1, i).trim() === "") {
+      const end = endOfLine(i);
+      const line = source.slice(i, end);
+      if (/^#\s*(?:region|endregion|pragma)\b/i.test(line)) {
+        const comment = line.indexOf("//");
+        if (comment !== -1) blank(i + comment, end);
+        i = end;
+        continue;
+      }
+    }
     if (c === "/" && next === "/") {
       const end = endOfLine(i);
       blank(i, end);
@@ -101,8 +117,8 @@ export function maskAlNonCode(source: string, options: AlMaskOptions): string {
       continue;
     }
     if (c === "'") {
-      const multiLine = source[i - 1] === "@" && !onDirectiveLine(i);
-      const j = stringEnd(i, multiLine ? source.length : endOfLine(i));
+      const whole = source[i - 1] === "@" ? multiLineEnd(i) : -1;
+      const j = whole === -1 ? stringEnd(i, endOfLine(i)) : whole;
       if (j === -1) {
         i += 1;
         continue;

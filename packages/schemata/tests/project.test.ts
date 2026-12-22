@@ -1558,6 +1558,11 @@ page 51053 "Not Injectable"
       expect(ownersOf(source)).toEqual(["A", "A", "Østlig", "Østlig", "C", "C"]);
     });
 
+    it("reads an unquoted name with a later non-ASCII letter whole", () => {
+      const source = `${cu(50100, "Møller", "'a'")}\n${cu(50101, "Mærsk", "'b'")}\n`;
+      expect(ownersOf(source)).toEqual(["Møller", "Møller", "Mærsk", "Mærsk"]);
+    });
+
     it("adds the tree's missed object with its kind and id, and does not double a found one", () => {
       const source = `/* x */ codeunit 50100 A\n{\n} table 50101 "B b"\n{\n}\n`;
       const all = objectHeadersOf(source, "src/T.al", wrapRoot(parseAL(source)));
