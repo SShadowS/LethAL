@@ -153,11 +153,6 @@ export const ALLOWLIST: readonly { file: string; citation: string; reason: strin
     citation: "DataOps.Codeunit.al:44",
     reason: "a MUTANT SITE (M0034), which is `file:line` by definition — not a pointer at prose",
   },
-  {
-    file: "docs/roadmap/R085.md",
-    citation: "Handler.al:187",
-    reason: "a mutant site measured in a customer project this repo does not contain",
-  },
   // The rows and the comment below REPORT rotted pointers, quoting the old and new numbers as the
   // measurement. Rewriting those to names would delete the evidence that the rot happened.
   {
