@@ -31,6 +31,9 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 
 ### Fixed
 
+- **al-runner v3: a test file is no longer taken for the target file with the same name** (R1514). A line run in the test
+  project's `Setup.Codeunit.al` counted as coverage of the target's `Setup.Codeunit.al`. So a mutant that no test
+  reaches could read `survived` instead of `no-coverage`, or the session stopped without naming the test project.
 - **al-runner v3: `--resume` now rechecks the survivors it carries** (R1505). A stopped run never did the shaped-survivor
   recheck for them, and the resumed run left them out, so a mutant that an unstopped run kills could stay `survived`. One
   the recheck kills now is this run's own row, not `carried`. When the recheck itself is stopped or fails, the warning

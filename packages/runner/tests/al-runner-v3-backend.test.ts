@@ -18,7 +18,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { isAbsolute, join, normalize, resolve } from "node:path";
+import { dirname, isAbsolute, join, normalize, resolve } from "node:path";
 import { initParser } from "@lethal/engine";
 import { emitStaticSelector } from "@lethal/schemata";
 import { v3BaselineCoverage } from "../src/al-runner-rows";
@@ -4232,6 +4232,70 @@ describe("§6 the Sleep rule through the backend (T12, T31, T32)", () => {
     const v = await b.run(ref("A"), { coverage: "al-runner", timeoutMs: 1000 });
     expect(v.outcome).toBe("pass");
     expect(v.coverage?.entries.length ?? -1).toBe(0);
+  });
+
+  // R1514: a test-app file with the name of a target file. `extra`: more target files; `hitIn`: the file with the hits.
+  const SECOND = SLEEPER.replace("79000", "79001").replace('"Logic"', '"Logic Two"');
+  const sameName = async (
+    hitIn: (testDir: string) => string,
+    opts: { target?: string; extra?: Readonly<Record<string, string>> } = {},
+  ) => {
+    const l = await layout(opts.target ?? SLEEPER);
+    for (const [path, text] of Object.entries(opts.extra ?? {})) {
+      await mkdir(dirname(join(l.batch, path)), { recursive: true });
+      await writeFile(join(l.batch, path), text);
+    }
+    await writeFile(join(l.testDir, "Logic.Codeunit.al"), "codeunit 79150 LogicHelper { }");
+    const cov = (_id: string, _active: string, testDir: string) => {
+      const files = [
+        {
+          file: hitIn(testDir),
+          // inside the target's file, and past its end
+          statements: [
+            { line: 6, hits: 1, scope: "Twice" },
+            { line: 999, hits: 1, scope: "Help" },
+          ],
+        },
+      ];
+      return {
+        coverage: files,
+        perTestCoverage: ["A", "B"].map((m) => ({
+          test: `Codeunit${CU}.${m}`,
+          coverage: files,
+        })),
+      };
+    };
+    const b = backendOf(l, fakeV3(allPass, { coverage: cov }).spawn, fakeAlc().io, {
+      coverage: "al-runner",
+    });
+    b.useBuildSymbols([]);
+    await b.deploy(l.batch);
+    await b.activate(null);
+    return (await b.run(ref("A"), { coverage: "al-runner", timeoutMs: 1000 })).coverage;
+  };
+  const inTests = (testDir: string) => join(testDir, "Logic.Codeunit.al");
+  const NOTHING = { granularity: "line" as const, entries: [] };
+
+  // Red: join every reported file by its name, the test project's own too.
+  test("R1514: a hit in a test file with a target file's name is no coverage of the target, and no naming gap", async () => {
+    expect(await sameName(inTests)).toEqual(NOTHING);
+  });
+
+  test("R1514: the same with a target file of two objects: no throw", async () => {
+    expect(await sameName(inTests, { target: `${SLEEPER}\n${SECOND}` })).toEqual(NOTHING);
+  });
+
+  test("R1514: the same with two target files of that name: no throw", async () => {
+    const extra = { "Sub/Logic.Codeunit.al": SECOND };
+    expect(await sameName(inTests, { extra })).toEqual(NOTHING);
+  });
+
+  // Red: drop every file outside the batch (R219: a label may name the project's own source path), or cut the test
+  // folder's path without its closing slash.
+  test("R1514, other direction: a target file named by a path outside the batch and the test folder still counts", async () => {
+    const got = await sameName((testDir) => join(`${testDir}-app`, "src", "Logic.Codeunit.al"));
+    expect(got?.entries.map((e) => [e.objectId, e.procedure])).toEqual([[79000, "Twice"]]);
+    expect(got?.namingGaps).toEqual([{ objectType: "Codeunit", objectId: 79000 }]);
   });
 
   test("F1, other direction: a baseline hit that maps to a batch line runs, with coverage", async () => {

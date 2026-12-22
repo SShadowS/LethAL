@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**37 of 1471 records have work left (`tracked: PR-NNN` names the coord task).**
+**38 of 1472 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -1519,6 +1519,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1505** · al-runner v3: survivors carried by `--resume` never got the shaped recheck, so a mutant that an unstopped run kills stayed `survived` · [R1505.md](docs/roadmap/R1505.md) · done (791821277)
 - **R1507** · `warmKills` counted kills that a lost batch or a degraded window had dropped · [R1507.md](docs/roadmap/R1507.md) · done (f605b878b)
 - **R1508** · SURVIVORS BY PROCEDURE merged two objects of one file when both had a member of the same name · [R1508.md](docs/roadmap/R1508.md) · done (f605b878b)
+- **R1514** · al-runner v3: coverage of a test-project file was credited to the target file with the same file name: a `no-coverage` mutant read `survived`, or a valid session stopped · [R1514.md](docs/roadmap/R1514.md) · tracked: PR-965
 
 ---
 
