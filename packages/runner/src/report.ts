@@ -395,7 +395,9 @@ export type Caveat =
   // PR-671 §5: a prune audit disagreed this run (from the `prune-audit-mismatch` event, bucket empty or not).
   | "prune-audit-mismatch"
   // PR-671 §9: some walk stopped at c(r), so its survivor rests on a sampled audit (residual risk A).
-  | "bc-reach-prune-sampled";
+  | "bc-reach-prune-sampled"
+  // R584: the target's `app.json` names a `runtime` below 17.0. From the warning itself: no field.
+  | "runtime-untested";
 
 /**
  * R403 phase C: one test the arm filter dealt with, as `SessionReport.excludedTests` lists it.
@@ -1224,6 +1226,17 @@ export const CAVEAT_INTERPRETATIONS: Record<Caveat, Interpretation> = {
       "Not a claim that any pruned survivor would have been killed. Not a claim about kills, or about mutants whose " +
       "walk did not stop: the prune dropped no test for those.",
     basis: "R1289",
+  },
+  "runtime-untested": {
+    meaning:
+      "The app's `app.json` names a `runtime` below 17.0. LethAL is built and tested for runtime 17.0 (BC 28) and " +
+      "newer, so nothing about this run was ever checked on such an app: use the result at your own risk. The run's " +
+      "first lines name the runtime.",
+    entailedNegative:
+      "Not a claim that any verdict here is wrong, and no known fault for runtime 14.0 to 16.x. A report WITHOUT this " +
+      "caveat does not prove 17.0 or newer: a `runtime` that is missing or unreadable raises a notice in the run and no " +
+      "caveat, and older LethAL versions never looked.",
+    basis: "R584",
   },
 };
 
@@ -4426,8 +4439,8 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
     : events.some((e) => e.type === "warning" && e.code === "run-suspend-log")
       ? "clean"
       : undefined;
-  // PR-472, R1412 - see CAVEAT_INTERPRETATIONS. From the warning itself: no field. `-off` only in an older run's events.
-  for (const code of ["kill-ledger-off", "kill-ledger-on"] as const)
+  // PR-472, R1412, R584 - see CAVEAT_INTERPRETATIONS. From the warning itself: no field. `-off` only in an older run's events.
+  for (const code of ["kill-ledger-off", "kill-ledger-on", "runtime-untested"] as const)
     if (events.some((e) => e.type === "warning" && e.code === code)) caveats.push(code);
   // PR-479 - see CAVEAT_INTERPRETATIONS["client-no-coverage"]. From the backend's identity and its coverage mode: on a
   // bcdev-client report with coverage OFF only. PR-511: `client-mode-risks` is on EVERY bcdev-client report.

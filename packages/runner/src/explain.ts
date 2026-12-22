@@ -328,7 +328,7 @@ import { refuseRetiredV2Report } from "./v2-retired";
  *
  * 39: R1478 added the cause value `completion-unread` to `$.notMeasured[].cause`: our stop was confirmed, but the read
  * that shows whether the method had completed failed. A new value, so it bumps (R233); v38 (shipped in 0.1.0-alpha.4)
- * is frozen. R1486 (v39 still unreleased) adds the caveat value `tests-stale-part-refused`.
+ * is frozen. R1486 (v39 still unreleased) adds the caveat value `tests-stale-part-refused`; R584 (likewise) `runtime-untested`.
  */
 export const EXPLAIN_SCHEMA_VERSION = 39;
 

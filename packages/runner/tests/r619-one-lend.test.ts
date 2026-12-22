@@ -59,6 +59,7 @@ const APP_JSON = JSON.stringify({
   name: "Sandbox R619 Fixture",
   publisher: "LethAL",
   version: "1.0.0.0",
+  runtime: "17.0", // R584: no runtime notice in the logs read here
   idRanges: [{ from: 79000, to: 79199 }],
 });
 
