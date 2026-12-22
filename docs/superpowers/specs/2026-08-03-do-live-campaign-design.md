@@ -259,7 +259,7 @@ reference and the spec says so rather than implying otherwise.
 
 ### M0013 will hang, and the spec must plan for it rather than be surprised
 
-M0013 is `negate-conditional` on `until DOCustSetup.Next() = 0`; it is covered by the
+M0013 is `negate-conditional` on `until Rec.Next() = 0`; it is covered by the
 `SendPeriodStatements` tests, which are inside the 56. It stranded at both the 30 s and 120 s
 budgets.
 
@@ -445,7 +445,7 @@ verdict-only run-vs-run comparison is defensible, but the decision is pre-commit
 ## Recovery and abort
 
 **The hang is known; the quarantine is not licensed by it.** R53 is live on DO: `negate-conditional` on
-`until DOCustSetup.Next() = 0` becomes `<> 0` and never terminates, quarantining the tier and
+`until Rec.Next() = 0` becomes `<> 0` and never terminates, quarantining the tier and
 blocking every mutant behind it. Recovery is the `recover-tier` skill — `env stop`, `env start`,
 **wait for `Running`**, `force-reset-lease`, `clear-quarantine`. A restart alone clears neither
 piece of state: the quarantine record is a local file, the op marker is a row in the environment's

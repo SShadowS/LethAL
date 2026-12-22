@@ -63,7 +63,7 @@ same procedure is hang-refused only when all of these hold:
 
 **Part 2 acceptance** (as PR-44's): kept only if, measured alone on the 72 BC.History modules and DO, it reaches PR-37's bar (about
 1 hang per 8 scored sites lost) AND moves no fixture site and no emit golden. M7544's site (a partner codeunit:285,
-`until BatchCounter < CommitBatchSize`) must be refused, and sandbox-hang's 3 and sandbox-optin's 1 (PR-44) must not. Otherwise it
+an `until` that compares a batch counter with the batch size) must be refused, and sandbox-hang's 3 and sandbox-optin's 1 (PR-44) must not. Otherwise it
 is dropped by an addendum, with its figures. Unit tests are red both ways per condition.
 
 ## Addendum 2 (2026-11-16): part 2 measured, KEEP

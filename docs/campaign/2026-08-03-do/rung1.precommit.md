@@ -41,7 +41,7 @@ truncated or empty report fails loudly rather than self-recording something mean
 
 ## M0013 — the pre-committed branch
 
-M0013 is `negate-conditional` on `until DOCustSetup.Next() = 0`, covered by the
+M0013 is `negate-conditional` on `until Rec.Next() = 0`, covered by the
 `SendPeriodStatements` tests, and it stranded at both the 30 s and 120 s budgets on 2026-07-28.
 `--stop-hung-sessions` is **unmeasured on the hosted topology** (R53's own caveat — it was measured
 against a container).

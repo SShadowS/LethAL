@@ -116,7 +116,7 @@ both of which read as a statement about the test suite rather than about LethAL.
 ### R53 — a hanging mutant quarantines instead of scoring `timeout-killed`
 
 The blocking half is fixed; the scoring half is not. Measured on Document Output: **M0013** is
-`negate-conditional` on `until DOCustSetup.Next() = 0;`, which becomes `<> 0` and never terminates. LethAL
+`negate-conditional` on `until Rec.Next() = 0;`, which becomes `<> 0` and never terminates. LethAL
 sees only its own client-side abort, which it must treat as `in-flight-unknown` because BC may still be
 executing — so it quarantines, and blocks every mutant after it. **125 of 138 mutants have never run.**
 Raising `--mutant-timeout-ms` cannot help: 180 s and 330 s both aborted, and 360 s is the hosting proxy's

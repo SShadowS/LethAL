@@ -2271,7 +2271,7 @@ describe("runSession --resume (R47)", () => {
   });
 
   test("a mutant that STRANDED the tier is not retried, and does not block the rest (R53)", async () => {
-    // Measured on Document Output: M0013 negates `until DOCustSetup.Next() = 0;` into `<> 0`, which
+    // Measured on Document Output: M0013 negates `until Rec.Next() = 0;` into `<> 0`, which
     // never terminates. Retrying it re-hangs and re-quarantines, so the 125 mutants queued behind
     // it can never run — no --mutant-timeout-ms value helps, because the mutant has no runtime.
     const dirs = await makeProject();
