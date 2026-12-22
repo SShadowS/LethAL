@@ -36,6 +36,35 @@ export function runtimeBelow14(runtime: unknown): boolean {
 }
 
 /**
+ * R584 (the owner, 2026-12-22): the notice at the start of a run, from the target's `app.json`; `undefined` at 17.0 or above. It never
+ * refuses. `runtime-untested` is also the caveat's name. A value that is not there or cannot be read raises no caveat: the app may well
+ * be a tested one. No `app.json` at all, or one that is not JSON, is left to the step that needs the file.
+ */
+export function runtimeNotice(
+  appJson: string | undefined,
+):
+  | { readonly code: "runtime-untested" | "runtime-not-stated"; readonly message: string }
+  | undefined {
+  let runtime: unknown;
+  try {
+    runtime = (JSON.parse((appJson ?? "").replace(/^\uFEFF/, "")) as { runtime?: unknown }).runtime;
+  } catch {
+    return undefined;
+  }
+  const major = typeof runtime === "string" ? /^(\d+)\.\d+$/.exec(runtime.trim())?.[1] : undefined;
+  if (major === undefined)
+    return {
+      code: "runtime-not-stated",
+      message: `app.json ${runtime === undefined ? 'has no "runtime"' : `has a "runtime" LethAL cannot read (${JSON.stringify(runtime)})`}, so LethAL does not know whether the app is for runtime 17.0 or newer, which is what LethAL is tested with. This notice does not stop or change the run.`,
+    };
+  if (Number(major) >= 17) return undefined;
+  return {
+    code: "runtime-untested",
+    message: `runtime ${String(runtime).trim()} is not tested with LethAL; use at your own risk (LethAL is built and tested for runtime 17.0 and newer).`,
+  };
+}
+
+/**
  * R583: refuses the resource selector on a target whose `runtime` is below 14.0. Its selector
  * calls `NavApp.GetResourceAsText`, which alc refuses there (AL0666), and so does al-runner from
  * f23b9b5f on, which compiles at the app's own runtime. No fallback before LethAL's release (R584).
