@@ -102,8 +102,7 @@ export function maskAlNonCode(source: string, options: AlMaskOptions): string {
     }
     if (c === "'") {
       const multiLine = source[i - 1] === "@" && !onDirectiveLine(i);
-      const end = multiLine ? stringEnd(i, source.length) : -1;
-      const j = end === -1 ? stringEnd(i, endOfLine(i)) : end;
+      const j = stringEnd(i, multiLine ? source.length : endOfLine(i));
       if (j === -1) {
         i += 1;
         continue;
