@@ -35,6 +35,10 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
   so a `/*` in it hid the rest of the file. And in a file with several objects, an object whose header starts on the line of
   the last `}`, or whose unquoted name has a non-ASCII letter, now gets its own mutants; the object before it got them. If
   such an object is a page or an enum beside a codeunit or a table, the file is now refused (`object-mix`).
+- **al-runner v3: `--resume` now rechecks the survivors it carries** (R1505). A stopped run never did the shaped-survivor
+  recheck for them, and the resumed run left them out, so a mutant that an unstopped run kills could stay `survived`. One
+  the recheck kills now is this run's own row, not `carried`. When the recheck itself is stopped or fails, the warning
+  says that `--resume` does not repeat it and a new run does.
 - **`swap-rec-xrec` no longer mutates the type part of an option or enum value; identity scheme 50** (R1501). In
   `if Rec.Status = Rec.Status::Open then`, the second `Rec.Status` only names the field's type, so swapping it to `xRec`
   changes nothing and the mutant always survived. Now only the compared `Rec.Status` is mutated. Runs stored under scheme
@@ -47,6 +51,11 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
   survivor that the results database already called an error.
 - **`warmKills` counts only the kills the report has** (R1507), and **SURVIVORS BY PROCEDURE keeps two objects of one file
   apart** when both have a member of the same name (R1508). No verdict or score moves.
+- **Two equal blocks on one source line no longer stop the run** (R1509), as in `if A then exit(1) else exit(1);`. Each
+  gets its own gap id; every id given before stays.
+- **A resource in a folder with `.al` files no longer replaces the project's own file of the same relative name** in the
+  instrumented copy (R1510). The project's file stays, and `resource-rebase-collision` names the other one when their
+  content differs.
 - **`force-reset-lease` prints a `clear-quarantine` command that finds the record** (R1504). When the server was typed
   without the port the config has, the printed command cleared nothing.
 - **A created environment is never left running unnamed** (R1499). When LethAL creates an environment and cannot go on, it
