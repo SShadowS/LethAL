@@ -882,8 +882,10 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
   let sawTestCosts = false;
   let currentRunId: number | undefined;
   const runIdsWithTestCosts = new Set<number>();
-  /** The rows still carried at the end: the shaped recheck takes out one it kills (R1505). */
-  const carriedRows: Extract<RunEvent, { type: "mutant-carried" }>[] = [];
+  type CarriedEvent = Extract<RunEvent, { type: "mutant-carried" }>;
+  const carriedRows: CarriedEvent[] = [];
+  /** R1505: of those, the ones the shaped recheck killed: this run's rows now, but their earlier test time is still not here. */
+  const carriedThenKilled = new Set<CarriedEvent>();
   const outcomes: SessionOutcome[] = [];
   const invalidations: BatchInvalidation[] = [];
   const degradedWindows: DegradedWindow[] = [];
@@ -1415,10 +1417,10 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
             ...own
           } = kept;
           rest = own;
-          const c = carriedRows.findIndex(
+          const from = carriedRows.find(
             (r) => r.batchIndex === e.batchIndex && r.mutant.mutantId === e.mutant.mutantId,
           );
-          if (c >= 0) carriedRows.splice(c, 1);
+          if (from !== undefined) carriedThenKilled.add(from);
         }
         const coveringTests = [
           ...new Set([...(prior.coveringTests ?? []), ...e.coveringTests]),
@@ -1485,7 +1487,8 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
     }
   }
 
-  const carriedAcrossRestart = carriedRows.filter((r) => r.acrossRestart === true).length;
+  const stillCarried = carriedRows.filter((r) => !carriedThenKilled.has(r));
+  const carriedAcrossRestart = stillCarried.filter((r) => r.acrossRestart === true).length;
   if (!sawMutationSetGenerated) {
     throw new Error(
       "foldEvents: no mutation-set-generated event in this stream — a report cannot be built " +
@@ -1735,7 +1738,7 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
       ? {
           resumedFrom: {
             runId: resumeFromRunId,
-            carriedMutants: carriedRows.length,
+            carriedMutants: stillCarried.length,
             skippedStranded: strandedSkipCount,
             ...(resumePriorBcBuild !== undefined ? { bcBuild: resumePriorBcBuild } : {}),
             ...(resumePriorControlVersion !== undefined

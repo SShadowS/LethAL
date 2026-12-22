@@ -10,7 +10,7 @@ import { type RunCliConfig, v3ShapedRecheckOf } from "../src/cli";
 import type { RunEvent, RunEventInput } from "../src/events";
 import type { TestCodeunitShape } from "../src/isolation-shape";
 import type { SessionConfig } from "../src/orchestrator";
-import { CAVEAT_INTERPRETATIONS, buildReport } from "../src/report";
+import { CAVEAT_INTERPRETATIONS, buildReport, renderConsole } from "../src/report";
 import type { SessionReport } from "../src/report";
 import type { FoldStatics } from "../src/report-fold";
 import {
@@ -282,6 +282,11 @@ describe("PR-537: the shaped-survivor recheck", () => {
     expect(summary.killed).toBe(0);
     const done = emitted.find((e) => e.type === "shaped-recheck-finished");
     expect(done?.type === "shaped-recheck-finished" ? done.skipped : "").toContain("sourceSha256");
+    // R1505: the run is stored finished, so the user must hear that a resume does not help and what does.
+    const warned = emitted.find((e) => e.type === "warning");
+    expect(warned?.type === "warning" ? warned.message : "").toContain(
+      "--resume does not repeat the recheck; a new run does",
+    );
   });
 
   // Red: go back to the own check (it skipped `version`, and any fact the main pass lacked).
@@ -527,8 +532,32 @@ describe("PR-537: the fold", () => {
       reachMeasuredInRun: 7,
     });
     expect(r.resumedFrom).toMatchObject({ runId: 7, carriedMutants: 1 });
-    expect(r.costlyTests?.carriedMutants).toBe(1);
+    // the earlier run's test time is missing for both, killed now or not
+    expect(r.costlyTests).toMatchObject({ scope: "this-session", carriedMutants: 2 });
     expect(r.validity.executionContexts.map((c) => c.verdictCount)).toEqual([1, 1]);
+  });
+
+  // Red: count a killed row as carried across a restart, call the session "whole-run", or say nothing was carried.
+  test("R1505: every carried survivor killed: 0 carried, but the costs and the banner do not claim a whole run", () => {
+    const resumed: RunEventInput = {
+      type: "resume-resolved",
+      fromRunId: 7,
+      mode: "last",
+      carryableCount: 1,
+      strandedKeyCount: 0,
+      retryStranded: false,
+    };
+    const across = {
+      ...carried("M1", "survived", ["Pair Tests.First"]),
+      acrossRestart: true,
+    } as RunEventInput;
+    const r = report([resumed, across, KILL("M1"), FINISHED(1), { type: "test-costs", tests: [] }]);
+    expect(r.resumedFrom?.carriedMutants).toBe(0);
+    expect(r.costlyTests).toMatchObject({ scope: "this-session", carriedMutants: 1 });
+    expect(r.validity.caveats).not.toContain("resumed-across-restart");
+    expect(renderConsole(r)).toContain("that kill is this run's own");
+    expect(renderConsole(r)).not.toContain("Nothing was actually carried");
+    expect(renderConsole(report([resumed]))).toContain("Nothing was actually carried");
   });
 
   // Red: let the fold replace a row that is not `survived`.

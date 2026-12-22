@@ -197,7 +197,7 @@ export async function runShapedRecheck(d: ShapedRecheckDeps): Promise<ShapedRech
     d.emit({
       type: "warning",
       code: SHAPED_RECHECK_FAILED_CODE,
-      message: `[lethal] ${SHAPED_RECHECK_FAILED_CODE}: the shaped-survivor recheck did not finish (${why}); ${targets.length} survivor(s) stay survived (PR-537).`,
+      message: `[lethal] ${SHAPED_RECHECK_FAILED_CODE}: the shaped-survivor recheck did not finish (${why}); ${targets.length} survivor(s) stay survived (PR-537). The main pass is complete, so --resume does not repeat the recheck; a new run does (R1505).`,
     });
     return finished({
       targets: targets.length,
