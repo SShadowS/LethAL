@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { initParser } from "@lethal/engine";
+import { scanTestCodeunits } from "../src/al-runner-v3-baseline-batch";
 import { discoverTests, testsInAlSource } from "../src/discovery";
 import { DiscoveredPathError } from "../src/line-filter";
 import { effectiveBuildSymbols } from "../src/preprocessor-symbols";
@@ -694,6 +695,18 @@ describe("discoverTests — a glued object header (R1054)", () => {
     )}${one("Second", "X := 'b';")}${one("Third", "X := 'c';")}}\n`;
     expect(testsInAlSource("H.al", src).map((r) => r.method)).toEqual(["First", "Second", "Third"]);
   });
+
+  for (const [what, second] of [
+    ["starts on the line of the first one's }", ' codeunit 79505 "B"'],
+    ["has an unquoted non-ASCII name", "\ncodeunit 79505 Østlig"],
+  ] as const) {
+    test(`R1513: a second codeunit that ${what} keeps its own tests`, () => {
+      const src = `${suite("codeunit 79504 A").trimEnd()}${suite(second)}`;
+      const ids = testsInAlSource("T.al", src).map((r) => r.codeunitId);
+      expect([...new Set(ids)]).toEqual([79504, 79505]);
+      expect([...scanTestCodeunits([src]).tests]).toEqual([79504, 79505]);
+    });
+  }
 
   test("a bare name glued to the id (`50100Bare`) is not a header", () => {
     // Not a header, so its test lies outside every section: the R79 guard refuses it by name.

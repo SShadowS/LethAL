@@ -15,8 +15,10 @@ import { discoveredRelPaths } from "./line-filter";
 import { walkFiles } from "./walk";
 
 // R1054: alc accepts `codeunit 50100"Name"` (no space before a quoted name). The lookahead keeps a
-// bare name needing whitespace: `codeunit 50100Bare` is not a header.
-const CODEUNIT_HEADER_GLOBAL = /^\s*codeunit\s+(\d+)(?=\s|")\s*("([^"\r\n]+)"|(\w+))/gim;
+// bare name needing whitespace: `codeunit 50100Bare` is not a header. R1513: a second codeunit may start
+// on the line of the first one's `}`, and a bare name may hold any letter; missed, its tests went to the first.
+const CODEUNIT_HEADER_GLOBAL =
+  /(?:^|\})\s*codeunit\s+(\d+)(?=\s|")\s*("([^"\r\n]+)"|([\p{L}\p{N}_]+))/gimu;
 const SUBTYPE_TEST = /Subtype\s*=\s*Test\s*;/i;
 // `d`: R272 reads the name group's offset for the test's line.
 const TEST_METHOD = /\[Test\]\s*(?:\[[^\]]*\]\s*)*procedure\s+("([^"]+)"|(\w+))\s*\(/dgi;
