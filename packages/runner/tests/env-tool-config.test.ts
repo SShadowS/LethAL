@@ -71,6 +71,38 @@ describe("validateEnvToolConfig", () => {
     expect(() => validateEnvToolConfig(cfg, opts)).toThrow(/nope/);
   });
 
+  it("R1503: a time that is no number in range is refused by name", () => {
+    const ready = { command: ["env", "get", "{envId}"], reads: { status: "s" }, equals: "Active" };
+    const createMode = (over: Record<string, unknown>, top: Record<string, unknown> = {}) =>
+      ({
+        ...withoutEnvId(base()),
+        createEnv: { command: ["env", "create"], reads: { envId: "id" } },
+        startEnv: { command: ["env", "start", "{envId}"] },
+        deleteEnv: { command: ["env", "delete", "{envId}"] },
+        publishApps: ["tests.app"],
+        readyWhen: { ...ready, ...over },
+        ...top,
+      }) as Partial<EnvToolConfigSection>;
+    const check = (cfg: Partial<EnvToolConfigSection>) => () => validateEnvToolConfig(cfg, opts);
+
+    for (const bad of ["30m", "1800", null, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(check(createMode({}, { timeoutSeconds: bad }))).toThrow(
+        "envTool.timeoutSeconds must be a number",
+      );
+      for (const field of ["timeoutSeconds", "pollSeconds"]) {
+        expect(check(createMode({ [field]: bad }))).toThrow(
+          `envTool.readyWhen.${field} must be a number`,
+        );
+      }
+    }
+    // 0 is a valid pause between two polls, and never a valid budget.
+    expect(check(createMode({}, { timeoutSeconds: 0 }))).toThrow("envTool.timeoutSeconds");
+    expect(check(createMode({ timeoutSeconds: 0 }))).toThrow("envTool.readyWhen.timeoutSeconds");
+    expect(
+      check(createMode({ pollSeconds: 0, timeoutSeconds: 0.5 }, { timeoutSeconds: 900 })),
+    ).not.toThrow();
+  });
+
   it("rejects a vars entry nothing references, across ALL declared blocks", () => {
     const cfg = base({ vars: { unused: "x" } });
     expect(() => validateEnvToolConfig(cfg, opts)).toThrow(/unused/);
