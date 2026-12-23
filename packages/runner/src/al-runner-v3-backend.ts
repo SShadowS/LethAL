@@ -11246,8 +11246,15 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         );
       }
     }
+    // R1514: the join goes by path ending, down to the bare file name, so a test-project file with a target file's name
+    // would count as that target file. Only the test folder is left out: a label may name the project's own source path (R219).
+    const testDir = this.realTestDir ?? resolve(this.cfg.testDir);
+    const tests = `${normalizeFileKey(testDir).replace(/\/+$/, "")}/`;
     return alRunnerCoverageFromServer(
-      { test: entry.test, coverage: entry.coverage },
+      {
+        test: entry.test,
+        coverage: entry.coverage.filter((f) => !normalizeFileKey(f.file).startsWith(tests)),
+      },
       index,
       this.notify,
     );
