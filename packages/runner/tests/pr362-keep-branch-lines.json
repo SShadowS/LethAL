@@ -670,6 +670,16 @@
       "branch": "stale-buffer-after-lock #1 beside a RecordRef lock, in a shape no cell has",
       "line": "NotRun: out-of-scope: a stale Serve Stale Row buffer from its own write, beside a RecordRef lock, in a shape no cell has (not pinned)",
       "from": "PR-960/serve-keep-clean.edge-53a5b8e20.json"
+    },
+    {
+      "branch": "geturl-unpinned-object-type #1 and a page with a record and UseFilters false, or true for Default,",
+      "line": "NotRun: out-of-scope: GetUrl(ClientType::Default or Windows) of object type Page with 5 arguments (only a page or a report, and a page with a record and UseFilters false, or true for Default, are pinned)",
+      "from": "PR-26/bc-check-expected/get-url.raw.json"
+    },
+    {
+      "branch": "geturl-unpinned-object-type #1 a page with a record, and a Report, Table, Codeunit, Query or XmlPort with a Record or RecordRef",
+      "line": "NotRun: out-of-scope: GetUrl(ClientType::Default or Windows) of object type Table with 4 arguments (only a page or a report, a page with a record, and a Report, Table, Codeunit, Query or XmlPort with a Record or RecordRef are pinned)",
+      "from": "PR-975/serve-keep-clean.edge-3d397c152.json"
     }
   ]
 }

@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**38 of 1479 records have work left (`tracked: PR-NNN` names the coord task).**
+**39 of 1480 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -1527,6 +1527,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1512** · bcdev-client: the baseline ran on after a stop signal or a spent --time-budget · [R1512.md](docs/roadmap/R1512.md) · done (c038aa457)
 - **R1516** · al-runner v3: the wait before R590's dependency-skip check could end before the stderr pipe was read, so a skip line that had arrived was missed on that request · [R1516.md](docs/roadmap/R1516.md) · done (59220315e)
 - **R1514** · al-runner v3: coverage of a test-project file was credited to the target file with the same file name: a `no-coverage` mutant read `survived`, or a valid session stopped · [R1514.md](docs/roadmap/R1514.md) · done (febb8c325)
+- **R1517** · edge-3d397c152 refuses `GetUrl` for an object type with a new list of the forms it serves, so the serve keep-list no longer matches leg C's probe · [R1517.md](docs/roadmap/R1517.md) · tracked: PR-975
 
 ---
 
