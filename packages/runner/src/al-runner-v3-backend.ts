@@ -1461,21 +1461,25 @@ export const MEMORY_WATCH_OVER_TICKS = 3;
 export const MEMORY_CALL_ESTIMATE_BYTES = 3 * 2 ** 30;
 
 /**
- * R1224: one event-loop turn, so I/O that has already arrived (the stderr pump's) is read first: `setImmediate`, or a 0 ms
- * timer if that comes first. Alone, `setImmediate` on a loop with no I/O due waited for some unrelated timer in Bun
- * 1.4.4 (measured up to 895 ms in a test rig, the CPU idle); on a real serve run it fires at ~0 ms (PR-448 m1: 315
- * yields, max 8 ms), so it wins there and nothing changes. The timer bounds the quiet case at ~1 ms.
+ * Waits until I/O that has already arrived (the stderr pump's) is read. A step ends on `setImmediate`, or on a 0 ms timer if
+ * that comes first (R1224): alone, `setImmediate` on a loop with no I/O due waited for some unrelated timer in Bun 1.4.4
+ * (measured up to 895 ms in a test rig, the CPU idle). The timer bounds each step of the quiet case at ~1 ms.
+ *
+ * R1516: three steps, because one or two can end before the loop polls the pipes. Bun's loop runs immediates, then polls,
+ * then runs timers. From a pipe's callback, step 1 can end on a due timer and step 2 on the next immediate, both before
+ * the poll; step 3 cannot. Measured with real pipes on Bun 1.5.0.
  */
-export function yieldTurn(): Promise<void> {
-  return new Promise<void>((resolve) => {
-    const done = () => {
-      clearImmediate(imm);
-      clearTimeout(tm);
-      resolve();
-    };
-    const imm = setImmediate(done);
-    const tm = setTimeout(done, 0);
-  });
+export async function yieldTurn(): Promise<void> {
+  for (let step = 0; step < 3; step++)
+    await new Promise<void>((resolve) => {
+      const done = () => {
+        clearImmediate(imm);
+        clearTimeout(tm);
+        resolve();
+      };
+      const imm = setImmediate(done);
+      const tm = setTimeout(done, 0);
+    });
 }
 
 /**
@@ -15801,12 +15805,12 @@ export class AlRunnerV3Backend implements ExecutionBackend {
    * R590 (R-537 plan review 2): the daemon reloads its dependencies on every request and logs a skip
    * on its stderr only; the `.alpackages` dirs v3 also searches are outside the §3 proof. Read after
    * every request, over the whole kept tail, so a line that lands late still stops the next request.
-   * ponytail: stderr is pumped by its own loop, so one event-loop turn is yielded first; v3 writes the
-   * line when it loads dependencies, long before the answer, but a line later than that turn is seen
-   * only by the next request.
+   * ponytail: stderr is pumped by its own loop, so `yieldTurn` lets it read what has already arrived
+   * first; v3 writes the line when it loads dependencies, long before the answer, but a line that
+   * arrives after that wait is seen only by the next request.
    */
   private async refuseDaemonDependencySkip(lane: Lane, daemon: Daemon): Promise<void> {
-    await yieldTurn(); // R1224
+    await yieldTurn(); // R1224, R1516
     this.watchTestDataOff(daemon.server.stderrSoFar()); // R885
     const lines = v3DependencySkipLines(daemon.server.stderrSoFar());
     if (lines.length === 0) return;

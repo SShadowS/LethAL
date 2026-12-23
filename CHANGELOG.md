@@ -31,6 +31,10 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 
 ### Fixed
 
+- **al-runner v3: a "dependency skipped" line that has already arrived is no longer missed** (R1516). LethAL stops the
+  session on that line, since a call into the skipped app can be a false kill. When LethAL was busy, it could check before
+  it had read the line, and saw it only at that daemon's next request or at the end of the batch. If the daemon was
+  closed before that, the line stayed unseen.
 - **al-runner v3: a test file is no longer taken for the target file with the same name** (R1514). A line run in the test
   project's `Setup.Codeunit.al` counted as coverage of the target's `Setup.Codeunit.al`. So a mutant that no test
   reaches could read `survived` instead of `no-coverage`, or the session stopped without naming the test project.
