@@ -56,6 +56,10 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 - **A resource in a folder with `.al` files no longer replaces the project's own file of the same relative name** in the
   instrumented copy (R1510). The project's file stays, and `resource-rebase-collision` names the other one when their
   content differs.
+- **Experimental `bcdev-client`: one Ctrl-C no longer quarantines the server** (R1511). The first stop signal killed the
+  client driver in the middle of a test codeunit. The codeunit now runs to its end, and then the run stops.
+- **Experimental `bcdev-client`: a stop signal or a spent `--time-budget` also stops the baseline** (R1512), before the
+  next test codeunit.
 - **`force-reset-lease` prints a `clear-quarantine` command that finds the record** (R1504). When the server was typed
   without the port the config has, the printed command cleared nothing.
 - **A created environment is never left running unnamed** (R1499). When LethAL creates an environment and cannot go on, it

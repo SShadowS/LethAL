@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**38 of 1475 records have work left (`tracked: PR-NNN` names the coord task).**
+**38 of 1477 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -480,6 +480,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1509** · Two equal blocks on one source line stopped the whole run with "two blocks share gap id" · [R1509.md](docs/roadmap/R1509.md) · done (33c6fdc6f)
 - **R1513** · A multi-line string `@'...'` could hide the tests after it, and a missed object header gave mutants and tests to the object before · [R1513.md](docs/roadmap/R1513.md) · done (bcc1c4661)
 - **R1510** · In the batch copy, a resource beside .al files silently replaced the project's own file of the same relative name · [R1510.md](docs/roadmap/R1510.md) · done (33c6fdc6f)
+- **R1511** · bcdev-client: one Ctrl-C killed the client driver in the middle of an op and quarantined the server · [R1511.md](docs/roadmap/R1511.md) · done (c038aa457)
 - **R1515** · `swap-rec-xrec` mutates `Rec.FieldNo(X)`, `Rec.TableCaption()` and `MaxStrLen(Rec.X)`, whose answer is probably the same on `xRec` · [R1515.md](docs/roadmap/R1515.md) · tracked: PR-968
 
 ## Product gaps a real project hits
@@ -1523,6 +1524,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1505** · al-runner v3: survivors carried by `--resume` never got the shaped recheck, so a mutant that an unstopped run kills stayed `survived` · [R1505.md](docs/roadmap/R1505.md) · done (791821277)
 - **R1507** · `warmKills` counted kills that a lost batch or a degraded window had dropped · [R1507.md](docs/roadmap/R1507.md) · done (f605b878b)
 - **R1508** · SURVIVORS BY PROCEDURE merged two objects of one file when both had a member of the same name · [R1508.md](docs/roadmap/R1508.md) · done (f605b878b)
+- **R1512** · bcdev-client: the baseline ran on after a stop signal or a spent --time-budget · [R1512.md](docs/roadmap/R1512.md) · done (c038aa457)
 
 ---
 

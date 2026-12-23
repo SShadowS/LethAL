@@ -8995,7 +8995,18 @@ async function scoreClientBatch(
   const redNotRun = new Set<string>();
   const coverageOps: Array<ReadonlyMap<string, readonly FencedCoverageRow[]>> = [];
   let pageRowCount = 0; // amendment 4 item 4: a page a test reached is not an empty run
+  // R1512: as `scoreBatch`'s baseline (R955), no new op once the budget is spent. An op that has ended is a whole answer
+  // (the driver outlives a stop signal, R1511), so its codeunit counts, unless its coverage op is still missing.
+  const baselineStop = (): boolean => {
+    if (scope.timeBudget?.exhausted !== true) return false;
+    scope.timeBudget.reach(input.mutantCount ?? 0, batchIdx + 1, {
+      testsRun: baseline.length,
+      testsTotal: input.tests.length,
+    });
+    return true;
+  };
   for (const cu of codeunits) {
+    if (baselineStop()) break;
     let r: ClientCodeunitResult;
     try {
       r = await op(cu, "");
@@ -9010,6 +9021,7 @@ async function scoreClientBatch(
     // verdicts). ONE more op collects coverage; its per-method outcomes must equal the off op's, else the run stops.
     let covMaps: ReadonlyMap<string, CoverageMap> | undefined;
     if (cov !== undefined) {
+      if (baselineStop()) break;
       let c: ClientCodeunitResult;
       try {
         c = await op(cu, "", true);
@@ -9095,6 +9107,11 @@ async function scoreClientBatch(
         : {}),
     })),
   });
+  // R1512: a partial baseline (the event above has the tests that ran) selects and scores nothing, as in `scoreBatch`.
+  if (scope.timeBudget?.reached?.baselineStopped !== undefined) {
+    emitCounts();
+    return "budget-in-baseline";
+  }
   // Amendment 3 item 8: emptiness is judged once per RUN of this batch, after every codeunit, never per op.
   if (cov !== undefined)
     checkRunCoverageNotEmpty(

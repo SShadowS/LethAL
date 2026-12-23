@@ -392,6 +392,31 @@ describe("PR-511 round 2b: the coverage baseline (option B)", () => {
     for (const o of base.filter((x) => !x.collect)) expect(o.ranges).toBeUndefined();
   });
 
+  // R1512. Red: drop the `baselineStop()` check before the coverage op in scoreClientBatch.
+  test("a stop signal during a codeunit's coverage-off op sends no coverage op, and that codeunit does not count", async () => {
+    let stop = (): void => {};
+    const stub = new CoverageStub({
+      covers: A1_COVERS_IS_OVER,
+      answer: () => {
+        stop();
+        return "pass";
+      },
+    });
+    const { report } = await session(stub, {
+      cfg: {
+        registerStopSignal: (spend) => {
+          stop = spend;
+          return () => {};
+        },
+      },
+    });
+    expect(stub.ops.map((o) => [o.codeunitId, o.collect])).toEqual([[79100, false]]);
+    expect(report.timeBudget?.baselineStopped?.testsRun).toBe(0);
+    expect(report.mutants).toEqual([]);
+    // The user's coverage settings are still put back.
+    expect(stub.restores).toBe(1);
+  });
+
   // Red: pass `collect` as true for every op with an empty mutant id in the op helper.
   test("the mutant runs, the no-mutant confirmation and the reproduction never collect", async () => {
     const stub = new CoverageStub({ covers: A1_COVERS_IS_OVER, answer: killsWithA1 });
