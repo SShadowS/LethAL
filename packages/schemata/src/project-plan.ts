@@ -1,4 +1,10 @@
-import { FileRefusedError, type MutationSpec, maskAlNonCode } from "@lethal/engine";
+import {
+  type ALSyntaxNode,
+  FileRefusedError,
+  type MutationSpec,
+  maskAlNonCode,
+  objectDeclarationsOf,
+} from "@lethal/engine";
 import { type CompilePlan, planFile } from "./compile-plan";
 import type { ReachGrain } from "./dispatch-plan";
 import type { DeclaredObject } from "./id-ranges";
@@ -42,7 +48,7 @@ export function planOneFile(
   // an injectable object mixed with a non-injectable one) mean this file can never be
   // attributed correctly, and failing before the write keeps a refused file from being left
   // behind, half-instrumented, in the artifact dir.
-  const headers = objectHeadersOf(f.source, f.path);
+  const headers = objectHeadersOf(f.source, f.path, f.root);
   assertNoUnsupportedObjectMix(headers, f.path);
   const compile = planFile(f.source, f.root, deduped, ided, f.path);
   // The grain each member's chain placed (or omitted) its marker by, planned once in `planFile`.
@@ -64,41 +70,30 @@ export function planOneFile(
 /** Global, so `matchAll` can find EVERY object header in the file, not just the first. */
 // Extension kinds first: alternation is tried left to right, so a bare `page`/`table` would
 // engage on `pageextension`/`tableextension`/`reportextension` before failing its `\s+\d+`.
+// R1513: a bare name is read whole (`Møller` was read as `M`). One that STARTS with a non-ASCII letter
+// stays unmatched: alone in its file the object is refused `no-header`, as R398 ruled.
 const OBJECT_HEADER =
-  /^\s*(codeunit|tableextension|pageextension|reportextension|table|page|report|query|xmlport|enum)\s+(\d+)(?=\s|")\s*("([^"]+)"|(\w+))/gim;
+  /^\s*(codeunit|tableextension|pageextension|reportextension|table|page|report|query|xmlport|enum)\s+(\d+)(?=\s|")\s*("([^"]+)"|(\w[\p{L}\p{N}_]*))/gimu;
+
+/** The same kinds as `OBJECT_HEADER`, as the parse tree names them. */
+const OBJECT_NODE =
+  /^(codeunit|tableextension|pageextension|reportextension|table|page|report|query|xmlport|enum)_declaration$/;
 
 /**
- * Blanks out AL comments, preserving length (so any index computed against the result still
- * addresses the same character of the original).
- *
- * `objectHeadersOf` counts headers with a regex, and the mixed-kind check it feeds
- * (`assertNoUnsupportedObjectMix`) turns a false positive into a refused file. A commented-out
- * object is exactly that false positive, and it is a shape real AL carries: an old
- * `codeunit 50100 "Old Impl"` left inside a block comment above the live
- * `codeunit 50101 "New Impl"`.
- *
- * The regex anchors at line start, so a `//`-commented header never matched — but a block-
- * commented one starts its own line and does. Worse, if the commented object came FIRST it won
- * the `matches[0]` race and mislabelled every mutant in the file, silently. Both go away by
- * scanning the comment-free text.
- *
- * String literals are tracked because AL text may legally contain `//` or a block-comment opener
- * (`Error('use // here')`), and a stripper blind to them would blank the rest of the file and
- * report "no AL object header" on a valid one. Their CONTENTS are deliberately left intact here —
- * see `maskAlNonCode`'s `blankStringContents` for why this consumer differs from test discovery.
+ * Every `OBJECT_HEADER` match in the CODE of `source`. Comments and strings are blanked first, with
+ * every offset kept: an old `codeunit 50100 "Old Impl"` left inside a block comment above the live
+ * object starts its own line and would match, and so would a line of a multi-line string (R1513).
  */
-export function stripAlComments(source: string): string {
-  // R80: one shared lexer, two policies. `blankStringContents: false` is this consumer's policy
-  // and it is load-bearing — `objectHeadersOf` decides which object a mutant belongs to, so what
-  // this function sees is mutant ATTRIBUTION. Measured over 717 real `.al` files, both policies
-  // yield identical object-header sets, so the choice is documented rather than fragile.
-  return maskAlNonCode(source, { blankStringContents: false });
+function headerMatches(source: string): RegExpMatchArray[] {
+  // `matchAll` operates on an internal clone, so the shared `g` regex's `lastIndex` never carries
+  // between calls (a plain `.exec` loop on OBJECT_HEADER would).
+  return [...maskAlNonCode(source, { blankStringContents: true }).matchAll(OBJECT_HEADER)];
 }
 
 /** One AL object header found in a file: kind (lowercased keyword), id, quote-stripped name,
- *  and the header's own start offset in the comment-stripped source (see `objectHeadersOf`).
- *  Exported for `attributeHeader`'s own direct unit tests (project.test.ts), the same pattern
- *  `stripAlComments` already uses — module-level export, not re-exported through `index.ts`. */
+ *  and the header's own start offset in the source (see `objectHeadersOf`).
+ *  Exported for `attributeHeader`'s own direct unit tests (project.test.ts): module-level, not
+ *  re-exported through `index.ts`. */
 export interface ObjectHeader {
   readonly type: string;
   readonly id: number;
@@ -131,20 +126,35 @@ const INJECTABLE_OBJECT_TYPES: ReadonlySet<string> = new Set(["codeunit", "table
  * doc comment warns about). `assertNoUnsupportedObjectMix` is the remaining refusal: it still
  * throws for a file that mixes an injectable object with a non-injectable one, since dropping
  * only the non-injectable object's mutants (rather than the whole file) isn't implemented yet.
+ *
+ * R1513: the scan misses a header that does not start its line (`} codeunit 50101 B`) and an unquoted
+ * name with a non-ASCII letter. Alone in its file such an object is refused `no-header` (R398), but
+ * behind a found one its mutants went to that one. So with `root`, the file's parse, the objects the
+ * scan missed are added from the tree. Every caller that attributes mutants must pass it.
  */
-export function objectHeadersOf(source: string, filePath: string): readonly ObjectHeader[] {
-  // Comment-free text, so a commented-out object neither appears in the result nor wins any
-  // position race against a live one — see `stripAlComments`.
-  // `matchAll` operates on an internal clone, so the shared `g` regex's `lastIndex` never carries
-  // between calls (a plain `.exec` loop on OBJECT_HEADER would).
-  const matches = [...stripAlComments(source).matchAll(OBJECT_HEADER)];
+export function objectHeadersOf(
+  source: string,
+  filePath: string,
+  root?: ALSyntaxNode,
+): readonly ObjectHeader[] {
+  const matches = headerMatches(source);
   if (matches.length === 0)
     throw new FileRefusedError(`${filePath}: file has no AL object header`, {
       file: filePath,
       shape: "no-header",
       site: "project.no-header",
     });
-  return matches.map((m) => {
+  // A match may begin with blank lines, so its keyword's own offset says which object it heads.
+  const keywords = matches.map((m) => (m.index ?? 0) + m[0].search(/\S/));
+  const missed = (root === undefined ? [] : objectDeclarationsOf(root)).flatMap((o) => {
+    const type = OBJECT_NODE.exec(o.rawKind)?.[1];
+    if (type === undefined || keywords.some((k) => k >= o.startIndex && k < o.endIndex)) return [];
+    const id = Number(o.childForFieldName("object_id")?.text);
+    const name = (o.childForFieldName("object_name")?.text ?? "").replace(/^"(.*)"$/, "$1");
+    // Only a damaged parse has neither: such a file does not compile.
+    return Number.isNaN(id) || name === "" ? [] : [{ type, id, name, startIndex: o.startIndex }];
+  });
+  const found = matches.map((m) => {
     const type = m[1];
     if (type === undefined) {
       // Unreachable while OBJECT_HEADER keeps group 1 — asserted rather than defaulted, because a
@@ -163,6 +173,7 @@ export function objectHeadersOf(source: string, filePath: string): readonly Obje
       startIndex: m.index,
     };
   });
+  return [...found, ...missed].sort((a, b) => a.startIndex - b.startIndex);
 }
 
 /**
@@ -247,8 +258,7 @@ export function attributeHeader(
  * object ids still occupy real AL id space the injected selector ids must not collide with.
  */
 export function scanDeclaredObjects(source: string): DeclaredObject[] {
-  const clean = stripAlComments(source);
-  return [...clean.matchAll(OBJECT_HEADER)].map((m) => ({
+  return headerMatches(source).map((m) => ({
     type: (m[1] ?? "").toLowerCase(),
     id: Number(m[2]),
     name: m[4] ?? m[5] ?? "",

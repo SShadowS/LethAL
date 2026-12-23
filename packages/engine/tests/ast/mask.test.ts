@@ -2,12 +2,13 @@ import { describe, expect, it } from "bun:test";
 import { maskAlNonCode } from "../../src/ast/mask";
 
 /**
- * R80: the one lexer that replaced two. These cases are the CONTRACT both callers depend on —
- * schemata's `stripAlComments` (mutant attribution) and the runner's `maskNonCode` (test
+ * R80: the one lexer that replaced two. These cases are the CONTRACT its callers depend on —
+ * schemata's object-header scan (mutant attribution) and the runner's `maskNonCode` (test
  * discovery) — and each one is here because getting it wrong silently loses work rather than
  * failing: a mis-lexed quote blanks the rest of a file, and a file with no visible header or no
  * visible `[Test]` is dropped, not reported.
  */
+// The name is from before R1513: attribution blanks strings now, and the operators' name scans use this.
 const attribution = { blankStringContents: false } as const;
 const discovery = { blankStringContents: true } as const;
 
@@ -82,8 +83,8 @@ describe("maskAlNonCode", () => {
     });
 
     it("stops an unterminated quote at end of line instead of pairing it with a LATER line's", () => {
-      // Neither shape compiles in AL, so a project LethAL can build cannot contain one. The rule
-      // is for the project that does NOT compile: pairing an abandoned quote with the next one
+      // Neither shape compiles in AL (a string over several lines is written `@'...'`, R1513). The
+      // rule is for the project that does NOT compile: pairing an abandoned quote with the next one
       // further down swallows everything between them, blanking the file's own object header —
       // exactly the silent whole-file drop this masking exists to prevent (R79).
       //
@@ -104,6 +105,42 @@ describe("maskAlNonCode", () => {
       const src = 'Rec."unterminated\n// this comment must still go\nx := "Field";\n';
       for (const opts of [attribution, discovery]) {
         expect(maskAlNonCode(src, opts)).not.toContain("must still go");
+      }
+    });
+
+    // R1513: `@'...'` is AL's one string that runs over line ends (alc 18.1 and the grammar agree).
+    it("reads a multi-line string to its closing quote, so a /* in it opens no comment", () => {
+      const src = "X := @'a\r\n/* it''s\nc';\ncodeunit 51072 \"After\"\n";
+      expect(maskAlNonCode(src, attribution)).toBe(src);
+      expect(maskAlNonCode(src, discovery)).toBe(
+        `X := @  \r\n${" ".repeat(8)}\n  ;\ncodeunit 51072 "After"\n`,
+      );
+    });
+
+    it("keeps the end-of-line rule for an @' that never closes", () => {
+      const src = 'X := @\'a;\ncodeunit 51072 "After"\n';
+      for (const opts of [attribution, discovery]) expect(maskAlNonCode(src, opts)).toBe(src);
+    });
+
+    it("does not read @' on a directive line as a multi-line string", () => {
+      // This compiles: the text after `#region` is free, and the code below it is code.
+      const src = "  #region mail@'x\nX := 'a';\n  #endregion\n";
+      expect(maskAlNonCode(src, attribution)).toBe(src);
+      expect(maskAlNonCode(src, discovery)).toBe("  #region mail@'x\nX :=    ;\n  #endregion\n");
+    });
+
+    it("reads a line of a multi-line string that starts with # as string, not as a directive", () => {
+      const src = "X := @'a\n#region b' + @'c\n/* d';\nY\n";
+      expect(maskAlNonCode(src, attribution)).toBe(src);
+      expect(maskAlNonCode(src, discovery)).toBe(
+        `X := @  \n${" ".repeat(10)} + @  \n${" ".repeat(5)};\nY\n`,
+      );
+    });
+
+    it("does not run an @' in a compiled-out arm past its #endif", () => {
+      const src = "#if NEVER\nask mail@'x\n#endif\ncodeunit 51072 \"After\"\nX := 'a';\n";
+      for (const opts of [attribution, discovery]) {
+        expect(maskAlNonCode(src, opts)).toContain('codeunit 51072 "After"');
       }
     });
 
@@ -131,10 +168,10 @@ describe("maskAlNonCode", () => {
     });
   });
 
-  describe("the policy the two callers deliberately differ on", () => {
+  describe("the two policies", () => {
     const src = "Msg := 'codeunit 50100 \"Sales Post\"';\n";
 
-    it("attribution keeps string contents — schemata's `stripAlComments`", () => {
+    it("blankStringContents: false keeps string contents", () => {
       expect(maskAlNonCode(src, attribution)).toBe(src);
     });
 

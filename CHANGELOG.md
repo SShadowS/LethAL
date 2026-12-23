@@ -31,6 +31,10 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 
 ### Fixed
 
+- **A multi-line string `@'...'` or a `#region` line no longer hides the tests after it** (R1513). Their text was read as code,
+  so a `/*` in it hid the rest of the file. And in a file with several objects, an object whose header starts on the line of
+  the last `}`, or whose unquoted name has a non-ASCII letter, now gets its own mutants; the object before it got them. If
+  such an object is a page or an enum beside a codeunit or a table, the file is now refused (`object-mix`).
 - **al-runner v3: `--resume` now rechecks the survivors it carries** (R1505). A stopped run never did the shaped-survivor
   recheck for them, and the resumed run left them out, so a mutant that an unstopped run kills could stay `survived`. One
   the recheck kills now is this run's own row, not `carried`. When the recheck itself is stopped or fails, the warning

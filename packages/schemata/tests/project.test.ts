@@ -31,7 +31,6 @@ import {
   isNonDebuggable,
   runIdentityOrdinals,
   scanDeclaredObjects,
-  stripAlComments,
   withRunIdentityOrdinals,
   writeInstrumentedProject,
 } from "../src/project";
@@ -1388,44 +1387,6 @@ page 51053 "Not Injectable"
     });
   });
 
-  describe("stripAlComments", () => {
-    it("blanks line and block comments while preserving length and newlines", () => {
-      const src = "a // gone\n/* also\ngone */ b";
-      const out = stripAlComments(src);
-      expect(out.length).toBe(src.length);
-      expect(out.split("\n").length).toBe(src.split("\n").length);
-      expect(out).not.toContain("gone");
-      expect(out).toContain("a ");
-      expect(out.trimEnd().endsWith("b")).toBe(true);
-    });
-
-    it("leaves comment markers that live inside AL string literals alone", () => {
-      // A stripper blind to strings would treat this `//` as a comment start and blank the rest
-      // of the file — which would then report "no AL object header" on a valid object.
-      const src = "Error('use // and /* here');\ncodeunit 51070 \"After\"\n{\n}\n";
-      const out = stripAlComments(src);
-      expect(out).toContain("use // and /* here");
-      expect(out).toContain('codeunit 51070 "After"');
-    });
-
-    it("leaves a quoted AL identifier containing a comment marker alone", () => {
-      const src = 'Rec."Field // Odd" := 1;\n';
-      expect(stripAlComments(src)).toBe(src);
-    });
-
-    it("R418: keeps the source length, and every header, after an emoji in a comment", () => {
-      // An emoji is two UTF-16 units; header offsets are compared with SOURCE offsets in UTF-16
-      // units, so the stripped text must keep both places.
-      const src =
-        'table 51050 "First Obj"\n{\n}\n\n// 😀😀\n/* a */ codeunit 51051 "Second Obj"\n{\n}\n';
-      expect(stripAlComments(src).length).toBe(src.length);
-      expect(scanDeclaredObjects(src)).toEqual([
-        { type: "table", id: 51050, name: "First Obj" },
-        { type: "codeunit", id: 51051, name: "Second Obj" },
-      ]);
-    });
-  });
-
   // R3/R4: `validateSelectorIds` (id-ranges.ts) needs every AL object a target project already
   // declares, across every file — not just the single header `objectHeaderOf` enforces for a file
   // this tool instruments. `scanDeclaredObjects` is the lenient counterpart used only for that
@@ -1455,8 +1416,17 @@ page 51053 "Not Injectable"
       expect(scanDeclaredObjects("// just a comment\n")).toEqual([]);
     });
 
+    it("R418: finds every header after an emoji in a comment", () => {
+      const src =
+        'table 51050 "First Obj"\n{\n}\n\n// 😀😀\n/* a */ codeunit 51051 "Second Obj"\n{\n}\n';
+      expect(scanDeclaredObjects(src)).toEqual([
+        { type: "table", id: 51050, name: "First Obj" },
+        { type: "codeunit", id: 51051, name: "Second Obj" },
+      ]);
+    });
+
     it("R418: emoji in a string do not leave a commented-out header standing (phantom header)", () => {
-      // A string is not blanked under this policy, but its emoji used to shift every LATER blank
+      // An emoji in a string used to shift every LATER blank
       // (the mask indexed a code-point array by UTF-16 offsets). With 30 emoji (measured red on
       // 4b7ba6bc) the block comment's blank missed its own `codeunit 51 "Old Impl"` line and
       // erased the real `codeunit 52 B` instead: the scan returned A plus a phantom, without B.
@@ -1534,7 +1504,9 @@ page 51053 "Not Injectable"
     it("refuses a file with no object header with a typed no-header refusal", () => {
       let thrown: unknown;
       try {
-        identityEntriesOf("src/NoHeader.al", "// only a comment\n", []);
+        const source = "// only a comment\n";
+        const root = wrapRoot(parseAL(source));
+        identityEntriesOf({ path: "src/NoHeader.al", source, root }, []);
       } catch (err) {
         thrown = err;
       }
@@ -1546,6 +1518,58 @@ page 51053 "Not Injectable"
       expect(thrown.site).toBe("project.no-header");
       expect(thrown.objects).toBeUndefined();
       expect(thrown.lines).toBeUndefined();
+    });
+
+    // R1513: every shape compiles with alc 18.1. The mutants of the second object were filed under
+    // the first one, or under a "header" that is only text in a string.
+    // Two assignments each: a header inside `value` can only take the one after it.
+    const cu = (id: number, name: string, value: string) =>
+      `codeunit ${id} ${name}\n{\n    procedure P(): Text\n    var\n        X: Text;\n    begin\n        X := ${value};\n        X := 'z';\n        exit(X);\n    end;\n}`;
+    const ownersOf = (source: string): string[] => {
+      const root = wrapRoot(parseAL(source));
+      const specs = findAll(root, ALNodeKind.assignment_statement).map(
+        (before) => ({ operatorName: "op.x", operatorVersion: "1.0.0", before }) as MutationSpec,
+      );
+      return identityEntriesOf({ path: "src/T.al", source, root }, specs).map(
+        (e) => e.tuple.split("|")[1] ?? "",
+      );
+    };
+    for (const [what, source] of [
+      [
+        "a /* in a multi-line string",
+        `${cu(50100, "A", "@'a\n/* b\nc'")}\n${cu(50101, "B", "'b'")}`,
+      ],
+      [
+        "a header line in a multi-line string",
+        `${cu(50100, "A", "@'a\ncodeunit 50109 C\n'")}\n${cu(50101, "B", "'b'")}`,
+      ],
+      [
+        "a second object on the line of the first one's }",
+        `${cu(50100, "A", "'a'")} ${cu(50101, "B", "'b'")}`,
+      ],
+    ] as const) {
+      it(`gives each mutant to its own object: ${what}`, () => {
+        expect(ownersOf(source)).toEqual(["A", "A", "B", "B"]);
+      });
+    }
+
+    it("gives each mutant to its own object: an unquoted non-ASCII name, and a third object", () => {
+      const source = `${cu(50100, "A", "'a'")}\n${cu(50101, "Østlig", "'b'")}\n${cu(50102, '"C"', "'c'")}\n`;
+      expect(ownersOf(source)).toEqual(["A", "A", "Østlig", "Østlig", "C", "C"]);
+    });
+
+    it("reads an unquoted name with a later non-ASCII letter whole", () => {
+      const source = `${cu(50100, "Møller", "'a'")}\n${cu(50101, "Mærsk", "'b'")}\n`;
+      expect(ownersOf(source)).toEqual(["Møller", "Møller", "Mærsk", "Mærsk"]);
+    });
+
+    it("adds the tree's missed object with its kind and id, and does not double a found one", () => {
+      const source = `/* x */ codeunit 50100 A\n{\n} table 50101 "B b"\n{\n}\n`;
+      const all = objectHeadersOf(source, "src/T.al", wrapRoot(parseAL(source)));
+      expect(all.map((h) => [h.type, h.id, h.name])).toEqual([
+        ["codeunit", 50100, "A"],
+        ["table", 50101, "B b"],
+      ]);
     });
 
     // R1054: alc accepts a quoted name glued to the id; a bare name still needs a space.
