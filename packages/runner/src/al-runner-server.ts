@@ -985,6 +985,10 @@ const PR56_SLOTS: Readonly<Record<string, string>> = {
   // PR-737 (spec 2026-12-10-pr737-byid-skip-flags.md): edge 529ff818c names the by-id subscriber's Skip flags. Optional
   // (older builds have no clause), and only the two pairs measured kept = fresh on 529ff818c (/coord/handoff/PR-737/).
   BYIDFLAGS: "(?: with the Skip flags (?:true, true|false, false))?",
+  // R1517: edge-3d397c152 (al-runner #10675) serves more GetUrl forms and names them in the refusal of the rest. Both lists
+  // are kept whole. The new one was measured on a kept daemon by leg C's clean check on that build.
+  GETURLFORMS:
+    "(?:and a page with a record and UseFilters false, or true for Default,|a page with a record, and a Report, Table, Codeunit, Query or XmlPort with a Record or RecordRef)",
 };
 /** PR-56: an anchored entry from a text (after "NotRun: out-of-scope: ") with `%SLOT%` placeholders. */
 const pr56Entry = (template: string): RegExp =>
@@ -1083,7 +1087,7 @@ const PR56_KEPT: ReadonlyArray<readonly [string, string]> = [
   ], // PR-54 class "RecordRef.* on a RecordRef that is not open"
   [
     "geturl-unpinned-object-type",
-    `${GETURL}ClientType::Default or Windows) of object type %IDENT% with %NUM% arguments (only a page or a report, and a page with a record and UseFilters false, or true for Default, are pinned)`,
+    `${GETURL}ClientType::Default or Windows) of object type %IDENT% with %NUM% arguments (only a page or a report, %GETURLFORMS% are pinned)`,
   ], // PR-54 class "GetUrl(*): (only a page or a report, ...)"
   [
     "geturl-phone-tablet-desktop",

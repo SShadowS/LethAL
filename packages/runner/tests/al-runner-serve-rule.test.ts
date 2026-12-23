@@ -556,6 +556,26 @@ describe("serveDaemonReusable, the rule alone", () => {
       `${P}RecordRef.GetTable of an unassigned Variant (not pinned)`,
     ],
   };
+  // R1517: GetUrl's list of served forms, as builds before al-runner #10675 word it and as edge-3d397c152 does.
+  const GU = (list: string, type = "Table", n = "4", end = " are pinned)") =>
+    `${P}GetUrl(ClientType::Default or Windows) of object type ${type} with ${n} arguments (only a page or a report, ${list}${end}`;
+  const GU_OLD = "and a page with a record and UseFilters false, or true for Default,";
+  const GU_NEW =
+    "a page with a record, and a Report, Table, Codeunit, Query or XmlPort with a Record or RecordRef";
+  R945["geturl-unpinned-object-type"] = {
+    keeps: [GU(GU_OLD), GU(GU_OLD, "Page", "5"), GU(GU_NEW), GU(GU_NEW, "Query")],
+    closes: [
+      GU("a page with a record,"),
+      GU(
+        "a page with a record, and a Report, Table, Codeunit or XmlPort with a Record or RecordRef",
+      ),
+      GU(`${GU_OLD} ${GU_NEW}`),
+      GU(`${GU_NEW}, and an Enum`),
+      GU(GU_NEW, "Table", "4", " are pinned"),
+      GU(GU_NEW, "Table", "4", " are pinned) (not pinned)"),
+      GU(GU_NEW, "Table 5"),
+    ],
+  };
   // R1009 (coord PR-29): the stale-buffer refusal, measured clean (`/coord/handoff/R1009-keep/probe/`).
   const SB = (t: string, tail = " (not pinned)") =>
     `${P}a stale ${t} buffer from its own write, after a lock other than LockTable or a ReadIsolation read in the open transaction${tail}`;
