@@ -1054,7 +1054,7 @@ before R443, because such a report records no numbering facts.
 A marks file without `identityScheme` was written before the field existed and reads as scheme 1,
 and a mark made under a scheme other than the one the run keys under is reported stale and never
 applied, because a key can name a different mutant after an engine change renumbers its twins
-(R325). The current scheme is 40: since R565 the hang-refused set depends on the source of the
+(R325). The current scheme is 50 (R1501). Since R565 (scheme 40) the hang-refused set depends on the source of the
 dependency reports the project calls, read from its dependency packages. So history and `--resume`
 carry a verdict by its key (rule 1) only when both the source hash and the report's
 `dependencySourceSha256` equal the recorded run's. A mutant that is a singleton in its file can

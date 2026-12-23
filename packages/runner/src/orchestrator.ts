@@ -1772,7 +1772,7 @@ export async function generateMutationSet(
       const { file, shape, objects, lines } = e;
       let entries: IdentityEntry[] | undefined;
       try {
-        entries = identityEntriesOf(rel, source, deduped);
+        entries = identityEntriesOf({ path: rel, source, root }, deduped);
       } catch (err) {
         if (!(err instanceof FileRefusedError)) throw err;
         if (err.shape !== "no-header" && err.shape !== "site-before-header") throw err;

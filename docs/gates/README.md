@@ -86,6 +86,8 @@ compared across a scheme change. There a byte-identical twin's mutated text cann
   Also still at scheme 48: the two stored BC reports that the v3 gate's legs D1 and D1c compare with
   (`docs/measurements/r594/bc3-A.default.report.json` and `bc3-B`). Every verdict is still compared, but 8 twin rows in
   each are not checked by their text until these are recorded again ("text verified" reads 16, not 24).
+  R1501 raised it to 50. No fixture mutant went away or changed its key. The ten v3 baselines are recorded at 50. `tables`
+  and `bcdev.prune` stay at 49 and join the list: the next `itest:tables` and `itest:bcdev-prune` record run clears each.
 
 ## A v3 baseline row changing on a pinned build (R849)
 

@@ -31,6 +31,22 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 
 ### Fixed
 
+- **A multi-line string `@'...'` or a `#region` line no longer hides the tests after it** (R1513). Their text was read as code,
+  so a `/*` in it hid the rest of the file. And in a file with several objects, an object whose header starts on the line of
+  the last `}`, or whose unquoted name has a non-ASCII letter, now gets its own mutants; the object before it got them. If
+  such an object is a page or an enum beside a codeunit or a table, the file is now refused (`object-mix`).
+- **al-runner v3: `--resume` now rechecks the survivors it carries** (R1505). A stopped run never did the shaped-survivor
+  recheck for them, and the resumed run left them out, so a mutant that an unstopped run kills could stay `survived`. One
+  the recheck kills now is this run's own row, not `carried`. When the recheck itself is stopped or fails, the warning
+  says that `--resume` does not repeat it and a new run does.
+- **`swap-rec-xrec` no longer mutates the type part of an option or enum value; identity scheme 50** (R1501). In
+  `if Rec.Status = Rec.Status::Open then`, the second `Rec.Status` only names the field's type, so swapping it to `xRec`
+  changes nothing and the mutant always survived. Now only the compared `Rec.Status` is mutated. Runs stored under scheme
+  49 are not carried: `--resume-run` refuses one by name, `--skip-known-survivors` runs its survivors again, and marks
+  files need `"identityScheme": 50`.
+- **`toggle-blank-temporal` is refused where it would stop a loop from ending** (R1500), as `toggle-blank-string` already
+  was: `until D = 0D`, `while T <> 0T do`, and a body's `X := 0DT` when the loop ends on `X = 0DT`. Such a mutant ended as a
+  timeout and, without `--stop-hung-sessions`, could stop the rest of the run.
 - **A mutant re-run alone no longer keeps its verdict inside a degraded window** (R1506). The report kept a kill or a
   survivor that the results database already called an error.
 - **`warmKills` counts only the kills the report has** (R1507), and **SURVIVORS BY PROCEDURE keeps two objects of one file
@@ -49,7 +65,6 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 - **A created environment is never left running unnamed** (R1499). When LethAL creates an environment and cannot go on, it
   deletes it, and the error names its id. Before, a `deleteEnv` that used a placeholder other than `{envId}` left the
   environment running. A `deleteEnv` that can never work is refused before anything is created.
-
 - **A stopped test whose completion could not be read is no longer a kill** (R1478). After LethAL stops a test that
   ran past its budget, it reads whether the test had already finished. BC can fail that read with HTTP 500 when the
   read's new session opens its company (its named-user license check), before any AL runs. The read is now retried
