@@ -106,9 +106,13 @@ describe("PR-448 (R1224): the yield R590 takes before reading stderr", () => {
 const CHILD = `
 const { existsSync, writeFileSync, writeSync } = require("node:fs");
 const dir = process.argv[1];
+const limit = Date.now() + 60000; // the test process can be killed before its "finally" ends this child
 for (let i = 0; i < 10; i++) {
   writeSync(1, "answer " + i + "\\n");
-  while (!existsSync(dir + "/go" + i)) Bun.sleepSync(1);
+  while (!existsSync(dir + "/go" + i)) {
+    if (Date.now() > limit) process.exit(3);
+    Bun.sleepSync(1);
+  }
   writeSync(2, "dependency skipped: " + i + "\\n");
   writeFileSync(dir + "/written" + i, "");
 }
@@ -140,7 +144,7 @@ describe("R1516: a line that is already in the stderr pipe is read before the yi
             expect(done).toBe(false);
             // From here the loop is held, so the pump cannot run before the yield starts.
             writeFileSync(join(dir, `go${i}`), "");
-            const limit = performance.now() + ownTimeout(5000);
+            const limit = performance.now() + 5000;
             while (!existsSync(join(dir, `written${i}`)))
               if (performance.now() > limit) throw new Error(`the child never wrote line ${i}`);
             const turn = yieldTurn();
