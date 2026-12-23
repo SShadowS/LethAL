@@ -31,7 +31,6 @@ import {
   isNonDebuggable,
   runIdentityOrdinals,
   scanDeclaredObjects,
-  stripAlComments,
   withRunIdentityOrdinals,
   writeInstrumentedProject,
 } from "../src/project";
@@ -1388,44 +1387,6 @@ page 51053 "Not Injectable"
     });
   });
 
-  describe("stripAlComments", () => {
-    it("blanks line and block comments while preserving length and newlines", () => {
-      const src = "a // gone\n/* also\ngone */ b";
-      const out = stripAlComments(src);
-      expect(out.length).toBe(src.length);
-      expect(out.split("\n").length).toBe(src.split("\n").length);
-      expect(out).not.toContain("gone");
-      expect(out).toContain("a ");
-      expect(out.trimEnd().endsWith("b")).toBe(true);
-    });
-
-    it("leaves comment markers that live inside AL string literals alone", () => {
-      // A stripper blind to strings would treat this `//` as a comment start and blank the rest
-      // of the file — which would then report "no AL object header" on a valid object.
-      const src = "Error('use // and /* here');\ncodeunit 51070 \"After\"\n{\n}\n";
-      const out = stripAlComments(src);
-      expect(out).toContain("use // and /* here");
-      expect(out).toContain('codeunit 51070 "After"');
-    });
-
-    it("leaves a quoted AL identifier containing a comment marker alone", () => {
-      const src = 'Rec."Field // Odd" := 1;\n';
-      expect(stripAlComments(src)).toBe(src);
-    });
-
-    it("R418: keeps the source length, and every header, after an emoji in a comment", () => {
-      // An emoji is two UTF-16 units; header offsets are compared with SOURCE offsets in UTF-16
-      // units, so the stripped text must keep both places.
-      const src =
-        'table 51050 "First Obj"\n{\n}\n\n// 😀😀\n/* a */ codeunit 51051 "Second Obj"\n{\n}\n';
-      expect(stripAlComments(src).length).toBe(src.length);
-      expect(scanDeclaredObjects(src)).toEqual([
-        { type: "table", id: 51050, name: "First Obj" },
-        { type: "codeunit", id: 51051, name: "Second Obj" },
-      ]);
-    });
-  });
-
   // R3/R4: `validateSelectorIds` (id-ranges.ts) needs every AL object a target project already
   // declares, across every file — not just the single header `objectHeaderOf` enforces for a file
   // this tool instruments. `scanDeclaredObjects` is the lenient counterpart used only for that
@@ -1455,8 +1416,17 @@ page 51053 "Not Injectable"
       expect(scanDeclaredObjects("// just a comment\n")).toEqual([]);
     });
 
+    it("R418: finds every header after an emoji in a comment", () => {
+      const src =
+        'table 51050 "First Obj"\n{\n}\n\n// 😀😀\n/* a */ codeunit 51051 "Second Obj"\n{\n}\n';
+      expect(scanDeclaredObjects(src)).toEqual([
+        { type: "table", id: 51050, name: "First Obj" },
+        { type: "codeunit", id: 51051, name: "Second Obj" },
+      ]);
+    });
+
     it("R418: emoji in a string do not leave a commented-out header standing (phantom header)", () => {
-      // A string is not blanked under this policy, but its emoji used to shift every LATER blank
+      // An emoji in a string used to shift every LATER blank
       // (the mask indexed a code-point array by UTF-16 offsets). With 30 emoji (measured red on
       // 4b7ba6bc) the block comment's blank missed its own `codeunit 51 "Old Impl"` line and
       // erased the real `codeunit 52 B` instead: the scan returned A plus a phantom, without B.
@@ -1534,7 +1504,9 @@ page 51053 "Not Injectable"
     it("refuses a file with no object header with a typed no-header refusal", () => {
       let thrown: unknown;
       try {
-        identityEntriesOf("src/NoHeader.al", "// only a comment\n", []);
+        const source = "// only a comment\n";
+        const root = wrapRoot(parseAL(source));
+        identityEntriesOf({ path: "src/NoHeader.al", source, root }, []);
       } catch (err) {
         thrown = err;
       }
@@ -1546,6 +1518,58 @@ page 51053 "Not Injectable"
       expect(thrown.site).toBe("project.no-header");
       expect(thrown.objects).toBeUndefined();
       expect(thrown.lines).toBeUndefined();
+    });
+
+    // R1513: every shape compiles with alc 18.1. The mutants of the second object were filed under
+    // the first one, or under a "header" that is only text in a string.
+    // Two assignments each: a header inside `value` can only take the one after it.
+    const cu = (id: number, name: string, value: string) =>
+      `codeunit ${id} ${name}\n{\n    procedure P(): Text\n    var\n        X: Text;\n    begin\n        X := ${value};\n        X := 'z';\n        exit(X);\n    end;\n}`;
+    const ownersOf = (source: string): string[] => {
+      const root = wrapRoot(parseAL(source));
+      const specs = findAll(root, ALNodeKind.assignment_statement).map(
+        (before) => ({ operatorName: "op.x", operatorVersion: "1.0.0", before }) as MutationSpec,
+      );
+      return identityEntriesOf({ path: "src/T.al", source, root }, specs).map(
+        (e) => e.tuple.split("|")[1] ?? "",
+      );
+    };
+    for (const [what, source] of [
+      [
+        "a /* in a multi-line string",
+        `${cu(50100, "A", "@'a\n/* b\nc'")}\n${cu(50101, "B", "'b'")}`,
+      ],
+      [
+        "a header line in a multi-line string",
+        `${cu(50100, "A", "@'a\ncodeunit 50109 C\n'")}\n${cu(50101, "B", "'b'")}`,
+      ],
+      [
+        "a second object on the line of the first one's }",
+        `${cu(50100, "A", "'a'")} ${cu(50101, "B", "'b'")}`,
+      ],
+    ] as const) {
+      it(`gives each mutant to its own object: ${what}`, () => {
+        expect(ownersOf(source)).toEqual(["A", "A", "B", "B"]);
+      });
+    }
+
+    it("gives each mutant to its own object: an unquoted non-ASCII name, and a third object", () => {
+      const source = `${cu(50100, "A", "'a'")}\n${cu(50101, "Østlig", "'b'")}\n${cu(50102, '"C"', "'c'")}\n`;
+      expect(ownersOf(source)).toEqual(["A", "A", "Østlig", "Østlig", "C", "C"]);
+    });
+
+    it("reads an unquoted name with a later non-ASCII letter whole", () => {
+      const source = `${cu(50100, "Møller", "'a'")}\n${cu(50101, "Mærsk", "'b'")}\n`;
+      expect(ownersOf(source)).toEqual(["Møller", "Møller", "Mærsk", "Mærsk"]);
+    });
+
+    it("adds the tree's missed object with its kind and id, and does not double a found one", () => {
+      const source = `/* x */ codeunit 50100 A\n{\n} table 50101 "B b"\n{\n}\n`;
+      const all = objectHeadersOf(source, "src/T.al", wrapRoot(parseAL(source)));
+      expect(all.map((h) => [h.type, h.id, h.name])).toEqual([
+        ["codeunit", 50100, "A"],
+        ["table", 50101, "B b"],
+      ]);
     });
 
     // R1054: alc accepts a quoted name glued to the id; a bare name still needs a space.
@@ -1692,6 +1716,7 @@ describe("GH-24: the manifest records each mutant's reach grain", () => {
 // C02-09: two procedures, one mutant in each, so the writer sees two distinct gap blocks.
 function twoProcedureInput(
   src = `codeunit 51950 "Two" { procedure A() begin X := 1; end; procedure B() begin Y := 2; end; }`,
+  assignments = 2,
 ): WriteInput {
   const root = wrapRoot(parseAL(src));
   const specs: MutationSpec[] = findAll(root, ALNodeKind.assignment_statement).map((a) => ({
@@ -1702,7 +1727,8 @@ function twoProcedureInput(
     after: { ...a, text: "Z := 0" } as never,
     parentContext: "statement-position",
   }));
-  if (specs.length !== 2) throw new Error("fixture shape: expected two assignments");
+  if (specs.length !== assignments)
+    throw new Error(`fixture shape: expected ${assignments} assignments`);
   const files = [{ path: "Two.Codeunit.al", source: src, root, specs }];
   return {
     targetDir: mkdtempSync(join(tmpdir(), "lethal-gapcollide-")),
@@ -1831,6 +1857,64 @@ describe("gap ids (C02-09)", () => {
     const fromLf = await idsOf(lf);
     expect(new Set(fromLf).size).toBe(2);
     expect(await idsOf(lf.replaceAll("\n", "\r\n"))).toEqual(fromLf);
+  });
+
+  describe("R1509: two equal blocks on one line", () => {
+    const oneLine = (body: string): string =>
+      `codeunit 51950 "Two"\n{\n    procedure A()\n    begin\n        ${body}\n    end;\n}`;
+    // The gap ids of the assignments `keep` picks, by start offset, written by the real writer.
+    const idsOf = async (
+      src: string,
+      keep = [0, 1],
+      assignments = 2,
+    ): Promise<(string | undefined)[]> => {
+      const input = twoProcedureInput(src, assignments);
+      try {
+        const [file] = input.files;
+        if (file === undefined) throw new Error("fixture shape");
+        const specs = file.specs.filter((_, i) => keep.includes(i));
+        await writeInstrumentedProject({ ...input, files: [{ ...file, specs }] });
+        const manifest = JSON.parse(
+          await readFile(join(input.targetDir, "mutant-manifest.json"), "utf8"),
+        ) as { mutants: { gapId: string; startIndex: number }[] };
+        return specs.map(
+          (s) => manifest.mutants.find((m) => m.startIndex === s.before.startIndex)?.gapId,
+        );
+      } finally {
+        await rm(input.targetDir, { recursive: true, force: true });
+      }
+    };
+    const twins: Readonly<Record<string, string>> = {
+      "if/else": oneLine("if A = 5 then X := 2 else X := 2;"),
+      "case arms": oneLine("case A of 1: X := 2; 2: X := 2; end;"),
+      "two procedures": `codeunit 51950 "Two" { procedure A() begin X := 1; end; procedure B() begin X := 1; end; }`,
+    };
+
+    for (const [name, src] of Object.entries(twins)) {
+      it(`${name}: two ids, the same in a CRLF copy and in a write of the second block alone`, async () => {
+        const [first, second] = await idsOf(src);
+        expect(first).toMatch(/^G[0-9a-f]{12}$/);
+        expect(second).toMatch(/^G[0-9a-f]{12}$/);
+        expect(second).not.toBe(first);
+        expect(await idsOf(src.replaceAll("\n", "\r\n"))).toEqual([first, second]);
+        expect(await idsOf(src, [1])).toEqual([second]);
+        expect(await idsOf(src, [0])).toEqual([first]);
+      });
+    }
+
+    it("the first block keeps the id it had, and equal text that is no block does not count", async () => {
+      const src = twins["if/else"] ?? "";
+      expect((await idsOf(src))[0]).toBe(gapIdOf("Two.Codeunit.al", 5, 5, "X := 2"));
+      // An equal block on an earlier line counts for nothing: the twins below it are 0 and 1.
+      const above = oneLine("if B then X := 2;\n        if A = 5 then X := 2 else X := 2;");
+      const [line5, line6, line6Twin] = await idsOf(above, [0, 1, 2], 3);
+      expect(line5).toBe(gapIdOf("Two.Codeunit.al", 5, 5, "X := 2"));
+      expect(line6).toBe(gapIdOf("Two.Codeunit.al", 6, 6, "X := 2"));
+      expect(line6Twin).toBe(gapIdOf("Two.Codeunit.al", 6, 6, "X := 2", 1));
+      // The first statement has the block's text on its line, but it belongs to the procedure's body.
+      const [, afterStatement] = await idsOf(oneLine("X := 2; if A = 5 then X := 2;"));
+      expect(afterStatement).toBe(gapIdOf("Two.Codeunit.al", 5, 5, "X := 2"));
+    });
   });
 
   it("the WRITER refuses two blocks that hash to one id, never merges them", async () => {

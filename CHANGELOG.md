@@ -34,6 +34,10 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 - **al-runner v3: a test file is no longer taken for the target file with the same name** (R1514). A line run in the test
   project's `Setup.Codeunit.al` counted as coverage of the target's `Setup.Codeunit.al`. So a mutant that no test
   reaches could read `survived` instead of `no-coverage`, or the session stopped without naming the test project.
+- **A multi-line string `@'...'` or a `#region` line no longer hides the tests after it** (R1513). Their text was read as code,
+  so a `/*` in it hid the rest of the file. And in a file with several objects, an object whose header starts on the line of
+  the last `}`, or whose unquoted name has a non-ASCII letter, now gets its own mutants; the object before it got them. If
+  such an object is a page or an enum beside a codeunit or a table, the file is now refused (`object-mix`).
 - **al-runner v3: `--resume` now rechecks the survivors it carries** (R1505). A stopped run never did the shaped-survivor
   recheck for them, and the resumed run left them out, so a mutant that an unstopped run kills could stay `survived`. One
   the recheck kills now is this run's own row, not `carried`. When the recheck itself is stopped or fails, the warning
@@ -50,6 +54,15 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
   survivor that the results database already called an error.
 - **`warmKills` counts only the kills the report has** (R1507), and **SURVIVORS BY PROCEDURE keeps two objects of one file
   apart** when both have a member of the same name (R1508). No verdict or score moves.
+- **Two equal blocks on one source line no longer stop the run** (R1509), as in `if A then exit(1) else exit(1);`. Each
+  gets its own gap id; every id given before stays.
+- **A resource in a folder with `.al` files no longer replaces the project's own file of the same relative name** in the
+  instrumented copy (R1510). The project's file stays, and `resource-rebase-collision` names the other one when their
+  content differs.
+- **Experimental `bcdev-client`: one Ctrl-C no longer quarantines the server** (R1511). The first stop signal killed the
+  client driver in the middle of a test codeunit. The codeunit now runs to its end, and then the run stops.
+- **Experimental `bcdev-client`: a stop signal or a spent `--time-budget` also stops the baseline** (R1512), before the
+  next test codeunit.
 - **`force-reset-lease` prints a `clear-quarantine` command that finds the record** (R1504). When the server was typed
   without the port the config has, the printed command cleared nothing.
 - **A created environment is never left running unnamed** (R1499). When LethAL creates an environment and cannot go on, it

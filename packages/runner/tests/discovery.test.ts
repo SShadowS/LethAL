@@ -685,6 +685,47 @@ describe("discoverTests — a glued object header (R1054)", () => {
     expect([...(out.inScopeCodeunits ?? [])]).toEqual([79502]);
   });
 
+  test("R1513: a /* inside a multi-line string does not hide the tests after it", () => {
+    const one = (name: string, body: string) =>
+      `    [Test]\n    procedure ${name}()\n    var\n        X: Text;\n    begin\n        ${body}\n    end;\n\n`;
+    const src = `codeunit 79503 "H"\n{\n    Subtype = Test;\n\n${one(
+      "First",
+      "X := @'GET / HTTP/1.1\nAccept: */*\nsrc/*\nHost: a';",
+    )}${one("Second", "X := 'b';")}${one("Third", "X := 'c';")}}\n`;
+    expect(testsInAlSource("H.al", src).map((r) => r.method)).toEqual(["First", "Second", "Third"]);
+  });
+
+  test("R1513: a second codeunit with an unquoted non-ASCII name keeps its own tests", () => {
+    const src = `${suite("codeunit 79504 A")}${suite("codeunit 79505 Østlig")}`;
+    const ids = testsInAlSource("T.al", src).map((r) => r.codeunitId);
+    expect([...new Set(ids)]).toEqual([79504, 79505]);
+  });
+
+  // Every one compiles with alc 18.1, and each `between` text once hid a test (R1513).
+  for (const [what, between] of [
+    [
+      "a } and a header in #region text",
+      "    #region {posting} codeunit 80 Sales\n    #endregion\n",
+    ],
+    ["a /* in #region text", "    #region src/* files\n    #endregion\n"],
+    ["an @' in a compiled-out #if arm", "#if NEVER\n    ask mail@'x for this\n#endif\n"],
+    [
+      "a } and a header in a quoted name",
+      '    procedure "Use {0} codeunit 80 Sales"()\n    begin\n    end;\n',
+    ],
+  ] as const) {
+    test(`R1513: ${what} hides no test`, () => {
+      const one = (n: string) =>
+        `    [Test]\n    procedure ${n}()\n    begin\n        Message('b');\n    end;\n`;
+      const src = `codeunit 79506 "D"\n{\n    Subtype = Test;\n\n${one("First")}${between}${one("Second")}${one("Third")}}\n`;
+      expect(testsInAlSource("D.al", src).map((r) => r.method)).toEqual([
+        "First",
+        "Second",
+        "Third",
+      ]);
+    });
+  }
+
   test("a bare name glued to the id (`50100Bare`) is not a header", () => {
     // Not a header, so its test lies outside every section: the R79 guard refuses it by name.
     expect(() => testsInAlSource("B.al", suite("codeunit 79501Bare"))).toThrow(

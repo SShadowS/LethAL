@@ -560,7 +560,7 @@ export function narrowToConfirmed(
   let kept = 0;
   for (const f of files) {
     const deduped = dedupeSpecs(f.specs, tierOf);
-    const entries = identityEntriesOf(f.path, f.source, deduped);
+    const entries = identityEntriesOf(f, deduped);
     total += deduped.length;
     const keep: (typeof deduped)[number][] = [];
     deduped.forEach((spec, i) => {

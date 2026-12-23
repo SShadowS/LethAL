@@ -1772,7 +1772,7 @@ export async function generateMutationSet(
       const { file, shape, objects, lines } = e;
       let entries: IdentityEntry[] | undefined;
       try {
-        entries = identityEntriesOf(rel, source, deduped);
+        entries = identityEntriesOf({ path: rel, source, root }, deduped);
       } catch (err) {
         if (!(err instanceof FileRefusedError)) throw err;
         if (err.shape !== "no-header" && err.shape !== "site-before-header") throw err;
@@ -8995,7 +8995,18 @@ async function scoreClientBatch(
   const redNotRun = new Set<string>();
   const coverageOps: Array<ReadonlyMap<string, readonly FencedCoverageRow[]>> = [];
   let pageRowCount = 0; // amendment 4 item 4: a page a test reached is not an empty run
+  // R1512: as `scoreBatch`'s baseline (R955), no new op once the budget is spent. An op that has ended is a whole answer
+  // (the driver outlives a stop signal, R1511), so its codeunit counts, unless its coverage op is still missing.
+  const baselineStop = (): boolean => {
+    if (scope.timeBudget?.exhausted !== true) return false;
+    scope.timeBudget.reach(input.mutantCount ?? 0, batchIdx + 1, {
+      testsRun: baseline.length,
+      testsTotal: input.tests.length,
+    });
+    return true;
+  };
   for (const cu of codeunits) {
+    if (baselineStop()) break;
     let r: ClientCodeunitResult;
     try {
       r = await op(cu, "");
@@ -9010,6 +9021,7 @@ async function scoreClientBatch(
     // verdicts). ONE more op collects coverage; its per-method outcomes must equal the off op's, else the run stops.
     let covMaps: ReadonlyMap<string, CoverageMap> | undefined;
     if (cov !== undefined) {
+      if (baselineStop()) break;
       let c: ClientCodeunitResult;
       try {
         c = await op(cu, "", true);
@@ -9095,6 +9107,11 @@ async function scoreClientBatch(
         : {}),
     })),
   });
+  // R1512: a partial baseline (the event above has the tests that ran) selects and scores nothing, as in `scoreBatch`.
+  if (scope.timeBudget?.reached?.baselineStopped !== undefined) {
+    emitCounts();
+    return "budget-in-baseline";
+  }
   // Amendment 3 item 8: emptiness is judged once per RUN of this batch, after every codeunit, never per op.
   if (cov !== undefined)
     checkRunCoverageNotEmpty(
@@ -21406,6 +21423,8 @@ export async function prepareBatchProject(
   // the same bundle, measured with a three-file probe. `alc` compiles that tree fine. When the
   // upstream limitation goes, the flattening and this second copy go with it.
   const rebased = new Map<string, { readonly tail: string; readonly owners: string[] }>();
+  /** R1510: where each resource's own copy went -> its project path, so no rebased copy replaces it. */
+  const copied = new Map<string, string>();
   const resourceFolders = resourceFolderKeys(projectManifest);
   for (const rel of entries) {
     const lower = rel.toLowerCase();
@@ -21416,6 +21435,7 @@ export async function prepareBatchProject(
     const dest = join(batchDir, rel);
     await mkdir(dirname(dest), { recursive: true });
     await copyFile(join(projectDir, rel), dest);
+    copied.set(outputPathKey(dest), rel);
 
     // The NEAREST enclosing AL directory, so one resource is rebased once rather than once per
     // ancestor. A resource already at the project root rebases onto itself and is skipped.
@@ -21436,11 +21456,30 @@ export async function prepareBatchProject(
   // names these assets relative to the PROJECT root, which the structure-preserving copy above
   // already serves. If one really is named relative to its AL file, `alc` reports AL0327 naming
   // the file, which is still loud.
+  const warnCollision = (message: string): void => {
+    if (emit !== undefined) emit({ type: "warning", code: "resource-rebase-collision", message });
+    else console.warn(message);
+  };
   for (const { tail, owners } of rebased.values()) {
+    // R1510: the project has a resource of its own there. It stays; equal content needs no word.
+    const own = copied.get(outputPathKey(join(batchDir, tail)));
+    if (own !== undefined) {
+      const ownBytes = await readFile(join(projectDir, own));
+      const differing: string[] = [];
+      for (const o of owners) {
+        if (!ownBytes.equals(await readFile(join(projectDir, o)))) differing.push(`"${o}"`);
+      }
+      if (differing.length > 0) {
+        warnCollision(
+          `batch project: ${differing.join(", ")} would be copied over the project's own "${own}", which has other content, so the project's own file stays. A controladdin naming "${tail}" relative to its own .al file gets the project's file instead of the one beside it; name it relative to the project root instead.`,
+        );
+      }
+      continue;
+    }
     if (owners.length > 1) {
-      const message = `batch project: ${owners.map((o) => `"${o}"`).join(", ")} all rebase onto "${tail}", so none is copied there. A controladdin naming "${tail}" relative to its own .al file will fail to compile (AL0327); name it relative to the project root instead.`;
-      if (emit !== undefined) emit({ type: "warning", code: "resource-rebase-collision", message });
-      else console.warn(message);
+      warnCollision(
+        `batch project: ${owners.map((o) => `"${o}"`).join(", ")} all rebase onto "${tail}", so none is copied there. A controladdin naming "${tail}" relative to its own .al file will fail to compile (AL0327); name it relative to the project root instead.`,
+      );
       continue;
     }
     const [only] = owners;

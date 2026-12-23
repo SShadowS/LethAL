@@ -221,6 +221,88 @@ describe("prepareBatchProject — non-AL resources", () => {
     }
   });
 
+  describe("R1510: a rebased file that lands on a resource the project has there itself", () => {
+    const prepared = async (
+      files: Readonly<Record<string, string>>,
+      check: (batchDir: string, messages: readonly string[]) => Promise<void>,
+    ): Promise<void> => {
+      await withDirs(async (projectDir, batchDir) => {
+        await write(projectDir, "app.json", JSON.stringify(manifest));
+        for (const [rel, text] of Object.entries(files)) await write(projectDir, rel, text);
+        const messages: string[] = [];
+        await prepareBatchProject(
+          projectDir,
+          batchDir,
+          { ...manifest, resourceFolders: ["Resources"] },
+          "1.0.2.0",
+          undefined,
+          [],
+          undefined,
+          undefined,
+          (e) => {
+            if (e.type === "warning") messages.push(`${e.code}: ${e.message}`);
+          },
+        );
+        await check(batchDir, messages);
+      });
+    };
+    const at = (batchDir: string, rel: string) => readFile(join(batchDir, rel), "utf8");
+    const own = join("Resources", "setup.json");
+
+    it("the project's own file stays, with one warning that says so", async () => {
+      await prepared(
+        {
+          "Resources/setup.json": "ROOT",
+          "src/Thing.Codeunit.al": "codeunit 1 T { }",
+          "src/Resources/setup.json": "SRC",
+        },
+        async (batchDir, messages) => {
+          expect(await at(batchDir, own)).toBe("ROOT");
+          expect(await at(batchDir, join("src", own))).toBe("SRC");
+          expect(messages).toHaveLength(1);
+          expect(messages[0]).toStartWith("resource-rebase-collision: ");
+          expect(messages[0]).toContain(`"${join("src", own)}"`);
+          expect(messages[0]).toContain("the project's own file stays");
+          // Such a controladdin compiles, with the project's file: AL0327 is the other case.
+          expect(messages[0]).not.toContain("AL0327");
+        },
+      );
+    });
+
+    it("equal content: nothing is said", async () => {
+      await prepared(
+        {
+          "Resources/setup.json": "SAME",
+          "src/Thing.Codeunit.al": "codeunit 1 T { }",
+          "src/Resources/setup.json": "SAME",
+        },
+        async (batchDir, messages) => {
+          expect(await at(batchDir, own)).toBe("SAME");
+          expect(messages).toEqual([]);
+        },
+      );
+    });
+
+    it("two owners: only the one whose content differs is named, and the project's file stays", async () => {
+      await prepared(
+        {
+          "Resources/setup.json": "ROOT",
+          "a/A.Codeunit.al": "codeunit 1 A { }",
+          "a/Resources/setup.json": "ROOT",
+          "b/B.Codeunit.al": "codeunit 2 B { }",
+          "b/Resources/setup.json": "OTHER",
+        },
+        async (batchDir, messages) => {
+          expect(await at(batchDir, own)).toBe("ROOT");
+          expect(messages).toHaveLength(1);
+          expect(messages[0]).toContain(`"${join("b", own)}"`);
+          expect(messages[0]).not.toContain(`"${join("a", own)}"`);
+          expect(messages[0]).not.toContain("AL0327");
+        },
+      );
+    });
+  });
+
   it("does not copy tool directories or built .app packages into the batch", async () => {
     await withDirs(async (projectDir, batchDir) => {
       await write(projectDir, "app.json", JSON.stringify(manifest));

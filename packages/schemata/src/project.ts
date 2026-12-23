@@ -13,6 +13,7 @@ import {
   memberSpanText,
   procedureLikeNameNode,
   renamedMemberCoverageNames,
+  visit,
 } from "@lethal/engine";
 import { type TierResolver, dedupeSpecs } from "./dedup";
 import type { ReachGrain } from "./dispatch-plan";
@@ -102,16 +103,45 @@ export interface IsolatedOut {
 /** C02-09: a gap's id. Reads the file (separators normalised), the block's position and its source
  *  text (owner, Q1), so any edit to the block, or a move, gives a new id. R276: the position is the
  *  block's LINE span and the text has its line endings normalised, so a CRLF and an LF checkout of
- *  one commit give one id (byte offsets and raw text differed between them). */
+ *  one commit give one id (byte offsets and raw text differed between them). R1509: `twin` tells
+ *  equal blocks on one line apart (`gapTwinOf`); 0 adds nothing, so the first keeps its id. */
 export function gapIdOf(
   file: string,
   startLine: number,
   endLine: number,
   blockText: string,
+  twin = 0,
 ): string {
   const lf = blockText.replaceAll("\r\n", "\n");
-  const text = `${file.replaceAll("\\", "/")}\n${startLine}\n${endLine}\n${lf}`;
+  const text = `${file.replaceAll("\\", "/")}\n${startLine}\n${endLine}\n${lf}${twin > 0 ? `\n${twin}` : ""}`;
   return `G${createHash("sha256").update(text).digest("hex").slice(0, 12)}`;
+}
+
+/**
+ * R1509: how many gap blocks before `block` have its line span and its text. Counted over the
+ * file's blocks, not over the mutants given, so a narrowed rewrite (R734) gives the same number.
+ * Equal blocks cannot be nested, so an earlier one with the same line span is on the same single
+ * line; the text search there makes the tree walk rare.
+ */
+function gapTwinOf(
+  f: Pick<InstrumentedFile, "source" | "root">,
+  lineStart: number,
+  block: ALSyntaxNode,
+  text: string,
+): number {
+  if (!f.source.slice(lineStart, block.startIndex).includes(text)) return 0;
+  const twins = new Set<number>();
+  visit(f.root, (n) => {
+    if (
+      n.startIndex >= lineStart &&
+      n.endIndex <= block.startIndex &&
+      n.endIndex - n.startIndex === text.length &&
+      f.source.startsWith(text, n.startIndex) &&
+      gapBlockOf(n) === n
+    )
+      twins.add(n.startIndex);
+  });
+  return twins.size;
 }
 
 /**
@@ -357,11 +387,10 @@ export interface IdentityEntry {
 /** R374: the identity entries of one file's DEDUPED specs, attributed by the writer's own header
  *  rule (`objectHeadersOf` + `attributeHeader`). Throws exactly where the writer would. */
 export function identityEntriesOf(
-  path: string,
-  source: string,
+  { path, source, root }: Pick<InstrumentedFile, "path" | "source" | "root">,
   deduped: readonly MutationSpec[],
 ): IdentityEntry[] {
-  const headers = objectHeadersOf(source, path);
+  const headers = objectHeadersOf(source, path, root);
   return deduped.map((spec) => {
     const header = attributeHeader(headers, spec, path);
     return {
@@ -425,10 +454,7 @@ export function runIdentityEntries(
   reserved: readonly IdentityEntry[] = [],
 ): IdentityEntry[] {
   const tierOf: TierResolver = (name) => operatorTiers.get(name);
-  return [
-    ...files.flatMap((f) => identityEntriesOf(f.path, f.source, dedupeSpecs(f.specs, tierOf))),
-    ...reserved,
-  ];
+  return [...files.flatMap((f) => identityEntriesOf(f, dedupeSpecs(f.specs, tierOf))), ...reserved];
 }
 
 export interface MutantManifestEntry {
@@ -653,13 +679,8 @@ export function lineOfIndex(starts: readonly number[], index: number): number {
   return Math.max(1, lo);
 }
 
-// R-307 O6: the header rules (H1-H3) and `stripAlComments` moved to project-plan.ts (PLAN).
-export {
-  type ObjectHeader,
-  attributeHeader,
-  scanDeclaredObjects,
-  stripAlComments,
-} from "./project-plan";
+// R-307 O6: the header rules (H1-H3) moved to project-plan.ts (PLAN).
+export { type ObjectHeader, attributeHeader, scanDeclaredObjects } from "./project-plan";
 
 function stripQuotes(s: string): string {
   if (s.length >= 2 && s.startsWith('"') && s.endsWith('"')) {
@@ -945,12 +966,11 @@ export async function writeInstrumentedProject(input: WriteInput): Promise<void>
       const inFile = `${block.startIndex}\n${block.endIndex}`;
       let gap = gapOf.get(inFile);
       if (gap === undefined) {
-        const gapId = idOf(
-          f.path,
-          lineOfIndex(starts, block.startIndex),
-          lineOfIndex(starts, block.endIndex),
-          f.source.slice(block.startIndex, block.endIndex),
-        );
+        const blockStartLine = lineOfIndex(starts, block.startIndex);
+        const blockEndLine = lineOfIndex(starts, block.endIndex);
+        const text = f.source.slice(block.startIndex, block.endIndex);
+        const twin = gapTwinOf(f, starts[blockStartLine - 1] ?? 0, block, text);
+        const gapId = idOf(f.path, blockStartLine, blockEndLine, text, twin);
         const blockKey = `${f.path}\n${inFile}`;
         const firstBlock = blockOfGap.get(gapId);
         if (firstBlock === undefined) blockOfGap.set(gapId, blockKey);
@@ -959,11 +979,7 @@ export async function writeInstrumentedProject(input: WriteInput): Promise<void>
             `writeInstrumentedProject: two blocks share gap id ${gapId}: ${JSON.stringify(firstBlock)} and ${JSON.stringify(blockKey)}`,
           );
         }
-        gap = {
-          gapId,
-          blockStartLine: lineOfIndex(starts, block.startIndex),
-          blockEndLine: lineOfIndex(starts, block.endIndex),
-        };
+        gap = { gapId, blockStartLine, blockEndLine };
         gapOf.set(inFile, gap);
       }
       rows.push({
