@@ -31,6 +31,9 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 
 ### Fixed
 
+- **al-runner v3: a skipped dependency is no longer missed on a daemon's last requests** (R1516). al-runner says on stderr
+  that it skipped one, and LethAL then stops the session, since a call into it can be a false kill. When LethAL was busy,
+  it could check before it had read a line that was already there, and saw it only at that daemon's next request.
 - **al-runner v3: a test file is no longer taken for the target file with the same name** (R1514). A line run in the test
   project's `Setup.Codeunit.al` counted as coverage of the target's `Setup.Codeunit.al`. So a mutant that no test
   reaches could read `survived` instead of `no-coverage`, or the session stopped without naming the test project.
