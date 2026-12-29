@@ -145,7 +145,7 @@ const short = (h: string): string => h.slice(0, 16);
  * the unit's key): two codeunits whose same-named procedures swap bodies run different code, and
  * a sorted list of unbound hashes would only exchange two entries (external review r1 #1).
  */
-function reachLines(st: ReachState, keys: ReadonlyMap<Unit, string>): string[] {
+export function reachLines(st: ReachState, keys: ReadonlyMap<Unit, string>): string[] {
   const out: string[] = [];
   for (const p of st.procs) out.push(`P ${p.key} ${p.spanHash}`);
   for (const u of st.units) out.push(`U ${keys.get(u) ?? unitKeyMissing(u)} ${u.partsHash}`);
@@ -153,12 +153,20 @@ function reachLines(st: ReachState, keys: ReadonlyMap<Unit, string>): string[] {
 }
 
 /** A unit outside the model's key map is a caller-contract violation, never an unkeyed line. */
-function unitKeyMissing(u: Unit): never {
+export function unitKeyMissing(u: Unit): never {
   throw new Error(`test-digest.ts: ${u.display} (${u.file}) has no unit key`);
 }
 
 const PLATFORM_APP_TRIGGER =
   /^on(installapp|upgrade|checkpreconditions|validateupgrade)per(company|database)$/;
+
+/** One subscriber codeunit's code. R-389: an [EventSubscriber] procedure is called by external code,
+ *  so what it hands back through a `var` parameter is read too (`foldEntryProc`). */
+export function foldSubscriber(scanner: Scanner, u: Unit, st: ReachState): void {
+  for (const p of [...u.procs, ...u.triggers])
+    if (p.subscriber) scanner.foldEntryProc(p, st);
+    else scanner.reach(p, st);
+}
 
 /**
  * Every test-app subscriber codeunit, whole, and everything its procedures and triggers reach;
@@ -168,24 +176,22 @@ const PLATFORM_APP_TRIGGER =
  * (ruling 1), and an extension's triggers on a dependency's object fire from that dependency's
  * code, which the walk never sees. Also (R700) every codeunit with a platform install or upgrade
  * trigger, whole, with what it reaches, and (R701) every permission set and permission-set
- * extension, by text, as one line.
+ * extension, by text, as one line. `takes` leaves subscriber codeunits out (changed-tests.ts); a
+ * digest never uses it.
  */
 export function subscriberFold(
   scanner: Scanner,
   model: TestAppModel,
   keys: ReadonlyMap<Unit, string> = unitKeys(model),
+  takes: (u: Unit) => boolean = () => true,
 ): { hash: string; fallback: string | undefined; reached: ReachState } {
   const key = (u: Unit): string => keys.get(u) ?? unitKeyMissing(u);
   const st = newReachState();
   const lines: string[] = [];
   for (const u of model.units) {
-    if (!u.subscriber) continue;
+    if (!u.subscriber || !takes(u)) continue;
     lines.push(`C ${key(u)} ${u.textHash}`);
-    // R-389: an [EventSubscriber] procedure is called by external code, so what it hands back
-    // through a `var` parameter is read too (`foldEntryProc`).
-    for (const p of [...u.procs, ...u.triggers])
-      if (p.subscriber) scanner.foldEntryProc(p, st);
-      else scanner.reach(p, st);
+    foldSubscriber(scanner, u, st);
   }
   for (const u of model.objects) {
     if (!u.kind.endsWith("extension")) continue;
@@ -285,7 +291,7 @@ const onFallback = (ctx: DigestContext, st: ReachState): boolean =>
   st.fallback !== undefined || ctx.subscribers.fallback !== undefined;
 
 /** Every unit's key in `TestDigestParts.objects`; `#<n>` for a repeat (an object in two arms). */
-function unitKeys(model: TestAppModel): Map<Unit, string> {
+export function unitKeys(model: TestAppModel): Map<Unit, string> {
   const out = new Map<Unit, string>();
   const used = new Set<string>();
   for (const u of [...model.units, ...model.objects]) {

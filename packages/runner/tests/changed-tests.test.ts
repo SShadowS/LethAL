@@ -1,0 +1,435 @@
+import { beforeAll, describe, expect, test } from "bun:test";
+import { initParser } from "@lethal/engine";
+import { type ChangedTests, type TestAppSide, changedTests } from "../src/changed-tests";
+import type { ClosedWorld } from "../src/testpage-scan";
+
+beforeAll(initParser);
+
+type Files = Readonly<Record<string, string>>;
+
+/** Every `[Test]` of the files, as discovery would name them. */
+function side(files: Files, inputs: Partial<TestAppSide["inputs"]> = {}): TestAppSide {
+  const tests = Object.values(files).flatMap((text) => {
+    const id = Number(/codeunit (\d+)/.exec(text)?.[1]);
+    return [...text.matchAll(/\[Test\]\s*procedure (\w+)/g)].map((m) => ({
+      codeunitId: id,
+      codeunitName: `C${id}`,
+      method: m[1] ?? "",
+    }));
+  });
+  return {
+    files: Object.entries(files).map(([path, text]) => ({ path, text })),
+    tests,
+    inputs: { dependencies: "d", buildInputs: "b", ...inputs },
+  };
+}
+
+/** Three test codeunits. A test of 50100 uses a helper, 50101 binds a mock, 50102 does neither. */
+const BASE: Files = {
+  "a.al": `codeunit 50100 "Uses Helper"
+{
+    Subtype = Test;
+
+    [Test]
+    procedure A1()
+    var
+        Helper: Codeunit "Helper";
+    begin
+        Helper.Go();
+    end;
+
+    [Test]
+    procedure A2()
+    begin
+    end;
+}
+`,
+  "b.al": `codeunit 50101 "Binds Mock"
+{
+    Subtype = Test;
+
+    [Test]
+    procedure B1()
+    var
+        Mock: Codeunit "Mock";
+    begin
+        BindSubscription(Mock);
+    end;
+}
+`,
+  "c.al": `codeunit 50102 "Plain"
+{
+    Subtype = Test;
+
+    [Test]
+    procedure C1()
+    begin
+    end;
+}
+`,
+  "helper.al": `codeunit 50110 "Helper"
+{
+    procedure Go()
+    begin
+    end;
+
+    procedure Unused()
+    begin
+    end;
+}
+`,
+  "mock.al": `codeunit 50120 "Mock"
+{
+    EventSubscriberInstance = Manual;
+
+    [EventSubscriber(ObjectType::Codeunit, Codeunit::"App Code", 'OnGo', '', false, false)]
+    local procedure OnGo()
+    var
+        MockHelper: Codeunit "Mock Helper";
+    begin
+        MockHelper.Answer();
+    end;
+}
+`,
+  "mockhelper.al": `codeunit 50121 "Mock Helper"
+{
+    procedure Answer()
+    begin
+    end;
+}
+`,
+};
+
+/** `file` with `from` replaced; throws when it is not there, so no test compares equal files. */
+function edit(files: Files, file: string, from: string, to: string): Files {
+  const text = files[file] ?? "";
+  if (!text.includes(from)) throw new Error(`${file} has no ${from}`);
+  return { ...files, [file]: text.replace(from, to) };
+}
+const EDIT = "begin\n        // edited";
+const names = (c: ChangedTests): string[] =>
+  c.changed.map((x) => `${x.ref.method}: ${x.causes.join()}`);
+const compare = (was: Files, is: Files, contained = true): ChangedTests =>
+  changedTests(side(was), side(is), contained);
+const without = (files: Files, file: string): Files =>
+  Object.fromEntries(Object.entries(files).filter(([f]) => f !== file));
+
+describe("changedTests", () => {
+  test("nothing changed, nothing counts; an edit nobody reaches does not count either", () => {
+    expect(compare(BASE, BASE)).toEqual({ changed: [], added: [], gone: [], codeunits: [] });
+    const unused = edit(BASE, "helper.al", "Unused()\n    begin", `Unused()\n    ${EDIT}`);
+    expect(names(compare(BASE, unused))).toEqual([]);
+  });
+
+  test("an edited helper counts for the test that reaches it, and takes its whole codeunit", () => {
+    const c = compare(BASE, edit(BASE, "helper.al", "begin", EDIT));
+    expect(names(c)).toEqual(["A1: code"]);
+    expect(c.codeunits.map((t) => t.method)).toEqual(["A1", "A2"]);
+  });
+
+  test("a new test and a gone one", () => {
+    const more = edit(
+      BASE,
+      "c.al",
+      "[Test]",
+      "[Test]\n    procedure C0()\n    begin\n    end;\n\n    [Test]",
+    );
+    const added = compare(BASE, more);
+    expect(added.added.map((t) => t.method)).toEqual(["C0"]);
+    expect(added.changed).toEqual([]);
+    expect(added.codeunits.map((t) => t.method)).toEqual(["C0", "C1"]);
+    const gone = compare(more, BASE);
+    expect(gone.gone.map((t) => t.method)).toEqual(["C0"]);
+    expect(gone.codeunits.map((t) => t.method)).toEqual(["C1"]);
+  });
+
+  test("a test file that is gone leaves no codeunit to run", () => {
+    const c = compare(BASE, without(BASE, "c.al"));
+    expect(c.gone.map((t) => t.method)).toEqual(["C1"]);
+    expect(c.codeunits).toEqual([]);
+  });
+
+  test("another dependency, another build", () => {
+    const go = (inputs: Partial<TestAppSide["inputs"]>) =>
+      names(changedTests(side(BASE), side(BASE, inputs), true));
+    expect(go({ dependencies: "x" })).toEqual(
+      ["A1", "A2", "B1", "C1"].map((t) => `${t}: dependency`),
+    );
+    expect(go({ buildInputs: "x" })).toEqual(["A1", "A2", "B1", "C1"].map((t) => `${t}: build`));
+  });
+
+  test("a closed world is read on both sides", () => {
+    // Its caller could hand anything to a public procedure in an open world, so the walk gives up.
+    const files = edit(
+      BASE,
+      "helper.al",
+      "procedure Unused()\n    begin",
+      'procedure Unused(V: Variant)\n    begin\n        Codeunit.Run(Codeunit::"App Code", V);',
+    );
+    const world: ClosedWorld = { public: true, internal: true };
+    const c = changedTests(
+      side(files, { closedWorld: world }),
+      side(files, { closedWorld: world }),
+      true,
+    );
+    expect(c.changed).toEqual([]);
+  });
+});
+
+describe("changedTests: a mock with hand-bound subscribers", () => {
+  const ALL = ["A1", "A2", "B1", "C1"].map((t) => `${t}: mock`);
+  const mockEdit = (files: Files): Files => edit(files, "mock.al", "begin", EDIT);
+
+  test("an edit counts only for the test that holds it", () => {
+    expect(names(compare(BASE, mockEdit(BASE)))).toEqual(["B1: mock"]);
+  });
+
+  test("so does an edit of what the mock calls", () => {
+    expect(names(compare(BASE, edit(BASE, "mockhelper.al", "begin", EDIT)))).toEqual(["B1: mock"]);
+  });
+
+  test("and an edit of what it names by id", () => {
+    const files: Files = {
+      ...edit(
+        BASE,
+        "mock.al",
+        "MockHelper.Answer();",
+        'MockHelper.Answer();\n        Take(Codeunit::"By Id");',
+      ),
+      "byid.al": `codeunit 50122 "By Id"\n{\n    trigger OnRun()\n    begin\n    end;\n}\n`,
+    };
+    expect(names(compare(files, edit(files, "byid.al", "begin", EDIT)))).toEqual(["B1: mock"]);
+  });
+
+  test("without the runner's word that a binding ends with its codeunit, it counts for all", () => {
+    expect(names(compare(BASE, mockEdit(BASE), false))).toEqual(ALL);
+  });
+
+  // Each variant puts the mock into C1 (50102) by another road.
+  const VAR = "procedure C1()\n    begin";
+  test.each<[string, string, Files]>([
+    ["a list", "L: List of [Codeunit Mock];", {}],
+    ["a dictionary", 'D: Dictionary of [Integer, Codeunit "Mock"];', {}],
+    ["an array", 'M: array[2] of Codeunit "Mock";', {}],
+    ["a comment in the type", 'M: Codeunit /* the one */ "Mock";', {}],
+    ["its id", "M: Codeunit 50120;", {}],
+    ["a qualified name", 'M: Codeunit Some.Space."Mock";', {}],
+  ])("held through %s", (_n, declaration, more) => {
+    const files = {
+      ...edit(BASE, "c.al", VAR, `procedure C1()\n    var\n        ${declaration}\n    begin`),
+      ...more,
+    };
+    expect(names(compare(files, mockEdit(files)))).toEqual(["B1: mock", "C1: mock"]);
+  });
+
+  const LIBRARY = (member: string): string =>
+    `codeunit 50130 "Library"\n{\n    ${member}\n\n    procedure Prepare()\n    begin\n    end;\n}\n`;
+  test.each<[string, string]>([
+    ["a global of a helper", 'var\n        M: Codeunit "Mock";'],
+    ["an interface global of a helper", "var\n        M: Interface IAnything;"],
+  ])("held through %s", (_n, member) => {
+    const files: Files = {
+      ...edit(
+        BASE,
+        "c.al",
+        VAR,
+        'procedure C1()\n    var\n        L: Codeunit "Library";\n    begin\n        L.Prepare();',
+      ),
+      "library.al": LIBRARY(member),
+      "mock.al": (BASE["mock.al"] ?? "").replace('"Mock"', '"Mock" implements IMock'),
+    };
+    expect(names(compare(files, mockEdit(files)))).toEqual(["B1: mock", "C1: mock"]);
+  });
+
+  test("an interface holds no mock that implements none", () => {
+    const files = edit(
+      BASE,
+      "c.al",
+      VAR,
+      "procedure C1()\n    var\n        M: Interface IAny;\n    begin",
+    );
+    expect(names(compare(files, mockEdit(files)))).toEqual(["B1: mock"]);
+  });
+
+  test("held as a passed value, or as a global of the test's own codeunit", () => {
+    const global = edit(
+      BASE,
+      "c.al",
+      "    [Test]",
+      '    var\n        M: Codeunit "Mock";\n\n    [Test]',
+    );
+    expect(names(compare(global, mockEdit(global)))).toEqual(["B1: mock", "C1: mock"]);
+    // The handler method is not reached by C1, but stands in its codeunit.
+    const other = edit(
+      BASE,
+      "c.al",
+      "    [Test]",
+      '    procedure Take(var M: Codeunit "Mock")\n    begin\n    end;\n\n    [Test]',
+    );
+    expect(names(compare(other, mockEdit(other)))).toEqual(["B1: mock", "C1: mock"]);
+  });
+
+  test("a name that only looks like a type does not hold it", () => {
+    const files = edit(
+      BASE,
+      "c.al",
+      VAR,
+      'procedure C1()\n    var\n        M: Record "Codeunit Mock";\n        N: Codeunit "Mock Helper";\n    begin',
+    );
+    expect(names(compare(files, mockEdit(files)))).toEqual(["B1: mock"]);
+  });
+
+  test("bound by another mock", () => {
+    const files: Files = {
+      ...edit(
+        BASE,
+        "c.al",
+        VAR,
+        'procedure C1()\n    var\n        O: Codeunit "Outer Mock";\n    begin',
+      ),
+      "outer.al": `codeunit 50123 "Outer Mock"
+{
+    EventSubscriberInstance = Manual;
+
+    [EventSubscriber(ObjectType::Codeunit, Codeunit::"App Code", 'OnGo', '', false, false)]
+    local procedure OnGo()
+    var
+        Inner: Codeunit "Mock";
+    begin
+        BindSubscription(Inner);
+    end;
+}
+`,
+    };
+    expect(names(compare(files, mockEdit(files)))).toEqual(["B1: mock", "C1: mock"]);
+  });
+
+  test("bound by code that runs for every test", () => {
+    const files: Files = {
+      ...BASE,
+      "always.al": `codeunit 50124 "Always On"
+{
+    [EventSubscriber(ObjectType::Codeunit, Codeunit::"App Code", 'OnStart', '', false, false)]
+    local procedure OnStart()
+    var
+        M: Codeunit "Mock";
+    begin
+        BindSubscription(M);
+    end;
+}
+`,
+    };
+    expect(names(compare(files, mockEdit(files)))).toEqual(ALL);
+    expect(names(compare(files, edit(files, "always.al", "begin", EDIT)))).toEqual(
+      ALL.map((t) => t.replace("mock", "shared")),
+    );
+  });
+
+  test("gone, new, renamed", () => {
+    const loose = edit(
+      BASE,
+      "b.al",
+      'Mock: Codeunit "Mock";\n    begin\n        BindSubscription(Mock);',
+      "I: Integer;\n    begin",
+    );
+    const gone = compare(BASE, without(loose, "mock.al"));
+    expect(names(gone)).toEqual(["B1: code,mock"]);
+    const fresh = compare(without(loose, "mock.al"), BASE);
+    expect(names(fresh)).toEqual(["B1: code,mock"]);
+    // Renamed; the test names it by id, so its own text is the same.
+    const byId = edit(BASE, "b.al", 'Codeunit "Mock"', "Codeunit 50120");
+    expect(names(compare(byId, edit(byId, "mock.al", '"Mock"', '"Mock Two"')))).toEqual([
+      "B1: mock",
+    ]);
+  });
+
+  test.each<[string, string]>([
+    ["made manual by the edit", "    // EventSubscriberInstance = Manual"],
+    ["manual only in one #if arm", "#if X\n    EventSubscriberInstance = Manual;\n#endif"],
+    ["single-instance", "    EventSubscriberInstance = Manual;\n    SingleInstance = true;"],
+  ])("%s is no mock: it counts for every test", (_n, property) => {
+    const files = edit(BASE, "mock.al", "    EventSubscriberInstance = Manual;", property);
+    expect(names(compare(files, mockEdit(files)))).toEqual(
+      ALL.map((t) => t.replace("mock", "shared")),
+    );
+    expect(names(compare(files, BASE)).filter((n) => n.includes("shared"))).toHaveLength(4);
+  });
+});
+
+describe("changedTests: text that no digest holds (R1541)", () => {
+  const NONE: string[] = [];
+  const A1 = ["A1: around"];
+  test.each<[string, string, string, string[]]>([
+    ["using", "", "using Some.Space;\n", A1],
+    ["#define", "", "#define X\n", A1],
+    ["an #if around the object", "", "#if X\n", A1],
+    ["a pragma that is no warning", "", "#pragma implicitwith disable\n", A1],
+    ["a comment", "", "// said\n", NONE],
+    ["a warning pragma", "", "#pragma warning disable AL0432\n", NONE],
+    ["a region", "", "#region R\n", NONE],
+  ])("%s in a helper's file", (_n, was, is, want) => {
+    const helper = BASE["helper.al"] ?? "";
+    const close = (t: string) =>
+      t.startsWith("#if") ? "#endif\n" : t.startsWith("#region") ? "#endregion\n" : "";
+    const before = { ...BASE, "helper.al": `${was}${helper}` };
+    const after = { ...BASE, "helper.al": `${is}${helper}${close(is)}` };
+    expect(names(compare(before, after))).toEqual(want);
+  });
+
+  test("a changed dotnet block counts for every test", () => {
+    const files = {
+      ...BASE,
+      "dotnet.al":
+        "dotnet\n{\n    assembly(mscorlib)\n    {\n        type(System.String; S) { }\n    }\n}\n",
+    };
+    expect(
+      names(compare(files, edit(files, "dotnet.al", "System.String", "System.Int32"))),
+    ).toEqual(["A1", "A2", "B1", "C1"].map((t) => `${t}: shared`));
+  });
+
+  test("an object moved to a file with other using lines counts, to a plain file it does not", () => {
+    const helper = BASE["helper.al"] ?? "";
+    const rest = without(BASE, "helper.al");
+    expect(names(compare(BASE, { ...rest, "moved.al": helper }))).toEqual([]);
+    expect(names(compare(BASE, { ...rest, "moved.al": `using Some.Space;\n${helper}` }))).toEqual(
+      A1,
+    );
+  });
+
+  const GO = "    procedure Go()\n    begin\n    end;\n";
+  test("a procedure that leaves an #if arm counts; without an #if its place says nothing", () => {
+    const helper = BASE["helper.al"] ?? "";
+    const inside = { ...BASE, "helper.al": helper.replace(GO, `#if X\n${GO}#endif\n`) };
+    const outside = { ...BASE, "helper.al": helper.replace(GO, `#if X\n#endif\n${GO}`) };
+    expect(names(compare(inside, outside))).toEqual(A1);
+    const last = helper.replace(`${GO}\n`, "").replace(/\}\n$/, `\n${GO}}\n`);
+    expect(names(compare(BASE, { ...BASE, "helper.al": last }))).toEqual([]);
+  });
+
+  test("around a mock it counts for the test that can bind it, around shared code for all", () => {
+    const using = (file: string): Files => ({
+      ...BASE,
+      [file]: `using Some.Space;\n${BASE[file]}`,
+    });
+    expect(names(compare(BASE, using("mock.al")))).toEqual(["B1: mock"]);
+    const ext = 'tableextension 50140 "Ext" extends Customer\n{\n}\n';
+    const files = { ...BASE, "ext.al": ext };
+    expect(names(compare(files, { ...files, "ext.al": `using Some.Space;\n${ext}` }))).toEqual(
+      ["A1", "A2", "B1", "C1"].map((t) => `${t}: shared`),
+    );
+  });
+
+  test("a header split by #if, or a file that does not parse: every test, and why", () => {
+    const files = {
+      ...BASE,
+      "split.al":
+        '#if X\ncodeunit 50150 "S1"\n#else\ncodeunit 50150 "S2"\n#endif\n{\n    procedure P()\n    begin\n    end;\n}\n',
+    };
+    const split = compare(files, files);
+    expect(names(split)).toEqual(["A1", "A2", "B1", "C1"].map((t) => `${t}: unfollowed`));
+    expect(split.everyTest).toContain("split.al has an object whose header is split by #if");
+    const broken = compare(BASE, { ...BASE, "broken.al": "codeunit 50160 {" });
+    expect(names(broken).every((n) => n.includes("unfollowed"))).toBe(true);
+    expect(broken.everyTest).toContain("broken.al");
+  });
+});
