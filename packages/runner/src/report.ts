@@ -1100,7 +1100,8 @@ export const CAVEAT_INTERPRETATIONS: Record<Caveat, Interpretation> = {
       "mutant's procedure or trigger before its refusal, or runs the mutant's statement when it runs alone; and " +
       "`onlyAloneTests`, below. `markedForBoth` have both. " +
       "`scoreIfMarkedWereKills` is the score if every marked survivor were a kill; `mutationScore` stays as it is. Unmarked " +
-      "survivors can be false too: a refused test may reach code only after the point of its refusal, and for " +
+      "survivors can be false too, so the true score can be higher still: a refused test may reach code only after the point of its " +
+      "refusal, code that runs at login is listed for a codeunit's first test only, and for " +
       "`refusedTestsWithoutReach` of the `refusedTests` it is not known what they run. `refusedTestsNotTriedAlone` of them " +
       "were refused only because of an earlier test and did not run alone, or gave no usable coverage there, so too few survivors may be marked. When `reachedByRefusedTest` is " +
       "absent, which survivors a refused test had reached is NOT KNOWN; it does not mean none. " +

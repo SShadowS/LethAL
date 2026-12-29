@@ -269,6 +269,7 @@ import { writeReportThenCheck } from "./leg-report";
 import { compareMutants, keyOf, normalizeForComparison } from "./mutant-equality";
 import { assertSymbolBuild, printSymbolTable } from "./symbol-fixture";
 import { adoptPlan, planPlainCopy, recordedBuildOf } from "./v3-plain-copy";
+import { SA_FILES, SA_IDS, V3_SA_LEG, judgeStoppedAloneLeg } from "./v3-stopped-alone-leg";
 import {
   TS_FILES,
   TS_IDS,
@@ -559,10 +560,11 @@ async function session(
       .join(", ")}); PR-570 pre-committed none on any leg`,
   );
   // R1530: pre-committed that no refused test of a gate fixture ran code of a mutant's procedure, and that only TC-on has
-  // a survivor that only tail tests cover (`TC_MARKS` pins which). Any other marked row: pre-commit it per leg.
+  // a survivor that only tail tests cover (`TC_MARKS` pins which). Leg SA is the one with such a test; `SA_TABLE` pins its
+  // marks. Any other marked row: pre-commit it per leg.
   const marked = r.mutants.filter((m) => {
     const mark = survivorMark(m);
-    return mark !== undefined && ("reachedBy" in mark || leg !== "TC-on");
+    return leg !== V3_SA_LEG && mark !== undefined && ("reachedBy" in mark || leg !== "TC-on");
   });
   must(
     marked.length === 0,
@@ -2547,6 +2549,49 @@ async function legTC(scratch: string): Promise<SessionReport> {
   return on.r;
 }
 
+/** Leg SA (R1530): a test stopped by an earlier one runs once alone and marks by statement (`v3-stopped-alone-leg.ts`). */
+async function legSA(scratch: string): Promise<void> {
+  for (const [path, text] of Object.entries(SA_FILES)) {
+    await mkdir(dirname(join(scratch, path)), { recursive: true });
+    await writeFile(join(scratch, path), text);
+  }
+  const projectDir = join(scratch, "target");
+  const testDir = join(scratch, "tests");
+  const dir = join(scratch, V3_SA_LEG);
+  await mkdir(dir, { recursive: true });
+  const b = new AlRunnerV3Backend(
+    backendCfg({
+      instrumentedDir: join(dir, "backend"),
+      testDir,
+      packagesDir: await microsoftDeps(scratch),
+      bcVersion: SANDBOX_BC,
+      selectorObjectId: SA_IDS.selectorId,
+      sourceProjectDir: projectDir,
+      transport: "serve-entries",
+    }),
+  );
+  // The step says its line on the console only, so it is read there.
+  const said: string[] = [];
+  const warn = console.warn;
+  console.warn = (...a: unknown[]) => {
+    said.push(a.map(String).join(" "));
+    warn(...a);
+  };
+  let r: SessionReport;
+  try {
+    r = await session(dir, b, { projectDir, testDir, selectorIds: SA_IDS, workers: 1 });
+  } finally {
+    console.warn = warn;
+  }
+  const fails = judgeStoppedAloneLeg(r, said);
+  for (const f of fails) console.log(`    - ${f}`);
+  const [first] = fails;
+  if (first !== undefined) throw new LegFailure(first);
+  console.log(
+    "  SA: 8 survivors, 5 marked by the stopped test's run alone and 3 not, as pre-committed",
+  );
+}
+
 /**
  * PR-906, leg TS (R1453): the two-step send on a real al-runner, unset and `2` on the same build (`v3-two-steps-leg.ts`). Two
  * workers, because only packed requests go in two steps. No figure depends on whether lane 1 starts in time.
@@ -4001,6 +4046,8 @@ async function main(): Promise<void> {
           }
         } else if (leg === V3_TS_LEG) {
           await legTS(scratch); // PR-906: no baseline file, its table pins every row
+        } else if (leg === V3_SA_LEG) {
+          await legSA(scratch); // R1530: likewise
         } else if (leg === "MOE") {
           // R918: the serve legs, compared with the ONE-SHOT legs' frozen baselines and never
           // recording (`compareOnlyEnv`): serve must equal one-shot per mutant.

@@ -297,8 +297,10 @@ describe("PR-347 leg TC: the judge", () => {
 
 describe("R1522: a leg whose refused test is served says that it has no subject", () => {
   // Red: return undefined from lostSubject, or drop a session from REFUSED_SUBJECT.
-  test("each TC and TS session fails by name when its test ran; refused, it passes; other legs have no subject", () => {
-    expect(Object.keys(REFUSED_SUBJECT).sort()).toEqual([...TC_SESSIONS, ...TS_SESSIONS].sort());
+  test("each TC, TS and SA session fails by name when its test ran; refused, it passes; other legs have no subject", () => {
+    expect(Object.keys(REFUSED_SUBJECT).sort()).toEqual(
+      [...TC_SESSIONS, ...TS_SESSIONS, "SA"].sort(),
+    );
     for (const [leg, subject] of Object.entries(REFUSED_SUBJECT)) {
       for (const served of [undefined, [], ["Other Tests.X"]])
         expect(lostSubject(leg, served)).toStartWith(`${leg}: this build serves ${subject}, `);

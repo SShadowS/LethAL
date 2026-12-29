@@ -1098,7 +1098,7 @@ describe("mergeConfirmation: PR-381 (R1197) survivors beside tests v3 did not ru
       sharingACodeunit: 1,
     });
     expect(c.totals.provenance).toBe(
-      "3 survivors, 1 of them measured on BC; BC did not settle 1 of 3 noted mutants; 2 survivors, all in a run with 2 tests v3 did not run at baseline (refused, timed out or stopped; such a test kills nothing, so a survivor only it would kill is unknown); 1 carry the nearby tag (a hint, not a bound); Which survivors a refused test had reached is not known. A refused test may also reach code beyond the marked survivors, so another survivor can be false too. (R1530)",
+      "3 survivors, 1 of them measured on BC; BC did not settle 1 of 3 noted mutants; 2 survivors, all in a run with 2 tests v3 did not run at baseline (refused, timed out or stopped; such a test kills nothing, so a survivor only it would kill is unknown); 1 carry the nearby tag (a hint, not a bound); Which survivors a refused test had reached is not known. A refused test may also reach code beyond the marked survivors, for example after the point of its refusal or in code that runs at login, so another survivor can be false too. (R1530)",
     );
     expect(c.confirmationVersion).toBe(2);
   });
