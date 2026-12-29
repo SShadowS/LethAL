@@ -639,6 +639,58 @@ R332 and R849, equal per mutant to a pre-committed expected file. It was recorde
   No test codeunit has an Initialize guard, so the recheck does not start, and the report has no `shapedRecheck`: without R1431's rule all 4 survive. The baseline is one-shot, as SR's, and the warning set is SR's.
   Same judge, another table (`SR_CARRY_TABLE`). No baseline file. Live on 2026-12-15 (edge-c45721d7d) as pre-committed, and with the rule off all 4 `survived`.
 
+#### Seven sessions that lend: a stop, a resume, and `--skip-known-survivors`
+
+Pre-committed here and in `itest/v3-lend-leg.ts` on 2026-12-29, before their first run. They run after SR-carry. Until then no leg of this gate
+used `--resume`, or lent a survivor from one al-runner v3 run to the next. No baseline file: the table pins every row. The sources are pinned by sha256.
+
+**The app** (invented, written into the scratch folder): SR's pair, and `Step Calc` with two procedures of the same shape, `Kept` and `Edited`.
+Each has 7 mutants and one test, and no test takes the branch above 10.
+
+| in each procedure | operator | verdict | why |
+|---|---|---|---|
+| body | empty-block | killed | returns 0, the test wants 2 |
+| `if X > 10` | condition-true | killed | returns the branch's number |
+| `if X > 10` | conditional-boundary | **survived** | X is 1 |
+| `exit(100)`, `exit(200)` | return-value | **survived** | no test goes there, but an ordinary procedure is covered as a whole |
+| `exit(X + 1)` | return-value, swap-additive, delete-additive-right | killed | not 2 |
+
+**Store 1**, isolation `auto`, SR's pair and `Step Calc`, at most 14 guards a batch: batch 0 is `Shaped Calc` (4), batch 1 is `Step Calc` (14).
+
+| session | what it does | expected |
+|---|---|---|
+| `SR-stop` | the session's own stop is called at the 4th scored mutant (a count, not a time) | 4 `survived`; 14 not run; the recheck skipped |
+| `SR-resume` | `--resume`, with the shaped recheck | 14 killed, 4 survived; the recheck has 4 targets and kills 4; 0 carried (R1505) |
+| `SR-auto` | `--skip-known-survivors`, no recheck | nothing is lent under `auto` (R896): 18 measured, 10 killed and 8 survived |
+
+**Store 2**, isolation `test`, `Step Calc` alone (14 mutants):
+
+| session | before it | `known-survivor` | measured |
+|---|---|---|---|
+| `SR-lend1` | nothing | 0 | 10 killed, 4 survived |
+| `SR-lend2`, `--skip-known-survivors` | nothing | 4 | the 10 kills again |
+| `SR-lend3`, the same | the last run's `build_inputs` is emptied in the store | 0 (R1523) | 10 killed, 4 survived |
+| `SR-lend4`, the same | `exit(200)` becomes `exit(300)` in `Edited` | 2, both in `Kept` (R474) | 10 killed, 2 survived |
+
+- **"Measured"** means: not `known-survivor`, not carried, and the row names a covering test. A duration cannot show it, because v3 charges a packed mutant 0 ms.
+- **Warning sets:** each has SR's `al-runner-v3-test-data-off`. `SR-resume` adds `resume-reusing-run`, `SR-lend4` adds `history-source-changed` and `carry-refused-renumbered`. `SR-auto` and `SR-lend3` add
+  `history-backend-build-changed`, for two different reasons, so the judge also checks the text ("R896", "did not record which LethAL made it").
+- **Amendment after the first run** (2026-12-29, 5923e04a0, edge-add508f78): every verdict was as pre-committed, but `SR-lend4` also gave `carry-refused-renumbered`, which the prediction had left out.
+  A survivor whose identity key matches a stored one, but whose own procedure changed, is refused by that name (R391). Here that is one mutant, `Edited`'s conditional-boundary: the edit does not touch its own text.
+  The other survivor in `Edited` gets a new key, because its number changed. The judge now wants "1 mutant(s) matched" in the text.
+- **`SR-resume` must have taken over 4 rows** (`costlyTests.carriedMutants`; 0 in the other six). Without this a resume that took over nothing would pass: the 4 would survive again in its own main pass,
+  and the recheck would kill them. Added on 2026-12-29 after the review; the 4 had been seen in the runs before.
+- **The contract probe is shared by these seven sessions** (the orchestrator's ruling, 2026-12-29): `SR-stop` finds no cache file and probes fresh, and the other six read its result, as a user's later sessions do (R762).
+  The file stands only beside the plain copy of the binary that this gate run made, so it is new every time. The leg counts the probes and fails by name on another number. Every other session of the gate probes fresh,
+  and so do all seven on a candidate build, or when the binary is not the run's own copy.
+- **Time:** the bar is 60 s more for the leg, on a gated build. With every probe fresh the seven took 81.4 s (fe62b586f, PASS), of which about 23 s in the sessions themselves; about 80 s is accepted for a candidate build.
+  With the shared probe they took 27.6 s and the whole leg 67 s (77365095e, PASS, 2026-12-29, edge-add508f78): 1 fresh probe and 7 reads (`SR-resume` has two, its own and the nested recheck's).
+- **Red checks** (2026-12-29, each with one rule taken out by hand; the leg failed by name each time):
+  - the recheck without the carried rows (R1505): `SR-resume` read 4 `survived (carried)`, 0 targets;
+  - lending allowed under `auto` (R896): `SR-auto` lent 8;
+  - a run without `build_inputs` accepted (R1523): `SR-lend3` lent 4;
+  - the own-procedure rule removed (R474): `SR-lend4` lent 3, the third in the edited procedure.
+
 ### Leg TS: the two-step send (PR-906, R1453)
 
 Pre-committed here and in `itest/v3-two-steps-leg.ts` before its first run; the design is `docs/superpowers/specs/2026-12-16-pr906-two-step-send.md`. It is a default itest

@@ -28,6 +28,7 @@ import {
   type ReplayRound,
   parseRound,
 } from "./bc-warm-evidence";
+import { type BuildInputs, buildInputsKey } from "./build-inputs";
 import {
   APPLICATION_APP_ID,
   type AppDependency,
@@ -40,8 +41,8 @@ import {
 import { CONTROL_APP_ID } from "./harness";
 import { STORE_BUSY_TIMEOUT_MS } from "./store";
 
-/** The sequence key's own format (M1). `REPLAY_EVIDENCE_FORMAT` stays at 3. */
-export const SEQ_EVIDENCE_FORMAT = 1;
+/** The sequence key's own format (M1; 2 since R1527). `REPLAY_EVIDENCE_FORMAT` stays at 3. */
+export const SEQ_EVIDENCE_FORMAT = 2;
 /** Spec §2.4: an entry is not lent past this age since its last audit, nor after this many lending runs. */
 export const REUSE_MAX_AGE_MS = 7 * 24 * 3_600_000;
 export const REUSE_MAX_LENDS = 3;
@@ -68,6 +69,9 @@ export interface BatchKeyParts {
   readonly installedApps: string;
   /** Part 8. */
   readonly workDate: string;
+  /** R1527: `buildInputsKey`: LethAL, the compiler and its symbols, the client driver, the company, the assemblies, and the app's files
+   *  that are neither AL nor app.json. */
+  readonly buildInputs: string;
 }
 
 export interface SeqKeyParts extends BatchKeyParts {
@@ -103,6 +107,7 @@ export function seqKey(p: SeqKeyParts): string {
         p.databaseId,
         p.installedApps,
         p.workDate,
+        p.buildInputs,
       ]),
       "utf8",
     )
@@ -205,6 +210,9 @@ export async function reuseBatchParts(a: {
   readonly backendKind: string;
   readonly coverageMode: string;
   readonly workDate: string | undefined;
+  readonly buildInputs: BuildInputs | undefined;
+  /** The effective preprocessor symbols: the config's and app.json's. */
+  readonly buildSymbols: readonly string[] | undefined;
   readonly installedVersions: ((appId: string) => Promise<readonly string[]>) | undefined;
   /** The package read the closure walk uses (`publishedPackageReader` over the backend), as `dependencyFingerprint`'s. */
   readonly readPackage: PackageReader | undefined;
@@ -218,6 +226,11 @@ export async function reuseBatchParts(a: {
   if (a.controlVersion === undefined) return missing("the control version");
   if (a.server === undefined || a.server === "unknown") return missing("the server name");
   if (a.workDate === undefined) return missing("the start WorkDate");
+  const buildInputs = buildInputsKey(a.buildInputs, a.buildSymbols);
+  if (buildInputs === undefined)
+    return missing(
+      "one of LethAL's own files, the compiler, the client driver, the company, the preprocessor symbols, the assemblies or the app's files",
+    );
   if (a.installedVersions === undefined) return missing("the backend's installed-app read");
   if (a.readPackage === undefined) return missing("the backend's package read");
   try {
@@ -259,6 +272,7 @@ export async function reuseBatchParts(a: {
         databaseId: a.databaseId,
         installedApps: await installed,
         workDate: a.workDate,
+        buildInputs,
       },
     };
   } catch (e) {
@@ -310,6 +324,7 @@ interface Row {
   lends_since_audit: number;
   stale: number;
   payload: string;
+  build_inputs: string;
 }
 
 const SCHEMA = `CREATE TABLE IF NOT EXISTS bc_replay_evidence (
@@ -334,8 +349,24 @@ const SCHEMA = `CREATE TABLE IF NOT EXISTS bc_replay_evidence (
   last_audit_run INTEGER NOT NULL,
   lends_since_audit INTEGER NOT NULL DEFAULT 0,
   stale INTEGER NOT NULL DEFAULT 0,
-  payload TEXT NOT NULL
+  payload TEXT NOT NULL,
+  build_inputs TEXT NOT NULL DEFAULT ''
 )`;
+
+/** R1527: a file from before the column gets it. Its rows can never be found again: their key has another format. */
+function addBuildInputs(db: Database): void {
+  const has = () =>
+    db
+      .query<{ name: string }, []>("PRAGMA table_info(bc_replay_evidence)")
+      .all()
+      .some((c) => c.name === "build_inputs");
+  if (has()) return;
+  // Asked again under the write lock: another run may be adding it.
+  db.transaction(() => {
+    if (!has())
+      db.exec("ALTER TABLE bc_replay_evidence ADD COLUMN build_inputs TEXT NOT NULL DEFAULT ''");
+  }).immediate();
+}
 
 /**
  * Spec §2.3: one SQLite file per project and server (config `bcdev.replayEvidenceStore`), apart from a run's `--db`.
@@ -352,6 +383,7 @@ export class ReplayEvidenceStore {
     try {
       db.exec(`PRAGMA busy_timeout = ${STORE_BUSY_TIMEOUT_MS};`); // S3: wait for another run's write, as store.ts does
       db.exec(SCHEMA);
+      addBuildInputs(db);
       return f(db);
     } finally {
       db.close();
@@ -388,7 +420,8 @@ export class ReplayEvidenceStore {
             `INSERT INTO bc_replay_evidence (seq_key, tests, batch_hash, app_json_hash, test_app_hash,
                test_app_deps, backend_kind, coverage_mode, bc_build, control_version, server, server_generation,
                database_id, installed_apps, work_date, recorded_run, recorded_at, last_audit_at, last_audit_run,
-               lends_since_audit, stale, payload) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,0,?)
+               lends_since_audit, stale, payload, build_inputs)
+             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,0,?,?)
              ON CONFLICT(seq_key) DO UPDATE SET recorded_run = excluded.recorded_run,
                recorded_at = excluded.recorded_at, last_audit_at = excluded.last_audit_at,
                last_audit_run = excluded.last_audit_run, lends_since_audit = 0, stale = 0,
@@ -416,6 +449,7 @@ export class ReplayEvidenceStore {
             e.at,
             e.runId,
             JSON.stringify(e.payload),
+            p.buildInputs,
             REUSE_MAX_LENDS,
             new Date(Date.parse(e.at) - REUSE_MAX_AGE_MS).toISOString(),
           ).changes === 1,
@@ -524,6 +558,7 @@ function entryOf(r: Row): EvidenceEntry {
       databaseId: r.database_id,
       installedApps: r.installed_apps,
       workDate: r.work_date,
+      buildInputs: r.build_inputs,
     },
     recordedRun: r.recorded_run,
     recordedAt: r.recorded_at,

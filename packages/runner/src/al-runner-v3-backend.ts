@@ -83,8 +83,8 @@ import {
 import {
   AlRunnerServer,
   AlRunnerServerRequestError,
-  AlRunnerServerStartError,
   AlRunnerServerStartEofError,
+  AlRunnerServerStartError,
   MAX_TIMER_MS,
   type ServerSpawnFn,
   type ServerTestLine,
@@ -12693,8 +12693,10 @@ export class AlRunnerV3Backend implements ExecutionBackend {
 
   /**
    * R1223, form G, for the one request that has no entries: the carry walk (a batch body, one session). Runs `f` with the
-   * FILE `login-ids.txt` = the run's login set plus a nonce line, so the key of its login can never match a recording. The
-   * plain set is put back after, even on a throw. Every other request carries a nonce PER ENTRY (`encodeGroups`). A daemon
+   * FILE `login-ids.txt` = the run's login set plus a nonce line. A file on disk is not in al-runner's login key, but
+   * al-runner drops its recordings when one changed (R1518; the `login-replay` fact measures it), so the walk takes no
+   * recording of another request. The plain set is put back after, even on a throw. Every other request carries a nonce PER
+   * ENTRY (`encodeGroups`), which is in the key. A daemon
    * that is not a replay daemon (the switch off, a failed census) gets nothing; a replay daemon before the census throws.
    */
   private async withLoginNonce<T>(
@@ -12822,7 +12824,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
    * Step 5: on a replay-ON daemon, each test codeunit gets its OWN request with two entries, body ids G1 then G2 (start
    * NONE). The `login start:` line is per request and its counts are cumulative over the daemon, so a codeunit's replays are
    * the change in `replayed` across its request; one request holding several codeunits could not say which one replayed.
-   * A codeunit whose second entry did not replay is named in the warning. Report only: its entries run as usual.
+   * A codeunit in whose request no entry replayed is named in the warning. Since al-runner #11026 the first entry can take
+   * another codeunit's recording, so a replay does not say WHICH entry replayed (R1518). Report only: its entries run as usual.
    */
   private async runGuardCheck(lane: Lane, s: number): Promise<void> {
     const t0 = monoNow();
