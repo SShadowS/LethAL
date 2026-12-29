@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**36 of 1514 records have work left (`tracked: PR-NNN` names the coord task).**
+**40 of 1518 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -500,6 +500,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1547** · al-runner v3 with a fixed isolation: `--skip-known-survivors` skipped survivors after a change of a test data file, the .NET helper or the demo-data setting · [R1547.md](docs/roadmap/R1547.md) · done (0b14562de)
 - **R1553** · `--changed-tests` dropped the marks that say a survivor may be false, so an answer could read LOST or "not killed" too surely · [R1553.md](docs/roadmap/R1553.md) · done (e95ab900e)
 - **R1554** · `--changed-tests` compared a kill by time-out under the limit "auto" with "auto", although the real limit follows each run's own baseline · [R1554.md](docs/roadmap/R1554.md) · done (e95ab900e)
+- **R1561** · `lethal verify` answered `survived` beside a new test that it had not sent, though that test could have killed the mutant · [R1561.md](docs/roadmap/R1561.md) · tracked: PR-1004
 
 ## Product gaps a real project hits
 
@@ -1562,6 +1563,9 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1550** · A reused verdict does not say which run measured it, or when; `--fail-on-survivors` does not say that a survivor it counts was reused · [R1550.md](docs/roadmap/R1550.md) · done (4c62ff555)
 - **R1551** · `itest:tables`, `itest:bcdev` and `itest:envtool` keep their results store in the fixture project and do not name it as an output, so since R1523 the run warns that an app file changed and the gate is red · [R1551.md](docs/roadmap/R1551.md) · done (425099a3e)
 - **R1552** · BC setup's content digest depends on the file order of the app's folder, so one commit can give two digests; the only cost is a publish that was not needed · [R1552.md](docs/roadmap/R1552.md) · closed 2026-12-29 — a limit of the digest, nothing to build: it can only cause a publish that was not needed…
+- **R1560** · `lethal verify` left out a test that was red in the source run, and called a mutant `survived` that no test reaches, without a word · [R1560.md](docs/roadmap/R1560.md) · tracked: PR-1004
+- **R1562** · `lethal verify` did not say that a kill by an unchanged test means that something else moved · [R1562.md](docs/roadmap/R1562.md) · tracked: PR-1004
+- **R1563** · `lethal verify` did not say that another version of LethAL made the source run · [R1563.md](docs/roadmap/R1563.md) · tracked: PR-1004
 
 ---
 
