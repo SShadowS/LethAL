@@ -1367,7 +1367,8 @@ the run recorded no scope (every run before R585: a third one-time cost on upgra
 
 **Use one results store per scope with `--skip-known-survivors` (R1407).** It reads only the project's latest finished run. Run
 area A, then area B, then area A again in one store, and nothing is skipped for A. With `--only` the same happens when the run in between
-was the whole app. No verdict is wrong; the saving is lost. Give each scope its own store with `--db`. Two warnings tell you:
+was the whole app. No verdict is wrong; the saving is lost. Give each scope its own store with `--db`. The same holds
+for each BC server, where the warning is `history-server-changed` (R1555). For scopes, two warnings tell you:
 `history-hidden-files-changed` when the last run had another `--only` or `--exclude` scope, and `history-nothing-skipped` when no
 mutant matched a survivor of the last run and no other `history-*` warning says why (areas cut by `--lines`, changed code, or an empty store).
 
@@ -1389,7 +1390,7 @@ not known:
 |---|---|---|
 | The app: AL, `app.json`, a dependency's source, or another file it is built with (a layout, translation, resource, permission file) | Every kill is measured again. A survivor is kept where its own procedure is unchanged (R474). The baseline runs again | A survivor is skipped where its own procedure is unchanged (R474) |
 | LethAL's own files, or the client driver | Refused | Skips nothing |
-| On Business Central: the server or its instance (R1555) | Refused | Skips nothing, warning `history-server-changed` |
+| On Business Central: the server or its instance (R1555) | Refused, by the server's generation and database id, not by its name (R680, R969) | Skips nothing, warning `history-server-changed` |
 | On Business Central: the `company` (R1546; compared letter by letter, upper and lower case too) | Refused | Skips nothing |
 | The AL compiler (the version it prints), or a file in an assembly probing folder such as `.netpackages` (R1526) | Goes on from scratch, warning `resume-other-build` | Skips nothing |
 | On al-runner v3: a file in the folder of its .NET helper | Refused | Skips nothing |

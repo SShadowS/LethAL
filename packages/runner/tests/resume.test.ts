@@ -3809,6 +3809,7 @@ describe("R318: the scheme bump retires verdicts attributed the old way", () => 
       projectDir: join(root, "app"),
       testDir: join(root, "tests"),
       instrumentedDir: join(root, "instr"),
+      ...ONE_SERVER,
     };
     await Bun.write(join(dirs.projectDir, "Repro.Codeunit.al"), R318_R3_TARGET);
     await Bun.write(join(dirs.projectDir, "app.json"), APP_JSON);
@@ -7921,6 +7922,7 @@ describe("PR-561: history lends only on the same BC build and control version", 
     expect(h.server[0]).toContain(`was measured on BC server ${HERE},`);
     expect(h.server[0]).toContain(`this session runs on BC server ${now}.`);
     expect(h.server[0]).toContain(`none of its ${r.first.counts.survived} survivor(s) is skipped`);
+    expect(h.server[0]).toContain("one results store per server (--db)");
   });
 
   test("R1555: a server unknown on either side, or on both, lends nothing", async () => {

@@ -384,7 +384,7 @@ describe("R474: rule 2 carries only into an unchanged enclosing member", () => {
       expect(third.ran).toContain(`${B}:8`);
       expect(third.warned("resume-recorded-not-carried")).toHaveLength(1);
       expect(third.warned("resume-recorded-not-carried")[0]).toContain(
-        `the newer run ${second.id} recorded killed`,
+        `(R1409: run ${second.id} recorded killed`,
       );
     });
 
@@ -514,6 +514,12 @@ describe("R474: rule 2 carries only into an unchanged enclosing member", () => {
       }
     });
 
+    /** Moves the run's rows past every other row, as if it wrote them now. */
+    const writtenNow = (store: ResultsStore, id: number) =>
+      store.db.run("UPDATE mutants SET id = id + (SELECT MAX(id) FROM mutants) WHERE run_id = ?", [
+        id,
+      ]);
+
     // R1557: run 1 is still going when run 2 lends, and records its kill of S after that.
     test("R1557: history: an older run that was still going recorded a kill, so S is measured again", async () => {
       const w = await world();
@@ -521,15 +527,28 @@ describe("R474: rule 2 carries only into an unchanged enclosing member", () => {
       await w.run({});
       const lending = await w.run({}, { skipKnownSurvivors: true });
       expect(lending.rows).toContain(`${B} @8 known-survivor`);
-      // Its rows move past the lending run's, as if written now.
-      w.store.db.run(
-        "UPDATE mutants SET id = id + (SELECT MAX(id) FROM mutants) WHERE run_id = ?",
-        [older.id],
-      );
+      writtenNow(w.store, older.id);
       const next = await w.run(KILLS_S, { skipKnownSurvivors: true });
       expect(next.rows).toEqual([`${B} @8 killed`, `${B} @9 known-survivor`]);
       expect(next.warned("history-newer-verdict")).toHaveLength(1);
       expect(next.warned("history-newer-verdict")[0]).toContain(`run ${older.id} recorded killed`);
+    });
+
+    // Run 1 writes its kill right after run 3, a resume of run 2, has asked for newer verdicts.
+    test("R1557: a kill written between a resume's look and its own run row counts for the run after it", async () => {
+      const w = await world();
+      const older = await w.run(KILLS_S);
+      await w.run(DIES_AFTER_S);
+      const real = w.store.newerVerdicts.bind(w.store);
+      w.store.newerVerdicts = (since, current) => {
+        const got = real(since, current);
+        w.store.newerVerdicts = real;
+        writtenNow(w.store, older.id);
+        return got;
+      };
+      expect((await w.run({}, { resume: "last" })).rows).toContain(`${B} @8 survived`);
+      const next = await w.run(KILLS_S, { skipKnownSurvivors: true });
+      expect(next.rows).toContain(`${B} @8 killed`);
     });
 
     // Each run dies one statement later, so each one measures something: a run that measured nothing keeps no verdict.

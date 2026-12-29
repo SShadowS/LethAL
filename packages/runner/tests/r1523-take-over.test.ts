@@ -36,7 +36,7 @@ const TAKES_NOTHING_OVER: Readonly<Record<string, string>> = {
   "it says which run, or what a run was":
     "degradedWindowOf findResumableRun finishedRuns getRun hasDegradedWindow hasPruneShadow measuredIn resumeChain runIsolationChoice sessionIdsOf unfinishedRunUnderOtherCoverageMode unfinishedRunUnderOtherEnvironment unfinishedRunUnderOtherScheme unfinishedRunUnderOtherSymbols unfinishedRunsAfter windowMark",
   "its answer can only stop a verdict from being taken over, or word a warning":
-    "carriedNothingOfTree copiedFromOtherSource heldVerdictKeys newerVerdicts snapshotBatchHash",
+    "carriedNothingOfTree copiedFromOtherSource heldVerdictKeys lastMutantId newerVerdicts snapshotBatchHash",
   "it reads the times of this run and of the resumed one, for the slowdown check":
     "baselineOwnDurations",
   "it reads this run, or a command other than `lethal run` reads the run it was given":

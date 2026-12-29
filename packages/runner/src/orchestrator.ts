@@ -10965,6 +10965,8 @@ async function runSessionBody(
           ...(slowdownStopOn ? { tierSlowdownStop: true as const } : {}), // PR-466
         })
       : undefined;
+  // R1557: read before a resume asks for newer verdicts, so one that another run writes in between counts for later runs.
+  const mutantsBefore = cfg.store.lastMutantId();
   const resumeAnswer = resolveResume(
     cfg,
     backendName,
@@ -11101,6 +11103,7 @@ async function runSessionBody(
   }
 
   const runId = cfg.store.createRun({
+    mutantsBefore,
     ...(resumeInputs !== undefined ? { resumeInputs } : {}), // R886
     identityScheme: IDENTITY_SCHEME,
     buildSymbols,
@@ -12690,7 +12693,7 @@ async function runSessionBody(
             emit({
               type: "warning",
               code: "history-server-changed",
-              message: `[lethal] --skip-known-survivors: the latest finished run, run ${old.runId}, was measured on BC server ${old.server ?? "(not recorded)"}, and this session runs on BC server ${resourceKey ?? "(unknown)"}. A test can kill on one server's data what survives on another's, and an unknown server is never the same one, so none of its ${old.survivors} survivor(s) is skipped: every mutant is executed (R1555).`,
+              message: `[lethal] --skip-known-survivors: the latest finished run, run ${old.runId}, was measured on BC server ${old.server ?? "(not recorded)"}, and this session runs on BC server ${resourceKey ?? "(unknown)"}. A test can kill on one server's data what survives on another's, and an unknown server is never the same one, so none of its ${old.survivors} survivor(s) is skipped: every mutant is executed (R1555). Only the project's latest finished run is read, so to keep skipping, use one results store per server (--db).`,
             });
           },
           bcBuildChanged: (old) => {
@@ -16571,7 +16574,7 @@ export function resumeCarryDecision(a: {
   if (newer !== undefined)
     return {
       kind: "rerun",
-      because: `newer-verdict (R1409: the newer run ${newer.runId} recorded ${newer.verdict} for the mutant or a twin of it)`,
+      because: `newer-verdict (R1409: run ${newer.runId} recorded ${newer.verdict} for the mutant or a twin of it after the resumed run had started)`,
     };
   return { kind: "carry", carried };
 }

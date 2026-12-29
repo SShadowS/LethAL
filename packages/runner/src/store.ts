@@ -1303,6 +1303,8 @@ export class ResultsStore {
     bcBuild?: string;
     /** PR-559 (R1280): the LethAL Control version the session started on. Absent writes NULL. */
     controlVersion?: string;
+    /** R1557: `lastMutantId()`, read before the session looked for newer verdicts. Absent: read now. */
+    mutantsBefore?: number;
   }): number {
     // R325: every run records the identity scheme its keys are made under, so no later session
     // can read them as keys of another scheme.
@@ -1314,7 +1316,7 @@ export class ResultsStore {
     const r = this.db
       .query(
         "INSERT INTO runs (project_path, backend, app_version, config_fingerprint, identity_scheme, build_symbols, coverage_mode, resource_key, server_generation, database_id, test_app_hash, test_app_proven, test_app_deps, test_digests, test_digest_parts, carry_hidden, generation_source_sha256, twin_tuples, numbering_digest, dependency_source_sha256, runner_build, test_scope, test_narrowing, mutant_scope, resume_inputs, bc_build, control_version, mutants_before) " +
-          "VALUES (?, ?,?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(id), 0) FROM mutants)) RETURNING id",
+          "VALUES (?, ?,?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
       )
       .get(
         info.projectPath,
@@ -1353,10 +1355,18 @@ export class ResultsStore {
         info.resumeInputs === undefined ? null : JSON.stringify(info.resumeInputs),
         info.bcBuild ?? null,
         info.controlVersion ?? null,
+        info.mutantsBefore ?? this.lastMutantId(),
       ) as {
       id: number;
     };
     return r.id;
+  }
+
+  /** R1557: the highest row number of `mutants` so far, 0 for none; `newerVerdicts` counts what is written after it. */
+  lastMutantId(): number {
+    return (
+      this.db.query("SELECT COALESCE(MAX(id), 0) AS n FROM mutants").get() as { readonly n: number }
+    ).n;
   }
 
   /** R389: replaces the run's open-world test digests with the closed-world ones, for a run that
