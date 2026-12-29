@@ -178,6 +178,10 @@ caveat, `--operator`, `--exclude-operator` and `--profile slim` (the default set
 and `--tests-only` and `--exclude-test` give `tests-narrowed`. `--exclude-test` also lists each test it left out in
 `excludedTests` (reason `exclude-test`) and prints a `TESTS EXCLUDED` banner line.
 
+**After a small change, use `--changed-since <ref>`.** On one large project, with the whole test suite as baseline, such a
+run took 2 to 4 minutes on a quiet machine with 2 lanes. A good result says nothing about changed TESTS: they are not
+measured, and the summary says so (R1525). A deleted line adds no mutant; name the procedure's lines with `--lines`.
+
 **Backends.** `bcdev` is authoritative. `al-runner-v3` (the Rust al-runner, configured by the
 `alRunnerV3` section, Linux only, one worker) is offline and is NOT: its coverage is CONDITIONAL. A
 project holding an `#if`-wrapped object file of a shape the index has no rule for (two-arm,
@@ -294,7 +298,7 @@ variable (PR-360): al-runner's login replay stays off until it is measured.
 (`runs.runner_build`), because its baseline comes from a daemon, not from one process per codeunit, and a verdict or
 baseline snapshot should be lent only to a session whose baseline came the same way. So a run stored by an earlier
 LethAL is not lent to, or resumed by, a new serve-entries session (and the other way round), and a one-shot session
-(`"transport": "one-shot"`, or a `--resume` that forces one-shot) neither lends to nor borrows from one. Start a fresh
+(`"transport": "one-shot"`, or the fallback) neither lends to nor borrows from one. Start a fresh
 run; the `--resume` refusal names the two builds.
 A run prints one line, `[lethal] al-runner: <path> (<version>)`, naming the binary it used. Full steps:
 [README](../README.md#running-without-a-bc-server-the-al-runner-v3-backend).
