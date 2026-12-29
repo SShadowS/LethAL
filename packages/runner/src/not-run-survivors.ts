@@ -238,7 +238,7 @@ export interface NotRunSurvivors {
   readonly refusedTests?: number;
   /** R1530: of `refusedTests`, the ones whose reach was not stored, so no survivor can be marked for them. */
   readonly refusedTestsWithoutReach?: number;
-  /** R1530: of `refusedTests`, the ones refused only because of an earlier test that did not run alone (no time, a stop, an error, no baseline daemon), so too few survivors may be marked. */
+  /** R1530: of `refusedTests`, the ones refused only because of an earlier test that did not run alone (no time, a stop, an error, no baseline daemon) or gave no usable coverage there, so too few survivors may be marked. */
   readonly refusedTestsNotTriedAlone?: number;
   /**
    * R1530: survivors carrying `[v3-refused-test-reached]`. 0 is written. ABSENT MEANS NOT KNOWN, never none: bcdev, an
@@ -349,7 +349,7 @@ export function refusedMarkLines(r: NotRunView): string[] {
       : "";
   const untried =
     (n.refusedTestsNotTriedAlone ?? 0) > 0
-      ? ` ${n.refusedTestsNotTriedAlone} of them were refused only because of an earlier test and did not run alone (no time, a stop, an error or no baseline daemon), so too few survivors may be marked.`
+      ? ` ${n.refusedTestsNotTriedAlone} of them were refused only because of an earlier test and did not run alone (no time, a stop, an error or no baseline daemon) or gave no usable coverage there, so too few survivors may be marked.`
       : "";
   return [
     `al-runner v3 refused ${n.refusedTests} test(s) at baseline. ${n.markedSurvivors} survivor(s) are marked as possibly false${why}.${score}${partly}${untried} ${beyond} (R1530)`,
