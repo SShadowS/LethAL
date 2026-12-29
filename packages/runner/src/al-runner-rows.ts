@@ -81,6 +81,16 @@ export function parseEarlierTestCause(message: string): EarlierTestCause | undef
   return { test, changed, name };
 }
 
+/**
+ * R1530: a refusal that is about an EARLIER test of the codeunit, not about this one, so the test may pass when it runs alone.
+ * Wider than `EARLIER_TEST_CAUSE` on purpose: it only decides which tests are tried alone.
+ */
+const STOPPED_BY_EARLIER_TEST =
+  /^NotRun: out-of-scope: (?:an earlier test of this codeunit|ran after refused test)/;
+export function isStoppedByEarlierTest(message: string | undefined): boolean {
+  return STOPPED_BY_EARLIER_TEST.test(message ?? "");
+}
+
 /** v3's timeout row message (`notRun: true`), anchored: `Test exceeded <N>s timeout.` One source (R895). */
 export const V3_TIMEOUT_MESSAGE = /^Test exceeded (\d+)s timeout\.$/;
 

@@ -535,15 +535,17 @@ those tests by cause: often one earlier test of their codeunit changed a number 
 later tests were refused for it. The banner names that earlier test (R1461).
 
 **Survivors marked as possibly false (al-runner-v3, R1530).** Some survivors carry a mark, for one or both of two reasons:
-- **A refused test had reached the code** (`[v3-refused-test-reached]`): a test that al-runner refused had run code of the
-  mutant's procedure or trigger before its refusal. On BC that test runs to its end and may kill the mutant.
+- **A refused test reaches the code** (`[v3-refused-test-reached]`): a test that al-runner refused had run code of the
+  mutant's procedure or trigger before its refusal, or runs the mutant's statement when it runs alone. On BC that test runs to
+  its end and may kill the mutant. LethAL runs a test alone, once and without a mutant, when it was refused only because of an
+  earlier test of its codeunit.
 - **Only tests that ran alone cover it** (`[v3-only-alone-tests]`): after a refusal, the later tests of that codeunit run alone. On BC
   they run after the refused test.
 
 The report says how many tests were refused, lists the marked survivors with the refused tests' names, and prints what the score
 would be if every marked survivor were a kill. The score itself does not change, and `--fail-on-survivors` counts the marked
 survivors. An unmarked survivor can be false too, because a refused test may reach code only after the point of its refusal, or
-only through its codeunit's `OnRun` or the login. Check the marked ones on BC (next section) before you write a test for them.
+only through its codeunit's `OnRun` or the login, and a test run alone lacks what the earlier tests left behind. Check the marked ones on BC (next section) before you write a test for them.
 
 The same tests can hide coverage: a mutant that only they would reach reads `no-coverage`. So another line beside the score says
 it too, also when nothing survived:
@@ -659,7 +661,7 @@ off, nearly every noted survivor reads `covering-test-not-run-on-bc`, because v3
 - **A mutant v3 killed is never re-checked.** A false v3 kill stays in the final score.
 - **A refused test can hide a survivor from the note.** A refused test in a codeunit that has no
   passing covering test of the mutant leaves that mutant unnoted, unless it had run code of the mutant's procedure
-  before its refusal (R1530). Only the sample can catch the rest.
+  before its refusal, or runs the mutant's statement when alone (R1530). Only the sample can catch the rest.
 - **The note marks a codeunit, not a test,** so some noted mutants cost BC time and change nothing.
 - **Unnoted survivors outside the sample keep v3's verdict.** The sample bounds that error; it does
   not remove it. When fewer survivors were drawn than there are unnoted survivors, the merge prints

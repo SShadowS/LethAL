@@ -9109,6 +9109,91 @@ describe("R948 A: the baseline through one daemon", () => {
     });
   }
 
+  // R1530: the reach of a stopped test, from one request of its own on the baseline's daemon.
+  describe("R1530: aloneReach", () => {
+    const suite = SUITE3.map(located);
+    const [a, b, c] = suite as [TestMethodRef, TestMethodRef, TestMethodRef];
+    const run = async (o: RigOpts, refs: readonly TestMethodRef[], before?: (r: Rig) => void) => {
+      const r = await dbRig({
+        suite,
+        ...o,
+        serve: { coverage: sleepCoverage(true), ...(o.serve ?? {}) },
+        oneShotCoverage: sleepCoverage(true),
+        extra: { coverage: "al-runner", ...(o.extra ?? {}) },
+      });
+      const warn = spyOn(console, "warn");
+      try {
+        r.b.baselinePhase(true);
+        await r.b.activate(null);
+        for (const t of suite) await r.b.run(t, OPTS);
+        const n = r.serve.requests.length;
+        before?.(r);
+        const reach = await r.b.aloneReach(refs, 1000);
+        const asked = r.serve.requests.slice(n);
+        r.b.baselinePhase(false);
+        const said = warn.mock.calls.map((x) => String(x[0])).filter((l) => l.includes("(R1530)"));
+        return { r, reach, asked, said };
+      } finally {
+        warn.mockRestore();
+      }
+    };
+
+    // Red: ask for the whole codeunit (drop `alone` in `plainInFlight`). Red: a daemon per test.
+    test("one request per test, for that test only, all on one daemon that the bracket's end closes; the answer is that test's reach", async () => {
+      const got = await run({}, [a, b]);
+      expect(got.asked.map((q) => q.body.test)).toEqual([`Codeunit${CU}.A`, `Codeunit${CU}.B`]);
+      // Daemon 0 was the fill's, which closed it.
+      expect(got.asked.map((q) => q.daemon)).toEqual([1, 1]);
+      expect(got.r.serve.closes).toHaveLength(2);
+      expect(got.reach.get(a)?.entries).toMatchObject([{ objectId: 79000, line: 5 }]);
+      expect(got.reach.get(b)?.entries).toEqual([]);
+      expect(got.said).toHaveLength(1);
+      expect(got.said[0]).toContain("2 test(s)");
+    });
+
+    // Red: drop the `status` test, or the `notRun` test.
+    test("a test that fails or is refused alone has no reach, and is named", async () => {
+      let alone = false;
+      const rows: RowsFn = (_m, cu) =>
+        (SUITE_METHODS[cu] ?? []).map((method) =>
+          alone && method === "A"
+            ? { method, status: "fail" as const, message: "boom" }
+            : alone && method === "B"
+              ? { method, status: "error" as const, notRun: true, message: COMMIT }
+              : { method, status: "pass" as const },
+        );
+      const got = await run({ serve: { rows } }, [a, b, c], () => {
+        alone = true;
+      });
+      expect([...got.reach.keys()]).toEqual([c]);
+      expect(got.said[0]).toContain(`no reach for: ${CU}.A, ${CU}.B`);
+    });
+
+    // Red: rethrow, or go on after the error.
+    test("an error ends the step without a throw, and is said", async () => {
+      let alone = false;
+      const answer: ServeScript["answer"] = () =>
+        alone ? { lines: [{ error: "no such test" }] } : undefined;
+      const got = await run({ serve: { answer } }, [a, b], () => {
+        alone = true;
+      });
+      expect(got.reach.size).toBe(0);
+      expect(got.said).toHaveLength(1);
+    });
+
+    // Red: drop the bracket test, or the daemon test.
+    test("outside the baseline, or without the baseline daemon, nothing is asked", async () => {
+      const got = await run({}, []);
+      const n = got.r.serve.requests.length;
+      expect((await got.r.b.aloneReach([a], 1000)).size).toBe(0);
+      expect(got.r.serve.requests).toHaveLength(n);
+      const off = await run({ extra: { daemonBaseline: false } }, [a]);
+      expect(off.asked).toEqual([]);
+      expect(off.reach.size).toBe(0);
+      expect(off.said[0]).toContain("not measured for 1 test(s)");
+    });
+  });
+
   // A hidden test (al-runner runs it and reports no row) would take lines that no entry and no total shows.
   test("PR-892: no baseline request with coverage can hide a test", async () => {
     const forms = new Set<string>();

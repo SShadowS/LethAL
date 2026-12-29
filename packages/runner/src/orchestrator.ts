@@ -64,6 +64,7 @@ import {
   varSectionUnparsed,
   writeInstrumentedProject,
 } from "@lethal/schemata";
+import { isStoppedByEarlierTest } from "./al-runner-rows";
 import {
   AlRunnerV3ServeFallbackWarmupError,
   CARRY_WALK_ENV,
@@ -8389,6 +8390,9 @@ async function scoreBatch(scope: BatchScope, input: ScoreBatchInput): Promise<Sc
       );
     }
     baselineCompleted = baseline.length === tests.length;
+    // R1530: INSIDE the bracket too, and only for this session's own rows: a reused snapshot holds its alone reach.
+    if (baselineCompleted && reused === undefined && !safety.isUnsafe)
+      await addAloneReach(backend, baseline, scope.baselineTimeoutMs);
   } finally {
     await backend.baselinePhase?.(false, baselineCompleted); // R948: closes the baseline's own daemon
   }
@@ -8535,7 +8539,9 @@ async function scoreBatch(scope: BatchScope, input: ScoreBatchInput): Promise<Sc
         ...(b.verdict.runnerRow === "runner-refused"
           ? {
               refused:
-                b.verdict.coverage !== undefined ? ("reached" as const) : ("unknown" as const),
+                (b.verdict.coverage ?? b.verdict.aloneCoverage) !== undefined
+                  ? ("reached" as const)
+                  : ("unknown" as const),
             }
           : {}),
       };
@@ -12790,6 +12796,9 @@ async function runSessionBody(
             .filter((b) => b.verdict.runnerRow === "runner-refused")
             .map((b) => ({
               ref: b.ref,
+              ...(b.verdict.aloneCoverage !== undefined
+                ? { aloneCoverage: b.verdict.aloneCoverage }
+                : {}),
               ...(b.verdict.coverage !== undefined ? { coverage: b.verdict.coverage } : {}),
             })),
         );
@@ -15318,7 +15327,28 @@ export function appendNote(existing: string | undefined, note: string): string {
   return existing !== undefined ? `${note} ${existing}` : note;
 }
 
-/** A survivor's note: the backend's own (R586), then the refused tests that had run code of its procedure (R1530). */
+/** R1530: gives each test that v3 refused only because of an earlier one its `aloneCoverage`, where the backend measured it. */
+async function addAloneReach(
+  backend: Pick<ExecutionBackend, "aloneReach">,
+  baseline: Array<{ ref: TestMethodRef; verdict: TestVerdict }>,
+  timeoutMs: number,
+): Promise<void> {
+  const stopped = baseline.filter(
+    (b) =>
+      b.verdict.runnerRow === "runner-refused" && isStoppedByEarlierTest(b.verdict.failureMessage),
+  );
+  if (stopped.length === 0) return;
+  const reach = await backend.aloneReach?.(
+    stopped.map((b) => b.ref),
+    timeoutMs,
+  );
+  for (const b of stopped) {
+    const aloneCoverage = reach?.get(b.ref);
+    if (aloneCoverage !== undefined) b.verdict = { ...b.verdict, aloneCoverage };
+  }
+}
+
+/** A survivor's note: the backend's own (R586), then the refused tests that reach it (R1530). */
 function survivorNoteOf(
   args: {
     readonly backend: Pick<ExecutionBackend, "survivorNote">;

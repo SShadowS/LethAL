@@ -1097,10 +1097,11 @@ export const CAVEAT_INTERPRETATIONS: Record<Caveat, Interpretation> = {
       "`survivorsBesideUnrunTests.survivors` count is all of them, and says nothing about how many are false. " +
       "`markedSurvivors` (al-runner-v3 only, R1530) counts the survivors marked as possibly false, each once, for one or both " +
       "of two reasons: `reachedByRefusedTest` (the note `[v3-refused-test-reached]`), a refused test had run code of the " +
-      "mutant's procedure or trigger before its refusal; and `onlyAloneTests`, below. `markedForBoth` have both. " +
+      "mutant's procedure or trigger before its refusal, or runs the mutant's statement when it runs alone; and " +
+      "`onlyAloneTests`, below. `markedForBoth` have both. " +
       "`scoreIfMarkedWereKills` is the score if every marked survivor were a kill; `mutationScore` stays as it is. Unmarked " +
       "survivors can be false too: a refused test may reach code only after the point of its refusal, and for " +
-      "`refusedTestsWithoutReach` of the `refusedTests` it is not known what they had run. When `reachedByRefusedTest` is " +
+      "`refusedTestsWithoutReach` of the `refusedTests` it is not known what they run. When `reachedByRefusedTest` is " +
       "absent, which survivors a refused test had reached is NOT KNOWN; it does not mean none. " +
       "`sharingACodeunit` (al-runner-v3 runs only) counts the survivors that carry the `[v3-refused-test-nearby]` note, a hint " +
       "and not a bound (omitted when coverage is off). Evidence: on one run of a partner project, 9 of 47 survivors " +
@@ -5168,7 +5169,7 @@ export function markedSurvivorLines(mutants: readonly MutantOutcome[]): string[]
     const mark = survivorMark(m);
     if (mark === undefined) return [];
     const why = [
-      ...("reachedBy" in mark ? [`reached before its refusal by: ${names(mark.reachedBy)}`] : []),
+      ...("reachedBy" in mark ? [`reached by refused: ${names(mark.reachedBy)}`] : []),
       ...("onlyAloneAfter" in mark
         ? [`covering tests ran alone after the refusal of: ${names(mark.onlyAloneAfter)}`]
         : []),

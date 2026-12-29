@@ -444,13 +444,14 @@ function namesInNote(note: string, tag: string, endText: string): readonly strin
   return names.every((n) => n !== "") ? names : undefined;
 }
 /**
- * R1530: a survivor in a procedure (or trigger) that a refused test had run before v3 refused it, so that test may kill it
- * on BC. Read from the refused test's stored coverage (R609). Limits: a test that would reach the procedure only after its
- * refusal is not named, nor one without stored coverage, nor one that reaches it only by the codeunit's `OnRun` or the
- * login (`refusedReach`); two triggers of one name in one object count as one.
+ * R1530: a survivor that a refused test may kill on BC, because the test had run code of its procedure (or trigger) before
+ * v3 refused it (its stored coverage, R609), or runs the survivor's statement when it runs alone (`aloneReach`). Limits: a
+ * test without an alone reach that would reach the procedure only after its refusal is not named, nor one without stored
+ * coverage, nor one that reaches it only by the codeunit's `OnRun` or the login (`refusedReach`); two triggers of one name
+ * in one object count as one.
  */
 const REFUSED_REACHED_END =
-  ": refused by v3 at baseline after it had run code of this procedure or trigger";
+  ": refused by v3 at baseline, but each had run code of this procedure or trigger before that, or runs this code when alone";
 export function refusedReachedNoteOf(qualifiedTests: readonly string[]): string {
   return `${V3_REFUSED_REACHED_TAG} ${qualifiedTests.join(", ")}${REFUSED_REACHED_END}, so this may be a false survivor: check it on BC (R1530)`;
 }
@@ -7356,14 +7357,16 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     stopSeconds: number,
     coverage: boolean,
     ask: V3CoverageAsk = coverage && this.hitAsk(),
+    /** R1530: one test of the codeunit `call`, alone (`aloneReach`). */
+    alone?: IsolatedSelection,
   ): Promise<BaselineAnswer | undefined> {
     const again = (why: V3FullListReason) =>
-      this.baselineRequest(lane, mode, call, stopSeconds, coverage, why);
+      this.baselineRequest(lane, mode, call, stopSeconds, coverage, why, alone);
     const daemon = await this.baselineDaemonFor(lane, mode, stopSeconds);
     const started = monoNow();
     let out: Awaited<ReturnType<AlRunnerV3Backend["plain"]>>;
     try {
-      out = await this.plain(lane, daemon, mode, call, ask, stopSeconds);
+      out = await this.plain(lane, daemon, mode, call, ask, stopSeconds, undefined, alone);
     } catch (err) {
       if (ask !== "hit" || !this.refusedHit(err)) throw err;
       return again("hit-refused");
@@ -7388,6 +7391,74 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       withCoverage: coverage,
       fromDaemon: true,
     };
+  }
+
+  /**
+   * R1530: see `ExecutionBackend.aloneReach`. One request per test, all on one daemon of the baseline's kind (the fill has
+   * closed its own; the end of the bracket closes this one). Only a pass counts: a test that is refused again, or fails for
+   * want of an earlier test's state, does not show what it reaches on BC. No row, verdict or later request reads the answer.
+   * A request error ends the step and is said: without a reach the marks fall back to what the test had run before its
+   * refusal. Any other error (a changed app, the memory bound) is thrown, as in the baseline's fill.
+   * ponytail: only with the baseline daemon (serve-entries); a one-shot baseline gives no alone reach.
+   */
+  async aloneReach(
+    refs: readonly TestMethodRef[],
+    timeoutMs: number,
+  ): Promise<ReadonlyMap<TestMethodRef, CoverageMap>> {
+    const out = new Map<TestMethodRef, CoverageMap>();
+    if (refs.length === 0 || !this.inBaseline || this.coverageIndex === undefined) return out;
+    if (!this.daemonBaselineOn()) {
+      console.warn(
+        `[lethal] al-runner-v3 reach of stopped tests (R1530): not measured for ${refs.length} test(s), because the baseline did not run through a daemon; they mark survivors only by what they had run before their refusal.`,
+      );
+      return out;
+    }
+    const lane = this.lane;
+    let ended = "";
+    for (const ref of refs) {
+      if (
+        this.stopHandle?.spent() === true ||
+        this.stopHandle?.signalled() === true ||
+        !(await this.memoryGate(true))
+      ) {
+        ended = "; ended early: the run's time budget, a stop signal or the memory bound";
+        break;
+      }
+      const selection = isolatedSelection(
+        ref.codeunitId,
+        ref.method,
+        this.discovered.filter((t) => t.codeunitId === ref.codeunitId).map((t) => t.method),
+      );
+      try {
+        await this.checkBound(lane); // inside the try: a throw still releases the hold
+        const answer = await this.baselineRequest(
+          lane,
+          this.modeOfCall(ref.codeunitId),
+          ref.codeunitId,
+          stopSecondsOf(timeoutMs),
+          true,
+          undefined,
+          selection,
+        );
+        const [row, ...more] = answer?.rows ?? [];
+        if (answer === undefined || row === undefined || more.length > 0) continue;
+        if (row.status !== "pass" || row.notRun) continue;
+        if (row.method.toLowerCase() !== ref.method.toLowerCase()) continue;
+        const reach = this.coverageOf(lane, row.name, answer.coverage);
+        if (reach !== undefined && reach !== "unavailable") out.set(ref, reach);
+      } catch (err) {
+        if (!(err instanceof AlRunnerServerRequestError)) throw err;
+        ended = `; ended early: ${err.message}`;
+        break;
+      } finally {
+        this.memoryRelease();
+      }
+    }
+    const without = refs.filter((r) => !out.has(r)).map((r) => `${r.codeunitId}.${r.method}`);
+    console.warn(
+      `[lethal] al-runner-v3 reach of stopped tests (R1530): ${refs.length} test(s) that al-runner refused because of an earlier test were run once alone, without a mutant, to see what they reach; ${out.size} passed and can mark survivors${without.length > 0 ? `; no reach for: ${without.join(", ")}` : ""}${ended}.`,
+    );
+    return out;
   }
 
   /** R1537: this baseline's `hitAsks`, printed once at its end. A re-check's requests, sent outside the bracket, count in the next. */
@@ -9429,6 +9500,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       baselineState: no("baselineState"),
       recheckReusedBaseline: no("recheckReusedBaseline"),
       chooseIsolation: no("chooseIsolation"),
+      aloneReach: no("aloneReach"),
       // PR-99 (§2.1): a lane prefetches its own unit's covered mutants on its own daemon.
       prefetchMutants: (plans, opts) => b.prefetchMutantsOn(lane, plans, opts),
       leftOutOf: (id) => b.leftOutOf(id), // R1453: the records are the batch's
@@ -15962,13 +16034,24 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     coverage: V3CoverageAsk,
     stopSeconds?: number,
     leaveOut?: readonly string[],
+    /** R1530: exactly this one test of the codeunit `call`. */
+    alone?: IsolatedSelection,
   ): Promise<{ readonly rows: readonly V3Row[]; readonly coverage: V3CoverageRead }> {
     // PR-100: a plain request is a baseline, coverage-window or echo request: closes in it say `baseline`.
     const prev = lane.inFlight;
     lane.inFlight = "baseline";
     try {
       // (R1223: a coverage or echo window scores a mutant's first run, so it reads the plain set; none re-runs a kill.)
-      return await this.plainInFlight(lane, daemon, mode, call, coverage, stopSeconds, leaveOut);
+      return await this.plainInFlight(
+        lane,
+        daemon,
+        mode,
+        call,
+        coverage,
+        stopSeconds,
+        leaveOut,
+        alone,
+      );
     } finally {
       lane.inFlight = prev;
     }
@@ -15984,9 +16067,10 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     stopSeconds?: number,
     /** R998: a plain codeunit's left-out tests (the §6 coverage window only; never the baseline). */
     leaveOut?: readonly string[],
+    alone?: IsolatedSelection,
   ): Promise<{ readonly rows: readonly V3Row[]; readonly coverage: V3CoverageRead }> {
     const s = stopSeconds ?? this.serveStopSeconds() ?? 1;
-    const one = this.isolated(call);
+    const one = alone ?? this.isolated(call);
     const cu = one?.codeunit ?? call;
     const excludeTests = one !== undefined ? one.excludeTests : leaveOut;
     const body = {

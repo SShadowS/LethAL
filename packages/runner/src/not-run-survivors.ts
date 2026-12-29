@@ -23,22 +23,71 @@ export interface MemberSite {
   readonly codeunitId: number;
   readonly procedureName: string;
   readonly triggerName?: string;
+  /** With `reachLine`: the mutant's own statement is known, so an alone reach is read by line. */
+  readonly reachGrain?: string;
+  readonly reachLine?: number;
 }
 
 /**
- * R1530: per mutant, the refused baseline tests (qualified names, sorted) that had run code of its procedure or trigger
- * before v3 refused them, from the coverage R609 keeps. `rows`: the refused baseline rows only. By NAME: an overload, or a
- * second trigger of the same name in one object, counts as reached too.
- * It names too few where the row's own coverage lacks a line the test may run on BC: code after the refusal, and the START
- * lines (R1431: the login and the codeunit's `OnRun`), which al-runner gives to the request's first test only. Those are
- * left out on purpose: they hold the first test's body too, so every mutant that test covers would be marked.
+ * R1530: per mutant, the refused baseline tests (qualified names, sorted) that reach it. `rows`: the refused baseline rows
+ * only. Two sources, added to each other:
+ * - what the test had run before v3 refused it (`coverage`, R609): by procedure or trigger, since the test stopped early;
+ * - what it ran ALONE, where it passed (`aloneCoverage`): by the mutant's own line. By procedure for a mutant without one,
+ *   and in an object where v3 reported a line that no member could be named for.
+ * By NAME: an overload, or a second trigger of the same name in one object, counts as reached too.
+ * It names too few for a test without an alone reach, where its own coverage lacks a line the test may run on BC: code
+ * after the refusal, and the START lines (R1431: the login and the codeunit's `OnRun`), which al-runner gives to the
+ * request's first test only. Those are left out on purpose: they hold the first test's body too, so every mutant that test
+ * covers would be marked. An alone reach holds its own start lines, and nothing is taken out of it: what "every alone test
+ * reaches" is the whole reach when only one test was stopped.
  */
 export function refusedReach(
-  rows: readonly { readonly ref: TestMethodRef; readonly coverage?: CoverageMap }[],
+  rows: readonly {
+    readonly ref: TestMethodRef;
+    readonly coverage?: CoverageMap;
+    readonly aloneCoverage?: CoverageMap;
+  }[],
 ): (m: MemberSite) => readonly string[] {
   const nameOf = new Map(
     rows.map((r) => [testKeyOf(r.ref), `${r.ref.codeunitName}.${r.ref.method}`]),
   );
+  const before = memberReach(rows);
+  const aloneRows = rows.flatMap((r) =>
+    r.aloneCoverage === undefined ? [] : [{ ref: r.ref, coverage: r.aloneCoverage }],
+  );
+  const alone = memberReach(aloneRows);
+  const at = "alone reach";
+  const lines = new Map(
+    aloneRows.map((r) => [
+      testKeyOf(r.ref),
+      {
+        hit: new Set(
+          r.coverage.entries.map((e) => `${objectKeyOf(e.objectType, e.objectId, at)}:${e.line}`),
+        ),
+        gaps: new Set(
+          (r.coverage.namingGaps ?? []).map((g) => objectKeyOf(g.objectType, g.objectId, at)),
+        ),
+        byLine: r.coverage.granularity === "line",
+      },
+    ]),
+  );
+  return (m) => {
+    const object = objectKeyOf(m.objectType, m.codeunitId, at);
+    const byLine = m.reachGrain === "statement" && m.reachLine !== undefined;
+    const ran = alone(m).filter((t) => {
+      const l = lines.get(t);
+      return (
+        !byLine || l?.byLine !== true || l.gaps.has(object) || l.hit.has(`${object}:${m.reachLine}`)
+      );
+    });
+    return [...new Set([...before(m), ...ran])].map((t) => nameOf.get(t) ?? t).sort();
+  };
+}
+
+/** Per mutant, the test keys of `rows` that hit its procedure or trigger. */
+function memberReach(
+  rows: readonly { readonly ref: TestMethodRef; readonly coverage?: CoverageMap }[],
+): (m: MemberSite) => readonly string[] {
   // A hit that no member could be named for (`namingGaps`) counts as an entry without a name: the whole object.
   const { byMember, byObject, byObjectUnnamed } = buildCoverageIndex(
     rows.map((r) =>
@@ -64,14 +113,12 @@ export function refusedReach(
     const at = "refused reach";
     const object = objectKeyOf(m.objectType, m.codeunitId, at);
     // Without a name on either side it is not known which member ran, so the whole object counts (none seen on v3).
-    const tests =
-      member === ""
-        ? [...(byObject.get(object) ?? [])]
-        : [
-            ...(byMember.get(memberKeyOf(m.objectType, m.codeunitId, member, at)) ?? []),
-            ...(byObjectUnnamed.get(object) ?? []),
-          ];
-    return [...new Set(tests)].map((t) => nameOf.get(t) ?? t).sort();
+    return member === ""
+      ? [...(byObject.get(object) ?? [])]
+      : [
+          ...(byMember.get(memberKeyOf(m.objectType, m.codeunitId, member, at)) ?? []),
+          ...(byObjectUnnamed.get(object) ?? []),
+        ];
   };
 }
 
@@ -284,11 +331,11 @@ export function refusedMarkLines(r: NotRunView): string[] {
   const why =
     n.markedSurvivors === 0
       ? ""
-      : ` (${n.reachedByRefusedTest} in code a refused test had run before its refusal, ${alone} covered only by tests that ran alone after a refusal, ${n.markedForBoth ?? 0} of them for both reasons)`;
+      : ` (${n.reachedByRefusedTest} in code a refused test had run before its refusal or runs when alone, ${alone} covered only by tests that ran alone after a refusal, ${n.markedForBoth ?? 0} of them for both reasons)`;
   const without = n.refusedTestsWithoutReach ?? 0;
   const partly =
     without > 0
-      ? ` For ${without} of the refused tests it is not known what they had run, so no survivor is marked for them.`
+      ? ` For ${without} of the refused tests it is not known what they run, so no survivor is marked for them.`
       : "";
   return [
     `al-runner v3 refused ${n.refusedTests} test(s) at baseline. ${n.markedSurvivors} survivor(s) are marked as possibly false${why}.${score}${partly} ${beyond} (R1530)`,

@@ -583,15 +583,18 @@ placeholder), when no other code ran just before it. A lost answer looks the sam
   verdict and no score changes.
 - **Survivors marked as possibly false (al-runner-v3, R1530).** A `survived` row can be marked for two reasons, and a row can have both:
   - `[v3-refused-test-reached]` in `failureNote`: a refused test, named there, had run code of the mutant's procedure or trigger before its
-    refusal. `reachedByRefusedTest` counts these rows.
+    refusal, or runs the mutant's statement when alone. `reachedByRefusedTest` counts these rows. LethAL runs a test alone, once and
+    without a mutant, when al-runner refused it only because of an earlier test of its codeunit. Only a pass counts. That run needs
+    the baseline daemon and coverage; without it, or when the test does not pass alone, only the first half of the rule applies.
   - `[v3-only-alone-tests]`: only tests that ran alone cover it (next points). The note names the test whose refusal caused it. In our check
     none of the rows with only this reason was false. The invented case in [R1530](roadmap/R1530.md) shows that it can happen.
   - `markedSurvivors` counts each marked row once, and `markedForBoth` the rows with both reasons. `scoreIfMarkedWereKills` is the
     score if every marked row were a kill. `mutationScore` does not change; compare gates and trends on `mutationScore`.
   - **An unmarked survivor can be false too.** A refused test may reach code only after the point of its refusal, and nothing shows that.
-    Code that it runs only through its codeunit's `OnRun` or the login is not marked either, because al-runner gives those lines to the first
-    test of the request, mixed with that test's own (R1431).
-    `refusedTests` counts the refused tests; for `refusedTestsWithoutReach` of them it is not known what they had run.
+    Code that runs at login, or in the codeunit's `OnRun`, is listed for a codeunit's first test only (R1431), mixed with that test's own
+    lines. So it is not marked for a refused test, unless that test also ran alone. And a test alone lacks what the earlier tests left
+    behind, so it can reach other code than on BC.
+    `refusedTests` counts the refused tests; for `refusedTestsWithoutReach` of them it is not known what they run.
   - **When `reachedByRefusedTest` is absent, it is not known, and does not mean none:** a report from before R1530, a run with coverage off,
     or no refused test with stored coverage. A bcdev report never has it.
   - `--fail-on-survivors` counts the marked survivors and prints how many are marked. `--skip-known-survivors` runs them again, and

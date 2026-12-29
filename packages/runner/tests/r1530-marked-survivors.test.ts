@@ -73,6 +73,8 @@ const ALL: readonly Member[] = ["Price", "Rate", "OnInsert", "OnModify"];
 interface World {
   /** What each refused test had run before its refusal; `"unknown"`: no coverage was kept. Not named here: it passes. */
   readonly refused?: Partial<Record<Name, readonly Member[] | "unknown">>;
+  /** These refused tests are refused because of an EARLIER test, and reach this when alone; `"fails"`: no pass alone. */
+  readonly alone?: Partial<Record<Name, CoverageMap | "fails">>;
   /** The members whose mutants have only covering tests that ran alone after a refusal. */
   readonly onlyAlone?: readonly Member[];
   /** The mutants of these members are killed by `Calls`. */
@@ -144,7 +146,7 @@ class Stub implements ExecutionBackend {
       return {
         ...base,
         outcome: "error",
-        failureMessage: `NotRun: out-of-scope: x ${V3_NOT_RUN_SUFFIX}`,
+        failureMessage: `NotRun: out-of-scope: ${this.w.alone?.[ref.method as Name] !== undefined ? "an earlier test of this codeunit changed a number sequence" : "x"} ${V3_NOT_RUN_SUFFIX}`,
         operation: "completed-accepted",
         runnerRow: "runner-refused",
         // As al-runner says it (R1431): the request began with `Calls`, whose row holds the start lines.
@@ -168,6 +170,23 @@ class Stub implements ExecutionBackend {
       outcome: killed ? "fail" : "pass",
       ...(killed ? { failureMessage: "killed" } : {}),
     };
+  }
+  readonly askedAlone: string[] = [];
+  private bracket = false;
+  baselinePhase(on: boolean): void {
+    this.bracket = on;
+  }
+  async aloneReach(
+    refs: readonly TestMethodRef[],
+  ): Promise<ReadonlyMap<TestMethodRef, CoverageMap>> {
+    if (!this.bracket) throw new Error("aloneReach outside the baseline bracket");
+    this.askedAlone.push(...refs.map((r) => r.method));
+    return new Map(
+      refs.flatMap((r) => {
+        const c = this.w.alone?.[r.method as Name];
+        return c === undefined || c === "fails" ? [] : [[r, c] as const];
+      }),
+    );
   }
   async runnerBuild(): Promise<{ version: string; binarySha256: string }> {
     return { version: "3.0.0", binarySha256: "b".repeat(64) };
@@ -243,7 +262,7 @@ describe("R1530: which survivor is marked", () => {
     expect(price?.verdict).toBe("survived");
     if (price === undefined) throw new Error("no Price mutant");
     expect(survivorMark(price)).toEqual({ reachedBy: [REFUSED] });
-    expect(renderConsole(r.report)).toContain(`reached before its refusal by: ${REFUSED}`);
+    expect(renderConsole(r.report)).toContain(`reached by refused: ${REFUSED}`);
     expect(field(r)).toMatchObject({
       refusedTests: 1,
       refusedTestsWithoutReach: 0,
@@ -280,6 +299,75 @@ describe("R1530: which survivor is marked", () => {
     const site = { objectType: "table", codeunitId: 79001, procedureName: "" };
     expect(reach({ ...site, triggerName: "OnInsert" })).toEqual([REFUSED]);
     expect(reach({ ...site, objectType: "codeunit", procedureName: "Price" })).toEqual([]);
+  });
+
+  const ref = { codeunitId: 79100, codeunitName: "Pricing Tests", method: "Refused" };
+  const site = { objectType: "codeunit", codeunitId: 79000, procedureName: "Price" };
+  const statement = { ...site, reachGrain: "statement", reachLine: 12 };
+  /** An alone run that hit these lines of `Price`. */
+  const lines = (...at: number[]): CoverageMap => ({
+    granularity: "line",
+    entries: at.map((line) => ({
+      objectType: "Codeunit",
+      objectId: 79000,
+      procedure: "Price",
+      line,
+    })),
+  });
+
+  // Red: read an alone reach by procedure for every mutant; or by line for every mutant.
+  test("an alone reach marks a mutant with a statement by its own line, and one without by procedure", () => {
+    const reach = refusedReach([{ ref, aloneCoverage: lines(12) }]);
+    expect(reach(statement)).toEqual([REFUSED]);
+    expect(reach({ ...statement, reachLine: 13 })).toEqual([]);
+    expect(reach({ ...statement, reachGrain: "enclosing", reachLine: 13 })).toEqual([REFUSED]);
+    expect(reach({ ...site, procedureName: "Rate" })).toEqual([]);
+  });
+
+  // Red: read the partial reach by line too, or let the alone reach replace it.
+  test("what the test had run before its refusal stays, by procedure, beside an alone reach that lacks the line", () => {
+    const reach = refusedReach([
+      { ref, coverage: coverageOf(["Price"]), aloneCoverage: lines(13) },
+    ]);
+    expect(reach(statement)).toEqual([REFUSED]);
+  });
+
+  // Red: drop the gap test, or the granularity test.
+  test("an alone reach that cannot be read by line marks by procedure or object", () => {
+    const gap = { objectType: "Codeunit", objectId: 79000 };
+    const withGap = { ...lines(13), namingGaps: [gap] };
+    expect(refusedReach([{ ref, aloneCoverage: withGap }])(statement)).toEqual([REFUSED]);
+    expect(refusedReach([{ ref, aloneCoverage: coverageOf(["Price"]) }])(statement)).toEqual([
+      REFUSED,
+    ]);
+  });
+
+  // With one stopped test, "what every alone test reaches" is its whole reach. Red: take that out of the alone reach.
+  test("a project with ONE stopped test still marks, by its alone reach only", async () => {
+    const s = await setup();
+    const r = await s.run({ refused: { Refused: [] }, alone: { Refused: coverageOf(["Price"]) } });
+    expect(r.backend.askedAlone).toEqual(["Refused"]);
+    expect(markedMembers(r)).toEqual(["Price"]);
+    expect(r.report.mutants.every((m) => !m.coveringTests.some((t) => t.includes("Refused")))).toBe(
+      true,
+    );
+    const without = await s.run({ refused: { Refused: [] } });
+    const verdicts = (x: Ran) => x.report.mutants.map((m) => [m.mutantCode, m.verdict]);
+    expect(verdicts(r)).toEqual(verdicts(without));
+    expect(r.report.mutationScore).toBe(without.report.mutationScore);
+  });
+
+  // Red: ask for every refused test. Red: leave `aloneCoverage` out of the event's `refused`.
+  test("only a test refused because of an earlier one is tried alone; its reach counts as known, a fail alone does not", async () => {
+    const s = await setup();
+    const w: World = { refused: { Refused: "unknown", RefusedToo: "unknown" } };
+    const r = await s.run({ ...w, alone: { Refused: coverageOf(["Price"]) } });
+    expect(r.backend.askedAlone).toEqual(["Refused"]);
+    expect(markedMembers(r)).toEqual(["Price"]);
+    expect(field(r)).toMatchObject({ refusedTests: 2, refusedTestsWithoutReach: 1 });
+    const fails = await s.run({ refused: { Refused: ["Rate"] }, alone: { Refused: "fails" } });
+    expect(fails.backend.askedAlone).toEqual(["Refused"]);
+    expect(markedMembers(fails)).toEqual(["Rate"]);
   });
 
   // A KNOWN LIMIT, on purpose: the start lines (login, OnRun; R1431) are in the FIRST test's row, beside that test's own
@@ -371,7 +459,7 @@ describe("R1530: what is not known is said, never read as none", () => {
     expect(field(r)).toMatchObject({ refusedTests: 2, refusedTestsWithoutReach: 1 });
     expect(markedMembers(r)).toEqual(["Price"]);
     expect(renderConsole(r.report)).toContain(
-      "For 1 of the refused tests it is not known what they had run",
+      "For 1 of the refused tests it is not known what they run",
     );
   });
 
@@ -435,6 +523,24 @@ describe("R1530: reuse", () => {
     const notes = (r: Ran) =>
       r.report.mutants.map((m) => [m.mutantCode, m.verdict, m.failureNote]).sort();
     expect(notes(resumed)).toEqual(notes(whole));
+    expect(field(resumed)).toEqual(field(whole));
+  });
+
+  // Red: leave `aloneCoverage` out of the stored rows, or ask again on a reused baseline.
+  test("a resume that takes the stored baseline over marks by the stored alone reach, and runs no test alone", async () => {
+    const s = await setup();
+    const w: World = {
+      refused: { Refused: [] },
+      alone: { Refused: coverageOf(["Price", "OnModify"]) },
+      reuse: true,
+    };
+    const whole = await s.run(w, {}, new ResultsStore(":memory:"));
+    expect(markedMembers(whole)).toEqual(["OnModify", "Price"]);
+    await s.run({ ...w, abortAfter: 1 });
+    const resumed = await s.run(w, { resume: "last" });
+    expect(resumed.backend.baselineRuns).toBe(0);
+    expect(resumed.backend.askedAlone).toEqual([]);
+    expect(markedMembers(resumed)).toEqual(markedMembers(whole));
     expect(field(resumed)).toEqual(field(whole));
   });
 });

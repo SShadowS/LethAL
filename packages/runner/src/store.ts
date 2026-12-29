@@ -882,8 +882,10 @@ CREATE TABLE IF NOT EXISTS bc_prune_audit (
  * 4: R1431, `CoverageMap.startedBy` and `TestVerdict.startCoverage`, which decide covering sets. In a format-3 snapshot
  * their absence does not say that a test was its request's first, so it is never reused. The cost, once, is the same.
  * A row can hold both: its own `coverage`, and the lines of a first test that the recording session did not measure.
+ * 5: R1530, `TestVerdict.aloneCoverage`, which marks survivors. A format-4 snapshot has none, and a resume that took it over
+ * would mark fewer survivors without saying so.
  */
-export const SNAPSHOT_PAYLOAD_FORMAT = 4;
+export const SNAPSHOT_PAYLOAD_FORMAT = 5;
 
 /** The `mutants` rows history may lend: survivors, never a pruned one (PR-303: it never ran a test). */
 const LENDABLE_SURVIVOR = [

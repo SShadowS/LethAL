@@ -274,6 +274,12 @@ export interface TestVerdict {
    * covers anything.
    */
   readonly startCoverage?: CoverageMap;
+  /**
+   * R1530: what this refused baseline test reached in a second run of it ALONE, where it passed (`aloneReach`). It only marks
+   * survivors as possibly false (`refusedReach`): it is never coverage, and the row's outcome stays the refusal. The lines of
+   * the login and of the codeunit's `OnRun` are in it, since al-runner does not tell them from the test's own.
+   */
+  readonly aloneCoverage?: CoverageMap;
   /** PR-645: set only by bcdev on a fenced run that answered with rows; internal, never in a report. */
   readonly coverageEvidence?: FencedCoverageEvidence;
   /**
@@ -1393,6 +1399,16 @@ export interface ExecutionBackend {
    * active", so the kill confirm and Decision 11's rerun are not baseline calls.
    */
   baselinePhase?(on: boolean, completed?: boolean): void | Promise<void>;
+
+  /**
+   * R1530, OPTIONAL (al-runner v3): run each of `refs` once ALONE, without a mutant, and give the coverage of those that
+   * passed. Called inside the baseline bracket, after its last test, with the tests that al-runner refused because of an
+   * earlier test. Never throws for a test or a request that fails: that test is not in the map.
+   */
+  aloneReach?(
+    refs: readonly TestMethodRef[],
+    timeoutMs: number,
+  ): Promise<ReadonlyMap<TestMethodRef, CoverageMap>>;
 
   /**
    * R1131, OPTIONAL (bcdev outside hub mode): the start WorkDate the current batch's baseline ran under (its
