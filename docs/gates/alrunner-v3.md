@@ -682,6 +682,12 @@ Each has 7 mutants and one test, and no test takes the branch above 10.
   The file stands only beside the plain copy of the binary that this gate run made, so it is new every time. The leg counts the probes and fails by name on another number. Every other session of the gate probes fresh,
   and so do all seven on a candidate build, or when the binary is not the run's own copy.
 - **Time:** the bar is 60 s more for the leg, on a gated build. With every probe fresh the seven took 81.4 s (fe62b586f, PASS), of which about 23 s in the sessions themselves; about 80 s is accepted for a candidate build.
+  With the shared probe they took 27.6 s and the whole leg 67 s (77365095e, PASS, 2026-12-29, edge-add508f78): 1 fresh probe and 7 reads (`SR-resume` has two, its own and the nested recheck's).
+- **Red checks** (2026-12-29, each with one rule taken out by hand; the leg failed by name each time):
+  - the recheck without the carried rows (R1505): `SR-resume` read 4 `survived (carried)`, 0 targets;
+  - lending allowed under `auto` (R896): `SR-auto` lent 8;
+  - a run without `build_inputs` accepted (R1523): `SR-lend3` lent 4;
+  - the own-procedure rule removed (R474): `SR-lend4` lent 3, the third in the edited procedure.
 
 ### Leg TS: the two-step send (PR-906, R1453)
 
