@@ -221,6 +221,12 @@ const SHAPES: Readonly<Record<string, readonly [string, string]>> = {
         `codeunit 50100 "Moved"\n{\n[EventSubscriber(ObjectType::Codeunit, Codeunit::"A", '${event}', '', false, false)]\n#if not FLAG\n#pragma warning disable AL0432\n#endif\nlocal procedure H()\n${VARS}\n${BODY}\n}`;
       return [c("OnA"), c("OnB")] as const;
     })(),
+  // Its action is opened once in each arm, so the parser puts the headers beside the trigger, not around it.
+  "a trigger, to another action that each #if arm opens": (() => {
+    const page = (a: string) =>
+      `page 50100 "Moved"\n{\nactions\n{\narea(Processing)\n{\n#if FLAG\naction(${a})\n{\nVisible = true;\n#else\naction(${a})\n{\n#endif\ntrigger OnAction()\n${VARS}\n${BODY}\n}\n}\n}\n}`;
+    return [page("A"), page("B")] as const;
+  })(),
   "a procedure, to an object of another type with the same name": (() => {
     const p = `procedure P()\n${VARS}\n${BODY}`;
     const two = (inCodeunit: string, inTable: string) =>

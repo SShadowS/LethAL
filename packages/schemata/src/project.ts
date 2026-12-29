@@ -923,14 +923,17 @@ export async function writeInstrumentedProject(input: WriteInput): Promise<void>
     const armNamesCache = new Map<number, string[]>();
     // R474: one hash per member (keyed by its start), not per mutant.
     const memberHashes = new Map<number, string>();
-    // R1521: no member found (a trigger whose header is split by `#if`) is no hash, so nothing carries under rule 2.
+    // R1521: no member found (a trigger whose header is split by `#if`), or not where it stands, is no hash: nothing
+    // carries under rule 2.
     const memberHashOf = (member: ALSyntaxNode | null): string | undefined => {
       if (member === null) return undefined;
       let hash = memberHashes.get(member.startIndex);
       if (hash === undefined) {
+        const ownerPath = memberOwnerPath(f.source, member);
+        if (ownerPath === undefined) return undefined;
         hash = createHash("sha256")
           .update(memberSpanText(f.source, member))
-          .update(`\0${memberOwnerPath(f.source, member)}`)
+          .update(`\0${ownerPath}`)
           .digest("hex");
         memberHashes.set(member.startIndex, hash);
       }

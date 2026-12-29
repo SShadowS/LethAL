@@ -12,7 +12,7 @@ import {
 /** R1521: each trigger's path, nearest owner first; the steps without a header (node kinds) left out. */
 const owners = (source: string): string[][] =>
   findAll(wrapRoot(parseAL(source)), ALNodeKind.trigger).map((t) =>
-    memberOwnerPath(source, t)
+    (memberOwnerPath(source, t) ?? "no owner")
       .split("\0")
       .filter((step) => !/^(\d+|[a-z_]+_body)$/.test(step)),
   );
@@ -64,6 +64,14 @@ test("#if around the trigger, and a field header split by #if", () => {
   ]);
   const split = "#if X\nfield(1; A; Integer)\n#else\nfield(1; A; Code[10])\n#endif";
   expect(owners(table(`${split}\n{\n${T}\n}`))).toEqual([[split, "fields", 'table "T"']]);
+});
+
+test("an action opened in each arm of an #if: its trigger has no owner", () => {
+  expect(
+    owners(
+      `page 50101 "P"\n{\nactions\n{\narea(Processing)\n{\n#if X\naction(A)\n{\nVisible = true;\n#else\naction(A)\n{\n#endif\n${T}\n}\n}\n}\n}`,
+    ),
+  ).toEqual([["no owner"]]);
 });
 
 test("an attribute is in the member's text across an #if with no attribute in it, not across a procedure", () => {

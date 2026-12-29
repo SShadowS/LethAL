@@ -3,6 +3,7 @@
  * schemata can hash a member WITH its attributes. One copy: runner's `memberRun` keeps its policy
  * (widen for a test procedure, narrow otherwise, `andTrivia` for R-371's parts) on top of this.
  */
+import { ALNodeKind } from "./node-kinds";
 import { ARM_MARKERS as PREPROC_BRANCH_MARKER, TRIVIA_KINDS as TRIVIA } from "./preproc-arms";
 import type { ALSyntaxNode } from "./syntax-node";
 import { isObjectContainer } from "./tree-walks";
@@ -123,13 +124,27 @@ export const spanText = (source: string, run: AttributeRun): string =>
 export const memberSpanText = (source: string, member: ALSyntaxNode): string =>
   spanText(source, attributeRun(member, false, member.endIndex, true));
 
+/** The bodies a trigger's owner has: an object, field, action or control; a data item; an XMLport node. */
+const TRIGGER_BODIES: ReadonlySet<string> = new Set([
+  "declaration_body",
+  "report_body",
+  "xmlport_body",
+]);
+
 /**
  * R1521: where `member` stands in its file, from the nearest owner out to the object: each enclosing block's header up to
  * its `{` (`field(2; Alpha; Integer)`, `action(DoIt)`), or its node kind when it has none (an `#if`). A member's own text
  * does not say whose it is, so the same trigger moved to another field looked unchanged. Two XMLport nodes may have the
  * same header, so each step also counts the equal ones before it. The object's id is left out: renumbering moves no code.
+ * Undefined for a trigger that does not stand in its owner's body: an action opened in each arm of an `#if` has its header
+ * beside the trigger, so nothing here says whose it is.
  */
-export function memberOwnerPath(source: string, member: ALSyntaxNode): string {
+export function memberOwnerPath(source: string, member: ALSyntaxNode): string | undefined {
+  let body = member.parent;
+  while (body?.rawKind === "preproc_conditional") body = body.parent;
+  if (member.kind === ALNodeKind.trigger && !TRIGGER_BODIES.has(body?.rawKind ?? "")) {
+    return undefined;
+  }
   const headerOf = (n: ALSyntaxNode, isObject: boolean): string => {
     const brace = n.children.find((c) => c.rawKind === "{");
     if (brace === undefined) return n.rawKind;
