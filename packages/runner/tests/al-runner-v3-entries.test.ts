@@ -4393,7 +4393,7 @@ describe("R1435: files that change during a run", () => {
     });
 
     // R1526: a rig with one DLL in an assembly probing folder and one beside the sidecar; the reference is taken.
-    const dllRig = async () => {
+    const dllRig = async (opts: Pick<RigOpts, "lanes"> = {}) => {
       const root = await mkdtemp(join(tmpdir(), "r1526-"));
       const files = {
         probing: join(root, "netpackages", "Calc.dll"),
@@ -4406,6 +4406,7 @@ describe("R1435: files that change during a run", () => {
       }
       await writeFile(join(root, "helper", "AlDotNetSidecar.dll"), "helper");
       const r = await rig({
+        ...opts,
         extra: {
           assemblyProbingPaths: [dirname(files.probing)],
           dotnetSidecar: join(root, "helper", "AlDotNetSidecar.dll"),
@@ -4413,7 +4414,7 @@ describe("R1435: files that change during a run", () => {
         },
       });
       await r.b.resumeInputs();
-      await baseline(r.b, SUITE1);
+      if (opts.lanes === undefined) await baseline(r.b, SUITE1);
       return { r, files, own };
     };
 
@@ -4441,6 +4442,36 @@ describe("R1435: files that change during a run", () => {
           AlRunnerV3InputChangedError,
         );
         expect(r.serve.requests).toHaveLength(0);
+      });
+
+      // Red: give a lane that starts later its own reference (a new one in `prefetchMutantsOn`).
+      test(`R1526: a DLL replaced (${which} folder) after lane 0 ran and before lane 1 starts: lane 1 sends no request`, async () => {
+        const run = async (replaced: boolean) => {
+          const { r, files } = await dllRig({ lanes: 2 });
+          const [v0, v1] = r.views;
+          if (v0?.prefetchMutants === undefined || v1?.prefetchMutants === undefined)
+            throw new Error("no lane views");
+          r.b.baselinePhase(true);
+          await v0.activate(null);
+          for (const x of SUITE1) await v0.run(x, OPTS);
+          await r.b.baselinePhase(false);
+          await v0.prefetchMutants(plans(["M0001"]));
+          const before = r.serve.requests.length;
+          expect(before).toBeGreaterThan(0);
+          if (replaced) await writeFile(files[which], "new");
+          const err = await v1.prefetchMutants(plans(["M0002"])).then(
+            () => undefined,
+            (e: unknown) => e,
+          );
+          return { err, file: files[which], sent: r.serve.requests.length - before };
+        };
+        const { err, file, sent } = await run(true);
+        expect(err).toBeInstanceOf(AlRunnerV3InputChangedError);
+        expect(String(err)).toContain(`${file} (changed)`);
+        expect(sent).toBe(0);
+        const same = await run(false); // the other direction: lane 1 does start
+        expect(same.err).toBeUndefined();
+        expect(same.sent).toBeGreaterThan(0);
       });
     }
 
