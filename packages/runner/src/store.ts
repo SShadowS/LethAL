@@ -23,6 +23,7 @@ import {
 import type { PublishOutcome } from "./deployment-verifier";
 import type { InstalledBundleRows, InstalledBundleWrite } from "./installed-bundle";
 import { normalizeRelPath } from "./line-filter";
+import { type MutantScope, parseMutantScope } from "./mutant-scope";
 import { sameBuildSymbols } from "./preprocessor-symbols";
 import type {
   CoverageAttribution,
@@ -426,6 +427,8 @@ export interface RunRow {
   /** R759: what the run was narrowed by. `null` on a row recorded before the column, or by a
    *  caller that did not say (a verify run): unknown, never "nothing left out". */
   readonly testNarrowing: TestNarrowing | null;
+  /** R1538: the settings that left mutants out of the run, `{}` for none. `null`: unknown, never "none". */
+  readonly mutantScope: MutantScope | null;
 }
 
 /** R759: `--tests-only` globs and the `testKeyOf` of each test `--exclude-test` left out. */
@@ -1136,6 +1139,8 @@ export class ResultsStore {
       ["runs", "test_scope TEXT", runCols],
       // R759: JSON `{testsOnly, excludeTests}`; NULL on an older row, read as "unknown".
       ["runs", "test_narrowing TEXT", runCols],
+      // R1538: JSON of `mutantScopeOf`, `{}` for a run over every mutant; NULL on an older row, read as "unknown".
+      ["runs", "mutant_scope TEXT", runCols],
       // PR-559 (R1280): the BC build (Base Application version) and the LethAL Control version a session WITH A
       // LEASE started on; NULL with no lease, or before PR-559, read as "unknown": a resume refuses it.
       ["runs", "bc_build TEXT", runCols],
@@ -1216,6 +1221,9 @@ export class ResultsStore {
     /** R759: the run's `--tests-only` globs and the keys of the tests `--exclude-test` left out.
      *  Absent writes NULL ("unknown"); `runSession` always passes it. */
     testNarrowing?: TestNarrowing;
+    /** R1538: what left mutants out of the run (`mutantScopeOf`). Absent writes NULL ("unknown"); `runSession` always
+     *  passes it. */
+    mutantScope?: MutantScope;
     /** R886: the v3 settings this run measured under. Absent writes NULL. */
     resumeInputs?: ResumeInputs;
     /** PR-559 (R1280): the BC build (installed Base Application version) the session started on. Absent writes NULL. */
@@ -1232,8 +1240,8 @@ export class ResultsStore {
       info.testAppDeps !== undefined;
     const r = this.db
       .query(
-        "INSERT INTO runs (project_path, backend, app_version, config_fingerprint, identity_scheme, build_symbols, coverage_mode, resource_key, server_generation, database_id, test_app_hash, test_app_proven, test_app_deps, test_digests, test_digest_parts, carry_hidden, generation_source_sha256, twin_tuples, numbering_digest, dependency_source_sha256, runner_build, test_scope, test_narrowing, resume_inputs, bc_build, control_version) " +
-          "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+        "INSERT INTO runs (project_path, backend, app_version, config_fingerprint, identity_scheme, build_symbols, coverage_mode, resource_key, server_generation, database_id, test_app_hash, test_app_proven, test_app_deps, test_digests, test_digest_parts, carry_hidden, generation_source_sha256, twin_tuples, numbering_digest, dependency_source_sha256, runner_build, test_scope, test_narrowing, mutant_scope, resume_inputs, bc_build, control_version) " +
+          "VALUES (?, ?,?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
       )
       .get(
         info.projectPath,
@@ -1268,6 +1276,7 @@ export class ResultsStore {
                 ? { companyWrites: [...new Set(info.testNarrowing.companyWrites)].sort() }
                 : {}),
             }),
+        info.mutantScope === undefined ? null : JSON.stringify(info.mutantScope),
         info.resumeInputs === undefined ? null : JSON.stringify(info.resumeInputs),
         info.bcBuild ?? null,
         info.controlVersion ?? null,
@@ -1841,7 +1850,7 @@ export class ResultsStore {
   getRun(runId: number): RunRow | null {
     const row = this.db
       .query(
-        "SELECT id, project_path, backend, config_fingerprint, finished_at, COALESCE(identity_scheme, 1) AS identity_scheme, build_symbols, coverage_mode, test_app_hash, test_app_proven, test_app_deps, carry_hidden, generation_source_sha256, twin_tuples, numbering_digest, dependency_source_sha256, runner_build, resource_key, server_generation, database_id, resumed_across_restart, test_scope, test_narrowing, resume_inputs, build_inputs, bc_build, control_version FROM runs WHERE id = ?",
+        "SELECT id, project_path, backend, config_fingerprint, finished_at, COALESCE(identity_scheme, 1) AS identity_scheme, build_symbols, coverage_mode, test_app_hash, test_app_proven, test_app_deps, carry_hidden, generation_source_sha256, twin_tuples, numbering_digest, dependency_source_sha256, runner_build, resource_key, server_generation, database_id, resumed_across_restart, test_scope, test_narrowing, mutant_scope, resume_inputs, build_inputs, bc_build, control_version FROM runs WHERE id = ?",
       )
       .get(runId) as {
       build_inputs: string | null;
@@ -1849,6 +1858,7 @@ export class ResultsStore {
       resume_inputs: string | null;
       test_scope: string | null;
       test_narrowing: string | null;
+      mutant_scope: string | null;
       resource_key: string | null;
       server_generation: string | null;
       database_id: string | null;
@@ -1899,6 +1909,7 @@ export class ResultsStore {
       resumedAcrossRestart: row.resumed_across_restart === 1,
       testScope: parseTestScope(row.test_scope, row.id),
       testNarrowing: parseTestNarrowing(row.test_narrowing, row.id),
+      mutantScope: parseMutantScope(row.mutant_scope, row.id),
       resumeInputs: parseResumeInputs(row.resume_inputs, row.id),
       buildInputs: parseBuildInputs(row.build_inputs, row.id),
     };
