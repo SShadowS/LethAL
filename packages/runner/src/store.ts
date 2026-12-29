@@ -438,6 +438,8 @@ export interface TestNarrowing {
 
 /** R896: the `runner_build` suffix of an `isolation: "auto"` run (always last). */
 export const ISOLATION_AUTO_BUILD_TAG = " isolation-auto";
+/** The way out where only `isolation: "auto"` keeps two runs apart. A clause: callers go on with ", so ...". */
+const ISOLATION_REMEDY = ` (to lend between two runs, set "isolation": "test" in the alRunnerV3 section for both; a test that passes only under "method" is then lost)`;
 
 /** PR-472: the `runner_build` of a bcdev run in the fixed test order, the default since R1412. A run with the kill ledger records NULL. */
 export const NO_KILL_LEDGER_BUILD_TAG = "no-kill-ledger";
@@ -505,7 +507,10 @@ export function backendBuildRefusal(
     return `run ${run.id} ran on ${run.backend} and this session runs ${session.backend}; a verdict is lent only within al-runner-v3 (R586)`;
   }
   if (run.runnerBuild === null || run.runnerBuild !== session.runnerBuild) {
-    return `run ${run.id} ran on al-runner-v3 build ${run.runnerBuild ?? "<unrecorded>"}, and this session runs ${session.runnerBuild ?? "<unknown>"}; a v3 verdict is lent only to the same build (R586)`;
+    const [was, is] = [run.runnerBuild ?? "", session.runnerBuild ?? ""];
+    const onlyIsolation =
+      was === is + ISOLATION_AUTO_BUILD_TAG || is === was + ISOLATION_AUTO_BUILD_TAG;
+    return `run ${run.id} ran on al-runner-v3 build ${run.runnerBuild ?? "<unrecorded>"}, and this session runs ${session.runnerBuild ?? "<unknown>"}; a v3 verdict is lent only to the same build (R586)${onlyIsolation ? ISOLATION_REMEDY : ""}`;
   }
   return undefined;
 }
@@ -1712,7 +1717,8 @@ export class ResultsStore {
 
   /**
    * R1545: every unfinished run of this project after run `after` (0: all), newest first, with what `findResumableRun`
-   * chooses by; a run of `lethal verify` is none. The store has no sign that a run is still going, so one of those reads as unfinished. `--resume` passed them over; this exists so it can name them with the reason.
+   * chooses by; a run of `lethal verify` is none. The store has no sign that a run is still going, so one of those reads
+   * as unfinished. `--resume` passed them over; this exists so it can name them with the reason.
    */
   unfinishedRunsAfter(q: {
     projectPath: string;
@@ -3500,7 +3506,7 @@ export class ResultsStore {
     ) {
       return {
         step: "backend-build",
-        why: `this session runs al-runner-v3 under "alRunnerV3.isolation": "auto", whose per-codeunit modes are chosen by its own baseline, so run ${run.id}'s verdicts are not lent to it (R896)`,
+        why: `this session runs al-runner-v3 under "alRunnerV3.isolation": "auto", whose per-codeunit modes are chosen by its own baseline, so run ${run.id}'s verdicts are not lent to it (R896)${ISOLATION_REMEDY}`,
       };
     }
     if (ctx.siteChecks?.() === true) return { step: "site" };
