@@ -635,15 +635,18 @@ describe("assertSourceUnchanged", () => {
       const inputs = { lethal: "a".repeat(64), appFiles, mutantTimeoutMs: 1000 };
       store.setBuildInputs(runId, inputs);
       const said: string[] = [];
-      const check = async () => {
+      const check = async (ownFiles: readonly string[] = []) => {
         const from = resolveVerifySource(store, parseVerifyRequest(A1, ["0/M0001"]));
-        const e = await assertSourceUnchanged(from, SYMBOLS, tests, (l) => said.push(l)).then(
+        const log = (l: string) => said.push(l);
+        const e = await assertSourceUnchanged(from, SYMBOLS, tests, log, ownFiles).then(
           () => undefined,
           (err: unknown) => err as VerifyError,
         );
         return e === undefined ? "passes" : `${e.reason}: ${e.detail}`;
       };
-      return { dir, store, runId, inputs, said, check };
+      const rehash = async () =>
+        store.recordSourceHash(runId, await hashTargetSource(dir, SYMBOLS));
+      return { dir, store, runId, inputs, said, check, rehash };
     }
 
     // Red: drop the `appFilesProblem` call, or `buildInputs` in `resolveVerifySource`.
@@ -663,22 +666,35 @@ describe("assertSourceUnchanged", () => {
       expect(said).toEqual([]);
     });
 
-    // Red: drop `BESIDE_THE_APP`; drop the marks file from the exceptions.
-    test("the run's own report and store in the project, and new or edited marks, do not refuse", async () => {
+    // Red, one each: drop the `BESIDE_THE_APP` line, the marks line, `ownFiles`.
+    test("a report, a store, a verify's own output and marks in the project do not refuse, recorded or not", async () => {
       const { dir, store, runId, inputs, check } = await recorded();
-      for (const f of ["out.json", "events.ndjson", "lethal.sqlite", "lethal.sqlite-wal"])
+      const beside = ["verify.json", "events.ndjson", "lethal.sqlite", "lethal.sqlite-wal"];
+      for (const f of [...beside, "lethal.equivalent.json", "results.store"])
         writeFileSync(join(dir, f), "x");
-      writeFileSync(join(dir, "lethal.equivalent.json"), "1");
-      expect(await check()).toBe("passes");
-      const appFiles = { ...inputs.appFiles, "lethal.equivalent.json": "0".repeat(64) };
+      expect(await check([join(dir, "results.store")])).toBe("passes");
+      expect(await check()).toMatch(/results\.store \(added\)/);
+      rmSync(join(dir, "results.store"));
+      const old = [...beside, "lethal.equivalent.json", "gone.log"].map((f) => [f, "0".repeat(64)]);
+      const appFiles = { ...inputs.appFiles, ...Object.fromEntries(old) };
       store.setBuildInputs(runId, { ...inputs, appFiles });
       expect(await check()).toBe("passes");
-      // A recorded file of such a kind counts.
-      store.setBuildInputs(runId, {
-        ...inputs,
-        appFiles: { ...appFiles, "out.json": "0".repeat(64) },
-      });
-      expect(await check()).toMatch(/out\.json \(changed\)/);
+    });
+
+    // alc packs a `.json` or `.txt` in these two cases only. Red, one each: drop the folder line, the name line.
+    test("a file of such a kind that the app can hold counts: under a resource folder, or named by the AL", async () => {
+      const { dir, check, rehash } = await recorded();
+      writeFileSync(join(dir, "app.json"), '{"id":"x","resourceFolders":["./Res"]}');
+      const al = "report 50102 R { rendering { layout(L) { LayoutFile = 'src/Card.JSON'; } } }";
+      writeFileSync(join(dir, "src", "R.Report.al"), al);
+      await rehash();
+      expect(await check()).toBe("passes");
+      mkdirSync(join(dir, "Res"));
+      writeFileSync(join(dir, "Res", "verify.json"), "x");
+      expect(await check()).toMatch(/Res\/verify\.json \(added\)/);
+      rmSync(join(dir, "Res", "verify.json"));
+      writeFileSync(join(dir, "src", "card.json"), "x");
+      expect(await check()).toMatch(/src\/card\.json \(added\)/);
     });
 
     // Red: read a `null` list as "nothing to compare"; drop the line for an old run.

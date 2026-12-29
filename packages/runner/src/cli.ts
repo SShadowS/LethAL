@@ -7611,6 +7611,7 @@ export async function verifyFromCli(
           resourceServer,
           resourceServerInstance,
           preprocessorSymbols: validatePreprocessorSymbols(configFile.preprocessorSymbols),
+          ownFiles: runOutputPaths(parsed),
           emit: [progress],
           // R-384: the reach filter's state lines go to stderr, beside the progress lines.
           log: (line) => process.stderr.write(`${line}\n`),

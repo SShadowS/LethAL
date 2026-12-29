@@ -63,6 +63,7 @@ import {
   type SessionConfig,
   appFilesOf,
   qualifiedTestName,
+  resourceFolderKeys,
   runNamedMutants,
 } from "./orchestrator";
 import { effectiveBuildSymbols, sameBuildSymbols } from "./preprocessor-symbols";
@@ -780,14 +781,36 @@ export class TestProjectNestedError extends Error {
 const BESIDE_THE_APP = /\.(json|ndjson|sqlite|sqlite3|db|log|txt|md)(-wal|-shm|-journal)?$/i;
 
 /**
+ * R1542: may this file be in the app? One of `BESIDE_THE_APP` only where the compiler takes it: under a folder of
+ * app.json's `resourceFolders`, or named by the AL or app.json (a custom report layout can be a `.json`). Measured with
+ * alc 18.1: it packed those two and no other `.json`, `.txt` or `.md`. By base name, so one that is only mentioned counts too.
+ * So a report or a verify's own output in the project never refuses, whether the run recorded it or not.
+ */
+function mayBeInApp(snapshot: ReadonlyMap<string, Buffer>): (rel: string) => boolean {
+  const manifest = JSON.parse(
+    (snapshot.get("app.json")?.toString("utf8") ?? "{}").replace(/^\uFEFF/, ""),
+  ) as Record<string, unknown>;
+  const folders = resourceFolderKeys(manifest);
+  const text = [...snapshot.values()].map((b) => b.toString("utf8").toLowerCase());
+  return (rel) => {
+    if (rel === EQUIVALENCE_MARKS_FILENAME) return false; // a reader adds marks between the run and the verify
+    if (!BESIDE_THE_APP.test(rel)) return true;
+    const lower = rel.toLowerCase();
+    if (folders.some((f) => f === "" || lower.startsWith(`${f}/`))) return true;
+    const name = nodePath.posix.basename(lower);
+    return text.some((t) => t.includes(name));
+  };
+}
+
+/**
  * R1542: why the app's other files (layouts, translations, resources: `BuildInputs.appFiles`) are not those the installed
- * build was made from; `undefined` when they are, or when the run recorded none (`logged` then says so). The marks file
- * is left out: a reader adds marks between the run and the verify. An ADDED file of `BESIDE_THE_APP` does not count: the
- * run's own `--out` and `--db` were not recorded, and verify does not know their paths. A changed or removed one does.
+ * build was made from; `undefined` when they are, or when the run recorded none (`log` then says so). `ownFiles`: the
+ * store and the config of this verify, which a run leaves out of its record.
  */
 async function appFilesProblem(
   source: VerifySource,
   log: (line: string) => void,
+  ownFiles: readonly string[],
 ): Promise<string | undefined> {
   if (source.buildInputs == null) {
     log(
@@ -797,17 +820,14 @@ async function appFilesProblem(
   }
   const was = source.buildInputs.appFiles;
   if (was === null)
-    return `run ${source.runId} does not say which layouts, translations and resources the installed build holds: a file or the compiler changed during that run, or a file could not be read`;
-  const now = await appFilesOf(
-    source.projectPath,
-    (await readTargetSource(source.projectPath)).get("app.json"),
-    [],
-    undefined,
-  );
+    return `run ${source.runId} does not say which layouts, translations and resources the installed build holds: a file or the compiler changed during that run, or a file could not be read. Keep a file that changes while a run goes on, such as a console log, outside the project`;
+  const snapshot = await readTargetSource(source.projectPath);
+  const now = await appFilesOf(source.projectPath, snapshot.get("app.json"), ownFiles, undefined);
   if (now === null)
     return `the layouts, translations and resources of ${source.projectPath} could not be read, so they cannot be compared with the installed build's`;
-  const added = Object.keys(now).filter((f) => was[f] === undefined && BESIDE_THE_APP.test(f));
-  const files = changedFiles(was, now, new Set([EQUIVALENCE_MARKS_FILENAME, ...added]));
+  const counts = mayBeInApp(snapshot);
+  const beside = [...Object.keys(was), ...Object.keys(now)].filter((f) => !counts(f));
+  const files = changedFiles(was, now, new Set(beside));
   return files.length === 0
     ? undefined
     : `the installed build was made with other files than ${source.projectPath} holds now: ${files.slice(0, 5).join(", ")}${files.length > 5 ? ` and ${files.length - 5} more` : ""}`;
@@ -823,6 +843,7 @@ export async function assertSourceUnchanged(
   preprocessorSymbols: readonly string[],
   testDir: string,
   log: (line: string) => void = () => {},
+  ownFiles: readonly string[] = [],
 ): Promise<void> {
   await assertProjectReadable(source.projectPath);
   await assertTestProjectSeparate(source.projectPath, testDir);
@@ -835,7 +856,7 @@ export async function assertSourceUnchanged(
       `the installed build was made from other source than ${source.projectPath} holds now (a .al file, app.json or a preprocessor symbol changed; a version-only bump does not count); run lethal run again, then verify with its artifact id.`,
     );
   }
-  const other = await appFilesProblem(source, log);
+  const other = await appFilesProblem(source, log, ownFiles);
   if (other !== undefined)
     throw new VerifyError(
       "source-changed",
@@ -1847,6 +1868,8 @@ export interface VerifyDeps {
   readonly resourceServerInstance: string;
   /** The config's preprocessor symbols: the source hash is recomputed with them (decision 8). */
   readonly preprocessorSymbols: readonly string[];
+  /** R1542: the store and the config: a run leaves its own out of the record of the app's files, so verify does too. */
+  readonly ownFiles?: readonly string[];
   readonly quarantineDir?: string;
   readonly emit?: SessionConfig["emit"];
   readonly now?: () => number;
@@ -1963,7 +1986,7 @@ export async function runVerify(
       );
     }
     const log = deps.log ?? ((line: string) => process.stderr.write(`${line}\n`));
-    await assertSourceUnchanged(source, deps.preprocessorSymbols, args.testDir, log);
+    await assertSourceUnchanged(source, deps.preprocessorSymbols, args.testDir, log, deps.ownFiles);
     // R403: verify runs on bcdev only, so alc's set: the config's symbols plus the test app.json's.
     const testBuildSymbols = await effectiveBuildSymbols(
       args.testDir,
