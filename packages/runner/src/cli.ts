@@ -156,7 +156,12 @@ import { httpPolicyLines, httpPolicyOf } from "./http-policy";
 import { shapedTestCodeunits } from "./isolation-shape";
 import { largeFoldWarning, methodGuardsRefusal, methodsOverGuardLimit } from "./large-fold";
 import { type ForceResetOutcome, LeaseClient, LeaseUnavailableError } from "./lease";
-import { changedLinesSince, isEnumeratedAl, parseLineArg } from "./line-filter";
+import {
+  changedLinesSince,
+  changedTestFilesSince,
+  isEnumeratedAl,
+  parseLineArg,
+} from "./line-filter";
 import type { ChangedSinceSource, LineRange } from "./line-filter";
 import { toMutationElements, toMutationElementsHtml } from "./mutation-elements";
 import {
@@ -3437,11 +3442,12 @@ export function configuredPackageCaches(c: LethalConfigFile): string[] {
  * `undefined` when neither flag was given. `changedLinesSince` already keeps only `.al` files.
  * GH-25: `changedSince` names where the diff came from, and is present exactly when
  * `--changed-since` was given. R205: `snapshot` is the source the session builds; the diff runs
- * against it.
+ * against it. R1525: `testDir` is only asked which test files changed; no range comes from it.
  */
 export async function resolveLineRanges(
   cfg: {
     readonly projectDir: string;
+    readonly testDir?: string;
     readonly lines?: readonly LineRange[];
     readonly changedSince?: string;
   },
@@ -3453,7 +3459,17 @@ export async function resolveLineRanges(
   if (cfg.lines === undefined && cfg.changedSince === undefined) return undefined;
   if (cfg.changedSince === undefined) return { ranges: [...(cfg.lines ?? [])] };
   const git = await changedLinesSince(cfg.projectDir, cfg.changedSince, spawn, snapshot);
-  return { ranges: [...(cfg.lines ?? []), ...git.ranges], changedSince: git.source };
+  const changedTestFiles =
+    cfg.testDir !== undefined
+      ? await changedTestFilesSince(cfg.testDir, cfg.projectDir, git.source.mergeBase, spawn)
+      : undefined;
+  return {
+    ranges: [...(cfg.lines ?? []), ...git.ranges],
+    changedSince: {
+      ...git.source,
+      ...(changedTestFiles !== undefined ? { changedTestFiles } : {}),
+    },
+  };
 }
 
 /**

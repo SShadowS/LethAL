@@ -377,7 +377,13 @@ import {
   isRunOpKind,
 } from "./lease";
 import type { AcquireOutcome, Lease, LeaseApi } from "./lease";
-import { discoveredRelPaths, isEnumeratedAl, normalizeRelPath, spanTouches } from "./line-filter";
+import {
+  changedTestsNote,
+  discoveredRelPaths,
+  isEnumeratedAl,
+  normalizeRelPath,
+  spanTouches,
+} from "./line-filter";
 import type { ChangedSinceSource, LineRange } from "./line-filter";
 import {
   type AlSource,
@@ -1041,6 +1047,8 @@ export interface MutationSetOptions {
    * so does a filter that keeps nothing.
    */
   readonly lines?: readonly LineRange[];
+  /** R1525: only for the text of the refusal above, which a CI reads as a pass: it names what `--changed-since` did not measure. */
+  readonly changedSince?: ChangedSinceSource;
   /**
    * PR-144: exact sites, as `recheckSiteKey` values (file, span, operator, mutated text). When present, only
    * a spec with one of these keys is kept, after `lines`. Used by the withheld-kill recheck, which re-runs
@@ -1906,7 +1914,7 @@ export async function generateMutationSet(
       // R1079: exit 8 and its own envelope code, so CI can read "nothing to mutate" as a pass.
       throw classify(
         new NoMutableLinesError(
-          `the line filter (${lineRanges.length} range(s)) kept no deployable mutation site${admitted !== undefined ? " within the --only scope" : ""}: none of the given lines holds a mutant. Refusing rather than reporting a score for nothing.`,
+          `the line filter (${lineRanges.length} range(s)) kept no deployable mutation site${admitted !== undefined ? " within the --only scope" : ""}: none of the given lines holds a mutant. Refusing rather than reporting a score for nothing.${options.changedSince !== undefined ? ` ${changedTestsNote(options.changedSince)}` : ""}`,
         ),
         {
           code: "NO_MUTABLE_LINES",
@@ -10859,6 +10867,7 @@ async function runSessionBody(
         : {}),
     ...(cfg.profile !== undefined ? { profile: cfg.profile } : {}),
     ...(cfg.lines !== undefined ? { lines: cfg.lines } : {}),
+    ...(cfg.changedSince !== undefined ? { changedSince: cfg.changedSince } : {}),
     ...(cfg.exactSites !== undefined ? { exactSites: cfg.exactSites } : {}),
     ...(sourceSnapshot !== undefined ? { source: sourceSnapshot } : {}),
     preprocessorSymbols: sourceSymbols,

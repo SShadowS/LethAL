@@ -35,7 +35,7 @@ import { type ExcludedSites, declarativeSitesView, notInstrumentedView } from ".
 import type { HybridRecord } from "./hybrid-run";
 import type { Interpretation } from "./interpretation";
 import type { IsolationChoiceRow } from "./isolation-auto";
-import type { ChangedSinceSource, LineRange } from "./line-filter";
+import { type ChangedSinceSource, type LineRange, changedTestsNote } from "./line-filter";
 import { notRunLine, notRunNoCoverageLine, notRunSurvivors } from "./not-run-survivors";
 import { type PermissionCanaryResult, permissionCanaryWarnings } from "./permission-canary";
 import {
@@ -5808,6 +5808,7 @@ export function renderConsole(r: SessionReport): string {
     lines.push(
       `NARROWED (lines): ${shown.join(", ")}${more} — ${r.lines.excludedSiteCount} mutation site(s) on other lines were excluded. The score above covers those lines ONLY, it is not a project score.`,
     );
+    if (r.lines.changedSince !== undefined) lines.push(changedTestsNote(r.lines.changedSince));
   }
   // PR-171: the confirm axis. The score covers the selected mutants only; the merge joins it to v3's.
   if (r.confirm !== undefined) {

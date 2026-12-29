@@ -160,6 +160,60 @@ export interface ChangedSinceSource {
   /** Untracked, not-ignored `.al` files under the project (minus `Mutation*`, as enumeration skips them), project-relative, sorted. Every line
    *  of each absent at the base counts as changed; an empty one is listed and contributes no range. */
   readonly untrackedFiles: readonly string[];
+  /** R1525: the `.al` files of the TEST project that differ from the merge base, relative to it, sorted. No mutant comes from
+   *  them. Absent means NOT CHECKED (see `changedTestFilesSince`), which is not "none changed". */
+  readonly changedTestFiles?: readonly string[];
+}
+
+/**
+ * R1525: the test project's `.al` files that differ between `mergeBase` and the working tree: changed, deleted or new and not
+ * ignored. `undefined` when git cannot say: no git, or another repository, where the same ref would name another commit.
+ * It is told to the reader and selects nothing, so a git failure here never stops the run.
+ * shortcut: a submodule inside the test project is not looked into; read its files when a project has one.
+ */
+export async function changedTestFilesSince(
+  testDir: string,
+  projectDir: string,
+  mergeBase: string,
+  spawn: SpawnFn,
+): Promise<readonly string[] | undefined> {
+  const git = async (cwd: string, ...args: string[]) => {
+    const out = await spawn(["git", ...args], { cwd });
+    if (out.exitCode !== 0) throw new Error(out.stderr);
+    return out.stdout;
+  };
+  try {
+    const top = await git(testDir, "rev-parse", "--show-toplevel");
+    if (top.trim() === "" || top !== (await git(projectDir, "rev-parse", "--show-toplevel")))
+      return undefined;
+    const names =
+      (await git(
+        testDir,
+        "diff",
+        "--name-only",
+        "--no-renames",
+        "--relative",
+        "-z",
+        mergeBase,
+        "--",
+        ".",
+      )) + (await git(testDir, "ls-files", "--others", "--exclude-standard", "-z", "--", "."));
+    return [...new Set(names.split("\0").filter(isAl))].sort();
+  } catch {
+    return undefined;
+  }
+}
+
+/** R1525: what a `--changed-since` run did not look at. A green short run must not read as "the tests are fine". */
+export function changedTestsNote(source: ChangedSinceSource): string {
+  const files = source.changedTestFiles;
+  const tests =
+    files === undefined
+      ? "changed tests are not measured, and LethAL could not check whether any test file changed"
+      : files.length === 0
+        ? "no .al file of the test project changed"
+        : `changed tests are not measured: ${files.length} changed .al file(s) in the test project (${files.slice(0, 5).join(", ")}${files.length > 5 ? ` and ${files.length - 5} more` : ""})`;
+  return `NOT MEASURED (--changed-since ${source.ref}): ${tests}. Survivors on other lines were not looked for.`;
 }
 
 const isAl = (p: string) => p.toLowerCase().endsWith(".al");

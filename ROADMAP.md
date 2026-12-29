@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**40 of 1486 records have work left (`tracked: PR-NNN` names the coord task).**
+**41 of 1487 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -717,6 +717,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1363** · On BC for Linux, a survivor, or a kill by a mutant OUTSIDE the saving procedure, that goes through a report save's silent false (R1359) is not listed: the per-test baseline join and a survivor listing need a new recorded field · [R1363.md](docs/roadmap/R1363.md) · closed 2026-12-21 — no test reaches the report helper in any stored run of the suite…
 - **R1421** · Six `#if` shapes that LethAL mutated correctly are refused since R14, because its list of admitted shapes does not hold them · [R1421.md](docs/roadmap/R1421.md) · closed 2026-12-14 — limit: refused whole and named in the report; one Base Application file
 - **R1442** · Texts that a user sees name our own servers and folders (bc1-bc3, server1, Cronus281, /coord/host/sleep.jsonl), and one of them is no longer true · [R1442.md](docs/roadmap/R1442.md) · done (84bd3f4be)
+- **R1525** · `--changed-since`: the output does not say that changed tests are not measured, so a green short run reads as "the tests are fine" · [R1525.md](docs/roadmap/R1525.md) · tracked: PR-984
 
 ## Backends and tooling
 
