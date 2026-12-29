@@ -6029,12 +6029,13 @@ function passedOverWhy(
       `it was keyed under identity scheme ${run.identityScheme}, and this LethAL keys under ${IDENTITY_SCHEME}`,
       "This LethAL cannot resume it.",
     ];
-  if (run.configFingerprint?.endsWith(DRIFT_ABANDONED) === true)
+  if (run.configFingerprint === null) return ["it recorded no configuration (before R47)", never];
+  if (run.configFingerprint.endsWith(DRIFT_ABANDONED))
     return [
       "it was itself a resume, and its baseline had moved, so it was given up (R1298)",
       never,
     ];
-  if (run.configFingerprint?.endsWith(ABANDONED) === true)
+  if (run.configFingerprint.endsWith(ABANDONED))
     return [
       "its serve daemon did not start, so LethAL gave it up and ran one-shot instead (R786)",
       never,

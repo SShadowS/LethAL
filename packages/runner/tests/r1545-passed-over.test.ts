@@ -44,6 +44,7 @@ describe("R1545: passedOverText", () => {
     for (const [over, why] of [
       [{ backend: RETIRED_V2_BACKEND }, "retired .NET al-runner"],
       [{ identityScheme: 1 }, "identity scheme 1"],
+      [{ configFingerprint: null }, "it recorded no configuration"],
       [{ configFingerprint: `cfg${DRIFT_ABANDONED}` }, "it was itself a resume"],
       [{ configFingerprint: `cfg${ABANDONED}` }, "its serve daemon did not start"],
     ] as const) {
