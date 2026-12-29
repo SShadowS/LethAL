@@ -29,10 +29,33 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 - **An empty `--db`, `--out` or `--progress-out` is refused** on every command (R1502). An unset shell variable in
   `--db "$VAR"` ran the whole session on a throwaway database.
 - **The al-runner baseline asks only for the statements that ran** (R1537), where it asked for every statement of the app
-  and its dependencies. In a run over a whole large app a baseline request is seconds shorter and al-runner needs
-  less memory; a run over a few lines gains little. Verdicts and covering tests stay the same. An al-runner that does not know the short form is asked for the full list.
+  and the test app. In a run over a whole large app a baseline request is seconds shorter and al-runner needs
+  less memory; a run over a few lines gains little. Verdicts and covering tests stay the same. An al-runner that does not
+  know the short form is asked for the full list.
+- **A run made before this version can be neither resumed nor used as history** (R1523): `--resume` and `--resume-run`
+  refuse it, and `--skip-known-survivors` skips nothing. It did not record which LethAL measured it, so nobody can tell
+  whether its results still hold. This happens once; finish such a run with the LethAL that made it, or start again. From
+  now on the same goes for any run made by another LethAL.
+- **After an edit, `--resume` keeps old survivors where the code around them is unchanged, and measures every kill again**
+  (R1523). So a resume after an edit takes longer.
+- **Another AL compiler: a resume goes on from scratch** and says so at the start (R1523).
+- **After a change during a run, that run takes over nothing more from another run** (R1523): the AL compiler,
+  the client driver, LethAL itself, or a file of the app other than its AL and `app.json`, seen when a batch is built. It warns
+  `build-inputs-changed-during-run`.
+- **Known limit:** a .NET DLL replaced under the same name in an assembly probing folder is not seen. After such a
+  change, use neither `--resume` nor `--skip-known-survivors`.
 
 ### Fixed
+
+- **False kill: `--resume` no longer keeps a kill after an edit that can undo it** (R1523). Affected: `v0.1.0-alpha.2`,
+  `v0.1.0-alpha.3` and `v0.1.0-alpha.4`, only in a run resumed after an edit. A kill was kept when its own procedure was
+  unchanged, also when the edit was in code that procedure calls, or in a report layout, a translation, a resource or a
+  permission file. The test may pass now. To check a report made that way, run again without the flag.
+- **False survivor: an edit of `app.json` alone no longer reuses the old baseline on `--resume`** (R1523). A test that
+  failed before the edit and passes now was never tried, so a mutant it kills was reported `survived`. Same versions.
+- **`--skip-known-survivors` now sees a changed data file of the test project, another .NET helper and other demo data**
+  (R1523), as `--resume` already did. Before, it skipped a survivor that a test might kill now. Affected:
+  `v0.1.0-alpha.4` on al-runner v3; the older versions' al-runner backend was not checked.
 
 - **False kill: a trigger moved to another field, action or control no longer keeps its old result** (R1521). Affected:
   `v0.1.0-alpha.2`, `v0.1.0-alpha.3` and `v0.1.0-alpha.4`, only in a run that reuses results after the source was edited.

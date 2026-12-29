@@ -254,14 +254,27 @@ describe("R474: rule 2 carries only into an unchanged enclosing member", () => {
     expect(rowsB(second)).toEqual([`${B} @8 killed`]);
   });
 
-  test("control: an edit in ANOTHER member leaves B's unchanged procedure carrying `killed` (rule 2)", async () => {
+  // R1523: B's procedure may CALL the edited one, so the old test may pass now. Red: carry kills by rule 2 again.
+  test("an edit in ANOTHER member: B's `killed` is measured again, although B is unchanged (R1523)", async () => {
     const p = await project(["X := 2;"], [S, "Y := 5;"]);
     const store = new ResultsStore(":memory:");
     await interrupted(store, p);
     await p.writeA(["X := 3;"]);
     const backend = new SiteBackend({});
     const second = await runSession({ backend, store, ...p.dirs, selectorIds, resume: "last" });
-    expect(rowsB(second)).toEqual([`${B} @8 killed`, `${B} @9 error`]);
+    expect(rowsB(second)).toEqual([`${B} @8 survived`, `${B} @9 error`]);
+    expect(backend.activated).toContain(`${B}:8`);
+  });
+
+  test("control: an edit in ANOTHER member leaves B's unchanged procedure carrying `survived` (rule 2)", async () => {
+    const p = await project(["X := 2;"], [S, "Y := 5;"]);
+    const store = new ResultsStore(":memory:");
+    const dies = new SiteBackend({ [`${B}:9`]: "abort" });
+    await runSession({ backend: dies, store, ...p.dirs, selectorIds });
+    await p.writeA(["X := 3;"]);
+    const backend = new SiteBackend({ [`${B}:8`]: "fail" });
+    const second = await runSession({ backend, store, ...p.dirs, selectorIds, resume: "last" });
+    expect(rowsB(second)).toEqual([`${B} @8 survived`, `${B} @9 error`]);
     expect(backend.activated).not.toContain(`${B}:8`);
   });
 
@@ -674,7 +687,7 @@ ${guard}        ${S}
     expect(
       carryRecord(
         m,
-        { hash: "old", twins: new Set(), dependencyHash: "dep" },
+        { hash: "old", twins: new Set(), dependencyHash: "dep", sameAppFiles: true },
         { hash: "new", twins: new Set(), dependencyHash: "dep", refused },
         answer,
         answer,
@@ -686,7 +699,7 @@ ${guard}        ${S}
     expect(
       carryRecord(
         { ...m, memberHash: "x" },
-        { hash: "old", twins: new Set(), dependencyHash: "dep" },
+        { hash: "old", twins: new Set(), dependencyHash: "dep", sameAppFiles: true },
         { hash: "new", twins: new Set(), dependencyHash: "dep", refused: new Set() },
         () => undefined,
         (s) => (s === memberSiteOf(site, "x") ? "carried" : undefined),

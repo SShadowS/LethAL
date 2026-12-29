@@ -353,6 +353,20 @@ const allPass = () => [
   { method: "B", status: "pass" as const },
 ];
 
+// R1523. Red: drop `buildTools`. Without it no compiler is named on either side, which counts as equal.
+test("R1523: the backend names the compiler every batch is built with, by the version it prints", async () => {
+  const l = await layout();
+  const says = (stdout: string): ArtifactIo => ({
+    ...fakeAlc().io,
+    spawn: async () => ({ exitCode: 0, stdout, stderr: "" }),
+  });
+  const tools = (io: ArtifactIo) => backendOf(l, fakeV3(allPass).spawn, io).buildTools();
+  expect(await tools(says("Microsoft (R) AL Compiler version 18.1.43.24897\n"))).toEqual({
+    alc: "18.1.43.24897",
+  });
+  expect(await tools(says("something else"))).toEqual({ alc: null }); // known to be unknown, never absent
+});
+
 describe("§3 the compile proof", () => {
   test("deploy compiles the batch, then the test app against the batch app plus <deps> WITHOUT the stale target; v3 not started", async () => {
     const l = await layout();

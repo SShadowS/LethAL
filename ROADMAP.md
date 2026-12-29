@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**44 of 1494 records have work left (`tracked: PR-NNN` names the coord task).**
+**44 of 1496 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -489,6 +489,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1527** · Stored replay evidence of the BC reach prune (`LETHAL_BC_REACH_PRUNE_REUSE=1`) is used again after a change of a layout, of the AL compiler or of LethAL itself · [R1527.md](docs/roadmap/R1527.md) · tracked: PR-994
 - **R1528** · The hybrid gate (`--hybrid-from`) does not compare the app's layouts, translations and resources with those of the al-runner report, so an old al-runner verdict can stand after such an edit · [R1528.md](docs/roadmap/R1528.md) · tracked: PR-994
 - **R1530** · On al-runner v3, a survivor whose covering tests all ran alone can be false: the test that would kill it was refused at baseline. Checked on BC; a guard is built · [R1530.md](docs/roadmap/R1530.md) · closed 2026-12-29 — measured: by the rule fixed before the run, a guard is built (coord PR-987)
+- **R1531** · al-runner v3: a run that is KILLED after one of its files was replaced, and before LethAL's next check, keeps the rows measured since; with the old file put back, `--resume` carries them · [R1531.md](docs/roadmap/R1531.md) · closed 2026-12-29 — known limit
 
 ## Product gaps a real project hits
 
@@ -1541,6 +1542,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1522** · Legs TC and TS of the v3 gate lost their refused test on edge-add508f78: al-runner now serves the statement, so no leg proved the refused-cut tail there · [R1522.md](docs/roadmap/R1522.md) · done (750f20c10)
 - **R1524** · al-runner v3: requests thrown away and sent again grew back to about 8 % of request time, because the newer al-runner runs tests that it refuses only under a mutant; no fix of ours is worth it · [R1524.md](docs/roadmap/R1524.md) · closed 2026-12-29 — measured, no fix of ours: the refusal is al-runner's; reopen when the baseline of a gated…
 - **R1529** · al-runner keeps a number sequence that a passing test inserted before a trapped error, and BC removes it, so a later test of the codeunit can read another state (upstream #12434) · [R1529.md](docs/roadmap/R1529.md) · closed 2026-12-29 — reported upstream as al-runner #12434; the fix is theirs, no work of ours
+- **R1535** · al-runner keeps an action's Enabled value from before TestPage.GoToKey, so the next Invoke does nothing and a test BC passes can fail (upstream #10295, still so on edge-add508f78) · [R1535.md](docs/roadmap/R1535.md) · closed 2026-12-29 — an al-runner fault, open upstream as #10295; nothing to build in LethAL
 - **R1537** · al-runner v3: each baseline request built and sent the coverage of every statement of the app and its dependencies, though LethAL reads only those that ran · [R1537.md](docs/roadmap/R1537.md) · tracked: PR-986
 
 ---

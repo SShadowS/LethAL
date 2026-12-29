@@ -113,7 +113,7 @@ describe("filterHistory", () => {
   const prior = {
     keys: new Set([survivorKey]),
     sites: new Set<string>(),
-    recorded: { hash: "same", twins: null, dependencyHash: "dep" },
+    recorded: { hash: "same", twins: null, dependencyHash: "dep", sameAppFiles: true },
     faced: { byKey: new Map(), bySite: new Map() },
   };
   const current = () => ({
