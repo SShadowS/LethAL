@@ -182,6 +182,7 @@ test("countCauses: a test with two causes counts under both", () => {
     added: [ref(1, "N")],
     gone: [ref(1, "G"), ref(1, "H")],
     codeunits: [],
+    thenTests: [],
   });
   expect(got).toBe("2 code, 1 mock, 1 new, 2 gone");
 });

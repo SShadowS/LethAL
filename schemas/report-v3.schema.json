@@ -1514,7 +1514,8 @@
                     "additionalProperties": false,
                     "required": [
                       "site",
-                      "killers"
+                      "killers",
+                      "wasKill"
                     ],
                     "properties": {
                       "site": {
@@ -1554,6 +1555,9 @@
                         "items": {
                           "type": "string"
                         }
+                      },
+                      "wasKill": {
+                        "type": "boolean"
                       }
                     }
                   }
@@ -1682,6 +1686,7 @@
             "notGreen",
             "flipped",
             "left",
+            "killerNotGreen",
             "batches"
           ],
           "properties": {
@@ -1749,6 +1754,12 @@
                     ]
                   }
                 }
+              }
+            },
+            "killerNotGreen": {
+              "type": "array",
+              "items": {
+                "type": "string"
               }
             },
             "batches": {

@@ -70,6 +70,8 @@ export interface ChangedTests {
    * variables, so an edit of one can change what the next one does.
    */
   readonly codeunits: readonly TestMethodRef[];
+  /** The older tests of those codeunits, under the names they had then. */
+  readonly thenTests: readonly TestMethodRef[];
   /** Why every test counts, when the walk could not tell them apart. */
   readonly everyTest?: string;
 }
@@ -462,6 +464,7 @@ export function changedTests(
     added,
     gone,
     codeunits: is.tests.filter((t) => ids.has(t.codeunitId)),
+    thenTests: was.tests.filter((t) => ids.has(t.codeunitId)),
     ...(everyTest !== undefined ? { everyTest } : {}),
   };
 }

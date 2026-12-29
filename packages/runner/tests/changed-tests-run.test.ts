@@ -28,6 +28,8 @@ const CHANGED: ChangedTests = {
   added: [],
   gone: [],
   codeunits: [T, N],
+  // The codeunit had another name then.
+  thenTests: [T, N, { ...T, codeunitName: "Old" }],
 };
 
 const PROCS = ["Killed by T", "Killed by U", "Survived", "Not Reached"] as const;
@@ -127,7 +129,7 @@ describe("planChangedTests", () => {
   test("a gone test: its codeunit's kills count, and with no test left nothing is probed", async () => {
     let asked = 0;
     const run = await planned({
-      changed: { changed: [], added: [], gone: [T], codeunits: [] },
+      changed: { changed: [], added: [], gone: [T], codeunits: [], thenTests: [T] },
       probe: async () => {
         asked++;
         return [];
@@ -157,6 +159,14 @@ describe("planChangedTests", () => {
     expect(await less({ probe: redN })).toEqual([]);
   });
 
+  test("a green neighbour without coverage: nobody can say it reaches less", async () => {
+    const probe = async (): Promise<ProbeRow[]> => [
+      row(T, ["Survived"]),
+      { ref: N, verdict: { outcome: "pass" } },
+    ];
+    expect((await planned({ probe })).reachesLess).toEqual([]);
+  });
+
   test("nothing of the app in any coverage: the probe failed if unchanged N was there before, else said", async () => {
     const probe = async () => [row(T, []), row(N, [])];
     await expect(plan({ probe })).rejects.toThrow("unchanged ones had: Tests 1.N");
@@ -169,6 +179,10 @@ describe("planChangedTests", () => {
     const errorBy = (coveringTests: readonly string[]) =>
       was.map((r) => (r.rowId === 4 ? { ...r, verdict: "error" as const, coveringTests } : r));
     expect(toMeasure(await planned({ was: errorBy(["Tests 2.U"]) }))).toHaveLength(2);
+    // An unchanged codeunit of another namespace has the name that the changed one had then.
+    const twin = { ...U, codeunitId: 9, codeunitName: "Old", method: "T" };
+    const two = await planned({ was: errorBy(["Old.T"]), tests: [T, N, U, twin] });
+    expect(toMeasure(two)).toHaveLength(3);
     for (const met of ["Tests 1.N", "Tests 7.Old Name"])
       expect(toMeasure(await planned({ was: errorBy(["Tests 2.U", met]) }))).toHaveLength(3);
   });
@@ -199,9 +213,10 @@ describe("checkAgainstBaseline", () => {
       missed: [...c.missed],
       killerGone: [...c.killerGone],
       notGreen: c.notGreen.map((t) => t.method),
+      killerNotGreen: [...c.killerNotGreen],
     };
   };
-  const NOTHING = { flipped: [], missed: [], killerGone: [], notGreen: [] };
+  const NOTHING = { flipped: [], missed: [], killerGone: [], notGreen: [], killerNotGreen: [] };
   const holds = row(U, ["Killed by U"]);
 
   test("a baseline that says the same", async () => {
@@ -229,7 +244,23 @@ describe("checkAgainstBaseline", () => {
     expect(await check([...more, holds])).toEqual({ ...NOTHING, missed: ["M4"] });
     const red = [row(T, ["Killed by U", "Survived"], "fail"), row(N, ["Survived"])];
     // U is another codeunit's: red or green, it is no answer about the changed tests.
-    expect(await check([...red, holds])).toEqual({ ...NOTHING, flipped: ["T"], notGreen: ["T"] });
+    const told = { flipped: ["T"], notGreen: ["T"], killerNotGreen: ["M1"] };
+    expect(await check([...red, holds])).toEqual({ ...NOTHING, ...told });
+  });
+
+  test("a row that names no killer: a red test it was run with, or any red changed one, may have been it", async () => {
+    const errorBy = (coveringTests: readonly string[]) =>
+      was.map((r) => (r.rowId === 4 ? { ...r, verdict: "error" as const, coveringTests } : r));
+    const of = async (met: readonly string[], ...baseline: ProbeRow[]) => {
+      const run = await planned({ was: errorBy(met) });
+      return [...checkAgainstBaseline(run, baseline, new Map()).killerNotGreen];
+    };
+    const redU = row(U, [], "fail");
+    expect(await of(["Tests 1.T", "Tests 2.U"], ...PROBE, redU)).toEqual(["M4"]);
+    expect(await of(["Tests 1.T"], ...PROBE, redU)).toEqual([]);
+    expect(await of(["Tests 1.T"], row(T, ["Survived"]), row(N, [], "fail"), holds)).toEqual([
+      "M4",
+    ]);
   });
 });
 
@@ -239,6 +270,7 @@ test("whyLeft: what the baseline found goes before the plan's reason", () => {
     missed: new Set(["M4"]),
     killerGone: new Set(["M3"]),
     notGreen: [],
+    killerNotGreen: new Set(),
   };
   expect(whyLeft("M3", "killed-by-unchanged", check)).toBe("killer-gone");
   expect(whyLeft("M4", "not-reached", check)).toBe("probe-missed");
@@ -252,6 +284,7 @@ test("answerOf: never a survivor, and a result that moved between probe and base
     missed: new Set(),
     killerGone: new Set(),
     notGreen: [],
+    killerNotGreen: new Set(),
   };
   const flipped = { ...same, flipped: [T] };
   const go = (verdict: Parameters<typeof answerOf>[0], check = same, note?: string) =>

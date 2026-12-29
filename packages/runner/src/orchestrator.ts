@@ -11416,9 +11416,10 @@ async function runSessionBody(
     missed: new Set(),
     killerGone: new Set(),
     notGreen: [],
+    killerNotGreen: new Set(),
   };
-  // Whether a test run of this session gave such an answer: a late error then leaves a report, as after a verdict.
-  let answered = false;
+  // The batches in which a test run gave such an answer: a late error treats them as those with a verdict.
+  const answered = new Set<number>();
   setChangedTestsAsk(
     cfg.store,
     changedRun === undefined
@@ -11427,7 +11428,7 @@ async function runSessionBody(
           const asked = changedRun?.plan.reached.get(m.mutantId);
           if (asked === undefined) return undefined;
           const given = answerOf(verdict, asked, baselineCheck, note);
-          answered ||= given.answer !== "not-known";
+          if (given.answer !== "not-known") answered.add(scoringBatch);
           return given;
         },
   );
@@ -14000,7 +14001,7 @@ async function runSessionBody(
     const endedItself = endCheck && (safety.isUnsafe || timeBudget.reached !== undefined);
     const late =
       trust !== undefined &&
-      (hasOwnVerdict(outcomes) || answered || endedItself) &&
+      (hasOwnVerdict(outcomes) || answered.size > 0 || endedItself) &&
       !(err instanceof ResumeBaselineDriftError || err instanceof ResumeNoGreenBaselineError);
     // The error itself stays in the log, stack and causes included: before the store write below, which can throw.
     if (late) console.error(`[lethal] al-runner-v3-late-error: ${inspect(caught)}`);
@@ -14008,7 +14009,10 @@ async function runSessionBody(
       console.error(`[lethal] al-runner-v3-late-error: found after it: ${inspect(drift)}`);
     // A doubtful batch is taken back even when this run rejects: `--resume` would carry its rows and its baseline.
     const batches = doubtfulBatches(
-      outcomes,
+      [
+        ...outcomes,
+        ...[...answered].map((batchIndex) => ({ verdict: "survived" as const, batchIndex })),
+      ].sort((a, b) => a.batchIndex - b.batchIndex),
       currentBatch,
       reachesProvenBatch(judged) ? undefined : provenThrough,
     );

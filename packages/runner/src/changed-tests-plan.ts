@@ -30,7 +30,7 @@ export interface PlanInputs {
   readonly refusedToday: ReadonlySet<string>;
   /** The codeunits of every changed, new or gone test. */
   readonly codeunits: ReadonlySet<number>;
-  /** `Codeunit.Method` of every test of today outside those codeunits. */
+  /** `Codeunit.Method` of every test of today outside those codeunits, without a name one of theirs had then. */
   readonly unchanged: ReadonlySet<string>;
   /** The changed tests that reach the mutant now; "unknown" when coverage cannot tell. */
   readonly reach: (m: PlannedMutant) => readonly string[] | "unknown";
@@ -44,9 +44,17 @@ export type WhyNotMeasured =
   /** The same, but its procedure is new or changed: what the older run said does not hold. */
   | "not-reached-changed";
 
+export interface LostKiller {
+  readonly killers: readonly KillerRow[];
+  /** false: the older run has only an error there, so it does not say that a test killed it. */
+  readonly wasKill: boolean;
+  /** Present: a row of it names no killer. The tests that row was run with, as `Codeunit.Method`. */
+  readonly unnamed?: readonly string[];
+}
+
 export interface MeasurementPlan {
   /** A changed or gone test killed it, or may have. `killers` run first, then the other tests. */
-  readonly lostKiller: ReadonlyMap<string, { readonly killers: readonly KillerRow[] }>;
+  readonly lostKiller: ReadonlyMap<string, LostKiller>;
   /** Every other mutant a changed test reaches, with those tests and no others. */
   readonly reached: ReadonlyMap<string, readonly string[]>;
   readonly left: ReadonlyMap<
@@ -144,16 +152,22 @@ function joined(p: PlanInputs) {
 
 export function planMeasurement(p: PlanInputs): MeasurementPlan {
   const { was, is, heirs } = joined(p);
-  const lostKiller = new Map<string, { killers: readonly KillerRow[] }>();
+  const lostKiller = new Map<string, LostKiller>();
   const excused: Array<MeasurementPlan["excused"][number]> = [];
   for (const r of p.was) {
     if (!mayBeLost(r, p)) continue;
     const today = heirs(r);
     const killer = p.killers.get(r.rowId);
     for (const m of today) {
-      const known = lostKiller.get(m.mutantId)?.killers ?? [];
+      const known = lostKiller.get(m.mutantId);
       lostKiller.set(m.mutantId, {
-        killers: killer !== undefined ? [...known, killer] : known,
+        killers: [...(known?.killers ?? []), ...(killer !== undefined ? [killer] : [])],
+        wasKill: known?.wasKill === true || isKill(r),
+        ...(killer === undefined
+          ? { unnamed: [...(known?.unnamed ?? []), ...(r.coveringTests ?? [])] }
+          : known?.unnamed !== undefined
+            ? { unnamed: known.unnamed }
+            : {}),
       });
     }
     const refused = p.refusedToday.has(coarseIdentityTupleOf(rowFields(r)));

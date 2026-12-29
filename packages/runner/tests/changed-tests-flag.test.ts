@@ -4,7 +4,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { initParser } from "@lethal/engine";
 import type { MutantManifest, MutantManifestEntry } from "@lethal/schemata";
-import { AlRunnerV3UnprovenBatchError } from "../src/al-runner-v3-backend";
+import {
+  AlRunnerV3DependencySkippedError,
+  AlRunnerV3UnprovenBatchError,
+} from "../src/al-runner-v3-backend";
 import type {
   BackendCapabilities,
   BackendStatus,
@@ -23,7 +26,7 @@ import { removeScratchDir } from "./helpers/scratch";
 
 /** One assignment a procedure, so what a mutant is worth is decided by the procedure's name. */
 const PROCS = ["Lost", "Held", "Open", "Idle"] as const;
-type Proc = (typeof PROCS)[number];
+type Proc = (typeof PROCS)[number] | "Zed";
 const appOf = (value: number) => `codeunit 50100 "App"
 {
 ${PROCS.map((p) => `    procedure ${p}()\n    var\n        X: Integer;\n    begin\n        X := ${p === "Idle" ? value : 1};\n    end;\n`).join("\n")}}
@@ -117,7 +120,7 @@ class Stub implements ExecutionBackend {
         granularity: "procedure",
         entries: does.enters.map((procedure) => ({
           objectType: "Codeunit",
-          objectId: 50100,
+          objectId: procedure === "Zed" ? 50101 : 50100,
           procedure,
         })),
       },
@@ -180,7 +183,18 @@ async function world() {
   const full = await run(BEFORE);
   const third = (methods: Readonly<Record<string, number>>) =>
     Bun.write(join(testDir, "Third.Codeunit.al"), suite(50202, methods));
-  return { store, app, tests, third, run, full: full.report };
+  const renamed = (methods: Readonly<Record<string, number>>) =>
+    Bun.write(
+      join(testDir, "First.Codeunit.al"),
+      suite(50200, methods).replace("Tests 50200", "Renamed"),
+    );
+  // A second object of the app, so a batch of its own.
+  const zed = () =>
+    Bun.write(
+      join(projectDir, "Zed.Codeunit.al"),
+      'codeunit 50101 "Zed"\n{\n    procedure Zed()\n    var\n        X: Integer;\n    begin\n        X := 1;\n    end;\n}\n',
+    );
+  return { store, app, tests, third, renamed, zed, run, full: full.report };
 }
 const flag = { changedTests: { maxTests: 100 } };
 
@@ -241,7 +255,13 @@ describe("--changed-tests, a whole session", () => {
       },
     });
     expect(codes(c?.planned.plan?.reached ?? [])).toEqual(codes(of("Open")));
-    expect(c?.checked).toEqual({ notGreen: [], flipped: [], left: [], batches: 1 });
+    expect(c?.checked).toEqual({
+      notGreen: [],
+      flipped: [],
+      left: [],
+      killerNotGreen: [],
+      batches: 1,
+    });
 
     expect(report.mutationScore).toBeNull();
     expect(report.validity.caveats).toContain("narrowed");
@@ -275,11 +295,63 @@ describe("--changed-tests, a whole session", () => {
     );
     const n = report.mutants.length;
     const text = renderConsole(report);
-    expect(text).toContain(`${n} reached by no test any more`);
+    // Nothing says it was a kill, so it is no lost one.
+    expect(text).toContain("0 KILLED BY NO COVERING TEST ANY MORE, 0 reached by no test any more");
+    expect(text).toContain(`${n} not killed now and only an error in run 1`);
     expect(text).toContain(`Run 1 names no killer in ${n} row(s)`);
     // T kills it again: whether it did then, the older run does not say.
     const again = await w.run({ ...BEFORE, N: away }, flag);
-    expect(renderConsole(again.report)).toContain(`${n} killed, and which of the two is not known`);
+    expect(renderConsole(again.report)).toContain(`${n} killed, and by which of the two`);
+  });
+
+  test("a codeunit with a new name: its test is the same killer, and red it lost no kill", async () => {
+    const w = await world();
+    await w.renamed({ T: 2, N: 1 });
+    const same = await w.run(BEFORE, flag);
+    const n = same.report.mutants.length;
+    expect(renderConsole(same.report)).toContain(`${n} still killed by it, 0 by another test`);
+    const T: Behaviour = { enters: ["Lost", "Open"], kills: ["Lost"], red: true };
+    const { report } = await w.run({ ...BEFORE, T }, flag);
+    const text = renderConsole(report);
+    expect(text).toContain("0 KILLED BY NO COVERING TEST ANY MORE");
+    expect(text).toMatch(/Not known:\n {4}M\d+ .*: Renamed\.T: does not pass now/);
+    expect(exitCodeForReport(report)).toBe(4);
+  });
+
+  test("an unchanged killer that needed the tests before it, red now: not known", async () => {
+    const w = await world();
+    w.store.db.run(
+      "UPDATE mutants SET failure_note = '[singleinstance-carry-killed]' WHERE procedure_name = 'Held'",
+    );
+    await w.tests({ T: 2, N: 1 });
+    const T: Behaviour = { enters: ["Lost", "Open", "Held"], kills: ["Lost"] };
+    const U: Behaviour = { enters: ["Held", "Open"], kills: ["Held"], red: true };
+    const text = renderConsole((await w.run({ ...BEFORE, T, U }, flag)).report);
+    expect(text).toContain("0 KILLED BY NO COVERING TEST ANY MORE");
+    expect(text).toMatch(/App\.Held .*: Tests 50201\.U: does not pass now/);
+  });
+
+  test("a late error that doubts a proven batch takes back one that holds only answers", async () => {
+    const w = await world();
+    await w.zed();
+    await w.run(BEFORE);
+    await w.third({ New: 1 });
+    spyOn(console, "error").mockImplementation(() => {});
+    const New: Behaviour = { enters: ["Open", "Zed"], kills: ["Open", "Zed"] };
+    const { report, ran } = await w.run(
+      { ...BEFORE, New },
+      { ...flag, maxGuardsPerBatch: 1 },
+      (_method, backend) => {
+        // The probe, the first batch, and then the second.
+        if (backend.ran.length === 3) throw new AlRunnerV3DependencySkippedError(["x"]);
+      },
+    );
+    expect(ran).toHaveLength(3);
+    expect(ran[1]).toContain("New@Open");
+    const answers = report.changedTests?.answers ?? [];
+    expect(answers.length).toBeGreaterThan(0);
+    expect(new Set(answers.map((a) => a.answer))).toEqual(new Set(["not-known"]));
+    expect(exitCodeForReport(report)).toBe(3);
   });
 
   test("a changed killer that is red now did not meet the mutant: not known, and no lost kill", async () => {
@@ -312,6 +384,8 @@ describe("--changed-tests, a whole session", () => {
       expect(a).not.toHaveProperty("killingTest");
     }
     expect(renderConsole(report)).toContain("0 now killed by them");
+    // Its baseline is taken back too, so nothing says that the unchanged killers still pass.
+    expect(renderConsole(report)).toContain("NOT CHECKED whether");
     expect(exitCodeForReport(report)).toBe(3);
   });
 

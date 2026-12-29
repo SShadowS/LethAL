@@ -187,9 +187,20 @@ measured, and the summary says so (R1525). A deleted line adds no mutant; name t
 **After a change to tests, use `--changed-tests`** (al-runner-v3 only). It needs one finished full run in the same `--db`,
 made with the same settings and with `"isolation": "test"` in the `alRunnerV3` section. Read `changedTests` in the report,
 not a score: `mutationScore` is null.
-- `mutants` holds those a changed or removed test had killed, measured with every covering test. A `survived` there is a
-  kill that was lost: strengthen the test. Not so if one of its `changedTests.planned.plan.lostKiller[].killers` stands in
-  `planned.probeNotGreen` or `checked.notGreen`: that test does not pass now, so it never met the mutant. Repair it first.
+- `mutants` holds those a changed or removed test had killed, measured with every covering test. A `survived` or
+  `no-coverage` there is a kill that was lost: strengthen the test. Two exceptions. If its code stands in
+  `changedTests.checked.killerNotGreen`, a test that had killed it does not pass now and never met it: repair that test
+  first. If its entry in `changedTests.planned.plan.lostKiller` has `wasKill: false`, the older run had only an error
+  there, so nobody knows whether a kill was lost.
+- **A lost kill does not change the exit code**, as a survivor does not in any run. To fail a CI on one, read the report.
+  This exits `1` if a kill was lost; what the run does not know, it does not count:
+
+  ```bash
+  jq -e '.changedTests as $c
+    | [$c.planned.plan.lostKiller[]? | select(.wasKill) | .site.mutantCode] - $c.checked.killerNotGreen as $was
+    | [.mutants[] | select(.verdict == "survived" or .verdict == "no-coverage") | .mutantCode]
+    | any(.[]; IN($was[])) | not' report.json
+  ```
 - `changedTests.answers` holds the other mutants the changed tests reach, measured with those tests alone. `not-killed`
   is not a survivor, because the other tests were not asked.
 - `changedTests.planned.changed[].kills` of 0 means the older run cannot say whether that test became weaker: it only

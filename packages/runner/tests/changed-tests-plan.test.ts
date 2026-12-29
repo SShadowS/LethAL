@@ -73,7 +73,7 @@ describe("planMeasurement: which mutants", () => {
     for (const memberHash of ["m", "other"]) {
       const p = inputs({ was: [row(1)], killedBy: [T], is: [mutant("M1", { memberHash })] });
       expect(places(p)).toEqual({ M1: "lost" });
-      expect(planMeasurement(p).lostKiller.get("M1")).toEqual({ killers: [T] });
+      expect(planMeasurement(p).lostKiller.get("M1")).toEqual({ killers: [T], wasKill: true });
     }
   });
 
@@ -125,7 +125,10 @@ describe("planMeasurement: which mutants", () => {
       const was = [coveringTests === undefined ? bare : { ...bare, coveringTests }];
       const p = inputs({ was, is: [mutant("M1")] });
       expect(places(p)).toEqual({ M1: "lost" });
-      expect(checkPlan(p, planMeasurement(p))).toEqual(new Map([[NO_KILLER, 1]]));
+      const plan = planMeasurement(p);
+      expect(checkPlan(p, plan)).toEqual(new Map([[NO_KILLER, 1]]));
+      const unnamed = coveringTests ?? [];
+      expect(plan.lostKiller.get("M1")).toEqual({ killers: [], wasKill: false, unnamed });
     }
   });
 
@@ -244,7 +247,7 @@ test("a kill that needed several codeunits is measured again, whichever test it 
   const was = [row(1, { failureNote: "x [singleinstance-carry-killed] y" })];
   const p = inputs({ was, killedBy: [U], is: [mutant("M1")] });
   expect(places(p)).toEqual({ M1: "lost" });
-  expect(planMeasurement(p).lostKiller.get("M1")).toEqual({ killers: [U] });
+  expect(planMeasurement(p).lostKiller.get("M1")).toEqual({ killers: [U], wasKill: true });
 });
 
 describe("checkPlan: each sum fails when something is dropped", () => {

@@ -116,7 +116,8 @@ const without = (files: Files, file: string): Files =>
 
 describe("changedTests", () => {
   test("nothing changed, nothing counts; an edit nobody reaches does not count either", () => {
-    expect(compare(BASE, BASE)).toEqual({ changed: [], added: [], gone: [], codeunits: [] });
+    const none = { changed: [], added: [], gone: [], codeunits: [], thenTests: [] };
+    expect(compare(BASE, BASE)).toEqual(none);
     const unused = edit(BASE, "helper.al", "Unused()\n    begin", `Unused()\n    ${EDIT}`);
     expect(names(compare(BASE, unused))).toEqual([]);
   });

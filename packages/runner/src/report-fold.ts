@@ -758,7 +758,7 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
   let hybridConfiguration: HybridRecord["configuration"];
   const hybridDecisions: HybridBatchDecision[] = [];
   let changedPlanned: ChangedTestsPlanned | undefined;
-  const changedChecks: ChangedTestsChecked[] = [];
+  const changedChecks: Array<{ batchIndex: number; checked: ChangedTestsChecked }> = [];
   const changedAnswers: Array<{ batchIndex: number; answer: ChangedTestsAnswered }> = [];
   let v3Settings: Readonly<Record<string, string | boolean>> | undefined;
   let dependencyReportSources: readonly DependencyReportSourceRecord[] | undefined;
@@ -1154,7 +1154,7 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
         changedPlanned = e.planned;
         break;
       case "changed-tests-checked":
-        changedChecks.push(e.checked);
+        changedChecks.push(e);
         break;
       case "changed-tests-answer":
         changedAnswers.push(e);

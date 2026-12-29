@@ -63,8 +63,14 @@ export async function planChangedTests(a: {
     (t) => green.has(testKeyOf(t)) && !differs.has(testKeyOf(t)),
   );
   const mine = new Set(changed.codeunits.map(testKeyOf));
+  // Two codeunits of different namespaces can have one name, and an older row holds the name alone.
+  const theirs = new Set(changed.thenTests.map(qualified));
+  const others = a.tests.filter((t) => !mine.has(testKeyOf(t))).map(qualified);
+  const covered = new Set(
+    probe.filter((r) => r.verdict.coverage !== undefined).map((r) => testKeyOf(r.ref)),
+  );
   const inputs = {
-    unchanged: new Set(a.tests.filter((t) => !mine.has(testKeyOf(t))).map(qualified)),
+    unchanged: new Set(others.filter((t) => !theirs.has(t))),
     was: a.was,
     killers: a.killers,
     is: mutants,
@@ -80,7 +86,14 @@ export async function planChangedTests(a: {
     probe,
     killsOf: checkPlan(inputs, plan),
     noneReaches: noneReaches(a.was, unchanged, probe),
-    reachesLess: a.appChanged ? [] : reachesLess(a.was, unchanged, mutants, reach),
+    reachesLess: a.appChanged
+      ? []
+      : reachesLess(
+          a.was,
+          unchanged.filter((t) => covered.has(testKeyOf(t))),
+          mutants,
+          reach,
+        ),
   };
 }
 
@@ -122,6 +135,8 @@ export interface BaselineCheck {
   readonly killerGone: ReadonlySet<string>;
   /** Changed or new tests that do not pass now: what they decide is not known. */
   readonly notGreen: readonly TestMethodRef[];
+  /** Of `plan.lostKiller`: an older killer, or a test that may have been it, does not pass now, so it met no mutant. */
+  readonly killerNotGreen: ReadonlySet<string>;
 }
 
 /** What the run's own baseline says of the plan. `refused`: as in `planChangedTests`. */
@@ -158,6 +173,13 @@ export function checkAgainstBaseline(
     });
   };
   const mine = new Set(codeunits.map(testKeyOf));
+  // By id, over the whole suite: a codeunit can have a new name, and an unchanged test can have been the killer.
+  const red = [...run.probe, ...baseline]
+    .filter((r) => r.verdict.outcome !== "pass")
+    .map((r) => r.ref);
+  const redKeys = new Set(red.map(testKeyOf));
+  const redNames = new Set(red.map(qualified));
+  const changedIsRed = red.some((t) => mine.has(testKeyOf(t)));
   return {
     flipped,
     missed,
@@ -165,6 +187,17 @@ export function checkAgainstBaseline(
     notGreen: baseline
       .filter((r) => mine.has(testKeyOf(r.ref)) && r.verdict.outcome !== "pass")
       .map((r) => r.ref),
+    killerNotGreen: new Set(
+      [...run.plan.lostKiller]
+        .filter(
+          ([, { killers, unnamed }]) =>
+            killers.some((k) =>
+              redKeys.has(testKeyOf({ ...k, codeunitName: k.codeunitName ?? "" })),
+            ) ||
+            (unnamed !== undefined && (changedIsRed || unnamed.some((t) => redNames.has(t)))),
+        )
+        .map(([id]) => id),
+    ),
   };
 }
 
