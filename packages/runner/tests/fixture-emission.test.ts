@@ -139,7 +139,8 @@ import { removeScratchDir } from "./helpers/scratch";
 // re-pinned (was 378b515c, 4fadbddf, f88ec46b, bb544810, 18dc0ab8). Measured entry by entry: only `memberHash` moved, on
 // every entry, one new value for each old one; no `.al` file moved.
 // R1477: sandbox-hang's `HangLogic.Codeunit.al` re-pinned because three comment lines were reworded at equal UTF-16 length
-// (was a9df23d1). Its manifest did not move.
+// (was a9df23d1), and so are sandbox-data's `DataCaseOps`, `DataSetOps` and `DataTemporalOps`, one comment line each (was
+// e6416095, 885f0492, 4ff5de7b). No manifest moved.
 const PINNED: Record<
   string,
   {
@@ -173,7 +174,7 @@ const PINNED: Record<
       "DataBlankOps.Codeunit.al":
         "6df4e39d32fb9908869f5f7496cf36d65b2f32250d471f4e25a10a8d716e47cc",
       "DataBuilder.Codeunit.al": "41f1a3e723e3008f86a3c6a5f5e0d9d39862181b61b45af92d7740a0cb26e965",
-      "DataCaseOps.Codeunit.al": "e6416095561a49e3c00de5d659b2bc2cd1deef45bbeeb37f10c459ddf42e70e7",
+      "DataCaseOps.Codeunit.al": "d316906fa6f6d3085e4a3637ca7e6519d85efcb8fdf4399a450c7b2cb0dff4ce",
       "DataCommitOps.Codeunit.al":
         "73bec2a9ad2cecc2f8f02963b36d0d7ec582fae91f1efc32f96658f0f2a48dec",
       "DataCommitTarget.Codeunit.al":
@@ -197,7 +198,7 @@ const PINNED: Record<
         "80bf7630ceec0f204fe31efc5b2a473c3e4431367daf27c1b451bf5216bbbfb1",
       "DataScopeProbe.Page.al": "15684d61fd258663152d6e86d54b67504e9864100063d592a5c65e3934d7445d",
       "DataScopeProbe.Table.al": "bb68cb3da170332582e0510a164bb6865fb426c949b558525c2080ab4bbfaac1",
-      "DataSetOps.Codeunit.al": "885f049254942532f23ebe563a1f8bdcb5609f2d7b9cd919587e7f588f0e6927",
+      "DataSetOps.Codeunit.al": "5b2b599de30db9228a8c8983aa541ea7c9441f3755c54b5b01af989d322e7134",
       "DataShadow.Table.al": "e974229096eaf59b0ec7290afc13de4e9a3de0d48a2c0775d0c0071a704c8c0e",
       "DataShiftOps.Codeunit.al":
         "0cee9bdb59d86d7bfd34c53a512db42cfa62ba7287c8d9c2c09dff7733841444",
@@ -206,7 +207,7 @@ const PINNED: Record<
       "DataSwapOps.Codeunit.al": "33810224ca48874c5e878fd7b627103dced9d780ff9034420cd37623dce6a479",
       // R985: the Date/DateTime stand-in 17530101D -> 17540102D (was f40de380...e742).
       "DataTemporalOps.Codeunit.al":
-        "4ff5de7b6158e9964140f41440a717d9b0f8caa108f0b60fac7d1cf53dfa9faf",
+        "8b556f61900075675e8e45b87abbefbc793135d0b0f97b8729e8fc1b4c0dc53e",
       "DataTriggerProbe.Table.al":
         "05731a426ed28e7da754e643d5509f7a8879f8b7d8635ac9fcfb0d9fd0e924f2",
       "DataValidateOps.Codeunit.al":

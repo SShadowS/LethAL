@@ -4,7 +4,7 @@
 // correct for `not (A = B)` and `not (A and B)`, which that operator does claim. It is wrong for
 // everything else, because `negate-conditional` targets `comparison_expression` and
 // `logical_expression` and NOTHING more -- so `not (X in [...])` was ceded to an operator that does
-// not want it, and reached by neither. Measured on do-rel2/Cloud: 15 `if` guards, 13 marginal.
+// not want it, and reached by neither. Measured on a real corpus: 15 `if` guards, 13 marginal.
 //
 // This arm exists because the fix adds ZERO sites on every other fixture. A change no live gate
 // exercises is R56's shape: a docs-only commit once deleted a procedure body and `itest:tables`

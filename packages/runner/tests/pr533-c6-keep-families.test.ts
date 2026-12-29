@@ -19,11 +19,8 @@ const homes = (line: string) =>
 describe("PR-533: c6's mutant-phase refusal families", () => {
   // Red: remove any of the three PR56_KEPT rows.
   test.each([
-    ["event-bound-by-id-getprintername", BY_ID("C6 Printer Subscriber", "OnAfterFindPrinter")],
-    [
-      "event-bound-by-id-getprintername",
-      BY_ID("ABCDEFGHIJKLMNOPQRSTUVWXYZ1234", "OnAfterFindPrinter"),
-    ], // 30, the bound
+    ["event-bound-by-id-getprintername", BY_ID("C6 Printer Subscriber", "NotePrinter")],
+    ["event-bound-by-id-getprintername", BY_ID("ABCDEFGHIJKLMNOPQRSTUVWXYZ1234", "NotePrinter")], // 30, the bound
     ["event-bound-by-id-getprintername", BY_ID("Printer Mgt.", "A")],
     ["missing-object-error-text", MISSING],
     ["report-column-includecaption", CAPTION("Twice")],
@@ -37,15 +34,15 @@ describe("PR-533: c6's mutant-phase refusal families", () => {
 
   // Red: widen a slot, or loosen a fixed part: each line below would be kept unmeasured.
   test.each([
-    ["a codeunit name of 31", BY_ID(`A${"b".repeat(30)}`, "OnAfterFindPrinter")],
-    ["a quote in the codeunit name", BY_ID('Printer "Mgt"', "OnAfterFindPrinter")],
-    ["an empty codeunit name", BY_ID("", "OnAfterFindPrinter")],
+    ["a codeunit name of 31", BY_ID(`A${"b".repeat(30)}`, "NotePrinter")],
+    ["a quote in the codeunit name", BY_ID('Printer "Mgt"', "NotePrinter")],
+    ["an empty codeunit name", BY_ID("", "NotePrinter")],
     ["a routine of 31", BY_ID("C6 Printer Subscriber", `O${"n".repeat(30)}`)],
     ["a routine with an underscore", BY_ID("C6 Printer Subscriber", "On_After")],
-    ["another event", BY_ID("C6 Printer Subscriber", "OnAfterFindPrinter", "getfilename")],
+    ["another event", BY_ID("C6 Printer Subscriber", "NotePrinter", "getfilename")],
     [
       "another publisher id",
-      BY_ID("C6 Printer Subscriber", "OnAfterFindPrinter", "getprintername", "2000000004"),
+      BY_ID("C6 Printer Subscriber", "NotePrinter", "getprintername", "2000000004"),
     ],
     ["a page subscriber", BY_ID("C6 Printer Subscriber", "X").replace(': codeunit "', ': page "')],
     [
@@ -74,10 +71,7 @@ describe("PR-533: c6's mutant-phase refusal families", () => {
 
   // PR-737 (spec 2026-12-10-pr737-byid-skip-flags.md): edge 529ff818c's wording names the Skip flags.
   const FLAGS = (clause: string) =>
-    BY_ID("C6 Printer Subscriber", "OnAfterFindPrinter").replace(
-      "2000000005;",
-      `2000000005${clause};`,
-    );
+    BY_ID("C6 Printer Subscriber", "NotePrinter").replace("2000000005;", `2000000005${clause};`);
   // Red: drop the slot, or one of the two pairs.
   test.each([
     ["true, true (DO, measured)", FLAGS(" with the Skip flags true, true")],

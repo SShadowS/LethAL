@@ -97,7 +97,7 @@
       "mutants": 4
     },
     "fixtures/sandbox-data/src/DataCaseOps.Codeunit.al": {
-      "sha256": "d822ae91d963fadeec7a979bc2336c8adebc21e3089c6016f8ef90bd97336a57",
+      "sha256": "26963488149d952454984e9126cb3645f4f6d88a5e766ee355f372ef0fb72cdd",
       "mutants": 13
     },
     "fixtures/sandbox-data/src/DataCommitOps.Codeunit.al": {
@@ -161,7 +161,7 @@
       "mutants": 9
     },
     "fixtures/sandbox-data/src/DataSetOps.Codeunit.al": {
-      "sha256": "76f3a991b6f757478ef32e511b186ae2116ba5bc7b85cb18a534361062d8d203",
+      "sha256": "61582d4de4e9ea7bb28f1ada9d4b7cc1dfa52aa579e5bcbaff19f0c09bc8f003",
       "mutants": 12
     },
     "fixtures/sandbox-data/src/DataShadow.Table.al": {
@@ -177,7 +177,7 @@
       "mutants": 54
     },
     "fixtures/sandbox-data/src/DataTemporalOps.Codeunit.al": {
-      "sha256": "d65b13bfd673a7aa99e51ef0a3ed4c3dbc4908c4393c7aae4baa5eab693f3546",
+      "sha256": "bbe46f558f8dfe992424723ed5fe33113212bf94db428b4d48cfab59ed1e7708",
       "mutants": 22
     },
     "fixtures/sandbox-data/src/DataTriggerProbe.Table.al": {
