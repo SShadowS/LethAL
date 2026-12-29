@@ -63,6 +63,8 @@ const CLASSIFIED: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   "campaign-freeze.ts": { 'if (report.backend === "al-runner-v3") {': "v3" },
   // PR-77: only an al-runner-v3 report can put a survivor apart.
   "changed-line-survivors.ts": { 'const v3 = report.backend === "al-runner-v3";': "v3" },
+  // `--changed-tests` is refused by name on any backend but v3.
+  "changed-tests-session.ts": { 'if (backend !== "al-runner-v3")': "v3" },
   // PR-171 (R1122): `--confirm-from` reads a v3 report only; `measuredBy` is the confirmation
   // artifact's own field (`confirmation-field`), not a backend-identity read.
   "confirm.ts": {

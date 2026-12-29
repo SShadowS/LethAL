@@ -30,6 +30,7 @@
  * `RunEvent["type"]`; the event types this renderer deliberately does not surface (the `default`
  * case below) fall through silently rather than throwing on a shape it doesn't handle.
  */
+import { RUN_AGAIN, changedTestsPlanLine } from "./changed-tests-report";
 import { monoNow } from "./clock";
 import type { EventSubscriber, RunEvent } from "./events";
 import { httpPolicyLines } from "./http-policy";
@@ -86,6 +87,7 @@ export function createProgressRenderer(
   let mutantsPhaseAt: number | undefined;
   // PR-626 (R1306): a resumed segment counts only its own walk; across a restart that lost the database the prior
   // run's kills and errors are re-run (PR-456), so the count starts below the earlier run's. The line says so.
+  let changedTests = false;
   let resumedFrom: number | undefined;
   let acrossRestart = false;
   // PR-627 (R1316): `<batch>/<mutantId>` of every covered mutant the resumed run recorded (`coverage-split`'s
@@ -290,7 +292,7 @@ export function createProgressRenderer(
         write(
           event.afterMainPass === true
             ? `${head} AFTER THE MAIN PASS: every mutant was scored; the run is finished and there is nothing to resume (PR-277).`
-            : `${head}: ${why}${event.unscheduledCount} mutant(s) left out of this report, and ${event.batchesNotStarted} later batch(es) never started. Run with --resume to continue.`,
+            : `${head}: ${why}${event.unscheduledCount} mutant(s) left out of this report, and ${event.batchesNotStarted} later batch(es) never started. ${changedTests ? RUN_AGAIN : "Run with --resume to continue."}`,
         );
         break;
       }
@@ -313,6 +315,14 @@ export function createProgressRenderer(
           else if (ran && recordedTracked) pastFrontier += 1;
           noteMutantResolved(ran ? event.durationMs : undefined);
         }
+        break;
+      case "changed-tests-planned":
+        changedTests = true;
+        write(changedTestsPlanLine(event.planned));
+        break;
+      case "changed-tests-answer":
+        coveredLive += 1;
+        noteMutantResolved(event.durationMs);
         break;
       case "mutant-carried":
         // No comparable `durationMs` here — deliberately (events.ts: only `priorDurationMs`

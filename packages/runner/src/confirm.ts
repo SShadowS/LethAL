@@ -556,7 +556,7 @@ export function narrowToConfirmed(
   files: readonly InstrumentedFile[],
   ordinals: ReadonlyMap<string, number>,
   tierOf: Parameters<typeof dedupeSpecs>[1],
-  selected: readonly ConfirmSelectedKey[],
+  selected: readonly { readonly key: string; readonly group?: ConfirmGroup }[],
 ): NarrowResult {
   const want = new Set(selected.map((s) => s.key));
   const matched = new Map<string, number>();

@@ -3819,6 +3819,11 @@ const INVOCATIONS: ReadonlyArray<{ readonly sub: string; readonly argv: readonly
       "v3.json",
     ],
   },
+  // --max-changed-tests is read only beside --changed-tests.
+  {
+    sub: "run",
+    argv: ["run", "--project", "P", "--tests", "T", "--backend", "bcdev", "--changed-tests"],
+  },
   // PR-556: --hybrid-from needs --hybrid-audit, and --hybrid-seed is read only beside --hybrid-from.
   {
     sub: "run",
@@ -3932,6 +3937,7 @@ const VALUE: Readonly<Record<string, string>> = {
   "max-new-tests": "60",
   "confirm-sample": "5",
   "confirm-noted": "only-alone", // PR-858
+  "max-changed-tests": "7",
   "hybrid-audit": "7", // PR-556
   // R1086: two environment variable NAMES.
   "credentials-env": "BC_USER,BC_PASSWORD",
@@ -4138,7 +4144,8 @@ describe("C02-07: flags are read or refused, never ignored", () => {
     // PR-858: --confirm-noted joined it.
     // R1298: --accept-baseline-drift joined it (a dry run resumes nothing).
     // R1412: --kill-ledger joined it (a dry run orders no tests).
-    expect(DRY_RUN_REFUSED.length).toBe(28);
+    // --changed-tests and --max-changed-tests joined it (a dry run opens no store of older runs).
+    expect(DRY_RUN_REFUSED.length).toBe(30);
   });
 
   test("R377: --dry-run reads an optional --backend, validated as run validates it", () => {

@@ -15,6 +15,7 @@ export const SETTING_NARROWS: Readonly<Record<keyof SessionConfig, "mutants" | "
     changedSince: "mutants",
     exactSites: "mutants",
     confirm: "mutants",
+    changedTests: "mutants",
     // The rows a hybrid run trusts, and a known survivor, are not measured in the run.
     hybrid: "mutants",
     skipKnownSurvivors: "mutants",

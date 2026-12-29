@@ -307,6 +307,19 @@ export interface MutantVerdictRow {
   readonly measuredRun?: number;
 }
 
+/** `mutantVerdicts`' row, with its key in the store: `killers` names the test of a kill by it. */
+export interface StoredVerdictRow extends MutantVerdictRow {
+  readonly rowId: number;
+  readonly line: number;
+}
+
+/** The test that killed a mutant, resolved: `killing_test` alone is a bare method name. */
+export interface KillerRow {
+  readonly codeunitId: number;
+  readonly codeunitName: string | null;
+  readonly method: string;
+}
+
 /**
  * One recorded publish attempt on one tier — R90's measured publish ceiling (publish-ceiling.ts).
  *
@@ -2138,20 +2151,22 @@ export class ResultsStore {
    *  R513: a row of a batch in `lost_batches` reads as `invalidateBatch` would have left it:
    *  `error`, the loss note, no killing fields. Read as error rather than dropped, so a stranded
    *  row there still reaches `strandedKeys`, and a colliding identity key stays ambiguous. */
-  mutantVerdicts(runId: number): MutantVerdictRow[] {
+  mutantVerdicts(runId: number): StoredVerdictRow[] {
     const rows = this.db
       .query(
-        `SELECT ast_hash, codeunit_name, procedure_name, operator_name, operator_major,
+        `SELECT m.id AS row_id, ast_hash, codeunit_name, procedure_name, operator_name, operator_major,
            ${EFFECTIVE_VERDICT_SQL} AS verdict, m.verdict AS stored_verdict,
            COALESCE((SELECT l.note FROM lost_batches l WHERE l.run_id = m.run_id AND l.batch_index = m.batch_index),
              (SELECT w.note FROM degraded_windows w WHERE w.run_id = m.run_id)) AS lost_note,
            ${IN_DEGRADED_WINDOW_SQL} AS in_window, m.batch_index AS batch_index,
            killing_test, failure_note, killing_test_failure, kill_position, stop_evidence, kill_reproduced,
-           reproduced_failure, duration_ms, runner, covering_tests, coverage_attribution, unplaceable, identity_ordinal, file, member_hash,
+           reproduced_failure, duration_ms, runner, covering_tests, coverage_attribution, unplaceable, identity_ordinal, file, line, member_hash,
            reach, carried, measured_run
          FROM mutants m WHERE m.run_id = ?`,
       )
       .all(runId) as Array<{
+      row_id: number;
+      line: number;
       stored_verdict: string;
       lost_note: string | null;
       in_window: number;
@@ -2198,6 +2213,8 @@ export class ResultsStore {
             };
       const measuredRun = measuredRunOf(r, runId);
       return {
+        rowId: r.row_id,
+        line: r.line,
         ...(measuredRun !== undefined ? { measuredRun } : {}),
         identityOrdinal: r.identity_ordinal ?? 0,
         file: r.file,
@@ -2655,6 +2672,74 @@ export class ResultsStore {
         carried: r.carried === null ? null : r.carried !== 0,
       };
     });
+  }
+
+  /**
+   * Row id -> the test that killed that mutant: the one test of its `killing_test`'s name that did
+   * not pass against it. A row whose name fits no such test, or two, is NOT in the map. A row that
+   * `--resume` carried has no tests of its own: there it is the one covering test of that name.
+   */
+  killers(runId: number): Map<number, KillerRow> {
+    const rows = this.db
+      .query(
+        `SELECT m.id AS row_id, t.codeunit_id, MAX(t.codeunit_name) AS codeunit_name, MAX(t.method) AS method,
+           COUNT(DISTINCT t.codeunit_id) AS n
+         FROM mutants m JOIN test_results t ON t.mutant_row_id = m.id
+         WHERE m.run_id = ? AND t.outcome <> 'pass' AND lower(t.method) = lower(m.killing_test)
+         GROUP BY m.id HAVING n = 1`,
+      )
+      .all(runId) as Array<{
+      row_id: number;
+      codeunit_id: number;
+      codeunit_name: string | null;
+      method: string;
+    }>;
+    const out = new Map<number, KillerRow>(
+      rows.map((r) => [
+        r.row_id,
+        { codeunitId: r.codeunit_id, codeunitName: r.codeunit_name, method: r.method },
+      ]),
+    );
+    const carried = this.db
+      .query(
+        `SELECT id, ast_hash, codeunit_name, operator_name, killing_test, covering_tests FROM mutants
+         WHERE run_id = ? AND carried = 1 AND killing_test IS NOT NULL AND covering_tests IS NOT NULL`,
+      )
+      .all(runId) as Array<{
+      id: number;
+      ast_hash: string;
+      codeunit_name: string;
+      operator_name: string;
+      killing_test: string;
+      covering_tests: string;
+    }>;
+    if (carried.length === 0) return out;
+    const byMethod = new Map<string, KillerRow[]>();
+    for (const t of this.baselineTests(runId)) {
+      const method = t.method.toLowerCase();
+      byMethod.set(method, [...(byMethod.get(method) ?? []), t]);
+    }
+    for (const r of carried) {
+      const covering = new Set(
+        this.parseCoveringTests(r.covering_tests, r).map((name) => name.toLowerCase()),
+      );
+      const fits = (byMethod.get(r.killing_test.toLowerCase()) ?? []).filter((t) =>
+        covering.has(`${t.codeunitName}.${t.method}`.toLowerCase()),
+      );
+      const [only] = fits;
+      if (only !== undefined && fits.length === 1) out.set(r.id, only);
+    }
+    return out;
+  }
+
+  /** The finished runs of a project on one backend, newest first. */
+  finishedRuns(projectPath: string, backend: string): number[] {
+    const rows = this.db
+      .query(
+        "SELECT id FROM runs WHERE project_path = ? AND backend = ? AND finished_at IS NOT NULL ORDER BY id DESC",
+      )
+      .all(projectPath, backend) as { id: number }[];
+    return rows.map((r) => r.id);
   }
 
   /** C02-06: every BASELINE row of a run (`mutant_row_id IS NULL`), deduplicated, ordered by

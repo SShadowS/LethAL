@@ -1476,6 +1476,9 @@ export interface ExecutionBackend {
    */
   readonly resumeRunsBaseline?: boolean;
 
+  /** OPTIONAL, read by `--changed-tests` after the first `status()`: `mocksEndWithCodeunitFor`. Absent counts as false. */
+  readonly mocksEndWithCodeunit?: boolean;
+
   /**
    * R635 §4, OPTIONAL: once at the top of each mutant-loop call, every covered mutant of that
    * shard with its covering refs. al-runner v3's serve-entries transport sends them as entries

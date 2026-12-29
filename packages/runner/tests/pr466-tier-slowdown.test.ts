@@ -558,6 +558,7 @@ describe("PR-466 test 3: the window boundary through the real record() path, 2 w
         ordinal += 1;
         const n = ordinal;
         const id = record(store, runId, manifestEntry(n), "survived", outcomes, 0, emit);
+        if (id === undefined) throw new Error("no row");
         for (let k = 0; k < ROWS_PER_MUTANT; k++) {
           const row = {
             mutantCode: `M${String(n).padStart(4, "0")}`,

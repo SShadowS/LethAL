@@ -13,6 +13,15 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 
 ### Added
 
+- **`lethal run --changed-tests`: did an edit of the tests lose a kill?** On al-runner v3 only. It compares today's tests with
+  those of the latest full run in `--db`, and measures only what the changed tests decide. The report's `changedTests` accounts
+  for every kill of that run: lost, still killed, held by an unchanged test that still passes, or not known and why.
+  - The older run must be a full one with the same settings, and with `"isolation": "test"` in `alRunnerV3`: the default
+    `auto` is refused.
+  - It gives no score, and it cannot be resumed.
+  - Exit code `8`: no test changed, or none that decides anything. Exit code `4`: every answer is "not known". A lost kill
+    does not change the exit code.
+  - `--max-changed-tests <n>` (default 100) refuses when more tests than that changed; a full run is the better answer then.
 - **A reused verdict names the run that measured it** (R1550): `measuredIn` on a row that `--resume` or `--skip-known-survivors` took
   from an earlier run, with that run's id and start time, in the report and in the event stream. The section "SURVIVORS ON THE
   CHANGED LINES" says how many of the counted survivors were reused, and from which runs. They are counted as before.

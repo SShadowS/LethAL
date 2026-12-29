@@ -1,0 +1,266 @@
+/**
+ * `SessionReport.changedTests.older`: what became of every kill and every error of the older run.
+ * Each row starts as "not known". `settle` is the only way out of that state, and only with a proof,
+ * so a case nobody thought of is named and never lost in silence.
+ */
+import { resolveKiller } from "./hybrid-gate";
+import type { SessionOutcome } from "./report";
+
+// Flat on purpose: scripts/generate-schemas.ts reads members, not heritage.
+/** A kill or an error of the older run, before any test of this run was asked. */
+export interface ChangedTestsOlderRow {
+  /** Its row in the store. */
+  readonly row: number;
+  readonly was: "kill" | "error";
+  readonly file: string;
+  readonly line: number;
+  readonly operatorName: string;
+  readonly codeunitName: string;
+  readonly procedureName: string;
+  /** The test that killed it then, under its name of today. Absent: the older run does not say which. */
+  readonly killer?: string;
+  /** The kill needed several test codeunits in one session. */
+  readonly together: boolean;
+  /** Today's mutants it can be: the proven one alone, else every one. */
+  readonly mutants: readonly string[];
+  /** Measured again with every covering test. */
+  readonly asked: boolean;
+  /** Why it cannot be held. Absent: the baselines decide. */
+  readonly notHeld?: string;
+  /** Why no result of its mutants can settle it. */
+  readonly noAnswer?: string;
+}
+
+export interface ChangedTestsRowNote {
+  readonly row: number;
+  readonly why: string;
+}
+
+export interface ChangedTestsRedCover {
+  readonly mutantCode: string;
+  readonly tests: readonly string[];
+}
+
+/** What one batch's baseline says of the older rows. */
+export interface ChangedTestsRowCheck {
+  /** Kills whose killer passes here and enters the mutant's procedure. */
+  readonly holds: readonly number[];
+  readonly fails: readonly ChangedTestsRowNote[];
+  /** Asked rows where "nobody kills it now" is no lost kill, and why. */
+  readonly noLoss: readonly ChangedTestsRowNote[];
+  /** Tests that do not pass now and cover an asked mutant. */
+  readonly redCovers: readonly ChangedTestsRedCover[];
+}
+
+/** An older row that this run answered. */
+export interface ChangedTestsSettledRow {
+  readonly was: "kill" | "error";
+  readonly file: string;
+  readonly line: number;
+  readonly operatorName: string;
+  readonly codeunitName: string;
+  readonly procedureName: string;
+  readonly killer?: string;
+  readonly mutants: readonly string[];
+  /** For a kill, `not-killed` and `not-reached` are a LOST kill. */
+  readonly now: "killed" | "not-killed" | "not-reached";
+  /** The test that kills it now, when that is known. */
+  readonly by?: string;
+  /** Tests that do not pass now and cover it: they may kill it once they pass. */
+  readonly redTests?: readonly string[];
+}
+
+/** An older row this run says nothing of. */
+export interface ChangedTestsUnknownRow {
+  readonly was: "kill" | "error";
+  readonly file: string;
+  readonly line: number;
+  readonly operatorName: string;
+  readonly codeunitName: string;
+  readonly procedureName: string;
+  readonly killer?: string;
+  readonly mutants: readonly string[];
+  readonly why: string;
+}
+
+/** `all` = the others together. */
+export interface ChangedTestsKillSum {
+  readonly all: number;
+  /** Not measured: an unchanged test had killed it, passes now and enters its procedure, which did not change. */
+  readonly held: number;
+  /** The same, but `apart` says why that is no full proof in this run. */
+  readonly heldApart: number;
+  /** A test killed it in this run. */
+  readonly killed: number;
+  /** No covering test kills it any more. */
+  readonly lost: number;
+  readonly notKnown: number;
+}
+
+/** `all` = the others together. The older run did not say "killed", so none of these is a lost kill. */
+export interface ChangedTestsErrorSum {
+  readonly all: number;
+  readonly killed: number;
+  readonly notKilled: number;
+  readonly notKnown: number;
+}
+
+export interface ChangedTestsOlder {
+  readonly kills: ChangedTestsKillSum;
+  readonly errors: ChangedTestsErrorSum;
+  /** Why what holds is counted as `heldApart`. Empty: it is counted as `held`. */
+  readonly apart: readonly string[];
+  readonly settled: readonly ChangedTestsSettledRow[];
+  readonly notKnown: readonly ChangedTestsUnknownRow[];
+}
+
+export class LedgerSumError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "LedgerSumError";
+  }
+}
+
+export interface LedgerFacts {
+  readonly older: readonly ChangedTestsOlderRow[];
+  /** Counted from the older run's own rows. */
+  readonly olderKills: number;
+  readonly olderErrors: number;
+  readonly apart: readonly string[];
+  /** Every batch's; `stands: false` when the batch was taken back. */
+  readonly checks: ReadonlyArray<{
+    readonly rows: ChangedTestsRowCheck;
+    readonly stands: boolean;
+  }>;
+  readonly outcomes: ReadonlyArray<
+    Pick<SessionOutcome, "mutant" | "verdict" | "failureNote" | "killingTest" | "coveringTests">
+  >;
+  /** The mutants a changed test alone killed, and which one. */
+  readonly answeredKilled: ReadonlyMap<string, string | undefined>;
+}
+
+export const LEDGER_WHY = {
+  noBaseline: "no run of the whole suite stands, so nobody knows whether its killer still passes",
+  noReason: "nothing in this run proves it",
+  notMeasured: "its mutant has no result in this run",
+  noWalk: "it needed several test codeunits, and they were not tried together now",
+} as const;
+
+/** The mark of a survivor whose covering codeunits also ran in one session, in order (R1173). */
+const WALKED = "[singleinstance-carry-walked]";
+
+type Now =
+  | { readonly now: ChangedTestsSettledRow["now"]; readonly by?: string | undefined }
+  | { readonly why: string };
+type State = "held" | Now;
+
+export function ledgerOf(f: LedgerFacts): ChangedTestsOlder {
+  const standing = f.checks
+    .filter((c) => c.stands)
+    .map((c) => ({
+      holds: new Set(c.rows.holds),
+      fails: new Map(c.rows.fails.map((n) => [n.row, n.why])),
+    }));
+  // What any baseline found against the word "lost" counts, also one that was taken back.
+  const noLoss = new Map(f.checks.flatMap((c) => c.rows.noLoss).map((n) => [n.row, n.why]));
+  const redCovers = new Map<string, readonly string[]>();
+  for (const { mutantCode, tests } of f.checks.flatMap((c) => c.rows.redCovers))
+    redCovers.set(mutantCode, [...new Set([...(redCovers.get(mutantCode) ?? []), ...tests])]);
+  const outcomes = new Map(f.outcomes.map((o) => [o.mutant.mutantId, o]));
+
+  /** Why the older kill is not proven to hold; `undefined` is the proof. */
+  const notHeld = (r: ChangedTestsOlderRow): string | undefined => {
+    if (r.was !== "kill" || r.asked || r.notHeld !== undefined)
+      return r.notHeld ?? LEDGER_WHY.noReason;
+    if (standing.length === 0) return LEDGER_WHY.noBaseline;
+    const against = standing.find((c) => !c.holds.has(r.row));
+    return against === undefined ? undefined : (against.fails.get(r.row) ?? LEDGER_WHY.noReason);
+  };
+  const nowOf = (r: ChangedTestsOlderRow, code: string): Now => {
+    if (f.answeredKilled.has(code)) return { now: "killed", by: f.answeredKilled.get(code) };
+    const o = outcomes.get(code);
+    if (o === undefined) return { why: LEDGER_WHY.notMeasured };
+    if (o.verdict === "killed" || o.verdict === "timeout-killed") {
+      const { killingTest, coveringTests = [] } = o;
+      // The row names the method alone. Where two covering tests have that name, nobody can say which it was.
+      const by = resolveKiller({
+        coveringTests,
+        ...(killingTest !== undefined ? { killingTest } : {}),
+      });
+      return { now: "killed", by };
+    }
+    if (o.verdict !== "survived" && o.verdict !== "no-coverage")
+      return { why: o.failureNote ?? `its mutant ended as ${o.verdict}` };
+    const against = noLoss.get(r.row);
+    if (against !== undefined) return { why: against };
+    if (o.verdict === "no-coverage") return { now: "not-reached" };
+    // Only a survivor ran every test that covers it, and each one passed (R198).
+    return r.together && o.failureNote?.includes(WALKED) !== true
+      ? { why: LEDGER_WHY.noWalk }
+      : { now: "not-killed" };
+  };
+  const settle = (r: ChangedTestsOlderRow): State => {
+    const why = notHeld(r);
+    if (why === undefined) return "held";
+    if (r.noAnswer !== undefined) return { why: r.noAnswer };
+    const each = r.mutants.map((code) => nowOf(r, code));
+    const killed = each.filter((x) => "now" in x && x.now === "killed");
+    const [first] = killed;
+    if (first !== undefined && "now" in first && killed.length === each.length)
+      return each.length === 1 ? first : { now: "killed" };
+    // It was not asked with every covering test, so that no changed test kills it says nothing.
+    if (!r.asked) return { why };
+    const open = each.find((x) => "why" in x);
+    if (open !== undefined) return open;
+    if (killed.length > 0)
+      return { why: `it can be ${each.length} mutants of today, and ${killed.length} are killed` };
+    if (each.length === 0) return { why: LEDGER_WHY.noReason };
+    const reached = each.some((x) => "now" in x && x.now === "not-killed");
+    return { now: reached ? "not-killed" : "not-reached" };
+  };
+
+  const kills = { held: 0, heldApart: 0, killed: 0, lost: 0, notKnown: 0 };
+  const errors = { killed: 0, notKilled: 0, notKnown: 0 };
+  const settled: ChangedTestsSettledRow[] = [];
+  const notKnown: ChangedTestsUnknownRow[] = [];
+  for (const r of f.older) {
+    const { row: _row, together: _t, asked: _a, notHeld: _n, noAnswer: _na, ...named } = r;
+    const sum = r.was === "kill" ? kills : errors;
+    const state = settle(r);
+    if (state === "held") {
+      kills[f.apart.length > 0 ? "heldApart" : "held"] += 1;
+    } else if ("why" in state) {
+      sum.notKnown += 1;
+      notKnown.push({ ...named, why: state.why });
+    } else {
+      if (state.now === "killed") sum.killed += 1;
+      else if (r.was === "kill") kills.lost += 1;
+      else errors.notKilled += 1;
+      const red = [...new Set(r.mutants.flatMap((m) => redCovers.get(m) ?? []))];
+      settled.push({
+        ...named,
+        now: state.now,
+        ...(state.by !== undefined ? { by: state.by } : {}),
+        ...(state.now !== "killed" && red.length > 0 ? { redTests: red } : {}),
+      });
+    }
+  }
+  checkSum("kill", f.olderKills, kills);
+  checkSum("error", f.olderErrors, errors);
+  return {
+    kills: { all: f.olderKills, ...kills },
+    errors: { all: f.olderErrors, ...errors },
+    apart: f.apart,
+    settled,
+    notKnown,
+  };
+}
+
+/** A row that reached none of the states is a fault of LethAL, never a smaller number in a report. */
+function checkSum(what: string, all: number, parts: Readonly<Record<string, number>>): void {
+  const sum = Object.values(parts).reduce((n, x) => n + x, 0);
+  if (sum !== all)
+    throw new LedgerSumError(
+      `the older run has ${all} ${what}(s), and the report accounts for ${sum} of them`,
+    );
+}

@@ -213,6 +213,7 @@ import {
   echoDropOffReason,
   echoModeKeyFor,
   loginReplayFor,
+  mocksEndWithCodeunitFor,
   ownV3Pin,
   pinnedDefectCoverage,
   serveRowFieldsFor,
@@ -4072,6 +4073,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   }
   /** PR-402: the build fact `login-replay`, read in `status()` from the build's gate record (`loginReplayFor`). */
   private loginReplayFact = false;
+  /** See `ExecutionBackend.mocksEndWithCodeunit`; read in `status()`. */
+  mocksEndWithCodeunit = false;
   private loginReplayNoticed = false;
   /**
    * PR-256: over every lane, counted only for an entry of an answer that stood: `skipped`, the skips that are
@@ -5437,6 +5440,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     // about; the session prints one pin line instead, so a pinned build is never fully silent.
     this.sleepRuleRetired = sleepRuleRetiredFor(this.contract, reported, binarySha256);
     this.serveRowFields = serveRowFieldsFor(reported, binarySha256); // R782
+    this.mocksEndWithCodeunit = mocksEndWithCodeunitFor(gatedRecord);
     // PR-256 (rule 7): the flag needs the build fact; no silent fallback.
     this.stopGroupsFact = stopGroupsFor(gatedRecord);
     if (this.cfg.stopGroups === true && !this.stopGroupsFact)

@@ -4408,6 +4408,650 @@
       "additionalProperties": false,
       "required": [
         "type",
+        "planned",
+        "seq"
+      ],
+      "properties": {
+        "type": {
+          "const": "changed-tests-planned"
+        },
+        "planned": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "olderRun",
+            "skippedRuns",
+            "appChanged",
+            "otherLethal",
+            "changed",
+            "added",
+            "gone",
+            "unseen",
+            "probeTests",
+            "probeMs",
+            "probeNotGreen"
+          ],
+          "properties": {
+            "olderRun": {
+              "type": "number"
+            },
+            "skippedRuns": {
+              "type": "number"
+            },
+            "appChanged": {
+              "type": "boolean"
+            },
+            "otherLethal": {
+              "type": "boolean"
+            },
+            "changed": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "test",
+                  "causes",
+                  "kills"
+                ],
+                "properties": {
+                  "test": {
+                    "type": "string"
+                  },
+                  "causes": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "code",
+                        "around",
+                        "mock",
+                        "shared",
+                        "order",
+                        "dependency",
+                        "build",
+                        "unfollowed"
+                      ]
+                    }
+                  },
+                  "kills": {
+                    "type": "number"
+                  }
+                }
+              }
+            },
+            "added": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "gone": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "test",
+                  "causes",
+                  "kills"
+                ],
+                "properties": {
+                  "test": {
+                    "type": "string"
+                  },
+                  "causes": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "code",
+                        "around",
+                        "mock",
+                        "shared",
+                        "order",
+                        "dependency",
+                        "build",
+                        "unfollowed"
+                      ]
+                    }
+                  },
+                  "kills": {
+                    "type": "number"
+                  }
+                }
+              }
+            },
+            "everyTest": {
+              "type": "string"
+            },
+            "unseen": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "probeTests": {
+              "type": "number"
+            },
+            "probeMs": {
+              "type": "number"
+            },
+            "probeNotGreen": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "plan": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "asked",
+                "reached",
+                "notReached",
+                "left",
+                "noneReaches"
+              ],
+              "properties": {
+                "asked": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "mutantCode",
+                      "file",
+                      "line",
+                      "operatorName",
+                      "codeunitName",
+                      "procedureName"
+                    ],
+                    "properties": {
+                      "mutantCode": {
+                        "type": "string"
+                      },
+                      "file": {
+                        "type": "string"
+                      },
+                      "line": {
+                        "type": "number"
+                      },
+                      "operatorName": {
+                        "type": "string"
+                      },
+                      "codeunitName": {
+                        "type": "string"
+                      },
+                      "procedureName": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                },
+                "reached": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "mutantCode",
+                      "file",
+                      "line",
+                      "operatorName",
+                      "codeunitName",
+                      "procedureName"
+                    ],
+                    "properties": {
+                      "mutantCode": {
+                        "type": "string"
+                      },
+                      "file": {
+                        "type": "string"
+                      },
+                      "line": {
+                        "type": "number"
+                      },
+                      "operatorName": {
+                        "type": "string"
+                      },
+                      "codeunitName": {
+                        "type": "string"
+                      },
+                      "procedureName": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                },
+                "notReached": {
+                  "type": "number"
+                },
+                "left": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "site",
+                      "why"
+                    ],
+                    "properties": {
+                      "site": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "mutantCode",
+                          "file",
+                          "line",
+                          "operatorName",
+                          "codeunitName",
+                          "procedureName"
+                        ],
+                        "properties": {
+                          "mutantCode": {
+                            "type": "string"
+                          },
+                          "file": {
+                            "type": "string"
+                          },
+                          "line": {
+                            "type": "number"
+                          },
+                          "operatorName": {
+                            "type": "string"
+                          },
+                          "codeunitName": {
+                            "type": "string"
+                          },
+                          "procedureName": {
+                            "type": "string"
+                          }
+                        }
+                      },
+                      "why": {
+                        "type": "string",
+                        "enum": [
+                          "unknown-reach",
+                          "not-reached-changed",
+                          "probe-missed"
+                        ]
+                      }
+                    }
+                  }
+                },
+                "noneReaches": {
+                  "type": "boolean"
+                }
+              }
+            }
+          }
+        },
+        "older": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "rows",
+            "kills",
+            "errors"
+          ],
+          "properties": {
+            "rows": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "row",
+                  "was",
+                  "file",
+                  "line",
+                  "operatorName",
+                  "codeunitName",
+                  "procedureName",
+                  "together",
+                  "mutants",
+                  "asked"
+                ],
+                "properties": {
+                  "row": {
+                    "type": "number"
+                  },
+                  "was": {
+                    "type": "string",
+                    "enum": [
+                      "kill",
+                      "error"
+                    ]
+                  },
+                  "file": {
+                    "type": "string"
+                  },
+                  "line": {
+                    "type": "number"
+                  },
+                  "operatorName": {
+                    "type": "string"
+                  },
+                  "codeunitName": {
+                    "type": "string"
+                  },
+                  "procedureName": {
+                    "type": "string"
+                  },
+                  "killer": {
+                    "type": "string"
+                  },
+                  "together": {
+                    "type": "boolean"
+                  },
+                  "mutants": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "asked": {
+                    "type": "boolean"
+                  },
+                  "notHeld": {
+                    "type": "string"
+                  },
+                  "noAnswer": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "kills": {
+              "type": "number"
+            },
+            "errors": {
+              "type": "number"
+            }
+          }
+        },
+        "seq": {
+          "type": "number"
+        },
+        "atMs": {
+          "type": "number"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "batchIndex",
+        "checked",
+        "rows",
+        "seq"
+      ],
+      "properties": {
+        "type": {
+          "const": "changed-tests-checked"
+        },
+        "batchIndex": {
+          "type": "number"
+        },
+        "checked": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "notGreen",
+            "flipped",
+            "left",
+            "batches"
+          ],
+          "properties": {
+            "notGreen": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "flipped": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "left": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "site",
+                  "why"
+                ],
+                "properties": {
+                  "site": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "mutantCode",
+                      "file",
+                      "line",
+                      "operatorName",
+                      "codeunitName",
+                      "procedureName"
+                    ],
+                    "properties": {
+                      "mutantCode": {
+                        "type": "string"
+                      },
+                      "file": {
+                        "type": "string"
+                      },
+                      "line": {
+                        "type": "number"
+                      },
+                      "operatorName": {
+                        "type": "string"
+                      },
+                      "codeunitName": {
+                        "type": "string"
+                      },
+                      "procedureName": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "why": {
+                    "type": "string",
+                    "enum": [
+                      "unknown-reach",
+                      "not-reached-changed",
+                      "probe-missed"
+                    ]
+                  }
+                }
+              }
+            },
+            "batches": {
+              "type": "number"
+            }
+          }
+        },
+        "rows": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "holds",
+            "fails",
+            "noLoss",
+            "redCovers"
+          ],
+          "properties": {
+            "holds": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              }
+            },
+            "fails": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "row",
+                  "why"
+                ],
+                "properties": {
+                  "row": {
+                    "type": "number"
+                  },
+                  "why": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "noLoss": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "row",
+                  "why"
+                ],
+                "properties": {
+                  "row": {
+                    "type": "number"
+                  },
+                  "why": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "redCovers": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "mutantCode",
+                  "tests"
+                ],
+                "properties": {
+                  "mutantCode": {
+                    "type": "string"
+                  },
+                  "tests": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "seq": {
+          "type": "number"
+        },
+        "atMs": {
+          "type": "number"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "batchIndex",
+        "durationMs",
+        "answer",
+        "seq"
+      ],
+      "properties": {
+        "type": {
+          "const": "changed-tests-answer"
+        },
+        "batchIndex": {
+          "type": "number"
+        },
+        "durationMs": {
+          "type": "number"
+        },
+        "answer": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "site",
+            "answer"
+          ],
+          "properties": {
+            "site": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "mutantCode",
+                "file",
+                "line",
+                "operatorName",
+                "codeunitName",
+                "procedureName"
+              ],
+              "properties": {
+                "mutantCode": {
+                  "type": "string"
+                },
+                "file": {
+                  "type": "string"
+                },
+                "line": {
+                  "type": "number"
+                },
+                "operatorName": {
+                  "type": "string"
+                },
+                "codeunitName": {
+                  "type": "string"
+                },
+                "procedureName": {
+                  "type": "string"
+                }
+              }
+            },
+            "answer": {
+              "type": "string",
+              "enum": [
+                "killed",
+                "not-killed",
+                "not-reached",
+                "not-known"
+              ]
+            },
+            "why": {
+              "type": "string"
+            },
+            "killingTest": {
+              "type": "string"
+            }
+          }
+        },
+        "seq": {
+          "type": "number"
+        },
+        "atMs": {
+          "type": "number"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
         "elapsedMs",
         "seq"
       ],

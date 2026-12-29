@@ -207,7 +207,7 @@ describe("R1538: runs.mutant_scope", () => {
     const narrowing = Object.entries(SETTING_NARROWS).flatMap(([k, v]) =>
       v === "mutants" ? k : [],
     );
-    expect(narrowing.length).toBe(11);
+    expect(narrowing.length).toBe(12);
     for (const name of narrowing)
       expect(mutantScopeOf({ [name]: ["x"] } as Partial<SessionConfig>)).toEqual({ [name]: ["x"] });
   });

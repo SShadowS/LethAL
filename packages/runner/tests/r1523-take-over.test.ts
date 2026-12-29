@@ -17,7 +17,9 @@ import { ResultsStore } from "../src/store";
 
 /** The ways into another run's verdicts, baselines and replays, with how often the source calls each. */
 const READS_ANOTHER_RUN: Readonly<Record<string, { path: TakeOverPath; calls: number }>> = {
-  mutantVerdicts: { path: "resume", calls: 1 },
+  // The second call is `--changed-tests`: an older kill by an unchanged test leaves its mutant out.
+  mutantVerdicts: { path: "resume", calls: 2 },
+  killers: { path: "changed-tests", calls: 1 },
   priorSurvivorKeys: { path: "history", calls: 1 },
   findBaselineSnapshot: { path: "snapshot", calls: 1 },
   // It lets a batch's survivors carry over a restart (each still goes through `resumeCarryDecision`), and it words a
@@ -32,7 +34,7 @@ const TAKES_NOTHING_OVER: Readonly<Record<string, string>> = {
   "it parses or decides, and reads no verdict":
     "parseAttribution parseCoveringTests parsePublishOutcome parseReach parseRunnerKind parseStopEvidence runMayLend runsWithAppFiles sessionIdLiveness",
   "it says which run, or what a run was":
-    "degradedWindowOf findResumableRun getRun hasDegradedWindow hasPruneShadow measuredIn resumeChain runIsolationChoice sessionIdsOf unfinishedRunUnderOtherCoverageMode unfinishedRunUnderOtherEnvironment unfinishedRunUnderOtherScheme unfinishedRunUnderOtherSymbols unfinishedRunsAfter windowMark",
+    "degradedWindowOf findResumableRun finishedRuns getRun hasDegradedWindow hasPruneShadow measuredIn resumeChain runIsolationChoice sessionIdsOf unfinishedRunUnderOtherCoverageMode unfinishedRunUnderOtherEnvironment unfinishedRunUnderOtherScheme unfinishedRunUnderOtherSymbols unfinishedRunsAfter windowMark",
   "its answer can only stop a verdict from being taken over, or word a warning":
     "carriedNothingOfTree copiedFromOtherSource heldVerdictKeys newerVerdicts snapshotBatchHash",
   "it reads the times of this run and of the resumed one, for the slowdown check":

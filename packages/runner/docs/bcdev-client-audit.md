@@ -50,6 +50,7 @@ count must equal the number of sites it claims. An unclaimed site, or a count th
 | packages/runner/src/changed-line-survivors.ts | import { BCDEV_CLIENT } | 1 | new-arm | import |
 | packages/runner/src/changed-line-survivors.ts | const v3 = report.backend === "al-runner-v3" | 1 | same-as-bcdev | only v3 puts a survivor apart |
 | packages/runner/src/changed-line-survivors.ts | report.backend === BCDEV_CLIENT | 1 | new-arm | the survivor list carries the client-no-coverage text |
+| packages/runner/src/changed-tests-session.ts | if (backend !== "al-runner-v3") | 1 | refuse:ChangedTestsRefusedError | `--changed-tests` runs on v3 only |
 | packages/runner/src/client-mode.ts | "bcdev" section has no | 1 | unreachable | an error text |
 | packages/runner/src/confirm.ts | import { type BackendKind, isBcdev } | 1 | same-as-bcdev | import |
 | packages/runner/src/confirm.ts | r.backend !== "al-runner-v3" | 1 | refuse:ConfirmInputNotV3Error | a client report is not a --confirm-from input |
