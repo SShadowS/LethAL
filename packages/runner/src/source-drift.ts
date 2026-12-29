@@ -63,7 +63,7 @@ export class ProjectChangedDuringRunError extends Error {
  * (opus build review): a redirected log (`run.log`, `nohup.out`) and an office lock file (`~$...`,
  * while a report layout is open). They would stop the run for a reason that is not R505's.
  */
-export const NEVER_AN_INPUT = /\.log$|^nohup\.out$|^~\$/i;
+const NEVER_AN_INPUT = /\.log$|^nohup\.out$|^~\$/i;
 
 export interface Seen {
   readonly size: number;

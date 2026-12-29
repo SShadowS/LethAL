@@ -10806,13 +10806,13 @@ async function runSessionBody(
    * R1523: called before each build, with the files it was just given (`copied`), after it, before that batch takes over or
    * writes a verdict, and once more at the end. A change makes this run's record false for the rows still to come, so the
    * part becomes "not known" in the store FIRST: a run that dies right after lends nothing. And from then on this run
-   * takes nothing over (`TakeOver`). Not seen: a compiler replaced and put back between two of these checks.
+   * takes nothing over (`TakeOver`). Not seen: a compiler or client driver replaced and put back between two checks.
    */
   const checkBuildInputs = async (copied?: Readonly<Record<string, string>>): Promise<void> => {
     const changes: string[] = [];
+    const tools = await buildToolsOf(cfg.backend);
     // Asked twice when it gives no version: one failed start of `alc` is no new compiler.
-    const alc =
-      (await buildToolsOf(cfg.backend)).alc ?? (await buildToolsOf(cfg.backend)).alc ?? null;
+    const alc = tools.alc ?? (await buildToolsOf(cfg.backend)).alc ?? null;
     if (buildInputs.alc != null && alc !== buildInputs.alc) {
       changes.push(`the AL compiler (${buildInputs.alc}, now ${alc ?? "not known"})`);
       buildInputs.alc = null;
@@ -10825,6 +10825,11 @@ async function runSessionBody(
         changes.push(`the app's file(s) ${namesSample(files)}`);
       }
     }
+    // The backend starts the driver again from the same path, so a new one measures the rows still to come.
+    if (buildInputs.clientDriver != null && tools.clientDriver !== buildInputs.clientDriver) {
+      buildInputs.clientDriver = null;
+      changes.push("the client driver");
+    }
     if (buildInputs.lethal !== null && !lethal.unchanged()) {
       buildInputs.lethal = null;
       changes.push("LethAL's own files");
@@ -10835,7 +10840,7 @@ async function runSessionBody(
     emit({
       type: "warning",
       code: "build-inputs-changed-during-run",
-      message: `[lethal] run ${runId}: ${changes.join(" and ")} changed during this run, so its verdicts were not all measured on one state (R1523). From here on it takes nothing over from another run. ${buildInputs.lethal === null ? "No later run takes anything over from it, and it cannot be resumed." : buildInputs.alc === null ? "No later run takes anything over from it." : "A later run takes over none of its kills and none of its baselines."} Leave these files alone until a run ends, and start again from scratch for one report on one state.`,
+      message: `[lethal] run ${runId}: ${changes.join(" and ")} changed during this run, so its verdicts were not all measured on one state (R1523). From here on it takes nothing over from another run. ${buildInputs.lethal === null || buildInputs.clientDriver === null ? "No later run takes anything over from it, and it cannot be resumed." : buildInputs.alc === null ? "No later run takes anything over from it." : "A later run takes over none of its kills and none of its baselines."} Leave these files alone until a run ends, and start again from scratch for one report on one state.`,
     });
   };
   // PR-606 (delta review 1): the run's own marker, written before any mutant and never caught, so the resume refusal

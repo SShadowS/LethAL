@@ -659,6 +659,33 @@ describe("R1523: a file edited while the run is on", () => {
     }
   });
 
+  test("the client driver is replaced between two batches: nothing can resume the run, with either driver", async () => {
+    const run = await twoBatches();
+    const tools = { clientDriver: "driver-1" };
+    const dies = run(
+      "strict",
+      false,
+      { maxGuardsPerBatch: 1 },
+      {
+        tools,
+        onDeploy: (nth) => {
+          if (nth === 2) throw new Error("the process dies here");
+          tools.clientDriver = "driver-2";
+        },
+      },
+    );
+    await expect(dies).rejects.toThrow("the process dies here");
+    expect(run.store.getRun(1)?.buildInputs?.clientDriver).toBeNull();
+    const [warned, ...more] = run.warned("build-inputs-changed-during-run");
+    expect(more).toEqual([]);
+    expect(warned).toContain("the client driver changed during this run");
+    expect(warned).toContain("it cannot be resumed");
+    for (const clientDriver of ["driver-1", "driver-2"])
+      await expect(
+        run("strict", false, { resume: "last", maxGuardsPerBatch: 1 }, { tools: { clientDriver } }),
+      ).rejects.toThrow("another client driver, or that is not known");
+  });
+
   // The run that is itself a resume. The change comes while batch 1 is built: another compiler or LethAL may have built it,
   // so it carries nothing; of an edited file it has the old text, so only batch 2 carries nothing.
   for (const [what, carried] of [
@@ -666,10 +693,11 @@ describe("R1523: a file edited while the run is on", () => {
     ["the resource", 1],
     ["the compiler", 0],
     ["LethAL", 0],
+    ["the client driver", 0],
   ] as const) {
     test(`${what} changes during a RESUMED run: ${carried} of 2 batches carry their survivors`, async () => {
       const run = await twoBatches();
-      const tools: { alc: string } = { alc: "18.1.1" };
+      const tools = { alc: "18.1.1", clientDriver: "driver-1" };
       let lethalChanged = false;
       await run("lax", false, { maxGuardsPerBatch: 1 }, { tools });
       run.store.db.run("UPDATE runs SET finished_at = NULL"); // as if it died at its very end
@@ -693,6 +721,7 @@ describe("R1523: a file edited while the run is on", () => {
             if (nth !== 1) return;
             if (what === "the compiler") tools.alc = "18.1.2";
             if (what === "LethAL") lethalChanged = true;
+            if (what === "the client driver") tools.clientDriver = "driver-2";
             if (what === "the resource")
               await Bun.write(join(run.dirs.projectDir, "res", "rule.txt"), "lax again");
           },
