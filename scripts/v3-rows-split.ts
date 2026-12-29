@@ -134,7 +134,7 @@ function compareWithStore(storePath: string, sum: Counts, out: string[]): void {
     const mutantRows = count(`${rows} mutant_code is not null`);
     const confirmRows = count(`${rows} mutant_code is null`);
     out.push(
-      `store: mutant rows ${mutantRows} (read under a mutant ${sum.readMutant}), confirmation rows ${confirmRows} (read as a confirmation ${sum.readConfirm})`,
+      `store: mutant rows ${mutantRows} (read under a mutant ${sum.readMutant}, as a reproduction ${sum.readRepro}), confirmation rows ${confirmRows} (read as a confirmation ${sum.readConfirm})`,
     );
     // A mutant that ended without a normal verdict may have had rows read and none stored.
     const causes = db
@@ -145,11 +145,13 @@ function compareWithStore(storePath: string, sum: Counts, out: string[]): void {
     for (const c of causes)
       out.push(`  cause ${c.verdict}: ${c.n} mutants, up to ${c.c} covering reads`);
     const bound = causes.reduce((n, c) => n + c.c, 0);
-    const extra = sum.readMutant - mutantRows;
+    // A kill's reproduction is stored with its mutant code too, as a second row of the killing test.
+    const underMutant = sum.readMutant + sum.readRepro;
+    const extra = underMutant - mutantRows;
     if (extra < 0 || extra > bound)
       throw new RowsSplitError(
         3,
-        `read under a mutant ${sum.readMutant}, stored ${mutantRows}: the causes do not explain a difference of ${extra} (at most ${bound})`,
+        `read under a mutant ${underMutant} (reproductions included), stored ${mutantRows}: the causes do not explain a difference of ${extra} (at most ${bound})`,
         out,
       );
     if (extra > 0)

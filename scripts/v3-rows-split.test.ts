@@ -41,7 +41,7 @@ function events(lines: V3RowsLine[], flags: { complete?: boolean; balanced?: boo
   return path;
 }
 
-/** One run: a killed mutant with 2 stored rows and a confirmation row, and an error mutant with 3 covering tests. */
+/** One run: a killed mutant (2 rows, the kill's confirmation and its reproduction), and an error mutant with 3 covering tests. */
 function store(name: string, runs = 1): string {
   const path = testDbPath(name);
   const s = new ResultsStore(path);
@@ -75,6 +75,7 @@ function store(name: string, runs = 1): string {
     s.recordTestResult(run, row, "M0001", ref, "pass", 3);
     s.recordTestResult(run, row, "M0001", ref, "fail", 3, "boom");
     s.recordTestResult(run, row, null, ref, "pass", 3);
+    s.recordTestResult(run, row, "M0001", ref, "fail", 3, "boom");
     s.finishRun(run, { batchCount: 1, baselineGreen: true });
   }
   s.close();
@@ -82,7 +83,7 @@ function store(name: string, runs = 1): string {
 }
 
 const read = (readMutant: number) =>
-  events([line({ answered: readMutant + 1, readMutant, readConfirm: 1 })]);
+  events([line({ answered: readMutant + 2, readMutant, readConfirm: 1, readRepro: 1 })]);
 
 function refusal(f: () => unknown): RowsSplitError {
   try {
@@ -134,7 +135,10 @@ describe("v3-rows-split", () => {
   test("reads a WAL-mode store and leaves no file beside it", () => {
     const path = store("split-equal.sqlite");
     const out = rowsSplit(read(2), path).join("\n");
-    expect(out).toContain("mutant rows 2 (read under a mutant 2), confirmation rows 1");
+    expect(out).toContain(
+      "mutant rows 3 (read under a mutant 2, as a reproduction 1), confirmation rows 1",
+    );
+    expect(out).not.toContain("read but not stored");
     expect(existsSync(`${path}-shm`)).toBe(false);
     expect(existsSync(`${path}-wal`)).toBe(false);
   });
