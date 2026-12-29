@@ -18,6 +18,7 @@ import { ALNodeKind, isBinaryExpressionKind } from "../ast/node-kinds";
 import { nameSegments } from "../ast/qualified-name";
 import type { ALSyntaxNode } from "../ast/syntax-node";
 import { declarationMembers, findEnclosingProcedure } from "../ast/tree-walks";
+import { canonicalTypeText } from "../ast/type-text";
 import {
   enclosingObjectScopeKey,
   enclosingTrigger,
@@ -41,6 +42,11 @@ export function buildTypeTable(_files: readonly SourceFile[], symbols: SymbolTab
 }
 
 function computeType(node: ALSyntaxNode, symbols: SymbolTable): string | null {
+  const type = typeAsWritten(node, symbols);
+  return type === null ? null : canonicalTypeText(type);
+}
+
+function typeAsWritten(node: ALSyntaxNode, symbols: SymbolTable): string | null {
   if (isBinaryExpressionKind(node.kind)) {
     return binaryType(node, symbols);
   }
@@ -219,9 +225,10 @@ function binaryType(node: ALSyntaxNode, symbols: SymbolTable): string | null {
 
 function findOperator(node: ALSyntaxNode): string | null {
   const field = node.childForFieldName("operator");
-  if (field !== null) return field.text;
+  // R1532: `AND`, `Or` and `NOT` are the same operators.
+  if (field !== null) return field.text.toLowerCase();
   for (const c of node.namedChildren) {
-    if (c.kind.endsWith("_operator")) return c.text;
+    if (c.kind.endsWith("_operator")) return c.text.toLowerCase();
   }
   return null;
 }

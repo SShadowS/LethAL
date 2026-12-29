@@ -77,7 +77,7 @@ export const shiftInteger: MutationOperator = {
   targetNodeKinds: [ALNodeKind.integer_literal],
   producesNodeKinds: [ALNodeKind.integer_literal],
   // R196: the hang refusal resolves symbols (`hangCapableForMutatedNode` calls `resolveVarRef`).
-  requiresSemantic: ["symbol-table"],
+  requiresSemantic: ["symbol-table", "type-info"],
   // R172: MEASURED equivalent on `sandbox-hang`: `Counter := 0` -> `1` still returns 3, because the loop walks 2,3 instead of 1,2,3.
   equivalenceRisk: "value-rewrite",
 
@@ -86,7 +86,7 @@ export const shiftInteger: MutationOperator = {
   },
 
   refusesHangCapable(node: ALSyntaxNode, ctx: SemanticContext): boolean {
-    return shiftedBeforeHang(node) !== null && hangCapableForMutatedNode(node, ctx) !== null;
+    return shiftedBeforeHang(node, ctx) !== null && hangCapableForMutatedNode(node, ctx) !== null;
   },
 
   generate(node: ALSyntaxNode, ctx: SemanticContext): readonly MutationSpec[] {
@@ -156,14 +156,14 @@ export const shiftInteger: MutationOperator = {
 
 /** The shifted literal text, or `null` where this operator does not claim the site. */
 function shifted(node: ALSyntaxNode, ctx: SemanticContext): string | null {
-  const after = shiftedBeforeHang(node);
+  const after = shiftedBeforeHang(node, ctx);
   // R196: a value written to a variable an enclosing loop's condition reads is refused, and
   // counted per file through `refusesHangCapable` (R447).
   return after !== null && hangCapableForMutatedNode(node, ctx) === null ? after : null;
 }
 
 /** `shifted` without R196's hang check: every other check, in the same order (R447). */
-function shiftedBeforeHang(node: ALSyntaxNode): string | null {
+function shiftedBeforeHang(node: ALSyntaxNode, ctx: SemanticContext): string | null {
   if (node.rawKind !== ALNodeKind.integer_literal) return null;
   if (!inExecutableBody(node)) return null;
   if (inLoopCondition(node)) return null;
@@ -181,7 +181,22 @@ function shiftedBeforeHang(node: ALSyntaxNode): string | null {
 
   const value = Number.parseInt(node.text, 10);
   if (!Number.isSafeInteger(value) || value >= AL_MAX_INTEGER) return null;
+  if ((value === 255 || value === 65535) && mayNotFit(parent, ctx)) return null;
   return String(value + 1);
+}
+
+/** The types that hold 65536. */
+const WIDE_TYPES: ReadonlySet<string> = new Set(["Integer", "BigInteger", "Decimal", "Duration"]);
+
+/**
+ * R1533: `B := 256` to a Byte and `C := 65536` to a Char are AL0369, so the largest value of either is shifted only
+ * into a target known to be wider; an unknown type is refused. Only `:=`: alc accepts `B += 256` and `B = 256`.
+ */
+function mayNotFit(parent: ALSyntaxNode, ctx: SemanticContext): boolean {
+  if (parent.rawKind !== ALNodeKind.assignment_statement) return false;
+  if (!parent.children.some((c) => c.text === ":=")) return false;
+  const target = parent.namedChildren[0];
+  return target === undefined || !WIDE_TYPES.has(ctx.types.typeOf(target) ?? "");
 }
 
 /**

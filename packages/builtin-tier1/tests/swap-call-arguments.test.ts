@@ -227,17 +227,10 @@ describe("swapCallArguments: field-designator arguments (R455)", () => {
     ).toEqual(["R.SetFilter(F, StrSubstNo(Fmt, A, B), D, C)", "StrSubstNo(Fmt, B, A)"]);
   });
 
-  // Each local shares a type with another argument, so unprotecting THAT position makes a swap
-  // appear: F pairs with Dest (both Integer) when position 1 is open, Dest pairs with G (both
-  // Record) when position 3 is open. These pin the generator, not valid AL.
+  // F and Dest share a type, so a swap appears when position 1 is open. This pins the generator, not valid AL.
+  // R1533: BC's `CopyFilter` takes two arguments (alc), so there is no third position to pin.
   it("CopyFilter names a field at position 1", () => {
-    expect(swaps("F: Integer; Dest: Integer; G: Text;", "R.CopyFilter(F, Dest, G);")).toEqual([]);
-  });
-
-  it("CopyFilter names a field at position 3", () => {
-    expect(
-      swaps('F: Integer; Dest: Record "R455 T"; G: Record "R455 T";', "R.CopyFilter(F, Dest, G);"),
-    ).toEqual([]);
+    expect(swaps("F: Integer; Dest: Integer;", "R.CopyFilter(F, Dest);")).toEqual([]);
   });
 
   // alc 18.0.43: `SetAscending(Flag, Ascend)` compiles with Boolean field Flag; the swap is AL0166

@@ -8,7 +8,13 @@ import {
 } from "@lethal/operator-sdk";
 import { synthesizeAfter } from "./mutate-helpers";
 
-const BODY_PARENT_KINDS: ReadonlySet<string> = new Set([
+const NOT_A_STATEMENT: ReadonlySet<string> = new Set([
+  "pragma",
+  "preproc_region",
+  "preproc_endregion",
+]);
+
+const BODY_PARENT_KINDS:ReadonlySet<string> = new Set([
   ALNodeKind.procedure,
   ALNodeKind.trigger,
   ALNodeKind.if_statement,
@@ -79,8 +85,10 @@ export const emptyBlock: MutationOperator = {
     // R883: a comment is not a statement. A comment-only body is already empty, so the mutant is
     // equivalent everywhere, and in an event publisher it is illegal (AL0286/AL0287: the dispatch
     // puts code in the event).
+    // R1534: nor is a `#pragma`, `#region` or `#endregion`. Named one by one: an `#if` can hold statements.
     const hasContent = node.namedChildren.some(
       (c) =>
+        !NOT_A_STATEMENT.has(c.rawKind) &&
         c.rawKind !== "begin_keyword" &&
         c.rawKind !== "end_keyword" &&
         c.rawKind !== "begin" &&
