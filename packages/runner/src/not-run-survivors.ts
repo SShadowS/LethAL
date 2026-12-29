@@ -319,7 +319,7 @@ export function refusedMarkLines(r: NotRunView): string[] {
   const n = r.survivorsBesideUnrunTests;
   if (n === undefined || n.refusedTests === 0) return [];
   const beyond =
-    "A refused test may also reach code beyond the marked survivors, for example after the point of its refusal or in code that runs at login, so another survivor can be false too.";
+    "A refused test may also reach code beyond the marked survivors, for example after the point of its refusal or in code that runs at login, so another survivor can be false too. The marks see only tests that al-runner refused or stopped, not a test that ran and gave a wrong result.";
   const alone = n.onlyAloneTests ?? 0;
   if (n.reachedByRefusedTest === undefined || n.markedSurvivors === undefined) {
     const refused =

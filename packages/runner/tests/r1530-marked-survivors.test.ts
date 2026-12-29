@@ -607,6 +607,15 @@ describe("R1530: the words, and the hybrid gate", () => {
     expect(said).not.toMatch(/\bbound\b|\bmax|\bupper\b/i);
   });
 
+  // Red: drop the sentence from either text.
+  test("the console line and the caveat say that a wrong result of a test that ran is not seen", async () => {
+    const s = await setup();
+    const r = await s.run({ refused: { Refused: ["Price"] } });
+    const limit = "not a test that ran and gave a wrong result.";
+    expect(refusedMarkLines(r.report).join()).toContain(limit);
+    expect(CAVEAT_INTERPRETATIONS["survivors-beside-unrun-tests"].meaning).toContain(limit);
+  });
+
   test("a survivor whose only note is the reached one is not trusted from v3: BC runs it", async () => {
     const s = await setup();
     const r = await s.run({ refused: { Refused: ["Price"] } });

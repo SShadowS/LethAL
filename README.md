@@ -550,7 +550,8 @@ later tests were refused for it. The banner names that earlier test (R1461).
 The report says how many tests were refused, lists the marked survivors with the refused tests' names, and prints what the score
 would be if every marked survivor were a kill. The score itself does not change, and `--fail-on-survivors` counts the marked
 survivors. An unmarked survivor can be false too, because a refused test may reach code only after the point of its refusal, or
-only through its codeunit's `OnRun` or the login, and a test run alone lacks what the earlier tests left behind. Check
+only through its codeunit's `OnRun` or the login, and a test run alone lacks what the earlier tests left behind. And the marks
+see only tests that al-runner refused or stopped, not a test that ran and gave a wrong result. Check
 the marked ones on BC (next section) before you write a test for them.
 
 The same tests can hide coverage: a mutant that only they would reach reads `no-coverage`. So another line beside the score says

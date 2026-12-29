@@ -598,7 +598,8 @@ placeholder), when no other code ran just before it. A lost answer looks the sam
     none of the rows with only this reason was false. The invented case in [R1530](roadmap/R1530.md) shows that it can happen.
   - `markedSurvivors` counts each marked row once, and `markedForBoth` the rows with both reasons. `scoreIfMarkedWereKills` is the
     score if every marked row were a kill. `mutationScore` does not change; compare gates and trends on `mutationScore`.
-  - **An unmarked survivor can be false too.** A refused test may reach code only after the point of its refusal, and nothing shows that.
+  - **An unmarked survivor can be false too.** The marks see only tests that al-runner refused or stopped. They never see a test that ran
+    and gave a wrong result because al-runner does something else than BC. Also, a refused test may reach code only after the point of its refusal, and nothing shows that.
     Code that runs at login, or in the codeunit's `OnRun`, is listed for a codeunit's first test only (R1431), mixed with that test's own
     lines. So it is not marked for a refused test, unless that test also ran alone. And a test alone lacks what the earlier tests left
     behind, so it can reach other code than on BC.

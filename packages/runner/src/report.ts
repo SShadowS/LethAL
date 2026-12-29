@@ -1103,7 +1103,8 @@ export const CAVEAT_INTERPRETATIONS: Record<Caveat, Interpretation> = {
       "survivors can be false too, so the true score can be higher still: a refused test may reach code only after the point of its " +
       "refusal, code that runs at login is listed for a codeunit's first test only, and for " +
       "`refusedTestsWithoutReach` of the `refusedTests` it is not known what they run. `refusedTestsNotTriedAlone` of them " +
-      "were refused only because of an earlier test and did not run alone, or gave no usable coverage there, so too few survivors may be marked. When `reachedByRefusedTest` is " +
+      "were refused only because of an earlier test and did not run alone, or gave no usable coverage there, so too few survivors may be marked. " +
+      "The marks see only tests that al-runner refused or stopped, not a test that ran and gave a wrong result. When `reachedByRefusedTest` is " +
       "absent, which survivors a refused test had reached is NOT KNOWN; it does not mean none. " +
       "`sharingACodeunit` (al-runner-v3 runs only) counts the survivors that carry the `[v3-refused-test-nearby]` note, a hint " +
       "and not a bound (omitted when coverage is off). Evidence: on one run of a partner project, 9 of 47 survivors " +

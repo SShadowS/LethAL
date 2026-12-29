@@ -52,7 +52,7 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
   only it would kill reads `survived`. Two kinds get a mark: a refused test had run code of the mutant's procedure before its refusal,
   or runs the mutant's statement when it runs alone (new, `[v3-refused-test-reached]`), and only tests that ran alone cover it (`[v3-only-alone-tests]`, which now names the refused test).
   The report lists them, says how many tests were refused, and gives the score if every marked survivor were a kill. An unmarked survivor
-  can be false too. No verdict changes, `mutationScore` does not change, and `--fail-on-survivors` counts the marked ones.
+  can be false too: the marks see only tests that al-runner refused or stopped, not a test that ran and gave a wrong result. No verdict changes, `mutationScore` does not change, and `--fail-on-survivors` counts the marked ones.
   `--skip-known-survivors` runs marked survivors again, and `--confirm-from` and `--hybrid-from` send the newly marked ones to BC, so
   such runs take longer.
 
