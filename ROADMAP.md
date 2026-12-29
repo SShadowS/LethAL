@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**40 of 1523 records have work left (`tracked: PR-NNN` names the coord task).**
+**36 of 1523 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -502,7 +502,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1554** · `--changed-tests` compared a kill by time-out under the limit "auto" with "auto", although the real limit follows each run's own baseline · [R1554.md](docs/roadmap/R1554.md) · done (e95ab900e)
 - **R1555** · `--skip-known-survivors` lent survivors that were measured on another BC server, without a word · [R1555.md](docs/roadmap/R1555.md) · done (640e65111)
 - **R1557** · "A newer run measured another verdict" went by run id, so a kill that an older, still running run recorded late was not seen · [R1557.md](docs/roadmap/R1557.md) · done (640e65111)
-- **R1561** · `lethal verify` answered `survived` beside a new test that it had not sent, though that test could have killed the mutant · [R1561.md](docs/roadmap/R1561.md) · tracked: PR-1004
+- **R1561** · `lethal verify` answered `survived` beside a new test that it had not sent, though that test could have killed the mutant · [R1561.md](docs/roadmap/R1561.md) · done (46ec97469)
 
 ## Product gaps a real project hits
 
@@ -1568,9 +1568,9 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1556** · `--skip-known-survivors` dropped a survivor's note, so a mark that says how far to trust it was lost · [R1556.md](docs/roadmap/R1556.md) · done (640e65111)
 - **R1558** · A session killed between two store writes lost the caveat `resumed-across-restart` · [R1558.md](docs/roadmap/R1558.md) · done (640e65111)
 - **R1559** · What a reused verdict does not compare: the `auto` time limit, grouped calls, the bcdev user, and on al-runner v3 the time zone, the locale and `bcVersion` · [R1559.md](docs/roadmap/R1559.md) · closed 2026-12-29 — suspected limits, no case is known; look again when one is found
-- **R1560** · `lethal verify` left out a test that was red in the source run, and called a mutant `survived` that no test reaches, without a word · [R1560.md](docs/roadmap/R1560.md) · tracked: PR-1004
-- **R1562** · `lethal verify` did not say that a kill by an unchanged test means that something else moved · [R1562.md](docs/roadmap/R1562.md) · tracked: PR-1004
-- **R1563** · `lethal verify` did not say that another version of LethAL made the source run · [R1563.md](docs/roadmap/R1563.md) · tracked: PR-1004
+- **R1560** · `lethal verify` left out a test that was red in the source run, and called a mutant `survived` that no test reaches, without a word · [R1560.md](docs/roadmap/R1560.md) · done (46ec97469)
+- **R1562** · `lethal verify` did not say that a kill by an unchanged test means that something else moved · [R1562.md](docs/roadmap/R1562.md) · done (46ec97469)
+- **R1563** · `lethal verify` did not say that another version of LethAL made the source run · [R1563.md](docs/roadmap/R1563.md) · done (46ec97469)
 
 ---
 
