@@ -635,6 +635,15 @@ function fakeServe(script: ServeScript = {}) {
           });
           let selected: Set<number>;
           let extra: Record<string, unknown> = {};
+          // R1537: as al-runner c4f0bc58ad on: with "hit" the totals hold only the statements that ran, and only their files.
+          const asksCoverage = body.coverage === true || body.coverage === "hit";
+          const listed = (totals: unknown): unknown =>
+            body.coverage !== "hit" || !Array.isArray(totals)
+              ? totals
+              : (totals as { statements?: { hits?: number }[] }[]).flatMap((f) => {
+                  const ran = (f.statements ?? []).filter((s) => (s.hits ?? 0) > 0);
+                  return ran.length > 0 ? [{ ...f, statements: ran }] : [];
+                });
           if (entries.length > 0) {
             selected = new Set(entries.map((e) => cuOf(e.test)));
             const per: Record<string, unknown>[] = [];
@@ -667,28 +676,28 @@ function fakeServe(script: ServeScript = {}) {
               selected.add(cu);
               for (const r of rs) lines.push(testLine(cu, r));
               count(rs);
-              if (body.coverage === true) {
+              if (asksCoverage) {
                 const doc = (script.coverage?.(onDisk, cu, active, testDir) ?? {
                   coverage: [],
                   perTestCoverage: [],
                 }) as { coverage: unknown[]; perTestCoverage: unknown[] };
-                cov.coverage.push(...doc.coverage);
+                cov.coverage.push(...(listed(doc.coverage) as unknown[]));
                 cov.perTestCoverage.push(...doc.perTestCoverage);
               }
             }
-            if (body.coverage === true) extra = cov;
+            if (asksCoverage) extra = cov;
           } else {
             const cu = cuOf(body.test);
             selected = new Set([cu]);
             const rs = picked(cu, body.test, body.excludeTests, rowsOf(onDisk, cu));
             for (const r of rs) lines.push(testLine(cu, r));
             count(rs);
-            if (body.coverage === true) {
+            if (asksCoverage) {
               const doc = (script.coverage?.(onDisk, cu, active, testDir) ?? {
                 coverage: [],
                 perTestCoverage: [],
               }) as Record<string, unknown>;
-              extra = { coverage: doc.coverage, perTestCoverage: doc.perTestCoverage };
+              extra = { coverage: listed(doc.coverage), perTestCoverage: doc.perTestCoverage };
             }
           }
           const cached = [...selected].every((c) => compiled.has(c));
@@ -8807,7 +8816,7 @@ describe("R948 A: the baseline through one daemon", () => {
     ]);
     expect(new Set(r.serve.requests.map((q) => q.daemon))).toEqual(new Set([0]));
     expect(r.serve.daemons[0]?.join(" ")).toContain("--test-timeout 1");
-    for (const q of r.serve.requests) expect(q.body.coverage).toBe(true);
+    for (const q of r.serve.requests) expect(q.body.coverage).toBe("hit");
     // (the baseline call's own timeout, OPTS' 1000 ms, not the mutant phase's 5 s)
     // The sample: the 2nd (CU2) and the last (CU3), one process each; never index 0, so CU came from
     // the daemon alone.
@@ -8936,6 +8945,99 @@ describe("R948 A: the baseline through one daemon", () => {
     }
   });
 
+  // R1537: every baseline request asks for the statements that ran; the full list only when that is not enough.
+  for (const baselineBatching of [false, true]) {
+    const suite = SUITE3.map(located);
+    const hitRun = async (serve: NonNullable<RigOpts["serve"]>, oneShotCoverage?: CoverageFn) => {
+      const r = await dbRig({
+        suite,
+        serve,
+        ...(oneShotCoverage !== undefined ? { oneShotCoverage } : {}),
+        extra: { coverage: "al-runner" },
+        seams: { baselineBatching, baselineBatchSize: 2 },
+      });
+      const timed: V3RequestTimed[] = [];
+      r.b.setRequestTimedSink((e) => timed.push(e));
+      const warn = spyOn(console, "warn");
+      try {
+        const v = await baseline(r.b, suite);
+        const said = warn.mock.calls.map((c) => String(c[0])).filter((l) => l.includes("(R1537)"));
+        expect(said).toHaveLength(1);
+        expect(r.b.daemonBaselineReport()?.dropped).toBeUndefined();
+        return {
+          v: v.map((x) => ({ outcome: x.outcome, coverage: x.coverage })),
+          asked: r.serve.requests.map((q) => q.body.coverage),
+          daemons: r.serve.requests.map((q) => q.daemon),
+          resends: timed.map((e) => e.resend),
+          said: said[0] ?? "",
+        };
+      } finally {
+        warn.mockRestore();
+      }
+    };
+    /** One request per codeunit, or [CU, CU2] in one batch and CU3 alone. */
+    const n = baselineBatching ? 2 : 3;
+
+    // Red: in `hitAsk`, return true. Red: in `plainInFlight` or `batchRequest`, send `true`.
+    test(`R1537: a baseline asks for "hit" once per request, and nothing again (batched: ${baselineBatching})`, async () => {
+      const got = await hitRun({ coverage: without([EMPTY_B]) }, without([EMPTY_B]));
+      expect(got.asked).toEqual(Array(n).fill("hit"));
+      expect(got.resends).toEqual(Array(n).fill(undefined));
+      expect(got.said).toContain(
+        `${n} request(s) asked for the statements that ran, 0 asked again`,
+      );
+    });
+
+    // Red: drop the `fullListDue` line of `baselineRequest` or `batchRequest`: the baseline then stops on B.
+    test(`R1537: where nothing ran at all and a test has no entry, the full list is asked for, and counted (batched: ${baselineBatching})`, async () => {
+      // Every statement is listed and none ran; each test but B has an (empty) entry. With "hit" the list is empty.
+      const nothingRan: CoverageFn = (m, cu, active, testDir) => {
+        const d = plainCoverage(m, cu, active, testDir) as {
+          coverage: { file: string; statements: { line: number }[] }[];
+          perTestCoverage: { test: string }[];
+        };
+        return {
+          coverage: d.coverage.map((f) => ({
+            ...f,
+            statements: f.statements.map(({ line }) => ({ line, hits: 0 })),
+          })),
+          perTestCoverage: d.perTestCoverage
+            .filter((e) => e.test !== EMPTY_B)
+            .map((e) => ({ test: e.test, coverage: [] })),
+        };
+      };
+      const got = await hitRun({ coverage: nothingRan }, nothingRan);
+      expect(got.v.map((x) => x.outcome)).toEqual(["pass", "pass", "pass", "pass"]);
+      expect(got.v[1]?.coverage).toEqual({ granularity: "line", entries: [], startedBy: "A" });
+      // B's request only: the others' tests all have an entry, so their empty lists hide nothing.
+      expect(got.asked).toEqual(["hit", true, ...Array(n - 1).fill("hit")]);
+      expect(got.resends).toEqual([undefined, "hit-no-proof", ...Array(n - 1).fill(undefined)]);
+      expect(new Set(got.daemons)).toEqual(new Set([0]));
+      expect(got.said).toContain("1 asked again for the full list (0 word refused, 1 no proof");
+    });
+
+    // Red: drop the `refusedHit` line of `baselineRequest` or `batchRequest`, or `hitWordRefused = true`.
+    test(`R1537: a build that does not know "hit" refuses it once, and the baseline is the full list's (batched: ${baselineBatching})`, async () => {
+      const coverage = without([EMPTY_B]);
+      const old = await hitRun(
+        {
+          coverage,
+          // The answer of a build before al-runner #8244, word for word.
+          answer: (q) =>
+            q.body.coverage === "hit"
+              ? { lines: [{ error: "`coverage` is true or false" }] }
+              : undefined,
+        },
+        coverage,
+      );
+      expect(old.v).toEqual((await hitRun({ coverage }, coverage)).v);
+      expect(old.asked).toEqual(["hit", ...Array(n).fill(true)]);
+      expect(old.resends).toEqual([undefined, "hit-refused", ...Array(n - 1).fill(undefined)]);
+      expect(old.daemons).toEqual([0, ...Array(n).fill(1)]);
+      expect(old.said).toContain("1 asked again for the full list (1 word refused, 0 no proof");
+    });
+  }
+
   // A hidden test (al-runner runs it and reports no row) would take lines that no entry and no total shows.
   test("PR-892: no baseline request with coverage can hide a test", async () => {
     const forms = new Set<string>();
@@ -8943,7 +9045,7 @@ describe("R948 A: the baseline through one daemon", () => {
       const r = await dbRig({ ...o, extra: { coverage: "al-runner", ...o.extra } });
       await baseline(r.b, SUITE3);
       for (const { body } of r.serve.requests) {
-        if (body.coverage !== true) continue;
+        if (body.coverage === undefined) continue;
         const left = (body.excludeTests as string[] | undefined) ?? [];
         if (body.test === undefined) {
           expect(left.length).toBeGreaterThan(0);
@@ -9504,7 +9606,7 @@ describe("R948 B: `method` codeunits as per-test requests", () => {
     for (const q of r.serve.requests) {
       expect(q.body.testIsolation).toBe("codeunit");
       expect(q.body.runSelectedOnly).toBe(true);
-      expect(q.body.coverage).toBe(true);
+      expect(q.body.coverage).toBe("hit");
       expect(q.daemon).toBe(0);
     }
     expect(r.serve.daemons[0]?.join(" ")).toContain("--test-timeout 1");
@@ -12867,7 +12969,7 @@ describe("PR-21 (L5): re-check of a reused serve baseline", () => {
       ).toBe(true);
       // the samples ask for no coverage either (build review): nothing would read it
       expect(r2.serve.requests.length).toBeGreaterThan(0);
-      expect(r2.serve.requests.every((q) => q.body.coverage !== true)).toBe(true);
+      expect(r2.serve.requests.every((q) => q.body.coverage === undefined)).toBe(true);
     } finally {
       warn.mockRestore();
     }
@@ -13778,7 +13880,7 @@ describe("PR-115: batching the daemon baseline", () => {
       `Codeunit${CU3}.`,
     ]);
     for (const q of r.serve.requests) {
-      expect(q.body.coverage).toBe(true);
+      expect(q.body.coverage).toBe("hit");
       expect(q.body.perTestCoverage).toBe(true);
     }
   });
@@ -14137,7 +14239,7 @@ describe("PR-123: the batched re-check of a reused baseline", () => {
     expect(singles.map((q) => q.body.test).sort()).toEqual(
       [CU2, CU4, CU7].map((c) => `Codeunit${c}.`).sort(),
     );
-    for (const q of singles) expect(q.body.coverage).toBe(true);
+    for (const q of singles) expect(q.body.coverage).toBe("hit");
     for (const q of batches) {
       for (const c of [CU2, CU4, CU7]) expect(q.body.excludeTests).toContain(`Codeunit${c}.`);
       expect(q.body).not.toHaveProperty("coverage");
@@ -14166,7 +14268,7 @@ describe("PR-123: the batched re-check of a reused baseline", () => {
     for (const s of seen) expect(s).toEqual({ withCoverage: false, kind: "unavailable" });
   });
 
-  test("PR-126: the fill's batch body still asks for coverage (both fields true)", async () => {
+  test("PR-126: the fill's batch body still asks for coverage (both fields)", async () => {
     const r = await dbRig({
       suite: SUITE4,
       seams: { baselineBatching: true, baselineBatchSize: 2 },
@@ -14175,7 +14277,7 @@ describe("PR-123: the batched re-check of a reused baseline", () => {
     const batches = r.serve.requests.filter(isBatch);
     expect(batches.length).toBeGreaterThan(0);
     for (const q of batches) {
-      expect(q.body.coverage).toBe(true);
+      expect(q.body.coverage).toBe("hit");
       expect(q.body.perTestCoverage).toBe(true);
     }
   });
@@ -14282,7 +14384,7 @@ describe("PR-123: the batched re-check of a reused baseline", () => {
       expect(rowsOf(r2).size).toBe(0);
       // the discarded batch, then CU alone (and no coverage: CU is no sample); the second batch is never sent (the latch)
       expect(r2.serve.requests.map((q) => q.body.test)).toEqual([undefined, `Codeunit${CU}.`]);
-      expect(singlesOf(r2).map((q) => q.body.coverage === true)).toEqual([false]);
+      expect(singlesOf(r2).map((q) => q.body.coverage !== undefined)).toEqual([false]);
       expect(priv(r2).baselineBatchingSpent).toStartWith("the re-check: ");
       expect(priv(r2).baselineBatchingSpent).toContain(`test Codeunit${CU}.Extra appears twice`); // step 3
       expect(priv(r2).baselineStats.batchDiscards).toBe(1);
@@ -14352,7 +14454,7 @@ describe("PR-123: the batched re-check of a reused baseline", () => {
       ...[CU, CU2, CU3, CU4, CU5, CU6, CU7].map((c) => `Codeunit${c}.`),
     ]);
     // coverage only for the samples CU2, CU4, CU7
-    expect(singlesOf(r2).map((q) => q.body.coverage === true)).toEqual([
+    expect(singlesOf(r2).map((q) => q.body.coverage !== undefined)).toEqual([
       false,
       true,
       false,

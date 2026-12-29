@@ -28,6 +28,9 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
   the quotes. Text such as `"30m"` made LethAL poll without end, or stop the tool at once.
 - **An empty `--db`, `--out` or `--progress-out` is refused** on every command (R1502). An unset shell variable in
   `--db "$VAR"` ran the whole session on a throwaway database.
+- **The al-runner baseline asks only for the statements that ran** (R1537), where it asked for every statement of the app
+  and its dependencies. On a large app a baseline request is seconds shorter and al-runner needs less memory. Verdicts
+  and covering tests stay the same. An al-runner that does not know the short form is asked for the full list.
 
 ### Fixed
 

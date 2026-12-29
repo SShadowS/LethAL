@@ -13,7 +13,8 @@ export type CoverageSums = "agree" | { readonly differs: string };
 
 /**
  * Taken on the answer as al-runner sent it: a batch's split rebuilds each codeunit's totals from the entries, so later
- * the two always agree. al-runner lists unhit statements too, so a list without any proves nothing.
+ * the two always agree. A list without any statement proves nothing: a full list has the unhit ones too, and of a `"hit"`
+ * one it cannot be told from a lost list (R1537: `needsFullList`).
  */
 export function coverageSums(
   totals: readonly ServerCoverageFile[],
@@ -63,6 +64,20 @@ export function missingEntryUnproven<R extends RowLike>(
     return "it is the first test of its codeunit in the request, so its entry would also hold the lines of code that ran before it (login code, OnRun)";
   if (doc.sums === "agree") return undefined;
   return `the hits of all tests and the sum over the tests' entries differ: ${doc.sums.differs}`;
+}
+
+/**
+ * R1537: whether the answer `doc` to a `coverage: "hit"` request must be asked again with the full list: it holds no
+ * coverage, or a row has no entry and the totals do not prove why.
+ */
+export function needsFullList(
+  rows: readonly { readonly name: string }[],
+  doc: V3CoverageRead,
+): boolean {
+  if (doc.kind === "unavailable") return true;
+  if (doc.sums === "agree") return false;
+  const named = new Set(doc.perTestCoverage.map((e) => e.test));
+  return rows.some((r) => !named.has(r.name));
 }
 
 /**

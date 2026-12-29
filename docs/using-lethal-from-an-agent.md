@@ -757,7 +757,8 @@ Optional fields and new event types are added without a version bump (precedent:
 `discarded` and `resend`): validate a stream against the schema of the same build. On an
 al-runner-v3 `serve-request-timed` event, `tests` is an ESTIMATE (every method of each codeunit sent;
 excluded tests are not subtracted), never a count of tests run; the optional `rowsAnswered` is the
-number of rows the daemon returned (R1488). The `serve-rows-accounting` event, once per backend
+number of rows the daemon returned (R1488). On a `baseline` request, `resend` is `hit-refused` or
+`hit-no-proof`: it repeats the request before it, now for the full coverage list (R1537). The `serve-rows-accounting` event, once per backend
 session, says where those rows went (`readMutant`, `readConfirm`, `readRepro`, and why the others
 were not read); the read counts are reads, not what the store wrote. It comes AFTER `session-finished`
 (a reader that stops there misses it), and a session that answered no rows has none. It is not a

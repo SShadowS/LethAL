@@ -3843,7 +3843,9 @@
           "enum": [
             "echo-fallback",
             "scan-gap",
-            "kept-refusal-drift"
+            "kept-refusal-drift",
+            "hit-refused",
+            "hit-no-proof"
           ]
         },
         "resend": {
@@ -3851,7 +3853,9 @@
           "enum": [
             "echo-fallback",
             "scan-gap",
-            "kept-refusal-drift"
+            "kept-refusal-drift",
+            "hit-refused",
+            "hit-no-proof"
           ]
         },
         "seq": {
