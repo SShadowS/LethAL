@@ -1,4 +1,4 @@
-// PR-973: leg SR's lending sessions, the pure parts. Each case is a fault the sessions exist for, or a way the judge could pass
+// R1505: leg SR's lending sessions, the pure parts. Each case is a fault the sessions exist for, or a way the judge could pass
 // without looking.
 import { describe, expect, test } from "bun:test";
 import { srSourcesSha256 } from "../itest/alrunner-v3-legs";
@@ -12,6 +12,7 @@ import {
   type LendReport,
   type LendSession,
   RESUME_FILES,
+  judgeLendProbes,
   judgeLendSession,
 } from "../itest/v3-lend-leg";
 
@@ -58,7 +59,7 @@ const edit = (
   mutants: r.mutants.map((m) => (m.verdict === from ? { ...m, ...over } : m)),
 });
 
-describe("PR-973: leg SR's lending sessions", () => {
+describe("R1505: leg SR's lending sessions", () => {
   test("the generated sources hash to the pre-committed values", () => {
     expect({
       resume: srSourcesSha256(RESUME_FILES),
@@ -71,6 +72,24 @@ describe("PR-973: leg SR's lending sessions", () => {
     const { r, warnings } = good(name);
     expect(judgeLendSession(name, r, warnings)).toEqual([]);
     expect(GATE_WARNINGS[`al-runner-v3/${name}`]).toBeDefined();
+  });
+
+  // One fresh probe and six sessions that read it, or every one fresh (a candidate build, or a binary that is not the gate's copy).
+  test("the contract probes are counted per session", () => {
+    const line = (how: string) =>
+      `[lethal] al-runner-v3 contract probe ${how} (key 0123456789ab; no entry) (R762)`;
+    const fresh = line("ran fresh");
+    const read = line("from cache");
+    for (const name of LEND_SESSIONS) {
+      const n = name === "SR-resume" ? 2 : 1;
+      const lines = (l: string) => ["another line, probe from cache", ...Array(n).fill(l)];
+      const first = name === "SR-stop";
+      expect(judgeLendProbes(name, lines(read), true)).toHaveLength(first ? 1 : 0);
+      expect(judgeLendProbes(name, lines(fresh), true)).toHaveLength(first ? 0 : 1);
+      expect(judgeLendProbes(name, lines(fresh), false)).toEqual([]);
+      expect(judgeLendProbes(name, lines(read), false)).toHaveLength(1);
+      expect(judgeLendProbes(name, [], true)).toHaveLength(1);
+    }
   });
 
   test("the row counts are the hand-derived ones", () => {

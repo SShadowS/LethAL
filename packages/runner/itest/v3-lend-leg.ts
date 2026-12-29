@@ -1,5 +1,5 @@
 /**
- * PR-973, leg SR's lending sessions: a stopped run and its resume (R1505), and `--skip-known-survivors` between two al-runner v3
+ * Leg SR's lending sessions: a stopped run and its resume (R1505), and `--skip-known-survivors` between two al-runner v3
  * runs (R474, R896, R1523). Seven sessions on two stores, over an app the leg WRITES into its scratch folder, so there is no
  * `fixtures/` project. Every figure was derived by hand from the sources below, before the first run: `docs/gates/alrunner-v3.md`,
  * leg SR, "Seven sessions that lend". No baseline file: the table here pins every row.
@@ -26,7 +26,7 @@ export const LEND_STOP_AFTER = 4;
 const STEP_PATH = "target/src/StepCalc.Codeunit.al";
 const stepCalc = (
   edited: string,
-) => `// PR-973 (leg SR, the lending sessions): two procedures of the same shape. Invented.
+) => `// R1505 (leg SR, the lending sessions): two procedures of the same shape. Invented.
 codeunit 76201 "Step Calc"
 {
     procedure Kept(X: Integer): Integer
@@ -46,7 +46,7 @@ codeunit 76201 "Step Calc"
 `;
 const STEP_FILES: Readonly<Record<string, string>> = {
   [STEP_PATH]: stepCalc("200"),
-  "tests/src/StepTests.Codeunit.al": `// PR-973 (leg SR): each test takes the short way once and never the branch above 10. Invented.
+  "tests/src/StepTests.Codeunit.al": `// R1505 (leg SR): each test takes the short way once and never the branch above 10. Invented.
 codeunit 76251 "Step Tests"
 {
     Subtype = Test;
@@ -84,9 +84,9 @@ export const LEND_EDIT: Readonly<Record<string, string>> = { [STEP_PATH]: stepCa
 
 /** Pre-committed: `srSourcesSha256` over `RESUME_FILES`, `LEND_FILES` and `LEND_EDIT`. */
 export const LEND_SOURCES_SHA256 = {
-  resume: "81b815973c5748788c6ce035a65e26f629fa8d14f56539a549e7ec44d1a1137f",
-  lend: "e8e1fc43df2fdda57d6e2d468948760ca534707e29b0875e05dd93fd98d8600b",
-  edit: "35d3b04c243ef0b1090a41566681b01a6941686a15e2b9c24407a87127da4703",
+  resume: "ae989fc248c39a98d9efad448cccfcb9fb374e12694a98bcc09272161148dbfb",
+  lend: "47e54cd61817833f20261f4a0538e7d373c690943a9199279bbe39cee67eb4d4",
+  edit: "f8e0350d53d71cae33c9826531332c87e14672818aa5d0e66ab700327a7545c4",
 } as const;
 
 export interface LendReport {
@@ -190,6 +190,28 @@ function answerOf(m: LendReport["mutants"][number]): string {
   if (m.verdict !== "known-survivor" && (m.coveringTests ?? []).length === 0)
     parts.push("(no covering test)");
   return parts.join(" ");
+}
+
+/**
+ * The contract probes of one session, read from its printed lines. `share`: SR-stop runs one fresh and the other six read its result;
+ * else every one is fresh. SR-resume has two, its own and the nested recheck's. Pure.
+ */
+export function judgeLendProbes(
+  name: LendSession,
+  lines: readonly string[],
+  share: boolean,
+): readonly string[] {
+  const count = (text: string) =>
+    lines.filter((l) => l.startsWith("[lethal] al-runner-v3 contract probe") && l.includes(text))
+      .length;
+  const got = { fresh: count("probe ran fresh"), read: count("probe from cache") };
+  const all = name === "SR-resume" ? 2 : 1;
+  const want = share && name !== "SR-stop" ? { fresh: 0, read: all } : { fresh: all, read: 0 };
+  return got.fresh === want.fresh && got.read === want.read
+    ? []
+    : [
+        `${name}: contract probes ${JSON.stringify(got)}, pre-committed ${JSON.stringify(want)} (R762)`,
+      ];
 }
 
 /** Every difference between a session and `LEND_TABLE`, each starting with the session's name. Pure. */

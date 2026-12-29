@@ -279,6 +279,7 @@ import {
   LEND_STOP_AFTER,
   type LendSession,
   RESUME_FILES,
+  judgeLendProbes,
   judgeLendSession,
 } from "./v3-lend-leg";
 import { adoptPlan, planPlainCopy, recordedBuildOf } from "./v3-plain-copy";
@@ -329,6 +330,8 @@ const SHAPED_BASELINE_PATH = join(HERE, "al-runner-v3.shaped.baseline.json");
 // before any leg, by its own plain copy when the build has a dotnet-sidecar/ beside it (`planPlainCopy`).
 const BIN_CONFIGURED = process.env.LETHAL_ALRUNNER_V3_PATH ?? AL_RUNNER_V3_DEFAULT_PATH;
 let BIN = resolveV3Binary(BIN_CONFIGURED);
+/** R1505: BIN is the plain copy this run made, in a new folder of its own. */
+let ownCopy = false;
 const CANDIDATE = process.env.LETHAL_ALRUNNER_V3_CANDIDATE === "1";
 /** R586c: run K on a candidate build too (the CLI-built backend gets the test-only seam). */
 const K_ON_CANDIDATE = v3KOnCandidate(process.env);
@@ -2399,11 +2402,15 @@ async function legSR(scratch: string): Promise<SessionReport> {
 }
 
 /**
- * PR-973: SR's lending sessions (`v3-lend-leg.ts` holds the app and the table). Each is judged before the next one starts, because
+ * R1505: SR's lending sessions (`v3-lend-leg.ts` holds the app and the table). Each is judged before the next one starts, because
  * the next one reads its verdicts from the store.
+ * The contract probe: the first session runs it fresh and the others read its result, as a user's later sessions do (R762). Only
+ * when the binary is this run's own copy, so that the cache file beside it is new; every other session of the gate, and all of a
+ * candidate build's, probe fresh.
  */
 async function lendSessions(scratch: string, packagesDir: string): Promise<void> {
   const started = Date.now();
+  const share = ownCopy && !CANDIDATE;
   const one = async (
     app: "resume" | "lend",
     name: LendSession,
@@ -2414,24 +2421,37 @@ async function lendSessions(scratch: string, packagesDir: string): Promise<void>
     onEvent?: (e: Parameters<EventSubscriber>[0]) => void,
   ): Promise<void> => {
     const warnings: Record<string, string> = {};
-    const r = await shapedSession(
-      join(scratch, `SR-${app}-app`),
-      files,
-      packagesDir,
-      app === "resume" ? 1 : 0,
-      undefined,
-      {
-        name,
-        isolation,
-        recheck,
-        config,
-        onEvent: (e) => {
-          if (e.type === "warning") warnings[e.code] ??= e.message;
-          onEvent?.(e);
+    const said: string[] = [];
+    const warn = console.warn;
+    console.warn = (...a: unknown[]) => {
+      said.push(String(a[0]));
+      warn(...a);
+    };
+    if (share) delete process.env[FRESH_PROBE_ENV];
+    let r: SessionReport;
+    try {
+      r = await shapedSession(
+        join(scratch, `SR-${app}-app`),
+        files,
+        packagesDir,
+        app === "resume" ? 1 : 0,
+        undefined,
+        {
+          name,
+          isolation,
+          recheck,
+          config,
+          onEvent: (e) => {
+            if (e.type === "warning") warnings[e.code] ??= e.message;
+            onEvent?.(e);
+          },
         },
-      },
-    );
-    const fails = judgeLendSession(name, r, warnings);
+      );
+    } finally {
+      process.env[FRESH_PROBE_ENV] = "1";
+      console.warn = warn;
+    }
+    const fails = [...judgeLendSession(name, r, warnings), ...judgeLendProbes(name, said, share)];
     for (const f of fails) console.log(`    - ${f}`);
     const [first] = fails;
     if (first !== undefined) throw new LegFailure(first);
@@ -2490,7 +2510,7 @@ async function lendSessions(scratch: string, packagesDir: string): Promise<void>
  * One session of leg SR: `files` written into `scratch`, the main pass under `auto`, the recheck under `method`.
  * `shaped`: how many test codeunits of `files` must have an Initialize guard.
  * `daemonSpawn` (R1434): starts the daemons, and the main pass takes its baseline through one, as the CLI does.
- * `lend` (PR-973): one of several sessions on the app and the store in `scratch`, with its own folder, isolation and config.
+ * `lend` (R1505): one of several sessions on the app and the store in `scratch`, with its own folder, isolation and config.
  */
 async function shapedSession(
   scratch: string,
@@ -3932,6 +3952,7 @@ async function main(): Promise<void> {
   // R1369: the binary every leg runs (the copy, on a copy plan) and both variables, set before any leg; a refusal
   // throws here. `adoptPlan` is unit-tested, and this line is the one place BIN takes its value from it.
   BIN = adoptPlan(plan, process.env).bin;
+  ownCopy = plan.kind === "copy";
   // PR-88: the pins switch is validated and refused beside a receipt before any leg runs.
   const pinsRefused = observePinsWithReceiptRefusal();
   if (pinsRefused !== undefined) throw new Error(pinsRefused);

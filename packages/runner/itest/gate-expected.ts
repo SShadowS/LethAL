@@ -509,7 +509,7 @@ export const GATE_WARNINGS: Readonly<Record<string, readonly string[]>> = {
   "al-runner-v3/SR-first": ["al-runner-v3-test-data-off"],
   // R1431 (amendment 6): built as SR, with a one-shot baseline. Predicted, then observed on its first live run.
   "al-runner-v3/SR-carry": ["al-runner-v3-test-data-off"],
-  // PR-973: SR's seven lending sessions. PREDICTED before their first run: SR's own notice, and what each session says of the
+  // R1505: SR's seven lending sessions. PREDICTED before their first run: SR's own notice, and what each session says of the
   // run it reads. `v3-lend-leg.ts` pins a part of the text where one code has two causes.
   "al-runner-v3/SR-stop": ["al-runner-v3-test-data-off"],
   "al-runner-v3/SR-resume": ["al-runner-v3-test-data-off", "resume-reusing-run"],
