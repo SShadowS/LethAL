@@ -1778,6 +1778,24 @@
         },
         "onlyAloneTests": {
           "type": "number"
+        },
+        "refusedTests": {
+          "type": "number"
+        },
+        "refusedTestsWithoutReach": {
+          "type": "number"
+        },
+        "reachedByRefusedTest": {
+          "type": "number"
+        },
+        "markedForBoth": {
+          "type": "number"
+        },
+        "markedSurvivors": {
+          "type": "number"
+        },
+        "scoreIfMarkedWereKills": {
+          "type": "number"
         }
       }
     },

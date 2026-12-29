@@ -69,6 +69,8 @@ import {
 } from "./al-runner-coverage";
 import {
   RAN_AFTER_HEAD_NOTE,
+  V3_ONLY_ALONE_TAG,
+  V3_REFUSED_REACHED_TAG,
   V3_TIMEOUT_MESSAGE,
   isV3RefusalText,
   ranAfterRefusedRow,
@@ -348,7 +350,7 @@ export const AL_RUNNER_V3_VERSION =
   /^al-?runner 3\.\d+\.\d+(?:-[\w.]+)?(?:\+[0-9A-Za-z.-]+)? \([0-9a-f]+\)$/;
 
 /** v3's refusal row prefix; R675 moved its one source to `al-runner-rows.ts`. */
-export { V3_REFUSAL_PREFIX } from "./al-runner-rows";
+export { V3_REFUSAL_PREFIX, V3_ONLY_ALONE_TAG, V3_REFUSED_REACHED_TAG } from "./al-runner-rows";
 
 /** v3's timeout row (`notRun: true`), anchored: `Test exceeded <N>s timeout.` (R895: source in `al-runner-rows.ts`) */
 export { V3_TIMEOUT_MESSAGE };
@@ -425,20 +427,44 @@ export function refusedNearbyNoteOf(qualifiedTests: readonly string[]): string {
  * pieces that match no test, so a reader that looks them up fails closed.
  */
 export function refusedNearbyTests(note: string): readonly string[] | undefined {
-  const [, text, ...more] = note.split(V3_REFUSED_NEARBY_TAG);
+  return namesInNote(note, V3_REFUSED_NEARBY_TAG, REFUSED_NEARBY_END);
+}
+function namesInNote(note: string, tag: string, endText: string): readonly string[] | undefined {
+  const [, text, ...more] = note.split(tag);
   if (text === undefined) return [];
-  const end = text.indexOf(REFUSED_NEARBY_END);
+  const end = text.indexOf(endText);
   if (more.length > 0 || end < 0) return undefined;
   const names = text.slice(0, end).trim().split(", ");
   return names.every((n) => n !== "") ? names : undefined;
 }
 /**
- * PR-856 (R1406): a survivor whose EVERY covering test ran alone, after a baseline refusal cut its codeunit (PR-297). The
- * refused test may be the one that would kill it. Limit: the mark rests on one DO codeunit, where it would have marked all
- * 9 survivors that BC refuted (worked out from the stored report). A survivor carried from a run of an older build has no tag: the mark can be missing, never wrong.
+ * R1530: a survivor in a procedure (or trigger) that a refused test had run before v3 refused it, so that test may kill it
+ * on BC. Read from the refused test's stored coverage (R609). Limits: a test that would reach the procedure only after its
+ * refusal is not named, nor is one without stored coverage; two triggers of one name in one object count as one.
  */
-export const V3_ONLY_ALONE_TAG = "[v3-only-alone-tests]";
-export const V3_ONLY_ALONE_NOTE = `${V3_ONLY_ALONE_TAG} survived, and every test that covers it ran alone, because v3 refused another test of the same codeunit at baseline: it may be a false survivor, so check it on BC first (R1406)`;
+const REFUSED_REACHED_END =
+  ": refused by v3 at baseline after it had run code of this procedure or trigger";
+export function refusedReachedNoteOf(qualifiedTests: readonly string[]): string {
+  return `${V3_REFUSED_REACHED_TAG} ${qualifiedTests.join(", ")}${REFUSED_REACHED_END}, so this may be a false survivor: check it on BC (R1530)`;
+}
+/** As `refusedNearbyTests`, for the reached note. */
+export function refusedReachedTests(note: string): readonly string[] | undefined {
+  return namesInNote(note, V3_REFUSED_REACHED_TAG, REFUSED_REACHED_END);
+}
+/**
+ * PR-856 (R1406): a survivor whose EVERY covering test ran alone, after a baseline refusal cut its codeunit (PR-297). The
+ * refused test may be the one that would kill it. The note names the test whose refusal cut each covering codeunit (R1530);
+ * a note of an older build names none (`onlyAloneCuts` is `undefined`).
+ */
+const ONLY_ALONE_END =
+  ": refused by v3 at baseline, so every test that covers this survivor ran alone";
+export function onlyAloneNoteOf(cutTests: readonly string[]): string {
+  return `${V3_ONLY_ALONE_TAG} ${cutTests.join(", ")}${ONLY_ALONE_END}: it may be a false survivor, so check it on BC first (R1406)`;
+}
+/** As `refusedNearbyTests`, for the only-alone note: the tests whose refusal made the covering tests run alone. */
+export function onlyAloneCuts(note: string): readonly string[] | undefined {
+  return namesInNote(note, V3_ONLY_ALONE_TAG, ONLY_ALONE_END);
+}
 /** PR-570 (R1285): a survivor's covering test passed after a non-covering test, green at baseline, did not pass. */
 export const V3_REFUSED_READER_TAG = "[v3-refused-reader-before-covering]";
 
@@ -4451,7 +4477,11 @@ export class AlRunnerV3Backend implements ExecutionBackend {
    * ALONE once at the end of the baseline phase. One result per session, shared by all lanes; a test not in
    * the set is unstable (a refusal, fail, timeout, missing row or a failed request: fail closed, never retried).
    */
-  private tailStable = new Map<number, Set<string>>();
+  private tailStable = new Map<
+    number,
+    /** `cutBy`: the refused test (its method) that cut the codeunit when this was measured (R1530). */
+    { readonly stable: ReadonlySet<string>; readonly cutBy: string }
+  >();
   /** PR-297: how many alone tail requests the stability pass sent, and how many a mutant run sent. */
   private tailAloneCalls = { stability: 0, mutant: 0 };
   /** PR-344: tail packs sent, and those that failed (a thrown request error, or no row for entry 0). */
@@ -6316,7 +6346,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         (r) => cut.methods.has(r.method.toLowerCase()) && r.status === "pass" && !r.notRun,
       );
       const stable = new Set<string>();
-      this.tailStable.set(cu, stable);
+      this.tailStable.set(cu, { stable, cutBy: cut.method });
       const unstable: string[] = [];
       const firstError: { text?: string } = {};
       const packError: { text?: string } = {};
@@ -6436,7 +6466,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   private isStableTail(ref: TestMethodRef): boolean {
     return (
       this.cfg.refusedCutTail !== false &&
-      this.tailStable.get(ref.codeunitId)?.has(ref.method.toLowerCase()) === true &&
+      this.tailStable.get(ref.codeunitId)?.stable.has(ref.method.toLowerCase()) === true &&
       !this.oneShotCodeunits.has(ref.codeunitId)
     );
   }
@@ -11110,7 +11140,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       this.refusedNearbyNote(covering),
       // PR-856 (R1406): every covering test ran alone after a baseline-refusal cut. One normal covering test: no note.
       covering.length > 0 && covering.every((r) => this.isStableTail(r))
-        ? V3_ONLY_ALONE_NOTE
+        ? onlyAloneNoteOf(this.cutTestsOf(covering))
         : undefined,
       this.singleInstanceCarryNote(covering, site),
     ].filter((n) => n !== undefined);
@@ -11127,6 +11157,15 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     site: { readonly objectType: string; readonly codeunitId: number } | undefined,
   ): string | undefined {
     return singleInstanceCarryNoteOf(this.coverageIndex?.singleInstance, covering, site);
+  }
+
+  /** R1530: the refused test that cut each covering codeunit, by qualified name. */
+  private cutTestsOf(covering: readonly TestMethodRef[]): string[] {
+    const codeunits = new Map(covering.map((r) => [r.codeunitId, r.codeunitName]));
+    return [...codeunits].flatMap(([id, name]) => {
+      const cutBy = this.tailStable.get(id)?.cutBy;
+      return cutBy === undefined ? [] : [`${name}.${cutBy}`];
+    });
   }
 
   private refusedNearbyNote(covering: readonly TestMethodRef[]): string | undefined {
@@ -14405,6 +14444,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   private refusedCut(cu: number):
     | {
         readonly test: string;
+        /** `test`'s method, as al-runner spells it. */
+        readonly method: string;
         readonly text: string;
         readonly names: readonly string[];
         /** The cut tests, lower-case methods. */
@@ -14433,6 +14474,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     if (names.every((n) => r998.has(n.toLowerCase()))) return undefined;
     return {
       test: first.name,
+      method: first.method,
       text: first.message ?? "",
       names,
       methods: new Set(cut.map((r) => r.method.toLowerCase())),

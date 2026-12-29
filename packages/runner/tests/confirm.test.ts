@@ -5,11 +5,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { dedupeSpecs, identitySiteKey, numberIdentityOrdinals } from "@lethal/schemata";
 import {
-  V3_ONLY_ALONE_NOTE,
   V3_REFUSED_NEARBY_TAG,
   V3_REFUSED_READER_TAG,
+  onlyAloneNoteOf,
   refusedNearbyNoteOf,
   refusedNearbyTests,
+  refusedReachedNoteOf,
 } from "../src/al-runner-v3-backend";
 import type { CompiledArtifact } from "../src/artifact";
 import type {
@@ -82,6 +83,7 @@ import { conformsTo } from "./helpers/json-schema-subset";
  * Nothing here touches /coord, a server or a real backend.
  */
 
+const ONLY_ALONE_NOTE = onlyAloneNoteOf(["R.x"]);
 const APP_JSON = JSON.stringify({
   id: "0f2b7c5e-4d3a-4917-8a1c-3b4a8d9f1027",
   name: "Confirm Fixture",
@@ -354,7 +356,7 @@ describe("selection: planConfirm", () => {
 
   // PR-856 (R1406). Red: drop the tag from `isNotedSurvivor`, or its verdict check (the last two).
   test("an only-alone survivor is noted although a carry-walk note stands first; a known survivor or a kill is not", () => {
-    const failureNote = `[singleinstance-carry-walk-failed: x] ${NOTE} ${V3_ONLY_ALONE_NOTE}`;
+    const failureNote = `[singleinstance-carry-walk-failed: x] ${NOTE} ${ONLY_ALONE_NOTE}`;
     const p = plan(
       v3Rows([
         { verdict: "survived", failureNote },
@@ -367,7 +369,7 @@ describe("selection: planConfirm", () => {
   });
 
   describe("PR-858: --confirm-noted only-alone", () => {
-    const alone = `${NOTE} ${V3_ONLY_ALONE_NOTE}`;
+    const alone = `${NOTE} ${ONLY_ALONE_NOTE}`;
     const rows = v3Rows([
       { verdict: "survived", failureNote: `[carry: x] ${alone}` }, // h0 marked, another note first
       { verdict: "survived", failureNote: NOTE }, // h1 noted, not marked
@@ -754,7 +756,7 @@ describe("runSession with --confirm-from", () => {
   test("PR-858: only-alone deploys the marked mutants, and the report and its banner name the choice", async () => {
     await withProject(async (projectDir, root) => {
       const { report: full } = await session(projectDir, root);
-      const alone = `${NOTE} ${V3_ONLY_ALONE_NOTE}`;
+      const alone = `${NOTE} ${ONLY_ALONE_NOTE}`;
       const v3 = marked(full, (_m, i) => ({ failureNote: i === 0 ? alone : NOTE }));
       const r = await confirmRun(projectDir, root, v3, {}, { sample: 0, noted: "only-alone" });
       if (r.report === undefined) throw r.error;
@@ -1096,20 +1098,45 @@ describe("mergeConfirmation: PR-381 (R1197) survivors beside tests v3 did not ru
       sharingACodeunit: 1,
     });
     expect(c.totals.provenance).toBe(
-      "3 survivors, 1 of them measured on BC; BC did not settle 1 of 3 noted mutants; 2 survivors, all in a run with 2 tests v3 did not run at baseline (refused, timed out or stopped; such a test kills nothing, so a survivor only it would kill is unknown); 1 carry the nearby tag (a hint, not a bound)",
+      "3 survivors, 1 of them measured on BC; BC did not settle 1 of 3 noted mutants; 2 survivors, all in a run with 2 tests v3 did not run at baseline (refused, timed out or stopped; such a test kills nothing, so a survivor only it would kill is unknown); 1 carry the nearby tag (a hint, not a bound); Which survivors a refused test had reached is not known. A refused test may also reach code beyond the marked survivors, so another survivor can be false too. (R1530)",
     );
     expect(c.confirmationVersion).toBe(2);
   });
 
   // PR-856 (R1406): the marked row BC settled (0) is not counted, the one BC could not measure (2) is.
   test("onlyAloneTests is recomputed over the survivors still measured by v3", () => {
-    const marked = `${NOTE} ${V3_ONLY_ALONE_NOTE}`;
+    const marked = `${NOTE} ${ONLY_ALONE_NOTE}`;
     const p = pair({
       v3: rows.map((r, i) => (i === 0 || i === 2 ? { ...r, failureNote: marked } : r)),
       bc,
     });
     const c = merge({ ...p, v3: { ...p.v3, notRunAtBaseline: ["Z.T"] } as SessionReport });
     expect(c.totals.survivorsBesideUnrunTests?.onlyAloneTests).toBe(1);
+  });
+
+  // R1530. Red: keep the v3 run's own counts, or count the rows BC settled.
+  test("R1530: marks are recounted over the survivors BC did not settle, with the merged score", () => {
+    const marked = `${NOTE} ${refusedReachedNoteOf(["C.T"])}`;
+    // 0: BC kills it. 2: BC could not measure it. 3: never sent.
+    const p = pair({
+      v3: rows.map((r, i) => (i === 0 || i === 2 ? { ...r, failureNote: marked } : r)),
+      bc,
+    });
+    const v3 = { ...p.v3, notRunAtBaseline: ["C.T"] };
+    const known = { survivors: 4, notRunTests: 1, refusedTests: 1, refusedTestsWithoutReach: 0 };
+    const c = merge({ ...p, v3: { ...v3, survivorsBesideUnrunTests: known } as SessionReport });
+    expect(c.totals.survivorsBesideUnrunTests).toMatchObject({
+      reachedByRefusedTest: 1,
+      markedSurvivors: 1,
+      scoreIfMarkedWereKills: 0.6, // 2 kills, 3 survivors, 1 of them marked
+    });
+    expect(c.totals.score).toBe(0.4);
+    expect(c.totals.provenance).toContain("1 survivor(s) are marked as possibly false");
+    // An older v3 report did not record it, so the merge does not know it either.
+    const old = { survivors: 4, notRunTests: 1 };
+    const o = merge({ ...p, v3: { ...v3, survivorsBesideUnrunTests: old } as SessionReport });
+    expect(o.totals.survivorsBesideUnrunTests).not.toHaveProperty("reachedByRefusedTest");
+    expect(o.totals.provenance).toContain("had reached is not known");
   });
 
   test("the twin: no not-run test recorded, no text and no counts", () => {
@@ -1176,6 +1203,19 @@ describe("mergeConfirmation: PR-858, does BC's answer settle a noted mutant", ()
     expect(one({ failureNote: READER }).noted.survivedNoRefusedTest).toBe(1);
     // A settled survivor leaves the "check first" sentence.
     expect(ran.c.totals.survivorsBesideUnrunTests).toBeUndefined();
+  });
+
+  // R1530. Red: read the names of the nearby note only: this row was then settled as if it named no test.
+  test("R1530: a row whose only note is the reached one is sent, and settled only when its test ran and passed on BC", () => {
+    const failureNote = refusedReachedNoteOf(["R.x"]);
+    const p = plan(v3Rows([{ verdict: "survived", failureNote }]), { sample: 0 });
+    expect(p.given.selected.map((s) => s.group)).toEqual(["noted"]);
+    expect(one({ failureNote }).noted.survivedRefusedTestDoesNotReach).toBe(1);
+    const ran = one({ failureNote }, { coveringTests: ["C.A", "C.B", "R.x"] });
+    expect(ran.noted.survivedRefusedTestRan).toBe(1);
+    const left = one({ failureNote }, {}, { baselinePassed: ["C.A", "C.B"] });
+    expect(left.reason).toBe("refused-test-not-run-on-bc");
+    expect(left.c.totals.survivorsBesideUnrunTests?.survivors).toBe(1);
   });
 
   test("a refused test that failed on BC settles nothing, though BC ran it", () => {
@@ -1302,7 +1342,7 @@ describe("mergeConfirmation: PR-858, does BC's answer settle a noted mutant", ()
 });
 
 describe("mergeConfirmation: PR-858, a pair made with --confirm-noted only-alone", () => {
-  const alone = `${NOTE} ${V3_ONLY_ALONE_NOTE}`;
+  const alone = `${NOTE} ${ONLY_ALONE_NOTE}`;
   const nocov = `${V3_NOCOV_REFUSAL_LEAD}: x`;
   const v3: Row[] = [
     { verdict: "survived", failureNote: alone }, // 0 sent
@@ -1928,7 +1968,7 @@ describe("R1427: the unreached-table group", () => {
     );
     expect(c.unreached).toMatchObject({ tables: 15, tablesLeftOut: 3, sent: 12, agreed: 12 });
     expect(renderConfirmation(c).join("\n")).toContain("3 table(s) were left out");
-    const marked: Row = { verdict: "survived", failureNote: V3_ONLY_ALONE_NOTE };
+    const marked: Row = { verdict: "survived", failureNote: ONLY_ALONE_NOTE };
     expect(unreachedOf(plan(v3Rows([marked, ...rows]), { noted: "only-alone" }))).toEqual([]);
   });
 

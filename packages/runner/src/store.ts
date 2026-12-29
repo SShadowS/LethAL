@@ -1,6 +1,7 @@
 import { Database } from "bun:sqlite";
 import { statSync } from "node:fs";
 import { IDENTITY_SCHEME, coarseIdentityTupleOf } from "@lethal/schemata";
+import { V3_ONLY_ALONE_TAG, V3_REFUSED_REACHED_TAG } from "./al-runner-rows";
 import { BCDEV_CLIENT } from "./backend";
 import { COVERAGE_MODE_SET } from "./backend";
 import type {
@@ -885,10 +886,14 @@ CREATE TABLE IF NOT EXISTS bc_prune_audit (
 export const SNAPSHOT_PAYLOAD_FORMAT = 4;
 
 /** The `mutants` rows history may lend: survivors, never a pruned one (PR-303: it never ran a test). */
-const LENDABLE_SURVIVOR =
-  "verdict IN ('survived', 'known-survivor') AND COALESCE(failure_note, '') NOT LIKE 'pruned:%'" +
+const LENDABLE_SURVIVOR = [
+  "verdict IN ('survived', 'known-survivor') AND COALESCE(failure_note, '') NOT LIKE 'pruned:%'",
+  // R1530: a survivor marked as possibly false is measured again, never lent.
+  `instr(COALESCE(failure_note, ''), '${V3_REFUSED_REACHED_TAG}') = 0`,
+  `instr(COALESCE(failure_note, ''), '${V3_ONLY_ALONE_TAG}') = 0`,
   // PR-606 (review S3): never from a run measured in the reach prune's planned calls.
-  " AND run_id NOT IN (SELECT run_id FROM bc_prune_shadow)";
+  "run_id NOT IN (SELECT run_id FROM bc_prune_shadow)",
+].join(" AND ");
 
 /** R1298: `abandonRun`'s suffix for a resume refused for baseline drift. */
 export const DRIFT_ABANDONED = "|abandoned:baseline-drift";

@@ -5,9 +5,10 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import {
   type V3Row,
-  V3_ONLY_ALONE_NOTE,
   V3_ONLY_ALONE_TAG,
   V3_REFUSED_NEARBY_TAG,
+  onlyAloneCuts,
+  onlyAloneNoteOf,
   readStabilityPack,
 } from "../src/al-runner-v3-backend";
 import { validateAlRunnerV3Config } from "../src/al-runner-v3-config";
@@ -231,7 +232,9 @@ describe("PR-297: a green test after a baseline-refusal cut, run alone", () => {
     await baseline(r, state);
     const note = r.b.survivorNote([C]);
     expect(note).toStartWith(V3_REFUSED_NEARBY_TAG);
-    expect(note).toEndWith(` ${V3_ONLY_ALONE_NOTE}`);
+    // R1530: it names R, whose refusal cut the codeunit.
+    expect(note).toEndWith(` ${onlyAloneNoteOf([`Tests${CU}.R`])}`);
+    expect(onlyAloneCuts(note ?? "")).toEqual([`Tests${CU}.R`]);
     expect(r.b.survivorNote([A, C])).toStartWith(V3_REFUSED_NEARBY_TAG);
     for (const covering of [[A, C], [C, A], [A], []])
       expect(r.b.survivorNote(covering) ?? "").not.toContain(V3_ONLY_ALONE_TAG);

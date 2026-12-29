@@ -578,9 +578,22 @@ placeholder), when no other code ran just before it. A lost answer looks the sam
   It only regroups names already listed: no verdict and no count changes.
 - **When the caveat is added:** when that list is not empty and the run has survivors, `validity.caveats` carries
   `survivors-beside-unrun-tests`, and `survivorsBesideUnrunTests` holds the counts (`survivors`, `notRunTests` and, on v3,
-  `sharingACodeunit` and `onlyAloneTests`). The score line prints one sentence about it as well.
-- **How to read the count:** it is an UPPER BOUND on the survivors at risk, because every `survived` and `known-survivor`
-  row is flagged. No verdict and no score changes.
+  `sharingACodeunit`, `onlyAloneTests` and the R1530 counts below). The score line prints one sentence about it as well.
+- **How to read `survivors`:** it counts every `survived` and `known-survivor` row, so it does not say how many are at risk. No
+  verdict and no score changes.
+- **Survivors marked as possibly false (al-runner-v3, R1530).** A `survived` row can be marked for two reasons, and a row can have both:
+  - `[v3-refused-test-reached]` in `failureNote`: a refused test, named there, had run code of the mutant's procedure or trigger before its
+    refusal. `reachedByRefusedTest` counts these rows.
+  - `[v3-only-alone-tests]`: only tests that ran alone cover it (next points). The note names the test whose refusal caused it. In our check
+    none of the rows with only this reason was false. The invented case in [R1530](roadmap/R1530.md) shows that it can happen.
+  - `markedSurvivors` counts each marked row once, and `markedForBoth` the rows with both reasons. `scoreIfMarkedWereKills` is the
+    score if every marked row were a kill. `mutationScore` does not change; compare gates and trends on `mutationScore`.
+  - **An unmarked survivor can be false too.** A refused test may reach code only after the point of its refusal, and nothing shows that.
+    `refusedTests` counts the refused tests; for `refusedTestsWithoutReach` of them it is not known what they had run.
+  - **When `reachedByRefusedTest` is absent, it is not known, and does not mean none:** a report from before R1530, a run with coverage off,
+    or no refused test with stored coverage. A bcdev report never has it.
+  - `--fail-on-survivors` counts the marked survivors and prints how many are marked. `--skip-known-survivors` runs them again, and
+    `--confirm-from` sends them to BC.
 - **The v3 hint:** `sharingACodeunit` counts the survivors carrying the `[v3-refused-test-nearby]` note. It is a hint, not
   a bound.
 - **Check these first (PR-856):** a survivor whose `failureNote` holds `[v3-only-alone-tests]` is covered only by tests that ran
@@ -598,7 +611,8 @@ placeholder), when no other code ran just before it. A lost answer looks the sam
   - Both runs must leave out the same tests. `--exclude-test` works on bcdev only, so a v3 report cannot match a BC run that uses
     it: narrow both runs with the same `--tests-only` instead.
   - **Its limit:** the mark rests on one partner codeunit, where it would have marked all 9 survivors that BC refuted (R1406). A refused
-    test can also hide a kill on a mutant that other tests cover normally, and such a mutant is not marked. A run with
+    test can also hide a kill on a mutant that other tests cover normally; this mark leaves such a mutant out, and
+    `[v3-refused-test-reached]` finds it only when the refused test had reached it. A run with
     `isolateTests` or method isolation runs every test alone, has the same risk and marks none.
 - **Before quoting a survivor as a test gap, check this caveat.**
 - **`no-coverage` has the same risk (R1451):** a mutant that only such a test would reach reads `no-coverage`. When a run has both, a

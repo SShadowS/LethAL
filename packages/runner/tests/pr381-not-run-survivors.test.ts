@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { MutantManifestEntry } from "@lethal/schemata";
-import { V3_NOT_RUN_SUFFIX, V3_ONLY_ALONE_NOTE } from "../src/al-runner-v3-backend";
+import { V3_NOT_RUN_SUFFIX, onlyAloneNoteOf } from "../src/al-runner-v3-backend";
 import type { BackendCapabilities, TestOutcome } from "../src/backend";
 import { changedLineSurvivors, renderChangedLineSurvivors } from "../src/changed-line-survivors";
 import type { RunEvent, RunEventInput } from "../src/events";
@@ -360,7 +360,7 @@ describe("PR-381 the report", () => {
 
   // PR-856. Red: count every row and not only the survivors (M0003), or write the field at 0 (the last two).
   test("5b: onlyAloneTests counts the tagged SURVIVORS, the sentence names the tag, and 0 leaves both out", () => {
-    const alone = `${TAGGED} ${V3_ONLY_ALONE_NOTE}`;
+    const alone = `${TAGGED} ${onlyAloneNoteOf([REFUSED])}`;
     const rows: Row[] = [
       { id: "M0001", verdict: "survived", failureNote: alone },
       { id: "M0002", verdict: "survived", failureNote: TAGGED },
@@ -469,7 +469,7 @@ describe("PR-381 the report", () => {
   test("an older al-runner-v3 report with survivors and no field: not recorded, never silence", () => {
     const r = build(CAPS_V3, [PASS, REFUSED_ROW], ROWS);
     const { notRunAtBaseline: _a, survivorsBesideUnrunTests: _b, ...old } = r;
-    expect(notRunSurvivors(old)).toBeUndefined();
+    expect(notRunSurvivors(old, old.counts)).toBeUndefined();
     expect(renderConsole(old as SessionReport)).toContain(NOT_RECORDED_TEXT);
     // and an old bcdev report prints nothing of the kind
     const bc = build(CAPS_BC, [PASS], ROWS);
@@ -483,7 +483,7 @@ describe("PR-381 the rule is backend-neutral (PR-387 fills the field for bcdev)"
     expect(r.notRunAtBaseline).toEqual([]);
     const byHand = { ...r, notRunAtBaseline: [REFUSED] };
     // PR-387: bcdev has no nearby-tag count, so `sharingACodeunit` is omitted.
-    expect(notRunSurvivors(byHand)).toEqual({ survivors: 2, notRunTests: 1 });
+    expect(notRunSurvivors(byHand, r.counts)).toEqual({ survivors: 2, notRunTests: 1 });
     expect(notRunLine(byHand)).toContain("BC could not run at baseline");
   });
   test("a bcdev report without the field says 'not recorded' (PR-387), never silence", () => {

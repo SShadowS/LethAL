@@ -1720,6 +1720,13 @@
               },
               "notRun": {
                 "const": true
+              },
+              "refused": {
+                "type": "string",
+                "enum": [
+                  "reached",
+                  "unknown"
+                ]
               }
             }
           }

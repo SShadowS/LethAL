@@ -54,6 +54,10 @@ export const RUNNER_REFUSAL =
  */
 export const V3_REFUSAL_PREFIX = "NotRun: out-of-scope:";
 
+/** The two tags that mark a survivor as possibly false (R1406, R1530). Here, so the store can read them without the backend. */
+export const V3_ONLY_ALONE_TAG = "[v3-only-alone-tests]";
+export const V3_REFUSED_REACHED_TAG = "[v3-refused-test-reached]";
+
 /**
  * R1461: the cause of a refusal that names an earlier test of the same codeunit: that test changed a number
  * sequence or an isolated storage key that existed before it. Anchored at the head only; the tail after

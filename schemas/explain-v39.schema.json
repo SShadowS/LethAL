@@ -100,6 +100,30 @@
             "onlyAloneTests": {
               "type": "integer",
               "description": "Survivors carrying the [v3-only-alone-tests] note: every test that covers them ran alone. Check these first. Absent when there is none."
+            },
+            "refusedTests": {
+              "type": "integer",
+              "description": "Tests al-runner v3 refused at baseline. Absent when it is not known."
+            },
+            "refusedTestsWithoutReach": {
+              "type": "integer",
+              "description": "Of refusedTests, the ones for which it is not known what they had run before the refusal."
+            },
+            "reachedByRefusedTest": {
+              "type": "integer",
+              "description": "Survivors carrying the [v3-refused-test-reached] note: a refused test had run code of the mutant's procedure or trigger. Absent means not known, never none."
+            },
+            "markedForBoth": {
+              "type": "integer",
+              "description": "Survivors counted in both reachedByRefusedTest and onlyAloneTests."
+            },
+            "markedSurvivors": {
+              "type": "integer",
+              "description": "Survivors marked as possibly false, each counted once. Other survivors can be false too."
+            },
+            "scoreIfMarkedWereKills": {
+              "type": "number",
+              "description": "The score if every marked survivor were a kill, 0 to 1. mutationScore does not change."
             }
           }
         }

@@ -36,7 +36,14 @@ import type { HybridRecord } from "./hybrid-run";
 import type { Interpretation } from "./interpretation";
 import type { IsolationChoiceRow } from "./isolation-auto";
 import { type ChangedSinceSource, type LineRange, changedTestsNote } from "./line-filter";
-import { notRunLine, notRunNoCoverageLine, notRunSurvivors } from "./not-run-survivors";
+import {
+  notRunLine,
+  notRunNoCoverageLine,
+  notRunSurvivors,
+  refusedMarkLines,
+  survivorMark,
+} from "./not-run-survivors";
+import type { NotRunSurvivors } from "./not-run-survivors";
 import { type PermissionCanaryResult, permissionCanaryWarnings } from "./permission-canary";
 import {
   PLATFORM_ARTIFACT_KILL_DIAGNOSIS,
@@ -1086,8 +1093,15 @@ export const CAVEAT_INTERPRETATIONS: Record<Caveat, Interpretation> = {
       "Some tests of this run could not be run to a verdict at baseline: the runner refused them, they " +
       "timed out or LethAL stopped them (`notRunAtBaseline` names them; it is filled for " +
       "al-runner-v3 and bcdev runs). Such a test kills nothing here, and there is no coverage for it, so a mutant that only it would kill reads " +
-      "`survived`. Every `survived` and `known-survivor` row of the run is flagged, and the " +
-      "`survivorsBesideUnrunTests` count is an UPPER BOUND on the survivors at risk. " +
+      "`survived`. Every `survived` and `known-survivor` row of the run is flagged: the " +
+      "`survivorsBesideUnrunTests.survivors` count is all of them, and says nothing about how many are false. " +
+      "`markedSurvivors` (al-runner-v3 only, R1530) counts the survivors marked as possibly false, each once, for one or both " +
+      "of two reasons: `reachedByRefusedTest` (the note `[v3-refused-test-reached]`), a refused test had run code of the " +
+      "mutant's procedure or trigger before its refusal; and `onlyAloneTests`, below. `markedForBoth` have both. " +
+      "`scoreIfMarkedWereKills` is the score if every marked survivor were a kill; `mutationScore` stays as it is. Unmarked " +
+      "survivors can be false too: a refused test may reach code only after the point of its refusal, and for " +
+      "`refusedTestsWithoutReach` of the `refusedTests` it is not known what they had run. When `reachedByRefusedTest` is " +
+      "absent, which survivors a refused test had reached is NOT KNOWN; it does not mean none. " +
       "`sharingACodeunit` (al-runner-v3 runs only) counts the survivors that carry the `[v3-refused-test-nearby]` note, a hint " +
       "and not a bound (omitted when coverage is off). Evidence: on one run of a partner project, 9 of 47 survivors " +
       "were killed on BC by a test v3 had refused at baseline. `onlyAloneTests` (al-runner-v3 runs only, omitted when " +
@@ -2410,15 +2424,11 @@ export interface SessionReport {
   readonly baselinePassed?: readonly string[];
   /**
    * PR-381 (R1197): present when `notRunAtBaseline` is non-empty and the run has a `survived` or
-   * `known-survivor` row (caveat `survivors-beside-unrun-tests`); see `notRunSurvivors`. An upper bound
-   * on the survivors at risk. `sharingACodeunit` is absent when coverage is off, `onlyAloneTests` (R1406) when it is 0.
+   * `known-survivor` row (caveat `survivors-beside-unrun-tests`); see `notRunSurvivors`. `sharingACodeunit` is absent when
+   * coverage is off, `onlyAloneTests` (R1406) when it is 0. R1530: `markedSurvivors` and its parts count the survivors
+   * marked as possibly false; absent means not known, never none.
    */
-  readonly survivorsBesideUnrunTests?: {
-    readonly survivors: number;
-    readonly notRunTests: number;
-    readonly sharingACodeunit?: number;
-    readonly onlyAloneTests?: number;
-  };
+  readonly survivorsBesideUnrunTests?: NotRunSurvivors;
   /**
    * R72: KILLED mutants whose site carries a recognised platform kill mechanism, or (R1121) whose
    * killing failure text matches a `PLATFORM_FAILURE_TEXT_MECHANISMS` entry — a SCREEN over the
@@ -4476,12 +4486,18 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
     input.caps.kind === "al-runner-v3" || isBcServer(input.caps.kind)
       ? { notRunAtBaseline: input.notRunAtBaseline, baselinePassed: input.baselinePassed } // PR-556: same backends
       : {};
-  const notRun = notRunSurvivors({
-    backend: input.caps.kind,
-    ...notRunField,
-    mutants,
-    validity: { caveats },
-  });
+  const notRun = notRunSurvivors(
+    {
+      backend: input.caps.kind,
+      ...notRunField,
+      ...(input.caps.kind === "al-runner-v3" && input.refusedAtBaseline !== undefined
+        ? { refusedAtBaseline: input.refusedAtBaseline }
+        : {}),
+      mutants,
+      validity: { caveats },
+    },
+    { killed: counts.killed + counts.timeoutKilled, survived: counts.survived }, // as `mutationScore`
+  );
   if (notRun !== undefined) caveats.push("survivors-beside-unrun-tests");
   // R912 - see CAVEAT_INTERPRETATIONS["time-budget-reached"].
   if (input.timeBudget !== undefined) caveats.push("time-budget-reached");
@@ -5145,6 +5161,23 @@ export function isolationMethodSurvivorLine(
   return `isolation: ${apart.length} of ${survivors.length} survivor(s) are covered by a codeunit that auto moved to method (${sure} of them by exact or line coverage). There each test ran apart from the others, so a mutant that only an earlier test's left-over state would reveal can survive there. LethAL's own BC path also runs each test alone; BC's standard test runner keeps the session across a codeunit's tests (R890), so there such a mutant may be killed. Not measured per survivor (R1462).`;
 }
 
+/** R1530: the marked survivors, listed apart, each with its refused tests by name. */
+export function markedSurvivorLines(mutants: readonly MutantOutcome[]): string[] {
+  const names = (tests: readonly string[] | undefined) => tests?.join(", ") ?? "not known";
+  const rows = mutants.flatMap((m) => {
+    const mark = survivorMark(m);
+    if (mark === undefined) return [];
+    const why = [
+      ...("reachedBy" in mark ? [`reached before its refusal by: ${names(mark.reachedBy)}`] : []),
+      ...("onlyAloneAfter" in mark
+        ? [`covering tests ran alone after the refusal of: ${names(mark.onlyAloneAfter)}`]
+        : []),
+    ];
+    return `  ${mutantRef(m.batchIndex, m.mutantCode)} ${m.file}:${m.line} ${m.operatorName} ${m.procedureName || m.triggerName || ""}  [${why.join("; ")}]`;
+  });
+  return rows.length === 0 ? [] : [`marked survivors, check them on BC: ${rows.length}`, ...rows];
+}
+
 /**
  * R1461: the banner lines for `notRunCauses`. The total is always shown; a group of 2 or more tests gets a line
  * (at most 5, then "and N more"); a test of no recognised cause is always counted, even one, so a reworded refusal
@@ -5230,6 +5263,7 @@ export function renderConsole(r: SessionReport): string {
         : notRunText,
     );
   }
+  lines.push(...refusedMarkLines(r), ...markedSurvivorLines(r.mutants));
   const notRunNoCoverage = notRunNoCoverageLine(r);
   if (notRunNoCoverage !== undefined) lines.push(notRunNoCoverage);
   lines.push(...notRunCausesLines(r));

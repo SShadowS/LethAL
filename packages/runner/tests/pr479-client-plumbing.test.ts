@@ -1185,11 +1185,10 @@ describe("PR-479: survivors carry the caveat", () => {
   const survivor = { verdict: "survived", failureNote: "" } as const;
 
   test("the not-run wording and count follow bcdev's for a client run (no nearby tag)", () => {
-    const n = notRunSurvivors({
-      backend: BCDEV_CLIENT,
-      notRunAtBaseline: ["T"],
-      mutants: [survivor],
-    });
+    const n = notRunSurvivors(
+      { backend: BCDEV_CLIENT, notRunAtBaseline: ["T"], mutants: [survivor] },
+      { killed: 0, survived: 1 },
+    );
     expect(n).toEqual({ survivors: 1, notRunTests: 1 });
     expect(
       notRunLine({ backend: BCDEV_CLIENT, notRunAtBaseline: ["T"], mutants: [survivor] }),
