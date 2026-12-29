@@ -145,8 +145,30 @@ describe("R1523: buildInputsRefusal", () => {
 
   test("equal inputs lend; a part no backend names is no difference", () => {
     expect(part(now)).toBeUndefined();
-    const all = { ...now, alc: "18.1", clientDriver: "d" };
+    const all = { ...now, alc: "18.1", clientDriver: "d", company: "A" };
     expect(part(all, all)).toBeUndefined();
+  });
+
+  test("R1546: another company stops a resume and names both; one not recorded, or not known, is another", () => {
+    const [a, b] = [
+      { ...now, company: "A" },
+      { ...now, company: "B" },
+    ];
+    const other = buildInputsRefusal(7, a, b);
+    expect(other).toMatchObject({ part: "company", goesOn: false });
+    expect(other?.why).toContain('its company: "A", now "B"');
+    expect(other?.wayBack).toContain(
+      'set "bcdev.company" in the config to "A" and pass --resume-run 7',
+    );
+    const unrecorded = buildInputsRefusal(7, now, b);
+    expect(unrecorded).toMatchObject({ part: "company", goesOn: false });
+    expect(unrecorded?.why).toContain('its company: not recorded, now "B"');
+    expect(unrecorded?.wayBack).not.toContain("bcdev.company");
+    for (const r of [other, unrecorded])
+      expect(r?.wayBack).toContain("can be resumed by its number (--resume-run <id>)");
+    expect(part({ ...now, company: null }, { ...now, company: null })).toBe("company");
+    // Named before a part that a session goes on after.
+    expect(part({ ...a, alc: "18.1" }, { ...b, alc: "18.2" })).toBe("company");
   });
 
   test("unknown equals nothing, unknown included", () => {

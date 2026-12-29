@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**42 of 1504 records have work left (`tracked: PR-NNN` names the coord task).**
+**44 of 1507 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -495,6 +495,8 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1543** · An equivalence mark could move to another trigger: neither its key nor the numbering digest says which field, action or control the trigger belongs to · [R1543.md](docs/roadmap/R1543.md) · done (c27d66491)
 - **R1544** · al-runner v3 with `LETHAL_V3_CARRY_WALK=off` or `LETHAL_V3_CARRY_SKIP=off`: a later run without the switch can borrow a survivor through `--skip-known-survivors` that it would have killed · [R1544.md](docs/roadmap/R1544.md) · done (c27d66491)
 - **R1545** · `--resume` takes an older unfinished run, or says there is none, without a word about a newer unfinished run it passed over, for example one made with another al-runner build · [R1545.md](docs/roadmap/R1545.md) · tracked: PR-998
+- **R1546** · bcdev: `--resume` and `--skip-known-survivors` carry verdicts measured in one BC company into a run in another, and say nothing · [R1546.md](docs/roadmap/R1546.md) · tracked: PR-970
+- **R1547** · al-runner v3 with a fixed isolation: `--skip-known-survivors` skipped survivors after a change of a test data file, the .NET helper or the demo-data setting · [R1547.md](docs/roadmap/R1547.md) · done (0b14562de)
 
 ## Product gaps a real project hits
 
@@ -1552,6 +1554,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1539** · al-runner worded a cascade refusal in new ways, no keep rule took them, and nothing warned: the daemon closed and the codeunit's later tests were left out · [R1539.md](docs/roadmap/R1539.md) · done (2d6e8d8d0)
 - **R1537** · al-runner v3: each baseline request built and sent the coverage of every statement of the app and the test app, though LethAL reads only those that ran · [R1537.md](docs/roadmap/R1537.md) · done (c2601e0845bcc21f693312a6ccb365ab5ec47ada)
 - **R1541** · A test's digest leaves out some text of the test app, so `verify` can take a changed test for unchanged · [R1541.md](docs/roadmap/R1541.md) · tracked: PR-997
+- **R1548** · `itest:lend`'s seeded runs do not copy what a run was built with, so since R1523 every leg that should lend from one is refused · [R1548.md](docs/roadmap/R1548.md) · tracked: PR-970
 
 ---
 

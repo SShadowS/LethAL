@@ -97,6 +97,9 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 - **`--skip-known-survivors` now sees a changed data file of the test project, another .NET helper and other demo data**
   (R1523), as `--resume` already did. Before, it skipped a survivor that a test might kill now. Affected:
   `v0.1.0-alpha.4` on al-runner v3; the older versions' al-runner backend was not checked.
+- **On Business Central, results measured in one company are no longer taken over by a run in another** (R1546). `--resume`
+  and `--resume-run` now refuse and name both companies; `--skip-known-survivors` skips nothing. Before, they carried the old
+  results and said nothing, although the other company holds other data. Affected: only a run whose `company` was changed.
 
 - **False kill: a trigger moved to another field, action or control no longer keeps its old result** (R1521). Affected:
   `v0.1.0-alpha.2`, `v0.1.0-alpha.3` and `v0.1.0-alpha.4`, only in a run that reuses results after the source was edited.

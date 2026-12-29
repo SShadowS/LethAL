@@ -849,7 +849,8 @@ lethal verify --db app/lethal.sqlite --artifact 0123456789abcdef0123456789abcdef
 ```
 
 `--db` is the database the run wrote: the run's own `--db`, or its default. `--config` is the
-config the run used, as the run was given it. `--tests` is the run's test project.
+config the run used, as the run was given it. `--tests` is the run's test project. On Business Central, verify does not check that
+the config still names the run's `company` (R1546): in another one a result can change because of the data, not because of your test.
 
 A row with no `artifactId` has `artifactIdAbsent` instead. The values are checked; the meanings
 are guidance.
@@ -1333,6 +1334,11 @@ was the whole app. No verdict is wrong; the saving is lost. Give each scope its 
 `history-hidden-files-changed` when the last run had another `--only` or `--exclude` scope, and `history-nothing-skipped` when no
 mutant matched a survivor of the last run and no other `history-*` warning says why (areas cut by `--lines`, changed code, or an empty store).
 
+**On al-runner v3, `--skip-known-survivors` skips nothing with default settings.** The default isolation, `auto`, lets each run choose from its own
+baseline what the tests of a codeunit share, so an older run's survivors may not hold. Every mutant is then measured, and
+`history-backend-build-changed` says so. To use the flag there, set `"isolation": "test"` or `"method"` in the `alRunnerV3` section, the same for both runs.
+`--resume` works under `auto` too.
+
 **When each flag pays.** `--skip-known-survivors` helps when you run the same scope again with the same test app, for example after an
 edit elsewhere: it leaves out survivors whose own procedure did not change. After any source edit, a survivor whose code stands
 twice in the same procedure name and file is run again. **After an edit to code that a skipped survivor calls, the old result may
@@ -1346,6 +1352,7 @@ not known:
 |---|---|---|
 | The app: AL, `app.json`, a dependency's source, or another file it is built with (a layout, translation, resource, permission file) | Every kill is measured again. A survivor is kept where its own procedure is unchanged (R474). The baseline runs again | A survivor is skipped where its own procedure is unchanged (R474) |
 | LethAL's own files, or the client driver | Refused | Skips nothing |
+| On Business Central: the `company` (R1546; compared letter by letter, upper and lower case too) | Refused | Skips nothing |
 | The AL compiler (the version it prints), or a file in an assembly probing folder such as `.netpackages` (R1526) | Goes on from scratch, warning `resume-other-build` | Skips nothing |
 | On al-runner v3: a file in the folder of its .NET helper | Refused | Skips nothing |
 | `--mutant-timeout-ms` | Only a `timeout-killed` is measured again | A survivor is kept: its tests ran to their end |
@@ -1372,7 +1379,7 @@ not known:
 - **Not compared: the installed .NET, and what al-runner downloaded itself** (R1536). After an update of the installed .NET, use neither
   `--resume` nor `--skip-known-survivors`.
 - **Two features that are off by default compare less between runs.** `LETHAL_BC_REACH_PRUNE_REUSE=1` (stored replays) does not see
-  another AL compiler, another LethAL, a replaced .NET DLL or a changed layout, translation, resource or permission file: turn it off after
+  another company, another AL compiler, another LethAL, a replaced .NET DLL or a changed layout, translation, resource or permission file: turn it off after
   such a change. `--hybrid-from` does not see such a DLL or file either: make the al-runner report again first.
 - **Every file in the app folder that LethAL copies into its build counts,** a log or an earlier run's `--progress-out` file too. Only the
   run's own output files are left out. Write logs and reports outside the app folder.
