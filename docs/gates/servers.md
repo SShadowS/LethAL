@@ -378,6 +378,20 @@ pair is one ordinary run of the gate there; add the pair to this table when it p
     with R687's measurement 0. Released healthy at 16:57:22Z.
 - **The full al-runner v3 gate** passed at 96237cc18 (D1, D1c and T included), `/coord/handoff/PR-789/v3-gate-full.log`.
 
+**On 2026-12-29, comment lines of `sandbox-hang` and `sandbox-data` changed (R1477: equal length, no code, versions kept), and
+the gates that read them passed again** against their committed baselines, no re-record, each server under its own lease and worktree:
+- **The builds:** the version cannot show the change, so setup's content digests do: `LethAL Sandbox Hang` 1.0.0.4 is now `707d598ab75b`
+  on bc2 and bc3 (bc3 had `6ca8068f4d9c`), and `LethAL Sandbox Data` 1.0.0.13 is `dd06a7cd77f0`
+  on bc1 and `0d88156fbacb` on bc2 and bc3 (all had `2e15a38abbb7`). Those two hold the same objects in another order: alc lists them
+  in the folder's own file order, which `git switch` changes for a file it rewrites (measured: the same files put in bc1's order
+  compile to bc1's symbols).
+- **`itest:hang`** on bc2 and bc3 at d1f6a77b1, leg marker `passed`: `/coord/handoff/R-658/hang-bc2-20261229T140901Z-2391621/`,
+  `/coord/handoff/R-658/hang-bc3-20261229T140848Z-2391021/`.
+- **`itest:tables`, `chunked` and `verify-scale`** on bc1, bc2 and bc3, and **`itest:bcdev`** on bc1, at 425099a3e:
+  `/coord/handoff/PR-950/data-<server>/<gate>.log`. A first `tables` run on bc1 was red on its warning set only, a fault of the gate
+  itself (R1551): `/coord/handoff/PR-950/data-bc1-red-tables/`.
+- **The full al-runner v3 gate** at 425099a3e: `/coord/handoff/PR-950/gate-425099a3e.log`.
+
 **PR-926's proof, on 2026-12-18, under LethAL Control 1.0.0.35 (R1477: 1.0.0.34's code with comments only changed) and
 the fixtures whose comments R1477 rewrote, is the one before it.**
 - **Driver:** `/coord/handoff/PR-926/prove.sh` (PR-590's `prove-nt.sh` with lane bugs, 1.0.0.35, the PR-926 paths
