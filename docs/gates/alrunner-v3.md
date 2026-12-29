@@ -673,9 +673,12 @@ Each has 7 mutants and one test, and no test takes the branch above 10.
 | `SR-lend4`, the same | `exit(200)` becomes `exit(300)` in `Edited` | 2, both in `Kept` (R474) | 10 killed, 2 survived |
 
 - **"Measured"** means: not `known-survivor`, not carried, and the row names a covering test. A duration cannot show it, because v3 charges a packed mutant 0 ms.
-- **Warning sets:** each has SR's `al-runner-v3-test-data-off`. `SR-resume` adds `resume-reusing-run`, `SR-lend4` adds `history-source-changed`. `SR-auto` and `SR-lend3` add
+- **Warning sets:** each has SR's `al-runner-v3-test-data-off`. `SR-resume` adds `resume-reusing-run`, `SR-lend4` adds `history-source-changed` and `carry-refused-renumbered`. `SR-auto` and `SR-lend3` add
   `history-backend-build-changed`, for two different reasons, so the judge also checks the text ("R896", "did not record which LethAL made it").
-- **Time:** at most 60 s more for the leg.
+- **Amendment after the first run** (2026-12-29, 5923e04a0, edge-add508f78): every verdict was as pre-committed, but `SR-lend4` also gave `carry-refused-renumbered`, which the prediction had left out.
+  A survivor whose identity key matches a stored one, but whose own procedure changed, is refused by that name (R391). Here that is one mutant, `Edited`'s conditional-boundary: the edit does not touch its own text.
+  The other survivor in `Edited` gets a new key, because its number changed. The judge now wants "1 mutant(s) matched" in the text.
+- **Time:** at most 60 s more for the leg; the first run took 25.5 s.
 
 ### Leg TS: the two-step send (PR-906, R1453)
 

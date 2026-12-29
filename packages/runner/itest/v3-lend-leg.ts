@@ -173,7 +173,8 @@ export const LEND_TABLE: Readonly<Record<LendSession, LendTable>> = {
   },
   "SR-lend4": {
     rows: [...kept("known-survivor"), ...edited()],
-    says: ["history-source-changed", "--skip-known-survivors"],
+    // `Edited`'s conditional-boundary: the same key, another procedure. The other survivor has a new key, so it matches nothing.
+    says: ["carry-refused-renumbered", "[lethal] 1 mutant(s) matched"],
   },
 };
 
