@@ -2902,8 +2902,17 @@ export interface SessionReport {
      */
     readonly refused?: ReadonlyArray<{
       readonly key: string;
-      readonly reason: "no-proof" | "no-run-facts" | "renumbered" | "twin-in-file";
+      readonly reason:
+        | "no-proof"
+        | "no-run-facts"
+        | "renumbered"
+        | "twin-in-file"
+        | "no-member-hash"
+        | "member-changed";
       readonly file?: string;
+      /** R1543: the line the mark names, and the reason its reader wrote. */
+      readonly line?: number;
+      readonly markReason?: string;
     }>;
     /** Marks this run REFUTED: the mutant did not survive. */
     readonly contradicted: ReadonlyArray<{
@@ -3494,6 +3503,11 @@ export interface MutantOutcome {
    * optional field rather than a bump.
    */
   readonly identityOrdinal?: number;
+  /**
+   * R1543: `MutantManifestEntry.memberHash`, on a `survived` or `known-survivor` row only: `lethal explain` puts it in the
+   * row's ready-to-paste mark. Absent on such a row: the report is older, or no procedure or trigger could be read.
+   */
+  readonly memberHash?: string;
 }
 
 /**
@@ -3923,6 +3937,9 @@ export function markIdentityOf(m: MutantOutcome): string {
   });
 }
 
+const memberHashOf = (m: { readonly memberHash?: string } | undefined) =>
+  m?.memberHash !== undefined ? { memberHash: m.memberHash } : {};
+
 /** R443: a row's identity tuple (`identityTupleOf`): `markIdentityOf` without the twin ordinal. */
 export function markTupleOfRow(m: MutantOutcome): string {
   return markIdentityOf({ ...m, identityOrdinal: 0 });
@@ -4075,6 +4092,7 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
       codeunitName: identity.codeunitName,
       operatorMajor: identity.operatorMajor,
       ...(identity.ordinal > 0 ? { identityOrdinal: identity.ordinal } : {}),
+      ...(SURVIVING_VERDICTS.has(o.verdict) ? memberHashOf(o.mutant) : {}),
       // R69 Phase 2 Task 5: the one place an absent input `runner` is read as "fenced" — see
       // `MutantOutcome.runner`.
       runner: o.runner ?? "fenced",
@@ -4172,15 +4190,17 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
       // R307 section 3: a mutant whose carry is disabled is not offered to any mark, so a mark on
       // its key reads stale this run. `mutants[i]` was built from `input.outcomes[i]`.
       mutants
-        .filter((_, i) => carryOff[i] !== true)
-        .map((m) => ({
+        .map((m, i) => ({
           batchIndex: m.batchIndex,
           mutantCode: m.mutantCode,
           identity: markIdentityOf(m),
           file: m.file,
           tuple: markTupleOfRow(m),
           verdict: m.verdict,
-        })),
+          // R1543: from the outcome, because a killed row does not carry it.
+          ...memberHashOf(input.outcomes[i]?.mutant),
+        }))
+        .filter((_, i) => carryOff[i] !== true),
       // R325: this report's keys are made by this build.
       IDENTITY_SCHEME,
       // R214: and under this build's effective symbols.
@@ -4214,6 +4234,8 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
           key: r.key,
           reason: r.reason,
           ...(r.file !== undefined ? { file: r.file } : {}),
+          ...(r.line !== undefined ? { line: r.line } : {}),
+          ...(r.markReason !== undefined ? { markReason: r.markReason } : {}),
         })),
     };
   }

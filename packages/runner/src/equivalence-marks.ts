@@ -91,6 +91,13 @@ export interface EquivalenceMark {
    * twin sites, and neither its coarse tuple nor its file hidden from numbering (`carryHidden`).
    */
   readonly fileSingleton?: boolean;
+  /**
+   * R1543: the `memberHash` (`MutantManifestEntry`) of the procedure or trigger the mutant stood in: its text and its
+   * place, for example the field a trigger belongs to. Both rules need it equal to the mutant's. Absent: refused.
+   */
+  readonly memberHash?: string;
+  /** R1543: the line the mutant stood on when it was marked. Printed when the mark is refused, never compared. */
+  readonly line?: number;
 }
 
 /** The minimum a caller must know about a mutant to match marks against it. Deliberately
@@ -105,6 +112,8 @@ export interface MarkableMutant {
   readonly file: string;
   readonly tuple: string;
   readonly verdict: string;
+  /** R1543: the mutant's `MutantManifestEntry.memberHash`, where it has one. */
+  readonly memberHash?: string;
 }
 
 /**
@@ -123,12 +132,16 @@ export interface RunNumberingFacts {
  * - `renumbered`: the numbering changed since the mark was made, and the mark does not prove its
  *   mutant a singleton in its file.
  * - `twin-in-file`: the mark proved a singleton, but this run has a twin of it in that file.
+ * - `no-member-hash`: the mark does not say in which procedure or trigger it stood (R1543).
+ * - `member-changed`: the mutant the key names now stands in another procedure or trigger, or in an edited one (R1543).
  */
 export const MARK_REFUSAL_REASONS = [
   "no-proof",
   "no-run-facts",
   "renumbered",
   "twin-in-file",
+  "no-member-hash",
+  "member-changed",
 ] as const;
 export type MarkRefusalReason = (typeof MARK_REFUSAL_REASONS)[number];
 
@@ -137,6 +150,9 @@ export interface RefusedMark {
   readonly reason: MarkRefusalReason;
   /** The mark's file, when it named one, so a reader can find the mutant to re-mark. */
   readonly file?: string;
+  /** R1543: the mark's line, when it named one, and the reason its reader wrote, so judging it again is quick. */
+  readonly line?: number;
+  readonly markReason?: string;
 }
 
 export interface MatchedMark {
@@ -267,6 +283,19 @@ export function parseEquivalenceMarks(text: string, sourceName: string): Equival
         `${at}: "fileSingleton" is true but the mark names no "file", so it cannot be matched on its file. Copy the whole mark \`lethal explain\` prints.`,
       );
     }
+    const memberHash = e.memberHash;
+    if (
+      memberHash !== undefined &&
+      (typeof memberHash !== "string" || !/^[0-9a-f]{64}$/.test(memberHash))
+    ) {
+      throw new EquivalenceMarksError(
+        `${at}: "memberHash" must be 64 lowercase hex characters (a sha256, as \`lethal explain\` prints it) when present. Got: ${JSON.stringify(memberHash)}`,
+      );
+    }
+    const line = e.line;
+    if (line !== undefined && !(Number.isInteger(line) && (line as number) >= 1)) {
+      throw new EquivalenceMarksError(`${at}: "line" must be a positive integer when present`);
+    }
     const normalFile = typeof file === "string" ? file.replaceAll("\\", "/") : undefined;
     // R214: one key can name different mutants in different builds, so a duplicate is the same key
     // under the same canonical symbol set (absent reads as []). R443: and the same file and digest,
@@ -292,6 +321,8 @@ export function parseEquivalenceMarks(text: string, sourceName: string): Equival
       ...(normalFile !== undefined ? { file: normalFile } : {}),
       ...(typeof numberingDigest === "string" ? { numberingDigest } : {}),
       ...(typeof fileSingleton === "boolean" ? { fileSingleton } : {}),
+      ...(typeof memberHash === "string" ? { memberHash } : {}),
+      ...(typeof line === "number" ? { line } : {}),
       ...(typeof markedBy === "string" && markedBy.trim() !== "" ? { markedBy } : {}),
       ...(typeof markedOn === "string" && markedOn.trim() !== "" ? { markedOn } : {}),
     };
@@ -376,6 +407,9 @@ export function markTupleOf(key: string): string {
  * - Rule 2: otherwise, the mark says `fileSingleton` and its (tuple, file) is not a twin site in
  *   this run: look it up by (tuple, file). No renumbering can move it onto another mutant.
  * - Otherwise the mark is REFUSED: the mutant stays a survivor, the safe direction for a reader.
+ * R1543: under both rules the mutant's `memberHash` must also equal the mark's. A key and the numbering digest do not say
+ * which field or action a trigger belongs to, so a trigger moved to another field kept its mark. A mark without a hash is
+ * refused.
  * A mark with no proof fields, and every mark when this run's facts are absent, is refused.
  */
 export function applyEquivalenceMarks(
@@ -405,6 +439,8 @@ export function applyEquivalenceMarks(
       key: mark.key,
       reason,
       ...(mark.file !== undefined ? { file: mark.file } : {}),
+      ...(mark.line !== undefined ? { line: mark.line } : {}),
+      markReason: mark.reason,
     });
   };
 
@@ -428,6 +464,10 @@ export function applyEquivalenceMarks(
       refuse(mark, "no-run-facts");
       continue;
     }
+    if (mark.memberHash === undefined) {
+      refuse(mark, "no-member-hash");
+      continue;
+    }
     let hit: MarkableMutant | undefined;
     if (mark.numberingDigest === facts.numberingDigest) {
       hit = byIdentity.get(mark.key);
@@ -444,6 +484,10 @@ export function applyEquivalenceMarks(
     }
     if (hit === undefined) {
       stale.push(mark);
+      continue;
+    }
+    if (hit.memberHash !== mark.memberHash) {
+      refuse(mark, "member-changed");
       continue;
     }
     if (SURVIVING_VERDICTS.has(hit.verdict)) {
@@ -504,11 +548,20 @@ const MARK_REFUSAL_WHY: Readonly<Record<MarkRefusalReason, string>> = {
   "no-run-facts": "this run recorded no numbering facts to check it against",
   renumbered: "the numbering changed since it was made, and it does not prove a singleton",
   "twin-in-file": "this run has a twin of it in that file",
+  "no-member-hash":
+    "the mark does not say in which procedure or trigger it stood (written before R1543, or that one cannot be read, for example because `#if` splits it)",
+  "member-changed":
+    "the procedure or trigger around it was edited, or now belongs to something else, for example another field (R1543)",
 };
 
-/** R443: one refused mark, as the run warnings and the report banner print it. */
+/** R443: one refused mark, as the run warnings and the report banner print it. R1543: with its line and its old reason. */
 export function refusedMarkLine(r: RefusedMark): string {
-  return `${r.key}${r.file !== undefined ? ` (${r.file})` : ""}: ${r.reason}, ${MARK_REFUSAL_WHY[r.reason]}`;
+  const at =
+    r.file === undefined
+      ? ""
+      : ` (${r.file}${r.line !== undefined ? `, line ${r.line} when it was marked` : ""})`;
+  const was = r.markReason !== undefined ? `. It was marked "${r.markReason}"` : "";
+  return `${r.key}${at}: ${r.reason}, ${MARK_REFUSAL_WHY[r.reason]}${was}`;
 }
 
 /**

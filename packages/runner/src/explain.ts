@@ -329,6 +329,7 @@ import { refuseRetiredV2Report } from "./v2-retired";
  * 39: R1478 added the cause value `completion-unread` to `$.notMeasured[].cause`: our stop was confirmed, but the read
  * that shows whether the method had completed failed. A new value, so it bumps (R233); v38 (shipped in 0.1.0-alpha.4)
  * is frozen. R1486 (v39 still unreleased) adds the caveat value `tests-stale-part-refused`; R584 (likewise) `runtime-untested`.
+ * R1543 (likewise) adds the optional `$.survivors[].mark.memberHash` and `$.survivors[].mark.line`.
  */
 export const EXPLAIN_SCHEMA_VERSION = 39;
 
@@ -586,6 +587,10 @@ export interface ExplainMark {
    * Never counted from the report's rows: a twin a line filter dropped has no row.
    */
   readonly fileSingleton: boolean;
+  /** R1543: the row's `memberHash`. Absent: the row has none, and a mark without it is refused. */
+  readonly memberHash?: string;
+  /** R1543: the row's line, shown when a later run refuses the mark. */
+  readonly line?: number;
   /** The report's `buildSymbols`, when non-empty: a mark applies only to a build with that set. */
   readonly preprocessorSymbols?: readonly string[];
 }
@@ -1949,6 +1954,8 @@ function markBuilderOf(report: SessionReport): ((m: MutantOutcome) => ExplainMar
         !twins.has(twinSiteOf(file, markTupleOfRow(m))) &&
         !hiddenTuples.has(coarse) &&
         !hiddenFiles.has(file),
+      ...(m.memberHash !== undefined ? { memberHash: m.memberHash } : {}),
+      line: m.line,
       ...(buildSymbols !== undefined && buildSymbols.length > 0
         ? { preprocessorSymbols: [...buildSymbols] }
         : {}),
