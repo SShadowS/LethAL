@@ -353,10 +353,13 @@ export function identitySiteKey(
   return [file, startIndex, endIndex, operatorName].join("\0");
 }
 
+/** What an identity tuple reads of a site: a mutant, or a site refused before its mutant was made (R1549). */
+export type IdentitySite = Pick<MutationSpec, "before" | "operatorName" | "operatorVersion">;
+
 /** R374: the identity fields the writer's row carries for `spec`, from ONE place, so a run-wide
  *  numbering and the manifest row cannot build two different tuples for one mutant. */
 export function identityFieldsOf(
-  spec: MutationSpec,
+  spec: IdentitySite,
   headerName: string,
 ): Pick<
   MutantManifestEntry,
@@ -389,7 +392,7 @@ export interface IdentityEntry {
  *  rule (`objectHeadersOf` + `attributeHeader`). Throws exactly where the writer would. */
 export function identityEntriesOf(
   { path, source, root }: Pick<InstrumentedFile, "path" | "source" | "root">,
-  deduped: readonly MutationSpec[],
+  deduped: readonly IdentitySite[],
 ): IdentityEntry[] {
   const headers = objectHeadersOf(source, path, root);
   return deduped.map((spec) => {
@@ -594,6 +597,8 @@ export interface MutantManifestEntry {
    * object (`memberOwnerPath`, R1521). NOT part of the identity key: rule 2 of `carryRecord` also
    * requires it equal, so a verdict carries across an edit only into an unchanged member. Absent on a
    * manifest written before R474 and where no member is found: that carries nothing under rule 2.
+   * R1543: over the text with LF line endings, so a CRLF and an LF checkout of one commit give one hash: an equivalence
+   * mark, which is committed and shared, holds it.
    */
   readonly memberHash?: string;
   /**
@@ -749,7 +754,7 @@ function coverageArmNamesOf(spec: MutationSpec, cache: Map<number, string[]>): s
   return names;
 }
 
-function procedureNameOf(spec: MutationSpec): string {
+function procedureNameOf(spec: IdentitySite): string {
   const proc = enclosingProcedureLike(spec.before);
   if (proc === null) return "";
   const nameNode = procedureLikeNameNode(proc);
@@ -799,7 +804,7 @@ function splitIsLocal(proc: ALSyntaxNode): boolean {
  * as no-coverage — no error, no failing test, just a tier that appears to have
  * nothing to run.
  */
-function triggerNameOf(spec: MutationSpec): string | undefined {
+function triggerNameOf(spec: IdentitySite): string | undefined {
   let current: ALSyntaxNode | null = spec.before;
   while (current !== null) {
     if (current.kind === ALNodeKind.trigger) {
@@ -932,8 +937,7 @@ export async function writeInstrumentedProject(input: WriteInput): Promise<void>
         const ownerPath = memberOwnerPath(f.source, member);
         if (ownerPath === undefined) return undefined;
         hash = createHash("sha256")
-          .update(memberSpanText(f.source, member))
-          .update(`\0${ownerPath}`)
+          .update(`${memberSpanText(f.source, member)}\0${ownerPath}`.replaceAll("\r\n", "\n"))
           .digest("hex");
         memberHashes.set(member.startIndex, hash);
       }

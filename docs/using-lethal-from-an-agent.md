@@ -216,10 +216,7 @@ not a score: `mutationScore` is null.
 - `changedTests.planned.unseen` names edited code of the test app that no test is seen to reach. If a test does reach it,
   by a road LethAL does not follow, that test is missing from the changed ones.
 - When the app changed too, the summary says so. Run `--changed-since` for that part; the two flags do not go together.
-- Known limits. Triggers: coverage places them by object only, so a kill in a trigger is measured or not known, never
-  held. Conditional code: when one file holds the same statement under `#if` and under `#else`, and an edit of the
-  file's `#define` changes which one is compiled, the older kill of one can be read as a kill of the other (R1549). The same can happen
-  when LethAL left out one of two equal statements in the older run and leaves out the other one now.
+- Known limit: coverage places triggers by object only, so a kill in a trigger is measured or not known, never held.
 
 **Backends.** `bcdev` is authoritative. `al-runner-v3` (the Rust al-runner, configured by the
 `alRunnerV3` section, Linux only, one worker) is offline and is NOT: its coverage is CONDITIONAL. A
@@ -621,9 +618,32 @@ placeholder), when no other code ran just before it. A lost answer looks the sam
   It only regroups names already listed: no verdict and no count changes.
 - **When the caveat is added:** when that list is not empty and the run has survivors, `validity.caveats` carries
   `survivors-beside-unrun-tests`, and `survivorsBesideUnrunTests` holds the counts (`survivors`, `notRunTests` and, on v3,
-  `sharingACodeunit` and `onlyAloneTests`). The score line prints one sentence about it as well.
-- **How to read the count:** it is an UPPER BOUND on the survivors at risk, because every `survived` and `known-survivor`
-  row is flagged. No verdict and no score changes.
+  `sharingACodeunit`, `onlyAloneTests` and the R1530 counts below). The score line prints one sentence about it as well.
+- **How to read `survivors`:** it counts every `survived` and `known-survivor` row, so it does not say how many are at risk. No
+  verdict and no score changes.
+- **Survivors marked as possibly false (al-runner-v3, R1530).** A `survived` row can be marked for two reasons, and a row can have both:
+  - `[v3-refused-test-reached]` in `failureNote`: a refused test, named there, had run code of the mutant's procedure or trigger before its
+    refusal, or runs the mutant's statement when alone. `reachedByRefusedTest` counts these rows. LethAL runs a test alone, once and
+    without a mutant, when al-runner refused it only because of an earlier test of its codeunit. Only a pass counts. That run needs
+    the baseline daemon and coverage; without it, or when the test does not pass alone, only the first half of the rule applies.
+    The time budget, a stop, the memory bound or an error ends this step for the tests that are left. `refusedTestsNotTriedAlone`
+    counts them and the tests whose run alone gave no usable coverage, the console line `(R1530)` names every test without such a reach, and `--resume` tries the ones left. The step costs
+    about one second per such test in each batch, and nothing when there is none. A `--changed-since` or `--lines` run pays for all of them too: it
+    has fewer mutants, but its baseline runs the whole suite.
+  - `[v3-only-alone-tests]`: only tests that ran alone cover it (next points). The note names the test whose refusal caused it. In our check
+    none of the rows with only this reason was false. The invented case in [R1530](roadmap/R1530.md) shows that it can happen.
+  - `markedSurvivors` counts each marked row once, and `markedForBoth` the rows with both reasons. `scoreIfMarkedWereKills` is the
+    score if every marked row were a kill. `mutationScore` does not change; compare gates and trends on `mutationScore`.
+  - **An unmarked survivor can be false too.** The marks see only tests that al-runner refused or stopped. They never see a test that ran
+    and gave a wrong result because al-runner does something else than BC. Also, a refused test may reach code only after the point of its refusal, and nothing shows that.
+    Code that runs at login, or in the codeunit's `OnRun`, is listed for a codeunit's first test only (R1431), mixed with that test's own
+    lines. So it is not marked for a refused test, unless that test also ran alone. And a test alone lacks what the earlier tests left
+    behind, so it can reach other code than on BC.
+    `refusedTests` counts the refused tests; for `refusedTestsWithoutReach` of them it is not known what they run.
+  - **When `reachedByRefusedTest` is absent, it is not known, and does not mean none:** a report from before R1530, a run with coverage off,
+    or no refused test with stored coverage. A bcdev report never has it.
+  - `--fail-on-survivors` counts the marked survivors and prints how many are marked. `--skip-known-survivors` runs them again, and
+    `--confirm-from` sends them to BC.
 - **The v3 hint:** `sharingACodeunit` counts the survivors carrying the `[v3-refused-test-nearby]` note. It is a hint, not
   a bound.
 - **Check these first (PR-856):** a survivor whose `failureNote` holds `[v3-only-alone-tests]` is covered only by tests that ran
@@ -641,7 +661,8 @@ placeholder), when no other code ran just before it. A lost answer looks the sam
   - Both runs must leave out the same tests. `--exclude-test` works on bcdev only, so a v3 report cannot match a BC run that uses
     it: narrow both runs with the same `--tests-only` instead.
   - **Its limit:** the mark rests on one partner codeunit, where it would have marked all 9 survivors that BC refuted (R1406). A refused
-    test can also hide a kill on a mutant that other tests cover normally, and such a mutant is not marked. A run with
+    test can also hide a kill on a mutant that other tests cover normally; this mark leaves such a mutant out, and
+    `[v3-refused-test-reached]` finds it only when the refused test had reached it. A run with
     `isolateTests` or method isolation runs every test alone, has the same risk and marks none.
 - **Before quoting a survivor as a test gap, check this caveat.**
 - **`no-coverage` has the same risk (R1451):** a mutant that only such a test would reach reads `no-coverage`. When a run has both, a
@@ -864,7 +885,8 @@ lethal verify --db app/lethal.sqlite --artifact 0123456789abcdef0123456789abcdef
 ```
 
 `--db` is the database the run wrote: the run's own `--db`, or its default. `--config` is the
-config the run used, as the run was given it. `--tests` is the run's test project.
+config the run used, as the run was given it. `--tests` is the run's test project. On Business Central, verify does not check that
+the config still names the run's `company` (R1546): in another one a result can change because of the data, not because of your test.
 
 A row with no `artifactId` has `artifactIdAbsent` instead. The values are checked; the meanings
 are guidance.
@@ -1028,7 +1050,7 @@ The set of reasons is checked; the advice is guidance.
 | `not-a-survivor` | That mutant was not a survivor. Drop the id. If it is a known survivor the run skipped, run again without `--skip-known-survivors`. |
 | `carried` | The verdict was carried, so nothing of it is installed. Run a fresh `lethal run`. |
 | `source-predates-verify` | Run `lethal run` again: the run predates verify, stopped early, or its source changed while it ran. A gap id against an artifact whose manifest was written before gap ids existed refuses this way too; name its mutants as `<batchIndex>/<mutantCode>` ids instead, or run again. |
-| `source-changed` | The target changed since it was instrumented. Run again. |
+| `source-changed` | The target changed since it was instrumented: its AL, `app.json`, or another file it is built with (a layout, translation or resource), or the run cannot say which of those it was built with. Run again. A `.json`, `.sqlite`, `.txt`, `.md` or log file counts only under one of app.json's `resourceFolders` or when the AL names it. Keep a file that changes during a run, such as a console log, outside the project. |
 | `test-project-nested` | The `--tests` folder lies inside the target project, contains it, or cannot be resolved (R-260). The target build compiles every `.al` under its folder, so nested tests are part of the installed target app. Move the test project out of the target folder so it sits beside it, update the `--tests` you pass to both `lethal run` and `lethal verify` to that folder (no config field names the test folder), run `lethal run` again, then verify with its artifact id. Since R445 `lethal run` refuses the same layout by name (`test-project-nested`) before it builds anything; `lethal run --dry-run` takes no `--tests` and lists a nested project's test files as mutants. |
 | `covering-test-unmatched` | A covering test was renamed, renumbered or removed. Restore it, or run again. |
 | `no-tests-to-run` | Write a test first. |
@@ -1061,7 +1083,9 @@ Mark an equivalent survivor in `<project>/lethal.equivalent.json`:
       "reason": "...",
       "file": "src/Foo.Codeunit.al",
       "numberingDigest": "3b4c1e0f9a8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d9c8b7a6f5e4d3c2b",
-      "fileSingleton": true
+      "fileSingleton": true,
+      "memberHash": "9f8e7d6c5b4a39281706f5e4d3c2b1a09f8e7d6c5b4a39281706f5e4d3c2b1a0",
+      "line": 42
     }
   ]
 }
@@ -1093,6 +1117,14 @@ mark only:
 - by its key, when the run's `numberingDigest` equals the mark's (the same numbering); or
 - by its `file`, when the mark says `fileSingleton: true` and this run has no twin of it in that
   file.
+
+In both cases the mark's `memberHash` must also be equal to the mutant's (R1543). It is a hash of the
+procedure or trigger around the mutant and of its place, for example the field a trigger belongs to.
+So after an edit inside that procedure or trigger, or when the trigger moves to another field, the
+mark is refused (`member-changed`): judge the survivor again and replace the old mark with its new
+one. A mark without the field is refused too (`no-member-hash`): it was written before R1543. A
+survivor in a trigger whose header `#if` splits has no such hash, so explain prints no `mark` for it, and says so on stderr.
+CRLF and LF line endings give the same hash. A refusal names the file, the `line` the mark was written at and your old reason.
 
 Any other mark is listed in the report's `readerMarkedEquivalent.refused` with its reason, and its
 mutant stays a plain survivor. A mark with the key alone (written before R443) is refused
@@ -1338,6 +1370,11 @@ was the whole app. No verdict is wrong; the saving is lost. Give each scope its 
 `history-hidden-files-changed` when the last run had another `--only` or `--exclude` scope, and `history-nothing-skipped` when no
 mutant matched a survivor of the last run and no other `history-*` warning says why (areas cut by `--lines`, changed code, or an empty store).
 
+**On al-runner v3, `--skip-known-survivors` skips nothing with default settings.** The default isolation, `auto`, lets each run choose from its own
+baseline what the tests of a codeunit share, so an older run's survivors may not hold. Every mutant is then measured, and
+`history-backend-build-changed` says so. To use the flag there, set `"isolation": "test"` or `"method"` in the `alRunnerV3` section, the same for both runs.
+`--resume` works under `auto` too.
+
 **When each flag pays.** `--skip-known-survivors` helps when you run the same scope again with the same test app, for example after an
 edit elsewhere: it leaves out survivors whose own procedure did not change. After any source edit, a survivor whose code stands
 twice in the same procedure name and file is run again. **After an edit to code that a skipped survivor calls, the old result may
@@ -1351,6 +1388,7 @@ not known:
 |---|---|---|
 | The app: AL, `app.json`, a dependency's source, or another file it is built with (a layout, translation, resource, permission file) | Every kill is measured again. A survivor is kept where its own procedure is unchanged (R474). The baseline runs again | A survivor is skipped where its own procedure is unchanged (R474) |
 | LethAL's own files, or the client driver | Refused | Skips nothing |
+| On Business Central: the `company` (R1546; compared letter by letter, upper and lower case too) | Refused | Skips nothing |
 | The AL compiler (the version it prints), or a file in an assembly probing folder such as `.netpackages` (R1526) | Goes on from scratch, warning `resume-other-build` | Skips nothing |
 | On al-runner v3: a file in the folder of its .NET helper | Refused | Skips nothing |
 | `--mutant-timeout-ms` | Only a `timeout-killed` is measured again | A survivor is kept: its tests ran to their end |
@@ -1370,11 +1408,14 @@ not known:
   bcdev backend the run goes on and warns `build-inputs-changed-during-run`.
 - **Not seen in those folders:** a file replaced and put back within one batch, a change while a run that was killed was in its last batch, and a
   DLL that reads its data from one of the five file types above. On bcdev the tests use the server's own copy of a DLL, which LethAL does not compare.
-- **Not compared: the .NET and Business Central files that al-runner takes from outside these folders** (R1536). After an update of the
-  installed .NET or of a BC service folder, use neither `--resume` nor `--skip-known-survivors`.
-- **Two features that are off by default compare less between runs.** `LETHAL_BC_REACH_PRUNE_REUSE=1` (stored replays) does not see
-  another AL compiler, another LethAL, a replaced .NET DLL or a changed layout, translation, resource or permission file: turn it off after
-  such a change. `--hybrid-from` does not see such a DLL or file either: make the al-runner report again first.
+- **On al-runner v3 the BC builds that BcContainerHelper extracted on this machine count too** (R1536), because .NET calls load DLLs from
+  them. LethAL gives al-runner the service folder of the build in `alRunnerV3.bcVersion`, after your own assembly folders. If that build is
+  not extracted, or lacks a DLL that a build al-runner would take has, or runs on another .NET version than that build, the run warns
+  `al-runner-v3-other-bc-build`: a test can then be answered from the wrong build, or run on the wrong .NET. The warning names the ways out. A change of these builds during a run stops it, and after one a resume goes on from scratch.
+- **Not compared: the installed .NET, and what al-runner downloaded itself** (R1536). After an update of the installed .NET, use neither
+  `--resume` nor `--skip-known-survivors`.
+- **`--hybrid-from`, which is experimental, compares less between runs** (R1528). It does not see a replaced .NET DLL or a changed layout,
+  translation, resource or permission file: make the al-runner report again first.
 - **Every file in the app folder that LethAL copies into its build counts,** a log or an earlier run's `--progress-out` file too. Only the
   run's own output files are left out. Write logs and reports outside the app folder.
 - **After such an edit, `resume-kills-measured-again`** says at the end how many old kills were killed again and how many were not.
@@ -1452,6 +1493,13 @@ survival, a timeout or an error) for the mutant or for a twin of it, the old ver
   until a run measures them again. Run without the flag before you trust the score.
 - **A store with a run resumed before this fix can still hold a stale survivor.** One finished run without the flag settles it.
 - **A kill in another results store is not seen.**
+
+**Which run measured a reused row (R1550).** A reused row (`carried: true`, or `known-survivor`) has `measuredIn`: the id of the run that measured it,
+and `startedAt`, when that run started. After several reuses it still names the first run. It is absent when that is not known.
+`--fail-on-survivors` counts reused survivors, and the section it prints says how many there are and from which runs.
+A `known-survivor` is never one that is marked as possibly false (R1530): a survivor that the old run marked, or that a refused test of this run
+reaches, is measured again. A survivor carried by `--resume` keeps the mark that the old run gave it, and is then in both counts. The resume
+does not check it again against its own refused tests.
 
 ### After verify (guidance)
 

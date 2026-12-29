@@ -1320,8 +1320,9 @@ RUN — scope. These bound cost. --tests-only can change a verdict; the others c
                              test can change with the session kind (PR-307)
   --skip-known-survivors    skip mutants the latest finished run recorded as survivors
   --confirm-from <v3.json>   deploy only the mutants an al-runner-v3 report selects: its survivors
-                             noted '[v3-refused-test-nearby]', '[v3-only-alone-tests]' or
-                             '[v3-refused-reader-before-covering]', its no-coverage rows noted by R609,
+                             noted '[v3-refused-test-nearby]', '[v3-refused-test-reached]',
+                             '[v3-only-alone-tests]' or '[v3-refused-reader-before-covering]',
+                             its no-coverage rows noted by R609,
                              one mutant per table noted '[v3-no-test-in-table]' (at most 12, R1427),
                              and a seeded sample of its unnoted survivors (R1122). Join the result
                              with 'lethal confirm-merge'. Refused by name beside --resume,
@@ -7550,6 +7551,10 @@ export async function explainFromCli(parsed: ExplainCliConfig): Promise<number> 
   for (const s of out.survivors) {
     console.error(`survivor ${s.batchIndex}/${s.mutantCode} ${s.file}:${s.line}`);
     console.error(`  mark key: ${s.markKey}`);
+    if (s.mark === undefined)
+      console.error(
+        "  no mark for this survivor: the report has no hash of the procedure or trigger around it, or no numbering facts. An older report has neither: run again. In a trigger whose header `#if` splits, a survivor cannot be marked (R1543).",
+      );
   }
   return 0;
 }
@@ -7654,6 +7659,7 @@ export async function verifyFromCli(
           resourceServer,
           resourceServerInstance,
           preprocessorSymbols: validatePreprocessorSymbols(configFile.preprocessorSymbols),
+          ownFiles: runOutputPaths(parsed),
           emit: [progress],
           // R-384: the reach filter's state lines go to stderr, beside the progress lines.
           log: (line) => process.stderr.write(`${line}\n`),

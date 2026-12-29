@@ -139,6 +139,30 @@ describe("PR-77: changedLineSurvivors", () => {
     expect(r?.counted.map((m) => m.mutantCode)).toEqual(["M1"]);
   });
 
+  test("R1550: the section says how many counted survivors were reused, and from which runs", () => {
+    const lent = { verdict: "known-survivor" } as const;
+    const from = (runId: number, day: string) => ({
+      measuredIn: { runId, startedAt: `${day}T10:00:00Z` },
+    });
+    const r = changedLineSurvivors(
+      report({
+        mutants: [
+          mutant({ mutantCode: "M1", ...lent }),
+          mutant({ mutantCode: "M2", ...lent, ...from(4, "2026-12-29") }),
+          mutant({ mutantCode: "M3", carried: true, ...from(3, "2026-12-28") }),
+          mutant({ mutantCode: "M4", carried: true, ...from(3, "2026-12-28") }),
+          mutant({ mutantCode: "M5" }),
+        ],
+      }),
+    );
+    expect(r?.counted).toHaveLength(5);
+    expect(renderChangedLineSurvivors(r as never).split("\n")).toContain(
+      "4 of them were not measured in this run but taken from an earlier one: 2 from run 3 (2026-12-28), 1 from run 4 (2026-12-29), 1 from a run that is not known. They are counted",
+    );
+    const none = changedLineSurvivors(report({ mutants: [mutant({ mutantCode: "M5" })] }));
+    expect(renderChangedLineSurvivors(none as never)).not.toContain("not measured in this run");
+  });
+
   test("a quarantined or time-budget report marks the section partial", () => {
     const q = changedLineSurvivors({
       ...report({ mutants: [] }),
@@ -228,13 +252,30 @@ describe("PR-77: changedLineSurvivors", () => {
       ],
       accepted: [],
       unknownFlagCount: 0,
+      markedCount: 0,
+      refusedMarks: [],
     });
     expect(text).toContain("SURVIVORS ON THE CHANGED LINES");
+    expect(text).not.toContain("marked as possibly false");
     // R117: the `file:line` form is built, not written, so the citation guard does not read it.
     expect(text).toContain(`0/M2 src/A.al:${11} op P`);
     expect(text).toContain("listed apart (al-runner-v3 caveat, never fails)");
     expect(text).toContain(`1/M1 src/A.al:${10} op Q  [coverageOff]`);
   });
+});
+
+// R1530. Red: set a marked row apart, or drop the count's line.
+test("R1530: a survivor marked as possibly false counts, fails the run, and the section says how many are marked", () => {
+  const failureNote = "[v3-refused-test-reached] T.R: refused by v3 at baseline";
+  const r = report({
+    mutants: [mutant({ mutantCode: "M1", failureNote }), mutant({ mutantCode: "M2" })],
+  });
+  const s = changedLineSurvivors(r);
+  if (s === undefined) throw new Error("not line-narrowed");
+  expect(s.counted.map((m) => m.mutantCode)).toEqual(["M1", "M2"]);
+  expect(renderChangedLineSurvivors(s)).toContain("1 of them are marked as possibly false");
+  const onlyMarked = report({ mutants: [mutant({ mutantCode: "M1", failureNote })] });
+  expect(exitCodeForReport(onlyMarked, true)).toBe(SURVIVORS_ON_CHANGED_LINES_EXIT_CODE);
 });
 
 describe("PR-77: --fail-on-survivors exit code", () => {

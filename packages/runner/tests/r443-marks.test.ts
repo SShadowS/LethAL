@@ -132,6 +132,7 @@ class AllSurvive implements ExecutionBackend {
           granularity: "procedure",
           entries: [
             { objectType: "Table", objectId: 50100, procedure: "Bump" },
+            { objectType: "Table", objectId: 50100, procedure: "OnValidate" },
             { objectType: "Codeunit", objectId: 50100, procedure: "Bump" },
             { objectType: "Codeunit", objectId: 50101, procedure: "Bump" },
           ],
@@ -278,7 +279,9 @@ describe("R443: a mark never names a twin it was not written for", () => {
     const banner = renderConsole(second);
     expect(banner).toContain("EQUIVALENCE MARKS REFUSED: 1 mark(s)");
     expect(banner).toContain("lethal explain");
-    expect(banner).toContain(`  ${mark.key} (B_Twin.Codeunit.al): renumbered, `);
+    expect(banner).toContain(
+      `  ${mark.key} (B_Twin.Codeunit.al, line ${t0.line} when it was marked): renumbered, `,
+    );
   });
 
   test("header refusal (R443): a repaired file's twin does not inherit a mark made while it was refused", async () => {
@@ -345,8 +348,110 @@ describe("R443 controls", () => {
     if (parsed === undefined) throw new Error("legacy mark did not parse");
     const second = await w.run({ marks: [parsed] });
     expect(matchedSites(second)).toEqual([]);
-    expect(second.readerMarkedEquivalent?.refused).toEqual([{ key: keyOf(a), reason: "no-proof" }]);
+    expect(second.readerMarkedEquivalent?.refused).toEqual([
+      { key: keyOf(a), reason: "no-proof", markReason: "old" },
+    ]);
     expect(one(twinsOf(second, "A_Twin.Table.al"), "a").readerMark).toBeUndefined();
+  });
+});
+
+describe("R1543: a mark stays in the procedure or trigger it was written for", () => {
+  const FILE = "A_Fields.Table.al";
+  const trigger = (first = "") => `trigger OnValidate()
+var
+    X: Integer;
+begin
+    ${first}X := X + 1;
+end;`;
+  /** Two fields with equally long headers, so changing their places moves no offset. */
+  const fields = (a: string, inA: string, b: string, inB: string, extra = "") =>
+    `table 50100 "Owner"
+{
+    fields
+    {
+        field(1; Id; Integer) { }${extra}
+        field(${a}; Integer)
+        {
+${inA}
+        }
+        field(${b}; Integer)
+        {
+${inB}
+        }
+    }
+}
+`;
+  const ALPHA = "2; Alpha";
+  const GAMMA = "3; Gamma";
+
+  // Red: drop the member check in `applyEquivalenceMarks`: the first three keep the mark.
+  test.each([
+    ["the trigger moves to another field", fields(ALPHA, "", GAMMA, trigger()), false],
+    ["the two fields change places", fields(GAMMA, trigger(), ALPHA, ""), true],
+    ["the trigger is edited", fields(ALPHA, trigger("exit; "), GAMMA, ""), false],
+  ] as const)(
+    "%s: the mark is refused with its line and old reason",
+    async (_, al, sameNumbers) => {
+      const w = await world({ [FILE]: fields(ALPHA, trigger(), GAMMA, "") });
+      const first = await w.run();
+      const m = one(twinsOf(first, FILE), "Alpha's mutant");
+      const mark = markFor(first, m);
+      await w.write(FILE, al);
+      const second = await w.run({ marks: [mark] });
+      expect(second.numberingDigest === first.numberingDigest).toBe(sameNumbers); // rule 1, else rule 2
+      expect(matchedSites(second)).toEqual([]);
+      expect(refusedReasons(second)).toEqual(["member-changed"]);
+      expect(renderConsole(second)).toContain(
+        `(${FILE}, line ${m.line} when it was marked): member-changed, the procedure or trigger around it was edited, or now belongs to something else, for example another field (R1543). It was marked "reviewed: equivalent"`,
+      );
+    },
+  );
+
+  // A marks file is committed: marked in an LF checkout, then run in a CRLF one, and back. Red: hash the raw text.
+  test("the other line endings: the mark still applies", async () => {
+    const lf = fields(ALPHA, trigger(), GAMMA, "");
+    const crlf = lf.replaceAll("\n", "\r\n");
+    for (const [from, to] of [
+      [lf, crlf],
+      [crlf, lf],
+    ] as const) {
+      const w = await world({ [FILE]: from });
+      const first = await w.run();
+      const m = one(twinsOf(first, FILE), "Alpha's mutant");
+      const mark = markFor(first, m);
+      await w.write(FILE, to);
+      const second = await w.run({ marks: [mark] });
+      expect(second.numberingDigest).not.toBe(first.numberingDigest);
+      expect(matchedSites(second)).toEqual([`${FILE} @${m.line}`]);
+      // Nothing but the kind of line ending is ignored. Red: collapse white space before hashing.
+      const eol = to === crlf ? "\r\n" : "\n";
+      for (const [was, now] of [
+        [`begin${eol}`, `begin${eol}${eol}`],
+        [`begin${eol}`, "begin "],
+        ["X: Integer", "X:  Integer"],
+        ["X: Integer", "x: Integer"],
+      ] as const) {
+        expect(to).toContain(was);
+        await w.write(FILE, to.replace(was, now));
+        const third = await w.run({ marks: [mark] });
+        expect(matchedSites(third)).toEqual([]);
+        expect(refusedReasons(third)).toEqual(["member-changed"]);
+      }
+    }
+  });
+
+  test("control: another field is added: the mark still applies", async () => {
+    const w = await world({ [FILE]: fields(ALPHA, trigger(), GAMMA, "") });
+    const first = await w.run();
+    const mark = markFor(first, one(twinsOf(first, FILE), "Alpha's mutant"));
+    await w.write(
+      FILE,
+      fields(ALPHA, trigger(), GAMMA, "", "\n        field(9; New; Integer) { }"),
+    );
+    const second = await w.run({ marks: [mark] });
+    expect(matchedSites(second)).toEqual([
+      `${FILE} @${one(twinsOf(second, FILE), "the mutant").line}`,
+    ]);
   });
 });
 
@@ -469,7 +574,13 @@ describe("R443 (d) N1: with this run's numbering facts absent, every mark is ref
     );
     expect(report.readerMarkedEquivalent?.matched).toEqual([]);
     expect(report.readerMarkedEquivalent?.refused).toEqual([
-      { key: mark.key, reason: "no-run-facts", file: "A_Twin.Table.al" },
+      {
+        key: mark.key,
+        reason: "no-run-facts",
+        file: "A_Twin.Table.al",
+        line: a.line,
+        markReason: mark.reason,
+      },
     ]);
     expect(report.numberingDigest).toBeUndefined();
     // And explain offers no mark from such a report, since it could carry no proof.
@@ -540,6 +651,11 @@ describe("R443: explain's mark comes from the RECORDED facts", () => {
     expect(
       markOf({ ...r, carryHidden: { ...hidden, files: ["A_Twin.Table.al"] } }).fileSingleton,
     ).toBe(false);
+    // R1543: a row without a member hash gets no mark: every run would refuse it.
+    const bare = r.mutants.map(({ memberHash: _, ...m }) => m);
+    expect(explain({ ...r, mutants: bare }).survivors.every((s) => s.mark === undefined)).toBe(
+      true,
+    );
     // Only some of the three facts is a corrupt report, refused by name.
     const { twinSites: _t, ...partial } = r;
     expect(() => explain(partial as SessionReport)).toThrow(/written together/);
@@ -575,6 +691,7 @@ describe("R443 r2.1: the digest hashes the numbering OUTPUT, so a collation chan
       file: "A.al",
       numberingDigest: realDigest,
       fileSingleton: true,
+      memberHash: "7".repeat(64),
     };
     const ord = (f: string) => reversed.get(identitySiteKey(f, 10, 20, OP)) ?? -1;
     const mutants = ["A.al", "B.al"].map((file, i) => ({
@@ -584,6 +701,7 @@ describe("R443 r2.1: the digest hashes the numbering OUTPUT, so a collation chan
       file,
       tuple: TUPLE,
       verdict: "survived",
+      memberHash: "7".repeat(64),
     }));
     const r = applyEquivalenceMarks([mark], mutants, 1, [], {
       numberingDigest: reversedDigest,

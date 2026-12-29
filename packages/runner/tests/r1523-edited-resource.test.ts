@@ -444,6 +444,76 @@ describe("R1523: another LethAL, compiler or client driver", () => {
     ).rejects.toThrow("client driver");
   });
 
+  test("R1546: another company: a resume stops and names both; the same one carries", async () => {
+    const run = await world();
+    const inA = { tools: { company: "A" } };
+    await run("strict", true, {}, inA);
+    for (const how of [resume, { resume: 1 }]) {
+      const said = await run("strict", false, how, { tools: { company: "B" } }).then(
+        () => "",
+        (e: Error) => e.message,
+      );
+      expect(said).toContain('its company: "A", now "B"');
+      expect(said).toContain("none of its verdicts is carried");
+    }
+    expect(await run("strict", false, resume, inA)).toEqual({ verdict: "killed", ran: false });
+  });
+
+  test("R1546: an unfinished run in B behind one in A: --resume in A stops at B's and names the way, which works", async () => {
+    const run = await world();
+    const [inA, inB] = [{ tools: { company: "A" } }, { tools: { company: "B" } }];
+    await run("strict", true, {}, inA);
+    await run("strict", true, {}, inB);
+    await expect(run("strict", false, resume, inA)).rejects.toThrow(
+      "An older unfinished run made in this session's company can be resumed by its number (--resume-run <id>).",
+    );
+    expect(await run("strict", false, { resume: 1 }, inA)).toEqual({
+      verdict: "killed",
+      ran: false,
+    });
+  });
+
+  test("R1546: a run without a recorded company: a resume stops and says so", async () => {
+    const run = await world();
+    await run("strict", true);
+    await expect(run("strict", false, resume, { tools: { company: "B" } })).rejects.toThrow(
+      'its company: not recorded, now "B"',
+    );
+  });
+
+  test("R1546: another company: history skips nothing and says so; the same one skips", async () => {
+    const run = await world();
+    const inA = { tools: { company: "A" } };
+    await run("lax", false, {}, inA);
+    expect(await run("lax", false, skip, inA)).toEqual({ verdict: "known-survivor", ran: false });
+    expect(await run("lax", false, skip, { tools: { company: "B" } })).toEqual({
+      verdict: "survived",
+      ran: true,
+    });
+    expect(run.warned("history-backend-build-changed")).toEqual([
+      expect.stringContaining('its company: "A", now "B"'),
+    ]);
+  });
+
+  test("R1546: another company: a stored baseline is not reused; the same one is", async () => {
+    for (const [company, notReused] of [
+      ["A", 0],
+      ["B", 1],
+    ] as const) {
+      const run = await world();
+      await run("strict", true, {}, { tools: { company: "A" } });
+      // A resume in B stops before any baseline, so the run's own refusal is made to pass: only the snapshot's is left.
+      const lend = run.store.runMayLend.bind(run.store);
+      run.store.runMayLend = (row, session, ctx) =>
+        ctx.site === "snapshot" ? lend(row, session, ctx) : undefined;
+      await run("strict", false, resume, { tools: { company } });
+      const said = run.warned("snapshot-backend-build-changed");
+      expect(said).toHaveLength(notReused);
+      for (const s of said) expect(s).toContain('its company: "A", now "B"');
+      expect(run.warned("resume-baseline-reused")).toHaveLength(1 - notReused);
+    }
+  });
+
   test("another LethAL: history skips nothing and says so", async () => {
     const run = await world();
     await run("lax", false);
@@ -591,9 +661,9 @@ describe("R1523: a file edited while the run is on", () => {
     );
     await expect(dies).rejects.toThrow("the process dies here");
     expect(run.store.getRun(1)?.buildInputs?.appFiles).toBeNull();
-    expect(run.warned("build-inputs-changed-during-run")).toEqual([
-      expect.stringContaining("res/rule.txt"),
-    ]);
+    const warned = run.warned("build-inputs-changed-during-run");
+    expect(warned).toEqual([expect.stringContaining("res/rule.txt")]);
+    expect(warned[0]).toContain("`lethal verify` refuses this run (R1542)");
     const again = await run("strict", false, { resume: "last", maxGuardsPerBatch: 1 });
     expect(again).toEqual({ verdict: "killed", ran: true });
   });
@@ -624,9 +694,11 @@ describe("R1523: a file edited while the run is on", () => {
     );
     await expect(dies).rejects.toThrow("the process dies here");
     expect(run.store.getRun(1)?.buildInputs?.lethal).toBeNull();
-    expect(run.warned("build-inputs-changed-during-run")).toEqual([
-      expect.stringContaining("LethAL's own files changed during this run"),
-    ]);
+    const warned = run.warned("build-inputs-changed-during-run");
+    expect(warned).toEqual([expect.stringContaining("LethAL's own files changed during this run")]);
+    // The app's files are still known, so verify can use this run.
+    expect(run.store.getRun(1)?.buildInputs?.appFiles).not.toBeNull();
+    expect(warned[0]).not.toContain("lethal verify");
     const said = await run("strict", false, { resume: "last", maxGuardsPerBatch: 1 }).then(
       () => "",
       (e: Error) => e.message,
@@ -994,5 +1066,24 @@ describe("R1523: history lends nothing across a change of the test project's oth
       verdict: "killed",
       ran: true,
     });
+  });
+
+  test("R1547: the warning names what changed; a run that did not record the files or the settings lends nothing", async () => {
+    const was = "json_set(resume_inputs,";
+    for (const [stored, named] of [
+      [`${was} '$.testFiles', json('{"data.txt":"old"}'))`, "data.txt (changed)"],
+      [
+        `${was} '$.downloadDemoData', json('false'))`,
+        "downloadDemoData changed from false to true",
+      ],
+      ["json_remove(resume_inputs, '$.testFiles')", "did not record the files of the test project"],
+      ["NULL", "did not record its al-runner-v3 settings"],
+    ] as const) {
+      const run = await world();
+      await run("lax", false);
+      run.store.db.run(`UPDATE runs SET resume_inputs = ${stored} WHERE id = 1`);
+      expect(await run("lax", false, skip)).toEqual({ verdict: "survived", ran: true });
+      expect(run.warned("history-backend-build-changed")).toEqual([expect.stringContaining(named)]);
+    }
   });
 });

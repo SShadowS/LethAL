@@ -138,6 +138,8 @@ export interface CarriedVerdict {
   readonly unplaceable?: boolean;
   /** R1317: the prior row's decided reach and the run that measured it (`MutantVerdictRow.reach`). */
   readonly reach?: StoredReach;
+  /** R1550: `MutantVerdictRow.measuredRun`; absent when that is not known. */
+  readonly measuredRun?: number;
   /** PR-456: the batch of the prior run this row came from. A survivor carried across a restart is
    *  checked against THAT batch's baseline (`assertRestartRowBatch`). */
   readonly batchIndex?: number;
@@ -366,6 +368,7 @@ function carriedOf(row: MutantVerdictRow): CarriedVerdict {
       : {}),
     ...(row.unplaceable !== undefined ? { unplaceable: row.unplaceable } : {}),
     ...(row.reach !== undefined ? { reach: row.reach } : {}),
+    ...(row.measuredRun !== undefined ? { measuredRun: row.measuredRun } : {}),
   };
 }
 

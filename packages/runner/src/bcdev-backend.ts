@@ -1413,9 +1413,10 @@ export class BcDevMcpBackend implements ExecutionBackend {
     );
   }
 
-  /** R1523: the compiler, and in client mode the driver, that this session builds and runs with. */
+  /** R1523: the compiler, and in client mode the driver, that this session builds and runs with. R1546: and the company. */
   async buildTools(): Promise<BuildTools> {
     return {
+      company: this.cfg.company ?? null,
       ...(this.deployment !== undefined ? { alc: await this.deployment.compiler.version() } : {}),
       ...(this.cfg.clientMode === true && this.cfg.clientDriverLauncher === undefined
         ? { clientDriver: fileSha256(this.cfg.clientDriverPath ?? DEFAULT_DRIVER_DLL) }

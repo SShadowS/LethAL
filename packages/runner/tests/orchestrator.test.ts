@@ -25018,10 +25018,11 @@ describe("C02-06 Task 5.4: runVerify", () => {
     const manifest = JSON.parse(
       await readFile(join(fx.installed.instrumentedDir, "mutant-manifest.json"), "utf8"),
     ) as { mutants: MutantManifestEntry[] };
-    const keyOf = (code: string) => {
+    // R1543: with the hash of the mutant's member.
+    const siteOf = (code: string) => {
       const e = manifest.mutants.find((m) => m.mutantId === code);
-      if (e === undefined) throw new Error(`no ${code}`);
-      return serializeKey(identityKeyOf(e));
+      if (e?.memberHash === undefined) throw new Error(`no ${code}, or it has no member hash`);
+      return { key: serializeKey(identityKeyOf(e)), memberHash: e.memberHash };
     };
     // R443: a mark proves its mutant by the source run's numbering digest (rule 1).
     const numberingDigest = fx.store.getRun(fx.installed.fromRunId)?.numberingDigest;
@@ -25031,8 +25032,8 @@ describe("C02-06 Task 5.4: runVerify", () => {
       JSON.stringify({
         identityScheme: IDENTITY_SCHEME,
         marks: [
-          { key: keyOf("M0001"), reason: "same either way", numberingDigest },
-          { key: keyOf("M0002"), reason: "also equivalent", numberingDigest },
+          { ...siteOf("M0001"), reason: "same either way", numberingDigest },
+          { ...siteOf("M0002"), reason: "also equivalent", numberingDigest },
         ],
       }),
     );

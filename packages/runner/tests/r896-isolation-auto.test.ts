@@ -607,6 +607,37 @@ describe("R896: fingerprint and lending", () => {
     );
   });
 
+  // Red: drop the clause from either text; or say it whenever one side has the tag.
+  test("both refusals say how two runs can lend, and only where auto is all that keeps them apart", () => {
+    const store = new ResultsStore(":memory:");
+    const why = (was: string | null, is: string): string => {
+      const r = store.runMayLend(
+        { id: 7, backend: "al-runner-v3", runnerBuild: was },
+        { backend: "al-runner-v3", runnerBuild: is },
+        { site: "history" },
+      );
+      if (r === undefined || !("why" in r)) throw new Error("no refusal with a text");
+      return r.why;
+    };
+    const wayOut = `set "isolation": "test" in the alRunnerV3 section for both; a test that passes only under "method" is then lost)`;
+    const auto = `X${ISOLATION_AUTO_BUILD_TAG}`;
+    // Both auto (R896's own text), then one of the two.
+    for (const [was, is] of [
+      [auto, auto],
+      [auto, "X"],
+      ["X", auto],
+    ] as const)
+      expect(why(was, is)).toEndWith(wayOut);
+    // Something else differs too, or nothing is known: the setting alone would not help.
+    for (const [was, is] of [
+      [auto, "Y"],
+      ["Y", auto],
+      ["Y", "X"],
+      [null, auto],
+    ] as const)
+      expect(why(was, is)).not.toContain('isolation":');
+  });
+
   test("the stored choice round-trips; a corrupt one is refused", () => {
     const store = new ResultsStore(":memory:");
     store.db.run(

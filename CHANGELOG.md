@@ -11,8 +11,17 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 
 ## [Unreleased]
 
+### Added
+
+- **A reused verdict names the run that measured it** (R1550): `measuredIn` on a row that `--resume` or `--skip-known-survivors` took
+  from an earlier run, with that run's id and start time, in the report and in the event stream. The section "SURVIVORS ON THE
+  CHANGED LINES" says how many of the counted survivors were reused, and from which runs. They are counted as before.
+
 ### Changed
 
+- **`--resume` names a newer unfinished run that it passes over** (R1545), with the reason and what to do: a new warning,
+  `resume-newer-run-passed-over`, when it takes an older run, and a sentence in the refusal when it finds none. The usual
+  case is a run made with another al-runner build. Which run is resumed has not changed.
 - **`lethal verify` now sees apps installed outside the test app's dependencies** (R687). On BC, every test's digest
   carries the server's installed-app list (each app's id and version), leaving out only the apps the run itself
   publishes and LethAL Control. A change to any other installed app makes every test new. If the list changes during a
@@ -46,11 +55,49 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 - **After a change during a run, that run takes over nothing more from another run** (R1523): the AL compiler,
   the client driver, LethAL itself, or a file of the app other than its AL and `app.json`, seen when a batch is built. It warns
   `build-inputs-changed-during-run`.
-- **Known limit:** an update of the installed .NET or of a Business Central service folder is not seen (R1536). After such
-  an update, use neither `--resume` nor `--skip-known-survivors`.
+- **Known limit:** an update of the installed .NET is not seen (R1536). After such an update, use neither `--resume` nor
+  `--skip-known-survivors`.
+- **Known limit:** on al-runner v3 a .NET call can still be answered from another BC build than the one in
+  `alRunnerV3.bcVersion`, when that build is not extracted on the machine or lacks the DLL (R1536). It can also run on
+  another .NET version, when a newer build is extracted that uses one: builds of one BC minor run on .NET 8 or .NET 10. The
+  new warning `al-runner-v3-other-bc-build` says when either is possible, and what to do.
+- **On al-runner-v3, survivors that may be false are now marked** (R1530). A test that al-runner refuses kills nothing, so a mutant that
+  only it would kill reads `survived`. Two kinds get a mark: a refused test had run code of the mutant's procedure before its refusal,
+  or runs the mutant's statement when it runs alone (new, `[v3-refused-test-reached]`), and only tests that ran alone cover it (`[v3-only-alone-tests]`, which now names the refused test).
+  The report lists them, says how many tests were refused, and gives the score if every marked survivor were a kill. An unmarked survivor
+  can be false too: the marks see only tests that al-runner refused or stopped, not a test that ran and gave a wrong result. No verdict changes, `mutationScore` does not change, and `--fail-on-survivors` counts the marked ones.
+  `--skip-known-survivors` runs marked survivors again, and `--confirm-from` and `--hybrid-from` send the newly marked ones to BC, so
+  such runs take longer.
 
 ### Fixed
 
+- **The experimental switch `LETHAL_BC_REACH_PRUNE_REUSE=1` (stored replays, off by default) no longer uses an old replay
+  after a change** of a layout, translation, resource or permission file, of an assembly DLL, of the BC company, of
+  `preprocessorSymbols`, of the AL compiler or of LethAL itself (R1527). Replays stored before this version are not used again; the next run stores new ones.
+- **False survivor: an old result no longer moves to an equal statement in the same procedure** (R1549). Affected:
+  `v0.1.0-alpha.4`. If a procedure held the same statement twice and only one was mutated, because of `#if`, because
+  LethAL refuses mutants that can hang, or because another operator already made the same change there, an edit outside
+  the procedure could swap which one. `--skip-known-survivors`,
+  `--resume` and an equivalence mark then took the first one's survivor for the second, which nobody had measured. Now
+  the second is measured, and such a mark is refused by name. After an edit a few more mutants are measured again (1.8 % in
+  one large app).
+- **False survivor: `--skip-known-survivors` no longer takes a survivor from a run with another verdict-changing switch**
+  (R1519, R1544). Affected: `v0.1.0-alpha.4`, only on al-runner v3, and only a store that holds a run made with
+  `LETHAL_V3_REACH_PRUNE=on`, `LETHAL_V3_CARRY_WALK=off` or `LETHAL_V3_CARRY_SKIP=off`. A later run without the switch
+  could report `known-survivor` for a mutant it would have killed. Such a run from before this version is not marked in the
+  store, so run once without `--skip-known-survivors`.
+- **An equivalence mark no longer moves to another trigger** (R1543). Affected: `v0.1.0-alpha.4`. A mark in
+  `lethal.equivalent.json` written for a mutant in one field's trigger could be applied to the same code in another field's
+  trigger, after the trigger was moved or two fields changed places. A survivor nobody had judged then read as judged, and
+  `lethal verify` skipped it. Verdicts and scores were not affected. **Every existing mark is refused once, by name
+  (`no-member-hash`):** the refusal shows its file and your old reason. Run `lethal explain` on a new report and replace the
+  old mark with the survivor's new one. From now on a mark is also refused after an edit inside its procedure or trigger
+  (`member-changed`). CRLF and LF line endings now count as the same text here and in `--resume` and `--skip-known-survivors`;
+  in a project with CRLF files, the first reuse across an edit measures the edited files' mutants again, once.
+- **False survivor: on al-runner v3, .NET calls no longer load their DLLs from a newer BC build than the one in
+  `alRunnerV3.bcVersion`** (R1536). Affected: `v0.1.0-alpha.4`, only on al-runner v3, when BcContainerHelper had extracted
+  both builds on the machine and every package was a local file. Nothing in the output said so. LethAL now gives al-runner
+  the named build's own service folder. If you have several builds of one BC major there and your tests use .NET, run again.
 - **False kill and false survivor: a .NET DLL replaced in an assembly probing folder no longer leaves old results in place**
   (R1526). Affected: `v0.1.0-alpha.4`, only on al-runner v3, in a run with `--resume` or `--skip-known-survivors` after a DLL
   was replaced under the same name, for example in `.netpackages`. A mutant whose tests call that DLL kept the result measured
@@ -66,6 +113,9 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 - **`--skip-known-survivors` now sees a changed data file of the test project, another .NET helper and other demo data**
   (R1523), as `--resume` already did. Before, it skipped a survivor that a test might kill now. Affected:
   `v0.1.0-alpha.4` on al-runner v3; the older versions' al-runner backend was not checked.
+- **On Business Central, results measured in one company are no longer taken over by a run in another** (R1546). `--resume`
+  and `--resume-run` now refuse and name both companies; `--skip-known-survivors` skips nothing. Before, they carried the old
+  results and said nothing, although the other company holds other data. Affected: only a run whose `company` was changed.
 
 - **False kill: a trigger moved to another field, action or control no longer keeps its old result** (R1521). Affected:
   `v0.1.0-alpha.2`, `v0.1.0-alpha.3` and `v0.1.0-alpha.4`, only in a run that reuses results after the source was edited.

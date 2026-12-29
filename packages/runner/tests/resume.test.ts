@@ -50,7 +50,7 @@ import {
 import type { ResumeIndex, SessionFingerprintInput } from "../src/resume";
 import { RUNNER_DISAGREEMENT_NOTE } from "../src/runner-disagreement";
 import { serializeKey } from "../src/selection";
-import { ResultsStore } from "../src/store";
+import { ResultsStore, VERIFY_BACKEND } from "../src/store";
 import type { MutantVerdictRow } from "../src/store";
 import { recheckTargetsOf } from "../src/withheld-recheck";
 import { BaselineWorkDateUnstableError, WorkDateGuard } from "../src/workdate-guard";
@@ -2472,6 +2472,77 @@ describe("runSession --resume (R47)", () => {
     expect(resumed.resumedFrom?.carriedMutants).toBe(1);
   });
 
+  // Red: drop the `passedOver` emit, or the `passedOverSince(0)` refusal, in `resolveResume`.
+  test("R1545: a newer unfinished run that --resume passes over is named, as a warning and in the refusal", async () => {
+    const dirs = await makeProject();
+    const store = new ResultsStore(":memory:");
+    const only = ["SandboxLogic.Codeunit.al"];
+    const go = async (abort: boolean, o: { only?: string[]; resume?: "last" }) => {
+      const passed: string[] = [];
+      const report = await runSession({
+        backend: new CountingBackend("pass", abort ? 1 : undefined),
+        store,
+        ...dirs,
+        selectorIds,
+        ...o,
+        emit: [
+          (e) => {
+            if (e.type === "warning" && e.code === "resume-newer-run-passed-over")
+              passed.push(e.message);
+          },
+        ],
+      });
+      return { report, passed };
+    };
+    await go(true, { only }); // run 1
+    // Nothing to resume: the refusal keeps the general reasons (the last run may have completed) and adds run 1.
+    await expect(go(false, { resume: "last" })).rejects.toThrow(
+      /found no unfinished run to resume.*A run that COMPLETED is not resumable.* Run 1 is unfinished \(or still running\) and was passed over: it was scoped or configured differently/,
+    );
+    await go(true, {}); // run 2, newer
+    // Run 1 is found, run 2 is newer: named.
+    const older = await go(true, { only, resume: "last" });
+    expect(older.report.resumedFrom?.runId).toBe(1);
+    expect(older.passed).toHaveLength(1);
+    expect(older.passed[0]).toStartWith("[lethal] --resume takes run 1. Run 2 is unfinished");
+    // Control: the run found is the newest, so the older ones are not named.
+    await go(true, { only });
+    const newest = await go(true, { only, resume: "last" });
+    expect(newest.report.resumedFrom?.runId).toBe(4);
+    expect(newest.passed).toEqual([]);
+  });
+
+  // Red: drop `backend <> ?` from `unfinishedRunsAfter`; drop the `carries` condition of the warning.
+  test("R1545: a verify run, and an attempt without a verdict, are nothing to warn about", async () => {
+    const dirs = await makeProject();
+    const store = new ResultsStore(":memory:");
+    const codes: string[] = [];
+    const go = (abort: boolean, resume?: "last") =>
+      runSession({
+        backend: new CountingBackend("pass", abort ? 1 : undefined),
+        store,
+        ...dirs,
+        selectorIds,
+        ...(resume !== undefined ? { resume } : {}),
+        emit: [(e) => void (e.type === "warning" && codes.push(e.code))],
+      });
+    await go(true); // run 1
+    await go(true); // run 2, with a verdict
+    // `lethal verify` records its runs under its own backend and never finishes them.
+    store.db.run("UPDATE runs SET backend = ? WHERE id = 2", [VERIFY_BACKEND]);
+    store.db.run(
+      "INSERT INTO runs (project_path, backend, app_version, config_fingerprint) SELECT project_path, backend, app_version, 'other' FROM runs WHERE id = 1",
+    ); // run 3, without a verdict
+    const resumed = await go(true, "last");
+    expect(resumed.resumedFrom?.runId).toBe(1);
+    expect(codes).not.toContain("resume-newer-run-passed-over");
+    // Only the verify run is left unfinished: the refusal does not name it.
+    store.db.run("UPDATE runs SET finished_at = 'x' WHERE id <> 2");
+    const refused = await go(false, "last").catch((e: unknown) => String(e));
+    expect(refused).toContain("found no unfinished run to resume");
+    expect(refused).not.toContain("was passed over");
+  });
+
   test("--resume refuses to reuse a run scoped by different --only patterns", async () => {
     const dirs = await makeProject();
     const store = new ResultsStore(":memory:");
@@ -3114,6 +3185,8 @@ describe("R325: no verdict crosses an identity-scheme change", () => {
     // R443: the mark carries the numbering digest of the run it was made from (rule 1).
     const numberingDigest = first.numberingDigest;
     if (numberingDigest === undefined) throw new Error("the report records no numbering digest");
+    const { memberHash } = survivor; // R1543
+    if (memberHash === undefined) throw new Error("the survivor has no member hash");
     const run = async (identityScheme: number) => {
       const events: RunEvent[] = [];
       const report = await runSession({
@@ -3121,7 +3194,9 @@ describe("R325: no verdict crosses an identity-scheme change", () => {
         store: new ResultsStore(":memory:"),
         ...dirs,
         selectorIds,
-        equivalenceMarks: [{ key, reason: "same either way", identityScheme, numberingDigest }],
+        equivalenceMarks: [
+          { key, reason: "same either way", identityScheme, numberingDigest, memberHash },
+        ],
         emit: [(e) => events.push(e)],
       });
       return { report, events };
@@ -3906,6 +3981,7 @@ describe("R318: the scheme bump retires verdicts attributed the old way", () => 
             reason: "same either way",
             identityScheme,
             preprocessorSymbols: ["R318A"],
+            ...(survivor.memberHash !== undefined ? { memberHash: survivor.memberHash } : {}), // R1543
             ...(first.numberingDigest !== undefined
               ? { numberingDigest: first.numberingDigest }
               : {}),

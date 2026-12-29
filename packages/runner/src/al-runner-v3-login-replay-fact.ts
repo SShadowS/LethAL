@@ -4,9 +4,8 @@
  * record, never a session's own measurement. The corpus is three invented apps (a stand-in login `--dep`, the PR-443
  * app, the PR-918 app), run on OFF / ON / ON+CHECK daemons in both isolation modes, with test data OFF by design.
  *
- * Why the pins are what they are: on al-runner c45721d7d a login that writes IsolatedStorage IS imaged and replayed
- * (upstream al-runner #10124, commit 86112a1082). r2's fork build refused to image it ("not imaged"), so r2's counts for
- * M2 no longer hold; the figures below were re-measured (`/coord/handoff/PR-918/premise-c457.md`, `premise-b2.md`).
+ * Why the pins are what they are: a login that writes IsolatedStorage IS imaged and replayed (upstream al-runner #10124,
+ * commit 86112a1082), and a recording also serves other test codeunits (#11026, R1518).
  */
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
@@ -375,7 +374,7 @@ export const LOGIN_REPLAY_MODES = ["test", "codeunit"] as const;
 export const LOGIN_REPLAY_ARMS = ["off", "on", "on-check"] as const;
 type Arm = (typeof LOGIN_REPLAY_ARMS)[number];
 
-/** The test codeunit of each letter (the key holds the codeunit). */
+/** The test codeunit of each letter. */
 const CODEUNIT: Readonly<Record<string, number>> = {
   A: 50840,
   B: 50841,
@@ -392,7 +391,7 @@ const P443_ORDERS: readonly (readonly string[])[] = [
   ["M1@A", "M2@A", "NONE@A"],
   ["M2@B", "NONE@B", "M2@A"],
 ];
-/** PR-918 app, per request: `codeunit:start:body`. R1 is C and D (the codeunit in the key), R2 C (the start file), R3 F. */
+/** PR-918 app, per request: `codeunit:start:body`. R1 is C and D (one recording for both), R2 C (the start file), R3 F. */
 const P918_ORDERS: readonly (readonly string[])[] = [
   ["C:S1:B1", "D:S1:B1", "C:S1:B2", "D:S2:B1"],
   ["C:S1:B1", "C:S2:B1", "C:S1:B2", "C:S1:B1"],
@@ -407,13 +406,13 @@ const ORDERS: Readonly<Record<LoginReplayApp, readonly (readonly string[])[]>> =
 export const LOGIN_REPLAY_CASES: Readonly<Record<LoginReplayApp, readonly string[]>> = {
   p443: [
     "E: login reads the body file: entry 2 never replays, entry 3 replays and reports NONE's values",
-    "key holds the codeunit: M1@A recording not taken by M1@B",
+    "the login never reads the codeunit: M1@B takes M1@A's recording (al-runner #11026)",
     "replay across test codeunits",
-    "M2's login writes IsolatedStorage: imaged and replayed on c45721d7d (al-runner #10124, 86112a1082)",
-    "M2 replayed on its own key (same codeunit) and the rows still read iso=403",
+    "M2's login writes IsolatedStorage: imaged and replayed since c45721d7d (al-runner #10124, 86112a1082)",
+    "M2 replayed for both test codeunits, and the rows still read iso=403",
   ],
   p918: [
-    "C and D: codeunit in the key: C2 replays C1, D1 does not take C's recording, D2 (start S2) does not replay",
+    "C and D: the login never reads the codeunit: D1 takes C1's recording (al-runner #11026), D2 (start S2) does not replay",
     "C: login reads the start file: entry 2 (S2) never replays, entries 3 and 4 replay",
     "F: a test body's IsolatedStorage write never reaches the next entry's login, so a replay cannot lose or keep it wrongly",
   ],
@@ -427,28 +426,29 @@ interface Pin {
   /** ON+CHECK `login replay check:` and `replay vs run`, per request. */
   readonly sessions: readonly number[];
   readonly compared: readonly number[];
-  readonly across: readonly number[];
   readonly replayVsRun: readonly number[];
 }
-/** Measured on c45721d7d (premise-c457.md, premise-b2.md), both isolation modes alike. */
+/**
+ * R1518: the counts since al-runner #11026, where a recording also serves other test codeunits unless its login read the
+ * codeunit. The reason for each count: `docs/superpowers/specs/2026-12-29-r1518-login-replay-pins.md`. Both isolation modes
+ * alike. An older build replays less (c45721d7d: 9 of 15 and 6 of 11), so it reads `diverged` here.
+ */
 export const LOGIN_REPLAY_PINS: Readonly<Record<LoginReplayApp, Pin>> = {
   p443: {
-    replayed: [1, 2, 5, 7, 9],
-    kept: [2, 4, 4, 5, 6],
+    replayed: [1, 4, 7, 9, 12],
+    kept: [2, 2, 2, 3, 3],
     notImaged: [0, 0, 0, 0, 0],
     sessions: [3, 6, 9, 12, 15],
-    compared: [1, 2, 5, 7, 9],
-    across: [0, 2, 2, 2, 3],
-    replayVsRun: [1, 2, 5, 7, 9],
+    compared: [1, 4, 7, 9, 12],
+    replayVsRun: [1, 4, 7, 9, 12],
   },
   p918: {
-    replayed: [1, 4, 6],
-    kept: [3, 4, 5],
+    replayed: [2, 6, 9],
+    kept: [2, 2, 2],
     notImaged: [0, 0, 0],
     sessions: [4, 8, 11],
-    compared: [1, 4, 6],
-    across: [1, 2, 3],
-    replayVsRun: [1, 4, 6],
+    compared: [2, 6, 9],
+    replayVsRun: [2, 6, 9],
   },
 };
 
@@ -496,7 +496,7 @@ export const loginReplayKey = (app: LoginReplayApp, mode: string, arm: string): 
   `${app}/${mode}-${arm}`;
 
 const START =
-  /^login start: (\d+) replayed, (\d+) kept \([\d.]+ MB\), (\d+) not imaged, (\d+) too large, (\d+) refused by the gate, (\d+) no key(?:; replay vs run: (\d+) checked, (\d+) differ)?$/;
+  /^login start: (\d+) replayed, (\d+) kept \([\d.]+ MB\), (\d+) not imaged, (\d+) too large, (\d+) refused by the gate, (\d+) no key(?:; replay vs run: (\d+) checked, (\d+) differ(?:; no kept start: (\d+))?)?$/;
 /** PR-918: one `login start:` line as numbers (cumulative over the daemon's life), or `undefined` when it does not parse. */
 export function parseLoginStartLine(line: string):
   | {
@@ -521,7 +521,10 @@ export function parseLoginStartLine(line: string):
   };
 }
 const CHECK =
-  /^login replay check: (\d+) sessions over \d+ keys \(a key seen before: \d+ sessions, \d+%\), (\d+) compared, (\d+) differ; across test codeunits: (\d+) compared, (\d+) differ$/;
+  /^login replay check: (\d+) sessions over \d+ keys \(a key seen before: \d+ sessions, \d+%\), (\d+) compared, (\d+) differ(?:; across test codeunits: (\d+) compared, (\d+) differ)?$/;
+// R1518: a CHECK daemon prints one of two pairs. Before al-runner #11026 the check line ends in `across test codeunits`; since
+// then it does not, and the start line ends in `no kept start`. `START` group 9 and `CHECK` group 4 tell them apart: the
+// judge refuses a line that fits neither, and one old line beside one new line.
 
 /**
  * The `login-replay` verdict (pure). `matches` only when ALL hold, in both isolation modes, for both apps:
@@ -531,8 +534,8 @@ const CHECK =
  *    merely agree with each other never give `matches`); else `diverged`, `measured` starting `dead probe:`;
  * 3. OFF prints no `login start:` / `login replay check:` line; ON prints exactly one `login start:` per request with
  *    replayed / kept / not imaged equal to the pins and 0 too large, 0 refused, 0 no key; ON+CHECK prints one of each
- *    with sessions, compared, across and replay-vs-run equal to the pins; every `N differ` is 0; a line that does not
- *    parse is a difference.
+ *    with sessions, compared and replay-vs-run equal to the pins; every `N differ` and `no kept start` is 0; a line that
+ *    does not parse, or an old line beside a new one (R1518), is a difference.
  * `absent` (recorded `diverged`, `measured` starting `absent:`): rows right, and no ON daemon printed a `login start:` line
  * (a build without the switch). Anything else failing is `diverged`.
  */
@@ -656,16 +659,18 @@ export function judgeLoginReplay(read: LoginReplayRead): {
             `${where}: ${checks.length} 'login replay check:' lines${c0 !== undefined && cm === null ? ` (does not parse: ${c0.slice(0, 200)})` : ""}`,
           );
         else {
-          const got = [num(cm, 1), num(cm, 2), num(cm, 4), num(sm, 7)];
-          const exp = [n(pin.sessions), n(pin.compared), n(pin.across), n(pin.replayVsRun)];
-          if (
-            got.some((v, j) => v !== exp[j]) ||
-            num(cm, 3) !== 0 ||
-            num(cm, 5) !== 0 ||
-            num(sm, 8) !== 0
-          )
+          const got = [num(cm, 1), num(cm, 2), num(sm, 7)];
+          const exp = [n(pin.sessions), n(pin.compared), n(pin.replayVsRun)];
+          const old = cm[4] !== undefined;
+          // the across count itself has no pin: only builds before #11026 print it, and their other counts differ anyway
+          const zeros = [num(cm, 3), num(sm, 8), old ? num(cm, 5) : num(sm, 9)];
+          if (old === (sm[9] !== undefined))
             diffs.push(
-              `${where}: CHECK sessions/compared/across/replay vs run ${got.join("/")}, pinned ${exp.join("/")}; differ ${num(cm, 3)}/${num(cm, 5)}/${num(sm, 8)} (all must be 0)`,
+              `${where}: the 'login start:' and 'login replay check:' lines are not of one known format (R1518)`,
+            );
+          else if (got.some((v, j) => v !== exp[j]) || zeros.some((v) => v !== 0))
+            diffs.push(
+              `${where}: CHECK sessions/compared/replay vs run ${got.join("/")}, pinned ${exp.join("/")}; differ, differ in replay vs run, ${old ? "differ across codeunits" : "no kept start"} ${zeros.join("/")} (all must be 0)`,
             );
         }
       }
@@ -681,7 +686,7 @@ export function judgeLoginReplay(read: LoginReplayRead): {
   if (diffs.length > 0) return { verdict: "diverged", measured: diffs.join("; ") };
   return {
     verdict: "matches",
-    measured: `all ${keys.length + 1} daemons (case 3 replayed ${LOGIN_IDS_CASE_PINS.replayed.join(",")}): rows equal the pins (OFF, ON, ON+CHECK), ON counts replayed ${LOGIN_REPLAY_PINS.p443.replayed.join(",")} and ${LOGIN_REPLAY_PINS.p918.replayed.join(",")}, every differ 0, OFF prints no login line (al-runner c45721d7d, #10124)`,
+    measured: `all ${keys.length + 1} daemons (case 3 replayed ${LOGIN_IDS_CASE_PINS.replayed.join(",")}): rows equal the pins (OFF, ON, ON+CHECK), ON counts replayed ${LOGIN_REPLAY_PINS.p443.replayed.join(",")} and ${LOGIN_REPLAY_PINS.p918.replayed.join(",")}, every differ 0, OFF prints no login line (al-runner #10124, #11026)`,
   };
 }
 
@@ -920,25 +925,53 @@ codeunit 50871 "P918 Ids Tests"
     begin
     end;
 }
+
+codeunit 50872 "P918 Ids Tests H"
+{
+    Subtype = Test;
+
+    [Test]
+    procedure H1_Body()
+    begin
+    end;
+}
 `;
 
 export const LOGIN_IDS_CASE_SOURCES = { appJson: IDS_APP_JSON, al: IDS_AL } as const;
-/** What each request writes into `login-ids.txt`: the plain set, or the plain set plus one nonce line (a confirm). */
-export const LOGIN_IDS_CASE_REQUESTS = ["plain", "plain", "nonce", "plain"] as const;
+/**
+ * What each request writes into `login-ids.txt`: the plain set, or the plain set plus one nonce line of its own (a confirm).
+ * `H-`: the request runs the second test codeunit (R1518: a recording also serves other codeunits, a confirm must not).
+ * `walk-`: a carry walk over G, with no entries: the plain set and a nonce line go into the file on DISK. al-runner's key does
+ * not hold a text read from disk; it drops its engine, recordings included, when such a file changed, and this measures that.
+ */
+export const LOGIN_IDS_CASE_REQUESTS = [
+  "plain",
+  "plain",
+  "nonce",
+  "plain",
+  "H-plain",
+  "H-nonce",
+  "walk-1",
+  "walk-2",
+] as const;
 /** The judge's key for case 3's daemon (ON, test mode). */
 export const LOGIN_IDS_CASE_KEY = "ids/test-on";
 /**
- * Request 2 replays, request 3 (the nonce) does not, request 4 replays. Cumulative `login start:` counts per request,
- * measured on c45721d7d (case3b.out); not imaged, too large, refused and no key are 0, and no `replay vs run` suffix.
+ * Request 2 replays, request 3 (the nonce) does not, request 4 replays; request 5 takes G's recording for H, request 6 (H with
+ * a nonce) does not. Cumulative `login start:` counts per request; not imaged, too large, refused and no key are 0, and no
+ * `replay vs run` suffix. Each walk starts the counts again (a new engine): one login recorded and replayed in the same walk.
  */
 export const LOGIN_IDS_CASE_PINS = {
-  replayed: [0, 1, 1, 2],
-  kept: [1, 1, 2, 2],
+  replayed: [0, 1, 1, 2, 3, 3, 1, 1],
+  kept: [1, 1, 2, 2, 2, 3, 1, 1],
 } as const;
-/** The rows of request `n` (0-based): one passing test. */
-export const loginIdsCaseRows = (n: number): string[] => [
-  `r${n + 1}-${LOGIN_IDS_CASE_REQUESTS[n]}:G1_Body:pass`,
-];
+const isH = (kind: string | undefined): boolean => kind?.startsWith("H-") === true;
+const isWalk = (kind: string | undefined): boolean => kind?.startsWith("walk-") === true;
+/** The rows of request `n` (0-based): one passing test; a walk's row names no entry. */
+export const loginIdsCaseRows = (n: number): string[] => {
+  const kind = LOGIN_IDS_CASE_REQUESTS[n];
+  return [`${isWalk(kind) ? "walk" : `r${n + 1}-${kind}`}:${isH(kind) ? "H" : "G"}1_Body:pass`];
+};
 
 /**
  * Runs case 3 on ONE ON daemon in test mode and returns what the judge reads: each request's rows and its own
@@ -992,22 +1025,28 @@ async function loginIdsCaseDaemon(
   try {
     let seen = 0;
     for (const [n, kind] of LOGIN_IDS_CASE_REQUESTS.entries()) {
+      const text = kind.endsWith("plain")
+        ? "M0001\n"
+        : `M0001\n#nonce:${String(n + 1).padStart(32, "0")}\n`;
+      const base = {
+        command: "runTests",
+        sourcePaths: [resolve(dirs.ids)],
+        testIsolation: "test",
+      };
+      if (isWalk(kind)) await writeFile(join(dirs.ids, "LethALResources", "login-ids.txt"), text);
       const r = await s.runEntries(
-        {
-          command: "runTests",
-          sourcePaths: [resolve(dirs.ids)],
-          testIsolation: "test",
-          entries: [
-            {
-              id: `r${n + 1}-${kind}`,
-              resources: {
-                "login-ids.txt":
-                  kind === "plain" ? "M0001\n" : "M0001\n#nonce:0123456789abcdef0123456789abcdef\n",
-              },
-              test: "Codeunit50871.",
+        isWalk(kind)
+          ? { ...base, strictOrder: true, excludeTests: ["Codeunit50872."] } // as `carryWalkSend`
+          : {
+              ...base,
+              entries: [
+                {
+                  id: `r${n + 1}-${kind}`,
+                  resources: { "login-ids.txt": text },
+                  test: isH(kind) ? "Codeunit50872." : "Codeunit50871.",
+                },
+              ],
             },
-          ],
-        },
         env.serveDeadlineMs ?? 300_000,
       );
       let t = "";
@@ -1032,7 +1071,7 @@ async function loginIdsCaseDaemon(
       out.push({
         rows: r.tests.map(
           (x) =>
-            `${String(x.entry)}:${String(x.name).replace(/^Codeunit\d+\./, "")}:${String(x.status)}`,
+            `${String(x.entry ?? "walk")}:${String(x.name).replace(/^Codeunit\d+\./, "")}:${String(x.status)}`,
         ),
         lines: all
           .slice(seen)

@@ -884,6 +884,22 @@
           "reachMeasuredInRun": {
             "type": "number"
           },
+          "measuredIn": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "runId",
+              "startedAt"
+            ],
+            "properties": {
+              "runId": {
+                "type": "number"
+              },
+              "startedAt": {
+                "type": "string"
+              }
+            }
+          },
           "carried": {
             "type": "boolean"
           },
@@ -905,6 +921,9 @@
           },
           "identityOrdinal": {
             "type": "number"
+          },
+          "memberHash": {
+            "type": "string"
           }
         }
       }
@@ -2396,6 +2415,27 @@
         },
         "onlyAloneTests": {
           "type": "number"
+        },
+        "refusedTests": {
+          "type": "number"
+        },
+        "refusedTestsWithoutReach": {
+          "type": "number"
+        },
+        "refusedTestsNotTriedAlone": {
+          "type": "number"
+        },
+        "reachedByRefusedTest": {
+          "type": "number"
+        },
+        "markedForBoth": {
+          "type": "number"
+        },
+        "markedSurvivors": {
+          "type": "number"
+        },
+        "scoreIfMarkedWereKills": {
+          "type": "number"
         }
       }
     },
@@ -3101,10 +3141,18 @@
                   "no-proof",
                   "no-run-facts",
                   "renumbered",
-                  "twin-in-file"
+                  "twin-in-file",
+                  "no-member-hash",
+                  "member-changed"
                 ]
               },
               "file": {
+                "type": "string"
+              },
+              "line": {
+                "type": "number"
+              },
+              "markReason": {
                 "type": "string"
               }
             }

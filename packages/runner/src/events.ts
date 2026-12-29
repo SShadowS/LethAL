@@ -55,7 +55,7 @@ import type {
   NotInstrumentedFile,
 } from "./report";
 import type { CoverageAttribution } from "./selection";
-import type { CarryHidden, MutantVerdict, RunnerKind } from "./store";
+import type { CarryHidden, MeasuredIn, MutantVerdict, RunnerKind } from "./store";
 
 /** Bumped independently of `REPORT_SCHEMA_VERSION`. Consumers ignore unknown event types. */
 export const STREAM_SCHEMA_VERSION = 1;
@@ -669,6 +669,12 @@ export type RunEventInput =
         /** PR-387: the test body never ran (a rejected or unanswered call, a line-count answer). Not
          *  a statement about the test. Absent otherwise. */
         readonly notRun?: true;
+        /** R1530: al-runner v3 refused this test (`runnerRow` "runner-refused"). `reached`: the coverage it had before
+         *  the refusal, or of a run of it alone, is stored; `unknown`: neither is. Absent on every other row and in older streams. */
+        readonly refused?: "reached" | "unknown";
+        /** R1530: refused only because of an earlier test, and not run alone (no time, a stop, an error, no baseline daemon) or
+         *  without usable coverage there. */
+        readonly notTriedAlone?: true;
       }[];
     }
   | {
@@ -746,6 +752,8 @@ export type RunEventInput =
       readonly verdict: MutantVerdict;
       readonly batchIndex: number;
       readonly durationMs: number;
+      /** R1550: on a `known-survivor` only, see `MutantOutcome.measuredIn` (report.ts). */
+      readonly measuredIn?: MeasuredIn;
       /**
        * PR-599 (R1300): every call this mutant cost, by role, in ms of wall time on the session's monotonic clock (a
        * suspend is outside it). `covering` is `durationMs`; the others are what it leaves out: the warm replay of a
@@ -878,6 +886,8 @@ export type RunEventInput =
       readonly guardReached?: boolean;
       readonly reachedBy?: readonly string[];
       readonly reachMeasuredInRun?: number;
+      /** R1550: see `MutantOutcome.measuredIn` (report.ts). `fromRunId` is only the run it was read from. */
+      readonly measuredIn?: MeasuredIn;
       /**
        * PR-456: this survivor was measured on a database the server has since lost (carried across a
        * restart), or on a run that carried one. The fold derives the caveat `resumed-across-restart`

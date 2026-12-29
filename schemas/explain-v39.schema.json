@@ -100,6 +100,34 @@
             "onlyAloneTests": {
               "type": "integer",
               "description": "Survivors carrying the [v3-only-alone-tests] note: every test that covers them ran alone. Check these first. Absent when there is none."
+            },
+            "refusedTests": {
+              "type": "integer",
+              "description": "Tests al-runner v3 refused at baseline. Absent when it is not known."
+            },
+            "refusedTestsWithoutReach": {
+              "type": "integer",
+              "description": "Of refusedTests, the ones for which it is not known what they run."
+            },
+            "refusedTestsNotTriedAlone": {
+              "type": "integer",
+              "description": "Of refusedTests, the ones refused only because of an earlier test that did not run alone (no time, a stop, an error, no baseline daemon) or gave no usable coverage there, so too few survivors may be marked."
+            },
+            "reachedByRefusedTest": {
+              "type": "integer",
+              "description": "Survivors carrying the [v3-refused-test-reached] note: a refused test had run code of the mutant's procedure or trigger. Absent means not known, never none."
+            },
+            "markedForBoth": {
+              "type": "integer",
+              "description": "Survivors counted in both reachedByRefusedTest and onlyAloneTests."
+            },
+            "markedSurvivors": {
+              "type": "integer",
+              "description": "Survivors marked as possibly false, each counted once. Other survivors can be false too."
+            },
+            "scoreIfMarkedWereKills": {
+              "type": "number",
+              "description": "The score if every marked survivor were a kill, 0 to 1. mutationScore does not change."
             }
           }
         }
@@ -363,9 +391,17 @@
           },
           "mark": {
             "type": "object",
-            "description": "R443: the whole mark to paste into lethal.equivalent.json's `marks`, with the proof a later run checks. Absent when the report records no numbering facts (a report from before R443).",
+            "description": "R443: the whole mark to paste into lethal.equivalent.json's `marks`, with the proof a later run checks. Absent when the report records no numbering facts (a report from before R443), or no hash of the procedure or trigger around the mutant (R1543).",
             "additionalProperties": false,
-            "required": ["key", "reason", "file", "numberingDigest", "fileSingleton"],
+            "required": [
+              "key",
+              "reason",
+              "file",
+              "numberingDigest",
+              "fileSingleton",
+              "memberHash",
+              "line"
+            ],
             "properties": {
               "key": { "type": "string", "description": "markKey, restated." },
               "reason": {
@@ -380,6 +416,14 @@
               "fileSingleton": {
                 "type": "boolean",
                 "description": "True only when the survivor's (file, tuple) is not one of the report's recorded twinSites, and neither its coarse tuple nor its file is in the report's carryHidden. A later run with another digest matches such a mark on (tuple, file) when it has no twin there either."
+              },
+              "memberHash": {
+                "type": "string",
+                "description": "R1543: a hash of the procedure or trigger the mutant stands in and of its place, for example the field a trigger belongs to. A later run applies the mark only while it is equal."
+              },
+              "line": {
+                "type": "integer",
+                "description": "R1543: the survivor's line, shown when a later run refuses the mark. Never compared."
               },
               "preprocessorSymbols": {
                 "type": "array",
