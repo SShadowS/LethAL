@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**45 of 1509 records have work left (`tracked: PR-NNN` names the coord task).**
+**44 of 1509 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -1530,7 +1530,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1492** · Reusing the main session's daemons for the withheld-kill recheck (R1190's lever) is worth about 45 s on a current full partner-project run, against a design change in the verdict path · [R1492.md](docs/roadmap/R1492.md) · closed 2026-12-21 — measured limit: about 45 s of a 12,045 s run; the recheck keeps its own build and daemons
 - **R1493** · edge-b9ee01f4a reworded the GoToKey-descending refusal ("... for a row of the view that no case measures with this many rows above the rows held"), so the serve keep-list no longer matches it and leg C reads 56 kept rows, not 57 · [R1493.md](docs/roadmap/R1493.md) · done (f9ae4b231)
 - **R1494** · The daily upstream scan does not see a fix that is merged while its al-runner issue stays open (label `waits: pin-bump`), so records go on waiting after their trigger has fired · [R1494.md](docs/roadmap/R1494.md) · done (53fe7f8e0)
-- **R1495** · al-runner keeps a Blob that BC drops when a temporary record is read with FindSet, FindLast, Find or Next without CalcFields, copied by assignment and inserted (al-runner #11072), so a remove-calcfields mutant can survive there and be killed on BC; R1282's trust rule cannot see it · [R1495.md](docs/roadmap/R1495.md) · tracked: PR-860
+- **R1495** · al-runner keeps a Blob that BC drops when a temporary record is read with FindSet, FindLast, Find or Next without CalcFields, copied by assignment and inserted (al-runner #11072), so a remove-calcfields mutant can survive there and be killed on BC; R1282's trust rule cannot see it · [R1495.md](docs/roadmap/R1495.md) · closed 2026-12-29 — the fault is al-runner's and is gone in edge-add508f78…
 - **R1496** · BC test time read from a results store was wrong in the hybrid-run estimates: a sum over the whole store counts attempts that a resume replaced again, and the report row's durationMs holds only a kill's first test run · [R1496.md](docs/roadmap/R1496.md) · closed 2026-12-22 — a limit of the stored figures, not of a verdict: no product code sums a store this way…
 - **R1497** · R584's notice `runtime-untested` made the v3 gate fail on master in leg X: the leg's probe app names runtime 16.0, and the committed warning sets did not have the code · [R1497.md](docs/roadmap/R1497.md) · done (5243f0225)
 - **R1498** · edge-53a5b8e20 refuses a stale record buffer beside a RecordRef lock with a new ending ("beside a RecordRef lock, in a shape no cell has"), so the serve keep-list no longer matches leg C's probe · [R1498.md](docs/roadmap/R1498.md) · done (5243f0225)
