@@ -114,6 +114,38 @@ ${second}
 }
 `;
 
+/**
+ * `TestField` on a record belongs to `remove-testfield`, which drops `void-method-call` there: both write the same
+ * bytes. On a codeunit only `void-method-call` is left. The edit swaps the types of two globals.
+ */
+const WITHS = (t: string, c: string) => `codeunit 50100 "Twin"
+{
+    procedure Run()
+    begin
+        with T do begin
+            TestField(Code);
+        end;
+        with C do begin
+            TestField(Code);
+        end;
+        Y := 5;
+    end;
+
+    var
+        T: ${t};
+        C: ${c};
+        Y: Integer;
+}
+
+table 50102 "Tab"
+{
+    fields
+    {
+        field(1; Code; Code[20]) { }
+    }
+}
+`;
+
 const SHAPES: readonly Shape[] = [
   {
     name: "compiled out by #if",
@@ -128,6 +160,13 @@ const SHAPES: readonly Shape[] = [
     before: CALLEES(ADDS, LOOPS),
     after: CALLEES(LOOPS, ADDS),
     lines: [7, 8],
+  },
+  {
+    name: "dropped for a more specific operator's equal mutant",
+    operator: "lethal.void-method-call",
+    before: WITHS('Record "Tab"', 'Codeunit "Cod"'),
+    after: WITHS('Codeunit "Cod"', 'Record "Tab"'),
+    lines: [9, 6],
   },
 ];
 
@@ -377,6 +416,19 @@ describe("R1549: a dropped site never stops a run that worked", () => {
         ...dropped,
       ]);
     });
+
+  test("a run narrowed by --operator or --lines drops the same sites", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "lethal-r1549-"));
+    roots.push(dir);
+    await Bun.write(join(dir, "app.json"), APP_JSON);
+    await Bun.write(join(dir, FILE), WITHS('Record "Tab"', 'Codeunit "Cod"'));
+    const all = (await generateMutationSet(dir)).droppedSites;
+    expect(all.map((d) => d.tuple.split("|").at(-2))).toContain("lethal.void-method-call");
+    const operators = ["lethal.void-method-call"];
+    const lines = [{ file: FILE, start: 9, end: 9 }];
+    for (const narrowed of [{ operators }, { lines }])
+      expect((await generateMutationSet(dir, narrowed)).droppedSites).toEqual(all);
+  });
 
   test("a site before the first header is left out, and the others stay", () => {
     const source = `namespace Q;\n${b}`;

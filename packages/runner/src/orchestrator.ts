@@ -1864,7 +1864,12 @@ export async function generateMutationSet(
     // Only AFTER the trial: an operator whose only sites sit in refused files deploys nothing.
     for (const spec of fileSpecs) producedInstrumentable.add(spec.operatorName);
     files.push({ path: rel, source, root, specs: fileSpecs });
-    // R1549: only for a file that builds mutants: a twin counts within one file.
+    // R1549: a mutant that lost to a more specific operator's equal one is not built either. From `specs`, so that a
+    // run narrowed by `--operator` or `--lines` finds the same ones.
+    const winners = new Set(dedupeSpecs(specs, tierOf));
+    for (const spec of specs)
+      if (!winners.has(spec)) droppedHere.push({ at: spec, anyHash: false });
+    // Only for a file that builds mutants: a twin counts within one file.
     droppedSites.push(...droppedSitesOf({ path: rel, source, root }, droppedHere));
     for (const r of reachLatchRefusals(fileSpecs)) {
       warn(
