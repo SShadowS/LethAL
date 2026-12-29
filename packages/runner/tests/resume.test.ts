@@ -3152,6 +3152,8 @@ describe("R325: no verdict crosses an identity-scheme change", () => {
     // R443: the mark carries the numbering digest of the run it was made from (rule 1).
     const numberingDigest = first.numberingDigest;
     if (numberingDigest === undefined) throw new Error("the report records no numbering digest");
+    const { memberHash } = survivor; // R1543
+    if (memberHash === undefined) throw new Error("the survivor has no member hash");
     const run = async (identityScheme: number) => {
       const events: RunEvent[] = [];
       const report = await runSession({
@@ -3159,7 +3161,9 @@ describe("R325: no verdict crosses an identity-scheme change", () => {
         store: new ResultsStore(":memory:"),
         ...dirs,
         selectorIds,
-        equivalenceMarks: [{ key, reason: "same either way", identityScheme, numberingDigest }],
+        equivalenceMarks: [
+          { key, reason: "same either way", identityScheme, numberingDigest, memberHash },
+        ],
         emit: [(e) => events.push(e)],
       });
       return { report, events };
@@ -3944,6 +3948,7 @@ describe("R318: the scheme bump retires verdicts attributed the old way", () => 
             reason: "same either way",
             identityScheme,
             preprocessorSymbols: ["R318A"],
+            ...(survivor.memberHash !== undefined ? { memberHash: survivor.memberHash } : {}), // R1543
             ...(first.numberingDigest !== undefined
               ? { numberingDigest: first.numberingDigest }
               : {}),
