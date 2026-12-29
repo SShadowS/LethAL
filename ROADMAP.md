@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**42 of 1503 records have work left (`tracked: PR-NNN` names the coord task).**
+**41 of 1503 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -1500,7 +1500,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1463** · al-runner v3, costliest-last-window: a mutant that hangs looks cheap to the order in every run, because the order prices a block only by this run's baseline times; with the order on, a known hang most likely comes last each time, up to about 200 s of wall time per full run · [R1463.md](docs/roadmap/R1463.md) · done (f8d98cb0b)
 - **R1464** · al-runner v3: a covering test that stands behind tests refused at the baseline could run alone first, and today's entry only when it fails alone: the refused tests would then run again only for those mutants · [R1464.md](docs/roadmap/R1464.md) · closed 2026-12-17 — the owner ruled that `error` stays `error`; under that rule the gain does not pay for its…
 - **R1465** · al-runner v3: reuse the login from a recording, with the mutant's number in a second file; an experiment on captured requests decides first whether the second file costs more than the replays save · [R1465.md](docs/roadmap/R1465.md) · closed 2026-12-18 — stopped on its pre-committed cost line at stage 2…
-- **R1466** · al-runner v3: stop a mutant's later test codeunits after its first failure, behind a switch, off by default; only in requests whose entries are all green at the baseline, a skipped codeunit counted as missing work, never a pass · [R1466.md](docs/roadmap/R1466.md) · tracked: PR-916
+- **R1466** · al-runner v3: stop a mutant's later test codeunits after its first failure, behind a switch, off by default; only in requests whose entries are all green at the baseline, a skipped codeunit counted as missing work, never a pass · [R1466.md](docs/roadmap/R1466.md) · closed 2026-12-29 — not built: 9.7 minutes net in the worst case, under the bar of 10; one recount on the…
 - **R1467** · The progress stream's baseline verdicts carry a time only for a pass: a price taken from them leaves out the time of refused tests; the store holds it · [R1467.md](docs/roadmap/R1467.md) · closed 2026-12-17 — a measurement limit by the event's contract; price from the store
 - **R1468** · al-runner v3: before two steps (R1453) and known hangs (R1463) become the default, their records' own conditions must hold: a second project for two steps, and a second full run under 600 idle lane seconds for the order that known hangs need (R1447) · [R1468.md](docs/roadmap/R1468.md) · done (8aac4b98f)
 - **R1469** · al-runner v3: login replay with the mutant's number in a second file (B-2), built behind a switch, off by default; LethAL's own gate check for replay comes first, and it is judged only on a new full run under its own pre-commitment · [R1469.md](docs/roadmap/R1469.md) · closed 2026-12-18 — not kept by its pre-committed bar…
