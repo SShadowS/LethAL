@@ -1401,6 +1401,31 @@ export function identityOrdinalsOf(
   return runIdentityOrdinals(set.files, operatorTiers, set.reservedIdentityEntries);
 }
 
+/**
+ * R1549: the dropped sites of a file the writer accepted. The writer never saw these sites, and no site it did not see
+ * may stop the run: one before the file's first header, where `identityEntriesOf` throws, is left out. Nothing built can
+ * be its twin, because a file with a BUILT site there is refused whole.
+ */
+export function droppedSitesOf(
+  file: Pick<InstrumentedFile, "path" | "source" | "root">,
+  dropped: readonly { readonly at: IdentitySite; readonly anyHash: boolean }[],
+): DroppedSite[] {
+  if (dropped.length === 0) return [];
+  const [first] = objectHeadersOf(file.source, file.path, file.root);
+  const placed = dropped.filter(
+    (d) => first !== undefined && d.at.before.startIndex >= first.startIndex,
+  );
+  const entries = identityEntriesOf(
+    file,
+    placed.map((d) => d.at),
+  );
+  return entries.map(({ tuple }, i) => ({
+    file: file.path,
+    tuple,
+    anyHash: placed[i]?.anyHash === true,
+  }));
+}
+
 export async function generateMutationSet(
   projectDir: string,
   options: MutationSetOptions = {},
@@ -1840,12 +1865,7 @@ export async function generateMutationSet(
     for (const spec of fileSpecs) producedInstrumentable.add(spec.operatorName);
     files.push({ path: rel, source, root, specs: fileSpecs });
     // R1549: only for a file that builds mutants: a twin counts within one file.
-    const droppedTuples = identityEntriesOf(
-      { path: rel, source, root },
-      droppedHere.map((d) => d.at),
-    );
-    for (const [i, { tuple }] of droppedTuples.entries())
-      droppedSites.push({ file: rel, tuple, anyHash: droppedHere[i]?.anyHash === true });
+    droppedSites.push(...droppedSitesOf({ path: rel, source, root }, droppedHere));
     for (const r of reachLatchRefusals(fileSpecs)) {
       warn(
         "reach-latch-refused",

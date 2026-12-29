@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { initParser } from "@lethal/engine";
+import { initParser, parseAL, wrapRoot } from "@lethal/engine";
 import type { MutantManifest, MutantManifestEntry } from "@lethal/schemata";
 import type { CompiledArtifact } from "../src/artifact";
 import type {
@@ -14,7 +14,7 @@ import type {
 } from "../src/backend";
 import { parseEquivalenceMarks } from "../src/equivalence-marks";
 import { explain } from "../src/explain";
-import { runSession } from "../src/orchestrator";
+import { droppedSitesOf, generateMutationSet, runSession } from "../src/orchestrator";
 import type { SessionReport } from "../src/report";
 import { twinSitesOf } from "../src/selection";
 import { ResultsStore } from "../src/store";
@@ -334,6 +334,65 @@ test("R1549: a hang-refused site is a twin of every site of its operator in its 
   expect(twinSitesOf(built, [refused])).toEqual(["a.al\0h1|Obj|P|op|1", "a.al\0h2|Obj|P|op|1"]);
   // A compiled-out site has a mutant, so its hash is exact.
   expect(twinSitesOf(built, [{ ...refused, anyHash: false }])).toEqual([]);
+});
+
+describe("R1549: a dropped site never stops a run that worked", () => {
+  const object = (header: string) => `${header}
+{
+    procedure Run(): Integer
+    var
+        X: Integer;
+    begin
+        X := X + 1;
+        exit(X);
+    end;
+}
+`;
+  const [a, b] = [object('codeunit 50100 "A"'), object('codeunit 50101 "B"')];
+  const body = a.slice(a.indexOf("{"));
+  const cases: readonly (readonly [string, string, readonly string[]])[] = [
+    [
+      "an object that stands whole in an arm not built, before the first built one",
+      `#if OFF\n${a}#endif\n${b}`,
+      ["A"],
+    ],
+    ["an object in each arm", `#if OFF\n${a}#else\n${b}#endif\n`, ["A"]],
+    ["the same object in both arms: its own twin", `#if OFF\n${b}#else\n${b}#endif\n`, ["B"]],
+    [
+      "both arms hold a header of one body, and all of it is not built",
+      `#if OFF\n#if ONE\ncodeunit 50100 "A"\n#else\ncodeunit 50102 "A2"\n#endif\n${body}#endif\n${b}`,
+      ["A2"],
+    ],
+  ];
+  for (const [name, text, dropped] of cases)
+    test(name, async () => {
+      const dir = await mkdtemp(join(tmpdir(), "lethal-r1549-"));
+      roots.push(dir);
+      await Bun.write(join(dir, "app.json"), APP_JSON);
+      await Bun.write(join(dir, FILE), text);
+      const set = await generateMutationSet(dir);
+      expect(set.files.map((f) => f.path)).toEqual([FILE]);
+      expect(set.refusedFiles).toEqual([]);
+      expect([...new Set(set.droppedSites.map((d) => d.tuple.split("|")[1]))]).toEqual([
+        ...dropped,
+      ]);
+    });
+
+  test("a site before the first header is left out, and the others stay", () => {
+    const source = `namespace Q;\n${b}`;
+    const root = wrapRoot(parseAL(source));
+    const site = (before: typeof root) => ({
+      at: { before, operatorName: "op", operatorVersion: "1.0.0" },
+      anyHash: false,
+    });
+    const [inside] = root.namedChildren.filter((n) => n.startIndex >= source.indexOf("codeunit"));
+    const [above] = root.namedChildren;
+    if (inside === undefined || above === undefined) throw new Error("the parse has no object");
+    expect(above.startIndex).toBe(0);
+    const file = { path: FILE, source, root };
+    const got = droppedSitesOf(file, [site(above), { ...site(inside), anyHash: true }]);
+    expect(got.map((d) => [d.file, d.anyHash])).toEqual([[FILE, true]]);
+  });
 });
 
 // `var Step` is no argument to blank, so the second run finds one site and drops none: only the first run knew of two.
