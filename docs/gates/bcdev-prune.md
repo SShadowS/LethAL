@@ -46,7 +46,7 @@ The hand build (2026-12-06, `lethal/pr-671` 6200cc370):
 
 The pair is in no symbol tar yet (R1364), so the server needs it published by hand, once, over the dev endpoint: the
 plain target first, then the tests app. A changed fixture needs a new build, a new pin and a new pre-commitment.
-On `bc1` the pair stays published; after an unpublish the target needs a fresh version ([servers.md](servers.md), "The Sandbox Prune pair").
+The pair is not on `bc1` now (taken away on 2026-12-29); how to publish it again stands in [servers.md](servers.md), "The Sandbox Prune pair".
 The gate checks the tests app's pin only. A new build of the target can miss its pin without any change in the source (R1364).
 
 ## A failed run, replayed (R1370)
@@ -89,6 +89,9 @@ The legs' prune figures, all as pre-committed:
 | ON (N = 10) | 33 | 27 | 27 | 8 | 3 | 1 (M0098) |
 | ON-AUDIT (N = 5) | 31 | 25 | 27 | 8 | 5 | 0 |
 | ON-MIN (N = 100) | 36 | 30 | 27 | 8 | 0 | 2 (M0015, M0098) |
+
+**Confirmed on 2026-12-29 with R1527's longer key for stored replays** (c476e45b1, 12:36:11 to 13:17:39Z, PASS): no figure and no warning moved, as pre-committed. SEED is the only leg that stores replays, and it gave no `replay-reuse-off`.
+What this gate does not show: that a stored replay is refused after an edit. Only unit tests show that (`pr653-replay-reuse.test.ts`, `pr653-reuse-walk.test.ts`).
 
 **What moved against the first baseline (2026-12-06), all pre-committed:** M0100 to M0103 went from
 survived to killed by `P2Read`. The kill ledger had run `P2Read` before `P1Stamp`, whose stored value makes it fail, so the four
