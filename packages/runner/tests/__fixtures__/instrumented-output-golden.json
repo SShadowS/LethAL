@@ -453,8 +453,8 @@
       "mutants": 11
     },
     "fixtures/sandbox-tailcut-tests/src/TailcutTests.Codeunit.al": {
-      "sha256": "3028467d32c0992e4ee44f1079fef8090859d9b3ce4dad8009e3b8236f7f2896",
-      "mutants": 44
+      "sha256": "0db1a78256717bdb2fe1770a52f01beaf220bccb365bb366b6e62bf776ec636c",
+      "mutants": 40
     },
     "fixtures/sandbox-tailcut/src/TailcutLogic.Codeunit.al": {
       "sha256": "fd568dce9f44f2b488968e66a9742b4357e11b7e7ef57a39671fe062ee25aaee",
