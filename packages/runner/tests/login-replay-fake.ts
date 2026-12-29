@@ -130,7 +130,9 @@ export class LoginReplayFake {
     const walk = kind.startsWith("walk-");
     const sent = [
       walk ? req.strictOrder === true && e === undefined : e?.id === `r${index + 1}-${kind}`,
-      walk || e?.test === (kind.startsWith("H-") ? "Codeunit50872." : "Codeunit50871."),
+      walk
+        ? String(req.excludeTests) === "Codeunit50872."
+        : e?.test === (kind.startsWith("H-") ? "Codeunit50872." : "Codeunit50871."),
       kind.endsWith("plain") ? text === "M0001\n" : nonce !== undefined && !this.nonces.has(nonce),
     ];
     if (sent.includes(false))
