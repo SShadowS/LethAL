@@ -331,6 +331,17 @@ describe("checkAgainstBaseline: an asked row where nobody kills it now", () => {
     expect(await noLoss(1, blind, unnamed)).toBe(BASELINE_WHY.cannotTell);
     const together = { was: but(1, { failureNote: "[singleinstance-carry-killed]" }) };
     expect(await noLoss(1, blind, together)).toBe(BASELINE_WHY.cannotTell);
+    // The killer is known and gone: a blind test takes nothing away.
+    const gone = {
+      changed: { ...CHANGED, changed: [], gone: [T], codeunits: [N] },
+      tests: [N, U],
+      probe: async () => [row(N, ["Survived"])],
+    };
+    const left: ProbeRow[] = [
+      { ref: N, verdict: { outcome: "pass" } },
+      row(U, ["Killed by T", "Killed by U"]),
+    ];
+    expect(await noLoss(1, left, gone)).toBeUndefined();
     // Nobody is blind: every test that reaches it met it.
     expect(await noLoss(1, [...PROBE, holds], unnamed)).toBeUndefined();
   });
