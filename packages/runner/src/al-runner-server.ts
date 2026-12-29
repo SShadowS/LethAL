@@ -1566,7 +1566,8 @@ export const V3_SERVE_SAFE_REFUSALS: Readonly<Record<string, RegExp>> = {
    * with R-955's kit (`/coord/handoff/PR-931/kit/`). It takes SAFE_TAIL, holds no `(`, `)`, `;`, no line break (the
    * note's set) and no second refusal. Every other ending, and a clause on another kind, still closes the daemon.
    * R1539: one ending with brackets, literal: a partner project met it on edge-add508f78. Measured clean on that build with
-   * the same kit (`/coord/handoff/PR-989/safety/`). al-runner's other endings with brackets,
+   * the same kit (`/coord/handoff/PR-989/safety/`) and in that project, for a number sequence only (R1539 has both
+   * runs, the first of which failed its bar). al-runner's other endings with brackets,
    * and its second sentence ("... and then <test> ran"), are not met in a real project yet, so they close.
    */
   "cascade-existing-state": new RegExp(
