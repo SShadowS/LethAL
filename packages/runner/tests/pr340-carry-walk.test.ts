@@ -1061,6 +1061,40 @@ describe("PR-340 test 13: LETHAL_V3_CARRY_WALK", () => {
     expect(backend.walks).toEqual([]);
   });
 
+  // Red: drop the tag of the carry walk (or of its skip) from al-runner-v3-switches.ts: the second run then takes the
+  // survivor as known and never walks it, so the kill is lost.
+  for (const [name, off] of [
+    [CARRY_WALK_ENV, { knob: "off" }],
+    [CARRY_SKIP_ENV, { skip: "off" }],
+  ] as const) {
+    test(`R1544: history never lends a survivor of a run with ${name}=off to a run without it`, async () => {
+      const store = new ResultsStore(":memory:");
+      const project = await makeProject();
+      const known = { skipKnownSurvivors: true };
+      const go = async (
+        backend: WalkStub,
+        tag: string,
+        o: { knob?: string; skip?: string },
+        extra = {},
+      ) => {
+        const before = process.env[CARRY_SKIP_ENV];
+        if (o.skip !== undefined) process.env[CARRY_SKIP_ENV] = o.skip;
+        try {
+          return await session(backend, { knob: o.knob, store, project, tag, extra });
+        } finally {
+          if (before === undefined) Reflect.deleteProperty(process.env, CARRY_SKIP_ENV);
+          else process.env[CARRY_SKIP_ENV] = before;
+        }
+      };
+      const walks = () => new WalkStub("al-runner-v3", () => ({ kind: "walked" }));
+      expect((await go(walks(), "-1", off)).row("M0001")?.verdict).toBe("survived");
+      // The control: the same setting is lent the survivor, so the check below cannot pass for another reason.
+      expect((await go(walks(), "-2", off, known)).row("M0001")?.verdict).toBe("known-survivor");
+      const second = await go(new WalkStub("al-runner-v3", () => killedBy("A1")), "-3", {}, known);
+      expect(second.row("M0001")?.verdict).toBe("killed");
+    });
+  }
+
   // Red: drop `v3CarryWalkOff` from the fingerprint (resume.ts / fingerprintWith), or the carryFlag checks in resolveResume.
   test("a --resume across on and off is refused by name, both ways, by id and as last; the same value resumes", async () => {
     for (const [first, second] of [

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { REACH_PRUNE_ENV } from "../src/al-runner-v3-backend";
+import { DEFAULT_VERDICT_SWITCHES } from "../src/al-runner-v3-switches";
 import type {
   BackendCapabilities,
   BackendStatus,
@@ -795,7 +796,12 @@ describe("PR-303: the session refusals", () => {
     const stub = { environmentChoice: { value: "saas" } } as unknown as ExecutionBackend;
     const v3 = { version: "v", binarySha256: "s" };
     expect(lendingRunnerBuild(stub, v3)).toBe("v s environment-saas");
-    expect(lendingRunnerBuild(stub, v3, undefined, true)).toBe("v s reach-prune environment-saas");
+    expect(
+      lendingRunnerBuild(stub, v3, undefined, {
+        ...DEFAULT_VERDICT_SWITCHES,
+        LETHAL_V3_REACH_PRUNE: true,
+      }),
+    ).toBe("v s reach-prune environment-saas");
   });
 });
 
