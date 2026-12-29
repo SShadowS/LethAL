@@ -1466,7 +1466,12 @@ export class ResultsStore {
   setTestSource(runId: number, source: TestSource): void {
     const { hash, gz } = packTestSource(source);
     this.db.transaction(() => {
-      this.db.query("INSERT OR IGNORE INTO test_sources (hash, gz) VALUES (?, ?)").run(hash, gz);
+      // Written again when it is there: a damaged row heals.
+      this.db
+        .query(
+          "INSERT INTO test_sources (hash, gz) VALUES (?, ?) ON CONFLICT (hash) DO UPDATE SET gz = excluded.gz",
+        )
+        .run(hash, gz);
       const changed = this.db
         .query("UPDATE runs SET test_source = ? WHERE id = ?")
         .run(hash, runId).changes;

@@ -1549,10 +1549,11 @@ describe("runSession", () => {
         "public",
       );
       // R1540: the source kept is the published package's, not the test project's on disk.
-      const [manifest, ...files] = r.store.testSource(r.runId) ?? [];
-      expect(manifest?.[0]).toBe("NavxManifest.xml");
-      expect(manifest?.[1]).toContain("<App ");
-      expect(files).toEqual([["src/SandboxTests.Codeunit.al", TEST_AL]]);
+      const kept = r.store.testSource(r.runId);
+      expect(kept?.manifest[0]).toBe("NavxManifest.xml");
+      expect(kept?.manifest[1]).toContain("<App ");
+      expect(kept?.files).toEqual([["src/SandboxTests.Codeunit.al", TEST_AL]]);
+      expect(kept?.buildSymbols).toBeNull();
       expect(r.guardWarning).toEqual([]);
       r.store.close();
     });
@@ -12202,7 +12203,9 @@ describe("runSession — Layer 5C-B1 Task 8: publish fence + op-gated release (d
       expect(recorded).not.toEqual(await digestsOfPkg(r.dirs, P1, BODY_A, onlyP(P1)));
       expect(r.store.testDigestParts(r.runId)).not.toBeNull();
       // R1540: and so is the source kept with them.
-      expect(r.store.testSource(r.runId)?.map(([, text]) => text)).toContain(BODY_B);
+      expect(r.store.testSource(r.runId)?.files).toEqual([
+        ["src/SandboxTests.Codeunit.al", BODY_B],
+      ]);
       r.store.close();
     });
 

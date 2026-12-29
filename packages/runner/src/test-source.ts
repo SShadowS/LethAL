@@ -2,12 +2,18 @@ import { createHash } from "node:crypto";
 import { gunzipSync, gzipSync } from "node:zlib";
 
 /**
- * R1540: the source a run's test digests were taken from, as [path, text] pairs: every `.al` file,
- * and `app.json` (or a published package's `NavxManifest.xml`). Kept in the store, so that a later
- * run can compute the old side again under any rule. It is the user's source: it stays in the
- * store, and no report, event or export carries it.
+ * R1540: the source a run's test digests were taken from. Kept in the store, so that a later run
+ * can compute the old side again under a new rule. It is the user's source: it stays in the store,
+ * and no report, event or export carries it.
  */
-export type TestSource = ReadonlyArray<readonly [path: string, text: string]>;
+export interface TestSource {
+  /** `app.json`, or a published package's `NavxManifest.xml`. */
+  readonly manifest: readonly [path: string, text: string];
+  /** Every `.al` file. */
+  readonly files: ReadonlyArray<readonly [path: string, text: string]>;
+  /** The symbols the session compiled the test project with; `null` for a published package. */
+  readonly buildSymbols: readonly string[] | null;
+}
 
 const hashOf = (json: string): string => createHash("sha256").update(json).digest("hex");
 

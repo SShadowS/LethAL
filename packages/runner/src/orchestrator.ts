@@ -10827,10 +10827,11 @@ async function runSessionBody(
   cfg.store.setBuildInputs(runId, buildInputs);
   // R1540: kept with the digests, and only with them.
   const keepTestSource = (s: DigestedSource): void =>
-    cfg.store.setTestSource(runId, [
-      s.manifest,
-      ...(s.files ?? testFiles).map((f) => [f.path, f.text] as const),
-    ]);
+    cfg.store.setTestSource(runId, {
+      buildSymbols: s.files === undefined ? testBuildSymbols : null,
+      manifest: s.manifest,
+      files: (s.files ?? testFiles).map((f) => [f.path, f.text] as const),
+    });
   if (digestedSource !== undefined) keepTestSource(digestedSource);
   /**
    * R1523: called before each build, with the files it was just given (`copied`), after it, before that batch takes over or
@@ -16303,7 +16304,7 @@ const unreadable = (cause: string): string => `${UNREADABLE}: ${cause}`;
 
 /** R1540: what the digests were taken from. No `files`: the test project's own, as the session read them at its start. */
 interface DigestedSource {
-  readonly manifest: TestSource[number];
+  readonly manifest: TestSource["manifest"];
   readonly files?: ReadonlyArray<{ path: string; text: string }>;
 }
 
@@ -16432,6 +16433,9 @@ async function testAppIdentity(
       )
     : undefined;
   if (c !== undefined && "why" in c) return none(c.why);
+  // R1540: the source kept is the first read's, so the digests that may replace those must be of the same `app.json`.
+  if (c !== undefined && c.source.manifest[1] !== got.source.manifest[1])
+    return none("the test project's app.json changed while its digests were taken");
   return {
     testAppHash: guardedHash,
     bytesHash: guardedBytesHash,
@@ -16621,8 +16625,9 @@ async function digestsOf(
   }
   try {
     const published = sources.kind === "published";
+    const xml = published && readPackageEntry(Buffer.from(sources.pkg), "NavxManifest.xml");
     const inputs = published
-      ? appInputsOfPackage(sources.pkg)
+      ? { ...appInputsOfPackage(sources.pkg), text: String(xml) }
       : await readAppJsonInputs(cfg.testDir);
     const dependencies =
       takenDependencies ??
@@ -16637,14 +16642,14 @@ async function digestsOf(
         ...(installed !== undefined ? { installed: installed.digest } : {}),
       },
     );
-    const manifest: TestSource[number] = published
-      ? ["NavxManifest.xml", String(readPackageEntry(Buffer.from(sources.pkg), "NavxManifest.xml"))]
-      : ["app.json", await readFile(join(cfg.testDir, "app.json"), "utf8")];
     return {
       digests,
       parts,
       dependencies,
-      source: { manifest, ...(published ? { files: sources.files } : {}) },
+      source: {
+        manifest: [published ? "NavxManifest.xml" : "app.json", inputs.text],
+        ...(published ? { files: sources.files } : {}),
+      },
     };
   } catch (err) {
     if (err instanceof DependencyUnreadableError) {

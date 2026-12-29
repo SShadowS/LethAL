@@ -123,8 +123,9 @@ lethal run --project <app-dir> \
            --progress-out events.ndjson
 ```
 
-A run keeps its state in `<project>/lethal.sqlite` unless `--db` names another file. **That file holds your AL source:** the
-app's, as built with its mutants, and the test app's (R1540). Treat it like the source itself, and do not commit it.
+A run keeps its state in `<project>/lethal.sqlite` unless `--db` names another file. **That file can hold your AL source:** the
+app's, as built with its mutants, and the test app's (R1540). Treat it like the source itself. Do not commit it, nor the
+`-wal` and `-shm` files that SQLite may leave beside it.
 
 A run is refused by default above 1,000 mutation sites. The limit counts sites, not scope, so one
 large file can exceed it even with `--only`; pass `--allow-large-run`, or narrow inside the file with
