@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**43 of 1493 records have work left (`tracked: PR-NNN` names the coord task).**
+**43 of 1494 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -489,6 +489,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1527** · Stored replay evidence of the BC reach prune (`LETHAL_BC_REACH_PRUNE_REUSE=1`) is used again after a change of a layout, of the AL compiler or of LethAL itself · [R1527.md](docs/roadmap/R1527.md) · tracked: PR-994
 - **R1528** · The hybrid gate (`--hybrid-from`) does not compare the app's layouts, translations and resources with those of the al-runner report, so an old al-runner verdict can stand after such an edit · [R1528.md](docs/roadmap/R1528.md) · tracked: PR-994
 - **R1530** · On al-runner v3, a survivor whose covering tests all ran alone can be false: the test that would kill it was refused at baseline. Checked on BC; a guard is built · [R1530.md](docs/roadmap/R1530.md) · closed 2026-12-29 — measured: by the rule fixed before the run, a guard is built (coord PR-987)
+- **R1531** · al-runner v3: a run that is KILLED after one of its files was replaced, and before LethAL's next check, keeps the rows measured since; with the old file put back, `--resume` carries them · [R1531.md](docs/roadmap/R1531.md) · closed 2026-12-29 — known limit
 
 ## Product gaps a real project hits
 
