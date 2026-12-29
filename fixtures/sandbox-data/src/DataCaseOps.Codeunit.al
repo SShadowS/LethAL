@@ -3,7 +3,7 @@
 // `case_branch`, or `case_else_branch` for the else. So every `begin ... end` case arm in every AL
 // project was unmutated by it, and the entry that looked like it covered them was dead.
 //
-// MEASURED on `do-rel2/Cloud`: 233 blocks under `case_branch`, 58 under `case_else_branch`, and 0
+// MEASURED on a real codebase: 233 blocks under `case_branch`, 58 under `case_else_branch`, and 0
 // under `case_statement`. 291 claimable sites, 22x R13's bar, all of them silently missing.
 //
 // No fixture contained a `case` statement at all before this one, so the fix would otherwise have
