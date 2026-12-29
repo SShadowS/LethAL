@@ -158,21 +158,20 @@ describe("changedTests", () => {
     expect(go({ buildInputs: "x" })).toEqual(["A1", "A2", "B1", "C1"].map((t) => `${t}: build`));
   });
 
-  test("a closed world is read on both sides", () => {
-    // Its caller could hand anything to a public procedure in an open world, so the walk gives up.
+  test("a closed world is read; in an open one a passed Variant ends the walk", () => {
+    const passes =
+      'procedure Pass(V: Variant)\n    var\n        App: Codeunit "App Code";\n    begin\n        App.Take(V);\n    end;\n\n    ';
     const files = edit(
-      BASE,
-      "helper.al",
-      "procedure Unused()\n    begin",
-      'procedure Unused(V: Variant)\n    begin\n        Codeunit.Run(Codeunit::"App Code", V);',
+      edit(BASE, "helper.al", "procedure Go()", `${passes}procedure Go()`),
+      "a.al",
+      "Helper.Go();",
+      "Helper.Pass(1);",
     );
-    const world: ClosedWorld = { public: true, internal: true };
-    const c = changedTests(
-      side(files, { closedWorld: world }),
-      side(files, { closedWorld: world }),
-      true,
-    );
-    expect(c.changed).toEqual([]);
+    const edited = edit(files, "c.al", "begin", EDIT);
+    const go = (inputs: { closedWorld?: ClosedWorld }) =>
+      names(changedTests(side(files, inputs), side(edited, inputs), true));
+    expect(go({})).toEqual(["A1: unfollowed", "C1: code"]);
+    expect(go({ closedWorld: { public: true, internal: true } })).toEqual(["C1: code"]);
   });
 });
 
@@ -404,6 +403,15 @@ describe("changedTests: text that no digest holds (R1541)", () => {
     expect(names(compare(inside, outside))).toEqual(A1);
     const last = helper.replace(`${GO}\n`, "").replace(/\}\n$/, `\n${GO}}\n`);
     expect(names(compare(BASE, { ...BASE, "helper.al": last }))).toEqual([]);
+  });
+
+  test("so does an object that leaves one; a second object in a plain file says nothing", () => {
+    const helper = BASE["helper.al"] ?? "";
+    const second = 'codeunit 50111 "Second"\n{\n}\n';
+    const at = (text: string): Files => ({ ...BASE, "helper.al": text });
+    expect(names(compare(BASE, at(`${second}${helper}`)))).toEqual([]);
+    const inside = at(`#if X\n${second}${helper}#endif\n`);
+    expect(names(compare(inside, at(`#if X\n${second}#endif\n${helper}`)))).toEqual(A1);
   });
 
   test("around a mock it counts for the test that can bind it, around shared code for all", () => {
