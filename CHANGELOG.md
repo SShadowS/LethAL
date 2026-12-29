@@ -29,8 +29,8 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 - **An empty `--db`, `--out` or `--progress-out` is refused** on every command (R1502). An unset shell variable in
   `--db "$VAR"` ran the whole session on a throwaway database.
 - **The al-runner baseline asks only for the statements that ran** (R1537), where it asked for every statement of the app
-  and its dependencies. On a large app a baseline request is seconds shorter and al-runner needs less memory. Verdicts
-  and covering tests stay the same. An al-runner that does not know the short form is asked for the full list.
+  and its dependencies. In a run over a whole large app a baseline request is seconds shorter and al-runner needs
+  less memory; a run over a few lines gains little. Verdicts and covering tests stay the same. An al-runner that does not know the short form is asked for the full list.
 
 ### Fixed
 
