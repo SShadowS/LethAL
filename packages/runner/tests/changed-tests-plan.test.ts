@@ -149,8 +149,15 @@ describe("planMeasurement: a kill of the older run", () => {
 
   test("the app changed elsewhere: proven where it stands alone in its file on both sides", () => {
     expect(rows({ was, is, killedBy: [U], same: edited() })).toEqual(["M1 | open"]);
-    for (const same of [edited([SITE], []), edited([], [SITE])])
-      expect(rows({ was, is, killedBy: [U], same })).toEqual([`M1 | ${WHY.notProven}`]);
+  });
+
+  test("a twin of it was left out in one of the builds: this mutant can be either, also when it is measured", () => {
+    for (const same of [edited([SITE], []), edited([], [SITE])]) {
+      expect(rows({ was, is, killedBy: [U], same })).toEqual([
+        `M1 | ${WHY.leftOut} | ${WHY.leftOut}`,
+      ]);
+      expect(rows({ was, is, killedBy: [T], same })).toEqual([`M1 | asked | ${WHY.leftOut}`]);
+    }
   });
 
   test("two older rows of one name: neither is proven", () => {

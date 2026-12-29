@@ -7,7 +7,7 @@
 import type { MutantManifestEntry } from "@lethal/schemata";
 import type { ExecutionBackend, TestMethodRef, TestVerdict } from "./backend";
 import type { PlanInputs } from "./changed-tests-plan";
-import { buildCoverageIndex, coverageSplitter, unreachedTables } from "./selection";
+import { buildCoverageIndex, coverageSplitter, testKeyOf, unreachedTables } from "./selection";
 import type { MutantVerdictRow } from "./store";
 import { testDigestKey } from "./test-digest";
 
@@ -109,7 +109,10 @@ export function noneReaches(
 /** What `rows` say of `mutants`. */
 export interface SuiteReach {
   readonly reach: Reach;
-  /** `reach`, only where the coverage names the mutant's own procedure: a trigger is placed by its object. */
+  /**
+   * `reach`, only where a test's own lines name the mutant's procedure. A trigger is placed by its object, and what ran
+   * before the test holds the whole body of its codeunit's first one (R1431).
+   */
   readonly enters: Reach;
   /** A green test's coverage, or what ran before it, is not known: its absence proves nothing. */
   readonly blind: boolean;
@@ -149,7 +152,14 @@ export function suiteReach(
     return cannotSay ? "unknown" : [];
   };
   const named = (id: string) => !split.covered.has(id) || split.attribution.get(id) === "exact";
-  return { reach, enters: (m) => (named(m.mutantId) ? reach(m) : "unknown"), blind };
+  const enters: Reach = (m) => {
+    const by = named(m.mutantId) ? reach(m) : "unknown";
+    const before = split.added.get(m.mutantId);
+    if (by === "unknown" || before === undefined) return by;
+    const own = split.covered.get(m.mutantId) ?? [];
+    return own.filter((t) => !before.has(testKeyOf(t))).map(testDigestKey);
+  };
+  return { reach, enters, blind };
 }
 
 export const reachOf = (...a: Parameters<typeof suiteReach>): Reach => suiteReach(...a).reach;

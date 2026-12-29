@@ -218,7 +218,8 @@ not a score: `mutationScore` is null.
 - When the app changed too, the summary says so. Run `--changed-since` for that part; the two flags do not go together.
 - Known limits. Triggers: coverage places them by object only, so a kill in a trigger is measured or not known, never
   held. Conditional code: when one file holds the same statement under `#if` and under `#else`, and an edit of the
-  file's `#define` changes which one is compiled, the older kill of one can be read as a kill of the other.
+  file's `#define` changes which one is compiled, the older kill of one can be read as a kill of the other (R1549). The same can happen
+  when LethAL left out one of two equal statements in the older run and leaves out the other one now.
 
 **Backends.** `bcdev` is authoritative. `al-runner-v3` (the Rust al-runner, configured by the
 `alRunnerV3` section, Linux only, one worker) is offline and is NOT: its coverage is CONDITIONAL. A

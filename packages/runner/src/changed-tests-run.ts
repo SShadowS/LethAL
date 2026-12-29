@@ -211,12 +211,13 @@ export function checkAgainstBaseline(
       return BASELINE_WHY.mayBeRed;
     if (isTogether(o.row) && met.some((t) => redNames.has(t))) return BASELINE_WHY.mayBeRed;
     const key = o.killer === undefined ? undefined : testDigestKey(o.killer);
-    // A test that is gone cannot reach anything.
-    const tried = key === undefined || !today.has(key) ? undefined : key;
+    // Whether every test that made the kill is known to have met the mutant now, or to be gone.
+    const allTried = (by: readonly string[]) =>
+      key !== undefined && !isTogether(o.row) && (by.includes(key) || !today.has(key));
     const unsure = o.mutants.some((id) => {
       const m = byId.get(id);
       const by = m === undefined ? "unknown" : suite.reach(m);
-      return by === "unknown" || (suite.blind && tried !== undefined && !by.includes(tried));
+      return by === "unknown" || (suite.blind && !allTried(by));
     });
     return unsure ? BASELINE_WHY.cannotTell : undefined;
   };
@@ -273,10 +274,12 @@ function notHeldBy(
   const key = testDigestKey(o.killer);
   if (!passes.has(key)) return BASELINE_WHY.red;
   const by = suite.enters(m);
-  if (by !== "unknown") return by.includes(key) ? undefined : BASELINE_WHY.away;
+  if (by !== "unknown" && by.includes(key)) return undefined;
   const at = suite.reach(m);
   if (at === "unknown") return BASELINE_WHY.cannotTell;
-  return at.includes(key) ? BASELINE_WHY.byObject : BASELINE_WHY.away;
+  if (!at.includes(key)) return BASELINE_WHY.away;
+  // Named, and not by the killer's own lines: only what ran before it was there.
+  return by === "unknown" ? BASELINE_WHY.byObject : BASELINE_WHY.cannotTell;
 }
 
 export type ChangedTestsAnswer =

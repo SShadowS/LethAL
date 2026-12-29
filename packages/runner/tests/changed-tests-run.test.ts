@@ -246,6 +246,18 @@ describe("checkAgainstBaseline: a kill that was not asked", () => {
     expect(await of([...blind, row(U, [], "fail")])).toBe(BASELINE_WHY.red);
   });
 
+  test("only the first test of its codeunit, which runs before it, enters the procedure", async () => {
+    const F = ref(2, "F");
+    const own = row(U, []);
+    const after: ProbeRow = {
+      ref: U,
+      verdict: { outcome: "pass", coverage: { ...covers(), startedBy: "F" } },
+    };
+    const go = (u: ProbeRow) => of([...PROBE, row(F, ["Killed by U"]), u], { tests: [T, N, F, U] });
+    expect(await go(after)).toBe(BASELINE_WHY.cannotTell);
+    expect(await go(own)).toBe(BASELINE_WHY.away);
+  });
+
   test("its object's coverage is refused", async () => {
     const refused = new Map([["codeunit:100", "why"]]);
     expect(await of([...PROBE, row(U, ["Killed by U"])], {}, refused)).toBe(
@@ -305,6 +317,22 @@ describe("checkAgainstBaseline: an asked row where nobody kills it now", () => {
   test("coverage cannot say that its killer does not reach it", async () => {
     const blind: ProbeRow[] = [row(T, ["Survived"]), { ref: N, verdict: { outcome: "pass" } }];
     expect(await noLoss(1, [...blind, holds])).toBe(BASELINE_WHY.cannotTell);
+  });
+
+  test("a green test without coverage: it may have been the killer, or the partner of one", async () => {
+    // T reaches the mutant, so coverage can place it; N is blind.
+    const blind: ProbeRow[] = [
+      row(T, ["Killed by T"]),
+      { ref: N, verdict: { outcome: "pass" } },
+      holds,
+    ];
+    expect(await noLoss(1, blind)).toBeUndefined();
+    const unnamed = { killers: new Map([[2, U]]) };
+    expect(await noLoss(1, blind, unnamed)).toBe(BASELINE_WHY.cannotTell);
+    const together = { was: but(1, { failureNote: "[singleinstance-carry-killed]" }) };
+    expect(await noLoss(1, blind, together)).toBe(BASELINE_WHY.cannotTell);
+    // Nobody is blind: every test that reaches it met it.
+    expect(await noLoss(1, [...PROBE, holds], unnamed)).toBeUndefined();
   });
 
   test("a row that names no killer: a red test it was run with, or any red changed one, may have been it", async () => {

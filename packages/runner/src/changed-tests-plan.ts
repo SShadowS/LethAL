@@ -197,9 +197,18 @@ export function planMeasurement(p: PlanInputs): MeasurementPlan {
   const noAnswer = (r: StoredVerdictRow, mutants: readonly string[]): string | undefined => {
     if (proven.has(r.rowId)) return undefined;
     const shape = shapeOfRow(r);
-    if (p.same.disabled.has(shape) || hiddenFiles.has(slashed(r.file))) return WHY.leftOut;
-    if (mutants.length === 0) return WHY.noMutant;
     const site = siteOfRow(r);
+    // A place that had, or has, a twin and shows one mutant: the other was left out, and this can be either.
+    const twinMissing = (twins: ReadonlySet<string> | null, side: Map<string, unknown[]>) =>
+      twins?.has(site) === true && (side.get(site)?.length ?? 0) < 2;
+    if (
+      p.same.disabled.has(shape) ||
+      hiddenFiles.has(slashed(r.file)) ||
+      twinMissing(p.same.recorded.twins, was) ||
+      twinMissing(p.same.current.twins, is)
+    )
+      return WHY.leftOut;
+    if (mutants.length === 0) return WHY.noMutant;
     const fewer = (now: Map<string, unknown[]>, then: Map<string, unknown[]>, key: string) =>
       (now.get(key)?.length ?? 0) < (then.get(key)?.length ?? 0);
     return fewer(shapesNow, shapesThen, shape) || fewer(is, was, site) ? WHY.fewer : undefined;
