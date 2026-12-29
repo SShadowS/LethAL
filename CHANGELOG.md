@@ -51,6 +51,13 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 
 ### Fixed
 
+- **An equivalence mark no longer moves to another trigger** (R1543). Affected: `v0.1.0-alpha.4`. A mark in
+  `lethal.equivalent.json` written for a mutant in one field's trigger could be applied to the same code in another field's
+  trigger, after the trigger was moved or two fields changed places. A survivor nobody had judged then read as judged, and
+  `lethal verify` skipped it. Verdicts and scores were not affected. **Every existing mark is refused once, by name
+  (`no-member-hash`):** the refusal shows its file and your old reason. Run `lethal explain` on a new report and paste the
+  survivor's `mark` again. From now on a mark is also refused after an edit inside its procedure or trigger
+  (`member-changed`).
 - **False kill and false survivor: a .NET DLL replaced in an assembly probing folder no longer leaves old results in place**
   (R1526). Affected: `v0.1.0-alpha.4`, only on al-runner v3, in a run with `--resume` or `--skip-known-survivors` after a DLL
   was replaced under the same name, for example in `.netpackages`. A mutant whose tests call that DLL kept the result measured

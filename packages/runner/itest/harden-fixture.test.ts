@@ -151,6 +151,8 @@ describe("C02-03: sandbox-harden's mutant set is exactly the pre-committed one",
     expect(mark.file).toBe(hit.file.replaceAll("\\", "/"));
     expect(mark.fileSingleton).toBe(true);
     expect(mark.numberingDigest).toMatch(/^[0-9a-f]{64}$/);
+    // R1543: and the hash of `BonusFor`; an edit there means judging S5 again and writing the new one.
+    expect([mark.memberHash, mark.line]).toEqual([hit.memberHash, hit.startLine]);
     // This run's numbering facts, computed the way `runSession` computes them.
     const set = await generateMutationSet(PROJECT_DIR);
     const entries = runIdentityEntries(set.files, operatorTiers, set.reservedIdentityEntries);
@@ -165,6 +167,7 @@ describe("C02-03: sandbox-harden's mutant set is exactly the pre-committed one",
       file: e.file,
       tuple: identityTupleOf(e),
       verdict: "survived",
+      ...(e.memberHash !== undefined ? { memberHash: e.memberHash } : {}),
     }));
     // R214: the mark still applies under the new scheme to the build the harden gate runs, which
     // has no preprocessor symbols. A mark that went stale here would lose the planted equivalent.

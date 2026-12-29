@@ -1018,7 +1018,9 @@ Mark an equivalent survivor in `<project>/lethal.equivalent.json`:
       "reason": "...",
       "file": "src/Foo.Codeunit.al",
       "numberingDigest": "3b4c1e0f9a8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d9c8b7a6f5e4d3c2b",
-      "fileSingleton": true
+      "fileSingleton": true,
+      "memberHash": "9f8e7d6c5b4a39281706f5e4d3c2b1a09f8e7d6c5b4a39281706f5e4d3c2b1a0",
+      "line": 42
     }
   ]
 }
@@ -1050,6 +1052,13 @@ mark only:
 - by its key, when the run's `numberingDigest` equals the mark's (the same numbering); or
 - by its `file`, when the mark says `fileSingleton: true` and this run has no twin of it in that
   file.
+
+In both cases the mark's `memberHash` must also be equal to the mutant's (R1543). It is a hash of the
+procedure or trigger around the mutant and of its place, for example the field a trigger belongs to.
+So after an edit inside that procedure or trigger, or when the trigger moves to another field, the
+mark is refused (`member-changed`): judge the survivor again and paste its new `mark`. A mark without
+the field is refused too (`no-member-hash`): it was written before R1543, or `#if` splits the
+trigger's header. A refusal names the file, the `line` the mark was written at and your old reason.
 
 Any other mark is listed in the report's `readerMarkedEquivalent.refused` with its reason, and its
 mutant stays a plain survivor. A mark with the key alone (written before R443) is refused
