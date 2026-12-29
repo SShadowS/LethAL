@@ -1308,9 +1308,10 @@ not known:
 
 - **A run from before R1523 recorded none of this,** so it can be neither resumed nor used as history, once. Finish such a run with the
   LethAL that made it, or start again.
-- **Resume a long run from the same LethAL folder, and leave that folder and the app alone until the run ends.** When a file of the app,
-  the AL compiler or LethAL itself changes during the run, it warns `build-inputs-changed-during-run`. From then on that run takes over
-  nothing from another run, and later runs take over none of its kills, or nothing at all.
+- **Resume a long run from the same LethAL folder, and leave that folder and the app alone until the run ends.** When LethAL finds,
+  at the build of a batch, that the AL compiler, LethAL itself or a file of the app other than its AL and `app.json` has changed, it warns
+  `build-inputs-changed-during-run`. From then on that run takes over nothing from another run, and later runs take over none of its kills,
+  or nothing at all. An edit of the AL or of `app.json` is not built into that run: it warns `source-changed-during-run`.
 - **Not compared: a .NET DLL that is replaced under the same name** in an assembly probing folder, such as `.netpackages`. After such a
   change, use neither `--resume` nor `--skip-known-survivors`.
 - **Every file in the app folder that LethAL copies into its build counts,** a log or an earlier run's `--progress-out` file too. Only the

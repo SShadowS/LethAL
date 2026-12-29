@@ -20,6 +20,9 @@ const READS_ANOTHER_RUN: Readonly<Record<string, { path: TakeOverPath; calls: nu
   mutantVerdicts: { path: "resume", calls: 1 },
   priorSurvivorKeys: { path: "history", calls: 1 },
   findBaselineSnapshot: { path: "snapshot", calls: 1 },
+  // It lets a batch's survivors carry over a restart (each still goes through `resumeCarryDecision`), and it words a
+  // warning about tests whose grade changed.
+  priorRestartSnapshot: { path: "resume", calls: 2 },
 };
 
 /** Every other method of `ResultsStore`, and why it takes nothing over. */
@@ -31,9 +34,11 @@ const TAKES_NOTHING_OVER: Readonly<Record<string, string>> = {
   "it says which run, or what a run was":
     "degradedWindowOf findResumableRun getRun hasDegradedWindow hasPruneShadow resumeChain runIsolationChoice sessionIdsOf unfinishedRunUnderOtherCoverageMode unfinishedRunUnderOtherEnvironment unfinishedRunUnderOtherScheme unfinishedRunUnderOtherSymbols windowMark",
   "its answer can only stop a verdict from being taken over, or word a warning":
-    "carriedNothingOfTree copiedFromOtherSource heldVerdictKeys newerVerdicts priorRestartSnapshot snapshotBatchHash",
+    "carriedNothingOfTree copiedFromOtherSource heldVerdictKeys newerVerdicts snapshotBatchHash",
+  "it reads the times of this run and of the resumed one, for the slowdown check":
+    "baselineOwnDurations",
   "it reads this run, or a command other than `lethal run` reads the run it was given":
-    "artifactRecordById artifactsForRun baselineOwnDurations baselineTests batchMutantRows findWarmReplay groupedRows hasInstalledBundle installedBundle listPruneAudits listPruneShadow notPassTestsOf scoredByRun scoredInBatch testDigestParts testDigests trustedArtifactRecord",
+    "artifactRecordById artifactsForRun baselineTests batchMutantRows findWarmReplay groupedRows hasInstalledBundle installedBundle listPruneAudits listPruneShadow notPassTestsOf scoredByRun scoredInBatch testDigestParts testDigests trustedArtifactRecord",
   "it holds publish sizes of a server": "publishOutcomeTiers publishOutcomes",
 };
 
