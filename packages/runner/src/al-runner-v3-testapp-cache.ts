@@ -125,6 +125,8 @@ export interface TestAppKeyInput {
   readonly preprocessorSymbols: readonly string[];
   /** 7b. R900: alc's assembly probing paths, in order; in the key only when non-empty. */
   readonly assemblyProbingPaths?: readonly string[];
+  /** 7c. R1526: the content of those folders (`WatchedFolders.hashNow`): alc compiles against the DLLs in them. */
+  readonly assembliesSha256?: string;
   /** 8. */
   readonly transport: "one-shot" | "serve-entries";
 }
@@ -163,6 +165,7 @@ export function testAppCacheKey(i: TestAppKeyInput): string {
   if (i.assemblyProbingPaths !== undefined && i.assemblyProbingPaths.length > 0) {
     part("assembly-probing", JSON.stringify(i.assemblyProbingPaths));
   }
+  if (i.assembliesSha256 !== undefined) part("assemblies", i.assembliesSha256);
   part("transport", i.transport);
   return h.digest("hex");
 }

@@ -38,15 +38,25 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
   now on the same goes for any run made by another LethAL.
 - **After an edit, `--resume` keeps old survivors where the code around them is unchanged, and measures every kill again**
   (R1523). So a resume after an edit takes longer.
-- **Another AL compiler: a resume goes on from scratch** and says so at the start (R1523).
+- **Another AL compiler, or a changed file in an assembly probing folder: a resume goes on from scratch** and says so at
+  the start (R1523, R1526).
+- **A file in an assembly probing folder that is replaced, added or removed during a run on al-runner v3 stops the run**
+  (R1526), and so does one in the folder of al-runner's .NET helper. The current batch is taken back; make the folder as it
+  was and use `--resume`, or start again.
 - **After a change during a run, that run takes over nothing more from another run** (R1523): the AL compiler,
   the client driver, LethAL itself, or a file of the app other than its AL and `app.json`, seen when a batch is built. It warns
   `build-inputs-changed-during-run`.
-- **Known limit:** a .NET DLL replaced under the same name in an assembly probing folder is not seen. After such a
-  change, use neither `--resume` nor `--skip-known-survivors`.
+- **Known limit:** an update of the installed .NET or of a Business Central service folder is not seen (R1536). After such
+  an update, use neither `--resume` nor `--skip-known-survivors`.
 
 ### Fixed
 
+- **False kill and false survivor: a .NET DLL replaced in an assembly probing folder no longer leaves old results in place**
+  (R1526). Affected: `v0.1.0-alpha.4`, only on al-runner v3, in a run with `--resume` or `--skip-known-survivors` after a DLL
+  was replaced under the same name, for example in `.netpackages`. A mutant whose tests call that DLL kept the result measured
+  with the old one: `--resume` could keep a wrong `killed` or `survived`, and `--skip-known-survivors` a wrong
+  `known-survivor`. The same goes for a file beside the DLL of al-runner's .NET helper, such as its `runtimeconfig.json`. To
+  check a report made that way, run again without either flag.
 - **False kill: `--resume` no longer keeps a kill after an edit that can undo it** (R1523). Affected: `v0.1.0-alpha.2`,
   `v0.1.0-alpha.3` and `v0.1.0-alpha.4`, only in a run resumed after an edit. A kill was kept when its own procedure was
   unchanged, also when the edit was in code that procedure calls, or in a report layout, a translation, a resource or a
