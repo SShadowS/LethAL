@@ -58,6 +58,19 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 
 ### Fixed
 
+- **False survivor: `--skip-known-survivors` no longer takes a survivor from a run with another verdict-changing switch**
+  (R1519, R1544). Affected: `v0.1.0-alpha.4`, only on al-runner v3, and only a store that holds a run made with
+  `LETHAL_V3_REACH_PRUNE=on`, `LETHAL_V3_CARRY_WALK=off` or `LETHAL_V3_CARRY_SKIP=off`. A later run without the switch
+  could report `known-survivor` for a mutant it would have killed. Such a run from before this version is not marked in the
+  store, so run once without `--skip-known-survivors`.
+- **An equivalence mark no longer moves to another trigger** (R1543). Affected: `v0.1.0-alpha.4`. A mark in
+  `lethal.equivalent.json` written for a mutant in one field's trigger could be applied to the same code in another field's
+  trigger, after the trigger was moved or two fields changed places. A survivor nobody had judged then read as judged, and
+  `lethal verify` skipped it. Verdicts and scores were not affected. **Every existing mark is refused once, by name
+  (`no-member-hash`):** the refusal shows its file and your old reason. Run `lethal explain` on a new report and replace the
+  old mark with the survivor's new one. From now on a mark is also refused after an edit inside its procedure or trigger
+  (`member-changed`). CRLF and LF line endings now count as the same text here and in `--resume` and `--skip-known-survivors`;
+  in a project with CRLF files, the first reuse across an edit measures the edited files' mutants again, once.
 - **False kill and false survivor: a .NET DLL replaced in an assembly probing folder no longer leaves old results in place**
   (R1526). Affected: `v0.1.0-alpha.4`, only on al-runner v3, in a run with `--resume` or `--skip-known-survivors` after a DLL
   was replaced under the same name, for example in `.netpackages`. A mutant whose tests call that DLL kept the result measured

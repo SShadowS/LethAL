@@ -299,7 +299,8 @@ reader mark whose key is the row's serialized identity (`identityKeyOf` / `seria
 `packages/runner/src/selection.ts`), matched live against `readerMarkedEquivalent`. Since R443 the
 mark also carries the proof `lethal explain` printed for S5 (`file`, `numberingDigest`,
 `fileSingleton`); S5 is the only such site in its file, so the mark still applies if the digest
-moves.
+moves. Since R1543 it also carries the hash of `BonusFor`: after an edit of that procedure, judge S5
+again and write the hash and line that `harden-fixture.test.ts` prints.
 
 ### Why S5 is equivalent, not just untested
 

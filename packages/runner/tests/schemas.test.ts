@@ -529,6 +529,7 @@ function verifySchemaFixtureEntry(): MutantManifestEntry {
     procedureName: "Post",
     originalText: "a",
     mutatedText: "b",
+    memberHash: "7".repeat(64),
   };
 }
 
@@ -571,6 +572,7 @@ async function buildVerifyHappyPathOutput() {
             key: serializeKey(identityKeyOf(entry)),
             reason: "same either way",
             numberingDigest: "d".repeat(64),
+            memberHash: entry.memberHash,
           },
         ],
       }),

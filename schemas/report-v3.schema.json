@@ -905,6 +905,9 @@
           },
           "identityOrdinal": {
             "type": "number"
+          },
+          "memberHash": {
+            "type": "string"
           }
         }
       }
@@ -2504,10 +2507,18 @@
                   "no-proof",
                   "no-run-facts",
                   "renumbered",
-                  "twin-in-file"
+                  "twin-in-file",
+                  "no-member-hash",
+                  "member-changed"
                 ]
               },
               "file": {
+                "type": "string"
+              },
+              "line": {
+                "type": "number"
+              },
+              "markReason": {
                 "type": "string"
               }
             }

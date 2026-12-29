@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**45 of 1500 records have work left (`tracked: PR-NNN` names the coord task).**
+**46 of 1503 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -482,7 +482,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1510** · In the batch copy, a resource beside .al files silently replaced the project's own file of the same relative name · [R1510.md](docs/roadmap/R1510.md) · done (33c6fdc6f)
 - **R1511** · bcdev-client: one Ctrl-C killed the client driver in the middle of an op and quarantined the server · [R1511.md](docs/roadmap/R1511.md) · done (c038aa457)
 - **R1515** · `swap-rec-xrec` mutates `Rec.FieldNo(X)`, `Rec.TableCaption()` and `MaxStrLen(Rec.X)`, whose answer is probably the same on `xRec` · [R1515.md](docs/roadmap/R1515.md) · tracked: PR-968
-- **R1519** · al-runner v3 with `LETHAL_V3_REACH_PRUNE=on`: a partly pruned survivor is stored as if every covering test had run, so a later run without the switch can borrow it through `--skip-known-survivors` · [R1519.md](docs/roadmap/R1519.md) · tracked: PR-979
+- **R1519** · al-runner v3 with `LETHAL_V3_REACH_PRUNE=on`: a partly pruned survivor is stored as if every covering test had run, so a later run without the switch can borrow it through `--skip-known-survivors` · [R1519.md](docs/roadmap/R1519.md) · tracked: PR-998
 - **R1521** · A trigger moved to another field, action or control with the same text looks unchanged to the carry rule: `--resume` gives it the old kill and `--skip-known-survivors` the old survivor, without a run · [R1521.md](docs/roadmap/R1521.md) · done (d15e337cd)
 - **R1523** · A resume does not notice an edit in a file of the app that is not AL (a report layout, a translation, a resource): it carries the old kill, although no test may fail now · [R1523.md](docs/roadmap/R1523.md) · done (0b14562de)
 - **R1526** · A .NET DLL replaced under the same path in an assembly probing folder was noticed by nothing: `--resume` and `--skip-known-survivors` could take over old verdicts · [R1526.md](docs/roadmap/R1526.md) · done (e10d90bf7)
@@ -491,6 +491,9 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1530** · On al-runner v3, a survivor whose covering tests all ran alone can be false: the test that would kill it was refused at baseline. Checked on BC; a guard is built · [R1530.md](docs/roadmap/R1530.md) · closed 2026-12-29 — measured: by the rule fixed before the run, a guard is built (coord PR-987)
 - **R1531** · al-runner v3: a run that is KILLED after one of its files was replaced, and before LethAL's next check, keeps the rows measured since; with the old file put back, `--resume` carries them · [R1531.md](docs/roadmap/R1531.md) · closed 2026-12-29 — known limit
 - **R1536** · al-runner v3: a test's .NET calls can be answered by files LethAL neither names nor records: the installed .NET framework, BC's service folder, and another BC build than the one in `bcVersion` · [R1536.md](docs/roadmap/R1536.md) · tracked: PR-995
+- **R1542** · `lethal verify` did not notice an edit of a layout, translation or resource since the run: it judged new tests on a build that does not hold the edit · [R1542.md](docs/roadmap/R1542.md) · tracked: PR-998
+- **R1543** · An equivalence mark could move to another trigger: neither its key nor the numbering digest says which field, action or control the trigger belongs to · [R1543.md](docs/roadmap/R1543.md) · tracked: PR-998
+- **R1544** · al-runner v3 with `LETHAL_V3_CARRY_WALK=off` or `LETHAL_V3_CARRY_SKIP=off`: a later run without the switch can borrow a survivor through `--skip-known-survivors` that it would have killed · [R1544.md](docs/roadmap/R1544.md) · tracked: PR-998
 
 ## Product gaps a real project hits
 
@@ -1544,8 +1547,8 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1524** · al-runner v3: requests thrown away and sent again grew back to about 8 % of request time, because the newer al-runner runs tests that it refuses only under a mutant; no fix of ours is worth it · [R1524.md](docs/roadmap/R1524.md) · closed 2026-12-29 — measured, no fix of ours: the refusal is al-runner's; reopen when the baseline of a gated…
 - **R1529** · al-runner keeps a number sequence that a passing test inserted before a trapped error, and BC removes it, so a later test of the codeunit can read another state (upstream #12434) · [R1529.md](docs/roadmap/R1529.md) · closed 2026-12-29 — reported upstream as al-runner #12434; the fix is theirs, no work of ours
 - **R1535** · al-runner keeps an action's Enabled value from before TestPage.GoToKey, so the next Invoke does nothing and a test BC passes can fail (upstream #10295, still so on edge-add508f78) · [R1535.md](docs/roadmap/R1535.md) · closed 2026-12-29 — an al-runner fault, open upstream as #10295; nothing to build in LethAL
-- **R1538** · The store did not say which runs left mutants out, so nothing could pick the last run over every mutant · [R1538.md](docs/roadmap/R1538.md) · tracked: PR-985
-- **R1539** · al-runner worded a cascade refusal in new ways, no keep rule took them, and nothing warned: the daemon closed and the codeunit's later tests were left out · [R1539.md](docs/roadmap/R1539.md) · tracked: PR-989
+- **R1538** · The store did not say which runs left mutants out, so nothing could pick the last run over every mutant · [R1538.md](docs/roadmap/R1538.md) · done (e4d9a2926)
+- **R1539** · al-runner worded a cascade refusal in new ways, no keep rule took them, and nothing warned: the daemon closed and the codeunit's later tests were left out · [R1539.md](docs/roadmap/R1539.md) · done (2d6e8d8d0)
 - **R1537** · al-runner v3: each baseline request built and sent the coverage of every statement of the app and the test app, though LethAL reads only those that ran · [R1537.md](docs/roadmap/R1537.md) · done (c2601e0845bcc21f693312a6ccb365ab5ec47ada)
 - **R1541** · A test's digest leaves out some text of the test app, so `verify` can take a changed test for unchanged · [R1541.md](docs/roadmap/R1541.md) · tracked: PR-997
 
