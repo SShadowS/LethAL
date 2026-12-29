@@ -296,6 +296,7 @@ import {
   scanAlTree,
   scanTestDir,
 } from "./baseline-snapshot";
+import type { BuildTools } from "./build-inputs";
 import { monoNow } from "./clock";
 import {
   KNOWN_HANGS_ENV,
@@ -5891,6 +5892,11 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       testFiles: this.inputs.testFiles,
       ownFiles: [...this.ownFiles].map((p) => relative(this.cfg.testDir, p).replaceAll("\\", "/")),
     };
+  }
+
+  /** R1523: the compiler every batch of this session is built with. */
+  async buildTools(): Promise<BuildTools> {
+    return { alc: await this.compiler.version() };
   }
 
   private async readInputs(): Promise<SessionInputs> {

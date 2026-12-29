@@ -217,7 +217,7 @@ const STEP_ORDER = [
   "ended",
   "closed",
 ] as const;
-const DEFAULT_DRIVER_DLL = resolve(
+export const DEFAULT_DRIVER_DLL = resolve(
   import.meta.dir,
   "..",
   "client-driver",

@@ -486,6 +486,11 @@ async function snapshotCase(c: {
   });
   if (c.snap.coverageMode !== undefined)
     reshape(store, other, { coverageMode: c.snap.coverageMode });
+  // R1523: `other` measured the same app with the same tools, so only what `snap` shapes can decide.
+  store.db.run(
+    "UPDATE runs SET (generation_source_sha256, build_inputs) = (SELECT generation_source_sha256, build_inputs FROM runs WHERE id = ?) WHERE id = ?",
+    [runId, other],
+  );
   store.db.run("UPDATE baseline_snapshots SET run_id = ? WHERE run_id = ?", [other, runId]);
   // PR-47: the stored baseline loses its last test (a run with a narrower --tests-only).
   let testCount = 0;

@@ -794,7 +794,8 @@ describe("R1298: resumeCarryDecision, every outcome of the carry loop", () => {
   const indexOf = (r: MutantVerdictRow, sameSource = true): ResumeIndex => ({
     ...buildResumeIndex([r], true, true),
     carryRule: {
-      recorded: { hash: "same", twins: null, dependencyHash: "dep" },
+      sameTimeLimit: true,
+      recorded: { hash: "same", twins: null, dependencyHash: "dep", sameAppFiles: true },
       current: {
         hash: sameSource ? "same" : "other",
         twins: new Set(),
@@ -835,6 +836,41 @@ describe("R1298: resumeCarryDecision, every outcome of the carry loop", () => {
     });
     // the more exact reason is named first
     expect(decide(row(), { newer, covering: [T1, T2] })).toEqual({ kind: "not-faced" });
+  });
+
+  // R1523. Red, each on its own: drop the app-changed branch; drop the time-limit branch.
+  test("a kill is measured again after a change of what it was measured on, a survivor is not", () => {
+    const stopped = row({ verdict: "timeout-killed", killingTest: "T1", killReproduced: true });
+    type Rule = NonNullable<ResumeIndex["carryRule"]>;
+    const under = (r: MutantVerdictRow, edit: (rule: Rule) => Rule) => {
+      const index = indexOf(r);
+      if (index.carryRule === undefined) throw new Error("no carry rule");
+      return decide(r, { index: { ...index, carryRule: edit(index.carryRule) } });
+    };
+    const otherFiles = (rule: Rule): Rule => ({
+      ...rule,
+      recorded: { ...rule.recorded, sameAppFiles: false },
+    });
+    const otherLimit = (rule: Rule): Rule => ({ ...rule, sameTimeLimit: false });
+    for (const r of [killed, stopped]) {
+      expect(decide(r).kind).toBe("carry");
+      expect(under(r, otherFiles)).toMatchObject({
+        kind: "rerun",
+        because: expect.stringContaining("app-changed"),
+        killMs: 1,
+      });
+      expect(decide(r, { index: indexOf(r, false) })).toMatchObject({
+        kind: "rerun",
+        because: expect.stringContaining("app-changed"),
+      });
+    }
+    // Only a mutant stopped for time depends on the limit.
+    expect(under(stopped, otherLimit)).toMatchObject({
+      kind: "rerun",
+      because: expect.stringContaining("time-limit-changed"),
+    });
+    expect(under(killed, otherLimit).kind).toBe("carry");
+    expect(under(row(), otherLimit).kind).toBe("carry");
   });
 
   test("uncovered now: what would carry if a green test covered it", () => {

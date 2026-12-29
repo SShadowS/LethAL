@@ -1,0 +1,521 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { mkdtemp, readFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { basename, join } from "node:path";
+import { initParser } from "@lethal/engine";
+import type { MutantManifest, MutantManifestEntry } from "@lethal/schemata";
+import type { CompiledArtifact } from "../src/artifact";
+import type {
+  BackendCapabilities,
+  BackendStatus,
+  ExecutionBackend,
+  TestMethodRef,
+  TestVerdict,
+} from "../src/backend";
+import type { BuildInputs, BuildTools } from "../src/build-inputs";
+import type { RunEvent } from "../src/events";
+import { runSession } from "../src/orchestrator";
+import { ResultsStore, type ResumeInputs } from "../src/store";
+import { servesTestApp, testAppJson } from "./helpers/proven-test-app";
+import { removeScratchDir } from "./helpers/scratch";
+
+/**
+ * R1523: the source hash a carry compares holds the `.al` files and app.json, not the other files the batch compiles
+ * with (report layouts, translations, resources). So after an edit of only such a file, a resume carried a kill whose
+ * test may pass now: a false kill.
+ */
+
+const CODEUNIT_AL = `codeunit 50100 "Reader"
+{
+    procedure P()
+    var
+        X: Integer;
+        Y: Integer;
+    begin
+        X := X + 1;
+        Y := 5;
+    end;
+}
+`;
+const S = 8; // `X := X + 1;`
+const LATER = 9; // `Y := 5;`
+
+const TEST_AL = `codeunit 50200 "Reader Tests"
+{
+    Subtype = Test;
+
+    [Test]
+    procedure Reads()
+    begin
+    end;
+}
+`;
+
+const APP_JSON = JSON.stringify({
+  id: "4a7d1c52-8b8e-4f0e-9f41-3c6b2d1e1523",
+  name: "R1523 Fixture",
+  publisher: "LethAL",
+  version: "1.0.0.0",
+  idRanges: [{ from: 50000, to: 50299 }],
+  resourceFolders: ["res"],
+});
+const FILE = "Reader.Codeunit.al";
+const OP = "lethal.remove-assignment";
+const selectorIds = { selectorId: 50290, controlId: 50291, tableId: 50292 };
+
+const roots: string[] = [];
+afterAll(() => {
+  for (const r of roots) removeScratchDir(r);
+});
+
+/**
+ * The test reads the resource the batch was built with: the mutant on line S makes it fail only while the resource says
+ * "strict". `stopAtLater` answers the other mutant without a verdict, so the run stays unfinished and can be resumed.
+ */
+class ResourceBackend implements ExecutionBackend {
+  private active: MutantManifestEntry | null = null;
+  private byId = new Map<string, MutantManifestEntry>();
+  private resource = "";
+  readonly activated: number[] = [];
+  /** `data`: the text of a file of the TEST project that the test reads; "strict" there makes the test fail too. */
+  constructor(
+    private readonly stopAtLater: boolean,
+    private readonly data: string,
+    private readonly sidecar: string,
+    private readonly tools: BuildTools,
+    /** Called at every deploy (one a batch), after the batch folder was written. */
+    private readonly onDeploy: (nth: number) => void | Promise<void>,
+  ) {}
+  private deploys = 0;
+  private description = "";
+  async buildTools(): Promise<BuildTools> {
+    return this.tools;
+  }
+  /** As the al-runner-v3 backend answers it (R886, R1435). */
+  async resumeInputs(): Promise<ResumeInputs> {
+    return {
+      dotnetSidecar: this.sidecar,
+      downloadDemoData: true,
+      testFiles: { "data.txt": this.data },
+      ownFiles: [],
+    };
+  }
+  private readonly testApp = servesTestApp();
+  fetchPublishedAppPackage = this.testApp.fetchPublishedAppPackage;
+  microsoftMode = this.testApp.microsoftMode;
+  installedVersions = this.testApp.installedVersions;
+  controlVersion = this.testApp.controlVersion;
+  capabilities(): BackendCapabilities {
+    return {
+      coverage: "procedure",
+      deploy: "publish",
+      isolation: "session",
+      kind: "bcdev",
+      authoritative: true,
+    };
+  }
+  async status(): Promise<BackendStatus> {
+    return { ok: true, details: "stub" };
+  }
+  async deploy(instrumentedDir: string): Promise<CompiledArtifact | null> {
+    const manifest = JSON.parse(
+      await readFile(join(instrumentedDir, "mutant-manifest.json"), "utf8"),
+    ) as MutantManifest;
+    this.byId = new Map(manifest.mutants.map((m) => [m.mutantId, m]));
+    this.resource = await readFile(join(instrumentedDir, "res", "rule.txt"), "utf8");
+    const app = JSON.parse(await readFile(join(instrumentedDir, "app.json"), "utf8"));
+    this.description = app.description ?? "";
+    this.deploys += 1;
+    await this.onDeploy(this.deploys);
+    return null;
+  }
+  async compileCheck(): Promise<void> {}
+  async activate(id: string | null): Promise<void> {
+    const m = id === null ? null : this.byId.get(id);
+    if (m === undefined) throw new Error(`ResourceBackend: ${id} is not in the deployed manifest`);
+    this.active = m;
+    if (m !== null) this.activated.push(m.startLine);
+  }
+  async run(ref: TestMethodRef): Promise<TestVerdict> {
+    // Fails on any app whose app.json says "red", mutant or not; on one that says "green" it notices the later mutant.
+    const readsAppJson = ref.method === "ReadsAppJson";
+    const red = readsAppJson && this.description === "red";
+    if (this.active === null) {
+      return {
+        ref,
+        outcome: red ? "fail" : "pass",
+        durationMs: 5,
+        coverage: {
+          granularity: "procedure",
+          entries: [{ objectType: "Codeunit", objectId: 50100, procedure: "P" }],
+        },
+      };
+    }
+    if (this.active.startLine === LATER && this.stopAtLater) {
+      return {
+        ref,
+        outcome: "error",
+        durationMs: 5,
+        operation: "in-flight-unknown",
+        failureMessage: "RunMutant timed out: AbortError",
+      };
+    }
+    const strict = [this.resource, this.data, this.sidecar].includes("strict");
+    const notices = readsAppJson && this.description === "green" && this.active.startLine === LATER;
+    const fails = red || notices || (this.active.startLine === S && strict);
+    return {
+      ref,
+      outcome: fails ? "fail" : "pass",
+      durationMs: 5,
+      ...(fails ? { failureMessage: "killed" } : {}),
+      attestation: { observedAny: true, identityMismatch: false },
+    };
+  }
+}
+
+async function world() {
+  const root = await mkdtemp(join(tmpdir(), "lethal-r1523-"));
+  roots.push(root);
+  const dirs = {
+    projectDir: join(root, "app"),
+    testDir: join(root, "tests"),
+    instrumentedDir: join(root, "instr"),
+  };
+  await Bun.write(join(dirs.projectDir, "app.json"), APP_JSON);
+  await Bun.write(join(dirs.projectDir, FILE), CODEUNIT_AL);
+  await Bun.write(join(dirs.testDir, "Reader.Codeunit.al"), TEST_AL);
+  await Bun.write(join(dirs.testDir, "app.json"), testAppJson());
+  const store = new ResultsStore(":memory:");
+  const events: RunEvent[] = [];
+  const run = async (
+    resource: string,
+    stopAtLater: boolean,
+    extra: object = {},
+    test: {
+      data?: string;
+      sidecar?: string;
+      tools?: BuildTools;
+      onDeploy?: (nth: number) => void | Promise<void>;
+    } = {},
+  ) => {
+    await Bun.write(join(dirs.projectDir, "res", "rule.txt"), resource);
+    const backend = new ResourceBackend(
+      stopAtLater,
+      test.data ?? "lax",
+      test.sidecar ?? "none",
+      test.tools ?? {},
+      test.onDeploy ?? (() => {}),
+    );
+    events.length = 0;
+    const emit = [(e: RunEvent) => events.push(e)];
+    const report = await runSession({ backend, store, ...dirs, selectorIds, emit, ...extra });
+    const verdictAt = (line: number) => {
+      const at = report.mutants.filter(
+        (m) => m.operatorName === OP && basename(m.file) === FILE && m.line === line,
+      );
+      expect(at).toHaveLength(1);
+      return at[0]?.verdict;
+    };
+    later = verdictAt(LATER);
+    return { verdict: verdictAt(S), ran: backend.activated.includes(S) };
+  };
+  let later: string | undefined;
+  return Object.assign(run, {
+    dirs,
+    store,
+    /** The last run's verdict on the other mutant. */
+    later: () => later,
+    /** The last run's warnings with this code. */
+    warned: (code: string) =>
+      events.flatMap((e) => (e.type === "warning" && e.code === code ? [e.message] : [])),
+    /** Changes what run `id` recorded it was built with. */
+    recorded: (id: number, over: Partial<BuildInputs>) => {
+      const was = store.getRun(id)?.buildInputs;
+      if (was == null) throw new Error(`run ${id} recorded no build inputs`);
+      store.setBuildInputs(id, { ...was, ...over });
+    },
+  });
+}
+
+describe("R1523: an edited resource is an edit of what is compiled", () => {
+  beforeAll(async () => {
+    await initParser();
+  });
+
+  test("control: a fresh run on the edited resource says survived", async () => {
+    const run = await world();
+    expect(await run("lax", false)).toEqual({ verdict: "survived", ran: true });
+  });
+
+  test("resume: a kill measured with the old resource is measured again", async () => {
+    const run = await world();
+    expect(await run("strict", true)).toEqual({ verdict: "killed", ran: true });
+    expect(await run("lax", false, { resume: "last" })).toEqual({ verdict: "survived", ran: true });
+  });
+
+  test("control: with the resource unchanged the kill is carried", async () => {
+    const run = await world();
+    expect(await run("strict", true)).toEqual({ verdict: "killed", ran: true });
+    expect(await run("strict", false, { resume: "last" })).toEqual({
+      verdict: "killed",
+      ran: false,
+    });
+  });
+});
+
+describe("R1523: a resume after an edit", () => {
+  const resume = { resume: "last" };
+
+  test("a survivor is still carried over a changed resource, and the warning names the file", async () => {
+    const run = await world();
+    expect(await run("lax", true)).toEqual({ verdict: "survived", ran: true });
+    expect(await run("strict", false, resume)).toEqual({ verdict: "survived", ran: false });
+    const [said, ...more] = run.warned("resume-source-changed");
+    expect(more).toEqual([]);
+    expect(said).toContain("not known: res/rule.txt (changed).");
+  });
+
+  test("the end says what became of the kills that were measured again", async () => {
+    const run = await world();
+    await run("strict", true);
+    await run("strict again", false, resume);
+    expect(run.warned("resume-kills-measured-again")).toEqual([
+      expect.stringContaining("3 kill(s) of run 1 were measured again"), // three operators on the line
+    ]);
+    expect(run.warned("resume-kills-measured-again")[0]).toContain("0 killed again, 3 survived");
+  });
+
+  test("a log file and this run's own outputs are no edit: the kill is carried", async () => {
+    const run = await world();
+    const out = (name: string) => join(run.dirs.projectDir, "res", name);
+    await run("strict", true, { excludeOutputs: [out("first.json")] });
+    await Bun.write(out("first.json"), "written by run 1");
+    await Bun.write(out("second.json"), "about to be written by run 2");
+    await Bun.write(out("build.log"), "text");
+    expect(await run("strict", false, { ...resume, excludeOutputs: [out("second.json")] })).toEqual(
+      { verdict: "killed", ran: false },
+    );
+  });
+
+  // Over three runs: run 2 copies run 1's survivor over the edit, so run 3 has run 2's files but not run 1's.
+  test("a survivor copied over an edit is still named one run later", async () => {
+    const run = await world();
+    await run("lax", true);
+    expect(await run("lax again", false, { ...resume, retryStranded: true })).toEqual({
+      verdict: "survived",
+      ran: false,
+    });
+    run.store.db.run("UPDATE runs SET finished_at = NULL WHERE id = 2"); // as if it died at its very end
+    expect(await run("lax again", false, resume)).toEqual({ verdict: "survived", ran: false });
+    expect(run.warned("resume-source-changed")).toHaveLength(1);
+  });
+
+  // The batch's hash holds its `.al` files only, so an edit of app.json alone matched the old baseline. A test that was
+  // red there and is green now was then never tried: a false survivor. A test that is red now was still tried: no false
+  // kill, because a kill is confirmed without the mutant, but the mutant ended as `error`.
+  for (const [then, now, verdict] of [
+    ["red", "green", "killed"],
+    ["green", "red", "survived"],
+  ] as const) {
+    test(`an edit of app.json alone, a test ${then} then and ${now} now: the baseline is measured again`, async () => {
+      const run = await world();
+      const appJson = (description: string) =>
+        Bun.write(
+          join(run.dirs.projectDir, "app.json"),
+          JSON.stringify({ ...JSON.parse(APP_JSON), description }),
+        );
+      await Bun.write(
+        join(run.dirs.testDir, "Reader.Codeunit.al"),
+        TEST_AL.replace(
+          "    end;\n}",
+          "    end;\n\n    [Test]\n    procedure ReadsAppJson()\n    begin\n    end;\n}",
+        ),
+      );
+      await appJson(then);
+      await run("lax", true);
+      await appJson(now);
+      await run("lax", false, { ...resume, retryStranded: true, acceptBaselineDrift: true });
+      expect(run.later()).toBe(verdict);
+    });
+  }
+});
+
+describe("R1523: another LethAL, compiler or client driver", () => {
+  const resume = { resume: "last" };
+  const skip = { skipKnownSurvivors: true };
+  const OTHER = "f".repeat(64);
+
+  test("another LethAL: a resume stops and names the way on; nothing is run", async () => {
+    const run = await world();
+    await run("strict", true);
+    run.recorded(1, { lethal: OTHER });
+    for (const how of [resume, { resume: 1 }]) {
+      const said = await run("strict", false, how).then(
+        () => "",
+        (e: Error) => e.message,
+      );
+      expect(said).toContain("another LethAL");
+      expect(said).toContain("ffffffffffff");
+      expect(said).toContain("--resume-run 1");
+      expect(said).toContain("Drop the resume flag");
+    }
+  });
+
+  test("a run that recorded nothing (from before R1523) is refused too", async () => {
+    const run = await world();
+    await run("strict", true);
+    run.store.db.run("UPDATE runs SET build_inputs = NULL WHERE id = 1");
+    await expect(run("strict", false, resume)).rejects.toThrow("before R1523");
+  });
+
+  test("another client driver: a resume stops", async () => {
+    const run = await world();
+    await run("strict", true, {}, { tools: { clientDriver: "driver-1" } });
+    await expect(
+      run("strict", false, resume, { tools: { clientDriver: "driver-2" } }),
+    ).rejects.toThrow("client driver");
+  });
+
+  test("another LethAL: history skips nothing and says so", async () => {
+    const run = await world();
+    await run("lax", false);
+    run.recorded(1, { lethal: OTHER });
+    expect(await run("lax", false, skip)).toEqual({ verdict: "survived", ran: true });
+    expect(run.warned("history-backend-build-changed")).toEqual([
+      expect.stringContaining("another LethAL"),
+    ]);
+  });
+
+  test("another compiler: a resume goes on, takes nothing over, and says so by name", async () => {
+    for (const before of ["18.1.1", null]) {
+      for (const [resource, verdict] of [
+        ["strict", "killed"],
+        ["lax", "survived"],
+      ] as const) {
+        const run = await world();
+        await run(resource, true, {}, { tools: { alc: before } });
+        const again = await run(resource, false, resume, { tools: { alc: "18.1.2" } });
+        expect(again).toEqual({ verdict, ran: true });
+        expect(run.later()).toBe("survived");
+        const [said, ...more] = run.warned("resume-other-compiler");
+        expect(more).toEqual([]);
+        expect(said).toContain(before ?? "not recorded");
+        expect(said).toContain("18.1.2");
+        expect(said).toContain('"alcPath"');
+        expect(said).toContain("--resume-run 1");
+        expect(run.warned("resume-baseline-reused")).toEqual([]);
+        expect(run.store.db.query("SELECT resumed_from AS r FROM runs WHERE id = 2").get()).toEqual(
+          { r: null },
+        );
+      }
+    }
+  });
+
+  test("control: the same compiler carries", async () => {
+    const run = await world();
+    const tools = { alc: "18.1.1" };
+    await run("strict", true, {}, { tools });
+    expect(await run("strict", false, resume, { tools })).toEqual({
+      verdict: "killed",
+      ran: false,
+    });
+  });
+
+  test("another compiler: history skips nothing", async () => {
+    const run = await world();
+    await run("lax", false, {}, { tools: { alc: "18.1.1" } });
+    expect(await run("lax", false, skip, { tools: { alc: "18.1.2" } })).toEqual({
+      verdict: "survived",
+      ran: true,
+    });
+  });
+
+  test("another least time for a mutant: an ordinary kill is carried", async () => {
+    const run = await world();
+    await run("strict", true);
+    expect(await run("strict", false, { ...resume, mutantTimeoutMs: 1000 })).toEqual({
+      verdict: "killed",
+      ran: false,
+    });
+  });
+});
+
+describe("R1523: a file edited while the run is on", () => {
+  // The second file makes a second batch. The run dies in it, right after its files were read: nothing it would do at
+  // its end can help, so the mark must be in the store already.
+  test("the run dies in the next batch: its kills are measured again, even with the first text back", async () => {
+    const run = await world();
+    await Bun.write(
+      join(run.dirs.projectDir, "Second.Codeunit.al"),
+      CODEUNIT_AL.replace('50100 "Reader"', '50101 "Second"'),
+    );
+    const rule = join(run.dirs.projectDir, "res", "rule.txt");
+    const dies = run(
+      "strict",
+      false,
+      { maxGuardsPerBatch: 1 },
+      {
+        onDeploy: async (nth) => {
+          if (nth === 1) await Bun.write(rule, "lax");
+          else throw new Error("the process dies here");
+        },
+      },
+    );
+    await expect(dies).rejects.toThrow("the process dies here");
+    expect(run.store.getRun(1)?.buildInputs?.appFiles).toBeNull();
+    expect(run.warned("build-inputs-changed-during-run")).toEqual([
+      expect.stringContaining("res/rule.txt"),
+    ]);
+    const again = await run("strict", false, { resume: "last", maxGuardsPerBatch: 1 });
+    expect(again).toEqual({ verdict: "killed", ran: true });
+  });
+
+  test("control: without the edit the same death leaves the kill to be carried", async () => {
+    const run = await world();
+    await Bun.write(
+      join(run.dirs.projectDir, "Second.Codeunit.al"),
+      CODEUNIT_AL.replace('50100 "Reader"', '50101 "Second"'),
+    );
+    const dies = run(
+      "strict",
+      false,
+      { maxGuardsPerBatch: 1 },
+      {
+        onDeploy: (nth) => {
+          if (nth === 2) throw new Error("the process dies here");
+        },
+      },
+    );
+    await expect(dies).rejects.toThrow("the process dies here");
+    const again = await run("strict", false, { resume: "last", maxGuardsPerBatch: 1 });
+    expect(again).toEqual({ verdict: "killed", ran: false });
+  });
+});
+
+describe("R1523: history lends nothing across a change of the test project's other files or the .NET helper", () => {
+  const skip = { skipKnownSurvivors: true };
+
+  test("control: with nothing changed the survivor is skipped", async () => {
+    const run = await world();
+    expect(await run("lax", false)).toEqual({ verdict: "survived", ran: true });
+    expect(await run("lax", false, skip)).toEqual({ verdict: "known-survivor", ran: false });
+  });
+
+  test("another data file of the test project: the survivor is measured again", async () => {
+    const run = await world();
+    expect(await run("lax", false)).toEqual({ verdict: "survived", ran: true });
+    expect(await run("lax", false, skip, { data: "strict" })).toEqual({
+      verdict: "killed",
+      ran: true,
+    });
+  });
+
+  test("another .NET helper: the survivor is measured again", async () => {
+    const run = await world();
+    expect(await run("lax", false)).toEqual({ verdict: "survived", ran: true });
+    expect(await run("lax", false, skip, { sidecar: "strict" })).toEqual({
+      verdict: "killed",
+      ran: true,
+    });
+  });
+});

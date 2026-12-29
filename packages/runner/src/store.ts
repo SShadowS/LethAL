@@ -12,6 +12,13 @@ import type {
 } from "./backend";
 import type { BaselineObservation, BaselineSnapshot } from "./baseline-snapshot";
 import { PRUNE_UNCHECKED_NOTE_PREFIX } from "./bc-reach-prune";
+import {
+  type BuildInputs,
+  type BuildInputsRefusal,
+  buildInputsRefusal,
+  parseBuildInputs,
+  sameAppFiles,
+} from "./build-inputs";
 import type { PublishOutcome } from "./deployment-verifier";
 import type { InstalledBundleRows, InstalledBundleWrite } from "./installed-bundle";
 import { normalizeRelPath } from "./line-filter";
@@ -347,6 +354,8 @@ export interface RunRow {
   /** R886: see `ResumeInputs`. `null` on a row recorded before the column, and on every run of a
    *  backend that has none (bcdev): "not recorded". */
   readonly resumeInputs: ResumeInputs | null;
+  /** R1523: see `BuildInputs`. `null` on a row recorded before the column: such a run lends nothing. */
+  readonly buildInputs: BuildInputs | null;
   readonly id: number;
   readonly projectPath: string;
   readonly backend: string;
@@ -439,6 +448,9 @@ export const PRUNED_NOTE = "pruned: no covering test reaches its site";
 export interface LendingSession {
   readonly backend: string;
   readonly runnerBuild: string | undefined;
+  /** R1523: what this session builds and measures with, compared with the run's `build_inputs`. `runSession` always
+   *  sets it; absent (unit callers), nothing of it is compared. */
+  readonly buildInputs?: BuildInputs;
 }
 
 /**
@@ -499,7 +511,9 @@ export function backendBuildRefusal(
 export type LendRefusal =
   | { readonly step: "backend-build"; readonly why: string }
   /** The site's own check refused, and has already said why. */
-  | { readonly step: "site" };
+  | { readonly step: "site" }
+  /** R1523: another LethAL, client driver or AL compiler. A resume stops, but for `alc`: then it goes on, carrying nothing. */
+  | ({ readonly step: "build-inputs" } & BuildInputsRefusal);
 
 /** R391: a stored `twin_tuples`, checked. NULL stays `null`; anything but a JSON string array
  *  is a corrupt row and throws. */
@@ -1059,6 +1073,8 @@ export class ResultsStore {
       ["runs", "build_symbols TEXT", runCols],
       // R886: NULL on an older row and on every non-v3 run; see `ResumeInputs`.
       ["runs", "resume_inputs TEXT", runCols],
+      // R1523: NULL on an older row, read as "not recorded": nothing is lent from it; see `BuildInputs`.
+      ["runs", "build_inputs TEXT", runCols],
       // R896: NULL until an `isolation: "auto"` run chose; see `setRunIsolationChoice`.
       ["runs", "isolation_choice TEXT", runCols],
       // R354: NULL on an older row, read as "coverage mode unknown", which never equals a mode.
@@ -1595,6 +1611,27 @@ export class ResultsStore {
     if (changed !== 1) throw new Error(`store.ts: setDependencySourceSha256: no run ${runId}`);
   }
 
+  /** R1523: what the run is built and measured with. Written right after `createRun`, and again BEFORE a batch writes a
+   *  row when a part turned out to have changed during the run (that part is then `null`, which equals nothing). */
+  setBuildInputs(runId: number, inputs: BuildInputs): void {
+    const changed = this.db
+      .query("UPDATE runs SET build_inputs = ? WHERE id = ?")
+      .run(JSON.stringify(inputs), runId).changes;
+    if (changed !== 1) throw new Error(`store.ts: setBuildInputs: no run ${runId}`);
+  }
+
+  /** R1523: the runs whose app files (all but `.al`) are known and the same as `now`, among `candidates`. */
+  private runsWithAppFiles(
+    candidates: ReadonlyArray<{ readonly id: number; readonly build_inputs: string | null }>,
+    now: Pick<BuildInputs, "appFiles" | "ownFiles"> | null,
+  ): string {
+    return JSON.stringify(
+      candidates.flatMap((r) =>
+        sameAppFiles(parseBuildInputs(r.build_inputs, r.id), now ?? undefined) ? [r.id] : [],
+      ),
+    );
+  }
+
   /**
    * R47: the most recent UNFINISHED run this session could resume — same project, same backend,
    * same configuration fingerprint. `null` when there is none.
@@ -1799,9 +1836,10 @@ export class ResultsStore {
   getRun(runId: number): RunRow | null {
     const row = this.db
       .query(
-        "SELECT id, project_path, backend, config_fingerprint, finished_at, COALESCE(identity_scheme, 1) AS identity_scheme, build_symbols, coverage_mode, test_app_hash, test_app_proven, test_app_deps, carry_hidden, generation_source_sha256, twin_tuples, numbering_digest, dependency_source_sha256, runner_build, resource_key, server_generation, database_id, resumed_across_restart, test_scope, test_narrowing, resume_inputs, bc_build, control_version FROM runs WHERE id = ?",
+        "SELECT id, project_path, backend, config_fingerprint, finished_at, COALESCE(identity_scheme, 1) AS identity_scheme, build_symbols, coverage_mode, test_app_hash, test_app_proven, test_app_deps, carry_hidden, generation_source_sha256, twin_tuples, numbering_digest, dependency_source_sha256, runner_build, resource_key, server_generation, database_id, resumed_across_restart, test_scope, test_narrowing, resume_inputs, build_inputs, bc_build, control_version FROM runs WHERE id = ?",
       )
       .get(runId) as {
+      build_inputs: string | null;
       resumed_across_restart: number | null;
       resume_inputs: string | null;
       test_scope: string | null;
@@ -1857,6 +1895,7 @@ export class ResultsStore {
       testScope: parseTestScope(row.test_scope, row.id),
       testNarrowing: parseTestNarrowing(row.test_narrowing, row.id),
       resumeInputs: parseResumeInputs(row.resume_inputs, row.id),
+      buildInputs: parseBuildInputs(row.build_inputs, row.id),
     };
   }
 
@@ -2597,6 +2636,9 @@ export class ResultsStore {
    * (Other pairs are `runMayLend`'s to refuse.) Absent, no filter: only unit callers omit it.
    * R1435: with `testFiles` (al-runner v3, `ResumeInputs`), only from a run that recorded the same list. A resource or an
    * app.json can change while the test app's hash (its `.al` files) does not. `=` never matches NULL.
+   * R1523: with `app`, only from a run of the same app source, app.json and other files. `batchHash` holds the batch's
+   * `.al` files only, so an edit of app.json alone matched the old baseline: a test red then and green now was never
+   * tried (a false survivor), and a test red now was (its mutants ended as `error`).
    */
   findBaselineSnapshot(
     batchHash: string,
@@ -2609,7 +2651,23 @@ export class ResultsStore {
      *  matches NULL, so an unknown on either side lends none). A generation survives an in-place upgrade. */
     build?: { readonly bcBuild?: string; readonly controlVersion?: string },
     testFiles?: ResumeInputs["testFiles"], // `null` (not known) matches no run: only `undefined` is "no filter"
+    /** R1523: `runSession` always gives it; absent (unit callers), no filter. */
+    app?: { readonly generationSourceSha256: string; readonly buildInputs: BuildInputs },
   ): BaselineSnapshot | null {
+    const sameApp =
+      app === undefined
+        ? null
+        : this.runsWithAppFiles(
+            this.db
+              .query(
+                "SELECT id, build_inputs FROM runs WHERE generation_source_sha256 = ? AND id IN (SELECT run_id FROM baseline_snapshots WHERE batch_hash = ?)",
+              )
+              .all(app.generationSourceSha256, batchHash) as {
+              id: number;
+              build_inputs: string | null;
+            }[],
+            app.buildInputs,
+          );
     const row = this.db
       .query(
         `SELECT run_id, batch_index, batch_hash, test_app_hash, payload, backend_state FROM baseline_snapshots
@@ -2624,6 +2682,7 @@ export class ResultsStore {
              AND (?10 = 0 OR (bc_build = ?11 AND control_version = ?12))
              AND (?13 IS NULL OR json_extract(resume_inputs, '$.testFiles') = ?13)
              AND COALESCE(test_app_hash, '') NOT LIKE '%|pending')
+           AND (?14 IS NULL OR run_id IN (SELECT value FROM json_each(?14)))
            AND NOT EXISTS (SELECT 1 FROM suspect_snapshots s WHERE s.run_id = baseline_snapshots.run_id AND s.batch_index = baseline_snapshots.batch_index)
            AND NOT EXISTS (SELECT 1 FROM lost_batches l WHERE l.run_id = baseline_snapshots.run_id AND l.batch_index = baseline_snapshots.batch_index)
            AND NOT EXISTS (SELECT 1 FROM degraded_windows d WHERE d.run_id = baseline_snapshots.run_id AND baseline_snapshots.id > d.after_snapshot_id)
@@ -2643,6 +2702,7 @@ export class ResultsStore {
         build?.bcBuild ?? null,
         build?.controlVersion ?? null,
         testFiles !== undefined ? JSON.stringify(testFiles) : null,
+        sameApp,
       ) as {
       run_id: number;
       batch_index: number;
@@ -3356,13 +3416,15 @@ export class ResultsStore {
    * orchestrator), and nothing else decides. Remove-only, in a fixed order; the first step that
    * refuses names the reason. 1: backend and build (`backendBuildRefusal`, which also names a run
    * of the retired .NET al-runner, R654). Then the site's own checks (`siteChecks`). R654 removed
-   * R557's steps 2 and 3, which only a v2 run reached.
+   * R557's steps 2 and 3, which only a v2 run reached. R1523: last, what the run was built and
+   * measured with (`buildInputsRefusal`), so a run from before that column keeps a more exact reason.
    */
   runMayLend(
     run: {
       readonly id: number;
       readonly backend: string;
       readonly runnerBuild: string | null;
+      readonly buildInputs?: BuildInputs | null;
     },
     session: LendingSession | undefined,
     ctx: {
@@ -3387,7 +3449,9 @@ export class ResultsStore {
       };
     }
     if (ctx.siteChecks?.() === true) return { step: "site" };
-    return undefined;
+    if (session?.buildInputs === undefined) return undefined;
+    const other = buildInputsRefusal(run.id, run.buildInputs ?? null, session.buildInputs);
+    return other === undefined ? undefined : { step: "build-inputs", ...other };
   }
 
   /** A prior "known-survivor" verdict counts exactly like "survived" here (I4) — it means the
@@ -3477,14 +3541,19 @@ export class ResultsStore {
         controlVersion: string | null;
         survivors: number;
       }) => void;
+      /** R1523: why the run's test files, .NET helper or demo data refuse it (`undefined`: they do not), by the same
+       *  comparison as `--resume`. Said as a `backendBuildRefused`. */
+      readonly resumeInputsRefusal?: (was: ResumeInputs | null) => string | undefined;
     } = {},
   ): PriorSurvivors {
     const none = NO_PRIOR_SURVIVORS;
     const run = this.db
       .query(
-        "SELECT id, backend, COALESCE(identity_scheme, 1) AS scheme, build_symbols, coverage_mode, test_app_hash, test_app_proven, test_app_deps, carry_hidden, generation_source_sha256, twin_tuples, dependency_source_sha256, runner_build, test_scope, bc_build, control_version FROM runs WHERE project_path = ? AND finished_at IS NOT NULL ORDER BY id DESC LIMIT 1",
+        "SELECT id, backend, COALESCE(identity_scheme, 1) AS scheme, build_symbols, coverage_mode, test_app_hash, test_app_proven, test_app_deps, carry_hidden, generation_source_sha256, twin_tuples, dependency_source_sha256, runner_build, test_scope, bc_build, control_version, resume_inputs, build_inputs FROM runs WHERE project_path = ? AND finished_at IS NOT NULL ORDER BY id DESC LIMIT 1",
       )
       .get(projectPath) as {
+      resume_inputs: string | null;
+      build_inputs: string | null;
       bc_build: string | null;
       control_version: string | null;
       test_scope: string | null;
@@ -3505,8 +3574,9 @@ export class ResultsStore {
     if (!run) return none;
     // R619: the one lend decision (`runMayLend`): step 1 (R586) before any other reason, so the
     // reason named is the real one; then this site's own checks.
+    const buildInputs = parseBuildInputs(run.build_inputs, run.id);
     const refused = this.runMayLend(
-      { id: run.id, backend: run.backend, runnerBuild: run.runner_build },
+      { id: run.id, backend: run.backend, runnerBuild: run.runner_build, buildInputs },
       on.session,
       {
         site: "history",
@@ -3576,12 +3646,17 @@ export class ResultsStore {
             });
             return true;
           }
+          const why = on.resumeInputsRefusal?.(parseResumeInputs(run.resume_inputs, run.id));
+          if (why !== undefined) {
+            on.backendBuildRefused?.({ runId: run.id, why: `run ${run.id}: ${why}` });
+            return true;
+          }
           return false;
         },
       },
     );
     if (refused !== undefined) {
-      if (refused.step === "backend-build") {
+      if (refused.step !== "site") {
         on.backendBuildRefused?.({ runId: run.id, why: refused.why });
       }
       return none;
@@ -3689,6 +3764,7 @@ export class ResultsStore {
         hash: run.generation_source_sha256,
         twins: twins === null ? null : new Set(twins),
         dependencyHash: run.dependency_source_sha256,
+        sameAppFiles: sameAppFiles(buildInputs, on.session?.buildInputs),
       },
       faced: {
         byKey: facedBy(kept.map((k) => [k.key, k.faced] as const)),
@@ -3706,14 +3782,22 @@ export class ResultsStore {
    * R1409 (R474): the identity keys of run `runId`'s COPIED verdicts (lent or carried) that no earlier run measured on
    * that run's own source and dependencies. Without this, only the first run after an edit could say that it reuses a
    * verdict from before the edit: the next one compares with that run and sees no change. A source hash that was not
-   * recorded is never the same one.
+   * recorded is never the same one. R1523: nor is one with other app files (`BuildInputs.appFiles`), or unknown ones.
    */
   copiedFromOtherSource(runId: number): ReadonlySet<string> {
+    const sameApp = this.runsWithAppFiles(
+      this.db
+        .query(
+          "SELECT id, build_inputs FROM runs WHERE id < ?1 AND generation_source_sha256 = (SELECT generation_source_sha256 FROM runs WHERE id = ?1)",
+        )
+        .all(runId) as { id: number; build_inputs: string | null }[],
+      this.getRun(runId)?.buildInputs ?? null,
+    );
     const rows = this.db
       .query(
         `SELECT m.ast_hash, m.codeunit_name, m.procedure_name, m.operator_name, m.operator_major, COALESCE(m.identity_ordinal, 0) AS ordinal
          FROM mutants m JOIN runs r ON r.id = m.run_id
-         WHERE m.run_id = ? AND (m.verdict = 'known-survivor' OR m.carried = 1) AND m.procedure_name IS NOT NULL
+         WHERE m.run_id = ?1 AND (m.verdict = 'known-survivor' OR m.carried = 1) AND m.procedure_name IS NOT NULL
            AND NOT EXISTS (
              SELECT 1 FROM mutants o JOIN runs s ON s.id = o.run_id
              WHERE o.ast_hash = m.ast_hash AND o.codeunit_name = m.codeunit_name AND o.procedure_name = m.procedure_name
@@ -3722,9 +3806,10 @@ export class ResultsStore {
                AND o.run_id < m.run_id AND COALESCE(o.carried, 0) = 0
                AND o.verdict = CASE m.verdict WHEN 'known-survivor' THEN 'survived' ELSE m.verdict END
                AND s.generation_source_sha256 = r.generation_source_sha256
+               AND s.id IN (SELECT value FROM json_each(?2))
                AND s.dependency_source_sha256 = r.dependency_source_sha256)`,
       )
-      .all(runId) as Array<{
+      .all(runId, sameApp) as Array<{
       ast_hash: string;
       codeunit_name: string;
       procedure_name: string;

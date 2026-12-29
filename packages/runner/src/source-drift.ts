@@ -31,7 +31,7 @@ import { isProjectResource, outputPathKey, resourceFolderKeys } from "./orchestr
 import { ProjectSymlinkRefusedError, walkFiles } from "./walk";
 
 /** `resourceFolders` of the app.json bytes the run started from; none when absent or unparseable. */
-function resourceFoldersOf(appJson: Buffer | undefined): string[] {
+export function resourceFoldersOf(appJson: Buffer | undefined): string[] {
   if (appJson === undefined) return [];
   try {
     const parsed: unknown = JSON.parse(appJson.toString("utf8").replace(/^﻿/, ""));
@@ -63,7 +63,7 @@ export class ProjectChangedDuringRunError extends Error {
  * (opus build review): a redirected log (`run.log`, `nohup.out`) and an office lock file (`~$...`,
  * while a report layout is open). They would stop the run for a reason that is not R505's.
  */
-const NEVER_AN_INPUT = /\.log$|^nohup\.out$|^~\$/i;
+export const NEVER_AN_INPUT = /\.log$|^nohup\.out$|^~\$/i;
 
 export interface Seen {
   readonly size: number;
