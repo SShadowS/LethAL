@@ -134,6 +134,7 @@ import {
   readSleepVerdict,
 } from "../packages/runner/src/sleep-log.ts";
 import { SELECTOR_RESOURCE_NAME } from "../packages/schemata/src/selector";
+import { CASCADE_SOURCES, cascadeEndingLines } from "./al-runner-v3-endings";
 import {
   type Proc,
   READER,
@@ -248,6 +249,12 @@ export interface UpdateDeps {
    * lines. Optional: absent (test rigs), nothing is run. It never decides the gate.
    */
   upstreamRepros?(candidate: string, current: string): Promise<readonly string[]>;
+  /**
+   * R1539: the cascade refusals that the candidate commit's source can give and no keep rule takes, those new since
+   * `current`'s commit by name (`scripts/al-runner-v3-endings.ts`). It never decides the gate. Optional: absent (test rigs),
+   * nothing is read.
+   */
+  cascadeEndings?(candidate: string, current: string): Promise<readonly string[]>;
   /**
    * PR-618: `scripts/family-sweep.ts` on `current`, then on `candidate` against it, per cell, into the new folder `out`;
    * returns the report's lines (`sweepReportLines`). A REPORT, never a verdict: a moved or regressed cell blocks
@@ -1691,6 +1698,18 @@ export async function gateOne(
         );
       }
     }
+    // R1539: read before `current` moves, so a new wording that would cut a codeunit's later tests is seen here first.
+    if (candidate && !refresh && outcome !== "infra-fail" && deps.cascadeEndings !== undefined) {
+      try {
+        const [next, cur] = [commitOfVersion(version), commitOfVersion(gated.version)];
+        for (const l of await deps.cascadeEndings(next, cur))
+          await deps.log(`${deps.now()} ${tag}: ${l}`);
+      } catch (err) {
+        await deps.log(
+          `${deps.now()} ${tag}: CASCADE ENDINGS NOT READ, so a new one would not be seen: ${String(err).slice(0, 300)}`,
+        );
+      }
+    }
     // PR-618: the family sweep, the candidate against `current` per cell, on the same builds as the repros. A REPORT: a
     // regression gets a loud line for whoever runs the update to file, and never changes the outcome (the owner's
     // word would be needed to make it block). A sweep that cannot run is logged loudly, never skipped in silence.
@@ -3016,6 +3035,27 @@ export function realDeps(
     versionOf: async (b) => (await run([b, "--version"])).trim(),
     // R-996: the repros of this checkout, run in-process.
     upstreamRepros: async (candidate, current) => (await checkBuild(candidate, current)).lines,
+    cascadeEndings: async (candidate, current) => {
+      const file = (path: string, commit: string) =>
+        run([
+          "gh",
+          "api",
+          "-H",
+          "Accept: application/vnd.github.raw+json",
+          `repos/${REPO}/contents/${path}?ref=${commit}`,
+        ]);
+      const at = async (commit: string) => ({
+        sentences: await file(CASCADE_SOURCES.sentences, commit),
+        endings: await file(CASCADE_SOURCES.endings, commit),
+      });
+      // `current`'s source not fetched: read as empty, which prints every unkept text, after a line with the reason.
+      const unread: string[] = [];
+      const cur = await at(current).catch((err) => {
+        unread.push(`current's source (${current}) was not fetched: ${String(err).slice(0, 300)}`);
+        return { sentences: "", endings: "" };
+      });
+      return [...unread, ...cascadeEndingLines(await at(candidate), cur)];
+    },
     // PR-618: two sweeps in this process's own slot (no nested heavy-slot: the gate's peak covers one al-runner at a
     // time); a sweep that exits non-zero throws, and gateOne logs it loudly
     familySweep: async (candidate, current, out) => {

@@ -17,6 +17,8 @@ export interface BuildInputs {
   readonly alc?: string | null;
   /** sha256 of the client driver. Absent unless the session runs its tests through one. */
   readonly clientDriver?: string | null;
+  /** R1526: sha256 over the content of the assembly probing folders (`WatchedFolders`). Absent without such a folder. */
+  readonly assemblies?: string | null;
   /** Every file but `.al` and app.json that a batch is built with: project path to sha256, sorted. `null`: not known, or
    *  one of them changed during the run, so no single list describes all its rows. */
   readonly appFiles: Readonly<Record<string, string>> | null;
@@ -39,6 +41,7 @@ export function parseBuildInputs(value: string | null, runId: number): BuildInpu
       hash(v.lethal) &&
       (v.alc === undefined || hash(v.alc)) &&
       (v.clientDriver === undefined || hash(v.clientDriver)) &&
+      (v.assemblies === undefined || hash(v.assemblies)) &&
       (v.appFiles === null || (typeof v.appFiles === "object" && !Array.isArray(v.appFiles))) &&
       (typeof v.mutantTimeoutMs === "number" || v.mutantTimeoutMs === "auto")
     )
@@ -49,9 +52,11 @@ export function parseBuildInputs(value: string | null, runId: number): BuildInpu
   throw new Error(`store.ts: run ${runId} has a corrupt "build_inputs" value ${value}`);
 }
 
-/** Why a run lends NOTHING to a session. `alc`: the session goes on without it; any other part: a resume stops. */
+/** Why a run lends NOTHING to a session. */
 export interface BuildInputsRefusal {
-  readonly part: "lethal" | "clientDriver" | "alc";
+  readonly part: "lethal" | "clientDriver" | "alc" | "assemblies";
+  /** Another build of the app, not another way to measure it: the session goes on without the run. Else a resume stops. */
+  readonly goesOn: boolean;
   readonly why: string;
   /** How the run's verdicts can still be used; absent when they cannot. */
   readonly wayBack?: string;
@@ -64,12 +69,21 @@ const short = (v: string | null | undefined): string =>
       ? v.slice(0, 12)
       : v;
 
-/** R1523: the parts that refuse every reuse, in order. `alc` is last, so it is named only when nothing else differs. */
+/** R1523: the parts that refuse every reuse. Those a session goes on after are last: named only when no other differs. */
 export function buildInputsRefusal(
   runId: number,
   was: BuildInputs | null,
   now: BuildInputs,
 ): BuildInputsRefusal | undefined {
+  const r = refusalOf(runId, was, now);
+  return r && { ...r, goesOn: r.part === "alc" || r.part === "assemblies" };
+}
+
+function refusalOf(
+  runId: number,
+  was: BuildInputs | null,
+  now: BuildInputs,
+): Omit<BuildInputsRefusal, "goesOn"> | undefined {
   const wayBack = `Run ${runId} can still be finished with the LethAL that made it (--resume-run ${runId}).`;
   if (was === null)
     return {
@@ -107,6 +121,16 @@ export function buildInputsRefusal(
       ...(was.alc != null
         ? {
             wayBack: `To use run ${runId}'s verdicts instead, stop this run, set "alcPath" in the config to AL compiler ${was.alc}, and pass --resume-run ${runId}.`,
+          }
+        : {}),
+    };
+  if (differs(was.assemblies, now.assemblies))
+    return {
+      part: "assemblies",
+      why: `the files in the assembly probing folders are not those run ${runId} was measured with, or that is not known (sha256 ${short(was.assemblies)}, now ${short(now.assemblies)}), and a .NET DLL there can change what a test gets back (R1526)`,
+      ...(was.assemblies != null && now.assemblies != null
+        ? {
+            wayBack: `To use run ${runId}'s verdicts instead, stop this run, put the old files back, and pass --resume-run ${runId}.`,
           }
         : {}),
     };

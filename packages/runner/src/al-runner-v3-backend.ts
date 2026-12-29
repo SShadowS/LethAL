@@ -46,7 +46,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { freemem } from "node:os";
-import { dirname, join, relative, resolve } from "node:path";
+import { basename, dirname, join, relative, resolve } from "node:path";
 import { initParser } from "@lethal/engine";
 import {
   CONTROL_REGISTER_FILENAME,
@@ -328,6 +328,7 @@ import { assertResourceSelectorRuntime, installResourceSelector } from "./resour
 import {
   type SessionInputs,
   alcFileIsGuessed,
+  alcWritesIn,
   changedFiles,
   inputsDigest,
   listTestInputs,
@@ -348,6 +349,7 @@ import {
   walkFiles,
   walkFilesSync,
 } from "./walk";
+import { type LeftOut, WatchedFolders, leftOutOf } from "./watched-folders";
 
 /**
  * `--version` of a v3 build: `alrunner 3.0.0-alpha.2 (91253f2d6)` (alpha.3 renamed it `al-runner`).
@@ -5026,6 +5028,10 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       this.demoDataCame = false;
       this.demoDataNotOwn = false;
       this.inputs = undefined; // R1435: this session takes its own reference
+      this.probing = new WatchedFolders(this.dotnetAssemblyDirs(), this.leftOutOfFolders); // R1526: here too
+      this.helperFolder = undefined;
+      this.helperDir = undefined;
+      this.helperFolderWarned = false;
       this.demoDownloadWarned = false;
       this.demoMayDownloadWarned = false;
       // PR-244: the near-miss and storm warnings are per session too.
@@ -5085,6 +5091,12 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     this.ownFiles = new Set(
       [...(cfg.ownFiles ?? []), ...license].map((p) => realPathOf(resolve(p))),
     );
+    this.leftOutOfFolders = leftOutOf(
+      cfg.ownFiles ?? [],
+      [cfg.instrumentedDir, ...(cfg.cacheDir !== undefined ? [cfg.cacheDir] : [])],
+      (path) => alcWritesIn(cfg.testDir, this.seams.platform)(path),
+    );
+    this.probing = new WatchedFolders(this.dotnetAssemblyDirs(), this.leftOutOfFolders);
     if (typeof cfg.dotnetSidecar === "string") this.sidecarPath = resolve(cfg.dotnetSidecar); // R886
     this.configuredAlRunnerPath = cfg.alRunnerPath; // PR-685
     this.sidecarBesideSeen = sidecarBesideBinary(cfg.alRunnerPath, this.cfg.alRunnerPath);
@@ -5909,10 +5921,66 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       );
     return this.sidecarBesideSeen;
   }
-  /** R1350: the sha256 of the sidecar al-runner will load (`loadedSidecar`), or `undefined` for none. */
+  /**
+   * R1350, R1526: which sidecar al-runner will load (`loadedSidecar`): one sha256 over its name and its whole folder, because
+   * .NET loads the DLLs and the `runtimeconfig.json` beside it too; `undefined` for none. Only for reuse: `.gated` and PR-680
+   * compare the DLL's own sha256. A folder that cannot be read gives a value that equals no other.
+   */
   private async loadedSidecarSha(): Promise<string | undefined> {
     const p = loadedSidecar(this.sidecarPath, this.cfg.alRunnerPath);
-    return p === undefined ? undefined : await sha256OfFile(p);
+    if (p === undefined) return undefined;
+    if (this.helperFolder?.dirs[0] !== dirname(p))
+      this.helperFolder = new WatchedFolders([dirname(p)], this.leftOutOfFolders);
+    const hash = await this.helperFolder.reference();
+    if (hash != null)
+      return createHash("sha256")
+        .update(JSON.stringify([basename(p), hash]))
+        .digest("hex");
+    if (!this.helperFolderWarned) {
+      this.helperFolderWarned = true;
+      this.notify(
+        "al-runner-v3-sidecar-folder-not-known",
+        `[lethal] al-runner-v3-sidecar-folder-not-known: the files beside the .NET sidecar ${p} could not all be read (${this.helperFolder.why}), so this run's verdicts and baseline are not reused, and a file replaced there during the run is not noticed (R1526).`,
+      );
+    }
+    return `not known (${randomUUID()})`; // the refusal of a resume quotes it
+  }
+  private helperFolderWarned = false;
+  /** R1526: the folder of the sidecar, once `loadedSidecarSha` has read it. */
+  private helperFolder: WatchedFolders | undefined;
+  /** R1526: where the sidecar was when the session took its reference; al-runner looks beside its binary at every start. */
+  private helperDir: { readonly at: string | undefined } | undefined;
+  private sidecarDirNow(): string | undefined {
+    const p = loadedSidecar(this.sidecarPath, this.cfg.alRunnerPath);
+    return p === undefined ? undefined : dirname(p);
+  }
+  /** R1526: what LethAL and al-runner write themselves is no input. */
+  private readonly leftOutOfFolders: LeftOut;
+  /** R1526: the assembly probing folders. The session records this one reference (`probingFolders`). */
+  private probing: WatchedFolders;
+  probingFolders(): WatchedFolders {
+    return this.probing;
+  }
+  /** R1526: throws when a file in those folders is not as in the reference; nothing before the reference was read. */
+  private async assertFolders(content: boolean): Promise<void> {
+    const now = this.sidecarDirNow();
+    if (this.helperDir !== undefined && this.helperDir.at !== now)
+      throw new AlRunnerV3InputChangedError(
+        `the .NET sidecar that al-runner loads was in ${this.helperDir.at ?? "no folder"} and is now in ${now ?? "no folder"}: it changed`,
+        true,
+      );
+    for (const [what, folders] of [
+      ["the assembly probing folders", this.probing],
+      ["the .NET sidecar's folder", this.helperFolder],
+    ] as const) {
+      const files = (await folders?.changed(content)) ?? [];
+      if (files.length > 0)
+        throw new AlRunnerV3InputChangedError(
+          `${files.length} file(s) in ${what} changed: ${files.slice(0, 5).join(", ")}`,
+          true,
+          "Make the folder as it was and use --resume, or start a fresh run.",
+        );
+    }
   }
   /** PR-685: `alRunnerV3.path` as configured, before R950's resolve (read with the resolved path). */
   private readonly configuredAlRunnerPath: string;
@@ -5923,7 +5991,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
 
   /**
    * R886: the settings a `--resume` must find unchanged: the sidecar al-runner will load (R1350:
-   * `loadedSidecar`, the passed one or the one beside the binary; its dll's sha256, or "none") and
+   * `loadedSidecar`, the passed one or the one beside the binary; `loadedSidecarSha`, or "none") and
    * R885's demo-data switch. Call after `status()`, which resolves
    * the pinned default sidecar.
    * R1435: and the test project's files. The first call takes the session's REFERENCE (`inputs`); the session calls it
@@ -5931,6 +5999,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
    */
   async resumeInputs(): Promise<ResumeInputs> {
     this.inputs ??= await this.readInputs();
+    this.helperDir ??= { at: this.sidecarDirNow() };
+    await this.probing.reference();
     return {
       dotnetSidecar: (await this.loadedSidecarSha()) ?? "none",
       downloadDemoData: !this.noDownload(),
@@ -5955,11 +6025,16 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     return sessionInputsOf({ ...t, testDirHash: t.testScan.hash, deps });
   }
 
-  /** R1435: what a recheck compares with its own: the reference, the sidecar and the licence. In memory only. */
+  /**
+   * R1435: what a recheck compares with its own: the reference, the sidecar and the licence. R1526: and the folders;
+   * `undefined` when one is not known. In memory only.
+   */
   inputsSha256(): string | undefined {
     if (this.inputs === undefined || this.heldFiles === undefined) return undefined;
+    const folders = [this.probing.known, this.helperFolder?.known];
+    if (folders.includes(null)) return undefined;
     const passed = this.heldFiles.filter((f) => f.readAgain).map((f) => f.sha256);
-    return inputsDigest(this.inputs, passed);
+    return inputsDigest(this.inputs, [...passed, ...folders.map((f) => f ?? "none")]);
   }
 
   /** Provenance for the run row and the report: the `--version` line and the binary's sha256. */
@@ -6794,6 +6869,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         const now = await this.readInputs().catch(() => undefined);
         try {
           if (now !== undefined) this.assertSameInputs(now);
+          await this.assertFolders(true); // R1526: alc reads the DLLs too
         } catch (changed) {
           // The stop names the change; the compile's own text may name a second cause.
           this.notify(
@@ -9370,7 +9446,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   /**
    * R1435: called once a process has read them (a daemon after its ready line, a one-shot call after its end) and before
    * any answer of it is used. After and not before the start: a file replaced between the two would run unseen.
-   * `atBatchEnd`: only those that a running daemon reads again.
+   * `atBatchEnd`: only those that a running daemon reads again, and by their CONTENT (R1526): a batch that is proven here
+   * stands for good, and a stamp cannot say when a file changed.
    * The demo data too: without it, al-runner tries the download again on every request, so it can come in the middle of a
    * batch, after a baseline that ran without it.
    */
@@ -9384,7 +9461,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     for (const f of this.heldFiles ?? []) {
       if (atBatchEnd && !f.readAgain) continue;
       const now = await fileStatKey(f.path);
-      if (now !== undefined && now === f.stat) continue;
+      if (!atBatchEnd && now !== undefined && now === f.stat) continue;
       const sha = await sha256OfFile(f.path).catch(() => undefined);
       if (sha !== f.sha256)
         throw new AlRunnerV3InputChangedError(
@@ -9393,6 +9470,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         );
       f.stat = now;
     }
+    await this.assertFolders(atBatchEnd);
   }
 
   /**
@@ -10109,10 +10187,13 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       const batchBytes = await readFile(batchApp);
       await writeFile(join(staged, "lethal-v3-batch.app"), batchBytes);
       // No snapshot (the test dir could not be read before the compile): no key, alc runs live.
+      // R1526: the DLLs by content, read before the compile and again after it: a compile across a change proves nothing.
+      const caches = snap !== undefined && this.proofStore() !== undefined;
+      const assemblies = caches ? await this.probing.hashNow() : null;
       const key =
-        snap === undefined
+        snap === undefined || assemblies === null
           ? undefined
-          : await this.testAppKey(snap, activeAppJsonText, batchBytes, usedDeps);
+          : await this.testAppKey(snap, activeAppJsonText, batchBytes, usedDeps, assemblies);
       // R811: before the cache check, so a run that hits still warns, as R422 does.
       const pathChanges =
         snap === undefined
@@ -10167,7 +10248,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       return {
         sha256: out.sha256,
         live: true,
-        key: store === undefined ? undefined : key,
+        key: key === undefined || (await this.probing.hashNow()) !== assemblies ? undefined : key,
         copied: projectDir !== this.cfg.testDir,
       };
     } finally {
@@ -10182,6 +10263,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     activeAppJsonText: string,
     targetApp: Buffer,
     deps: readonly { name: string; sha256: string }[],
+    assembliesSha256: string | undefined,
   ): Promise<string | undefined> {
     const activeAppJson = appJsonForKey(activeAppJsonText);
     const symbolInterface = symbolInterfaceForKey(targetApp, !snap.testScan.hasExtensionObject);
@@ -10203,6 +10285,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       ...(this.cfg.assemblyProbingPaths !== undefined
         ? { assemblyProbingPaths: this.cfg.assemblyProbingPaths }
         : {}),
+      ...(assembliesSha256 !== undefined ? { assembliesSha256 } : {}),
       transport: this.entries ? "serve-entries" : "one-shot",
     });
   }
@@ -10218,8 +10301,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     const dir = join(this.cfg.instrumentedDir, "compile-check");
     try {
       await this.stage(instrumentedDir, dir);
-      const out = await this.compileTarget(dir);
-      await rm(out.appPath, { force: true }).catch(() => {});
+      await this.compileOnly(dir);
     } finally {
       await rm(dir, { recursive: true, force: true }).catch(() => {});
     }
@@ -10228,8 +10310,18 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   /** §3 step 5 (R461): alc on the plain copy of the target. */
   async compilePlainCheck(dir: string): Promise<void> {
     this.dropPair();
-    const out = await this.compileTarget(dir);
-    await rm(out.appPath, { force: true }).catch(() => {});
+    await this.compileOnly(dir);
+  }
+
+  /** R1526: a failure after a DLL was replaced is that change, not a mutant that does not compile. */
+  private async compileOnly(dir: string): Promise<void> {
+    try {
+      const out = await this.compileTarget(dir);
+      await rm(out.appPath, { force: true }).catch(() => {});
+    } catch (err) {
+      if (err instanceof AlcCompileError) await this.assertFolders(true);
+      throw err;
+    }
   }
 
   async activate(mutantId: string | null): Promise<void> {

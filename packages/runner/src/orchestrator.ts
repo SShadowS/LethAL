@@ -411,6 +411,7 @@ import {
   wrappedRuleFor,
 } from "./line-map";
 import { linuxReportSaveTagger } from "./linux-report-save";
+import { mutantScopeOf } from "./mutant-scope";
 import {
   type CostModel,
   DaemonChurnGuard,
@@ -668,6 +669,7 @@ import { unreachedTableNote } from "./unreached-table";
 import { AlRunnerV2RetiredError, RETIRED_V2_BACKEND, v2RetiredRun } from "./v2-retired";
 import { onSkippedLinks, refuseProjectLinks, walkFiles } from "./walk";
 import { WarmReplayCache, warmReplayKey } from "./warm-replay-cache";
+import { WatchedFolders, leftOutOf } from "./watched-folders";
 import { describeWebServiceHttpText } from "./webservice-http-text";
 import {
   type RecheckRunner,
@@ -6061,8 +6063,8 @@ function resolveResume(
       /** R1523: the resumed run gave a mutant the same least time (`BuildInputs.mutantTimeoutMs`). */
       sameTimeLimit: boolean;
     }
-  /** R1523: the run was built with another AL compiler: this session runs on, and carries nothing from it. */
-  | "other-compiler"
+  /** R1523, R1526: built with another AL compiler or other .NET DLLs: this session runs on, and carries nothing from it. */
+  | "other-build"
   | undefined {
   if (cfg.resume === undefined) return undefined;
   let leaseResetWarning: string | undefined;
@@ -6083,7 +6085,7 @@ function resolveResume(
     flag: string,
     site: "resume" | "resume-run",
     siteChecks: () => void,
-  ): "lends" | "other-compiler" => {
+  ): "lends" | "other-build" => {
     const wayBack = (r: BuildInputsRefusal) => (r.wayBack === undefined ? "" : ` ${r.wayBack}`);
     const refused = (r: BuildInputsRefusal): Error =>
       new Error(
@@ -6099,14 +6101,14 @@ function resolveResume(
     if (r === undefined) return "lends";
     switch (r.step) {
       case "build-inputs":
-        if (r.part !== "alc") throw refused(r);
-        // An editor's update can change the compiler, so this never stops a run.
+        if (!r.goesOn) throw refused(r);
+        // An editor's update can change the compiler, and a restore the DLLs, so this never stops a run.
         emit({
           type: "warning",
-          code: "resume-other-compiler",
+          code: "resume-other-build",
           message: `[lethal] ${flag}: ${r.why}. This run goes on, and carries nothing from run ${row.id}: no kill, no survivor and no baseline.${wayBack(r)}`,
         });
-        return "other-compiler";
+        return "other-build";
       case "backend-build":
         // PR-472: a run of the other kill-ledger mode keeps its own named refusal.
         if (
@@ -6121,7 +6123,7 @@ function resolveResume(
             lendingSession?.buildInputs === undefined
               ? undefined
               : buildInputsRefusal(row.id, row.buildInputs, lendingSession.buildInputs);
-          if (other !== undefined && other.part !== "alc") throw refused(other);
+          if (other !== undefined && !other.goesOn) throw refused(other);
           throw new KillLedgerResumeError(killLedgerResumeMessage(flag, ledgerFlag.killLedgerOff));
         }
         throw new Error(
@@ -6345,7 +6347,7 @@ function resolveResume(
         );
       }
     });
-    if (lent === "other-compiler") return lent;
+    if (lent === "other-build") return lent;
     // Review M5: the site checks lent only with a `carry_hidden`.
     priorHidden = foundRow.carryHidden;
     if (priorHidden === null)
@@ -6462,7 +6464,7 @@ function resolveResume(
         );
       }
     });
-    if (lent === "other-compiler") return lent;
+    if (lent === "other-build") return lent;
     // Review M5: the site checks lent only with a `carry_hidden`.
     priorHidden = row.carryHidden;
     if (priorHidden === null)
@@ -10494,11 +10496,29 @@ async function runSessionBody(
   // R586 (plan r2 §10): the run row's `runner_build` and `runMayLend` step 1's session side.
   const v3Build = await runnerBuildOf(cfg.backend, caps.kind);
   const lethal = cfg.lethalWatch ?? ownLethal();
+  // R1526: al-runner v3 watches the folders itself and stops the run on a change, so its reference is the recorded value.
+  const backendFolders = probingFoldersOf(cfg.backend);
+  const ownFolders =
+    backendFolders === undefined
+      ? new WatchedFolders(
+          cfg.assemblyProbingPaths ?? [],
+          leftOutOf(cfg.excludeOutputs ?? [], [cfg.instrumentedDir]),
+        )
+      : undefined;
+  const folders = backendFolders ?? ownFolders;
+  const assemblies = await folders?.reference();
+  if (assemblies === null)
+    emit({
+      type: "warning",
+      code: "assembly-folders-not-known",
+      message: `[lethal] the files in the assembly probing folders could not all be read (${folders?.why}), so this run takes nothing over from another run, no later run takes anything over from it, and a DLL replaced there during the run is not noticed (R1526).`,
+    });
   // R1523: what this run is built and measured with. The one object the run row, every lend and every carry read: a part
   // found changed during the run is set to `null` here (`checkBuildInputs`), so from then on it equals nothing.
   const buildInputs: { -readonly [K in keyof BuildInputs]: BuildInputs[K] } = {
     lethal: lethal.sha256,
     ...(await buildToolsOf(cfg.backend)),
+    ...(assemblies !== undefined ? { assemblies } : {}),
     appFiles: await appFilesOf(
       cfg.projectDir,
       sourceSnapshot.get("app.json"),
@@ -10752,7 +10772,7 @@ async function runSessionBody(
       : undefined,
   );
   // R1523: from here on such a run is a fresh one.
-  const resolvedResume = resumeAnswer === "other-compiler" ? undefined : resumeAnswer;
+  const resolvedResume = resumeAnswer === "other-build" ? undefined : resumeAnswer;
   // PR-606 (review S3): a run measured in the prune's planned calls never carries into a run without them (a prune run
   // refuses any resume itself, in the CLI).
   if (resolvedResume !== undefined && cfg.store.hasPruneShadow(resolvedResume.runId))
@@ -10775,6 +10795,7 @@ async function runSessionBody(
       excludeTests: excludeTestKeys,
       ...(companyWriteKeys.length > 0 ? { companyWrites: companyWriteKeys } : {}),
     },
+    mutantScope: mutantScopeOf(cfg), // R1538
     // R586: a v3 run records its build; `runMayLend` lends it only to that build.
     ...(lendingSession.runnerBuild !== undefined
       ? { runnerBuild: lendingSession.runnerBuild }
@@ -10837,6 +10858,14 @@ async function runSessionBody(
       buildInputs.alc = null;
       buildInputs.appFiles = null;
     }
+    if (ownFolders !== undefined && buildInputs.assemblies != null) {
+      const files = await ownFolders.changed(true);
+      if (files.length > 0) {
+        buildInputs.assemblies = null;
+        buildInputs.appFiles = null;
+        changes.push(`file(s) in the assembly probing folders: ${namesSample(files)}`);
+      }
+    }
     if (copied !== undefined && buildInputs.appFiles !== null) {
       const files = appFilesChange(buildInputs, { appFiles: copied }) ?? [];
       if (files.length > 0) {
@@ -10859,7 +10888,7 @@ async function runSessionBody(
     emit({
       type: "warning",
       code: "build-inputs-changed-during-run",
-      message: `[lethal] run ${runId}: ${changes.join(" and ")} changed during this run, so its verdicts were not all measured on one state (R1523). From here on it takes nothing over from another run. ${buildInputs.lethal === null || buildInputs.clientDriver === null ? "No later run takes anything over from it, and it cannot be resumed." : buildInputs.alc === null ? "No later run takes anything over from it." : "A later run takes over none of its kills and none of its baselines."} Leave these files alone until a run ends, and start again from scratch for one report on one state.`,
+      message: `[lethal] run ${runId}: ${changes.join(" and ")} changed during this run, so its verdicts were not all measured on one state (R1523). From here on it takes nothing over from another run. ${buildInputs.lethal === null || buildInputs.clientDriver === null ? "No later run takes anything over from it, and it cannot be resumed." : buildInputs.alc === null || buildInputs.assemblies === null ? "No later run takes anything over from it." : "A later run takes over none of its kills and none of its baselines."} Leave these files alone until a run ends, and start again from scratch for one report on one state.`,
     });
   };
   // PR-606 (delta review 1): the run's own marker, written before any mutant and never caught, so the resume refusal
@@ -14359,10 +14388,10 @@ async function runSessionBody(
   // the four facts a diagnosis needs — which is the difference between another unreproducible field
   // report and a bug someone can fix. Twelve hours of re-measurement is what the silent version
   // costs.
-  // R1523: the one resume that carries nothing on purpose, and said so at the start (`resume-other-compiler`).
+  // R1523: the one resume that carries nothing on purpose, and said so at the start (`resume-other-build`).
   if (
     cfg.resume !== undefined &&
-    resumeAnswer !== "other-compiler" &&
+    resumeAnswer !== "other-build" &&
     report.resumedFrom === undefined
   ) {
     const resolved = resumeState === undefined ? "undefined" : `runId ${resumeState.runId}`;
@@ -21264,6 +21293,10 @@ async function resumeInputsOf(backend: ExecutionBackend): Promise<ResumeInputs |
   const b = backend as { resumeInputs?: () => Promise<ResumeInputs> };
   return typeof b.resumeInputs === "function" ? await b.resumeInputs() : undefined;
 }
+
+/** R1526: the probing folders a backend watches itself (al-runner v3). */
+const probingFoldersOf = (backend: ExecutionBackend): WatchedFolders | undefined =>
+  (backend as { probingFolders?: () => WatchedFolders }).probingFolders?.();
 
 /** R1523: the compiler and driver a backend names; nothing on one that names none (test stubs). */
 async function buildToolsOf(backend: ExecutionBackend): Promise<BuildTools> {

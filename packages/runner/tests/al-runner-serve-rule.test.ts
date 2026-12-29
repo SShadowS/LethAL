@@ -100,6 +100,43 @@ describe("PR-244: keepNearMiss", () => {
     ).toBeUndefined();
     expect(keepNearMiss(PERF10)).toBeUndefined();
   });
+  // R1539. Red: count the words of all of an entry's forms together again, as before (every one of these is then silent).
+  test("each form of an entry with several forms is judged by itself: a new ending of a kept cascade is a near-miss", () => {
+    const text = (kind: string, end: string) =>
+      `NotRun: out-of-scope: an earlier test of this codeunit, T2_Second, changed ${kind} that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured${end}`;
+    for (const t of [
+      text("number sequence 'S'", "; no cell has a Report.Run() that nobody measured"),
+      text("number sequence 'S'", "; no cell has an IsolatedStorage change (Delete)"),
+      text("isolated storage key 'K'", "; no cell has a report run"),
+      text("number sequence 'S'", ""),
+    ])
+      expect([t, keepNearMiss(t)?.entry]).toEqual([t, "cascade-existing-state"]);
+    // Every word of the form, and none of the entry's lookarounds. Red: count a lookaround's words too.
+    expect(
+      keepNearMiss(text("number sequence 'S'", "; no cell has an IsolatedStorage change (Delete)")),
+    ).toEqual({ entry: "cascade-existing-state", found: 18, size: 18 });
+    // al-runner's second sentence holds too few of the kept words. Red: drop the `cascade` condition.
+    expect(
+      keepNearMiss(
+        "NotRun: out-of-scope: an earlier test of this codeunit changed number sequence 'S', and then T2_Second ran: what the later tests read of it is not measured; no cell of the assumption that served it has a test that did not pass between the draws and a read",
+      )?.entry,
+    ).toBe("cascade-existing-state");
+    // Another refusal that only quotes such a change. Red: let the `cascade` condition look anywhere in the text.
+    expect(
+      keepNearMiss(
+        "NotRun: out-of-scope: an earlier test of this codeunit (T changed number sequence x) was stopped at the time limit, and --skip-after-timeout does not run the rest of the codeunit",
+      ),
+    ).toBeUndefined();
+  });
+  // R1539. Red: ask 7 words of the nearest form.
+  test("an entry of 7 words whose nearest form has 6 still gives a near-miss", () => {
+    expect(
+      [
+        "KeyRef.FieldCount on a KeyRef that was never assigned (not pinned)",
+        "ordering of the character U+516C (no known collation weight)",
+      ].map((t) => keepNearMiss(`NotRun: out-of-scope: ${t}`)?.entry),
+    ).toEqual(["keyref-method-never-assigned", "collation-no-weight-measured"]);
+  });
   test("an unrelated unkept refusal is not a near-miss", () => {
     expect(
       keepNearMiss(
@@ -523,6 +560,25 @@ describe("serveDaemonReusable, the rule alone", () => {
       ),
     ],
   };
+  // R1539: the one ending with brackets that a real project met. al-runner's other texts close until one meets them.
+  const SEQ_HEAD = `${P}an earlier test of this codeunit, B_ChangesSeq, changed number sequence 'R1000SEQ' that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured`;
+  const INSIDE =
+    "; no cell has a Commit(), a Codeunit.Run, a trapped error or another report inside a report";
+  R945["cascade-existing-state"].keeps.push(SEQ_HEAD + INSIDE);
+  R945["cascade-existing-state"].closes.push(
+    // measured safe with invented code only: two endings, and the second sentence
+    `${SEQ_HEAD}; no cell has a Commit() that raised an error`,
+    `${SEQ_HEAD}; no cell has an IsolatedStorage change (Set)`,
+    `${P}an earlier test of this codeunit changed number sequence 'S', and then B_Fails ran: what the later tests read of it is not measured; no cell of the assumption that served it has a test that did not pass between the draws and a read`,
+    // cut short, reworded, another call with brackets, more after it, al-runner's suffix (no real line), a storage key
+    `${SEQ_HEAD}; no cell has a Commit()`,
+    `${SEQ_HEAD}; no cell has a Commit(), a Codeunit.Run or another report inside a report`,
+    `${SEQ_HEAD}; no cell has a Report.Run() that raised an error`,
+    `${SEQ_HEAD}${INSIDE}; and more`,
+    `${SEQ_HEAD}${INSIDE} (timeout)`,
+    `${SEQ_HEAD}${INSIDE}, in an earlier test, A_First`,
+    (SEQ_HEAD + INSIDE).replace("number sequence", "isolated storage key"),
+  );
   // R998 (coord R-998): DO's mutant-phase families, each text measured clean (`/coord/handoff/R-998/probe/`).
   const RR = (m: string) =>
     `${P}RecordRef.${m} on a RecordRef that is not open: BC's error text, and whether Get(RecordId) opens the table of the RecordId, are not pinned (docs/probes-needed.md)`;
