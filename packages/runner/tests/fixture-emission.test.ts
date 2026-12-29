@@ -135,6 +135,9 @@ import { removeScratchDir } from "./helpers/scratch";
 // PR-586 pins; the pre-586 pins above still equal the new manifests with `bcReachLine` removed).
 // R979: each fixture's MutationSelector.Codeunit.al re-pinned for its one new line, `InherentPermissions = X;`; no other
 // file moved.
+// R1521: `memberHash` now holds where the member stands (its owners' headers, the object's type). All five manifests
+// re-pinned (was 378b515c, 4fadbddf, f88ec46b, bb544810, 18dc0ab8). Measured entry by entry: only `memberHash` moved, on
+// every entry, one new value for each old one; no `.al` file moved.
 const PINNED: Record<
   string,
   {
@@ -155,7 +158,7 @@ const PINNED: Record<
         "a43cc904b79ce2152ce9532c87fce1930edca893841e183fb657e95966c4c406",
       "SandboxPricing.Codeunit.al":
         "035508583347b28f48a159981a506eb0d836ef6e31a58c68ae3b1392ae849317",
-      "mutant-manifest.json": "378b515c9a01f59c0ebacd60f6523eab94cbb5f2306bfe8ef2c51bf4c3057b58",
+      "mutant-manifest.json": "260e81dac6027b4116d1a4bc33bfaf5eec53d8ca020646f03b0cb078b87e114a",
     },
   },
   "sandbox-data": {
@@ -220,7 +223,7 @@ const PINNED: Record<
       // R983: comparison blank toggles gain `equivalenceRisk` (was 71d0df78...eaa3).
       // R985: toggle-blank-temporal 2.0.0 and its 17540102D texts, the only change (was 7348aff7...4db8).
       // R14: `ClassifyLevel`'s `empty-block` astHash, the only change (was 23221b92...2658).
-      "mutant-manifest.json": "4fadbddf220fce6eac45e2f63a2d6aafa0eb6ac9003d40bf57bfb5a845f54786",
+      "mutant-manifest.json": "4344a64bbf8dc9e7d372af6bc914c0549779a7c385400eb1607c470f721d3d17",
     },
   },
   "sandbox-hang": {
@@ -233,7 +236,7 @@ const PINNED: Record<
         "91db5782e095e250389e0367a19b933f4e14ed147e040970a4085c4a4c4c84e2",
       "MutationUpgrade.Codeunit.al":
         "ecc6b99d40ce7e6bf92be1e73c0c8609cffa268684613158cb32e8513e317f59",
-      "mutant-manifest.json": "f88ec46b79b906b9412f9e9d0d13c6ceb78b5b19e850f078880fc03b518341d6",
+      "mutant-manifest.json": "8d22c1322bc62c31e7616d0ade09935c39b02408ee50554289dce73ca3cda081",
     },
   },
   "sandbox-harden": {
@@ -247,7 +250,7 @@ const PINNED: Record<
         "84adcb52cad3e21a121f74e84361895869efeeddc576499b0c21ff004598f7c3",
       "MutationUpgrade.Codeunit.al":
         "4a52c84af5a27079132374f5737fb95f13d9721f616e70c2b62f83e6d90d7378",
-      "mutant-manifest.json": "bb544810aa3050d46e3623a27eb7dcffaafd5eb73669802f18a251f8dfd79549",
+      "mutant-manifest.json": "e49ea290ae27ec16a65f32a7c16a2ff524c2f56605c522486c9d854bc78bfbef",
     },
   },
   "sandbox-coverage-probe": {
@@ -265,7 +268,7 @@ const PINNED: Record<
         "42b5f8d119d822359366db5b0c776be4c7c03690f9ab04ae8d5ebfa219370dd1",
       "TwoObjects.Codeunit.al": "0c7bb246a068661665c5890aec73504768c4d5d332985a4b8619097ec25a310e",
       // R983: comparison blank toggles gain `equivalenceRisk` (was 5693e720...c6af).
-      "mutant-manifest.json": "18dc0ab844a89efba2d60bb7ee7e0aa69f2476c262adb50a18074924d780522d",
+      "mutant-manifest.json": "9a974a6c5663844a92d460c8ea640785913db0d97e0387e9031bae8c2a23f328",
     },
   },
 };
