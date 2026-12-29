@@ -49,7 +49,7 @@ jobs:
           rc=$?
           case "$rc" in
             0) echo "LethAL: run completed" ;;
-            8) echo "LethAL: no changed line holds a mutation site; nothing to measure"; rc=0 ;;
+            8) echo "LethAL: no changed app line holds a mutation site; nothing to measure (changed tests are not measured)"; rc=0 ;;
             3) echo "::error::LethAL quarantined the run: it refused to vouch for its own verdicts (see the report's validity)" ;;
             4) echo "::error::LethAL scored nothing: every mutant errored" ;;
             7) echo "::error::LethAL stopped early (time budget or a signal); the report is partial, rerun with --resume and a new --progress-out path" ;;

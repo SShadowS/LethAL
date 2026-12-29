@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**40 of 1487 records have work left (`tracked: PR-NNN` names the coord task).**
+**44 of 1491 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -485,6 +485,9 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1519** · al-runner v3 with `LETHAL_V3_REACH_PRUNE=on`: a partly pruned survivor is stored as if every covering test had run, so a later run without the switch can borrow it through `--skip-known-survivors` · [R1519.md](docs/roadmap/R1519.md) · tracked: PR-979
 - **R1521** · A trigger moved to another field, action or control with the same text looks unchanged to the carry rule: `--resume` gives it the old kill and `--skip-known-survivors` the old survivor, without a run · [R1521.md](docs/roadmap/R1521.md) · done (d15e337cd)
 - **R1523** · A resume does not notice an edit in a file of the app that is not AL (a report layout, a translation, a resource): it carries the old kill, although no test may fail now · [R1523.md](docs/roadmap/R1523.md) · tracked: PR-983
+- **R1526** · A .NET DLL replaced under the same path in an assembly probing folder is noticed by nothing: `--resume` and `--skip-known-survivors` can take over old verdicts · [R1526.md](docs/roadmap/R1526.md) · tracked: PR-993
+- **R1527** · Stored replay evidence of the BC reach prune (`LETHAL_BC_REACH_PRUNE_REUSE=1`) is used again after a change of a layout, of the AL compiler or of LethAL itself · [R1527.md](docs/roadmap/R1527.md) · tracked: PR-994
+- **R1528** · The hybrid gate (`--hybrid-from`) does not compare the app's layouts, translations and resources with those of the al-runner report, so an old al-runner verdict can stand after such an edit · [R1528.md](docs/roadmap/R1528.md) · tracked: PR-994
 
 ## Product gaps a real project hits
 
@@ -717,6 +720,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1363** · On BC for Linux, a survivor, or a kill by a mutant OUTSIDE the saving procedure, that goes through a report save's silent false (R1359) is not listed: the per-test baseline join and a survivor listing need a new recorded field · [R1363.md](docs/roadmap/R1363.md) · closed 2026-12-21 — no test reaches the report helper in any stored run of the suite…
 - **R1421** · Six `#if` shapes that LethAL mutated correctly are refused since R14, because its list of admitted shapes does not hold them · [R1421.md](docs/roadmap/R1421.md) · closed 2026-12-14 — limit: refused whole and named in the report; one Base Application file
 - **R1442** · Texts that a user sees name our own servers and folders (bc1-bc3, server1, Cronus281, /coord/host/sleep.jsonl), and one of them is no longer true · [R1442.md](docs/roadmap/R1442.md) · done (84bd3f4be)
+- **R1525** · `--changed-since`: the output does not say that changed tests are not measured, so a green short run reads as "the tests are fine" · [R1525.md](docs/roadmap/R1525.md) · tracked: PR-984
 
 ## Backends and tooling
 
