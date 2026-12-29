@@ -73,6 +73,15 @@ function writtenByAlc(
   return { covers: (key) => lower.includes(key.toLowerCase()), guessed: false };
 }
 
+/** R1526: whether alc writes the file at this real path when it compiles the project in place (see `writtenByAlc`). */
+export const alcWritesIn =
+  (projectDir: string, platform: NodeJS.Platform = process.platform) =>
+  (path: string): boolean => {
+    const root = realPathOf(resolve(projectDir));
+    const key = slashes(relative(root, path));
+    return /^translations\/[^/]+$/i.test(key) && readAppJson(root, platform).alcFile.covers(key);
+  };
+
 /** Whether files in `Translations/` are left out because alc's own one cannot be named (see `writtenByAlc`). */
 export const alcFileIsGuessed = (
   projectDir: string,

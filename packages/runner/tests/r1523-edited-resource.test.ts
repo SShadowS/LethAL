@@ -1,6 +1,6 @@
 import { Database } from "bun:sqlite";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdtemp, readFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rename, rm, symlink, utimes } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { initParser } from "@lethal/engine";
@@ -88,6 +88,8 @@ class ResourceBackend implements ExecutionBackend {
     private readonly onDeploy: (nth: number) => void | Promise<void>,
     /** Given: the mutant on line LATER does not compile, and this is called at every compile without a deploy. */
     private readonly breaks?: () => void,
+    /** R1526: a DLL that the test calls; "strict" in it makes the test fail on the mutant too. */
+    private readonly dll?: string,
   ) {}
   private compile(manifest: MutantManifest): void {
     if (
@@ -178,7 +180,8 @@ class ResourceBackend implements ExecutionBackend {
         failureMessage: "RunMutant timed out: AbortError",
       };
     }
-    const strict = [this.resource, this.data, this.sidecar].includes("strict");
+    const dll = this.dll === undefined ? "" : await readFile(this.dll, "utf8");
+    const strict = [this.resource, this.data, this.sidecar, dll].includes("strict");
     const notices = readsAppJson && this.description === "green" && this.active.startLine === LATER;
     const fails = red || notices || (this.active.startLine === S && strict);
     return {
@@ -214,6 +217,7 @@ async function world(store = new ResultsStore(":memory:")) {
       tools?: BuildTools;
       onDeploy?: (nth: number) => void | Promise<void>;
       breaks?: () => void;
+      dll?: string;
     } = {},
   ) => {
     await Bun.write(join(dirs.projectDir, "res", "rule.txt"), resource);
@@ -224,6 +228,7 @@ async function world(store = new ResultsStore(":memory:")) {
       test.tools ?? {},
       test.onDeploy ?? (() => {}),
       test.breaks,
+      test.dll,
     );
     events.length = 0;
     const emit = [(e: RunEvent) => events.push(e)];
@@ -460,7 +465,7 @@ describe("R1523: another LethAL, compiler or client driver", () => {
         const again = await run(resource, false, resume, { tools: { alc: "18.1.2" } });
         expect(again).toEqual({ verdict, ran: true });
         expect(run.later()).toBe("survived");
-        const [said, ...more] = run.warned("resume-other-compiler");
+        const [said, ...more] = run.warned("resume-other-build");
         expect(more).toEqual([]);
         expect(said).toContain(before ?? "not known");
         expect(said).toContain("18.1.2");
@@ -655,7 +660,7 @@ describe("R1523: a file edited while the run is on", () => {
         verdict: "killed",
         ran: true,
       });
-      expect(run.warned("resume-other-compiler")).toHaveLength(1);
+      expect(run.warned("resume-other-build")).toHaveLength(1);
     }
   });
 
@@ -802,6 +807,165 @@ describe("R1523: a file edited while the run is on", () => {
     await expect(dies).rejects.toThrow("the process dies here");
     const again = await run("strict", false, { resume: "last", maxGuardsPerBatch: 1 });
     expect(again).toEqual({ verdict: "killed", ran: false });
+  });
+});
+
+describe("R1526: a .NET DLL replaced in an assembly probing folder", () => {
+  beforeAll(async () => {
+    await initParser();
+  });
+  const skip = { skipKnownSurvivors: true };
+
+  /** The project's DLL in its own folder, a second folder, and `go`: one run whose test calls that DLL. */
+  async function dllWorld() {
+    const run = await world();
+    const net = join(run.dirs.projectDir, "..", "netpackages");
+    const second = join(run.dirs.projectDir, "..", "second");
+    const dll = join(net, "Calc.dll");
+    await mkdir(second, { recursive: true });
+    const go = (stopAtLater: boolean, extra: object = {}, more: object = {}) =>
+      run("lax", stopAtLater, { assemblyProbingPaths: [net, second], ...extra }, { dll, ...more });
+    return { run, net, second, dll, go };
+  }
+
+  // Red on master: both flags take the old verdict over.
+  test("resume: a kill and a survivor measured with the old DLL are measured again, by --resume and --resume-run", async () => {
+    for (const resume of ["last", 1])
+      for (const [was, now, verdict] of [
+        ["strict", "lax!!!", "survived"],
+        ["lax!!!", "strict", "killed"],
+      ] as const) {
+        const { run, dll, go } = await dllWorld();
+        await Bun.write(dll, was);
+        await go(true);
+        await Bun.write(dll, now);
+        expect(await go(false, { resume })).toEqual({ verdict, ran: true });
+        const [said, ...more] = run.warned("resume-other-build");
+        expect(more).toEqual([]);
+        expect(said).toContain("assembly probing folders");
+        expect(said).toContain("--resume-run 1");
+        expect(run.warned("resume-baseline-reused")).toEqual([]);
+      }
+  });
+
+  test("history: a survivor measured with the old DLL is measured again", async () => {
+    const { dll, go } = await dllWorld();
+    await Bun.write(dll, "lax!!!");
+    expect(await go(false)).toEqual({ verdict: "survived", ran: true });
+    expect(await go(false, skip)).toEqual({ verdict: "known-survivor", ran: false }); // control
+    await Bun.write(dll, "strict");
+    expect(await go(false, skip)).toEqual({ verdict: "killed", ran: true });
+  });
+
+  test("the size and the date say nothing, and the same DLL copied again is no change", async () => {
+    const at = new Date("2026-01-02T03:04:05Z");
+    for (const [now, ran] of [
+      ["strict", false],
+      ["lax!!!", true],
+    ] as const) {
+      const { dll, go } = await dllWorld();
+      await Bun.write(dll, "strict");
+      await utimes(dll, at, at);
+      await go(true);
+      await rm(dll);
+      await Bun.write(dll, now);
+      if (ran) await utimes(dll, at, at);
+      expect((await go(false, { resume: "last" })).ran).toBe(ran);
+    }
+  });
+
+  test("a file in a subfolder, a new one, one that is gone or moved to the next folder counts; a log or a .pdb does not", async () => {
+    type Dirs = { net: string; second: string };
+    const cases: readonly [string, boolean, (d: Dirs) => Promise<unknown>][] = [
+      ["in a subfolder", true, (d) => Bun.write(join(d.net, "sub", "Deep.dll"), "2")],
+      ["a new native library", true, (d) => Bun.write(join(d.net, "libcalc.so"), "1")],
+      ["a new .json", true, (d) => Bun.write(join(d.net, "Calc.deps.json"), "{}")],
+      ["gone", true, (d) => rm(join(d.net, "sub", "Deep.dll"))],
+      ["moved", true, (d) => rename(join(d.net, "sub", "Deep.dll"), join(d.second, "Deep.dll"))],
+      ["a log", false, (d) => Bun.write(join(d.net, "build.LOG"), "1")],
+      ["a .pdb", false, (d) => Bun.write(join(d.net, "Calc.pdb"), "2")],
+      ["LethAL's own output", false, (d) => Bun.write(join(d.net, "report.json"), "2")],
+    ];
+    for (const [what, ran, change] of cases) {
+      const w = await dllWorld();
+      const outputs = { excludeOutputs: [join(w.net, "report.json")] };
+      await Bun.write(w.dll, "strict");
+      await Bun.write(join(w.net, "sub", "Deep.dll"), "1");
+      await Bun.write(join(w.net, "Calc.pdb"), "1");
+      await go2(w, true, outputs);
+      await change(w);
+      expect([what, (await go2(w, false, { ...outputs, resume: "last" })).ran]).toEqual([
+        what,
+        ran,
+      ]);
+    }
+  });
+  const go2 = (w: Awaited<ReturnType<typeof dllWorld>>, stopAtLater: boolean, extra: object) =>
+    w.go(stopAtLater, extra);
+
+  test("not known, or known on one side only: nothing is taken over", async () => {
+    // A link to a folder is not followed, so the content is not known: the run says so, and lends and takes nothing.
+    const linked = await dllWorld();
+    await Bun.write(linked.dll, "strict");
+    await symlink(linked.second, join(linked.net, "linked"), "junction");
+    await linked.go(true);
+    expect(linked.run.warned("assembly-folders-not-known")).toHaveLength(1);
+    expect(linked.run.store.getRun(1)?.buildInputs?.assemblies).toBeNull();
+    expect((await linked.go(false, { resume: "last" })).ran).toBe(true);
+
+    // Run 1 as a LethAL from before R1526 left it, then as one whose folders were not known.
+    for (const assemblies of [undefined, null]) {
+      const { run, dll, go } = await dllWorld();
+      await Bun.write(dll, "strict");
+      await go(true);
+      run.store.db.run(
+        assemblies === null
+          ? "UPDATE runs SET build_inputs = json_set(build_inputs, '$.assemblies', null) WHERE id = 1"
+          : "UPDATE runs SET build_inputs = json_remove(build_inputs, '$.assemblies') WHERE id = 1",
+      );
+      expect(run.store.getRun(1)?.buildInputs?.assemblies).toBe(assemblies);
+      expect((await go(false, { resume: "last" })).ran).toBe(true);
+      expect(run.warned("resume-other-build")[0]).toContain("not known");
+      expect(run.warned("resume-other-build")[0]).not.toContain("--resume-run 1");
+    }
+  });
+
+  test("control: a project without such a folder records nothing and carries as before", async () => {
+    const run = await world();
+    await run("strict", true);
+    expect(run.store.getRun(1)?.buildInputs).not.toHaveProperty("assemblies");
+    expect((await run("strict", false, { resume: "last" })).ran).toBe(false);
+  });
+
+  // bcdev: the folders are the session's own check, and the run goes on.
+  test("replaced during a run: said by file, nothing taken over from then on, and a later resume starts from scratch", async () => {
+    const { run, dll, go } = await dllWorld();
+    await Bun.write(
+      join(run.dirs.projectDir, "Second.Codeunit.al"),
+      CODEUNIT_AL.replace('50100 "Reader"', '50101 "Second"'),
+    );
+    await Bun.write(dll, "strict");
+    const dies = go(
+      false,
+      { maxGuardsPerBatch: 1 },
+      {
+        onDeploy: async (nth: number) => {
+          if (nth === 2) throw new Error("the process dies here");
+          await Bun.write(dll, "lax!!!");
+        },
+      },
+    );
+    await expect(dies).rejects.toThrow("the process dies here");
+    expect(run.store.getRun(1)?.buildInputs?.assemblies).toBeNull();
+    expect(run.warned("build-inputs-changed-during-run")).toEqual([
+      expect.stringContaining("Calc.dll (changed)"),
+    ]);
+    for (const text of ["strict", "lax!!!"]) {
+      await Bun.write(dll, text);
+      const again = await go(false, { resume: 1, maxGuardsPerBatch: 1 });
+      expect(again).toEqual({ verdict: text === "strict" ? "killed" : "survived", ran: true });
+      expect(run.warned("resume-other-build")).toHaveLength(1);
+    }
   });
 });
 

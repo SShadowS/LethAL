@@ -44,7 +44,7 @@ import {
   v3DependencySkipLines,
   v3MissingDependencyStop,
 } from "./al-runner-v3-backend";
-import { batchBody, exclusionOf } from "./al-runner-v3-baseline-batch";
+import { batchBody, coverageFields, exclusionOf } from "./al-runner-v3-baseline-batch";
 import {
   COVERAGE_PROBES,
   type CoverageAnswer,
@@ -3137,7 +3137,8 @@ export async function tailCutFact(env: V3ProbeEnv, root: string): Promise<V3Fact
 /**
  * R1427, R1431, R1434: the four coverage facts (`al-runner-v3-coverage-facts.ts`), leg C only. The requests have the shape of a
  * baseline's: one-shot per codeunit, through serve per codeunit, and through a fresh daemon in a batch that leaves one out
- * (not for a codeunit with an `OnRun`). Not LethAL's shape: one source folder in place of two, and a 3 s stop.
+ * (not for a codeunit with an `OnRun`). R1537: the daemon is asked for `"hit"`, as a baseline asks, and the one-shot call gives
+ * the full list; both must show the same lines. Not LethAL's shape: one source folder in place of two, and a 3 s stop.
  */
 export async function coverageFacts(env: V3ProbeEnv, root: string): Promise<V3Fact[]> {
   const cache = env.cacheDir !== undefined ? { ALRUNNER_CACHE: resolve(env.cacheDir) } : undefined;
@@ -3240,9 +3241,9 @@ export async function coverageFacts(env: V3ProbeEnv, root: string): Promise<V3Fa
       };
       const base = { command: "runTests", sourcePaths: [dir], testIsolation: "test" };
       return leaveOut !== undefined
-        ? await ask(batchBody(base, [exclusionOf(leaveOut)]))
+        ? await ask(batchBody(base, [exclusionOf(leaveOut)], "hit"))
         : await joined(p.codeunits, (id) =>
-            ask({ ...base, test: exclusionOf(id), coverage: true, perTestCoverage: true }),
+            ask({ ...base, test: exclusionOf(id), ...coverageFields("hit") }),
           );
     } finally {
       await s.close();
