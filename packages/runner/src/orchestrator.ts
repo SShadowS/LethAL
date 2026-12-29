@@ -16626,6 +16626,7 @@ async function digestsOf(
   try {
     const published = sources.kind === "published";
     const xml = published && readPackageEntry(Buffer.from(sources.pkg), "NavxManifest.xml");
+    // `appInputsOfPackage` throws for a package without that entry, so `text` is never the word "null".
     const inputs = published
       ? { ...appInputsOfPackage(sources.pkg), text: String(xml) }
       : await readAppJsonInputs(cfg.testDir);
