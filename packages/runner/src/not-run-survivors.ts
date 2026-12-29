@@ -28,7 +28,10 @@ export interface MemberSite {
 /**
  * R1530: per mutant, the refused baseline tests (qualified names, sorted) that had run code of its procedure or trigger
  * before v3 refused them, from the coverage R609 keeps. `rows`: the refused baseline rows only. By NAME: an overload, or a
- * second trigger of the same name in one object, counts as reached too, so it can name too many tests, never too few.
+ * second trigger of the same name in one object, counts as reached too.
+ * It names too few where the row's own coverage lacks a line the test may run on BC: code after the refusal, and the START
+ * lines (R1431: the login and the codeunit's `OnRun`), which al-runner gives to the request's first test only. Those are
+ * left out on purpose: they hold the first test's body too, so every mutant that test covers would be marked.
  */
 export function refusedReach(
   rows: readonly { readonly ref: TestMethodRef; readonly coverage?: CoverageMap }[],
@@ -36,7 +39,26 @@ export function refusedReach(
   const nameOf = new Map(
     rows.map((r) => [testKeyOf(r.ref), `${r.ref.codeunitName}.${r.ref.method}`]),
   );
-  const { byMember, byObject, byObjectUnnamed } = buildCoverageIndex(rows);
+  // A hit that no member could be named for (`namingGaps`) counts as an entry without a name: the whole object.
+  const { byMember, byObject, byObjectUnnamed } = buildCoverageIndex(
+    rows.map((r) =>
+      r.coverage?.namingGaps === undefined
+        ? r
+        : {
+            ref: r.ref,
+            coverage: {
+              ...r.coverage,
+              entries: [
+                ...r.coverage.entries,
+                ...r.coverage.namingGaps.map(({ objectType, objectId }) => ({
+                  objectType,
+                  objectId,
+                })),
+              ],
+            },
+          },
+    ),
+  );
   return (m) => {
     const member = m.procedureName || m.triggerName || "";
     const at = "refused reach";

@@ -147,7 +147,10 @@ class Stub implements ExecutionBackend {
         failureMessage: `NotRun: out-of-scope: x ${V3_NOT_RUN_SUFFIX}`,
         operation: "completed-accepted",
         runnerRow: "runner-refused",
-        ...(reached === "unknown" ? {} : { coverage: coverageOf(reached) }),
+        // As al-runner says it (R1431): the request began with `Calls`, whose row holds the start lines.
+        ...(reached === "unknown"
+          ? {}
+          : { coverage: { ...coverageOf(reached), startedBy: "Calls" } }),
       };
     }
     this.ran.push(this.active);
@@ -265,6 +268,26 @@ describe("R1530: which survivor is marked", () => {
     const site = { objectType: "table", codeunitId: 79001, procedureName: "" };
     expect(reach({ ...site, triggerName: "OnInsert" })).toEqual([REFUSED]);
     expect(reach({ ...site, objectType: "codeunit", procedureName: "Price" })).toEqual([]);
+  });
+
+  // Red: leave `namingGaps` out of refusedReach.
+  test("a hit no member could be named for counts for the whole object, and for no other object", () => {
+    const ref = { codeunitId: 79100, codeunitName: "Pricing Tests", method: "Refused" };
+    const namingGaps = [{ objectType: "Table", objectId: 79001 }];
+    const reach = refusedReach([
+      { ref, coverage: { granularity: "procedure", entries: [], namingGaps } },
+    ]);
+    const site = { objectType: "table", codeunitId: 79001, procedureName: "" };
+    expect(reach({ ...site, triggerName: "OnInsert" })).toEqual([REFUSED]);
+    expect(reach({ ...site, objectType: "codeunit", procedureName: "Price" })).toEqual([]);
+  });
+
+  // A KNOWN LIMIT, on purpose: the start lines (login, OnRun; R1431) are in the FIRST test's row, beside that test's own
+  // body, so they mark nothing. Red: give refusedReach the start lines too (`startLinesOf`).
+  test("code a refused test reaches only by its request's start lines is not marked: the first test's lines hold all four", async () => {
+    const s = await setup();
+    const r = await s.run({ refused: { Refused: ["Rate"], RefusedToo: [] } });
+    expect(markedMembers(r)).toEqual(["Rate"]);
   });
 
   // THE KNOWN LIMIT: what a test would run after its refusal is in no coverage. This test holds it, it does not praise it.

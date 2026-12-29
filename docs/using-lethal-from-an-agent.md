@@ -589,6 +589,8 @@ placeholder), when no other code ran just before it. A lost answer looks the sam
   - `markedSurvivors` counts each marked row once, and `markedForBoth` the rows with both reasons. `scoreIfMarkedWereKills` is the
     score if every marked row were a kill. `mutationScore` does not change; compare gates and trends on `mutationScore`.
   - **An unmarked survivor can be false too.** A refused test may reach code only after the point of its refusal, and nothing shows that.
+    Code that it runs only through its codeunit's `OnRun` or the login is not marked either, because al-runner gives those lines to the first
+    test of the request, mixed with that test's own (R1431).
     `refusedTests` counts the refused tests; for `refusedTestsWithoutReach` of them it is not known what they had run.
   - **When `reachedByRefusedTest` is absent, it is not known, and does not mean none:** a report from before R1530, a run with coverage off,
     or no refused test with stored coverage. A bcdev report never has it.

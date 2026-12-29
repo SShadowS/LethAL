@@ -429,6 +429,7 @@ export function refusedNearbyNoteOf(qualifiedTests: readonly string[]): string {
 export function refusedNearbyTests(note: string): readonly string[] | undefined {
   return namesInNote(note, V3_REFUSED_NEARBY_TAG, REFUSED_NEARBY_END);
 }
+// ponytail: a codeunit name that holds ", " comes back in pieces. They are only shown, and confirm refuses names it cannot find.
 function namesInNote(note: string, tag: string, endText: string): readonly string[] | undefined {
   const [, text, ...more] = note.split(tag);
   if (text === undefined) return [];
@@ -440,7 +441,8 @@ function namesInNote(note: string, tag: string, endText: string): readonly strin
 /**
  * R1530: a survivor in a procedure (or trigger) that a refused test had run before v3 refused it, so that test may kill it
  * on BC. Read from the refused test's stored coverage (R609). Limits: a test that would reach the procedure only after its
- * refusal is not named, nor is one without stored coverage; two triggers of one name in one object count as one.
+ * refusal is not named, nor one without stored coverage, nor one that reaches it only by the codeunit's `OnRun` or the
+ * login (`refusedReach`); two triggers of one name in one object count as one.
  */
 const REFUSED_REACHED_END =
   ": refused by v3 at baseline after it had run code of this procedure or trigger";

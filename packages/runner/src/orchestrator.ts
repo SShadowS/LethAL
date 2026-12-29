@@ -12803,7 +12803,9 @@ async function runSessionBody(
           if (faced === undefined || covering === undefined) return undefined;
           // R1523: the candidates were read before the build; a change since then has its own warning.
           if (takeOver.refused("history") !== undefined) return undefined;
-          if (reachedByRefused(m).length > 0) return undefined; // R1530: marked, so it runs again
+          // R1530: marked, so it runs again. "Only alone" is not asked here: the earlier run measured this survivor with
+          // its tests in a normal request, which is the better answer (a row that WAS only alone then is no candidate).
+          if (reachedByRefused(m).length > 0) return undefined;
           if (faced === null) return "no-record";
           return facedEveryCoveringTest(faced, covering) ? "lent" : "not-faced";
         };
