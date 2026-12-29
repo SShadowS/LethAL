@@ -121,6 +121,21 @@ describe("PR-244: keepNearMiss", () => {
         "NotRun: out-of-scope: an earlier test of this codeunit changed number sequence 'S', and then T2_Second ran: what the later tests read of it is not measured; no cell of the assumption that served it has a test that did not pass between the draws and a read",
       )?.entry,
     ).toBe("cascade-existing-state");
+    // Another refusal that only quotes such a change. Red: let the `cascade` condition look anywhere in the text.
+    expect(
+      keepNearMiss(
+        "NotRun: out-of-scope: an earlier test of this codeunit (T changed number sequence x) was stopped at the time limit, and --skip-after-timeout does not run the rest of the codeunit",
+      ),
+    ).toBeUndefined();
+  });
+  // R1539. Red: ask 7 words of the nearest form.
+  test("an entry of 7 words whose nearest form has 6 still gives a near-miss", () => {
+    expect(
+      [
+        "KeyRef.FieldCount on a KeyRef that was never assigned (not pinned)",
+        "ordering of the character U+516C (no known collation weight)",
+      ].map((t) => keepNearMiss(`NotRun: out-of-scope: ${t}`)?.entry),
+    ).toEqual(["keyref-method-never-assigned", "collation-no-weight-measured"]);
   });
   test("an unrelated unkept refusal is not a near-miss", () => {
     expect(

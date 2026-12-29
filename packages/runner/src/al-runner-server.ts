@@ -1566,7 +1566,7 @@ export const V3_SERVE_SAFE_REFUSALS: Readonly<Record<string, RegExp>> = {
    * with R-955's kit (`/coord/handoff/PR-931/kit/`). It takes SAFE_TAIL, holds no `(`, `)`, `;`, no line break (the
    * note's set) and no second refusal. Every other ending, and a clause on another kind, still closes the daemon.
    * R1539: one ending with brackets, literal: a partner project met it on edge-add508f78. Measured clean on that build with
-   * the same kit (`/coord/handoff/PR-989/safety/`) and on that project (`direct/`). al-runner's other endings with brackets,
+   * the same kit (`/coord/handoff/PR-989/safety/`). al-runner's other endings with brackets,
    * and its second sentence ("... and then <test> ran"), are not met in a real project yet, so they close.
    */
   "cascade-existing-state": new RegExp(
@@ -1704,6 +1704,10 @@ function nearMissWords(s: string): Set<string> {
   );
 }
 
+/** A regex's source without escapes and character classes, so every bracket and bar that is left is group syntax. */
+const groupsAndWords = (re: RegExp): string =>
+  re.source.replace(/\\.|\[(?:\\.|[^\]\\])*\]/g, " ").replace("NotRun: out-of-scope: ", "");
+
 /**
  * PR-244: the literal words of a keep entry's regex, in the ONE form of it that is nearest to a text's words (`have`).
  * R1539: each group gives one alternative (an optional group may give nothing), innermost first. Counting all of them
@@ -1713,8 +1717,7 @@ function nearMissWords(s: string): Set<string> {
 function nearestFormWords(re: RegExp, have: ReadonlySet<string>): Set<string> {
   const near = (form: string): number =>
     [...nearMissWords(form)].reduce((n, w) => n + (have.has(w) ? 0.2 : -0.8), 0);
-  // Escapes and character classes first, so every bracket and bar that is left is group syntax.
-  let src = re.source.replace(/\\.|\[(?:\\.|[^\]\\])*\]/g, " ");
+  let src = groupsAndWords(re);
   for (let before = ""; before !== src; ) {
     before = src;
     src = src.replace(
@@ -1727,13 +1730,14 @@ function nearestFormWords(re: RegExp, have: ReadonlySet<string>): Set<string> {
             ),
     );
   }
-  return nearMissWords(src.replace("NotRun: out-of-scope: ", ""));
+  return nearMissWords(src);
 }
 
 /**
  * PR-244: for a refusal text that no keep entry matches, the keep entry with a form whose literal words it holds
- * at least 80% of (forms of 7+ words only): a reworded kept refusal. `undefined` for a kept text
- * or when no entry is close. Warning only: it never changes a keep decision.
+ * at least 80% of: a reworded kept refusal. R1539: a cascade refusal over a changed number sequence or storage key is
+ * named however few it holds. `undefined` for a kept text or when no entry is close. Warning only: it never changes a
+ * keep decision.
  */
 export function keepNearMiss(
   text: string,
@@ -1743,13 +1747,13 @@ export function keepNearMiss(
   let best: { entry: string; found: number; size: number } | undefined;
   // R1539: al-runner words this refusal in several ways, one of them far from the kept one: each is named, however far.
   const cascade =
-    /^NotRun: out-of-scope: an earlier test of this codeunit\b.* changed (?:number sequence|isolated storage key) /.test(
+    /^NotRun: out-of-scope: an earlier test of this codeunit(?:, [^,\n]+,)? changed (?:number sequence|isolated storage key) '/.test(
       text,
     );
   for (const [entry, re] of Object.entries(V3_SERVE_SAFE_REFUSALS)) {
     const words = nearestFormWords(re, have);
-    // PR-244 amendment 2: at least 7 literal words (`yaml-list-indent` has 7).
-    if (words.size < 7) continue;
+    // PR-244 amendment 2: at least 7 literal words in the entry (`yaml-list-indent` has 7); its nearest form may have 6.
+    if (nearMissWords(groupsAndWords(re)).size < 7 || words.size < 6) continue;
     let found = 0;
     for (const w of words) if (have.has(w)) found += 1;
     if (

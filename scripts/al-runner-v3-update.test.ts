@@ -847,6 +847,21 @@ linuxOnly("T19: the v3 update gate", () => {
       expect(await edgeOnce({ ...deps, cascadeEndings })).toBe("pass");
       expect(seen.logs.some((l) => l.includes("CASCADE ENDINGS NOT READ"))).toBe(true);
     });
+    // Red: drop `candidate` or the infra-fail condition.
+    test("not on --regate (no new build) and not on an infra-fail", async () => {
+      let calls = 0;
+      const cascadeEndings = async () => {
+        calls += 1;
+        return [];
+      };
+      await setup();
+      const re = fake({ outcome: "pass", receiptSha: sha("alpha2") });
+      re.deps.versionOf = async () => "alrunner 3.0.0-alpha.2 (91253f2d6)";
+      await updateOnce({ ...re.deps, cascadeEndings }, { regateAt: REGATE_COMMIT });
+      await setup();
+      await edgeOnce({ ...edgeOf({ outcome: "infra-fail" }).deps, cascadeEndings });
+      expect(calls).toBe(0);
+    });
   });
 
   // PR-618: the family sweep, the candidate against current per cell; a report, never a verdict.

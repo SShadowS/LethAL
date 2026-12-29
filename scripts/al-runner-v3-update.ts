@@ -3048,11 +3048,13 @@ export function realDeps(
         sentences: await file(CASCADE_SOURCES.sentences, commit),
         endings: await file(CASCADE_SOURCES.endings, commit),
       });
-      return cascadeEndingLines(
-        await at(candidate),
-        // A file that `current`'s commit does not have: read as empty, which prints every unkept text.
-        await at(current).catch(() => ({ sentences: "", endings: "" })),
-      );
+      // `current`'s source not fetched: read as empty, which prints every unkept text, after a line with the reason.
+      const unread: string[] = [];
+      const cur = await at(current).catch((err) => {
+        unread.push(`current's source (${current}) was not fetched: ${String(err).slice(0, 300)}`);
+        return { sentences: "", endings: "" };
+      });
+      return [...unread, ...cascadeEndingLines(await at(candidate), cur)];
     },
     // PR-618: two sweeps in this process's own slot (no nested heavy-slot: the gate's peak covers one al-runner at a
     // time); a sweep that exits non-zero throws, and gateOne logs it loudly

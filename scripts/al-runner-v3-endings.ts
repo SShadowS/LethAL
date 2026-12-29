@@ -12,6 +12,10 @@ export const CASCADE_SOURCES = {
   endings: "crates/al-vm/src/storage_checkpoint/runner_rollback.rs",
 } as const;
 
+// ponytail: the method names of edge-add508f78 (crates/al-vm/src/sessionops.rs), by hand; a new one there is not built here.
+const STORAGE_METHODS = ["Set", "SetNotText", "SetEncrypted", "SetEncryptedNotText", "Delete"];
+const SEQUENCE_METHODS = ["Insert", "Restart", "Delete"];
+
 /** The text of each file of `CASCADE_SOURCES` at one al-runner commit. */
 export interface CascadeSource {
   readonly sentences: string;
@@ -39,7 +43,7 @@ export function cascadeEndingLines(candidate: CascadeSource, current: CascadeSou
 }
 
 /**
- * Every such refusal the source can give, and those no rule keeps. Throws, with what it could not read, when the source has
+ * Every such refusal the source can give (with the method names above), and those no rule keeps. Throws, with what it could not read, when the source has
  * another shape than this reads: "0 unkept" is never said about a source that was not read.
  */
 export function unkeptCascadeTexts(src: CascadeSource): {
@@ -64,12 +68,18 @@ export function unkeptCascadeTexts(src: CascadeSource): {
     throw new Error(
       `read ${variants.length} endings in ${CASCADE_SOURCES.endings}, without a text for: ${unread.join(", ") || "any"}`,
     );
+  // One text per match arm: an arm this pattern skips (a guard, for one) would hide its ending.
+  const arms = shown.split("=>").length - 1;
+  if (arms !== texts.length || texts.some((t) => t.text.endsWith("\\")))
+    throw new Error(
+      `read ${texts.length} text(s) of ${arms} arms in ${CASCADE_SOURCES.endings}, or one is cut at an escaped quote`,
+    );
   // "{why}, in an earlier test, {test}" wraps any other ending.
   const plain = texts
     .filter((t) => !t.text.includes("{why}"))
     .flatMap((t) =>
       t.text.includes("{method}")
-        ? [t.text.includes("IsolatedStorage") ? "Set" : "Insert", "Delete"].map((m) =>
+        ? (t.text.includes("IsolatedStorage") ? STORAGE_METHODS : SEQUENCE_METHODS).map((m) =>
             t.text.replace("{method}", m),
           )
         : [t.text],
@@ -85,9 +95,14 @@ export function unkeptCascadeTexts(src: CascadeSource): {
   const heads = [
     ...(sentences ?? "").matchAll(/"(an earlier test of this codeunit[^"]* changed [^"]*)"/g),
   ].map((m) => (m[1] ?? "").replaceAll("{routine}", "T2_Second").replace(/'\{\w*\}'/, "'LETHAL'"));
-  if (heads.filter((h) => h.includes("{}")).length < 2)
+  const there = (sentences ?? "").split('"an earlier test of this codeunit').length - 1;
+  if (
+    heads.filter((h) => h.includes("{}")).length < 2 ||
+    heads.length !== there ||
+    heads.some((h) => h.endsWith("\\"))
+  )
     throw new Error(
-      `read ${heads.length} sentence(s) in ${CASCADE_SOURCES.sentences}, fewer than two of them with an ending`,
+      `read ${heads.length} sentence(s) of ${there} in ${CASCADE_SOURCES.sentences}, fewer than two of them with an ending, or one is cut at an escaped quote`,
     );
   const refusals = heads.flatMap((h) =>
     h.includes("{}") ? all.map((e) => h.replace("{}", e)) : [h],
