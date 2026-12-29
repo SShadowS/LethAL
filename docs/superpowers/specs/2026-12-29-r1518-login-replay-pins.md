@@ -65,6 +65,22 @@ codeunit can take a recording made for another one.
 | 5 (new) | H | plain | 3: takes G's recording | 2 |
 | 6 (new) | H | plain and nonce 2 | 3: a real login | 3 |
 
+### Added after the review, before these requests ran: the carry walk
+
+A carry walk has no entries, so its files are read from disk, and al-runner's key does not hold a text read from disk
+(`resource_reads.rs`, `ResourceReads::texts`). What keeps a walk from taking another request's recording is another rule:
+al-runner drops its engine, and the recordings with it, when a resource file on disk changed (`Compiled::set_resources`).
+Nothing in our gate measured that rule. Two walks over G are added, in the form LethAL sends (`strictOrder`, no entries):
+
+| request | file on disk | replayed | kept |
+|---|---|---|---|
+| 7 (new) | plain and nonce 3 | 1 | 1 |
+| 8 (new) | plain and nonce 4 | 1 | 1 |
+
+The counts start again at each walk, because the engine is new. Inside one walk al-runner records one login and replays it
+once. That pair, 1 and 1, was already seen for a walk over G alone in a hand probe; request 8 straight after it was not. If the engine were
+kept, request 7 would count on from 3 and 3, or request 8 from 1 and 1, and the pin would fail.
+
 ## What decides
 
 - Everything as above on edge-add508f78: the fact reads `matches`.
