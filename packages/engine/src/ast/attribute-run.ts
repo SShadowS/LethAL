@@ -3,6 +3,7 @@
  * schemata can hash a member WITH its attributes. One copy: runner's `memberRun` keeps its policy
  * (widen for a test procedure, narrow otherwise, `andTrivia` for R-371's parts) on top of this.
  */
+import { ALNodeKind } from "./node-kinds";
 import { ARM_MARKERS as PREPROC_BRANCH_MARKER, TRIVIA_KINDS as TRIVIA } from "./preproc-arms";
 import type { ALSyntaxNode } from "./syntax-node";
 
@@ -119,3 +120,18 @@ export const spanText = (source: string, run: AttributeRun): string =>
  */
 export const memberSpanText = (source: string, member: ALSyntaxNode): string =>
   spanText(source, attributeRun(member, false, member.endIndex, true));
+
+/**
+ * R1521: the header of what a trigger belongs to, `field(2; Alpha; Integer)` or `action(DoIt)`: the source of the nearest
+ * enclosing block up to its `{` (the object's own header for an object trigger). A trigger's name and text do not say
+ * whose it is, so the same text moved to another field looked unchanged. `""` for a procedure: its name is in the key.
+ * With no such block the trigger's position stands in: only an unedited file keeps it, so nothing carries by mistake.
+ */
+export function triggerOwnerText(source: string, member: ALSyntaxNode): string {
+  if (member.kind !== ALNodeKind.trigger) return "";
+  for (let owner = member.parent; owner !== null; owner = owner.parent) {
+    const brace = owner.children.find((c) => c.rawKind === "{");
+    if (brace !== undefined) return source.slice(owner.startIndex, brace.startIndex).trim();
+  }
+  return `@${member.startIndex}`;
+}

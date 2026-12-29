@@ -135,6 +135,9 @@ import { removeScratchDir } from "./helpers/scratch";
 // PR-586 pins; the pre-586 pins above still equal the new manifests with `bcReachLine` removed).
 // R979: each fixture's MutationSelector.Codeunit.al re-pinned for its one new line, `InherentPermissions = X;`; no other
 // file moved.
+// R1521: a trigger's `memberHash` now holds its owner's header. sandbox-data's and sandbox-harden's manifests re-pinned
+// (was 4fadbddf, bb544810). Measured entry by entry over all five: only `memberHash` moved, on every trigger entry (71
+// and 2) and on no other; no `.al` file moved.
 const PINNED: Record<
   string,
   {
@@ -220,7 +223,7 @@ const PINNED: Record<
       // R983: comparison blank toggles gain `equivalenceRisk` (was 71d0df78...eaa3).
       // R985: toggle-blank-temporal 2.0.0 and its 17540102D texts, the only change (was 7348aff7...4db8).
       // R14: `ClassifyLevel`'s `empty-block` astHash, the only change (was 23221b92...2658).
-      "mutant-manifest.json": "4fadbddf220fce6eac45e2f63a2d6aafa0eb6ac9003d40bf57bfb5a845f54786",
+      "mutant-manifest.json": "0f63b517ddb6a5d0d763c2ef0ee95c19ea060ffdabe6aadca4d8c153d7024844",
     },
   },
   "sandbox-hang": {
@@ -247,7 +250,7 @@ const PINNED: Record<
         "84adcb52cad3e21a121f74e84361895869efeeddc576499b0c21ff004598f7c3",
       "MutationUpgrade.Codeunit.al":
         "4a52c84af5a27079132374f5737fb95f13d9721f616e70c2b62f83e6d90d7378",
-      "mutant-manifest.json": "bb544810aa3050d46e3623a27eb7dcffaafd5eb73669802f18a251f8dfd79549",
+      "mutant-manifest.json": "a74fd36588a2f9a291fd6da9bb4db2af6e700f05cdbd69cd3497b4a0faf354af",
     },
   },
   "sandbox-coverage-probe": {

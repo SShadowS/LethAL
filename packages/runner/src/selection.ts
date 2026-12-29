@@ -237,7 +237,9 @@ export interface CurrentCarrySide {
  *   hash (R474). No renumbering can move a verdict onto it: a twin in another file has another
  *   file, a twin in this file is not a singleton. An edit inside the member (an `exit;` before the
  *   statement, a retargeted `[EventSubscriber]`) changes the hash, so nothing carries; an entry or
- *   a row without a hash (before R474) carries nothing here. Edits OUTSIDE the member (callers,
+ *   a row without a hash (before R474) carries nothing here. A trigger's hash also holds the header
+ *   of its field, action or control (R1521), so a trigger row from before that is run again once.
+ *   Edits OUTSIDE the member (callers,
  *   globals, table definitions, other subscribers, the `#if` context) still do not stop it.
  * - Otherwise nothing carries and `m` runs.
  *

@@ -13,6 +13,7 @@ import {
   memberSpanText,
   procedureLikeNameNode,
   renamedMemberCoverageNames,
+  triggerOwnerText,
   visit,
 } from "@lethal/engine";
 import { type TierResolver, dedupeSpecs } from "./dedup";
@@ -589,7 +590,8 @@ export interface MutantManifestEntry {
   readonly identityOrdinal?: number;
   /**
    * R474: SHA-256 of the enclosing member's RAW source (`memberSpanText`: from its first
-   * attribute, attribute-only `#if` wrappers included, to its end); `""` at object level. NOT part
+   * attribute, attribute-only `#if` wrappers included, to its end) and, for a trigger, the header of
+   * the field, action or control it belongs to (R1521); `""` at object level. NOT part
    * of the identity key: rule 2 of `carryRecord` also requires it equal, so a verdict carries across
    * an edit only into an unchanged member. Absent on a manifest written before R474, which carries
    * nothing under rule 2 and is never given an invented hash.
@@ -926,7 +928,10 @@ export async function writeInstrumentedProject(input: WriteInput): Promise<void>
       if (member === null) return "";
       let hash = memberHashes.get(member.startIndex);
       if (hash === undefined) {
-        hash = createHash("sha256").update(memberSpanText(f.source, member)).digest("hex");
+        hash = createHash("sha256")
+          .update(memberSpanText(f.source, member))
+          .update(triggerOwnerText(f.source, member))
+          .digest("hex");
         memberHashes.set(member.startIndex, hash);
       }
       return hash;
