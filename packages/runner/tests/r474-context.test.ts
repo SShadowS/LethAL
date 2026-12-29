@@ -301,7 +301,12 @@ describe("R474: rule 2 carries only into an unchanged enclosing member", () => {
         const { id } = store.db.query("SELECT MAX(id) AS id FROM runs").get() as { id: number };
         const warned = (code: string) =>
           events.flatMap((e) => (e.type === "warning" && e.code === code ? [e.message] : []));
-        return { rows: rowsB(report), ran: backend.activated, warned, id };
+        // R1550: `<line> <run> <date>` per row of B, "-" where the report names no run.
+        const measured = report.mutants
+          .filter((m) => m.operatorName === OP && m.file.endsWith(B))
+          .map((m) => `${m.line} ${m.measuredIn?.runId ?? "-"} ${m.measuredIn?.startedAt ?? "-"}`)
+          .sort();
+        return { rows: rowsB(report), ran: backend.activated, warned, id, measured };
       };
       return { store, run, edit: () => p.writeA(["X := 3;"]) };
     }
@@ -430,6 +435,75 @@ describe("R474: rule 2 carries only into an unchanged enclosing member", () => {
         const next = await w.run(KILLS_S, { skipKnownSurvivors: true });
         expect(next.rows).toEqual([`${B} @8 killed`, `${B} @9 known-survivor`]);
       }
+    });
+
+    // R1550: a reused row names the run that MEASURED it, not the run it was read from.
+    const backdate = (store: ResultsStore, id: number) =>
+      store.db.run("UPDATE runs SET started_at = '2026-01-02 03:04:05' WHERE id = ?", [id]);
+    const DAY = "2026-01-02T03:04:05Z";
+
+    test("R1550: a survivor skipped run after run names the first run and its date; a measured row names none", async () => {
+      const w = await world();
+      const first = await w.run({});
+      expect(first.measured).toEqual(["8 - -", "9 - -"]);
+      backdate(w.store, first.id);
+      for (let i = 0; i < 2; i++) {
+        const next = await w.run({}, { skipKnownSurvivors: true });
+        expect(next.rows).toEqual([`${B} @8 known-survivor`, `${B} @9 known-survivor`]);
+        expect(next.measured).toEqual([`8 ${first.id} ${DAY}`, `9 ${first.id} ${DAY}`]);
+      }
+    });
+
+    test("R1550: twins measured in different runs each name their own run", async () => {
+      const w = await world([S, S]);
+      const first = await w.run(KILLS_S);
+      backdate(w.store, first.id);
+      const second = await w.run({}, { skipKnownSurvivors: true });
+      expect(second.rows).toEqual([`${B} @8 survived`, `${B} @9 known-survivor`]);
+      expect(second.measured).toEqual(["8 - -", `9 ${first.id} ${DAY}`]);
+      backdate(w.store, second.id);
+      const third = await w.run({}, { skipKnownSurvivors: true });
+      expect(third.rows).toEqual([`${B} @8 known-survivor`, `${B} @9 known-survivor`]);
+      expect(third.measured).toEqual([`8 ${second.id} ${DAY}`, `9 ${first.id} ${DAY}`]);
+    });
+
+    // Each run dies one statement later, so each one measures something: a run that measured nothing keeps no verdict.
+    const CHAIN = [S, "Y := 5;", "X := 7;", "X := 9;"];
+    const DIES_AT = (line: number) => ({ [`${B}:${line}`]: "abort" }) as const;
+
+    test.each([
+      ["survived", {}],
+      ["killed", KILLS_S],
+    ])("R1550: a `%s` carried by two resumes names the first run", async (verdict, s) => {
+      const w = await world(CHAIN);
+      const first = await w.run({ ...s, ...DIES_AT(9) });
+      backdate(w.store, first.id);
+      const second = await w.run({ ...s, ...DIES_AT(10) }, { resume: "last" });
+      const third = await w.run({ ...s, ...DIES_AT(11) }, { resume: "last" });
+      for (const next of [second, third]) {
+        expect(next.ran).not.toContain(`${B}:8`);
+        expect(next.rows).toContain(`${B} @8 ${verdict}`);
+        expect(next.measured).toContain(`8 ${first.id} ${DAY}`);
+      }
+    });
+
+    test("R1550: a row that was reused before the column existed names no run, never the run it was read from", async () => {
+      const w = await world();
+      await w.run({});
+      const second = await w.run({}, { skipKnownSurvivors: true });
+      w.store.db.run("UPDATE mutants SET measured_run = NULL WHERE run_id = ?", [second.id]);
+      const third = await w.run({}, { skipKnownSurvivors: true });
+      expect(third.rows).toEqual([`${B} @8 known-survivor`, `${B} @9 known-survivor`]);
+      expect(third.measured).toEqual(["8 - -", "9 - -"]);
+
+      const r = await world(CHAIN);
+      await r.run(DIES_AT(9));
+      const resumed = await r.run(DIES_AT(10), { resume: "last" });
+      r.store.db.run("UPDATE mutants SET measured_run = NULL WHERE run_id = ?", [resumed.id]);
+      const again = await r.run(DIES_AT(11), { resume: "last" });
+      expect(again.ran).not.toContain(`${B}:8`);
+      expect(again.rows).toContain(`${B} @8 survived`);
+      expect(again.measured).toContain("8 - -");
     });
   });
 

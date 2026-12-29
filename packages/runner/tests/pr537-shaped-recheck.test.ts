@@ -92,6 +92,7 @@ const carried = (id: string, verdict: string, covering: string[]): RunEventInput
     guardReached: true,
     reachedBy: ["Pair Tests.First"],
     reachMeasuredInRun: 7,
+    measuredIn: { runId: 7, startedAt: "2026-12-29T10:00:00Z" },
   }) as RunEventInput;
 const BASELINE: RunEventInput = {
   type: "baseline-batch-finished",
@@ -523,13 +524,14 @@ describe("PR-537: the fold", () => {
     ]);
     const m1 = r.mutants.find((x) => x.mutantCode === "M1");
     expect(m1).toMatchObject({ verdict: "killed", killingTest: "Second", durationMs: 3000 });
-    for (const k of ["carried", "guardReached", "reachedBy", "reachMeasuredInRun"])
+    for (const k of ["carried", "guardReached", "reachedBy", "reachMeasuredInRun", "measuredIn"])
       expect(m1 !== undefined && k in m1).toBe(false);
     expect(r.mutants.find((x) => x.mutantCode === "M2")).toMatchObject({
       verdict: "survived",
       carried: true,
       durationMs: 500,
       reachMeasuredInRun: 7,
+      measuredIn: { runId: 7, startedAt: "2026-12-29T10:00:00Z" },
     });
     expect(r.resumedFrom).toMatchObject({ runId: 7, carriedMutants: 1 });
     // the earlier run's test time is missing for both, killed now or not

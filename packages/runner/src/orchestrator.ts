@@ -13677,7 +13677,41 @@ async function runSessionBody(
           lent.add(m.mutantId);
           // The report row is unchanged (`coveringTests` [], this run ran it against nothing); the
           // STORE row keeps the source's list, so the run after this one can lend it again.
-          const rowId = record(cfg.store, runId, m, "known-survivor", outcomes, batchIdx, emit);
+          const rowId = record(
+            cfg.store,
+            runId,
+            m,
+            "known-survivor",
+            outcomes,
+            batchIdx,
+            emit,
+            undefined, // killingTest
+            undefined, // failureNote
+            undefined, // cause
+            undefined, // durationMs
+            undefined, // coveringTests
+            undefined, // coverageAttribution
+            undefined, // guardObserved
+            undefined, // carried
+            undefined, // strandedSkip
+            undefined, // runner
+            undefined, // runnerDisagreement
+            undefined, // runnerDisagreementTest
+            undefined, // fromRunId
+            undefined, // permissionRefusedTest
+            undefined, // killingTestFailure
+            undefined, // unplaceable
+            undefined, // killPosition
+            undefined, // reach
+            undefined, // killingTestRef
+            undefined, // reproduction
+            undefined, // stopEvidence
+            undefined, // acrossRestart
+            undefined, // costMs
+            undefined, // prune
+            undefined, // coveredByStart
+            history.measuredRun.get(m.mutantId),
+          );
           cfg.store.keepFacedTests(rowId, faced);
         }
         if (noRecord.length > 0) {
@@ -13834,6 +13868,7 @@ async function runSessionBody(
               undefined, // costMs
               undefined, // prune
               byStart,
+              carried.measuredRun,
             );
             carriedNow.push(m);
             if (restartMode || resumeState.priorAcrossRestart) {
@@ -22635,7 +22670,16 @@ export function record(
   },
   // R1431: the `coveringTests` only their request's start lines added (`startNamesOf`); see `MutantOutcome.coveredByStart`.
   coveredByStart?: readonly string[],
+  // R1550: the run that measured a REUSED verdict, when known (`MutantOutcome.measuredIn`). Passed only by the resume
+  // replay and the lending site. NOT `fromRunId`: that run can itself have reused the verdict.
+  measuredRun?: number,
 ): number {
+  if (measuredRun !== undefined && carried !== true && verdict !== "known-survivor") {
+    throw new Error(
+      "record(): measuredRun on a verdict measured in this run — caller-contract violation (R1550)",
+    );
+  }
+  const measured = measuredRun !== undefined ? { measuredIn: store.measuredIn(measuredRun) } : {};
   const key = identityKeyOf(m);
   const byStart = coveredByStart !== undefined ? { coveredByStart } : {};
   // R1317: a carried reach was measured by an earlier run, never this one, so it must name that run.
@@ -22720,6 +22764,7 @@ export function record(
           },
         }
       : {}),
+    ...(measuredRun !== undefined ? { measuredRun } : {}),
   };
   const mutantRowId =
     prune === undefined || pruneMarker === undefined
@@ -22751,6 +22796,7 @@ export function record(
       ? { guardReached: reach.guardReached, reachedBy: reach.reachedBy }
       : {}),
     ...carriedReach,
+    ...measured,
     ...(carried === true ? { carried: true } : {}),
     ...(killingTest !== undefined ? { killingTest } : {}),
     // C02-06 decision 14: `SessionOutcome` only, never store, never an event (see the parameter's
@@ -22789,6 +22835,7 @@ export function record(
       ...(runner !== undefined ? { runner } : {}),
       ...(acrossRestart === true ? { acrossRestart: true as const } : {}),
       ...carriedReach,
+      ...measured,
     });
   } else if (strandedSkip === true) {
     if (failureNote === undefined) {
@@ -22825,6 +22872,7 @@ export function record(
       ...(runnerDisagreement !== undefined ? { runnerDisagreement } : {}),
       ...(runnerDisagreementTest !== undefined ? { runnerDisagreementTest } : {}),
       ...(permissionRefusedTest !== undefined ? { permissionRefusedTest } : {}),
+      ...measured,
     });
   }
   return mutantRowId;

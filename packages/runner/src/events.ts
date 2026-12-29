@@ -48,7 +48,7 @@ import type {
   NotInstrumentedFile,
 } from "./report";
 import type { CoverageAttribution } from "./selection";
-import type { CarryHidden, MutantVerdict, RunnerKind } from "./store";
+import type { CarryHidden, MeasuredIn, MutantVerdict, RunnerKind } from "./store";
 
 /** Bumped independently of `REPORT_SCHEMA_VERSION`. Consumers ignore unknown event types. */
 export const STREAM_SCHEMA_VERSION = 1;
@@ -745,6 +745,8 @@ export type RunEventInput =
       readonly verdict: MutantVerdict;
       readonly batchIndex: number;
       readonly durationMs: number;
+      /** R1550: on a `known-survivor` only, see `MutantOutcome.measuredIn` (report.ts). */
+      readonly measuredIn?: MeasuredIn;
       /**
        * PR-599 (R1300): every call this mutant cost, by role, in ms of wall time on the session's monotonic clock (a
        * suspend is outside it). `covering` is `durationMs`; the others are what it leaves out: the warm replay of a
@@ -877,6 +879,8 @@ export type RunEventInput =
       readonly guardReached?: boolean;
       readonly reachedBy?: readonly string[];
       readonly reachMeasuredInRun?: number;
+      /** R1550: see `MutantOutcome.measuredIn` (report.ts). `fromRunId` is only the run it was read from. */
+      readonly measuredIn?: MeasuredIn;
       /**
        * PR-456: this survivor was measured on a database the server has since lost (carried across a
        * restart), or on a run that carried one. The fold derives the caveat `resumed-across-restart`

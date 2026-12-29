@@ -884,6 +884,22 @@
           "reachMeasuredInRun": {
             "type": "number"
           },
+          "measuredIn": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "runId",
+              "startedAt"
+            ],
+            "properties": {
+              "runId": {
+                "type": "number"
+              },
+              "startedAt": {
+                "type": "string"
+              }
+            }
+          },
           "carried": {
             "type": "boolean"
           },

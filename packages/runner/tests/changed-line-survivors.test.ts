@@ -139,6 +139,30 @@ describe("PR-77: changedLineSurvivors", () => {
     expect(r?.counted.map((m) => m.mutantCode)).toEqual(["M1"]);
   });
 
+  test("R1550: the section says how many counted survivors were reused, and from which runs", () => {
+    const lent = { verdict: "known-survivor" } as const;
+    const from = (runId: number, day: string) => ({
+      measuredIn: { runId, startedAt: `${day}T10:00:00Z` },
+    });
+    const r = changedLineSurvivors(
+      report({
+        mutants: [
+          mutant({ mutantCode: "M1", ...lent }),
+          mutant({ mutantCode: "M2", ...lent, ...from(4, "2026-12-29") }),
+          mutant({ mutantCode: "M3", carried: true, ...from(3, "2026-12-28") }),
+          mutant({ mutantCode: "M4", carried: true, ...from(3, "2026-12-28") }),
+          mutant({ mutantCode: "M5" }),
+        ],
+      }),
+    );
+    expect(r?.counted).toHaveLength(5);
+    expect(renderChangedLineSurvivors(r as never).split("\n")).toContain(
+      "4 of them were not measured in this run but taken from an earlier one: 2 from run 3 (2026-12-28), 1 from run 4 (2026-12-29), 1 from a run that is not known. They are counted",
+    );
+    const none = changedLineSurvivors(report({ mutants: [mutant({ mutantCode: "M5" })] }));
+    expect(renderChangedLineSurvivors(none as never)).not.toContain("not measured in this run");
+  });
+
   test("a quarantined or time-budget report marks the section partial", () => {
     const q = changedLineSurvivors({
       ...report({ mutants: [] }),
