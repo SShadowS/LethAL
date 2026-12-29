@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**44 of 1497 records have work left (`tracked: PR-NNN` names the coord task).**
+**44 of 1498 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -1545,6 +1545,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1529** · al-runner keeps a number sequence that a passing test inserted before a trapped error, and BC removes it, so a later test of the codeunit can read another state (upstream #12434) · [R1529.md](docs/roadmap/R1529.md) · closed 2026-12-29 — reported upstream as al-runner #12434; the fix is theirs, no work of ours
 - **R1535** · al-runner keeps an action's Enabled value from before TestPage.GoToKey, so the next Invoke does nothing and a test BC passes can fail (upstream #10295, still so on edge-add508f78) · [R1535.md](docs/roadmap/R1535.md) · closed 2026-12-29 — an al-runner fault, open upstream as #10295; nothing to build in LethAL
 - **R1539** · al-runner worded a cascade refusal in new ways, no keep rule took them, and nothing warned: the daemon closed and the codeunit's later tests were left out · [R1539.md](docs/roadmap/R1539.md) · tracked: PR-989
+- **R1537** · al-runner v3: each baseline request built and sent the coverage of every statement of the app and the test app, though LethAL reads only those that ran · [R1537.md](docs/roadmap/R1537.md) · done (c2601e0845bcc21f693312a6ccb365ab5ec47ada)
 
 ---
 

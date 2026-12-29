@@ -1781,12 +1781,11 @@ describe("R885: demo data, on the one-shot path", () => {
   test("R886: resumeInputs names the sidecar's sha256 (or none) and the demo-data switch", async () => {
     const dll = join(await mkdtemp(join(tmpdir(), "r886-")), "AlDotNetSidecar.dll");
     await writeFile(dll, "built");
-    const sha256 = createHash("sha256").update("built").digest("hex");
     const l = await layout();
     const mk = (extra: Partial<AlRunnerV3Config>) =>
       backendOf(l, fakeV3(allPass).spawn, fakeAlc().io, extra);
     expect(await mk({ dotnetSidecar: dll, downloadDemoData: false }).resumeInputs()).toMatchObject({
-      dotnetSidecar: sha256,
+      dotnetSidecar: expect.stringMatching(/^[0-9a-f]{64}$/),
       downloadDemoData: false,
     });
     expect(await mk({ downloadDemoData: true }).resumeInputs()).toMatchObject({
@@ -1970,6 +1969,95 @@ describe("R885: demo data, on the one-shot path", () => {
       }
   });
 
+  // Red: drop `assertFolders` from `deploy`'s catch.
+  test("R1526: a compile that fails after a DLL was replaced names the DLL; the digest moves with the DLL, and is absent when the folder is not known", async () => {
+    const l = await layout();
+    const net = join(l.root, "netpackages");
+    await mkdir(net);
+    const dll = join(net, "Calc.dll");
+    await writeFile(dll, "old");
+    const extra = { assemblyProbingPaths: [net] };
+    const alc = fakeAlc((p) => p !== l.testDir);
+    const b = backendOf(l, fakeV3(allPass).spawn, alc.io, extra);
+    await b.resumeInputs();
+    expect(await b.deploy(l.batch).catch((e: unknown) => e)).toBeInstanceOf(AlcCompileError);
+    await writeFile(dll, "new");
+    const err = await b.deploy(l.batch).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(AlRunnerV3InputChangedError);
+    expect(String(err)).toContain(`${dll} (changed)`);
+    // Red: let the isolation compiles keep alc's error: a mutant or the app is blamed for the DLL.
+    for (const compile of [() => b.compileCheck(l.batch), () => b.compilePlainCheck(l.batch)]) {
+      await expect(compile()).rejects.toBeInstanceOf(AlRunnerV3InputChangedError);
+      await writeFile(dll, "old");
+      await expect(compile()).rejects.toBeInstanceOf(AlcCompileError);
+      await writeFile(dll, "new");
+    }
+    // Red: keep the reference when `setNotify` starts the next session: nothing changed during that one.
+    b.setNotify(() => {});
+    await b.resumeInputs();
+    expect(await b.deploy(l.batch).catch((e: unknown) => e)).toBeInstanceOf(AlcCompileError);
+
+    const digest = async () => {
+      const d = backendOf(l, fakeV3(allPass).spawn, fakeAlc().io, extra);
+      await d.resumeInputs();
+      Object.assign(d, { heldFiles: [] });
+      return d.inputsSha256();
+    };
+    const first = await digest();
+    expect(first).toMatch(/^[0-9a-f]{64}$/);
+    expect(await digest()).toBe(first);
+    await writeFile(dll, "newer");
+    expect(await digest()).not.toBe(first);
+    await symlink(l.deps, join(net, "linked"), "junction");
+    expect(await digest()).toBeUndefined();
+  });
+
+  test("R1526: a probing folder above everything: what LethAL, al-runner and alc write in it is no change, an .al file is", async () => {
+    const l = await layout();
+    const appJson = join(l.testDir, "app.json");
+    const app = JSON.parse(await readFile(appJson, "utf8"));
+    await writeFile(
+      appJson,
+      JSON.stringify({ ...app, name: "Tests", features: ["TranslationFile"] }),
+    );
+    const cacheDir = join(l.root, "cache");
+    const b = backendOf(l, fakeV3(allPass).spawn, fakeAlc().io, {
+      assemblyProbingPaths: [l.root],
+      cacheDir,
+    });
+    await b.resumeInputs();
+    const write = async (...at: string[]) => {
+      const path = join(...at);
+      await mkdir(resolve(path, ".."), { recursive: true });
+      await writeFile(path, "x");
+      return b.probingFolders().changed(true);
+    };
+    expect(await write(l.scratch, "more", "a.dll")).toEqual([]);
+    expect(await write(cacheDir, "a.dll")).toEqual([]);
+    expect(await write(l.testDir, "Translations", "Tests.g.xlf")).toEqual([]);
+    expect(await write(l.testDir, "Translations", "Tests.da-DK.xlf")).toHaveLength(1);
+  });
+
+  // Red: warn at each read; or give a value that two runs can share.
+  test("R1526: a sidecar folder that cannot be read whole: one warning, never the same key twice, no digest", async () => {
+    const l = await layout();
+    const helper = await mkdtemp(join(tmpdir(), "r1526-"));
+    await writeFile(join(helper, "AlDotNetSidecar.dll"), "v1");
+    await symlink(l.deps, join(helper, "linked"), "junction");
+    const b = backendOf(l, fakeV3(allPass).spawn, fakeAlc().io, {
+      dotnetSidecar: join(helper, "AlDotNetSidecar.dll"),
+    });
+    const said: string[] = [];
+    b.setNotify((code) => said.push(code));
+    const one = (await b.resumeInputs()).dotnetSidecar;
+    const two = (await b.resumeInputs()).dotnetSidecar;
+    expect(one).toStartWith("not known");
+    expect(two).not.toBe(one);
+    expect(said.filter((c) => c === "al-runner-v3-sidecar-folder-not-known")).toHaveLength(1);
+    Object.assign(b, { heldFiles: [] });
+    expect(b.inputsSha256()).toBeUndefined();
+  });
+
   // Red: leave the packages, or the files passed to al-runner, out of the digest.
   test("R1435: the inputs digest is absent before the session's start, and moves with a package, a file and the sidecar", async () => {
     const l = await layout();
@@ -2003,7 +2091,6 @@ describe("R885: demo data, on the one-shot path", () => {
     await mkdir(join(dir, "dotnet-sidecar"));
     const dll = join(dir, "dotnet-sidecar", "AlDotNetSidecar.dll");
     await writeFile(dll, "v1");
-    const sha = (s: string) => createHash("sha256").update(s).digest("hex");
     const l = await layout();
     const key = async () =>
       (
@@ -2012,12 +2099,18 @@ describe("R885: demo data, on the one-shot path", () => {
           dotnetSidecar: false,
         }).resumeInputs()
       ).dotnetSidecar;
-    expect(await key()).toBe(sha("v1"));
+    const v1 = await key();
+    expect(v1).not.toBe("none");
     // unchanged: the same key, so --resume passes
-    expect(await key()).toBe(sha("v1"));
+    expect(await key()).toBe(v1);
     // rebuilt beside an unchanged binary: the key moves, so --resume refuses
     await writeFile(dll, "v2");
-    expect(await key()).toBe(sha("v2"));
+    expect(await key()).not.toBe(v1);
+    // R1526: .NET reads the files beside the DLL too, so one of those moves it as well
+    await writeFile(dll, "v1");
+    expect(await key()).toBe(v1);
+    await writeFile(join(dir, "dotnet-sidecar", "AlDotNetSidecar.runtimeconfig.json"), "{}");
+    expect(await key()).not.toBe(v1);
   });
 
   test("R886: the default is the pinned build's own sidecar, used only while the file keeps its recorded sha256", async () => {
@@ -5234,6 +5327,25 @@ describe("R780: the cross-session test-app compile cache", () => {
     expect(warm.err).toBeUndefined();
     expect(warm.testCompiles).toBe(0);
     expect(warm.b.testAppCacheStats()).toEqual({ hits: 1, misses: 0 });
+  });
+
+  // Red: leave the content out of the key (the second run is a hit); or do not read it again after the compile.
+  test("R1526: another DLL in a probing folder is another key, and one swapped during the compile writes no proof", async () => {
+    const e = await env();
+    const net = join(e.l.root, "netpackages");
+    await mkdir(net);
+    const dll = join(net, "Calc.dll");
+    await writeFile(dll, "one");
+    const cfg = { assemblyProbingPaths: [net] };
+    expect((await deployWith(e, base(), { cfg })).testCompiles).toBe(1);
+    expect((await deployWith(e, base(), { cfg })).testCompiles).toBe(0);
+    await writeFile(dll, "two");
+    expect((await deployWith(e, base(), { cfg })).testCompiles).toBe(1);
+    expect(await markers(e)).toHaveLength(2);
+    await writeFile(dll, "three");
+    const swapped = await deployWith(e, base(), { cfg, duringTest: () => writeFile(dll, "four") });
+    expect(swapped.err).toBeUndefined();
+    expect(await markers(e)).toHaveLength(2);
   });
 
   test("R811: a clean project still compiles in place, and a backslash one takes another key", async () => {
