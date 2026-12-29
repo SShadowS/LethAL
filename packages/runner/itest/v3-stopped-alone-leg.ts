@@ -62,7 +62,21 @@ codeunit 76451 "Stopped Install"
     end;
 }
 `,
-  "tests/src/StoppedTests.Codeunit.al": `// Leg SA (R1530). S2 covers all of Price and checks nothing. S4 would kill, but S3 changed the sequence that it reads. Invented.
+  "tests/src/StoppedRow.Table.al": `// Leg SA (R1530): S1 writes a row here. Invented.
+table 76452 "Stopped Row"
+{
+    fields
+    {
+        field(1; Id; Integer) { }
+    }
+    keys
+    {
+        key(PK; Id) { Clustered = true; }
+    }
+}
+`,
+  "tests/src/StoppedTests.Codeunit.al": `// Leg SA (R1530). S2 covers all of Price and checks nothing. S4 would kill, but S3 changed the sequence that it reads. al-runner
+// serves such a read after a plain S3; it stops S4 because S1 also writes a row under AutoRollback. Invented.
 codeunit 76450 "Stopped Tests"
 {
     Subtype = Test;
@@ -71,13 +85,13 @@ codeunit 76450 "Stopped Tests"
         Logic: Codeunit "Stopped Logic";
 
     [Test]
-    procedure S1_NoTargetCode()
+    [TransactionModel(TransactionModel::AutoRollback)]
+    procedure S1_WritesARow()
     var
-        Sum: Integer;
+        Row: Record "Stopped Row";
     begin
-        Sum := 1 + 2;
-        if Sum <> 3 then
-            Error('1 + 2 gave %1, not 3', Sum);
+        Row.Id := 1;
+        Row.Insert();
     end;
 
     [Test]
