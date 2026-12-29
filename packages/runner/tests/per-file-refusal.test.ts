@@ -323,7 +323,9 @@ describe("R307: sandbox-data is byte-identical with the trial in place", () => {
       // R1477: only DataMainListExt.PageExt.al's and DataSwapOps.Codeunit.al's comments moved it, rewritten at the
       // same length (was 003def7f...9dd, ruling orchestrator 2026-12-18); the manifest did not move.
       // R1521: only the manifest moved it, by `memberHash` (was 6f31ebcf...dfcf); no `.al` moved.
-      "1850ebc40b71543369e52809e78c4798ae0951361ed90cdea4a71a3dd309ccd0",
+      // R1477: only one comment line each in DataCaseOps, DataSetOps and DataTemporalOps moved it, at the same length
+      // (was 1850ebc4...ccd0); the manifest did not move.
+      "10e77463bb742b8e197e38d9df019e56be349859d6a8915e7e9e608320546819",
     );
   }, 60_000);
 });
