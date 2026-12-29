@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**45 of 1500 records have work left (`tracked: PR-NNN` names the coord task).**
+**46 of 1501 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -494,6 +494,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1542** · `lethal verify` did not notice an edit of a layout, translation or resource since the run: it judged new tests on a build that does not hold the edit · [R1542.md](docs/roadmap/R1542.md) · tracked: PR-998
 - **R1543** · An equivalence mark could move to another trigger: neither its key nor the numbering digest says which field, action or control the trigger belongs to · [R1543.md](docs/roadmap/R1543.md) · tracked: PR-998
 - **R1544** · al-runner v3 with `LETHAL_V3_CARRY_WALK=off` or `LETHAL_V3_CARRY_SKIP=off`: a later run without the switch can borrow a survivor through `--skip-known-survivors` that it would have killed · [R1544.md](docs/roadmap/R1544.md) · tracked: PR-998
+- **R1545** · `--resume` takes an older unfinished run, or says there is none, without a word about a newer unfinished run it passed over, for example one made with another al-runner build · [R1545.md](docs/roadmap/R1545.md) · tracked: PR-998
 
 ## Product gaps a real project hits
 
