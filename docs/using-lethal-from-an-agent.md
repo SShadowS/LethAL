@@ -185,8 +185,10 @@ run took 2 to 4 minutes on a quiet machine with 2 lanes. A good result says noth
 measured, and the summary says so (R1525). A deleted line adds no mutant; name the procedure's lines with `--lines`.
 
 **After a change to tests, use `--changed-tests`** (al-runner-v3 only). It needs one finished full run in the same `--db`,
-made with the same settings and with `"isolation": "test"` in the `alRunnerV3` section. Read `changedTests` in the report,
-not a score: `mutationScore` is null.
+made with the same settings and with `"isolation": "test"` in the `alRunnerV3` section. The default, `auto`, is refused, so
+set this before the full run you will compare with. The price: a test that passes only when it runs alone is not green
+under `test`, and survivors in codeunits with a once-only setup are not rechecked (R1269). Read `changedTests` in the
+report, not a score: `mutationScore` is null.
 - **Start with `changedTests.older.kills`.** It accounts for every kill of the older run, and `all` is the sum of the
   others:
   - `lost`: no covering test kills it any more. Strengthen the test. `older.settled` names each one; with `redTests`, a
@@ -214,7 +216,12 @@ not a score: `mutationScore` is null.
 - With `checked.batches` 0 nothing was checked: there was nothing to measure, so the whole suite did not run, and every
   older kill is not known. The summary says it first, and the exit code is `8`.
 - `changedTests.planned.unseen` names edited code of the test app that no test is seen to reach. If a test does reach it,
-  by a road LethAL does not follow, that test is missing from the changed ones.
+  by a road LethAL does not follow, that test is missing from the changed ones. If another test is seen to reach that code,
+  the list does not name it, and the missing test is not mentioned at all.
+- A survivor that LethAL marks as possibly false (R1553) is `not-known`, with the mark as `why`, and never a lost kill. The
+  mark `[v3-refused-test-nearby]` alone does not take the answer away: it stands beside it as `note`.
+- An older kill by time-out is never held or lost, unless both runs had the same `--mutant-timeout-ms`: without it the time
+  limit follows the slowest passing test, so it need not be the same in both runs (R1554).
 - When the app changed too, the summary says so. Run `--changed-since` for that part; the two flags do not go together.
 - Known limit: coverage places triggers by object only, so a kill in a trigger is measured or not known, never held.
 

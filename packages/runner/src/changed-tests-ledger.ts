@@ -5,6 +5,7 @@
  */
 import { resolveKiller } from "./hybrid-gate";
 import type { SessionOutcome } from "./report";
+import { survivorDoubt } from "./survivor-doubt";
 
 // Flat on purpose: scripts/generate-schemas.ts reads members, not heritage.
 /** A kill or an error of the older run, before any test of this run was asked. */
@@ -68,6 +69,8 @@ export interface ChangedTestsSettledRow {
   readonly by?: string;
   /** Tests that do not pass now and cover it: they may kill it once they pass. */
   readonly redTests?: readonly string[];
+  /** With `not-killed`: what LethAL marks the survivor with. It does not take the answer away. */
+  readonly note?: string;
 }
 
 /** An older row this run says nothing of. */
@@ -150,7 +153,11 @@ export const LEDGER_WHY = {
 const WALKED = "[singleinstance-carry-walked]";
 
 type Now =
-  | { readonly now: ChangedTestsSettledRow["now"]; readonly by?: string | undefined }
+  | {
+      readonly now: ChangedTestsSettledRow["now"];
+      readonly by?: string | undefined;
+      readonly note?: string;
+    }
   | { readonly why: string };
 type State = "held" | Now;
 
@@ -195,9 +202,10 @@ export function ledgerOf(f: LedgerFacts): ChangedTestsOlder {
     if (against !== undefined) return { why: against };
     if (o.verdict === "no-coverage") return { now: "not-reached" };
     // Only a survivor ran every test that covers it, and each one passed (R198).
-    return r.together && o.failureNote?.includes(WALKED) !== true
-      ? { why: LEDGER_WHY.noWalk }
-      : { now: "not-killed" };
+    if (r.together && o.failureNote?.includes(WALKED) !== true) return { why: LEDGER_WHY.noWalk };
+    const doubt = survivorDoubt(o.failureNote);
+    if (doubt === undefined) return { now: "not-killed" };
+    return "why" in doubt ? doubt : { now: "not-killed", note: doubt.beside };
   };
   const settle = (r: ChangedTestsOlderRow): State => {
     const why = notHeld(r);
@@ -216,7 +224,11 @@ export function ledgerOf(f: LedgerFacts): ChangedTestsOlder {
       return { why: `it can be ${each.length} mutants of today, and ${killed.length} are killed` };
     if (each.length === 0) return { why: LEDGER_WHY.noReason };
     const reached = each.some((x) => "now" in x && x.now === "not-killed");
-    return { now: reached ? "not-killed" : "not-reached" };
+    const notes = [...new Set(each.flatMap((x) => ("now" in x ? (x.note ?? []) : [])))];
+    return {
+      now: reached ? "not-killed" : "not-reached",
+      ...(notes.length > 0 ? { note: notes.join(" ") } : {}),
+    };
   };
 
   const kills = { held: 0, heldApart: 0, killed: 0, lost: 0, notKnown: 0 };
@@ -242,6 +254,7 @@ export function ledgerOf(f: LedgerFacts): ChangedTestsOlder {
         now: state.now,
         ...(state.by !== undefined ? { by: state.by } : {}),
         ...(state.now !== "killed" && red.length > 0 ? { redTests: red } : {}),
+        ...(state.note !== undefined ? { note: state.note } : {}),
       });
     }
   }

@@ -18,6 +18,7 @@ import {
   type ChangedTestsAnswer,
   type ChangedTestsRun,
 } from "./changed-tests-run";
+import { UNSURE, marksIn } from "./survivor-doubt";
 import { testDigestKey } from "./test-digest";
 
 // Flat on purpose: scripts/generate-schemas.ts reads members, not heritage.
@@ -96,6 +97,8 @@ export interface ChangedTestsAnswered {
   readonly answer: "killed" | "not-killed" | "not-reached" | "not-known";
   /** With `not-known`. */
   readonly why?: string;
+  /** With `not-killed`: what LethAL marks the survivor with. It does not take the answer away. */
+  readonly note?: string;
   /** `Codeunit.Method`; with `killed`. */
   readonly killingTest?: string;
 }
@@ -409,6 +412,7 @@ export function changedTestsLines(record: ChangedTestsRecord): string[] {
     `  Of ${p.plan.reached.length} other mutant(s) of today the changed tests reach: ${count("killed")} now killed by them, ${count("not-killed")} not killed by the changed tests (the other tests were not asked), ${count("not-reached")} not reached in this run, ${open.length} not known${open.length > 0 ? ":" : "."}`,
     ...shown(open.map(({ site, why }) => `    ${at(site)}${why !== undefined ? `: ${why}` : ""}`)),
   );
+  lines.push(...markedLine("not killed by the changed tests", answers));
   if (p.plan.notReached > 0)
     lines.push(`  Not measured: ${p.plan.notReached} that no changed test that passes reaches.`);
   const missed = new Set(checked.left.map((l) => l.site.mutantCode));
@@ -432,6 +436,7 @@ function olderLines(run: number, o: ChangedTestsOlder): string[] {
   const lines = [
     `  Of ${k.all} kill(s) in run ${run}: ${k.lost} LOST, killed by no covering test any more; ${k.killed} still killed (${same} by the same test, ${killedNow.length - same - unnamed} by another, ${unnamed} where that is not known); ${k.held} held (an unchanged test had killed it, passes now and enters its procedure); ${k.heldApart > 0 ? `${k.heldApart} held, but not fully proven (${o.apart.join("; ")}); ` : ""}${k.notKnown} NOT KNOWN.`,
     ...shown(lost.map(lostLine)),
+    ...markedLine("LOST", lost),
   ];
   if (e.all > 0)
     lines.push(
@@ -439,7 +444,7 @@ function olderLines(run: number, o: ChangedTestsOlder): string[] {
     );
   const by = new Map<string, string[]>();
   for (const r of o.notKnown) {
-    const why = `${r.was === "kill" ? "kills" : "errors"} not known, ${r.why}`;
+    const why = `${r.was === "kill" ? "kills" : "errors"} not known, ${reasonOf(r.why)}`;
     by.set(why, [...(by.get(why) ?? []), `    ${place(r)}${killerOf(r)}`]);
   }
   // The known limit last: it stands in every run, so it must not hide what this edit did.
@@ -455,8 +460,25 @@ function olderLines(run: number, o: ChangedTestsOlder): string[] {
   return lines;
 }
 
+const marks = (note: string): string => [...new Set(marksIn(note))].map((m) => `[${m}]`).join(" ");
+
+/** A mark's note names tests, so it differs from row to row: one group for each kind of mark, not for each row. */
+const reasonOf = (why: string): string =>
+  why.startsWith(UNSURE) ? `${UNSURE}${marks(why)} (the JSON report has each row's note)` : why;
+
+/** One line for all answers that stand with a mark beside them, with the first note in full. */
+function markedLine(what: string, rows: ReadonlyArray<{ readonly note?: string }>): string[] {
+  const notes = rows.flatMap((r) => r.note ?? []);
+  const [first] = notes;
+  return first === undefined
+    ? []
+    : [
+        `  ${notes.length} of those ${what} have a mark beside them (the JSON report has each row's note). The first: ${first}`,
+      ];
+}
+
 const lostLine = (r: ChangedTestsSettledRow): string =>
-  `    ${r.mutants.join(", ")} ${place(r)}${killerOf(r)}${r.now === "not-reached" ? "; no test reaches it now" : ""}${r.redTests !== undefined ? `; ${r.redTests.join(", ")} covers it and does not pass now, so it may kill it once it passes` : ""}`;
+  `    ${r.mutants.join(", ")} ${place(r)}${killerOf(r)}${r.now === "not-reached" ? "; no test reaches it now" : ""}${r.redTests !== undefined ? `; ${r.redTests.join(", ")} covers it and does not pass now, so it may kill it once it passes` : ""}${r.note !== undefined ? `; marked ${marks(r.note)}` : ""}`;
 
 /**
  * What the run decided. `nothing-known`: it asked and got no answer, or a changed test does not pass, or coverage

@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { MutantManifestEntry } from "@lethal/schemata";
 import type { CoverageEntry, CoverageMap, TestMethodRef, TestOutcome } from "../src/backend";
 import type { ChangedTests } from "../src/changed-tests";
+import { WHY } from "../src/changed-tests-plan";
 import type { ProbeRow } from "../src/changed-tests-probe";
 import {
   BASELINE_WHY,
@@ -13,6 +14,7 @@ import {
   toMeasure,
 } from "../src/changed-tests-run";
 import type { StoredVerdictRow } from "../src/store";
+import { UNSURE } from "../src/survivor-doubt";
 
 const ref = (codeunitId: number, method: string): TestMethodRef => ({
   codeunitId,
@@ -111,6 +113,7 @@ const plan = (over: Over = {}) =>
     },
     refused: new Map(),
     tests: [T, N, U],
+    autoLimit: false,
     probe: async () => PROBE,
     ...over,
   });
@@ -314,6 +317,15 @@ describe("checkAgainstBaseline: an asked row where nobody kills it now", () => {
     );
   });
 
+  test("R1554: a kill by time-out, where the limit follows the baseline", async () => {
+    const timedOut = { was: but(1, { verdict: "timeout-killed" as const }) };
+    expect(await noLoss(1, [...PROBE, holds], { ...timedOut, autoLimit: true })).toBe(
+      WHY.timeLimit,
+    );
+    expect(await noLoss(1, [...PROBE, holds], timedOut)).toBeUndefined();
+    expect(await noLoss(1, [...PROBE, holds], { autoLimit: true })).toBeUndefined();
+  });
+
   test("coverage cannot say that its killer does not reach it", async () => {
     const blind: ProbeRow[] = [row(T, ["Survived"]), { ref: N, verdict: { outcome: "pass" } }];
     expect(await noLoss(1, [...blind, holds])).toBe(BASELINE_WHY.cannotTell);
@@ -389,5 +401,12 @@ test("answerOf: never a survivor, and a result that moved between probe and base
   expect(go("error", undefined, "BC said no")).toEqual({ answer: "not-known", why: "BC said no" });
   expect(go("error")).toEqual({ answer: "not-known", why: "the mutant ended as error" });
   expect(go("survived", flipped)).toMatchObject({ answer: "not-known" });
+  // R1553: no row holds the mark of such a mutant, so the answer must.
+  const [alone, near] = ["[v3-only-alone-tests] C.T", "[v3-refused-test-nearby] C.T"];
+  expect(go("survived", undefined, alone)).toEqual({
+    answer: "not-known",
+    why: `${UNSURE}${alone}`,
+  });
+  expect(go("survived", undefined, near)).toEqual({ answer: "not-killed", note: near });
   expect(answerOf("survived", ["1::n"], flipped, undefined)).toEqual({ answer: "not-killed" });
 });

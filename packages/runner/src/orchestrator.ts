@@ -11706,6 +11706,8 @@ async function runSessionBody(
       same,
       refused: coverageRefused,
       tests,
+      // `olderRunFor` has refused an older run with another setting.
+      autoLimit: cfg.mutantTimeoutMs === undefined,
       probe: async () => {
         const startedMs = monoNow();
         const rows = await runProbe({

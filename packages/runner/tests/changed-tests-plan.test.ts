@@ -76,6 +76,7 @@ const plan = ({ killedBy = [], ...over }: Over) =>
     tests: [T, U],
     codeunits: new Set([1]),
     unchanged: new Set(["Other.U", "Other.V"]),
+    autoLimit: false,
     reach: () => [],
     ...over,
   });
@@ -105,6 +106,15 @@ describe("planMeasurement: a kill of the older run", () => {
     expect(rows({ was, is: other, killedBy: [T], same: edited() })).toEqual(["M1 | asked"]);
     const timeout = [row(1, { verdict: "timeout-killed" })];
     expect(rows({ was: timeout, is, killedBy: [T] })).toEqual(["M1 | asked"]);
+  });
+
+  test("R1554: a kill by time-out is not held where the limit follows the baseline, nor measured for it", () => {
+    const timeout = { was: [row(1, { verdict: "timeout-killed" })], is, killedBy: [U] };
+    expect(rows({ ...timeout, autoLimit: true })).toEqual([`M1 | ${WHY.timeLimit}`]);
+    const p = plan({ ...timeout, autoLimit: true, reach: () => ["1::t"] });
+    expect(p.ask.size + p.reached.size).toBe(0);
+    expect(rows(timeout)).toEqual(["M1 | open"]);
+    expect(rows({ was, is, killedBy: [U], autoLimit: true })).toEqual(["M1 | open"]);
   });
 
   test("asked too: no killer known", () => {
