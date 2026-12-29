@@ -353,10 +353,13 @@ export function identitySiteKey(
   return [file, startIndex, endIndex, operatorName].join("\0");
 }
 
+/** What an identity tuple reads of a site: a mutant, or a site refused before its mutant was made (R1549). */
+export type IdentitySite = Pick<MutationSpec, "before" | "operatorName" | "operatorVersion">;
+
 /** R374: the identity fields the writer's row carries for `spec`, from ONE place, so a run-wide
  *  numbering and the manifest row cannot build two different tuples for one mutant. */
 export function identityFieldsOf(
-  spec: MutationSpec,
+  spec: IdentitySite,
   headerName: string,
 ): Pick<
   MutantManifestEntry,
@@ -389,7 +392,7 @@ export interface IdentityEntry {
  *  rule (`objectHeadersOf` + `attributeHeader`). Throws exactly where the writer would. */
 export function identityEntriesOf(
   { path, source, root }: Pick<InstrumentedFile, "path" | "source" | "root">,
-  deduped: readonly MutationSpec[],
+  deduped: readonly IdentitySite[],
 ): IdentityEntry[] {
   const headers = objectHeadersOf(source, path, root);
   return deduped.map((spec) => {
@@ -751,7 +754,7 @@ function coverageArmNamesOf(spec: MutationSpec, cache: Map<number, string[]>): s
   return names;
 }
 
-function procedureNameOf(spec: MutationSpec): string {
+function procedureNameOf(spec: IdentitySite): string {
   const proc = enclosingProcedureLike(spec.before);
   if (proc === null) return "";
   const nameNode = procedureLikeNameNode(proc);
@@ -801,7 +804,7 @@ function splitIsLocal(proc: ALSyntaxNode): boolean {
  * as no-coverage — no error, no failing test, just a tier that appears to have
  * nothing to run.
  */
-function triggerNameOf(spec: MutationSpec): string | undefined {
+function triggerNameOf(spec: IdentitySite): string | undefined {
   let current: ALSyntaxNode | null = spec.before;
   while (current !== null) {
     if (current.kind === ALNodeKind.trigger) {

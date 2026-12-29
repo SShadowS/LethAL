@@ -34,6 +34,7 @@ import {
   type FlatNames,
   IDENTITY_SCHEME,
   type IdentityEntry,
+  type IdentitySite,
   type InstrumentedFile,
   type IsolatedOut,
   type MutantManifest,
@@ -560,6 +561,7 @@ import {
 import type {
   CoverageAttribution,
   CurrentCarrySide,
+  DroppedSite,
   FacedTests,
   NewerVerdicts,
   RecordedCarrySide,
@@ -999,6 +1001,9 @@ export interface MutationSetResult {
    * they are consumed, so a dry run never builds them and the loop holds no per-mutant entry.
    */
   readonly reservedIdentityEntries: readonly IdentityEntry[];
+  /** R1549: in the files that build mutants, the sites found and not built: compiled out by `#if`, or refused by a hang
+   *  check. They take no ordinal; they only make a like site a twin (`twinSitesOf`). */
+  readonly droppedSites: readonly DroppedSite[];
   /** R307: files the per-file trial refused, in path order. Empty when none was. */
   readonly refusedFiles: readonly RefusedFile[];
   /** R214: files whose sites the build's preprocessor symbols decided: sites in an arm the build
@@ -1403,6 +1408,31 @@ export function identityOrdinalsOf(
   return runIdentityOrdinals(set.files, operatorTiers, set.reservedIdentityEntries);
 }
 
+/**
+ * R1549: the dropped sites of a file the writer accepted. The writer never saw these sites, and no site it did not see
+ * may stop the run: one before the file's first header, where `identityEntriesOf` throws, is left out. Nothing built can
+ * be its twin, because a file with a BUILT site there is refused whole.
+ */
+export function droppedSitesOf(
+  file: Pick<InstrumentedFile, "path" | "source" | "root">,
+  dropped: readonly { readonly at: IdentitySite; readonly anyHash: boolean }[],
+): DroppedSite[] {
+  if (dropped.length === 0) return [];
+  const [first] = objectHeadersOf(file.source, file.path, file.root);
+  const placed = dropped.filter(
+    (d) => first !== undefined && d.at.before.startIndex >= first.startIndex,
+  );
+  const entries = identityEntriesOf(
+    file,
+    placed.map((d) => d.at),
+  );
+  return entries.map(({ tuple }, i) => ({
+    file: file.path,
+    tuple,
+    anyHash: placed[i]?.anyHash === true,
+  }));
+}
+
 export async function generateMutationSet(
   projectDir: string,
   options: MutationSetOptions = {},
@@ -1570,6 +1600,7 @@ export async function generateMutationSet(
   // R307: the exact entries of refused files only. A deployed file's entries are built when the
   // ordinals are numbered (`identityOrdinalsOf`), not held across this loop (R400).
   const reservedIdentityEntries: IdentityEntry[] = [];
+  const droppedSites: DroppedSite[] = [];
   const refusedFiles: RefusedFile[] = [];
   // R442: what the run numbers no ordinal for (`MutationSetResult.carryHidden`).
   const hiddenTuples: string[] = [];
@@ -1603,6 +1634,8 @@ export async function generateMutationSet(
     let declarativeInThisFile = 0;
     let caseLabelCollisionsHere = 0;
     const hangRefusedHere = new Map<string, number>();
+    // R1549: the sites below that are found and not built, whatever `--operator` and `--lines` say.
+    const droppedHere: { readonly at: IdentitySite; readonly anyHash: boolean }[] = [];
     const carrierFile = canCarryMutationSelectorVar(root);
     // R1359: per file, since it caches members by start offset.
     const tagReportSave = linuxReportSaveTagger(ctx);
@@ -1622,11 +1655,19 @@ export async function generateMutationSet(
           (openItemHangRefuses(node, ctx, op.name) ||
             (op.name === CLOCK_SWAP && clockSwapHangs(node, ctx)));
         if (!targeted || r501) {
+          const refused = r501 || op.refusesHangCapable?.(node, ctx) === true;
+          if (refused) {
+            const { name: operatorName, version: operatorVersion } = op;
+            droppedHere.push({
+              at: { before: node, operatorName, operatorVersion },
+              anyHash: true,
+            });
+          }
           // R447: a site a hang check refused (R196's loop-condition write, or R501 above), counted
           // only where this run would have mutated it: not compiled out, and admitted by
           // `--operator` and `--lines`.
           if (
-            (r501 || op.refusesHangCapable?.(node, ctx) === true) &&
+            refused &&
             !startsInInactiveArm(inactive, node.startIndex) &&
             (admittedOperators === undefined || admittedOperators.has(op.name)) &&
             (lineRanges === undefined ||
@@ -1638,6 +1679,7 @@ export async function generateMutationSet(
           for (const spec of op.generate(node, ctx)) {
             if (startsInInactiveArm(inactive, spec.before.startIndex)) {
               compiledOutHere++;
+              droppedHere.push({ at: spec, anyHash: false });
               continue;
             }
             // Reject specs whose `before` isn't a real node in this file's
@@ -1829,6 +1871,13 @@ export async function generateMutationSet(
     // Only AFTER the trial: an operator whose only sites sit in refused files deploys nothing.
     for (const spec of fileSpecs) producedInstrumentable.add(spec.operatorName);
     files.push({ path: rel, source, root, specs: fileSpecs });
+    // R1549: a mutant that lost to a more specific operator's equal one is not built either. From `specs`, so that a
+    // run narrowed by `--operator` or `--lines` finds the same ones.
+    const winners = new Set(dedupeSpecs(specs, tierOf));
+    for (const spec of specs)
+      if (!winners.has(spec)) droppedHere.push({ at: spec, anyHash: false });
+    // Only for a file that builds mutants: a twin counts within one file.
+    droppedSites.push(...droppedSitesOf({ path: rel, source, root }, droppedHere));
     for (const r of reachLatchRefusals(fileSpecs)) {
       warn(
         "reach-latch-refused",
@@ -2059,6 +2108,7 @@ export async function generateMutationSet(
     declarativeSites,
     hangRefused,
     reservedIdentityEntries,
+    droppedSites,
     refusedFiles,
     preprocExcluded,
     buildSymbols,
@@ -11230,6 +11280,7 @@ async function runSessionBody(
     declarativeSites: declarativeSiteFiles,
     hangRefused,
     reservedIdentityEntries,
+    droppedSites,
     refusedFiles,
     preprocExcluded,
     buildSymbols: generatedSymbols,
@@ -11343,10 +11394,10 @@ async function runSessionBody(
     allFiles = narrowed.files;
     excludedByConfirm = narrowed.excluded;
   }
-  // R391: which tuples have a twin in their FILE, from exactly the set the ordinals number. A fact
+  // R391: which tuples have a twin in their FILE, from the set the ordinals number and the dropped sites (R1549). A fact
   // of the run, written before any mutant row (known-survivor and stranded rows included): an
   // interrupted run's rows undercount it. `carryCurrent` is this session's side of every carry.
-  const twinTuples = twinSitesOf(identityEntries);
+  const twinTuples = twinSitesOf(identityEntries, droppedSites);
   cfg.store.setTwinTuples(runId, twinTuples);
   // R443: the numbering OUTPUT's digest. With `twinTuples` and `carryHidden` it is what an
   // equivalence mark's proof is checked against, and what `lethal explain` prints into one.

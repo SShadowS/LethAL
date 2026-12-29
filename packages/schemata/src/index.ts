@@ -60,6 +60,7 @@ export type {
   InstrumentedFile,
   WriteInput,
   IdentityEntry,
+  IdentitySite,
   IsolatedOut,
   MutantManifest,
   MutantManifestEntry,

@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**45 of 1508 records have work left (`tracked: PR-NNN` names the coord task).**
+**46 of 1509 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -495,6 +495,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1543** · An equivalence mark could move to another trigger: neither its key nor the numbering digest says which field, action or control the trigger belongs to · [R1543.md](docs/roadmap/R1543.md) · done (c27d66491)
 - **R1544** · al-runner v3 with `LETHAL_V3_CARRY_WALK=off` or `LETHAL_V3_CARRY_SKIP=off`: a later run without the switch can borrow a survivor through `--skip-known-survivors` that it would have killed · [R1544.md](docs/roadmap/R1544.md) · done (c27d66491)
 - **R1545** · `--resume` takes an older unfinished run, or says there is none, without a word about a newer unfinished run it passed over, for example one made with another al-runner build · [R1545.md](docs/roadmap/R1545.md) · tracked: PR-998
+- **R1549** · An old result can move to an equal statement in the same procedure that was not built before: a site dropped by `#if` or by a hang check was not counted as a twin · [R1549.md](docs/roadmap/R1549.md) · tracked: PR-1000
 - **R1546** · bcdev: `--resume` and `--skip-known-survivors` carry verdicts measured in one BC company into a run in another, and say nothing · [R1546.md](docs/roadmap/R1546.md) · tracked: PR-970
 - **R1547** · al-runner v3 with a fixed isolation: `--skip-known-survivors` skipped survivors after a change of a test data file, the .NET helper or the demo-data setting · [R1547.md](docs/roadmap/R1547.md) · done (0b14562de)
 

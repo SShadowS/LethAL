@@ -158,7 +158,7 @@ describe("C02-03: sandbox-harden's mutant set is exactly the pre-committed one",
     const entries = runIdentityEntries(set.files, operatorTiers, set.reservedIdentityEntries);
     const facts = {
       numberingDigest: numberingDigestOf(entries, numberIdentityOrdinals(entries)),
-      twinSites: new Set(twinSitesOf(entries)),
+      twinSites: new Set(twinSitesOf(entries, set.droppedSites)),
     };
     const rows = m.mutants.map((e) => ({
       batchIndex: 0,
