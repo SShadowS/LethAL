@@ -240,12 +240,16 @@ describe("R1521: a trigger moved to another field with the same text is another 
     await initParser();
   });
 
-  // Red: hash the trigger's own text alone: Beta's mutant then reads `killed` without a run.
-  test("resume: the kill measured on Alpha is not given to Beta", async () => {
+  // The resumes here carry a survivor: since R1523 a kill is measured again after every edit, moved or not.
+  // Red: hash the trigger's own text alone: Beta's mutant then reads `survived` without a run.
+  test("resume: the survivor measured on Alpha is not given to Beta", async () => {
     const run = await world();
-    expect(await run(TABLE_AL("Alpha"), "fail", "abort")).toEqual({ verdict: "killed", ran: true });
-    expect(await run(TABLE_AL("Beta"), "pass", "pass", { resume: "last" })).toEqual({
+    expect(await run(TABLE_AL("Alpha"), "pass", "abort")).toEqual({
       verdict: "survived",
+      ran: true,
+    });
+    expect(await run(TABLE_AL("Beta"), "fail", "pass", { resume: "last" })).toEqual({
+      verdict: "killed",
       ran: true,
     });
   });
@@ -263,9 +267,9 @@ describe("R1521: a trigger moved to another field with the same text is another 
   for (const [name, [before, after]] of Object.entries(SHAPES)) {
     test(`moved, its text unchanged: ${name}`, async () => {
       const run = await world("none");
-      expect((await run(before, "fail", "abort")).verdict).toBe("killed");
-      expect(await run(after, "pass", "pass", { resume: "last" })).toEqual({
-        verdict: "survived",
+      expect((await run(before, "pass", "abort")).verdict).toBe("survived");
+      expect(await run(after, "fail", "pass", { resume: "last" })).toEqual({
+        verdict: "killed",
         ran: true,
       });
       const again = await world("none");
@@ -280,9 +284,9 @@ describe("R1521: a trigger moved to another field with the same text is another 
   test("control: a new object id moves no code, so a procedure still carries", async () => {
     const c = (id: number) => `codeunit ${id} "Moved"\n{\nprocedure P()\n${VARS}\n${BODY}\n}`;
     const run = await world("none");
-    expect((await run(c(50100), "fail", "abort")).verdict).toBe("killed");
-    expect(await run(c(50101), "pass", "pass", { resume: "last" })).toEqual({
-      verdict: "killed",
+    expect((await run(c(50100), "pass", "abort")).verdict).toBe("survived");
+    expect(await run(c(50101), "fail", "pass", { resume: "last" })).toEqual({
+      verdict: "survived",
       ran: false,
     });
   });
@@ -290,9 +294,9 @@ describe("R1521: a trigger moved to another field with the same text is another 
   test("control: a trigger that stays on its field still carries across an edit elsewhere", async () => {
     const extra = "\n        field(9; Added; Integer) { }";
     const run = await world();
-    expect((await run(TABLE_AL("Alpha"), "fail", "abort")).verdict).toBe("killed");
-    expect(await run(TABLE_AL("Alpha", extra), "pass", "pass", { resume: "last" })).toEqual({
-      verdict: "killed",
+    expect((await run(TABLE_AL("Alpha"), "pass", "abort")).verdict).toBe("survived");
+    expect(await run(TABLE_AL("Alpha", extra), "fail", "pass", { resume: "last" })).toEqual({
+      verdict: "survived",
       ran: false,
     });
     const again = await world();

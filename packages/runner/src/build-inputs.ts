@@ -3,6 +3,7 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { SpawnFn } from "./publisher";
 import { changedFiles } from "./session-inputs";
+import { walkFilesSync } from "./walk";
 
 /**
  * R1523: what a run was built and measured with, besides the `.al` files, app.json and the tests: `runs.build_inputs`.
@@ -203,9 +204,9 @@ export function lethalFiles(root: string, nativeKey: string): string[] {
   const sources = packages.flatMap((p) => {
     const src = join("packages", p, "src");
     if (statSync(join(root, src), { throwIfNoEntry: false }) === undefined) return [];
-    return readdirSync(join(root, src), { recursive: true, withFileTypes: true })
-      .filter((e) => !e.isDirectory())
-      .map((e) => join(e.parentPath, e.name).slice(root.length + 1));
+    const { files, skippedLinks } = walkFilesSync(join(root, src), { links: "yield-files" });
+    // Kept as a name that cannot be read, so the hash is "not known" and never one over fewer files.
+    return [...files, ...skippedLinks].map((f) => join(src, f));
   });
   if (sources.length === 0) throw new Error(`no LethAL sources under ${root}`);
   const vendor = join("packages", "engine", "vendor");

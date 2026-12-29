@@ -1,5 +1,12 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import {
@@ -62,6 +69,18 @@ describe("R1523: which LethAL a run was measured by", () => {
   test("a missing part is not a hash of the rest: it throws", () => {
     const root = tree();
     rmSync(join(root, "bun.lock"));
+    expect(() => lethalSourceSha256(root, KEY)).toThrow();
+  });
+
+  test("a source that is a link counts by its content; a broken link is not left out: it throws", () => {
+    const root = tree();
+    const link = join(root, "packages/engine/src/link.ts");
+    symlinkSync(join(root, "package.json"), link);
+    expect(lethalSourceSha256(root, KEY)).toBe(
+      lethalSourceSha256(tree({ "packages/engine/src/link.ts": "{}" }), KEY),
+    );
+    rmSync(link);
+    symlinkSync(join(root, "gone.ts"), link);
     expect(() => lethalSourceSha256(root, KEY)).toThrow();
   });
 
