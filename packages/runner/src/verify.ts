@@ -1768,6 +1768,11 @@ export function verifyExitCode(o: {
   return VERIFY_EXIT.ok;
 }
 
+/** At most five names for a text; `field` of the JSON has them all. */
+const firstFive = (names: readonly string[], field: string): string =>
+  names.slice(0, 5).join(", ") +
+  (names.length > 5 ? ` and ${names.length - 5} more (${field} has them all)` : "");
+
 /**
  * PR-650 (R1331): what a row run with tests left out may say. `runNamedMutants` (`leaveOutInvalidBaseline`) ran such a
  * survivor against only its valid green methods and named the rest in `invalidBaseline`. A kill needs no left-out
@@ -1786,7 +1791,7 @@ export function leftOutPass(
     const notRun = r.notRun ?? [];
     if (r.verdict === "survived" && notRun.length > 0) {
       const notes = [
-        `not known: ${notRun.length} requested test(s) were not run, because each may open a TestPage: ${notRun.join(", ")}; one of them could have killed it (R1561)`,
+        `not known: ${notRun.length} requested test(s) were not run, because each may open a TestPage: ${firstFive(notRun, "notRun")}; one of them could have killed it (R1561)`,
         ...(left.length > 0
           ? [`${left.length} more had no valid green unmutated run: ${left.join(", ")} (PR-650)`]
           : []),
@@ -2087,7 +2092,7 @@ export async function runVerify(
     const notGreen = plan.notGreenInSource ?? [];
     if (notGreen.length > 0) {
       log(
-        `[lethal] verify: ${notGreen.length} test(s) were not green in run ${source.runId}'s baseline and count as unchanged since, so they are not run: ${notGreen.slice(0, 5).join(", ")}${notGreen.length > 5 ? ` and ${notGreen.length - 5} more (notGreenInSource has them all)` : ""}. If one passes now, it may kill a survivor that verify calls survived; a new lethal run tries it (R1560).`,
+        `[lethal] verify: ${notGreen.length} test(s) were not green in run ${source.runId}'s baseline and count as unchanged since, so they are not run: ${firstFive(notGreen, "notGreenInSource")}. If one passes now, it may kill a survivor that verify calls survived; a new lethal run tries it (R1560).`,
       );
     }
     const skippedBy = new Map(plan.skipped.map((s) => [s.entry.mutantId, s] as const));

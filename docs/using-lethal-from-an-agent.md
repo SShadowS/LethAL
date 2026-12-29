@@ -981,7 +981,11 @@ runs that code.
 
 `testPageRefused.tests` lists the tests that verify did not send because they may open a TestPage. A row's `notRun` names
 those that its mutant should have met. A survival beside a `notRun` is `error` (R1561), because such a test could have killed
-the mutant; before R1561 it read `survived`. A kill beside one stands. To settle such a row, test the code without a TestPage.
+the mutant; before R1561 it read `survived`. A kill beside one stands.
+A new test of this kind counts for every survivor, because verify cannot tell which code it reaches. So while it is new, every
+survival is `error`, also for mutants it has nothing to do with. An edit that makes all tests new, such as one of a shared setup
+codeunit, does the same with every TestPage test of the suite. There are two ways out: test the code without a TestPage and take
+the TestPage test out, or start a new `lethal run`, which records the TestPage test, so that it is no longer new.
 
 `notGreenInSource` (R1560) lists the tests that were not green in the source run and that you did not edit. Verify does not
 run them, and stderr names them. If such a test passes by now, for example because you repaired the app's data, only a new
@@ -1053,7 +1057,7 @@ exits `3`.
 | `0` | Every named survivor was killed and every new test is `stable` or `not-rerun`. Also returned when every survivor skipped, which measured nothing. Skipped rows are left out: some killed and the rest skipped is `0`. |
 | `1` | An error, including an argv verify refuses (a missing flag, the `--out` trap). The message is on stderr and there is no JSON. |
 | `3` | **Quarantined**, including the test-app outcomes `publish-indeterminate` and `publish-anomalous`. |
-| `4` | Every non-skipped survivor is `error`: verify measured nothing. Exception: if the rows are all `error` only because a flaky new killer was demoted (R873), the exit is `5`. |
+| `4` | Every non-skipped survivor is `error`: verify measured nothing that it can answer with. The mutants may have run, for example beside a TestPage test that was not sent (`notRun`). Exception: if the rows are all `error` only because a flaky new killer was demoted (R873), the exit is `5`. |
 | `5` | Not every named survivor was killed, or a new test is neither `stable` nor `not-rerun`. |
 | `6` | Refused before measuring; `refused.reason` says why. |
 
