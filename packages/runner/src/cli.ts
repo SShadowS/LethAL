@@ -7507,6 +7507,10 @@ export async function explainFromCli(parsed: ExplainCliConfig): Promise<number> 
   for (const s of out.survivors) {
     console.error(`survivor ${s.batchIndex}/${s.mutantCode} ${s.file}:${s.line}`);
     console.error(`  mark key: ${s.markKey}`);
+    if (s.mark === undefined)
+      console.error(
+        "  no mark for this survivor: the report has no hash of the procedure or trigger around it, or no numbering facts. An older report has neither: run again. In a trigger whose header `#if` splits, a survivor cannot be marked (R1543).",
+      );
   }
   return 0;
 }
@@ -7611,6 +7615,7 @@ export async function verifyFromCli(
           resourceServer,
           resourceServerInstance,
           preprocessorSymbols: validatePreprocessorSymbols(configFile.preprocessorSymbols),
+          ownFiles: runOutputPaths(parsed),
           emit: [progress],
           // R-384: the reach filter's state lines go to stderr, beside the progress lines.
           log: (line) => process.stderr.write(`${line}\n`),

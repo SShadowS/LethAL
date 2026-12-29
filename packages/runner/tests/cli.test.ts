@@ -3496,6 +3496,9 @@ describe("lethal run then lethal verify on one store (R358)", () => {
     }
     expect(seen.map(([args]) => args.noReachFilter)).toEqual([true, undefined]);
     expect(seen.every(([, deps]) => typeof deps.log === "function")).toBe(true);
+    // R1542: verify's own store and config are left out of the app's files. Red: drop `ownFiles` in `verifyFromCli`.
+    for (const [, deps] of seen)
+      expect(deps.ownFiles).toEqual(expect.arrayContaining([ctx.dbPath, ctx.configPath]));
   });
 
   test("verify removes its scratch directory when the backend build fails (R358)", async () => {

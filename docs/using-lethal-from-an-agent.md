@@ -989,7 +989,7 @@ The set of reasons is checked; the advice is guidance.
 | `not-a-survivor` | That mutant was not a survivor. Drop the id. If it is a known survivor the run skipped, run again without `--skip-known-survivors`. |
 | `carried` | The verdict was carried, so nothing of it is installed. Run a fresh `lethal run`. |
 | `source-predates-verify` | Run `lethal run` again: the run predates verify, stopped early, or its source changed while it ran. A gap id against an artifact whose manifest was written before gap ids existed refuses this way too; name its mutants as `<batchIndex>/<mutantCode>` ids instead, or run again. |
-| `source-changed` | The target changed since it was instrumented. Run again. |
+| `source-changed` | The target changed since it was instrumented: its AL, `app.json`, or another file it is built with (a layout, translation or resource), or the run cannot say which of those it was built with. Run again. A `.json`, `.sqlite`, `.txt`, `.md` or log file counts only under one of app.json's `resourceFolders` or when the AL names it. Keep a file that changes during a run, such as a console log, outside the project. |
 | `test-project-nested` | The `--tests` folder lies inside the target project, contains it, or cannot be resolved (R-260). The target build compiles every `.al` under its folder, so nested tests are part of the installed target app. Move the test project out of the target folder so it sits beside it, update the `--tests` you pass to both `lethal run` and `lethal verify` to that folder (no config field names the test folder), run `lethal run` again, then verify with its artifact id. Since R445 `lethal run` refuses the same layout by name (`test-project-nested`) before it builds anything; `lethal run --dry-run` takes no `--tests` and lists a nested project's test files as mutants. |
 | `covering-test-unmatched` | A covering test was renamed, renumbered or removed. Restore it, or run again. |
 | `no-tests-to-run` | Write a test first. |
@@ -1022,7 +1022,9 @@ Mark an equivalent survivor in `<project>/lethal.equivalent.json`:
       "reason": "...",
       "file": "src/Foo.Codeunit.al",
       "numberingDigest": "3b4c1e0f9a8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d9c8b7a6f5e4d3c2b",
-      "fileSingleton": true
+      "fileSingleton": true,
+      "memberHash": "9f8e7d6c5b4a39281706f5e4d3c2b1a09f8e7d6c5b4a39281706f5e4d3c2b1a0",
+      "line": 42
     }
   ]
 }
@@ -1054,6 +1056,14 @@ mark only:
 - by its key, when the run's `numberingDigest` equals the mark's (the same numbering); or
 - by its `file`, when the mark says `fileSingleton: true` and this run has no twin of it in that
   file.
+
+In both cases the mark's `memberHash` must also be equal to the mutant's (R1543). It is a hash of the
+procedure or trigger around the mutant and of its place, for example the field a trigger belongs to.
+So after an edit inside that procedure or trigger, or when the trigger moves to another field, the
+mark is refused (`member-changed`): judge the survivor again and replace the old mark with its new
+one. A mark without the field is refused too (`no-member-hash`): it was written before R1543. A
+survivor in a trigger whose header `#if` splits has no such hash, so explain prints no `mark` for it, and says so on stderr.
+CRLF and LF line endings give the same hash. A refusal names the file, the `line` the mark was written at and your old reason.
 
 Any other mark is listed in the report's `readerMarkedEquivalent.refused` with its reason, and its
 mutant stays a plain survivor. A mark with the key alone (written before R443) is refused

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { REACH_PRUNE_ENV } from "../src/al-runner-v3-backend";
+import { DEFAULT_VERDICT_SWITCHES } from "../src/al-runner-v3-switches";
 import type {
   BackendCapabilities,
   BackendStatus,
@@ -11,6 +12,7 @@ import type {
 } from "../src/backend";
 import {
   ReachPruneError,
+  lendingRunnerBuild,
   pruneCodeunitsForReach as pruneWithFinal,
   readReachPrune,
   runSession,
@@ -690,6 +692,34 @@ describe("PR-303: other sessions never inherit pruning", () => {
     expect(second.mutatedRuns.length).toBeGreaterThan(0);
     expect(r2.mutants.some((x) => x.verdict === "known-survivor")).toBe(false);
   });
+
+  // Red: drop ` reach-prune` from `lendingRunnerBuild`: the flag-off run then takes every survivor as known, though B never ran.
+  test("R1519: nor a partly pruned one; a run that prunes too still borrows it", async () => {
+    const store = new ResultsStore(":memory:");
+    const project = await makeProject();
+    const first = new StubBackend(allPass, onlyA1);
+    const r1 = await run(first, "on", { store, project, tag: "-1" });
+    // The case: A ran and B did not, and no row says so.
+    expect(r1.mutants.length).toBeGreaterThan(0);
+    expect(first.mutatedRuns).toContain("Sandbox Tests A.A1");
+    expect(first.mutatedRuns.some((t) => t.startsWith("Sandbox Tests B."))).toBe(false);
+    for (const mut of r1.mutants) {
+      expect(mut.verdict).toBe("survived");
+      expect(mut.failureNote ?? "").not.toContain("pruned:");
+    }
+    // The control first: with the flag still on, the rows are lent, so the check below cannot pass for another reason.
+    const same = await run(new StubBackend(allPass, onlyA1), "on", {
+      store,
+      project,
+      tag: "-2",
+      skipKnownSurvivors: true,
+    });
+    expect(same.mutants.every((x) => x.verdict === "known-survivor")).toBe(true);
+    const off = new StubBackend(allPass, onlyA1);
+    const r3 = await run(off, undefined, { store, project, tag: "-3", skipKnownSurvivors: true });
+    expect(r3.mutants.some((x) => x.verdict === "known-survivor")).toBe(false);
+    expect(off.mutatedRuns).toContain("Sandbox Tests B.B1");
+  });
 });
 
 describe("PR-303: the session refusals", () => {
@@ -743,6 +773,36 @@ describe("PR-303: the session refusals", () => {
       expect(resumed.resumedFrom?.runId).toBe(1);
     }
   }, 120_000);
+
+  // Red: check the switch before the lend step: the message then tells the user to set the flag, and the next try is refused for the build.
+  test("R1519: a run of another al-runner build is refused for the build, not for the switch", async () => {
+    const store = new ResultsStore(":memory:");
+    const project = await makeProject();
+    await run(new StubBackend(allPass, onlyA1), "on", { store, project, tag: "-1" });
+    store.db.run(
+      "UPDATE runs SET finished_at = NULL, runner_build = 'other ' || runner_build WHERE id = 1",
+    );
+    const refused = await run(new StubBackend(allPass, onlyA1), undefined, {
+      store,
+      project,
+      resume: 1,
+      tag: "-2",
+    }).catch((e: unknown) => e);
+    expect(String(refused)).toContain("ran on al-runner-v3 build other ");
+    expect(String(refused)).not.toContain("reach-prune-resume-refused");
+  });
+
+  test("R1519: the tag sits before the environment tag, which the store strips from the end", () => {
+    const stub = { environmentChoice: { value: "saas" } } as unknown as ExecutionBackend;
+    const v3 = { version: "v", binarySha256: "s" };
+    expect(lendingRunnerBuild(stub, v3)).toBe("v s environment-saas");
+    expect(
+      lendingRunnerBuild(stub, v3, undefined, {
+        ...DEFAULT_VERDICT_SWITCHES,
+        LETHAL_V3_REACH_PRUNE: true,
+      }),
+    ).toBe("v s reach-prune environment-saas");
+  });
 });
 
 describe("PR-303: the TIMING line", () => {

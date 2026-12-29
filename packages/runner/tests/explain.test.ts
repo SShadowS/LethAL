@@ -88,6 +88,7 @@ function survivorMutant(
     astHash: `hash-${code}`,
     codeunitName: "Foo Mgt.",
     operatorMajor: 1,
+    memberHash: "5".repeat(64),
   };
 }
 
@@ -710,6 +711,8 @@ const EXPLAIN_LEAF_PATHS: readonly string[] = [
   "$.survivors[].mark.file", // [verbatim] the row's file, `/` separators
   "$.survivors[].mark.numberingDigest", // [verbatim] report.numberingDigest
   "$.survivors[].mark.fileSingleton", // [derived] report.twinSites and report.carryHidden
+  "$.survivors[].mark.memberHash", // [verbatim] the row's (R1543)
+  "$.survivors[].mark.line", // [verbatim] the row's (R1543)
   "$.survivors[].mark.preprocessorSymbols[]", // [verbatim] report.buildSymbols
   "$.markIdentityScheme", // [verbatim] report.identityScheme, or 1 when absent (R325), R265
   "$.markKeysStale.reportScheme", // [derived] markIdentityScheme, restated
@@ -1102,6 +1105,8 @@ describe("explain — the admissibility rule, made executable", () => {
         file: m.file,
         numberingDigest: report.numberingDigest ?? "",
         fileSingleton: m.mutantCode !== "M0002",
+        memberHash: "5".repeat(64), // R1543
+        line: m.line,
         preprocessorSymbols: report.buildSymbols ?? [],
       })),
     );
@@ -2575,9 +2580,20 @@ describe("lethal explain — CLI", () => {
   }
 
   test("R265: each survivor's mark key is printed under it on stderr, and stdout stays JSON", async () => {
-    const report = reportFixture({ identityScheme: IDENTITY_SCHEME });
+    const report = reportFixture({
+      identityScheme: IDENTITY_SCHEME,
+      numberingDigest: "a".repeat(64),
+      twinSites: [],
+      carryHidden: { tuples: [], files: [] },
+    });
     const { out, err } = await runCli(JSON.stringify(report));
     const printed = JSON.parse(out) as { survivors: { mutantCode: string; markKey: string }[] };
+    // R1543: a survivor without a hash of its member has no mark, and the console says why.
+    const bare = report.mutants.map(({ memberHash: _, ...m }) => m);
+    const without = await runCli(JSON.stringify({ ...report, mutants: bare }));
+    const why = without.err.filter((l) => l.startsWith("  no mark for this survivor: "));
+    expect(why).toHaveLength(2);
+    expect(why[0]).toContain("`#if` splits");
     expect(printed.survivors).toHaveLength(2);
     expect(err[0]).toBe(
       `mark keys below take "identityScheme": ${IDENTITY_SCHEME} in the marks file`,

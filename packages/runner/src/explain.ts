@@ -329,6 +329,7 @@ import { refuseRetiredV2Report } from "./v2-retired";
  * 39: R1478 added the cause value `completion-unread` to `$.notMeasured[].cause`: our stop was confirmed, but the read
  * that shows whether the method had completed failed. A new value, so it bumps (R233); v38 (shipped in 0.1.0-alpha.4)
  * is frozen. R1486 (v39 still unreleased) adds the caveat value `tests-stale-part-refused`; R584 (likewise) `runtime-untested`.
+ * R1543 (likewise) adds `$.survivors[].mark.memberHash` and `$.survivors[].mark.line`; a row without a hash has no `mark`.
  */
 export const EXPLAIN_SCHEMA_VERSION = 39;
 
@@ -548,8 +549,8 @@ export interface ExplainSurvivor {
   readonly markKey: string;
   /**
    * R443: the mark to paste into `lethal.equivalent.json`'s `marks` array, with its proof. Absent
-   * when the report records no numbering facts (a report from before R443): a mark without proof
-   * is refused, so none is offered.
+   * when the report records no numbering facts (a report from before R443) or the row has no `memberHash`
+   * (R1543): a mark without proof is refused, so none is offered.
    */
   readonly mark?: ExplainMark;
   /**
@@ -586,6 +587,10 @@ export interface ExplainMark {
    * Never counted from the report's rows: a twin a line filter dropped has no row.
    */
   readonly fileSingleton: boolean;
+  /** R1543: the row's `memberHash`. */
+  readonly memberHash: string;
+  /** R1543: the row's line, shown when a later run refuses the mark. */
+  readonly line: number;
   /** The report's `buildSymbols`, when non-empty: a mark applies only to a build with that set. */
   readonly preprocessorSymbols?: readonly string[];
 }
@@ -1924,8 +1929,11 @@ export function rankSurvivors(survivors: readonly ExplainSurvivor[]): ExplainSur
  * `undefined` when the report has none. `fileSingleton` follows R-443's rule B2: the (file, tuple)
  * is not a recorded twin site, and nothing this run hid from numbering could be its twin (its
  * coarse tuple is not in `carryHidden.tuples`, its file not in `carryHidden.files`).
+ * R1543: a row without a `memberHash` gets no mark, since every run would refuse it.
  */
-function markBuilderOf(report: SessionReport): ((m: MutantOutcome) => ExplainMark) | undefined {
+function markBuilderOf(
+  report: SessionReport,
+): ((m: MutantOutcome) => ExplainMark | undefined) | undefined {
   const { numberingDigest, twinSites, carryHidden, buildSymbols } = report;
   if (numberingDigest === undefined || twinSites === undefined || carryHidden === undefined) {
     return undefined;
@@ -1934,6 +1942,7 @@ function markBuilderOf(report: SessionReport): ((m: MutantOutcome) => ExplainMar
   const hiddenTuples = new Set(carryHidden.tuples);
   const hiddenFiles = new Set(carryHidden.files.map((f) => f.replaceAll("\\", "/")));
   return (m) => {
+    if (m.memberHash === undefined) return undefined;
     const file = m.file.replaceAll("\\", "/");
     const coarse = coarseIdentityTupleOf({
       astHash: m.astHash,
@@ -1949,6 +1958,8 @@ function markBuilderOf(report: SessionReport): ((m: MutantOutcome) => ExplainMar
         !twins.has(twinSiteOf(file, markTupleOfRow(m))) &&
         !hiddenTuples.has(coarse) &&
         !hiddenFiles.has(file),
+      memberHash: m.memberHash,
+      line: m.line,
       ...(buildSymbols !== undefined && buildSymbols.length > 0
         ? { preprocessorSymbols: [...buildSymbols] }
         : {}),
