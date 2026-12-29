@@ -21520,7 +21520,7 @@ const appFileEntry = (rel: string, bytes: Uint8Array): [string, string] => [
 
 /** R1523: `BuildInputs.appFiles` of the project as it is on disk now; `null` when it cannot be read. `appJson`: the bytes
  *  the session started from. */
-async function appFilesOf(
+export async function appFilesOf(
   projectDir: string,
   appJson: Buffer | undefined,
   excludeOutputs: readonly string[],
