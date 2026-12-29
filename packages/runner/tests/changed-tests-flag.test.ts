@@ -264,7 +264,9 @@ describe("--changed-tests, a whole session", () => {
 
   test("an error in the older run that a changed test met: measured again, also when no test reaches it now", async () => {
     const w = await world();
-    w.store.db.run("UPDATE mutants SET verdict = 'error', killing_test = NULL WHERE procedure_name = 'Lost'");
+    w.store.db.run(
+      "UPDATE mutants SET verdict = 'error', killing_test = NULL WHERE procedure_name = 'Lost'",
+    );
     await w.tests({ T: 2, N: 2 });
     const away: Behaviour = { enters: ["Open"], kills: [] };
     const { report } = await w.run({ ...BEFORE, T: away, N: away }, flag);
@@ -321,7 +323,34 @@ describe("--changed-tests, a whole session", () => {
     expect(new Set(report.mutants.map((m) => `${m.procedureName} ${m.verdict}`))).toEqual(
       new Set(["Lost no-coverage"]),
     );
-    expect(renderConsole(report)).toContain("None of the tests that passed in the first run");
+    const none = "None of the tests that passed in the first run";
+    const text = renderConsole(report);
+    expect(text).toContain(none);
+    expect(text).toContain(`${report.mutants.length} reached by no test any more`);
+    // Without an old kill to ask for, such a run decided nothing: never exit 0.
+    await w.tests({ T: 1, N: 1 });
+    await w.third({ New: 1 });
+    const alone = await w.run({ ...BEFORE, New: away }, flag);
+    expect(renderConsole(alone.report)).toContain(none);
+    expect(exitCodeForReport(alone.report)).toBe(8);
+  });
+
+  test("the unchanged neighbour no longer reaches what it alone had killed: asked again, a lost kill", async () => {
+    const w = await world();
+    await w.tests({ T: 1, N: 2 });
+    const { report, ran } = await w.run(
+      { ...BEFORE, T: { enters: ["Open"], kills: ["Lost"] } },
+      flag,
+    );
+    expect(report.changedTests?.planned.changed).toMatchObject([{ test: "Tests 50200.N" }]);
+    expect(ran[1]).toContain("N@Lost");
+    const lost = w.full.mutants.filter((m) => m.procedureName === "Lost").length;
+    const text = renderConsole(report);
+    expect(text).toMatch(/reach less than in run 1.*\n {4}Tests 50200\.T \(App\.Lost\)/);
+    expect(text).toContain(`${lost} KILLED BY NO COVERING TEST ANY MORE`);
+    expect(new Set(report.mutants.map((m) => `${m.procedureName} ${m.verdict}`))).toEqual(
+      new Set(["Lost survived"]),
+    );
   });
 
   test("the next one compares with the full run again, and only the plain scope is a full run", async () => {

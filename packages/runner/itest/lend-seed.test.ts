@@ -140,7 +140,7 @@ describe("R618 seedRunFrom: a clone with no override is the source run", () => {
     const sorted = (id: number) =>
       store
         .mutantVerdicts(id)
-        .map((v) => JSON.stringify(v))
+        .map(({ rowId, ...v }) => JSON.stringify(v))
         .sort();
     expect(sorted(c)).toEqual(sorted(a));
     expect(survivorKeys(store)).toEqual(before);
