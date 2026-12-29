@@ -1,9 +1,13 @@
-// PR-918: a fake al-runner's answers to the `login-replay` fact's requests, replayed from the RECORDED c45721d7d answers
-// (`__fixtures__/login-replay/*.json`, the result.json of the two premise probes). Shared by the contract tests'
+// PR-918: a fake al-runner's answers to the `login-replay` fact's requests, replayed from the RECORDED edge-add508f78 answers
+// (`__fixtures__/login-replay/*.json`, written from the fact's own probe, R1518). Shared by the contract tests'
 // `fakeServe` (every leg-C test that expects all facts to read `matches`) and by the fact's own tests.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { LOGIN_REPLAY_MODES, type LoginReplayApp } from "../src/al-runner-v3-login-replay-fact";
+import {
+  LOGIN_IDS_CASE_REQUESTS,
+  LOGIN_REPLAY_MODES,
+  type LoginReplayApp,
+} from "../src/al-runner-v3-login-replay-fact";
 
 export interface RecordedRequest {
   readonly order: readonly string[];
@@ -16,8 +20,13 @@ const load = (f: string): Recorded =>
   JSON.parse(
     readFileSync(join(import.meta.dir, "__fixtures__", "login-replay", f), "utf8"),
   ) as Recorded;
-/** The two premise probes' answers on c45721d7d: key `<mode>-<arm>`, one entry per request. */
+/** The probe's answers on edge-add508f78: key `<mode>-<arm>`, one entry per request. */
 export const RECORDED: Readonly<Record<LoginReplayApp, Recorded>> = {
+  p443: load("pr443-app-add508f78.json"),
+  p918: load("pr918-app-add508f78.json"),
+};
+/** The same on c45721d7d, before al-runner #11026: the old counts and the old CHECK lines. */
+export const RECORDED_BEFORE_11026: Readonly<Record<LoginReplayApp, Recorded>> = {
   p443: load("pr443-app-c45721d7d.json"),
   p918: load("pr918-app-c45721d7d.json"),
 };
@@ -42,12 +51,13 @@ const CU: Readonly<Record<string, number>> = {
   D: 50861,
   F: 50862,
   G: 50871,
+  H: 50872,
 };
 
 /**
- * Case 3's recorded c45721d7d answers (`/coord/handoff/PR-918/case3b.out`, `case3.out`): one `login start:` line per request.
- * CHECK variable unset: replayed 0,1,1,2. Variable SET (any value, "0" included): CHECK mode, nothing replays, and each line
- * ends in `; replay vs run: N checked, 0 differ`.
+ * Case 3's answers, one `login start:` line per request. CHECK variable unset: recorded on edge-add508f78 (R1518), replayed
+ * 0,1,1,2,3,3. Variable SET (any value, "0" included): CHECK mode, nothing replays, and each line ends in `; replay vs run: N
+ * checked, 0 differ; no kept start: 0` (derived from the recorded CHECK lines of the other two apps, not recorded itself).
  */
 const TAIL = "0 not imaged, 0 too large, 0 refused by the gate, 0 no key";
 export const IDS_UNSET = [
@@ -55,17 +65,29 @@ export const IDS_UNSET = [
   `login start: 1 replayed, 1 kept (0.0 MB), ${TAIL}`,
   `login start: 1 replayed, 2 kept (0.0 MB), ${TAIL}`,
   `login start: 2 replayed, 2 kept (0.0 MB), ${TAIL}`,
+  `login start: 3 replayed, 2 kept (0.0 MB), ${TAIL}`,
+  `login start: 3 replayed, 3 kept (0.0 MB), ${TAIL}`,
+  `login start: 1 replayed, 1 kept (0.0 MB), ${TAIL}`,
+  `login start: 1 replayed, 1 kept (0.0 MB), ${TAIL}`,
 ];
 const IDS_SET = [
-  `login start: 0 replayed, 1 kept (0.0 MB), ${TAIL}; replay vs run: 0 checked, 0 differ`,
-  `login start: 0 replayed, 1 kept (0.0 MB), ${TAIL}; replay vs run: 1 checked, 0 differ`,
-  `login start: 0 replayed, 2 kept (0.0 MB), ${TAIL}; replay vs run: 1 checked, 0 differ`,
-  `login start: 0 replayed, 2 kept (0.0 MB), ${TAIL}; replay vs run: 2 checked, 0 differ`,
-];
+  [1, 0],
+  [1, 1],
+  [2, 1],
+  [2, 2],
+  [2, 3],
+  [3, 3],
+  [1, 1],
+  [1, 1],
+].map(
+  ([kept, checked]) =>
+    `login start: 0 replayed, ${kept} kept (0.0 MB), ${TAIL}; replay vs run: ${checked} checked, 0 differ; no kept start: 0`,
+);
 
 /** One fake daemon (one spawn): counts its requests, and reads its arm from the env LethAL gave it. */
 export class LoginReplayFake {
   private n = 0;
+  private readonly nonces = new Set<string>();
   constructor(
     private readonly env: Readonly<Record<string, string | undefined>> | undefined,
     private readonly edit?: FakeEdit,
@@ -87,7 +109,35 @@ export class LoginReplayFake {
       throw new Error("case 3 runs on an ON daemon only");
     const index = this.n++;
     const lines = this.env?.ALRUNNER_LOGIN_REPLAY_CHECK !== undefined ? IDS_SET : IDS_UNSET;
-    const entry = (req.entries as { id: string }[] | undefined)?.[0]?.id ?? "e?";
+    // The answers below are only true for what the recorded requests SENT, so the fake checks that: the codeunit, and a
+    // `login-ids.txt` that is plain or holds a nonce line no request before it held (a walk's text is the file on disk).
+    const e = (
+      req.entries as { id: string; test: string; resources: Record<string, string> }[] | undefined
+    )?.[0];
+    const kind = LOGIN_IDS_CASE_REQUESTS[index] ?? "?";
+    const text =
+      e?.resources["login-ids.txt"] ??
+      readFileSync(
+        // one test sends Windows-style paths
+        join(
+          String((req.sourcePaths as string[])[0]).replaceAll("\\", "/"),
+          "LethALResources",
+          "login-ids.txt",
+        ),
+        "utf8",
+      );
+    const nonce = /^M0001\n(#nonce:\S+)\n$/.exec(text)?.[1];
+    const walk = kind.startsWith("walk-");
+    const sent = [
+      walk ? req.strictOrder === true && e === undefined : e?.id === `r${index + 1}-${kind}`,
+      walk
+        ? String(req.excludeTests) === "Codeunit50872."
+        : e?.test === (kind.startsWith("H-") ? "Codeunit50872." : "Codeunit50871."),
+      kind.endsWith("plain") ? text === "M0001\n" : nonce !== undefined && !this.nonces.has(nonce),
+    ];
+    if (sent.includes(false))
+      throw new Error(`case 3 request ${index + 1} (${kind}) is not what was recorded: ${sent}`);
+    if (nonce !== undefined) this.nonces.add(nonce);
     const line = lines[index];
     if (line === undefined) throw new Error(`no recorded case 3 answer for request ${index + 1}`);
     const stderr = [
@@ -97,8 +147,15 @@ export class LoginReplayFake {
       `  ${line}`,
       `[server] request ${index + 1} done in 1 ms`,
     ];
+    const letter = kind.startsWith("H-") ? "H" : "G";
     return {
-      tests: [{ entry, name: "Codeunit50871.G1_Body", status: "pass" }],
+      tests: [
+        {
+          ...(e !== undefined ? { entry: e.id } : {}),
+          name: `Codeunit${CU[letter]}.${letter}1_Body`,
+          status: "pass",
+        },
+      ],
       stderr: `${stderr.join("\n")}\n`,
     };
   }

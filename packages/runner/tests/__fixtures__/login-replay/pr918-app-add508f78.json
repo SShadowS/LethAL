@@ -1,0 +1,236 @@
+{
+  "test-off": [
+    {
+      "order": ["C:S1:B1", "D:S1:B1", "C:S1:B2", "D:S2:B1"],
+      "rows": [
+        "e0-CS1B1:C1_State:fail(C start=S1 iso=- body=B1)",
+        "e1-DS1B1:D1_State:fail(D start=S1 iso=- body=B1)",
+        "e2-CS1B2:C1_State:fail(C start=S1 iso=- body=B2)",
+        "e3-DS2B1:D1_State:fail(D start=S2 iso=- body=B1)"
+      ],
+      "lines": []
+    },
+    {
+      "order": ["C:S1:B1", "C:S2:B1", "C:S1:B2", "C:S1:B1"],
+      "rows": [
+        "e0-CS1B1:C1_State:fail(C start=S1 iso=- body=B1)",
+        "e1-CS2B1:C1_State:fail(C start=S2 iso=- body=B1)",
+        "e2-CS1B2:C1_State:fail(C start=S1 iso=- body=B2)",
+        "e3-CS1B1:C1_State:fail(C start=S1 iso=- body=B1)"
+      ],
+      "lines": []
+    },
+    {
+      "order": ["F:S1:v1", "F:S1:v2", "F:S1:v1"],
+      "rows": [
+        "e0-FS1v1:F1_State:fail(F start=S1 iso=- body=v1)",
+        "e0-FS1v1:F2_Write:pass",
+        "e1-FS1v2:F1_State:fail(F start=S1 iso=- body=v2)",
+        "e1-FS1v2:F2_Write:pass",
+        "e2-FS1v1:F1_State:fail(F start=S1 iso=- body=v1)",
+        "e2-FS1v1:F2_Write:pass"
+      ],
+      "lines": []
+    }
+  ],
+  "test-on": [
+    {
+      "order": ["C:S1:B1", "D:S1:B1", "C:S1:B2", "D:S2:B1"],
+      "rows": [
+        "e0-CS1B1:C1_State:fail(C start=S1 iso=- body=B1)",
+        "e1-DS1B1:D1_State:fail(D start=S1 iso=- body=B1)",
+        "e2-CS1B2:C1_State:fail(C start=S1 iso=- body=B2)",
+        "e3-DS2B1:D1_State:fail(D start=S2 iso=- body=B1)"
+      ],
+      "lines": [
+        "login start: 2 replayed, 2 kept (0.0 MB), 0 not imaged, 0 too large, 0 refused by the gate, 0 no key"
+      ]
+    },
+    {
+      "order": ["C:S1:B1", "C:S2:B1", "C:S1:B2", "C:S1:B1"],
+      "rows": [
+        "e0-CS1B1:C1_State:fail(C start=S1 iso=- body=B1)",
+        "e1-CS2B1:C1_State:fail(C start=S2 iso=- body=B1)",
+        "e2-CS1B2:C1_State:fail(C start=S1 iso=- body=B2)",
+        "e3-CS1B1:C1_State:fail(C start=S1 iso=- body=B1)"
+      ],
+      "lines": [
+        "login start: 6 replayed, 2 kept (0.0 MB), 0 not imaged, 0 too large, 0 refused by the gate, 0 no key"
+      ]
+    },
+    {
+      "order": ["F:S1:v1", "F:S1:v2", "F:S1:v1"],
+      "rows": [
+        "e0-FS1v1:F1_State:fail(F start=S1 iso=- body=v1)",
+        "e0-FS1v1:F2_Write:pass",
+        "e1-FS1v2:F1_State:fail(F start=S1 iso=- body=v2)",
+        "e1-FS1v2:F2_Write:pass",
+        "e2-FS1v1:F1_State:fail(F start=S1 iso=- body=v1)",
+        "e2-FS1v1:F2_Write:pass"
+      ],
+      "lines": [
+        "login start: 9 replayed, 2 kept (0.0 MB), 0 not imaged, 0 too large, 0 refused by the gate, 0 no key"
+      ]
+    }
+  ],
+  "test-on-check": [
+    {
+      "order": ["C:S1:B1", "D:S1:B1", "C:S1:B2", "D:S2:B1"],
+      "rows": [
+        "e0-CS1B1:C1_State:fail(C start=S1 iso=- body=B1)",
+        "e1-DS1B1:D1_State:fail(D start=S1 iso=- body=B1)",
+        "e2-CS1B2:C1_State:fail(C start=S1 iso=- body=B2)",
+        "e3-DS2B1:D1_State:fail(D start=S2 iso=- body=B1)"
+      ],
+      "lines": [
+        "login replay check: 4 sessions over 2 keys (a key seen before: 2 sessions, 50%), 2 compared, 0 differ",
+        "login start: 0 replayed, 2 kept (0.0 MB), 0 not imaged, 0 too large, 0 refused by the gate, 0 no key; replay vs run: 2 checked, 0 differ; no kept start: 0"
+      ]
+    },
+    {
+      "order": ["C:S1:B1", "C:S2:B1", "C:S1:B2", "C:S1:B1"],
+      "rows": [
+        "e0-CS1B1:C1_State:fail(C start=S1 iso=- body=B1)",
+        "e1-CS2B1:C1_State:fail(C start=S2 iso=- body=B1)",
+        "e2-CS1B2:C1_State:fail(C start=S1 iso=- body=B2)",
+        "e3-CS1B1:C1_State:fail(C start=S1 iso=- body=B1)"
+      ],
+      "lines": [
+        "login replay check: 8 sessions over 2 keys (a key seen before: 6 sessions, 75%), 6 compared, 0 differ",
+        "login start: 0 replayed, 2 kept (0.0 MB), 0 not imaged, 0 too large, 0 refused by the gate, 0 no key; replay vs run: 6 checked, 0 differ; no kept start: 0"
+      ]
+    },
+    {
+      "order": ["F:S1:v1", "F:S1:v2", "F:S1:v1"],
+      "rows": [
+        "e0-FS1v1:F1_State:fail(F start=S1 iso=- body=v1)",
+        "e0-FS1v1:F2_Write:pass",
+        "e1-FS1v2:F1_State:fail(F start=S1 iso=- body=v2)",
+        "e1-FS1v2:F2_Write:pass",
+        "e2-FS1v1:F1_State:fail(F start=S1 iso=- body=v1)",
+        "e2-FS1v1:F2_Write:pass"
+      ],
+      "lines": [
+        "login replay check: 11 sessions over 2 keys (a key seen before: 9 sessions, 81%), 9 compared, 0 differ",
+        "login start: 0 replayed, 2 kept (0.0 MB), 0 not imaged, 0 too large, 0 refused by the gate, 0 no key; replay vs run: 9 checked, 0 differ; no kept start: 0"
+      ]
+    }
+  ],
+  "codeunit-off": [
+    {
+      "order": ["C:S1:B1", "D:S1:B1", "C:S1:B2", "D:S2:B1"],
+      "rows": [
+        "e0-CS1B1:C1_State:fail(C start=S1 iso=- body=B1)",
+        "e1-DS1B1:D1_State:fail(D start=S1 iso=- body=B1)",
+        "e2-CS1B2:C1_State:fail(C start=S1 iso=- body=B2)",
+        "e3-DS2B1:D1_State:fail(D start=S2 iso=- body=B1)"
+      ],
+      "lines": []
+    },
+    {
+      "order": ["C:S1:B1", "C:S2:B1", "C:S1:B2", "C:S1:B1"],
+      "rows": [
+        "e0-CS1B1:C1_State:fail(C start=S1 iso=- body=B1)",
+        "e1-CS2B1:C1_State:fail(C start=S2 iso=- body=B1)",
+        "e2-CS1B2:C1_State:fail(C start=S1 iso=- body=B2)",
+        "e3-CS1B1:C1_State:fail(C start=S1 iso=- body=B1)"
+      ],
+      "lines": []
+    },
+    {
+      "order": ["F:S1:v1", "F:S1:v2", "F:S1:v1"],
+      "rows": [
+        "e0-FS1v1:F1_State:fail(F start=S1 iso=- body=v1)",
+        "e0-FS1v1:F2_Write:pass",
+        "e1-FS1v2:F1_State:fail(F start=S1 iso=- body=v2)",
+        "e1-FS1v2:F2_Write:pass",
+        "e2-FS1v1:F1_State:fail(F start=S1 iso=- body=v1)",
+        "e2-FS1v1:F2_Write:pass"
+      ],
+      "lines": []
+    }
+  ],
+  "codeunit-on": [
+    {
+      "order": ["C:S1:B1", "D:S1:B1", "C:S1:B2", "D:S2:B1"],
+      "rows": [
+        "e0-CS1B1:C1_State:fail(C start=S1 iso=- body=B1)",
+        "e1-DS1B1:D1_State:fail(D start=S1 iso=- body=B1)",
+        "e2-CS1B2:C1_State:fail(C start=S1 iso=- body=B2)",
+        "e3-DS2B1:D1_State:fail(D start=S2 iso=- body=B1)"
+      ],
+      "lines": [
+        "login start: 2 replayed, 2 kept (0.0 MB), 0 not imaged, 0 too large, 0 refused by the gate, 0 no key"
+      ]
+    },
+    {
+      "order": ["C:S1:B1", "C:S2:B1", "C:S1:B2", "C:S1:B1"],
+      "rows": [
+        "e0-CS1B1:C1_State:fail(C start=S1 iso=- body=B1)",
+        "e1-CS2B1:C1_State:fail(C start=S2 iso=- body=B1)",
+        "e2-CS1B2:C1_State:fail(C start=S1 iso=- body=B2)",
+        "e3-CS1B1:C1_State:fail(C start=S1 iso=- body=B1)"
+      ],
+      "lines": [
+        "login start: 6 replayed, 2 kept (0.0 MB), 0 not imaged, 0 too large, 0 refused by the gate, 0 no key"
+      ]
+    },
+    {
+      "order": ["F:S1:v1", "F:S1:v2", "F:S1:v1"],
+      "rows": [
+        "e0-FS1v1:F1_State:fail(F start=S1 iso=- body=v1)",
+        "e0-FS1v1:F2_Write:pass",
+        "e1-FS1v2:F1_State:fail(F start=S1 iso=- body=v2)",
+        "e1-FS1v2:F2_Write:pass",
+        "e2-FS1v1:F1_State:fail(F start=S1 iso=- body=v1)",
+        "e2-FS1v1:F2_Write:pass"
+      ],
+      "lines": [
+        "login start: 9 replayed, 2 kept (0.0 MB), 0 not imaged, 0 too large, 0 refused by the gate, 0 no key"
+      ]
+    }
+  ],
+  "codeunit-on-check": [
+    {
+      "order": ["C:S1:B1", "D:S1:B1", "C:S1:B2", "D:S2:B1"],
+      "rows": [
+        "e0-CS1B1:C1_State:fail(C start=S1 iso=- body=B1)",
+        "e1-DS1B1:D1_State:fail(D start=S1 iso=- body=B1)",
+        "e2-CS1B2:C1_State:fail(C start=S1 iso=- body=B2)",
+        "e3-DS2B1:D1_State:fail(D start=S2 iso=- body=B1)"
+      ],
+      "lines": [
+        "login replay check: 4 sessions over 2 keys (a key seen before: 2 sessions, 50%), 2 compared, 0 differ",
+        "login start: 0 replayed, 2 kept (0.0 MB), 0 not imaged, 0 too large, 0 refused by the gate, 0 no key; replay vs run: 2 checked, 0 differ; no kept start: 0"
+      ]
+    },
+    {
+      "order": ["C:S1:B1", "C:S2:B1", "C:S1:B2", "C:S1:B1"],
+      "rows": [
+        "e0-CS1B1:C1_State:fail(C start=S1 iso=- body=B1)",
+        "e1-CS2B1:C1_State:fail(C start=S2 iso=- body=B1)",
+        "e2-CS1B2:C1_State:fail(C start=S1 iso=- body=B2)",
+        "e3-CS1B1:C1_State:fail(C start=S1 iso=- body=B1)"
+      ],
+      "lines": [
+        "login replay check: 8 sessions over 2 keys (a key seen before: 6 sessions, 75%), 6 compared, 0 differ",
+        "login start: 0 replayed, 2 kept (0.0 MB), 0 not imaged, 0 too large, 0 refused by the gate, 0 no key; replay vs run: 6 checked, 0 differ; no kept start: 0"
+      ]
+    },
+    {
+      "order": ["F:S1:v1", "F:S1:v2", "F:S1:v1"],
+      "rows": [
+        "e0-FS1v1:F1_State:fail(F start=S1 iso=- body=v1)",
+        "e0-FS1v1:F2_Write:pass",
+        "e1-FS1v2:F1_State:fail(F start=S1 iso=- body=v2)",
+        "e1-FS1v2:F2_Write:pass",
+        "e2-FS1v1:F1_State:fail(F start=S1 iso=- body=v1)",
+        "e2-FS1v1:F2_Write:pass"
+      ],
+      "lines": [
+        "login replay check: 11 sessions over 2 keys (a key seen before: 9 sessions, 81%), 9 compared, 0 differ",
+        "login start: 0 replayed, 2 kept (0.0 MB), 0 not imaged, 0 too large, 0 refused by the gate, 0 no key; replay vs run: 9 checked, 0 differ; no kept start: 0"
+      ]
+    }
+  ]
+}

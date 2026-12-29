@@ -858,7 +858,7 @@ function fakeServe(
     family?: (
       dir: string,
     ) => { name: string; status: string; notRun?: boolean; message?: string }[];
-    /** PR-918: change a `login-replay` request's recorded c45721d7d answer (rows, stderr lines, marker, data-off note). */
+    /** PR-918: change a `login-replay` request's recorded edge-add508f78 answer (rows, stderr lines, marker, data-off note). */
     loginReplay?: FakeEdit;
   } = {},
 ): { spawn: ServerSpawnFn; argvs: string[][]; requests: Record<string, unknown>[] } {
@@ -893,7 +893,7 @@ function fakeServe(
           ? folderName(String(req.sourcePaths[0] ?? ""))
           : undefined;
         if (req.command === "runTests" && LoginReplayFake.handles(req)) {
-          // PR-918: the login-replay fact's request: the recorded c45721d7d rows on stdout, its lines on stderr
+          // PR-918: the login-replay fact's request: the recorded edge-add508f78 rows on stdout, its lines on stderr
           const a = loginFake.answer(req);
           errPush(a.stderr);
           for (const t of a.tests) emit(JSON.stringify({ type: "test", ...t }));
@@ -4934,7 +4934,7 @@ describe("R1427, R1431: the coverage facts ask as a baseline asks", () => {
   });
 });
 
-// PR-918: the login-replay fact through the probe (a fake serve that answers from the recorded c45721d7d answers), and leg C's reading of it.
+// PR-918: the login-replay fact through the probe (a fake serve that answers from the recorded edge-add508f78 answers), and leg C's reading of it.
 describe("PR-918: login-replay through runV3ContractProbe and classifyLegC", () => {
   const probeLogin = (loginReplay: FakeEdit | undefined, loginReplayWaitMs: number) => {
     const serve = fakeServe(SERVE_ROWS, loginReplay !== undefined ? { loginReplay } : {});
@@ -4955,7 +4955,7 @@ describe("PR-918: login-replay through runV3ContractProbe and classifyLegC", () 
   };
   const fact = (r: V3ContractResult) => r.facts.find((f) => f.fact === LOGIN_REPLAY_FACT_ID);
 
-  test("the recorded c45721d7d answers: matches, kind capability, one fact, leg C passes with no line", async () => {
+  test("the recorded edge-add508f78 answers: matches, kind capability, one fact, leg C passes with no line", async () => {
     const r = await probeLogin(undefined, 5000);
     expect(fact(r)).toMatchObject({ kind: "capability", verdict: "matches" });
     expect(classifyLegC(r.facts, V3_DEFECT_FACTS, V3_LEG_C_FACTS)).toEqual({
