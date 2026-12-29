@@ -10,10 +10,10 @@ import {
   gapBlockOf,
   isObjectContainer,
   isProcedureLike,
+  memberOwnerPath,
   memberSpanText,
   procedureLikeNameNode,
   renamedMemberCoverageNames,
-  triggerOwnerText,
   visit,
 } from "@lethal/engine";
 import { type TierResolver, dedupeSpecs } from "./dedup";
@@ -590,11 +590,10 @@ export interface MutantManifestEntry {
   readonly identityOrdinal?: number;
   /**
    * R474: SHA-256 of the enclosing member's RAW source (`memberSpanText`: from its first
-   * attribute, attribute-only `#if` wrappers included, to its end) and, for a trigger, the header of
-   * the field, action or control it belongs to (R1521); `""` at object level. NOT part
-   * of the identity key: rule 2 of `carryRecord` also requires it equal, so a verdict carries across
-   * an edit only into an unchanged member. Absent on a manifest written before R474, which carries
-   * nothing under rule 2 and is never given an invented hash.
+   * attribute, attribute-only `#if` wrappers included, to its end) and of where it stands in the
+   * object (`memberOwnerPath`, R1521). NOT part of the identity key: rule 2 of `carryRecord` also
+   * requires it equal, so a verdict carries across an edit only into an unchanged member. Absent on a
+   * manifest written before R474 and where no member is found: that carries nothing under rule 2.
    */
   readonly memberHash?: string;
   /**
@@ -924,13 +923,14 @@ export async function writeInstrumentedProject(input: WriteInput): Promise<void>
     const armNamesCache = new Map<number, string[]>();
     // R474: one hash per member (keyed by its start), not per mutant.
     const memberHashes = new Map<number, string>();
-    const memberHashOf = (member: ALSyntaxNode | null): string => {
-      if (member === null) return "";
+    // R1521: no member found (a trigger whose header is split by `#if`) is no hash, so nothing carries under rule 2.
+    const memberHashOf = (member: ALSyntaxNode | null): string | undefined => {
+      if (member === null) return undefined;
       let hash = memberHashes.get(member.startIndex);
       if (hash === undefined) {
         hash = createHash("sha256")
           .update(memberSpanText(f.source, member))
-          .update(triggerOwnerText(f.source, member))
+          .update(`\0${memberOwnerPath(f.source, member)}`)
           .digest("hex");
         memberHashes.set(member.startIndex, hash);
       }
@@ -966,6 +966,7 @@ export async function writeInstrumentedProject(input: WriteInput): Promise<void>
       const procedureScope = procedureScopeOf(spec, f.source);
       const coverageArmNames = coverageArmNamesOf(spec, armNamesCache);
       const member = enclosingMemberOf(spec);
+      const memberHash = memberHashOf(member);
       const overloadIndex = overloadIndexOf(member);
       const block = gapBlockOf(spec.before);
       const inFile = `${block.startIndex}\n${block.endIndex}`;
@@ -1024,7 +1025,7 @@ export async function writeInstrumentedProject(input: WriteInput): Promise<void>
           : {}),
         ...(spec.hangCapable !== undefined ? { hangCapable: spec.hangCapable } : {}),
         ...(spec.equivalenceRisk !== undefined ? { equivalenceRisk: spec.equivalenceRisk } : {}),
-        memberHash: memberHashOf(member),
+        ...(memberHash !== undefined ? { memberHash } : {}),
         // Last, where `assignIdentityOrdinals`' spread puts it, so the manifest's key order holds.
         identityOrdinal,
       });

@@ -34,9 +34,10 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 - **False kill: a trigger moved to another field, action or control no longer keeps its old result** (R1521). Affected:
   `v0.1.0-alpha.2`, `v0.1.0-alpha.3` and `v0.1.0-alpha.4`, only in a run that reuses results after the source was edited.
   When a trigger was taken from one field and the same text was put on another, `--resume` could report the moved code as
-  `killed`, and `--skip-known-survivors` could report it as `known-survivor`, without running it. To check a report made
-  that way, run again without either flag. After this update, a reuse across an edit runs the trigger mutants of an older
-  run again, once.
+  `killed`, and `--skip-known-survivors` could report it as `known-survivor`, without running it. The same could happen to
+  a procedure moved to an object of another type with the same name in the same file, to an event subscriber whose event
+  changed above an `#if` that holds no attribute, and to a trigger whose header is split by `#if`. To check a report made
+  that way, run again without either flag.
 - **al-runner v3: a "dependency skipped" line that has already arrived is no longer missed** (R1516). LethAL stops the
   session on that line, since a call into the skipped app can be a false kill. When LethAL was busy, it could check before
   it had read the line, and saw it only at that daemon's next request or at the end of the batch. If the daemon was

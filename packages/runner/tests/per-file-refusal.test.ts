@@ -277,7 +277,8 @@ describe("R307: sandbox-data is byte-identical with the trial in place", () => {
       // PR-586 (R1290): every mutant gains `bcReachLine` (a number, or null off the measured node kinds), the only change (was c6df40c4..., master's pin; the same manifest with that key removed still gives it).
       // PR-588: call/foreach/exit joined the measured list (was 83655a6d...).
       // R14: `ClassifyLevel`'s `empty-block` astHash, the only change (was d67ffd90...e669).
-      "97edace571a192c65f244ec85c6f0d9bf8e32e0b252ae38da59cc9de916b9e41",
+      // R1521: `memberHash` holds where the member stands, the only change (was 97edace5...9e41).
+      "083adc88dacfd9088d8700a91a975e500f75f700959e038cd70248b3d2fa94f7",
     );
     const all = createHash("sha256");
     for (const f of (await readdir(dir)).sort()) {
@@ -321,7 +322,8 @@ describe("R307: sandbox-data is byte-identical with the trial in place", () => {
       // R14: only the manifest moved it, by that one astHash (was 6804613d...ca8f); no `.al` moved.
       // R1477: only DataMainListExt.PageExt.al's and DataSwapOps.Codeunit.al's comments moved it, rewritten at the
       // same length (was 003def7f...9dd, ruling orchestrator 2026-12-18); the manifest did not move.
-      "6f31ebcf95f6640acde1397a771dabf4709a499be14cdb7bb0b24d693d3adfcf",
+      // R1521: only the manifest moved it, by `memberHash` (was 6f31ebcf...dfcf); no `.al` moved.
+      "1850ebc40b71543369e52809e78c4798ae0951361ed90cdea4a71a3dd309ccd0",
     );
   }, 60_000);
 });

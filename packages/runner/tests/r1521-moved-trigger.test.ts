@@ -85,7 +85,10 @@ class LineBackend implements ExecutionBackend {
   private active: MutantManifestEntry | null = null;
   private byId = new Map<string, MutantManifestEntry>();
   readonly activated: number[] = [];
-  constructor(private readonly outcomes: Readonly<Record<number, Outcome>>) {}
+  constructor(
+    private readonly outcomes: Readonly<Record<number, Outcome>>,
+    private readonly coverage: BackendCapabilities["coverage"],
+  ) {}
   private readonly testApp = servesTestApp();
   fetchPublishedAppPackage = this.testApp.fetchPublishedAppPackage;
   microsoftMode = this.testApp.microsoftMode;
@@ -93,7 +96,7 @@ class LineBackend implements ExecutionBackend {
   controlVersion = this.testApp.controlVersion;
   capabilities(): BackendCapabilities {
     return {
-      coverage: "procedure",
+      coverage: this.coverage,
       deploy: "publish",
       isolation: "session",
       kind: "bcdev",
@@ -153,7 +156,7 @@ class LineBackend implements ExecutionBackend {
 const lineOf = (al: string, text: string): number =>
   al.split("\n").findIndex((l) => l.includes(text)) + 1;
 
-async function world() {
+async function world(coverage: BackendCapabilities["coverage"] = "procedure") {
   const root = await mkdtemp(join(tmpdir(), "lethal-r1521-"));
   roots.push(root);
   const dirs = {
@@ -168,7 +171,7 @@ async function world() {
   return async (al: string, s: Outcome, y: Outcome, extra: object = {}) => {
     await Bun.write(join(dirs.projectDir, FILE), al);
     const line = lineOf(al, "X := X + 1;");
-    const backend = new LineBackend({ [line]: s, [lineOf(al, "Y := 5;")]: y });
+    const backend = new LineBackend({ [line]: s, [lineOf(al, "Y := 5;")]: y }, coverage);
     const report: SessionReport = await runSession({
       backend,
       store,
@@ -183,6 +186,48 @@ async function world() {
     return { verdict: at[0]?.verdict, ran: backend.activated.includes(line) };
   };
 }
+
+const BODY = "begin\nX := X + 1;\nY := 5;\nend;";
+const VARS = "var\nX: Integer;\nY: Integer;";
+
+/** Each pair moves or retargets one member and leaves its own text as it was. */
+const SHAPES: Readonly<Record<string, readonly [string, string]>> = {
+  // Its header and var section are split by `#if`, so no trigger node is found and it had the hash "" everywhere.
+  "a trigger with a split header, to another field": (() => {
+    const t = `#if FLAG\ntrigger OnValidate()\nvar\nX: Integer;\n#else\ntrigger OnValidate()\n${VARS}\n#endif\n${BODY}`;
+    const table = (a: string, b: string) =>
+      `table 50100 "Moved"\n{\nfields\n{\nfield(1; A; Integer)\n{\n${a}\n}\nfield(2; B; Integer)\n{\n${b}\n}\n}\n}`;
+    return [table(t, ""), table("", t)] as const;
+  })(),
+  ...(() => {
+    const t = `trigger OnAfterAssignField()\n${VARS}\n${BODY}`;
+    const node = (inside: string) => `fieldelement(No; C.A)\n{\n${inside}\n}`;
+    const port = (g: string, h: string) =>
+      `xmlport 50100 "Moved"\n{\nschema\n{\ntextelement(Root)\n{\ntableelement(C; "O")\n{\ntextelement(G)\n{\n${g}\n}\ntextelement(H)\n{\n${h}\n}\n}\n}\n}\n}`;
+    return {
+      "an XMLport trigger, to a node with the same header under another parent": [
+        port(node(t), node("")),
+        port(node(""), node(t)),
+      ] as const,
+      "an XMLport trigger, to the next node with the same header": [
+        port(`${node(t)}\n${node("")}`, ""),
+        port(`${node("")}\n${node(t)}`, ""),
+      ] as const,
+    };
+  })(),
+  "a subscriber, to another event, with an #if that holds only a pragma below its attribute":
+    (() => {
+      const c = (event: string) =>
+        `codeunit 50100 "Moved"\n{\n[EventSubscriber(ObjectType::Codeunit, Codeunit::"A", '${event}', '', false, false)]\n#if not FLAG\n#pragma warning disable AL0432\n#endif\nlocal procedure H()\n${VARS}\n${BODY}\n}`;
+      return [c("OnA"), c("OnB")] as const;
+    })(),
+  "a procedure, to an object of another type with the same name": (() => {
+    const p = `procedure P()\n${VARS}\n${BODY}`;
+    const two = (inCodeunit: string, inTable: string) =>
+      `codeunit 50100 "Moved"\n{\n${inCodeunit}\n}\ntable 50100 "Moved"\n{\nfields\n{\nfield(1; A; Integer) { }\n}\n${inTable}\n}`;
+    return [two(p, ""), two("", p)] as const;
+  })(),
+};
 
 describe("R1521: a trigger moved to another field with the same text is another trigger", () => {
   beforeAll(async () => {
@@ -206,6 +251,33 @@ describe("R1521: a trigger moved to another field with the same text is another 
     expect(await run(TABLE_AL("Beta"), "fail", "pass", { skipKnownSurvivors: true })).toEqual({
       verdict: "killed",
       ran: true,
+    });
+  });
+
+  for (const [name, [before, after]] of Object.entries(SHAPES)) {
+    test(`moved, its text unchanged: ${name}`, async () => {
+      const run = await world("none");
+      expect((await run(before, "fail", "abort")).verdict).toBe("killed");
+      expect(await run(after, "pass", "pass", { resume: "last" })).toEqual({
+        verdict: "survived",
+        ran: true,
+      });
+      const again = await world("none");
+      expect((await again(before, "pass", "pass")).verdict).toBe("survived");
+      expect(await again(after, "fail", "pass", { skipKnownSurvivors: true })).toEqual({
+        verdict: "killed",
+        ran: true,
+      });
+    });
+  }
+
+  test("control: a new object id moves no code, so a procedure still carries", async () => {
+    const c = (id: number) => `codeunit ${id} "Moved"\n{\nprocedure P()\n${VARS}\n${BODY}\n}`;
+    const run = await world("none");
+    expect((await run(c(50100), "fail", "abort")).verdict).toBe("killed");
+    expect(await run(c(50101), "pass", "pass", { resume: "last" })).toEqual({
+      verdict: "killed",
+      ran: false,
     });
   });
 
