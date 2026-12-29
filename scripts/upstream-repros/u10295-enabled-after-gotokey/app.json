@@ -1,0 +1,10 @@
+{
+  "id": "7c0d5a3e-51c2-4f0e-9a53-3b7f6a1d9e07",
+  "name": "Upstream Repro 10295 Enabled After GoToKey",
+  "publisher": "LethAL Repro",
+  "version": "1.0.0.0",
+  "platform": "28.0.0.0",
+  "runtime": "17.0",
+  "idRanges": [{ "from": 91560, "to": 91569 }],
+  "features": ["NoImplicitWith"]
+}
