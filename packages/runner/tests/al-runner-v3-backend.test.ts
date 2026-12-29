@@ -1985,6 +1985,17 @@ describe("R885: demo data, on the one-shot path", () => {
     const err = await b.deploy(l.batch).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(AlRunnerV3InputChangedError);
     expect(String(err)).toContain(`${dll} (changed)`);
+    // Red: let the isolation compiles keep alc's error: a mutant or the app is blamed for the DLL.
+    for (const compile of [() => b.compileCheck(l.batch), () => b.compilePlainCheck(l.batch)]) {
+      await expect(compile()).rejects.toBeInstanceOf(AlRunnerV3InputChangedError);
+      await writeFile(dll, "old");
+      await expect(compile()).rejects.toBeInstanceOf(AlcCompileError);
+      await writeFile(dll, "new");
+    }
+    // Red: keep the reference when `setNotify` starts the next session: nothing changed during that one.
+    b.setNotify(() => {});
+    await b.resumeInputs();
+    expect(await b.deploy(l.batch).catch((e: unknown) => e)).toBeInstanceOf(AlcCompileError);
 
     const digest = async () => {
       const d = backendOf(l, fakeV3(allPass).spawn, fakeAlc().io, extra);
@@ -1999,6 +2010,52 @@ describe("R885: demo data, on the one-shot path", () => {
     expect(await digest()).not.toBe(first);
     await symlink(l.deps, join(net, "linked"), "junction");
     expect(await digest()).toBeUndefined();
+  });
+
+  test("R1526: a probing folder above everything: what LethAL, al-runner and alc write in it is no change, an .al file is", async () => {
+    const l = await layout();
+    const appJson = join(l.testDir, "app.json");
+    const app = JSON.parse(await readFile(appJson, "utf8"));
+    await writeFile(
+      appJson,
+      JSON.stringify({ ...app, name: "Tests", features: ["TranslationFile"] }),
+    );
+    const cacheDir = join(l.root, "cache");
+    const b = backendOf(l, fakeV3(allPass).spawn, fakeAlc().io, {
+      assemblyProbingPaths: [l.root],
+      cacheDir,
+    });
+    await b.resumeInputs();
+    const write = async (...at: string[]) => {
+      const path = join(...at);
+      await mkdir(resolve(path, ".."), { recursive: true });
+      await writeFile(path, "x");
+      return b.probingFolders().changed(true);
+    };
+    expect(await write(l.scratch, "more", "a.dll")).toEqual([]);
+    expect(await write(cacheDir, "a.dll")).toEqual([]);
+    expect(await write(l.testDir, "Translations", "Tests.g.xlf")).toEqual([]);
+    expect(await write(l.testDir, "Translations", "Tests.da-DK.xlf")).toHaveLength(1);
+  });
+
+  // Red: warn at each read; or give a value that two runs can share.
+  test("R1526: a sidecar folder that cannot be read whole: one warning, never the same key twice, no digest", async () => {
+    const l = await layout();
+    const helper = await mkdtemp(join(tmpdir(), "r1526-"));
+    await writeFile(join(helper, "AlDotNetSidecar.dll"), "v1");
+    await symlink(l.deps, join(helper, "linked"), "junction");
+    const b = backendOf(l, fakeV3(allPass).spawn, fakeAlc().io, {
+      dotnetSidecar: join(helper, "AlDotNetSidecar.dll"),
+    });
+    const said: string[] = [];
+    b.setNotify((code) => said.push(code));
+    const one = (await b.resumeInputs()).dotnetSidecar;
+    const two = (await b.resumeInputs()).dotnetSidecar;
+    expect(one).toStartWith("not known");
+    expect(two).not.toBe(one);
+    expect(said.filter((c) => c === "al-runner-v3-sidecar-folder-not-known")).toHaveLength(1);
+    Object.assign(b, { heldFiles: [] });
+    expect(b.inputsSha256()).toBeUndefined();
   });
 
   // Red: leave the packages, or the files passed to al-runner, out of the digest.

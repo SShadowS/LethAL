@@ -2,12 +2,13 @@
 // of procedure scopes, the per-mutant table equal to N = 1 under a forced interleaving, and the stop
 // rule. The backend is a scripted fake with lane views; "time" is a count of event-loop turns.
 import { afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { initParser } from "@lethal/engine";
 import {
   AlRunnerV3DependencySkippedError,
+  AlRunnerV3InputChangedError,
   AlRunnerV3ServeFallbackWarmupError,
   AlRunnerV3ServeStopUnsetError,
   AlRunnerV3UnprovenBatchError,
@@ -26,6 +27,7 @@ import { type SessionConfig, runSession } from "../src/orchestrator";
 import type { SessionReport } from "../src/report";
 import { SessionUnsafeError } from "../src/session-safety";
 import { ResultsStore } from "../src/store";
+import { WatchedFolders } from "../src/watched-folders";
 import { removeScratchDirs } from "./helpers/scratch";
 
 // Three procedures, two comparisons each, so each scope holds several mutants. The procedure of a mutant
@@ -1328,6 +1330,63 @@ describe("PR-99: the split prefetch, through a session", () => {
       expect(errorBatches(r)).toEqual([1]);
       expect(r.quarantined?.reason).toContain("row(s) of batch 1.");
       expect(r.quarantined?.reason).not.toContain("After it");
+    });
+
+  // R1526: the backend's own folders (`probingFolders`) are what the session records; the stop itself is the backend's.
+  // Red: let the session check them too (`assemblies` becomes null, and no later run can use batch 0).
+  for (const stopped of [false, true])
+    test(`R1526: a DLL replaced in batch 1${stopped ? ", in a run that a signal stops" : ""}: batch 0 stands, and a resume carries it only with the old DLL`, async () => {
+      const root = await twoBatches();
+      const net = join(root, "netpackages");
+      const dll = join(net, "Calc.dll");
+      await Bun.write(dll, "old");
+      const stubWith = (script: ConstructorParameters<typeof ParStub>[0]) => {
+        const folders = new WatchedFolders([net]);
+        return Object.assign(new ParStub(script), {
+          probingFolders: () => folders,
+          proveBatchEnd: async () => {
+            const files = await folders.changed(true);
+            if (files.length > 0) throw new AlRunnerV3InputChangedError(files.join(), true);
+          },
+        });
+      };
+      let signal: () => void = () => {};
+      let calls = 0;
+      const stub: ReturnType<typeof stubWith> = stubWith({
+        throwAt: () => {
+          if (stub.deploys === 2) {
+            writeFileSync(dll, "new");
+            calls += 1;
+            if (stopped && calls === 5) signal(); // some of the batch's mutants are scored by then
+          }
+          return undefined;
+        },
+      });
+      const store = new ResultsStore(":memory:");
+      const base = { store, maxGuardsPerBatch: 1, assemblyProbingPaths: [net] };
+      const r = await quiet(() =>
+        session(root, stub, {
+          ...base,
+          registerStopSignal: (onSignal) => {
+            signal = onSignal;
+            return () => {};
+          },
+        }),
+      );
+      expect(r.mutants.some((m) => m.batchIndex === 0 && m.verdict === "killed")).toBe(true);
+      expect(errorBatches(r)).toEqual([1]);
+      expect(r.quarantined?.reason).toContain("Calc.dll (changed)");
+      expect(r.timeBudget?.stoppedBySignal === true).toBe(stopped);
+      const recorded = store.getRun(1)?.buildInputs?.assemblies;
+      expect(recorded).toMatch(/^[0-9a-f]{64}$/);
+
+      const other = await session(root, stubWith({}), { ...base, resume: 1 });
+      expect(other.resumedFrom).toBeUndefined();
+      await Bun.write(dll, "old");
+      const again = await session(root, stubWith({}), { ...base, resume: 1 });
+      expect(again.resumedFrom?.carriedMutants).toBe(
+        r.mutants.filter((m) => m.batchIndex === 0).length,
+      );
     });
 
   // Red: do not add to a latched session's first reason.

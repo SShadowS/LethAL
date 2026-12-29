@@ -16,16 +16,23 @@ import { realPathOf, walkFilesSync } from "./walk";
  */
 const NO_LOADER_READS = /\.(log|txt|md|pdb|tmp)$/i;
 
-/** What LethAL itself writes: real paths (`realPathOf`). */
+/** What LethAL itself writes, or has alc write: real paths (`realPathOf`). */
 export interface LeftOut {
   readonly files: ReadonlySet<string>;
   /** Everything below them. */
   readonly folders: readonly string[];
+  /** `alcWritesIn`: a probing folder can be a parent of the test project, which alc compiles in place. */
+  readonly byAlc: (path: string) => boolean;
 }
 
-export const leftOutOf = (files: readonly string[], folders: readonly string[]): LeftOut => ({
+export const leftOutOf = (
+  files: readonly string[],
+  folders: readonly string[],
+  byAlc: LeftOut["byAlc"] = () => false,
+): LeftOut => ({
   files: new Set(files.map((f) => realPathOf(resolve(f)))),
   folders: folders.map((f) => realPathOf(resolve(f))),
+  byAlc,
 });
 
 /**
@@ -139,7 +146,8 @@ export class WatchedFolders {
       const { files, skippedLinks, resolved } = walkFilesSync(dir, { links: "yield-files" });
       const add = (rel: string, none?: "no file") => {
         const at = resolved.get(rel) ?? join(real, rel);
-        if (NO_LOADER_READS.test(rel) || this.leftOut.files.has(at)) return;
+        if (NO_LOADER_READS.test(rel) || this.leftOut.files.has(at) || this.leftOut.byAlc(at))
+          return;
         if (this.leftOut.folders.some((f) => at.startsWith(join(f, "/")))) return;
         out.set(JSON.stringify([i, rel.replaceAll("\\", "/")]), {
           path: join(dir, rel),

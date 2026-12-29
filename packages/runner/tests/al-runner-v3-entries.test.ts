@@ -4,7 +4,14 @@
 // orchestrator's seams (tests 14, 15) are in orchestrator.test.ts. Call counters, no wall clock.
 import { afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { appendFileSync, existsSync, mkdtempSync, readFileSync, readdirSync } from "node:fs";
+import {
+  appendFileSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  statSync,
+} from "node:fs";
 import {
   appendFile,
   mkdir,
@@ -4445,6 +4452,34 @@ describe("R1435: files that change during a run", () => {
       await writeFile(files.probing, "new");
       await r.b.prefetchMutants(plans(["M0001"])); // the start sees nothing
       await expect(r.b.proveBatchEnd()).rejects.toThrow("Calc.dll (changed)");
+    });
+
+    // Red: skip a held file whose stamp did not move, as the check at a start does.
+    test("R1526: a held file is read again at a batch's end, whatever its stamp says", async () => {
+      const r = await rig();
+      const path = await hold(r, "the licence file", true);
+      await baseline(r.b, SUITE1);
+      await writeFile(path, "new");
+      const s = statSync(path, { bigint: true });
+      const stat = `${s.size}/${s.mtimeNs}/${s.ctimeNs}/${s.ino}`;
+      const [held] = (r.b as unknown as { heldFiles: { stat: string }[] }).heldFiles;
+      if (held !== undefined) held.stat = stat;
+      await expect(r.b.proveBatchEnd()).rejects.toThrow("the licence file changed");
+    });
+
+    // Red: compare only the folder the session found at its start: al-runner loads one that appears later too.
+    test("R1526: a sidecar that appears beside the binary during the run stops it", async () => {
+      const dir = await mkdtemp(join(tmpdir(), "r1526-"));
+      const r = await rig({ extra: { alRunnerPath: join(dir, "al-runner") } });
+      expect((await r.b.resumeInputs()).dotnetSidecar).toBe("none");
+      await baseline(r.b, SUITE1);
+      await r.b.proveBatchEnd();
+      await mkdir(join(dir, "dotnet-sidecar"));
+      await writeFile(join(dir, "dotnet-sidecar", "AlDotNetSidecar.dll"), "v1");
+      await expect(r.b.proveBatchEnd()).rejects.toThrow("is now in");
+      await expect(r.b.prefetchMutants(plans(["M0001"]))).rejects.toBeInstanceOf(
+        AlRunnerV3InputChangedError,
+      );
     });
 
     test("on the one-shot transport: an unchanged batch passes, a changed one is refused", async () => {

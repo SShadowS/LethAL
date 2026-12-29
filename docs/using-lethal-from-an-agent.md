@@ -1316,8 +1316,10 @@ not known:
 - **The assembly probing folders are compared by content (R1526),** every file in them and in their subfolders, never by date: the same
   DLL copied again is no change. Files ending in `.log`, `.txt`, `.md`, `.pdb` or `.tmp` and LethAL's own output do not count. If a folder
   cannot be read whole, for example because it holds a link to another folder, the run warns `assembly-folders-not-known`, takes nothing over and lends nothing.
-- **Leave those folders alone during a run too.** On al-runner v3 a replaced file stops the run (`al-runner-v3-input-changed`): the current batch
-  is taken back, and `--resume` goes on once the old file is back. On the bcdev backend the run goes on and warns `build-inputs-changed-during-run`.
+  Name a folder that holds DLLs, not the project folder or a parent of it: there every edit would count as a changed file.
+- **Leave those folders, and on al-runner v3 the folder of its .NET helper, alone during a run too.** On al-runner v3 a replaced, new or removed
+  file stops the run (`al-runner-v3-input-changed`): the current batch is taken back, and `--resume` goes on once the folder is as it was. On the
+  bcdev backend the run goes on and warns `build-inputs-changed-during-run`.
 - **Not seen in those folders:** a file replaced and put back within one batch, a change while a run that was killed was in its last batch, and a
   DLL that reads its data from one of the five file types above. On bcdev the tests use the server's own copy of a DLL, which LethAL does not compare.
 - **Not compared: the .NET and Business Central files that al-runner takes from outside these folders** (R1536). After an update of the
