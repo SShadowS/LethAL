@@ -47,16 +47,23 @@ const green = (): TcInput => ({
   tailNotices: [STABILITY],
   t0Evidence: { off: "T0_Refused off", on: "T0_Refused on" },
   notRun: {
-    "TC-off": { notRunAtBaseline: [TC_NOT_RUN_TEST], caveat: undefined, onlyAloneTests: undefined },
+    "TC-off": {
+      notRunAtBaseline: [TC_NOT_RUN_TEST],
+      caveat: undefined,
+      onlyAloneTests: undefined,
+      marks: [],
+    },
     "TC-on": {
       notRunAtBaseline: [TC_NOT_RUN_TEST],
       caveat: { survivors: 1, notRunTests: 1 },
       onlyAloneTests: 1,
+      marks: ['IsSmall {"onlyAloneAfter":["Tailcut Tests.T0_Refused"]}'],
     },
     "TC-alone": {
       notRunAtBaseline: [TC_NOT_RUN_TEST],
       caveat: { survivors: 2, notRunTests: 1 },
       onlyAloneTests: undefined,
+      marks: [],
     },
   },
 });
@@ -259,6 +266,20 @@ describe("PR-347 leg TC: the judge", () => {
       expect(judgeTailcutLeg(withNotRun(s, { onlyAloneTests: bad }))).toEqual([
         `TC: ${s} onlyAloneTests is ${bad ?? "absent"}, pre-committed ${s === "TC-on" ? 1 : "absent"} (PR-856)`,
       ]);
+  });
+
+  // Red: drop the check.
+  test("(f) R1530: TC-on's one mark names T0; a mark without the name, another cause, or a mark in another session fails", () => {
+    for (const [s, marks] of [
+      ["TC-on", []],
+      ["TC-on", ["IsSmall {}"]],
+      ["TC-on", ['IsSmall {"reachedBy":["Tailcut Tests.T0_Refused"]}']],
+      ["TC-alone", ['IsSmall {"onlyAloneAfter":["Tailcut Tests.T0_Refused"]}']],
+    ] as const) {
+      const [fail = "", ...more] = judgeTailcutLeg(withNotRun(s, { marks }));
+      expect(more).toEqual([]);
+      expect(fail).toStartWith(`TC: ${s} marked survivors are ${marks.join("; ") || "none"}, `);
+    }
   });
 
   // Red: drop the (d) loop.

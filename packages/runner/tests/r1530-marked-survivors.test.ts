@@ -240,6 +240,7 @@ describe("R1530: which survivor is marked", () => {
     expect(price?.verdict).toBe("survived");
     if (price === undefined) throw new Error("no Price mutant");
     expect(survivorMark(price)).toEqual({ reachedBy: [REFUSED] });
+    expect(renderConsole(r.report)).toContain(`reached before its refusal by: ${REFUSED}`);
     expect(field(r)).toMatchObject({
       refusedTests: 1,
       refusedTestsWithoutReach: 0,

@@ -110,6 +110,7 @@ import { AlcCompileError, ArtifactCompiler, defaultArtifactIo } from "../src/art
 import { type RunCliConfig, buildBackend, v3RecheckOf, v3ShapedRecheckOf } from "../src/cli";
 import type { EventSubscriber } from "../src/events";
 import { formatFailure } from "../src/format-failure";
+import { survivorMark } from "../src/not-run-survivors";
 import {
   BASELINE_TIMEOUT_DEFAULT,
   SLIM_OPTIONS,
@@ -556,6 +557,19 @@ async function session(
       .slice(0, 5)
       .map((m) => `${m.batchIndex}/${m.mutantCode}`)
       .join(", ")}); PR-570 pre-committed none on any leg`,
+  );
+  // R1530: pre-committed that no refused test of a gate fixture ran code of a mutant's procedure, and that only TC-on has
+  // a survivor that only tail tests cover (`TC_MARKS` pins which). Any other marked row: pre-commit it per leg.
+  const marked = r.mutants.filter((m) => {
+    const mark = survivorMark(m);
+    return mark !== undefined && ("reachedBy" in mark || leg !== "TC-on");
+  });
+  must(
+    marked.length === 0,
+    `${leg}: ${marked.length} survivor(s) marked as possibly false (${marked
+      .slice(0, 5)
+      .map((m) => `${m.batchIndex}/${m.mutantCode} ${m.failureNote}`)
+      .join(", ")}); R1530 pre-committed none here`,
   );
   return r;
 }
@@ -2505,6 +2519,10 @@ async function legTC(scratch: string): Promise<SessionReport> {
             notRunTests: s.r.survivorsBesideUnrunTests.notRunTests,
           },
     onlyAloneTests: s.r.survivorsBesideUnrunTests?.onlyAloneTests,
+    marks: s.r.mutants.flatMap((m) => {
+      const mark = survivorMark(m);
+      return mark === undefined ? [] : [`${m.procedureName} ${JSON.stringify(mark)}`];
+    }),
   });
   const fails = judgeTailcutLeg({
     notRun: { "TC-off": notRunOf(off), "TC-on": notRunOf(on), "TC-alone": notRunOf(alone) },

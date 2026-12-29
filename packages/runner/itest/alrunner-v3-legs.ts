@@ -1399,6 +1399,8 @@ export interface TcInput {
         readonly caveat: { readonly survivors: number; readonly notRunTests: number } | undefined;
         /** PR-856: the report's `survivorsBesideUnrunTests.onlyAloneTests`. */
         readonly onlyAloneTests: number | undefined;
+        /** R1530: each marked survivor, `<procedure> <what survivorMark says, as JSON>`. */
+        readonly marks: readonly string[];
       }
     >
   >;
@@ -1442,6 +1444,12 @@ export const TC_ONLY_ALONE: Readonly<Record<TcSession, number | undefined>> = {
   "TC-off": undefined,
   "TC-on": 1,
   "TC-alone": undefined,
+};
+/** (f), R1530: the same survivor's mark names T0, whose refusal cut the codeunit. T0 ran no code of the target, so nothing else. */
+export const TC_MARKS: Readonly<Record<TcSession, readonly string[]>> = {
+  "TC-off": [],
+  "TC-on": [`IsSmall {"onlyAloneAfter":["${TC_NOT_RUN_TEST}"]}`],
+  "TC-alone": [],
 };
 
 /** The names after `<label>: ` up to `;` or the end of the list, from the stability notice (`none` is empty). */
@@ -1566,6 +1574,10 @@ export function judgeTailcutLeg(input: TcInput): readonly string[] {
     if (got.onlyAloneTests !== TC_ONLY_ALONE[s])
       fails.push(
         `TC: ${s} onlyAloneTests is ${got.onlyAloneTests ?? "absent"}, pre-committed ${TC_ONLY_ALONE[s] ?? "absent"} (PR-856)`,
+      );
+    if (!sameSet(got.marks, TC_MARKS[s]))
+      fails.push(
+        `TC: ${s} marked survivors are ${got.marks.join("; ") || "none"}, pre-committed ${TC_MARKS[s].join("; ") || "none"} (R1530)`,
       );
   }
   return fails;
