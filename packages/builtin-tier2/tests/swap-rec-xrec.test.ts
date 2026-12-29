@@ -101,14 +101,14 @@ describe("swapRecXRec", () => {
     ["CalcFields, every argument", `Rec.CalcFields(Rec.Amount, Rec.Amount);`],
     ["SetCurrentKey, every argument", `Rec.SetCurrentKey(Rec.Amount);`],
     // R1533: the methods the operator's own list lacked. Revert: `namesFieldAt` without them.
-    ["SetLoadFields, every argument", `Rec.SetLoadFields(Rec.Amount, Rec.Amount);`],
-    ["GetRangeMin", `if Rec.GetRangeMin(Rec.Amount) = 1 then exit;`],
-    ["FieldActive", `if Rec.FieldActive(Rec.Amount) then exit;`],
-    ["SetAscending", `Rec.SetAscending(Rec.Amount, true);`],
-    ["CopyFilter", `Rec.CopyFilter(Rec.Amount, Rec.Amount2);`],
+    ["SetLoadFields, every argument", "Rec.SetLoadFields(Rec.Amount, Rec.Amount);"],
+    ["GetRangeMin", "if Rec.GetRangeMin(Rec.Amount) = 1 then exit;"],
+    ["FieldActive", "if Rec.FieldActive(Rec.Amount) then exit;"],
+    ["SetAscending", "Rec.SetAscending(Rec.Amount, true);"],
+    ["CopyFilter", "Rec.CopyFilter(Rec.Amount, Rec.Amount2);"],
     // R1533: a comment is not an argument, and a list with a pragma has no safe positions.
-    ["TestField after a comment", `Rec.TestField(/* why */ Rec.Amount);`],
-    ["Validate after a pragma", `Rec.Validate(\n#pragma warning disable AA0001\nRec.Amount, 1);`],
+    ["TestField after a comment", "Rec.TestField(/* why */ Rec.Amount);"],
+    ["Validate after a pragma", "Rec.Validate(\n#pragma warning disable AA0001\nRec.Amount, 1);"],
   ] as const) {
     it(`refuses the field argument of ${label}`, () => {
       // `Rec.Validate` (the call's own receiver) may still be swapped; only the field is judged.
@@ -123,12 +123,12 @@ describe("swapRecXRec", () => {
   it("refuses the receiver of a call whose field argument is qualified", () => {
     expect(receivers(specsFor(triggerWith(`Rec.Validate(Rec.Amount, 1);`)))).toEqual([]);
     expect(receivers(specsFor(triggerWith(`Rec.CalcFields(Amount, Rec.Amount);`)))).toEqual([]);
-    expect(receivers(specsFor(triggerWith(`Rec.Validate(/* c */ Rec.Amount, 1);`)))).toEqual([]);
+    expect(receivers(specsFor(triggerWith("Rec.Validate(/* c */ Rec.Amount, 1);")))).toEqual([]);
   });
 
   // R1533, alc: `T2.CopyFilter(A, xRec.A)` compiles, so CopyFilter's second argument stays.
   it("keeps CopyFilter's second argument, a field of any record", () => {
-    expect(onAmount(specsFor(triggerWith(`Rec.CopyFilter(Amount2, Rec.Amount);`)))).toEqual([
+    expect(onAmount(specsFor(triggerWith("Rec.CopyFilter(Amount2, Rec.Amount);")))).toEqual([
       "Rec.Amount",
     ]);
   });

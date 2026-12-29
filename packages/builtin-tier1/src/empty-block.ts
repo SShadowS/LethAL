@@ -14,7 +14,7 @@ const NOT_A_STATEMENT: ReadonlySet<string> = new Set([
   "preproc_endregion",
 ]);
 
-const BODY_PARENT_KINDS:ReadonlySet<string> = new Set([
+const BODY_PARENT_KINDS: ReadonlySet<string> = new Set([
   ALNodeKind.procedure,
   ALNodeKind.trigger,
   ALNodeKind.if_statement,

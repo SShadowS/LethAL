@@ -83,6 +83,26 @@ describe("R1532: letter case of an AL word changes no mutant", () => {
     expect(mutants(UPPER)).toEqual(want);
   });
 
+  it("`AND`, `Or`, `XOR` and `NOT` type as Boolean even over calls of unknown type", () => {
+    for (const e of [
+      "F() AND G()",
+      "F() Or G()",
+      "F() XOR G()",
+      "NOT F()",
+      "F() and G()",
+      "not F()",
+    ]) {
+      const root = wrapRoot(parseAL(`codeunit 53202 C { procedure P() begin exit(${e}); end; }`));
+      const ctx = buildSemanticContext([{ path: "op.al", root }]);
+      const types: (string | null)[] = [];
+      visit(root, (n) => {
+        if (n.text === e && n.childForFieldName("operator") !== null)
+          types.push(ctx.types.typeOf(n));
+      });
+      expect([e, ...new Set(types)]).toEqual([e, "Boolean"]);
+    }
+  });
+
   it("two `#if` arms that write one return type in two cases agree", () => {
     const split = (second: string) => `codeunit 53201 C {
 #if CLEAN
@@ -105,7 +125,13 @@ describe("R1532: letter case of an AL word changes no mutant", () => {
       "Text [5]",
       "DateTime",
     ]);
-    for (const t of ['Record "integer"', "record text", "Codeunit code", "list of [integer]", "MyEnum"])
+    for (const t of [
+      'Record "integer"',
+      "record text",
+      "Codeunit code",
+      "list of [integer]",
+      "MyEnum",
+    ])
       expect(canonicalTypeText(t)).toBe(t);
   });
 });
