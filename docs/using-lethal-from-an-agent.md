@@ -792,6 +792,10 @@ The loop that turns a survivor into a killed mutant: `lethal run`, `lethal expla
 that should kill a survivor, `lethal verify`, and repeat until verify exits `0`. Then a fresh
 `lethal run` makes the record. LethAL never writes the test; you do.
 
+**After an edit of `using`, `#define`, `#if`, a `#pragma` or a `dotnet` type in the test app, use `lethal run`, not
+`lethal verify`.** The same holds after you move a test or helper to another file. `verify` does not see such an edit
+(R1541): it can take a changed test for unchanged, not run it, and say that a mutant still survives.
+
 ### Writing a test whose failure says what it found (guidance)
 
 When a test fails on BC, the failure message LethAL records (`killingTestFailure`, a baseline
