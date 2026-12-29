@@ -5,30 +5,15 @@
  *   bun scripts/v3-rows-split.ts <events.ndjson> [store.sqlite]
  * Exit 0: the split stands. 1: bad arguments or a file that cannot be read. 2: refused, the accounting
  * is missing, incomplete or unbalanced, so nothing is priced. 3: the reads differ from the store's rows
- * by more than the known causes explain.
+ * by more than the known causes explain. Only the net difference is seen: a gap and an equal surplus cancel out.
  */
 
 import { Database } from "bun:sqlite";
-import { existsSync, readFileSync, statSync } from "node:fs";
-import { resolve } from "node:path";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { pathToFileURL } from "node:url";
-import type { V3RowsAccounting, V3RowsLine } from "../packages/runner/src/backend";
+import { V3_ROWS_BUCKETS as BUCKETS } from "../packages/runner/src/al-runner-v3-rows-ledger";
+import type { V3RequestTimed, V3RowsAccounting } from "../packages/runner/src/backend";
 
-const BUCKETS = [
-  "readMutant",
-  "readConfirm",
-  "readRepro",
-  "nonCovering",
-  "afterKill",
-  "unactivated",
-  "discarded",
-  "echo",
-  "pairUnused",
-  "lost",
-  "warmup",
-  "baseline",
-  "window",
-] as const satisfies readonly (keyof V3RowsLine)[];
 type Counts = Record<(typeof BUCKETS)[number], number>;
 
 export class RowsSplitError extends Error {
@@ -49,10 +34,11 @@ const READONLY_URI = 0x41;
 /** Opens a store without touching its folder. Immutable skips the WAL, so a WAL with content is refused. */
 export function openImmutable(path: string): Database {
   if (!existsSync(path)) throw new RowsSplitError(1, `${path} does not exist`);
-  const wal = `${path}-wal`;
+  const real = realpathSync(path); // the WAL sits beside the real file, not beside a link to it
+  const wal = `${real}-wal`;
   if (existsSync(wal) && statSync(wal).size > 0)
     throw new RowsSplitError(1, `${wal} has content that an immutable read would miss`);
-  return new Database(`${pathToFileURL(resolve(path)).href}?immutable=1`, READONLY_URI);
+  return new Database(`${pathToFileURL(real).href}?immutable=1`, READONLY_URI);
 }
 
 function readAccounting(eventsPath: string): {
@@ -65,14 +51,18 @@ function readAccounting(eventsPath: string): {
     // The other events are most of a file of hundreds of MB: only these two kinds are parsed.
     if (!line.includes('"serve-rows-accounting"') && !line.includes('"serve-request-timed"'))
       continue;
-    const e = JSON.parse(line) as { type: string; kind?: string; wallMs?: number };
+    const e = JSON.parse(line) as { type: string } & Partial<V3RequestTimed>;
     if (e.type === "serve-rows-accounting") found.push(e as unknown as V3RowsAccounting);
     else if (
       e.type === "serve-request-timed" &&
       e.kind !== undefined &&
       typeof e.wallMs === "number"
-    )
-      wallMs.set(e.kind, (wallMs.get(e.kind) ?? 0) + e.wallMs);
+    ) {
+      // A kill pair is timed as `live`; the accounting counts its rows apart, by this same purpose.
+      const pair = e.purpose === "kill-pair" || e.purpose === "kill-pair-batch";
+      const kind = pair ? "pair" : e.kind;
+      wallMs.set(kind, (wallMs.get(kind) ?? 0) + e.wallMs);
+    }
   }
   const [accounting] = found;
   if (accounting === undefined)
@@ -81,7 +71,10 @@ function readAccounting(eventsPath: string): {
     throw new RowsSplitError(2, `${found.length} serve-rows-accounting events, one expected`);
   if (!accounting.complete)
     throw new RowsSplitError(2, "complete: false, the session did not end normally");
-  const bad = accounting.lines.filter((l) => !l.balanced).map((l) => `${l.kind}/${l.source}`);
+  // Summed here too: a bucket this build does not know, or one the event lacks, would pass by the event's own flag.
+  const bad = accounting.lines
+    .filter((l) => !l.balanced || BUCKETS.reduce((n, b) => n + l[b], 0) !== l.answered)
+    .map((l) => `${l.kind}/${l.source}`);
   if (!accounting.balanced || bad.length > 0)
     throw new RowsSplitError(2, `unbalanced: ${bad.join(", ") || "the event's own flag"}`);
   return { accounting, wallMs };
@@ -95,15 +88,12 @@ export function rowsSplit(eventsPath: string, storePath?: string): string[] {
     `rows answered ${total}, by kind/source (lane-s: an ESTIMATE, the kind's request wall x the bucket's share of its rows)`,
   ];
   const sum = Object.fromEntries(BUCKETS.map((b) => [b, 0])) as Counts;
-  // A kind's wall covers all its sources, so its rows are summed over them too.
-  const answeredByKind = new Map<string, number>();
-  for (const l of accounting.lines)
-    answeredByKind.set(l.kind, (answeredByKind.get(l.kind) ?? 0) + l.answered);
   for (const l of accounting.lines) {
-    const wall = wallMs.get(l.kind);
-    const rows = answeredByKind.get(l.kind) ?? 0;
+    // Only daemon requests are timed: not a one-shot process, and not a window request.
+    const wall = l.source === "daemon" ? wallMs.get(l.kind) : undefined;
+    const rows = l.answered - l.window;
     const parts = BUCKETS.filter((b) => l[b] > 0).map((b) =>
-      wall === undefined
+      wall === undefined || b === "window"
         ? `${b} ${l[b]}`
         : `${b} ${l[b]} (~${((wall / 1000) * (l[b] / rows)).toFixed(0)} lane-s)`,
     );
@@ -130,20 +120,35 @@ function compareWithStore(storePath: string, sum: Counts, out: string[]): void {
     const count = (sql: string): number => (db.query(sql).get() as { n: number }).n;
     const runs = count("select count(*) n from runs");
     if (runs !== 1) throw new RowsSplitError(1, `the store holds ${runs} runs, one expected`);
+    if (
+      count(
+        "select count(*) n from runs where backend = 'al-runner-v3' and finished_at is not null",
+      ) !== 1
+    )
+      throw new RowsSplitError(1, "the store's run is not a finished al-runner-v3 run");
     const rows = "select count(*) n from test_results where mutant_row_id is not null and";
     const mutantRows = count(`${rows} mutant_code is not null`);
     const confirmRows = count(`${rows} mutant_code is null`);
     out.push(
       `store: mutant rows ${mutantRows} (read under a mutant ${sum.readMutant}, as a reproduction ${sum.readRepro}), confirmation rows ${confirmRows} (read as a confirmation ${sum.readConfirm})`,
     );
-    // A mutant that ended without a normal verdict may have had rows read and none stored.
+    if (sum.readConfirm !== confirmRows)
+      throw new RowsSplitError(
+        3,
+        `read as a confirmation ${sum.readConfirm}, stored ${confirmRows}: no known cause explains a difference`,
+        out,
+      );
+    // A mutant this run measured to an end without a normal verdict may have had rows read and not stored.
     const causes = db
       .query(
-        "select verdict, count(*) n, coalesce(sum(json_array_length(covering_tests)), 0) c from mutants where verdict in ('error','timeout','timeout-killed','withheld') or verdict like '%skip%' group by verdict",
+        `select verdict, count(*) n, sum(max(0, coalesce(json_array_length(covering_tests), 0) - coalesce(s.stored, 0))) c
+         from mutants m
+         left join (select mutant_row_id id, count(*) stored from test_results where mutant_code is not null group by 1) s on s.id = m.id
+         where verdict in ('error', 'timeout-killed') and coalesce(carried, 0) = 0 group by verdict`,
       )
       .all() as { verdict: string; n: number; c: number }[];
     for (const c of causes)
-      out.push(`  cause ${c.verdict}: ${c.n} mutants, up to ${c.c} covering reads`);
+      out.push(`  cause ${c.verdict}: ${c.n} mutants, up to ${c.c} covering reads not stored`);
     const bound = causes.reduce((n, c) => n + c.c, 0);
     // A kill's reproduction is stored with its mutant code too, as a second row of the killing test.
     const underMutant = sum.readMutant + sum.readRepro;
