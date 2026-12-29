@@ -40,7 +40,7 @@ import {
   replayEvidence,
   serializeRound,
 } from "../src/bc-warm-evidence";
-import type { BuildInputs } from "../src/build-inputs";
+import { type BuildInputs, buildInputsKey } from "../src/build-inputs";
 import {
   DependencyUnreadableError,
   type PackageReader,
@@ -175,13 +175,17 @@ describe("spec §4 test 2: the sequence key", () => {
       appFiles: { "layout.rdlc": "f1" },
       mutantTimeoutMs: 60_000,
     };
-    const keyOf = async (buildInputs: BuildInputs | undefined) => {
+    const keyOf = async (
+      buildInputs: BuildInputs | undefined,
+      buildSymbols: readonly string[] | undefined = ["A", "B"],
+    ) => {
       const r = await reuseBatchParts({
         ...PARTS,
         batchDir: dir,
         testDir: dir,
         proven: { hash: "h", deps: "d" },
         buildInputs,
+        buildSymbols,
         installedVersions: async () => ["1.0.0.0"],
         readPackage: async () => [],
         memo: new Map(),
@@ -191,6 +195,12 @@ describe("spec §4 test 2: the sequence key", () => {
     const key = await keyOf(now);
     expect(key).toMatch(/^[0-9a-f]{64}$/);
     expect(await keyOf({ ...now, mutantTimeoutMs: "auto" })).toBe(key); // no mutant is active in a replay
+    expect(await keyOf(now, ["B", "A", "B"])).toBe(key); // the same set
+    for (const symbols of [[], ["A"], ["A", "b"], ["A,B"]]) {
+      const other = await keyOf(now, symbols);
+      expect(other).toMatch(/^[0-9a-f]{64}$/);
+      expect(other).not.toBe(key);
+    }
     const others = [
       { ...now, lethal: "L2" },
       { ...now, alc: "18.2" },
@@ -199,7 +209,7 @@ describe("spec §4 test 2: the sequence key", () => {
       { ...now, appFiles: { "layout.rdlc": "f2" } },
       { ...now, appFiles: { "layout.rdlc": "f1", "new.xlf": "f1" } },
     ];
-    const keys = await Promise.all(others.map(keyOf));
+    const keys = await Promise.all(others.map((o) => keyOf(o)));
     for (const k of keys) expect(k).toMatch(/^[0-9a-f]{64}$/);
     expect(new Set([key, ...keys]).size).toBe(others.length + 1);
     for (const unknown of [
@@ -211,6 +221,7 @@ describe("spec §4 test 2: the sequence key", () => {
       { ...now, appFiles: null },
     ])
       expect(await keyOf(unknown)).toContain("is not known");
+    expect(buildInputsKey(now, undefined)).toBeUndefined();
   });
   test("R1527: an evidence file from before the new part still opens, and its rows are never found", () => {
     const store = tmpStore();

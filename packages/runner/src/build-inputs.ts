@@ -34,17 +34,23 @@ export interface BuildInputs {
 }
 
 /**
- * R1527:one value over everything a batch was built and measured with, for stored replays; `undefined` when a part is not
- * known. The time limit is left out: a replay runs without a mutant.
+ * R1527: one value over everything a batch was built and measured with, for stored replays; `undefined` when a part is not
+ * known. The time limit is left out: a replay runs without a mutant. `symbols`: the effective preprocessor symbols, which
+ * change the compiled app also where they change no mutant, and so not the batch's text. Resume has them in its fingerprint.
  */
-export function buildInputsKey(b: BuildInputs | undefined): string | undefined {
-  if (b === undefined) return undefined;
+export function buildInputsKey(
+  b: BuildInputs | undefined,
+  symbols: readonly string[] | undefined,
+): string | undefined {
+  if (b === undefined || symbols === undefined) return undefined;
   const { mutantTimeoutMs: _, ...parts } = b;
   if (Object.values(parts).includes(null)) return undefined;
   const lines = Object.entries(parts)
     .filter(([, v]) => v !== undefined)
     .sort(([x], [y]) => (x < y ? -1 : 1));
-  return createHash("sha256").update(JSON.stringify(lines)).digest("hex");
+  return createHash("sha256")
+    .update(JSON.stringify([[...new Set(symbols)].sort(), lines]))
+    .digest("hex");
 }
 
 /** What a backend says of the programs it builds and runs with, and where (structural: `backend.buildTools()`). */

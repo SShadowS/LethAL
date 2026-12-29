@@ -69,7 +69,8 @@ export interface BatchKeyParts {
   readonly installedApps: string;
   /** Part 8. */
   readonly workDate: string;
-  /** R1527: `buildInputsKey`: LethAL, the compiler, the company, the assemblies, and the app's files that are neither AL nor app.json. */
+  /** R1527: `buildInputsKey`: LethAL, the compiler and its symbols, the client driver, the company, the assemblies, and the app's files
+   *  that are neither AL nor app.json. */
   readonly buildInputs: string;
 }
 
@@ -210,6 +211,8 @@ export async function reuseBatchParts(a: {
   readonly coverageMode: string;
   readonly workDate: string | undefined;
   readonly buildInputs: BuildInputs | undefined;
+  /** The effective preprocessor symbols: the config's and app.json's. */
+  readonly buildSymbols: readonly string[] | undefined;
   readonly installedVersions: ((appId: string) => Promise<readonly string[]>) | undefined;
   /** The package read the closure walk uses (`publishedPackageReader` over the backend), as `dependencyFingerprint`'s. */
   readonly readPackage: PackageReader | undefined;
@@ -223,10 +226,10 @@ export async function reuseBatchParts(a: {
   if (a.controlVersion === undefined) return missing("the control version");
   if (a.server === undefined || a.server === "unknown") return missing("the server name");
   if (a.workDate === undefined) return missing("the start WorkDate");
-  const buildInputs = buildInputsKey(a.buildInputs);
+  const buildInputs = buildInputsKey(a.buildInputs, a.buildSymbols);
   if (buildInputs === undefined)
     return missing(
-      "one of LethAL's own files, the compiler, the company, the assemblies or the app's files",
+      "one of LethAL's own files, the compiler, the client driver, the company, the preprocessor symbols, the assemblies or the app's files",
     );
   if (a.installedVersions === undefined) return missing("the backend's installed-app read");
   if (a.readPackage === undefined) return missing("the backend's package read");
