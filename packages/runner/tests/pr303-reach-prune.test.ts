@@ -690,6 +690,34 @@ describe("PR-303: other sessions never inherit pruning", () => {
     expect(second.mutatedRuns.length).toBeGreaterThan(0);
     expect(r2.mutants.some((x) => x.verdict === "known-survivor")).toBe(false);
   });
+
+  // Red: drop ` reach-prune` from `lendingRunnerBuild`: the flag-off run then takes every survivor as known, though B never ran.
+  test("R1519: nor a partly pruned one; a run that prunes too still borrows it", async () => {
+    const store = new ResultsStore(":memory:");
+    const project = await makeProject();
+    const first = new StubBackend(allPass, onlyA1);
+    const r1 = await run(first, "on", { store, project, tag: "-1" });
+    // The case: A ran and B did not, and no row says so.
+    expect(r1.mutants.length).toBeGreaterThan(0);
+    expect(first.mutatedRuns).toContain("Sandbox Tests A.A1");
+    expect(first.mutatedRuns.some((t) => t.startsWith("Sandbox Tests B."))).toBe(false);
+    for (const mut of r1.mutants) {
+      expect(mut.verdict).toBe("survived");
+      expect(mut.failureNote ?? "").not.toContain("pruned:");
+    }
+    // The control first: with the flag still on, the rows are lent, so the check below cannot pass for another reason.
+    const same = await run(new StubBackend(allPass, onlyA1), "on", {
+      store,
+      project,
+      tag: "-2",
+      skipKnownSurvivors: true,
+    });
+    expect(same.mutants.every((x) => x.verdict === "known-survivor")).toBe(true);
+    const off = new StubBackend(allPass, onlyA1);
+    const r3 = await run(off, undefined, { store, project, tag: "-3", skipKnownSurvivors: true });
+    expect(r3.mutants.some((x) => x.verdict === "known-survivor")).toBe(false);
+    expect(off.mutatedRuns).toContain("Sandbox Tests B.B1");
+  });
 });
 
 describe("PR-303: the session refusals", () => {

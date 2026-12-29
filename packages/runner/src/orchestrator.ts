@@ -5997,7 +5997,12 @@ function resolveResume(
   /** PR-209: the digest an OLDER default run recorded for this same configuration; set only on a run with no operator narrowing. */
   olderDefaultFingerprint?: string,
   /** PR-303: the digest with the prune flag the other way, and this session's flag state. */
-  pruneFlag?: { readonly otherPruneFingerprint: string; readonly reachPrune: boolean },
+  pruneFlag?: {
+    readonly otherPruneFingerprint: string;
+    /** R1519: the lending key with the flag the other way; absent on a backend that records no build. */
+    readonly otherRunnerBuild?: string;
+    readonly reachPrune: boolean;
+  },
   /** PR-340: the digest with the carry-walk knob the other way, and this session's state of it. */
   carryFlag?: { readonly otherCarryFingerprint: string; readonly carryWalk: boolean },
   /** R1179: this session's discovered tests, to count the carried kills that may seed R197's ledger. */
@@ -6109,8 +6114,8 @@ function resolveResume(
           backend: backendName,
           configFingerprint: pruneFlag.otherPruneFingerprint,
           carryableVerdicts: [...CARRYABLE_VERDICTS],
-          ...(lendingSession?.runnerBuild !== undefined
-            ? { runnerBuild: lendingSession.runnerBuild }
+          ...(pruneFlag.otherRunnerBuild !== undefined
+            ? { runnerBuild: pruneFlag.otherRunnerBuild } // R1519: the lending tag moves with the flag
             : {}),
         });
         if (other !== null)
@@ -6340,6 +6345,12 @@ function resolveResume(
     if (cutTailFlag !== undefined && row.configFingerprint === cutTailFlag.otherFingerprint) {
       throw new Error(refusedCutTailResumeMessage(`--resume-run ${id}`, cutTailFlag.on));
     }
+    // R1519: likewise, since the reach prune is in the build tag too.
+    if (pruneFlag !== undefined && row.configFingerprint === pruneFlag.otherPruneFingerprint) {
+      throw new ReachPruneError(
+        reachPruneResumeMessage(`--resume-run ${id}`, pruneFlag.reachPrune),
+      );
+    }
     lend(row, `--resume-run ${id}`, "resume-run", () => {
       // R325: checked BEFORE the fingerprint, so the refusal names the real reason. The
       // fingerprint carries the scheme too and would refuse this run anyway, as "scoped
@@ -6361,11 +6372,6 @@ function resolveResume(
       // anyway, as "scoped differently"). NULL is unknown and matches no build.
       assertSameBuildSymbols(row, `--resume-run ${id}`, buildSymbols);
       assertSameResumeInputs(row, `--resume-run ${id}`, resumeInputs); // R886
-      if (pruneFlag !== undefined && row.configFingerprint === pruneFlag.otherPruneFingerprint) {
-        throw new ReachPruneError(
-          reachPruneResumeMessage(`--resume-run ${id}`, pruneFlag.reachPrune),
-        );
-      }
       if (carryFlag !== undefined && row.configFingerprint === carryFlag.otherCarryFingerprint) {
         throw new CarryWalkError(carryWalkResumeMessage(`--resume-run ${id}`, carryFlag.carryWalk));
       }
@@ -10404,7 +10410,7 @@ async function runSessionBody(
     // the other way, by the one check every lend passes.
     runnerBuild:
       v3Build !== undefined
-        ? lendingRunnerBuild(cfg.backend, v3Build)
+        ? lendingRunnerBuild(cfg.backend, v3Build, undefined, reachPrune)
         : ledgerOffOn // PR-472: the fixed order records the tag; a ledger run stays undefined
           ? NO_KILL_LEDGER_BUILD_TAG
           : undefined,
@@ -10605,14 +10611,20 @@ async function runSessionBody(
     },
     resumeInputs,
     olderDefaultFingerprint,
-    { otherPruneFingerprint, reachPrune },
+    {
+      otherPruneFingerprint,
+      ...(v3Build !== undefined
+        ? { otherRunnerBuild: lendingRunnerBuild(cfg.backend, v3Build, undefined, !reachPrune) }
+        : {}),
+      reachPrune,
+    },
     carryApplies ? { otherCarryFingerprint, carryWalk } : undefined,
     tests,
     // PR-347: only al-runner-v3 (the getter exists there and only there), and only with a recorded build.
     cfg.backend.refusedCutTail !== undefined && v3Build !== undefined
       ? {
           otherFingerprint: fingerprintWith(reachPrune, carryWalk, !cutTailOn),
-          otherRunnerBuild: lendingRunnerBuild(cfg.backend, v3Build, !cutTailOn),
+          otherRunnerBuild: lendingRunnerBuild(cfg.backend, v3Build, !cutTailOn, reachPrune),
           on: cutTailOn,
         }
       : undefined,
@@ -21022,13 +21034,15 @@ export function testFilesChange(
 /**
  * The v3 session's `runner_build` lending key. ORDER MATTERS: `store.unfinishedRunUnderOtherEnvironment`
  * strips the end-anchored ` environment-X[ license-H][ companies-H][ refused-cut-tail][ stop-groups][ login-replay][ isolation-auto]`, and ` isolation-auto` must be
- * last (`runMayLend`). So the baseline-source tag goes BEFORE the environment tag.
+ * last (`runMayLend`). So the baseline-source and reach-prune tags go BEFORE the environment tag.
  */
 export function lendingRunnerBuild(
   backend: ExecutionBackend,
   v3Build: { readonly version: string; readonly binarySha256: string },
   /** PR-347: the tag as it would read with `refusedCutTail` set this way; absent: the backend's own state. */
   refusedCutTailAs?: boolean,
+  /** R1519: `LETHAL_V3_REACH_PRUNE=on`. Its survivors did not face every covering test, so they are lent only to a run that prunes too. */
+  reachPrune = false,
 ): string {
   const cutTail = refusedCutTailAs ?? backend.refusedCutTail === true;
   // PR-739 (review m1): ` measure-<facts>` right after the sha, so no verdict, snapshot or ledger row
@@ -21037,7 +21051,7 @@ export function lendingRunnerBuild(
     backend.alRunnerMeasure !== undefined
       ? ` measure-${backend.alRunnerMeasure.replace(":", "-")}`
       : "";
-  return `${v3Build.version} ${v3Build.binarySha256}${measure}${backend.isolatesTests === true ? " isolate-tests" : ""}${backend.noClient === true ? " no-client" : ""}${backend.skipAfterTimeoutSupported === true ? " skip-after-timeout" : ""}${backend.methodIsolation === true ? " isolation-method" : ""}${baselineSourceTag(backend)}${backend.environmentChoice?.value !== undefined ? ` environment-${backend.environmentChoice.value}` : ""}${backend.license !== undefined ? ` license-${backend.license.sha256.slice(0, 8)}` : ""}${backend.companies !== undefined ? ` companies-${createHash("sha256").update(backend.companies).digest("hex").slice(0, 8)}` : ""}${cutTail ? " refused-cut-tail" : ""}${backend.stopGroups === true ? " stop-groups" : ""}${backend.loginReplay === true ? " login-replay" : ""}${backend.isolationAuto === true ? ISOLATION_AUTO_BUILD_TAG : ""}`;
+  return `${v3Build.version} ${v3Build.binarySha256}${measure}${backend.isolatesTests === true ? " isolate-tests" : ""}${backend.noClient === true ? " no-client" : ""}${backend.skipAfterTimeoutSupported === true ? " skip-after-timeout" : ""}${backend.methodIsolation === true ? " isolation-method" : ""}${baselineSourceTag(backend)}${reachPrune ? " reach-prune" : ""}${backend.environmentChoice?.value !== undefined ? ` environment-${backend.environmentChoice.value}` : ""}${backend.license !== undefined ? ` license-${backend.license.sha256.slice(0, 8)}` : ""}${backend.companies !== undefined ? ` companies-${createHash("sha256").update(backend.companies).digest("hex").slice(0, 8)}` : ""}${cutTail ? " refused-cut-tail" : ""}${backend.stopGroups === true ? " stop-groups" : ""}${backend.loginReplay === true ? " login-replay" : ""}${backend.isolationAuto === true ? ISOLATION_AUTO_BUILD_TAG : ""}`;
 }
 
 /**
