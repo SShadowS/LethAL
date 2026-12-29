@@ -13,6 +13,7 @@ import type {
 import type { EquivalenceMark } from "../src/equivalence-marks";
 import type { RunEvent } from "../src/events";
 import { runSession } from "../src/orchestrator";
+import { markIdentityOf } from "../src/report";
 import { ResultsStore } from "../src/store";
 import { removeScratchDir } from "./helpers/scratch";
 
@@ -164,11 +165,15 @@ describe("R214: symbols from app.json only (no config symbols)", () => {
     const plain = await run(await makeProject(), new ResultsStore(":memory:"));
     const numberingDigest = plain.report.numberingDigest;
     if (numberingDigest === undefined) throw new Error("the report records no numbering digest");
+    // R1543: and the hash of its mutant's member.
+    const memberHash = plain.report.mutants.find((m) => markIdentityOf(m) === key)?.memberHash;
+    if (memberHash === undefined) throw new Error("the marked survivor has no member hash");
     const mark = {
       key,
       reason: "same either way",
       identityScheme: IDENTITY_SCHEME,
       numberingDigest,
+      memberHash,
     };
     const applied = await run(await makeProject(), new ResultsStore(":memory:"), [
       { ...mark, preprocessorSymbols: ["APPSYM"] },

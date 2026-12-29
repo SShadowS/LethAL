@@ -100,11 +100,15 @@ async function reportWithMark(
   numbering: Numbering,
   key: string,
 ): Promise<SessionReport> {
+  // R1543: a mark also holds the hash of its mutant's member.
+  const memberHash = entries.find((m) => serializeKey(identityKeyOf(m)) === key)?.memberHash;
+  if (memberHash === undefined) throw new Error(`no member hash for ${key}`);
+  const { numberingDigest } = numbering;
   await writeFile(
     join(projectDir, EQUIVALENCE_MARKS_FILENAME),
     JSON.stringify({
       identityScheme: IDENTITY_SCHEME,
-      marks: [{ key, reason: "reader ruling", numberingDigest: numbering.numberingDigest }],
+      marks: [{ key, reason: "reader ruling", numberingDigest, memberHash }],
     }),
   );
   const marks = await loadEquivalenceMarks(projectDir);
