@@ -14,7 +14,7 @@ import { isBcdevClientName } from "./backend";
 import type { CoverageMode, ExecutionBackend, TestMethodRef } from "./backend";
 import { hashTargetSource, readTargetSource } from "./baseline-snapshot";
 import type { BcDevMcpBackend } from "./bcdev-backend";
-import type { BuildInputs } from "./build-inputs";
+import { type BuildInputs, ownLethal } from "./build-inputs";
 import { monoNow } from "./clock";
 import {
   ClosedWorldChangedError,
@@ -332,7 +332,7 @@ export interface VerifySource {
    *  `null` or absent: recorded before R759, so nothing is known to be left out. */
   readonly testNarrowing?: TestNarrowing | null;
   /** R1542: what the source run was built with. `null` or absent: recorded before R1523. */
-  readonly buildInputs?: Pick<BuildInputs, "appFiles"> | null;
+  readonly buildInputs?: Pick<BuildInputs, "appFiles" | "lethal"> | null;
   readonly targets: ReadonlyArray<{
     readonly batchIndex: number;
     readonly mutantCode: string;
@@ -893,6 +893,8 @@ export interface VerifyPlan {
   /** R-384: per requested mutant code, its source covering tests that run, in request order. The
    *  reach filter never removes one of these. */
   readonly covering: ReadonlyMap<string, readonly TestMethodRef[]>;
+  /** R1560: `VerifyOutput.notGreenInSource`. Absent when no survivor runs: then no test was looked at. */
+  readonly notGreenInSource?: readonly string[];
   /** R-384: the cap's numbers, for check 2 after the filter and the state line. Its `s` is S,
    *  fixed here before any filtering, never recomputed. */
   readonly cap: CapNumbers;
@@ -986,6 +988,8 @@ export async function planVerify(a: {
   readonly source: VerifySource;
   readonly manifest: MutantManifest;
   readonly sourceBaseline: ReturnType<ResultsStore["baselineTests"]>;
+  /** R1560: `store.notGreenAtBaseline` of the source run. */
+  readonly sourceNotGreen?: ReadonlySet<string>;
   /** R-278: the source run's recorded test digests (`store.testDigests`); `null` for a run that
    *  predates them, which is refused. */
   readonly sourceTestDigests: Readonly<Record<string, string>> | null;
@@ -1221,6 +1225,15 @@ export async function planVerify(a: {
   const isRefused = (ref: TestMethodRef) => testPageRefused.has(testKeyOf(ref));
   const newTests = suite.filter((ref) => isNew(ref) && !isRefused(ref));
   const refusedNew = suite.filter((ref) => isNew(ref) && isRefused(ref));
+  // R1560: unchanged, and in no survivor's covering list because the source run had no green run of it. It is not sent: one
+  // red test makes every survival an `error` (R1331). A covering test was green in the batch that verify runs on.
+  const coveringNames = new Set(running.flatMap((t) => t.coveringTests));
+  const notGreenInSource = suite
+    .filter(
+      (ref) => a.sourceNotGreen?.has(testKeyOf(ref)) === true && !isNew(ref) && !isRefused(ref),
+    )
+    .map(qualifiedTestName)
+    .filter((name) => !coveringNames.has(name));
   // R-384 The cap (R4): EXTRA TEST RUNS against a budget, S fixed here, before any filtering.
   // Built only when a check refuses, so a passing run pays no `explainNewTests`.
   const cap: CapNumbers = {
@@ -1332,6 +1345,7 @@ export async function planVerify(a: {
     marksUnderOtherScheme: staleMarks,
     markedKeys,
     covering,
+    notGreenInSource,
     cap,
   };
 }
@@ -1500,9 +1514,15 @@ export async function verifyInstalledApps(
  *  can tell from `newTests[].state` (not `stable`); from R873 on such a row reads `error`.
  *  9 since PR-212 added the `excludedTests[].reason` value `company-write` (a value domain grew). v8 is frozen.
  *  10 since PR-650 (R1331) changed what `results[].invalidBaseline` means: those methods are left out and the
- *  mutant runs on the rest, so a `killed` row may carry it (a field changed meaning). v9 is frozen. */
+ *  mutant runs on the rest, so a `killed` row may carry it (a field changed meaning). v9 is frozen.
+ *  R1560 and R1561 did NOT bump. `notGreenInSource` and `results[].sourceVerdict` are new fields, written also when they say
+ *  "none", so an absent one never reads as "none". `survived` became narrower, as `killed` did in R873: an older v10
+ *  `survived` row beside a test that was not sent is told by its `notRun`. */
 export const VERIFY_SCHEMA_VERSION = 10;
 export const VERIFY_VERDICTS = ["killed", "survived", "error", "skipped"] as const;
+/** R1560: what a named mutant can have been in the source run (`resolveVerifySource` refuses every other). */
+export const SOURCE_VERDICTS = ["survived", "no-coverage"] as const;
+export type SourceVerdict = (typeof SOURCE_VERDICTS)[number];
 export const KILLED_BY = ["assertion", "runtime-error", "other"] as const;
 export const NEW_TEST_STATES = [
   "stable",
@@ -1575,10 +1595,12 @@ export interface VerifyResult {
    *  installed manifest predates gap ids. */
   readonly gapId?: string;
   readonly verdict: VerifyVerdict;
+  /** R1560: its verdict in the source run. `survived` above can also be a mutant that no test has reached yet. */
+  readonly sourceVerdict?: SourceVerdict;
   /** Qualified names sent to `runNamedMutants`. */
   readonly testsRun?: readonly string[];
   /** R-236c: qualified names of requested methods not sent, each with a reachable call that may
-   *  open a TestPage. */
+   *  open a TestPage. R1561: a survival beside one is `error`. */
   readonly notRun?: readonly string[];
   /** Decision 13, PR-650: requested methods without a valid green unmutated run in a fresh session. They stay
    *  in `testsRun` but were left out; the mutant ran on the rest (`leftOutPass` decides the verdict). */
@@ -1683,6 +1705,9 @@ export interface VerifyOutput {
    *  `--exclude-test`), so not new. Sorted by test. Absent when none, or when the source run
    *  predates R759. Present on any output that got past the source-unchanged check. */
   readonly excludedTests?: readonly VerifyExcludedTest[];
+  /** R1560: tests that were not green in the source run's baseline and count as unchanged since, so none was run: qualified names,
+   *  empty when there are none. Absent when verify refused, or when every survivor was skipped. */
+  readonly notGreenInSource?: readonly string[];
   readonly timings: {
     readonly totalMs: number;
     readonly compileMs?: number;
@@ -1743,12 +1768,18 @@ export function verifyExitCode(o: {
   return VERIFY_EXIT.ok;
 }
 
+/** At most five names for a text; `field` of the JSON has them all. */
+const firstFive = (names: readonly string[], field: string): string =>
+  names.slice(0, 5).join(", ") +
+  (names.length > 5 ? ` and ${names.length - 5} more (${field} has them all)` : "");
+
 /**
  * PR-650 (R1331): what a row run with tests left out may say. `runNamedMutants` (`leaveOutInvalidBaseline`) ran such a
  * survivor against only its valid green methods and named the rest in `invalidBaseline`. A kill needs no left-out
  * test, but only a kill by a NEW test (R873 then checks it `stable`) is kept: an unchanged old test that the mutant
  * survived in the source run "killing" it now, beside red tests, may be the environment. A survival is not
  * trusted (a left-out test could have killed it). Every other verdict keeps its own note. Pure; reads the final rows.
+ * R1561: the same holds for a survival beside a requested test that was never sent (`notRun`).
  */
 export function leftOutPass(
   rows: readonly VerifyResult[],
@@ -1757,6 +1788,17 @@ export function leftOutPass(
 ): VerifyResult[] {
   return rows.map((r): VerifyResult => {
     const left = r.invalidBaseline ?? [];
+    const notRun = r.notRun ?? [];
+    if (r.verdict === "survived" && notRun.length > 0) {
+      const notes = [
+        `not known: ${notRun.length} requested test(s) were not run, because each may open a TestPage: ${firstFive(notRun, "notRun")}; one of them could have killed it (R1561)`,
+        ...(left.length > 0
+          ? [`${left.length} more had no valid green unmutated run: ${left.join(", ")} (PR-650)`]
+          : []),
+        ...(r.failureNote !== undefined ? [r.failureNote] : []),
+      ];
+      return { ...r, verdict: "error", failureNote: notes.join("; ") };
+    }
     if (left.length === 0) return r;
     const list = (whyOf(r.mutantCode) ?? left).join("; ");
     if (r.verdict === "killed") {
@@ -1872,6 +1914,8 @@ export interface VerifyDeps {
   readonly preprocessorSymbols: readonly string[];
   /** R1542: the store and the config: a run leaves its own out of the record of the app's files, so verify does too. */
   readonly ownFiles?: readonly string[];
+  /** R1563, seam for tests: this LethAL's own hash (`ownLethal`). */
+  readonly lethalSha256?: string;
   readonly quarantineDir?: string;
   readonly emit?: SessionConfig["emit"];
   readonly now?: () => number;
@@ -1989,6 +2033,13 @@ export async function runVerify(
     }
     const log = deps.log ?? ((line: string) => process.stderr.write(`${line}\n`));
     await assertSourceUnchanged(source, deps.preprocessorSymbols, args.testDir, log, deps.ownFiles);
+    // R1563: no refusal: an update of LethAL would otherwise end every verify until the next full run.
+    const madeBy = source.buildInputs?.lethal;
+    if (madeBy == null || madeBy !== (deps.lethalSha256 ?? ownLethal().sha256)) {
+      log(
+        `[lethal] verify: run ${source.runId} was made by another LethAL than this one, or that is not known. Its survivors and the tests that cover each are taken as that run recorded them. If that version missed a covering test, verify misses it too; a new lethal run finds it (R1563).`,
+      );
+    }
     // R403: verify runs on bcdev only, so alc's set: the config's symbols plus the test app.json's.
     const testBuildSymbols = await effectiveBuildSymbols(
       args.testDir,
@@ -2020,6 +2071,7 @@ export async function runVerify(
       source,
       manifest,
       sourceBaseline,
+      sourceNotGreen: store.notGreenAtBaseline(source.runId),
       sourceTestDigests: store.testDigests(source.runId),
       sourceTestDigestParts: store.testDigestParts(source.runId),
       testDir: args.testDir,
@@ -2037,6 +2089,12 @@ export async function runVerify(
       testBuildSymbols,
       leftOut: new Set(leftOut.keys()),
     });
+    const notGreen = plan.notGreenInSource ?? [];
+    if (notGreen.length > 0) {
+      log(
+        `[lethal] verify: ${notGreen.length} test(s) were not green in run ${source.runId}'s baseline and count as unchanged since, so they are not run: ${firstFive(notGreen, "notGreenInSource")}. If one passes now, it may kill a survivor that verify calls survived; a new lethal run tries it (R1560).`,
+      );
+    }
     const skippedBy = new Map(plan.skipped.map((s) => [s.entry.mutantId, s] as const));
     const marksWarning = marksSchemeWarning(
       marksUnderOtherScheme(plan.marksUnderOtherScheme, source.identityScheme),
@@ -2297,9 +2355,13 @@ export async function runVerify(
         : (pairAnswerOf(outcomeBy.get(code), sentOf(code), t) ??
           probeAnswers.get(pairKeyOf(code, t)));
     const stateOfNew = new Map(newTests.map((n) => [n.test, n.state] as const));
+    const verdictWas = new Map(source.rows.map((r) => [r.mutantCode, r.verdict] as const));
     const measuredRows = source.targets.map((t): VerifyResult => {
       const entry = plan.entries.get(t.mutantCode);
       if (entry === undefined) throw new Error(`verify.ts: ${t.mutantCode} has no entry`);
+      const sourceVerdict = SOURCE_VERDICTS.find((v) => v === verdictWas.get(t.mutantCode));
+      if (sourceVerdict === undefined)
+        throw new Error(`verify.ts: ${t.mutantCode} was no survivor in the source run (a bug)`);
       const base = {
         id: mutantRef(t.batchIndex, t.mutantCode),
         batchIndex: t.batchIndex,
@@ -2309,6 +2371,7 @@ export async function runVerify(
         operatorName: entry.operatorName,
         procedureName: entry.procedureName,
         ...(entry.gapId !== undefined ? { gapId: entry.gapId } : {}),
+        sourceVerdict,
       };
       const skip = skippedBy.get(t.mutantCode);
       if (skip !== undefined) {
@@ -2385,6 +2448,13 @@ export async function runVerify(
     // R873: a kill by a new test counts only when that test is `stable`. The exit code reads the
     // rows BEFORE this, so a flaky killer still exits 5 (not "nothing measured").
     const results = leftOutRows.map((r): VerifyResult => {
+      if (r.verdict === "killed" && r.killedByNewTest === false && r.killingTest !== undefined) {
+        const note = `killed by ${qualifiedTestName(r.killingTest)}, which counts as unchanged since run ${source?.runId}, where the mutant survived it. So something else moved: the data, the company, or an edit that verify does not see (R1541). The kill stands (R1562)`;
+        return {
+          ...r,
+          failureNote: r.failureNote !== undefined ? `${note}; ${r.failureNote}` : note,
+        };
+      }
       if (r.verdict !== "killed" || r.killedByNewTest !== true || r.killingTest === undefined) {
         return r;
       }
@@ -2419,6 +2489,7 @@ export async function runVerify(
         error: results.filter((r) => r.verdict === "error").length,
         skipped: results.filter((r) => r.verdict === "skipped").length,
       },
+      ...(plan.notGreenInSource !== undefined ? { notGreenInSource: plan.notGreenInSource } : {}),
       ...(quarantined !== undefined ? { quarantined } : {}),
       ...(plan.testPageRefused.size > 0
         ? {

@@ -40,7 +40,7 @@ const TAKES_NOTHING_OVER: Readonly<Record<string, string>> = {
   "it reads the times of this run and of the resumed one, for the slowdown check":
     "baselineOwnDurations",
   "it reads this run, or a command other than `lethal run` reads the run it was given":
-    "artifactRecordById artifactsForRun baselineTests batchMutantRows findWarmReplay groupedRows hasInstalledBundle installedBundle listPruneAudits listPruneShadow notPassTestsOf scoredByRun scoredInBatch testDigestParts testDigests testSource trustedArtifactRecord",
+    "artifactRecordById artifactsForRun baselineTests batchMutantRows findWarmReplay groupedRows hasInstalledBundle installedBundle listPruneAudits listPruneShadow notGreenAtBaseline notPassTestsOf scoredByRun scoredInBatch testDigestParts testDigests testSource trustedArtifactRecord",
   "it holds publish sizes of a server": "publishOutcomeTiers publishOutcomes",
 };
 

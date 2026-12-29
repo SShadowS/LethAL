@@ -861,7 +861,8 @@ that should kill a survivor, `lethal verify`, and repeat until verify exits `0`.
 `lethal run` makes the record. LethAL never writes the test; you do.
 
 **After an edit of `using`, `#define`, `#if`, a `#pragma` or a `dotnet` type in the test app, use `lethal run`, not
-`lethal verify`.** The same holds after you move a test or helper to another file. `verify` does not see such an edit
+`lethal verify`.** The same holds after you move a test or helper to another file, and after an edit of a file of the test app
+that is not `.al`, such as a report layout or a resource file. `verify` does not see such an edit
 (R1541): it can take a changed test for unchanged, not run it, and say that a mutant still survives.
 
 ### Writing a test whose failure says what it found (guidance)
@@ -951,6 +952,7 @@ normal republish is not refused; for the target app, see [Restoring your app aft
 | field | values |
 |---|---|
 | `results[].verdict` | `killed`, `survived`, `error`, `skipped` |
+| `results[].sourceVerdict` | `survived`, `no-coverage` |
 | `newTests[].state` | `stable`, `flaky`, `red`, `flaky-unknown`, `infra-error`, `not-rerun` |
 | `newTests[].runs[].outcome` | `pass`, `fail`, `skip`, `timeout`, `deadline-exceeded`, `error`, `not-run` |
 | `results[].killedBy` | `assertion`, `runtime-error`, `other` |
@@ -959,7 +961,7 @@ normal republish is not refused; for the target app, see [Restoring your app aft
 | `reachFilter.reason` | `no-reach-filter`, `coverage-mode-none`, `coverage-mode-procedure`, `coverage-mode-line`, `coverage-mode-al-runner` |
 
 `killedBy` never changes the exit code. Each `results` row can also carry `killedByNewTest`,
-`invalidBaseline`, `gapId` and `sameProcedure`.
+`invalidBaseline`, `notRun`, `gapId` and `sameProcedure`.
 Every result names its `gapId`, whether the survivor was named directly or through a gap; only a
 run whose build predates gap ids leaves it out.
 
@@ -972,6 +974,29 @@ takes no `--tests-only` or `--exclude-test` itself. The field is absent when the
 out, and for a run made before R759 (such a run recorded no narrowing, so a test it left out still
 reads as new: run `lethal run` again). It is present on a refusal too, such as `no-tests-to-run`.
 A glob the run recorded that now matches no test file stops verify with an error (exit 1).
+
+`survived` means that no test that verify ran killed the mutant. It does not say that a test reached it: read
+`sourceVerdict`, the mutant's verdict in the source run. After `no-coverage`, a row can say `survived` because still no test
+runs that code.
+
+`testPageRefused.tests` lists the tests that verify did not send because they may open a TestPage. A row's `notRun` names
+those that its mutant should have met. A survival beside a `notRun` is `error` (R1561), because such a test could have killed
+the mutant; before R1561 it read `survived`. A kill beside one stands.
+A new test of this kind counts for every survivor, because verify cannot tell which code it reaches. So while it is new, every
+survival is `error`, also for mutants it has nothing to do with. An edit that makes all tests new, such as one of a shared setup
+codeunit, does the same with every TestPage test of the suite. There are two ways out: test the code without a TestPage and take
+the TestPage test out, or start a new `lethal run`, which records the TestPage test, so that it is no longer new.
+
+`notGreenInSource` (R1560) lists the tests that were not green in the source run and that you did not edit. Verify does not
+run them, and stderr names them. If such a test passes by now, for example because you repaired the app's data, only a new
+`lethal run` can show what it kills.
+
+A `killed` row with `killedByNewTest: false` was killed by a test that verify takes for unchanged, though the mutant survived
+that test in the source run. The kill stands, and the row's `failureNote` says that something else moved (R1562): the data, the
+company, or an edit that verify does not see.
+
+When another version of LethAL made the source run, or its version is not known, verify says so on stderr and goes on (R1563).
+It takes the survivors, and the tests that cover each one, from that run.
 
 A kill by a runtime error is still a kill, and says only that no assertion caught it.
 `killedByNewTest` says whether the killing test is one your edit added. A row's `invalidBaseline`
@@ -1032,7 +1057,7 @@ exits `3`.
 | `0` | Every named survivor was killed and every new test is `stable` or `not-rerun`. Also returned when every survivor skipped, which measured nothing. Skipped rows are left out: some killed and the rest skipped is `0`. |
 | `1` | An error, including an argv verify refuses (a missing flag, the `--out` trap). The message is on stderr and there is no JSON. |
 | `3` | **Quarantined**, including the test-app outcomes `publish-indeterminate` and `publish-anomalous`. |
-| `4` | Every non-skipped survivor is `error`: verify measured nothing. Exception: if the rows are all `error` only because a flaky new killer was demoted (R873), the exit is `5`. |
+| `4` | Every non-skipped survivor is `error`: verify measured nothing that it can answer with. The mutants may have run, for example beside a TestPage test that was not sent (`notRun`). Exception: if the rows are all `error` only because a flaky new killer was demoted (R873), the exit is `5`. |
 | `5` | Not every named survivor was killed, or a new test is neither `stable` nor `not-rerun`. |
 | `6` | Refused before measuring; `refused.reason` says why. |
 
