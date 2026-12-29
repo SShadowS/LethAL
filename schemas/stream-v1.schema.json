@@ -5034,6 +5034,9 @@
             "why": {
               "type": "string"
             },
+            "note": {
+              "type": "string"
+            },
             "killingTest": {
               "type": "string"
             }

@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**36 of 1512 records have work left (`tracked: PR-NNN` names the coord task).**
+**38 of 1514 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -498,6 +498,8 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1549** · An old result can move to an equal statement in the same procedure that was not built before: a site dropped by `#if` or by a hang check was not counted as a twin · [R1549.md](docs/roadmap/R1549.md) · done (fdce0d716)
 - **R1546** · bcdev: `--resume` and `--skip-known-survivors` carry verdicts measured in one BC company into a run in another, and say nothing · [R1546.md](docs/roadmap/R1546.md) · done (1b5199853)
 - **R1547** · al-runner v3 with a fixed isolation: `--skip-known-survivors` skipped survivors after a change of a test data file, the .NET helper or the demo-data setting · [R1547.md](docs/roadmap/R1547.md) · done (0b14562de)
+- **R1553** · `--changed-tests` dropped the marks that say a survivor may be false, so an answer could read LOST or "not killed" too surely · [R1553.md](docs/roadmap/R1553.md) · tracked: PR-1002
+- **R1554** · `--changed-tests` compared a kill by time-out under the limit "auto" with "auto", although the real limit follows each run's own baseline · [R1554.md](docs/roadmap/R1554.md) · tracked: PR-1002
 
 ## Product gaps a real project hits
 

@@ -7,6 +7,8 @@ import {
   LedgerSumError,
   ledgerOf,
 } from "../src/changed-tests-ledger";
+import { WHY } from "../src/changed-tests-plan";
+import { UNSURE } from "../src/survivor-doubt";
 
 /** A kill by an unchanged test, its mutant proven: nothing but the baseline is missing. */
 const kill = (over: Partial<ChangedTestsOlderRow> = {}): ChangedTestsOlderRow => ({
@@ -146,6 +148,32 @@ describe("asked", () => {
     expect(with_("x [singleinstance-carry-walked] y")).toBe("not-killed");
     for (const note of [undefined, "[singleinstance-carry-walk-failed: skipped]"])
       expect(with_(note)).toBe(`not known: ${LEDGER_WHY.noWalk}`);
+  });
+  test("R1553: a survivor that may be false is no lost kill, and a mark beside it goes with the answer", () => {
+    const with_ = (failureNote: string) => ({
+      outcomes: [ended("M1", "survived", { failureNote })],
+    });
+    const alone = "[v3-only-alone-tests] C.T: refused";
+    expect(state(asked(), with_(alone))).toBe(`not known: ${UNSURE}${alone}`);
+    expect(ledger(asked(), with_(alone)).kills).toMatchObject({ lost: 0, notKnown: 1 });
+    const near = "[v3-refused-test-nearby] C.T: refused";
+    expect(state(asked(), with_(near))).toBe("not-killed");
+    expect(ledger(asked(), with_(near)).settled[0]?.note).toBe(near);
+    expect(
+      ledger(asked(), { outcomes: [ended("M1", "survived")] }).settled[0]?.note,
+    ).toBeUndefined();
+  });
+  test("R1554: the time limit has no part in a mutant that no test reaches now", () => {
+    const checks = [check({ noLoss: [{ row: 1, why: WHY.timeLimit }] })];
+    expect(go(ended("M1", "survived"), { checks })).toBe(`not known: ${WHY.timeLimit}`);
+    expect(go(ended("M1", "no-coverage"), { checks })).toBe("not-reached");
+    // Another batch's baseline has a reason of its own: it stands, whichever batch came last.
+    const red = check({ noLoss: [{ row: 1, why: "red" }] });
+    for (const both of [
+      [red, ...checks],
+      [...checks, red],
+    ])
+      expect(go(ended("M1", "no-coverage"), { checks: both })).toBe("not known: red");
   });
   test("something says that no result can settle it", () => {
     const row = asked({ noAnswer: "one is missing" });

@@ -43,6 +43,8 @@ export interface PlanInputs {
   readonly codeunits: ReadonlySet<number>;
   /** `Codeunit.Method` of every test of today outside those codeunits, without a name one of theirs had then. */
   readonly unchanged: ReadonlySet<string>;
+  /** Both runs took a mutant's time limit from their own baseline: no `--mutant-timeout-ms` (R1554). */
+  readonly autoLimit: boolean;
   /** The changed tests that reach the mutant now; "unknown" when coverage cannot tell. */
   readonly reach: (m: MutantManifestEntry) => readonly string[] | "unknown";
 }
@@ -55,6 +57,8 @@ export interface OlderRow {
   readonly mutants: readonly string[];
   /** Measured again with every covering test. */
   readonly asked: boolean;
+  /** A kill by time-out under a limit that can be another one now. */
+  readonly limitMoves: boolean;
   /** The first line of the proof "it still holds" that fails already. Absent: the baseline decides. */
   readonly notHeld?: string;
   /** Why no result of its mutants can settle it. */
@@ -92,6 +96,8 @@ export const WHY = {
   fewer: "today's build has fewer mutants like it, there or in all, so its own may be missing",
   notProven: "its procedure changed, or which mutant of today it is cannot be told",
   asked: "a changed test may have been its killer",
+  timeLimit:
+    "it was a kill by time-out, and the time limit follows the slowest passing test, so it need not be the same now",
 } as const;
 
 const rowFields = (r: MutantVerdictRow) => ({
@@ -224,18 +230,22 @@ export function planMeasurement(p: PlanInputs): MeasurementPlan {
     const mutants = its !== undefined ? [its] : heirs(row).map((m) => m.mutantId);
     const asked = mayBeLost(row, killer);
     const none = noAnswer(row, mutants);
+    const limitMoves = p.autoLimit && row.verdict === "timeout-killed";
     const notHeld = asked
       ? WHY.asked
       : !isKill(row)
         ? WHY.error
         : its === undefined
           ? (none ?? WHY.notProven)
-          : undefined;
+          : limitMoves
+            ? WHY.timeLimit
+            : undefined;
     older.push({
       row,
       killer,
       mutants,
       asked,
+      limitMoves,
       ...(notHeld !== undefined ? { notHeld } : {}),
       ...(none !== undefined ? { noAnswer: none } : {}),
     });

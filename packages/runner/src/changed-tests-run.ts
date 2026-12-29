@@ -10,6 +10,7 @@ import {
   type MeasurementPlan,
   type OlderRow,
   type SameMutantFacts,
+  WHY,
   isKill,
   isTogether,
   planMeasurement,
@@ -24,6 +25,7 @@ import {
   suiteReach,
 } from "./changed-tests-probe";
 import type { KillerRow, MutantVerdict, StoredVerdictRow } from "./store";
+import { survivorDoubt } from "./survivor-doubt";
 import { testDigestKey } from "./test-digest";
 
 export interface ChangedTestsRun {
@@ -52,6 +54,8 @@ export async function planChangedTests(a: {
   readonly refused: ReadonlyMap<string, string>;
   /** Every test of today. */
   readonly tests: readonly TestMethodRef[];
+  /** Of `PlanInputs`. */
+  readonly autoLimit: boolean;
   /** `runProbe` over `changed.codeunits`; not called when that is empty. */
   readonly probe: () => Promise<readonly ProbeRow[] | undefined>;
 }): Promise<ChangedTestsRun | undefined> {
@@ -79,6 +83,7 @@ export async function planChangedTests(a: {
     tests: a.tests,
     codeunits: new Set([...changed.codeunits, ...changed.gone].map((t) => t.codeunitId)),
     unchanged: new Set(others.filter((t) => !theirs.has(t))),
+    autoLimit: a.autoLimit,
     reach: reachOf(changed.codeunits, probe, mutants, a.refused),
   });
   return {
@@ -219,7 +224,8 @@ export function checkAgainstBaseline(
       const by = m === undefined ? "unknown" : suite.reach(m);
       return by === "unknown" || (suite.blind && !allTried(by));
     });
-    return unsure ? BASELINE_WHY.cannotTell : undefined;
+    if (unsure) return BASELINE_WHY.cannotTell;
+    return o.limitMoves ? WHY.timeLimit : undefined;
   };
   const noLoss = run.plan.older.flatMap((o) => {
     const why = o.asked ? noLossWhy(o) : undefined;
@@ -284,7 +290,8 @@ function notHeldBy(
 
 export type ChangedTestsAnswer =
   | { readonly answer: "killed" }
-  | { readonly answer: "not-killed" }
+  /** `note`: what LethAL marks the survivor with; it does not take the answer away. */
+  | { readonly answer: "not-killed"; readonly note?: string }
   | { readonly answer: "not-reached" }
   | { readonly answer: "not-known"; readonly why: string };
 
@@ -303,7 +310,13 @@ export function answerOf(
       answer: "not-known",
       why: `${flipped.map(qualified).join(", ")}: not the same result in the probe and in the baseline`,
     };
-  if (verdict === "survived") return { answer: "not-killed" };
+  if (verdict === "survived") {
+    const doubt = survivorDoubt(note);
+    if (doubt === undefined) return { answer: "not-killed" };
+    return "why" in doubt
+      ? { answer: "not-known", why: doubt.why }
+      : { answer: "not-killed", note: doubt.beside };
+  }
   if (verdict === "no-coverage") return { answer: "not-reached" };
   return { answer: "not-known", why: note ?? `the mutant ended as ${verdict}` };
 }

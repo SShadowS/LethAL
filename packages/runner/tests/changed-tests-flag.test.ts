@@ -16,6 +16,7 @@ import type {
   TestVerdict,
 } from "../src/backend";
 import { NoTestChangedError } from "../src/changed-tests-older";
+import { WHY } from "../src/changed-tests-plan";
 import { RUN_AGAIN } from "../src/changed-tests-report";
 import { BASELINE_WHY } from "../src/changed-tests-run";
 import { exitCodeForError, exitCodeForReport, parseCliConfig } from "../src/cli";
@@ -23,6 +24,7 @@ import type { RunEvent } from "../src/events";
 import { type SessionConfig, runSession } from "../src/orchestrator";
 import { renderConsole } from "../src/report";
 import { ResultsStore } from "../src/store";
+import { UNSURE } from "../src/survivor-doubt";
 import { removeScratchDir } from "./helpers/scratch";
 
 /** One assignment a procedure, so what a mutant is worth is decided by the procedure's name. */
@@ -128,6 +130,9 @@ class Stub implements ExecutionBackend {
   }
   /** What the session said it will run, as the backend last heard it. */
   sessionTests: string[] = [];
+  /** What the backend marks each survivor with. */
+  note: string | undefined;
+  survivorNote = (): string | undefined => this.note;
   useSessionTests(tests: readonly TestMethodRef[]): void {
     this.sessionTests = tests.map((t) => t.method);
   }
@@ -497,6 +502,26 @@ describe("--changed-tests, a whole session", () => {
     expect(exitCodeForReport(report)).toBe(3);
   });
 
+  test("R1553: a late error keeps the report when every answer so far was a marked survivor", async () => {
+    const w = await world();
+    await w.zed();
+    await w.run(BEFORE);
+    await w.third({ New: 1 });
+    spyOn(console, "error").mockImplementation(() => {});
+    const New: Behaviour = { enters: ["Open", "Zed"], kills: [] };
+    const { report, ran } = await w.run(
+      { ...BEFORE, New },
+      { ...flag, maxGuardsPerBatch: 1 },
+      (_method, backend) => {
+        backend.note = "[v3-only-alone-tests] C.T: refused";
+        if (backend.ran.length === 3) throw new AlRunnerV3DependencySkippedError(["x"]);
+      },
+    );
+    expect(ran[1]).toContain("New@Open");
+    expect(report.changedTests?.answers.length).toBeGreaterThan(0);
+    expect(exitCodeForReport(report)).toBe(3);
+  });
+
   test("a changed killer that is red now did not meet the mutant: not known, and no lost kill", async () => {
     const w = await world();
     await w.tests({ T: 2, N: 1 });
@@ -570,6 +595,67 @@ describe("--changed-tests, a whole session", () => {
     expect(new Set(report.mutants.map((m) => `${m.procedureName} ${m.verdict}`))).toEqual(
       new Set(["Lost survived"]),
     );
+  });
+
+  test("R1553: a survivor that LethAL marks: no answer, or the answer with the mark beside it", async () => {
+    const w = await world();
+    await w.tests({ T: 2, N: 1 });
+    // T reaches what it reached, and kills nothing now.
+    const weak = { ...BEFORE, T: { enters: BEFORE.T?.enters ?? [], kills: [] } };
+    const marked = async (note: string) => {
+      const { report } = await w.run(weak, flag, (_method, backend) => {
+        backend.note = note;
+      });
+      const c = report.changedTests;
+      return {
+        kills: c?.older?.kills,
+        lost: c?.older?.settled.map((r) => r.note),
+        answers: c?.answers.map((a) => [a.answer, a.why ?? a.note]),
+        text: renderConsole(report),
+      };
+    };
+    const lost = w.full.mutants.filter((m) => m.procedureName === "Lost").length;
+    const open = w.full.mutants.filter((m) => m.procedureName === "Open").length;
+
+    const alone = "[v3-only-alone-tests] C.T: refused";
+    const unsure = await marked(alone);
+    expect(unsure.kills).toMatchObject({ lost: 0, notKnown: lost });
+    expect(unsure.answers).toEqual(Array(open).fill(["not-known", `${UNSURE}${alone}`]));
+    expect(unsure.text).toContain(`kills not known, ${UNSURE}[v3-only-alone-tests] (the JSON`);
+
+    const near = "[v3-refused-test-nearby] C.T: refused";
+    const beside = await marked(near);
+    expect(beside.kills).toMatchObject({ lost, notKnown: 0 });
+    expect(beside.lost).toEqual(Array(lost).fill(near));
+    expect(beside.answers).toEqual(Array(open).fill(["not-killed", near]));
+    expect(beside.text).toContain("then; marked [v3-refused-test-nearby]");
+    for (const [n, what] of [
+      [lost, "LOST"],
+      [open, "not killed by the changed tests"],
+    ])
+      expect(beside.text).toContain(`  ${n} of those ${what} have a mark beside them`);
+    expect(beside.text).toContain(`The first: ${near}`);
+  });
+
+  test("R1554: an older kill by time-out is held only under a limit that the user set", async () => {
+    const w = await world();
+    const held = w.full.mutants.filter((m) => m.procedureName === "Held").length;
+    const byTimeOut = () =>
+      w.store.db.run(
+        "UPDATE mutants SET verdict = 'timeout-killed' WHERE procedure_name = 'Held' AND verdict = 'killed'",
+      );
+    byTimeOut();
+    await w.tests({ T: 2, N: 1 });
+    const auto = (await w.run(BEFORE, flag)).report.changedTests?.older;
+    expect(auto?.kills).toMatchObject({ held: 0, notKnown: held });
+    expect(new Set(auto?.notKnown.map((r) => r.why))).toEqual(new Set([WHY.timeLimit]));
+
+    const limit = { mutantTimeoutMs: 60_000 };
+    await w.run(BEFORE, limit);
+    byTimeOut();
+    await w.tests({ T: 3, N: 1 });
+    const set = (await w.run(BEFORE, { ...flag, ...limit })).report.changedTests?.older;
+    expect(set?.kills).toMatchObject({ held, notKnown: 0 });
   });
 
   test("the next one compares with the full run again, and only the plain scope is a full run", async () => {

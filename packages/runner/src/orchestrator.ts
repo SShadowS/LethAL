@@ -11706,6 +11706,8 @@ async function runSessionBody(
       same,
       refused: coverageRefused,
       tests,
+      // `olderRunFor` has refused an older run with another setting.
+      autoLimit: cfg.mutantTimeoutMs === undefined,
       probe: async () => {
         const startedMs = monoNow();
         const rows = await runProbe({
@@ -11755,7 +11757,8 @@ async function runSessionBody(
           const asked = changedRun?.plan.reached.get(m.mutantId);
           if (asked === undefined) return undefined;
           const given = answerOf(verdict, asked, baselineCheck, note);
-          if (given.answer !== "not-known") answered.add(scoringBatch);
+          // A survivor was measured, also where a mark on it takes the answer away.
+          if (given.answer !== "not-known" || verdict === "survived") answered.add(scoringBatch);
           return given;
         },
   );
