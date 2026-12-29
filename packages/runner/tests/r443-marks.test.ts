@@ -423,6 +423,20 @@ ${inB}
       const second = await w.run({ marks: [mark] });
       expect(second.numberingDigest).not.toBe(first.numberingDigest);
       expect(matchedSites(second)).toEqual([`${FILE} @${m.line}`]);
+      // Nothing but the kind of line ending is ignored. Red: collapse white space before hashing.
+      const eol = to === crlf ? "\r\n" : "\n";
+      for (const [was, now] of [
+        [`begin${eol}`, `begin${eol}${eol}`],
+        [`begin${eol}`, "begin "],
+        ["X: Integer", "X:  Integer"],
+        ["X: Integer", "x: Integer"],
+      ] as const) {
+        expect(to).toContain(was);
+        await w.write(FILE, to.replace(was, now));
+        const third = await w.run({ marks: [mark] });
+        expect(matchedSites(third)).toEqual([]);
+        expect(refusedReasons(third)).toEqual(["member-changed"]);
+      }
     }
   });
 

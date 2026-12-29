@@ -57,7 +57,8 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
   `lethal verify` skipped it. Verdicts and scores were not affected. **Every existing mark is refused once, by name
   (`no-member-hash`):** the refusal shows its file and your old reason. Run `lethal explain` on a new report and replace the
   old mark with the survivor's new one. From now on a mark is also refused after an edit inside its procedure or trigger
-  (`member-changed`).
+  (`member-changed`). CRLF and LF line endings now count as the same text here and in `--resume` and `--skip-known-survivors`;
+  in a project with CRLF files, the first reuse across an edit measures the edited files' mutants again, once.
 - **False kill and false survivor: a .NET DLL replaced in an assembly probing folder no longer leaves old results in place**
   (R1526). Affected: `v0.1.0-alpha.4`, only on al-runner v3, in a run with `--resume` or `--skip-known-survivors` after a DLL
   was replaced under the same name, for example in `.netpackages`. A mutant whose tests call that DLL kept the result measured
