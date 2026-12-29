@@ -308,6 +308,7 @@ import {
 } from "./baseline-snapshot";
 import type { BuildTools } from "./build-inputs";
 import { monoNow } from "./clock";
+import { ServiceFolders } from "./extracted-builds";
 import {
   KNOWN_HANGS_ENV,
   KNOWN_HANGS_OFF,
@@ -2254,7 +2255,7 @@ export function v3CallArgv(a: {
   readonly noDownload?: boolean;
   /** R886: `--dotnet-sidecar <dll>`. Absent: not passed. */
   readonly dotnetSidecar?: string;
-  /** R941/R943: one `--dotnet-assembly-dir <dir>` each, after the sidecar; only with `dotnetSidecar`. */
+  /** R941/R943/R1536: one `--dotnet-assembly-dir <dir>` each, after the sidecar (`passedAssemblyDirs`). */
   readonly dotnetAssemblyDirs?: readonly string[];
   readonly symbols: readonly string[];
   readonly coverageJson?: string;
@@ -2288,13 +2289,8 @@ export function v3CallArgv(a: {
     ...(a.license !== undefined ? ["--license", a.license] : []),
     ...(a.companies !== undefined ? ["--companies", a.companies] : []), // PR-282
     ...(a.noDownload === true ? ["--no-download"] : []),
-    ...(a.dotnetSidecar !== undefined
-      ? [
-          "--dotnet-sidecar",
-          a.dotnetSidecar,
-          ...(a.dotnetAssemblyDirs ?? []).flatMap((d) => ["--dotnet-assembly-dir", d]),
-        ]
-      : []),
+    ...(a.dotnetSidecar !== undefined ? ["--dotnet-sidecar", a.dotnetSidecar] : []),
+    ...(a.dotnetAssemblyDirs ?? []).flatMap((d) => ["--dotnet-assembly-dir", d]),
     ...a.symbols.flatMap((s) => ["--define", s]),
     ...(a.coverageJson !== undefined ? ["--coverage-json", a.coverageJson] : []),
     a.activeDir,
@@ -5029,6 +5025,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       this.demoDataNotOwn = false;
       this.inputs = undefined; // R1435: this session takes its own reference
       this.probing = new WatchedFolders(this.dotnetAssemblyDirs(), this.leftOutOfFolders); // R1526: here too
+      this.services = new ServiceFolders(this.cfg.bcVersion, this.dotnetAssemblyDirs()); // R1536
+      this.otherBuildWarned = false;
       this.helperFolder = undefined;
       this.helperDir = undefined;
       this.helperFolderWarned = false;
@@ -5097,6 +5095,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       (path) => alcWritesIn(cfg.testDir, this.seams.platform)(path),
     );
     this.probing = new WatchedFolders(this.dotnetAssemblyDirs(), this.leftOutOfFolders);
+    this.services = new ServiceFolders(cfg.bcVersion, this.dotnetAssemblyDirs());
     if (typeof cfg.dotnetSidecar === "string") this.sidecarPath = resolve(cfg.dotnetSidecar); // R886
     this.configuredAlRunnerPath = cfg.alRunnerPath; // PR-685
     this.sidecarBesideSeen = sidecarBesideBinary(cfg.alRunnerPath, this.cfg.alRunnerPath);
@@ -5215,6 +5214,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   /** `--version` must be a v3 build and, when pinned, the binary must be the pinned bytes. */
   async status(): Promise<BackendStatus> {
     this.preRunDemoLine(); // R885
+    this.warnOfOtherBuild(); // R1536
     if (typeof this.cfg.dotnetSidecar === "string") {
       try {
         namedSidecar(this.cfg.dotnetSidecar); // R886: the caller named it, so a missing file refuses
@@ -5585,7 +5585,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     const path = this.sidecarPath;
     if (path === undefined) return Promise.resolve(undefined);
     // PR-680 (r5b): the folders are fingerprinted once, here, with the function leg EM's output uses.
-    this.assemblyFpMemo ??= assemblyFingerprint(this.dotnetAssemblyDirs()).then(
+    this.assemblyFpMemo ??= assemblyFingerprint(this.passedAssemblyDirs()).then(
       (fp) => {
         this.assemblyFpKnown = fp;
         return fp;
@@ -5981,12 +5981,42 @@ export class AlRunnerV3Backend implements ExecutionBackend {
           "Make the folder as it was and use --resume, or start a fresh run.",
         );
     }
+    // R1536: by stamps, at a batch's end too: the folder can be 700 MB. The session reads the content once at the end.
+    const builds = await this.services.changed(false);
+    if (builds.length > 0)
+      throw new AlRunnerV3InputChangedError(
+        `the BC builds extracted on this machine, from which al-runner loads .NET assemblies, changed: ${builds.slice(0, 5).join(", ")}`,
+        true,
+        "Make BcContainerHelper's artifact folder as it was and use --resume, or start a fresh run.",
+      );
+  }
+  /** R1536: the extracted BC builds, as they were when the session began. */
+  private services: ServiceFolders;
+  serviceFolders(): ServiceFolders {
+    return this.services;
+  }
+  private otherBuildWarned = false;
+  private warnOfOtherBuild(): void {
+    const text = this.otherBuildWarned ? undefined : this.services.warning();
+    this.otherBuildWarned = true;
+    if (text !== undefined) this.notify("al-runner-v3-other-bc-build", text);
   }
   /** PR-685: `alRunnerV3.path` as configured, before R950's resolve (read with the resolved path). */
   private readonly configuredAlRunnerPath: string;
   /** R941/R943: the probing paths, absolute, as the .NET helper's assembly folders (empty when none). */
   private dotnetAssemblyDirs(): string[] {
     return (this.cfg.assemblyProbingPaths ?? []).map((d) => resolve(d));
+  }
+  /**
+   * R1536: the folders al-runner is given: the user's, then the named build's extracted service folder. In this order the
+   * user's DLL wins (measured). Without it al-runner takes the newest extracted build when every package is a local file.
+   * With `own` they are passed also when no sidecar is: al-runner then runs .NET all the same (R1351), and reads the folders
+   * (measured). Without either the command line stays as it was before R1536.
+   */
+  private passedAssemblyDirs(): string[] {
+    const { own } = this.services.found;
+    if (own === undefined) return this.sidecarPath === undefined ? [] : this.dotnetAssemblyDirs();
+    return [...this.dotnetAssemblyDirs(), own];
   }
 
   /**
@@ -6001,6 +6031,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     this.inputs ??= await this.readInputs();
     this.helperDir ??= { at: this.sidecarDirNow() };
     await this.probing.reference();
+    await this.services.reference();
     return {
       dotnetSidecar: (await this.loadedSidecarSha()) ?? "none",
       downloadDemoData: !this.noDownload(),
@@ -6031,7 +6062,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
    */
   inputsSha256(): string | undefined {
     if (this.inputs === undefined || this.heldFiles === undefined) return undefined;
-    const folders = [this.probing.known, this.helperFolder?.known];
+    const folders = [this.probing.known, this.helperFolder?.known, this.services.known];
     if (folders.includes(null)) return undefined;
     const passed = this.heldFiles.filter((f) => f.readAgain).map((f) => f.sha256);
     return inputsDigest(this.inputs, [...passed, ...folders.map((f) => f ?? "none")]);
@@ -9379,9 +9410,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       // R907: only a call with a mutant active; a baseline Sleep test stopped at the limit would
       // otherwise leave its codeunit's later tests not run, counted refused at baseline.
       skipAfterTimeout: this.skipAfterTimeoutOn(o.id) && o.mutantActive === true,
-      ...(this.sidecarPath !== undefined
-        ? { dotnetSidecar: this.sidecarPath, dotnetAssemblyDirs: this.dotnetAssemblyDirs() }
-        : {}),
+      ...(this.sidecarPath !== undefined ? { dotnetSidecar: this.sidecarPath } : {}),
+      dotnetAssemblyDirs: this.passedAssemblyDirs(),
       symbols: this.cfg.preprocessorSymbols ?? [],
       ...(o.coverageJson !== undefined ? { coverageJson: resolve(o.coverageJson) } : {}),
       activeDir: o.activeDir,
@@ -12459,13 +12489,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         ...(this.cfg.companies !== undefined ? ["--companies", this.cfg.companies] : []), // PR-282
         ...(this.cfg.serveTimings === true ? ["--timings"] : []), // PR-237
         ...(this.noDownload() ? ["--no-download"] : []),
-        ...(this.sidecarPath !== undefined
-          ? [
-              "--dotnet-sidecar",
-              this.sidecarPath,
-              ...this.dotnetAssemblyDirs().flatMap((d) => ["--dotnet-assembly-dir", d]),
-            ]
-          : []),
+        ...(this.sidecarPath !== undefined ? ["--dotnet-sidecar", this.sidecarPath] : []),
+        ...this.passedAssemblyDirs().flatMap((d) => ["--dotnet-assembly-dir", d]),
       ]);
     } catch (err) {
       await this.assertHeldFiles(); // R1435: a replaced file may be why it did not start

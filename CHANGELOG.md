@@ -49,8 +49,12 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 - **After a change during a run, that run takes over nothing more from another run** (R1523): the AL compiler,
   the client driver, LethAL itself, or a file of the app other than its AL and `app.json`, seen when a batch is built. It warns
   `build-inputs-changed-during-run`.
-- **Known limit:** an update of the installed .NET or of a Business Central service folder is not seen (R1536). After such
-  an update, use neither `--resume` nor `--skip-known-survivors`.
+- **Known limit:** an update of the installed .NET is not seen (R1536). After such an update, use neither `--resume` nor
+  `--skip-known-survivors`.
+- **Known limit:** on al-runner v3 a .NET call can still be answered from another BC build than the one in
+  `alRunnerV3.bcVersion`, when that build is not extracted on the machine or lacks the DLL (R1536). It can also run on
+  another .NET version, when a newer build is extracted that uses one: builds of one BC minor run on .NET 8 or .NET 10. The
+  new warning `al-runner-v3-other-bc-build` says when either is possible, and what to do.
 - **On al-runner-v3, survivors that may be false are now marked** (R1530). A test that al-runner refuses kills nothing, so a mutant that
   only it would kill reads `survived`. Two kinds get a mark: a refused test had run code of the mutant's procedure before its refusal,
   or runs the mutant's statement when it runs alone (new, `[v3-refused-test-reached]`), and only tests that ran alone cover it (`[v3-only-alone-tests]`, which now names the refused test).
@@ -74,6 +78,10 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
   old mark with the survivor's new one. From now on a mark is also refused after an edit inside its procedure or trigger
   (`member-changed`). CRLF and LF line endings now count as the same text here and in `--resume` and `--skip-known-survivors`;
   in a project with CRLF files, the first reuse across an edit measures the edited files' mutants again, once.
+- **False survivor: on al-runner v3, .NET calls no longer load their DLLs from a newer BC build than the one in
+  `alRunnerV3.bcVersion`** (R1536). Affected: `v0.1.0-alpha.4`, only on al-runner v3, when BcContainerHelper had extracted
+  both builds on the machine and every package was a local file. Nothing in the output said so. LethAL now gives al-runner
+  the named build's own service folder. If you have several builds of one BC major there and your tests use .NET, run again.
 - **False kill and false survivor: a .NET DLL replaced in an assembly probing folder no longer leaves old results in place**
   (R1526). Affected: `v0.1.0-alpha.4`, only on al-runner v3, in a run with `--resume` or `--skip-known-survivors` after a DLL
   was replaced under the same name, for example in `.netpackages`. A mutant whose tests call that DLL kept the result measured

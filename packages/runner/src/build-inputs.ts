@@ -19,6 +19,9 @@ export interface BuildInputs {
   readonly clientDriver?: string | null;
   /** R1526: sha256 over the content of the assembly probing folders (`WatchedFolders`). Absent without such a folder. */
   readonly assemblies?: string | null;
+  /** R1536: sha256 over the content of the named BC build's extracted service folder and the name of another extracted build
+   *  that can answer a .NET call (`ServiceFolders`). Absent off al-runner v3, and where neither is there. */
+  readonly dotnetHost?: string | null;
   /** Every file but `.al` and app.json that a batch is built with: project path to sha256, sorted. `null`: not known, or
    *  one of them changed during the run, so no single list describes all its rows. */
   readonly appFiles: Readonly<Record<string, string>> | null;
@@ -42,6 +45,7 @@ export function parseBuildInputs(value: string | null, runId: number): BuildInpu
       (v.alc === undefined || hash(v.alc)) &&
       (v.clientDriver === undefined || hash(v.clientDriver)) &&
       (v.assemblies === undefined || hash(v.assemblies)) &&
+      (v.dotnetHost === undefined || hash(v.dotnetHost)) &&
       (v.appFiles === null || (typeof v.appFiles === "object" && !Array.isArray(v.appFiles))) &&
       (typeof v.mutantTimeoutMs === "number" || v.mutantTimeoutMs === "auto")
     )
@@ -54,7 +58,7 @@ export function parseBuildInputs(value: string | null, runId: number): BuildInpu
 
 /** Why a run lends NOTHING to a session. */
 export interface BuildInputsRefusal {
-  readonly part: "lethal" | "clientDriver" | "alc" | "assemblies";
+  readonly part: "lethal" | "clientDriver" | "alc" | "assemblies" | "dotnetHost";
   /** Another build of the app, not another way to measure it: the session goes on without the run. Else a resume stops. */
   readonly goesOn: boolean;
   readonly why: string;
@@ -76,7 +80,7 @@ export function buildInputsRefusal(
   now: BuildInputs,
 ): BuildInputsRefusal | undefined {
   const r = refusalOf(runId, was, now);
-  return r && { ...r, goesOn: r.part === "alc" || r.part === "assemblies" };
+  return r && { ...r, goesOn: ["alc", "assemblies", "dotnetHost"].includes(r.part) };
 }
 
 function refusalOf(
@@ -134,6 +138,18 @@ function refusalOf(
           }
         : {}),
     };
+  if (differs(was.dotnetHost, now.dotnetHost)) {
+    const said = (v: string | null | undefined) => (v === undefined ? "none" : short(v));
+    return {
+      part: "dotnetHost",
+      why: `the BC builds extracted on this machine that can answer a .NET call are not those run ${runId} was measured with, or that is not known (sha256 ${said(was.dotnetHost)}, now ${said(now.dotnetHost)}), and that can change what a test gets back (R1536)`,
+      ...(was.dotnetHost !== null && now.dotnetHost !== null
+        ? {
+            wayBack: `To use run ${runId}'s verdicts instead, stop this run, make BcContainerHelper's artifact folder as it was, and pass --resume-run ${runId}.`,
+          }
+        : {}),
+    };
+  }
   return undefined;
 }
 

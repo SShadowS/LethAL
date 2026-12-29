@@ -91,6 +91,7 @@ import { SessionSafety } from "../src/session-safety";
 import { TestAppError } from "../src/test-app-publish";
 import { describeTestPageUnsupported } from "../src/testpage-unsupported";
 import { ProjectSymlinkRefusedError } from "../src/walk";
+import { withExtractedBuilds } from "./helpers/extracted-builds";
 import { buildFakeAppWithEntries } from "./helpers/fake-app";
 
 const TARGET_ID = "df1aa9ff-6539-4c86-a9d0-ad702b61ac9a";
@@ -1766,6 +1767,46 @@ describe("R885: demo data, on the one-shot path", () => {
       dirs(await callArgv({ dotnetSidecar: false, assemblyProbingPaths: ["/abs/two"] })),
     ).toEqual([]);
     expect(dirs(await callArgv({ dotnetSidecar: dll }))).toEqual([]);
+  });
+
+  // Red: pass the build's folder first; or pass one when the named build is not extracted.
+  test("R1536: the named build's extracted service folder is passed after the user's; without it the command line stays as it was", async () => {
+    await withExtractedBuilds(async ({ extract }) => {
+      const dll = join(await mkdtemp(join(tmpdir(), "r1536-")), "AlDotNetSidecar.dll");
+      await writeFile(dll, "x");
+      const l = await layout();
+      const argvs = async () => {
+        const v3 = fakeV3(allPass);
+        const b = backendOf(l, v3.spawn, fakeAlc().io, {
+          dotnetSidecar: dll,
+          assemblyProbingPaths: ["/abs/two"],
+        });
+        const said: string[] = [];
+        b.setNotify((code) => said.push(code));
+        await b.status();
+        await b.status();
+        const dirs = (b as unknown as { passedAssemblyDirs(): string[] }).passedAssemblyDirs();
+        return { dirs, said: said.filter((c) => c === "al-runner-v3-other-bc-build") };
+      };
+      expect(await argvs()).toEqual({ dirs: [resolve("/abs/two")], said: [] });
+      await extract("28.9.1.1", { "Answer.dll": "2" }); // another build of the major, the named one is not there
+      expect(await argvs()).toEqual({
+        dirs: [resolve("/abs/two")],
+        said: ["al-runner-v3-other-bc-build"], // once, although status() ran twice
+      });
+      const own = await extract("28.0.46665.47126", { "Answer.dll": "1" });
+      expect(await argvs()).toEqual({ dirs: [resolve("/abs/two"), own], said: [] });
+      // Red: pass the folders only beside a sidecar. al-runner runs .NET without one too (R1351).
+      for (const dotnetSidecar of [dll, false as const]) {
+        const call = await callArgv({ dotnetSidecar, assemblyProbingPaths: ["/abs/two"] });
+        expect(call.includes("--dotnet-sidecar")).toBe(dotnetSidecar !== false);
+        const dirs = call.flatMap((a, i) => (a === "--dotnet-assembly-dir" ? [call[i + 1]] : []));
+        expect(dirs).toEqual([resolve("/abs/two"), own]);
+      }
+    });
+    // Without the named build's folder a session with no sidecar passes none, as before R1536.
+    const call = await callArgv({ dotnetSidecar: false, assemblyProbingPaths: ["/abs/two"] });
+    expect(call).not.toContain("--dotnet-assembly-dir");
   });
 
   test("R886: a named sidecar that is missing refuses the session by name", async () => {
