@@ -6,14 +6,20 @@
  * rules is copied than this needs.
  */
 import { createHash } from "node:crypto";
-import { readdirSync, statSync } from "node:fs";
+import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { homeDir } from "./home";
 import { walkFilesSync } from "./walk";
 import { WatchedFolders } from "./watched-folders";
 
-const isDir = (path: string): boolean =>
-  statSync(path, { throwIfNoEntry: false })?.isDirectory() === true;
+/** A folder that cannot be asked about is none for al-runner either. */
+const isDir = (path: string): boolean => {
+  try {
+    return statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+};
 
 /** A folder al-runner cannot list is none for it, so it is none here. */
 const namesIn = (dir: string): readonly string[] => {
@@ -45,18 +51,39 @@ function serviceFolder(buildDir: string): string | undefined {
     .find(isDir);
 }
 
-/** The assemblies .NET finds in a probing folder: at its top, and anywhere below `Add-ins`. Lower case. */
-function assembliesIn(dir: string): Set<string> {
+/**
+ * The assemblies .NET finds in a probing folder: at its top, and anywhere below `Add-ins`. Lower case. `whole` is false when
+ * `Add-ins` could not be listed (a linked folder, or one without the right to read); its files are then not in `names`.
+ */
+function assembliesIn(dir: string): { readonly names: readonly string[]; readonly whole: boolean } {
   const addIns = ["Add-ins", "Add-Ins"].map((n) => join(dir, n)).find(isDir);
-  const files = [
-    ...namesIn(dir),
-    ...(addIns === undefined ? [] : walkFilesSync(addIns, { links: "yield-files" }).files),
-  ];
-  return new Set(
-    files
-      .map((f) => (f.split(/[\\/]/).at(-1) ?? f).toLowerCase())
-      .filter((f) => /\.(dll|exe)$/.test(f)),
-  );
+  let below: readonly string[] | undefined = [];
+  if (addIns !== undefined)
+    try {
+      below = walkFilesSync(addIns, { links: "yield-files" }).files;
+    } catch {
+      below = undefined;
+    }
+  const names = [...namesIn(dir), ...(below ?? [])]
+    .map((f) => (f.split(/[\\/]/).at(-1) ?? f).toLowerCase())
+    .filter((f) => /\.(dll|exe)$/.test(f));
+  return { names, whole: below !== undefined };
+}
+
+/**
+ * The .NET major that al-runner reads from a service folder (its `netcore_major`), or `undefined` when it cannot: then al-runner
+ * refuses every .NET call.
+ */
+function dotnetMajor(serviceDir: string): string | undefined {
+  try {
+    const file = join(serviceDir, "Microsoft.Dynamics.Nav.Server.runtimeconfig.json");
+    const frameworks: unknown = JSON.parse(readFileSync(file, "utf8"))?.runtimeOptions?.frameworks;
+    if (!Array.isArray(frameworks)) return undefined;
+    const version: unknown = frameworks.find((f) => f?.name === "Microsoft.NETCore.App")?.version;
+    return typeof version === "string" ? /^\d+(?=\.|$)/.exec(version)?.[0] : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 const newestFirst = (a: string, b: string): number => {
@@ -71,8 +98,19 @@ const newestFirst = (a: string, b: string): number => {
 export interface ExtractedBuilds {
   /** The named build's own service folder, when it is extracted. */
   readonly own?: string;
-  /** Another build that can answer a .NET call: it holds assemblies that neither `own` nor a folder of the user has. */
-  readonly other?: { readonly build: string; readonly only: readonly string[] };
+  /**
+   * Another build that can change a .NET call: the named one is not extracted, or the other holds assemblies (`only`) that
+   * neither `own` nor a folder of the user has, or its `Add-ins` could not be listed, or it names another .NET major. al-runner
+   * takes that major from the build IT finds, never from a folder it is given.
+   */
+  readonly other?: {
+    readonly build: string;
+    readonly only: readonly string[];
+    /** The .NET major it names; absent when it names none that can be read. */
+    readonly dotnet?: string;
+  };
+  /** The .NET major `own` names. */
+  readonly ownDotnet?: string;
 }
 
 export function extractedBuilds(
@@ -88,16 +126,28 @@ export function extractedBuilds(
     .sort(newestFirst)
     .map((build) => ({ build, dir: serviceFolder(join(sandbox, build)) }))
     .find((b) => b.dir !== undefined);
+  const ownDotnet = own === undefined ? undefined : dotnetMajor(own);
   let other: ExtractedBuilds["other"];
   if (newest?.dir !== undefined && newest.build !== bcVersion) {
     const held = new Set(
-      [...userDirs, ...(own !== undefined ? [own] : [])].flatMap((d) => [...assembliesIn(d)]),
+      [...userDirs, ...(own !== undefined ? [own] : [])].flatMap((d) => assembliesIn(d).names),
     );
-    const only = [...assembliesIn(newest.dir)].filter((n) => !held.has(n)).sort();
-    if (only.length > 0) other = { build: newest.build, only };
+    const its = assembliesIn(newest.dir);
+    const only = [...new Set(its.names)].filter((n) => !held.has(n)).sort();
+    const dotnet = dotnetMajor(newest.dir);
+    if (own === undefined || only.length > 0 || !its.whole || dotnet !== ownDotnet)
+      other = { build: newest.build, only, ...(dotnet !== undefined ? { dotnet } : {}) };
   }
-  return { ...(own !== undefined ? { own } : {}), ...(other !== undefined ? { other } : {}) };
+  return {
+    ...(own !== undefined ? { own } : {}),
+    ...(ownDotnet !== undefined ? { ownDotnet } : {}),
+    ...(other !== undefined ? { other } : {}),
+  };
 }
+
+/** The other build as it is recorded and compared: its name and its .NET major. */
+const nameOf = (other: ExtractedBuilds["other"]): string =>
+  other === undefined ? "none" : `${other.build} (.NET ${other.dotnet ?? "not known"})`;
 
 /** What `extractedBuilds` found when a session began, and whether it is still so. */
 export class ServiceFolders {
@@ -123,7 +173,7 @@ export class ServiceFolders {
       content === null
         ? null
         : createHash("sha256")
-            .update(`${content ?? "not extracted"}\n${other?.build ?? "none"}`)
+            .update(`${content ?? "not extracted"}\n${nameOf(other)}`)
             .digest("hex");
     return this.taken;
   }
@@ -143,15 +193,14 @@ export class ServiceFolders {
    */
   async changed(content: boolean): Promise<readonly string[]> {
     const now = extractedBuilds(this.bcVersion, this.userDirs);
+    const [was, is] = [nameOf(this.found.other), nameOf(now.other)];
     const files = await this.watched.changed(content);
     return [
       ...(now.own !== this.found.own
         ? [`BC ${this.bcVersion}, ${now.own === undefined ? "removed" : "extracted now"}`]
         : []),
-      ...(now.other?.build !== this.found.other?.build
-        ? [
-            `the other BC build that can answer a .NET call, was ${this.found.other?.build ?? "none"} and is ${now.other?.build ?? "none"}`,
-          ]
+      ...(was !== is
+        ? [`the other BC build that can change a .NET call, was ${was} and is ${is}`]
         : []),
       ...files,
     ];
@@ -159,14 +208,34 @@ export class ServiceFolders {
 
   /** The warning at the start of a run, or `undefined` where no other build can answer. */
   warning(): string | undefined {
-    const { own, other } = this.found;
+    const { own, other, ownDotnet } = this.found;
     if (other === undefined) return undefined;
+    const named = `BC ${this.bcVersion}`;
     const [example] = other.only;
+    const says = (dotnet: string | undefined) => dotnet ?? "no version that can be read";
+    const sameDotnet = own !== undefined && other.dotnet === ownDotnet;
     const cause =
       own === undefined
-        ? `BC ${this.bcVersion} (alRunnerV3.bcVersion) is not extracted on this machine, and BC ${other.build} is`
-        : `BC ${other.build} is extracted beside BC ${this.bcVersion} (alRunnerV3.bcVersion) and holds ${other.only.length} assembly file(s) that BC ${this.bcVersion}'s service folder does not have, for example ${example}`;
-    const first = own === undefined ? `extract BC ${this.bcVersion}, or ` : "";
-    return `[lethal] al-runner-v3-other-bc-build: ${cause}. al-runner can answer a .NET call from that build without a word, so a test can pass or fail otherwise than on BC ${this.bcVersion}, and a survivor or a kill can be false (R1536). To rule it out, ${first}remove BC ${other.build} from BcContainerHelper's artifact folder, or name the folder with the right DLL in "assemblyProbingPaths".`;
+        ? `${named} (alRunnerV3.bcVersion) is not extracted on this machine, and BC ${other.build} is`
+        : `BC ${other.build} is extracted beside ${named} (alRunnerV3.bcVersion)${[
+            ...(example !== undefined
+              ? [
+                  ` and holds ${other.only.length} assembly file(s) that ${named}'s service folder does not have, for example ${example}`,
+                ]
+              : sameDotnet
+                ? [`, and the files below its Add-ins could not be listed`]
+                : []),
+            ...(!sameDotnet
+              ? [
+                  ` and names another .NET (${says(other.dotnet)}, ${named}: ${says(ownDotnet)}), which al-runner then uses`,
+                ]
+              : []),
+          ].join("")}`;
+    const first = own === undefined ? `extract ${named}, or ` : "";
+    // A folder of the user's brings a DLL, never another .NET.
+    const last = sameDotnet
+      ? `, or name the folder with the right DLL in "assemblyProbingPaths"`
+      : "";
+    return `[lethal] al-runner-v3-other-bc-build: ${cause}. al-runner can answer a .NET call with that build's files or .NET without a word, so a test can pass or fail otherwise than on ${named}, and a survivor or a kill can be false (R1536). To rule it out, ${first}remove BC ${other.build} from BcContainerHelper's artifact folder${last}.`;
   }
 }

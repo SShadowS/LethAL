@@ -1428,7 +1428,11 @@ describe("PR-99: the split prefetch, through a session", () => {
         );
         if (changed) {
           expect(inputs).toMatchObject({ dotnetHost: null, appFiles: null });
-          expect(said).toHaveLength(1);
+          expect(said).toEqual([
+            expect.objectContaining({
+              message: expect.stringContaining("No later run takes anything over from it."),
+            }),
+          ]);
         } else {
           expect(inputs?.dotnetHost).toMatch(/^[0-9a-f]{64}$/);
           expect(said).toHaveLength(0);

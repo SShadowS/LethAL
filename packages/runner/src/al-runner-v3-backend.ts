@@ -2223,7 +2223,7 @@ export function v3CallArgv(a: {
   readonly noDownload?: boolean;
   /** R886: `--dotnet-sidecar <dll>`. Absent: not passed. */
   readonly dotnetSidecar?: string;
-  /** R941/R943: one `--dotnet-assembly-dir <dir>` each, after the sidecar; only with `dotnetSidecar`. */
+  /** R941/R943/R1536: one `--dotnet-assembly-dir <dir>` each, after the sidecar (`passedAssemblyDirs`). */
   readonly dotnetAssemblyDirs?: readonly string[];
   readonly symbols: readonly string[];
   readonly coverageJson?: string;
@@ -2257,13 +2257,8 @@ export function v3CallArgv(a: {
     ...(a.license !== undefined ? ["--license", a.license] : []),
     ...(a.companies !== undefined ? ["--companies", a.companies] : []), // PR-282
     ...(a.noDownload === true ? ["--no-download"] : []),
-    ...(a.dotnetSidecar !== undefined
-      ? [
-          "--dotnet-sidecar",
-          a.dotnetSidecar,
-          ...(a.dotnetAssemblyDirs ?? []).flatMap((d) => ["--dotnet-assembly-dir", d]),
-        ]
-      : []),
+    ...(a.dotnetSidecar !== undefined ? ["--dotnet-sidecar", a.dotnetSidecar] : []),
+    ...(a.dotnetAssemblyDirs ?? []).flatMap((d) => ["--dotnet-assembly-dir", d]),
     ...a.symbols.flatMap((s) => ["--define", s]),
     ...(a.coverageJson !== undefined ? ["--coverage-json", a.coverageJson] : []),
     a.activeDir,
@@ -5979,10 +5974,13 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   /**
    * R1536: the folders al-runner is given: the user's, then the named build's extracted service folder. In this order the
    * user's DLL wins (measured). Without it al-runner takes the newest extracted build when every package is a local file.
+   * With `own` they are passed also when no sidecar is: al-runner then runs .NET all the same (R1351), and reads the folders
+   * (measured). Without either the command line stays as it was before R1536.
    */
   private passedAssemblyDirs(): string[] {
     const { own } = this.services.found;
-    return [...this.dotnetAssemblyDirs(), ...(own !== undefined ? [own] : [])];
+    if (own === undefined) return this.sidecarPath === undefined ? [] : this.dotnetAssemblyDirs();
+    return [...this.dotnetAssemblyDirs(), own];
   }
 
   /**
@@ -9269,9 +9267,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       // R907: only a call with a mutant active; a baseline Sleep test stopped at the limit would
       // otherwise leave its codeunit's later tests not run, counted refused at baseline.
       skipAfterTimeout: this.skipAfterTimeoutOn(o.id) && o.mutantActive === true,
-      ...(this.sidecarPath !== undefined
-        ? { dotnetSidecar: this.sidecarPath, dotnetAssemblyDirs: this.passedAssemblyDirs() }
-        : {}),
+      ...(this.sidecarPath !== undefined ? { dotnetSidecar: this.sidecarPath } : {}),
+      dotnetAssemblyDirs: this.passedAssemblyDirs(),
       symbols: this.cfg.preprocessorSymbols ?? [],
       ...(o.coverageJson !== undefined ? { coverageJson: resolve(o.coverageJson) } : {}),
       activeDir: o.activeDir,
@@ -12339,13 +12336,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         ...(this.cfg.companies !== undefined ? ["--companies", this.cfg.companies] : []), // PR-282
         ...(this.cfg.serveTimings === true ? ["--timings"] : []), // PR-237
         ...(this.noDownload() ? ["--no-download"] : []),
-        ...(this.sidecarPath !== undefined
-          ? [
-              "--dotnet-sidecar",
-              this.sidecarPath,
-              ...this.passedAssemblyDirs().flatMap((d) => ["--dotnet-assembly-dir", d]),
-            ]
-          : []),
+        ...(this.sidecarPath !== undefined ? ["--dotnet-sidecar", this.sidecarPath] : []),
+        ...this.passedAssemblyDirs().flatMap((d) => ["--dotnet-assembly-dir", d]),
       ]);
     } catch (err) {
       await this.assertHeldFiles(); // R1435: a replaced file may be why it did not start

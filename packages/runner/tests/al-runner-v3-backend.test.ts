@@ -1796,12 +1796,17 @@ describe("R885: demo data, on the one-shot path", () => {
       });
       const own = await extract("28.0.46665.47126", { "Answer.dll": "1" });
       expect(await argvs()).toEqual({ dirs: [resolve("/abs/two"), own], said: [] });
-      const call = await callArgv({ dotnetSidecar: dll, assemblyProbingPaths: ["/abs/two"] });
-      expect(call.flatMap((a, i) => (a === "--dotnet-assembly-dir" ? [call[i + 1]] : []))).toEqual([
-        resolve("/abs/two"),
-        own,
-      ]);
+      // Red: pass the folders only beside a sidecar. al-runner runs .NET without one too (R1351).
+      for (const dotnetSidecar of [dll, false as const]) {
+        const call = await callArgv({ dotnetSidecar, assemblyProbingPaths: ["/abs/two"] });
+        expect(call.includes("--dotnet-sidecar")).toBe(dotnetSidecar !== false);
+        const dirs = call.flatMap((a, i) => (a === "--dotnet-assembly-dir" ? [call[i + 1]] : []));
+        expect(dirs).toEqual([resolve("/abs/two"), own]);
+      }
     });
+    // Without the named build's folder a session with no sidecar passes none, as before R1536.
+    const call = await callArgv({ dotnetSidecar: false, assemblyProbingPaths: ["/abs/two"] });
+    expect(call).not.toContain("--dotnet-assembly-dir");
   });
 
   test("R886: a named sidecar that is missing refuses the session by name", async () => {
