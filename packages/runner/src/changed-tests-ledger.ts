@@ -170,7 +170,14 @@ export function ledgerOf(f: LedgerFacts): ChangedTestsOlder {
       fails: new Map(c.rows.fails.map((n) => [n.row, n.why])),
     }));
   // What any baseline found against the word "lost" counts, also one that was taken back.
-  const noLoss = new Map(f.checks.flatMap((c) => c.rows.noLoss).map((n) => [n.row, n.why]));
+  // The time limit first, so that any other reason for the same row replaces it: it alone lets `no-coverage` be a loss.
+  const notes = f.checks.flatMap((c) => c.rows.noLoss);
+  const noLoss = new Map(
+    [
+      ...notes.filter((n) => n.why === WHY.timeLimit),
+      ...notes.filter((n) => n.why !== WHY.timeLimit),
+    ].map((n) => [n.row, n.why]),
+  );
   const redCovers = new Map<string, readonly string[]>();
   for (const { mutantCode, tests } of f.checks.flatMap((c) => c.rows.redCovers))
     redCovers.set(mutantCode, [...new Set([...(redCovers.get(mutantCode) ?? []), ...tests])]);

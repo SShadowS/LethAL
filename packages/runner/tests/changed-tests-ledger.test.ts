@@ -167,6 +167,13 @@ describe("asked", () => {
     const checks = [check({ noLoss: [{ row: 1, why: WHY.timeLimit }] })];
     expect(go(ended("M1", "survived"), { checks })).toBe(`not known: ${WHY.timeLimit}`);
     expect(go(ended("M1", "no-coverage"), { checks })).toBe("not-reached");
+    // Another batch's baseline has a reason of its own: it stands, whichever batch came last.
+    const red = check({ noLoss: [{ row: 1, why: "red" }] });
+    for (const both of [
+      [red, ...checks],
+      [...checks, red],
+    ])
+      expect(go(ended("M1", "no-coverage"), { checks: both })).toBe("not known: red");
   });
   test("something says that no result can settle it", () => {
     const row = asked({ noAnswer: "one is missing" });
