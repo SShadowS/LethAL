@@ -333,6 +333,7 @@ import {
   createEmitter,
 } from "./events";
 import type { HangRefusedFile, PreprocExcludedFile } from "./excluded-sites";
+import type { ServiceFolders } from "./extracted-builds";
 import { ActivationFailure } from "./failure-classes";
 import {
   type FreezeReading,
@@ -10494,12 +10495,22 @@ async function runSessionBody(
       code: "assembly-folders-not-known",
       message: `[lethal] the files in the assembly probing folders could not all be read (${folders?.why}), so this run takes nothing over from another run, no later run takes anything over from it, and a DLL replaced there during the run is not noticed (R1526).`,
     });
+  // R1536: al-runner v3's extracted BC builds. The backend stops the run when a stamp moves; the content is read here at the end.
+  const services = serviceFoldersOf(cfg.backend);
+  const dotnetHost = await services?.reference();
+  if (dotnetHost === null)
+    emit({
+      type: "warning",
+      code: "assembly-folders-not-known",
+      message: `[lethal] the files in the extracted service folder of the BC build in alRunnerV3.bcVersion could not all be read (${services?.why}), so this run takes nothing over from another run, no later run takes anything over from it, and a DLL replaced there during the run is not noticed (R1536).`,
+    });
   // R1523: what this run is built and measured with. The one object the run row, every lend and every carry read: a part
   // found changed during the run is set to `null` here (`checkBuildInputs`), so from then on it equals nothing.
   const buildInputs: { -readonly [K in keyof BuildInputs]: BuildInputs[K] } = {
     lethal: lethal.sha256,
     ...(await buildToolsOf(cfg.backend)),
     ...(assemblies !== undefined ? { assemblies } : {}),
+    ...(dotnetHost !== undefined ? { dotnetHost } : {}),
     appFiles: await appFilesOf(
       cfg.projectDir,
       sourceSnapshot.get("app.json"),
@@ -10829,7 +10840,10 @@ async function runSessionBody(
    * part becomes "not known" in the store FIRST: a run that dies right after lends nothing. And from then on this run
    * takes nothing over (`TakeOver`). Not seen: a compiler or client driver replaced and put back between two checks.
    */
-  const checkBuildInputs = async (copied?: Readonly<Record<string, string>>): Promise<void> => {
+  const checkBuildInputs = async (
+    copied?: Readonly<Record<string, string>>,
+    atEnd = false,
+  ): Promise<void> => {
     const changes: string[] = [];
     const tools = await buildToolsOf(cfg.backend);
     // Asked twice when it gives no version: one failed start of `alc` is no new compiler.
@@ -10845,6 +10859,15 @@ async function runSessionBody(
         buildInputs.assemblies = null;
         buildInputs.appFiles = null;
         changes.push(`file(s) in the assembly probing folders: ${namesSample(files)}`);
+      }
+    }
+    // R1536: up to 700 MB, so its content is read once, here at the end: a file changed with its old stamp kept is seen only now.
+    if (atEnd && services !== undefined && buildInputs.dotnetHost != null) {
+      const files = await services.changed(true);
+      if (files.length > 0) {
+        buildInputs.dotnetHost = null;
+        buildInputs.appFiles = null;
+        changes.push(`the extracted BC build that .NET calls load from: ${namesSample(files)}`);
       }
     }
     if (copied !== undefined && buildInputs.appFiles !== null) {
@@ -13913,7 +13936,7 @@ async function runSessionBody(
   }
 
   // R1523: the edit's window ends here; an earlier end (a crash, a signal) had the check at each batch.
-  await checkBuildInputs();
+  await checkBuildInputs(undefined, true);
   if (killsAgain.size > 0 && resumeState !== undefined) {
     const verdictOf = new Map(outcomes.map((o) => [o.mutant.mutantId, o.verdict]));
     const now = [...killsAgain.keys()].map((m) => verdictOf.get(m.mutantId));
@@ -21220,6 +21243,10 @@ async function resumeInputsOf(backend: ExecutionBackend): Promise<ResumeInputs |
 /** R1526: the probing folders a backend watches itself (al-runner v3). */
 const probingFoldersOf = (backend: ExecutionBackend): WatchedFolders | undefined =>
   (backend as { probingFolders?: () => WatchedFolders }).probingFolders?.();
+
+/** R1536: the extracted BC builds a backend loads .NET assemblies from (al-runner v3). */
+const serviceFoldersOf = (backend: ExecutionBackend): ServiceFolders | undefined =>
+  (backend as { serviceFolders?: () => ServiceFolders }).serviceFolders?.();
 
 /** R1523: the compiler and driver a backend names; nothing on one that names none (test stubs). */
 async function buildToolsOf(backend: ExecutionBackend): Promise<BuildTools> {
