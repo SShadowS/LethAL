@@ -1314,6 +1314,9 @@ not known:
   or nothing at all. An edit of the AL or of `app.json` is not built into that run: it warns `source-changed-during-run`.
 - **Not compared: a .NET DLL that is replaced under the same name** in an assembly probing folder, such as `.netpackages`. After such a
   change, use neither `--resume` nor `--skip-known-survivors`.
+- **Two features that are off by default compare less between runs.** `LETHAL_BC_REACH_PRUNE_REUSE=1` (stored replays) does not see
+  another AL compiler, another LethAL or a changed layout, translation, resource or permission file: turn it off after such a change.
+  `--hybrid-from` does not see such a changed file either: make the al-runner report again first.
 - **Every file in the app folder that LethAL copies into its build counts,** a log or an earlier run's `--progress-out` file too. Only the
   run's own output files are left out. Write logs and reports outside the app folder.
 - **After such an edit, `resume-kills-measured-again`** says at the end how many old kills were killed again and how many were not.
