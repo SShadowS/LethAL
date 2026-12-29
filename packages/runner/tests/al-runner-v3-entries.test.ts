@@ -4385,6 +4385,68 @@ describe("R1435: files that change during a run", () => {
       }
     });
 
+    // R1526: a rig with one DLL in an assembly probing folder and one beside the sidecar; the reference is taken.
+    const dllRig = async () => {
+      const root = await mkdtemp(join(tmpdir(), "r1526-"));
+      const files = {
+        probing: join(root, "netpackages", "Calc.dll"),
+        sidecar: join(root, "helper", "Render.dll"),
+      };
+      const own = join(root, "netpackages", "report.json");
+      for (const f of Object.values(files)) {
+        await mkdir(dirname(f), { recursive: true });
+        await writeFile(f, "old");
+      }
+      await writeFile(join(root, "helper", "AlDotNetSidecar.dll"), "helper");
+      const r = await rig({
+        extra: {
+          assemblyProbingPaths: [dirname(files.probing)],
+          dotnetSidecar: join(root, "helper", "AlDotNetSidecar.dll"),
+          ownFiles: [own],
+        },
+      });
+      await r.b.resumeInputs();
+      await baseline(r.b, SUITE1);
+      return { r, files, own };
+    };
+
+    // Red: drop `assertFolders` from `assertHeldFiles`.
+    for (const which of ["probing", "sidecar"] as const) {
+      test(`R1526: a DLL replaced (${which} folder) while a daemon runs: the batch is refused as doubtful, by file name`, async () => {
+        const { r, files, own } = await dllRig();
+        await r.b.prefetchMutants(plans(["M0001"]));
+        await writeFile(own, "{}");
+        await writeFile(join(dirname(files[which]), "build.log"), "no input");
+        await r.b.proveBatchEnd();
+        await writeFile(files[which], "new");
+        const err = await r.b.proveBatchEnd().catch((e: unknown) => e);
+        expect(err).toBeInstanceOf(AlRunnerV3InputChangedError);
+        expect(String(err)).toContain(`${files[which]} (changed)`);
+        expect(lateErrorTrust(err)).toBe("doubtful");
+        await writeFile(files[which], "old"); // put back: a resume goes on
+        await r.b.proveBatchEnd();
+      });
+
+      test(`R1526: a DLL replaced (${which} folder) before a daemon's start: no request is sent`, async () => {
+        const { r, files } = await dllRig();
+        await writeFile(files[which], "new");
+        await expect(r.b.prefetchMutants(plans(["M0001"]))).rejects.toBeInstanceOf(
+          AlRunnerV3InputChangedError,
+        );
+        expect(r.serve.requests).toHaveLength(0);
+      });
+    }
+
+    // Red: let the check at a batch's end trust the stamp: the batch is proven, and stands for good.
+    test("R1526: a change that moved no stamp is found at the end of the SAME batch", async () => {
+      const { r, files } = await dllRig();
+      Object.assign(r.b.probingFolders(), { stamp: () => "still" });
+      await r.b.probingFolders().changed(true); // every file is held under that stamp now
+      await writeFile(files.probing, "new");
+      await r.b.prefetchMutants(plans(["M0001"])); // the start sees nothing
+      await expect(r.b.proveBatchEnd()).rejects.toThrow("Calc.dll (changed)");
+    });
+
     test("on the one-shot transport: an unchanged batch passes, a changed one is refused", async () => {
       const r = await rig({ extra: { transport: "one-shot" } });
       await r.b.activate("M0001");
@@ -12813,7 +12875,7 @@ describe("PR-21 (L5): re-check of a reused serve baseline", () => {
       ]),
     );
     const state = JSON.parse(JSON.stringify(await r1.b.baselineState())) as Record<string, unknown>;
-    expect(state.sidecarSha256).toBe(createHash("sha256").update("v1").digest("hex"));
+    expect(state.sidecarSha256).toMatch(/^[0-9a-f]{64}$/);
     const again = async () => {
       const r2 = await named({ serve: { rows: allPass, coverage: plainCoverage }, extra: at });
       r2.b.baselinePhase(true);
@@ -12821,6 +12883,11 @@ describe("PR-21 (L5): re-check of a reused serve baseline", () => {
     };
     expect(await again()).toBeUndefined();
     await writeFile(dll, "v2");
+    expect(await again()).toStartWith("the .NET sidecar");
+    // R1526: a file beside the DLL counts as the DLL does.
+    await writeFile(dll, "v1");
+    expect(await again()).toBeUndefined();
+    await writeFile(join(dir, "dotnet-sidecar", "AlDotNetSidecar.runtimeconfig.json"), "{}");
     expect(await again()).toStartWith("the .NET sidecar");
   });
 
