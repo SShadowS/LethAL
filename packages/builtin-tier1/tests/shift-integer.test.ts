@@ -111,12 +111,16 @@ describe("shiftInteger", () => {
     for (const s of specs) expect(s.hangCapable).toBeUndefined();
   });
 
-  // R1533: `B := 256` on a Byte and `C := 65536` on a Char are AL0369. Revert: drop the `mayNotFit` line.
+  // R1533: `B := 256` on a Byte and `C := 65536` on a Char are AL0369. Revert: drop the `overflowsTarget` line.
   for (const [type, body, claimed] of [
     ["Byte", "V := 255;", []],
     ["byte", "V := 255;", []],
     ["Char", "V := 65535;", []],
-    ["Record Unknown", "V.F := 255;", []],
+    // 256 fits a Char, and a target of unknown type keeps its mutant.
+    ["Char", "V := 255;", ["255"]],
+    ["Record Unknown", "V.F := 255;", ["255"]],
+    ["array[3] of Integer", "V[1] := 255;", ["255"]],
+    ["Variant", "V := 65535;", ["65535"]],
     ["Integer", "V := 255; V := 65535;", ["255", "65535"]],
     ["INTEGER", "V := 255;", ["255"]],
     ["Decimal", "V := 65535;", ["65535"]],

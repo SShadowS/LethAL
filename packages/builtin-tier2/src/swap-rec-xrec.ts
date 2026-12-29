@@ -210,9 +210,11 @@ function readsNoValue(node: ALSyntaxNode): boolean {
     const member = node.childForFieldName("member")?.text.toLowerCase();
     return member !== undefined && SAME_ON_BOTH_RECORDS.has(member);
   }
+  if (parent.rawKind !== "argument_list") return false;
+  const called = calledMethod(parent.parent);
+  // `H.MaxStrLen(Rec.X)` is a procedure of someone's own.
   return (
-    parent.rawKind === "argument_list" &&
-    calledMethod(parent.parent)?.text.toLowerCase() === "maxstrlen"
+    called?.text.toLowerCase() === "maxstrlen" && called.parent?.kind !== ALNodeKind.field_access
   );
 }
 

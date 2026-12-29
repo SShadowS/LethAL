@@ -181,22 +181,26 @@ function shiftedBeforeHang(node: ALSyntaxNode, ctx: SemanticContext): string | n
 
   const value = Number.parseInt(node.text, 10);
   if (!Number.isSafeInteger(value) || value >= AL_MAX_INTEGER) return null;
-  if ((value === 255 || value === 65535) && mayNotFit(parent, ctx)) return null;
+  if ((value === 255 || value === 65535) && overflowsTarget(value, parent, ctx)) return null;
   return String(value + 1);
 }
 
-/** The types that hold 65536. */
-const WIDE_TYPES: ReadonlySet<string> = new Set(["Integer", "BigInteger", "Decimal", "Duration"]);
+/** The largest value of the two types whose limit an AL literal can pass (alc: `C := 256` is fine for a Char). */
+const LARGEST: ReadonlyMap<string, number> = new Map([
+  ["Byte", 255],
+  ["Char", 65535],
+]);
 
 /**
- * R1533: `B := 256` to a Byte and `C := 65536` to a Char are AL0369, so the largest value of either is shifted only
- * into a target known to be wider; an unknown type is refused. Only `:=`: alc accepts `B += 256` and `B = 256`.
+ * R1533: `B := 256` to a Byte and `C := 65536` to a Char are AL0369. Only `:=`: alc accepts `B += 256` and `B = 256`.
+ * A target of unknown type (a field, an array element, a quoted name) keeps its mutant: one that does not compile is
+ * found and left out, and a refused good one is never seen again.
  */
-function mayNotFit(parent: ALSyntaxNode, ctx: SemanticContext): boolean {
+function overflowsTarget(value: number, parent: ALSyntaxNode, ctx: SemanticContext): boolean {
   if (parent.rawKind !== ALNodeKind.assignment_statement) return false;
   if (!parent.children.some((c) => c.text === ":=")) return false;
   const target = parent.namedChildren[0];
-  return target === undefined || !WIDE_TYPES.has(ctx.types.typeOf(target) ?? "");
+  return target !== undefined && LARGEST.get(ctx.types.typeOf(target) ?? "") === value;
 }
 
 /**

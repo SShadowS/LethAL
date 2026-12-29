@@ -156,6 +156,8 @@ describe("swapRecXRec", () => {
     // Without parentheses it may be a FIELD of that name (alc accepts one).
     ["I := Rec.TableName;", "Rec.TableName"],
     ["I := StrLen(Rec.Amount);", "Rec.Amount"],
+    // A procedure of someone's own, not AL's.
+    ["I := Helper.MaxStrLen(Rec.Amount);", "Rec.Amount"],
     ["I := Rec.Amount.AsInteger();", "Rec.Amount"],
   ] as const) {
     it(`keeps a read that can differ: ${body}`, () => {

@@ -118,6 +118,23 @@ describe("R1532: letter case of an AL word changes no mutant", () => {
     expect(returns(split("Decimal"))).toEqual([]);
   });
 
+  it("two `#if` arms that write one parameter type in two cases agree", () => {
+    const split = (second: string) => `codeunit 53203 C {
+  procedure Q(X: Integer; Y: Integer) begin end;
+#if CLEAN
+  procedure P(A: Integer; B: Integer)
+#else
+  procedure P(A: ${second}; B: ${second}; Z: Boolean)
+#endif
+  begin Q(A, B); end;
+}`;
+    const swaps = (s: string) =>
+      mutants(s).filter((m) => m.startsWith("lethal.swap-call-arguments "));
+    expect(swaps(split("Integer"))).toHaveLength(1);
+    expect(swaps(split("INTEGER"))).toHaveLength(1);
+    expect(swaps(split("Decimal"))).toEqual([]);
+  });
+
   it("only a whole built-in name changes; an object name stays as written", () => {
     expect(["integer", "CODE[20]", "text [5]", "datetime"].map(canonicalTypeText)).toEqual([
       "Integer",
