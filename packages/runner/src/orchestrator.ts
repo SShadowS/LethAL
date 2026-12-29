@@ -11337,6 +11337,45 @@ async function runSessionBody(
   // stay strictly increasing within one session even when the clock doesn't advance (or a
   // conflict retry re-stamped above something newer than the clock would produce).
   let lastIssuedVersion: string | undefined;
+  // R671: the worker fan-out is gone; `workers > 1` is refused by name below. The floor lets a
+  // direct runSession caller pass 1.5 and run as 1; 2.5 is refused either way. The CLI only
+  // accepts integers.
+  const workers = Math.max(1, Math.floor(cfg.workers ?? 1));
+  // Layer 5C-A Task 8, Task 10 (design §G, preconditions): bcdev (authoritative) is single-flight
+  // in 5C-A — the single `LC Mutation Active` row is not lease-protected against concurrent
+  // RunMutant calls, so two workers racing activate()/run() against the same container could
+  // silently cross-attribute a verdict to the wrong mutant. Cross-process safety (a real lease)
+  // is 5C-B; for now this must fail loudly rather than let it happen.
+  if (isBcServer(caps.kind) && workers > 1) {
+    throw new Error(
+      `runSession: workers=${workers} > 1 is rejected for an authoritative (${caps.kind}) backend in Layer 5C-A — the single LC Mutation Active row is not lease-protected against parallel RunMutant calls (cross-process safety is 5C-B).`,
+    );
+  }
+  // R766 (b): the v3 backend runs `--workers N` as N serve lanes of ONE backend: the compile proof, the
+  // selector binding and `compilePlainCheck` (R461) stay the owner's, once. Asked here, after
+  // `decideTransport` (above): the transport and the §6 Sleep rule decide whether it may run. And before
+  // the first deploy, which is the probe's with `--changed-tests`.
+  let v3Lanes: readonly ExecutionBackend[] | undefined;
+  // R1490: the lane charge switch with one lane or one-shot would do nothing; refused before anything is deployed.
+  // Only the v3 backend has `laneChargeRefusal`, so no backend-identity read is needed here.
+  const laneChargeWhy = (cfg.backend as Partial<V3ParallelOwner>).laneChargeRefusal?.(workers);
+  if (laneChargeWhy !== undefined) throw new Error(laneChargeWhy);
+  if (caps.kind === "al-runner-v3" && workers > 1) {
+    if (workers > MAX_V3_WORKERS) {
+      throw new Error(
+        `al-runner-v3-workers-cap: --workers ${workers} is above the cap of ${MAX_V3_WORKERS} (R766).`,
+      );
+    }
+    const parallel = asParallelOwner(cfg.backend);
+    if (parallel === undefined) {
+      throw new Error(
+        `al-runner-v3-workers-refused: --workers ${workers} > 1 needs a v3 backend that can run lanes (R766).`,
+      );
+    }
+    const why = parallel.parallelRefusal();
+    if (why !== undefined) throw new Error(why);
+    v3Lanes = parallel.lanes(workers);
+  }
   // `--changed-tests`: what the changed tests reach now, and so which mutants this run builds. After the numbering and
   // the coverage rules above, which are the whole project's.
   let changedRun: ChangedTestsRun | undefined;
@@ -11407,6 +11446,7 @@ async function runSessionBody(
         const startedMs = monoNow();
         const rows = await runProbe({
           backend: cfg.backend,
+          runsOn: v3Lanes?.[0] ?? cfg.backend,
           dir: await write("probe", []),
           tests: changed.codeunits,
           suite: tests,
@@ -11615,44 +11655,6 @@ async function runSessionBody(
   // run 002, review r1 #3); the report fold reads the same fact from `tests-testpage-refused`.
   let baselineGreenOverall =
     testPageRefusedNames.length === 0 && stalePartRefusedNames.length === 0;
-  // R671: the worker fan-out is gone; `workers > 1` is refused by name below. The floor lets a
-  // direct runSession caller pass 1.5 and run as 1; 2.5 is refused either way. The CLI only
-  // accepts integers.
-  const workers = Math.max(1, Math.floor(cfg.workers ?? 1));
-  // Layer 5C-A Task 8, Task 10 (design §G, preconditions): bcdev (authoritative) is single-flight
-  // in 5C-A — the single `LC Mutation Active` row is not lease-protected against concurrent
-  // RunMutant calls, so two workers racing activate()/run() against the same container could
-  // silently cross-attribute a verdict to the wrong mutant. Cross-process safety (a real lease)
-  // is 5C-B; for now this must fail loudly rather than let it happen.
-  if (isBcServer(caps.kind) && workers > 1) {
-    throw new Error(
-      `runSession: workers=${workers} > 1 is rejected for an authoritative (${caps.kind}) backend in Layer 5C-A — the single LC Mutation Active row is not lease-protected against parallel RunMutant calls (cross-process safety is 5C-B).`,
-    );
-  }
-  // R766 (b): the v3 backend runs `--workers N` as N serve lanes of ONE backend: the compile proof, the
-  // selector binding and `compilePlainCheck` (R461) stay the owner's, once. Asked here, after
-  // `decideTransport` (above): the transport and the §6 Sleep rule decide whether it may run.
-  let v3Lanes: readonly ExecutionBackend[] | undefined;
-  // R1490: the lane charge switch with one lane or one-shot would do nothing; refused before anything is deployed.
-  // Only the v3 backend has `laneChargeRefusal`, so no backend-identity read is needed here.
-  const laneChargeWhy = (cfg.backend as Partial<V3ParallelOwner>).laneChargeRefusal?.(workers);
-  if (laneChargeWhy !== undefined) throw new Error(laneChargeWhy);
-  if (caps.kind === "al-runner-v3" && workers > 1) {
-    if (workers > MAX_V3_WORKERS) {
-      throw new Error(
-        `al-runner-v3-workers-cap: --workers ${workers} is above the cap of ${MAX_V3_WORKERS} (R766).`,
-      );
-    }
-    const parallel = asParallelOwner(cfg.backend);
-    if (parallel === undefined) {
-      throw new Error(
-        `al-runner-v3-workers-refused: --workers ${workers} > 1 needs a v3 backend that can run lanes (R766).`,
-      );
-    }
-    const why = parallel.parallelRefusal();
-    if (why !== undefined) throw new Error(why);
-    v3Lanes = parallel.lanes(workers);
-  }
   // R461: the unmutated build is compiled at most once per session, at the first compile failure.
   const plainBuild = firstCallOnly(checkPlainBuild);
   // R325: the history filter runs per batch; its scheme warning is said once per session.

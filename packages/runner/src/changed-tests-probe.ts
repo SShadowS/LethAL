@@ -37,8 +37,10 @@ const some = (names: readonly string[]): string =>
 export async function runProbe(a: {
   readonly backend: Pick<
     ExecutionBackend,
-    "activate" | "baselinePhase" | "capabilities" | "deploy" | "run" | "useSessionTests"
+    "baselinePhase" | "capabilities" | "deploy" | "useSessionTests"
   >;
+  /** What a test is run on: `backend`, or its lane 0 once it has lanes (R766). */
+  readonly runsOn: Pick<ExecutionBackend, "activate" | "run">;
   readonly dir: string;
   readonly tests: readonly TestMethodRef[];
   /** The run's whole suite and its undecided tests: the backend gets them back at the end. */
@@ -55,10 +57,10 @@ export async function runProbe(a: {
     await backend.deploy(a.dir);
     backend.baselinePhase?.(true);
     try {
-      await backend.activate(null);
+      await a.runsOn.activate(null);
       for (const ref of a.tests) {
         if (a.spent()) return undefined;
-        rows.push({ ref, verdict: await backend.run(ref, { coverage, timeoutMs: a.timeoutMs }) });
+        rows.push({ ref, verdict: await a.runsOn.run(ref, { coverage, timeoutMs: a.timeoutMs }) });
       }
       // A call that was cut by the stop is no answer.
       return a.spent() ? undefined : rows;

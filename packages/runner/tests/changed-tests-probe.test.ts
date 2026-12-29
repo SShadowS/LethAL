@@ -257,6 +257,7 @@ describe("runProbe", () => {
   const go = (f: ReturnType<typeof fake>, spent: () => boolean = () => false) =>
     runProbe({
       backend: f.backend,
+      runsOn: f.backend,
       dir: "/probe",
       tests: [T1, T2],
       suite: [T1, T2, OTHER],

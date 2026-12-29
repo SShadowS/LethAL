@@ -102,14 +102,56 @@ class Stub implements ExecutionBackend {
     return null;
   }
   async compileCheck(): Promise<void> {}
+  /** As the v3 backend: lanes before the first deploy, and from then on no per-test call on the root. */
+  private lanesBuilt = false;
+  parallelRefusal = () => undefined;
+  laneMayStart = () => true;
+  lanes(n: number): ExecutionBackend[] {
+    if (this.ran.length > 0) throw new Error("lanes(N) must be called before the first deploy()");
+    this.lanesBuilt = true;
+    return Array.from({ length: n }, () => {
+      let active: MutantManifestEntry | undefined;
+      const no = async () => {
+        throw new Error("owner-only");
+      };
+      return {
+        capabilities: () => this.capabilities(),
+        status: () => this.status(),
+        deploy: no,
+        compileCheck: no,
+        activate: async (id: string | null) => {
+          active = this.mutantOf(id);
+        },
+        run: (ref: TestMethodRef) => this.runUnder(active, ref),
+      };
+    });
+  }
+  /** What the session said it will run, as the backend last heard it. */
+  sessionTests: string[] = [];
+  useSessionTests(tests: readonly TestMethodRef[]): void {
+    this.sessionTests = tests.map((t) => t.method);
+  }
+  private mutantOf(id: string | null): MutantManifestEntry | undefined {
+    const m = id === null ? undefined : this.byId.get(id);
+    if (id !== null && m === undefined) throw new Error(`${id} is not deployed`);
+    return m;
+  }
   async activate(id: string | null) {
-    this.active = id === null ? undefined : this.byId.get(id);
-    if (id !== null && this.active === undefined) throw new Error(`${id} is not deployed`);
+    if (this.lanesBuilt) throw new Error("activate() was called on the root backend");
+    this.active = this.mutantOf(id);
   }
   async run(ref: TestMethodRef): Promise<TestVerdict> {
+    if (this.lanesBuilt) throw new Error("run() was called on the root backend");
+    return this.runUnder(this.active, ref);
+  }
+  private async runUnder(
+    active: MutantManifestEntry | undefined,
+    ref: TestMethodRef,
+  ): Promise<TestVerdict> {
     const does = this.does[ref.method];
     if (does === undefined) throw new Error(`no behaviour for ${ref.method}`);
-    const at = this.active?.procedureName as Proc | undefined;
+    if (!this.sessionTests.includes(ref.method)) throw new Error(`${ref.method} was not announced`);
+    const at = active?.procedureName as Proc | undefined;
     this.ran.at(-1)?.push(at === undefined ? ref.method : `${ref.method}@${at}`);
     this.onRun(ref.method, this);
     const fails = does.red === true || (at !== undefined && does.kills.includes(at));
@@ -290,6 +332,31 @@ describe("--changed-tests, a whole session", () => {
     expect(text).not.toContain("planned mutant(s) are not in this report");
     expect(text).not.toContain("kills not known");
     expect(text).not.toContain("NOTHING WAS CHECKED");
+  });
+
+  test("with two lanes: the same record and the same rows as with one", async () => {
+    const T: Behaviour = { enters: ["Lost", "Open"], kills: ["Open"] };
+    const go = async (workers: number) => {
+      const w = await world();
+      await w.tests({ T: 2, N: 1 });
+      const announced: string[][] = [];
+      const { report, ran } = await w.run({ ...BEFORE, T }, { ...flag, workers }, (_m, b) => {
+        announced.push(b.sessionTests);
+      });
+      expect(ran).toHaveLength(2);
+      // The probe says what it runs, and the backend gets the whole suite back.
+      expect([announced[0], announced.at(-1)]).toEqual([
+        ["T", "N"],
+        ["T", "N", "U"],
+      ]);
+      if (report.changedTests === undefined) throw new Error("no section");
+      const { planned, ...rest } = report.changedTests;
+      const rows = report.mutants.map((m) => `${m.mutantCode} ${m.verdict}`).sort();
+      return { rest, planned: { ...planned, probeMs: 0 }, rows };
+    };
+    const one = await go(1);
+    expect(one.rest.older?.kills.lost).toBeGreaterThan(0);
+    expect(await go(2)).toEqual(one);
   });
 
   test("the app changed too, or edited test code nobody is seen to reach: what holds is counted apart", async () => {
