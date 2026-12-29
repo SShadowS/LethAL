@@ -1565,9 +1565,20 @@ export const V3_SERVE_SAFE_REFUSALS: Readonly<Record<string, RegExp>> = {
    * clause is kept for the kind `number sequence '<name>'` only (the lookbehind), the kind measured clean on that build
    * with R-955's kit (`/coord/handoff/PR-931/kit/`). It takes SAFE_TAIL, holds no `(`, `)`, `;`, no line break (the
    * note's set) and no second refusal. Every other ending, and a clause on another kind, still closes the daemon.
+   * R1538: two of edge-add508f78's endings hold brackets, "a Commit(), a Codeunit.Run, ..." and "a Commit() that raised
+   * an error". Both are literal and end the text: with al-runner's ", in an earlier test, <name>" after them no real
+   * line was seen, so that closes. Measured clean on that build with the same kit (`/coord/handoff/PR-989/safety/`).
    */
   "cascade-existing-state": new RegExp(
-    String.raw`^NotRun: out-of-scope: an earlier test of this codeunit, [^,\n]+, changed (?:an isolated storage key or a number sequence|number sequence '[^'\n]+'|isolated storage key '[^'\n]+') that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured(?: \(${SAFE_TAIL}[^()\r\n  ]+\)|(?<=changed number sequence '[^'\n]+' that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured); ${SAFE_TAIL}(?!.*NotRun: out-of-scope:)[^();\r\n  ]+)$`,
+    String.raw`^NotRun: out-of-scope: an earlier test of this codeunit, [^,\n]+, changed (?:an isolated storage key or a number sequence|number sequence '[^'\n]+'|isolated storage key '[^'\n]+') that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured(?: \(${SAFE_TAIL}[^()\r\n  ]+\)|(?<=changed number sequence '[^'\n]+' that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured); ${SAFE_TAIL}(?!.*NotRun: out-of-scope:)(?:no cell has a Commit\(\)(?:, a Codeunit\.Run, a trapped error or another report inside a report| that raised an error)|[^();\r\n  ]+))$`,
+  ),
+  /**
+   * R1538: al-runner's other sentence for a changed number sequence: the rule had served the test after the change, and
+   * then another test ran. Measured clean on edge-add508f78 with the two bracketed endings above, by the same bar. The
+   * ending is a clause as in `cascade-existing-state`; the only one measured is "a test that did not pass".
+   */
+  "cascade-changed-then-ran": new RegExp(
+    String.raw`^NotRun: out-of-scope: an earlier test of this codeunit changed number sequence '[^'\n]+', and then [^(),;\s]+ ran: what the later tests read of it is not measured; ${SAFE_TAIL}(?!.*NotRun: out-of-scope:)no cell of the assumption that served it has [^();\r\n\u2028\u2029]+ between the draws and a read$`,
   ),
   /**
    * R998 (coord R-998): the families behind 19 of DO's 35 daemon closes in R-984's window t1. Each
@@ -1702,27 +1713,34 @@ function nearMissWords(s: string): Set<string> {
 }
 
 /**
- * PR-244: the literal words of each keep entry's regex, derived once, on first use. Both branches of an alternation
- * count, so an entry such as `http`, `commit` or `dotnet-exception` has more words than any one text of it holds: a
- * reworded text of one branch may stay under 0.8 and is then left to the restart-storm backstop.
+ * PR-244: the literal words of a keep entry's regex, in the ONE form of it that is nearest to a text's words (`have`).
+ * R1538: each group gives one alternative (an optional group may give nothing), innermost first. Counting all of them
+ * together, a form of an entry with several forms never reached 80 %, so its rewording gave no warning. Lookarounds are
+ * conditions, not words.
  */
-let keepEntryWords: [string, Set<string>][] | undefined;
-function keepWords(): [string, Set<string>][] {
-  keepEntryWords ??= Object.entries(V3_SERVE_SAFE_REFUSALS).map(([name, re]) => {
-    const literal = re.source
-      .replace(
-        /\\[sSdDwW]|\\(.)|\[[^\]]*\]|\(\?:|\{\d+(?:,\d*)?\}|[()|?*+^$]/g,
-        (_m, esc: string | undefined) => (esc !== undefined ? esc : " "),
-      )
-      .replace("NotRun: out-of-scope: ", "");
-    return [name, nearMissWords(literal)];
-  });
-  return keepEntryWords;
+function nearestFormWords(re: RegExp, have: ReadonlySet<string>): Set<string> {
+  const near = (form: string): number =>
+    [...nearMissWords(form)].reduce((n, w) => n + (have.has(w) ? 0.2 : -0.8), 0);
+  // Escapes and character classes first, so every bracket and bar that is left is group syntax.
+  let src = re.source.replace(/\\.|\[(?:\\.|[^\]\\])*\]/g, " ");
+  for (let before = ""; before !== src; ) {
+    before = src;
+    src = src.replace(
+      /\((\?<?[=!]|\?:)?([^()]*)\)(\?)?/g,
+      (_m, kind: string | undefined, body: string, optional: string | undefined) =>
+        kind !== undefined && kind !== "?:"
+          ? " "
+          : [...body.split("|"), ...(optional !== undefined ? [""] : [])].reduce((a, b) =>
+              near(b) > near(a) ? b : a,
+            ),
+    );
+  }
+  return nearMissWords(src.replace("NotRun: out-of-scope: ", ""));
 }
 
 /**
- * PR-244: for a refusal text that no keep entry matches, the keep entry whose literal words it holds
- * at least 80% of (entries of 8+ words only): a reworded kept refusal. `undefined` for a kept text
+ * PR-244: for a refusal text that no keep entry matches, the keep entry with a form whose literal words it holds
+ * at least 80% of (forms of 7+ words only): a reworded kept refusal. `undefined` for a kept text
  * or when no entry is close. Warning only: it never changes a keep decision.
  */
 export function keepNearMiss(
@@ -1731,8 +1749,9 @@ export function keepNearMiss(
   if (Object.values(V3_SERVE_SAFE_REFUSALS).some((re) => re.test(text))) return undefined;
   const have = nearMissWords(text.replace(/^NotRun: out-of-scope: /, ""));
   let best: { entry: string; found: number; size: number } | undefined;
-  for (const [entry, words] of keepWords()) {
-    // PR-244 amendment 2: entries of at least 7 literal words (`yaml-list-indent` has 7).
+  for (const [entry, re] of Object.entries(V3_SERVE_SAFE_REFUSALS)) {
+    const words = nearestFormWords(re, have);
+    // PR-244 amendment 2: at least 7 literal words (`yaml-list-indent` has 7).
     if (words.size < 7) continue;
     let found = 0;
     for (const w of words) if (have.has(w)) found += 1;

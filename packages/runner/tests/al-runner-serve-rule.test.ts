@@ -100,6 +100,23 @@ describe("PR-244: keepNearMiss", () => {
     ).toBeUndefined();
     expect(keepNearMiss(PERF10)).toBeUndefined();
   });
+  // R1538. Red: count the words of all of an entry's forms together again, as before (every one of these is then silent).
+  test("each form of an entry with several forms is judged by itself: a new ending of a kept cascade is a near-miss", () => {
+    const text = (kind: string, end: string) =>
+      `NotRun: out-of-scope: an earlier test of this codeunit, T2_Second, changed ${kind} that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured${end}`;
+    for (const t of [
+      text("number sequence 'S'", "; no cell has a Report.Run() that nobody measured"),
+      text("number sequence 'S'", "; no cell has an IsolatedStorage change (Delete)"),
+      text("isolated storage key 'K'", "; no cell has a report run"),
+      text("number sequence 'S'", ""),
+    ])
+      expect([t, keepNearMiss(t)?.entry]).toEqual([t, "cascade-existing-state"]);
+    expect(
+      keepNearMiss(
+        "NotRun: out-of-scope: an earlier test of this codeunit changed number sequence 'S', and then T2_Second ran: what the later tests read of it is not measured; no cell of the assumption that served it has a Commit() between the draws and a read",
+      )?.entry,
+    ).toBe("cascade-changed-then-ran");
+  });
   test("an unrelated unkept refusal is not a near-miss", () => {
     expect(
       keepNearMiss(
@@ -521,6 +538,40 @@ describe("serveDaemonReusable, the rule alone", () => {
         (end) =>
           `${P}an earlier test of this codeunit, B_ChangesSeq, changed number sequence 'R1000SEQ' that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured${end}`,
       ),
+    ],
+  };
+  // R1538: edge-add508f78's two endings with brackets, and the second sentence.
+  const SEQ_HEAD = `${P}an earlier test of this codeunit, B_ChangesSeq, changed number sequence 'R1000SEQ' that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured`;
+  const INSIDE = `; no cell has a Commit(), a Codeunit.Run, a trapped error or another report inside a report`;
+  R945["cascade-existing-state"].keeps.push(
+    SEQ_HEAD + INSIDE,
+    `${SEQ_HEAD}; no cell has a Commit() that raised an error`,
+  );
+  R945["cascade-existing-state"].closes.push(
+    // cut short, reworded, another call with brackets, more after it, al-runner's suffix (no real line), a storage key
+    `${SEQ_HEAD}; no cell has a Commit()`,
+    `${SEQ_HEAD}; no cell has a Commit(), a Codeunit.Run or another report inside a report`,
+    `${SEQ_HEAD}; no cell has a Report.Run() that raised an error`,
+    `${SEQ_HEAD}${INSIDE}; and more`,
+    `${SEQ_HEAD}${INSIDE} (timeout)`,
+    `${SEQ_HEAD}${INSIDE}, in an earlier test, A_First`,
+    (SEQ_HEAD + INSIDE).replace("number sequence", "isolated storage key"),
+  );
+  const THEN = (end: string, seq = "number sequence 'r989-j7'", ran = "B_Fails") =>
+    `${P}an earlier test of this codeunit changed ${seq}, and then ${ran} ran: what the later tests read of it is not measured${end}`;
+  const THEN_END =
+    "; no cell of the assumption that served it has a test that did not pass between the draws and a read";
+  R945["cascade-changed-then-ran"] = {
+    keeps: [THEN(THEN_END), THEN(THEN_END, "number sequence 'TableSeq32'", "Post_WhenX_ThenY")],
+    closes: [
+      THEN(""),
+      THEN(THEN_END, "isolated storage key 'K'"),
+      THEN(THEN_END, "number sequence ''"),
+      THEN(THEN_END, undefined, "B, and then C"),
+      THEN(THEN_END.replace("a test that did not pass", "a timeout")),
+      THEN(THEN_END.replace("a test that did not pass", "a Commit(), or a report")),
+      THEN(THEN_END.replace("a test that did not pass", "a test; another")),
+      THEN(`${THEN_END} (not pinned)`),
     ],
   };
   // R998 (coord R-998): DO's mutant-phase families, each text measured clean (`/coord/handoff/R-998/probe/`).

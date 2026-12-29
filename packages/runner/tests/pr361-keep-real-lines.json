@@ -557,6 +557,11 @@
       "from": "R-989/restart/out/serve.I2.log"
     },
     {
+      "entry": "cascade-changed-then-ran",
+      "line": "NotRun: out-of-scope: an earlier test of this codeunit changed number sequence 'r989-j7', and then B_Fails ran: what the later tests read of it is not measured; no cell of the assumption that served it has a test that did not pass between the draws and a read",
+      "from": "PR-989/safety/m1/serve.J7.log"
+    },
+    {
       "entry": "recordref-not-open",
       "line": "NotRun: out-of-scope: RecordRef.FindSet on a RecordRef that is not open: BC's error text, and whether Get(RecordId) opens the table of the RecordId, are not pinned (docs/probes-needed.md)",
       "from": "R-998/probe/out/oneshot.json"
