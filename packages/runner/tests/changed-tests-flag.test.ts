@@ -194,7 +194,12 @@ async function world() {
       join(projectDir, "Zed.Codeunit.al"),
       'codeunit 50101 "Zed"\n{\n    procedure Zed()\n    var\n        X: Integer;\n    begin\n        X := 1;\n    end;\n}\n',
     );
-  return { store, app, tests, third, renamed, zed, run, full: full.report };
+  const namesake = () =>
+    Bun.write(
+      join(testDir, "Third.Codeunit.al"),
+      `namespace Other;\n${suite(50202, { T: 1 }).replace("Tests 50202", "Tests 50200")}`,
+    );
+  return { store, app, tests, third, renamed, namesake, zed, run, full: full.report };
 }
 const flag = { changedTests: { maxTests: 100 } };
 
@@ -316,6 +321,22 @@ describe("--changed-tests, a whole session", () => {
     expect(text).toContain("0 KILLED BY NO COVERING TEST ANY MORE");
     expect(text).toMatch(/Not known:\n {4}M\d+ .*: Renamed\.T: does not pass now/);
     expect(exitCodeForReport(report)).toBe(4);
+  });
+
+  test("an unchanged test with the name the changed one had does not vouch for an older error", async () => {
+    const w = await world();
+    await w.namesake();
+    const away: Behaviour = { enters: ["Open"], kills: [] };
+    await w.run({ ...BEFORE, N: away });
+    w.store.db.run(
+      "UPDATE mutants SET verdict = 'error', killing_test = NULL WHERE procedure_name = 'Lost'",
+    );
+    await w.renamed({ T: 2, N: 1 });
+    const { report } = await w.run({ ...BEFORE, T: away, N: away }, flag);
+    expect(report.changedTests?.planned.olderRun).toBe(2);
+    expect(new Set(report.mutants.map((m) => `${m.procedureName} ${m.verdict}`))).toEqual(
+      new Set(["Lost no-coverage"]),
+    );
   });
 
   test("an unchanged killer that needed the tests before it, red now: not known", async () => {
