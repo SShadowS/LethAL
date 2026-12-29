@@ -825,7 +825,8 @@ lethal verify --db app/lethal.sqlite --artifact 0123456789abcdef0123456789abcdef
 ```
 
 `--db` is the database the run wrote: the run's own `--db`, or its default. `--config` is the
-config the run used, as the run was given it. `--tests` is the run's test project.
+config the run used, as the run was given it. `--tests` is the run's test project. On Business Central, verify does not check that
+the config still names the run's `company` (R1546): in another one a result can change because of the data, not because of your test.
 
 A row with no `artifactId` has `artifactIdAbsent` instead. The values are checked; the meanings
 are guidance.
@@ -1308,6 +1309,11 @@ area A, then area B, then area A again in one store, and nothing is skipped for 
 was the whole app. No verdict is wrong; the saving is lost. Give each scope its own store with `--db`. Two warnings tell you:
 `history-hidden-files-changed` when the last run had another `--only` or `--exclude` scope, and `history-nothing-skipped` when no
 mutant matched a survivor of the last run and no other `history-*` warning says why (areas cut by `--lines`, changed code, or an empty store).
+
+**On al-runner v3, `--skip-known-survivors` skips nothing with default settings.** The default isolation, `auto`, lets each run choose from its own
+baseline what the tests of a codeunit share, so an older run's survivors may not hold. Every mutant is then measured, and
+`history-backend-build-changed` says so. To use the flag there, set `"isolation": "test"` or `"method"` in the `alRunnerV3` section, the same for both runs.
+`--resume` works under `auto` too.
 
 **When each flag pays.** `--skip-known-survivors` helps when you run the same scope again with the same test app, for example after an
 edit elsewhere: it leaves out survivors whose own procedure did not change. After any source edit, a survivor whose code stands
