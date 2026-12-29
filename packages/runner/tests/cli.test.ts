@@ -4135,7 +4135,8 @@ describe("C02-07: flags are read or refused, never ignored", () => {
     // PR-858: --confirm-noted joined it.
     // R1298: --accept-baseline-drift joined it (a dry run resumes nothing).
     // R1412: --kill-ledger joined it (a dry run orders no tests).
-    expect(DRY_RUN_REFUSED.length).toBe(28);
+    // --changed-tests and --max-changed-tests joined it (a dry run opens no store of older runs).
+    expect(DRY_RUN_REFUSED.length).toBe(30);
   });
 
   test("R377: --dry-run reads an optional --backend, validated as run validates it", () => {

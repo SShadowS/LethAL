@@ -231,6 +231,21 @@ import {
   ownLethal,
   sameAppFiles,
 } from "./build-inputs";
+import type { ChangedTests } from "./changed-tests";
+import { NoTestChangedError, type OlderRun, olderRunFor } from "./changed-tests-older";
+import { runProbe } from "./changed-tests-probe";
+import { answeredRecord, checkedRecord, plannedRecord } from "./changed-tests-report";
+import {
+  type BaselineCheck,
+  type ChangedTestsAnswer,
+  type ChangedTestsRun,
+  answerOf,
+  checkAgainstBaseline,
+  planChangedTests,
+  testsToRun,
+  toMeasure,
+} from "./changed-tests-run";
+import { changedSince, refuseSettingsBeside } from "./changed-tests-session";
 import {
   type IdRange,
   assertNoInterference,
@@ -2173,6 +2188,12 @@ export interface SessionConfig {
     /** PR-858 (`--confirm-noted only-alone`). Absent: every noted row. */
     readonly noted?: "only-alone";
   };
+  /**
+   * `--changed-tests`: compare today's tests with those of the latest full run in the store, and measure only the
+   * mutants the changed ones decide. al-runner v3 only; refused beside every setting that narrows a run, but for
+   * `exclude` (the config file's). `maxTests`: more changed tests than this are refused.
+   */
+  readonly changedTests?: { readonly maxTests: number };
   /**
    * PR-556 (R1279, `--hybrid-from`): EXPERIMENTAL, non-authoritative. Deploy the full set as usual; after each batch's
    * baseline and coverage split, gate every mutant against this al-runner-v3 report (`hybrid-gate.ts`) and run on BC
@@ -9784,6 +9805,7 @@ async function runSessionBody(
     resolvedOperators !== undefined &&
     JSON.stringify(resolvedOperators) ===
       JSON.stringify(slimOperatorNames([...operatorTiers.keys()]));
+  if (cfg.changedTests !== undefined) refuseSettingsBeside(cfg, caps.kind);
   // PR-171: every refusal that needs only the flags and the v3 file, before the run is announced.
   const confirmPlan =
     cfg.confirm === undefined
@@ -10685,7 +10707,10 @@ async function runSessionBody(
           ...(ledgerOffOn ? { killLedgerOff: true } : {}),
         }
       : undefined;
-  const configFingerprint = fingerprintWith(reachPrune);
+  const plainFingerprint = fingerprintWith(reachPrune);
+  // Such a run is part of an answer, so nothing resumes it.
+  const configFingerprint =
+    cfg.changedTests === undefined ? plainFingerprint : `${plainFingerprint}|changed-tests`;
   const otherPruneFingerprint = fingerprintWith(!reachPrune);
   const otherCarryFingerprint = fingerprintWith(reachPrune, !carryWalk);
   const olderDefaultFingerprint =
@@ -10763,6 +10788,54 @@ async function runSessionBody(
       "bc-reach-prune-resume",
       `run ${resolvedResume.runId} ran under LETHAL_BC_REACH_PRUNE (planned calls), so its verdicts are not carried into this run; drop the resume flag`,
     );
+  // `--changed-tests`: which older run, and what changed since. Every refusal comes before this run has a row.
+  let testsSince:
+    | {
+        readonly older: OlderRun;
+        readonly changed: ChangedTests;
+        readonly appChanged: boolean;
+      }
+    | undefined;
+  if (cfg.changedTests !== undefined) {
+    const { changedTests: _flag, ...without } = cfg;
+    const older = olderRunFor(cfg.store, {
+      projectPath: cfg.projectDir,
+      session: lendingSession,
+      scope: mutantScopeOf(without),
+      symbols: buildSymbols,
+      fingerprint: plainFingerprint,
+      deps: alRunnerTestApp?.deps,
+      inputsChange: (row) =>
+        resumeInputsChange(row, resumeInputs) ?? testFilesChange(row, resumeInputs),
+    });
+    const { buildInputs: testBuildInputs } = await readAppJsonInputs(cfg.testDir);
+    const changed = await changedSince(
+      older,
+      {
+        files: testFiles,
+        tests,
+        inputs: {
+          dependencies: alRunnerTestApp?.deps ?? "",
+          buildInputs: testBuildInputs,
+          closedWorld: sessionClosedWorld,
+        },
+      },
+      {
+        olderParts: cfg.store.testDigestParts(older.run.id),
+        scratch: join(cfg.instrumentedDir, "older-tests"),
+        mocksEndWithCodeunit: cfg.backend.mocksEndWithCodeunit === true,
+        max: cfg.changedTests.maxTests,
+      },
+    );
+    const appChanged =
+      older.run.generationSourceSha256 !== sourceHashAtGeneration ||
+      !sameAppFiles(older.run.buildInputs, buildInputs);
+    if (changed.changed.length + changed.added.length + changed.gone.length === 0)
+      throw new NoTestChangedError(
+        `no test changed since run ${older.run.id}; nothing ran.${appChanged ? " The app changed: to measure its changed lines, run the same command with --changed-since <the commit of that run> in place of --changed-tests." : ""}`,
+      );
+    testsSince = { older, changed, appChanged };
+  }
 
   const runId = cfg.store.createRun({
     ...(resumeInputs !== undefined ? { resumeInputs } : {}), // R886
@@ -11233,6 +11306,117 @@ async function runSessionBody(
   const barredFiles = carryBarredFiles(allFiles, wrappedRule, bcArms);
   const carryBarred = (m: MutantManifestEntry): boolean =>
     barredFiles.has(m.file.replaceAll("\\", "/"));
+  // R47: the configured floor for a mutant run's time budget — see `SessionConfig.mutantTimeoutMs`.
+  const minMutantBudgetMs = cfg.mutantTimeoutMs ?? MIN_MUTANT_BUDGET_MS;
+  const baselineTimeoutMs = cfg.baselineTimeoutMs ?? BASELINE_TIMEOUT_DEFAULT;
+  // R517: before the first run; every worker gets the same pair below. al-runner --server starts
+  // its daemon with the larger of the two as its one in-run stop.
+  cfg.backend.useMutantBudgetFloor?.(minMutantBudgetMs, baselineTimeoutMs);
+  // R948: a backend that runs calls ahead of the loop below checks the same stop state, and its
+  // memory guard stops the session through the budget (R955's path).
+  cfg.backend.useStopHandle?.({
+    spent: () => timeBudget.exhausted,
+    // PR-250: the churn guard's stop is a spent budget, never `signalled` (it kills nothing); a real signal,
+    // before or after it, still is one.
+    signalled: () => timeBudget.signalled,
+    stopForMemory: (info) => timeBudget.stopForMemory(info),
+  });
+  // Session-scoped: threads each reserved app version into the next reservation so versions
+  // stay strictly increasing within one session even when the clock doesn't advance (or a
+  // conflict retry re-stamped above something newer than the clock would produce).
+  let lastIssuedVersion: string | undefined;
+  // `--changed-tests`: what the changed tests reach now, and so which mutants this run builds. After the numbering and
+  // the coverage rules above, which are the whole project's.
+  let changedRun: ChangedTestsRun | undefined;
+  if (testsSince !== undefined) {
+    const { older, changed, appChanged } = testsSince;
+    const projectManifest = await readProjectManifest(cfg.projectDir, 0, sourceSnapshot);
+    const write = async (name: string, files: readonly InstrumentedFile[]): Promise<string> => {
+      const targetDir = join(cfg.instrumentedDir, `run-${runId}-${name}`);
+      lastIssuedVersion = reserveAppVersion({
+        sourceVersion: String(projectManifest.version),
+        nowMs: Date.now(),
+        ...(lastIssuedVersion !== undefined ? { lastIssued: lastIssuedVersion } : {}),
+      });
+      await prepareArtifactDir({
+        targetDir,
+        files,
+        identityOrdinals,
+        selectorIds: cfg.selectorIds,
+        projectDir: cfg.projectDir,
+        projectManifest,
+        appVersion: lastIssuedVersion,
+        artifactId: newArtifactId(),
+        source: sourceSnapshot,
+        excludeOutputs: cfg.excludeOutputs ?? [],
+        configPath: cfg.configPath,
+        onResources: checkBuildInputs,
+      });
+      return targetDir;
+    };
+    // The manifest of the whole project, by the writer the batches use, so both name every mutant alike.
+    const all = await write("all-mutants", generatedFiles);
+    const { mutants } = JSON.parse(
+      await readFile(join(all, "mutant-manifest.json"), "utf8"),
+    ) as MutantManifest;
+    await rm(all, { recursive: true, force: true });
+    let probeMs = 0;
+    changedRun = await planChangedTests({
+      changed,
+      was: cfg.store.mutantVerdicts(older.run.id),
+      killers: cfg.store.killers(older.run.id),
+      mutants,
+      refusedToday: new Set(carryHidden.tuples),
+      refused: coverageRefused,
+      appChanged,
+      probe: async () => {
+        const startedMs = monoNow();
+        const rows = await runProbe({
+          backend: cfg.backend,
+          dir: await write("probe", []),
+          tests: changed.codeunits,
+          suite: tests,
+          undecidedKept: undecidedKeptTests,
+          timeoutMs: baselineTimeoutMs,
+          spent: () => timeBudget.exhausted,
+        });
+        probeMs = monoNow() - startedMs;
+        return rows;
+      },
+    });
+    emit({
+      type: "changed-tests-planned",
+      planned: plannedRecord({ older, appChanged, changed, probeMs, run: changedRun }),
+    });
+    if (changedRun === undefined) reachBudget(timeBudget, 0, 0);
+    allFiles =
+      changedRun === undefined
+        ? []
+        : narrowToConfirmed(
+            generatedFiles,
+            identityOrdinals,
+            tierOf,
+            toMeasure(changedRun).map((m) => ({ key: serializeKey(identityKeyOf(m)) })),
+          ).files;
+  }
+  // The ids the plan names its mutants by; every batch keeps them.
+  const plannedIds = changedRun === undefined ? undefined : fixedIdsOf(toMeasure(changedRun));
+  // What the batches' baselines say of the plan; a batch that ended before its own says nothing.
+  let baselineCheck: BaselineCheck = {
+    flipped: [],
+    missed: new Set(),
+    killerGone: new Set(),
+    notGreen: [],
+  };
+  setChangedTestsAsk(
+    cfg.store,
+    changedRun === undefined
+      ? undefined
+      : (m, verdict, note) => {
+          const asked = changedRun?.plan.reached.get(m.mutantId);
+          return asked === undefined ? undefined : answerOf(verdict, asked, baselineCheck, note);
+        },
+  );
   // R92: raw site count (every spec that made it into an instrumentable file) vs the DEPLOYED
   // count once per-file dedup (`dedupeSpecs`) collapses same-site operator collisions into one
   // winner — the same collapse `writeInstrumentedProject` runs at compile time, per file (identity
@@ -11356,7 +11540,8 @@ async function runSessionBody(
       cfg.only !== undefined ||
       resolvedOperators !== undefined ||
       cfg.lines !== undefined ||
-      confirmPlan !== undefined,
+      confirmPlan !== undefined ||
+      changedRun !== undefined,
     allowLargeRun: cfg.allowLargeRun ?? false,
   });
   const artifacts = planArtifacts(allFiles, {
@@ -11364,9 +11549,6 @@ async function runSessionBody(
     emit,
   });
 
-  // R47: the configured floor for a mutant run's time budget — see `SessionConfig.mutantTimeoutMs`.
-  const minMutantBudgetMs = cfg.mutantTimeoutMs ?? MIN_MUTANT_BUDGET_MS;
-  const baselineTimeoutMs = cfg.baselineTimeoutMs ?? BASELINE_TIMEOUT_DEFAULT;
   // R821: a stop needs a request still open to send it on. A baseline test that runs past the ceiling
   // can be cut by the hosting gateway first: no stop is sent, and the run quarantines.
   const baselineCeilingMs = cfg.groupRuns?.requestCeilingMs ?? REQUEST_CEILING_MS;
@@ -11377,18 +11559,6 @@ async function runSessionBody(
       message: `[lethal] --baseline-timeout-ms ${baselineTimeoutMs} plus the ${STOP_GRACE_MS} ms stop grace is over the ${baselineCeilingMs} ms request ceiling. On a hosted server the gateway can cut a hung baseline test's call before LethAL can stop it: the run then quarantines, and the operation stays on the server until an NST restart.`,
     });
   }
-  // R517: before the first run; every worker gets the same pair below. al-runner --server starts
-  // its daemon with the larger of the two as its one in-run stop.
-  cfg.backend.useMutantBudgetFloor?.(minMutantBudgetMs, baselineTimeoutMs);
-  // R948: a backend that runs calls ahead of the loop below checks the same stop state, and its
-  // memory guard stops the session through the budget (R955's path).
-  cfg.backend.useStopHandle?.({
-    spent: () => timeBudget.exhausted,
-    // PR-250: the churn guard's stop is a spent budget, never `signalled` (it kills nothing); a real signal,
-    // before or after it, still is one.
-    signalled: () => timeBudget.signalled,
-    stopForMemory: (info) => timeBudget.stopForMemory(info),
-  });
   // R198: group runs, on a backend that has the call. `undefined` is the sequential loop.
   const groupRuns = resolveGroupRuns({
     groupRuns: cfg.groupRuns,
@@ -11445,10 +11615,6 @@ async function runSessionBody(
     if (why !== undefined) throw new Error(why);
     v3Lanes = parallel.lanes(workers);
   }
-  // Session-scoped: threads each reserved app version into the next reservation so versions
-  // stay strictly increasing within one session even when the clock doesn't advance (or a
-  // conflict retry re-stamped above something newer than the clock would produce).
-  let lastIssuedVersion: string | undefined;
   // R461: the unmutated build is compiled at most once per session, at the first compile failure.
   const plainBuild = firstCallOnly(checkPlainBuild);
   // R325: the history filter runs per batch; its scheme warning is said once per session.
@@ -12024,6 +12190,7 @@ async function runSessionBody(
       const pathChanges = await prepareArtifactDir({
         targetDir: batchDir,
         files: batchFiles,
+        ...(plannedIds !== undefined ? { fixedIds: plannedIds } : {}),
         identityOrdinals,
         selectorIds: cfg.selectorIds,
         projectDir: cfg.projectDir,
@@ -13252,6 +13419,24 @@ async function runSessionBody(
               : {}),
           });
         }
+        if (changedRun !== undefined) {
+          baselineCheck = checkAgainstBaseline(changedRun, baseline, batchRefused);
+          emit({
+            type: "changed-tests-checked",
+            batchIndex: batchIdx,
+            checked: checkedRecord(changedRun, baselineCheck),
+          });
+          const run = testsToRun(changedRun, perMutantTests);
+          perMutantTests = run.tests;
+          const none = new Set(run.uncovered);
+          uncovered = [...uncovered, ...execute.filter((m) => none.has(m.mutantId))];
+          // The older killers first, as a resume seeds them: an order, never a verdict.
+          for (const m of execute)
+            for (const k of changedRun.plan.lostKiller.get(m.mutantId)?.killers ?? []) {
+              const ref = tests.find((t) => t.codeunitId === k.codeunitId && t.method === k.method);
+              if (ref !== undefined && !ledgerOffOn) seedKill(killLedger, m, ref);
+            }
+        }
         checkDrift(perMutantTests);
         // A mutant uncovered by any GREEN test but covered by a non-passing
         // baseline test is `error` (score-excluded) with a named note — never a
@@ -13399,7 +13584,7 @@ async function runSessionBody(
           // The report row is unchanged (`coveringTests` [], this run ran it against nothing); the
           // STORE row keeps the source's list, so the run after this one can lend it again.
           const rowId = record(cfg.store, runId, m, "known-survivor", outcomes, batchIdx, emit);
-          cfg.store.keepFacedTests(rowId, faced);
+          if (rowId !== undefined) cfg.store.keepFacedTests(rowId, faced);
         }
         if (noRecord.length > 0) {
           emit({
@@ -13564,7 +13749,7 @@ async function runSessionBody(
             // R644 (build review I2): a carried survivor was not run here, so its STORE row keeps
             // the tests it faced where it was scored, never the tests covering it now; a later
             // history session reads that list as "faced". The report row above is unchanged.
-            if (survivor) {
+            if (survivor && carriedRowId !== undefined) {
               cfg.store.keepCarriedFacedTests(carriedRowId, carried.coveringTests ?? []);
             }
             // R1179: a carried kill feeds the session's one ledger (R197) before any remaining
@@ -20549,6 +20734,8 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
         pruneWrite,
         startNamesOf(fullCovering, args.addedByStart?.get(m.mutantId)),
       );
+      // Without a row there is nothing for a test result, a mark or a cost to hang on.
+      if (mutantRowId === undefined) return;
       // PR-538 (R1273): after the row it marks, so the fold attaches the mark to a row that exists.
       if (aloneRechecked.length > 0) {
         args.emit({
@@ -22197,6 +22384,19 @@ export function setLeftOutReach(
   else leftOutReach.set(store, { names, alsoSurvived });
 }
 
+/** `--changed-tests`: the answer of a mutant that met the changed tests alone; `undefined` for every other mutant. */
+type ChangedTestsAsk = (
+  m: MutantManifestEntry,
+  verdict: MutantVerdict,
+  note: string | undefined,
+) => ChangedTestsAnswer | undefined;
+const changedTestsAsk = new WeakMap<ResultsStore, ChangedTestsAsk>();
+// Exported ONLY for the test that drives `record()` directly.
+export function setChangedTestsAsk(store: ResultsStore, ask: ChangedTestsAsk | undefined): void {
+  if (ask === undefined) changedTestsAsk.delete(store);
+  else changedTestsAsk.set(store, ask);
+}
+
 export function record(
   store: ResultsStore,
   runId: number,
@@ -22306,7 +22506,18 @@ export function record(
   },
   // R1431: the `coveringTests` only their request's start lines added (`startNamesOf`); see `MutantOutcome.coveredByStart`.
   coveredByStart?: readonly string[],
-): number {
+  /** `undefined`: no row, because the mutant met the changed tests alone, and that is no verdict. */
+): number | undefined {
+  const answer = changedTestsAsk.get(store)?.(m, verdict, failureNote);
+  if (answer !== undefined) {
+    emit({
+      type: "changed-tests-answer",
+      batchIndex,
+      durationMs,
+      answer: answeredRecord(m, answer, killingTestRef),
+    });
+    return undefined;
+  }
   const key = identityKeyOf(m);
   const byStart = coveredByStart !== undefined ? { coveredByStart } : {};
   // R1317: a carried reach was measured by an earlier run, never this one, so it must name that run.

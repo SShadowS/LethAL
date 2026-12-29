@@ -10,11 +10,34 @@ import {
 import { ChangedTestsRefusedError, type OlderRun } from "./changed-tests-older";
 import { readAppJsonInputs } from "./digest-inputs";
 import { discoverTests } from "./discovery";
+import { mutantScopeOf } from "./mutant-scope";
+import type { SessionConfig } from "./orchestrator";
 import { closedWorldTag, parseDigestParts } from "./test-digest";
 import { OPEN_WORLD, readTestAppSources } from "./testpage-scan";
 
 /** More changed tests than this, and a full run is the better answer. */
 export const MAX_CHANGED_TESTS = 100;
+
+/** Everything else that leaves mutants or tests out makes the older run's facts not hold for this one. */
+export function refuseSettingsBeside(cfg: Partial<SessionConfig>, backend: string): void {
+  if (backend !== "al-runner-v3")
+    throw new ChangedTestsRefusedError(
+      `--changed-tests runs on al-runner-v3 only, and this run's backend is ${backend}`,
+    );
+  // `exclude` is the config file's, and the older run must have had the same.
+  const { changedTests: _flag, exclude: _file, ...rest } = cfg;
+  const beside = [
+    ...Object.keys(mutantScopeOf(rest)),
+    ...(cfg.testsOnly !== undefined ? ["testsOnly"] : []),
+    ...((cfg.excludeTests ?? []).length > 0 ? ["excludeTests"] : []),
+    ...(cfg.keepOnlyTests !== undefined ? ["keepOnlyTests"] : []),
+    ...(cfg.resume !== undefined ? ["resume"] : []),
+  ];
+  if (beside.length > 0)
+    throw new ChangedTestsRefusedError(
+      `--changed-tests decides by itself what to measure, so it is refused beside: ${beside.join(", ")}`,
+    );
+}
 
 /**
  * The older run's side. Its source goes to `scratch` and is read by the code that reads today's

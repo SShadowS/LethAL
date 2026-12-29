@@ -2,6 +2,13 @@ import { compareCodeUnits } from "@lethal/schemata";
 import { parseEarlierTestCause } from "./al-runner-rows";
 import { type BackendCapabilities, type TestMethodRef, isBcServer } from "./backend";
 import { pruneUncheckedNote } from "./bc-reach-prune";
+import {
+  type ChangedTestsAnswered,
+  type ChangedTestsChecked,
+  type ChangedTestsPlanned,
+  type ChangedTestsRecord,
+  foldChangedTests,
+} from "./changed-tests-report";
 import type { ConfirmGiven, ConfirmRecord } from "./confirm";
 import type { DependencyReportSourceRecord } from "./dependency-report-source";
 import type { EquivalenceMark } from "./equivalence-marks";
@@ -267,6 +274,8 @@ export interface FoldedReport {
   readonly confirm?: ConfirmRecord;
   /** PR-556 (R1279): see `SessionReport.hybrid`. */
   readonly hybrid?: HybridRecord;
+  /** See `SessionReport.changedTests`. */
+  readonly changedTests?: ChangedTestsRecord;
   /** PR-671 §9: the `prune-qualification` and `prune-audit` events, in stream order (`on` runs only). */
   readonly prune?: {
     readonly qualification: readonly (Extract<
@@ -748,6 +757,9 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
   let hybridTests: readonly string[] | undefined;
   let hybridConfiguration: HybridRecord["configuration"];
   const hybridDecisions: HybridBatchDecision[] = [];
+  let changedPlanned: ChangedTestsPlanned | undefined;
+  const changedChecks: ChangedTestsChecked[] = [];
+  const changedAnswers: ChangedTestsAnswered[] = [];
   let v3Settings: Readonly<Record<string, string | boolean>> | undefined;
   let dependencyReportSources: readonly DependencyReportSourceRecord[] | undefined;
   let dependencySourceSha256: string | undefined;
@@ -1137,6 +1149,15 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
         if (e.phase === "generate") generateMutationSetMs += e.elapsedMs;
         else if (e.phase === "deploy") deployMs += e.elapsedMs;
         else if (e.phase === "baseline") baselineMs += e.elapsedMs;
+        break;
+      case "changed-tests-planned":
+        changedPlanned = e.planned;
+        break;
+      case "changed-tests-checked":
+        changedChecks.push(e.checked);
+        break;
+      case "changed-tests-answer":
+        changedAnswers.push(e.answer);
         break;
       case "hybrid-batch-gated": {
         // PR-556: one test table for the whole run (every batch carries v3's same list); a change is a broken producer.
@@ -1675,6 +1696,9 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
       : {}),
     ...(statics.confirm !== undefined
       ? { confirm: { ...statics.confirm, excludedSiteCount: excludedByConfirm } }
+      : {}),
+    ...(changedPlanned !== undefined
+      ? { changedTests: foldChangedTests(changedPlanned, changedChecks, changedAnswers) }
       : {}),
     ...(statics.hybrid !== undefined
       ? {

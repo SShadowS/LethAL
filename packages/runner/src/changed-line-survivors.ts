@@ -65,6 +65,7 @@ export type ReportView = {
     | "notRunAtBaseline"
     | "survivorsBesideUnrunTests"
     | "testsOnly"
+    | "changedTests"
   >
 >;
 

@@ -21,6 +21,7 @@ import type {
   TestMethodRef,
   TestOutcome,
 } from "./backend";
+import { type ChangedTestsRecord, RUN_AGAIN, changedTestsLines } from "./changed-tests-report";
 import type { ConfirmRecord } from "./confirm";
 import type { DependencyReportSourceRecord } from "./dependency-report-source";
 import {
@@ -488,7 +489,8 @@ export const CAVEAT_INTERPRETATIONS: Record<Caveat, Interpretation> = {
     meaning:
       "The run was scoped by `--only` (or `--exclude`, or `--confirm-from`, which deploys only the " +
       "mutants a v3 report selected: see `confirm`; or `--hybrid-from`, whose report holds only the rows BC " +
-      "measured: see `hybrid`). `mutationScore` covers what was RUN, and a narrowed " +
+      "measured: see `hybrid`; or `--changed-tests`, which measures what the changed tests decide and has no score: " +
+      "see `changedTests`). `mutationScore` covers what was RUN, and a narrowed " +
       "run's score describes the chosen slice, not the project.",
     entailedNegative:
       "`only` selects which mutants run and cannot itself change a verdict — unlike " +
@@ -2256,6 +2258,12 @@ export interface SessionReport {
    * Raises the `narrowed` caveat.
    */
   readonly hybrid?: HybridRecord;
+  /**
+   * `--changed-tests`: which tests changed since an older full run, and what they decide now. `mutants` holds those a
+   * changed test killed then, measured with every covering test; `answers` those measured with the changed tests alone,
+   * which have no verdict. `mutationScore` is null. Absent on every other run. Raises the `narrowed` caveat.
+   */
+  readonly changedTests?: ChangedTestsRecord;
   /**
    * PR-671 §9: the bcdev reach prune in `on` mode (EXPERIMENTAL). Absent on every other run, `shadow` and `plan`
    * included, and on an `on` run in which no file was decided (no mutant with covering tests). Each mutant's own part
@@ -4357,7 +4365,8 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
     input.only !== undefined ||
     input.exclude !== undefined ||
     input.confirm !== undefined ||
-    input.hybrid !== undefined
+    input.hybrid !== undefined ||
+    input.changedTests !== undefined
   )
     caveats.push("narrowed");
   // See CAVEAT_INTERPRETATIONS["operator-narrowed"] for what this caveat means to a reader.
@@ -4683,7 +4692,10 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
     caveats.push("session-kind-mismatch");
   // R1423: the one fact behind every way a session ends early. A session that finishes writes one row per planned
   // mutant (1,824 of 1,824 stored runs), so fewer rows than planned means a part was never measured, whatever the cause.
-  const missingRows = Math.max(0, input.plannedMutants - input.outcomes.length);
+  const missingRows = Math.max(
+    0,
+    input.plannedMutants - input.outcomes.length - (input.changedTests?.answers.length ?? 0),
+  );
   const stop = input.timeBudget;
   const narrowed =
     input.only !== undefined ||
@@ -4709,6 +4721,7 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
     // R1423: three kinds that are a part even when every planned mutant has a row: a hybrid run's BC half, a quarantined
     // session (its last row is the stranded one) and a slowdown stop (its window's rows are `error`).
     input.hybrid !== undefined ||
+    input.changedTests !== undefined ||
     input.quarantined !== undefined ||
     stop?.stoppedByTierSlowdown !== undefined;
   // R190: a run that measured nothing is degraded whatever its baseline said.
@@ -4771,6 +4784,9 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
       : "");
   const partText =
     (input.hybrid !== undefined ? "; only the mutants BC measured in a hybrid run" : "") +
+    (input.changedTests !== undefined
+      ? `; only what the tests changed since run ${input.changedTests.planned.olderRun} decide`
+      : "") +
     (input.quarantined !== undefined ? "; quarantined before it finished" : "") +
     (stop !== undefined && stop.afterMainPass !== true
       ? `; stopped early${stop.baselineStopped !== undefined ? " inside a baseline" : ""}${stop.stoppedByTierSlowdown !== undefined ? ", with the slowdown window's mutants as errors" : ""}`
@@ -4898,7 +4914,11 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
     baselineGreen: input.baselineGreen,
     batches: input.batches,
     counts,
-    mutationScore: denom === 0 ? null : (counts.killed + counts.timeoutKilled) / denom,
+    // A `--changed-tests` run holds the mutants a test may have lost, so a share of them is a score of nothing.
+    mutationScore:
+      denom === 0 || input.changedTests !== undefined
+        ? null
+        : (counts.killed + counts.timeoutKilled) / denom,
     mutants,
     unsupportedTests: input.unsupportedTests,
     excludedSites: input.excludedSites,
@@ -4960,6 +4980,7 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
     ...(input.lines !== undefined ? { lines: input.lines } : {}),
     ...(input.confirm !== undefined ? { confirm: input.confirm } : {}),
     ...(input.hybrid !== undefined ? { hybrid: input.hybrid } : {}),
+    ...(input.changedTests !== undefined ? { changedTests: input.changedTests } : {}),
     ...((s) => (s !== undefined ? { bcReachPrune: s } : {}))(
       bcReachPruneSummaryOf(input.prune, mutants),
     ),
@@ -5818,6 +5839,7 @@ export function renderConsole(r: SessionReport): string {
       `NARROWED (--confirm-from${r.confirm.noted !== undefined ? ` --confirm-noted ${r.confirm.noted}` : ""}): ${r.confirm.selected.length} mutant(s) selected from ${r.confirm.inputPath} (sha256 ${r.confirm.inputSha256.slice(0, 12)}) — ${r.confirm.excludedSiteCount} mutation site(s) were excluded. The score above covers those mutants ONLY, it is not a project score. Join it to the v3 report with \`lethal confirm-merge\`.`,
     );
   }
+  if (r.changedTests !== undefined) lines.push(...changedTestsLines(r.changedTests, r.mutants));
   // Same reasoning as NOT INSTRUMENTED above: a qualifier on the score belongs next to the score.
   // R907: a qualifier on the score, for the same reason.
   if (r.coverageOffFiles !== undefined && r.coverageOffFiles.length > 0) {
@@ -5846,6 +5868,10 @@ export function renderConsole(r: SessionReport): string {
     const mem = r.timeBudget.stoppedByMemory;
     const churn = r.timeBudget.stoppedByDaemonChurn;
     const slow = r.timeBudget.stoppedByTierSlowdown;
+    // The tier-slowdown stop is BC's, so it never meets a `--changed-tests` run.
+    const goOn = r.changedTests !== undefined ? RUN_AGAIN : "Run with --resume to continue.";
+    const thenGoOn =
+      r.changedTests !== undefined ? `. ${RUN_AGAIN}` : ", then continue with --resume.";
     if (slow !== undefined) {
       // PR-466 (R1228): a spent budget, not a quarantine. N1/N2: nothing here speaks for rows BEFORE the window
       // (the ratios rose for hours before the stop in the measurements); kill confirmation guards those.
@@ -5871,7 +5897,7 @@ export function renderConsole(r: SessionReport): string {
     } else if (churn !== undefined) {
       // PR-250: the churn guard happens in the mutant phase only, so no baseline was stopped.
       lines.push(
-        `STOPPED BY THE DAEMON-CHURN GUARD: lane ${churn.lane}'s al-runner-v3 serve daemon closed ${churn.closes} times in a row with no mutant scored anywhere in the session (al-runner-v3-daemon-churn, PR-250); the --time-budget did not run out. Read the serve-daemon-closed events for the refusal that keeps closing it, then continue with --resume.`,
+        `STOPPED BY THE DAEMON-CHURN GUARD: lane ${churn.lane}'s al-runner-v3 serve daemon closed ${churn.closes} times in a row with no mutant scored anywhere in the session (al-runner-v3-daemon-churn, PR-250); the --time-budget did not run out. Read the serve-daemon-closed events for the refusal that keeps closing it${thenGoOn}`,
         `${r.timeBudget.unscheduledCount} mutant(s) of the batch it stopped in were left out of this report, and ${r.timeBudget.batchesNotStarted} later batch(es) never started (their mutants are not counted): none of them are survivors, and none are in the score.`,
       );
       if (r.timeBudget.stoppedBySignal === true)
@@ -5882,7 +5908,7 @@ export function renderConsole(r: SessionReport): string {
       // R948: no --time-budget was spent; say memory, never "--time-budget 0 s".
       const gib = (n: number) => (n / 2 ** 30).toFixed(1);
       lines.push(
-        `STOPPED BY THE MEMORY GUARD: the container used ${gib(mem.usedBytes)} GiB, over the ${gib(mem.boundBytes)} GiB bound (its limit in ${mem.source} less the headroom), and stayed there, so no new test call was started (R948). Free memory or raise the limit, or lower "alRunnerV3.memoryHeadroomGb", then continue with --resume.`,
+        `STOPPED BY THE MEMORY GUARD: the container used ${gib(mem.usedBytes)} GiB, over the ${gib(mem.boundBytes)} GiB bound (its limit in ${mem.source} less the headroom), and stayed there, so no new test call was started (R948). Free memory or raise the limit, or lower "alRunnerV3.memoryHeadroomGb"${thenGoOn}`,
       );
       if (bs !== undefined) {
         lines.push(
@@ -5903,7 +5929,7 @@ export function renderConsole(r: SessionReport): string {
         );
       }
       lines.push(
-        `${r.timeBudget.unscheduledCount} mutant(s) of the batch it stopped in were left out of this report, and ${r.timeBudget.batchesNotStarted} later batch(es) never started (their mutants are not counted): none of them are survivors, and none are in the score. Run with --resume to continue.`,
+        `${r.timeBudget.unscheduledCount} mutant(s) of the batch it stopped in were left out of this report, and ${r.timeBudget.batchesNotStarted} later batch(es) never started (their mutants are not counted): none of them are survivors, and none are in the score. ${goOn}`,
       );
     } else if (bs?.inAutoRebaseline === true) {
       lines.push(
@@ -5921,7 +5947,7 @@ export function renderConsole(r: SessionReport): string {
       r.timeBudget.stoppedBySignal !== true
     ) {
       lines.push(
-        `TIME BUDGET REACHED: --time-budget ${r.timeBudget.budgetSeconds} s ran out. ${r.timeBudget.unscheduledCount} mutant(s) of the batch it stopped in were left out of this report, and ${r.timeBudget.batchesNotStarted} later batch(es) never started (their mutants are not counted): none of them are survivors, and none are in the score. Run with --resume to continue.`,
+        `TIME BUDGET REACHED: --time-budget ${r.timeBudget.budgetSeconds} s ran out. ${r.timeBudget.unscheduledCount} mutant(s) of the batch it stopped in were left out of this report, and ${r.timeBudget.batchesNotStarted} later batch(es) never started (their mutants are not counted): none of them are survivors, and none are in the score. ${goOn}`,
       );
     }
   }

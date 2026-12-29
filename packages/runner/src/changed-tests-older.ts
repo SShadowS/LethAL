@@ -22,6 +22,14 @@ export class ChangedTestsRefusedError extends Error {
   }
 }
 
+/** Not a failure: nothing to run. The CLI exits `NO_MUTABLE_LINES_EXIT_CODE` for it. */
+export class NoTestChangedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "NoTestChangedError";
+  }
+}
+
 export interface OlderRun {
   readonly run: RunRow;
   readonly source: TestSource;
