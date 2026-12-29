@@ -508,6 +508,27 @@ describe("PR-918 read of build 1: the CHECK start line, absent over ON+CHECK, la
     expect(j.measured).toContain(`${LOGIN_IDS_CASE_KEY} request 6 [case 3: H-nonce]`);
   });
 
+  test("case 3: a walk whose counts go on from the request before (al-runner kept its recordings over a changed file) is diverged (R1518)", () => {
+    for (const [n, counts] of [
+      [6, "4 replayed, 4 kept"],
+      [7, "2 replayed, 2 kept"],
+      [7, "3 replayed, 1 kept"],
+    ] as const) {
+      const r = recorded();
+      const reqs = r[LOGIN_IDS_CASE_KEY];
+      if (reqs === undefined) throw new Error("no case 3 read");
+      reqs.requests[n] = {
+        rows: loginIdsCaseRows(n),
+        lines: [(IDS_UNSET[n] ?? "").replace("1 replayed, 1 kept", counts)],
+      };
+      const j = judgeLoginReplay(r);
+      expect([counts, j.verdict]).toEqual([counts, "diverged"]);
+      expect(j.measured).toContain(
+        `${LOGIN_IDS_CASE_KEY} request ${n + 1} [case 3: walk-${n - 5}]`,
+      );
+    }
+  });
+
   test("case 3: a plain request that does not replay, or a 'replay vs run' suffix (CHECK mode), is diverged too; a missing daemon is unmeasurable", () => {
     const noReplay = recorded();
     const d = noReplay[LOGIN_IDS_CASE_KEY];

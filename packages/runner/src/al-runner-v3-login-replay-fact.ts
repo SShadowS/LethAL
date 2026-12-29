@@ -941,6 +941,8 @@ export const LOGIN_IDS_CASE_SOURCES = { appJson: IDS_APP_JSON, al: IDS_AL } as c
 /**
  * What each request writes into `login-ids.txt`: the plain set, or the plain set plus one nonce line of its own (a confirm).
  * `H-`: the request runs the second test codeunit (R1518: a recording also serves other codeunits, a confirm must not).
+ * `walk-`: a carry walk over G, with no entries: the plain set and a nonce line go into the file on DISK. al-runner's key does
+ * not hold a text read from disk; it drops its engine, recordings included, when such a file changed, and this measures that.
  */
 export const LOGIN_IDS_CASE_REQUESTS = [
   "plain",
@@ -949,23 +951,27 @@ export const LOGIN_IDS_CASE_REQUESTS = [
   "plain",
   "H-plain",
   "H-nonce",
+  "walk-1",
+  "walk-2",
 ] as const;
 /** The judge's key for case 3's daemon (ON, test mode). */
 export const LOGIN_IDS_CASE_KEY = "ids/test-on";
 /**
  * Request 2 replays, request 3 (the nonce) does not, request 4 replays; request 5 takes G's recording for H, request 6 (H with
  * a nonce) does not. Cumulative `login start:` counts per request; not imaged, too large, refused and no key are 0, and no
- * `replay vs run` suffix.
+ * `replay vs run` suffix. Each walk starts the counts again (a new engine): one login recorded and replayed in the same walk.
  */
 export const LOGIN_IDS_CASE_PINS = {
-  replayed: [0, 1, 1, 2, 3, 3],
-  kept: [1, 1, 2, 2, 2, 3],
+  replayed: [0, 1, 1, 2, 3, 3, 1, 1],
+  kept: [1, 1, 2, 2, 2, 3, 1, 1],
 } as const;
 const isH = (kind: string | undefined): boolean => kind?.startsWith("H-") === true;
-/** The rows of request `n` (0-based): one passing test. */
-export const loginIdsCaseRows = (n: number): string[] => [
-  `r${n + 1}-${LOGIN_IDS_CASE_REQUESTS[n]}:${isH(LOGIN_IDS_CASE_REQUESTS[n]) ? "H" : "G"}1_Body:pass`,
-];
+const isWalk = (kind: string | undefined): boolean => kind?.startsWith("walk-") === true;
+/** The rows of request `n` (0-based): one passing test; a walk's row names no entry. */
+export const loginIdsCaseRows = (n: number): string[] => {
+  const kind = LOGIN_IDS_CASE_REQUESTS[n];
+  return [`${isWalk(kind) ? "walk" : `r${n + 1}-${kind}`}:${isH(kind) ? "H" : "G"}1_Body:pass`];
+};
 
 /**
  * Runs case 3 on ONE ON daemon in test mode and returns what the judge reads: each request's rows and its own
@@ -1019,23 +1025,28 @@ async function loginIdsCaseDaemon(
   try {
     let seen = 0;
     for (const [n, kind] of LOGIN_IDS_CASE_REQUESTS.entries()) {
+      const text = kind.endsWith("plain")
+        ? "M0001\n"
+        : `M0001\n#nonce:${String(n + 1).padStart(32, "0")}\n`;
+      const base = {
+        command: "runTests",
+        sourcePaths: [resolve(dirs.ids)],
+        testIsolation: "test",
+      };
+      if (isWalk(kind)) await writeFile(join(dirs.ids, "LethALResources", "login-ids.txt"), text);
       const r = await s.runEntries(
-        {
-          command: "runTests",
-          sourcePaths: [resolve(dirs.ids)],
-          testIsolation: "test",
-          entries: [
-            {
-              id: `r${n + 1}-${kind}`,
-              resources: {
-                "login-ids.txt": kind.endsWith("plain")
-                  ? "M0001\n"
-                  : `M0001\n#nonce:${String(n + 1).padStart(32, "0")}\n`,
-              },
-              test: isH(kind) ? "Codeunit50872." : "Codeunit50871.",
+        isWalk(kind)
+          ? { ...base, strictOrder: true, excludeTests: ["Codeunit50872."] } // as `carryWalkSend`
+          : {
+              ...base,
+              entries: [
+                {
+                  id: `r${n + 1}-${kind}`,
+                  resources: { "login-ids.txt": text },
+                  test: isH(kind) ? "Codeunit50872." : "Codeunit50871.",
+                },
+              ],
             },
-          ],
-        },
         env.serveDeadlineMs ?? 300_000,
       );
       let t = "";
@@ -1060,7 +1071,7 @@ async function loginIdsCaseDaemon(
       out.push({
         rows: r.tests.map(
           (x) =>
-            `${String(x.entry)}:${String(x.name).replace(/^Codeunit\d+\./, "")}:${String(x.status)}`,
+            `${String(x.entry ?? "walk")}:${String(x.name).replace(/^Codeunit\d+\./, "")}:${String(x.status)}`,
         ),
         lines: all
           .slice(seen)

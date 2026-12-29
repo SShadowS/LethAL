@@ -3,7 +3,11 @@
 // `fakeServe` (every leg-C test that expects all facts to read `matches`) and by the fact's own tests.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { LOGIN_REPLAY_MODES, type LoginReplayApp } from "../src/al-runner-v3-login-replay-fact";
+import {
+  LOGIN_IDS_CASE_REQUESTS,
+  LOGIN_REPLAY_MODES,
+  type LoginReplayApp,
+} from "../src/al-runner-v3-login-replay-fact";
 
 export interface RecordedRequest {
   readonly order: readonly string[];
@@ -63,6 +67,8 @@ export const IDS_UNSET = [
   `login start: 2 replayed, 2 kept (0.0 MB), ${TAIL}`,
   `login start: 3 replayed, 2 kept (0.0 MB), ${TAIL}`,
   `login start: 3 replayed, 3 kept (0.0 MB), ${TAIL}`,
+  `login start: 1 replayed, 1 kept (0.0 MB), ${TAIL}`,
+  `login start: 1 replayed, 1 kept (0.0 MB), ${TAIL}`,
 ];
 const IDS_SET = [
   [1, 0],
@@ -71,6 +77,8 @@ const IDS_SET = [
   [2, 2],
   [2, 3],
   [3, 3],
+  [1, 1],
+  [1, 1],
 ].map(
   ([kept, checked]) =>
     `login start: 0 replayed, ${kept} kept (0.0 MB), ${TAIL}; replay vs run: ${checked} checked, 0 differ; no kept start: 0`,
@@ -79,6 +87,7 @@ const IDS_SET = [
 /** One fake daemon (one spawn): counts its requests, and reads its arm from the env LethAL gave it. */
 export class LoginReplayFake {
   private n = 0;
+  private readonly nonces = new Set<string>();
   constructor(
     private readonly env: Readonly<Record<string, string | undefined>> | undefined,
     private readonly edit?: FakeEdit,
@@ -100,7 +109,28 @@ export class LoginReplayFake {
       throw new Error("case 3 runs on an ON daemon only");
     const index = this.n++;
     const lines = this.env?.ALRUNNER_LOGIN_REPLAY_CHECK !== undefined ? IDS_SET : IDS_UNSET;
-    const entry = (req.entries as { id: string }[] | undefined)?.[0]?.id ?? "e?";
+    // The answers below are only true for what the recorded requests SENT, so the fake checks that: the codeunit, and a
+    // `login-ids.txt` that is plain or holds a nonce line no request before it held (a walk's text is the file on disk).
+    const e = (
+      req.entries as { id: string; test: string; resources: Record<string, string> }[] | undefined
+    )?.[0];
+    const kind = LOGIN_IDS_CASE_REQUESTS[index] ?? "?";
+    const text =
+      e?.resources["login-ids.txt"] ??
+      readFileSync(
+        join(String((req.sourcePaths as string[])[0]), "LethALResources", "login-ids.txt"),
+        "utf8",
+      );
+    const nonce = /^M0001\n(#nonce:\S+)\n$/.exec(text)?.[1];
+    const walk = kind.startsWith("walk-");
+    const sent = [
+      walk ? req.strictOrder === true && e === undefined : e?.id === `r${index + 1}-${kind}`,
+      walk || e?.test === (kind.startsWith("H-") ? "Codeunit50872." : "Codeunit50871."),
+      kind.endsWith("plain") ? text === "M0001\n" : nonce !== undefined && !this.nonces.has(nonce),
+    ];
+    if (sent.includes(false))
+      throw new Error(`case 3 request ${index + 1} (${kind}) is not what was recorded: ${sent}`);
+    if (nonce !== undefined) this.nonces.add(nonce);
     const line = lines[index];
     if (line === undefined) throw new Error(`no recorded case 3 answer for request ${index + 1}`);
     const stderr = [
@@ -110,9 +140,15 @@ export class LoginReplayFake {
       `  ${line}`,
       `[server] request ${index + 1} done in 1 ms`,
     ];
-    const letter = entry.includes("-H-") ? "H" : "G";
+    const letter = kind.startsWith("H-") ? "H" : "G";
     return {
-      tests: [{ entry, name: `Codeunit${CU[letter]}.${letter}1_Body`, status: "pass" }],
+      tests: [
+        {
+          ...(e !== undefined ? { entry: e.id } : {}),
+          name: `Codeunit${CU[letter]}.${letter}1_Body`,
+          status: "pass",
+        },
+      ],
       stderr: `${stderr.join("\n")}\n`,
     };
   }
