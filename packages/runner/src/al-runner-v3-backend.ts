@@ -1142,7 +1142,7 @@ function isNamedRefusalRow(r: V3Row): boolean {
 
 /**
  * R1007 (build review): a refusal that names an earlier test of the codeunit (`cascade`, `cascade-existing-state`,
- * R1538's `cascade-changed-then-ran` and PR-635's `ran-after`): in a one-test request it can only mean state crossed requests.
+ * R1539's `cascade-changed-then-ran` and PR-635's `ran-after`): in a one-test request it can only mean state crossed requests.
  */
 function isCascadeRefusal(message: string | undefined): boolean {
   const {

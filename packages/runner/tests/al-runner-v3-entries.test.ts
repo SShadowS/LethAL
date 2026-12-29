@@ -9540,7 +9540,7 @@ describe("R948 B: `method` codeunits as per-test requests", () => {
   });
 
   // Red: drop `thenRan` from isCascadeRefusal: a safe refusal that names two earlier tests would then stand.
-  test("R1538: the 'and then T ran' refusal is never kept in the per-test fill either", async () => {
+  test("R1539: the 'and then T ran' refusal is never kept in the per-test fill either", async () => {
     const THEN_RAN =
       "NotRun: out-of-scope: an earlier test of this codeunit changed number sequence 'S', and then Z ran: what the later tests read of it is not measured; no cell of the assumption that served it has a test that did not pass between the draws and a read";
     const r = await methodRig({ serve: { rows: refusedA(THEN_RAN) } });

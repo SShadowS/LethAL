@@ -100,7 +100,7 @@ describe("PR-244: keepNearMiss", () => {
     ).toBeUndefined();
     expect(keepNearMiss(PERF10)).toBeUndefined();
   });
-  // R1538. Red: count the words of all of an entry's forms together again, as before (every one of these is then silent).
+  // R1539. Red: count the words of all of an entry's forms together again, as before (every one of these is then silent).
   test("each form of an entry with several forms is judged by itself: a new ending of a kept cascade is a near-miss", () => {
     const text = (kind: string, end: string) =>
       `NotRun: out-of-scope: an earlier test of this codeunit, T2_Second, changed ${kind} that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured${end}`;
@@ -111,6 +111,10 @@ describe("PR-244: keepNearMiss", () => {
       text("number sequence 'S'", ""),
     ])
       expect([t, keepNearMiss(t)?.entry]).toEqual([t, "cascade-existing-state"]);
+    // Every word of the form, and none of the entry's lookarounds. Red: count a lookaround's words too.
+    expect(
+      keepNearMiss(text("number sequence 'S'", "; no cell has an IsolatedStorage change (Delete)")),
+    ).toEqual({ entry: "cascade-existing-state", found: 18, size: 18 });
     expect(
       keepNearMiss(
         "NotRun: out-of-scope: an earlier test of this codeunit changed number sequence 'S', and then T2_Second ran: what the later tests read of it is not measured; no cell of the assumption that served it has a Commit() between the draws and a read",
@@ -540,9 +544,10 @@ describe("serveDaemonReusable, the rule alone", () => {
       ),
     ],
   };
-  // R1538: edge-add508f78's two endings with brackets, and the second sentence.
+  // R1539: edge-add508f78's two endings with brackets, and the second sentence.
   const SEQ_HEAD = `${P}an earlier test of this codeunit, B_ChangesSeq, changed number sequence 'R1000SEQ' that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured`;
-  const INSIDE = `; no cell has a Commit(), a Codeunit.Run, a trapped error or another report inside a report`;
+  const INSIDE =
+    "; no cell has a Commit(), a Codeunit.Run, a trapped error or another report inside a report";
   R945["cascade-existing-state"].keeps.push(
     SEQ_HEAD + INSIDE,
     `${SEQ_HEAD}; no cell has a Commit() that raised an error`,

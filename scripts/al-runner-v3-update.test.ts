@@ -817,6 +817,38 @@ linuxOnly("T19: the v3 update gate", () => {
     });
   });
 
+  // R1539. Red: drop the call, call it after the move, or let its throw through.
+  describe("R1539: the cascade endings of each new candidate, as a report", () => {
+    for (const outcome of ["pass", "gate-fail"] as const)
+      test(`a candidate (${outcome}): both commits are asked while current stands, and every line is logged`, async () => {
+        await setup();
+        const before = await current();
+        const calls: string[][] = [];
+        const { deps, seen } = edgeOf({ outcome });
+        const r = await edgeOnce({
+          ...deps,
+          cascadeEndings: async (next: string, cur: string) => {
+            calls.push([next, cur, String((await current()) === before)]);
+            return ["NEW UNKEPT cascade refusal: x"];
+          },
+        });
+        expect(r).toBe(outcome);
+        expect(calls).toHaveLength(1);
+        expect(calls[0]?.slice(1)).toEqual(["91253f2d6", "true"]);
+        expect(calls[0]?.[0]).not.toBe("91253f2d6");
+        expect(seen.logs.some((l) => l.endsWith("NEW UNKEPT cascade refusal: x"))).toBe(true);
+      });
+    test("a source that cannot be read is logged loudly and changes no verdict", async () => {
+      await setup();
+      const { deps, seen } = edgeOf({ outcome: "pass" });
+      const cascadeEndings = async () => {
+        throw new Error("read 0 endings");
+      };
+      expect(await edgeOnce({ ...deps, cascadeEndings })).toBe("pass");
+      expect(seen.logs.some((l) => l.includes("CASCADE ENDINGS NOT READ"))).toBe(true);
+    });
+  });
+
   // PR-618: the family sweep, the candidate against current per cell; a report, never a verdict.
   describe("PR-618: the family sweep runs on each new candidate, as a report", () => {
     const SUMMARY_HEAD =

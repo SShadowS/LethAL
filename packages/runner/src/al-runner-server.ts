@@ -1565,7 +1565,7 @@ export const V3_SERVE_SAFE_REFUSALS: Readonly<Record<string, RegExp>> = {
    * clause is kept for the kind `number sequence '<name>'` only (the lookbehind), the kind measured clean on that build
    * with R-955's kit (`/coord/handoff/PR-931/kit/`). It takes SAFE_TAIL, holds no `(`, `)`, `;`, no line break (the
    * note's set) and no second refusal. Every other ending, and a clause on another kind, still closes the daemon.
-   * R1538: two of edge-add508f78's endings hold brackets, "a Commit(), a Codeunit.Run, ..." and "a Commit() that raised
+   * R1539: two of edge-add508f78's endings hold brackets, "a Commit(), a Codeunit.Run, ..." and "a Commit() that raised
    * an error". Both are literal and end the text: with al-runner's ", in an earlier test, <name>" after them no real
    * line was seen, so that closes. Measured clean on that build with the same kit (`/coord/handoff/PR-989/safety/`).
    */
@@ -1573,7 +1573,7 @@ export const V3_SERVE_SAFE_REFUSALS: Readonly<Record<string, RegExp>> = {
     String.raw`^NotRun: out-of-scope: an earlier test of this codeunit, [^,\n]+, changed (?:an isolated storage key or a number sequence|number sequence '[^'\n]+'|isolated storage key '[^'\n]+') that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured(?: \(${SAFE_TAIL}[^()\r\n  ]+\)|(?<=changed number sequence '[^'\n]+' that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured); ${SAFE_TAIL}(?!.*NotRun: out-of-scope:)(?:no cell has a Commit\(\)(?:, a Codeunit\.Run, a trapped error or another report inside a report| that raised an error)|[^();\r\n  ]+))$`,
   ),
   /**
-   * R1538: al-runner's other sentence for a changed number sequence: the rule had served the test after the change, and
+   * R1539: al-runner's other sentence for a changed number sequence: the rule had served the test after the change, and
    * then another test ran. Measured clean on edge-add508f78 with the two bracketed endings above, by the same bar. The
    * ending is a clause as in `cascade-existing-state`; the only one measured is "a test that did not pass".
    */
@@ -1714,7 +1714,7 @@ function nearMissWords(s: string): Set<string> {
 
 /**
  * PR-244: the literal words of a keep entry's regex, in the ONE form of it that is nearest to a text's words (`have`).
- * R1538: each group gives one alternative (an optional group may give nothing), innermost first. Counting all of them
+ * R1539: each group gives one alternative (an optional group may give nothing), innermost first. Counting all of them
  * together, a form of an entry with several forms never reached 80 %, so its rewording gave no warning. Lookarounds are
  * conditions, not words.
  */
