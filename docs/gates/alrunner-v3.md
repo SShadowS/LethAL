@@ -678,6 +678,8 @@ Each has 7 mutants and one test, and no test takes the branch above 10.
 - **Amendment after the first run** (2026-12-29, 5923e04a0, edge-add508f78): every verdict was as pre-committed, but `SR-lend4` also gave `carry-refused-renumbered`, which the prediction had left out.
   A survivor whose identity key matches a stored one, but whose own procedure changed, is refused by that name (R391). Here that is one mutant, `Edited`'s conditional-boundary: the edit does not touch its own text.
   The other survivor in `Edited` gets a new key, because its number changed. The judge now wants "1 mutant(s) matched" in the text.
+- **`SR-resume` must have taken over 4 rows** (`costlyTests.carriedMutants`; 0 in the other six). Without this a resume that took over nothing would pass: the 4 would survive again in its own main pass,
+  and the recheck would kill them. Added on 2026-12-29 after the review; the 4 had been seen in the runs before.
 - **The contract probe is shared by these seven sessions** (the orchestrator's ruling, 2026-12-29): `SR-stop` finds no cache file and probes fresh, and the other six read its result, as a user's later sessions do (R762).
   The file stands only beside the plain copy of the binary that this gate run made, so it is new every time. The leg counts the probes and fails by name on another number. Every other session of the gate probes fresh,
   and so do all seven on a candidate build, or when the binary is not the run's own copy.

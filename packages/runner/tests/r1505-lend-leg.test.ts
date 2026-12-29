@@ -45,6 +45,7 @@ function good(name: LendSession): { r: LendReport; warnings: Record<string, stri
           }
         : {}),
       ...(t.resumed ? { resumedFrom: { runId: 1, carriedMutants: 0 } } : {}),
+      costlyTests: { carriedMutants: t.resumed ? 4 : 0 },
       validity: { caveats: t.stopped ? ["time-budget-reached"] : [] },
     },
     warnings: t.says === undefined ? {} : { [t.says[0]]: `... ${t.says[1]} ...` },
@@ -128,6 +129,15 @@ describe("R1505: leg SR's lending sessions", () => {
     expect(fails.filter((f) => f.includes('"survived (carried)"'))).toHaveLength(4);
     expect(fails.some((f) => f.includes("shapedRecheck is"))).toBe(true);
     expect(fails.some((f) => f.includes("resumedFrom is"))).toBe(true);
+  });
+
+  // Every row and the recheck are right, and the stopped run's rows were never used: R1505's case was not tested.
+  test("SR-resume: a resume that took over nothing fails, and so does an unknown number", () => {
+    const { r } = good("SR-resume");
+    const none = judgeLendSession("SR-resume", { ...r, costlyTests: { carriedMutants: 0 } }, {});
+    expect(none).toEqual(["SR-resume: 0 row(s) taken over from the stopped run, pre-committed 4"]);
+    const { costlyTests: _c, ...unknown } = r;
+    expect(judgeLendSession("SR-resume", unknown, {})).toHaveLength(1);
   });
 
   // auto lends (R896), a run with no build_inputs lends (R1523), an edited procedure lends (R474).

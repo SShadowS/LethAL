@@ -106,6 +106,8 @@ export interface LendReport {
     readonly skipped?: string;
   };
   readonly resumedFrom?: { readonly runId: number; readonly carriedMutants: number };
+  /** `carriedMutants` here counts the rows the resume took over, also those the recheck then killed (R1505). */
+  readonly costlyTests?: { readonly carriedMutants: number };
   readonly validity: { readonly caveats: readonly string[] };
 }
 
@@ -254,6 +256,13 @@ export function judgeLendSession(
   )
     fails.push(
       `${name}: resumedFrom is ${JSON.stringify(r.resumedFrom ?? null)}, pre-committed ${t.resumed === true ? "a run, with 0 carried mutants" : "none"}`,
+    );
+  // Without this a resume that took over nothing passes: the 4 survive again in its own main pass, and the recheck kills them.
+  const tookOver = r.costlyTests?.carriedMutants;
+  const wantOver = t.resumed === true ? LEND_STOP_AFTER : 0;
+  if (tookOver !== wantOver)
+    fails.push(
+      `${name}: ${tookOver ?? "an unknown number of"} row(s) taken over from the stopped run, pre-committed ${wantOver}`,
     );
   if (t.says !== undefined) {
     const [code, text] = t.says;
