@@ -103,6 +103,8 @@ const CLASSIFIED: Readonly<Record<string, Readonly<Record<string, string>>>> = {
     'if (caps.kind !== "al-runner-v3") return undefined;': "v3",
     // PR-303: `LETHAL_V3_REACH_PRUNE=on` is refused by name on any backend but v3.
     'if (backend.capabilities().kind !== "al-runner-v3") {': "v3",
+    // R1545: only an al-runner-v3 resume chooses by the runner's build, so only there it is a reason to name.
+    'const keys = now.backend === "al-runner-v3" && run.runnerBuild !== now.runnerBuild;': "v3",
   },
   "doctor.ts": { 'runCheck("al-runner-v3", async () => {': "check-name" },
   "store.ts": {
