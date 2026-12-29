@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**36 of 1512 records have work left (`tracked: PR-NNN` names the coord task).**
+**40 of 1517 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -498,6 +498,8 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1549** · An old result can move to an equal statement in the same procedure that was not built before: a site dropped by `#if` or by a hang check was not counted as a twin · [R1549.md](docs/roadmap/R1549.md) · done (fdce0d716)
 - **R1546** · bcdev: `--resume` and `--skip-known-survivors` carry verdicts measured in one BC company into a run in another, and say nothing · [R1546.md](docs/roadmap/R1546.md) · done (1b5199853)
 - **R1547** · al-runner v3 with a fixed isolation: `--skip-known-survivors` skipped survivors after a change of a test data file, the .NET helper or the demo-data setting · [R1547.md](docs/roadmap/R1547.md) · done (0b14562de)
+- **R1555** · `--skip-known-survivors` lent survivors that were measured on another BC server, without a word · [R1555.md](docs/roadmap/R1555.md) · tracked: PR-1003
+- **R1557** · "A newer run measured another verdict" went by run id, so a kill that an older, still running run recorded late was not seen · [R1557.md](docs/roadmap/R1557.md) · tracked: PR-1003
 
 ## Product gaps a real project hits
 
@@ -1560,6 +1562,9 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1550** · A reused verdict does not say which run measured it, or when; `--fail-on-survivors` does not say that a survivor it counts was reused · [R1550.md](docs/roadmap/R1550.md) · done (4c62ff555)
 - **R1551** · `itest:tables`, `itest:bcdev` and `itest:envtool` keep their results store in the fixture project and do not name it as an output, so since R1523 the run warns that an app file changed and the gate is red · [R1551.md](docs/roadmap/R1551.md) · done (425099a3e)
 - **R1552** · BC setup's content digest depends on the file order of the app's folder, so one commit can give two digests; the only cost is a publish that was not needed · [R1552.md](docs/roadmap/R1552.md) · closed 2026-12-29 — a limit of the digest, nothing to build: it can only cause a publish that was not needed…
+- **R1556** · `--skip-known-survivors` dropped a survivor's note, so a mark that says how far to trust it was lost · [R1556.md](docs/roadmap/R1556.md) · tracked: PR-1003
+- **R1558** · A session killed between two store writes lost the caveat `resumed-across-restart` · [R1558.md](docs/roadmap/R1558.md) · tracked: PR-1003
+- **R1559** · What a reused verdict does not compare: the `auto` time limit, grouped calls, the bcdev user, and on al-runner v3 the time zone, the locale and `bcVersion` · [R1559.md](docs/roadmap/R1559.md) · closed 2026-12-29 — suspected limits, no case is known; look again when one is found
 
 ---
 
