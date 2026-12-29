@@ -67,7 +67,7 @@ export function buildInputsRefusal(
   if (was === null)
     return {
       part: "lethal",
-      why: `run ${runId} did not record which LethAL measured it (it ran before R1523), so it is not known whether its verdicts still hold`,
+      why: `run ${runId} did not record which LethAL made it (it ran before R1523), so it is not known whether its verdicts still hold; one fresh run, without the flag, is needed once`,
     };
   const differs = (a: string | null | undefined, b: string | null | undefined): boolean =>
     !(a === undefined && b === undefined) && (a == null || a !== b);

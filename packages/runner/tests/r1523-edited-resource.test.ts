@@ -1,9 +1,17 @@
+import { Database } from "bun:sqlite";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { initParser } from "@lethal/engine";
 import type { MutantManifest, MutantManifestEntry } from "@lethal/schemata";
+import {
+  latestRunId,
+  openReadonly,
+  runsReport,
+  testsReport,
+  verdictsReport,
+} from "../../../scripts/store-query";
 import type { CompiledArtifact } from "../src/artifact";
 import type {
   BackendCapabilities,
@@ -173,7 +181,7 @@ class ResourceBackend implements ExecutionBackend {
   }
 }
 
-async function world() {
+async function world(store = new ResultsStore(":memory:")) {
   const root = await mkdtemp(join(tmpdir(), "lethal-r1523-"));
   roots.push(root);
   const dirs = {
@@ -185,7 +193,6 @@ async function world() {
   await Bun.write(join(dirs.projectDir, FILE), CODEUNIT_AL);
   await Bun.write(join(dirs.testDir, "Reader.Codeunit.al"), TEST_AL);
   await Bun.write(join(dirs.testDir, "app.json"), testAppJson());
-  const store = new ResultsStore(":memory:");
   const events: RunEvent[] = [];
   const run = async (
     resource: string,
@@ -448,6 +455,57 @@ describe("R1523: another LethAL, compiler or client driver", () => {
       verdict: "killed",
       ran: false,
     });
+  });
+});
+
+describe("R1523: a store the LethAL before it wrote", () => {
+  async function oldStore(): Promise<string> {
+    const root = await mkdtemp(join(tmpdir(), "lethal-r1523-old-"));
+    roots.push(root);
+    const path = join(root, "lethal.sqlite");
+    const db = new Database(path);
+    db.exec(await readFile(join(import.meta.dir, "fixtures/r1523/store-before.sql"), "utf8"));
+    db.close();
+    return path;
+  }
+
+  test("the read-only queries read it as it is, and add no column", async () => {
+    const path = await oldStore();
+    const db = openReadonly(path);
+    expect(runsReport(db)).toContain("/invented/app");
+    expect(verdictsReport(db, latestRunId(db).id)).toContain("M0002");
+    expect(testsReport(db, 1)).toContain("Reads");
+    const columns = db.query("SELECT name FROM pragma_table_info('runs')").all();
+    expect(columns).not.toContainEqual({ name: "build_inputs" });
+    db.close();
+  });
+
+  test("LethAL opens it: every row is there, and what it was built with is not known", async () => {
+    const store = new ResultsStore(await oldStore());
+    expect(store.getRun(1)?.buildInputs).toBeNull();
+    expect(store.db.query("SELECT COUNT(*) AS n FROM mutants").get()).toEqual({ n: 6 });
+    store.close();
+  });
+
+  // The old run measured the very files `world` writes, so only the missing record can stop the reuse.
+  test("it lends nothing: history runs every survivor again, a resume is refused with the way on", async () => {
+    const store = new ResultsStore(await oldStore());
+    const run = await world(store);
+    const here = (finished: string) =>
+      store.db.run(`UPDATE runs SET project_path = ?, finished_at = ${finished} WHERE id = 1`, [
+        run.dirs.projectDir,
+      ]);
+    here("NULL");
+    const refused = run("strict", false, { resume: 1 });
+    await expect(refused).rejects.toThrow("did not record which LethAL made it");
+    await expect(refused).rejects.toThrow("Drop the resume flag to run from scratch");
+    here("started_at");
+    await run("strict", false, { skipKnownSurvivors: true });
+    expect(run.later()).toBe("survived"); // not `known-survivor`
+    expect(run.warned("history-backend-build-changed")).toEqual([
+      expect.stringContaining("did not record which LethAL made it"),
+    ]);
+    store.close();
   });
 });
 
