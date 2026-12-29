@@ -689,6 +689,9 @@ never ran their body, so reusing its baseline would make the not-run count too l
 batch runs its baseline again, once. No verdict changes, and later resumes reuse the new saved baseline
 (R1199).
 
+If you edited the source since that run and it was made by `v0.1.0-alpha.4` or older, its mutants inside triggers run
+again too, once: that version did not record which field, action or control a trigger belongs to (R1521).
+
 `lethal run` discovers a stopped environment, a stale control app, a quarantined server, or a
 missing `alc`/`altool` one at a time, each only after whatever ran before it. Check all of them at
 once, read-only, before spending time on a real run:
