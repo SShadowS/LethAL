@@ -591,9 +591,9 @@ describe("R1523: a file edited while the run is on", () => {
     );
     await expect(dies).rejects.toThrow("the process dies here");
     expect(run.store.getRun(1)?.buildInputs?.appFiles).toBeNull();
-    expect(run.warned("build-inputs-changed-during-run")).toEqual([
-      expect.stringContaining("res/rule.txt"),
-    ]);
+    const warned = run.warned("build-inputs-changed-during-run");
+    expect(warned).toEqual([expect.stringContaining("res/rule.txt")]);
+    expect(warned[0]).toContain("`lethal verify` refuses this run (R1542)");
     const again = await run("strict", false, { resume: "last", maxGuardsPerBatch: 1 });
     expect(again).toEqual({ verdict: "killed", ran: true });
   });
@@ -624,9 +624,11 @@ describe("R1523: a file edited while the run is on", () => {
     );
     await expect(dies).rejects.toThrow("the process dies here");
     expect(run.store.getRun(1)?.buildInputs?.lethal).toBeNull();
-    expect(run.warned("build-inputs-changed-during-run")).toEqual([
-      expect.stringContaining("LethAL's own files changed during this run"),
-    ]);
+    const warned = run.warned("build-inputs-changed-during-run");
+    expect(warned).toEqual([expect.stringContaining("LethAL's own files changed during this run")]);
+    // The app's files are still known, so verify can use this run.
+    expect(run.store.getRun(1)?.buildInputs?.appFiles).not.toBeNull();
+    expect(warned[0]).not.toContain("lethal verify");
     const said = await run("strict", false, { resume: "last", maxGuardsPerBatch: 1 }).then(
       () => "",
       (e: Error) => e.message,

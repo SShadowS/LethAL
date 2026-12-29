@@ -799,15 +799,22 @@ describe("buildReport: hangCapable travels the site property path (R196)", () =>
   // `lethal.remove-assignment` declares `value-rewrite`, `lethal.negate-conditional` declares none.
   // ----------------------------------------------------------------------
   describe("per-row equivalenceRisk and readerMark (C02-01)", () => {
+    // R1543: a mark applies only where the member's hash is equal.
+    const MEMBER = "a".repeat(64);
     const B0 = mutant("M0001", { astHash: "hash-b0" });
-    const B1 = mutant("M0001", { astHash: "hash-b1", operatorName: "lethal.negate-conditional" });
+    const B1 = mutant("M0001", {
+      astHash: "hash-b1",
+      operatorName: "lethal.negate-conditional",
+      memberHash: MEMBER,
+    });
     // A trigger row: its `procedureName` is "" and its member is named by `triggerName`.
     const TRIGGER = mutant("M0002", {
       astHash: "hash-trg",
       procedureName: "",
       triggerName: "OnInsert",
+      memberHash: MEMBER,
     });
-    const KILLED = mutant("M0003", { astHash: "hash-killed" });
+    const KILLED = mutant("M0003", { astHash: "hash-killed", memberHash: MEMBER });
     const KEY_B1 = serializeKey(identityKeyOf(B1));
     const KEY_KILLED = serializeKey(identityKeyOf(KILLED));
     // R229: the trigger row is keyed by `identityKeyOf`, whose member is its `triggerName`.
@@ -815,7 +822,7 @@ describe("buildReport: hangCapable travels the site property path (R196)", () =>
     const STALE_KEY = serializeKey(identityKeyOf(mutant("M0009", { astHash: "hash-gone" })));
     // R443: every mark below carries the run's numbering digest, so it matches by key (rule 1).
     const DIGEST = "d".repeat(64);
-    const PROOF = { numberingDigest: DIGEST } as const;
+    const PROOF = { numberingDigest: DIGEST, memberHash: MEMBER } as const;
     const MARKS = [
       { key: KEY_B1, reason: "R-b1", identityScheme: IDENTITY_SCHEME, ...PROOF },
       { key: TRIGGER_KEY, reason: "R-trg", identityScheme: IDENTITY_SCHEME, ...PROOF },
@@ -937,7 +944,7 @@ describe("buildReport: hangCapable travels the site property path (R196)", () =>
     });
 
     test("a killed row whose identity is marked carries no readerMark, and a killed risk row no risk (C02-01)", () => {
-      const survivor = mutant("M0002", { astHash: "hash-ks" });
+      const survivor = mutant("M0002", { astHash: "hash-ks", memberHash: MEMBER });
       const KEY_KS = serializeKey(identityKeyOf(survivor));
       const report = buildReport(
         {
@@ -950,7 +957,7 @@ describe("buildReport: hangCapable travels the site property path (R196)", () =>
         seq([
           setGenerated(2),
           { type: "baseline-batch-finished", batchIndex: 0, verdicts: [] },
-          scored(mutant("M0001", { astHash: "hash-killed" }), 0, "killed"),
+          scored(mutant("M0001", { astHash: "hash-killed", memberHash: MEMBER }), 0, "killed"),
           scored(survivor, 0, "known-survivor"),
           { type: "session-finished", elapsedMs: 1_000 },
         ]),
@@ -1042,7 +1049,7 @@ describe("buildReport: hangCapable travels the site property path (R196)", () =>
     // so the order decides `matched` or `contradicted`. A row's `readerMark` must follow that
     // classification, never a second per-row lookup, or the row and the list disagree.
     describe("two rows sharing one identity, one survived and one killed (C02-01)", () => {
-      const SITE = { astHash: "hash-shared" };
+      const SITE = { astHash: "hash-shared", memberHash: MEMBER };
       const KEY_SHARED = serializeKey(identityKeyOf(mutant("M0001", SITE)));
       const marks = [
         { key: KEY_SHARED, reason: "R-shared", identityScheme: IDENTITY_SCHEME, ...PROOF },
@@ -1085,9 +1092,10 @@ describe("buildReport: hangCapable travels the site property path (R196)", () =>
     // R231: two batches both hold an M0001 and an M0002. Only batch 1's pair belongs on the
     // run-level lists, and every list entry must name exactly one row, and it must be batch 1's.
     test("every run-level list entry resolves to exactly one row, the batch-1 row (R231)", () => {
-      const SURV_1 = mutant("M0001", { astHash: "hash-s1" }); // remove-assignment: value-rewrite
+      const SURV_1 = mutant("M0001", { astHash: "hash-s1", memberHash: MEMBER }); // remove-assignment: value-rewrite
       const KILL_1 = mutant("M0002", {
         astHash: "hash-k1",
+        memberHash: MEMBER,
         platformKillMechanism: "write-txn-codeunit-run",
       });
       const KEY_S1 = serializeKey(identityKeyOf(SURV_1));

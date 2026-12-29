@@ -1246,8 +1246,10 @@ describe("C02-07: the hardening loop, run from the documents", () => {
     const committed = JSON.parse(read(GIFT_CARD_SCHEME3)) as SessionReport;
     expect(explain(committed).survivors.every((s) => s.mark === undefined)).toBe(true);
     const digest = "0".repeat(64);
+    const memberHash = "1".repeat(64);
     const report: SessionReport = {
       ...committed,
+      mutants: committed.mutants.map((m) => ({ ...m, memberHash })), // R1543
       numberingDigest: digest,
       twinSites: [],
       carryHidden: { tuples: [], files: [] },
@@ -1286,6 +1288,7 @@ describe("C02-07: the hardening loop, run from the documents", () => {
       file: m.file,
       tuple: identity({ ...m, identityOrdinal: 0 }),
       verdict: m.verdict,
+      memberHash,
     }));
     const facts = { numberingDigest: digest, twinSites: new Set<string>() };
     // Under the report's own scheme every mark matches its survivor.

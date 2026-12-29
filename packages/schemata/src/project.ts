@@ -594,6 +594,8 @@ export interface MutantManifestEntry {
    * object (`memberOwnerPath`, R1521). NOT part of the identity key: rule 2 of `carryRecord` also
    * requires it equal, so a verdict carries across an edit only into an unchanged member. Absent on a
    * manifest written before R474 and where no member is found: that carries nothing under rule 2.
+   * R1543: over the text with LF line endings, so a CRLF and an LF checkout of one commit give one hash: an equivalence
+   * mark, which is committed and shared, holds it.
    */
   readonly memberHash?: string;
   /**
@@ -932,8 +934,7 @@ export async function writeInstrumentedProject(input: WriteInput): Promise<void>
         const ownerPath = memberOwnerPath(f.source, member);
         if (ownerPath === undefined) return undefined;
         hash = createHash("sha256")
-          .update(memberSpanText(f.source, member))
-          .update(`\0${ownerPath}`)
+          .update(`${memberSpanText(f.source, member)}\0${ownerPath}`.replaceAll("\r\n", "\n"))
           .digest("hex");
         memberHashes.set(member.startIndex, hash);
       }

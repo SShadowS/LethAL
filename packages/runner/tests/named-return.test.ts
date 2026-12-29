@@ -707,13 +707,15 @@ describe("R323: a scheme-2 record never reaches a current-scheme mutant with the
     });
     const numberingDigest = plain.numberingDigest;
     if (numberingDigest === undefined) throw new Error("the report records no numbering digest");
+    const { memberHash } = l5Of(plain); // R1543
+    if (memberHash === undefined) throw new Error("the L5 survivor has no member hash");
     return runSession({
       backend: new SurvivingBackend(),
       store: new ResultsStore(":memory:"),
       ...dirs,
       selectorIds,
       equivalenceMarks: [
-        { key: N14_KEY, reason: "same either way", identityScheme, numberingDigest },
+        { key: N14_KEY, reason: "same either way", identityScheme, numberingDigest, memberHash },
       ],
     });
   }
