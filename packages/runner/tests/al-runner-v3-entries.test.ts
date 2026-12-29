@@ -9159,7 +9159,8 @@ describe("R948 A: the baseline through one daemon", () => {
           alone && method === "A"
             ? { method, status: "fail" as const, message: "boom" }
             : alone && method === "B"
-              ? { method, status: "error" as const, notRun: true, message: COMMIT }
+              ? // "pass", so that `notRun` alone decides here.
+                { method, status: "pass" as const, notRun: true, message: COMMIT }
               : { method, status: "pass" as const },
         );
       const got = await run({ serve: { rows } }, [a, b, c], () => {
