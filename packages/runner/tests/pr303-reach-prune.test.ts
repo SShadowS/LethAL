@@ -11,6 +11,7 @@ import type {
 } from "../src/backend";
 import {
   ReachPruneError,
+  lendingRunnerBuild,
   pruneCodeunitsForReach as pruneWithFinal,
   readReachPrune,
   runSession,
@@ -771,6 +772,31 @@ describe("PR-303: the session refusals", () => {
       expect(resumed.resumedFrom?.runId).toBe(1);
     }
   }, 120_000);
+
+  // Red: check the switch before the lend step: the message then tells the user to set the flag, and the next try is refused for the build.
+  test("R1519: a run of another al-runner build is refused for the build, not for the switch", async () => {
+    const store = new ResultsStore(":memory:");
+    const project = await makeProject();
+    await run(new StubBackend(allPass, onlyA1), "on", { store, project, tag: "-1" });
+    store.db.run(
+      "UPDATE runs SET finished_at = NULL, runner_build = 'other ' || runner_build WHERE id = 1",
+    );
+    const refused = await run(new StubBackend(allPass, onlyA1), undefined, {
+      store,
+      project,
+      resume: 1,
+      tag: "-2",
+    }).catch((e: unknown) => e);
+    expect(String(refused)).toContain("ran on al-runner-v3 build other ");
+    expect(String(refused)).not.toContain("reach-prune-resume-refused");
+  });
+
+  test("R1519: the tag sits before the environment tag, which the store strips from the end", () => {
+    const stub = { environmentChoice: { value: "saas" } } as unknown as ExecutionBackend;
+    const v3 = { version: "v", binarySha256: "s" };
+    expect(lendingRunnerBuild(stub, v3)).toBe("v s environment-saas");
+    expect(lendingRunnerBuild(stub, v3, undefined, true)).toBe("v s reach-prune environment-saas");
+  });
 });
 
 describe("PR-303: the TIMING line", () => {

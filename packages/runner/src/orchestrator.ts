@@ -6075,6 +6075,13 @@ function resolveResume(
           siteChecks();
           throw new KillLedgerResumeError(killLedgerResumeMessage(flag, ledgerFlag.killLedgerOff));
         }
+        // R1519: the reach prune is in the build tag. Where that is the only difference, the site's own checks run: they
+        // name the switch, after any reason that setting the switch would not cure.
+        if (
+          pruneFlag?.otherRunnerBuild !== undefined &&
+          row.runnerBuild === pruneFlag.otherRunnerBuild
+        )
+          siteChecks();
         throw new Error(
           `${flag}: ${r.why}; none of its verdicts is carried. Drop the resume flag to run from scratch.`,
         );
@@ -6345,12 +6352,6 @@ function resolveResume(
     if (cutTailFlag !== undefined && row.configFingerprint === cutTailFlag.otherFingerprint) {
       throw new Error(refusedCutTailResumeMessage(`--resume-run ${id}`, cutTailFlag.on));
     }
-    // R1519: likewise, since the reach prune is in the build tag too.
-    if (pruneFlag !== undefined && row.configFingerprint === pruneFlag.otherPruneFingerprint) {
-      throw new ReachPruneError(
-        reachPruneResumeMessage(`--resume-run ${id}`, pruneFlag.reachPrune),
-      );
-    }
     lend(row, `--resume-run ${id}`, "resume-run", () => {
       // R325: checked BEFORE the fingerprint, so the refusal names the real reason. The
       // fingerprint carries the scheme too and would refuse this run anyway, as "scoped
@@ -6372,6 +6373,11 @@ function resolveResume(
       // anyway, as "scoped differently"). NULL is unknown and matches no build.
       assertSameBuildSymbols(row, `--resume-run ${id}`, buildSymbols);
       assertSameResumeInputs(row, `--resume-run ${id}`, resumeInputs); // R886
+      if (pruneFlag !== undefined && row.configFingerprint === pruneFlag.otherPruneFingerprint) {
+        throw new ReachPruneError(
+          reachPruneResumeMessage(`--resume-run ${id}`, pruneFlag.reachPrune),
+        );
+      }
       if (carryFlag !== undefined && row.configFingerprint === carryFlag.otherCarryFingerprint) {
         throw new CarryWalkError(carryWalkResumeMessage(`--resume-run ${id}`, carryFlag.carryWalk));
       }
