@@ -604,6 +604,7 @@ import type {
   CarryHidden,
   MutantRow,
   MutantVerdict,
+  PassedOverRun,
   ResumeInputs,
   RunRow,
   RunnerKind,
@@ -5990,6 +5991,72 @@ function assertSameBuildSymbols(
   );
 }
 
+/**
+ * R1545: the unfinished runs `--resume` passed over, in one sentence each: the newest one that holds a verdict to carry (else
+ * the newest), why, and the way out; then how many more there are. `undefined` when there is none. `--resume-run` is never the
+ * way out: it refuses for each of these reasons too.
+ */
+export function passedOverText(
+  runs: readonly PassedOverRun[],
+  now: {
+    readonly backend: string;
+    readonly configFingerprint: string;
+    readonly runnerBuild?: string | undefined;
+  },
+): string | undefined {
+  const run = runs.find((r) => r.carries) ?? runs[0];
+  if (run === undefined) return undefined;
+  const [why, wayOut] = passedOverWhy(run, now);
+  const more = runs.length - 1;
+  return `Run ${run.runId} is unfinished too, but was passed over: ${why}. ${wayOut}${more === 0 ? "" : ` ${more} more unfinished run(s) of this project were passed over.`}`;
+}
+
+function passedOverWhy(
+  run: PassedOverRun,
+  now: {
+    readonly backend: string;
+    readonly configFingerprint: string;
+    readonly runnerBuild?: string | undefined;
+  },
+): readonly [string, string] {
+  if (!run.carries) return ["it holds no verdict to carry", "Nothing is lost by that."];
+  if (run.backend !== now.backend)
+    return [
+      `it ran on backend ${run.backend}, and this session runs on ${now.backend}`,
+      "To resume it, set that backend.",
+    ];
+  if (run.identityScheme !== IDENTITY_SCHEME)
+    return [
+      `it was keyed under identity scheme ${run.identityScheme}, and this LethAL keys under ${IDENTITY_SCHEME}`,
+      "This LethAL cannot resume it.",
+    ];
+  if (run.configFingerprint?.endsWith(DRIFT_ABANDONED) === true)
+    return [
+      "a resume of it found that its baseline no longer holds (R1298)",
+      "It cannot be resumed.",
+    ];
+  const config = run.configFingerprint !== now.configFingerprint;
+  // As in `findResumableRun`: only an al-runner-v3 session chooses by the build.
+  const build = now.backend === "al-runner-v3" && run.runnerBuild !== now.runnerBuild;
+  if (!config && !build)
+    throw new Error(`--resume passed over run ${run.runId} for no known reason (R1545)`);
+  const why = [
+    ...(config
+      ? ["it was scoped or configured differently (for example --only, or another setting)"]
+      : []),
+    ...(build
+      ? [
+          `it ran on al-runner-v3 build ${run.runnerBuild ?? "(not recorded)"}, and this session runs ${now.runnerBuild ?? "(not recorded)"}`,
+        ]
+      : []),
+  ];
+  const need = [...(config ? ["its settings"] : []), ...(build ? ["the build it ran on"] : [])];
+  return [
+    why.join("; "),
+    `To resume it, start again with ${need.join(" and ")}; to measure everything with this session's, drop --resume.`,
+  ];
+}
+
 /** PR-209 (M6): why a default run will not resume a store an older default run wrote, and the way to. */
 function olderDefaultResumeMessage(subject: string): string {
   return `${subject} was recorded by a default run made BEFORE PR-209, whose default set did not hold lethal.condition-true and lethal.blank-argument. This run's default set does, so it measures more mutants and cannot carry that run's verdicts. Resume it with --profile slim (the older default set), or drop the resume flag to run from scratch.`;
@@ -6169,6 +6236,15 @@ function resolveResume(
   let priorAcrossRestart = false;
   let priorTimeLimit: BuildInputs["mutantTimeoutMs"] | undefined;
   if (cfg.resume === "last") {
+    const passedOverSince = (after: number): string | undefined =>
+      passedOverText(
+        cfg.store.unfinishedRunsAfter({
+          projectPath: cfg.projectDir,
+          after,
+          carryableVerdicts: [...CARRYABLE_VERDICTS],
+        }),
+        { backend: backendName, configFingerprint, runnerBuild: lendingSession?.runnerBuild },
+      );
     const found = cfg.store.findResumableRun({
       projectPath: cfg.projectDir,
       backend: backendName,
@@ -6345,6 +6421,11 @@ function resolveResume(
           }
         }
       }
+      const passedOver = passedOverSince(0);
+      if (passedOver !== undefined)
+        throw new Error(
+          `--resume found no unfinished run to resume in this database for this project (${cfg.projectDir}), backend ${backendName}, and configuration. ${passedOver}`,
+        );
       throw new Error(
         `--resume found no unfinished run to resume in this database for this project (${cfg.projectDir}), backend ${backendName}, and configuration. A run that COMPLETED is not resumable (there is nothing left to score), and a run scoped by different --only/--tests-only patterns is deliberately not matched — carrying its verdicts would describe a different slice of the project. Drop --resume to run from scratch.`,
       );
@@ -6353,6 +6434,14 @@ function resolveResume(
     const foundRow = cfg.store.getRun(found);
     if (foundRow === null)
       throw new Error("--resume: the run it found is no longer in this database");
+    // R1545: before the checks below, so it is said also when they refuse the run that was found.
+    const passedOver = passedOverSince(found);
+    if (passedOver !== undefined)
+      emit({
+        type: "warning",
+        code: "resume-newer-run-passed-over",
+        message: `[lethal] --resume takes run ${found}. ${passedOver}`,
+      });
     // Review M4: step 1 cannot refuse here in production (`findResumableRun` selects the backend
     // and, on v3, the build); it stays as the guard.
     const lent = lend(foundRow, `--resume: run ${found}`, "resume", () => {

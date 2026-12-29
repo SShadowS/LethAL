@@ -2470,6 +2470,46 @@ describe("runSession --resume (R47)", () => {
     expect(resumed.resumedFrom?.carriedMutants).toBe(1);
   });
 
+  // Red: drop the `passedOver` emit, or the `passedOverSince(0)` refusal, in `resolveResume`.
+  test("R1545: a newer unfinished run that --resume passes over is named, as a warning and in the refusal", async () => {
+    const dirs = await makeProject();
+    const store = new ResultsStore(":memory:");
+    const only = ["SandboxLogic.Codeunit.al"];
+    const go = async (abort: boolean, o: { only?: string[]; resume?: "last" }) => {
+      const passed: string[] = [];
+      const report = await runSession({
+        backend: new CountingBackend("pass", abort ? 1 : undefined),
+        store,
+        ...dirs,
+        selectorIds,
+        ...o,
+        emit: [
+          (e) => {
+            if (e.type === "warning" && e.code === "resume-newer-run-passed-over")
+              passed.push(e.message);
+          },
+        ],
+      });
+      return { report, passed };
+    };
+    await go(true, { only }); // run 1
+    // Nothing to resume: the refusal names run 1, not only the general reasons.
+    await expect(go(false, { resume: "last" })).rejects.toThrow(
+      /found no unfinished run to resume.* Run 1 is unfinished too, but was passed over: it was scoped or configured differently/,
+    );
+    await go(true, {}); // run 2, newer
+    // Run 1 is found, run 2 is newer: named.
+    const older = await go(true, { only, resume: "last" });
+    expect(older.report.resumedFrom?.runId).toBe(1);
+    expect(older.passed).toHaveLength(1);
+    expect(older.passed[0]).toStartWith("[lethal] --resume takes run 1. Run 2 is unfinished too");
+    // Control: the run found is the newest, so the older ones are not named.
+    await go(true, { only });
+    const newest = await go(false, { only, resume: "last" });
+    expect(newest.report.resumedFrom?.runId).toBe(4);
+    expect(newest.passed).toEqual([]);
+  });
+
   test("--resume refuses to reuse a run scoped by different --only patterns", async () => {
     const dirs = await makeProject();
     const store = new ResultsStore(":memory:");

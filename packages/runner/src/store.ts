@@ -893,6 +893,17 @@ const LENDABLE_SURVIVOR =
 /** R1298: `abandonRun`'s suffix for a resume refused for baseline drift. */
 export const DRIFT_ABANDONED = "|abandoned:baseline-drift";
 
+/** R1545: an unfinished run that `--resume` did not take, with what it chooses by. */
+export interface PassedOverRun {
+  readonly runId: number;
+  readonly backend: string;
+  readonly configFingerprint: string | null;
+  readonly identityScheme: number;
+  readonly runnerBuild: string | null;
+  /** It holds at least one verdict a resume may carry. */
+  readonly carries: boolean;
+}
+
 export class ResultsStore {
   readonly db: Database;
   /**
@@ -1692,6 +1703,38 @@ export class ResultsStore {
       id: number;
     } | null;
     return row === null ? null : row.id;
+  }
+
+  /**
+   * R1545: every unfinished run of this project after run `after` (0: all), newest first, with what `findResumableRun`
+   * chooses by. `--resume` passed them over; this exists so it can name them with the reason.
+   */
+  unfinishedRunsAfter(q: {
+    projectPath: string;
+    after: number;
+    carryableVerdicts: readonly string[];
+  }): PassedOverRun[] {
+    const placeholders = q.carryableVerdicts.map(() => "?").join(", ");
+    const rows = this.db
+      .query(
+        `SELECT id, backend, config_fingerprint, COALESCE(identity_scheme, 1) AS scheme, runner_build, EXISTS (SELECT 1 FROM mutants m WHERE m.run_id = runs.id AND (${EFFECTIVE_VERDICT_SQL}) IN (${placeholders})) AS carries FROM runs WHERE project_path = ? AND id > ? AND finished_at IS NULL ORDER BY id DESC`,
+      )
+      .all(...q.carryableVerdicts, q.projectPath, q.after) as {
+      id: number;
+      backend: string;
+      config_fingerprint: string | null;
+      scheme: number;
+      runner_build: string | null;
+      carries: number;
+    }[];
+    return rows.map((r) => ({
+      runId: r.id,
+      backend: r.backend,
+      configFingerprint: r.config_fingerprint,
+      identityScheme: r.scheme,
+      runnerBuild: r.runner_build,
+      carries: r.carries === 1,
+    }));
   }
 
   /**
