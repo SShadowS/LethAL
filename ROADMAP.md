@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**39 of 1510 records have work left (`tracked: PR-NNN` names the coord task).**
+**37 of 1510 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -1525,7 +1525,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1487** · A DO baseline one-shot peaks at about 3.9 GiB VmHWM, above the memory guard's 3.0 GiB per-call estimate (measurement; reopen on a memory-guard trip or an OOM) · [R1487.md](docs/roadmap/R1487.md) · closed 2026-12-20 — measured: the estimate covers only a process the container reading does not yet show, so…
 - **R1488** · al-runner v3: the `tests` field of `serve-request-timed` reads as a count of tests run, but it is a static estimate (every method of each sent codeunit) that ignores excluded tests; a speed proposal built on it overstated the unstored share (27 % stored where at least 35 % is right) · [R1488.md](docs/roadmap/R1488.md) · done (668d09c30): described exactly, with the true count beside it, not renamed…
 - **R1489** · R1486's stale-part refusal follows helpers in the test's own codeunit only; a census that also follows helpers in other codeunits finds 0 tests it would add, in two partner projects, the fixtures and Tests-Fixed Asset · [R1489.md](docs/roadmap/R1489.md) · closed 2026-12-21 — counted limit: 0 cross-codeunit cases in four corpora; the scan stays as built
-- **R1490** · al-runner v3: a 7th lane on a full run of a large project may now fit in memory (R1181 was priced at R948's 28 GiB bound with old daemons; the cgroup is 32 GiB and 6 lanes run); re-price it by an offline replay of a full run's own per-lane readings before any build · [R1490.md](docs/roadmap/R1490.md) · tracked: PR-940
+- **R1490** · al-runner v3: a 7th lane on a full run of a large project may now fit in memory (R1181 was priced at R948's 28 GiB bound with old daemons; the cgroup is 32 GiB and 6 lanes run); re-price it by an offline replay of a full run's own per-lane readings before any build · [R1490.md](docs/roadmap/R1490.md) · closed 2026-12-29 — not measured: six lanes stay the default, a full run may take the night (owner); no…
 - **R1491** · Census scripts that list files with Bun.Glob scan skip dot-folders (scan's default is dot: false), while the product's walker reads them; R737's recorded census was undercounted for one partner project; a source guard refuses an unmarked dot-skipping scan or walker · [R1491.md](docs/roadmap/R1491.md) · done (0bd6004fc)
 - **R1492** · Reusing the main session's daemons for the withheld-kill recheck (R1190's lever) is worth about 45 s on a current full partner-project run, against a design change in the verdict path · [R1492.md](docs/roadmap/R1492.md) · closed 2026-12-21 — measured limit: about 45 s of a 12,045 s run; the recheck keeps its own build and daemons
 - **R1493** · edge-b9ee01f4a reworded the GoToKey-descending refusal ("... for a row of the view that no case measures with this many rows above the rows held"), so the serve keep-list no longer matches it and leg C reads 56 kept rows, not 57 · [R1493.md](docs/roadmap/R1493.md) · done (f9ae4b231)
@@ -1557,7 +1557,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1537** · al-runner v3: each baseline request built and sent the coverage of every statement of the app and the test app, though LethAL reads only those that ran · [R1537.md](docs/roadmap/R1537.md) · done (c2601e0845bcc21f693312a6ccb365ab5ec47ada)
 - **R1541** · A test's digest leaves out some text of the test app, so `verify` can take a changed test for unchanged · [R1541.md](docs/roadmap/R1541.md) · tracked: PR-997
 - **R1548** · `itest:lend`'s seeded runs do not copy what a run was built with, so since R1523 every leg that should lend from one is refused · [R1548.md](docs/roadmap/R1548.md) · done (e5e7447e7)
-- **R1550** · A reused verdict does not say which run measured it, or when; `--fail-on-survivors` does not say that a survivor it counts was reused · [R1550.md](docs/roadmap/R1550.md) · tracked: PR-998
+- **R1550** · A reused verdict does not say which run measured it, or when; `--fail-on-survivors` does not say that a survivor it counts was reused · [R1550.md](docs/roadmap/R1550.md) · done (4c62ff555)
 
 ---
 
