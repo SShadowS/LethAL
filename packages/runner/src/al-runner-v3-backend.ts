@@ -92,11 +92,15 @@ import {
 import { type AssemblyFingerprint, assemblyFingerprint } from "./al-runner-v3-assembly-fingerprint";
 import {
   BASELINE_BATCH_SIZE,
+  type V3CoverageAsk,
+  type V3FullListReason,
   batchBody,
+  coverageFields,
   decodeBatchAnswer,
   exclusionOf,
   exclusionsFor,
   planBaselineBatches,
+  resendField,
   scanTestCodeunits,
 } from "./al-runner-v3-baseline-batch";
 import {
@@ -136,6 +140,7 @@ import {
   entryDamage,
   missingEntryRefusal,
   missingEntryUnproven,
+  needsFullList,
 } from "./al-runner-v3-empty-test";
 import {
   AlRunnerV3EntriesRefusedError,
@@ -4422,6 +4427,10 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   private discovered: readonly TestMethodRef[] = [];
   /** §4: set ONLY by the orchestrator's `baselinePhase` bracket. */
   private inBaseline = false;
+  /** R1537: al-runner refused `coverage: "hit"`, so this session asks for the full list from then on. */
+  private hitWordRefused = false;
+  /** R1537: baseline requests sent with `"hit"`, and those asked again for the full list, by reason. */
+  private hitAsks = { sent: 0, refused: 0, noProof: 0 };
   /** R780: the test-app compile cache's counters (this instance). */
   private readonly testAppCache = { hits: 0, misses: 0 };
   /** §3 (N1): the one-shot baseline's rows per codeunit, recorded inside the bracket. */
@@ -6186,6 +6195,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     if (!on && this.inBaseline && this.cfg.refusedCutTail !== false && this.entries)
       return this.endBaselineAfterTailStability(completed === true);
     if (!on) this.leftOut = undefined; // R1435: as in `endBaselineAfterTailStability`
+    if (!on) this.sayHitAsks();
     this.inBaseline = on;
     // R948: the baseline's own daemon is closed before the mutant phase starts its own (its stop
     // differs, and it holds 2-3 GB).
@@ -6230,6 +6240,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       }
     } finally {
       this.inBaseline = false;
+      this.sayHitAsks();
       // R1435: the deploy's probe, a baseline that fell back to one-shot and the pass above drop their errors on purpose.
       // One that counts has been thrown by now, and a baseline that stopped half way scores nothing.
       this.leftOut = undefined;
@@ -7304,6 +7315,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
    * starts a fresh one: the row stands, nothing is re-run. `undefined`: the answer is not usable
    * (a suite test without exactly one row, or no coverage), so that call runs one-shot.
    * A request error propagates as `AlRunnerServerRequestError` (the daemon is already closed).
+   * R1537: coverage is asked as `ask` says, and a `"hit"` answer that is not enough is asked once more for the full list.
    */
   private async baselineRequest(
     lane: Lane,
@@ -7311,10 +7323,19 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     call: number,
     stopSeconds: number,
     coverage: boolean,
+    ask: V3CoverageAsk = coverage && this.hitAsk(),
   ): Promise<BaselineAnswer | undefined> {
+    const again = (why: V3FullListReason) =>
+      this.baselineRequest(lane, mode, call, stopSeconds, coverage, why);
     const daemon = await this.baselineDaemonFor(lane, mode, stopSeconds);
     const started = monoNow();
-    const out = await this.plain(lane, daemon, mode, call, coverage, stopSeconds);
+    let out: Awaited<ReturnType<AlRunnerV3Backend["plain"]>>;
+    try {
+      out = await this.plain(lane, daemon, mode, call, ask, stopSeconds);
+    } catch (err) {
+      if (ask !== "hit" || !this.refusedHit(err)) throw err;
+      return again("hit-refused");
+    }
     const wallMs = monoNow() - started;
     if (daemon.dirty) {
       await this.closeLaneIn(
@@ -7325,6 +7346,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         daemon.dirtyWhy,
       );
     }
+    if (ask === "hit" && this.fullListDue(out.rows, out.coverage)) return again("hit-no-proof");
     if (coverage && out.coverage.kind === "unavailable") return undefined;
     return {
       rows: out.rows.map((r) => ({ ...r, flaggedUnknown: true as const })), // R949
@@ -7334,6 +7356,43 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       withCoverage: coverage,
       fromDaemon: true,
     };
+  }
+
+  /** R1537: this baseline's `hitAsks`, printed once at its end. A re-check's requests, sent outside the bracket, count in the next. */
+  private sayHitAsks(): void {
+    const h = this.hitAsks;
+    this.hitAsks = { sent: 0, refused: 0, noProof: 0 };
+    if (h.sent > 0)
+      console.warn(
+        `[lethal] al-runner-v3 baseline coverage (R1537): ${h.sent} request(s) asked for the statements that ran, ${h.refused + h.noProof} asked again for the full list (${h.refused} word refused, ${h.noProof} no proof why a test has no entry).`,
+      );
+  }
+
+  /** R1537: how a baseline request asks for coverage: `"hit"`, until al-runner has refused the word once. */
+  private hitAsk(): V3CoverageAsk {
+    if (this.hitWordRefused) return true;
+    this.hitAsks.sent += 1;
+    return "hit";
+  }
+
+  /** R1537: whether `err` is al-runner refusing the word `"hit"` (a build before al-runner #8244). After a stop signal nothing is asked again. */
+  private refusedHit(err: unknown): boolean {
+    if (!(err instanceof AlRunnerServerRequestError) || err.kind !== "error") return false;
+    if (!err.message.includes('the request was refused: "`coverage` ')) return false;
+    this.hitWordRefused = true;
+    if (this.stopHandle?.signalled() === true) return false;
+    this.hitAsks.refused += 1;
+    return true;
+  }
+
+  /**
+   * R1537: `needsFullList`, counted. After a stop signal nothing is asked again: the caller drops the answer. A spent budget
+   * does not stop it: without the full list the missing entry ends the session with an error, and the request ran nothing.
+   */
+  private fullListDue(rows: readonly V3Row[], doc: V3CoverageRead): boolean {
+    if (!needsFullList(rows, doc) || this.stopHandle?.signalled() === true) return false;
+    this.hitAsks.noProof += 1;
+    return true;
   }
 
   /**
@@ -7350,9 +7409,12 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     group: readonly number[],
     stopSeconds: number,
     excludeTests: readonly string[],
-    /** PR-126: false for the re-check's non-sample batches: no coverage asked, step 5 skipped. */
-    withCoverage = true,
+    /** PR-126: false for the re-check's non-sample batches: no coverage asked, step 5 skipped. R1537: as `baselineRequest`. */
+    ask: V3CoverageAsk = this.hitAsk(),
   ): Promise<Map<number, BaselineAnswer> | undefined> {
+    const withCoverage = ask !== false;
+    const again = (why: V3FullListReason) =>
+      this.batchRequest(lane, mode, group, stopSeconds, excludeTests, why);
     const daemon = await this.baselineDaemonFor(lane, mode, stopSeconds);
     const prev = lane.inFlight;
     lane.inFlight = "baseline";
@@ -7374,19 +7436,22 @@ export class AlRunnerV3Backend implements ExecutionBackend {
           wallMs: monoNow() - timedAt,
           entries: group.length,
           tests: totalTests,
+          ...resendField(ask),
           ...extra,
         });
       };
       let answer: Awaited<ReturnType<AlRunnerServer["runEntries"]>>;
       try {
         answer = await daemon.server.runEntries(
-          batchBody(lane.requestBase(mode), excludeTests, withCoverage),
+          batchBody(lane.requestBase(mode), excludeTests, ask),
           v3CallDeadlineMs(stopSeconds, totalTests),
         );
       } catch (err) {
         emit({ failed: true });
         await this.closeLane(lane, "request-failed");
-        throw this.requestFailure(err, daemon);
+        const failure = this.requestFailure(err, daemon);
+        if (ask === "hit" && this.refusedHit(failure)) return await again("hit-refused");
+        throw failure;
       }
       const wallMs = monoNow() - timedAt;
       const timings = pickV3Timings(answer.summary.timings);
@@ -7406,22 +7471,25 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         }
         rows.push(r);
       }
-      // An orderHints list is ignored (a batch is not a strict-order run); only its size is counted.
-      if (Array.isArray(answer.summary.orderHints))
-        this.baselineStats.orderHints += answer.summary.orderHints.length;
+      const read = decodeV3Coverage(
+        JSON.stringify({
+          coverage: answer.summary.coverage,
+          perTestCoverage: answer.summary.perTestCoverage,
+        }),
+      );
       const decoded = decodeBatchAnswer<V3Row>({
         ids: group,
         rows,
-        coverage: decodeV3Coverage(
-          JSON.stringify({
-            coverage: answer.summary.coverage,
-            perTestCoverage: answer.summary.perTestCoverage,
-          }),
-        ),
+        coverage: read,
         isKept: (r) => serveDaemonReusable(serveLines([r]), "v3"),
         hasEveryRow: (have, id) => this.hasEveryRow(have, this.suitePerCodeunit.get(id) ?? []),
         withCoverage,
       });
+      if (decoded.ok && ask === "hit" && this.fullListDue(rows, read))
+        return await again("hit-no-proof");
+      // An orderHints list is ignored (a batch is not a strict-order run); only its size is counted.
+      if (Array.isArray(answer.summary.orderHints))
+        this.baselineStats.orderHints += answer.summary.orderHints.length;
       if (!decoded.ok) {
         this.baselineBatchingSpent = decoded.why;
         this.baselineStats.batchDiscards += 1;
@@ -15846,7 +15914,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     daemon: Daemon,
     mode: RequestMode,
     call: number,
-    coverage: boolean,
+    /** R1537: `"hit"` from a baseline request only. A mutant's coverage window needs the unhit Sleep lines too (R586 §6). */
+    coverage: V3CoverageAsk,
     stopSeconds?: number,
     leaveOut?: readonly string[],
   ): Promise<{ readonly rows: readonly V3Row[]; readonly coverage: V3CoverageRead }> {
@@ -15866,7 +15935,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     daemon: Daemon,
     mode: RequestMode,
     call: number,
-    coverage: boolean,
+    coverage: V3CoverageAsk,
     /** R948: the baseline daemon's own stop; absent: the mutant phase's `serveStopSeconds`. */
     stopSeconds?: number,
     /** R998: a plain codeunit's left-out tests (the §6 coverage window only; never the baseline). */
@@ -15880,7 +15949,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       ...lane.requestBase(mode),
       test: one?.test ?? `Codeunit${cu}.`,
       ...(excludeTests !== undefined ? { excludeTests } : {}),
-      ...(coverage ? { coverage: true, perTestCoverage: true } : {}),
+      ...coverageFields(coverage),
     };
     let answer: Awaited<ReturnType<AlRunnerServer["runEntries"]>>;
     // PR-113: a plain request made while the baseline runs is timed as `baseline`; the mutant phase's
@@ -15902,6 +15971,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         wallMs: monoNow() - timedAt,
         entries: 1,
         tests: timedTests,
+        ...resendField(coverage),
         ...extra,
       });
     };

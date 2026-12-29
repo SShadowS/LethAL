@@ -4,6 +4,7 @@
  * source must prove it. The pure parts; the read of the test file is the backend's. No IO here.
  */
 import { type ALSyntaxNode, memberArms, parseAL, wrapRoot } from "@lethal/engine";
+import { v3BaselineCoverage } from "./al-runner-rows";
 import type { ServerCoverageFile } from "./al-runner-server";
 import type { V3CoverageRead, V3PerTestCoverage } from "./al-runner-v3-sleep";
 import { SPLIT_PROCEDURES, codeunitsOf, unquote } from "./discovery";
@@ -13,7 +14,8 @@ export type CoverageSums = "agree" | { readonly differs: string };
 
 /**
  * Taken on the answer as al-runner sent it: a batch's split rebuilds each codeunit's totals from the entries, so later
- * the two always agree. al-runner lists unhit statements too, so a list without any proves nothing.
+ * the two always agree. A list without any statement proves nothing: a full list has the unhit ones too, and of a `"hit"`
+ * one it cannot be told from a lost list (R1537: `needsFullList`).
  */
 export function coverageSums(
   totals: readonly ServerCoverageFile[],
@@ -63,6 +65,23 @@ export function missingEntryUnproven<R extends RowLike>(
     return "it is the first test of its codeunit in the request, so its entry would also hold the lines of code that ran before it (login code, OnRun)";
   if (doc.sums === "agree") return undefined;
   return `the hits of all tests and the sum over the tests' entries differ: ${doc.sums.differs}`;
+}
+
+/**
+ * R1537: whether the answer `doc` to a `coverage: "hit"` request must be asked again with the full list. Only an EMPTY list
+ * can say more in full, and only where it is all that keeps a green test's missing entry from reading as "ran nothing".
+ */
+export function needsFullList(
+  rows: readonly (RowLike & Parameters<typeof v3BaselineCoverage>[0])[],
+  doc: V3CoverageRead,
+): boolean {
+  if (doc.kind === "unavailable") return false;
+  if (doc.coverage.some((f) => (f.statements ?? []).length > 0)) return false;
+  const proven = { ...doc, sums: "agree" } as const;
+  return rows.some(
+    (r) =>
+      v3BaselineCoverage(r) === "required" && missingEntryUnproven(r, rows, proven) === undefined,
+  );
 }
 
 /**
