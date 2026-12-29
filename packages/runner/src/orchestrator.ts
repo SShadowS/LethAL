@@ -415,6 +415,7 @@ import {
   wrappedRuleFor,
 } from "./line-map";
 import { linuxReportSaveTagger } from "./linux-report-save";
+import { mutantScopeOf } from "./mutant-scope";
 import {
   type CostModel,
   DaemonChurnGuard,
@@ -10829,6 +10830,7 @@ async function runSessionBody(
       excludeTests: excludeTestKeys,
       ...(companyWriteKeys.length > 0 ? { companyWrites: companyWriteKeys } : {}),
     },
+    mutantScope: mutantScopeOf(cfg), // R1538
     // R586: a v3 run records its build; `runMayLend` lends it only to that build.
     ...(lendingSession.runnerBuild !== undefined
       ? { runnerBuild: lendingSession.runnerBuild }

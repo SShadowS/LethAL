@@ -1565,9 +1565,13 @@ export const V3_SERVE_SAFE_REFUSALS: Readonly<Record<string, RegExp>> = {
    * clause is kept for the kind `number sequence '<name>'` only (the lookbehind), the kind measured clean on that build
    * with R-955's kit (`/coord/handoff/PR-931/kit/`). It takes SAFE_TAIL, holds no `(`, `)`, `;`, no line break (the
    * note's set) and no second refusal. Every other ending, and a clause on another kind, still closes the daemon.
+   * R1539: one ending with brackets, literal: a partner project met it on edge-add508f78. Measured clean on that build with
+   * the same kit (`/coord/handoff/PR-989/safety/`) and in that project, for a number sequence only (R1539 has both
+   * runs, the first of which failed its bar). al-runner's other endings with brackets,
+   * and its second sentence ("... and then <test> ran"), are not met in a real project yet, so they close.
    */
   "cascade-existing-state": new RegExp(
-    String.raw`^NotRun: out-of-scope: an earlier test of this codeunit, [^,\n]+, changed (?:an isolated storage key or a number sequence|number sequence '[^'\n]+'|isolated storage key '[^'\n]+') that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured(?: \(${SAFE_TAIL}[^()\r\n  ]+\)|(?<=changed number sequence '[^'\n]+' that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured); ${SAFE_TAIL}(?!.*NotRun: out-of-scope:)[^();\r\n  ]+)$`,
+    String.raw`^NotRun: out-of-scope: an earlier test of this codeunit, [^,\n]+, changed (?:an isolated storage key or a number sequence|number sequence '[^'\n]+'|isolated storage key '[^'\n]+') that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured(?: \(${SAFE_TAIL}[^()\r\n  ]+\)|(?<=changed number sequence '[^'\n]+' that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured); ${SAFE_TAIL}(?!.*NotRun: out-of-scope:)(?:no cell has a Commit\(\), a Codeunit\.Run, a trapped error or another report inside a report|[^();\r\n  ]+))$`,
   ),
   /**
    * R998 (coord R-998): the families behind 19 of DO's 35 daemon closes in R-984's window t1. Each
@@ -1701,29 +1705,40 @@ function nearMissWords(s: string): Set<string> {
   );
 }
 
+/** A regex's source without escapes and character classes, so every bracket and bar that is left is group syntax. */
+const groupsAndWords = (re: RegExp): string =>
+  re.source.replace(/\\.|\[(?:\\.|[^\]\\])*\]/g, " ").replace("NotRun: out-of-scope: ", "");
+
 /**
- * PR-244: the literal words of each keep entry's regex, derived once, on first use. Both branches of an alternation
- * count, so an entry such as `http`, `commit` or `dotnet-exception` has more words than any one text of it holds: a
- * reworded text of one branch may stay under 0.8 and is then left to the restart-storm backstop.
+ * PR-244: the literal words of a keep entry's regex, in the ONE form of it that is nearest to a text's words (`have`).
+ * R1539: each group gives one alternative (an optional group may give nothing), innermost first. Counting all of them
+ * together, a form of an entry with several forms never reached 80 %, so its rewording gave no warning. Lookarounds are
+ * conditions, not words.
  */
-let keepEntryWords: [string, Set<string>][] | undefined;
-function keepWords(): [string, Set<string>][] {
-  keepEntryWords ??= Object.entries(V3_SERVE_SAFE_REFUSALS).map(([name, re]) => {
-    const literal = re.source
-      .replace(
-        /\\[sSdDwW]|\\(.)|\[[^\]]*\]|\(\?:|\{\d+(?:,\d*)?\}|[()|?*+^$]/g,
-        (_m, esc: string | undefined) => (esc !== undefined ? esc : " "),
-      )
-      .replace("NotRun: out-of-scope: ", "");
-    return [name, nearMissWords(literal)];
-  });
-  return keepEntryWords;
+function nearestFormWords(re: RegExp, have: ReadonlySet<string>): Set<string> {
+  const near = (form: string): number =>
+    [...nearMissWords(form)].reduce((n, w) => n + (have.has(w) ? 0.2 : -0.8), 0);
+  let src = groupsAndWords(re);
+  for (let before = ""; before !== src; ) {
+    before = src;
+    src = src.replace(
+      /\((\?<?[=!]|\?:)?([^()]*)\)(\?)?/g,
+      (_m, kind: string | undefined, body: string, optional: string | undefined) =>
+        kind !== undefined && kind !== "?:"
+          ? " "
+          : [...body.split("|"), ...(optional !== undefined ? [""] : [])].reduce((a, b) =>
+              near(b) > near(a) ? b : a,
+            ),
+    );
+  }
+  return nearMissWords(src);
 }
 
 /**
- * PR-244: for a refusal text that no keep entry matches, the keep entry whose literal words it holds
- * at least 80% of (entries of 8+ words only): a reworded kept refusal. `undefined` for a kept text
- * or when no entry is close. Warning only: it never changes a keep decision.
+ * PR-244: for a refusal text that no keep entry matches, the keep entry with a form whose literal words it holds
+ * at least 80% of: a reworded kept refusal. R1539: a cascade refusal over a changed number sequence or storage key is
+ * named however few it holds. `undefined` for a kept text or when no entry is close. Warning only: it never changes a
+ * keep decision.
  */
 export function keepNearMiss(
   text: string,
@@ -1731,13 +1746,19 @@ export function keepNearMiss(
   if (Object.values(V3_SERVE_SAFE_REFUSALS).some((re) => re.test(text))) return undefined;
   const have = nearMissWords(text.replace(/^NotRun: out-of-scope: /, ""));
   let best: { entry: string; found: number; size: number } | undefined;
-  for (const [entry, words] of keepWords()) {
-    // PR-244 amendment 2: entries of at least 7 literal words (`yaml-list-indent` has 7).
-    if (words.size < 7) continue;
+  // R1539: al-runner words this refusal in several ways, one of them far from the kept one: each is named, however far.
+  const cascade =
+    /^NotRun: out-of-scope: an earlier test of this codeunit(?:, [^,\n]+,)? changed (?:number sequence|isolated storage key) '/.test(
+      text,
+    );
+  for (const [entry, re] of Object.entries(V3_SERVE_SAFE_REFUSALS)) {
+    const words = nearestFormWords(re, have);
+    // PR-244 amendment 2: at least 7 literal words in the entry (`yaml-list-indent` has 7); its nearest form may have 6.
+    if (nearMissWords(groupsAndWords(re)).size < 7 || words.size < 6) continue;
     let found = 0;
     for (const w of words) if (have.has(w)) found += 1;
     if (
-      found / words.size >= 0.8 &&
+      (found / words.size >= 0.8 || (cascade && entry === "cascade-existing-state")) &&
       (best === undefined || found / words.size > best.found / best.size)
     )
       best = { entry, found, size: words.size };

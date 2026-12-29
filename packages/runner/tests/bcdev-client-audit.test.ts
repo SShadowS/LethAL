@@ -189,7 +189,11 @@ describe("PR-479: no default or caller names bcdev-client", () => {
   // (itest included) and `scripts/` are scanned; test files may name them to test them.
   const PINS: Record<string, readonly string[]> = {
     "clientMode:": ["packages/runner/src/cli.ts"],
-    experimentalClientMode: ["packages/runner/src/cli.ts", "packages/runner/src/orchestrator.ts"],
+    experimentalClientMode: [
+      "packages/runner/src/cli.ts",
+      "packages/runner/src/orchestrator.ts",
+      "packages/runner/src/mutant-scope.ts", // R1538: names every session setting, sets none
+    ],
     BCDEV_CLIENT: [
       "packages/runner/itest/baseline-guard.ts",
       "packages/runner/src/backend.ts",
