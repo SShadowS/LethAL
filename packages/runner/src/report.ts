@@ -511,7 +511,9 @@ export const CAVEAT_INTERPRETATIONS: Record<Caveat, Interpretation> = {
     meaning:
       "The run was scoped by `--lines` or `--changed-since`. `mutationScore` covers mutants whose " +
       "span touches the given lines ONLY, and describes how the suite handles those lines (a " +
-      "pull request's changes, typically), not the project.",
+      "pull request's changes, typically), not the project. Changed TESTS are not measured, and survivors on " +
+      "other lines were not looked for. `lines.changedSince.changedTestFiles` lists the test project's changed " +
+      "`.al` files; absent means that nobody checked, never that none changed (R1525).",
     entailedNegative:
       "The line filter selects which mutants run and cannot itself change a verdict: it is " +
       "applied AFTER per-file dedup, so every mutant it deploys is one an unfiltered run would " +
@@ -2232,7 +2234,7 @@ export interface SessionReport {
    *
    * GH-25: `changedSince` is present exactly when `--changed-since` was given, and names what the
    * diff ran against: the ref as given, the full `git merge-base <ref> HEAD` sha the working tree
-   * was diffed from, and the untracked `.al` files that counted whole.
+   * was diffed from, the untracked `.al` files that counted whole, and (R1525) the changed test files, absent when not checked.
    */
   readonly lines?: {
     readonly ranges: readonly LineRange[];

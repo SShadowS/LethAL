@@ -4922,6 +4922,8 @@ export async function printDryRun(
     readonly profile?: "slim";
     /** Issue #19: the resolved line filter, honoured for the same reason. */
     readonly lines?: readonly LineRange[];
+    /** R1525: likewise, for the text of the "nothing to mutate" refusal. */
+    readonly changedSince?: ChangedSinceSource;
     /**
      * R221: `--exclude` patterns, honoured here for a sharper version of the same reason. A dry
      * run that ignored the exclusion would answer for a WIDER scope than the real run, which is
@@ -4975,6 +4977,7 @@ export async function printDryRun(
     ...(excludeOperators !== undefined ? { excludeOperators } : {}),
     ...(paths.profile !== undefined ? { profile: paths.profile } : {}),
     ...(paths.lines !== undefined ? { lines: paths.lines } : {}),
+    ...(paths.changedSince !== undefined ? { changedSince: paths.changedSince } : {}),
     ...(paths.source !== undefined ? { source: paths.source } : {}),
     ...(paths.preprocessorSymbols !== undefined
       ? { preprocessorSymbols: paths.preprocessorSymbols }
@@ -8023,6 +8026,7 @@ export async function dryRunFromCli(parsed: DryRunCliConfig): Promise<number> {
     ...(parsed.excludeOperators !== undefined ? { excludeOperators: parsed.excludeOperators } : {}),
     ...(parsed.profile !== undefined ? { profile: parsed.profile } : {}),
     ...(dryRunLines !== undefined ? { lines: dryRunLines.ranges } : {}),
+    ...(dryRunLines?.changedSince !== undefined ? { changedSince: dryRunLines.changedSince } : {}),
     ...(dryRunExclude.length > 0 ? { exclude: dryRunExclude } : {}),
     ...(dryRunConfig?.preprocessorSymbols !== undefined
       ? { preprocessorSymbols: validatePreprocessorSymbols(dryRunConfig.preprocessorSymbols) }

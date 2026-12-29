@@ -1920,7 +1920,7 @@ export async function generateMutationSet(
           code: "NO_MUTABLE_LINES",
           category: "validation",
           nextSteps: [
-            "Nothing in the selected lines can be mutated, so there is nothing to score: in CI, treat exit 8 as a pass. To test more, widen --lines or --changed-since.",
+            "Nothing in the selected lines can be mutated, so there is nothing to score: in CI, treat exit 8 as a pass for the app code. Changed tests are not measured. To test more, widen --lines or --changed-since.",
           ],
         },
       );

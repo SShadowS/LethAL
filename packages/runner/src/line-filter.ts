@@ -167,9 +167,9 @@ export interface ChangedSinceSource {
 
 /**
  * R1525: the test project's `.al` files that differ between the commit `mergeBase` and the working tree: changed, deleted, or
- * not in git (ignored ones too, as for the app). `undefined` when git cannot say: no git, or another repository, which does not
- * know the sha. It is told to the reader and selects nothing, so a git failure here never stops the run.
- * shortcut: a submodule inside the test project is not looked into; read its files when a project has one.
+ * not in git (ignored ones too, as for the app). `undefined` when git cannot say: no git; another repository, which does not
+ * know the sha; a submodule or nested repository inside; an index flag that hides edits (assume-unchanged, skip-worktree).
+ * It is told to the reader and selects nothing, so a git failure here never stops the run.
  */
 export async function changedTestFilesSince(
   testDir: string,
@@ -182,10 +182,16 @@ export async function changedTestFilesSince(
     return out.stdout;
   };
   try {
-    const names =
-      (await git("diff", "--name-only", "--no-renames", "--relative", "-z", mergeBase, "--", ".")) +
-      (await git("ls-files", "--others", "-z", "--", "."));
-    return [...new Set(names.split("\0").filter(isAl))].sort();
+    // `-v` puts a lowercase letter (assume-unchanged) or S (skip-worktree) first; mode 160000 is a submodule.
+    const tracked = (await git("ls-files", "-v", "-s", "-z", "--", ".")).split("\0");
+    if (tracked.some((e) => /^. 160000 /.test(e) || (/^[a-zS] /.test(e) && isAl(e)))) {
+      return undefined;
+    }
+    const others = (await git("ls-files", "--others", "-z", "--", ".")).split("\0");
+    if (others.some((e) => e.endsWith("/"))) return undefined; // a nested repository
+    const diff = ["diff", "--name-only", "--no-renames", "--relative", "-z", mergeBase, "--", "."];
+    const changed = (await git(...diff)).split("\0");
+    return [...new Set([...changed, ...others].filter(isAl))].sort();
   } catch {
     return undefined;
   }
@@ -196,11 +202,11 @@ export function changedTestsNote(source: ChangedSinceSource): string {
   const files = source.changedTestFiles;
   const tests =
     files === undefined
-      ? "changed tests are not measured, and LethAL could not check whether any test file changed"
+      ? "LethAL could not check whether any test file changed"
       : files.length === 0
         ? "no .al file of the test project changed"
-        : `changed tests are not measured: ${files.length} changed .al file(s) in the test project (${files.slice(0, 5).join(", ")}${files.length > 5 ? ` and ${files.length - 5} more` : ""})`;
-  return `NOT MEASURED (--changed-since ${source.ref}): ${tests}. Survivors on other lines were not looked for.`;
+        : `${files.length} .al file(s) of the test project changed: ${files.slice(0, 5).join(", ")}${files.length > 5 ? ` and ${files.length - 5} more` : ""}`;
+  return `NOT MEASURED (--changed-since ${source.ref}): changed tests (${tests}), and survivors on other lines.`;
 }
 
 const isAl = (p: string) => p.toLowerCase().endsWith(".al");

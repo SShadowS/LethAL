@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { IDENTITY_SCHEME } from "@lethal/schemata";
 import type { ExecutionBackend } from "../src/backend";
 import { readTargetSource } from "../src/baseline-snapshot";
-import { type RunCliConfig, runFromCli } from "../src/cli";
+import { type RunCliConfig, dryRunFromCli, runFromCli } from "../src/cli";
 import {
   changedLinesSince,
   changedTestFilesSince,
@@ -747,7 +747,43 @@ test("R1525: the changed test files are named, and 'not checked' is never 'none 
     expect(await changed(plain)).toBeUndefined();
     expect(await changed(join(root, "missing"))).toBeUndefined();
     expect(await changed(tests, "0".repeat(40))).toBeUndefined();
+    // Git would hide edits here: a flagged file, a nested repository, a submodule.
+    for (const flag of ["assume-unchanged", "skip-worktree"]) {
+      await git(root, ["update-index", `--${flag}`, "tests/Same.al"]);
+      expect(await changed(tests)).toBeUndefined();
+      await git(root, ["update-index", `--no-${flag}`, "tests/Same.al"]);
+    }
+    expect(await changed(tests)).toHaveLength(4);
+    await git(root, ["init", "-q", "tests/nested"]);
+    await writeFile(join(tests, "nested/N.al"), "n\n");
+    expect(await changed(tests)).toBeUndefined();
+    await rm(join(tests, "nested"), { recursive: true });
+    await git(root, ["update-index", "--add", "--cacheinfo", `160000,${base},tests/lib`]);
+    expect(await changed(tests)).toBeUndefined();
   } finally {
     for (const d of [root, other, plain]) await rm(d, { recursive: true, force: true });
+  }
+});
+
+test("R1525: a dry run with nothing to mutate names the changed tests too", async () => {
+  const root = await makeGitRepo({
+    "app/A.al": 'codeunit 79000 "A"\n{\n}\n',
+    "tests/app.json": "{}",
+    "tests/T.al": "t\n",
+  });
+  try {
+    await writeFile(join(root, "tests/T.al"), "edited\n");
+    await expect(
+      dryRunFromCli({
+        mode: "dry-run",
+        projectDir: join(root, "app"),
+        testDir: join(root, "tests"),
+        dbPath: join(root, "lethal.sqlite"),
+        configPath: join(root, "lethal.config.json"),
+        changedSince: "HEAD",
+      }),
+    ).rejects.toThrow("1 .al file(s) of the test project changed: T.al");
+  } finally {
+    await rm(root, { recursive: true, force: true });
   }
 });

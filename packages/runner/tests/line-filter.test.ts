@@ -296,7 +296,7 @@ test("the 'nothing to mutate' refusal names the changed tests of a --changed-sin
       );
     const files = ["A.al", "B.al", "C.al", "D.al", "E.al", "F.al"];
     expect(await messageWith({ ...SRC, changedTestFiles: files })).toContain(
-      "changed tests are not measured: 6 changed .al file(s) in the test project (A.al, B.al, C.al, D.al, E.al and 1 more)",
+      "changed tests (6 .al file(s) of the test project changed: A.al, B.al, C.al, D.al, E.al and 1 more)",
     );
     expect(await messageWith({ ...SRC, changedTestFiles: [] })).toContain(
       "no .al file of the test project changed",
@@ -362,7 +362,7 @@ describe("the report and the fingerprint", () => {
     // R1525: only --changed-since has a base to compare the tests with, so only it gets the line.
     expect(renderConsole(r)).not.toContain("NOT MEASURED");
     expect(renderConsole(sourced)).toContain(
-      "NOT MEASURED (--changed-since main): changed tests are not measured, and LethAL could not check whether any test file changed. Survivors on other lines were not looked for.",
+      "NOT MEASURED (--changed-since main): changed tests (LethAL could not check whether any test file changed), and survivors on other lines.",
     );
     const plain = buildReport({ caps: CAPS, buildSymbols: [] }, events);
     expect(plain.validity.caveats).not.toContain("line-narrowed");
