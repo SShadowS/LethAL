@@ -8,8 +8,8 @@ codeunit 79400 "Hang Logic"
     /// <summary>
     /// R53's shape, made deterministic.
     ///
-    /// Measured on Continia Document Output, M0013 is `negate-conditional` on
-    /// `until DOCustSetup.Next() = 0;` — which becomes `&lt;&gt; 0` and never terminates once the
+    /// First seen in a real project, on a table loop. `negate-conditional` on
+    /// `until MyItem.Next() = 0;` becomes `&lt;&gt; 0`, and such a loop never terminates once the
     /// recordset is exhausted, because `Next()` returns 0 forever from then on. That hang depends
     /// on table data, which makes it useless as a fixture: it would hang or not depending on what
     /// happened to be in the table when the run started.
@@ -81,7 +81,7 @@ codeunit 79400 "Hang Logic"
     /// never end).
     ///
     /// That is what makes `empty-block` on a `while` body structurally non-terminating: emptying the
-    /// body freezes the condition forever. MEASURED on `do-rel2/Cloud` at 19 `while` bodies, the
+    /// body freezes the condition forever. MEASURED on one real corpus at 19 `while` bodies, the
     /// largest of the three non-termination sources found so far, and larger than R173's 7.
     ///
     /// `loop-skip` asks the same question -- does anything notice if this body never runs -- as

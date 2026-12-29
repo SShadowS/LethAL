@@ -225,7 +225,7 @@
       "mutants": 29
     },
     "fixtures/sandbox-hang/src/HangLogic.Codeunit.al": {
-      "sha256": "0589cf6d3c94dcd684de247b68e75b50f7f9f6400ae43190dd42efa8da9f575e",
+      "sha256": "330f019ecab2710e00324d4405239958510826ddd4aa5a4c3b8ed372c601f4b4",
       "mutants": 39
     },
     "fixtures/sandbox-harden-answers/src/HardenAnswerKey.Codeunit.al": {

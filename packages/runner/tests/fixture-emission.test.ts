@@ -138,6 +138,8 @@ import { removeScratchDir } from "./helpers/scratch";
 // R1521: `memberHash` now holds where the member stands (its owners' headers, the object's type). All five manifests
 // re-pinned (was 378b515c, 4fadbddf, f88ec46b, bb544810, 18dc0ab8). Measured entry by entry: only `memberHash` moved, on
 // every entry, one new value for each old one; no `.al` file moved.
+// R1477: sandbox-hang's `HangLogic.Codeunit.al` re-pinned because three comment lines were reworded at equal UTF-16 length
+// (was a9df23d1). Its manifest did not move.
 const PINNED: Record<
   string,
   {
@@ -229,7 +231,7 @@ const PINNED: Record<
   "sandbox-hang": {
     selectorIds: { selectorId: 79449, controlId: 79448, tableId: 79447 },
     hashes: {
-      "HangLogic.Codeunit.al": "a9df23d1a933d461778fa8be7b2496b1879aadf49162295829829dfe51810759",
+      "HangLogic.Codeunit.al": "843f35ee892999a3e61383f5a25540b4d9618dac732e5ca058b61e88b6768f4e",
       "MutationRegister.Codeunit.al":
         "5dc811a3a1661531502dd68b7da0849c7973a76bb2fb04486ccb595b0e7acbab",
       "MutationSelector.Codeunit.al":
