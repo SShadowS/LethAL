@@ -48,12 +48,12 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
   `build-inputs-changed-during-run`.
 - **Known limit:** an update of the installed .NET or of a Business Central service folder is not seen (R1536). After such
   an update, use neither `--resume` nor `--skip-known-survivors`.
-- **Known limit:** the experimental switch `LETHAL_BC_REACH_PRUNE_REUSE=1` (stored replays, off by default) can use an old
-  replay after a change of a layout, translation, resource or permission file, of an assembly DLL, of the AL compiler or of
-  LethAL itself (R1527). Turn it off after such a change.
 
 ### Fixed
 
+- **The experimental switch `LETHAL_BC_REACH_PRUNE_REUSE=1` (stored replays, off by default) no longer uses an old replay
+  after a change** of a layout, translation, resource or permission file, of an assembly DLL, of the AL compiler or of LethAL
+  itself (R1527). Replays stored before this version are not used again; the next run stores new ones.
 - **False survivor: `--skip-known-survivors` no longer takes a survivor from a run with another verdict-changing switch**
   (R1519, R1544). Affected: `v0.1.0-alpha.4`, only on al-runner v3, and only a store that holds a run made with
   `LETHAL_V3_REACH_PRUNE=on`, `LETHAL_V3_CARRY_WALK=off` or `LETHAL_V3_CARRY_SKIP=off`. A later run without the switch

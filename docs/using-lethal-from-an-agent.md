@@ -1343,9 +1343,8 @@ not known:
   DLL that reads its data from one of the five file types above. On bcdev the tests use the server's own copy of a DLL, which LethAL does not compare.
 - **Not compared: the .NET and Business Central files that al-runner takes from outside these folders** (R1536). After an update of the
   installed .NET or of a BC service folder, use neither `--resume` nor `--skip-known-survivors`.
-- **Two features that are off by default compare less between runs.** `LETHAL_BC_REACH_PRUNE_REUSE=1` (stored replays) does not see
-  another AL compiler, another LethAL, a replaced .NET DLL or a changed layout, translation, resource or permission file: turn it off after
-  such a change. `--hybrid-from` does not see such a DLL or file either: make the al-runner report again first.
+- **`--hybrid-from`, which is experimental, compares less between runs** (R1528). It does not see a replaced .NET DLL or a changed layout,
+  translation, resource or permission file: make the al-runner report again first.
 - **Every file in the app folder that LethAL copies into its build counts,** a log or an earlier run's `--progress-out` file too. Only the
   run's own output files are left out. Write logs and reports outside the app folder.
 - **After such an edit, `resume-kills-measured-again`** says at the end how many old kills were killed again and how many were not.
