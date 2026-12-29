@@ -28,7 +28,7 @@ const READS_ANOTHER_RUN: Readonly<Record<string, { path: TakeOverPath; calls: nu
 /** Every other method of `ResultsStore`, and why it takes nothing over. */
 const TAKES_NOTHING_OVER: Readonly<Record<string, string>> = {
   "it writes, or it is about the file itself":
-    "abandonRun checkpoint clearRunTestDigests clearSnapshotSuspect close confirmClosedWorld confirmClosedWorldIdentityOnly createRun deletePublishOutcomes dropBaselineSnapshot dropBundlesOfResource finishRun invalidateBatch keepCarriedFacedTests keepFacedTests markBatchLost markDegradedWindow markPruneUnchecked markResumedAcrossRestart markSnapshotSuspect migrate pruneBundle recordArtifact recordBaselineSnapshot recordMutant recordMutantWithPrune recordPruneAudit recordPruneShadow recordPublishOutcome recordSnapshotReuse recordSourceHash recordTestResult recordWarmReplay revokeTestAppHash setBuildInputs setCarryHidden setDependencySourceSha256 setNumberingDigest setResumedFrom setRunIsolationChoice setRunTestAppHash setRunTestDigests setTestDigests setTwinTuples",
+    "abandonRun checkpoint clearRunTestDigests clearSnapshotSuspect close confirmClosedWorld confirmClosedWorldIdentityOnly createRun deletePublishOutcomes dropBaselineSnapshot dropBundlesOfResource finishRun invalidateBatch keepCarriedFacedTests keepFacedTests markBatchLost markDegradedWindow markPruneUnchecked markResumedAcrossRestart markSnapshotSuspect migrate pruneBundle recordArtifact recordBaselineSnapshot recordMutant recordMutantWithPrune recordPruneAudit recordPruneShadow recordPublishOutcome recordSnapshotReuse recordSourceHash recordTestResult recordWarmReplay revokeTestAppHash setBuildInputs setCarryHidden setDependencySourceSha256 setNumberingDigest setResumedFrom setRunIsolationChoice setRunTestAppHash setRunTestDigests setTestDigests setTestSource setTwinTuples",
   "it parses or decides, and reads no verdict":
     "parseAttribution parseCoveringTests parsePublishOutcome parseReach parseRunnerKind parseStopEvidence runMayLend runsWithAppFiles sessionIdLiveness",
   "it says which run, or what a run was":
@@ -38,7 +38,7 @@ const TAKES_NOTHING_OVER: Readonly<Record<string, string>> = {
   "it reads the times of this run and of the resumed one, for the slowdown check":
     "baselineOwnDurations",
   "it reads this run, or a command other than `lethal run` reads the run it was given":
-    "artifactRecordById artifactsForRun baselineTests batchMutantRows findWarmReplay groupedRows hasInstalledBundle installedBundle listPruneAudits listPruneShadow notPassTestsOf scoredByRun scoredInBatch testDigestParts testDigests trustedArtifactRecord",
+    "artifactRecordById artifactsForRun baselineTests batchMutantRows findWarmReplay groupedRows hasInstalledBundle installedBundle listPruneAudits listPruneShadow notPassTestsOf scoredByRun scoredInBatch testDigestParts testDigests testSource trustedArtifactRecord",
   "it holds publish sizes of a server": "publishOutcomeTiers publishOutcomes",
 };
 

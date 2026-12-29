@@ -86,7 +86,7 @@ import {
   diskCaseResolver,
   normaliseAppJsonPaths,
 } from "./app-json-paths";
-import { listPackageEntries } from "./app-package";
+import { listPackageEntries, readPackageEntry } from "./app-package";
 import {
   UpgradeClashRefusedError,
   UpgradeNotRestoredError,
@@ -645,6 +645,7 @@ import {
   recordKill,
   seedKill,
 } from "./test-order";
+import type { TestSource } from "./test-source";
 import {
   type ClosedWorld,
   OPEN_WORLD,
@@ -10534,6 +10535,7 @@ async function runSessionBody(
     testDigests,
     testDigestParts,
     testDigestDependencies,
+    digestedSource,
     testDigestInstalled,
     closedWorld: pendingClosedWorld,
     openWorldWhy,
@@ -11020,6 +11022,14 @@ async function runSessionBody(
       "0.0.0.0",
   });
   cfg.store.setBuildInputs(runId, buildInputs);
+  // R1540: kept with the digests, and only with them.
+  const keepTestSource = (s: DigestedSource): void =>
+    cfg.store.setTestSource(runId, {
+      buildSymbols: s.files === undefined ? testBuildSymbols : null,
+      manifest: s.manifest,
+      files: (s.files ?? testFiles).map((f) => [f.path, f.text] as const),
+    });
+  if (digestedSource !== undefined) keepTestSource(digestedSource);
   /**
    * R1523: called before each build, with the files it was just given (`copied`), after it, before that batch takes over or
    * writes a verdict, and once more at the end. A change makes this run's record false for the rows still to come, so the
@@ -11924,6 +11934,7 @@ async function runSessionBody(
       if ("why" in got) warnNoTestDigests(emit, got.why);
       else {
         cfg.store.setRunTestDigests(runId, got.digests, got.parts);
+        keepTestSource(got.source);
         digestedInstalled = envInstalled;
       }
     }
@@ -16556,6 +16567,12 @@ const UNREADABLE =
 /** R630: `UNREADABLE`, with the read's cause. */
 const unreadable = (cause: string): string => `${UNREADABLE}: ${cause}`;
 
+/** R1540: what the digests were taken from. No `files`: the test project's own, as the session read them at its start. */
+interface DigestedSource {
+  readonly manifest: TestSource["manifest"];
+  readonly files?: ReadonlyArray<{ path: string; text: string }>;
+}
+
 /** R389: a closed-world answer not yet confirmed after execution, and the digests it would give. */
 interface PendingClosedWorld {
   readonly guard: ClosedWorldResult;
@@ -16593,6 +16610,7 @@ async function testAppIdentity(
   testDigestInstalled?: InstalledAppsRead;
   /** R496 F9: the full dependency fingerprint the digests were taken over. */
   testDigestDependencies?: string;
+  digestedSource?: DigestedSource;
   /** R601 (review I3): why this session is open-world, when it is (no `closedWorld`). */
   openWorldWhy?: string;
 }> {
@@ -16680,12 +16698,16 @@ async function testAppIdentity(
       )
     : undefined;
   if (c !== undefined && "why" in c) return none(c.why);
+  // R1540: the source kept is the first read's, so the digests that may replace those must be of the same `app.json`.
+  if (c !== undefined && c.source.manifest[1] !== got.source.manifest[1])
+    return none("the test project's app.json changed while its digests were taken");
   return {
     testAppHash: guardedHash,
     bytesHash: guardedBytesHash,
     testDigests: got.digests,
     testDigestParts: got.parts,
     testDigestDependencies: got.dependencies,
+    digestedSource: got.source,
     ...(installed !== undefined ? { testDigestInstalled: installed } : {}),
     ...(c !== undefined
       ? { closedWorld: { guard, digests: c.digests, parts: c.parts, recheck: ask } }
@@ -16855,6 +16877,7 @@ async function digestsOf(
       readonly parts: TestDigestParts;
       /** The FULL fingerprint the digests were taken over (the parts keep only 16 hex), for F9. */
       readonly dependencies: string;
+      readonly source: DigestedSource;
     }
   | { readonly why: string }
 > {
@@ -16867,8 +16890,10 @@ async function digestsOf(
   }
   try {
     const published = sources.kind === "published";
+    const xml = published && readPackageEntry(Buffer.from(sources.pkg), "NavxManifest.xml");
+    // `appInputsOfPackage` throws for a package without that entry, so `text` is never the word "null".
     const inputs = published
-      ? appInputsOfPackage(sources.pkg)
+      ? { ...appInputsOfPackage(sources.pkg), text: String(xml) }
       : await readAppJsonInputs(cfg.testDir);
     const dependencies =
       takenDependencies ??
@@ -16883,7 +16908,15 @@ async function digestsOf(
         ...(installed !== undefined ? { installed: installed.digest } : {}),
       },
     );
-    return { digests, parts, dependencies };
+    return {
+      digests,
+      parts,
+      dependencies,
+      source: {
+        manifest: [published ? "NavxManifest.xml" : "app.json", inputs.text],
+        ...(published ? { files: sources.files } : {}),
+      },
+    };
   } catch (err) {
     if (err instanceof DependencyUnreadableError) {
       return {
