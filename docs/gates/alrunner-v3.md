@@ -687,11 +687,12 @@ leg, after SR, and it is NOT in `V3_GATE_LEGS`. It has no baseline file: its tab
 
 ### Leg SA: a stopped test runs once alone (R1530)
 
-Pre-committed here and in `itest/v3-stopped-alone-leg.ts` before its first run. A default itest leg, after TS, NOT in `V3_GATE_LEGS`. No baseline file: its table pins every row.
+The table and the counts were pre-committed in `itest/v3-stopped-alone-leg.ts` before the first run and have not changed. The test app has: in the first live run (2026-12-29) al-runner ran `S4`, so the leg had no stopped test and failed by name. A default itest leg, after TS, NOT in `V3_GATE_LEGS`. No baseline file: its table pins every row.
 
 - **What it proves:** a test that al-runner refuses because of an EARLIER test runs once alone at baseline, and marks the survivors whose own statement it runs there. No other gate leg has such a test.
 - **No fixture:** the leg WRITES an invented app (`SA_FILES`, ids 76400-76499) into its scratch folder. `S2_ChecksNothing` covers all of `Price` and checks nothing. `S3_TakesANumber` changes a number sequence that existed before the codeunit.
   `S4_StoppedAtTheRead` reads the sequence and is refused; alone it goes on, and calls `Price(2)`.
+- **Why `S4` is stopped** (measured on edge-add508f78, seven variants): both must hold. `S1_WritesARow` writes a row under `AutoRollback`, and `S3` runs `Commit()` before it takes the number. Without one of them al-runner runs `S4`.
 - **The 8 mutants all survive.** Five are marked, by `S4` alone (lines 7, 8, 9 twice and 11). The three on line 10 are NOT: `S4` reaches their procedure but not their statement, so a mark by procedure fails the leg.
 - **Counts:** 1 test refused, 0 of unknown reach, 0 not tried alone, 5 reached, 5 marked. The console line `reach of stopped tests (R1530)` comes once, with 1 refused, 1 run alone, 1 passed.
 - **Warning set:** none (predicted).

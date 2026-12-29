@@ -7561,7 +7561,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       .map((r) => `${r.codeunitId}.${r.method}`);
     const wall = ((monoNow() - started) / 1000).toFixed(1);
     console.warn(
-      `[lethal] al-runner-v3 reach of stopped tests (R1530): al-runner refused ${refs.length} test(s) because of an earlier test; ${out.size} of them ran once alone, without a mutant, to see what they reach, and ${passed} passed and can mark survivors (${wall} s)${without.length > 0 ? `; no reach for: ${without.join(", ")}` : ""}${ended}.`,
+      `[lethal] al-runner-v3 reach of stopped tests (R1530): al-runner refused ${refs.length} test(s) because of an earlier test; ${out.size} of them ran once alone with a usable answer, without a mutant, to see what they reach, and ${passed} passed and can mark survivors (${wall} s)${without.length > 0 ? `; no reach for: ${without.join(", ")}` : ""}${ended}.`,
     );
     return out;
   }

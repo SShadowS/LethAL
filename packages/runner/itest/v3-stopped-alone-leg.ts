@@ -1,7 +1,8 @@
 /**
  * Leg SA (R1530): a test that al-runner stops at baseline because of an EARLIER test runs once alone, and marks the survivors
  * whose own statement it runs there. The leg WRITES the app into its scratch folder, as leg TS does. Every row here was
- * derived by hand from the sources below, before the first run. Not in `V3_GATE_LEGS`.
+ * derived by hand before the first run. The first run had no stopped test, so the TESTS were changed; the rows were not.
+ * Not in `V3_GATE_LEGS`.
  */
 import { survivorMark } from "../src/not-run-survivors";
 import type { SessionReport } from "../src/report";
@@ -76,7 +77,7 @@ table 76452 "Stopped Row"
 }
 `,
   "tests/src/StoppedTests.Codeunit.al": `// Leg SA (R1530). S2 covers all of Price and checks nothing. S4 would kill, but S3 changed the sequence that it reads. al-runner
-// serves such a read after a plain S3; it stops S4 because S1 also writes a row under AutoRollback. Invented.
+// stops S4 only when S1 writes a row under AutoRollback AND S3 commits before it takes the number. Invented.
 codeunit 76450 "Stopped Tests"
 {
     Subtype = Test;
@@ -104,6 +105,7 @@ codeunit 76450 "Stopped Tests"
     [Test]
     procedure S3_TakesANumber()
     begin
+        Commit();
         if NumberSequence.Next('LETHALSTOPPED', false) = 0 then;
     end;
 
@@ -135,7 +137,7 @@ export const SA_TABLE: Readonly<Record<string, "marked" | "unmarked">> = {
 
 /** The console line of the step, up to its seconds. */
 export const SA_LINE =
-  "al-runner refused 1 test(s) because of an earlier test; 1 of them ran once alone, without a mutant, to see what they reach, and 1 passed and can mark survivors (";
+  "al-runner refused 1 test(s) because of an earlier test; 1 of them ran once alone with a usable answer, without a mutant, to see what they reach, and 1 passed and can mark survivors (";
 
 /** The report against `SA_TABLE` and its counts, then the step's console line, once. Pure. */
 export function judgeStoppedAloneLeg(
