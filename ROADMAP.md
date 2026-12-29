@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**41 of 1485 records have work left (`tracked: PR-NNN` names the coord task).**
+**40 of 1486 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -470,7 +470,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1449** · A report layout, resource folder or logo outside the project's own folder is not in LethAL's copy: the app under test is then silently built with a layout that alc makes, and a copied test project stops · [R1449.md](docs/roadmap/R1449.md) · closed 2026-12-15 — 0 of 917 projects here name such a path; reopen at the first project that does, and build…
 - **R1451** · A mutant that only a refused test would reach reads as bare `no-coverage`, which tells a user to write a test that exists; no way to name the test per mutant was right often enough · [R1451.md](docs/roadmap/R1451.md) · done (67fbdc09f)
 - **R1452** · The record of which files the reach prune pays for does not name the test order, so after a change of the order a run can use the other order's record for up to 7 days; cost only, no verdict · [R1452.md](docs/roadmap/R1452.md) · closed 2026-12-16 — a limit of cost only, no verdict depends on it; reopen when the prune's measuring runs…
-- **R1460** · al-runner v3: 166 of the 203 tests that do not pass in one large project's baseline pass when they run alone, and 154 of these also pass on BC one at a time; 163 of them are refused for one number sequence, the cause that R1282 found before · [R1460.md](docs/roadmap/R1460.md) · tracked: PR-910
+- **R1460** · al-runner v3: 166 of the 203 tests that do not pass in one large project's baseline pass when they run alone, and 154 of these also pass on BC one at a time; 163 of them are refused for one number sequence, the cause that R1282 found before · [R1460.md](docs/roadmap/R1460.md) · tracked: PR-860
 - **R1462** · al-runner v3, isolation `auto`: in a test codeunit that `auto` moved to `method`, a mutant that only state from an earlier test would reveal reads as a plain `survived`; nothing on the survivor says that its tests ran apart · [R1462.md](docs/roadmap/R1462.md) · done (2ba671dac)
 - **R1478** · Any LethAL Control call can get HTTP 500 from BC's own license check when its fresh session opens the company, before any AL runs · [R1478.md](docs/roadmap/R1478.md) · done (fd8623ac7)
 - **R1479** · A stopped BC test execution's line can receive a fresh committed result about 20 s after BC answered the stop; one shared suite name (LC1) per call may let the previous op's dying session write into the current call's line · [R1479.md](docs/roadmap/R1479.md) · closed 2026-12-19 — not shown exposed (PR-928's probe: P3/P4 0 foreign in 50 rounds, below 10 % at k=3)…
@@ -483,7 +483,8 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1511** · bcdev-client: one Ctrl-C killed the client driver in the middle of an op and quarantined the server · [R1511.md](docs/roadmap/R1511.md) · done (c038aa457)
 - **R1515** · `swap-rec-xrec` mutates `Rec.FieldNo(X)`, `Rec.TableCaption()` and `MaxStrLen(Rec.X)`, whose answer is probably the same on `xRec` · [R1515.md](docs/roadmap/R1515.md) · tracked: PR-968
 - **R1519** · al-runner v3 with `LETHAL_V3_REACH_PRUNE=on`: a partly pruned survivor is stored as if every covering test had run, so a later run without the switch can borrow it through `--skip-known-survivors` · [R1519.md](docs/roadmap/R1519.md) · tracked: PR-979
-- **R1521** · A trigger moved to another field, action or control with the same text looks unchanged to the carry rule: `--resume` gives it the old kill and `--skip-known-survivors` the old survivor, without a run · [R1521.md](docs/roadmap/R1521.md) · tracked: PR-983
+- **R1521** · A trigger moved to another field, action or control with the same text looks unchanged to the carry rule: `--resume` gives it the old kill and `--skip-known-survivors` the old survivor, without a run · [R1521.md](docs/roadmap/R1521.md) · done (d15e337cd)
+- **R1523** · A resume does not notice an edit in a file of the app that is not AL (a report layout, a translation, a resource): it carries the old kill, although no test may fail now · [R1523.md](docs/roadmap/R1523.md) · tracked: PR-983
 
 ## Product gaps a real project hits
 
@@ -1484,7 +1485,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1456** · A full Document Output run takes about 4 hours; three models (Fable 5.2, astra, neon) each propose, independently, how to make it much faster, with 2 hours as the stretch target · [R1456.md](docs/roadmap/R1456.md) · closed 2026-12-18 — PR-908 done: one large project's full run 15.2 % shorter from the two steps…
 - **R1457** · al-runner's cheaper login (Own) cannot help Document Output: an app codeunit with cached state, held by both codeunits with login subscribers, keeps nearly every test codeunit on the full login · [R1457.md](docs/roadmap/R1457.md) · closed 2026-12-16 — a limit, read and not run; reopen when al-runner gets a rule that proves the login leaves…
 - **R1458** · al-runner v3: one hanging mutant at the end of a run holds it alone while every other lane waits: 235 s of wall time in a full Document Output run; the order of the blocks cannot see it · [R1458.md](docs/roadmap/R1458.md) · closed 2026-12-17 — giving a hang's repeats to idle lanes is not worth new plumbing across lanes…
-- **R1459** · al-runner v3: tests that the baseline refused run again under every mutant on the way to a later passing test; on a full partner-project run one test codeunit takes about 30 % of the prefetch time that way, about 18,000 lane seconds · [R1459.md](docs/roadmap/R1459.md) · tracked: PR-910
+- **R1459** · al-runner v3: tests that the baseline refused run again under every mutant on the way to a later passing test; on a full partner-project run one test codeunit takes about 30 % of the prefetch time that way, about 18,000 lane seconds · [R1459.md](docs/roadmap/R1459.md) · closed 2026-12-29 — priced: the one exact form (a split inside an entry) costs 23 times what it saves
 - **R1461** · a report does not tell the user that many tests were refused for one cause that lies in an earlier test of their codeunit: it lists them one by one, and the cause stands only in each test's own refusal text · [R1461.md](docs/roadmap/R1461.md) · done (75b4a6fd3)
 - **R1463** · al-runner v3, costliest-last-window: a mutant that hangs looks cheap to the order in every run, because the order prices a block only by this run's baseline times; with the order on, a known hang most likely comes last each time, up to about 200 s of wall time per full run · [R1463.md](docs/roadmap/R1463.md) · done (f8d98cb0b)
 - **R1464** · al-runner v3: a covering test that stands behind tests refused at the baseline could run alone first, and today's entry only when it fails alone: the refused tests would then run again only for those mutants · [R1464.md](docs/roadmap/R1464.md) · closed 2026-12-17 — the owner ruled that `error` stays `error`; under that rule the gain does not pay for its…
