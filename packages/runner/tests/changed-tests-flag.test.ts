@@ -502,6 +502,26 @@ describe("--changed-tests, a whole session", () => {
     expect(exitCodeForReport(report)).toBe(3);
   });
 
+  test("R1553: a late error keeps the report when every answer so far was a marked survivor", async () => {
+    const w = await world();
+    await w.zed();
+    await w.run(BEFORE);
+    await w.third({ New: 1 });
+    spyOn(console, "error").mockImplementation(() => {});
+    const New: Behaviour = { enters: ["Open", "Zed"], kills: [] };
+    const { report, ran } = await w.run(
+      { ...BEFORE, New },
+      { ...flag, maxGuardsPerBatch: 1 },
+      (_method, backend) => {
+        backend.note = "[v3-only-alone-tests] C.T: refused";
+        if (backend.ran.length === 3) throw new AlRunnerV3DependencySkippedError(["x"]);
+      },
+    );
+    expect(ran[1]).toContain("New@Open");
+    expect(report.changedTests?.answers.length).toBeGreaterThan(0);
+    expect(exitCodeForReport(report)).toBe(3);
+  });
+
   test("a changed killer that is red now did not meet the mutant: not known, and no lost kill", async () => {
     const w = await world();
     await w.tests({ T: 2, N: 1 });

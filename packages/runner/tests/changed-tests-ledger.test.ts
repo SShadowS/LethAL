@@ -7,6 +7,7 @@ import {
   LedgerSumError,
   ledgerOf,
 } from "../src/changed-tests-ledger";
+import { WHY } from "../src/changed-tests-plan";
 import { UNSURE } from "../src/survivor-doubt";
 
 /** A kill by an unchanged test, its mutant proven: nothing but the baseline is missing. */
@@ -161,6 +162,11 @@ describe("asked", () => {
     expect(
       ledger(asked(), { outcomes: [ended("M1", "survived")] }).settled[0]?.note,
     ).toBeUndefined();
+  });
+  test("R1554: the time limit has no part in a mutant that no test reaches now", () => {
+    const checks = [check({ noLoss: [{ row: 1, why: WHY.timeLimit }] })];
+    expect(go(ended("M1", "survived"), { checks })).toBe(`not known: ${WHY.timeLimit}`);
+    expect(go(ended("M1", "no-coverage"), { checks })).toBe("not-reached");
   });
   test("something says that no result can settle it", () => {
     const row = asked({ noAnswer: "one is missing" });

@@ -5,6 +5,7 @@
 
 /**
  * Every mark the al-runner v3 code writes, by its text and not by its constant: an import would close a circle of modules.
+ * All of them start with `v3-` or `singleinstance-`; the other bracketed marks in the source are no doubt about a v3 survivor.
  * - `unsure`: a covering test may have passed for another reason than that it cannot see the mutant. No answer.
  * - `beside`: the answer stands, for the tests that ran; the note goes beside it.
  * - `none`: it says nothing against a survivor, or never stands on one.

@@ -220,8 +220,9 @@ report, not a score: `mutationScore` is null.
   the list does not name it, and the missing test is not mentioned at all.
 - A survivor that LethAL marks as possibly false (R1553) is `not-known`, with the mark as `why`, and never a lost kill. The
   mark `[v3-refused-test-nearby]` alone does not take the answer away: it stands beside it as `note`.
-- An older kill by time-out is never held or lost, unless both runs had the same `--mutant-timeout-ms`: without it the time
-  limit follows the slowest passing test, so it need not be the same in both runs (R1554).
+- An older kill by time-out is never held, and is not known if its mutant survives now, unless both runs had the same
+  `--mutant-timeout-ms`: without it the time limit follows the slowest passing test, so it need not be the same in both
+  runs (R1554). If no test reaches the mutant now, the kill is lost all the same.
 - When the app changed too, the summary says so. Run `--changed-since` for that part; the two flags do not go together.
 - Known limit: coverage places triggers by object only, so a kill in a trigger is measured or not known, never held.
 

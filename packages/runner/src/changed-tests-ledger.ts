@@ -3,6 +3,7 @@
  * Each row starts as "not known". `settle` is the only way out of that state, and only with a proof,
  * so a case nobody thought of is named and never lost in silence.
  */
+import { WHY } from "./changed-tests-plan";
 import { resolveKiller } from "./hybrid-gate";
 import type { SessionOutcome } from "./report";
 import { survivorDoubt } from "./survivor-doubt";
@@ -199,7 +200,9 @@ export function ledgerOf(f: LedgerFacts): ChangedTestsOlder {
     if (o.verdict !== "survived" && o.verdict !== "no-coverage")
       return { why: o.failureNote ?? `its mutant ended as ${o.verdict}` };
     const against = noLoss.get(r.row);
-    if (against !== undefined) return { why: against };
+    // No time limit has a part in a mutant that no test reaches: it did not run.
+    const byLimit = o.verdict === "no-coverage" && against === WHY.timeLimit;
+    if (against !== undefined && !byLimit) return { why: against };
     if (o.verdict === "no-coverage") return { now: "not-reached" };
     // Only a survivor ran every test that covers it, and each one passed (R198).
     if (r.together && o.failureNote?.includes(WALKED) !== true) return { why: LEDGER_WHY.noWalk };
