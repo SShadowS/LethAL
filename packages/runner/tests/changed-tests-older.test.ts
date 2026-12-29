@@ -49,7 +49,7 @@ const NOW: Now = {
   projectPath: "/p",
   session: { backend: "al-runner-v3", runnerBuild: "1 abc" },
   scope: {},
-  symbols: ["A", "B"],
+  symbols: ["B", "A"],
   fingerprint: "f",
   deps: "d",
   inputsChange: () => undefined,
@@ -114,7 +114,7 @@ describe("olderRunFor", () => {
       "other symbols",
       { buildSymbols: [] },
       {},
-      "preprocessor symbols (none), this build uses A, B",
+      "preprocessor symbols (none), this build uses B, A",
     ],
     [
       "a file of the test project",
