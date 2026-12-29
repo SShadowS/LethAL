@@ -1,5 +1,5 @@
-// PR-918: a fake al-runner's answers to the `login-replay` fact's requests, replayed from the RECORDED c45721d7d answers
-// (`__fixtures__/login-replay/*.json`, the result.json of the two premise probes). Shared by the contract tests'
+// PR-918: a fake al-runner's answers to the `login-replay` fact's requests, replayed from the RECORDED edge-add508f78 answers
+// (`__fixtures__/login-replay/*.json`, written from the fact's own probe, R1518). Shared by the contract tests'
 // `fakeServe` (every leg-C test that expects all facts to read `matches`) and by the fact's own tests.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -16,8 +16,13 @@ const load = (f: string): Recorded =>
   JSON.parse(
     readFileSync(join(import.meta.dir, "__fixtures__", "login-replay", f), "utf8"),
   ) as Recorded;
-/** The two premise probes' answers on c45721d7d: key `<mode>-<arm>`, one entry per request. */
+/** The probe's answers on edge-add508f78: key `<mode>-<arm>`, one entry per request. */
 export const RECORDED: Readonly<Record<LoginReplayApp, Recorded>> = {
+  p443: load("pr443-app-add508f78.json"),
+  p918: load("pr918-app-add508f78.json"),
+};
+/** The same on c45721d7d, before al-runner #11026: the old counts and the old CHECK lines. */
+export const RECORDED_BEFORE_11026: Readonly<Record<LoginReplayApp, Recorded>> = {
   p443: load("pr443-app-c45721d7d.json"),
   p918: load("pr918-app-c45721d7d.json"),
 };
@@ -42,12 +47,13 @@ const CU: Readonly<Record<string, number>> = {
   D: 50861,
   F: 50862,
   G: 50871,
+  H: 50872,
 };
 
 /**
- * Case 3's recorded c45721d7d answers (`/coord/handoff/PR-918/case3b.out`, `case3.out`): one `login start:` line per request.
- * CHECK variable unset: replayed 0,1,1,2. Variable SET (any value, "0" included): CHECK mode, nothing replays, and each line
- * ends in `; replay vs run: N checked, 0 differ`.
+ * Case 3's answers, one `login start:` line per request. CHECK variable unset: recorded on edge-add508f78 (R1518), replayed
+ * 0,1,1,2,3,3. Variable SET (any value, "0" included): CHECK mode, nothing replays, and each line ends in `; replay vs run: N
+ * checked, 0 differ; no kept start: 0` (derived from the recorded CHECK lines of the other two apps, not recorded itself).
  */
 const TAIL = "0 not imaged, 0 too large, 0 refused by the gate, 0 no key";
 export const IDS_UNSET = [
@@ -55,13 +61,20 @@ export const IDS_UNSET = [
   `login start: 1 replayed, 1 kept (0.0 MB), ${TAIL}`,
   `login start: 1 replayed, 2 kept (0.0 MB), ${TAIL}`,
   `login start: 2 replayed, 2 kept (0.0 MB), ${TAIL}`,
+  `login start: 3 replayed, 2 kept (0.0 MB), ${TAIL}`,
+  `login start: 3 replayed, 3 kept (0.0 MB), ${TAIL}`,
 ];
 const IDS_SET = [
-  `login start: 0 replayed, 1 kept (0.0 MB), ${TAIL}; replay vs run: 0 checked, 0 differ`,
-  `login start: 0 replayed, 1 kept (0.0 MB), ${TAIL}; replay vs run: 1 checked, 0 differ`,
-  `login start: 0 replayed, 2 kept (0.0 MB), ${TAIL}; replay vs run: 1 checked, 0 differ`,
-  `login start: 0 replayed, 2 kept (0.0 MB), ${TAIL}; replay vs run: 2 checked, 0 differ`,
-];
+  [1, 0],
+  [1, 1],
+  [2, 1],
+  [2, 2],
+  [2, 3],
+  [3, 3],
+].map(
+  ([kept, checked]) =>
+    `login start: 0 replayed, ${kept} kept (0.0 MB), ${TAIL}; replay vs run: ${checked} checked, 0 differ; no kept start: 0`,
+);
 
 /** One fake daemon (one spawn): counts its requests, and reads its arm from the env LethAL gave it. */
 export class LoginReplayFake {
@@ -97,8 +110,9 @@ export class LoginReplayFake {
       `  ${line}`,
       `[server] request ${index + 1} done in 1 ms`,
     ];
+    const letter = entry.includes("-H-") ? "H" : "G";
     return {
-      tests: [{ entry, name: "Codeunit50871.G1_Body", status: "pass" }],
+      tests: [{ entry, name: `Codeunit${CU[letter]}.${letter}1_Body`, status: "pass" }],
       stderr: `${stderr.join("\n")}\n`,
     };
   }
