@@ -49,8 +49,9 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 - **Known limit:** an update of the installed .NET is not seen (R1536). After such an update, use neither `--resume` nor
   `--skip-known-survivors`.
 - **Known limit:** on al-runner v3 a .NET call can still be answered from another BC build than the one in
-  `alRunnerV3.bcVersion`, when that build is not extracted on the machine or lacks the DLL (R1536). The new warning
-  `al-runner-v3-other-bc-build` says when that is possible, and what to do.
+  `alRunnerV3.bcVersion`, when that build is not extracted on the machine or lacks the DLL (R1536). It can also run on
+  another .NET version, when a newer build is extracted that uses one: builds of one BC minor run on .NET 8 or .NET 10. The
+  new warning `al-runner-v3-other-bc-build` says when either is possible, and what to do.
 
 ### Fixed
 

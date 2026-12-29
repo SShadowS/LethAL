@@ -1333,8 +1333,8 @@ not known:
   DLL that reads its data from one of the five file types above. On bcdev the tests use the server's own copy of a DLL, which LethAL does not compare.
 - **On al-runner v3 the BC builds that BcContainerHelper extracted on this machine count too** (R1536), because .NET calls load DLLs from
   them. LethAL gives al-runner the service folder of the build in `alRunnerV3.bcVersion`, after your own assembly folders. If that build is
-  not extracted, or lacks a DLL that a build al-runner would take has, the run warns `al-runner-v3-other-bc-build`: a test can then be answered from
-  the wrong build. The warning names the ways out. A change of these builds during a run stops it, and after one a resume goes on from scratch.
+  not extracted, or lacks a DLL that a build al-runner would take has, or runs on another .NET version than that build, the run warns
+  `al-runner-v3-other-bc-build`: a test can then be answered from the wrong build, or run on the wrong .NET. The warning names the ways out. A change of these builds during a run stops it, and after one a resume goes on from scratch.
 - **Not compared: the installed .NET, and what al-runner downloaded itself** (R1536). After an update of the installed .NET, use neither
   `--resume` nor `--skip-known-survivors`.
 - **Two features that are off by default compare less between runs.** `LETHAL_BC_REACH_PRUNE_REUSE=1` (stored replays) does not see
