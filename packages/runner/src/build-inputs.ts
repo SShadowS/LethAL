@@ -17,6 +17,8 @@ export interface BuildInputs {
   readonly alc?: string | null;
   /** sha256 of the client driver. Absent unless the session runs its tests through one. */
   readonly clientDriver?: string | null;
+  /** R1546: the BC company the tests ran in, as resolved: another one holds other data. Absent on a backend without a BC server. */
+  readonly company?: string | null;
   /** R1526: sha256 over the content of the assembly probing folders (`WatchedFolders`). Absent without such a folder. */
   readonly assemblies?: string | null;
   /** Every file but `.al` and app.json that a batch is built with: project path to sha256, sorted. `null`: not known, or
@@ -28,8 +30,8 @@ export interface BuildInputs {
   readonly mutantTimeoutMs: number | "auto";
 }
 
-/** What a backend says of the programs it builds and runs with (structural: `backend.buildTools()`). */
-export type BuildTools = Pick<BuildInputs, "alc" | "clientDriver">;
+/** What a backend says of the programs it builds and runs with, and where (structural: `backend.buildTools()`). */
+export type BuildTools = Pick<BuildInputs, "alc" | "clientDriver" | "company">;
 
 /** A stored `build_inputs`, checked. NULL is "not recorded" and stays `null`; anything malformed throws. */
 export function parseBuildInputs(value: string | null, runId: number): BuildInputs | null {
@@ -41,6 +43,7 @@ export function parseBuildInputs(value: string | null, runId: number): BuildInpu
       hash(v.lethal) &&
       (v.alc === undefined || hash(v.alc)) &&
       (v.clientDriver === undefined || hash(v.clientDriver)) &&
+      (v.company === undefined || hash(v.company)) &&
       (v.assemblies === undefined || hash(v.assemblies)) &&
       (v.appFiles === null || (typeof v.appFiles === "object" && !Array.isArray(v.appFiles))) &&
       (typeof v.mutantTimeoutMs === "number" || v.mutantTimeoutMs === "auto")
@@ -54,7 +57,7 @@ export function parseBuildInputs(value: string | null, runId: number): BuildInpu
 
 /** Why a run lends NOTHING to a session. */
 export interface BuildInputsRefusal {
-  readonly part: "lethal" | "clientDriver" | "alc" | "assemblies";
+  readonly part: "lethal" | "clientDriver" | "company" | "alc" | "assemblies";
   /** Another build of the app, not another way to measure it: the session goes on without the run. Else a resume stops. */
   readonly goesOn: boolean;
   readonly why: string;
@@ -114,6 +117,18 @@ function refusalOf(
           }
         : {}),
     };
+  if (differs(was.company, now.company)) {
+    const name = (v: string | null | undefined) => (v == null ? "not recorded" : `"${v}"`);
+    return {
+      part: "company",
+      why: `run ${runId} was measured in another BC company, or that is not known (its company: ${name(was.company)}, now ${name(now.company)}), and a test can end differently on another company's data (R1546)`,
+      ...(was.company != null
+        ? {
+            wayBack: `To use run ${runId}'s verdicts, set "company" in the config to "${was.company}" and pass --resume-run ${runId}.`,
+          }
+        : {}),
+    };
+  }
   if (differs(was.alc, now.alc))
     return {
       part: "alc",

@@ -1561,6 +1561,15 @@ describe("bcDevBackendConfig (Important 4 — coverageMode config surface)", () 
     expect(cfg.port).toBe(7050);
   });
 
+  it("R1546: the resolved company reaches the backend, which names it as a part a run is measured with", async () => {
+    const backend = (c: BcDevConfigSection) => new BcDevMcpBackend(bcDevBackendConfig(c, "p"));
+    expect(await backend({ ...RESOLVED_BCDEV, company: "B" }).buildTools()).toEqual({
+      company: "B",
+    });
+    const { company: _, ...none } = bcDevBackendConfig(RESOLVED_BCDEV, "p");
+    expect(await new BcDevMcpBackend(none).buildTools()).toEqual({ company: null });
+  });
+
   it("omits coverageMode when absent, leaving BcDevMcpBackend's own default in effect", () => {
     const cfg = bcDevBackendConfig(RESOLVED_BCDEV, "C:/proj");
     expect(cfg.coverageMode).toBeUndefined();

@@ -1322,6 +1322,7 @@ not known:
 |---|---|---|
 | The app: AL, `app.json`, a dependency's source, or another file it is built with (a layout, translation, resource, permission file) | Every kill is measured again. A survivor is kept where its own procedure is unchanged (R474). The baseline runs again | A survivor is skipped where its own procedure is unchanged (R474) |
 | LethAL's own files, or the client driver | Refused | Skips nothing |
+| On Business Central: the `company` (R1546; compared letter by letter, upper and lower case too) | Refused | Skips nothing |
 | The AL compiler (the version it prints), or a file in an assembly probing folder such as `.netpackages` (R1526) | Goes on from scratch, warning `resume-other-build` | Skips nothing |
 | On al-runner v3: a file in the folder of its .NET helper | Refused | Skips nothing |
 | `--mutant-timeout-ms` | Only a `timeout-killed` is measured again | A survivor is kept: its tests ran to their end |
