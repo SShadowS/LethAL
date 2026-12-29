@@ -462,6 +462,10 @@ describe("runSession: the line filter reaches both the mutant set AND the report
     });
   }
 
+  test("R1525: a session with nothing to mutate says what --changed-since did not measure", async () => {
+    await expect(runWith([{ file: FILE, start: 1, end: 2 }], SRC)).rejects.toThrow("NOT MEASURED");
+  });
+
   test("only IsOver's mutants run, and the report records the filter", async () => {
     const unfiltered = await runWith(undefined);
     const events: RunEvent[] = [];
