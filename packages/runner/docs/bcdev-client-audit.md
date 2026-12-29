@@ -158,6 +158,7 @@ count must equal the number of sites it claims. An unclaimed site, or a count th
 | packages/runner/src/orchestrator.ts | isBcdev(args.backend.capabilities().kind) | 1 | off | R1174's re-walk is off on a client run |
 | packages/runner/src/orchestrator.ts | if (caps.kind !== "al-runner-v3") return undefined; | 1 | same-as-bcdev | the unreached-table rule (R1427) is v3-only |
 | packages/runner/src/orchestrator.ts | if (kind !== "al-runner-v3") return undefined; | 1 | same-as-bcdev | no runner build on a client run |
+| packages/runner/src/orchestrator.ts | now.backend === "al-runner-v3" && run.runnerBuild !== now.runnerBuild | 1 | same-as-bcdev | the reason "another al-runner build" for a passed-over run (R1545) is v3-only |
 | packages/runner/src/orchestrator.ts | cfg.tierSlowdownStop === true && !isBcdev(caps.kind) | 1 | refuse:tier-slowdown-flag-backend | --tier-slowdown-stop is refused on a client run (TierSlowdownFlagBackendError; PR-466, merged in) |
 | packages/runner/src/orchestrator.ts | const slowdownMonitor: TierSlowdownMonitor | 1 | off | the tier-slowdown monitor watches headless bcdev runs; a client run builds none (PR-466, merged in) |
 | packages/runner/src/orchestrator.ts | if (!isBcdev(caps.kind)) { | 1 | refuse:bcdev-warm-up | --bcdev-warm-up is headless bcdev only; a client run (and al-runner-v3) is refused by name (PR-583) |

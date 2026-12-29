@@ -224,7 +224,7 @@ function assertNoUnsupportedObjectMix(headers: readonly ObjectHeader[], filePath
  */
 export function attributeHeader(
   headers: readonly ObjectHeader[],
-  spec: MutationSpec,
+  spec: Pick<MutationSpec, "before">,
   filePath: string,
 ): ObjectHeader {
   let best: ObjectHeader | undefined;

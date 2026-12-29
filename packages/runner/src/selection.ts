@@ -151,19 +151,39 @@ export function memberSiteOf(site: string, memberHash: string): string {
 }
 
 /** R391: the sorted `twinSiteOf` pairs that occur more than once, i.e. the tuples that have a
- *  twin in the same FILE. Built from the full numbered set (deployed sites plus reserved ones). */
+ *  twin in the same FILE. Built from the full numbered set (deployed sites plus reserved ones).
+ *  R1549: a numbered site is a twin of a DROPPED one too, or an edit outside the procedure can swap which of the two is
+ *  built, and a verdict or a mark moves to the other. */
 export function twinSitesOf(
   entries: readonly { readonly file: string; readonly tuple: string }[],
+  dropped: readonly DroppedSite[],
 ): string[] {
   const seen = new Set<string>();
   const twins = new Set<string>();
+  const gone = new Set(
+    dropped.map((d) => twinSiteOf(d.file, d.anyHash ? scopeOf(d.tuple) : d.tuple)),
+  );
   for (const e of entries) {
     const site = twinSiteOf(e.file, e.tuple);
-    if (seen.has(site)) twins.add(site);
+    if (seen.has(site) || gone.has(site) || gone.has(twinSiteOf(e.file, scopeOf(e.tuple))))
+      twins.add(site);
     else seen.add(site);
   }
   return [...twins].sort();
 }
+
+/** R1549: a site generation found and did not build, for a reason that can lie outside its procedure. */
+export interface DroppedSite {
+  readonly file: string;
+  /** `identityTupleOf`. */
+  readonly tuple: string;
+  /** A hang check refuses a site before its mutant is made, so nobody knows the exact node the mutant would replace:
+   *  it counts as a twin of every site of its operator in its procedure. */
+  readonly anyHash: boolean;
+}
+
+/** A tuple without its hash (`identityTupleOf`: hex, then `|`): `|object|scope|operator|major`. */
+const scopeOf = (tuple: string): string => tuple.slice(tuple.indexOf("|"));
 
 /**
  * R443: sha256 of a run's numbering OUTPUT: every numbered entry's (file with `/` separators,

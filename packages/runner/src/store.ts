@@ -41,6 +41,7 @@ import {
   serializeKey,
   twinSiteOf,
 } from "./selection";
+import { type TestSource, openTestSource, packTestSource } from "./test-source";
 import { TIER_SLOWDOWN_REASON_PREFIX } from "./tier-slowdown";
 import { RETIRED_V2_BACKEND, v2RetiredRun } from "./v2-retired";
 import { commonWorkDate } from "./workdate-guard";
@@ -442,6 +443,8 @@ export interface TestNarrowing {
 
 /** R896: the `runner_build` suffix of an `isolation: "auto"` run (always last). */
 export const ISOLATION_AUTO_BUILD_TAG = " isolation-auto";
+/** The way out where only `isolation: "auto"` keeps two runs apart. A clause: callers go on with ", so ...". */
+const ISOLATION_REMEDY = ` (to lend between two runs, set "isolation": "test" in the alRunnerV3 section for both; a test that passes only under "method" is then lost)`;
 
 /** PR-472: the `runner_build` of a bcdev run in the fixed test order, the default since R1412. A run with the kill ledger records NULL. */
 export const NO_KILL_LEDGER_BUILD_TAG = "no-kill-ledger";
@@ -509,7 +512,10 @@ export function backendBuildRefusal(
     return `run ${run.id} ran on ${run.backend} and this session runs ${session.backend}; a verdict is lent only within al-runner-v3 (R586)`;
   }
   if (run.runnerBuild === null || run.runnerBuild !== session.runnerBuild) {
-    return `run ${run.id} ran on al-runner-v3 build ${run.runnerBuild ?? "<unrecorded>"}, and this session runs ${session.runnerBuild ?? "<unknown>"}; a v3 verdict is lent only to the same build (R586)`;
+    const [was, is] = [run.runnerBuild ?? "", session.runnerBuild ?? ""];
+    const onlyIsolation =
+      was === is + ISOLATION_AUTO_BUILD_TAG || is === was + ISOLATION_AUTO_BUILD_TAG;
+    return `run ${run.id} ran on al-runner-v3 build ${run.runnerBuild ?? "<unrecorded>"}, and this session runs ${session.runnerBuild ?? "<unknown>"}; a v3 verdict is lent only to the same build (R586)${onlyIsolation ? ISOLATION_REMEDY : ""}`;
   }
   return undefined;
 }
@@ -870,6 +876,12 @@ CREATE TABLE IF NOT EXISTS bc_prune_audit (
   result TEXT NOT NULL,
   tests TEXT NOT NULL
 );
+-- R1540: the test source a run's digests were taken from (test-source.ts), once per distinct content; runs.test_source
+-- names the hash. The user's own source, like installed_bundles. Never pruned: about half a megabyte for 160 files.
+CREATE TABLE IF NOT EXISTS test_sources (
+  hash TEXT PRIMARY KEY,
+  gz BLOB NOT NULL
+);
 `;
 
 /**
@@ -901,6 +913,22 @@ const LENDABLE_SURVIVOR = [
 
 /** R1298: `abandonRun`'s suffix for a resume refused for baseline drift. */
 export const DRIFT_ABANDONED = "|abandoned:baseline-drift";
+/** R786: `abandonRun`'s suffix for a serve attempt that fell back to one-shot. */
+export const ABANDONED = "|abandoned";
+
+/** The backend `lethal verify` records its own runs under. Nothing finishes such a run, and none is ever resumed. */
+export const VERIFY_BACKEND = "lethal-verify";
+
+/** R1545: an unfinished run that `--resume` did not take, with what it chooses by. */
+export interface PassedOverRun {
+  readonly runId: number;
+  readonly backend: string;
+  readonly configFingerprint: string | null;
+  readonly identityScheme: number;
+  readonly runnerBuild: string | null;
+  /** It holds at least one verdict a resume may carry. */
+  readonly carries: boolean;
+}
 
 export class ResultsStore {
   readonly db: Database;
@@ -1147,6 +1175,8 @@ export class ResultsStore {
       ["runs", "test_narrowing TEXT", runCols],
       // R1538: JSON of `mutantScopeOf`, `{}` for a run over every mutant; NULL on an older row, read as "unknown".
       ["runs", "mutant_scope TEXT", runCols],
+      // R1540: the hash of the run's row in `test_sources`; NULL on an older row or with no digests, read as "unknown".
+      ["runs", "test_source TEXT", runCols],
       // PR-559 (R1280): the BC build (Base Application version) and the LethAL Control version a session WITH A
       // LEASE started on; NULL with no lease, or before PR-559, read as "unknown": a resume refuses it.
       ["runs", "bc_build TEXT", runCols],
@@ -1459,6 +1489,33 @@ export class ResultsStore {
     }
   }
 
+  /** R1540: keeps the source the run's test digests were taken from, once per distinct content. */
+  setTestSource(runId: number, source: TestSource): void {
+    const { hash, gz } = packTestSource(source);
+    this.db.transaction(() => {
+      // Written again when it is there: a damaged row heals.
+      this.db
+        .query(
+          "INSERT INTO test_sources (hash, gz) VALUES (?, ?) ON CONFLICT (hash) DO UPDATE SET gz = excluded.gz",
+        )
+        .run(hash, gz);
+      const changed = this.db
+        .query("UPDATE runs SET test_source = ? WHERE id = ?")
+        .run(hash, runId).changes;
+      if (changed !== 1) throw new Error(`store.ts: setTestSource: no run ${runId}`);
+    })();
+  }
+
+  /** R1540: that source, or `null` when it is unknown: none recorded, or a damaged row. */
+  testSource(runId: number): TestSource | null {
+    const row = this.db
+      .query(
+        "SELECT s.hash, s.gz FROM runs r JOIN test_sources s ON s.hash = r.test_source WHERE r.id = ?",
+      )
+      .get(runId) as { hash: string; gz: Uint8Array } | null;
+    return row === null ? null : openTestSource(row);
+  }
+
   /** R486, R495, R496: the run's test-app identity, whether it is proven, and its dependency
    *  fingerprint, written TOGETHER in one UPDATE so a hash never stands without its flag and a flag
    *  never without its fingerprint. `null` records "unknown", which no resume, history or snapshot
@@ -1608,7 +1665,9 @@ export class ResultsStore {
    *  rows changed (no such run) is a caller-contract violation and throws. */
   clearRunTestDigests(runId: number): void {
     const changed = this.db
-      .query("UPDATE runs SET test_digests = NULL, test_digest_parts = NULL WHERE id = ?")
+      .query(
+        "UPDATE runs SET test_digests = NULL, test_digest_parts = NULL, test_source = NULL WHERE id = ?",
+      )
       .run(runId).changes;
     if (changed !== 1) throw new Error(`store.ts: clearRunTestDigests: no run ${runId}`);
   }
@@ -1707,6 +1766,39 @@ export class ResultsStore {
       id: number;
     } | null;
     return row === null ? null : row.id;
+  }
+
+  /**
+   * R1545: every unfinished run of this project after run `after` (0: all), newest first, with what `findResumableRun`
+   * chooses by; a run of `lethal verify` is none. The store has no sign that a run is still going, so one of those reads
+   * as unfinished. `--resume` passed them over; this exists so it can name them with the reason.
+   */
+  unfinishedRunsAfter(q: {
+    projectPath: string;
+    after: number;
+    carryableVerdicts: readonly string[];
+  }): PassedOverRun[] {
+    const placeholders = q.carryableVerdicts.map(() => "?").join(", ");
+    const rows = this.db
+      .query(
+        `SELECT id, backend, config_fingerprint, COALESCE(identity_scheme, 1) AS scheme, runner_build, EXISTS (SELECT 1 FROM mutants m WHERE m.run_id = runs.id AND (${EFFECTIVE_VERDICT_SQL}) IN (${placeholders})) AS carries FROM runs WHERE project_path = ? AND id > ? AND finished_at IS NULL AND backend <> ? ORDER BY id DESC`,
+      )
+      .all(...q.carryableVerdicts, q.projectPath, q.after, VERIFY_BACKEND) as {
+      id: number;
+      backend: string;
+      config_fingerprint: string | null;
+      scheme: number;
+      runner_build: string | null;
+      carries: number;
+    }[];
+    return rows.map((r) => ({
+      runId: r.id,
+      backend: r.backend,
+      configFingerprint: r.config_fingerprint,
+      identityScheme: r.scheme,
+      runnerBuild: r.runner_build,
+      carries: r.carries === 1,
+    }));
   }
 
   /**
@@ -2138,7 +2230,7 @@ export class ResultsStore {
    * a suffix no real fingerprint has. A finished run is left alone. `suffix` says why (R1298: a resume
    * refused for baseline drift has its own, so `--resume-run` can name that reason).
    */
-  abandonRun(runId: number, suffix: "|abandoned" | typeof DRIFT_ABANDONED = "|abandoned"): void {
+  abandonRun(runId: number, suffix: typeof ABANDONED | typeof DRIFT_ABANDONED = ABANDONED): void {
     this.db
       .query(
         "UPDATE runs SET config_fingerprint = config_fingerprint || ? WHERE id = ? AND finished_at IS NULL AND config_fingerprint NOT LIKE '%|abandoned%'",
@@ -3469,7 +3561,7 @@ export class ResultsStore {
     ) {
       return {
         step: "backend-build",
-        why: `this session runs al-runner-v3 under "alRunnerV3.isolation": "auto", whose per-codeunit modes are chosen by its own baseline, so run ${run.id}'s verdicts are not lent to it (R896)`,
+        why: `this session runs al-runner-v3 under "alRunnerV3.isolation": "auto", whose per-codeunit modes are chosen by its own baseline, so run ${run.id}'s verdicts are not lent to it (R896)${ISOLATION_REMEDY}`,
       };
     }
     if (ctx.siteChecks?.() === true) return { step: "site" };
