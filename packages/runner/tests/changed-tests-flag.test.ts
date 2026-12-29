@@ -698,8 +698,9 @@ describe("--changed-tests, a whole session", () => {
 });
 
 describe("--changed-tests on the command line", () => {
+  // bcdev, because the command line refuses al-runner-v3 on Windows; the session, not the command line, refuses bcdev.
   const cli = (...more: string[]) =>
-    parseCliConfig(["run", "--project", "p", "--tests", "t", "--backend", "al-runner-v3", ...more]);
+    parseCliConfig(["run", "--project", "p", "--tests", "t", "--backend", "bcdev", ...more]);
   test("the limit", () => {
     expect(cli("--changed-tests")).toMatchObject({ changedTests: { maxTests: 100 } });
     expect(cli("--changed-tests", "--max-changed-tests", "7")).toMatchObject({
