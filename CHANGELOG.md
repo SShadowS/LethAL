@@ -54,10 +54,10 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 
 ### Fixed
 
-- **False survivor and false kill: on al-runner v3, .NET calls no longer load their DLLs from a newer BC build than the
-  one in `alRunnerV3.bcVersion`** (R1536). It happened when BcContainerHelper had extracted both builds on the machine and
-  every package was a local file, and nothing in the output said so. LethAL now gives al-runner the named build's own
-  service folder. If you have several builds of one BC major there and your tests use .NET, run again.
+- **False survivor: on al-runner v3, .NET calls no longer load their DLLs from a newer BC build than the one in
+  `alRunnerV3.bcVersion`** (R1536). Affected: `v0.1.0-alpha.4`, only on al-runner v3, when BcContainerHelper had extracted
+  both builds on the machine and every package was a local file. Nothing in the output said so. LethAL now gives al-runner
+  the named build's own service folder. If you have several builds of one BC major there and your tests use .NET, run again.
 - **False kill and false survivor: a .NET DLL replaced in an assembly probing folder no longer leaves old results in place**
   (R1526). Affected: `v0.1.0-alpha.4`, only on al-runner v3, in a run with `--resume` or `--skip-known-survivors` after a DLL
   was replaced under the same name, for example in `.netpackages`. A mutant whose tests call that DLL kept the result measured
