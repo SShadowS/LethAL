@@ -75,6 +75,7 @@ import {
   DuplicateArtifactRecordError,
   type ResultsStore,
   type TestNarrowing,
+  VERIFY_BACKEND,
 } from "./store";
 import {
   type CompiledTestApp,
@@ -2185,7 +2186,7 @@ export async function runVerify(
         // function, never `package:${hex}` built by hand.
         testAppHash: compiled.identity,
         projectPath: source.projectPath,
-        backend: "lethal-verify",
+        backend: VERIFY_BACKEND,
         appVersion: "0.0.0.0",
         // R585: verify sends named (mutant, test) pairs, not a baseline suite, so it records no
         // test scope; it lends no history (it records no proven test app either).

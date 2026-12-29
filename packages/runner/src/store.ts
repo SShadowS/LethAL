@@ -892,6 +892,11 @@ const LENDABLE_SURVIVOR =
 
 /** R1298: `abandonRun`'s suffix for a resume refused for baseline drift. */
 export const DRIFT_ABANDONED = "|abandoned:baseline-drift";
+/** R786: `abandonRun`'s suffix for a serve attempt that fell back to one-shot. */
+export const ABANDONED = "|abandoned";
+
+/** The backend `lethal verify` records its own runs under. Nothing finishes such a run, and none is ever resumed. */
+export const VERIFY_BACKEND = "lethal-verify";
 
 /** R1545: an unfinished run that `--resume` did not take, with what it chooses by. */
 export interface PassedOverRun {
@@ -1707,7 +1712,7 @@ export class ResultsStore {
 
   /**
    * R1545: every unfinished run of this project after run `after` (0: all), newest first, with what `findResumableRun`
-   * chooses by. `--resume` passed them over; this exists so it can name them with the reason.
+   * chooses by; a run of `lethal verify` is none. The store has no sign that a run is still going, so one of those reads as unfinished. `--resume` passed them over; this exists so it can name them with the reason.
    */
   unfinishedRunsAfter(q: {
     projectPath: string;
@@ -1717,9 +1722,9 @@ export class ResultsStore {
     const placeholders = q.carryableVerdicts.map(() => "?").join(", ");
     const rows = this.db
       .query(
-        `SELECT id, backend, config_fingerprint, COALESCE(identity_scheme, 1) AS scheme, runner_build, EXISTS (SELECT 1 FROM mutants m WHERE m.run_id = runs.id AND (${EFFECTIVE_VERDICT_SQL}) IN (${placeholders})) AS carries FROM runs WHERE project_path = ? AND id > ? AND finished_at IS NULL ORDER BY id DESC`,
+        `SELECT id, backend, config_fingerprint, COALESCE(identity_scheme, 1) AS scheme, runner_build, EXISTS (SELECT 1 FROM mutants m WHERE m.run_id = runs.id AND (${EFFECTIVE_VERDICT_SQL}) IN (${placeholders})) AS carries FROM runs WHERE project_path = ? AND id > ? AND finished_at IS NULL AND backend <> ? ORDER BY id DESC`,
       )
-      .all(...q.carryableVerdicts, q.projectPath, q.after) as {
+      .all(...q.carryableVerdicts, q.projectPath, q.after, VERIFY_BACKEND) as {
       id: number;
       backend: string;
       config_fingerprint: string | null;
@@ -2164,7 +2169,7 @@ export class ResultsStore {
    * a suffix no real fingerprint has. A finished run is left alone. `suffix` says why (R1298: a resume
    * refused for baseline drift has its own, so `--resume-run` can name that reason).
    */
-  abandonRun(runId: number, suffix: "|abandoned" | typeof DRIFT_ABANDONED = "|abandoned"): void {
+  abandonRun(runId: number, suffix: typeof ABANDONED | typeof DRIFT_ABANDONED = ABANDONED): void {
     this.db
       .query(
         "UPDATE runs SET config_fingerprint = config_fingerprint || ? WHERE id = ? AND finished_at IS NULL AND config_fingerprint NOT LIKE '%|abandoned%'",

@@ -1122,12 +1122,12 @@ describe("PR-340 test 13: LETHAL_V3_CARRY_WALK", () => {
     });
     expect(resumed.report.resumedFrom?.runId).toBe(1);
     expect(passed).toHaveLength(1);
-    expect(passed[0]).toContain("Run 2 is unfinished too");
+    expect(passed[0]).toContain("Run 2 is unfinished (or still running)");
     expect(passed[0]).toContain("it ran on al-runner-v3 build other alrunner");
     // Only runs of the other build are left: the refusal names the newest.
     store.db.run("UPDATE runs SET finished_at = 'x' WHERE id <> 2");
     await expect(go("-4", { resume: "last" })).rejects.toThrow(
-      /found no unfinished run to resume.* Run 2 is unfinished too.* build other alrunner/,
+      /found no unfinished run to resume.* Run 2 is unfinished .* build other alrunner/,
     );
   });
 
