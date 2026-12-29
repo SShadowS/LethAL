@@ -13,6 +13,7 @@ import { GapGroupingError, type GapRow, type GapTally, tallyGaps } from "./gaps"
 import type { Interpretation } from "./interpretation";
 import { spanCovered } from "./line-filter";
 import { positionOf } from "./mutation-elements";
+import type { NotRunSurvivors } from "./not-run-survivors";
 import {
   CAVEAT_INTERPRETATIONS,
   COVERAGE_NOT_MEASURED_INTERPRETATION,
@@ -329,6 +330,7 @@ import { refuseRetiredV2Report } from "./v2-retired";
  * 39: R1478 added the cause value `completion-unread` to `$.notMeasured[].cause`: our stop was confirmed, but the read
  * that shows whether the method had completed failed. A new value, so it bumps (R233); v38 (shipped in 0.1.0-alpha.4)
  * is frozen. R1486 (v39 still unreleased) adds the caveat value `tests-stale-part-refused`; R584 (likewise) `runtime-untested`.
+ * R1530 (likewise) adds six optional counts to `$.score.survivorsBesideUnrunTests`, for the survivors marked as possibly false.
  * R1543 (likewise) adds `$.survivors[].mark.memberHash` and `$.survivors[].mark.line`; a row without a hash has no `mark`.
  */
 export const EXPLAIN_SCHEMA_VERSION = 39;
@@ -442,14 +444,9 @@ export interface ExplainScore {
   /**
    * PR-381 (R1197): verbatim from `SessionReport.survivorsBesideUnrunTests`; present exactly when the report
    * has it. The words are the `survivors-beside-unrun-tests` caveat's interpretation above: this block adds
-   * only the three counts, because the projection authors no prose of its own.
+   * only the counts, because the projection authors no prose of its own.
    */
-  readonly survivorsBesideUnrunTests?: {
-    readonly survivors: number;
-    readonly notRunTests: number;
-    readonly sharingACodeunit?: number;
-    readonly onlyAloneTests?: number;
-  };
+  readonly survivorsBesideUnrunTests?: NotRunSurvivors;
 }
 
 /**

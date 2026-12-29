@@ -561,6 +561,13 @@ function fullCoverageReport(): SessionReport {
       notRunTests: 17,
       sharingACodeunit: 53,
       onlyAloneTests: 29,
+      refusedTests: 13,
+      refusedTestsWithoutReach: 3,
+      refusedTestsNotTriedAlone: 7,
+      reachedByRefusedTest: 41,
+      markedForBoth: 11,
+      markedSurvivors: 59,
+      scoreIfMarkedWereKills: 0.71,
     },
     // C02-01: batch 1 published (M0001's); batch 4 (M0002) did not, and batch 6's survivor is
     // carried, so this run names no artifact for it whatever `artifacts` holds.
@@ -620,7 +627,7 @@ function fullCoverageReport(): SessionReport {
 function derivedExplainLeafPaths(): readonly string[] {
   const src = join(import.meta.dir, "..", "src");
   return typeLeafPaths({
-    files: [join(src, "explain.ts"), join(src, "interpretation.ts")],
+    files: ["explain.ts", "interpretation.ts", "not-run-survivors.ts"].map((f) => join(src, f)),
     root: "ExplainOutput",
     expectedLeafTypeNames: [
       "Caveat",
@@ -655,6 +662,13 @@ const EXPLAIN_LEAF_PATHS: readonly string[] = [
   "$.score.survivorsBesideUnrunTests.notRunTests", // [verbatim] survivorsBesideUnrunTests.notRunTests
   "$.score.survivorsBesideUnrunTests.sharingACodeunit", // [verbatim] survivorsBesideUnrunTests.sharingACodeunit
   "$.score.survivorsBesideUnrunTests.onlyAloneTests", // [verbatim] survivorsBesideUnrunTests.onlyAloneTests, PR-856
+  "$.score.survivorsBesideUnrunTests.refusedTests", // [verbatim] the same field, R1530; so are the next six
+  "$.score.survivorsBesideUnrunTests.refusedTestsWithoutReach", // [verbatim]
+  "$.score.survivorsBesideUnrunTests.refusedTestsNotTriedAlone", // [verbatim]
+  "$.score.survivorsBesideUnrunTests.reachedByRefusedTest", // [verbatim]
+  "$.score.survivorsBesideUnrunTests.markedForBoth", // [verbatim]
+  "$.score.survivorsBesideUnrunTests.markedSurvivors", // [verbatim]
+  "$.score.survivorsBesideUnrunTests.scoreIfMarkedWereKills", // [verbatim]
   "$.caveats[].caveat", // [enum] Caveat
   "$.caveats[].interpretation.meaning", // [registry]
   "$.caveats[].interpretation.entailedNegative", // [registry]
@@ -979,12 +993,19 @@ describe("explain — the admissibility rule, made executable", () => {
     expect(out.score.scoreDescribes).toBe(report.validity.scoreDescribes);
     expect(out.score.reliability).toBe(report.validity.reliability);
     expect(out.score.mutationScore).toBe(report.mutationScore);
-    // PR-381, PR-856: the four counts are copied, each from its own field.
+    // PR-381, PR-856, R1530: the counts are copied, each from its own field.
     expect(out.score.survivorsBesideUnrunTests).toEqual({
       survivors: 91,
       notRunTests: 17,
       sharingACodeunit: 53,
       onlyAloneTests: 29,
+      refusedTests: 13,
+      refusedTestsWithoutReach: 3,
+      refusedTestsNotTriedAlone: 7,
+      reachedByRefusedTest: 41,
+      markedForBoth: 11,
+      markedSurvivors: 59,
+      scoreIfMarkedWereKills: 0.71,
     });
     // The five that were swappable. Asserted as one object so a swap between any pair shows as a
     // diff rather than as five independent equalities anyone could add four of.

@@ -535,6 +535,9 @@ export const GATE_WARNINGS: Readonly<Record<string, readonly string[]>> = {
       ],
     ]),
   ),
+  // R1530: a kept refusal in the last test, so no cut and no tail. Predicted, never observed: a difference on the first live
+  // run is pre-committed in an amendment (docs/gates/alrunner-v3.md, leg SA).
+  "al-runner-v3/SA": [],
   // R866: leg ISO's own session runs under --isolate-tests, which says so.
   "al-runner-v3/ISO": ["al-runner-v3-isolate-tests"],
   "al-runner-v3/S1E": [],

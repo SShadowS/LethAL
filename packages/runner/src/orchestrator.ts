@@ -64,6 +64,7 @@ import {
   varSectionUnparsed,
   writeInstrumentedProject,
 } from "@lethal/schemata";
+import { isStoppedByEarlierTest } from "./al-runner-rows";
 import {
   AlRunnerV3ServeFallbackWarmupError,
   CARRY_SKIP_ENV,
@@ -72,6 +73,7 @@ import {
   UNIT_ORDER_ENV,
   V3_SINGLEINSTANCE_NOTE,
   readCarrySkip,
+  refusedReachedNoteOf,
 } from "./al-runner-v3-backend";
 import {
   DEFAULT_VERDICT_SWITCHES,
@@ -434,6 +436,7 @@ import {
   windowMethodsTotal,
 } from "./mutant-windows";
 import { nestedProjectWarning } from "./nested-project";
+import { refusedReach } from "./not-run-survivors";
 import { checkObjectClashes, dependenciesOf } from "./object-clash";
 import { isRetrySafe, requiresUnsafeLatch } from "./operation-outcome";
 import {
@@ -6903,6 +6906,8 @@ interface CoveringPlan {
   readonly memberCountsByTest: ReadonlyMap<string, number>;
   /** R1431: see `StartedCoverageSplit.added`; absent where nothing was split by coverage. */
   readonly addedByStart?: ReadonlyMap<string, ReadonlySet<string>>;
+  /** R1530: the refused baseline tests that had run code of a mutant's procedure; absent where no baseline has them. */
+  readonly refusedReach?: ReturnType<typeof refusedReach>;
 }
 interface ScoreBatchInput {
   readonly batchIndex: number;
@@ -8411,6 +8416,9 @@ async function scoreBatch(scope: BatchScope, input: ScoreBatchInput): Promise<Sc
       );
     }
     baselineCompleted = baseline.length === tests.length;
+    // R1530: INSIDE the bracket too. A reused snapshot also: the session that stored it may have ended this step early.
+    if (baselineCompleted && !safety.isUnsafe)
+      await addAloneReach(backend, baseline, scope.baselineTimeoutMs);
   } finally {
     await backend.baselinePhase?.(false, baselineCompleted); // R948: closes the baseline's own daemon
   }
@@ -8552,6 +8560,16 @@ async function scoreBatch(scope: BatchScope, input: ScoreBatchInput): Promise<Sc
         // R949: a serve daemon answered, so flagged is unknown (never unflagged).
         ...(ranHere.has(b.ref) && b.verdict.outcome === "pass" && b.verdict.flaggedUnknown === true
           ? { flaggedUnknown: true as const }
+          : {}),
+        // R1530: also for a reused baseline: its rows keep the coverage.
+        ...(b.verdict.runnerRow === "runner-refused"
+          ? {
+              refused:
+                b.verdict.coverage !== undefined || typeof b.verdict.aloneCoverage === "object"
+                  ? ("reached" as const)
+                  : ("unknown" as const),
+              ...(isUntriedAlone(b) ? { notTriedAlone: true as const } : {}),
+            }
           : {}),
       };
     }),
@@ -8849,6 +8867,7 @@ async function scoreBatch(scope: BatchScope, input: ScoreBatchInput): Promise<Sc
     testCosts,
     memberCountsByTest: memberCounts,
     ...(plan.addedByStart !== undefined ? { addedByStart: plan.addedByStart } : {}),
+    ...(plan.refusedReach !== undefined ? { refusedReach: plan.refusedReach } : {}),
     groupRuns,
     sessionReuse,
     ...(scope.stopHungSessions !== undefined ? { stopHungSessions: scope.stopHungSessions } : {}),
@@ -12855,6 +12874,18 @@ async function runSessionBody(
       ): CoveringPlan | undefined => {
         const greenTests = baseline.filter((b) => b.verdict.outcome === "pass");
         if (greenTests.length < baseline.length) baselineGreenOverall = false;
+        // R1530: a survivor in a procedure a refused test had run is marked, and history never lends one.
+        const reachedByRefused = refusedReach(
+          baseline
+            .filter((b) => b.verdict.runnerRow === "runner-refused")
+            .map((b) => ({
+              ref: b.ref,
+              ...(b.verdict.aloneCoverage !== undefined && b.verdict.aloneCoverage !== "none"
+                ? { aloneCoverage: b.verdict.aloneCoverage }
+                : {}),
+              ...(b.verdict.coverage !== undefined ? { coverage: b.verdict.coverage } : {}),
+            })),
+        );
         // R644: whether history lends a candidate, given this session's covering sets (undefined: not a candidate, or
         // uncovered now).
         const historyLend = (
@@ -12865,6 +12896,9 @@ async function runSessionBody(
           if (faced === undefined || covering === undefined) return undefined;
           // R1523: the candidates were read before the build; a change since then has its own warning.
           if (takeOver.refused("history") !== undefined) return undefined;
+          // R1530: marked, so it runs again. "Only alone" is not asked here: the earlier run measured this survivor with
+          // its tests in a normal request, which is the better answer (a row that WAS only alone then is no candidate).
+          if (reachedByRefused(m).length > 0) return undefined;
           if (faced === null) return "no-record";
           return facedEveryCoveringTest(faced, covering) ? "lent" : "not-faced";
         };
@@ -13701,6 +13735,7 @@ async function runSessionBody(
           measuredDuration: measuredDurationOf(greenTests),
           memberCountsByTest: memberCounts,
           addedByStart,
+          refusedReach: reachedByRefused,
         };
       };
       scoringBatch = batchIdx;
@@ -15374,6 +15409,46 @@ export function lineEvidenceOf(
  */
 export function appendNote(existing: string | undefined, note: string): string {
   return existing !== undefined ? `${note} ${existing}` : note;
+}
+
+/** R1530: v3 refused this test only because of an earlier one, and it has not run alone yet. */
+const isUntriedAlone = (b: { readonly verdict: TestVerdict }) =>
+  b.verdict.runnerRow === "runner-refused" &&
+  b.verdict.aloneCoverage === undefined &&
+  isStoppedByEarlierTest(b.verdict.failureMessage);
+
+/** R1530: gives each test that v3 refused only because of an earlier one its `aloneCoverage`, where the backend tried it. */
+async function addAloneReach(
+  backend: Pick<ExecutionBackend, "aloneReach">,
+  baseline: Array<{ ref: TestMethodRef; verdict: TestVerdict }>,
+  timeoutMs: number,
+): Promise<void> {
+  const stopped = baseline.filter(isUntriedAlone);
+  if (stopped.length === 0) return;
+  const reach = await backend.aloneReach?.(
+    stopped.map((b) => b.ref),
+    timeoutMs,
+  );
+  for (const b of stopped) {
+    const aloneCoverage = reach?.get(b.ref);
+    if (aloneCoverage !== undefined) b.verdict = { ...b.verdict, aloneCoverage };
+  }
+}
+
+/** A survivor's note: the backend's own (R586), then the refused tests that reach it (R1530). */
+function survivorNoteOf(
+  args: {
+    readonly backend: Pick<ExecutionBackend, "survivorNote">;
+    readonly refusedReach?: CoveringPlan["refusedReach"];
+  },
+  covering: readonly TestMethodRef[],
+  m: MutantManifestEntry,
+): string | undefined {
+  const own = args.backend.survivorNote?.(covering, m);
+  const reachedBy = args.refusedReach?.(m) ?? [];
+  if (reachedBy.length === 0) return own;
+  const reached = refusedReachedNoteOf(reachedBy);
+  return own === undefined || own === "" ? reached : `${own} ${reached}`;
 }
 
 export function baselineReachOf(
@@ -17941,6 +18016,8 @@ interface RunMutantsArgs {
   readonly fullPerMutantTests?: ReadonlyMap<string, readonly TestMethodRef[]>;
   /** R1431: see `CoveringPlan.addedByStart`. */
   readonly addedByStart?: ReadonlyMap<string, ReadonlySet<string>>;
+  /** R1530: see `CoveringPlan.refusedReach`. */
+  readonly refusedReach?: CoveringPlan["refusedReach"];
   /** Which attribution path placed each mutant's covering tests — see `CoverageSplit.attribution`. */
   readonly coverageAttribution: ReadonlyMap<string, CoverageAttribution>;
   readonly baselineDuration: ReadonlyMap<string, number>;
@@ -18660,7 +18737,7 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
       const prunedSurvivor = () => {
         const modeNow = (cu: number) => args.backend.isolationOf?.(cu) ?? "test";
         const reach = reachWhy(m, fullCovering, args.baselineReach, modeNow).reach;
-        const survNote = args.backend.survivorNote?.(fullCovering, m);
+        const survNote = survivorNoteOf(args, fullCovering, m);
         const note = survNote !== undefined ? `${PRUNED_NOTE}; ${survNote}` : `${PRUNED_NOTE}`;
         args.reachTrace?.stage(m.mutantId, {
           file: m.file,
@@ -20450,7 +20527,7 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
     // R586 (I3): the backend's tagged note on a survivor (v3: a baseline refusal beside it).
     if (verdict === "survived") {
       // PR-303: over the FULL covering set; PR-327 (a): with the site, and appended (the survivor note first).
-      let note = args.backend.survivorNote?.(fullCovering, m);
+      let note = survivorNoteOf(args, fullCovering, m);
       if (carry?.kind === "walked" && note !== undefined) {
         // The walk answered the question the label raises: the label is replaced by its own note.
         note = note.replace(V3_SINGLEINSTANCE_NOTE, "").trim();

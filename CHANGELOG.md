@@ -48,6 +48,13 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
   `build-inputs-changed-during-run`.
 - **Known limit:** an update of the installed .NET or of a Business Central service folder is not seen (R1536). After such
   an update, use neither `--resume` nor `--skip-known-survivors`.
+- **On al-runner-v3, survivors that may be false are now marked** (R1530). A test that al-runner refuses kills nothing, so a mutant that
+  only it would kill reads `survived`. Two kinds get a mark: a refused test had run code of the mutant's procedure before its refusal,
+  or runs the mutant's statement when it runs alone (new, `[v3-refused-test-reached]`), and only tests that ran alone cover it (`[v3-only-alone-tests]`, which now names the refused test).
+  The report lists them, says how many tests were refused, and gives the score if every marked survivor were a kill. An unmarked survivor
+  can be false too: the marks see only tests that al-runner refused or stopped, not a test that ran and gave a wrong result. No verdict changes, `mutationScore` does not change, and `--fail-on-survivors` counts the marked ones.
+  `--skip-known-survivors` runs marked survivors again, and `--confirm-from` and `--hybrid-from` send the newly marked ones to BC, so
+  such runs take longer.
 
 ### Fixed
 

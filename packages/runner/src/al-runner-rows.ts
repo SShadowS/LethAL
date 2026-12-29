@@ -54,6 +54,10 @@ export const RUNNER_REFUSAL =
  */
 export const V3_REFUSAL_PREFIX = "NotRun: out-of-scope:";
 
+/** The two tags that mark a survivor as possibly false (R1406, R1530). Here, so the store can read them without the backend. */
+export const V3_ONLY_ALONE_TAG = "[v3-only-alone-tests]";
+export const V3_REFUSED_REACHED_TAG = "[v3-refused-test-reached]";
+
 /**
  * R1461: the cause of a refusal that names an earlier test of the same codeunit: that test changed a number
  * sequence or an isolated storage key that existed before it. Anchored at the head only; the tail after
@@ -75,6 +79,16 @@ export function parseEarlierTestCause(message: string): EarlierTestCause | undef
   if (test === undefined || name === undefined) return undefined;
   if (changed !== "number sequence" && changed !== "isolated storage key") return undefined;
   return { test, changed, name };
+}
+
+/**
+ * R1530: a refusal that is about an EARLIER test of the codeunit, not about this one, so the test may pass when it runs alone.
+ * Wider than `EARLIER_TEST_CAUSE` on purpose: it only decides which tests are tried alone.
+ */
+const STOPPED_BY_EARLIER_TEST =
+  /^NotRun: out-of-scope: (?:an earlier test of this codeunit|a test before this one in the codeunit did not pass|ran after refused test)/;
+export function isStoppedByEarlierTest(message: string | undefined): boolean {
+  return STOPPED_BY_EARLIER_TEST.test(message ?? "");
 }
 
 /** v3's timeout row message (`notRun: true`), anchored: `Test exceeded <N>s timeout.` One source (R895). */

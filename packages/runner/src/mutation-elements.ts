@@ -4,7 +4,7 @@ import { BCDEV_CLIENT } from "./backend";
 import { isClientFencedMode } from "./backend";
 import { CLIENT_NO_COVERAGE_TEXT } from "./client-mode";
 import { SURVIVING_VERDICTS } from "./equivalence-marks";
-import { notRunLine } from "./not-run-survivors";
+import { notRunLine, refusedMarkLines } from "./not-run-survivors";
 import { type MutantOutcome, type SessionReport, mutantRef } from "./report";
 
 /**
@@ -209,6 +209,11 @@ export function lossesFor(report: SessionReport): string[] {
   if (notRunText !== undefined) {
     losses.push(
       `${notRunText}: the viewer's own score carries no qualification. The text is on each survivor's description and in config.lethal (PR-381, R1197).`,
+    );
+  }
+  for (const line of refusedMarkLines(report)) {
+    losses.push(
+      `${line}: the counts are in config.lethal, and the viewer's score does not show them.`,
     );
   }
   if (report.backend === BCDEV_CLIENT && !isClientFencedMode(report.coverageMode)) {

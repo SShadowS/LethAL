@@ -662,6 +662,12 @@ export type RunEventInput =
         /** PR-387: the test body never ran (a rejected or unanswered call, a line-count answer). Not
          *  a statement about the test. Absent otherwise. */
         readonly notRun?: true;
+        /** R1530: al-runner v3 refused this test (`runnerRow` "runner-refused"). `reached`: the coverage it had before
+         *  the refusal, or of a run of it alone, is stored; `unknown`: neither is. Absent on every other row and in older streams. */
+        readonly refused?: "reached" | "unknown";
+        /** R1530: refused only because of an earlier test, and not run alone (no time, a stop, an error, no baseline daemon) or
+         *  without usable coverage there. */
+        readonly notTriedAlone?: true;
       }[];
     }
   | {
