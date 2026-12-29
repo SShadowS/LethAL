@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { type MutantManifestEntry, identityTupleOf } from "@lethal/schemata";
 import type { CoverageMode, StopEvidence } from "./backend";
+import type { TakeOver } from "./build-inputs";
 import type { LineRange } from "./line-filter";
 import {
   type CoverageAttribution,
@@ -158,8 +159,8 @@ export interface ResumeIndex {
     readonly current: CurrentCarrySide;
     /** R1523: both runs give a mutant the same least time (`BuildInputs.mutantTimeoutMs`); else no `timeout-killed` carries. */
     readonly sameTimeLimit: boolean;
-    /** R1523: the AL compiler was replaced during THIS run: from then on nothing carries, as from a run of another one. */
-    readonly compilerChanged?: () => boolean;
+    /** R1523: asked for every mutant. `runSession` always sets it; absent (unit callers), nothing changed. */
+    readonly takeOver?: TakeOver;
   };
   /** Keys seen more than once in the prior run, and therefore NOT carryable — see below. */
   readonly ambiguousKeys: number;

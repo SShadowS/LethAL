@@ -15,6 +15,7 @@ import { PRUNE_UNCHECKED_NOTE_PREFIX } from "./bc-reach-prune";
 import {
   type BuildInputs,
   type BuildInputsRefusal,
+  type TakeOver,
   buildInputsRefusal,
   parseBuildInputs,
   sameAppFiles,
@@ -451,6 +452,8 @@ export interface LendingSession {
   /** R1523: what this session builds and measures with, compared with the run's `build_inputs`. `runSession` always
    *  sets it; absent (unit callers), nothing of it is compared. */
   readonly buildInputs?: BuildInputs;
+  /** R1523: whether the session may still take anything over. `runSession` always sets it. */
+  readonly takeOver?: TakeOver;
 }
 
 /**
@@ -510,6 +513,8 @@ export function backendBuildRefusal(
 /** R619: why `ResultsStore.runMayLend` lends nothing, by step; `undefined` there = it lends. */
 export type LendRefusal =
   | { readonly step: "backend-build"; readonly why: string }
+  /** R1523: something changed during this run (`TakeOver`). */
+  | { readonly step: "changed-during-run"; readonly why: string }
   /** The site's own check refused, and has already said why. */
   | { readonly step: "site" }
   /** R1523: another LethAL, client driver or AL compiler. A resume stops, but for `alc`: then it goes on, carrying nothing. */
@@ -3435,6 +3440,8 @@ export class ResultsStore {
       readonly siteChecks?: () => boolean;
     },
   ): LendRefusal | undefined {
+    const changed = session?.takeOver?.refused(ctx.site === "resume-run" ? "resume" : ctx.site);
+    if (changed !== undefined) return { step: "changed-during-run", why: changed };
     const why = backendBuildRefusal(run, session);
     if (why !== undefined) return { step: "backend-build", why };
     // R896 (review 3): an `isolation: "auto"` session neither borrows history or a snapshot, nor (as

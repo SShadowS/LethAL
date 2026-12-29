@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { initParser } from "@lethal/engine";
 import type { MutantManifest, MutantManifestEntry } from "@lethal/schemata";
-import type { CompiledArtifact } from "../src/artifact";
+import { AlcCompileError, type CompiledArtifact } from "../src/artifact";
 import type {
   BackendCapabilities,
   BackendStatus,
@@ -13,7 +13,7 @@ import type {
   TestMethodRef,
   TestVerdict,
 } from "../src/backend";
-import type { BuildInputs, BuildTools } from "../src/build-inputs";
+import { type BuildInputs, type BuildTools, ownLethal } from "../src/build-inputs";
 import type { RunEvent } from "../src/events";
 import { runSession } from "../src/orchestrator";
 import { ResultsStore, type ResumeInputs } from "../src/store";
@@ -86,7 +86,16 @@ class ResourceBackend implements ExecutionBackend {
     private readonly tools: BuildTools,
     /** Called at every deploy (one a batch), after the batch folder was written. */
     private readonly onDeploy: (nth: number) => void | Promise<void>,
+    /** Given: the mutant on line LATER does not compile, and this is called at every compile without a deploy. */
+    private readonly breaks?: () => void,
   ) {}
+  private compile(manifest: MutantManifest): void {
+    if (
+      this.breaks !== undefined &&
+      manifest.mutants.some((m) => m.startLine === LATER && m.operatorName === OP)
+    )
+      throw new AlcCompileError(`${FILE}(1,1): error AL0118: the mutant does not compile`);
+  }
   private deploys = 0;
   private description = "";
   async buildTools(): Promise<BuildTools> {
@@ -122,6 +131,7 @@ class ResourceBackend implements ExecutionBackend {
     const manifest = JSON.parse(
       await readFile(join(instrumentedDir, "mutant-manifest.json"), "utf8"),
     ) as MutantManifest;
+    this.compile(manifest);
     this.byId = new Map(manifest.mutants.map((m) => [m.mutantId, m]));
     this.resource = await readFile(join(instrumentedDir, "res", "rule.txt"), "utf8");
     const app = JSON.parse(await readFile(join(instrumentedDir, "app.json"), "utf8"));
@@ -130,7 +140,10 @@ class ResourceBackend implements ExecutionBackend {
     await this.onDeploy(this.deploys);
     return null;
   }
-  async compileCheck(): Promise<void> {}
+  async compileCheck(dir: string): Promise<void> {
+    this.breaks?.();
+    this.compile(JSON.parse(await readFile(join(dir, "mutant-manifest.json"), "utf8")));
+  }
   async activate(id: string | null): Promise<void> {
     const m = id === null ? null : this.byId.get(id);
     if (m === undefined) throw new Error(`ResourceBackend: ${id} is not in the deployed manifest`);
@@ -200,6 +213,7 @@ async function world(store = new ResultsStore(":memory:")) {
       sidecar?: string;
       tools?: BuildTools;
       onDeploy?: (nth: number) => void | Promise<void>;
+      breaks?: () => void;
     } = {},
   ) => {
     await Bun.write(join(dirs.projectDir, "res", "rule.txt"), resource);
@@ -209,6 +223,7 @@ async function world(store = new ResultsStore(":memory:")) {
       test.sidecar ?? "none",
       test.tools ?? {},
       test.onDeploy ?? (() => {}),
+      test.breaks,
     );
     events.length = 0;
     const emit = [(e: RunEvent) => events.push(e)];
@@ -644,14 +659,18 @@ describe("R1523: a file edited while the run is on", () => {
     }
   });
 
-  // The run that is itself a resume: a survivor carries over an edit, but never over another compiler.
-  test("the compiler is updated in place during a RESUMED run: from then on not even a survivor is carried", async () => {
-    for (const [now, carried] of [
-      ["18.1.1", 2],
-      ["18.1.2", 1],
-    ] as const) {
+  // The run that is itself a resume. The change comes while batch 1 is built: another compiler or LethAL may have built it,
+  // so it carries nothing; of an edited file it has the old text, so only batch 2 carries nothing.
+  for (const [what, carried] of [
+    ["nothing", 2],
+    ["the resource", 1],
+    ["the compiler", 0],
+    ["LethAL", 0],
+  ] as const) {
+    test(`${what} changes during a RESUMED run: ${carried} of 2 batches carry their survivors`, async () => {
       const run = await twoBatches();
       const tools: { alc: string } = { alc: "18.1.1" };
+      let lethalChanged = false;
       await run("lax", false, { maxGuardsPerBatch: 1 }, { tools });
       run.store.db.run("UPDATE runs SET finished_at = NULL"); // as if it died at its very end
       const objects = () =>
@@ -663,20 +682,53 @@ describe("R1523: a file edited while the run is on", () => {
       await run(
         "lax",
         false,
-        { resume: 1, maxGuardsPerBatch: 1 },
+        {
+          resume: 1,
+          maxGuardsPerBatch: 1,
+          lethalWatch: { sha256: ownLethal().sha256, unchanged: () => !lethalChanged },
+        },
         {
           tools,
-          onDeploy: (nth) => {
-            if (nth === 1) tools.alc = now;
+          onDeploy: async (nth) => {
+            if (nth !== 1) return;
+            if (what === "the compiler") tools.alc = "18.1.2";
+            if (what === "LethAL") lethalChanged = true;
+            if (what === "the resource")
+              await Bun.write(join(run.dirs.projectDir, "res", "rule.txt"), "lax again");
           },
         },
       );
       expect(objects()).toEqual({ n: carried });
-      expect(run.warned("resume-recorded-not-carried")).toEqual(
-        carried === 2 ? [] : [expect.stringContaining("compiler-changed")],
+      const said = run.warned("resume-recorded-not-carried");
+      expect(said).toHaveLength(2 - carried);
+      for (const s of said) expect(s).toContain("changed-during-run");
+      expect(run.warned("build-inputs-changed-during-run")).toHaveLength(carried === 2 ? 0 : 1);
+    });
+  }
+
+  // The survivors history may lend are read before the build. This batch is built twice, with the change in between.
+  for (const changes of [false, true]) {
+    test(`history, a batch built again without a breaking mutant, the compiler ${changes ? "replaced in between: the survivor is measured" : "the same: the survivor is skipped"}`, async () => {
+      const run = await world();
+      const tools: { alc: string } = { alc: "18.1.1" };
+      await run("lax", false, {}, { tools });
+      const again = await run(
+        "lax",
+        false,
+        { skipKnownSurvivors: true },
+        {
+          tools,
+          breaks: () => {
+            if (changes) tools.alc = "18.1.2";
+          },
+        },
       );
-    }
-  });
+      expect(run.later()).toBe("error"); // the mutant that does not compile
+      expect(again).toEqual(
+        changes ? { verdict: "survived", ran: true } : { verdict: "known-survivor", ran: false },
+      );
+    });
+  }
 
   test("the compiler gives no version once: no change", async () => {
     const run = await twoBatches();

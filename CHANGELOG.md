@@ -35,6 +35,10 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 - **After an edit, `--resume` keeps old survivors where the code around them is unchanged, and measures every kill again**
   (R1523). So a resume after an edit takes longer.
 - **Another AL compiler: a resume goes on from scratch** and says so at the start (R1523).
+- **After a change during a run, that run takes over nothing more from another run** (R1523): a file of the app, the AL
+  compiler or LethAL itself. It warns `build-inputs-changed-during-run`.
+- **Known limit:** a .NET DLL replaced under the same name in an assembly probing folder is not seen. After such a
+  change, use neither `--resume` nor `--skip-known-survivors`.
 
 ### Fixed
 

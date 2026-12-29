@@ -225,6 +225,7 @@ import {
   type BuildInputsRefusal,
   type BuildTools,
   type LethalWatch,
+  TakeOver,
   appFilesChange,
   buildInputsRefusal,
   ownLethal,
@@ -4445,6 +4446,8 @@ async function reuseSetupOf(
   const run = scope.reuseRun;
   if (reuse === undefined || memo === undefined || run === undefined) return undefined;
   if (snap === undefined) return off("this batch has no snapshot context");
+  const changed = snap.lendingSession?.takeOver?.refused("reach-evidence");
+  if (changed !== undefined) return off(changed);
   const r = await reuseBatchParts({
     batchDir: snap.batchDir,
     testDir: snap.testDir,
@@ -6113,6 +6116,8 @@ function resolveResume(
         throw new Error(
           `${flag}: ${r.why}; none of its verdicts is carried. Drop the resume flag to run from scratch.`,
         );
+      case "changed-during-run": // the resume is resolved before the first check, so this cannot happen
+        throw new Error(`${flag}: ${r.why}`);
       case "site":
         throw new Error(
           `${flag}: a resume site check returned a refusal instead of throwing (R619)`,
@@ -8163,6 +8168,7 @@ async function scoreBatch(scope: BatchScope, input: ScoreBatchInput): Promise<Sc
           switch (refused.step) {
             case "backend-build":
             case "build-inputs":
+            case "changed-during-run":
               emit({
                 type: "warning",
                 code: "snapshot-backend-build-changed",
@@ -10476,8 +10482,10 @@ async function runSessionBody(
     mutantTimeoutMs:
       cfg.mutantTimeoutMs ?? (isLocalRunner(caps.kind) ? "auto" : MIN_MUTANT_BUDGET_MS),
   };
+  const takeOver = new TakeOver();
   const lendingSession: LendingSession = {
     buildInputs,
+    takeOver,
     backend: backendName,
     // R857: part of what lends, so a run under --isolate-tests lends nothing to a default run, and
     // the other way, by the one check every lend passes.
@@ -10787,11 +10795,10 @@ async function runSessionBody(
   });
   cfg.store.setBuildInputs(runId, buildInputs);
   /**
-   * R1523: called with the files a batch was just built with (`copied`), before that batch writes a row or a baseline, and
-   * once more at the end without them. A file that is no longer what this run recorded makes that record false for the
-   * rows still to come, so the part becomes "not known" in the store FIRST: a run that dies right after lends nothing.
-   * The compiler is asked again too (an editor's update replaces it in place). Not seen: one replaced between this check
-   * and the batch's compile, moments later, and put back before the next check.
+   * R1523: called before each build, with the files it was just given (`copied`), after it, before that batch takes over or
+   * writes a verdict, and once more at the end. A change makes this run's record false for the rows still to come, so the
+   * part becomes "not known" in the store FIRST: a run that dies right after lends nothing. And from then on this run
+   * takes nothing over (`TakeOver`). Not seen: a compiler replaced and put back between two of these checks.
    */
   const checkBuildInputs = async (copied?: Readonly<Record<string, string>>): Promise<void> => {
     const changes: string[] = [];
@@ -10800,7 +10807,7 @@ async function runSessionBody(
       (await buildToolsOf(cfg.backend)).alc ?? (await buildToolsOf(cfg.backend)).alc ?? null;
     if (buildInputs.alc != null && alc !== buildInputs.alc) {
       changes.push(`the AL compiler (${buildInputs.alc}, now ${alc ?? "not known"})`);
-      buildInputs.alc = null; // a resume carries nothing from here on (`carryRule.compilerChanged`)
+      buildInputs.alc = null;
       buildInputs.appFiles = null;
     }
     if (copied !== undefined && buildInputs.appFiles !== null) {
@@ -10815,11 +10822,12 @@ async function runSessionBody(
       changes.push("LethAL's own files");
     }
     if (changes.length === 0) return;
+    takeOver.stop(changes.join(" and "));
     cfg.store.setBuildInputs(runId, buildInputs);
     emit({
       type: "warning",
       code: "build-inputs-changed-during-run",
-      message: `[lethal] run ${runId}: ${changes.join(" and ")} changed during this run, so its verdicts were not all measured on one state (R1523). ${buildInputs.lethal === null ? "No later run takes anything over from it, and it cannot be resumed." : buildInputs.alc === null ? "No later run takes anything over from it." : "A later run takes over none of its kills and none of its baselines."} Leave these files alone until a run ends, and start again from scratch for one report on one state.`,
+      message: `[lethal] run ${runId}: ${changes.join(" and ")} changed during this run, so its verdicts were not all measured on one state (R1523). From here on it takes nothing over from another run. ${buildInputs.lethal === null ? "No later run takes anything over from it, and it cannot be resumed." : buildInputs.alc === null ? "No later run takes anything over from it." : "A later run takes over none of its kills and none of its baselines."} Leave these files alone until a run ends, and start again from scratch for one report on one state.`,
     });
   };
   // PR-606 (delta review 1): the run's own marker, written before any mutant and never caught, so the resume refusal
@@ -11136,17 +11144,10 @@ async function runSessionBody(
         ...(union.size > 0 && keepRefusal ? { carryDisabled: union } : {}),
         // R391: the resumed run's generation facts against this session's.
         carryRule: {
-          // R1523: an app file changed during this run: from then on the resumed run's are not the same either.
-          recorded: {
-            ...resolvedResume.recorded,
-            get sameAppFiles() {
-              return resolvedResume.recorded.sameAppFiles && buildInputs.appFiles !== null;
-            },
-          },
+          recorded: resolvedResume.recorded,
           current: carryCurrent,
           sameTimeLimit: resolvedResume.sameTimeLimit,
-          // A run resumes only with the same, known compiler (or a backend that names none), so `null` came later.
-          compilerChanged: () => buildInputs.alc === null,
+          takeOver,
         },
       },
     };
@@ -12650,6 +12651,7 @@ async function runSessionBody(
       }
       if (!("done" in attempt))
         throw new Error("runSession: the deploy attempt ended with no outcome");
+      await checkBuildInputs(); // R1523: after the build too, a second one included
       compiled = attempt.done;
       // 3d. provenance: correct the run row with what was ACTUALLY compiled and deployed —
       // createRun could only write a placeholder. Backends with no compiled artifact
@@ -12764,6 +12766,8 @@ async function runSessionBody(
         ): "lent" | "no-record" | "not-faced" | undefined => {
           const faced = candidates.get(m.mutantId);
           if (faced === undefined || covering === undefined) return undefined;
+          // R1523: the candidates were read before the build; a change since then has its own warning.
+          if (takeOver.refused("history") !== undefined) return undefined;
           if (faced === null) return "no-record";
           return facedEveryCoveringTest(faced, covering) ? "lent" : "not-faced";
         };
@@ -13577,8 +13581,12 @@ async function runSessionBody(
             hybridPlan.tests,
             baseline.map((b) => qualifiedTestName(b.ref)),
           );
-          const gated = gateBatch(hybridPlan, remaining, toExecute, (id) =>
-            perMutantTests.get(id)?.map((ref) => qualifiedTestName(ref)),
+          const gated = gateBatch(
+            hybridPlan,
+            remaining,
+            toExecute,
+            (id) => perMutantTests.get(id)?.map((ref) => qualifiedTestName(ref)),
+            takeOver,
           );
           toExecute = gated.toExecute;
           emit({
@@ -15846,11 +15854,11 @@ export function resumeCarryDecision(a: {
   // which would name the wrong cause. A survivor keeps R474's rule. (Across a restart every kill is re-run anyway.)
   const rule = index.carryRule;
   const old = carried ?? recordedVerdictOf(index, m);
-  if (rule?.compilerChanged?.() === true && old !== undefined && old.verdict !== "no-coverage")
+  const changed = rule?.takeOver?.refused("resume");
+  if (changed !== undefined && old !== undefined && old.verdict !== "no-coverage")
     return {
       kind: "rerun",
-      because:
-        "compiler-changed (R1523: the AL compiler was replaced during this run, so nothing measured with the old one is carried any more)",
+      because: `changed-during-run (${changed})`,
       ...(isRecordedKill(old) ? { killMs: old.durationMs } : {}),
     };
   if (a.restart === undefined && rule !== undefined && old !== undefined && isRecordedKill(old)) {

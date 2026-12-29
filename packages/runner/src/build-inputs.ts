@@ -112,6 +112,36 @@ export function buildInputsRefusal(
   return undefined;
 }
 
+/**
+ * R1523: everything a run can take over from ANOTHER run. `r1523-take-over.test.ts` holds this list against the source: a
+ * new way to read another run's results fails there until it asks `TakeOver` too.
+ */
+export const TAKE_OVER_PATHS = [
+  "resume", // `resumeCarryDecision`: a kill or survivor of the resumed run
+  "history", // `historyLend`: a survivor under --skip-known-survivors
+  "snapshot", // a stored baseline
+  "hybrid", // `gateBatch`: a verdict of the al-runner-v3 report
+  "reach-evidence", // `reuseSetupOf`: stored replays of the BC reach prune
+] as const;
+export type TakeOverPath = (typeof TAKE_OVER_PATHS)[number];
+
+/**
+ * R1523: the ONE answer to "may this run still take anything over?". Any change seen while the run is on stops it for all
+ * paths and for good: what was measured before the change says nothing sure about a build made after it. Ask at the moment
+ * something is taken over, never earlier: a batch can be built twice, with a change in between.
+ */
+export class TakeOver {
+  private stopped: string | undefined;
+  /** `what`: the names of what changed. */
+  stop(what: string): void {
+    this.stopped ??= `${what} changed during this run, so it takes nothing over from another run any more (R1523)`;
+  }
+  /** Why `path` may take nothing over; `undefined`: it may. */
+  refused(_path: TakeOverPath): string | undefined {
+    return this.stopped;
+  }
+}
+
 /** The app's other files that differ between two runs; `undefined` when not known. */
 export function appFilesChange(
   was: Pick<BuildInputs, "appFiles"> | null | undefined,

@@ -7,9 +7,11 @@
  * event. A trusted, undrawn mutant is never recorded: no verdict, no store row (spec r2, amendment 1 item 11).
  */
 import type { MutantManifestEntry } from "@lethal/schemata";
+import type { TakeOver } from "./build-inputs";
 import { asSessionReport, partialReason, scopeOfReport } from "./confirm";
 import {
   type AuditRates,
+  type HybridGateDecision,
   type HybridGateReason,
   HybridInputMeasureModeError,
   type HybridRunFacts,
@@ -201,6 +203,8 @@ export function gateBatch(
   batchMutants: readonly MutantManifestEntry[],
   toExecute: readonly MutantManifestEntry[],
   covering: (mutantId: string) => readonly string[] | undefined,
+  /** R1523: BC runs every mutant that v3's verdict would have stood for, once this refuses. */
+  takeOver?: TakeOver,
 ): { readonly toExecute: MutantManifestEntry[]; readonly decisions: HybridDecisionRecord[] } {
   const index = new Map(plan.tests.map((t, i) => [t, i]));
   const missing: string[] = [];
@@ -214,7 +218,11 @@ export function gateBatch(
       continue;
     }
     const cBc = covering(m.mutantId) ?? [];
-    const d = gateMutant(row, cBc, plan.red, plan.flagged);
+    const gated = gateMutant(row, cBc, plan.red, plan.flagged);
+    const d: HybridGateDecision =
+      gated.source === "v3-gated" && takeOver?.refused("hybrid") !== undefined
+        ? { source: "bc", reason: "changed-during-run" }
+        : gated;
     const audited =
       d.source === "v3-gated" &&
       (row.verdict === "killed" || row.verdict === "survived") &&
