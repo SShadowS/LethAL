@@ -40,6 +40,7 @@ import {
   serializeKey,
   twinSiteOf,
 } from "./selection";
+import { type TestSource, openTestSource, packTestSource } from "./test-source";
 import { TIER_SLOWDOWN_REASON_PREFIX } from "./tier-slowdown";
 import { RETIRED_V2_BACKEND, v2RetiredRun } from "./v2-retired";
 import { commonWorkDate } from "./workdate-guard";
@@ -869,6 +870,12 @@ CREATE TABLE IF NOT EXISTS bc_prune_audit (
   result TEXT NOT NULL,
   tests TEXT NOT NULL
 );
+-- R1540: the test source a run's digests were taken from (test-source.ts), once per distinct content; runs.test_source
+-- names the hash. The user's own source, like installed_bundles. Never pruned: about half a megabyte for 160 files.
+CREATE TABLE IF NOT EXISTS test_sources (
+  hash TEXT PRIMARY KEY,
+  gz BLOB NOT NULL
+);
 `;
 
 /**
@@ -1141,6 +1148,8 @@ export class ResultsStore {
       ["runs", "test_narrowing TEXT", runCols],
       // R1538: JSON of `mutantScopeOf`, `{}` for a run over every mutant; NULL on an older row, read as "unknown".
       ["runs", "mutant_scope TEXT", runCols],
+      // R1540: the hash of the run's row in `test_sources`; NULL on an older row or with no digests, read as "unknown".
+      ["runs", "test_source TEXT", runCols],
       // PR-559 (R1280): the BC build (Base Application version) and the LethAL Control version a session WITH A
       // LEASE started on; NULL with no lease, or before PR-559, read as "unknown": a resume refuses it.
       ["runs", "bc_build TEXT", runCols],
@@ -1453,6 +1462,28 @@ export class ResultsStore {
     }
   }
 
+  /** R1540: keeps the source the run's test digests were taken from, once per distinct content. */
+  setTestSource(runId: number, source: TestSource): void {
+    const { hash, gz } = packTestSource(source);
+    this.db.transaction(() => {
+      this.db.query("INSERT OR IGNORE INTO test_sources (hash, gz) VALUES (?, ?)").run(hash, gz);
+      const changed = this.db
+        .query("UPDATE runs SET test_source = ? WHERE id = ?")
+        .run(hash, runId).changes;
+      if (changed !== 1) throw new Error(`store.ts: setTestSource: no run ${runId}`);
+    })();
+  }
+
+  /** R1540: that source, or `null` when it is unknown: none recorded, or a damaged row. */
+  testSource(runId: number): TestSource | null {
+    const row = this.db
+      .query(
+        "SELECT s.hash, s.gz FROM runs r JOIN test_sources s ON s.hash = r.test_source WHERE r.id = ?",
+      )
+      .get(runId) as { hash: string; gz: Uint8Array } | null;
+    return row === null ? null : openTestSource(row);
+  }
+
   /** R486, R495, R496: the run's test-app identity, whether it is proven, and its dependency
    *  fingerprint, written TOGETHER in one UPDATE so a hash never stands without its flag and a flag
    *  never without its fingerprint. `null` records "unknown", which no resume, history or snapshot
@@ -1602,7 +1633,9 @@ export class ResultsStore {
    *  rows changed (no such run) is a caller-contract violation and throws. */
   clearRunTestDigests(runId: number): void {
     const changed = this.db
-      .query("UPDATE runs SET test_digests = NULL, test_digest_parts = NULL WHERE id = ?")
+      .query(
+        "UPDATE runs SET test_digests = NULL, test_digest_parts = NULL, test_source = NULL WHERE id = ?",
+      )
       .run(runId).changes;
     if (changed !== 1) throw new Error(`store.ts: clearRunTestDigests: no run ${runId}`);
   }

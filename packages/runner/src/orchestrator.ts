@@ -78,7 +78,7 @@ import {
   diskCaseResolver,
   normaliseAppJsonPaths,
 } from "./app-json-paths";
-import { listPackageEntries } from "./app-package";
+import { listPackageEntries, readPackageEntry } from "./app-package";
 import {
   UpgradeClashRefusedError,
   UpgradeNotRestoredError,
@@ -633,6 +633,7 @@ import {
   recordKill,
   seedKill,
 } from "./test-order";
+import type { TestSource } from "./test-source";
 import {
   type ClosedWorld,
   OPEN_WORLD,
@@ -10371,6 +10372,7 @@ async function runSessionBody(
     testDigests,
     testDigestParts,
     testDigestDependencies,
+    digestedSource,
     testDigestInstalled,
     closedWorld: pendingClosedWorld,
     openWorldWhy,
@@ -10823,6 +10825,13 @@ async function runSessionBody(
       "0.0.0.0",
   });
   cfg.store.setBuildInputs(runId, buildInputs);
+  // R1540: kept with the digests, and only with them.
+  const keepTestSource = (s: DigestedSource): void =>
+    cfg.store.setTestSource(runId, [
+      s.manifest,
+      ...(s.files ?? testFiles).map((f) => [f.path, f.text] as const),
+    ]);
+  if (digestedSource !== undefined) keepTestSource(digestedSource);
   /**
    * R1523: called before each build, with the files it was just given (`copied`), after it, before that batch takes over or
    * writes a verdict, and once more at the end. A change makes this run's record false for the rows still to come, so the
@@ -11715,6 +11724,7 @@ async function runSessionBody(
       if ("why" in got) warnNoTestDigests(emit, got.why);
       else {
         cfg.store.setRunTestDigests(runId, got.digests, got.parts);
+        keepTestSource(got.source);
         digestedInstalled = envInstalled;
       }
     }
@@ -16291,6 +16301,12 @@ const UNREADABLE =
 /** R630: `UNREADABLE`, with the read's cause. */
 const unreadable = (cause: string): string => `${UNREADABLE}: ${cause}`;
 
+/** R1540: what the digests were taken from. No `files`: the test project's own, as the session read them at its start. */
+interface DigestedSource {
+  readonly manifest: TestSource[number];
+  readonly files?: ReadonlyArray<{ path: string; text: string }>;
+}
+
 /** R389: a closed-world answer not yet confirmed after execution, and the digests it would give. */
 interface PendingClosedWorld {
   readonly guard: ClosedWorldResult;
@@ -16328,6 +16344,7 @@ async function testAppIdentity(
   testDigestInstalled?: InstalledAppsRead;
   /** R496 F9: the full dependency fingerprint the digests were taken over. */
   testDigestDependencies?: string;
+  digestedSource?: DigestedSource;
   /** R601 (review I3): why this session is open-world, when it is (no `closedWorld`). */
   openWorldWhy?: string;
 }> {
@@ -16421,6 +16438,7 @@ async function testAppIdentity(
     testDigests: got.digests,
     testDigestParts: got.parts,
     testDigestDependencies: got.dependencies,
+    digestedSource: got.source,
     ...(installed !== undefined ? { testDigestInstalled: installed } : {}),
     ...(c !== undefined
       ? { closedWorld: { guard, digests: c.digests, parts: c.parts, recheck: ask } }
@@ -16590,6 +16608,7 @@ async function digestsOf(
       readonly parts: TestDigestParts;
       /** The FULL fingerprint the digests were taken over (the parts keep only 16 hex), for F9. */
       readonly dependencies: string;
+      readonly source: DigestedSource;
     }
   | { readonly why: string }
 > {
@@ -16618,7 +16637,15 @@ async function digestsOf(
         ...(installed !== undefined ? { installed: installed.digest } : {}),
       },
     );
-    return { digests, parts, dependencies };
+    const manifest: TestSource[number] = published
+      ? ["NavxManifest.xml", String(readPackageEntry(Buffer.from(sources.pkg), "NavxManifest.xml"))]
+      : ["app.json", await readFile(join(cfg.testDir, "app.json"), "utf8")];
+    return {
+      digests,
+      parts,
+      dependencies,
+      source: { manifest, ...(published ? { files: sources.files } : {}) },
+    };
   } catch (err) {
     if (err instanceof DependencyUnreadableError) {
       return {

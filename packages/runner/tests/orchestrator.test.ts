@@ -1045,6 +1045,7 @@ describe("runSession", () => {
         expect(reads).toBe(3); // before the lease with the digests, under the lease, after execution
         expect(r.store.testDigests(r.runId)).toBeNull();
         expect(r.store.testDigestParts(r.runId)).toBeNull();
+        expect(r.store.testSource(r.runId)).toBeNull(); // R1540
         expect(r.installedWarning).toHaveLength(1);
         expect(r.installedWarning[0]).toContain(X_APP);
         expect(r.installedWarning[0]).toContain(Y_APP);
@@ -1547,6 +1548,11 @@ describe("runSession", () => {
       expect((r.store.testDigestParts(r.runId) as { closedWorld?: unknown }).closedWorld).toBe(
         "public",
       );
+      // R1540: the source kept is the published package's, not the test project's on disk.
+      const [manifest, ...files] = r.store.testSource(r.runId) ?? [];
+      expect(manifest?.[0]).toBe("NavxManifest.xml");
+      expect(manifest?.[1]).toContain("<App ");
+      expect(files).toEqual([["src/SandboxTests.Codeunit.al", TEST_AL]]);
       expect(r.guardWarning).toEqual([]);
       r.store.close();
     });
@@ -12195,6 +12201,8 @@ describe("runSession — Layer 5C-B1 Task 8: publish fence + op-gated release (d
       expect(recorded).toEqual(await digestsOfPkg(r.dirs, P2, BODY_B, onlyP(P2)));
       expect(recorded).not.toEqual(await digestsOfPkg(r.dirs, P1, BODY_A, onlyP(P1)));
       expect(r.store.testDigestParts(r.runId)).not.toBeNull();
+      // R1540: and so is the source kept with them.
+      expect(r.store.testSource(r.runId)?.map(([, text]) => text)).toContain(BODY_B);
       r.store.close();
     });
 
