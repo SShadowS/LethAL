@@ -5,6 +5,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  REFUSED_SUBJECT,
   TC_NOT_RUN_TEST,
   TC_SESSIONS,
   TC_TABLE,
@@ -13,9 +14,11 @@ import {
   type TcSession,
   V3_TC_LEG,
   judgeTailcutLeg,
+  lostSubject,
 } from "../itest/alrunner-v3-legs";
 import { PENDING_FIRST_RECORD } from "../itest/baseline-guard";
 import { GATE_WARNINGS } from "../itest/gate-expected";
+import { TS_FILES, TS_SESSIONS } from "../itest/v3-two-steps-leg";
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 const read = (p: string): string => readFileSync(join(REPO, p), "utf8");
@@ -42,7 +45,7 @@ const green = (): TcInput => ({
   cutEntries: { off: 6, on: 6 },
   tailCalls: { stability: 7, mutant: 8, packs: 2, failedPacks: 0, servedFromPack: 1 },
   tailNotices: [STABILITY],
-  t0Evidence: { off: "T0_RefusedFormat off", on: "T0_RefusedFormat on" },
+  t0Evidence: { off: "T0_Refused off", on: "T0_Refused on" },
   notRun: {
     "TC-off": { notRunAtBaseline: [TC_NOT_RUN_TEST], caveat: undefined, onlyAloneTests: undefined },
     "TC-on": {
@@ -81,8 +84,8 @@ describe("PR-347 leg TC: the judge", () => {
       expect(fails[0]).toStartWith("TC: no PR-250 cut");
       expect(fails[0]).toContain(`TC-${which}`);
       // the evidence is the failing session's own, never the other's
-      expect(fails[0]).toContain(`T0_RefusedFormat ${which}`);
-      expect(fails[0]).not.toContain(`T0_RefusedFormat ${which === "off" ? "on" : "off"}`);
+      expect(fails[0]).toContain(`T0_Refused ${which}`);
+      expect(fails[0]).not.toContain(`T0_Refused ${which === "off" ? "on" : "off"}`);
     }
   });
 
@@ -208,7 +211,7 @@ describe("PR-347 leg TC: the judge", () => {
         [],
         [TC_NOT_RUN_TEST, "Tailcut Tests.T4_SeesTheMark"],
         ["Tailcut Tests.T4_SeesTheMark"],
-        ["T0_RefusedFormat"],
+        ["T0_Refused"],
       ]) {
         const fails = judgeTailcutLeg(withNotRun(s, { notRunAtBaseline: bad }));
         expect(fails).toHaveLength(1);
@@ -271,6 +274,34 @@ describe("PR-347 leg TC: the judge", () => {
   });
 });
 
+describe("R1522: a leg whose refused test is served says that it has no subject", () => {
+  // Red: return undefined from lostSubject, or drop a session from REFUSED_SUBJECT.
+  test("each TC and TS session fails by name when its test ran; refused, it passes; other legs have no subject", () => {
+    expect(Object.keys(REFUSED_SUBJECT).sort()).toEqual([...TC_SESSIONS, ...TS_SESSIONS].sort());
+    for (const [leg, subject] of Object.entries(REFUSED_SUBJECT)) {
+      for (const served of [undefined, [], ["Other Tests.X"]])
+        expect(lostSubject(leg, served)).toStartWith(`${leg}: this build serves ${subject}, `);
+      expect(lostSubject(leg, ["Other Tests.X", subject])).toBeUndefined();
+    }
+    expect(lostSubject("S1E", undefined)).toBeUndefined();
+  });
+
+  test("TS's subject is a test of its own app", () => {
+    const b = TS_FILES["tests/src/StepsBTests.Codeunit.al"];
+    expect(b).toContain('"Steps B Tests"');
+    expect(b).toContain("procedure B4_Refused()");
+    for (const s of TS_SESSIONS) expect(REFUSED_SUBJECT[s]).toBe("Steps B Tests.B4_Refused");
+  });
+
+  // Red: move the call below the warning check, or drop it.
+  test("the gate reads the subject before the warning set", () => {
+    const itest = read("packages/runner/itest/al-runner-v3.itest.ts");
+    const at = itest.indexOf("lostSubject(leg, r.notRunAtBaseline)");
+    expect(at).toBeGreaterThan(0);
+    expect(at).toBeLessThan(itest.indexOf('checkGateWarnings("al-runner-v3", leg, gateWarnings)'));
+  });
+});
+
 describe("PR-347 leg TC: the fixture and the wiring", () => {
   test("the fixture's tests and logic have the spec's shape", () => {
     const logic = read("fixtures/sandbox-tailcut/src/TailcutLogic.Codeunit.al");
@@ -279,7 +310,7 @@ describe("PR-347 leg TC: the fixture and the wiring", () => {
     const tests = read("fixtures/sandbox-tailcut-tests/src/TailcutTests.Codeunit.al");
     const order = [
       "G0_TripleTwo",
-      "T0_RefusedFormat",
+      "T0_Refused",
       "T1_DoubleTwo",
       "T2_IsBigTen",
       "T3_SetsMark",
@@ -289,7 +320,11 @@ describe("PR-347 leg TC: the fixture and the wiring", () => {
       "T7_HalveTen",
     ].map((n) => tests.indexOf(`procedure ${n}(`));
     expect(order.every((i, k) => i > 0 && (k === 0 || i > (order[k - 1] ?? 0)))).toBe(true);
-    expect(tests).toContain("Format(8, 2, '<Integer,2>')");
+    // R1522: leg TS writes the same refused statement into its own app, once for B4 and once for A5.
+    const refused = "IsolatedStorage.SetEncrypted('LethAL', PadStr('', 215, 'a'));";
+    expect(tests).toContain(refused);
+    expect(TS_FILES["tests/src/StepsATests.Codeunit.al"]).toContain(refused);
+    expect(TS_FILES["tests/src/StepsBTests.Codeunit.al"]).toContain(refused);
     const t4 = tests.slice(
       tests.indexOf("procedure T4_SeesTheMark("),
       tests.indexOf("procedure T5_IsSmallOne("),
@@ -298,7 +333,7 @@ describe("PR-347 leg TC: the fixture and the wiring", () => {
     expect(tests).toContain("Logic.IsSmall(1)");
     // Review S2: (f)'s pinned name is the fixture's own codeunit and procedure, so a rename fails here, not only live.
     expect(tests).toContain('codeunit 76150 "Tailcut Tests"');
-    expect(TC_NOT_RUN_TEST).toBe(`${"Tailcut Tests"}.${"T0_RefusedFormat"}`);
+    expect(TC_NOT_RUN_TEST).toBe(`${"Tailcut Tests"}.${"T0_Refused"}`);
     for (const d of ["sandbox-tailcut", "sandbox-tailcut-tests"])
       expect(JSON.parse(read(`fixtures/${d}/app.json`)).runtime).toBe("17.0");
   });

@@ -1,6 +1,7 @@
 // Declared order matters: al-runner v3 runs a codeunit's tests in this order.
 // G0_TripleTwo is a green covering test BEFORE the refusal, so the PR-250 cut entry is not empty.
-// T0_RefusedFormat is refused at every baseline (Format with a 2-length Integer format string, not pinned) and covers no mutant.
+// T0_Refused is refused at every baseline (SetEncrypted of 215 bytes, not pinned) and covers no mutant (R1522: al-runner may serve
+// it one day; the gate then says that the leg has no subject).
 // T4_SeesTheMark passes after T3_SetsMark in one codeunit run and fails alone (unstable).
 codeunit 76150 "Tailcut Tests"
 {
@@ -18,13 +19,9 @@ codeunit 76150 "Tailcut Tests"
     end;
 
     [Test]
-    procedure T0_RefusedFormat()
-    var
-        T: Text;
+    procedure T0_Refused()
     begin
-        T := Format(8, 2, '<Integer,2>');
-        if T = 'x' then
-            Error('unreachable');
+        IsolatedStorage.SetEncrypted('LethAL', PadStr('', 215, 'a'));
     end;
 
     [Test]

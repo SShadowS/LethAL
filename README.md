@@ -185,7 +185,8 @@ card demo is in [examples/gift-card/README.md](examples/gift-card/README.md#run-
     alone at baseline are used. A kill found this way carries a `[refused-cut tail ...]` note.
   - **How it was measured:** on one customer project, checked on BC: 0 false kills, 7 confirmed. 9 survivors were wrong (a
     refused test would have killed them), and the not-run caveat flags them (see [Reading the report](#reading-the-report)).
-    6 could not be judged.
+    6 could not be judged. A false kill is possible too, when an al-runner bug repeats in LethAL's own checks: an earlier
+    measurement found one.
   - **To turn it off,** set `"refusedCutTail": false`. A `--resume` across the change, in either direction, is refused by
     name: start a fresh run.
 - **al-runner's login replay is off under LethAL by default** (PR-360). LethAL sets `ALRUNNER_LOGIN_REPLAY=0` for every
