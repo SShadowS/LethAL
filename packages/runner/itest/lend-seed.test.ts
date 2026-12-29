@@ -155,7 +155,8 @@ describe("R618 seedRunFrom: a clone with no override is the source run", () => {
     const sorted = (id: number) =>
       store
         .mutantVerdicts(id)
-        .map((v) => JSON.stringify(v))
+        // R1550: a run's own rows name that run, the clone's too; `itest:lend` expects the clone's id in legs R1 and R2.
+        .map((v) => JSON.stringify({ ...v, measuredRun: v.measuredRun === id ? "itself" : v }))
         .sort();
     expect(sorted(c)).toEqual(sorted(a));
     expect(survivorKeys(store)).toEqual(before);
