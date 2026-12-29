@@ -41,10 +41,10 @@ impl std::fmt::Display for NotKept {
 const PLAIN = { sentences: sentences(), endings: endings() };
 
 describe("R1539: al-runner's cascade refusals against the keep rules", () => {
-  test("every ending in every sentence is built and read; all kept is one line with the count", () => {
-    // 1 storage sentence, and 2 sentences x (3 endings + the same 3 in an earlier test)
+  test("every ending in every sentence is built and read; nothing new is one line with the counts", () => {
+    // 1 storage sentence, and 2 sentences x (3 endings + the same 3 in an earlier test); no rule takes the second sentence
     expect(cascadeEndingLines(PLAIN, PLAIN)).toEqual([
-      "cascade refusals: 13 texts built from al-runner's source, 0 that no keep rule takes, 0 of them new (current's source has the others too; R1539)",
+      "cascade refusals: 13 texts built from al-runner's source, 6 that no keep rule takes, 0 of them new (current's source has the others too; R1539)",
     ]);
   });
 
@@ -59,16 +59,16 @@ describe("R1539: al-runner's cascade refusals against the keep rules", () => {
       "NEW UNKEPT cascade refusal: an earlier test of this codeunit, T2",
     );
     expect(lines[0]).toEndWith("no cell has a Sleep() of any length");
-    expect(lines[4]).toContain("4 that no keep rule takes, 4 of them new");
+    expect(lines[4]).toContain("10 that no keep rule takes, 4 of them new");
     expect(cascadeEndingLines(NAP, NAP)).toEqual([
-      expect.stringContaining("4 that no keep rule takes, 0 of them new"),
+      expect.stringContaining("10 that no keep rule takes, 0 of them new"),
     ]);
   });
 
   test("a current that cannot be read hides nothing", () => {
     const lines = cascadeEndingLines(NAP, { sentences: "", endings: "" });
-    expect(lines).toHaveLength(5);
-    expect(lines[4]).toContain("current's source was not read, so each is printed: Error: read 0");
+    expect(lines).toHaveLength(11);
+    expect(lines[10]).toContain("current's source was not read, so each is printed: Error: read 0");
   });
 
   // Red: build the texts from a copy of the sentences instead of the source's own.

@@ -115,11 +115,12 @@ describe("PR-244: keepNearMiss", () => {
     expect(
       keepNearMiss(text("number sequence 'S'", "; no cell has an IsolatedStorage change (Delete)")),
     ).toEqual({ entry: "cascade-existing-state", found: 18, size: 18 });
+    // al-runner's second sentence holds too few of the kept words. Red: drop the `cascade` condition.
     expect(
       keepNearMiss(
-        "NotRun: out-of-scope: an earlier test of this codeunit changed number sequence 'S', and then T2_Second ran: what the later tests read of it is not measured; no cell of the assumption that served it has a Commit() between the draws and a read",
+        "NotRun: out-of-scope: an earlier test of this codeunit changed number sequence 'S', and then T2_Second ran: what the later tests read of it is not measured; no cell of the assumption that served it has a test that did not pass between the draws and a read",
       )?.entry,
-    ).toBe("cascade-changed-then-ran");
+    ).toBe("cascade-existing-state");
   });
   test("an unrelated unkept refusal is not a near-miss", () => {
     expect(
@@ -544,18 +545,17 @@ describe("serveDaemonReusable, the rule alone", () => {
       ),
     ],
   };
-  // R1539: edge-add508f78's two endings with brackets, and the second sentence.
+  // R1539: the one ending with brackets that a real project met. al-runner's other texts close until one meets them.
   const SEQ_HEAD = `${P}an earlier test of this codeunit, B_ChangesSeq, changed number sequence 'R1000SEQ' that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured`;
   const INSIDE =
     "; no cell has a Commit(), a Codeunit.Run, a trapped error or another report inside a report";
-  R945["cascade-existing-state"].keeps.push(
-    SEQ_HEAD + INSIDE,
+  R945["cascade-existing-state"].keeps.push(SEQ_HEAD + INSIDE);
+  R945["cascade-existing-state"].closes.push(
+    // measured safe with invented code only: two endings, and the second sentence
     `${SEQ_HEAD}; no cell has a Commit() that raised an error`,
     `${SEQ_HEAD}; no cell has an IsolatedStorage change (Set)`,
-  );
-  R945["cascade-existing-state"].closes.push(
+    `${P}an earlier test of this codeunit changed number sequence 'S', and then B_Fails ran: what the later tests read of it is not measured; no cell of the assumption that served it has a test that did not pass between the draws and a read`,
     // cut short, reworded, another call with brackets, more after it, al-runner's suffix (no real line), a storage key
-    `${SEQ_HEAD}; no cell has an IsolatedStorage change (Delete)`,
     `${SEQ_HEAD}; no cell has a Commit()`,
     `${SEQ_HEAD}; no cell has a Commit(), a Codeunit.Run or another report inside a report`,
     `${SEQ_HEAD}; no cell has a Report.Run() that raised an error`,
@@ -564,23 +564,6 @@ describe("serveDaemonReusable, the rule alone", () => {
     `${SEQ_HEAD}${INSIDE}, in an earlier test, A_First`,
     (SEQ_HEAD + INSIDE).replace("number sequence", "isolated storage key"),
   );
-  const THEN = (end: string, seq = "number sequence 'r989-j7'", ran = "B_Fails") =>
-    `${P}an earlier test of this codeunit changed ${seq}, and then ${ran} ran: what the later tests read of it is not measured${end}`;
-  const THEN_END =
-    "; no cell of the assumption that served it has a test that did not pass between the draws and a read";
-  R945["cascade-changed-then-ran"] = {
-    keeps: [THEN(THEN_END), THEN(THEN_END, "number sequence 'TableSeq32'", "Post_WhenX_ThenY")],
-    closes: [
-      THEN(""),
-      THEN(THEN_END, "isolated storage key 'K'"),
-      THEN(THEN_END, "number sequence ''"),
-      THEN(THEN_END, undefined, "B, and then C"),
-      THEN(THEN_END.replace("a test that did not pass", "a timeout")),
-      THEN(THEN_END.replace("a test that did not pass", "a Commit(), or a report")),
-      THEN(THEN_END.replace("a test that did not pass", "a test; another")),
-      THEN(`${THEN_END} (not pinned)`),
-    ],
-  };
   // R998 (coord R-998): DO's mutant-phase families, each text measured clean (`/coord/handoff/R-998/probe/`).
   const RR = (m: string) =>
     `${P}RecordRef.${m} on a RecordRef that is not open: BC's error text, and whether Get(RecordId) opens the table of the RecordId, are not pinned (docs/probes-needed.md)`;

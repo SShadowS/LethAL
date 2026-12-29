@@ -1565,20 +1565,12 @@ export const V3_SERVE_SAFE_REFUSALS: Readonly<Record<string, RegExp>> = {
    * clause is kept for the kind `number sequence '<name>'` only (the lookbehind), the kind measured clean on that build
    * with R-955's kit (`/coord/handoff/PR-931/kit/`). It takes SAFE_TAIL, holds no `(`, `)`, `;`, no line break (the
    * note's set) and no second refusal. Every other ending, and a clause on another kind, still closes the daemon.
-   * R1539: three of edge-add508f78's endings hold brackets. Each is literal and ends the text: with al-runner's ", in an
-   * earlier test, <name>" after it no real line was seen, so that closes, and so does a storage change other than Set.
-   * Measured clean on that build with the same kit (`/coord/handoff/PR-989/safety/` and `safety-b/`).
+   * R1539: one ending with brackets, literal: a partner project met it on edge-add508f78. Measured clean on that build with
+   * the same kit (`/coord/handoff/PR-989/safety/`) and on that project (`direct/`). al-runner's other endings with brackets,
+   * and its second sentence ("... and then <test> ran"), are not met in a real project yet, so they close.
    */
   "cascade-existing-state": new RegExp(
-    String.raw`^NotRun: out-of-scope: an earlier test of this codeunit, [^,\n]+, changed (?:an isolated storage key or a number sequence|number sequence '[^'\n]+'|isolated storage key '[^'\n]+') that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured(?: \(${SAFE_TAIL}[^()\r\n  ]+\)|(?<=changed number sequence '[^'\n]+' that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured); ${SAFE_TAIL}(?!.*NotRun: out-of-scope:)(?:no cell has (?:a Commit\(\), a Codeunit\.Run, a trapped error or another report inside a report|a Commit\(\) that raised an error|an IsolatedStorage change \(Set\))|[^();\r\n  ]+))$`,
-  ),
-  /**
-   * R1539: al-runner's other sentence for a changed number sequence: the rule had served the test after the change, and
-   * then another test ran. Measured clean on edge-add508f78 with the two bracketed endings above, by the same bar. The
-   * ending is a clause as in `cascade-existing-state`; the only one measured is "a test that did not pass".
-   */
-  "cascade-changed-then-ran": new RegExp(
-    String.raw`^NotRun: out-of-scope: an earlier test of this codeunit changed number sequence '[^'\n]+', and then [^(),;\s]+ ran: what the later tests read of it is not measured; ${SAFE_TAIL}(?!.*NotRun: out-of-scope:)no cell of the assumption that served it has [^();\r\n\u2028\u2029]+ between the draws and a read$`,
+    String.raw`^NotRun: out-of-scope: an earlier test of this codeunit, [^,\n]+, changed (?:an isolated storage key or a number sequence|number sequence '[^'\n]+'|isolated storage key '[^'\n]+') that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured(?: \(${SAFE_TAIL}[^()\r\n  ]+\)|(?<=changed number sequence '[^'\n]+' that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured); ${SAFE_TAIL}(?!.*NotRun: out-of-scope:)(?:no cell has a Commit\(\), a Codeunit\.Run, a trapped error or another report inside a report|[^();\r\n  ]+))$`,
   ),
   /**
    * R998 (coord R-998): the families behind 19 of DO's 35 daemon closes in R-984's window t1. Each
@@ -1749,6 +1741,11 @@ export function keepNearMiss(
   if (Object.values(V3_SERVE_SAFE_REFUSALS).some((re) => re.test(text))) return undefined;
   const have = nearMissWords(text.replace(/^NotRun: out-of-scope: /, ""));
   let best: { entry: string; found: number; size: number } | undefined;
+  // R1539: al-runner words this refusal in several ways, one of them far from the kept one: each is named, however far.
+  const cascade =
+    /^NotRun: out-of-scope: an earlier test of this codeunit\b.* changed (?:number sequence|isolated storage key) /.test(
+      text,
+    );
   for (const [entry, re] of Object.entries(V3_SERVE_SAFE_REFUSALS)) {
     const words = nearestFormWords(re, have);
     // PR-244 amendment 2: at least 7 literal words (`yaml-list-indent` has 7).
@@ -1756,7 +1753,7 @@ export function keepNearMiss(
     let found = 0;
     for (const w of words) if (have.has(w)) found += 1;
     if (
-      found / words.size >= 0.8 &&
+      (found / words.size >= 0.8 || (cascade && entry === "cascade-existing-state")) &&
       (best === undefined || found / words.size > best.found / best.size)
     )
       best = { entry, found, size: words.size };
