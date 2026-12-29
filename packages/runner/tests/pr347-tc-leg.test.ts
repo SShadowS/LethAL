@@ -293,12 +293,16 @@ describe("R1522: a leg whose refused test is served says that it has no subject"
     for (const s of TS_SESSIONS) expect(REFUSED_SUBJECT[s]).toBe("Steps B Tests.B4_Refused");
   });
 
-  // Red: move the call below the warning check, or drop it.
-  test("the gate reads the subject before the warning set", () => {
+  // Red: move the call below the warning check, or drop it or its throw.
+  test("the gate reads the subject, and fails on a lost one, before the warning set", () => {
     const itest = read("packages/runner/itest/al-runner-v3.itest.ts");
-    const at = itest.indexOf("lostSubject(leg, r.notRunAtBaseline)");
+    const at = itest.indexOf("const lost = lostSubject(leg, r.notRunAtBaseline);");
+    const fails = itest.indexOf("throw new LegFailure(lost);", at);
     expect(at).toBeGreaterThan(0);
-    expect(at).toBeLessThan(itest.indexOf('checkGateWarnings("al-runner-v3", leg, gateWarnings)'));
+    expect(fails).toBeGreaterThan(at);
+    expect(fails).toBeLessThan(
+      itest.indexOf('checkGateWarnings("al-runner-v3", leg, gateWarnings)'),
+    );
   });
 });
 

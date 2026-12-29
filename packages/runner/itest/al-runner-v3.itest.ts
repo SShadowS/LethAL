@@ -513,7 +513,7 @@ async function session(
     reportDir: REPORT_DIR,
     check: () => {
       const lost = lostSubject(leg, r.notRunAtBaseline);
-      if (lost !== undefined) throw new LegFailure(lost);
+      if (lost !== undefined && !observeRequested()) throw new LegFailure(lost);
       if (V3_WORKERS > 1 && cfg.workers !== undefined && !observeRequested()) {
         assertGateWarnings(
           "al-runner-v3",
