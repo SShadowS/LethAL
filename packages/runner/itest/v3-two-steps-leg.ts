@@ -23,6 +23,8 @@ const TARGET = {
 } as const;
 /** No `platform`: with it al-runner says "test data is off", and B's refused test then stops the run before any mutant (R904). */
 const COMMON = { runtime: "17.0" } as const;
+/** R1522: a statement al-runner refuses with a text no keep entry matches; `sandbox-tailcut-tests`' T0 has the same one. */
+const REFUSED = "IsolatedStorage.SetEncrypted('LethAL', PadStr('', 215, 'a'));";
 
 /**
  * A test codeunit. Its first test runs no code of the target: the mutants of a first test also meet the later ones (R1431).
@@ -176,12 +178,10 @@ codeunit 76301 "Steps State"
 
     [Test]
     procedure A5_RefusedWhenChanged()
-    var
-        T: Text;
     begin
-        // al-runner refuses this Format. The unmutated code never reaches it, so only a mutant is refused.
+        // al-runner refuses this call. The unmutated code never reaches it, so only a mutant is refused.
         if Logic.FormatLength(2) <> 0 then
-            T := Format(8, 2, '<Integer,2>');
+            ${REFUSED}
     end;
 
     [Test]
@@ -204,12 +204,10 @@ codeunit 76301 "Steps State"
     "B",
     `${callsAll("B")}
     [Test]
-    procedure B4_RefusedFormat()
-    var
-        T: Text;
+    procedure B4_Refused()
     begin
         // Refused at every baseline, so a mutant's run of this codeunit is cut here, and B5 runs alone.
-        T := Format(8, 2, '<Integer,2>');
+        ${REFUSED}
     end;
 
     [Test]
