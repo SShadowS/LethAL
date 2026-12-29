@@ -360,8 +360,9 @@ function sameSource(index: ResumeIndex): ResumeIndex {
   return {
     ...index,
     carryRule: {
-      recorded: { hash: "same", twins: null, dependencyHash: "dep" },
+      recorded: { hash: "same", twins: null, dependencyHash: "dep", sameAppFiles: true },
       current: { hash: "same", twins: new Set(), dependencyHash: "dep", refused: new Set() },
+      sameTimeLimit: true,
     },
   };
 }
@@ -409,13 +410,13 @@ describe("PR-505: recordedVerdictOf finds a recorded verdict by key or by rule 2
       identityOrdinal: 5,
       memberHash: "mh",
     } as MutantManifestEntry;
-    expect(recordedVerdictOf(index, atKey)).toBe("survived");
+    expect(recordedVerdictOf(index, atKey)?.verdict).toBe("survived");
     const moved = {
       ...manifestEntry("h1"),
       identityOrdinal: 0,
       memberHash: "mh",
     } as MutantManifestEntry;
-    expect(recordedVerdictOf(index, moved)).toBe("survived");
+    expect(recordedVerdictOf(index, moved)?.verdict).toBe("survived");
     const noMember = { ...manifestEntry("h1"), identityOrdinal: 0 } as MutantManifestEntry;
     expect(recordedVerdictOf(index, noMember)).toBeUndefined();
   });

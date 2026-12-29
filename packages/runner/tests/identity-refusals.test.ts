@@ -179,8 +179,9 @@ function verdictRow(m: MutantManifestEntry, verdict: MutantVerdict): MutantVerdi
 /** R391: a carry rule under which the recorded run had the same source (rule 1: by key). */
 function sameSourceRule(): NonNullable<ResumeIndex["carryRule"]> {
   return {
-    recorded: { hash: "same", twins: null, dependencyHash: "dep" },
+    recorded: { hash: "same", twins: null, dependencyHash: "dep", sameAppFiles: true },
     current: { hash: "same", twins: new Set(), dependencyHash: "dep", refused: new Set() },
+    sameTimeLimit: true,
   };
 }
 
@@ -235,8 +236,9 @@ describe("R307 T6 (a): an exact refusal reserves its sites, so the twins keep th
     const edited = {
       ...index,
       carryRule: {
-        recorded: { hash: "run1", twins, dependencyHash: "dep" },
+        recorded: { hash: "run1", twins, dependencyHash: "dep", sameAppFiles: true },
         current: { hash: "run2", twins, dependencyHash: "dep", refused: new Set<string>() },
+        sameTimeLimit: true,
       },
     };
     expect(run2.map((m) => carriedVerdictFor(edited, m))).toEqual([undefined, undefined]);

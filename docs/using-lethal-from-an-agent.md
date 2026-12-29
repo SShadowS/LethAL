@@ -1057,9 +1057,9 @@ applied, because a key can name a different mutant after an engine change renumb
 (R325). The current scheme is 50 (R1501). Since R565 (scheme 40) the hang-refused set depends on the source of the
 dependency reports the project calls, read from its dependency packages. So history and `--resume`
 carry a verdict by its key (rule 1) only when both the source hash and the report's
-`dependencySourceSha256` equal the recorded run's. A mutant that is a singleton in its file can
-still carry under rule 2, by its file and its member's hash, whatever the digests say; that is by
-design (R391, R474). `markKey` (and a mark's `key`) is this key, built from the survivor's row in `report.json`:
+`dependencySourceSha256` equal the recorded run's, and the app's other files are the same (R1523). A
+SURVIVOR that is a singleton in its file can still carry under rule 2, by its file and its member's
+hash, whatever the digests say; that is by design (R391, R474). A kill never does (R1523). `markKey` (and a mark's `key`) is this key, built from the survivor's row in `report.json`:
 
 ```text
 key = <astHash>|<codeunitName>|<procedureName>|<operatorName>|<operatorMajor>
@@ -1296,6 +1296,31 @@ twice in the same procedure name and file is run again. **After an edit to code 
 be wrong** (the same holds for a global or a table it uses): run without the flag before you trust the score (R474). After any change to the tests it skips nothing, because a
 new test is what might kill them.
 
+**What an old verdict must match (R1523).** Each run records what it was built and measured with. What happens when it differs, or is
+not known:
+
+| Changed since the old run | `--resume`, `--resume-run` | `--skip-known-survivors` |
+|---|---|---|
+| The app: AL, `app.json`, a dependency's source, or another file it is built with (a layout, translation, resource, permission file) | Every kill is measured again. A survivor is kept where its own procedure is unchanged (R474). The baseline runs again | A survivor is skipped where its own procedure is unchanged (R474) |
+| LethAL's own files, or the client driver | Refused | Skips nothing |
+| The AL compiler (the version it prints) | Goes on from scratch, warning `resume-other-compiler` | Skips nothing |
+| `--mutant-timeout-ms` | Only a `timeout-killed` is measured again | A survivor is kept: its tests ran to their end |
+
+- **A run from before R1523 recorded none of this,** so it can be neither resumed nor used as history, once. Finish such a run with the
+  LethAL that made it, or start again.
+- **Resume a long run from the same LethAL folder, and leave that folder and the app alone until the run ends.** When LethAL finds,
+  at the build of a batch, that the AL compiler, the client driver, LethAL itself or a file of the app other than its AL and `app.json` has changed, it warns
+  `build-inputs-changed-during-run`. From then on that run takes over nothing from another run, and later runs take over none of its kills,
+  or nothing at all. An edit of the AL or of `app.json` is not built into that run: it warns `source-changed-during-run`.
+- **Not compared: a .NET DLL that is replaced under the same name** in an assembly probing folder, such as `.netpackages`. After such a
+  change, use neither `--resume` nor `--skip-known-survivors`.
+- **Two features that are off by default compare less between runs.** `LETHAL_BC_REACH_PRUNE_REUSE=1` (stored replays) does not see
+  another AL compiler, another LethAL or a changed layout, translation, resource or permission file: turn it off after such a change.
+  `--hybrid-from` does not see such a changed file either: make the al-runner report again first.
+- **Every file in the app folder that LethAL copies into its build counts,** a log or an earlier run's `--progress-out` file too. Only the
+  run's own output files are left out. Write logs and reports outside the app folder.
+- **After such an edit, `resume-kills-measured-again`** says at the end how many old kills were killed again and how many were not.
+
 **The order of a mutant's tests on BC (R1412).** Every mutant's tests run in one fixed order: the test that covers the least code first, then by
 name. Before R1412 the tests that had already killed a mutant in the same procedure ran first (the kill ledger). That order could hide a kill: in one test
 codeunit, test A leaves state behind (a value in a single-instance codeunit, for example) and test B fails only on that state. Once B had killed one mutant it
@@ -1364,7 +1389,7 @@ not refuse: the survivors it covers run again (R646, above).
 resume. "Newer" is any later run in the same results store, finished or not. If one recorded another verdict (a kill, a
 survival, a timeout or an error) for the mutant or for a twin of it, the old verdict is not reused. The warning names that run:
 `history-newer-verdict`, or the `newer-verdict` reason in `resume-recorded-not-carried`. Three limits:
-- **An edit to code a mutant calls is not seen while no newer run exists** (R474). When old verdicts are reused although the source
+- **For a survivor, an edit to code the mutant calls is not seen while no newer run exists** (R474). When old survivors are reused although the source
   changed since they were measured, the run warns `history-source-changed` or `resume-source-changed`, and so does every later run
   until a run measures them again. Run without the flag before you trust the score.
 - **A store with a run resumed before this fix can still hold a stale survivor.** One finished run without the flag settles it.

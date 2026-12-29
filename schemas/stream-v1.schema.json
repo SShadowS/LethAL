@@ -1881,6 +1881,7 @@
                   "v3-did-not-run",
                   "unconfirmable-kill",
                   "kill-mechanism",
+                  "changed-during-run",
                   "trusted"
                 ]
               },

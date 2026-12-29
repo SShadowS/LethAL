@@ -18,6 +18,7 @@ import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
+import { lethalSourceSha256 } from "../packages/runner/src/build-inputs";
 
 const REPO_ROOT = join(import.meta.dir, "..");
 const ENTRY = join(REPO_ROOT, "packages", "runner", "src", "cli.ts");
@@ -292,6 +293,8 @@ async function build(
       `--target=${t.target}`,
       ...defines,
       `--define=__LETHAL_NATIVE_KEY__=${JSON.stringify(t.nativeKey)}`,
+      // R1523: which LethAL this is, by its own files; a run records it and lends its verdicts only to the same.
+      `--define=__LETHAL_SOURCE_SHA256__=${JSON.stringify(lethalSourceSha256(REPO_ROOT, t.nativeKey))}`,
       ...COMPILE_ENTRIES,
       "--outfile",
       outPath,

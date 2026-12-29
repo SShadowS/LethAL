@@ -683,11 +683,14 @@ If a run aborts partway, continue it instead of starting over:
 lethal run ... --resume
 ```
 
-**After an upgrade, the first `--resume` of an older run is slower once.** A saved baseline written by
-a LethAL from before 2026-11-23 is not reused. That LethAL did not record which bcdev baseline tests
-never ran their body, so reusing its baseline would make the not-run count too low (see [Reading the report](#reading-the-report)). So each
-batch runs its baseline again, once. No verdict changes, and later resumes reuse the new saved baseline
-(R1199).
+**After an edit, `--resume` keeps old survivors where the code around them is unchanged, and measures every kill again**
+(R1523). An edit is any change to the app: its AL, its `app.json`, a dependency's source, or another file it is built
+with, such as a report layout or a translation. A new file counts too, also a log or an earlier run's progress file, so
+write those outside the app folder.
+
+**Resume with the LethAL that started the run.** Another version, or one with any file of its own changed, refuses: a
+change in LethAL can change a verdict. That includes every run made before R1523. Another AL compiler does not stop
+the run: it goes on from scratch and says so at the start.
 
 `lethal run` discovers a stopped environment, a stale control app, a quarantined server, or a
 missing `alc`/`altool` one at a time, each only after whatever ran before it. Check all of them at

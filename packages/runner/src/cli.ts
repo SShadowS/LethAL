@@ -86,6 +86,7 @@ import {
 import { BcDevMcpBackend, DEFAULT_COVERAGE_MODE } from "./bcdev-backend";
 import type { BcDevConfig } from "./bcdev-backend";
 import { renderVersion } from "./build-info";
+import { alcVersionIn, ownLethal } from "./build-inputs";
 import {
   compareCampaignStage,
   runCampaignAnchors,
@@ -6719,11 +6720,10 @@ export async function buildDoctorDeps(
           const { alc } = await toolPaths();
           if (alc === "") throw new Error("no alc found (see tool-paths)");
           const out = await (opts.alcSpawn ?? defaultSpawn)([alc, "/?"]);
-          const banner = /AL Compiler version\s+(\S+)/.exec(`${out.stdout}\n${out.stderr}`);
           const systemRuntime = await readSystemRuntime(cachePath);
           return {
             alcPath: alc,
-            alcVersion: banner?.[1] ?? out.stdout.split("\n")[0]?.trim() ?? "",
+            alcVersion: alcVersionIn(out) ?? out.stdout.split("\n")[0]?.trim() ?? "",
             cachePath,
             ...(systemRuntime !== undefined ? { systemRuntime } : {}),
           };
@@ -8066,6 +8066,8 @@ export function dryRunDependencyPackageDirs(
 }
 
 async function main(): Promise<number> {
+  // R1523: before anything else, so the recorded identity is of the files this process was just loaded from.
+  ownLethal();
   const parsed = (() => {
     try {
       return parseCliConfig(process.argv.slice(2));

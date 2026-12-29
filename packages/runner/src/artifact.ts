@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { FLAT_NAMES_FILENAME, type MutantManifest } from "@lethal/schemata";
 import { al0451Note } from "./assembly-probing-paths";
+import { alcVersionOf } from "./build-inputs";
 import type { DeploymentVerification, PublishOutcome } from "./deployment-verifier";
 import { describeThrown } from "./describe-error";
 import { defaultSpawn } from "./publisher";
@@ -321,6 +322,11 @@ export class ArtifactCompiler {
     private readonly cfg: ArtifactCompilerConfig,
     private readonly io: ArtifactIo,
   ) {}
+
+  /** R1523: the version of the compiler this starts; `null` when it cannot be read. */
+  async version(): Promise<string | null> {
+    return await alcVersionOf(this.cfg.alcPath, this.io.spawn);
+  }
 
   async compile(input: CompileInput): Promise<CompiledArtifact> {
     // Consistency is checked BEFORE any process is spawned or byte written: this needs no

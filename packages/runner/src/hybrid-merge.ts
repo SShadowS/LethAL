@@ -8,6 +8,7 @@
  */
 import { asSessionReport, partialReason, scopeOfReport } from "./confirm";
 import {
+  type HybridGateDecision,
   type HybridGateReason,
   type HybridSource,
   checkHybridRun,
@@ -230,7 +231,12 @@ export function mergeHybrid(p: {
         throw new HybridMergeError("hybrid-merge-test-table", `index ${i} is outside the table`);
       return t;
     });
-    const again = gateMutant(row, cBc, plan.red, plan.flagged);
+    const gated = gateMutant(row, cBc, plan.red, plan.flagged);
+    // R1523: as `gateBatch`: BC ran what v3's verdict would have stood for. Any other difference is refused below.
+    const again: HybridGateDecision =
+      gated.source === "v3-gated" && d.source === "bc" && d.reason === "changed-during-run"
+        ? { source: "bc", reason: "changed-during-run" }
+        : gated;
     const audited =
       again.source === "v3-gated" &&
       (row.verdict === "killed" || row.verdict === "survived") &&

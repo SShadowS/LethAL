@@ -297,6 +297,8 @@ export type HybridGateReason =
   | "v3-did-not-run"
   | "unconfirmable-kill"
   | "kill-mechanism"
+  /** R1523: something changed during the run, so no v3 verdict is taken over (`gateBatch`). */
+  | "changed-during-run"
   | "trusted";
 
 /** `bc`: BC runs it. `bc-baseline`: BC's own baseline scores it `no-coverage` (no covering test on BC), so no mutant
