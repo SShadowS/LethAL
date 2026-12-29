@@ -170,6 +170,8 @@ The legs:
   that did not end as it must reads `unmeasurable` (`infra-fail`), also when a line is lost in the same answer: its trigger is
   then not shown to have run. So read an `infra-fail` of these facts before a re-run. Gate-only and not in `batchFacts`. Not covered: install code (it has no lines), a
   baseline that runs each test alone (`--isolate-tests`, and codeunits that need it), and codeunits that follow a CPU stop in the same batch: LethAL throws such a batch away and asks each of its codeunits again alone.
+  Since [[R1537]] the two daemon ways ask for `"coverage": "hit"` (the totals list only the statements that ran), as a baseline
+  does; the one-shot call still gives the full list, and both must show the same lines. A build that does not know the word reads `unmeasurable`.
   Since [[R1389]] also
   `serve-keep-clean` (spec `docs/superpowers/specs/2026-12-13-pr749-keep-refusals-measured-at-the-gate.md`, invented ids
   50450-50469): `serve-keep-reasons` compares only the text of a kept refusal, and this fact measures that the refused

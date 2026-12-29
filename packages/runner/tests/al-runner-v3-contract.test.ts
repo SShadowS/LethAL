@@ -4838,7 +4838,7 @@ describe("R1427, R1431: the coverage facts ask as a baseline asks", () => {
           perTestCoverage,
           testIsolation,
         }));
-    const asked = { coverage: true, perTestCoverage: true, testIsolation: "test" };
+    const asked = { coverage: "hit", perTestCoverage: true, testIsolation: "test" }; // R1537
     const alone = (...ids: number[]) =>
       ids.map((id) => ({ t: `Codeunit${id}.`, excludeTests: undefined, ...asked }));
     expect(bodies("coverage-onrun-under-first-test")).toEqual(alone(50895, 50896, 50897, 50898));
