@@ -135,7 +135,7 @@ class ResourceBackend implements ExecutionBackend {
     const m = id === null ? null : this.byId.get(id);
     if (m === undefined) throw new Error(`ResourceBackend: ${id} is not in the deployed manifest`);
     this.active = m;
-    if (m !== null) this.activated.push(m.startLine);
+    if (m !== null && basename(m.file) === FILE) this.activated.push(m.startLine);
   }
   async run(ref: TestMethodRef): Promise<TestVerdict> {
     // Fails on any app whose app.json says "red", mutant or not; on one that says "green" it notices the later mutant.
@@ -148,7 +148,11 @@ class ResourceBackend implements ExecutionBackend {
         durationMs: 5,
         coverage: {
           granularity: "procedure",
-          entries: [{ objectType: "Codeunit", objectId: 50100, procedure: "P" }],
+          entries: [50100, 50101].map((objectId) => ({
+            objectType: "Codeunit",
+            objectId,
+            procedure: "P",
+          })),
         },
       };
     }
@@ -285,39 +289,37 @@ describe("R1523: a resume after an edit", () => {
     expect(run.warned("resume-kills-measured-again")[0]).toContain("0 killed again, 3 survived");
   });
 
-  test("a log, a README and this run's own outputs are no edit: the kill is carried", async () => {
-    const run = await world();
-    const out = (name: string) => join(run.dirs.projectDir, name);
-    await run("strict", true, { excludeOutputs: [out("first.json")] });
-    await Bun.write(out("first.json"), "written by run 1");
-    await Bun.write(out("second.json"), "about to be written by run 2");
-    await Bun.write(out("build.log"), "text");
-    await Bun.write(out("README.md"), "text");
-    expect(await run("strict", false, { ...resume, excludeOutputs: [out("second.json")] })).toEqual(
-      { verdict: "killed", ran: false },
-    );
-  });
-
-  test("the same names in a resource folder ARE an edit: AL can read them", async () => {
-    for (const name of ["build.log", "README.md"]) {
+  // One rule, no list of exceptions: what a batch copies counts. A run's own outputs are not copied into its batches.
+  test("this run's own output is no edit; any other new file is, an earlier run's output and a log too", async () => {
+    for (const [name, own] of [
+      ["report.json", true],
+      ["report.json", false],
+      ["build.log", false],
+      ["README.md", false],
+    ] as const) {
       const run = await world();
-      await run("strict", true);
-      await Bun.write(join(run.dirs.projectDir, "res", name), "text");
-      expect(await run("strict", false, resume)).toEqual({ verdict: "killed", ran: true });
+      const file = join(run.dirs.projectDir, name);
+      const outputs = { excludeOutputs: [join(run.dirs.projectDir, "report.json")] };
+      await run("strict", true, outputs);
+      await Bun.write(file, "text");
+      expect(await run("strict", false, { ...resume, ...(own ? outputs : {}) })).toEqual({
+        verdict: "killed",
+        ran: !own,
+      });
     }
   });
 
-  // A resumed run needs a new `--progress-out`, so a chain leaves one file behind in each run.
-  test("an output of a run in between is no edit", async () => {
+  test("a resource that an earlier run named as its output by mistake: a later edit of it still counts", async () => {
     const run = await world();
-    const out = (name: string) => join(run.dirs.projectDir, name);
-    await run("strict", true, { excludeOutputs: [out("p1.ndjson")] });
-    await Bun.write(out("p1.ndjson"), "run 1");
-    await run("strict", true, { ...resume, excludeOutputs: [out("p2.ndjson")] });
-    await Bun.write(out("p2.ndjson"), "run 2");
-    const third = { resume: 1, excludeOutputs: [out("p3.ndjson")] };
-    expect(await run("strict", false, third)).toEqual({ verdict: "killed", ran: false });
-    expect(run.warned("resume-baseline-reused")).toHaveLength(1);
+    const other = join(run.dirs.projectDir, "res", "other.txt");
+    await Bun.write(other, "first");
+    await run("strict", true, { excludeOutputs: [other] });
+    await run("strict", true);
+    await Bun.write(other, "edited");
+    expect(await run("strict", false, { resume: 2, retryStranded: true })).toEqual({
+      verdict: "killed",
+      ran: true,
+    });
   });
 
   test("the stored baseline is reused only with the same resource", async () => {
@@ -445,7 +447,7 @@ describe("R1523: another LethAL, compiler or client driver", () => {
         expect(run.later()).toBe("survived");
         const [said, ...more] = run.warned("resume-other-compiler");
         expect(more).toEqual([]);
-        expect(said).toContain(before ?? "not recorded");
+        expect(said).toContain(before ?? "not known");
         expect(said).toContain("18.1.2");
         // Only a known compiler can be put back.
         for (const advice of ['"alcPath"', "--resume-run 1"])
@@ -640,6 +642,64 @@ describe("R1523: a file edited while the run is on", () => {
       });
       expect(run.warned("resume-other-compiler")).toHaveLength(1);
     }
+  });
+
+  // The run that is itself a resume: a survivor carries over an edit, but never over another compiler.
+  test("the compiler is updated in place during a RESUMED run: from then on not even a survivor is carried", async () => {
+    for (const [now, carried] of [
+      ["18.1.1", 2],
+      ["18.1.2", 1],
+    ] as const) {
+      const run = await twoBatches();
+      const tools: { alc: string } = { alc: "18.1.1" };
+      await run("lax", false, { maxGuardsPerBatch: 1 }, { tools });
+      run.store.db.run("UPDATE runs SET finished_at = NULL"); // as if it died at its very end
+      const objects = () =>
+        run.store.db
+          .query(
+            "SELECT COUNT(DISTINCT file) AS n FROM mutants WHERE run_id = 2 AND verdict = 'survived' AND carried = 1",
+          )
+          .get();
+      await run(
+        "lax",
+        false,
+        { resume: 1, maxGuardsPerBatch: 1 },
+        {
+          tools,
+          onDeploy: (nth) => {
+            if (nth === 1) tools.alc = now;
+          },
+        },
+      );
+      expect(objects()).toEqual({ n: carried });
+      expect(run.warned("resume-recorded-not-carried")).toEqual(
+        carried === 2 ? [] : [expect.stringContaining("compiler-changed")],
+      );
+    }
+  });
+
+  test("the compiler gives no version once: no change", async () => {
+    const run = await twoBatches();
+    let failNext = false;
+    const tools = {
+      get alc() {
+        const failed = failNext;
+        failNext = false;
+        return failed ? null : "18.1.1";
+      },
+    };
+    await run(
+      "strict",
+      false,
+      { maxGuardsPerBatch: 1 },
+      {
+        tools,
+        onDeploy: () => {
+          failNext = true;
+        },
+      },
+    );
+    expect(run.warned("build-inputs-changed-during-run")).toEqual([]);
   });
 
   test("control: without the edit the same death leaves the kill to be carried", async () => {

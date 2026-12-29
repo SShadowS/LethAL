@@ -26,7 +26,7 @@ const underGit = (rel: string): boolean => rel.toLowerCase().split("/").includes
  * Files at the project's root that neither alc nor al-runner opens (al-runner's source at c45721d7d, a trace of alc 18.1.43).
  * In exactly this letter case: only these spellings were traced. The app's own built `.app` joins them (`readAppJson`).
  */
-export const NEVER_READ: readonly string[] = [
+const NEVER_READ = [
   "README.md",
   "CHANGELOG.md",
   "LICENSE",

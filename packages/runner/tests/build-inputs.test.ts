@@ -114,7 +114,6 @@ describe("R1523: buildInputsRefusal", () => {
   const now: BuildInputs = {
     lethal: "a".repeat(64),
     appFiles: {},
-    ownFiles: [],
     mutantTimeoutMs: 1,
   };
   const part = (was: BuildInputs | null, to: BuildInputs = now) =>
@@ -159,13 +158,10 @@ describe("R1523: buildInputsRefusal", () => {
 });
 
 describe("R1523: the app's other files", () => {
-  const side = (appFiles: BuildInputs["appFiles"], ownFiles: readonly string[] = []) => ({
-    appFiles,
-    ownFiles,
-  });
-  test("changed, added and removed files are named; both runs' own files are left out", () => {
-    const was = side({ "a.txt": "1", "b.txt": "1", "old.json": "1" }, ["old.json"]);
-    const now = side({ "a.txt": "2", "c.txt": "1", "new.json": "1" }, ["new.json"]);
+  const side = (appFiles: BuildInputs["appFiles"]) => ({ appFiles });
+  test("changed, added and removed files are named", () => {
+    const was = side({ "a.txt": "1", "b.txt": "1" });
+    const now = side({ "a.txt": "2", "c.txt": "1" });
     expect([...(appFilesChange(was, now) ?? [])].sort()).toEqual([
       "a.txt (changed)",
       "b.txt (removed)",
@@ -204,7 +200,6 @@ describe("R1523: the stored value", () => {
       lethal: null,
       alc: null,
       appFiles: { "a.txt": "1" },
-      ownFiles: [],
       mutantTimeoutMs: 5,
     };
     expect(parseBuildInputs(JSON.stringify(v), 1)).toEqual(v);

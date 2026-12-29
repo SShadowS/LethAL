@@ -685,7 +685,8 @@ lethal run ... --resume
 
 **After an edit, `--resume` keeps old survivors where the code around them is unchanged, and measures every kill again**
 (R1523). An edit is any change to the app: its AL, its `app.json`, a dependency's source, or another file it is built
-with, such as a report layout or a translation.
+with, such as a report layout or a translation. A new file counts too, also a log or an earlier run's progress file, so
+write those outside the app folder.
 
 **Resume with the LethAL that started the run.** Another version, or one with any file of its own changed, refuses: a
 change in LethAL can change a verdict. That includes every run made before R1523. Another AL compiler does not stop

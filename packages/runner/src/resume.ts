@@ -158,6 +158,8 @@ export interface ResumeIndex {
     readonly current: CurrentCarrySide;
     /** R1523: both runs give a mutant the same least time (`BuildInputs.mutantTimeoutMs`); else no `timeout-killed` carries. */
     readonly sameTimeLimit: boolean;
+    /** R1523: the AL compiler was replaced during THIS run: from then on nothing carries, as from a run of another one. */
+    readonly compilerChanged?: () => boolean;
   };
   /** Keys seen more than once in the prior run, and therefore NOT carryable — see below. */
   readonly ambiguousKeys: number;

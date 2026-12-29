@@ -546,7 +546,7 @@ import type {
   NewerVerdicts,
   RecordedCarrySide,
 } from "./selection";
-import { NEVER_READ, changedFiles, sortedRecord } from "./session-inputs";
+import { changedFiles, sortedRecord } from "./session-inputs";
 import {
   SessionKindUnsetError,
   backendSessionKind,
@@ -561,7 +561,6 @@ import {
   readSleepVerdict,
   suspendLogWarning,
 } from "./sleep-log";
-import { NEVER_AN_INPUT } from "./source-drift";
 import {
   StalePartStopGroupsError,
   isStalePartNotRunMessage,
@@ -6074,7 +6073,7 @@ function resolveResume(
     const wayBack = (r: BuildInputsRefusal) => (r.wayBack === undefined ? "" : ` ${r.wayBack}`);
     const refused = (r: BuildInputsRefusal): Error =>
       new Error(
-        `${flag}: ${r.why}; none of its verdicts is carried.${wayBack(r)} Drop the resume flag to run from scratch.`,
+        `${flag}: ${r.why}; none of its verdicts is carried.${wayBack(r)} Drop the resume flag to run from scratch: one fresh run is needed, once.`,
       );
     const r = cfg.store.runMayLend(row, lendingSession, {
       site,
@@ -10473,14 +10472,6 @@ async function runSessionBody(
       cfg.excludeOutputs ?? [],
       cfg.configPath,
     ),
-    ownFiles: [
-      ...new Set([
-        ...cfg.store.ownFilesOf(cfg.projectDir),
-        ...(cfg.excludeOutputs ?? []).map((p) =>
-          relative(resolve(cfg.projectDir), resolve(p)).replaceAll("\\", "/"),
-        ),
-      ]),
-    ],
     // R954: without the flag a local runner's stop comes from its baseline (`applyV3MutantStop`), not from this floor.
     mutantTimeoutMs:
       cfg.mutantTimeoutMs ?? (isLocalRunner(caps.kind) ? "auto" : MIN_MUTANT_BUDGET_MS),
@@ -10804,14 +10795,16 @@ async function runSessionBody(
    */
   const checkBuildInputs = async (copied?: Readonly<Record<string, string>>): Promise<void> => {
     const changes: string[] = [];
-    const { alc } = await buildToolsOf(cfg.backend);
+    // Asked twice when it gives no version: one failed start of `alc` is no new compiler.
+    const alc =
+      (await buildToolsOf(cfg.backend)).alc ?? (await buildToolsOf(cfg.backend)).alc ?? null;
     if (buildInputs.alc != null && alc !== buildInputs.alc) {
       changes.push(`the AL compiler (${buildInputs.alc}, now ${alc ?? "not known"})`);
-      buildInputs.alc = null;
-      buildInputs.appFiles = null; // a resume's kills are measured again from here on (`carryRule`)
+      buildInputs.alc = null; // a resume carries nothing from here on (`carryRule.compilerChanged`)
+      buildInputs.appFiles = null;
     }
     if (copied !== undefined && buildInputs.appFiles !== null) {
-      const files = appFilesChange(buildInputs, { appFiles: copied, ownFiles: [] }) ?? [];
+      const files = appFilesChange(buildInputs, { appFiles: copied }) ?? [];
       if (files.length > 0) {
         buildInputs.appFiles = null;
         changes.push(`the app's file(s) ${namesSample(files)}`);
@@ -11152,6 +11145,8 @@ async function runSessionBody(
           },
           current: carryCurrent,
           sameTimeLimit: resolvedResume.sameTimeLimit,
+          // A run resumes only with the same, known compiler (or a backend that names none), so `null` came later.
+          compilerChanged: () => buildInputs.alc === null,
         },
       },
     };
@@ -15851,6 +15846,13 @@ export function resumeCarryDecision(a: {
   // which would name the wrong cause. A survivor keeps R474's rule. (Across a restart every kill is re-run anyway.)
   const rule = index.carryRule;
   const old = carried ?? recordedVerdictOf(index, m);
+  if (rule?.compilerChanged?.() === true && old !== undefined && old.verdict !== "no-coverage")
+    return {
+      kind: "rerun",
+      because:
+        "compiler-changed (R1523: the AL compiler was replaced during this run, so nothing measured with the old one is carried any more)",
+      ...(isRecordedKill(old) ? { killMs: old.durationMs } : {}),
+    };
   if (a.restart === undefined && rule !== undefined && old !== undefined && isRecordedKill(old)) {
     if (!sameApp(rule.recorded, rule.current))
       return {
@@ -21455,25 +21457,13 @@ async function batchResources(
 }
 
 /**
- * R1523: the entry `BuildInputs.appFiles` holds for a file, by the app's manifest; `undefined` for one that is copied but
- * that no build opens: a log, an office lock file, and `NEVER_READ` at the root (a README). Everything under a resource
- * folder is packed, and AL can read it, so nothing there is left out; nor is the logo.
+ * R1523: what `BuildInputs.appFiles` holds for a file a batch copies. EVERY copied file has an entry, a log and a README
+ * too: a list of files that "cannot matter" would have to be complete, and a gap in it is a stale verdict.
  */
-function appFileEntries(
-  manifest: Readonly<Record<string, unknown>>,
-): (rel: string, bytes: Uint8Array) => [string, string] | undefined {
-  const folders = resourceFolderKeys(manifest);
-  const slashed = (p: string) => p.replaceAll("\\", "/").replace(/^(\.\/)+/, "");
-  const logo = typeof manifest.logo === "string" ? slashed(manifest.logo).toLowerCase() : "";
-  return (rel, bytes) => {
-    const key = slashed(rel);
-    const lower = key.toLowerCase();
-    const packed = lower === logo || folders.some((f) => f === "" || lower.startsWith(`${f}/`));
-    if (!packed && (NEVER_AN_INPUT.test(basename(key)) || NEVER_READ.includes(key)))
-      return undefined;
-    return [key, createHash("sha256").update(bytes).digest("hex")];
-  };
-}
+const appFileEntry = (rel: string, bytes: Uint8Array): [string, string] => [
+  rel.replaceAll("\\", "/"),
+  createHash("sha256").update(bytes).digest("hex"),
+];
 
 /** R1523: `BuildInputs.appFiles` of the project as it is on disk now; `null` when it cannot be read. `appJson`: the bytes
  *  the session started from. */
@@ -21486,7 +21476,6 @@ async function appFilesOf(
   try {
     const manifest: Record<string, unknown> =
       appJson === undefined ? {} : JSON.parse(appJson.toString("utf8").replace(/^\uFEFF/, ""));
-    const entryOf = appFileEntries(manifest);
     const entries: [string, string][] = [];
     for (const rel of await batchResources(
       projectDir,
@@ -21494,8 +21483,7 @@ async function appFilesOf(
       excludeOutputs,
       configPath,
     )) {
-      const e = entryOf(rel, new Uint8Array(await readFile(join(projectDir, rel))));
-      if (e !== undefined) entries.push(e);
+      entries.push(appFileEntry(rel, new Uint8Array(await readFile(join(projectDir, rel)))));
     }
     return sortedRecord(entries);
   } catch {
@@ -21710,7 +21698,6 @@ export async function prepareBatchProject(
   /** R1510: where each resource's own copy went -> its project path, so no rebased copy replaces it. */
   const copied = new Map<string, string>();
   const held: [string, string][] = [];
-  const entryOf = appFileEntries(projectManifest);
   for (const rel of entries) {
     if (rel.toLowerCase().replaceAll("\\", "/") === reserved) refuseReserved(rel);
     const dest = join(batchDir, rel);
@@ -21718,8 +21705,7 @@ export async function prepareBatchProject(
     // R1523: read once, and what was read is both written and recorded, so an edit in between cannot split the two.
     const bytes = new Uint8Array(await readFile(join(projectDir, rel)));
     await writeFile(dest, bytes);
-    const e = entryOf(rel, bytes);
-    if (e !== undefined) held.push(e);
+    held.push(appFileEntry(rel, bytes));
     copied.set(outputPathKey(dest), rel);
 
     // The NEAREST enclosing AL directory, so one resource is rebased once rather than once per

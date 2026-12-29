@@ -19,9 +19,6 @@ export interface BuildInputs {
   /** Every file but `.al` and app.json that a batch is built with: project path to sha256, sorted. `null`: not known, or
    *  one of them changed during the run, so no single list describes all its rows. */
   readonly appFiles: Readonly<Record<string, string>> | null;
-  /** What LethAL wrote into the project, by the same paths: this run's outputs, and those of the runs before it in the
-   *  same store (a resumed run needs a new `--progress-out`). A comparison leaves out both runs' lists. */
-  readonly ownFiles: readonly string[];
   /** The least time a mutant gets; only a `timeout-killed` depends on it. `"auto"`: al-runner v3's own rule (R954), which
    *  takes 20 times the slowest green test, 60 s at least. Two runs under it count as equal although their baselines'
    *  times differ a little: a margin that wide does not turn on that. */
@@ -42,7 +39,6 @@ export function parseBuildInputs(value: string | null, runId: number): BuildInpu
       (v.alc === undefined || hash(v.alc)) &&
       (v.clientDriver === undefined || hash(v.clientDriver)) &&
       (v.appFiles === null || (typeof v.appFiles === "object" && !Array.isArray(v.appFiles))) &&
-      Array.isArray(v.ownFiles) &&
       (typeof v.mutantTimeoutMs === "number" || v.mutantTimeoutMs === "auto")
     )
       return v as unknown as BuildInputs;
@@ -61,7 +57,11 @@ export interface BuildInputsRefusal {
 }
 
 const short = (v: string | null | undefined): string =>
-  v == null ? "not recorded" : /^[0-9a-f]{64}$/.test(v) ? v.slice(0, 12) : v;
+  v == null
+    ? "not known (not recorded, or it changed during that run)"
+    : /^[0-9a-f]{64}$/.test(v)
+      ? v.slice(0, 12)
+      : v;
 
 /** R1523: the parts that refuse every reuse, in order. `alc` is last, so it is named only when nothing else differs. */
 export function buildInputsRefusal(
@@ -73,7 +73,7 @@ export function buildInputsRefusal(
   if (was === null)
     return {
       part: "lethal",
-      why: `run ${runId} did not record which LethAL made it (it ran before R1523, or ended as it started), so it is not known whether its verdicts still hold; one fresh run, without the flag, is needed once`,
+      why: `run ${runId} did not record which LethAL made it (it ran before R1523, or ended as it started), so it is not known whether its verdicts still hold`,
       wayBack,
     };
   if (was.lethal === null)
@@ -112,19 +112,19 @@ export function buildInputsRefusal(
   return undefined;
 }
 
-/** The app's other files that differ between two runs, both runs' own files left out; `undefined` when not known. */
+/** The app's other files that differ between two runs; `undefined` when not known. */
 export function appFilesChange(
-  was: Pick<BuildInputs, "appFiles" | "ownFiles"> | null | undefined,
-  now: Pick<BuildInputs, "appFiles" | "ownFiles"> | undefined,
+  was: Pick<BuildInputs, "appFiles"> | null | undefined,
+  now: Pick<BuildInputs, "appFiles"> | undefined,
 ): readonly string[] | undefined {
   if (was?.appFiles == null || now?.appFiles == null) return undefined;
-  return changedFiles(was.appFiles, now.appFiles, new Set([...was.ownFiles, ...now.ownFiles]));
+  return changedFiles(was.appFiles, now.appFiles, new Set());
 }
 
 /** Both known and equal. */
 export const sameAppFiles = (
-  was: Pick<BuildInputs, "appFiles" | "ownFiles"> | null | undefined,
-  now: Pick<BuildInputs, "appFiles" | "ownFiles"> | undefined,
+  was: Pick<BuildInputs, "appFiles"> | null | undefined,
+  now: Pick<BuildInputs, "appFiles"> | undefined,
 ): boolean => appFilesChange(was, now)?.length === 0;
 
 /** The version in alc's banner (`Microsoft (R) AL Compiler version 18.0.41.45789`), or undefined. */

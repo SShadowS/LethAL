@@ -1620,20 +1620,10 @@ export class ResultsStore {
     if (changed !== 1) throw new Error(`store.ts: setBuildInputs: no run ${runId}`);
   }
 
-  /** R1523: every file LethAL wrote into this project in a run of this store (`BuildInputs.ownFiles`). */
-  ownFilesOf(projectPath: string): string[] {
-    const rows = this.db
-      .query(
-        "SELECT DISTINCT f.value AS file FROM runs r, json_each(r.build_inputs, '$.ownFiles') f WHERE r.project_path = ? AND r.build_inputs IS NOT NULL ORDER BY 1",
-      )
-      .all(projectPath) as { file: string }[];
-    return rows.map((r) => r.file);
-  }
-
   /** R1523: the runs whose app files (all but `.al`) are known and the same as `now`, among `candidates`. */
   private runsWithAppFiles(
     candidates: ReadonlyArray<{ readonly id: number; readonly build_inputs: string | null }>,
-    now: Pick<BuildInputs, "appFiles" | "ownFiles"> | null,
+    now: Pick<BuildInputs, "appFiles"> | null,
   ): string {
     return JSON.stringify(
       candidates.flatMap((r) =>

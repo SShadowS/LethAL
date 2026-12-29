@@ -1310,6 +1310,8 @@ not known:
   LethAL that made it, or start again.
 - **Resume a long run from the same LethAL folder, and leave that folder and the app alone until the run ends.** A file edited during
   the run gives the warning `build-inputs-changed-during-run`, and later runs take over none of its kills, or nothing at all.
+- **Every file in the app folder that LethAL copies into its build counts,** a log or an earlier run's `--progress-out` file too. Only the
+  run's own output files are left out. Write logs and reports outside the app folder.
 - **After such an edit, `resume-kills-measured-again`** says at the end how many old kills were killed again and how many were not.
 
 **The order of a mutant's tests on BC (R1412).** Every mutant's tests run in one fixed order: the test that covers the least code first, then by
