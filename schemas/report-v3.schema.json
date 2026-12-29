@@ -1169,6 +1169,12 @@
               "items": {
                 "type": "string"
               }
+            },
+            "changedTestFiles": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
             }
           }
         }
