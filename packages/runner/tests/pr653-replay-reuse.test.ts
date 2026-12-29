@@ -1,7 +1,7 @@
 import { Database } from "bun:sqlite";
 import { afterAll, describe, expect, test } from "bun:test";
 /** PR-653 (R1289): reuse of the reach prune's replay evidence across runs (spec 2026-12-04-r1289, rev 2 + amendment 1). */
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TestMethodRef } from "../src/backend";
@@ -22,6 +22,7 @@ import {
   hitUsable,
   installedAppFingerprint,
   pickAudits,
+  reuseBatchParts,
   reuseBatchStart,
   reuseFlush,
   reuseKeyOf,
@@ -39,6 +40,7 @@ import {
   replayEvidence,
   serializeRound,
 } from "../src/bc-warm-evidence";
+import type { BuildInputs } from "../src/build-inputs";
 import {
   DependencyUnreadableError,
   type PackageReader,
@@ -79,6 +81,7 @@ const PARTS: BatchKeyParts = {
   databaseId: "db1",
   installedApps: "inst",
   workDate: "2026-11-01",
+  buildInputs: "bi",
 };
 const TESTS = ["1.A", "1.B", "1.C"];
 const NOW = "2026-12-04T10:00:00.000Z";
@@ -134,8 +137,8 @@ const KEY = (parts: Partial<BatchKeyParts> = {}, tests = TESTS) =>
   seqKey({ ...PARTS, ...parts, tests });
 
 describe("spec §4 test 2: the sequence key", () => {
-  test("format 1; the same parts give the same key", () => {
-    expect(SEQ_EVIDENCE_FORMAT).toBe(1);
+  test("format 2; the same parts give the same key", () => {
+    expect(SEQ_EVIDENCE_FORMAT).toBe(2);
     expect(KEY()).toBe(KEY());
     expect(KEY()).toMatch(/^[0-9a-f]{64}$/);
   });
@@ -153,11 +156,70 @@ describe("spec §4 test 2: the sequence key", () => {
     databaseId: "db2",
     installedApps: "inst2",
     workDate: "2026-11-02",
+    buildInputs: "bi2",
   };
   for (const [part, value] of Object.entries(changed))
     test(`changing ${part} changes the key`, () => {
       expect(KEY({ [part]: value })).not.toBe(KEY());
     });
+  // Red: leave a part of the record out of `buildInputsKey`, or take a part that is not known for "none".
+  test("R1527: a layout, the compiler, an assembly or LethAL itself is another key; a part not known switches reuse off", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "r1527-"));
+    dirs.push(dir);
+    writeFileSync(join(dir, "app.json"), JSON.stringify({ id: "t", version: "1.0.0.0" }));
+    const now: BuildInputs = {
+      lethal: "L1",
+      alc: "18.1",
+      assemblies: "A1",
+      appFiles: { "layout.rdlc": "f1" },
+      mutantTimeoutMs: 60_000,
+    };
+    const keyOf = async (buildInputs: BuildInputs | undefined) => {
+      const r = await reuseBatchParts({
+        ...PARTS,
+        batchDir: dir,
+        testDir: dir,
+        proven: { hash: "h", deps: "d" },
+        buildInputs,
+        installedVersions: async () => ["1.0.0.0"],
+        readPackage: async () => [],
+        memo: new Map(),
+      });
+      return "off" in r ? r.off : seqKey({ ...r.parts, tests: TESTS });
+    };
+    const key = await keyOf(now);
+    expect(key).toMatch(/^[0-9a-f]{64}$/);
+    expect(await keyOf({ ...now, mutantTimeoutMs: "auto" })).toBe(key); // no mutant is active in a replay
+    const others = [
+      { ...now, lethal: "L2" },
+      { ...now, alc: "18.2" },
+      { ...now, assemblies: "A2" },
+      { ...now, appFiles: { "layout.rdlc": "f2" } },
+      { ...now, appFiles: { "layout.rdlc": "f1", "new.xlf": "f1" } },
+    ];
+    const keys = await Promise.all(others.map(keyOf));
+    for (const k of keys) expect(k).toMatch(/^[0-9a-f]{64}$/);
+    expect(new Set([key, ...keys]).size).toBe(others.length + 1);
+    for (const unknown of [
+      undefined,
+      { ...now, lethal: null },
+      { ...now, alc: null },
+      { ...now, assemblies: null },
+      { ...now, appFiles: null },
+    ])
+      expect(await keyOf(unknown)).toContain("is not known");
+  });
+  test("R1527: an evidence file from before the new part still opens, and its rows are never found", () => {
+    const store = tmpStore();
+    seed(store);
+    const db = new Database(store.path);
+    db.exec("ALTER TABLE bc_replay_evidence DROP COLUMN build_inputs");
+    db.query("UPDATE bc_replay_evidence SET seq_key = 'old'").run();
+    db.close();
+    expect(store.find(KEY())).toBeUndefined();
+    seed(store);
+    expect(store.find(KEY())?.parts).toEqual({ ...PARTS, tests: TESTS });
+  });
   test("the ordered tests change the key, and so does their order", () => {
     expect(KEY({}, ["1.A", "1.B"])).not.toBe(KEY());
     expect(KEY({}, ["1.C", "1.B", "1.A"])).not.toBe(KEY());
@@ -1011,7 +1073,7 @@ describe("spec §2.3: seeding", () => {
     expect(lines.map((l) => l.seqKey)).toEqual([KEY(), KEY({}, ["9.A"])]);
     expect(lines[0]).toMatchObject({
       format: 1,
-      seqFormat: 1,
+      seqFormat: 2,
       replayFormat: 3,
       runId: 2,
       batch: 1,

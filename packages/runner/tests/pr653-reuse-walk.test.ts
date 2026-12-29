@@ -293,6 +293,8 @@ async function go(o: {
   /** Two target files, one batch each (M1). */
   readonly two?: true;
   readonly onFirstMutant?: () => void;
+  /** R1527: the text of a layout in the app folder. Absent: no such file. */
+  readonly layout?: string;
 }) {
   const backend = new Stub();
   backend.onFirstMutant = o.onFirstMutant;
@@ -301,10 +303,12 @@ async function go(o: {
   backend.replayLines = o.replayLines;
   const store = new ResultsStore(":memory:");
   const warnings: { code: string; message: string }[] = [];
+  const project = await makeProject(o.two === true);
+  if (o.layout !== undefined) await Bun.write(join(project.projectDir, "Doc.rdlc"), o.layout);
   const cfg: SessionConfig = {
     backend,
     store,
-    ...(await makeProject(o.two === true)),
+    ...project,
     ...(o.two === true ? { maxGuardsPerBatch: 1 } : {}),
     selectorIds,
     groupRuns: { requestCeilingMs: 420_000 },
@@ -404,6 +408,19 @@ describe("PR-653: the reuse knob through runSession", () => {
     expect(second.backend.installedReads).toContain(CONTROL_APP_ID);
     for (const id of second.backend.installedReads) expect(id).toMatch(/^[0-9a-f-]{36}$/);
     second.store.close();
+  });
+
+  // Red: do not hand the session's `buildInputs` to `reuseBatchParts`' key: the edited layout then lends the old replay.
+  test("R1527: a stored replay is lent again only while the app's layout is the same", async () => {
+    const path = evidencePath();
+    const stateWith = async (layout: string) => {
+      const r = await go({ reuse: path, layout });
+      r.store.close();
+      return r.payload.replay?.reuse?.state;
+    };
+    expect(await stateWith("one")).toBe("miss");
+    expect(await stateWith("one")).toBe("audit-ok");
+    expect(await stateWith("two")).toBe("miss");
   });
 
   test("PR-671 §2: a clean seeding run writes one qualification row per file; a single replay or plan mode writes none", async () => {

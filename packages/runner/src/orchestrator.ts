@@ -4476,6 +4476,7 @@ export async function reuseSetupOf(
     backendKind: scope.caps.kind,
     coverageMode: scope.caps.coverage,
     workDate: backend.batchWorkDate?.(),
+    buildInputs: snap.lendingSession?.buildInputs,
     installedVersions: backend.installedVersions?.bind(backend),
     readPackage:
       backend.fetchPublishedAppPackage !== undefined

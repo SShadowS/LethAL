@@ -28,6 +28,20 @@ export interface BuildInputs {
   readonly mutantTimeoutMs: number | "auto";
 }
 
+/**
+ * R1527: one value over everything a batch was built and measured with, for stored replays; `undefined` when a part is not
+ * known. The time limit is left out: a replay runs without a mutant.
+ */
+export function buildInputsKey(b: BuildInputs | undefined): string | undefined {
+  if (b === undefined) return undefined;
+  const { mutantTimeoutMs: _, ...parts } = b;
+  if (Object.values(parts).includes(null)) return undefined;
+  const lines = Object.entries(parts)
+    .filter(([, v]) => v !== undefined)
+    .sort(([x], [y]) => (x < y ? -1 : 1));
+  return createHash("sha256").update(JSON.stringify(lines)).digest("hex");
+}
+
 /** What a backend says of the programs it builds and runs with (structural: `backend.buildTools()`). */
 export type BuildTools = Pick<BuildInputs, "alc" | "clientDriver">;
 
