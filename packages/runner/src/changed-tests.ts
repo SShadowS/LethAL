@@ -14,6 +14,7 @@ import { type ALSyntaxNode, normalizeAlName, parseAL, wrapRoot } from "@lethal/e
 import type { TestMethodRef } from "./backend";
 import {
   type DigestInputs,
+  closedWorldTag,
   foldSubscriber,
   reachLines,
   subscriberFold,
@@ -47,8 +48,11 @@ export type ChangeCause =
   | "around"
   /** A mock with hand-bound subscribers that it can bind. */
   | "mock"
-  /** Code that runs for every test: always-on subscribers, extensions, install code. */
+  /** Code that runs for every test (always-on subscribers, extensions, install code), and objects
+   *  no walk follows to a test (an enum). */
   | "shared"
+  /** The tests of its codeunit stand in another order. */
+  | "order"
   | "dependency"
   | "build"
   /** The walk cannot say what the test, or the shared code, reaches. */
@@ -78,6 +82,8 @@ interface FileFacts {
   readonly splitHeader: boolean;
   /** Codeunit id -> whether its subscribers surely run only while a test holds it bound. */
   readonly handBound: ReadonlyMap<number, boolean>;
+  /** The ids of the codeunits that say `[EventSubscriber(` anywhere. */
+  readonly subscribing: ReadonlySet<number>;
 }
 
 const SILENT = /comment$|^preproc_(end)?region$/;
@@ -86,32 +92,35 @@ const isSilent = (n: ALSyntaxNode): boolean =>
 
 /**
  * `node`'s text without its `member`s and without comments, regions and `#pragma warning`. A
- * member leaves its mark only when there is an `#if` or another pragma among them: elsewhere its
- * place says nothing.
+ * member leaves its mark only where its place says something: inside an `#if`, and everywhere when
+ * there is another pragma, which holds for what follows it.
  */
 function textAround(
   source: string,
   node: ALSyntaxNode,
   member: (n: ALSyntaxNode) => string | undefined,
 ): { text: string; placed: boolean } {
-  const cuts: Array<{ from: number; to: number; mark: string }> = [];
-  let placed = false;
-  const walk = (n: ALSyntaxNode): void => {
+  const cuts: Array<{ from: number; to: number; mark: string; inArm: boolean }> = [];
+  let pragma = false;
+  let arms = false;
+  const walk = (n: ALSyntaxNode, inArm: boolean): void => {
     for (const c of n.namedChildren) {
       const mark = isSilent(c) ? "" : member(c);
       if (mark !== undefined) {
-        cuts.push({ from: c.startIndex, to: c.endIndex, mark });
+        cuts.push({ from: c.startIndex, to: c.endIndex, mark, inArm });
         continue;
       }
-      placed ||= c.rawKind === "pragma" || c.rawKind.startsWith("preproc_conditional");
-      walk(c);
+      const conditional = c.rawKind.startsWith("preproc_conditional");
+      pragma ||= c.rawKind === "pragma";
+      arms ||= conditional;
+      walk(c, inArm || conditional);
     }
   };
-  walk(node);
+  walk(node, false);
   let out = "";
   let at = node.startIndex;
   for (const c of cuts) {
-    out += `${source.slice(at, c.from)} ${placed ? c.mark : ""}\n`;
+    out += `${source.slice(at, c.from)} ${pragma || c.inArm ? c.mark : ""}\n`;
     at = c.to;
   }
   const lines = normalizeSource(out + source.slice(at, node.endIndex)).split("\n");
@@ -120,7 +129,7 @@ function textAround(
       .map((l) => l.trim())
       .filter((l) => l !== "")
       .join("\n"),
-    placed,
+    placed: pragma || arms,
   };
 }
 
@@ -158,6 +167,7 @@ function factsOf(source: string): FileFacts {
   const inner: string[] = [];
   const dotnet: string[] = [];
   const handBound = new Map<number, boolean>();
+  const subscribing = new Set<number>();
   let splitHeader = false;
   const outer = textAround(source, wrapRoot(parseAL(source)), (n) => {
     if (n.rawKind === "preproc_split_declaration") splitHeader = true;
@@ -172,6 +182,7 @@ function factsOf(source: string): FileFacts {
     const id = n.namedChildren.find((c) => c.rawKind === "integer")?.text ?? "";
     if (n.rawKind === "codeunit_declaration") {
       handBound.set(Number(id), isHandBound(n) && handBound.get(Number(id)) !== false);
+      if (/\[\s*EventSubscriber\s*\(/i.test(n.text)) subscribing.add(Number(id));
       // Everything but the procedures is in the codeunit's own hash, but not where they stand.
       const members = textAround(source, n, (m) => {
         if (m.rawKind === "attribute_item") return "";
@@ -187,15 +198,18 @@ function factsOf(source: string): FileFacts {
     dotnet: dotnet.join("\n"),
     splitHeader,
     handBound,
+    subscribing,
   };
 }
 
-const NAME = String.raw`(?:"[^"]*"|[^\s".,;:()\[\]]+)`;
+const QUOTED = String.raw`"(?:[^"]|"")*"`;
+const NAME = String.raw`(?:${QUOTED}|[^\s".,;:()\[\]]+)`;
 const CODEUNIT_TYPE = new RegExp(
-  String.raw`"[^"]*"|\bcodeunit\s+(${NAME}(?:\s*\.\s*${NAME})*)|\b(codeunit|interface)\b`,
+  String.raw`${QUOTED}|\bcodeunit\s+(${NAME}(?:\s*\.\s*${NAME})*)|\b(interface)\b`,
   "gi",
 );
-const COMMENT = /("[^"]*")|\/\*[\s\S]*?\*\/|\/\/[^\n]*/g;
+const COMMENT = new RegExp(String.raw`(${QUOTED})|/\*[\s\S]*?\*/|//[^\n]*`, "g");
+const LAST_NAME = new RegExp(`${NAME}\\s*$`);
 
 /** Which mocks a piece of code can hold, and so can bind. */
 class MockReader {
@@ -203,29 +217,26 @@ class MockReader {
   private readonly byName = new Map<string, Unit[]>();
   /** A mock behind any interface: `extends`, a dependency's interface among them, is not read. */
   private readonly behindInterface: readonly Unit[];
-  /** `Proc.idRefs` does not keep a number below 1000. */
-  private readonly lowIds: readonly Unit[];
 
   constructor(readonly mocks: ReadonlySet<Unit>) {
     for (const m of mocks)
       for (const k of new Set([m.name, String(m.id)]))
         this.byName.set(k, [...(this.byName.get(k) ?? []), m]);
     this.behindInterface = [...mocks].filter((m) => m.implements.length > 0);
-    this.lowIds = [...mocks].filter((m) => m.id < 1000);
   }
 
   private named(raw: string): readonly Unit[] {
-    const last = new RegExp(`${NAME}\\s*$`).exec(raw)?.[0]?.trim() ?? raw;
-    return this.byName.get(normalizeAlName(last.replace(/^"|"$/g, ""))) ?? [];
+    const last = LAST_NAME.exec(raw)?.[0]?.trim() ?? raw;
+    const name = /^\d+$/.test(last) ? String(Number(last)) : last.replace(/^"|"$/g, "");
+    return this.byName.get(normalizeAlName(name)) ?? [];
   }
 
   private ofType(type: string): readonly Unit[] {
     const out: Unit[] = [];
     const plain = type.replace(COMMENT, (_all, quoted: string | undefined) => quoted ?? " ");
-    for (const [, name, word] of plain.matchAll(CODEUNIT_TYPE)) {
+    for (const [, name, anInterface] of plain.matchAll(CODEUNIT_TYPE)) {
       if (name !== undefined) out.push(...this.named(name));
-      else if (word?.toLowerCase() === "interface") out.push(...this.behindInterface);
-      else if (word !== undefined) out.push(...this.mocks); // a codeunit of no readable name
+      else if (anInterface !== undefined) out.push(...this.behindInterface);
     }
     return out;
   }
@@ -243,7 +254,7 @@ class MockReader {
 
   /** The mocks `code` names, holds or reaches. */
   in(code: Iterable<Unit | Proc>): Set<Unit> {
-    const out = new Set(this.lowIds);
+    const out = new Set<Unit>();
     for (const x of code) for (const m of this.read(x)) out.add(m);
     return out;
   }
@@ -254,6 +265,8 @@ interface TestFacts {
   readonly code: string;
   readonly around: string;
   readonly followed: boolean;
+  /** Where it stands among the procedures of the test app. */
+  readonly place: number;
   /** The keys of the mocks it can bind. */
   readonly mocks: ReadonlySet<string>;
 }
@@ -265,13 +278,15 @@ interface SideFacts {
   readonly mocks: ReadonlyMap<string, string>;
   /** The mocks the shared code can bind. */
   readonly sharedMocks: ReadonlySet<string>;
-  /** The hash every digest holds, and the same without the mocks. */
-  readonly subscribers: string;
+  /** The hash of all code and text that every test can feel, the mocks left out. */
   readonly shared: string;
   readonly everyTest: string | undefined;
 }
 
 const hashLines = (lines: readonly string[]): string => sha256([...lines].sort().join("\n"));
+
+/** The kinds of object whose code the walk follows to the tests that reach it. */
+const WALKED = /^(table|page|report|query|xmlport)$/;
 
 /** The facts of one side. Throws `TestDigestError` for a test its source does not declare. */
 function sideFacts(side: TestAppSide): SideFacts {
@@ -292,10 +307,16 @@ function sideFacts(side: TestAppSide): SideFacts {
   const reader = new MockReader(mocks);
   const next = new Map<Unit, ReadonlySet<Unit>>();
   const mockHashes = new Map<string, string>();
-  for (const m of mocks) {
+  let unfollowed: string | undefined;
+  const foldWhole = (us: Iterable<Unit>): ReachState => {
     const st = newReachState();
-    foldSubscriber(scanner, m, st);
+    for (const u of us) foldSubscriber(scanner, u, st);
     scanner.foldIdTargets(st);
+    unfollowed ??= st.fallback;
+    return st;
+  };
+  for (const m of mocks) {
+    const st = foldWhole([m]);
     next.set(m, reader.in([...st.units, ...st.procs]));
     const lines = [`C ${m.textHash}`, ...reachLines(st, keys), ...aroundLines([m, ...st.units])];
     mockHashes.set(keyOf(m), hashLines(lines));
@@ -307,15 +328,27 @@ function sideFacts(side: TestAppSide): SideFacts {
     return new Set([...all].map(keyOf));
   };
 
-  const full = subscriberFold(scanner, model, keys);
   const rest = subscriberFold(scanner, model, keys, (u) => !mocks.has(u));
-  const everywhere = [
-    ...rest.reached.units,
-    ...model.units.filter((u) => u.subscriber && !mocks.has(u)),
-    ...model.objects.filter((o) => /extension$|^permissionset$|^enum$/.test(o.kind)),
+  unfollowed ??= rest.fallback;
+  // The fold misses a subscriber with an `#if` between its attribute and its procedure, and every
+  // object the walk does not follow, an enum among them (R1541).
+  const missed = model.units.filter(
+    (u) => !u.subscriber && facts.get(u.file)?.subscribing.has(u.id) === true,
+  );
+  const missedReach = foldWhole(missed);
+  const objects = model.objects.filter((o) => !WALKED.test(o.kind));
+  const sharedUnits = [...rest.reached.units, ...missedReach.units];
+  const shared = [
+    rest.hash,
+    ...[...missed, ...objects].map((u) => `O ${keyOf(u)} ${u.textHash}`),
+    ...reachLines(missedReach, keys),
+    ...aroundLines([...sharedUnits, ...objects]),
+    ...[...facts.values()].map((f) => f.dotnet).filter((t) => t !== ""),
   ];
-  const dotnet = [...facts.values()].map((f) => f.dotnet).filter((t) => t !== "");
   const app = sha256(model.fileHashes.join("\n"));
+  const places = new Map(
+    model.units.flatMap((u) => u.procs.map((p) => `${u.id}::${p.name}`)).map((k, i) => [k, i]),
+  );
 
   const tests = new Map<string, TestFacts>();
   for (const [i, ref] of side.tests.entries()) {
@@ -327,8 +360,9 @@ function sideFacts(side: TestAppSide): SideFacts {
     tests.set(testDigestKey(ref), {
       ref,
       code: hashLines(lines),
-      around: hashLines(aroundLines([...st.units, ...own])),
+      around: hashLines(aroundLines(st.units)),
       followed: st.fallback === undefined,
+      place: places.get(`${ref.codeunitId}::${normalizeAlName(ref.method)}`) ?? -1,
       mocks: bindable([
         ...st.units,
         ...st.procs,
@@ -340,13 +374,30 @@ function sideFacts(side: TestAppSide): SideFacts {
   return {
     tests,
     mocks: mockHashes,
-    sharedMocks: bindable([...rest.reached.units, ...rest.reached.procs]),
-    subscribers: full.hash,
-    shared: hashLines([rest.hash, ...aroundLines(everywhere), ...dotnet]),
+    sharedMocks: bindable([...sharedUnits, ...rest.reached.procs, ...missedReach.procs]),
+    shared: hashLines(shared),
     everyTest:
-      full.fallback ??
+      unfollowed ??
       (split !== undefined ? `${split} has an object whose header is split by #if` : undefined),
   };
+}
+
+/**
+ * The codeunits whose tests stand in another order: a test can see what the one before it left in
+ * the codeunit's variables. Only tests of both sides are compared.
+ */
+function reordered(a: SideFacts, b: SideFacts): Set<number> {
+  const out = new Set<number>();
+  const last = new Map<number, number>();
+  const both = [...b.tests].flatMap(([key, now]) => {
+    const old = a.tests.get(key);
+    return old === undefined ? [] : [{ id: now.ref.codeunitId, was: old.place, is: now.place }];
+  });
+  for (const t of both.sort((x, y) => x.is - y.is)) {
+    if ((last.get(t.id) ?? -1) > t.was) out.add(t.id);
+    last.set(t.id, t.was);
+  }
+  return out;
 }
 
 /**
@@ -359,6 +410,10 @@ export function changedTests(
   is: TestAppSide,
   mocksEndWithCodeunit: boolean,
 ): ChangedTests {
+  if (closedWorldTag(was.inputs.closedWorld) !== closedWorldTag(is.inputs.closedWorld))
+    throw new Error("changed-tests.ts: the two sides were read under different closed worlds");
+  if (was.inputs.installed !== undefined || is.inputs.installed !== undefined)
+    throw new Error("changed-tests.ts: a server's installed apps are not compared here");
   const a = sideFacts(was);
   Bun.gc(true);
   const b = sideFacts(is);
@@ -371,11 +426,19 @@ export function changedTests(
   if (everyTest !== undefined) forAll.add("unfollowed");
   if (was.inputs.dependencies !== is.inputs.dependencies) forAll.add("dependency");
   if (was.inputs.buildInputs !== is.inputs.buildInputs) forAll.add("build");
-  // The last part: what every digest holds moved, and no part read here says why.
-  if (a.shared !== b.shared || (a.subscribers !== b.subscribers && mocks.length === 0))
-    forAll.add("shared");
-  if (mocks.some((m) => !mocksEndWithCodeunit || a.sharedMocks.has(m) || b.sharedMocks.has(m)))
-    forAll.add("mock");
+  if (a.shared !== b.shared) forAll.add("shared");
+  const binders = [a, b].flatMap((s) => [
+    s.sharedMocks,
+    ...[...s.tests.values()].map((t) => t.mocks),
+  ]);
+  // The last part: an edited mock that nothing here can bind is bound by a road not read here.
+  const forEvery = (m: string): boolean =>
+    !mocksEndWithCodeunit ||
+    a.sharedMocks.has(m) ||
+    b.sharedMocks.has(m) ||
+    (a.mocks.has(m) && b.mocks.has(m) && !binders.some((s) => s.has(m)));
+  if (mocks.some(forEvery)) forAll.add("mock");
+  const order = reordered(a, b);
 
   const changed: Array<{ ref: TestMethodRef; causes: readonly ChangeCause[] }> = [];
   const added: TestMethodRef[] = [];
@@ -388,6 +451,7 @@ export function changedTests(
     const causes = new Set(forAll);
     if (old.code !== now.code) causes.add(old.followed && now.followed ? "code" : "unfollowed");
     if (old.around !== now.around) causes.add("around");
+    if (order.has(now.ref.codeunitId)) causes.add("order");
     if (mocks.some((m) => old.mocks.has(m) || now.mocks.has(m))) causes.add("mock");
     if (causes.size > 0) changed.push({ ref: now.ref, causes: [...causes].sort() });
   }

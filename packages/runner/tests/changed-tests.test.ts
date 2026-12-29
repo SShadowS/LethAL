@@ -355,6 +355,186 @@ describe("changedTests: a mock with hand-bound subscribers", () => {
   });
 });
 
+/** `declaration` as C1's variables. */
+const c1Holds = (files: Files, declaration: string): Files =>
+  edit(files, "c.al", "procedure C1()\n    begin", `procedure C1()\n    ${declaration}\n    begin`);
+
+describe("changedTests: more roads to a mock", () => {
+  const mockEdit = (files: Files): Files => edit(files, "mock.al", "begin", EDIT);
+  const go = (files: Files): string[] => names(compare(files, mockEdit(files)));
+  const ALL = ["A1: mock", "A2: mock", "B1: mock", "C1: mock"];
+  const BOTH = ["B1: mock", "C1: mock"];
+
+  test("a name with quotes in it, an id with a leading zero", () => {
+    const quoted = edit(
+      edit(BASE, "mock.al", '"Mock"', '"My ""Mock"""'),
+      "b.al",
+      '"Mock"',
+      '"My ""Mock"""',
+    );
+    expect(go(quoted)).toEqual(["B1: mock"]);
+    expect(go(c1Holds(BASE, "var\n        M: Codeunit 050120;"))).toEqual(BOTH);
+  });
+
+  test("returned by a procedure the test calls", () => {
+    const files: Files = {
+      ...edit(
+        BASE,
+        "c.al",
+        "procedure C1()\n    begin",
+        'procedure C1()\n    var\n        L: Codeunit "Library";\n    begin\n        BindSubscription(L.Get());',
+      ),
+      "library.al":
+        'codeunit 50130 "Library"\n{\n    procedure Get(): Codeunit "Mock"\n    begin\n    end;\n}\n',
+    };
+    expect(go(files)).toEqual(BOTH);
+  });
+
+  test("a test codeunit that is its own mock", () => {
+    const files = edit(
+      BASE,
+      "c.al",
+      "    [Test]",
+      `    EventSubscriberInstance = Manual;
+
+    [EventSubscriber(ObjectType::Codeunit, Codeunit::"App Code", 'OnGo', '', false, false)]
+    local procedure OnGo()
+    begin
+        // here
+    end;
+
+    [Test]`,
+    );
+    expect(names(compare(files, edit(files, "c.al", "// here", "// there")))).toEqual(["C1: mock"]);
+  });
+
+  test("a mock that no code here can bind counts for every test; a new one for none", () => {
+    const loose = edit(
+      BASE,
+      "b.al",
+      'Mock: Codeunit "Mock";\n    begin\n        BindSubscription(Mock);',
+      "I: Integer;\n    begin",
+    );
+    expect(go(loose)).toEqual(ALL);
+    expect(names(compare(without(loose, "mock.al"), loose))).toEqual([]);
+  });
+
+  test("shared code that bound it before the edit", () => {
+    const always = (declaration: string): string =>
+      `codeunit 50124 "Always On"\n{\n    trigger OnInstallAppPerCompany()\n    var\n        ${declaration}\n    begin\n    end;\n}\n`;
+    const was: Files = { ...BASE, "always.al": always('M: Codeunit "Mock";') };
+    const is: Files = { ...mockEdit(BASE), "always.al": always("I: Integer;") };
+    expect(names(compare(was, is))).toEqual(ALL.map((t) => t.replace("mock", "mock,shared")));
+    expect(names(compare(is, was))).toEqual(ALL.map((t) => t.replace("mock", "mock,shared")));
+  });
+
+  test.each<[string, (mock: string) => string]>([
+    [
+      "single-instance in one #if arm",
+      (m) => m.replace("Manual;", "Manual;\n#if X\n    SingleInstance = true;\n#endif"),
+    ],
+    [
+      "hand-bound in only one of two arms",
+      (m) =>
+        `#if X\n${m}#else\n${m.replace("    EventSubscriberInstance = Manual;\n", "")}#endif\n`,
+    ],
+  ])("%s is no mock", (_n, change) => {
+    const files: Files = { ...BASE, "mock.al": change(BASE["mock.al"] ?? "") };
+    expect(go(files)).toEqual(ALL.map((t) => t.replace("mock", "shared")));
+  });
+});
+
+describe("changedTests: what the digests do not see (R1541)", () => {
+  const FOR_ALL = ["A1: shared", "A2: shared", "B1: shared", "C1: shared"];
+
+  test("two tests of a codeunit that change places", () => {
+    const a2 = "    [Test]\n    procedure A2()\n    begin\n    end;\n";
+    const swapped = edit(
+      edit(BASE, "a.al", `\n${a2}`, ""),
+      "a.al",
+      "    [Test]",
+      `${a2}\n    [Test]`,
+    );
+    expect(names(compare(BASE, swapped))).toEqual(["A2: order", "A1: order"]);
+    // A new test between two old ones changes no order; it brings its codeunit by itself.
+    const between = edit(BASE, "a.al", a2, `${a2.replace("A2", "A0")}\n${a2}`);
+    expect(names(compare(BASE, between))).toEqual([]);
+  });
+
+  test("a subscriber with an #if between its attribute and its procedure", () => {
+    const always = `codeunit 50124 "Always On"
+{
+    [EventSubscriber(ObjectType::Codeunit, Codeunit::"App Code", 'OnStart', '', false, false)]
+#if CLEAN25
+    [Obsolete('x')]
+#endif
+    local procedure OnStart()
+    var
+        H: Codeunit "Mock Helper";
+        M: Codeunit "Mock";
+    begin
+        H.Answer();
+    end;
+}
+`;
+    const files: Files = { ...BASE, "always.al": always };
+    expect(names(compare(files, edit(files, "always.al", "'OnStart'", "'OnStop'")))).toEqual(
+      FOR_ALL,
+    );
+    expect(names(compare(files, edit(files, "always.al", "begin", EDIT)))).toEqual(FOR_ALL);
+    expect(names(compare(files, BASE))).toEqual(FOR_ALL);
+    // What it reaches and what it can bind count with it.
+    expect(names(compare(files, edit(files, "mock.al", "begin", EDIT)))).toEqual(
+      FOR_ALL.map((t) => t.replace("shared", "mock")),
+    );
+    const helper = names(compare(files, edit(files, "mockhelper.al", "begin", EDIT)));
+    expect(helper.every((n) => n.includes("shared"))).toBe(true);
+    expect(helper).toHaveLength(4);
+  });
+
+  test("an enum, a permission set, and the text around them and an always-on subscriber", () => {
+    const more: Files = {
+      "enum.al": "enum 50170 \"E\"\n{\n    value(1; A) { Caption = 'a'; }\n}\n",
+      "perm.al": 'permissionset 50171 "P"\n{\n    Permissions = tabledata Customer = R;\n}\n',
+      "always.al": (BASE["mock.al"] ?? "")
+        .replace("50120", "50124")
+        .replace('"Mock"', '"Always On"')
+        .replace("    EventSubscriberInstance = Manual;\n", ""),
+    };
+    const files: Files = { ...BASE, ...more };
+    expect(names(compare(files, edit(files, "enum.al", "'a'", "'b'")))).toEqual(FOR_ALL);
+    expect(names(compare(files, edit(files, "perm.al", "= R", "= RI")))).toEqual(FOR_ALL);
+    for (const f of Object.keys(more))
+      expect(names(compare(files, { ...files, [f]: `using Some.Space;\n${files[f]}` }))).toEqual(
+        FOR_ALL,
+      );
+  });
+
+  test("a new procedure beside an #if says nothing; one inside it, or after a pragma, does", () => {
+    const NEW = "    procedure New()\n    begin\n    end;\n";
+    const end = (t: string, more: string): string => t.replace(/\}\n$/, `${more}}\n`);
+    const at = (t: string): Files => ({ ...BASE, "helper.al": t });
+    const helper = BASE["helper.al"] ?? "";
+    const arm = (inside: string): string => `#if X\n${inside}#endif\n`;
+    const old = "    procedure Old()\n    begin\n    end;\n";
+    const lib = end(helper, arm(old));
+    expect(names(compare(at(lib), at(end(lib, NEW))))).toEqual([]);
+    expect(names(compare(at(lib), at(end(helper, arm(old + NEW)))))).toEqual(["A1: around"]);
+    const pragma = end(helper, "#pragma implicitwith disable\n");
+    expect(names(compare(at(pragma), at(end(pragma, NEW))))).toEqual(["A1: around,code"]);
+  });
+
+  test("two sides that cannot be compared", () => {
+    const closedWorld: ClosedWorld = { public: true, internal: false };
+    expect(() => changedTests(side(BASE), side(BASE, { closedWorld }), true)).toThrow(
+      /closed worlds/,
+    );
+    expect(() => changedTests(side(BASE), side(BASE, { installed: "x" }), true)).toThrow(
+      /installed/,
+    );
+  });
+});
+
 describe("changedTests: text that no digest holds (R1541)", () => {
   const NONE: string[] = [];
   const A1 = ["A1: around"];

@@ -47,10 +47,6 @@ function inputs(over: Partial<PlanInputs> & { killedBy?: readonly KillerRow[] })
     was: [],
     is: [],
     killers: new Map(killedBy.map((k, i) => [i + 1, k])),
-    codeunitIds: new Map([
-      ["Changed", new Set([1])],
-      ["Other", new Set([2])],
-    ]),
     refusedToday: new Set(),
     codeunits: new Set([1]),
     reach: () => [],
@@ -190,6 +186,37 @@ describe("planMeasurement: twins, and rows that do not join", () => {
     });
   });
 
+  test("moved into a place that already had one like it: both there are measured", () => {
+    for (const there of [{ procedureName: "Check" }, { file: "b.al" }]) {
+      const was = [row(1), row(2, there)];
+      const is = [mutant("M1", there), mutant("M2", there)];
+      expect(places(inputs({ was, killedBy: [T, U], is }))).toEqual({ M1: "lost", M2: "lost" });
+    }
+  });
+
+  test("its procedure was renamed and another one has the name now: both are measured", () => {
+    const is = [mutant("M1", { memberHash: "new" }), mutant("M2", { procedureName: "PostOld" })];
+    expect(places(inputs({ was: [row(1)], killedBy: [T], is }))).toEqual({
+      M1: "lost",
+      M2: "lost",
+    });
+    // Nothing changed in its procedure: the new one elsewhere is just new.
+    const calm = [mutant("M1"), mutant("M2", { procedureName: "PostOld" })];
+    expect(places(inputs({ was: [row(1)], killedBy: [T], is: calm }))).toEqual({
+      M1: "lost",
+      M2: "not-reached-changed",
+    });
+  });
+
+  test("a site that today's build leaves out is named, also beside a mutant that is measured", () => {
+    const refusedToday = new Set(["h|op|1"]);
+    const is = [mutant("M1", { procedureName: "Unrelated" })];
+    expect(places(inputs({ was: [row(1)], killedBy: [T], is, refusedToday }))).toEqual({
+      M1: "lost",
+      "row 1": "refused-today",
+    });
+  });
+
   test("a path written with backslashes is the same file", () => {
     const p = inputs({
       was: [row(1, { file: "src\\app.al" })],
@@ -200,26 +227,11 @@ describe("planMeasurement: twins, and rows that do not join", () => {
   });
 });
 
-describe("planMeasurement: a kill that needed several codeunits", () => {
-  const together = (coveringTests: readonly string[]) =>
-    inputs({
-      was: [row(1, { failureNote: "x [singleinstance-carry-killed] y", coveringTests })],
-      killedBy: [U],
-      is: [mutant("M1")],
-    });
-  test("belongs to every test that covered it", () => {
-    const p = together(["Other.U", "Changed.T"]);
-    expect(places(p)).toEqual({ M1: "lost" });
-    expect(planMeasurement(p).lostKiller.get("M1")).toEqual({ killers: [U], together: true });
-    expect(places(together(["Other.U"]))).toEqual({ M1: "killed-by-unchanged" });
-  });
-  test("in doubt it is the changed test's: a name nobody knows, no names at all", () => {
-    expect(places(together(["Renamed.V"]))).toEqual({ M1: "lost" });
-    const { coveringTests: _c, ...bare } = row(1, { failureNote: "[singleinstance-carry-killed]" });
-    expect(places(inputs({ was: [bare], killedBy: [U], is: [mutant("M1")] }))).toEqual({
-      M1: "lost",
-    });
-  });
+test("a kill that needed several codeunits is measured again, whichever test it is named after", () => {
+  const was = [row(1, { failureNote: "x [singleinstance-carry-killed] y" })];
+  const p = inputs({ was, killedBy: [U], is: [mutant("M1")] });
+  expect(places(p)).toEqual({ M1: "lost" });
+  expect(planMeasurement(p).lostKiller.get("M1")).toEqual({ killers: [U], together: true });
 });
 
 describe("checkPlan: each sum fails when something is dropped", () => {
@@ -315,7 +327,7 @@ describe("ResultsStore.killers", () => {
       backend: "al-runner-v3",
       appVersion: "1.0.0.0",
     });
-    const kill = (mutantCode: string, tests: ReadonlyArray<[number, string, "pass" | "fail"]>) => {
+    const kill = (mutantCode: string, tests: ReadonlyArray<[number, string, string]>) => {
       const id = store.recordMutant(runId, {
         mutantCode,
         astHash: mutantCode,
@@ -347,8 +359,12 @@ describe("ResultsStore.killers", () => {
       [2, "T", "fail"],
     ]);
     kill("M3", [[1, "Other", "fail"]]);
+    const stopped = kill("M4", [[2, "T", "timeout"]]);
     expect(store.killers(runId)).toEqual(
-      new Map([[one, { codeunitId: 1, codeunitName: "C1", method: "t" }]]),
+      new Map([
+        [one, { codeunitId: 1, codeunitName: "C1", method: "t" }],
+        [stopped, { codeunitId: 2, codeunitName: "C2", method: "T" }],
+      ]),
     );
     expect(store.mutantVerdicts(runId).map((r) => r.rowId)).toContain(one);
     store.close();

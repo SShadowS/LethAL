@@ -22,10 +22,9 @@ export type PlannedMutant = Pick<
 >;
 
 export interface PlanInputs {
-  /** The older run: every row, the one test each kill resolves to, and its codeunits' ids by name. */
+  /** The older run: every row, and the one test each kill resolves to. */
   readonly was: readonly StoredVerdictRow[];
   readonly killers: ReadonlyMap<number, KillerRow>;
-  readonly codeunitIds: ReadonlyMap<string, ReadonlySet<number>>;
   readonly is: readonly PlannedMutant[];
   /** `coarseIdentityTupleOf` of the sites today's build leaves out, so they have no mutant. */
   readonly refusedToday: ReadonlySet<string>;
@@ -59,7 +58,10 @@ export interface MeasurementPlan {
     string,
     { readonly why: WhyNotMeasured; readonly killers: readonly KillerRow[] }
   >;
-  /** The older kills that have no mutant today. */
+  /**
+   * The older kills that have no mutant today. `refused-today` can stand beside a mutant that is
+   * measured: which of the two the kill was, nobody can tell.
+   */
   readonly excused: ReadonlyArray<{
     readonly rowId: number;
     readonly why: "no-such-mutant-today" | "refused-today";
@@ -83,12 +85,7 @@ const isTogether = (r: MutantVerdictRow): boolean => r.failureNote?.includes(TOG
 function mayBeLost(r: StoredVerdictRow, p: PlanInputs): boolean {
   if (!isKill(r)) return false;
   const killer = p.killers.get(r.rowId);
-  if (killer === undefined || p.codeunits.has(killer.codeunitId)) return true;
-  if (!isTogether(r)) return false;
-  return (r.coveringTests ?? [""]).some((t) => {
-    const ids = p.codeunitIds.get(t.slice(0, Math.max(0, t.lastIndexOf("."))));
-    return ids === undefined || [...ids].some((id) => p.codeunits.has(id));
-  });
+  return killer === undefined || p.codeunits.has(killer.codeunitId) || isTogether(r);
 }
 
 const rowFields = (r: MutantVerdictRow) => ({
@@ -125,14 +122,19 @@ function sameMembers(rows: readonly MutantVerdictRow[], now: readonly PlannedMut
 function joined(p: PlanInputs) {
   const was = grouped(p.was, siteOfRow);
   const is = grouped(p.is, siteOf);
-  const newSites = [...is].filter(([site]) => !was.has(site)).flatMap(([, ms]) => ms);
-  const newByShape = grouped(newSites, coarseIdentityTupleOf);
+  // A site with more mutants than it had can hold one that was moved there.
+  const grown = [...is].filter(([site, ms]) => ms.length > (was.get(site)?.length ?? 0));
+  const grownByShape = grouped(
+    grown.flatMap(([, ms]) => ms),
+    coarseIdentityTupleOf,
+  );
   const heirs = (r: MutantVerdictRow): readonly PlannedMutant[] => {
     const site = siteOfRow(r);
     const here = is.get(site) ?? [];
-    if (here.length >= (was.get(site)?.length ?? 0)) return here;
-    // Fewer than there were: it may have been moved or renamed.
-    return [...here, ...(newByShape.get(coarseIdentityTupleOf(rowFields(r))) ?? [])];
+    if (sameMembers(was.get(site) ?? [], here)) return here;
+    // Its procedure changed: the mutant may have been moved, or another one may have its name now.
+    const moved = grownByShape.get(coarseIdentityTupleOf(rowFields(r))) ?? [];
+    return [...new Set([...here, ...moved])];
   };
   return { was, is, heirs };
 }
@@ -153,8 +155,8 @@ export function planMeasurement(p: PlanInputs): MeasurementPlan {
       });
     }
     const refused = p.refusedToday.has(coarseIdentityTupleOf(rowFields(r)));
-    if (today.length === 0)
-      excused.push({ rowId: r.rowId, why: refused ? "refused-today" : "no-such-mutant-today" });
+    if (refused) excused.push({ rowId: r.rowId, why: "refused-today" });
+    else if (today.length === 0) excused.push({ rowId: r.rowId, why: "no-such-mutant-today" });
   }
 
   const reached = new Map<string, readonly string[]>();
@@ -181,7 +183,9 @@ export function planMeasurement(p: PlanInputs): MeasurementPlan {
 /**
  * The two sums. Today's side: every mutant has exactly one place. The older side: every kill a
  * changed or gone test made, or may have made, is measured again or excused, and an excuse stands
- * only where no mutant of today could be it. Throws `PlanSumError`; returns the older side per test.
+ * only where no mutant of today could be it. That last part is counted without the join the plan was
+ * made with: over the whole app, mutants of that shape must have become fewer. Throws
+ * `PlanSumError`; returns the older side per test.
  */
 export function checkPlan(p: PlanInputs, plan: MeasurementPlan): Map<string, number> {
   const ids = new Set(p.is.map((m) => m.mutantId));
@@ -195,8 +199,11 @@ export function checkPlan(p: PlanInputs, plan: MeasurementPlan): Map<string, num
   if (planned !== ids.size)
     throw new PlanSumError(`the plan places ${planned} mutants, and the build has ${ids.size}`);
 
-  const excused = new Set(plan.excused.map((e) => e.rowId));
+  const excused = new Map(plan.excused.map((e) => [e.rowId, e.why]));
   const { heirs } = joined(p);
+  const shapeOfRow = (r: MutantVerdictRow) => coarseIdentityTupleOf(rowFields(r));
+  const shapesThen = grouped(p.was, shapeOfRow);
+  const shapesNow = grouped(p.is, coarseIdentityTupleOf);
   const perTest = new Map<string, number>();
   for (const r of p.was) {
     if (!mayBeLost(r, p)) {
@@ -207,10 +214,13 @@ export function checkPlan(p: PlanInputs, plan: MeasurementPlan): Map<string, num
     const killer = p.killers.get(r.rowId);
     const name = killer === undefined ? "?" : `${killer.codeunitName}.${killer.method}`;
     const today = heirs(r);
+    const why = excused.get(r.rowId);
+    const shape = shapeOfRow(r);
+    const fewer = (shapesNow.get(shape)?.length ?? 0) < (shapesThen.get(shape)?.length ?? 0);
     const settled =
       today.length === 0
-        ? excused.has(r.rowId)
-        : !excused.has(r.rowId) && today.every((m) => plan.lostKiller.has(m.mutantId));
+        ? why !== undefined && fewer
+        : why !== "no-such-mutant-today" && today.every((m) => plan.lostKiller.has(m.mutantId));
     if (!settled)
       throw new PlanSumError(
         `the kill of row ${r.rowId} (${r.file}, ${r.operatorName}) by ${name} is not measured again on each of the ${today.length} mutant(s) it can be today, or its excuse does not hold`,
