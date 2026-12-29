@@ -8,6 +8,7 @@ import { maskAlNonCode } from "@lethal/engine";
 import type { ServerCoverageFile } from "./al-runner-server";
 import type { CoverageSums } from "./al-runner-v3-empty-test";
 import type { V3CoverageRead, V3PerTestCoverage } from "./al-runner-v3-sleep";
+import type { V3RequestDiscard } from "./backend";
 
 /** Measured on DO: +103 to +129 MiB of daemon memory per batch. */
 export const BASELINE_BATCH_SIZE = 8;
@@ -22,16 +23,30 @@ export const BATCH_FORBIDDEN_FIELDS = [
   "testDriver",
 ] as const;
 
+/**
+ * R1537: what a daemon request asks of coverage. `"hit"`: the totals list only the statements that ran (al-runner #8244; the
+ * full list is every statement of the app and the test app, and costs seconds a request with a large app). The per-test entries are the
+ * same either way. The two reasons ask for the full list, on a request that repeats a `"hit"` one: al-runner does not know
+ * the word, or the answer cannot say why a test has no entry (`needsFullList`).
+ */
+export type V3CoverageAsk = boolean | "hit" | V3FullListReason;
+export type V3FullListReason = Extract<V3RequestDiscard, "hit-refused" | "hit-no-proof">;
+
+/** The coverage fields of a request; none without coverage (PR-126). */
+export const coverageFields = (ask: V3CoverageAsk): Record<string, unknown> =>
+  ask === false ? {} : { coverage: ask === "hit" ? "hit" : true, perTestCoverage: true };
+
+/** The event field of a request that repeats a `"hit"` one. */
+export const resendField = (ask: V3CoverageAsk): { readonly resend?: V3FullListReason } =>
+  typeof ask === "boolean" || ask === "hit" ? {} : { resend: ask };
+
 /** The body of a batch request: the lane's own session settings plus the exclusions and coverage. */
 export function batchBody(
   base: Record<string, unknown>,
   excludeTests: readonly string[],
-  withCoverage = true,
+  ask: V3CoverageAsk = true,
 ): Record<string, unknown> {
-  // PR-126: the re-check's no-coverage batch LEAVES OUT both fields, as a request without coverage does.
-  return withCoverage
-    ? { ...base, excludeTests, coverage: true, perTestCoverage: true }
-    : { ...base, excludeTests };
+  return { ...base, excludeTests, ...coverageFields(ask) };
 }
 
 /**

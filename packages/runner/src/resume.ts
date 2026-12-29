@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { type MutantManifestEntry, identityTupleOf } from "@lethal/schemata";
 import type { CoverageMode, StopEvidence } from "./backend";
+import type { TakeOver } from "./build-inputs";
 import type { LineRange } from "./line-filter";
 import {
   type CoverageAttribution,
@@ -153,7 +154,14 @@ export interface ResumeIndex {
    * `twin_tuples`, and this session's. Set by `runSession` after generation; `carriedVerdictFor`
    * throws without it, since no carry is safe before this session's twins are known.
    */
-  readonly carryRule?: { readonly recorded: RecordedCarrySide; readonly current: CurrentCarrySide };
+  readonly carryRule?: {
+    readonly recorded: RecordedCarrySide;
+    readonly current: CurrentCarrySide;
+    /** R1523: both runs give a mutant the same least time (`BuildInputs.mutantTimeoutMs`); else no `timeout-killed` carries. */
+    readonly sameTimeLimit: boolean;
+    /** R1523: asked for every mutant. `runSession` always sets it; absent (unit callers), nothing changed. */
+    readonly takeOver?: TakeOver;
+  };
   /** Keys seen more than once in the prior run, and therefore NOT carryable — see below. */
   readonly ambiguousKeys: number;
   /** Rows whose verdict is not carryable (today: `error`), and which will be re-executed. */
@@ -384,13 +392,16 @@ export function wasStranded(index: ResumeIndex, m: MutantManifestEntry): boolean
  * decide; undefined when it recorded none. Used only to name what a resume re-runs (`resume-recorded-not-carried`),
  * never to carry.
  */
-export function recordedVerdictOf(index: ResumeIndex, m: MutantManifestEntry): string | undefined {
-  const byKey = index.carryable.get(serializeKey(identityKeyOf(m)))?.verdict;
+export function recordedVerdictOf(
+  index: ResumeIndex,
+  m: MutantManifestEntry,
+): CarriedVerdict | undefined {
+  const byKey = index.carryable.get(serializeKey(identityKeyOf(m)));
   if (byKey !== undefined) return byKey;
   if (m.memberHash === undefined) return undefined;
   return index.carryableBySite.get(
     memberSiteOf(twinSiteOf(m.file, identityTupleOf(m)), m.memberHash),
-  )?.verdict;
+  );
 }
 
 /** PR-627 (R1316): whether the resumed run recorded ANY row for `m`, by key or by rule 2's member site. Never a carry. */

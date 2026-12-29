@@ -192,6 +192,11 @@ card demo is in [examples/gift-card/README.md](examples/gift-card/README.md#run-
   al-runner it starts, and ignores any `ALRUNNER_LOGIN_REPLAY*` variable in your own environment. Since then,
   `"alRunnerV3": { "loginReplay": true }` turns it on, as an experiment (R1182, R1469). On one large project it changed no
   verdict, but it did not make the run faster, so it stays off.
+  At the moment LethAL refuses `"loginReplay": true` on al-runner builds from edge-3d397c152 on: the run stops with
+  `al-runner-v3-login-replay-unsupported` before it measures anything (R1518). Normal runs are not affected.
+- **`"isolation"` in the `alRunnerV3` section says what the tests of one codeunit share.** Under `test`, they run together
+  and keep the codeunit's global variables from test to test. Under `method`, each test runs alone. The default, `auto`,
+  chooses per test codeunit: it stays on `test` unless `method` passes strictly more tests at baseline (R1269).
 
 **Settings for long runs** (al-runner v3, set as environment variables before `lethal run`):
 - **The last window's order, on by default** (R1447, R1468). With several lanes, a long run can end with most lanes idle
@@ -683,11 +688,14 @@ If a run aborts partway, continue it instead of starting over:
 lethal run ... --resume
 ```
 
-**After an upgrade, the first `--resume` of an older run is slower once.** A saved baseline written by
-a LethAL from before 2026-11-23 is not reused. That LethAL did not record which bcdev baseline tests
-never ran their body, so reusing its baseline would make the not-run count too low (see [Reading the report](#reading-the-report)). So each
-batch runs its baseline again, once. No verdict changes, and later resumes reuse the new saved baseline
-(R1199).
+**After an edit, `--resume` keeps old survivors where the code around them is unchanged, and measures every kill again**
+(R1523). An edit is any change to the app: its AL, its `app.json`, a dependency's source, or another file it is built
+with, such as a report layout or a translation. A new file counts too, also a log or an earlier run's progress file, so
+write those outside the app folder.
+
+**Resume with the LethAL that started the run.** Another version, or one with any file of its own changed, refuses: a
+change in LethAL can change a verdict. That includes every run made before R1523. Another AL compiler does not stop
+the run: it goes on from scratch and says so at the start.
 
 `lethal run` discovers a stopped environment, a stale control app, a quarantined server, or a
 missing `alc`/`altool` one at a time, each only after whatever ran before it. Check all of them at
@@ -847,6 +855,8 @@ as described above, and it publishes to a BC server, so use a sandbox.
 | `--tests` | *(required)* | Test project directory (refused with `--dry-run`, which needs no test project) |
 | `--backend` | *(required)* | `bcdev` or `al-runner-v3` (`al-runner`, the retired .NET al-runner, is refused by name: `al-runner-v2-retired`, R654) |
 | `--only <glob>` | *(all files)* | Only these files contribute mutants. Repeatable. Cannot change a verdict, because every file is still parsed, compiled and published |
+| `--changed-since <ref>` | *(all lines)* | Only mutants on the lines that differ between `git merge-base <ref> HEAD` and your working tree, plus every line of untracked `.al` files that git does not ignore. `--changed-since HEAD` takes only uncommitted edits. It joins with `--lines`. A **deleted** line adds no mutant: give the whole procedure with `--lines` for that. **Changed tests are not measured**, and survivors on other lines are not looked for; the summary says so and counts the changed test files, or says "not checked" (R1525). No mutant on the changed lines: exit `8`. Flagged `line-narrowed`. On one large project, with the whole test suite as baseline, such a run took 2 to 4 minutes on a quiet machine with 2 lanes |
+| `--lines <file>:<a>-<b>` | *(all lines)* | Only mutants that touch these lines. Repeatable, `<file>:<n>` for one line, paths relative to the project. Flagged `line-narrowed` |
 | `--tests-only <glob>` | *(whole suite)* | Only these test files run at baseline. Repeatable. **Can change a verdict**: excluding a killing test manufactures a survivor. Flagged `tests-narrowed` in the report |
 | `--exclude-test <Codeunit.Method>` | *(none)* | Leave one test method out of the run (bcdev only; al-runner-v3 runs whole codeunits and refuses). Repeatable. A name that matches no test is refused. **Can change a verdict**: a mutant only that test kills reads survived or no-coverage. Flagged `tests-narrowed`; the report lists it in `excludedTests` |
 | `--keep-company-tests` | off | A bcdev or envtool run LEAVES OUT every test method that writes the Company table (`Insert`, `Delete` or `Rename` on a `Record Company`, in the method or in one test-app procedure it calls; a write two calls away is not seen), by name, reason `company-write` in `excludedTests`, flagged `tests-narrowed` (R1113: on BC 29 such a test broke the server's tier). A no-coverage mutant in an object those methods name reads `error` / `left-out-test-reach` (not measured), never survived. This flag runs them: use it on a server you can restart. `--dry-run` reads it. al-runner-v3 leaves nothing out |
@@ -1182,7 +1192,7 @@ a LethAL feature or a mode.
   - A `TestPage` finds a control that BC hides at the company's experience level, for example a Premium-only control in an
     Essential company (#8333, [R1126](docs/roadmap/R1126.md)). A test that fails on BC then passes on v3, and its `killed` can be wrong. How to check one:
     [What LethAL cannot measure](docs/using-lethal-from-an-agent.md#what-lethal-cannot-measure-guidance).
-  - `serve-entries` is the default transport where it is proven (R761). A config with no `"transport"` key falls back to one-shot, with the warning `al-runner-v3-serve-default-fallback`, for a test name shape not yet proven under serve, a build with no serve path, or a `--resume` session under an explicit `"isolation"` of `"test"` or `"method"` (under the default `"auto"` a resume keeps serve). Multi-object and `#if`-wrapped files take serve since R918 (gate legs MOE and WRE). An explicit `"transport"` is always honoured, except that an explicit `serve-entries` with a dotted test method name is refused before any test runs (#5798, R722).
+  - `serve-entries` is the default transport where it is proven (R761). A config with no `"transport"` key falls back to one-shot, with the warning `al-runner-v3-serve-default-fallback`, for a test name shape not yet proven under serve, or a build with no serve path. A `--resume` keeps serve and runs the baseline again (R1008). Multi-object and `#if`-wrapped files take serve since R918 (gate legs MOE and WRE). An explicit `"transport"` is always honoured, except that an explicit `serve-entries` with a dotted test method name is refused before any test runs (#5798, R722).
 
   `--isolate-tests` (R857, off by default) runs every test alone, so a work date, a language, a
   codeunit variable, a SingleInstance codeunit or a bound subscriber an earlier test left behind

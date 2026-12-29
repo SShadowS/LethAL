@@ -1280,7 +1280,7 @@ export interface TcRow {
   readonly killingTestFailure?: string;
 }
 
-/** The test codeunit, the test T0 whose Format is refused, and the unstable test T4. */
+/** The test codeunit, its stable tail tests after the refused test T0, and the unstable test T4. */
 export const TC_CODEUNIT_ID = 76150;
 export const TC_STABLE_TAIL = [
   "T1_DoubleTwo",
@@ -1405,7 +1405,27 @@ export interface TcInput {
 }
 
 /** (f): T0, qualified as the report names it, is the one test not run at baseline in every session. */
-export const TC_NOT_RUN_TEST = "Tailcut Tests.T0_RefusedFormat";
+export const TC_NOT_RUN_TEST = "Tailcut Tests.T0_Refused";
+
+/** R1522: the sessions that prove something only while al-runner refuses one test at baseline, and that test. */
+export const REFUSED_SUBJECT: Readonly<Record<string, string>> = {
+  "TC-off": TC_NOT_RUN_TEST,
+  "TC-on": TC_NOT_RUN_TEST,
+  "TC-alone": TC_NOT_RUN_TEST,
+  "TS-off": "Steps B Tests.B4_Refused",
+  "TS-2": "Steps B Tests.B4_Refused",
+};
+
+/** R1522: why the session has no subject on this build, or `undefined`. Read BEFORE its warning set, which only shows a missing code. */
+export function lostSubject(
+  leg: string,
+  notRunAtBaseline: readonly string[] | undefined,
+): string | undefined {
+  const subject = REFUSED_SUBJECT[leg];
+  if (subject === undefined || notRunAtBaseline?.includes(subject) === true) return undefined;
+  return `${leg}: this build serves ${subject}, which must be refused at baseline: the leg has no subject. Give the test another statement that al-runner refuses (R1522). Not run at baseline: ${notRunAtBaseline?.join(", ") || "none"}`;
+}
+
 /** (f): the caveat's counts per session; TC-off has none (no survivor). */
 export const TC_CAVEAT: Readonly<
   Record<TcSession, { readonly survivors: number; readonly notRunTests: number } | undefined>

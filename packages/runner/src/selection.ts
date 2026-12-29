@@ -206,6 +206,9 @@ export interface RecordedCarrySide {
   /** R565: `runs.dependency_source_sha256`; null when not recorded (a run from before R565, or one
    *  that died before generation finished). */
   readonly dependencyHash: string | null;
+  /** R1523: the run's app files but for `.al` (`BuildInputs.appFiles`: layouts, translations, resources, permission
+   *  files) are known and the same as this session's. */
+  readonly sameAppFiles: boolean;
 }
 
 /** R391: the same facts for THIS session, plus the keys whose recorded verdict was refused. */
@@ -231,14 +234,16 @@ export interface CurrentCarrySide {
  *   refusal removes, so it moves ordinals too). Identical source and dependency reads give
  *   identical tuples, files and ordinals (every other input has its own gate), so the key names the
  *   same mutant: look it up by key. A null on either side is never equal, null against null
- *   included.
+ *   included. R1523: the app's other files must be the same too.
  * - Rule 2: otherwise, when the recorded run measured its twins and `m`'s (file, tuple) is a
  *   singleton in its file on BOTH sides: look it up by (file, tuple) AND its enclosing member's
  *   hash (R474). No renumbering can move a verdict onto it: a twin in another file has another
  *   file, a twin in this file is not a singleton. An edit inside the member (an `exit;` before the
  *   statement, a retargeted `[EventSubscriber]`) changes the hash, so nothing carries; an entry or
- *   a row without a hash (before R474) carries nothing here. Edits OUTSIDE the member (callers,
- *   globals, table definitions, other subscribers, the `#if` context) still do not stop it.
+ *   a row without a hash (before R474, or no member found) carries nothing here. The hash also
+ *   holds where the member stands (R1521): its field, action or control, and its object's type.
+ *   Edits OUTSIDE the member (callers, globals, table definitions, other subscribers, the object's
+ *   and the owner's properties) still do not stop it.
  * - Otherwise nothing carries and `m` runs.
  *
  * A key match that is not carried is added to `current.refused`.
@@ -253,10 +258,7 @@ export function carryRecord<T>(
   const key = serializeKey(identityKeyOf(m));
   const keyed = byKey(key);
   let carried: T | undefined;
-  if (
-    sameKnown(recorded.hash, current.hash) &&
-    sameKnown(recorded.dependencyHash, current.dependencyHash)
-  ) {
+  if (sameApp(recorded, current)) {
     carried = keyed;
   } else if (recorded.twins !== null) {
     const site = twinSiteOf(m.file, identityTupleOf(m));
@@ -267,7 +269,18 @@ export function carryRecord<T>(
   return carried;
 }
 
-/** Rule 1's equality: both known and equal. */
+/**
+ * Rule 1's condition, and R1523's for a recorded KILL: the app is the same as when the verdict was measured, in every
+ * part a session reads. Each part is known on both sides and equal.
+ */
+export const sameApp = (
+  recorded: RecordedCarrySide,
+  current: Pick<CurrentCarrySide, "hash" | "dependencyHash">,
+): boolean =>
+  sameKnown(recorded.hash, current.hash) &&
+  sameKnown(recorded.dependencyHash, current.dependencyHash) &&
+  recorded.sameAppFiles;
+
 const sameKnown = (a: string | null, b: string | null): boolean =>
   a !== null && b !== null && a === b;
 
@@ -328,7 +341,7 @@ export type FacedTests = readonly string[] | null;
 export const NO_PRIOR_SURVIVORS: PriorSurvivors = {
   keys: new Set(),
   sites: new Set(),
-  recorded: { hash: null, twins: null, dependencyHash: null },
+  recorded: { hash: null, twins: null, dependencyHash: null, sameAppFiles: false },
   faced: { byKey: new Map(), bySite: new Map() },
 };
 

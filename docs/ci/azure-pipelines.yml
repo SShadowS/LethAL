@@ -47,7 +47,7 @@ steps:
       rc=$?
       case "$rc" in
         0) echo "LethAL: run completed" ;;
-        8) echo "LethAL: no changed line holds a mutation site; nothing to measure"; rc=0 ;;
+        8) echo "LethAL: no changed app line holds a mutation site; nothing to measure (changed tests are not measured)"; rc=0 ;;
         3) echo "##vso[task.logissue type=error]LethAL quarantined the run: it refused to vouch for its own verdicts" ;;
         4) echo "##vso[task.logissue type=error]LethAL scored nothing: every mutant errored" ;;
         7) echo "##vso[task.logissue type=error]LethAL stopped early (time budget or a signal); the report is partial" ;;

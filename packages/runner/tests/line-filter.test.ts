@@ -21,7 +21,12 @@ import {
 } from "../src/cli";
 import { cliError } from "../src/cli-envelope";
 import type { RunEvent, RunEventInput } from "../src/events";
-import { parseLineArg, parseUnifiedDiffAdded, spanTouches } from "../src/line-filter";
+import {
+  type ChangedSinceSource,
+  parseLineArg,
+  parseUnifiedDiffAdded,
+  spanTouches,
+} from "../src/line-filter";
 import {
   NoMutableLinesError,
   generateMutationSet,
@@ -278,6 +283,28 @@ describe("generateMutationSet with a line filter", () => {
 /** GH-25: a `--changed-since` source, as `changedLinesSince` returns it. */
 const SRC = { ref: "main", mergeBase: "b".repeat(40), untrackedFiles: ["src/New.al"] } as const;
 
+// R1525: a commit that changes only tests ends here with exit 8, which a CI reads as a pass.
+test("the 'nothing to mutate' refusal names the changed tests of a --changed-since run", async () => {
+  await withProject(async (projectDir) => {
+    const messageWith = (changedSince?: ChangedSinceSource) =>
+      generateMutationSet(projectDir, {
+        lines: [{ file: FILE, start: 1, end: 2 }],
+        ...(changedSince !== undefined ? { changedSince } : {}),
+      }).then(
+        () => "resolved",
+        (e: Error) => e.message,
+      );
+    const files = ["A.al", "B.al", "C.al", "D.al", "E.al", "F.al"];
+    expect(await messageWith({ ...SRC, changedTestFiles: files })).toContain(
+      "changed tests (6 .al file(s) of the test project changed: A.al, B.al, C.al, D.al, E.al and 1 more)",
+    );
+    expect(await messageWith({ ...SRC, changedTestFiles: [] })).toContain(
+      "no .al file of the test project changed",
+    );
+    expect(await messageWith()).not.toContain("NOT MEASURED");
+  });
+});
+
 describe("the report and the fingerprint", () => {
   const CAPS = {
     kind: "bcdev",
@@ -332,6 +359,11 @@ describe("the report and the fingerprint", () => {
     expect(r.validity.reliability).toBe("narrowed");
     expect(r.lines).toEqual({ ranges: [{ file: FILE, start: 5, end: 5 }], excludedSiteCount: 7 });
     expect(renderConsole(r)).toContain(`NARROWED (lines): ${FILE}:5-5`);
+    // R1525: only --changed-since has a base to compare the tests with, so only it gets the line.
+    expect(renderConsole(r)).not.toContain("NOT MEASURED");
+    expect(renderConsole(sourced)).toContain(
+      "NOT MEASURED (--changed-since main): changed tests (LethAL could not check whether any test file changed), and survivors on other lines.",
+    );
     const plain = buildReport({ caps: CAPS, buildSymbols: [] }, events);
     expect(plain.validity.caveats).not.toContain("line-narrowed");
     expect(plain.lines).toBeUndefined();
@@ -429,6 +461,10 @@ describe("runSession: the line filter reaches both the mutant set AND the report
       }
     });
   }
+
+  test("R1525: a session with nothing to mutate says what --changed-since did not measure", async () => {
+    await expect(runWith([{ file: FILE, start: 1, end: 2 }], SRC)).rejects.toThrow("NOT MEASURED");
+  });
 
   test("only IsOver's mutants run, and the report records the filter", async () => {
     const unfiltered = await runWith(undefined);

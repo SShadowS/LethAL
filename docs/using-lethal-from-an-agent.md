@@ -178,6 +178,10 @@ caveat, `--operator`, `--exclude-operator` and `--profile slim` (the default set
 and `--tests-only` and `--exclude-test` give `tests-narrowed`. `--exclude-test` also lists each test it left out in
 `excludedTests` (reason `exclude-test`) and prints a `TESTS EXCLUDED` banner line.
 
+**After a small change, use `--changed-since <ref>`.** On one large project, with the whole test suite as baseline, such a
+run took 2 to 4 minutes on a quiet machine with 2 lanes. A good result says nothing about changed TESTS: they are not
+measured, and the summary says so (R1525). A deleted line adds no mutant; name the procedure's lines with `--lines`.
+
 **Backends.** `bcdev` is authoritative. `al-runner-v3` (the Rust al-runner, configured by the
 `alRunnerV3` section, Linux only, one worker) is offline and is NOT: its coverage is CONDITIONAL. A
 project holding an `#if`-wrapped object file of a shape the index has no rule for (two-arm,
@@ -294,7 +298,7 @@ variable (PR-360): al-runner's login replay stays off until it is measured.
 (`runs.runner_build`), because its baseline comes from a daemon, not from one process per codeunit, and a verdict or
 baseline snapshot should be lent only to a session whose baseline came the same way. So a run stored by an earlier
 LethAL is not lent to, or resumed by, a new serve-entries session (and the other way round), and a one-shot session
-(`"transport": "one-shot"`, or a `--resume` that forces one-shot) neither lends to nor borrows from one. Start a fresh
+(`"transport": "one-shot"`, or the fallback) neither lends to nor borrows from one. Start a fresh
 run; the `--resume` refusal names the two builds.
 A run prints one line, `[lethal] al-runner: <path> (<version>)`, naming the binary it used. Full steps:
 [README](../README.md#running-without-a-bc-server-the-al-runner-v3-backend).
@@ -402,7 +406,7 @@ The `instead` column is guidance.
 | `3` | **Quarantined.** The run refused to vouch for its own verdicts. On `al-runner-v3` also: an error ended the run after its first verdict. `quarantined.reason` names the error and says whether the verdicts so far stand; `--resume` goes on from them. When it says they were taken back and none is left, `--resume` finds nothing to continue: run from scratch (R1432). |
 | `4` | **Nothing scored.** Every mutant errored; the run measured nothing. |
 | `7` | **Time budget reached.** `--time-budget` ran out; the report is partial, so run with `--resume` to continue (with a new `--progress-out` path: a resume refuses a file that already holds events, R1253). |
-| `8` | **No mutable lines.** `--lines` or `--changed-since` kept no mutation site; nothing ran and no report is written (`--dry-run` exits `8` too). A CI can treat it as a pass. Lines whose sites LethAL refused (hang-capable, an undecided `#if`) exit `1`, not `8`. With `--operator` or `--exclude-operator` an earlier check can exit `1` first. |
+| `8` | **No mutable lines.** `--lines` or `--changed-since` kept no mutation site; nothing ran and no report is written (`--dry-run` exits `8` too). A CI can treat it as a pass, but only for the app code: changed tests are not measured. With `--changed-since` the message says how many test files changed, or that LethAL could not check. Lines whose sites LethAL refused (hang-capable, an undecided `#if`) exit `1`, not `8`. With `--operator` or `--exclude-operator` an earlier check can exit `1` first. |
 | `9` | **Survivors on the changed lines.** Only with `--fail-on-survivors`, which is refused (exit `1`) without `--lines` or `--changed-since`. Survivors that al-runner-v3 caveats are listed apart and do not count. Advisory by default. |
 | `10` | **Prune audit mismatch.** Only with the bcdev reach prune in mode `on`: an audit found a dropped test that failed under a mutation or reached its line, so every pruned survivor is an `error` (`prune-unchecked`) and the survivor list is not complete (`validity.caveats` carries `prune-audit-mismatch`). Quarantine (`3`) wins over it; it wins over `4`, `7` and `9`. |
 
@@ -757,7 +761,8 @@ Optional fields and new event types are added without a version bump (precedent:
 `discarded` and `resend`): validate a stream against the schema of the same build. On an
 al-runner-v3 `serve-request-timed` event, `tests` is an ESTIMATE (every method of each codeunit sent;
 excluded tests are not subtracted), never a count of tests run; the optional `rowsAnswered` is the
-number of rows the daemon returned (R1488). The `serve-rows-accounting` event, once per backend
+number of rows the daemon returned (R1488). On a `baseline` request, `resend` is `hit-refused` or
+`hit-no-proof`: it repeats the same lane's request before it, now for the full coverage list (R1537). The `serve-rows-accounting` event, once per backend
 session, says where those rows went (`readMutant`, `readConfirm`, `readRepro`, and why the others
 were not read); the read counts are reads, not what the store wrote. It comes AFTER `session-finished`
 (a reader that stops there misses it), and a session that answered no rows has none. It is not a
@@ -1057,9 +1062,9 @@ applied, because a key can name a different mutant after an engine change renumb
 (R325). The current scheme is 50 (R1501). Since R565 (scheme 40) the hang-refused set depends on the source of the
 dependency reports the project calls, read from its dependency packages. So history and `--resume`
 carry a verdict by its key (rule 1) only when both the source hash and the report's
-`dependencySourceSha256` equal the recorded run's. A mutant that is a singleton in its file can
-still carry under rule 2, by its file and its member's hash, whatever the digests say; that is by
-design (R391, R474). `markKey` (and a mark's `key`) is this key, built from the survivor's row in `report.json`:
+`dependencySourceSha256` equal the recorded run's, and the app's other files are the same (R1523). A
+SURVIVOR that is a singleton in its file can still carry under rule 2, by its file and its member's
+hash, whatever the digests say; that is by design (R391, R474). A kill never does (R1523). `markKey` (and a mark's `key`) is this key, built from the survivor's row in `report.json`:
 
 ```text
 key = <astHash>|<codeunitName>|<procedureName>|<operatorName>|<operatorMajor>
@@ -1296,6 +1301,41 @@ twice in the same procedure name and file is run again. **After an edit to code 
 be wrong** (the same holds for a global or a table it uses): run without the flag before you trust the score (R474). After any change to the tests it skips nothing, because a
 new test is what might kill them.
 
+**What an old verdict must match (R1523).** Each run records what it was built and measured with. What happens when it differs, or is
+not known:
+
+| Changed since the old run | `--resume`, `--resume-run` | `--skip-known-survivors` |
+|---|---|---|
+| The app: AL, `app.json`, a dependency's source, or another file it is built with (a layout, translation, resource, permission file) | Every kill is measured again. A survivor is kept where its own procedure is unchanged (R474). The baseline runs again | A survivor is skipped where its own procedure is unchanged (R474) |
+| LethAL's own files, or the client driver | Refused | Skips nothing |
+| The AL compiler (the version it prints), or a file in an assembly probing folder such as `.netpackages` (R1526) | Goes on from scratch, warning `resume-other-build` | Skips nothing |
+| On al-runner v3: a file in the folder of its .NET helper | Refused | Skips nothing |
+| `--mutant-timeout-ms` | Only a `timeout-killed` is measured again | A survivor is kept: its tests ran to their end |
+
+- **A run from before R1523 recorded none of this,** so it can be neither resumed nor used as history, once. Finish such a run with the
+  LethAL that made it, or start again.
+- **Resume a long run from the same LethAL folder, and leave that folder and the app alone until the run ends.** When LethAL finds,
+  at the build of a batch, that the AL compiler, the client driver, LethAL itself or a file of the app other than its AL and `app.json` has changed, it warns
+  `build-inputs-changed-during-run`. From then on that run takes over nothing from another run, and later runs take over none of its kills,
+  or nothing at all. An edit of the AL or of `app.json` is not built into that run: it warns `source-changed-during-run`.
+- **The assembly probing folders are compared by content (R1526),** every file in them and in their subfolders, never by date: the same
+  DLL copied again is no change. Files ending in `.log`, `.txt`, `.md`, `.pdb` or `.tmp` and LethAL's own output do not count. If a folder
+  cannot be read whole, for example because it holds a link to another folder, the run warns `assembly-folders-not-known`, takes nothing over and lends nothing.
+  Name a folder that holds DLLs, not the project folder or a parent of it: there every edit would count as a changed file.
+- **Leave those folders, and on al-runner v3 the folder of its .NET helper, alone during a run too.** On al-runner v3 a replaced, new or removed
+  file stops the run (`al-runner-v3-input-changed`): the current batch is taken back, and `--resume` goes on once the folder is as it was. On the
+  bcdev backend the run goes on and warns `build-inputs-changed-during-run`.
+- **Not seen in those folders:** a file replaced and put back within one batch, a change while a run that was killed was in its last batch, and a
+  DLL that reads its data from one of the five file types above. On bcdev the tests use the server's own copy of a DLL, which LethAL does not compare.
+- **Not compared: the .NET and Business Central files that al-runner takes from outside these folders** (R1536). After an update of the
+  installed .NET or of a BC service folder, use neither `--resume` nor `--skip-known-survivors`.
+- **Two features that are off by default compare less between runs.** `LETHAL_BC_REACH_PRUNE_REUSE=1` (stored replays) does not see
+  another AL compiler, another LethAL, a replaced .NET DLL or a changed layout, translation, resource or permission file: turn it off after
+  such a change. `--hybrid-from` does not see such a DLL or file either: make the al-runner report again first.
+- **Every file in the app folder that LethAL copies into its build counts,** a log or an earlier run's `--progress-out` file too. Only the
+  run's own output files are left out. Write logs and reports outside the app folder.
+- **After such an edit, `resume-kills-measured-again`** says at the end how many old kills were killed again and how many were not.
+
 **The order of a mutant's tests on BC (R1412).** Every mutant's tests run in one fixed order: the test that covers the least code first, then by
 name. Before R1412 the tests that had already killed a mutant in the same procedure ran first (the kill ledger). That order could hide a kill: in one test
 codeunit, test A leaves state behind (a value in a single-instance codeunit, for example) and test B fails only on that state. Once B had killed one mutant it
@@ -1364,7 +1404,7 @@ not refuse: the survivors it covers run again (R646, above).
 resume. "Newer" is any later run in the same results store, finished or not. If one recorded another verdict (a kill, a
 survival, a timeout or an error) for the mutant or for a twin of it, the old verdict is not reused. The warning names that run:
 `history-newer-verdict`, or the `newer-verdict` reason in `resume-recorded-not-carried`. Three limits:
-- **An edit to code a mutant calls is not seen while no newer run exists** (R474). When old verdicts are reused although the source
+- **For a survivor, an edit to code the mutant calls is not seen while no newer run exists** (R474). When old survivors are reused although the source
   changed since they were measured, the run warns `history-source-changed` or `resume-source-changed`, and so does every later run
   until a run measures them again. Run without the flag before you trust the score.
 - **A store with a run resumed before this fix can still hold a stale survivor.** One finished run without the flag settles it.

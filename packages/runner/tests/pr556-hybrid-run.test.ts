@@ -379,12 +379,13 @@ describe("PR-556: the hybrid run through runSession", () => {
 async function pair(
   verdicts: (m: MutantOutcome, i: number) => Partial<MutantOutcome>,
   audit: number,
+  extra: Partial<SessionConfig> = {},
 ): Promise<{ v3Text: string; bc: SessionReport }> {
   return withProject(async (projectDir, root) => {
     const base = (await session(projectDir, root)).report;
     if (base === undefined) throw new Error("pure run failed");
     const v3 = asV3(base, verdicts);
-    const hy = await session(projectDir, root, hybridCfg(v3, audit));
+    const hy = await session(projectDir, root, { ...hybridCfg(v3, audit), ...extra });
     if (hy.report === undefined) throw new Error(`hybrid run failed: ${String(hy.error)}`);
     return { v3Text: JSON.stringify(v3), bc: hy.report };
   });
@@ -419,6 +420,19 @@ describe("PR-556: lethal hybrid-merge", () => {
     expect(a.audit.failed).toBe(false);
     expect(a.audit.survived.rate).toBeNull(); // nothing drawn: "not audited", never "0 disagreements"
     expect(renderHybrid(a)[0]).toContain("NON-AUTHORITATIVE");
+  });
+
+  test("R1523: LethAL changed during the run: BC measures every row, and the merge takes BC's", async () => {
+    for (const audit of [0, 1000]) {
+      const { v3Text, bc } = await pair(firstErrorThenSurvivors, audit, {
+        lethalWatch: { sha256: "a".repeat(64), unchanged: () => false },
+      });
+      const a = merge(v3Text, bc);
+      const n = (JSON.parse(v3Text) as SessionReport).mutants.length;
+      expect(a.totals.bySource).toEqual({ bc: n });
+      expect(a.rows.filter((r) => r.gate === "changed-during-run")).toHaveLength(n - 1);
+      expect(a.rows.every((r) => r.bcVerdict !== undefined)).toBe(true);
+    }
   });
 
   // PR-739: a measure-mode v3 report is refused by --hybrid-from's plan, and so by hybrid-merge (which plans again).

@@ -195,6 +195,12 @@
                   "items": {
                     "type": "string"
                   }
+                },
+                "changedTestFiles": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
                 }
               }
             }
@@ -1875,6 +1881,7 @@
                   "v3-did-not-run",
                   "unconfirmable-kill",
                   "kill-mechanism",
+                  "changed-during-run",
                   "trusted"
                 ]
               },
@@ -3837,7 +3844,9 @@
           "enum": [
             "echo-fallback",
             "scan-gap",
-            "kept-refusal-drift"
+            "kept-refusal-drift",
+            "hit-refused",
+            "hit-no-proof"
           ]
         },
         "resend": {
@@ -3845,7 +3854,9 @@
           "enum": [
             "echo-fallback",
             "scan-gap",
-            "kept-refusal-drift"
+            "kept-refusal-drift",
+            "hit-refused",
+            "hit-no-proof"
           ]
         },
         "seq": {
