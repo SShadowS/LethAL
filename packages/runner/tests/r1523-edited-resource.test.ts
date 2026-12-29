@@ -365,7 +365,18 @@ describe("R1523: another LethAL, compiler or client driver", () => {
     const run = await world();
     await run("strict", true);
     run.store.db.run("UPDATE runs SET build_inputs = NULL WHERE id = 1");
-    await expect(run("strict", false, resume)).rejects.toThrow("before R1523");
+    for (const how of [resume, { resume: 1 }])
+      await expect(run("strict", false, how)).rejects.toThrow("before R1523");
+  });
+
+  test("a finished run that recorded nothing: history skips nothing and says so", async () => {
+    const run = await world();
+    await run("lax", false);
+    run.store.db.run("UPDATE runs SET build_inputs = NULL WHERE id = 1");
+    expect(await run("lax", false, skip)).toEqual({ verdict: "survived", ran: true });
+    expect(run.warned("history-backend-build-changed")).toEqual([
+      expect.stringContaining("before R1523"),
+    ]);
   });
 
   test("another client driver: a resume stops", async () => {
