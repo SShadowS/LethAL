@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**39 of 1482 records have work left (`tracked: PR-NNN` names the coord task).**
+**41 of 1484 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -482,6 +482,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1510** · In the batch copy, a resource beside .al files silently replaced the project's own file of the same relative name · [R1510.md](docs/roadmap/R1510.md) · done (33c6fdc6f)
 - **R1511** · bcdev-client: one Ctrl-C killed the client driver in the middle of an op and quarantined the server · [R1511.md](docs/roadmap/R1511.md) · done (c038aa457)
 - **R1515** · `swap-rec-xrec` mutates `Rec.FieldNo(X)`, `Rec.TableCaption()` and `MaxStrLen(Rec.X)`, whose answer is probably the same on `xRec` · [R1515.md](docs/roadmap/R1515.md) · tracked: PR-968
+- **R1519** · al-runner v3 with `LETHAL_V3_REACH_PRUNE=on`: a partly pruned survivor is stored as if every covering test had run, so a later run without the switch can borrow it through `--skip-known-survivors` · [R1519.md](docs/roadmap/R1519.md) · tracked: PR-979
 - **R1521** · A trigger moved to another field, action or control with the same text looks unchanged to the carry rule: `--resume` gives it the old kill and `--skip-known-survivors` the old survivor, without a run · [R1521.md](docs/roadmap/R1521.md) · tracked: PR-983
 
 ## Product gaps a real project hits
@@ -1530,6 +1531,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1514** · al-runner v3: coverage of a test-project file was credited to the target file with the same file name: a `no-coverage` mutant read `survived`, or a valid session stopped · [R1514.md](docs/roadmap/R1514.md) · done (febb8c325)
 - **R1517** · edge-3d397c152 refuses `GetUrl` for an object type with a new list of the forms it serves, so the serve keep-list no longer matches leg C's probe · [R1517.md](docs/roadmap/R1517.md) · done (0962f7ecc)
 - **R1518** · The v3 gate's `login-replay` reading says `diverged` from edge-3d397c152 on: al-runner replays more logins on purpose and its check line has one more field; until our fact is renewed, `alRunnerV3.loginReplay` is refused on such a build · [R1518.md](docs/roadmap/R1518.md) · tracked: PR-976
+- **R1520** · al-runner v3: leave out whole test codeunits that cannot reach a mutant, priced again on a newer al-runner build; two later checks would lose kills as the switch works today, and a mutant with nothing left to run needs a verdict of its own · [R1520.md](docs/roadmap/R1520.md) · tracked: PR-979
 
 ---
 
