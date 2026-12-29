@@ -192,6 +192,11 @@ card demo is in [examples/gift-card/README.md](examples/gift-card/README.md#run-
   al-runner it starts, and ignores any `ALRUNNER_LOGIN_REPLAY*` variable in your own environment. Since then,
   `"alRunnerV3": { "loginReplay": true }` turns it on, as an experiment (R1182, R1469). On one large project it changed no
   verdict, but it did not make the run faster, so it stays off.
+  At the moment LethAL refuses `"loginReplay": true` on al-runner builds from edge-3d397c152 on: the run stops with
+  `al-runner-v3-login-replay-unsupported` before it measures anything (R1518). Normal runs are not affected.
+- **`"isolation"` in the `alRunnerV3` section says what the tests of one codeunit share.** Under `test`, they run together
+  and keep the codeunit's global variables from test to test. Under `method`, each test runs alone. The default, `auto`,
+  chooses per test codeunit: it stays on `test` unless `method` passes strictly more tests at baseline (R1269).
 
 **Settings for long runs** (al-runner v3, set as environment variables before `lethal run`):
 - **The last window's order, on by default** (R1447, R1468). With several lanes, a long run can end with most lanes idle
@@ -850,6 +855,8 @@ as described above, and it publishes to a BC server, so use a sandbox.
 | `--tests` | *(required)* | Test project directory (refused with `--dry-run`, which needs no test project) |
 | `--backend` | *(required)* | `bcdev` or `al-runner-v3` (`al-runner`, the retired .NET al-runner, is refused by name: `al-runner-v2-retired`, R654) |
 | `--only <glob>` | *(all files)* | Only these files contribute mutants. Repeatable. Cannot change a verdict, because every file is still parsed, compiled and published |
+| `--changed-since <ref>` | *(all lines)* | Only mutants on the lines that differ between `git merge-base <ref> HEAD` and your working tree, plus every line of untracked `.al` files that git does not ignore. `--changed-since HEAD` takes only uncommitted edits. It joins with `--lines`. A **deleted** line adds no mutant: give the whole procedure with `--lines` for that. **Changed tests are not measured**, and survivors on other lines are not looked for; the summary says so and counts the changed test files, or says "not checked" (R1525). No mutant on the changed lines: exit `8`. Flagged `line-narrowed`. On one large project, with the whole test suite as baseline, such a run took 2 to 4 minutes on a quiet machine with 2 lanes |
+| `--lines <file>:<a>-<b>` | *(all lines)* | Only mutants that touch these lines. Repeatable, `<file>:<n>` for one line, paths relative to the project. Flagged `line-narrowed` |
 | `--tests-only <glob>` | *(whole suite)* | Only these test files run at baseline. Repeatable. **Can change a verdict**: excluding a killing test manufactures a survivor. Flagged `tests-narrowed` in the report |
 | `--exclude-test <Codeunit.Method>` | *(none)* | Leave one test method out of the run (bcdev only; al-runner-v3 runs whole codeunits and refuses). Repeatable. A name that matches no test is refused. **Can change a verdict**: a mutant only that test kills reads survived or no-coverage. Flagged `tests-narrowed`; the report lists it in `excludedTests` |
 | `--keep-company-tests` | off | A bcdev or envtool run LEAVES OUT every test method that writes the Company table (`Insert`, `Delete` or `Rename` on a `Record Company`, in the method or in one test-app procedure it calls; a write two calls away is not seen), by name, reason `company-write` in `excludedTests`, flagged `tests-narrowed` (R1113: on BC 29 such a test broke the server's tier). A no-coverage mutant in an object those methods name reads `error` / `left-out-test-reach` (not measured), never survived. This flag runs them: use it on a server you can restart. `--dry-run` reads it. al-runner-v3 leaves nothing out |

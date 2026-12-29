@@ -178,6 +178,10 @@ caveat, `--operator`, `--exclude-operator` and `--profile slim` (the default set
 and `--tests-only` and `--exclude-test` give `tests-narrowed`. `--exclude-test` also lists each test it left out in
 `excludedTests` (reason `exclude-test`) and prints a `TESTS EXCLUDED` banner line.
 
+**After a small change, use `--changed-since <ref>`.** On one large project, with the whole test suite as baseline, such a
+run took 2 to 4 minutes on a quiet machine with 2 lanes. A good result says nothing about changed TESTS: they are not
+measured, and the summary says so (R1525). A deleted line adds no mutant; name the procedure's lines with `--lines`.
+
 **Backends.** `bcdev` is authoritative. `al-runner-v3` (the Rust al-runner, configured by the
 `alRunnerV3` section, Linux only, one worker) is offline and is NOT: its coverage is CONDITIONAL. A
 project holding an `#if`-wrapped object file of a shape the index has no rule for (two-arm,
