@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { IDENTITY_SCHEME } from "@lethal/schemata";
+import type { BuildInputs } from "../src/build-inputs";
 import { ChangedTestsRefusedError, olderRunFor } from "../src/changed-tests-older";
 import { ResultsStore } from "../src/store";
 import type { TestSource } from "../src/test-source";
@@ -130,6 +131,22 @@ describe("olderRunFor", () => {
     expect(refusal(now)).toContain(`run ${id}`);
     expect(refusal(now)).toContain(why);
     expect(refusal(now)).toContain("One full run");
+  });
+
+  test("what it was built with: the same but for LethAL, which is said", () => {
+    const was = { lethal: "l", alc: "18.1", appFiles: {}, mutantTimeoutMs: "auto" } as const;
+    const at = (over: Partial<BuildInputs>) => ({
+      session: { ...NOW.session, buildInputs: { ...was, ...over } },
+    });
+    const id = run();
+    expect(refusal(at({}))).toContain("did not record which LethAL made it");
+    store.setBuildInputs(id, was);
+    expect(find(at({})).otherLethal).toBe(false);
+    expect(find(at({ lethal: "m" })).otherLethal).toBe(true);
+    expect(refusal(at({ alc: "18.2" }))).toContain("AL compiler 18.1 and this session uses 18.2");
+    expect(refusal(at({ mutantTimeoutMs: 5 }))).toContain("time limit was auto there and is 5");
+    store.setBuildInputs(id, { ...was, lethal: null });
+    expect(refusal(at({}))).toContain("files changed while run");
   });
 
   test("packages not known in either run are not the same", () => {

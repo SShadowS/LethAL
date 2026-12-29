@@ -3816,6 +3816,11 @@ const INVOCATIONS: ReadonlyArray<{ readonly sub: string; readonly argv: readonly
       "v3.json",
     ],
   },
+  // --max-changed-tests is read only beside --changed-tests.
+  {
+    sub: "run",
+    argv: ["run", "--project", "P", "--tests", "T", "--backend", "bcdev", "--changed-tests"],
+  },
   // PR-556: --hybrid-from needs --hybrid-audit, and --hybrid-seed is read only beside --hybrid-from.
   {
     sub: "run",
@@ -3929,6 +3934,7 @@ const VALUE: Readonly<Record<string, string>> = {
   "max-new-tests": "60",
   "confirm-sample": "5",
   "confirm-noted": "only-alone", // PR-858
+  "max-changed-tests": "7",
   "hybrid-audit": "7", // PR-556
   // R1086: two environment variable NAMES.
   "credentials-env": "BC_USER,BC_PASSWORD",

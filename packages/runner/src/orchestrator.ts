@@ -232,9 +232,14 @@ import {
   sameAppFiles,
 } from "./build-inputs";
 import type { ChangedTests } from "./changed-tests";
-import { NoTestChangedError, type OlderRun, olderRunFor } from "./changed-tests-older";
+import {
+  ChangedTestsRefusedError,
+  NoTestChangedError,
+  type OlderRun,
+  olderRunFor,
+} from "./changed-tests-older";
 import { runProbe } from "./changed-tests-probe";
-import { answeredRecord, checkedRecord, plannedRecord } from "./changed-tests-report";
+import { RUN_AGAIN, answeredRecord, checkedRecord, plannedRecord } from "./changed-tests-report";
 import {
   type BaselineCheck,
   type ChangedTestsAnswer,
@@ -11384,6 +11389,9 @@ async function runSessionBody(
         return rows;
       },
     });
+    await checkBuildInputs();
+    const stopped = takeOver.refused("changed-tests");
+    if (stopped !== undefined) throw new ChangedTestsRefusedError(`${stopped}. ${RUN_AGAIN}`);
     emit({
       type: "changed-tests-planned",
       planned: plannedRecord({ older, appChanged, changed, probeMs, run: changedRun }),

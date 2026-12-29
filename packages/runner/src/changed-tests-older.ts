@@ -4,6 +4,7 @@
  * same is everything but the test source: a kill is otherwise lost for a reason nobody named.
  */
 import { IDENTITY_SCHEME } from "@lethal/schemata";
+import { buildInputsRefusal } from "./build-inputs";
 import type { MutantScope } from "./mutant-scope";
 import { sameBuildSymbols } from "./preprocessor-symbols";
 import {
@@ -35,6 +36,8 @@ export interface OlderRun {
   readonly source: TestSource;
   /** Finished runs newer than it that left mutants or tests out. */
   readonly skipped: number;
+  /** Another LethAL made it, so a result that differs need not come from a test. */
+  readonly otherLethal: boolean;
 }
 
 const FULL = "One full run (the same command without --changed-tests) makes a run it can use.";
@@ -84,7 +87,8 @@ export function olderRunFor(
       throw new ChangedTestsRefusedError(
         `run ${id} did not keep the source of its tests, or that is damaged, so what changed is not known. ${FULL}`,
       );
-    return { run, source, skipped };
+    const lethal = now.session.buildInputs?.lethal;
+    return { run, source, skipped, otherLethal: run.buildInputs?.lethal !== lethal };
   }
   throw new ChangedTestsRefusedError(
     `this store holds no finished full run of ${now.projectPath} on ${now.session.backend}${skipped > 0 ? ` (${skipped} finished run(s) left out other mutants or tests than this one)` : ""}. ${FULL}`,
@@ -99,6 +103,15 @@ function differs(run: RunRow, now: Parameters<typeof olderRunFor>[1]): string | 
     return `its mutants were named under identity scheme ${run.identityScheme}, this LethAL uses ${IDENTITY_SCHEME}`;
   if (run.buildSymbols === null || !sameBuildSymbols(run.buildSymbols, now.symbols))
     return `it was built with preprocessor symbols ${listed(run.buildSymbols)}, this build uses ${listed(now.symbols)}`;
+  const [was, is] = [run.buildInputs, now.session.buildInputs];
+  if (is !== undefined) {
+    // Another LethAL is allowed (`otherLethal`); one that changed while that run went on is not.
+    const same = was !== null && was.lethal !== null ? { ...was, lethal: is.lethal } : was;
+    const other = buildInputsRefusal(run.id, same, is);
+    if (other !== undefined) return other.why;
+    if (was?.mutantTimeoutMs !== is.mutantTimeoutMs)
+      return `a mutant's time limit was ${was?.mutantTimeoutMs} there and is ${is.mutantTimeoutMs} here (--mutant-timeout-ms)`;
+  }
   const inputs = now.inputsChange(run);
   if (inputs !== undefined) return inputs;
   if (run.testAppDeps === null || run.testAppDeps !== now.deps)

@@ -65,6 +65,8 @@ export interface ChangedTestsPlanned {
   readonly skippedRuns: number;
   /** Whether a file of the app changed since. If so, "an unchanged test killed it" is a word about older code. */
   readonly appChanged: boolean;
+  /** Another LethAL made the older run. */
+  readonly otherLethal: boolean;
   readonly changed: readonly ChangedTestsTest[];
   readonly added: readonly string[];
   readonly gone: readonly ChangedTestsTest[];
@@ -166,6 +168,7 @@ export function plannedRecord(a: {
     olderRun: a.older.run.id,
     skippedRuns: a.older.skipped,
     appChanged: a.appChanged,
+    otherLethal: a.older.otherLethal,
     changed: changed.changed.map((t) => row(t.ref, t.causes)),
     added: changed.added.map(nameOf),
     gone: changed.gone.map((t) => row(t, [])),
@@ -251,6 +254,10 @@ export function changedTestsLines(
   if (p.skippedRuns > 0)
     lines.push(
       `  ${p.skippedRuns} newer run(s) measured a part, so run ${p.olderRun} is the one compared with.`,
+    );
+  if (p.otherLethal)
+    lines.push(
+      `  Another LethAL made run ${p.olderRun}, so a result that differs need not come from a test.`,
     );
   if (p.everyTest !== undefined) lines.push(`  Every test counts as changed: ${p.everyTest}.`);
   const waiting = p.plan?.left.filter((l) => l.why === "not-reached-changed").length ?? 0;

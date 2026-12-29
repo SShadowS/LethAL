@@ -147,6 +147,7 @@ export const TAKE_OVER_PATHS = [
   "snapshot", // a stored baseline
   "hybrid", // `gateBatch`: a verdict of the al-runner-v3 report
   "reach-evidence", // `reuseSetupOf`: stored replays of the BC reach prune
+  "changed-tests", // `--changed-tests`: an older kill by an unchanged test, for which a mutant is not measured
 ] as const;
 export type TakeOverPath = (typeof TAKE_OVER_PATHS)[number];
 

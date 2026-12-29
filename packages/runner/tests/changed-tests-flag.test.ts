@@ -64,8 +64,10 @@ class Stub implements ExecutionBackend {
   readonly ran: string[][] = [];
   constructor(
     private readonly does: Behaviours,
-    private readonly onRun: (method: string) => void,
+    private readonly onRun: (method: string, backend: Stub) => void,
   ) {}
+  alc = "18.1";
+  readonly buildTools = async () => ({ alc: this.alc });
   readonly runnerBuild = async () => ({ version: "alrunner 3", binarySha256: "b".repeat(64) });
   readonly mocksEndWithCodeunit = true;
   capabilities(): BackendCapabilities {
@@ -98,7 +100,7 @@ class Stub implements ExecutionBackend {
     if (does === undefined) throw new Error(`no behaviour for ${ref.method}`);
     const at = this.active?.procedureName as Proc | undefined;
     this.ran.at(-1)?.push(at === undefined ? ref.method : `${ref.method}@${at}`);
-    this.onRun(ref.method);
+    this.onRun(ref.method, this);
     const fails = does.red === true || (at !== undefined && does.kills.includes(at));
     return {
       ref,
@@ -153,7 +155,7 @@ async function world() {
   const run = async (
     does: Behaviours,
     extra: Partial<SessionConfig> = {},
-    onRun: (method: string) => void = () => {},
+    onRun: (method: string, backend: Stub) => void = () => {},
   ) => {
     const backend = new Stub(does, onRun);
     const events: RunEvent[] = [];
@@ -318,7 +320,15 @@ describe("--changed-tests, a whole session", () => {
     await w.app(2);
     const { report } = await w.run(less, flag);
     expect(report.changedTests?.planned.appChanged).toBe(true);
-    expect(renderConsole(report)).toContain("THE APP CHANGED TOO");
+    const text = renderConsole(report);
+    expect(text).toContain("THE APP CHANGED TOO");
+    expect(text).not.toContain("Another LethAL");
+    const c = report.changedTests;
+    if (c === undefined) throw new Error("no section");
+    const other = { ...c, planned: { ...c.planned, otherLethal: true } };
+    expect(renderConsole({ ...report, changedTests: other })).toContain(
+      "Another LethAL made run 1",
+    );
   });
 
   test("a stop inside the probe: no plan, no build, exit 7, and no advice to resume", async () => {
@@ -340,6 +350,15 @@ describe("--changed-tests, a whole session", () => {
     expect(w.store.finishedRuns(String(w.store.getRun(1)?.projectPath), "al-runner-v3")).toEqual([
       1,
     ]);
+  });
+
+  test("a compiler that changes while the tests are tried out: no plan on the older kills", async () => {
+    const w = await world();
+    await w.tests({ T: 2, N: 1 });
+    const swap = (_method: string, backend: Stub) => {
+      backend.alc = "18.2";
+    };
+    await expect(w.run(BEFORE, flag, swap)).rejects.toThrow("the AL compiler (18.1, now 18.2)");
   });
 
   test("refused beside a setting that narrows, on BC, and over the limit", async () => {

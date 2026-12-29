@@ -41,6 +41,7 @@ const older = (files: Files = WAS, over: Partial<TestSource> = {}): OlderRun => 
   run: { id: 12 } as RunRow,
   source: { buildSymbols: [], manifest: ["app.json", APP()], files, ...over },
   skipped: 0,
+  otherLethal: false,
 });
 const ref = (codeunitId: number, method: string): TestMethodRef => ({
   codeunitId,
