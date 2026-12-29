@@ -254,7 +254,13 @@ describe("--changed-tests, a whole session", () => {
   test("the next one compares with the full run again, and only the plain scope is a full run", async () => {
     const w = await world();
     await w.tests({ T: 2, N: 1 });
-    await w.run(BEFORE, flag);
+    const first = await w.run(BEFORE, flag);
+    // T does not kill what it reaches there. U covers it too, and is not asked.
+    expect(new Set(first.report.changedTests?.answers.map((x) => x.answer))).toEqual(
+      new Set(["not-killed"]),
+    );
+    expect(first.ran[1]).toContain("T@Open");
+    expect(first.ran[1]).not.toContain("U@Open");
     await w.tests({ T: 1, N: 2 });
     const { report } = await w.run(BEFORE, flag);
     expect(report.changedTests?.planned).toMatchObject({
@@ -359,6 +365,8 @@ describe("--changed-tests, a whole session", () => {
       backend.alc = "18.2";
     };
     await expect(w.run(BEFORE, flag, swap)).rejects.toThrow("the AL compiler (18.1, now 18.2)");
+    // It ended in the middle, and a full run does not go on from it.
+    await expect(w.run(BEFORE, { resume: 2 })).rejects.toThrow("was scoped differently");
   });
 
   test("refused beside a setting that narrows, on BC, and over the limit", async () => {
