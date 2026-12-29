@@ -551,9 +551,11 @@ describe("serveDaemonReusable, the rule alone", () => {
   R945["cascade-existing-state"].keeps.push(
     SEQ_HEAD + INSIDE,
     `${SEQ_HEAD}; no cell has a Commit() that raised an error`,
+    `${SEQ_HEAD}; no cell has an IsolatedStorage change (Set)`,
   );
   R945["cascade-existing-state"].closes.push(
     // cut short, reworded, another call with brackets, more after it, al-runner's suffix (no real line), a storage key
+    `${SEQ_HEAD}; no cell has an IsolatedStorage change (Delete)`,
     `${SEQ_HEAD}; no cell has a Commit()`,
     `${SEQ_HEAD}; no cell has a Commit(), a Codeunit.Run or another report inside a report`,
     `${SEQ_HEAD}; no cell has a Report.Run() that raised an error`,

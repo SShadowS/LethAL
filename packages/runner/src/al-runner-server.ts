@@ -1565,12 +1565,12 @@ export const V3_SERVE_SAFE_REFUSALS: Readonly<Record<string, RegExp>> = {
    * clause is kept for the kind `number sequence '<name>'` only (the lookbehind), the kind measured clean on that build
    * with R-955's kit (`/coord/handoff/PR-931/kit/`). It takes SAFE_TAIL, holds no `(`, `)`, `;`, no line break (the
    * note's set) and no second refusal. Every other ending, and a clause on another kind, still closes the daemon.
-   * R1539: two of edge-add508f78's endings hold brackets, "a Commit(), a Codeunit.Run, ..." and "a Commit() that raised
-   * an error". Both are literal and end the text: with al-runner's ", in an earlier test, <name>" after them no real
-   * line was seen, so that closes. Measured clean on that build with the same kit (`/coord/handoff/PR-989/safety/`).
+   * R1539: three of edge-add508f78's endings hold brackets. Each is literal and ends the text: with al-runner's ", in an
+   * earlier test, <name>" after it no real line was seen, so that closes, and so does a storage change other than Set.
+   * Measured clean on that build with the same kit (`/coord/handoff/PR-989/safety/` and `safety-b/`).
    */
   "cascade-existing-state": new RegExp(
-    String.raw`^NotRun: out-of-scope: an earlier test of this codeunit, [^,\n]+, changed (?:an isolated storage key or a number sequence|number sequence '[^'\n]+'|isolated storage key '[^'\n]+') that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured(?: \(${SAFE_TAIL}[^()\r\n  ]+\)|(?<=changed number sequence '[^'\n]+' that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured); ${SAFE_TAIL}(?!.*NotRun: out-of-scope:)(?:no cell has a Commit\(\)(?:, a Codeunit\.Run, a trapped error or another report inside a report| that raised an error)|[^();\r\n  ]+))$`,
+    String.raw`^NotRun: out-of-scope: an earlier test of this codeunit, [^,\n]+, changed (?:an isolated storage key or a number sequence|number sequence '[^'\n]+'|isolated storage key '[^'\n]+') that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured(?: \(${SAFE_TAIL}[^()\r\n  ]+\)|(?<=changed number sequence '[^'\n]+' that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured); ${SAFE_TAIL}(?!.*NotRun: out-of-scope:)(?:no cell has (?:a Commit\(\), a Codeunit\.Run, a trapped error or another report inside a report|a Commit\(\) that raised an error|an IsolatedStorage change \(Set\))|[^();\r\n  ]+))$`,
   ),
   /**
    * R1539: al-runner's other sentence for a changed number sequence: the rule had served the test after the change, and
