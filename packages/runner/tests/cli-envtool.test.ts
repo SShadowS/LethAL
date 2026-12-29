@@ -1561,7 +1561,7 @@ describe("bcDevBackendConfig (Important 4 — coverageMode config surface)", () 
     expect(cfg.port).toBe(7050);
   });
 
-  it("R1546: the resolved company reaches the backend, which names it as a part a run is measured with", async () => {
+  it("R1546: the config's company reaches the backend, which names it as a part a run is measured with", async () => {
     const backend = (c: BcDevConfigSection) => new BcDevMcpBackend(bcDevBackendConfig(c, "p"));
     expect(await backend({ ...RESOLVED_BCDEV, company: "B" }).buildTools()).toEqual({
       company: "B",

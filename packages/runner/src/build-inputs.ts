@@ -17,7 +17,7 @@ export interface BuildInputs {
   readonly alc?: string | null;
   /** sha256 of the client driver. Absent unless the session runs its tests through one. */
   readonly clientDriver?: string | null;
-  /** R1546: the BC company the tests ran in, as resolved: another one holds other data. Absent on a backend without a BC server. */
+  /** R1546: the BC company the tests ran in (`bcdev.company`): another one holds other data. Absent on a backend without a BC server. */
   readonly company?: string | null;
   /** R1526: sha256 over the content of the assembly probing folders (`WatchedFolders`). Absent without such a folder. */
   readonly assemblies?: string | null;
@@ -122,11 +122,12 @@ function refusalOf(
     return {
       part: "company",
       why: `run ${runId} was measured in another BC company, or that is not known (its company: ${name(was.company)}, now ${name(now.company)}), and a test can end differently on another company's data (R1546)`,
-      ...(was.company != null
-        ? {
-            wayBack: `To use run ${runId}'s verdicts, set "company" in the config to "${was.company}" and pass --resume-run ${runId}.`,
-          }
-        : {}),
+      // `--resume` takes the newest unfinished run, whatever its company, so an older one of this company can stand behind it.
+      wayBack: `${
+        was.company != null
+          ? `To use run ${runId}'s verdicts, set "bcdev.company" in the config to "${was.company}" and pass --resume-run ${runId}. `
+          : ""
+      }An older unfinished run made in this session's company can be resumed by its number (--resume-run <id>).`,
     };
   }
   if (differs(was.alc, now.alc))

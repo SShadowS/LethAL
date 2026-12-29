@@ -1345,7 +1345,7 @@ not known:
 - **Not compared: the .NET and Business Central files that al-runner takes from outside these folders** (R1536). After an update of the
   installed .NET or of a BC service folder, use neither `--resume` nor `--skip-known-survivors`.
 - **Two features that are off by default compare less between runs.** `LETHAL_BC_REACH_PRUNE_REUSE=1` (stored replays) does not see
-  another AL compiler, another LethAL, a replaced .NET DLL or a changed layout, translation, resource or permission file: turn it off after
+  another company, another AL compiler, another LethAL, a replaced .NET DLL or a changed layout, translation, resource or permission file: turn it off after
   such a change. `--hybrid-from` does not see such a DLL or file either: make the al-runner report again first.
 - **Every file in the app folder that LethAL copies into its build counts,** a log or an earlier run's `--progress-out` file too. Only the
   run's own output files are left out. Write logs and reports outside the app folder.

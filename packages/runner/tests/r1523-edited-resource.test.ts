@@ -459,6 +459,20 @@ describe("R1523: another LethAL, compiler or client driver", () => {
     expect(await run("strict", false, resume, inA)).toEqual({ verdict: "killed", ran: false });
   });
 
+  test("R1546: an unfinished run in B behind one in A: --resume in A stops at B's and names the way, which works", async () => {
+    const run = await world();
+    const [inA, inB] = [{ tools: { company: "A" } }, { tools: { company: "B" } }];
+    await run("strict", true, {}, inA);
+    await run("strict", true, {}, inB);
+    await expect(run("strict", false, resume, inA)).rejects.toThrow(
+      "An older unfinished run made in this session's company can be resumed by its number (--resume-run <id>).",
+    );
+    expect(await run("strict", false, { resume: 1 }, inA)).toEqual({
+      verdict: "killed",
+      ran: false,
+    });
+  });
+
   test("R1546: a run without a recorded company: a resume stops and says so", async () => {
     const run = await world();
     await run("strict", true);
