@@ -164,6 +164,8 @@
     "v3-refusal-cost.test.ts",
     "store-query.ts",
     "store-query.test.ts",
+    "v3-rows-split.ts",
+    "v3-rows-split.test.ts",
     "refusal-ledger.ts",
     "refusal-ledger.test.ts",
     "r1250-gate-symbols.test.ts",
