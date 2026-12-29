@@ -5,7 +5,7 @@ Written 2026-12-29, before any gate ran on the branch.
 **The change.** The letter case of AL source no longer changes the mutants (R1532). `swap-rec-xrec` and `shift-integer` refuse shapes the
 compiler rejects (R1533). `swap-rec-xrec` and `empty-block` refuse mutants that change nothing (R1534). `IDENTITY_SCHEME` goes from 50 to 51.
 
-**Fixture mutants that go away or appear: none, on every gate.** The generated sets of master b8b4d201c and of the branch were compared per
+**Fixture mutants that go away or appear: none, on every gate.** The generated sets of master 59cc2b44e and of the branch were compared per
 mutant, by file, operator, span, identity tuple and ordinal:
 
 - the 245 AL projects under `fixtures`, `examples`, `extensions`, `scripts` and `packages`: identical. 21 of them have nothing to mutate, on
