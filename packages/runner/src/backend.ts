@@ -788,8 +788,17 @@ export const V3_LIVE_PURPOSES = [
 ] as const;
 export type V3LivePurpose = (typeof V3_LIVE_PURPOSES)[number];
 
-/** R1471: why a request's answer was thrown away (R1429's echo fallback, PR-94's scan gap, PR-56's kept-refusal drift). */
-export type V3RequestDiscard = "echo-fallback" | "scan-gap" | "kept-refusal-drift";
+/**
+ * R1471: why a request's answer was thrown away (R1429's echo fallback, PR-94's scan gap, PR-56's kept-refusal drift).
+ * R1537: the two `hit-` reasons are a baseline request's, sent again for the full coverage list; they stand only on the
+ * `resend`, never as `discarded` on the request before it.
+ */
+export type V3RequestDiscard =
+  | "echo-fallback"
+  | "scan-gap"
+  | "kept-refusal-drift"
+  | "hit-refused"
+  | "hit-no-proof";
 
 /**
  * PR-100: what the request-timed sink gets (`ExecutionBackend.setRequestTimedSink`), one per serve

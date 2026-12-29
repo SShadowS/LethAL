@@ -28,6 +28,10 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
   the quotes. Text such as `"30m"` made LethAL poll without end, or stop the tool at once.
 - **An empty `--db`, `--out` or `--progress-out` is refused** on every command (R1502). An unset shell variable in
   `--db "$VAR"` ran the whole session on a throwaway database.
+- **The al-runner baseline asks only for the statements that ran** (R1537), where it asked for every statement of the app
+  and the test app. In a run over a whole large app a baseline request is seconds shorter and al-runner needs
+  less memory; a run over a few lines gains little. Verdicts and covering tests stay the same. An al-runner that does not
+  know the short form is asked for the full list.
 - **A run made before this version can be neither resumed nor used as history** (R1523): `--resume` and `--resume-run`
   refuse it, and `--skip-known-survivors` skips nothing. It did not record which LethAL measured it, so nobody can tell
   whether its results still hold. This happens once; finish such a run with the LethAL that made it, or start again. From
