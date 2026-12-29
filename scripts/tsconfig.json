@@ -204,6 +204,8 @@
     "bc-app-content.ts",
     "bc-app-content.test.ts",
     "typecheck-coverage.test.ts",
+    "al-runner-v3-endings.test.ts",
+    "al-runner-v3-endings.ts",
     "al-runner-v3-update.test.ts",
     "al-runner-v3-update.ts",
     "al-runner-v3-sidecar-fact.ts",
