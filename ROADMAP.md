@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**41 of 1487 records have work left (`tracked: PR-NNN` names the coord task).**
+**40 of 1487 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -1533,7 +1533,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1517** · edge-3d397c152 refuses `GetUrl` for an object type with a new list of the forms it serves, so the serve keep-list no longer matches leg C's probe · [R1517.md](docs/roadmap/R1517.md) · done (0962f7ecc)
 - **R1518** · The v3 gate's `login-replay` reading says `diverged` from edge-3d397c152 on: al-runner replays more logins on purpose and its check line has one more field; until our fact is renewed, `alRunnerV3.loginReplay` is refused on such a build · [R1518.md](docs/roadmap/R1518.md) · tracked: PR-976
 - **R1520** · al-runner v3: leave out whole test codeunits that cannot reach a mutant, priced again on a newer al-runner build; two later checks would lose kills as the switch works today, and a mutant with nothing left to run needs a verdict of its own · [R1520.md](docs/roadmap/R1520.md) · tracked: PR-979
-- **R1522** · Legs TC and TS of the v3 gate lost their refused test on edge-add508f78: al-runner now serves the statement, so no leg proved the refused-cut tail there · [R1522.md](docs/roadmap/R1522.md) · tracked: PR-987
+- **R1522** · Legs TC and TS of the v3 gate lost their refused test on edge-add508f78: al-runner now serves the statement, so no leg proved the refused-cut tail there · [R1522.md](docs/roadmap/R1522.md) · done (750f20c10)
 - **R1524** · al-runner v3: requests thrown away and sent again grew back to about 8 % of request time, because the newer al-runner runs tests that it refuses only under a mutant; no fix of ours is worth it · [R1524.md](docs/roadmap/R1524.md) · closed 2026-12-29 — measured, no fix of ours: the refusal is al-runner's; reopen when the baseline of a gated…
 
 ---
