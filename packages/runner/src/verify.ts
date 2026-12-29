@@ -1065,6 +1065,7 @@ export async function planVerify(a: {
         file: e.file,
         tuple: identityTupleOf(e),
         verdict: "survived",
+        ...(e.memberHash !== undefined ? { memberHash: e.memberHash } : {}),
       })),
     source.identityScheme,
     source.buildSymbols ?? [],

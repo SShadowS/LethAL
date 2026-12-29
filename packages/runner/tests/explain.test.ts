@@ -88,6 +88,7 @@ function survivorMutant(
     astHash: `hash-${code}`,
     codeunitName: "Foo Mgt.",
     operatorMajor: 1,
+    memberHash: "5".repeat(64),
   };
 }
 
@@ -710,6 +711,8 @@ const EXPLAIN_LEAF_PATHS: readonly string[] = [
   "$.survivors[].mark.file", // [verbatim] the row's file, `/` separators
   "$.survivors[].mark.numberingDigest", // [verbatim] report.numberingDigest
   "$.survivors[].mark.fileSingleton", // [derived] report.twinSites and report.carryHidden
+  "$.survivors[].mark.memberHash", // [verbatim] the row's (R1543)
+  "$.survivors[].mark.line", // [verbatim] the row's (R1543)
   "$.survivors[].mark.preprocessorSymbols[]", // [verbatim] report.buildSymbols
   "$.markIdentityScheme", // [verbatim] report.identityScheme, or 1 when absent (R325), R265
   "$.markKeysStale.reportScheme", // [derived] markIdentityScheme, restated
@@ -1102,6 +1105,8 @@ describe("explain — the admissibility rule, made executable", () => {
         file: m.file,
         numberingDigest: report.numberingDigest ?? "",
         fileSingleton: m.mutantCode !== "M0002",
+        memberHash: "5".repeat(64), // R1543
+        line: m.line,
         preprocessorSymbols: report.buildSymbols ?? [],
       })),
     );
