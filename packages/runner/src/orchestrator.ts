@@ -11374,6 +11374,7 @@ async function runSessionBody(
       refusedToday: new Set(carryHidden.tuples),
       refused: coverageRefused,
       appChanged,
+      tests,
       probe: async () => {
         const startedMs = monoNow();
         const rows = await runProbe({
@@ -11416,13 +11417,18 @@ async function runSessionBody(
     killerGone: new Set(),
     notGreen: [],
   };
+  // Whether a test run of this session gave such an answer: a late error then leaves a report, as after a verdict.
+  let answered = false;
   setChangedTestsAsk(
     cfg.store,
     changedRun === undefined
       ? undefined
       : (m, verdict, note) => {
           const asked = changedRun?.plan.reached.get(m.mutantId);
-          return asked === undefined ? undefined : answerOf(verdict, asked, baselineCheck, note);
+          if (asked === undefined) return undefined;
+          const given = answerOf(verdict, asked, baselineCheck, note);
+          answered ||= given.answer !== "not-known";
+          return given;
         },
   );
   // R92: raw site count (every spec that made it into an instrumentable file) vs the DEPLOYED
@@ -13994,7 +14000,7 @@ async function runSessionBody(
     const endedItself = endCheck && (safety.isUnsafe || timeBudget.reached !== undefined);
     const late =
       trust !== undefined &&
-      (hasOwnVerdict(outcomes) || endedItself) &&
+      (hasOwnVerdict(outcomes) || answered || endedItself) &&
       !(err instanceof ResumeBaselineDriftError || err instanceof ResumeNoGreenBaselineError);
     // The error itself stays in the log, stack and causes included: before the store write below, which can throw.
     if (late) console.error(`[lethal] al-runner-v3-late-error: ${inspect(caught)}`);

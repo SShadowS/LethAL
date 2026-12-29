@@ -3,6 +3,7 @@ import type { MutantManifestEntry } from "@lethal/schemata";
 import type { TestMethodRef } from "./backend";
 import type { ChangeCause } from "./changed-tests";
 import type { OlderRun } from "./changed-tests-older";
+import { NO_KILLER } from "./changed-tests-plan";
 import {
   type BaselineCheck,
   type ChangedTestsAnswer,
@@ -11,7 +12,6 @@ import {
 } from "./changed-tests-run";
 import { resolveKiller } from "./hybrid-gate";
 import type { MutantOutcome } from "./report";
-import type { MutantVerdict } from "./store";
 
 // Flat on purpose: scripts/generate-schemas.ts reads members, not heritage.
 export interface ChangedTestsSite {
@@ -39,24 +39,31 @@ export interface ChangedTestsLeftSite {
 }
 
 export interface ChangedTestsLostKiller {
-  readonly mutantCode: string;
+  readonly site: ChangedTestsSite;
+  /** Empty: the older run does not say which test it was. */
   readonly killers: readonly string[];
 }
 
 export interface ChangedTestsPlan {
   /** A changed or gone test killed it then, or may have: measured with every covering test. Rows in `mutants`. */
   readonly lostKiller: readonly ChangedTestsLostKiller[];
+  /** Older rows among them that name no killer: an error, or a kill by one of several tests of that name. */
+  readonly killerUnknown: number;
   /** Measured with the changed tests alone: `answers`. */
-  readonly reached: number;
+  readonly reached: readonly ChangedTestsSite[];
   /** Not measured: an unchanged test killed it in the older run. */
   readonly killedByUnchanged: number;
-  /** Not measured: no changed test reaches it, and its code did not change. */
+  /** Not measured: no changed test that passes reaches it, and its code did not change. */
   readonly notReached: number;
   /** Not measured either, and worth a look. */
   readonly left: readonly ChangedTestsLeftSite[];
   /** Older kills whose mutant is not in today's source, or that today's build refuses. */
   readonly goneMutants: number;
   readonly refusedToday: number;
+  /** Tests passed in the probe, and none has a line of the app in its coverage. */
+  readonly noneReaches: boolean;
+  /** Unchanged tests beside a changed one that reach less of the same app than then: `test (object.procedure)`. */
+  readonly reachesLess: readonly string[];
 }
 
 export interface ChangedTestsPlanned {
@@ -86,6 +93,8 @@ export interface ChangedTestsChecked {
   /** Not the same result in the probe and in the baseline. */
   readonly flipped: readonly string[];
   readonly left: readonly ChangedTestsLeftSite[];
+  /** The batches whose baseline was compared. 0: nobody asked whether the unchanged killers still pass. */
+  readonly batches: number;
 }
 
 export interface ChangedTestsAnswered {
@@ -127,26 +136,31 @@ export const answeredRecord = (
   ...(answer.answer === "killed" && by !== undefined ? { killingTest: nameOf(by) } : {}),
 });
 
-function planRecord({ mutants, plan }: ChangedTestsRun): ChangedTestsPlan {
+function planRecord(run: ChangedTestsRun): ChangedTestsPlan {
+  const { mutants, plan } = run;
   const count = { "killed-by-unchanged": 0, "not-reached": 0 };
   const left: ChangedTestsLeftSite[] = [];
+  const lostKiller: ChangedTestsLostKiller[] = [];
   for (const m of mutants) {
+    const lost = plan.lostKiller.get(m.mutantId);
+    if (lost !== undefined)
+      lostKiller.push({ site: siteOfMutant(m), killers: lost.killers.map(nameOf) });
     const why = plan.left.get(m.mutantId)?.why;
     if (why === "killed-by-unchanged" || why === "not-reached") count[why] += 1;
     else if (why !== undefined) left.push({ site: siteOfMutant(m), why });
   }
   const refused = plan.excused.filter((e) => e.why === "refused-today").length;
   return {
-    lostKiller: [...plan.lostKiller].map(([mutantCode, { killers }]) => ({
-      mutantCode,
-      killers: killers.map(nameOf),
-    })),
-    reached: plan.reached.size,
+    lostKiller,
+    killerUnknown: run.killsOf.get(NO_KILLER) ?? 0,
+    reached: mutants.filter((m) => plan.reached.has(m.mutantId)).map(siteOfMutant),
     killedByUnchanged: count["killed-by-unchanged"],
     notReached: count["not-reached"],
     left,
     goneMutants: plan.excused.length - refused,
     refusedToday: refused,
+    noneReaches: run.noneReaches,
+    reachesLess: run.reachesLess,
   };
 }
 
@@ -194,6 +208,7 @@ export function checkedRecord(run: ChangedTestsRun, check: BaselineCheck): Chang
         ? [{ site: siteOfMutant(m), why }]
         : [];
     }),
+    batches: 1,
   };
 }
 
@@ -201,8 +216,10 @@ export function checkedRecord(run: ChangedTestsRun, check: BaselineCheck): Chang
 export function foldChangedTests(
   planned: ChangedTestsPlanned,
   checks: readonly ChangedTestsChecked[],
-  answers: readonly ChangedTestsAnswered[],
+  answers: ReadonlyArray<{ readonly batchIndex: number; readonly answer: ChangedTestsAnswered }>,
+  invalidated: ReadonlyArray<{ readonly batchIndex: number; readonly reason: string }>,
 ): ChangedTestsRecord {
+  const takenBack = new Map(invalidated.map((i) => [i.batchIndex, i.reason]));
   const names = (of: (c: ChangedTestsChecked) => readonly string[]) =>
     [...new Set(checks.flatMap(of))].sort();
   const left = new Map(checks.flatMap((c) => c.left).map((l) => [l.site.mutantCode, l]));
@@ -212,8 +229,14 @@ export function foldChangedTests(
       notGreen: names((c) => c.notGreen),
       flipped: names((c) => c.flipped),
       left: [...left.values()],
+      batches: checks.length,
     },
-    answers,
+    answers: answers.map(({ batchIndex, answer }) => {
+      const why = takenBack.get(batchIndex);
+      return why === undefined || answer.answer === "not-known"
+        ? answer
+        : { site: answer.site, answer: "not-known", why };
+    }),
   };
 }
 
@@ -224,7 +247,7 @@ export function changedTestsPlanLine(p: ChangedTestsPlanned): string {
   const tests = `${p.changed.length} test(s) changed, ${p.added.length} new and ${p.gone.length} gone since run ${p.olderRun}`;
   if (p.plan === undefined)
     return `changed tests: ${tests}; the time budget ended the run before a plan`;
-  return `changed tests: ${tests}; ${p.plan.lostKiller.length} mutant(s) lost their recorded killer, ${p.plan.reached} more are reached by the changed tests`;
+  return `changed tests: ${tests}; ${p.plan.lostKiller.length} mutant(s) had a changed or gone test as their killer, or may have had, ${p.plan.reached.length} more are reached by the changed tests`;
 }
 
 const LEFT_TEXT: Readonly<Record<ChangedTestsLeftSite["why"], string>> = {
@@ -244,10 +267,41 @@ const shown = (rows: readonly string[]): string[] => [
 const at = (s: ChangedTestsSite): string =>
   `${s.mutantCode} ${s.file}:${s.line} ${s.codeunitName}.${s.procedureName || "(trigger)"} ${s.operatorName}`;
 
-export function changedTestsLines(
-  { planned: p, checked, answers }: ChangedTestsRecord,
-  rows: readonly Pick<MutantOutcome, "mutantCode" | "verdict" | "killingTest" | "coveringTests">[],
-): string[] {
+type Row = Pick<MutantOutcome, "mutantCode" | "verdict" | "killingTest" | "coveringTests">;
+
+const redTests = ({ planned, checked }: ChangedTestsRecord): readonly string[] => [
+  ...new Set([...planned.probeNotGreen, ...checked.notGreen]),
+];
+
+/** What each mutant whose killer changed came to. */
+function lostAnswers(
+  r: ChangedTestsRecord,
+  rows: readonly Row[],
+): ReadonlyArray<{
+  readonly site: ChangedTestsSite;
+  readonly now: "same" | "other" | "unnamed" | "none" | "unreached" | "unknown";
+}> {
+  const red = redTests(r);
+  const byCode = new Map(rows.map((m) => [m.mutantCode, m]));
+  return (r.planned.plan?.lostKiller ?? []).map(({ site, killers }) => {
+    const m = byCode.get(site.mutantCode);
+    if (m?.verdict === "killed" || m?.verdict === "timeout-killed") {
+      // The row names the method alone. Where two covering tests have that name, nobody can say which it was.
+      const by = resolveKiller(m);
+      if (by === undefined || killers.length === 0) return { site, now: "unnamed" };
+      return { site, now: killers.includes(by) ? "same" : "other" };
+    }
+    // A test that does not pass did not meet the mutant, so its kill is not lost: nobody asked.
+    const notAsked =
+      killers.length === 0 ? red.length > 0 : killers.some((name) => red.includes(name));
+    if (!notAsked && m?.verdict === "survived") return { site, now: "none" };
+    if (!notAsked && m?.verdict === "no-coverage") return { site, now: "unreached" };
+    return { site, now: "unknown" };
+  });
+}
+
+export function changedTestsLines(record: ChangedTestsRecord, rows: readonly Row[]): string[] {
+  const { planned: p, checked, answers } = record;
   const lines = [
     `CHANGED TESTS: ${changedTestsPlanLine(p).slice("changed tests: ".length)}. This is not a score: only what those tests decide was measured, and run ${p.olderRun} gave no answer, only the choice.`,
   ];
@@ -274,33 +328,52 @@ export function changedTestsLines(
       ...p.added.map((t) => `  ${t}: new`),
     ]),
   );
-  const red = [...new Set([...p.probeNotGreen, ...checked.notGreen])];
+  const red = redTests(record);
   if (red.length > 0)
     lines.push(`  NOT PASSING NOW, so what they decide is not known: ${red.join(", ")}`);
   if (checked.flipped.length > 0)
     lines.push(`  Not the same result twice in this run: ${checked.flipped.join(", ")}`);
   if (p.plan === undefined) return lines;
 
-  const byCode = new Map(rows.map((m) => [m.mutantCode, m]));
-  const lost = { same: 0, other: 0, unnamed: 0, none: 0, unreached: 0, unknown: 0 };
-  for (const { mutantCode, killers } of p.plan.lostKiller) {
-    const m = byCode.get(mutantCode);
-    if (m?.verdict === "killed" || m?.verdict === "timeout-killed") {
-      // The row names the method alone. Where two covering tests have that name, nobody can say which it was.
-      const by = resolveKiller(m);
-      lost[by === undefined ? "unnamed" : killers.includes(by) ? "same" : "other"] += 1;
-    } else if (m?.verdict === "survived") lost.none += 1;
-    else if (m?.verdict === "no-coverage") lost.unreached += 1;
-    else lost.unknown += 1;
-  }
+  if (p.plan.noneReaches)
+    lines.push(
+      "  None of the tests that passed in the first run of the changed codeunits has a line of the app in its coverage. If they should, make a full run.",
+    );
+  if (p.plan.reachesLess.length > 0)
+    lines.push(
+      `  Unchanged tests beside a changed one that reach less than in run ${p.olderRun}, and the app did not change:`,
+      ...shown(p.plan.reachesLess.map((t) => `    ${t}`)),
+    );
+  const lost = lostAnswers(record, rows);
+  const now = (what: (typeof lost)[number]["now"]) => lost.filter((l) => l.now === what).length;
   lines.push(
-    `  Of ${p.plan.lostKiller.length} mutant(s) a changed or gone test had killed: ${lost.same} still killed by it, ${lost.other} by another test, ${lost.unnamed > 0 ? `${lost.unnamed} by a test whose name two tests have, ` : ""}${lost.none} KILLED BY NO COVERING TEST ANY MORE, ${lost.unreached} reached by no test any more, ${lost.unknown} not known.`,
+    `  Of ${lost.length} mutant(s) a changed or gone test had killed, or may have: ${now("same")} still killed by it, ${now("other")} by another test, ${now("unnamed") > 0 ? `${now("unnamed")} killed, and which of the two is not known, ` : ""}${now("none")} KILLED BY NO COVERING TEST ANY MORE, ${now("unreached")} reached by no test any more, ${now("unknown")} not known.`,
   );
+  if (p.plan.killerUnknown > 0)
+    lines.push(
+      `  (Run ${p.olderRun} names no killer in ${p.plan.killerUnknown} row(s) of them: an error there, or several tests of one name.)`,
+    );
   const count = (a: ChangedTestsAnswered["answer"]) => answers.filter((x) => x.answer === a).length;
+  const given = new Map(answers.map((x) => [x.site.mutantCode, x]));
+  const open = p.plan.reached.flatMap((site) => {
+    const x = given.get(site.mutantCode);
+    return x === undefined || x.answer === "not-known" ? [{ site, why: x?.why }] : [];
+  });
   lines.push(
-    `  Of ${p.plan.reached} other mutant(s) the changed tests reach: ${count("killed")} now killed by them, ${count("not-killed")} not killed by the changed tests (the other tests were not asked), ${count("not-reached")} not reached in this run, ${p.plan.reached - answers.length + count("not-known")} not known.`,
-    `  Not measured: ${p.plan.killedByUnchanged} that an unchanged test killed in run ${p.olderRun}, ${p.plan.notReached} that no changed test reaches.`,
+    `  Of ${p.plan.reached.length} other mutant(s) the changed tests reach: ${count("killed")} now killed by them, ${count("not-killed")} not killed by the changed tests (the other tests were not asked), ${count("not-reached")} not reached in this run, ${open.length} not known.`,
   );
+  const unknown = [
+    ...lost.filter((l) => l.now === "unknown").map((l) => `    ${at(l.site)}`),
+    ...open.map((o) => `    ${at(o.site)}${o.why !== undefined ? `: ${o.why}` : ""}`),
+  ];
+  if (unknown.length > 0) lines.push("  Not known:", ...shown(unknown));
+  lines.push(
+    `  Not measured: ${p.plan.killedByUnchanged} that an unchanged test killed in run ${p.olderRun}, ${p.plan.notReached} that no changed test that passes reaches.`,
+  );
+  if (checked.batches === 0 && p.plan.killedByUnchanged > 0)
+    lines.push(
+      "  NOT CHECKED whether those unchanged tests still pass: the whole suite did not run, because there was nothing to measure or the run ended first.",
+    );
   const wrongly = new Set(checked.left.map((l) => l.site.mutantCode));
   const left = [...checked.left, ...p.plan.left.filter((l) => !wrongly.has(l.site.mutantCode))];
   for (const why of [
@@ -327,12 +400,12 @@ export function changedTestsLines(
  */
 export function changedTestsOutcome(
   r: ChangedTestsRecord,
-  rows: readonly { readonly verdict: MutantVerdict }[],
+  rows: readonly Row[],
 ): "answered" | "nothing-known" | "nothing-asked" {
-  if (rows.some((m) => m.verdict !== "error") || r.answers.some((x) => x.answer !== "not-known"))
+  const lost = lostAnswers(r, rows);
+  if (lost.some((l) => l.now !== "unknown") || r.answers.some((x) => x.answer !== "not-known"))
     return "answered";
-  if (rows.length + r.answers.length > 0) return "nothing-known";
-  return r.planned.probeNotGreen.length + r.checked.notGreen.length > 0
+  return lost.length + r.answers.length + redTests(r).length > 0
     ? "nothing-known"
     : "nothing-asked";
 }

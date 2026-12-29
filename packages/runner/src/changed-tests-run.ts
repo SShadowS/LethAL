@@ -14,9 +14,11 @@ import {
 } from "./changed-tests-plan";
 import {
   type ProbeRow,
-  assertReachesAsBefore,
   compareWithBaseline,
+  noneReaches,
+  qualified,
   reachOf,
+  reachesLess,
 } from "./changed-tests-probe";
 import { testKeyOf } from "./selection";
 import type { KillerRow, MutantVerdict, StoredVerdictRow } from "./store";
@@ -29,6 +31,9 @@ export interface ChangedTestsRun {
   readonly probe: readonly ProbeRow[];
   /** Per changed test, the older kills that name it. */
   readonly killsOf: ReadonlyMap<string, number>;
+  /** Of `noneReaches` and `reachesLess`. */
+  readonly noneReaches: boolean;
+  readonly reachesLess: readonly string[];
 }
 
 /** `undefined`: the budget ended the probe. */
@@ -41,6 +46,8 @@ export async function planChangedTests(a: {
   /** `coverageFilter`'s: objects whose coverage cannot be trusted. */
   readonly refused: ReadonlyMap<string, string>;
   readonly appChanged: boolean;
+  /** Every test of today. */
+  readonly tests: readonly TestMethodRef[];
   /** `runProbe` over `changed.codeunits`; not called when that is empty. */
   readonly probe: () => Promise<readonly ProbeRow[] | undefined>;
 }): Promise<ChangedTestsRun | undefined> {
@@ -48,19 +55,16 @@ export async function planChangedTests(a: {
   const probe = changed.codeunits.length === 0 ? [] : await a.probe();
   if (probe === undefined) return undefined;
   const reach = reachOf(changed.codeunits, probe, mutants, a.refused);
-  if (!a.appChanged) {
-    const differs = new Set(
-      [...changed.changed.map((t) => t.ref), ...changed.added].map(testKeyOf),
-    );
-    const green = new Set(
-      probe.filter((r) => r.verdict.outcome === "pass").map((r) => testKeyOf(r.ref)),
-    );
-    const unchanged = changed.codeunits.filter(
-      (t) => green.has(testKeyOf(t)) && !differs.has(testKeyOf(t)),
-    );
-    assertReachesAsBefore(a.was, unchanged, mutants, reach);
-  }
+  const differs = new Set([...changed.changed.map((t) => t.ref), ...changed.added].map(testKeyOf));
+  const green = new Set(
+    probe.filter((r) => r.verdict.outcome === "pass").map((r) => testKeyOf(r.ref)),
+  );
+  const unchanged = changed.codeunits.filter(
+    (t) => green.has(testKeyOf(t)) && !differs.has(testKeyOf(t)),
+  );
+  const mine = new Set(changed.codeunits.map(testKeyOf));
   const inputs = {
+    unchanged: new Set(a.tests.filter((t) => !mine.has(testKeyOf(t))).map(qualified)),
     was: a.was,
     killers: a.killers,
     is: mutants,
@@ -69,7 +73,15 @@ export async function planChangedTests(a: {
     reach,
   };
   const plan = planMeasurement(inputs);
-  return { changed, plan, mutants, probe, killsOf: checkPlan(inputs, plan) };
+  return {
+    changed,
+    plan,
+    mutants,
+    probe,
+    killsOf: checkPlan(inputs, plan),
+    noneReaches: noneReaches(a.was, unchanged, probe),
+    reachesLess: a.appChanged ? [] : reachesLess(a.was, unchanged, mutants, reach),
+  };
 }
 
 /** The mutants this run builds. */

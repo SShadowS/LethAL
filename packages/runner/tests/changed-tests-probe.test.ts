@@ -4,9 +4,10 @@ import type { CoverageEntry, CoverageMap, TestMethodRef, TestOutcome } from "../
 import {
   ProbeFailedError,
   type ProbeRow,
-  assertReachesAsBefore,
   compareWithBaseline,
+  noneReaches,
   reachOf,
+  reachesLess,
   runProbe,
 } from "../src/changed-tests-probe";
 import type { MutantVerdictRow } from "../src/store";
@@ -141,7 +142,6 @@ describe("reachOf", () => {
       [T1, T2, ref("X")].map((t) => row(t, lines([at("Post")]))),
       "X was",
     ],
-    ["no line of the app at all", [T1, T2].map((t) => row(t, lines([]))), "none has a line"],
   ])("%s: the probe failed", (_n, rows, why) => {
     expect(() => reached(rows)).toThrow(ProbeFailedError);
     expect(() => reached(rows)).toThrow(why);
@@ -155,7 +155,7 @@ describe("reachOf", () => {
   });
 });
 
-describe("assertReachesAsBefore", () => {
+describe("what the older run saw the tests reach", () => {
   const old = (over: Partial<MutantVerdictRow> = {}): MutantVerdictRow => ({
     astHash: "h",
     codeunitName: "App",
@@ -176,24 +176,34 @@ describe("assertReachesAsBefore", () => {
     was: MutantVerdictRow,
     rows: readonly ProbeRow[],
     unchanged: readonly TestMethodRef[] = [T1, T2],
-  ) => assertReachesAsBefore([was], unchanged, ALL, reachOf([T1, T2], rows, ALL, new Map()));
+  ) => reachesLess([was], unchanged, ALL, reachOf([T1, T2], rows, ALL, new Map()));
   const only = (...of: string[]) => [
     row(T1, lines([at("Post")])),
     row(T2, lines(of.map((p) => at(p)))),
   ];
 
-  test("a test that lost a procedure it reached: the probe failed", () => {
-    expect(() => go(old(), only("Check"))).not.toThrow();
-    expect(() => go(old(), only("Post"))).toThrow("Tests 1.T2 (App.Check)");
-    expect(() => go(old({ coverageAttribution: "line" }), only("Post"))).toThrow(ProbeFailedError);
+  test("a test that lost a procedure it reached is named", () => {
+    expect(go(old(), only("Check"))).toEqual([]);
+    expect(go(old(), only("Post"))).toEqual(["Tests 1.T2 (App.Check)"]);
+    expect(go(old({ coverageAttribution: "line" }), only("Post"))).toHaveLength(1);
   });
 
   test("says nothing by itself: a changed test, a guess of the older run, a place not known", () => {
-    expect(() => go(old(), only("Post"), [T1])).not.toThrow();
+    expect(go(old(), only("Post"), [T1])).toEqual([]);
     for (const coverageAttribution of ["object", "all-green"] as const)
-      expect(() => go(old({ coverageAttribution }), only("Post"))).not.toThrow();
-    expect(() => go(old({ procedureName: "Gone" }), only("Post"))).not.toThrow();
-    expect(() => go(old(), [row(T1, lines([at("Post")])), row(T2, undefined)])).not.toThrow();
+      expect(go(old({ coverageAttribution }), only("Post"))).toEqual([]);
+    expect(go(old({ procedureName: "Gone" }), only("Post"))).toEqual([]);
+    expect(go(old(), [row(T1, lines([at("Post")])), row(T2, undefined)])).toEqual([]);
+  });
+
+  test("no line of the app at all: said; the probe failed only if an unchanged test had one", () => {
+    const none = [T1, T2].map((t) => row(t, lines([])));
+    expect(noneReaches([old()], [T1], none)).toBe(true);
+    expect(() => noneReaches([old()], [T2], none)).toThrow(ProbeFailedError);
+    expect(noneReaches([old({ coverageAttribution: "all-green" })], [T2], none)).toBe(true);
+    expect(noneReaches([old()], [T2], only())).toBe(false);
+    const red = none.map((r) => row(r.ref, undefined, "fail"));
+    expect(noneReaches([old()], [T2], red)).toBe(false);
   });
 });
 

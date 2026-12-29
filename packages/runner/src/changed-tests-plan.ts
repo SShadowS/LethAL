@@ -30,6 +30,8 @@ export interface PlanInputs {
   readonly refusedToday: ReadonlySet<string>;
   /** The codeunits of every changed, new or gone test. */
   readonly codeunits: ReadonlySet<number>;
+  /** `Codeunit.Method` of every test of today outside those codeunits. */
+  readonly unchanged: ReadonlySet<string>;
   /** The changed tests that reach the mutant now; "unknown" when coverage cannot tell. */
   readonly reach: (m: PlannedMutant) => readonly string[] | "unknown";
 }
@@ -44,14 +46,7 @@ export type WhyNotMeasured =
 
 export interface MeasurementPlan {
   /** A changed or gone test killed it, or may have. `killers` run first, then the other tests. */
-  readonly lostKiller: ReadonlyMap<
-    string,
-    {
-      readonly killers: readonly KillerRow[];
-      /** One of the kills needed several codeunits in one session: run all covering tests so. */
-      readonly together: boolean;
-    }
-  >;
+  readonly lostKiller: ReadonlyMap<string, { readonly killers: readonly KillerRow[] }>;
   /** Every other mutant a changed test reaches, with those tests and no others. */
   readonly reached: ReadonlyMap<string, readonly string[]>;
   readonly left: ReadonlyMap<
@@ -75,6 +70,9 @@ export class PlanSumError extends Error {
   }
 }
 
+/** `checkPlan`'s name for rows that name no killer. */
+export const NO_KILLER = "?";
+
 /** The tag of a kill that needed several test codeunits in one session (R1173). */
 const TOGETHER = "[singleinstance-carry-killed]";
 const isKill = (r: MutantVerdictRow): boolean =>
@@ -83,6 +81,11 @@ const isTogether = (r: MutantVerdictRow): boolean => r.failureNote?.includes(TOG
 
 /** Whether a changed or gone test made this kill, or may have: in doubt it did. */
 function mayBeLost(r: StoredVerdictRow, p: PlanInputs): boolean {
+  // The recheck of withheld kills can turn an error into a kill, in the report alone: the row stays an error.
+  if (r.verdict === "error") {
+    const met = r.coveringTests ?? [];
+    return met.length === 0 || !met.every((t) => p.unchanged.has(t));
+  }
   if (!isKill(r)) return false;
   const killer = p.killers.get(r.rowId);
   return killer === undefined || p.codeunits.has(killer.codeunitId) || isTogether(r);
@@ -141,17 +144,16 @@ function joined(p: PlanInputs) {
 
 export function planMeasurement(p: PlanInputs): MeasurementPlan {
   const { was, is, heirs } = joined(p);
-  const lostKiller = new Map<string, { killers: readonly KillerRow[]; together: boolean }>();
+  const lostKiller = new Map<string, { killers: readonly KillerRow[] }>();
   const excused: Array<MeasurementPlan["excused"][number]> = [];
   for (const r of p.was) {
     if (!mayBeLost(r, p)) continue;
     const today = heirs(r);
     const killer = p.killers.get(r.rowId);
     for (const m of today) {
-      const known = lostKiller.get(m.mutantId);
+      const known = lostKiller.get(m.mutantId)?.killers ?? [];
       lostKiller.set(m.mutantId, {
-        killers: [...(known?.killers ?? []), ...(killer !== undefined ? [killer] : [])],
-        together: known?.together === true || isTogether(r),
+        killers: killer !== undefined ? [...known, killer] : known,
       });
     }
     const refused = p.refusedToday.has(coarseIdentityTupleOf(rowFields(r)));
@@ -212,7 +214,7 @@ export function checkPlan(p: PlanInputs, plan: MeasurementPlan): Map<string, num
       continue;
     }
     const killer = p.killers.get(r.rowId);
-    const name = killer === undefined ? "?" : `${killer.codeunitName}.${killer.method}`;
+    const name = killer === undefined ? NO_KILLER : `${killer.codeunitName}.${killer.method}`;
     const today = heirs(r);
     const why = excused.get(r.rowId);
     const shape = shapeOfRow(r);

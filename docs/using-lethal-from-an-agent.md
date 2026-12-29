@@ -188,12 +188,15 @@ measured, and the summary says so (R1525). A deleted line adds no mutant; name t
 made with the same settings and with `"isolation": "test"` in the `alRunnerV3` section. Read `changedTests` in the report,
 not a score: `mutationScore` is null.
 - `mutants` holds those a changed or removed test had killed, measured with every covering test. A `survived` there is a
-  kill that was lost: strengthen the test.
+  kill that was lost: strengthen the test. Not so if one of its `changedTests.planned.plan.lostKiller[].killers` stands in
+  `planned.probeNotGreen` or `checked.notGreen`: that test does not pass now, so it never met the mutant. Repair it first.
 - `changedTests.answers` holds the other mutants the changed tests reach, measured with those tests alone. `not-killed`
   is not a survivor, because the other tests were not asked.
 - `changedTests.planned.changed[].kills` of 0 means the older run cannot say whether that test became weaker: it only
   recorded the first test that killed each mutant.
-- `changedTests.planned.plan.left` and `changedTests.checked.left` name the mutants it did not measure and why.
+- `changedTests.planned.plan.left` and `changedTests.checked.left` name mutants it did not measure and why. Those an
+  unchanged test had killed are only counted (`killedByUnchanged`), like those no changed test reaches (`notReached`).
+  With `checked.batches` 0 nobody asked whether those unchanged tests still pass.
 - When the app changed too, the summary says so. Run `--changed-since` for that part; the two flags do not go together.
 
 **Backends.** `bcdev` is authoritative. `al-runner-v3` (the Rust al-runner, configured by the

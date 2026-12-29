@@ -759,7 +759,7 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
   const hybridDecisions: HybridBatchDecision[] = [];
   let changedPlanned: ChangedTestsPlanned | undefined;
   const changedChecks: ChangedTestsChecked[] = [];
-  const changedAnswers: ChangedTestsAnswered[] = [];
+  const changedAnswers: Array<{ batchIndex: number; answer: ChangedTestsAnswered }> = [];
   let v3Settings: Readonly<Record<string, string | boolean>> | undefined;
   let dependencyReportSources: readonly DependencyReportSourceRecord[] | undefined;
   let dependencySourceSha256: string | undefined;
@@ -1157,7 +1157,7 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
         changedChecks.push(e.checked);
         break;
       case "changed-tests-answer":
-        changedAnswers.push(e.answer);
+        changedAnswers.push(e);
         break;
       case "hybrid-batch-gated": {
         // PR-556: one test table for the whole run (every batch carries v3's same list); a change is a broken producer.
@@ -1698,7 +1698,14 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
       ? { confirm: { ...statics.confirm, excludedSiteCount: excludedByConfirm } }
       : {}),
     ...(changedPlanned !== undefined
-      ? { changedTests: foldChangedTests(changedPlanned, changedChecks, changedAnswers) }
+      ? {
+          changedTests: foldChangedTests(
+            changedPlanned,
+            changedChecks,
+            changedAnswers,
+            invalidations,
+          ),
+        }
       : {}),
     ...(statics.hybrid !== undefined
       ? {

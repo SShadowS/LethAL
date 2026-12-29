@@ -1496,12 +1496,15 @@
               "additionalProperties": false,
               "required": [
                 "lostKiller",
+                "killerUnknown",
                 "reached",
                 "killedByUnchanged",
                 "notReached",
                 "left",
                 "goneMutants",
-                "refusedToday"
+                "refusedToday",
+                "noneReaches",
+                "reachesLess"
               ],
               "properties": {
                 "lostKiller": {
@@ -1510,12 +1513,41 @@
                     "type": "object",
                     "additionalProperties": false,
                     "required": [
-                      "mutantCode",
+                      "site",
                       "killers"
                     ],
                     "properties": {
-                      "mutantCode": {
-                        "type": "string"
+                      "site": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "mutantCode",
+                          "file",
+                          "line",
+                          "operatorName",
+                          "codeunitName",
+                          "procedureName"
+                        ],
+                        "properties": {
+                          "mutantCode": {
+                            "type": "string"
+                          },
+                          "file": {
+                            "type": "string"
+                          },
+                          "line": {
+                            "type": "number"
+                          },
+                          "operatorName": {
+                            "type": "string"
+                          },
+                          "codeunitName": {
+                            "type": "string"
+                          },
+                          "procedureName": {
+                            "type": "string"
+                          }
+                        }
                       },
                       "killers": {
                         "type": "array",
@@ -1526,8 +1558,43 @@
                     }
                   }
                 },
-                "reached": {
+                "killerUnknown": {
                   "type": "number"
+                },
+                "reached": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "mutantCode",
+                      "file",
+                      "line",
+                      "operatorName",
+                      "codeunitName",
+                      "procedureName"
+                    ],
+                    "properties": {
+                      "mutantCode": {
+                        "type": "string"
+                      },
+                      "file": {
+                        "type": "string"
+                      },
+                      "line": {
+                        "type": "number"
+                      },
+                      "operatorName": {
+                        "type": "string"
+                      },
+                      "codeunitName": {
+                        "type": "string"
+                      },
+                      "procedureName": {
+                        "type": "string"
+                      }
+                    }
+                  }
                 },
                 "killedByUnchanged": {
                   "type": "number"
@@ -1594,6 +1661,15 @@
                 },
                 "refusedToday": {
                   "type": "number"
+                },
+                "noneReaches": {
+                  "type": "boolean"
+                },
+                "reachesLess": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
                 }
               }
             }
@@ -1605,7 +1681,8 @@
           "required": [
             "notGreen",
             "flipped",
-            "left"
+            "left",
+            "batches"
           ],
           "properties": {
             "notGreen": {
@@ -1673,6 +1750,9 @@
                   }
                 }
               }
+            },
+            "batches": {
+              "type": "number"
             }
           }
         },

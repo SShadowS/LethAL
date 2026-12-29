@@ -25,7 +25,7 @@ export interface ProbeRow {
 /** The green tests (`testKeyOf`) that reach a mutant's procedure, or its object for a trigger. */
 export type Reach = PlanInputs["reach"];
 
-const qualified = (t: TestMethodRef): string => `${t.codeunitName}.${t.method}`;
+export const qualified = (t: TestMethodRef): string => `${t.codeunitName}.${t.method}`;
 const some = (names: readonly string[]): string =>
   `${names.slice(0, 5).join(", ")}${names.length > 5 ? `, and ${names.length - 5} more` : ""}`;
 
@@ -69,7 +69,7 @@ export async function runProbe(a: {
   }
 }
 
-/** Refuses rows that are not one per test, and green tests of which none reached the app. */
+/** Refuses rows that are not one per test. */
 function assertWhole(tests: readonly TestMethodRef[], rows: readonly ProbeRow[]): void {
   const count = new Map(tests.map((t) => [testKeyOf(t), 0]));
   for (const { ref } of rows) {
@@ -79,11 +79,30 @@ function assertWhole(tests: readonly TestMethodRef[], rows: readonly ProbeRow[])
   }
   const odd = tests.filter((t) => count.get(testKeyOf(t)) !== 1).map(qualified);
   if (odd.length > 0) throw new ProbeFailedError(`not exactly one answer for ${some(odd)}`);
+}
+
+const placed = (r: MutantVerdictRow): boolean =>
+  r.coverageAttribution === "exact" || r.coverageAttribution === "line";
+
+/**
+ * Whether tests passed and none of them has a line of the app in its coverage. An edit can do that to the tests it
+ * touched. If one of `unchanged` reached the app in the older run, it is the probe that is wrong.
+ */
+export function noneReaches(
+  was: readonly MutantVerdictRow[],
+  unchanged: readonly TestMethodRef[],
+  rows: readonly ProbeRow[],
+): boolean {
   const green = rows.filter((r) => r.verdict.outcome === "pass");
-  if (green.length > 0 && !green.some((r) => (r.verdict.coverage?.entries.length ?? 0) > 0))
+  if (green.length === 0 || green.some((r) => (r.verdict.coverage?.entries.length ?? 0) > 0))
+    return false;
+  const reachedThen = new Set(was.filter(placed).flatMap((r) => r.coveringTests ?? []));
+  const lost = unchanged.map(qualified).filter((t) => reachedThen.has(t));
+  if (lost.length > 0)
     throw new ProbeFailedError(
-      `${green.length} test(s) passed, and none has a line of the app in its coverage`,
+      `${green.length} test(s) passed, and none has a line of the app in its coverage; unchanged ones had: ${some(lost)}`,
     );
+  return true;
 }
 
 /**
@@ -125,15 +144,15 @@ const memberOf = (file: string, object: string, procedure: string | null): strin
   [file.replaceAll("\\", "/"), object, procedure ?? ""].join("\0");
 
 /**
- * Only where no file of the app changed: each of `unchanged` that is green must reach at least the
- * procedures the older run saw it reach. If one does not, the probe is wrong about the others too.
+ * Only where no file of the app changed: the green tests of `unchanged` that no longer reach a procedure the older
+ * run saw them reach. A changed test before them in the codeunit can do that, and so can a probe that is wrong.
  */
-export function assertReachesAsBefore(
+export function reachesLess(
   was: readonly MutantVerdictRow[],
   unchanged: readonly TestMethodRef[],
   mutants: readonly MutantManifestEntry[],
   reach: Reach,
-): void {
+): readonly string[] {
   const names = new Map(unchanged.map((t) => [qualified(t), testKeyOf(t)]));
   const now = new Map<string, Set<string> | "unknown">();
   for (const m of mutants) {
@@ -145,7 +164,7 @@ export function assertReachesAsBefore(
   }
   const lost = new Set<string>();
   for (const r of was) {
-    if (r.coverageAttribution !== "exact" && r.coverageAttribution !== "line") continue;
+    if (!placed(r)) continue;
     const by = now.get(memberOf(r.file, r.codeunitName, r.procedureName));
     if (by === undefined || by === "unknown") continue;
     for (const t of r.coveringTests ?? []) {
@@ -154,10 +173,7 @@ export function assertReachesAsBefore(
         lost.add(`${t} (${r.codeunitName}.${r.procedureName || "a trigger"})`);
     }
   }
-  if (lost.size > 0)
-    throw new ProbeFailedError(
-      `the app did not change, and unchanged tests no longer reach what they reached: ${some([...lost])}`,
-    );
+  return [...lost];
 }
 
 /**

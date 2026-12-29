@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { initParser } from "@lethal/engine";
 import type { MutantManifest, MutantManifestEntry } from "@lethal/schemata";
+import { AlRunnerV3UnprovenBatchError } from "../src/al-runner-v3-backend";
 import type {
   BackendCapabilities,
   BackendStatus,
@@ -66,6 +67,11 @@ class Stub implements ExecutionBackend {
     private readonly does: Behaviours,
     private readonly onRun: (method: string, backend: Stub) => void,
   ) {}
+  /** A file of the batch changed while it ran: what it measured is not trusted. */
+  drift = false;
+  readonly proveBatchEnd = async () => {
+    if (this.drift) throw new AlRunnerV3UnprovenBatchError("a file changed");
+  };
   alc = "18.1";
   readonly buildTools = async () => ({ alc: this.alc });
   readonly runnerBuild = async () => ({ version: "alrunner 3", binarySha256: "b".repeat(64) });
@@ -226,13 +232,16 @@ describe("--changed-tests, a whole session", () => {
       appChanged: false,
       changed: [{ test: "Tests 50200.T", causes: ["code"], kills: of("Lost").length }],
       plan: {
-        reached: of("Open").length,
+        killerUnknown: 0,
         killedByUnchanged: of("Held").length,
         notReached: of("Idle").length,
         left: [],
+        noneReaches: false,
+        reachesLess: [],
       },
     });
-    expect(c?.checked).toEqual({ notGreen: [], flipped: [], left: [] });
+    expect(codes(c?.planned.plan?.reached ?? [])).toEqual(codes(of("Open")));
+    expect(c?.checked).toEqual({ notGreen: [], flipped: [], left: [], batches: 1 });
 
     expect(report.mutationScore).toBeNull();
     expect(report.validity.caveats).toContain("narrowed");
@@ -249,6 +258,70 @@ describe("--changed-tests, a whole session", () => {
     expect(text).toContain(`${of("Lost").length} KILLED BY NO COVERING TEST ANY MORE`);
     expect(text).toContain(`${of("Open").length} now killed by them`);
     expect(text).not.toContain("planned mutant(s) are not in this report");
+    expect(text).not.toContain("Not known:");
+    expect(text).not.toContain("NOT CHECKED whether");
+  });
+
+  test("an error in the older run that a changed test met: measured again, also when no test reaches it now", async () => {
+    const w = await world();
+    w.store.db.run("UPDATE mutants SET verdict = 'error', killing_test = NULL WHERE procedure_name = 'Lost'");
+    await w.tests({ T: 2, N: 2 });
+    const away: Behaviour = { enters: ["Open"], kills: [] };
+    const { report } = await w.run({ ...BEFORE, T: away, N: away }, flag);
+    expect(new Set(report.mutants.map((m) => `${m.procedureName} ${m.verdict}`))).toEqual(
+      new Set(["Lost no-coverage"]),
+    );
+    const n = report.mutants.length;
+    const text = renderConsole(report);
+    expect(text).toContain(`${n} reached by no test any more`);
+    expect(text).toContain(`Run 1 names no killer in ${n} row(s)`);
+    // T kills it again: whether it did then, the older run does not say.
+    const again = await w.run({ ...BEFORE, N: away }, flag);
+    expect(renderConsole(again.report)).toContain(`${n} killed, and which of the two is not known`);
+  });
+
+  test("a changed killer that is red now did not meet the mutant: not known, and no lost kill", async () => {
+    const w = await world();
+    await w.tests({ T: 2, N: 1 });
+    const T: Behaviour = { enters: ["Lost", "Open"], kills: ["Lost"], red: true };
+    const { report } = await w.run({ ...BEFORE, T }, flag);
+    expect(new Set(report.mutants.map((m) => m.verdict))).toEqual(new Set(["survived"]));
+    const text = renderConsole(report);
+    expect(text).toContain("0 KILLED BY NO COVERING TEST ANY MORE");
+    expect(text).toContain(`${report.mutants.length} not known.`);
+    expect(text).toMatch(/Not known:\n {4}M\d+ App\.Codeunit\.al:\d+ App\.Lost/);
+    expect(exitCodeForReport(report)).toBe(4);
+  });
+
+  test("a batch that is taken back takes its answers with it, also when it holds nothing else", async () => {
+    const w = await world();
+    const drift = (_method: string, backend: Stub) => {
+      backend.drift = true;
+    };
+    spyOn(console, "error").mockImplementation(() => {});
+    await w.third({ New: 1 });
+    const New: Behaviour = { enters: ["Open"], kills: ["Open"] };
+    const { report } = await w.run({ ...BEFORE, New }, flag, drift);
+    expect(report.mutants).toEqual([]);
+    const answers = report.changedTests?.answers ?? [];
+    expect(answers.length).toBeGreaterThan(0);
+    for (const a of answers) {
+      expect(a).toMatchObject({ answer: "not-known", why: expect.stringContaining("not trusted") });
+      expect(a).not.toHaveProperty("killingTest");
+    }
+    expect(renderConsole(report)).toContain("0 now killed by them");
+    expect(exitCodeForReport(report)).toBe(3);
+  });
+
+  test("a changed test that leaves the app: said, and what it had killed is measured", async () => {
+    const w = await world();
+    await w.tests({ T: 2, N: 2 });
+    const away: Behaviour = { enters: [], kills: [] };
+    const { report } = await w.run({ ...BEFORE, T: away, N: away }, flag);
+    expect(new Set(report.mutants.map((m) => `${m.procedureName} ${m.verdict}`))).toEqual(
+      new Set(["Lost no-coverage"]),
+    );
+    expect(renderConsole(report)).toContain("None of the tests that passed in the first run");
   });
 
   test("the next one compares with the full run again, and only the plain scope is a full run", async () => {
@@ -273,7 +346,7 @@ describe("--changed-tests, a whole session", () => {
     // T did not change this time, but it shares its codeunit with N, so its kills are measured again.
     const lost = report.mutants.length;
     expect(text).toContain(
-      `Of ${lost} mutant(s) a changed or gone test had killed: ${lost} still killed by it`,
+      `Of ${lost} mutant(s) a changed or gone test had killed, or may have: ${lost} still killed by it`,
     );
   });
 
@@ -309,7 +382,8 @@ describe("--changed-tests, a whole session", () => {
     // U, which did not change, holds what New enters.
     const New: Behaviour = { enters: ["Held"], kills: [] };
     const eight = await w.run({ ...BEFORE, New }, flag);
-    expect(eight.report.changedTests?.planned.plan?.reached).toBe(0);
+    expect(eight.report.changedTests?.planned.plan?.reached).toEqual([]);
+    expect(renderConsole(eight.report)).toContain("NOT CHECKED whether those unchanged tests");
     expect(eight.report.mutants).toEqual([]);
     expect(eight.ran).toEqual([["New"]]);
     expect(exitCodeForReport(eight.report)).toBe(8);
@@ -318,16 +392,18 @@ describe("--changed-tests, a whole session", () => {
     expect(exitCodeForReport(red.report)).toBe(4);
   });
 
-  test("the unchanged neighbour enters less than before: the probe failed, unless the app changed", async () => {
+  test("the unchanged neighbour enters less than before: said, unless the app changed", async () => {
     const w = await world();
     await w.tests({ T: 1, N: 2 });
     const less: Behaviours = { ...BEFORE, T: { enters: ["Lost"], kills: ["Lost"] } };
-    await expect(w.run(less, flag)).rejects.toThrow("no longer reach");
+    const same = await w.run(less, flag);
+    expect(renderConsole(same.report)).toMatch(/reach less than in run 1.*\n {4}Tests 50200\.T/);
     await w.app(2);
     const { report } = await w.run(less, flag);
     expect(report.changedTests?.planned.appChanged).toBe(true);
     const text = renderConsole(report);
     expect(text).toContain("THE APP CHANGED TOO");
+    expect(text).not.toContain("reach less than");
     expect(text).not.toContain("Another LethAL");
     const c = report.changedTests;
     if (c === undefined) throw new Error("no section");

@@ -98,6 +98,7 @@ const plan = (over: Partial<Parameters<typeof planChangedTests>[0]> = {}) =>
     refusedToday: new Set(),
     refused: new Map(),
     appChanged: false,
+    tests: [T, N, U],
     probe: async () => PROBE,
     ...over,
   });
@@ -141,18 +142,35 @@ describe("planChangedTests", () => {
     expect(await plan({ probe: async () => undefined })).toBeUndefined();
   });
 
-  test("an unchanged test that lost a procedure fails the probe, only where the app is the same", async () => {
+  test("an unchanged test that lost a procedure is named, only where the app is the same", async () => {
+    const less = async (over: Parameters<typeof planned>[0]) => (await planned(over)).reachesLess;
     const probe = async () => [row(T, ["Survived"]), row(N, ["Killed by U"])];
-    await expect(plan({ probe })).rejects.toThrow("Tests 1.N (App.Survived)");
-    await expect(plan({ probe, appChanged: true })).resolves.toBeDefined();
+    expect(await less({ probe })).toEqual(["Tests 1.N (App.Survived)"]);
+    expect(await less({ probe, appChanged: true })).toEqual([]);
     // The edit may have taken the procedure from T, and a red N answers nothing.
     const ofT = was.map((r) => (r.rowId === 3 ? { ...r, coveringTests: ["Tests 1.T"] } : r));
     const noT = async () => [row(T, []), row(N, ["Survived"])];
-    await expect(plan({ was: ofT, probe: noT })).resolves.toBeDefined();
+    expect(await less({ was: ofT, probe: noT })).toEqual([]);
     const added = { ...CHANGED, changed: [], added: [T] };
-    await expect(plan({ was: ofT, probe: noT, changed: added })).resolves.toBeDefined();
+    expect(await less({ was: ofT, probe: noT, changed: added })).toEqual([]);
     const redN = async () => [row(T, ["Survived"]), row(N, [], "fail")];
-    await expect(plan({ probe: redN })).resolves.toBeDefined();
+    expect(await less({ probe: redN })).toEqual([]);
+  });
+
+  test("nothing of the app in any coverage: the probe failed if unchanged N was there before, else said", async () => {
+    const probe = async () => [row(T, []), row(N, [])];
+    await expect(plan({ probe })).rejects.toThrow("unchanged ones had: Tests 1.N");
+    const both = { ...CHANGED, added: [N] };
+    expect((await planned({ probe, changed: both })).noneReaches).toBe(true);
+    expect((await planned()).noneReaches).toBe(false);
+  });
+
+  test("an older error: its tests decide whether it is measured again", async () => {
+    const errorBy = (coveringTests: readonly string[]) =>
+      was.map((r) => (r.rowId === 4 ? { ...r, verdict: "error" as const, coveringTests } : r));
+    expect(toMeasure(await planned({ was: errorBy(["Tests 2.U"]) }))).toHaveLength(2);
+    for (const met of ["Tests 1.N", "Tests 7.Old Name"])
+      expect(toMeasure(await planned({ was: errorBy(["Tests 2.U", met]) }))).toHaveLength(3);
   });
 });
 

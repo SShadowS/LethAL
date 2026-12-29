@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { IDENTITY_SCHEME } from "@lethal/schemata";
 import {
   type MeasurementPlan,
+  NO_KILLER,
   type PlanInputs,
   PlanSumError,
   type PlannedMutant,
@@ -49,6 +50,7 @@ function inputs(over: Partial<PlanInputs> & { killedBy?: readonly KillerRow[] })
     killers: new Map(killedBy.map((k, i) => [i + 1, k])),
     refusedToday: new Set(),
     codeunits: new Set([1]),
+    unchanged: new Set(["Other.U", "Other.V"]),
     reach: () => [],
     ...rest,
   };
@@ -71,7 +73,7 @@ describe("planMeasurement: which mutants", () => {
     for (const memberHash of ["m", "other"]) {
       const p = inputs({ was: [row(1)], killedBy: [T], is: [mutant("M1", { memberHash })] });
       expect(places(p)).toEqual({ M1: "lost" });
-      expect(planMeasurement(p).lostKiller.get("M1")).toEqual({ killers: [T], together: false });
+      expect(planMeasurement(p).lostKiller.get("M1")).toEqual({ killers: [T] });
     }
   });
 
@@ -109,11 +111,22 @@ describe("planMeasurement: which mutants", () => {
   });
 
   test.each(["survived", "no-coverage", "error"] as const)("%s in the older run", (verdict) => {
-    const p = (reach: PlanInputs["reach"]) =>
-      inputs({ was: [row(1, { verdict })], is: [mutant("M1")], reach });
+    const was = [row(1, { verdict, coveringTests: ["Other.U", "Other.V"] })];
+    const p = (reach: PlanInputs["reach"]) => inputs({ was, is: [mutant("M1")], reach });
     expect(places(p(() => ["T", "T2"]))).toEqual({ M1: "reached T,T2" });
     expect(places(p(() => []))).toEqual({ M1: "not-reached" });
     expect(places(p(() => "unknown"))).toEqual({ M1: "unknown-reach" });
+  });
+
+  // The recheck of withheld kills says "killed" in the report, and the row stays an error.
+  test("an error in the older run that a changed or gone test met, or nobody knows which: measured again", () => {
+    for (const coveringTests of [["Other.U", "Changed.T"], [], undefined]) {
+      const bare = row(1, { verdict: "error" });
+      const was = [coveringTests === undefined ? bare : { ...bare, coveringTests }];
+      const p = inputs({ was, is: [mutant("M1")] });
+      expect(places(p)).toEqual({ M1: "lost" });
+      expect(checkPlan(p, planMeasurement(p))).toEqual(new Map([[NO_KILLER, 1]]));
+    }
   });
 
   test("a mutant the older run did not know", () => {
@@ -231,7 +244,7 @@ test("a kill that needed several codeunits is measured again, whichever test it 
   const was = [row(1, { failureNote: "x [singleinstance-carry-killed] y" })];
   const p = inputs({ was, killedBy: [U], is: [mutant("M1")] });
   expect(places(p)).toEqual({ M1: "lost" });
-  expect(planMeasurement(p).lostKiller.get("M1")).toEqual({ killers: [U], together: true });
+  expect(planMeasurement(p).lostKiller.get("M1")).toEqual({ killers: [U] });
 });
 
 describe("checkPlan: each sum fails when something is dropped", () => {
