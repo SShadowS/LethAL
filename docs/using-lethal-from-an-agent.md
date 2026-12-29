@@ -1058,7 +1058,7 @@ procedure or trigger around the mutant and of its place, for example the field a
 So after an edit inside that procedure or trigger, or when the trigger moves to another field, the
 mark is refused (`member-changed`): judge the survivor again and replace the old mark with its new
 one. A mark without the field is refused too (`no-member-hash`): it was written before R1543. A
-survivor in a trigger whose header `#if` splits has no such hash, so explain prints no `mark` for it.
+survivor in a trigger whose header `#if` splits has no such hash, so explain prints no `mark` for it, and says so on stderr.
 CRLF and LF line endings give the same hash. A refusal names the file, the `line` the mark was written at and your old reason.
 
 Any other mark is listed in the report's `readerMarkedEquivalent.refused` with its reason, and its

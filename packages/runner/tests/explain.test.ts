@@ -2580,9 +2580,20 @@ describe("lethal explain — CLI", () => {
   }
 
   test("R265: each survivor's mark key is printed under it on stderr, and stdout stays JSON", async () => {
-    const report = reportFixture({ identityScheme: IDENTITY_SCHEME });
+    const report = reportFixture({
+      identityScheme: IDENTITY_SCHEME,
+      numberingDigest: "a".repeat(64),
+      twinSites: [],
+      carryHidden: { tuples: [], files: [] },
+    });
     const { out, err } = await runCli(JSON.stringify(report));
     const printed = JSON.parse(out) as { survivors: { mutantCode: string; markKey: string }[] };
+    // R1543: a survivor without a hash of its member has no mark, and the console says why.
+    const bare = report.mutants.map(({ memberHash: _, ...m }) => m);
+    const without = await runCli(JSON.stringify({ ...report, mutants: bare }));
+    const why = without.err.filter((l) => l.startsWith("  no mark for this survivor: "));
+    expect(why).toHaveLength(2);
+    expect(why[0]).toContain("`#if` splits");
     expect(printed.survivors).toHaveLength(2);
     expect(err[0]).toBe(
       `mark keys below take "identityScheme": ${IDENTITY_SCHEME} in the marks file`,
