@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**38 of 1481 records have work left (`tracked: PR-NNN` names the coord task).**
+**39 of 1482 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -482,6 +482,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1510** · In the batch copy, a resource beside .al files silently replaced the project's own file of the same relative name · [R1510.md](docs/roadmap/R1510.md) · done (33c6fdc6f)
 - **R1511** · bcdev-client: one Ctrl-C killed the client driver in the middle of an op and quarantined the server · [R1511.md](docs/roadmap/R1511.md) · done (c038aa457)
 - **R1515** · `swap-rec-xrec` mutates `Rec.FieldNo(X)`, `Rec.TableCaption()` and `MaxStrLen(Rec.X)`, whose answer is probably the same on `xRec` · [R1515.md](docs/roadmap/R1515.md) · tracked: PR-968
+- **R1521** · A trigger moved to another field, action or control with the same text looks the same to the lending key, so `--skip-known-survivors` can lend the old survivor to it · [R1521.md](docs/roadmap/R1521.md) · tracked: PR-983
 
 ## Product gaps a real project hits
 
