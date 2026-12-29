@@ -432,6 +432,8 @@ async function snapshotCase(c: {
     runnerBuild?: string | null;
     coverageMode?: string;
   };
+  /** R1523: SQL for what the snapshot's run records it was built with; absent, the same as run 1. */
+  readonly buildInputs?: string;
   /** Ruling (b): the store answers that the snapshot's run row is missing. */
   readonly missingRow?: boolean;
   /** PR-47: the stored baseline lacks one of the session's tests. */
@@ -491,6 +493,8 @@ async function snapshotCase(c: {
     "UPDATE runs SET (generation_source_sha256, build_inputs) = (SELECT generation_source_sha256, build_inputs FROM runs WHERE id = ?) WHERE id = ?",
     [runId, other],
   );
+  if (c.buildInputs !== undefined)
+    store.db.run(`UPDATE runs SET build_inputs = ${c.buildInputs} WHERE id = ?`, [other]);
   store.db.run("UPDATE baseline_snapshots SET run_id = ? WHERE run_id = ?", [other, runId]);
   // PR-47: the stored baseline loses its last test (a run with a narrower --tests-only).
   let testCount = 0;
@@ -674,6 +678,35 @@ describe("R619 baseline-snapshot reuse (scoreBatch through runSession): T14's ca
     const s = await snapshotCase({ snap: { backend: "al-runner-v3", runnerBuild: B1 } });
     expect(s.error).toBeUndefined();
     expect(reusedOf(s.events)).toHaveLength(1);
+  });
+  // R1523. Red: drop the app filter of `findBaselineSnapshot`. For the unknown files it is the only guard.
+  test("v3 snapshot, same build, but what it was built with is not recorded or not known: its baseline runs again", async () => {
+    for (const buildInputs of [
+      "NULL",
+      "json_set(build_inputs, '$.appFiles', json('null'))",
+      "json_set(build_inputs, '$.appFiles', json('{\"layout.rdlc\":\"other\"}'))",
+    ]) {
+      const s = await snapshotCase({
+        snap: { backend: "al-runner-v3", runnerBuild: B1 },
+        buildInputs,
+      });
+      expect(s.error).toBeUndefined();
+      expect(reusedOf(s.events)).toEqual([]);
+      expect(s.today.baselineRuns).toBeGreaterThan(0);
+    }
+  });
+  // R954: without --mutant-timeout-ms, v3 derives its own stop, which is not the 180 s of a BC run.
+  test("R1523: a v3 run records its own time rule by name, and the flag's value as a number", async () => {
+    for (const [extra, recorded] of [
+      [{}, "auto"],
+      [{ mutantTimeoutMs: 180_000 }, 180_000],
+    ] as const) {
+      const store = new ResultsStore(":memory:");
+      const { mutantTimeoutMs: _, ...noFlag } = base(store, await project());
+      await runSession({ ...noFlag, backend: new Stub(), ...extra });
+      expect(store.getRun(lastRun(store))?.buildInputs?.mutantTimeoutMs).toBe(recorded);
+      store.close();
+    }
   });
   test("R857: a run under --isolate-tests lends no snapshot to a default session: step 1", async () => {
     const build = `${B1} isolate-tests`;

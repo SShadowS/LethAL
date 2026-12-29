@@ -9,11 +9,11 @@ import {
   appFilesChange,
   buildInputsRefusal,
   lethalFiles,
-  lethalIdentity,
   lethalSourceSha256,
-  lethalUnchanged,
+  ownLethal,
   parseBuildInputs,
   sameAppFiles,
+  watchLethal,
 } from "../src/build-inputs";
 import { removeScratchDir } from "./helpers/scratch";
 
@@ -66,9 +66,29 @@ describe("R1523: which LethAL a run was measured by", () => {
   });
 
   test("this LethAL is known, and unchanged", () => {
-    expect(lethalIdentity()).toMatch(/^[0-9a-f]{64}$/);
-    expect(lethalIdentity()).toBe(lethalSourceSha256(ROOT, KEY));
-    expect(lethalUnchanged()).toBe(true);
+    expect(ownLethal().sha256).toMatch(/^[0-9a-f]{64}$/);
+    expect(ownLethal().sha256).toBe(lethalSourceSha256(ROOT, KEY));
+    expect(ownLethal().unchanged()).toBe(true);
+  });
+
+  test("a file edited later is seen, also at the same size; the same text written again is no change", () => {
+    const root = tree();
+    const watch = watchLethal(root, KEY);
+    expect(watch.sha256).toBe(base);
+    expect(watch.unchanged()).toBe(true);
+    const file = join(root, "packages/engine/src/a.ts");
+    writeFileSync(file, "export const a = 2;");
+    expect(watch.unchanged()).toBe(false);
+    writeFileSync(file, PARTS["packages/engine/src/a.ts"]);
+    expect(watch.unchanged()).toBe(true);
+    rmSync(file);
+    expect(watch.unchanged()).toBe(false);
+  });
+
+  test("one that cannot be read is never unchanged", () => {
+    const watch = watchLethal(join(tmpdir(), "no-such-lethal"), KEY);
+    expect(watch.sha256).toBeNull();
+    expect(watch.unchanged()).toBe(false);
   });
 
   // A source that reads a repository file outside the list would let that file change a verdict unseen.
@@ -119,6 +139,18 @@ describe("R1523: buildInputsRefusal", () => {
     const to = { ...now, alc: "18.2", clientDriver: "d2" };
     expect(part(was, to)).toBe("clientDriver");
     expect(part({ ...was, lethal: "b".repeat(64) }, to)).toBe("lethal");
+  });
+
+  test("a way back is named only where there is one", () => {
+    const back = (was: BuildInputs | null, to: BuildInputs = now) =>
+      buildInputsRefusal(7, was, to)?.wayBack;
+    expect(back(null)).toContain("with the LethAL that made it (--resume-run 7)");
+    expect(back({ ...now, lethal: "b".repeat(64) })).toContain("--resume-run 7");
+    expect(back({ ...now, lethal: null })).toBeUndefined(); // it changed during that run: no LethAL made all of it
+    expect(back({ ...now, alc: "18.1" }, { ...now, alc: "18.2" })).toContain("AL compiler 18.1");
+    expect(back({ ...now, alc: null }, { ...now, alc: "18.2" })).toBeUndefined();
+    expect(back({ ...now, clientDriver: "d" })).toContain("the client driver it used");
+    expect(back({ ...now, clientDriver: null }, { ...now, clientDriver: "d" })).toBeUndefined();
   });
 
   test("the app's files and the time limit are not refused here", () => {

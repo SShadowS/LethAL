@@ -5,13 +5,6 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { initParser } from "@lethal/engine";
 import type { MutantManifest, MutantManifestEntry } from "@lethal/schemata";
-import {
-  latestRunId,
-  openReadonly,
-  runsReport,
-  testsReport,
-  verdictsReport,
-} from "../../../scripts/store-query";
 import type { CompiledArtifact } from "../src/artifact";
 import type {
   BackendCapabilities,
@@ -292,16 +285,51 @@ describe("R1523: a resume after an edit", () => {
     expect(run.warned("resume-kills-measured-again")[0]).toContain("0 killed again, 3 survived");
   });
 
-  test("a log file and this run's own outputs are no edit: the kill is carried", async () => {
+  test("a log, a README and this run's own outputs are no edit: the kill is carried", async () => {
     const run = await world();
-    const out = (name: string) => join(run.dirs.projectDir, "res", name);
+    const out = (name: string) => join(run.dirs.projectDir, name);
     await run("strict", true, { excludeOutputs: [out("first.json")] });
     await Bun.write(out("first.json"), "written by run 1");
     await Bun.write(out("second.json"), "about to be written by run 2");
     await Bun.write(out("build.log"), "text");
+    await Bun.write(out("README.md"), "text");
     expect(await run("strict", false, { ...resume, excludeOutputs: [out("second.json")] })).toEqual(
       { verdict: "killed", ran: false },
     );
+  });
+
+  test("the same names in a resource folder ARE an edit: AL can read them", async () => {
+    for (const name of ["build.log", "README.md"]) {
+      const run = await world();
+      await run("strict", true);
+      await Bun.write(join(run.dirs.projectDir, "res", name), "text");
+      expect(await run("strict", false, resume)).toEqual({ verdict: "killed", ran: true });
+    }
+  });
+
+  // A resumed run needs a new `--progress-out`, so a chain leaves one file behind in each run.
+  test("an output of a run in between is no edit", async () => {
+    const run = await world();
+    const out = (name: string) => join(run.dirs.projectDir, name);
+    await run("strict", true, { excludeOutputs: [out("p1.ndjson")] });
+    await Bun.write(out("p1.ndjson"), "run 1");
+    await run("strict", true, { ...resume, excludeOutputs: [out("p2.ndjson")] });
+    await Bun.write(out("p2.ndjson"), "run 2");
+    const third = { resume: 1, excludeOutputs: [out("p3.ndjson")] };
+    expect(await run("strict", false, third)).toEqual({ verdict: "killed", ran: false });
+    expect(run.warned("resume-baseline-reused")).toHaveLength(1);
+  });
+
+  test("the stored baseline is reused only with the same resource", async () => {
+    for (const [now, reused] of [
+      ["lax", 1],
+      ["lax again", 0],
+    ] as const) {
+      const run = await world();
+      await run("lax", true);
+      await run(now, false, { ...resume, retryStranded: true });
+      expect(run.warned("resume-baseline-reused")).toHaveLength(reused);
+    }
   });
 
   // Over three runs: run 2 copies run 1's survivor over the edit, so run 3 has run 2's files but not run 1's.
@@ -419,8 +447,9 @@ describe("R1523: another LethAL, compiler or client driver", () => {
         expect(more).toEqual([]);
         expect(said).toContain(before ?? "not recorded");
         expect(said).toContain("18.1.2");
-        expect(said).toContain('"alcPath"');
-        expect(said).toContain("--resume-run 1");
+        // Only a known compiler can be put back.
+        for (const advice of ['"alcPath"', "--resume-run 1"])
+          expect(said?.includes(advice)).toBe(before !== null);
         expect(run.warned("resume-baseline-reused")).toEqual([]);
         expect(run.store.db.query("SELECT resumed_from AS r FROM runs WHERE id = 2").get()).toEqual(
           { r: null },
@@ -456,6 +485,22 @@ describe("R1523: another LethAL, compiler or client driver", () => {
       ran: false,
     });
   });
+
+  test("another least time for a mutant: one stopped for time is measured again", async () => {
+    for (const [mutantTimeoutMs, ran] of [
+      [1000, false],
+      [2000, true],
+    ] as const) {
+      const run = await world();
+      await run("strict", true, { mutantTimeoutMs: 1000 });
+      run.store.db.run("UPDATE mutants SET verdict = 'timeout-killed' WHERE verdict = 'killed'");
+      const again = { ...resume, stopHungSessions: true, mutantTimeoutMs };
+      expect(await run("strict", false, again)).toEqual({
+        verdict: ran ? "killed" : "timeout-killed",
+        ran,
+      });
+    }
+  });
 });
 
 describe("R1523: a store the LethAL before it wrote", () => {
@@ -469,17 +514,7 @@ describe("R1523: a store the LethAL before it wrote", () => {
     return path;
   }
 
-  test("the read-only queries read it as it is, and add no column", async () => {
-    const path = await oldStore();
-    const db = openReadonly(path);
-    expect(runsReport(db)).toContain("/invented/app");
-    expect(verdictsReport(db, latestRunId(db).id)).toContain("M0002");
-    expect(testsReport(db, 1)).toContain("Reads");
-    const columns = db.query("SELECT name FROM pragma_table_info('runs')").all();
-    expect(columns).not.toContainEqual({ name: "build_inputs" });
-    db.close();
-  });
-
+  // The read-only queries over the same file: scripts/store-query.test.ts.
   test("LethAL opens it: every row is there, and what it was built with is not known", async () => {
     const store = new ResultsStore(await oldStore());
     expect(store.getRun(1)?.buildInputs).toBeNull();
@@ -491,10 +526,12 @@ describe("R1523: a store the LethAL before it wrote", () => {
   test("it lends nothing: history runs every survivor again, a resume is refused with the way on", async () => {
     const store = new ResultsStore(await oldStore());
     const run = await world(store);
+    await run("strict", true); // run 2, for this folder's config fingerprint; never finished, so history skips it
     const here = (finished: string) =>
-      store.db.run(`UPDATE runs SET project_path = ?, finished_at = ${finished} WHERE id = 1`, [
-        run.dirs.projectDir,
-      ]);
+      store.db.run(
+        `UPDATE runs SET project_path = ?, finished_at = ${finished}, config_fingerprint = (SELECT config_fingerprint FROM runs WHERE id = 2) WHERE id = 1`,
+        [run.dirs.projectDir],
+      );
     here("NULL");
     const refused = run("strict", false, { resume: 1 });
     await expect(refused).rejects.toThrow("did not record which LethAL made it");
@@ -537,6 +574,72 @@ describe("R1523: a file edited while the run is on", () => {
     ]);
     const again = await run("strict", false, { resume: "last", maxGuardsPerBatch: 1 });
     expect(again).toEqual({ verdict: "killed", ran: true });
+  });
+
+  async function twoBatches() {
+    const run = await world();
+    await Bun.write(
+      join(run.dirs.projectDir, "Second.Codeunit.al"),
+      CODEUNIT_AL.replace('50100 "Reader"', '50101 "Second"'),
+    );
+    return run;
+  }
+
+  test("LethAL's own files change during the run: it says so, and nothing can resume it", async () => {
+    const run = await twoBatches();
+    let changed = false;
+    const lethalWatch = { sha256: "a".repeat(64), unchanged: () => !changed };
+    const dies = run(
+      "strict",
+      false,
+      { maxGuardsPerBatch: 1, lethalWatch },
+      {
+        onDeploy: (nth) => {
+          if (nth === 2) throw new Error("the process dies here");
+          changed = true;
+        },
+      },
+    );
+    await expect(dies).rejects.toThrow("the process dies here");
+    expect(run.store.getRun(1)?.buildInputs?.lethal).toBeNull();
+    expect(run.warned("build-inputs-changed-during-run")).toEqual([
+      expect.stringContaining("LethAL's own files changed during this run"),
+    ]);
+    const said = await run("strict", false, { resume: "last", maxGuardsPerBatch: 1 }).then(
+      () => "",
+      (e: Error) => e.message,
+    );
+    expect(said).toContain("LethAL's own files changed while run 1 was measured");
+    expect(said).not.toContain("--resume-run");
+  });
+
+  test("the compiler is updated in place during the run: nothing is taken over from it", async () => {
+    const run = await twoBatches();
+    const tools: { alc: string } = { alc: "18.1.1" };
+    const dies = run(
+      "strict",
+      false,
+      { maxGuardsPerBatch: 1 },
+      {
+        tools,
+        onDeploy: (nth) => {
+          if (nth === 2) throw new Error("the process dies here");
+          tools.alc = "18.1.2";
+        },
+      },
+    );
+    await expect(dies).rejects.toThrow("the process dies here");
+    expect(run.warned("build-inputs-changed-during-run")).toEqual([
+      expect.stringContaining("the AL compiler (18.1.1, now 18.1.2)"),
+    ]);
+    for (const alc of ["18.1.1", "18.1.2"]) {
+      const again = { resume: 1, maxGuardsPerBatch: 1 };
+      expect(await run("strict", false, again, { tools: { alc } })).toEqual({
+        verdict: "killed",
+        ran: true,
+      });
+      expect(run.warned("resume-other-compiler")).toHaveLength(1);
+    }
   });
 
   test("control: without the edit the same death leaves the kill to be carried", async () => {

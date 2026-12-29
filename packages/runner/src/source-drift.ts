@@ -31,7 +31,7 @@ import { isProjectResource, outputPathKey, resourceFolderKeys } from "./orchestr
 import { ProjectSymlinkRefusedError, walkFiles } from "./walk";
 
 /** `resourceFolders` of the app.json bytes the run started from; none when absent or unparseable. */
-export function resourceFoldersOf(appJson: Buffer | undefined): string[] {
+function resourceFoldersOf(appJson: Buffer | undefined): string[] {
   if (appJson === undefined) return [];
   try {
     const parsed: unknown = JSON.parse(appJson.toString("utf8").replace(/^﻿/, ""));

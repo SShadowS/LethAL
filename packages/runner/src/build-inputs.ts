@@ -10,7 +10,7 @@ import { changedFiles } from "./session-inputs";
  * "not known", and never equals anything, another `null` included.
  */
 export interface BuildInputs {
-  /** `lethalIdentity()`: sha256 over LethAL's own files. */
+  /** `ownLethal()`: sha256 over LethAL's own files. */
   readonly lethal: string | null;
   /** The version the AL compiler prints. Absent on a backend that names no compiler (test stubs). */
   readonly alc?: string | null;
@@ -19,10 +19,13 @@ export interface BuildInputs {
   /** Every file but `.al` and app.json that a batch is built with: project path to sha256, sorted. `null`: not known, or
    *  one of them changed during the run, so no single list describes all its rows. */
   readonly appFiles: Readonly<Record<string, string>> | null;
-  /** LethAL's own files of that run, by the same paths: a comparison leaves out both runs' own files. */
+  /** What LethAL wrote into the project, by the same paths: this run's outputs, and those of the runs before it in the
+   *  same store (a resumed run needs a new `--progress-out`). A comparison leaves out both runs' lists. */
   readonly ownFiles: readonly string[];
-  /** The floor of a mutant's time limit. Only a `timeout-killed` depends on it. */
-  readonly mutantTimeoutMs: number;
+  /** The least time a mutant gets; only a `timeout-killed` depends on it. `"auto"`: al-runner v3's own rule (R954), which
+   *  takes 20 times the slowest green test, 60 s at least. Two runs under it count as equal although their baselines'
+   *  times differ a little: a margin that wide does not turn on that. */
+  readonly mutantTimeoutMs: number | "auto";
 }
 
 /** What a backend says of the programs it builds and runs with (structural: `backend.buildTools()`). */
@@ -40,7 +43,7 @@ export function parseBuildInputs(value: string | null, runId: number): BuildInpu
       (v.clientDriver === undefined || hash(v.clientDriver)) &&
       (v.appFiles === null || (typeof v.appFiles === "object" && !Array.isArray(v.appFiles))) &&
       Array.isArray(v.ownFiles) &&
-      typeof v.mutantTimeoutMs === "number"
+      (typeof v.mutantTimeoutMs === "number" || v.mutantTimeoutMs === "auto")
     )
       return v as unknown as BuildInputs;
   } catch {
@@ -53,6 +56,8 @@ export function parseBuildInputs(value: string | null, runId: number): BuildInpu
 export interface BuildInputsRefusal {
   readonly part: "lethal" | "clientDriver" | "alc";
   readonly why: string;
+  /** How the run's verdicts can still be used; absent when they cannot. */
+  readonly wayBack?: string;
 }
 
 const short = (v: string | null | undefined): string =>
@@ -64,10 +69,17 @@ export function buildInputsRefusal(
   was: BuildInputs | null,
   now: BuildInputs,
 ): BuildInputsRefusal | undefined {
+  const wayBack = `Run ${runId} can still be finished with the LethAL that made it (--resume-run ${runId}).`;
   if (was === null)
     return {
       part: "lethal",
-      why: `run ${runId} did not record which LethAL made it (it ran before R1523), so it is not known whether its verdicts still hold; one fresh run, without the flag, is needed once`,
+      why: `run ${runId} did not record which LethAL made it (it ran before R1523, or ended as it started), so it is not known whether its verdicts still hold; one fresh run, without the flag, is needed once`,
+      wayBack,
+    };
+  if (was.lethal === null)
+    return {
+      part: "lethal",
+      why: `LethAL's own files changed while run ${runId} was measured, or could not be read, so its verdicts were not all made by one LethAL (R1523)`,
     };
   const differs = (a: string | null | undefined, b: string | null | undefined): boolean =>
     !(a === undefined && b === undefined) && (a == null || a !== b);
@@ -75,16 +87,27 @@ export function buildInputsRefusal(
     return {
       part: "lethal",
       why: `run ${runId} was measured by another LethAL than this one, or that is not known (its files' sha256: ${short(was.lethal)}, now ${short(now.lethal)}), and a change in LethAL can change a verdict (R1523)`,
+      wayBack,
     };
   if (differs(was.clientDriver, now.clientDriver))
     return {
       part: "clientDriver",
       why: `run ${runId} ran its tests through another client driver, or that is not known (sha256 ${short(was.clientDriver)}, now ${short(now.clientDriver)}) (R1523)`,
+      ...(was.clientDriver != null
+        ? {
+            wayBack: `Run ${runId} can still be finished with the client driver it used (--resume-run ${runId}).`,
+          }
+        : {}),
     };
   if (differs(was.alc, now.alc))
     return {
       part: "alc",
       why: `run ${runId} was built with AL compiler ${short(was.alc)} and this session uses ${short(now.alc)}, so its verdicts describe another build (R1523)`,
+      ...(was.alc != null
+        ? {
+            wayBack: `To use run ${runId}'s verdicts instead, stop this run, set "alcPath" in the config to AL compiler ${was.alc}, and pass --resume-run ${runId}.`,
+          }
+        : {}),
     };
   return undefined;
 }
@@ -141,8 +164,9 @@ const REPO_ROOT = join(import.meta.dir, "..", "..", "..");
 
 /**
  * Every file of LethAL that can reach a verdict, relative to the repository root, sorted: all of `packages/<name>/src`,
- * the two parsers, and the lock file and version. `build-inputs.test.ts` refuses a source that reads a file outside this
- * list. Throws when a part is missing.
+ * the two parsers, and the lock file and version. `build-inputs.test.ts` refuses a source that IMPORTS a file outside this
+ * list; a path built from `import.meta.dir` it does not see. There are two: the client driver, a part of its own, and the
+ * parser's crate, whose addon is refused when it was built from other sources. Throws when a part is missing.
  */
 export function lethalFiles(root: string, nativeKey: string): string[] {
   const packages = readdirSync(join(root, "packages")).sort();
@@ -195,26 +219,36 @@ const orNull = <T>(read: () => T): T | null => {
   }
 };
 
-let atStart: { readonly sha256: string | null; readonly stamp: string | null } | undefined;
-
-/**
- * Which LethAL this process runs: the sha256 of its own files, or `null` when that cannot be told. A binary carries it as
- * a build stamp; run from source it is read once, at the first call, which the CLI makes before anything else.
- */
-export function lethalIdentity(): string | null {
-  if (typeof __LETHAL_SOURCE_SHA256__ !== "undefined") return __LETHAL_SOURCE_SHA256__;
-  atStart ??= {
-    stamp: orNull(() => stampOf(REPO_ROOT, NATIVE_KEY)),
-    sha256: orNull(() => lethalSourceSha256(REPO_ROOT, NATIVE_KEY)),
-  };
-  return atStart.sha256;
+/** LethAL's own files as they were at one moment. */
+export interface LethalWatch {
+  /** `null` when a part could not be read. */
+  readonly sha256: string | null;
+  /** Whether they are still the same. */
+  readonly unchanged: () => boolean;
 }
 
-/** Whether LethAL's own files still are what `lethalIdentity()` read. A binary cannot change under itself. */
-export function lethalUnchanged(): boolean {
-  if (typeof __LETHAL_SOURCE_SHA256__ !== "undefined") return true;
-  const started = lethalIdentity();
-  if (atStart?.stamp != null && atStart.stamp === orNull(() => stampOf(REPO_ROOT, NATIVE_KEY)))
-    return true;
-  return started !== null && started === orNull(() => lethalSourceSha256(REPO_ROOT, NATIVE_KEY));
+export function watchLethal(root: string, nativeKey: string): LethalWatch {
+  const stamp = orNull(() => stampOf(root, nativeKey));
+  const sha256 = orNull(() => lethalSourceSha256(root, nativeKey));
+  return {
+    sha256,
+    unchanged: () =>
+      sha256 !== null &&
+      ((stamp !== null && stamp === orNull(() => stampOf(root, nativeKey))) ||
+        sha256 === orNull(() => lethalSourceSha256(root, nativeKey))),
+  };
+}
+
+let own: LethalWatch | undefined;
+
+/**
+ * Which LethAL this process runs. A binary carries the sha256 as a build stamp and cannot change under itself; run from
+ * source the files are read once, at the first call, which the CLI makes before anything else.
+ */
+export function ownLethal(): LethalWatch {
+  own ??=
+    typeof __LETHAL_SOURCE_SHA256__ !== "undefined"
+      ? { sha256: __LETHAL_SOURCE_SHA256__, unchanged: () => true }
+      : watchLethal(REPO_ROOT, NATIVE_KEY);
+  return own;
 }

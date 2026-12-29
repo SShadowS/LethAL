@@ -1,5 +1,6 @@
-import type { Database } from "bun:sqlite";
+import { Database } from "bun:sqlite";
 import { afterEach, describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ResultsStore } from "../packages/runner/src/store";
@@ -82,6 +83,21 @@ describe("store-query", () => {
   test("the database is opened read-only", () => {
     const db = open(buildStore());
     expect(() => db.exec("DELETE FROM runs")).toThrow(/readonly/i);
+  });
+
+  test("R1523: a store that older LethAL code wrote is read as it is, and gets no new column", () => {
+    const path = testDbPath("old.sqlite");
+    const made = new Database(path);
+    const fixture = "../packages/runner/tests/fixtures/r1523/store-before.sql";
+    made.exec(readFileSync(join(import.meta.dir, fixture), "utf8"));
+    made.close();
+    const db = open(path);
+    expect(runsReport(db)).toContain("/invented/app");
+    expect(verdictsReport(db, latestRunId(db).id)).toContain("killed 3 / survived 3");
+    expect(testsReport(db, 1)).toContain("Reader Tests.Reads: fail 3 / pass 7");
+    expect(db.query("SELECT name FROM pragma_table_info('runs')").all()).not.toContainEqual({
+      name: "build_inputs",
+    });
   });
 
   test("verdicts, tests and runs for a run", () => {

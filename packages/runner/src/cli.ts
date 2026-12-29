@@ -86,7 +86,7 @@ import {
 import { BcDevMcpBackend, DEFAULT_COVERAGE_MODE } from "./bcdev-backend";
 import type { BcDevConfig } from "./bcdev-backend";
 import { renderVersion } from "./build-info";
-import { alcVersionIn, lethalIdentity } from "./build-inputs";
+import { alcVersionIn, ownLethal } from "./build-inputs";
 import {
   compareCampaignStage,
   runCampaignAnchors,
@@ -8047,7 +8047,7 @@ export function dryRunDependencyPackageDirs(
 
 async function main(): Promise<number> {
   // R1523: before anything else, so the recorded identity is of the files this process was just loaded from.
-  lethalIdentity();
+  ownLethal();
   const parsed = (() => {
     try {
       return parseCliConfig(process.argv.slice(2));
