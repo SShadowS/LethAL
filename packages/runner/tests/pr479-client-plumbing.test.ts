@@ -72,7 +72,7 @@ import type { MutantOutcome } from "../src/report";
 import { SessionKindUnsetError, backendSessionKind } from "../src/session-kind";
 import { SessionSafety } from "../src/session-safety";
 import { ResultsStore, backendBuildRefusal } from "../src/store";
-import { servesTestApp, testAppJson } from "./helpers/proven-test-app";
+import { ONE_SERVER, servesTestApp, testAppJson } from "./helpers/proven-test-app";
 import { scratchDirs } from "./helpers/scratch";
 
 /**
@@ -533,7 +533,7 @@ async function makeProject(extraTestFiles: Record<string, string> = {}) {
   for (const [name, text] of Object.entries(extraTestFiles))
     await Bun.write(join(testDir, name), text);
   await Bun.write(join(testDir, "app.json"), testAppJson());
-  return { projectDir, testDir, instrumentedDir: join(root, "instr") };
+  return { projectDir, testDir, instrumentedDir: join(root, "instr"), ...ONE_SERVER };
 }
 
 /** A BC-server stub: kills M0001 with A1, everything else survives. Counts every call. */

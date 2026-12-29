@@ -21,7 +21,7 @@ import { generateMutationSet, operatorTiers, runSession } from "../src/orchestra
 import { sessionFingerprint } from "../src/resume";
 import { identityKeyOf, serializeKey } from "../src/selection";
 import { ResultsStore } from "../src/store";
-import { servesTestApp, testAppJson } from "./helpers/proven-test-app";
+import { ONE_SERVER, servesTestApp, testAppJson } from "./helpers/proven-test-app";
 import { removeScratchDir } from "./helpers/scratch";
 
 // R323: a named return value (`procedure P() Result: Integer`) is a local of its member. These pin
@@ -545,7 +545,7 @@ async function makeN14Project() {
   await Bun.write(join(projectDir, "app.json"), JSON.stringify(APP_JSON));
   await Bun.write(join(testDir, "ReproTests.Codeunit.al"), TEST_AL);
   await Bun.write(join(testDir, "app.json"), testAppJson());
-  return { projectDir, testDir, instrumentedDir };
+  return { projectDir, testDir, instrumentedDir, ...ONE_SERVER };
 }
 
 type ReportMutant = Awaited<ReturnType<typeof runSession>>["mutants"][number];

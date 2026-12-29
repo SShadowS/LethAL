@@ -832,7 +832,7 @@ describe("R1298: resumeCarryDecision, every outcome of the carry loop", () => {
     const newer = new Map([[key, [{ runId: 9, verdict: "killed" }]]]);
     expect(decide(row(), { newer })).toMatchObject({
       kind: "rerun",
-      because: expect.stringContaining("newer run 9"),
+      because: expect.stringContaining("run 9 recorded killed"),
     });
     // the more exact reason is named first
     expect(decide(row(), { newer, covering: [T1, T2] })).toEqual({ kind: "not-faced" });

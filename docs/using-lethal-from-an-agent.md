@@ -1296,8 +1296,9 @@ database, and on `ForceResetLease`.
 - **A saved baseline** is reused only from a run on the same generation.
 - **The lease** is asked at the generation the session recorded. A server that restarted since
   refuses it (`generation-changed`) before anything is deployed.
-- **Not covered:** `--skip-known-survivors` still lends across a restart. It skips survivors only,
-  so a test that now kills one can be missed (an under-report). It never scores a false kill.
+- **Not covered:** `--skip-known-survivors` still lends across a restart of the same server. It skips survivors only,
+  so a test that now kills one can be missed (an under-report). It never scores a false kill. A run on another server, or on one
+  that is not known, lends nothing (R1555, `history-server-changed`). Another tenant of the same server, and a database made anew there, are not seen.
 - al-runner-v3 has no server and records no generation.
 
 **A run lends its test-app identity to a later session only when it PROVED it (R495).** `--resume`,
@@ -1374,7 +1375,8 @@ the run recorded no scope (every run before R585: a third one-time cost on upgra
 
 **Use one results store per scope with `--skip-known-survivors` (R1407).** It reads only the project's latest finished run. Run
 area A, then area B, then area A again in one store, and nothing is skipped for A. With `--only` the same happens when the run in between
-was the whole app. No verdict is wrong; the saving is lost. Give each scope its own store with `--db`. Two warnings tell you:
+was the whole app. No verdict is wrong; the saving is lost. Give each scope its own store with `--db`. The same holds
+for each BC server, where the warning is `history-server-changed` (R1555). For scopes, two warnings tell you:
 `history-hidden-files-changed` when the last run had another `--only` or `--exclude` scope, and `history-nothing-skipped` when no
 mutant matched a survivor of the last run and no other `history-*` warning says why (areas cut by `--lines`, changed code, or an empty store).
 
@@ -1396,6 +1398,7 @@ not known:
 |---|---|---|
 | The app: AL, `app.json`, a dependency's source, or another file it is built with (a layout, translation, resource, permission file) | Every kill is measured again. A survivor is kept where its own procedure is unchanged (R474). The baseline runs again | A survivor is skipped where its own procedure is unchanged (R474) |
 | LethAL's own files, or the client driver | Refused | Skips nothing |
+| On Business Central: the server or its instance (R1555) | Refused, by the server's generation and database id, not by its name (R680, R969) | Skips nothing, warning `history-server-changed` |
 | On Business Central: the `company` (R1546; compared letter by letter, upper and lower case too) | Refused | Skips nothing |
 | The AL compiler (the version it prints), or a file in an assembly probing folder such as `.netpackages` (R1526) | Goes on from scratch, warning `resume-other-build` | Skips nothing |
 | On al-runner v3: a file in the folder of its .NET helper | Refused | Skips nothing |
@@ -1443,7 +1446,8 @@ tests that passed at its run's baseline, and its row records them. After this se
 survivor is skipped only when every test that covers it now is one it ran against then. Otherwise it
 is run, and the batch warns `history-tests-not-faced` (a test failed at that run's baseline, or
 coverage changed). A survivor with no such record is run too, with `history-survivor-no-record`:
-every row skipped before R644 has none, a fourth one-time cost on upgrade. A survivor no test covers
+every row skipped before R644 has none, a fourth one-time cost on upgrade. The same holds for two old
+rows that match one mutant but differ in their tests or their notes (R1556). A survivor no test covers
 now is not skipped; it reads `no-coverage`. On `--resume` the same two cases warn
 `resume-tests-not-faced` and `resume-survivor-no-record` (R646, below).
 
@@ -1493,7 +1497,8 @@ not refuse: the survivors it covers run again (R646, above).
   see a test that turned red since. To have the tests checked again, start without the resume flag.
 
 **An old verdict is reused only if no newer run measured a different one (R1409).** This holds for `--skip-known-survivors` and for a
-resume. "Newer" is any later run in the same results store, finished or not. If one recorded another verdict (a kill, a
+resume. "Newer" is any later run in the same results store, finished or not, and also an older run that was still going, for what it
+recorded after the run that lends had started (R1557). If one recorded another verdict (a kill, a
 survival, a timeout or an error) for the mutant or for a twin of it, the old verdict is not reused. The warning names that run:
 `history-newer-verdict`, or the `newer-verdict` reason in `resume-recorded-not-carried`. Three limits:
 - **For a survivor, an edit to code the mutant calls is not seen while no newer run exists** (R474). When old survivors are reused although the source
@@ -1504,6 +1509,7 @@ survival, a timeout or an error) for the mutant or for a twin of it, the old ver
 
 **Which run measured a reused row (R1550).** A reused row (`carried: true`, or `known-survivor`) has `measuredIn`: the id of the run that measured it,
 and `startedAt`, when that run started. After several reuses it still names the first run. It is absent when that is not known.
+The note of a `known-survivor` (`failureNote`) tells of that older run too, for example which tests were refused there, not of this one (R1556).
 `--fail-on-survivors` counts reused survivors, and the section it prints says how many there are and from which runs.
 A `known-survivor` is never one that is marked as possibly false (R1530): a survivor that the old run marked, or that a refused test of this run
 reaches, is measured again. A survivor carried by `--resume` keeps the mark that the old run gave it, and is then in both counts. The resume

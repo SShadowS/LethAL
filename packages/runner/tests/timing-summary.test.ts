@@ -179,6 +179,7 @@ describe("PR-100: foldTiming", () => {
       cappedScore("timeout-killed", "A"),
       cappedScore("timeout-killed", "B"),
       cappedScore("error", "C"),
+      cappedScore("known-survivor", "D"), // R1556: an older run's note, no walk of this run
       scored("killed"),
       finished,
     ]);

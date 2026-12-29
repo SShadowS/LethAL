@@ -23,7 +23,7 @@ import { runSession } from "../src/orchestrator";
 import type { SessionReport } from "../src/report";
 import { carryRecord, memberSiteOf, twinSiteOf } from "../src/selection";
 import { ResultsStore } from "../src/store";
-import { servesTestApp, testAppJson } from "./helpers/proven-test-app";
+import { ONE_SERVER, servesTestApp, testAppJson } from "./helpers/proven-test-app";
 import { removeScratchDir } from "./helpers/scratch";
 import { testDbPath } from "./helpers/test-db";
 
@@ -189,7 +189,7 @@ async function project(a: readonly string[], b: readonly string[]) {
   await Bun.write(join(testDir, "TwinTests.Codeunit.al"), TEST_AL);
   await Bun.write(join(testDir, "app.json"), testAppJson());
   return {
-    dirs: { projectDir, testDir, instrumentedDir },
+    dirs: { projectDir, testDir, instrumentedDir, ...ONE_SERVER },
     dbPath: testDbPath("lethal.sqlite"),
     writeA: (s: readonly string[]) => Bun.write(join(projectDir, A), TABLE_AL(s)),
     writeB: (s: readonly string[]) => Bun.write(join(projectDir, B), CODEUNIT_AL(s)),
@@ -306,7 +306,11 @@ describe("R474: rule 2 carries only into an unchanged enclosing member", () => {
           .filter((m) => m.operatorName === OP && m.file.endsWith(B))
           .map((m) => `${m.line} ${m.measuredIn?.runId ?? "-"} ${m.measuredIn?.startedAt ?? "-"}`)
           .sort();
-        return { rows: rowsB(report), ran: backend.activated, warned, id, measured };
+        const notes = report.mutants
+          .filter((m) => m.operatorName === OP && m.file.endsWith(B))
+          .map((m) => `${m.line} ${m.failureNote ?? "-"}`)
+          .sort();
+        return { rows: rowsB(report), ran: backend.activated, warned, id, measured, notes };
       };
       return { store, run, edit: () => p.writeA(["X := 3;"]) };
     }
@@ -380,7 +384,7 @@ describe("R474: rule 2 carries only into an unchanged enclosing member", () => {
       expect(third.ran).toContain(`${B}:8`);
       expect(third.warned("resume-recorded-not-carried")).toHaveLength(1);
       expect(third.warned("resume-recorded-not-carried")[0]).toContain(
-        `the newer run ${second.id} recorded killed`,
+        `(R1409: run ${second.id} recorded killed`,
       );
     });
 
@@ -475,6 +479,76 @@ describe("R474: rule 2 carries only into an unchanged enclosing member", () => {
       const third = await w.run({}, { skipKnownSurvivors: true });
       expect(third.rows).toEqual([`${B} @8 known-survivor`, `${B} @9 survived`]);
       expect(third.measured).toEqual(["8 - -", "9 - -"]);
+    });
+
+    // R1556: the note holds the marks that say how far a survivor can be trusted (a test refused, a walk cut short).
+    const MARK = "[invented-mark] what the older run said of this survivor";
+    const mark = (store: ResultsStore, id: number, line: number, note = MARK) =>
+      store.db.run(
+        "UPDATE mutants SET failure_note = ? WHERE run_id = ? AND file = ? AND line = ?",
+        [note, id, B, line],
+      );
+
+    test("R1556: a survivor skipped run after run keeps its note; one with none gets none", async () => {
+      const w = await world();
+      const first = await w.run({});
+      mark(w.store, first.id, 8);
+      for (let i = 0; i < 2; i++) {
+        const next = await w.run({}, { skipKnownSurvivors: true });
+        expect(next.rows).toEqual([`${B} @8 known-survivor`, `${B} @9 known-survivor`]);
+        expect(next.notes).toEqual([`8 ${MARK}`, "9 -"]);
+      }
+    });
+
+    test("R1556: two stored rows on one key with different notes: the mutant is measured again", async () => {
+      for (const [other, again] of [
+        [MARK, "known-survivor"],
+        ["another note", "survived"],
+      ] as const) {
+        const w = await world([S, S]);
+        const first = await w.run({});
+        mark(w.store, first.id, 8);
+        mark(w.store, first.id, 9, other);
+        w.store.db.run("UPDATE mutants SET identity_ordinal = 0 WHERE run_id = ?", [first.id]);
+        expect((await w.run({}, { skipKnownSurvivors: true })).rows).toContain(`${B} @8 ${again}`);
+      }
+    });
+
+    /** Moves the run's rows past every other row, as if it wrote them now. */
+    const writtenNow = (store: ResultsStore, id: number) =>
+      store.db.run("UPDATE mutants SET id = id + (SELECT MAX(id) FROM mutants) WHERE run_id = ?", [
+        id,
+      ]);
+
+    // R1557: run 1 is still going when run 2 lends, and records its kill of S after that.
+    test("R1557: history: an older run that was still going recorded a kill, so S is measured again", async () => {
+      const w = await world();
+      const older = await w.run(KILLS_S);
+      await w.run({});
+      const lending = await w.run({}, { skipKnownSurvivors: true });
+      expect(lending.rows).toContain(`${B} @8 known-survivor`);
+      writtenNow(w.store, older.id);
+      const next = await w.run(KILLS_S, { skipKnownSurvivors: true });
+      expect(next.rows).toEqual([`${B} @8 killed`, `${B} @9 known-survivor`]);
+      expect(next.warned("history-newer-verdict")).toHaveLength(1);
+      expect(next.warned("history-newer-verdict")[0]).toContain(`run ${older.id} recorded killed`);
+    });
+
+    // Run 1 writes its kill right after run 3, a resume of run 2, has asked for newer verdicts.
+    test("R1557: a kill written between a resume's look and its own run row counts for the run after it", async () => {
+      const w = await world();
+      const older = await w.run(KILLS_S);
+      await w.run(DIES_AFTER_S);
+      const real = w.store.newerVerdicts.bind(w.store);
+      w.store.newerVerdicts = (since, current) => {
+        const got = real(since, current);
+        w.store.newerVerdicts = real;
+        writtenNow(w.store, older.id);
+        return got;
+      };
+      expect((await w.run({}, { resume: "last" })).rows).toContain(`${B} @8 survived`);
+      const next = await w.run(KILLS_S, { skipKnownSurvivors: true });
+      expect(next.rows).toContain(`${B} @8 killed`);
     });
 
     // Each run dies one statement later, so each one measures something: a run that measured nothing keeps no verdict.

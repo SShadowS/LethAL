@@ -13,12 +13,13 @@ import type {
   TestVerdict,
 } from "../src/backend";
 import { parseEquivalenceMarks } from "../src/equivalence-marks";
+import type { RunEvent } from "../src/events";
 import { explain } from "../src/explain";
 import { droppedSitesOf, generateMutationSet, runSession } from "../src/orchestrator";
 import type { SessionReport } from "../src/report";
 import { twinSitesOf } from "../src/selection";
 import { ResultsStore } from "../src/store";
-import { servesTestApp, testAppJson } from "./helpers/proven-test-app";
+import { ONE_SERVER, servesTestApp, testAppJson } from "./helpers/proven-test-app";
 import { removeScratchDir } from "./helpers/scratch";
 
 /**
@@ -262,6 +263,7 @@ async function world(shape: Shape) {
   const store = new ResultsStore(":memory:");
   const run = async (outcomes: Readonly<Record<string, Outcome>>, extra: object = {}) => {
     const backend = new LineBackend(outcomes);
+    const refused: RunEvent[] = [];
     const report = await runSession({
       backend,
       store,
@@ -269,8 +271,16 @@ async function world(shape: Shape) {
       testDir,
       instrumentedDir: join(root, "instr"),
       selectorIds,
+      ...ONE_SERVER,
+      emit: [
+        (e: RunEvent) => {
+          if (e.type === "warning" && e.code === "history-server-changed") refused.push(e);
+        },
+      ],
       ...extra,
     });
+    // R1555: what is measured again here must be the twin rule's doing, not an unknown server's.
+    expect(refused).toEqual([]);
     return { report, ran: backend.activated };
   };
   return { run, store, edit: () => Bun.write(join(projectDir, FILE), shape.after) };

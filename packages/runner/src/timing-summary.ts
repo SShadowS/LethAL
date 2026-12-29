@@ -160,7 +160,11 @@ export function createTimingFold(opts: { readonly now?: () => number } = {}): Ti
           if (e.failureNote?.startsWith("pruned:") === true)
             prunedKeys.add(`${e.batchIndex}/${e.mutant.mutantId}`);
           // PR-108: a walk the 3rd-hang cap ended carries this note (the same text the orchestrator writes).
-          if (e.failureNote?.includes("(PR-108, R1057's cap)") === true)
+          // R1556: a skipped survivor's note tells of an older run's walk, not of one in this run.
+          if (
+            e.verdict !== "known-survivor" &&
+            e.failureNote?.includes("(PR-108, R1057's cap)") === true
+          )
             capped.set(`${e.batchIndex}/${e.mutant.mutantId}`, e.verdict);
           else capped.delete(`${e.batchIndex}/${e.mutant.mutantId}`);
           if (e.verdict === "survived" && e.failureNote?.includes(V3_ECHO_ONLY_CUT_TAG) === true)

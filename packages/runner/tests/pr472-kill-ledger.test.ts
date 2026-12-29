@@ -11,7 +11,7 @@ import type {
 import { parseCliConfig, runFromCliWithAccept } from "../src/cli";
 import { KillLedgerFlagBackendError, runSession } from "../src/orchestrator";
 import { ResultsStore } from "../src/store";
-import { servesTestApp, testAppJson } from "./helpers/proven-test-app";
+import { ONE_SERVER, servesTestApp, testAppJson } from "./helpers/proven-test-app";
 import { scratchDirs } from "./helpers/scratch";
 
 /**
@@ -82,7 +82,7 @@ async function makeProject(testsAl: string = TESTS_AL) {
   await Bun.write(join(projectDir, "app.json"), APP_JSON);
   await Bun.write(join(testDir, "SandboxTests.Codeunit.al"), testsAl);
   await Bun.write(join(testDir, "app.json"), testAppJson());
-  return { projectDir, testDir, instrumentedDir: join(root, "instr") };
+  return { projectDir, testDir, instrumentedDir: join(root, "instr"), ...ONE_SERVER };
 }
 
 type Script = (

@@ -10965,6 +10965,8 @@ async function runSessionBody(
           ...(slowdownStopOn ? { tierSlowdownStop: true as const } : {}), // PR-466
         })
       : undefined;
+  // R1557: read before a resume asks for newer verdicts, so one that another run writes in between counts for later runs.
+  const mutantsBefore = cfg.store.lastMutantId();
   const resumeAnswer = resolveResume(
     cfg,
     backendName,
@@ -11101,6 +11103,7 @@ async function runSessionBody(
   }
 
   const runId = cfg.store.createRun({
+    mutantsBefore,
     ...(resumeInputs !== undefined ? { resumeInputs } : {}), // R886
     identityScheme: IDENTITY_SCHEME,
     buildSymbols,
@@ -11944,6 +11947,8 @@ async function runSessionBody(
   let historyTestScopeWarned = false;
   // R1281 (PR-561): likewise for its BC-build warning.
   let historyBcBuildWarned = false;
+  // R1555: likewise for its BC-server warning.
+  let historyServerWarned = false;
   // R1409 (R474): likewise for the warnings that an old verdict was reused although the source changed.
   let historySourceWarned = false;
   let resumeSourceWarned = false;
@@ -12683,8 +12688,17 @@ async function runSessionBody(
           resumeInputsRefusal: (was) =>
             resumeInputsChange({ resumeInputs: was }, resumeInputs) ??
             testFilesChange({ resumeInputs: was }, resumeInputs),
-          // R1281 (PR-561): a BC session lends only from a run on its own BC build and control version.
-          ...(isBcServer(caps.kind) ? { bcBuild: sessionBuild } : {}),
+          // R1555, R1281 (PR-561): a BC session lends only from a run on its own server, BC build and control version.
+          ...(isBcServer(caps.kind) ? { server: { resourceKey }, bcBuild: sessionBuild } : {}),
+          serverChanged: (old) => {
+            if (historyServerWarned || !(cfg.skipKnownSurvivors ?? false)) return;
+            historyServerWarned = true;
+            emit({
+              type: "warning",
+              code: "history-server-changed",
+              message: `[lethal] --skip-known-survivors: the latest finished run, run ${old.runId}, was measured on BC server ${old.server ?? "(not recorded)"}, and this session runs on BC server ${resourceKey ?? "(unknown)"}. A test can kill on one server's data what survives on another's, and an unknown server is never the same one, so none of its ${old.survivors} survivor(s) is skipped: every mutant is executed (R1555). Only the project's latest finished run is read, so to keep skipping, use one results store per server (--db).`,
+            });
+          },
           bcBuildChanged: (old) => {
             if (historyBcBuildWarned || !(cfg.skipKnownSurvivors ?? false)) return;
             historyBcBuildWarned = true;
@@ -12819,7 +12833,7 @@ async function runSessionBody(
         emit({
           type: "warning",
           code: "history-newer-verdict",
-          message: `[lethal] --skip-known-survivors: batch ${batchIdx}: survivor(s) of the latest finished run are not skipped, because a newer run recorded another verdict for them or for a twin of them: ${[
+          message: `[lethal] --skip-known-survivors: batch ${batchIdx}: survivor(s) of the latest finished run are not skipped, because a newer run, or one that was still going then, recorded another verdict for them or for a twin of them: ${[
             ...newerVerdict,
           ]
             .map(([why, ids]) => `${ids.length} (${why}): ${namesSample(ids)}`)
@@ -13914,7 +13928,7 @@ async function runSessionBody(
             batchIdx,
             emit,
             undefined, // killingTest
-            undefined, // failureNote
+            history.notes.get(m.mutantId), // R1556: the old row's marks, or the reader would see none
             undefined, // cause
             undefined, // durationMs
             undefined, // coveringTests
@@ -13946,7 +13960,7 @@ async function runSessionBody(
           emit({
             type: "warning",
             code: "history-survivor-no-record",
-            message: `[lethal] --skip-known-survivors: batch ${batchIdx}: ${noRecord.length} survivor(s) of the latest finished run have no record of the tests they were run against (a row lent before R644, or written before R192), so they are executed, not skipped: ${namesSample(noRecord.map((m) => m.mutantId))} (R644).`,
+            message: `[lethal] --skip-known-survivors: batch ${batchIdx}: ${noRecord.length} survivor(s) of the latest finished run have no record of the tests they were run against (a row lent before R644 or written before R192, or two rows on one identity that differ), so they are executed, not skipped: ${namesSample(noRecord.map((m) => m.mutantId))} (R644).`,
           });
         }
         if (notFaced.length > 0) {
@@ -14042,6 +14056,9 @@ async function runSessionBody(
             const carried = d.carried;
             const survivor = isCarriedSurvivor(carried);
             const byStart = startNamesOf(covering, addedByStart.get(m.mutantId)); // R1431
+            // R1558: before the row, so a session killed between the two writes leaves no carried row without the caveat.
+            const acrossRestart = restartMode || resumeState.priorAcrossRestart;
+            if (acrossRestart) cfg.store.markResumedAcrossRestart(runId);
             const carriedRowId = record(
               cfg.store,
               runId,
@@ -14092,17 +14109,14 @@ async function runSessionBody(
               carriedReproduction(carried),
               carried.stopEvidence,
               // PR-456: a row carried across a restart (or from a run that did) keeps the caveat.
-              restartMode || resumeState.priorAcrossRestart,
+              acrossRestart,
               undefined, // costMs
               undefined, // prune
               byStart,
               carried.measuredRun,
             );
             carriedNow.push(m);
-            if (restartMode || resumeState.priorAcrossRestart) {
-              cfg.store.markResumedAcrossRestart(runId);
-              if (restartMode) restartCarried += 1;
-            }
+            if (restartMode) restartCarried += 1;
             // R644 (build review I2): a carried survivor was not run here, so its STORE row keeps
             // the tests it faced where it was scored, never the tests covering it now; a later
             // history session reads that list as "faced". The report row above is unchanged.
@@ -16563,7 +16577,7 @@ export function resumeCarryDecision(a: {
   if (newer !== undefined)
     return {
       kind: "rerun",
-      because: `newer-verdict (R1409: the newer run ${newer.runId} recorded ${newer.verdict} for the mutant or a twin of it)`,
+      because: `newer-verdict (R1409: run ${newer.runId} recorded ${newer.verdict} for the mutant or a twin of it after the resumed run had started)`,
     };
   return { kind: "carry", carried };
 }

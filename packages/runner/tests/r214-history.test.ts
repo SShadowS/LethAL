@@ -17,7 +17,7 @@ import { runSession } from "../src/orchestrator";
 import type { SessionReport } from "../src/report";
 import { sessionFingerprint } from "../src/resume";
 import { ResultsStore } from "../src/store";
-import { servesTestApp } from "./helpers/proven-test-app";
+import { ONE_SERVER, servesTestApp } from "./helpers/proven-test-app";
 import { privateTmp, removeScratchDir } from "./helpers/scratch";
 
 // R214 Task 8: history, resume and marks apply only between runs built under the IDENTICAL
@@ -125,7 +125,7 @@ async function makeSymbolsProject() {
   const testDir = join(root, "tests");
   await cp(join(REPO, "fixtures", "sandbox-symbols"), projectDir, { recursive: true });
   await cp(join(REPO, "fixtures", "sandbox-symbols-tests"), testDir, { recursive: true });
-  return { projectDir, testDir, instrumentedDir: join(root, "instr") };
+  return { projectDir, testDir, instrumentedDir: join(root, "instr"), ...ONE_SERVER };
 }
 
 /** R443, R1543: the numbering digest a run of `dirs` under `symbols` records and the member hash of its
