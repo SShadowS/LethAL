@@ -467,6 +467,16 @@ describe("R474: rule 2 carries only into an unchanged enclosing member", () => {
       expect(third.measured).toEqual([`8 ${second.id} ${DAY}`, `9 ${first.id} ${DAY}`]);
     });
 
+    test("R1550: two stored rows on one key, measured in different runs, name no run", async () => {
+      const w = await world([S, S]);
+      await w.run(KILLS_S);
+      const second = await w.run({}, { skipKnownSurvivors: true }); // line 8 measured here, line 9 in run 1
+      w.store.db.run("UPDATE mutants SET identity_ordinal = 0 WHERE run_id = ?", [second.id]);
+      const third = await w.run({}, { skipKnownSurvivors: true });
+      expect(third.rows).toEqual([`${B} @8 known-survivor`, `${B} @9 survived`]);
+      expect(third.measured).toEqual(["8 - -", "9 - -"]);
+    });
+
     // Each run dies one statement later, so each one measures something: a run that measured nothing keeps no verdict.
     const CHAIN = [S, "Y := 5;", "X := 7;", "X := 9;"];
     const DIES_AT = (line: number) => ({ [`${B}:${line}`]: "abort" }) as const;
