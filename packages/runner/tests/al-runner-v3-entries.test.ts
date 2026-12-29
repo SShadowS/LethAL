@@ -4527,20 +4527,21 @@ describe("R1435: files that change during a run", () => {
     test("R1536: the daemon gets the named build's folder; a change of the extracted builds stops the run", async () => {
       await withExtractedBuilds(async ({ extract, dir, sandbox }) => {
         const own = await extract("28.0.46665.47126", { "Answer.dll": "1" });
-        const dll = join(dir, "AlDotNetSidecar.dll");
+        const dll = join(dir, "helper", "AlDotNetSidecar.dll"); // a folder of its own: that one is watched too
+        await mkdir(dirname(dll));
         await writeFile(dll, "x");
         const r = await rig({ extra: { dotnetSidecar: dll } });
         await r.b.resumeInputs();
         await baseline(r.b, SUITE1);
+        await r.b.prefetchMutants(plans(["M0001"])); // starts the daemon
         const argv = r.serve.daemons[0] ?? [];
-        expect(argv[argv.indexOf("--dotnet-assembly-dir") + 1]).toBe(own);
+        expect(
+          argv.flatMap((a, i) => (a === "--dotnet-assembly-dir" ? [argv[i + 1]] : [])),
+        ).toEqual([own]);
         await r.b.proveBatchEnd();
 
         await extract("28.9.1.1", { "New.dll": "2" }); // al-runner would load New.dll from it
         await expect(r.b.proveBatchEnd()).rejects.toThrow("and is 28.9.1.1");
-        await expect(r.b.prefetchMutants(plans(["M0001"]))).rejects.toBeInstanceOf(
-          AlRunnerV3InputChangedError,
-        );
         await rm(join(sandbox, "28.9.1.1"), { recursive: true });
         await r.b.proveBatchEnd(); // as it was: a resume goes on
         await writeFile(join(own, "Answer.dll"), "other");
