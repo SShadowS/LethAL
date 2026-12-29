@@ -442,6 +442,8 @@ export interface TestNarrowing {
 
 /** R896: the `runner_build` suffix of an `isolation: "auto"` run (always last). */
 export const ISOLATION_AUTO_BUILD_TAG = " isolation-auto";
+/** The way out where only `isolation: "auto"` keeps two runs apart. A clause: callers go on with ", so ...". */
+const ISOLATION_REMEDY = ` (to lend between two runs, set "isolation": "test" in the alRunnerV3 section for both; a test that passes only under "method" is then lost)`;
 
 /** PR-472: the `runner_build` of a bcdev run in the fixed test order, the default since R1412. A run with the kill ledger records NULL. */
 export const NO_KILL_LEDGER_BUILD_TAG = "no-kill-ledger";
@@ -509,7 +511,10 @@ export function backendBuildRefusal(
     return `run ${run.id} ran on ${run.backend} and this session runs ${session.backend}; a verdict is lent only within al-runner-v3 (R586)`;
   }
   if (run.runnerBuild === null || run.runnerBuild !== session.runnerBuild) {
-    return `run ${run.id} ran on al-runner-v3 build ${run.runnerBuild ?? "<unrecorded>"}, and this session runs ${session.runnerBuild ?? "<unknown>"}; a v3 verdict is lent only to the same build (R586)`;
+    const [was, is] = [run.runnerBuild ?? "", session.runnerBuild ?? ""];
+    const onlyIsolation =
+      was === is + ISOLATION_AUTO_BUILD_TAG || is === was + ISOLATION_AUTO_BUILD_TAG;
+    return `run ${run.id} ran on al-runner-v3 build ${run.runnerBuild ?? "<unrecorded>"}, and this session runs ${session.runnerBuild ?? "<unknown>"}; a v3 verdict is lent only to the same build (R586)${onlyIsolation ? ISOLATION_REMEDY : ""}`;
   }
   return undefined;
 }
@@ -901,6 +906,22 @@ const LENDABLE_SURVIVOR = [
 
 /** R1298: `abandonRun`'s suffix for a resume refused for baseline drift. */
 export const DRIFT_ABANDONED = "|abandoned:baseline-drift";
+/** R786: `abandonRun`'s suffix for a serve attempt that fell back to one-shot. */
+export const ABANDONED = "|abandoned";
+
+/** The backend `lethal verify` records its own runs under. Nothing finishes such a run, and none is ever resumed. */
+export const VERIFY_BACKEND = "lethal-verify";
+
+/** R1545: an unfinished run that `--resume` did not take, with what it chooses by. */
+export interface PassedOverRun {
+  readonly runId: number;
+  readonly backend: string;
+  readonly configFingerprint: string | null;
+  readonly identityScheme: number;
+  readonly runnerBuild: string | null;
+  /** It holds at least one verdict a resume may carry. */
+  readonly carries: boolean;
+}
 
 export class ResultsStore {
   readonly db: Database;
@@ -1710,6 +1731,39 @@ export class ResultsStore {
   }
 
   /**
+   * R1545: every unfinished run of this project after run `after` (0: all), newest first, with what `findResumableRun`
+   * chooses by; a run of `lethal verify` is none. The store has no sign that a run is still going, so one of those reads
+   * as unfinished. `--resume` passed them over; this exists so it can name them with the reason.
+   */
+  unfinishedRunsAfter(q: {
+    projectPath: string;
+    after: number;
+    carryableVerdicts: readonly string[];
+  }): PassedOverRun[] {
+    const placeholders = q.carryableVerdicts.map(() => "?").join(", ");
+    const rows = this.db
+      .query(
+        `SELECT id, backend, config_fingerprint, COALESCE(identity_scheme, 1) AS scheme, runner_build, EXISTS (SELECT 1 FROM mutants m WHERE m.run_id = runs.id AND (${EFFECTIVE_VERDICT_SQL}) IN (${placeholders})) AS carries FROM runs WHERE project_path = ? AND id > ? AND finished_at IS NULL AND backend <> ? ORDER BY id DESC`,
+      )
+      .all(...q.carryableVerdicts, q.projectPath, q.after, VERIFY_BACKEND) as {
+      id: number;
+      backend: string;
+      config_fingerprint: string | null;
+      scheme: number;
+      runner_build: string | null;
+      carries: number;
+    }[];
+    return rows.map((r) => ({
+      runId: r.id,
+      backend: r.backend,
+      configFingerprint: r.config_fingerprint,
+      identityScheme: r.scheme,
+      runnerBuild: r.runner_build,
+      carries: r.carries === 1,
+    }));
+  }
+
+  /**
    * R325: the most recent unfinished run for this project and backend that holds something to
    * carry but was keyed under ANOTHER identity scheme. `--resume` never resumes it; this exists so
    * the refusal can name it instead of reporting that no run was found.
@@ -2138,7 +2192,7 @@ export class ResultsStore {
    * a suffix no real fingerprint has. A finished run is left alone. `suffix` says why (R1298: a resume
    * refused for baseline drift has its own, so `--resume-run` can name that reason).
    */
-  abandonRun(runId: number, suffix: "|abandoned" | typeof DRIFT_ABANDONED = "|abandoned"): void {
+  abandonRun(runId: number, suffix: typeof ABANDONED | typeof DRIFT_ABANDONED = ABANDONED): void {
     this.db
       .query(
         "UPDATE runs SET config_fingerprint = config_fingerprint || ? WHERE id = ? AND finished_at IS NULL AND config_fingerprint NOT LIKE '%|abandoned%'",
@@ -3469,7 +3523,7 @@ export class ResultsStore {
     ) {
       return {
         step: "backend-build",
-        why: `this session runs al-runner-v3 under "alRunnerV3.isolation": "auto", whose per-codeunit modes are chosen by its own baseline, so run ${run.id}'s verdicts are not lent to it (R896)`,
+        why: `this session runs al-runner-v3 under "alRunnerV3.isolation": "auto", whose per-codeunit modes are chosen by its own baseline, so run ${run.id}'s verdicts are not lent to it (R896)${ISOLATION_REMEDY}`,
       };
     }
     if (ctx.siteChecks?.() === true) return { step: "site" };

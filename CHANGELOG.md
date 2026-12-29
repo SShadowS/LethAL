@@ -13,6 +13,9 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 
 ### Changed
 
+- **`--resume` names a newer unfinished run that it passes over** (R1545), with the reason and what to do: a new warning,
+  `resume-newer-run-passed-over`, when it takes an older run, and a sentence in the refusal when it finds none. The usual
+  case is a run made with another al-runner build. Which run is resumed has not changed.
 - **`lethal verify` now sees apps installed outside the test app's dependencies** (R687). On BC, every test's digest
   carries the server's installed-app list (each app's id and version), leaving out only the apps the run itself
   publishes and LethAL Control. A change to any other installed app makes every test new. If the list changes during a
