@@ -74,7 +74,7 @@ async function mutate(files: Record<string, string>): Promise<{
   const identity = runIdentityEntries(set.files, operatorTiers, set.reservedIdentityEntries);
   const numbering: Numbering = {
     numberingDigest: numberingDigestOf(identity, numberIdentityOrdinals(identity)),
-    twinSites: twinSitesOf(identity),
+    twinSites: twinSitesOf(identity, set.droppedSites),
     carryHidden: set.carryHidden,
   };
   await writeInstrumentedProject({

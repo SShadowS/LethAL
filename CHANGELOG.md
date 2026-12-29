@@ -51,6 +51,12 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 
 ### Fixed
 
+- **False survivor: an old result no longer moves to an equal statement in the same procedure** (R1549). Affected:
+  `v0.1.0-alpha.4`. If a procedure held the same statement twice and only one was mutated, because of `#if` or because
+  LethAL refuses mutants that can hang, an edit outside the procedure could swap which one. `--skip-known-survivors`,
+  `--resume` and an equivalence mark then took the first one's survivor for the second, which nobody had measured. Now
+  the second is measured, and such a mark is refused by name. After an edit a few more mutants are measured again (1.8 % in
+  one large app).
 - **False survivor: `--skip-known-survivors` no longer takes a survivor from a run with another verdict-changing switch**
   (R1519, R1544). Affected: `v0.1.0-alpha.4`, only on al-runner v3, and only a store that holds a run made with
   `LETHAL_V3_REACH_PRUNE=on`, `LETHAL_V3_CARRY_WALK=off` or `LETHAL_V3_CARRY_SKIP=off`. A later run without the switch
