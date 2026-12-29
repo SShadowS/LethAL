@@ -212,8 +212,8 @@ export interface RefusedAtBaseline {
   readonly tests: number;
   /** Of them, the ones with no stored coverage: what they had run is not known. */
   readonly withoutReach: number;
-  /** See `NotRunSurvivors.refusedTestsNotTriedAlone`. */
-  readonly notTriedAlone: number;
+  /** See `NotRunSurvivors.refusedTestsNotTriedAlone`. Absent (a report of before the step): not known. */
+  readonly notTriedAlone?: number;
 }
 
 /** The kills and survivors a score is made of. */
@@ -293,7 +293,9 @@ function markCounts(r: NotRunView, coverageOff: boolean, scored: ScoredCounts) {
   const tests = {
     refusedTests: refused.tests,
     refusedTestsWithoutReach: refused.withoutReach,
-    refusedTestsNotTriedAlone: refused.notTriedAlone,
+    ...(refused.notTriedAlone !== undefined
+      ? { refusedTestsNotTriedAlone: refused.notTriedAlone }
+      : {}),
   };
   const known = refused.tests === 0 || refused.withoutReach < refused.tests;
   if (coverageOff || !known) return tests;

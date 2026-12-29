@@ -7446,19 +7446,23 @@ export class AlRunnerV3Backend implements ExecutionBackend {
           undefined,
           selection,
         );
+        // As the fill: an answer that came with a stop signal is dropped (`fullListDue` did not ask for its proof).
+        if (this.stopHandle?.signalled() === true) {
+          ended = "; ended early: a stop signal";
+          break;
+        }
         const [row, ...more] = answer?.rows ?? [];
-        const reach =
-          answer === undefined ||
-          row === undefined ||
-          more.length > 0 ||
-          row.status !== "pass" ||
-          row.notRun ||
-          row.method.toLowerCase() !== ref.method.toLowerCase()
-            ? undefined
-            : this.coverageOf(lane, row.name, answer.coverage);
-        const measured = reach !== undefined && reach !== "unavailable";
-        if (measured) passed += 1;
-        out.set(ref, measured ? reach : "none");
+        // No usable answer: the test stays "not tried", and a resume asks again.
+        if (answer === undefined || row === undefined || more.length > 0) continue;
+        if (row.method.toLowerCase() !== ref.method.toLowerCase()) continue;
+        if (row.status !== "pass" || row.notRun) {
+          out.set(ref, "none");
+          continue;
+        }
+        const reach = this.coverageOf(lane, row.name, answer.coverage);
+        if (reach === undefined || reach === "unavailable") continue;
+        passed += 1;
+        out.set(ref, reach);
       } catch (err) {
         if (
           !(
@@ -8501,6 +8505,9 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   ): Promise<void> {
     const f = this.budgetFloor;
     if (f === undefined) return;
+    // R1530: the test-mode fill may have left its daemon open for `aloneReach`. Beside this fill's own it would cost a lane
+    // its room, and the end of this fill closes both.
+    await this.closeBaselineDaemons();
     // The refs this fill answers, in queue order; the sample is by position in that order.
     const eligible = this.serveRefs(queue).filter(
       (ref) => this.isolated(this.callId(ref)) !== undefined,

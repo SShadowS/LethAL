@@ -9151,12 +9151,76 @@ describe("R948 A: the baseline through one daemon", () => {
       expect(got.said[0]).toContain("2 test(s)");
     });
 
+    // A text that a keep rule takes: after any other the daemon is closed anyway.
+    const message =
+      "NotRun: out-of-scope: an earlier test of this codeunit, A, changed number sequence 'S' that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured; no cell has an OnRun that did more than read";
+
+    // Two big daemons side by side would cost a lane its room. Red: drop the close at the start of `fillIsolatedViaDaemon`.
+    test("a per-test baseline that follows (isolation auto) finds the fill's daemon closed", async () => {
+      const rows: RowsFn = (_m, cu) =>
+        (SUITE_METHODS[cu] ?? []).map((method) =>
+          method === "B"
+            ? { method, status: "error" as const, notRun: true, message }
+            : { method, status: "pass" as const },
+        );
+      const r = await dbRig({
+        suite,
+        serve: { rows, coverage: sleepCoverage(true) },
+        oneShotRows: rows,
+        oneShotCoverage: sleepCoverage(true),
+        extra: { coverage: "al-runner", isolation: "auto" },
+      });
+      r.b.baselinePhase(true);
+      await r.b.activate(null);
+      for (const t of suite) await r.b.run(t, OPTS);
+      const n = r.serve.requests.length;
+      expect(r.serve.closes).toHaveLength(0);
+      r.b.chooseIsolation(CU2, "method");
+      await r.b.run(c, OPTS);
+      expect(r.serve.requests.length).toBeGreaterThan(n);
+      expect(r.serve.closes[0]).toEqual({ daemon: 0, afterRequests: n });
+      await r.b.baselinePhase(false);
+    });
+
+    // Stored as "none", a resume would never try the test again. Red: drop the signal check after the answer.
+    test("an answer that comes with a stop signal is dropped: the test counts as not tried", async () => {
+      let sent = () => 0;
+      let from = Number.POSITIVE_INFINITY;
+      const got = await run(
+        {
+          stopHandle: {
+            spent: () => false,
+            signalled: () => sent() > from,
+            stopForMemory: () => {},
+          },
+        },
+        [a, b],
+        (r) => {
+          sent = () => r.serve.requests.length;
+          from = sent();
+        },
+      );
+      expect(got.asked).toHaveLength(1);
+      expect(got.reach.size).toBe(0);
+      expect(got.said[0]).toContain("ended early: a stop signal");
+    });
+
+    // Red: give such a test "none".
+    test("a pass without usable coverage leaves the test as not tried", async () => {
+      let alone = false;
+      const coverage: CoverageFn = (m, cu, active, testDir) =>
+        (alone ? without([`Codeunit${CU}.A`], CU) : sleepCoverage(true))(m, cu, active, testDir);
+      const got = await run({ serve: { coverage } }, [a], () => {
+        alone = true;
+      });
+      expect(got.reach.size).toBe(0);
+      expect(got.said[0]).toContain(`no reach for: ${CU}.A`);
+      expect(got.said[0]).not.toContain("ended early");
+    });
+
     // Loading the app into a new daemon costs a minute on a large one. Red: always close the fill's daemon.
     test("where the baseline has a stopped test, the step runs on the fill's own daemon, which the bracket's end closes", async () => {
       let alone = false;
-      // A text that a keep rule takes: after any other the daemon is closed anyway.
-      const message =
-        "NotRun: out-of-scope: an earlier test of this codeunit, A, changed number sequence 'S' that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured; no cell has an OnRun that did more than read";
       const rows: RowsFn = (_m, cu) =>
         (SUITE_METHODS[cu] ?? []).map((method) =>
           !alone && method === "B"

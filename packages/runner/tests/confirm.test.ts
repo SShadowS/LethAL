@@ -1132,6 +1132,11 @@ describe("mergeConfirmation: PR-381 (R1197) survivors beside tests v3 did not ru
     });
     expect(c.totals.score).toBe(0.4);
     expect(c.totals.provenance).toContain("1 survivor(s) are marked as possibly false");
+    // The v3 report is of before the alone step: not known, never 0. Red: read it as 0.
+    expect(c.totals.survivorsBesideUnrunTests).not.toHaveProperty("refusedTestsNotTriedAlone");
+    const left = { ...known, refusedTestsNotTriedAlone: 1 };
+    const l = merge({ ...p, v3: { ...v3, survivorsBesideUnrunTests: left } as SessionReport });
+    expect(l.totals.survivorsBesideUnrunTests?.refusedTestsNotTriedAlone).toBe(1);
     // An older v3 report did not record it, so the merge does not know it either.
     const old = { survivors: 4, notRunTests: 1 };
     const o = merge({ ...p, v3: { ...v3, survivorsBesideUnrunTests: old } as SessionReport });
