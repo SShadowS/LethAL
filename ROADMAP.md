@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**39 of 1510 records have work left (`tracked: PR-NNN` names the coord task).**
+**38 of 1510 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -1553,7 +1553,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1535** · al-runner keeps an action's Enabled value from before TestPage.GoToKey, so the next Invoke does nothing and a test BC passes can fail (upstream #10295, still so on edge-add508f78) · [R1535.md](docs/roadmap/R1535.md) · closed 2026-12-29 — an al-runner fault, open upstream as #10295; nothing to build in LethAL
 - **R1538** · The store did not say which runs left mutants out, so nothing could pick the last run over every mutant · [R1538.md](docs/roadmap/R1538.md) · done (e4d9a2926)
 - **R1539** · al-runner worded a cascade refusal in new ways, no keep rule took them, and nothing warned: the daemon closed and the codeunit's later tests were left out · [R1539.md](docs/roadmap/R1539.md) · done (2d6e8d8d0)
-- **R1540** · A run stored only hashes of its test app, so a later run could not ask it a new question; the store now keeps the test source itself · [R1540.md](docs/roadmap/R1540.md) · tracked: PR-985
+- **R1540** · A run stored only hashes of its test app, so a later run could not ask it a new question; the store now keeps the test source itself · [R1540.md](docs/roadmap/R1540.md) · done (6a59a2acc)
 - **R1537** · al-runner v3: each baseline request built and sent the coverage of every statement of the app and the test app, though LethAL reads only those that ran · [R1537.md](docs/roadmap/R1537.md) · done (c2601e0845bcc21f693312a6ccb365ab5ec47ada)
 - **R1541** · A test's digest leaves out some text of the test app, so `verify` can take a changed test for unchanged · [R1541.md](docs/roadmap/R1541.md) · tracked: PR-997
 - **R1548** · `itest:lend`'s seeded runs do not copy what a run was built with, so since R1523 every leg that should lend from one is refused · [R1548.md](docs/roadmap/R1548.md) · done (e5e7447e7)
