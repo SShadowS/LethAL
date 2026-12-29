@@ -31,6 +31,7 @@ import {
   resolveKiller,
   v3RedTests,
 } from "../src/hybrid-gate";
+import SHIPPED from "../src/hybrid-proven-configs.json";
 import { testAppBytesThatRun } from "../src/orchestrator";
 import { alSourceSetSha256, publishedAlSourceSetSha256 } from "../src/published-test-app";
 import type { MutantOutcome } from "../src/report";
@@ -331,7 +332,14 @@ describe("checkHybridRun (R1, R2, R4-R6) and provenConfiguration (R3)", () => {
   test("a fully recorded, proven configuration passes and returns its key", () => {
     expect(run(facts())()).toBe(provenKey);
   });
-  test("the proven list starts empty: every input is refused until E3", () => {
+  // Red: add any key to hybrid-proven-configs.json.
+  test("R1528: the shipped list stays empty while the gate does not compare the app's other files", () => {
+    expect(
+      SHIPPED,
+      "R1528 first: the hybrid gate must compare layouts, translations and resources with the al-runner report's before any configuration is added",
+    ).toEqual([]);
+  });
+  test("an empty proven list refuses every input", () => {
     expect(() => provenConfiguration(facts(), ["28.4"], [])).toThrow(
       HybridUnprovenConfigurationError,
     );

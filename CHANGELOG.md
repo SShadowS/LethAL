@@ -48,6 +48,9 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
   `build-inputs-changed-during-run`.
 - **Known limit:** an update of the installed .NET or of a Business Central service folder is not seen (R1536). After such
   an update, use neither `--resume` nor `--skip-known-survivors`.
+- **Known limit:** the experimental switch `LETHAL_BC_REACH_PRUNE_REUSE=1` (stored replays, off by default) can use an old
+  replay after a change of a layout, translation, resource or permission file, of an assembly DLL, of the AL compiler or of
+  LethAL itself (R1527). Turn it off after such a change.
 
 ### Fixed
 
