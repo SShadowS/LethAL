@@ -538,14 +538,15 @@ later tests were refused for it. The banner names that earlier test (R1461).
 - **A refused test reaches the code** (`[v3-refused-test-reached]`): a test that al-runner refused had run code of the
   mutant's procedure or trigger before its refusal, or runs the mutant's statement when it runs alone. On BC that test runs to
   its end and may kill the mutant. LethAL runs a test alone, once and without a mutant, when it was refused only because of an
-  earlier test of its codeunit.
+  earlier test of its codeunit (with coverage on and the serve transport; the console says for which tests that gave nothing).
 - **Only tests that ran alone cover it** (`[v3-only-alone-tests]`): after a refusal, the later tests of that codeunit run alone. On BC
   they run after the refused test.
 
 The report says how many tests were refused, lists the marked survivors with the refused tests' names, and prints what the score
 would be if every marked survivor were a kill. The score itself does not change, and `--fail-on-survivors` counts the marked
 survivors. An unmarked survivor can be false too, because a refused test may reach code only after the point of its refusal, or
-only through its codeunit's `OnRun` or the login, and a test run alone lacks what the earlier tests left behind. Check the marked ones on BC (next section) before you write a test for them.
+only through its codeunit's `OnRun` or the login, and a test run alone lacks what the earlier tests left behind. Check
+the marked ones on BC (next section) before you write a test for them.
 
 The same tests can hide coverage: a mutant that only they would reach reads `no-coverage`. So another line beside the score says
 it too, also when nothing survived:

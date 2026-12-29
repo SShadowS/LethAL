@@ -9178,7 +9178,11 @@ describe("R948 A: the baseline through one daemon", () => {
         alone = true;
       });
       expect(got.reach.size).toBe(0);
-      expect(got.said).toHaveLength(1);
+      expect(got.asked).toHaveLength(1); // B is not asked after A's error
+      expect(got.said[0]).toContain(
+        "2 test(s) because of an earlier test; 0 of them ran once alone",
+      );
+      expect(got.said[0]).toContain("ended early");
     });
 
     // Red: drop the bracket test, or the daemon test.

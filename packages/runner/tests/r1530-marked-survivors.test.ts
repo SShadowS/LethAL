@@ -3,6 +3,7 @@
 // The rig is modeled on r1427-session.
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
+import { isStoppedByEarlierTest } from "../src/al-runner-rows";
 import { V3_NOT_RUN_SUFFIX, onlyAloneNoteOf } from "../src/al-runner-v3-backend";
 import type {
   BackendCapabilities,
@@ -526,7 +527,29 @@ describe("R1530: reuse", () => {
     expect(field(resumed)).toEqual(field(whole));
   });
 
-  // Red: leave `aloneCoverage` out of the stored rows, or ask again on a reused baseline.
+  // The first session may have ended the step early (budget, stop, error). Red: skip the step on a reused baseline.
+  test("a resume asks for the alone reach that the stored baseline lacks, and marks by it", async () => {
+    const s = await setup();
+    const w: World = { refused: { Refused: [] }, reuse: true };
+    const price = coverageOf(["Price"]);
+    await s.run({ ...w, alone: { Refused: "fails" }, abortAfter: 1 });
+    const resumed = await s.run({ ...w, alone: { Refused: price } }, { resume: "last" });
+    expect(resumed.backend.baselineRuns).toBe(0);
+    expect(resumed.backend.askedAlone).toEqual(["Refused"]);
+    expect(markedMembers(resumed)).toEqual(["Price"]);
+  });
+
+  // Red: drop a form from `STOPPED_BY_EARLIER_TEST`.
+  test("which refusals are about an earlier test", () => {
+    const at = (t: string) => isStoppedByEarlierTest(`NotRun: out-of-scope: ${t}`);
+    expect(at("an earlier test of this codeunit was refused while it ran (T: x)")).toBe(true);
+    expect(at("a test before this one in the codeunit did not pass (T: failed (x))")).toBe(true);
+    expect(at("ran after refused test T")).toBe(true);
+    expect(at("a Commit() inside a test")).toBe(false);
+    expect(isStoppedByEarlierTest(undefined)).toBe(false);
+  });
+
+  // Red: leave `aloneCoverage` out of the stored rows, or ask again for a row that has it.
   test("a resume that takes the stored baseline over marks by the stored alone reach, and runs no test alone", async () => {
     const s = await setup();
     const w: World = {

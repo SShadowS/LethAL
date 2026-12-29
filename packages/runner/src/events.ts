@@ -663,7 +663,7 @@ export type RunEventInput =
          *  a statement about the test. Absent otherwise. */
         readonly notRun?: true;
         /** R1530: al-runner v3 refused this test (`runnerRow` "runner-refused"). `reached`: the coverage it had before
-         *  the refusal is stored; `unknown`: it is not. Absent on every other row and in older streams. */
+         *  the refusal, or of a run of it alone, is stored; `unknown`: neither is. Absent on every other row and in older streams. */
         readonly refused?: "reached" | "unknown";
       }[];
     }

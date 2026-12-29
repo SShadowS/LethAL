@@ -8390,8 +8390,8 @@ async function scoreBatch(scope: BatchScope, input: ScoreBatchInput): Promise<Sc
       );
     }
     baselineCompleted = baseline.length === tests.length;
-    // R1530: INSIDE the bracket too, and only for this session's own rows: a reused snapshot holds its alone reach.
-    if (baselineCompleted && reused === undefined && !safety.isUnsafe)
+    // R1530: INSIDE the bracket too. A reused snapshot also: the session that stored it may have ended this step early.
+    if (baselineCompleted && !safety.isUnsafe)
       await addAloneReach(backend, baseline, scope.baselineTimeoutMs);
   } finally {
     await backend.baselinePhase?.(false, baselineCompleted); // R948: closes the baseline's own daemon
@@ -15335,7 +15335,9 @@ async function addAloneReach(
 ): Promise<void> {
   const stopped = baseline.filter(
     (b) =>
-      b.verdict.runnerRow === "runner-refused" && isStoppedByEarlierTest(b.verdict.failureMessage),
+      b.verdict.runnerRow === "runner-refused" &&
+      b.verdict.aloneCoverage === undefined &&
+      isStoppedByEarlierTest(b.verdict.failureMessage),
   );
   if (stopped.length === 0) return;
   const reach = await backend.aloneReach?.(

@@ -86,7 +86,7 @@ export function parseEarlierTestCause(message: string): EarlierTestCause | undef
  * Wider than `EARLIER_TEST_CAUSE` on purpose: it only decides which tests are tried alone.
  */
 const STOPPED_BY_EARLIER_TEST =
-  /^NotRun: out-of-scope: (?:an earlier test of this codeunit|ran after refused test)/;
+  /^NotRun: out-of-scope: (?:an earlier test of this codeunit|a test before this one in the codeunit did not pass|ran after refused test)/;
 export function isStoppedByEarlierTest(message: string | undefined): boolean {
   return STOPPED_BY_EARLIER_TEST.test(message ?? "");
 }

@@ -62,6 +62,7 @@ import {
   emitStaticSelector,
 } from "@lethal/schemata";
 import {
+  AlRunnerCoverageFrameError,
   type AlRunnerCoverageIndex,
   alRunnerCoverageFromServer,
   buildAlRunnerCoverageIndex,
@@ -81,6 +82,7 @@ import {
 import {
   AlRunnerServer,
   AlRunnerServerRequestError,
+  AlRunnerServerStartError,
   AlRunnerServerStartEofError,
   MAX_TIMER_MS,
   type ServerSpawnFn,
@@ -7397,8 +7399,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
    * R1530: see `ExecutionBackend.aloneReach`. One request per test, all on one daemon of the baseline's kind (the fill has
    * closed its own; the end of the bracket closes this one). Only a pass counts: a test that is refused again, or fails for
    * want of an earlier test's state, does not show what it reaches on BC. No row, verdict or later request reads the answer.
-   * A request error ends the step and is said: without a reach the marks fall back to what the test had run before its
-   * refusal. Any other error (a changed app, the memory bound) is thrown, as in the baseline's fill.
+   * A failed start, request or coverage read ends the step and is said: without a reach the marks fall back to what the test
+   * had run before its refusal, and a resume asks again. Any other error (a changed app, the memory bound) is thrown.
    * ponytail: only with the baseline daemon (serve-entries); a one-shot baseline gives no alone reach.
    */
   async aloneReach(
@@ -7414,6 +7416,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       return out;
     }
     const lane = this.lane;
+    const started = monoNow();
+    let tried = 0;
     let ended = "";
     for (const ref of refs) {
       if (
@@ -7440,6 +7444,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
           undefined,
           selection,
         );
+        tried += 1;
         const [row, ...more] = answer?.rows ?? [];
         if (answer === undefined || row === undefined || more.length > 0) continue;
         if (row.status !== "pass" || row.notRun) continue;
@@ -7447,7 +7452,15 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         const reach = this.coverageOf(lane, row.name, answer.coverage);
         if (reach !== undefined && reach !== "unavailable") out.set(ref, reach);
       } catch (err) {
-        if (!(err instanceof AlRunnerServerRequestError)) throw err;
+        if (
+          !(
+            err instanceof AlRunnerServerRequestError ||
+            err instanceof AlRunnerServerStartError ||
+            err instanceof AlRunnerCoverageFrameError ||
+            err instanceof AlRunnerV3CoverageJoinError
+          )
+        )
+          throw err;
         ended = `; ended early: ${err.message}`;
         break;
       } finally {
@@ -7455,8 +7468,9 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       }
     }
     const without = refs.filter((r) => !out.has(r)).map((r) => `${r.codeunitId}.${r.method}`);
+    const wall = ((monoNow() - started) / 1000).toFixed(1);
     console.warn(
-      `[lethal] al-runner-v3 reach of stopped tests (R1530): ${refs.length} test(s) that al-runner refused because of an earlier test were run once alone, without a mutant, to see what they reach; ${out.size} passed and can mark survivors${without.length > 0 ? `; no reach for: ${without.join(", ")}` : ""}${ended}.`,
+      `[lethal] al-runner-v3 reach of stopped tests (R1530): al-runner refused ${refs.length} test(s) because of an earlier test; ${tried} of them ran once alone, without a mutant, to see what they reach, and ${out.size} passed and can mark survivors (${wall} s with the daemon's start)${without.length > 0 ? `; no reach for: ${without.join(", ")}` : ""}${ended}.`,
     );
     return out;
   }
