@@ -106,6 +106,9 @@ reference. That run was resumed, carrying 63 verdicts measured by a different pu
 three verdict differences that are resume-vs-clean artifacts rather than nondeterminism — a
 real-looking signal read off an invalid reference.
 
+`rung1.resumed-run.report.json` and `rung1.run2-partial.report.json` are each from a run that was continued; whether the
+source was edited in between isn't recorded (R1521).
+
 ## Cost figures that supersede the plan's
 
 | quantity | plan assumed | measured |

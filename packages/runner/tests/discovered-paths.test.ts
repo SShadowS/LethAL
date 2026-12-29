@@ -238,7 +238,8 @@ test("5. sandbox-data's manifest is byte-identical from a `\\`-keyed snapshot an
   // manifest per-file-refusal.test.ts pins, checked there with `bcReachLine` stripped back to it).
   // PR-588: call/foreach/exit joined the measured list (was 83655a6d...).
   // R14: `ClassifyLevel`'s `empty-block` astHash, the only change (was d67ffd90...e669).
-  const pinned = "97edace571a192c65f244ec85c6f0d9bf8e32e0b252ae38da59cc9de916b9e41";
+  // R1521: `memberHash` holds where the member stands, the only change (was 97edace5...9e41).
+  const pinned = "083adc88dacfd9088d8700a91a975e500f75f700959e038cd70248b3d2fa94f7";
   // PR-209: `pinned` is the OLD default set's hash (`--profile slim`).
   expect(
     await hashOf(await generateMutationSet(fixtureDir, { ...SLIM_OPTIONS, emit: () => {} })),

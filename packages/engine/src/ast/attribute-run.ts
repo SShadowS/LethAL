@@ -3,8 +3,10 @@
  * schemata can hash a member WITH its attributes. One copy: runner's `memberRun` keeps its policy
  * (widen for a test procedure, narrow otherwise, `andTrivia` for R-371's parts) on top of this.
  */
+import { ALNodeKind } from "./node-kinds";
 import { ARM_MARKERS as PREPROC_BRANCH_MARKER, TRIVIA_KINDS as TRIVIA } from "./preproc-arms";
 import type { ALSyntaxNode } from "./syntax-node";
+import { isObjectContainer } from "./tree-walks";
 
 /** Every `attribute_item` in an `#if` that holds attributes only, every arm, in source order. */
 function attributesInConditional(n: ALSyntaxNode, out: ALSyntaxNode[] = []): ALSyntaxNode[] {
@@ -17,8 +19,9 @@ function attributesInConditional(n: ALSyntaxNode, out: ALSyntaxNode[] = []): ALS
 
 /**
  * R420: whether `n` is an `#if` whose every arm holds attributes only (comments and nested
- * attribute-only `#if`s allowed), with at least one attribute: `#if X [HandlerFunctions('H')]
- * #endif` in a member's attribute run. Its attributes belong to the member after it.
+ * attribute-only `#if`s allowed): `#if X [HandlerFunctions('H')] #endif` in a member's attribute
+ * run. Its attributes belong to the member after it. R1521: one with NO attribute (a `#pragma` or
+ * nothing in it) counts too: alc binds the attributes before it to the member after it.
  */
 function isAttributeConditional(n: ALSyntaxNode): boolean {
   if (n.rawKind !== "preproc_conditional") return false;
@@ -30,7 +33,7 @@ function isAttributeConditional(n: ALSyntaxNode): boolean {
         TRIVIA.has(x.rawKind) ||
         (x.rawKind === "preproc_conditional" && onlyAttributes(x)),
     );
-  return onlyAttributes(n) && attributesInConditional(n).length > 0;
+  return onlyAttributes(n);
 }
 
 /** Where an arm of a `preproc_conditional` starts. */
@@ -86,9 +89,10 @@ export function attributeRun(
       attributes.push(x);
       start = x.startIndex;
     } else if (widen && isAttributeConditional(x)) {
-      attributes.push(...attributesInConditional(x).reverse());
-      start = x.startIndex;
-      conditional = true;
+      const inside = attributesInConditional(x).reverse();
+      attributes.push(...inside);
+      if (inside.length > 0 || andTrivia) start = x.startIndex;
+      if (inside.length > 0) conditional = true;
     } else if (TRIVIA.has(x.rawKind)) {
       if (andTrivia) start = x.startIndex;
     } else {
@@ -119,3 +123,50 @@ export const spanText = (source: string, run: AttributeRun): string =>
  */
 export const memberSpanText = (source: string, member: ALSyntaxNode): string =>
   spanText(source, attributeRun(member, false, member.endIndex, true));
+
+/** The bodies a trigger's owner has: an object, field, action or control; a data item; an XMLport node. */
+const TRIGGER_BODIES: ReadonlySet<string> = new Set([
+  "declaration_body",
+  "report_body",
+  "xmlport_body",
+]);
+
+/**
+ * R1521: where `member` stands in its file, from the nearest owner out to the object: each enclosing block's header up to
+ * its `{` (`field(2; Alpha; Integer)`, `action(DoIt)`), or its node kind when it has none (an `#if`). A member's own text
+ * does not say whose it is, so the same trigger moved to another field looked unchanged. Two XMLport nodes may have the
+ * same header, so each step also counts the equal ones before it. The object's id is left out: renumbering moves no code.
+ * Undefined for a trigger that does not stand in its owner's body: an action opened in each arm of an `#if` has its header
+ * beside the trigger, so nothing here says whose it is.
+ */
+export function memberOwnerPath(source: string, member: ALSyntaxNode): string | undefined {
+  let body = member.parent;
+  while (body?.rawKind === "preproc_conditional") body = body.parent;
+  if (member.kind === ALNodeKind.trigger && !TRIGGER_BODIES.has(body?.rawKind ?? "")) {
+    return undefined;
+  }
+  const headerOf = (n: ALSyntaxNode, isObject: boolean): string => {
+    const brace = n.children.find((c) => c.rawKind === "{");
+    if (brace === undefined) return n.rawKind;
+    const id = isObject ? n.children.find((c) => c.rawKind === "integer") : undefined;
+    const from = n.startIndex;
+    return id === undefined || id.startIndex > brace.startIndex
+      ? source.slice(from, brace.startIndex).trim()
+      : source.slice(from, id.startIndex) + source.slice(id.endIndex, brace.startIndex).trim();
+  };
+  const path: string[] = [];
+  for (let owner = member.parent; owner !== null; owner = owner.parent) {
+    const { parent, startIndex, rawKind } = owner;
+    const isObject = parent === null || isObjectContainer(parent);
+    const header = headerOf(owner, isObject);
+    const equalBefore = isObject
+      ? 0
+      : parent.children.filter(
+          (c) =>
+            c.startIndex < startIndex && c.rawKind === rawKind && headerOf(c, false) === header,
+        ).length;
+    path.push(`${header}\0${equalBefore}`);
+    if (isObject) break;
+  }
+  return path.join("\0");
+}
