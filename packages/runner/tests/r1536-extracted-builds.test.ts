@@ -11,6 +11,17 @@ const NAMED = "28.4.1.100";
 const NEWER = "28.9.1.100";
 const OLDER = "28.4.1.99";
 
+const net = (version: string) => ({
+  "Microsoft.Dynamics.Nav.Server.runtimeconfig.json": JSON.stringify({
+    runtimeOptions: {
+      frameworks: [
+        { name: "Microsoft.AspNetCore.App", version: "9.0.0" },
+        { name: "Microsoft.NETCore.App", version },
+      ],
+    },
+  }),
+});
+
 describe("R1536: extractedBuilds", () => {
   test("no artifact folder: nothing", async () => {
     await withExtractedBuilds(async () => expect(extractedBuilds(NAMED, [])).toEqual({}));
@@ -46,16 +57,6 @@ describe("R1536: extractedBuilds", () => {
   // al-runner takes the .NET major from the newest build it finds, whatever folder it is given.
   // Red: compare file names only; or read `runtimeOptions.framework`, which al-runner does not.
   test("the same files, but another .NET, or none that al-runner can read: the other build counts", async () => {
-    const net = (version: string) => ({
-      "Microsoft.Dynamics.Nav.Server.runtimeconfig.json": JSON.stringify({
-        runtimeOptions: {
-          frameworks: [
-            { name: "Microsoft.AspNetCore.App", version: "9.0.0" },
-            { name: "Microsoft.NETCore.App", version },
-          ],
-        },
-      }),
-    });
     await withExtractedBuilds(async ({ extract }) => {
       const own = await extract(NAMED, { "Answer.dll": "1", ...net("8.0.0") });
       await extract(NEWER, { "Answer.dll": "1", ...net("8.0.5") });
@@ -79,7 +80,10 @@ describe("R1536: extractedBuilds", () => {
       });
       const unread = new ServiceFolders(NAMED, []);
       expect(unread.found.other).toEqual({ build: NEWER, only: [] });
-      expect(unread.warning()).toContain("no version that can be read");
+      expect(unread.warning()).toContain(
+        "names no .NET version that can be read, so al-runner can refuse every .NET call",
+      );
+      expect(unread.warning()).not.toMatch(/then uses|can be false|assemblyProbingPaths/);
       expect(await ten.changed(false)).toEqual([expect.stringContaining("(.NET not known)")]);
     });
   });
@@ -109,12 +113,12 @@ describe("R1536: ServiceFolders", () => {
   test("the warning names both builds and every way out, and is not said without another build", async () => {
     await withExtractedBuilds(async ({ extract }) => {
       expect(new ServiceFolders(NAMED, []).warning()).toBeUndefined();
-      await extract(NEWER, { "Answer.dll": "2", "New.dll": "2" });
+      await extract(NEWER, { "Answer.dll": "2", "New.dll": "2", ...net("8.0.0") });
       const without = new ServiceFolders(NAMED, []).warning();
       expect(without).toContain(`BC ${NAMED} (alRunnerV3.bcVersion) is not extracted`);
       expect(without).toContain(`extract BC ${NAMED}, or remove BC ${NEWER}`);
       expect(without).not.toContain("assemblyProbingPaths"); // the .NET version would still be the other's
-      await extract(NAMED, { "Answer.dll": "1" });
+      await extract(NAMED, { "Answer.dll": "1", ...net("8.0.0") });
       const beside = new ServiceFolders(NAMED, []).warning();
       expect(beside).toContain('"assemblyProbingPaths"');
       expect(beside).toContain("holds 1 assembly file(s) that BC");

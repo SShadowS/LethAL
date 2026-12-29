@@ -212,7 +212,7 @@ export class ServiceFolders {
     if (other === undefined) return undefined;
     const named = `BC ${this.bcVersion}`;
     const [example] = other.only;
-    const says = (dotnet: string | undefined) => dotnet ?? "no version that can be read";
+    const refuses = other.dotnet === undefined;
     const sameDotnet = own !== undefined && other.dotnet === ownDotnet;
     const cause =
       own === undefined
@@ -225,17 +225,21 @@ export class ServiceFolders {
               : sameDotnet
                 ? [`, and the files below its Add-ins could not be listed`]
                 : []),
-            ...(!sameDotnet
+            ...(!sameDotnet && !refuses
               ? [
-                  ` and names another .NET (${says(other.dotnet)}, ${named}: ${says(ownDotnet)}), which al-runner then uses`,
+                  ` and names another .NET (${other.dotnet}, ${named}: ${ownDotnet ?? "no version that can be read"}), which al-runner then uses`,
                 ]
               : []),
           ].join("")}`;
     const first = own === undefined ? `extract ${named}, or ` : "";
     // A folder of the user's brings a DLL, never another .NET.
-    const last = sameDotnet
-      ? `, or name the folder with the right DLL in "assemblyProbingPaths"`
-      : "";
-    return `[lethal] al-runner-v3-other-bc-build: ${cause}. al-runner can answer a .NET call with that build's files or .NET without a word, so a test can pass or fail otherwise than on ${named}, and a survivor or a kill can be false (R1536). To rule it out, ${first}remove BC ${other.build} from BcContainerHelper's artifact folder${last}.`;
+    const last =
+      sameDotnet && !refuses
+        ? `, or name the folder with the right DLL in "assemblyProbingPaths"`
+        : "";
+    const effect = refuses
+      ? `BC ${other.build} names no .NET version that can be read, so al-runner can refuse every .NET call, and a test that makes one is then not run`
+      : `al-runner can answer a .NET call with that build's files or .NET without a word, so a test can pass or fail otherwise than on ${named}, and a survivor or a kill can be false`;
+    return `[lethal] al-runner-v3-other-bc-build: ${cause}. ${effect} (R1536). To rule it out, ${first}remove BC ${other.build} from BcContainerHelper's artifact folder${last}.`;
   }
 }
