@@ -4,6 +4,7 @@ import { join } from "node:path";
 import type { MutantManifestEntry } from "@lethal/schemata";
 import { TAKE_OVER_PATHS, TakeOver, type TakeOverPath } from "../src/build-inputs";
 import { type HybridPlan, gateBatch } from "../src/hybrid-run";
+import { reuseSetupOf } from "../src/orchestrator";
 import type { MutantOutcome } from "../src/report";
 import { identityKeyOf, serializeKey } from "../src/selection";
 import { ResultsStore } from "../src/store";
@@ -99,6 +100,30 @@ describe("R1523: TakeOver", () => {
     for (const site of ["history", "resume", "resume-run", "snapshot"] as const)
       expect(store.runMayLend(run, session, { site })?.step).toBe("changed-during-run");
     store.close();
+  });
+
+  test("replay evidence: the store is not used once something changed", async () => {
+    const takeOver = new TakeOver();
+    const said: string[] = [];
+    type Args = Parameters<typeof reuseSetupOf>;
+    const setup = () =>
+      reuseSetupOf(
+        {
+          reuseMemo: {},
+          reuseRun: {},
+          caps: {},
+          emit: (e: { message: string }) => said.push(e.message),
+        } as unknown as Args[0],
+        { batchIndex: 0, snapshot: { lendingSession: { takeOver } } } as unknown as Args[1],
+        { reuse: { storePath: ":memory:" } } as unknown as Args[2],
+        {} as Args[3],
+      );
+    expect(await setup()).toBeUndefined(); // it went on, and stopped at the first part this stub does not have
+    takeOver.stop("the AL compiler");
+    expect(await setup()).toBeUndefined();
+    expect(said).toHaveLength(2);
+    expect(said[0]).not.toContain("changed during this run");
+    expect(said[1]).toContain("the AL compiler changed during this run");
   });
 
   test("hybrid: BC runs the mutant that v3's verdict stood for", () => {

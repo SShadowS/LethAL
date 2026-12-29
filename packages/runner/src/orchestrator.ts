@@ -4426,7 +4426,7 @@ function tierAllowsStoring(
  * PR-653: the reuse knob's batch-level key parts, or a warning that names what is missing and leaves reuse off for this
  * batch (the store is then neither read nor written). Called only with the knob on.
  */
-async function reuseSetupOf(
+export async function reuseSetupOf(
   scope: BatchScope,
   input: ScoreBatchInput,
   settings: BcReachPruneSettings,
