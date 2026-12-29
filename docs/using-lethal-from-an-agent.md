@@ -184,6 +184,18 @@ and `--tests-only` and `--exclude-test` give `tests-narrowed`. `--exclude-test` 
 run took 2 to 4 minutes on a quiet machine with 2 lanes. A good result says nothing about changed TESTS: they are not
 measured, and the summary says so (R1525). A deleted line adds no mutant; name the procedure's lines with `--lines`.
 
+**After a change to tests, use `--changed-tests`** (al-runner-v3 only). It needs one finished full run in the same `--db`,
+made with the same settings and with `"isolation": "test"` in the `alRunnerV3` section. Read `changedTests` in the report,
+not a score: `mutationScore` is null.
+- `mutants` holds those a changed or removed test had killed, measured with every covering test. A `survived` there is a
+  kill that was lost: strengthen the test.
+- `changedTests.answers` holds the other mutants the changed tests reach, measured with those tests alone. `not-killed`
+  is not a survivor, because the other tests were not asked.
+- `changedTests.planned.changed[].kills` of 0 means the older run cannot say whether that test became weaker: it only
+  recorded the first test that killed each mutant.
+- `changedTests.planned.plan.left` and `changedTests.checked.left` name the mutants it did not measure and why.
+- When the app changed too, the summary says so. Run `--changed-since` for that part; the two flags do not go together.
+
 **Backends.** `bcdev` is authoritative. `al-runner-v3` (the Rust al-runner, configured by the
 `alRunnerV3` section, Linux only, one worker) is offline and is NOT: its coverage is CONDITIONAL. A
 project holding an `#if`-wrapped object file of a shape the index has no rule for (two-arm,
@@ -406,9 +418,9 @@ The `instead` column is guidance.
 | `0` | The run completed. This says nothing about whether mutants survived. |
 | `1` | Error, including an argv the parse refuses. The message is on stderr. |
 | `3` | **Quarantined.** The run refused to vouch for its own verdicts. On `al-runner-v3` also: an error ended the run after its first verdict. `quarantined.reason` names the error and says whether the verdicts so far stand; `--resume` goes on from them. When it says they were taken back and none is left, `--resume` finds nothing to continue: run from scratch (R1432). |
-| `4` | **Nothing scored.** Every mutant errored; the run measured nothing. |
-| `7` | **Time budget reached.** `--time-budget` ran out; the report is partial, so run with `--resume` to continue (with a new `--progress-out` path: a resume refuses a file that already holds events, R1253). |
-| `8` | **No mutable lines.** `--lines` or `--changed-since` kept no mutation site; nothing ran and no report is written (`--dry-run` exits `8` too). A CI can treat it as a pass, but only for the app code: changed tests are not measured. With `--changed-since` the message says how many test files changed, or that LethAL could not check. Lines whose sites LethAL refused (hang-capable, an undecided `#if`) exit `1`, not `8`. With `--operator` or `--exclude-operator` an earlier check can exit `1` first. |
+| `4` | **Nothing scored.** Every mutant errored; the run measured nothing. With `--changed-tests`: every answer is "not known", or a changed test does not pass and the others decide nothing. |
+| `7` | **Time budget reached.** `--time-budget` ran out; the report is partial, so run with `--resume` to continue (with a new `--progress-out` path: a resume refuses a file that already holds events, R1253). A `--changed-tests` run cannot be resumed: run it again. |
+| `8` | **No mutable lines.** `--lines` or `--changed-since` kept no mutation site; nothing ran and no report is written (`--dry-run` exits `8` too). A CI can treat it as a pass, but only for the app code: changed tests are not measured. With `--changed-since` the message says how many test files changed, or that LethAL could not check. Lines whose sites LethAL refused (hang-capable, an undecided `#if`) exit `1`, not `8`. With `--operator` or `--exclude-operator` an earlier check can exit `1` first. `--changed-tests` exits `8` when no test changed (no report), and when the changed tests pass and decide nothing (with a report). |
 | `9` | **Survivors on the changed lines.** Only with `--fail-on-survivors`, which is refused (exit `1`) without `--lines` or `--changed-since`. Survivors that al-runner-v3 caveats are listed apart and do not count. Advisory by default. |
 | `10` | **Prune audit mismatch.** Only with the bcdev reach prune in mode `on`: an audit found a dropped test that failed under a mutation or reached its line, so every pruned survivor is an `error` (`prune-unchecked`) and the survivor list is not complete (`validity.caveats` carries `prune-audit-mismatch`). Quarantine (`3`) wins over it; it wins over `4`, `7` and `9`. |
 
