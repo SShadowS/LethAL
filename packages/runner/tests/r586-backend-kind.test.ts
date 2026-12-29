@@ -131,6 +131,8 @@ const CLASSIFIED: Readonly<Record<string, Readonly<Record<string, string>>>> = {
     '...(runnerBuild !== undefined && caps.kind === "al-runner-v3"': "v3",
     // PR-381, PR-387: the field is written on al-runner-v3 and bcdev reports.
     'input.caps.kind === "al-runner-v3" || isBcServer(input.caps.kind)': "v3-and-bcdev",
+    // R1530: the refused tests' counts exist on al-runner-v3 only
+    '...(input.caps.kind === "al-runner-v3" && input.refusedAtBaseline !== undefined': "v3",
   },
   // R1461: notRunCauses is built on al-runner-v3 only.
   "report-fold.ts": { 'statics.caps.kind === "al-runner-v3" && notRunList.length > 0': "v3" },

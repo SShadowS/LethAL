@@ -94,6 +94,7 @@ count must equal the number of sites it claims. An unclaimed site, or a count th
 | packages/runner/src/report.ts | runnerBuild !== undefined && caps.kind === "al-runner-v3" | 1 | same-as-bcdev | v3 build stamp |
 | packages/runner/src/report.ts | if (isBcdevClient(input.caps.kind)) { | 1 | new-arm | the client-no-coverage caveat (coverage off only) and client-mode-risks (every bcdev-client report) |
 | packages/runner/src/report.ts | input.caps.kind === "al-runner-v3" \|\| isBcServer(input.caps.kind) | 1 | same-as-bcdev | notRunAtBaseline is filled |
+| packages/runner/src/report.ts | input.caps.kind === "al-runner-v3" && input.refusedAtBaseline !== undefined | 1 | same-as-bcdev | the refused tests' counts are v3 only (R1530) |
 | packages/runner/src/report.ts | isBcServer(input.caps.kind) && | 1 | new-arm | nondebuggable-no-coverage: a BC server with coverage on, so a client-fenced run too (PR-511 amendment 4 item 6) |
 | packages/runner/src/report.ts | sessionKind.backendSessionKind !== | 1 | new-arm | session-kind-mismatch follows the client kind |
 | packages/runner/src/session-kind.ts | export function backendSessionKind( | 1 | new-arm | returns "client" for bcdev-client |
