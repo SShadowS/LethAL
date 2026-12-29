@@ -434,7 +434,12 @@ describe("changedTests: more roads to a mock", () => {
       (m) => m.replace("Manual;", "Manual;\n#if X\n    SingleInstance = true;\n#endif"),
     ],
     [
-      "hand-bound in only one of two arms",
+      "hand-bound in only the second of two arms",
+      (m) =>
+        `#if X\n${m.replace("    EventSubscriberInstance = Manual;\n", "")}#else\n${m}#endif\n`,
+    ],
+    [
+      "hand-bound in only the first of two arms",
       (m) =>
         `#if X\n${m}#else\n${m.replace("    EventSubscriberInstance = Manual;\n", "")}#endif\n`,
     ],
