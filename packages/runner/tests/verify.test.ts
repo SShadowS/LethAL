@@ -31,7 +31,7 @@ import { EquivalenceMarksError } from "../src/equivalence-marks";
 import { explain } from "../src/explain";
 import { bundleOfParts } from "../src/installed-bundle";
 import { NamedMutantError, type NamedMutantRequest } from "../src/named-mutants";
-import type { NamedMutantsConfig } from "../src/orchestrator";
+import { type NamedMutantsConfig, appFilesOf } from "../src/orchestrator";
 import type { MutantOutcome, SessionOutcome, SessionReport } from "../src/report";
 import { identityKeyOf, serializeKey, testKeyOf } from "../src/selection";
 import { type MutantVerdict, ResultsStore } from "../src/store";
@@ -620,6 +620,78 @@ describe("assertSourceUnchanged", () => {
     writeFileSync(join(dir, "app.json"), '{"id":"y"}');
     const manifest = await assertSourceUnchanged(source, SYMBOLS, tests).catch((e: unknown) => e);
     expect((manifest as VerifyError).reason).toBe("source-changed");
+  });
+
+  describe("R1542: the app's files other than AL", () => {
+    /** A target with a layout, and the run's record of it as the store gives it back. */
+    async function recorded() {
+      const { dir, tests, source } = await project();
+      writeFileSync(join(dir, "src", "Sheet.rdlc"), "layout 1");
+      const appFiles = await appFilesOf(dir, undefined, [], undefined);
+      expect(appFiles).toEqual({ "src/Sheet.rdlc": expect.any(String) });
+      const store = new ResultsStore(":memory:");
+      const runId = oneBatchRun(store, A1, [mutantRow("M0001", "survived")], dir);
+      store.recordSourceHash(runId, source.sourceSha256);
+      const inputs = { lethal: "a".repeat(64), appFiles, mutantTimeoutMs: 1000 };
+      store.setBuildInputs(runId, inputs);
+      const said: string[] = [];
+      const check = async () => {
+        const from = resolveVerifySource(store, parseVerifyRequest(A1, ["0/M0001"]));
+        const e = await assertSourceUnchanged(from, SYMBOLS, tests, (l) => said.push(l)).then(
+          () => undefined,
+          (err: unknown) => err as VerifyError,
+        );
+        return e === undefined ? "passes" : `${e.reason}: ${e.detail}`;
+      };
+      return { dir, store, runId, inputs, said, check };
+    }
+
+    // Red: drop the `appFilesProblem` call, or `buildInputs` in `resolveVerifySource`.
+    test("an edited, removed or added layout is source-changed and named; the old one back passes", async () => {
+      const { dir, said, check } = await recorded();
+      const layout = join(dir, "src", "Sheet.rdlc");
+      expect(await check()).toBe("passes");
+      writeFileSync(layout, "layout 2");
+      expect(await check()).toMatch(/^source-changed: .*src\/Sheet\.rdlc \(changed\)/);
+      rmSync(layout);
+      expect(await check()).toMatch(/^source-changed: .*src\/Sheet\.rdlc \(removed\)/);
+      writeFileSync(layout, "layout 1");
+      writeFileSync(join(dir, "src", "App.da-DK.xlf"), "x");
+      expect(await check()).toMatch(/^source-changed: .*src\/App\.da-DK\.xlf \(added\)/);
+      rmSync(join(dir, "src", "App.da-DK.xlf"));
+      expect(await check()).toBe("passes");
+      expect(said).toEqual([]);
+    });
+
+    // Red: drop `BESIDE_THE_APP`; drop the marks file from the exceptions.
+    test("the run's own report and store in the project, and new or edited marks, do not refuse", async () => {
+      const { dir, store, runId, inputs, check } = await recorded();
+      for (const f of ["out.json", "events.ndjson", "lethal.sqlite", "lethal.sqlite-wal"])
+        writeFileSync(join(dir, f), "x");
+      writeFileSync(join(dir, "lethal.equivalent.json"), "1");
+      expect(await check()).toBe("passes");
+      const appFiles = { ...inputs.appFiles, "lethal.equivalent.json": "0".repeat(64) };
+      store.setBuildInputs(runId, { ...inputs, appFiles });
+      expect(await check()).toBe("passes");
+      // A recorded file of such a kind counts.
+      store.setBuildInputs(runId, {
+        ...inputs,
+        appFiles: { ...appFiles, "out.json": "0".repeat(64) },
+      });
+      expect(await check()).toMatch(/out\.json \(changed\)/);
+    });
+
+    // Red: read a `null` list as "nothing to compare"; drop the line for an old run.
+    test("files that changed during the run refuse; a run from before R1523 passes and says so", async () => {
+      const { store, runId, inputs, said, check } = await recorded();
+      store.setBuildInputs(runId, { ...inputs, appFiles: null });
+      expect(await check()).toMatch(/^source-changed: run \d+ does not say/);
+      expect(said).toEqual([]);
+      store.db.run("UPDATE runs SET build_inputs = NULL");
+      expect(await check()).toBe("passes");
+      expect(said).toHaveLength(1);
+      expect(said[0]).toContain("before R1523");
+    });
   });
 
   test("an unchanged project with its tests beside it passes the source check", async () => {
@@ -2393,6 +2465,12 @@ describe("C02-09: gap ids", () => {
       await hashTargetSource(projectDir, []),
       over.coveringTests,
     );
+    // R1542: as a run records them; without it every verify says that they are not known.
+    store.setBuildInputs(runId, {
+      lethal: "a".repeat(64),
+      appFiles: await appFilesOf(projectDir, undefined, [], undefined),
+      mutantTimeoutMs: 1000,
+    });
     for (const ref of over.baseline ?? [{ codeunitId: 50100, codeunitName: "T", method: "M" }]) {
       store.recordTestResult(runId, null, null, ref, "pass", 1);
     }

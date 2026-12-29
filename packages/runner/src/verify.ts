@@ -12,8 +12,9 @@ import { InstalledArtifactError } from "./artifact";
 import { killMessageOf, looksLikeAssertionFailure } from "./assertion-screen";
 import { isBcdevClientName } from "./backend";
 import type { CoverageMode, ExecutionBackend, TestMethodRef } from "./backend";
-import { hashTargetSource } from "./baseline-snapshot";
+import { hashTargetSource, readTargetSource } from "./baseline-snapshot";
 import type { BcDevMcpBackend } from "./bcdev-backend";
+import type { BuildInputs } from "./build-inputs";
 import { monoNow } from "./clock";
 import {
   ClosedWorldChangedError,
@@ -34,6 +35,7 @@ import {
 } from "./digest-inputs";
 import { discoverTests } from "./discovery";
 import {
+  EQUIVALENCE_MARKS_FILENAME,
   type EquivalenceMark,
   EquivalenceMarksError,
   applyEquivalenceMarks,
@@ -59,12 +61,14 @@ import {
   type NamedMutantsConfig,
   type UnmutatedRun as NamedUnmutatedRun,
   type SessionConfig,
+  appFilesOf,
   qualifiedTestName,
   runNamedMutants,
 } from "./orchestrator";
 import { effectiveBuildSymbols, sameBuildSymbols } from "./preprocessor-symbols";
 import { type SessionOutcome, mutantRef } from "./report";
 import { identityKeyOf, memberGroupNameOf, serializeKey, testKeyOf } from "./selection";
+import { changedFiles } from "./session-inputs";
 import {
   type CarryHidden,
   DuplicateArtifactRecordError,
@@ -325,6 +329,8 @@ export interface VerifySource {
   /** R759: what the source run left out of its own suite (`--tests-only`, `--exclude-test`).
    *  `null` or absent: recorded before R759, so nothing is known to be left out. */
   readonly testNarrowing?: TestNarrowing | null;
+  /** R1542: what the source run was built with. `null` or absent: recorded before R1523. */
+  readonly buildInputs?: Pick<BuildInputs, "appFiles"> | null;
   readonly targets: ReadonlyArray<{
     readonly batchIndex: number;
     readonly mutantCode: string;
@@ -670,6 +676,7 @@ export function resolveVerifySource(store: ResultsStore, req: VerifyRequest): Ve
     numberingDigest: run.numberingDigest,
     dependencySourceSha256: run.dependencySourceSha256,
     testNarrowing: run.testNarrowing,
+    buildInputs: run.buildInputs,
     targets,
     rows: [...rows.values()].map((r) => ({
       mutantCode: r.mutantCode,
@@ -769,15 +776,53 @@ export class TestProjectNestedError extends Error {
   }
 }
 
+/** A file of a kind LethAL or its user writes beside the app: reports, stores, logs, configs, notes. */
+const BESIDE_THE_APP = /\.(json|ndjson|sqlite|sqlite3|db|log|txt|md)(-wal|-shm|-journal)?$/i;
+
+/**
+ * R1542: why the app's other files (layouts, translations, resources: `BuildInputs.appFiles`) are not those the installed
+ * build was made from; `undefined` when they are, or when the run recorded none (`logged` then says so). The marks file
+ * is left out: a reader adds marks between the run and the verify. An ADDED file of `BESIDE_THE_APP` does not count: the
+ * run's own `--out` and `--db` were not recorded, and verify does not know their paths. A changed or removed one does.
+ */
+async function appFilesProblem(
+  source: VerifySource,
+  log: (line: string) => void,
+): Promise<string | undefined> {
+  if (source.buildInputs == null) {
+    log(
+      `[lethal] verify: run ${source.runId} did not record the app's files other than AL (it ran before R1523), so an edit of a layout, translation or resource since then is not noticed (R1542). If you edited one, run lethal run again.`,
+    );
+    return undefined;
+  }
+  const was = source.buildInputs.appFiles;
+  if (was === null)
+    return `run ${source.runId} does not say which layouts, translations and resources the installed build holds: a file or the compiler changed during that run, or a file could not be read`;
+  const now = await appFilesOf(
+    source.projectPath,
+    (await readTargetSource(source.projectPath)).get("app.json"),
+    [],
+    undefined,
+  );
+  if (now === null)
+    return `the layouts, translations and resources of ${source.projectPath} could not be read, so they cannot be compared with the installed build's`;
+  const added = Object.keys(now).filter((f) => was[f] === undefined && BESIDE_THE_APP.test(f));
+  const files = changedFiles(was, now, new Set([EQUIVALENCE_MARKS_FILENAME, ...added]));
+  return files.length === 0
+    ? undefined
+    : `the installed build was made with other files than ${source.projectPath} holds now: ${files.slice(0, 5).join(", ")}${files.length > 5 ? ` and ${files.length - 5} more` : ""}`;
+}
+
 /**
  * Decision 8. Recomputes the target's source hash with the SAME function and preprocessor symbols
- * the source run recorded it with. Reads the project's files; never a server. R-260: a nested test
- * project is refused first, by name, so a test edit there never reads as `source-changed`.
+ * the source run recorded it with, and compares the app's other files (R1542). Reads the project's files; never a server.
+ * R-260: a nested test project is refused first, by name, so a test edit there never reads as `source-changed`.
  */
 export async function assertSourceUnchanged(
   source: VerifySource,
   preprocessorSymbols: readonly string[],
   testDir: string,
+  log: (line: string) => void = () => {},
 ): Promise<void> {
   await assertProjectReadable(source.projectPath);
   await assertTestProjectSeparate(source.projectPath, testDir);
@@ -790,6 +835,12 @@ export async function assertSourceUnchanged(
       `the installed build was made from other source than ${source.projectPath} holds now (a .al file, app.json or a preprocessor symbol changed; a version-only bump does not count); run lethal run again, then verify with its artifact id.`,
     );
   }
+  const other = await appFilesProblem(source, log);
+  if (other !== undefined)
+    throw new VerifyError(
+      "source-changed",
+      `${other}; run lethal run again, then verify with its artifact id (R1542).`,
+    );
 }
 
 export interface VerifyPlan {
@@ -1911,7 +1962,8 @@ export async function runVerify(
         `run ${source.runId} recorded no build symbols (before R214), so its keys cannot be tied to one build; run lethal run again, then verify`,
       );
     }
-    await assertSourceUnchanged(source, deps.preprocessorSymbols, args.testDir);
+    const log = deps.log ?? ((line: string) => process.stderr.write(`${line}\n`));
+    await assertSourceUnchanged(source, deps.preprocessorSymbols, args.testDir, log);
     // R403: verify runs on bcdev only, so alc's set: the config's symbols plus the test app.json's.
     const testBuildSymbols = await effectiveBuildSymbols(
       args.testDir,
@@ -1933,7 +1985,7 @@ export async function runVerify(
       ].filter(([k]) => !measured.has(k)),
     );
     if (leftOut.size > 0) {
-      (deps.log ?? ((line: string) => process.stderr.write(`${line}\n`)))(
+      log(
         `[lethal] verify: run ${source.runId} left out ${leftOut.size} test(s) (its --tests-only / --exclude-test), so they are not new and not run: ${[...leftOut.values()].map((l) => l.test).join(", ")}.`,
       );
     }
@@ -1985,7 +2037,6 @@ export async function runVerify(
     }
 
     let res: Awaited<ReturnType<typeof runNamedMutants>> | undefined;
-    const log = deps.log ?? ((line: string) => process.stderr.write(`${line}\n`));
     let reach: ReachResult | undefined;
     // R259: the extra test runs R-384's cap already counts; set by `narrow` when the filter is on.
     let usedRuns = reachState.on ? undefined : plan.cap.s * plan.cap.n + 2 * plan.cap.n;
