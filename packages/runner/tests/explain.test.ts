@@ -88,6 +88,7 @@ function survivorMutant(
     astHash: `hash-${code}`,
     codeunitName: "Foo Mgt.",
     operatorMajor: 1,
+    memberHash: "5".repeat(64),
   };
 }
 
@@ -428,7 +429,6 @@ function fullCoverageReport(): SessionReport {
     ...survivorMutant("M0002", "object", false, 4),
     operatorName: "lethal.remove-assignment",
     equivalenceRisk: "value-rewrite",
-    memberHash: "5".repeat(64),
     gapId: "G1a2b3c4d5e02",
     blockStartLine: 41,
     blockEndLine: 46,
@@ -1105,8 +1105,7 @@ describe("explain — the admissibility rule, made executable", () => {
         file: m.file,
         numberingDigest: report.numberingDigest ?? "",
         fileSingleton: m.mutantCode !== "M0002",
-        // R1543: M0002 is the fixture's one row with a member hash.
-        ...(m.mutantCode === "M0002" ? { memberHash: "5".repeat(64) } : {}),
+        memberHash: "5".repeat(64), // R1543
         line: m.line,
         preprocessorSymbols: report.buildSymbols ?? [],
       })),

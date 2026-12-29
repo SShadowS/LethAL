@@ -5534,7 +5534,7 @@ export function renderConsole(r: SessionReport): string {
     const refused = e.refused ?? [];
     if (refused.length > 0) {
       lines.push(
-        `EQUIVALENCE MARKS REFUSED: ${refused.length} mark(s) cannot show that their key still names the mutant they were written for, so each mutant stays a plain survivor (R443). A key holds no file, and an edit, --only, --lines or a repaired header can hand it to another twin. Re-mark each: \`lethal explain <this report>\` prints every survivor's mark, with its proof fields, ready to paste into ${EQUIVALENCE_MARKS_FILENAME}:`,
+        `EQUIVALENCE MARKS REFUSED: ${refused.length} mark(s) cannot show that their key still names the mutant they were written for, so each mutant stays a plain survivor (R443). A key holds no file, and an edit, --only, --lines or a repaired header can hand it to another twin. Re-mark each: \`lethal explain <this report>\` prints every survivor's mark, with its proof fields, ready to replace the old one in ${EQUIVALENCE_MARKS_FILENAME}:`,
       );
       for (const x of refused) lines.push(`  ${refusedMarkLine(x)}`);
     }

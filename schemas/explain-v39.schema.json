@@ -363,9 +363,17 @@
           },
           "mark": {
             "type": "object",
-            "description": "R443: the whole mark to paste into lethal.equivalent.json's `marks`, with the proof a later run checks. Absent when the report records no numbering facts (a report from before R443).",
+            "description": "R443: the whole mark to paste into lethal.equivalent.json's `marks`, with the proof a later run checks. Absent when the report records no numbering facts (a report from before R443), or no hash of the procedure or trigger around the mutant (R1543).",
             "additionalProperties": false,
-            "required": ["key", "reason", "file", "numberingDigest", "fileSingleton"],
+            "required": [
+              "key",
+              "reason",
+              "file",
+              "numberingDigest",
+              "fileSingleton",
+              "memberHash",
+              "line"
+            ],
             "properties": {
               "key": { "type": "string", "description": "markKey, restated." },
               "reason": {
@@ -383,7 +391,7 @@
               },
               "memberHash": {
                 "type": "string",
-                "description": "R1543: a hash of the procedure or trigger the mutant stands in and of its place, for example the field a trigger belongs to. A later run applies the mark only while it is equal. Absent when the report's row has none: a mark without it is refused."
+                "description": "R1543: a hash of the procedure or trigger the mutant stands in and of its place, for example the field a trigger belongs to. A later run applies the mark only while it is equal."
               },
               "line": {
                 "type": "integer",
