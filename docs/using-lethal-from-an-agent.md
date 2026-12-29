@@ -592,7 +592,7 @@ placeholder), when no other code ran just before it. A lost answer looks the sam
     the baseline daemon and coverage; without it, or when the test does not pass alone, only the first half of the rule applies.
     The time budget, a stop, the memory bound or an error ends this step for the tests that are left. `refusedTestsNotTriedAlone`
     counts them and the tests whose run alone gave no usable coverage, the console line `(R1530)` names every test without such a reach, and `--resume` tries the ones left. The step costs
-    about one second per such test, and nothing when there is none. A `--changed-since` or `--lines` run pays for all of them too: it
+    about one second per such test in each batch, and nothing when there is none. A `--changed-since` or `--lines` run pays for all of them too: it
     has fewer mutants, but its baseline runs the whole suite.
   - `[v3-only-alone-tests]`: only tests that ran alone cover it (next points). The note names the test whose refusal caused it. In our check
     none of the rows with only this reason was false. The invented case in [R1530](roadmap/R1530.md) shows that it can happen.

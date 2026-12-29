@@ -695,6 +695,7 @@ The table and the counts were pre-committed in `itest/v3-stopped-alone-leg.ts` b
 - **Why `S4` is stopped** (measured on edge-add508f78, seven variants): both must hold. `S1_WritesARow` writes a row under `AutoRollback`, and `S3` runs `Commit()` before it takes the number. Without one of them al-runner runs `S4`.
 - **The 8 mutants all survive.** Five are marked, by `S4` alone (lines 7, 8, 9 twice and 11). The three on line 10 are NOT: `S4` reaches their procedure but not their statement, so a mark by procedure fails the leg.
 - **Counts:** 1 test refused, 0 of unknown reach, 0 not tried alone, 5 reached, 5 marked. The console line `reach of stopped tests (R1530)` comes once, with 1 refused, 1 run alone, 1 passed.
+- **The baseline runs through a daemon,** as in a normal run with this transport: the step uses that daemon only. The second live run lacked the setting, so nothing was marked and the leg failed.
 - **Warning set:** none (predicted).
 - **When al-runner serves `S4`** (it has been asked to), the leg fails with "SA: this build serves Stopped Tests.S4_StoppedAtTheRead ...: the leg has no subject", before anything else. Give it another test that is refused because of an earlier one.
 

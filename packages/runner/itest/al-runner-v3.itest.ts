@@ -2568,6 +2568,7 @@ async function legSA(scratch: string): Promise<void> {
       selectorObjectId: SA_IDS.selectorId,
       sourceProjectDir: projectDir,
       transport: "serve-entries",
+      daemonBaseline: true, // as the CLI does with this transport; the step runs on that daemon only
     }),
   );
   // The step says its line on the console only, so it is read there.
