@@ -102,6 +102,7 @@ describe("planMeasurement: which mutants", () => {
     ["changed", "m", "other"],
     ["not known then", null, "m"],
     ["not known now", "m", undefined],
+    ["not known on either side", null, undefined],
   ])("its procedure is %s: the older word does not hold", (_n, was, is) => {
     const { memberHash: _m, ...bare } = mutant("M1");
     const now = is === undefined ? bare : { ...bare, memberHash: is };
@@ -281,6 +282,20 @@ describe("checkPlan: each sum fails when something is dropped", () => {
     const run = () => checkPlan(p, { ...plan, ...over });
     expect(run).toThrow(PlanSumError);
     expect(run).toThrow(message);
+  });
+
+  test("one of two twins under a reason", () => {
+    const twins = inputs({
+      was: [row(1), row(2)],
+      killedBy: [T, T],
+      is: [mutant("M1"), mutant("M2")],
+    });
+    const whole = planMeasurement(twins);
+    const lostKiller = new Map([...whole.lostKiller].filter(([id]) => id === "M1"));
+    const left = new Map([["M2", { why: "not-reached" as const, killers: [] }]]);
+    expect(() => checkPlan(twins, { ...whole, lostKiller, left })).toThrow(
+      /row 1 .*not measured again/,
+    );
   });
 
   test("two mutants with one id", () => {
