@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**41 of 1487 records have work left (`tracked: PR-NNN` names the coord task).**
+**44 of 1490 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -485,6 +485,9 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1519** · al-runner v3 with `LETHAL_V3_REACH_PRUNE=on`: a partly pruned survivor is stored as if every covering test had run, so a later run without the switch can borrow it through `--skip-known-survivors` · [R1519.md](docs/roadmap/R1519.md) · tracked: PR-979
 - **R1521** · A trigger moved to another field, action or control with the same text looks unchanged to the carry rule: `--resume` gives it the old kill and `--skip-known-survivors` the old survivor, without a run · [R1521.md](docs/roadmap/R1521.md) · done (d15e337cd)
 - **R1523** · A resume does not notice an edit in a file of the app that is not AL (a report layout, a translation, a resource): it carries the old kill, although no test may fail now · [R1523.md](docs/roadmap/R1523.md) · tracked: PR-983
+- **R1526** · A .NET DLL replaced under the same path in an assembly probing folder is noticed by nothing: `--resume` and `--skip-known-survivors` can take over old verdicts · [R1526.md](docs/roadmap/R1526.md) · tracked: PR-993
+- **R1527** · Stored replay evidence of the BC reach prune (`LETHAL_BC_REACH_PRUNE_REUSE=1`) is used again after a change of a layout, of the AL compiler or of LethAL itself · [R1527.md](docs/roadmap/R1527.md) · tracked: PR-994
+- **R1528** · The hybrid gate (`--hybrid-from`) does not compare the app's layouts, translations and resources with those of the al-runner report, so an old al-runner verdict can stand after such an edit · [R1528.md](docs/roadmap/R1528.md) · tracked: PR-994
 
 ## Product gaps a real project hits
 
