@@ -1145,6 +1145,7 @@ describe("ResultsStore resume queries (R47)", () => {
     expect(store.mutantVerdicts(id)).toEqual([
       {
         rowId: 1,
+        line: 3,
         astHash: "h",
         codeunitName: "C",
         procedureName: "Post",

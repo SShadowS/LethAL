@@ -289,6 +289,7 @@ export interface MutantVerdictRow {
 /** `mutantVerdicts`' row, with its key in the store: `killers` names the test of a kill by it. */
 export interface StoredVerdictRow extends MutantVerdictRow {
   readonly rowId: number;
+  readonly line: number;
 }
 
 /** The test that killed a mutant, resolved: `killing_test` alone is a bare method name. */
@@ -2077,12 +2078,13 @@ export class ResultsStore {
              (SELECT w.note FROM degraded_windows w WHERE w.run_id = m.run_id)) AS lost_note,
            ${IN_DEGRADED_WINDOW_SQL} AS in_window, m.batch_index AS batch_index,
            killing_test, failure_note, killing_test_failure, kill_position, stop_evidence, kill_reproduced,
-           reproduced_failure, duration_ms, runner, covering_tests, coverage_attribution, unplaceable, identity_ordinal, file, member_hash,
+           reproduced_failure, duration_ms, runner, covering_tests, coverage_attribution, unplaceable, identity_ordinal, file, line, member_hash,
            reach
          FROM mutants m WHERE m.run_id = ?`,
       )
       .all(runId) as Array<{
       row_id: number;
+      line: number;
       stored_verdict: string;
       lost_note: string | null;
       in_window: number;
@@ -2127,6 +2129,7 @@ export class ResultsStore {
             };
       return {
         rowId: r.row_id,
+        line: r.line,
         identityOrdinal: r.identity_ordinal ?? 0,
         file: r.file,
         batchIndex: r.batch_index,

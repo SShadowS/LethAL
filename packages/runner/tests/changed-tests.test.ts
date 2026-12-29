@@ -116,10 +116,44 @@ const without = (files: Files, file: string): Files =>
 
 describe("changedTests", () => {
   test("nothing changed, nothing counts; an edit nobody reaches does not count either", () => {
-    const none = { changed: [], added: [], gone: [], codeunits: [], thenTests: [] };
+    const none = { changed: [], added: [], gone: [], codeunits: [], thenTests: [], unseen: [] };
     expect(compare(BASE, BASE)).toEqual(none);
     const unused = edit(BASE, "helper.al", "Unused()\n    begin", `Unused()\n    ${EDIT}`);
     expect(names(compare(BASE, unused))).toEqual([]);
+  });
+
+  describe("unseen: edited code that no test is seen to reach", () => {
+    const unseen = (was: Files, is: Files) => compare(was, is).unseen;
+    const unused = edit(BASE, "helper.al", "Unused()\n    begin", `Unused()\n    ${EDIT}`);
+    test("the edited procedure alone, and not its codeunit", () => {
+      const got = unseen(BASE, unused);
+      expect(got).toHaveLength(1);
+      expect(got[0]?.toLowerCase()).toContain("unused");
+      expect(unseen(unused, BASE)).toEqual(got);
+    });
+    test("an object of its own, new, gone or edited", () => {
+      const lone = `codeunit 50130 "Lone"\n{\n    procedure P()\n    begin\n    end;\n}\n`;
+      const more = { ...BASE, "lone.al": lone };
+      for (const got of [unseen(BASE, more), unseen(more, BASE)])
+        expect(got.some((k) => k.includes("50130"))).toBe(true);
+      expect(unseen(more, edit(more, "lone.al", "begin", EDIT))).toHaveLength(1);
+    });
+    test("not what a test, a mock or its helper reaches: those tests count as changed", () => {
+      for (const file of ["a.al", "helper.al", "mock.al", "mockhelper.al"]) {
+        const c = compare(BASE, edit(BASE, file, "begin", EDIT));
+        expect([file, c.unseen, c.changed.length > 0]).toEqual([file, [], true]);
+      }
+    });
+    test("not an unread procedure that a test started or stopped calling", () => {
+      const called = edit(
+        unused,
+        "helper.al",
+        "Go()\n    begin",
+        "Go()\n    begin\n        Unused();",
+      );
+      expect(unseen(BASE, called)).toEqual([]);
+      expect(unseen(called, BASE)).toEqual([]);
+    });
   });
 
   test("an edited helper counts for the test that reaches it, and takes its whole codeunit", () => {

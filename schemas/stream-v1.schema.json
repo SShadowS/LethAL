@@ -4384,6 +4384,7 @@
             "changed",
             "added",
             "gone",
+            "unseen",
             "probeTests",
             "probeMs",
             "probeNotGreen"
@@ -4482,6 +4483,12 @@
             "everyTest": {
               "type": "string"
             },
+            "unseen": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
             "probeTests": {
               "type": "number"
             },
@@ -4498,75 +4505,47 @@
               "type": "object",
               "additionalProperties": false,
               "required": [
-                "lostKiller",
-                "killerUnknown",
+                "asked",
                 "reached",
-                "killedByUnchanged",
                 "notReached",
                 "left",
-                "goneMutants",
-                "refusedToday",
-                "noneReaches",
-                "reachesLess"
+                "noneReaches"
               ],
               "properties": {
-                "lostKiller": {
+                "asked": {
                   "type": "array",
                   "items": {
                     "type": "object",
                     "additionalProperties": false,
                     "required": [
-                      "site",
-                      "killers",
-                      "wasKill"
+                      "mutantCode",
+                      "file",
+                      "line",
+                      "operatorName",
+                      "codeunitName",
+                      "procedureName"
                     ],
                     "properties": {
-                      "site": {
-                        "type": "object",
-                        "additionalProperties": false,
-                        "required": [
-                          "mutantCode",
-                          "file",
-                          "line",
-                          "operatorName",
-                          "codeunitName",
-                          "procedureName"
-                        ],
-                        "properties": {
-                          "mutantCode": {
-                            "type": "string"
-                          },
-                          "file": {
-                            "type": "string"
-                          },
-                          "line": {
-                            "type": "number"
-                          },
-                          "operatorName": {
-                            "type": "string"
-                          },
-                          "codeunitName": {
-                            "type": "string"
-                          },
-                          "procedureName": {
-                            "type": "string"
-                          }
-                        }
+                      "mutantCode": {
+                        "type": "string"
                       },
-                      "killers": {
-                        "type": "array",
-                        "items": {
-                          "type": "string"
-                        }
+                      "file": {
+                        "type": "string"
                       },
-                      "wasKill": {
-                        "type": "boolean"
+                      "line": {
+                        "type": "number"
+                      },
+                      "operatorName": {
+                        "type": "string"
+                      },
+                      "codeunitName": {
+                        "type": "string"
+                      },
+                      "procedureName": {
+                        "type": "string"
                       }
                     }
                   }
-                },
-                "killerUnknown": {
-                  "type": "number"
                 },
                 "reached": {
                   "type": "array",
@@ -4602,9 +4581,6 @@
                       }
                     }
                   }
-                },
-                "killedByUnchanged": {
-                  "type": "number"
                 },
                 "notReached": {
                   "type": "number"
@@ -4656,29 +4632,100 @@
                         "enum": [
                           "unknown-reach",
                           "not-reached-changed",
-                          "probe-missed",
-                          "killer-gone"
+                          "probe-missed"
                         ]
                       }
                     }
                   }
                 },
-                "goneMutants": {
-                  "type": "number"
-                },
-                "refusedToday": {
-                  "type": "number"
-                },
                 "noneReaches": {
                   "type": "boolean"
-                },
-                "reachesLess": {
-                  "type": "array",
-                  "items": {
+                }
+              }
+            }
+          }
+        },
+        "older": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "rows",
+            "kills",
+            "errors"
+          ],
+          "properties": {
+            "rows": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "row",
+                  "was",
+                  "file",
+                  "line",
+                  "operatorName",
+                  "codeunitName",
+                  "procedureName",
+                  "together",
+                  "mutants",
+                  "asked"
+                ],
+                "properties": {
+                  "row": {
+                    "type": "number"
+                  },
+                  "was": {
+                    "type": "string",
+                    "enum": [
+                      "kill",
+                      "error"
+                    ]
+                  },
+                  "file": {
+                    "type": "string"
+                  },
+                  "line": {
+                    "type": "number"
+                  },
+                  "operatorName": {
+                    "type": "string"
+                  },
+                  "codeunitName": {
+                    "type": "string"
+                  },
+                  "procedureName": {
+                    "type": "string"
+                  },
+                  "killer": {
+                    "type": "string"
+                  },
+                  "together": {
+                    "type": "boolean"
+                  },
+                  "mutants": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "asked": {
+                    "type": "boolean"
+                  },
+                  "notHeld": {
+                    "type": "string"
+                  },
+                  "noAnswer": {
                     "type": "string"
                   }
                 }
               }
+            },
+            "kills": {
+              "type": "number"
+            },
+            "errors": {
+              "type": "number"
             }
           }
         },
@@ -4697,6 +4744,7 @@
         "type",
         "batchIndex",
         "checked",
+        "rows",
         "seq"
       ],
       "properties": {
@@ -4713,7 +4761,6 @@
             "notGreen",
             "flipped",
             "left",
-            "killerNotGreen",
             "batches"
           ],
           "properties": {
@@ -4776,21 +4823,92 @@
                     "enum": [
                       "unknown-reach",
                       "not-reached-changed",
-                      "probe-missed",
-                      "killer-gone"
+                      "probe-missed"
                     ]
                   }
                 }
               }
             },
-            "killerNotGreen": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            },
             "batches": {
               "type": "number"
+            }
+          }
+        },
+        "rows": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "holds",
+            "fails",
+            "noLoss",
+            "redCovers"
+          ],
+          "properties": {
+            "holds": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              }
+            },
+            "fails": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "row",
+                  "why"
+                ],
+                "properties": {
+                  "row": {
+                    "type": "number"
+                  },
+                  "why": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "noLoss": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "row",
+                  "why"
+                ],
+                "properties": {
+                  "row": {
+                    "type": "number"
+                  },
+                  "why": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "redCovers": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "mutantCode",
+                  "tests"
+                ],
+                "properties": {
+                  "mutantCode": {
+                    "type": "string"
+                  },
+                  "tests": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
             }
           }
         },

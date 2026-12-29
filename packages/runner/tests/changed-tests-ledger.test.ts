@@ -1,0 +1,177 @@
+import { describe, expect, test } from "bun:test";
+import type { MutantManifestEntry } from "@lethal/schemata";
+import {
+  type ChangedTestsOlderRow,
+  LEDGER_WHY,
+  type LedgerFacts,
+  LedgerSumError,
+  ledgerOf,
+} from "../src/changed-tests-ledger";
+
+/** A kill by an unchanged test, its mutant proven: nothing but the baseline is missing. */
+const kill = (over: Partial<ChangedTestsOlderRow> = {}): ChangedTestsOlderRow => ({
+  row: 1,
+  was: "kill",
+  file: "app.al",
+  line: 3,
+  operatorName: "op",
+  codeunitName: "App",
+  procedureName: "Post",
+  killer: "Other.U",
+  together: false,
+  mutants: ["M1"],
+  asked: false,
+  ...over,
+});
+const asked = (over: Partial<ChangedTestsOlderRow> = {}) =>
+  kill({ asked: true, notHeld: "asked", killer: "Changed.T", ...over });
+
+type Check = LedgerFacts["checks"][number];
+const check = (rows: Partial<Check["rows"]> = {}, stands = true): Check => ({
+  rows: { holds: [1], fails: [], noLoss: [], redCovers: [], ...rows },
+  stands,
+});
+type Outcome = LedgerFacts["outcomes"][number];
+const ended = (
+  mutantId: string,
+  verdict: Outcome["verdict"],
+  over: Partial<Outcome> = {},
+): Outcome => ({ mutant: { mutantId } as MutantManifestEntry, verdict, ...over });
+
+function ledger(row: ChangedTestsOlderRow, over: Partial<LedgerFacts> = {}) {
+  return ledgerOf({
+    older: [row],
+    olderKills: row.was === "kill" ? 1 : 0,
+    olderErrors: row.was === "error" ? 1 : 0,
+    apart: [],
+    checks: [check()],
+    outcomes: [],
+    answeredKilled: new Map(),
+    ...over,
+  });
+}
+/** The one row's state in words. */
+function state(row: ChangedTestsOlderRow, over: Partial<LedgerFacts> = {}): string {
+  const l = ledger(row, over);
+  const [done, open] = [l.settled[0], l.notKnown[0]];
+  if (open !== undefined) return `not known: ${open.why}`;
+  if (done !== undefined) return [done.now, done.by].filter((x) => x !== undefined).join(" by ");
+  return l.kills.held === 1 ? "held" : l.kills.heldApart === 1 ? "apart" : "nowhere";
+}
+
+describe("held: each line of the proof, failing alone", () => {
+  test("every line holds", () => {
+    expect(state(kill())).toBe("held");
+    expect(state(kill(), { checks: [check(), check()] })).toBe("held");
+  });
+  test("something was against it before the baseline", () => {
+    expect(state(kill({ notHeld: "a reason nobody foresaw" }))).toBe(
+      "not known: a reason nobody foresaw",
+    );
+  });
+  test("it is an error, or was asked, and nothing says why it is not held", () => {
+    expect(state(kill({ was: "error" }))).toBe(`not known: ${LEDGER_WHY.noReason}`);
+    expect(state(kill({ asked: true, mutants: [] }))).toBe(`not known: ${LEDGER_WHY.noReason}`);
+  });
+  test("no baseline, or only one that was taken back", () => {
+    for (const checks of [[], [check({}, false)]])
+      expect(state(kill(), { checks })).toBe(`not known: ${LEDGER_WHY.noBaseline}`);
+  });
+  test("one of two baselines says no", () => {
+    const no = check({ holds: [], fails: [{ row: 1, why: "red" }] });
+    expect(state(kill(), { checks: [check(), no] })).toBe("not known: red");
+    expect(state(kill(), { checks: [no, check()] })).toBe("not known: red");
+    // The one that says no was taken back.
+    expect(state(kill(), { checks: [check(), { ...no, stands: false }] })).toBe("held");
+  });
+  test("the default: a baseline that says nothing of the row is no proof", () => {
+    expect(state(kill(), { checks: [check({ holds: [] })] })).toBe(
+      `not known: ${LEDGER_WHY.noReason}`,
+    );
+  });
+  test("counted apart, never as held, when the proof is not full", () => {
+    const l = ledger(kill(), { apart: ["the app changed"] });
+    expect(l.kills).toEqual({ all: 1, held: 0, heldApart: 1, killed: 0, lost: 0, notKnown: 0 });
+  });
+  test("not held, but a test kills it in this run: still killed; not killed says nothing", () => {
+    const row = kill({ notHeld: "its procedure changed" });
+    expect(state(row, { answeredKilled: new Map([["M1", "Changed.T"]]) })).toBe(
+      "killed by Changed.T",
+    );
+    expect(state(row, { outcomes: [ended("M1", "survived")] })).toBe(
+      "not known: its procedure changed",
+    );
+  });
+});
+
+describe("asked", () => {
+  const go = (outcome: Outcome | undefined, over: Partial<LedgerFacts> = {}, row = asked()) =>
+    state(row, { outcomes: outcome === undefined ? [] : [outcome], ...over });
+
+  test("still killed, by whom if that is known", () => {
+    const by = (coveringTests: readonly string[]) =>
+      go(ended("M1", "killed", { killingTest: "T", coveringTests }));
+    expect(by(["Changed.T", "Other.U"])).toBe("killed by Changed.T");
+    expect(by(["Changed.T", "Other.T"])).toBe("killed");
+    expect(go(ended("M1", "timeout-killed"))).toBe("killed");
+  });
+  test("lost", () => {
+    expect(go(ended("M1", "survived"))).toBe("not-killed");
+    expect(go(ended("M1", "no-coverage"))).toBe("not-reached");
+    const { kills } = ledger(asked(), { outcomes: [ended("M1", "survived")] });
+    expect(kills).toMatchObject({ lost: 1, notKnown: 0 });
+  });
+  test("a red test that covers it is named beside a lost kill only", () => {
+    const checks = [check({ redCovers: [{ mutantCode: "M1", tests: ["Other.R"] }] })];
+    const of = (verdict: Outcome["verdict"]) =>
+      ledger(asked(), { checks, outcomes: [ended("M1", verdict)] }).settled[0]?.redTests;
+    expect(of("survived")).toEqual(["Other.R"]);
+    expect(of("killed")).toBeUndefined();
+  });
+  test("no result, an error, a verdict nobody foresaw", () => {
+    expect(go(undefined)).toBe(`not known: ${LEDGER_WHY.notMeasured}`);
+    expect(go(ended("M1", "error", { failureNote: "BC said no" }))).toBe("not known: BC said no");
+    expect(go(ended("M1", "known-survivor"))).toBe("not known: its mutant ended as known-survivor");
+  });
+  test("the older killer was not there to try: a kill counts, its absence does not", () => {
+    const checks = [check({ noLoss: [{ row: 1, why: "red" }] }, false)];
+    for (const v of ["survived", "no-coverage"] as const)
+      expect(go(ended("M1", v), { checks })).toBe("not known: red");
+    expect(go(ended("M1", "killed"), { checks })).toBe("killed");
+  });
+  test("a kill by several codeunits: only a walk over them can say that it is lost", () => {
+    const row = asked({ together: true });
+    const with_ = (failureNote?: string) =>
+      go(ended("M1", "survived", failureNote === undefined ? {} : { failureNote }), {}, row);
+    expect(with_("x [singleinstance-carry-walked] y")).toBe("not-killed");
+    for (const note of [undefined, "[singleinstance-carry-walk-failed: skipped]"])
+      expect(with_(note)).toBe(`not known: ${LEDGER_WHY.noWalk}`);
+  });
+  test("something says that no result can settle it", () => {
+    const row = asked({ noAnswer: "one is missing" });
+    expect(go(ended("M1", "killed"), {}, row)).toBe("not known: one is missing");
+  });
+  test("it can be two mutants: only one answer for both is an answer", () => {
+    const row = asked({ mutants: ["M1", "M2"] });
+    const both = (a: Outcome["verdict"], b: Outcome["verdict"]) =>
+      state(row, { outcomes: [ended("M1", a), ended("M2", b)] });
+    expect(both("killed", "killed")).toBe("killed");
+    expect(both("survived", "no-coverage")).toBe("not-killed");
+    expect(both("no-coverage", "no-coverage")).toBe("not-reached");
+    expect(both("killed", "survived")).toContain("it can be 2 mutants of today, and 1 are killed");
+    expect(both("survived", "error")).toBe("not known: its mutant ended as error");
+  });
+});
+
+test("an error is never a lost kill, nor held", () => {
+  const row = asked({ was: "error" });
+  const of = (verdict: Outcome["verdict"]) =>
+    ledger(row, { outcomes: [ended("M1", verdict)] }).errors;
+  expect(of("survived")).toEqual({ all: 1, killed: 0, notKilled: 1, notKnown: 0 });
+  expect(of("killed")).toEqual({ all: 1, killed: 1, notKilled: 0, notKnown: 0 });
+});
+
+test("a row that vanished on the way is a failed run, not a smaller number", () => {
+  expect(() => ledger(kill(), { olderKills: 2 })).toThrow(LedgerSumError);
+  expect(() => ledger(kill({ was: "error" }), { olderErrors: 2 })).toThrow("2 error(s)");
+});

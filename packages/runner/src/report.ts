@@ -5839,7 +5839,7 @@ export function renderConsole(r: SessionReport): string {
       `NARROWED (--confirm-from${r.confirm.noted !== undefined ? ` --confirm-noted ${r.confirm.noted}` : ""}): ${r.confirm.selected.length} mutant(s) selected from ${r.confirm.inputPath} (sha256 ${r.confirm.inputSha256.slice(0, 12)}) — ${r.confirm.excludedSiteCount} mutation site(s) were excluded. The score above covers those mutants ONLY, it is not a project score. Join it to the v3 report with \`lethal confirm-merge\`.`,
     );
   }
-  if (r.changedTests !== undefined) lines.push(...changedTestsLines(r.changedTests, r.mutants));
+  if (r.changedTests !== undefined) lines.push(...changedTestsLines(r.changedTests));
   // Same reasoning as NOT INSTRUMENTED above: a qualifier on the score belongs next to the score.
   // R907: a qualifier on the score, for the same reason.
   if (r.coverageOffFiles !== undefined && r.coverageOffFiles.length > 0) {

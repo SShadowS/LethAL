@@ -187,28 +187,38 @@ measured, and the summary says so (R1525). A deleted line adds no mutant; name t
 **After a change to tests, use `--changed-tests`** (al-runner-v3 only). It needs one finished full run in the same `--db`,
 made with the same settings and with `"isolation": "test"` in the `alRunnerV3` section. Read `changedTests` in the report,
 not a score: `mutationScore` is null.
-- `mutants` holds those a changed or removed test had killed, measured with every covering test. A `survived` or
-  `no-coverage` there is a kill that was lost: strengthen the test. Two exceptions. If its code stands in
-  `changedTests.checked.killerNotGreen`, a test that had killed it does not pass now and never met it: repair that test
-  first. If its entry in `changedTests.planned.plan.lostKiller` has `wasKill: false`, the older run had only an error
-  there, so nobody knows whether a kill was lost.
+- **Start with `changedTests.older.kills`.** It accounts for every kill of the older run, and `all` is the sum of the
+  others:
+  - `lost`: no covering test kills it any more. Strengthen the test. `older.settled` names each one; with `redTests`, a
+    test that covers it does not pass now, and may kill it once it does.
+  - `killed`: a test killed it in this run too.
+  - `held`: not measured. An unchanged test had killed it, passes now and still enters its procedure, which did not
+    change.
+  - `heldApart`: the same, but `older.apart` says why that is no full proof here, for example because the app changed.
+  - `notKnown`: everything else. `older.notKnown` names each one and says why. Never read it as "still killed".
+- `older.errors` counts the older run's errors the same way. None of them is a lost kill: nobody knows whether a test had
+  killed it.
 - **A lost kill does not change the exit code**, as a survivor does not in any run. To fail a CI on one, read the report.
-  This exits `1` if a kill was lost; what the run does not know, it does not count:
+  This exits `1` if a kill was lost, or if the time budget ended the run before it had a plan. It does not fail on
+  `notKnown`:
 
   ```bash
-  jq -e '.changedTests as $c
-    | [$c.planned.plan.lostKiller[]? | select(.wasKill) | .site.mutantCode] - $c.checked.killerNotGreen as $was
-    | [.mutants[] | select(.verdict == "survived" or .verdict == "no-coverage") | .mutantCode]
-    | any(.[]; IN($was[])) | not' report.json
+  jq -e '.changedTests.older.kills.lost == 0' report.json
   ```
 - `changedTests.answers` holds the other mutants the changed tests reach, measured with those tests alone. `not-killed`
   is not a survivor, because the other tests were not asked.
 - `changedTests.planned.changed[].kills` of 0 means the older run cannot say whether that test became weaker: it only
   recorded the first test that killed each mutant.
-- `changedTests.planned.plan.left` and `changedTests.checked.left` name mutants it did not measure and why. Those an
-  unchanged test had killed are only counted (`killedByUnchanged`), like those no changed test reaches (`notReached`).
-  With `checked.batches` 0 nobody asked whether those unchanged tests still pass.
+- `changedTests.planned.plan.left` and `changedTests.checked.left` name mutants it did not measure and why. Those no
+  changed test reaches are only counted (`notReached`).
+- With `checked.batches` 0 nothing was checked: there was nothing to measure, so the whole suite did not run, and every
+  older kill is not known. The summary says it first, and the exit code is `8`.
+- `changedTests.planned.unseen` names edited code of the test app that no test is seen to reach. If a test does reach it,
+  by a road LethAL does not follow, that test is missing from the changed ones.
 - When the app changed too, the summary says so. Run `--changed-since` for that part; the two flags do not go together.
+- Known limits. Triggers: coverage places them by object only, so a kill in a trigger is measured or not known, never
+  held. Conditional code: when one file holds the same statement under `#if` and under `#else`, and an edit of the
+  file's `#define` changes which one is compiled, the older kill of one can be read as a kill of the other.
 
 **Backends.** `bcdev` is authoritative. `al-runner-v3` (the Rust al-runner, configured by the
 `alRunnerV3` section, Linux only, one worker) is offline and is NOT: its coverage is CONDITIONAL. A

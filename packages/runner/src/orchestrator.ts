@@ -238,12 +238,19 @@ import {
   type OlderRun,
   olderRunFor,
 } from "./changed-tests-older";
+import type { SameMutantFacts } from "./changed-tests-plan";
 import { runProbe } from "./changed-tests-probe";
-import { RUN_AGAIN, answeredRecord, checkedRecord, plannedRecord } from "./changed-tests-report";
 import {
-  type BaselineCheck,
+  RUN_AGAIN,
+  answeredRecord,
+  checkedRecord,
+  olderRecord,
+  plannedRecord,
+} from "./changed-tests-report";
+import {
   type ChangedTestsAnswer,
   type ChangedTestsRun,
+  NO_BASELINE_FINDINGS,
   answerOf,
   checkAgainstBaseline,
   planChangedTests,
@@ -630,6 +637,7 @@ import {
   TestDigestError,
   type TestDigestParts,
   parseDigestParts,
+  testDigestKey,
   testDigestsOfModel,
 } from "./test-digest";
 import {
@@ -10798,7 +10806,6 @@ async function runSessionBody(
     | {
         readonly older: OlderRun;
         readonly changed: ChangedTests;
-        readonly appChanged: boolean;
       }
     | undefined;
   if (cfg.changedTests !== undefined) {
@@ -10837,9 +10844,9 @@ async function runSessionBody(
       !sameAppFiles(older.run.buildInputs, buildInputs);
     if (changed.changed.length + changed.added.length + changed.gone.length === 0)
       throw new NoTestChangedError(
-        `no test changed since run ${older.run.id}; nothing ran.${appChanged ? " The app changed: to measure its changed lines, run the same command with --changed-since <the commit of that run> in place of --changed-tests." : ""}`,
+        `${appChanged ? "NOTHING WAS CHECKED, AND THE APP CHANGED: to measure its changed lines, run the same command with --changed-since <the commit of that run> in place of --changed-tests. For the tests: " : ""}no test changed since run ${older.run.id}; nothing ran.${changed.unseen.length > 0 ? ` But code of the test app was edited that no test is seen to reach, so if one does, it was missed: ${namesSample(changed.unseen)}.` : ""}`,
       );
-    testsSince = { older, changed, appChanged };
+    testsSince = { older, changed };
   }
 
   const runId = cfg.store.createRun({
@@ -11334,7 +11341,29 @@ async function runSessionBody(
   // the coverage rules above, which are the whole project's.
   let changedRun: ChangedTestsRun | undefined;
   if (testsSince !== undefined) {
-    const { older, changed, appChanged } = testsSince;
+    const { older, changed } = testsSince;
+    const recorded = recordedCarrySideOf(older.run, buildInputs);
+    const appChanged = !sameApp(recorded, carryCurrent);
+    const { carryHidden: hiddenThen, numberingDigest: digestThen } = older.run;
+    const alike = numberingUnchanged(
+      { digest: digestThen, hidden: hiddenThen?.tuples ?? null, twins: recorded.twins },
+      { digest: numberingDigest, hidden: carryHidden.tuples, twins: carryCurrent.twins },
+    );
+    // R442: a file hidden in one run and not in the other moves ordinals, and so can another LethAL.
+    const keysHold =
+      !older.otherLethal &&
+      hiddenThen !== null &&
+      sameHiddenFiles(hiddenThen.files, carryHidden.files);
+    const same: SameMutantFacts = {
+      recorded: {
+        ...recorded,
+        hash: keysHold ? recorded.hash : null,
+        twins: hiddenThen === null ? null : recorded.twins,
+      },
+      current: carryCurrent,
+      disabled: new Set(alike ? [] : [...(hiddenThen?.tuples ?? []), ...carryHidden.tuples]),
+      hiddenFiles: carryHidden.files,
+    };
     const projectManifest = await readProjectManifest(cfg.projectDir, 0, sourceSnapshot);
     const write = async (name: string, files: readonly InstrumentedFile[]): Promise<string> => {
       const targetDir = join(cfg.instrumentedDir, `run-${runId}-${name}`);
@@ -11371,9 +11400,8 @@ async function runSessionBody(
       was: cfg.store.mutantVerdicts(older.run.id),
       killers: cfg.store.killers(older.run.id),
       mutants,
-      refusedToday: new Set(carryHidden.tuples),
+      same,
       refused: coverageRefused,
-      appChanged,
       tests,
       probe: async () => {
         const startedMs = monoNow();
@@ -11396,6 +11424,7 @@ async function runSessionBody(
     emit({
       type: "changed-tests-planned",
       planned: plannedRecord({ older, appChanged, changed, probeMs, run: changedRun }),
+      ...(changedRun !== undefined ? { older: olderRecord(changedRun) } : {}),
     });
     if (changedRun === undefined) reachBudget(timeBudget, 0, 0);
     allFiles =
@@ -11411,13 +11440,7 @@ async function runSessionBody(
   // The ids the plan names its mutants by; every batch keeps them.
   const plannedIds = changedRun === undefined ? undefined : fixedIdsOf(toMeasure(changedRun));
   // What the batches' baselines say of the plan; a batch that ended before its own says nothing.
-  let baselineCheck: BaselineCheck = {
-    flipped: [],
-    missed: new Set(),
-    killerGone: new Set(),
-    notGreen: [],
-    killerNotGreen: new Set(),
-  };
+  let baselineCheck = NO_BASELINE_FINDINGS;
   // The batches in which a test run gave such an answer: a late error treats them as those with a verdict.
   const answered = new Set<number>();
   setChangedTestsAsk(
@@ -13439,7 +13462,7 @@ async function runSessionBody(
           emit({
             type: "changed-tests-checked",
             batchIndex: batchIdx,
-            checked: checkedRecord(changedRun, baselineCheck),
+            ...checkedRecord(changedRun, baselineCheck),
           });
           const run = testsToRun(changedRun, perMutantTests);
           perMutantTests = run.tests;
@@ -13447,8 +13470,8 @@ async function runSessionBody(
           uncovered = [...uncovered, ...execute.filter((m) => none.has(m.mutantId))];
           // The older killers first, as a resume seeds them: an order, never a verdict.
           for (const m of execute)
-            for (const k of changedRun.plan.lostKiller.get(m.mutantId)?.killers ?? []) {
-              const ref = tests.find((t) => t.codeunitId === k.codeunitId && t.method === k.method);
+            for (const k of changedRun.plan.ask.get(m.mutantId) ?? []) {
+              const ref = tests.find((t) => testDigestKey(t) === testDigestKey(k));
               if (ref !== undefined && !ledgerOffOn) seedKill(killLedger, m, ref);
             }
         }

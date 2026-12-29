@@ -1,22 +1,22 @@
 import { describe, expect, test } from "bun:test";
-import { IDENTITY_SCHEME } from "@lethal/schemata";
+import { IDENTITY_SCHEME, type MutantManifestEntry, identityTupleOf } from "@lethal/schemata";
+import type { TestMethodRef } from "../src/backend";
 import {
-  type MeasurementPlan,
-  NO_KILLER,
   type PlanInputs,
-  PlanSumError,
-  type PlannedMutant,
-  checkPlan,
+  type SameMutantFacts,
+  WHY,
   planMeasurement,
 } from "../src/changed-tests-plan";
+import { twinSiteOf } from "../src/selection";
 import { type KillerRow, ResultsStore, type StoredVerdictRow } from "../src/store";
 
 /** Codeunit 1 holds a changed test; 2 does not. */
-const T: KillerRow = { codeunitId: 1, codeunitName: "Changed", method: "T" };
-const U: KillerRow = { codeunitId: 2, codeunitName: "Other", method: "U" };
+const T: TestMethodRef = { codeunitId: 1, codeunitName: "Changed", method: "T" };
+const U: TestMethodRef = { codeunitId: 2, codeunitName: "Other", method: "U" };
 
 const row = (rowId: number, over: Partial<StoredVerdictRow> = {}): StoredVerdictRow => ({
   rowId,
+  line: 1,
   astHash: "h",
   codeunitName: "App",
   procedureName: "Post",
@@ -30,70 +30,100 @@ const row = (rowId: number, over: Partial<StoredVerdictRow> = {}): StoredVerdict
   durationMs: 1,
   ...over,
 });
-const mutant = (mutantId: string, over: Partial<PlannedMutant> = {}): PlannedMutant => ({
+const mutant = (
+  mutantId: string,
+  over: Partial<MutantManifestEntry> = {},
+): MutantManifestEntry => ({
   mutantId,
-  astHash: "h",
-  codeunitName: "App",
-  procedureName: "Post",
+  file: "app.al",
+  startIndex: 0,
+  endIndex: 1,
+  startLine: 1,
   operatorName: "op",
   operatorVersion: "1.0.0",
-  file: "app.al",
+  astHash: "h",
+  objectType: "codeunit",
+  codeunitId: 100,
+  codeunitName: "App",
+  procedureName: "Post",
+  originalText: "a",
+  mutatedText: "b",
   memberHash: "m",
   ...over,
 });
 
-function inputs(over: Partial<PlanInputs> & { killedBy?: readonly KillerRow[] }): PlanInputs {
-  const { killedBy = [], ...rest } = over;
-  return {
+const SAME_APP: SameMutantFacts = {
+  recorded: { hash: "a", twins: new Set(), dependencyHash: "d", sameAppFiles: true },
+  current: { hash: "a", twins: new Set(), dependencyHash: "d" },
+  disabled: new Set(),
+  hiddenFiles: [],
+};
+/** The app's source changed; `twins` are the sites that had, or have, more than one mutant. */
+const edited = (then: readonly string[] = [], now = then): SameMutantFacts => ({
+  ...SAME_APP,
+  recorded: { ...SAME_APP.recorded, twins: new Set(then) },
+  current: { ...SAME_APP.current, hash: "b", twins: new Set(now) },
+});
+const SITE = twinSiteOf("app.al", identityTupleOf(mutant("M1")));
+
+type Over = Partial<PlanInputs> & { readonly killedBy?: readonly KillerRow[] };
+const plan = ({ killedBy = [], ...over }: Over) =>
+  planMeasurement({
     was: [],
     is: [],
     killers: new Map(killedBy.map((k, i) => [i + 1, k])),
-    refusedToday: new Set(),
+    same: SAME_APP,
+    tests: [T, U],
     codeunits: new Set([1]),
     unchanged: new Set(["Other.U", "Other.V"]),
     reach: () => [],
-    ...rest,
-  };
-}
+    ...over,
+  });
+/** Each older row in words: what it can be today, asked or not, and what already stands against it. */
+const rows = (over: Over) =>
+  plan(over).older.map((o) =>
+    [o.mutants.join("+") || "none", o.asked ? "asked" : (o.notHeld ?? "open"), o.noAnswer]
+      .filter((x) => x !== undefined)
+      .join(" | "),
+  );
 
-/** Each mutant's place in one word, after both sums held. */
-function places(p: PlanInputs): Record<string, string> {
-  const plan = planMeasurement(p);
-  checkPlan(p, plan);
-  return Object.fromEntries([
-    ...[...plan.lostKiller.keys()].map((id) => [id, "lost"]),
-    ...[...plan.reached].map(([id, by]) => [id, `reached ${by.join()}`]),
-    ...[...plan.left].map(([id, l]) => [id, l.why]),
-    ...plan.excused.map((e) => [`row ${e.rowId}`, e.why]),
-  ]);
-}
+describe("planMeasurement: a kill of the older run", () => {
+  const was = [row(1)];
+  const is = [mutant("M1")];
 
-describe("planMeasurement: which mutants", () => {
-  test("killed by a changed test: measured again, that test first, whatever its procedure does", () => {
-    for (const memberHash of ["m", "other"]) {
-      const p = inputs({ was: [row(1)], killedBy: [T], is: [mutant("M1", { memberHash })] });
-      expect(places(p)).toEqual({ M1: "lost" });
-      expect(planMeasurement(p).lostKiller.get("M1")).toEqual({ killers: [T], wasKill: true });
-    }
+  test("by an unchanged test, its mutant proven: the baseline decides; it is not built", () => {
+    const p = plan({ was, is, killedBy: [U], reach: () => ["1::t"] });
+    expect(rows({ was, is, killedBy: [U] })).toEqual(["M1 | open"]);
+    expect([...p.left]).toEqual([["M1", "killed-then"]]);
+    expect(p.ask.size + p.reached.size).toBe(0);
   });
 
-  test("a timeout kill counts as a kill", () => {
-    const p = inputs({
-      was: [row(1, { verdict: "timeout-killed" })],
-      killedBy: [T],
-      is: [mutant("M1")],
-    });
-    expect(places(p)).toEqual({ M1: "lost" });
+  test("by a changed test, whatever its procedure does: asked, that test first", () => {
+    expect(rows({ was, is, killedBy: [T] })).toEqual(["M1 | asked"]);
+    expect([...plan({ was, is, killedBy: [T] }).ask]).toEqual([["M1", [T]]]);
+    const other = [mutant("M1", { memberHash: "x" })];
+    expect(rows({ was, is: other, killedBy: [T], same: edited() })).toEqual(["M1 | asked"]);
+    const timeout = [row(1, { verdict: "timeout-killed" })];
+    expect(rows({ was: timeout, is, killedBy: [T] })).toEqual(["M1 | asked"]);
   });
 
-  test("a kill that resolves to no one test may be the changed test's", () => {
-    expect(places(inputs({ was: [row(1)], is: [mutant("M1")] }))).toEqual({ M1: "lost" });
+  test("asked too: no killer known", () => {
+    expect(rows({ was, is })).toEqual(["M1 | asked"]);
   });
 
-  test("killed by another test: off the list, reached or not, with its killer named", () => {
-    const p = inputs({ was: [row(1)], killedBy: [U], is: [mutant("M1")], reach: () => ["T"] });
-    expect(places(p)).toEqual({ M1: "killed-by-unchanged" });
-    expect(planMeasurement(p).left.get("M1")?.killers).toEqual([U]);
+  test("asked too: a killer that is not found once today", () => {
+    expect(rows({ was, is, killedBy: [U], tests: [T] })).toEqual(["M1 | asked"]);
+    const twice = [T, U, { ...U, codeunitName: "Again" }];
+    expect(rows({ was, is, killedBy: [U], tests: twice })).toEqual(["M1 | asked"]);
+  });
+
+  test("asked too: a kill that needed several codeunits, whoever it is named after", () => {
+    const together = [row(1, { failureNote: "x [singleinstance-carry-killed] y" })];
+    expect(rows({ was: together, is, killedBy: [U] })).toEqual(["M1 | asked"]);
+  });
+
+  test("the killer's method in another case is the same test", () => {
+    expect(rows({ was, is, killedBy: [{ ...U, method: "u" }] })).toEqual(["M1 | open"]);
   });
 
   test.each<[string, string | null, string | undefined]>([
@@ -101,233 +131,147 @@ describe("planMeasurement: which mutants", () => {
     ["not known then", null, "m"],
     ["not known now", "m", undefined],
     ["not known on either side", null, undefined],
-  ])("its procedure is %s: the older word does not hold", (_n, was, is) => {
-    const { memberHash: _m, ...bare } = mutant("M1");
-    const now = is === undefined ? bare : { ...bare, memberHash: is };
-    const p = (reach: PlanInputs["reach"]) =>
-      inputs({ was: [row(1, { memberHash: was })], killedBy: [U], is: [now], reach });
-    expect(places(p(() => ["T"]))).toEqual({ M1: "reached T" });
-    expect(places(p(() => []))).toEqual({ M1: "not-reached-changed" });
+  ])(
+    "the app changed, its procedure is %s: not proven, and a changed test may meet it",
+    (_n, then, now) => {
+      const { memberHash: _m, ...bare } = mutant("M1");
+      const p = {
+        was: [row(1, { memberHash: then })],
+        is: [now === undefined ? bare : { ...bare, memberHash: now }],
+        killedBy: [U],
+        same: edited(),
+      };
+      expect(rows(p)).toEqual([`M1 | ${WHY.notProven}`]);
+      expect([...plan({ ...p, reach: () => ["1::t"] }).reached]).toEqual([["M1", ["1::t"]]]);
+      expect([...plan(p).left]).toEqual([["M1", "not-reached-changed"]]);
+    },
+  );
+
+  test("the app changed elsewhere: proven where it stands alone in its file on both sides", () => {
+    expect(rows({ was, is, killedBy: [U], same: edited() })).toEqual(["M1 | open"]);
+    for (const same of [edited([SITE], []), edited([], [SITE])])
+      expect(rows({ was, is, killedBy: [U], same })).toEqual([`M1 | ${WHY.notProven}`]);
   });
 
-  test.each(["survived", "no-coverage", "error"] as const)("%s in the older run", (verdict) => {
-    const was = [row(1, { verdict, coveringTests: ["Other.U", "Other.V"] })];
-    const p = (reach: PlanInputs["reach"]) => inputs({ was, is: [mutant("M1")], reach });
-    expect(places(p(() => ["T", "T2"]))).toEqual({ M1: "reached T,T2" });
-    expect(places(p(() => []))).toEqual({ M1: "not-reached" });
-    expect(places(p(() => "unknown"))).toEqual({ M1: "unknown-reach" });
+  test("two older rows of one name: neither is proven", () => {
+    const now = [mutant("M1"), mutant("M2", { identityOrdinal: 1 })];
+    expect(rows({ was: [row(1), row(2)], is: now, killedBy: [U, U] })).toEqual([
+      `M1+M2 | ${WHY.notProven}`,
+      `M1+M2 | ${WHY.notProven}`,
+    ]);
   });
 
-  // The recheck of withheld kills says "killed" in the report, and the row stays an error.
-  test("an error in the older run that a changed or gone test met, or nobody knows which: measured again", () => {
-    for (const coveringTests of [["Other.U", "Changed.T"], [], undefined]) {
-      const bare = row(1, { verdict: "error" });
-      const was = [coveringTests === undefined ? bare : { ...bare, coveringTests }];
-      const p = inputs({ was, is: [mutant("M1")] });
-      expect(places(p)).toEqual({ M1: "lost" });
-      const plan = planMeasurement(p);
-      expect(checkPlan(p, plan)).toEqual(new Map([[NO_KILLER, 1]]));
-      const unnamed = coveringTests ?? [];
-      expect(plan.lostKiller.get("M1")).toEqual({ killers: [], wasKill: false, unnamed });
-    }
+  test("a place like it that one of the builds left out, or its whole file: no proof and no answer", () => {
+    const disabled = { ...SAME_APP, disabled: new Set(["h|op|1"]) };
+    expect(rows({ was, is, killedBy: [U], same: disabled })).toEqual([
+      `M1 | ${WHY.leftOut} | ${WHY.leftOut}`,
+    ]);
+    expect(rows({ was, is, killedBy: [T], same: disabled })).toEqual([
+      `M1 | asked | ${WHY.leftOut}`,
+    ]);
+    const hidden = { ...edited(), hiddenFiles: ["app.al"] };
+    expect(rows({ was, killedBy: [T], same: hidden })).toEqual([`none | asked | ${WHY.leftOut}`]);
   });
 
-  test("a mutant the older run did not know", () => {
-    const p = (reach: PlanInputs["reach"]) => inputs({ is: [mutant("M1")], reach });
-    expect(places(p(() => ["T"]))).toEqual({ M1: "reached T" });
-    expect(places(p(() => []))).toEqual({ M1: "not-reached-changed" });
-  });
-});
-
-describe("planMeasurement: twins, and rows that do not join", () => {
-  test("one twin was the changed test's: all of today's are measured again", () => {
-    const was = [row(1), row(2, { identityOrdinal: 1 })];
-    expect(places(inputs({ was, killedBy: [T, U], is: [mutant("M1"), mutant("M2")] }))).toEqual({
-      M1: "lost",
-      M2: "lost",
-    });
-    // One of them deleted: the one that is left can be either.
-    const p = inputs({ was, killedBy: [T, U], is: [mutant("M1")] });
-    expect(places(p)).toEqual({ M1: "lost" });
-  });
-
-  test("twins that other tests killed: off the list only when all were, and as many as then", () => {
-    const was = [row(1), row(2, { identityOrdinal: 1 })];
-    const two = [mutant("M1"), mutant("M2")];
-    const reach = () => ["T"];
-    expect(places(inputs({ was, killedBy: [U, U], is: two, reach }))).toEqual({
-      M1: "killed-by-unchanged",
-      M2: "killed-by-unchanged",
-    });
-    const oneSurvived = [row(1), row(2, { verdict: "survived" })];
-    expect(places(inputs({ was: oneSurvived, killedBy: [U], is: two, reach }))).toEqual({
-      M1: "reached T",
-      M2: "reached T",
-    });
-    expect(places(inputs({ was: [row(1)], killedBy: [U], is: two, reach }))).toEqual({
-      M1: "reached T",
-      M2: "reached T",
-    });
-  });
-
-  test("the row is gone: excused only when nothing of its shape is new today", () => {
-    const p = (is: readonly PlannedMutant[]) => inputs({ was: [row(1)], killedBy: [T], is });
-    expect(places(p([]))).toEqual({ "row 1": "no-such-mutant-today" });
-    expect(places(p([mutant("M1", { astHash: "x" })]))).toEqual({
-      M1: "not-reached-changed",
-      "row 1": "no-such-mutant-today",
-    });
-    for (const moved of [{ file: "b.al" }, { codeunitName: "Renamed" }, { procedureName: "New" }])
-      expect(places(p([mutant("M1", moved)]))).toEqual({ M1: "lost" });
-    expect(places({ ...p([]), refusedToday: new Set(["h|op|1"]) })).toEqual({
-      "row 1": "refused-today",
-    });
-  });
-
-  test("something of its shape that was there before is no heir", () => {
-    const was = [row(1), row(2, { file: "b.al", verdict: "survived" })];
-    const p = inputs({ was, killedBy: [T], is: [mutant("M1", { file: "b.al" })] });
-    expect(places(p)).toEqual({ M1: "not-reached", "row 1": "no-such-mutant-today" });
-  });
-
-  test("one of two twins moved to another file: both places are measured", () => {
-    const was = [row(1), row(2, { identityOrdinal: 1 })];
-    const is = [mutant("M1"), mutant("M2", { file: "b.al" })];
-    expect(places(inputs({ was, killedBy: [T, T], is }))).toEqual({ M1: "lost", M2: "lost" });
-    // Both are still there: the new one of the same shape is just new.
-    expect(places(inputs({ was, killedBy: [T, T], is: [...is, mutant("M3")] }))).toEqual({
-      M1: "lost",
-      M2: "not-reached-changed",
-      M3: "lost",
-    });
-  });
-
-  test("moved into a place that already had one like it: both there are measured", () => {
-    for (const there of [{ procedureName: "Check" }, { file: "b.al" }]) {
-      const was = [row(1), row(2, there)];
-      const is = [mutant("M1", there), mutant("M2", there)];
-      expect(places(inputs({ was, killedBy: [T, U], is }))).toEqual({ M1: "lost", M2: "lost" });
-    }
-  });
-
-  test("its procedure was renamed and another one has the name now: both are measured", () => {
-    const is = [mutant("M1", { memberHash: "new" }), mutant("M2", { procedureName: "PostOld" })];
-    expect(places(inputs({ was: [row(1)], killedBy: [T], is }))).toEqual({
-      M1: "lost",
-      M2: "lost",
-    });
-    // Nothing changed in its procedure: the new one elsewhere is just new.
-    const calm = [mutant("M1"), mutant("M2", { procedureName: "PostOld" })];
-    expect(places(inputs({ was: [row(1)], killedBy: [T], is: calm }))).toEqual({
-      M1: "lost",
-      M2: "not-reached-changed",
-    });
-  });
-
-  test("a site that today's build leaves out is named, also beside a mutant that is measured", () => {
-    const refusedToday = new Set(["h|op|1"]);
-    const is = [mutant("M1", { procedureName: "Unrelated" })];
-    expect(places(inputs({ was: [row(1)], killedBy: [T], is, refusedToday }))).toEqual({
-      M1: "lost",
-      "row 1": "refused-today",
-    });
+  test("a key whose file is another one proves nothing", () => {
+    const moved = [mutant("M1", { file: "b.al" })];
+    expect(rows({ was, is: moved, killedBy: [U] })).toEqual([`M1 | ${WHY.fewer} | ${WHY.fewer}`]);
   });
 
   test("a path written with backslashes is the same file", () => {
-    const p = inputs({
-      was: [row(1, { file: "src\\app.al" })],
-      killedBy: [T],
-      is: [mutant("M1", { file: "src/app.al" })],
-    });
-    expect(places(p)).toEqual({ M1: "lost" });
+    const back = [row(1, { file: "src\\app.al" })];
+    const now = [mutant("M1", { file: "src/app.al" })];
+    expect(rows({ was: back, is: now, killedBy: [U] })).toEqual(["M1 | open"]);
   });
 });
 
-test("a kill that needed several codeunits is measured again, whichever test it is named after", () => {
-  const was = [row(1, { failureNote: "x [singleinstance-carry-killed] y" })];
-  const p = inputs({ was, killedBy: [U], is: [mutant("M1")] });
-  expect(places(p)).toEqual({ M1: "lost" });
-  expect(planMeasurement(p).lostKiller.get("M1")).toEqual({ killers: [U], wasKill: true });
-});
+describe("planMeasurement: twins", () => {
+  const was = [row(1), row(2, { identityOrdinal: 1 })];
+  const is = [mutant("M1"), mutant("M2", { identityOrdinal: 1 })];
 
-describe("checkPlan: each sum fails when something is dropped", () => {
-  const p = inputs({
-    was: [
-      row(1),
-      row(2, { astHash: "gone" }),
-      row(3, { astHash: "s", verdict: "survived" }),
-      row(4, { astHash: "u" }),
-    ],
-    killers: new Map([
-      [1, T],
-      [2, T],
-      [4, U],
-    ]),
-    is: [mutant("M1"), mutant("M3", { astHash: "s" }), mutant("M4", { astHash: "u" })],
-    reach: (m) => (m.mutantId === "M3" ? ["T"] : []),
-  });
-  const plan = planMeasurement(p);
-
-  test("the whole plan adds up, per test", () => {
-    expect(checkPlan(p, plan)).toEqual(new Map([["Changed.T", 2]]));
+  test("the same app: each is itself, so one is asked and the other is not", () => {
+    expect(rows({ was, is, killedBy: [T, U] })).toEqual(["M1 | asked", "M2 | open"]);
+    // The other survived: its mutant is measured with the changed tests alone.
+    const one = [row(1), row(2, { identityOrdinal: 1, verdict: "survived" })];
+    const p = plan({ was: one, is, killedBy: [U], reach: () => ["1::t"] });
+    expect([...p.left]).toEqual([["M1", "killed-then"]]);
+    expect([...p.reached.keys()]).toEqual(["M2"]);
   });
 
-  const none = new Map();
-  test.each<[string, Partial<MeasurementPlan>, RegExp]>([
-    ["the lost kills", { lostKiller: none }, /M1 has 0 places/],
-    ["the reached ones", { reached: none }, /M3 has 0 places/],
-    ["the reasons", { left: none }, /M4 has 0 places/],
-    ["the excuses", { excused: [] }, /row 2 .*Changed\.T/],
-    [
-      "a kill put under a reason",
-      {
-        lostKiller: none,
-        left: new Map([...plan.left, ["M1", { why: "not-reached", killers: [] }]]),
-      },
-      /row 1 .*Changed\.T/,
-    ],
-    [
-      "a mutant in two places",
-      { left: new Map([...plan.left, ["M1", { why: "not-reached", killers: [] }]]) },
-      /M1 has 2 places/,
-    ],
-    [
-      "a mutant nobody built",
-      { reached: new Map([...plan.reached, ["M9", ["T"]]]) },
-      /places 4 mutants, and the build has 3/,
-    ],
-    [
-      "an excuse for a kill that has its mutant",
-      { excused: [...plan.excused, { rowId: 1, why: "no-such-mutant-today" }] },
-      /row 1 .*excuse does not hold/,
-    ],
-    [
-      "an excuse for a row no changed test killed",
-      { excused: [...plan.excused, { rowId: 4, why: "no-such-mutant-today" }] },
-      /row 4 is excused/,
-    ],
-  ])("%s", (_n, over, message) => {
-    const run = () => checkPlan(p, { ...plan, ...over });
-    expect(run).toThrow(PlanSumError);
-    expect(run).toThrow(message);
+  test("the app changed: a row can be either", () => {
+    expect(rows({ was, is, killedBy: [T, U], same: edited([SITE]) })).toEqual([
+      "M1+M2 | asked",
+      `M1+M2 | ${WHY.notProven}`,
+    ]);
   });
 
-  test("one of two twins under a reason", () => {
-    const twins = inputs({
-      was: [row(1), row(2)],
+  test("fewer at its own place now: no answer, whatever was added elsewhere", () => {
+    const left = [mutant("M1"), mutant("M3", { procedureName: "New" })];
+    for (const by of [T, U]) {
+      const { older } = plan({ was, is: left, killedBy: [by, by], same: edited([SITE], []) });
+      expect(older.map((o) => o.noAnswer)).toEqual([WHY.fewer, WHY.fewer]);
+    }
+  });
+
+  test("fewer in all now: no answer, also where its own place has as many", () => {
+    const then = [row(1), row(2, { file: "b.al" })];
+    const { older } = plan({
+      was: then,
+      is: [mutant("M1", { memberHash: "x" })],
       killedBy: [T, T],
-      is: [mutant("M1"), mutant("M2")],
+      same: edited(),
     });
-    const whole = planMeasurement(twins);
-    const lostKiller = new Map([...whole.lostKiller].filter(([id]) => id === "M1"));
-    const left = new Map([["M2", { why: "not-reached" as const, killers: [] }]]);
-    expect(() => checkPlan(twins, { ...whole, lostKiller, left })).toThrow(
-      /row 1 .*not measured again/,
-    );
+    expect(older.map((o) => o.noAnswer)).toEqual([WHY.fewer, WHY.noMutant]);
+  });
+});
+
+describe("planMeasurement: a kill whose mutant is gone or moved", () => {
+  const p = (is: readonly MutantManifestEntry[]) => ({
+    was: [row(1)],
+    killedBy: [T],
+    is,
+    same: edited(),
+  });
+  test("gone", () => {
+    expect(rows(p([]))).toEqual([`none | asked | ${WHY.noMutant}`]);
+    expect(rows(p([mutant("M1", { astHash: "x" })]))).toEqual([`none | asked | ${WHY.noMutant}`]);
   });
 
-  test("two mutants with one id", () => {
-    expect(() => checkPlan({ ...p, is: [...p.is, mutant("M1")] }, plan)).toThrow(/one id/);
+  test("moved or renamed: the new place is measured, and is no proof", () => {
+    for (const moved of [{ file: "b.al" }, { codeunitName: "Renamed" }, { procedureName: "New" }])
+      expect(rows(p([mutant("M1", moved)]))).toEqual([`M1 | asked | ${WHY.fewer}`]);
+  });
+
+  test("its procedure was renamed and another one has the name now: it can be both", () => {
+    const is = [mutant("M1", { memberHash: "new" }), mutant("M2", { procedureName: "PostOld" })];
+    expect(rows(p(is))).toEqual(["M1+M2 | asked"]);
+  });
+});
+
+test("an error: asked when a changed test met it, or nobody knows which", () => {
+  const is = [mutant("M1")];
+  const of = (coveringTests: readonly string[] | undefined) => {
+    const bare = row(1, { verdict: "error" });
+    return rows({ is, was: [coveringTests === undefined ? bare : { ...bare, coveringTests }] });
+  };
+  for (const met of [["Other.U", "Changed.T"], [], undefined])
+    expect(of(met)).toEqual(["M1 | asked"]);
+  expect(of(["Other.U", "Other.V"])).toEqual([`M1 | ${WHY.error}`]);
+});
+
+describe("planMeasurement: a mutant without an older kill", () => {
+  test.each(["survived", "no-coverage", "known-survivor"] as const)("%s then", (verdict) => {
+    const p = { was: [row(1, { verdict })], is: [mutant("M1")] };
+    expect(rows(p)).toEqual([]);
+    expect([...plan({ ...p, reach: () => ["1::t"] }).reached]).toEqual([["M1", ["1::t"]]]);
+    expect([...plan(p).left]).toEqual([["M1", "not-reached"]]);
+    expect([...plan({ ...p, reach: () => "unknown" }).left]).toEqual([["M1", "unknown-reach"]]);
+  });
+
+  test("one the older run did not know", () => {
+    const is = [mutant("M1")];
+    expect([...plan({ is, reach: () => ["1::t"] }).reached]).toEqual([["M1", ["1::t"]]]);
+    expect([...plan({ is }).left]).toEqual([["M1", "not-reached-changed"]]);
   });
 });
 
@@ -352,7 +296,7 @@ describe("ResultsStore.killers", () => {
         operatorName: "op",
         operatorMajor: 1,
         file: "app.al",
-        line: 1,
+        line: 7,
         verdict: "killed",
         killingTest: "T",
         durationMs: 1,
@@ -382,7 +326,7 @@ describe("ResultsStore.killers", () => {
         [stopped, { codeunitId: 2, codeunitName: "C2", method: "T" }],
       ]),
     );
-    expect(store.mutantVerdicts(runId).map((r) => r.rowId)).toContain(one);
+    expect(store.mutantVerdicts(runId)[0]).toMatchObject({ rowId: one, line: 7 });
     store.close();
   });
 });

@@ -7944,7 +7944,7 @@ export function exitCodeForReport(
   if (report.changedTests !== undefined) {
     if (report.validity.caveats.includes("time-budget-reached")) return TIME_BUDGET_EXIT_CODE;
     // Its answers count although they have no row, so "all-errors" (rows only) does not speak for it.
-    const decided = changedTestsOutcome(report.changedTests, report.mutants ?? []);
+    const decided = changedTestsOutcome(report.changedTests);
     return decided === "answered"
       ? 0
       : decided === "nothing-known"

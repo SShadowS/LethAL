@@ -32,9 +32,11 @@ import type {
   V3RequestTimed,
   V3RowsAccounting,
 } from "./backend";
+import type { ChangedTestsRowCheck } from "./changed-tests-ledger";
 import type {
   ChangedTestsAnswered,
   ChangedTestsChecked,
+  ChangedTestsOlderRows,
   ChangedTestsPlanned,
 } from "./changed-tests-report";
 import type { ConfirmGiven } from "./confirm";
@@ -1163,12 +1165,15 @@ export type RunEventInput =
       /** `--changed-tests`: which tests changed since the older run, and what this run measures for them. */
       readonly type: "changed-tests-planned";
       readonly planned: ChangedTestsPlanned;
+      /** The older run's kills and errors, for the report's `older`. Absent without a plan. */
+      readonly older?: ChangedTestsOlderRows;
     }
   | {
       /** `--changed-tests`: what a batch's baseline says of that plan. */
       readonly type: "changed-tests-checked";
       readonly batchIndex: number;
       readonly checked: ChangedTestsChecked;
+      readonly rows: ChangedTestsRowCheck;
     }
   | {
       /** `--changed-tests`: a mutant that met the changed tests alone. It has no verdict and no store row. */

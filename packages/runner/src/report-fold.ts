@@ -2,13 +2,7 @@ import { compareCodeUnits } from "@lethal/schemata";
 import { parseEarlierTestCause } from "./al-runner-rows";
 import { type BackendCapabilities, type TestMethodRef, isBcServer } from "./backend";
 import { pruneUncheckedNote } from "./bc-reach-prune";
-import {
-  type ChangedTestsAnswered,
-  type ChangedTestsChecked,
-  type ChangedTestsPlanned,
-  type ChangedTestsRecord,
-  foldChangedTests,
-} from "./changed-tests-report";
+import { type ChangedTestsRecord, foldChangedTests } from "./changed-tests-report";
 import type { ConfirmGiven, ConfirmRecord } from "./confirm";
 import type { DependencyReportSourceRecord } from "./dependency-report-source";
 import type { EquivalenceMark } from "./equivalence-marks";
@@ -757,9 +751,9 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
   let hybridTests: readonly string[] | undefined;
   let hybridConfiguration: HybridRecord["configuration"];
   const hybridDecisions: HybridBatchDecision[] = [];
-  let changedPlanned: ChangedTestsPlanned | undefined;
-  const changedChecks: Array<{ batchIndex: number; checked: ChangedTestsChecked }> = [];
-  const changedAnswers: Array<{ batchIndex: number; answer: ChangedTestsAnswered }> = [];
+  let changedPlanned: Extract<RunEvent, { type: "changed-tests-planned" }> | undefined;
+  const changedChecks: Array<Extract<RunEvent, { type: "changed-tests-checked" }>> = [];
+  const changedAnswers: Array<Extract<RunEvent, { type: "changed-tests-answer" }>> = [];
   let v3Settings: Readonly<Record<string, string | boolean>> | undefined;
   let dependencyReportSources: readonly DependencyReportSourceRecord[] | undefined;
   let dependencySourceSha256: string | undefined;
@@ -1151,7 +1145,7 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
         else if (e.phase === "baseline") baselineMs += e.elapsedMs;
         break;
       case "changed-tests-planned":
-        changedPlanned = e.planned;
+        changedPlanned = e;
         break;
       case "changed-tests-checked":
         changedChecks.push(e);
@@ -1699,12 +1693,14 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
       : {}),
     ...(changedPlanned !== undefined
       ? {
-          changedTests: foldChangedTests(
-            changedPlanned,
-            changedChecks,
-            changedAnswers,
-            invalidations,
-          ),
+          changedTests: foldChangedTests({
+            planned: changedPlanned.planned,
+            older: changedPlanned.older,
+            checks: changedChecks,
+            answers: changedAnswers,
+            invalidated: invalidations,
+            outcomes,
+          }),
         }
       : {}),
     ...(statics.hybrid !== undefined

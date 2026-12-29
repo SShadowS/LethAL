@@ -74,6 +74,8 @@ export interface ChangedTests {
   readonly thenTests: readonly TestMethodRef[];
   /** Why every test counts, when the walk could not tell them apart. */
   readonly everyTest?: string;
+  /** Edited, new or deleted code that no test is seen to reach, on either side: a road to it is not read here. */
+  readonly unseen: readonly string[];
 }
 
 interface FileFacts {
@@ -283,6 +285,8 @@ interface SideFacts {
   /** The hash of all code and text that every test can feel, the mocks left out. */
   readonly shared: string;
   readonly everyTest: string | undefined;
+  /** Every piece of code by its key: its hash, and whether a test, a mock or the shared code reaches it. */
+  readonly pieces: ReadonlyMap<string, { readonly hash: string; readonly seen: boolean }>;
 }
 
 const hashLines = (lines: readonly string[]): string => sha256([...lines].sort().join("\n"));
@@ -310,11 +314,16 @@ function sideFacts(side: TestAppSide): SideFacts {
   const next = new Map<Unit, ReadonlySet<Unit>>();
   const mockHashes = new Map<string, string>();
   let unfollowed: string | undefined;
+  const seen = new Set<Unit | Proc>();
+  const see = (st: Pick<ReachState, "units" | "procs">): void => {
+    for (const x of [...st.units, ...st.procs]) seen.add(x);
+  };
   const foldWhole = (us: Iterable<Unit>): ReachState => {
     const st = newReachState();
     for (const u of us) foldSubscriber(scanner, u, st);
     scanner.foldIdTargets(st);
     unfollowed ??= st.fallback;
+    see(st);
     return st;
   };
   for (const m of mocks) {
@@ -332,6 +341,7 @@ function sideFacts(side: TestAppSide): SideFacts {
 
   const rest = subscriberFold(scanner, model, keys, (u) => !mocks.has(u));
   unfollowed ??= rest.fallback;
+  see(rest.reached);
   // The fold misses a subscriber with an `#if` between its attribute and its procedure, and every
   // object the walk does not follow, an enum among them (R1541).
   const missed = model.units.filter(
@@ -356,6 +366,7 @@ function sideFacts(side: TestAppSide): SideFacts {
   for (const [i, ref] of side.tests.entries()) {
     if (i % 1024 === 1023) Bun.gc(false);
     const st: ReachState = walkTest(scanner, model, ref);
+    see(st);
     const own = model.units.filter((u) => u.id === ref.codeunitId);
     const lines = reachLines(st, keys);
     if (st.fallback !== undefined) lines.push(`A ${app}`);
@@ -373,7 +384,17 @@ function sideFacts(side: TestAppSide): SideFacts {
     });
   }
   const split = [...facts].find(([, f]) => f.splitHeader)?.[0];
+  const pieces = new Map<string, { hash: string; seen: boolean }>();
+  for (const u of [...model.units, ...model.objects.filter((o) => WALKED.test(o.kind))]) {
+    // A subscriber's whole text is in a hash that some test, or every test, answers for.
+    if (u.subscriber || missed.includes(u)) continue;
+    pieces.set(keyOf(u), { hash: u.partsHash, seen: seen.has(u) });
+    // Another object's `partsHash` holds its procedures too.
+    if (u.kind === "codeunit")
+      for (const p of u.procs) pieces.set(p.key, { hash: p.spanHash, seen: seen.has(p) });
+  }
   return {
+    pieces,
     tests,
     mocks: mockHashes,
     sharedMocks: bindable([...sharedUnits, ...rest.reached.procs, ...missedReach.procs]),
@@ -459,7 +480,13 @@ export function changedTests(
   }
   const gone = [...a.tests].filter(([key]) => !b.tests.has(key)).map(([, t]) => t.ref);
   const ids = new Set([...changed.map((c) => c.ref), ...added, ...gone].map((r) => r.codeunitId));
+  // Code that a test reaches on one side is in that test's hash, so the test counts as changed.
+  const unseen = [...new Set([...a.pieces.keys(), ...b.pieces.keys()])].filter((k) => {
+    const [then, now] = [a.pieces.get(k), b.pieces.get(k)];
+    return then?.hash !== now?.hash && then?.seen !== true && now?.seen !== true;
+  });
   return {
+    unseen: unseen.sort(),
     changed,
     added,
     gone,

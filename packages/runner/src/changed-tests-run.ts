@@ -8,32 +8,37 @@ import type { TestMethodRef } from "./backend";
 import type { ChangedTests } from "./changed-tests";
 import {
   type MeasurementPlan,
-  type WhyNotMeasured,
-  checkPlan,
+  type OlderRow,
+  type SameMutantFacts,
+  isKill,
+  isTogether,
   planMeasurement,
 } from "./changed-tests-plan";
 import {
   type ProbeRow,
+  type SuiteReach,
   compareWithBaseline,
   noneReaches,
   qualified,
   reachOf,
-  reachesLess,
+  suiteReach,
 } from "./changed-tests-probe";
-import { testKeyOf } from "./selection";
 import type { KillerRow, MutantVerdict, StoredVerdictRow } from "./store";
+import { testDigestKey } from "./test-digest";
 
 export interface ChangedTestsRun {
   readonly changed: ChangedTests;
   readonly plan: MeasurementPlan;
   /** Every mutant of today, with the ids the plan and this run's batches use. */
   readonly mutants: readonly MutantManifestEntry[];
+  /** Every test of today. */
+  readonly tests: readonly TestMethodRef[];
   readonly probe: readonly ProbeRow[];
-  /** Per changed test, the older kills that name it. */
-  readonly killsOf: ReadonlyMap<string, number>;
-  /** Of `noneReaches` and `reachesLess`. */
+  /** The kills and the errors of the older run, counted from its rows and not from the plan. */
+  readonly olderKills: number;
+  readonly olderErrors: number;
+  /** Of `noneReaches`. */
   readonly noneReaches: boolean;
-  readonly reachesLess: readonly string[];
 }
 
 /** `undefined`: the budget ended the probe. */
@@ -42,10 +47,9 @@ export async function planChangedTests(a: {
   readonly was: readonly StoredVerdictRow[];
   readonly killers: ReadonlyMap<number, KillerRow>;
   readonly mutants: readonly MutantManifestEntry[];
-  readonly refusedToday: ReadonlySet<string>;
+  readonly same: SameMutantFacts;
   /** `coverageFilter`'s: objects whose coverage cannot be trusted. */
   readonly refused: ReadonlyMap<string, string>;
-  readonly appChanged: boolean;
   /** Every test of today. */
   readonly tests: readonly TestMethodRef[];
   /** `runProbe` over `changed.codeunits`; not called when that is empty. */
@@ -54,54 +58,44 @@ export async function planChangedTests(a: {
   const { changed, mutants } = a;
   const probe = changed.codeunits.length === 0 ? [] : await a.probe();
   if (probe === undefined) return undefined;
-  const reach = reachOf(changed.codeunits, probe, mutants, a.refused);
-  const differs = new Set([...changed.changed.map((t) => t.ref), ...changed.added].map(testKeyOf));
+  const differs = new Set(
+    [...changed.changed.map((t) => t.ref), ...changed.added].map(testDigestKey),
+  );
   const green = new Set(
-    probe.filter((r) => r.verdict.outcome === "pass").map((r) => testKeyOf(r.ref)),
+    probe.filter((r) => r.verdict.outcome === "pass").map((r) => testDigestKey(r.ref)),
   );
   const unchanged = changed.codeunits.filter(
-    (t) => green.has(testKeyOf(t)) && !differs.has(testKeyOf(t)),
+    (t) => green.has(testDigestKey(t)) && !differs.has(testDigestKey(t)),
   );
-  const mine = new Set(changed.codeunits.map(testKeyOf));
+  const mine = new Set(changed.codeunits.map(testDigestKey));
   // Two codeunits of different namespaces can have one name, and an older row holds the name alone.
   const theirs = new Set(changed.thenTests.map(qualified));
-  const others = a.tests.filter((t) => !mine.has(testKeyOf(t))).map(qualified);
-  const covered = new Set(
-    probe.filter((r) => r.verdict.coverage !== undefined).map((r) => testKeyOf(r.ref)),
-  );
-  const inputs = {
-    unchanged: new Set(others.filter((t) => !theirs.has(t))),
+  const others = a.tests.filter((t) => !mine.has(testDigestKey(t))).map(qualified);
+  const plan = planMeasurement({
     was: a.was,
     killers: a.killers,
     is: mutants,
-    refusedToday: a.refusedToday,
+    same: a.same,
+    tests: a.tests,
     codeunits: new Set([...changed.codeunits, ...changed.gone].map((t) => t.codeunitId)),
-    reach,
-  };
-  const plan = planMeasurement(inputs);
+    unchanged: new Set(others.filter((t) => !theirs.has(t))),
+    reach: reachOf(changed.codeunits, probe, mutants, a.refused),
+  });
   return {
     changed,
     plan,
     mutants,
+    tests: a.tests,
     probe,
-    killsOf: checkPlan(inputs, plan),
+    olderKills: a.was.filter(isKill).length,
+    olderErrors: a.was.filter((r) => r.verdict === "error").length,
     noneReaches: noneReaches(a.was, unchanged, probe),
-    reachesLess: a.appChanged
-      ? []
-      : reachesLess(
-          a.was,
-          unchanged.filter((t) => covered.has(testKeyOf(t))),
-          mutants,
-          reach,
-        ),
   };
 }
 
 /** The mutants this run builds. */
 export const toMeasure = (run: ChangedTestsRun): readonly MutantManifestEntry[] =>
-  run.mutants.filter(
-    (m) => run.plan.lostKiller.has(m.mutantId) || run.plan.reached.has(m.mutantId),
-  );
+  run.mutants.filter((m) => run.plan.ask.has(m.mutantId) || run.plan.reached.has(m.mutantId));
 
 /**
  * The tests each mutant meets, from those that cover it in this run: all of them where a changed
@@ -126,18 +120,46 @@ export function testsToRun(
   return { tests, uncovered };
 }
 
+export interface RowNote {
+  /** `StoredVerdictRow.rowId`. */
+  readonly row: number;
+  readonly why: string;
+}
+
 export interface BaselineCheck {
   /** Green in the probe and not in the baseline, or the other way. */
   readonly flipped: readonly TestMethodRef[];
   /** Mutants the probe said no changed test reaches, and the baseline says one does. */
   readonly missed: ReadonlySet<string>;
-  /** Left out because an unchanged test killed them, and that test does not pass or reach them now. */
-  readonly killerGone: ReadonlySet<string>;
   /** Changed or new tests that do not pass now: what they decide is not known. */
   readonly notGreen: readonly TestMethodRef[];
-  /** Of `plan.lostKiller`: an older killer, or a test that may have been it, does not pass now, so it met no mutant. */
-  readonly killerNotGreen: ReadonlySet<string>;
+  /** The older kills whose killer passes here and enters the mutant's procedure. */
+  readonly holds: readonly number[];
+  /** The others that were not settled before, each with what this baseline says against it. */
+  readonly fails: readonly RowNote[];
+  /** Asked rows where a mutant that nobody kills now is no lost kill: the killer was not there to try, or nobody knows. */
+  readonly noLoss: readonly RowNote[];
+  /** Asked mutant -> the tests that do not pass now, and cover it: they may kill it once they pass. */
+  readonly redCovers: ReadonlyMap<string, readonly TestMethodRef[]>;
 }
+
+export const NO_BASELINE_FINDINGS: BaselineCheck = {
+  flipped: [],
+  missed: new Set(),
+  notGreen: [],
+  holds: [],
+  fails: [],
+  noLoss: [],
+  redCovers: new Map(),
+};
+
+export const BASELINE_WHY = {
+  red: "its killer does not pass now",
+  away: "its killer no longer enters the procedure",
+  cannotTell: "coverage cannot tell whether its killer still enters it",
+  byObject: "coverage places it by its object only (most often: a trigger)",
+  mayBeRed: "a test that may have killed it then does not pass now",
+} as const;
 
 /** What the run's own baseline says of the plan. `refused`: as in `planChangedTests`. */
 export function checkAgainstBaseline(
@@ -146,70 +168,115 @@ export function checkAgainstBaseline(
   refused: ReadonlyMap<string, string>,
 ): BaselineCheck {
   const { codeunits } = run.changed;
-  const isKept = (m: MutantManifestEntry) =>
-    run.plan.left.get(m.mutantId)?.why === "killed-by-unchanged";
   const { flipped, missed } = compareWithBaseline({
     tests: codeunits,
     probe: run.probe,
     baseline,
-    mutants: run.mutants.filter((m) => run.plan.left.has(m.mutantId) && !isKept(m)),
+    mutants: run.mutants.filter(
+      (m) => (run.plan.left.get(m.mutantId) ?? "killed-then") !== "killed-then",
+    ),
     refused,
   });
-  const kept = run.mutants.filter(isKept);
-  const green = new Set(
-    baseline.filter((r) => r.verdict.outcome === "pass").map((r) => testKeyOf(r.ref)),
+  const byId = new Map(run.mutants.map((m) => [m.mutantId, m]));
+  const open = run.plan.older.filter((o) => o.notHeld === undefined);
+  const wanted = new Set(
+    run.plan.older.flatMap((o) => (o.asked || o.notHeld === undefined ? o.mutants : [])),
   );
-  const reach = reachOf(
-    baseline.map((r) => r.ref),
-    baseline,
-    kept,
-    refused,
+  const mutants = run.mutants.filter((m) => wanted.has(m.mutantId));
+  const refs = baseline.map((r) => r.ref);
+  const suite = suiteReach(refs, baseline, mutants, refused);
+  const passes = new Set(
+    baseline.filter((r) => r.verdict.outcome === "pass").map((r) => testDigestKey(r.ref)),
   );
-  const holds = (m: MutantManifestEntry): boolean => {
-    const by = reach(m);
-    return (run.plan.left.get(m.mutantId)?.killers ?? []).every((k) => {
-      const key = testKeyOf({ ...k, codeunitName: k.codeunitName ?? "" });
-      return green.has(key) && (by === "unknown" || by.includes(key));
-    });
-  };
-  const mine = new Set(codeunits.map(testKeyOf));
+
+  const holds: number[] = [];
+  const fails: RowNote[] = [];
+  for (const o of open) {
+    const why = notHeldBy(o, byId, suite, passes);
+    if (why === undefined) holds.push(o.row.rowId);
+    else fails.push({ row: o.row.rowId, why });
+  }
+
+  const mine = new Set(codeunits.map(testDigestKey));
   // By id, over the whole suite: a codeunit can have a new name, and an unchanged test can have been the killer.
-  const red = [...run.probe, ...baseline]
-    .filter((r) => r.verdict.outcome !== "pass")
-    .map((r) => r.ref);
-  const redKeys = new Set(red.map(testKeyOf));
-  const redNames = new Set(red.map(qualified));
-  const changedIsRed = red.some((t) => mine.has(testKeyOf(t)));
+  const red = [...run.probe, ...baseline].filter((r) => r.verdict.outcome !== "pass");
+  const today = new Set(run.tests.map(testDigestKey));
+  const redKeys = new Set(red.map((r) => testDigestKey(r.ref)));
+  const redNames = new Set(red.map((r) => qualified(r.ref)));
+  const changedIsRed = red.some((r) => mine.has(testDigestKey(r.ref)));
+  const noLossWhy = (o: OlderRow): string | undefined => {
+    if (o.killer !== undefined && redKeys.has(testDigestKey(o.killer))) return BASELINE_WHY.red;
+    const met = o.row.coveringTests ?? [];
+    if (o.killer === undefined && (changedIsRed || met.some((t) => redNames.has(t))))
+      return BASELINE_WHY.mayBeRed;
+    if (isTogether(o.row) && met.some((t) => redNames.has(t))) return BASELINE_WHY.mayBeRed;
+    const key = o.killer === undefined ? undefined : testDigestKey(o.killer);
+    // A test that is gone cannot reach anything.
+    const tried = key === undefined || !today.has(key) ? undefined : key;
+    const unsure = o.mutants.some((id) => {
+      const m = byId.get(id);
+      const by = m === undefined ? "unknown" : suite.reach(m);
+      return by === "unknown" || (suite.blind && tried !== undefined && !by.includes(tried));
+    });
+    return unsure ? BASELINE_WHY.cannotTell : undefined;
+  };
+  const noLoss = run.plan.older.flatMap((o) => {
+    const why = o.asked ? noLossWhy(o) : undefined;
+    return why === undefined ? [] : [{ row: o.row.rowId, why }];
+  });
+
+  // A red test's coverage, read as if it had passed.
+  const redRows = baseline.filter(
+    (r) => r.verdict.outcome !== "pass" && r.verdict.coverage !== undefined,
+  );
+  const redCovers = new Map<string, readonly TestMethodRef[]>();
+  if (redRows.length > 0) {
+    const redRefs = redRows.map((r) => r.ref);
+    const asIfGreen = redRows.map(
+      (r): ProbeRow => ({ ref: r.ref, verdict: { ...r.verdict, outcome: "pass" } }),
+    );
+    const asked = mutants.filter((m) => run.plan.ask.has(m.mutantId));
+    const reach = reachOf(redRefs, asIfGreen, asked, refused);
+    for (const m of asked) {
+      const by = reach(m);
+      if (by !== "unknown" && by.length > 0)
+        redCovers.set(
+          m.mutantId,
+          redRefs.filter((t) => by.includes(testDigestKey(t))),
+        );
+    }
+  }
   return {
     flipped,
     missed,
-    killerGone: new Set(kept.filter((m) => !holds(m)).map((m) => m.mutantId)),
     notGreen: baseline
-      .filter((r) => mine.has(testKeyOf(r.ref)) && r.verdict.outcome !== "pass")
+      .filter((r) => mine.has(testDigestKey(r.ref)) && r.verdict.outcome !== "pass")
       .map((r) => r.ref),
-    killerNotGreen: new Set(
-      [...run.plan.lostKiller]
-        .filter(
-          ([, { killers, unnamed }]) =>
-            killers.some((k) =>
-              redKeys.has(testKeyOf({ ...k, codeunitName: k.codeunitName ?? "" })),
-            ) ||
-            (unnamed !== undefined && (changedIsRed || unnamed.some((t) => redNames.has(t)))),
-        )
-        .map(([id]) => id),
-    ),
+    holds,
+    fails,
+    noLoss,
+    redCovers,
   };
 }
 
-/** Why a mutant of today has no answer in this run. The baseline's findings go before the plan's. */
-export function whyLeft(
-  id: string,
-  planned: WhyNotMeasured,
-  check: BaselineCheck | undefined,
-): WhyNotMeasured | "probe-missed" | "killer-gone" {
-  if (check?.killerGone.has(id) === true) return "killer-gone";
-  if (check?.missed.has(id) === true) return "probe-missed";
-  return planned;
+/** Lines 5 and 6 of the proof "this kill still holds"; `undefined`: both do. */
+function notHeldBy(
+  o: OlderRow,
+  mutants: ReadonlyMap<string, MutantManifestEntry>,
+  suite: SuiteReach,
+  passes: ReadonlySet<string>,
+): string | undefined {
+  const [id, second] = o.mutants;
+  const m = id === undefined || second !== undefined ? undefined : mutants.get(id);
+  if (o.killer === undefined || m === undefined)
+    throw new Error(`row ${o.row.rowId} has no one killer or no one mutant, and no reason`);
+  const key = testDigestKey(o.killer);
+  if (!passes.has(key)) return BASELINE_WHY.red;
+  const by = suite.enters(m);
+  if (by !== "unknown") return by.includes(key) ? undefined : BASELINE_WHY.away;
+  const at = suite.reach(m);
+  if (at === "unknown") return BASELINE_WHY.cannotTell;
+  return at.includes(key) ? BASELINE_WHY.byObject : BASELINE_WHY.away;
 }
 
 export type ChangedTestsAnswer =
@@ -227,11 +294,11 @@ export function answerOf(
   note: string | undefined,
 ): ChangedTestsAnswer {
   if (verdict === "killed" || verdict === "timeout-killed") return { answer: "killed" };
-  const flipped = check.flipped.filter((t) => asked.includes(testKeyOf(t)));
+  const flipped = check.flipped.filter((t) => asked.includes(testDigestKey(t)));
   if (flipped.length > 0)
     return {
       answer: "not-known",
-      why: `${flipped.map((t) => `${t.codeunitName}.${t.method}`).join(", ")}: not the same result in the probe and in the baseline`,
+      why: `${flipped.map(qualified).join(", ")}: not the same result in the probe and in the baseline`,
     };
   if (verdict === "survived") return { answer: "not-killed" };
   if (verdict === "no-coverage") return { answer: "not-reached" };

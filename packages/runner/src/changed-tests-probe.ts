@@ -7,8 +7,9 @@
 import type { MutantManifestEntry } from "@lethal/schemata";
 import type { ExecutionBackend, TestMethodRef, TestVerdict } from "./backend";
 import type { PlanInputs } from "./changed-tests-plan";
-import { buildCoverageIndex, coverageSplitter, testKeyOf, unreachedTables } from "./selection";
+import { buildCoverageIndex, coverageSplitter, unreachedTables } from "./selection";
 import type { MutantVerdictRow } from "./store";
+import { testDigestKey } from "./test-digest";
 
 export class ProbeFailedError extends Error {
   constructor(message: string) {
@@ -22,7 +23,7 @@ export interface ProbeRow {
   readonly verdict: Pick<TestVerdict, "outcome" | "coverage" | "startCoverage">;
 }
 
-/** The green tests (`testKeyOf`) that reach a mutant's procedure, or its object for a trigger. */
+/** The green tests (`testDigestKey`) that reach a mutant's procedure, or its object for a trigger. */
 export type Reach = PlanInputs["reach"];
 
 export const qualified = (t: TestMethodRef): string => `${t.codeunitName}.${t.method}`;
@@ -71,13 +72,13 @@ export async function runProbe(a: {
 
 /** Refuses rows that are not one per test. */
 function assertWhole(tests: readonly TestMethodRef[], rows: readonly ProbeRow[]): void {
-  const count = new Map(tests.map((t) => [testKeyOf(t), 0]));
+  const count = new Map(tests.map((t) => [testDigestKey(t), 0]));
   for (const { ref } of rows) {
-    const n = count.get(testKeyOf(ref));
+    const n = count.get(testDigestKey(ref));
     if (n === undefined) throw new ProbeFailedError(`${qualified(ref)} was not asked for`);
-    count.set(testKeyOf(ref), n + 1);
+    count.set(testDigestKey(ref), n + 1);
   }
-  const odd = tests.filter((t) => count.get(testKeyOf(t)) !== 1).map(qualified);
+  const odd = tests.filter((t) => count.get(testDigestKey(t)) !== 1).map(qualified);
   if (odd.length > 0) throw new ProbeFailedError(`not exactly one answer for ${some(odd)}`);
 }
 
@@ -105,16 +106,25 @@ export function noneReaches(
   return true;
 }
 
+/** What `rows` say of `mutants`. */
+export interface SuiteReach {
+  readonly reach: Reach;
+  /** `reach`, only where the coverage names the mutant's own procedure: a trigger is placed by its object. */
+  readonly enters: Reach;
+  /** A green test's coverage, or what ran before it, is not known: its absence proves nothing. */
+  readonly blind: boolean;
+}
+
 /**
- * What `rows` say of `mutants`. By procedure and by object, never by line: the lines of these rows
- * are not those of the build `mutants` came from. `refused`: `coverageFilter`'s.
+ * By procedure and by object, never by line: the lines of these rows are not those of the build
+ * `mutants` came from. `refused`: `coverageFilter`'s.
  */
-export function reachOf(
+export function suiteReach(
   tests: readonly TestMethodRef[],
   rows: readonly ProbeRow[],
   mutants: readonly MutantManifestEntry[],
   refused: ReadonlyMap<string, string>,
-): Reach {
+): SuiteReach {
   assertWhole(tests, rows);
   const green = rows.filter((r) => r.verdict.outcome === "pass");
   const splitter = coverageSplitter({
@@ -129,52 +139,20 @@ export function reachOf(
   const split = splitter.split(mutants, () => {});
   const blind =
     splitter.unknownStarts.length > 0 || green.some((r) => r.verdict.coverage === undefined);
-  return ({ mutantId }) => {
+  const reach: Reach = ({ mutantId }) => {
     // "all-green" is what the split says when it could place the mutant nowhere.
     const guessed = split.attribution.get(mutantId) === "all-green";
     const by = guessed ? undefined : split.covered.get(mutantId);
-    if (by !== undefined) return by.map(testKeyOf);
+    if (by !== undefined) return by.map(testDigestKey);
     const cannotSay =
       blind || guessed || split.refused.has(mutantId) || split.unplaceable.has(mutantId);
     return cannotSay ? "unknown" : [];
   };
+  const named = (id: string) => !split.covered.has(id) || split.attribution.get(id) === "exact";
+  return { reach, enters: (m) => (named(m.mutantId) ? reach(m) : "unknown"), blind };
 }
 
-const memberOf = (file: string, object: string, procedure: string | null): string =>
-  [file.replaceAll("\\", "/"), object, procedure ?? ""].join("\0");
-
-/**
- * Only where no file of the app changed: the green tests of `unchanged` that no longer reach a procedure the older
- * run saw them reach. A changed test before them in the codeunit can do that, and so can a probe that is wrong.
- */
-export function reachesLess(
-  was: readonly MutantVerdictRow[],
-  unchanged: readonly TestMethodRef[],
-  mutants: readonly MutantManifestEntry[],
-  reach: Reach,
-): readonly string[] {
-  const names = new Map(unchanged.map((t) => [qualified(t), testKeyOf(t)]));
-  const now = new Map<string, Set<string> | "unknown">();
-  for (const m of mutants) {
-    const member = memberOf(m.file, m.codeunitName, m.procedureName);
-    const by = reach(m);
-    const known = now.get(member);
-    if (by === "unknown" || known === "unknown") now.set(member, "unknown");
-    else now.set(member, new Set([...(known ?? []), ...by]));
-  }
-  const lost = new Set<string>();
-  for (const r of was) {
-    if (!placed(r)) continue;
-    const by = now.get(memberOf(r.file, r.codeunitName, r.procedureName));
-    if (by === undefined || by === "unknown") continue;
-    for (const t of r.coveringTests ?? []) {
-      const key = names.get(t);
-      if (key !== undefined && !by.has(key))
-        lost.add(`${t} (${r.codeunitName}.${r.procedureName || "a trigger"})`);
-    }
-  }
-  return [...lost];
-}
+export const reachOf = (...a: Parameters<typeof suiteReach>): Reach => suiteReach(...a).reach;
 
 /**
  * The probe against the run's own baseline. `flipped`: green in one and not in the other, so what
@@ -189,14 +167,14 @@ export function compareWithBaseline(a: {
   readonly mutants: readonly MutantManifestEntry[];
   readonly refused: ReadonlyMap<string, string>;
 }): { readonly flipped: readonly TestMethodRef[]; readonly missed: ReadonlySet<string> } {
-  const wanted = new Set(a.tests.map(testKeyOf));
-  const rows = a.baseline.filter((r) => wanted.has(testKeyOf(r.ref)));
+  const wanted = new Set(a.tests.map(testDigestKey));
+  const rows = a.baseline.filter((r) => wanted.has(testDigestKey(r.ref)));
   const then = reachOf(a.tests, a.probe, a.mutants, a.refused);
   const now = reachOf(a.tests, rows, a.mutants, a.refused);
-  const green = new Map(rows.map((r) => [testKeyOf(r.ref), r.verdict.outcome === "pass"]));
+  const green = new Map(rows.map((r) => [testDigestKey(r.ref), r.verdict.outcome === "pass"]));
   return {
     flipped: a.probe
-      .filter((r) => green.get(testKeyOf(r.ref)) !== (r.verdict.outcome === "pass"))
+      .filter((r) => green.get(testDigestKey(r.ref)) !== (r.verdict.outcome === "pass"))
       .map((r) => r.ref),
     missed: new Set(
       a.mutants
