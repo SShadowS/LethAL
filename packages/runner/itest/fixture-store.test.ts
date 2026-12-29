@@ -148,6 +148,41 @@ test("no itest opens a fixture's shared store except through openFixtureStore, a
   expect(unheld).toEqual([]);
 });
 
+// Red: drop `excludeOutputs: fixture.outputs` from one of the three gates.
+test("R1551: each gate on a shared store names the store's files as the run's outputs", () => {
+  const dir = import.meta.dir;
+  const users = readdirSync(dir).filter(
+    (n) =>
+      n.endsWith(".itest.ts") && readFileSync(join(dir, n), "utf8").includes("openFixtureStore("),
+  );
+  expect(users.sort()).toEqual(["bcdev.itest.ts", "envtool.itest.ts", "tables.itest.ts"]);
+  const missing = users.filter(
+    (n) => !readFileSync(join(dir, n), "utf8").includes("excludeOutputs: fixture.outputs,"),
+  );
+  expect(missing).toEqual([]);
+});
+
+// Red: return `outputs: []`: none of the store's files is named.
+test("R1551: the outputs name every file the store and its hold put into the project", () => {
+  const { dir, path } = scratchStore();
+  try {
+    writeFileSync(join(dir, "app.json"), "{}");
+    const hold = holdFixtureStore(path);
+    const gate = openFixtureStore(path);
+    try {
+      newRun(gate.store);
+      const inside = readdirSync(dir).filter((n) => n.startsWith("lethal.sqlite"));
+      expect(inside.length).toBeGreaterThanOrEqual(3); // the store, its sidecars and the holder: not nothing
+      expect(inside.filter((n) => !gate.outputs.includes(join(dir, n)))).toEqual([]);
+    } finally {
+      gate.close();
+      hold.release();
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 // Red: make ownRunId() read SELECT MAX(id): "other-after" returns the other run's id instead of refusing.
 test("two concurrent runs in one store, both orders: the gate never reads the other's run as its own", () => {
   for (const order of ["other-after", "other-before"] as const) {

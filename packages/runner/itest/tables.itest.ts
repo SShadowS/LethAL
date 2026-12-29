@@ -927,6 +927,7 @@ async function runOnce(scratchRoot: string, leg: "first" | "second"): Promise<Ru
       emit: [warnings.subscriber, rec.subscriber],
       backend,
       store,
+      excludeOutputs: fixture.outputs,
       projectDir: PROJECT_DIR,
       testDir: TEST_DIR,
       instrumentedDir: join(scratchRoot, "instrumented"),
