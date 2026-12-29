@@ -194,11 +194,8 @@ describe("checkAgainstBaseline", () => {
     const gone = { ...NOTHING, killerGone: ["M2"] };
     expect(await check([...PROBE, row(U, ["Killed by U"], "fail")])).toEqual(gone);
     expect(await check([...PROBE, row(U, [])])).toEqual(gone);
-    // A green test without coverage: what the others reach is not known. A red killer is gone all the same.
-    const blind: ProbeRow[] = [
-      row(T, ["Killed by U", "Survived"]),
-      { ref: N, verdict: { outcome: "pass" } },
-    ];
+    // Nobody's coverage shows the procedure, and one green test has none: not known. A red killer is gone all the same.
+    const blind: ProbeRow[] = [row(T, ["Survived"]), { ref: N, verdict: { outcome: "pass" } }];
     expect((await check([...blind, row(U, [])])).killerGone).toEqual([]);
     expect((await check([...blind, row(U, [], "fail")])).killerGone).toEqual(["M2"]);
   });
