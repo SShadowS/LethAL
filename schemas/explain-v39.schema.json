@@ -381,6 +381,14 @@
                 "type": "boolean",
                 "description": "True only when the survivor's (file, tuple) is not one of the report's recorded twinSites, and neither its coarse tuple nor its file is in the report's carryHidden. A later run with another digest matches such a mark on (tuple, file) when it has no twin there either."
               },
+              "memberHash": {
+                "type": "string",
+                "description": "R1543: a hash of the procedure or trigger the mutant stands in and of its place, for example the field a trigger belongs to. A later run applies the mark only while it is equal. Absent when the report's row has none: a mark without it is refused."
+              },
+              "line": {
+                "type": "integer",
+                "description": "R1543: the survivor's line, shown when a later run refuses the mark. Never compared."
+              },
               "preprocessorSymbols": {
                 "type": "array",
                 "items": { "type": "string" },

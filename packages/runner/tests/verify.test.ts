@@ -146,6 +146,9 @@ function oneBatchRun(
   return runId;
 }
 
+/** R1543: every fixture mutant's member; a mark applies only with this hash. */
+const MEMBER_HASH = "7".repeat(64);
+
 function entry(mutantId: string, over: Partial<MutantManifestEntry> = {}): MutantManifestEntry {
   return {
     mutantId,
@@ -162,6 +165,7 @@ function entry(mutantId: string, over: Partial<MutantManifestEntry> = {}): Mutan
     procedureName: "Post",
     originalText: "a",
     mutatedText: "b",
+    memberHash: MEMBER_HASH,
     ...over,
   };
 }
@@ -1560,6 +1564,7 @@ describe("planVerify", () => {
           key: "hash-M0001|Logic|Post|lethal.negate-conditional|1",
           reason: "same either way",
           numberingDigest: SOURCE_DIGEST,
+          memberHash: MEMBER_HASH,
         },
       ],
     };
@@ -1593,7 +1598,13 @@ describe("planVerify", () => {
     const marks = (preprocessorSymbols: readonly string[]) => ({
       identityScheme: IDENTITY_SCHEME,
       marks: [
-        { key, reason: "same either way", preprocessorSymbols, numberingDigest: SOURCE_DIGEST },
+        {
+          key,
+          reason: "same either way",
+          preprocessorSymbols,
+          numberingDigest: SOURCE_DIGEST,
+          memberHash: MEMBER_HASH,
+        },
       ],
     });
     const other = await markedPlan(marks(["LETHALA"]), [entry("M0001")], ["LETHALB"]);
@@ -1640,6 +1651,7 @@ describe("planVerify", () => {
             key: "hash-M0001|Logic|OnInsert|lethal.negate-conditional|1",
             reason: "r",
             numberingDigest: SOURCE_DIGEST,
+            memberHash: MEMBER_HASH,
           },
         ],
       },
@@ -1690,8 +1702,12 @@ describe("planVerify", () => {
         numberingDigest: "e".repeat(64),
         file: "Logic.Codeunit.al",
         fileSingleton: true,
+        memberHash: MEMBER_HASH,
       };
       expect(await skippedOf(plan(other))).toEqual(["M0001"]);
+      // R1543: another member, or a mark without one, skips nothing. Red: drop `memberHash` from verify's entries.
+      expect(await skippedOf(plan({ ...other, memberHash: "8".repeat(64) }))).toEqual([]);
+      expect(await skippedOf(plan({ numberingDigest: SOURCE_DIGEST }))).toEqual([]);
       // And refused when the source run recorded a twin of it in that file.
       expect(await skippedOf(plan(other, { twinTuples: [SITE] }))).toEqual([]);
     });
@@ -2364,6 +2380,7 @@ describe("C02-09: gap ids", () => {
         key: serializeKey(identityKeyOf(s.entry)),
         reason: "same either way",
         numberingDigest: SOURCE_DIGEST,
+        memberHash: MEMBER_HASH,
       }));
     if (marks.length > 0) {
       writeFileSync(
