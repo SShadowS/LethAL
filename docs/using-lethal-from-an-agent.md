@@ -298,7 +298,7 @@ variable (PR-360): al-runner's login replay stays off until it is measured.
 (`runs.runner_build`), because its baseline comes from a daemon, not from one process per codeunit, and a verdict or
 baseline snapshot should be lent only to a session whose baseline came the same way. So a run stored by an earlier
 LethAL is not lent to, or resumed by, a new serve-entries session (and the other way round), and a one-shot session
-(`"transport": "one-shot"`, or a `--resume` that forces one-shot) neither lends to nor borrows from one. Start a fresh
+(`"transport": "one-shot"`, or the fallback) neither lends to nor borrows from one. Start a fresh
 run; the `--resume` refusal names the two builds.
 A run prints one line, `[lethal] al-runner: <path> (<version>)`, naming the binary it used. Full steps:
 [README](../README.md#running-without-a-bc-server-the-al-runner-v3-backend).
