@@ -11,6 +11,12 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 
 ## [Unreleased]
 
+### Added
+
+- **A reused verdict names the run that measured it** (R1550): `measuredIn` on a row that `--resume` or `--skip-known-survivors` took
+  from an earlier run, with that run's id and start time, in the report and in the event stream. The section "SURVIVORS ON THE
+  CHANGED LINES" says how many of the counted survivors were reused, and from which runs. They are counted as before.
+
 ### Changed
 
 - **`--resume` names a newer unfinished run that it passes over** (R1545), with the reason and what to do: a new warning,

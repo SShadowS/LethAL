@@ -1463,6 +1463,9 @@ survival, a timeout or an error) for the mutant or for a twin of it, the old ver
 **Which run measured a reused row (R1550).** A reused row (`carried: true`, or `known-survivor`) has `measuredIn`: the id of the run that measured it,
 and `startedAt`, when that run started. After several reuses it still names the first run. It is absent when that is not known.
 `--fail-on-survivors` counts reused survivors, and the section it prints says how many there are and from which runs.
+A `known-survivor` is never one that is marked as possibly false (R1530): a survivor that the old run marked, or that a refused test of this run
+reaches, is measured again. A survivor carried by `--resume` keeps the mark that the old run gave it, and is then in both counts. The resume
+does not check it again against its own refused tests.
 
 ### After verify (guidance)
 

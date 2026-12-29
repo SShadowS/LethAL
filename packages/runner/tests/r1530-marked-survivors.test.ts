@@ -13,6 +13,7 @@ import type {
   TestMethodRef,
   TestVerdict,
 } from "../src/backend";
+import { changedLineSurvivors, renderChangedLineSurvivors } from "../src/changed-line-survivors";
 import type { MicrosoftMode } from "../src/digest-inputs";
 import type { RunEvent } from "../src/events";
 import { gateMutant } from "../src/hybrid-gate";
@@ -525,6 +526,25 @@ describe("R1530: reuse", () => {
       r.report.mutants.map((m) => [m.mutantCode, m.verdict, m.failureNote]).sort();
     expect(notes(resumed)).toEqual(notes(whole));
     expect(field(resumed)).toEqual(field(whole));
+  });
+
+  // Red: drop `failureNote` from the resume replay, or count a marked row as not reused.
+  test("R1550: a carried survivor keeps its mark, and the section counts it as marked and as reused", async () => {
+    const s = await setup();
+    const w: World = { refused: { Refused: ["Price", "Rate", "OnInsert", "OnModify"] } };
+    await s.run({ ...w, abortAfter: 1 });
+    const { report } = await s.run(w, { resume: "last" });
+    const carried = report.mutants.filter((m) => m.carried === true);
+    const marked = report.mutants.filter((m) => survivorMark(m) !== undefined);
+    expect(carried.length).toBeGreaterThan(0);
+    for (const m of carried) expect(marked).toContain(m);
+    expect(marked.length).toBeGreaterThan(carried.length);
+    const section = changedLineSurvivors({ ...report, validity: { caveats: ["line-narrowed"] } });
+    if (section === undefined) throw new Error("no section");
+    const lines = renderChangedLineSurvivors(section).split("\n");
+    const starts = (text: string) => lines.filter((l) => l.startsWith(text));
+    expect(starts(`${marked.length} of them are marked as possibly false`)).toHaveLength(1);
+    expect(starts(`${carried.length} of them were not measured in this run`)).toHaveLength(1);
   });
 
   // The first session may have ended the step early (budget, stop, error). Red: skip the step on a reused baseline.
