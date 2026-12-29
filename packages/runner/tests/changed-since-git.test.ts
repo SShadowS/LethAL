@@ -731,8 +731,7 @@ test("R1525: the changed test files are named, and 'not checked' is never 'none 
   try {
     const [app, tests] = [join(root, "app"), join(root, "tests")];
     const base = (await git(root, ["rev-parse", "HEAD"])).trim();
-    const changed = (dir: string, sha = base) =>
-      changedTestFilesSince(dir, app, sha, hermeticSpawn);
+    const changed = (dir: string, sha = base) => changedTestFilesSince(dir, sha, hermeticSpawn);
     // The app's own change is not a test change: checked, and none.
     await writeFile(join(app, "A.al"), "changed\n");
     expect(await changed(tests)).toEqual([]);
@@ -741,8 +740,9 @@ test("R1525: the changed test files are named, and 'not checked' is never 'none 
     await git(root, ["commit", "-qam", "a test edit"]);
     await rm(join(tests, "Gone.al"));
     for (const f of ["New.al", "Ignored.al", "data.json"]) await writeFile(join(tests, f), "x\n");
-    expect(await changed(tests)).toEqual(["Gone.al", "New.al", "sub/Edit.al"]);
-    // Another repository (the same ref would be another commit), no repository, no folder, a commit git does not know.
+    // An ignored test file counts too: git knows no older state of it, so "none changed" would be a guess.
+    expect(await changed(tests)).toEqual(["Gone.al", "Ignored.al", "New.al", "sub/Edit.al"]);
+    // Another repository (it does not know the commit), no repository, no folder, a commit git does not know.
     expect(await changed(join(other, "tests"))).toBeUndefined();
     expect(await changed(plain)).toBeUndefined();
     expect(await changed(join(root, "missing"))).toBeUndefined();

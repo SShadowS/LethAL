@@ -3461,7 +3461,7 @@ export async function resolveLineRanges(
   const git = await changedLinesSince(cfg.projectDir, cfg.changedSince, spawn, snapshot);
   const changedTestFiles =
     cfg.testDir !== undefined
-      ? await changedTestFilesSince(cfg.testDir, cfg.projectDir, git.source.mergeBase, spawn)
+      ? await changedTestFilesSince(cfg.testDir, git.source.mergeBase, spawn)
       : undefined;
   return {
     ranges: [...(cfg.lines ?? []), ...git.ranges],

@@ -166,38 +166,25 @@ export interface ChangedSinceSource {
 }
 
 /**
- * R1525: the test project's `.al` files that differ between `mergeBase` and the working tree: changed, deleted or new and not
- * ignored. `undefined` when git cannot say: no git, or another repository, where the same ref would name another commit.
- * It is told to the reader and selects nothing, so a git failure here never stops the run.
+ * R1525: the test project's `.al` files that differ between the commit `mergeBase` and the working tree: changed, deleted, or
+ * not in git (ignored ones too, as for the app). `undefined` when git cannot say: no git, or another repository, which does not
+ * know the sha. It is told to the reader and selects nothing, so a git failure here never stops the run.
  * shortcut: a submodule inside the test project is not looked into; read its files when a project has one.
  */
 export async function changedTestFilesSince(
   testDir: string,
-  projectDir: string,
   mergeBase: string,
   spawn: SpawnFn,
 ): Promise<readonly string[] | undefined> {
-  const git = async (cwd: string, ...args: string[]) => {
-    const out = await spawn(["git", ...args], { cwd });
+  const git = async (...args: string[]) => {
+    const out = await spawn(["git", ...args], { cwd: testDir });
     if (out.exitCode !== 0) throw new Error(out.stderr);
     return out.stdout;
   };
   try {
-    const top = await git(testDir, "rev-parse", "--show-toplevel");
-    if (top.trim() === "" || top !== (await git(projectDir, "rev-parse", "--show-toplevel")))
-      return undefined;
     const names =
-      (await git(
-        testDir,
-        "diff",
-        "--name-only",
-        "--no-renames",
-        "--relative",
-        "-z",
-        mergeBase,
-        "--",
-        ".",
-      )) + (await git(testDir, "ls-files", "--others", "--exclude-standard", "-z", "--", "."));
+      (await git("diff", "--name-only", "--no-renames", "--relative", "-z", mergeBase, "--", ".")) +
+      (await git("ls-files", "--others", "-z", "--", "."));
     return [...new Set(names.split("\0").filter(isAl))].sort();
   } catch {
     return undefined;
