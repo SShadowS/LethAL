@@ -118,7 +118,12 @@ export class LoginReplayFake {
     const text =
       e?.resources["login-ids.txt"] ??
       readFileSync(
-        join(String((req.sourcePaths as string[])[0]), "LethALResources", "login-ids.txt"),
+        // one test sends Windows-style paths
+        join(
+          String((req.sourcePaths as string[])[0]).replaceAll("\\", "/"),
+          "LethALResources",
+          "login-ids.txt",
+        ),
         "utf8",
       );
     const nonce = /^M0001\n(#nonce:\S+)\n$/.exec(text)?.[1];
