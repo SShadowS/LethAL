@@ -92,6 +92,8 @@ export interface HistorySplit {
   readonly faced: ReadonlyMap<string, FacedTests>;
   /** R1550: the run that measured each known survivor, by `mutantId`; no entry when that is not known. */
   readonly measuredRun: ReadonlyMap<string, number>;
+  /** R1556: the note of each known survivor's old row, by `mutantId`; no entry when it had none. */
+  readonly notes: ReadonlyMap<string, string>;
 }
 
 /**
@@ -327,6 +329,12 @@ export interface PriorSurvivors {
     readonly byKey: ReadonlyMap<string, number | undefined>;
     readonly bySite: ReadonlyMap<string, number | undefined>;
   };
+  /** R1556: each survivor row's note, by key and by site. Two rows with different notes have no `faced` record, so
+   *  neither is lent. */
+  readonly notes?: {
+    readonly byKey: ReadonlyMap<string, string | undefined>;
+    readonly bySite: ReadonlyMap<string, string | undefined>;
+  };
 }
 
 /** R1409: one verdict a run newer than the lending one recorded for a mutant it did not copy, with that run. */
@@ -383,8 +391,9 @@ export function filterHistory(
 ): HistorySplit {
   const faced = new Map<string, FacedTests>();
   const measuredRun = new Map<string, number>();
+  const notes = new Map<string, string>();
   if (!opts.skipKnownSurvivors)
-    return { execute: [...mutants], knownSurvivors: [], faced, measuredRun };
+    return { execute: [...mutants], knownSurvivors: [], faced, measuredRun, notes };
   const execute: MutantManifestEntry[] = [];
   const knownSurvivors: MutantManifestEntry[] = [];
   // R644 (minor 4): a match reads the matched row's OWN list, through the same rule that matched.
@@ -393,9 +402,12 @@ export function filterHistory(
       set: ReadonlySet<string>,
       lists: ReadonlyMap<string, FacedTests>,
       runs: ReadonlyMap<string, number | undefined> | undefined,
+      noted: ReadonlyMap<string, string | undefined> | undefined,
     ) =>
-    (s: string): { readonly faced: FacedTests; readonly run: number | undefined } | undefined =>
-      set.has(s) ? { faced: lists.get(s) ?? null, run: runs?.get(s) } : undefined;
+    (s: string) =>
+      set.has(s)
+        ? { faced: lists.get(s) ?? null, run: runs?.get(s), note: noted?.get(s) }
+        : undefined;
   for (const m of mutants) {
     const carried = isCarryDisabled(m, opts.carryDisabled)
       ? undefined
@@ -403,16 +415,17 @@ export function filterHistory(
           m,
           prior.recorded,
           opts.current,
-          hit(prior.keys, prior.faced.byKey, prior.measuredRun?.byKey),
-          hit(prior.sites, prior.faced.bySite, prior.measuredRun?.bySite),
+          hit(prior.keys, prior.faced.byKey, prior.measuredRun?.byKey, prior.notes?.byKey),
+          hit(prior.sites, prior.faced.bySite, prior.measuredRun?.bySite, prior.notes?.bySite),
         );
     if (carried !== undefined) {
       knownSurvivors.push(m);
       faced.set(m.mutantId, carried.faced);
       if (carried.run !== undefined) measuredRun.set(m.mutantId, carried.run);
+      if (carried.note !== undefined) notes.set(m.mutantId, carried.note);
     } else execute.push(m);
   }
-  return { execute, knownSurvivors, faced, measuredRun };
+  return { execute, knownSurvivors, faced, measuredRun, notes };
 }
 
 /**

@@ -15,7 +15,7 @@ import type {
 import { runSession } from "../src/orchestrator";
 import type { SessionReport } from "../src/report";
 import { ResultsStore } from "../src/store";
-import { servesTestApp, testAppJson } from "./helpers/proven-test-app";
+import { ONE_SERVER, servesTestApp, testAppJson } from "./helpers/proven-test-app";
 import { removeScratchDir } from "./helpers/scratch";
 
 /**
@@ -163,6 +163,7 @@ async function world(coverage: BackendCapabilities["coverage"] = "procedure") {
     projectDir: join(root, "app"),
     testDir: join(root, "tests"),
     instrumentedDir: join(root, "instr"),
+    ...ONE_SERVER,
   };
   await Bun.write(join(dirs.projectDir, "app.json"), APP_JSON);
   await Bun.write(join(dirs.testDir, "Moved.Codeunit.al"), TEST_AL);

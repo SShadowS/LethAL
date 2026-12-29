@@ -29,7 +29,7 @@ import type { SessionReport } from "../src/report";
 import { sessionFingerprint } from "../src/resume";
 import { serializeKey } from "../src/selection";
 import { ResultsStore } from "../src/store";
-import { servesTestApp, testAppJson } from "./helpers/proven-test-app";
+import { ONE_SERVER, servesTestApp, testAppJson } from "./helpers/proven-test-app";
 import { removeScratchDir } from "./helpers/scratch";
 
 /**
@@ -125,7 +125,7 @@ async function makeProject(codeunit: string) {
   await Bun.write(join(projectDir, "app.json"), APP_JSON);
   await Bun.write(join(testDir, "TwinTests.Codeunit.al"), TEST_AL);
   await Bun.write(join(testDir, "app.json"), testAppJson());
-  return { root, projectDir, testDir, instrumentedDir };
+  return { root, projectDir, testDir, instrumentedDir, ...ONE_SERVER };
 }
 
 /** The guard budget that puts the table alone in batch 0 and the codeunit in batch 1. */

@@ -34,7 +34,7 @@ import { type ResumeIndex, buildResumeIndex, carriedVerdictFor, wasStranded } fr
 import { identityKeyOf, serializeKey, twinSiteOf } from "../src/selection";
 import type { MutantVerdict, MutantVerdictRow } from "../src/store";
 import { ResultsStore } from "../src/store";
-import { servesTestApp, testAppJson } from "./helpers/proven-test-app";
+import { ONE_SERVER, servesTestApp, testAppJson } from "./helpers/proven-test-app";
 import { removeScratchDir } from "./helpers/scratch";
 
 /**
@@ -447,7 +447,7 @@ async function survivedRun() {
   await Bun.write(join(projectDir, GOOD_FILE), GOOD_AL);
   await Bun.write(join(testDir, "GoodTests.Codeunit.al"), TEST_AL);
   await Bun.write(join(testDir, "app.json"), testAppJson());
-  const dirs = { projectDir, testDir, instrumentedDir };
+  const dirs = { projectDir, testDir, instrumentedDir, ...ONE_SERVER };
   const store = new ResultsStore(":memory:");
   const first = await runSession({
     backend: new SurviveBackend(),
@@ -697,6 +697,7 @@ async function r442World(files: Readonly<Record<string, string>>) {
       instrumentedDir,
       selectorIds: skipSelectorIds,
       emit: [(e) => events.push(e)],
+      ...ONE_SERVER,
       ...over,
     });
     /** `<operator> <verdict>[ carried][ executed]` per mutant of `file` (and `procedure`). */

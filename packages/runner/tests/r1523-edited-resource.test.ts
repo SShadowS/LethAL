@@ -17,7 +17,7 @@ import { type BuildInputs, type BuildTools, ownLethal } from "../src/build-input
 import type { RunEvent } from "../src/events";
 import { runSession } from "../src/orchestrator";
 import { ResultsStore, type ResumeInputs } from "../src/store";
-import { servesTestApp, testAppJson } from "./helpers/proven-test-app";
+import { ONE_SERVER, servesTestApp, testAppJson } from "./helpers/proven-test-app";
 import { removeScratchDir } from "./helpers/scratch";
 
 /**
@@ -201,6 +201,7 @@ async function world(store = new ResultsStore(":memory:")) {
     projectDir: join(root, "app"),
     testDir: join(root, "tests"),
     instrumentedDir: join(root, "instr"),
+    ...ONE_SERVER,
   };
   await Bun.write(join(dirs.projectDir, "app.json"), APP_JSON);
   await Bun.write(join(dirs.projectDir, FILE), CODEUNIT_AL);
@@ -618,10 +619,10 @@ describe("R1523: a store the LethAL before it wrote", () => {
   test("it lends nothing: history runs every survivor again, a resume is refused with the way on", async () => {
     const store = new ResultsStore(await oldStore());
     const run = await world(store);
-    await run("strict", true); // run 2, for this folder's config fingerprint; never finished, so history skips it
+    await run("strict", true); // run 2, for this folder's config fingerprint and server; never finished, so history skips it
     const here = (finished: string) =>
       store.db.run(
-        `UPDATE runs SET project_path = ?, finished_at = ${finished}, config_fingerprint = (SELECT config_fingerprint FROM runs WHERE id = 2) WHERE id = 1`,
+        `UPDATE runs SET project_path = ?, finished_at = ${finished}, (config_fingerprint, resource_key) = (SELECT config_fingerprint, resource_key FROM runs WHERE id = 2) WHERE id = 1`,
         [run.dirs.projectDir],
       );
     here("NULL");

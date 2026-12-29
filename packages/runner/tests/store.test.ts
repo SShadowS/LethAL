@@ -129,6 +129,17 @@ describe("ResultsStore", () => {
       ]),
     );
     expect([...store.newerVerdicts(lending, undefined).keys()]).toContain(key("mine"));
+
+    // R1557: an OLDER run that was still going when `second` started. Only what it recorded after that counts.
+    store.recordMutant(lending, mutantRow("killed", { astHash: "late" }));
+    const sinceSecond = store.newerVerdicts(second, current);
+    expect(sinceSecond.get(key("late"))).toEqual([{ runId: lending, verdict: "killed" }]);
+    expect(sinceSecond.has(key("own"))).toBe(false);
+    // A run stored before the column existed names only the runs after it, as it did.
+    store.db.run("UPDATE runs SET mutants_before = NULL");
+    const old = store.newerVerdicts(second, current);
+    expect(old.has(key("late"))).toBe(false);
+    expect(old.has(key("respelled"))).toBe(true);
     store.close();
   });
 

@@ -12985,6 +12985,23 @@ describe("runSession — Layer 5C-B1 Task 8: publish fence + op-gated release (d
           r.store.close();
         });
 
+        test("R1558: a session that dies right after its first carried row has the run flag set already", async () => {
+          const p = await priorRestart();
+          const { store } = p.first;
+          const real = store.recordMutant.bind(store);
+          store.recordMutant = (runId, row) => {
+            const id = real(runId, row);
+            if (row.carried === true) throw new Error("the session dies here (invented)");
+            return id;
+          };
+          const r = await restart(p);
+          expect(r.outcome).toBeInstanceOf(Error);
+          expect((r.outcome as Error).message).toContain("the session dies here");
+          expect(rowsOf(store, r.runId).filter((x) => x.carried === 1)).toHaveLength(1);
+          expect(store.getRun(r.runId)?.resumedAcrossRestart).toBe(true);
+          store.close();
+        });
+
         test("a start WorkDate that differs re-runs the batch, nothing carries, and the warning is not the caveat", async () => {
           const p = await priorRestart();
           const r = await restart(p, { date: "2026-11-21" });

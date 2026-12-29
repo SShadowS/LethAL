@@ -59,6 +59,7 @@ import type { Trace } from "./helpers/characterize";
 import { buildFakeAppWithEntries } from "./helpers/fake-app";
 import { fakeMicrosoftMode } from "./helpers/microsoft-mode";
 import {
+  ONE_SERVER,
   SERVED_BC_BUILD,
   TEST_APP,
   servedIsInstalled,
@@ -165,7 +166,7 @@ async function makeProjectRaw(opts: { secondFile?: boolean } = {}) {
   await Bun.write(join(projectDir, "app.json"), APP_JSON);
   await Bun.write(join(testDir, "SandboxTests.Codeunit.al"), TEST_AL);
   await Bun.write(join(testDir, "app.json"), testAppJson());
-  return { projectDir, testDir, instrumentedDir };
+  return { projectDir, testDir, instrumentedDir, ...ONE_SERVER };
 }
 
 /** C02-02: `n` random bytes as lowercase hex, the same shape a real artifactId/sha256 takes. */
@@ -2795,7 +2796,8 @@ describe("C02-04 characterization", () => {
     // R495: the reader serves the package, installed at its version (CountingBackend's default):
     // it used to answer `undefined` ("cannot form the request"), whose source-tree fallback a bcdev
     // run no longer counts as proven, so it would lend no snapshot.
-    const dirs = await makeProject({ secondFile: true });
+    const { projectDir, testDir, instrumentedDir } = await makeProject({ secondFile: true });
+    const dirs = { projectDir, testDir, instrumentedDir }; // the frozen trace names no server
     const store = new ResultsStore(":memory:");
     const first = new CountingBackend("pass", undefined, 2);
     const firstReport = await runSession({
@@ -4234,7 +4236,7 @@ describe("R389: no verdict or baseline crosses a closed-world guard flip", () =>
     return dirs;
   };
   const session = (
-    dirs: Awaited<ReturnType<typeof project>>,
+    dirs: Pick<Awaited<ReturnType<typeof project>>, "projectDir" | "testDir" | "instrumentedDir">,
     store: ResultsStore,
     backend: CountingBackend,
     extra: Partial<Parameters<typeof runSession>[0]> = {},
@@ -4368,7 +4370,9 @@ describe("R389: no verdict or baseline crosses a closed-world guard flip", () =>
     (store.db.query("SELECT MAX(id) AS id FROM runs").get() as { id: number }).id;
   /** The crash: run 1 on SERVER, count 0, batch 1 aborted, killed at its confirmation. */
   const crashed = async (kills = 1) => {
-    const dirs = await project(true);
+    // Without `ONE_SERVER`: each test names its own server, or none.
+    const { projectDir, testDir, instrumentedDir } = await project(true);
+    const dirs = { projectDir, testDir, instrumentedDir };
     const store = new KilledAtConfirm(":memory:", kills);
     await expect(session(dirs, store, new GuardBackend(() => 0, 2), onServer())).rejects.toThrow(
       "killed before confirmation",
@@ -7803,7 +7807,14 @@ describe("PR-561: history lends only on the same BC build and control version", 
     expect(first.counts.survived).toBeGreaterThan(0);
     return { dirs, store, first };
   }
-  async function history(r: Awaited<ReturnType<typeof finishedRun>>, backend: CountingBackend) {
+  async function history(
+    r: {
+      store: ResultsStore;
+      dirs: Pick<Parameters<typeof runSession>[0], "projectDir" | "testDir" | "instrumentedDir">;
+    },
+    backend: CountingBackend,
+    extra: Partial<Parameters<typeof runSession>[0]> = {},
+  ) {
     const events: RunEvent[] = [];
     const report = await runSession({
       backend,
@@ -7812,12 +7823,14 @@ describe("PR-561: history lends only on the same BC build and control version", 
       selectorIds,
       skipKnownSurvivors: true,
       emit: [(e: RunEvent) => events.push(e)],
+      ...extra,
     });
+    const said = (code: string) =>
+      events.flatMap((e) => (e.type === "warning" && e.code === code ? [e.message] : []));
     return {
       known: report.mutants.filter((m) => m.verdict === "known-survivor").length,
-      warned: events.flatMap((e) =>
-        e.type === "warning" && e.code === "history-bc-build-changed" ? [e.message] : [],
-      ),
+      warned: said("history-bc-build-changed"),
+      server: said("history-server-changed"),
     };
   }
   const OTHER_BUILD = "28.4.53241.99999";
@@ -7885,6 +7898,46 @@ describe("PR-561: history lends only on the same BC build and control version", 
     expect(h.known).toBe(0);
     expect(h.warned[0]).toContain("BC build not recorded");
     expect(h.warned[0]).toContain("BC build unknown");
+  });
+
+  // R1555: likewise only from a run on this session's own server.
+  const HERE = "http://one-server|BC";
+
+  test("R1555: the same server, written another way, lends with no warning", async () => {
+    const r = await finishedRun();
+    const h = await history(r, new CountingBackend(), { resourceServer: "HTTP://One-Server/" });
+    expect(h.known).toBe(r.first.counts.survived);
+    expect(h.server).toEqual([]);
+  });
+
+  test.each([
+    ["server", { resourceServer: "http://other" }, "http://other|BC"],
+    ["instance", { resourceServerInstance: "BC2" }, "http://one-server|BC2"],
+  ])("R1555: another %s lends nothing and names both servers", async (_what, extra, now) => {
+    const r = await finishedRun();
+    const h = await history(r, new CountingBackend(), extra);
+    expect(h.known).toBe(0);
+    expect(h.server).toHaveLength(1);
+    expect(h.server[0]).toContain(`was measured on BC server ${HERE},`);
+    expect(h.server[0]).toContain(`this session runs on BC server ${now}.`);
+    expect(h.server[0]).toContain(`none of its ${r.first.counts.survived} survivor(s) is skipped`);
+  });
+
+  test("R1555: a server unknown on either side, or on both, lends nothing", async () => {
+    const r = await finishedRun();
+    const { projectDir, testDir, instrumentedDir } = r.dirs;
+    const noServer = { store: r.store, dirs: { projectDir, testDir, instrumentedDir } };
+    const unknownNow = await history(noServer, new CountingBackend());
+    expect(unknownNow.known).toBe(0);
+    expect(unknownNow.server[0]).toContain(`${HERE}, and this session runs on BC server (unknown)`);
+    r.store.db.run("UPDATE runs SET resource_key = NULL");
+    const unknownBoth = await history(noServer, new CountingBackend());
+    expect(unknownBoth.known).toBe(0);
+    expect(unknownBoth.server).toHaveLength(1);
+    r.store.db.run("UPDATE runs SET resource_key = NULL");
+    const unknownThen = await history(r, new CountingBackend());
+    expect(unknownThen.known).toBe(0);
+    expect(unknownThen.server[0]).toContain("BC server (not recorded)");
   });
 });
 
