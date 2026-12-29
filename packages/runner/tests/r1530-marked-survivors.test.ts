@@ -553,6 +553,9 @@ describe("R1530: reuse", () => {
     const resumed = await s.run(w, { resume: "last" });
     expect(resumed.backend.askedAlone).toEqual([]);
     expect(markedMembers(resumed)).toEqual(["Rate"]);
+    // Without any reach it stays "not known". Red: read `"none"` as a reach in the event.
+    const blind = await s.run({ refused: { Refused: "unknown" }, alone: { Refused: "none" } });
+    expect(field(blind)).toMatchObject({ refusedTests: 1, refusedTestsWithoutReach: 1 });
   });
 
   // Red: drop a form from `STOPPED_BY_EARLIER_TEST`.
