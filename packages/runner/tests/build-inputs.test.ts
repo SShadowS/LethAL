@@ -1,5 +1,13 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import {
@@ -34,12 +42,16 @@ describe("R1523: which LethAL a run was measured by", () => {
     "bun.lock": "lock",
     "package.json": "{}",
   };
+  const OLD = new Date("2025-01-01T00:00:00Z");
   const tree = (over: Readonly<Record<string, string>> = {}): string => {
     const root = mkdtempSync(join(tmpdir(), "lethal-identity-"));
     roots.push(root);
     for (const [f, text] of Object.entries({ ...PARTS, ...over })) {
       mkdirSync(dirname(join(root, f)), { recursive: true });
       writeFileSync(join(root, f), text);
+      // Written long before the run, as a real LethAL is. Windows gives two writes in the same moment the same time, so a
+      // rewrite straight after this one would not show (CI 52451239829).
+      utimesSync(join(root, f), OLD, OLD);
     }
     return root;
   };
