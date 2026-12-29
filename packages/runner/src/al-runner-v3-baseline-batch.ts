@@ -25,7 +25,7 @@ export const BATCH_FORBIDDEN_FIELDS = [
 
 /**
  * R1537: what a daemon request asks of coverage. `"hit"`: the totals list only the statements that ran (al-runner #8244; the
- * full list is every statement of the app and its dependencies, and costs seconds a request). The per-test entries are the
+ * full list is every statement of the app and the test app, and costs seconds a request with a large app). The per-test entries are the
  * same either way. The two reasons ask for the full list, on a request that repeats a `"hit"` one: al-runner does not know
  * the word, or the answer cannot say why a test has no entry (`needsFullList`).
  */

@@ -8948,12 +8948,16 @@ describe("R948 A: the baseline through one daemon", () => {
   // R1537: every baseline request asks for the statements that ran; the full list only when that is not enough.
   for (const baselineBatching of [false, true]) {
     const suite = SUITE3.map(located);
-    const hitRun = async (serve: NonNullable<RigOpts["serve"]>, oneShotCoverage?: CoverageFn) => {
+    const hitRun = async (
+      serve: NonNullable<RigOpts["serve"]>,
+      oneShotCoverage: CoverageFn,
+      extra: RigOpts["extra"] = {},
+    ) => {
       const r = await dbRig({
         suite,
         serve,
-        ...(oneShotCoverage !== undefined ? { oneShotCoverage } : {}),
-        extra: { coverage: "al-runner" },
+        oneShotCoverage,
+        extra: { coverage: "al-runner", ...extra },
         seams: { baselineBatching, baselineBatchSize: 2 },
       });
       const timed: V3RequestTimed[] = [];
@@ -8988,32 +8992,84 @@ describe("R948 A: the baseline through one daemon", () => {
       );
     });
 
+    /** These tests are refused before their first statement, and every other one is green. */
+    const refusing =
+      (...methods: string[]): RowsFn =>
+      (_m, cu) =>
+        (SUITE_METHODS[cu] ?? []).map((method) =>
+          methods.includes(method)
+            ? { method, status: "error" as const, notRun: true, message: COMMIT }
+            : { method, status: "pass" as const },
+        );
+    // In CU and CU2 no statement runs: A and C are refused at once, and B is empty. The full list has them with 0 hits.
+    const nothingRan = without([`Codeunit${CU}.A`, EMPTY_B, `Codeunit${CU2}.C`]);
+
     // Red: drop the `fullListDue` line of `baselineRequest` or `batchRequest`: the baseline then stops on B.
-    test(`R1537: where nothing ran at all and a test has no entry, the full list is asked for, and counted (batched: ${baselineBatching})`, async () => {
-      // Every statement is listed and none ran; each test but B has an (empty) entry. With "hit" the list is empty.
-      const nothingRan: CoverageFn = (m, cu, active, testDir) => {
-        const d = plainCoverage(m, cu, active, testDir) as {
-          coverage: { file: string; statements: { line: number }[] }[];
-          perTestCoverage: { test: string }[];
-        };
-        return {
-          coverage: d.coverage.map((f) => ({
-            ...f,
-            statements: f.statements.map(({ line }) => ({ line, hits: 0 })),
-          })),
-          perTestCoverage: d.perTestCoverage
-            .filter((e) => e.test !== EMPTY_B)
-            .map((e) => ({ test: e.test, coverage: [] })),
-        };
-      };
-      const got = await hitRun({ coverage: nothingRan }, nothingRan);
-      expect(got.v.map((x) => x.outcome)).toEqual(["pass", "pass", "pass", "pass"]);
+    test(`R1537: where nothing ran and a green test has no entry, the full list is asked for, and counted (batched: ${baselineBatching})`, async () => {
+      const got = await hitRun({ coverage: nothingRan, rows: refusing("A", "C") }, nothingRan);
+      expect(got.v.map((x) => x.outcome)).toEqual(["error", "pass", "error", "pass"]);
       expect(got.v[1]?.coverage).toEqual({ granularity: "line", entries: [], startedBy: "A" });
-      // B's request only: the others' tests all have an entry, so their empty lists hide nothing.
+      // B's request only: alone, CU2 has no green test, so its empty list hides nothing.
       expect(got.asked).toEqual(["hit", true, ...Array(n - 1).fill("hit")]);
       expect(got.resends).toEqual([undefined, "hit-no-proof", ...Array(n - 1).fill(undefined)]);
       expect(new Set(got.daemons)).toEqual(new Set([0]));
       expect(got.said).toContain("1 asked again for the full list (0 word refused, 1 no proof");
+    });
+
+    // Red: in `needsFullList`, drop the `v3BaselineCoverage` test.
+    test(`R1537: a codeunit whose tests were all refused is not asked again (batched: ${baselineBatching})`, async () => {
+      const got = await hitRun({ coverage: nothingRan, rows: refusing("A", "B", "C") }, nothingRan);
+      expect(got.v.map((x) => x.outcome)).toEqual(["error", "error", "error", "pass"]);
+      expect(got.asked).toEqual(Array(n).fill("hit"));
+      expect(got.said).toContain(" 0 asked again");
+    });
+
+    // Red: drop the `signalled` check of `fullListDue` (first case) or of `refusedHit` (second).
+    test(`R1537: after a stop signal nothing is asked again (batched: ${baselineBatching})`, async () => {
+      for (const serve of [
+        { coverage: nothingRan, rows: refusing("A", "C") },
+        { answer: () => ({ lines: [{ error: "`coverage` is true or false" }] }) },
+      ]) {
+        const box: { r?: Rig } = {};
+        const asked = () => box.r?.serve.requests.length ?? 0;
+        const r = await dbRig({
+          suite,
+          serve,
+          extra: { coverage: "al-runner" },
+          seams: { baselineBatching, baselineBatchSize: 2 },
+          stopHandle: {
+            spent: () => asked() >= 1,
+            signalled: () => asked() >= 1,
+            stopForMemory: () => {},
+          },
+        });
+        box.r = r;
+        await baseline(r.b, suite).catch(() => undefined); // what the calls after the fill do is not asked here
+        expect(r.serve.requests.map((q) => q.body.coverage)).toEqual(["hit"]);
+      }
+    });
+
+    // Red: in `baselinePhase`, drop `sayHitAsks` (the first case) or its reset (the second baseline's line).
+    test(`R1537: the count is said at both ends of a baseline, and each baseline counts its own (batched: ${baselineBatching})`, async () => {
+      const got = await hitRun({ coverage: plainCoverage }, plainCoverage, {
+        refusedCutTail: false,
+      });
+      expect(got.said).toContain(`${n} request(s) asked`);
+      const r = await dbRig({
+        suite,
+        extra: { coverage: "al-runner", refusedCutTail: false },
+        seams: { baselineBatching, baselineBatchSize: 2 },
+      });
+      const warn = spyOn(console, "warn");
+      try {
+        await baseline(r.b, suite);
+        await r.b.baselinePhase(true);
+        await r.b.baselinePhase(false);
+        const said = warn.mock.calls.map((c) => String(c[0])).filter((l) => l.includes("(R1537)"));
+        expect(said).toHaveLength(1); // the second baseline asked nothing
+      } finally {
+        warn.mockRestore();
+      }
     });
 
     // Red: drop the `refusedHit` line of `baselineRequest` or `batchRequest`, or `hitWordRefused = true`.
@@ -9035,6 +9091,21 @@ describe("R948 A: the baseline through one daemon", () => {
       expect(old.resends).toEqual([undefined, "hit-refused", ...Array(n - 1).fill(undefined)]);
       expect(old.daemons).toEqual([0, ...Array(n).fill(1)]);
       expect(old.said).toContain("1 asked again for the full list (1 word refused, 0 no proof");
+      if (baselineBatching) return;
+      // One request per test (`--isolate-tests`): the same, over four tests.
+      const each = await hitRun(
+        {
+          coverage: plainCoverage,
+          answer: (q) =>
+            q.body.coverage === "hit"
+              ? { lines: [{ error: "`coverage` is true or false" }] }
+              : undefined,
+        },
+        plainCoverage,
+        { isolateTests: true },
+      );
+      expect(each.asked).toEqual(["hit", true, true, true, true]);
+      expect(each.v.map((x) => x.outcome)).toEqual(["pass", "pass", "pass", "pass"]);
     });
   }
 

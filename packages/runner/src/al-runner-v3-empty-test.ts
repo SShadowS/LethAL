@@ -4,6 +4,7 @@
  * source must prove it. The pure parts; the read of the test file is the backend's. No IO here.
  */
 import { type ALSyntaxNode, memberArms, parseAL, wrapRoot } from "@lethal/engine";
+import { v3BaselineCoverage } from "./al-runner-rows";
 import type { ServerCoverageFile } from "./al-runner-server";
 import type { V3CoverageRead, V3PerTestCoverage } from "./al-runner-v3-sleep";
 import { SPLIT_PROCEDURES, codeunitsOf, unquote } from "./discovery";
@@ -67,17 +68,20 @@ export function missingEntryUnproven<R extends RowLike>(
 }
 
 /**
- * R1537: whether the answer `doc` to a `coverage: "hit"` request must be asked again with the full list: it holds no
- * coverage, or a row has no entry and the totals do not prove why.
+ * R1537: whether the answer `doc` to a `coverage: "hit"` request must be asked again with the full list. Only an EMPTY list
+ * can say more in full, and only where it is all that keeps a green test's missing entry from reading as "ran nothing".
  */
 export function needsFullList(
-  rows: readonly { readonly name: string }[],
+  rows: readonly (RowLike & Parameters<typeof v3BaselineCoverage>[0])[],
   doc: V3CoverageRead,
 ): boolean {
-  if (doc.kind === "unavailable") return true;
-  if (doc.sums === "agree") return false;
-  const named = new Set(doc.perTestCoverage.map((e) => e.test));
-  return rows.some((r) => !named.has(r.name));
+  if (doc.kind === "unavailable") return false;
+  if (doc.coverage.some((f) => (f.statements ?? []).length > 0)) return false;
+  const proven = { ...doc, sums: "agree" } as const;
+  return rows.some(
+    (r) =>
+      v3BaselineCoverage(r) === "required" && missingEntryUnproven(r, rows, proven) === undefined,
+  );
 }
 
 /**

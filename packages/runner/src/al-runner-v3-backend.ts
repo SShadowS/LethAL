@@ -4430,7 +4430,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   /** R1537: al-runner refused `coverage: "hit"`, so this session asks for the full list from then on. */
   private hitWordRefused = false;
   /** R1537: baseline requests sent with `"hit"`, and those asked again for the full list, by reason. */
-  private readonly hitAsks = { sent: 0, refused: 0, noProof: 0 };
+  private hitAsks = { sent: 0, refused: 0, noProof: 0 };
   /** R780: the test-app compile cache's counters (this instance). */
   private readonly testAppCache = { hits: 0, misses: 0 };
   /** §3 (N1): the one-shot baseline's rows per codeunit, recorded inside the bracket. */
@@ -6195,6 +6195,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     if (!on && this.inBaseline && this.cfg.refusedCutTail !== false && this.entries)
       return this.endBaselineAfterTailStability(completed === true);
     if (!on) this.leftOut = undefined; // R1435: as in `endBaselineAfterTailStability`
+    if (!on) this.sayHitAsks();
     this.inBaseline = on;
     // R948: the baseline's own daemon is closed before the mutant phase starts its own (its stop
     // differs, and it holds 2-3 GB).
@@ -6239,11 +6240,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       }
     } finally {
       this.inBaseline = false;
-      const h = this.hitAsks;
-      if (h.sent > 0)
-        console.warn(
-          `[lethal] al-runner-v3 baseline coverage (R1537): ${h.sent} request(s) asked for the statements that ran, ${h.refused + h.noProof} asked again for the full list (${h.refused} word refused, ${h.noProof} no proof why a test has no entry).`,
-        );
+      this.sayHitAsks();
       // R1435: the deploy's probe, a baseline that fell back to one-shot and the pass above drop their errors on purpose.
       // One that counts has been thrown by now, and a baseline that stopped half way scores nothing.
       this.leftOut = undefined;
@@ -7361,6 +7358,16 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     };
   }
 
+  /** R1537: this baseline's `hitAsks`, printed once at its end. A re-check's requests, sent outside the bracket, count in the next. */
+  private sayHitAsks(): void {
+    const h = this.hitAsks;
+    this.hitAsks = { sent: 0, refused: 0, noProof: 0 };
+    if (h.sent > 0)
+      console.warn(
+        `[lethal] al-runner-v3 baseline coverage (R1537): ${h.sent} request(s) asked for the statements that ran, ${h.refused + h.noProof} asked again for the full list (${h.refused} word refused, ${h.noProof} no proof why a test has no entry).`,
+      );
+  }
+
   /** R1537: how a baseline request asks for coverage: `"hit"`, until al-runner has refused the word once. */
   private hitAsk(): V3CoverageAsk {
     if (this.hitWordRefused) return true;
@@ -7378,7 +7385,10 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     return true;
   }
 
-  /** R1537: `needsFullList`, counted. After a stop signal nothing is asked again: the caller drops the answer. */
+  /**
+   * R1537: `needsFullList`, counted. After a stop signal nothing is asked again: the caller drops the answer. A spent budget
+   * does not stop it: without the full list the missing entry ends the session with an error, and the request ran nothing.
+   */
   private fullListDue(rows: readonly V3Row[], doc: V3CoverageRead): boolean {
     if (!needsFullList(rows, doc) || this.stopHandle?.signalled() === true) return false;
     this.hitAsks.noProof += 1;
@@ -7461,9 +7471,6 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         }
         rows.push(r);
       }
-      // An orderHints list is ignored (a batch is not a strict-order run); only its size is counted.
-      if (Array.isArray(answer.summary.orderHints))
-        this.baselineStats.orderHints += answer.summary.orderHints.length;
       const read = decodeV3Coverage(
         JSON.stringify({
           coverage: answer.summary.coverage,
@@ -7478,13 +7485,17 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         hasEveryRow: (have, id) => this.hasEveryRow(have, this.suitePerCodeunit.get(id) ?? []),
         withCoverage,
       });
+      if (decoded.ok && ask === "hit" && this.fullListDue(rows, read))
+        return await again("hit-no-proof");
+      // An orderHints list is ignored (a batch is not a strict-order run); only its size is counted.
+      if (Array.isArray(answer.summary.orderHints))
+        this.baselineStats.orderHints += answer.summary.orderHints.length;
       if (!decoded.ok) {
         this.baselineBatchingSpent = decoded.why;
         this.baselineStats.batchDiscards += 1;
         await this.closeLane(lane, "answer-unreadable");
         return undefined;
       }
-      if (ask === "hit" && this.fullListDue(rows, read)) return await again("hit-no-proof");
       this.baselineStats.batches += 1;
       const callId = randomUUID();
       return new Map(
