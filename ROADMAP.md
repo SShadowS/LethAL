@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**36 of 1511 records have work left (`tracked: PR-NNN` names the coord task).**
+**36 of 1512 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -1559,6 +1559,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1548** · `itest:lend`'s seeded runs do not copy what a run was built with, so since R1523 every leg that should lend from one is refused · [R1548.md](docs/roadmap/R1548.md) · done (e5e7447e7)
 - **R1550** · A reused verdict does not say which run measured it, or when; `--fail-on-survivors` does not say that a survivor it counts was reused · [R1550.md](docs/roadmap/R1550.md) · done (4c62ff555)
 - **R1551** · `itest:tables`, `itest:bcdev` and `itest:envtool` keep their results store in the fixture project and do not name it as an output, so since R1523 the run warns that an app file changed and the gate is red · [R1551.md](docs/roadmap/R1551.md) · done (425099a3e)
+- **R1552** · BC setup's content digest depends on the file order of the app's folder, so one commit can give two digests; the only cost is a publish that was not needed · [R1552.md](docs/roadmap/R1552.md) · closed 2026-12-29 — a limit of the digest, nothing to build: it can only cause a publish that was not needed…
 
 ---
 
