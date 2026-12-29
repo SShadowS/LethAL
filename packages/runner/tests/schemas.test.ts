@@ -187,7 +187,7 @@ describe("published JSON Schemas (R152)", () => {
     // composes it. Its leaves are checked against their own type in the next test, and every
     // OTHER schema leaf must still equal `ExplainOutput`'s, exactly as before.
     const fromType = typeLeafPaths({
-      files: [join(SRC, "explain.ts"), join(SRC, "interpretation.ts")],
+      files: ["explain.ts", "interpretation.ts", "not-run-survivors.ts"].map((f) => join(SRC, f)),
       root: "ExplainOutput",
       expectedLeafTypeNames: [
         "Caveat",

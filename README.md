@@ -532,12 +532,27 @@ many survivors that could affect. For example:
 
 On `bcdev` the reason reads "BC could not run at baseline in LethAL's session" (for example a TestPage
 or a permission refusal). The report names those tests in `notRunAtBaseline` and adds the caveat
-`survivors-beside-unrun-tests`. The count is an upper bound: it flags every survivor of the run, not
+`survivors-beside-unrun-tests`. The count flags every survivor of the run, not
 only the ones those tests reach. No verdict or score changes. To narrow it, run those survivors where
 the tests can run (see the next section). Measured on one customer project: 9 of 47 such survivors
 were killed on BC by a test v3 had refused (PR-381, PR-387). On al-runner-v3, `notRunCauses` groups
 those tests by cause: often one earlier test of their codeunit changed a number sequence, and all the
 later tests were refused for it. The banner names that earlier test (R1461).
+
+**Survivors marked as possibly false (al-runner-v3, R1530).** Some survivors carry a mark, for one or both of two reasons:
+- **A refused test reaches the code** (`[v3-refused-test-reached]`): a test that al-runner refused had run code of the
+  mutant's procedure or trigger before its refusal, or runs the mutant's statement when it runs alone. On BC that test runs to
+  its end and may kill the mutant. LethAL runs a test alone, once and without a mutant, when it was refused only because of an
+  earlier test of its codeunit (with coverage on and the serve transport; the console says for which tests that gave nothing).
+- **Only tests that ran alone cover it** (`[v3-only-alone-tests]`): after a refusal, the later tests of that codeunit run alone. On BC
+  they run after the refused test.
+
+The report says how many tests were refused, lists the marked survivors with the refused tests' names, and prints what the score
+would be if every marked survivor were a kill. The score itself does not change, and `--fail-on-survivors` counts the marked
+survivors. An unmarked survivor can be false too, because a refused test may reach code only after the point of its refusal, or
+only through its codeunit's `OnRun` or the login, and a test run alone lacks what the earlier tests left behind. And the marks
+see only tests that al-runner refused or stopped, not a test that ran and gave a wrong result. Check
+the marked ones on BC (next section) before you write a test for them.
 
 The same tests can hide coverage: a mutant that only they would reach reads `no-coverage`. So another line beside the score says
 it too, also when nothing survived:
@@ -652,7 +667,8 @@ off, nearly every noted survivor reads `covering-test-not-run-on-bc`, because v3
   taken as not reaching it. Coverage may miss a test that does ([R1328](docs/roadmap/R1328.md), not decided).
 - **A mutant v3 killed is never re-checked.** A false v3 kill stays in the final score.
 - **A refused test can hide a survivor from the note.** A refused test in a codeunit that has no
-  passing covering test of the mutant leaves that mutant unnoted. Only the sample can catch it.
+  passing covering test of the mutant leaves that mutant unnoted, unless it had run code of the mutant's procedure
+  before its refusal, or runs the mutant's statement when alone (R1530). Only the sample can catch the rest.
 - **The note marks a codeunit, not a test,** so some noted mutants cost BC time and change nothing.
 - **Unnoted survivors outside the sample keep v3's verdict.** The sample bounds that error; it does
   not remove it. When fewer survivors were drawn than there are unnoted survivors, the merge prints
@@ -861,7 +877,7 @@ as described above, and it publishes to a BC server, so use a sandbox.
 | `--exclude-test <Codeunit.Method>` | *(none)* | Leave one test method out of the run (bcdev only; al-runner-v3 runs whole codeunits and refuses). Repeatable. A name that matches no test is refused. **Can change a verdict**: a mutant only that test kills reads survived or no-coverage. Flagged `tests-narrowed`; the report lists it in `excludedTests` |
 | `--keep-company-tests` | off | A bcdev or envtool run LEAVES OUT every test method that writes the Company table (`Insert`, `Delete` or `Rename` on a `Record Company`, in the method or in one test-app procedure it calls; a write two calls away is not seen), by name, reason `company-write` in `excludedTests`, flagged `tests-narrowed` (R1113: on BC 29 such a test broke the server's tier). A no-coverage mutant in an object those methods name reads `error` / `left-out-test-reach` (not measured), never survived. This flag runs them: use it on a server you can restart. `--dry-run` reads it. al-runner-v3 leaves nothing out |
 | `"ciSessionKind"` (config) / `--ci-session-kind` | *(none; required when needed)* | `client` or `headless`: the session kind your CI runs tests in. The flag overrides the config (flag, then config, then unset), for a config you cannot edit. A run with a session-kind-sensitive test (`HandlerFunctions`; on al-runner-v3 also TestPage) refuses without it. The report lists such tests and flags `session-kind-mismatch` when the backend's kind differs (bcdev is headless, v3 client unless `noClient`). See R1168 |
-| `--skip-known-survivors` | `false` | Skip mutants the project's latest finished run recorded as survivors. **Can be out of date**: after an edit to code that a skipped survivor calls, the old result may be wrong; run without the flag before you trust the score |
+| `--skip-known-survivors` | `false` | Skip mutants the project's latest finished run recorded as survivors. **On al-runner v3 it skips nothing with default settings**: it needs `"isolation": "test"` or `"method"`, in both runs. **Can be out of date**: after an edit to code that a skipped survivor calls, the old result may be wrong; run without the flag before you trust the score |
 | `--dry-run` | `false` | Plan mutants without executing them |
 
 Cost and recovery:

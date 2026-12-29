@@ -594,6 +594,7 @@ Pre-committed in `docs/superpowers/specs/2026-11-23-pr347-refused-cut-tail-defau
   - `IsBig` `N >= 5`: `error` in TC-off and TC-on (T2 passes, T4 is unstable); `survived` in TC-alone.
   - `IsSmall` `N <= 3`: `error` in TC-off; `survived` in TC-on and TC-alone.
 - **The "only alone" mark (PR-856, pre-committed 2026-12-14, before its first run):** `onlyAloneTests` is exactly 1 in TC-on (`IsSmall` `N <= 3`, which only `T5_IsSmallOne` covers) and absent in TC-off and TC-alone, judged by name. No verdict, no warning set and no other figure of this gate moves.
+- **Survivors marked as possibly false (R1530, pre-committed 2026-12-29, before its first run):** over the whole gate but leg SA exactly one survivor is marked, that same one in TC-on, and its mark names `T0_Refused`. No row of any other leg carries `[v3-refused-test-reached]`: no refused test of a gate fixture (TC, TS, RC) runs code of a mutant's procedure, and leg T refuses none on builds pinned with `refusedTests: 0`. A build that refuses leg T's Commit tests again can mark rows there, which fails the leg by name. No verdict and no score moves.
 - **A lost subject comes first (R1522):** when al-runner serves `T0_Refused` (in leg TS: `B4_Refused`), the session fails with "this build serves ...: the leg has no subject" (`lostSubject`), before its warning set and the judge.
 - **The leg fails by name** (`judgeTailcutLeg`, BEFORE the own-baseline compare), in order: `TC: no PR-250 cut` (TC-off or TC-on read 0 cut entries; it prints T0's evidence), `TC: the tail route did not run` (the stability notice does not name T1, T2, T3, T5, T6 and T7 stable and T4 unstable, or 0 tail alone calls under a mutant), `TC: packing did not run as pre-committed` (PR-393, (a3): TC-on's `packs` is not exactly 2, or `failedPacks` is not 0; `servedFromPack` is recorded only), then any row of the three tables, TC-on differing from TC-alone anywhere but `IsBig` `N >= 5`, and a tail kill without its note.
 - **Warning sets** (PREDICTED, from RC's `[]` and ISO's, never observed): `al-runner-v3/TC-off` `[al-runner-v3-baseline-refused-cut]`; `TC-on` that, `al-runner-v3-refused-cut-tail` and `alone-confirm`; `TC-alone` `[al-runner-v3-isolate-tests]`. A first-run difference is pre-committed in an amendment before the record run.
@@ -683,6 +684,20 @@ leg, after SR, and it is NOT in `V3_GATE_LEGS`. It has no baseline file: its tab
   `KilledByTail`); step 2 never left out fails on the 4 `left out` mutants. **The breaks show only in the step records.**
   No verdict moved, because a left-out codeunit is asked for live. A gate that compared verdicts alone would have been blind to all three.
 - **Not in the leg:** a hang (R164), and a kill that fails its check: a real al-runner with its fixed seed gives no flaky test. Both are in the fake-runner tests.
+
+### Leg SA: a stopped test runs once alone (R1530)
+
+The table and the counts were pre-committed in `itest/v3-stopped-alone-leg.ts` before the first run and have not changed. The test app has: in the first live run (2026-12-29) al-runner ran `S4`, so the leg had no stopped test and failed by name. A default itest leg, after TS, NOT in `V3_GATE_LEGS`. No baseline file: its table pins every row.
+
+- **What it proves:** a test that al-runner refuses because of an EARLIER test runs once alone at baseline, and marks the survivors whose own statement it runs there. No other gate leg has such a test.
+- **No fixture:** the leg WRITES an invented app (`SA_FILES`, ids 76400-76499) into its scratch folder. `S2_ChecksNothing` covers all of `Price` and checks nothing. `S3_TakesANumber` changes a number sequence that existed before the codeunit.
+  `S4_StoppedAtTheRead` reads the sequence and is refused; alone it goes on, and calls `Price(2)`.
+- **Why `S4` is stopped** (measured on edge-add508f78, seven variants): both must hold. `S1_WritesARow` writes a row under `AutoRollback`, and `S3` runs `Commit()` before it takes the number. Without one of them al-runner runs `S4`.
+- **The 8 mutants all survive.** Five are marked, by `S4` alone (lines 7, 8, 9 twice and 11). The three on line 10 are NOT: `S4` reaches their procedure but not their statement, so a mark by procedure fails the leg.
+- **Counts:** 1 test refused, 0 of unknown reach, 0 not tried alone, 5 reached, 5 marked. The console line `reach of stopped tests (R1530)` comes once, with 1 refused, 1 run alone, 1 passed.
+- **The baseline runs through a daemon,** as in a normal run with this transport: the step uses that daemon only. The second live run lacked the setting, so nothing was marked and the leg failed.
+- **Warning set:** none (predicted).
+- **When al-runner serves `S4`** (it has been asked to), the leg fails with "SA: this build serves Stopped Tests.S4_StoppedAtTheRead ...: the leg has no subject", before anything else. Give it another test that is refused because of an earlier one.
 
 ## `--workers N` (R766 step b)
 

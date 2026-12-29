@@ -103,6 +103,8 @@ const CLASSIFIED: Readonly<Record<string, Readonly<Record<string, string>>>> = {
     'if (caps.kind !== "al-runner-v3") return undefined;': "v3",
     // PR-303: `LETHAL_V3_REACH_PRUNE=on` is refused by name on any backend but v3.
     'if (backend.capabilities().kind !== "al-runner-v3") {': "v3",
+    // R1545: only an al-runner-v3 resume chooses by the runner's build, so only there it is a reason to name.
+    'const keys = now.backend === "al-runner-v3" && run.runnerBuild !== now.runnerBuild;': "v3",
   },
   "doctor.ts": { 'runCheck("al-runner-v3", async () => {': "check-name" },
   "store.ts": {
@@ -131,6 +133,8 @@ const CLASSIFIED: Readonly<Record<string, Readonly<Record<string, string>>>> = {
     '...(runnerBuild !== undefined && caps.kind === "al-runner-v3"': "v3",
     // PR-381, PR-387: the field is written on al-runner-v3 and bcdev reports.
     'input.caps.kind === "al-runner-v3" || isBcServer(input.caps.kind)': "v3-and-bcdev",
+    // R1530: the refused tests' counts exist on al-runner-v3 only
+    '...(input.caps.kind === "al-runner-v3" && input.refusedAtBaseline !== undefined': "v3",
   },
   // R1461: notRunCauses is built on al-runner-v3 only.
   "report-fold.ts": { 'statics.caps.kind === "al-runner-v3" && notRunList.length > 0': "v3" },

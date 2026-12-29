@@ -170,6 +170,7 @@ describe("spec §4 test 2: the sequence key", () => {
     const now: BuildInputs = {
       lethal: "L1",
       alc: "18.1",
+      company: "One",
       assemblies: "A1",
       appFiles: { "layout.rdlc": "f1" },
       mutantTimeoutMs: 60_000,
@@ -193,6 +194,7 @@ describe("spec §4 test 2: the sequence key", () => {
     const others = [
       { ...now, lethal: "L2" },
       { ...now, alc: "18.2" },
+      { ...now, company: "Two" },
       { ...now, assemblies: "A2" },
       { ...now, appFiles: { "layout.rdlc": "f2" } },
       { ...now, appFiles: { "layout.rdlc": "f1", "new.xlf": "f1" } },
@@ -204,6 +206,7 @@ describe("spec §4 test 2: the sequence key", () => {
       undefined,
       { ...now, lethal: null },
       { ...now, alc: null },
+      { ...now, company: null },
       { ...now, assemblies: null },
       { ...now, appFiles: null },
     ])

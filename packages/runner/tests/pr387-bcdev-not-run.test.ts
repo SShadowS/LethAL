@@ -235,7 +235,7 @@ describe("PR-387 test 5: an older report and an empty one", () => {
   const { notRunAtBaseline: _a, survivorsBesideUnrunTests: _b, ...old } = yes;
 
   test("no field: 'not recorded' in the console, notRunLine and explain", () => {
-    expect(notRunSurvivors(old)).toBeUndefined();
+    expect(notRunSurvivors(old, old.counts)).toBeUndefined();
     expect(notRunLine(old)).toBe(NOT_RECORDED_TEXT);
     expect(renderConsole(old as SessionReport)).toContain(NOT_RECORDED_TEXT);
     const c = explain(old as SessionReport).toolConditions.find(

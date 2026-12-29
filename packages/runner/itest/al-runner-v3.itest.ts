@@ -110,6 +110,7 @@ import { AlcCompileError, ArtifactCompiler, defaultArtifactIo } from "../src/art
 import { type RunCliConfig, buildBackend, v3RecheckOf, v3ShapedRecheckOf } from "../src/cli";
 import type { EventSubscriber } from "../src/events";
 import { formatFailure } from "../src/format-failure";
+import { survivorMark } from "../src/not-run-survivors";
 import {
   BASELINE_TIMEOUT_DEFAULT,
   SLIM_OPTIONS,
@@ -268,6 +269,7 @@ import { writeReportThenCheck } from "./leg-report";
 import { compareMutants, keyOf, normalizeForComparison } from "./mutant-equality";
 import { assertSymbolBuild, printSymbolTable } from "./symbol-fixture";
 import { adoptPlan, planPlainCopy, recordedBuildOf } from "./v3-plain-copy";
+import { SA_FILES, SA_IDS, V3_SA_LEG, judgeStoppedAloneLeg } from "./v3-stopped-alone-leg";
 import {
   TS_FILES,
   TS_IDS,
@@ -556,6 +558,20 @@ async function session(
       .slice(0, 5)
       .map((m) => `${m.batchIndex}/${m.mutantCode}`)
       .join(", ")}); PR-570 pre-committed none on any leg`,
+  );
+  // R1530: pre-committed that no refused test of a gate fixture ran code of a mutant's procedure, and that only TC-on has
+  // a survivor that only tail tests cover (`TC_MARKS` pins which). Leg SA is the one with such a test; `SA_TABLE` pins its
+  // marks. Any other marked row: pre-commit it per leg.
+  const marked = r.mutants.filter((m) => {
+    const mark = survivorMark(m);
+    return leg !== V3_SA_LEG && mark !== undefined && ("reachedBy" in mark || leg !== "TC-on");
+  });
+  must(
+    marked.length === 0,
+    `${leg}: ${marked.length} survivor(s) marked as possibly false (${marked
+      .slice(0, 5)
+      .map((m) => `${m.batchIndex}/${m.mutantCode} ${m.failureNote}`)
+      .join(", ")}); R1530 pre-committed none here`,
   );
   return r;
 }
@@ -2505,6 +2521,10 @@ async function legTC(scratch: string): Promise<SessionReport> {
             notRunTests: s.r.survivorsBesideUnrunTests.notRunTests,
           },
     onlyAloneTests: s.r.survivorsBesideUnrunTests?.onlyAloneTests,
+    marks: s.r.mutants.flatMap((m) => {
+      const mark = survivorMark(m);
+      return mark === undefined ? [] : [`${m.procedureName} ${JSON.stringify(mark)}`];
+    }),
   });
   const fails = judgeTailcutLeg({
     notRun: { "TC-off": notRunOf(off), "TC-on": notRunOf(on), "TC-alone": notRunOf(alone) },
@@ -2527,6 +2547,50 @@ async function legTC(scratch: string): Promise<SessionReport> {
     `  TC: off ${off.r.mutants.filter((m) => m.verdict === "killed").length} killed, on ${on.r.mutants.filter((m) => m.verdict === "killed").length} killed (tail alone calls ${JSON.stringify(on.b.refusedCutTailStats())}), alone ${alone.r.mutants.filter((m) => m.verdict === "killed").length} killed, as pre-committed`,
   );
   return on.r;
+}
+
+/** Leg SA (R1530): a test stopped by an earlier one runs once alone and marks by statement (`v3-stopped-alone-leg.ts`). */
+async function legSA(scratch: string): Promise<void> {
+  for (const [path, text] of Object.entries(SA_FILES)) {
+    await mkdir(dirname(join(scratch, path)), { recursive: true });
+    await writeFile(join(scratch, path), text);
+  }
+  const projectDir = join(scratch, "target");
+  const testDir = join(scratch, "tests");
+  const dir = join(scratch, V3_SA_LEG);
+  await mkdir(dir, { recursive: true });
+  const b = new AlRunnerV3Backend(
+    backendCfg({
+      instrumentedDir: join(dir, "backend"),
+      testDir,
+      packagesDir: await microsoftDeps(scratch),
+      bcVersion: SANDBOX_BC,
+      selectorObjectId: SA_IDS.selectorId,
+      sourceProjectDir: projectDir,
+      transport: "serve-entries",
+      daemonBaseline: true, // as the CLI does with this transport; the step runs on that daemon only
+    }),
+  );
+  // The step says its line on the console only, so it is read there.
+  const said: string[] = [];
+  const warn = console.warn;
+  console.warn = (...a: unknown[]) => {
+    said.push(a.map(String).join(" "));
+    warn(...a);
+  };
+  let r: SessionReport;
+  try {
+    r = await session(dir, b, { projectDir, testDir, selectorIds: SA_IDS, workers: 1 });
+  } finally {
+    console.warn = warn;
+  }
+  const fails = judgeStoppedAloneLeg(r, said);
+  for (const f of fails) console.log(`    - ${f}`);
+  const [first] = fails;
+  if (first !== undefined) throw new LegFailure(first);
+  console.log(
+    "  SA: 8 survivors, 5 marked by the stopped test's run alone and 3 not, as pre-committed",
+  );
 }
 
 /**
@@ -3983,6 +4047,8 @@ async function main(): Promise<void> {
           }
         } else if (leg === V3_TS_LEG) {
           await legTS(scratch); // PR-906: no baseline file, its table pins every row
+        } else if (leg === V3_SA_LEG) {
+          await legSA(scratch); // R1530: likewise
         } else if (leg === "MOE") {
           // R918: the serve legs, compared with the ONE-SHOT legs' frozen baselines and never
           // recording (`compareOnlyEnv`): serve must equal one-shot per mutant.

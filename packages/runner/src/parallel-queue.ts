@@ -89,6 +89,8 @@ export function splitBackend(owner: ExecutionBackend, lane0: ExecutionBackend): 
     activate: (id) => lane0.activate(id),
     run: (ref, opts) => lane0.run(ref, opts),
     baselinePhase: (on, completed) => owner.baselinePhase?.(on, completed),
+    aloneReach: (refs, timeoutMs) =>
+      owner.aloneReach?.(refs, timeoutMs) ?? Promise.resolve(new Map()), // R1530
     mayStartGroup: () => lane0.mayStartGroup?.() ?? Promise.resolve(true), // R948
     noteReusedBaseline: (baseline) => owner.noteReusedBaseline?.(baseline),
     // R896: the choice is the owner's (every lane reads it); absent on an owner without auto.

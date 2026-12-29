@@ -121,6 +121,7 @@ import { splitBackend } from "../src/parallel-queue";
 import type { SpawnFn } from "../src/publisher";
 import { installResourceSelector } from "../src/resource-selector";
 import { backendBuildRefusal } from "../src/store";
+import { withExtractedBuilds } from "./helpers/extracted-builds";
 import { buildFakeAppWithEntries } from "./helpers/fake-app";
 
 const TARGET_ID = "df1aa9ff-6539-4c86-a9d0-ad702b61ac9a";
@@ -4520,6 +4521,32 @@ describe("R1435: files that change during a run", () => {
       await expect(r.b.prefetchMutants(plans(["M0001"]))).rejects.toBeInstanceOf(
         AlRunnerV3InputChangedError,
       );
+    });
+
+    // Red: drop `services.changed` from `assertFolders`; or `dotnetAssemblyDirs` for `passedAssemblyDirs` in the daemon's start.
+    test("R1536: the daemon gets the named build's folder; a change of the extracted builds stops the run", async () => {
+      await withExtractedBuilds(async ({ extract, dir, sandbox }) => {
+        const own = await extract("28.0.46665.47126", { "Answer.dll": "1" });
+        const dll = join(dir, "helper", "AlDotNetSidecar.dll"); // a folder of its own: that one is watched too
+        await mkdir(dirname(dll));
+        await writeFile(dll, "x");
+        const r = await rig({ extra: { dotnetSidecar: dll } });
+        await r.b.resumeInputs();
+        await baseline(r.b, SUITE1);
+        await r.b.prefetchMutants(plans(["M0001"])); // starts the daemon
+        const argv = r.serve.daemons[0] ?? [];
+        expect(
+          argv.flatMap((a, i) => (a === "--dotnet-assembly-dir" ? [argv[i + 1]] : [])),
+        ).toEqual([own]);
+        await r.b.proveBatchEnd();
+
+        await extract("28.9.1.1", { "New.dll": "2" }); // al-runner would load New.dll from it
+        await expect(r.b.proveBatchEnd()).rejects.toThrow("and is 28.9.1.1");
+        await rm(join(sandbox, "28.9.1.1"), { recursive: true });
+        await r.b.proveBatchEnd(); // as it was: a resume goes on
+        await writeFile(join(own, "Answer.dll"), "other");
+        await expect(r.b.proveBatchEnd()).rejects.toThrow("Answer.dll (changed)");
+      });
     });
 
     test("on the one-shot transport: an unchanged batch passes, a changed one is refused", async () => {
@@ -9236,6 +9263,192 @@ describe("R948 A: the baseline through one daemon", () => {
       expect(each.v.map((x) => x.outcome)).toEqual(["pass", "pass", "pass", "pass"]);
     });
   }
+
+  // R1530: the reach of a stopped test, from one request of its own on the baseline's daemon.
+  describe("R1530: aloneReach", () => {
+    const suite = SUITE3.map(located);
+    const [a, b, c] = suite as [TestMethodRef, TestMethodRef, TestMethodRef];
+    const run = async (o: RigOpts, refs: readonly TestMethodRef[], before?: (r: Rig) => void) => {
+      const r = await dbRig({
+        suite,
+        ...o,
+        serve: { coverage: sleepCoverage(true), ...(o.serve ?? {}) },
+        oneShotCoverage: sleepCoverage(true),
+        extra: { coverage: "al-runner", ...(o.extra ?? {}) },
+      });
+      const warn = spyOn(console, "warn");
+      try {
+        r.b.baselinePhase(true);
+        await r.b.activate(null);
+        for (const t of suite) await r.b.run(t, OPTS);
+        const n = r.serve.requests.length;
+        before?.(r);
+        const reach = await r.b.aloneReach(refs, 1000);
+        const asked = r.serve.requests.slice(n);
+        r.b.baselinePhase(false);
+        const said = warn.mock.calls.map((x) => String(x[0])).filter((l) => l.includes("(R1530)"));
+        return { r, reach, asked, said };
+      } finally {
+        warn.mockRestore();
+      }
+    };
+
+    // Red: ask for the whole codeunit (drop `alone` in `plainInFlight`). Red: a daemon per test.
+    test("one request per test, for that test only, all on one daemon that the bracket's end closes; the answer is that test's reach", async () => {
+      const got = await run({}, [a, b]);
+      expect(got.asked.map((q) => q.body.test)).toEqual([`Codeunit${CU}.A`, `Codeunit${CU}.B`]);
+      // No test of this baseline was stopped, so the fill closed its daemon (0) and the step starts one.
+      expect(got.asked.map((q) => q.daemon)).toEqual([1, 1]);
+      expect(got.r.serve.closes).toHaveLength(2);
+      expect(got.reach.get(a)).toMatchObject({ entries: [{ objectId: 79000, line: 5 }] });
+      expect(got.reach.get(b)).toMatchObject({ entries: [] });
+      expect(got.said).toHaveLength(1);
+      expect(got.said[0]).toContain("2 test(s)");
+    });
+
+    // A text that a keep rule takes: after any other the daemon is closed anyway.
+    const message =
+      "NotRun: out-of-scope: an earlier test of this codeunit, A, changed number sequence 'S' that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured; no cell has an OnRun that did more than read";
+
+    // Two big daemons side by side would cost a lane its room. Red: drop the close at the start of `fillIsolatedViaDaemon`.
+    test("a per-test baseline that follows (isolation auto) finds the fill's daemon closed", async () => {
+      const rows: RowsFn = (_m, cu) =>
+        (SUITE_METHODS[cu] ?? []).map((method) =>
+          method === "B"
+            ? { method, status: "error" as const, notRun: true, message }
+            : { method, status: "pass" as const },
+        );
+      const r = await dbRig({
+        suite,
+        serve: { rows, coverage: sleepCoverage(true) },
+        oneShotRows: rows,
+        oneShotCoverage: sleepCoverage(true),
+        extra: { coverage: "al-runner", isolation: "auto" },
+      });
+      r.b.baselinePhase(true);
+      await r.b.activate(null);
+      for (const t of suite) await r.b.run(t, OPTS);
+      const n = r.serve.requests.length;
+      expect(r.serve.closes).toHaveLength(0);
+      r.b.chooseIsolation(CU2, "method");
+      await r.b.run(c, OPTS);
+      expect(r.serve.requests.length).toBeGreaterThan(n);
+      expect(r.serve.closes[0]).toEqual({ daemon: 0, afterRequests: n });
+      await r.b.baselinePhase(false);
+    });
+
+    // Stored as "none", a resume would never try the test again. Red: drop the signal check after the answer.
+    test("an answer that comes with a stop signal is dropped: the test counts as not tried", async () => {
+      let sent = () => 0;
+      let from = Number.POSITIVE_INFINITY;
+      const got = await run(
+        {
+          stopHandle: {
+            spent: () => false,
+            signalled: () => sent() > from,
+            stopForMemory: () => {},
+          },
+        },
+        [a, b],
+        (r) => {
+          sent = () => r.serve.requests.length;
+          from = sent();
+        },
+      );
+      expect(got.asked).toHaveLength(1);
+      expect(got.reach.size).toBe(0);
+      expect(got.said[0]).toContain("ended early: a stop signal");
+    });
+
+    // Red: give such a test "none".
+    test("a pass without usable coverage leaves the test as not tried", async () => {
+      let alone = false;
+      const coverage: CoverageFn = (m, cu, active, testDir) =>
+        (alone ? without([`Codeunit${CU}.A`], CU) : sleepCoverage(true))(m, cu, active, testDir);
+      const got = await run({ serve: { coverage } }, [a], () => {
+        alone = true;
+      });
+      expect(got.reach.size).toBe(0);
+      expect(got.said[0]).toContain(`no reach for: ${CU}.A`);
+      expect(got.said[0]).not.toContain("ended early");
+    });
+
+    // Loading the app into a new daemon costs a minute on a large one. Red: always close the fill's daemon.
+    test("where the baseline has a stopped test, the step runs on the fill's own daemon, which the bracket's end closes", async () => {
+      let alone = false;
+      const rows: RowsFn = (_m, cu) =>
+        (SUITE_METHODS[cu] ?? []).map((method) =>
+          !alone && method === "B"
+            ? { method, status: "error" as const, notRun: true, message }
+            : { method, status: "pass" as const },
+        );
+      let openAt = -1;
+      const got = await run({ serve: { rows } }, [b], (r) => {
+        alone = true;
+        openAt = r.serve.closes.length;
+      });
+      expect(openAt).toBe(0);
+      expect(got.asked.map((q) => q.daemon)).toEqual([0]);
+      expect(got.reach.get(b)).toMatchObject({ entries: [] });
+      expect(got.r.serve.closes).toHaveLength(1);
+    });
+
+    // Red, one each: drop `AlRunnerServerStartEofError` or `AlRunnerServerStartError` from the catch.
+    for (const start of ["eof", "not a readiness line"])
+      test(`a daemon that does not start ends the step only (${start})`, async () => {
+        const got = await run({ serve: { badStart: (d) => (d === 1 ? start : undefined) } }, [a]);
+        expect(got.reach.size).toBe(0);
+        expect(got.said[0]).toContain("ended early");
+      });
+
+    // Red: drop the `status` test, or the `notRun` test.
+    test("a test that fails or is refused alone has no reach, and is named", async () => {
+      let alone = false;
+      const rows: RowsFn = (_m, cu) =>
+        (SUITE_METHODS[cu] ?? []).map((method) =>
+          alone && method === "A"
+            ? { method, status: "fail" as const, message: "boom" }
+            : alone && method === "B"
+              ? // "pass", so that `notRun` alone decides here.
+                { method, status: "pass" as const, notRun: true, message: COMMIT }
+              : { method, status: "pass" as const },
+        );
+      const got = await run({ serve: { rows } }, [a, b, c], () => {
+        alone = true;
+      });
+      expect([got.reach.get(a), got.reach.get(b)]).toEqual(["none", "none"]);
+      expect(got.reach.get(c)).toMatchObject({ granularity: "line" });
+      expect(got.said[0]).toContain(`no reach for: ${CU}.A, ${CU}.B`);
+    });
+
+    // Red: rethrow, or go on after the error.
+    test("an error ends the step without a throw, and is said", async () => {
+      let alone = false;
+      const answer: ServeScript["answer"] = () =>
+        alone ? { lines: [{ error: "no such test" }] } : undefined;
+      const got = await run({ serve: { answer } }, [a, b], () => {
+        alone = true;
+      });
+      expect(got.reach.size).toBe(0);
+      expect(got.asked).toHaveLength(1); // B is not asked after A's error
+      expect(got.said[0]).toContain(
+        "2 test(s) because of an earlier test; 0 of them ran once alone",
+      );
+      expect(got.said[0]).toContain("ended early");
+    });
+
+    // Red: drop the bracket test, or the daemon test.
+    test("outside the baseline, or without the baseline daemon, nothing is asked", async () => {
+      const got = await run({}, []);
+      const n = got.r.serve.requests.length;
+      expect((await got.r.b.aloneReach([a], 1000)).size).toBe(0);
+      expect(got.r.serve.requests).toHaveLength(n);
+      const off = await run({ extra: { daemonBaseline: false } }, [a]);
+      expect(off.asked).toEqual([]);
+      expect(off.reach.size).toBe(0);
+      expect(off.said[0]).toContain("not measured for 1 test(s)");
+    });
+  });
 
   // A hidden test (al-runner runs it and reports no row) would take lines that no entry and no total shows.
   test("PR-892: no baseline request with coverage can hide a test", async () => {
