@@ -65,6 +65,9 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 
 ### Fixed
 
+- **The experimental switch `LETHAL_BC_REACH_PRUNE_REUSE=1` (stored replays, off by default) no longer uses an old replay
+  after a change** of a layout, translation, resource or permission file, of an assembly DLL, of the BC company, of
+  `preprocessorSymbols`, of the AL compiler or of LethAL itself (R1527). Replays stored before this version are not used again; the next run stores new ones.
 - **False survivor: an old result no longer moves to an equal statement in the same procedure** (R1549). Affected:
   `v0.1.0-alpha.4`. If a procedure held the same statement twice and only one was mutated, because of `#if`, because
   LethAL refuses mutants that can hang, or because another operator already made the same change there, an edit outside

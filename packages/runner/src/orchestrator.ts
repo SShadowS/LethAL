@@ -4533,6 +4533,8 @@ export async function reuseSetupOf(
     backendKind: scope.caps.kind,
     coverageMode: scope.caps.coverage,
     workDate: backend.batchWorkDate?.(),
+    buildInputs: snap.lendingSession?.buildInputs,
+    buildSymbols: snap.buildSymbols,
     installedVersions: backend.installedVersions?.bind(backend),
     readPackage:
       backend.fetchPublishedAppPackage !== undefined
@@ -7118,6 +7120,8 @@ interface ScoreBatchInput {
     readonly lendingSession?: LendingSession;
     /** R1523: this session's `generationSourceSha256`: a snapshot is reused only for the same app source and app.json. */
     readonly generationSourceSha256: string;
+    /** R1527: the effective preprocessor symbols, a part of the stored replays' key. */
+    readonly buildSymbols: readonly string[];
     /** R1435: al-runner v3's list of test project files; a snapshot is reused only from a run with the same one. */
     readonly testFiles?: ResumeInputs["testFiles"];
   };
@@ -13982,6 +13986,7 @@ async function runSessionBody(
           ...(sessionDatabaseId !== undefined ? { databaseId: sessionDatabaseId } : {}), // PR-653
           lendingSession,
           generationSourceSha256: sourceHashAtGeneration,
+          buildSymbols,
         },
         select,
       });
