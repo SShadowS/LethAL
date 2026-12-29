@@ -13,6 +13,17 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 
 ### Changed
 
+- **The letter case of AL source no longer changes the mutants; identity scheme 51** (R1532). `A AND B`, `procedure P():
+  INTEGER` and `var X: byte` now give the same mutants as their usual spelling, and a `Local procedure` is reported as
+  local. Runs stored under scheme 50 are not carried: `--resume-run` refuses one by name, `--skip-known-survivors` runs its
+  survivors again, and marks files need `"identityScheme": 51`.
+- **Fewer mutants that do not compile** (R1533): `swap-rec-xrec` leaves the field argument of `SetLoadFields`,
+  `AreFieldsLoaded`, `SetAutoCalcFields`, `GetRangeMin`, `GetRangeMax`, `FieldActive`, `SetAscending` and the first one of
+  `CopyFilter` alone, also behind a comment or a pragma, and `shift-integer` no longer makes `B := 256` for a `Byte` or
+  `C := 65536` for a `Char`.
+- **Fewer mutants that no test can kill** (R1534): `swap-rec-xrec` refuses reads that are the same on both records
+  (`Names`, `Ordinals`, `FieldNo`, `FieldName`, `TableName`, `TableCaption`, `MaxStrLen`), and `empty-block` refuses a body
+  that holds only `#pragma`, `#region` or `#endregion` lines.
 - **`lethal verify` now sees apps installed outside the test app's dependencies** (R687). On BC, every test's digest
   carries the server's installed-app list (each app's id and version), leaving out only the apps the run itself
   publishes and LethAL Control. A change to any other installed app makes every test new. If the list changes during a

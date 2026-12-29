@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**44 of 1491 records have work left (`tracked: PR-NNN` names the coord task).**
+**47 of 1494 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -488,6 +488,9 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1526** · A .NET DLL replaced under the same path in an assembly probing folder is noticed by nothing: `--resume` and `--skip-known-survivors` can take over old verdicts · [R1526.md](docs/roadmap/R1526.md) · tracked: PR-993
 - **R1527** · Stored replay evidence of the BC reach prune (`LETHAL_BC_REACH_PRUNE_REUSE=1`) is used again after a change of a layout, of the AL compiler or of LethAL itself · [R1527.md](docs/roadmap/R1527.md) · tracked: PR-994
 - **R1528** · The hybrid gate (`--hybrid-from`) does not compare the app's layouts, translations and resources with those of the al-runner report, so an old al-runner verdict can stand after such an edit · [R1528.md](docs/roadmap/R1528.md) · tracked: PR-994
+- **R1532** · The letter case of AL source changed the mutants: `A AND B`, `: INTEGER` and `var X: byte` lost some that the usual spelling gets · [R1532.md](docs/roadmap/R1532.md) · tracked: PR-968
+- **R1533** · `swap-rec-xrec` and `shift-integer` still made mutants the compiler rejects · [R1533.md](docs/roadmap/R1533.md) · tracked: PR-968
+- **R1534** · `swap-rec-xrec` and `empty-block` made mutants that change nothing · [R1534.md](docs/roadmap/R1534.md) · tracked: PR-968
 
 ## Product gaps a real project hits
 
