@@ -1237,6 +1237,7 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
           ...(e.reproducedFailure !== undefined ? { reproducedFailure: e.reproducedFailure } : {}),
           ...(e.cause !== undefined ? { cause: e.cause } : {}),
           ...(e.runner !== undefined ? { runner: e.runner } : {}),
+          ...(e.measuredIn !== undefined ? { measuredIn: e.measuredIn } : {}), // R1550
         });
         // R1227: which stream position scored it, for `degraded-window`.
         for (const pushed of outcomes.slice(-1)) {
@@ -1285,6 +1286,7 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
           ...(e.reachMeasuredInRun !== undefined
             ? { reachMeasuredInRun: e.reachMeasuredInRun }
             : {}),
+          ...(e.measuredIn !== undefined ? { measuredIn: e.measuredIn } : {}), // R1550
         });
         break;
       case "mutant-skipped-stranded":
@@ -1437,6 +1439,7 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
             guardReached: _guardReached,
             reachedBy: _reachedBy,
             reachMeasuredInRun: _reachMeasuredInRun,
+            measuredIn: _measuredIn,
             ...own
           } = kept;
           rest = own;

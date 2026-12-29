@@ -56,7 +56,7 @@ import { RESTRICTIVE_DEFAULT_DIAGNOSIS } from "./restrictive-default";
 import type { CoverageAttribution } from "./selection";
 import { identityKeyOf, isCarryDisabled, memberGroupNameOf, serializeKey } from "./selection";
 import { STALE_PART_DIAGNOSIS } from "./stale-part-scan";
-import type { BatchArtifact, MutantVerdict, RunnerKind } from "./store";
+import type { BatchArtifact, MeasuredIn, MutantVerdict, RunnerKind } from "./store";
 import {
   REQUEST_PAGE_ALSO_SENTENCE,
   REQUEST_PAGE_DIAGNOSIS,
@@ -217,6 +217,8 @@ export interface SessionOutcome {
   readonly reachedBy?: readonly string[];
   /** R1317: see `MutantOutcome.reachMeasuredInRun`. */
   readonly reachMeasuredInRun?: number;
+  /** R1550: see `MutantOutcome.measuredIn`. */
+  readonly measuredIn?: MeasuredIn;
   /** R54: this verdict was CARRIED from a prior run by `--resume`, not measured here — see
    *  `MutantOutcome.carried`. */
   readonly carried?: boolean;
@@ -3482,6 +3484,13 @@ export interface MutantOutcome {
    */
   readonly reachMeasuredInRun?: number;
   /**
+   * R1550: on a REUSED row, the run that measured this verdict and when that run started. A reused row is a `carried` one
+   * (`--resume`) or a `known-survivor` (`--skip-known-survivors`). It is the first run of a chain of reuse, so possibly
+   * earlier than the run this session read it from. Never on a row measured in this run. Absent on a reused row when it
+   * is not known: the row was reused before LethAL recorded this, or two rows of different runs matched.
+   */
+  readonly measuredIn?: MeasuredIn;
+  /**
    * R54: this verdict was CARRIED from a prior run by `--resume` rather than measured here.
    *
    * Provenance a consumer needs and cannot derive: the mutant is real and its verdict is real, but
@@ -4134,6 +4143,7 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
       ...(o.reachedBy !== undefined ? { reachedBy: o.reachedBy } : {}),
       ...(o.carried === true ? { carried: true } : {}),
       ...(o.reachMeasuredInRun !== undefined ? { reachMeasuredInRun: o.reachMeasuredInRun } : {}),
+      ...(o.measuredIn !== undefined ? { measuredIn: o.measuredIn } : {}),
       ...(o.mutant.triggerName !== undefined ? { triggerName: o.mutant.triggerName } : {}),
       ...(o.mutant.coverageArmNames !== undefined
         ? { coverageArmNames: o.mutant.coverageArmNames }

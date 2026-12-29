@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**38 of 1509 records have work left (`tracked: PR-NNN` names the coord task).**
+**39 of 1510 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -1557,6 +1557,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1537** · al-runner v3: each baseline request built and sent the coverage of every statement of the app and the test app, though LethAL reads only those that ran · [R1537.md](docs/roadmap/R1537.md) · done (c2601e0845bcc21f693312a6ccb365ab5ec47ada)
 - **R1541** · A test's digest leaves out some text of the test app, so `verify` can take a changed test for unchanged · [R1541.md](docs/roadmap/R1541.md) · tracked: PR-997
 - **R1548** · `itest:lend`'s seeded runs do not copy what a run was built with, so since R1523 every leg that should lend from one is refused · [R1548.md](docs/roadmap/R1548.md) · done (e5e7447e7)
+- **R1550** · A reused verdict does not say which run measured it, or when; `--fail-on-survivors` does not say that a survivor it counts was reused · [R1550.md](docs/roadmap/R1550.md) · tracked: PR-998
 
 ---
 

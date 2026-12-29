@@ -213,6 +213,24 @@ export interface MutantRow {
   readonly memberHash?: string;
   /** R1317: the row's decided reach (GH-24) and the run that measured it. Absent writes NULL: no reach. */
   readonly reach?: StoredReach;
+  /** R1550: on a REUSED row (carried or lent), the run that measured the verdict, handed on from row to row. Absent writes
+   *  NULL: this run measured it, or nobody knows (a row reused before the column); `measuredRunOf` tells them apart. */
+  readonly measuredRun?: number;
+}
+
+/** R1550: the run that measured a reused verdict, and when that run started (UTC, ISO 8601). */
+export interface MeasuredIn {
+  readonly runId: number;
+  readonly startedAt: string;
+}
+
+/** R1550: the run that measured the verdict of a stored row of run `runId`. `undefined`: not known, never a guess. */
+function measuredRunOf(
+  r: { measured_run: number | null; carried: number | null; verdict: string },
+  runId: number,
+): number | undefined {
+  if (r.measured_run !== null) return r.measured_run;
+  return r.carried === 0 && r.verdict !== "known-survivor" ? runId : undefined;
 }
 
 /** R1317: a decided reach (`MutantOutcome.guardReached`/`reachedBy`) and `run`, the run that MEASURED it: a
@@ -285,6 +303,8 @@ export interface MutantVerdictRow {
   readonly memberHash: string | null;
   /** R1317: `MutantRow.reach`; absent on a row with no decided reach, or from before the column. */
   readonly reach?: StoredReach;
+  /** R1550: the run that measured this verdict, itself or an earlier one; absent when that is not known. */
+  readonly measuredRun?: number;
 }
 
 /**
@@ -1108,6 +1128,8 @@ export class ResultsStore {
       ["mutants", "member_hash TEXT", cols],
       // R1317: NULL on an older row: no reach, which `lethal explain` reads as not decided.
       ["mutants", "reach TEXT", cols],
+      // R1550: NULL on an older row; see `measuredRunOf`.
+      ["mutants", "measured_run INTEGER", cols],
       ["runs", "source_sha256 TEXT", runCols],
       // R325: NULL on an older row, and read as scheme 1, the only scheme there was.
       ["runs", "identity_scheme INTEGER", runCols],
@@ -2126,7 +2148,7 @@ export class ResultsStore {
            ${IN_DEGRADED_WINDOW_SQL} AS in_window, m.batch_index AS batch_index,
            killing_test, failure_note, killing_test_failure, kill_position, stop_evidence, kill_reproduced,
            reproduced_failure, duration_ms, runner, covering_tests, coverage_attribution, unplaceable, identity_ordinal, file, member_hash,
-           reach
+           reach, carried, measured_run
          FROM mutants m WHERE m.run_id = ?`,
       )
       .all(runId) as Array<{
@@ -2137,6 +2159,8 @@ export class ResultsStore {
       file: string;
       member_hash: string | null;
       reach: string | null;
+      carried: number | null;
+      measured_run: number | null;
       ast_hash: string;
       codeunit_name: string;
       procedure_name: string | null;
@@ -2172,7 +2196,9 @@ export class ResultsStore {
               reproduced_failure: null,
               reach: null,
             };
+      const measuredRun = measuredRunOf(r, runId);
       return {
+        ...(measuredRun !== undefined ? { measuredRun } : {}),
         identityOrdinal: r.identity_ordinal ?? 0,
         file: r.file,
         batchIndex: r.batch_index,
@@ -2960,8 +2986,8 @@ export class ResultsStore {
          operator_name, operator_major, file, line, verdict, killing_test, failure_note,
          killing_test_failure, kill_position, stop_evidence, kill_reproduced, reproduced_failure, duration_ms,
          batch_index, runner, covering_tests, coverage_attribution, unplaceable, identity_ordinal,
-         carried, member_hash, reach, covered_by_start)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+         carried, member_hash, reach, covered_by_start, measured_run)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
       )
       .get(
         runId,
@@ -2992,9 +3018,20 @@ export class ResultsStore {
         row.memberHash ?? null,
         row.reach !== undefined ? JSON.stringify(row.reach) : null,
         row.coveredByStart !== undefined ? JSON.stringify(row.coveredByStart) : null,
+        row.measuredRun ?? null,
       ) as { id: number };
     this.#markOf(runId).mutantId = r.id;
     return r.id;
+  }
+
+  /** R1550: run `runId` as a reused row names it. */
+  measuredIn(runId: number): MeasuredIn {
+    const r = this.db.query("SELECT started_at FROM runs WHERE id = ?").get(runId) as {
+      started_at: string;
+    } | null;
+    if (r === null) throw new Error(`store.ts: measuredIn: no run ${runId} (R1550)`);
+    // SQLite's `datetime('now')`: UTC, without saying so.
+    return { runId, startedAt: `${r.started_at.replace(" ", "T")}Z` };
   }
 
   /** R1227: per run, the last mutant row id and baseline snapshot id this process recorded. */
@@ -3801,10 +3838,13 @@ export class ResultsStore {
     const hiddenTuples = new Set(hidden.tuples);
     const rows = this.db
       .query(
-        `SELECT ast_hash, codeunit_name, procedure_name, operator_name, operator_major, identity_ordinal, file, member_hash, covering_tests FROM mutants WHERE run_id = ? AND ${LENDABLE_SURVIVOR}`,
+        `SELECT ast_hash, codeunit_name, procedure_name, operator_name, operator_major, identity_ordinal, file, member_hash, covering_tests, carried, measured_run, verdict FROM mutants WHERE run_id = ? AND ${LENDABLE_SURVIVOR}`,
       )
       .all(run.id) as Array<{
       covering_tests: string | null;
+      carried: number | null;
+      measured_run: number | null;
+      verdict: string;
       file: string;
       member_hash: string | null;
       ast_hash: string;
@@ -3850,8 +3890,15 @@ export class ResultsStore {
           file: r.file,
           memberHash: r.member_hash,
           faced: listed.length === 0 ? null : listed,
+          measuredRun: measuredRunOf(r, run.id),
         };
       });
+    // R1550: one entry per key and per site, like `facedBy`: rows of different runs name none.
+    const measuredBy = (pairs: ReadonlyArray<readonly [string, number | undefined]>) => {
+      const m = new Map<string, number | undefined>();
+      for (const [k, r] of pairs) m.set(k, !m.has(k) || m.get(k) === r ? r : undefined);
+      return m;
+    };
     // R644 (minor 4): one entry per key and per site. Two rows on one with different lists are
     // ambiguous: no record, so the mutant is re-run.
     const facedBy = (pairs: ReadonlyArray<readonly [string, FacedTests]>) => {
@@ -3888,6 +3935,15 @@ export class ResultsStore {
           kept.flatMap((k) => {
             const site = siteOf(k);
             return site === undefined ? [] : [[site, k.faced] as const];
+          }),
+        ),
+      },
+      measuredRun: {
+        byKey: measuredBy(kept.map((k) => [k.key, k.measuredRun] as const)),
+        bySite: measuredBy(
+          kept.flatMap((k) => {
+            const site = siteOf(k);
+            return site === undefined ? [] : [[site, k.measuredRun] as const];
           }),
         ),
       },

@@ -2253,6 +2253,22 @@
         "durationMs": {
           "type": "number"
         },
+        "measuredIn": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "runId",
+            "startedAt"
+          ],
+          "properties": {
+            "runId": {
+              "type": "number"
+            },
+            "startedAt": {
+              "type": "string"
+            }
+          }
+        },
         "costMs": {
           "type": "object",
           "additionalProperties": false,
@@ -2735,6 +2751,22 @@
         },
         "reachMeasuredInRun": {
           "type": "number"
+        },
+        "measuredIn": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "runId",
+            "startedAt"
+          ],
+          "properties": {
+            "runId": {
+              "type": "number"
+            },
+            "startedAt": {
+              "type": "string"
+            }
+          }
         },
         "acrossRestart": {
           "const": true

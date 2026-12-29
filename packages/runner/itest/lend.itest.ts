@@ -484,6 +484,32 @@ function assertCounts(
   );
 }
 
+/** R1550: each of the `count` reused rows names run `measured` in the report and in the store, and no other row names one. */
+function assertMeasuredIn(
+  leg: string,
+  store: ResultsStore,
+  { report, runId }: { readonly report: SessionReport; readonly runId: number },
+  measured: number,
+  count: number,
+): void {
+  const reused = report.mutants.filter((m) => m.carried === true || m.verdict === "known-survivor");
+  const stored = store.db
+    .query(
+      "SELECT measured_run AS run, COUNT(*) AS n FROM mutants WHERE run_id = ? AND measured_run IS NOT NULL GROUP BY measured_run",
+    )
+    .all(runId);
+  console.log(`  ${leg}: ${reused.length} reused row(s); stored ${JSON.stringify(stored)} (R1550)`);
+  assert.deepEqual(stored, [{ run: measured, n: count }], `${leg}: mutants.measured_run`);
+  assert.equal(reused.length, count, `${leg}: reused rows`);
+  const want = store.measuredIn(measured);
+  for (const m of report.mutants)
+    assert.deepEqual(
+      m.measuredIn,
+      reused.includes(m) ? want : undefined,
+      `${leg}: ${m.mutantCode} (${m.verdict}): measuredIn`,
+    );
+}
+
 /** A history leg that lends: the 14 survivors known, the rest scored and frozen. */
 function assertHistoryLent(leg: string, baseline: GateBaseline, r: SessionReport): void {
   printTable(leg, r);
@@ -580,6 +606,7 @@ async function gateChecks(
   assertHistoryLent("L1", baseline, l1.report);
   assertCodes("L1", l1.events, []);
   assertIdentity("L1", store, l1.runId, identity);
+  assertMeasuredIn("L1", store, l1, A, LEND_FIGURES.history.knownSurvivors);
   const B = l1.runId;
 
   // ---- R1: --resume-run of an UNFINISHED full clone. R621: its batch holds 5 stored
@@ -623,6 +650,8 @@ async function gateChecks(
     "R1: resumedFrom",
   );
   assertIdentity("R1", store, r1.runId, identity);
+  // The clone's rows say that the clone measured them (`carried` 0), so R1 and R2 name the clone, not A.
+  assertMeasuredIn("R1", store, r1, full, LEND_FIGURES.resumeWhole.carried);
 
   // ---- R2 seeds: four snapshot owners R389's identity handling must skip, then K, newest.
   live.seed("SP1", A, { rows: false, hashSuffix: PENDING_SUFFIX, snapshot: "run" });
@@ -692,6 +721,7 @@ async function gateChecks(
     `R2: the sentinel row must be carried from K by key, with priorDurationMs ${LEND_FIGURES.sentinel.durationMs} (I2)`,
   );
   assertIdentity("R2", store, r2.runId, identity);
+  assertMeasuredIn("R2", store, r2, K, LEND_FIGURES.resumeSnapshot.carried);
 
   // ---- R3: the snapshot site's step 1. SV3 is the newest snapshot owner and a v3 run.
   const SV3 = live.seed("SV3", A, {
