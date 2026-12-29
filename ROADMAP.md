@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**43 of 1498 records have work left (`tracked: PR-NNN` names the coord task).**
+**44 of 1499 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -492,6 +492,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1531** · al-runner v3: a run that is KILLED after one of its files was replaced, and before LethAL's next check, keeps the rows measured since; with the old file put back, `--resume` carries them · [R1531.md](docs/roadmap/R1531.md) · closed 2026-12-29 — known limit
 - **R1536** · al-runner v3: a test's .NET calls can be answered by files LethAL neither names nor records: the installed .NET framework, BC's service folder, and another BC build than the one in `bcVersion` · [R1536.md](docs/roadmap/R1536.md) · tracked: PR-995
 - **R1542** · `lethal verify` did not notice an edit of a layout, translation or resource since the run: it judged new tests on a build that does not hold the edit · [R1542.md](docs/roadmap/R1542.md) · tracked: PR-998
+- **R1544** · al-runner v3 with `LETHAL_V3_CARRY_WALK=off` or `LETHAL_V3_CARRY_SKIP=off`: a later run without the switch can borrow a survivor through `--skip-known-survivors` that it would have killed · [R1544.md](docs/roadmap/R1544.md) · tracked: PR-998
 
 ## Product gaps a real project hits
 

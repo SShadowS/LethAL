@@ -66,12 +66,18 @@ import {
 } from "@lethal/schemata";
 import {
   AlRunnerV3ServeFallbackWarmupError,
+  CARRY_SKIP_ENV,
   CARRY_WALK_ENV,
   REACH_PRUNE_ENV,
   UNIT_ORDER_ENV,
   V3_SINGLEINSTANCE_NOTE,
   readCarrySkip,
 } from "./al-runner-v3-backend";
+import {
+  DEFAULT_VERDICT_SWITCHES,
+  type VerdictSwitchState,
+  verdictSwitchTags,
+} from "./al-runner-v3-switches";
 import {
   type AppJsonPathChange,
   caseChangeText,
@@ -6032,7 +6038,12 @@ function resolveResume(
     readonly reachPrune: boolean;
   },
   /** PR-340: the digest with the carry-walk knob the other way, and this session's state of it. */
-  carryFlag?: { readonly otherCarryFingerprint: string; readonly carryWalk: boolean },
+  carryFlag?: {
+    readonly otherCarryFingerprint: string;
+    /** R1544: the lending key with the knob the other way; absent on a backend that records no build. */
+    readonly otherRunnerBuild?: string;
+    readonly carryWalk: boolean;
+  },
   /** R1179: this session's discovered tests, to count the carried kills that may seed R197's ledger. */
   sessionTests: readonly TestMethodRef[] = [],
   /** PR-347: the digest with `refusedCutTail` the other way, and this session's state of it; set only on al-runner-v3. */
@@ -6127,11 +6138,12 @@ function resolveResume(
           if (other !== undefined && !other.goesOn) throw refused(other);
           throw new KillLedgerResumeError(killLedgerResumeMessage(flag, ledgerFlag.killLedgerOff));
         }
-        // R1519: the reach prune is in the build tag. Where that is the only difference, the site's own checks run: they
-        // name the switch, after any reason that setting the switch would not cure.
+        // R1519, R1544: the reach prune and the carry walk are in the build tag. Where one is the only difference, the site's
+        // own checks run: they name the switch, after any reason that setting the switch would not cure.
         if (
-          pruneFlag?.otherRunnerBuild !== undefined &&
-          row.runnerBuild === pruneFlag.otherRunnerBuild
+          row.runnerBuild !== null &&
+          (row.runnerBuild === pruneFlag?.otherRunnerBuild ||
+            row.runnerBuild === carryFlag?.otherRunnerBuild)
         )
           siteChecks();
         throw new Error(
@@ -6192,8 +6204,8 @@ function resolveResume(
           backend: backendName,
           configFingerprint: carryFlag.otherCarryFingerprint,
           carryableVerdicts: [...CARRYABLE_VERDICTS],
-          ...(lendingSession?.runnerBuild !== undefined
-            ? { runnerBuild: lendingSession.runnerBuild }
+          ...(carryFlag.otherRunnerBuild !== undefined
+            ? { runnerBuild: carryFlag.otherRunnerBuild } // R1544: the lending tag moves with the knob
             : {}),
         });
         if (other !== null)
@@ -9617,6 +9629,12 @@ async function runSessionBody(
   const carryWalk = readCarryWalk(process.env);
   // PR-410: `LETHAL_V3_CARRY_SKIP=off` (only "off" or unset), refused by name when it is anything else.
   const carrySkip = readCarrySkip(process.env);
+  // R1544: `true` = not at the default. Read only where an al-runner-v3 build is recorded (`lendingRunnerBuild`).
+  const verdictSwitches: VerdictSwitchState = {
+    [REACH_PRUNE_ENV]: reachPrune,
+    [CARRY_WALK_ENV]: !carryWalk,
+    [CARRY_SKIP_ENV]: !carrySkip,
+  };
   reachTrace?.start();
   const caps = cfg.backend.capabilities();
   // R1296: refused by name before any BC call (status, preflight and lease reads included).
@@ -10530,7 +10548,7 @@ async function runSessionBody(
     // the other way, by the one check every lend passes.
     runnerBuild:
       v3Build !== undefined
-        ? lendingRunnerBuild(cfg.backend, v3Build, undefined, reachPrune)
+        ? lendingRunnerBuild(cfg.backend, v3Build, undefined, verdictSwitches)
         : ledgerOffOn // PR-472: the fixed order records the tag; a ledger run stays undefined
           ? NO_KILL_LEDGER_BUILD_TAG
           : undefined,
@@ -10734,17 +10752,35 @@ async function runSessionBody(
     {
       otherPruneFingerprint,
       ...(v3Build !== undefined
-        ? { otherRunnerBuild: lendingRunnerBuild(cfg.backend, v3Build, undefined, !reachPrune) }
+        ? {
+            otherRunnerBuild: lendingRunnerBuild(cfg.backend, v3Build, undefined, {
+              ...verdictSwitches,
+              [REACH_PRUNE_ENV]: !reachPrune,
+            }),
+          }
         : {}),
       reachPrune,
     },
-    carryApplies ? { otherCarryFingerprint, carryWalk } : undefined,
+    carryApplies
+      ? {
+          otherCarryFingerprint,
+          ...(v3Build !== undefined
+            ? {
+                otherRunnerBuild: lendingRunnerBuild(cfg.backend, v3Build, undefined, {
+                  ...verdictSwitches,
+                  [CARRY_WALK_ENV]: carryWalk,
+                }),
+              }
+            : {}),
+          carryWalk,
+        }
+      : undefined,
     tests,
     // PR-347: only al-runner-v3 (the getter exists there and only there), and only with a recorded build.
     cfg.backend.refusedCutTail !== undefined && v3Build !== undefined
       ? {
           otherFingerprint: fingerprintWith(reachPrune, carryWalk, !cutTailOn),
-          otherRunnerBuild: lendingRunnerBuild(cfg.backend, v3Build, !cutTailOn, reachPrune),
+          otherRunnerBuild: lendingRunnerBuild(cfg.backend, v3Build, !cutTailOn, verdictSwitches),
           on: cutTailOn,
         }
       : undefined,
@@ -21302,15 +21338,15 @@ export function testFilesChange(
 /**
  * The v3 session's `runner_build` lending key. ORDER MATTERS: `store.unfinishedRunUnderOtherEnvironment`
  * strips the end-anchored ` environment-X[ license-H][ companies-H][ refused-cut-tail][ stop-groups][ login-replay][ isolation-auto]`, and ` isolation-auto` must be
- * last (`runMayLend`). So the baseline-source and reach-prune tags go BEFORE the environment tag.
+ * last (`runMayLend`). So the baseline-source and switch tags go BEFORE the environment tag.
  */
 export function lendingRunnerBuild(
   backend: ExecutionBackend,
   v3Build: { readonly version: string; readonly binarySha256: string },
   /** PR-347: the tag as it would read with `refusedCutTail` set this way; absent: the backend's own state. */
   refusedCutTailAs?: boolean,
-  /** R1519: `LETHAL_V3_REACH_PRUNE=on`. Its survivors did not face every covering test, so they are lent only to a run that prunes too. */
-  reachPrune = false,
+  /** R1519, R1544: the environment switches that can change a verdict. A survivor is lent only to a run with the same ones. */
+  switches: VerdictSwitchState = DEFAULT_VERDICT_SWITCHES,
 ): string {
   const cutTail = refusedCutTailAs ?? backend.refusedCutTail === true;
   // PR-739 (review m1): ` measure-<facts>` right after the sha, so no verdict, snapshot or ledger row
@@ -21319,7 +21355,7 @@ export function lendingRunnerBuild(
     backend.alRunnerMeasure !== undefined
       ? ` measure-${backend.alRunnerMeasure.replace(":", "-")}`
       : "";
-  return `${v3Build.version} ${v3Build.binarySha256}${measure}${backend.isolatesTests === true ? " isolate-tests" : ""}${backend.noClient === true ? " no-client" : ""}${backend.skipAfterTimeoutSupported === true ? " skip-after-timeout" : ""}${backend.methodIsolation === true ? " isolation-method" : ""}${baselineSourceTag(backend)}${reachPrune ? " reach-prune" : ""}${backend.environmentChoice?.value !== undefined ? ` environment-${backend.environmentChoice.value}` : ""}${backend.license !== undefined ? ` license-${backend.license.sha256.slice(0, 8)}` : ""}${backend.companies !== undefined ? ` companies-${createHash("sha256").update(backend.companies).digest("hex").slice(0, 8)}` : ""}${cutTail ? " refused-cut-tail" : ""}${backend.stopGroups === true ? " stop-groups" : ""}${backend.loginReplay === true ? " login-replay" : ""}${backend.isolationAuto === true ? ISOLATION_AUTO_BUILD_TAG : ""}`;
+  return `${v3Build.version} ${v3Build.binarySha256}${measure}${backend.isolatesTests === true ? " isolate-tests" : ""}${backend.noClient === true ? " no-client" : ""}${backend.skipAfterTimeoutSupported === true ? " skip-after-timeout" : ""}${backend.methodIsolation === true ? " isolation-method" : ""}${baselineSourceTag(backend)}${verdictSwitchTags(switches)}${backend.environmentChoice?.value !== undefined ? ` environment-${backend.environmentChoice.value}` : ""}${backend.license !== undefined ? ` license-${backend.license.sha256.slice(0, 8)}` : ""}${backend.companies !== undefined ? ` companies-${createHash("sha256").update(backend.companies).digest("hex").slice(0, 8)}` : ""}${cutTail ? " refused-cut-tail" : ""}${backend.stopGroups === true ? " stop-groups" : ""}${backend.loginReplay === true ? " login-replay" : ""}${backend.isolationAuto === true ? ISOLATION_AUTO_BUILD_TAG : ""}`;
 }
 
 /**
