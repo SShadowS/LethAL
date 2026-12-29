@@ -2587,7 +2587,8 @@ export class ResultsStore {
 
   /**
    * Row id -> the test that killed that mutant: the one test of its `killing_test`'s name that did
-   * not pass against it. A row whose name fits no such test, or two, is NOT in the map.
+   * not pass against it. A row whose name fits no such test, or two, is NOT in the map. A row that
+   * `--resume` carried has no tests of its own: there it is the one covering test of that name.
    */
   killers(runId: number): Map<number, KillerRow> {
     const rows = this.db
@@ -2604,12 +2605,52 @@ export class ResultsStore {
       codeunit_name: string | null;
       method: string;
     }>;
-    return new Map(
+    const out = new Map<number, KillerRow>(
       rows.map((r) => [
         r.row_id,
         { codeunitId: r.codeunit_id, codeunitName: r.codeunit_name, method: r.method },
       ]),
     );
+    const carried = this.db
+      .query(
+        `SELECT id, ast_hash, codeunit_name, operator_name, killing_test, covering_tests FROM mutants
+         WHERE run_id = ? AND carried = 1 AND killing_test IS NOT NULL AND covering_tests IS NOT NULL`,
+      )
+      .all(runId) as Array<{
+      id: number;
+      ast_hash: string;
+      codeunit_name: string;
+      operator_name: string;
+      killing_test: string;
+      covering_tests: string;
+    }>;
+    if (carried.length === 0) return out;
+    const byMethod = new Map<string, KillerRow[]>();
+    for (const t of this.baselineTests(runId)) {
+      const method = t.method.toLowerCase();
+      byMethod.set(method, [...(byMethod.get(method) ?? []), t]);
+    }
+    for (const r of carried) {
+      const covering = new Set(
+        this.parseCoveringTests(r.covering_tests, r).map((name) => name.toLowerCase()),
+      );
+      const fits = (byMethod.get(r.killing_test.toLowerCase()) ?? []).filter((t) =>
+        covering.has(`${t.codeunitName}.${t.method}`.toLowerCase()),
+      );
+      const [only] = fits;
+      if (only !== undefined && fits.length === 1) out.set(r.id, only);
+    }
+    return out;
+  }
+
+  /** The finished runs of a project on one backend, newest first. */
+  finishedRuns(projectPath: string, backend: string): number[] {
+    const rows = this.db
+      .query(
+        "SELECT id FROM runs WHERE project_path = ? AND backend = ? AND finished_at IS NOT NULL ORDER BY id DESC",
+      )
+      .all(projectPath, backend) as { id: number }[];
+    return rows.map((r) => r.id);
   }
 
   /** C02-06: every BASELINE row of a run (`mutant_row_id IS NULL`), deduplicated, ordered by
