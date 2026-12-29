@@ -1101,7 +1101,8 @@ export const CAVEAT_INTERPRETATIONS: Record<Caveat, Interpretation> = {
       "`onlyAloneTests`, below. `markedForBoth` have both. " +
       "`scoreIfMarkedWereKills` is the score if every marked survivor were a kill; `mutationScore` stays as it is. Unmarked " +
       "survivors can be false too: a refused test may reach code only after the point of its refusal, and for " +
-      "`refusedTestsWithoutReach` of the `refusedTests` it is not known what they run. When `reachedByRefusedTest` is " +
+      "`refusedTestsWithoutReach` of the `refusedTests` it is not known what they run. `refusedTestsNotTriedAlone` of them " +
+      "were refused only because of an earlier test and did not run alone, so too few survivors may be marked. When `reachedByRefusedTest` is " +
       "absent, which survivors a refused test had reached is NOT KNOWN; it does not mean none. " +
       "`sharingACodeunit` (al-runner-v3 runs only) counts the survivors that carry the `[v3-refused-test-nearby]` note, a hint " +
       "and not a bound (omitted when coverage is off). Evidence: on one run of a partner project, 9 of 47 survivors " +

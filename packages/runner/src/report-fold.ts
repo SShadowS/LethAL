@@ -781,6 +781,7 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
   const v3NotRunTests = new Set<string>(); // PR-381
   const v3Refused = new Set<string>(); // R1530
   const v3RefusedWithoutReach = new Set<string>(); // R1530
+  const v3NotTriedAlone = new Set<string>(); // R1530
   let refusedNotSaid = false; // R1530: a refused row of an older stream
   const v3NotRunMessages = new Map<string, string[]>(); // R1461: every not-run row's text, per test
   const bcdevNotRunTests = new Set<string>(); // PR-387
@@ -1026,6 +1027,7 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
           if (v.refused !== undefined) {
             v3Refused.add(v.name);
             if (v.refused === "unknown") v3RefusedWithoutReach.add(v.name);
+            if (v.notTriedAlone === true) v3NotTriedAlone.add(v.name);
           } else if (v.failureMessage?.includes(V3_NOT_RUN_SUFFIX) === true) refusedNotSaid = true;
           if (isBcdevNotRunBaselineRow(v)) bcdevNotRunTests.add(v.name); // PR-387
           if (v.durationMs !== undefined) {
@@ -1730,7 +1732,13 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
     ...(notRunCauses !== undefined ? { notRunCauses } : {}),
     ...(refusedNotSaid
       ? {}
-      : { refusedAtBaseline: { tests: v3Refused.size, withoutReach: v3RefusedWithoutReach.size } }),
+      : {
+          refusedAtBaseline: {
+            tests: v3Refused.size,
+            withoutReach: v3RefusedWithoutReach.size,
+            notTriedAlone: v3NotTriedAlone.size,
+          },
+        }),
     baselinePassed: [...passedTests].filter((t) => !notPassedTests.has(t)).sort(),
     ...(baselineStoppedTests.size > 0
       ? {

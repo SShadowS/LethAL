@@ -586,8 +586,9 @@ placeholder), when no other code ran just before it. A lost answer looks the sam
     refusal, or runs the mutant's statement when alone. `reachedByRefusedTest` counts these rows. LethAL runs a test alone, once and
     without a mutant, when al-runner refused it only because of an earlier test of its codeunit. Only a pass counts. That run needs
     the baseline daemon and coverage; without it, or when the test does not pass alone, only the first half of the rule applies.
-    The time budget, a stop, the memory bound or an error ends this step for the tests that are left; the console line `(R1530)` names
-    every test without such a reach, and `--resume` asks for them again.
+    The time budget, a stop, the memory bound or an error ends this step for the tests that are left. `refusedTestsNotTriedAlone`
+    counts them, the console line `(R1530)` names every test without such a reach, and `--resume` tries the ones left. The step costs
+    about one second per such test, and nothing when there is none.
   - `[v3-only-alone-tests]`: only tests that ran alone cover it (next points). The note names the test whose refusal caused it. In our check
     none of the rows with only this reason was false. The invented case in [R1530](roadmap/R1530.md) shows that it can happen.
   - `markedSurvivors` counts each marked row once, and `markedForBoth` the rows with both reasons. `scoreIfMarkedWereKills` is the

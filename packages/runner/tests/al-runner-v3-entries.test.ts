@@ -9142,14 +9142,45 @@ describe("R948 A: the baseline through one daemon", () => {
     test("one request per test, for that test only, all on one daemon that the bracket's end closes; the answer is that test's reach", async () => {
       const got = await run({}, [a, b]);
       expect(got.asked.map((q) => q.body.test)).toEqual([`Codeunit${CU}.A`, `Codeunit${CU}.B`]);
-      // Daemon 0 was the fill's, which closed it.
+      // No test of this baseline was stopped, so the fill closed its daemon (0) and the step starts one.
       expect(got.asked.map((q) => q.daemon)).toEqual([1, 1]);
       expect(got.r.serve.closes).toHaveLength(2);
-      expect(got.reach.get(a)?.entries).toMatchObject([{ objectId: 79000, line: 5 }]);
-      expect(got.reach.get(b)?.entries).toEqual([]);
+      expect(got.reach.get(a)).toMatchObject({ entries: [{ objectId: 79000, line: 5 }] });
+      expect(got.reach.get(b)).toMatchObject({ entries: [] });
       expect(got.said).toHaveLength(1);
       expect(got.said[0]).toContain("2 test(s)");
     });
+
+    // Loading the app into a new daemon costs a minute on a large one. Red: always close the fill's daemon.
+    test("where the baseline has a stopped test, the step runs on the fill's own daemon, which the bracket's end closes", async () => {
+      let alone = false;
+      // A text that a keep rule takes: after any other the daemon is closed anyway.
+      const message =
+        "NotRun: out-of-scope: an earlier test of this codeunit, A, changed number sequence 'S' that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured; no cell has an OnRun that did more than read";
+      const rows: RowsFn = (_m, cu) =>
+        (SUITE_METHODS[cu] ?? []).map((method) =>
+          !alone && method === "B"
+            ? { method, status: "error" as const, notRun: true, message }
+            : { method, status: "pass" as const },
+        );
+      let openAt = -1;
+      const got = await run({ serve: { rows } }, [b], (r) => {
+        alone = true;
+        openAt = r.serve.closes.length;
+      });
+      expect(openAt).toBe(0);
+      expect(got.asked.map((q) => q.daemon)).toEqual([0]);
+      expect(got.reach.get(b)).toMatchObject({ entries: [] });
+      expect(got.r.serve.closes).toHaveLength(1);
+    });
+
+    // Red, one each: drop `AlRunnerServerStartEofError` or `AlRunnerServerStartError` from the catch.
+    for (const start of ["eof", "not a readiness line"])
+      test(`a daemon that does not start ends the step only (${start})`, async () => {
+        const got = await run({ serve: { badStart: (d) => (d === 1 ? start : undefined) } }, [a]);
+        expect(got.reach.size).toBe(0);
+        expect(got.said[0]).toContain("ended early");
+      });
 
     // Red: drop the `status` test, or the `notRun` test.
     test("a test that fails or is refused alone has no reach, and is named", async () => {
@@ -9166,7 +9197,8 @@ describe("R948 A: the baseline through one daemon", () => {
       const got = await run({ serve: { rows } }, [a, b, c], () => {
         alone = true;
       });
-      expect([...got.reach.keys()]).toEqual([c]);
+      expect([got.reach.get(a), got.reach.get(b)]).toEqual(["none", "none"]);
+      expect(got.reach.get(c)).toMatchObject({ granularity: "line" });
       expect(got.said[0]).toContain(`no reach for: ${CU}.A, ${CU}.B`);
     });
 

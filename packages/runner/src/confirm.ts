@@ -1173,12 +1173,16 @@ function totalsOf(
     }),
   };
   // R1530: a v3 report that did not know what the refused tests had run stays "not known" here.
-  const { refusedTests, refusedTestsWithoutReach } = stored ?? {};
+  const { refusedTests, refusedTestsWithoutReach, refusedTestsNotTriedAlone = 0 } = stored ?? {};
   const notRun = notRunSurvivors(
     refusedTests !== undefined && refusedTestsWithoutReach !== undefined
       ? {
           ...view,
-          refusedAtBaseline: { tests: refusedTests, withoutReach: refusedTestsWithoutReach },
+          refusedAtBaseline: {
+            tests: refusedTests,
+            withoutReach: refusedTestsWithoutReach,
+            notTriedAlone: refusedTestsNotTriedAlone,
+          },
         }
       : view,
     { killed, survived },

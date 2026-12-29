@@ -107,7 +107,11 @@
             },
             "refusedTestsWithoutReach": {
               "type": "integer",
-              "description": "Of refusedTests, the ones for which it is not known what they had run before the refusal."
+              "description": "Of refusedTests, the ones for which it is not known what they run."
+            },
+            "refusedTestsNotTriedAlone": {
+              "type": "integer",
+              "description": "Of refusedTests, the ones refused only because of an earlier test that did not run alone (no time, a stop, an error, no baseline daemon), so too few survivors may be marked."
             },
             "reachedByRefusedTest": {
               "type": "integer",

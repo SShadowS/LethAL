@@ -562,6 +562,7 @@ function fullCoverageReport(): SessionReport {
       onlyAloneTests: 29,
       refusedTests: 13,
       refusedTestsWithoutReach: 3,
+      refusedTestsNotTriedAlone: 7,
       reachedByRefusedTest: 41,
       markedForBoth: 11,
       markedSurvivors: 59,
@@ -660,8 +661,9 @@ const EXPLAIN_LEAF_PATHS: readonly string[] = [
   "$.score.survivorsBesideUnrunTests.notRunTests", // [verbatim] survivorsBesideUnrunTests.notRunTests
   "$.score.survivorsBesideUnrunTests.sharingACodeunit", // [verbatim] survivorsBesideUnrunTests.sharingACodeunit
   "$.score.survivorsBesideUnrunTests.onlyAloneTests", // [verbatim] survivorsBesideUnrunTests.onlyAloneTests, PR-856
-  "$.score.survivorsBesideUnrunTests.refusedTests", // [verbatim] the same field, R1530; so are the next five
+  "$.score.survivorsBesideUnrunTests.refusedTests", // [verbatim] the same field, R1530; so are the next six
   "$.score.survivorsBesideUnrunTests.refusedTestsWithoutReach", // [verbatim]
+  "$.score.survivorsBesideUnrunTests.refusedTestsNotTriedAlone", // [verbatim]
   "$.score.survivorsBesideUnrunTests.reachedByRefusedTest", // [verbatim]
   "$.score.survivorsBesideUnrunTests.markedForBoth", // [verbatim]
   "$.score.survivorsBesideUnrunTests.markedSurvivors", // [verbatim]
@@ -996,6 +998,7 @@ describe("explain — the admissibility rule, made executable", () => {
       onlyAloneTests: 29,
       refusedTests: 13,
       refusedTestsWithoutReach: 3,
+      refusedTestsNotTriedAlone: 7,
       reachedByRefusedTest: 41,
       markedForBoth: 11,
       markedSurvivors: 59,

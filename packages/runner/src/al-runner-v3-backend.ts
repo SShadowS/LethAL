@@ -73,6 +73,7 @@ import {
   V3_ONLY_ALONE_TAG,
   V3_REFUSED_REACHED_TAG,
   V3_TIMEOUT_MESSAGE,
+  isStoppedByEarlierTest,
   isV3RefusalText,
   ranAfterRefusedRow,
   v3BaselineCoverage,
@@ -7396,18 +7397,19 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   }
 
   /**
-   * R1530: see `ExecutionBackend.aloneReach`. One request per test, all on one daemon of the baseline's kind (the fill has
-   * closed its own; the end of the bracket closes this one). Only a pass counts: a test that is refused again, or fails for
-   * want of an earlier test's state, does not show what it reaches on BC. No row, verdict or later request reads the answer.
-   * A failed start, request or coverage read ends the step and is said: without a reach the marks fall back to what the test
-   * had run before its refusal, and a resume asks again. Any other error (a changed app, the memory bound) is thrown.
+   * R1530: see `ExecutionBackend.aloneReach`. One request per test, on the fill's own daemon: the fill leaves it open when an
+   * answer holds such a test, because loading the app again costs far more than the requests. The end of the bracket closes
+   * it. Only a pass counts: a test that is refused again, or fails for want of an earlier test's state, does not show what
+   * it reaches on BC. No row, verdict or later request reads the answer. A failed start, request or coverage read ends the
+   * step and is said: without a reach the marks fall back to what the test had run before its refusal, and a resume asks
+   * again. Any other error (a changed app, the memory bound) is thrown.
    * ponytail: only with the baseline daemon (serve-entries); a one-shot baseline gives no alone reach.
    */
   async aloneReach(
     refs: readonly TestMethodRef[],
     timeoutMs: number,
-  ): Promise<ReadonlyMap<TestMethodRef, CoverageMap>> {
-    const out = new Map<TestMethodRef, CoverageMap>();
+  ): Promise<ReadonlyMap<TestMethodRef, CoverageMap | "none">> {
+    const out = new Map<TestMethodRef, CoverageMap | "none">();
     if (refs.length === 0 || !this.inBaseline || this.coverageIndex === undefined) return out;
     if (!this.daemonBaselineOn()) {
       console.warn(
@@ -7417,7 +7419,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     }
     const lane = this.lane;
     const started = monoNow();
-    let tried = 0;
+    let passed = 0;
     let ended = "";
     for (const ref of refs) {
       if (
@@ -7444,18 +7446,25 @@ export class AlRunnerV3Backend implements ExecutionBackend {
           undefined,
           selection,
         );
-        tried += 1;
         const [row, ...more] = answer?.rows ?? [];
-        if (answer === undefined || row === undefined || more.length > 0) continue;
-        if (row.status !== "pass" || row.notRun) continue;
-        if (row.method.toLowerCase() !== ref.method.toLowerCase()) continue;
-        const reach = this.coverageOf(lane, row.name, answer.coverage);
-        if (reach !== undefined && reach !== "unavailable") out.set(ref, reach);
+        const reach =
+          answer === undefined ||
+          row === undefined ||
+          more.length > 0 ||
+          row.status !== "pass" ||
+          row.notRun ||
+          row.method.toLowerCase() !== ref.method.toLowerCase()
+            ? undefined
+            : this.coverageOf(lane, row.name, answer.coverage);
+        const measured = reach !== undefined && reach !== "unavailable";
+        if (measured) passed += 1;
+        out.set(ref, measured ? reach : "none");
       } catch (err) {
         if (
           !(
             err instanceof AlRunnerServerRequestError ||
             err instanceof AlRunnerServerStartError ||
+            err instanceof AlRunnerServerStartEofError ||
             err instanceof AlRunnerCoverageFrameError ||
             err instanceof AlRunnerV3CoverageJoinError
           )
@@ -7467,10 +7476,12 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         this.memoryRelease();
       }
     }
-    const without = refs.filter((r) => !out.has(r)).map((r) => `${r.codeunitId}.${r.method}`);
+    const without = refs
+      .filter((r) => (out.get(r) ?? "none") === "none")
+      .map((r) => `${r.codeunitId}.${r.method}`);
     const wall = ((monoNow() - started) / 1000).toFixed(1);
     console.warn(
-      `[lethal] al-runner-v3 reach of stopped tests (R1530): al-runner refused ${refs.length} test(s) because of an earlier test; ${tried} of them ran once alone, without a mutant, to see what they reach, and ${out.size} passed and can mark survivors (${wall} s with the daemon's start)${without.length > 0 ? `; no reach for: ${without.join(", ")}` : ""}${ended}.`,
+      `[lethal] al-runner-v3 reach of stopped tests (R1530): al-runner refused ${refs.length} test(s) because of an earlier test; ${out.size} of them ran once alone, without a mutant, to see what they reach, and ${passed} passed and can mark survivors (${wall} s)${without.length > 0 ? `; no reach for: ${without.join(", ")}` : ""}${ended}.`,
     );
     return out;
   }
@@ -8224,6 +8235,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       return batchFailed ? { got, batchFailed: true } : { got };
     };
     let loopError: { readonly e: unknown } | undefined;
+    let keepOpen = false;
     // PR-933: set here, next to the `try` whose `finally` clears it.
     if (prefetchPeak !== undefined) this.sampleSlots = { live: 0, waiters: [] };
     try {
@@ -8396,6 +8408,12 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         return;
       }
       for (const [k, v] of answers) this.daemonBaseline.set(k, v);
+      keepOpen =
+        coverage &&
+        !stopped &&
+        [...answers.values()].some((a) =>
+          a.rows.some((r) => r.notRun && isStoppedByEarlierTest(r.message)),
+        );
     } catch (err) {
       loopError = { e: err };
       throw err;
@@ -8419,8 +8437,9 @@ export class AlRunnerV3Backend implements ExecutionBackend {
           );
       }
       this.sampleSlots = undefined;
-      // The test-mode daemon is not needed again; the per-test baseline starts its own.
-      await this.closeLane(lane, "baseline-end");
+      // The test-mode daemon is not needed again; the per-test baseline starts its own. R1530: except for `aloneReach`,
+      // which follows in this bracket. The memory gate and the bracket's end close it.
+      if (!keepOpen) await this.closeLane(lane, "baseline-end");
       const s = this.baselineStats;
       const off = this.baselineBatchingSpent ?? this.baselineBatchingWhyOff;
       console.warn(

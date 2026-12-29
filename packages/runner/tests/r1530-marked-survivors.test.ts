@@ -74,8 +74,8 @@ const ALL: readonly Member[] = ["Price", "Rate", "OnInsert", "OnModify"];
 interface World {
   /** What each refused test had run before its refusal; `"unknown"`: no coverage was kept. Not named here: it passes. */
   readonly refused?: Partial<Record<Name, readonly Member[] | "unknown">>;
-  /** These refused tests are refused because of an EARLIER test, and reach this when alone; `"fails"`: no pass alone. */
-  readonly alone?: Partial<Record<Name, CoverageMap | "fails">>;
+  /** These refused tests are refused because of an EARLIER test, and reach this when alone; `"none"`: no pass alone; `"left"`: the step ended before it. */
+  readonly alone?: Partial<Record<Name, CoverageMap | "none" | "left">>;
   /** The members whose mutants have only covering tests that ran alone after a refusal. */
   readonly onlyAlone?: readonly Member[];
   /** The mutants of these members are killed by `Calls`. */
@@ -179,13 +179,13 @@ class Stub implements ExecutionBackend {
   }
   async aloneReach(
     refs: readonly TestMethodRef[],
-  ): Promise<ReadonlyMap<TestMethodRef, CoverageMap>> {
+  ): Promise<ReadonlyMap<TestMethodRef, CoverageMap | "none">> {
     if (!this.bracket) throw new Error("aloneReach outside the baseline bracket");
     this.askedAlone.push(...refs.map((r) => r.method));
     return new Map(
       refs.flatMap((r) => {
         const c = this.w.alone?.[r.method as Name];
-        return c === undefined || c === "fails" ? [] : [[r, c] as const];
+        return c === undefined || c === "left" ? [] : [[r, c] as const];
       }),
     );
   }
@@ -366,7 +366,7 @@ describe("R1530: which survivor is marked", () => {
     expect(r.backend.askedAlone).toEqual(["Refused"]);
     expect(markedMembers(r)).toEqual(["Price"]);
     expect(field(r)).toMatchObject({ refusedTests: 2, refusedTestsWithoutReach: 1 });
-    const fails = await s.run({ refused: { Refused: ["Rate"] }, alone: { Refused: "fails" } });
+    const fails = await s.run({ refused: { Refused: ["Rate"] }, alone: { Refused: "none" } });
     expect(fails.backend.askedAlone).toEqual(["Refused"]);
     expect(markedMembers(fails)).toEqual(["Rate"]);
   });
@@ -532,11 +532,27 @@ describe("R1530: reuse", () => {
     const s = await setup();
     const w: World = { refused: { Refused: [] }, reuse: true };
     const price = coverageOf(["Price"]);
-    await s.run({ ...w, alone: { Refused: "fails" }, abortAfter: 1 });
+    const first = await s.run({ ...w, alone: { Refused: "left" }, abortAfter: 1 });
+    // Red: drop `notTriedAlone` from the event, the fold or the text.
+    expect(field(first)?.refusedTestsNotTriedAlone).toBe(1);
+    expect(refusedMarkLines(first.report).join()).toContain("too few survivors may be marked");
     const resumed = await s.run({ ...w, alone: { Refused: price } }, { resume: "last" });
     expect(resumed.backend.baselineRuns).toBe(0);
     expect(resumed.backend.askedAlone).toEqual(["Refused"]);
     expect(markedMembers(resumed)).toEqual(["Price"]);
+    expect(field(resumed)?.refusedTestsNotTriedAlone).toBe(0);
+    expect(refusedMarkLines(resumed.report).join()).not.toContain("too few");
+  });
+
+  // Asking again would load the app each time. Red: leave `"none"` out of the row.
+  test("a test that did not pass alone is not tried again by a resume, and does not count as left out", async () => {
+    const s = await setup();
+    const w: World = { refused: { Refused: ["Rate"] }, alone: { Refused: "none" }, reuse: true };
+    const first = await s.run({ ...w, abortAfter: 1 });
+    expect(field(first)?.refusedTestsNotTriedAlone).toBe(0);
+    const resumed = await s.run(w, { resume: "last" });
+    expect(resumed.backend.askedAlone).toEqual([]);
+    expect(markedMembers(resumed)).toEqual(["Rate"]);
   });
 
   // Red: drop a form from `STOPPED_BY_EARLIER_TEST`.

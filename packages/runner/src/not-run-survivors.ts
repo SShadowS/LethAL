@@ -212,6 +212,8 @@ export interface RefusedAtBaseline {
   readonly tests: number;
   /** Of them, the ones with no stored coverage: what they had run is not known. */
   readonly withoutReach: number;
+  /** See `NotRunSurvivors.refusedTestsNotTriedAlone`. */
+  readonly notTriedAlone: number;
 }
 
 /** The kills and survivors a score is made of. */
@@ -236,6 +238,8 @@ export interface NotRunSurvivors {
   readonly refusedTests?: number;
   /** R1530: of `refusedTests`, the ones whose reach was not stored, so no survivor can be marked for them. */
   readonly refusedTestsWithoutReach?: number;
+  /** R1530: of `refusedTests`, the ones refused only because of an earlier test that did not run alone (no time, a stop, an error, no baseline daemon), so too few survivors may be marked. */
+  readonly refusedTestsNotTriedAlone?: number;
   /**
    * R1530: survivors carrying `[v3-refused-test-reached]`. 0 is written. ABSENT MEANS NOT KNOWN, never none: bcdev, an
    * older report, coverage off, or no refused test with a stored reach. The three fields below come and go with it.
@@ -286,7 +290,11 @@ export function notRunSurvivors(
 function markCounts(r: NotRunView, coverageOff: boolean, scored: ScoredCounts) {
   const refused = r.refusedAtBaseline;
   if (refused === undefined) return {};
-  const tests = { refusedTests: refused.tests, refusedTestsWithoutReach: refused.withoutReach };
+  const tests = {
+    refusedTests: refused.tests,
+    refusedTestsWithoutReach: refused.withoutReach,
+    refusedTestsNotTriedAlone: refused.notTriedAlone,
+  };
   const known = refused.tests === 0 || refused.withoutReach < refused.tests;
   if (coverageOff || !known) return tests;
   const marks = survivorRows(r).flatMap((m) => survivorMark(m) ?? []);
@@ -337,8 +345,12 @@ export function refusedMarkLines(r: NotRunView): string[] {
     without > 0
       ? ` For ${without} of the refused tests it is not known what they run, so no survivor is marked for them.`
       : "";
+  const untried =
+    (n.refusedTestsNotTriedAlone ?? 0) > 0
+      ? ` ${n.refusedTestsNotTriedAlone} of them were refused only because of an earlier test and did not run alone (no time, a stop, an error or no baseline daemon), so too few survivors may be marked.`
+      : "";
   return [
-    `al-runner v3 refused ${n.refusedTests} test(s) at baseline. ${n.markedSurvivors} survivor(s) are marked as possibly false${why}.${score}${partly} ${beyond} (R1530)`,
+    `al-runner v3 refused ${n.refusedTests} test(s) at baseline. ${n.markedSurvivors} survivor(s) are marked as possibly false${why}.${score}${partly}${untried} ${beyond} (R1530)`,
   ];
 }
 

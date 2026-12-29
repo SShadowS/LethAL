@@ -1727,6 +1727,9 @@
                   "reached",
                   "unknown"
                 ]
+              },
+              "notTriedAlone": {
+                "const": true
               }
             }
           }

@@ -8539,9 +8539,10 @@ async function scoreBatch(scope: BatchScope, input: ScoreBatchInput): Promise<Sc
         ...(b.verdict.runnerRow === "runner-refused"
           ? {
               refused:
-                (b.verdict.coverage ?? b.verdict.aloneCoverage) !== undefined
+                b.verdict.coverage !== undefined || typeof b.verdict.aloneCoverage === "object"
                   ? ("reached" as const)
                   : ("unknown" as const),
+              ...(isUntriedAlone(b) ? { notTriedAlone: true as const } : {}),
             }
           : {}),
       };
@@ -12796,7 +12797,7 @@ async function runSessionBody(
             .filter((b) => b.verdict.runnerRow === "runner-refused")
             .map((b) => ({
               ref: b.ref,
-              ...(b.verdict.aloneCoverage !== undefined
+              ...(b.verdict.aloneCoverage !== undefined && b.verdict.aloneCoverage !== "none"
                 ? { aloneCoverage: b.verdict.aloneCoverage }
                 : {}),
               ...(b.verdict.coverage !== undefined ? { coverage: b.verdict.coverage } : {}),
@@ -15327,18 +15328,19 @@ export function appendNote(existing: string | undefined, note: string): string {
   return existing !== undefined ? `${note} ${existing}` : note;
 }
 
-/** R1530: gives each test that v3 refused only because of an earlier one its `aloneCoverage`, where the backend measured it. */
+/** R1530: v3 refused this test only because of an earlier one, and it has not run alone yet. */
+const isUntriedAlone = (b: { readonly verdict: TestVerdict }) =>
+  b.verdict.runnerRow === "runner-refused" &&
+  b.verdict.aloneCoverage === undefined &&
+  isStoppedByEarlierTest(b.verdict.failureMessage);
+
+/** R1530: gives each test that v3 refused only because of an earlier one its `aloneCoverage`, where the backend tried it. */
 async function addAloneReach(
   backend: Pick<ExecutionBackend, "aloneReach">,
   baseline: Array<{ ref: TestMethodRef; verdict: TestVerdict }>,
   timeoutMs: number,
 ): Promise<void> {
-  const stopped = baseline.filter(
-    (b) =>
-      b.verdict.runnerRow === "runner-refused" &&
-      b.verdict.aloneCoverage === undefined &&
-      isStoppedByEarlierTest(b.verdict.failureMessage),
-  );
+  const stopped = baseline.filter(isUntriedAlone);
   if (stopped.length === 0) return;
   const reach = await backend.aloneReach?.(
     stopped.map((b) => b.ref),

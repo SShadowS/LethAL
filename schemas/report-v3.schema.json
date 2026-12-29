@@ -1785,6 +1785,9 @@
         "refusedTestsWithoutReach": {
           "type": "number"
         },
+        "refusedTestsNotTriedAlone": {
+          "type": "number"
+        },
         "reachedByRefusedTest": {
           "type": "number"
         },
