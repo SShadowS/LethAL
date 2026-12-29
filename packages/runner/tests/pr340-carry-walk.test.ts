@@ -658,6 +658,7 @@ describe("PR-340 test 8: AL_STRICT_SEQUENTIAL on every mutant-run daemon", () =>
       bcVersion: "28.0.0.0",
       environmentChoice: { value: "saas", source: "config" },
     };
+    b.services = { found: {} }; // R1536: no extracted BC build
     b.serverSpawn = (_argv: string[], opts?: { env?: Record<string, string | undefined> }) => {
       seen = opts?.env;
       throw new Error("stop here: only the env was wanted");

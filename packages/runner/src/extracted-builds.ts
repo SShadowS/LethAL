@@ -223,7 +223,7 @@ export class ServiceFolders {
                   ` and holds ${other.only.length} assembly file(s) that ${named}'s service folder does not have, for example ${example}`,
                 ]
               : sameDotnet
-                ? [`, and the files below its Add-ins could not be listed`]
+                ? [", and the files below its Add-ins could not be listed"]
                 : []),
             ...(!sameDotnet && !refuses
               ? [
