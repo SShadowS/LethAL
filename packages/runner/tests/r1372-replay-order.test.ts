@@ -324,8 +324,8 @@ const GATES: Record<string, Pinned> = {
       // step 4 (B)
       "leg", "assertFreshFullRun", "equal", "equal", "equal", "equal", "equal", "siteOf", "siteOf", "ok", "has",
       "mutantAt", "equal", "describeRow", "equal", "equal", "describeRow", "equal", "describeRow", "equal",
-      "describeRow", "assertHardenMarks", "mutantAt", "plantedRow", "plantedRow", "plantedRow", "ok", "flatMap",
-      "mutantRef", "deepEqual",
+      // R1564: one `equal` (no survivor's site carries a risk) where S5 was looked up and listed.
+      "describeRow", "assertHardenMarks", "equal", "deepEqual",
       // steps 5 and 6
       "compareVerifyToFullRun", "compareVerifyToFullRun", "indexOf", "toFixed", "toFixed", "equal", "deepEqual",
       "ok", "equal", "idOf", "startsWith", "equal", "ok", "equal", "equal", "idOf", "ok",
