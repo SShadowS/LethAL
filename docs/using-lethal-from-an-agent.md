@@ -1426,18 +1426,23 @@ baseline what the tests of a codeunit share, so an older run's survivors may not
 `history-backend-build-changed` says so. To use the flag there, set `"isolation": "test"` or `"method"` in the `alRunnerV3` section, the same for both runs.
 `--resume` works under `auto` too.
 
-**When each flag pays.** `--skip-known-survivors` helps when you run the same scope again with the same test app, for example after an
-edit elsewhere: it leaves out survivors whose own procedure did not change. After any source edit, a survivor whose code stands
-twice in the same procedure name and file is run again. **After an edit to code that a skipped survivor calls, the old result may
-be wrong** (the same holds for a global or a table it uses): run without the flag before you trust the score (R474). After any change to the tests it skips nothing, because a
-new test is what might kill them.
+**A reused survivor can be wrong after ANY edit of the app** (R474, R1565). This holds for `--skip-known-survivors`, and for `--resume`
+and `--resume-run`, which keep survivors by the same rule. LethAL compares only the mutant's own procedure. The edit may be anywhere
+else: the mutant itself can send its test into the changed code, also when that test does not run this code without the mutant. So the
+tests' coverage does not show which survivors are at risk. The warning `history-source-changed` or `resume-source-changed` tells you
+that such survivors were reused. For a sure answer, run without the flag. For the lines you edited, `--changed-since` measures afresh.
+
+**When each flag pays.** `--skip-known-survivors` gives sure answers only when nothing changed since the last finished run: the same app,
+the same tests, the same scope. After an edit of the app it still skips survivors whose own procedure did not change, and those are the
+ones that can be wrong. A survivor whose code stands twice in the same procedure name and file is then run again. After any change to
+the tests it skips nothing, because a new test is what might kill them; on al-runner v3, `--changed-tests` is made for that.
 
 **What an old verdict must match (R1523).** Each run records what it was built and measured with. What happens when it differs, or is
 not known:
 
 | Changed since the old run | `--resume`, `--resume-run` | `--skip-known-survivors` |
 |---|---|---|
-| The app: AL, `app.json`, a dependency's source, or another file it is built with (a layout, translation, resource, permission file) | Every kill is measured again. A survivor is kept where its own procedure is unchanged (R474). The baseline runs again | A survivor is skipped where its own procedure is unchanged (R474) |
+| The app: AL, `app.json`, a dependency's source, or another file it is built with (a layout, translation, resource, permission file) | Every kill is measured again. A survivor is kept where its own procedure is unchanged, and **can be wrong** (R1565); warning `resume-source-changed`. The baseline runs again | A survivor is skipped where its own procedure is unchanged, and **can be wrong** (R1565); warning `history-source-changed` |
 | LethAL's own files, or the client driver | Refused | Skips nothing |
 | On Business Central: the server or its instance (R1555) | Refused, by the server's generation and database id, not by its name (R680, R969) | Skips nothing, warning `history-server-changed` |
 | On Business Central: the `company` (R1546; compared letter by letter, upper and lower case too) | Refused | Skips nothing |
@@ -1542,9 +1547,9 @@ resume. "Newer" is any later run in the same results store, finished or not, and
 recorded after the run that lends had started (R1557). If one recorded another verdict (a kill, a
 survival, a timeout or an error) for the mutant or for a twin of it, the old verdict is not reused. The warning names that run:
 `history-newer-verdict`, or the `newer-verdict` reason in `resume-recorded-not-carried`. Three limits:
-- **For a survivor, an edit to code the mutant calls is not seen while no newer run exists** (R474). When old survivors are reused although the source
+- **For a survivor, an edit outside the mutant's own procedure is not seen while no newer run exists** (R474, R1565). When old survivors are reused although the source
   changed since they were measured, the run warns `history-source-changed` or `resume-source-changed`, and so does every later run
-  until a run measures them again. Run without the flag before you trust the score.
+  until a run measures them again. Run without the flag for a sure answer.
 - **A store with a run resumed before this fix can still hold a stale survivor.** One finished run without the flag settles it.
 - **A kill in another results store is not seen.**
 
