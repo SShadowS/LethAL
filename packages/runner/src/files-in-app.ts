@@ -1,9 +1,23 @@
-import nodePath from "node:path";
+import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import nodePath, { join, resolve } from "node:path";
 import { EQUIVALENCE_MARKS_FILENAME } from "./equivalence-marks";
-import { resourceFolderKeys } from "./orchestrator";
+import { isLethalConfigName, isProjectResource, resourceFolderKeys } from "./orchestrator";
+import { listTestInputs, sortedRecord, writtenByAlc } from "./session-inputs";
+import { realPathOf } from "./walk";
 
-/** A file of a kind LethAL or its user writes beside the app: reports, stores, logs, configs, notes. */
-const BESIDE_THE_APP = /\.(json|ndjson|sqlite|sqlite3|db|log|txt|md)(-wal|-shm|-journal)?$/i;
+const manifestOf = (snapshot: ReadonlyMap<string, Buffer>) =>
+  JSON.parse((snapshot.get("app.json")?.toString("utf8") ?? "{}").replace(/^\uFEFF/, "")) as Record<
+    string,
+    unknown
+  >;
+
+/** A file of a kind LethAL or its user writes beside the app: reports, stores, logs, configs, notes, an office lock file. */
+const BESIDE_THE_APP =
+  /\.(json|ndjson|sqlite|sqlite3|db|log|txt|md)(-wal|-shm|-journal)?$|(^|\/)(nohup\.out|~\$[^/]*)$/i;
+
+const inFolder = (folders: readonly string[], rel: string): boolean =>
+  folders.some((f) => f === "" || rel.toLowerCase().startsWith(`${f}/`));
 
 /**
  * R1542: may this file be in the app? One of `BESIDE_THE_APP` only where the compiler takes it: under a folder of
@@ -12,17 +26,13 @@ const BESIDE_THE_APP = /\.(json|ndjson|sqlite|sqlite3|db|log|txt|md)(-wal|-shm|-
  * So a report or a verify's own output in the project never refuses, whether the run recorded it or not.
  */
 export function mayBeInApp(snapshot: ReadonlyMap<string, Buffer>): (rel: string) => boolean {
-  const manifest = JSON.parse(
-    (snapshot.get("app.json")?.toString("utf8") ?? "{}").replace(/^\uFEFF/, ""),
-  ) as Record<string, unknown>;
-  const folders = resourceFolderKeys(manifest);
+  const folders = resourceFolderKeys(manifestOf(snapshot));
   const text = [...snapshot.values()].map((b) => b.toString("utf8").toLowerCase());
   return (rel) => {
     if (rel === EQUIVALENCE_MARKS_FILENAME) return false; // a reader adds marks between the run and the verify
     if (!BESIDE_THE_APP.test(rel)) return true;
-    const lower = rel.toLowerCase();
-    if (folders.some((f) => f === "" || lower.startsWith(`${f}/`))) return true;
-    const name = nodePath.posix.basename(lower);
+    if (inFolder(folders, rel)) return true;
+    const name = nodePath.posix.basename(rel.toLowerCase());
     return text.some((t) => t.includes(name));
   };
 }
@@ -36,9 +46,46 @@ export interface OtherFiles {
   readonly tests: FilesByName;
 }
 
-/** R1567: those of `files` that may be in the app. `snapshot`: the same project's `.al` files and app.json. */
+/**
+ * R1567: those of the app's files (`BuildInputs.appFiles`) that may be in the app. `snapshot`: its `.al` files and
+ * app.json. Without the translation file that alc writes at every compile: it is made from those, which are compared
+ * themselves.
+ */
 export function filesInApp(files: FilesByName, snapshot: ReadonlyMap<string, Buffer>): FilesByName {
   if (files === null) return null;
   const counts = mayBeInApp(snapshot);
-  return Object.fromEntries(Object.entries(files).filter(([rel]) => counts(rel)));
+  const alcs = writtenByAlc(manifestOf(snapshot), process.platform);
+  return Object.fromEntries(
+    Object.entries(files).filter(([rel]) => counts(rel) && !alcs.covers(rel)),
+  );
+}
+
+/**
+ * R1567: the same of the test project, read now. al-runner reads that project where it stands, so this starts from
+ * `listTestInputs` (which knows alc's translation file too): a resource folder outside the project is in it, and every
+ * file under a resource folder, a `.app` too. Symbol packages and a LethAL config are not. `own`: the run's own files.
+ */
+export async function testFilesInApp(
+  testDir: string,
+  snapshot: ReadonlyMap<string, Buffer> | undefined,
+  own: readonly string[],
+): Promise<FilesByName> {
+  if (snapshot === undefined) return null;
+  try {
+    const ownPaths = new Set(own.map((p) => realPathOf(resolve(p))));
+    const folders = resourceFolderKeys(manifestOf(snapshot));
+    const counts = mayBeInApp(snapshot);
+    const root = realPathOf(resolve(testDir));
+    const entries: [string, string][] = [];
+    // Names first, contents of the rest only: the symbol packages are hundreds of MB.
+    for (const rel of (await listTestInputs(testDir, ownPaths, false)).keys()) {
+      const input = inFolder(folders, rel) ? !isLethalConfigName(rel) : isProjectResource(rel);
+      if (!input || !counts(rel)) continue;
+      const bytes = new Uint8Array(await readFile(join(root, rel)));
+      entries.push([rel, createHash("sha256").update(bytes).digest("hex")]);
+    }
+    return sortedRecord(entries);
+  } catch {
+    return null;
+  }
 }

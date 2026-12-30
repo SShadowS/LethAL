@@ -371,7 +371,7 @@ import {
 import type { HangRefusedFile, PreprocExcludedFile } from "./excluded-sites";
 import type { ServiceFolders } from "./extracted-builds";
 import { ActivationFailure } from "./failure-classes";
-import { type FilesByName, type OtherFiles, filesInApp } from "./files-in-app";
+import { type FilesByName, type OtherFiles, filesInApp, testFilesInApp } from "./files-in-app";
 import {
   type FreezeReading,
   type FreezeWatch,
@@ -10777,18 +10777,11 @@ async function runSessionBody(
   };
   // R1567: the files besides `.al` that a confirmation on BC must find unchanged. The app's become `null` with
   // `buildInputs.appFiles`; the test project's are read again at the end.
-  const testFilesNow = async (): Promise<FilesByName> =>
-    testSnapshot === undefined
-      ? null
-      : filesInApp(
-          await appFilesOf(
-            cfg.testDir,
-            testSnapshot.get("app.json"),
-            cfg.excludeOutputs ?? [],
-            cfg.configPath,
-          ),
-          testSnapshot,
-        );
+  const testFilesNow = (): Promise<FilesByName> =>
+    testFilesInApp(cfg.testDir, testSnapshot, [
+      ...(cfg.excludeOutputs ?? []),
+      ...(cfg.configPath !== undefined ? [cfg.configPath] : []),
+    ]);
   const testFilesAtStart = await testFilesNow();
   const otherFilesNow = (tests: FilesByName): OtherFiles => ({
     app: filesInApp(buildInputs.appFiles, sourceSnapshot),
@@ -14842,14 +14835,22 @@ async function runSessionBody(
   }
   const totalMs = monoNow() - sessionStartedMs;
   const testFilesAtEnd = await testFilesNow();
-  const testFilesSame =
-    testFilesAtStart !== null &&
-    testFilesAtEnd !== null &&
-    changedFiles(testFilesAtStart, testFilesAtEnd).length === 0;
+  const testFilesChanged =
+    testFilesAtStart === null
+      ? []
+      : testFilesAtEnd === null
+        ? ["(not readable any more)"]
+        : changedFiles(testFilesAtStart, testFilesAtEnd);
+  if (testFilesChanged.length > 0)
+    emit({
+      type: "warning",
+      code: "test-files-changed-during-run",
+      message: `[lethal] file(s) of the test project changed during this run: ${namesSample(testFilesChanged)}. It is not known which of its verdicts they decided, so \`--confirm-from\` and \`confirm-merge\` refuse this run (R1567). Leave these files alone until a run ends, and keep a file that changes by itself outside the project.`,
+    });
   emit({
     type: "session-finished",
     elapsedMs: totalMs,
-    otherFiles: otherFilesNow(testFilesSame ? testFilesAtStart : null),
+    otherFiles: otherFilesNow(testFilesChanged.length > 0 ? null : testFilesAtStart),
   });
   // buildReport(statics, events) (spec 2026-08-05 §A): the closed statics set this run was GIVEN —
   // the SAME `cfg` fields the `run-configured` event above (~line 1933) was built from, one source,
@@ -22228,7 +22229,7 @@ export async function appFilesOf(
  * depth). It holds the server login and its default place is the target folder, so it is never a
  * batch resource. A `--config` of any other name is caught by identity (`sameFileAs`).
  */
-function isLethalConfigName(rel: string): boolean {
+export function isLethalConfigName(rel: string): boolean {
   return /^lethal\.config(\.[^/\\]+)?\.json$/i.test(basename(rel.replaceAll("\\", "/")));
 }
 

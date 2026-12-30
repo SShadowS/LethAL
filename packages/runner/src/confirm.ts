@@ -527,7 +527,7 @@ function otherFilesDiffer(a: ScopeFacts, b: ScopeFacts, side: keyof OtherFiles) 
   if (was === undefined || now === undefined)
     return "not recorded in one of the reports (it was made before R1567, or its stream was cut)";
   if (was === null || now === null)
-    return "not known for one of the runs (they could not be read, or one of its files changed during it)";
+    return "not known for one of the runs (they could not be read, or they, the AL compiler or a DLL it uses changed during it: see that run's warnings)";
   const files = changedFiles(was, now);
   if (files.length === 0) return undefined;
   return `${files.slice(0, 5).join(", ")}${files.length > 5 ? ` and ${files.length - 5} more` : ""}`;

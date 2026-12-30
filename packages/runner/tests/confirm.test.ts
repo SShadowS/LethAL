@@ -183,6 +183,7 @@ async function withProject<T>(
   await Bun.write(join(projectDir, FILE), target);
   await Bun.write(join(projectDir, "app.json"), APP_JSON);
   await Bun.write(join(root, "tests", "SandboxTests.Codeunit.al"), TEST_AL);
+  await Bun.write(join(root, "tests", "app.json"), APP_JSON);
   try {
     return await body(projectDir, root);
   } finally {
@@ -954,6 +955,56 @@ describe("runSession with --confirm-from", () => {
     });
   });
 
+  describe("R1567: what a compile leaves in the project", () => {
+    const leave = async (dir: string) => {
+      await Bun.write(join(dir, "LethAL_Confirm Fixture_1.0.0.0.app"), "built");
+      await Bun.write(join(dir, ".alpackages", "Microsoft_System.app"), "new symbols");
+      await Bun.write(join(dir, ".vscode", "launch.xml"), "new");
+      await Bun.write(join(dir, "rad.json"), "{}");
+      await Bun.write(join(dir, "Translations", "Confirm Fixture.g.xlf"), "new");
+    };
+    const withFeature = (dir: string, features: string[]) =>
+      Bun.write(join(dir, "app.json"), JSON.stringify({ ...JSON.parse(APP_JSON), features }));
+
+    /** The app and the tests both have `features`; a compile of both between the two runs. */
+    const compiledBetween = (features: string[]) =>
+      withProject(async (projectDir, root) => {
+        for (const d of [projectDir, join(root, "tests")]) await withFeature(d, features);
+        const { report } = await session(projectDir, root);
+        const old = marked(report, (_m, i) => (i === 0 ? { failureNote: NOTE } : {}));
+        for (const d of [projectDir, join(root, "tests")]) await leave(d);
+        return (await confirmRun(projectDir, root, old)).error;
+      });
+
+    test("the built app, new symbols and alc's own translation file: not refused", async () => {
+      expect(await compiledBetween(["TranslationFile"])).toBeUndefined();
+    });
+
+    test("without the feature alc writes no such file, so a new one is an edit: refused", async () => {
+      const error = await compiledBetween([]);
+      expect(error).toBeInstanceOf(ConfirmSourceMismatchError);
+      const named = "other files: Translations/Confirm Fixture.g.xlf (added)";
+      expect((error as Error).message).toContain(`the app's ${named}; the tests' ${named}.`);
+    });
+
+    test("the run's own compile of the tests is no change during the run", async () => {
+      await withProject(async (projectDir, root) => {
+        const tests = join(root, "tests");
+        await withFeature(tests, ["TranslationFile"]);
+        await Bun.write(join(tests, "Translations", "Confirm Fixture.g.xlf"), "old");
+        const { report } = await session(projectDir, root, {
+          emit: [
+            (e) => {
+              if (e.type === "mutation-set-generated")
+                writeFileSync(join(tests, "Translations", "Confirm Fixture.g.xlf"), "new");
+            },
+          ],
+        });
+        expect(report.otherFiles?.tests).toEqual({});
+      });
+    });
+  });
+
   describe("R1567: what the report records", () => {
     test("the files that may be built in, of the app and of the tests, and no report", async () => {
       await withProject(async (projectDir, root) => {
@@ -974,9 +1025,12 @@ describe("runSession with --confirm-from", () => {
           await Bun.write(join(projectDir, "layouts", "Invoice.rdlc"), "old");
           await Bun.write(join(root, "tests", "data.xml"), "old");
           let done = false;
+          const warned: string[] = [];
           const { report } = await session(projectDir, root, {
             emit: [
               (e) => {
+                if (e.type === "warning" && e.code.endsWith("-changed-during-run"))
+                  warned.push(`${e.code}: ${e.message}`);
                 if (e.type !== "mutation-set-generated") return;
                 writeFileSync(path(projectDir, root), "new");
                 done = true;
@@ -984,15 +1038,51 @@ describe("runSession with --confirm-from", () => {
             ],
           });
           expect(done).toBe(true);
-          return report.otherFiles;
+          return { files: report.otherFiles, warned };
         });
-      expect(await during((p) => join(p, "layouts", "Invoice.rdlc"))).toEqual({
-        app: null,
-        tests: { "data.xml": sha256Hex("old") },
-      });
-      expect(await during((_p, root) => join(root, "tests", "data.xml"))).toEqual({
+      const app = await during((p) => join(p, "layouts", "Invoice.rdlc"));
+      expect(app.files).toEqual({ app: null, tests: { "data.xml": sha256Hex("old") } });
+      expect(app.warned).toHaveLength(1);
+      expect(app.warned[0]).toStartWith("build-inputs-changed-during-run");
+      const tests = await during((_p, root) => join(root, "tests", "data.xml"));
+      expect(tests.files).toEqual({
         app: { "layouts/Invoice.rdlc": sha256Hex("old") },
         tests: null,
+      });
+      expect(tests.warned).toHaveLength(1);
+      expect(tests.warned[0]).toStartWith("test-files-changed-during-run");
+      expect(tests.warned[0]).toContain("data.xml (changed)");
+    });
+
+    test("what al-runner reads of the tests: a resource folder outside the project, and every file in one", async () => {
+      await withProject(async (projectDir, root) => {
+        const tests = join(root, "tests");
+        const manifest = { ...JSON.parse(APP_JSON), resourceFolders: ["data", "../shared"] };
+        await Bun.write(join(tests, "app.json"), JSON.stringify(manifest));
+        await Bun.write(join(root, "shared", "in.txt"), "shared");
+        await Bun.write(join(tests, "data", "packed.app"), "app");
+        await Bun.write(join(tests, "data", "lethal.config.json"), "a login");
+        await Bun.write(join(tests, "note.txt"), "beside");
+        const { report } = await session(projectDir, root);
+        expect(report.otherFiles?.tests).toEqual({
+          "../shared/in.txt": sha256Hex("shared"),
+          "data/packed.app": sha256Hex("app"),
+        });
+      });
+    });
+
+    test("a .json that the AL names counts, a lock file and nohup.out do not", async () => {
+      await withProject(async (projectDir, root) => {
+        await Bun.write(join(projectDir, "layouts", "Named.json"), "layout");
+        await Bun.write(join(projectDir, "Report.Codeunit.al"), "// layouts/Named.json\n");
+        await Bun.write(join(projectDir, "layouts", "~$Invoice.docx"), "lock");
+        await Bun.write(join(projectDir, "nohup.out"), "log");
+        await Bun.write(join(projectDir, "Translations", "App.da-DK.xlf"), "da");
+        const { report } = await session(projectDir, root);
+        expect(report.otherFiles?.app).toEqual({
+          "Translations/App.da-DK.xlf": sha256Hex("da"),
+          "layouts/Named.json": sha256Hex("layout"),
+        });
       });
     });
   });
