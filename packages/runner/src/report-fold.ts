@@ -18,6 +18,7 @@ import {
 import type { HybridBatchDecision, HybridGiven, HybridRecord } from "./hybrid-run";
 import type { IsolationChoiceRow } from "./isolation-auto";
 import type { ChangedSinceSource, LineRange } from "./line-filter";
+import type { DaemonChurnStop } from "./mutant-windows";
 import { isBcdevNotRunBaselineRow, isNotRunBaselineRow } from "./not-run-survivors";
 import type { RefusedAtBaseline } from "./not-run-survivors";
 import type { PermissionCanaryResult } from "./permission-canary";
@@ -415,7 +416,7 @@ export interface FoldedReport {
       readonly boundBytes: number;
       readonly source: string;
     };
-    readonly stoppedByDaemonChurn?: { readonly lane: number; readonly closes: number };
+    readonly stoppedByDaemonChurn?: DaemonChurnStop;
     readonly stoppedByTierSlowdown?: {
       readonly median: number;
       readonly rows: number;
@@ -879,7 +880,7 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
         baselineStopped?: { testsRun: number; testsTotal: number; inAutoRebaseline?: true };
         stoppedBySignal?: true;
         stoppedByMemory?: { usedBytes: number; boundBytes: number; source: string };
-        stoppedByDaemonChurn?: { lane: number; closes: number };
+        stoppedByDaemonChurn?: DaemonChurnStop;
         stoppedByTierSlowdown?: {
           median: number;
           rows: number;
