@@ -2685,9 +2685,9 @@ export interface SessionReport {
   readonly testSourceSha256?: string;
   /**
    * R1567: every file of the app and of the test project that may be built in, besides `.al` and app.json (layouts,
-   * translations, resources): project path to sha256. `null`: not known, because they could not be read, or they, the
-   * AL compiler or a DLL it uses changed during the run (a warning then says so). `--confirm-from` and `confirm-merge` refuse a difference, a `null` and an absence.
-   * Absent on a report from before R1567.
+   * translations, resources): project path to sha256. `null`: not known, because they could not be read, or because
+   * they, the AL compiler or a DLL it uses changed during the run (for a change, a warning names it). `--confirm-from`
+   * and `confirm-merge` refuse a difference, a `null` and an absence. Absent on a report from before R1567.
    */
   readonly otherFiles?: OtherFiles;
   /**

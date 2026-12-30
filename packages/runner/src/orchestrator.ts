@@ -10775,18 +10775,17 @@ async function runSessionBody(
     mutantTimeoutMs:
       cfg.mutantTimeoutMs ?? (isLocalRunner(caps.kind) ? "auto" : MIN_MUTANT_BUDGET_MS),
   };
-  // R1567: the files besides `.al` that a confirmation on BC must find unchanged. The app's become `null` with
-  // `buildInputs.appFiles`; the test project's are read again at the end.
+  // R1567: the files besides `.al` that a confirmation on BC must find unchanged. `checkBuildInputs` sets the
+  // app's to `null` when one of THEM changed (a growing log is none of them, unlike in `buildInputs.appFiles`), or a
+  // tool that builds the app; the test project's are read again at the end.
+  let appOtherFiles = filesInApp(buildInputs.appFiles, sourceSnapshot);
   const testFilesNow = (): Promise<FilesByName> =>
     testFilesInApp(cfg.testDir, testSnapshot, [
       ...(cfg.excludeOutputs ?? []),
       ...(cfg.configPath !== undefined ? [cfg.configPath] : []),
     ]);
   const testFilesAtStart = await testFilesNow();
-  const otherFilesNow = (tests: FilesByName): OtherFiles => ({
-    app: filesInApp(buildInputs.appFiles, sourceSnapshot),
-    tests,
-  });
+  const otherFilesNow = (tests: FilesByName): OtherFiles => ({ app: appOtherFiles, tests });
   const takeOver = new TakeOver();
   const lendingSession: LendingSession = {
     buildInputs,
@@ -11221,12 +11220,18 @@ async function runSessionBody(
         changes.push(`the extracted BC build that .NET calls load from: ${namesSample(files)}`);
       }
     }
-    if (copied !== undefined && buildInputs.appFiles !== null) {
+    if (changes.length > 0) appOtherFiles = null; // R1567: a tool that builds the app
+    if (copied !== undefined) {
       const files = appFilesChange(buildInputs, { appFiles: copied }) ?? [];
-      if (files.length > 0) {
-        buildInputs.appFiles = null;
-        changes.push(`the app's file(s) ${namesSample(files)}`);
-      }
+      // Also after a change of a log alone made `buildInputs.appFiles` "not known".
+      const inApp =
+        appOtherFiles === null
+          ? []
+          : changedFiles(appOtherFiles, filesInApp(copied, sourceSnapshot) ?? {});
+      if (files.length > 0) buildInputs.appFiles = null;
+      if (inApp.length > 0) appOtherFiles = null;
+      const named = files.length > 0 ? files : inApp;
+      if (named.length > 0) changes.push(`the app's file(s) ${namesSample(named)}`);
     }
     // The backend starts the driver again from the same path, so a new one measures the rows still to come.
     if (buildInputs.clientDriver != null && tools.clientDriver !== buildInputs.clientDriver) {
@@ -11243,7 +11248,7 @@ async function runSessionBody(
     emit({
       type: "warning",
       code: "build-inputs-changed-during-run",
-      message: `[lethal] run ${runId}: ${changes.join(" and ")} changed during this run, so its verdicts were not all measured on one state (R1523). From here on it takes nothing over from another run. ${buildInputs.lethal === null || buildInputs.clientDriver === null ? "No later run takes anything over from it, and it cannot be resumed." : buildInputs.alc === null || buildInputs.assemblies === null || buildInputs.dotnetHost === null ? "No later run takes anything over from it." : "A later run takes over none of its kills and none of its baselines."}${buildInputs.appFiles === null ? " `lethal verify` refuses this run (R1542), and so do `--confirm-from` and `confirm-merge` (R1567)." : ""} Leave these files alone until a run ends, keep a file that changes by itself, such as a console log, outside the project, and start again from scratch for one report on one state.`,
+      message: `[lethal] run ${runId}: ${changes.join(" and ")} changed during this run, so its verdicts were not all measured on one state (R1523). From here on it takes nothing over from another run. ${buildInputs.lethal === null || buildInputs.clientDriver === null ? "No later run takes anything over from it, and it cannot be resumed." : buildInputs.alc === null || buildInputs.assemblies === null || buildInputs.dotnetHost === null ? "No later run takes anything over from it." : "A later run takes over none of its kills and none of its baselines."}${buildInputs.appFiles === null ? " `lethal verify` refuses this run (R1542)." : ""}${appOtherFiles === null ? " `--confirm-from` and `confirm-merge` refuse it (R1567)." : ""} Leave these files alone until a run ends, keep a file that changes by itself, such as a console log, outside the project, and start again from scratch for one report on one state.`,
     });
   };
   // PR-606 (delta review 1): the run's own marker, written before any mutant and never caught, so the resume refusal

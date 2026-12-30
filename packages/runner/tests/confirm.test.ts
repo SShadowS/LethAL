@@ -1054,6 +1054,54 @@ describe("runSession with --confirm-from", () => {
       expect(tests.warned[0]).toContain("data.xml (changed)");
     });
 
+    test("a log that grows in the app folder ends the reuse, not the confirmation; a layout after it still does", async () => {
+      for (const layoutToo of [false, true])
+        await withProject(async (projectDir, root) => {
+          const [log, layout] = [
+            join(projectDir, "run.log"),
+            join(projectDir, "layouts", "Invoice.rdlc"),
+          ];
+          await Bun.write(log, "one");
+          await Bun.write(layout, "old");
+          const warned: string[] = [];
+          const { report } = await session(projectDir, root, {
+            emit: [
+              (e) => {
+                if (e.type === "warning" && e.code === "build-inputs-changed-during-run")
+                  warned.push(e.message);
+                if (e.type !== "mutation-set-generated") return;
+                writeFileSync(log, "one two");
+                if (layoutToo) writeFileSync(layout, "new");
+              },
+            ],
+          });
+          expect(warned).toHaveLength(1);
+          expect(warned[0]).toContain("`lethal verify` refuses this run (R1542).");
+          expect(warned[0]?.includes("`confirm-merge` refuse it")).toBe(layoutToo);
+          expect(report.otherFiles?.app).toEqual(
+            layoutToo ? null : { "layouts/Invoice.rdlc": sha256Hex("old") },
+          );
+        });
+    });
+
+    test("a resource folder of the tests counts as the folder it is, however app.json spells it", async () => {
+      const testFiles = (folder: string) =>
+        withProject(async (projectDir, root) => {
+          const tests = join(root, "tests");
+          const manifest = { ...JSON.parse(APP_JSON), resourceFolders: [folder] };
+          await Bun.write(join(tests, "app.json"), JSON.stringify(manifest));
+          await Bun.write(join(root, "shared", "in.txt"), "shared");
+          await Bun.write(join(tests, "data", "in.txt"), "data");
+          await Bun.write(join(tests, ".alpackages", "Microsoft_System.app"), "symbols");
+          const { report } = await session(projectDir, root);
+          return Object.keys(report.otherFiles?.tests ?? { "not known": "" });
+        });
+      expect(await testFiles("data/../../shared")).toEqual(["../shared/in.txt"]);
+      const whole = await testFiles(".");
+      expect(whole).toContain("data/in.txt");
+      expect(whole.filter((f) => f.includes(".alpackages"))).toEqual([]);
+    });
+
     test("what al-runner reads of the tests: a resource folder outside the project, and every file in one", async () => {
       await withProject(async (projectDir, root) => {
         const tests = join(root, "tests");

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import nodePath, { join, resolve } from "node:path";
+import nodePath, { resolve, sep } from "node:path";
 import { EQUIVALENCE_MARKS_FILENAME } from "./equivalence-marks";
 import { isLethalConfigName, isProjectResource, resourceFolderKeys } from "./orchestrator";
 import { listTestInputs, sortedRecord, writtenByAlc } from "./session-inputs";
@@ -73,15 +73,20 @@ export async function testFilesInApp(
   if (snapshot === undefined) return null;
   try {
     const ownPaths = new Set(own.map((p) => realPathOf(resolve(p))));
-    const folders = resourceFolderKeys(manifestOf(snapshot));
-    const counts = mayBeInApp(snapshot);
     const root = realPathOf(resolve(testDir));
+    // As paths, not as text: `../`, `.` and `data/../../shared` name folders too.
+    const folders = resourceFolderKeys(manifestOf(snapshot)).map((f) =>
+      resolve(root, f).toLowerCase(),
+    );
+    const counts = mayBeInApp(snapshot);
     const entries: [string, string][] = [];
     // Names first, contents of the rest only: the symbol packages are hundreds of MB.
     for (const rel of (await listTestInputs(testDir, ownPaths, false)).keys()) {
-      const input = inFolder(folders, rel) ? !isLethalConfigName(rel) : isProjectResource(rel);
-      if (!input || !counts(rel)) continue;
-      const bytes = new Uint8Array(await readFile(join(root, rel)));
+      const path = resolve(root, rel);
+      if (isLethalConfigName(rel) || rel.toLowerCase().split("/").includes(".alpackages")) continue;
+      const packed = folders.some((f) => path.toLowerCase().startsWith(`${f}${sep}`));
+      if (!packed && !(isProjectResource(rel) && counts(rel))) continue;
+      const bytes = new Uint8Array(await readFile(path));
       entries.push([rel, createHash("sha256").update(bytes).digest("hex")]);
     }
     return sortedRecord(entries);
