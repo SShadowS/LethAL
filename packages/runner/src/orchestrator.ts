@@ -371,6 +371,7 @@ import {
 import type { HangRefusedFile, PreprocExcludedFile } from "./excluded-sites";
 import type { ServiceFolders } from "./extracted-builds";
 import { ActivationFailure } from "./failure-classes";
+import { type FilesByName, type OtherFiles, filesInApp } from "./files-in-app";
 import {
   type FreezeReading,
   type FreezeWatch,
@@ -10774,6 +10775,25 @@ async function runSessionBody(
     mutantTimeoutMs:
       cfg.mutantTimeoutMs ?? (isLocalRunner(caps.kind) ? "auto" : MIN_MUTANT_BUDGET_MS),
   };
+  // R1567: the files besides `.al` that a confirmation on BC must find unchanged. The app's become `null` with
+  // `buildInputs.appFiles`; the test project's are read again at the end.
+  const testFilesNow = async (): Promise<FilesByName> =>
+    testSnapshot === undefined
+      ? null
+      : filesInApp(
+          await appFilesOf(
+            cfg.testDir,
+            testSnapshot.get("app.json"),
+            cfg.excludeOutputs ?? [],
+            cfg.configPath,
+          ),
+          testSnapshot,
+        );
+  const testFilesAtStart = await testFilesNow();
+  const otherFilesNow = (tests: FilesByName): OtherFiles => ({
+    app: filesInApp(buildInputs.appFiles, sourceSnapshot),
+    tests,
+  });
   const takeOver = new TakeOver();
   const lendingSession: LendingSession = {
     buildInputs,
@@ -11448,6 +11468,8 @@ async function runSessionBody(
               testsOnly: cfg.testsOnly,
               excludeTests: cfg.excludeTests,
               sourceSha256: sourceHashAtGeneration,
+              testSourceSha256: testSourceHash,
+              otherFiles: otherFilesNow(testFilesAtStart),
               dependencySourceSha256,
               identityScheme: IDENTITY_SCHEME,
             }),
@@ -11473,6 +11495,8 @@ async function runSessionBody(
         testsOnly: cfg.testsOnly,
         excludeTests: cfg.excludeTests,
         sourceSha256: sourceHashAtGeneration,
+        testSourceSha256: testSourceHash,
+        otherFiles: otherFilesNow(testFilesAtStart),
         dependencySourceSha256,
         identityScheme: IDENTITY_SCHEME,
       }),
@@ -14817,7 +14841,16 @@ async function runSessionBody(
     for (const f of quals) q.record(seeded.lineage, f, runId, at);
   }
   const totalMs = monoNow() - sessionStartedMs;
-  emit({ type: "session-finished", elapsedMs: totalMs });
+  const testFilesAtEnd = await testFilesNow();
+  const testFilesSame =
+    testFilesAtStart !== null &&
+    testFilesAtEnd !== null &&
+    changedFiles(testFilesAtStart, testFilesAtEnd).length === 0;
+  emit({
+    type: "session-finished",
+    elapsedMs: totalMs,
+    otherFiles: otherFilesNow(testFilesSame ? testFilesAtStart : null),
+  });
   // buildReport(statics, events) (spec 2026-08-05 §A): the closed statics set this run was GIVEN —
   // the SAME `cfg` fields the `run-configured` event above (~line 1933) was built from, one source,
   // two carriages, plus the FULL collected event stream. The two are NOT gated identically:

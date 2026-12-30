@@ -35,7 +35,6 @@ import {
 } from "./digest-inputs";
 import { discoverTests } from "./discovery";
 import {
-  EQUIVALENCE_MARKS_FILENAME,
   type EquivalenceMark,
   EquivalenceMarksError,
   applyEquivalenceMarks,
@@ -46,6 +45,7 @@ import {
   marksUnderOtherSymbols,
 } from "./equivalence-marks";
 import { createEmitter } from "./events";
+import { mayBeInApp } from "./files-in-app";
 import { type GapRow, tallyGaps } from "./gaps";
 import { HarnessVerificationError } from "./harness";
 import { type AlSource, coverageRefusedObjects } from "./line-map";
@@ -63,7 +63,6 @@ import {
   type SessionConfig,
   appFilesOf,
   qualifiedTestName,
-  resourceFolderKeys,
   runNamedMutants,
 } from "./orchestrator";
 import { effectiveBuildSymbols, sameBuildSymbols } from "./preprocessor-symbols";
@@ -776,31 +775,6 @@ export class TestProjectNestedError extends Error {
     super(`test-project-nested: ${message} (R445)`);
     this.name = "TestProjectNestedError";
   }
-}
-
-/** A file of a kind LethAL or its user writes beside the app: reports, stores, logs, configs, notes. */
-const BESIDE_THE_APP = /\.(json|ndjson|sqlite|sqlite3|db|log|txt|md)(-wal|-shm|-journal)?$/i;
-
-/**
- * R1542: may this file be in the app? One of `BESIDE_THE_APP` only where the compiler takes it: under a folder of
- * app.json's `resourceFolders`, or named by the AL or app.json (a custom report layout can be a `.json`). Measured with
- * alc 18.1: it packed those two and no other `.json`, `.txt` or `.md`. By base name, so one that is only mentioned counts too.
- * So a report or a verify's own output in the project never refuses, whether the run recorded it or not.
- */
-function mayBeInApp(snapshot: ReadonlyMap<string, Buffer>): (rel: string) => boolean {
-  const manifest = JSON.parse(
-    (snapshot.get("app.json")?.toString("utf8") ?? "{}").replace(/^\uFEFF/, ""),
-  ) as Record<string, unknown>;
-  const folders = resourceFolderKeys(manifest);
-  const text = [...snapshot.values()].map((b) => b.toString("utf8").toLowerCase());
-  return (rel) => {
-    if (rel === EQUIVALENCE_MARKS_FILENAME) return false; // a reader adds marks between the run and the verify
-    if (!BESIDE_THE_APP.test(rel)) return true;
-    const lower = rel.toLowerCase();
-    if (folders.some((f) => f === "" || lower.startsWith(`${f}/`))) return true;
-    const name = nodePath.posix.basename(lower);
-    return text.some((t) => t.includes(name));
-  };
 }
 
 /**

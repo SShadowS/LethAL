@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -50,6 +50,7 @@ import {
   ConfirmSkipKnownSurvivorsError,
   ConfirmSourceMismatchError,
   ConfirmSuiteMismatchError,
+  type ScopeFacts,
   V3_NOCOV_REFUSAL_LEAD,
   assertSameScope,
   drawSample,
@@ -63,6 +64,7 @@ import {
   sha256Hex,
 } from "../src/confirm";
 import type { MutantPrune, RunEvent } from "../src/events";
+import type { FilesByName } from "../src/files-in-app";
 import { keyOf } from "../src/mutant-key";
 import {
   generateMutationSet,
@@ -295,6 +297,8 @@ function v3Rows(rows: ReadonlyArray<Row>): SessionReport {
     preprocessorSymbols: [],
     identityScheme: 50,
     sourceSha256: "s".repeat(64),
+    testSourceSha256: "t".repeat(64),
+    otherFiles: { app: {}, tests: {} },
     dependencySourceSha256: "d".repeat(64),
     mutants: rows.map((r, i) => ({
       mutantCode: `M${i}`,
@@ -612,6 +616,59 @@ describe("assertSameScope", () => {
     const unknown = { ...base, sourceSha256: undefined };
     expect(() => assertSameScope(unknown, unknown)).toThrow(ConfirmSourceMismatchError);
   });
+
+  describe("R1567: the tests' source and the other files", () => {
+    const said = (a: ScopeFacts, b: ScopeFacts): string => {
+      try {
+        assertSameScope(a, b);
+      } catch (e) {
+        expect(e).toBeInstanceOf(ConfirmSourceMismatchError);
+        return (e as Error).message;
+      }
+      return "passed";
+    };
+    const files = (app: FilesByName, tests: FilesByName = {}): ScopeFacts => ({
+      ...base,
+      otherFiles: { app, tests },
+    });
+
+    test("another test source refuses, and so does one that neither side knows", () => {
+      expect(said(base, { ...base, testSourceSha256: "z" })).toContain("the tests' AL source");
+      const unknown = { ...base, testSourceSha256: undefined };
+      expect(said(unknown, unknown)).toContain("testSourceSha256 absent vs absent");
+    });
+
+    test("a changed, added or removed file refuses and is named, with whose it is", () => {
+      expect(said(files({ "a.rdlc": "1" }), files({ "a.rdlc": "1" }))).toBe("passed");
+      expect(
+        said(files({ "a.rdlc": "1", "b.xlf": "1" }), files({ "a.rdlc": "2", "c.txt": "1" })),
+      ).toContain("the app's other files: a.rdlc (changed), b.xlf (removed), c.txt (added)");
+      const tests = said(files({}, { "data.xml": "1" }), files({}, { "data.xml": "2" }));
+      expect(tests).toContain("the tests' other files: data.xml (changed)");
+      expect(tests).not.toContain("the app's");
+    });
+
+    test("more than five are counted, not listed", () => {
+      const many = Object.fromEntries([1, 2, 3, 4, 5, 6, 7].map((i) => [`${i}.xlf`, "1"]));
+      const text = said(files(many), files({}));
+      expect(text).toContain("5.xlf (removed) and 2 more");
+      expect(text).not.toContain("6.xlf");
+    });
+
+    test("not known and not recorded refuse, also when both sides say the same", () => {
+      expect(said(files(null), files(null))).toContain("the app's other files: not known");
+      expect(said(files({}, null), files({}))).toContain("the tests' other files: not known");
+      const older = { ...base, otherFiles: undefined };
+      expect(said(older, older)).toContain("made before R1567");
+      expect(said(older, base)).toContain("made before R1567");
+    });
+
+    test("the message says what to do, and names line ends as a possible cause", () => {
+      const text = said(base, { ...base, testSourceSha256: "z" });
+      expect(text).toContain("Make the al-runner report again");
+      expect(text).toContain("other line ends (CRLF or LF)");
+    });
+  });
 });
 
 // --------------------------------------------------------------------------------------------
@@ -791,6 +848,152 @@ describe("runSession with --confirm-from", () => {
       expect(a.report.confirm).toBeUndefined();
       expect(b.report.mutants.map(keyOf)).toEqual(a.report.mutants.map(keyOf));
       expect(a.report.validity.caveats).not.toContain("narrowed");
+    });
+  });
+
+  describe("an edit between the al-runner run and the BC run", () => {
+    /** One old al-runner kill that nothing sends to BC, then `edit`: what the confirm run and the merge each say. */
+    async function editedBetween(edit: (projectDir: string, root: string) => Promise<unknown>) {
+      return withProject(async (projectDir, root) => {
+        await Bun.write(join(projectDir, "layouts", "Invoice.rdlc"), "old");
+        const asV3 = (r: SessionReport) =>
+          marked(r, (_m, i) =>
+            i === 0
+              ? { failureNote: NOTE }
+              : i === 1
+                ? { verdict: "killed", killingTest: "T" }
+                : {},
+          );
+        const old = asV3((await session(projectDir, root)).report);
+        await edit(projectDir, root);
+        const confirm = await confirmRun(projectDir, root, old);
+        // The merge must see it by itself too: here the BC run was confirmed against a report made after the edit, and
+        // is then handed in beside the old one.
+        const fresh = asV3((await session(projectDir, root)).report);
+        const bc = await confirmRun(projectDir, root, fresh);
+        if (bc.report?.confirm === undefined) throw bc.error ?? new Error("no confirm block");
+        const { input, inputSha256 } = confirmInput(old);
+        const said = (f: () => string): string => {
+          try {
+            return f();
+          } catch (e) {
+            return `refused: ${(e as Error).name}`;
+          }
+        };
+        return {
+          confirm:
+            confirm.error === undefined
+              ? `ran, ${confirm.deploys} deploy(s)`
+              : `refused: ${(confirm.error as Error).name}, ${confirm.deploys} deploy(s)`,
+          merge: said(() => {
+            const merged = mergeConfirmation({
+              v3: input as SessionReport,
+              v3Sha256: inputSha256,
+              bc: {
+                ...bc.report,
+                backend: "bcdev",
+                confirm: { ...bc.report?.confirm, inputSha256 },
+              } as unknown as SessionReport,
+            });
+            const kills = merged.mutants.filter(
+              (m) => m.finalVerdict === "killed" && m.measuredBy === "al-runner-v3",
+            );
+            return `merged, ${kills.length} old al-runner kill(s) stand`;
+          }),
+        };
+      });
+    }
+    const REFUSED = {
+      confirm: "refused: ConfirmSourceMismatchError, 0 deploy(s)",
+      merge: "refused: ConfirmSourceMismatchError",
+    };
+
+    test("control: with no edit the run goes on and the kill stands", async () => {
+      expect(await editedBetween(async () => {})).toEqual({
+        confirm: "ran, 1 deploy(s)",
+        merge: "merged, 1 old al-runner kill(s) stand",
+      });
+    });
+
+    test("a layout: refused by both", async () => {
+      expect(
+        await editedBetween((p) => Bun.write(join(p, "layouts", "Invoice.rdlc"), "new")),
+      ).toEqual(REFUSED);
+    });
+
+    test("a test file: refused by both", async () => {
+      expect(
+        await editedBetween((_p, root) =>
+          Bun.write(
+            join(root, "tests", "SandboxTests.Codeunit.al"),
+            TEST_AL.replace("    begin\n", "    begin\n        // the assert is gone\n"),
+          ),
+        ),
+      ).toEqual(REFUSED);
+    });
+
+    test("a data file of the tests: refused by both", async () => {
+      expect(
+        await editedBetween((_p, root) => Bun.write(join(root, "tests", "data.xml"), "<new/>")),
+      ).toEqual(REFUSED);
+    });
+
+    test("a report, a log and new marks beside the app and the tests: not refused", async () => {
+      const beside = async (dir: string) => {
+        await Bun.write(join(dir, "v3.json"), "{}");
+        await Bun.write(join(dir, "console.log"), "x");
+      };
+      const kept = await editedBetween(async (p, root) => {
+        await beside(p);
+        await beside(join(root, "tests"));
+      });
+      expect(kept).toEqual({
+        confirm: "ran, 1 deploy(s)",
+        merge: "merged, 1 old al-runner kill(s) stand",
+      });
+    });
+  });
+
+  describe("R1567: what the report records", () => {
+    test("the files that may be built in, of the app and of the tests, and no report", async () => {
+      await withProject(async (projectDir, root) => {
+        await Bun.write(join(projectDir, "layouts", "Invoice.rdlc"), "old");
+        await Bun.write(join(projectDir, "v3.json"), "{}");
+        await Bun.write(join(root, "tests", "data.xml"), "<a/>");
+        const { report } = await session(projectDir, root);
+        expect(report.otherFiles).toEqual({
+          app: { "layouts/Invoice.rdlc": sha256Hex("old") },
+          tests: { "data.xml": sha256Hex("<a/>") },
+        });
+      });
+    });
+
+    test("a file changed during the run is not known, on its own side only", async () => {
+      const during = (path: (p: string, root: string) => string) =>
+        withProject(async (projectDir, root) => {
+          await Bun.write(join(projectDir, "layouts", "Invoice.rdlc"), "old");
+          await Bun.write(join(root, "tests", "data.xml"), "old");
+          let done = false;
+          const { report } = await session(projectDir, root, {
+            emit: [
+              (e) => {
+                if (e.type !== "mutation-set-generated") return;
+                writeFileSync(path(projectDir, root), "new");
+                done = true;
+              },
+            ],
+          });
+          expect(done).toBe(true);
+          return report.otherFiles;
+        });
+      expect(await during((p) => join(p, "layouts", "Invoice.rdlc"))).toEqual({
+        app: null,
+        tests: { "data.xml": sha256Hex("old") },
+      });
+      expect(await during((_p, root) => join(root, "tests", "data.xml"))).toEqual({
+        app: { "layouts/Invoice.rdlc": sha256Hex("old") },
+        tests: null,
+      });
     });
   });
 

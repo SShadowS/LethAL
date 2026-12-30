@@ -32,6 +32,7 @@ import {
 } from "./equivalence-marks";
 import type { MutantCostMs, MutantPrune, PruneAuditReport, RunEvent } from "./events";
 import { type ExcludedSites, declarativeSitesView, notInstrumentedView } from "./excluded-sites";
+import type { OtherFiles } from "./files-in-app";
 import type { HybridRecord } from "./hybrid-run";
 import type { Interpretation } from "./interpretation";
 import type { IsolationChoiceRow } from "./isolation-auto";
@@ -2683,6 +2684,13 @@ export interface SessionReport {
    */
   readonly testSourceSha256?: string;
   /**
+   * R1567: every file of the app and of the test project that may be built in, besides `.al` and app.json (layouts,
+   * translations, resources): project path to sha256. `null`: not known, because they could not be read or one of the
+   * run's files changed during it. `--confirm-from` and `confirm-merge` refuse a difference, a `null` and an absence.
+   * Absent on a report from before R1567.
+   */
+  readonly otherFiles?: OtherFiles;
+  /**
    * PR-558 (N9): `alSourceSetSha256` (published-test-app.ts) over the local test folder's .al files: a CONTENT set,
    * paths ignored, so it compares with `publishedTestAlSetSha256`. Absent when the folder could not be read.
    */
@@ -4977,6 +4985,7 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
     identityScheme: IDENTITY_SCHEME,
     ...(input.sourceSha256 !== undefined ? { sourceSha256: input.sourceSha256 } : {}),
     ...(input.testSourceSha256 !== undefined ? { testSourceSha256: input.testSourceSha256 } : {}),
+    ...(input.otherFiles !== undefined ? { otherFiles: input.otherFiles } : {}), // R1567
     ...(input.bcBuild !== undefined ? { bcBuild: input.bcBuild } : {}), // PR-559
     ...(input.controlVersion !== undefined ? { controlVersion: input.controlVersion } : {}),
     ...(input.testAlSetSha256 !== undefined ? { testAlSetSha256: input.testAlSetSha256 } : {}),
