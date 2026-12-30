@@ -56,11 +56,11 @@ describe("R1566: the guard's count of closes", () => {
     expect(x.stops).toEqual([]);
   });
 
-  test("two prefetch closes, then a mutant with 8 refused requests, 3 of them sent twice: no stop", () => {
+  test("two prefetch closes, then a mutant with 8 refused requests, each sent twice: no stop", () => {
     const x = guard();
     x.prefetch(2);
     for (let i = 0; i < 8; i++) {
-      if (i < 3) x.live("M1", 1, "unkept-row", { resent: true });
+      x.live("M1", 1, "unkept-row", { resent: true });
       x.live("M1", 1);
     }
     expect(x.stops).toEqual([]);
