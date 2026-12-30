@@ -1193,14 +1193,16 @@ a reason to look, never a proof:
 
 | `equivalenceRisk` | The mutant | Survivors judged harmless | A test can still show it when |
 |---|---|---|---|
-| `load-fields` | deletes `SetLoadFields` or `AddLoadFields` | all of a small sample | the row is deleted or changed before the missing field is read |
-| `lock-table` | deletes `LockTable` | about 80 % | a later `if Codeunit.Run(...)` runs in the same transaction |
+| `load-fields` | deletes `SetLoadFields` or `AddLoadFields` | all of a small sample | the row is deleted or changed before the missing field is read: with the call that read fails or can fail, so the test must expect the error |
+| `lock-table` | deletes `LockTable` | about 80 % | a later `if Codeunit.Run(...)` is in the same transaction: with the lock it stops with an error, so the test must expect the error (measured in a test's own code only) |
 | `sort-key` | deletes `SetCurrentKey` | about 85 % | the order decides something (`FindFirst`, `FindLast`, a shown list) and the rows sort differently by the two keys |
 | `compared-value` | changes a literal in a comparison | about 35 % | the other side takes one of the values the change is about |
 
 Survivors without an `equivalenceRisk` were judged harmless in about 20 % of cases. The shares come
 from one large project, judged by agents that read the code; the first three samples are small (16
-to 36 survivors). A deleted `LockTable` is not harmless in production, where two users work at once.
+to 36 survivors). A deleted `LockTable` can still do harm in production, where two users work at once.
+A report from an older LethAL can also say `value-rewrite` or `loop-truncation`: ignore those two, they
+were harmless no more often than other survivors.
 
 ### Writing the killing test (guidance)
 

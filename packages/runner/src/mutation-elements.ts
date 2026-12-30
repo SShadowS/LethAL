@@ -159,9 +159,10 @@ export function describe(
   }
   if (ctx.likelyEquivalent.has(ref)) {
     parts.push(
-      "LIKELY EQUIVALENT (R172). A survivor at this kind of site is harmless more often than others, " +
-        "and an ordinary test rarely shows the change. It is not proven equivalent. Read it as a lead " +
-        "only after checking that something depends on the change.",
+      // R1564: also shown for an older report's `value-rewrite` and `loop-truncation`, which were harmless no more often
+      // than the rest, so it claims no rate.
+      "LIKELY EQUIVALENT (R172). The report marks this survivor as a kind that can be harmless. It is not " +
+        "proven equivalent. Read it as a lead only after checking that something depends on the change.",
     );
   }
   if (m.verdict === "known-survivor") {

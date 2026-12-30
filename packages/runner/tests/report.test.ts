@@ -999,7 +999,7 @@ describe("buildReport: hangCapable travels the site property path (R196)", () =>
             risk: "sort-key",
             mutants: ["0/M0001", "1/M0002"],
             meaning:
-              "This mutant deletes a `SetCurrentKey` call. It matters only where the order of the rows decides something: `FindFirst`, `FindLast`, a loop that depends on the order, a list that is shown. An ordinary test rarely shows this unless it inserts rows whose order differs between the two keys. Check whether the code after the call depends on the order.",
+              "This mutant deletes a `SetCurrentKey` call. It matters mainly where the order of the rows decides something: `FindFirst`, `FindLast`, a loop that depends on the order, a list that is shown. An ordinary test rarely shows this unless it inserts rows whose order differs between the two keys. Check whether the code after the call depends on the order.",
           },
         ],
       });

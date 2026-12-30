@@ -160,7 +160,7 @@ export type EquivalenceRisk =
   | "load-fields"
   /** A deleted `LockTable`: it matters when two users work at once. */
   | "lock-table"
-  /** A deleted `SetCurrentKey`: it matters only where the order of the rows decides something. */
+  /** A deleted `SetCurrentKey`: it matters mainly where the order of the rows decides something. */
   | "sort-key"
   /** R983 (GitHub #51): a blank toggle (and, R984, a `shift-integer`) whose literal is an OPERAND
    *  of a comparison (`X <> 0D`, `X = ''`, `N = 5`). For `=`/`<>` the branch changes only for a value equal to the original literal or

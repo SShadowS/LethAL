@@ -3923,16 +3923,18 @@ export const EQUIVALENCE_RISK_EXPLANATIONS: Readonly<Record<string, string>> = {
   "load-fields":
     "This mutant deletes a `SetLoadFields` or `AddLoadFields` call. Business Central loads a missing " +
     "field when the code reads it, so the result is normally the same and only the speed differs. An " +
-    "ordinary test rarely shows this. A test can: the later load fails if the row was deleted, and " +
-    "can fail if it was changed, in between.",
+    "ordinary test rarely shows this. A test can: with the call, the later load fails if the row was " +
+    "deleted in between, and can fail if it was changed; without the call there is no later load. So " +
+    "a test that expects that error tells the two apart.",
   "lock-table":
     "This mutant deletes a `LockTable` call. The lock matters when two users work at the same time, " +
-    "so an ordinary test in one session rarely shows this. The mutant is not harmless in production: " +
-    "check that the lock is meant, and do not read a survivor here as proof that it is not needed. " +
-    "One test can show it: `LockTable` opens a write transaction, which makes a later " +
-    "`if Codeunit.Run(...)` fail.",
+    "so an ordinary test in one session rarely shows this. The mutant may still do harm in " +
+    "production: check that the lock is meant, and do not read a survivor here as proof that it is " +
+    "not needed. One effect shows in a single session: with the lock, a later " +
+    "`if Codeunit.Run(...)` in the same transaction stops with an error, and without it that call " +
+    "runs. This was measured in a test's own code only.",
   "sort-key":
-    "This mutant deletes a `SetCurrentKey` call. It matters only where the order of the rows decides " +
+    "This mutant deletes a `SetCurrentKey` call. It matters mainly where the order of the rows decides " +
     "something: `FindFirst`, `FindLast`, a loop that depends on the order, a list that is shown. An " +
     "ordinary test rarely shows this unless it inserts rows whose order differs between the two " +
     "keys. Check whether the code after the call depends on the order.",
@@ -5567,8 +5569,8 @@ export function renderConsole(r: SessionReport): string {
     const e = r.likelyEquivalentSurvivors;
     lines.push(
       `LIKELY-EQUIVALENT SURVIVORS: ${e.count} survivor(s) come from sites whose survivors are ` +
-        "likelier than average to be harmless: an ordinary test rarely shows the change, and some " +
-        "are EQUIVALENT (the mutated program behaves identically). Nothing here is subtracted from the score and no " +
+        "likelier than average to be harmless, and some are EQUIVALENT (the mutated program behaves " +
+        "identically). Nothing here is subtracted from the score and no " +
         "verdict moved; this only says which survivors to read with that possibility in mind, so a " +
         "reader does not spend the time on them that this tool exists to save (R172).",
     );

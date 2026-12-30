@@ -638,8 +638,8 @@ export interface MutantManifestEntry {
    * manifest is read by code that should not have to track the union's members.
    */
   readonly hangCapable?: string;
-  /** R983: carried verbatim from `MutationSpec.equivalenceRisk`, the SITE's risk where it differs
-   *  from its operator's. A `string` for the same reason as `platformKillMechanism`. */
+  /** R983: carried verbatim from `MutationSpec.equivalenceRisk`. A risk belongs to a site only, never to an
+   *  operator (R1564). A `string` for the same reason as `platformKillMechanism`. */
   readonly equivalenceRisk?: string;
 }
 

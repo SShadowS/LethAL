@@ -52,8 +52,11 @@ describe("voidMethodCall", () => {
   describe("R172: a deleted call that an ordinary test rarely notices carries its site's risk", () => {
     const TABLE = `table 50001 Item { fields { field(1; "No."; Code[20]) { } field(2; Amount; Decimal) { } } keys { key(PK; "No.") { } } }`;
     function risks(vars: string, body: string): string[] {
+      return risksOf(`codeunit 50000 T { procedure P() var ${vars} begin ${body} end; }`);
+    }
+    function risksOf(object: string): string[] {
       const files = [
-        `codeunit 50000 T { procedure P() var ${vars} begin ${body} end; }`,
+        object,
         TABLE,
         "codeunit 50002 Loader { procedure SetLoadFields(N: Integer) begin end; procedure LockTable() begin end; }",
       ].map((src, i) => ({ path: `f${i}.al`, root: wrapRoot(parseAL(src)) }));
@@ -81,6 +84,18 @@ describe("voidMethodCall", () => {
         "Item.AddLoadFields(Amount): load-fields",
         "Item.LOCKTABLE(): lock-table",
         "Item.SetCurrentKey(Amount): sort-key",
+      ]);
+    });
+
+    it("a bare call in a table is on its own record; in a codeunit it is the codeunit's procedure", () => {
+      const own = "procedure P() begin LockTable(); end;";
+      expect(
+        risksOf(
+          `table 50005 Own { fields { field(1; "No."; Code[20]) { } } keys { key(PK; "No.") { } } ${own} }`,
+        ),
+      ).toEqual(["LockTable(): lock-table"]);
+      expect(risksOf(`codeunit 50006 C { ${own} procedure LockTable() begin end; }`)).toEqual([
+        "LockTable(): none",
       ]);
     });
 
