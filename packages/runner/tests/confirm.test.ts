@@ -938,7 +938,7 @@ describe("runSession with --confirm-from", () => {
       ).toEqual(REFUSED);
     });
 
-    test("a report, a log and new marks beside the app and the tests: not refused", async () => {
+    test("a report and a log beside the app and the tests: not refused", async () => {
       const beside = async (dir: string) => {
         await Bun.write(join(dir, "v3.json"), "{}");
         await Bun.write(join(dir, "console.log"), "x");
