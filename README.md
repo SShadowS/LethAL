@@ -503,7 +503,7 @@ Beyond killed, survived and no-coverage, three verdicts show up on longer runs:
 | Verdict | Meaning |
 |---------|---------|
 | **timeout-killed** | The change ran past its time budget and BC confirmed it stopped the session. A kill resting on a stopped session rather than a failing assertion, and the weakest evidence there is |
-| **known-survivor** | Recorded as surviving by an earlier finished run and skipped this time via `--skip-known-survivors`. Carried, not re-measured |
+| **known-survivor** | Recorded as surviving by an earlier finished run and skipped this time via `--skip-known-survivors`. Carried, not re-measured. **After any edit of the app it can be wrong** (R1565) |
 | **error** | No verdict could be obtained. Never counted as a kill or a survivor |
 
 **A survivor is not automatically a finding**, and this is the single most useful thing to
@@ -707,7 +707,8 @@ lethal run ... --resume
 **After an edit, `--resume` keeps old survivors where the code around them is unchanged, and measures every kill again**
 (R1523). An edit is any change to the app: its AL, its `app.json`, a dependency's source, or another file it is built
 with, such as a report layout or a translation. A new file counts too, also a log or an earlier run's progress file, so
-write those outside the app folder.
+write those outside the app folder. **After any such edit a kept survivor can be wrong**, also when the edit is far from the
+mutant (R1565). The warning `resume-source-changed` tells you; start a fresh run for a sure answer.
 
 **Resume with the LethAL that started the run.** Another version, or one with any file of its own changed, refuses: a
 change in LethAL can change a verdict. That includes every run made before R1523. Another AL compiler does not stop
@@ -879,7 +880,7 @@ as described above, and it publishes to a BC server, so use a sandbox.
 | `--exclude-test <Codeunit.Method>` | *(none)* | Leave one test method out of the run (bcdev only; al-runner-v3 runs whole codeunits and refuses). Repeatable. A name that matches no test is refused. **Can change a verdict**: a mutant only that test kills reads survived or no-coverage. Flagged `tests-narrowed`; the report lists it in `excludedTests` |
 | `--keep-company-tests` | off | A bcdev or envtool run LEAVES OUT every test method that writes the Company table (`Insert`, `Delete` or `Rename` on a `Record Company`, in the method or in one test-app procedure it calls; a write two calls away is not seen), by name, reason `company-write` in `excludedTests`, flagged `tests-narrowed` (R1113: on BC 29 such a test broke the server's tier). A no-coverage mutant in an object those methods name reads `error` / `left-out-test-reach` (not measured), never survived. This flag runs them: use it on a server you can restart. `--dry-run` reads it. al-runner-v3 leaves nothing out |
 | `"ciSessionKind"` (config) / `--ci-session-kind` | *(none; required when needed)* | `client` or `headless`: the session kind your CI runs tests in. The flag overrides the config (flag, then config, then unset), for a config you cannot edit. A run with a session-kind-sensitive test (`HandlerFunctions`; on al-runner-v3 also TestPage) refuses without it. The report lists such tests and flags `session-kind-mismatch` when the backend's kind differs (bcdev is headless, v3 client unless `noClient`). See R1168 |
-| `--skip-known-survivors` | `false` | Skip mutants the project's latest finished run recorded as survivors. **On al-runner v3 it skips nothing with default settings**: it needs `"isolation": "test"` or `"method"`, in both runs. **Can be out of date**: after an edit to code that a skipped survivor calls, the old result may be wrong; run without the flag before you trust the score |
+| `--skip-known-survivors` | `false` | Skip mutants the project's latest finished run recorded as survivors. **On al-runner v3 it skips nothing with default settings**: it needs `"isolation": "test"` or `"method"`, in both runs. **A skipped survivor can be wrong after any edit of the app**, also an edit far from the mutant (R1565). The warning `history-source-changed` tells you; run without the flag for a sure answer |
 | `--dry-run` | `false` | Plan mutants without executing them |
 
 Cost and recovery:

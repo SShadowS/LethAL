@@ -28,6 +28,10 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 
 ### Changed
 
+- **The README, the guide and the help text now say plainly that a reused survivor can be wrong after any edit of the app** (R1565).
+  It holds for `--skip-known-survivors` and for a resume, also when the edit is far from the mutant. The warnings
+  `history-source-changed` and `resume-source-changed` tell you; a fresh run without the flag gives a sure answer. What LethAL does has
+  not changed.
 - **The hint "likely equivalent" is now set by place, not by operator** (R1564). `equivalenceRisk` no longer says `value-rewrite` or
   `loop-truncation`: on one large project, survivors with those hints were harmless no more often than survivors without one. New
   are `load-fields` (a deleted `SetLoadFields` or `AddLoadFields`), `lock-table` (a deleted `LockTable`) and `sort-key` (a deleted

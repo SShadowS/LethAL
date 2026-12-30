@@ -1318,7 +1318,9 @@ RUN — scope. These bound cost. --tests-only can change a verdict; the others c
   --ci-session-kind <kind>   client | headless: the session kind your CI runs tests in. OVERRIDES the
                              config's "ciSessionKind" (flag, then config, then unset); needed when a
                              test can change with the session kind (PR-307)
-  --skip-known-survivors    skip mutants the latest finished run recorded as survivors
+  --skip-known-survivors    skip mutants the latest finished run recorded as survivors. After ANY edit
+                             of the app such a result can be wrong (warning history-source-changed):
+                             run without this flag for a sure answer
   --confirm-from <v3.json>   deploy only the mutants an al-runner-v3 report selects: its survivors
                              noted '[v3-refused-test-nearby]', '[v3-refused-test-reached]',
                              '[v3-only-alone-tests]' or '[v3-refused-reader-before-covering]',
@@ -1413,7 +1415,9 @@ RUN — cost and recovery
   --fail-on-survivors        needs --lines or --changed-since: exit ${SURVIVORS_ON_CHANGED_LINES_EXIT_CODE} when a survivor on those lines is
                              not caveated by al-runner-v3. Advisory without it. The console ends
                              with SURVIVORS ON THE CHANGED LINES with or without the flag
-  --resume                   continue the most recent unfinished run in --db, reusing its verdicts
+  --resume                   continue the most recent unfinished run in --db, reusing its verdicts.
+                             After ANY edit of the app a reused survivor can be wrong (warning
+                             resume-source-changed): start a fresh run for a sure answer
   --resume-run <id>          resume a specific run id
   --retry-stranded           on resume, retry mutants that left the server stuck (skipped by default:
                              a mutant that never terminates blocks every mutant behind it)
