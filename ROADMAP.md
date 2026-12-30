@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**36 of 1519 records have work left (`tracked: PR-NNN` names the coord task).**
+**37 of 1520 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -502,6 +502,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1554** · `--changed-tests` compared a kill by time-out under the limit "auto" with "auto", although the real limit follows each run's own baseline · [R1554.md](docs/roadmap/R1554.md) · done (e95ab900e)
 - **R1555** · `--skip-known-survivors` lent survivors that were measured on another BC server, without a word · [R1555.md](docs/roadmap/R1555.md) · done (640e65111)
 - **R1557** · "A newer run measured another verdict" went by run id, so a kill that an older, still running run recorded late was not seen · [R1557.md](docs/roadmap/R1557.md) · done (640e65111)
+- **R1564** · The equivalence hint set by operator said nothing: two classes are gone, and three deleted record calls are marked by place · [R1564.md](docs/roadmap/R1564.md) · tracked: PR-982
 
 ## Product gaps a real project hits
 

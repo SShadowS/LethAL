@@ -61,8 +61,6 @@ export const removeAssignment: MutationOperator = {
   producesNodeKinds: [ALNodeKind.assignment_statement],
   // R196: the hang refusal resolves symbols (`hangCapableForMutatedNode` calls `resolveVarRef`).
   requiresSemantic: ["symbol-table"],
-  // R172: 16 survivors on `itest:tables` in one wave, and its own doc comment names an assignment whose target is never read again as the shape it cannot see.
-  equivalenceRisk: "value-rewrite",
 
   targets(node: ALSyntaxNode, ctx: SemanticContext): boolean {
     // R196: REFUSED where an enclosing loop's condition reads the target, since deleting the write

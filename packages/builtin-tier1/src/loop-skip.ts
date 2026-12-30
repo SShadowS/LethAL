@@ -59,9 +59,6 @@ export const loopSkip: MutationOperator = {
   targetNodeKinds: [ALNodeKind.while_statement],
   producesNodeKinds: [ALNodeKind.boolean_literal],
   requiresSemantic: [],
-  // R172: a loop whose body nothing depended on is an equivalent mutant, the same shape
-  // `loop-truncate` carries.
-  equivalenceRisk: "loop-truncation",
 
   targets(node: ALSyntaxNode, _ctx: SemanticContext): boolean {
     return skipCondition(node) !== null;

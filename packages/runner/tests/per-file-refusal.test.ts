@@ -278,7 +278,9 @@ describe("R307: sandbox-data is byte-identical with the trial in place", () => {
       // PR-588: call/foreach/exit joined the measured list (was 83655a6d...).
       // R14: `ClassifyLevel`'s `empty-block` astHash, the only change (was d67ffd90...e669).
       // R1521: `memberHash` holds where the member stands, the only change (was 97edace5...9e41).
-      "083adc88dacfd9088d8700a91a975e500f75f700959e038cd70248b3d2fa94f7",
+      // R1564: two deleted `SetLoadFields` gain `equivalenceRisk`, the only change (was 083adc88...94f7, which the
+      // same manifest with that key removed still gives).
+      "03d42a6fcbd42224f54d481242ddc349a27603af84289a94a72369c8d492fbfe",
     );
     const all = createHash("sha256");
     for (const f of (await readdir(dir)).sort()) {
@@ -325,7 +327,8 @@ describe("R307: sandbox-data is byte-identical with the trial in place", () => {
       // R1521: only the manifest moved it, by `memberHash` (was 6f31ebcf...dfcf); no `.al` moved.
       // R1477: only one comment line each in DataCaseOps, DataSetOps and DataTemporalOps moved it, at the same length
       // (was 1850ebc4...ccd0); the manifest did not move.
-      "10e77463bb742b8e197e38d9df019e56be349859d6a8915e7e9e608320546819",
+      // R1564: only the manifest moved it, by those two keys (was 10e77463...6819); no `.al` moved.
+      "b3ea12674874c973281f6339a5d56a0deac8609e30a92b67d657f6d84c209ced",
     );
   }, 60_000);
 });

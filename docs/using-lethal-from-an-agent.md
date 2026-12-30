@@ -1163,6 +1163,20 @@ the mark from `explain` rather than building it by hand. A marked survivor is `s
 is not a measured kill or survival. `equivalenceRisk` alone never skips a survivor. A mark never
 changes the score.
 
+`equivalenceRisk` names a kind of place where a survivor is harmless more often than elsewhere. It is
+a reason to look, never a proof:
+
+| `equivalenceRisk` | The mutant | Survivors judged harmless | A test can still show it when |
+|---|---|---|---|
+| `load-fields` | deletes `SetLoadFields` or `AddLoadFields` | all of a small sample | the row is deleted or changed before the missing field is read |
+| `lock-table` | deletes `LockTable` | about 80 % | a later `if Codeunit.Run(...)` runs in the same transaction |
+| `sort-key` | deletes `SetCurrentKey` | about 85 % | the order decides something (`FindFirst`, `FindLast`, a shown list) and the rows sort differently by the two keys |
+| `compared-value` | changes a literal in a comparison | about 35 % | the other side takes one of the values the change is about |
+
+Survivors without an `equivalenceRisk` were judged harmless in about 20 % of cases. The shares come
+from one large project, judged by agents that read the code; the first three samples are small (16
+to 36 survivors). A deleted `LockTable` is not harmless in production, where two users work at once.
+
 ### Writing the killing test (guidance)
 
 Start from the row's `coveringTests` and the mutated span. Prefer a row with

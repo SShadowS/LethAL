@@ -159,9 +159,9 @@ export function describe(
   }
   if (ctx.likelyEquivalent.has(ref)) {
     parts.push(
-      "LIKELY EQUIVALENT (R172). This operator rewrites a value or bounds a loop, so where nothing " +
-        "downstream depends on the change the mutant cannot be killed by any test. Read it as a lead " +
-        "only after checking that something does.",
+      "LIKELY EQUIVALENT (R172). A survivor at this kind of site is harmless more often than others, " +
+        "and an ordinary test rarely shows the change. It is not proven equivalent. Read it as a lead " +
+        "only after checking that something depends on the change.",
     );
   }
   if (m.verdict === "known-survivor") {
