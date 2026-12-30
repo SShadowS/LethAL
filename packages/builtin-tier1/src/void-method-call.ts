@@ -1,6 +1,8 @@
+import { claimsRecordMethod } from "@lethal/engine";
 import {
   ALNodeKind,
   type ALSyntaxNode,
+  type EquivalenceRisk,
   type MutationOperator,
   type MutationSpec,
   type SemanticContext,
@@ -8,13 +10,22 @@ import {
 } from "@lethal/operator-sdk";
 import { synthesizeAfter } from "./mutate-helpers";
 
+/** Record methods whose deletion an ordinary test rarely notices. The mark needs a proven record
+ *  receiver: a codeunit's own procedure of the same name, or a RecordRef, gets none. */
+const RISK_BY_RECORD_METHOD: ReadonlyArray<readonly [string, EquivalenceRisk]> = [
+  ["SetLoadFields", "load-fields"],
+  ["AddLoadFields", "load-fields"],
+  ["LockTable", "lock-table"],
+  ["SetCurrentKey", "sort-key"],
+];
+
 export const voidMethodCall: MutationOperator = {
   name: "lethal.void-method-call",
   version: "1.1.0",
   tier: 1,
   targetNodeKinds: [ALNodeKind.procedure_call],
   producesNodeKinds: [ALNodeKind.procedure_call],
-  requiresSemantic: [],
+  requiresSemantic: ["symbol-table"],
 
   targets(node: ALSyntaxNode, _ctx: SemanticContext): boolean {
     if (node.kind !== ALNodeKind.procedure_call) return false;
@@ -24,7 +35,10 @@ export const voidMethodCall: MutationOperator = {
     return isStatementSlot(node);
   },
 
-  generate(node: ALSyntaxNode, _ctx: SemanticContext): readonly MutationSpec[] {
+  generate(node: ALSyntaxNode, ctx: SemanticContext): readonly MutationSpec[] {
+    const risk = RISK_BY_RECORD_METHOD.find(([method]) =>
+      claimsRecordMethod(node, ctx, method),
+    )?.[1];
     return [
       {
         operatorName: "lethal.void-method-call",
@@ -33,6 +47,7 @@ export const voidMethodCall: MutationOperator = {
         before: node,
         after: synthesizeAfter(node, ""),
         parentContext: "statement-position",
+        ...(risk !== undefined ? { equivalenceRisk: risk } : {}),
       },
     ];
   },

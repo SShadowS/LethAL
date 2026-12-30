@@ -795,13 +795,12 @@ describe("buildReport: hangCapable travels the site property path (R196)", () =>
   // ----------------------------------------------------------------------
   // C02-01 Task 2: `equivalenceRisk` and `readerMark` are decided per ROW. Mutant ids restart per
   // batch, so two batches can both hold an `M0001`, and the run-level lists keyed by bare
-  // `mutantCode` cannot say which batch they mean (R231). Operator facts are registry literals:
-  // `lethal.remove-assignment` declares `value-rewrite`, `lethal.negate-conditional` declares none.
+  // `mutantCode` cannot say which batch they mean (R231). The risk is the SITE's, from the manifest.
   // ----------------------------------------------------------------------
   describe("per-row equivalenceRisk and readerMark (C02-01)", () => {
     // R1543: a mark applies only where the member's hash is equal.
     const MEMBER = "a".repeat(64);
-    const B0 = mutant("M0001", { astHash: "hash-b0" });
+    const B0 = mutant("M0001", { astHash: "hash-b0", equivalenceRisk: "sort-key" });
     const B1 = mutant("M0001", {
       astHash: "hash-b1",
       operatorName: "lethal.negate-conditional",
@@ -813,6 +812,7 @@ describe("buildReport: hangCapable travels the site property path (R196)", () =>
       procedureName: "",
       triggerName: "OnInsert",
       memberHash: MEMBER,
+      equivalenceRisk: "sort-key",
     });
     const KILLED = mutant("M0003", { astHash: "hash-killed", memberHash: MEMBER });
     const KEY_B1 = serializeKey(identityKeyOf(B1));
@@ -892,15 +892,15 @@ describe("buildReport: hangCapable travels the site property path (R196)", () =>
         report.mutants.find((m) => m.batchIndex === b && m.mutantCode === "M0001");
       expect(row(0)).toBeDefined();
       expect(row(1)).toBeDefined();
-      expect(row(0)?.equivalenceRisk).toBe("value-rewrite");
+      expect(row(0)?.equivalenceRisk).toBe("sort-key");
       expect("readerMark" in (row(0) ?? {})).toBe(false);
       expect("equivalenceRisk" in (row(1) ?? {})).toBe(false);
       expect(row(1)?.readerMark).toEqual({ key: KEY_B1, reason: "R-b1" });
     });
 
-    test("R983: a site's own risk outranks its operator's, on the row and in the list", () => {
-      // Two toggle-blank-string survivors (operator risk `value-rewrite`): one whose manifest
-      // entry carries the site risk `compared-value`, one without. A killed site-tagged row gets none.
+    test("R983: only a site's own risk counts, never its operator's, on the row and in the list", () => {
+      // Two toggle-blank-string survivors: one whose manifest entry carries the site risk
+      // `compared-value`, one without, which gets none. A killed site-tagged row gets none.
       const CMP = mutant("M0001", {
         astHash: "hash-cmp",
         operatorName: "lethal.toggle-blank-string",
@@ -928,7 +928,8 @@ describe("buildReport: hangCapable travels the site property path (R196)", () =>
       );
       const row = (c: string) => report.mutants.find((m) => m.mutantCode === c);
       expect(row("M0001")?.equivalenceRisk).toBe("compared-value");
-      expect(row("M0002")?.equivalenceRisk).toBe("value-rewrite");
+      expect(row("M0002")?.verdict).toBe("survived");
+      expect("equivalenceRisk" in (row("M0002") ?? {})).toBe(false);
       expect("equivalenceRisk" in (row("M0003") ?? {})).toBe(false);
       expect(
         report.likelyEquivalentSurvivors?.byRisk.map((g) => [
@@ -936,15 +937,21 @@ describe("buildReport: hangCapable travels the site property path (R196)", () =>
           g.mutants,
           g.meaning.length > 0,
         ]),
-      ).toEqual([
-        ["compared-value", ["0/M0001"], true],
-        ["value-rewrite", ["0/M0002"], true],
-      ]);
+      ).toEqual([["compared-value", ["0/M0001"], true]]);
       expect(report.likelyEquivalentSurvivors?.byRisk[0]?.meaning).toContain("COMPARISON");
     });
 
     test("a killed row whose identity is marked carries no readerMark, and a killed risk row no risk (C02-01)", () => {
-      const survivor = mutant("M0002", { astHash: "hash-ks", memberHash: MEMBER });
+      const survivor = mutant("M0002", {
+        astHash: "hash-ks",
+        memberHash: MEMBER,
+        equivalenceRisk: "sort-key",
+      });
+      const KILLED_RISK = mutant("M0001", {
+        astHash: "hash-killed",
+        memberHash: MEMBER,
+        equivalenceRisk: "sort-key",
+      });
       const KEY_KS = serializeKey(identityKeyOf(survivor));
       const report = buildReport(
         {
@@ -957,7 +964,7 @@ describe("buildReport: hangCapable travels the site property path (R196)", () =>
         seq([
           setGenerated(2),
           { type: "baseline-batch-finished", batchIndex: 0, verdicts: [] },
-          scored(mutant("M0001", { astHash: "hash-killed", memberHash: MEMBER }), 0, "killed"),
+          scored(KILLED_RISK, 0, "killed"),
           scored(survivor, 0, "known-survivor"),
           { type: "session-finished", elapsedMs: 1_000 },
         ]),
@@ -989,10 +996,10 @@ describe("buildReport: hangCapable travels the site property path (R196)", () =>
         count: 2,
         byRisk: [
           {
-            risk: "value-rewrite",
+            risk: "sort-key",
             mutants: ["0/M0001", "1/M0002"],
             meaning:
-              "This operator rewrites a written or compared VALUE. Where nothing downstream reads that value, the mutant is equivalent and no source-derived layer can see it without dataflow. Read these survivors as leads only after checking that something actually depends on the value.",
+              "This mutant deletes a `SetCurrentKey` call. It matters mainly where the order of the rows decides something: `FindFirst`, `FindLast`, a loop that depends on the order, a list that is shown. An ordinary test rarely shows this unless it inserts rows whose order differs between the two keys. Check whether the code after the call depends on the order.",
           },
         ],
       });
@@ -1092,7 +1099,11 @@ describe("buildReport: hangCapable travels the site property path (R196)", () =>
     // R231: two batches both hold an M0001 and an M0002. Only batch 1's pair belongs on the
     // run-level lists, and every list entry must name exactly one row, and it must be batch 1's.
     test("every run-level list entry resolves to exactly one row, the batch-1 row (R231)", () => {
-      const SURV_1 = mutant("M0001", { astHash: "hash-s1", memberHash: MEMBER }); // remove-assignment: value-rewrite
+      const SURV_1 = mutant("M0001", {
+        astHash: "hash-s1",
+        memberHash: MEMBER,
+        equivalenceRisk: "sort-key",
+      });
       const KILL_1 = mutant("M0002", {
         astHash: "hash-k1",
         memberHash: MEMBER,

@@ -1501,6 +1501,12 @@ export const MEMORY_WATCH_MS = 5000;
 export const MEMORY_WATCH_OVER_TICKS = 3;
 /** R948: what the guard counts one started al-runner process or request at (measured 2-3.3 GB, R961). */
 export const MEMORY_CALL_ESTIMATE_BYTES = 3 * 2 ** 30;
+/**
+ * R1485: what one more baseline one-shot adds to a run's booked peak (measured up to 3.95 GiB). Only
+ * the text that tells the reader what to book uses it: raising the guard's estimate above would also
+ * change when lanes start.
+ */
+const ONE_SHOT_BOOKING_BYTES = 4 * 2 ** 30;
 
 /**
  * Waits until I/O that has already arrived (the stderr pump's) is read. A step ends on `setImmediate`, or on a 0 ms timer if
@@ -8060,7 +8066,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     this.baselineStats.oneShotsMaxConcurrent = 0;
     this.announceMemoryGuard();
     if (prefetchPeak !== undefined) {
-      const est = this.memoryEstimate();
+      const est = ONE_SHOT_BOOKING_BYTES;
       const gib = (b: number) => (b / 2 ** 30).toFixed(1);
       console.warn(
         `[lethal] al-runner-v3-sample-prefetch (PR-933): up to ${SAMPLE_PREFETCH_PROCESSES} baseline one-shots at once (today 1); declared peak ${gib(prefetchPeak)} GiB. Book this run's heavy-slot --peak at today's peak + ${Math.ceil(est / 2 ** 30)} GiB (one more one-shot, estimated ${gib(est)} GiB), and give that booked peak here.`,

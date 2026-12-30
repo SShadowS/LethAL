@@ -117,10 +117,7 @@ export interface MutationSpec {
    * lists shapes that are unclassified rather than cleared. See section 3.3.
    */
   readonly hangCapable?: HangCapableReason;
-  /**
-   * R983: this SITE's equivalence risk, where it differs from the operator's `equivalenceRisk`.
-   * Decided by parse; the report groups a survivor by this, else by its operator's risk.
-   */
+  /** R983: this SITE's equivalence risk, see `EquivalenceRisk`. Absent means none is claimed. */
   readonly equivalenceRisk?: EquivalenceRisk;
 }
 
@@ -144,32 +141,32 @@ export interface ConformanceCase {
 }
 
 /**
- * R172: this operator's survivors are LIKELIER than average to be equivalent mutants, and why.
+ * R172: a survivor at this SITE is likelier than average to be harmless, and why.
  *
- * An equivalent mutant is a survivor that no test could ever kill, because the mutated program
- * behaves identically. It is reported exactly like a survivor that IS a lead, so a reader chases it
- * and loses the time the tool exists to save. Deciding equivalence in general is undecidable and the
- * tractable cases need dataflow the AST layer does not have, so this does NOT claim any particular
- * mutant is equivalent. It says which operators' survivors are worth reading with that in mind.
+ * A harmless survivor is reported exactly like one that IS a lead, so a reader chases it and loses
+ * the time the tool exists to save. Deciding equivalence in general is undecidable and the tractable
+ * cases need dataflow the AST layer does not have, so this does NOT claim any particular mutant is
+ * equivalent, nor that no test can kill it. It says which survivors to read with that in mind.
  *
- * Only declared where a spike MEASURED an equivalent survivor, not wherever one seems plausible.
- * Over-declaring makes the hint useless the same way R175's first detector did: a flag that fires on
- * most survivors retires the word "survivor" without replacing it.
+ * Set per SITE, never per operator: two classes set by operator were measured no better than no hint
+ * at all, and are gone. Add a class only where survivors of that shape were read and found harmless
+ * clearly more often than the rest. A flag that fires on most survivors retires the word "survivor"
+ * without replacing it.
  *
  * Nothing about a verdict or the score moves. See `SessionReport.likelyEquivalentSurvivors`.
  */
 export type EquivalenceRisk =
-  /** The operator rewrites a WRITTEN or COMPARED value. If nothing downstream reads it, the mutant
-   *  is equivalent and no source-derived layer can see that. */
-  | "value-rewrite"
-  /** The operator bounds a LOOP. Where the covering test drives exactly one iteration, truncating to
-   *  one iteration changes nothing. */
-  | "loop-truncation"
+  /** A deleted `SetLoadFields` or `AddLoadFields`: BC loads a missing field when it is read. */
+  | "load-fields"
+  /** A deleted `LockTable`: it matters when two users work at once. */
+  | "lock-table"
+  /** A deleted `SetCurrentKey`: it matters mainly where the order of the rows decides something. */
+  | "sort-key"
   /** R983 (GitHub #51): a blank toggle (and, R984, a `shift-integer`) whose literal is an OPERAND
    *  of a comparison (`X <> 0D`, `X = ''`, `N = 5`). For `=`/`<>` the branch changes only for a value equal to the original literal or
    *  the substitute; for an ordered comparison, for any value between the two. Where no such value
-   *  reaches the comparison, a survivor is equivalent.
-   *  Set per site, never per operator: the same operator's ASSIGNED literals stay `value-rewrite`. */
+   *  reaches the comparison, a survivor is equivalent. The same operators' ASSIGNED literals carry
+   *  no risk. */
   | "compared-value";
 
 export interface MutationOperator {
@@ -199,7 +196,5 @@ export interface MutationOperator {
    */
   refusesHangCapable?(node: ALSyntaxNode, ctx: SemanticContext): boolean;
   isEquivalent?(spec: MutationSpec, ctx: SemanticContext): boolean;
-  /** R172 — see `EquivalenceRisk`. Absent means no elevated risk is claimed. */
-  readonly equivalenceRisk?: EquivalenceRisk;
   readonly conformanceTests: readonly ConformanceCase[];
 }

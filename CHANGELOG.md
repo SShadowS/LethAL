@@ -28,6 +28,11 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 
 ### Changed
 
+- **The hint "likely equivalent" is now set by place, not by operator** (R1564). `equivalenceRisk` no longer says `value-rewrite` or
+  `loop-truncation`: on one large project, survivors with those hints were harmless no more often than survivors without one. New
+  are `load-fields` (a deleted `SetLoadFields` or `AddLoadFields`), `lock-table` (a deleted `LockTable`) and `sort-key` (a deleted
+  `SetCurrentKey`); `compared-value` stays. So most reports list fewer survivors under `likelyEquivalentSurvivors`, or none.
+  No verdict and no score changes.
 - **`--resume` names a newer unfinished run that it passes over** (R1545), with the reason and what to do: a new warning,
   `resume-newer-run-passed-over`, when it takes an older run, and a sentence in the refusal when it finds none. The usual
   case is a run made with another al-runner build. Which run is resumed has not changed.

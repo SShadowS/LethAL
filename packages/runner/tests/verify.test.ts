@@ -1722,9 +1722,9 @@ describe("planVerify", () => {
   });
 
   test("equivalenceRisk alone never skips", async () => {
-    // remove-assignment declares equivalenceRisk "value-rewrite"; with no mark it still runs.
+    // The site carries a risk; with no mark it still runs.
     const plan = await markedPlan(undefined, [
-      entry("M0001", { operatorName: "lethal.remove-assignment" }),
+      entry("M0001", { operatorName: "lethal.void-method-call", equivalenceRisk: "load-fields" }),
     ]);
     expect(plan.skipped).toEqual([]);
     expect(plan.requests.map((r) => r.mutantId)).toEqual(["M0001"]);

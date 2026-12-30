@@ -3,7 +3,6 @@ import { readFileSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { tier1Operators } from "@lethal/builtin-tier1";
 import { IDENTITY_SCHEME } from "@lethal/schemata";
 import { explainFromCli, helpText, parseCliConfig } from "../src/cli";
 import { MARK_REASON_PLACEHOLDER } from "../src/equivalence-marks";
@@ -28,6 +27,7 @@ import { lateErrorReason } from "../src/late-error";
 import {
   CAVEAT_INTERPRETATIONS,
   COVERAGE_NOT_MEASURED_INTERPRETATION,
+  EQUIVALENCE_RISK_EXPLANATIONS,
   ERROR_CAUSE_INTERPRETATIONS,
   GUARD_EVIDENCE_INTERPRETATIONS,
   LATE_V3_ERROR_INTERPRETATION,
@@ -423,12 +423,11 @@ function fullCoverageReport(): SessionReport {
       reason: "reader confirmed this rewrite is never read downstream",
     },
   };
-  // C02-01: `lethal.remove-assignment` is the operator whose registry entry declares
-  // "value-rewrite" (remove-assignment.ts), the only way `buildReport` can produce that risk.
+  // C02-01: `lethal.void-method-call` is the operator that puts "sort-key" on a site.
   const survivorWithRisk: MutantOutcome = {
     ...survivorMutant("M0002", "object", false, 4),
-    operatorName: "lethal.remove-assignment",
-    equivalenceRisk: "value-rewrite",
+    operatorName: "lethal.void-method-call",
+    equivalenceRisk: "sort-key",
     gapId: "G1a2b3c4d5e02",
     blockStartLine: 41,
     blockEndLine: 46,
@@ -875,19 +874,11 @@ describe("explain — the admissibility rule, made executable", () => {
       r.mutants.filter((m) => m.failureNote?.startsWith("not re-run on resume:") === true).length,
     );
     // C02-01: `equivalenceRisk` only on a `survived` row, `readerMark` only on `survived` or
-    // `known-survivor`, and both keyed to what `buildReport` would actually derive rather than to
-    // a value the fixture merely asserts.
-    const riskByOperator = new Map(tier1Operators.map((o) => [o.name, o.equivalenceRisk] as const));
+    // `known-survivor`. The risk must be a class an operator can put on a site today.
     for (const m of r.mutants) {
       if (m.equivalenceRisk !== undefined) {
         expect(m.verdict).toBe("survived");
-        const risk = riskByOperator.get(m.operatorName);
-        if (risk === undefined) {
-          throw new Error(
-            `no tier1 operator named ${m.operatorName}, or it declares no equivalenceRisk`,
-          );
-        }
-        expect(m.equivalenceRisk).toBe(risk);
+        expect(Object.keys(EQUIVALENCE_RISK_EXPLANATIONS)).toContain(m.equivalenceRisk);
       }
       if (m.readerMark !== undefined) {
         expect(["survived", "known-survivor"]).toContain(m.verdict);

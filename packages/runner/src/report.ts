@@ -1,5 +1,4 @@
-import { tier1Operators } from "@lethal/builtin-tier1";
-import { tier2Operators } from "@lethal/builtin-tier2";
+import type { EquivalenceRisk } from "@lethal/engine";
 import { CARRIER_KINDS, IDENTITY_SCHEME } from "@lethal/schemata";
 import type { MutantManifestEntry, ReachGrain } from "@lethal/schemata";
 import { RAN_AFTER_HEAD_NOTE } from "./al-runner-rows";
@@ -2866,17 +2865,17 @@ export interface SessionReport {
    */
   readonly unplaceableMutants: readonly string[];
   /**
-   * R172. Survivors whose OPERATOR declares an elevated equivalence risk, grouped by that risk.
+   * R172. Survivors whose SITE carries an elevated equivalence risk, grouped by that risk.
    *
-   * An equivalent mutant is a survivor no test could ever kill, because the mutated program behaves
-   * identically. It is reported exactly like a survivor that IS a lead, so a reader chases it and
-   * loses the time this tool exists to save. Deciding equivalence is undecidable in general, so this
+   * A harmless survivor is reported exactly like one that IS a lead, so a reader chases it and loses
+   * the time this tool exists to save. Deciding equivalence is undecidable in general, so this
    * claims nothing about any particular mutant: it says which survivors are worth reading with that
    * possibility in mind, the way `platformArtifactKills` hints at a kill's mechanism without moving
    * the verdict.
    *
-   * Absent when no survivor came from a declaring operator. Nothing here is subtracted from
-   * `mutationScore` and no verdict moves.
+   * Absent when no survivor's site carries one. Nothing here is subtracted from `mutationScore` and
+   * no verdict moves. Reports written before the classes set by operator were dropped may also name
+   * `value-rewrite` and `loop-truncation`.
    */
   readonly likelyEquivalentSurvivors?: {
     readonly count: number;
@@ -3387,8 +3386,8 @@ export interface MutantOutcome {
    */
   readonly blockStartLine?: number;
   readonly blockEndLine?: number;
-  /** C02-01. The equivalence risk this row's OPERATOR declared (R172), or its SITE's where the
-   *  manifest entry carries one (R983), on a `survived` row only: the value
+  /** C02-01. The equivalence risk of this row's SITE, from the manifest entry (R983), on a
+   *  `survived` row only: the value
    *  `likelyEquivalentSurvivors` is grouped by, but per row, because
    *  mutant ids restart per batch and that list held bare `mutantCode`s until R231 (v3).
    *  Absent: not recorded, which never means "not equivalent". */
@@ -3920,15 +3919,25 @@ function buildExecutionContexts(
 /**
  * R172: what each `EquivalenceRisk` means to a reader. Prose lives HERE and only here.
  */
-const EQUIVALENCE_RISK_EXPLANATIONS: Readonly<Record<string, string>> = {
-  "value-rewrite":
-    "This operator rewrites a written or compared VALUE. Where nothing downstream reads that value, " +
-    "the mutant is equivalent and no source-derived layer can see it without dataflow. Read these " +
-    "survivors as leads only after checking that something actually depends on the value.",
-  "loop-truncation":
-    "This operator bounds a LOOP. Where the covering test drives exactly one iteration, truncating " +
-    "to one iteration changes nothing and the mutant is equivalent. A survivor here may mean the " +
-    "test drives one row, which is itself the finding.",
+export const EQUIVALENCE_RISK_EXPLANATIONS: Readonly<Record<string, string>> = {
+  "load-fields":
+    "This mutant deletes a `SetLoadFields` or `AddLoadFields` call. Business Central loads a missing " +
+    "field when the code reads it, so the result is normally the same and only the speed differs. An " +
+    "ordinary test rarely shows this. A test can: with the call, the later load fails if the row was " +
+    "deleted in between, and can fail if it was changed; without the call there is no later load. So " +
+    "a test that expects that error tells the two apart.",
+  "lock-table":
+    "This mutant deletes a `LockTable` call. The lock matters when two users work at the same time, " +
+    "so an ordinary test in one session rarely shows this. The mutant may still do harm in " +
+    "production: check that the lock is meant, and do not read a survivor here as proof that it is " +
+    "not needed. One effect shows in a single session: with the lock, a later " +
+    "`if Codeunit.Run(...)` in the same transaction stops with an error, and without it that call " +
+    "runs. This was measured in a test's own code only.",
+  "sort-key":
+    "This mutant deletes a `SetCurrentKey` call. It matters mainly where the order of the rows decides " +
+    "something: `FindFirst`, `FindLast`, a loop that depends on the order, a list that is shown. An " +
+    "ordinary test rarely shows this unless it inserts rows whose order differs between the two " +
+    "keys. Check whether the code after the call depends on the order.",
   "compared-value":
     "This mutant changes a literal on one side of a COMPARISON (`X = ''`, `X <> 0D`, `N = 5`), so " +
     "the comparison itself reads the value. For `=` and `<>` the branch changes only where the " +
@@ -3936,17 +3945,7 @@ const EQUIVALENCE_RISK_EXPLANATIONS: Readonly<Record<string, string>> = {
     "for any value between the two. The mutant is equivalent only if no such value can reach this " +
     "comparison. Check whether a test drives the other side to one of those values before reading " +
     "a survivor here as equivalent.",
-};
-
-/**
- * Operator name -> declared risk, built from the registry so a newly-tagged operator needs no change
- * here. Tier 2 is included for the same reason, even though none declares a risk today.
- */
-const EQUIVALENCE_RISK_BY_OPERATOR: ReadonlyMap<string, string> = new Map(
-  [...tier1Operators, ...tier2Operators]
-    .filter((o) => o.equivalenceRisk !== undefined)
-    .map((o) => [o.name, o.equivalenceRisk as string]),
-);
+} satisfies Record<EquivalenceRisk, string>;
 
 /**
  * The R166 identity a reader's mark is matched against. ONE definition, used by the per-row
@@ -4188,14 +4187,10 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
       ...(o.mutant.blockStartLine !== undefined ? { blockStartLine: o.mutant.blockStartLine } : {}),
       ...(o.mutant.blockEndLine !== undefined ? { blockEndLine: o.mutant.blockEndLine } : {}),
     };
-    // C02-01: decided per ROW, by this row's operator, because mutant ids restart per batch (the
+    // C02-01: decided per ROW, by this row's site, because mutant ids restart per batch (the
     // run-level lists below were keyed by bare `mutantCode` until R231). Same rule as that list:
     // risk on `survived` only. The row's `readerMark` is added below, from the run-level result.
-    // R983: a SITE's risk (a blank toggle inside a comparison) before its operator's.
-    const risk =
-      row.verdict === "survived"
-        ? (o.mutant.equivalenceRisk ?? EQUIVALENCE_RISK_BY_OPERATOR.get(row.operatorName))
-        : undefined;
+    const risk = row.verdict === "survived" ? o.mutant.equivalenceRisk : undefined;
     mutants.push({ ...row, ...(risk !== undefined ? { equivalenceRisk: risk } : {}) });
   }
 
@@ -4612,8 +4607,7 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
     }
   }
   if (platformKillsByMechanism.size > 0) caveats.push("platform-artifact-kills");
-  // R172: survivors whose OPERATOR declares an elevated equivalence risk, looked up by operator NAME
-  // against the registry. R983: or whose SITE carries its own (manifest), already resolved on the
+  // R172, R983: survivors whose SITE carries an elevated equivalence risk (manifest), already on the
   // row above, so the row and this list cannot disagree.
   const equivalentByRisk = new Map<string, MutantOutcome[]>();
   for (const m of mutants) {
@@ -5574,9 +5568,9 @@ export function renderConsole(r: SessionReport): string {
   if (r.likelyEquivalentSurvivors !== undefined) {
     const e = r.likelyEquivalentSurvivors;
     lines.push(
-      `LIKELY-EQUIVALENT SURVIVORS: ${e.count} survivor(s) come from operators (or sites) whose survivors are ` +
-        "likelier than average to be EQUIVALENT — mutants no test could ever kill, because the " +
-        "mutated program behaves identically. Nothing here is subtracted from the score and no " +
+      `LIKELY-EQUIVALENT SURVIVORS: ${e.count} survivor(s) come from sites whose survivors are ` +
+        "likelier than average to be harmless, and some are EQUIVALENT (the mutated program behaves " +
+        "identically). Nothing here is subtracted from the score and no " +
         "verdict moved; this only says which survivors to read with that possibility in mind, so a " +
         "reader does not spend the time on them that this tool exists to save (R172).",
     );

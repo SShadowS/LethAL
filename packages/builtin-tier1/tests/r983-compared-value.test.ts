@@ -5,7 +5,7 @@ import { toggleBlankString } from "../src/toggle-blank-string";
 import { toggleBlankTemporal } from "../src/toggle-blank-temporal";
 
 /** R983 (GitHub #51): a blank toggle on a comparison OPERAND carries the site risk
- *  `compared-value`; the same operator's ASSIGNED literal carries none (its operator's applies). */
+ *  `compared-value`; the same operator's ASSIGNED literal carries none. */
 function risks(op: MutationOperator, body: string): string[] {
   const src = `codeunit 50983 R983 { procedure P() var S: Text[10]; D: Date; T: Time; begin ${body} end; }`;
   const root = wrapRoot(parseAL(src));

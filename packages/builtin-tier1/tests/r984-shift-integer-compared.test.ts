@@ -3,7 +3,7 @@ import { buildSemanticContext, initParser, parseAL, visit, wrapRoot } from "@let
 import { shiftInteger } from "../src/shift-integer";
 
 /** R984: a `shift-integer` on a comparison OPERAND carries R983's site risk `compared-value`; an
- *  assigned literal carries none (its operator's `value-rewrite` applies). */
+ *  assigned literal carries none. */
 function risks(body: string): string[] {
   const src = `codeunit 50984 R984 { procedure P() var N: Integer; begin ${body} end; }`;
   const root = wrapRoot(parseAL(src));

@@ -52,7 +52,7 @@ import { LeaseClient, MAX_TTL_SECONDS } from "../src/lease";
 import { loadInstalledArtifact } from "../src/named-mutants";
 import { defaultQuarantineDir, runNamedMutants, runSession } from "../src/orchestrator";
 import { ContainerDeployer, defaultAlToolPaths, defaultDeployerIo } from "../src/publisher";
-import { type MutantOutcome, type SessionReport, mutantRef } from "../src/report";
+import type { MutantOutcome, SessionReport } from "../src/report";
 import { RunMutantTransport } from "../src/run-mutant-transport";
 import { ResultsStore } from "../src/store";
 import type { PublishedTestApp } from "../src/test-app-publish";
@@ -536,14 +536,10 @@ async function gateChecks(
     }
   }
   assertHardenMarks(b);
-  const s5b = mutantAt(b, plantedRow("S5").file, plantedRow("S5").line, plantedRow("S5").operator);
-  const les = b.likelyEquivalentSurvivors;
-  assert.ok(
-    les !== undefined &&
-      les.count === 1 &&
-      JSON.stringify(les.byRisk.flatMap((g) => g.mutants)) ===
-        JSON.stringify([mutantRef(s5b.batchIndex, s5b.mutantCode)]),
-    `step 4: likelyEquivalentSurvivors lists S5 only: ${JSON.stringify(les ?? null)}`,
+  assert.equal(
+    b.likelyEquivalentSurvivors,
+    undefined,
+    `step 4: no survivor's site carries a risk: ${JSON.stringify(b.likelyEquivalentSurvivors ?? null)}`,
   );
   assert.deepEqual(
     // PR-209 amendment 8: the two condition-true rows' killers are in SCRATCH_TESTS (20 -> 22 killed).
