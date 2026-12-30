@@ -38,6 +38,7 @@ import { ResultsStore } from "../src/store";
 import {
   KILLED_BY,
   NEW_TEST_STATES,
+  SOURCE_VERDICTS,
   UNMUTATED_OUTCOMES,
   VERIFY_EXCLUSION_REASONS,
   VERIFY_REFUSALS,
@@ -756,6 +757,7 @@ describe("published JSON Schema - verify (C02-06 Task 6)", () => {
       root: "VerifyOutput",
       expectedLeafTypeNames: [
         "VerifyVerdict",
+        "SourceVerdict",
         "KilledBy",
         "NewTestState",
         "UnmutatedOutcome",
@@ -770,6 +772,7 @@ describe("published JSON Schema - verify (C02-06 Task 6)", () => {
 
   test("every verify enum equals the runtime domain it copies", () => {
     expect(enumAt(verifySchema, "$.results[].verdict")).toEqual([...VERIFY_VERDICTS]);
+    expect(enumAt(verifySchema, "$.results[].sourceVerdict")).toEqual([...SOURCE_VERDICTS]);
     expect(enumAt(verifySchema, "$.refused.reason")).toEqual([...VERIFY_REFUSALS]);
     expect(enumAt(verifySchema, "$.results[].killedBy")).toEqual([...KILLED_BY]);
     expect(enumAt(verifySchema, "$.newTests[].state")).toEqual([...NEW_TEST_STATES]);

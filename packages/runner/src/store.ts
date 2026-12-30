@@ -2754,6 +2754,18 @@ export class ResultsStore {
     return rows.map((r) => r.id);
   }
 
+  /** R1560: the baseline tests of a run with a row that is not a pass, as `testKeyOf` writes a test. A run of several
+   *  batches runs its baseline in each: one such row is enough. */
+  notGreenAtBaseline(runId: number): Set<string> {
+    const rows = this.db
+      .query(
+        "SELECT DISTINCT codeunit_id, method FROM test_results " +
+          "WHERE run_id = ? AND mutant_row_id IS NULL AND outcome <> 'pass'",
+      )
+      .all(runId) as Array<{ codeunit_id: number; method: string }>;
+    return new Set(rows.map((r) => `${r.codeunit_id}::${r.method}`));
+  }
+
   /** C02-06: every BASELINE row of a run (`mutant_row_id IS NULL`), deduplicated, ordered by
    *  codeunit id then method. `codeunitName` is null on a pre-column row. */
   baselineTests(

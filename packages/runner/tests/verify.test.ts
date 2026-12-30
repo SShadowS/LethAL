@@ -2456,6 +2456,8 @@ describe("C02-09: gap ids", () => {
       readonly dependentCount?: (appId: string) => Promise<number>;
       readonly testAppId?: string;
       readonly sourceClosedWorld?: { public: boolean; internal: boolean };
+      /** R1563: the LethAL hash the source run recorded (default: the one verify itself has). */
+      readonly sourceLethal?: string | null;
     } = {},
   ) {
     const projectDir = scratch("lethal-verify-gap-proj-");
@@ -2500,7 +2502,7 @@ describe("C02-09: gap ids", () => {
     );
     // R1542: as a run records them; without it every verify says that they are not known.
     store.setBuildInputs(runId, {
-      lethal: "a".repeat(64),
+      lethal: over.sourceLethal === undefined ? "a".repeat(64) : over.sourceLethal,
       appFiles: await appFilesOf(projectDir, undefined, [], undefined),
       mutantTimeoutMs: 1000,
     });
@@ -2578,6 +2580,7 @@ describe("C02-09: gap ids", () => {
         },
         serverGeneration: async () => boom(),
       },
+      lethalSha256: "a".repeat(64),
       resourceServer: "http://gap-fixture",
       resourceServerInstance: "BC",
       preprocessorSymbols: [],
@@ -2659,11 +2662,147 @@ describe("C02-09: gap ids", () => {
     expect([...(seen[0]?.testPageRefused?.keys() ?? [])].sort()).toEqual(["50100::P", "50101::NP"]);
     expect(seen[0]?.rerunOnUnmutated).toEqual([]);
     const [r] = out.results;
-    expect(r?.verdict).toBe("survived");
+    // R1561 moved this on purpose: it was `survived`, though New.NP never ran and could have killed it.
+    expect(r?.verdict).toBe("error");
+    expect(r?.failureNote).toContain("New.NP; one of them could have killed it (R1561)");
+    expect(out.exitCode).toBe(VERIFY_EXIT.nothingMeasured);
     expect(r?.testsRun).toEqual(["Old.A"]);
     expect(r?.notRun).toEqual(["Old.P", "New.NP"]);
     expect(out.newTests).toEqual([]);
     expect(out.testPageRefused?.tests).toEqual(["New.NP", "Old.P"]);
+    w.store.close();
+  });
+
+  /** A `runNamed` that publishes the test app and has `ref` kill M0001. */
+  const killsM1 = (ref: TestMethodRef) => ({
+    published: {
+      appId: APP,
+      name: "Tests",
+      publisher: "P",
+      version: "1.0.0.0",
+      sha256: "e".repeat(64),
+      compiledAgainst: { artifactId: A1, sha256: "b".repeat(64) },
+    } satisfies PublishedTestApp,
+    runNamed: (async (cfg) => {
+      await cfg.inLease?.({ publish: (run) => run() });
+      return {
+        outcomes: [
+          { mutant: entry("M0001"), verdict: "killed", batchIndex: 0, killingTestRef: ref },
+        ],
+        baseline: [],
+        rerun: [],
+      };
+    }) satisfies VerifyDeps["runNamed"],
+  });
+
+  test("R1561: a kill beside a test that was not sent stays a kill", async () => {
+    const w = await verifyWorld([seed("M0001", undefined, "survived")], [], {
+      testDir: pageTestDir(),
+      baseline: [OLD_A, OLD_P],
+      coveringTests: ["Old.A", "Old.P"],
+      ...killsM1(OLD_A),
+    });
+    const [r] = (await w.verify(["0/M0001"])).results;
+    expect(r?.verdict).toBe("killed");
+    expect(r?.notRun).toEqual(["Old.P", "New.NP"]);
+    w.store.close();
+  });
+
+  test("R1560: a test that was red in the source run and was not edited is not sent, and is named", async () => {
+    const lines: string[] = [];
+    const seen: NamedMutantsConfig[] = [];
+    const testDir = narrowDir();
+    const w = await verifyWorld([seed("M0001", undefined, "survived")], [], {
+      testDir,
+      baseline: [
+        { codeunitId: 50100, codeunitName: "T", method: "M" },
+        { codeunitId: 50101, codeunitName: "Excl", method: "X" },
+        { codeunitId: 50101, codeunitName: "Excl", method: "Y" },
+        { codeunitId: 50102, codeunitName: "In", method: "I" },
+      ],
+      runNamed: async (cfg) => {
+        seen.push(cfg);
+        const runs = (cfg.rerunOnUnmutated ?? []).map((ref) => ({
+          ref,
+          outcome: "pass" as const,
+          fresh: true,
+        }));
+        return {
+          outcomes: [{ mutant: entry("M0001"), verdict: "survived", batchIndex: 0 }],
+          baseline: runs,
+          rerun: runs,
+        };
+      },
+      log: (l) => lines.push(l),
+    });
+    // All green: the field is there and empty, and stderr is quiet.
+    const green = await w.verify(["0/M0001"]);
+    expect(green.notGreenInSource).toEqual([]);
+    expect(lines.filter((l) => l.includes("R1560"))).toEqual([]);
+
+    // Excl.X and In.I were red, and In.I has been edited since: it is new, so it is sent and not named.
+    w.store.db.run(
+      "UPDATE test_results SET outcome = 'fail' WHERE mutant_row_id IS NULL AND method IN ('X', 'I')",
+    );
+    writeFileSync(
+      join(testDir, "50102.Codeunit.al"),
+      'codeunit 50102 "In"\n{\n    Subtype = Test;\n\n    [Test]\n    procedure I()\n    var\n        N: Integer;\n    begin\n        N := 1;\n    end;\n}\n',
+    );
+    const out = await w.verify(["0/M0001"]);
+    expect(out.refused).toBeUndefined();
+    expect(seen[1]?.requests.map((r) => r.methods.map(testKeyOf))).toEqual([
+      ["50100::M", "50102::I"],
+    ]);
+    expect(out.notGreenInSource).toEqual(["Excl.X"]);
+    expect(out.results.map((r) => r.verdict)).toEqual(["survived"]);
+    expect(lines.filter((l) => l.includes("R1560"))).toEqual([
+      expect.stringContaining("1 test(s) were not green in run 1's baseline"),
+    ]);
+    expect(lines.join("\n")).toContain("not run: Excl.X.");
+    w.store.close();
+  });
+
+  test("R1562: a kill by an unchanged test stands, and its row says that something else moved", async () => {
+    const w = await verifyWorld(
+      [seed("M0001", undefined, "survived")],
+      [],
+      killsM1({ codeunitId: 50100, codeunitName: "T", method: "M" }),
+    );
+    const out = await w.verify(["0/M0001"]);
+    const [r] = out.results;
+    expect(r?.verdict).toBe("killed");
+    expect(r?.killedByNewTest).toBe(false);
+    expect(out.exitCode).toBe(VERIFY_EXIT.ok);
+    expect(r?.failureNote).toContain("killed by T.M, which counts as unchanged since run 1");
+    w.store.close();
+  });
+
+  test("R1563: a source run made by another LethAL gets one stderr line and no refusal", async () => {
+    // `null` is a run that recorded no hash; `undefined` keeps the fixture's own, equal one.
+    for (const [recorded, said] of [
+      [undefined, 0],
+      ["b".repeat(64), 1],
+      [null, 1],
+    ] as const) {
+      const lines: string[] = [];
+      const w = await verifyWorld([seed("M0001", undefined, "survived")], [], {
+        log: (l) => lines.push(l),
+        ...(recorded !== undefined ? { sourceLethal: recorded } : {}),
+      });
+      const out = await w.verify(["0/M0001"]);
+      expect(out.refused).toBeUndefined();
+      expect(lines.filter((l) => l.includes("another LethAL")).length).toBe(said);
+      w.store.close();
+    }
+  });
+
+  test("R1560: a row says what the source run's verdict was", async () => {
+    const w = await verifyWorld([
+      seed("M0001", undefined, "survived"),
+      seed("M0002", undefined, "no-coverage"),
+    ]);
+    const out = await w.verify(["0/M0001,0/M0002"]);
+    expect(out.results.map((r) => r.sourceVerdict)).toEqual(["survived", "no-coverage"]);
     w.store.close();
   });
 

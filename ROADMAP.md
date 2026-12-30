@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**37 of 1520 records have work left (`tracked: PR-NNN` names the coord task).**
+**37 of 1524 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -502,6 +502,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1554** · `--changed-tests` compared a kill by time-out under the limit "auto" with "auto", although the real limit follows each run's own baseline · [R1554.md](docs/roadmap/R1554.md) · done (e95ab900e)
 - **R1555** · `--skip-known-survivors` lent survivors that were measured on another BC server, without a word · [R1555.md](docs/roadmap/R1555.md) · done (640e65111)
 - **R1557** · "A newer run measured another verdict" went by run id, so a kill that an older, still running run recorded late was not seen · [R1557.md](docs/roadmap/R1557.md) · done (640e65111)
+- **R1561** · `lethal verify` answered `survived` beside a new test that it had not sent, though that test could have killed the mutant · [R1561.md](docs/roadmap/R1561.md) · done (46ec97469)
 - **R1564** · The equivalence hint set by operator said nothing: two classes are gone, and three deleted record calls are marked by place · [R1564.md](docs/roadmap/R1564.md) · tracked: PR-982
 
 ## Product gaps a real project hits
@@ -1550,7 +1551,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1516** · al-runner v3: the wait before R590's dependency-skip check could end before the stderr pipe was read, so a skip line that had arrived was missed on that request · [R1516.md](docs/roadmap/R1516.md) · done (59220315e)
 - **R1514** · al-runner v3: coverage of a test-project file was credited to the target file with the same file name: a `no-coverage` mutant read `survived`, or a valid session stopped · [R1514.md](docs/roadmap/R1514.md) · done (febb8c325)
 - **R1517** · edge-3d397c152 refuses `GetUrl` for an object type with a new list of the forms it serves, so the serve keep-list no longer matches leg C's probe · [R1517.md](docs/roadmap/R1517.md) · done (0962f7ecc)
-- **R1518** · The v3 gate's `login-replay` reading says `diverged` from edge-3d397c152 on: al-runner replays more logins on purpose and its check line has one more field; until our fact is renewed, `alRunnerV3.loginReplay` is refused on such a build · [R1518.md](docs/roadmap/R1518.md) · tracked: PR-976
+- **R1518** · The v3 gate's `login-replay` reading says `diverged` from edge-3d397c152 on: al-runner replays more logins on purpose and its check line has one more field; until our fact is renewed, `alRunnerV3.loginReplay` is refused on such a build · [R1518.md](docs/roadmap/R1518.md) · tracked: PR-1001
 - **R1520** · al-runner v3: leave out whole test codeunits that cannot reach a mutant, priced again on a newer al-runner build; two later checks would lose kills as the switch works today, and a mutant with nothing left to run needs a verdict of its own · [R1520.md](docs/roadmap/R1520.md) · tracked: PR-979
 - **R1522** · Legs TC and TS of the v3 gate lost their refused test on edge-add508f78: al-runner now serves the statement, so no leg proved the refused-cut tail there · [R1522.md](docs/roadmap/R1522.md) · done (750f20c10)
 - **R1524** · al-runner v3: requests thrown away and sent again grew back to about 8 % of request time, because the newer al-runner runs tests that it refuses only under a mutant; no fix of ours is worth it · [R1524.md](docs/roadmap/R1524.md) · closed 2026-12-29 — measured, no fix of ours: the refusal is al-runner's; reopen when the baseline of a gated…
@@ -1568,6 +1569,9 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1556** · `--skip-known-survivors` dropped a survivor's note, so a mark that says how far to trust it was lost · [R1556.md](docs/roadmap/R1556.md) · done (640e65111)
 - **R1558** · A session killed between two store writes lost the caveat `resumed-across-restart` · [R1558.md](docs/roadmap/R1558.md) · done (640e65111)
 - **R1559** · What a reused verdict does not compare: the `auto` time limit, grouped calls, the bcdev user, and on al-runner v3 the time zone, the locale and `bcVersion` · [R1559.md](docs/roadmap/R1559.md) · closed 2026-12-29 — suspected limits, no case is known; look again when one is found
+- **R1560** · `lethal verify` left out a test that was red in the source run, and called a mutant `survived` that no test reaches, without a word · [R1560.md](docs/roadmap/R1560.md) · done (46ec97469)
+- **R1562** · `lethal verify` did not say that a kill by an unchanged test means that something else moved · [R1562.md](docs/roadmap/R1562.md) · done (46ec97469)
+- **R1563** · `lethal verify` did not say that another version of LethAL made the source run · [R1563.md](docs/roadmap/R1563.md) · done (46ec97469)
 
 ---
 

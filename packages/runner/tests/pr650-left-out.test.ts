@@ -65,6 +65,15 @@ describe("PR-650: leftOutPass", () => {
   });
 });
 
+test("R1561: the note names at most five of the tests that were not sent, and counts the rest", () => {
+  const noteOf = (n: number) =>
+    leftOutPass([row({ notRun: Array.from({ length: n }, (_, i) => `P.T${i + 1}`) })])[0]
+      ?.failureNote;
+  expect(noteOf(5)).toContain("P.T4, P.T5; one of them");
+  expect(noteOf(7)).toContain("P.T5 and 2 more (notRun has them all); one of them");
+  expect(noteOf(7)).not.toContain("P.T6");
+});
+
 describe("PR-650: verifyExitCode", () => {
   test("(i) all killed exits 0 only when nothing was left out", () => {
     const killed = { verdict: "killed" as const };
