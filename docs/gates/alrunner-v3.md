@@ -1142,6 +1142,13 @@ Leg T is judged against the committed alpha.2 baseline with the pinned keys over
   duplicate key, 4 TestPage, and R975's 6 Data Main `OnValidate` rows that read `no-coverage` by line attribution).
 
 ## History
+- 2026-12-31 (R1201; spec `docs/superpowers/specs/2026-12-31-r1201-stale-buffer-fact.md`): leg C goes from 61 to 62 facts with
+  `stale-buffer-served` (kind capability, invented ids 50880-50882, one fresh daemon, one request). It asks whether al-runner saves a
+  record that was copied twice through one variable, as BC does, or raises "not up-to-date". It is gate-only, and the reading rides in
+  `batchFacts`, so each build's record says whether `staleBufferGuard` is still needed for it. **A raise on a build from before
+  add508f78 is recorded** (`al-runner-v3-stale-buffer-raises`) and passes; **on add508f78 or a later build it FAILS the gate,** as
+  does any other failure on any build; no answer is an `infra-fail`. Measured with leg C alone: edge-ea26b3cf3 `diverged` with
+  that line, edge-add508f78 `matches`. On add508f78 the other 61 verdicts equal those of the full gate of the same morning.
 - 2026-12-31 (R1532, R1533, R1534; spec `docs/superpowers/specs/2026-12-29-pr968-scheme-51-precommit.md`): the ten `al-runner-v3.*` baselines moved from identity scheme 50 to 51, by R332's procedure on `current`
   (edge-add508f78), through the pinned record rule. Each file changed by one line, the scheme: no key, verdict or text hash moved. Logs: `/coord/handoff/PR-968/`.
 - 2026-12-22 (R1500, R1501; spec `docs/superpowers/specs/2026-12-22-pr963-scheme-50-precommit.md`): the ten `al-runner-v3.*` baselines moved from identity scheme 49 to 50, by R332's procedure on `current`
