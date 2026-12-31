@@ -1151,6 +1151,9 @@ Leg T is judged against the committed alpha.2 baseline with the pinned keys over
   duplicate key, 4 TestPage, and R975's 6 Data Main `OnValidate` rows that read `no-coverage` by line attribution).
 
 ## History
+- 2026-12-31 (R1584: the report names the dependency packages a run used): **PASS, all 30 legs, at 57551b2ce on edge-aebcadde0,** as pre-committed. The whole log equals that of the gate for R1565 (below) apart from
+  times, fresh seeds and the `timings` lines that a report folder brings: no verdict, count, warning set or baseline moved. The gate does not check the new field `dependencyPackages`, so each leg's report was kept
+  (`LETHAL_ITEST_V3_REPORT_DIR`) and read: leg T lists Library Assert, D1 and D1c list the same packages as each other, and every other report has an empty list. Log: `/coord/handoff/PR-1016/gate-v3-57551b2ce.log`.
 - 2026-12-31 (R1565: `--skip-known-survivors` is removed): **PASS, all 30 legs, at abe2b5f13 on edge-aebcadde0,** as pre-committed. The whole log was compared with the newest gate of the same build
   (661feb3a0, before the removal). Apart from times, paths, fresh seeds and the probe's cache, only leg SR differs: its five sessions for the flag are gone, and its lines no longer count `known-survivor`.
   No verdict, count or baseline moved. Log: `/coord/handoff/PR-1015/gate-v3-s2-abe2b5f13-aebcadde0.log`.
