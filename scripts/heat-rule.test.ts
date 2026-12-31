@@ -1,4 +1,4 @@
-// PR-720: heavy-slot.sh waits on the heat rule before it admits a job. Every case reads a fake acpitz zone.
+// PR-720: heavy-slot.sh waits on the heat rule before it admits a job. Every case reads a fake package sensor.
 import { afterEach, describe, expect, test } from "bun:test";
 import {
   existsSync,
@@ -23,12 +23,11 @@ import {
   STOP_INTERVAL_S,
   admitLimitC,
   admitWhenCool,
-  checkHeatLog,
   heatCapVerdict,
   heavyJobsMax,
   jobCores,
   jobPids,
-  readZoneC,
+  readPackageC,
   watchHeat,
 } from "./heat-rule";
 import { otherHeavy } from "./v3-timing";
@@ -42,13 +41,17 @@ const tmp = () => {
   dirs.push(d);
   return d;
 };
-/** A thermal root with `zones` ([type, C]) as thermal_zone0, 1, ... */
-const thermal = (zones: readonly (readonly [string, number])[]) => {
-  const root = join(tmp(), "thermal");
-  zones.forEach(([type, c], i) => {
-    mkdirSync(join(root, `thermal_zone${i}`), { recursive: true });
-    writeFileSync(join(root, `thermal_zone${i}`, "type"), `${type}\n`);
-    writeFileSync(join(root, `thermal_zone${i}`, "temp"), `${c * 1000}\n`);
+/** A hwmon root with `chips` ([name, C of its first sensor, that sensor's label]) as hwmon0, 1, ...; its second is a hotter core. */
+const thermal = (chips: readonly (readonly [string, number, string?])[]) => {
+  const root = join(tmp(), "hwmon");
+  chips.forEach(([name, c, label = "Package id 0"], i) => {
+    const at = join(root, `hwmon${i}`);
+    mkdirSync(at, { recursive: true });
+    writeFileSync(join(at, "name"), `${name}\n`);
+    writeFileSync(join(at, "temp1_label"), `${label}\n`);
+    writeFileSync(join(at, "temp1_input"), `${c * 1000}\n`);
+    writeFileSync(join(at, "temp10_label"), "Core 8\n");
+    writeFileSync(join(at, "temp10_input"), "109000\n");
   });
   return root;
 };
@@ -65,18 +68,19 @@ const fakeTaskset = () => {
 };
 
 describe("PR-844 step B: the stop of a running job", () => {
+  /** `temps`: what the sensor shows at each reading. `at`: the seconds at which it was read. */
   const watch = async (temps: readonly number[]) => {
-    let i = 0;
-    const slept: number[] = [];
+    let t = 0;
+    const at: number[] = [];
     const r = await watchHeat({
-      read: () => temps[i++] ?? 0,
+      read: () => temps[at.push(t) - 1] ?? 0,
       sleep: async (s) => {
-        slept.push(s);
+        t += s;
       },
-      running: () => i < temps.length,
+      running: () => at.length < temps.length,
       intervalS: STOP_INTERVAL_S,
     });
-    return { ...r, reads: i, slept };
+    return { ...r, reads: at.length, at };
   };
 
   test("100 C runs on; 103 C once, or twice with a cooler reading between, runs on", async () => {
@@ -84,13 +88,27 @@ describe("PR-844 step B: the stop of a running job", () => {
     expect(await watch([103, 102, 104, 100])).toMatchObject({ end: "done", maxC: 104, reads: 4 });
   });
 
-  test("103 C twice in a row stops at the second reading, 5 s after the first", async () => {
+  test("R1575: 103 C twice in a row stops at the second reading, 15 s after the first", async () => {
     expect(await watch([100, 103, 103, 90, 90])).toEqual({
       end: "hot",
       maxC: 103,
       reads: 3,
-      slept: [5, 5],
+      at: [0, 15, 30],
     });
+  });
+
+  // Red: read the sensor at every look (5 s).
+  test("R1575: a peak of 14 s between two readings does not stop the job", async () => {
+    let t = 0;
+    const r = await watchHeat({
+      read: () => (t >= 15 && t < 29 ? 105 : 98),
+      sleep: async (s) => {
+        t += s;
+      },
+      running: () => t < 60,
+      intervalS: STOP_INTERVAL_S,
+    });
+    expect(r).toEqual({ end: "done", maxC: 105 });
   });
 
   test("a caller may name fewer of our cores, never another project's or no list", () => {
@@ -191,7 +209,7 @@ describe("PR-844 step B: the stop of a running job", () => {
         env: {
           ...process.env,
           PATH: `${bin}:${process.env.PATH}`,
-          LETHAL_THERMAL_ROOT: root,
+          LETHAL_HWMON_ROOT: root,
           LETHAL_HEAT_STOP_INTERVAL_S: "0.05",
           LETHAL_HEAT_GRACE_S: "0.3",
           LETHAL_HEAT_STOPS_FILE: join(bin, "stops.tsv"),
@@ -205,12 +223,12 @@ describe("PR-844 step B: the stop of a running job", () => {
     return { p, cores: join(bin, "cores"), stops: join(bin, "stops.tsv") };
   };
   const setC = (root: string, c: number) =>
-    writeFileSync(join(root, "thermal_zone0", "temp"), `${c * 1000}\n`);
+    writeFileSync(join(root, "hwmon0", "temp1_input"), `${c * 1000}\n`);
 
   test.skipIf(process.platform === "win32")(
     "the command's own exit code passes through, on the named cores",
     async () => {
-      const g = guarded(thermal([["acpitz", 100]]), "14-15", ["bash", "-c", "exit 7"]);
+      const g = guarded(thermal([["coretemp", 100]]), "14-15", ["bash", "-c", "exit 7"]);
       expect(await g.p.exited).toBe(7);
       expect((await Bun.file(g.cores).text()).trim()).toBe("14-15");
     },
@@ -220,7 +238,7 @@ describe("PR-844 step B: the stop of a running job", () => {
   test.skipIf(process.platform === "win32")(
     "PR-925: a job on loaned cores stops with 104 when they are asked back; none starts on them after; 8-15 still does",
     async () => {
-      const root = thermal([["acpitz", 90]]);
+      const root = thermal([["coretemp", 90]]);
       const back = join(tmp(), "cores-give-back");
       const env = { LETHAL_CORE_GIVE_BACK_FILE: back };
       const g = guarded(
@@ -273,7 +291,7 @@ describe("PR-844 step B: the stop of a running job", () => {
     test.skipIf(process.platform === "win32")(
       `a hot stop ends all of the job with exit 103, also a child ${name} that ignores SIGTERM`,
       async () => {
-        const root = thermal([["acpitz", 90]]);
+        const root = thermal([["coretemp", 90]]);
         const g = guarded(root, "-", ["bash", "-c", job]);
         const pid = await firstPid(g.p);
         setC(root, 103);
@@ -281,7 +299,7 @@ describe("PR-844 step B: the stop of a running job", () => {
         expect(await ended(pid)).toBe(true);
         const err = await new Response(g.p.stderr).text();
         expect(err).toContain("STOP at ");
-        expect(err).toContain("tell kraken. Nothing is admitted until acpitz is below 95 C");
+        expect(err).toContain("tell kraken. Nothing is admitted until the package is below 95 C");
         expect(admitLimitC(await Bun.file(g.stops).text())).toBe(95);
       },
       ownTimeout(15_000),
@@ -290,10 +308,10 @@ describe("PR-844 step B: the stop of a running job", () => {
   test.skipIf(process.platform === "win32")(
     "a sensor lost during the run stops the job: exit 2",
     async () => {
-      const root = thermal([["acpitz", 90]]);
+      const root = thermal([["coretemp", 90]]);
       const g = guarded(root, "-", ["bash", "-c", `(${stubborn}) & wait`]);
       const pid = await firstPid(g.p);
-      writeFileSync(join(root, "thermal_zone0", "temp"), "\n");
+      writeFileSync(join(root, "hwmon0", "temp1_input"), "\n");
       expect(await g.p.exited).toBe(2);
       expect(await ended(pid)).toBe(true);
       expect(existsSync(g.stops)).toBe(false);
@@ -305,7 +323,7 @@ describe("PR-844 step B: the stop of a running job", () => {
     "the guard waits for what its command left running, and still gives the command's code",
     async () => {
       const left = join(tmp(), "left");
-      const g = guarded(thermal([["acpitz", 90]]), "-", [
+      const g = guarded(thermal([["coretemp", 90]]), "-", [
         "bash",
         "-c",
         `(sleep 0.5; touch "${left}") & exit 7`,
@@ -319,9 +337,14 @@ describe("PR-844 step B: the stop of a running job", () => {
   test.skipIf(process.platform === "win32")(
     "what the command left running is stopped after the bound; the code stays the command's",
     async () => {
-      const g = guarded(thermal([["acpitz", 90]]), "-", ["bash", "-c", `(${stubborn}) & exit 7`], {
-        LETHAL_HEAT_LEFTOVER_S: "0.3",
-      });
+      const g = guarded(
+        thermal([["coretemp", 90]]),
+        "-",
+        ["bash", "-c", `(${stubborn}) & exit 7`],
+        {
+          LETHAL_HEAT_LEFTOVER_S: "0.3",
+        },
+      );
       const pid = await firstPid(g.p);
       expect(await g.p.exited).toBe(7);
       expect(await ended(pid)).toBe(true);
@@ -332,7 +355,7 @@ describe("PR-844 step B: the stop of a running job", () => {
   test.skipIf(process.platform === "win32")(
     "a SIGTERM to the guard reaches what the command left running in another process group",
     async () => {
-      const g = guarded(thermal([["acpitz", 90]]), "-", [
+      const g = guarded(thermal([["coretemp", 90]]), "-", [
         "bash",
         "-c",
         "set -m; (echo $BASHPID; while :; do sleep 0.05; done) & exit 7",
@@ -354,7 +377,7 @@ describe("PR-844 step B: the stop of a running job", () => {
   test.skipIf(process.platform === "win32")(
     "a hot stop with a `ps` that fails still ends the job's process group: exit 103",
     async () => {
-      const root = thermal([["acpitz", 90]]);
+      const root = thermal([["coretemp", 90]]);
       const bin = fakeTaskset();
       writeFileSync(join(bin, "ps"), "#!/usr/bin/env bash\nexit 1\n", { mode: 0o755 });
       const g = guarded(root, "-", ["bash", "-c", `(${stubborn}) & wait`], {}, bin);
@@ -370,7 +393,7 @@ describe("PR-844 step B: the stop of a running job", () => {
   test.skipIf(process.platform === "win32")(
     "a SIGKILL of the guard ends the job's leader",
     async () => {
-      const g = guarded(thermal([["acpitz", 90]]), "-", ["bash", "-c", stubborn]);
+      const g = guarded(thermal([["coretemp", 90]]), "-", ["bash", "-c", stubborn]);
       const pid = await firstPid(g.p);
       g.p.kill("SIGKILL");
       expect(await ended(pid)).toBe(true);
@@ -384,7 +407,7 @@ describe("PR-844 step B: the stop of a running job", () => {
       const ran = join(tmp(), "ran");
       for (const [root, cores] of [
         [thermal([["x86_pkg_temp", 50]]), "-"],
-        [thermal([["acpitz", 50]]), "0-7"],
+        [thermal([["coretemp", 50]]), "0-7"],
       ] as const) {
         expect(await guarded(root, cores, ["touch", ran]).p.exited).toBe(2);
         expect(existsSync(ran)).toBe(false);
@@ -393,7 +416,7 @@ describe("PR-844 step B: the stop of a running job", () => {
   );
 
   test.skipIf(process.platform === "win32")("a SIGTERM to the guard reaches the job", async () => {
-    const g = guarded(thermal([["acpitz", 90]]), "-", [
+    const g = guarded(thermal([["coretemp", 90]]), "-", [
       "bash",
       "-c",
       "trap 'exit 9' TERM; echo up; while :; do sleep 0.05; done",
@@ -456,7 +479,7 @@ describe("admitWhenCool", () => {
   test("102 C is not below 102: it waits", async () => {
     const r = await run([102, 101, 101, 101]);
     expect([r.ok, r.reads]).toEqual([true, 4]);
-    expect(r.logs[0]).toContain("heat wait: acpitz 102 C");
+    expect(r.logs[0]).toContain("heat wait: package 102 C");
   });
 
   // Red: never wait (admit hot), or wait without a log line.
@@ -465,8 +488,8 @@ describe("admitWhenCool", () => {
     expect(r.ok).toBe(true);
     expect(r.reads).toBe(5);
     expect(r.logs).toEqual([
-      "heavy-slot: heat wait: acpitz 104 C, not below 102 C (PR-720)",
-      "heavy-slot: heat wait over after 40 s: acpitz 80 C",
+      "heavy-slot: heat wait: package 104 C, not below 102 C (PR-720)",
+      "heavy-slot: heat wait over after 40 s: package 80 C",
     ]);
   });
 
@@ -599,81 +622,36 @@ describe("R1378: the heat rule's job-count cap", () => {
   );
 });
 
-describe("readZoneC", () => {
-  // Red: read thermal_zone0 by number instead of the acpitz zone by type.
-  test("reads the zone by its type, not its number", () => {
-    expect(
-      readZoneC(
-        thermal([
-          ["x86_pkg_temp", 50],
-          ["acpitz", 77],
-        ]),
-      ),
-    ).toBe(77);
+describe("R1575: readPackageC", () => {
+  // Red: read hwmon0, or any chip with a package label, or the chip's first or hottest sensor.
+  test("reads the package of coretemp by name and label, never by number", () => {
+    const root = thermal([
+      ["acpitz", 50],
+      ["nvme", 60],
+      ["coretemp", 77],
+    ]);
+    expect(readPackageC(root)).toBe(77);
+    // The label moved to another number of the same chip.
+    const chip = join(root, "hwmon2");
+    writeFileSync(join(chip, "temp1_label"), "Core 0\n");
+    writeFileSync(join(chip, "temp10_label"), "Package id 0\n");
+    expect(readPackageC(root)).toBe(109);
   });
 
-  // Red: a missing zone reads as cool (0 C, or admit).
-  test("no acpitz zone, or no thermal folder: NoHeatSensorError", () => {
-    expect(() => readZoneC(thermal([["x86_pkg_temp", 50]]))).toThrow(NoHeatSensorError);
-    expect(() => readZoneC(join(tmp(), "absent"))).toThrow(NoHeatSensorError);
+  // Red: a missing sensor reads as cool (0 C, or admit), or another sensor stands in for it.
+  test("no coretemp, no package label, no folder: NoHeatSensorError", () => {
+    expect(() => readPackageC(thermal([["acpitz", 50]]))).toThrow(NoHeatSensorError);
+    expect(() => readPackageC(thermal([["coretemp", 50, "Core 0"]]))).toThrow(NoHeatSensorError);
+    expect(() => readPackageC(join(tmp(), "absent"))).toThrow(NoHeatSensorError);
   });
 
-  // Red: read an empty temp file as Number("") = 0 C, which admits.
-  test("an empty temp file is no reading, not 0 C", () => {
-    const root = thermal([["acpitz", 50]]);
-    writeFileSync(join(root, "thermal_zone0", "temp"), "\n");
-    expect(() => readZoneC(root)).toThrow(NoHeatSensorError);
-  });
-});
-
-describe("checkHeatLog (PR-678's heatcheck, moved here)", () => {
-  const log = (rows: readonly (readonly number[])[], trips = "") => {
-    const d = tmp();
-    const f = join(d, "heat.tsv");
-    writeFileSync(
-      f,
-      `epoch\tmaxTempC\tmaxMHz\tmeanMHz\tload1\tacpitzC\tcrit_acpitzC\n${rows.map((r) => r.join("\t")).join("\n")}\n`,
-    );
-    if (trips !== "") writeFileSync(`${f}.trips`, trips);
-    return f;
-  };
-  const row = (t: number, c: number, crit = c) => [t, c, 3000, 2500, 10, c, crit];
-
-  const readings = (...cs: number[]) => log(cs.map((c, i) => row(1000 + i * 5, c)));
-
-  // PR-844. Red: the old rule (a): 60% of 10 minutes at 100 C stops a healthy run.
-  test("100 C for 10 minutes runs on", () => {
-    expect(checkHeatLog(join(tmp(), "none.tsv")).code).toBe(0);
-    expect(checkHeatLog(readings(...Array.from({ length: 120 }, () => 100))).code).toBe(0);
-  });
-
-  // PR-844. Red: stop on one reading, or on two that are not in a row; or never stop.
-  test("103 C twice in a row stops; once, or twice with a cooler reading between, does not", () => {
-    expect(checkHeatLog(readings(100, 103, 103)).code).toBe(3);
-    expect(checkHeatLog(readings(103)).code).toBe(0);
-    expect(checkHeatLog(readings(100, 103)).code).toBe(0);
-    expect(checkHeatLog(readings(103, 102, 103)).code).toBe(0);
-  });
-
-  // PR-844. Red: no check (it answered "ok: acpitz undefined C", or read an empty cell as 0 C).
-  test("a log with no acpitz column, or an empty cell, is an error, never ok", () => {
-    const f = join(tmp(), "heat.tsv");
-    writeFileSync(f, "epoch\tload1\n1000\t5\n1005\t5\n");
-    expect(() => checkHeatLog(f)).toThrow(NoHeatSensorError);
-    writeFileSync(f, "epoch\tacpitzC\tload1\n1000\t\t5\n1005\t\t5\n");
-    expect(() => checkHeatLog(f)).toThrow(NoHeatSensorError);
-    // Rows that do not fit the header; one alone may still be being written.
-    writeFileSync(f, "epoch\tacpitzC\tload1\n1000\t103\n1005\t103\n");
-    expect(() => checkHeatLog(f)).toThrow(NoHeatSensorError);
-    writeFileSync(f, "epoch\tacpitzC\tload1\n1000\t10");
-    expect(checkHeatLog(f).code).toBe(0);
-  });
-
-  test("(b): two readings within 1 C of a zone's trip", () => {
-    const b = (x: number, y: number) =>
-      log([row(1000, x), row(1010, y)], "thermal_zone0\tacpitz\t100\n");
-    expect(checkHeatLog(b(99, 99)).code).toBe(4);
-    expect(checkHeatLog(b(98, 99)).code).toBe(0);
+  // Red: read an empty file as Number("") = 0 C, which admits.
+  test("an empty or lost input file is no reading, not 0 C", () => {
+    const root = thermal([["coretemp", 50]]);
+    writeFileSync(join(root, "hwmon0", "temp1_input"), "\n");
+    expect(() => readPackageC(root)).toThrow(NoHeatSensorError);
+    rmSync(join(root, "hwmon0", "temp1_input"));
+    expect(() => readPackageC(root)).toThrow(NoHeatSensorError);
   });
 });
 
@@ -695,7 +673,7 @@ describe.skipIf(process.platform === "win32")("heavy-slot.sh waits on the heat r
       LETHAL_HEAVY_PS_FILE: join(dir, "ps.txt"),
       LETHAL_HEAVY_PEAK_PS_FILE: join(dir, "peak-ps.txt"),
       LETHAL_HEAVY_POLL_S: "0.05",
-      LETHAL_THERMAL_ROOT: root,
+      LETHAL_HWMON_ROOT: root,
       LETHAL_HEAT_INTERVAL_S: "0.05",
       LETHAL_HEAT_WAIT_MAX_S: "0.3",
     };
@@ -755,7 +733,7 @@ describe.skipIf(process.platform === "win32")("heavy-slot.sh waits on the heat r
   test(
     "a running job is stopped at 103 C: exit 103, then 100 C no longer admits until below 95 C",
     async () => {
-      const root = thermal([["acpitz", 100]]);
+      const root = thermal([["coretemp", 100]]);
       const s = setup(root);
       const p = Bun.spawn(["bash", SLOT, "other", "bash", "-c", "echo up; sleep 60"], {
         env: s.env,
@@ -764,7 +742,7 @@ describe.skipIf(process.platform === "win32")("heavy-slot.sh waits on the heat r
       });
       await p.stdout.getReader().read();
       const setC = (c: number) =>
-        writeFileSync(join(root, "thermal_zone0", "temp"), `${c * 1000}\n`);
+        writeFileSync(join(root, "hwmon0", "temp1_input"), `${c * 1000}\n`);
       setC(103);
       expect((await done(p)).code).toBe(HEAT_STOP_EXIT);
       setC(100);
@@ -781,7 +759,7 @@ describe.skipIf(process.platform === "win32")("heavy-slot.sh waits on the heat r
   );
 
   test("a line nobody can read in the stops' ledger: exit 2 naming the file; `clear` moves it aside", async () => {
-    const s = setup(thermal([["acpitz", 60]]));
+    const s = setup(thermal([["coretemp", 60]]));
     const ledger = join(s.dir, "stops.tsv");
     writeFileSync(ledger, "hand-written\n");
     const r = await done(slot(s));
@@ -797,11 +775,11 @@ describe.skipIf(process.platform === "win32")("heavy-slot.sh waits on the heat r
   });
 
   test("--cores: fewer of ours reach the job; another project's are refused before it queues", async () => {
-    const s = setup(thermal([["acpitz", 60]]));
+    const s = setup(thermal([["coretemp", 60]]));
     expect((await done(slot(s, ["--cores", "14-15"]))).code).toBe(0);
     const bin = s.env.PATH?.split(":")[0] ?? "";
     expect((await Bun.file(join(bin, "cores")).text()).trim()).toBe("14-15");
-    const other = setup(thermal([["acpitz", 60]]));
+    const other = setup(thermal([["coretemp", 60]]));
     const r = await done(slot(other, ["--wait", "--cores", "0-7"]));
     expect(r.code).toBe(2);
     expect(r.err).not.toContain("queued");
@@ -810,10 +788,10 @@ describe.skipIf(process.platform === "win32")("heavy-slot.sh waits on the heat r
 
   // Red: skip the heat wait in heavy-slot.sh.
   test("below admits; above at the bound: 75, the command never runs", async () => {
-    const cool = setup(thermal([["acpitz", 60]]));
+    const cool = setup(thermal([["coretemp", 60]]));
     expect((await done(slot(cool))).code).toBe(0);
     expect(existsSync(cool.ran)).toBe(true);
-    const hot = setup(thermal([["acpitz", 104]]));
+    const hot = setup(thermal([["coretemp", 104]]));
     const r = await done(slot(hot));
     expect(r.code).toBe(75);
     expect(r.err).toContain("heat wait gave up");
@@ -822,12 +800,12 @@ describe.skipIf(process.platform === "win32")("heavy-slot.sh waits on the heat r
 
   // Red: give up at the first hot reading (no wait), never re-read the sensor, or admit hot.
   test("above, then below within the bound: waits, then admits", async () => {
-    const root = thermal([["acpitz", 104]]);
+    const root = thermal([["coretemp", 104]]);
     const s = setup(root);
     const p = slot(s, [], { LETHAL_HEAT_WAIT_MAX_S: "20" });
     await errUntil(p, /heat wait: /);
     expect(existsSync(s.ran)).toBe(false);
-    writeFileSync(join(root, "thermal_zone0", "temp"), "70000\n");
+    writeFileSync(join(root, "hwmon0", "temp1_input"), "70000\n");
     const r = await done(p);
     expect(r.code).toBe(0);
     expect(r.err).toContain("heat wait over after");
@@ -836,7 +814,7 @@ describe.skipIf(process.platform === "win32")("heavy-slot.sh waits on the heat r
 
   // Red: a --wait job still hot gives up (exit 75) or is marked refused, instead of staying queued.
   test("--wait: still hot stays queued, unmarked, and runs once cool", async () => {
-    const root = thermal([["acpitz", 104]]);
+    const root = thermal([["coretemp", 104]]);
     const s = setup(root);
     const p = slot(s, ["--wait"]);
     await queued(s);
@@ -846,7 +824,7 @@ describe.skipIf(process.platform === "win32")("heavy-slot.sh waits on the heat r
     const q = readdirSync(join(s.dir, "heavy-queue"));
     expect(q.length).toBe(1);
     expect(q.some((f) => f.endsWith(".refused"))).toBe(false);
-    writeFileSync(join(root, "thermal_zone0", "temp"), "70000\n");
+    writeFileSync(join(root, "hwmon0", "temp1_input"), "70000\n");
     const r = await done(p);
     expect(r.code).toBe(0);
     expect(existsSync(s.ran)).toBe(true);
@@ -854,7 +832,7 @@ describe.skipIf(process.platform === "win32")("heavy-slot.sh waits on the heat r
 
   // Red: run the heat check in the foreground (bash holds the TERM trap until it exits, up to its 30 min bound).
   test("--wait: a SIGTERM during a heat wait ends the job at once and frees its ticket", async () => {
-    const s = setup(thermal([["acpitz", 104]]));
+    const s = setup(thermal([["coretemp", 104]]));
     const p = slot(s, ["--wait"], { LETHAL_HEAT_WAIT_MAX_S: "60" });
     await queued(s);
     await errUntil(p, /heat wait: /);
@@ -871,7 +849,7 @@ describe.skipIf(process.platform === "win32")("heavy-slot.sh waits on the heat r
 
   // Red: pass the heat check's own exit code on (a crash's 1 reads as the command's exit code).
   test("a heat check that fails another way (a bad setting): exit 2, never 1", async () => {
-    const s = setup(thermal([["acpitz", 60]]));
+    const s = setup(thermal([["coretemp", 60]]));
     const r = await done(slot(s, [], { LETHAL_HEAT_INTERVAL_S: "soon" }));
     expect(r.code).toBe(2);
     expect(r.err).toContain("the heat check failed (exit 1)");
@@ -929,7 +907,7 @@ describe.skipIf(process.platform === "win32")("heavy-slot.sh waits on the heat r
   // refusal (the ticket is marked refused and loses its FIFO place), or lift HEAVY_JOBS_MAX by mistake. Both jobs run
   // with the seam EMPTY, i.e. the production default, so the preload's "off" cannot hide a lifted cap.
   test("the production cap: a second --wait job queues, unmarked, while a first holds a slot, and runs when it exits", async () => {
-    const s = setup(thermal([["acpitz", 60]]));
+    const s = setup(thermal([["coretemp", 60]]));
     const first = await holder(s);
     const p = slot(s, ["--wait"], { LETHAL_HEAVY_JOBS_MAX: "" });
     try {
@@ -959,7 +937,7 @@ describe.skipIf(process.platform === "win32")("heavy-slot.sh waits on the heat r
   // dead files sit in heavy.2 and heavy.3: the job takes heavy.1 (the first free slot) and never counts its own, so a
   // dead file there would prove nothing.
   test("heat cap 1: a dead holder's lock file does not block", async () => {
-    const s = setup(thermal([["acpitz", 60]]));
+    const s = setup(thermal([["coretemp", 60]]));
     for (const n of [2, 3]) {
       writeFileSync(join(s.dir, `heavy.${n}`), "999999999\n");
       writeFileSync(join(s.dir, `heavy.${n}.class`), "other 999999999 8\n");
@@ -971,7 +949,7 @@ describe.skipIf(process.platform === "win32")("heavy-slot.sh waits on the heat r
 
   // R1379. Red: drop the node_modules check (the guard crashes and the caller sees a bare exit 2).
   test("a worktree with no node_modules: refused by name, exit 2, the command never runs", async () => {
-    const s = setup(thermal([["acpitz", 60]]));
+    const s = setup(thermal([["coretemp", 60]]));
     const bare = tmp();
     mkdirSync(join(bare, "scripts"));
     writeFileSync(join(bare, "scripts", "heavy-slot.sh"), await Bun.file(SLOT).text());
@@ -1008,7 +986,7 @@ describe.skipIf(process.platform === "win32")("heavy-slot.sh waits on the heat r
   // R1380 (overtaking). Red: keep R991's out-of-turn retry under the cap: B, refused once and polling every 0.05 s,
   // takes the freed slot before the head A (polling every 2 s) looks again.
   test("under the cap the queue is plain FIFO: a .refused waiter does not take the head's turn", async () => {
-    const s = setup(thermal([["acpitz", 60]]));
+    const s = setup(thermal([["coretemp", 60]]));
     const first = await holder(s);
     const a = appender(s, "A", { LETHAL_HEAVY_POLL_S: "2" });
     const all: { kill(): void }[] = [first, a];
@@ -1036,7 +1014,7 @@ describe.skipIf(process.platform === "win32")("heavy-slot.sh waits on the heat r
   // starts while caller 1's guard waits. Red: take the slot before heavy-guard.lock (the old order): caller 2 then
   // holds heavy.2 before it blocks, and caller 1, alone when it started, is refused.
   test("the slot pick and the guard are one step: a rival still waiting for its guard is never counted", async () => {
-    const s = setup(thermal([["acpitz", 60]]));
+    const s = setup(thermal([["coretemp", 60]]));
     const copy = tmp();
     mkdirSync(join(copy, "scripts"));
     symlinkSync(join(import.meta.dir, "..", "node_modules"), join(copy, "node_modules"));
@@ -1109,7 +1087,7 @@ describe.skipIf(process.platform === "win32")("heavy-slot.sh waits on the heat r
     const r = await done(slot(ci, [], { LETHAL_HEAT_WAIT_SKIP: "1", GITHUB_ACTIONS: "true" }));
     expect(r.code).toBe(0);
     expect(existsSync(ci.ran)).toBe(true);
-    const local = setup(thermal([["acpitz", 60]]));
+    const local = setup(thermal([["coretemp", 60]]));
     const l = await done(slot(local, [], { LETHAL_HEAT_WAIT_SKIP: "1" }));
     expect(l.code).toBe(2);
     expect(l.err).toContain("for CI only");

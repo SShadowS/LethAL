@@ -82,7 +82,7 @@ finding, coord holds the work; re-check the next free id right before writing).
   jobs started from ONE shell (`a & b`) share a process group and count as one, and a job on a corpus
   COPY is invisible to it). Jobs that are not `corpus-snapshot.ts` take a slot themselves with `scripts/heavy-slot.sh [--wait] [--peak <p>] [--cores <list>] <baseapp|other> <cmd...>`
   (R905, R934, R952). **The heat rule (PR-844; figures in `scripts/heat-rule.ts`):** one job at a time, on cores 8-15
-  (`--cores` names fewer), stopped at 103 C twice in a row. Exit code 103 is a heat stop: tell the orchestrator and
+  (`--cores` names fewer), stopped when the processor package reads 103 C twice, 15 s apart (R1575). Exit code 103 is a heat stop: tell the orchestrator and
   kraken, and do not re-run at once. The slot then admits only below 95 C; after two stops within an hour, below 90 C until kraken
   has answered and someone runs `bun scripts/heat-rule.ts clear`. The stop ends everything the job started, so start a
   lease heartbeat beside the slot script, never under it. The slot stays held until all of the job has ended (at most

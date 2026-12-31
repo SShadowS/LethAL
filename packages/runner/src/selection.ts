@@ -120,12 +120,15 @@ export interface NumberingFacts {
 }
 
 /**
- * PR-505 (pre-commitment `docs/superpowers/specs/2026-11-28-pr505-lines-resume-carry.md`): whether a resumed
+ * PR-505 (pre-commitment `docs/superpowers/specs/2026-11-28-pr505-lines-resume-carry.md`): whether an earlier
  * run numbered EXACTLY as this session did. R307 refuses a twin of a site with no ordinal because a recorded key
  * may name another site when the two runs numbered different sets. When the numbering digest, the hidden tuples
- * and the twin sites are all known and equal, every recorded key names the same site in both runs, so a resume
- * need not refuse it. Fails closed: any missing fact, or any difference, is `false`. Resume only: history and
+ * and the twin sites are all known and equal, every recorded key names the same site in both runs, so a resume and
+ * `--changed-tests` need not refuse it. Fails closed: any missing fact, or any difference, is `false`. History and
  * equivalence marks keep R307's refusal.
+ *
+ * It proves the SITE, not the mutant: the digest does not hold the text an operator puts there. A resume refuses another
+ * LethAL first. `--changed-tests` does not, so it calls such a kill not fully proven (R1571).
  */
 export function numberingUnchanged(prior: NumberingFacts, current: NumberingFacts): boolean {
   if (prior.digest === null || current.digest === null || prior.digest !== current.digest)

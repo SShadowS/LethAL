@@ -541,14 +541,22 @@ describe("R214: a current-scheme row with no recorded symbols (NULL) never match
       "UPDATE runs SET config_fingerprint = ?, build_symbols = '[]', finished_at = NULL WHERE id = ?",
       [plain.config_fingerprint, withSymbols.id],
     );
-    const report = await runSession({
-      backend: new SurvivingBackend(),
-      store,
-      ...dirs,
-      selectorIds,
-      preprocessorSymbols: [],
-      resume: "last",
-    });
+    const resume = () =>
+      runSession({
+        backend: new SurvivingBackend(),
+        store,
+        ...dirs,
+        selectorIds,
+        preprocessorSymbols: [],
+        resume: "last",
+      });
+    // R1565: the hash of the app holds the symbols too, and no file differs.
+    await expect(resume()).rejects.toThrow("the preprocessor symbols in the LethAL config do");
+    store.db.run(
+      "UPDATE runs SET generation_source_sha256 = (SELECT generation_source_sha256 FROM runs WHERE id = ?) WHERE id = ?",
+      [plain.id, withSymbols.id],
+    );
+    const report = await resume();
     expect(report.resumedFrom?.runId).toBe(withSymbols.id);
   });
 
