@@ -500,7 +500,7 @@ function markedLine(what: string, rows: ReadonlyArray<{ readonly note?: string }
 }
 
 const lostLine = (r: ChangedTestsSettledRow): string =>
-  `    ${r.mutants.join(", ")} ${place(r)}${killerOf(r)}${r.now === "not-reached" ? "; no test reaches it now" : ""}${r.redTests !== undefined ? `; ${r.redTests.join(", ")} covers it and does not pass now, so it may kill it once it passes` : ""}${r.note !== undefined ? `; marked ${marks(r.note)}` : ""}`;
+  `    ${r.mutants.join(", ")} ${place(r)}${killerOf(r)}${r.now === "not-reached" ? "; no test reaches it now" : ""}${r.note !== undefined ? `; marked ${marks(r.note)}` : ""}`;
 
 /**
  * What the run decided. `nothing-known`: it asked and got no answer, or a changed test does not pass, or coverage

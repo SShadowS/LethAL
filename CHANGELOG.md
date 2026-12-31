@@ -148,9 +148,13 @@ keep a file of equivalence marks, check each mark against the new report, and th
 
 ### Fixed
 
-- **`--changed-tests` no longer names tests that never ran a trigger** (R1588). For a mutant in a trigger the answer could be "not known"
-  with the names of failed tests that did not reach it. It is now "not reached", unless a failed test did reach the trigger. No verdict,
-  score or older kill was wrong.
+- **`--changed-tests` no longer says LOST or "not reached" when a test that did not pass may reach the mutant** (R1588). An older kill
+  could read LOST although nobody had tried its killer again, for example when the first test of the codeunit now ran out of time
+  or was refused. Such a kill is now "not known", and the reason names the tests. "Not reached" follows the same rule, and a run that knows
+  nothing else now exits `4`, not `0`. "Not killed" stays, with the test named beside it. **If your CI fails on `lost`, look at
+  `notKnown` too:** a kill that a failing test covers was counted as lost before. No verdict or score was wrong.
+- **`--changed-tests` no longer names failed tests that never ran a trigger** (R1588). For a mutant in a trigger the answer could be
+  "not known" with the names of failed tests whose lines are known and do not hold it.
 - **A mutant whose only tests failed without a mutant is no longer called "unsupported test type"** (R1579). Its note now starts with
   `not judged:` and names the tests, as before. Often such a test is only red, so the old words sent you to the wrong cause.
   It adds "and by no passing test that this run uses for it", and so do the notes with a known cause where they said "and by no test that

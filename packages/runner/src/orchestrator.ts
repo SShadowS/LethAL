@@ -11833,7 +11833,7 @@ async function runSessionBody(
       : (m, verdict, note) => {
           const asked = changedRun?.plan.reached.get(m.mutantId);
           if (asked === undefined) return undefined;
-          const given = answerOf(verdict, asked, baselineCheck, note);
+          const given = answerOf(verdict, asked, baselineCheck, note, m.mutantId);
           // A survivor was measured, also where a mark on it takes the answer away.
           if (given.answer !== "not-known" || verdict === "survived") answered.add(scoringBatch);
           return given;

@@ -515,7 +515,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1583** · A survivor's own row does not say whether a baseline test without a verdict could have killed it · [R1583.md](docs/roadmap/R1583.md) · done (b8f9ef8fd)
 - **R1584** · The merged report did not name the dependency packages that differ between the al-runner run and the BC run · [R1584.md](docs/roadmap/R1584.md) · done (90560a3bd)
 - **R1587** · A run that is killed during the final recheck loses its whole report, and the store calls the run finished · [R1587.md](docs/roadmap/R1587.md) · tracked: PR-1026
-- **R1588** · `--changed-tests` can answer "not known" with the wrong test names for a mutant in a trigger · [R1588.md](docs/roadmap/R1588.md) · tracked: PR-1027
+- **R1588** · `--changed-tests` can say LOST or "not reached" although a test that did not pass may reach the mutant · [R1588.md](docs/roadmap/R1588.md) · tracked: PR-1027
 
 ## Product gaps a real project hits
 
