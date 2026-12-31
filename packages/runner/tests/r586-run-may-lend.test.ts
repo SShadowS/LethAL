@@ -12,7 +12,7 @@ const lender = new ResultsStore(":memory:");
 const B1 = `alrunner 3.0.0-alpha.2 (91253f2d6) ${"b".repeat(64)}`;
 const B2 = `alrunner 3.0.0-alpha.3 (c893e3633) ${"c".repeat(64)}`;
 const run = (backend: string, runnerBuild: string | null) => ({ id: 7, backend, runnerBuild });
-const ctx = { site: "history" } as const;
+const ctx = { site: "resume" } as const;
 const BCDEV = { backend: "bcdev", runnerBuild: undefined } as const;
 const V3_B1 = { backend: "al-runner-v3", runnerBuild: B1 } as const;
 const RETIRED =
@@ -37,7 +37,7 @@ describe("T14: runMayLend", () => {
   test("R956: a run under a license and a run with none lend to neither other; the same license lends", () => {
     const lic = `${B1} license-aaaaaaaa`;
     const session = (runnerBuild: string) => ({ backend: "al-runner-v3", runnerBuild }) as const;
-    for (const site of ["history", "resume"] as const) {
+    for (const site of ["snapshot", "resume"] as const) {
       const c = { site };
       expect(lender.runMayLend(run("al-runner-v3", lic), session(B1), c)?.step).toBe(
         "backend-build",
@@ -116,7 +116,7 @@ function mutantRow(verdict: MutantVerdict) {
   };
 }
 
-/** A finished run whose one survivor every other check would lend. */
+/** A finished run with one survivor. */
 function finishedRun(store: ResultsStore, backend: string, runnerBuild?: string): number {
   const id = store.createRun({
     testScope: [],
@@ -139,38 +139,6 @@ function finishedRun(store: ResultsStore, backend: string, runnerBuild?: string)
 }
 
 describe("T14 at the store sites", () => {
-  const ask = (store: ResultsStore, backend: string, runnerBuild: string | undefined) => {
-    const refused: string[] = [];
-    const prior = store.priorSurvivorKeys("P", "al-runner", { hash: "T", deps: "D" }, [], [], [], {
-      session: { backend, runnerBuild },
-      backendBuildRefused: (i) => refused.push(i.why),
-    });
-    return { keys: prior.keys.size, refused };
-  };
-
-  test("history: a v3 survivor is not lent to a bcdev session, and is lent to its own build", () => {
-    const store = new ResultsStore(":memory:");
-    finishedRun(store, "al-runner-v3", B1);
-    expect(ask(store, "bcdev", undefined)).toMatchObject({
-      keys: 0,
-      refused: [expect.stringMatching(/al-runner-v3/)],
-    });
-    expect(ask(store, "al-runner-v3", B2).keys).toBe(0);
-    expect(ask(store, "al-runner-v3", B1)).toEqual({ keys: 1, refused: [] });
-  });
-
-  test("history (R654): a stored v2 survivor is lent to no session, by name; a bcdev one is", () => {
-    const store = new ResultsStore(":memory:");
-    finishedRun(store, "al-runner");
-    const why =
-      "al-runner-v2-retired: run 1 ran on the retired .NET al-runner (R654); nothing of it is lent";
-    expect(ask(store, "al-runner-v3", B1)).toEqual({ keys: 0, refused: [why] });
-    expect(ask(store, "bcdev", undefined)).toEqual({ keys: 0, refused: [why] });
-    const other = new ResultsStore(":memory:");
-    finishedRun(other, "bcdev");
-    expect(ask(other, "bcdev", undefined)).toEqual({ keys: 1, refused: [] });
-  });
-
   test("the run row records the v3 build, and NULL for any other backend", () => {
     const store = new ResultsStore(":memory:");
     const v3 = finishedRun(store, "al-runner-v3", B1);

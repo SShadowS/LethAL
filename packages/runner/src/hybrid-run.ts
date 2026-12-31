@@ -72,7 +72,6 @@ export function planHybrid(
   },
   flags: {
     readonly confirm: boolean;
-    readonly skipKnownSurvivors: boolean;
     readonly exactSites: boolean;
   },
 ): HybridPlan {
@@ -81,12 +80,6 @@ export function planHybrid(
       "--confirm-from",
       "the two select the BC rows in different ways",
     );
-  if (flags.skipKnownSurvivors) {
-    throw new HybridRefusedBesideError(
-      "--skip-known-survivors",
-      "a known-survivor row is not a measurement made in this run",
-    );
-  }
   if (flags.exactSites) {
     throw new HybridRefusedBesideError(
       "exactSites (the withheld-kill recheck)",

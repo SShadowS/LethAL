@@ -580,7 +580,6 @@ describe("R896: fingerprint and lending", () => {
     projectDir: "/p",
     testDir: "/t",
     backend: "al-runner-v3",
-    skipKnownSurvivors: false,
     identityScheme: 1,
     selectorIds: { selectorId: 1, controlId: 2, tableId: 3 },
   };
@@ -588,21 +587,19 @@ describe("R896: fingerprint and lending", () => {
     expect(sessionFingerprint({ ...base, isolationAuto: true })).not.toBe(sessionFingerprint(base));
   });
 
-  test("an auto session borrows no history or snapshot; a resume still lends; a forced run never meets an auto one", () => {
+  test("an auto session borrows no snapshot; a resume still lends; a forced run never meets an auto one", () => {
     const store = new ResultsStore(":memory:");
     const auto = `X${ISOLATION_AUTO_BUILD_TAG}`;
     const session = { backend: "al-runner-v3", runnerBuild: auto };
     const run = { id: 7, backend: "al-runner-v3", runnerBuild: auto };
-    for (const site of ["history", "snapshot"] as const) {
-      expect(store.runMayLend(run, session, { site })).toMatchObject({
-        step: "backend-build",
-        why: expect.stringContaining("R896"),
-      });
-    }
+    expect(store.runMayLend(run, session, { site: "snapshot" })).toMatchObject({
+      step: "backend-build",
+      why: expect.stringContaining("R896"),
+    });
     expect(store.runMayLend(run, session, { site: "resume" })).toBeUndefined();
     const forced = { backend: "al-runner-v3", runnerBuild: "X" };
-    expect(store.runMayLend(run, forced, { site: "history" })?.step).toBe("backend-build");
-    expect(store.runMayLend({ ...run, runnerBuild: "X" }, forced, { site: "history" })).toBe(
+    expect(store.runMayLend(run, forced, { site: "snapshot" })?.step).toBe("backend-build");
+    expect(store.runMayLend({ ...run, runnerBuild: "X" }, forced, { site: "snapshot" })).toBe(
       undefined,
     );
   });
@@ -614,7 +611,7 @@ describe("R896: fingerprint and lending", () => {
       const r = store.runMayLend(
         { id: 7, backend: "al-runner-v3", runnerBuild: was },
         { backend: "al-runner-v3", runnerBuild: is },
-        { site: "history" },
+        { site: "snapshot" },
       );
       if (r === undefined || !("why" in r)) throw new Error("no refusal with a text");
       return r.why;

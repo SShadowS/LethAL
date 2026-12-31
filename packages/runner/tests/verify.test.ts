@@ -421,7 +421,7 @@ describe("resolveVerifySource", () => {
     expect(killed.reason).toBe("not-a-survivor");
     const known = refusal(() => resolveVerifySource(store, parseVerifyRequest(A1, ["0/M0002"])));
     expect(known.reason).toBe("not-a-survivor");
-    expect(known.detail).toContain("re-run without --skip-known-survivors");
+    expect(known.detail).toContain("known-survivor was skipped by an older LethAL, not measured");
     const ok = resolveVerifySource(store, parseVerifyRequest(A1, ["0/M0003,0/M0004"]));
     expect(ok.targets.map((t) => t.mutantCode)).toEqual(["M0003", "M0004"]);
     expect(ok.targets[0]?.coveringTests).toEqual([]);
@@ -4415,39 +4415,19 @@ describe("C02-09: gap ids", () => {
       w.store.close();
     });
 
-    test("verify's target and probe rows never reach priorSurvivorKeys (verify never finishes its run)", async () => {
+    test("verify records its target and probe rows in a run it never finishes, so --changed-tests never judges from it", async () => {
       const seeds = [inPost("M0001", "survived"), inPost("M0002", "survived")];
       const w = await recordingWorld(seeds, { target: { M0001: killedBy(N1) } });
-      // The verify run copies its source's hidden files; a NULL there would make the history
-      // refuse the run for a reason that has nothing to do with `finished_at`.
-      w.store.db.run("UPDATE runs SET carry_hidden = ?", [
-        JSON.stringify({ tuples: [], files: [] }),
-      ]);
       await w.verify(["0/M0001"]);
-      const run = w.store.db
-        .query("SELECT id, project_path FROM runs WHERE backend = 'lethal-verify'")
-        .get() as { id: number; project_path: string };
+      const run = w.store.db.query("SELECT id FROM runs WHERE backend = 'lethal-verify'").get() as {
+        id: number;
+      };
       const rows = w.store.db
         .query("SELECT mutant_code FROM mutants WHERE run_id = ? ORDER BY mutant_code")
         .all(run.id) as Array<{ mutant_code: string }>;
       // M0001 is the target, M0002 its probe sibling.
       expect(rows.map((r) => r.mutant_code)).toEqual(["M0001", "M0002"]);
-      const info = w.store.getRun(run.id);
-      if (info?.coverageMode == null || info.testAppHash === null || info.carryHidden === null) {
-        throw new Error("the verify run did not record what priorSurvivorKeys checks");
-      }
-      // Exactly the arguments the next `lethal run` of this project would pass.
-      expect(
-        w.store.priorSurvivorKeys(
-          run.project_path,
-          info.coverageMode,
-          // R496: the next run's identity is the hash and its own dependency fingerprint.
-          { hash: info.testAppHash, deps: info.testAppDeps ?? "the next run's" },
-          info.buildSymbols ?? [],
-          info.carryHidden.files,
-          [],
-        ).keys.size,
-      ).toBe(0);
+      expect(w.store.getRun(run.id)?.finished).toBe(false);
       w.store.close();
     });
 

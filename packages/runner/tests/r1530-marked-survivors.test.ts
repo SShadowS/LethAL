@@ -491,27 +491,6 @@ describe("R1530: what is not known is said, never read as none", () => {
 });
 
 describe("R1530: reuse", () => {
-  // Red, one each: drop either tag from `LENDABLE_SURVIVOR` (and the reach check, for the first).
-  test("--skip-known-survivors measures a marked survivor again, for either cause, and lends the others", async () => {
-    const s = await setup();
-    const w: World = { refused: { Refused: ["Price"] }, onlyAlone: ["Rate"] };
-    const first = await s.run(w);
-    expect(markedMembers(first)).toEqual(["Price", "Rate"]);
-    const again = await s.run(w, { skipKnownSurvivors: true });
-    expect(new Set(again.backend.ran).size).toBe(s.codes("Price") + s.codes("Rate"));
-    expect(markedMembers(again)).toEqual(["Price", "Rate"]);
-    expect(again.report.counts.knownSurvivors).toBe(s.codes("OnInsert") + s.codes("OnModify"));
-  });
-
-  // Red: drop the reach check from `historyLend`.
-  test("a survivor without a mark is not lent when a refused test of THIS run had run its procedure", async () => {
-    const s = await setup();
-    await s.run({ refused: { Refused: ["Rate"] } });
-    const again = await s.run({ refused: { Refused: ["Price"] } }, { skipKnownSurvivors: true });
-    expect(markedMembers(again)).toEqual(["Price"]);
-    expect(new Set(again.backend.ran).size).toBe(s.codes("Price") + s.codes("Rate"));
-  });
-
   // Red: build the reach only from a baseline that ran in this session.
   test("a resume that takes the stored baseline over marks as a run without a stop: carried rows and new ones", async () => {
     const s = await setup();

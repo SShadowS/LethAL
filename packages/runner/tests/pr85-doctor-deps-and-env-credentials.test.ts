@@ -911,7 +911,6 @@ describe("R1086 a fake bcdev run holds no credential in its report, events or st
       dbPath,
       configPath,
       progressOutPath,
-      skipKnownSurvivors: false,
       workers: 1,
       keepEnv: false,
       allowExpiringEnv: false,

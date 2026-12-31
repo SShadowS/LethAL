@@ -374,7 +374,6 @@ describe("the report and the fingerprint", () => {
       projectDir: "p",
       testDir: "t",
       backend: "bcdev",
-      skipKnownSurvivors: false,
       identityScheme: IDENTITY_SCHEME,
       selectorIds: { selectorId: 1, controlId: 2, tableId: 3 },
     };

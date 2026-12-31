@@ -1,9 +1,5 @@
-// R585: `--skip-known-survivors` lends the latest finished run's survivors without reading that
-// run's test scope. A run scoped by `--tests-only` never ran the tests it excluded, so its
-// "survivors" may be killed by one of them; a later session over the full suite must not skip them.
-// Written test-first: the narrower-scope case is RED on master (it lends today); the equal- and
-// wider-scope controls are green and must stay green. `--resume` is proven to refuse a scope change
-// (by `config_fingerprint`), which R585 says and nothing tested through the real path.
+// R585: a run scoped by `--tests-only` never ran the tests it excluded, so its "survivors" may be killed by one of them.
+// `--resume` refuses a scope change (by `config_fingerprint`): proven here through the real path.
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import type {
@@ -14,9 +10,7 @@ import type {
   TestVerdict,
 } from "../src/backend";
 import type { MicrosoftMode } from "../src/digest-inputs";
-import type { RunEvent } from "../src/events";
 import { runSession } from "../src/orchestrator";
-import type { SessionReport } from "../src/report";
 import { ResultsStore } from "../src/store";
 import { servedIsInstalled, testAppJson, testAppPackage } from "./helpers/proven-test-app";
 import { scratchDirs } from "./helpers/scratch";
@@ -144,74 +138,6 @@ const base = (store: ResultsStore, dirs: Dirs) => ({
   mutantTimeoutMs: 2_000,
 });
 const scope = (s: readonly string[] | undefined) => (s !== undefined ? { testsOnly: s } : {});
-const known = (r: SessionReport) => r.mutants.filter((m) => m.verdict === "known-survivor");
-const historyWarnings = (events: readonly RunEvent[]) =>
-  events.flatMap((e) => (e.type === "warning" && e.code.startsWith("history-") ? [e] : []));
-
-/** A finished run under `source` scope, then a `--skip-known-survivors` session under `session`. */
-async function history(opts: {
-  source: readonly string[] | undefined;
-  session: readonly string[] | undefined;
-  /** Whether the excluded test kills in the SOURCE run (false makes a full-suite run survive). */
-  sourceKills: boolean;
-}) {
-  const dirs = await project();
-  const store = new ResultsStore(":memory:");
-  const r1 = await runSession({
-    ...base(store, dirs),
-    ...scope(opts.source),
-    backend: new Stub(opts.sourceKills),
-  });
-  const events: RunEvent[] = [];
-  const backend = new Stub(true);
-  const report = await runSession({
-    ...base(store, dirs),
-    ...scope(opts.session),
-    backend,
-    skipKnownSurvivors: true,
-    emit: [(e) => events.push(e)],
-  });
-  store.close();
-  return { r1, report, events, backend };
-}
-
-describe("R585: a --tests-only run's survivors are not lent to a wider session", () => {
-  test("narrower source, full-suite session: nothing is skipped, the excluded test kills (RED on master)", async () => {
-    const h = await history({ source: NARROW, session: undefined, sourceKills: true });
-    // The source run really did score survivors (the killer was excluded).
-    expect(h.r1.counts.survived).toBeGreaterThan(0);
-    expect(h.r1.counts.killed).toBe(0);
-    // Desired: refused by name, every mutant executed, and killed by `Killer Tests`.
-    expect(known(h.report)).toEqual([]);
-    expect(h.report.counts.killed).toBe(h.r1.counts.survived);
-    expect(historyWarnings(h.events).map((e) => e.code)).toEqual(["history-test-scope-changed"]);
-  });
-
-  test("equal scope (both narrow): the survivors still lend", async () => {
-    const h = await history({ source: NARROW, session: NARROW, sourceKills: true });
-    expect(h.r1.counts.survived).toBeGreaterThan(0);
-    expect(known(h.report)).toHaveLength(h.r1.counts.survived);
-    expect(h.backend.mutantRuns).toBe(0);
-    expect(historyWarnings(h.events)).toEqual([]);
-  });
-
-  test("wider source (full suite), narrow session: the survivors still lend", async () => {
-    const h = await history({ source: undefined, session: NARROW, sourceKills: false });
-    expect(h.r1.counts.survived).toBeGreaterThan(0);
-    expect(known(h.report)).toHaveLength(h.r1.counts.survived);
-    expect(historyWarnings(h.events)).toEqual([]);
-  });
-
-  test("a narrower scope ALSO in the pattern set (another narrow pattern): refused", async () => {
-    // Source admits only Narrow; session admits only Killer. Neither is wider: refuse.
-    const h = await history({
-      source: NARROW,
-      session: ["KillerTests.Codeunit.al"],
-      sourceKills: true,
-    });
-    expect(known(h.report)).toEqual([]);
-  });
-});
 
 describe("R585: --resume refuses a --tests-only change (config_fingerprint), through runSession", () => {
   async function aborted(source: readonly string[] | undefined) {

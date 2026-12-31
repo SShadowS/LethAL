@@ -111,7 +111,7 @@ export function seedRunFrom(store: ResultsStore, fromRunId: number, o: SeedOverr
   if (src.testAppHash === null || src.testAppDeps === null || !src.testAppProven) {
     throw new Error(`seedRunFrom: run ${fromRunId} has no proven test-app identity to clone`);
   }
-  // R585: a clone with a NULL scope would lend no history, and N0 would fail for that reason.
+  // R585: a clone with a NULL scope would not be the run its source is.
   if (src.testScope === null) {
     throw new Error(
       `seedRunFrom: run ${fromRunId} records no test scope; it is not a clone source`,

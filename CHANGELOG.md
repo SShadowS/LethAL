@@ -29,7 +29,7 @@ keep a file of equivalence marks, check each mark against the new report, and th
   - Exit code `8`: no test changed, or none that decides anything. Exit code `4`: every answer is "not known". A lost kill
     does not change the exit code.
   - `--max-changed-tests <n>` (default 100) refuses when more tests than that changed; a full run is the better answer then.
-- **A reused verdict names the run that measured it** (R1550): `measuredIn` on a row that `--resume` or `--skip-known-survivors` took
+- **A reused verdict names the run that measured it** (R1550): `measuredIn` on a row that `--resume` took
   from an earlier run, with that run's id and start time, in the report and in the event stream. The section "SURVIVORS ON THE
   CHANGED LINES" says how many of the counted survivors were reused, and from which runs. They are counted as before.
 - **The report counts the marks and accepted survivors that were made on another version of the app** (R1568). They keep applying,
@@ -46,8 +46,8 @@ keep a file of equivalence marks, check each mark against the new report, and th
   does not have it and is refused:** make the al-runner report again.
 - **The letter case of AL source no longer changes the mutants; identity scheme 51** (R1532). `A AND B`, `procedure P():
   INTEGER` and `var X: byte` now give the same mutants as their usual spelling, and a `Local procedure` is reported as
-  local. Runs stored under scheme 50 are not carried: `--resume-run` refuses one by name, `--skip-known-survivors` runs its
-  survivors again, and marks files need `"identityScheme": 51`.
+  local. Runs stored under scheme 50 are not carried: `--resume-run` refuses one by name, and marks files need
+  `"identityScheme": 51`.
 - **Fewer mutants that do not compile** (R1533): `swap-rec-xrec` leaves the field argument of `SetLoadFields`,
   `AreFieldsLoaded`, `SetAutoCalcFields`, `GetRangeMin`, `GetRangeMax`, `FieldActive`, `SetAscending` and the first one of
   `CopyFilter` alone, also behind a comment or a pragma, and `shift-integer` no longer makes `B := 256` for a `Byte` or
@@ -63,9 +63,15 @@ keep a file of equivalence marks, check each mark against the new report, and th
   they compared only the app's `.al` files and `app.json`, so a kill that al-runner made before such an edit stayed in the merged score.
   The report has a new optional field, `otherFiles`, with the hash of each such file. **A report made by an older LethAL does not have it
   and is refused:** make the al-runner report again. `--hybrid-from` compares the same files (R1528).
-- **The README, the guide and the help text now say plainly that a reused survivor can be wrong after any edit of the app** (R1565).
-  It holds for `--skip-known-survivors`, also when the edit is far from the mutant. The warning `history-source-changed` tells you; a
-  fresh run without the flag gives a sure answer. What that flag does has not changed.
+- **`--skip-known-survivors` is removed, and refused by name** (R1565). After any edit of the app, also one far from the mutant, a
+  survivor that it reused could be wrong. Use `--changed-since <ref>` for the lines you edited, `--changed-tests` after an edit of the
+  tests (al-runner v3), or a full run for a new score of the whole app. No run gives the verdict `known-survivor` any more; reports and
+  stores that hold it can still be read. The `history-*` warnings and `carry-refused-renumbered` are gone with it. **To check a
+  score that was made with this flag, make a full run.** In `v0.1.0-alpha.4` the flag could also report `known-survivor` for a mutant that
+  a test now kills when a trigger had been moved (also in `v0.1.0-alpha.2` and `v0.1.0-alpha.3`, R1521), when one of two equal statements
+  in a procedure was not mutated (R1549), or when the run used another `company` (R1546). On al-runner v3 the same could happen after
+  a changed .NET DLL, .NET helper, test data file or demo data (R1523, R1526), or after a run with `LETHAL_V3_REACH_PRUNE=on`,
+  `LETHAL_V3_CARRY_WALK=off` or `LETHAL_V3_CARRY_SKIP=off` (R1519, R1544).
 - **The hint "likely equivalent" is now set by place, not by operator** (R1564). `equivalenceRisk` no longer says `value-rewrite` or
   `loop-truncation`: on one large project, survivors with those hints were harmless no more often than survivors without one. New
   are `load-fields` (a deleted `SetLoadFields` or `AddLoadFields`), `lock-table` (a deleted `LockTable`) and `sort-key` (a deleted
@@ -101,12 +107,9 @@ keep a file of equivalence marks, check each mark against the new report, and th
   and the test app. In a run over a whole large app a baseline request is seconds shorter and al-runner needs
   less memory; a run over a few lines gains little. Verdicts and covering tests stay the same. An al-runner that does not
   know the short form is asked for the full list.
-- **A run made before this version can be neither resumed nor used as history** (R1523): `--resume` and `--resume-run`
-  refuse it, and `--skip-known-survivors` skips nothing. It did not record which LethAL measured it, so nobody can tell
-  whether its results still hold. This happens once; finish such a run with the LethAL that made it, or start again. From
-  now on the same goes for any run made by another LethAL.
-- **After an edit, `--resume` keeps old survivors where the code around them is unchanged, and measures every kill again**
-  (R1523). So a resume after an edit takes longer.
+- **A run made before this version cannot be resumed** (R1523): `--resume` and `--resume-run` refuse it. It did not record
+  which LethAL measured it, so nobody can tell whether its results still hold. This happens once; finish such a run with the
+  LethAL that made it, or start again. From now on the same goes for any run made by another LethAL.
 - **Another AL compiler, or a changed file in an assembly probing folder: a resume goes on from scratch** and says so at
   the start (R1523, R1526).
 - **A file in an assembly probing folder that is replaced, added or removed during a run on al-runner v3 stops the run**
@@ -115,8 +118,8 @@ keep a file of equivalence marks, check each mark against the new report, and th
 - **After a change during a run, that run takes over nothing more from another run** (R1523): the AL compiler,
   the client driver, LethAL itself, or a file of the app other than its AL and `app.json`, seen when a batch is built. It warns
   `build-inputs-changed-during-run`.
-- **Known limit:** an update of the installed .NET is not seen (R1536). After such an update, use neither `--resume` nor
-  `--skip-known-survivors`.
+- **Known limit:** an update of the installed .NET is not seen (R1536). After such an update, do not use
+  `--resume`.
 - **Known limit:** on al-runner v3 a .NET call can still be answered from another BC build than the one in
   `alRunnerV3.bcVersion`, when that build is not extracted on the machine or lacks the DLL (R1536). It can also run on
   another .NET version, when a newer build is extracted that uses one: builds of one BC minor run on .NET 8 or .NET 10. The
@@ -126,8 +129,7 @@ keep a file of equivalence marks, check each mark against the new report, and th
   or runs the mutant's statement when it runs alone (new, `[v3-refused-test-reached]`), and only tests that ran alone cover it (`[v3-only-alone-tests]`, which now names the refused test).
   The report lists them, says how many tests were refused, and gives the score if every marked survivor were a kill. An unmarked survivor
   can be false too: the marks see only tests that al-runner refused or stopped, not a test that ran and gave a wrong result. No verdict changes, `mutationScore` does not change, and `--fail-on-survivors` counts the marked ones.
-  `--skip-known-survivors` runs marked survivors again, and `--confirm-from` and `--hybrid-from` send the newly marked ones to BC, so
-  such runs take longer.
+  `--confirm-from` and `--hybrid-from` send the newly marked ones to BC, so such runs take longer.
 
 ### Fixed
 
@@ -144,53 +146,41 @@ keep a file of equivalence marks, check each mark against the new report, and th
 - **False survivor: an old result no longer moves to an equal statement in the same procedure** (R1549). Affected:
   `v0.1.0-alpha.4`. If a procedure held the same statement twice and only one was mutated, because of `#if`, because
   LethAL refuses mutants that can hang, or because another operator already made the same change there, an edit outside
-  the procedure could swap which one. `--skip-known-survivors`,
-  `--resume` and an equivalence mark then took the first one's survivor for the second, which nobody had measured. Now
-  the second is measured, and such a mark is refused by name. After an edit a few more mutants are measured again (1.8 % in
-  one large app).
-- **False survivor: `--skip-known-survivors` no longer takes a survivor from a run with another verdict-changing switch**
-  (R1519, R1544). Affected: `v0.1.0-alpha.4`, only on al-runner v3, and only a store that holds a run made with
-  `LETHAL_V3_REACH_PRUNE=on`, `LETHAL_V3_CARRY_WALK=off` or `LETHAL_V3_CARRY_SKIP=off`. A later run without the switch
-  could report `known-survivor` for a mutant it would have killed. Such a run from before this version is not marked in the
-  store, so run once without `--skip-known-survivors`.
+  the procedure could swap which one. `--resume` and an equivalence mark then took the first one's survivor for the second,
+  which nobody had measured. Now `--resume` refuses after an edit of the app (R1565), and such a mark is refused by name.
 - **An equivalence mark no longer moves to another trigger** (R1543). Affected: `v0.1.0-alpha.4`. A mark in
   `lethal.equivalent.json` written for a mutant in one field's trigger could be applied to the same code in another field's
   trigger, after the trigger was moved or two fields changed places. A survivor nobody had judged then read as judged, and
   `lethal verify` skipped it. Verdicts and scores were not affected. **Every existing mark is refused once, by name
   (`no-member-hash`):** the refusal shows its file and your old reason. Run `lethal explain` on a new report and replace the
   old mark with the survivor's new one. From now on a mark is also refused after an edit inside its procedure or trigger
-  (`member-changed`). CRLF and LF line endings now count as the same text here and in `--resume` and `--skip-known-survivors`;
-  in a project with CRLF files, the first reuse across an edit measures the edited files' mutants again, once.
+  (`member-changed`). CRLF and LF line endings count as the same text here.
 - **False survivor: on al-runner v3, .NET calls no longer load their DLLs from a newer BC build than the one in
   `alRunnerV3.bcVersion`** (R1536). Affected: `v0.1.0-alpha.4`, only on al-runner v3, when BcContainerHelper had extracted
   both builds on the machine and every package was a local file. Nothing in the output said so. LethAL now gives al-runner
   the named build's own service folder. If you have several builds of one BC major there and your tests use .NET, run again.
 - **False kill and false survivor: a .NET DLL replaced in an assembly probing folder no longer leaves old results in place**
-  (R1526). Affected: `v0.1.0-alpha.4`, only on al-runner v3, in a run with `--resume` or `--skip-known-survivors` after a DLL
+  (R1526). Affected: `v0.1.0-alpha.4`, only on al-runner v3, in a run with `--resume` after a DLL
   was replaced under the same name, for example in `.netpackages`. A mutant whose tests call that DLL kept the result measured
-  with the old one: `--resume` could keep a wrong `killed` or `survived`, and `--skip-known-survivors` a wrong
-  `known-survivor`. The same goes for a file beside the DLL of al-runner's .NET helper, such as its `runtimeconfig.json`. To
-  check a report made that way, run again without either flag.
+  with the old one, a wrong `killed` or `survived`. The same goes for a file beside the DLL of al-runner's .NET helper, such as
+  its `runtimeconfig.json`. To check a report made that way, run again without the flag.
 - **False kill: `--resume` no longer keeps a kill after an edit that can undo it** (R1523). Affected: `v0.1.0-alpha.2`,
   `v0.1.0-alpha.3` and `v0.1.0-alpha.4`, only in a run resumed after an edit. A kill was kept when its own procedure was
   unchanged, also when the edit was in code that procedure calls, or in a report layout, a translation, a resource or a
   permission file. The test may pass now. To check a report made that way, run again without the flag.
 - **False survivor: an edit of `app.json` alone no longer reuses the old baseline on `--resume`** (R1523). A test that
   failed before the edit and passes now was never tried, so a mutant it kills was reported `survived`. Same versions.
-- **`--skip-known-survivors` now sees a changed data file of the test project, another .NET helper and other demo data**
-  (R1523), as `--resume` already did. Before, it skipped a survivor that a test might kill now. Affected:
-  `v0.1.0-alpha.4` on al-runner v3; the older versions' al-runner backend was not checked.
 - **On Business Central, results measured in one company are no longer taken over by a run in another** (R1546). `--resume`
-  and `--resume-run` now refuse and name both companies; `--skip-known-survivors` skips nothing. Before, they carried the old
+  and `--resume-run` now refuse and name both companies. Before, they carried the old
   results and said nothing, although the other company holds other data. Affected: only a run whose `company` was changed.
 
 - **False kill: a trigger moved to another field, action or control no longer keeps its old result** (R1521). Affected:
   `v0.1.0-alpha.2`, `v0.1.0-alpha.3` and `v0.1.0-alpha.4`, only in a run that reuses results after the source was edited.
   When a trigger was taken from one field and the same text was put on another, `--resume` could report the moved code as
-  `killed`, and `--skip-known-survivors` could report it as `known-survivor`, without running it. The same could happen to
+  `killed` without running it. The same could happen to
   a procedure moved to an object of another type with the same name in the same file, to an event subscriber whose event
   changed above an `#if` that holds no attribute, and to a trigger whose header, or its action's, is split by `#if`. To check a report made
-  that way, run again without either flag.
+  that way, run again without the flag.
 - **al-runner v3: a "dependency skipped" line that has already arrived is no longer missed** (R1516). LethAL stops the
   session on that line, since a call into the skipped app can be a false kill. When LethAL was busy, it could check before
   it had read the line, and saw it only at that daemon's next request or at the end of the batch. If the daemon was
@@ -209,8 +199,8 @@ keep a file of equivalence marks, check each mark against the new report, and th
 - **`swap-rec-xrec` no longer mutates the type part of an option or enum value; identity scheme 50** (R1501). In
   `if Rec.Status = Rec.Status::Open then`, the second `Rec.Status` only names the field's type, so swapping it to `xRec`
   changes nothing and the mutant always survived. Now only the compared `Rec.Status` is mutated. Runs stored under scheme
-  49 are not carried: `--resume-run` refuses one by name, `--skip-known-survivors` runs its survivors again, and marks
-  files need `"identityScheme": 50`.
+  49 are not carried: `--resume-run` refuses one by name, and marks files
+  need `"identityScheme": 50`.
 - **`toggle-blank-temporal` is refused where it would stop a loop from ending** (R1500), as `toggle-blank-string` already
   was: `until D = 0D`, `while T <> 0T do`, and a body's `X := 0DT` when the loop ends on `X = 0DT`. Such a mutant ended as a
   timeout and, without `--stop-hung-sessions`, could stop the rest of the run.

@@ -67,7 +67,6 @@ count must equal the number of sites it claims. An unclaimed site, or a count th
 | packages/runner/src/orchestrator.ts | caps.kind === "al-runner-v3" // PR-556 v3Settings | 1 | unreachable | v3Settings is recorded for a v3 run only; a client run has none |
 | packages/runner/src/orchestrator.ts | const sessionBuild = isBcServer(caps.kind) | 1 | same-as-bcdev | PR-559: a client run records its BC build and control version as bcdev does |
 | packages/runner/src/orchestrator.ts | cfg.lease !== undefined && isBcServer(caps.kind) ? { build: sessionBuild } | 1 | unreachable | PR-559: the resume binding; a client run cannot be resumed (ClientNeverMixedError) |
-| packages/runner/src/orchestrator.ts | ...(isBcServer(caps.kind) ? { server: { resourceKey }, bcBuild: sessionBuild } : {}) | 1 | same-as-bcdev | R1555, PR-561: history lends within the client side only (PR-479), and only on the same server and BC build, as bcdev |
 | packages/runner/src/orchestrator.ts | const stalePartRefused: ReadonlyMap<string, string> = isBcServer(caps.kind) | 1 | same-as-bcdev | R1486: BC refreshes a page part after a host field edit; the stale-part refusal is for al-runner only |
 | packages/runner/src/cli.ts | throw new HybridBackendNotBcdevError(backendArg) | 1 | refuse:HybridBackendNotBcdevError | --hybrid-from needs headless bcdev (PR-556) |
 | packages/runner/src/doctor.ts | runCheck("al-runner-v3" | 1 | unreachable | the v3 check |

@@ -16,7 +16,6 @@ import type {
   TestMethodRef,
   TestVerdict,
 } from "../src/backend";
-import type { RunEvent } from "../src/events";
 import { generateMutationSet, operatorTiers, runSession } from "../src/orchestrator";
 import { sessionFingerprint } from "../src/resume";
 import { identityKeyOf, serializeKey } from "../src/selection";
@@ -579,8 +578,8 @@ describe("R323: a scheme-2 record never reaches a current-scheme mutant with the
   });
 
   /** A run made by this build, then relabelled to `scheme` with the fingerprint that scheme's
-   *  build computes; `finished: false` clears its finish so it is resumable. */
-  async function storedRun(opts: { scheme: number; finished: boolean }) {
+   *  build computes, and its finish cleared so it is resumable. */
+  async function storedRun(opts: { scheme: number }) {
     // 3 was R323; R318 bumped the scheme without moving a key tuple, so the controls use the
     // current scheme.
     expect(IDENTITY_SCHEME).toBeGreaterThanOrEqual(3);
@@ -602,7 +601,6 @@ describe("R323: a scheme-2 record never reaches a current-scheme mutant with the
       projectDir: dirs.projectDir,
       testDir: dirs.testDir,
       backend: run.backend,
-      skipKnownSurvivors: false,
       selectorIds,
       identityScheme: opts.scheme,
       // R354: what runSession computes: it always passes the mode, here the backend's.
@@ -611,45 +609,14 @@ describe("R323: a scheme-2 record never reaches a current-scheme mutant with the
       killLedgerOff: true, // R1412: likewise, on bcdev
     });
     store.db.run(
-      `UPDATE runs SET identity_scheme = ?, config_fingerprint = ?${opts.finished ? "" : ", finished_at = NULL"} WHERE id = ?`,
+      "UPDATE runs SET identity_scheme = ?, config_fingerprint = ?, finished_at = NULL WHERE id = ?",
       [opts.scheme, fingerprint, run.id],
     );
     return { dirs, store, runId: run.id };
   }
 
-  async function historyRun(scheme: number) {
-    const { dirs, store, runId } = await storedRun({ scheme, finished: true });
-    const events: RunEvent[] = [];
-    const report = await runSession({
-      backend: new SurvivingBackend(),
-      store,
-      ...dirs,
-      selectorIds,
-      skipKnownSurvivors: true,
-      emit: [(e) => events.push(e)],
-    });
-    const warnings = events.flatMap((e) =>
-      e.type === "warning" && e.code === "history-identity-scheme-changed" ? [e.message] : [],
-    );
-    return { report, warnings, runId };
-  }
-
-  test("history: a scheme-2 survivor with the same key text is executed, and the run says why", async () => {
-    const { report, warnings, runId } = await historyRun(2);
-    expect(l5Of(report).verdict).toBe("survived");
-    expect(warnings).toHaveLength(1);
-    expect(warnings[0]).toContain(`run ${runId}`);
-    expect(warnings[0]).toContain("identity scheme 2");
-  });
-
-  test("history control: relabelled to the current scheme, the same record IS skipped (the key collides)", async () => {
-    const { report, warnings } = await historyRun(IDENTITY_SCHEME);
-    expect(l5Of(report).verdict).toBe("known-survivor");
-    expect(warnings).toEqual([]);
-  });
-
   test("--resume-run of a scheme-2 run holding the key is refused, naming both schemes and R325", async () => {
-    const { dirs, store, runId } = await storedRun({ scheme: 2, finished: false });
+    const { dirs, store, runId } = await storedRun({ scheme: 2 });
     await expect(
       runSession({ backend: new SurvivingBackend(), store, ...dirs, selectorIds, resume: runId }),
     ).rejects.toThrow(
@@ -660,7 +627,7 @@ describe("R323: a scheme-2 record never reaches a current-scheme mutant with the
   });
 
   test("--resume-run control: relabelled to the current scheme, the same run resumes", async () => {
-    const { dirs, store, runId } = await storedRun({ scheme: IDENTITY_SCHEME, finished: false });
+    const { dirs, store, runId } = await storedRun({ scheme: IDENTITY_SCHEME });
     const report = await runSession({
       backend: new SurvivingBackend(),
       store,
@@ -672,7 +639,7 @@ describe("R323: a scheme-2 record never reaches a current-scheme mutant with the
   });
 
   test("--resume last names the scheme-2 run instead of reporting none found", async () => {
-    const { dirs, store, runId } = await storedRun({ scheme: 2, finished: false });
+    const { dirs, store, runId } = await storedRun({ scheme: 2 });
     await expect(
       runSession({ backend: new SurvivingBackend(), store, ...dirs, selectorIds, resume: "last" }),
     ).rejects.toThrow(
@@ -681,7 +648,7 @@ describe("R323: a scheme-2 record never reaches a current-scheme mutant with the
   });
 
   test("--resume last control: relabelled to the current scheme, the same run resumes", async () => {
-    const { dirs, store } = await storedRun({ scheme: IDENTITY_SCHEME, finished: false });
+    const { dirs, store } = await storedRun({ scheme: IDENTITY_SCHEME });
     const report = await runSession({
       backend: new SurvivingBackend(),
       store,

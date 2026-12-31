@@ -13,12 +13,12 @@ import type {
   TestVerdict,
 } from "../src/backend";
 import { parseEquivalenceMarks } from "../src/equivalence-marks";
-import type { RunEvent } from "../src/events";
 import { explain } from "../src/explain";
 import { droppedSitesOf, generateMutationSet, runSession } from "../src/orchestrator";
 import type { SessionReport } from "../src/report";
 import { twinSitesOf } from "../src/selection";
 import { ResultsStore } from "../src/store";
+import { carriedAcross } from "./helpers/carried-across";
 import { ONE_SERVER, servesTestApp, testAppJson } from "./helpers/proven-test-app";
 import { removeScratchDir } from "./helpers/scratch";
 
@@ -262,26 +262,17 @@ async function world(shape: Shape) {
   await Bun.write(join(testDir, "app.json"), testAppJson());
   const store = new ResultsStore(":memory:");
   const run = async (outcomes: Readonly<Record<string, Outcome>>, extra: object = {}) => {
-    const backend = new LineBackend(outcomes);
-    const refused: RunEvent[] = [];
     const report = await runSession({
-      backend,
+      backend: new LineBackend(outcomes),
       store,
       projectDir,
       testDir,
       instrumentedDir: join(root, "instr"),
       selectorIds,
       ...ONE_SERVER,
-      emit: [
-        (e: RunEvent) => {
-          if (e.type === "warning" && e.code === "history-server-changed") refused.push(e);
-        },
-      ],
       ...extra,
     });
-    // R1555: what is measured again here must be the twin rule's doing, not an unknown server's.
-    expect(refused).toEqual([]);
-    return { report, ran: backend.activated };
+    return { report };
   };
   return { run, store, edit: () => Bun.write(join(projectDir, FILE), shape.after) };
 }
@@ -304,13 +295,14 @@ for (const s of SHAPES) {
       expect(twin((await w.run({ [at(now)]: "fail" })).report, s)).toEqual([`@${now} killed`]);
     });
 
-    test("--skip-known-survivors: the other twin's survivor is not this one's", async () => {
+    test("the other twin's survivor is not this one's", async () => {
       const w = await world(s);
       await w.run({});
+      await w.run({});
+      expect(carriedAcross(w.store, 1, s.operator)).toContain(`${FILE} @${was} survived`); // control: no edit
       await w.edit();
-      const { report, ran } = await w.run({ [at(now)]: "fail" }, { skipKnownSurvivors: true });
-      expect(twin(report, s)).toEqual([`@${now} killed`]);
-      expect(ran).toContain(at(now));
+      await w.run({});
+      expect(carriedAcross(w.store, 1, s.operator)).toContain(`${FILE} @${now} new`);
     });
 
     test("a run from before R1549, which recorded no such twin: this run's own side is enough", async () => {
@@ -318,8 +310,8 @@ for (const s of SHAPES) {
       await w.run({});
       w.store.db.run("UPDATE runs SET twin_tuples = '[]'");
       await w.edit();
-      const { report } = await w.run({ [at(now)]: "fail" }, { skipKnownSurvivors: true });
-      expect(twin(report, s)).toEqual([`@${now} killed`]);
+      await w.run({});
+      expect(carriedAcross(w.store, 1, s.operator)).toContain(`${FILE} @${now} new`);
     });
 
     // Since R1549 `explain` no longer calls it alone in its file; a mark from before says it is.
@@ -449,7 +441,6 @@ test("R1549: a twin that only the OLDER run dropped counts too", async () => {
   const w = await world({ ...hang, before, after });
   expect(twin((await w.run({})).report, hang)).toEqual(["@8 survived"]);
   await w.edit();
-  const at7 = { "lethal.blank-argument:7": "fail" } as const;
-  const { report } = await w.run(at7, { skipKnownSurvivors: true });
-  expect(twin(report, hang)).toEqual(["@7 killed"]);
+  expect(twin((await w.run({})).report, hang)).toEqual(["@7 survived"]);
+  expect(carriedAcross(w.store, 1, hang.operator)).toContain(`${FILE} @7 new`);
 });

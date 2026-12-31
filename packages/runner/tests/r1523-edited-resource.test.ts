@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { initParser } from "@lethal/engine";
 import { IDENTITY_SCHEME, type MutantManifest, type MutantManifestEntry } from "@lethal/schemata";
-import { AlcCompileError, type CompiledArtifact } from "../src/artifact";
+import type { CompiledArtifact } from "../src/artifact";
 import type {
   BackendCapabilities,
   BackendStatus,
@@ -78,26 +78,14 @@ class ResourceBackend implements ExecutionBackend {
   private byId = new Map<string, MutantManifestEntry>();
   private resource = "";
   readonly activated: number[] = [];
-  /** `data`: the text of a file of the TEST project that the test reads; "strict" there makes the test fail too. */
   constructor(
     private readonly stopAtLater: boolean,
-    private readonly data: string,
-    private readonly sidecar: string,
     private readonly tools: BuildTools,
     /** Called at every deploy (one a batch), after the batch folder was written. */
     private readonly onDeploy: (nth: number) => void | Promise<void>,
-    /** Given: the mutant on line LATER does not compile, and this is called at every compile without a deploy. */
-    private readonly breaks?: () => void,
     /** R1526: a DLL that the test calls; "strict" in it makes the test fail on the mutant too. */
     private readonly dll?: string,
   ) {}
-  private compile(manifest: MutantManifest): void {
-    if (
-      this.breaks !== undefined &&
-      manifest.mutants.some((m) => m.startLine === LATER && m.operatorName === OP)
-    )
-      throw new AlcCompileError(`${FILE}(1,1): error AL0118: the mutant does not compile`);
-  }
   private deploys = 0;
   async buildTools(): Promise<BuildTools> {
     return this.tools;
@@ -105,9 +93,9 @@ class ResourceBackend implements ExecutionBackend {
   /** As the al-runner-v3 backend answers it (R886, R1435). */
   async resumeInputs(): Promise<ResumeInputs> {
     return {
-      dotnetSidecar: this.sidecar,
+      dotnetSidecar: "none",
       downloadDemoData: true,
-      testFiles: { "data.txt": this.data },
+      testFiles: { "data.txt": "lax" },
       ownFiles: [],
     };
   }
@@ -132,17 +120,13 @@ class ResourceBackend implements ExecutionBackend {
     const manifest = JSON.parse(
       await readFile(join(instrumentedDir, "mutant-manifest.json"), "utf8"),
     ) as MutantManifest;
-    this.compile(manifest);
     this.byId = new Map(manifest.mutants.map((m) => [m.mutantId, m]));
     this.resource = await readFile(join(instrumentedDir, "res", "rule.txt"), "utf8");
     this.deploys += 1;
     await this.onDeploy(this.deploys);
     return null;
   }
-  async compileCheck(dir: string): Promise<void> {
-    this.breaks?.();
-    this.compile(JSON.parse(await readFile(join(dir, "mutant-manifest.json"), "utf8")));
-  }
+  async compileCheck(): Promise<void> {}
   async activate(id: string | null): Promise<void> {
     const m = id === null ? null : this.byId.get(id);
     if (m === undefined) throw new Error(`ResourceBackend: ${id} is not in the deployed manifest`);
@@ -175,7 +159,7 @@ class ResourceBackend implements ExecutionBackend {
       };
     }
     const dll = this.dll === undefined ? "" : await readFile(this.dll, "utf8");
-    const strict = [this.resource, this.data, this.sidecar, dll].includes("strict");
+    const strict = [this.resource, dll].includes("strict");
     const fails = this.active.startLine === S && strict;
     return {
       ref,
@@ -206,22 +190,16 @@ async function world(store = new ResultsStore(":memory:")) {
     stopAtLater: boolean,
     extra: object = {},
     test: {
-      data?: string;
-      sidecar?: string;
       tools?: BuildTools;
       onDeploy?: (nth: number) => void | Promise<void>;
-      breaks?: () => void;
       dll?: string;
     } = {},
   ) => {
     await Bun.write(join(dirs.projectDir, "res", "rule.txt"), resource);
     const backend = new ResourceBackend(
       stopAtLater,
-      test.data ?? "lax",
-      test.sidecar ?? "none",
       test.tools ?? {},
       test.onDeploy ?? (() => {}),
-      test.breaks,
       test.dll,
     );
     events.length = 0;
@@ -484,27 +462,18 @@ describe("R1565: a resume after an edit of the app", () => {
 
   test("a mutant the earlier run only skipped as a known survivor is measured, and is not called an error", async () => {
     const run = await world();
-    const skip = { skipKnownSurvivors: true };
     await run("lax", false);
-    expect(await run("lax", true, skip)).toEqual({ verdict: "known-survivor", ran: false });
-    run.store.db.run("UPDATE runs SET finished_at = NULL, config_fingerprint = 'x' WHERE id = 1"); // no history any more
-    run.store.db.run("UPDATE runs SET finished_at = NULL WHERE id = 2"); // as if it died at its very end
-    const { n } = run.store.db
-      .query("SELECT COUNT(*) AS n FROM mutants WHERE run_id = 2 AND verdict = 'known-survivor'")
-      .get() as { n: number };
-    // One verdict that a resume can carry: a run with none is not resumable.
-    run.store.db.run(
-      "UPDATE mutants SET verdict = 'survived' WHERE id = (SELECT MAX(id) FROM mutants WHERE run_id = 2)",
-    );
-    expect(await run("lax", false, { ...skip, resume: 2 })).toEqual({
-      verdict: "survived",
-      ran: true,
-    });
+    run.store.db.run("UPDATE runs SET finished_at = NULL WHERE id = 1"); // as if it died at its very end
+    // Rows as an older LethAL left them (R1565). The last one stays: a run with no verdict to carry is not resumable.
+    const skipped = run.store.db.run(
+      "UPDATE mutants SET verdict = 'known-survivor' WHERE verdict = 'survived' AND id < (SELECT MAX(id) FROM mutants WHERE verdict = 'survived')",
+    ).changes;
+    expect(skipped).toBeGreaterThan(1);
+    expect(await run("lax", false, { resume: 1 })).toEqual({ verdict: "survived", ran: true });
     const [line] = run.warned("resume-reusing-run");
-    expect(line).toMatch(
-      / \d+ mutant\(s\) that run 2 skipped as known survivors were not measured/,
+    expect(line).toContain(
+      ` ${skipped} mutant(s) that run 1 skipped as known survivors were not measured`,
     );
-    expect(n).toBeGreaterThan(1);
     expect(line).not.toContain("prior 'error' verdict(s)");
   });
 
@@ -528,7 +497,6 @@ describe("R1565: a resume after an edit of the app", () => {
 
 describe("R1523: another LethAL, compiler or client driver", () => {
   const resume = { resume: "last" };
-  const skip = { skipKnownSurvivors: true };
   const OTHER = "f".repeat(64);
 
   test("another LethAL: a resume stops and names the way on; nothing is run", async () => {
@@ -553,16 +521,6 @@ describe("R1523: another LethAL, compiler or client driver", () => {
     run.store.db.run("UPDATE runs SET build_inputs = NULL WHERE id = 1");
     for (const how of [resume, { resume: 1 }])
       await expect(run("strict", false, how)).rejects.toThrow("before R1523");
-  });
-
-  test("a finished run that recorded nothing: history skips nothing and says so", async () => {
-    const run = await world();
-    await run("lax", false);
-    run.store.db.run("UPDATE runs SET build_inputs = NULL WHERE id = 1");
-    expect(await run("lax", false, skip)).toEqual({ verdict: "survived", ran: true });
-    expect(run.warned("history-backend-build-changed")).toEqual([
-      expect.stringContaining("before R1523"),
-    ]);
   });
 
   test("another client driver: a resume stops", async () => {
@@ -610,20 +568,6 @@ describe("R1523: another LethAL, compiler or client driver", () => {
     );
   });
 
-  test("R1546: another company: history skips nothing and says so; the same one skips", async () => {
-    const run = await world();
-    const inA = { tools: { company: "A" } };
-    await run("lax", false, {}, inA);
-    expect(await run("lax", false, skip, inA)).toEqual({ verdict: "known-survivor", ran: false });
-    expect(await run("lax", false, skip, { tools: { company: "B" } })).toEqual({
-      verdict: "survived",
-      ran: true,
-    });
-    expect(run.warned("history-backend-build-changed")).toEqual([
-      expect.stringContaining('its company: "A", now "B"'),
-    ]);
-  });
-
   test("R1546: another company: a stored baseline is not reused; the same one is", async () => {
     for (const [company, notReused] of [
       ["A", 0],
@@ -641,16 +585,6 @@ describe("R1523: another LethAL, compiler or client driver", () => {
       for (const s of said) expect(s).toContain('its company: "A", now "B"');
       expect(run.warned("resume-baseline-reused")).toHaveLength(1 - notReused);
     }
-  });
-
-  test("another LethAL: history skips nothing and says so", async () => {
-    const run = await world();
-    await run("lax", false);
-    run.recorded(1, { lethal: OTHER });
-    expect(await run("lax", false, skip)).toEqual({ verdict: "survived", ran: true });
-    expect(run.warned("history-backend-build-changed")).toEqual([
-      expect.stringContaining("another LethAL"),
-    ]);
   });
 
   test("another compiler: a resume goes on, takes nothing over, and says so by name", async () => {
@@ -686,15 +620,6 @@ describe("R1523: another LethAL, compiler or client driver", () => {
     expect(await run("strict", false, resume, { tools })).toEqual({
       verdict: "killed",
       ran: false,
-    });
-  });
-
-  test("another compiler: history skips nothing", async () => {
-    const run = await world();
-    await run("lax", false, {}, { tools: { alc: "18.1.1" } });
-    expect(await run("lax", false, skip, { tools: { alc: "18.1.2" } })).toEqual({
-      verdict: "survived",
-      ran: true,
     });
   });
 
@@ -749,25 +674,17 @@ describe("R1523: a store the LethAL before it wrote", () => {
 
   // The old run measured the very files `world` writes, and is given this build's identity scheme, so only the missing
   // record can stop the reuse.
-  test("it lends nothing: history runs every survivor again, a resume is refused with the way on", async () => {
+  test("it lends nothing: a resume is refused with the way on", async () => {
     const store = new ResultsStore(await oldStore());
     const run = await world(store);
-    await run("strict", true); // run 2, for this folder's config fingerprint and server; never finished, so history skips it
-    const here = (finished: string) =>
-      store.db.run(
-        `UPDATE runs SET project_path = ?, finished_at = ${finished}, (config_fingerprint, resource_key, identity_scheme) = (SELECT config_fingerprint, resource_key, identity_scheme FROM runs WHERE id = 2) WHERE id = 1`,
-        [run.dirs.projectDir],
-      );
-    here("NULL");
+    await run("strict", true); // run 2, for this folder's config fingerprint and server
+    store.db.run(
+      "UPDATE runs SET project_path = ?, finished_at = NULL, (config_fingerprint, resource_key, identity_scheme) = (SELECT config_fingerprint, resource_key, identity_scheme FROM runs WHERE id = 2) WHERE id = 1",
+      [run.dirs.projectDir],
+    );
     const refused = run("strict", false, { resume: 1 });
     await expect(refused).rejects.toThrow("did not record which LethAL made it");
     await expect(refused).rejects.toThrow("Drop the resume flag to run from scratch");
-    here("started_at");
-    await run("strict", false, { skipKnownSurvivors: true });
-    expect(run.later()).toBe("survived"); // not `known-survivor`
-    expect(run.warned("history-backend-build-changed")).toEqual([
-      expect.stringContaining("did not record which LethAL made it"),
-    ]);
     store.close();
   });
 });
@@ -956,30 +873,6 @@ describe("R1523: a file edited while the run is on", () => {
     });
   }
 
-  // The survivors history may lend are read before the build. This batch is built twice, with the change in between.
-  for (const changes of [false, true]) {
-    test(`history, a batch built again without a breaking mutant, the compiler ${changes ? "replaced in between: the survivor is measured" : "the same: the survivor is skipped"}`, async () => {
-      const run = await world();
-      const tools: { alc: string } = { alc: "18.1.1" };
-      await run("lax", false, {}, { tools });
-      const again = await run(
-        "lax",
-        false,
-        { skipKnownSurvivors: true },
-        {
-          tools,
-          breaks: () => {
-            if (changes) tools.alc = "18.1.2";
-          },
-        },
-      );
-      expect(run.later()).toBe("error"); // the mutant that does not compile
-      expect(again).toEqual(
-        changes ? { verdict: "survived", ran: true } : { verdict: "known-survivor", ran: false },
-      );
-    });
-  }
-
   test("the compiler gives no version once: no change", async () => {
     const run = await twoBatches();
     let failNext = false;
@@ -1030,7 +923,6 @@ describe("R1526: a .NET DLL replaced in an assembly probing folder", () => {
   beforeAll(async () => {
     await initParser();
   });
-  const skip = { skipKnownSurvivors: true };
 
   /** The project's DLL in its own folder, a second folder, and `go`: one run whose test calls that DLL. */
   async function dllWorld() {
@@ -1062,15 +954,6 @@ describe("R1526: a .NET DLL replaced in an assembly probing folder", () => {
         expect(said).toContain("--resume-run 1");
         expect(run.warned("resume-baseline-reused")).toEqual([]);
       }
-  });
-
-  test("history: a survivor measured with the old DLL is measured again", async () => {
-    const { dll, go } = await dllWorld();
-    await Bun.write(dll, "lax!!!");
-    expect(await go(false)).toEqual({ verdict: "survived", ran: true });
-    expect(await go(false, skip)).toEqual({ verdict: "known-survivor", ran: false }); // control
-    await Bun.write(dll, "strict");
-    expect(await go(false, skip)).toEqual({ verdict: "killed", ran: true });
   });
 
   test("the size and the date say nothing, and the same DLL copied again is no change", async () => {
@@ -1181,53 +1064,6 @@ describe("R1526: a .NET DLL replaced in an assembly probing folder", () => {
       const again = await go(false, { resume: 1, maxGuardsPerBatch: 1 });
       expect(again).toEqual({ verdict: text === "strict" ? "killed" : "survived", ran: true });
       expect(run.warned("resume-other-build")).toHaveLength(1);
-    }
-  });
-});
-
-describe("R1523: history lends nothing across a change of the test project's other files or the .NET helper", () => {
-  const skip = { skipKnownSurvivors: true };
-
-  test("control: with nothing changed the survivor is skipped", async () => {
-    const run = await world();
-    expect(await run("lax", false)).toEqual({ verdict: "survived", ran: true });
-    expect(await run("lax", false, skip)).toEqual({ verdict: "known-survivor", ran: false });
-  });
-
-  test("another data file of the test project: the survivor is measured again", async () => {
-    const run = await world();
-    expect(await run("lax", false)).toEqual({ verdict: "survived", ran: true });
-    expect(await run("lax", false, skip, { data: "strict" })).toEqual({
-      verdict: "killed",
-      ran: true,
-    });
-  });
-
-  test("another .NET helper: the survivor is measured again", async () => {
-    const run = await world();
-    expect(await run("lax", false)).toEqual({ verdict: "survived", ran: true });
-    expect(await run("lax", false, skip, { sidecar: "strict" })).toEqual({
-      verdict: "killed",
-      ran: true,
-    });
-  });
-
-  test("R1547: the warning names what changed; a run that did not record the files or the settings lends nothing", async () => {
-    const was = "json_set(resume_inputs,";
-    for (const [stored, named] of [
-      [`${was} '$.testFiles', json('{"data.txt":"old"}'))`, "data.txt (changed)"],
-      [
-        `${was} '$.downloadDemoData', json('false'))`,
-        "downloadDemoData changed from false to true",
-      ],
-      ["json_remove(resume_inputs, '$.testFiles')", "did not record the files of the test project"],
-      ["NULL", "did not record its al-runner-v3 settings"],
-    ] as const) {
-      const run = await world();
-      await run("lax", false);
-      run.store.db.run(`UPDATE runs SET resume_inputs = ${stored} WHERE id = 1`);
-      expect(await run("lax", false, skip)).toEqual({ verdict: "survived", ran: true });
-      expect(run.warned("history-backend-build-changed")).toEqual([expect.stringContaining(named)]);
     }
   });
 });

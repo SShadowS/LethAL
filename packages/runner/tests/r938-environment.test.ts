@@ -133,7 +133,6 @@ describe("R938: which environment is chosen", () => {
           backendKind: "al-runner-v3",
           dbPath: "db",
           configPath: "cfg",
-          skipKnownSurvivors: false,
           workers: 1,
           keepEnv: false,
           allowExpiringEnv: false,
@@ -194,7 +193,6 @@ describe("R938: argv and fingerprint", () => {
       projectDir: "/p",
       testDir: "/t",
       backend: "al-runner-v3",
-      skipKnownSurvivors: false,
       identityScheme: 1,
       selectorIds: { selectorId: 1, controlId: 2, tableId: 3 },
     };

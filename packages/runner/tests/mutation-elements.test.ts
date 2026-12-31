@@ -189,7 +189,7 @@ describe("R178: the qualifications survive the projection", () => {
       unplaceable: new Set(),
       likelyEquivalent: new Set(),
     });
-    expect(d).toMatch(/PRIOR run/);
+    expect(d).toMatch(/EARLIER run by an older LethAL; it was not executed in this one/);
   });
 
   test("an ordinary mutant gets NO description, so the field means something", () => {

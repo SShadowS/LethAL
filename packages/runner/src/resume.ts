@@ -201,8 +201,7 @@ export interface ResumeIndex {
  * **A key seen more than once is dropped, not merged.** The identity tuple is
  * `(astHash, codeunitName, operatorName, operatorMajor)`, and two textually identical statements in
  * one codeunit mutated by one operator produce the same tuple — legal, and not rare in real AL
- * (`Rec.Modify(true);` twice in a procedure). `priorSurvivorKeys` can treat that as a set because
- * it only asks "was any such key a survivor". A resume must answer "what was THIS mutant's
+ * (`Rec.Modify(true);` twice in a procedure). A resume must answer "what was THIS mutant's
  * verdict", and a colliding key cannot. Carrying either row's verdict onto both mutants would
  * fabricate a measurement — this project's signature bug — so both are re-executed instead. The
  * count is reported, never silent.
@@ -398,8 +397,7 @@ export function carriedVerdictFor(
  * Two runs with the same fingerprint measured the same thing; a resume across differing
  * fingerprints would mix scopes. `only` and `testsOnly` are the sharp cases — `--tests-only`
  * narrows the baseline and can manufacture a survivor (R45), so a run narrowed one way must never
- * inherit verdicts from a run narrowed another. `skipKnownSurvivors` is in for the same reason: it
- * changes which mutants were executed at all.
+ * inherit verdicts from a run narrowed another.
  *
  * Deliberately NOT included: `maxGuardsPerBatch`. It changes how the artifact is SPLIT, never what
  * any mutant means — and since verdicts are carried by identity rather than by mutant code (see
@@ -456,7 +454,6 @@ export interface SessionFingerprintInput {
    *  byte for byte. R424: `"split-v1"` when a discovered TEST comes from a split-header procedure
    *  (a split helper alone does not set it); every combination is listed so none can be lost. */
   readonly testDiscovery?: TestDiscoveryMarker;
-  readonly skipKnownSurvivors: boolean;
   /**
    * R325: the identity scheme this session's keys are made under (`IDENTITY_SCHEME`). ALWAYS in
    * the digest, unlike R127's conditional keys: those were added so an old store kept resuming,
@@ -594,7 +591,9 @@ export function sessionFingerprint(input: SessionFingerprintInput): string {
       ? { testBuildSymbols: [...input.testBuildSymbols].sort() }
       : {}),
     ...(input.testDiscovery !== undefined ? { testDiscovery: input.testDiscovery } : {}),
-    skipKnownSurvivors: input.skipKnownSurvivors,
+    // R1565: the flag is gone. The key stays, always false, so every run stored without the flag keeps its digest, and
+    // one stored with it still never matches.
+    skipKnownSurvivors: false,
     identityScheme: input.identityScheme,
     // R354: conditional, see `SessionFingerprintInput.coverageMode`.
     ...(input.coverageMode !== undefined ? { coverageMode: input.coverageMode } : {}),
