@@ -57,7 +57,7 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
   - a file of the test app that is not `.al`, such as a layout or a resource: this too makes every test new.
 
   It still does not see a new order of the tests in a codeunit.
-- **The digest scheme is v5** (R687, R1541): `lethal verify` refuses a source run recorded before this version once; run the
+- **The digest scheme is v5** (R687, R1541, R1573): `lethal verify` refuses a source run recorded before this version once; run the
   source session again.
 - **LethAL Control 1.0.0.36 adds `InstalledApps`** (R687); `bun scripts/bc-linux-setup.ts` publishes it. It is needed to
   record test digests and to verify. An older control (1.0.0.29 is still the minimum) runs as before, but the run records

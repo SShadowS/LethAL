@@ -863,9 +863,16 @@ that should kill a survivor, `lethal verify`, and repeat until verify exits `0`.
 `lethal run` makes the record. LethAL never writes the test; you do.
 
 **What `verify` counts as an edited test** (R1541, R1573): an edit of the test, of any test-app code that it reaches, or of the
-`using`, `#define`, `#if` and `#pragma` lines around that code. Some edits make EVERY test new: an enum, an interface, a `dotnet`
-type, an event subscriber, and any file of the test app that is not `.al`, such as a report layout or a resource file. Then use
-`lethal run`, or raise `--max-new-tests`.
+`using`, `#define`, `#if` and `#pragma` lines around that code. Some edits make EVERY test new, because LethAL cannot tell which test
+feels them. Then use `lethal run`, or raise `--max-new-tests`. They are an edit of:
+
+- an event subscriber, or an install or upgrade codeunit;
+- an extension object, an enum, an interface, a control add-in, a permission set or a `dotnet` type;
+- a codeunit whose header is split by `#if`;
+- any file of the test app that is not `.al`, such as a report layout or a resource file, or app.json's `resourceFolders`.
+
+If you change such a file, publish the test app before you run. When the published test app holds a file that is not in the
+folder, `verify` takes every test for new after that run.
 
 **`verify` does not see a new ORDER of the tests in a codeunit** (R1541). It runs chosen tests, not whole codeunits, so it cannot
 repeat what an earlier test leaves behind for a later one. If your tests build on each other, use `lethal run` after you move one.
