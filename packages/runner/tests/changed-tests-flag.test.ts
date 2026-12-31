@@ -747,7 +747,7 @@ describe("--changed-tests, a whole session", () => {
       [lost, "LOST"],
       [open, "not killed by the changed tests"],
     ])
-      expect(beside.text).toContain(`  ${n} of those ${what} have a mark beside them`);
+      expect(beside.text).toContain(`  ${n} of those ${what} have a note beside them`);
     expect(beside.text).toContain(`The first: ${near}`);
   });
 

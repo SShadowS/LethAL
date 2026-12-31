@@ -473,147 +473,11 @@ describe("R1588: the table", () => {
     outcome: "timeout",
     ...(startCoverage !== undefined ? { startCoverage } : {}),
   });
-  const early = row(T, [], "fail").verdict;
-  const V_IS = {
-    "changed or new": 1,
-    "unchanged, in a changed codeunit": 1,
-    "unchanged, in another codeunit": 2,
-  };
-  const KNOWN = {
-    "it covered the mutant in the older run": early,
-    "it passed and reached it in the first run": early,
-    "its lines now reach it": row(T, BOTH, "fail").verdict,
-    "its codeunit's start reaches it": cut(covers(...BOTH)),
-    "its lines are not known": cut(),
-    "it stopped early elsewhere": early,
-  };
-  type Row = [keyof typeof V_IS, keyof typeof KNOWN, string, string, string];
-  test.each<Row>([
-    [
-      "changed or new",
-      "it covered the mutant in the older run",
-      "not known",
-      "not known",
-      "not-killed, V beside",
-    ],
-    [
-      "changed or new",
-      "it passed and reached it in the first run",
-      "not known",
-      "not known",
-      "not known",
-    ],
-    ["changed or new", "its lines now reach it", "not known", "not known", "not-killed, V beside"],
-    [
-      "changed or new",
-      "its codeunit's start reaches it",
-      "not known",
-      "not known",
-      "not-killed, V beside",
-    ],
-    ["changed or new", "its lines are not known", "not known", "not known", "not-killed, V beside"],
-    [
-      "changed or new",
-      "it stopped early elsewhere",
-      "LOST, V beside",
-      "not known",
-      "not-killed, V beside",
-    ],
-    [
-      "unchanged, in a changed codeunit",
-      "it covered the mutant in the older run",
-      "not known",
-      "not-reached",
-      "not-killed",
-    ],
-    [
-      "unchanged, in a changed codeunit",
-      "it passed and reached it in the first run",
-      "not known",
-      "not known",
-      "not known",
-    ],
-    [
-      "unchanged, in a changed codeunit",
-      "its lines now reach it",
-      "not known",
-      "not known",
-      "not-killed, V beside",
-    ],
-    [
-      "unchanged, in a changed codeunit",
-      "its codeunit's start reaches it",
-      "not known",
-      "not known",
-      "not-killed, V beside",
-    ],
-    [
-      "unchanged, in a changed codeunit",
-      "its lines are not known",
-      "LOST",
-      "not-reached",
-      "not-killed",
-    ],
-    [
-      "unchanged, in a changed codeunit",
-      "it stopped early elsewhere",
-      "LOST",
-      "not-reached",
-      "not-killed",
-    ],
-    [
-      "unchanged, in another codeunit",
-      "it covered the mutant in the older run",
-      "not known",
-      "not-reached",
-      "not-killed",
-    ],
-    [
-      "unchanged, in another codeunit",
-      "its lines now reach it",
-      "not known",
-      "not-reached",
-      "not-killed",
-    ],
-    [
-      "unchanged, in another codeunit",
-      "its codeunit's start reaches it",
-      "not known",
-      "not-reached",
-      "not-killed",
-    ],
-    [
-      "unchanged, in another codeunit",
-      "its lines are not known",
-      "LOST",
-      "not-reached",
-      "not-killed",
-    ],
-    [
-      "unchanged, in another codeunit",
-      "it stopped early elsewhere",
-      "LOST",
-      "not-reached",
-      "not-killed",
-    ],
-  ])("V is %s, and %s", async (is, known, lost, notReached, notKilled) => {
-    const V = ref(V_IS[is], "V");
-    const red: ProbeRow = { ref: V, verdict: KNOWN[known] };
-    const mine = V.codeunitId === 1;
-    const passed = known === "it passed and reached it in the first run";
-    const then = known === "it covered the mutant in the older run";
-    const changed: ChangedTests = {
-      ...CHANGED,
-      added: is === "changed or new" ? [V] : [],
-      codeunits: [T, N, ...(mine ? [V] : [])],
-    };
-    const run = await planned({
-      changed,
-      was: then ? but(1, { coveringTests: ["Tests 1.T", `Tests ${V.codeunitId}.V`] }) : was,
-      tests: [T, N, U, V],
-      probe: async () => [...PROBE, ...(mine ? [passed ? row(V, BOTH) : red] : [])],
-    });
-    const check = checkAgainstBaseline(run, [...PROBE, row(U, ["Killed by U"]), red], new Map());
+  const elsewhere = row(T, ["Not Reached"], "fail").verdict;
+  /** What becomes of the older kill of M1 (`claim`), and what is said of M3, which only the changed codeunits' tests meet. */
+  const judge = async (over: Over, baseline: readonly ProbeRow[]) => {
+    const run = await planned(over);
+    const check = checkAgainstBaseline(run, baseline, new Map());
     const older = {
       run: { id: 1 },
       skipped: 0,
@@ -621,10 +485,9 @@ describe("R1588: the table", () => {
     } as unknown as Parameters<typeof plannedRecord>[0]["older"];
     const [m1] = run.mutants;
     if (m1 === undefined) throw new Error("no M1");
-
-    for (const verdict of ["survived", "no-coverage"] as const) {
+    const claims = (["survived", "no-coverage"] as const).map((verdict) => {
       const record = foldChangedTests({
-        planned: plannedRecord({ older, appChanged: false, changed, probeMs: 1, run }),
+        planned: plannedRecord({ older, appChanged: false, changed: run.changed, probeMs: 1, run }),
         older: olderRecord(run),
         checks: [{ batchIndex: 0, ...checkedRecord(run, check) }],
         answers: [],
@@ -636,31 +499,226 @@ describe("R1588: the table", () => {
         rows?.find((r) => r.mutants.includes("M1"));
       const gone = of(record.older?.settled) as ChangedTestsSettledRow | undefined;
       const open = of(record.older?.notKnown) as ChangedTestsUnknownRow | undefined;
-      const beside = gone?.redTests === undefined ? "" : `, ${gone.redTests.join()} beside`;
-      const name = `Tests ${V.codeunitId}.V`;
-      expect(gone !== undefined ? `LOST${beside}` : `not known: ${open?.why}`).toBe(
-        lost === "not known" ? `not known: ${LEDGER_WHY.mayReach}${name}` : lost.replace("V", name),
+      if (gone === undefined) return `not known: ${open?.why.replace(LEDGER_WHY.mayReach, "")}`;
+      const names = gone.redTests?.join();
+      const said = "did not run to its end, so whether it reaches the mutant is not known: ";
+      const text = changedTestsLines(record).join("\n");
+      expect(text.includes(names === undefined ? said : `${said}${names}`)).toBe(
+        names !== undefined,
       );
-      const said = `did not run to its end, so whether it reaches the mutant is not known: ${name}`;
-      expect(changedTestsLines(record).join("\n").includes(said)).toBe(beside !== "");
-    }
-
+      return names === undefined ? "LOST" : `LOST + ${names}`;
+    });
+    const [claim, other] = claims;
+    expect(other).toBe(claim);
     const answer = (verdict: "survived" | "no-coverage") => {
       const a = answerOf(verdict, run.plan.reached.get("M3") ?? [], check, undefined, "M3");
       const text = "why" in a ? a.why : "note" in a ? a.note : undefined;
-      if (text !== undefined) expect(text).toContain(`Tests ${V.codeunitId}.V`);
-      if (a.answer === "not-known") return "not known";
-      return text === undefined ? a.answer : `${a.answer}, V beside`;
+      return { said: a.answer, text };
     };
     expect(run.plan.reached.has("M3")).toBe(true);
-    expect(answer("no-coverage")).toBe(notReached);
-    expect(answer("survived")).toBe(notKilled);
+    return { claim, noCoverage: answer("no-coverage"), survived: answer("survived") };
+  };
+
+  // Codeunit 1 is the killer's, 3 is another changed one, 2 did not change.
+  const V_IS: Record<string, { cu: number; edited: boolean }> = {
+    "killer's codeunit, changed or new": { cu: 1, edited: true },
+    "killer's codeunit, unchanged": { cu: 1, edited: false },
+    "another codeunit, changed or new": { cu: 3, edited: true },
+    "another changed codeunit, unchanged": { cu: 3, edited: false },
+    "an unchanged codeunit": { cu: 2, edited: false },
+  };
+  /** What is known of V: its row now, and in the first run where that differs. */
+  const KNOWN: Record<string, { now: ProbeRow["verdict"]; first?: ProbeRow["verdict"] }> = {
+    "covered it in the older run": { now: elsewhere },
+    "passed and reached it in the first run": { now: elsewhere, first: row(T, BOTH).verdict },
+    "failed and reached it in the first run": { now: cut(), first: row(T, BOTH, "fail").verdict },
+    "its lines now reach it": { now: row(T, BOTH, "fail").verdict },
+    "its codeunit's start reaches it": { now: cut(covers(...BOTH)) },
+    "its lines are not known": { now: cut() },
+    "stopped early elsewhere": { now: elsewhere },
+    "ran nothing of the app": { now: row(T, [], "fail").verdict },
+  };
+  const TABLE = `
+    killer's codeunit, changed or new   | covered it in the older run            | not known | not known   | not-killed + V
+    killer's codeunit, changed or new   | passed and reached it in the first run | not known | not known   | not known
+    killer's codeunit, changed or new   | failed and reached it in the first run | not known | not known   | not-killed + V
+    killer's codeunit, changed or new   | its lines now reach it                 | not known | not known   | not-killed + V
+    killer's codeunit, changed or new   | its codeunit's start reaches it        | not known | not known   | not-killed + V
+    killer's codeunit, changed or new   | its lines are not known                | not known | not known   | not-killed + V
+    killer's codeunit, changed or new   | stopped early elsewhere                | not known | not known   | not-killed + V
+    killer's codeunit, changed or new   | ran nothing of the app                 | not known | not known   | not-killed + V
+    killer's codeunit, unchanged        | covered it in the older run            | not known | not-reached | not-killed
+    killer's codeunit, unchanged        | passed and reached it in the first run | not known | not known   | not known
+    killer's codeunit, unchanged        | failed and reached it in the first run | not known | not known   | not-killed + V
+    killer's codeunit, unchanged        | its lines now reach it                 | not known | not known   | not-killed + V
+    killer's codeunit, unchanged        | its codeunit's start reaches it        | not known | not known   | not-killed + V
+    killer's codeunit, unchanged        | its lines are not known                | not known | not-reached | not-killed
+    killer's codeunit, unchanged        | stopped early elsewhere                | not known | not-reached | not-killed
+    killer's codeunit, unchanged        | ran nothing of the app                 | not known | not-reached | not-killed
+    another codeunit, changed or new    | covered it in the older run            | not known | not known   | not-killed + V
+    another codeunit, changed or new    | passed and reached it in the first run | not known | not known   | not known
+    another codeunit, changed or new    | failed and reached it in the first run | not known | not known   | not-killed + V
+    another codeunit, changed or new    | its lines now reach it                 | not known | not known   | not-killed + V
+    another codeunit, changed or new    | its codeunit's start reaches it        | not known | not known   | not-killed + V
+    another codeunit, changed or new    | its lines are not known                | not known | not known   | not-killed + V
+    another codeunit, changed or new    | stopped early elsewhere                | LOST + V  | not known   | not-killed + V
+    another codeunit, changed or new    | ran nothing of the app                 | LOST + V  | not known   | not-killed + V
+    another changed codeunit, unchanged | covered it in the older run            | not known | not-reached | not-killed
+    another changed codeunit, unchanged | passed and reached it in the first run | not known | not known   | not known
+    another changed codeunit, unchanged | failed and reached it in the first run | not known | not known   | not-killed + V
+    another changed codeunit, unchanged | its lines now reach it                 | not known | not known   | not-killed + V
+    another changed codeunit, unchanged | its codeunit's start reaches it        | not known | not known   | not-killed + V
+    another changed codeunit, unchanged | its lines are not known                | LOST      | not-reached | not-killed
+    another changed codeunit, unchanged | stopped early elsewhere                | LOST      | not-reached | not-killed
+    another changed codeunit, unchanged | ran nothing of the app                 | LOST      | not-reached | not-killed
+    an unchanged codeunit               | covered it in the older run            | not known | not-reached | not-killed
+    an unchanged codeunit               | its lines now reach it                 | not known | not-reached | not-killed
+    an unchanged codeunit               | its codeunit's start reaches it        | not known | not-reached | not-killed
+    an unchanged codeunit               | its lines are not known                | LOST      | not-reached | not-killed
+    an unchanged codeunit               | stopped early elsewhere                | LOST      | not-reached | not-killed
+    an unchanged codeunit               | ran nothing of the app                 | LOST      | not-reached | not-killed`;
+  const cells = TABLE.trim()
+    .split("\n")
+    .map((line) => line.split("|").map((c) => c.trim()));
+  // W passes and is what changed in codeunit 3 where V did not.
+  const W = ref(3, "W");
+  const wRow = row(W, ["Killed by U"]);
+
+  test.each(cells)("V: %s | %s", async (is, known, lost, notReached, notKilled) => {
+    const [what, facts] = [V_IS[is ?? ""], KNOWN[known ?? ""]];
+    if (what === undefined || facts === undefined) throw new Error("no such row");
+    const V = ref(what.cu, "V");
+    const now: ProbeRow = { ref: V, verdict: facts.now };
+    const first: ProbeRow = { ref: V, verdict: facts.first ?? facts.now };
+    const [own, third] = [what.cu !== 2, what.cu === 3];
+    const name = `Tests ${what.cu}.V`;
+    // Edited or new: both count alike.
+    for (const isNew of what.edited ? [true, false] : [false]) {
+      const changed: ChangedTests = {
+        ...CHANGED,
+        changed: [
+          ...CHANGED.changed,
+          ...(third ? [{ ref: W, causes: ["code" as const] }] : []),
+          ...(what.edited && !isNew ? [{ ref: V, causes: ["code" as const] }] : []),
+        ],
+        added: isNew ? [V] : [],
+        codeunits: [T, N, ...(third ? [W] : []), ...(own ? [V] : [])],
+      };
+      const then = known === "covered it in the older run";
+      const got = await judge(
+        {
+          changed,
+          was: then ? but(1, { coveringTests: ["Tests 1.T", name] }) : was,
+          tests: [T, N, U, ...(third ? [W] : []), V],
+          probe: async () => [...PROBE, ...(third ? [wRow] : []), ...(own ? [first] : [])],
+        },
+        [...PROBE, row(U, ["Killed by U"]), ...(third ? [wRow] : []), now],
+      );
+      expect(got.claim).toBe(
+        lost === "not known" ? `not known: ${name}` : lost?.replace("V", name),
+      );
+      const answers = [got.noCoverage, got.survived].map(({ said, text }) => {
+        if (text !== undefined) expect(text).toContain(name);
+        if (said === "not-known") return "not known";
+        return text === undefined ? said : `${said} + V`;
+      });
+      expect(answers).toEqual([notReached, notKilled].map(String));
+    }
+  });
+
+  const uRow = row(U, ["Killed by U"]);
+  const nRow = row(N, ["Survived"]);
+  const deleted = {
+    changed: { ...CHANGED, changed: [], gone: [T], codeunits: [N] },
+    tests: [N, U],
+    probe: async () => [nRow],
+  };
+  test("a deleted test is no test that does not pass: every one that is left passes, so LOST", async () => {
+    expect((await judge(deleted, [nRow, uRow])).claim).toBe("LOST");
+    const neighbour = {
+      changed: { ...CHANGED, gone: [ref(1, "Gone")], codeunits: [T, N] },
+    };
+    expect((await judge(neighbour, [...PROBE, uRow])).claim).toBe("LOST");
+    expect((await judge(deleted, [row(N, ["Survived"], "fail"), uRow])).claim).toBe(
+      "not known: Tests 1.N",
+    );
+  });
+
+  test("a renamed killer is a new test of its codeunit: red, nobody tried it; green, it was tried", async () => {
+    const V = ref(1, "T New");
+    const renamed = (outcome: TestOutcome) => {
+      const v = row(V, ["Not Reached"], outcome);
+      const over = {
+        changed: { ...deleted.changed, added: [V], codeunits: [V, N] },
+        tests: [V, N, U],
+        probe: async () => [v, nRow],
+      };
+      return judge(over, [v, nRow, uRow]);
+    };
+    expect((await renamed("fail")).claim).toBe("not known: Tests 1.T New");
+    expect((await renamed("pass")).claim).toBe("LOST");
+  });
+
+  test("a test of today without a row did not pass", async () => {
+    const V = ref(2, "V");
+    const over = {
+      tests: [T, N, U, V],
+      was: but(1, {
+        failureNote: "[singleinstance-carry-killed]",
+        coveringTests: ["Tests 1.T", "Tests 2.U"],
+      }),
+    };
+    // The kill took codeunits 1 and 2 together, and V stands in 2.
+    const covers = (check: ReturnType<typeof checkAgainstBaseline>) => check.redCovers.get("M1");
+    const run = await planned(over);
+    expect(covers(checkAgainstBaseline(run, [...PROBE, uRow], new Map()))).toEqual([V]);
+    const all = [...PROBE, uRow, row(V, ["Killed by U"])];
+    expect(covers(checkAgainstBaseline(run, all, new Map()))).toBeUndefined();
+    // In a changed codeunit the check refuses the baseline.
+    expect(() => checkAgainstBaseline(run, [row(T, []), uRow], new Map())).toThrow("Tests 1.N");
+  });
+
+  test("a changed test passes, and nobody knows what its codeunit's start ran: neither claim", async () => {
+    const F = ref(1, "F");
+    const f: ProbeRow = { ref: F, verdict: { outcome: "fail" } };
+    const t: ProbeRow = {
+      ref: T,
+      verdict: { outcome: "pass", coverage: { ...covers("Survived"), startedBy: "F" } },
+    };
+    const over = {
+      changed: { ...CHANGED, codeunits: [F, T, N] },
+      tests: [F, T, N, U],
+      probe: async () => [f, t, nRow],
+    };
+    const got = await judge(over, [f, t, nRow, uRow]);
+    expect(got.claim).toStartWith("not known");
+    expect(got.noCoverage).toEqual({ said: "not-known", text: `${MAY_REACH}Tests 1.F` });
+  });
+
+  test("a new test that ran nothing of the app does not take LOST away from a table's trigger", async () => {
+    const V = ref(3, "V");
+    const inTrigger = mutants.map((m, i) => {
+      if (i > 0) return m;
+      const { procedureName: _p, ...rest } = m;
+      return { ...rest, objectType: "table", procedureName: "", triggerName: "OnInsert" };
+    }) as MutantManifestEntry[];
+    const over = {
+      mutants: inTrigger,
+      was: but(1, { procedureName: "" }),
+      changed: { ...CHANGED, added: [V], codeunits: [T, N, V] },
+      tests: [T, N, U, V],
+      probe: async () => [...PROBE, row(V, [], "fail")],
+    };
+    const run = await planned(over);
+    expect(run.plan.ask.has("M1")).toBe(true);
+    const check = checkAgainstBaseline(run, [...PROBE, uRow, row(V, [], "fail")], new Map());
+    expect(check.redCovers.get("M1")).toBeUndefined();
   });
 });
 
 describe("R1588: the tests that did not pass and may reach a mutant", () => {
   const go = async (red: ProbeRow, over: Over = {}) => {
-    const baseline = [...PROBE.filter((r) => r.ref !== red.ref), red];
+    const baseline = [...PROBE, fRow, row(U, ["Killed by U"]), red];
     const check = checkAgainstBaseline(await planned(over), baseline, new Map());
     const names = (tests: readonly TestMethodRef[]) => tests.map((t) => t.method).join();
     return {
@@ -668,21 +726,31 @@ describe("R1588: the tests that did not pass and may reach a mutant", () => {
       reached: [...check.redReaches].map(([id, tests]) => `${id} ${names(tests)}`),
     };
   };
-  const V = ref(1, "V");
-  const probe = async () => [...PROBE, row(V, [], "fail")];
+  // Not the killer's codeunit: there every test that does not pass counts.
+  const [F, V] = [ref(3, "F"), ref(3, "V")];
+  const fRow = row(F, ["Survived"]);
+  const unchanged = {
+    changed: { ...CHANGED, codeunits: [T, N, F, V] },
+    tests: [T, N, F, V, U],
+    probe: async () => [...PROBE, fRow, row(V, [], "fail")],
+  };
 
   test("its codeunit had another name in the older run", async () => {
+    const thenTests = [T, { ...V, codeunitName: "Old" }];
     const renamed = {
+      ...unchanged,
       was: but(1, { coveringTests: ["Old.V"] }),
-      changed: {
-        ...CHANGED,
-        codeunits: [T, N, V],
-        thenTests: [T, { ...V, codeunitName: "Old" }],
-      },
-      tests: [T, N, V, U],
-      probe,
+      changed: { ...unchanged.changed, thenTests },
     };
     expect(await go(row(V, [], "fail"), renamed)).toEqual({ asked: ["M1 V"], reached: [] });
+    // The killer's codeunit has a new id: it is known by its name of then.
+    const killers = new Map([
+      [1, { ...ref(9, "V"), codeunitName: "Old" }],
+      [2, U],
+    ]);
+    expect(
+      await go(row(V, [], "fail"), { ...unchanged, killers, changed: renamed.changed }),
+    ).toEqual({ asked: ["M1 V"], reached: [] });
   });
 
   test("the start of its codeunit is in the lines of the first test, also when that one passes", async () => {
@@ -690,10 +758,27 @@ describe("R1588: the tests that did not pass and may reach a mutant", () => {
       ref: V,
       verdict: { outcome: "fail", coverage: { ...covers(), startedBy } },
     });
-    const unchanged = { changed: { ...CHANGED, codeunits: [T, N, V] }, tests: [T, N, V, U], probe };
-    expect(await go(failed("T"), unchanged)).toEqual({ asked: [], reached: ["M3 V"] });
-    // No row holds that first test, so nobody knows what the start ran: that counts for a changed test alone.
-    expect(await go(failed("Gone"), unchanged)).toEqual({ asked: [], reached: [] });
+    expect(await go(failed("F"), unchanged)).toEqual({ asked: [], reached: ["M3 V"] });
+    // No row holds that first test, so nobody knows what the start ran, for F either, which passes.
+    expect(await go(failed("Gone"), unchanged)).toEqual({ asked: [], reached: ["M3 V"] });
+    // Out of time, V does not name the first test; another row of its codeunit does.
+    const f = { ref: F, verdict: { outcome: "pass", coverage: covers("Killed by T") } } as const;
+    const g: ProbeRow = {
+      ref: ref(3, "G"),
+      verdict: { outcome: "pass", coverage: { ...covers(), startedBy: "F" } },
+    };
+    const three = {
+      changed: { ...CHANGED, codeunits: [T, N, F, g.ref, V] },
+      tests: [T, N, F, g.ref, V, U],
+      probe: async () => [...PROBE, f, g, row(V, [], "fail")],
+    };
+    const cut: ProbeRow = { ref: V, verdict: { outcome: "timeout" } };
+    const late = checkAgainstBaseline(
+      await planned(three),
+      [...PROBE, row(U, ["Killed by U"]), f, g, cut],
+      new Map(),
+    );
+    expect(late.redCovers.get("M1")).toEqual([V]);
     const edited = { ...unchanged, changed: { ...unchanged.changed, added: [V] } };
     expect(await go(failed("Gone"), edited)).toEqual({ asked: ["M1 V"], reached: ["M3 V"] });
   });

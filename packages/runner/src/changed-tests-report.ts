@@ -42,7 +42,7 @@ export interface ChangedTestsTest {
 
 export interface ChangedTestsLeftSite {
   readonly site: ChangedTestsSite;
-  /** `unknown-reach`: coverage cannot tell. `not-reached-changed`: new or changed code no changed test reaches.
+  /** `unknown-reach`: coverage cannot tell. `not-reached-changed`: new or changed code no changed test that passes reaches.
    *  `probe-missed`: left out by the plan, and the run's baseline says a changed test reaches it. */
   readonly why: "unknown-reach" | "not-reached-changed" | "probe-missed";
 }
@@ -98,7 +98,10 @@ export interface ChangedTestsAnswered {
   readonly answer: "killed" | "not-killed" | "not-reached" | "not-known";
   /** With `not-known`. */
   readonly why?: string;
-  /** With `not-killed`: what LethAL marks the survivor with. It does not take the answer away. */
+  /**
+   * With `not-killed`: what LethAL marks the survivor with, and the changed tests that did not pass (R1588). It does not take
+   * the answer away.
+   */
   readonly note?: string;
   /** `Codeunit.Method`; with `killed`. */
   readonly killingTest?: string;
@@ -497,7 +500,7 @@ function markedLine(what: string, rows: ReadonlyArray<{ readonly note?: string }
   return first === undefined
     ? []
     : [
-        `  ${notes.length} of those ${what} have a mark beside them (the JSON report has each row's note). The first: ${first}`,
+        `  ${notes.length} of those ${what} have a note beside them (the JSON report has each row's note). The first: ${first}`,
       ];
 }
 

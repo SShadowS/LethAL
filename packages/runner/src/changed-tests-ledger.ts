@@ -52,7 +52,7 @@ export interface ChangedTestsRowCheck {
   readonly noLoss: readonly ChangedTestsRowNote[];
   /** Asked rows with a test in their older killer's codeunit that does not pass: it can spoil what a later test shows. */
   readonly spoiled: readonly number[];
-  /** Tests that do not pass now and may reach an asked mutant. */
+  /** Tests that do not pass now, and may reach an asked mutant or stand in the codeunit that killed it then. */
   readonly redCovers: readonly ChangedTestsRedCover[];
 }
 
@@ -161,7 +161,8 @@ export const LEDGER_WHY = {
   noReason: "nothing in this run proves it",
   notMeasured: "its mutant has no result in this run",
   noWalk: "it needed several test codeunits, and they were not tried together now",
-  mayReach: "no test that passes kills it, but tests that do not pass now may reach it: ",
+  mayReach:
+    "no test that passes kills it, but tests that do not pass now may reach it, or stand in the codeunit that killed it then: ",
   appChanged:
     "the app changed since, or that is not known, so its old killer may not kill it any more, and this run did not measure it",
   buildChanged:
@@ -286,8 +287,8 @@ export function ledgerOf(f: LedgerFacts): ChangedTestsOlder {
     const may = [...new Set(r.mutants.flatMap((m) => redCovers.get(m) ?? []))];
     const red = [...new Set([...may, ...f.editedRed])];
     const said = settle(r);
-    // R1588: "lost" speaks of the tests that killed it or may have: a changed test that stopped early elsewhere stands beside
-    // it. That no test reaches an older error speaks of every test.
+    // R1588: "lost" speaks of the codeunit that killed it and of the tests that may reach it: a changed test of another
+    // codeunit that stopped early elsewhere stands beside it. That no test reaches an older error speaks of every test.
     const against =
       said === "held" || !("now" in said) || said.now === "killed"
         ? []

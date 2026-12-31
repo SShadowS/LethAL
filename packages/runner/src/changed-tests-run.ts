@@ -148,14 +148,16 @@ export interface BaselineCheck {
   /** Asked rows with a test in their older killer's codeunit that does not pass: it can spoil what a later test shows. */
   readonly spoiled: readonly number[];
   /**
-   * Asked mutant -> the tests that do not pass now and may reach it (R1588): they covered it in the older run or in the
-   * probe, or the lines they ran now, or those of their codeunit's start, reach it. Where nobody knows what a test ran, it
-   * counts when it is changed or new itself. A trigger is placed by its object, as everywhere in this check.
+   * Asked mutant -> the tests that do not pass now and stand against "lost" (R1588). First, each one in a codeunit that made
+   * the older kill. Then those that may reach the mutant: they covered it in the older run or in the probe, or the lines they
+   * ran now, or those of their codeunit's start, reach it. Where nobody knows what a test ran, it counts when it is changed
+   * or new itself. A trigger is placed by its object, as everywhere in this check.
    */
   readonly redCovers: ReadonlyMap<string, readonly TestMethodRef[]>;
   /**
    * The same for the mutants that only the changed codeunits' tests are asked about, and only of those tests. Here every
-   * changed or new test that does not pass counts: it stopped early, so nobody knows what it reaches.
+   * changed or new test that does not pass counts: it stopped early, so nobody knows what it reaches. So does every test of
+   * a codeunit whose start nobody knows, if another test there passes.
    */
   readonly redReaches: ReadonlyMap<string, readonly TestMethodRef[]>;
 }
@@ -183,6 +185,41 @@ export const BASELINE_WHY = {
   byObject: "coverage places it by its object only (most often: a trigger)",
   mayBeRed: "a test that may have killed it then does not pass now",
 } as const;
+
+const refsOf = (rows: readonly ProbeRow[]): readonly TestMethodRef[] => rows.map((r) => r.ref);
+
+/**
+ * Each row's own lines with those of its codeunit's start (R1431), as rows that pass, so that `reachOf` reads them.
+ * `blind`: tests of which some lines are not known. A row that ran nothing of the app reaches nothing, and is left out: a
+ * suite of such rows alone would read as "coverage cannot tell".
+ */
+function asIfGreen(all: readonly ProbeRow[]): {
+  readonly rows: readonly ProbeRow[];
+  readonly blind: ReadonlySet<string>;
+} {
+  const starts = startLinesOf(all);
+  // A test that ran out of time does not name its codeunit's first test; another row of the codeunit does.
+  const ofCodeunit = new Map<number, CoverageMap | "unknown">();
+  for (const { ref } of all) {
+    const start = starts.get(testKeyOf(ref));
+    if (start !== undefined) ofCodeunit.set(ref.codeunitId, start);
+  }
+  const blind = new Set<string>();
+  const rows = all.flatMap(({ ref, verdict: v }): ProbeRow[] => {
+    const start = starts.get(testKeyOf(ref)) ?? v.startCoverage ?? ofCodeunit.get(ref.codeunitId);
+    if (v.coverage === undefined || start === "unknown") blind.add(testDigestKey(ref));
+    const parts = [v.coverage, start].flatMap((c) =>
+      c === undefined || c === "unknown" ? [] : [c],
+    );
+    const entries = parts.flatMap((c) => c.entries);
+    const namingGaps = parts.flatMap((c) => c.namingGaps ?? []);
+    const [first] = parts;
+    if (first === undefined || entries.length + namingGaps.length === 0) return [];
+    const coverage: CoverageMap = { granularity: first.granularity, entries, namingGaps };
+    return [{ ref, verdict: { outcome: "pass", coverage } }];
+  });
+  return { rows, blind };
+}
 
 /** What the run's own baseline says of the plan. `refused`: as in `planChangedTests`. */
 export function checkAgainstBaseline(
@@ -222,7 +259,12 @@ export function checkAgainstBaseline(
 
   const mine = new Set(codeunits.map(testDigestKey));
   // By id, over the whole suite: a codeunit can have a new name, and an unchanged test can have been the killer.
-  const red = [...run.probe, ...baseline].filter((r) => r.verdict.outcome !== "pass");
+  const met = new Set(refs.map(testDigestKey));
+  // A test of today without a row did not run: that is "does not pass", never "nothing is red" (R1588).
+  const absent = run.tests
+    .filter((t) => !met.has(testDigestKey(t)))
+    .map((ref): ProbeRow => ({ ref, verdict: { outcome: "error" } }));
+  const red = [...run.probe, ...baseline, ...absent].filter((r) => r.verdict.outcome !== "pass");
   const today = new Set(run.tests.map(testDigestKey));
   const redKeys = new Set(red.map((r) => testDigestKey(r.ref)));
   const redNames = new Set(red.map((r) => qualified(r.ref)));
@@ -255,68 +297,82 @@ export function checkAgainstBaseline(
     .filter((o) => o.asked && o.killer !== undefined && redCodeunits.has(o.killer.codeunitId))
     .map((o) => o.row.rowId);
 
-  // R1588: a red test's lines and those of its codeunit's start (R1431), read as if it had passed.
-  const redRows = baseline.filter((r) => r.verdict.outcome !== "pass");
-  const starts = startLinesOf(baseline);
-  /** The red tests of which some of the lines are not known. */
-  const blind = new Set<string>();
-  const asIfGreen = redRows.flatMap(({ ref, verdict: v }): ProbeRow[] => {
-    const start = starts.get(testKeyOf(ref)) ?? v.startCoverage;
-    const parts = [v.coverage, start].flatMap((c) =>
-      c === undefined || c === "unknown" ? [] : [c],
-    );
-    const [first] = parts;
-    if (v.coverage === undefined || start === "unknown") blind.add(testDigestKey(ref));
-    if (first === undefined) return [];
-    const coverage: CoverageMap = {
-      granularity: first.granularity,
-      entries: parts.flatMap((c) => c.entries),
-      namingGaps: parts.flatMap((c) => c.namingGaps ?? []),
-    };
-    return [{ ref, verdict: { outcome: "pass", coverage } }];
-  });
+  // R1588: from here on, what the tests that do not pass now take away. The table is in the record.
+  const redRefs = refsOf([...baseline, ...absent].filter((r) => r.verdict.outcome !== "pass"));
   const reachable = run.mutants.filter(
     (m) => run.plan.ask.has(m.mutantId) || run.plan.reached.has(m.mutantId),
   );
-  const refsOf = (rows: readonly ProbeRow[]) => rows.map((r) => r.ref);
-  const redReach =
-    asIfGreen.length === 0 ? undefined : reachOf(refsOf(asIfGreen), asIfGreen, reachable, refused);
-  // What a test that is red only now ran when it passed, in this run's probe.
-  const probeReach =
-    run.probe.length === 0 ? undefined : reachOf(refsOf(run.probe), run.probe, reachable, refused);
+  const now = asIfGreen([...baseline, ...absent]);
+  // What it ran in this run's first run: it may fail earlier now, or run out of time and keep no lines.
+  const then = asIfGreen(run.probe);
+  const reachBy = ({ rows }: typeof now, wanted: ReadonlySet<string>) => {
+    const of = rows.filter((r) => wanted.has(testDigestKey(r.ref)));
+    return of.length === 0 ? undefined : reachOf(refsOf(of), of, reachable, refused);
+  };
+  const redNow = new Set(redRefs.map(testDigestKey));
+  const [redReach, probeReach] = [reachBy(now, redNow), reachBy(then, redNow)];
   const edited = new Set(
     [...run.changed.changed.map((c) => c.ref), ...run.changed.added].map(testDigestKey),
+  );
+  // A changed test that passes, but whose codeunit's start nobody knows: only the codeunit's first test could say it.
+  const startLost = new Set(
+    baseline
+      .filter((r) => r.verdict.outcome === "pass" && now.blind.has(testDigestKey(r.ref)))
+      .map((r) => r.ref.codeunitId),
   );
   // The older run's covering tests, by name: a codeunit can have another name now.
   const namesThen = new Map<string, string[]>();
   for (const t of run.changed.thenTests)
     namesThen.set(testDigestKey(t), [...(namesThen.get(testDigestKey(t)) ?? []), qualified(t)]);
   const metThen = new Map<string, Set<string>>();
+  const killsOf = new Map<string, OlderRow[]>();
   for (const o of run.plan.older)
-    for (const id of o.mutants)
+    for (const id of o.mutants) {
       metThen.set(id, new Set([...(metThen.get(id) ?? []), ...(o.row.coveringTests ?? [])]));
+      if (isKill(o.row)) killsOf.set(id, [...(killsOf.get(id) ?? []), o]);
+    }
+  /**
+   * Whether `t` stands in a codeunit that made the older kill. Its tests share variables and run in order, so the kill never
+   * rested on the killer alone. By id or by name, of today or of then: a codeunit can change either.
+   */
+  const besideKiller = ({ killer, row }: OlderRow, t: TestMethodRef): boolean => {
+    if (killer?.codeunitId === t.codeunitId) return true;
+    const names = [
+      t.codeunitName,
+      ...run.changed.thenTests
+        .filter((x) => x.codeunitId === t.codeunitId)
+        .map((x) => x.codeunitName),
+    ];
+    if (killer !== undefined && names.some((n) => n === killer.codeunitName)) return true;
+    // Nobody knows which one killed, or it took several: every codeunit that met the mutant then.
+    const several = killer === undefined || isTogether(row);
+    return (
+      several && (row.coveringTests ?? []).some((x) => names.some((n) => x.startsWith(`${n}.`)))
+    );
+  };
   const redCovers = new Map<string, readonly TestMethodRef[]>();
   const redReaches = new Map<string, readonly TestMethodRef[]>();
   for (const m of reachable) {
     const by = redReach?.(m) ?? [];
     const before = probeReach?.(m) ?? [];
     const met = metThen.get(m.mutantId);
-    // R1588's table, whose rows are the tests of "R1588: the table".
     const mayReach = (ref: TestMethodRef): boolean => {
       const key = testDigestKey(ref);
       // It may have failed before it came there: that it reached the mutant once is enough.
       if (before !== "unknown" && before.includes(key)) return true;
       if ([qualified(ref), ...(namesThen.get(key) ?? [])].some((n) => met?.has(n))) return true;
       if (by !== "unknown" && by.includes(key)) return true;
-      return edited.has(key) && (blind.has(key) || by === "unknown");
+      return edited.has(key) && (now.blind.has(key) || by === "unknown");
     };
-    const redRefs = refsOf(redRows);
-    const covers = run.plan.ask.has(m.mutantId) ? redRefs.filter(mayReach) : [];
+    const kills = killsOf.get(m.mutantId) ?? [];
+    const covers = run.plan.ask.has(m.mutantId)
+      ? redRefs.filter((t) => mayReach(t) || kills.some((o) => besideKiller(o, t)))
+      : [];
     if (covers.length > 0) redCovers.set(m.mutantId, covers);
     const reaches = run.plan.reached.has(m.mutantId)
       ? redRefs.filter((t) => {
           const key = testDigestKey(t);
-          return edited.has(key) || (mine.has(key) && mayReach(t));
+          return edited.has(key) || (mine.has(key) && (startLost.has(t.codeunitId) || mayReach(t)));
         })
       : [];
     if (reaches.length > 0) redReaches.set(m.mutantId, reaches);
@@ -324,9 +380,7 @@ export function checkAgainstBaseline(
   return {
     flipped,
     missed,
-    notGreen: baseline
-      .filter((r) => mine.has(testDigestKey(r.ref)) && r.verdict.outcome !== "pass")
-      .map((r) => r.ref),
+    notGreen: redRefs.filter((t) => mine.has(testDigestKey(t))),
     holds,
     fails,
     noLoss,

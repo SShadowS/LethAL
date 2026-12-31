@@ -191,10 +191,12 @@ under `test`, and survivors in codeunits with a once-only setup are not rechecke
 report, not a score: `mutationScore` is null.
 - **Start with `changedTests.older.kills`.** It accounts for every kill of the older run, and `all` is the sum of the
   others:
-  - `lost`: no covering test kills it any more. Strengthen the test. `older.settled` names each one. If a test that does not
-    pass now may reach the mutant, the kill is `notKnown` instead, and `why` names the test (R1588). An unchanged test whose
-    coverage is not known counts there only if it covered the mutant in the older run, or in this run's first run of the
-    changed codeunits. `redTests` beside a lost kill names changed or new tests that stopped early in other code: whether
+  - `lost`: no covering test kills it any more. Strengthen the test. `older.settled` names each one. The kill is
+    `notKnown` instead if a test of the killer's codeunit does not pass now, because those tests share variables and run in
+    order, or if a test that does not pass may reach the mutant (R1588). An unchanged test of another codeunit whose coverage
+    is not known counts there only if it covered the mutant in the older run, or in this run's first run of the changed
+    codeunits. A deleted test does not stand in the way: if every test that is left passes and none kills, the kill is
+    `lost`. `redTests` beside a lost kill names changed or new tests that stopped early in other code: whether
     they reach the mutant is not known, so repair them before you write a new test.
   - `inDoubt`: perhaps lost (R1570). No covering test that passes kills it any more, but a test that al-runner refused runs
     code of its procedure and may still kill it on a BC server. `older.inDoubt` names each one, with the refused tests in
@@ -222,7 +224,7 @@ report, not a score: `mutationScore` is null.
 - `changedTests.planned.changed[].kills` of 0 means the older run cannot say whether that test became weaker: it only
   recorded the first test that killed each mutant.
 - `changedTests.planned.plan.left` and `changedTests.checked.left` name mutants it did not measure and why. Those no
-  changed test reaches are only counted (`notReached`).
+  changed test that passes reaches are only counted (`notReached`).
 - With `checked.batches` 0 nothing was checked: there was nothing to measure, so the whole suite did not run, and every
   older kill is not known. The summary says it first, and the exit code is `8`.
 - `changedTests.planned.unseen` names edited code of the test app that no test is seen to reach. If a test does reach it,
