@@ -2096,6 +2096,8 @@ export function v3RowVerdict(
         row.durationMs < V3_WALL_BACKSTOP_FACTOR * n * 1000
           ? { cpuStop: true as const }
           : {}),
+        // R1433: at a baseline, what the test reached before the limit. Under a mutant there is none to keep.
+        ...(coverage !== undefined ? { coverage } : {}),
       };
     }
     return {
