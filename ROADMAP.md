@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**38 of 1548 records have work left (`tracked: PR-NNN` names the coord task).**
+**37 of 1548 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -511,7 +511,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1567** · `--confirm-from` and `confirm-merge` did not see an edited test, layout, translation or resource, so an old al-runner kill could stand after the edit · [R1567.md](docs/roadmap/R1567.md) · done (d51912b49)
 - **R1570** · `--changed-tests` said "not known" where only a refused test of another codeunit stood against the answer, and so hid lost kills · [R1570.md](docs/roadmap/R1570.md) · done (c9ac22083)
 - **R1574** · `--confirm-from` and `confirm-merge` did not see that another build of LethAL made the al-runner report, so its false kill could stand · [R1574.md](docs/roadmap/R1574.md) · done (bb71818c0)
-- **R1582** · On BC, a dependency package without source is written anew for every download, so the dependency fingerprint changes although nothing changed · [R1582.md](docs/roadmap/R1582.md) · tracked: PR-1024
+- **R1582** · On BC, a dependency package without source is written anew for every download, so the dependency fingerprint changes although nothing changed · [R1582.md](docs/roadmap/R1582.md) · done (b4f72143b)
 - **R1583** · A survivor's own row does not say whether a baseline test without a verdict could have killed it · [R1583.md](docs/roadmap/R1583.md) · tracked: PR-1023
 - **R1584** · The merged report did not name the dependency packages that differ between the al-runner run and the BC run · [R1584.md](docs/roadmap/R1584.md) · done (90560a3bd)
 
