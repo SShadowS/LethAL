@@ -677,6 +677,28 @@ describe("R1588: the table", () => {
     // Another name there is only a new test.
     expect((await moved("Other", "fail", "pass")).claim).toBe("LOST + Tests 3.Other");
     expect((await moved("Other", "pass", "fail")).claim).toBe("LOST");
+    // The codeunit it moved to had a test of that name already: a changed test, not a new one.
+    const [into, X] = [ref(3, "T"), ref(3, "X")];
+    const both = [row(into, ["Not Reached"]), row(X, ["Not Reached"], "fail")];
+    const changed = [{ ref: into, causes: ["code" as const] }];
+    const merged = {
+      changed: { ...deleted.changed, changed, codeunits: [into, X, N] },
+      tests: [into, X, N, U],
+      probe: async () => [...both, nRow],
+    };
+    expect((await judge(merged, [...both, nRow, uRow])).claim).toBe("not known: Tests 3.X");
+    // The killer is still there and was tried: a changed test elsewhere with its name is another test.
+    const killer = row(T, ["Killed by T", "Survived"]);
+    const twin = {
+      changed: {
+        ...CHANGED,
+        changed: [...CHANGED.changed, ...changed],
+        codeunits: [T, N, into, X],
+      },
+      tests: [T, N, into, X, U],
+      probe: async () => [killer, nRow, ...both],
+    };
+    expect((await judge(twin, [killer, nRow, ...both, uRow])).claim).toBe("LOST");
     // An unchanged test elsewhere with the name of a deleted killer is not that killer.
     const same = ref(2, "T");
     const rows = [nRow, uRow, row(same, ["Not Reached"], "fail")];

@@ -345,10 +345,9 @@ export function checkAgainstBaseline(
         .map((x) => x.codeunitName),
     ];
     if (killer !== undefined && names.some((n) => n === killer.codeunitName)) return true;
-    // The killer moved: it is gone from there, and a new test has its name. That codeunit is the killer's now.
+    // The killer moved: it is gone from there, and a changed or new test has its name. That codeunit is the killer's now.
     if (killer !== undefined && !today.has(testDigestKey(killer))) {
-      const moved = testDigestKey({ ...killer, codeunitId: t.codeunitId });
-      if (run.changed.added.some((a) => testDigestKey(a) === moved)) return true;
+      if (edited.has(testDigestKey({ ...killer, codeunitId: t.codeunitId }))) return true;
     }
     // Nobody knows which one killed, or it took several: every codeunit that met the mutant then.
     const several = killer === undefined || isTogether(row);
