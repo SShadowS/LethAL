@@ -29,7 +29,7 @@ keep a file of equivalence marks, check each mark against the new report, and th
   - Exit code `8`: no test changed, or none that decides anything. Exit code `4`: every answer is "not known". A lost kill
     does not change the exit code.
   - `--max-changed-tests <n>` (default 100) refuses when more tests than that changed; a full run is the better answer then.
-- **A reused verdict names the run that measured it** (R1550): `measuredIn` on a row that `--resume` or `--skip-known-survivors` took
+- **A reused verdict names the run that measured it** (R1550): `measuredIn` on a row that `--resume` took
   from an earlier run, with that run's id and start time, in the report and in the event stream. The section "SURVIVORS ON THE
   CHANGED LINES" says how many of the counted survivors were reused, and from which runs. They are counted as before.
 - **The report counts the marks and accepted survivors that were made on another version of the app** (R1568). They keep applying,
@@ -46,8 +46,8 @@ keep a file of equivalence marks, check each mark against the new report, and th
   does not have it and is refused:** make the al-runner report again.
 - **The letter case of AL source no longer changes the mutants; identity scheme 51** (R1532). `A AND B`, `procedure P():
   INTEGER` and `var X: byte` now give the same mutants as their usual spelling, and a `Local procedure` is reported as
-  local. Runs stored under scheme 50 are not carried: `--resume-run` refuses one by name, `--skip-known-survivors` runs its
-  survivors again, and marks files need `"identityScheme": 51`.
+  local. Runs stored under scheme 50 are not carried: `--resume-run` refuses one by name, and marks files need
+  `"identityScheme": 51`.
 - **Fewer mutants that do not compile** (R1533): `swap-rec-xrec` leaves the field argument of `SetLoadFields`,
   `AreFieldsLoaded`, `SetAutoCalcFields`, `GetRangeMin`, `GetRangeMax`, `FieldActive`, `SetAscending` and the first one of
   `CopyFilter` alone, also behind a comment or a pragma, and `shift-integer` no longer makes `B := 256` for a `Byte` or
@@ -63,9 +63,11 @@ keep a file of equivalence marks, check each mark against the new report, and th
   they compared only the app's `.al` files and `app.json`, so a kill that al-runner made before such an edit stayed in the merged score.
   The report has a new optional field, `otherFiles`, with the hash of each such file. **A report made by an older LethAL does not have it
   and is refused:** make the al-runner report again. `--hybrid-from` compares the same files (R1528).
-- **The README, the guide and the help text now say plainly that a reused survivor can be wrong after any edit of the app** (R1565).
-  It holds for `--skip-known-survivors`, also when the edit is far from the mutant. The warning `history-source-changed` tells you; a
-  fresh run without the flag gives a sure answer. What that flag does has not changed.
+- **`--skip-known-survivors` is removed, and refused by name** (R1565). After any edit of the app, also one far from the mutant, a
+  survivor that it reused could be wrong. Use `--changed-since <ref>` for the lines you edited, `--changed-tests` after an edit of the
+  tests (al-runner v3), or a full run for a new score of the whole app. No run gives the verdict `known-survivor` any more; reports and
+  stores that hold it can still be read. The `history-*` warnings and `carry-refused-renumbered` are gone with it. **To check a
+  score that was made with this flag, make a full run.**
 - **The hint "likely equivalent" is now set by place, not by operator** (R1564). `equivalenceRisk` no longer says `value-rewrite` or
   `loop-truncation`: on one large project, survivors with those hints were harmless no more often than survivors without one. New
   are `load-fields` (a deleted `SetLoadFields` or `AddLoadFields`), `lock-table` (a deleted `LockTable`) and `sort-key` (a deleted

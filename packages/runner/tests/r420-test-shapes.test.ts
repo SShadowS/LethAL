@@ -887,7 +887,6 @@ const base = (root: string, backend: "al-runner-v3" | "bcdev") =>
     projectDir: join(root, "app"),
     testDir: join(root, "tests"),
     backend,
-    skipKnownSurvivors: false,
     identityScheme: IDENTITY_SCHEME,
     coverageMode: "procedure",
     selectorIds: { selectorId: 50147, controlId: 50148, tableId: 50149 },

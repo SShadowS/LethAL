@@ -84,22 +84,10 @@ export function serializeKey(k: IdentityKey): string {
   return k.ordinal > 0 ? `${tuple}|${k.ordinal}` : tuple;
 }
 
-export interface HistorySplit {
-  readonly execute: MutantManifestEntry[];
-  readonly knownSurvivors: MutantManifestEntry[];
-  /** R644: each known survivor's `FacedTests`, by `mutantId`. These are CANDIDATES: the session
-   *  lends one only after its own baseline shows every test covering it now is in this list. */
-  readonly faced: ReadonlyMap<string, FacedTests>;
-  /** R1550: the run that measured each known survivor, by `mutantId`; no entry when that is not known. */
-  readonly measuredRun: ReadonlyMap<string, number>;
-  /** R1556: the note of each known survivor's old row, by `mutantId`; no entry when it had none. */
-  readonly notes: ReadonlyMap<string, string>;
-}
-
 /**
  * R307 section 3 (fail closed): whether `m` shares a coarse tuple (R442) with a site this run (or,
  * on resume, the resumed run) numbered no ordinal for. Such a mutant's key may be one a prior run
- * gave that site, so history, resume and equivalence marks all treat it as unknown this run.
+ * gave that site, so resume and equivalence marks both treat it as unknown this run.
  * `carryDisabled` holds `coarseIdentityTupleOf` strings; absent means nothing is disabled.
  */
 export function isCarryDisabled(
@@ -238,7 +226,7 @@ export interface RecordedCarrySide {
   readonly sameAppFiles: boolean;
 }
 
-/** R391: the same facts for THIS session, plus the keys whose recorded verdict was refused. */
+/** R391: the same facts for THIS session. */
 export interface CurrentCarrySide {
   /** `sourceHashAtGeneration`. */
   readonly hash: string;
@@ -246,14 +234,11 @@ export interface CurrentCarrySide {
   /** R565: `MutationSetResult.dependencySourceSha256`. A session always has one; null is allowed
    *  only so the rule can be tested on it: null never equals anything, itself included. */
   readonly dependencyHash: string | null;
-  /** Keys of this session's mutants that matched a record by key and were NOT carried. Counted
-   *  in one warning per session (`carry-refused-renumbered`). */
-  readonly refused: Set<string>;
 }
 
 /**
- * R391: THE one rule deciding whether a recorded verdict carries to `m`, used by history
- * (`filterHistory`) and by resume (`carriedVerdictFor`). A key holds no file, and twins are told
+ * R391: THE one rule deciding whether a recorded verdict carries to `m`. `--changed-tests` uses all of it; a resume
+ * (`carriedVerdictFor`) uses rule 1 alone, through `sameApp` (R1565). A key holds no file, and twins are told
  * apart by their run-wide ordinal alone, so after an edit a key can name another mutant.
  *
  * - Rule 1: the recorded run's generation hash is known and equals this session's, and so does its
@@ -272,8 +257,6 @@ export interface CurrentCarrySide {
  *   Edits OUTSIDE the member (callers, globals, table definitions, other subscribers, the object's
  *   and the owner's properties) still do not stop it.
  * - Otherwise nothing carries and `m` runs.
- *
- * A key match that is not carried is added to `current.refused`.
  */
 export function carryRecord<T>(
   m: MutantManifestEntry,
@@ -282,18 +265,11 @@ export function carryRecord<T>(
   byKey: (key: string) => T | undefined,
   bySite: (site: string) => T | undefined,
 ): T | undefined {
-  const key = serializeKey(identityKeyOf(m));
-  const keyed = byKey(key);
-  let carried: T | undefined;
-  if (sameApp(recorded, current)) {
-    carried = keyed;
-  } else if (recorded.twins !== null) {
-    const site = twinSiteOf(m.file, identityTupleOf(m));
-    if (!recorded.twins.has(site) && !current.twins.has(site) && m.memberHash !== undefined)
-      carried = bySite(memberSiteOf(site, m.memberHash));
-  }
-  if (keyed !== undefined && carried === undefined) current.refused.add(key);
-  return carried;
+  if (sameApp(recorded, current)) return byKey(serializeKey(identityKeyOf(m)));
+  if (recorded.twins === null || m.memberHash === undefined) return undefined;
+  const site = twinSiteOf(m.file, identityTupleOf(m));
+  if (recorded.twins.has(site) || current.twins.has(site)) return undefined;
+  return bySite(memberSiteOf(site, m.memberHash));
 }
 
 /**
@@ -310,35 +286,6 @@ export const sameApp = (
 
 const sameKnown = (a: string | null, b: string | null): boolean =>
   a !== null && b !== null && a === b;
-
-/** What `priorSurvivorKeys` (store.ts) reads from the latest finished run. */
-export interface PriorSurvivors {
-  /** R1407: the run these come from. Absent: no finished run, or it was refused. */
-  readonly runId?: number;
-  /** Every survivor row's identity key. */
-  readonly keys: ReadonlySet<string>;
-  /** Every survivor row's `twinSiteOf(file, tuple)`, for rule 2. */
-  readonly sites: ReadonlySet<string>;
-  readonly recorded: RecordedCarrySide;
-  /** R644: the tests each survivor row actually FACED (its `covering_tests`), by key and by
-   *  site. `null` is "no record": NULL, `[]` (a row lent before R644), or two rows on one key or
-   *  site with different lists (ambiguous). A survivor without a record is never lent. */
-  readonly faced: {
-    readonly byKey: ReadonlyMap<string, FacedTests>;
-    readonly bySite: ReadonlyMap<string, FacedTests>;
-  };
-  /** R1550: the run that measured each survivor row, by key and by site; `undefined`: not known. It decides nothing. */
-  readonly measuredRun?: {
-    readonly byKey: ReadonlyMap<string, number | undefined>;
-    readonly bySite: ReadonlyMap<string, number | undefined>;
-  };
-  /** R1556: each survivor row's note, by key and by site. Two rows with different notes have no `faced` record, so
-   *  neither is lent. */
-  readonly notes?: {
-    readonly byKey: ReadonlyMap<string, string | undefined>;
-    readonly bySite: ReadonlyMap<string, string | undefined>;
-  };
-}
 
 /** R1409: one verdict a run newer than the lending one recorded for a mutant it did not copy, with that run. */
 export interface NewerVerdict {
@@ -360,7 +307,7 @@ export function looseMutantKey(
 }
 
 /**
- * R1409: THE rule for reusing an old verdict, for history and resume alike: it is reused only if no newer run measured a
+ * R1409: THE rule for reusing an old verdict in a resume: it is reused only if no newer run measured a
  * DIFFERENT one for the same mutant or a twin of it. Returns the newest such verdict, or undefined when reuse is fine.
  */
 export function newerDifferentVerdict(
@@ -370,65 +317,6 @@ export function newerDifferentVerdict(
 ): NewerVerdict | undefined {
   const old = oldVerdict === "known-survivor" ? "survived" : oldVerdict;
   return newer.get(looseMutantKey(identityKeyOf(m)))?.find((n) => n.verdict !== old);
-}
-
-/** R644: what a prior survivor was run against, or `null` when that is not known. */
-export type FacedTests = readonly string[] | null;
-
-/** No history: nothing to carry, and nothing measured. */
-export const NO_PRIOR_SURVIVORS: PriorSurvivors = {
-  keys: new Set(),
-  sites: new Set(),
-  recorded: { hash: null, twins: null, dependencyHash: null, sameAppFiles: false },
-  faced: { byKey: new Map(), bySite: new Map() },
-};
-
-export function filterHistory(
-  mutants: readonly MutantManifestEntry[],
-  prior: PriorSurvivors,
-  opts: {
-    skipKnownSurvivors: boolean;
-    carryDisabled?: ReadonlySet<string>;
-    current: CurrentCarrySide;
-  },
-): HistorySplit {
-  const faced = new Map<string, FacedTests>();
-  const measuredRun = new Map<string, number>();
-  const notes = new Map<string, string>();
-  if (!opts.skipKnownSurvivors)
-    return { execute: [...mutants], knownSurvivors: [], faced, measuredRun, notes };
-  const execute: MutantManifestEntry[] = [];
-  const knownSurvivors: MutantManifestEntry[] = [];
-  // R644 (minor 4): a match reads the matched row's OWN list, through the same rule that matched.
-  const hit =
-    (
-      set: ReadonlySet<string>,
-      lists: ReadonlyMap<string, FacedTests>,
-      runs: ReadonlyMap<string, number | undefined> | undefined,
-      noted: ReadonlyMap<string, string | undefined> | undefined,
-    ) =>
-    (s: string) =>
-      set.has(s)
-        ? { faced: lists.get(s) ?? null, run: runs?.get(s), note: noted?.get(s) }
-        : undefined;
-  for (const m of mutants) {
-    const carried = isCarryDisabled(m, opts.carryDisabled)
-      ? undefined
-      : carryRecord(
-          m,
-          prior.recorded,
-          opts.current,
-          hit(prior.keys, prior.faced.byKey, prior.measuredRun?.byKey, prior.notes?.byKey),
-          hit(prior.sites, prior.faced.bySite, prior.measuredRun?.bySite, prior.notes?.bySite),
-        );
-    if (carried !== undefined) {
-      knownSurvivors.push(m);
-      faced.set(m.mutantId, carried.faced);
-      if (carried.run !== undefined) measuredRun.set(m.mutantId, carried.run);
-      if (carried.note !== undefined) notes.set(m.mutantId, carried.note);
-    } else execute.push(m);
-  }
-  return { execute, knownSurvivors, faced, measuredRun, notes };
 }
 
 /**

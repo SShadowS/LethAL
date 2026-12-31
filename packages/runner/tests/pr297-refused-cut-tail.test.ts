@@ -776,7 +776,6 @@ describe("PR-297: the key, the fingerprint, the lending build", () => {
       projectDir: "/p",
       testDir: "/t",
       backend: "al-runner-v3",
-      skipKnownSurvivors: false,
       identityScheme: 1,
       selectorIds: { selectorId: 1, controlId: 2, tableId: 3 },
     };

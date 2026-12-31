@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { initParser } from "@lethal/engine";
@@ -180,7 +180,7 @@ function verdictRow(m: MutantManifestEntry, verdict: MutantVerdict): MutantVerdi
 function sameSourceRule(): NonNullable<ResumeIndex["carryRule"]> {
   return {
     recorded: { hash: "same", twins: null, dependencyHash: "dep", sameAppFiles: true },
-    current: { hash: "same", twins: new Set(), dependencyHash: "dep", refused: new Set() },
+    current: { hash: "same", twins: new Set(), dependencyHash: "dep" },
     sameTimeLimit: true,
   };
 }
@@ -236,7 +236,7 @@ describe("R307 T6 (a): an exact refusal reserves its sites, so the twins keep th
       ...index,
       carryRule: {
         recorded: { hash: "run1", twins, dependencyHash: "dep", sameAppFiles: true },
-        current: { hash: "run2", twins, dependencyHash: "dep", refused: new Set<string>() },
+        current: { hash: "run2", twins, dependencyHash: "dep" },
         sameTimeLimit: true,
       },
     };
@@ -430,12 +430,6 @@ function keyOf(m: Mutant): string {
   });
 }
 
-const goodRows = (r: SessionReport): string[] =>
-  r.mutants
-    .filter((m) => m.file === GOOD_FILE)
-    .map((m) => `${m.operatorName} ${m.verdict}${m.carried === true ? " carried" : ""}`)
-    .sort();
-
 /** Run 1 holds only the good file; every mutant survives. */
 async function survivedRun() {
   const root = await tempRoot("skip");
@@ -457,12 +451,6 @@ async function survivedRun() {
   const run = store.db.query("SELECT id FROM runs").get() as { id: number };
   return { dirs, store, first, runId: run.id };
 }
-
-const SURVIVED = [
-  "lethal.empty-block survived",
-  "lethal.remove-assignment survived",
-  "lethal.shift-integer survived",
-];
 
 describe("R307 T6 (b): a header-rule refusal fails its loose twins closed", () => {
   test("the refused row names the count; the warning names the file and the count", async () => {
@@ -493,45 +481,6 @@ describe("R307 T6 (b): a header-rule refusal fails its loose twins closed", () =
     });
     expect(excluded.files.map((f) => f.detail)).toEqual([
       `no-header in ${BAD_FILE}: the object header rule found no object header; identity carry disabled for 3 mutant(s)`,
-    ]);
-  });
-
-  test("history: the survived twins are executed, not skipped; control without Bad skips them", async () => {
-    const { dirs, store, first } = await survivedRun();
-    expect(goodRows(first)).toEqual(SURVIVED);
-    const run = async () => {
-      const events: RunEvent[] = [];
-      const report = await runSession({
-        backend: new SurviveBackend(),
-        store,
-        ...dirs,
-        selectorIds: skipSelectorIds,
-        skipKnownSurvivors: true,
-        emit: [(e) => events.push(e)],
-      });
-      return { report, events };
-    };
-    // Control first: without the refusal, history skips all three.
-    expect(goodRows((await run()).report)).toEqual([
-      "lethal.empty-block known-survivor",
-      "lethal.remove-assignment known-survivor",
-      "lethal.shift-integer known-survivor",
-    ]);
-    await Bun.write(join(dirs.projectDir, BAD_FILE), NO_HEADER_AL);
-    const { report, events } = await run();
-    expect(goodRows(report)).toEqual(SURVIVED);
-    expect(
-      events.filter((e) => e.type === "warning" && e.code === "identity-carry-disabled"),
-    ).toHaveLength(1);
-    // R442 (an intended change): the refused run recorded Bad's site shapes, so the first run
-    // without the refusal re-measures the three once more (a key that run wrote may name another
-    // mutant), and only the run after that skips them again.
-    await rm(join(dirs.projectDir, BAD_FILE));
-    expect(goodRows((await run()).report)).toEqual(SURVIVED);
-    expect(goodRows((await run()).report)).toEqual([
-      "lethal.empty-block known-survivor",
-      "lethal.remove-assignment known-survivor",
-      "lethal.shift-integer known-survivor",
     ]);
   });
 
@@ -580,10 +529,7 @@ class LogBackend implements ExecutionBackend {
   readonly activated: string[] = [];
   deploys = 0;
   private active: string | null = null;
-  constructor(
-    private readonly covered: readonly Covered[],
-    private readonly redBaseline = false,
-  ) {}
+  constructor(private readonly covered: readonly Covered[]) {}
   // R495: a served test app, installed, so the run's identity is proven (as a real bcdev's is).
   private readonly testApp = servesTestApp();
   fetchPublishedAppPackage = this.testApp.fetchPublishedAppPackage;
@@ -612,9 +558,6 @@ class LogBackend implements ExecutionBackend {
     if (id !== null) this.activated.push(id);
   }
   async run(ref: TestMethodRef): Promise<TestVerdict> {
-    if (this.active === null && this.redBaseline) {
-      return { ref, outcome: "fail", durationMs: 5, failureMessage: "red baseline" };
-    }
     if (this.active === null) {
       return {
         ref,
@@ -635,26 +578,19 @@ class LogBackend implements ExecutionBackend {
 const proc = (name: string, stmt: string): string =>
   `    procedure ${name}()\n    var\n        Counter: Integer;\n    begin\n        ${stmt}\n    end;\n`;
 const obj = (header: string, ...procs: string[]): string => `${header}\n{\n${procs.join("\n")}}\n`;
-/** Three bodies with three different subtree hashes: X twins X, never Y or Z. */
+/** Two bodies with different subtree hashes: X twins X, never Y. */
 const X = (name = "Compute"): string => proc(name, "Counter := 1;");
 const Y = (name = "Other"): string => proc(name, "Counter := Counter + 7;");
-const Z = (name = "Third"): string => proc(name, "Counter := Counter * 3;");
-/** T4's no-header shape (refused, no object name) and the same header repaired by a newline. */
+/** T4's no-header shape (refused, no object name). */
 const REFUSED_TABLE = 'namespace X; table 50100 "Twin"';
-const REPAIRED_TABLE = 'namespace X;\ntable 50100 "Twin"';
 const GOOD_CU = 'codeunit 79301 "Twin"';
 const COVERED: readonly Covered[] = [
   { objectType: "Table", objectId: 50100, procedure: "Compute" },
   { objectType: "Codeunit", objectId: 79301, procedure: "Compute" },
   { objectType: "Codeunit", objectId: 79301, procedure: "Other" },
-  { objectType: "Codeunit", objectId: 79301, procedure: "Third" },
-  { objectType: "Codeunit", objectId: 79302, procedure: "C" },
-  { objectType: "Codeunit", objectId: 79301, procedure: "B|C" },
 ];
 
-type R442Over = Partial<
-  Pick<Parameters<typeof runSession>[0], "skipKnownSurvivors" | "resume" | "only" | "lines">
->;
+type R442Over = Partial<Pick<Parameters<typeof runSession>[0], "resume" | "only" | "lines">>;
 
 async function r442World(files: Readonly<Record<string, string>>) {
   const root = await tempRoot("r442");
@@ -666,8 +602,8 @@ async function r442World(files: Readonly<Record<string, string>>) {
   await Bun.write(join(testDir, "GoodTests.Codeunit.al"), TEST_AL);
   await Bun.write(join(testDir, "app.json"), testAppJson());
   const store = new ResultsStore(":memory:");
-  const run = async (over: R442Over = {}, redBaseline = false) => {
-    const backend = new LogBackend(COVERED, redBaseline);
+  const run = async (over: R442Over = {}) => {
+    const backend = new LogBackend(COVERED);
     const events: RunEvent[] = [];
     const report = await runSession({
       backend,
@@ -708,188 +644,28 @@ const as = (executed: readonly string[], suffix: string): string[] =>
   executed.map((r) => r.replace(/ survived executed$/, ` ${suffix}`)).sort();
 
 describe("R442: a site hidden from numbering in one run poisons no key in the next", () => {
-  test("history: a repaired header refusal's twins are executed; a non-twin in the same file still skips", async () => {
-    const w = await r442World({
-      "src/Bad.al": obj(REFUSED_TABLE, X()),
-      "src/Good.al": obj(GOOD_CU, X(), Y()),
-    });
-    const first = await w.run();
-    const compute = first.rows("src/Good.al", "Compute");
-    const other = first.rows("src/Good.al", "Other");
-    expect(compute).toHaveLength(3);
-    expect(other.length).toBeGreaterThan(0);
-    for (const r of [...compute, ...other]) expect(r).toEndWith(" survived executed");
-    // The stored list: Bad's three sites, by coarse tuple; nothing hidden whole.
-    expect(w.store.getRun(first.runId)?.carryHidden).toEqual({
+  test("what a run hid is recorded: a refused file's sites by coarse tuple, an undecided or left-out file whole", async () => {
+    const Good = obj(GOOD_CU, X(), Y());
+    const refused = await r442World({ "src/Bad.al": obj(REFUSED_TABLE, X()), "src/Good.al": Good });
+    const hidden = refused.store.getRun((await refused.run()).runId)?.carryHidden;
+    expect(hidden).toEqual({
       tuples: expect.arrayContaining([expect.stringMatching(/^[0-9a-f]{64}\|lethal\.[a-z-]+\|1$/)]),
       files: [],
     });
-    expect(w.store.getRun(first.runId)?.carryHidden?.tuples).toHaveLength(3);
+    expect(hidden?.tuples).toHaveLength(3);
 
-    await w.write("src/Bad.al", obj(REPAIRED_TABLE, X()));
-    const second = await w.run({ skipKnownSurvivors: true });
-    // Bad now takes ordinal 0, the key Good's twins held in run 1: executed, not skipped.
-    expect(second.rows("src/Bad.al")).toEqual(compute);
-    expect(second.rows("src/Good.al", "Compute")).toEqual(compute);
-    // The control in the same files: Other's keys never moved, so history still skips them.
-    expect(second.rows("src/Good.al", "Other")).toEqual(as(other, "known-survivor"));
-  });
-
-  test('history: object "A|B" with C against object A with "B|C" (one key string): executed', async () => {
-    const w = await r442World({
-      "src/Bad.al": obj('namespace X; codeunit 79302 "A|B"', X("C")),
-      "src/Good.al": obj('codeunit 79301 "A"', X('"B|C"'), Y()),
-    });
-    const first = await w.run();
-    const twins = first.rows("src/Good.al", "B|C");
-    const other = first.rows("src/Good.al", "Other");
-    expect(twins).toHaveLength(3);
-    await w.write("src/Bad.al", obj('namespace X;\ncodeunit 79302 "A|B"', X("C")));
-    const second = await w.run({ skipKnownSurvivors: true });
-    // The collision is real: Bad's run-2 keys are exactly Good's run-1 keys.
-    const keysOf = (r: SessionReport, file: string) =>
-      r.mutants
-        .filter((m) => m.file === file)
-        .map(keyOf)
-        .sort();
-    expect(keysOf(second.report, "src/Bad.al")).toEqual(
-      first.report.mutants
-        .filter((m) => m.procedureName === "B|C")
-        .map(keyOf)
-        .sort(),
-    );
-    expect(second.rows("src/Bad.al")).toEqual(twins);
-    expect(second.rows("src/Good.al", "Other")).toEqual(as(other, "known-survivor"));
-  });
-
-  test("history: a commented #if (preproc-undecided) removed: no key carries and the warning names the file; kept: Good carries", async () => {
+    // A commented `#if` (preproc-undecided).
     const COMMENTED = `table 50100 "Twin"\n{\n    /*\n    #if true\n    */\n${X()}}\n`;
-    const files = { "src/A.al": COMMENTED, "src/Good.al": obj(GOOD_CU, X(), Y()) };
-    const w = await r442World(files);
-    const first = await w.run();
-    const compute = first.rows("src/Good.al", "Compute");
-    expect(compute).toHaveLength(3);
-    expect(w.store.getRun(first.runId)?.carryHidden).toEqual({ tuples: [], files: ["src/A.al"] });
-    await w.write("src/A.al", obj('table 50100 "Twin"', X()));
-    const second = await w.run({ skipKnownSurvivors: true });
-    // A now takes ordinal 0, Good's run-1 key: executed, never skipped.
-    expect(second.rows("src/A.al")).toEqual(compute);
-    const warned = second.warnings("history-hidden-files-changed");
-    expect(warned).toHaveLength(1);
-    expect(warned[0]).toContain("hid src/A.al whole");
-    expect(warned[0]).toContain("this run hides no file");
+    const whole = { tuples: [], files: ["src/A.al"] };
+    const undecided = await r442World({ "src/A.al": COMMENTED, "src/Good.al": Good });
+    expect(undecided.store.getRun((await undecided.run()).runId)?.carryHidden).toEqual(whole);
 
-    // Control: the comment kept, so A is hidden in both runs and moves no ordinal.
-    const c = await r442World(files);
-    const cFirst = await c.run();
-    const cSecond = await c.run({ skipKnownSurvivors: true });
-    expect(cSecond.rows("src/Good.al")).toEqual(as(cFirst.rows("src/Good.al"), "known-survivor"));
-    expect(cSecond.warnings("history-hidden-files-changed")).toEqual([]);
-  });
-
-  test("history: --only Good, then a full run: A is executed; the same --only again carries (no edit at all)", async () => {
-    const files = { "src/A.al": obj('table 50100 "Twin"', X()), "src/Good.al": obj(GOOD_CU, X()) };
-    const w = await r442World(files);
-    const first = await w.run({ only: ["src/Good.al"] });
-    expect(w.store.getRun(first.runId)?.carryHidden).toEqual({ tuples: [], files: ["src/A.al"] });
-    const second = await w.run({ skipKnownSurvivors: true });
-    expect(second.rows("src/A.al")).toEqual(first.rows("src/Good.al"));
-    expect(second.warnings("history-hidden-files-changed")).toHaveLength(1);
-
-    const c = await r442World(files);
-    const cFirst = await c.run({ only: ["src/Good.al"] });
-    const cSecond = await c.run({ only: ["src/Good.al"], skipKnownSurvivors: true });
-    expect(cSecond.rows("src/Good.al")).toEqual(as(cFirst.rows("src/Good.al"), "known-survivor"));
-  });
-
-  test("history, the other direction: a full run, then --only Good: Good (now ordinal 0, A's key) is executed", async () => {
-    const w = await r442World({
+    const leftOut = await r442World({
       "src/A.al": obj('table 50100 "Twin"', X()),
-      "src/Good.al": obj(GOOD_CU, X()),
+      "src/Good.al": Good,
     });
-    const first = await w.run();
-    const second = await w.run({ only: ["src/Good.al"], skipKnownSurvivors: true });
-    expect(second.rows("src/Good.al")).toEqual(first.rows("src/Good.al"));
-    expect(second.warnings("history-hidden-files-changed")).toHaveLength(1);
-  });
-
-  test("R1407: scopes A, B, A in one store skip nothing, and the run says why and how to avoid it", async () => {
-    const files = { "src/A.al": obj('table 50100 "Twin"', Y()), "src/Good.al": obj(GOOD_CU, X()) };
-    const NONE = "history-nothing-skipped";
-    const REMEDY = "one results store per scope (--db)";
-
-    // By --only: the hidden-files warning explains it and names the remedy, so it is the only one.
-    const o = await r442World(files);
-    const good = { only: ["src/Good.al"] };
-    const oFirst = await o.run(good);
-    await o.run({ only: ["src/A.al"] });
-    const oThird = await o.run({ ...good, skipKnownSurvivors: true });
-    expect(oThird.rows("src/Good.al")).toEqual(oFirst.rows("src/Good.al"));
-    expect(oThird.warnings("history-hidden-files-changed")).toHaveLength(1);
-    expect(oThird.warnings("history-hidden-files-changed")[0]).toContain(REMEDY);
-    expect(oThird.warnings(NONE)).toEqual([]);
-
-    // By --lines: no file is hidden, so only the new warning speaks.
-    const l = await r442World(files);
-    const goodLines = { lines: [{ file: "src/Good.al", start: 1, end: 100 }] };
-    const lFirst = await l.run(goodLines);
-    const between = await l.run({ lines: [{ file: "src/A.al", start: 1, end: 100 }] });
-    const lThird = await l.run({ ...goodLines, skipKnownSurvivors: true });
-    expect(lThird.rows("src/Good.al")).toEqual(lFirst.rows("src/Good.al"));
-    expect(lThird.warnings("history-hidden-files-changed")).toEqual([]);
-    expect(lThird.warnings(NONE)).toHaveLength(1);
-    expect(lThird.warnings(NONE)[0]).toContain("0 mutants were skipped");
-    expect(lThird.warnings(NONE)[0]).toContain(`run ${between.runId}, holds`);
-    expect(lThird.warnings(NONE)[0]).toContain(REMEDY);
-
-    // The same scope twice skips, and without the flag nothing is said.
-    const again = await l.run({ ...goodLines, skipKnownSurvivors: true });
-    expect(again.rows("src/Good.al")).toEqual(as(lFirst.rows("src/Good.al"), "known-survivor"));
-    expect(again.warnings(NONE)).toEqual([]);
-    expect(between.warnings(NONE)).toEqual([]);
-
-    // Survivors matched, but a red baseline let none be skipped: history is not the reason, so it says nothing.
-    const red = await l.run({ ...goodLines, skipKnownSurvivors: true }, true);
-    expect(red.rows("src/Good.al").filter((r) => r.includes("known-survivor"))).toEqual([]);
-    expect(red.warnings(NONE)).toEqual([]);
-
-    // The same scope, the procedure edited: the count and the other reasons are named.
-    const d = await r442World(files);
-    const dFirst = await d.run();
-    await d.write("src/Good.al", obj(GOOD_CU, proc("Compute", "Counter := 2;")));
-    await d.write("src/A.al", obj('table 50100 "Twin"', Z()));
-    const edited = await d.run({ skipKnownSurvivors: true });
-    expect(edited.warnings(NONE)).toHaveLength(1);
-    const recorded = dFirst.report.mutants.filter((m) => m.verdict === "survived").length;
-    expect(recorded).toBeGreaterThan(0);
-    expect(edited.warnings(NONE)[0]).toContain(`holds ${recorded} survivor(s)`);
-    expect(edited.warnings(NONE)[0]).toContain("the code of those mutants changed since");
-
-    // An empty store: no run number and no remedy that would not help.
-    const e = await r442World(files);
-    const only = await e.run({ skipKnownSurvivors: true });
-    expect(only.warnings(NONE)).toHaveLength(1);
-    expect(only.warnings(NONE)[0]).toContain("holds no finished run of this project");
-    expect(only.warnings(NONE)[0]).not.toContain(REMEDY);
-  });
-
-  test("history: a full run, then --lines on Good only: Good's twins of A are executed, Good's other procedure skips", async () => {
-    const w = await r442World({
-      "src/A.al": obj('table 50100 "Twin"', X()),
-      "src/Good.al": obj(GOOD_CU, X(), Y()),
-    });
-    const first = await w.run();
-    const compute = first.rows("src/Good.al", "Compute");
-    const other = first.rows("src/Good.al", "Other");
-    const second = await w.run({
-      skipKnownSurvivors: true,
-      lines: [{ file: "src/Good.al", start: 1, end: 100 }],
-    });
-    expect(second.rows("src/A.al")).toEqual([]);
-    // Good's Compute twins now hold ordinal 0, A's run-1 key: executed.
-    expect(second.rows("src/Good.al", "Compute")).toEqual(compute);
-    expect(second.rows("src/Good.al", "Other")).toEqual(as(other, "known-survivor"));
-    expect(w.store.getRun(second.runId)?.carryHidden?.tuples).toHaveLength(3);
+    const { runId } = await leftOut.run({ only: ["src/Good.al"] });
+    expect(leftOut.store.getRun(runId)?.carryHidden).toEqual(whole);
   });
 
   // PR-505 (pre-commitment 2026-11-28-pr505-lines-resume-carry.md). DOTests' f4-a: a `--lines` run hides every
@@ -956,30 +732,12 @@ describe("R442: a site hidden from numbering in one run poisons no key in the ne
     );
   });
 
-  test("legacy NULL: history skips nothing and warns; --resume and --resume-run refuse by name; a fresh run records empty lists", async () => {
+  test("legacy NULL: --resume and --resume-run refuse by name; a fresh run records empty lists", async () => {
     const w = await r442World({ "src/Good.al": obj(GOOD_CU, X(), Y()) });
     const first = await w.run();
     const all = first.rows("src/Good.al");
     // A fresh store's first run records empty lists, not NULL.
     expect(w.store.getRun(first.runId)?.carryHidden).toEqual({ tuples: [], files: [] });
-    // Control: every other trust gate matches, so history skips everything.
-    const control = await w.run({ skipKnownSurvivors: true });
-    expect(control.rows("src/Good.al")).toEqual(as(all, "known-survivor"));
-    // The latest finished run made legacy: same scheme, symbols, coverage mode and test app.
-    w.store.db.run("UPDATE runs SET carry_hidden = NULL WHERE id = ?", [control.runId]);
-    const legacy = w.store.getRun(control.runId);
-    expect([legacy?.identityScheme, legacy?.coverageMode, legacy?.buildSymbols]).toEqual([
-      IDENTITY_SCHEME,
-      "procedure",
-      [],
-    ]);
-    expect(legacy?.testAppHash).toBe(w.store.getRun(first.runId)?.testAppHash ?? "missing");
-    const after = await w.run({ skipKnownSurvivors: true });
-    expect(after.rows("src/Good.al")).toEqual(all);
-    const warned = after.warnings("history-carry-untrusted");
-    expect(warned).toHaveLength(1);
-    expect(warned[0]).toContain(`run ${control.runId}, recorded no list`);
-
     // Both resume flags refuse a NULL run by name (run 1, made unfinished and NULL).
     w.store.db.run("UPDATE runs SET carry_hidden = NULL, finished_at = NULL WHERE id = ?", [
       first.runId,
@@ -1001,7 +759,6 @@ describe("R442: a site hidden from numbering in one run poisons no key in the ne
   test("crash window: a seeded NULL run holding verdict rows carries nothing", async () => {
     const w = await r442World({ "src/Good.al": obj(GOOD_CU, X()) });
     const first = await w.run();
-    const all = first.rows("src/Good.al");
     // A run row written before generation, then verdict rows, and no list: what a run that died
     // between `createRun` and the setter would look like if a row had slipped in.
     w.store.db.run(
@@ -1019,10 +776,6 @@ describe("R442: a site hidden from numbering in one run poisons no key in the ne
     await expect(w.run({ resume: "last" })).rejects.toThrow(
       `--resume found run ${seeded}, but it recorded no list`,
     );
-    w.store.db.run("UPDATE runs SET finished_at = datetime('now') WHERE id = ?", [seeded]);
-    const after = await w.run({ skipKnownSurvivors: true });
-    expect(after.rows("src/Good.al")).toEqual(all);
-    expect(after.warnings("history-carry-untrusted")).toHaveLength(1);
   });
 
   test("premise of the coarse tuple: no registered operator name holds | or is all digits", () => {

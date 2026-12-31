@@ -45,7 +45,6 @@ describe("PR-282: argv, fingerprint, pointer", () => {
       projectDir: "/p",
       testDir: "/t",
       backend: "al-runner-v3",
-      skipKnownSurvivors: false,
       identityScheme: 1,
       selectorIds: { selectorId: 1, controlId: 2, tableId: 3 },
     };
@@ -61,7 +60,6 @@ describe("PR-282: argv, fingerprint, pointer", () => {
         projectDir: "/p",
         testDir: "/t",
         backend: "al-runner-v3",
-        skipKnownSurvivors: false,
         identityScheme: 1,
         selectorIds: { selectorId: 1, controlId: 2, tableId: 3 },
       }),

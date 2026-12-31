@@ -1,7 +1,7 @@
 /**
  * Every `LETHAL_V3_*` environment switch, in ONE list. A switch that can let a mutant survive which a run without it would
  * kill (or the other way round) has a `tag`: `lendingRunnerBuild` writes it into the lending key when the switch is not at its
- * default, so `--skip-known-survivors` never takes a survivor across it. Every other switch has the reason why it cannot.
+ * default, so no resume or reused baseline crosses it. Every other switch has the reason why it cannot.
  * `al-runner-v3-switches.test.ts` reads the source and fails on a switch that is not here.
  *
  * A survivor's row is lent only when it faced every test that covers it now (`facedEveryCoveringTest`), so a switch that only

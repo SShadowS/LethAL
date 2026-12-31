@@ -266,7 +266,7 @@ const GATES: Record<string, Pinned> = {
     checks: [
       "session", "printTable", "equal", "assertCounts", "assertFrozen", "assertCodes", "getRun", "ok", "ok", "ok",
       "ok", "equal", "equal", "endsWith", "endsWith", "all", "deepEqual", "ranHere", "ok",
-      "session", "assertHistoryLent", "assertCodes", "assertIdentity", "assertMeasuredIn",
+      "session", "printTable", "assertCounts", "assertFrozen", "equal", "ranHere", "assertCodes", "assertIdentity",
       "seed", "session", "printTable", "assertCodes", "ok", "message", "ok", "message", "equal", "ranHere", "equal",
       "equal", "deepEqual", "carriedKeys", "carriedInPartBatch", "assertFrozen", "deepEqual", "assertIdentity",
       "assertMeasuredIn",
@@ -277,9 +277,6 @@ const GATES: Record<string, Pinned> = {
       "seed", "seed", "has", "keySet", "session", "printTable", "assertCodes", "equal", "message", "equal", "ranHere",
       "deepEqual", "carriedKeys", "carriedInPartBatch", "has", "keySet", "assertFrozen", "equal", "deepEqual",
       "assertIdentity",
-      "seed", "session", "assertHistoryLent", "assertCodes", "assertIdentity",
-      "seed", "session", "assertNothingLent", "assertCodes", "equal", "message", "assertIdentity",
-      "seed", "session", "assertNothingLent", "assertCodes", "message", "ok", "assertIdentity",
       "seed", "assertRefused", "refused", "endsWith", "seed", "assertRefused", "refused", "seed", "assertRefused",
       "refused", "assertRefused", "refused", "seed", "assertRefused", "refused",
       "seed", "keySet", "keySet", "session", "printTable", "assertCodes", "message", "ok", "ok", "message", "equal",

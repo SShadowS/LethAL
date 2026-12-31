@@ -596,7 +596,6 @@ export interface RunCliConfig {
   readonly backendKind: BackendKind;
   readonly dbPath: string;
   readonly configPath: string;
-  readonly skipKnownSurvivors: boolean;
   readonly outPath?: string;
   readonly workers: number;
   // Env-tool session controls (Task 7). Both default to false and are only meaningful for the
@@ -2970,7 +2969,6 @@ export function parseCliConfig(argv: readonly string[]): CliConfig {
     backendKind: backendArg,
     dbPath: values.db ?? join(projectDir, "lethal.sqlite"),
     configPath: values.config ?? join(projectDir, "lethal.config.json"),
-    skipKnownSurvivors: false,
     workers,
     keepEnv,
     allowExpiringEnv,
@@ -3901,7 +3899,6 @@ export function v3NestedMethodRunner(
       shapedRecheck: _shapedRecheck,
       resume: _resume,
       retryStranded: _retryStranded,
-      skipKnownSurvivors: _skip,
       // PR-171: the nested run is narrowed to the targets' exact sites, which `--confirm-from` refuses.
       confirm: _confirm,
       changedTests: _changedTests, // the nested run has its targets, and a store with no older run
@@ -5444,7 +5441,6 @@ export async function runFromCliWithAccept(
             },
       resume: parsed.resume !== undefined,
       hybrid: parsed.hybrid !== undefined,
-      lend: parsed.skipKnownSurvivors,
     });
   }
   const evidenceWarning = replayEvidenceWarning(bcReachPrune);
@@ -5720,7 +5716,6 @@ export async function runFromCliWithAccept(
               excludeOutputs: runOutputPaths(parsed),
               configPath: parsed.configPath,
               selectorIds,
-              skipKnownSurvivors: parsed.skipKnownSurvivors,
               workers: parsed.workers,
               // `SessionConfig.emit` is typed `readonly EventSubscriber[]` (events.ts) precisely
               // because `runSession` splices them into its own canonical, seq-stamped stream — every

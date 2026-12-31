@@ -444,13 +444,9 @@ import type { ChangedSinceSource, LineRange } from "./line-filter";
 import {
   type AlSource,
   ManifestDeclarationError,
-  type WrappedRule,
   activeObjectKeys,
-  alRunnerAdmitsWrappedFile,
-  bcWrappedShapeRefusal,
   coverageRefusedObjects,
   duplicateObjectRefusals,
-  fileHoldsWrappedObject,
   wrappedRuleFor,
 } from "./line-map";
 import { linuxReportSaveTagger } from "./linux-report-save";
@@ -586,7 +582,6 @@ import {
   buildNonGreenIndex,
   coverageFilter,
   coverageSplitter,
-  filterHistory,
   identityKeyOf,
   isCarryDisabled,
   looseMutantKey,
@@ -606,7 +601,6 @@ import type {
   CoverageAttribution,
   CurrentCarrySide,
   DroppedSite,
-  FacedTests,
   NewerVerdicts,
   RecordedCarrySide,
 } from "./selection";
@@ -970,7 +964,7 @@ export interface RefusedFile extends Omit<FileRefusalFields, "site"> {
   readonly coarseTuples?: readonly string[];
   /**
    * R307 section 3 (fail closed): how many of this run's deployed mutants share a coarse tuple with
-   * this file's `coarseTuples`, and so carry no verdict across runs this session (history, resume,
+   * this file's `coarseTuples`, and so carry no verdict across runs this session (resume,
    * equivalence marks). Present only when `coarseTuples` is and the count is above zero.
    */
   readonly carryDisabled?: number;
@@ -1324,41 +1318,6 @@ export function admittedOperatorNames(
   if (left === undefined) return resolveOperatorNames(operators, registered);
   // R856: an opt-in operator is not admitted by exclusion; only naming it admits it.
   return new Set(registered.filter((n) => !left.has(n) && !optInOperatorNames.has(n)));
-}
-
-/**
- * Sol run 002: on al-runner the index can refuse an ADMITTED wrapped file's objects after deploy
- * (its instrumented text re-parses undecided), which the source read here cannot see. So no
- * verdict is carried for such a file's mutants before that (known-survivor, full-batch resume);
- * the ordinary resume carry runs after the post-deploy split and is safe. R497: the same holds
- * on bcdev, whose line map applies the shape rule to the instrumented text.
- *
- * R654 S1 (plan r1 I1, r2 D-m2): extracted from `runSession` unchanged, and keyed on the session's
- * `WrappedRule` instead of its backend kind. `bcArms` holds the build's arms per file on bcdev and
- * is empty otherwise. R602: v3 now runs the `"al-runner-index"` rule, so it bars an admitted
- * wrapped file from carry (the safe direction); a `"refuse-wrapped"` session would bar none.
- * Returns the barred files' paths, forward slashes.
- */
-export function carryBarredFiles(
-  files: readonly { readonly path: string; readonly root: ALSyntaxNode }[],
-  rule: WrappedRule,
-  bcArms: ReadonlyMap<ALSyntaxNode, ArmEvaluation>,
-): Set<string> {
-  const admittedOnBc = (f: { readonly root: ALSyntaxNode }): boolean => {
-    const arms = bcArms.get(f.root);
-    return (
-      fileHoldsWrappedObject(f.root) &&
-      arms !== undefined &&
-      bcWrappedShapeRefusal(f.root, arms) === undefined
-    );
-  };
-  return new Set(
-    files
-      .filter((f) =>
-        rule === "al-runner-index" ? alRunnerAdmitsWrappedFile(f.root) : admittedOnBc(f),
-      )
-      .map((f) => f.path.replaceAll("\\", "/")),
-  );
 }
 
 /**
@@ -2065,7 +2024,7 @@ export async function generateMutationSet(
       refusedFiles[i] = { ...r, carryDisabled: count };
       warn(
         "identity-carry-disabled",
-        `[lethal] ${r.file} was refused (${r.shape}) and has no object name to reserve its sites under, so ${count} mutant(s) elsewhere that share a site shape with it carry no verdict from an earlier run this session: --skip-known-survivors does not skip them, --resume does not carry them, and no equivalence mark applies. A mutant an earlier run stranded on is still skipped (R53), so nothing that hung before runs again. This run records the refused file's site shapes, so the next run without this refusal re-measures these mutants once more (their keys here may name another mutant there), and only the run after that carries them (R442). Keep any equivalence mark that reads stale this run: the marks file is untouched and the mark applies again once the refusal is gone (R307).`,
+        `[lethal] ${r.file} was refused (${r.shape}) and has no object name to reserve its sites under, so ${count} mutant(s) elsewhere that share a site shape with it carry no verdict from an earlier run this session: --resume does not carry them, and no equivalence mark applies. A mutant an earlier run stranded on is still skipped (R53), so nothing that hung before runs again. This run records the refused file's site shapes, so the next run without this refusal re-measures these mutants once more (their keys here may name another mutant there), and only the run after that carries them (R442). Keep any equivalence mark that reads stale this run: the marks file is untouched and the mark applies again once the refusal is gone (R307).`,
       );
     }
   }
@@ -2192,7 +2151,6 @@ export interface SessionConfig {
   readonly configPath?: string;
   readonly selectorIds: SelectorConfig;
   readonly baselineTimeoutMs?: number; // default 120000
-  readonly skipKnownSurvivors?: boolean;
   /**
    * R41: glob patterns naming which project files may contribute mutants (`--only`). Absent means
    * the whole project. See `MutationSetOptions.only` — the narrowing applies to spec generation
@@ -2270,7 +2228,7 @@ export interface SessionConfig {
    * survivors, its R609 no-coverage rows, and a seeded sample of unnoted survivors). The CLI reads the
    * file; this holds its parsed JSON and the sha256 of its bytes. The filter runs after identity
    * ordinals are numbered over the full set (see `narrowToConfirmed`), and every refusal is made
-   * before anything is deployed. Refused beside `skipKnownSurvivors`, `resume` and `exactSites`.
+   * before anything is deployed. Refused beside `resume` and `exactSites`.
    */
   readonly confirm?: {
     readonly inputPath: string;
@@ -2292,7 +2250,7 @@ export interface SessionConfig {
    * baseline and coverage split, gate every mutant against this al-runner-v3 report (`hybrid-gate.ts`) and run on BC
    * only the rows the gate does not trust, plus the seeded audit draw. Trusted rows are never recorded (no verdict, no
    * store row); the `hybrid-batch-gated` event records each decision for `lethal hybrid-merge`. Refused beside
-   * `confirm`, `skipKnownSurvivors` and `exactSites`, and on any backend but bcdev.
+   * `confirm` and `exactSites`, and on any backend but bcdev.
    */
   readonly hybrid?: {
     readonly inputPath: string;
@@ -2392,7 +2350,7 @@ export interface SessionConfig {
    * go narrowest first, then by name, whatever was killed before. `true` (`--kill-ledger`): the kill ledger
    * (R197), which puts a procedure's earlier killers first, with R1174's re-walk. The ledger can swap two tests
    * of one codeunit, and state the first leaves can then hide a kill. A verdict can differ between the two orders in either
-   * direction, so they never lend to each other (history, resume). Neither is the codeunit's declared order,
+   * direction, so they never lend to each other (resume). Neither is the codeunit's declared order,
    * which CI runs (R1235). Any other backend refuses both values by name; al-runner-v3 always keeps the ledger.
    */
   readonly killLedger?: boolean;
@@ -5815,10 +5773,6 @@ function describeHiddenFiles(files: readonly string[]): string {
   return files.length === 0 ? "no file" : files.join(", ");
 }
 
-/** R1407: how to keep the skip when scopes alternate, said the same way in both warnings. */
-const HISTORY_ONE_STORE_PER_SCOPE =
-  "Only the project's latest finished run is read, so a run of another scope in between hides the older one: to keep skipping, use one results store per scope (--db) (R1407).";
-
 /** R442: why a run without `carry_hidden` carries nothing, said the same way on every path. */
 const CARRY_UNTRUSTED_WHY =
   "recorded no list of the sites it numbered no identity ordinal for (it ran before R442, or stopped before generation), so any of its keys may name another mutant in this run";
@@ -6746,7 +6700,7 @@ function resolveResume(
       }
       if (row.configFingerprint !== configFingerprint && !otherOrder) {
         throw new Error(
-          `--resume-run ${id} was scoped differently from this session (--only/--tests-only/--exclude-test/--skip-known-survivors/selector ids/preprocessor symbols). Carrying its verdicts would report one scope's measurements as another's${
+          `--resume-run ${id} was scoped differently from this session (--only/--tests-only/--exclude-test/selector ids/preprocessor symbols). Carrying its verdicts would report one scope's measurements as another's${
             row.configFingerprint === null
               ? " — that run predates configuration fingerprinting and cannot prove its scope at all"
               : ""
@@ -6894,7 +6848,7 @@ function resolveResume(
     carryHidden: priorHidden,
     recorded,
     // This session has scored nothing yet, so none of these rows can be its own.
-    newer: cfg.store.newerVerdicts(priorRunId, undefined),
+    newer: cfg.store.newerVerdicts(priorRunId),
     priorNumberingDigest,
     priorAcrossRestart,
     sameTimeLimit:
@@ -6934,7 +6888,7 @@ export function resumeRecordedNotCarriedMessage(
 }
 
 /** R391: a run row's side of `carryRecord`. A missing row, like a NULL column, carries nothing. */
-function recordedCarrySideOf(
+export function recordedCarrySideOf(
   row: RunRow | null,
   /** R1523: this session's, to compare the app's other files with. */
   now: BuildInputs | undefined,
@@ -9239,8 +9193,7 @@ function gateUnattestedBatch(
     const note = `unattested artifact: no covered run observed the deployed binary's selector (artifactId ${input.artifactId ?? "unknown"}) — verdicts discarded, container quarantined (design §G)`;
     emit({ type: "batch-invalidated", batchIndex: batchIdx, reason: note });
     // R47: and durably, in the store. `--resume` reads a run's stored verdicts by
-    // `finished_at IS NULL` — the exact set the fold's own (in-memory-only) correction above
-    // relies on `priorSurvivorKeys` filtering OUT. Without this, resuming a quarantined run
+    // `finished_at IS NULL`, and the fold's correction above is in memory only. Without this, resuming a quarantined run
     // would resurrect the false survivors the gate exists to destroy.
     // R1374 (PR-728): a batch whose lease was already lost keeps the lost note, which came first (in the store at
     // `onLost`, in the report by `noteLeaseLost`'s event), so a row recorded after the loss gets that note too.
@@ -9896,7 +9849,6 @@ async function runSessionBody(
             },
       resume: cfg.resume !== undefined,
       hybrid: cfg.hybrid !== undefined,
-      lend: cfg.skipKnownSurvivors === true,
     });
   }
   // PR-671 §4: the minimum audit and the shared stop flag are per batch; lanes run `runMutantsOnBackend` per unit.
@@ -10116,7 +10068,6 @@ async function runSessionBody(
       ? undefined
       : planConfirm({
           ...cfg.confirm,
-          skipKnownSurvivors: cfg.skipKnownSurvivors === true,
           resume: cfg.resume !== undefined,
           exactSites: cfg.exactSites !== undefined,
         });
@@ -10128,7 +10079,6 @@ async function runSessionBody(
       ? undefined
       : planHybrid(cfg.hybrid, {
           confirm: cfg.confirm !== undefined,
-          skipKnownSurvivors: cfg.skipKnownSurvivors === true,
           exactSites: cfg.exactSites !== undefined,
         });
   emit({
@@ -10577,7 +10527,7 @@ async function runSessionBody(
     .filter((t) => testPageRefused.has(testKeyOf(t)))
     .map((t) => ({ qualifiedName: qualifiedTestName(t), method: t.method }));
   // R585: this session's test scope (every discovered test the baseline is given, by key), recorded
-  // on the run and compared with the history source's. A TestPage-refused test stays in it: the
+  // on the run. A TestPage-refused test stays in it: the
   // same test app refuses it in every session alike.
   const sessionTestScope = [...new Set(tests.map(testKeyOf))].sort();
   if (testPageRefusedNames.length > 0) {
@@ -10615,7 +10565,7 @@ async function runSessionBody(
   // in seconds rather than after a full baseline round trip. Reports, never refuses — check 1 owns
   // the refusal, on the server's own words. See `published-test-app.ts`.
   // R247: it also returns this session's test-app identity, recorded on the run and compared by
-  // `--resume` and `--skip-known-survivors`.
+  // `--resume`.
   // C02-06 decision 8: the source is read ONCE into a snapshot, hashed, and generation parses that
   // snapshot rather than the disk, so the first hash is of the bytes generation consumed by
   // construction (review r1: a separate earlier read let an edit undone before the last read slip
@@ -10721,7 +10671,7 @@ async function runSessionBody(
   // supplies a verdict only through R601's rule (`resumableTestApp`).
   const recordedTestAppHash = (h: string): string =>
     pendingClosedWorld !== undefined ? `${h}${PENDING_SUFFIX}` : h;
-  // R495: the identity resume, history and the R192 snapshot may use, `undefined` unless proven.
+  // R495: the identity resume and the R192 snapshot may use, `undefined` unless proven.
   // A hook session proves it after the hook, under the lease (below); this read may be outgoing.
   const provenTestAppHash =
     envPublishes === undefined &&
@@ -10793,7 +10743,7 @@ async function runSessionBody(
           }
         })();
   // R214: the EFFECTIVE symbols (config plus app.json), read from the same snapshot generation
-  // parses. Recorded on the run and compared by history, resume and marks: a key names a site
+  // parses. Recorded on the run and compared by resume and marks: a key names a site
   // within one build.
   // R377: the backend is decided once (above, with R392's measured set), and the same value
   // reaches generation below.
@@ -10921,7 +10871,6 @@ async function runSessionBody(
     projectDir: cfg.projectDir,
     testDir: cfg.testDir,
     backend: backendName,
-    skipKnownSurvivors: cfg.skipKnownSurvivors ?? false,
     // R325: always in the digest, so a run keyed under another scheme never matches.
     identityScheme: IDENTITY_SCHEME,
     // R354: ALWAYS passed, so no run recorded before R354 (no mode in its digest) can match.
@@ -11206,8 +11155,7 @@ async function runSessionBody(
     ...(resumeInputs !== undefined ? { resumeInputs } : {}), // R886
     identityScheme: IDENTITY_SCHEME,
     buildSymbols,
-    // R585: the tests this session's baseline is given; history lends only to a session whose
-    // tests are all in it.
+    // R585: the tests this session's baseline is given.
     testScope: sessionTestScope,
     // R759: and what it was narrowed by, always written (empty lists mean "nothing left out"), so
     // `lethal verify` can tell a test this run left out from a new one.
@@ -11334,7 +11282,7 @@ async function runSessionBody(
     });
   };
   // PR-606 (delta review 1): the run's own marker, written before any mutant and never caught, so the resume refusal
-  // and history's lending filter (hasPruneShadow) hold even when every per-mutant record fails (M2 makes those warnings).
+  // (hasPruneShadow) holds even when every per-mutant record fails (M2 makes those warnings).
   if (cfg.bcReachPrune !== undefined)
     cfg.store.recordPruneShadow({
       runId,
@@ -11605,7 +11553,6 @@ async function runSessionBody(
     hash: sourceHashAtGeneration,
     twins: new Set(twinTuples),
     dependencyHash: dependencySourceSha256,
-    refused: new Set(),
   };
   // R1565: known only after generation, so this run has a row already. It is given up under its own name, or a later
   // `--resume-run` of it could not say why it holds nothing.
@@ -11626,7 +11573,7 @@ async function runSessionBody(
   }
   const generateMutationSetMs = monoNow() - generateStartedMs;
   // R307 section 3 (fail closed, I3), R442: the coarse tuples of every site this run numbered no
-  // ordinal for. A mutant matching one is not skipped by history, not carried by resume and takes
+  // ordinal for. A mutant matching one is not carried by resume and takes
   // no equivalence mark this run (`isCarryDisabled`); its key is still written. Undefined when
   // nothing is disabled.
   const carryDisabled = carryHidden.tuples.length > 0 ? new Set(carryHidden.tuples) : undefined;
@@ -11700,9 +11647,6 @@ async function runSessionBody(
     ),
     ...duplicateObjects,
   ]);
-  const barredFiles = carryBarredFiles(allFiles, wrappedRule, bcArms);
-  const carryBarred = (m: MutantManifestEntry): boolean =>
-    barredFiles.has(m.file.replaceAll("\\", "/"));
   // R47: the configured floor for a mutant run's time budget — see `SessionConfig.mutantTimeoutMs`.
   const minMutantBudgetMs = cfg.mutantTimeoutMs ?? MIN_MUTANT_BUDGET_MS;
   const baselineTimeoutMs = cfg.baselineTimeoutMs ?? BASELINE_TIMEOUT_DEFAULT;
@@ -12046,54 +11990,14 @@ async function runSessionBody(
     testPageRefusedNames.length === 0 && stalePartRefusedNames.length === 0;
   // R461: the unmutated build is compiled at most once per session, at the first compile failure.
   const plainBuild = firstCallOnly(checkPlainBuild);
-  // R325: the history filter runs per batch; its scheme warning is said once per session.
-  let historySchemeWarned = false;
-  let historyBackendWarned = false;
-  let historySymbolsWarned = false;
-  // R354: likewise for its coverage-mode warning.
-  let historyCoverageModeWarned = false;
-  // R247: likewise for its test-app warning.
-  let historyTestAppWarned = false;
-  // R486: the test app the history filter compares. On an env-tool session it becomes the one
-  // read back after the hook published the test apps (below), never the pre-lease read.
+  // R486: this session's test app, as the R192 snapshot and the run's own row compare it. On an env-tool session it
+  // becomes the one read back after the hook published the test apps (below), never the pre-lease read.
   // R495: always the PROVEN identity, `undefined` (matches nothing) when unproven.
   // R496: the hash AND the dependency fingerprint, set only under the lease, after the step that
-  // takes the fingerprint there (below), so history and the R192 snapshot compare that value.
+  // takes the fingerprint there (below), so the snapshot compares that value.
   let historyTestApp: TestAppIdentity | undefined;
-  // R442: likewise for its untrusted-run and hidden-files warnings.
-  let historyCarryWarned = false;
-  // R585: likewise for its test-scope warning.
-  let historyTestScopeWarned = false;
-  // R1281 (PR-561): likewise for its BC-build warning.
-  let historyBcBuildWarned = false;
-  // R1555: likewise for its BC-server warning.
-  let historyServerWarned = false;
-  // R1409 (R474): likewise for the warning that an old verdict was reused although the source changed.
-  let historySourceWarned = false;
   // R1523: every recorded kill this resume measures again, because its inputs changed, with its time in the old run.
   const killsAgain = new Map<MutantManifestEntry, number>();
-  // True when one of `reused`, verdicts of run `fromRunId`, was not measured on this session's source and dependencies:
-  // that run had another source, or it had copied the verdict from a run that did.
-  const copiedElsewhere = new Map<number, ReadonlySet<string>>();
-  const measuredOnOtherSource = (
-    fromRunId: number,
-    recorded: RecordedCarrySide,
-    reused: readonly MutantManifestEntry[],
-  ): boolean => {
-    if (reused.length === 0) return false;
-    if (!sameApp(recorded, carryCurrent)) return true;
-    // The same source as that run, so the keys name the same mutants.
-    const copied = copiedElsewhere.get(fromRunId) ?? cfg.store.copiedFromOtherSource(fromRunId);
-    copiedElsewhere.set(fromRunId, copied);
-    return reused.some((m) => copied.has(serializeKey(identityKeyOf(m))));
-  };
-  // R1409: what runs newer than the lending one (`since`) recorded, read once per session and only with the flag.
-  let newerThanHistory: { readonly since: number; readonly verdicts: NewerVerdicts } | undefined;
-  // R1407: what the history filter read, once a batch asked it. `runId` absent: no finished run, or a refused one.
-  // `candidates`: this session's mutants, over all batches so far, that matched a survivor of that run.
-  let historyRead:
-    | { readonly runId?: number; readonly survivors: number; readonly candidates: number }
-    | undefined;
 
   // Layer 5C-B1 (design §6 step 1): acquire the machine-global lease BEFORE the first deploy —
   // outside the try/finally below, since a failed acquire has nothing to release. Everything from
@@ -12236,8 +12140,6 @@ async function runSessionBody(
         identity !== undefined,
         identity?.deps ?? null,
       );
-      // The history filter runs per batch, after this. `undefined` matches no finished run, so
-      // nothing is skipped (fail closed).
       historyTestApp = identity;
       // R492, fail closed: the resume was resolved before the lease WITHOUT its test app
       // (`testAppAfterHook`). Its verdicts stand only if this read-back is proven and equals the
@@ -12324,7 +12226,7 @@ async function runSessionBody(
     // R496 (plan step 3): every session's test-app identity is its hash AND its dependency
     // fingerprint, and a session WITHOUT a hook takes that fingerprint HERE, under the lease, never
     // from the pre-lease walk: another lease holder may have published a dependency while this
-    // session waited. Before the batch loop, so before any carry, history skip or snapshot reuse.
+    // session waited. Before the batch loop, so before any carry or snapshot reuse.
     if (envPublishes === undefined) {
       if (isLocalRunner(buildBackend.kind)) {
         // No lease and no server: taken before the run row and recorded with it.
@@ -12560,7 +12462,7 @@ async function runSessionBody(
         batchFiles.map((f) => f.path),
       );
       // R495: a proven session checks its test app FIRST, before anything this batch records: a
-      // stranded skip, history's known survivors, a compile failure's error rows or a baseline.
+      // stranded skip, a compile failure's error rows or a baseline.
       // (`scoreBatch` reads again before its baseline.)
       if (historyTestApp !== undefined) {
         const now = await (
@@ -12783,181 +12685,6 @@ async function runSessionBody(
       // never an empty string standing in for "unknown" (mirrors `soleFileOf`, bcdev-backend.ts).
       let soleBatchFile = perFileGuards.size === 1 ? [...perFileGuards.keys()][0] : undefined;
 
-      // 2. history filter
-      // R325: a latest finished run keyed under another identity scheme yields no keys, so nothing
-      // is skipped on a verdict that may belong to another mutant. Said once per session.
-      // R354: likewise for one measured under another coverage mode, or an unrecorded one.
-      const prior = cfg.store.priorSurvivorKeys(
-        cfg.projectDir,
-        caps.coverage,
-        historyTestApp,
-        buildSymbols,
-        carryHidden.files,
-        sessionTestScope,
-        {
-          // R586: `runMayLend` step 1, first.
-          session: lendingSession,
-          // R1523: the test project's other files, the .NET helper and the demo data, compared as `--resume` does.
-          resumeInputsRefusal: (was) =>
-            resumeInputsChange({ resumeInputs: was }, resumeInputs) ??
-            testFilesChange({ resumeInputs: was }, resumeInputs),
-          // R1555, R1281 (PR-561): a BC session lends only from a run on its own server, BC build and control version.
-          ...(isBcServer(caps.kind) ? { server: { resourceKey }, bcBuild: sessionBuild } : {}),
-          serverChanged: (old) => {
-            if (historyServerWarned || !(cfg.skipKnownSurvivors ?? false)) return;
-            historyServerWarned = true;
-            emit({
-              type: "warning",
-              code: "history-server-changed",
-              message: `[lethal] --skip-known-survivors: the latest finished run, run ${old.runId}, was measured on BC server ${old.server ?? "(not recorded)"}, and this session runs on BC server ${resourceKey ?? "(unknown)"}. A test can kill on one server's data what survives on another's, and an unknown server is never the same one, so none of its ${old.survivors} survivor(s) is skipped: every mutant is executed (R1555). Only the project's latest finished run is read, so to keep skipping, use one results store per server (--db).`,
-            });
-          },
-          bcBuildChanged: (old) => {
-            if (historyBcBuildWarned || !(cfg.skipKnownSurvivors ?? false)) return;
-            historyBcBuildWarned = true;
-            emit({
-              type: "warning",
-              code: "history-bc-build-changed",
-              message: `[lethal] --skip-known-survivors: the latest finished run, run ${old.runId}, was measured on BC build ${old.bcBuild ?? "not recorded"} with LethAL Control ${old.controlVersion ?? "not recorded"}, and this session runs on BC build ${sessionBuild.bcBuild ?? "unknown"} with LethAL Control ${sessionBuild.controlVersion ?? "unknown"}${sessionBuild.why !== undefined ? ` (${sessionBuild.why})` : ""}. A survivor on one build says nothing about another, and an unknown build is never the same one, so none of its ${old.survivors} survivor(s) is skipped: every mutant is executed (R1281).`,
-            });
-          },
-          testScopeChanged: (old) => {
-            if (historyTestScopeWarned || !(cfg.skipKnownSurvivors ?? false)) return;
-            historyTestScopeWarned = true;
-            const what =
-              old.missing === null
-                ? "recorded no test scope (it ran before R585)"
-                : `did not run ${old.missing.length} of this session's test(s) (${namesSample(old.missing)})`;
-            emit({
-              type: "warning",
-              code: "history-test-scope-changed",
-              message: `[lethal] --skip-known-survivors: the latest finished run, run ${old.runId}, ${what}. A survivor there may be killed by a test it did not run (a --tests-only or --exclude-test run, say), so no survivor from it is skipped: every mutant is executed (R585).`,
-            });
-          },
-          backendBuildRefused: (old) => {
-            if (historyBackendWarned || !(cfg.skipKnownSurvivors ?? false)) return;
-            historyBackendWarned = true;
-            emit({
-              type: "warning",
-              code: "history-backend-build-changed",
-              message: `[lethal] --skip-known-survivors: ${old.why}, so no survivor from it is skipped: every mutant is executed.`,
-            });
-          },
-          schemeChanged: (old) => {
-            if (historySchemeWarned || !(cfg.skipKnownSurvivors ?? false)) return;
-            historySchemeWarned = true;
-            emit({
-              type: "warning",
-              code: "history-identity-scheme-changed",
-              message: `[lethal] --skip-known-survivors: the latest finished run, run ${old.runId}, was keyed under identity scheme ${old.identityScheme}, and this build keys under identity scheme ${IDENTITY_SCHEME}. An identity key can name a different mutant across schemes (an engine change can renumber ordinals), so no survivor from it is skipped: every mutant is executed (R325).`,
-            });
-          },
-          symbolsChanged: (old) => {
-            if (historySymbolsWarned || !(cfg.skipKnownSurvivors ?? false)) return;
-            historySymbolsWarned = true;
-            emit({
-              type: "warning",
-              code: "history-build-symbols-changed",
-              message: `[lethal] --skip-known-survivors: the latest finished run, run ${old.runId}, was built with preprocessor symbols ${symbolList(old.buildSymbols)}, and this build uses ${symbolList(buildSymbols)}. ${SYMBOLS_WHY}, and no survivor from it is skipped: every mutant is executed (R214).`,
-            });
-          },
-          coverageModeChanged: (old) => {
-            if (historyCoverageModeWarned || !(cfg.skipKnownSurvivors ?? false)) return;
-            historyCoverageModeWarned = true;
-            emit({
-              type: "warning",
-              code: "history-coverage-mode-changed",
-              message: `[lethal] --skip-known-survivors: the latest finished run, run ${old.runId}, was measured under ${describeCoverageMode(old.coverageMode)}, and this session measures under coverage mode ${caps.coverage}. A survivor under one mode is not a survivor under another (off to on it may be no-coverage; on to off it faces more tests), so no survivor from it is skipped: every mutant is executed (R354).`,
-            });
-          },
-          testAppChanged: (old) => {
-            if (historyTestAppWarned || !(cfg.skipKnownSurvivors ?? false)) return;
-            historyTestAppWarned = true;
-            emit({
-              type: "warning",
-              code: "history-test-app-changed",
-              message: `[lethal] --skip-known-survivors: the latest finished run, run ${old.runId}, was measured against test app ${describeTestApp(old.testAppHash)}${recordedTestAppNote(
-                old.testAppHash,
-                old.proven,
-              )}, with dependencies ${old.deps ?? "not recorded"}, and this session's test app is ${describeTestApp(historyTestApp?.hash)}${
-                historyTestApp === undefined ? ` (${TEST_APP_UNPROVEN})` : ""
-              }, with dependencies ${historyTestApp?.deps ?? "unknown"}. ${TEST_APP_WHY}; so does a changed dependency, or LethAL changing how it fingerprints System (R1230).${oldFormSentence(old.testAppHash, historyTestApp?.hash)} No survivor from it is skipped: every mutant is executed (R247, R495, R496).`,
-            });
-          },
-          carryUntrusted: (old) => {
-            if (historyCarryWarned || !(cfg.skipKnownSurvivors ?? false)) return;
-            historyCarryWarned = true;
-            emit({
-              type: "warning",
-              code: "history-carry-untrusted",
-              message: `[lethal] --skip-known-survivors: the latest finished run, run ${old.runId}, ${CARRY_UNTRUSTED_WHY}. No survivor from it is skipped: every mutant is executed, and the next run can skip from this one (R442).`,
-            });
-          },
-          hiddenFilesChanged: (old) => {
-            if (historyCarryWarned || !(cfg.skipKnownSurvivors ?? false)) return;
-            historyCarryWarned = true;
-            emit({
-              type: "warning",
-              code: "history-hidden-files-changed",
-              message: `[lethal] --skip-known-survivors: the latest finished run, run ${old.runId}, hid ${describeHiddenFiles(old.before)} whole from identity numbering, and this run hides ${describeHiddenFiles(old.now)} (--only/--exclude scope, a preprocessor directive that could not be evaluated, or a file no selector var fits). A file hidden in one run and not the other moves its twins' ordinals, so a recorded key can name another mutant: no survivor from it is skipped, every mutant is executed (R442). ${HISTORY_ONE_STORE_PER_SCOPE}`,
-            });
-          },
-        },
-      );
-      // Sol run 002: never a mutant whose refusal is known only after deploy (`carryBarred`).
-      // R644: these are CANDIDATES, with the tests each one faced in that run. They stay inside
-      // `execute` through the compile bisect, the no-green branch and coverage (review I1), and
-      // only those whose covering tests NOW are all ones they faced are lent, just before 5b.
-      const history = filterHistory([...runnable], prior, {
-        skipKnownSurvivors: cfg.skipKnownSurvivors ?? false,
-        ...(carryDisabled !== undefined ? { carryDisabled } : {}),
-        current: carryCurrent,
-      });
-      const candidates = new Map<string, FacedTests>();
-      if (
-        (cfg.skipKnownSurvivors ?? false) &&
-        prior.runId !== undefined &&
-        newerThanHistory?.since !== prior.runId
-      ) {
-        newerThanHistory = {
-          since: prior.runId,
-          verdicts: cfg.store.newerVerdicts(prior.runId, runId),
-        };
-      }
-      // R1409: survivors a newer run recorded otherwise, by that run and verdict.
-      const newerVerdict = new Map<string, string[]>();
-      for (const m of history.knownSurvivors) {
-        if (carryBarred(m)) continue;
-        const newer = newerDifferentVerdict(m, "survived", newerThanHistory?.verdicts ?? new Map());
-        if (newer !== undefined) {
-          const why = `run ${newer.runId} recorded ${newer.verdict}`;
-          newerVerdict.set(why, [...(newerVerdict.get(why) ?? []), m.mutantId]);
-          continue;
-        }
-        const faced = history.faced.get(m.mutantId);
-        if (faced === undefined) {
-          throw new Error(
-            `runSession: filterHistory named ${m.mutantId} a known survivor with no faced-tests entry (R644)`,
-          );
-        }
-        candidates.set(m.mutantId, faced);
-      }
-      if (newerVerdict.size > 0) {
-        emit({
-          type: "warning",
-          code: "history-newer-verdict",
-          message: `[lethal] --skip-known-survivors: batch ${batchIdx}: survivor(s) of the latest finished run are not skipped, because a newer run, or one that was still going then, recorded another verdict for them or for a twin of them: ${[
-            ...newerVerdict,
-          ]
-            .map(([why, ids]) => `${ids.length} (${why}): ${namesSample(ids)}`)
-            .join("; ")} (R1409).`,
-        });
-      }
-      historyRead = {
-        ...(prior.runId !== undefined ? { runId: prior.runId } : {}),
-        survivors: prior.keys.size,
-        candidates: (historyRead?.candidates ?? 0) + candidates.size,
-      };
       let execute = [...runnable];
 
       // 3. deploy — always, even for in-memory backends: they need the
@@ -13192,9 +12919,6 @@ async function runSessionBody(
         // original error. Searching anything narrower would be wrong: every
         // mutant is compiled into the artifact, so a mutant left out of the
         // search could break this compile while being provably unfindable.
-        // History filtering is an execution decision, not a compilation
-        // decision. (Since R644, `execute` holds the history candidates
-        // too, so each of them gets an error row below, review I1.)
         emit({
           type: "warning",
           code: "compile-isolation",
@@ -13265,16 +12989,15 @@ async function runSessionBody(
                 await readFile(join(batchDir, "mutant-manifest.json"), "utf8"),
               ) as MutantManifest,
             deploy: deployStep,
-            // A1: from here on the batch is the redeployed one. `manifest`, `runnable`, `execute`
-            // and the history `candidates` all drop the removed mutants, so none of them can be
-            // activated, scored or lent a verdict; A8: the R90 record sees the redeployed count.
+            // A1: from here on the batch is the redeployed one. `manifest`, `runnable` and `execute`
+            // all drop the removed mutants, so none of them can be
+            // activated or scored; A8: the R90 record sees the redeployed count.
             adopt: (m) => {
               const executeIds = new Set(failedExecute.map((r) => r.mutantId));
               const runnableIds = new Set(runnable.map((r) => r.mutantId));
               manifest = m;
               execute = m.mutants.filter((x) => executeIds.has(x.mutantId));
               runnable = m.mutants.filter((x) => runnableIds.has(x.mutantId));
-              for (const id of [...candidates.keys()]) if (!cleanIds.has(id)) candidates.delete(id);
               perFileGuards = guardsPerFile(m.mutants);
               soleBatchFile = perFileGuards.size === 1 ? [...perFileGuards.keys()][0] : undefined;
             },
@@ -13413,7 +13136,7 @@ async function runSessionBody(
       ): CoveringPlan | undefined => {
         const greenTests = baseline.filter((b) => b.verdict.outcome === "pass");
         if (greenTests.length < baseline.length) baselineGreenOverall = false;
-        // R1530: a survivor in a procedure a refused test had run is marked, and history never lends one.
+        // R1530: a survivor in a procedure a refused test had run is marked.
         const reachedByRefused = refusedReach(
           baseline
             .filter((b) => b.verdict.runnerRow === "runner-refused")
@@ -13425,22 +13148,6 @@ async function runSessionBody(
               ...(b.verdict.coverage !== undefined ? { coverage: b.verdict.coverage } : {}),
             })),
         );
-        // R644: whether history lends a candidate, given this session's covering sets (undefined: not a candidate, or
-        // uncovered now).
-        const historyLend = (
-          m: MutantManifestEntry,
-          covering: readonly TestMethodRef[] | undefined,
-        ): "lent" | "no-record" | "not-faced" | undefined => {
-          const faced = candidates.get(m.mutantId);
-          if (faced === undefined || covering === undefined) return undefined;
-          // R1523: the candidates were read before the build; a change since then has its own warning.
-          if (takeOver.refused("history") !== undefined) return undefined;
-          // R1530: marked, so it runs again. "Only alone" is not asked here: the earlier run measured this survivor with
-          // its tests in a normal request, which is the better answer (a row that WAS only alone then is no candidate).
-          if (reachedByRefused(m).length > 0) return undefined;
-          if (faced === null) return "no-record";
-          return facedEveryCoveringTest(faced, covering) ? "lent" : "not-faced";
-        };
         /**
          * R1427: al-runner v3 only, where a table trigger in a table no baseline test has a line in reads `no-coverage`. A
          * mutant (or a twin of it) that ANY run of the resume chain killed contradicts that, so it stays on the old rule: not
@@ -13507,17 +13214,15 @@ async function runSessionBody(
             flips,
             priors: priors.priors,
             coverageNone: caps.coverage === "none",
-            mutants: execute
-              .filter((m) => historyLend(m, covering.get(m.mutantId)) !== "lent")
-              .map((m) => {
-                const now = covering.get(m.mutantId);
-                const d = carryDecision(state, m, now);
-                return {
-                  id: m.mutantId,
-                  coveredNow: now !== undefined,
-                  usable: d.kind === "carry" ? usableVerdictOf(d.carried) : undefined,
-                };
-              }),
+            mutants: execute.map((m) => {
+              const now = covering.get(m.mutantId);
+              const d = carryDecision(state, m, now);
+              return {
+                id: m.mutantId,
+                coveredNow: now !== undefined,
+                usable: d.kind === "carry" ? usableVerdictOf(d.carried) : undefined,
+              };
+            }),
             // Review 3: the earlier run's own split over its WHOLE baseline (its green tests as covering, its red
             // ones as the non-green index), so the fallbacks and the line rule decide as they did when it scored.
             splitOf: (earlier) => {
@@ -13799,9 +13504,8 @@ async function runSessionBody(
               message: `[lethal] batch ${batchIdx}: the coverage of the first test of ${splitter.unknownStarts.length} test codeunit(s) is not known, so it is not known which code ran before their tests (the login and the codeunit's OnRun). A mutant in such code may read survived although a later test of the codeunit checks it: ${namesSample([...splitter.unknownStarts])} (R1431).`,
             });
           }
-          const split = splitter.split(
-            execute.filter((m) => !candidates.has(m.mutantId)),
-            (code, message) => emit({ type: "warning", code, message }),
+          const split = splitter.split(execute, (code, message) =>
+            emit({ type: "warning", code, message }),
           );
           addedByStart = split.added;
           perMutantTests = split.covered;
@@ -13812,24 +13516,6 @@ async function runSessionBody(
           lineUncoveredIds = split.lineUncovered;
           unreachedIds = split.unreachedTable;
           memberCounts = memberCountsByTest(splitter.index.byMember);
-          // R644 (minor 3): the history candidates' covering tests, in a SECOND call that emits
-          // nothing, so `coverage-split` (and `untargetedTriggerCount`) count only what the first
-          // call decided, as before R644. Merged so a candidate that is not lent takes every
-          // ordinary path below, `no-coverage` included.
-          if (candidates.size > 0) {
-            const forCandidates = splitter.split(
-              execute.filter((m) => candidates.has(m.mutantId)),
-              () => {}, // emits nothing: the console lines count the first call's mutants only
-            );
-            addedByStart = new Map([...addedByStart, ...forCandidates.added]);
-            perMutantTests = new Map([...perMutantTests, ...forCandidates.covered]);
-            refusedIds = new Map([...refusedIds, ...forCandidates.refused]);
-            coverageAttribution = new Map([...coverageAttribution, ...forCandidates.attribution]);
-            uncovered = [...uncovered, ...forCandidates.uncovered];
-            unplaceableIds = new Set([...unplaceableIds, ...forCandidates.unplaceable]);
-            lineUncoveredIds = new Set([...lineUncoveredIds, ...forCandidates.lineUncovered]);
-            unreachedIds = new Set([...unreachedIds, ...forCandidates.unreachedTable]);
-          }
           // coverage-split: accumulated per batch AT SPLIT TIME, and folded into
           // `SessionReport.untargetedTriggerCount` by report-fold.ts rather than a session-level
           // accumulator here — see events.ts's doc comment on why this is the strongest single
@@ -13847,7 +13533,6 @@ async function runSessionBody(
             ...(resumeIndexNow !== undefined
               ? {
                   resumeRecorded: execute
-                    // The MERGED coverage (review minor 3): a history candidate not lent is re-run like any other.
                     .filter((m) => perMutantTests.has(m.mutantId) && wasRecorded(resumeIndexNow, m))
                     .map((m) => m.mutantId)
                     .sort(),
@@ -14003,97 +13688,10 @@ async function runSessionBody(
           }
         }
 
-        // R644: lend a history candidate only when every test covering it NOW is one it faced in
-        // the run that scored it. A test red at that run's baseline never ran against it, so a
-        // candidate it covers now is executed. No record (NULL, `[]`, ambiguous) is never lent.
-        // A candidate step 5 recorded `no-coverage` has no entry and is skipped here, as in 5b.
-        const lent = new Set<string>();
-        const notFaced: MutantManifestEntry[] = [];
-        const noRecord: MutantManifestEntry[] = [];
-        for (const m of execute) {
-          const faced = candidates.get(m.mutantId);
-          const lend = historyLend(m, perMutantTests.get(m.mutantId));
-          if (lend === "no-record") noRecord.push(m);
-          if (lend === "not-faced") notFaced.push(m);
-          if (lend !== "lent" || faced === undefined || faced === null) continue;
-          lent.add(m.mutantId);
-          // The report row is unchanged (`coveringTests` [], this run ran it against nothing); the
-          // STORE row keeps the source's list, so the run after this one can lend it again.
-          const rowId = record(
-            cfg.store,
-            runId,
-            m,
-            "known-survivor",
-            outcomes,
-            batchIdx,
-            emit,
-            undefined, // killingTest
-            history.notes.get(m.mutantId), // R1556: the old row's marks, or the reader would see none
-            undefined, // cause
-            undefined, // durationMs
-            undefined, // coveringTests
-            undefined, // coverageAttribution
-            undefined, // guardObserved
-            undefined, // carried
-            undefined, // strandedSkip
-            undefined, // runner
-            undefined, // runnerDisagreement
-            undefined, // runnerDisagreementTest
-            undefined, // fromRunId
-            undefined, // permissionRefusedTest
-            undefined, // killingTestFailure
-            undefined, // unplaceable
-            undefined, // killPosition
-            undefined, // reach
-            undefined, // killingTestRef
-            undefined, // reproduction
-            undefined, // stopEvidence
-            undefined, // acrossRestart
-            undefined, // costMs
-            undefined, // prune
-            undefined, // coveredByStart
-            history.measuredRun.get(m.mutantId),
-          );
-          if (rowId !== undefined) cfg.store.keepFacedTests(rowId, faced);
-        }
-        if (noRecord.length > 0) {
-          emit({
-            type: "warning",
-            code: "history-survivor-no-record",
-            message: `[lethal] --skip-known-survivors: batch ${batchIdx}: ${noRecord.length} survivor(s) of the latest finished run have no record of the tests they were run against (a row lent before R644 or written before R192, or two rows on one identity that differ), so they are executed, not skipped: ${namesSample(noRecord.map((m) => m.mutantId))} (R644).`,
-          });
-        }
-        if (notFaced.length > 0) {
-          emit({
-            type: "warning",
-            code: "history-tests-not-faced",
-            message: `[lethal] --skip-known-survivors: batch ${batchIdx}: ${notFaced.length} survivor(s) of the latest finished run are covered now by a test they were not run against there (a test red at that run's baseline, or coverage that changed), so they are executed, not skipped: ${namesSample(notFaced.map((m) => m.mutantId))} (R644).`,
-          });
-        }
-        // R474's limit, said by the run itself (R1409): rule 2 compares only the mutant's own procedure.
-        if (
-          !historySourceWarned &&
-          prior.runId !== undefined &&
-          measuredOnOtherSource(
-            prior.runId,
-            prior.recorded,
-            execute.filter((m) => lent.has(m.mutantId)),
-          )
-        ) {
-          historySourceWarned = true;
-          emit({
-            type: "warning",
-            code: "history-source-changed",
-            message:
-              "[lethal] --skip-known-survivors: survivors are skipped although the source or a dependency changed since they were measured, or that is not known. Each one's own procedure is unchanged, but an edit to code it calls is not seen, so an old survivor may be killed now. Run without the flag before you trust the score (R474).",
-          });
-        }
-        const remaining = lent.size === 0 ? execute : execute.filter((m) => !lent.has(m.mutantId));
-
         // 5b. R47 resume: record the mutants a prior run already scored, WITHOUT executing them, and
         // hand only the remainder to the per-mutant loop.
         //
-        // Deliberately placed here rather than beside the history filter at step 2, because the
+        // Deliberately placed here rather than before the deploy, because the
         // covering-test list and its attribution are computed at step 5 and a carried verdict
         // deserves this run's fresh ones — a resumed survivor must still be actionable (which tests
         // ran it, by which attribution path), and those were never in the database.
@@ -14102,7 +13700,7 @@ async function runSessionBody(
         // step 5 has ALREADY recorded those mutants as `no-coverage`, and `mutants` has no unique
         // constraint on (run_id, mutant_code), so a second record() would silently duplicate rather
         // than fail.
-        let toExecute: MutantManifestEntry[] = remaining;
+        let toExecute: MutantManifestEntry[] = execute;
         if (resumeState !== undefined) {
           toExecute = [];
           const carryNotFaced: MutantManifestEntry[] = [];
@@ -14124,7 +13722,7 @@ async function runSessionBody(
           let restartSeeded = 0;
           let killsAgainMs = 0;
           let carryReach: BaselineReach | undefined; // R1431: built only when a carried reach names no test any more
-          for (const m of remaining) {
+          for (const m of execute) {
             const covering = perMutantTests.get(m.mutantId);
             if (covering === undefined) continue; // step 5 already recorded no-coverage
             // R53's stranded skips were recorded at step 1b', before coverage (R-646c).
@@ -14217,7 +13815,7 @@ async function runSessionBody(
             if (restartMode) restartCarried += 1;
             // R644 (build review I2): a carried survivor was not run here, so its STORE row keeps
             // the tests it faced where it was scored, never the tests covering it now; a later
-            // history session reads that list as "faced". The report row above is unchanged.
+            // resume reads that list as "faced". The report row above is unchanged.
             if (survivor && carriedRowId !== undefined) {
               cfg.store.keepCarriedFacedTests(carriedRowId, carried.coveringTests ?? []);
             }
@@ -14275,7 +13873,7 @@ async function runSessionBody(
           );
           const gated = gateBatch(
             hybridPlan,
-            remaining,
+            execute,
             toExecute,
             (id) => perMutantTests.get(id)?.map((ref) => qualifiedTestName(ref)),
             takeOver,
@@ -14581,34 +14179,6 @@ async function runSessionBody(
     });
   }
 
-  // R391: one warning for every recorded verdict a key matched but `carryRecord` refused.
-  if (carryCurrent.refused.size > 0) {
-    emit({
-      type: "warning",
-      code: "carry-refused-renumbered",
-      message: `[lethal] ${carryCurrent.refused.size} mutant(s) matched a recorded verdict by identity key, but that verdict was not carried and the mutant is scored in this run: the source changed since the recorded run (or that run predates the record of it), and the mutant is a twin in its file in either run, or no record of it in its own file was found. A key holds no file, so after an edit it can name another twin (R391).`,
-    });
-  }
-
-  // R1407: the flag was given, no mutant matched a survivor, and no warning above said why. With a match, a mutant that
-  // was still not skipped has another reason (a stopped run, a red baseline, no coverage), so nothing is said here.
-  if (
-    (cfg.skipKnownSurvivors ?? false) &&
-    historyRead !== undefined &&
-    historyRead.candidates === 0 &&
-    !collectedEvents.some((e) => e.type === "warning" && e.code.startsWith("history-"))
-  ) {
-    emit({
-      type: "warning",
-      code: "history-nothing-skipped",
-      message: `[lethal] --skip-known-survivors: 0 mutants were skipped: ${
-        historyRead.runId === undefined
-          ? "this results store holds no finished run of this project."
-          : `the latest finished run, run ${historyRead.runId}, holds ${historyRead.survivors} survivor(s) that may be skipped, and none matches a mutant this run looked at. Possible reasons: that run had another scope, the code of those mutants changed since, or the same code stands in more than one place. ${HISTORY_ONE_STORE_PER_SCOPE}`
-      }`,
-    });
-  }
-
   // R389 (sol's review): zero dependents is a point-in-time answer. Asked again now, after
   // execution: only the same closed answer upgrades the recorded open-world digests. Any other
   // answer keeps them open and revokes the run's test-app identity, so nothing carries from it.
@@ -14701,19 +14271,15 @@ async function runSessionBody(
   }
 
   // Layer 5C-A Task 8, Task 10 (design §G): a quarantined run must NEVER be marked finished.
-  // `priorSurvivorKeys` (store.ts) selects the most recent run with `finished_at IS NOT NULL` and
-  // treats its "survived"/"known-survivor" mutant rows as a future session's skip-list
-  // (skipKnownSurvivors). The fold's own in-memory `batch-invalidated` handling (report-fold.ts)
+  // `--changed-tests` compares with a run that has `finished_at` set (`finishedRuns`, store.ts), and `known-hangs.ts`
+  // reads such runs too. The fold's own in-memory `batch-invalidated` handling (report-fold.ts)
   // corrects only the folded report, not the store — the `mutants` rows this session already wrote
   // to `store` keep whatever verdict they had at `record()` time. `store.invalidateBatch` is the
   // SEPARATE durable correction for that: the attestation gate calls it in `scoreBatch`, and a
   // lease loss calls it in `onLost` and again in `invalidateLostBatch` (R508).
   // Leaving `finished_at` NULL for a quarantined
-  // run excludes it from `priorSurvivorKeys` entirely, so those uncorrected on-disk rows (which
-  // may include a false "survived" from an unproven binary) can never seed a future skip-list.
-  // Verified no other consumer reads `finished_at`/`batch_count`/`baseline_green` (grepped
-  // `finishRun`/`finished_at` across src/cli/itest): the only reader is `priorSurvivorKeys`'s
-  // `WHERE finished_at IS NOT NULL` filter. `runs.app_version`/`app_id`/`artifact_id` provenance
+  // run keeps those readers away from its uncorrected on-disk rows (which may include a false
+  // "survived" from an unproven binary). `runs.app_version`/`app_id`/`artifact_id` provenance
   // is written by `createRun`/`recordArtifact`, never by `finishRun` — so app-version reservation
   // (clock-derived via `reserveAppVersion`, Layer 5A) has no dependency on this run ever finishing.
   if (!safety.isUnsafe) {
@@ -15232,7 +14798,7 @@ function unmutatedRun(
  * needs no server first, then status, lease, preflight `attach`, `inLease`, rebind, `attach`,
  * baseline, covering, release.
  *
- * Does NOT finish `cfg.runId`: `priorSurvivorKeys` reads finished runs (see C02-06's notes).
+ * Does NOT finish `cfg.runId`: `--changed-tests` reads finished runs (`finishedRuns`).
  */
 export async function runNamedMutants(cfg: NamedMutantsConfig): Promise<NamedMutantsResult> {
   const cleanups: Array<() => void> = [];
@@ -15275,7 +14841,7 @@ async function runNamedMutantsBody(
   );
   // Everything up to `status()` reads only the store, local files and the request.
   // Review r1 fix 1: rows written under a finished run, or under the source run, would be read
-  // back by `priorSurvivorKeys` as history, and those survivors would be skipped next session.
+  // back by a later run as that run's own measurement.
   const run = store.getRun(runId);
   if (run === null) {
     throw new NamedMutantError(
@@ -15289,7 +14855,7 @@ async function runNamedMutantsBody(
   }
   if (run.finished) {
     throw new NamedMutantError(
-      `${who}: run ${runId} is finished; its rows are history that priorSurvivorKeys reads, so create a new run row for this call`,
+      `${who}: run ${runId} is finished, and a later run reads its rows as that run's own measurement, so create a new run row for this call`,
     );
   }
   // R536: the installed artifact was built under the SOURCE run's symbols, so its line map must read
@@ -16491,7 +16057,7 @@ export function carriedKillerRef(
 }
 
 /**
- * R644/R646: a prior survivor may be reused (lent by history, carried by `--resume`) only when every
+ * R644/R646: a prior survivor may be reused (carried by `--resume`) only when every
  * test covering it NOW is one it faced in the run that scored it. A test red at that run's baseline
  * never ran against it. The caller treats NULL or `[]` as "no record" before asking. An empty
  * covering list never passes; `runSession` cannot reach one today (no green test returns before
@@ -17068,7 +16634,7 @@ async function testAppIdentity(
   // An env-tool session returned above, so it stays open-world (the safe direction).
   // R687 (review S1): asked BEFORE the installed-app read, so the session identity carries the
   // closed-world tag whatever that read does: a failed read means "no test digests", never another
-  // identity (resume, skip-known and baseline reuse compare it).
+  // identity (resume and baseline reuse compare it).
   const digested = sources.kind === "published" ? digestedAppOfPackage(sources.pkg) : undefined;
   const ask = () => closedWorldGuard(cfg.backend, cfg.testDir, digested);
   const guard = await ask();
@@ -17266,7 +16832,7 @@ function warnTestAppDependenciesUnproven(emit: RunEmitter, why: string): void {
   emit({
     type: "warning",
     code: "test-app-dependencies-unproven",
-    message: `[lethal] this session's test app is not proven: ${why}. It lends nothing to a later --resume, --skip-known-survivors or baseline reuse, and borrows nothing (R496).`,
+    message: `[lethal] this session's test app is not proven: ${why}. It lends nothing to a later --resume or baseline reuse, and borrows nothing (R496).`,
   });
 }
 
@@ -17437,7 +17003,7 @@ async function provenWithoutHook(
  * may be published but not installed), and, when a `publishApps` file is the test app, the
  * read-back's identity, version and `.al` source set equal that file's (R498: a read-back with no
  * `.al` must equal the file byte for byte instead). Anything else is `why`.
- * The run's test-app identity, its history hash and its digests are recorded only with this proof.
+ * The run's test-app identity and its digests are recorded only with this proof.
  * It assumes BC holds one package per app id and version, so the bytes served at the installed
  * version are the installed bytes.
  */
@@ -22043,7 +21609,7 @@ export function lendingRunnerBuild(
 
 /**
  * R948: ` baseline-daemon` when the session's baseline comes from a serve daemon, else nothing. It is
- * in the lending key (`runner_build`), so a baseline snapshot or history recorded from a daemon
+ * in the lending key (`runner_build`), so a baseline snapshot or a verdict recorded from a daemon
  * baseline is lent only to a daemon-baseline session, and a one-shot one only to a one-shot session.
  */
 export function baselineSourceTag(backend: { readonly baselineDaemon?: boolean }): string {
