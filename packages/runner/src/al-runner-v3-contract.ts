@@ -40,6 +40,7 @@ import {
 import {
   type V3Row,
   V3_REFUSAL_PREFIX,
+  V3_STALE_BUFFER_TEXT,
   decodeV3Rows,
   v3DependencySkipLines,
   v3MissingDependencyStop,
@@ -2863,6 +2864,131 @@ export const stopEarlierKillerFact = (env: V3ProbeEnv, root: string): Promise<V3
   );
 
 /**
+ * R1201: does this build still raise "not up-to-date" where BC does not (upstream #9926)? The reading is recorded per
+ * build (`batchFacts`); `staleBufferGuard` stays while LethAL allows a build that raises. GATE-ONLY.
+ */
+export const STALE_BUFFER_FACT = "stale-buffer-served";
+
+/** R1201: `measured` starts with this when a build from before the fix raises: known, so leg C prints it and passes. */
+export const STALE_BUFFER_OLDER_PREFIX = "older build, known to raise:";
+
+/** R1201: the invented AL. A second copy through ONE record variable: its `Insert` fails and `Modify` must save it. */
+const STALE_BUFFER_AL = `table 50880 "Stale Buffer Entry"
+{
+    fields
+    {
+        field(1; "Code"; Code[20]) { }
+        field(2; "Line No."; Integer) { }
+        field(3; "Entry No."; Integer) { }
+        field(4; Payload; Text[50]) { }
+    }
+    keys
+    {
+        key(PK; "Code", "Line No.", "Entry No.") { Clustered = true; }
+    }
+}
+
+codeunit 50881 "Stale Buffer Copier"
+{
+    procedure CopyAll(var Temp: Record "Stale Buffer Entry" temporary; Target: Code[20]; Passes: Integer)
+    var
+        Rec: Record "Stale Buffer Entry";
+        Pass: Integer;
+    begin
+        for Pass := 1 to Passes do begin
+            Temp.Reset();
+            if Temp.FindSet() then
+                repeat
+                    Rec := Temp;
+                    Rec."Code" := Target;
+                    if not Rec.Insert() then
+                        Rec.Modify();
+                until Temp.Next() = 0;
+        end;
+    end;
+}
+
+codeunit 50882 "Stale Buffer Tests"
+{
+    Subtype = Test;
+
+    [Test]
+    procedure CopyTwiceThroughOneVariable()
+    var
+        Temp: Record "Stale Buffer Entry" temporary;
+        Rec: Record "Stale Buffer Entry";
+        Copier: Codeunit "Stale Buffer Copier";
+    begin
+        Temp."Code" := 'SRC';
+        Temp."Line No." := 10000;
+        Temp."Entry No." := 1;
+        Temp.Payload := 'a';
+        Temp.Insert();
+        Temp."Line No." := 20000;
+        Temp."Entry No." := 1;
+        Temp.Payload := 'b';
+        Temp.Insert();
+        Copier.CopyAll(Temp, 'DST', 2);
+        Rec.SetRange("Code", 'DST');
+        if Rec.Count() <> 2 then
+            Error('MEASURED count=%1', Rec.Count());
+    end;
+}
+`;
+
+/**
+ * R1201: is this build from before add508f78, the first gated build that passes (`3.0.0-alpha.18+edge.20261228`)? Read from the
+ * version line: the alpha number, then the edge or main date. alpha.18 itself (no date) came before that edge. A line
+ * that cannot be read is not older, so a raise there fails the gate.
+ */
+export function beforeStaleBufferFix(version: string): boolean {
+  const m = /\b3\.0\.0-alpha\.(\d+)(?:\+(?:edge|main)\.(\d{8}))? \(/.exec(version);
+  if (m === null) return false;
+  const alpha = Number(m[1]);
+  return alpha < 18 || (alpha === 18 && (m[2] === undefined || m[2] < "20261228"));
+}
+
+/** R1201: BC passes the test. A raise with BC's stale-record text is known on an older build; any other row is `diverged`. */
+export function judgeStaleBuffer(
+  a: StopAnswer,
+  version: string,
+): { readonly verdict: V3ContractVerdict; readonly measured: string } {
+  const measured = stopRowText(a);
+  const r = only(a, "Codeunit50882.CopyTwiceThroughOneVariable");
+  if (r === undefined) return { verdict: "unmeasurable", measured };
+  if (r.status === "pass" && !r.notRun) return { verdict: "matches", measured };
+  const raises =
+    r.status === "fail" && !r.notRun && (r.message ?? "").includes(V3_STALE_BUFFER_TEXT);
+  return {
+    verdict: "diverged",
+    measured:
+      raises && beforeStaleBufferFix(version)
+        ? `${STALE_BUFFER_OLDER_PREFIX} ${measured}`
+        : measured,
+  };
+}
+
+/** R1201: the `stale-buffer-served` fact: one fresh daemon, one request (leg C only). */
+const staleBufferFact = (env: V3ProbeEnv, root: string): Promise<V3Fact> =>
+  stopDaemonFact(
+    env,
+    root,
+    STALE_BUFFER_FACT,
+    "Codeunit50882.CopyTwiceThroughOneVariable passes, as on BC 28.4 (R1201, #9926)",
+    {
+      id: "7a1c0e52-5b8e-4d3a-9f60-2c7b8e1d0880",
+      name: "LethAL R1201 stale-buffer",
+      idFrom: 50880,
+    },
+    STALE_BUFFER_AL,
+    async (ask) =>
+      judgeStaleBuffer(
+        await ask({ entries: [{ id: "c", test: "Codeunit50882." }] }),
+        env.expectedVersion,
+      ),
+  );
+
+/**
  * R1390: LethAL leaves out the tests after the last covering one (a tail cut) and takes the kept rows as the
  * uncut run's. This fact checks that on every new build. GATE-ONLY, and a `diverged` FAILS the gate: a build that breaks
  * it can give a wrong verdict. Spec: `docs/superpowers/specs/2026-12-13-pr750-tail-cut-changes-no-earlier-row.md`, part 2.
@@ -4658,6 +4784,8 @@ export async function runV3ContractProbe(env: V3ProbeEnv): Promise<V3ContractRes
     if (env.gateOnlyTrusted === undefined) facts.push(await stopGroupsFact(env, root));
     // PR-452: stop-groups-earlier-killer, GATE-ONLY like stop-groups (PR-256 amendments 6-7).
     if (env.gateOnlyTrusted === undefined) facts.push(await stopEarlierKillerFact(env, root));
+    // R1201: stale-buffer-served, GATE-ONLY too; a raise fails the gate only on a build from the fix on.
+    if (env.gateOnlyTrusted === undefined) facts.push(await staleBufferFact(env, root));
     // R1390: tail-cut-keeps-rows, GATE-ONLY; unlike the two above, its `diverged` fails the gate.
     if (env.gateOnlyTrusted === undefined) facts.push(...(await tailCutFact(env, root)));
     // R1427, R1431, R1434: the four coverage facts, GATE-ONLY; a `diverged` fails the gate (a lost line can hide a kill).

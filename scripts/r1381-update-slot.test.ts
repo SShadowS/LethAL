@@ -7,6 +7,7 @@ const GATED: readonly UpdateMode["mode"][] = [
   "edge",
   "refresh-rows",
   "edge-rejudge",
+  "edge-saved",
   "regate",
   "main",
   "private",

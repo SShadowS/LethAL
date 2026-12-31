@@ -129,7 +129,8 @@ The legs:
   keyed by the binary sha256, LethAL's probe code, bcVersion, the packages folder, alc, the cache dir and the `.gated`
   commit. This gate never does: it sets `LETHAL_V3_FRESH_PROBE=1` for every session it starts, and leg C calls
   `runV3ContractProbe` directly, so the figures below are always measured fresh. The update gate runs this gate.
-- C: the contract probe, 61 facts (`runV3ContractProbe`, `V3_LEG_C_FACTS`): 9 defect, 18 contract,
+- C: the contract probe, 62 facts (`runV3ContractProbe`, `V3_LEG_C_FACTS`; the 62nd is `stale-buffer-served`, R1201, in the
+  history entry of 2026-12-31): 9 defect, 18 contract,
   2 warn (`serve-keep-reasons`, and since R1461 `refusal-cause-parses`, below) and 8 capability (r9, below; capability since PR-114a), plus the carry fact `batch-sequential-carry`
   (PR-340), `stop-groups` (PR-342), since PR-442 the 14 `entry-no-cross-*` facts and, since PR-452,
   `stop-groups-earlier-killer` (PR-256 amendments 6-7, invented ids 50790-50792): one fresh daemon, `testIsolation`
@@ -877,6 +878,15 @@ no unit test covers it. A set that has to change is pre-committed on this page f
   above `current`; once a newer release is `current` it is never a candidate again, so its record is final. When
   an older candidate passes after a newer one's `infra-fail`, the log says so (`<tag>: passed after <newer tag> was
   not judged (infra-fail) today`): the newer release has no verdict yet.
+- **An edge is the build its name says ([[R1578]]).** `--edge` downloads right after it reads the release's name, before
+  any re-gate of `current`. A binary whose `--version` does not name exactly that commit is refused
+  (`al-runner-v3-edge-name-mismatch`): nothing gated, nothing kept, not marked seen. The next `--edge` tries again.
+- `--edge-saved <dir>/edge-<commit>` ([[R1578]]) is `--edge` on a saved download: the folder holds the Linux tarball and
+  SHA256SUMS, and its name is the caller's word for the build. What this page says of `--edge` holds for it too (the
+  checks, the re-gate of `current`, the gate lock, the skip on load), except:
+  - It refuses (`al-runner-v3-edge-saved-refused`) a build that is installed or in `held/` already.
+  - Its mark in `edge.last-seen` is added to the live edge's, so the daily run gates neither again.
+  - It exits 2 on anything but a `pass`.
 - `--edge-rejudge <edge sha>` (R639) re-gates a KEPT edge binary at `.gated`'s current commit, never a new
   download, and never reads or writes `edge.last-seen`.
   - It refuses by name (`al-runner-v3-edge-rejudge-refused`) when `failed/edge-<sha>@<commit>` exists at all, or a
@@ -1155,6 +1165,13 @@ Leg T is judged against the committed alpha.2 baseline with the pinned keys over
   duplicate key, 4 TestPage, and R975's 6 Data Main `OnValidate` rows that read `no-coverage` by line attribution).
 
 ## History
+- 2026-12-31 (R1201; spec `docs/superpowers/specs/2026-12-31-r1201-stale-buffer-fact.md`): leg C goes from 61 to 62 facts with
+  `stale-buffer-served` (kind capability, invented ids 50880-50882, one fresh daemon, one request). It asks whether al-runner saves a
+  record that was copied twice through one variable, as BC does, or raises "not up-to-date". It is gate-only, and the reading rides in
+  `batchFacts`, so each build's record says whether `staleBufferGuard` is still needed for it. **A raise on a build from before
+  add508f78 is recorded** (`al-runner-v3-stale-buffer-raises`) and passes; **on add508f78 or a later build it FAILS the gate,** as
+  does any other failure on any build; no answer is an `infra-fail`. Measured with leg C alone: edge-ea26b3cf3 `diverged` with
+  that line, edge-add508f78 `matches`. On add508f78 the other 61 verdicts equal those of the full gate of the same morning.
 - 2026-12-31 (R1532, R1533, R1534; spec `docs/superpowers/specs/2026-12-29-pr968-scheme-51-precommit.md`): the ten `al-runner-v3.*` baselines moved from identity scheme 50 to 51, by R332's procedure on `current`
   (edge-add508f78), through the pinned record rule. Each file changed by one line, the scheme: no key, verdict or text hash moved. Logs: `/coord/handoff/PR-968/`.
 - 2026-12-22 (R1500, R1501; spec `docs/superpowers/specs/2026-12-22-pr963-scheme-50-precommit.md`): the ten `al-runner-v3.*` baselines moved from identity scheme 49 to 50, by R332's procedure on `current`
