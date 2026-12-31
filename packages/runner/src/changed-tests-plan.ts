@@ -21,7 +21,7 @@ import { testDigestKey } from "./test-digest";
 export interface SameMutantFacts {
   /** `hash: null` when another LethAL made the older run, or it hid other files: a key then names nothing. */
   readonly recorded: RecordedCarrySide;
-  readonly current: Omit<CurrentCarrySide, "refused">;
+  readonly current: CurrentCarrySide;
   /**
    * The coarse tuples of the sites either run left out (R307): a twin of one can have its key. Empty
    * when both runs numbered alike.
@@ -136,7 +136,7 @@ function sameMembers(
 }
 
 /** Row id -> its mutant of today, only where `carryRecord` proves it and no second row has its name. */
-function provenMutants(p: PlanInputs): Map<number, string> {
+export function provenMutants(p: Pick<PlanInputs, "was" | "is" | "same">): Map<number, string> {
   const only = (rows: Map<string, StoredVerdictRow[]>) => (key: string) => {
     const [first, second] = rows.get(key) ?? [];
     return second === undefined ? first : undefined;
@@ -155,11 +155,10 @@ function provenMutants(p: PlanInputs): Map<number, string> {
   );
   const hashed = p.was.filter((r) => typeof r.memberHash === "string");
   const bySite = only(grouped(hashed, (r) => memberSiteOf(siteOfRow(r), r.memberHash ?? "")));
-  const current: CurrentCarrySide = { ...p.same.current, refused: new Set() };
   const out = new Map<number, string>();
   for (const m of p.is) {
     if (p.same.disabled.has(coarseIdentityTupleOf(m))) continue;
-    const r = carryRecord(m, p.same.recorded, current, byKey, bySite);
+    const r = carryRecord(m, p.same.recorded, p.same.current, byKey, bySite);
     if (r !== undefined && siteOfRow(r) === siteOf(m)) out.set(r.rowId, m.mutantId);
   }
   return out;

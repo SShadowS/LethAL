@@ -17,7 +17,6 @@ import type {
   TestMethodRef,
   TestVerdict,
 } from "../src/backend";
-import type { RunEvent } from "../src/events";
 import {
   generateMutationSet,
   identityOrdinalsOf,
@@ -34,8 +33,7 @@ import { removeScratchDir } from "./helpers/scratch";
 
 /**
  * R374: identity ordinals are numbered once over the whole RUN, never per batch. Before, twins in
- * two batches both took ordinal 0 and shared one key, so `--skip-known-survivors` could skip one
- * twin on the other's verdict.
+ * two batches both took ordinal 0 and shared one key, so a reused verdict could be the other twin's.
  *
  * The twins are a table and a codeunit both named "Twin", each with a procedure `Bump` holding the
  * statement `X := X + 1;`: the identity tuple reads the object NAME (not its kind), so the three
@@ -277,12 +275,12 @@ async function twinBudget(projectDir: string): Promise<number> {
   return tableAloneBudget(set.files);
 }
 
-describe("R374: --skip-known-survivors never skips a twin on the other twin's verdict", () => {
+describe("R374: twins in two batches never share a key", () => {
   beforeAll(async () => {
     await initParser();
   });
 
-  test("(b) twins in two batches get distinct keys, and the killed twin runs again", async () => {
+  test("(b) twins in two batches get distinct keys", async () => {
     const dirs = await makeProject(CODEUNIT_ONE_AL);
     const maxGuardsPerBatch = await twinBudget(dirs.projectDir);
     const store = new ResultsStore(":memory:");
@@ -300,19 +298,6 @@ describe("R374: --skip-known-survivors never skips a twin on the other twin's ve
     if (table === undefined || codeunit === undefined) throw new Error("expected both twins");
     expect(keyOf(codeunit)).not.toBe(keyOf(table));
     expect([table.identityOrdinal ?? 0, codeunit.identityOrdinal ?? 0]).toEqual([0, 1]);
-
-    const second = await runSession({
-      backend: new TwinBackend(new Set([1])),
-      store,
-      ...dirs,
-      selectorIds,
-      maxGuardsPerBatch,
-      skipKnownSurvivors: true,
-    });
-    expect(twins(second)).toEqual([
-      "A_Twin.Table.al @12 known-survivor",
-      "B_Twin.Codeunit.al @7 killed",
-    ]);
   });
 });
 
@@ -344,7 +329,6 @@ describe("R374: the scheme bump retires per-batch keys", () => {
       projectDir: dirs.projectDir,
       testDir: dirs.testDir,
       backend: run.backend,
-      skipKnownSurvivors: false,
       selectorIds,
       identityScheme: scheme,
       coverageMode: "procedure",
@@ -358,39 +342,6 @@ describe("R374: the scheme bump retires per-batch keys", () => {
     ]);
     return { dirs, store, first, runId: run.id, maxGuardsPerBatch };
   }
-
-  async function historyRun(scheme: number) {
-    const { dirs, store, maxGuardsPerBatch } = await storedRun(scheme, true);
-    const events: RunEvent[] = [];
-    const report = await runSession({
-      backend: new TwinBackend(new Set([1])),
-      store,
-      ...dirs,
-      selectorIds,
-      maxGuardsPerBatch,
-      skipKnownSurvivors: true,
-      emit: [(e) => events.push(e)],
-    });
-    const warned = events.filter(
-      (e) => e.type === "warning" && e.code === "history-identity-scheme-changed",
-    );
-    return { report, warned };
-  }
-
-  test("history: a previous-scheme survivor is executed, not skipped", async () => {
-    const { report, warned } = await historyRun(IDENTITY_SCHEME - 1);
-    expect(twins(report)).toEqual(["A_Twin.Table.al @12 survived", "B_Twin.Codeunit.al @7 killed"]);
-    expect(warned).toHaveLength(1);
-  });
-
-  test("history control: at the current scheme the survivor IS skipped", async () => {
-    const { report, warned } = await historyRun(IDENTITY_SCHEME);
-    expect(twins(report)).toEqual([
-      "A_Twin.Table.al @12 known-survivor",
-      "B_Twin.Codeunit.al @7 killed",
-    ]);
-    expect(warned).toHaveLength(0);
-  });
 
   test("--resume-run: a previous-scheme run is refused by name", async () => {
     const { dirs, store, runId, maxGuardsPerBatch } = await storedRun(IDENTITY_SCHEME - 1, false);

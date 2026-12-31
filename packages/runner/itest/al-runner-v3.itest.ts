@@ -274,7 +274,6 @@ import { assertSymbolBuild, printSymbolTable } from "./symbol-fixture";
 import {
   LEND_EDIT,
   LEND_EDIT_SESSION,
-  LEND_FILES,
   LEND_GUARD_CAP,
   LEND_SESSIONS,
   LEND_SOURCES_SHA256,
@@ -2410,7 +2409,7 @@ async function legSR(scratch: string): Promise<SessionReport> {
 /**
  * R1505: SR's lending sessions (`v3-lend-leg.ts` holds the app and the table). Each is judged before the next one starts, because
  * the next one reads its verdicts from the store.
- * The contract probe: the first session runs it fresh and the others read its result, as a user's later sessions do (R762). Only
+ * The contract probe: the first session runs it fresh and the second reads its result, as a user's later sessions do (R762). Only
  * when the binary is this run's own copy, so that the cache file beside it is new; every other session of the gate, and all of a
  * candidate build's, probe fresh.
  */
@@ -2418,15 +2417,11 @@ async function lendSessions(scratch: string, packagesDir: string): Promise<void>
   const started = Date.now();
   const share = ownCopy && !CANDIDATE;
   const one = async (
-    app: "resume" | "lend",
     name: LendSession,
     files: Readonly<Record<string, string>>,
-    isolation: "auto" | "test",
     config: Partial<SessionConfig>,
-    recheck = false,
     onEvent?: (e: Parameters<EventSubscriber>[0]) => void,
   ): Promise<void> => {
-    const warnings: Record<string, string> = {};
     const said: string[] = [];
     const warn = console.warn;
     console.warn = (...a: unknown[]) => {
@@ -2436,38 +2431,23 @@ async function lendSessions(scratch: string, packagesDir: string): Promise<void>
     if (share) delete process.env[FRESH_PROBE_ENV];
     let r: SessionReport;
     try {
-      r = await shapedSession(
-        join(scratch, `SR-${app}-app`),
-        files,
-        packagesDir,
-        app === "resume" ? 1 : 0,
-        undefined,
-        {
-          name,
-          isolation,
-          recheck,
-          config,
-          onEvent: (e) => {
-            if (e.type === "warning") warnings[e.code] ??= e.message;
-            onEvent?.(e);
-          },
-        },
-      );
+      r = await shapedSession(join(scratch, "SR-resume-app"), files, packagesDir, 1, undefined, {
+        name,
+        config,
+        onEvent: (e) => onEvent?.(e),
+      });
     } finally {
       process.env[FRESH_PROBE_ENV] = "1";
       console.warn = warn;
     }
-    const fails = [...judgeLendSession(name, r, warnings), ...judgeLendProbes(name, said, share)];
+    const fails = [...judgeLendSession(name, r), ...judgeLendProbes(name, said, share)];
     for (const f of fails) console.log(`    - ${f}`);
     const [first] = fails;
     if (first !== undefined) throw new LegFailure(first);
-    console.log(
-      `  ${name}: ${counts(r)}, known-survivor ${r.counts.knownSurvivors}, as pre-committed`,
-    );
+    console.log(`  ${name}: ${counts(r)}, as pre-committed`);
   };
   for (const [name, files] of [
     ["resume", RESUME_FILES],
-    ["lend", LEND_FILES],
     ["edit", LEND_EDIT],
   ] as const) {
     const sha = srSourcesSha256(files);
@@ -2477,7 +2457,6 @@ async function lendSessions(scratch: string, packagesDir: string): Promise<void>
     );
   }
   const capped = { maxGuardsPerBatch: LEND_GUARD_CAP };
-  const skip = { skipKnownSurvivors: true };
 
   let stop: (() => void) | undefined;
   let scored = 0;
@@ -2488,7 +2467,7 @@ async function lendSessions(scratch: string, packagesDir: string): Promise<void>
       return () => {};
     },
   };
-  await one("resume", "SR-stop", RESUME_FILES, "auto", stoppable, true, (e) => {
+  await one("SR-stop", RESUME_FILES, stoppable, (e) => {
     if (e.type === "mutant-scored" && ++scored === LEND_STOP_AFTER) stop?.();
   });
   // R1565: the same resume after an edit of the app is refused; SR-resume is it with the edit undone.
@@ -2496,8 +2475,6 @@ async function lendSessions(scratch: string, packagesDir: string): Promise<void>
   try {
     await shapedSession(join(scratch, "SR-resume-app"), LEND_EDIT, packagesDir, 1, undefined, {
       name: LEND_EDIT_SESSION,
-      isolation: "auto",
-      recheck: true,
       config: { ...capped, resume: "last" },
       onEvent: () => {},
     });
@@ -2511,22 +2488,7 @@ async function lendSessions(scratch: string, packagesDir: string): Promise<void>
   const [wrong] = judgeLendEdit(refused, last.id);
   if (wrong !== undefined) throw new LegFailure(wrong);
   console.log(`  ${LEND_EDIT_SESSION}: refused by name and no run made, as pre-committed`);
-  await one("resume", "SR-resume", LEND_UNDO, "auto", { ...capped, resume: "last" }, true);
-  await one("resume", "SR-auto", {}, "auto", { ...capped, ...skip });
-
-  await one("lend", "SR-lend1", LEND_FILES, "test", {});
-  await one("lend", "SR-lend2", {}, "test", skip);
-  // The latest run reads now as one that did not record what it was built with (R1523).
-  const db = new Database(join(scratch, "SR-lend-app", "lethal.sqlite"));
-  const emptied = db
-    .query(
-      "UPDATE runs SET build_inputs = NULL WHERE id = (SELECT max(id) FROM runs) AND build_inputs IS NOT NULL",
-    )
-    .run().changes;
-  db.close();
-  must(emptied === 1, `SR-lend3: ${emptied} run(s) had their build_inputs emptied, not 1`);
-  await one("lend", "SR-lend3", {}, "test", skip);
-  await one("lend", "SR-lend4", LEND_EDIT, "test", skip);
+  await one("SR-resume", LEND_UNDO, { ...capped, resume: "last" });
   console.log(
     `  SR: ${LEND_SESSIONS.length} lending sessions in ${((Date.now() - started) / 1000).toFixed(1)} s`,
   );
@@ -2536,7 +2498,7 @@ async function lendSessions(scratch: string, packagesDir: string): Promise<void>
  * One session of leg SR: `files` written into `scratch`, the main pass under `auto`, the recheck under `method`.
  * `shaped`: how many test codeunits of `files` must have an Initialize guard.
  * `daemonSpawn` (R1434): starts the daemons, and the main pass takes its baseline through one, as the CLI does.
- * `lend` (R1505): one of several sessions on the app and the store in `scratch`, with its own folder, isolation and config.
+ * `lend` (R1505): one of several sessions on the app and the store in `scratch`, with its own folder and config.
  */
 async function shapedSession(
   scratch: string,
@@ -2546,8 +2508,6 @@ async function shapedSession(
   daemonSpawn?: ServerSpawnFn,
   lend?: {
     readonly name: LendSession | typeof LEND_EDIT_SESSION;
-    readonly isolation: "auto" | "test";
-    readonly recheck: boolean;
     readonly config: Partial<SessionConfig>;
     readonly onEvent: EventSubscriber;
   },
@@ -2561,7 +2521,7 @@ async function shapedSession(
   const projectDir = join(scratch, "target");
   const testDir = join(scratch, "tests");
   const ids = SR_IDS;
-  const make = (isolation: "auto" | "method" | "test", dir: string) =>
+  const make = (isolation: "auto" | "method", dir: string) =>
     new AlRunnerV3Backend(
       backendCfg({
         instrumentedDir: dir,
@@ -2605,7 +2565,7 @@ async function shapedSession(
     throw new LegFailure(
       `SR: the shaped-survivor recheck was not built from its config, or found ${shapedRecheck?.shaped.size} shaped codeunit(s), not ${shaped}, or could not parse ${shapedRecheck?.unparsed.join(", ")}`,
     );
-  const b = make(lend?.isolation ?? "auto", join(own, "backend"));
+  const b = make("auto", join(own, "backend"));
   return session(
     own,
     b,
@@ -2614,7 +2574,7 @@ async function shapedSession(
       testDir,
       selectorIds: ids,
       workers: 1,
-      ...(lend?.recheck === false ? {} : { shapedRecheck }),
+      shapedRecheck,
       ...lend?.config,
     },
     lend?.onEvent,
@@ -3087,7 +3047,6 @@ async function legK(scratch: string): Promise<void> {
         backendKind: "al-runner-v3",
         dbPath: join(scratch, "cli.sqlite"),
         configPath: join(scratch, "lethal.config.json"),
-        skipKnownSurvivors: false,
         workers: 1,
         keepEnv: false,
         allowExpiringEnv: false,

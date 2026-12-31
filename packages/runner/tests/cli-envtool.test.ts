@@ -142,7 +142,6 @@ const RUN_CONFIG_BCDEV: RunCliConfig = {
   backendKind: "bcdev",
   dbPath: "db",
   configPath: "cfg",
-  skipKnownSurvivors: false,
   workers: 1,
   keepEnv: false,
   allowExpiringEnv: false,

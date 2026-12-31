@@ -695,24 +695,6 @@ describe("R1298: a resume refuses on baseline drift", () => {
       expect(c.drift.filter((d) => d.tests.length > 0)).toEqual([]);
     });
   });
-
-  test("a mutant history skips is not counted", async () => {
-    const s = await setup({ base: { skipKnownSurvivors: true } });
-    // A finished run: P1 survives (history lends it), P2 is killed by T2.
-    const kills = { T2: ["P2"] };
-    const covers = { T1: ["P1"], T2: ["P1", "P2"], T3: ["P1"] };
-    await s.run({ covers, kills });
-    const b = await s.run({ covers, kills });
-    s.store.db.run("UPDATE runs SET finished_at = NULL WHERE id = ?", [b.id]);
-    // Run 2 never recorded the skipped ones, so no verdict of theirs is carried; T1 covered them and is red now.
-    s.store.db.run("DELETE FROM mutants WHERE run_id = ? AND verdict = 'known-survivor'", [b.id]);
-    const c = await s.run({ covers, kills, red: ["T1"] }, { resume: "last" });
-    expect(c.error).toBeUndefined();
-    expect(c.rows.filter((r) => r.verdict === "known-survivor").map((r) => r.code)).toEqual(
-      s.inProc("P1"),
-    );
-    expect(c.drift[0]?.mutants).toEqual([]);
-  });
 });
 
 describe("R1298: --accept-baseline-drift", () => {
@@ -781,7 +763,6 @@ describe("R1298: resumeCarryDecision, every outcome of the carry loop", () => {
         hash: sameSource ? "same" : "other",
         twins: new Set(),
         dependencyHash: "dep",
-        refused: new Set(),
       },
     },
   });

@@ -23,6 +23,7 @@ import { runSession } from "../src/orchestrator";
 import type { SessionReport } from "../src/report";
 import { carryRecord, memberSiteOf, twinSiteOf } from "../src/selection";
 import { ResultsStore } from "../src/store";
+import { carriedAcross } from "./helpers/carried-across";
 import { ONE_SERVER, servesTestApp, testAppJson } from "./helpers/proven-test-app";
 import { removeScratchDir } from "./helpers/scratch";
 import { testDbPath } from "./helpers/test-db";
@@ -224,24 +225,16 @@ describe("R474: rule 2 carries only into an unchanged enclosing member", () => {
     await initParser();
   });
 
-  test("history: removing the `exit(1);` that hid S does not skip S as a known survivor", async () => {
+  test("removing the `exit(1);` that hid S: the old survivor is not S's any more", async () => {
     const p = await project(["X := 2;"], ["exit(1);", S]);
     const store = new ResultsStore(":memory:");
     const first = await runSession({ backend: new SiteBackend({}), store, ...p.dirs, selectorIds });
     expect(rowsB(first)).toEqual([`${B} @9 survived`]);
     await p.writeB([S]);
-    const second = await runSession({
-      backend: new SiteBackend({ [`${B}:8`]: "fail" }),
-      store,
-      ...p.dirs,
-      selectorIds,
-      skipKnownSurvivors: true,
-    });
-    expect(rowsB(second)).toEqual([`${B} @8 killed`]);
+    await runSession({ backend: new SiteBackend({}), store, ...p.dirs, selectorIds });
+    expect(carriedAcross(store, 1, OP)).toEqual([`${A} @13 survived`, `${B} @8 new`]);
   });
 
-  // R1409 (PR-857): the edit to A stands for an edit to code B's procedure calls: B's member hash stays equal, so
-  // rule 2 carries. An old verdict is reused only if no newer run measured a different one.
   describe("R1409: an old verdict is reused only if no newer run measured a different one", () => {
     const KILLS_S = { [`${B}:8`]: "fail" } as const;
     const DIES_AFTER_S = { [`${B}:9`]: "abort" } as const;
@@ -268,13 +261,9 @@ describe("R474: rule 2 carries only into an unchanged enclosing member", () => {
           .filter((m) => m.operatorName === OP && m.file.endsWith(B))
           .map((m) => `${m.line} ${m.measuredIn?.runId ?? "-"} ${m.measuredIn?.startedAt ?? "-"}`)
           .sort();
-        const notes = report.mutants
-          .filter((m) => m.operatorName === OP && m.file.endsWith(B))
-          .map((m) => `${m.line} ${m.failureNote ?? "-"}`)
-          .sort();
-        return { rows: rowsB(report), ran: backend.activated, warned, id, measured, notes };
+        return { rows: rowsB(report), ran: backend.activated, warned, id, measured };
       };
-      return { store, run, edit: () => p.writeA(["X := 3;"]) };
+      return { store, run };
     }
 
     /** Run 1: S survives, the run dies on `Y := 5;`. Run 2, on the same app (R1565), finishes and kills S. */
@@ -287,55 +276,10 @@ describe("R474: rule 2 carries only into an unchanged enclosing member", () => {
       return { ...w, first, second };
     }
 
-    test("history, no resume: a kill in a newer run that was interrupted still counts", async () => {
-      const w = await world();
-      expect((await w.run({})).rows).toEqual([`${B} @8 survived`, `${B} @9 survived`]);
-      await w.edit();
-      const second = await w.run({ ...KILLS_S, ...DIES_AFTER_S });
-      expect(second.rows).toEqual([`${B} @8 killed`, `${B} @9 error`]);
-      const third = await w.run(KILLS_S, { skipKnownSurvivors: true });
-      // `Y := 5;` read `error` in run 2: that is another verdict too, so it is run as well.
-      expect(third.rows).toEqual([`${B} @8 killed`, `${B} @9 survived`]);
-      expect(third.warned("history-newer-verdict")).toHaveLength(1);
-      expect(third.warned("history-newer-verdict")[0]).toContain(
-        `run ${second.id} recorded killed`,
-      );
-      expect(third.warned("history-newer-verdict")[0]).toContain(`run ${second.id} recorded error`);
-    });
-
-    test("history: the newer run spelled the project path another way, and its kill still counts", async () => {
-      const w = await world();
-      await w.run({});
-      await w.edit();
-      const second = await w.run({ ...KILLS_S, ...DIES_AFTER_S });
-      w.store.db.run("UPDATE runs SET project_path = './app' WHERE id = ?", [second.id]);
-      const third = await w.run(KILLS_S, { skipKnownSurvivors: true });
-      expect(third.rows).toContain(`${B} @8 killed`);
-    });
-
-    test("control: the same edit with no newer run still skips, and the run says what it cannot see (R474)", async () => {
-      const w = await world();
-      await w.run({});
-      const same = await w.run({}, { skipKnownSurvivors: true });
-      expect(same.rows).toContain(`${B} @8 known-survivor`);
-      expect(same.warned("history-source-changed")).toEqual([]);
-      await w.edit();
-      const edited = await w.run(KILLS_S, { skipKnownSurvivors: true });
-      expect(edited.rows).toContain(`${B} @8 known-survivor`);
-      expect(edited.warned("history-newer-verdict")).toEqual([]);
-      expect(edited.warned("history-source-changed")).toHaveLength(1);
-      expect(edited.warned("history-source-changed")[0]).toContain("Run without the flag");
-      // Not only the first run after the edit: the next one reads a COPY, on the same source as the run it reads.
-      const next = await w.run(KILLS_S, { skipKnownSurvivors: true });
-      expect(next.rows).toContain(`${B} @8 known-survivor`);
-      expect(next.warned("history-source-changed")).toHaveLength(1);
-      // A run without the flag measures it on this source, and the warning ends.
-      expect((await w.run({})).rows).toContain(`${B} @8 survived`);
-      for (let i = 0; i < 2; i++) {
-        const quiet = await w.run({}, { skipKnownSurvivors: true });
-        expect(quiet.rows).toContain(`${B} @8 known-survivor`);
-        expect(quiet.warned("history-source-changed")).toEqual([]);
-      }
+    test("the newer run spelled the project path another way, and its kill still counts", async () => {
+      const { store, run, first, second } = await survivedThenKilled();
+      store.db.run("UPDATE runs SET project_path = './app' WHERE id = ?", [second.id]);
+      expect((await run(KILLS_S, { resume: first.id })).rows).toContain(`${B} @8 killed`);
     });
 
     test("resume: run 1's survivor is not carried past run 2's kill, and the reason names run 2", async () => {
@@ -355,13 +299,6 @@ describe("R474: rule 2 carries only into an unchanged enclosing member", () => {
       expect((await w.run({}, { resume: "last" })).ran).not.toContain(`${B}:8`);
     });
 
-    test("history after that resume: S is run, not skipped as a known survivor", async () => {
-      const { run, first } = await survivedThenKilled();
-      await run(KILLS_S, { resume: first.id });
-      const fourth = await run(KILLS_S, { skipKnownSurvivors: true });
-      expect(fourth.rows).toContain(`${B} @8 killed`);
-    });
-
     test("resume: a later survival does not clear run 2's kill", async () => {
       const { run, first } = await survivedThenKilled();
       expect((await run({})).rows).toContain(`${B} @8 survived`);
@@ -379,87 +316,10 @@ describe("R474: rule 2 carries only into an unchanged enclosing member", () => {
       expect(third.ran).toContain(`${B}:8`);
     });
 
-    test("twins, one killed and one survived: the survivor keeps its skip run after run", async () => {
-      const w = await world([S, S]);
-      expect((await w.run(KILLS_S)).rows).toEqual([`${B} @8 killed`, `${B} @9 survived`]);
-      for (let i = 0; i < 3; i++) {
-        const next = await w.run(KILLS_S, { skipKnownSurvivors: true });
-        expect(next.rows).toEqual([`${B} @8 killed`, `${B} @9 known-survivor`]);
-      }
-    });
-
     // R1550: a reused row names the run that MEASURED it, not the run it was read from.
     const backdate = (store: ResultsStore, id: number) =>
       store.db.run("UPDATE runs SET started_at = '2026-01-02 03:04:05' WHERE id = ?", [id]);
     const DAY = "2026-01-02T03:04:05Z";
-
-    test("R1550: a survivor skipped run after run names the first run and its date; a measured row names none", async () => {
-      const w = await world();
-      const first = await w.run({});
-      expect(first.measured).toEqual(["8 - -", "9 - -"]);
-      backdate(w.store, first.id);
-      for (let i = 0; i < 2; i++) {
-        const next = await w.run({}, { skipKnownSurvivors: true });
-        expect(next.rows).toEqual([`${B} @8 known-survivor`, `${B} @9 known-survivor`]);
-        expect(next.measured).toEqual([`8 ${first.id} ${DAY}`, `9 ${first.id} ${DAY}`]);
-      }
-    });
-
-    test("R1550: twins measured in different runs each name their own run", async () => {
-      const w = await world([S, S]);
-      const first = await w.run(KILLS_S);
-      backdate(w.store, first.id);
-      const second = await w.run({}, { skipKnownSurvivors: true });
-      expect(second.rows).toEqual([`${B} @8 survived`, `${B} @9 known-survivor`]);
-      expect(second.measured).toEqual(["8 - -", `9 ${first.id} ${DAY}`]);
-      backdate(w.store, second.id);
-      const third = await w.run({}, { skipKnownSurvivors: true });
-      expect(third.rows).toEqual([`${B} @8 known-survivor`, `${B} @9 known-survivor`]);
-      expect(third.measured).toEqual([`8 ${second.id} ${DAY}`, `9 ${first.id} ${DAY}`]);
-    });
-
-    test("R1550: two stored rows on one key, measured in different runs, name no run", async () => {
-      const w = await world([S, S]);
-      await w.run(KILLS_S);
-      const second = await w.run({}, { skipKnownSurvivors: true }); // line 8 measured here, line 9 in run 1
-      w.store.db.run("UPDATE mutants SET identity_ordinal = 0 WHERE run_id = ?", [second.id]);
-      const third = await w.run({}, { skipKnownSurvivors: true });
-      expect(third.rows).toEqual([`${B} @8 known-survivor`, `${B} @9 survived`]);
-      expect(third.measured).toEqual(["8 - -", "9 - -"]);
-    });
-
-    // R1556: the note holds the marks that say how far a survivor can be trusted (a test refused, a walk cut short).
-    const MARK = "[invented-mark] what the older run said of this survivor";
-    const mark = (store: ResultsStore, id: number, line: number, note = MARK) =>
-      store.db.run(
-        "UPDATE mutants SET failure_note = ? WHERE run_id = ? AND file = ? AND line = ?",
-        [note, id, B, line],
-      );
-
-    test("R1556: a survivor skipped run after run keeps its note; one with none gets none", async () => {
-      const w = await world();
-      const first = await w.run({});
-      mark(w.store, first.id, 8);
-      for (let i = 0; i < 2; i++) {
-        const next = await w.run({}, { skipKnownSurvivors: true });
-        expect(next.rows).toEqual([`${B} @8 known-survivor`, `${B} @9 known-survivor`]);
-        expect(next.notes).toEqual([`8 ${MARK}`, "9 -"]);
-      }
-    });
-
-    test("R1556: two stored rows on one key with different notes: the mutant is measured again", async () => {
-      for (const [other, again] of [
-        [MARK, "known-survivor"],
-        ["another note", "survived"],
-      ] as const) {
-        const w = await world([S, S]);
-        const first = await w.run({});
-        mark(w.store, first.id, 8);
-        mark(w.store, first.id, 9, other);
-        w.store.db.run("UPDATE mutants SET identity_ordinal = 0 WHERE run_id = ?", [first.id]);
-        expect((await w.run({}, { skipKnownSurvivors: true })).rows).toContain(`${B} @8 ${again}`);
-      }
-    });
 
     /** Moves the run's rows past every other row, as if it wrote them now. */
     const writtenNow = (store: ResultsStore, id: number) =>
@@ -467,40 +327,43 @@ describe("R474: rule 2 carries only into an unchanged enclosing member", () => {
         id,
       ]);
 
-    // R1557: run 1 is still going when run 2 lends, and records its kill of S after that.
-    test("R1557: history: an older run that was still going recorded a kill, so S is measured again", async () => {
-      const w = await world();
+    // Each run dies one statement later, so each one measures something: a run that measured nothing keeps no verdict.
+    const CHAIN = [S, "Y := 5;", "X := 7;", "X := 9;"];
+    const DIES_AT = (line: number) => ({ [`${B}:${line}`]: "abort" }) as const;
+
+    // R1557: run 1 is still going when run 3 carries S's survival, and records its kill of S after that.
+    test("R1557: an older run that was still going recorded a kill, so S is measured again", async () => {
+      const w = await world(CHAIN);
       const older = await w.run(KILLS_S);
-      await w.run({});
-      const lending = await w.run({}, { skipKnownSurvivors: true });
-      expect(lending.rows).toContain(`${B} @8 known-survivor`);
+      const second = await w.run(DIES_AT(9));
+      const third = await w.run(DIES_AT(10), { resume: second.id });
+      expect(third.ran).not.toContain(`${B}:8`); // control: run 1's kill is older than run 2's survival
       writtenNow(w.store, older.id);
-      const next = await w.run(KILLS_S, { skipKnownSurvivors: true });
-      expect(next.rows).toEqual([`${B} @8 killed`, `${B} @9 known-survivor`]);
-      expect(next.warned("history-newer-verdict")).toHaveLength(1);
-      expect(next.warned("history-newer-verdict")[0]).toContain(`run ${older.id} recorded killed`);
+      const next = await w.run(KILLS_S, { resume: third.id });
+      expect(next.rows).toContain(`${B} @8 killed`);
+      expect(next.warned("resume-recorded-not-carried")[0]).toContain(
+        `run ${older.id} recorded killed`,
+      );
     });
 
     // Run 1 writes its kill right after run 3, a resume of run 2, has asked for newer verdicts.
     test("R1557: a kill written between a resume's look and its own run row counts for the run after it", async () => {
-      const w = await world();
+      const w = await world(CHAIN);
       const older = await w.run(KILLS_S);
-      await w.run(DIES_AFTER_S);
+      await w.run(DIES_AT(9));
       const real = w.store.newerVerdicts.bind(w.store);
-      w.store.newerVerdicts = (since, current) => {
-        const got = real(since, current);
+      w.store.newerVerdicts = (since) => {
+        const got = real(since);
         w.store.newerVerdicts = real;
         writtenNow(w.store, older.id);
         return got;
       };
-      expect((await w.run({}, { resume: "last" })).rows).toContain(`${B} @8 survived`);
-      const next = await w.run(KILLS_S, { skipKnownSurvivors: true });
+      const third = await w.run(DIES_AT(10), { resume: "last" });
+      expect(third.rows).toContain(`${B} @8 survived`);
+      expect(third.ran).not.toContain(`${B}:8`);
+      const next = await w.run(KILLS_S, { resume: third.id });
       expect(next.rows).toContain(`${B} @8 killed`);
     });
-
-    // Each run dies one statement later, so each one measures something: a run that measured nothing keeps no verdict.
-    const CHAIN = [S, "Y := 5;", "X := 7;", "X := 9;"];
-    const DIES_AT = (line: number) => ({ [`${B}:${line}`]: "abort" }) as const;
 
     test.each([
       ["survived", {}],
@@ -508,6 +371,7 @@ describe("R474: rule 2 carries only into an unchanged enclosing member", () => {
     ])("R1550: a `%s` carried by two resumes names the first run", async (verdict, s) => {
       const w = await world(CHAIN);
       const first = await w.run({ ...s, ...DIES_AT(9) });
+      expect(first.measured).toContain("8 - -"); // a row measured in its own run names none
       backdate(w.store, first.id);
       const second = await w.run({ ...s, ...DIES_AT(10) }, { resume: "last" });
       const third = await w.run({ ...s, ...DIES_AT(11) }, { resume: "last" });
@@ -519,14 +383,6 @@ describe("R474: rule 2 carries only into an unchanged enclosing member", () => {
     });
 
     test("R1550: a row that was reused before the column existed names no run, never the run it was read from", async () => {
-      const w = await world();
-      await w.run({});
-      const second = await w.run({}, { skipKnownSurvivors: true });
-      w.store.db.run("UPDATE mutants SET measured_run = NULL WHERE run_id = ?", [second.id]);
-      const third = await w.run({}, { skipKnownSurvivors: true });
-      expect(third.rows).toEqual([`${B} @8 known-survivor`, `${B} @9 known-survivor`]);
-      expect(third.measured).toEqual(["8 - -", "9 - -"]);
-
       const r = await world(CHAIN);
       await r.run(DIES_AT(9));
       const resumed = await r.run(DIES_AT(10), { resume: "last" });
@@ -558,7 +414,7 @@ describe("R474: rule 2 carries only into an unchanged enclosing member", () => {
   });
 
   // One file, one member, before and after an edit that leaves S's own text alone. S survives run 1;
-  // a run with history must RUN S (it is killed then).
+  // after the edit nothing may say that this verdict is still S's.
   const CTX = "C_Ctx.Codeunit.al";
   const lineOf = (text: string, stmt: string): number =>
     text.split("\n").findIndex((l) => l.includes(stmt)) + 1;
@@ -581,15 +437,12 @@ describe("R474: rule 2 carries only into an unchanged enclosing member", () => {
         .map((m) => m.verdict);
     const first = await runSession({ backend: new SiteBackend({}), store, ...dirs, selectorIds });
     expect(sRow(first, lineOf(before, S))).toEqual(["survived"]);
+    // Control: the same text again is the same mutant.
+    await runSession({ backend: new SiteBackend({}), store, ...dirs, selectorIds });
+    expect(carriedAcross(store, 1, OP)).toContain(`${file} @${lineOf(before, S)} survived`);
     await Bun.write(join(dirs.projectDir, file), after);
-    const second = await runSession({
-      backend: new SiteBackend({ [`${file}:${lineOf(after, S)}`]: "fail" }),
-      store,
-      ...dirs,
-      selectorIds,
-      skipKnownSurvivors: true,
-    });
-    expect(sRow(second, lineOf(after, S))).toEqual(["killed"]);
+    await runSession({ backend: new SiteBackend({}), store, ...dirs, selectorIds });
+    expect(carriedAcross(store, 1, OP)).toContain(`${file} @${lineOf(after, S)} new`);
   }
 
   const GLOBALS = (g: string) => `codeunit 50100 "Twin"
@@ -681,23 +534,18 @@ ${guard}        ${S}
     await contextCase("T_Twin.Table.al", TRIGGER(""), TRIGGER("        exit;\n"));
   });
 
-  test("history: NULL member_hash still skips a survivor with no edit (rule 1), not after an edit elsewhere (rule 2)", async () => {
+  test("a NULL member_hash still carries with no edit (rule 1), not after an edit elsewhere (rule 2)", async () => {
     const p = await project(["X := 2;"], [S]);
     const store = new ResultsStore(p.dbPath);
     try {
       await runSession({ backend: new SiteBackend({}), store, ...p.dirs, selectorIds });
       nullMemberHashes(p.dbPath);
-      const opts = { store, ...p.dirs, selectorIds, skipKnownSurvivors: true };
-      const same = await runSession({ backend: new SiteBackend({ [`${B}:8`]: "fail" }), ...opts });
-      expect(rowsB(same)).toEqual([`${B} @8 known-survivor`]);
-      // The second run recorded member hashes; null them again so only NULL rows can carry.
-      nullMemberHashes(p.dbPath);
+      await runSession({ backend: new SiteBackend({}), store, ...p.dirs, selectorIds });
+      expect(carriedAcross(store, 1, OP)).toContain(`${B} @8 survived`);
       await p.writeA(["X := 3;"]);
-      const edited = await runSession({
-        backend: new SiteBackend({ [`${B}:8`]: "fail" }),
-        ...opts,
-      });
-      expect(rowsB(edited)).toEqual([`${B} @8 killed`]);
+      await runSession({ backend: new SiteBackend({}), store, ...p.dirs, selectorIds });
+      expect(carriedAcross(store, 1, OP)).toContain(`${B} @8 new`);
+      expect(carriedAcross(store, 2, OP)).toContain(`${B} @8 survived`); // control: run 2 recorded its hash
     } finally {
       store.close();
     }
@@ -759,24 +607,22 @@ ${guard}        ${S}
       lookedUp.push(s);
       return "carried";
     };
-    const refused = new Set<string>();
     expect(
       carryRecord(
         m,
         { hash: "old", twins: new Set(), dependencyHash: "dep", sameAppFiles: true },
-        { hash: "new", twins: new Set(), dependencyHash: "dep", refused },
+        { hash: "new", twins: new Set(), dependencyHash: "dep" },
         answer,
         answer,
       ),
     ).toBeUndefined();
-    expect(lookedUp.some((s) => s.startsWith(site))).toBe(false);
-    expect(refused.size).toBe(1);
+    expect(lookedUp).toEqual([]);
     // Control: the same entry WITH a hash carries through the member site.
     expect(
       carryRecord(
         { ...m, memberHash: "x" },
         { hash: "old", twins: new Set(), dependencyHash: "dep", sameAppFiles: true },
-        { hash: "new", twins: new Set(), dependencyHash: "dep", refused: new Set() },
+        { hash: "new", twins: new Set(), dependencyHash: "dep" },
         () => undefined,
         (s) => (s === memberSiteOf(site, "x") ? "carried" : undefined),
       ),

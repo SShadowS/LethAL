@@ -33,6 +33,7 @@ import {
   DRY_RUN_REFUSED,
   FLAG_OWNERS,
   RUN_FLAGS,
+  SKIP_KNOWN_SURVIVORS_REMOVED,
   VALID_SUBCOMMANDS,
   VERIFY_FLAGS,
   VERIFY_NOT_ALL_KILLED_EXIT_CODE,
@@ -369,7 +370,7 @@ describe("parseCliConfig", () => {
   });
 
   // R654: was the retired .NET al-runner; bcdev is the vehicle now.
-  test("valid bcdev args fill in defaults for db/config/skip-known-survivors", () => {
+  test("valid bcdev args fill in defaults for db/config", () => {
     const parsed = parseCliConfig([
       "run",
       "--project",
@@ -386,14 +387,29 @@ describe("parseCliConfig", () => {
       backendKind: "bcdev",
       dbPath: join("proj", "lethal.sqlite"),
       configPath: join("proj", "lethal.config.json"),
-      skipKnownSurvivors: false,
       workers: 1,
       keepEnv: false,
       allowExpiringEnv: false,
     });
   });
 
-  test("explicit --db/--out/--config/--skip-known-survivors are honored", () => {
+  test("R1565: --skip-known-survivors is refused with what to use instead, on every subcommand and with a value", () => {
+    const run = ["run", "--project", "proj", "--tests", "t", "--backend", "bcdev"];
+    for (const argv of [
+      [...run, "--skip-known-survivors"],
+      [...run, "--skip-known-survivors=true"],
+      ["run", "--project", "proj", "--dry-run", "--skip-known-survivors"],
+      ["doctor", "--skip-known-survivors"],
+    ]) {
+      expect(() => parseCliConfig(argv)).toThrow(SKIP_KNOWN_SURVIVORS_REMOVED);
+    }
+    for (const named of ["--changed-since <ref>", "only the changed lines", "--changed-tests"]) {
+      expect(SKIP_KNOWN_SURVIVORS_REMOVED).toContain(named);
+    }
+    expect(helpText("0.0.0")).not.toContain("skip-known-survivors");
+  });
+
+  test("explicit --db/--out/--config are honored", () => {
     const parsed = parseCliConfig([
       "run",
       "--project",
@@ -408,7 +424,6 @@ describe("parseCliConfig", () => {
       "report.json",
       "--config",
       "custom.config.json",
-      "--skip-known-survivors",
     ]);
     expect(parsed).toEqual({
       mode: "run",
@@ -417,7 +432,6 @@ describe("parseCliConfig", () => {
       backendKind: "bcdev",
       dbPath: "custom.sqlite",
       configPath: "custom.config.json",
-      skipKnownSurvivors: true,
       outPath: "report.json",
       workers: 1,
       keepEnv: false,
@@ -1211,7 +1225,6 @@ describe("resourceIdentityFor (Task 13 folded fix — cli.ts sources quarantine 
     backendKind: "bcdev" as const,
     dbPath: "db",
     configPath: "cfg",
-    skipKnownSurvivors: false,
     workers: 1,
     keepEnv: false,
     allowExpiringEnv: false,
@@ -2582,7 +2595,6 @@ describe("runFromCli: preprocessorSymbols reach the session (C02-06)", () => {
       backendKind: "al-runner-v3",
       dbPath,
       configPath,
-      skipKnownSurvivors: false,
       workers: 1,
       keepEnv: false,
       allowExpiringEnv: false,
@@ -2658,7 +2670,6 @@ describe("runFromCli: preprocessorSymbols reach the session (C02-06)", () => {
       backendKind: "al-runner-v3",
       dbPath,
       configPath,
-      skipKnownSurvivors: false,
       workers: 1,
       keepEnv: false,
       allowExpiringEnv: false,
@@ -2742,7 +2753,6 @@ describe("runFromCli: preprocessorSymbols reach the session (C02-06)", () => {
         backendKind,
         dbPath: testDbPath("lethal.sqlite"),
         configPath,
-        skipKnownSurvivors: false,
         workers: 1,
         keepEnv: false,
         allowExpiringEnv: false,
@@ -2809,7 +2819,6 @@ describe("runFromCli: preprocessorSymbols reach the session (C02-06)", () => {
       backendKind: "al-runner-v3",
       dbPath: join(root, "lethal.sqlite"),
       configPath,
-      skipKnownSurvivors: false,
       workers: 1,
       keepEnv: false,
       allowExpiringEnv: false,
@@ -2971,7 +2980,6 @@ describe("runFromCli: preprocessorSymbols reach the session (C02-06)", () => {
       backendKind: "al-runner-v3",
       dbPath: testDbPath("lethal.sqlite"),
       configPath,
-      skipKnownSurvivors: false,
       workers: 1,
       keepEnv: false,
       allowExpiringEnv: false,
@@ -3268,7 +3276,6 @@ describe("lethal run then lethal verify on one store (R358)", () => {
         backendKind: "al-runner-v3",
         dbPath,
         configPath,
-        skipKnownSurvivors: false,
         workers: 1,
         keepEnv: false,
         allowExpiringEnv: false,
@@ -4145,7 +4152,8 @@ describe("C02-07: flags are read or refused, never ignored", () => {
     // R1298: --accept-baseline-drift joined it (a dry run resumes nothing).
     // R1412: --kill-ledger joined it (a dry run orders no tests).
     // --changed-tests and --max-changed-tests joined it (a dry run opens no store of older runs).
-    expect(DRY_RUN_REFUSED.length).toBe(30);
+    // R1565: --skip-known-survivors left it (the flag is gone and is refused before any mode).
+    expect(DRY_RUN_REFUSED.length).toBe(29);
   });
 
   test("R377: --dry-run reads an optional --backend, validated as run validates it", () => {

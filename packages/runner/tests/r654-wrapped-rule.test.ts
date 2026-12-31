@@ -4,7 +4,6 @@
 // (a) pins today's exact map: a v3 session refuses an R-300b ADMITTED wrapped file's objects; an
 // object inside the wrapper gets `refusedCoverageReason`, and only a bare object before the
 // wrapper gets `refusedWholeFileReason` (r2 D-m1). (b) the coverage index's rule admits that file.
-// (c) `carryBarredFiles` (extracted from `runSession`, r2 D-m2) follows the same rule.
 import { beforeAll, describe, expect, test } from "bun:test";
 import { initParser, parseAL, wrapRoot } from "@lethal/engine";
 import {
@@ -14,7 +13,6 @@ import {
   refusedWholeFileReason,
   wrappedRuleFor,
 } from "../src/line-map";
-import { carryBarredFiles } from "../src/orchestrator";
 
 beforeAll(async () => {
   await initParser();
@@ -93,21 +91,5 @@ describe("R654 I1 (a): the rule each backend kind gets, and what a v3 session re
 describe("R654 I1 (b): the al-runner index rule admits the measured shape", () => {
   test("under the al-runner-index rule, an admitted W1 refuses nothing", () => {
     expect(coverageRefusedObjects(files({ [W1_FILE]: W1 }), "al-runner-index").size).toBe(0);
-  });
-});
-
-describe("R654 I1 (c): carryBarredFiles follows the rule", () => {
-  test("R602 (B3, flipped on purpose): a v3 session now bars the admitted file from carry, as the index rule does", () => {
-    // Was: [] (v3 admitted none). v3 admits W1 now, and an admitted wrapped file's instrumented
-    // text can still re-parse undecided after deploy, so its mutants take no carried verdict.
-    const fs = files({ [W1_FILE]: W1, [BARE_FILE]: BARE_BEFORE });
-    expect([...carryBarredFiles(fs, wrappedRuleFor("al-runner-v3"), new Map())]).toEqual([W1_FILE]);
-    expect([...carryBarredFiles(fs, "al-runner-index", new Map())]).toEqual([W1_FILE]);
-    expect([...carryBarredFiles(fs, "refuse-wrapped", new Map())]).toEqual([]);
-  });
-
-  test("bcdev with no arms for a file bars nothing (admittedOnBc needs the arms)", () => {
-    const fs = files({ [W1_FILE]: W1 });
-    expect([...carryBarredFiles(fs, wrappedRuleFor("bcdev"), new Map())]).toEqual([]);
   });
 });
