@@ -135,35 +135,37 @@ describe("the packages the dependency walk names", () => {
     expect([got.appRead, users(got)]).toEqual([false, { [LIB]: "tests" }]);
   });
 
-  test("several packages of one app: every version, and no source hash", async () => {
-    const al = { "src/A.al": "a" };
-    const got = await walk({
-      tests: inputs(LIB),
-      packages: [
-        { id: LIB, name: "Lib", version: "2.0.0.0", al },
-        { id: LIB, name: "Lib", version: "1.0.0.0", al },
-      ],
-    });
-    expect(got.packages).toEqual([
-      {
-        id: LIB,
-        name: "Lib",
-        publisher: "Maker",
-        versions: ["1.0.0.0", "2.0.0.0"],
-        usedBy: "tests",
-      },
-    ]);
+  test("several packages of one app: every version; a source hash only when all copies hold the same source", async () => {
+    const two = async (one: string, other: string, version: string) =>
+      (
+        await walk({
+          tests: inputs(LIB),
+          packages: [
+            { id: LIB, name: "Lib", version, al: { "src/A.al": one } },
+            { id: LIB, name: "Lib", version: "1.0.0.0", al: { "src/A.al": other } },
+          ],
+        })
+      ).packages;
+    const lib = { id: LIB, name: "Lib", publisher: "Maker", usedBy: "tests" as const };
+    expect(await two("a", "b", "2.0.0.0")).toEqual([{ ...lib, versions: ["1.0.0.0", "2.0.0.0"] }]);
+    expect(await two("a", "b", "1.0.0.0")).toEqual([{ ...lib, versions: ["1.0.0.0"] }]);
+    const [same] = await two("a", "a", "1.0.0.0");
+    expect(same?.sourceSha256).toBeDefined();
   });
 
-  test("a source zip gives its own version; a declared Microsoft app only the version asked for", async () => {
+  test("a source zip gives its own version", async () => {
     const zips = async () => [
       { bytes: new Uint8Array([1]), inputs: inputs(), version: "28.4.0.0" },
     ];
     const zipped = await walk({ tests: inputs(MS), packages: [], zips });
     expect(zipped.packages[0]?.versions).toEqual(["28.4.0.0"]);
-    expect(zipped.packages[0]?.askedOnly).toBeUndefined();
-    const declared = await walk({ tests: inputs(MS), packages: [], mode: { kind: "declared" } });
-    expect(declared.packages[0]).toMatchObject({ versions: ["1.0.0.0"], askedOnly: true });
+  });
+
+  test("the declared mode does not read Microsoft's apps, so it gives no list", async () => {
+    const o = { tests: inputs(LIB, MS), packages: [{ id: LIB, name: "Lib" }] };
+    await expect(walk({ ...o, mode: { kind: "declared" } })).rejects.toThrow(
+      "the walk gave no packages",
+    );
   });
 
   test("a Microsoft package gets no source hash, another one does", async () => {
@@ -209,7 +211,12 @@ describe("the packages the dependency walk names", () => {
       bytes: (await walk({ ...o, mode: server([MS]) })).fingerprint,
       folder: (await walk(o)).fingerprint,
       zips: (await walk({ ...o, packages: noBase, zips })).fingerprint,
-      declared: (await walk({ ...o, mode: { kind: "declared" } })).fingerprint,
+      declared: await dependencyFingerprint(
+        o.tests,
+        reader(...o.packages),
+        { kind: "declared" },
+        { id: TARGET, inputs: o.app },
+      ),
     }).toEqual({
       bytes: "40c01e5c51aad12babdb89bb937fcc673218048e9489f5298da085321a49c792",
       folder: "b92430143ac0ffc0de5a183cf01c1b6ca995f7d3f3f51dbd388024706d1c6618",
@@ -284,7 +291,7 @@ describe("what the merged report says", () => {
     ] as const) {
       const lines = said(side(a), side(b));
       expect(lines).toHaveLength(1);
-      expect(lines[0]).toContain("could not be compared, because a package holds no source");
+      expect(lines[0]).toContain("could not be compared, because a package holds no source that");
     }
   });
 
@@ -294,9 +301,30 @@ describe("what the merged report says", () => {
     expect(said(side(), side(row()))[0]).toContain("another version of a package that needs it");
   });
 
-  test("a version that was only asked for never passes as the one that ran, even when equal", () => {
-    const lines = said(side(row({ askedOnly: true })), side(row()));
-    expect(lines[0]).toContain("the version that ran is not known for one run");
+  test("a version that is none is not known: never the same, even when equal, and never another major", () => {
+    for (const none of ["$(app_currentVersion)", ""]) {
+      const ms = (v: string) => side(noSource({ publisher: "Microsoft", versions: [v] }));
+      for (const [a, b] of [
+        [none, "28.4.0.0"],
+        ["28.4.0.0", none],
+        [none, none],
+      ] as const) {
+        expect(said(ms(a), ms(b))).toEqual([
+          "dependency packages: Microsoft's packages, compared by version only: 1 package whose version is not known",
+        ]);
+      }
+      expect(said(side(row({ versions: [none] })), side(row({ versions: [none] })))[0]).toContain(
+        "the version that ran is not known",
+      );
+    }
+  });
+
+  test("an old package beside the right one in al-runner's folders is not another major", () => {
+    const ms = (...versions: string[]) => side(noSource({ publisher: "Microsoft", versions }));
+    const lines = said(ms("27.5.0.0", "28.4.0.0"), ms("28.4.0.0"));
+    expect(lines[0]).toContain("al-runner 27.5.0.0 or 28.4.0.0, BC 28.4.0.0");
+    expect(lines[0]).not.toContain("ANOTHER BC MAJOR");
+    expect(said(ms("26.0.0.0", "27.5.0.0"), ms("28.4.0.0"))[0]).toContain("ANOTHER BC MAJOR");
   });
 
   test("several versions on al-runner are all named", () => {

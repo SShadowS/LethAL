@@ -9,17 +9,18 @@ export interface DependencyPackage {
   readonly id: string;
   readonly name: string;
   readonly publisher: string;
-  /** Sorted. More than one on al-runner, when its folders hold several packages of the app: which one it loads is not known. */
+  /**
+   * Sorted. More than one on al-runner, when its folders hold several packages of the app: which one it loads is not
+   * known. Not always a version: two of Microsoft's source zips hold a placeholder there.
+   */
   readonly versions: readonly string[];
-  /** No package was read: `versions` holds the lowest version that is asked for, not the one that ran. */
-  readonly askedOnly?: true;
   /** `app`: the app under test needs it, directly or through another package. `tests`: only the test app does. */
   readonly usedBy: "app" | "tests";
   /**
    * `publishedAlSourceSetSha256`: the contents of the `.al` files, not their names or order. Absent for Microsoft's
-   * packages, for a package without source, and when several packages were read. A change in a layout, a permission file
-   * or the manifest alone is not in it. Never the digest of the whole package: BC serves a package without source as a
-   * new one, with another digest for the same build.
+   * packages, for a package without source that can be read, and when several packages with other source were read. A
+   * change in a layout, a permission file or the manifest alone is not in it. Never the digest of the whole package: BC
+   * serves a package without source as a new one, with another digest for the same build.
    */
   readonly sourceSha256?: string;
 }
@@ -35,9 +36,9 @@ export type DependencySide = "al-runner" | "bc";
 
 export interface DependencyDifference {
   /**
-   * `version`: other versions. `version-not-known`: one side knows only the version that is asked for. `source`: the same
-   * version with other `.al` files. `not-compared`: the same version, but a package holds no source (or several were
-   * read), so its content could not be compared. `one-side`: only one run needed it.
+   * `version`: other versions. `version-not-known`: a package names no real version. `source`: the same version with
+   * other `.al` files. `not-compared`: the same version, but a side has no `sourceSha256`. `one-side`: only one run
+   * needed it.
    */
   readonly kind: "version" | "version-not-known" | "source" | "not-compared" | "one-side";
   readonly id: string;
@@ -61,12 +62,14 @@ export interface DependencyComparison {
 export const isMicrosoftPublisher = (publisher: string): boolean =>
   publisher.trim().toLowerCase() === "microsoft";
 
+const isVersion = (v: string): boolean => /^\d+(\.\d+)+$/.test(v);
+
 function differenceOf(
   a: DependencyPackage | undefined,
   b: DependencyPackage | undefined,
 ): DependencyDifference["kind"] | undefined {
   if (a === undefined || b === undefined) return "one-side";
-  if (a.askedOnly === true || b.askedOnly === true) return "version-not-known";
+  if (![...a.versions, ...b.versions].every(isVersion)) return "version-not-known";
   if (a.versions.join() !== b.versions.join()) return "version";
   if (isMicrosoftPublisher(b.publisher)) return undefined;
   if (a.sourceSha256 === undefined || b.sourceSha256 === undefined) return "not-compared";
@@ -121,12 +124,14 @@ const RUN: Readonly<Record<DependencySide, string>> = {
 };
 const both = (sides: readonly DependencySide[]): string => sides.map((s) => RUN[s]).join(" and ");
 const count = (n: number): string => `${n} package${n === 1 ? "" : "s"}`;
-const majorsOf = (versions: readonly string[]): string =>
-  [...new Set(versions.map((v) => v.split(".")[0]))].sort().join();
+const majorOf = (version: string): string | undefined => version.split(".")[0];
 
 function microsoftLine(all: readonly DependencyDifference[]): string {
   const moved = all.filter((d) => d.kind === "version");
-  const major = moved.find((d) => majorsOf(d.alRunner) !== majorsOf(d.bc));
+  // An old package beside the right one in al-runner's folders is not another major: it may not be the one that ran.
+  const major = moved.find((d) =>
+    d.alRunner.every((a) => d.bc.every((b) => majorOf(a) !== majorOf(b))),
+  );
   const example = major ?? moved[0];
   const oneSide = all.filter((d) => d.kind === "one-side").length;
   const notKnown = all.filter((d) => d.kind === "version-not-known").length;
@@ -137,7 +142,7 @@ function microsoftLine(all: readonly DependencyDifference[]): string {
         ]
       : []),
     ...(oneSide > 0 ? [`${count(oneSide)} that only one run needed`] : []),
-    ...(notKnown > 0 ? [`${count(notKnown)} whose version is not known for one run`] : []),
+    ...(notKnown > 0 ? [`${count(notKnown)} whose version is not known`] : []),
   ];
   return `${major !== undefined ? "ANOTHER BC MAJOR VERSION. " : ""}Microsoft's packages, compared by version only: ${parts.join("; ")}`;
 }
@@ -149,11 +154,11 @@ function packageLine(d: DependencyDifference): string {
     case "version":
       return `${who}: al-runner ${d.alRunner.join(" or ")}, BC ${d.bc.join(" or ")}${several}`;
     case "version-not-known":
-      return `${who}: the version that ran is not known for one run (al-runner ${d.alRunner.join(" or ")}, BC ${d.bc.join(" or ")}; one of them is only the version asked for at least)`;
+      return `${who}: the version that ran is not known (al-runner "${d.alRunner.join(" or ")}", BC "${d.bc.join(" or ")}")`;
     case "source":
       return `${who}: the same version ${d.bc.join(" or ")}, but other AL source`;
     case "not-compared":
-      return `${who}: the same version ${d.bc.join(" or ")}${several}; the content could not be compared, because a package holds no source`;
+      return `${who}: the same version ${d.bc.join(" or ")}; the content could not be compared, because a package holds no source that can be read, or al-runner had several with other source`;
     case "one-side":
       return `${who}: only ${d.bc.length === 0 ? RUN["al-runner"] : RUN.bc} needed it (${[...d.alRunner, ...d.bc].join(" or ")}); another version of a package that needs it can be the reason`;
   }

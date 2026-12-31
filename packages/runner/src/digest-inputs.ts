@@ -397,17 +397,18 @@ export async function dependencyFingerprint(
     const ids = needs.get(owner) ?? new Set<string>();
     needs.set(owner, ids);
     for (const d of i.dependencies) ids.add(d.id);
-    if (i.application !== undefined && microsoft.kind !== "declared") ids.add(APPLICATION_APP_ID);
     if (i.application !== undefined) {
       lines.add(`M application ${i.application}`);
       // R-385: a real suite reaches Base and System Application through this meta app.
-      if (microsoft.kind !== "declared")
+      if (microsoft.kind !== "declared") {
+        ids.add(APPLICATION_APP_ID);
         queue.push({
           id: APPLICATION_APP_ID,
           name: "Application",
           publisher: "Microsoft",
           version: i.application,
         });
+      }
     }
     if (i.platform !== undefined) lines.add(`M platform ${i.platform}`);
     queue.push(...i.dependencies);
@@ -462,7 +463,6 @@ export async function dependencyFingerprint(
     }
     if (microsoft.kind === "declared" && isMicrosoft(dep.publisher)) {
       lines.add(`M ${dep.id} ${dep.version}`);
-      found.push({ ...dep, askedOnly: true });
       continue;
     }
     const packages = await read(dep);
@@ -522,19 +522,20 @@ export async function dependencyFingerprint(
       });
     }
   }
-  onPackages?.({
-    appRead: targetId !== undefined && seen.has(targetId),
-    packages: packagesOf(found, needs, targetId),
-  });
+  // "declared" did not read Microsoft's apps, so a list would claim too much: none, and the merge says "not known".
+  if (microsoft.kind !== "declared")
+    onPackages?.({
+      appRead: targetId !== undefined && seen.has(targetId),
+      packages: packagesOf(found, needs, targetId),
+    });
   return sha256([...lines].sort().join("\n"));
 }
 
 /** The test app's key in `needs`; no app id is spelled so. */
 const TEST_APP = "test app";
 
-/** One package the walk read, or one Microsoft app it only knows by the version asked for. */
+/** One package the walk read. */
 interface FoundPackage extends AppDependency {
-  readonly askedOnly?: true;
   readonly sourceSha256?: string;
 }
 
@@ -571,9 +572,11 @@ function packagesOf(
           name: first.name,
           publisher: first.publisher,
           versions: [...new Set(all.map((f) => f.version))].sort(),
-          ...(first.askedOnly === true ? { askedOnly: true } : {}),
           usedBy: byApp.has(id) ? "app" : "tests",
-          ...(all.length === 1 && sourceSha256 !== undefined ? { sourceSha256 } : {}),
+          // Several copies: only when all hold the same source, because which one is loaded is not known.
+          ...(sourceSha256 !== undefined && all.every((f) => f.sourceSha256 === sourceSha256)
+            ? { sourceSha256 }
+            : {}),
         },
       ];
     });

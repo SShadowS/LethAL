@@ -2706,7 +2706,8 @@ export interface SessionReport {
    * this run used. `confirm-merge` and `hybrid-merge` name the ones that differ between the two runs, and refuse
    * nothing. Microsoft's packages are compared by version only. For the others the AL source files are compared too, when
    * both packages hold them; a change in a layout, a permission file or the manifest alone is not seen. Absent when the
-   * run could not prove which test app it ran or could not read a package, and on an older report: "not known".
+   * run could not prove which test app it ran or could not read a package, when an installed app changed during the run,
+   * and on an older report: "not known".
    */
   readonly dependencyPackages?: DependencyPackages;
   /**

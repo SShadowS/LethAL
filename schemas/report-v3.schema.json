@@ -2872,9 +2872,6 @@
                   "type": "string"
                 }
               },
-              "askedOnly": {
-                "const": true
-              },
               "usedBy": {
                 "type": "string",
                 "enum": [

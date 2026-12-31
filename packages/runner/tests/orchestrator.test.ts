@@ -1384,6 +1384,10 @@ describe("runSession", () => {
           const of = (code: string) =>
             events.flatMap((e) => (e.type === "warning" && e.code === code ? [e.message] : []));
           expect(of("installed-apps-changed-during-run")).toEqual([]);
+          // R1584: nothing changed, so the report names its packages (the control of the test below).
+          expect(events.find((e) => e.type === "session-finished")).toHaveProperty(
+            "dependencyPackages",
+          );
           const warned = of("test-digests-unavailable");
           expect(warned).toHaveLength(1);
           expect(warned[0]).toContain(expected);
@@ -1448,6 +1452,10 @@ describe("runSession", () => {
           expect(changed).toHaveLength(1);
           expect(changed[0]).toContain("changed while it ran");
           expect(changed[0]).toContain(X_APP);
+          // R1584: the packages were read before that change, so the report does not name them.
+          expect(events.find((e) => e.type === "session-finished")).not.toHaveProperty(
+            "dependencyPackages",
+          );
           const newRunId = (
             first.store.db.query("SELECT MAX(id) AS id FROM runs").get() as { id: number }
           ).id;
