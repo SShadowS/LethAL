@@ -317,6 +317,30 @@ describe("checkAgainstBaseline: an asked row where nobody kills it now", () => {
     );
   });
 
+  test("R1570: spoiled: a test of the older killer's codeunit does not pass, in the probe or in the baseline", async () => {
+    const spoiled = async (baseline: readonly ProbeRow[], over: Over = {}) =>
+      checkAgainstBaseline(await planned(over), baseline, new Map()).spoiled;
+    const redN = row(N, ["Survived"], "fail");
+    expect(await spoiled([...PROBE, holds])).toEqual([]);
+    expect(await spoiled([row(T, ["Survived"]), redN, holds])).toEqual([1]);
+    expect(await spoiled([...PROBE, holds], { probe: async () => [row(T, []), redN] })).toEqual([
+      1,
+    ]);
+    // Another codeunit's red test spoils nothing here, and a row that was not asked is never named.
+    expect(await spoiled([...PROBE, redU])).toEqual([]);
+    // The killer was deleted: the tests its codeunit still has decide.
+    const gone = {
+      changed: { ...CHANGED, changed: [], gone: [T], codeunits: [N] },
+      tests: [N, U],
+      probe: async () => [row(N, ["Survived"])],
+    };
+    expect(await spoiled([row(N, ["Survived"]), holds], gone)).toEqual([]);
+    expect(await spoiled([redN, holds], gone)).toEqual([1]);
+    // Its codeunit is gone too: nothing of it runs.
+    const all = { ...gone, changed: { ...gone.changed, codeunits: [] }, tests: [U] };
+    expect(await spoiled([holds], all)).toEqual([]);
+  });
+
   test("R1554: a kill by time-out, where the limit follows the baseline", async () => {
     const timedOut = { was: but(1, { verdict: "timeout-killed" as const }) };
     expect(await noLoss(1, [...PROBE, holds], { ...timedOut, autoLimit: true })).toBe(
@@ -409,4 +433,18 @@ test("answerOf: never a survivor, and a result that moved between probe and base
   });
   expect(go("survived", undefined, near)).toEqual({ answer: "not-killed", note: near });
   expect(answerOf("survived", ["1::n"], flipped, undefined)).toEqual({ answer: "not-killed" });
+});
+
+test("R1570: answerOf, a refused test runs the mutant's code: an answer only when every test of the changed codeunits passed", () => {
+  const reached = "[v3-refused-test-reached] Other.R: refused";
+  const go = (notGreen: readonly TestMethodRef[], note = reached) =>
+    answerOf("survived", ["1::t"], { ...NO_BASELINE_FINDINGS, notGreen }, note);
+  expect(go([])).toEqual({ answer: "not-killed", note: reached });
+  const no = { answer: "not-known", why: `${UNSURE}${reached}` };
+  // R1553: a refused test before T in T's codeunit can spoil what T shows.
+  expect(go([N])).toEqual(no as ReturnType<typeof go>);
+  // A changed test of another codeunit was refused: it is not in `asked`, and it gave no answer.
+  expect(go([U])).toEqual(no as ReturnType<typeof go>);
+  // Any other mark against the survivor keeps its word.
+  expect(go([], `${reached} [v3-echo-only-cut] x`)).toMatchObject({ answer: "not-known" });
 });

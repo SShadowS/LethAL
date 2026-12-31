@@ -637,6 +637,45 @@ describe("--changed-tests, a whole session", () => {
     expect(beside.text).toContain(`The first: ${near}`);
   });
 
+  test("R1570: a refused test runs the mutant's code: an answer when the changed codeunit is green, none when it is not", async () => {
+    const w = await world();
+    await w.tests({ T: 2, N: 1 });
+    const note = "[v3-refused-test-reached] Tests 50299.R: refused";
+    const go = async (enters: readonly Proc[], N?: Behaviour) => {
+      const does = { ...BEFORE, T: { enters, kills: [] }, ...(N !== undefined ? { N } : {}) };
+      const { report } = await w.run(does, flag, (_method, backend) => {
+        backend.note = note;
+      });
+      const c = report.changedTests;
+      if (c?.older === undefined) throw new Error("no section");
+      return { ...c, older: c.older, text: renderConsole(report), exit: exitCodeForReport(report) };
+    };
+    const lost = w.full.mutants.filter((m) => m.procedureName === "Lost").length;
+    const open = w.full.mutants.filter((m) => m.procedureName === "Open").length;
+    const words = `${lost} SURVIVED NOW, IN DOUBT; `;
+
+    const clean = await go(["Lost", "Open"]);
+    expect(clean.older.kills).toMatchObject({ lost: 0, inDoubt: lost, notKnown: 0 });
+    expect(clean.answers.map((a) => [a.answer, a.note])).toEqual(
+      Array(open).fill(["not-killed", note]),
+    );
+    expect(clean.text).toContain(`: 0 LOST, killed by no covering test any more; ${words}`);
+    expect(clean.text).toMatch(/IN DOUBT, so .*:\n {4}M\d+ App.* App\.Lost .*by Tests 50200\.T/);
+    expect(clean.text).toContain(note);
+    expect(clean.exit).toBe(0);
+
+    // R1553: N, in T's codeunit, does not pass.
+    const spoiled = await go(["Lost", "Open"], { enters: ["Lost"], kills: [], red: true });
+    expect(spoiled.older.kills).toMatchObject({ lost: 0, inDoubt: 0, notKnown: lost });
+    expect(new Set(spoiled.answers.map((a) => a.answer))).toEqual(new Set(["not-known"]));
+    expect(spoiled.text).not.toContain("IN DOUBT");
+
+    // Kills in doubt alone are no answer.
+    const alone = await go(["Lost"]);
+    expect([alone.older.kills.inDoubt, alone.answers.length]).toEqual([lost, 0]);
+    expect(alone.exit).toBe(4);
+  });
+
   test("R1554: an older kill by time-out is held only under a limit that the user set", async () => {
     const w = await world();
     const held = w.full.mutants.filter((m) => m.procedureName === "Held").length;

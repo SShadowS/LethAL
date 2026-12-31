@@ -193,6 +193,9 @@ report, not a score: `mutationScore` is null.
   others:
   - `lost`: no covering test kills it any more. Strengthen the test. `older.settled` names each one; with `redTests`, a
     test that covers it does not pass now, and may kill it once it does.
+  - `inDoubt`: perhaps lost (R1570). No covering test that passes kills it any more, but a test that al-runner refused runs
+    code of its procedure and may still kill it on a BC server. `older.inDoubt` names each one, with the refused tests in
+    `why`. Look at them as at the lost ones.
   - `killed`: a test killed it in this run too.
   - `held`: not measured. An unchanged test had killed it, passes now and still enters its procedure, which did not
     change.
@@ -201,11 +204,11 @@ report, not a score: `mutationScore` is null.
 - `older.errors` counts the older run's errors the same way. None of them is a lost kill: nobody knows whether a test had
   killed it.
 - **A lost kill does not change the exit code**, as a survivor does not in any run. To fail a CI on one, read the report.
-  This exits `1` if a kill was lost, or if the time budget ended the run before it had a plan. It does not fail on
-  `notKnown`:
+  This exits `1` if a kill was lost or is in doubt, or if the time budget ended the run before it had a plan. It does not
+  fail on `notKnown`:
 
   ```bash
-  jq -e '.changedTests.older.kills.lost == 0' report.json
+  jq -e '.changedTests.older.kills | .lost == 0 and .inDoubt == 0' report.json
   ```
 - `changedTests.answers` holds the other mutants the changed tests reach, measured with those tests alone. `not-killed`
   is not a survivor, because the other tests were not asked.
@@ -219,7 +222,9 @@ report, not a score: `mutationScore` is null.
   by a road LethAL does not follow, that test is missing from the changed ones. If another test is seen to reach that code,
   the list does not name it, and the missing test is not mentioned at all.
 - A survivor that LethAL marks as possibly false (R1553) is `not-known`, with the mark as `why`, and never a lost kill. The
-  mark `[v3-refused-test-nearby]` alone does not take the answer away: it stands beside it as `note`.
+  mark `[v3-refused-test-nearby]` alone does not take the answer away: it stands beside it as `note`. The mark
+  `[v3-refused-test-reached]` alone stands beside `not-killed` too, if every test of the changed codeunits passes (R1570):
+  the changed tests did not kill the mutant, and only another codeunit's test was refused.
 - An older kill by time-out is never held, and is not known if its mutant survives now, unless both runs had the same
   `--mutant-timeout-ms`: without it the time limit follows the slowest passing test, so it need not be the same in both
   runs (R1554). If no test reaches the mutant now, the kill is lost all the same.

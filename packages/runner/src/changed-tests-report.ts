@@ -243,6 +243,7 @@ export const checkedRecord = (
     holds: check.holds,
     fails: check.fails,
     noLoss: check.noLoss,
+    spoiled: check.spoiled,
     redCovers: [...check.redCovers].map(([mutantCode, tests]) => ({
       mutantCode,
       tests: tests.map(nameOf),
@@ -434,10 +435,17 @@ function olderLines(run: number, o: ChangedTestsOlder): string[] {
   const unnamed = killedNow.filter((r) => r.by === undefined || r.killer === undefined).length;
   const lost = o.settled.filter((r) => r.was === "kill" && r.now !== "killed");
   const lines = [
-    `  Of ${k.all} kill(s) in run ${run}: ${k.lost} LOST, killed by no covering test any more; ${k.killed} still killed (${same} by the same test, ${killedNow.length - same - unnamed} by another, ${unnamed} where that is not known); ${k.held} held (an unchanged test had killed it, passes now and enters its procedure); ${k.heldApart > 0 ? `${k.heldApart} held, but not fully proven (${o.apart.join("; ")}); ` : ""}${k.notKnown} NOT KNOWN.`,
+    `  Of ${k.all} kill(s) in run ${run}: ${k.lost} LOST, killed by no covering test any more; ${k.inDoubt > 0 ? `${k.inDoubt} SURVIVED NOW, IN DOUBT; ` : ""}${k.killed} still killed (${same} by the same test, ${killedNow.length - same - unnamed} by another, ${unnamed} where that is not known); ${k.held} held (an unchanged test had killed it, passes now and enters its procedure); ${k.heldApart > 0 ? `${k.heldApart} held, but not fully proven (${o.apart.join("; ")}); ` : ""}${k.notKnown} NOT KNOWN.`,
     ...shown(lost.map(lostLine)),
     ...markedLine("LOST", lost),
   ];
+  const [doubt] = o.inDoubt;
+  if (doubt !== undefined)
+    lines.push(
+      `  ${k.inDoubt} kill(s) SURVIVED NOW, IN DOUBT, so perhaps lost: no covering test that passes kills it, and a test that al-runner refused runs code of its procedure and was not asked:`,
+      ...shown(o.inDoubt.map((r) => `    ${r.mutants.join(", ")} ${place(r)}${killerOf(r)}`)),
+      `  The first one's note (the JSON report has each row's): ${doubt.why}`,
+    );
   if (e.all > 0)
     lines.push(
       `  Of ${e.all} error(s) in run ${run}, where nobody knows whether a test killed it: ${e.killed} killed now, ${e.notKilled} not killed now, ${e.notKnown} not known.`,
