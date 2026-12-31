@@ -148,20 +148,20 @@ keep a file of equivalence marks, check each mark against the new report, and th
 
 ### Fixed
 
-<<<<<<< HEAD
+- **`--changed-tests` no longer names tests that never ran a trigger** (R1588). For a mutant in a trigger the answer could be "not known"
+  with the names of failed tests that did not reach it. It is now "not reached", unless a failed test did reach the trigger. No verdict,
+  score or older kill was wrong.
 - **A mutant whose only tests failed without a mutant is no longer called "unsupported test type"** (R1579). Its note now starts with
   `not judged:` and names the tests, as before. Often such a test is only red, so the old words sent you to the wrong cause.
   It adds "and by no passing test that this run uses for it", and so do the notes with a known cause where they said "and by no test that
   passed". A passing test can cover the mutant and be left out of the run, for example under `--changed-tests`.
   The mutant still ends as an error, and no verdict, score or exit code changes. A script that looks for the old words needs the new ones.
-=======
 - **A dependency that hides its AL source no longer stops `--resume` and the reuse of results on BC** (R1582). BC writes such a package
   anew at each download, so every BC run with one read it as changed: the run warned `test-digests-unavailable`, `--resume` and
   `lethal verify` refused it, and it lent nothing to a later run. The verdicts were right. LethAL now compares the package's
   contents, its build time and the package id of the installed app. All three must be equal, so a dependency that was built again
   counts as changed, even when nothing in it changed. When the build time or the id is missing, the package still counts as changed
   every time, and the refusal of `--resume` now names it and says why; so does the warning, when the run itself saw it change.
->>>>>>> origin/master
 - **A `--progress-out` file of a run with equivalence marks follows our stream schema again** (R1576). The `run-configured` event
   carried all marks in a field that `schemas/stream-v1.schema.json` does not allow. The event no longer has it; the report lists the
   marks as before.
