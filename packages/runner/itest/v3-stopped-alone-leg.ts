@@ -2,6 +2,7 @@
  * Leg SA (R1530): a test that al-runner stops at baseline because of an EARLIER test runs once alone, and marks the survivors
  * whose own statement it runs there. The leg WRITES the app into its scratch folder, as leg TS does. Every row here was
  * derived by hand before the first run. The first run had no stopped test, so the TESTS were changed; the rows were not.
+ * R1589: changed again when al-runner began to serve a row written under AutoRollback; the rows stay as they were.
  */
 import { survivorMark } from "../src/not-run-survivors";
 import type { SessionReport } from "../src/report";
@@ -59,24 +60,12 @@ codeunit 76451 "Stopped Install"
     begin
         NumberSequence.Insert('LETHALSTOPPED', 100, 1, false);
         if NumberSequence.Next('LETHALSTOPPED', false) = 0 then;
+        NumberSequence.Insert('LETHALOTHER', 100, 1, false);
     end;
 }
 `,
-  "tests/src/StoppedRow.Table.al": `// Leg SA (R1530): S1 writes a row here. Invented.
-table 76452 "Stopped Row"
-{
-    fields
-    {
-        field(1; Id; Integer) { }
-    }
-    keys
-    {
-        key(PK; Id) { Clustered = true; }
-    }
-}
-`,
   "tests/src/StoppedTests.Codeunit.al": `// Leg SA (R1530). S2 covers all of Price and checks nothing. S4 would kill, but S3 changed the sequence that it reads. al-runner
-// stops S4 only when S1 writes a row under AutoRollback AND S3 commits before it takes the number. Invented.
+// stops S4 because S1 takes a number under AutoRollback (R1589), of a sequence that no other test uses. Invented.
 codeunit 76450 "Stopped Tests"
 {
     Subtype = Test;
@@ -86,12 +75,9 @@ codeunit 76450 "Stopped Tests"
 
     [Test]
     [TransactionModel(TransactionModel::AutoRollback)]
-    procedure S1_WritesARow()
-    var
-        Row: Record "Stopped Row";
+    procedure S1_TakesAnotherNumber()
     begin
-        Row.Id := 1;
-        Row.Insert();
+        if NumberSequence.Next('LETHALOTHER', false) = 0 then;
     end;
 
     [Test]
