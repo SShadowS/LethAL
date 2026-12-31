@@ -25,6 +25,6 @@ export function fakeMicrosoftMode(installed = "1.0.0.0"): MicrosoftMode {
     readSystem: async () => SYSTEM,
     readControl: async () => CONTROL,
     controlVersion: async () => "1.0.0.20",
-    installed: async () => [installed],
+    installed: async () => [{ version: installed }],
   };
 }

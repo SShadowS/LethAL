@@ -495,6 +495,15 @@ export function parseLeaseSnapshot(info: {
 }
 
 /**
+ * One INSTALLED row of an app. `packageId` is the id of the package that was PUBLISHED (seen on our own apps, R1582), not of
+ * the file BC serves, which gets a new one at each download when the app hides its source.
+ */
+export interface InstalledPackage {
+  readonly version: string;
+  readonly packageId?: string;
+}
+
+/**
  * Verifies the deployed `LethAL Control` harness via its `HarnessInfo` OData action before any
  * execution: the expected control app id, a compatible protocol version, and the isolation
  * mode / test type 5C-A relies on (Codeunit isolation, codeunit tests). Anything missing,
@@ -881,7 +890,12 @@ export class HarnessVerifier {
    * version parts are not numbers, throws: an unreadable row must not read as "not installed".
    */
   async fetchInstalledVersions(appId: string): Promise<readonly string[]> {
-    const out: string[] = [];
+    return (await this.fetchInstalledPackages(appId)).map((r) => r.version);
+  }
+
+  /** `fetchInstalledVersions`' rows, each with its `packageId` when the row holds one as text (R1582). */
+  async fetchInstalledPackages(appId: string): Promise<readonly InstalledPackage[]> {
+    const out: InstalledPackage[] = [];
     for (const r of await this.fetchExtensionRows(appId)) {
       const parts = [r.versionMajor, r.versionMinor, r.versionBuild, r.versionRevision];
       if (typeof r.isInstalled !== "boolean" || !parts.every((p) => typeof p === "number")) {
@@ -889,7 +903,11 @@ export class HarnessVerifier {
           `extensions list returned a malformed row for app ${appId}: ${JSON.stringify(r).slice(0, 200)}`,
         );
       }
-      if (r.isInstalled) out.push(parts.join("."));
+      if (!r.isInstalled) continue;
+      out.push({
+        version: parts.join("."),
+        ...(typeof r.packageId === "string" ? { packageId: r.packageId } : {}),
+      });
     }
     return out;
   }
@@ -909,6 +927,7 @@ export class HarnessVerifier {
       versionMinor?: unknown;
       versionBuild?: unknown;
       versionRevision?: unknown;
+      packageId?: unknown;
     }[]
   > {
     if (!GUID_RE.test(appId)) {
@@ -942,6 +961,7 @@ export class HarnessVerifier {
       versionMinor?: unknown;
       versionBuild?: unknown;
       versionRevision?: unknown;
+      packageId?: unknown;
     }[];
   }
 

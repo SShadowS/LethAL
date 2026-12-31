@@ -22,9 +22,9 @@ describe("BcDevMcpBackend.microsoftMode (R-385 T3)", () => {
   it("is wired to fetchPublishedAppPackage and the deployment's harness verifier", async () => {
     const calls: string[] = [];
     const harnessVerifier = {
-      fetchInstalledVersions: async (id: string) => {
+      fetchInstalledPackages: async (id: string) => {
         calls.push(`installed ${id}`);
-        return ["28.4.1.0"];
+        return [{ version: "28.4.1.0", packageId: "p" }];
       },
       fetchControlVersion: async () => {
         calls.push("controlVersion");
@@ -45,7 +45,9 @@ describe("BcDevMcpBackend.microsoftMode (R-385 T3)", () => {
     expect(await mode.readSystem()).toBe(sys);
     expect(await mode.readControl()).toBe(ctl);
     expect(await mode.controlVersion()).toBe("1.0.0.20");
-    expect(await mode.installed("dd0be2ea-f733-4d65-bb34-a28f4624fb14")).toEqual(["28.4.1.0"]);
+    expect(await mode.installed("dd0be2ea-f733-4d65-bb34-a28f4624fb14")).toEqual([
+      { version: "28.4.1.0", packageId: "p" },
+    ]);
     expect(calls).toEqual([
       "package Microsoft/System",
       "package LethAL/LethAL Control",

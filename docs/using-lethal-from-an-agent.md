@@ -1425,7 +1425,11 @@ upgrade carries nothing on `--resume` and re-runs every baseline. The runs it re
 AND its dependency fingerprint: every app the test app depends on, transitive ones too, hashed by
 the package the server holds, each with exactly one installed row at that version. A session lends
 to another only when both are equal, so a library the tests depend on that was rebuilt between two
-runs (same id and version, other bytes) carries nothing across. Where the fingerprint is taken:
+runs (same id and version, other bytes) carries nothing across. On a BC server a dependency without `.al` source is not compared by its
+bytes, because BC writes it anew at each download, but by its contents, its build time and the installed app's package id (R1582):
+built again counts as changed. If the build time or the id is missing it counts as changed every time; the refusal of `--resume` names it, and so
+does the warning when the run itself saw it change (a session with a hook reads it once, so it warns of nothing).
+Where the fingerprint is taken:
 - bcdev without a hook: under the lease, from the served test-app package's manifest (a package
   without `.al` source is not proven at all since R932, so it gets no fingerprint). If a dependency changed while the session waited for
   the lease, so that its pre-lease digests no longer match, the run keeps neither its identity nor

@@ -136,7 +136,7 @@ function mode(system: PublishedPackageRead): MicrosoftMode {
     readSystem: async () => system,
     readControl: async () => controlPkg,
     controlVersion: async () => CONTROL_VERSION,
-    installed: async () => ["1.0.0.0"],
+    installed: async () => [{ version: "1.0.0.0" }],
   };
 }
 

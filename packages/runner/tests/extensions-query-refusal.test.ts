@@ -7,6 +7,7 @@ import { type MicrosoftMode, dependencyFingerprint } from "../src/digest-inputs"
 import {
   HarnessVerificationError,
   HarnessVerifier,
+  type InstalledPackage,
   UnfilteredExtensionsQueryError,
 } from "../src/harness";
 import { PermissionCanaryClient, runPermissionCanary } from "../src/permission-canary";
@@ -332,7 +333,9 @@ describe("R496: the fingerprint's installed checks are per-app filtered reads on
     }) as typeof fetch;
     return { urls, fetchFn };
   }
-  const bytesMode = (installed: (id: string) => Promise<readonly string[]>): MicrosoftMode => {
+  const bytesMode = (
+    installed: (id: string) => Promise<readonly InstalledPackage[]>,
+  ): MicrosoftMode => {
     const base = fakeMicrosoftMode();
     if (base.kind !== "bytes") throw new Error("fakeMicrosoftMode is not bytes mode");
     return { ...base, installed };
@@ -345,7 +348,7 @@ describe("R496: the fingerprint's installed checks are per-app filtered reads on
     const fp = await dependencyFingerprint(
       root,
       read,
-      bytesMode((id) => v.fetchInstalledVersions(id)),
+      bytesMode((id) => v.fetchInstalledPackages(id)),
     );
     expect(fp).toMatch(/^[0-9a-f]{64}$/);
     const ext = urls.filter((u) => u.toLowerCase().includes("extensions"));
@@ -365,7 +368,7 @@ describe("R496: the fingerprint's installed checks are per-app filtered reads on
       read,
       bytesMode(async () => {
         await rowsOf(v)(EXT, "extensions list");
-        return ["1.0.0.0"];
+        return [{ version: "1.0.0.0" }];
       }),
     ).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(UnfilteredExtensionsQueryError);

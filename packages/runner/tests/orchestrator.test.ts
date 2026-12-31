@@ -215,7 +215,7 @@ import type { Trace } from "./helpers/characterize";
 import { buildFakeAppWithEntries } from "./helpers/fake-app";
 import { legacyBuildReport } from "./helpers/legacy-report";
 import { fakeMicrosoftMode } from "./helpers/microsoft-mode";
-import { sameContentOtherBytes } from "./helpers/navx-package";
+import { navxPackage, sameContentOtherBytes } from "./helpers/navx-package";
 import {
   TEST_APP,
   r932PkgA,
@@ -865,7 +865,7 @@ describe("runSession", () => {
       if (base.kind !== "bytes") throw new Error("fakeMicrosoftMode is not bytes mode");
       return {
         ...base,
-        installed: async (id) => (id === APP_ID ? ["1.0.0.2"] : base.installed(id)),
+        installed: async (id) => (id === APP_ID ? [{ version: "1.0.0.2" }] : base.installed(id)),
       };
     };
     /** R-371: the inputs the run digests with: the package's manifest, or the disk's app.json.
@@ -11776,7 +11776,8 @@ describe("runSession — Layer 5C-B1 Task 8: publish fence + op-gated release (d
         installed: async (id: string) => {
           calls.push(id);
           if (throwsFor.includes(id)) throw new Error(`the extensions read for ${id} failed`);
-          return installed[id] ?? ["1.0.0.0"];
+          const packageId = "aaaaaaaa-0000-4000-8000-000000000001"; // R1582: one published file per app
+          return (installed[id] ?? ["1.0.0.0"]).map((version) => ({ version, packageId }));
         },
       };
     };
@@ -14185,6 +14186,86 @@ describe("runSession — Layer 5C-B1 Task 8: publish fence + op-gated release (d
         expect(r.outcome).not.toBeInstanceOf(Error);
         expect(setHash.mock.calls.filter((c) => c[0] === r.runId && c[2] === true)).toEqual([]);
         store.close();
+      });
+
+      // R1582: a dependency without source, written anew by BC at each download (`download`).
+      const hidden = (download: number, build: string) =>
+        new Uint8Array(
+          navxPackage({
+            id: download,
+            time: download,
+            entries: [
+              [
+                "NavxManifest.xml",
+                `<?xml version="1.0" encoding="utf-8"?><Package ${NS}><App Id="${DEP.id}" Name="${DEP.name}" Publisher="${DEP.publisher}" Version="1.0.0.0" />${build}</Package>`,
+              ],
+              ["SymbolReference.json", "{}"],
+            ],
+          }),
+        );
+      const BUILT = '<Build Timestamp="2026-12-31T16:48:06.2233940+00:00" />';
+      const REBUILT = '<Build Timestamp="2026-12-31T16:48:07.1134473+00:00" />';
+      const hiding = (build: string, underLease = build) =>
+        session("N", "one", {
+          dep: { pre: hidden(1, build), post: hidden(1, build) },
+          depAfterAcquire: hidden(2, underLease),
+        });
+      test("R1582: a source-less dependency served anew leaves the run proven, and it lends", async () => {
+        const r = await hiding(BUILT)({});
+        expect(r.outcome).not.toBeInstanceOf(Error);
+        expect(r.digestWarning).toEqual([]);
+        expect(r.store.getRun(r.runId)).toMatchObject({
+          testAppProven: true,
+          testAppUnprovenWhy: null,
+        });
+        expect(r.store.testDigests(r.runId)).not.toBeNull();
+        r.store.close();
+        lendsAll(await consumers(hiding(BUILT), hiding(BUILT)));
+      });
+      test("R1582: a source-less dependency built again lends nothing, between runs or during the wait", async () => {
+        const got = await consumers(hiding(BUILT), hiding(REBUILT));
+        lendsNothing(got);
+        expect((got.resume.outcome as Error).message).toContain(
+          "without AL source that was built again counts as changed",
+        );
+        const r = await hiding(BUILT, REBUILT)({});
+        unproven(r);
+        expect(r.digestWarning[0]).toContain(
+          "a dependency changed while this session waited for the lease",
+        );
+        r.store.close();
+      });
+      test("R1582: without a build time the run is unproven, and warning and refusal name the package and why", async () => {
+        const r = await hiding("<Build />")({});
+        expect(r.outcome).not.toBeInstanceOf(Error);
+        unproven(r);
+        expect(r.digestWarning).toHaveLength(1);
+        const cause = `"${DEP.name}" (${DEP.id}): its manifest holds no usable build time`;
+        expect(r.digestWarning[0]).toContain(cause);
+        r.store.close();
+        const got = await consumers(hiding("<Build />"), hiding("<Build />"));
+        lendsNothing(got);
+        const refused = (got.resume.outcome as Error).message;
+        expect(refused).toContain(cause);
+        expect(refused).not.toContain("another build of the test app");
+      });
+      // A hook session reads its dependencies once, so nothing differs until a later resume: that refusal names the package.
+      test("R1582: a hook session with such a dependency is refused at --resume with the package named", async () => {
+        const hook = (download: number) =>
+          session("H", "one", {
+            dep: { pre: depPkg("one"), post: hidden(download, "<Build />") },
+          });
+        const got = await consumers(hook(1), hook(2));
+        lendsNothing(got);
+        const refused = (got.resume.outcome as Error).message;
+        expect(refused).toContain("the test app's dependencies changed");
+        expect(refused).toContain(
+          `which alone can be the reason: "${DEP.name}" (${DEP.id}): its manifest holds no usable build time`,
+        );
+        // Control: with a build time the same session lends.
+        const built = (download: number) =>
+          session("H", "one", { dep: { pre: depPkg("one"), post: hidden(download, BUILT) } });
+        lendsAll(await consumers(built(1), built(2)));
       });
 
       // T8: a hook session's fingerprint is taken after the hook it awaited.
