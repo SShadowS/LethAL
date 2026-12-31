@@ -11,7 +11,7 @@ const ONLY_OURS: Record<string, string> = {
   "bc-host.ts": "the BC on Linux hosts of our own gates and setup script",
   "sleep-log.ts": "the default path of our host's suspend log; no message",
   "al-runner-v3-pins.ts": "evidence notes of the gate's pins",
-  "al-runner-v3-service-file.ts": "the kept BC file of the gate's legs SC and EM (R1581); only their scripts use it",
+  "al-runner-v3-service-file.ts": "the kept BC file of our gate's legs SC and EM (R1581)",
 };
 
 /** The lines that name one of them, after Bun's transpiler has dropped the comments. */
