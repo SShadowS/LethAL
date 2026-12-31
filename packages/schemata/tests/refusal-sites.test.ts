@@ -205,6 +205,8 @@ const NEITHER_MODULES = [
   "packages/engine/src/ast/qualified-name.ts",
   "packages/engine/src/ast/syntax-node.ts",
   "packages/engine/src/ast/tree-walks.ts",
+  /** R1532: one spelling for a type name, whatever its letter case. */
+  "packages/engine/src/ast/type-text.ts",
   "packages/schemata/src/dedup.ts",
   /** The re-export barrel. No PLAN, EMIT or composition module may import it. */
   "packages/schemata/src/dispatch.ts",

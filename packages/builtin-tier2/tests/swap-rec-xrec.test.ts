@@ -100,6 +100,15 @@ describe("swapRecXRec", () => {
     ["bare Validate", `Validate(Rec.Amount, 1);`],
     ["CalcFields, every argument", `Rec.CalcFields(Rec.Amount, Rec.Amount);`],
     ["SetCurrentKey, every argument", `Rec.SetCurrentKey(Rec.Amount);`],
+    // R1533: the methods the operator's own list lacked. Revert: `namesFieldAt` without them.
+    ["SetLoadFields, every argument", "Rec.SetLoadFields(Rec.Amount, Rec.Amount);"],
+    ["GetRangeMin", "if Rec.GetRangeMin(Rec.Amount) = 1 then exit;"],
+    ["FieldActive", "if Rec.FieldActive(Rec.Amount) then exit;"],
+    ["SetAscending", "Rec.SetAscending(Rec.Amount, true);"],
+    ["CopyFilter", "Rec.CopyFilter(Rec.Amount, Rec.Amount2);"],
+    // R1533: a comment is not an argument, and a list with a pragma has no safe positions.
+    ["TestField after a comment", "Rec.TestField(/* why */ Rec.Amount);"],
+    ["Validate after a pragma", "Rec.Validate(\n#pragma warning disable AA0001\nRec.Amount, 1);"],
   ] as const) {
     it(`refuses the field argument of ${label}`, () => {
       // `Rec.Validate` (the call's own receiver) may still be swapped; only the field is judged.
@@ -114,7 +123,47 @@ describe("swapRecXRec", () => {
   it("refuses the receiver of a call whose field argument is qualified", () => {
     expect(receivers(specsFor(triggerWith(`Rec.Validate(Rec.Amount, 1);`)))).toEqual([]);
     expect(receivers(specsFor(triggerWith(`Rec.CalcFields(Amount, Rec.Amount);`)))).toEqual([]);
+    expect(receivers(specsFor(triggerWith("Rec.Validate(/* c */ Rec.Amount, 1);")))).toEqual([]);
   });
+
+  // R1533, alc: `T2.CopyFilter(A, xRec.A)` compiles, so CopyFilter's second argument stays.
+  it("keeps CopyFilter's second argument, a field of any record", () => {
+    expect(onAmount(specsFor(triggerWith("Rec.CopyFilter(Amount2, Rec.Amount);")))).toEqual([
+      "Rec.Amount",
+    ]);
+  });
+
+  // R1534: measured on BC 28.4, these read the table or the field, never the record's values.
+  // Revert: drop the `readsNoValue` line in `plan`.
+  for (const body of [
+    "L := Rec.Amount.Names();",
+    "L := xRec.Amount.Ordinals();",
+    "L := Rec.Amount.NAMES;",
+    "I := Rec.FieldNo(Amount);",
+    "T := xRec.FieldName(Amount);",
+    "T := Rec.TableName();",
+    "T := Rec.tablecaption();",
+    "I := MaxStrLen(Rec.Amount);",
+    "I := MAXSTRLEN(xRec.Amount);",
+  ]) {
+    it(`refuses a read that is the same on both records: ${body}`, () => {
+      expect(specsFor(triggerWith(body)).map((s) => s.before.text)).toEqual([]);
+    });
+  }
+  for (const [body, claimed] of [
+    // A field's CaptionClass can read the record: measured, the two captions differ.
+    ["T := Rec.FieldCaption(Amount);", "Rec.FieldCaption"],
+    // Without parentheses it may be a FIELD of that name (alc accepts one).
+    ["I := Rec.TableName;", "Rec.TableName"],
+    ["I := StrLen(Rec.Amount);", "Rec.Amount"],
+    // A procedure of someone's own, not AL's.
+    ["I := Helper.MaxStrLen(Rec.Amount);", "Rec.Amount"],
+    ["I := Rec.Amount.AsInteger();", "Rec.Amount"],
+  ] as const) {
+    it(`keeps a read that can differ: ${body}`, () => {
+      expect(specsFor(triggerWith(body)).map((s) => s.before.text)).toEqual([claimed]);
+    });
+  }
   it("keeps the receiver swappable when the field argument is unqualified", () => {
     expect(receivers(specsFor(triggerWith(`Rec.Validate(Amount, 1);`)))).toEqual(["Rec.Validate"]);
   });

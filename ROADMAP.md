@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**41 of 1535 records have work left (`tracked: PR-NNN` names the coord task).**
+**41 of 1538 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -490,7 +490,10 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1528** · The hybrid gate (`--hybrid-from`) does not compare the app's layouts, translations and resources with those of the al-runner report, so an old al-runner verdict can stand after such an edit · [R1528.md](docs/roadmap/R1528.md) · done (d51912b49)
 - **R1530** · On al-runner v3, a survivor whose covering tests all ran alone can be false: the test that would kill it was refused at baseline. Checked on BC; a guard is built · [R1530.md](docs/roadmap/R1530.md) · closed 2026-12-29 — measured: by the rule fixed before the run, a guard is built (coord PR-987)
 - **R1531** · al-runner v3: a run that is KILLED after one of its files was replaced, and before LethAL's next check, keeps the rows measured since; with the old file put back, `--resume` carries them · [R1531.md](docs/roadmap/R1531.md) · closed 2026-12-29 — known limit
+- **R1532** · The letter case of AL source changed the mutants: `A AND B`, `: INTEGER` and `var X: byte` lost some that the usual spelling gets · [R1532.md](docs/roadmap/R1532.md) · tracked: PR-968
 - **R1536** · al-runner v3: a test's .NET calls can be answered by files LethAL neither names nor records: the installed .NET framework, BC's service folder, and another BC build than the one in `bcVersion` · [R1536.md](docs/roadmap/R1536.md) · done (1daed7530)
+- **R1533** · `swap-rec-xrec` and `shift-integer` still made mutants the compiler rejects · [R1533.md](docs/roadmap/R1533.md) · tracked: PR-968
+- **R1534** · `swap-rec-xrec` and `empty-block` made mutants that change nothing · [R1534.md](docs/roadmap/R1534.md) · tracked: PR-968
 - **R1542** · `lethal verify` did not notice an edit of a layout, translation or resource since the run: it judged new tests on a build that does not hold the edit · [R1542.md](docs/roadmap/R1542.md) · done (c27d66491)
 - **R1543** · An equivalence mark could move to another trigger: neither its key nor the numbering digest says which field, action or control the trigger belongs to · [R1543.md](docs/roadmap/R1543.md) · done (c27d66491)
 - **R1544** · al-runner v3 with `LETHAL_V3_CARRY_WALK=off` or `LETHAL_V3_CARRY_SKIP=off`: a later run without the switch can borrow a survivor through `--skip-known-survivors` that it would have killed · [R1544.md](docs/roadmap/R1544.md) · done (c27d66491)
@@ -1182,7 +1185,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1000** · edge-847b1fa5a reworded the cascade-existing-state refusal ("changed number sequence 'X' that existed before it ... (only a new NumberSequence.Insert is)"), so the serve keep-list no longer matches it: DO's serve run fell back to one-shot at the warm-up, about one covered mutant a minute · [R1000.md](docs/roadmap/R1000.md) · done (200ed4e5)
 - **R1001** · A v3 serve baseline in which every test is refused with one and the same text runs to its end (a partner project: 1,839 of 1,839 tests, 4,656 s, 117 daemons) instead of stopping early by name · [R1001.md](docs/roadmap/R1001.md) · done (aad4e6c8)
 - **R1002** · Three test codeunits of a partner project still run one-shot inside a serve session: their method names use shapes serve-entries is not proven for (a lone ".", a name starting with "//", a name starting with "(") · [R1002.md](docs/roadmap/R1002.md) · done (aad4e6c8)
-- **R1003** · On al-runner v3, a partner project's whole suite (1,839 tests) is refused: its install code reads Field.RelationFieldNo of a field related to a table in another app, which al-runner does not serve (upstream #10396); the install-order refusal this record began with (#8056) is gone · [R1003.md](docs/roadmap/R1003.md) · tracked: PR-871
+- **R1003** · On al-runner v3, a partner project's whole suite (1,839 tests) is refused: its install code reads Field.RelationFieldNo of relations that name no field, in shapes al-runner does not serve yet (upstream #10396); the install-order refusal this record began with (#8056) is gone · [R1003.md](docs/roadmap/R1003.md) · tracked: PR-871
 - **R1004** · A test al-runner refuses by name in the serve warm-up request throws away the whole serve session (R786): DO's warm-up holds one of R982's known ZipArchive refusals, so DO cannot run on serve at all · [R1004.md](docs/roadmap/R1004.md) · done (470533c9)
 - **R1005** · R-983's unexamined tail of BC.History error mutants re-run on current: 25 of 73 now killed; the rest filed (#8084 new) or counted; Avalara finished · [R1005.md](docs/roadmap/R1005.md) · closed 2026-11-14 — measured and filed upstream (#8084; comments on #6896, #7764, #7827)
 - **R998** · A config that pins `alRunnerV3.dotnetSidecar` to a file other than the build's own sidecar ran silently: after `current` moved, every .NET call failed with 'protocol mismatch' and 13 Bank Deposits tests were lost without a word · [R998.md](docs/roadmap/R998.md) · done (354783d9)
@@ -1566,7 +1569,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1539** · al-runner worded a cascade refusal in new ways, no keep rule took them, and nothing warned: the daemon closed and the codeunit's later tests were left out · [R1539.md](docs/roadmap/R1539.md) · done (2d6e8d8d0)
 - **R1540** · A run stored only hashes of its test app, so a later run could not ask it a new question; the store now keeps the test source itself · [R1540.md](docs/roadmap/R1540.md) · done (6a59a2acc)
 - **R1537** · al-runner v3: each baseline request built and sent the coverage of every statement of the app and the test app, though LethAL reads only those that ran · [R1537.md](docs/roadmap/R1537.md) · done (c2601e0845bcc21f693312a6ccb365ab5ec47ada)
-- **R1541** · A test's digest leaves out some text of the test app, so `verify` can take a changed test for unchanged · [R1541.md](docs/roadmap/R1541.md) · tracked: PR-997
+- **R1541** · A test's digest leaves out some text of the test app, so `verify` can take a changed test for unchanged · [R1541.md](docs/roadmap/R1541.md) · done (3f8ca1d07)
 - **R1548** · `itest:lend`'s seeded runs do not copy what a run was built with, so since R1523 every leg that should lend from one is refused · [R1548.md](docs/roadmap/R1548.md) · done (e5e7447e7)
 - **R1550** · A reused verdict does not say which run measured it, or when; `--fail-on-survivors` does not say that a survivor it counts was reused · [R1550.md](docs/roadmap/R1550.md) · done (4c62ff555)
 - **R1551** · `itest:tables`, `itest:bcdev` and `itest:envtool` keep their results store in the fixture project and do not name it as an output, so since R1523 the run warns that an app file changed and the gate is red · [R1551.md](docs/roadmap/R1551.md) · done (425099a3e)
@@ -1577,11 +1580,11 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1560** · `lethal verify` left out a test that was red in the source run, and called a mutant `survived` that no test reaches, without a word · [R1560.md](docs/roadmap/R1560.md) · done (46ec97469)
 - **R1562** · `lethal verify` did not say that a kill by an unchanged test means that something else moved · [R1562.md](docs/roadmap/R1562.md) · done (46ec97469)
 - **R1563** · `lethal verify` did not say that another version of LethAL made the source run · [R1563.md](docs/roadmap/R1563.md) · done (46ec97469)
-- **R1566** · One mutant could stop a whole al-runner v3 session: its refused requests counted toward its own limit and toward the session's, and one refused request could count twice · [R1566.md](docs/roadmap/R1566.md) · tracked: PR-1009
+- **R1566** · One mutant could stop a whole al-runner v3 session: its refused requests counted toward its own limit and toward the session's, and one refused request could count twice · [R1566.md](docs/roadmap/R1566.md) · done (79f4f253e)
 - **R1569** · `--changed-tests` was checked against a full run of a real project: no wrong answer, and its limits · [R1569.md](docs/roadmap/R1569.md) · closed 2026-12-31 — the proof found no wrong answer; the limits below stand
 - **R1571** · After an update of LethAL, `--changed-tests` could not tell equal statements in one file apart, although the numbering had not moved · [R1571.md](docs/roadmap/R1571.md) · done (c9ac22083)
 - **R1572** · al-runner builds before 2026-12-19 could report a false kill where XML content is an empty text; Business Central agrees with the newer builds · [R1572.md](docs/roadmap/R1572.md) · closed 2026-12-31 — the survivors are right and the old kills were false; al-runner fixed the cause upstream…
-- **R1573** · An edited resource, layout or translation of the test app was in no test's digest, so `verify` could take its test for unchanged · [R1573.md](docs/roadmap/R1573.md) · tracked: PR-997
+- **R1573** · An edited resource, layout or translation of the test app was in no test's digest, so `verify` could take its test for unchanged · [R1573.md](docs/roadmap/R1573.md) · done (3f8ca1d07)
 - **R1575** · The heat stop read `acpitz`, which shows about 5 C less than the processor package, so it saw no reading at the limit where the package had two · [R1575.md](docs/roadmap/R1575.md) · done (f1335abc9)
 
 ---

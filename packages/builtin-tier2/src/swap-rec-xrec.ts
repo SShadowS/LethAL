@@ -1,3 +1,4 @@
+import { argumentList, argumentsReadable, namesFieldAt } from "@lethal/engine";
 import {
   ALNodeKind,
   type ALSyntaxNode,
@@ -149,6 +150,7 @@ function plan(node: ALSyntaxNode): string | null {
   // R1501: in `Rec.Status::Open` the access names the field's TYPE; `xRec.Status::Open` is the same
   // constant, so the mutant could never be killed.
   if (node.parent?.rawKind === "qualified_enum_value") return null;
+  if (readsNoValue(node)) return null;
   if (isAssignmentTarget(node)) return null;
   if (isFieldDesignatingArgument(node)) return null;
   if (isReceiverOfQualifiedFieldCall(node)) return null;
@@ -181,48 +183,65 @@ function inObservableTrigger(node: ALSyntaxNode): boolean {
   return false;
 }
 
-/** Record methods whose FIRST argument names a field (R883): it must stay a member of the record. */
-const FIRST_ARG_IS_FIELD: ReadonlySet<string> = new Set([
-  "validate",
-  "testfield",
-  "fielderror",
-  "setrange",
-  "setfilter",
-  "getfilter",
-  "modifyall",
+/** Record methods whose answer comes from the table or the field, never from the record's values. */
+const SAME_ON_BOTH_RECORDS: ReadonlySet<string> = new Set([
   "fieldno",
-  "fieldcaption",
   "fieldname",
+  "tablename",
+  "tablecaption",
 ]);
-/** Record methods whose EVERY argument names a field. */
-const ALL_ARGS_ARE_FIELDS: ReadonlySet<string> = new Set([
-  "calcfields",
-  "calcsums",
-  "setcurrentkey",
-]);
+
+/**
+ * R1534: is this read the same on `Rec` and on `xRec`, whatever they hold? MEASURED on BC 28.4: `Names()` and
+ * `Ordinals()` of an enum field, `FieldNo`, `FieldName`, `TableName`, `TableCaption` and `MaxStrLen(Rec.X)`. Such a
+ * mutant always survives. `FieldCaption` is NOT here: a field's `CaptionClass` can read the record, and then it differs.
+ *
+ * The method forms count only with their parentheses: a table may have a FIELD called `TableName` (alc), and
+ * `Rec.TableName` would then be a value.
+ */
+function readsNoValue(node: ALSyntaxNode): boolean {
+  const parent = node.parent;
+  if (parent === null) return false;
+  if (parent.kind === ALNodeKind.field_access) {
+    const member = parent.childForFieldName("member")?.text.toLowerCase();
+    return member === "names" || member === "ordinals";
+  }
+  if (parent.kind === ALNodeKind.procedure_call) {
+    const member = node.childForFieldName("member")?.text.toLowerCase();
+    return member !== undefined && SAME_ON_BOTH_RECORDS.has(member);
+  }
+  if (parent.rawKind !== "argument_list") return false;
+  const called = calledMethod(parent.parent);
+  // `H.MaxStrLen(Rec.X)` is a procedure of someone's own.
+  return (
+    called?.text.toLowerCase() === "maxstrlen" && called.parent?.kind !== ALNodeKind.field_access
+  );
+}
+
+/** The name node of the method `call` calls: the member of `Rec.Validate`, or a bare `Validate` itself. */
+function calledMethod(call: ALSyntaxNode | null): ALSyntaxNode | null {
+  if (call === null || call.kind !== ALNodeKind.procedure_call) return null;
+  const fn = call.childForFieldName("function") ?? call.namedChildren[0] ?? null;
+  return fn?.kind === ALNodeKind.field_access ? fn.childForFieldName("member") : fn;
+}
+
+const sameSpan = (a: ALSyntaxNode, b: ALSyntaxNode): boolean =>
+  a.startIndex === b.startIndex && a.endIndex === b.endIndex;
 
 /**
  * Is `node` a field-designating argument of a record method, as in `Rec.Validate(Rec."X", V)`?
  * `xRec."X"` there is AL0166 ("Argument 1: must be a member"), so the swap is refused. A VALUE
  * argument (`Validate(Amount, xRec.Amount)`) is not designating and stays swappable.
+ *
+ * R1533: positions come from the engine's one list, and comments are not arguments. A list that cannot be read by
+ * position (a `#pragma` inside) is refused when the method names a field at all.
  */
 function isFieldDesignatingArgument(node: ALSyntaxNode): boolean {
   const args = node.parent;
   if (args === null || args.rawKind !== "argument_list") return false;
-  const call = args.parent;
-  if (call === null || call.kind !== ALNodeKind.procedure_call) return false;
-  const fn = call.childForFieldName("function") ?? call.namedChildren[0];
-  if (fn === undefined) return false;
-  // `Rec.Validate` -> last named child (the member); a bare `Validate` is its own text.
-  const nameNode = fn.rawKind === "member_expression" ? fn.namedChildren.at(-1) : fn;
-  if (nameNode === undefined) return false;
-  const method = nameNode.text.replace(/^"|"$/g, "").toLowerCase();
-  if (ALL_ARGS_ARE_FIELDS.has(method)) return true;
-  if (!FIRST_ARG_IS_FIELD.has(method)) return false;
-  const first = args.namedChildren[0];
-  return (
-    first !== undefined && first.startIndex === node.startIndex && first.endIndex === node.endIndex
-  );
+  const method = calledMethod(args.parent)?.text ?? "";
+  if (!argumentsReadable(args)) return namesFieldAt(method, 1);
+  return argumentList(args).some((a, i) => sameSpan(a, node) && namesFieldAt(method, i + 1));
 }
 
 /**
@@ -234,15 +253,11 @@ function isFieldDesignatingArgument(node: ALSyntaxNode): boolean {
 function isReceiverOfQualifiedFieldCall(node: ALSyntaxNode): boolean {
   const call = node.parent;
   if (call === null || call.kind !== ALNodeKind.procedure_call) return false;
-  const fn = call.childForFieldName("function") ?? call.namedChildren[0];
-  if (fn === undefined || fn.startIndex !== node.startIndex || fn.endIndex !== node.endIndex)
-    return false;
-  const method = node.namedChildren.at(-1)?.text.replace(/^"|"$/g, "").toLowerCase() ?? "";
-  const args = call.namedChildren.find((c) => c.rawKind === "argument_list")?.namedChildren ?? [];
-  const qualified = (a: ALSyntaxNode | undefined): boolean =>
-    a !== undefined && (a.kind === ALNodeKind.field_access || a.rawKind === "member_expression");
-  if (ALL_ARGS_ARE_FIELDS.has(method)) return args.some(qualified);
-  return FIRST_ARG_IS_FIELD.has(method) && qualified(args[0]);
+  const method = calledMethod(call)?.text ?? "";
+  if (!argumentsReadable(call)) return namesFieldAt(method, 1);
+  return argumentList(call).some(
+    (a, i) => a.kind === ALNodeKind.field_access && namesFieldAt(method, i + 1),
+  );
 }
 
 /**

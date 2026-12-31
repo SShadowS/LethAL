@@ -1,5 +1,6 @@
 import { ALNodeKind } from "./node-kinds";
 import type { ALSyntaxNode } from "./syntax-node";
+import { canonicalTypeText } from "./type-text";
 
 const STATEMENT_KINDS: ReadonlySet<string> = new Set([
   ALNodeKind.if_statement,
@@ -445,7 +446,7 @@ export function memberArms(n: ALSyntaxNode): ALSyntaxNode[][] {
 }
 
 /**
- * R302: the return type text every arm declares (whitespace-normalised), or `null` when any arm
+ * R302: the return type text every arm declares (whitespace-normalised, a built-in in its canonical spelling, R1532), or `null` when any arm
  * declares none or two arms differ. Which arm compiles depends on symbols the engine never sees, so
  * a type only some builds use is no type (the `exit(0.0)` against `exit(0)` case).
  */
@@ -454,7 +455,7 @@ export function procedureLikeReturnType(n: ALSyntaxNode): string | null {
   for (const arm of memberArms(n)) {
     const rt = arm.find((c) => c.fieldName === "return_type");
     if (rt === undefined) return null;
-    const t = rt.text.replace(/\s+/g, " ").trim();
+    const t = canonicalTypeText(rt.text.replace(/\s+/g, " ").trim());
     if (agreed !== null && agreed !== t) return null;
     agreed = t;
   }
