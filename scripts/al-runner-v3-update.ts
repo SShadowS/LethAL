@@ -1310,8 +1310,8 @@ export interface GateOneOpts {
   readonly binarySha256?: string;
   /** R639 M5: the kept folder the binary came from, written into `.gated` on a pass. */
   readonly rejudgedFrom?: string;
-  /** R1578: the candidate's files, downloaded by the caller already; throws what that download threw. */
-  readonly fetched?: () => { readonly tarball: string; readonly sums: string };
+  /** R1578: the candidate's files, downloaded by the caller already. */
+  readonly fetched?: { readonly tarball: string; readonly sums: string };
   /** R814: a numbered release: its pass joins the manifest and never moves `current`. */
   readonly release?: boolean;
   /**
@@ -1567,7 +1567,7 @@ export async function gateOne(
       await mkdir(dl);
       let got: { tarball: string; sums: string };
       try {
-        got = opts.fetched !== undefined ? opts.fetched() : await deps.download(tag, dl);
+        got = opts.fetched ?? (await deps.download(tag, dl));
       } catch (err) {
         await deps.log(`${deps.now()} ${tag}: infra-fail: download: ${String(err)}`);
         return infra(deps, name);
@@ -1595,11 +1595,11 @@ export async function gateOne(
     const candidate = opts.regateAt === undefined;
     // R1578: a downloaded edge is the build its name says, or nothing is gated or kept: held/ and failed/ use the name.
     const named = /^edge-([0-9a-f]+)$/.exec(tag)?.[1];
+    // The commit is compared in full, because those keys are.
     if (candidate && opts.binary === undefined && named !== undefined) {
-      const is = commitOfVersion(version);
-      if (!sameBuild(named, is)) {
+      if (!version.includes(`(${named})`)) {
         await deps.log(
-          `${deps.now()} ${tag}: al-runner-v3-edge-name-mismatch: the edge was named ${named}, but the downloaded binary says ${is}: nothing gated, nothing kept; the next run tries again`,
+          `${deps.now()} ${tag}: al-runner-v3-edge-name-mismatch: the edge was named ${named}, but the binary says "${version.trim()}": nothing gated, nothing kept, not marked seen`,
         );
         return "not-ahead";
       }
@@ -2238,7 +2238,7 @@ async function updateLocked(
  * The daily EDGE path (owner request, via the orchestrator): upstream's `edge` release by download.
  * - Skipped for the day, with the reason logged, when 3 or more other heavy jobs run container-wide or
  *   `free -g` shows under 10 GB available.
- * - A NO-OP when edge's commit equals the one last seen (`<root>/edge.last-seen`).
+ * - A NO-OP when edge's commit is in `<root>/edge.last-seen`: the last live edge, and saved ones gated since (R1578).
  * - Otherwise the candidate goes through `gateOne`: the checksum is checked before anything is
  *   extracted, the receipt is matched by nonce and sha256, the gate runs at `.gated`'s commit, and
  *   only a `pass` moves `current`. `held` is kept, never blacklisted.
@@ -2248,6 +2248,8 @@ async function updateLocked(
 export interface EdgeDeps {
   /** Edge's commit (short or full sha), from `gh release view edge`. */
   edgeCommit(): Promise<string>;
+  /** R1578: the two reads come from a saved download (`savedEdge`), not from the live edge. */
+  readonly savedEdge?: true;
 }
 
 export type EdgeResult = "skipped" | "no-op" | Outcome;
@@ -2862,33 +2864,45 @@ async function edgeLocked(deps: UpdateDeps & EdgeDeps): Promise<EdgeResult> {
   if (!/^[0-9a-f]{7,40}$/.test(commit)) throw new Error(`edge's commit "${commit}" is not a sha`);
   const seenFile = join(deps.root, "edge.last-seen");
   const seen = existsSync(seenFile) ? (await readFile(seenFile, "utf8")).trim() : "";
-  if (seen === commit) {
+  if (seen.split("\n").includes(commit)) {
     await deps.log(`${deps.now()} edge: no-op: commit ${commit} was already gated`);
     return "no-op";
   }
   const tag = `edge-${commit}`;
+  if (deps.savedEdge === true) {
+    // R1578, as `mainOnce`: a second gate would copy over the build's own folder, `current`'s when it is current, before any
+    // in-use check, or over its held record.
+    const kept = [
+      ...(await readdir(deps.root)).filter((d) => d.startsWith(`${tag}-`)),
+      ...(existsSync(join(deps.root, "held", tag)) ? [`held/${tag}`] : []),
+    ];
+    if (kept.length > 0)
+      throw new Error(
+        `al-runner-v3-edge-saved-refused: ${kept.join(" and ")} exists: ${commit} was gated already; --edge-rejudge gates a held one again`,
+      );
+  }
   const dl = await mkdtemp(join(deps.root, ".work-"));
   try {
     // R1578: downloaded now, not after the re-gate of `current` (about 25 minutes), in which the edge can be replaced.
-    const got = await deps.download(tag, dl).then(
-      (files) => ({ files }),
-      (err: unknown) => ({ err }),
-    );
+    let fetched: { readonly tarball: string; readonly sums: string };
+    try {
+      fetched = await deps.download(tag, dl);
+    } catch (err) {
+      await deps.log(`${deps.now()} ${tag}: infra-fail: download: ${String(err)}`);
+      return infra(deps, tag);
+    }
     // Not marked seen when skipped here: the edge is retried once current re-gates.
     const current = await gatedWithAllLegs(deps, "edge");
     if (current === undefined) return "skipped";
     const before = await readlink(join(deps.root, "current"));
-    const outcome = await gateOne(deps, tag, current, {
-      fetched: () => {
-        if ("err" in got) throw got.err;
-        return got.files;
-      },
-    });
+    const outcome = await gateOne(deps, tag, current, { fetched });
     // Not seen either way: behind or diverged waits for a person; so does another build than its name (R1578); a pass
     // deferred by "in use" retries.
     if (outcome === "not-ahead") return "skipped";
     const deferred = outcome === "pass" && (await readlink(join(deps.root, "current"))) === before;
-    if (outcome !== "infra-fail" && !deferred) await writeFile(seenFile, `${commit}\n`);
+    // R1578: a saved build's mark is added to the live edge's, which the daily run still needs.
+    const marks = deps.savedEdge === true && seen !== "" ? `${seen}\n${commit}\n` : `${commit}\n`;
+    if (outcome !== "infra-fail" && !deferred) await writeFile(seenFile, marks);
     return outcome;
   } finally {
     await rm(dl, { recursive: true, force: true }).catch(() => {});
@@ -2921,6 +2935,7 @@ export function savedEdge<T extends UpdateDeps & EdgeDeps>(deps: T, folder: stri
     );
   return {
     ...deps,
+    savedEdge: true,
     edgeCommit: async () => commit,
     download: async (_tag: string, dir: string) => {
       const saved = await releaseFiles(folder, folder);
@@ -4046,6 +4061,7 @@ if (import.meta.main) {
     edgeSaved: async (folder) => {
       const out = await edgeOnce(savedEdge(realEdgeDeps(), resolve(folder)));
       console.log(`al-runner-v3-update --edge-saved: ${out}${emFinalSuffix()}`);
+      process.exitCode = out === "pass" ? 0 : 2;
     },
     main: async (binary) => {
       const out = await mainOnce(realDeps(), resolve(binary));
