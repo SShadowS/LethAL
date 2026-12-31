@@ -51,6 +51,8 @@ interface World {
   readonly slow: readonly string[];
   /** These fail once a slow test is left out. */
   readonly needsSlow?: readonly string[];
+  /** A stop signal comes while the second run's first test runs. */
+  readonly stopInSecondRun?: boolean;
 }
 
 class Stub implements ExecutionBackend {
@@ -59,6 +61,7 @@ class Stub implements ExecutionBackend {
   private active: string | null = null;
   private bracket = false;
   private asked = false;
+  stop = () => {};
   constructor(private readonly w: World) {}
   capabilities(): BackendCapabilities {
     return {
@@ -97,6 +100,7 @@ class Stub implements ExecutionBackend {
   }
   async run(ref: TestMethodRef): Promise<TestVerdict> {
     this.calls.push(`${this.active === null ? "-" : "M"}:${ref.method}`);
+    if (this.asked && this.w.stopInSecondRun === true) this.stop();
     const base = { ref, durationMs: 5, coverage: coverageOf(...(this.w.reach[ref.method] ?? [])) };
     if (this.w.slow.includes(ref.method))
       return {
@@ -150,6 +154,10 @@ async function session(w: World) {
     mutantTimeoutMs: 2_000,
     baselineTimeoutMs: 10_000,
     retryStranded: true,
+    registerStopSignal: (f: () => void) => {
+      backend.stop = f;
+      return () => {};
+    },
     backend,
     emit: [(e: RunEvent) => void events.push(e)],
   });
@@ -242,6 +250,19 @@ describe("R1433: a session with a test that never ends", () => {
     expect(s.said[0]).toContain(
       "Passed before it was left out, and did not pass after: Pricing Tests.Last.",
     );
+  });
+
+  // Red: go on with the second run after the signal, or call that baseline whole.
+  test("a stop signal in the second run ends the baseline there: no mutant runs, and the report says where it stopped", async () => {
+    const s = await session({
+      reach: { First: ["Price"], Slow: [], Last: ["Price"], Other: ["Rate"] },
+      slow: ["Slow"],
+      stopInSecondRun: true,
+    });
+    expect(s.backend.calls).toEqual(["-:First", "-:Slow", "-:Last", "-:Other", "|", "-:First"]);
+    expect(s.report.timeBudget?.baselineStopped).toBeDefined();
+    expect(s.report.mutants).toEqual([]);
+    expect(s.said).toEqual([]);
   });
 
   test("no slow test: asked once, nothing runs again, and nothing is said", async () => {
