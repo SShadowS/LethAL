@@ -513,12 +513,20 @@ export function resourcesHashCount(
   return `resourcesHash on ${withHash.length} of ${all.length} entry summaries`;
 }
 
-/** The fact, on a binary that has its sidecar beside it. Never throws: a run it could not read is `unmeasurable`. */
+/**
+ * The fact, on a binary that has its sidecar beside it. Never throws: a run it could not read is `unmeasurable`.
+ * R1581: `putServiceFile` puts the BC build's service file into the probe's own cache first (`cacheDir`); with a fault no
+ * daemon starts and the fact is `unmeasurable`, by name.
+ */
 export async function runSidecarFact(
-  env: V3ProbeEnv,
+  env: V3ProbeEnv & { readonly cacheDir: string },
   root: string,
   policy: SidecarPolicy,
+  putServiceFile: (cache: string) => Promise<string | undefined>,
 ): Promise<V3Fact> {
+  const fault = await putServiceFile(env.cacheDir);
+  if (fault !== undefined)
+    return { ...judgeSidecarFact([], policy), verdict: "unmeasurable", measured: fault };
   const { runs, summaries } = await runEntryProbe(
     { ...env, environment: "onprem" },
     root,
