@@ -15,7 +15,8 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 
 - **`lethal run --changed-tests`: did an edit of the tests lose a kill?** On al-runner v3 only. It compares today's tests with
   those of the latest full run in `--db`, and measures only what the changed tests decide. The report's `changedTests` accounts
-  for every kill of that run: lost, still killed, held by an unchanged test that still passes, or not known and why.
+  for every kill of that run: lost, survived now but in doubt (a test that al-runner refused may still kill it, R1570), still
+  killed, held by an unchanged test that still passes, or not known and why.
   - The older run must be a full one with the same settings, and with `"isolation": "test"` in `alRunnerV3`: the default
     `auto` is refused.
   - It gives no score, and it cannot be resumed.

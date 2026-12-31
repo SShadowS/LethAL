@@ -27,7 +27,8 @@ describe("survivorDoubt", () => {
   });
   test.each([
     onlyAloneNoteOf(["C.T"]),
-    refusedReachedNoteOf(["C.T"]),
+    `${refusedReachedNoteOf(["C.T"])} [v3-echo-only-cut] a covering test's pass`,
+    `[v3-nobody-decided-this] x ${refusedReachedNoteOf(["C.T"])}`,
     "[v3-refused-reader-before-covering] C.T ran before",
     "[v3-echo-only-cut] a covering test's pass",
     "[singleinstance-carry-unobservable] survived",
@@ -35,6 +36,15 @@ describe("survivorDoubt", () => {
     "[v3-nobody-decided-this] x",
   ])("no answer: %s", (note) => {
     expect(survivorDoubt(note)).toEqual({ why: `${UNSURE}${note}` });
+  });
+  test("R1570: a refused test that reaches it, and no other mark against it: the caller may still answer", () => {
+    const reached = refusedReachedNoteOf(["C.T"]);
+    for (const note of [
+      reached,
+      `${refusedNearbyNoteOf(["C.T"])} ${reached}`,
+      `[singleinstance-carry-walked] ${reached}`,
+    ])
+      expect(survivorDoubt(note)).toEqual({ why: `${UNSURE}${note}`, reached: note });
   });
   test("a refused test nearby stands beside the answer, and does not hide a stronger mark", () => {
     const near = refusedNearbyNoteOf(["C.T"]);

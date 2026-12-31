@@ -144,6 +144,8 @@ export interface BaselineCheck {
   readonly fails: readonly RowNote[];
   /** Asked rows where a mutant that nobody kills now is no lost kill: the killer was not there to try, or nobody knows. */
   readonly noLoss: readonly RowNote[];
+  /** Asked rows with a test in their older killer's codeunit that does not pass: it can spoil what a later test shows. */
+  readonly spoiled: readonly number[];
   /** Asked mutant -> the tests that do not pass now, and cover it: they may kill it once they pass. */
   readonly redCovers: ReadonlyMap<string, readonly TestMethodRef[]>;
 }
@@ -155,6 +157,7 @@ export const NO_BASELINE_FINDINGS: BaselineCheck = {
   holds: [],
   fails: [],
   noLoss: [],
+  spoiled: [],
   redCovers: new Map(),
 };
 
@@ -231,6 +234,11 @@ export function checkAgainstBaseline(
     const why = o.asked ? noLossWhy(o) : undefined;
     return why === undefined ? [] : [{ row: o.row.rowId, why }];
   });
+  // By id: a deleted killer's codeunit is judged by the tests it still has, and one that is gone runs nothing.
+  const redCodeunits = new Set(red.map((r) => r.ref.codeunitId));
+  const spoiled = run.plan.older
+    .filter((o) => o.asked && o.killer !== undefined && redCodeunits.has(o.killer.codeunitId))
+    .map((o) => o.row.rowId);
 
   // A red test's coverage, read as if it had passed.
   const redRows = baseline.filter(
@@ -262,6 +270,7 @@ export function checkAgainstBaseline(
     holds,
     fails,
     noLoss,
+    spoiled,
     redCovers,
   };
 }
@@ -313,9 +322,12 @@ export function answerOf(
   if (verdict === "survived") {
     const doubt = survivorDoubt(note);
     if (doubt === undefined) return { answer: "not-killed" };
-    return "why" in doubt
-      ? { answer: "not-known", why: doubt.why }
-      : { answer: "not-killed", note: doubt.beside };
+    if ("beside" in doubt) return { answer: "not-killed", note: doubt.beside };
+    // R1570: every test of the changed codeunits passed, so each changed test gave its answer. Asked of all of them: a
+    // refused one is not in `asked`, also when it runs the mutant's code.
+    return doubt.reached !== undefined && check.notGreen.length === 0
+      ? { answer: "not-killed", note: doubt.reached }
+      : { answer: "not-known", why: doubt.why };
   }
   if (verdict === "no-coverage") return { answer: "not-reached" };
   return { answer: "not-known", why: note ?? `the mutant ended as ${verdict}` };

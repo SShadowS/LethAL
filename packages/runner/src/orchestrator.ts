@@ -11677,9 +11677,10 @@ async function runSessionBody(
       { digest: digestThen, hidden: hiddenThen?.tuples ?? null, twins: recorded.twins },
       { digest: numberingDigest, hidden: carryHidden.tuples, twins: carryCurrent.twins },
     );
-    // R442: a file hidden in one run and not in the other moves ordinals, and so can another LethAL.
+    // R442: a file hidden in one run and not in the other moves ordinals, and so can another LethAL: `alike` proves that
+    // it did not (R1571).
     const keysHold =
-      !older.otherLethal &&
+      (alike || !older.otherLethal) &&
       hiddenThen !== null &&
       sameHiddenFiles(hiddenThen.files, carryHidden.files);
     const same: SameMutantFacts = {
