@@ -152,6 +152,11 @@ keep a file of equivalence marks, check each mark against the new report, and th
 
 ### Fixed
 
+- **A mutant whose only tests failed without a mutant is no longer called "unsupported test type"** (R1579). Its note now starts with
+  `not judged:` and names the tests, as before. Often such a test is only red, so the old words sent you to the wrong cause.
+  It adds "and by no passing test that this run uses for it", and so do the notes with a known cause where they said "and by no test that
+  passed". A passing test can cover the mutant and be left out of the run, for example under `--changed-tests`.
+  The mutant still ends as an error, and no verdict, score or exit code changes. A script that looks for the old words needs the new ones.
 - **An al-runner v3 run that is ended during its rechecks keeps its report and can be resumed** (R1587). After the main pass such a run
   repeats some rows, which can take long. A process that ended there left no report, and `--resume` said that the run was finished.
   - `--out` is now written before the rechecks too. That report has the new optional field `recheckUnfinished` and the caveat

@@ -933,7 +933,7 @@ describe("PR-307: every path reads the setting from the one config load", () => 
 
 describe("PR-665 (R1168): the baseline-failing coverage note names a session-kind mismatch", () => {
   const LEAD = "session kind differs from your CI:";
-  const GENERIC = "unsupported test type:";
+  const GENERIC = "not judged:";
   const mismatch = {
     handlers: new Set(["K.H"]),
     backend: "headless" as const,
@@ -945,7 +945,7 @@ describe("PR-665 (R1168): the baseline-failing coverage note names a session-kin
   test("a handler-labelled test, kinds differ: the session-kind note, naming both kinds", () => {
     const n = note(["K.H"], mismatch);
     expect(n).toStartWith(
-      `${LEAD} mutant covered by test(s) that bind UI handlers and did not pass at baseline (K.H), and by no test that passed`,
+      `${LEAD} mutant covered by test(s) that bind UI handlers and did not pass at baseline (K.H), and by no passing test that this run uses for it`,
     );
     expect(n).toContain("runs tests in a headless session and your CI runs a client session");
   });

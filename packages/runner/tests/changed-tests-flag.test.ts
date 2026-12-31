@@ -931,6 +931,46 @@ describe("--changed-tests, a whole session", () => {
     expect(w.store.getRun(2)).toBeNull();
   });
 
+  // U did not change, passes and covers `Open`, and is not asked. So no text may say that only red tests cover `Open`.
+  test.each<[string, Behaviour, Behaviour, string]>([
+    [
+      "passes in the probe and fails in the baseline",
+      { enters: ["Lost", "Open"], kills: [], red: true },
+      { enters: ["Lost"], kills: [] },
+      "Tests 50200.T: not the same result in the probe and in the baseline",
+    ],
+    [
+      "does not reach it in the baseline, and a red changed test does",
+      { enters: ["Lost"], kills: [] },
+      { enters: ["Lost", "Open"], kills: [], red: true },
+      "not judged: mutant covered by test(s) that did not pass at baseline (Tests 50200.N), and by no passing test that this run uses for it",
+    ],
+  ])(
+    "R1579: a changed test %s: an answer that is not known, and no verdict",
+    async (_what, T, N, why) => {
+      const w = await world();
+      const older = w.full.mutants.filter((m) => m.procedureName === "Open");
+      const open = older.length;
+      for (const m of older) expect(m.coveringTests).toContain("Tests 50201.U");
+      await w.tests({ T: 2, N: 1 });
+      const does: Record<string, Behaviour> = {
+        ...BEFORE,
+        T: { enters: ["Lost", "Open"], kills: [] },
+        N,
+      };
+      // N runs last in the probe; T is another test from then on.
+      const { report, ran } = await w.run(does, flag, (method, b) => {
+        if (method === "N" && b.ran.length === 1) does.T = T;
+      });
+      expect(ran[1]).toContain("U");
+      expect(ran[1]).not.toContain("U@Open");
+      const answers = report.changedTests?.answers.filter((x) => x.site.procedureName === "Open");
+      expect(open).toBeGreaterThan(0);
+      expect(answers?.map((x) => [x.answer, x.why])).toEqual(Array(open).fill(["not-known", why]));
+      expect(report.mutants.filter((m) => m.procedureName === "Open")).toEqual([]);
+    },
+  );
+
   test("a changed test that decides nothing exits 8; one that is red now exits 4", async () => {
     const w = await world();
     await w.third({ New: 1 });

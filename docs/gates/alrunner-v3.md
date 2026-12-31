@@ -770,7 +770,8 @@ The table and the counts were pre-committed in `itest/v3-stopped-alone-leg.ts` b
 - **What it proves:** a test that al-runner refuses because of an EARLIER test runs once alone at baseline, and marks the survivors whose own statement it runs there. No other gate leg has such a test.
 - **No fixture:** the leg WRITES an invented app (`SA_FILES`, ids 76400-76499) into its scratch folder. `S2_ChecksNothing` covers all of `Price` and checks nothing. `S3_TakesANumber` changes a number sequence that existed before the codeunit.
   `S4_StoppedAtTheRead` reads the sequence and is refused; alone it goes on, and calls `Price(2)`.
-- **Why `S4` is stopped** (measured on edge-add508f78, seven variants): both must hold. `S1_WritesARow` writes a row under `AutoRollback`, and `S3` runs `Commit()` before it takes the number. Without one of them al-runner runs `S4`.
+- **Why `S4` is stopped:** `S1_TakesAnotherNumber` takes a number of a second sequence under `AutoRollback`. al-runner's text says so: "no cell has a step under a TransactionModel other than AutoCommit, in an earlier test, S1_TakesAnotherNumber".
+  Measured 2026-12-31 on edge-aebcadde0 and on edge 4b95b2943 (not gated then): the same text, word for word, and the leg passes on both. Until then `S1` wrote a row instead, which 4b95b2943 serves (R1589): the leg as it was reads `held` there.
 - **The 8 mutants all survive.** Five are marked, by `S4` alone (lines 7, 8, 9 twice and 11). The three on line 10 are NOT: `S4` reaches their procedure but not their statement, so a mark by procedure fails the leg.
 - **Counts:** 1 test refused, 0 of unknown reach, 0 not tried alone, 5 reached, 5 marked. The console line `reach of stopped tests (R1530)` comes once, with 1 refused, 1 run alone, 1 passed.
 - **The baseline runs through a daemon,** as in a normal run with this transport: the step uses that daemon only. The second live run lacked the setting, so nothing was marked and the leg failed.
@@ -788,6 +789,7 @@ The table and the counts were pre-committed in `itest/v3-stopped-alone-leg.ts` b
   Of the 6 older survivors that a changed test reaches: 1 killed by the new test, 3 not killed, 2 in doubt.
 - **`CT-app`,** after an edit of `Far` too, compared with `CT-full` again: 0 held (R1565). `Kept`'s 5 are not known, because the app changed. One of them is really gone: `condition-true` now survives, although neither `Kept` nor its test changed. The other rows are as in `CT-tests`.
 - **Survivors in doubt (R1583, `CT_UNJUDGED`):** each session has 10 survivors. `CT-full`: 2 reached by R's test, 8 not known. `CT-tests` and `CT-app`: 5 reached, 5 not known; their baseline also has the failed `E1_Red`.
+- **Pre-committed 2026-12-31, before the run (R1579):** the reason in `Red`'s 5 rows of older kills, in `CT-tests` and in `CT-app`, reads "not judged: mutant covered by test(s) that did not pass at baseline (Changed E Tests.E1_Red), and by no passing test that this run uses for it". Before: "unsupported test type: mutant covered only by test(s) that did not pass at baseline (Changed E Tests.E1_Red)". No verdict, state, count or warning set moves, here or in another leg. No other leg pins a note of this kind, nor its new ending "and by no passing test that this run uses for it" (it was "and by no test that passed").
 - **Warning sets:** `al-runner-v3-serve-flagged-unknown` alone in all three: the daemon serves the baseline of the codeunits that the cross-check does not sample.
 - **When al-runner serves the refused statement,** the first session reads `held` with "the leg has no subject" (R1522, R1577). Give R's test another statement that al-runner refuses.
 - **Not in the leg:** kills by time-out, kills that needed several codeunits, older errors, triggers, deleted tests, another LethAL, and a stop by the time budget. They have unit tests.
@@ -1205,6 +1207,9 @@ Leg T is judged against the committed alpha.2 baseline with the pinned keys over
   duplicate key, 4 TestPage, and R975's 6 Data Main `OnValidate` rows that read `no-coverage` by line attribution).
 
 ## History
+- 2026-12-31 (R1579: the note of a mutant whose only tests did not pass at baseline): **PASS, all 31 legs, at b2d7f56d8 on edge-aebcadde0,** as pre-committed: `Red`'s 5 rows in `CT-tests` and 5 in `CT-app` have the new
+  text, and every count of leg CT is the old one. The whole log equals that of the gate for R1585 (below) apart from times, folder names, random seeds
+  and the line on the fixtures' `.alpackages` (extracted in a new worktree, verified in the other). Log: `/coord/handoff/PR-1020/gate-v3-b2d7f56d8.log`.
 - 2026-12-31 (R1585, the full gate): **PASS, all 31 legs, at f7aa336c7 on edge-aebcadde0,** as pre-committed; leg C has 63 facts and `dotnet-refusal-parses` reads `matches`. Each session's report was
   kept (`LETHAL_ITEST_V3_REPORT_DIR`): all 45 equal those of the gate for R1583 (f0575db34, same build) per mutant. New in the log is one plain line per session, "A test that calls .NET will be refused in
   this run": the gate runs offline, and al-runner's cache has no .NET version for its BC builds. The warning `al-runner-v3-dotnet-refused` appears nowhere, since no leg's AL calls .NET.

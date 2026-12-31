@@ -234,16 +234,14 @@ describe("unsupportedCoverageNote names the TestPage cause (R69)", () => {
   const PERMISSIONS = 'permissions diagnosis: … BC\'s own words: "…prevented the action."';
 
   test("keeps the generic wording when no covering test hit the refusal", () => {
-    expect(unsupportedCoverageNote(["T.A"], new Map(), new Map())).toStartWith(
-      "unsupported test type:",
-    );
+    expect(unsupportedCoverageNote(["T.A"], new Map(), new Map())).toStartWith("not judged:");
   });
 
   test("names the TestPage cause and appends BC's words verbatim", () => {
     const note = unsupportedCoverageNote(["T.A"], new Map(), new Map([["T.A", TESTPAGE]]));
     expect(note).toStartWith("testpage unsupported on this path:");
     expect(note).toContain(TESTPAGE);
-    expect(note).toContain("and by no test that passed");
+    expect(note).toContain("and by no passing test that this run uses for it");
   });
 
   test("separates affected tests from tests that failed for another reason", () => {
@@ -258,7 +256,7 @@ describe("unsupportedCoverageNote names the TestPage cause (R69)", () => {
 
   test("ignores refusals for tests that do not cover this mutant", () => {
     const note = unsupportedCoverageNote(["T.A"], new Map(), new Map([["T.Elsewhere", TESTPAGE]]));
-    expect(note).toStartWith("unsupported test type:");
+    expect(note).toStartWith("not judged:");
     expect(note).not.toContain(TESTPAGE);
   });
 
@@ -277,8 +275,6 @@ describe("unsupportedCoverageNote names the TestPage cause (R69)", () => {
 
   // The existing two-argument call sites must keep their exact behaviour.
   test("is backward compatible with the two-argument R35 call shape", () => {
-    expect(unsupportedCoverageNote(["T.A", "T.B"], new Map())).toStartWith(
-      "unsupported test type:",
-    );
+    expect(unsupportedCoverageNote(["T.A", "T.B"], new Map())).toStartWith("not judged:");
   });
 });

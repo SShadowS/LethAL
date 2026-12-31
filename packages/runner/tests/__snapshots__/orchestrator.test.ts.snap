@@ -643,7 +643,7 @@ exports[`C02-04 characterization 2: two batches 1`] = `
       "coverage_attribution": null,
       "covering_tests": "[]",
       "duration_ms": 0,
-      "failure_note": "permissions refusal: mutant covered by test(s) BC refused at baseline (Sandbox Tests.CoveringTest), and by no test that passed — this is BC refusing the write, not a flaky test: the test codeunit most likely omits \`TestPermissions = Disabled\` — AL defaults to Restrictive, which strips a test body of write permission on its own app's tables on every path through \`Test Runner - Mgt\` 130454 (LethAL's fenced RunMutant and \`continia test run\` alike). Declare \`TestPermissions = Disabled;\` on the test codeunit and re-run. BC's own words: "Sorry, the current permissions prevented the action. (TableData 79300 Data Main Insert: LethAL Sandbox Data Tests)"",
+      "failure_note": "permissions refusal: mutant covered by test(s) BC refused at baseline (Sandbox Tests.CoveringTest), and by no passing test that this run uses for it — this is BC refusing the write, not a flaky test: the test codeunit most likely omits \`TestPermissions = Disabled\` — AL defaults to Restrictive, which strips a test body of write permission on its own app's tables on every path through \`Test Runner - Mgt\` 130454 (LethAL's fenced RunMutant and \`continia test run\` alike). Declare \`TestPermissions = Disabled;\` on the test codeunit and re-run. BC's own words: "Sorry, the current permissions prevented the action. (TableData 79300 Data Main Insert: LethAL Sandbox Data Tests)"",
       "kill_position": null,
       "killing_test": null,
       "killing_test_failure": null,
@@ -657,7 +657,7 @@ exports[`C02-04 characterization 2: two batches 1`] = `
       "coverage_attribution": null,
       "covering_tests": "[]",
       "duration_ms": 0,
-      "failure_note": "permissions refusal: mutant covered by test(s) BC refused at baseline (Sandbox Tests.CoveringTest), and by no test that passed — this is BC refusing the write, not a flaky test: the test codeunit most likely omits \`TestPermissions = Disabled\` — AL defaults to Restrictive, which strips a test body of write permission on its own app's tables on every path through \`Test Runner - Mgt\` 130454 (LethAL's fenced RunMutant and \`continia test run\` alike). Declare \`TestPermissions = Disabled;\` on the test codeunit and re-run. BC's own words: "Sorry, the current permissions prevented the action. (TableData 79300 Data Main Insert: LethAL Sandbox Data Tests)"",
+      "failure_note": "permissions refusal: mutant covered by test(s) BC refused at baseline (Sandbox Tests.CoveringTest), and by no passing test that this run uses for it — this is BC refusing the write, not a flaky test: the test codeunit most likely omits \`TestPermissions = Disabled\` — AL defaults to Restrictive, which strips a test body of write permission on its own app's tables on every path through \`Test Runner - Mgt\` 130454 (LethAL's fenced RunMutant and \`continia test run\` alike). Declare \`TestPermissions = Disabled;\` on the test codeunit and re-run. BC's own words: "Sorry, the current permissions prevented the action. (TableData 79300 Data Main Insert: LethAL Sandbox Data Tests)"",
       "kill_position": null,
       "killing_test": null,
       "killing_test_failure": null,
@@ -671,7 +671,7 @@ exports[`C02-04 characterization 2: two batches 1`] = `
       "coverage_attribution": null,
       "covering_tests": "[]",
       "duration_ms": 0,
-      "failure_note": "permissions refusal: mutant covered by test(s) BC refused at baseline (Sandbox Tests.CoveringTest), and by no test that passed — this is BC refusing the write, not a flaky test: the test codeunit most likely omits \`TestPermissions = Disabled\` — AL defaults to Restrictive, which strips a test body of write permission on its own app's tables on every path through \`Test Runner - Mgt\` 130454 (LethAL's fenced RunMutant and \`continia test run\` alike). Declare \`TestPermissions = Disabled;\` on the test codeunit and re-run. BC's own words: "Sorry, the current permissions prevented the action. (TableData 79300 Data Main Insert: LethAL Sandbox Data Tests)"",
+      "failure_note": "permissions refusal: mutant covered by test(s) BC refused at baseline (Sandbox Tests.CoveringTest), and by no passing test that this run uses for it — this is BC refusing the write, not a flaky test: the test codeunit most likely omits \`TestPermissions = Disabled\` — AL defaults to Restrictive, which strips a test body of write permission on its own app's tables on every path through \`Test Runner - Mgt\` 130454 (LethAL's fenced RunMutant and \`continia test run\` alike). Declare \`TestPermissions = Disabled;\` on the test codeunit and re-run. BC's own words: "Sorry, the current permissions prevented the action. (TableData 79300 Data Main Insert: LethAL Sandbox Data Tests)"",
       "kill_position": null,
       "killing_test": null,
       "killing_test_failure": null,
@@ -727,7 +727,7 @@ exports[`C02-04 characterization 2: two batches 1`] = `
       "coverage_attribution": null,
       "covering_tests": "[]",
       "duration_ms": 0,
-      "failure_note": "unsupported test type: mutant covered only by test(s) that did not pass at baseline (Sandbox Tests.CoveringTest)",
+      "failure_note": "not judged: mutant covered by test(s) that did not pass at baseline (Sandbox Tests.CoveringTest), and by no passing test that this run uses for it",
       "kill_position": null,
       "killing_test": null,
       "killing_test_failure": null,
@@ -741,7 +741,7 @@ exports[`C02-04 characterization 2: two batches 1`] = `
       "coverage_attribution": null,
       "covering_tests": "[]",
       "duration_ms": 0,
-      "failure_note": "unsupported test type: mutant covered only by test(s) that did not pass at baseline (Sandbox Tests.CoveringTest)",
+      "failure_note": "not judged: mutant covered by test(s) that did not pass at baseline (Sandbox Tests.CoveringTest), and by no passing test that this run uses for it",
       "kill_position": null,
       "killing_test": null,
       "killing_test_failure": null,
@@ -755,7 +755,7 @@ exports[`C02-04 characterization 2: two batches 1`] = `
       "coverage_attribution": null,
       "covering_tests": "[]",
       "duration_ms": 0,
-      "failure_note": "unsupported test type: mutant covered only by test(s) that did not pass at baseline (Sandbox Tests.CoveringTest)",
+      "failure_note": "not judged: mutant covered by test(s) that did not pass at baseline (Sandbox Tests.CoveringTest), and by no passing test that this run uses for it",
       "kill_position": null,
       "killing_test": null,
       "killing_test_failure": null,
@@ -1138,7 +1138,7 @@ exports[`C02-04 characterization 2: two batches 1`] = `
       "event": {
         "batchIndex": 0,
         "coveringTests": [],
-        "failureNote": "permissions refusal: mutant covered by test(s) BC refused at baseline (Sandbox Tests.CoveringTest), and by no test that passed — this is BC refusing the write, not a flaky test: the test codeunit most likely omits \`TestPermissions = Disabled\` — AL defaults to Restrictive, which strips a test body of write permission on its own app's tables on every path through \`Test Runner - Mgt\` 130454 (LethAL's fenced RunMutant and \`continia test run\` alike). Declare \`TestPermissions = Disabled;\` on the test codeunit and re-run. BC's own words: "Sorry, the current permissions prevented the action. (TableData 79300 Data Main Insert: LethAL Sandbox Data Tests)"",
+        "failureNote": "permissions refusal: mutant covered by test(s) BC refused at baseline (Sandbox Tests.CoveringTest), and by no passing test that this run uses for it — this is BC refusing the write, not a flaky test: the test codeunit most likely omits \`TestPermissions = Disabled\` — AL defaults to Restrictive, which strips a test body of write permission on its own app's tables on every path through \`Test Runner - Mgt\` 130454 (LethAL's fenced RunMutant and \`continia test run\` alike). Declare \`TestPermissions = Disabled;\` on the test codeunit and re-run. BC's own words: "Sorry, the current permissions prevented the action. (TableData 79300 Data Main Insert: LethAL Sandbox Data Tests)"",
         "mutant": {
           "astHash": "7e1eda20374f755671af0b4b422934c280ca0c487f0ea6289475cbfb3fcc3596",
           "bcReachLine": 13,
@@ -1179,7 +1179,7 @@ exports[`C02-04 characterization 2: two batches 1`] = `
       "event": {
         "batchIndex": 0,
         "coveringTests": [],
-        "failureNote": "permissions refusal: mutant covered by test(s) BC refused at baseline (Sandbox Tests.CoveringTest), and by no test that passed — this is BC refusing the write, not a flaky test: the test codeunit most likely omits \`TestPermissions = Disabled\` — AL defaults to Restrictive, which strips a test body of write permission on its own app's tables on every path through \`Test Runner - Mgt\` 130454 (LethAL's fenced RunMutant and \`continia test run\` alike). Declare \`TestPermissions = Disabled;\` on the test codeunit and re-run. BC's own words: "Sorry, the current permissions prevented the action. (TableData 79300 Data Main Insert: LethAL Sandbox Data Tests)"",
+        "failureNote": "permissions refusal: mutant covered by test(s) BC refused at baseline (Sandbox Tests.CoveringTest), and by no passing test that this run uses for it — this is BC refusing the write, not a flaky test: the test codeunit most likely omits \`TestPermissions = Disabled\` — AL defaults to Restrictive, which strips a test body of write permission on its own app's tables on every path through \`Test Runner - Mgt\` 130454 (LethAL's fenced RunMutant and \`continia test run\` alike). Declare \`TestPermissions = Disabled;\` on the test codeunit and re-run. BC's own words: "Sorry, the current permissions prevented the action. (TableData 79300 Data Main Insert: LethAL Sandbox Data Tests)"",
         "mutant": {
           "astHash": "650357e7d6f68774520e84855ebe30b09c1085cbd72161c749a6e64c8a220891",
           "bcReachLine": 13,
@@ -1216,7 +1216,7 @@ exports[`C02-04 characterization 2: two batches 1`] = `
       "event": {
         "batchIndex": 0,
         "coveringTests": [],
-        "failureNote": "permissions refusal: mutant covered by test(s) BC refused at baseline (Sandbox Tests.CoveringTest), and by no test that passed — this is BC refusing the write, not a flaky test: the test codeunit most likely omits \`TestPermissions = Disabled\` — AL defaults to Restrictive, which strips a test body of write permission on its own app's tables on every path through \`Test Runner - Mgt\` 130454 (LethAL's fenced RunMutant and \`continia test run\` alike). Declare \`TestPermissions = Disabled;\` on the test codeunit and re-run. BC's own words: "Sorry, the current permissions prevented the action. (TableData 79300 Data Main Insert: LethAL Sandbox Data Tests)"",
+        "failureNote": "permissions refusal: mutant covered by test(s) BC refused at baseline (Sandbox Tests.CoveringTest), and by no passing test that this run uses for it — this is BC refusing the write, not a flaky test: the test codeunit most likely omits \`TestPermissions = Disabled\` — AL defaults to Restrictive, which strips a test body of write permission on its own app's tables on every path through \`Test Runner - Mgt\` 130454 (LethAL's fenced RunMutant and \`continia test run\` alike). Declare \`TestPermissions = Disabled;\` on the test codeunit and re-run. BC's own words: "Sorry, the current permissions prevented the action. (TableData 79300 Data Main Insert: LethAL Sandbox Data Tests)"",
         "mutant": {
           "astHash": "5cfdb9522301830688a4995d6cad59294c6076c4e870b494f660a31a793a697e",
           "bcReachLine": 13,
@@ -1594,7 +1594,7 @@ exports[`C02-04 characterization 2: two batches 1`] = `
       "event": {
         "batchIndex": 1,
         "coveringTests": [],
-        "failureNote": "unsupported test type: mutant covered only by test(s) that did not pass at baseline (Sandbox Tests.CoveringTest)",
+        "failureNote": "not judged: mutant covered by test(s) that did not pass at baseline (Sandbox Tests.CoveringTest), and by no passing test that this run uses for it",
         "mutant": {
           "astHash": "7e1eda20374f755671af0b4b422934c280ca0c487f0ea6289475cbfb3fcc3596",
           "bcReachLine": 24,
@@ -1635,7 +1635,7 @@ exports[`C02-04 characterization 2: two batches 1`] = `
       "event": {
         "batchIndex": 1,
         "coveringTests": [],
-        "failureNote": "unsupported test type: mutant covered only by test(s) that did not pass at baseline (Sandbox Tests.CoveringTest)",
+        "failureNote": "not judged: mutant covered by test(s) that did not pass at baseline (Sandbox Tests.CoveringTest), and by no passing test that this run uses for it",
         "mutant": {
           "astHash": "650357e7d6f68774520e84855ebe30b09c1085cbd72161c749a6e64c8a220891",
           "bcReachLine": 24,
@@ -1672,7 +1672,7 @@ exports[`C02-04 characterization 2: two batches 1`] = `
       "event": {
         "batchIndex": 1,
         "coveringTests": [],
-        "failureNote": "unsupported test type: mutant covered only by test(s) that did not pass at baseline (Sandbox Tests.CoveringTest)",
+        "failureNote": "not judged: mutant covered by test(s) that did not pass at baseline (Sandbox Tests.CoveringTest), and by no passing test that this run uses for it",
         "mutant": {
           "astHash": "5cfdb9522301830688a4995d6cad59294c6076c4e870b494f660a31a793a697e",
           "bcReachLine": 24,
