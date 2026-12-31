@@ -637,8 +637,7 @@ first line, unless the v3 report says that this test did not pass there: al-runn
 On a large project the noted survivors can be thousands. `--confirm-noted only-alone` sends only those marked
 `[v3-only-alone-tests]`, and no `no-coverage` row; the sample stays the same and can then cost more than the marked rows (`--confirm-sample 0` leaves it out). It is a cheaper first look, not a proof
 about the rest: the merge gives the left-out rows the group `noted-left-out` and says how many there are. The mark rests
-on one codeunit (R1406). The run is refused when no `survived` row holds the mark. A v3 report made with `--resume` can
-be partly marked: rows carried from a LethAL older than R1406 have no mark.
+on one codeunit (R1406). The run is refused when no `survived` row holds the mark.
 
 Every `survived` mutant marked `[v3-only-alone-tests]` (only tests that ran alone cover it, R1406) is a noted
 survivor, wherever the mark stands in its note. The merge
@@ -646,7 +645,7 @@ writes a separate `lethal-confirmation` file ([schema](schemas/confirmation-v2.s
 report. Each mutant is marked with who measured it: BC, or v3. A BC `error` is not a measurement, so
 that mutant keeps v3's verdict. A kill on the Linux RDLC stub stays a kill but is counted apart. The
 merge prints "N survivors, M of them measured on BC" beside every score, and refuses by name when the
-two runs do not belong together (different source, flags, suite or identity scheme). "Source" is, for the
+two runs do not belong together (different source, flags, suite, identity scheme or LethAL build). "Source" is, for the
 app and for the test project: the `.al` files, `app.json` without its `version` (so a version bump alone is not a
 difference), and the other files that may be built in, such as layouts, translations and resources. A report, a log or
 a note beside them does not count. After any edit of these, make the al-runner report again: the merge keeps

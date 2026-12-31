@@ -10793,6 +10793,13 @@ async function runSessionBody(
     ...ownLethalBuild(),
     ...(buildInputs.lethal === null ? { sourceSha256: null } : {}),
   });
+  if (lethalNow().sourceSha256 === null)
+    emit({
+      type: "warning",
+      code: "lethal-files-not-known",
+      message:
+        "[lethal] LethAL's own files could not all be read when this run started, so `--confirm-from`, `confirm-merge`, `--hybrid-from` and `hybrid-merge` will refuse it (R1574). If you need it for one of them, stop it now. A broken link or an open editor's lock file in LethAL's `packages/*/src` folders can be the cause.",
+    });
   const takeOver = new TakeOver();
   const lendingSession: LendingSession = {
     buildInputs,
@@ -14859,7 +14866,7 @@ async function runSessionBody(
     emit({
       type: "warning",
       code: "test-files-changed-during-run",
-      message: `[lethal] file(s) of the test project changed during this run: ${namesSample(testFilesChanged)}. It is not known which of its verdicts they decided, so \`--confirm-from\` and \`confirm-merge\` refuse this run (R1567). Leave these files alone until a run ends, and keep a file that changes by itself outside the project.`,
+      message: `[lethal] file(s) of the test project changed during this run: ${namesSample(testFilesChanged)}. It is not known which of its verdicts they decided, so \`--confirm-from\`, \`confirm-merge\`, \`--hybrid-from\` and \`hybrid-merge\` refuse this run (R1567). Leave these files alone until a run ends, and keep a file that changes by itself outside the project.`,
     });
   emit({
     type: "session-finished",

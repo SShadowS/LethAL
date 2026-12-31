@@ -17,6 +17,7 @@ import {
   alcVersionOf,
   appFilesChange,
   buildInputsRefusal,
+  commitOf,
   lethalFiles,
   lethalSourceSha256,
   lethalVerdictSha256,
@@ -140,7 +141,13 @@ describe("R1523: which LethAL a run was measured by", () => {
 
     test("another platform's addon, docs, tests, scripts and package.json are the same LethAL", () => {
       for (const f of notCounted) expect(hash({ [f]: "other" }), f).toBe(was);
-      for (const f of ["docs/a.md", "scripts/a.ts", "packages/engine/tests/a.test.ts"])
+      for (const f of [
+        "docs/a.md",
+        "scripts/a.ts",
+        "packages/engine/tests/a.test.ts",
+        "packages/engine/src/a.test.ts",
+        "packages/engine/src/.DS_Store",
+      ])
         expect(hash({ [f]: "new" }), f).toBe(was);
       const root = tree(CRATE);
       rmSync(join(root, addon));
@@ -169,6 +176,68 @@ describe("R1523: which LethAL a run was measured by", () => {
         version: LETHAL_VERSION,
         sourceSha256: lethalVerdictSha256(ROOT),
       });
+    });
+
+    // The hash reads only these two kinds: a source of a third kind would change verdicts unseen.
+    test("every source of LethAL is a .ts or a .json file", () => {
+      const src = lethalFiles(ROOT, KEY).filter((f) => /^packages\/[^/]+\/src\//.test(f));
+      expect(src.length).toBeGreaterThan(200);
+      const tracked = Bun.spawnSync(["git", "ls-files", "packages"], { cwd: ROOT });
+      const names = new Set(tracked.stdout.toString().split("\n"));
+      expect(names.size).toBeGreaterThan(200);
+      expect(src.filter((f) => names.has(f) && !/\.(ts|json)$/.test(f))).toEqual([]);
+    });
+
+    test("the commit is this checkout's own, also inside a git hook of another project", () => {
+      // The suite itself can run in a push hook: with its GIT_DIR these commands would write to the real repository.
+      const env = Object.fromEntries(
+        Object.entries(process.env).filter(([k]) => !k.toUpperCase().startsWith("GIT_")),
+      );
+      const git = (cwd: string, ...args: string[]): string => {
+        const r = Bun.spawnSync(["git", ...args], { cwd, env });
+        expect(r.exitCode, r.stderr.toString()).toBe(0);
+        return r.stdout.toString().trim();
+      };
+      const repo = (text: string): string => {
+        const root = tree({ "bun.lock": text });
+        git(root, "init", "-q");
+        git(root, "add", "-A");
+        git(
+          root,
+          "-c",
+          "user.name=t",
+          "-c",
+          "user.email=t@t",
+          "-c",
+          "commit.gpgsign=false",
+          "commit",
+          "-q",
+          "-m",
+          text,
+        );
+        return root;
+      };
+      const mine = repo("mine");
+      const other = repo("other");
+      const was9 = git(mine, "rev-parse", "HEAD").slice(0, 9);
+      expect(commitOf(mine)).toBe(was9);
+      expect(commitOf(mine, { ...env, GIT_DIR: join(other, ".git") })).toBe(was9);
+      writeFileSync(join(mine, "bun.lock"), "changed");
+      expect(commitOf(mine)).toBe(`${was9}-dirty`);
+      expect(commitOf(tree())).toBeUndefined();
+    });
+
+    // A stamp that is not passed fails quietly: a binary would report "not known", and every report it makes is refused.
+    test("the binary build passes every build stamp the sources declare", () => {
+      const declared = lethalFiles(ROOT, KEY)
+        .filter((f) => f.endsWith(".ts"))
+        .flatMap((f) => [
+          ...readFileSync(join(ROOT, f), "utf8").matchAll(/^declare const (__LETHAL_\w+__)/gm),
+        ])
+        .map((m) => m[1]);
+      expect(declared).toContain("__LETHAL_VERDICT_SHA256__");
+      const build = readFileSync(join(ROOT, "scripts/build-binary.ts"), "utf8");
+      expect(declared.filter((d) => !build.includes(`--define=${d}=`))).toEqual([]);
     });
   });
 

@@ -705,6 +705,10 @@ describe("assertSameScope", () => {
       const changed = { ...one, sourceSha256: null };
       expect(said(changed, changed)).toContain("its own files changed during the run");
       expect(said(undefined, undefined)).toContain("made before R1574");
+      // A report is a file: one edited by hand is refused by name as well.
+      const fromFile = (json: string) => JSON.parse(json) as ScopeFacts["lethal"];
+      expect(said(fromFile("null"), fromFile("null"))).toContain("made before R1574");
+      expect(said(fromFile("{}"), fromFile("{}"))).toContain("could not be read");
       // Nobody can go back to a LethAL that is not known.
       for (const l of [changed, undefined]) {
         expect(said(l, one)).toContain(again);
@@ -1106,6 +1110,28 @@ describe("runSession with --confirm-from", () => {
         expect(warned[0]).toContain(
           "`confirm-merge`, `--hybrid-from` and `hybrid-merge` will refuse it (R1567, R1574): if you need it for one of them, stop it now and start again.",
         );
+      });
+    });
+
+    test("R1574: LethAL's own files not readable at the start: said before the first verdict", async () => {
+      await withProject(async (projectDir, root) => {
+        const warnedWith = async (sha256: string | null) => {
+          const warned: number[] = [];
+          let scored = 0;
+          const { report } = await session(projectDir, root, {
+            lethalWatch: { sha256, unchanged: () => sha256 !== null },
+            emit: [
+              (e) => {
+                if (e.type === "mutant-scored") scored++;
+                if (e.type === "warning" && e.code === "lethal-files-not-known")
+                  warned.push(scored);
+              },
+            ],
+          });
+          return { warned, known: report.lethal?.sourceSha256 !== null };
+        };
+        expect(await warnedWith(null)).toEqual({ warned: [0], known: false });
+        expect(await warnedWith("a".repeat(64))).toEqual({ warned: [], known: true });
       });
     });
 

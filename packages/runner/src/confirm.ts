@@ -146,10 +146,10 @@ export class ConfirmSourceMismatchError extends Error {
   }
 }
 const lethalText = (b: LethalBuild | undefined): string => {
-  if (b === undefined)
-    return "not recorded (the report was made before R1574, or its stream was cut)";
+  // `== null`: a report is a file, and one edited by hand must be refused by name too.
+  if (b == null) return "not recorded (the report was made before R1574, or its stream was cut)";
   const name = `LethAL ${b.version}, commit ${b.commit ?? "not known"}`;
-  return b.sourceSha256 === null
+  return b.sourceSha256 == null
     ? `${name}, but its own files changed during the run or could not be read`
     : `${name}, own files ${b.sourceSha256.slice(0, 12)}`;
 };
@@ -159,7 +159,7 @@ export class ConfirmLethalMismatchError extends Error {
     const again = "make the al-runner report again with the LethAL you use for the BC run";
     super(
       `confirm-lethal-mismatch: the two runs were not made with the same LethAL, or it is not known. The al-runner run: ${lethalText(alRunner)}. The BC run: ${lethalText(bc)}. A kill that one LethAL counts may not count in the other. ${
-        alRunner == null || alRunner.sourceSha256 === null
+        alRunner == null || alRunner.sourceSha256 == null
           ? `To go on, ${again}.`
           : `To go on, make the BC run with the LethAL that made the al-runner report, or ${again}.`
       } Leave LethAL's own folder alone until a run ends.`,

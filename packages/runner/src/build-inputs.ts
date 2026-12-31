@@ -320,13 +320,14 @@ export function lethalSourceSha256(root: string, nativeKey: string): string {
 /**
  * R1574: which LethAL made a report, equal for one commit on every operating system. `lethalSourceSha256` is not: it holds
  * the built native parser of one platform. Here the parser counts by its crate's sources (an addon built from others is
- * refused), and text is read without `\r`. `package.json` is left out: its scripts and version reach no verdict.
+ * refused), and text is read without `\r`. `package.json` is left out: its scripts and version reach no verdict. So are
+ * the tests, and files that are no source (`.DS_Store`): git does not show those, so the refusal would name one commit twice.
  */
 export function lethalVerdictSha256(root: string): string {
   const engine = "packages/engine";
   const h = createHash("sha256");
   for (const f of [
-    ...lethalSources(root),
+    ...lethalSources(root).filter((x) => /\.(ts|json)$/.test(x) && !x.endsWith(".test.ts")),
     `${engine}/vendor/tree-sitter-al.wasm`,
     "bun.lock",
   ].sort()) {
@@ -394,13 +395,21 @@ export function ownLethal(): LethalWatch {
 }
 
 /** The checkout's commit, `undefined` when git does not tell. Only for the reader of a report, never compared. */
-function commitOf(root: string): string | undefined {
+export function commitOf(
+  root: string,
+  outer: Readonly<Record<string, string | undefined>> = process.env,
+): string | undefined {
   // Without its own `.git`, git would name the commit of a repository around it.
   if (!existsSync(join(root, ".git"))) return undefined;
+  // A git hook of the user's project sets GIT_DIR and more; with them git names THAT project's commit.
+  const env = Object.fromEntries(
+    Object.entries(outer).filter(([k]) => !k.toUpperCase().startsWith("GIT_")),
+  );
   const r = spawnSync("git", ["describe", "--always", "--dirty", "--abbrev=9", "--exclude=*"], {
     cwd: root,
     encoding: "utf8",
-    env: { ...process.env, GIT_OPTIONAL_LOCKS: "0" },
+    env: { ...env, GIT_OPTIONAL_LOCKS: "0" },
+    timeout: 5000,
     windowsHide: true,
   });
   return r.status === 0 && r.stdout.trim() !== "" ? r.stdout.trim() : undefined;
