@@ -12142,7 +12142,15 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     storedCoverage: ReadonlyMap<string, string>,
     timeoutMs: number,
   ): Promise<string | undefined> {
-    const out = parseL5State(state)?.leftOut;
+    const stored = parseL5State(state);
+    const out = stored?.leftOut;
+    // Stored by a LethAL that left out nothing: reused, this run would stop at the warm-up.
+    if (!runsLeftOutTests(this.build?.version ?? ""))
+      for (const [cu, rows] of stored?.rows ?? []) {
+        const row = rows.find(isTimeoutRow);
+        if (row !== undefined)
+          return `the stored rows (Codeunit${cu}.${row.method} reached the time limit and was not left out)`;
+      }
     if (out !== undefined) {
       const now = stopSecondsOf(timeoutMs);
       if (out.limitSeconds !== now)
