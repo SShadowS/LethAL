@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**40 of 1537 records have work left (`tracked: PR-NNN` names the coord task).**
+**37 of 1537 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -490,10 +490,10 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1528** · The hybrid gate (`--hybrid-from`) does not compare the app's layouts, translations and resources with those of the al-runner report, so an old al-runner verdict can stand after such an edit · [R1528.md](docs/roadmap/R1528.md) · done (d51912b49)
 - **R1530** · On al-runner v3, a survivor whose covering tests all ran alone can be false: the test that would kill it was refused at baseline. Checked on BC; a guard is built · [R1530.md](docs/roadmap/R1530.md) · closed 2026-12-29 — measured: by the rule fixed before the run, a guard is built (coord PR-987)
 - **R1531** · al-runner v3: a run that is KILLED after one of its files was replaced, and before LethAL's next check, keeps the rows measured since; with the old file put back, `--resume` carries them · [R1531.md](docs/roadmap/R1531.md) · closed 2026-12-29 — known limit
-- **R1532** · The letter case of AL source changed the mutants: `A AND B`, `: INTEGER` and `var X: byte` lost some that the usual spelling gets · [R1532.md](docs/roadmap/R1532.md) · tracked: PR-968
+- **R1532** · The letter case of AL source changed the mutants: `A AND B`, `: INTEGER` and `var X: byte` lost some that the usual spelling gets · [R1532.md](docs/roadmap/R1532.md) · done (b75baeee2)
 - **R1536** · al-runner v3: a test's .NET calls can be answered by files LethAL neither names nor records: the installed .NET framework, BC's service folder, and another BC build than the one in `bcVersion` · [R1536.md](docs/roadmap/R1536.md) · done (1daed7530)
-- **R1533** · `swap-rec-xrec` and `shift-integer` still made mutants the compiler rejects · [R1533.md](docs/roadmap/R1533.md) · tracked: PR-968
-- **R1534** · `swap-rec-xrec` and `empty-block` made mutants that change nothing · [R1534.md](docs/roadmap/R1534.md) · tracked: PR-968
+- **R1533** · `swap-rec-xrec` and `shift-integer` still made mutants the compiler rejects · [R1533.md](docs/roadmap/R1533.md) · done (b75baeee2)
+- **R1534** · `swap-rec-xrec` and `empty-block` made mutants that change nothing · [R1534.md](docs/roadmap/R1534.md) · done (b75baeee2)
 - **R1542** · `lethal verify` did not notice an edit of a layout, translation or resource since the run: it judged new tests on a build that does not hold the edit · [R1542.md](docs/roadmap/R1542.md) · done (c27d66491)
 - **R1543** · An equivalence mark could move to another trigger: neither its key nor the numbering digest says which field, action or control the trigger belongs to · [R1543.md](docs/roadmap/R1543.md) · done (c27d66491)
 - **R1544** · al-runner v3 with `LETHAL_V3_CARRY_WALK=off` or `LETHAL_V3_CARRY_SKIP=off`: a later run without the switch can borrow a survivor through `--skip-known-survivors` that it would have killed · [R1544.md](docs/roadmap/R1544.md) · done (c27d66491)
