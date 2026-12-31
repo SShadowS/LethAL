@@ -179,6 +179,7 @@
     "bc-demo-setup.ts",
     "bc-demo-setup.test.ts",
     "r560c-credit-limit-setup.ts",
+    "r560c-credit-limit-setup.test.ts",
     "bc-republish.ts",
     "bc-republish.test.ts",
     "bc-continia-publish.ts",
