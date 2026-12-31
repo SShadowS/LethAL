@@ -40,6 +40,8 @@ export interface AcceptEntry {
   readonly reason: string;
   readonly acceptedBy?: string;
   readonly acceptedOn?: string;
+  /** R1568: the `sourceSha256` of the run whose survivor was accepted. Counted (`judgedOnOf`), never matched on. */
+  readonly sourceSha256?: string;
 }
 
 const HEX64 = /^[0-9a-f]{64}$/;
@@ -157,6 +159,15 @@ export function parseAcceptList(text: string, sourceName: string): AcceptEntry[]
         throw new AcceptListError(`${at}: "${k}" must be a string when present`);
       }
     }
+    const sourceSha256 = e.sourceSha256;
+    if (
+      sourceSha256 !== undefined &&
+      (typeof sourceSha256 !== "string" || !HEX64.test(sourceSha256))
+    ) {
+      throw new AcceptListError(
+        `${at}: "sourceSha256" must be 64 lowercase hex characters (a sha256, as \`lethal run\` prints it) when present. Got: ${JSON.stringify(sourceSha256)}`,
+      );
+    }
     const key = anchorKey(file, tuple, lineInProcedure, column, siteText, procedureText, symbols);
     const id = [...seen.entries()].find(([, k]) => k === key);
     if (id !== undefined) {
@@ -178,6 +189,7 @@ export function parseAcceptList(text: string, sourceName: string): AcceptEntry[]
       reason: reason.trim(),
       ...(typeof acceptedBy === "string" && acceptedBy.trim() !== "" ? { acceptedBy } : {}),
       ...(typeof acceptedOn === "string" && acceptedOn.trim() !== "" ? { acceptedOn } : {}),
+      ...(typeof sourceSha256 === "string" ? { sourceSha256 } : {}),
     };
   });
 }
@@ -355,6 +367,7 @@ function anchorOf(row: MutantOutcome, ctx: FileCtx): Anchored {
 export interface AcceptReportView {
   readonly mutants?: readonly MutantOutcome[];
   readonly buildSymbols?: readonly string[];
+  readonly sourceSha256?: string;
 }
 
 /** An entry as `lethal run` prints it for a counted survivor: the reason is the placeholder. */
@@ -598,6 +611,7 @@ export async function computeAcceptResult(input: {
         procedureText: a.anchor.procedureText,
         preprocessorSymbols: symbolsOf(symbols),
         reason: ACCEPT_REASON_PLACEHOLDER,
+        ...(report.sourceSha256 !== undefined ? { sourceSha256: report.sourceSha256 } : {}),
       },
     });
   }

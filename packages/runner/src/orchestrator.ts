@@ -10147,11 +10147,6 @@ async function runSessionBody(
       : {}),
     ...(cfg.testsOnly !== undefined ? { testsOnly: cfg.testsOnly } : {}),
     ...(cfg.stopHungSessions === true ? { stopHungSessions: true } : {}),
-    // R172 proposal 3. Passed through as GIVEN; `buildReport` decides which marks matched, went
-    // stale, or were contradicted, because those are questions about the finished verdicts.
-    ...(cfg.equivalenceMarks !== undefined && cfg.equivalenceMarks.length > 0
-      ? { equivalenceMarks: cfg.equivalenceMarks }
-      : {}),
   });
   // R325: a mark made under another identity scheme is reported stale by `buildReport`; this is
   // the one line that says why, before anything runs.
@@ -14942,10 +14937,8 @@ async function runSessionBody(
       ? { testsOnly: cfg.testsOnly }
       : {}),
     ...(cfg.stopHungSessions === true ? { stopHungSessions: true } : {}),
-    // R172 proposal 3. Carried on BOTH the `run-configured` event (~line 4307) and these statics:
-    // one `cfg` source, two carriages. This is the only statics assembly and `buildReport`'s only
-    // call; a run that ends early takes its own return path and builds no report here, so there
-    // is no second assembly to keep in step.
+    // R172 proposal 3. Here only: the `run-configured` event does not carry the marks, since neither its type nor the
+    // published stream schema has them (R1576). `buildReport` decides which matched, went stale or were contradicted.
     ...(cfg.equivalenceMarks !== undefined && cfg.equivalenceMarks.length > 0
       ? { equivalenceMarks: cfg.equivalenceMarks }
       : {}),

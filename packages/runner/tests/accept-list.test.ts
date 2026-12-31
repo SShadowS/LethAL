@@ -684,6 +684,7 @@ describe("PR-79: parsing", () => {
       ["a negative column", { ...good, column: -2 }, /"column"/],
       ["a backslash path", { ...good, file: "src\\Poster.al" }, /"\/"/],
       ["a short tuple", { ...good, tuple: "a|b" }, /"tuple"/],
+      ["a bad source hash", { ...good, sourceSha256: "ABC" }, /"sourceSha256" must be 64/],
     ];
     for (const [name, entry, re] of bad) expect(() => parse(entry), name).toThrow(re);
     expect(() => parseAcceptList("{", "f.json")).toThrow(/not valid JSON/);
@@ -695,6 +696,8 @@ describe("PR-79: parsing", () => {
     expect(() => parse(good, { ...good, file: "SRC/POSTER.AL", reason: "x" })).toThrow(
       /same anchor/,
     );
+    // R1568: the app's version is not part of the anchor.
+    expect(() => parse(good, { ...good, sourceSha256: "a".repeat(64) })).toThrow(/same anchor/);
   });
   test("the same site under another symbol set is not a duplicate", () => {
     expect(parse(good, { ...good, preprocessorSymbols: ["X"] })).toHaveLength(2);
@@ -948,7 +951,11 @@ describe("PR-79: runFromCli", () => {
           return canned;
         },
       });
-      expect(out.report).toBe(canned);
+      // R1568: the report gains the count, and nothing else.
+      expect(out.report).toEqual({
+        ...canned,
+        acceptList: { judgedOn: { entries: 1, otherVersion: 0, notKnown: 1 } },
+      });
       expect(out.accept?.fileFound).toBe(true);
       expect(out.accept?.accepted.get("0/M1")).toBe("fine");
     } finally {
@@ -956,11 +963,80 @@ describe("PR-79: runFromCli", () => {
     }
   });
 
+  test("R1568: entries of another version still accept; --out counts them, and one line says so", async () => {
+    const THIS = "a".repeat(64);
+    const OTHER = "b".repeat(64);
+    const rows = [rowOf(POST, M1)];
+    const canned = {
+      ...EMPTY_REPORT,
+      buildSymbols: [],
+      sourceSha256: THIS,
+      mutants: rows,
+    } as unknown as SessionReport;
+    // The ready entry carries the report's own hash.
+    const fresh = await computeAcceptResult({
+      report: canned,
+      snapshot: snap(POST),
+      list: list(undefined),
+    });
+    const ready = fresh.ready.get("0/M1");
+    if (ready === undefined || !("entry" in ready)) throw new Error("no ready entry");
+    expect(ready.entry.sourceSha256).toBe(THIS);
+    const e = { ...ready.entry, reason: "fine" };
+    const { sourceSha256: _, ...old } = e;
+    // A second entry that matches nothing in this run: every entry of the file is counted.
+    const elsewhere = { ...old, column: e.column + 1 };
+
+    const runWith = async (accepted: unknown[]) => {
+      const { root, parsed } = await setup(JSON.stringify({ accepted }));
+      const outPath = join(root, "out.json");
+      const log = spyOn(console, "log").mockImplementation(() => {});
+      try {
+        const code = await runAndReport(
+          { ...parsed, outPath, failOnSurvivors: true },
+          {
+            validateSelectorIdsForProject: async () => {},
+            buildBackend: async () => ({}) as never,
+            runSession: async () => canned,
+          },
+        );
+        const written = JSON.parse(await readFile(outPath, "utf8")) as SessionReport;
+        const said = log.mock.calls
+          .flatMap((c) => String(c[0]).split("\n"))
+          .filter((l) => l.startsWith("lethal.accepted.json: of "));
+        return { code, acceptList: written.acceptList, said };
+      } finally {
+        log.mockRestore();
+        await rm(root, { recursive: true, force: true });
+      }
+    };
+
+    const other = await runWith([{ ...e, sourceSha256: OTHER }, elsewhere]);
+    expect(other.code).toBe(0); // still accepted, so nothing is counted against the run
+    expect(other.acceptList).toEqual({
+      judgedOn: { entries: 2, otherVersion: 1, notKnown: 1 },
+    });
+    expect(other.said).toHaveLength(1);
+    expect(other.said[0]).toContain(THIS);
+
+    // Made on this version: in the JSON, and no line.
+    const same = await runWith([e]);
+    expect(same.code).toBe(0);
+    expect(same.acceptList).toEqual({ judgedOn: { entries: 1, otherVersion: 0, notKnown: 0 } });
+    expect(same.said).toEqual([]);
+
+    // A file without entries: no field and no line.
+    const none = await runWith([]);
+    expect(none.acceptList).toBeUndefined();
+    expect(none.said).toEqual([]);
+  });
+
   // M1: an accept step that fails (here the member-lines refusal) must not lose the finished run.
   for (const quarantined of [true, false]) {
     test(`M1: a failing accept step keeps the report and --out; exit ${quarantined ? 3 : 1}`, async () => {
       const rows = [rowOf(POST, { ...M1, spanShift: 1 })];
-      const { root, parsed } = await setup(JSON.stringify({ accepted: [] }));
+      const e = await entryFor(POST, [rowOf(POST, M1)]);
+      const { root, parsed } = await setup(JSON.stringify({ accepted: [e] }));
       const outPath = join(root, "out.json");
       const log = spyOn(console, "log").mockImplementation(() => {});
       const err = spyOn(console, "error").mockImplementation(() => {});
@@ -980,7 +1056,10 @@ describe("PR-79: runFromCli", () => {
           },
         );
         expect(code).toBe(quarantined ? 3 : 1);
-        expect(JSON.parse(await readFile(outPath, "utf8")).mutants).toHaveLength(1);
+        const written = JSON.parse(await readFile(outPath, "utf8")) as SessionReport;
+        expect(written.mutants).toHaveLength(1);
+        // R1568: the count is about the file, so it is there although the match failed.
+        expect(written.acceptList?.judgedOn.entries).toBe(1);
         const printed = err.mock.calls.map((c) => String(c[0])).join("\n");
         expect(printed).toContain("spans lines");
         expect(printed).toContain("Nothing was accepted");

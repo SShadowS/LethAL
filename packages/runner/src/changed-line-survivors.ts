@@ -5,7 +5,7 @@ import type { AcceptResult } from "./accept-list";
 import { BCDEV_CLIENT } from "./backend";
 import { isClientFencedMode } from "./backend";
 import { CLIENT_NO_COVERAGE_TEXT } from "./client-mode";
-import { SURVIVING_VERDICTS } from "./equivalence-marks";
+import { SURVIVING_VERDICTS, judgedOnLine } from "./equivalence-marks";
 import { notRunLine, refusedMarkLines, survivorMark } from "./not-run-survivors";
 import { mutantRef } from "./report";
 import type { MutantOutcome, SessionReport } from "./report";
@@ -51,6 +51,8 @@ export interface ChangedLineSurvivors {
   readonly refusedMarks: readonly string[];
   /** PR-479: `CLIENT_NO_COVERAGE_TEXT`, set on a bcdev-client report: its survivors may be mutants no test reached. */
   readonly clientNoCoverage?: string;
+  /** R1568: `judgedOnLine` of the accept list; absent when it has nothing to say. */
+  readonly judgedOn?: string;
 }
 
 // Only `validity` is required: `exitCodeForReport` is also called with a bare validity in tests, and a
@@ -72,6 +74,8 @@ export type ReportView = {
     | "survivorsBesideUnrunTests"
     | "testsOnly"
     | "changedTests"
+    | "acceptList"
+    | "sourceSha256"
   >
 >;
 
@@ -153,6 +157,10 @@ export function changedLineSurvivors(
         : undefined;
   const notRun =
     report.backend !== undefined ? notRunLine({ ...report, backend: report.backend }) : undefined;
+  const judgedOn =
+    report.acceptList !== undefined
+      ? judgedOnLine(ACCEPT_LIST_FILENAME, report.acceptList.judgedOn, report.sourceSha256)
+      : undefined;
   return {
     counted: counted.sort(byFileLineCode),
     accepted: accepted.sort(byFileLineCode),
@@ -168,6 +176,7 @@ export function changedLineSurvivors(
     ...(report.backend === BCDEV_CLIENT && !isClientFencedMode(report.coverageMode)
       ? { clientNoCoverage: CLIENT_NO_COVERAGE_TEXT }
       : {}),
+    ...(judgedOn !== undefined ? { judgedOn } : {}),
   };
 }
 
@@ -227,6 +236,7 @@ export function renderChangedLineSurvivors(s: ChangedLineSurvivors, accept?: Acc
     for (const m of s.accepted) lines.push(`${row(m)}  accepted: ${m.reason}`);
   }
   for (const l of accept?.entryLines ?? []) lines.push(l);
+  if (s.judgedOn !== undefined) lines.push(s.judgedOn);
   if (s.unknownFlagCount > 0) {
     lines.push(
       `${s.unknownFlagCount} survivor(s) on the changed lines have a covering test whose al-runner flag is unknown or not recorded (serve rows carry none, upstream #7954): they are counted.`,

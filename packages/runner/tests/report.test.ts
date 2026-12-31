@@ -1031,6 +1031,8 @@ describe("buildReport: hangCapable travels the site property path (R196)", () =>
         ],
         // R443: the one field the run-level list gained; no mark here is refused.
         refused: [],
+        // R1568: these marks do not say on which version of the app they were made.
+        judgedOn: { entries: 4, otherVersion: 0, notKnown: 4 },
       });
     });
 

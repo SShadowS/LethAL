@@ -136,7 +136,7 @@ import {
   startEnvToolSession,
 } from "./env-tool-session";
 import type { EnvToolSession } from "./env-tool-session";
-import { loadEquivalenceMarks } from "./equivalence-marks";
+import { judgedOnOf, loadEquivalenceMarks } from "./equivalence-marks";
 import { HybridBackendNotBcdevError } from "./hybrid-gate";
 import { mergeHybrid, renderHybrid } from "./hybrid-merge";
 import { symbolPackageIdentity } from "./published-test-app";
@@ -5552,8 +5552,10 @@ export async function runFromCliWithAccept(
       acceptError = err instanceof Error ? err : new Error(String(err));
     }
   }
+  // R1568: about the file, not the match, so an accept step that failed does not lose it.
+  const judgedOn = judgedOnOf(acceptList?.entries ?? [], report.sourceSha256);
   return {
-    report,
+    report: judgedOn !== undefined ? { ...report, acceptList: { judgedOn } } : report,
     ...(accept !== undefined ? { accept } : {}),
     ...(acceptError !== undefined ? { acceptError } : {}),
   };

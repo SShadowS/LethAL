@@ -31,6 +31,11 @@ keep a file of equivalence marks, check each mark against the new report, and th
 - **A reused verdict names the run that measured it** (R1550): `measuredIn` on a row that `--resume` or `--skip-known-survivors` took
   from an earlier run, with that run's id and start time, in the report and in the event stream. The section "SURVIVORS ON THE
   CHANGED LINES" says how many of the counted survivors were reused, and from which runs. They are counted as before.
+- **The report counts the marks and accepted survivors that were made on another version of the app** (R1568). They keep applying,
+  but an edit elsewhere in the app can have made one wrong. The entries that `lethal explain` and `lethal run` print have a new
+  optional field, `sourceSha256`. For `lethal.equivalent.json` and `lethal.accepted.json` the report gives the number of entries, how
+  many are from another version, and how many do not say (`judgedOn`), and the console prints one line when there are any. An older entry
+  counts as "not known". No verdict, score or exit code changes.
 
 ### Changed
 
@@ -121,6 +126,9 @@ keep a file of equivalence marks, check each mark against the new report, and th
 
 ### Fixed
 
+- **A `--progress-out` file of a run with equivalence marks follows our stream schema again** (R1576). The `run-configured` event
+  carried all marks in a field that `schemas/stream-v1.schema.json` does not allow. The event no longer has it; the report lists the
+  marks as before.
 - **One mutant no longer stops a whole al-runner v3 run** (R1566). A mutant whose tests are all refused has a limit of its own
   (9 refused requests, then it ends as an error). Its refusals also counted toward the limit that stops the session, so one
   refusal more, of any mutant, could end the run. Now they do not. Three such mutants in a row, with none measured between
