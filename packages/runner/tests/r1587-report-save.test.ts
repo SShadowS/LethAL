@@ -58,16 +58,19 @@ describe("R1587: --out", () => {
     expect(read(join(dir, "real.json"))).toEqual({ n: 3 });
   });
 
-  test("a pipe is not opened, written or replaced, and the start says so", async () => {
-    const pipe = join(dir, "pipe");
-    expect(Bun.spawnSync(["mkfifo", pipe]).exitCode).toBe(0);
-    lines.length = 0;
-    checkOutPath(pipe, say); // opening a pipe without a reader would hang here
-    expect(lines.join()).toContain("only the final report goes there");
-    await reportSaver(pipe, join(dir, "s.sqlite"))(report(1), "first", 1);
-    expect(statSync(pipe).isFIFO()).toBe(true);
-    expect(readdirSync(dir)).toEqual(["pipe"]);
-  });
+  test.skipIf(process.platform === "win32")(
+    "a pipe is not opened, written or replaced, and the start says so",
+    async () => {
+      const pipe = join(dir, "pipe");
+      expect(Bun.spawnSync(["mkfifo", pipe]).exitCode).toBe(0);
+      lines.length = 0;
+      checkOutPath(pipe, say); // opening a pipe without a reader would hang here
+      expect(lines.join()).toContain("only the final report goes there");
+      await reportSaver(pipe, join(dir, "s.sqlite"))(report(1), "first", 1);
+      expect(statSync(pipe).isFIFO()).toBe(true);
+      expect(readdirSync(dir)).toEqual(["pipe"]);
+    },
+  );
 
   test("the start refuses a path that cannot be written, and leaves nothing behind when it can", () => {
     expect(() => checkOutPath(join(dir, "no-such-folder", "r.json"), say)).toThrow(
@@ -108,7 +111,7 @@ describe("R1587: --out", () => {
     const old = join(dir, "lethal-events-run3.json");
     writeFileSync(old, "x", { mode: 0o644 });
     expect(rescueSaver(join(dir, "s.sqlite"))(3, "{}")).toBe(old);
-    expect(statSync(old).mode & 0o777).toBe(0o600);
+    if (process.platform !== "win32") expect(statSync(old).mode & 0o777).toBe(0o600);
     expect(readFileSync(old, "utf8")).toBe("{}");
   });
 });

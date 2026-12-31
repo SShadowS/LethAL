@@ -475,7 +475,7 @@ calls are made, no mutant of that batch is scored, and the report's `timeBudget.
 many baseline tests ran (`testsRun`) of how many (`testsTotal`); the exit code is still `7`. A baseline
 cut short is not stored, so `--resume` runs it again (raise `--time-budget` or narrow the run).
 
-A SIGTERM or SIGINT spends the same budget (R955), with or without `--time-budget`: the run stops at its next
+A SIGTERM, SIGINT or, on Linux, SIGHUP (a closed terminal; a run under `nohup` goes on, R1587) spends the same budget (R955), with or without `--time-budget`: the run stops at its next
 check, writes its normal `--out` report with `timeBudget.stoppedBySignal: true` (`budgetSeconds` is 0 when no
 budget was given), and exits `7`. A second signal while it stops gives the report 10 s more, and a
 third ends the process at once. A signal less than 1 s after one that counted is ignored (R1426), so press Ctrl-C again after a moment. An alc ended
@@ -582,7 +582,18 @@ enforced.
 mode the run used; a report written before it existed has none. `coverageOffFiles` is present only
 when LethAL itself turned coverage off for the run.
 
+`recheckUnfinished` (caveat `recheck-unfinished`, R1587) says that the report is not final. al-runner-v3 repeats some
+rows after the main pass (the rechecks), and LethAL writes `--out` once before them, so a run that is ended there still
+leaves a report. `withheld` and `shaped` count the rows that wait for an answer; `stoppedBy` names what stopped them and
+is missing when the process simply ended.
+
 #### Report notes (guidance)
+
+**A report with `recheckUnfinished`:** a withheld kill in it still reads `error`, and a survivor may turn out to be
+killed. Continue the run with `--resume`; it repeats only the rows without a final answer and the rechecks, and replaces
+`--out`. `campaign`, `confirm-merge`, `--confirm-from` and the hybrid commands refuse such a report. The final report
+replaces the first one whole: LethAL writes it under a new name in the same folder and renames it. For a pipe or a
+device (`--out /dev/stdout`) only the final report is written.
 
 The report is the full result: every mutant with its verdict, location, operator, covering tests
 and coverage attribution. This is the artifact to archive.

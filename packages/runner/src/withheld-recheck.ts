@@ -131,7 +131,7 @@ export interface RecheckRequest {
   /** The targets' covering tests, `Codeunit.Method`, each once. The nested baseline is exactly these. */
   readonly tests: readonly string[];
   readonly budgetSeconds: number;
-  /** PR-277: aborted by a SECOND SIGTERM or SIGINT: the runner closes its daemons and the run is abandoned. */
+  /** PR-277: aborted by a SECOND SIGTERM, SIGINT or SIGHUP: the runner closes its daemons and the run is abandoned. */
   readonly signal?: AbortSignal;
   /** PR-277: aborted by the FIRST signal: the runner spends the nested budget, so the nested session stops gracefully. */
   readonly stop?: AbortSignal;
@@ -408,7 +408,7 @@ export interface RecheckDeps {
   readonly runner: RecheckRunner;
   /** PR-277: what stopped the session (`stopNameOf`), when something did: the recheck then does not start. */
   readonly stopped?: string;
-  /** PR-277: aborted by a SECOND SIGTERM or SIGINT: the recheck is abandoned at once and its rows stay error. */
+  /** PR-277: aborted by a SECOND SIGTERM, SIGINT or SIGHUP: the recheck is abandoned at once and its rows stay error. */
   readonly abort?: AbortSignal;
   /** PR-277: aborted by the FIRST signal: the nested session stops gracefully; its rows still stay error. */
   readonly stopSignal?: AbortSignal;
@@ -461,7 +461,7 @@ export function stopNameOf(b: {
   readonly slowdown?: unknown;
 }): string | undefined {
   if (b.memory !== undefined) return "the memory guard (R948)";
-  if (b.signalled) return "a SIGTERM or SIGINT (R955)";
+  if (b.signalled) return "a SIGTERM, SIGINT or SIGHUP (R955)";
   if (b.churn !== undefined) return "the daemon-churn guard (PR-250)";
   if (b.slowdown !== undefined) return "the tier slowdown (PR-466)";
   if (b.reached !== undefined) return "the --time-budget (R912)";
@@ -553,7 +553,7 @@ export async function runWithheldRecheck(d: RecheckDeps): Promise<RecheckSummary
     // PR-277: a signal during that close: no nested backend is built.
     if (fired(d.stopSignal) || fired(d.abort)) {
       left();
-      return skipStopped("a SIGTERM or SIGINT (R955)");
+      return skipStopped("a SIGTERM, SIGINT or SIGHUP (R955)");
     }
     const abort = d.abort;
     const run = d.runner({
@@ -570,7 +570,7 @@ export async function runWithheldRecheck(d: RecheckDeps): Promise<RecheckSummary
         : await Promise.race([
             run,
             new Promise<never>((_, reject) => {
-              const stop = () => reject(new Error("a SIGTERM or SIGINT arrived during it"));
+              const stop = () => reject(new Error("a SIGTERM, SIGINT or SIGHUP arrived during it"));
               if (abort.aborted) stop();
               else abort.addEventListener("abort", stop, { once: true });
             }),
@@ -590,7 +590,7 @@ export async function runWithheldRecheck(d: RecheckDeps): Promise<RecheckSummary
   // PR-277: a nested run a signal stopped part-way did not finish normally: nothing in it recovers a row.
   if (fired(d.stopSignal)) {
     left(result.phases, result.budgetScale);
-    const why = "a SIGTERM or SIGINT stopped it";
+    const why = "a SIGTERM, SIGINT or SIGHUP stopped it";
     d.emit({
       type: "warning",
       code: RECHECK_FAILED_CODE,

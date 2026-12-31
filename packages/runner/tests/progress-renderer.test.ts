@@ -60,11 +60,16 @@ describe("R966: the stop line names its cause", () => {
   test("a signal says STOPPED BY SIGNAL, never a spent budget", () => {
     const t = stop({ stoppedBySignal: true });
     expect(t).toContain(
-      "STOPPED BY SIGNAL (SIGTERM or SIGINT) IN THE BASELINE: 8 of 1979 test(s) ran.",
+      "STOPPED BY SIGNAL (SIGTERM, SIGINT or SIGHUP) IN THE BASELINE: 8 of 1979 test(s) ran.",
     );
-    expect(t).toContain("STOPPED BY SIGNAL (SIGTERM or SIGINT): 43 mutant(s) left out");
+    expect(t).toContain("STOPPED BY SIGNAL (SIGTERM, SIGINT or SIGHUP): 43 mutant(s) left out");
     expect(t).not.toContain("TIME BUDGET");
     expect(t).not.toContain("used up");
+  });
+  test("R1587: a stop after the main pass does not say that the run is finished: a recheck may be open", () => {
+    const t = stop({ stoppedBySignal: true, afterMainPass: true });
+    expect(t).toContain("AFTER THE MAIN PASS: every mutant was scored.");
+    expect(t).not.toContain("finished");
   });
   test("the memory guard says so, never a spent budget", () => {
     const t = stop({

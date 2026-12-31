@@ -227,7 +227,7 @@ export async function runShapedRecheck(d: ShapedRecheckDeps): Promise<ShapedRech
   let result: NestedRecheckResult;
   try {
     await d.backend.closeDaemons?.();
-    if (fired(d.stopSignal) || fired(d.abort)) return failed("a SIGTERM or SIGINT arrived");
+    if (fired(d.stopSignal) || fired(d.abort)) return failed("a SIGTERM, SIGINT or SIGHUP arrived");
     const abort = d.abort;
     const run = d.runner({
       targets,
@@ -242,7 +242,7 @@ export async function runShapedRecheck(d: ShapedRecheckDeps): Promise<ShapedRech
         : await Promise.race([
             run,
             new Promise<never>((_, reject) => {
-              const stop = () => reject(new Error("a SIGTERM or SIGINT arrived during it"));
+              const stop = () => reject(new Error("a SIGTERM, SIGINT or SIGHUP arrived during it"));
               if (abort.aborted) stop();
               else abort.addEventListener("abort", stop, { once: true });
             }),
@@ -250,7 +250,7 @@ export async function runShapedRecheck(d: ShapedRecheckDeps): Promise<ShapedRech
   } catch (err) {
     return failed(err instanceof Error ? err.message : String(err));
   }
-  if (fired(d.stopSignal)) return failed("a SIGTERM or SIGINT stopped it");
+  if (fired(d.stopSignal)) return failed("a SIGTERM, SIGINT or SIGHUP stopped it");
   // PR-144's rule (d): the same build, and a value missing on either side is a mismatch.
   const mismatch = ruleDSameBuild(d.main, result.identity);
   if (mismatch !== undefined) return failed(mismatch);

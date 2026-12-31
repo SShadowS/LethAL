@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { access, copyFile, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { hostname } from "node:os";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
@@ -2319,7 +2320,7 @@ export interface SessionConfig {
   /** R1468: this is a recheck's nested session; its idle watch line says so, so the main run's line reads alone. */
   readonly nestedRecheck?: true;
   /**
-   * R955, test seam: registers the handler that spends the time budget on SIGTERM or SIGINT and
+   * R955, test seam: registers the handler that spends the time budget on SIGTERM, SIGINT or SIGHUP and
    * returns its remover (called when the session ends). Defaults to `registerProcessStopSignal`.
    * PR-277: `again` is the second signal's action (abandon the recheck, close the daemons).
    */
@@ -9761,7 +9762,21 @@ export const SECOND_SIGNAL_GRACE_MS = 10_000;
 export const SAME_STOP_MS = 1_000;
 
 /**
- * R955: the default `SessionConfig.registerStopSignal`. The FIRST SIGTERM or SIGINT spends the time
+ * R1587: whether SIGHUP (a closed terminal) would end this process, so that it is handled as SIGTERM is. `nohup` starts a
+ * process with SIGHUP ignored, and a handler would undo that (measured): the run would stop where it goes on today. Only
+ * Linux tells; anywhere else the signal keeps its default action.
+ */
+export function hangupStops(procStatus = "/proc/self/status"): boolean {
+  try {
+    const mask = /^SigIgn:\s*([0-9a-f]+)$/m.exec(readFileSync(procStatus, "utf8"))?.[1];
+    return mask !== undefined && (BigInt(`0x${mask}`) & 1n) === 0n; // bit 0 is signal 1, SIGHUP
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * R955: the default `SessionConfig.registerStopSignal`. The FIRST SIGTERM, SIGINT or SIGHUP spends the time
  * budget (the run stops at its next check and writes its report). PR-277 (R1158): the SECOND calls `again`
  * (abandon the recheck, close the daemons, so the report can still be written) and ends the process with the
  * signal stop's exit code after `graceMs` if it has not ended by then; a third ends it at once. A signal within
@@ -9779,10 +9794,13 @@ export function registerProcessStopSignal(
     readonly timer?: { set: (fn: () => void, ms: number) => unknown; clear: (h: unknown) => void };
     /** Test seam: the clock `SAME_STOP_MS` reads. */
     readonly now?: () => number;
+    /** Test seam. */
+    readonly hangupStops?: () => boolean;
   } = {},
 ): () => void {
   const now = opts.now ?? monoNow;
-  const signals = ["SIGTERM", "SIGINT", "SIGHUP"] as const; // R1587: SIGHUP, a closed terminal, lost the report
+  const signals: NodeJS.Signals[] = ["SIGTERM", "SIGINT"];
+  if ((opts.hangupStops ?? hangupStops)()) signals.push("SIGHUP");
   const exit = opts.exit ?? ((code: number) => process.exit(code));
   const timer = opts.timer ?? {
     set: (fn: () => void, ms: number) => setTimeout(fn, ms).unref(),
@@ -11348,7 +11366,7 @@ async function runSessionBody(
   const sessionStartedMs = monoNow();
   // R912: the `--time-budget` clock starts with the session, and is shared by every batch.
   const clockMs = cfg.clockMs ?? monoNow;
-  // R955: always one: with no `--time-budget` it is unlimited until a SIGTERM or SIGINT spends it,
+  // R955: always one: with no `--time-budget` it is unlimited until a SIGTERM, SIGINT or SIGHUP spends it,
   // and then the run stops through the same checks and writes its report (time-budget-reached).
   const timeBudget = new TimeBudget(
     cfg.timeBudgetSeconds ?? Number.POSITIVE_INFINITY,

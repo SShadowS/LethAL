@@ -16,11 +16,12 @@ import type {
 import { TIME_BUDGET_EXIT_CODE, exitCodeForReport } from "../src/cli";
 import type { RunEvent } from "../src/events";
 import { V3_DAEMON_CHURN_CLOSES } from "../src/mutant-windows";
-import { generateMutationSet, runSession } from "../src/orchestrator";
+import { type SessionConfig, generateMutationSet, runSession } from "../src/orchestrator";
 import { CAVEAT_INTERPRETATIONS, type SessionReport, renderConsole } from "../src/report";
 import { reportFromRescue, rescueText } from "../src/report-rescue";
 import { ResultsStore } from "../src/store";
 import { type RecheckRequest, recheckSiteKey, shouldRunRecheck } from "../src/withheld-recheck";
+import { testAppJson } from "./helpers/proven-test-app";
 
 describe("shouldRunRecheck: the decision runSessionBody takes", () => {
   const recheck = { budgetSeconds: 1, runner: async () => ({}) };
@@ -600,7 +601,7 @@ describe("PR-277: a stopped session skips the recheck; a signal abandons one in 
   test("stopped by a signal: no recheck, the report is written with the skip warning", async () => {
     const r = await stoppedRun({ onMutantRun: (n, _b, h) => (n === 2 ? h.stop?.() : undefined) });
     expect(r.report.timeBudget?.stoppedBySignal).toBe(true);
-    expectSkipped(r, "a SIGTERM or SIGINT");
+    expectSkipped(r, "a SIGTERM, SIGINT or SIGHUP");
   });
 
   test("stopped by the time budget: no recheck, the report is written with the skip warning", async () => {
@@ -663,7 +664,7 @@ describe("PR-277: a stopped session skips the recheck; a signal abandons one in 
     const failed = r.events.find(
       (e) => e.type === "warning" && e.code === "withheld-recheck-failed",
     );
-    expect(failed?.type === "warning" ? failed.message : "").toContain("SIGTERM or SIGINT");
+    expect(failed?.type === "warning" ? failed.message : "").toContain("SIGTERM, SIGINT or SIGHUP");
     expectWithheldStayError(r.report);
     expect(r.events.at(-1)?.type).toBe("session-finished");
     // The report is a signal stop, so the CLI exits 7.
@@ -727,7 +728,7 @@ describe("PR-277: a stopped session skips the recheck; a signal abandons one in 
     expect(exitCodeForReport(r.report)).toBe(TIME_BUDGET_EXIT_CODE);
     // R1587: the recheck is still open, so the run is not finished and a resume repeats it.
     const text = renderConsole(r.report);
-    expect(text).toContain("STOPPED BY SIGNAL (SIGTERM or SIGINT) AFTER THE MAIN PASS");
+    expect(text).toContain("STOPPED BY SIGNAL (SIGTERM, SIGINT or SIGHUP) AFTER THE MAIN PASS");
     expect(text).not.toContain("there is nothing to resume");
     expect(text).toContain("--resume repeats it");
   });
@@ -919,7 +920,7 @@ describe("R1587: the first report is saved before the recheck, the finished stam
     expect(r.report?.recheckUnfinished).toEqual({
       withheld: 1,
       shaped: 0,
-      stoppedBy: "a SIGTERM or SIGINT (R955)",
+      stoppedBy: "a SIGTERM, SIGINT or SIGHUP (R955)",
     });
     expect(r.finished).toBe(false);
     expect(consoleOf(r.report)).toContain("--resume");
@@ -982,6 +983,7 @@ describe("R1587: the first report is saved before the recheck, the finished stam
 
   /** Fails under every mutant: what a nested run under `method` sees of both kinds. */
   class KillingStub extends StubBackend {
+    readonly killsMustReproduce = true;
     override async run(ref: TestMethodRef, opts: RunOpts): Promise<TestVerdict> {
       const v = await super.run(ref, opts);
       return this.active === null ? v : { ...v, outcome: "fail", failureMessage: "Expected 1" };
@@ -996,16 +998,19 @@ describe("R1587: the first report is saved before the recheck, the finished stam
   // Withheld kills are measured again on a resume; shaped survivors are CARRIED, and must be rechecked all the same.
   test("a resume after a stop in the recheck answers both kinds, as an undisturbed run does", async () => {
     await withProject(async (projectDir, root) => {
+      await Bun.write(join(root, "tests", "app.json"), testAppJson()); // a resume needs a proven test app
       const shape = { name: "Sandbox Tests", id: "?", tests: 1, A: true, B: false };
       const shaped = new Map([["sandbox tests", { ...shape, guards: [], carriers: [] }]]);
       let nestedNo = 0;
       const one = async (
         store: ResultsStore,
-        o: { stopIn?: "recheck"; resume?: "last"; first?: SessionReport },
+        o: { stopIn?: "recheck"; resume?: "last"; saveReport?: SessionConfig["saveReport"] },
       ) => {
         let stop: (() => void) | undefined;
         const targets: Record<string, number> = {};
-        const main = new StubBackend([], { serveEntries: true, refuse: 1 });
+        const main = Object.assign(new StubBackend([], { serveEntries: true, refuse: 1 }), {
+          inputsSha256: () => "in1",
+        });
         const { version, binarySha256 } = await main.runnerBuild();
         const runner = (kind: string) => async (req: RecheckRequest) => {
           targets[kind] = req.targets.length;
@@ -1032,6 +1037,7 @@ describe("R1587: the first report is saved before the recheck, the finished stam
                 binarySha256,
                 sourceSha256: nested.sourceSha256,
                 dependencySourceSha256: nested.dependencySourceSha256,
+                inputsSha256: "in1",
               },
             } as never;
           } finally {
@@ -1047,22 +1053,28 @@ describe("R1587: the first report is saved before the recheck, the finished stam
             return () => {};
           },
           ...(o.resume !== undefined ? { resume: o.resume } : {}),
+          ...(o.saveReport !== undefined ? { saveReport: o.saveReport } : {}),
         });
         return { report, targets };
       };
       const rows = (r: SessionReport) =>
         r.mutants.map((m) => [m.mutantCode, m.verdict, m.killingTest]);
       const [whole, store] = [new ResultsStore(":memory:"), new ResultsStore(":memory:")];
+      const late = new ResultsStore(":memory:");
       try {
         const undisturbed = await one(whole, {});
         expect(undisturbed.targets).toEqual({ recheck: 1, shaped: 2 });
-        expect(undisturbed.report.mutants.every((m) => m.verdict === "killed")).toBe(true);
+        expect(
+          undisturbed.report.mutants
+            .filter((m) => m.verdict !== "killed")
+            .map((m) => m.failureNote),
+        ).toEqual([]);
 
         const stopped = await one(store, { stopIn: "recheck" });
         expect(stopped.report.recheckUnfinished).toEqual({
           withheld: 1,
           shaped: 2,
-          stoppedBy: "a SIGTERM or SIGINT (R955)",
+          stoppedBy: "a SIGTERM, SIGINT or SIGHUP (R955)",
         });
         expect(stopped.report.mutants.map((m) => m.verdict)).toEqual([
           "error",
@@ -1078,9 +1090,27 @@ describe("R1587: the first report is saved before the recheck, the finished stam
         expect(resumed.report.mutationScore).toBe(undisturbed.report.mutationScore);
         expect(resumed.report.recheckUnfinished).toBeUndefined();
         expect([store.getRun(1)?.finished, store.getRun(2)?.finished]).toEqual([false, true]);
+
+        // The process ends after the final report is saved and before the stamp: a resume writes an equal second report.
+        let last: SessionReport | undefined;
+        const ended = one(late, {
+          saveReport: async (r, which) => {
+            if (which === "first") return;
+            last = r;
+            throw new Error("the process ends here");
+          },
+        });
+        await expect(ended).rejects.toThrow("the process ends here");
+        expect(late.getRun(1)?.finished).toBe(false);
+        if (last === undefined) throw new Error("no final report");
+        const second = await one(late, { resume: "last" });
+        expect(rows(second.report)).toEqual(rows(last));
+        expect(rows(last)).toEqual(rows(undisturbed.report));
+        expect(second.report.mutationScore).toBe(last.mutationScore);
       } finally {
         whole.close();
         store.close();
+        late.close();
       }
     });
   });

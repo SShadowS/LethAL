@@ -3079,7 +3079,7 @@ export interface SessionReport {
       /** R955: the budget ran out in the auto isolation's per-test re-baseline, after every test ran once. */
       readonly inAutoRebaseline?: true;
     };
-    /** R955: `true` when a SIGTERM or SIGINT spent the budget (`budgetSeconds` is 0 when none was given). */
+    /** R955: `true` when a SIGTERM, SIGINT or SIGHUP spent the budget (`budgetSeconds` is 0 when none was given). */
     readonly stoppedBySignal?: true;
     /** R948: the memory guard stopped the run: the container's bytes in use, the bound (its cgroup limit less the headroom), and the cgroup file the limit came from. */
     readonly stoppedByMemory?: {
@@ -3115,8 +3115,8 @@ export interface SessionReport {
     };
     /**
      * PR-277: the stop came after the main pass had scored every mutant (during the withheld-kill recheck, or just
-     * before it). Nothing was left out, the run is finished and there is nothing to resume; only the recheck was cut
-     * short, so its withheld kills stay error.
+     * before it). Nothing was left out. With `recheckUnfinished` beside it the recheck was cut short, and `--resume`
+     * repeats it (R1587); without it the run is finished and there is nothing to resume.
      */
     readonly afterMainPass?: true;
   };
@@ -6110,7 +6110,7 @@ export function renderConsole(r: SessionReport, reportPath?: string): string {
           ? "THE DAEMON-CHURN GUARD"
           : r.timeBudget.stoppedByTierSlowdown !== undefined
             ? "THE TIER-SLOWDOWN STOP"
-            : "SIGNAL (SIGTERM or SIGINT)";
+            : "SIGNAL (SIGTERM, SIGINT or SIGHUP)";
     lines.push(
       r.recheckUnfinished !== undefined
         ? `STOPPED BY ${by} AFTER THE MAIN PASS: every mutant was scored, so the stop left nothing unscheduled. Only a recheck was cut short or not started; --resume repeats it (PR-277, R1587).`
@@ -6155,7 +6155,7 @@ export function renderConsole(r: SessionReport, reportPath?: string): string {
       );
       if (r.timeBudget.stoppedBySignal === true)
         lines.push(
-          "A STOP SIGNAL (SIGTERM or SIGINT) also arrived; a mutant whose calls it ended was left out (R955).",
+          "A STOP SIGNAL (SIGTERM, SIGINT or SIGHUP) also arrived; a mutant whose calls it ended was left out (R955).",
         );
     } else if (mem !== undefined) {
       // R948: no --time-budget was spent; say memory, never "--time-budget 0 s".
@@ -6174,7 +6174,7 @@ export function renderConsole(r: SessionReport, reportPath?: string): string {
     } else if (r.timeBudget.stoppedBySignal === true) {
       // R966: a signal spends the budget to stop through R955's path; the budget did not run out.
       lines.push(
-        "STOPPED BY SIGNAL: the run received SIGTERM or SIGINT and stopped at its next check (R955); the --time-budget did not run out.",
+        "STOPPED BY SIGNAL: the run received SIGTERM, SIGINT or SIGHUP and stopped at its next check (R955); the --time-budget did not run out.",
       );
       if (bs !== undefined) {
         lines.push(

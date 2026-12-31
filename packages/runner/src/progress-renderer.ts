@@ -273,7 +273,7 @@ export function createProgressRenderer(
               : event.stoppedByTierSlowdown !== undefined
                 ? "STOPPED BY THE TIER-SLOWDOWN STOP"
                 : event.stoppedBySignal === true
-                  ? "STOPPED BY SIGNAL (SIGTERM or SIGINT)"
+                  ? "STOPPED BY SIGNAL (SIGTERM, SIGINT or SIGHUP)"
                   : "TIME BUDGET REACHED";
         if (event.baselineStopped !== undefined) {
           write(
@@ -291,7 +291,7 @@ export function createProgressRenderer(
         }
         write(
           event.afterMainPass === true
-            ? `${head} AFTER THE MAIN PASS: every mutant was scored; the run is finished and there is nothing to resume (PR-277).`
+            ? `${head} AFTER THE MAIN PASS: every mutant was scored. The report's first lines say whether a recheck was left open; only then has --resume work to do (R1587).`
             : `${head}: ${why}${event.unscheduledCount} mutant(s) left out of this report, and ${event.batchesNotStarted} later batch(es) never started. ${changedTests ? RUN_AGAIN : "Run with --resume to continue."}`,
         );
         break;
