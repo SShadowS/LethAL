@@ -257,9 +257,6 @@ const OTHER_LETHAL =
 
 /** Why "an unchanged test had killed it and still passes" is no full proof in this run. */
 const apartOf = (p: ChangedTestsPlanned): string[] => [
-  ...(p.appChanged
-    ? ["the app changed, so nobody knows whether that test still runs the mutant's line"]
-    : []),
   ...(p.otherLethal ? [OTHER_LETHAL] : []),
   ...(p.unseen.length > 0 ? ["edited test code that no test is seen to reach"] : []),
 ];
@@ -310,6 +307,7 @@ export function foldChangedTests(a: {
             older: older.rows,
             olderKills: older.kills,
             olderErrors: older.errors,
+            appChanged: planned.appChanged,
             apart: apartOf(planned),
             checks: a.checks.map((c) => ({ rows: c.rows, stands: stands(c) })),
             outcomes: a.outcomes,

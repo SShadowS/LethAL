@@ -45,6 +45,7 @@ function ledger(row: ChangedTestsOlderRow, over: Partial<LedgerFacts> = {}) {
     older: [row],
     olderKills: row.was === "kill" ? 1 : 0,
     olderErrors: row.was === "error" ? 1 : 0,
+    appChanged: false,
     apart: [],
     checks: [check()],
     outcomes: [],
@@ -93,9 +94,21 @@ describe("held: each line of the proof, failing alone", () => {
     );
   });
   test("counted apart, never as held, when the proof is not full", () => {
-    const l = ledger(kill(), { apart: ["the app changed"] });
+    const l = ledger(kill(), { apart: ["another LethAL"] });
     const none = { held: 0, killed: 0, lost: 0, inDoubt: 0, notKnown: 0 };
     expect(l.kills).toEqual({ all: 1, ...none, heldApart: 1 });
+  });
+  test("R1565: the app changed: never held, nor held apart; a kill measured now still counts", () => {
+    const appChanged = true;
+    for (const apart of [[], ["another LethAL"]])
+      expect(state(kill(), { appChanged, apart })).toBe(`not known: ${LEDGER_WHY.appChanged}`);
+    const answeredKilled = new Map([["M1", "Changed.T"]]);
+    expect(state(kill(), { appChanged, answeredKilled })).toBe("killed by Changed.T");
+    // A reason of the row's own is said, not this one.
+    const checks = [check({ holds: [], fails: [{ row: 1, why: "red" }] })];
+    expect(state(kill(), { appChanged, checks })).toBe("not known: red");
+    // What was asked with every covering test was measured on today's app.
+    expect(state(asked(), { appChanged, outcomes: [ended("M1", "survived")] })).toBe("not-killed");
   });
   test("not held, but a test kills it in this run: still killed; not killed says nothing", () => {
     const row = kill({ notHeld: "its procedure changed" });

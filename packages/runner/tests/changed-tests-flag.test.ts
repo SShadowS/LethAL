@@ -15,6 +15,7 @@ import type {
   TestMethodRef,
   TestVerdict,
 } from "../src/backend";
+import { LEDGER_WHY } from "../src/changed-tests-ledger";
 import { NoTestChangedError } from "../src/changed-tests-older";
 import { WHY } from "../src/changed-tests-plan";
 import { RUN_AGAIN } from "../src/changed-tests-report";
@@ -254,8 +255,21 @@ async function world() {
       join(testDir, "Third.Codeunit.al"),
       `namespace Other;\n${suite(50202, { T: 1 }).replace("Tests 50202", "Tests 50200")}`,
     );
-  return { store, testDir, app, tests, third, renamed, namesake, zed, run, full: full.report };
+  return {
+    store,
+    projectDir,
+    testDir,
+    app,
+    tests,
+    third,
+    renamed,
+    namesake,
+    zed,
+    run,
+    full: full.report,
+  };
 }
+type World = Awaited<ReturnType<typeof world>>;
 const flag = { changedTests: { maxTests: 100 } };
 
 describe("--changed-tests, a whole session", () => {
@@ -370,10 +384,10 @@ describe("--changed-tests, a whole session", () => {
     expect(await go(2)).toEqual(one);
   });
 
-  test("the app changed too, or edited test code nobody is seen to reach: what holds is counted apart", async () => {
+  test("edited test code nobody is seen to reach: held apart; the app changed too: not known (R1565)", async () => {
     const w = await world();
     const held = w.full.mutants.filter((m) => m.procedureName === "Held").length;
-    const kills = { held: 0, heldApart: held };
+    const kills = { held: 0, heldApart: 0 };
     const seenByNone = (value: number) =>
       Bun.write(
         join(w.testDir, "Lone.Codeunit.al"),
@@ -391,15 +405,38 @@ describe("--changed-tests, a whole session", () => {
     if (c === undefined) throw new Error("no section");
     expect(c.planned.appChanged).toBe(true);
     expect(c.older?.kills).toMatchObject(kills);
-    expect(c.older?.apart).toHaveLength(2);
+    const open = (r: typeof c) => r.older?.notKnown.filter((x) => x.procedureName === "Held") ?? [];
+    expect(open(c)).toHaveLength(held);
+    expect(c.older?.apart).toHaveLength(1);
     const text = renderConsole(report);
     expect(text).toContain("THE APP CHANGED TOO");
+    expect(text).not.toContain("not fully proven");
     expect(text).not.toContain("Another LethAL");
     const other = { ...c, planned: { ...c.planned, otherLethal: true } };
     expect(renderConsole({ ...report, changedTests: other })).toContain(
       "Another LethAL made run 1",
     );
   });
+
+  // The mutant's own procedure did not change in any of these: with the mutant, its killer may still run into the edit.
+  test.each([
+    ["another object of the app", (w: World) => w.zed()],
+    ["a layout", (w: World) => Bun.write(join(w.projectDir, "layouts", "A.rdlc"), "new")],
+  ])(
+    "R1565: an edit of %s: no kill is held, each is not known and says why",
+    async (_what, edit) => {
+      const w = await world();
+      const held = w.full.mutants.filter((m) => m.procedureName === "Held").length;
+      await w.tests({ T: 2, N: 1 });
+      const older = async () => (await w.run(BEFORE, flag)).report.changedTests?.older;
+      expect((await older())?.kills).toMatchObject({ held, heldApart: 0 });
+      await edit(w);
+      const now = await older();
+      expect(now?.kills).toMatchObject({ held: 0, heldApart: 0 });
+      const why = now?.notKnown.filter((r) => r.procedureName === "Held").map((r) => r.why);
+      expect(why).toEqual(Array(held).fill(LEDGER_WHY.appChanged));
+    },
+  );
 
   test("a lost kill that a red test covers: lost, and the red test is named", async () => {
     const w = await world();
@@ -748,8 +785,14 @@ describe("--changed-tests, a whole session", () => {
       const { w, does, set, twins } = await older("U");
       set(assign);
       const { older: o } = await section(w, does);
-      expect(open(o).map((r) => [r.why, r.mutants.length])).toEqual(
+      const rows = open(o);
+      expect(rows.filter(twin).map((r) => [r.why, r.mutants.length])).toEqual(
         Array(twins).fill([WHY.notProven, 2]),
+      );
+      // The one on line 6 is known; only another app takes its proof away (R1565).
+      const appChanged = /source_sha256/.test(assign);
+      expect(rows.filter((r) => !twin(r)).map((r) => [r.why, r.mutants.length])).toEqual(
+        appChanged ? [[LEDGER_WHY.appChanged, 1]] : [],
       );
     });
 
