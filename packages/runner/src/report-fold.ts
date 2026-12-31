@@ -15,6 +15,7 @@ import {
   type RefusedExcludedFile,
   buildExcludedSites,
 } from "./excluded-sites";
+import type { OtherFiles } from "./files-in-app";
 import type { HybridBatchDecision, HybridGiven, HybridRecord } from "./hybrid-run";
 import type { IsolationChoiceRow } from "./isolation-auto";
 import type { ChangedSinceSource, LineRange } from "./line-filter";
@@ -373,6 +374,8 @@ export interface FoldedReport {
   readonly sourceSha256?: string;
   /** PR-556 — see `SessionReport.testSourceSha256`. */
   readonly testSourceSha256?: string;
+  /** R1567 — see `SessionReport.otherFiles`. */
+  readonly otherFiles?: OtherFiles;
   /** PR-559 — see `SessionReport.bcBuild` / `controlVersion`. */
   readonly bcBuild?: string;
   readonly controlVersion?: string;
@@ -748,6 +751,7 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
   let numbering: FoldedNumbering | undefined;
   let sourceSha256: string | undefined;
   let testSourceSha256: string | undefined;
+  let otherFiles: OtherFiles | undefined;
   let bcBuild: string | undefined; // PR-559
   let controlVersion: string | undefined;
   let testAlSetSha256: string | undefined;
@@ -1069,6 +1073,7 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
       case "session-finished":
         sawSessionFinished = true;
         totalMs = e.elapsedMs;
+        otherFiles = e.otherFiles;
         break;
       case "tests-testpage-refused":
         // R-236c: the session's scan. The Set means a baseline row naming the same test adds
@@ -1850,6 +1855,7 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
     ...(numbering !== undefined ? { numbering } : {}),
     ...(sourceSha256 !== undefined ? { sourceSha256 } : {}),
     ...(testSourceSha256 !== undefined ? { testSourceSha256 } : {}),
+    ...(otherFiles !== undefined ? { otherFiles } : {}),
     ...(bcBuild !== undefined ? { bcBuild } : {}),
     ...(controlVersion !== undefined ? { controlVersion } : {}),
     ...(testAlSetSha256 !== undefined ? { testAlSetSha256 } : {}),

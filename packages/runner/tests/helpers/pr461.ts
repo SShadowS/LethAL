@@ -47,6 +47,8 @@ export function writeProject(methods: readonly number[]): string {
 
 export function writeTests(): string {
   const testDir = mkdtempSync(join(tmpdir(), "pr461-tests-"));
+  // R1567: a test project without one is "not known", and a confirm run refuses that.
+  writeFileSync(join(testDir, "app.json"), JSON.stringify({ name: "T", publisher: "x" }));
   writeFileSync(
     join(testDir, "T.Codeunit.al"),
     'codeunit 50050 "T"\n{\n    Subtype = Test;\n\n    [Test]\n    procedure T1()\n    begin\n    end;\n}\n',

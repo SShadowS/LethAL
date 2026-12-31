@@ -2775,6 +2775,42 @@
     "testSourceSha256": {
       "type": "string"
     },
+    "otherFiles": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "app",
+        "tests"
+      ],
+      "properties": {
+        "app": {
+          "anyOf": [
+            {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tests": {
+          "anyOf": [
+            {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
     "testAlSetSha256": {
       "type": "string"
     },

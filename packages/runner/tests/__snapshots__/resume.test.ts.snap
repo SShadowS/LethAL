@@ -937,6 +937,10 @@ exports[`C02-04 characterization R192: the resumed run reuses batch 1's baseline
     },
     {
       "event": {
+        "otherFiles": {
+          "app": {},
+          "tests": {},
+        },
         "seq": 42,
         "type": "session-finished",
       },

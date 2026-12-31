@@ -5072,6 +5072,42 @@
         "elapsedMs": {
           "type": "number"
         },
+        "otherFiles": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "app",
+            "tests"
+          ],
+          "properties": {
+            "app": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "tests": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        },
         "seq": {
           "type": "number"
         },

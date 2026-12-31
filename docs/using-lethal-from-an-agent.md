@@ -674,6 +674,8 @@ placeholder), when no other code ran just before it. A lost answer looks the sam
     coverage, which may miss a test that does reach the mutant (R1328, not decided).
   - `--confirm-from` never re-checks a mutant that v3 killed. v3 runs tests as a client session and bcdev does not, so a kill that
     exists only in a client session stays in the merged result (R895).
+  - After an edit of the app or the tests, a layout or a translation too, make the v3 report again: else the BC run and the merge refuse with
+    `confirm-source-mismatch` (R1567). A v3 report from a LethAL before R1567 is refused as well.
   - Both runs must leave out the same tests. `--exclude-test` works on bcdev only, so a v3 report cannot match a BC run that uses
     it: narrow both runs with the same `--tests-only` instead.
   - **Its limit:** the mark rests on one partner codeunit, where it would have marked all 9 survivors that BC refuted (R1406). A refused
@@ -1479,8 +1481,10 @@ not known:
   `al-runner-v3-other-bc-build`: a test can then be answered from the wrong build, or run on the wrong .NET. The warning names the ways out. A change of these builds during a run stops it, and after one a resume goes on from scratch.
 - **Not compared: the installed .NET, and what al-runner downloaded itself** (R1536). After an update of the installed .NET, use neither
   `--resume` nor `--skip-known-survivors`.
-- **`--hybrid-from`, which is experimental, compares less between runs** (R1528). It does not see a replaced .NET DLL or a changed layout,
-  translation, resource or permission file: make the al-runner report again first.
+- **`--confirm-from`, `confirm-merge` and `--hybrid-from` (experimental) compare less between runs** (R1567, R1528). They refuse after an
+  edit of the app, of the tests, or of a layout, translation, resource or permission file. They do not see a replaced .NET DLL, a replaced
+  dependency package, another AL compiler or another build of LethAL: make the al-runner report again first. When a file of the test project
+  changes during a run, the run warns `test-files-changed-during-run`, and both refuse that run.
 - **Every file in the app folder that LethAL copies into its build counts,** a log or an earlier run's `--progress-out` file too. Only the
   run's own output files are left out. Write logs and reports outside the app folder.
 - **After such an edit, `resume-kills-measured-again`** says at the end how many old kills were killed again and how many were not.
