@@ -176,9 +176,11 @@ describe("R1573: the test project's files that are not AL", () => {
     expect(was).toMatch(/^[0-9a-f]{64}$/);
     expect(await testFilesDigest(project({ "data/expected.xml": "<a/>" }), [])).toBe(was);
     expect(await testFilesDigest(project({ "data/expected.xml": "<b/>" }), [])).not.toBe(was);
-    expect(
-      await testFilesDigest(project({ "data/expected.xml": "<a/>", "data/more.xml": "<a/>" }), []),
-    ).not.toBe(was);
+    // In a resource folder every file counts, also of a kind that beside the app does not.
+    for (const more of ["data/more.xml", "data/noextension", "data/note.md"])
+      expect(
+        await testFilesDigest(project({ "data/expected.xml": "<a/>", [more]: "<a/>" }), []),
+      ).not.toBe(was);
     expect(
       await testFilesDigest(project({ "data/expected.xml": "<a/>", "notes.md": "x" }), []),
     ).toBe(was);
