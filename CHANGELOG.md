@@ -11,6 +11,11 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 
 ## [Unreleased]
 
+**What you must do once after this update** (R1532, R1541, R1573): start one new full `lethal run` for each project, without
+`--resume` and without `--skip-known-survivors`. The mutants and the test digests of older runs do not match those of this version, so `--resume`
+and `lethal verify` refuse such a run and `--skip-known-survivors` measures every mutant again; after the new run all three work as
+before. If you keep a file of equivalence marks, check each mark against the new report, and then set `"identityScheme": 51` in that file.
+
 ### Added
 
 - **`lethal run --changed-tests`: did an edit of the tests lose a kill?** On al-runner v3 only. It compares today's tests with
