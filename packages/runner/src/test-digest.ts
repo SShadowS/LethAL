@@ -276,8 +276,7 @@ export function subscriberFold(
     st.fallback ??= `${damaged} has parse damage, which can hide a subscriber codeunit`;
   // The model does not hold such an object, so it is walked from nowhere either.
   const split = [...model.facts].find(([, f]) => f.splitHeader)?.[0];
-  if (split !== undefined)
-    st.fallback ??= `${split} has an object whose header is split by #if`;
+  if (split !== undefined) st.fallback ??= `${split} has an object whose header is split by #if`;
   return { hash: sha256(lines.sort().join("\n")), fallback: st.fallback, reached: st, missed };
 }
 

@@ -20,10 +20,10 @@ import {
   treeTestsWithOffsets,
 } from "../src/discovery";
 import type { RunEvent } from "../src/events";
+import { normalizeSource, sha256 } from "../src/file-facts";
 import { type SessionConfig, runSession } from "../src/orchestrator";
 import { sessionFingerprint, testDiscoveryMarker } from "../src/resume";
 import { ResultsStore } from "../src/store";
-import { normalizeSource, sha256 } from "../src/file-facts";
 import { testDigestsOfSources, walkTest } from "../src/test-digest";
 import {
   TestAppDiffersError,

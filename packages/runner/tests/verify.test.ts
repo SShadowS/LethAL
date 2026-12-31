@@ -29,6 +29,8 @@ import * as discoveryModule from "../src/discovery";
 import { discoverTests } from "../src/discovery";
 import { EquivalenceMarksError } from "../src/equivalence-marks";
 import { explain } from "../src/explain";
+import { sha256 } from "../src/file-facts";
+import { testFilesDigest } from "../src/files-in-app";
 import { bundleOfParts } from "../src/installed-bundle";
 import { NamedMutantError, type NamedMutantRequest } from "../src/named-mutants";
 import { type NamedMutantsConfig, appFilesOf } from "../src/orchestrator";
@@ -36,8 +38,6 @@ import type { MutantOutcome, SessionOutcome, SessionReport } from "../src/report
 import { identityKeyOf, serializeKey, testKeyOf } from "../src/selection";
 import { type MutantVerdict, ResultsStore } from "../src/store";
 import { type PublishedTestApp, TestAppError } from "../src/test-app-publish";
-import { sha256 } from "../src/file-facts";
-import { testFilesDigest } from "../src/files-in-app";
 import { TEST_DIGEST_SCHEME, testDigests, testDigestsOfModel } from "../src/test-digest";
 import { TestPageScanError, buildTestAppModel, readTestAppSources } from "../src/testpage-scan";
 import { TESTPAGE_REFUSED_DIAGNOSIS } from "../src/testpage-unsupported";
@@ -2655,10 +2655,17 @@ describe("C02-09: gap ids", () => {
           sent.push(
             cfg.requests.flatMap((r) => r.methods.map((t) => `${t.codeunitName}.${t.method}`)),
           );
+          const green = (cfg.rerunOnUnmutated ?? []).map((ref) => ({
+            ref,
+            outcome: "pass" as const,
+            fresh: true,
+            sessionId: 90,
+            testRunsBefore: 0,
+          }));
           return {
             outcomes: [{ mutant: entry("M0001"), verdict: "survived", batchIndex: 0 }],
-            baseline: [],
-            rerun: [],
+            baseline: green,
+            rerun: green,
           };
         },
       });

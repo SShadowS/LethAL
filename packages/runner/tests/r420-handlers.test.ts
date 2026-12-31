@@ -297,8 +297,9 @@ const OBS = `codeunit 50200 "Obs"
 /** OBS under 099e6231's code (before part 2), with `INPUTS`: T's digest, the codeunit's parts hash
  *  and Helper's span hash. Reproduced from that commit's tree, not from this file's code. */
 const OBS_BEFORE_R420 = {
-  // R-385: scheme tag v2 -> v3, the hash unchanged.
-  digest: "v5:e0432f64ad4b2dc3fc0b0a934bc1023d3ebb58f27b2480fa29612eeed6917d61",
+  // R1541 (v5): moved once, by the `T` line, because this codeunit holds an `#if`. The two hashes
+  // below are still 099e6231's.
+  digest: "v5:2a8d398f26e91a1d48a4d12e04d5416a67cf17b7f4d9c1330ebc746a52ceb1c4",
   parts: "516f3dd855cebc5a",
   helperSpan: "ff25a5070a8e3890",
 };
@@ -380,7 +381,8 @@ describe("R420 part 2: no committed fixture's digest moves", () => {
     "fixtures/sandbox-symbols-tests",
     "fixtures/sandbox-tests",
   ];
-  // Recorded under 099e6231, before this change. Every digest, and every procedure's span hash
+  // R1541 (v5): every tag moved, and the hash behind it only for the two tests of sandbox-tests,
+  // whose file has a `using`. Recorded under 099e6231, before this change. Every digest, and every procedure's span hash
   // and object's parts hash (those of procedures no test reaches included). A deliberate fixture
   // edit re-records with `bun test --update-snapshots packages/runner/tests/r420-handlers.test.ts`.
   for (const project of PROJECTS) {
