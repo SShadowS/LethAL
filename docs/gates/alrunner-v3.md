@@ -62,11 +62,13 @@ The legs:
   - The update script runs both legs from the commit `current` was last gated on. Their files are in `V3_GATE_INPUT_FILES`
     since R1577, so after a change to them the script first gates `current` again by itself. `--regate <merge>` does the
     same at once.
+  - A carried EM record (R1371) does not read the file again: its sha256 is part of EM's hashed code.
 - R1577, `current` moves only when legs SC and EM matched too. Both run on the candidate, with its own sidecar, after the
   gate's legs and before anything of the build is written.
   - SC must read `matches`, and so must both EM keys. A reading that is missing, not run or `unmeasurable` makes the build
     `held`: no `.gated`, no row, `current` stays. `diverged` on SC passes only when `current`'s own record reads `diverged`.
-  - The way out of such a hold is a change on master, then a rejudge. There is no switch.
+  - The way out of such a hold is a change on master, then a rejudge. There is no switch. When a leg only could not run (no
+    network for the sidecar build, a timeout), gate `current` at a newer master commit (`--regate`), then rejudge.
   - A build that a leg or a known pair (R1484) holds still gets both readings. A `gate-fail` or `infra-fail` runs neither.
   - A re-gate of `current` is never held by them: there is no build to stay on. It says so loudly.
 - R1577, the script's output ends with one block, `MUST READ`, in every mode that can move or re-gate `current`. Its first
@@ -74,11 +76,13 @@ The legs:
   - al-runner's own `warning:` lines that the last gate log of `current` does not have, in full. They are listed; they do
     not hold a build.
   - Legs SC and EM, key by key, beside what `current`'s record says.
-  - Fields of `current`'s record that the new record lacks.
+  - Fields of `current`'s record that the new record lacks, and facts that read `matches` there and do not now.
   - How many other log lines differ, and where they are (`log-differences.txt`, beside the kept gate log). Times, durations,
-    ids, folders and build names are masked; counts are not.
+    ids, folders, build names and the values drawn from a seed are masked; counts are not, but for those on the two timing
+    lines of a leg.
   - No log of `current`'s own binary to compare with: the block says so by name.
-  - A carried EM record (R1371) does not read the file again: its sha256 is part of EM's hashed code.
+  - A gate that did not end in a pass, a pass that did not move `current` because it is in use, a failed download, a track
+    that threw. A run that was killed prints no block at all: a missing block is itself a fault.
 - PR-680 (R1327 step 3 prerequisite), leg EM: run by the update script after leg SC (never on a refresh
   or a private gate; since R1577 it can hold a candidate, see above) as `timeout <ECHO_MODE_TIMEOUT_S> bun scripts/al-runner-v3-echo-mode-facts.ts
   --bin <binary> --out <file> --assembly-dir <dir> ... --probe-assembly <name> --probe-type <type>`, on the build WITH its

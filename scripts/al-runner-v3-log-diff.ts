@@ -69,17 +69,23 @@ export interface MustRead {
   /** Against the last gate log of `current`, or why there is none to compare with. */
   differences?: LogDifferences | { readonly notCompared: string };
   diffFile?: string;
-  /** Fields that `current`'s record has and the new record lacks. */
+  /** What `current`'s record has and the new record lost (`lostFields`). */
   missing?: readonly string[];
+  /** How a pass ended. A gate that ended any other way leaves it undefined, and the block says so. */
+  end?: { readonly text: string; readonly bad: boolean };
 }
 
 /**
  * The block that ends the update script's output. Always printed: an absent block must never read as "nothing". Its first
  * line says whether there is something to read.
  */
-export function mustReadBlock(gates: readonly MustRead[]): string {
-  if (gates.length === 0) return "MUST READ: nothing: no gate ran";
-  let something = false;
+export function mustReadBlock(
+  gates: readonly MustRead[],
+  troubles: readonly string[] = [],
+): string {
+  if (gates.length === 0 && troubles.length === 0)
+    return "MUST READ: no gate ran; the lines above say why";
+  let something = troubles.length > 0;
   const out: string[] = [];
   const say = (bad: boolean, text: string): void => {
     something ||= bad;
@@ -87,6 +93,8 @@ export function mustReadBlock(gates: readonly MustRead[]): string {
   };
   for (const g of gates) {
     out.push(`${g.tag}:`);
+    if (g.end === undefined) say(true, "it did not end in a pass; the lines above say why");
+    else say(g.end.bad, g.end.text);
     const d = g.differences;
     if (d === undefined) say(true, "gate log: not compared, the gate gave no result");
     else if ("notCompared" in d) say(true, `gate log: NOT COMPARED: ${d.notCompared}`);
@@ -100,7 +108,8 @@ export function mustReadBlock(gates: readonly MustRead[]): string {
     if (g.missing === undefined) say(true, "the gate record: none was written");
     else if (g.missing.length === 0)
       say(false, "the gate record: every field of current's is there");
-    else say(true, `the gate record lacks what current's has: ${g.missing.join(", ")}`);
+    else say(true, `the gate record lost what current's has: ${g.missing.join(", ")}`);
   }
+  for (const t of troubles) say(true, t);
   return [`MUST READ: ${something ? "the lines marked !!" : "nothing, all ok"}`, ...out].join("\n");
 }

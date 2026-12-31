@@ -47,8 +47,8 @@ export const V3_O1_LEG = "O1";
  * it would still give one row per entry, so `--isolate-tests` would read clean while state leaked.
  * Raw requests on one daemon: a whole-codeunit entry, the control that shows the probe can see a
  * leak, then each test as its own entry. The codeunit is `ISO_PROBE_AL`, added to a scratch copy of
- * `fixtures/sandbox-order-tests`, as a fixture file would move R-307's golden list. Not in
- * `V3_GATE_LEGS`, so a build gated before this leg stays gated; every gate runs it from now on.
+ * `fixtures/sandbox-order-tests`, as a fixture file would move R-307's golden list. In
+ * `V3_GATE_LEGS` since R1577.
  */
 export const V3_ISO_LEG = "ISO";
 export const ISO_CODEUNIT = 77056;

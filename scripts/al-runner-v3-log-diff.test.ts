@@ -60,11 +60,13 @@ describe("R1577: the block at the end", () => {
     differences: { newWarnings: [], lines: ["+ 1\tx"] },
     diffFile: "/d/log-differences.txt",
     missing: [],
+    end: { text: "passed; moved", bad: false },
   };
 
   // Red: return "" when there is nothing.
   test("with nothing to read it says so; it is never empty", () => {
-    expect(mustReadBlock([])).toBe("MUST READ: nothing: no gate ran");
+    expect(mustReadBlock([])).toBe("MUST READ: no gate ran; the lines above say why");
+    expect(mustReadBlock([clean], ["a track failed"])).toStartWith("MUST READ: the lines marked");
     const t = mustReadBlock([clean]);
     expect(t).toStartWith("MUST READ: nothing, all ok\n");
     expect(t).toContain("1 line(s), /d/log-differences.txt");
@@ -76,11 +78,13 @@ describe("R1577: the block at the end", () => {
     const { readings: _r, ...noReadings } = clean;
     const { missing: _m, ...noRecord } = clean;
     const { differences: _d, ...noDiff } = clean;
+    const { end: _e, ...noEnd } = clean;
     for (const [gate, text] of [
       [{ ...clean, readings: [{ text: "leg SC: unmeasurable", bad: true }] }, "leg SC: unmeas"],
       [{ ...clean, differences: { newWarnings: ["warning: w"], lines: [] } }, "warning: w"],
       [{ ...clean, differences: { notCompared: "no log" } }, "gate log: NOT COMPARED: no log"],
-      [{ ...clean, missing: ["echoDropFacts.b"] }, "lacks what current's has: echoDropFacts.b"],
+      [{ ...clean, missing: ["echoDropFacts.b"] }, "lost what current's has: echoDropFacts.b"],
+      [noEnd, "it did not end in a pass"],
       [noReadings, "legs SC and EM: not run"],
       [noRecord, "the gate record: none was written"],
       [noDiff, "gate log: not compared"],

@@ -57,7 +57,8 @@
  * 5. R1577: `current` moves only onto a build on which legs SC and EM matched too. They run on the candidate before anything
  *    of it is written; one that is missing, not run or `unmeasurable` makes the build `held`.
  * 6. The output ends with one block, `MUST READ`: al-runner's own new `warning:` lines, legs SC and EM, fields the new record
- *    lacks, and where the other log differences are. It is always there, also when there is nothing to read.
+ *    lacks, and where the other log differences are. It is there also when there is nothing to read; only a run that was
+ *    killed, or never got its heavy slot, prints none, so a missing block is itself a fault.
  * `--regate <commit>`: gate the CURRENT build at a new LethAL commit; on pass `.gated` takes it.
  * The script's ONE commit: `publishToMaster` adds ledger rows to the gated-builds data file (R814),
  * from its own worktree, never forced. A row holds no reading, so it cannot move a verdict.
@@ -212,6 +213,9 @@ export const V3_GATE_INPUT_FILES = [
   "packages/runner/src/al-runner-v3-sidecar-fact.ts",
   "packages/runner/src/al-runner-v3-echo-mode.ts",
   "packages/runner/src/al-runner-v3-service-file.ts",
+  "packages/runner/src/al-runner-v3-entries.ts",
+  "packages/runner/src/al-runner-v3-seed.ts",
+  "packages/runner/src/al-runner-v3-assembly-fingerprint.ts",
 ] as const;
 
 export type Outcome = "pass" | "held" | "gate-fail" | "infra-fail";
@@ -423,7 +427,7 @@ export async function stageWithSidecar(
  * PR-676 (R1327 step 1): leg SC. The sidecar-channel fact on `on.binary` (it has its .NET sidecar beside it), as
  * `{ [SIDECAR_FACT]: verdict }` for `.gated`'s `sidecarFacts`. With no sidecar (`on.note`), a run that throws, or an answer
  * that is not a verdict, the reading is `unmeasurable` (never `matches`), with a log line saying why. `undefined` only when
- * the deps have no `sidecarFact` (test rigs): nothing is recorded. Never throws; never changes the gate's outcome.
+ * the deps have no `sidecarFact` (test rigs): nothing is recorded. Never throws; `judgeReadings` decides (R1577).
  * `policyBlobSha`: the al-runner policy file the reading was taken under (review: step 2 compares it with the build's),
  * only with a verdict the run gave.
  */
@@ -662,8 +666,8 @@ export async function carryEchoMode(
 
 /**
  * PR-680: leg EM. Runs the echo-mode facts on `on.binary` (it has its .NET sidecar beside it) and returns what a record
- * may carry (`EchoModeRecord`), or `undefined` when nothing is to be written. Never throws and never changes the gate's
- * outcome. A key is taken ONLY from an output entry with `measured: true` and `matches`. With no echo-mode entry in the gate
+ * may carry (`EchoModeRecord`), or `undefined` when nothing is to be written. Never throws; `judgeReadings`
+ * decides (R1577). A key is taken ONLY from an output entry with `measured: true` and `matches`. With no echo-mode entry in the gate
  * config, nothing is run (both keys unmeasurable, no daemon). Refused by name (a log line, no keys): an output file that was
  * not written by this run (the file is deleted first), one that names another binary's sha256 than the build's, one whose
  * sidecar sha256 is not the sidecar this pass records, and one whose assembly folder list is not the gate config's.
@@ -841,30 +845,41 @@ export function judgeReadings(
   ];
 }
 
-/** R1577: the fields, and the keys inside a field, that `was` has and `now` lacks. */
-export function missingFields(was: GatedBuild, now: GatedBuild): string[] {
+/**
+ * R1577: the fields, and the keys inside a field, that `was` has and `now` lacks, and the facts that read `matches` in `was`
+ * and something else in `now`.
+ */
+export function lostFields(was: GatedBuild, now: GatedBuild): string[] {
   const isMap = (v: unknown): v is Record<string, unknown> =>
     typeof v === "object" && v !== null && !Array.isArray(v);
   const n: Readonly<Record<string, unknown>> = { ...now };
   return Object.entries(was).flatMap(([k, v]) => {
-    if (k === "dir") return []; // `readCurrentGated`'s own, never in a record
+    // `dir` is `readCurrentGated`'s own. A build that came as a binary has no tarball. No `echoModeStatus` is good news.
+    if (k === "dir" || k === "tarballSha256" || k === "echoModeStatus") return [];
     const to = n[k];
     if (to === undefined) return [k];
-    return isMap(v) && isMap(to)
-      ? Object.keys(v).flatMap((x) => (to[x] === undefined ? [`${k}.${x}`] : []))
-      : [];
+    if (!isMap(v) || !isMap(to)) return [];
+    return Object.entries(v).flatMap(([x, was1]) => {
+      if (to[x] === undefined) return [`${k}.${x}`];
+      return was1 === "matches" && to[x] !== "matches"
+        ? [`${k}.${x} (matches, now ${String(to[x])})`]
+        : [];
+    });
   });
 }
 
 /** R1577: what a person must read of every gate this process ran; the script ends its output with it. */
 const mustRead: MustRead[] = [];
+/** R1577: what went wrong outside a gate (a failed download, a track that threw), for the same block. */
+const troubles: string[] = [];
 
 /** R1577: the block that ends the script's output (`mustReadBlock`). */
-export const mustReadText = (): string => mustReadBlock(mustRead);
+export const mustReadText = (): string => mustReadBlock(mustRead, troubles);
 
 /** R1577: test seam: forget every gate (each test starts clean). */
 export function resetMustRead(): void {
   mustRead.length = 0;
+  troubles.length = 0;
 }
 
 /**
@@ -1422,6 +1437,7 @@ async function gatedWithAllLegs(
   const stale = `${deps.now()} ${what}: stale-gated: ${staleCause(current.lethalCommit, missing)}`;
   const cannot = await selfCannotServe(deps, self, current);
   if (cannot !== undefined) {
+    troubles.push(`${what}: not gated: this script's commit ${self} ${cannot}`);
     await deps.log(
       `${stale}; this script's commit ${self} ${cannot}: not gated; run it from a current master checkout, or \`--regate <master commit>\``,
     );
@@ -1909,7 +1925,9 @@ export async function gateOne(
             ? { notCompared: "this gate kept no log" }
             : logDifferences(before.text, text);
       if ("lines" in read.differences)
-        await writeFile(join(work, LOG_DIFF_FILE), `${read.differences.lines.join("\n")}\n`);
+        await writeFile(join(work, LOG_DIFF_FILE), `${read.differences.lines.join("\n")}\n`).catch(
+          (err) => deps.log(`${deps.now()} ${tag}: ${LOG_DIFF_FILE}: ${String(err)}`),
+        );
     }
     const keep = async (dir: string, prefix = "") => {
       for (const [from, file] of [
@@ -1919,8 +1937,10 @@ export async function gateOne(
         [join(work, "serve-keep-clean.json"), "serve-keep-clean.json"],
         [join(work, LOG_DIFF_FILE), LOG_DIFF_FILE],
       ] as const) {
-        // R1389: the folder may hold an earlier run's raw rows; beside this run's gate.log they would mislead.
-        const stale = file === "serve-keep-clean.json" && !existsSync(from);
+        // R1389: the folder may hold an earlier run's raw rows; beside this run's gate.log they would mislead. R1577: so would
+        // its log differences.
+        const stale =
+          (file === "serve-keep-clean.json" || file === LOG_DIFF_FILE) && !existsSync(from);
         if (!stale && !existsSync(from)) continue;
         try {
           if (stale) {
@@ -2006,7 +2026,7 @@ export async function gateOne(
     if (outcome === "held") {
       await keepHeld();
       await deps.log(
-        `${deps.now()} ${tag}: HELD for the orchestrator: every difference is a move toward BC or a named refusal; read the receipt's lines; re-pre-commit, then re-gate`,
+        `${deps.now()} ${tag}: HELD for the orchestrator: every difference is a move toward BC or a named refusal; read the receipt's lines; re-pre-commit, then re-gate. A leg that has no subject needs a new one (R1522)`,
       );
       return "held";
     }
@@ -2034,7 +2054,7 @@ export async function gateOne(
     if (movesCurrent && deps.readingsDecide && lost.length > 0) {
       await keepHeld();
       await deps.log(
-        `${deps.now()} ${tag}: HELD: ${lost.length} reading(s) of legs SC and EM lost: current not moved, no .gated, no row; the way on is a change on master, then a rejudge (R1577)`,
+        `${deps.now()} ${tag}: HELD: ${lost.length} reading(s) of legs SC and EM lost: current not moved, no .gated, no row; the way on is a change on master, or when a leg could only not run, \`--regate <newer master commit>\`; then \`--edge-rejudge\` (a main build: \`--main\` again) (R1577)`,
       );
       return "held";
     }
@@ -2180,6 +2200,7 @@ export async function gateOne(
           : `${tag.replace(/^v/, "")}-${/\(([0-9a-f]+)\)/.exec(version)?.[1] ?? "unknown"}`;
     const dest =
       dirName === undefined ? await readlink(join(root, "current")) : join(root, dirName);
+    const newFolder = !existsSync(dest);
     if (dirName !== undefined) {
       await mkdir(dest, { recursive: true });
       await cp(binary, join(dest, "al-runner"));
@@ -2233,6 +2254,8 @@ export async function gateOne(
       read.readings = [...(read.readings ?? []), { text: why, bad: true }];
       if (movesCurrent && deps.readingsDecide) {
         await keepHeld();
+        // A build's folder means "it passed" (`--main` refuses one that exists), so the one this run made goes again.
+        if (newFolder) await rm(dest, { recursive: true, force: true });
         await deps.log(
           `${deps.now()} ${tag}: HELD: ${why}: current not moved, no .gated, no row (R1577)`,
         );
@@ -2283,7 +2306,7 @@ export async function gateOne(
       gatedAt: deps.now(),
     };
     await writeFile(join(dest, ".gated"), `${JSON.stringify(next, null, 2)}\n`);
-    read.missing = missingFields(gated, next);
+    read.missing = lostFields(gated, next);
     if (emWhy !== undefined)
       await deps.log(
         `${deps.now()} ${tag}: EM: ${emWhy}: not a full pass (no echo-drop:sidecar+... keys recorded; R1371)`,
@@ -2334,10 +2357,12 @@ export async function gateOne(
         );
       }
       if (!movesCurrent) {
+        read.end = { text: "passed; `current` stays, as it should for this build", bad: false };
         await deps.log(`${deps.now()} ${tag}: passed; current stays${emPass}`);
         return "pass";
       }
       if (await deps.inUse()) {
+        read.end = { text: "passed, but `current` NOT moved: it is in use", bad: true };
         await deps.log(
           `${deps.now()} ${tag}: passed; deferred: in use (current not moved)${emPass}`,
         );
@@ -2346,8 +2371,9 @@ export async function gateOne(
       const tmp = join(root, `current.${randomUUID()}`);
       await symlink(dest, tmp);
       await rename(tmp, join(root, "current"));
+      read.end = { text: `passed; \`current\` moved to ${dest}`, bad: false };
       await deps.log(`${deps.now()} ${tag}: current -> ${dest} (a line for R586)${emPass}`);
-    }
+    } else read.end = { text: `\`current\` passed again at ${commit}`, bad: false };
     return "pass";
   } finally {
     await rm(work, { recursive: true, force: true }).catch(() => {});
@@ -3076,6 +3102,7 @@ async function edgeLocked(deps: UpdateDeps & EdgeDeps): Promise<EdgeResult> {
     try {
       fetched = await deps.download(tag, dl);
     } catch (err) {
+      troubles.push(`${tag}: the download failed: ${String(err).slice(0, 200)}`);
       await deps.log(`${deps.now()} ${tag}: infra-fail: download: ${String(err)}`);
       return infra(deps, tag);
     }
@@ -3169,6 +3196,7 @@ async function dailyGate(
     try {
       return await f();
     } catch (err) {
+      troubles.push(`daily: the ${what} track failed: ${String(err).slice(0, 200)}`);
       await deps.log(`${deps.now()} daily: the ${what} track failed: ${String(err)}`);
       return failed;
     }
@@ -4140,6 +4168,9 @@ export async function dispatchUpdate(
   const noBlock = m.mode === "pin-digests" || m.mode === "refresh-rows" || m.mode === "private";
   try {
     await dispatchMode(m, h);
+  } catch (err) {
+    troubles.push(`the run stopped: ${String(err).slice(0, 200)}`);
+    throw err;
   } finally {
     if (!noBlock) say(mustReadText());
   }

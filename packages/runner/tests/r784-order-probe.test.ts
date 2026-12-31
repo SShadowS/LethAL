@@ -43,9 +43,9 @@ describe("R857: leg ISO's judge", () => {
     const empty = [{ name: "Codeunit77056.R2ReadDate", message: "" }];
     expect(judgeIsolateProbe(reader(LEAK), empty)).toContain("does not isolate");
   });
-  test("the leg runs in every default set, and stays out of V3_GATE_LEGS", () => {
+  test("the leg runs in every default set, and decides the gate (R1577)", () => {
     expect(v3DefaultLegs({ cdo: false, tables: false })).toContain("ISO");
-    expect(V3_GATE_LEGS as readonly string[]).not.toContain("ISO");
+    expect(V3_GATE_LEGS as readonly string[]).toContain("ISO");
   });
 });
 

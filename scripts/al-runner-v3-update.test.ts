@@ -74,9 +74,9 @@ import {
   isUnderRoot,
   judgeReadings,
   legEchoMode,
+  lostFields,
   mainOnce,
   mergeEchoDropFacts,
-  missingFields,
   movesUnder,
   mustReadText,
   parseGateLegs,
@@ -3461,7 +3461,7 @@ linuxOnly("R814: the two tracks", () => {
           echoModeFacts: realish(ALL_MATCH, { sidecarSha256: sha("dll") }),
         });
         expect([r.out, r.moved]).toEqual(["held", false]);
-        expect(existsSync(join(root, EDGE_DIR, ".gated"))).toBe(false);
+        expect(existsSync(join(root, EDGE_DIR))).toBe(false); // Red: leave the half-written folder
         expect(await ledger()).toEqual([]);
         expect(r.logs).toContain("but legs SC and EM ran with");
       });
@@ -3521,18 +3521,55 @@ linuxOnly("R814: the two tracks", () => {
       });
 
       // Red: compare only the top level, or list `dir`.
-      test("missing fields are named, the keys inside a field too", () => {
+      // Red also: drop the `matches` comparison.
+      test("lost fields are named, the keys inside a field and a lost `matches` too", () => {
         const was = {
           dir: "/x",
+          tarballSha256: "t",
           dotnetSidecarNote: "n",
           sidecarFacts: { [SC]: "matches" },
           echoDropFacts: { a: "matches", b: "matches" },
+          batchFacts: { c: "matches", d: "diverged" },
         };
-        expect(missingFields(was as never, { echoDropFacts: { a: "matches" } } as never)).toEqual([
+        const now = { echoDropFacts: { a: "matches" }, batchFacts: { c: "diverged", d: "gone" } };
+        expect(lostFields(was as never, now as never)).toEqual([
           "dotnetSidecarNote",
           "sidecarFacts",
           "echoDropFacts.b",
+          "batchFacts.c (matches, now diverged)",
         ]);
+      });
+
+      // Red: leave `read.end` unset on the deferral, or drop the `troubles.push` of the failed download.
+      test("a pass that did not move `current`, and a failed download, are both things to read", async () => {
+        const r = await run({}, { inUse: true });
+        expect([r.out, r.moved]).toEqual(["pass", false]);
+        expect(mustReadText()).toContain("!! passed, but `current` NOT moved: it is in use");
+
+        const d = await run({
+          download: async () => {
+            throw new Error("HTTP 502");
+          },
+        });
+        expect(d.out).toBe("infra-fail");
+        expect(mustReadText()).toStartWith("MUST READ: the lines marked !!");
+        expect(mustReadText()).toContain("the download failed: Error: HTTP 502");
+      });
+
+      // Red: hold only on the edge path.
+      test("a --main build that lost SC is held too", async () => {
+        const bin = await setupEdge();
+        const before = await current();
+        const f = fake({
+          outcome: "pass",
+          pinApplied: ROOT_PIN,
+          realSha: true,
+          version: "al-runner 3.0.0-alpha.14+main.20261120 (9835579c6)",
+        });
+        const deps = withEm(f.deps, { ...good, sidecarFact: sc("unmeasurable") });
+        expect(await mainOnce(deps, bin)).toBe("held");
+        expect(await current()).toBe(before);
+        expect(existsSync(join(root, "main-9835579c6"))).toBe(false);
       });
     });
 
@@ -5717,9 +5754,30 @@ describe("PR-226: parseUpdateArgs and dispatchUpdate (the one strict dispatcher)
     ];
     for (const [argv, want] of cases) {
       const { ran, h } = counters();
-      await dispatchUpdate(argv, h);
+      await dispatchUpdate(argv, h, () => {});
       expect(ran, argv.join(" ")).toEqual([want]);
     }
+  });
+
+  // Red: print the block outside the `finally`, drop the `catch`, or print it in a mode that moves nothing.
+  test("R1577: the block is the last thing said, after a throw too, and only in modes that can touch `current`", async () => {
+    const said: string[] = [];
+    const say = (t: string) => void said.push(t);
+    for (const argv of [
+      ["--pin-digests"],
+      ["--refresh-rows", "a"],
+      ["--root", "/r", "--local-candidate", "/c"],
+    ])
+      await dispatchUpdate(argv, counters().h, say);
+    expect(said).toEqual([]);
+    resetMustRead();
+    for (const argv of [[], ["--edge"], ["--main", "/b"], ["--regate", FULL]])
+      await dispatchUpdate(argv, counters().h, say);
+    expect(said).toEqual(Array(4).fill("MUST READ: no gate ran; the lines above say why"));
+    const h = { ...counters().h, daily: async () => Promise.reject(new Error("boom")) };
+    await expect(dispatchUpdate([], h, say)).rejects.toThrow("boom");
+    expect(said.at(-1)).toContain("!! the run stopped: Error: boom");
+    resetMustRead();
   });
 });
 
