@@ -15912,7 +15912,13 @@ function didNotPassAtBaseline(o: TestVerdict["outcome"]): boolean {
 }
 
 /**
- * R35. The note for a mutant covered ONLY by tests that did not pass at baseline.
+ * R1579: not "only", and not "by no test that passed". `--changed-tests` can leave out a passing test that covers the
+ * mutant, a test that timed out is not in the note's list, and one that the user left out never ran.
+ */
+const NO_OTHER_TEST_USED = "and by no passing test that this run uses for it";
+
+/**
+ * R35. The note for a mutant that this run has no passing test for, and that a test covers that did not pass at baseline.
  *
  * Each known cause has a sentence of its own, because the wrong cause sends the reader to the wrong place: a permissions
  * refusal needs `TestPermissions = Disabled`, not a look for a TestPage. The last sentence is for every other test. It names
@@ -15953,7 +15959,7 @@ export function unsupportedCoverageNote(
     const alongside =
       others.length > 0
         ? `, and by test(s) that did not pass for another reason (${others.join(", ")})`
-        : ", and by no test that passed";
+        : `, ${NO_OTHER_TEST_USED}`;
     return `${lead}: mutant covered by test(s) ${subject} (${named.join(", ")})${alongside} — ${diagnosis}`;
   };
 
@@ -16044,7 +16050,7 @@ export function unsupportedCoverageNote(
   }
 
   // `scripts/bc-v3-join.ts` sorts errors by "did not pass at baseline".
-  return `no passing test: mutant covered only by test(s) that did not pass at baseline (${qualified.join(", ")})`;
+  return `not judged: mutant covered by test(s) that did not pass at baseline (${qualified.join(", ")}), ${NO_OTHER_TEST_USED}`;
 }
 
 /** Human-readable `Codeunit.method` identity for report/notes — unambiguous across codeunits sharing a method name. */

@@ -213,7 +213,7 @@ describe("R1451: no-coverage beside tests that did not run at baseline", () => {
     "Before you write a test, look whether one of those tests (notRunAtBaseline in the run report) already covers that code.";
   const START = "no-coverage mutant(s) can include code";
   const note = (...tests: string[]) =>
-    `al-runner v3 refusal: mutant covered by test(s) v3 refused at baseline (${tests.join(", ")}), and by no test that passed — x`;
+    `al-runner v3 refusal: mutant covered by test(s) v3 refused at baseline (${tests.join(", ")}), and by no passing test that this run uses for it — x`;
   const nocov = (id: string, failureNote?: string): Row => ({
     id,
     verdict: "no-coverage",

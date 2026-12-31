@@ -83,7 +83,7 @@ describe("unsupportedCoverageNote, HTTP branch (R713)", () => {
 
   test("an absent map, or one naming other tests, keeps today's output byte for byte", () => {
     const base = unsupportedCoverageNote(["T.A"], none);
-    expect(base).toStartWith("no passing test:");
+    expect(base).toStartWith("not judged:");
     expect(unsupportedCoverageNote(["T.A"], none, none, new Set(), new Map())).toBe(base);
     expect(unsupportedCoverageNote(["T.A"], none, none, new Set(), new Map([["T.Z", "x"]]))).toBe(
       base,

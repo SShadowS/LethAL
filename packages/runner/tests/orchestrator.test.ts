@@ -3682,7 +3682,7 @@ describe("runSession — Task 6 unsupported-baseline qualification (spec §9)", 
         expect(m.failureNote).toContain("Sandbox Tests.UnsupportedTest");
         // The generic LABEL must be gone, not merely accompanied by the cause.
         expect(m.failureNote).toStartWith("permissions refusal:");
-        expect(m.failureNote).not.toContain("no passing test: mutant covered");
+        expect(m.failureNote).not.toContain("not judged: mutant covered");
       }
     });
 
@@ -3853,7 +3853,7 @@ describe("runSession — Task 6 unsupported-baseline qualification (spec §9)", 
       // …and the batch that merely failed does NOT, even though the session-level set — which the
       // report legitimately uses — names that same test.
       expect(batch1.some((n) => n.startsWith("permissions refusal:"))).toBe(false);
-      expect(batch1.some((n) => n.startsWith("no passing test:"))).toBe(true);
+      expect(batch1.some((n) => n.startsWith("not judged:"))).toBe(true);
       // The report still names it once, session-wide: that field is cumulative on purpose.
       expect(report.permissionsRefused?.tests).toContain("Sandbox Tests.CoveringTest");
     });
@@ -3879,7 +3879,7 @@ describe("runSession — Task 6 unsupported-baseline qualification (spec §9)", 
       expect(report.validity.caveats).not.toContain("tests-permission-refused");
       const errored = report.mutants.filter((m) => m.verdict === "error");
       expect(errored.length).toBe(3);
-      for (const m of errored) expect(m.failureNote).toStartWith("no passing test:");
+      for (const m of errored) expect(m.failureNote).toStartWith("not judged:");
     });
   });
 
@@ -3918,7 +3918,7 @@ describe("runSession — Task 6 unsupported-baseline qualification (spec §9)", 
       for (const m of errored) {
         expect(m.failureNote).toStartWith("testpage unsupported on this path:");
         expect(m.failureNote).toContain("Sandbox Tests.UnsupportedTest");
-        expect(m.failureNote).not.toContain("no passing test: mutant covered");
+        expect(m.failureNote).not.toContain("not judged: mutant covered");
       }
     });
 
@@ -3969,7 +3969,7 @@ describe("runSession — Task 6 unsupported-baseline qualification (spec §9)", 
       expect(report.testPageUnsupported).toBeUndefined();
       expect(report.validity.caveats).not.toContain("tests-testpage-unsupported");
       for (const m of report.mutants.filter((m) => m.verdict === "error"))
-        expect(m.failureNote).toStartWith("no passing test:");
+        expect(m.failureNote).toStartWith("not judged:");
     });
   });
 
@@ -4028,7 +4028,7 @@ describe("runSession — Task 6 unsupported-baseline qualification (spec §9)", 
       expect(shape(web.report)).toEqual(shape(other.report));
       expect(other.warnings.length).toBe(0);
       for (const m of other.report.mutants.filter((m) => m.verdict === "error"))
-        expect(m.failureNote).toStartWith("no passing test:");
+        expect(m.failureNote).toStartWith("not judged:");
     });
 
     test("a mutant also covered by a green test keeps its verdict, gets no note, and the warning still fires once", async () => {
