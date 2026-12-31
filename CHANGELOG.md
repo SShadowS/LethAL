@@ -130,6 +130,14 @@ keep a file of equivalence marks, check each mark against the new report, and th
   The report lists them, says how many tests were refused, and gives the score if every marked survivor were a kill. An unmarked survivor
   can be false too: the marks see only tests that al-runner refused or stopped, not a test that ran and gave a wrong result. No verdict changes, `mutationScore` does not change, and `--fail-on-survivors` counts the marked ones.
   `--confirm-from` and `--hybrid-from` send the newly marked ones to BC, so such runs take longer.
+- **Each survivor says whether a test that judged nothing could have killed it** (R1583), on every backend. Such a test was refused,
+  stopped or timed out at baseline, or, new, it ran there and did not pass. The new field `unjudged` on a surviving row says `reached`,
+  `nearby` or `not-known` and names the tests; the report, `lethal explain`, `lethal verify`, the merged file of `--confirm-from` and the
+  Stryker export have it. No field means no such doubt; in an older report, without the new list `failedAtBaseline`, it means not known.
+  - The caveat `survivors-beside-unrun-tests` now also stands when the only such tests are ones that did not pass. No verdict, score or
+    exit code changes.
+  - The line beside the score is new: it counts the survivors by state and says what to do next.
+  - The console list is shorter: 20 survivors per state and 3 tests per survivor, then how many more there are and where every row is.
 
 ### Fixed
 

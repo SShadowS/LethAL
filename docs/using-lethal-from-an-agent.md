@@ -633,11 +633,25 @@ placeholder), when no other code ran just before it. A lost answer looks the sam
   add up to `notRunAtBaseline` exactly. The banner prints the total, up to 5 groups of 2 or more tests, and the
   "cause not recognised" count. It is read from al-runner's message text, so a reworded text lands in `notRecognised`.
   It only regroups names already listed: no verdict and no count changes.
-- **When the caveat is added:** when that list is not empty and the run has survivors, `validity.caveats` carries
-  `survivors-beside-unrun-tests`, and `survivorsBesideUnrunTests` holds the counts (`survivors`, `notRunTests` and, on v3,
+- **Tests that ran and did not pass (R1583):** `failedAtBaseline` lists them. They judge no mutant either. The list is there also when
+  it is empty, so a report without it comes from an older LethAL.
+- **When the caveat is added:** when the run has survivors beside a test of either list, `validity.caveats` carries
+  `survivors-beside-unrun-tests`, and `survivorsBesideUnrunTests` holds the counts (`survivors`, `notRunTests`, `unjudged` and, on v3,
   `sharingACodeunit`, `onlyAloneTests` and the R1530 counts below). The score line prints one sentence about it as well.
-- **How to read `survivors`:** it counts every `survived` and `known-survivor` row, so it does not say how many are at risk. No
-  verdict and no score changes.
+- **Read each survivor's own field `unjudged` first (R1583).** `lethal explain` gives it too, and `lethal verify` on its `survived` rows. It
+  has a `state`, and the tests behind it by reason: `notRun`, `failed` and, in verify only, `reasonNotKnown`.
+  - `reached`: such a test had run code of the mutant's procedure or trigger, or runs its statement when alone. Do not write a test for this
+    survivor before you have looked at the named ones. `alsoNearby` counts more such tests near it.
+  - `nearby`: such a test is in the codeunit of a test that covers the mutant. It is a hint. The mutant may be out of that test's reach.
+  - `not-known`: the row's batch had such a test, and nothing ties it to this mutant.
+  - **No field on a `survived` row has two meanings.** In a report with `failedAtBaseline` it means no doubt: the run had no such test, or
+    none in this row's batch, where every test passed (`survivorsBesideUnrunTests.unjudged.noDoubt` counts those). In a report without
+    `failedAtBaseline`, `survived` without the field means "not known".
+  - The field speaks only of the tests of this run. It knows nothing of a test that was left out (`--tests-only`, `--exclude-test`) or that
+    passed although al-runner does something else than BC.
+  - To get the rows that need a look first: `jq '.mutants[] | select(.unjudged.state == "reached")'`.
+- **How to read `survivors`:** it counts every `survived` and `known-survivor` row, so it does not say how many are at risk. The counts in
+  `unjudged` do, and with `noDoubt` they add up to it. No verdict and no score changes.
 - **Survivors marked as possibly false (al-runner-v3, R1530).** A `survived` row can be marked for two reasons, and a row can have both:
   - `[v3-refused-test-reached]` in `failureNote`: a refused test, named there, had run code of the mutant's procedure or trigger before its
     refusal, or runs the mutant's statement when alone. `reachedByRefusedTest` counts these rows. LethAL runs a test alone, once and
@@ -1009,7 +1023,9 @@ the TestPage test out, or start a new `lethal run`, which records the TestPage t
 
 `notGreenInSource` (R1560) lists the tests that were not green in the source run and that you did not edit. Verify does not
 run them, and stderr names them. If such a test passes by now, for example because you repaired the app's data, only a new
-`lethal run` can show what it kills.
+`lethal run` can show what it kills. What such a test, or one of `testPageRefused.tests`, means for a `survived` row stands in the row's
+`unjudged` (R1583), as in the run report. Without the field there was no such test for the row; in the output of an older
+verify it means "not known" when one of the two lists names a test.
 
 A `killed` row with `killedByNewTest: false` was killed by a test that verify takes for unchanged, though the mutant survived
 that test in the source run. The kill stands, and the row's `failureNote` says that something else moved (R1562): the data, the
