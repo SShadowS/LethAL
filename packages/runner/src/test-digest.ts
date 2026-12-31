@@ -17,7 +17,12 @@
  * - every test-app codeunit with a platform install or upgrade trigger, whole, with what it
  *   reaches (R700), and every test-app permission set and permission-set extension, by text, as
  *   one line (R701);
+ * - R1541 (`file-facts.ts`): for every object it reaches, the text its file says outside its
+ *   objects (`using`, `#define`, an `#if` around an object) and a codeunit's member places among
+ *   `#if` and pragma lines. In EVERY digest: that of the subscriber fold's files, `dotnet` types, a
+ *   subscriber with an `#if` before its procedure, and objects no walk follows (an enum);
  * - the dependency fingerprint and the test app's build inputs (digest-inputs.ts);
+ * - R1573: the test project's other files (an expected XML, a layout), all of them, for every test;
  * - when the test, or the subscriber fold, has an edge the walk cannot follow (UNFOLLOWED, fail
  *   closed), the WHOLE test-app source: every `.al` file's normalised text.
  *
@@ -30,16 +35,15 @@
  * inside a procedure is a real edit, and over-normalising is the unsafe direction (an edited test
  * read as unchanged skips verify's new-test checks).
  *
- * The digest is `v3:` + SHA-256 (R-385; the tag is outside the hash). A v1 digest (R-278's, the
- * method span only) has no prefix, a v2 one (R-371's) fingerprints Microsoft dependencies by
- * declared version, and verify refuses a source run that recorded either, once
- * (`source-predates-verify`).
+ * The digest is the scheme's tag + SHA-256 (R-385; the tag is outside the hash). Verify refuses a
+ * source run recorded under another scheme once (`source-predates-verify`).
  *
  * Memory: the source is parsed ONCE into `TestAppModel` (every span hashed while its file's tree
  * is alive), and a test's reached set is hashed and dropped before the next test is walked.
  */
 import { initParser, normalizeAlName } from "@lethal/engine";
 import type { TestMethodRef } from "./backend";
+import { sha256 } from "./file-facts";
 import {
   type ClosedWorld,
   OPEN_WORLD,
@@ -51,7 +55,6 @@ import {
   buildTestAppModel,
   newReachState,
   readTestAppSources,
-  sha256,
 } from "./testpage-scan";
 
 /**
@@ -59,10 +62,11 @@ import {
  * method only. v2 (R-371): everything the test reaches, Microsoft dependencies by DECLARED version.
  * v3 (R-385): Microsoft dependencies, `System` and the control app's dependencies by the bytes the
  * server holds. v4 (R687): on a BC server, the list of installed apps (id and version) outside this
- * run's own apps, as the `I` line. A digest of another scheme never compares equal, so verify
- * refuses it once.
+ * run's own apps, as the `I` line. v5 (R1541, R1573): the text outside the objects, what every test
+ * can feel and no walk follows, and the test project's other files. A digest of another scheme
+ * never compares equal, so verify refuses it once.
  */
-export const TEST_DIGEST_SCHEME = "v4";
+export const TEST_DIGEST_SCHEME = "v5";
 const PREFIX = `${TEST_DIGEST_SCHEME}:`;
 
 /** Whether a recorded digest was made under this build's scheme. */
@@ -77,6 +81,7 @@ export const DIGEST_SCHEME_WORDS: Readonly<Record<string, string>> = {
   v2: "R-371's scheme, Microsoft dependencies by declared version only",
   v3: "R-385's scheme, every helper, handler, subscriber and dependency a test reaches, with Microsoft dependencies, System and the control app's dependencies by the bytes the server holds",
   v4: "R687's scheme, v3 plus (on a BC server) the id and version of every installed app outside the run's own apps",
+  v5: "R1541's scheme, v4 plus the text outside the objects of each file a test reaches, enums and dotnet types, and the test project's other files",
 };
 
 /** The digest key: codeunit id plus method, the method compared case-insensitively as AL does. */
@@ -106,6 +111,8 @@ export interface DigestInputs {
    * test-app identity a resume compares.
    */
   readonly installed?: string;
+  /** R1573: the test project's other files, `testFilesDigest`'s answer. */
+  readonly testFiles?: string;
 }
 
 /**
@@ -136,6 +143,10 @@ export interface TestDigestParts {
   readonly closedWorld?: string;
   /** R687: 16 hex of the `I` line's input. Absent when the digests carry no `I` line. */
   readonly installed?: string;
+  /** R1541: object key -> `FileFacts.around` of its file, where there is any. Absent before v5. */
+  readonly around?: Readonly<Record<string, string>>;
+  /** R1573: of `DigestInputs.testFiles`. */
+  readonly testFiles?: string;
 }
 
 const short = (h: string): string => h.slice(0, 16);
@@ -151,6 +162,21 @@ export function reachLines(st: ReachState, keys: ReadonlyMap<Unit, string>): str
   for (const u of st.units) out.push(`U ${keys.get(u) ?? unitKeyMissing(u)} ${u.partsHash}`);
   return out;
 }
+
+/** R1541: what the files of these objects say outside them, bound to each object. */
+export function aroundLines(
+  model: TestAppModel,
+  keys: ReadonlyMap<Unit, string>,
+  units: Iterable<Unit>,
+): string[] {
+  return [...new Set(units)].flatMap((u) => {
+    const around = model.facts.get(u.file)?.around ?? "";
+    return around === "" ? [] : [`T ${keys.get(u) ?? unitKeyMissing(u)} ${around}`];
+  });
+}
+
+/** The kinds of object whose code the walk follows to the tests that reach it. */
+export const WALKED = /^(table|page|report|query|xmlport)$/;
 
 /** A unit outside the model's key map is a caller-contract violation, never an unkeyed line. */
 export function unitKeyMissing(u: Unit): never {
@@ -176,20 +202,32 @@ export function foldSubscriber(scanner: Scanner, u: Unit, st: ReachState): void 
  * (ruling 1), and an extension's triggers on a dependency's object fire from that dependency's
  * code, which the walk never sees. Also (R700) every codeunit with a platform install or upgrade
  * trigger, whole, with what it reaches, and (R701) every permission set and permission-set
- * extension, by text, as one line. `takes` leaves subscriber codeunits out (changed-tests.ts); a
- * digest never uses it.
+ * extension, by text, as one line. R1541: also `missed`, the subscribers with an `#if` between
+ * their attribute and their procedure (`Unit.subscriber` is false there); every object the walk
+ * does not follow; the text around all of these; and `dotnet` types. `takes` leaves subscriber
+ * codeunits out (changed-tests.ts); a digest never uses it.
  */
 export function subscriberFold(
   scanner: Scanner,
   model: TestAppModel,
   keys: ReadonlyMap<Unit, string> = unitKeys(model),
   takes: (u: Unit) => boolean = () => true,
-): { hash: string; fallback: string | undefined; reached: ReachState } {
+): {
+  hash: string;
+  fallback: string | undefined;
+  reached: ReachState;
+  missed: ReadonlySet<Unit>;
+} {
   const key = (u: Unit): string => keys.get(u) ?? unitKeyMissing(u);
   const st = newReachState();
   const lines: string[] = [];
-  for (const u of model.units) {
-    if (!u.subscriber || !takes(u)) continue;
+  const whole = new Set(model.units.filter((u) => u.subscriber && takes(u)));
+  const missed = new Set(
+    model.units.filter(
+      (u) => !u.subscriber && model.facts.get(u.file)?.subscribing.has(u.id) === true,
+    ),
+  );
+  for (const u of [...whole, ...missed]) {
     lines.push(`C ${key(u)} ${u.textHash}`);
     foldSubscriber(scanner, u, st);
   }
@@ -227,12 +265,20 @@ export function subscriberFold(
   // A test-app codeunit the folded code names as a value can be run by id from anywhere.
   scanner.foldIdTargets(st);
   lines.push(...reachLines(st, keys));
+  const unwalked = model.objects.filter((o) => !WALKED.test(o.kind));
+  for (const u of unwalked) lines.push(`O ${key(u)} ${u.textHash}`);
+  lines.push(...aroundLines(model, keys, [...whole, ...missed, ...st.units, ...unwalked]));
+  for (const f of model.facts.values()) if (f.dotnet !== "") lines.push(`N ${f.dotnet}`);
   // Parse damage can swallow a whole subscriber codeunit, so it never becomes a unit and is folded
   // nowhere: with any damaged file, every digest takes the whole-source fallback.
   const [damaged] = model.damaged;
   if (damaged !== undefined)
     st.fallback ??= `${damaged} has parse damage, which can hide a subscriber codeunit`;
-  return { hash: sha256(lines.sort().join("\n")), fallback: st.fallback, reached: st };
+  // The model does not hold such an object, so it is walked from nowhere either.
+  const split = [...model.facts].find(([, f]) => f.splitHeader)?.[0];
+  if (split !== undefined)
+    st.fallback ??= `${split} has an object whose header is split by #if`;
+  return { hash: sha256(lines.sort().join("\n")), fallback: st.fallback, reached: st, missed };
 }
 
 /** EVERY codeunit with the test's id and EVERY procedure of its name (all `#if` arms). */
@@ -321,18 +367,22 @@ export function testDigestsOfModel(
   for (const t of tests) {
     if (++n % 1024 === 0) Bun.gc(false);
     const st = walkTest(ctx.scanner, model, t);
-    const lines = reachLines(st, ctx.keys);
+    const lines = [...reachLines(st, ctx.keys), ...aroundLines(model, ctx.keys, st.units)];
     lines.push(`S ${ctx.subscribers.hash}`, `D ${inputs.dependencies}`, `B ${build}`);
     if (tag !== "none") lines.push(`W ${tag}`);
     if (inputs.installed !== undefined) lines.push(`I ${inputs.installed}`);
+    if (inputs.testFiles !== undefined) lines.push(`F ${inputs.testFiles}`);
     if (onFallback(ctx, st)) lines.push(`A ${ctx.app}`);
     digests[testDigestKey(t)] = `${PREFIX}${sha256(lines.sort().join("\n"))}`;
   }
   const procs: Record<string, string> = {};
   const objects: Record<string, string> = {};
+  const around: Record<string, string> = {};
   for (const [u, k] of ctx.keys) {
     for (const p of [...u.procs, ...u.triggers]) procs[p.key] = short(p.spanHash);
     objects[k] = short(u.partsHash);
+    const text = model.facts.get(u.file)?.around ?? "";
+    if (text !== "") around[k] = short(text);
   }
   return {
     digests,
@@ -345,6 +395,8 @@ export function testDigestsOfModel(
       buildInputs: short(build),
       closedWorld: tag,
       ...(inputs.installed !== undefined ? { installed: short(inputs.installed) } : {}),
+      around,
+      ...(inputs.testFiles !== undefined ? { testFiles: short(inputs.testFiles) } : {}),
     },
   };
 }
@@ -373,6 +425,8 @@ export type NewTestCause =
   | "test"
   | "procedure"
   | "object"
+  | "around"
+  | "test-files"
   | "subscriber"
   | "fallback"
   | "dependency"
@@ -412,8 +466,13 @@ export function explainNewTests(
       for (const p of st.procs)
         if (was.procs[p.key] !== short(p.spanHash))
           mine.add(decls.includes(p) ? "test" : "procedure");
-      for (const u of st.units)
-        if (was.objects[keys.get(u) ?? ""] !== short(u.partsHash)) mine.add("object");
+      for (const u of st.units) {
+        const k = keys.get(u) ?? "";
+        if (was.objects[k] !== short(u.partsHash)) mine.add("object");
+        if ((was.around?.[k] ?? "") !== short(model.facts.get(u.file)?.around ?? ""))
+          mine.add("around");
+      }
+      if ((was.testFiles ?? "") !== short(inputs.testFiles ?? "")) mine.add("test-files");
       if (was.subscribers !== short(ctx.subscribers.hash)) mine.add("subscriber");
       if (was.dependencies !== short(inputs.dependencies)) mine.add("dependency");
       if (was.buildInputs !== build) mine.add("build");
@@ -452,7 +511,9 @@ export function parseDigestParts(v: unknown): TestDigestParts | null {
     !isMap(o.objects) ||
     ["subscribers", "app", "dependencies", "buildInputs"].some((k) => typeof o[k] !== "string") ||
     (o.closedWorld !== undefined && typeof o.closedWorld !== "string") ||
-    (o.installed !== undefined && typeof o.installed !== "string")
+    (o.installed !== undefined && typeof o.installed !== "string") ||
+    (o.testFiles !== undefined && typeof o.testFiles !== "string") ||
+    (o.around !== undefined && !isMap(o.around))
   ) {
     throw new Error("test-digest.ts: a recorded test_digest_parts value is not TestDigestParts");
   }

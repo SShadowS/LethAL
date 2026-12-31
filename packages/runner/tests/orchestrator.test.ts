@@ -121,6 +121,7 @@ import {
   targetOf,
 } from "../src/digest-inputs";
 import { discoverTests } from "../src/discovery";
+import { sha256 } from "../src/file-facts";
 import { BASE_APPLICATION_ID } from "../src/hybrid-gate";
 // Namespace import purely so the two-batch test can `spyOn` `planArtifacts` — Bun's ESM
 // implementation makes that reach `runSession`'s own intra-module call site, which is the only way
@@ -224,6 +225,9 @@ import {
   testAppPackage,
 } from "./helpers/proven-test-app";
 import { CAUSES, UNREAD } from "./helpers/unread";
+
+/** R1573: the digest input of a test project that holds nothing but AL and its app.json. */
+const NO_OTHER_FILES = sha256("{}");
 
 const TARGET_AL = `codeunit 79000 "Sandbox Logic"
 {
@@ -877,6 +881,7 @@ describe("runSession", () => {
           await targetOf(dirs.projectDir),
         ),
         buildInputs: app.buildInputs,
+        testFiles: NO_OTHER_FILES,
       };
     };
 
@@ -999,7 +1004,7 @@ describe("runSession", () => {
             installed: installedAppsDigest(rows, OWN),
           }),
         );
-        expect(Object.values(r.store.testDigests(r.runId) ?? {})[0]).toStartWith("v4:");
+        expect(Object.values(r.store.testDigests(r.runId) ?? {})[0]).toStartWith("v5:");
         expect(
           (r.store.testDigestParts(r.runId) as { installed?: unknown }).installed,
         ).toBeDefined();
@@ -12190,6 +12195,7 @@ describe("runSession — Layer 5C-B1 Task 8: publish fence + op-gated release (d
           await targetOf(dirs.projectDir),
         ),
         buildInputs: app.buildInputs,
+        testFiles: NO_OTHER_FILES,
       });
     };
     const onlyP = (pkg: Uint8Array) => async () => pkg;
@@ -24837,6 +24843,7 @@ describe("C02-06 Task 5.4: runVerify", () => {
             projectDir,
           ),
           buildInputs: (await readAppJsonInputs(testDir)).buildInputs,
+          testFiles: NO_OTHER_FILES,
         },
       );
       const recorded = fx.store.testDigests(fx.installed.fromRunId);

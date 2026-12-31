@@ -12,6 +12,7 @@ import type {
   TestVerdict,
 } from "../src/backend";
 import { appInputsOfAppJson } from "../src/digest-inputs";
+import { sha256 } from "../src/file-facts";
 import { type SessionConfig, runSession } from "../src/orchestrator";
 import { ResultsStore } from "../src/store";
 import { type TestDigestParts, testDigestsOfModel } from "../src/test-digest";
@@ -155,6 +156,7 @@ function again(store: ResultsStore): Record<string, string> {
     {
       dependencies: store.getRun(1)?.testAppDeps ?? "",
       buildInputs: appInputsOfAppJson(JSON.parse(source.manifest[1])).buildInputs,
+      testFiles: sha256("{}"), // R1573: this project has no other file
       ...(tag !== "none"
         ? { closedWorld: { public: true, internal: tag === "public+internal" } }
         : {}),

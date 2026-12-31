@@ -42,6 +42,7 @@ import {
   wrapRoot,
 } from "@lethal/engine";
 import type { TestMethodRef } from "./backend";
+import { type FileFacts, factsOf, normalizeSource, sha256 } from "./file-facts";
 import { discoveredRelPaths } from "./line-filter";
 import { testKeyOf } from "./selection";
 import { walkFiles } from "./walk";
@@ -513,17 +514,9 @@ export interface TestAppModel {
   readonly damaged: readonly string[];
   /** SHA-256 of every file's normalised text, sorted: the whole-source fallback's input. */
   readonly fileHashes: readonly string[];
+  /** R1541: by path, what each file says outside its objects' own hashes. */
+  readonly facts: ReadonlyMap<string, FileFacts>;
 }
-
-/** R-278's normalisation: line endings and trailing spaces and tabs only, and R-372's BOM. */
-export const normalizeSource = (text: string): string =>
-  text
-    .replace(/^\uFEFF/, "")
-    .replace(/\r\n?/g, "\n")
-    .replace(/[ \t]+$/gm, "");
-
-export const sha256 = (text: string): string =>
-  new Bun.CryptoHasher("sha256").update(text).digest("hex");
 
 function nameNode(n: ALSyntaxNode): ALSyntaxNode | undefined {
   return n.namedChildren.find((c) => NAME_KINDS.has(c.rawKind));
@@ -2990,14 +2983,17 @@ export function buildTestAppModel(
   const fileHashes: string[] = [];
   // One counter for the whole app, so `Proc.key` is unique across it (`#if` arms, duplicates).
   const keys = new Map<string, number>();
+  const facts = new Map<string, FileFacts>();
   for (const f of files) {
     const parsed = parseAL(f.text);
-    if (wrapRoot(parsed).hasError) damaged.push(f.path);
+    const root = wrapRoot(parsed);
+    if (root.hasError) damaged.push(f.path);
     scanFile(f.path, f.text, parsed, units, suspect, objects, keys);
     fileHashes.push(sha256(normalizeSource(f.text)));
+    facts.set(f.path, factsOf(f.text, root));
   }
   finishDeferredKeys(keys);
-  return { units, objects, suspect, damaged, fileHashes: fileHashes.sort() };
+  return { units, objects, suspect, damaged, fileHashes: fileHashes.sort(), facts };
 }
 
 export function analyzeTestPageSources(

@@ -49,7 +49,15 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
   publishes and LethAL Control. A change to any other installed app makes every test new. If the list changes during a
   run, that run records no digests and warns `installed-apps-changed-during-run`, naming the apps. An app republished
   at the same version with other content is still not seen.
-- **The digest scheme is v4** (R687): `lethal verify` refuses a source run recorded before this version once; run the
+- **`lethal verify` now sees more edits of the test app** (R1541, R1573). Before, it could take a changed test for unchanged, not run
+  it, and say that a mutant still survives. It now also sees:
+  - `using`, `#define`, `#if` and `#pragma` lines around the code that a test reaches;
+  - an event subscriber with an `#if` before its procedure, a codeunit whose header is split by `#if`, an enum, an interface and a
+    `dotnet` type: such an edit makes every test new;
+  - a file of the test app that is not `.al`, such as a layout or a resource: this too makes every test new.
+
+  It still does not see a new order of the tests in a codeunit.
+- **The digest scheme is v5** (R687, R1541): `lethal verify` refuses a source run recorded before this version once; run the
   source session again.
 - **LethAL Control 1.0.0.36 adds `InstalledApps`** (R687); `bun scripts/bc-linux-setup.ts` publishes it. It is needed to
   record test digests and to verify. An older control (1.0.0.29 is still the minimum) runs as before, but the run records

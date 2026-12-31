@@ -45,7 +45,7 @@ import {
   marksUnderOtherSymbols,
 } from "./equivalence-marks";
 import { createEmitter } from "./events";
-import { mayBeInApp } from "./files-in-app";
+import { mayBeInApp, testFilesDigest } from "./files-in-app";
 import { type GapRow, tallyGaps } from "./gaps";
 import { HarnessVerificationError } from "./harness";
 import { type AlSource, coverageRefusedObjects } from "./line-map";
@@ -971,6 +971,8 @@ export async function planVerify(a: {
    *  too-many-new-tests refusal. R600: tag `none` also skips the closed-world guard (never a verdict). */
   readonly sourceTestDigestParts?: unknown;
   readonly testDir: string;
+  /** R1573: this verify's own files, never a file of the test app. */
+  readonly ownFiles?: readonly string[];
   /** R-371: this verify's dependency fingerprint (`verifyDependencyFingerprint`), or a function
    *  that reads it. A function is called only after every refusal that reads no package (the
    *  digest-scheme check included), so `source-predates-verify` wins over `dependency-unreadable`
@@ -1173,6 +1175,8 @@ export async function planVerify(a: {
     buildInputs: (await readAppJsonInputs(testDir)).buildInputs,
     ...(a.closedWorld !== undefined && !recordedOpen ? { closedWorld: await a.closedWorld() } : {}),
     ...(installed !== undefined ? { installed } : {}),
+    // R1573: files that cannot be read equal nothing, so every test is new.
+    testFiles: (await testFilesDigest(testDir, a.ownFiles ?? [])) ?? "not readable",
   };
   const digestsNow = testDigestsOfModel(model, discovered, inputs).digests;
   const recorded = new Map(Object.entries(sourceTestDigests));
@@ -1334,8 +1338,12 @@ const CAUSE_WORDS: Readonly<Record<NewTestCause, string>> = {
   procedure: "a procedure it reaches edited",
   object:
     "an object it reaches edited outside its procedures (header, properties, globals, triggers)",
+  around:
+    "text outside the objects of a file it reaches changed (using, #define, #if, #pragma), or the place of a procedure among #if lines (R1541)",
+  "test-files":
+    "a file of the test project that is not AL changed (a resource, layout or translation), or the test app that ran was built from other files than the folder held (R1573: it is in every test's digest, so every test is new)",
   subscriber:
-    "a subscriber, install or upgrade codeunit, extension, enum implementation or permission set changed, or LethAL widened what these cover (every one is in every test's digest, so every test is new)",
+    "a subscriber, install or upgrade codeunit, extension, enum, interface, dotnet type or permission set changed, or LethAL widened what these cover (every one is in every test's digest, so every test is new)",
   fallback:
     "a test-app edit, for a test whose reach has an edge the walk cannot follow (it covers the whole test-app source)",
   dependency:
@@ -2049,6 +2057,7 @@ export async function runVerify(
       sourceTestDigests: store.testDigests(source.runId),
       sourceTestDigestParts: store.testDigestParts(source.runId),
       testDir: args.testDir,
+      ...(deps.ownFiles !== undefined ? { ownFiles: deps.ownFiles } : {}),
       dependencies: () => verifyDependencyFingerprint(backend, args.testDir, projectPath),
       installed: () => verifyInstalledApps(backend, args.testDir, projectPath),
       closedWorld: async () => {

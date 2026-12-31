@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**39 of 1526 records have work left (`tracked: PR-NNN` names the coord task).**
+**40 of 1527 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -1574,6 +1574,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1560** · `lethal verify` left out a test that was red in the source run, and called a mutant `survived` that no test reaches, without a word · [R1560.md](docs/roadmap/R1560.md) · done (46ec97469)
 - **R1562** · `lethal verify` did not say that a kill by an unchanged test means that something else moved · [R1562.md](docs/roadmap/R1562.md) · done (46ec97469)
 - **R1563** · `lethal verify` did not say that another version of LethAL made the source run · [R1563.md](docs/roadmap/R1563.md) · done (46ec97469)
+- **R1573** · An edited resource, layout or translation of the test app was in no test's digest, so `verify` could take its test for unchanged · [R1573.md](docs/roadmap/R1573.md) · tracked: PR-997
 
 ---
 

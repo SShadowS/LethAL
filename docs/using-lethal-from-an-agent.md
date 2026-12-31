@@ -862,10 +862,13 @@ The loop that turns a survivor into a killed mutant: `lethal run`, `lethal expla
 that should kill a survivor, `lethal verify`, and repeat until verify exits `0`. Then a fresh
 `lethal run` makes the record. LethAL never writes the test; you do.
 
-**After an edit of `using`, `#define`, `#if`, a `#pragma` or a `dotnet` type in the test app, use `lethal run`, not
-`lethal verify`.** The same holds after you move a test or helper to another file, and after an edit of a file of the test app
-that is not `.al`, such as a report layout or a resource file. `verify` does not see such an edit
-(R1541): it can take a changed test for unchanged, not run it, and say that a mutant still survives.
+**What `verify` counts as an edited test** (R1541, R1573): an edit of the test, of any test-app code that it reaches, or of the
+`using`, `#define`, `#if` and `#pragma` lines around that code. Some edits make EVERY test new: an enum, an interface, a `dotnet`
+type, an event subscriber, and any file of the test app that is not `.al`, such as a report layout or a resource file. Then use
+`lethal run`, or raise `--max-new-tests`.
+
+**`verify` does not see a new ORDER of the tests in a codeunit** (R1541). It runs chosen tests, not whole codeunits, so it cannot
+repeat what an earlier test leaves behind for a later one. If your tests build on each other, use `lethal run` after you move one.
 
 ### Writing a test whose failure says what it found (guidance)
 
@@ -1284,9 +1287,9 @@ The cap counts extra test runs: two unmutated runs per new test, plus one per su
 joins, against `--max-new-tests` (default 50) x (survivors + 2). With the reach filter on, a new
 test sent to no survivor is not rerun, so it counts one unmutated run, not two (R-427); before the
 lease only the one run per new test is checked. Above it verify refuses
-`too-many-new-tests` and names the value that would run them. A run recorded before R385 (digest
-scheme v1 or v2) is refused once as `source-predates-verify`, and the detail names both schemes
-(`scheme v2, this build v3`). An edited test
+`too-many-new-tests` and names the value that would run them. A run recorded by a LethAL with an older
+digest scheme is refused once as `source-predates-verify`, and the detail names both schemes
+(`scheme v4, this build v5`). An edited test
 gets the same unmutated runs as an added one. On bcdev the run records each test's source from the
 PUBLISHED test app, the body the server ran (R372), so a test you edited without republishing reads
 as new to verify. An env-tool session publishes its own test apps after it takes the lease, so it

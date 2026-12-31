@@ -36,6 +36,8 @@ import type { MutantOutcome, SessionOutcome, SessionReport } from "../src/report
 import { identityKeyOf, serializeKey, testKeyOf } from "../src/selection";
 import { type MutantVerdict, ResultsStore } from "../src/store";
 import { type PublishedTestApp, TestAppError } from "../src/test-app-publish";
+import { sha256 } from "../src/file-facts";
+import { testFilesDigest } from "../src/files-in-app";
 import { TEST_DIGEST_SCHEME, testDigests, testDigestsOfModel } from "../src/test-digest";
 import { TestPageScanError, buildTestAppModel, readTestAppSources } from "../src/testpage-scan";
 import { TESTPAGE_REFUSED_DIAGNOSIS } from "../src/testpage-unsupported";
@@ -80,8 +82,17 @@ const scratch = scratchDirs();
 const TEST_APP_JSON = '{"name":"Tests","publisher":"P","version":"1.0.0.0"}';
 /** R-371: the dependency fingerprint the planVerify fixtures record and verify with. */
 const DEPS = "fixture-dependencies";
+/** R1573: the digest input of a test project that holds nothing but AL and its app.json. */
+const NO_OTHER_FILES = sha256("{}");
+const boomFiles = (): never => {
+  throw new Error("verify.test.ts: the fixture's test project cannot be read");
+};
 /** R-371: the digest inputs of a test project without an app.json, as `planVerify` reads them. */
-const INPUTS = { dependencies: DEPS, buildInputs: appInputsOfAppJson({}).buildInputs };
+const INPUTS = {
+  dependencies: DEPS,
+  buildInputs: appInputsOfAppJson({}).buildInputs,
+  testFiles: NO_OTHER_FILES,
+};
 
 const A1 = "a".repeat(32);
 const A2 = "b".repeat(32);
@@ -1346,12 +1357,12 @@ describe("planVerify", () => {
   });
 
   // R-385: a v2 digest (R-371's) fingerprints Microsoft dependencies by declared version only, so
-  // it never equals a v4 one: verify refuses once per source run, naming both schemes.
+  // it never equals a current one: verify refuses once per source run, naming both schemes.
   test("R-385: a source run that recorded v2 digests is source-predates-verify, naming both schemes", async () => {
     const codeunits = [{ id: 50100, name: "T", methods: ["M"] }];
     const current = await recordedOver(codeunits);
     const v2 = Object.fromEntries(
-      Object.entries(current).map(([k, d]) => [k, d.replace(/^v4:/, "v2:")]),
+      Object.entries(current).map(([k, d]) => [k, d.replace(/^v5:/, "v2:")]),
     );
     expect(Object.values(v2).every((d) => d.startsWith("v2:"))).toBe(true);
     const e = await planRefusal(
@@ -1367,7 +1378,7 @@ describe("planVerify", () => {
       }),
     );
     expect(e.reason).toBe("source-predates-verify");
-    expect(e.detail).toContain("scheme v2, this build v4");
+    expect(e.detail).toContain("scheme v2, this build v5");
     expect(e.detail).toContain("once per source run");
   });
 
@@ -1377,7 +1388,7 @@ describe("planVerify", () => {
     const codeunits = [{ id: 50100, name: "T", methods: ["M"] }];
     const current = await recordedOver(codeunits);
     const v1 = Object.fromEntries(
-      Object.entries(current).map(([k, d]) => [k, d.replace(/^v4:/, "")]),
+      Object.entries(current).map(([k, d]) => [k, d.replace(/^v5:/, "")]),
     );
     const e = await planRefusal(
       planVerify({
@@ -1426,7 +1437,7 @@ describe("planVerify", () => {
     const codeunits = [{ id: 50100, name: "T", methods: ["M"] }];
     const current = await recordedOver(codeunits);
     const v1 = Object.fromEntries(
-      Object.entries(current).map(([k, d]) => [k, d.replace(/^v4:/, "")]),
+      Object.entries(current).map(([k, d]) => [k, d.replace(/^v5:/, "")]),
     );
     let reads = 0;
     const e = await planRefusal(
@@ -2521,6 +2532,7 @@ describe("C02-09: gap ids", () => {
                 projectDir,
               ),
               buildInputs: (await readAppJsonInputs(testDir)).buildInputs,
+              testFiles: (await testFilesDigest(testDir, [])) ?? boomFiles(),
               ...(over.sourceClosedWorld !== undefined
                 ? { closedWorld: over.sourceClosedWorld }
                 : {}),
@@ -2614,6 +2626,49 @@ describe("C02-09: gap ids", () => {
 
   const OLD_A = { codeunitId: 50100, codeunitName: "Old", method: "A" };
   const OLD_P = { codeunitId: 50100, codeunitName: "Old", method: "P" };
+
+  // R1541, R1573: the edited test did not cover the survivor before, so only its digest can say
+  // that it must run. With the digest of scheme v4 it was not sent.
+  for (const [what, file, before, after] of [
+    ["a using", "New.Codeunit.al", "using Mocks.A;", "using Mocks.B;"],
+    ["a resource file", "data/expected.xml", "<a/>", "<b/>"],
+  ] as const)
+    test(`${what} of the test project is edited: verify sends the test that did not cover the survivor`, async () => {
+      const testDir = scratch("lethal-verify-r1541-");
+      mkdirSync(join(testDir, "data"));
+      const unit = (id: number, name: string, method: string) =>
+        `codeunit ${id} "${name}"\n{\n    Subtype = Test;\n\n    [Test]\n    procedure ${method}()\n    begin\n    end;\n}\n`;
+      writeFileSync(
+        join(testDir, "app.json"),
+        JSON.stringify({ ...JSON.parse(TEST_APP_JSON), resourceFolders: ["data"] }),
+      );
+      writeFileSync(join(testDir, "data", "expected.xml"), "<a/>");
+      writeFileSync(join(testDir, "Old.Codeunit.al"), unit(50100, "Old", "A"));
+      const New = `using Mocks.A;\n\n${unit(50101, "New", "N")}`;
+      writeFileSync(join(testDir, "New.Codeunit.al"), New);
+      const sent: string[][] = [];
+      const w = await verifyWorld([seed("M0001", undefined, "survived")], [], {
+        testDir,
+        baseline: [OLD_A, { codeunitId: 50101, codeunitName: "New", method: "N" }],
+        coveringTests: ["Old.A"],
+        runNamed: async (cfg) => {
+          sent.push(
+            cfg.requests.flatMap((r) => r.methods.map((t) => `${t.codeunitName}.${t.method}`)),
+          );
+          return {
+            outcomes: [{ mutant: entry("M0001"), verdict: "survived", batchIndex: 0 }],
+            baseline: [],
+            rerun: [],
+          };
+        },
+      });
+      await w.verify(["0/M0001"]);
+      expect(sent.pop()).toEqual(["Old.A"]); // nothing edited yet: only the covering test
+      writeFileSync(join(testDir, file), file.endsWith(".al") ? New.replace(before, after) : after);
+      await w.verify(["0/M0001"]);
+      expect(sent.pop()).toContain("New.N");
+      w.store.close();
+    });
 
   test("R-236c: verify of a survivor whose every test is refused sends nothing and says so", async () => {
     const w = await verifyWorld([seed("M0001", undefined, "survived")], [], {

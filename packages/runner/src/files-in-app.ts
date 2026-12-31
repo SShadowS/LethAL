@@ -1,7 +1,10 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import nodePath, { resolve, sep } from "node:path";
+import { packageEntries } from "./app-package";
+import { readTargetSource } from "./baseline-snapshot";
 import { EQUIVALENCE_MARKS_FILENAME } from "./equivalence-marks";
+import { sha256 } from "./file-facts";
 import { isLethalConfigName, isProjectResource, resourceFolderKeys } from "./orchestrator";
 import { listTestInputs, sortedRecord, writtenByAlc } from "./session-inputs";
 import { realPathOf } from "./walk";
@@ -90,6 +93,38 @@ export async function testFilesInApp(
       entries.push([rel, createHash("sha256").update(bytes).digest("hex")]);
     }
     return sortedRecord(entries);
+  } catch {
+    return null;
+  }
+}
+
+/** Where alc puts a project's own files in a package. Its own translation file is not one of them. */
+const PACKED_FILE = /^(resources|layout|translations)\/(?!.*\.g\.xlf$)/i;
+
+/**
+ * R1573: one hash of the test project's other files, for every test's digest. `null`: they could not be read.
+ *
+ * `pkg`: the test app the server ran. It can be older than the folder. alc packs a file byte for byte (measured, 18.1),
+ * so a packed file that is not in the folder shows that; the answer is then one that no folder gives, and verify takes
+ * every test for new. shortcut: the other way round, a new file that was never published, is not looked for, because alc
+ * may leave a file out; a test can read such a file by an edit of its AL only, or by listing the resources.
+ */
+export async function testFilesDigest(
+  testDir: string,
+  own: readonly string[],
+  pkg?: Uint8Array,
+): Promise<string | null> {
+  try {
+    const files = await testFilesInApp(testDir, await readTargetSource(testDir), own);
+    if (files === null) return null;
+    if (pkg !== undefined) {
+      const here = new Set(Object.values(files));
+      const ran = [...packageEntries(Buffer.from(pkg))]
+        .filter((e) => PACKED_FILE.test(e.name))
+        .map((e) => createHash("sha256").update(new Uint8Array(e.data)).digest("hex"));
+      if (ran.some((h) => !here.has(h))) return sha256(`package ${ran.sort().join(" ")}`);
+    }
+    return sha256(JSON.stringify(files));
   } catch {
     return null;
   }
