@@ -17,6 +17,7 @@
 
 import { createHash } from "node:crypto"; // PR-537: SR's source pin (no IO)
 import { type ServerSpawnFn, V3_SERVE_SAFE_REFUSALS } from "../src/al-runner-server"; // R804: the one commit-refusal regex (a constant; no IO at import)
+import { CT_REFUSED_TEST, CT_SESSIONS, V3_CT_LEG } from "./v3-changed-tests-leg"; // pure too
 import { SA_STOPPED_TEST, V3_SA_LEG } from "./v3-stopped-alone-leg"; // R1530: pure too
 import { V3_TS_LEG } from "./v3-two-steps-leg"; // PR-906: pure too
 
@@ -1418,6 +1419,7 @@ export const REFUSED_SUBJECT: Readonly<Record<string, string>> = {
   "TS-off": "Steps B Tests.B4_Refused",
   "TS-2": "Steps B Tests.B4_Refused",
   [V3_SA_LEG]: SA_STOPPED_TEST, // R1530: refused because of an EARLIER test, so its replacement must be too
+  ...Object.fromEntries(CT_SESSIONS.map((s) => [s, CT_REFUSED_TEST])),
 };
 
 /** R1522: why the session has no subject on this build, or `undefined`. Read BEFORE its warning set, which only shows a missing code. */
@@ -1616,6 +1618,7 @@ export function v3DefaultLegs(o: { readonly cdo: boolean; readonly tables: boole
     V3_SR_LEG, // PR-537: the shaped-survivor recheck under `auto`; not in V3_GATE_LEGS, as RC is not
     V3_TS_LEG, // PR-906: the two-step send, unset and `2`; not in V3_GATE_LEGS, as RC is not
     V3_SA_LEG, // R1530: a stopped test runs once alone and marks by statement; not in V3_GATE_LEGS, as RC is not
+    V3_CT_LEG, // `--changed-tests`, after an edit of the tests and one of the app; also in V3_GATE_LEGS
     V3_K_LEG,
     ...(o.cdo ? ["D1", "D1c"] : []),
     ...(o.tables ? ["T"] : []),

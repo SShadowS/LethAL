@@ -753,6 +753,20 @@ The table and the counts were pre-committed in `itest/v3-stopped-alone-leg.ts` b
 - **Warning set:** none (predicted).
 - **When al-runner serves `S4`** (it has been asked to), the leg fails with "SA: this build serves Stopped Tests.S4_StoppedAtTheRead ...: the leg has no subject", before anything else. Give it another test that is refused because of an earlier one.
 
+### Leg CT: `--changed-tests` after an edit of the tests, then of the app
+
+**Pre-committed, not run yet.** The table is in `itest/v3-changed-tests-leg.ts`, derived by hand from the sources there. A default itest leg, after SA, and in `V3_GATE_LEGS`: `current` cannot move to a build that fails it. No baseline file: its table pins every row.
+
+- **What it proves:** no other leg runs `--changed-tests` on a real al-runner. Each answer for an older kill occurs: held, lost, killed, in doubt, not known.
+- **No fixture:** the leg WRITES an invented app (`CT_FILES`, ids 76500-76599) into its scratch folder. Five procedures of one shape, each with a test codeunit of its own, and codeunit R, whose one test calls `Doubt` and is then refused by al-runner.
+- **`CT-full`,** the older run: 37 mutants, 25 killed, 10 survived, 2 that no test reaches. `Doubt`'s two survivors are marked by R's test.
+- **`CT-tests`,** after an edit of the tests alone. Of the 25 older kills: 5 held (`Kept`), 5 lost (`Weaker`), 5 killed by the same test (`Stronger`), 5 in doubt (`Doubt`), 5 not known because the killer does not pass now (`Red`).
+  Of the 6 older survivors that a changed test reaches: 1 killed by the new test, 3 not killed, 2 in doubt.
+- **`CT-app`,** after an edit of `Far` too, compared with `CT-full` again: 0 held (R1565). `Kept`'s 5 are not known, because the app changed. One of them is really gone: `condition-true` now survives, although neither `Kept` nor its test changed. The other rows are as in `CT-tests`.
+- **Warning sets:** none in all three (predicted).
+- **When al-runner serves the refused statement,** each session fails by name as a leg without a subject (R1522). Give R's test another statement that al-runner refuses.
+- **Not in the leg:** kills by time-out, kills that needed several codeunits, older errors, triggers, deleted tests, another LethAL, and a stop by the time budget. They have unit tests.
+
 ## `--workers N` (R766 step b)
 
 `lethal run --backend al-runner-v3 --workers N` (N 2 to 8) runs the mutants on N serve lanes of one backend. No gate

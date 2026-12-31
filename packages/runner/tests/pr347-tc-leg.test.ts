@@ -18,6 +18,7 @@ import {
 } from "../itest/alrunner-v3-legs";
 import { PENDING_FIRST_RECORD } from "../itest/baseline-guard";
 import { GATE_WARNINGS } from "../itest/gate-expected";
+import { CT_SESSIONS } from "../itest/v3-changed-tests-leg";
 import { TS_FILES, TS_SESSIONS } from "../itest/v3-two-steps-leg";
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
@@ -297,9 +298,9 @@ describe("PR-347 leg TC: the judge", () => {
 
 describe("R1522: a leg whose refused test is served says that it has no subject", () => {
   // Red: return undefined from lostSubject, or drop a session from REFUSED_SUBJECT.
-  test("each TC, TS and SA session fails by name when its test ran; refused, it passes; other legs have no subject", () => {
+  test("each TC, TS, SA and CT session fails by name when its test ran; refused, it passes; other legs have no subject", () => {
     expect(Object.keys(REFUSED_SUBJECT).sort()).toEqual(
-      [...TC_SESSIONS, ...TS_SESSIONS, "SA"].sort(),
+      [...TC_SESSIONS, ...TS_SESSIONS, "SA", ...CT_SESSIONS].sort(),
     );
     for (const [leg, subject] of Object.entries(REFUSED_SUBJECT)) {
       for (const served of [undefined, [], ["Other Tests.X"]])

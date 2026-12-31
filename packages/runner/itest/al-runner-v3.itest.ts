@@ -271,6 +271,17 @@ import { writeReportThenCheck } from "./leg-report";
 import { compareMutants, keyOf, normalizeForComparison } from "./mutant-equality";
 import { assertSymbolBuild, printSymbolTable } from "./symbol-fixture";
 import {
+  CT_APP_EDIT,
+  CT_FILES,
+  CT_IDS,
+  CT_SESSIONS,
+  CT_TEST_EDIT,
+  type CtSession,
+  V3_CT_LEG,
+  judgeCtChanged,
+  judgeCtFull,
+} from "./v3-changed-tests-leg";
+import {
   LEND_EDIT,
   LEND_EDIT_SESSION,
   LEND_FILES,
@@ -581,10 +592,12 @@ async function session(
   );
   // R1530: pre-committed that no refused test of a gate fixture ran code of a mutant's procedure, and that only TC-on has
   // a survivor that only tail tests cover (`TC_MARKS` pins which). Leg SA is the one with such a test; `SA_TABLE` pins its
-  // marks. Any other marked row: pre-commit it per leg.
+  // marks. Leg CT has one too: `judgeCtFull` pins every mark, `judgeCtChanged` what each does to an answer. Any other marked
+  // row: pre-commit it per leg.
+  const ownMarks: readonly string[] = [V3_SA_LEG, ...CT_SESSIONS];
   const marked = r.mutants.filter((m) => {
     const mark = survivorMark(m);
-    return leg !== V3_SA_LEG && mark !== undefined && ("reachedBy" in mark || leg !== "TC-on");
+    return !ownMarks.includes(leg) && mark !== undefined && ("reachedBy" in mark || leg !== "TC-on");
   });
   must(
     marked.length === 0,
@@ -2756,6 +2769,61 @@ async function legSA(scratch: string): Promise<void> {
   );
 }
 
+/** Leg CT: `--changed-tests` after an edit of the tests, then of the app too, on one store (`v3-changed-tests-leg.ts`). */
+async function legCT(scratch: string): Promise<void> {
+  const started = Date.now();
+  const projectDir = join(scratch, "target");
+  const testDir = join(scratch, "tests");
+  const packagesDir = await microsoftDeps(scratch);
+  const run = async (name: CtSession, files: Readonly<Record<string, string>>): Promise<void> => {
+    for (const [path, text] of Object.entries(files)) {
+      await mkdir(dirname(join(scratch, path)), { recursive: true });
+      await writeFile(join(scratch, path), text);
+    }
+    const dir = join(scratch, name);
+    await mkdir(dir, { recursive: true });
+    const b = new AlRunnerV3Backend(
+      backendCfg({
+        instrumentedDir: join(dir, "backend"),
+        testDir,
+        packagesDir,
+        bcVersion: SANDBOX_BC,
+        selectorObjectId: CT_IDS.selectorId,
+        sourceProjectDir: projectDir,
+        transport: "serve-entries",
+        isolation: "test", // the flag refuses `auto` (R896)
+        daemonBaseline: true, // as the CLI does with this transport
+      }),
+    );
+    const r = await session(
+      dir,
+      b,
+      {
+        projectDir,
+        testDir,
+        selectorIds: CT_IDS,
+        workers: 1,
+        ...(name === "CT-full" ? {} : { changedTests: { maxTests: 100 } }),
+      },
+      undefined,
+      join(scratch, "lethal.sqlite"),
+    );
+    const fails = name === "CT-full" ? judgeCtFull(r) : judgeCtChanged(name, r);
+    for (const f of fails) console.log(`    - ${f}`);
+    const [first] = fails;
+    if (first !== undefined) throw new LegFailure(first);
+    console.log(
+      `  ${name}: ${name === "CT-full" ? counts(r) : `the older kills are ${JSON.stringify(r.changedTests?.older?.kills)}, ${r.changedTests?.answers.length} other answers`}, as pre-committed`,
+    );
+  };
+  await run("CT-full", CT_FILES);
+  await run("CT-tests", CT_TEST_EDIT);
+  await run("CT-app", CT_APP_EDIT);
+  console.log(
+    `  CT: ${CT_SESSIONS.length} sessions in ${((Date.now() - started) / 1000).toFixed(1)} s`,
+  );
+}
+
 /**
  * PR-906, leg TS (R1453): the two-step send on a real al-runner, unset and `2` on the same build (`v3-two-steps-leg.ts`). Two
  * workers, because only packed requests go in two steps. No figure depends on whether lane 1 starts in time.
@@ -4213,6 +4281,8 @@ async function main(): Promise<void> {
           await legTS(scratch); // PR-906: no baseline file, its table pins every row
         } else if (leg === V3_SA_LEG) {
           await legSA(scratch); // R1530: likewise
+        } else if (leg === V3_CT_LEG) {
+          await legCT(scratch); // likewise
         } else if (leg === "MOE") {
           // R918: the serve legs, compared with the ONE-SHOT legs' frozen baselines and never
           // recording (`compareOnlyEnv`): serve must equal one-shot per mutant.

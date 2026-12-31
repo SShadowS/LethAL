@@ -182,7 +182,8 @@ export function cdoCheckoutRefusal(c: {
  *  R784 adds O1 (the serve order probe): a build whose entries carry state over cannot become
  *  `current`, because R778's kill-pair batching rests on per-entry isolation.
  *  R918 adds MOE and WRE (MO and WR under serve-entries): the serve default runs those shapes since
- *  R918, so a build that breaks them on serve must not move `current`. */
+ *  R918, so a build that breaks them on serve must not move `current`.
+ *  CT (`--changed-tests`) is in from its first day: no unit test and no other leg runs that flag on a real al-runner. */
 export const V3_GATE_LEGS = [
   "C",
   "S1",
@@ -202,6 +203,7 @@ export const V3_GATE_LEGS = [
   "WR",
   "MOE",
   "WRE",
+  "CT",
   "D1",
   "D1c",
   "T",

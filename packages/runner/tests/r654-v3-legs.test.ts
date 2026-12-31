@@ -122,6 +122,7 @@ describe("R654 S2: the leg sets", () => {
       "SR", // PR-537: the shaped-survivor recheck under auto; not in V3_GATE_LEGS
       "TS", // PR-906: the two-step send; not in V3_GATE_LEGS
       "SA", // R1530: a stopped test runs alone; not in V3_GATE_LEGS
+      "CT", // `--changed-tests`; also in V3_GATE_LEGS
       "K",
     ]);
     expect(v3DefaultLegs({ cdo: true, tables: true })).toEqual([
@@ -151,6 +152,7 @@ describe("R654 S2: the leg sets", () => {
       "SR",
       "TS",
       "SA",
+      "CT",
       "K",
       "D1",
       "D1c",
