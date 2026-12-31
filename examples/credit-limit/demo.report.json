@@ -6,14 +6,14 @@
       "session-warm",
       "kills-without-assertion"
     ],
-    "scoreDescribes": "34 scored mutant(s) in 5 .al file(s)",
+    "scoreDescribes": "41 scored mutant(s) in 5 .al file(s)",
     "baselineTests": {
       "total": 5,
       "failing": 0
     },
     "scoredMutants": {
-      "scored": 34,
-      "recorded": 45
+      "scored": 41,
+      "recorded": 55
     },
     "executionContexts": [
       {
@@ -21,35 +21,32 @@
         "guiAllowed": false,
         "clientType": "ODataV4",
         "basis": "measured on the fenced RunMutant path (R57): every mutant executes in a GuiAllowed=No, ClientType=ODataV4 session",
-        "verdictCount": 45
+        "verdictCount": 55
       }
     ]
   },
-  "likelyEquivalentSurvivors": {
-    "count": 1,
-    "byRisk": [
-      {
-        "risk": "value-rewrite",
-        "mutants": [
-          "0/M0009"
-        ],
-        "meaning": "This operator rewrites a written or compared VALUE. Where nothing downstream reads that value, the mutant is equivalent and no source-derived layer can see it without dataflow. Read these survivors as leads only after checking that something actually depends on the value."
-      }
-    ]
-  },
+  "notRunAtBaseline": [],
+  "baselinePassed": [
+    "Credit Limit Tests.InvoicedOrdersStopCounting",
+    "Credit Limit Tests.NoCreditLimitMeansNoBlock",
+    "Credit Limit Tests.OpenOrdersCountTowardTheLimit",
+    "Credit Limit Tests.OrderOverLimitIsBlocked",
+    "Credit Limit Tests.OrderUnderLimitIsAllowed"
+  ],
+  "failedAtBaseline": [],
   "assertionScreen": {
-    "kills": 25,
-    "killsWithText": 25,
+    "kills": 32,
+    "killsWithText": 32,
     "killsWithoutText": 0,
-    "flagged": 25,
+    "flagged": 32,
     "flaggedMutants": [
       "0/M0003",
       "0/M0004",
+      "0/M0005",
       "0/M0006",
-      "0/M0007",
       "0/M0008",
-      "0/M0011",
-      "0/M0012",
+      "0/M0009",
+      "0/M0010",
       "0/M0013",
       "0/M0014",
       "0/M0015",
@@ -58,16 +55,23 @@
       "0/M0018",
       "0/M0019",
       "0/M0020",
+      "0/M0021",
       "0/M0022",
+      "0/M0023",
       "0/M0024",
       "0/M0025",
       "0/M0026",
-      "0/M0027",
       "0/M0028",
+      "0/M0030",
+      "0/M0031",
+      "0/M0032",
+      "0/M0033",
       "0/M0034",
-      "0/M0036",
-      "0/M0037",
-      "0/M0038"
+      "0/M0035",
+      "0/M0044",
+      "0/M0046",
+      "0/M0047",
+      "0/M0048"
     ],
     "discrimination": "vacuous",
     "discriminationNote": "EVERY kill carrying failure text was flagged, so this screen separated nothing on this suite. That is a property of the suite's assertion style, not of the mutants: a suite that raises via bare `Error(...)` has no assertion prefix for the rule to find. Treat the count as 'not measured here', not as a finding.",
@@ -82,11 +86,11 @@
       "procedureName": "RegisterOrder",
       "survived": 3,
       "noCoverage": 0,
-      "killed": 6,
+      "killed": 8,
       "survivorCodes": [
-        "M0005",
-        "M0009",
-        "M0010"
+        "M0007",
+        "M0011",
+        "M0012"
       ]
     },
     {
@@ -95,11 +99,11 @@
       "procedureName": "WouldExceedLimit",
       "survived": 3,
       "noCoverage": 0,
-      "killed": 12,
+      "killed": 14,
       "survivorCodes": [
-        "M0021",
-        "M0023",
-        "M0029"
+        "M0027",
+        "M0029",
+        "M0036"
       ]
     },
     {
@@ -122,7 +126,7 @@
       "noCoverage": 0,
       "killed": 4,
       "survivorCodes": [
-        "M0035"
+        "M0045"
       ]
     }
   ],
@@ -134,49 +138,117 @@
       "name": "Credit Limit Tests.InvoicedOrdersStopCounting",
       "file": "src/CreditLimitTests.Codeunit.al",
       "line": 54,
-      "baselineDurationMs": 168
+      "baselineDurationMs": 134
     },
     {
       "name": "Credit Limit Tests.NoCreditLimitMeansNoBlock",
       "file": "src/CreditLimitTests.Codeunit.al",
       "line": 36,
-      "baselineDurationMs": 149
+      "baselineDurationMs": 130
     },
     {
       "name": "Credit Limit Tests.OpenOrdersCountTowardTheLimit",
       "file": "src/CreditLimitTests.Codeunit.al",
       "line": 44,
-      "baselineDurationMs": 168
+      "baselineDurationMs": 128
     },
     {
       "name": "Credit Limit Tests.OrderOverLimitIsBlocked",
       "file": "src/CreditLimitTests.Codeunit.al",
       "line": 28,
-      "baselineDurationMs": 161
+      "baselineDurationMs": 134
     },
     {
       "name": "Credit Limit Tests.OrderUnderLimitIsAllowed",
       "file": "src/CreditLimitTests.Codeunit.al",
       "line": 13,
-      "baselineDurationMs": 301
+      "baselineDurationMs": 248
     }
   ],
+  "costlyTests": {
+    "scope": "whole-run",
+    "carriedMutants": 0,
+    "totalOwnMs": 5029,
+    "ambiguousKills": 0,
+    "top": [
+      {
+        "test": "Credit Limit Tests.NoCreditLimitMeansNoBlock",
+        "coveredMutants": 36,
+        "runs": 64,
+        "ownMs": 2162,
+        "share": 0.42990654205607476,
+        "meanMs": 33.78125,
+        "baselineMs": 130,
+        "kills": 8,
+        "killRate": 0.2222222222222222,
+        "msUnderSurvivors": 165
+      },
+      {
+        "test": "Credit Limit Tests.InvoicedOrdersStopCounting",
+        "coveredMutants": 41,
+        "runs": 57,
+        "ownMs": 1401,
+        "share": 0.2785842115728773,
+        "meanMs": 24.57894736842105,
+        "baselineMs": 134,
+        "kills": 5,
+        "killRate": 0.12195121951219512,
+        "msUnderSurvivors": 207
+      },
+      {
+        "test": "Credit Limit Tests.OpenOrdersCountTowardTheLimit",
+        "coveredMutants": 41,
+        "runs": 47,
+        "ownMs": 1097,
+        "share": 0.21813481805527937,
+        "meanMs": 23.340425531914892,
+        "baselineMs": 128,
+        "kills": 19,
+        "killRate": 0.4634146341463415,
+        "msUnderSurvivors": 191
+      },
+      {
+        "test": "Credit Limit Tests.OrderUnderLimitIsAllowed",
+        "coveredMutants": 41,
+        "runs": 9,
+        "ownMs": 190,
+        "share": 0.037780870948498704,
+        "meanMs": 21.11111111111111,
+        "baselineMs": 248,
+        "kills": 0,
+        "killRate": 0,
+        "msUnderSurvivors": 190
+      },
+      {
+        "test": "Credit Limit Tests.OrderOverLimitIsBlocked",
+        "coveredMutants": 41,
+        "runs": 9,
+        "ownMs": 179,
+        "share": 0.03559355736726984,
+        "meanMs": 19.88888888888889,
+        "baselineMs": 134,
+        "kills": 0,
+        "killRate": 0,
+        "msUnderSurvivors": 179
+      }
+    ]
+  },
   "backend": "bcdev",
   "authoritative": true,
   "coverageMode": "fenced",
   "baselineGreen": true,
   "batches": 1,
   "counts": {
-    "killed": 25,
+    "killed": 32,
     "survived": 9,
-    "noCoverage": 11,
+    "noCoverage": 14,
     "timeoutKilled": 0,
     "knownSurvivors": 0,
     "unstable": 0,
     "errors": 0,
     "deadlineExceeded": 0
   },
-  "mutationScore": 0.7352941176470589,
+  "mutationScore": 0.7804878048780488,
   "mutants": [
     {
       "mutantCode": "M0001",
@@ -188,8 +260,16 @@
       "astHash": "8651314a593b488419f71405e247dd354a6e48315089c787277697b318fe9265",
       "codeunitName": "Credit Customer",
       "operatorMajor": 1,
+      "memberHash": "2e787a2b1a5ba4af51bd8996aa4b5d7d2ea256d769031aa073302710d44084cf",
       "runner": "fenced",
-      "durationMs": 166,
+      "durationMs": 104,
+      "costMs": {
+        "covering": 104,
+        "warmReplay": 0,
+        "reproduce": 0,
+        "confirm": 0,
+        "prefetch": 0
+      },
       "procedureName": "",
       "startIndex": 689,
       "endIndex": 728,
@@ -230,8 +310,16 @@
       "astHash": "fc5d70dd67ebb5677fc5dd842b1f204a8cdc673745e8c3fa6e014ffbcd345980",
       "codeunitName": "Credit Customer",
       "operatorMajor": 1,
+      "memberHash": "2e787a2b1a5ba4af51bd8996aa4b5d7d2ea256d769031aa073302710d44084cf",
       "runner": "fenced",
-      "durationMs": 166,
+      "durationMs": 106,
+      "costMs": {
+        "covering": 106,
+        "warmReplay": 0,
+        "reproduce": 0,
+        "confirm": 0,
+        "prefetch": 0
+      },
       "procedureName": "",
       "startIndex": 703,
       "endIndex": 719,
@@ -273,7 +361,14 @@
       "codeunitName": "Credit Limit Mgt",
       "operatorMajor": 1,
       "runner": "fenced",
-      "durationMs": 78,
+      "durationMs": 43,
+      "costMs": {
+        "covering": 43,
+        "warmReplay": 138,
+        "reproduce": 147,
+        "confirm": 0,
+        "prefetch": 0
+      },
       "procedureName": "RegisterOrder",
       "startIndex": 334,
       "endIndex": 638,
@@ -295,10 +390,10 @@
         "Credit Limit Tests.InvoicedOrdersStopCounting"
       ],
       "killingTest": "InvoicedOrdersStopCounting",
-      "killingTestFailure": "The Credit Order does not exist. Identification fields and values: No.='SO-1006'\nCredit Limit Tests(CodeUnit 90250).InvoicedOrdersStopCounting line 7 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Many(CodeUnit 91012).RunAll line 126 - LethAL Control by LethAL version 1.0.0.25;LC Run Many(CodeUnit 91012).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.25;LC Control API(CodeUnit 91003).RunMutantMany line 33 - LethAL Control by LethAL version 1.0.0.25;",
+      "killingTestFailure": "The Credit Order does not exist. Identification fields and values: No.='SO-1006'\nCredit Limit Tests(CodeUnit 90250).InvoicedOrdersStopCounting line 7 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Many(CodeUnit 91012).RunAll line 151 - LethAL Control by LethAL version 1.0.0.36;LC Run Many(CodeUnit 91012).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantManyCore line 41 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantMany line 2 - LethAL Control by LethAL version 1.0.0.36;",
       "killPosition": 2,
       "killReproduced": true,
-      "reproducedFailure": "The Credit Order does not exist. Identification fields and values: No.='SO-1006'\nCredit Limit Tests(CodeUnit 90250).InvoicedOrdersStopCounting line 7 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Many(CodeUnit 91012).RunAll line 126 - LethAL Control by LethAL version 1.0.0.25;LC Run Many(CodeUnit 91012).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.25;LC Control API(CodeUnit 91003).RunMutantMany line 33 - LethAL Control by LethAL version 1.0.0.25;",
+      "reproducedFailure": "The Credit Order does not exist. Identification fields and values: No.='SO-1006'\nCredit Limit Tests(CodeUnit 90250).InvoicedOrdersStopCounting line 7 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Many(CodeUnit 91012).RunAll line 151 - LethAL Control by LethAL version 1.0.0.36;LC Run Many(CodeUnit 91012).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantManyCore line 41 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantMany line 2 - LethAL Control by LethAL version 1.0.0.36;",
       "procedureStartLine": 6,
       "procedureEndLine": 18,
       "gapId": "Gc3e9907fb382",
@@ -316,7 +411,14 @@
       "codeunitName": "Credit Limit Mgt",
       "operatorMajor": 1,
       "runner": "fenced",
-      "durationMs": 104,
+      "durationMs": 82,
+      "costMs": {
+        "covering": 82,
+        "warmReplay": 179,
+        "reproduce": 164,
+        "confirm": 0,
+        "prefetch": 0
+      },
       "procedureName": "RegisterOrder",
       "startIndex": 348,
       "endIndex": 384,
@@ -334,15 +436,15 @@
       "reachGrain": "statement",
       "guardReached": true,
       "reachedBy": [
-        "Credit Limit Tests.InvoicedOrdersStopCounting",
         "Credit Limit Tests.NoCreditLimitMeansNoBlock",
+        "Credit Limit Tests.InvoicedOrdersStopCounting",
         "Credit Limit Tests.OpenOrdersCountTowardTheLimit"
       ],
       "killingTest": "OpenOrdersCountTowardTheLimit",
-      "killingTestFailure": "Microsoft.Dynamics.Nav.Types.Exceptions.NavNCLAssertErrorException: An error was expected inside an ASSERTERROR statement.\nCredit Limit Tests(CodeUnit 90250).OpenOrdersCountTowardTheLimit line 6 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Many(CodeUnit 91012).RunAll line 126 - LethAL Control by LethAL version 1.0.0.25;LC Run Many(CodeUnit 91012).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.25;LC Control API(CodeUnit 91003).RunMutantMany line 33 - LethAL Control by LethAL version 1.0.0.25;",
+      "killingTestFailure": "Microsoft.Dynamics.Nav.Types.Exceptions.NavNCLAssertErrorException: An error was expected inside an ASSERTERROR statement.\nCredit Limit Tests(CodeUnit 90250).OpenOrdersCountTowardTheLimit line 6 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Many(CodeUnit 91012).RunAll line 151 - LethAL Control by LethAL version 1.0.0.36;LC Run Many(CodeUnit 91012).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantManyCore line 41 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantMany line 2 - LethAL Control by LethAL version 1.0.0.36;",
       "killPosition": 3,
       "killReproduced": true,
-      "reproducedFailure": "Microsoft.Dynamics.Nav.Types.Exceptions.NavNCLAssertErrorException: An error was expected inside an ASSERTERROR statement.\nCredit Limit Tests(CodeUnit 90250).OpenOrdersCountTowardTheLimit line 6 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Many(CodeUnit 91012).RunAll line 126 - LethAL Control by LethAL version 1.0.0.25;LC Run Many(CodeUnit 91012).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.25;LC Control API(CodeUnit 91003).RunMutantMany line 33 - LethAL Control by LethAL version 1.0.0.25;",
+      "reproducedFailure": "Microsoft.Dynamics.Nav.Types.Exceptions.NavNCLAssertErrorException: An error was expected inside an ASSERTERROR statement.\nCredit Limit Tests(CodeUnit 90250).OpenOrdersCountTowardTheLimit line 6 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Many(CodeUnit 91012).RunAll line 151 - LethAL Control by LethAL version 1.0.0.36;LC Run Many(CodeUnit 91012).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantManyCore line 41 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantMany line 2 - LethAL Control by LethAL version 1.0.0.36;",
       "procedureStartLine": 6,
       "procedureEndLine": 18,
       "gapId": "Gc3e9907fb382",
@@ -352,6 +454,107 @@
     {
       "mutantCode": "M0005",
       "file": "src/CreditLimitMgt.Codeunit.al",
+      "line": 10,
+      "operatorName": "lethal.blank-argument",
+      "verdict": "killed",
+      "batchIndex": 0,
+      "astHash": "68eef1763bb45ee8e7516190d3e31bfb031e144e8ca640198681ce5da363f62f",
+      "codeunitName": "Credit Limit Mgt",
+      "operatorMajor": 1,
+      "runner": "fenced",
+      "durationMs": 24,
+      "costMs": {
+        "covering": 24,
+        "warmReplay": 0,
+        "reproduce": 120,
+        "confirm": 119,
+        "prefetch": 0
+      },
+      "procedureName": "RegisterOrder",
+      "startIndex": 365,
+      "endIndex": 375,
+      "originalText": "CustomerNo",
+      "mutatedText": "''",
+      "coveringTests": [
+        "Credit Limit Tests.OrderUnderLimitIsAllowed",
+        "Credit Limit Tests.OrderOverLimitIsBlocked",
+        "Credit Limit Tests.NoCreditLimitMeansNoBlock",
+        "Credit Limit Tests.OpenOrdersCountTowardTheLimit",
+        "Credit Limit Tests.InvoicedOrdersStopCounting"
+      ],
+      "coverageAttribution": "exact",
+      "guardObserved": true,
+      "reachGrain": "statement",
+      "guardReached": true,
+      "reachedBy": [
+        "Credit Limit Tests.NoCreditLimitMeansNoBlock"
+      ],
+      "killingTest": "NoCreditLimitMeansNoBlock",
+      "killingTestFailure": "The Credit Customer does not exist. Identification fields and values: No.=''\nCredit Limit Mgt(CodeUnit 90204).WouldExceedLimit line 8 - Credit Limit Demo by LethAL version 1.0.20818.35335;Credit Limit Mgt(CodeUnit 90204).CheckCreditLimit line 18 - Credit Limit Demo by LethAL version 1.0.20818.35335;Credit Limit Mgt(CodeUnit 90204).RegisterOrder line 7 - Credit Limit Demo by LethAL version 1.0.20818.35335;Credit Limit Tests(CodeUnit 90250).NoCreditLimitMeansNoBlock line 4 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Many(CodeUnit 91012).RunAll line 151 - LethAL Control by LethAL version 1.0.0.36;LC Run Many(CodeUnit 91012).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantManyCore line 41 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantMany line 2 - LethAL Control by LethAL version 1.0.0.36;",
+      "killPosition": 1,
+      "killReproduced": true,
+      "reproducedFailure": "The Credit Customer does not exist. Identification fields and values: No.=''\nCredit Limit Mgt(CodeUnit 90204).WouldExceedLimit line 8 - Credit Limit Demo by LethAL version 1.0.20818.35335;Credit Limit Mgt(CodeUnit 90204).CheckCreditLimit line 18 - Credit Limit Demo by LethAL version 1.0.20818.35335;Credit Limit Mgt(CodeUnit 90204).RegisterOrder line 7 - Credit Limit Demo by LethAL version 1.0.20818.35335;Credit Limit Tests(CodeUnit 90250).NoCreditLimitMeansNoBlock line 4 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunAllTests line 9 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Method(CodeUnit 91007).RunOneMethod line 70 - LethAL Control by LethAL version 1.0.0.36;LC Run Method(CodeUnit 91007).OnRun(Trigger) line 9 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantCore line 44 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutant line 4 - LethAL Control by LethAL version 1.0.0.36;",
+      "procedureStartLine": 6,
+      "procedureEndLine": 18,
+      "gapId": "Gc3e9907fb382",
+      "blockStartLine": 9,
+      "blockEndLine": 18
+    },
+    {
+      "mutantCode": "M0006",
+      "file": "src/CreditLimitMgt.Codeunit.al",
+      "line": 10,
+      "operatorName": "lethal.blank-argument",
+      "verdict": "killed",
+      "batchIndex": 0,
+      "astHash": "68eef1763bb45ee8e7516190d3e31bfb031e144e8ca640198681ce5da363f62f",
+      "codeunitName": "Credit Limit Mgt",
+      "operatorMajor": 1,
+      "identityOrdinal": 1,
+      "runner": "fenced",
+      "durationMs": 61,
+      "costMs": {
+        "covering": 61,
+        "warmReplay": 160,
+        "reproduce": 162,
+        "confirm": 0,
+        "prefetch": 0
+      },
+      "procedureName": "RegisterOrder",
+      "startIndex": 377,
+      "endIndex": 383,
+      "originalText": "Amount",
+      "mutatedText": "0",
+      "coveringTests": [
+        "Credit Limit Tests.OrderUnderLimitIsAllowed",
+        "Credit Limit Tests.OrderOverLimitIsBlocked",
+        "Credit Limit Tests.NoCreditLimitMeansNoBlock",
+        "Credit Limit Tests.OpenOrdersCountTowardTheLimit",
+        "Credit Limit Tests.InvoicedOrdersStopCounting"
+      ],
+      "coverageAttribution": "exact",
+      "guardObserved": true,
+      "reachGrain": "statement",
+      "guardReached": true,
+      "reachedBy": [
+        "Credit Limit Tests.NoCreditLimitMeansNoBlock",
+        "Credit Limit Tests.InvoicedOrdersStopCounting",
+        "Credit Limit Tests.OpenOrdersCountTowardTheLimit"
+      ],
+      "killingTest": "OpenOrdersCountTowardTheLimit",
+      "killingTestFailure": "Microsoft.Dynamics.Nav.Types.Exceptions.NavNCLAssertErrorException: An error was expected inside an ASSERTERROR statement.\nCredit Limit Tests(CodeUnit 90250).OpenOrdersCountTowardTheLimit line 6 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Many(CodeUnit 91012).RunAll line 151 - LethAL Control by LethAL version 1.0.0.36;LC Run Many(CodeUnit 91012).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantManyCore line 41 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantMany line 2 - LethAL Control by LethAL version 1.0.0.36;",
+      "killPosition": 3,
+      "killReproduced": true,
+      "reproducedFailure": "Microsoft.Dynamics.Nav.Types.Exceptions.NavNCLAssertErrorException: An error was expected inside an ASSERTERROR statement.\nCredit Limit Tests(CodeUnit 90250).OpenOrdersCountTowardTheLimit line 6 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Many(CodeUnit 91012).RunAll line 151 - LethAL Control by LethAL version 1.0.0.36;LC Run Many(CodeUnit 91012).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantManyCore line 41 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantMany line 2 - LethAL Control by LethAL version 1.0.0.36;",
+      "procedureStartLine": 6,
+      "procedureEndLine": 18,
+      "gapId": "Gc3e9907fb382",
+      "blockStartLine": 9,
+      "blockEndLine": 18
+    },
+    {
+      "mutantCode": "M0007",
+      "file": "src/CreditLimitMgt.Codeunit.al",
       "line": 12,
       "operatorName": "lethal.void-method-call",
       "verdict": "survived",
@@ -359,8 +562,16 @@
       "astHash": "21b9d09e6b335a9ea96efe2e73caa285daff8086160ab3e20da1f26d24269d6f",
       "codeunitName": "Credit Limit Mgt",
       "operatorMajor": 1,
+      "memberHash": "6c39848d1920502c067a4066175257704df5fd6b12050948b8ef2c449fdfa550",
       "runner": "fenced",
-      "durationMs": 163,
+      "durationMs": 102,
+      "costMs": {
+        "covering": 102,
+        "warmReplay": 0,
+        "reproduce": 0,
+        "confirm": 0,
+        "prefetch": 0
+      },
       "procedureName": "RegisterOrder",
       "startIndex": 395,
       "endIndex": 413,
@@ -378,9 +589,9 @@
       "reachGrain": "statement",
       "guardReached": true,
       "reachedBy": [
+        "Credit Limit Tests.NoCreditLimitMeansNoBlock",
         "Credit Limit Tests.InvoicedOrdersStopCounting",
         "Credit Limit Tests.OpenOrdersCountTowardTheLimit",
-        "Credit Limit Tests.NoCreditLimitMeansNoBlock",
         "Credit Limit Tests.OrderUnderLimitIsAllowed"
       ],
       "procedureStartLine": 6,
@@ -390,7 +601,7 @@
       "blockEndLine": 18
     },
     {
-      "mutantCode": "M0006",
+      "mutantCode": "M0008",
       "file": "src/CreditLimitMgt.Codeunit.al",
       "line": 13,
       "operatorName": "lethal.remove-assignment",
@@ -400,7 +611,14 @@
       "codeunitName": "Credit Limit Mgt",
       "operatorMajor": 1,
       "runner": "fenced",
-      "durationMs": 36,
+      "durationMs": 44,
+      "costMs": {
+        "covering": 44,
+        "warmReplay": 141,
+        "reproduce": 142,
+        "confirm": 0,
+        "prefetch": 0
+      },
       "procedureName": "RegisterOrder",
       "startIndex": 423,
       "endIndex": 451,
@@ -418,13 +636,14 @@
       "reachGrain": "statement",
       "guardReached": true,
       "reachedBy": [
+        "Credit Limit Tests.NoCreditLimitMeansNoBlock",
         "Credit Limit Tests.InvoicedOrdersStopCounting"
       ],
       "killingTest": "InvoicedOrdersStopCounting",
-      "killingTestFailure": "The Credit Order does not exist. Identification fields and values: No.='SO-1006'\nCredit Limit Tests(CodeUnit 90250).InvoicedOrdersStopCounting line 7 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Many(CodeUnit 91012).RunAll line 126 - LethAL Control by LethAL version 1.0.0.25;LC Run Many(CodeUnit 91012).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.25;LC Control API(CodeUnit 91003).RunMutantMany line 33 - LethAL Control by LethAL version 1.0.0.25;",
-      "killPosition": 1,
+      "killingTestFailure": "The Credit Order does not exist. Identification fields and values: No.='SO-1006'\nCredit Limit Tests(CodeUnit 90250).InvoicedOrdersStopCounting line 7 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Many(CodeUnit 91012).RunAll line 151 - LethAL Control by LethAL version 1.0.0.36;LC Run Many(CodeUnit 91012).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantManyCore line 41 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantMany line 2 - LethAL Control by LethAL version 1.0.0.36;",
+      "killPosition": 2,
       "killReproduced": true,
-      "reproducedFailure": "The Credit Order does not exist. Identification fields and values: No.='SO-1006'\nCredit Limit Tests(CodeUnit 90250).InvoicedOrdersStopCounting line 7 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunAllTests line 9 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Method(CodeUnit 91007).RunOneMethod line 63 - LethAL Control by LethAL version 1.0.0.25;LC Run Method(CodeUnit 91007).OnRun(Trigger) line 9 - LethAL Control by LethAL version 1.0.0.25;LC Control API(CodeUnit 91003).RunMutantCore line 44 - LethAL Control by LethAL version 1.0.0.25;LC Control API(CodeUnit 91003).RunMutant line 4 - LethAL Control by LethAL version 1.0.0.25;",
+      "reproducedFailure": "The Credit Order does not exist. Identification fields and values: No.='SO-1006'\nCredit Limit Tests(CodeUnit 90250).InvoicedOrdersStopCounting line 7 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Many(CodeUnit 91012).RunAll line 151 - LethAL Control by LethAL version 1.0.0.36;LC Run Many(CodeUnit 91012).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantManyCore line 41 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantMany line 2 - LethAL Control by LethAL version 1.0.0.36;",
       "procedureStartLine": 6,
       "procedureEndLine": 18,
       "gapId": "Gc3e9907fb382",
@@ -432,7 +651,7 @@
       "blockEndLine": 18
     },
     {
-      "mutantCode": "M0007",
+      "mutantCode": "M0009",
       "file": "src/CreditLimitMgt.Codeunit.al",
       "line": 14,
       "operatorName": "lethal.remove-assignment",
@@ -442,7 +661,14 @@
       "codeunitName": "Credit Limit Mgt",
       "operatorMajor": 1,
       "runner": "fenced",
-      "durationMs": 85,
+      "durationMs": 61,
+      "costMs": {
+        "covering": 61,
+        "warmReplay": 160,
+        "reproduce": 168,
+        "confirm": 0,
+        "prefetch": 0
+      },
       "procedureName": "RegisterOrder",
       "startIndex": 461,
       "endIndex": 501,
@@ -460,14 +686,15 @@
       "reachGrain": "statement",
       "guardReached": true,
       "reachedBy": [
+        "Credit Limit Tests.NoCreditLimitMeansNoBlock",
         "Credit Limit Tests.InvoicedOrdersStopCounting",
         "Credit Limit Tests.OpenOrdersCountTowardTheLimit"
       ],
       "killingTest": "OpenOrdersCountTowardTheLimit",
-      "killingTestFailure": "Microsoft.Dynamics.Nav.Types.Exceptions.NavNCLAssertErrorException: An error was expected inside an ASSERTERROR statement.\nCredit Limit Tests(CodeUnit 90250).OpenOrdersCountTowardTheLimit line 6 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Many(CodeUnit 91012).RunAll line 126 - LethAL Control by LethAL version 1.0.0.25;LC Run Many(CodeUnit 91012).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.25;LC Control API(CodeUnit 91003).RunMutantMany line 33 - LethAL Control by LethAL version 1.0.0.25;",
-      "killPosition": 2,
+      "killingTestFailure": "Microsoft.Dynamics.Nav.Types.Exceptions.NavNCLAssertErrorException: An error was expected inside an ASSERTERROR statement.\nCredit Limit Tests(CodeUnit 90250).OpenOrdersCountTowardTheLimit line 6 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Many(CodeUnit 91012).RunAll line 151 - LethAL Control by LethAL version 1.0.0.36;LC Run Many(CodeUnit 91012).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantManyCore line 41 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantMany line 2 - LethAL Control by LethAL version 1.0.0.36;",
+      "killPosition": 3,
       "killReproduced": true,
-      "reproducedFailure": "Microsoft.Dynamics.Nav.Types.Exceptions.NavNCLAssertErrorException: An error was expected inside an ASSERTERROR statement.\nCredit Limit Tests(CodeUnit 90250).OpenOrdersCountTowardTheLimit line 6 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Many(CodeUnit 91012).RunAll line 126 - LethAL Control by LethAL version 1.0.0.25;LC Run Many(CodeUnit 91012).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.25;LC Control API(CodeUnit 91003).RunMutantMany line 33 - LethAL Control by LethAL version 1.0.0.25;",
+      "reproducedFailure": "Microsoft.Dynamics.Nav.Types.Exceptions.NavNCLAssertErrorException: An error was expected inside an ASSERTERROR statement.\nCredit Limit Tests(CodeUnit 90250).OpenOrdersCountTowardTheLimit line 6 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Many(CodeUnit 91012).RunAll line 151 - LethAL Control by LethAL version 1.0.0.36;LC Run Many(CodeUnit 91012).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantManyCore line 41 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantMany line 2 - LethAL Control by LethAL version 1.0.0.36;",
       "procedureStartLine": 6,
       "procedureEndLine": 18,
       "gapId": "Gc3e9907fb382",
@@ -475,7 +702,7 @@
       "blockEndLine": 18
     },
     {
-      "mutantCode": "M0008",
+      "mutantCode": "M0010",
       "file": "src/CreditLimitMgt.Codeunit.al",
       "line": 15,
       "operatorName": "lethal.remove-assignment",
@@ -485,7 +712,14 @@
       "codeunitName": "Credit Limit Mgt",
       "operatorMajor": 1,
       "runner": "fenced",
-      "durationMs": 85,
+      "durationMs": 66,
+      "costMs": {
+        "covering": 66,
+        "warmReplay": 163,
+        "reproduce": 164,
+        "confirm": 0,
+        "prefetch": 0
+      },
       "procedureName": "RegisterOrder",
       "startIndex": 511,
       "endIndex": 539,
@@ -503,14 +737,15 @@
       "reachGrain": "statement",
       "guardReached": true,
       "reachedBy": [
+        "Credit Limit Tests.NoCreditLimitMeansNoBlock",
         "Credit Limit Tests.InvoicedOrdersStopCounting",
         "Credit Limit Tests.OpenOrdersCountTowardTheLimit"
       ],
       "killingTest": "OpenOrdersCountTowardTheLimit",
-      "killingTestFailure": "Microsoft.Dynamics.Nav.Types.Exceptions.NavNCLAssertErrorException: An error was expected inside an ASSERTERROR statement.\nCredit Limit Tests(CodeUnit 90250).OpenOrdersCountTowardTheLimit line 6 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Many(CodeUnit 91012).RunAll line 126 - LethAL Control by LethAL version 1.0.0.25;LC Run Many(CodeUnit 91012).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.25;LC Control API(CodeUnit 91003).RunMutantMany line 33 - LethAL Control by LethAL version 1.0.0.25;",
-      "killPosition": 2,
+      "killingTestFailure": "Microsoft.Dynamics.Nav.Types.Exceptions.NavNCLAssertErrorException: An error was expected inside an ASSERTERROR statement.\nCredit Limit Tests(CodeUnit 90250).OpenOrdersCountTowardTheLimit line 6 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Many(CodeUnit 91012).RunAll line 151 - LethAL Control by LethAL version 1.0.0.36;LC Run Many(CodeUnit 91012).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantManyCore line 41 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantMany line 2 - LethAL Control by LethAL version 1.0.0.36;",
+      "killPosition": 3,
       "killReproduced": true,
-      "reproducedFailure": "Microsoft.Dynamics.Nav.Types.Exceptions.NavNCLAssertErrorException: An error was expected inside an ASSERTERROR statement.\nCredit Limit Tests(CodeUnit 90250).OpenOrdersCountTowardTheLimit line 6 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Many(CodeUnit 91012).RunAll line 126 - LethAL Control by LethAL version 1.0.0.25;LC Run Many(CodeUnit 91012).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.25;LC Control API(CodeUnit 91003).RunMutantMany line 33 - LethAL Control by LethAL version 1.0.0.25;",
+      "reproducedFailure": "Microsoft.Dynamics.Nav.Types.Exceptions.NavNCLAssertErrorException: An error was expected inside an ASSERTERROR statement.\nCredit Limit Tests(CodeUnit 90250).OpenOrdersCountTowardTheLimit line 6 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Many(CodeUnit 91012).RunAll line 151 - LethAL Control by LethAL version 1.0.0.36;LC Run Many(CodeUnit 91012).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantManyCore line 41 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantMany line 2 - LethAL Control by LethAL version 1.0.0.36;",
       "procedureStartLine": 6,
       "procedureEndLine": 18,
       "gapId": "Gc3e9907fb382",
@@ -518,7 +753,7 @@
       "blockEndLine": 18
     },
     {
-      "mutantCode": "M0009",
+      "mutantCode": "M0011",
       "file": "src/CreditLimitMgt.Codeunit.al",
       "line": 16,
       "operatorName": "lethal.remove-assignment",
@@ -527,8 +762,16 @@
       "astHash": "7a22066faf12aa71b80cec1ae1e8257d0fe0b5ba3e87c7c547c0fb95eda99eac",
       "codeunitName": "Credit Limit Mgt",
       "operatorMajor": 1,
+      "memberHash": "6c39848d1920502c067a4066175257704df5fd6b12050948b8ef2c449fdfa550",
       "runner": "fenced",
-      "durationMs": 202,
+      "durationMs": 107,
+      "costMs": {
+        "covering": 107,
+        "warmReplay": 0,
+        "reproduce": 0,
+        "confirm": 0,
+        "prefetch": 0
+      },
       "procedureName": "RegisterOrder",
       "startIndex": 549,
       "endIndex": 595,
@@ -546,20 +789,19 @@
       "reachGrain": "statement",
       "guardReached": true,
       "reachedBy": [
-        "Credit Limit Tests.OpenOrdersCountTowardTheLimit",
-        "Credit Limit Tests.InvoicedOrdersStopCounting",
         "Credit Limit Tests.NoCreditLimitMeansNoBlock",
+        "Credit Limit Tests.InvoicedOrdersStopCounting",
+        "Credit Limit Tests.OpenOrdersCountTowardTheLimit",
         "Credit Limit Tests.OrderUnderLimitIsAllowed"
       ],
       "procedureStartLine": 6,
       "procedureEndLine": 18,
       "gapId": "Gc3e9907fb382",
       "blockStartLine": 9,
-      "blockEndLine": 18,
-      "equivalenceRisk": "value-rewrite"
+      "blockEndLine": 18
     },
     {
-      "mutantCode": "M0010",
+      "mutantCode": "M0012",
       "file": "src/CreditLimitMgt.Codeunit.al",
       "line": 17,
       "operatorName": "lethal.swap-modify-flag",
@@ -568,8 +810,16 @@
       "astHash": "e75f9a0967677be80d3659fdc47e601d3764ac75077fb4d25c54b5f1322b2a8a",
       "codeunitName": "Credit Limit Mgt",
       "operatorMajor": 1,
+      "memberHash": "6c39848d1920502c067a4066175257704df5fd6b12050948b8ef2c449fdfa550",
       "runner": "fenced",
-      "durationMs": 206,
+      "durationMs": 98,
+      "costMs": {
+        "covering": 98,
+        "warmReplay": 0,
+        "reproduce": 0,
+        "confirm": 0,
+        "prefetch": 0
+      },
       "procedureName": "RegisterOrder",
       "startIndex": 605,
       "endIndex": 629,
@@ -587,9 +837,9 @@
       "reachGrain": "statement",
       "guardReached": true,
       "reachedBy": [
-        "Credit Limit Tests.OpenOrdersCountTowardTheLimit",
-        "Credit Limit Tests.InvoicedOrdersStopCounting",
         "Credit Limit Tests.NoCreditLimitMeansNoBlock",
+        "Credit Limit Tests.InvoicedOrdersStopCounting",
+        "Credit Limit Tests.OpenOrdersCountTowardTheLimit",
         "Credit Limit Tests.OrderUnderLimitIsAllowed"
       ],
       "procedureStartLine": 6,
@@ -599,7 +849,7 @@
       "blockEndLine": 18
     },
     {
-      "mutantCode": "M0011",
+      "mutantCode": "M0013",
       "file": "src/CreditLimitMgt.Codeunit.al",
       "line": 17,
       "operatorName": "lethal.void-method-call",
@@ -609,7 +859,14 @@
       "codeunitName": "Credit Limit Mgt",
       "operatorMajor": 1,
       "runner": "fenced",
-      "durationMs": 50,
+      "durationMs": 42,
+      "costMs": {
+        "covering": 42,
+        "warmReplay": 143,
+        "reproduce": 140,
+        "confirm": 0,
+        "prefetch": 0
+      },
       "procedureName": "RegisterOrder",
       "startIndex": 605,
       "endIndex": 629,
@@ -627,13 +884,14 @@
       "reachGrain": "statement",
       "guardReached": true,
       "reachedBy": [
-        "Credit Limit Tests.OpenOrdersCountTowardTheLimit"
+        "Credit Limit Tests.NoCreditLimitMeansNoBlock",
+        "Credit Limit Tests.InvoicedOrdersStopCounting"
       ],
-      "killingTest": "OpenOrdersCountTowardTheLimit",
-      "killingTestFailure": "Microsoft.Dynamics.Nav.Types.Exceptions.NavNCLAssertErrorException: An error was expected inside an ASSERTERROR statement.\nCredit Limit Tests(CodeUnit 90250).OpenOrdersCountTowardTheLimit line 6 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Many(CodeUnit 91012).RunAll line 126 - LethAL Control by LethAL version 1.0.0.25;LC Run Many(CodeUnit 91012).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.25;LC Control API(CodeUnit 91003).RunMutantMany line 33 - LethAL Control by LethAL version 1.0.0.25;",
-      "killPosition": 1,
+      "killingTest": "InvoicedOrdersStopCounting",
+      "killingTestFailure": "The Credit Order does not exist. Identification fields and values: No.='SO-1006'\nCredit Limit Tests(CodeUnit 90250).InvoicedOrdersStopCounting line 7 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Many(CodeUnit 91012).RunAll line 151 - LethAL Control by LethAL version 1.0.0.36;LC Run Many(CodeUnit 91012).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantManyCore line 41 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantMany line 2 - LethAL Control by LethAL version 1.0.0.36;",
+      "killPosition": 2,
       "killReproduced": true,
-      "reproducedFailure": "Microsoft.Dynamics.Nav.Types.Exceptions.NavNCLAssertErrorException: An error was expected inside an ASSERTERROR statement.\nCredit Limit Tests(CodeUnit 90250).OpenOrdersCountTowardTheLimit line 6 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunAllTests line 9 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Method(CodeUnit 91007).RunOneMethod line 63 - LethAL Control by LethAL version 1.0.0.25;LC Run Method(CodeUnit 91007).OnRun(Trigger) line 9 - LethAL Control by LethAL version 1.0.0.25;LC Control API(CodeUnit 91003).RunMutantCore line 44 - LethAL Control by LethAL version 1.0.0.25;LC Control API(CodeUnit 91003).RunMutant line 4 - LethAL Control by LethAL version 1.0.0.25;",
+      "reproducedFailure": "The Credit Order does not exist. Identification fields and values: No.='SO-1006'\nCredit Limit Tests(CodeUnit 90250).InvoicedOrdersStopCounting line 7 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Many(CodeUnit 91012).RunAll line 151 - LethAL Control by LethAL version 1.0.0.36;LC Run Many(CodeUnit 91012).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantManyCore line 41 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantMany line 2 - LethAL Control by LethAL version 1.0.0.36;",
       "procedureStartLine": 6,
       "procedureEndLine": 18,
       "gapId": "Gc3e9907fb382",
@@ -641,7 +899,7 @@
       "blockEndLine": 18
     },
     {
-      "mutantCode": "M0012",
+      "mutantCode": "M0014",
       "file": "src/CreditLimitMgt.Codeunit.al",
       "line": 21,
       "operatorName": "lethal.empty-block",
@@ -651,7 +909,14 @@
       "codeunitName": "Credit Limit Mgt",
       "operatorMajor": 1,
       "runner": "fenced",
-      "durationMs": 121,
+      "durationMs": 64,
+      "costMs": {
+        "covering": 64,
+        "warmReplay": 190,
+        "reproduce": 164,
+        "confirm": 0,
+        "prefetch": 0
+      },
       "procedureName": "CheckCreditLimit",
       "startIndex": 723,
       "endIndex": 858,
@@ -674,10 +939,10 @@
         "Credit Limit Tests.OpenOrdersCountTowardTheLimit"
       ],
       "killingTest": "OpenOrdersCountTowardTheLimit",
-      "killingTestFailure": "Microsoft.Dynamics.Nav.Types.Exceptions.NavNCLAssertErrorException: An error was expected inside an ASSERTERROR statement.\nCredit Limit Tests(CodeUnit 90250).OpenOrdersCountTowardTheLimit line 6 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Many(CodeUnit 91012).RunAll line 126 - LethAL Control by LethAL version 1.0.0.25;LC Run Many(CodeUnit 91012).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.25;LC Control API(CodeUnit 91003).RunMutantMany line 33 - LethAL Control by LethAL version 1.0.0.25;",
+      "killingTestFailure": "Microsoft.Dynamics.Nav.Types.Exceptions.NavNCLAssertErrorException: An error was expected inside an ASSERTERROR statement.\nCredit Limit Tests(CodeUnit 90250).OpenOrdersCountTowardTheLimit line 6 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Many(CodeUnit 91012).RunAll line 151 - LethAL Control by LethAL version 1.0.0.36;LC Run Many(CodeUnit 91012).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantManyCore line 41 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantMany line 2 - LethAL Control by LethAL version 1.0.0.36;",
       "killPosition": 3,
       "killReproduced": true,
-      "reproducedFailure": "Microsoft.Dynamics.Nav.Types.Exceptions.NavNCLAssertErrorException: An error was expected inside an ASSERTERROR statement.\nCredit Limit Tests(CodeUnit 90250).OpenOrdersCountTowardTheLimit line 6 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Many(CodeUnit 91012).RunAll line 126 - LethAL Control by LethAL version 1.0.0.25;LC Run Many(CodeUnit 91012).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.25;LC Control API(CodeUnit 91003).RunMutantMany line 33 - LethAL Control by LethAL version 1.0.0.25;",
+      "reproducedFailure": "Microsoft.Dynamics.Nav.Types.Exceptions.NavNCLAssertErrorException: An error was expected inside an ASSERTERROR statement.\nCredit Limit Tests(CodeUnit 90250).OpenOrdersCountTowardTheLimit line 6 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Many(CodeUnit 91012).RunAll line 151 - LethAL Control by LethAL version 1.0.0.36;LC Run Many(CodeUnit 91012).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantManyCore line 41 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantMany line 2 - LethAL Control by LethAL version 1.0.0.36;",
       "procedureStartLine": 20,
       "procedureEndLine": 24,
       "gapId": "G2b9e325e362b",
@@ -685,7 +950,56 @@
       "blockEndLine": 24
     },
     {
-      "mutantCode": "M0013",
+      "mutantCode": "M0015",
+      "file": "src/CreditLimitMgt.Codeunit.al",
+      "line": 22,
+      "operatorName": "lethal.condition-true",
+      "verdict": "killed",
+      "batchIndex": 0,
+      "astHash": "3a5790cd2c14b6b69b5c9e514dd09b23989a59b58b6b91a404cf58cbf2f65e6e",
+      "codeunitName": "Credit Limit Mgt",
+      "operatorMajor": 1,
+      "runner": "fenced",
+      "durationMs": 22,
+      "costMs": {
+        "covering": 22,
+        "warmReplay": 0,
+        "reproduce": 118,
+        "confirm": 126,
+        "prefetch": 0
+      },
+      "procedureName": "CheckCreditLimit",
+      "startIndex": 740,
+      "endIndex": 784,
+      "originalText": "WouldExceedLimit(CustomerNo, NewOrderAmount)",
+      "mutatedText": "true",
+      "coveringTests": [
+        "Credit Limit Tests.OrderUnderLimitIsAllowed",
+        "Credit Limit Tests.OrderOverLimitIsBlocked",
+        "Credit Limit Tests.NoCreditLimitMeansNoBlock",
+        "Credit Limit Tests.OpenOrdersCountTowardTheLimit",
+        "Credit Limit Tests.InvoicedOrdersStopCounting"
+      ],
+      "coverageAttribution": "exact",
+      "guardObserved": true,
+      "reachGrain": "statement",
+      "guardReached": true,
+      "reachedBy": [
+        "Credit Limit Tests.NoCreditLimitMeansNoBlock"
+      ],
+      "killingTest": "NoCreditLimitMeansNoBlock",
+      "killingTestFailure": "An order of 999,999 would take customer C-10000 over their credit limit.\nCredit Limit Mgt(CodeUnit 90204).CheckCreditLimit line 7 - Credit Limit Demo by LethAL version 1.0.20818.35335;Credit Limit Mgt(CodeUnit 90204).RegisterOrder line 11 - Credit Limit Demo by LethAL version 1.0.20818.35335;Credit Limit Tests(CodeUnit 90250).NoCreditLimitMeansNoBlock line 4 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Many(CodeUnit 91012).RunAll line 151 - LethAL Control by LethAL version 1.0.0.36;LC Run Many(CodeUnit 91012).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantManyCore line 41 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantMany line 2 - LethAL Control by LethAL version 1.0.0.36;",
+      "killPosition": 1,
+      "killReproduced": true,
+      "reproducedFailure": "An order of 999,999 would take customer C-10000 over their credit limit.\nCredit Limit Mgt(CodeUnit 90204).CheckCreditLimit line 7 - Credit Limit Demo by LethAL version 1.0.20818.35335;Credit Limit Mgt(CodeUnit 90204).RegisterOrder line 11 - Credit Limit Demo by LethAL version 1.0.20818.35335;Credit Limit Tests(CodeUnit 90250).NoCreditLimitMeansNoBlock line 4 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunAllTests line 9 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Method(CodeUnit 91007).RunOneMethod line 70 - LethAL Control by LethAL version 1.0.0.36;LC Run Method(CodeUnit 91007).OnRun(Trigger) line 9 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantCore line 44 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutant line 4 - LethAL Control by LethAL version 1.0.0.36;",
+      "procedureStartLine": 20,
+      "procedureEndLine": 24,
+      "gapId": "G2b9e325e362b",
+      "blockStartLine": 21,
+      "blockEndLine": 24
+    },
+    {
+      "mutantCode": "M0016",
       "file": "src/CreditLimitMgt.Codeunit.al",
       "line": 22,
       "operatorName": "lethal.negate-guard",
@@ -695,7 +1009,14 @@
       "codeunitName": "Credit Limit Mgt",
       "operatorMajor": 1,
       "runner": "fenced",
-      "durationMs": 52,
+      "durationMs": 21,
+      "costMs": {
+        "covering": 21,
+        "warmReplay": 0,
+        "reproduce": 125,
+        "confirm": 117,
+        "prefetch": 0
+      },
       "procedureName": "CheckCreditLimit",
       "startIndex": 740,
       "endIndex": 784,
@@ -713,13 +1034,13 @@
       "reachGrain": "statement",
       "guardReached": true,
       "reachedBy": [
-        "Credit Limit Tests.OpenOrdersCountTowardTheLimit"
+        "Credit Limit Tests.NoCreditLimitMeansNoBlock"
       ],
-      "killingTest": "OpenOrdersCountTowardTheLimit",
-      "killingTestFailure": "An order of 600 would take customer C-10000 over their credit limit.\nCredit Limit Mgt(CodeUnit 90204).CheckCreditLimit line 7 - Credit Limit Demo by LethAL version 1.0.20764.9057;Credit Limit Mgt(CodeUnit 90204).RegisterOrder line 7 - Credit Limit Demo by LethAL version 1.0.20764.9057;Credit Limit Tests(CodeUnit 90250).OpenOrdersCountTowardTheLimit line 4 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Many(CodeUnit 91012).RunAll line 126 - LethAL Control by LethAL version 1.0.0.25;LC Run Many(CodeUnit 91012).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.25;LC Control API(CodeUnit 91003).RunMutantMany line 33 - LethAL Control by LethAL version 1.0.0.25;",
+      "killingTest": "NoCreditLimitMeansNoBlock",
+      "killingTestFailure": "An order of 999,999 would take customer C-10000 over their credit limit.\nCredit Limit Mgt(CodeUnit 90204).CheckCreditLimit line 10 - Credit Limit Demo by LethAL version 1.0.20818.35335;Credit Limit Mgt(CodeUnit 90204).RegisterOrder line 11 - Credit Limit Demo by LethAL version 1.0.20818.35335;Credit Limit Tests(CodeUnit 90250).NoCreditLimitMeansNoBlock line 4 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Many(CodeUnit 91012).RunAll line 151 - LethAL Control by LethAL version 1.0.0.36;LC Run Many(CodeUnit 91012).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantManyCore line 41 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantMany line 2 - LethAL Control by LethAL version 1.0.0.36;",
       "killPosition": 1,
       "killReproduced": true,
-      "reproducedFailure": "An order of 600 would take customer C-10000 over their credit limit.\nCredit Limit Mgt(CodeUnit 90204).CheckCreditLimit line 7 - Credit Limit Demo by LethAL version 1.0.20764.9057;Credit Limit Mgt(CodeUnit 90204).RegisterOrder line 7 - Credit Limit Demo by LethAL version 1.0.20764.9057;Credit Limit Tests(CodeUnit 90250).OpenOrdersCountTowardTheLimit line 4 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunAllTests line 9 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Method(CodeUnit 91007).RunOneMethod line 63 - LethAL Control by LethAL version 1.0.0.25;LC Run Method(CodeUnit 91007).OnRun(Trigger) line 9 - LethAL Control by LethAL version 1.0.0.25;LC Control API(CodeUnit 91003).RunMutantCore line 44 - LethAL Control by LethAL version 1.0.0.25;LC Control API(CodeUnit 91003).RunMutant line 4 - LethAL Control by LethAL version 1.0.0.25;",
+      "reproducedFailure": "An order of 999,999 would take customer C-10000 over their credit limit.\nCredit Limit Mgt(CodeUnit 90204).CheckCreditLimit line 10 - Credit Limit Demo by LethAL version 1.0.20818.35335;Credit Limit Mgt(CodeUnit 90204).RegisterOrder line 11 - Credit Limit Demo by LethAL version 1.0.20818.35335;Credit Limit Tests(CodeUnit 90250).NoCreditLimitMeansNoBlock line 4 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunAllTests line 9 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Method(CodeUnit 91007).RunOneMethod line 70 - LethAL Control by LethAL version 1.0.0.36;LC Run Method(CodeUnit 91007).OnRun(Trigger) line 9 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantCore line 44 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutant line 4 - LethAL Control by LethAL version 1.0.0.36;",
       "procedureStartLine": 20,
       "procedureEndLine": 24,
       "gapId": "G2b9e325e362b",
@@ -727,7 +1048,108 @@
       "blockEndLine": 24
     },
     {
-      "mutantCode": "M0014",
+      "mutantCode": "M0017",
+      "file": "src/CreditLimitMgt.Codeunit.al",
+      "line": 22,
+      "operatorName": "lethal.blank-argument",
+      "verdict": "killed",
+      "batchIndex": 0,
+      "astHash": "68eef1763bb45ee8e7516190d3e31bfb031e144e8ca640198681ce5da363f62f",
+      "codeunitName": "Credit Limit Mgt",
+      "operatorMajor": 1,
+      "runner": "fenced",
+      "durationMs": 20,
+      "costMs": {
+        "covering": 20,
+        "warmReplay": 0,
+        "reproduce": 124,
+        "confirm": 118,
+        "prefetch": 0
+      },
+      "procedureName": "CheckCreditLimit",
+      "startIndex": 757,
+      "endIndex": 767,
+      "originalText": "CustomerNo",
+      "mutatedText": "''",
+      "coveringTests": [
+        "Credit Limit Tests.OrderUnderLimitIsAllowed",
+        "Credit Limit Tests.OrderOverLimitIsBlocked",
+        "Credit Limit Tests.NoCreditLimitMeansNoBlock",
+        "Credit Limit Tests.OpenOrdersCountTowardTheLimit",
+        "Credit Limit Tests.InvoicedOrdersStopCounting"
+      ],
+      "coverageAttribution": "exact",
+      "guardObserved": true,
+      "reachGrain": "statement",
+      "guardReached": true,
+      "reachedBy": [
+        "Credit Limit Tests.NoCreditLimitMeansNoBlock"
+      ],
+      "killingTest": "NoCreditLimitMeansNoBlock",
+      "killingTestFailure": "The Credit Customer does not exist. Identification fields and values: No.=''\nCredit Limit Mgt(CodeUnit 90204).WouldExceedLimit line 8 - Credit Limit Demo by LethAL version 1.0.20818.35335;Credit Limit Mgt(CodeUnit 90204).CheckCreditLimit line 15 - Credit Limit Demo by LethAL version 1.0.20818.35335;Credit Limit Mgt(CodeUnit 90204).RegisterOrder line 11 - Credit Limit Demo by LethAL version 1.0.20818.35335;Credit Limit Tests(CodeUnit 90250).NoCreditLimitMeansNoBlock line 4 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Many(CodeUnit 91012).RunAll line 151 - LethAL Control by LethAL version 1.0.0.36;LC Run Many(CodeUnit 91012).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantManyCore line 41 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantMany line 2 - LethAL Control by LethAL version 1.0.0.36;",
+      "killPosition": 1,
+      "killReproduced": true,
+      "reproducedFailure": "The Credit Customer does not exist. Identification fields and values: No.=''\nCredit Limit Mgt(CodeUnit 90204).WouldExceedLimit line 8 - Credit Limit Demo by LethAL version 1.0.20818.35335;Credit Limit Mgt(CodeUnit 90204).CheckCreditLimit line 15 - Credit Limit Demo by LethAL version 1.0.20818.35335;Credit Limit Mgt(CodeUnit 90204).RegisterOrder line 11 - Credit Limit Demo by LethAL version 1.0.20818.35335;Credit Limit Tests(CodeUnit 90250).NoCreditLimitMeansNoBlock line 4 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunAllTests line 9 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Method(CodeUnit 91007).RunOneMethod line 70 - LethAL Control by LethAL version 1.0.0.36;LC Run Method(CodeUnit 91007).OnRun(Trigger) line 9 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantCore line 44 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutant line 4 - LethAL Control by LethAL version 1.0.0.36;",
+      "procedureStartLine": 20,
+      "procedureEndLine": 24,
+      "gapId": "G2b9e325e362b",
+      "blockStartLine": 21,
+      "blockEndLine": 24
+    },
+    {
+      "mutantCode": "M0018",
+      "file": "src/CreditLimitMgt.Codeunit.al",
+      "line": 22,
+      "operatorName": "lethal.blank-argument",
+      "verdict": "killed",
+      "batchIndex": 0,
+      "astHash": "68eef1763bb45ee8e7516190d3e31bfb031e144e8ca640198681ce5da363f62f",
+      "codeunitName": "Credit Limit Mgt",
+      "operatorMajor": 1,
+      "identityOrdinal": 1,
+      "runner": "fenced",
+      "durationMs": 62,
+      "costMs": {
+        "covering": 62,
+        "warmReplay": 160,
+        "reproduce": 168,
+        "confirm": 0,
+        "prefetch": 0
+      },
+      "procedureName": "CheckCreditLimit",
+      "startIndex": 769,
+      "endIndex": 783,
+      "originalText": "NewOrderAmount",
+      "mutatedText": "0",
+      "coveringTests": [
+        "Credit Limit Tests.OrderUnderLimitIsAllowed",
+        "Credit Limit Tests.OrderOverLimitIsBlocked",
+        "Credit Limit Tests.NoCreditLimitMeansNoBlock",
+        "Credit Limit Tests.OpenOrdersCountTowardTheLimit",
+        "Credit Limit Tests.InvoicedOrdersStopCounting"
+      ],
+      "coverageAttribution": "exact",
+      "guardObserved": true,
+      "reachGrain": "statement",
+      "guardReached": true,
+      "reachedBy": [
+        "Credit Limit Tests.NoCreditLimitMeansNoBlock",
+        "Credit Limit Tests.InvoicedOrdersStopCounting",
+        "Credit Limit Tests.OpenOrdersCountTowardTheLimit"
+      ],
+      "killingTest": "OpenOrdersCountTowardTheLimit",
+      "killingTestFailure": "Microsoft.Dynamics.Nav.Types.Exceptions.NavNCLAssertErrorException: An error was expected inside an ASSERTERROR statement.\nCredit Limit Tests(CodeUnit 90250).OpenOrdersCountTowardTheLimit line 6 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Many(CodeUnit 91012).RunAll line 151 - LethAL Control by LethAL version 1.0.0.36;LC Run Many(CodeUnit 91012).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantManyCore line 41 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantMany line 2 - LethAL Control by LethAL version 1.0.0.36;",
+      "killPosition": 3,
+      "killReproduced": true,
+      "reproducedFailure": "Microsoft.Dynamics.Nav.Types.Exceptions.NavNCLAssertErrorException: An error was expected inside an ASSERTERROR statement.\nCredit Limit Tests(CodeUnit 90250).OpenOrdersCountTowardTheLimit line 6 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Many(CodeUnit 91012).RunAll line 151 - LethAL Control by LethAL version 1.0.0.36;LC Run Many(CodeUnit 91012).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantManyCore line 41 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantMany line 2 - LethAL Control by LethAL version 1.0.0.36;",
+      "procedureStartLine": 20,
+      "procedureEndLine": 24,
+      "gapId": "G2b9e325e362b",
+      "blockStartLine": 21,
+      "blockEndLine": 24
+    },
+    {
+      "mutantCode": "M0019",
       "file": "src/CreditLimitMgt.Codeunit.al",
       "line": 23,
       "operatorName": "lethal.void-method-call",
@@ -737,7 +1159,14 @@
       "codeunitName": "Credit Limit Mgt",
       "operatorMajor": 1,
       "runner": "fenced",
-      "durationMs": 61,
+      "durationMs": 86,
+      "costMs": {
+        "covering": 86,
+        "warmReplay": 189,
+        "reproduce": 189,
+        "confirm": 0,
+        "prefetch": 0
+      },
       "procedureName": "CheckCreditLimit",
       "startIndex": 802,
       "endIndex": 849,
@@ -754,10 +1183,10 @@
       "guardObserved": true,
       "reachGrain": "enclosing",
       "killingTest": "OpenOrdersCountTowardTheLimit",
-      "killingTestFailure": "Microsoft.Dynamics.Nav.Types.Exceptions.NavNCLAssertErrorException: An error was expected inside an ASSERTERROR statement.\nCredit Limit Tests(CodeUnit 90250).OpenOrdersCountTowardTheLimit line 6 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Many(CodeUnit 91012).RunAll line 126 - LethAL Control by LethAL version 1.0.0.25;LC Run Many(CodeUnit 91012).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.25;LC Control API(CodeUnit 91003).RunMutantMany line 33 - LethAL Control by LethAL version 1.0.0.25;",
-      "killPosition": 1,
+      "killingTestFailure": "Microsoft.Dynamics.Nav.Types.Exceptions.NavNCLAssertErrorException: An error was expected inside an ASSERTERROR statement.\nCredit Limit Tests(CodeUnit 90250).OpenOrdersCountTowardTheLimit line 6 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Many(CodeUnit 91012).RunAll line 151 - LethAL Control by LethAL version 1.0.0.36;LC Run Many(CodeUnit 91012).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantManyCore line 41 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantMany line 2 - LethAL Control by LethAL version 1.0.0.36;",
+      "killPosition": 3,
       "killReproduced": true,
-      "reproducedFailure": "Microsoft.Dynamics.Nav.Types.Exceptions.NavNCLAssertErrorException: An error was expected inside an ASSERTERROR statement.\nCredit Limit Tests(CodeUnit 90250).OpenOrdersCountTowardTheLimit line 6 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunAllTests line 9 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Method(CodeUnit 91007).RunOneMethod line 63 - LethAL Control by LethAL version 1.0.0.25;LC Run Method(CodeUnit 91007).OnRun(Trigger) line 9 - LethAL Control by LethAL version 1.0.0.25;LC Control API(CodeUnit 91003).RunMutantCore line 44 - LethAL Control by LethAL version 1.0.0.25;LC Control API(CodeUnit 91003).RunMutant line 4 - LethAL Control by LethAL version 1.0.0.25;",
+      "reproducedFailure": "Microsoft.Dynamics.Nav.Types.Exceptions.NavNCLAssertErrorException: An error was expected inside an ASSERTERROR statement.\nCredit Limit Tests(CodeUnit 90250).OpenOrdersCountTowardTheLimit line 6 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Many(CodeUnit 91012).RunAll line 151 - LethAL Control by LethAL version 1.0.0.36;LC Run Many(CodeUnit 91012).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantManyCore line 41 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantMany line 2 - LethAL Control by LethAL version 1.0.0.36;",
       "procedureStartLine": 20,
       "procedureEndLine": 24,
       "gapId": "Gf9129ed6440b",
@@ -765,7 +1194,7 @@
       "blockEndLine": 23
     },
     {
-      "mutantCode": "M0015",
+      "mutantCode": "M0020",
       "file": "src/CreditLimitMgt.Codeunit.al",
       "line": 30,
       "operatorName": "lethal.empty-block",
@@ -775,7 +1204,14 @@
       "codeunitName": "Credit Limit Mgt",
       "operatorMajor": 1,
       "runner": "fenced",
-      "durationMs": 117,
+      "durationMs": 67,
+      "costMs": {
+        "covering": 67,
+        "warmReplay": 170,
+        "reproduce": 159,
+        "confirm": 0,
+        "prefetch": 0
+      },
       "procedureName": "WouldExceedLimit",
       "startIndex": 1037,
       "endIndex": 1366,
@@ -798,10 +1234,10 @@
         "Credit Limit Tests.OpenOrdersCountTowardTheLimit"
       ],
       "killingTest": "OpenOrdersCountTowardTheLimit",
-      "killingTestFailure": "Microsoft.Dynamics.Nav.Types.Exceptions.NavNCLAssertErrorException: An error was expected inside an ASSERTERROR statement.\nCredit Limit Tests(CodeUnit 90250).OpenOrdersCountTowardTheLimit line 6 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Many(CodeUnit 91012).RunAll line 126 - LethAL Control by LethAL version 1.0.0.25;LC Run Many(CodeUnit 91012).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.25;LC Control API(CodeUnit 91003).RunMutantMany line 33 - LethAL Control by LethAL version 1.0.0.25;",
+      "killingTestFailure": "Microsoft.Dynamics.Nav.Types.Exceptions.NavNCLAssertErrorException: An error was expected inside an ASSERTERROR statement.\nCredit Limit Tests(CodeUnit 90250).OpenOrdersCountTowardTheLimit line 6 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Many(CodeUnit 91012).RunAll line 151 - LethAL Control by LethAL version 1.0.0.36;LC Run Many(CodeUnit 91012).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantManyCore line 41 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantMany line 2 - LethAL Control by LethAL version 1.0.0.36;",
       "killPosition": 3,
       "killReproduced": true,
-      "reproducedFailure": "Microsoft.Dynamics.Nav.Types.Exceptions.NavNCLAssertErrorException: An error was expected inside an ASSERTERROR statement.\nCredit Limit Tests(CodeUnit 90250).OpenOrdersCountTowardTheLimit line 6 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Many(CodeUnit 91012).RunAll line 126 - LethAL Control by LethAL version 1.0.0.25;LC Run Many(CodeUnit 91012).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.25;LC Control API(CodeUnit 91003).RunMutantMany line 33 - LethAL Control by LethAL version 1.0.0.25;",
+      "reproducedFailure": "Microsoft.Dynamics.Nav.Types.Exceptions.NavNCLAssertErrorException: An error was expected inside an ASSERTERROR statement.\nCredit Limit Tests(CodeUnit 90250).OpenOrdersCountTowardTheLimit line 6 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Many(CodeUnit 91012).RunAll line 151 - LethAL Control by LethAL version 1.0.0.36;LC Run Many(CodeUnit 91012).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantManyCore line 41 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantMany line 2 - LethAL Control by LethAL version 1.0.0.36;",
       "procedureStartLine": 26,
       "procedureEndLine": 40,
       "gapId": "G96476faf8853",
@@ -809,7 +1245,7 @@
       "blockEndLine": 40
     },
     {
-      "mutantCode": "M0016",
+      "mutantCode": "M0021",
       "file": "src/CreditLimitMgt.Codeunit.al",
       "line": 31,
       "operatorName": "lethal.void-method-call",
@@ -819,7 +1255,14 @@
       "codeunitName": "Credit Limit Mgt",
       "operatorMajor": 1,
       "runner": "fenced",
-      "durationMs": 42,
+      "durationMs": 63,
+      "costMs": {
+        "covering": 63,
+        "warmReplay": 172,
+        "reproduce": 178,
+        "confirm": 0,
+        "prefetch": 0
+      },
       "procedureName": "WouldExceedLimit",
       "startIndex": 1051,
       "endIndex": 1081,
@@ -837,13 +1280,15 @@
       "reachGrain": "statement",
       "guardReached": true,
       "reachedBy": [
+        "Credit Limit Tests.NoCreditLimitMeansNoBlock",
+        "Credit Limit Tests.InvoicedOrdersStopCounting",
         "Credit Limit Tests.OpenOrdersCountTowardTheLimit"
       ],
       "killingTest": "OpenOrdersCountTowardTheLimit",
-      "killingTestFailure": "Microsoft.Dynamics.Nav.Types.Exceptions.NavNCLAssertErrorException: An error was expected inside an ASSERTERROR statement.\nCredit Limit Tests(CodeUnit 90250).OpenOrdersCountTowardTheLimit line 6 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Many(CodeUnit 91012).RunAll line 126 - LethAL Control by LethAL version 1.0.0.25;LC Run Many(CodeUnit 91012).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.25;LC Control API(CodeUnit 91003).RunMutantMany line 33 - LethAL Control by LethAL version 1.0.0.25;",
-      "killPosition": 1,
+      "killingTestFailure": "Microsoft.Dynamics.Nav.Types.Exceptions.NavNCLAssertErrorException: An error was expected inside an ASSERTERROR statement.\nCredit Limit Tests(CodeUnit 90250).OpenOrdersCountTowardTheLimit line 6 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Many(CodeUnit 91012).RunAll line 151 - LethAL Control by LethAL version 1.0.0.36;LC Run Many(CodeUnit 91012).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantManyCore line 41 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantMany line 2 - LethAL Control by LethAL version 1.0.0.36;",
+      "killPosition": 3,
       "killReproduced": true,
-      "reproducedFailure": "Microsoft.Dynamics.Nav.Types.Exceptions.NavNCLAssertErrorException: An error was expected inside an ASSERTERROR statement.\nCredit Limit Tests(CodeUnit 90250).OpenOrdersCountTowardTheLimit line 6 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunAllTests line 9 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Method(CodeUnit 91007).RunOneMethod line 63 - LethAL Control by LethAL version 1.0.0.25;LC Run Method(CodeUnit 91007).OnRun(Trigger) line 9 - LethAL Control by LethAL version 1.0.0.25;LC Control API(CodeUnit 91003).RunMutantCore line 44 - LethAL Control by LethAL version 1.0.0.25;LC Control API(CodeUnit 91003).RunMutant line 4 - LethAL Control by LethAL version 1.0.0.25;",
+      "reproducedFailure": "Microsoft.Dynamics.Nav.Types.Exceptions.NavNCLAssertErrorException: An error was expected inside an ASSERTERROR statement.\nCredit Limit Tests(CodeUnit 90250).OpenOrdersCountTowardTheLimit line 6 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Many(CodeUnit 91012).RunAll line 151 - LethAL Control by LethAL version 1.0.0.36;LC Run Many(CodeUnit 91012).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantManyCore line 41 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantMany line 2 - LethAL Control by LethAL version 1.0.0.36;",
       "procedureStartLine": 26,
       "procedureEndLine": 40,
       "gapId": "G96476faf8853",
@@ -851,7 +1296,58 @@
       "blockEndLine": 40
     },
     {
-      "mutantCode": "M0017",
+      "mutantCode": "M0022",
+      "file": "src/CreditLimitMgt.Codeunit.al",
+      "line": 33,
+      "operatorName": "lethal.condition-true",
+      "verdict": "killed",
+      "batchIndex": 0,
+      "astHash": "04c16e4cdac9d33ab09faebdeab049964ff5d1b5fe7b3e9ca2100ca2437cd5ce",
+      "codeunitName": "Credit Limit Mgt",
+      "operatorMajor": 1,
+      "runner": "fenced",
+      "durationMs": 66,
+      "costMs": {
+        "covering": 66,
+        "warmReplay": 168,
+        "reproduce": 163,
+        "confirm": 0,
+        "prefetch": 0
+      },
+      "procedureName": "WouldExceedLimit",
+      "startIndex": 1095,
+      "endIndex": 1128,
+      "originalText": "CreditCustomer.\"Credit Limit\" = 0",
+      "mutatedText": "true",
+      "coveringTests": [
+        "Credit Limit Tests.OrderUnderLimitIsAllowed",
+        "Credit Limit Tests.OrderOverLimitIsBlocked",
+        "Credit Limit Tests.NoCreditLimitMeansNoBlock",
+        "Credit Limit Tests.OpenOrdersCountTowardTheLimit",
+        "Credit Limit Tests.InvoicedOrdersStopCounting"
+      ],
+      "coverageAttribution": "exact",
+      "guardObserved": true,
+      "reachGrain": "statement",
+      "guardReached": true,
+      "reachedBy": [
+        "Credit Limit Tests.NoCreditLimitMeansNoBlock",
+        "Credit Limit Tests.InvoicedOrdersStopCounting",
+        "Credit Limit Tests.OpenOrdersCountTowardTheLimit"
+      ],
+      "killingTest": "OpenOrdersCountTowardTheLimit",
+      "killingTestFailure": "Microsoft.Dynamics.Nav.Types.Exceptions.NavNCLAssertErrorException: An error was expected inside an ASSERTERROR statement.\nCredit Limit Tests(CodeUnit 90250).OpenOrdersCountTowardTheLimit line 6 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Many(CodeUnit 91012).RunAll line 151 - LethAL Control by LethAL version 1.0.0.36;LC Run Many(CodeUnit 91012).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantManyCore line 41 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantMany line 2 - LethAL Control by LethAL version 1.0.0.36;",
+      "killPosition": 3,
+      "killReproduced": true,
+      "reproducedFailure": "Microsoft.Dynamics.Nav.Types.Exceptions.NavNCLAssertErrorException: An error was expected inside an ASSERTERROR statement.\nCredit Limit Tests(CodeUnit 90250).OpenOrdersCountTowardTheLimit line 6 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Many(CodeUnit 91012).RunAll line 151 - LethAL Control by LethAL version 1.0.0.36;LC Run Many(CodeUnit 91012).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantManyCore line 41 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantMany line 2 - LethAL Control by LethAL version 1.0.0.36;",
+      "procedureStartLine": 26,
+      "procedureEndLine": 40,
+      "gapId": "G96476faf8853",
+      "blockStartLine": 30,
+      "blockEndLine": 40
+    },
+    {
+      "mutantCode": "M0023",
       "file": "src/CreditLimitMgt.Codeunit.al",
       "line": 33,
       "operatorName": "lethal.negate-conditional",
@@ -861,7 +1357,14 @@
       "codeunitName": "Credit Limit Mgt",
       "operatorMajor": 1,
       "runner": "fenced",
-      "durationMs": 49,
+      "durationMs": 24,
+      "costMs": {
+        "covering": 24,
+        "warmReplay": 0,
+        "reproduce": 123,
+        "confirm": 119,
+        "prefetch": 0
+      },
       "procedureName": "WouldExceedLimit",
       "startIndex": 1095,
       "endIndex": 1128,
@@ -879,13 +1382,13 @@
       "reachGrain": "statement",
       "guardReached": true,
       "reachedBy": [
-        "Credit Limit Tests.OpenOrdersCountTowardTheLimit"
+        "Credit Limit Tests.NoCreditLimitMeansNoBlock"
       ],
-      "killingTest": "OpenOrdersCountTowardTheLimit",
-      "killingTestFailure": "Microsoft.Dynamics.Nav.Types.Exceptions.NavNCLAssertErrorException: An error was expected inside an ASSERTERROR statement.\nCredit Limit Tests(CodeUnit 90250).OpenOrdersCountTowardTheLimit line 6 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Many(CodeUnit 91012).RunAll line 126 - LethAL Control by LethAL version 1.0.0.25;LC Run Many(CodeUnit 91012).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.25;LC Control API(CodeUnit 91003).RunMutantMany line 33 - LethAL Control by LethAL version 1.0.0.25;",
+      "killingTest": "NoCreditLimitMeansNoBlock",
+      "killingTestFailure": "An order of 999,999 would take customer C-10000 over their credit limit.\nCredit Limit Mgt(CodeUnit 90204).CheckCreditLimit line 19 - Credit Limit Demo by LethAL version 1.0.20818.35335;Credit Limit Mgt(CodeUnit 90204).RegisterOrder line 11 - Credit Limit Demo by LethAL version 1.0.20818.35335;Credit Limit Tests(CodeUnit 90250).NoCreditLimitMeansNoBlock line 4 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Many(CodeUnit 91012).RunAll line 151 - LethAL Control by LethAL version 1.0.0.36;LC Run Many(CodeUnit 91012).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantManyCore line 41 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantMany line 2 - LethAL Control by LethAL version 1.0.0.36;",
       "killPosition": 1,
       "killReproduced": true,
-      "reproducedFailure": "Microsoft.Dynamics.Nav.Types.Exceptions.NavNCLAssertErrorException: An error was expected inside an ASSERTERROR statement.\nCredit Limit Tests(CodeUnit 90250).OpenOrdersCountTowardTheLimit line 6 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunAllTests line 9 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Method(CodeUnit 91007).RunOneMethod line 63 - LethAL Control by LethAL version 1.0.0.25;LC Run Method(CodeUnit 91007).OnRun(Trigger) line 9 - LethAL Control by LethAL version 1.0.0.25;LC Control API(CodeUnit 91003).RunMutantCore line 44 - LethAL Control by LethAL version 1.0.0.25;LC Control API(CodeUnit 91003).RunMutant line 4 - LethAL Control by LethAL version 1.0.0.25;",
+      "reproducedFailure": "An order of 999,999 would take customer C-10000 over their credit limit.\nCredit Limit Mgt(CodeUnit 90204).CheckCreditLimit line 19 - Credit Limit Demo by LethAL version 1.0.20818.35335;Credit Limit Mgt(CodeUnit 90204).RegisterOrder line 11 - Credit Limit Demo by LethAL version 1.0.20818.35335;Credit Limit Tests(CodeUnit 90250).NoCreditLimitMeansNoBlock line 4 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunAllTests line 9 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Method(CodeUnit 91007).RunOneMethod line 70 - LethAL Control by LethAL version 1.0.0.36;LC Run Method(CodeUnit 91007).OnRun(Trigger) line 9 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantCore line 44 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutant line 4 - LethAL Control by LethAL version 1.0.0.36;",
       "procedureStartLine": 26,
       "procedureEndLine": 40,
       "gapId": "G96476faf8853",
@@ -893,7 +1396,7 @@
       "blockEndLine": 40
     },
     {
-      "mutantCode": "M0018",
+      "mutantCode": "M0024",
       "file": "src/CreditLimitMgt.Codeunit.al",
       "line": 33,
       "operatorName": "lethal.shift-integer",
@@ -903,7 +1406,14 @@
       "codeunitName": "Credit Limit Mgt",
       "operatorMajor": 1,
       "runner": "fenced",
-      "durationMs": 73,
+      "durationMs": 22,
+      "costMs": {
+        "covering": 22,
+        "warmReplay": 0,
+        "reproduce": 124,
+        "confirm": 116,
+        "prefetch": 0
+      },
       "procedureName": "WouldExceedLimit",
       "startIndex": 1127,
       "endIndex": 1128,
@@ -921,14 +1431,13 @@
       "reachGrain": "statement",
       "guardReached": true,
       "reachedBy": [
-        "Credit Limit Tests.OpenOrdersCountTowardTheLimit",
         "Credit Limit Tests.NoCreditLimitMeansNoBlock"
       ],
       "killingTest": "NoCreditLimitMeansNoBlock",
-      "killingTestFailure": "An order of 999,999 would take customer C-10000 over their credit limit.\nCredit Limit Mgt(CodeUnit 90204).CheckCreditLimit line 10 - Credit Limit Demo by LethAL version 1.0.20764.9057;Credit Limit Mgt(CodeUnit 90204).RegisterOrder line 7 - Credit Limit Demo by LethAL version 1.0.20764.9057;Credit Limit Tests(CodeUnit 90250).NoCreditLimitMeansNoBlock line 4 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Many(CodeUnit 91012).RunAll line 126 - LethAL Control by LethAL version 1.0.0.25;LC Run Many(CodeUnit 91012).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.25;LC Control API(CodeUnit 91003).RunMutantMany line 33 - LethAL Control by LethAL version 1.0.0.25;",
-      "killPosition": 2,
+      "killingTestFailure": "An order of 999,999 would take customer C-10000 over their credit limit.\nCredit Limit Mgt(CodeUnit 90204).CheckCreditLimit line 19 - Credit Limit Demo by LethAL version 1.0.20818.35335;Credit Limit Mgt(CodeUnit 90204).RegisterOrder line 11 - Credit Limit Demo by LethAL version 1.0.20818.35335;Credit Limit Tests(CodeUnit 90250).NoCreditLimitMeansNoBlock line 4 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Many(CodeUnit 91012).RunAll line 151 - LethAL Control by LethAL version 1.0.0.36;LC Run Many(CodeUnit 91012).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantManyCore line 41 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantMany line 2 - LethAL Control by LethAL version 1.0.0.36;",
+      "killPosition": 1,
       "killReproduced": true,
-      "reproducedFailure": "An order of 999,999 would take customer C-10000 over their credit limit.\nCredit Limit Mgt(CodeUnit 90204).CheckCreditLimit line 10 - Credit Limit Demo by LethAL version 1.0.20764.9057;Credit Limit Mgt(CodeUnit 90204).RegisterOrder line 7 - Credit Limit Demo by LethAL version 1.0.20764.9057;Credit Limit Tests(CodeUnit 90250).NoCreditLimitMeansNoBlock line 4 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Many(CodeUnit 91012).RunAll line 126 - LethAL Control by LethAL version 1.0.0.25;LC Run Many(CodeUnit 91012).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.25;LC Control API(CodeUnit 91003).RunMutantMany line 33 - LethAL Control by LethAL version 1.0.0.25;",
+      "reproducedFailure": "An order of 999,999 would take customer C-10000 over their credit limit.\nCredit Limit Mgt(CodeUnit 90204).CheckCreditLimit line 19 - Credit Limit Demo by LethAL version 1.0.20818.35335;Credit Limit Mgt(CodeUnit 90204).RegisterOrder line 11 - Credit Limit Demo by LethAL version 1.0.20818.35335;Credit Limit Tests(CodeUnit 90250).NoCreditLimitMeansNoBlock line 4 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunAllTests line 9 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Method(CodeUnit 91007).RunOneMethod line 70 - LethAL Control by LethAL version 1.0.0.36;LC Run Method(CodeUnit 91007).OnRun(Trigger) line 9 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantCore line 44 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutant line 4 - LethAL Control by LethAL version 1.0.0.36;",
       "procedureStartLine": 26,
       "procedureEndLine": 40,
       "gapId": "G96476faf8853",
@@ -936,7 +1445,7 @@
       "blockEndLine": 40
     },
     {
-      "mutantCode": "M0019",
+      "mutantCode": "M0025",
       "file": "src/CreditLimitMgt.Codeunit.al",
       "line": 34,
       "operatorName": "lethal.return-value",
@@ -946,7 +1455,14 @@
       "codeunitName": "Credit Limit Mgt",
       "operatorMajor": 1,
       "runner": "fenced",
-      "durationMs": 106,
+      "durationMs": 22,
+      "costMs": {
+        "covering": 22,
+        "warmReplay": 0,
+        "reproduce": 117,
+        "confirm": 120,
+        "prefetch": 0
+      },
       "procedureName": "WouldExceedLimit",
       "startIndex": 1146,
       "endIndex": 1157,
@@ -967,10 +1483,10 @@
         "Credit Limit Tests.NoCreditLimitMeansNoBlock"
       ],
       "killingTest": "NoCreditLimitMeansNoBlock",
-      "killingTestFailure": "An order of 999,999 would take customer C-10000 over their credit limit.\nCredit Limit Mgt(CodeUnit 90204).CheckCreditLimit line 10 - Credit Limit Demo by LethAL version 1.0.20764.9057;Credit Limit Mgt(CodeUnit 90204).RegisterOrder line 7 - Credit Limit Demo by LethAL version 1.0.20764.9057;Credit Limit Tests(CodeUnit 90250).NoCreditLimitMeansNoBlock line 4 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Many(CodeUnit 91012).RunAll line 126 - LethAL Control by LethAL version 1.0.0.25;LC Run Many(CodeUnit 91012).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.25;LC Control API(CodeUnit 91003).RunMutantMany line 33 - LethAL Control by LethAL version 1.0.0.25;",
-      "killPosition": 2,
+      "killingTestFailure": "An order of 999,999 would take customer C-10000 over their credit limit.\nCredit Limit Mgt(CodeUnit 90204).CheckCreditLimit line 19 - Credit Limit Demo by LethAL version 1.0.20818.35335;Credit Limit Mgt(CodeUnit 90204).RegisterOrder line 11 - Credit Limit Demo by LethAL version 1.0.20818.35335;Credit Limit Tests(CodeUnit 90250).NoCreditLimitMeansNoBlock line 4 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Many(CodeUnit 91012).RunAll line 151 - LethAL Control by LethAL version 1.0.0.36;LC Run Many(CodeUnit 91012).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantManyCore line 41 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantMany line 2 - LethAL Control by LethAL version 1.0.0.36;",
+      "killPosition": 1,
       "killReproduced": true,
-      "reproducedFailure": "An order of 999,999 would take customer C-10000 over their credit limit.\nCredit Limit Mgt(CodeUnit 90204).CheckCreditLimit line 10 - Credit Limit Demo by LethAL version 1.0.20764.9057;Credit Limit Mgt(CodeUnit 90204).RegisterOrder line 7 - Credit Limit Demo by LethAL version 1.0.20764.9057;Credit Limit Tests(CodeUnit 90250).NoCreditLimitMeansNoBlock line 4 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Many(CodeUnit 91012).RunAll line 126 - LethAL Control by LethAL version 1.0.0.25;LC Run Many(CodeUnit 91012).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.25;LC Control API(CodeUnit 91003).RunMutantMany line 33 - LethAL Control by LethAL version 1.0.0.25;",
+      "reproducedFailure": "An order of 999,999 would take customer C-10000 over their credit limit.\nCredit Limit Mgt(CodeUnit 90204).CheckCreditLimit line 19 - Credit Limit Demo by LethAL version 1.0.20818.35335;Credit Limit Mgt(CodeUnit 90204).RegisterOrder line 11 - Credit Limit Demo by LethAL version 1.0.20818.35335;Credit Limit Tests(CodeUnit 90250).NoCreditLimitMeansNoBlock line 4 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunAllTests line 9 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Method(CodeUnit 91007).RunOneMethod line 70 - LethAL Control by LethAL version 1.0.0.36;LC Run Method(CodeUnit 91007).OnRun(Trigger) line 9 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantCore line 44 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutant line 4 - LethAL Control by LethAL version 1.0.0.36;",
       "procedureStartLine": 26,
       "procedureEndLine": 40,
       "gapId": "Ge9704ad370a2",
@@ -978,7 +1494,7 @@
       "blockEndLine": 34
     },
     {
-      "mutantCode": "M0020",
+      "mutantCode": "M0026",
       "file": "src/CreditLimitMgt.Codeunit.al",
       "line": 34,
       "operatorName": "lethal.flip-boolean-literal",
@@ -988,7 +1504,14 @@
       "codeunitName": "Credit Limit Mgt",
       "operatorMajor": 1,
       "runner": "fenced",
-      "durationMs": 96,
+      "durationMs": 21,
+      "costMs": {
+        "covering": 21,
+        "warmReplay": 0,
+        "reproduce": 119,
+        "confirm": 114,
+        "prefetch": 0
+      },
       "procedureName": "WouldExceedLimit",
       "startIndex": 1151,
       "endIndex": 1156,
@@ -1009,10 +1532,10 @@
         "Credit Limit Tests.NoCreditLimitMeansNoBlock"
       ],
       "killingTest": "NoCreditLimitMeansNoBlock",
-      "killingTestFailure": "An order of 999,999 would take customer C-10000 over their credit limit.\nCredit Limit Mgt(CodeUnit 90204).CheckCreditLimit line 10 - Credit Limit Demo by LethAL version 1.0.20764.9057;Credit Limit Mgt(CodeUnit 90204).RegisterOrder line 7 - Credit Limit Demo by LethAL version 1.0.20764.9057;Credit Limit Tests(CodeUnit 90250).NoCreditLimitMeansNoBlock line 4 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Many(CodeUnit 91012).RunAll line 126 - LethAL Control by LethAL version 1.0.0.25;LC Run Many(CodeUnit 91012).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.25;LC Control API(CodeUnit 91003).RunMutantMany line 33 - LethAL Control by LethAL version 1.0.0.25;",
-      "killPosition": 2,
+      "killingTestFailure": "An order of 999,999 would take customer C-10000 over their credit limit.\nCredit Limit Mgt(CodeUnit 90204).CheckCreditLimit line 19 - Credit Limit Demo by LethAL version 1.0.20818.35335;Credit Limit Mgt(CodeUnit 90204).RegisterOrder line 11 - Credit Limit Demo by LethAL version 1.0.20818.35335;Credit Limit Tests(CodeUnit 90250).NoCreditLimitMeansNoBlock line 4 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Many(CodeUnit 91012).RunAll line 151 - LethAL Control by LethAL version 1.0.0.36;LC Run Many(CodeUnit 91012).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantManyCore line 41 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantMany line 2 - LethAL Control by LethAL version 1.0.0.36;",
+      "killPosition": 1,
       "killReproduced": true,
-      "reproducedFailure": "An order of 999,999 would take customer C-10000 over their credit limit.\nCredit Limit Mgt(CodeUnit 90204).CheckCreditLimit line 10 - Credit Limit Demo by LethAL version 1.0.20764.9057;Credit Limit Mgt(CodeUnit 90204).RegisterOrder line 7 - Credit Limit Demo by LethAL version 1.0.20764.9057;Credit Limit Tests(CodeUnit 90250).NoCreditLimitMeansNoBlock line 4 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Many(CodeUnit 91012).RunAll line 126 - LethAL Control by LethAL version 1.0.0.25;LC Run Many(CodeUnit 91012).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.25;LC Control API(CodeUnit 91003).RunMutantMany line 33 - LethAL Control by LethAL version 1.0.0.25;",
+      "reproducedFailure": "An order of 999,999 would take customer C-10000 over their credit limit.\nCredit Limit Mgt(CodeUnit 90204).CheckCreditLimit line 19 - Credit Limit Demo by LethAL version 1.0.20818.35335;Credit Limit Mgt(CodeUnit 90204).RegisterOrder line 11 - Credit Limit Demo by LethAL version 1.0.20818.35335;Credit Limit Tests(CodeUnit 90250).NoCreditLimitMeansNoBlock line 4 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunAllTests line 9 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Method(CodeUnit 91007).RunOneMethod line 70 - LethAL Control by LethAL version 1.0.0.36;LC Run Method(CodeUnit 91007).OnRun(Trigger) line 9 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantCore line 44 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutant line 4 - LethAL Control by LethAL version 1.0.0.36;",
       "procedureStartLine": 26,
       "procedureEndLine": 40,
       "gapId": "Ge9704ad370a2",
@@ -1020,7 +1543,7 @@
       "blockEndLine": 34
     },
     {
-      "mutantCode": "M0021",
+      "mutantCode": "M0027",
       "file": "src/CreditLimitMgt.Codeunit.al",
       "line": 36,
       "operatorName": "lethal.remove-calcfields",
@@ -1029,8 +1552,16 @@
       "astHash": "24843e8cd4e598b9fa53deef440179de82f34ab54bcfcba26bae0ae2934a9786",
       "codeunitName": "Credit Limit Mgt",
       "operatorMajor": 1,
+      "memberHash": "f85c61b462a082dda5d74f44e23eeeb88fdd203fcdbc41557238dfd05a77524f",
       "runner": "fenced",
-      "durationMs": 284,
+      "durationMs": 120,
+      "costMs": {
+        "covering": 120,
+        "warmReplay": 0,
+        "reproduce": 0,
+        "confirm": 0,
+        "prefetch": 0
+      },
       "procedureName": "WouldExceedLimit",
       "startIndex": 1168,
       "endIndex": 1202,
@@ -1048,8 +1579,8 @@
       "reachGrain": "statement",
       "guardReached": true,
       "reachedBy": [
-        "Credit Limit Tests.OpenOrdersCountTowardTheLimit",
         "Credit Limit Tests.InvoicedOrdersStopCounting",
+        "Credit Limit Tests.OpenOrdersCountTowardTheLimit",
         "Credit Limit Tests.OrderOverLimitIsBlocked",
         "Credit Limit Tests.OrderUnderLimitIsAllowed"
       ],
@@ -1060,7 +1591,7 @@
       "blockEndLine": 40
     },
     {
-      "mutantCode": "M0022",
+      "mutantCode": "M0028",
       "file": "src/CreditLimitMgt.Codeunit.al",
       "line": 37,
       "operatorName": "lethal.remove-assignment",
@@ -1070,7 +1601,14 @@
       "codeunitName": "Credit Limit Mgt",
       "operatorMajor": 1,
       "runner": "fenced",
-      "durationMs": 126,
+      "durationMs": 60,
+      "costMs": {
+        "covering": 60,
+        "warmReplay": 160,
+        "reproduce": 180,
+        "confirm": 0,
+        "prefetch": 0
+      },
       "procedureName": "WouldExceedLimit",
       "startIndex": 1212,
       "endIndex": 1300,
@@ -1088,13 +1626,14 @@
       "reachGrain": "statement",
       "guardReached": true,
       "reachedBy": [
+        "Credit Limit Tests.InvoicedOrdersStopCounting",
         "Credit Limit Tests.OpenOrdersCountTowardTheLimit"
       ],
       "killingTest": "OpenOrdersCountTowardTheLimit",
-      "killingTestFailure": "Microsoft.Dynamics.Nav.Types.Exceptions.NavNCLAssertErrorException: An error was expected inside an ASSERTERROR statement.\nCredit Limit Tests(CodeUnit 90250).OpenOrdersCountTowardTheLimit line 6 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Many(CodeUnit 91012).RunAll line 126 - LethAL Control by LethAL version 1.0.0.25;LC Run Many(CodeUnit 91012).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.25;LC Control API(CodeUnit 91003).RunMutantMany line 33 - LethAL Control by LethAL version 1.0.0.25;",
-      "killPosition": 2,
+      "killingTestFailure": "Microsoft.Dynamics.Nav.Types.Exceptions.NavNCLAssertErrorException: An error was expected inside an ASSERTERROR statement.\nCredit Limit Tests(CodeUnit 90250).OpenOrdersCountTowardTheLimit line 6 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Many(CodeUnit 91012).RunAll line 151 - LethAL Control by LethAL version 1.0.0.36;LC Run Many(CodeUnit 91012).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantManyCore line 41 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantMany line 2 - LethAL Control by LethAL version 1.0.0.36;",
+      "killPosition": 3,
       "killReproduced": true,
-      "reproducedFailure": "Microsoft.Dynamics.Nav.Types.Exceptions.NavNCLAssertErrorException: An error was expected inside an ASSERTERROR statement.\nCredit Limit Tests(CodeUnit 90250).OpenOrdersCountTowardTheLimit line 6 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Many(CodeUnit 91012).RunAll line 126 - LethAL Control by LethAL version 1.0.0.25;LC Run Many(CodeUnit 91012).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.25;LC Control API(CodeUnit 91003).RunMutantMany line 33 - LethAL Control by LethAL version 1.0.0.25;",
+      "reproducedFailure": "Microsoft.Dynamics.Nav.Types.Exceptions.NavNCLAssertErrorException: An error was expected inside an ASSERTERROR statement.\nCredit Limit Tests(CodeUnit 90250).OpenOrdersCountTowardTheLimit line 6 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Many(CodeUnit 91012).RunAll line 151 - LethAL Control by LethAL version 1.0.0.36;LC Run Many(CodeUnit 91012).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantManyCore line 41 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantMany line 2 - LethAL Control by LethAL version 1.0.0.36;",
       "procedureStartLine": 26,
       "procedureEndLine": 40,
       "gapId": "G96476faf8853",
@@ -1102,7 +1641,7 @@
       "blockEndLine": 40
     },
     {
-      "mutantCode": "M0023",
+      "mutantCode": "M0029",
       "file": "src/CreditLimitMgt.Codeunit.al",
       "line": 37,
       "operatorName": "lethal.delete-additive-left",
@@ -1111,8 +1650,16 @@
       "astHash": "06a0f2d956eb3ce3e1f11d20af8721098527f1893baa3fd35ae1bd88a9c17489",
       "codeunitName": "Credit Limit Mgt",
       "operatorMajor": 1,
+      "memberHash": "f85c61b462a082dda5d74f44e23eeeb88fdd203fcdbc41557238dfd05a77524f",
       "runner": "fenced",
-      "durationMs": 187,
+      "durationMs": 98,
+      "costMs": {
+        "covering": 98,
+        "warmReplay": 0,
+        "reproduce": 0,
+        "confirm": 0,
+        "prefetch": 0
+      },
       "procedureName": "WouldExceedLimit",
       "startIndex": 1224,
       "endIndex": 1283,
@@ -1130,8 +1677,8 @@
       "reachGrain": "statement",
       "guardReached": true,
       "reachedBy": [
-        "Credit Limit Tests.OpenOrdersCountTowardTheLimit",
         "Credit Limit Tests.InvoicedOrdersStopCounting",
+        "Credit Limit Tests.OpenOrdersCountTowardTheLimit",
         "Credit Limit Tests.OrderOverLimitIsBlocked",
         "Credit Limit Tests.OrderUnderLimitIsAllowed"
       ],
@@ -1142,7 +1689,7 @@
       "blockEndLine": 40
     },
     {
-      "mutantCode": "M0024",
+      "mutantCode": "M0030",
       "file": "src/CreditLimitMgt.Codeunit.al",
       "line": 37,
       "operatorName": "lethal.delete-additive-right",
@@ -1152,7 +1699,14 @@
       "codeunitName": "Credit Limit Mgt",
       "operatorMajor": 1,
       "runner": "fenced",
-      "durationMs": 43,
+      "durationMs": 65,
+      "costMs": {
+        "covering": 65,
+        "warmReplay": 172,
+        "reproduce": 183,
+        "confirm": 0,
+        "prefetch": 0
+      },
       "procedureName": "WouldExceedLimit",
       "startIndex": 1224,
       "endIndex": 1300,
@@ -1170,13 +1724,14 @@
       "reachGrain": "statement",
       "guardReached": true,
       "reachedBy": [
+        "Credit Limit Tests.InvoicedOrdersStopCounting",
         "Credit Limit Tests.OpenOrdersCountTowardTheLimit"
       ],
       "killingTest": "OpenOrdersCountTowardTheLimit",
-      "killingTestFailure": "Microsoft.Dynamics.Nav.Types.Exceptions.NavNCLAssertErrorException: An error was expected inside an ASSERTERROR statement.\nCredit Limit Tests(CodeUnit 90250).OpenOrdersCountTowardTheLimit line 6 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Many(CodeUnit 91012).RunAll line 126 - LethAL Control by LethAL version 1.0.0.25;LC Run Many(CodeUnit 91012).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.25;LC Control API(CodeUnit 91003).RunMutantMany line 33 - LethAL Control by LethAL version 1.0.0.25;",
-      "killPosition": 1,
+      "killingTestFailure": "Microsoft.Dynamics.Nav.Types.Exceptions.NavNCLAssertErrorException: An error was expected inside an ASSERTERROR statement.\nCredit Limit Tests(CodeUnit 90250).OpenOrdersCountTowardTheLimit line 6 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Many(CodeUnit 91012).RunAll line 151 - LethAL Control by LethAL version 1.0.0.36;LC Run Many(CodeUnit 91012).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantManyCore line 41 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantMany line 2 - LethAL Control by LethAL version 1.0.0.36;",
+      "killPosition": 3,
       "killReproduced": true,
-      "reproducedFailure": "Microsoft.Dynamics.Nav.Types.Exceptions.NavNCLAssertErrorException: An error was expected inside an ASSERTERROR statement.\nCredit Limit Tests(CodeUnit 90250).OpenOrdersCountTowardTheLimit line 6 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunAllTests line 9 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Method(CodeUnit 91007).RunOneMethod line 63 - LethAL Control by LethAL version 1.0.0.25;LC Run Method(CodeUnit 91007).OnRun(Trigger) line 9 - LethAL Control by LethAL version 1.0.0.25;LC Control API(CodeUnit 91003).RunMutantCore line 44 - LethAL Control by LethAL version 1.0.0.25;LC Control API(CodeUnit 91003).RunMutant line 4 - LethAL Control by LethAL version 1.0.0.25;",
+      "reproducedFailure": "Microsoft.Dynamics.Nav.Types.Exceptions.NavNCLAssertErrorException: An error was expected inside an ASSERTERROR statement.\nCredit Limit Tests(CodeUnit 90250).OpenOrdersCountTowardTheLimit line 6 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Many(CodeUnit 91012).RunAll line 151 - LethAL Control by LethAL version 1.0.0.36;LC Run Many(CodeUnit 91012).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantManyCore line 41 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantMany line 2 - LethAL Control by LethAL version 1.0.0.36;",
       "procedureStartLine": 26,
       "procedureEndLine": 40,
       "gapId": "G96476faf8853",
@@ -1184,7 +1739,7 @@
       "blockEndLine": 40
     },
     {
-      "mutantCode": "M0025",
+      "mutantCode": "M0031",
       "file": "src/CreditLimitMgt.Codeunit.al",
       "line": 37,
       "operatorName": "lethal.delete-additive-right",
@@ -1194,7 +1749,14 @@
       "codeunitName": "Credit Limit Mgt",
       "operatorMajor": 1,
       "runner": "fenced",
-      "durationMs": 64,
+      "durationMs": 61,
+      "costMs": {
+        "covering": 61,
+        "warmReplay": 160,
+        "reproduce": 162,
+        "confirm": 0,
+        "prefetch": 0
+      },
       "procedureName": "WouldExceedLimit",
       "startIndex": 1224,
       "endIndex": 1283,
@@ -1212,13 +1774,14 @@
       "reachGrain": "statement",
       "guardReached": true,
       "reachedBy": [
+        "Credit Limit Tests.InvoicedOrdersStopCounting",
         "Credit Limit Tests.OpenOrdersCountTowardTheLimit"
       ],
       "killingTest": "OpenOrdersCountTowardTheLimit",
-      "killingTestFailure": "Microsoft.Dynamics.Nav.Types.Exceptions.NavNCLAssertErrorException: An error was expected inside an ASSERTERROR statement.\nCredit Limit Tests(CodeUnit 90250).OpenOrdersCountTowardTheLimit line 6 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Many(CodeUnit 91012).RunAll line 126 - LethAL Control by LethAL version 1.0.0.25;LC Run Many(CodeUnit 91012).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.25;LC Control API(CodeUnit 91003).RunMutantMany line 33 - LethAL Control by LethAL version 1.0.0.25;",
-      "killPosition": 1,
+      "killingTestFailure": "Microsoft.Dynamics.Nav.Types.Exceptions.NavNCLAssertErrorException: An error was expected inside an ASSERTERROR statement.\nCredit Limit Tests(CodeUnit 90250).OpenOrdersCountTowardTheLimit line 6 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Many(CodeUnit 91012).RunAll line 151 - LethAL Control by LethAL version 1.0.0.36;LC Run Many(CodeUnit 91012).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantManyCore line 41 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantMany line 2 - LethAL Control by LethAL version 1.0.0.36;",
+      "killPosition": 3,
       "killReproduced": true,
-      "reproducedFailure": "Microsoft.Dynamics.Nav.Types.Exceptions.NavNCLAssertErrorException: An error was expected inside an ASSERTERROR statement.\nCredit Limit Tests(CodeUnit 90250).OpenOrdersCountTowardTheLimit line 6 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunAllTests line 9 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Method(CodeUnit 91007).RunOneMethod line 63 - LethAL Control by LethAL version 1.0.0.25;LC Run Method(CodeUnit 91007).OnRun(Trigger) line 9 - LethAL Control by LethAL version 1.0.0.25;LC Control API(CodeUnit 91003).RunMutantCore line 44 - LethAL Control by LethAL version 1.0.0.25;LC Control API(CodeUnit 91003).RunMutant line 4 - LethAL Control by LethAL version 1.0.0.25;",
+      "reproducedFailure": "Microsoft.Dynamics.Nav.Types.Exceptions.NavNCLAssertErrorException: An error was expected inside an ASSERTERROR statement.\nCredit Limit Tests(CodeUnit 90250).OpenOrdersCountTowardTheLimit line 6 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Many(CodeUnit 91012).RunAll line 151 - LethAL Control by LethAL version 1.0.0.36;LC Run Many(CodeUnit 91012).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantManyCore line 41 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantMany line 2 - LethAL Control by LethAL version 1.0.0.36;",
       "procedureStartLine": 26,
       "procedureEndLine": 40,
       "gapId": "G96476faf8853",
@@ -1226,7 +1789,7 @@
       "blockEndLine": 40
     },
     {
-      "mutantCode": "M0026",
+      "mutantCode": "M0032",
       "file": "src/CreditLimitMgt.Codeunit.al",
       "line": 37,
       "operatorName": "lethal.swap-additive",
@@ -1236,7 +1799,14 @@
       "codeunitName": "Credit Limit Mgt",
       "operatorMajor": 1,
       "runner": "fenced",
-      "durationMs": 42,
+      "durationMs": 82,
+      "costMs": {
+        "covering": 82,
+        "warmReplay": 165,
+        "reproduce": 166,
+        "confirm": 0,
+        "prefetch": 0
+      },
       "procedureName": "WouldExceedLimit",
       "startIndex": 1224,
       "endIndex": 1300,
@@ -1254,13 +1824,14 @@
       "reachGrain": "statement",
       "guardReached": true,
       "reachedBy": [
+        "Credit Limit Tests.InvoicedOrdersStopCounting",
         "Credit Limit Tests.OpenOrdersCountTowardTheLimit"
       ],
       "killingTest": "OpenOrdersCountTowardTheLimit",
-      "killingTestFailure": "Microsoft.Dynamics.Nav.Types.Exceptions.NavNCLAssertErrorException: An error was expected inside an ASSERTERROR statement.\nCredit Limit Tests(CodeUnit 90250).OpenOrdersCountTowardTheLimit line 6 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Many(CodeUnit 91012).RunAll line 126 - LethAL Control by LethAL version 1.0.0.25;LC Run Many(CodeUnit 91012).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.25;LC Control API(CodeUnit 91003).RunMutantMany line 33 - LethAL Control by LethAL version 1.0.0.25;",
-      "killPosition": 1,
+      "killingTestFailure": "Microsoft.Dynamics.Nav.Types.Exceptions.NavNCLAssertErrorException: An error was expected inside an ASSERTERROR statement.\nCredit Limit Tests(CodeUnit 90250).OpenOrdersCountTowardTheLimit line 6 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Many(CodeUnit 91012).RunAll line 151 - LethAL Control by LethAL version 1.0.0.36;LC Run Many(CodeUnit 91012).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantManyCore line 41 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantMany line 2 - LethAL Control by LethAL version 1.0.0.36;",
+      "killPosition": 3,
       "killReproduced": true,
-      "reproducedFailure": "Microsoft.Dynamics.Nav.Types.Exceptions.NavNCLAssertErrorException: An error was expected inside an ASSERTERROR statement.\nCredit Limit Tests(CodeUnit 90250).OpenOrdersCountTowardTheLimit line 6 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunAllTests line 9 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Method(CodeUnit 91007).RunOneMethod line 63 - LethAL Control by LethAL version 1.0.0.25;LC Run Method(CodeUnit 91007).OnRun(Trigger) line 9 - LethAL Control by LethAL version 1.0.0.25;LC Control API(CodeUnit 91003).RunMutantCore line 44 - LethAL Control by LethAL version 1.0.0.25;LC Control API(CodeUnit 91003).RunMutant line 4 - LethAL Control by LethAL version 1.0.0.25;",
+      "reproducedFailure": "Microsoft.Dynamics.Nav.Types.Exceptions.NavNCLAssertErrorException: An error was expected inside an ASSERTERROR statement.\nCredit Limit Tests(CodeUnit 90250).OpenOrdersCountTowardTheLimit line 6 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Many(CodeUnit 91012).RunAll line 151 - LethAL Control by LethAL version 1.0.0.36;LC Run Many(CodeUnit 91012).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantManyCore line 41 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantMany line 2 - LethAL Control by LethAL version 1.0.0.36;",
       "procedureStartLine": 26,
       "procedureEndLine": 40,
       "gapId": "G96476faf8853",
@@ -1268,7 +1839,7 @@
       "blockEndLine": 40
     },
     {
-      "mutantCode": "M0027",
+      "mutantCode": "M0033",
       "file": "src/CreditLimitMgt.Codeunit.al",
       "line": 37,
       "operatorName": "lethal.swap-additive",
@@ -1278,7 +1849,14 @@
       "codeunitName": "Credit Limit Mgt",
       "operatorMajor": 1,
       "runner": "fenced",
-      "durationMs": 39,
+      "durationMs": 74,
+      "costMs": {
+        "covering": 74,
+        "warmReplay": 175,
+        "reproduce": 187,
+        "confirm": 0,
+        "prefetch": 0
+      },
       "procedureName": "WouldExceedLimit",
       "startIndex": 1224,
       "endIndex": 1283,
@@ -1296,13 +1874,14 @@
       "reachGrain": "statement",
       "guardReached": true,
       "reachedBy": [
+        "Credit Limit Tests.InvoicedOrdersStopCounting",
         "Credit Limit Tests.OpenOrdersCountTowardTheLimit"
       ],
       "killingTest": "OpenOrdersCountTowardTheLimit",
-      "killingTestFailure": "Microsoft.Dynamics.Nav.Types.Exceptions.NavNCLAssertErrorException: An error was expected inside an ASSERTERROR statement.\nCredit Limit Tests(CodeUnit 90250).OpenOrdersCountTowardTheLimit line 6 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Many(CodeUnit 91012).RunAll line 126 - LethAL Control by LethAL version 1.0.0.25;LC Run Many(CodeUnit 91012).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.25;LC Control API(CodeUnit 91003).RunMutantMany line 33 - LethAL Control by LethAL version 1.0.0.25;",
-      "killPosition": 1,
+      "killingTestFailure": "Microsoft.Dynamics.Nav.Types.Exceptions.NavNCLAssertErrorException: An error was expected inside an ASSERTERROR statement.\nCredit Limit Tests(CodeUnit 90250).OpenOrdersCountTowardTheLimit line 6 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Many(CodeUnit 91012).RunAll line 151 - LethAL Control by LethAL version 1.0.0.36;LC Run Many(CodeUnit 91012).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantManyCore line 41 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantMany line 2 - LethAL Control by LethAL version 1.0.0.36;",
+      "killPosition": 3,
       "killReproduced": true,
-      "reproducedFailure": "Microsoft.Dynamics.Nav.Types.Exceptions.NavNCLAssertErrorException: An error was expected inside an ASSERTERROR statement.\nCredit Limit Tests(CodeUnit 90250).OpenOrdersCountTowardTheLimit line 6 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunAllTests line 9 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Method(CodeUnit 91007).RunOneMethod line 63 - LethAL Control by LethAL version 1.0.0.25;LC Run Method(CodeUnit 91007).OnRun(Trigger) line 9 - LethAL Control by LethAL version 1.0.0.25;LC Control API(CodeUnit 91003).RunMutantCore line 44 - LethAL Control by LethAL version 1.0.0.25;LC Control API(CodeUnit 91003).RunMutant line 4 - LethAL Control by LethAL version 1.0.0.25;",
+      "reproducedFailure": "Microsoft.Dynamics.Nav.Types.Exceptions.NavNCLAssertErrorException: An error was expected inside an ASSERTERROR statement.\nCredit Limit Tests(CodeUnit 90250).OpenOrdersCountTowardTheLimit line 6 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Many(CodeUnit 91012).RunAll line 151 - LethAL Control by LethAL version 1.0.0.36;LC Run Many(CodeUnit 91012).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantManyCore line 41 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantMany line 2 - LethAL Control by LethAL version 1.0.0.36;",
       "procedureStartLine": 26,
       "procedureEndLine": 40,
       "gapId": "G96476faf8853",
@@ -1310,7 +1889,57 @@
       "blockEndLine": 40
     },
     {
-      "mutantCode": "M0028",
+      "mutantCode": "M0034",
+      "file": "src/CreditLimitMgt.Codeunit.al",
+      "line": 37,
+      "operatorName": "lethal.blank-argument",
+      "verdict": "killed",
+      "batchIndex": 0,
+      "astHash": "68eef1763bb45ee8e7516190d3e31bfb031e144e8ca640198681ce5da363f62f",
+      "codeunitName": "Credit Limit Mgt",
+      "operatorMajor": 1,
+      "runner": "fenced",
+      "durationMs": 69,
+      "costMs": {
+        "covering": 69,
+        "warmReplay": 170,
+        "reproduce": 168,
+        "confirm": 0,
+        "prefetch": 0
+      },
+      "procedureName": "WouldExceedLimit",
+      "startIndex": 1272,
+      "endIndex": 1282,
+      "originalText": "CustomerNo",
+      "mutatedText": "''",
+      "coveringTests": [
+        "Credit Limit Tests.OrderUnderLimitIsAllowed",
+        "Credit Limit Tests.OrderOverLimitIsBlocked",
+        "Credit Limit Tests.NoCreditLimitMeansNoBlock",
+        "Credit Limit Tests.OpenOrdersCountTowardTheLimit",
+        "Credit Limit Tests.InvoicedOrdersStopCounting"
+      ],
+      "coverageAttribution": "exact",
+      "guardObserved": true,
+      "reachGrain": "statement",
+      "guardReached": true,
+      "reachedBy": [
+        "Credit Limit Tests.InvoicedOrdersStopCounting",
+        "Credit Limit Tests.OpenOrdersCountTowardTheLimit"
+      ],
+      "killingTest": "OpenOrdersCountTowardTheLimit",
+      "killingTestFailure": "Microsoft.Dynamics.Nav.Types.Exceptions.NavNCLAssertErrorException: An error was expected inside an ASSERTERROR statement.\nCredit Limit Tests(CodeUnit 90250).OpenOrdersCountTowardTheLimit line 6 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Many(CodeUnit 91012).RunAll line 151 - LethAL Control by LethAL version 1.0.0.36;LC Run Many(CodeUnit 91012).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantManyCore line 41 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantMany line 2 - LethAL Control by LethAL version 1.0.0.36;",
+      "killPosition": 3,
+      "killReproduced": true,
+      "reproducedFailure": "Microsoft.Dynamics.Nav.Types.Exceptions.NavNCLAssertErrorException: An error was expected inside an ASSERTERROR statement.\nCredit Limit Tests(CodeUnit 90250).OpenOrdersCountTowardTheLimit line 6 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Many(CodeUnit 91012).RunAll line 151 - LethAL Control by LethAL version 1.0.0.36;LC Run Many(CodeUnit 91012).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantManyCore line 41 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantMany line 2 - LethAL Control by LethAL version 1.0.0.36;",
+      "procedureStartLine": 26,
+      "procedureEndLine": 40,
+      "gapId": "G96476faf8853",
+      "blockStartLine": 30,
+      "blockEndLine": 40
+    },
+    {
+      "mutantCode": "M0035",
       "file": "src/CreditLimitMgt.Codeunit.al",
       "line": 39,
       "operatorName": "lethal.return-value",
@@ -1320,7 +1949,14 @@
       "codeunitName": "Credit Limit Mgt",
       "operatorMajor": 1,
       "runner": "fenced",
-      "durationMs": 43,
+      "durationMs": 42,
+      "costMs": {
+        "covering": 42,
+        "warmReplay": 138,
+        "reproduce": 160,
+        "confirm": 0,
+        "prefetch": 0
+      },
       "procedureName": "WouldExceedLimit",
       "startIndex": 1311,
       "endIndex": 1357,
@@ -1338,13 +1974,13 @@
       "reachGrain": "statement",
       "guardReached": true,
       "reachedBy": [
-        "Credit Limit Tests.OpenOrdersCountTowardTheLimit"
+        "Credit Limit Tests.InvoicedOrdersStopCounting"
       ],
-      "killingTest": "OpenOrdersCountTowardTheLimit",
-      "killingTestFailure": "An order of 600 would take customer C-10000 over their credit limit.\nCredit Limit Mgt(CodeUnit 90204).CheckCreditLimit line 10 - Credit Limit Demo by LethAL version 1.0.20764.9057;Credit Limit Mgt(CodeUnit 90204).RegisterOrder line 7 - Credit Limit Demo by LethAL version 1.0.20764.9057;Credit Limit Tests(CodeUnit 90250).OpenOrdersCountTowardTheLimit line 4 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Many(CodeUnit 91012).RunAll line 126 - LethAL Control by LethAL version 1.0.0.25;LC Run Many(CodeUnit 91012).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.25;LC Control API(CodeUnit 91003).RunMutantMany line 33 - LethAL Control by LethAL version 1.0.0.25;",
-      "killPosition": 1,
+      "killingTest": "InvoicedOrdersStopCounting",
+      "killingTestFailure": "An order of 600 would take customer C-10000 over their credit limit.\nCredit Limit Mgt(CodeUnit 90204).CheckCreditLimit line 19 - Credit Limit Demo by LethAL version 1.0.20818.35335;Credit Limit Mgt(CodeUnit 90204).RegisterOrder line 11 - Credit Limit Demo by LethAL version 1.0.20818.35335;Credit Limit Tests(CodeUnit 90250).InvoicedOrdersStopCounting line 6 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Many(CodeUnit 91012).RunAll line 151 - LethAL Control by LethAL version 1.0.0.36;LC Run Many(CodeUnit 91012).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantManyCore line 41 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantMany line 2 - LethAL Control by LethAL version 1.0.0.36;",
+      "killPosition": 2,
       "killReproduced": true,
-      "reproducedFailure": "An order of 600 would take customer C-10000 over their credit limit.\nCredit Limit Mgt(CodeUnit 90204).CheckCreditLimit line 10 - Credit Limit Demo by LethAL version 1.0.20764.9057;Credit Limit Mgt(CodeUnit 90204).RegisterOrder line 7 - Credit Limit Demo by LethAL version 1.0.20764.9057;Credit Limit Tests(CodeUnit 90250).OpenOrdersCountTowardTheLimit line 4 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunAllTests line 9 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Method(CodeUnit 91007).RunOneMethod line 63 - LethAL Control by LethAL version 1.0.0.25;LC Run Method(CodeUnit 91007).OnRun(Trigger) line 9 - LethAL Control by LethAL version 1.0.0.25;LC Control API(CodeUnit 91003).RunMutantCore line 44 - LethAL Control by LethAL version 1.0.0.25;LC Control API(CodeUnit 91003).RunMutant line 4 - LethAL Control by LethAL version 1.0.0.25;",
+      "reproducedFailure": "An order of 600 would take customer C-10000 over their credit limit.\nCredit Limit Mgt(CodeUnit 90204).CheckCreditLimit line 19 - Credit Limit Demo by LethAL version 1.0.20818.35335;Credit Limit Mgt(CodeUnit 90204).RegisterOrder line 11 - Credit Limit Demo by LethAL version 1.0.20818.35335;Credit Limit Tests(CodeUnit 90250).InvoicedOrdersStopCounting line 6 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Many(CodeUnit 91012).RunAll line 151 - LethAL Control by LethAL version 1.0.0.36;LC Run Many(CodeUnit 91012).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantManyCore line 41 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantMany line 2 - LethAL Control by LethAL version 1.0.0.36;",
       "procedureStartLine": 26,
       "procedureEndLine": 40,
       "gapId": "G96476faf8853",
@@ -1352,7 +1988,7 @@
       "blockEndLine": 40
     },
     {
-      "mutantCode": "M0029",
+      "mutantCode": "M0036",
       "file": "src/CreditLimitMgt.Codeunit.al",
       "line": 39,
       "operatorName": "lethal.conditional-boundary",
@@ -1361,8 +1997,16 @@
       "astHash": "7bd2a085469b7aaa9647a40fc911d4dddc8dcbf7a57dab971084d255e2b78f13",
       "codeunitName": "Credit Limit Mgt",
       "operatorMajor": 1,
+      "memberHash": "f85c61b462a082dda5d74f44e23eeeb88fdd203fcdbc41557238dfd05a77524f",
       "runner": "fenced",
-      "durationMs": 196,
+      "durationMs": 104,
+      "costMs": {
+        "covering": 104,
+        "warmReplay": 0,
+        "reproduce": 0,
+        "confirm": 0,
+        "prefetch": 0
+      },
       "procedureName": "WouldExceedLimit",
       "startIndex": 1316,
       "endIndex": 1356,
@@ -1380,8 +2024,8 @@
       "reachGrain": "statement",
       "guardReached": true,
       "reachedBy": [
-        "Credit Limit Tests.OpenOrdersCountTowardTheLimit",
         "Credit Limit Tests.InvoicedOrdersStopCounting",
+        "Credit Limit Tests.OpenOrdersCountTowardTheLimit",
         "Credit Limit Tests.OrderOverLimitIsBlocked",
         "Credit Limit Tests.OrderUnderLimitIsAllowed"
       ],
@@ -1392,7 +2036,7 @@
       "blockEndLine": 40
     },
     {
-      "mutantCode": "M0030",
+      "mutantCode": "M0037",
       "file": "src/CreditLimitMgt.Codeunit.al",
       "line": 43,
       "operatorName": "lethal.empty-block",
@@ -1417,7 +2061,7 @@
       "blockEndLine": 45
     },
     {
-      "mutantCode": "M0031",
+      "mutantCode": "M0038",
       "file": "src/CreditLimitMgt.Codeunit.al",
       "line": 44,
       "operatorName": "lethal.void-method-call",
@@ -1442,7 +2086,58 @@
       "blockEndLine": 45
     },
     {
-      "mutantCode": "M0032",
+      "mutantCode": "M0039",
+      "file": "src/CreditLimitMgt.Codeunit.al",
+      "line": 44,
+      "operatorName": "lethal.blank-argument",
+      "verdict": "no-coverage",
+      "batchIndex": 0,
+      "astHash": "68eef1763bb45ee8e7516190d3e31bfb031e144e8ca640198681ce5da363f62f",
+      "codeunitName": "Credit Limit Mgt",
+      "operatorMajor": 1,
+      "runner": "fenced",
+      "durationMs": 0,
+      "procedureName": "PostInvoice",
+      "startIndex": 1462,
+      "endIndex": 1472,
+      "originalText": "CustomerNo",
+      "mutatedText": "''",
+      "coveringTests": [],
+      "reachGrain": "statement",
+      "procedureStartLine": 42,
+      "procedureEndLine": 45,
+      "gapId": "G8bf6f2b73c80",
+      "blockStartLine": 43,
+      "blockEndLine": 45
+    },
+    {
+      "mutantCode": "M0040",
+      "file": "src/CreditLimitMgt.Codeunit.al",
+      "line": 44,
+      "operatorName": "lethal.blank-argument",
+      "verdict": "no-coverage",
+      "batchIndex": 0,
+      "astHash": "68eef1763bb45ee8e7516190d3e31bfb031e144e8ca640198681ce5da363f62f",
+      "codeunitName": "Credit Limit Mgt",
+      "operatorMajor": 1,
+      "identityOrdinal": 1,
+      "runner": "fenced",
+      "durationMs": 0,
+      "procedureName": "PostInvoice",
+      "startIndex": 1474,
+      "endIndex": 1480,
+      "originalText": "Amount",
+      "mutatedText": "0",
+      "coveringTests": [],
+      "reachGrain": "statement",
+      "procedureStartLine": 42,
+      "procedureEndLine": 45,
+      "gapId": "G8bf6f2b73c80",
+      "blockStartLine": 43,
+      "blockEndLine": 45
+    },
+    {
+      "mutantCode": "M0041",
       "file": "src/CreditLimitMgt.Codeunit.al",
       "line": 48,
       "operatorName": "lethal.empty-block",
@@ -1467,7 +2162,7 @@
       "blockEndLine": 50
     },
     {
-      "mutantCode": "M0033",
+      "mutantCode": "M0042",
       "file": "src/CreditLimitMgt.Codeunit.al",
       "line": 49,
       "operatorName": "lethal.void-method-call",
@@ -1492,7 +2187,32 @@
       "blockEndLine": 50
     },
     {
-      "mutantCode": "M0034",
+      "mutantCode": "M0043",
+      "file": "src/CreditLimitMgt.Codeunit.al",
+      "line": 49,
+      "operatorName": "lethal.blank-argument",
+      "verdict": "no-coverage",
+      "batchIndex": 0,
+      "astHash": "68eef1763bb45ee8e7516190d3e31bfb031e144e8ca640198681ce5da363f62f",
+      "codeunitName": "Credit Limit Mgt",
+      "operatorMajor": 1,
+      "runner": "fenced",
+      "durationMs": 0,
+      "procedureName": "PostPayment",
+      "startIndex": 1586,
+      "endIndex": 1596,
+      "originalText": "CustomerNo",
+      "mutatedText": "''",
+      "coveringTests": [],
+      "reachGrain": "statement",
+      "procedureStartLine": 47,
+      "procedureEndLine": 50,
+      "gapId": "G15d7fd4eebc2",
+      "blockStartLine": 48,
+      "blockEndLine": 50
+    },
+    {
+      "mutantCode": "M0044",
       "file": "src/CreditLimitMgt.Codeunit.al",
       "line": 55,
       "operatorName": "lethal.empty-block",
@@ -1502,7 +2222,14 @@
       "codeunitName": "Credit Limit Mgt",
       "operatorMajor": 1,
       "runner": "fenced",
-      "durationMs": 70,
+      "durationMs": 46,
+      "costMs": {
+        "covering": 46,
+        "warmReplay": 154,
+        "reproduce": 146,
+        "confirm": 0,
+        "prefetch": 0
+      },
       "procedureName": "OutstandingOrderAmount",
       "startIndex": 1748,
       "endIndex": 1955,
@@ -1523,10 +2250,10 @@
         "Credit Limit Tests.OpenOrdersCountTowardTheLimit"
       ],
       "killingTest": "OpenOrdersCountTowardTheLimit",
-      "killingTestFailure": "Microsoft.Dynamics.Nav.Types.Exceptions.NavNCLAssertErrorException: An error was expected inside an ASSERTERROR statement.\nCredit Limit Tests(CodeUnit 90250).OpenOrdersCountTowardTheLimit line 6 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Many(CodeUnit 91012).RunAll line 126 - LethAL Control by LethAL version 1.0.0.25;LC Run Many(CodeUnit 91012).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.25;LC Control API(CodeUnit 91003).RunMutantMany line 33 - LethAL Control by LethAL version 1.0.0.25;",
+      "killingTestFailure": "Microsoft.Dynamics.Nav.Types.Exceptions.NavNCLAssertErrorException: An error was expected inside an ASSERTERROR statement.\nCredit Limit Tests(CodeUnit 90250).OpenOrdersCountTowardTheLimit line 6 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Many(CodeUnit 91012).RunAll line 151 - LethAL Control by LethAL version 1.0.0.36;LC Run Many(CodeUnit 91012).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantManyCore line 41 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantMany line 2 - LethAL Control by LethAL version 1.0.0.36;",
       "killPosition": 2,
       "killReproduced": true,
-      "reproducedFailure": "Microsoft.Dynamics.Nav.Types.Exceptions.NavNCLAssertErrorException: An error was expected inside an ASSERTERROR statement.\nCredit Limit Tests(CodeUnit 90250).OpenOrdersCountTowardTheLimit line 6 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Many(CodeUnit 91012).RunAll line 126 - LethAL Control by LethAL version 1.0.0.25;LC Run Many(CodeUnit 91012).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.25;LC Control API(CodeUnit 91003).RunMutantMany line 33 - LethAL Control by LethAL version 1.0.0.25;",
+      "reproducedFailure": "Microsoft.Dynamics.Nav.Types.Exceptions.NavNCLAssertErrorException: An error was expected inside an ASSERTERROR statement.\nCredit Limit Tests(CodeUnit 90250).OpenOrdersCountTowardTheLimit line 6 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Many(CodeUnit 91012).RunAll line 151 - LethAL Control by LethAL version 1.0.0.36;LC Run Many(CodeUnit 91012).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantManyCore line 41 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantMany line 2 - LethAL Control by LethAL version 1.0.0.36;",
       "procedureStartLine": 52,
       "procedureEndLine": 60,
       "gapId": "Gd508c6b8ca29",
@@ -1534,7 +2261,7 @@
       "blockEndLine": 60
     },
     {
-      "mutantCode": "M0035",
+      "mutantCode": "M0045",
       "file": "src/CreditLimitMgt.Codeunit.al",
       "line": 56,
       "operatorName": "lethal.remove-setrange",
@@ -1543,8 +2270,16 @@
       "astHash": "0d74f8e54aa0559697f8a69e8671157c30ee59f121d649dc9671b6bbc11bf7f3",
       "codeunitName": "Credit Limit Mgt",
       "operatorMajor": 1,
+      "memberHash": "786c62f00c6c5bf17f5674043dd7ee80880e1cd7d43cb7c59e3482a65a16ff53",
       "runner": "fenced",
-      "durationMs": 130,
+      "durationMs": 93,
+      "costMs": {
+        "covering": 93,
+        "warmReplay": 0,
+        "reproduce": 0,
+        "confirm": 0,
+        "prefetch": 0
+      },
       "procedureName": "OutstandingOrderAmount",
       "startIndex": 1762,
       "endIndex": 1810,
@@ -1561,8 +2296,8 @@
       "reachGrain": "statement",
       "guardReached": true,
       "reachedBy": [
-        "Credit Limit Tests.OpenOrdersCountTowardTheLimit",
         "Credit Limit Tests.InvoicedOrdersStopCounting",
+        "Credit Limit Tests.OpenOrdersCountTowardTheLimit",
         "Credit Limit Tests.OrderOverLimitIsBlocked",
         "Credit Limit Tests.OrderUnderLimitIsAllowed"
       ],
@@ -1573,7 +2308,7 @@
       "blockEndLine": 60
     },
     {
-      "mutantCode": "M0036",
+      "mutantCode": "M0046",
       "file": "src/CreditLimitMgt.Codeunit.al",
       "line": 57,
       "operatorName": "lethal.remove-setrange",
@@ -1583,7 +2318,14 @@
       "codeunitName": "Credit Limit Mgt",
       "operatorMajor": 1,
       "runner": "fenced",
-      "durationMs": 66,
+      "durationMs": 38,
+      "costMs": {
+        "covering": 38,
+        "warmReplay": 0,
+        "reproduce": 127,
+        "confirm": 118,
+        "prefetch": 0
+      },
       "procedureName": "OutstandingOrderAmount",
       "startIndex": 1820,
       "endIndex": 1874,
@@ -1600,14 +2342,13 @@
       "reachGrain": "statement",
       "guardReached": true,
       "reachedBy": [
-        "Credit Limit Tests.OpenOrdersCountTowardTheLimit",
         "Credit Limit Tests.InvoicedOrdersStopCounting"
       ],
       "killingTest": "InvoicedOrdersStopCounting",
-      "killingTestFailure": "An order of 600 would take customer C-10000 over their credit limit.\nCredit Limit Mgt(CodeUnit 90204).CheckCreditLimit line 10 - Credit Limit Demo by LethAL version 1.0.20764.9057;Credit Limit Mgt(CodeUnit 90204).RegisterOrder line 7 - Credit Limit Demo by LethAL version 1.0.20764.9057;Credit Limit Tests(CodeUnit 90250).InvoicedOrdersStopCounting line 11 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Many(CodeUnit 91012).RunAll line 126 - LethAL Control by LethAL version 1.0.0.25;LC Run Many(CodeUnit 91012).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.25;LC Control API(CodeUnit 91003).RunMutantMany line 33 - LethAL Control by LethAL version 1.0.0.25;",
-      "killPosition": 2,
+      "killingTestFailure": "An order of 600 would take customer C-10000 over their credit limit.\nCredit Limit Mgt(CodeUnit 90204).CheckCreditLimit line 19 - Credit Limit Demo by LethAL version 1.0.20818.35335;Credit Limit Mgt(CodeUnit 90204).RegisterOrder line 11 - Credit Limit Demo by LethAL version 1.0.20818.35335;Credit Limit Tests(CodeUnit 90250).InvoicedOrdersStopCounting line 11 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Many(CodeUnit 91012).RunAll line 151 - LethAL Control by LethAL version 1.0.0.36;LC Run Many(CodeUnit 91012).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantManyCore line 41 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantMany line 2 - LethAL Control by LethAL version 1.0.0.36;",
+      "killPosition": 1,
       "killReproduced": true,
-      "reproducedFailure": "An order of 600 would take customer C-10000 over their credit limit.\nCredit Limit Mgt(CodeUnit 90204).CheckCreditLimit line 10 - Credit Limit Demo by LethAL version 1.0.20764.9057;Credit Limit Mgt(CodeUnit 90204).RegisterOrder line 7 - Credit Limit Demo by LethAL version 1.0.20764.9057;Credit Limit Tests(CodeUnit 90250).InvoicedOrdersStopCounting line 11 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Many(CodeUnit 91012).RunAll line 126 - LethAL Control by LethAL version 1.0.0.25;LC Run Many(CodeUnit 91012).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.25;LC Control API(CodeUnit 91003).RunMutantMany line 33 - LethAL Control by LethAL version 1.0.0.25;",
+      "reproducedFailure": "An order of 600 would take customer C-10000 over their credit limit.\nCredit Limit Mgt(CodeUnit 90204).CheckCreditLimit line 19 - Credit Limit Demo by LethAL version 1.0.20818.35335;Credit Limit Mgt(CodeUnit 90204).RegisterOrder line 11 - Credit Limit Demo by LethAL version 1.0.20818.35335;Credit Limit Tests(CodeUnit 90250).InvoicedOrdersStopCounting line 11 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunAllTests line 9 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Method(CodeUnit 91007).RunOneMethod line 70 - LethAL Control by LethAL version 1.0.0.36;LC Run Method(CodeUnit 91007).OnRun(Trigger) line 9 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantCore line 44 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutant line 4 - LethAL Control by LethAL version 1.0.0.36;",
       "procedureStartLine": 52,
       "procedureEndLine": 60,
       "gapId": "Gd508c6b8ca29",
@@ -1615,7 +2356,7 @@
       "blockEndLine": 60
     },
     {
-      "mutantCode": "M0037",
+      "mutantCode": "M0047",
       "file": "src/CreditLimitMgt.Codeunit.al",
       "line": 58,
       "operatorName": "lethal.void-method-call",
@@ -1625,7 +2366,14 @@
       "codeunitName": "Credit Limit Mgt",
       "operatorMajor": 1,
       "runner": "fenced",
-      "durationMs": 63,
+      "durationMs": 44,
+      "costMs": {
+        "covering": 44,
+        "warmReplay": 142,
+        "reproduce": 141,
+        "confirm": 0,
+        "prefetch": 0
+      },
       "procedureName": "OutstandingOrderAmount",
       "startIndex": 1884,
       "endIndex": 1912,
@@ -1646,10 +2394,10 @@
         "Credit Limit Tests.OpenOrdersCountTowardTheLimit"
       ],
       "killingTest": "OpenOrdersCountTowardTheLimit",
-      "killingTestFailure": "Microsoft.Dynamics.Nav.Types.Exceptions.NavNCLAssertErrorException: An error was expected inside an ASSERTERROR statement.\nCredit Limit Tests(CodeUnit 90250).OpenOrdersCountTowardTheLimit line 6 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Many(CodeUnit 91012).RunAll line 126 - LethAL Control by LethAL version 1.0.0.25;LC Run Many(CodeUnit 91012).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.25;LC Control API(CodeUnit 91003).RunMutantMany line 33 - LethAL Control by LethAL version 1.0.0.25;",
+      "killingTestFailure": "Microsoft.Dynamics.Nav.Types.Exceptions.NavNCLAssertErrorException: An error was expected inside an ASSERTERROR statement.\nCredit Limit Tests(CodeUnit 90250).OpenOrdersCountTowardTheLimit line 6 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Many(CodeUnit 91012).RunAll line 151 - LethAL Control by LethAL version 1.0.0.36;LC Run Many(CodeUnit 91012).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantManyCore line 41 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantMany line 2 - LethAL Control by LethAL version 1.0.0.36;",
       "killPosition": 2,
       "killReproduced": true,
-      "reproducedFailure": "Microsoft.Dynamics.Nav.Types.Exceptions.NavNCLAssertErrorException: An error was expected inside an ASSERTERROR statement.\nCredit Limit Tests(CodeUnit 90250).OpenOrdersCountTowardTheLimit line 6 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Many(CodeUnit 91012).RunAll line 126 - LethAL Control by LethAL version 1.0.0.25;LC Run Many(CodeUnit 91012).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.25;LC Control API(CodeUnit 91003).RunMutantMany line 33 - LethAL Control by LethAL version 1.0.0.25;",
+      "reproducedFailure": "Microsoft.Dynamics.Nav.Types.Exceptions.NavNCLAssertErrorException: An error was expected inside an ASSERTERROR statement.\nCredit Limit Tests(CodeUnit 90250).OpenOrdersCountTowardTheLimit line 6 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Many(CodeUnit 91012).RunAll line 151 - LethAL Control by LethAL version 1.0.0.36;LC Run Many(CodeUnit 91012).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantManyCore line 41 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantMany line 2 - LethAL Control by LethAL version 1.0.0.36;",
       "procedureStartLine": 52,
       "procedureEndLine": 60,
       "gapId": "Gd508c6b8ca29",
@@ -1657,7 +2405,7 @@
       "blockEndLine": 60
     },
     {
-      "mutantCode": "M0038",
+      "mutantCode": "M0048",
       "file": "src/CreditLimitMgt.Codeunit.al",
       "line": 59,
       "operatorName": "lethal.return-value",
@@ -1667,7 +2415,14 @@
       "codeunitName": "Credit Limit Mgt",
       "operatorMajor": 1,
       "runner": "fenced",
-      "durationMs": 32,
+      "durationMs": 46,
+      "costMs": {
+        "covering": 46,
+        "warmReplay": 142,
+        "reproduce": 141,
+        "confirm": 0,
+        "prefetch": 0
+      },
       "procedureName": "OutstandingOrderAmount",
       "startIndex": 1922,
       "endIndex": 1946,
@@ -1684,13 +2439,14 @@
       "reachGrain": "statement",
       "guardReached": true,
       "reachedBy": [
+        "Credit Limit Tests.InvoicedOrdersStopCounting",
         "Credit Limit Tests.OpenOrdersCountTowardTheLimit"
       ],
       "killingTest": "OpenOrdersCountTowardTheLimit",
-      "killingTestFailure": "Microsoft.Dynamics.Nav.Types.Exceptions.NavNCLAssertErrorException: An error was expected inside an ASSERTERROR statement.\nCredit Limit Tests(CodeUnit 90250).OpenOrdersCountTowardTheLimit line 6 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Many(CodeUnit 91012).RunAll line 126 - LethAL Control by LethAL version 1.0.0.25;LC Run Many(CodeUnit 91012).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.25;LC Control API(CodeUnit 91003).RunMutantMany line 33 - LethAL Control by LethAL version 1.0.0.25;",
-      "killPosition": 1,
+      "killingTestFailure": "Microsoft.Dynamics.Nav.Types.Exceptions.NavNCLAssertErrorException: An error was expected inside an ASSERTERROR statement.\nCredit Limit Tests(CodeUnit 90250).OpenOrdersCountTowardTheLimit line 6 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Many(CodeUnit 91012).RunAll line 151 - LethAL Control by LethAL version 1.0.0.36;LC Run Many(CodeUnit 91012).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantManyCore line 41 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantMany line 2 - LethAL Control by LethAL version 1.0.0.36;",
+      "killPosition": 2,
       "killReproduced": true,
-      "reproducedFailure": "Microsoft.Dynamics.Nav.Types.Exceptions.NavNCLAssertErrorException: An error was expected inside an ASSERTERROR statement.\nCredit Limit Tests(CodeUnit 90250).OpenOrdersCountTowardTheLimit line 6 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunAllTests line 9 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Method(CodeUnit 91007).RunOneMethod line 63 - LethAL Control by LethAL version 1.0.0.25;LC Run Method(CodeUnit 91007).OnRun(Trigger) line 9 - LethAL Control by LethAL version 1.0.0.25;LC Control API(CodeUnit 91003).RunMutantCore line 44 - LethAL Control by LethAL version 1.0.0.25;LC Control API(CodeUnit 91003).RunMutant line 4 - LethAL Control by LethAL version 1.0.0.25;",
+      "reproducedFailure": "Microsoft.Dynamics.Nav.Types.Exceptions.NavNCLAssertErrorException: An error was expected inside an ASSERTERROR statement.\nCredit Limit Tests(CodeUnit 90250).OpenOrdersCountTowardTheLimit line 6 - Credit Limit Demo Tests by LethAL version 1.0.0.1;Test Runner - Mgt(CodeUnit 130454).RunTests line 26 - Test Runner by Microsoft version 28.4.53241.56590;Test Runner - Isol. Codeunit(CodeUnit 130450).OnRun(Trigger) line 4 - Test Runner by Microsoft version 28.4.53241.56590;Test Suite Mgt.(CodeUnit 130456).RunTests line 2 - Test Runner by Microsoft version 28.4.53241.56590;LC Run Many(CodeUnit 91012).RunAll line 151 - LethAL Control by LethAL version 1.0.0.36;LC Run Many(CodeUnit 91012).OnRun(Trigger) line 2 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantManyCore line 41 - LethAL Control by LethAL version 1.0.0.36;LC Control API(CodeUnit 91003).RunMutantMany line 2 - LethAL Control by LethAL version 1.0.0.36;",
       "procedureStartLine": 52,
       "procedureEndLine": 60,
       "gapId": "Gd508c6b8ca29",
@@ -1698,7 +2454,7 @@
       "blockEndLine": 60
     },
     {
-      "mutantCode": "M0039",
+      "mutantCode": "M0049",
       "file": "src/CreditLimitMgt.Codeunit.al",
       "line": 65,
       "operatorName": "lethal.empty-block",
@@ -1723,7 +2479,7 @@
       "blockEndLine": 71
     },
     {
-      "mutantCode": "M0040",
+      "mutantCode": "M0050",
       "file": "src/CreditLimitMgt.Codeunit.al",
       "line": 66,
       "operatorName": "lethal.void-method-call",
@@ -1748,7 +2504,7 @@
       "blockEndLine": 71
     },
     {
-      "mutantCode": "M0041",
+      "mutantCode": "M0051",
       "file": "src/CreditLimitMgt.Codeunit.al",
       "line": 67,
       "operatorName": "lethal.remove-assignment",
@@ -1773,7 +2529,7 @@
       "blockEndLine": 71
     },
     {
-      "mutantCode": "M0042",
+      "mutantCode": "M0052",
       "file": "src/CreditLimitMgt.Codeunit.al",
       "line": 68,
       "operatorName": "lethal.remove-assignment",
@@ -1798,7 +2554,7 @@
       "blockEndLine": 71
     },
     {
-      "mutantCode": "M0043",
+      "mutantCode": "M0053",
       "file": "src/CreditLimitMgt.Codeunit.al",
       "line": 69,
       "operatorName": "lethal.remove-assignment",
@@ -1823,7 +2579,7 @@
       "blockEndLine": 71
     },
     {
-      "mutantCode": "M0044",
+      "mutantCode": "M0054",
       "file": "src/CreditLimitMgt.Codeunit.al",
       "line": 70,
       "operatorName": "lethal.swap-modify-flag",
@@ -1848,7 +2604,7 @@
       "blockEndLine": 71
     },
     {
-      "mutantCode": "M0045",
+      "mutantCode": "M0055",
       "file": "src/CreditLimitMgt.Codeunit.al",
       "line": 70,
       "operatorName": "lethal.void-method-call",
@@ -1893,41 +2649,77 @@
   },
   "preprocessorSymbols": [],
   "buildSymbols": [],
-  "identityScheme": 45,
-  "sourceSha256": "377319ad4a8ee15c0e269bd88906904e6d7dabcc07e4c6beb814120866242222",
+  "identityScheme": 51,
+  "sourceSha256": "afdec8b7ee45457315888f01a23420ca5e54af7739337a508ec71bd306ffaf6c",
+  "testSourceSha256": "999bd9dc36df6cbc5ef08da7b8618c95467ab1b276079c9a25e93ac8b32f66d6",
+  "otherFiles": {
+    "app": {
+      "README.md": "d22971413dff6506922b66c994459f91644ba47cff7fcc7762251af3ea280160"
+    },
+    "tests": {}
+  },
+  "lethal": {
+    "version": "0.1.0-alpha.4",
+    "commit": "76d7bf384",
+    "sourceSha256": "07059cbb18761e171b50917e8f2ff06bf96e6f6418f3d1337675c02e1bb36457"
+  },
+  "dependencyPackages": {
+    "appRead": true,
+    "packages": []
+  },
+  "bcBuild": "28.4.53241.56590",
+  "controlVersion": "1.0.0.36",
+  "testAlSetSha256": "c128ce8a1c10a29551a09c6541d9aab498e20d24b23017f1803f62106a1138ed",
+  "publishedTestAlSetSha256": "c128ce8a1c10a29551a09c6541d9aab498e20d24b23017f1803f62106a1138ed",
   "dependencyReportSources": [],
   "dependencySourceSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-  "numberingDigest": "4701e607f3373f937fdf001a61eff545dd0d9c2ec4af0adff9fc0ba1bc11fe90",
-  "twinSites": [],
+  "baselineWorkDate": "2026-10-01",
+  "numberingDigest": "34ce958e8d41d74410e00457fd4eea7a4e5ca4c9fbfb246c190db7ab5d1cefa8",
+  "twinSites": [
+    "src/CreditLimitMgt.Codeunit.al\u000068eef1763bb45ee8e7516190d3e31bfb031e144e8ca640198681ce5da363f62f|Credit Limit Mgt|CheckCreditLimit|lethal.blank-argument|1",
+    "src/CreditLimitMgt.Codeunit.al\u000068eef1763bb45ee8e7516190d3e31bfb031e144e8ca640198681ce5da363f62f|Credit Limit Mgt|PostInvoice|lethal.blank-argument|1",
+    "src/CreditLimitMgt.Codeunit.al\u000068eef1763bb45ee8e7516190d3e31bfb031e144e8ca640198681ce5da363f62f|Credit Limit Mgt|RegisterOrder|lethal.blank-argument|1"
+  ],
   "carryHidden": {
     "tuples": [],
     "files": []
   },
+  "suspendLog": "clean",
   "untargetedTriggerCount": 0,
-  "groupedCalls": 60,
+  "groupedCalls": 87,
   "artifacts": [
     {
       "batchIndex": 0,
-      "artifactId": "5eca62ae9ec82e1bcf321dfc2d184bf7",
-      "sha256": "8b51880838500988b5c532140c9a6c2d4315103906086b25f8643a4e7a293d85",
-      "appVersion": "1.0.20764.9057"
+      "artifactId": "394ad3c5c8ca82611ecb18ee2ac2078c",
+      "sha256": "1f3a108d2d9957637bc33c0e52d23fde9980eaa92cef4614cb722243838ed04b",
+      "appVersion": "1.0.20818.35335"
     }
   ],
-  "warmKills": 13,
+  "warmKills": 23,
   "unplaceableCount": 0,
   "unplaceableMutants": [],
   "timings": {
-    "totalMs": 28026,
-    "generateMutationSetMs": 109,
-    "deployMs": 6334,
-    "baselineMs": 1040,
-    "mutantsMs": 3443,
+    "totalMs": 22283,
+    "generateMutationSetMs": 50,
+    "deployMs": 3185,
+    "baselineMs": 853,
+    "mutantsMs": 2542,
     "perMutant": {
-      "count": 34,
-      "meanMs": 101,
-      "medianMs": 78,
-      "p95Ms": 206,
-      "maxMs": 284
+      "count": 41,
+      "meanMs": 62,
+      "medianMs": 62,
+      "p95Ms": 106,
+      "maxMs": 120
+    },
+    "costByRoleMs": {
+      "covering": 2542,
+      "warmReplay": 3711,
+      "reproduce": 4839,
+      "confirm": 1067,
+      "prefetch": 0,
+      "mutants": 41,
+      "totalMs": 12159,
+      "perMutantMeanMs": 297
     }
   },
   "permissionCanary": {

@@ -205,3 +205,11 @@ report it. A field or caveat that differs from the list above is explained by na
 2. Delete `demo.baseline.json`, `campaign freeze` run 1, and review the diff.
 3. Run 2 with `campaign compare` against the new baseline: a match for every mutant, texts included.
 4. The report, its events and the figures in `README.md` come from run 1. The README's note that the baseline lags by 3 rows goes.
+
+**Outcome (written after the runs, no figure above changed).** Both runs of 2026-12-31 on bc1, at LethAL 76d7bf384, are as predicted: mutants,
+verdicts, killing tests, totals and the fields named above.
+- **Step 1 went another way:** `campaign compare` refused at once because the number of mutants differs (45 and 55), and listed no
+  rows. A script compared run 1 with the old report row by row instead, and so did the diff of the new baseline: the ten new keys, the
+  four killing tests, nothing else.
+- **Fields the prediction did not name,** all older additions that a run on BC writes today: `costlyTests` (which tests cost the most time),
+  `otherFiles` (files of the projects that are not AL), and the hashes `testSourceSha256`, `testAlSetSha256` and `publishedTestAlSetSha256`.

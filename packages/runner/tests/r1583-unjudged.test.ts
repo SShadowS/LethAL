@@ -331,9 +331,12 @@ describe("R1583: a report written before the field (readUnjudged)", () => {
     expect(readUnjudged({ ...green, failedAtBaseline: [] }, carried)).toBe(undefined);
   });
 
-  // Red: read a missing `notRunAtBaseline` as an empty one. Once the demo report is written anew, take another old report here.
-  test("the committed demo report, written before the field: each survivor reads not known, and no reader fails", () => {
-    const file = join(import.meta.dir, "../../../examples/credit-limit/demo.report.json");
+  // Red: read a missing `failedAtBaseline` as an empty one. Once this report is written anew, take another old report here.
+  test("a committed report written before the field: each survivor reads not known, and no reader fails", () => {
+    const file = join(
+      import.meta.dir,
+      "../../../docs/campaign/2026-08-16-gift-card/rehearsal.report.json",
+    );
     const demo = JSON.parse(readFileSync(file, "utf8")) as SessionReport;
     expect("failedAtBaseline" in demo).toBe(false);
     const { survivors } = explain(demo);
