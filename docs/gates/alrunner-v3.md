@@ -672,7 +672,9 @@ Each has 7 mutants and one test, and no test takes the branch above 10.
   `src/StepCalc.Codeunit.al`; the store gets no new run. `SR-resume` then runs with that edit undone, so its 4 taken-over rows also show that an undone edit keeps the stopped run's verdicts. No other figure or warning set of the leg changes.
 - **`SR-old`** (R1523, pre-committed 2026-12-31 before its first run; PASS that day on edge-add508f78), after `SR-edit`, with the edit undone: the stopped run's `build_inputs` is emptied in the store, as in a run from before R1523. `--resume` must be
   refused with the text that the run did not record which LethAL made it, and the store gets no new run. The value is then put back, so `SR-resume` also shows that nothing else stood against the resume. No other figure, warning set or probe count changes.
-  Red check (2026-12-31): with that refusal taken out the leg failed at `SR-old`, but the resume was still refused, by R1565's check: such a run does not name the app's files either. So `SR-old` guards the reason that the user reads, and two checks guard the verdicts.
+  An old run with no recorded inputs is refused twice over, and `SR-old` guards the first refusal, by its exact text.
+  Red check (2026-12-31), **not as predicted:** with the first refusal taken out the leg failed at `SR-old`, but the prediction was that the resume would go on and make run 2. It was still refused, by R1565's check: such a run does not name the app's files either.
+  That `SR-old` would notice a real resume is **not shown yet**; it needs a red check with both refusals taken out.
 - **`SR-resume` must have taken over 4 rows** (`costlyTests.carriedMutants`; 0 in `SR-stop`). Without this a resume that took over nothing would pass: the 4 would survive again in its own main pass,
   and the recheck would kill them. Added on 2026-12-29 after the review; the 4 had been seen in the runs before.
 - **The contract probe is shared by these sessions** (the orchestrator's ruling, 2026-12-29): `SR-stop` finds no cache file and probes fresh, and `SR-resume` reads its result, as a user's later sessions do (R762).

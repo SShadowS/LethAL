@@ -2507,13 +2507,16 @@ async function lendSessions(scratch: string, packagesDir: string): Promise<void>
       });
     } catch (e) {
       if (e instanceof LegFailure) throw e;
-      said = e instanceof Error ? e.message : String(e);
+      // A refused session has no warning set, so this error comes only from one that ran to its end: it was not refused.
+      if (!isGateWarningsError(e)) said = e instanceof Error ? e.message : String(e);
     }
     const last = inStore(
       (db) => db.query("SELECT max(id) AS id FROM runs").get() as { id: number },
     );
-    const [wrong] = judgeLendRefused(name, said, last.id);
-    if (wrong !== undefined) throw new LegFailure(wrong);
+    const fails = judgeLendRefused(name, said, last.id);
+    for (const f of fails) console.log(`    - ${f}`);
+    const [first] = fails;
+    if (first !== undefined) throw new LegFailure(first);
     console.log(`  ${name}: refused by name and no run made, as pre-committed`);
   };
   await refusedResume("SR-edit", LEND_EDIT);
