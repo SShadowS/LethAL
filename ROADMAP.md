@@ -1581,6 +1581,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1569** · `--changed-tests` was checked against a full run of a real project: no wrong answer, and its limits · [R1569.md](docs/roadmap/R1569.md) · closed 2026-12-31 — the proof found no wrong answer; the limits below stand
 - **R1571** · After an update of LethAL, `--changed-tests` could not tell equal statements in one file apart, although the numbering had not moved · [R1571.md](docs/roadmap/R1571.md) · done (c9ac22083)
 - **R1572** · al-runner builds before 2026-12-19 could report a false kill where XML content is an empty text; Business Central agrees with the newer builds · [R1572.md](docs/roadmap/R1572.md) · closed 2026-12-31 — the survivors are right and the old kills were false; al-runner fixed the cause upstream…
+- **R1573** · An edited resource, layout or translation of the test app was in no test's digest, so `verify` could take its test for unchanged · [R1573.md](docs/roadmap/R1573.md) · tracked: PR-997
 - **R1575** · The heat stop read `acpitz`, which shows about 5 C less than the processor package, so it saw no reading at the limit where the package had two · [R1575.md](docs/roadmap/R1575.md) · done (f1335abc9)
 
 ---

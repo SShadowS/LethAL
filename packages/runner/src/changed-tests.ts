@@ -4,16 +4,18 @@
  * another:
  * - a digest holds every subscriber codeunit, so an edit of ONE mock with hand-bound subscribers
  *   moves every test's digest. Here such an edit counts only for the tests that can bind the mock;
- * - no digest holds the text outside the objects, or the place of a procedure among the `#if`
- *   lines of its codeunit (R1541). Here both count.
+ * - no digest holds the order of the tests in a codeunit (R1541). Here it counts.
  *
  * In doubt a test counts as changed. Each side is walked alone and leaves only hashes, so two
  * models of a large app are never in memory together.
  */
-import { type ALSyntaxNode, normalizeAlName, parseAL, wrapRoot } from "@lethal/engine";
+import { normalizeAlName } from "@lethal/engine";
 import type { TestMethodRef } from "./backend";
+import { sha256 } from "./file-facts";
 import {
   type DigestInputs,
+  WALKED,
+  aroundLines,
   closedWorldTag,
   foldSubscriber,
   reachLines,
@@ -30,8 +32,6 @@ import {
   type Unit,
   buildTestAppModel,
   newReachState,
-  normalizeSource,
-  sha256,
 } from "./testpage-scan";
 
 /** One side of the comparison. `inputs.closedWorld` must be the same on both. */
@@ -76,134 +76,6 @@ export interface ChangedTests {
   readonly everyTest?: string;
   /** Edited, new or deleted code that no test is seen to reach, on either side: a road to it is not read here. */
   readonly unseen: readonly string[];
-}
-
-interface FileFacts {
-  /** What no digest holds of this file. Empty for most files. */
-  readonly around: string;
-  readonly dotnet: string;
-  /** An object whose header is split by `#if`: the model does not hold it. */
-  readonly splitHeader: boolean;
-  /** Codeunit id -> whether its subscribers surely run only while a test holds it bound. */
-  readonly handBound: ReadonlyMap<number, boolean>;
-  /** The ids of the codeunits that say `[EventSubscriber(` anywhere. */
-  readonly subscribing: ReadonlySet<number>;
-}
-
-const SILENT = /comment$|^preproc_(end)?region$/;
-const isSilent = (n: ALSyntaxNode): boolean =>
-  SILENT.test(n.rawKind) || (n.rawKind === "pragma" && /^#pragma\s+warning\b/i.test(n.text));
-
-/**
- * `node`'s text without its `member`s and without comments, regions and `#pragma warning`. A
- * member leaves its mark only where its place says something: inside an `#if`, and everywhere when
- * there is another pragma, which holds for what follows it.
- */
-function textAround(
-  source: string,
-  node: ALSyntaxNode,
-  member: (n: ALSyntaxNode) => string | undefined,
-): { text: string; placed: boolean } {
-  const cuts: Array<{ from: number; to: number; mark: string; inArm: boolean }> = [];
-  let pragma = false;
-  let arms = false;
-  const walk = (n: ALSyntaxNode, inArm: boolean): void => {
-    for (const c of n.namedChildren) {
-      const mark = isSilent(c) ? "" : member(c);
-      if (mark !== undefined) {
-        cuts.push({ from: c.startIndex, to: c.endIndex, mark, inArm });
-        continue;
-      }
-      const conditional = c.rawKind.startsWith("preproc_conditional");
-      pragma ||= c.rawKind === "pragma";
-      arms ||= conditional;
-      walk(c, inArm || conditional);
-    }
-  };
-  walk(node, false);
-  let out = "";
-  let at = node.startIndex;
-  for (const c of cuts) {
-    out += `${source.slice(at, c.from)} ${pragma || c.inArm ? c.mark : ""}\n`;
-    at = c.to;
-  }
-  const lines = normalizeSource(out + source.slice(at, node.endIndex)).split("\n");
-  return {
-    text: lines
-      .map((l) => l.trim())
-      .filter((l) => l !== "")
-      .join("\n"),
-    placed: pragma || arms,
-  };
-}
-
-const nameOf = (n: ALSyntaxNode): string | undefined =>
-  n.namedChildren.find((c) => c.rawKind === "identifier" || c.rawKind === "quoted_identifier")
-    ?.text;
-
-/**
- * Stricter than `Unit.subscriber`, which searches the text: a comment or one `#if` arm must not
- * make an always-on subscriber look like a mock. The property stands directly in the object, says
- * exactly `Manual`, and the codeunit is not single-instance, whose binding could outlive the test
- * codeunit.
- */
-function isHandBound(codeunit: ALSyntaxNode): boolean {
-  const body = codeunit.namedChildren.find((c) => c.rawKind === "declaration_body");
-  const manual = body?.namedChildren.some(
-    (c) =>
-      c.rawKind === "property" && /^\s*EventSubscriberInstance\s*=\s*Manual\s*;?\s*$/i.test(c.text),
-  );
-  let maybeSingle = false;
-  const walk = (n: ALSyntaxNode): void => {
-    for (const c of n.namedChildren) {
-      if (c.rawKind === "property")
-        maybeSingle ||=
-          /SingleInstance/i.test(c.text) &&
-          !/^\s*SingleInstance\s*=\s*false\s*;?\s*$/i.test(c.text);
-      else if (c.rawKind.startsWith("preproc_")) walk(c);
-    }
-  };
-  if (body !== undefined) walk(body);
-  return manual === true && !maybeSingle;
-}
-
-function factsOf(source: string): FileFacts {
-  const inner: string[] = [];
-  const dotnet: string[] = [];
-  const handBound = new Map<number, boolean>();
-  const subscribing = new Set<number>();
-  let splitHeader = false;
-  const outer = textAround(source, wrapRoot(parseAL(source)), (n) => {
-    if (n.rawKind === "preproc_split_declaration") splitHeader = true;
-    if (n.rawKind === "dotnet_declaration") {
-      dotnet.push(normalizeSource(n.text));
-      return "";
-    }
-    const name = nameOf(n);
-    // An object the model holds is hashed there. One without a readable name stays as text.
-    if (!n.rawKind.endsWith("_declaration") || n.rawKind === "namespace_declaration") return;
-    if (n.rawKind === "preproc_split_declaration" || name === undefined) return;
-    const id = n.namedChildren.find((c) => c.rawKind === "integer")?.text ?? "";
-    if (n.rawKind === "codeunit_declaration") {
-      handBound.set(Number(id), isHandBound(n) && handBound.get(Number(id)) !== false);
-      if (/\[\s*EventSubscriber\s*\(/i.test(n.text)) subscribing.add(Number(id));
-      // Everything but the procedures is in the codeunit's own hash, but not where they stand.
-      const members = textAround(source, n, (m) => {
-        if (m.rawKind === "attribute_item") return "";
-        if (m.rawKind !== "procedure" && m.rawKind !== "trigger_declaration") return undefined;
-        return `<${m.rawKind} ${nameOf(m) ?? ""}>`;
-      });
-      if (members.placed) inner.push(members.text);
-    }
-    return `<${n.rawKind} ${id} ${name}>`;
-  });
-  return {
-    around: [outer.text, ...inner].filter((t) => t !== "").join("\n"),
-    dotnet: dotnet.join("\n"),
-    splitHeader,
-    handBound,
-    subscribing,
-  };
 }
 
 const QUOTED = String.raw`"(?:[^"]|"")*"`;
@@ -291,24 +163,17 @@ interface SideFacts {
 
 const hashLines = (lines: readonly string[]): string => sha256([...lines].sort().join("\n"));
 
-/** The kinds of object whose code the walk follows to the tests that reach it. */
-const WALKED = /^(table|page|report|query|xmlport)$/;
-
 /** The facts of one side. Throws `TestDigestError` for a test its source does not declare. */
 function sideFacts(side: TestAppSide): SideFacts {
-  const facts = new Map(side.files.map((f) => [f.path, factsOf(f.text)]));
   const model = buildTestAppModel(side.files);
   const scanner = new Scanner(model, side.inputs.closedWorld);
   const keys = unitKeys(model);
   const keyOf = (u: Unit): string => keys.get(u) ?? unitKeyMissing(u);
-  const aroundLines = (units: Iterable<Unit>): string[] =>
-    [...new Set(units)]
-      .map((u) => [keyOf(u), facts.get(u.file)?.around ?? ""] as const)
-      .filter(([, text]) => text !== "")
-      .map(([k, text]) => `${k} ${sha256(text)}`);
 
   const mocks = new Set(
-    model.units.filter((u) => u.subscriber && facts.get(u.file)?.handBound.get(u.id) === true),
+    model.units.filter(
+      (u) => u.subscriber && model.facts.get(u.file)?.handBound.get(u.id) === true,
+    ),
   );
   const reader = new MockReader(mocks);
   const next = new Map<Unit, ReadonlySet<Unit>>();
@@ -318,19 +183,21 @@ function sideFacts(side: TestAppSide): SideFacts {
   const see = (st: Pick<ReachState, "units" | "procs">): void => {
     for (const x of [...st.units, ...st.procs]) seen.add(x);
   };
-  const foldWhole = (us: Iterable<Unit>): ReachState => {
+  for (const m of mocks) {
     const st = newReachState();
-    for (const u of us) foldSubscriber(scanner, u, st);
+    foldSubscriber(scanner, m, st);
     scanner.foldIdTargets(st);
     unfollowed ??= st.fallback;
     see(st);
-    return st;
-  };
-  for (const m of mocks) {
-    const st = foldWhole([m]);
     next.set(m, reader.in([...st.units, ...st.procs]));
-    const lines = [`C ${m.textHash}`, ...reachLines(st, keys), ...aroundLines([m, ...st.units])];
-    mockHashes.set(keyOf(m), hashLines(lines));
+    mockHashes.set(
+      keyOf(m),
+      hashLines([
+        `C ${m.textHash}`,
+        ...reachLines(st, keys),
+        ...aroundLines(model, keys, [m, ...st.units]),
+      ]),
+    );
   }
   // A bound mock's code can bind another one.
   const bindable = (code: Iterable<Unit | Proc>): Set<string> => {
@@ -342,21 +209,6 @@ function sideFacts(side: TestAppSide): SideFacts {
   const rest = subscriberFold(scanner, model, keys, (u) => !mocks.has(u));
   unfollowed ??= rest.fallback;
   see(rest.reached);
-  // The fold misses a subscriber with an `#if` between its attribute and its procedure, and every
-  // object the walk does not follow, an enum among them (R1541).
-  const missed = model.units.filter(
-    (u) => !u.subscriber && facts.get(u.file)?.subscribing.has(u.id) === true,
-  );
-  const missedReach = foldWhole(missed);
-  const objects = model.objects.filter((o) => !WALKED.test(o.kind));
-  const sharedUnits = [...rest.reached.units, ...missedReach.units];
-  const shared = [
-    rest.hash,
-    ...[...missed, ...objects].map((u) => `O ${keyOf(u)} ${u.textHash}`),
-    ...reachLines(missedReach, keys),
-    ...aroundLines([...sharedUnits, ...objects]),
-    ...[...facts.values()].map((f) => f.dotnet).filter((t) => t !== ""),
-  ];
   const app = sha256(model.fileHashes.join("\n"));
   const places = new Map(
     model.units.flatMap((u) => u.procs.map((p) => `${u.id}::${p.name}`)).map((k, i) => [k, i]),
@@ -373,7 +225,7 @@ function sideFacts(side: TestAppSide): SideFacts {
     tests.set(testDigestKey(ref), {
       ref,
       code: hashLines(lines),
-      around: hashLines(aroundLines(st.units)),
+      around: hashLines(aroundLines(model, keys, st.units)),
       followed: st.fallback === undefined,
       place: places.get(`${ref.codeunitId}::${normalizeAlName(ref.method)}`) ?? -1,
       mocks: bindable([
@@ -383,11 +235,10 @@ function sideFacts(side: TestAppSide): SideFacts {
       ]),
     });
   }
-  const split = [...facts].find(([, f]) => f.splitHeader)?.[0];
   const pieces = new Map<string, { hash: string; seen: boolean }>();
   for (const u of [...model.units, ...model.objects.filter((o) => WALKED.test(o.kind))]) {
     // A subscriber's whole text is in a hash that some test, or every test, answers for.
-    if (u.subscriber || missed.includes(u)) continue;
+    if (u.subscriber || rest.missed.has(u)) continue;
     pieces.set(keyOf(u), { hash: u.partsHash, seen: seen.has(u) });
     // Another object's `partsHash` holds its procedures too.
     if (u.kind === "codeunit")
@@ -397,11 +248,9 @@ function sideFacts(side: TestAppSide): SideFacts {
     pieces,
     tests,
     mocks: mockHashes,
-    sharedMocks: bindable([...sharedUnits, ...rest.reached.procs, ...missedReach.procs]),
-    shared: hashLines(shared),
-    everyTest:
-      unfollowed ??
-      (split !== undefined ? `${split} has an object whose header is split by #if` : undefined),
+    sharedMocks: bindable([...rest.reached.units, ...rest.reached.procs]),
+    shared: rest.hash,
+    everyTest: unfollowed,
   };
 }
 
