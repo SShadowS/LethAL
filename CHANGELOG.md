@@ -137,7 +137,8 @@ keep a file of equivalence marks, check each mark against the new report, and th
   - The caveat `survivors-beside-unrun-tests` now also stands when the only such tests are ones that did not pass. No verdict, score or
     exit code changes.
   - The line beside the score is new: it counts the survivors by state and says what to do next.
-  - The console list is shorter: 20 survivors per state and 3 tests per survivor, then how many more there are and where every row is.
+  - The console list of marked survivors is now two lists, "survivors that a test without a verdict reached" and "survivors near a
+    test without a verdict". Each is shorter: 20 survivors and 3 tests per survivor, then how many more there are and where every row is.
 
 ### Fixed
 

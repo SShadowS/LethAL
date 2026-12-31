@@ -1576,7 +1576,7 @@ describe("mergeConfirmation: PR-381 (R1197) survivors beside tests v3 did not ru
       unjudged: { reached: 1, nearby: 0, notKnown: 1, notRunTests: 1, failedTests: 1 },
     });
     expect(c.totals.provenance).toContain(
-      "because 1 test(s) was not run and 1 test(s) did not pass at this run's baseline.",
+      "because 1 test was not run and 1 test did not pass at this run's baseline.",
     );
   });
 

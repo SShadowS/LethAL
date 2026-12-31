@@ -254,7 +254,9 @@ describe("R1583: the counts and the line (notRunSurvivors)", () => {
   test("only a test that LethAL did not send for a stale part: counted as not run", () => {
     const r = view(["nearby"], { stalePartRefused: { tests: ["A.Stale"] } });
     expect(notRunSurvivors(r, none)?.unjudged).toMatchObject({ notRunTests: 1, failedTests: 0 });
-    expect(notRunLine(r)).toContain("because 1 test(s) was not run.");
+    expect(notRunLine(r)).toContain("because 1 test was not run.");
+    const two = view(["nearby"], { stalePartRefused: { tests: ["A.Old", "A.Stale"] } });
+    expect(notRunLine(two)).toContain("because 2 tests were not run.");
   });
 });
 

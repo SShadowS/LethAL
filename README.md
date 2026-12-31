@@ -527,7 +527,7 @@ anything. So a mutant that only it would kill reads `survived`. When a run has s
 score counts the survivors. For example:
 
 ```text
-Of 12 survivors: 4 reached by a test that judged nothing, 3 near one, 5 not known, because 3 test(s) were not run and 1 test(s) did not pass at this run's baseline. Such a test kills nothing, so a survivor that only it would kill is false. Get those tests to run and pass, or run this app on BC
+Of 12 survivors: 4 reached by a test that judged nothing, 3 near such a test, 5 not known, because 3 tests were not run and 1 test did not pass at this run's baseline. Such a test kills nothing, so a survivor that only such a test would kill is not a real gap in your tests. Get those tests to run and pass, or run this app on BC
 ```
 
 The survivor's row says the same in its field `unjudged`, with the tests' names:

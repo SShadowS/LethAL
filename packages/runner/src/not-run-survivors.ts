@@ -438,19 +438,20 @@ function unjudgedSentence(
   u: UnjudgedCounts,
   scope: { readonly testsOnly?: readonly string[]; readonly backend?: string },
 ): string {
-  const be = (n: number) => (n === 1 ? "was" : "were");
-  const session = (scope.testsOnly?.length ?? 0) > 0 ? " of this session's tests" : " test(s)";
+  const ofSession = (scope.testsOnly?.length ?? 0) > 0;
+  const tests = (n: number) =>
+    ofSession ? `${n} of this session's tests` : `${n} ${n === 1 ? "test" : "tests"}`;
   const why = [
-    ...(u.notRunTests > 0 ? [`${u.notRunTests}${session} ${be(u.notRunTests)} not run`] : []),
-    ...(u.failedTests > 0
-      ? [`${u.failedTests}${session} did not pass at this run's baseline`]
+    ...(u.notRunTests > 0
+      ? [`${tests(u.notRunTests)} ${u.notRunTests === 1 ? "was" : "were"} not run`]
       : []),
+    ...(u.failedTests > 0 ? [`${tests(u.failedTests)} did not pass at this run's baseline`] : []),
   ].join(" and ");
   const noDoubt =
     u.noDoubt === undefined ? "" : `, ${u.noDoubt} in batches where every test passed`;
   // A row measured on BC cannot be settled by running the app on BC.
   const onBc = scope.backend !== undefined && isBcServerName(scope.backend);
-  return `Of ${survivors} survivors: ${u.reached} reached by a test that judged nothing, ${u.nearby} near one, ${u.notKnown} not known${noDoubt}, because ${why}. Such a test kills nothing, so a survivor that only it would kill is false. Get those tests to run and pass${onBc ? "" : ", or run this app on BC"}`;
+  return `Of ${survivors} survivors: ${u.reached} reached by a test that judged nothing, ${u.nearby} near such a test, ${u.notKnown} not known${noDoubt}, because ${why}. Such a test kills nothing, so a survivor that only such a test would kill is not a real gap in your tests. Get those tests to run and pass${onBc ? "" : ", or run this app on BC"}`;
 }
 
 /**

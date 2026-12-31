@@ -632,7 +632,7 @@ describe("R1583: a whole session says what stands beside each survivor", () => {
     const near = s.codes("Rate") + s.codes("OnInsert");
     const text = renderConsole(r.report);
     expect(text).toContain(
-      `Of ${s.codes("Price") + near} survivors: ${s.codes("Price")} reached by a test that judged nothing, ${near} near one, 0 not known, because 1 test(s) did not pass at this run's baseline.`,
+      `Of ${s.codes("Price") + near} survivors: ${s.codes("Price")} reached by a test that judged nothing, ${near} near such a test, 0 not known, because 1 test did not pass at this run's baseline.`,
     );
     expect(text).toContain("Get those tests to run and pass, or run this app on BC");
     expect(text).not.toContain("al-runner v3 refused");

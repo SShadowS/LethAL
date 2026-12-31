@@ -31,7 +31,7 @@ const CAPS_BC: BackendCapabilities = { ...CAPS_V3, kind: "bcdev", authoritative:
 
 /** R1583: the sentence of a report of now. It names no backend, and never sends a row measured on BC to BC. */
 const SENTENCE =
-  "Of 2 survivors: 0 reached by a test that judged nothing, 0 near one, 2 not known, because 1 test(s) was not run. Such a test kills nothing, so a survivor that only it would kill is false. Get those tests to run and pass";
+  "Of 2 survivors: 0 reached by a test that judged nothing, 0 near such a test, 2 not known, because 1 test was not run. Such a test kills nothing, so a survivor that only such a test would kill is not a real gap in your tests. Get those tests to run and pass";
 /** The sentence that a report written before R1583 still gets. */
 const OLDER_BC_SENTENCE = (survivors: number, tests: number) =>
   `${survivors} survivors, all in a run with ${tests} ${tests === 1 ? "test" : "tests"} BC could not run at baseline in LethAL's session (TestPage or permission refusals, timed out or stopped; such a test kills nothing, so a survivor only it would kill is unknown)`;
@@ -206,7 +206,7 @@ describe("PR-387 test 3: not counted", () => {
     expect(r.notRunAtBaseline).toEqual([]);
     expect(r.failedAtBaseline).toEqual([FAILED.name]);
     expect(r.validity.caveats).toContain("survivors-beside-unrun-tests");
-    expect(renderConsole(r)).toContain("because 1 test(s) did not pass at this run's baseline.");
+    expect(renderConsole(r)).toContain("because 1 test did not pass at this run's baseline.");
   });
   test("stale-test-app alone, and a plain error", () => {
     expect(isBcdevNotRunBaselineRow({ outcome: "error", classification: ["stale-test-app"] })).toBe(

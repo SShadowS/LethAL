@@ -182,10 +182,10 @@ const ROWS: readonly Row[] = [
 
 /** R1583: the sentence of a report of now, on al-runner. */
 const sentence = (counts: string, because: string) =>
-  `Of ${counts}, because ${because}. Such a test kills nothing, so a survivor that only it would kill is false. Get those tests to run and pass, or run this app on BC`;
+  `Of ${counts}, because ${because}. Such a test kills nothing, so a survivor that only such a test would kill is not a real gap in your tests. Get those tests to run and pass, or run this app on BC`;
 const SENT_TAGGED = sentence(
-  "2 survivors: 0 reached by a test that judged nothing, 1 near one, 1 not known",
-  "1 test(s) was not run",
+  "2 survivors: 0 reached by a test that judged nothing, 1 near such a test, 1 not known",
+  "1 test was not run",
 );
 const COUNTS_TAGGED = {
   survivors: 2,
@@ -379,7 +379,7 @@ describe("PR-381 the report", () => {
       notRunTests: 0,
       unjudged: { ...COUNTS_TAGGED.unjudged, notRunTests: 0, failedTests: 1 },
     });
-    expect(renderConsole(r)).toContain("because 1 test(s) did not pass at this run's baseline.");
+    expect(renderConsole(r)).toContain("because 1 test did not pass at this run's baseline.");
     expect(renderConsole(r)).not.toContain(NOT_RECORDED_TEXT);
   });
 
@@ -510,7 +510,7 @@ describe("PR-381 the report", () => {
       notRunTests: 1,
       unjudged: { reached: 0, nearby: 0, notKnown: 2, notRunTests: 1, failedTests: 0 },
     });
-    expect(renderConsole(r)).toContain("0 near one, 2 not known");
+    expect(renderConsole(r)).toContain("0 near such a test, 2 not known");
     expect(renderConsole(older(r))).not.toContain("carry the nearby tag");
   });
 
