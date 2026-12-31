@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import {
   DOTNET_LEGS_BC,
   DOTNET_LEGS_FILE,
@@ -61,7 +61,7 @@ describe("R1581: putServiceFile", () => {
   test("the pinned file is of the very build both legs name", () => {
     expect(DOTNET_LEGS_FILE.build).toBe(DOTNET_LEGS_BC);
     expect(DOTNET_LEGS_FILE.url).toContain(`/${DOTNET_LEGS_BC}/`);
-    expect(DOTNET_LEGS_FILE.path).toContain(`/${DOTNET_LEGS_BC}/`);
+    expect(basename(dirname(DOTNET_LEGS_FILE.path))).toBe(DOTNET_LEGS_BC);
     expect(DOTNET_LEGS_FILE.sha256).toMatch(/^[0-9a-f]{64}$/);
   });
 });
