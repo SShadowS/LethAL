@@ -224,20 +224,6 @@ describe("R474: rule 2 carries only into an unchanged enclosing member", () => {
     await initParser();
   });
 
-  test("sol's sequence: `exit(1);` inserted before an unchanged S makes S run, not carry `killed`", async () => {
-    const p = await project(["X := 2;"], [S, "Y := 5;"]);
-    const store = new ResultsStore(":memory:");
-    await interrupted(store, p);
-    await p.writeB(["exit(1);", S, "Y := 5;"]);
-    const backend = new SiteBackend({});
-    const second = await runSession({ backend, store, ...p.dirs, selectorIds, resume: "last" });
-    expect(second.resumedFrom?.runId).toBeDefined();
-    // S is now on line 9. Key-only and (file, tuple) both carry run 1's `killed` here. `Y := 5;`
-    // stranded run 1, so it is skipped as `error` by key (R53), which is not a verdict.
-    expect(rowsB(second)).toEqual([`${B} @10 error`, `${B} @9 survived`]);
-    expect(backend.activated).toContain(`${B}:9`);
-  });
-
   test("history: removing the `exit(1);` that hid S does not skip S as a known survivor", async () => {
     const p = await project(["X := 2;"], ["exit(1);", S]);
     const store = new ResultsStore(":memory:");
@@ -252,30 +238,6 @@ describe("R474: rule 2 carries only into an unchanged enclosing member", () => {
       skipKnownSurvivors: true,
     });
     expect(rowsB(second)).toEqual([`${B} @8 killed`]);
-  });
-
-  // R1523: B's procedure may CALL the edited one, so the old test may pass now. Red: carry kills by rule 2 again.
-  test("an edit in ANOTHER member: B's `killed` is measured again, although B is unchanged (R1523)", async () => {
-    const p = await project(["X := 2;"], [S, "Y := 5;"]);
-    const store = new ResultsStore(":memory:");
-    await interrupted(store, p);
-    await p.writeA(["X := 3;"]);
-    const backend = new SiteBackend({});
-    const second = await runSession({ backend, store, ...p.dirs, selectorIds, resume: "last" });
-    expect(rowsB(second)).toEqual([`${B} @8 survived`, `${B} @9 error`]);
-    expect(backend.activated).toContain(`${B}:8`);
-  });
-
-  test("control: an edit in ANOTHER member leaves B's unchanged procedure carrying `survived` (rule 2)", async () => {
-    const p = await project(["X := 2;"], [S, "Y := 5;"]);
-    const store = new ResultsStore(":memory:");
-    const dies = new SiteBackend({ [`${B}:9`]: "abort" });
-    await runSession({ backend: dies, store, ...p.dirs, selectorIds });
-    await p.writeA(["X := 3;"]);
-    const backend = new SiteBackend({ [`${B}:8`]: "fail" });
-    const second = await runSession({ backend, store, ...p.dirs, selectorIds, resume: "last" });
-    expect(rowsB(second)).toEqual([`${B} @8 survived`, `${B} @9 error`]);
-    expect(backend.activated).not.toContain(`${B}:8`);
   });
 
   // R1409 (PR-857): the edit to A stands for an edit to code B's procedure calls: B's member hash stays equal, so
@@ -315,12 +277,11 @@ describe("R474: rule 2 carries only into an unchanged enclosing member", () => {
       return { store, run, edit: () => p.writeA(["X := 3;"]) };
     }
 
-    /** Run 1: S survives, the run dies on `Y := 5;`. Edit A. Run 2 finishes and kills S. */
+    /** Run 1: S survives, the run dies on `Y := 5;`. Run 2, on the same app (R1565), finishes and kills S. */
     async function survivedThenKilled() {
       const w = await world();
       const first = await w.run(DIES_AFTER_S);
       expect(first.rows).toEqual([`${B} @8 survived`, `${B} @9 error`]);
-      await w.edit();
       const second = await w.run(KILLS_S);
       expect(second.rows).toEqual([`${B} @8 killed`, `${B} @9 survived`]);
       return { ...w, first, second };
@@ -388,23 +349,10 @@ describe("R474: rule 2 carries only into an unchanged enclosing member", () => {
       );
     });
 
-    test("control: a resume with no newer run carries, and says what it cannot see only after an edit (R474)", async () => {
-      const same = await world();
-      await same.run(DIES_AFTER_S);
-      const unedited = await same.run({}, { resume: "last" });
-      expect(unedited.ran).not.toContain(`${B}:8`);
-      expect(unedited.warned("resume-source-changed")).toEqual([]);
-      const w = await world([S, "Y := 5;", "X := 7;"]);
+    test("control: a resume with no newer run carries", async () => {
+      const w = await world();
       await w.run(DIES_AFTER_S);
-      await w.edit();
-      // It dies on the third statement, so it can be resumed too.
-      const edited = await w.run({ [`${B}:10`]: "abort" }, { resume: "last" });
-      expect(edited.ran).not.toContain(`${B}:8`);
-      expect(edited.warned("resume-source-changed")).toHaveLength(1);
-      // Resuming that run carries its copy of run 1's verdict, on that run's own source: still said.
-      const again = await w.run({}, { resume: edited.id });
-      expect(again.ran).not.toContain(`${B}:8`);
-      expect(again.warned("resume-source-changed")).toHaveLength(1);
+      expect((await w.run({}, { resume: "last" })).ran).not.toContain(`${B}:8`);
     });
 
     test("history after that resume: S is run, not skipped as a known survivor", async () => {
@@ -425,7 +373,6 @@ describe("R474: rule 2 carries only into an unchanged enclosing member", () => {
       const w = await world();
       const first = await w.run({ ...KILLS_S, ...DIES_AFTER_S });
       expect(first.rows).toEqual([`${B} @8 killed`, `${B} @9 error`]);
-      await w.edit();
       expect((await w.run({})).rows).toContain(`${B} @8 survived`);
       const third = await w.run({}, { resume: first.id });
       expect(third.rows).toContain(`${B} @8 survived`);
@@ -610,8 +557,8 @@ describe("R474: rule 2 carries only into an unchanged enclosing member", () => {
     }
   });
 
-  // One file, one member, before and after an edit that leaves S's own text alone. Run 1 kills S
-  // and dies on `Y := 5;` in the same member; the resume must RUN S (every mutant survives then).
+  // One file, one member, before and after an edit that leaves S's own text alone. S survives run 1;
+  // a run with history must RUN S (it is killed then).
   const CTX = "C_Ctx.Codeunit.al";
   const lineOf = (text: string, stmt: string): number =>
     text.split("\n").findIndex((l) => l.includes(stmt)) + 1;
@@ -632,22 +579,17 @@ describe("R474: rule 2 carries only into an unchanged enclosing member", () => {
       r.mutants
         .filter((m) => m.operatorName === OP && m.file.endsWith(file) && m.line === line)
         .map((m) => m.verdict);
-    const first = await runSession({
-      backend: new SiteBackend({
-        [`${file}:${lineOf(before, S)}`]: "fail",
-        [`${file}:${lineOf(before, "Y := 5;")}`]: "abort",
-      }),
+    const first = await runSession({ backend: new SiteBackend({}), store, ...dirs, selectorIds });
+    expect(sRow(first, lineOf(before, S))).toEqual(["survived"]);
+    await Bun.write(join(dirs.projectDir, file), after);
+    const second = await runSession({
+      backend: new SiteBackend({ [`${file}:${lineOf(after, S)}`]: "fail" }),
       store,
       ...dirs,
       selectorIds,
+      skipKnownSurvivors: true,
     });
-    expect(sRow(first, lineOf(before, S))).toEqual(["killed"]);
-    await Bun.write(join(dirs.projectDir, file), after);
-    const backend = new SiteBackend({});
-    const second = await runSession({ backend, store, ...dirs, selectorIds, resume: "last" });
-    expect(second.resumedFrom?.runId).toBeDefined();
-    expect(sRow(second, lineOf(after, S))).toEqual(["survived"]);
-    expect(backend.activated).toContain(`${file}:${lineOf(after, S)}`);
+    expect(sRow(second, lineOf(after, S))).toEqual(["killed"]);
   }
 
   const GLOBALS = (g: string) => `codeunit 50100 "Twin"
@@ -761,7 +703,7 @@ ${guard}        ${S}
     }
   });
 
-  test("migration: a database from before the column gains it as NULL; rule 1 carries, rule 2 does not", async () => {
+  test("migration: a database from before the column gains it as NULL; a resume carries by key", async () => {
     const p = await project(["X := 2;"], [S, "Y := 5;"]);
     const first = new ResultsStore(p.dbPath);
     await interrupted(first, p);
@@ -788,30 +730,6 @@ ${guard}        ${S}
         resume: "last",
       });
       expect(rowsB(same)).toEqual([`${B} @8 killed`, `${B} @9 error`]);
-    } finally {
-      store.close();
-    }
-  });
-
-  test("migration, rule 2: after an edit elsewhere a migrated NULL row carries nothing (fails closed)", async () => {
-    const p = await project(["X := 2;"], [S, "Y := 5;"]);
-    const first = new ResultsStore(p.dbPath);
-    await interrupted(first, p);
-    first.close();
-    const legacy = new Database(p.dbPath);
-    legacy.exec("ALTER TABLE mutants DROP COLUMN member_hash");
-    legacy.close();
-    const store = new ResultsStore(p.dbPath);
-    try {
-      await p.writeA(["X := 3;"]);
-      const second = await runSession({
-        backend: new SiteBackend({}),
-        store,
-        ...p.dirs,
-        selectorIds,
-        resume: "last",
-      });
-      expect(rowsB(second)).toEqual([`${B} @8 survived`, `${B} @9 error`]);
     } finally {
       store.close();
     }

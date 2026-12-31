@@ -963,24 +963,25 @@ describe("B5 the heavy-job guard", () => {
     const dir = fresh("locks");
     expect(trySlots(dir, () => ["sh", "-c", "exit 75"])).toEqual({ slot: 1, code: 75 });
   });
-  // R1375: the heat rule (heat-rule.ts admit) runs before any slot is touched. A fake acpitz zone at `c` C (none when
-  // undefined). A hot zone gets LETHAL_HEAT_WAIT_MAX_S=0, which ends its wait at once; a cool one keeps the default
+  // R1375: the heat rule (heat-rule.ts admit) runs before any slot is touched. A fake package sensor at `c` C (none when
+  // undefined). A hot one gets LETHAL_HEAT_WAIT_MAX_S=0, which ends its wait at once; a cool one keeps the default
   // bound (a 0 bound would end before the third cool reading).
   const withHeat = (c: number | undefined, f: () => void): void => {
-    const root = fresh("thermal");
+    const root = fresh("hwmon");
     if (c !== undefined) {
-      mkdirSync(join(root, "thermal_zone0"), { recursive: true });
-      writeFileSync(join(root, "thermal_zone0", "type"), "acpitz\n");
-      writeFileSync(join(root, "thermal_zone0", "temp"), `${c * 1000}\n`);
+      mkdirSync(join(root, "hwmon0"), { recursive: true });
+      writeFileSync(join(root, "hwmon0", "name"), "coretemp\n");
+      writeFileSync(join(root, "hwmon0", "temp1_label"), "Package id 0\n");
+      writeFileSync(join(root, "hwmon0", "temp1_input"), `${c * 1000}\n`);
     }
-    const oldRoot = process.env.LETHAL_THERMAL_ROOT;
-    process.env.LETHAL_THERMAL_ROOT = root;
+    const oldRoot = process.env.LETHAL_HWMON_ROOT;
+    process.env.LETHAL_HWMON_ROOT = root;
     if (c !== undefined && c >= 90) process.env.LETHAL_HEAT_WAIT_MAX_S = "0";
     try {
       f();
     } finally {
-      if (oldRoot === undefined) Reflect.deleteProperty(process.env, "LETHAL_THERMAL_ROOT");
-      else process.env.LETHAL_THERMAL_ROOT = oldRoot;
+      if (oldRoot === undefined) Reflect.deleteProperty(process.env, "LETHAL_HWMON_ROOT");
+      else process.env.LETHAL_HWMON_ROOT = oldRoot;
       Reflect.deleteProperty(process.env, "LETHAL_HEAT_WAIT_MAX_S");
     }
   };

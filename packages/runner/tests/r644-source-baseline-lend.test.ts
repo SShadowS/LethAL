@@ -591,22 +591,21 @@ describe("R646: --resume carries a survivor only against tests it faced", () => 
     expect(faceCodes(h.events)).toEqual([]);
   });
 
-  // Review finding 1: the realistic `[]` is a `known-survivor` a history session lent before R644,
-  // written here as such a row (verdict `known-survivor`, list `[]`).
-  test("5b: a pre-R644 lent row (known-survivor, []) is re-run, killed (resume-survivor-no-record)", async () => {
-    const h = await resumed(
-      { killerRed: false, killerKills: false },
-      { killerRed: false, killerKills: true },
-      (store, id, m) =>
-        store.db
-          .query(
-            "UPDATE mutants SET verdict = 'known-survivor', covering_tests = '[]' WHERE run_id = ? AND mutant_code = ?",
-          )
-          .run(id, m),
-    );
-    expect(h.backend.activated).toContain(h.m);
-    expect(h.row?.verdict).toBe("killed");
-    expect(faceCodes(h.events)).toEqual(["resume-survivor-no-record"]);
+  // R1565: a resume carries no `known-survivor`, so a run that holds only such a row has nothing to resume. A run that holds
+  // measured rows too: "fully scored batch: a lent row" below.
+  test("5b: a run whose only row is a known-survivor is not resumable", async () => {
+    await expect(
+      resumed(
+        { killerRed: false, killerKills: false },
+        { killerRed: false, killerKills: true },
+        (store, id, m) =>
+          store.db
+            .query(
+              "UPDATE mutants SET verdict = 'known-survivor', covering_tests = '[]' WHERE run_id = ? AND mutant_code = ?",
+            )
+            .run(id, m),
+      ),
+    ).rejects.toThrow("--resume found no unfinished run to resume");
   });
 
   /** A finished all-green run made unfinished, so `--resume` meets its one batch fully scored. */
@@ -645,12 +644,12 @@ describe("R646: --resume carries a survivor only against tests it faced", () => 
     expect(faceCodes(h.events)).toEqual(["resume-survivor-no-record"]);
   });
 
-  test("fully scored batch: a pre-R644 lent row (known-survivor, []) re-runs", async () => {
+  test("fully scored batch: a lent row (known-survivor) re-runs", async () => {
     const h = await replayable(true, "known-survivor");
     expect(batchCarried(h.events)).toBe(false);
     expect(h.backend.activated).toEqual([h.target]);
     expect(h.report.mutants.find((x) => x.mutantCode === h.target)?.verdict).toBe("killed");
-    expect(faceCodes(h.events)).toEqual(["resume-survivor-no-record"]);
+    expect(faceCodes(h.events)).toEqual([]);
   });
 
   // R-646c: no batch is replayed whole any more. The fully scored batch takes the ordinary path,

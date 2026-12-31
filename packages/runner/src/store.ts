@@ -946,6 +946,8 @@ const LENDABLE_SURVIVOR = [
 
 /** R1298: `abandonRun`'s suffix for a resume refused for baseline drift. */
 export const DRIFT_ABANDONED = "|abandoned:baseline-drift";
+/** R1565: the same for a resume refused after generation, because a dependency's source had changed. */
+export const APP_ABANDONED = "|abandoned:app-changed";
 /** R786: `abandonRun`'s suffix for a serve attempt that fell back to one-shot. */
 export const ABANDONED = "|abandoned";
 
@@ -1152,6 +1154,8 @@ export class ResultsStore {
       ["runs", "resume_inputs TEXT", runCols],
       // R1523: NULL on an older row, read as "not recorded": nothing is lent from it; see `BuildInputs`.
       ["runs", "build_inputs TEXT", runCols],
+      // R1565: `sourceFilesOf` of the run's source; NULL on an older row. Only a refused resume reads it, to name files.
+      ["runs", "source_files TEXT", runCols],
       // R896: NULL until an `isolation: "auto"` run chose; see `setRunIsolationChoice`.
       ["runs", "isolation_choice TEXT", runCols],
       // R354: NULL on an older row, read as "coverage mode unknown", which never equals a mode.
@@ -1276,6 +1280,8 @@ export class ResultsStore {
     carryHidden?: CarryHidden | null;
     /** R391: the source hash taken at generation. Absent or `null` writes NULL (no rule-1 carry). */
     generationSourceSha256?: string | null;
+    /** R1565: `sourceFilesOf` that source. Absent writes NULL. */
+    sourceFiles?: Readonly<Record<string, string>>;
     /** R391: the run's `twin_tuples`. Absent or `null` writes NULL ("not measured"). `runSession`
      *  writes it after generation (`setTwinTuples`); verify copies its source's here. */
     twinTuples?: readonly string[] | null;
@@ -1315,8 +1321,8 @@ export class ResultsStore {
       info.testAppDeps !== undefined;
     const r = this.db
       .query(
-        "INSERT INTO runs (project_path, backend, app_version, config_fingerprint, identity_scheme, build_symbols, coverage_mode, resource_key, server_generation, database_id, test_app_hash, test_app_proven, test_app_deps, test_digests, test_digest_parts, carry_hidden, generation_source_sha256, twin_tuples, numbering_digest, dependency_source_sha256, runner_build, test_scope, test_narrowing, mutant_scope, resume_inputs, bc_build, control_version, mutants_before) " +
-          "VALUES (?, ?,?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+        "INSERT INTO runs (project_path, backend, app_version, config_fingerprint, identity_scheme, build_symbols, coverage_mode, resource_key, server_generation, database_id, test_app_hash, test_app_proven, test_app_deps, test_digests, test_digest_parts, carry_hidden, generation_source_sha256, twin_tuples, numbering_digest, dependency_source_sha256, runner_build, test_scope, test_narrowing, mutant_scope, resume_inputs, bc_build, control_version, mutants_before, source_files) " +
+          "VALUES (?, ?, ?,?,?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
       )
       .get(
         info.projectPath,
@@ -1356,6 +1362,7 @@ export class ResultsStore {
         info.bcBuild ?? null,
         info.controlVersion ?? null,
         info.mutantsBefore ?? this.lastMutantId(),
+        info.sourceFiles === undefined ? null : JSON.stringify(info.sourceFiles),
       ) as {
       id: number;
     };
@@ -1744,6 +1751,15 @@ export class ResultsStore {
       .query("UPDATE runs SET build_inputs = ? WHERE id = ?")
       .run(JSON.stringify(inputs), runId).changes;
     if (changed !== 1) throw new Error(`store.ts: setBuildInputs: no run ${runId}`);
+  }
+
+  /** R1565: the run's `sourceFilesOf`; `null` when not recorded. */
+  runSourceFiles(runId: number): Readonly<Record<string, string>> | null {
+    const row = this.db.query("SELECT source_files FROM runs WHERE id = ?").get(runId) as {
+      source_files: string | null;
+    } | null;
+    if (row === null) throw new Error(`store.ts: runSourceFiles: no run ${runId}`);
+    return row.source_files === null ? null : JSON.parse(row.source_files);
   }
 
   /** R1523: the runs whose app files (all but `.al`) are known and the same as `now`, among `candidates`. */
@@ -2285,7 +2301,10 @@ export class ResultsStore {
    * a suffix no real fingerprint has. A finished run is left alone. `suffix` says why (R1298: a resume
    * refused for baseline drift has its own, so `--resume-run` can name that reason).
    */
-  abandonRun(runId: number, suffix: typeof ABANDONED | typeof DRIFT_ABANDONED = ABANDONED): void {
+  abandonRun(
+    runId: number,
+    suffix: typeof ABANDONED | typeof DRIFT_ABANDONED | typeof APP_ABANDONED = ABANDONED,
+  ): void {
     this.db
       .query(
         "UPDATE runs SET config_fingerprint = config_fingerprint || ? WHERE id = ? AND finished_at IS NULL AND config_fingerprint NOT LIKE '%|abandoned%'",

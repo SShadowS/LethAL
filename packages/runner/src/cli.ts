@@ -1410,8 +1410,8 @@ RUN — cost and recovery
                              not caveated by al-runner-v3. Advisory without it. The console ends
                              with SURVIVORS ON THE CHANGED LINES with or without the flag
   --resume                   continue the most recent unfinished run in --db, reusing its verdicts.
-                             After ANY edit of the app a reused survivor can be wrong (warning
-                             resume-source-changed): start a fresh run for a sure answer
+                             Refused after an edit of the app, with the files that changed (R1565):
+                             undo the edit, or start a fresh run
   --resume-run <id>          resume a specific run id
   --retry-stranded           on resume, retry mutants that left the server stuck (skipped by default:
                              a mutant that never terminates blocks every mutant behind it)

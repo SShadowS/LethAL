@@ -272,13 +272,16 @@ import { compareMutants, keyOf, normalizeForComparison } from "./mutant-equality
 import { assertSymbolBuild, printSymbolTable } from "./symbol-fixture";
 import {
   LEND_EDIT,
+  LEND_EDIT_SESSION,
   LEND_FILES,
   LEND_GUARD_CAP,
   LEND_SESSIONS,
   LEND_SOURCES_SHA256,
   LEND_STOP_AFTER,
+  LEND_UNDO,
   type LendSession,
   RESUME_FILES,
+  judgeLendEdit,
   judgeLendProbes,
   judgeLendSession,
 } from "./v3-lend-leg";
@@ -2485,7 +2488,27 @@ async function lendSessions(scratch: string, packagesDir: string): Promise<void>
   await one("resume", "SR-stop", RESUME_FILES, "auto", stoppable, true, (e) => {
     if (e.type === "mutant-scored" && ++scored === LEND_STOP_AFTER) stop?.();
   });
-  await one("resume", "SR-resume", {}, "auto", { ...capped, resume: "last" }, true);
+  // R1565: the same resume after an edit of the app is refused; SR-resume is it with the edit undone.
+  let refused: string | undefined;
+  try {
+    await shapedSession(join(scratch, "SR-resume-app"), LEND_EDIT, packagesDir, 1, undefined, {
+      name: LEND_EDIT_SESSION,
+      isolation: "auto",
+      recheck: true,
+      config: { ...capped, resume: "last" },
+      onEvent: () => {},
+    });
+  } catch (e) {
+    if (e instanceof LegFailure) throw e;
+    refused = e instanceof Error ? e.message : String(e);
+  }
+  const edited = new Database(join(scratch, "SR-resume-app", "lethal.sqlite"));
+  const last = edited.query("SELECT max(id) AS id FROM runs").get() as { id: number };
+  edited.close();
+  const [wrong] = judgeLendEdit(refused, last.id);
+  if (wrong !== undefined) throw new LegFailure(wrong);
+  console.log(`  ${LEND_EDIT_SESSION}: refused by name and no run made, as pre-committed`);
+  await one("resume", "SR-resume", LEND_UNDO, "auto", { ...capped, resume: "last" }, true);
   await one("resume", "SR-auto", {}, "auto", { ...capped, ...skip });
 
   await one("lend", "SR-lend1", LEND_FILES, "test", {});
@@ -2519,7 +2542,7 @@ async function shapedSession(
   shaped: 0 | 1,
   daemonSpawn?: ServerSpawnFn,
   lend?: {
-    readonly name: LendSession;
+    readonly name: LendSession | typeof LEND_EDIT_SESSION;
     readonly isolation: "auto" | "test";
     readonly recheck: boolean;
     readonly config: Partial<SessionConfig>;

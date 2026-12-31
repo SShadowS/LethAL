@@ -30,7 +30,7 @@ const asked = (over: Partial<ChangedTestsOlderRow> = {}) =>
 
 type Check = LedgerFacts["checks"][number];
 const check = (rows: Partial<Check["rows"]> = {}, stands = true): Check => ({
-  rows: { holds: [1], fails: [], noLoss: [], redCovers: [], ...rows },
+  rows: { holds: [1], fails: [], noLoss: [], spoiled: [], redCovers: [], ...rows },
   stands,
 });
 type Outcome = LedgerFacts["outcomes"][number];
@@ -55,7 +55,8 @@ function ledger(row: ChangedTestsOlderRow, over: Partial<LedgerFacts> = {}) {
 /** The one row's state in words. */
 function state(row: ChangedTestsOlderRow, over: Partial<LedgerFacts> = {}): string {
   const l = ledger(row, over);
-  const [done, open] = [l.settled[0], l.notKnown[0]];
+  const [done, open, doubt] = [l.settled[0], l.notKnown[0], l.inDoubt[0]];
+  if (doubt !== undefined) return `in doubt: ${doubt.why}`;
   if (open !== undefined) return `not known: ${open.why}`;
   if (done !== undefined) return [done.now, done.by].filter((x) => x !== undefined).join(" by ");
   return l.kills.held === 1 ? "held" : l.kills.heldApart === 1 ? "apart" : "nowhere";
@@ -93,7 +94,8 @@ describe("held: each line of the proof, failing alone", () => {
   });
   test("counted apart, never as held, when the proof is not full", () => {
     const l = ledger(kill(), { apart: ["the app changed"] });
-    expect(l.kills).toEqual({ all: 1, held: 0, heldApart: 1, killed: 0, lost: 0, notKnown: 0 });
+    const none = { held: 0, killed: 0, lost: 0, inDoubt: 0, notKnown: 0 };
+    expect(l.kills).toEqual({ all: 1, ...none, heldApart: 1 });
   });
   test("not held, but a test kills it in this run: still killed; not killed says nothing", () => {
     const row = kill({ notHeld: "its procedure changed" });
@@ -162,6 +164,58 @@ describe("asked", () => {
     expect(
       ledger(asked(), { outcomes: [ended("M1", "survived")] }).settled[0]?.note,
     ).toBeUndefined();
+  });
+  describe("R1570: survived now, and only a refused test of another codeunit stands against it", () => {
+    const note = "[v3-refused-test-reached] Other.R: refused";
+    const alive = (id = "M1", failureNote = note) => ended(id, "survived", { failureNote });
+    const doubt = `in doubt: ${UNSURE}${note}`;
+    const open = `not known: ${UNSURE}${note}`;
+
+    test("in doubt: neither lost, nor held, nor settled", () => {
+      expect(go(alive())).toBe(doubt);
+      const l = ledger(asked(), { outcomes: [alive()] });
+      const none = { held: 0, heldApart: 0, killed: 0, lost: 0, notKnown: 0 };
+      expect(l.kills).toEqual({ all: 1, ...none, inDoubt: 1 });
+      expect(l.settled).toEqual([]);
+      expect(l.inDoubt).toMatchObject([{ killer: "Changed.T", mutants: ["M1"] }]);
+    });
+    test("R1553: a test of its killer's codeunit does not pass, in any batch, also one taken back", () => {
+      const red = check({ spoiled: [1] });
+      for (const checks of [[red], [check(), red], [check(), { ...red, stands: false }]])
+        expect(go(alive(), { checks })).toBe(open);
+      expect(go(alive(), { checks: [check({ spoiled: [2] })] })).toBe(doubt);
+    });
+    test("no baseline that stands", () => {
+      for (const checks of [[], [check({}, false)]]) expect(go(alive(), { checks })).toBe(open);
+    });
+    test("the older killer is not known", () => {
+      const { killer: _k, ...unnamed } = asked();
+      expect(go(alive(), {}, unnamed)).toBe(open);
+    });
+    test("a kill that needed several codeunits, also when they were walked together now", () => {
+      const walked = `[singleinstance-carry-walked] ${note}`;
+      expect(go(alive("M1", walked), {}, asked({ together: true }))).toBe(
+        `not known: ${UNSURE}${walked}`,
+      );
+      expect(go(alive("M1", walked))).toBe(`in doubt: ${UNSURE}${walked}`);
+    });
+    test("an older error, or a row that was not asked with every covering test", () => {
+      expect(go(alive(), {}, asked({ was: "error" }))).toBe(open);
+      expect(go(alive(), {}, asked({ asked: false }))).toBe("not known: asked");
+    });
+    test("what stood before the mark stays before it", () => {
+      const checks = [check({ noLoss: [{ row: 1, why: "red" }] })];
+      expect(go(alive(), { checks })).toBe("not known: red");
+      expect(go(alive("M1", `${note} [v3-echo-only-cut] x`))).toStartWith("not known: ");
+    });
+    test("it can be two mutants: in doubt only when neither is killed and each has a result", () => {
+      const both = (second: Outcome) =>
+        state(asked({ mutants: ["M1", "M2"] }), { outcomes: [alive(), second] });
+      expect(both(alive("M2"))).toBe(doubt);
+      expect(both(ended("M2", "survived"))).toBe(doubt);
+      expect(both(ended("M2", "killed"))).toContain("and 1 are killed");
+      expect(both(ended("M2", "error"))).toBe("not known: its mutant ended as error");
+    });
   });
   test("R1554: the time limit has no part in a mutant that no test reaches now", () => {
     const checks = [check({ noLoss: [{ row: 1, why: WHY.timeLimit }] })];

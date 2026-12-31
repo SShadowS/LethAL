@@ -710,11 +710,10 @@ If a run aborts partway, continue it instead of starting over:
 lethal run ... --resume
 ```
 
-**After an edit, `--resume` keeps old survivors where the code around them is unchanged, and measures every kill again**
-(R1523). An edit is any change to the app: its AL, its `app.json`, a dependency's source, or another file it is built
-with, such as a report layout or a translation. A new file counts too, also a log or an earlier run's progress file, so
-write those outside the app folder. **After any such edit a kept survivor can be wrong**, also when the edit is far from the
-mutant (R1565). The warning `resume-source-changed` tells you; start a fresh run for a sure answer.
+**After an edit of the app, `--resume` refuses** and names the files that changed (R1565): an old verdict is about the old
+app. Undo the edit to keep the verdicts, or start without `--resume`. An edit is any change to what the app is built
+from: its AL, its `app.json` (not its version), the source of a report in a dependency, or another file in it, such as a
+report layout or a translation. A log or a report that you write into the app folder is no edit.
 
 **Resume with the LethAL that started the run.** Another version, or one with any file of its own changed, refuses: a
 change in LethAL can change a verdict. That includes every run made before R1523. Another AL compiler does not stop

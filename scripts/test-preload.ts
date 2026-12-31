@@ -58,13 +58,14 @@ process.env.LETHAL_TEST_FAKE_HOME = fake;
 // R952: the heavy-slot memory rule reads this folder, not /sys/fs/cgroup. A folder that does not
 // exist reads as "no cgroup": the rule is off unless a test writes its own readings and points here.
 process.env.LETHAL_HEAVY_CGROUP_DIR = join(fake, "no-cgroup");
-// PR-720: heavy-slot.sh's heat wait reads a fake, cool acpitz zone, never the host's (CI has none), and takes its
-// readings with no pause. A test of the wait itself points LETHAL_THERMAL_ROOT at its own zone.
-const thermal = join(fake, "thermal");
-mkdirSync(join(thermal, "thermal_zone0"), { recursive: true });
-writeFileSync(join(thermal, "thermal_zone0", "type"), "acpitz\n");
-writeFileSync(join(thermal, "thermal_zone0", "temp"), "40000\n");
-process.env.LETHAL_THERMAL_ROOT = thermal;
+// PR-720: heavy-slot.sh's heat wait reads a fake, cool package sensor, never the host's (CI has none), and takes
+// its readings with no pause. A test of the wait itself points LETHAL_HWMON_ROOT at its own sensor.
+const hwmon = join(fake, "hwmon");
+mkdirSync(join(hwmon, "hwmon0"), { recursive: true });
+writeFileSync(join(hwmon, "hwmon0", "name"), "coretemp\n");
+writeFileSync(join(hwmon, "hwmon0", "temp1_label"), "Package id 0\n");
+writeFileSync(join(hwmon, "hwmon0", "temp1_input"), "40000\n");
+process.env.LETHAL_HWMON_ROOT = hwmon;
 process.env.LETHAL_HEAT_INTERVAL_S = "0";
 // PR-844: never the host's heat stops under /coord; a missing file reads as "no stop".
 process.env.LETHAL_HEAT_STOPS_FILE = join(fake, "no-heat-stops.tsv");
