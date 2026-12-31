@@ -71,6 +71,7 @@ import { MEMORY_HEADROOM_GB_DEFAULT, baselineSampleIds } from "../src/al-runner-
 import { AL_RUNNER_V3_NOT_AUTHORITATIVE } from "../src/al-runner-v3-config";
 import {
   LOGIN_REPLAY_FACT_ID,
+  STALE_BUFFER_FACT,
   STOP_EARLIER_KILLER_FACT,
   STOP_GROUPS_FACT,
   type V3KeepApp,
@@ -809,7 +810,9 @@ async function legC(scratch: string): Promise<readonly string[]> {
           // PR-442: and the 14 entry-no-cross facts, which C1 and the echo drop read from the record.
           (V3_ENTRY_FACTS as readonly string[]).includes(f.fact) ||
           // PR-918: and login-replay, which `loginReplayFor` reads from the record (a `diverged` is recorded as `diverged`).
-          f.fact === LOGIN_REPLAY_FACT_ID,
+          f.fact === LOGIN_REPLAY_FACT_ID ||
+          // R1201: and stale-buffer-served, so each build's record says whether `staleBufferGuard` is still needed.
+          f.fact === STALE_BUFFER_FACT,
       )
       .map((f) => [f.fact, f.verdict]),
   );

@@ -19,6 +19,7 @@ import {
   BC_END_OF_TEST_TEXT,
   BC_HTTP_HUB_TEXT,
   LOGIN_REPLAY_FACT_ID,
+  STALE_BUFFER_OLDER_PREFIX,
   STOP_EARLIER_KILLER_FACT,
   TAIL_CUT_FACT,
   V3_CAPABILITY_FACTS,
@@ -196,7 +197,7 @@ describe("R586c pins: the table", () => {
 // Leg C
 // ---------------------------------------------------------------------------------------------
 
-/** The 61 facts as alpha.5 read them: login-replay (PR-918), refusal-cause-parses (R1461), the 4 coverage facts, 9 defect, 18 contract, 1 warn, 8 capability, the carry fact, stop-groups, the 14 entry facts, stop-groups-earlier-killer, tail-cut-keeps-rows and serve-keep-clean (all matches). */
+/** The 62 facts as alpha.5 read them (stale-buffer-served, R1201, set to matches: not measured there): login-replay (PR-918), refusal-cause-parses (R1461), the 4 coverage facts, 9 defect, 18 contract, 1 warn, 8 capability, the carry fact, stop-groups, the 14 entry facts, stop-groups-earlier-killer, tail-cut-keeps-rows and serve-keep-clean (all matches). */
 function alpha5Facts(): { fact: string; verdict: string; measured?: string }[] {
   const facts: { fact: string; verdict: string; measured?: string }[] = [];
   for (const d of V3_DEFECT_FACTS) {
@@ -220,6 +221,7 @@ function alpha5Facts(): { fact: string; verdict: string; measured?: string }[] {
     "serve-keep-clean",
     LOGIN_REPLAY_FACT_ID, // PR-918
     "refusal-cause-parses", // R1461
+    "stale-buffer-served", // R1201
   ])
     facts.push({ fact: f, verdict: "matches", measured: "ok" }); // PR-452, R1390, R1389
   return facts;
@@ -239,8 +241,8 @@ const runC = (facts: ReturnType<typeof alpha5Facts>, withPin = true) =>
   );
 
 describe("R586c leg C: the pin", () => {
-  test("the 61 facts: 4 coverage, 9 defect, 18 contract, 2 warn, 8 capability, the carry fact (no pin entry), stop-groups, 14 entry facts, stop-groups-earlier-killer, tail-cut-keeps-rows, serve-keep-clean, login-replay", () => {
-    expect(V3_LEG_C_FACTS).toBe(61);
+  test("the 62 facts: 4 coverage, 9 defect, 18 contract, 2 warn, 8 capability, the carry fact (no pin entry), stop-groups, 14 entry facts, stop-groups-earlier-killer, tail-cut-keeps-rows, serve-keep-clean, login-replay, stale-buffer-served", () => {
+    expect(V3_LEG_C_FACTS).toBe(62);
     expect(alpha5Facts().length).toBe(V3_LEG_C_FACTS);
   });
   test("C-pin-1: alpha.5's readings with the pin pass, with seven pinned lines and no held line", () => {
@@ -659,6 +661,12 @@ describe("R756 edge pin: the edge readings are pinned and pass", () => {
     facts.push({ fact: "stop-groups", verdict: "diverged", measured: "refused" }); // PR-342: no #8564
     // PR-918: the edge build has no login-replay switch (a recorded `diverged`, `absent:`); it never fails the gate
     facts.push({ fact: LOGIN_REPLAY_FACT_ID, verdict: "diverged", measured: "absent: no switch" });
+    // R1201: every build before add508f78 raises; recorded, and it never fails the gate
+    facts.push({
+      fact: "stale-buffer-served",
+      verdict: "diverged",
+      measured: `${STALE_BUFFER_OLDER_PREFIX} x`,
+    });
     for (const e of V3_ENTRY_FACTS) facts.push({ fact: e, verdict: "matches", measured: "ok" }); // PR-442
     for (const f of [
       STOP_EARLIER_KILLER_FACT,
