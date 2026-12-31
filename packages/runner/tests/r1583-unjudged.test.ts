@@ -331,7 +331,7 @@ describe("R1583: a report written before the field (readUnjudged)", () => {
     expect(readUnjudged({ ...green, failedAtBaseline: [] }, carried)).toBe(undefined);
   });
 
-  // Red: read a missing `failedAtBaseline` as an empty one. Once this report is written anew, take another old report here.
+  // Red: read a missing `notRunAtBaseline` as an empty one. Once this report is written anew, take another old report here.
   test("a committed report written before the field: each survivor reads not known, and no reader fails", () => {
     const file = join(
       import.meta.dir,
