@@ -2525,7 +2525,10 @@ async function lendSessions(scratch: string, packagesDir: string): Promise<void>
     db.run("UPDATE runs SET build_inputs = NULL WHERE id = 1");
     return row.v;
   });
-  must(recorded !== null, "SR-old: SR-stop recorded no build_inputs, so there is nothing to take away");
+  must(
+    recorded !== null,
+    "SR-old: SR-stop recorded no build_inputs, so there is nothing to take away",
+  );
   await refusedResume("SR-old", LEND_UNDO);
   inStore((db) => db.run("UPDATE runs SET build_inputs = ? WHERE id = 1", [recorded]));
   await one("SR-resume", LEND_UNDO, { ...capped, resume: "last" });
