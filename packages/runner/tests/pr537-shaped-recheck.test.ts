@@ -290,6 +290,19 @@ describe("PR-537: the shaped-survivor recheck", () => {
     );
   });
 
+  // R1587. Red: judge the build first. A session ended in its baseline names none, and the survivors would read as final.
+  test("a guard that ends the nested run before its first row leaves every target open", async () => {
+    const { summary, emitted } = await run(
+      [BASELINE, scored("M1", "survived", ["Pair Tests.First"])],
+      () => ({ ...nested([], {}), stoppedBy: "the memory guard (R948)" }),
+    );
+    expect(summary).toMatchObject({ killed: 0, open: 1, stoppedBy: "the memory guard (R948)" });
+    const warned = emitted.find((e) => e.type === "warning");
+    const message = warned?.type === "warning" ? warned.message : "";
+    expect(message).toContain("the memory guard (R948) stopped it");
+    expect(message).toContain("The run is not finished");
+  });
+
   // Red: go back to the own check (it skipped `version`, and any fact the main pass lacked).
   test("a build version not known on both runs makes no kill", async () => {
     const { version: _v, ...noVersion } = MAIN;
@@ -717,10 +730,13 @@ describe("PR-537: v3ShapedRecheckOf (cli wiring)", () => {
   const mainConfig = {
     shapedRecheck: { marker: true },
     recheck: { marker: true },
+    saveReport: async () => {},
+    rescueReportInputs: () => "",
   } as unknown as SessionConfig;
   const wire = async (
     alRunnerV3: Record<string, unknown>,
     kind: "al-runner-v3" | "bcdev" = "al-runner-v3",
+    timeBudget?: SessionReport["timeBudget"],
   ) => {
     const built: string[] = [];
     const ran: SessionConfig[] = [];
@@ -739,6 +755,7 @@ describe("PR-537: v3ShapedRecheckOf (cli wiring)", () => {
           sourceSha256: "s",
           dependencySourceSha256: "d",
           validity: { executionContexts: [{ runnerBuild: "v", binarySha256: "b" }] },
+          ...(timeBudget !== undefined ? { timeBudget } : {}),
         } as never;
       },
       newStore: () => ({ close: () => {} }) as unknown as ResultsStore,
@@ -777,7 +794,28 @@ describe("PR-537: v3ShapedRecheckOf (cli wiring)", () => {
     expect(built).toEqual([join("/scratch", "shaped-recheck")]);
     expect(ran[0]?.shapedRecheck).toBeUndefined();
     expect(ran[0]?.recheck).toBeUndefined();
+    // R1587: nor what saves the user's report. Red: drop either strip.
+    expect(ran[0]?.saveReport).toBeUndefined();
+    expect(ran[0]?.rescueReportInputs).toBeUndefined();
     expect(ran[0]?.instrumentedDir).toBe(join("/scratch", "shaped-recheck-instrumented"));
+  });
+
+  // R1587: both rechecks share this runner. Red: drop `stoppedBy` from its result, and a guard's stop reads as an answer.
+  test("a guard that ended the nested session is named in the result; a spent budget is not such a stop", async () => {
+    const stop = { budgetSeconds: 60, unscheduledCount: 1, batchesNotStarted: 0 };
+    const ask = async (timeBudget: SessionReport["timeBudget"]) =>
+      (await wire(section, "al-runner-v3", timeBudget)).shaped?.runner({
+        targets: [],
+        tests: ["Pair Tests.First"],
+        budgetSeconds: 60,
+      });
+    const memory = { usedBytes: 2, boundBytes: 1, source: "s" };
+    expect((await ask({ ...stop, stoppedByMemory: memory }))?.stoppedBy).toContain("memory guard");
+    const churn = await ask({ ...stop, stoppedByDaemonChurn: { lane: 0, closes: 10 } });
+    expect(churn?.stoppedBy).toContain("daemon-churn");
+    const spent = await ask(stop);
+    expect(spent?.stoppedBy).toBeUndefined();
+    expect(spent?.budgetSpent).toBeDefined();
   });
 
   // PR-622 (R1313): the shaped recheck scales its budget as the withheld-kill recheck does (PR-621): 2C at the start,

@@ -331,6 +331,7 @@ export function asSessionReport(v: unknown): SessionReport {
 /** Why a report is not a complete run, or undefined. Exported for PR-556's hybrid run, which refuses the same. */
 export function partialReason(r: SessionReport): string | undefined {
   if (r.quarantined !== undefined) return `quarantined: ${r.quarantined.reason}`;
+  if (r.recheckUnfinished !== undefined) return "its rechecks have not ended (R1587)";
   if (r.timeBudget !== undefined) return "the time budget ran out";
   const stranded = r.mutants.filter((m) => m.cause === "stranded").length;
   if (stranded > 0) return `${stranded} mutant(s) stranded`;

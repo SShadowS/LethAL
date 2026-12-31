@@ -1147,7 +1147,7 @@ export type RunEventInput =
         /** R955: the budget ran out in the auto isolation's per-test re-baseline, after every test ran once. */
         readonly inAutoRebaseline?: true;
       };
-      /** R955: present when a SIGTERM or SIGINT spent the budget (`budgetSeconds` is then the budget given, or 0 for none). */
+      /** R955: present when a SIGTERM, SIGINT or SIGHUP spent the budget (`budgetSeconds` is then the budget given, or 0 for none). */
       readonly stoppedBySignal?: true;
       /** R948: present when the memory guard stopped the session: bytes in use, the bound, the cgroup file the limit came from. */
       readonly stoppedByMemory?: {
@@ -1173,7 +1173,7 @@ export type RunEventInput =
         readonly droppedSuspended?: number;
         readonly droppedSleepUnknown?: number;
       };
-      /** PR-277: the stop came after the main pass scored every mutant: nothing left out, the run finished, nothing to resume. */
+      /** PR-277: the stop came after the main pass scored every mutant: nothing left out. The run is finished unless the report has `recheckUnfinished` (R1587). */
       readonly afterMainPass?: true;
     }
   | {

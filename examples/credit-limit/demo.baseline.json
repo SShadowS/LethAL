@@ -1,11 +1,20 @@
 {
   "coverageMode": "fenced",
-  "identityScheme": 45,
+  "backend": "bcdev",
+  "identityScheme": 51,
   "entries": [
+    {
+      "key": "04c16e4cdac9d33ab09faebdeab049964ff5d1b5fe7b3e9ca2100ca2437cd5ce|Credit Limit Mgt|WouldExceedLimit|lethal.condition-true|1",
+      "verdict": "killed",
+      "killingTest": "OpenOrdersCountTowardTheLimit",
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b"
+    },
     {
       "key": "04c16e4cdac9d33ab09faebdeab049964ff5d1b5fe7b3e9ca2100ca2437cd5ce|Credit Limit Mgt|WouldExceedLimit|lethal.negate-conditional|1",
       "verdict": "killed",
-      "killingTest": "OpenOrdersCountTowardTheLimit",
+      "killingTest": "NoCreditLimitMeansNoBlock",
       "coverageFiltered": false,
       "errorClass": null,
       "mutatedTextSha256": "d85b766cb4ff2ce2f00c0320880b630dfe915a97ed406795cb496799fd604fad"
@@ -133,7 +142,7 @@
     {
       "key": "2cad5884655b3eba10164d7dea3abea3323d78cbd52e3d41d657c78f5d5c87ba|Credit Limit Mgt|WouldExceedLimit|lethal.return-value|1",
       "verdict": "killed",
-      "killingTest": "OpenOrdersCountTowardTheLimit",
+      "killingTest": "InvoicedOrdersStopCounting",
       "coverageFiltered": false,
       "errorClass": null,
       "mutatedTextSha256": "f1bd3a72eb007252217cf9b0921dd7b632fa9920fccd16661161a63874d0388e"
@@ -147,9 +156,17 @@
       "mutatedTextSha256": "b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b"
     },
     {
+      "key": "3a5790cd2c14b6b69b5c9e514dd09b23989a59b58b6b91a404cf58cbf2f65e6e|Credit Limit Mgt|CheckCreditLimit|lethal.condition-true|1",
+      "verdict": "killed",
+      "killingTest": "NoCreditLimitMeansNoBlock",
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b"
+    },
+    {
       "key": "3a5790cd2c14b6b69b5c9e514dd09b23989a59b58b6b91a404cf58cbf2f65e6e|Credit Limit Mgt|CheckCreditLimit|lethal.negate-guard|1",
       "verdict": "killed",
-      "killingTest": "OpenOrdersCountTowardTheLimit",
+      "killingTest": "NoCreditLimitMeansNoBlock",
       "coverageFiltered": false,
       "errorClass": null,
       "mutatedTextSha256": "36643ee02e610cf4f0510565005ff1f3ee89d270506b1e57732c14f2fe58d1b9"
@@ -201,6 +218,70 @@
       "coverageFiltered": false,
       "errorClass": null,
       "mutatedTextSha256": "1fcfa01809556d07889fa075b5defcc9a3efa91856e23076c4a9ac5a8acbd48e"
+    },
+    {
+      "key": "68eef1763bb45ee8e7516190d3e31bfb031e144e8ca640198681ce5da363f62f|Credit Limit Mgt|CheckCreditLimit|lethal.blank-argument|1",
+      "verdict": "killed",
+      "killingTest": "NoCreditLimitMeansNoBlock",
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "6f49cdbd80e1b95d5e6427e1501fc217790daee87055fa5b4e71064288bddede"
+    },
+    {
+      "key": "68eef1763bb45ee8e7516190d3e31bfb031e144e8ca640198681ce5da363f62f|Credit Limit Mgt|CheckCreditLimit|lethal.blank-argument|1|1",
+      "verdict": "killed",
+      "killingTest": "OpenOrdersCountTowardTheLimit",
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9"
+    },
+    {
+      "key": "68eef1763bb45ee8e7516190d3e31bfb031e144e8ca640198681ce5da363f62f|Credit Limit Mgt|PostInvoice|lethal.blank-argument|1",
+      "verdict": "no-coverage",
+      "killingTest": null,
+      "coverageFiltered": true,
+      "errorClass": null,
+      "mutatedTextSha256": "6f49cdbd80e1b95d5e6427e1501fc217790daee87055fa5b4e71064288bddede"
+    },
+    {
+      "key": "68eef1763bb45ee8e7516190d3e31bfb031e144e8ca640198681ce5da363f62f|Credit Limit Mgt|PostInvoice|lethal.blank-argument|1|1",
+      "verdict": "no-coverage",
+      "killingTest": null,
+      "coverageFiltered": true,
+      "errorClass": null,
+      "mutatedTextSha256": "5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9"
+    },
+    {
+      "key": "68eef1763bb45ee8e7516190d3e31bfb031e144e8ca640198681ce5da363f62f|Credit Limit Mgt|PostPayment|lethal.blank-argument|1",
+      "verdict": "no-coverage",
+      "killingTest": null,
+      "coverageFiltered": true,
+      "errorClass": null,
+      "mutatedTextSha256": "6f49cdbd80e1b95d5e6427e1501fc217790daee87055fa5b4e71064288bddede"
+    },
+    {
+      "key": "68eef1763bb45ee8e7516190d3e31bfb031e144e8ca640198681ce5da363f62f|Credit Limit Mgt|RegisterOrder|lethal.blank-argument|1",
+      "verdict": "killed",
+      "killingTest": "NoCreditLimitMeansNoBlock",
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "6f49cdbd80e1b95d5e6427e1501fc217790daee87055fa5b4e71064288bddede"
+    },
+    {
+      "key": "68eef1763bb45ee8e7516190d3e31bfb031e144e8ca640198681ce5da363f62f|Credit Limit Mgt|RegisterOrder|lethal.blank-argument|1|1",
+      "verdict": "killed",
+      "killingTest": "OpenOrdersCountTowardTheLimit",
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9"
+    },
+    {
+      "key": "68eef1763bb45ee8e7516190d3e31bfb031e144e8ca640198681ce5da363f62f|Credit Limit Mgt|WouldExceedLimit|lethal.blank-argument|1",
+      "verdict": "killed",
+      "killingTest": "OpenOrdersCountTowardTheLimit",
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "6f49cdbd80e1b95d5e6427e1501fc217790daee87055fa5b4e71064288bddede"
     },
     {
       "key": "6cba66e047c7e4fe36a39adeb25470e125130d65be16d3108b71e3983e03185f|Credit Limit Mgt|WouldExceedLimit|lethal.remove-assignment|1",
@@ -341,7 +422,7 @@
     {
       "key": "e75f9a0967677be80d3659fdc47e601d3764ac75077fb4d25c54b5f1322b2a8a|Credit Limit Mgt|RegisterOrder|lethal.void-method-call|1",
       "verdict": "killed",
-      "killingTest": "OpenOrdersCountTowardTheLimit",
+      "killingTest": "InvoicedOrdersStopCounting",
       "coverageFiltered": false,
       "errorClass": null,
       "mutatedTextSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"

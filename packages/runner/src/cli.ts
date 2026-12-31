@@ -197,6 +197,7 @@ import type { AppPublisher, SpawnFn } from "./publisher";
 import { QuarantineStore } from "./quarantine-store";
 import { renderConsole, writeJsonReport } from "./report";
 import type { SessionReport } from "./report";
+import { checkOutPath, partialPathOf, reportSaver, rescueSaver } from "./report-save";
 import { quarantineResourceKey } from "./resource-key";
 import { assertResourceSelectorRuntime, runtimeBelow14 } from "./resource-selector";
 import { RunMutantTransport } from "./run-mutant-transport";
@@ -232,6 +233,7 @@ import {
   inputsIdentityOf,
   recheckSiteKey,
   scaledRecheckBudget,
+  stopNameOf,
 } from "./withheld-recheck";
 
 /**
@@ -3910,6 +3912,9 @@ export function v3NestedMethodRunner(
       backend: _backend,
       store: _store,
       instrumentedDir: _dir,
+      // R1587: the nested session's report is not the user's: it would write over `--out`, or beside the user's store.
+      saveReport: _saveReport,
+      rescueReportInputs: _rescue,
       // excludeTests stays in `base` (R488: the excluded look-alike tests are excluded in the nested run too).
       ...base
     } = a.mainConfig;
@@ -3998,8 +4003,18 @@ export function v3NestedMethodRunner(
               scale: scale.text,
             }
           : undefined;
+      // R1587: a guard's stop leaves targets open. A signal's is the main session's to see (`stopSignal`).
+      const stoppedBy =
+        tb?.stoppedByMemory !== undefined || tb?.stoppedByDaemonChurn !== undefined
+          ? stopNameOf({
+              signalled: false,
+              memory: tb.stoppedByMemory,
+              churn: tb.stoppedByDaemonChurn,
+            })
+          : undefined;
       return {
         ...(budgetSpent !== undefined ? { budgetSpent } : {}),
+        ...(stoppedBy !== undefined ? { stoppedBy } : {}),
         budgetScale: scale.text,
         rows: report.mutants,
         baseline: events.flatMap((e) =>
@@ -5324,7 +5339,7 @@ export function runOutputPaths(
     ...(parsed.dbPath !== undefined
       ? [parsed.dbPath, `${parsed.dbPath}-wal`, `${parsed.dbPath}-shm`, `${parsed.dbPath}-journal`]
       : []),
-    ...(parsed.outPath !== undefined ? [parsed.outPath] : []),
+    ...(parsed.outPath !== undefined ? [parsed.outPath, partialPathOf(parsed.outPath)] : []), // R1587: its first name
     ...(parsed.progressOutPath !== undefined ? [parsed.progressOutPath] : []),
     ...(parsed.configPath !== undefined ? [parsed.configPath] : []),
   ];
@@ -5831,6 +5846,11 @@ export async function runFromCliWithAccept(
               ...mainConfig,
               ...(recheck !== undefined ? { recheck } : {}),
               ...(shapedRecheck !== undefined ? { shapedRecheck } : {}),
+              // R1587: here, never in `mainConfig`: the nested recheck sessions get that, and would write over `--out`.
+              ...(parsed.outPath !== undefined
+                ? { saveReport: reportSaver(parsed.outPath, parsed.dbPath) }
+                : {}),
+              rescueReportInputs: rescueSaver(parsed.dbPath),
             });
           } finally {
             // Best-effort cleanup — mirrors orchestrator.ts's own posture (~line 2056: "deliberately
@@ -7941,8 +7961,12 @@ export function exitCodeForReport(
   if (report.quarantined !== undefined) return QUARANTINED_EXIT_CODE;
   if (report.validity.caveats.includes("prune-audit-mismatch"))
     return PRUNE_AUDIT_MISMATCH_EXIT_CODE;
+  // R1587: a guard can end a recheck's own session, which leaves this one no `time-budget-reached`.
+  const stopped = (["time-budget-reached", "recheck-unfinished"] as const).some((c) =>
+    report.validity.caveats.includes(c),
+  );
   if (report.changedTests !== undefined) {
-    if (report.validity.caveats.includes("time-budget-reached")) return TIME_BUDGET_EXIT_CODE;
+    if (stopped) return TIME_BUDGET_EXIT_CODE;
     // Its answers count although they have no row, so "all-errors" (rows only) does not speak for it.
     const decided = changedTestsOutcome(report.changedTests);
     return decided === "answered"
@@ -7952,7 +7976,7 @@ export function exitCodeForReport(
         : NO_MUTABLE_LINES_EXIT_CODE;
   }
   if (report.validity.caveats.includes("all-errors")) return NOTHING_SCORED_EXIT_CODE;
-  if (report.validity.caveats.includes("time-budget-reached")) return TIME_BUDGET_EXIT_CODE;
+  if (stopped) return TIME_BUDGET_EXIT_CODE;
   if (failOnSurvivors && (changedLineSurvivors(report, accept)?.counted.length ?? 0) > 0) {
     return SURVIVORS_ON_CHANGED_LINES_EXIT_CODE;
   }
@@ -8195,6 +8219,7 @@ export async function runAndReport(
   parsed: RunCliConfig,
   deps: Parameters<typeof runFromCliWithAccept>[1] = {},
 ): Promise<number> {
+  if (parsed.outPath !== undefined) checkOutPath(parsed.outPath, (l) => console.warn(l)); // R1587
   const { report, accept, acceptError } = await runFromCliWithAccept(parsed, deps);
   console.log(renderConsole(report, parsed.outPath));
   const changed = changedLineSurvivors(report, accept);
@@ -8204,6 +8229,7 @@ export async function runAndReport(
       `[lethal] the accept list could not be applied: ${acceptError.message}\nNothing was accepted, so the run does not pass.`,
     );
   }
+  // The session saved it already (R1587); this one has the accept list's counts too.
   if (parsed.outPath !== undefined) await writeJsonReport(report, parsed.outPath);
   if (acceptError !== undefined) return exitCodeForReport(report, false) || 1;
   return runExitCode(report, parsed, accept);

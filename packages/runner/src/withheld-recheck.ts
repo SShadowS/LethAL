@@ -81,6 +81,8 @@ export interface NestedRecheckResult {
     /** PR-621 (R1299): the scaled budget's formula and inputs (`scaledRecheckBudget`), when the budget was scaled. */
     readonly scale?: string;
   };
+  /** R1587: a guard (memory, daemon churn) ended the nested session: the targets without a row are still open. */
+  readonly stoppedBy?: string;
   /** PR-621 (R1299): the scaled budget's formula and inputs, for the `recheck` phase's detail; absent when fixed. */
   readonly budgetScale?: string;
 }
@@ -129,7 +131,7 @@ export interface RecheckRequest {
   /** The targets' covering tests, `Codeunit.Method`, each once. The nested baseline is exactly these. */
   readonly tests: readonly string[];
   readonly budgetSeconds: number;
-  /** PR-277: aborted by a SECOND SIGTERM or SIGINT: the runner closes its daemons and the run is abandoned. */
+  /** PR-277: aborted by a SECOND SIGTERM, SIGINT or SIGHUP: the runner closes its daemons and the run is abandoned. */
   readonly signal?: AbortSignal;
   /** PR-277: aborted by the FIRST signal: the runner spends the nested budget, so the nested session stops gracefully. */
   readonly stop?: AbortSignal;
@@ -406,7 +408,7 @@ export interface RecheckDeps {
   readonly runner: RecheckRunner;
   /** PR-277: what stopped the session (`stopNameOf`), when something did: the recheck then does not start. */
   readonly stopped?: string;
-  /** PR-277: aborted by a SECOND SIGTERM or SIGINT: the recheck is abandoned at once and its rows stay error. */
+  /** PR-277: aborted by a SECOND SIGTERM, SIGINT or SIGHUP: the recheck is abandoned at once and its rows stay error. */
   readonly abort?: AbortSignal;
   /** PR-277: aborted by the FIRST signal: the nested session stops gracefully; its rows still stay error. */
   readonly stopSignal?: AbortSignal;
@@ -422,6 +424,8 @@ export interface RecheckSummary {
   readonly targets: number;
   readonly recovered: number;
   readonly skipped?: string;
+  /** R1587: see `NestedRecheckResult.stoppedBy`. */
+  readonly stoppedBy?: string;
 }
 
 /**
@@ -457,7 +461,7 @@ export function stopNameOf(b: {
   readonly slowdown?: unknown;
 }): string | undefined {
   if (b.memory !== undefined) return "the memory guard (R948)";
-  if (b.signalled) return "a SIGTERM or SIGINT (R955)";
+  if (b.signalled) return "a SIGTERM, SIGINT or SIGHUP (R955)";
   if (b.churn !== undefined) return "the daemon-churn guard (PR-250)";
   if (b.slowdown !== undefined) return "the tier slowdown (PR-466)";
   if (b.reached !== undefined) return "the --time-budget (R912)";
@@ -549,7 +553,7 @@ export async function runWithheldRecheck(d: RecheckDeps): Promise<RecheckSummary
     // PR-277: a signal during that close: no nested backend is built.
     if (fired(d.stopSignal) || fired(d.abort)) {
       left();
-      return skipStopped("a SIGTERM or SIGINT (R955)");
+      return skipStopped("a SIGTERM, SIGINT or SIGHUP (R955)");
     }
     const abort = d.abort;
     const run = d.runner({
@@ -566,7 +570,7 @@ export async function runWithheldRecheck(d: RecheckDeps): Promise<RecheckSummary
         : await Promise.race([
             run,
             new Promise<never>((_, reject) => {
-              const stop = () => reject(new Error("a SIGTERM or SIGINT arrived during it"));
+              const stop = () => reject(new Error("a SIGTERM, SIGINT or SIGHUP arrived during it"));
               if (abort.aborted) stop();
               else abort.addEventListener("abort", stop, { once: true });
             }),
@@ -586,7 +590,7 @@ export async function runWithheldRecheck(d: RecheckDeps): Promise<RecheckSummary
   // PR-277: a nested run a signal stopped part-way did not finish normally: nothing in it recovers a row.
   if (fired(d.stopSignal)) {
     left(result.phases, result.budgetScale);
-    const why = "a SIGTERM or SIGINT stopped it";
+    const why = "a SIGTERM, SIGINT or SIGHUP stopped it";
     d.emit({
       type: "warning",
       code: RECHECK_FAILED_CODE,
@@ -621,6 +625,8 @@ export async function runWithheldRecheck(d: RecheckDeps): Promise<RecheckSummary
     // Exactly one match: a twin site would make "its" row a guess.
     const row = found !== undefined && found.length === 1 ? found[0] : undefined;
     if (found === undefined && result.budgetSpent !== undefined) unscoredByBudget += 1;
+    // R1587: a guard ended the nested session before this one: no event, so it stays open (`openWithheld`).
+    if (found === undefined && result.stoppedBy !== undefined) continue;
     const decision = decideRecheck({
       target,
       row,
@@ -689,5 +695,17 @@ export async function runWithheldRecheck(d: RecheckDeps): Promise<RecheckSummary
       message: `[lethal] ${RECHECK_BUDGET_CODE}: the withheld-kill recheck's ${spent.budgetSeconds} s budget (${budgetOrigin(spent)}) ran out ${spent.inBaseline ? "inside its baseline" : "in its mutant phase"}; ${unscoredByBudget} of ${targets.length} withheld kill(s) were never rechecked and stay error. Their verdicts depend on how long this host took, not on the code: raise the budget, or run the recheck on a quieter host (R1299).`,
     });
   }
-  return { targets: targets.length, recovered };
+  return {
+    targets: targets.length,
+    recovered,
+    ...(result.stoppedBy !== undefined ? { stoppedBy: result.stoppedBy } : {}),
+  };
+}
+
+/** R1587: the withheld kills with no `mutant-rechecked` event: no recheck answered for them, not even with a reason. */
+export function openWithheld(events: readonly RunEvent[]): number {
+  const key = (e: { readonly mutant: RecheckTarget["mutant"]; readonly batchIndex: number }) =>
+    `${e.batchIndex}/${recheckSiteKey(e.mutant)}`;
+  const done = new Set(events.flatMap((e) => (e.type === "mutant-rechecked" ? [key(e)] : [])));
+  return recheckTargetsOf(events).filter((t) => !done.has(key(t))).length;
 }

@@ -59,6 +59,7 @@ import {
   failureTextMechanisms,
 } from "./platform-artifact-kills";
 import { type FoldStatics, type FoldedReport, foldEvents } from "./report-fold";
+import { writeReport } from "./report-save";
 import { RESTRICTIVE_DEFAULT_DIAGNOSIS } from "./restrictive-default";
 import type { CoverageAttribution } from "./selection";
 import { identityKeyOf, isCarryDisabled, memberGroupNameOf, serializeKey } from "./selection";
@@ -423,7 +424,19 @@ export type Caveat =
   // R584: the target's `app.json` names a `runtime` below 17.0. From the warning itself: no field.
   | "runtime-untested"
   // R1583: LethAL has a bug in what it says about the survivors a test without a verdict could have killed.
-  | "unjudged-mismatch";
+  | "unjudged-mismatch"
+  // R1587: a recheck this report should hold has not ended. From `recheckUnfinished`.
+  | "recheck-unfinished";
+
+/** R1587: what a report still lacks from the rechecks after the main pass. */
+export interface RecheckUnfinished {
+  /** Withheld kills that read `error` and that no recheck has answered for. */
+  readonly withheld: number;
+  /** Survivors of a test codeunit whose tests can depend on each other, not yet run again on their own. */
+  readonly shaped: number;
+  /** What ended the rechecks. Absent: this is the report saved before them, which the final one replaces. */
+  readonly stoppedBy?: string;
+}
 
 /**
  * R403 phase C: one test the arm filter dealt with, as `SessionReport.excludedTests` lists it.
@@ -990,9 +1003,9 @@ export const CAVEAT_INTERPRETATIONS: Record<Caveat, Interpretation> = {
       "`timeBudget.batchesNotStarted` counts the batches after it, which never started and whose " +
       "mutants are not counted. The run is not finished, so `--resume` continues it, carrying " +
       "the verdicts already scored and running only the rest. Except when `timeBudget.afterMainPass` is set " +
-      "(PR-277): a signal (or guard) came after the main pass had scored every mutant, so nothing was left out, " +
-      "the run is finished and there is nothing to resume; only the withheld-kill recheck was cut short or not " +
-      "started, so its withheld kills stay error. When `timeBudget.stoppedByTierSlowdown` is set (PR-466, " +
+      "(PR-277): a signal (or guard) came after the main pass had scored every mutant, so nothing was left out. " +
+      "Then, with `recheckUnfinished`, a recheck was cut short or not started and `--resume` repeats it (R1587); " +
+      "without it the run is finished and there is nothing to resume. When `timeBudget.stoppedByTierSlowdown` is set (PR-466, " +
       "a first cut), the BC tier slowed down and the rows from the window's start on ARE in this report, " +
       "as `error` with the slowdown note; `--resume` re-runs them.",
     entailedNegative:
@@ -1292,6 +1305,19 @@ export const CAVEAT_INTERPRETATIONS: Record<Caveat, Interpretation> = {
       "Not a claim that any verdict or the score is wrong: the field `unjudged` changes neither. The rows of the other batches are " +
       "not affected.",
     basis: "R1583",
+  },
+  "recheck-unfinished": {
+    meaning:
+      "This report is not final. Every mutant of the main pass is in it, but the rechecks that come after the main pass have " +
+      "not ended. `recheckUnfinished.withheld` counts kills that still read `error`, and `recheckUnfinished.shaped` counts " +
+      "survivors that a recheck can still turn into kills. Without `stoppedBy`, it was saved before the rechecks, and the final " +
+      "report replaces it: if the run is no longer going, it was ended from outside. With `stoppedBy`, that ended the " +
+      "rechecks. Either way the run is not finished, and `--resume` repeats what is missing. A `--changed-tests` run, and a run " +
+      "whose rows are all `error`, cannot be resumed: run it again.",
+    entailedNegative:
+      "Not a wrong verdict: a recheck only turns these `error` and `survived` rows into kills. So the score can still move, and " +
+      "nothing should be compared with this report.",
+    basis: "R1587",
   },
 };
 
@@ -2109,6 +2135,8 @@ export interface SessionReport {
    * The report's own limits, in one place — see `ReportValidity`. Always present.
    */
   readonly validity: ReportValidity;
+  /** R1587: present when the rechecks after the main pass have not ended (caveat `recheck-unfinished`): not a final report. */
+  readonly recheckUnfinished?: RecheckUnfinished;
   /**
    * Survivors grouped by the procedure they live in, most survivors first.
    *
@@ -3056,7 +3084,7 @@ export interface SessionReport {
       /** R955: the budget ran out in the auto isolation's per-test re-baseline, after every test ran once. */
       readonly inAutoRebaseline?: true;
     };
-    /** R955: `true` when a SIGTERM or SIGINT spent the budget (`budgetSeconds` is 0 when none was given). */
+    /** R955: `true` when a SIGTERM, SIGINT or SIGHUP spent the budget (`budgetSeconds` is 0 when none was given). */
     readonly stoppedBySignal?: true;
     /** R948: the memory guard stopped the run: the container's bytes in use, the bound (its cgroup limit less the headroom), and the cgroup file the limit came from. */
     readonly stoppedByMemory?: {
@@ -3092,8 +3120,8 @@ export interface SessionReport {
     };
     /**
      * PR-277: the stop came after the main pass had scored every mutant (during the withheld-kill recheck, or just
-     * before it). Nothing was left out, the run is finished and there is nothing to resume; only the recheck was cut
-     * short, so its withheld kills stay error.
+     * before it). Nothing was left out. With `recheckUnfinished` beside it the recheck was cut short, and `--resume`
+     * repeats it (R1587); without it the run is finished and there is nothing to resume.
      */
     readonly afterMainPass?: true;
   };
@@ -4650,6 +4678,7 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
   );
   if (notRun !== undefined) caveats.push("survivors-beside-unrun-tests");
   if (unjudgedMismatch.length > 0) caveats.push("unjudged-mismatch");
+  if (statics.recheckUnfinished !== undefined) caveats.push("recheck-unfinished"); // R1587
   // R912 - see CAVEAT_INTERPRETATIONS["time-budget-reached"].
   if (input.timeBudget !== undefined) caveats.push("time-budget-reached");
   // R1049 - see CAVEAT_INTERPRETATIONS["nondebuggable-no-coverage"]. The flag is a SITE property
@@ -5030,6 +5059,9 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
     ...(input.notRunCauses !== undefined ? { notRunCauses: input.notRunCauses } : {}),
     ...(notRun !== undefined ? { survivorsBesideUnrunTests: notRun } : {}),
     ...(unjudgedMismatch.length > 0 ? { unjudgedMismatch } : {}),
+    ...(statics.recheckUnfinished !== undefined
+      ? { recheckUnfinished: statics.recheckUnfinished }
+      : {}),
     ...(platformArtifactKills !== undefined ? { platformArtifactKills } : {}),
     ...(restrictiveDefault !== undefined ? { restrictiveDefault } : {}),
     ...(sessionKind !== undefined && sessionKind.tests.length > 0
@@ -5393,9 +5425,29 @@ export function notRunCausesLines(r: Pick<SessionReport, "notRunCauses">): strin
   return lines;
 }
 
+/** R1587: the first line of a report whose rechecks have not ended. */
+function recheckUnfinishedLine(u: RecheckUnfinished, r: SessionReport): string {
+  // A resume finds a run by a row it can carry, and it carries no `error` row and no `known-survivor`.
+  const goOn =
+    r.changedTests !== undefined
+      ? RUN_AGAIN
+      : r.mutants.some((m) => m.verdict !== "error" && m.verdict !== "known-survivor")
+        ? "Run again with --resume to repeat them."
+        : "Run it again from the start: it has no row that --resume can carry over.";
+  const open = `${u.withheld} withheld kill(s) still read as error and ${u.shaped} survivor(s) wait for a recheck`;
+  if (u.stoppedBy === undefined)
+    return `NOT FINAL: this report was saved before the rechecks; ${open}. The final report replaces it. If the run is no longer going: ${goOn} (R1587)`;
+  // A resume meets the same limit again, so say what moves it.
+  const help = u.stoppedBy.startsWith("the memory guard")
+    ? " It can stop at the same place again: use fewer lanes (--workers) or give it more memory."
+    : "";
+  return `NOT FINAL: the rechecks were ended by ${u.stoppedBy}; ${open}. ${goOn}${help} (R1587)`;
+}
+
 /** `reportPath`: the file `--out` names, for a list that is cut short. */
 export function renderConsole(r: SessionReport, reportPath?: string): string {
   const lines: string[] = [];
+  if (r.recheckUnfinished !== undefined) lines.push(recheckUnfinishedLine(r.recheckUnfinished, r));
   if (!r.authoritative) {
     lines.push(`[backend: ${r.backend} — mock runtime, indicative]`);
   }
@@ -6074,9 +6126,11 @@ export function renderConsole(r: SessionReport, reportPath?: string): string {
           ? "THE DAEMON-CHURN GUARD"
           : r.timeBudget.stoppedByTierSlowdown !== undefined
             ? "THE TIER-SLOWDOWN STOP"
-            : "SIGNAL (SIGTERM or SIGINT)";
+            : "SIGNAL (SIGTERM, SIGINT or SIGHUP)";
     lines.push(
-      `STOPPED BY ${by} AFTER THE MAIN PASS: every mutant was scored, so the stop left nothing unscheduled; the run is finished and there is nothing to resume. Only the withheld-kill recheck was cut short or not started, so its withheld kills stay error (PR-277).`,
+      r.recheckUnfinished !== undefined
+        ? `STOPPED BY ${by} AFTER THE MAIN PASS: every mutant was scored, so the stop left nothing unscheduled. Only a recheck was cut short or not started; the first line says how to repeat it (PR-277, R1587).`
+        : `STOPPED BY ${by} AFTER THE MAIN PASS: every mutant was scored and no recheck was left open; the run is finished and there is nothing to resume (PR-277).`,
     );
   } else if (r.timeBudget !== undefined) {
     const bs = r.timeBudget.baselineStopped;
@@ -6117,7 +6171,7 @@ export function renderConsole(r: SessionReport, reportPath?: string): string {
       );
       if (r.timeBudget.stoppedBySignal === true)
         lines.push(
-          "A STOP SIGNAL (SIGTERM or SIGINT) also arrived; a mutant whose calls it ended was left out (R955).",
+          "A STOP SIGNAL (SIGTERM, SIGINT or SIGHUP) also arrived; a mutant whose calls it ended was left out (R955).",
         );
     } else if (mem !== undefined) {
       // R948: no --time-budget was spent; say memory, never "--time-budget 0 s".
@@ -6136,7 +6190,7 @@ export function renderConsole(r: SessionReport, reportPath?: string): string {
     } else if (r.timeBudget.stoppedBySignal === true) {
       // R966: a signal spends the budget to stop through R955's path; the budget did not run out.
       lines.push(
-        "STOPPED BY SIGNAL: the run received SIGTERM or SIGINT and stopped at its next check (R955); the --time-budget did not run out.",
+        "STOPPED BY SIGNAL: the run received SIGTERM, SIGINT or SIGHUP and stopped at its next check (R955); the --time-budget did not run out.",
       );
       if (bs !== undefined) {
         lines.push(
@@ -6230,6 +6284,18 @@ export function renderConsole(r: SessionReport, reportPath?: string): string {
   return lines.join("\n");
 }
 
+/** R1587: whole or not at all (`writeReport`): never half a report under the user's name. */
 export async function writeJsonReport(r: SessionReport, path: string): Promise<void> {
-  await Bun.write(path, JSON.stringify(r, null, 2));
+  writeReport(JSON.stringify(r, null, 2), path);
+}
+
+/** R1587: for every reader that compares or freezes a report. */
+export function refuseUnfinishedRecheck(
+  r: Pick<SessionReport, "recheckUnfinished">,
+  who: string,
+): void {
+  if (r.recheckUnfinished === undefined) return;
+  throw new Error(
+    `recheck-unfinished: ${who} is not a final report: its rechecks have not ended, so kills in it still read as error or survived. Continue that run with --resume, or run it again if it cannot be resumed, and use the report that writes (R1587).`,
+  );
 }

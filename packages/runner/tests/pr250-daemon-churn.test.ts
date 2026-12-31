@@ -238,7 +238,9 @@ describe("PR-250: the daemon-churn guard", () => {
       expect(report.timeBudget?.stoppedByDaemonChurn).toEqual({ lane: 0, closes: 10 });
       expect(report.timeBudget?.stoppedBySignal).toBe(true);
       expect(report.mutants).toEqual([]); // R1014: a mutant a signal ended is never recorded
-      expect(renderConsole(report)).toContain("A STOP SIGNAL (SIGTERM or SIGINT) also arrived");
+      expect(renderConsole(report)).toContain(
+        "A STOP SIGNAL (SIGTERM, SIGINT or SIGHUP) also arrived",
+      );
     });
   });
 
