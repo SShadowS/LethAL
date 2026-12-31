@@ -68,7 +68,7 @@ The legs:
   - SC must read `matches`, and so must both EM keys. A reading that is missing, not run or `unmeasurable` makes the build
     `held`: no `.gated`, no row, `current` stays. `diverged` on SC passes only when `current`'s own record reads `diverged`.
   - The way out of such a hold is a change on master, then a rejudge. There is no switch. When a leg only could not run (no
-    network for the sidecar build, a timeout), gate `current` at a newer master commit (`--regate`), then rejudge.
+    network for the sidecar build, a timeout), gate `current` at a newer master commit (`--regate`), then rejudge. The block then says `COULD NOT RUN`, with why.
   - A build that a leg or a known pair (R1484) holds still gets both readings. A `gate-fail` or `infra-fail` runs neither.
   - A re-gate of `current` is never held by them: there is no build to stay on. It says so loudly.
 - R1577, the script's output ends with one block, `MUST READ`, in every mode that can move or re-gate `current`. Its first

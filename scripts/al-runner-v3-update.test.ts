@@ -3421,6 +3421,27 @@ linuxOnly("R814: the two tracks", () => {
         expect(mustReadText()).toContain(why);
       });
 
+      // Red: drop either half of `couldNotRun`, or say it for a reading the leg itself gave.
+      test("a leg that could not run is said to be maybe a passing fault, with the way out; a bad reading is not", async () => {
+        const fails = async () => {
+          throw new Error("exit 124");
+        };
+        for (const [extra, why] of [
+          [{ sidecarFact: fails }, "leg SC: it failed: Error: exit 124"],
+          [{ echoModeFacts: fails }, "leg EM: failed"],
+          [{ buildSidecar: fails }, "leg SC: no .NET sidecar"],
+        ] as const) {
+          expect((await run(extra)).out).toBe("held");
+          expect(mustReadText()).toContain("!! COULD NOT RUN, which may be a passing fault");
+          expect(mustReadText()).toContain(why);
+          expect(mustReadText()).toContain(
+            "`--regate <newer master commit>`, then `--edge-rejudge`",
+          );
+        }
+        expect((await run({ sidecarFact: sc("unmeasurable") })).out).toBe("held");
+        expect(mustReadText()).not.toContain("COULD NOT RUN");
+      });
+
       // Red: compare with "matches" only, or drop the `was` half.
       test("SC diverged passes only when current's own record reads diverged", () => {
         const em = { facts: Object.fromEntries(ECHO_MODE_FACTS.map((k) => [k, "matches"])) };

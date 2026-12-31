@@ -436,13 +436,19 @@ export async function legSidecar(
   tag: string,
   on: { readonly binary: string } | { readonly note: string },
 ): Promise<
-  { readonly facts: Readonly<Record<string, string>>; readonly policyBlobSha?: string } | undefined
+  | {
+      readonly facts: Readonly<Record<string, string>>;
+      readonly policyBlobSha?: string;
+      /** R1577: the leg gave no reading at all, and why. An `unmeasurable` that the leg itself answered has none. */
+      readonly couldNotRun?: string;
+    }
+  | undefined
 > {
   if (deps.sidecarFact === undefined) return undefined;
   const unmeasurable = { facts: { [SIDECAR_FACT]: "unmeasurable" } };
   if ("note" in on) {
     await deps.log(`${deps.now()} ${tag}: leg SC unmeasurable: no .NET sidecar (${on.note})`);
-    return unmeasurable;
+    return { ...unmeasurable, couldNotRun: `no .NET sidecar (${on.note.slice(0, 200)})` };
   }
   try {
     const f = await deps.sidecarFact(on.binary);
@@ -458,7 +464,7 @@ export async function legSidecar(
     await deps.log(
       `${deps.now()} ${tag}: LEG SC FAILED (recorded unmeasurable): ${String(err).slice(0, 300)}`,
     );
-    return unmeasurable;
+    return { ...unmeasurable, couldNotRun: `it failed: ${String(err).slice(0, 200)}` };
   }
 }
 
@@ -843,6 +849,18 @@ export function judgeReadings(
       };
     }),
   ];
+}
+
+/**
+ * R1577: why SC or EM gave no reading at all (no sidecar, an error, a timeout), or `undefined`. That may pass by itself, so
+ * the block says it apart from a reading that is bad.
+ */
+export function couldNotRun(got: Pick<ReadingsTaken, "sc" | "emWhy">): string | undefined {
+  const why = [
+    ...(got.sc?.couldNotRun !== undefined ? [`leg SC: ${got.sc.couldNotRun}`] : []),
+    ...(/^failed|no \.NET sidecar/.test(got.emWhy ?? "") ? [`leg EM: ${got.emWhy}`] : []),
+  ];
+  return why.length > 0 ? why.join("; ") : undefined;
 }
 
 /**
@@ -2011,6 +2029,18 @@ export async function gateOne(
       read.readings = judgeReadings(got, gated);
       const bad = read.readings.flatMap((r) => (r.bad ? [r.text] : []));
       for (const b of bad) await deps.log(`${deps.now()} ${tag}: READING LOST (R1577): ${b}`);
+      const why = bad.length > 0 ? couldNotRun(got) : undefined;
+      if (why !== undefined) {
+        const then =
+          opts.regateAt !== undefined
+            ? ""
+            : opts.main === true
+              ? ", then `--main` again"
+              : ", then `--edge-rejudge`";
+        const text = `COULD NOT RUN, which may be a passing fault and not the build's (no network, a timeout): ${why}. Way out: \`--regate <newer master commit>\`${then}`;
+        read.readings = [...read.readings, { text, bad: true }];
+        await deps.log(`${deps.now()} ${tag}: ${text}`);
+      }
       return bad;
     };
     const lost = early !== undefined ? await judge(early) : [];
@@ -2054,7 +2084,7 @@ export async function gateOne(
     if (movesCurrent && deps.readingsDecide && lost.length > 0) {
       await keepHeld();
       await deps.log(
-        `${deps.now()} ${tag}: HELD: ${lost.length} reading(s) of legs SC and EM lost: current not moved, no .gated, no row; the way on is a change on master, or when a leg could only not run, \`--regate <newer master commit>\`; then \`--edge-rejudge\` (a main build: \`--main\` again) (R1577)`,
+        `${deps.now()} ${tag}: HELD: ${lost.length} reading(s) of legs SC and EM lost: current not moved, no .gated, no row; the way on is a change on master, then a rejudge (a main build: \`--main\` again), unless a line above says a leg could not run (R1577)`,
       );
       return "held";
     }
