@@ -2759,6 +2759,24 @@ describe("C02-09: gap ids", () => {
     w.store.close();
   });
 
+  // R1583. Red: take only `notGreenInSource`, which does not list these tests.
+  test("R1583: a refused TestPage test that does not cover the survivor, and is not new, stands beside it as nearby", async () => {
+    const w = await verifyWorld([seed("M0001", undefined, "survived")], [], {
+      testDir: pageTestDir(),
+      baseline: [OLD_A, OLD_P, { codeunitId: 50101, codeunitName: "New", method: "NP" }],
+      coveringTests: ["Old.A"],
+      runNamed: async () => ({
+        outcomes: [{ mutant: entry("M0001"), verdict: "survived", batchIndex: 0 }],
+        baseline: [],
+        rerun: [],
+      }),
+    });
+    const [r] = (await w.verify(["0/M0001"])).results;
+    expect(r?.verdict).toBe("survived");
+    expect(r?.unjudged).toEqual({ state: "nearby", notRun: ["Old.P"] });
+    w.store.close();
+  });
+
   /** A `runNamed` that publishes the test app and has `ref` kill M0001. */
   const killsM1 = (ref: TestMethodRef) => ({
     published: {
