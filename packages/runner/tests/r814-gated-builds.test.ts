@@ -149,13 +149,21 @@ describe("R814: the committed file", () => {
     if (p === undefined) throw new Error("no main-10dd50ecb pin");
     expect(v3ReadingsDigest(p)).toBe(MAIN_10DD_DIGEST);
   });
-  /** PR-255: a live row's digest: its pin's own if it reads from main-ccd0f823d (PR-635: or main-10dd50ecb), else the new one. */
-  const liveDigest = (e: GatedBuildEntry) =>
-    e.readingsFrom === MAIN_PIN
-      ? MAIN_DIGEST
-      : e.readingsFrom === MAIN_10DD_PIN
-        ? MAIN_10DD_DIGEST
-        : NEW_DIGEST;
+  // al-runner #9914: edge-aebcadde0's own pin, main-10dd50ecb's readings with refusal-cascade's row flagged.
+  const EDGE_AEBC_PIN = "edge-aebcadde0";
+  const EDGE_AEBC_DIGEST = "4b4a9d5295a3631521d7abbaf185f9f929038826c2cd0d6673b74497e9783f59";
+  test("the edge-aebcadde0 pin's digest is the pinned one", () => {
+    const p = handV3Pin(EDGE_AEBC_PIN);
+    if (p === undefined) throw new Error("no edge-aebcadde0 pin");
+    expect(v3ReadingsDigest(p)).toBe(EDGE_AEBC_DIGEST);
+  });
+  const OWN_DIGEST: Readonly<Record<string, string>> = {
+    [MAIN_PIN]: MAIN_DIGEST,
+    [MAIN_10DD_PIN]: MAIN_10DD_DIGEST,
+    [EDGE_AEBC_PIN]: EDGE_AEBC_DIGEST,
+  };
+  /** PR-255: a live row's digest: its pin's own if it reads from a pin of `OWN_DIGEST`, else the new one. */
+  const liveDigest = (e: GatedBuildEntry) => OWN_DIGEST[e.readingsFrom] ?? NEW_DIGEST;
   test("PR-209 amendment 10: live rows sit at the new digest (PR-255: main-ccd0f823d's rows at its own), frozen rows at the old one", () => {
     const rows = gatedBuilds();
     const frozen = rows.filter((e) => handV3Pin(e.readingsFrom)?.frozen !== undefined);
