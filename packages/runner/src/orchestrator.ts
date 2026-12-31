@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { access, copyFile, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { hostname } from "node:os";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
@@ -353,6 +354,12 @@ import {
   targetOf,
 } from "./digest-inputs";
 import { type ArmAwareDiscovery, discoverTests, excludeNamedTests } from "./discovery";
+import {
+  type DotnetCause,
+  dotnetRefusalOf,
+  dotnetRefusedWarning,
+  groupDotnetRefusals,
+} from "./dotnet-refusal";
 import { EnvToolError, EnvToolNotStartedError } from "./env-tool";
 import {
   type EquivalenceMark,
@@ -525,18 +532,20 @@ import {
 import { QuarantineStore } from "./quarantine-store";
 import { ReachTrace, ReachTraceError, reachSiteKey } from "./reach-trace";
 import type { ReachNullCause } from "./reach-trace";
-import { RENEW_UNANSWERED_REASON_PREFIX, buildReport, withheldKillOf } from "./report";
+import { RENEW_UNANSWERED_REASON_PREFIX, withheldKillOf } from "./report";
 import type {
   Caveat,
   DeclarativeSiteFile,
   ExcludedTestRecord,
   MutantErrorCause,
   NotInstrumentedFile,
+  RecheckUnfinished,
   SessionOutcome,
   SessionReport,
 } from "./report";
 import type { FoldStatics } from "./report-fold";
 import { applyBatchInvalidations } from "./report-fold";
+import { buildReportOrRescue } from "./report-rescue";
 import { quarantineResourceKey } from "./resource-key";
 import { runtimeNotice } from "./resource-selector";
 import { restrictiveDefaultAtRisk, testAppInstallsPermissionsMock } from "./restrictive-default";
@@ -616,7 +625,7 @@ import {
 } from "./session-kind";
 import type { SessionKind } from "./session-kind";
 import { SessionSafety, SessionUnsafeError } from "./session-safety";
-import { runShapedRecheck } from "./shaped-recheck";
+import { liveShaped, runShapedRecheck, shapedTargetsOf } from "./shaped-recheck";
 import {
   type SleepVerdict,
   cachedSleepJudge,
@@ -731,6 +740,7 @@ import { describeWebServiceHttpText } from "./webservice-http-text";
 import {
   type RecheckRunner,
   inputsIdentityOf,
+  openWithheld,
   recheckSiteKey,
   runWithheldRecheck,
   shouldRunRecheck,
@@ -2319,11 +2329,23 @@ export interface SessionConfig {
   /** R1468: this is a recheck's nested session; its idle watch line says so, so the main run's line reads alone. */
   readonly nestedRecheck?: true;
   /**
-   * R955, test seam: registers the handler that spends the time budget on SIGTERM or SIGINT and
+   * R955, test seam: registers the handler that spends the time budget on SIGTERM, SIGINT or SIGHUP and
    * returns its remover (called when the session ends). Defaults to `registerProcessStopSignal`.
    * PR-277: `again` is the second signal's action (abandon the recheck, close the daemons).
    */
   readonly registerStopSignal?: (stop: () => void, again: () => void) => () => void;
+  /**
+   * R1587: saves a report where the user asked for it. Called with `"first"` after the main pass, only when a recheck still
+   * has work, and with `"final"` at the end; the run is stamped finished only after the final one is saved. A throw of the
+   * first is a warning; one of the final ends the session and leaves the run unfinished. Never part of a nested recheck session's settings: it would write over the user's.
+   */
+  readonly saveReport?: (
+    report: SessionReport,
+    which: "first" | "final",
+    runId: number,
+  ) => Promise<void>;
+  /** R1587: `buildReport` threw: keeps what it was given (`rescueText`) and returns where. The text holds AL source. */
+  readonly rescueReportInputs?: (runId: number, text: string) => string;
   /** R912, test seam: the clock `timeBudgetSeconds` reads. Defaults to the monotonic `monoNow` (PR-252). */
   readonly clockMs?: () => number;
   /**
@@ -9752,7 +9774,21 @@ export const SECOND_SIGNAL_GRACE_MS = 10_000;
 export const SAME_STOP_MS = 1_000;
 
 /**
- * R955: the default `SessionConfig.registerStopSignal`. The FIRST SIGTERM or SIGINT spends the time
+ * R1587: whether SIGHUP (a closed terminal) would end this process, so that it is handled as SIGTERM is. `nohup` starts a
+ * process with SIGHUP ignored, and a handler would undo that (measured): the run would stop where it goes on today. Only
+ * Linux tells; anywhere else the signal keeps its default action.
+ */
+export function hangupStops(procStatus = "/proc/self/status"): boolean {
+  try {
+    const mask = /^SigIgn:\s*([0-9a-f]+)$/m.exec(readFileSync(procStatus, "utf8"))?.[1];
+    return mask !== undefined && (BigInt(`0x${mask}`) & 1n) === 0n; // bit 0 is signal 1, SIGHUP
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * R955: the default `SessionConfig.registerStopSignal`. The FIRST SIGTERM, SIGINT or SIGHUP spends the time
  * budget (the run stops at its next check and writes its report). PR-277 (R1158): the SECOND calls `again`
  * (abandon the recheck, close the daemons, so the report can still be written) and ends the process with the
  * signal stop's exit code after `graceMs` if it has not ended by then; a third ends it at once. A signal within
@@ -9770,10 +9806,13 @@ export function registerProcessStopSignal(
     readonly timer?: { set: (fn: () => void, ms: number) => unknown; clear: (h: unknown) => void };
     /** Test seam: the clock `SAME_STOP_MS` reads. */
     readonly now?: () => number;
+    /** Test seam. */
+    readonly hangupStops?: () => boolean;
   } = {},
 ): () => void {
   const now = opts.now ?? monoNow;
-  const signals = ["SIGTERM", "SIGINT"] as const;
+  const signals: NodeJS.Signals[] = ["SIGTERM", "SIGINT"];
+  if ((opts.hangupStops ?? hangupStops)()) signals.push("SIGHUP");
   const exit = opts.exit ?? ((code: number) => process.exit(code));
   const timer = opts.timer ?? {
     set: (fn: () => void, ms: number) => setTimeout(fn, ms).unref(),
@@ -11340,7 +11379,7 @@ async function runSessionBody(
   const sessionStartedMs = monoNow();
   // R912: the `--time-budget` clock starts with the session, and is shared by every batch.
   const clockMs = cfg.clockMs ?? monoNow;
-  // R955: always one: with no `--time-budget` it is unlimited until a SIGTERM or SIGINT spends it,
+  // R955: always one: with no `--time-budget` it is unlimited until a SIGTERM, SIGINT or SIGHUP spends it,
   // and then the run stops through the same checks and writes its report (time-budget-reached).
   const timeBudget = new TimeBudget(
     cfg.timeBudgetSeconds ?? Number.POSITIVE_INFINITY,
@@ -12444,6 +12483,7 @@ async function runSessionBody(
     // R-422: the backslash-path warning fires once per session; every batch re-reads the same
     // manifest snapshot, so every batch would report the same changes.
     let appJsonPathsWarned = false;
+    let dotnetRefusedWarned = false; // R1585: every batch's baseline runs the whole suite
     // R727: once per run, before the FIRST target publish; warn only.
     let dependentsChecked = false;
     // R845: the dependents that read found ("name version", direct then transitive), for the U3
@@ -13334,6 +13374,20 @@ async function runSessionBody(
             );
           }
         };
+        // R1585: before the two stops below, which a run without .NET can reach.
+        const noDotnet = new Map<string, DotnetCause>();
+        for (const b of baseline) {
+          const cause = dotnetRefusalOf(b.verdict.failureMessage ?? "");
+          if (cause !== undefined) noDotnet.set(qualifiedTestName(b.ref), cause);
+        }
+        if (noDotnet.size > 0 && !dotnetRefusedWarned) {
+          dotnetRefusedWarned = true;
+          emit({
+            type: "warning",
+            code: "al-runner-v3-dotnet-refused",
+            message: dotnetRefusedWarning(groupDotnetRefusals(noDotnet)),
+          });
+        }
         if (greenTests.length === 0) {
           const note = noGreenBaselineNote(baseline, cfg.backend.baselineNote?.());
           // Review 5: an all-red batch still names its flips (no test covers anything now).
@@ -14320,6 +14374,10 @@ async function runSessionBody(
   // "survived" from an unproven binary). `runs.app_version`/`app_id`/`artifact_id` provenance
   // is written by `createRun`/`recordArtifact`, never by `finishRun` — so app-version reservation
   // (clock-derived via `reserveAppVersion`, Layer 5A) has no dependency on this run ever finishing.
+  let mainPassFinished = false;
+  let withheldRun: Awaited<ReturnType<typeof runWithheldRecheck>> | undefined;
+  let shapedOpen = 0;
+  let shapedStoppedBy: string | undefined;
   if (!safety.isUnsafe) {
     // R360 I4: before this run can report success, and before `runFromCli` removes its scratch
     // folder, the highest published batch, the one still installed, must have its bundle in the
@@ -14338,14 +14396,25 @@ async function runSessionBody(
     }
     // R912: a run stopped by its time budget is NOT finished, so `--resume` continues it.
     // PR-466 (r2a-1): nor one a tier-slowdown stop ended, even on the last row of the last batch.
-    if (timeBudget?.reached === undefined && timeBudget.slowdown === undefined) {
-      cfg.store.finishRun(runId, {
-        batchCount: artifacts.length,
-        baselineGreen: baselineGreenOverall,
-      });
-    }
+    // R1587: stamped at the very end, once the final report is saved, so a run that ends before that can be resumed.
+    mainPassFinished = timeBudget?.reached === undefined && timeBudget.slowdown === undefined;
   } else {
     emit({ type: "quarantined", reason: safety.reason ?? "unknown" });
+  }
+  // R1587: the report so far, before the rechecks: they can take long, and a process that ends in them leaves nothing else.
+  // The main pass's daemons are closed first (each recheck does the same), so the report is built while memory is free.
+  const openShaped = (): number =>
+    cfg.shapedRecheck === undefined || cfg.shapedRecheck.skipped !== undefined
+      ? 0
+      : shapedTargetsOf(collectedEvents, liveShaped(cfg.shapedRecheck.shaped, cfg.backend)).length;
+  if (cfg.saveReport !== undefined && mainPassFinished && stopNameOf(timeBudget) === undefined) {
+    const withheld = cfg.recheck === undefined ? 0 : openWithheld(collectedEvents);
+    const shaped = openShaped();
+    if (withheld + shaped > 0) {
+      await cfg.backend.closeDaemons?.().catch(() => {}); // the recheck closes them again, and reports a failure
+      await saveFirstReport(cfg.saveReport, { withheld, shaped });
+      Bun.gc(true); // measured: 98 % of the report's memory is back at once, and 13 % without this call
+    }
   }
   // NOTE: `outcomes` itself is no longer sorted here — nothing reads this array any more (see the
   // comment on the `buildReport` call below), and `foldEvents` (report-fold.ts) now owns the
@@ -14361,7 +14430,7 @@ async function runSessionBody(
   ) {
     // PR-277: a stopped session (signal, budget, memory or churn guard) skips it; `stopped` read here, at the start.
     const stopped = stopNameOf(timeBudget);
-    await runWithheldRecheck({
+    withheldRun = await runWithheldRecheck({
       ...(stopped !== undefined ? { stopped } : {}),
       abort: recheckAbort.signal,
       stopSignal: recheckStop.signal,
@@ -14389,7 +14458,8 @@ async function runSessionBody(
     const skipped =
       cfg.shapedRecheck.skipped ??
       (stopped !== undefined ? `the session was stopped by ${stopped}` : undefined);
-    await runShapedRecheck({
+    if (stopped !== undefined) shapedOpen = openShaped(); // R1587
+    const shapedRun = await runShapedRecheck({
       ...(skipped !== undefined ? { skipped } : {}),
       abort: recheckAbort.signal,
       stopSignal: recheckStop.signal,
@@ -14409,7 +14479,17 @@ async function runSessionBody(
       runner: cfg.shapedRecheck.runner,
       backend: cfg.backend,
     });
+    shapedOpen += shapedRun.open ?? 0;
+    shapedStoppedBy = shapedRun.stoppedBy;
   }
+  // R1587: what a stop left open. A recheck that failed by itself, or whose budget ran out, has answered: that is final.
+  const recheckStoppedBy = stopNameOf(timeBudget) ?? withheldRun?.stoppedBy ?? shapedStoppedBy;
+  const withheldOpen = withheldRun === undefined ? 0 : openWithheld(collectedEvents);
+  const recheckUnfinished: RecheckUnfinished | undefined =
+    // A run stopped in its main pass is unfinished anyway, and says so itself (`time-budget-reached`).
+    mainPassFinished && recheckStoppedBy !== undefined && withheldOpen + shapedOpen > 0
+      ? { withheld: withheldOpen, shaped: shapedOpen, stoppedBy: recheckStoppedBy }
+      : undefined;
   // PR-277: a signal that came after the main pass's last check (during the recheck, or just before it) still makes
   // the report a signal stop, so the CLI exits with the stop's code. Nothing was left unscheduled.
   // The churn guard too, when it tripped on the last mutant (no check came after it).
@@ -14445,13 +14525,16 @@ async function runSessionBody(
       ...(timeBudget.churn !== undefined ? { stoppedByDaemonChurn: timeBudget.churn } : {}),
       unscheduledCount: 0,
       batchesNotStarted: 0,
-      // The run is stored finished (above): the banner and caveat say there is nothing to resume.
+      // The run is stored finished (at the end) unless a recheck is left open (`recheckUnfinished`, R1587).
       afterMainPass: true,
     });
   }
   // PR-247: the mutant phase's test costs, once, sorted by test (code units); nothing when no mutant test ran.
-  if (testCosts.size > 0) {
-    emit({
+  emitTestCosts(emit);
+  // R1587: hoisted, as are the three below: the first report needs the same closing events before the rechecks.
+  function emitTestCosts(to: RunEmitter): void {
+    if (testCosts.size === 0) return;
+    to({
       type: "test-costs",
       tests: [...testCosts.values()]
         .sort((a, b) => a.batchIndex - b.batchIndex || compareCodeUnits(a.test, b.test))
@@ -14502,30 +14585,63 @@ async function runSessionBody(
     const at = new Date().toISOString();
     for (const f of quals) q.record(seeded.lineage, f, runId, at);
   }
-  const totalMs = monoNow() - sessionStartedMs;
-  const testFilesAtEnd = await testFilesNow();
-  const testFilesChanged =
-    testFilesAtStart === null
-      ? []
-      : testFilesAtEnd === null
-        ? ["(not readable any more)"]
-        : changedFiles(testFilesAtStart, testFilesAtEnd);
-  if (testFilesChanged.length > 0)
-    emit({
-      type: "warning",
-      code: "test-files-changed-during-run",
-      message: `[lethal] file(s) of the test project changed during this run: ${namesSample(testFilesChanged)}. It is not known which of its verdicts they decided, so \`--confirm-from\`, \`confirm-merge\`, \`--hybrid-from\` and \`hybrid-merge\` refuse this run (R1567). Leave these files alone until a run ends, and keep a file that changes by itself outside the project.`,
+  await emitFinished(emit);
+  async function emitFinished(to: RunEmitter): Promise<void> {
+    const totalMs = monoNow() - sessionStartedMs;
+    const testFilesAtEnd = await testFilesNow();
+    const testFilesChanged =
+      testFilesAtStart === null
+        ? []
+        : testFilesAtEnd === null
+          ? ["(not readable any more)"]
+          : changedFiles(testFilesAtStart, testFilesAtEnd);
+    if (testFilesChanged.length > 0)
+      to({
+        type: "warning",
+        code: "test-files-changed-during-run",
+        message: `[lethal] file(s) of the test project changed during this run: ${namesSample(testFilesChanged)}. It is not known which of its verdicts they decided, so \`--confirm-from\`, \`confirm-merge\`, \`--hybrid-from\` and \`hybrid-merge\` refuse this run (R1567). Leave these files alone until a run ends, and keep a file that changes by itself outside the project.`,
+      });
+    to({
+      type: "session-finished",
+      elapsedMs: totalMs,
+      otherFiles: otherFilesNow(testFilesChanged.length > 0 ? null : testFilesAtStart),
+      lethal: lethalNow(),
+      // From the proven identity alone: a run that lost it does not know which packages it ran with.
+      ...(historyTestApp?.packages !== undefined && !installedMovedInRun
+        ? { dependencyPackages: historyTestApp.packages }
+        : {}),
     });
-  emit({
-    type: "session-finished",
-    elapsedMs: totalMs,
-    otherFiles: otherFilesNow(testFilesChanged.length > 0 ? null : testFilesAtStart),
-    lethal: lethalNow(),
-    // From the proven identity alone: a run that lost it does not know which packages it ran with.
-    ...(historyTestApp?.packages !== undefined && !installedMovedInRun
-      ? { dependencyPackages: historyTestApp.packages }
-      : {}),
-  });
+  }
+  // R1587: its closing events go into this report only, never into the stream: the session has not ended.
+  async function saveFirstReport(
+    save: NonNullable<SessionConfig["saveReport"]>,
+    unfinished: RecheckUnfinished,
+  ): Promise<void> {
+    const events: RunEvent[] = [...collectedEvents];
+    const add: RunEmitter = (e) => events.push({ ...e, seq: events.length + 1 } as RunEvent);
+    emitTestCosts(add);
+    emitSuspendLog(add, runStartWallMs, clockSuspends, undefined);
+    await emitFinished(add);
+    const report = reportOf({ ...staticsNow(), recheckUnfinished: unfinished }, events);
+    try {
+      await save(report, "first", runId);
+    } catch (e) {
+      // The main pass is done and the rechecks can take hours: only the final report has to be saved.
+      emit({
+        type: "warning",
+        code: "first-report-not-saved",
+        message: `[lethal] first-report-not-saved: ${e instanceof Error ? e.message : String(e)} The run goes on with its rechecks (R1587).`,
+      });
+    }
+  }
+  function reportOf(given: FoldStatics, events: readonly RunEvent[]): SessionReport {
+    const rescue = cfg.rescueReportInputs;
+    return buildReportOrRescue(
+      given,
+      events,
+      rescue === undefined ? undefined : (text) => rescue(runId, text),
+    );
+  }
   // buildReport(statics, events) (spec 2026-08-05 §A): the closed statics set this run was GIVEN —
   // the SAME `cfg` fields the `run-configured` event above (~line 1933) was built from, one source,
   // two carriages, plus the FULL collected event stream. The two are NOT gated identically:
@@ -14539,71 +14655,73 @@ async function runSessionBody(
   // above remains the store-durability and in-memory bookkeeping Task 3's contract (`record()`,
   // `events-orchestrator.test.ts`) still exercises directly, but it does not feed this call any
   // more — the events do.
-  const statics: FoldStatics = {
-    caps,
-    ...(cfg.only !== undefined && cfg.only.length > 0 ? { only: { patterns: cfg.only } } : {}),
-    ...(cfg.exclude !== undefined && cfg.exclude.length > 0
-      ? { exclude: { patterns: cfg.exclude } }
-      : {}),
-    ...(resolvedOperators !== undefined && resolvedOperators.length > 0
-      ? { operators: { names: resolvedOperators } }
-      : {}),
-    ...(cfg.lines !== undefined
-      ? {
-          lines: {
-            ranges: cfg.lines,
-            ...(cfg.changedSince !== undefined ? { changedSince: cfg.changedSince } : {}),
-          },
-        }
-      : {}),
-    ...(confirmPlan !== undefined ? { confirm: confirmPlan.given } : {}),
-    ...(hybridPlan !== undefined ? { hybrid: hybridPlan.given } : {}), // PR-556
-    ...(cfg.testsOnly !== undefined && cfg.testsOnly.length > 0
-      ? { testsOnly: cfg.testsOnly }
-      : {}),
-    ...(cfg.stopHungSessions === true ? { stopHungSessions: true } : {}),
-    // R172 proposal 3. Here only: the `run-configured` event does not carry the marks, since neither its type nor the
-    // published stream schema has them (R1576). `buildReport` decides which matched, went stale or were contradicted.
-    ...(cfg.equivalenceMarks !== undefined && cfg.equivalenceMarks.length > 0
-      ? { equivalenceMarks: cfg.equivalenceMarks }
-      : {}),
-    ...(carryDisabled !== undefined ? { carryDisabled } : {}),
-    // R101(c): ALWAYS carried, including as `[]`. "No symbol was defined" is the statement a reader
-    // needs when a project has an `#if` — it is the difference between measuring the branch the
-    // customer ships and measuring the other one, and the report was silent about it.
-    preprocessorSymbols: cfg.preprocessorSymbols ?? [],
-    // R214: the effective set, which equivalence marks are matched against.
-    buildSymbols,
-    // R586: the v3 build, onto the measured execution contexts.
-    // R807: plus the run seed the build reported back (read now, after the runs), when it reported one.
-    ...(v3Build !== undefined
-      ? {
-          runnerBuild: {
-            ...withRunSeed(v3Build, cfg.backend),
-            // R857: the report says so too, as a report is read without the store.
-            ...(cfg.backend.isolatesTests === true ? { isolateTests: true as const } : {}),
-            ...(cfg.backend.noClient === true ? { noClient: true as const } : {}), // R907
-            // R938: the environment al-runner ran under (a v3 backend always has one).
-            ...(cfg.backend.environmentChoice !== undefined
-              ? {
-                  environment: {
-                    value: cfg.backend.environmentChoice.value,
-                    source: cfg.backend.environmentChoice.source,
-                  },
-                }
-              : {}),
-            // R956: the license file by path and sha256, never its contents.
-            ...(cfg.backend.license !== undefined ? { license: cfg.backend.license } : {}),
-            // PR-282: the company list passed as --companies.
-            ...(cfg.backend.companies !== undefined ? { companies: cfg.backend.companies } : {}),
-            // PR-297: the refused-cut tail was ON.
-            ...(cfg.backend.refusedCutTail === true ? { refusedCutTail: true } : {}),
-            // PR-256: per-entry stop groups were ON.
-            ...(cfg.backend.stopGroups === true ? { stopGroups: true } : {}),
-          },
-        }
-      : {}),
-  };
+  function staticsNow(): FoldStatics {
+    return {
+      caps,
+      ...(cfg.only !== undefined && cfg.only.length > 0 ? { only: { patterns: cfg.only } } : {}),
+      ...(cfg.exclude !== undefined && cfg.exclude.length > 0
+        ? { exclude: { patterns: cfg.exclude } }
+        : {}),
+      ...(resolvedOperators !== undefined && resolvedOperators.length > 0
+        ? { operators: { names: resolvedOperators } }
+        : {}),
+      ...(cfg.lines !== undefined
+        ? {
+            lines: {
+              ranges: cfg.lines,
+              ...(cfg.changedSince !== undefined ? { changedSince: cfg.changedSince } : {}),
+            },
+          }
+        : {}),
+      ...(confirmPlan !== undefined ? { confirm: confirmPlan.given } : {}),
+      ...(hybridPlan !== undefined ? { hybrid: hybridPlan.given } : {}), // PR-556
+      ...(cfg.testsOnly !== undefined && cfg.testsOnly.length > 0
+        ? { testsOnly: cfg.testsOnly }
+        : {}),
+      ...(cfg.stopHungSessions === true ? { stopHungSessions: true } : {}),
+      // R172 proposal 3. Here only: the `run-configured` event does not carry the marks, since neither its type nor the
+      // published stream schema has them (R1576). `buildReport` decides which matched, went stale or were contradicted.
+      ...(cfg.equivalenceMarks !== undefined && cfg.equivalenceMarks.length > 0
+        ? { equivalenceMarks: cfg.equivalenceMarks }
+        : {}),
+      ...(carryDisabled !== undefined ? { carryDisabled } : {}),
+      // R101(c): ALWAYS carried, including as `[]`. "No symbol was defined" is the statement a reader
+      // needs when a project has an `#if` — it is the difference between measuring the branch the
+      // customer ships and measuring the other one, and the report was silent about it.
+      preprocessorSymbols: cfg.preprocessorSymbols ?? [],
+      // R214: the effective set, which equivalence marks are matched against.
+      buildSymbols,
+      // R586: the v3 build, onto the measured execution contexts.
+      // R807: plus the run seed the build reported back (read now, after the runs), when it reported one.
+      ...(v3Build !== undefined
+        ? {
+            runnerBuild: {
+              ...withRunSeed(v3Build, cfg.backend),
+              // R857: the report says so too, as a report is read without the store.
+              ...(cfg.backend.isolatesTests === true ? { isolateTests: true as const } : {}),
+              ...(cfg.backend.noClient === true ? { noClient: true as const } : {}), // R907
+              // R938: the environment al-runner ran under (a v3 backend always has one).
+              ...(cfg.backend.environmentChoice !== undefined
+                ? {
+                    environment: {
+                      value: cfg.backend.environmentChoice.value,
+                      source: cfg.backend.environmentChoice.source,
+                    },
+                  }
+                : {}),
+              // R956: the license file by path and sha256, never its contents.
+              ...(cfg.backend.license !== undefined ? { license: cfg.backend.license } : {}),
+              // PR-282: the company list passed as --companies.
+              ...(cfg.backend.companies !== undefined ? { companies: cfg.backend.companies } : {}),
+              // PR-297: the refused-cut tail was ON.
+              ...(cfg.backend.refusedCutTail === true ? { refusedCutTail: true } : {}),
+              // PR-256: per-entry stop groups were ON.
+              ...(cfg.backend.stopGroups === true ? { stopGroups: true } : {}),
+            },
+          }
+        : {}),
+    };
+  }
   if (reachTrace !== undefined) {
     const scored = new Map<string, number>();
     for (const e of collectedEvents) {
@@ -14613,7 +14731,10 @@ async function runSessionBody(
     }
     reachTrace.verify(scored);
   }
-  const report = buildReport(statics, collectedEvents);
+  const report = reportOf(
+    { ...staticsNow(), ...(recheckUnfinished !== undefined ? { recheckUnfinished } : {}) },
+    collectedEvents,
+  );
   // In no gate's expected warnings, so a gate that sees it fails.
   if (report.unjudgedMismatch !== undefined)
     emit({
@@ -14649,6 +14770,14 @@ async function runSessionBody(
     throw new Error(
       `${resumeGuardMessage(cfg.resume, process.argv.slice(2))} runId=${runId} backend=${backendName} configFingerprint=${configFingerprint} projectDir=${cfg.projectDir} resumeState=${resolved} events=${collectedEvents.length} resumeResolvedEvents=${resolvedEvents}`,
     );
+  }
+  // R1587: saved first, stamped after: a save that fails, or a process that ends before the stamp, leaves a run to resume.
+  await cfg.saveReport?.(report, "final", runId);
+  if (mainPassFinished && recheckUnfinished === undefined) {
+    cfg.store.finishRun(runId, {
+      batchCount: artifacts.length,
+      baselineGreen: baselineGreenOverall,
+    });
   }
   return report;
 }

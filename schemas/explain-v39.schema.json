@@ -223,7 +223,8 @@
               "prune-audit-mismatch",
               "bc-reach-prune-sampled",
               "runtime-untested",
-              "unjudged-mismatch"
+              "unjudged-mismatch",
+              "recheck-unfinished"
             ]
           },
           "interpretation": { "$ref": "#/$defs/interpretation" }

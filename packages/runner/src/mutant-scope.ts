@@ -45,6 +45,8 @@ export const SETTING_NARROWS: Readonly<Record<keyof SessionConfig, "mutants" | "
     rescaleTimeBudget: "none",
     nestedRecheck: "none",
     registerStopSignal: "none",
+    saveReport: "none",
+    rescueReportInputs: "none",
     clockMs: "none",
     stopHungSessions: "none",
     killLedger: "none",

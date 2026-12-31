@@ -2306,6 +2306,30 @@ describe("R885: demo data, on the one-shot path", () => {
     expect(seen.filter(([c]) => c === "al-runner-v3-demo-data-download")).toHaveLength(1);
   });
 
+  // Red: say it per call; keep the flag for the next session; or send it as a warning, which has a code.
+  test("R1585: al-runner's line that .NET will be refused is said once per session, as plain text; no line, nothing", async () => {
+    const NO_DOTNET =
+      "warning: every DotNet call of this run will be refused: the .NET runtime of BC build 28.4.1.2's service tier is not known: x.json of build 28.4.1.2 is not in the artifact cache (/c/x.json) and downloading is off; a run without --no-download caches it at its first DotNet call";
+    const err = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const said = () => err.mock.calls.filter(([m]) => String(m).includes("(R1585)")).length;
+      await notices(DL, { downloadDemoData: true }); // downloads on, or an older build: al-runner prints no such line
+      expect(said()).toBe(0);
+      const { seen, b } = await notices(NO_DOTNET, { downloadDemoData: false });
+      const watch = (
+        b as unknown as { watchTestDataOff(...o: string[]): void }
+      ).watchTestDataOff.bind(b);
+      watch(NO_DOTNET); // another daemon of the same run
+      expect(said()).toBe(1);
+      expect(seen.filter(([, m]) => m.includes("R1585"))).toEqual([]);
+      b.setNotify(() => {}); // the next session on this backend
+      watch(NO_DOTNET);
+      expect(said()).toBe(2);
+    } finally {
+      err.mockRestore();
+    }
+  });
+
   // The lines as al-runner prints them (c45721d7d, `run/test_data.rs`). Red: drop the check; need one of the two lines only;
   // count a download that only started; forget the first line when the second comes; keep them for the next session.
   test("R1435: demo data that comes after a call without it stops the run as doubtful; a download that works at once, or never, does not", async () => {

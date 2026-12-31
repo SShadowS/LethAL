@@ -4067,6 +4067,49 @@ describe("runSession — Task 6 unsupported-baseline qualification (spec §9)", 
     });
   });
 
+  // Red: warn in every batch; warn after the stop for a baseline without a green test; or warn for any refusal.
+  test("R1585: tests refused for .NET give one warning per run, also when no test is green", async () => {
+    const DOTNET =
+      "NotRun: out-of-scope: dotnet-unavailable: DotNet 'System.Uri' sidecar not built";
+    const warnings = async (failureMessage: string, allRefused = false) => {
+      const dirs = await qualProject();
+      await Bun.write(
+        join(dirs.projectDir, "SandboxExtra.Codeunit.al"),
+        `codeunit 79002 "Sandbox Extra"
+{
+    procedure UnderLimit(Amount: Decimal; Limit: Decimal): Boolean
+    begin
+        exit(Amount < Limit);
+    end;
+}
+`,
+      );
+      const events: RunEvent[] = [];
+      const report = await runSession({
+        backend: new QualificationBackend((method: string) =>
+          allRefused || method === "UnsupportedTest"
+            ? { outcome: "error" as const, procedure: "IsUnderBudget", failureMessage }
+            : { outcome: "pass" as const, procedure: "IsOverBudget" },
+        ),
+        store: new ResultsStore(":memory:"),
+        ...dirs,
+        selectorIds,
+        maxGuardsPerBatch: 1,
+        emit: [createEmitter([(e) => events.push(e)])],
+      });
+      expect(report.batches).toBe(2);
+      return events.flatMap((e) =>
+        e.type === "warning" && e.code === "al-runner-v3-dotnet-refused" ? [e.message] : [],
+      );
+    };
+    const one = await warnings(DOTNET);
+    expect(one).toHaveLength(1);
+    expect(one[0]).toContain("refused 1 test(s) at baseline");
+    expect(one[0]).toContain("al-runner says: sidecar not built.");
+    expect(await warnings(DOTNET, true)).toHaveLength(1);
+    expect(await warnings("NotRun: out-of-scope: a page of its own")).toEqual([]);
+  });
+
   test("a mutant covered by a green test still runs (no over-exclusion)", async () => {
     const dirs = await qualProject();
     const backend = new QualificationBackend(baselineFor);

@@ -964,6 +964,23 @@ describe("lethal campaign freeze | anchors | compare", () => {
     TEST_TIMEOUT_MS,
   );
 
+  // R1587. Red: drop either call of `refuseUnfinishedRecheck`.
+  test(
+    "R1587: compare and anchors refuse a report whose rechecks have not ended",
+    async () => {
+      const open = join(dirname(reportPath), "report-open.json");
+      const unfinished = { ...TWO_MUTANTS, recheckUnfinished: { withheld: 1, shaped: 0 } };
+      await writeFile(open, JSON.stringify(unfinished));
+      await expect(
+        compareCampaignStage({ manifestPath, stage: "stage-cmp", reportPath: open }),
+      ).rejects.toThrow("recheck-unfinished:");
+      await expect(
+        runCampaignAnchors({ manifestPath, stage: "stage-ok", reportPath: open }),
+      ).rejects.toThrow("recheck-unfinished:");
+    },
+    TEST_TIMEOUT_MS,
+  );
+
   // ---- compare ------------------------------------------------------------------------------
 
   test(

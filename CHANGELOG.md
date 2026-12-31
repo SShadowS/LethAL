@@ -145,6 +145,10 @@ keep a file of equivalence marks, check each mark against the new report, and th
     test without a verdict". Each is shorter: 20 survivors and 3 tests per survivor, then how many more there are and where every row is.
   - The caveat and warning `unjudged-mismatch`, with the report field `unjudgedMismatch`, say that LethAL has a bug in working this out.
     The survivors concerned then read `not-known`; no verdict changes.
+- **al-runner v3: LethAL says why tests that call .NET were not run** (R1585). al-runner refuses them all when it does not know which .NET
+  version the BC build uses, for example offline with a cache that lacks one file, or for a build that Microsoft no longer
+  publishes. The new warning `al-runner-v3-dotnet-refused` gives the number of tests for each cause and what to do, `notRunCauses.dotnet`
+  lists them, and an offline run says it once, after its first call to al-runner. A cause LethAL does not know is quoted. No verdict changes.
 
 ### Fixed
 
@@ -161,6 +165,20 @@ keep a file of equivalence marks, check each mark against the new report, and th
   It adds "and by no passing test that this run uses for it", and so do the notes with a known cause where they said "and by no test that
   passed". A passing test can cover the mutant and be left out of the run, for example under `--changed-tests`.
   The mutant still ends as an error, and no verdict, score or exit code changes. A script that looks for the old words needs the new ones.
+- **An al-runner v3 run that is ended during its rechecks keeps its report and can be resumed** (R1587). After the main pass such a run
+  repeats some rows, which can take long. A process that ended there left no report, and `--resume` said that the run was finished.
+  - `--out` is now written before the rechecks too. That report has the new optional field `recheckUnfinished` and the caveat
+    `recheck-unfinished`, and the console calls it "NOT FINAL". The final report replaces it. `campaign`, `confirm-merge`,
+    `--confirm-from` and the hybrid commands refuse a report that is not final.
+  - A run counts as finished only once its final report is saved. A signal, or LethAL's own memory or daemon guard, that ends a recheck
+    leaves the run open: the exit code is `7`, and `--resume` repeats the recheck. A `--changed-tests` run, and a run whose rows are all
+    `error`, cannot be resumed.
+  - On Linux, a closed terminal (SIGHUP) stops a run as Ctrl-C does, with its report. A run under `nohup` goes on.
+  - `--out` is checked before the run starts, so a path that cannot be written is refused at once (`out-not-writable`) and not after the
+    run. A report is written under a new name and then renamed, so there is never half of one. If the final report cannot be
+    written there, it goes beside the results database, and the error names the file.
+  - If LethAL cannot build the report, it keeps what the report is made from in `lethal-events-run<N>.json` beside the database. That
+    file holds source text, so do not post it.
 - **A dependency that hides its AL source no longer stops `--resume` and the reuse of results on BC** (R1582). BC writes such a package
   anew at each download, so every BC run with one read it as changed: the run warned `test-digests-unavailable`, `--resume` and
   `lethal verify` refused it, and it lent nothing to a later run. The verdicts were right. LethAL now compares the package's

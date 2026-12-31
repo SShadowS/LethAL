@@ -2,6 +2,8 @@
 // its 0-test skip (no daemon) and its abort; the stop names; and the default signal registration's second signal.
 // Session-level cases (signal, budget, churn, a blocking recheck) are in pr144-session-hook.test.ts.
 import { describe, expect, test } from "bun:test";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import type { MutantManifestEntry } from "@lethal/schemata";
 import { V3_NOT_RUN_SUFFIX } from "../src/al-runner-v3-backend";
 import { TIME_BUDGET_EXIT_CODE } from "../src/cli";
@@ -9,6 +11,7 @@ import type { RunEvent, RunEventInput } from "../src/events";
 import {
   SAME_STOP_MS,
   SIGNAL_STOP_EXIT_CODE,
+  hangupStops,
   registerProcessStopSignal,
 } from "../src/orchestrator";
 import {
@@ -19,7 +22,9 @@ import {
   runWithheldRecheck,
   stopNameOf,
 } from "../src/withheld-recheck";
+import { scratchDirs } from "./helpers/scratch";
 
+const scratch = scratchDirs();
 const WITHHELD = `NotRun: out-of-scope: a test before this one in the codeunit did not pass (T0: failed with X) and left state; this failure is not trusted: Expected 1 got 2 ${V3_NOT_RUN_SUFFIX}`;
 
 function manifest(id: string): MutantManifestEntry {
@@ -113,7 +118,7 @@ async function drive(o: {
 describe("stopNameOf: what stopped the session", () => {
   test("each stop is named, and an unstopped session has none", () => {
     expect(stopNameOf({ signalled: false })).toBeUndefined();
-    expect(stopNameOf({ signalled: true })).toContain("SIGTERM or SIGINT");
+    expect(stopNameOf({ signalled: true })).toContain("SIGTERM, SIGINT or SIGHUP");
     expect(stopNameOf({ signalled: false, reached: {} })).toContain("--time-budget");
     expect(stopNameOf({ signalled: false, reached: {}, churn: {} })).toContain("daemon-churn");
     // The memory guard also sets `signalled`; it is named as memory.
@@ -123,18 +128,18 @@ describe("stopNameOf: what stopped the session", () => {
 
 describe("runWithheldRecheck: a stopped session (PR-277 part 1)", () => {
   test("stopped: no daemon is closed, the runner never runs, one skip warning names the stop", async () => {
-    const r = await drive({ stopped: "a SIGTERM or SIGINT (R955)" });
+    const r = await drive({ stopped: "a SIGTERM, SIGINT or SIGHUP (R955)" });
     expect(r.log).toEqual([]);
     expect(r.phases).toEqual([]); // PR-370: a skip emits no recheck phase
     expect(r.emitted).toHaveLength(1);
     expect(r.emitted[0]).toMatchObject({ type: "warning", code: RECHECK_SKIPPED_STOPPED_CODE });
     const msg = r.emitted[0]?.type === "warning" ? r.emitted[0].message : "";
-    expect(msg).toContain("a SIGTERM or SIGINT (R955)");
+    expect(msg).toContain("a SIGTERM, SIGINT or SIGHUP (R955)");
     expect(msg).toContain("1 withheld kill(s) stay error");
     expect(r.summary).toEqual({
       targets: 1,
       recovered: 0,
-      skipped: "stopped by a SIGTERM or SIGINT (R955)",
+      skipped: "stopped by a SIGTERM, SIGINT or SIGHUP (R955)",
     });
   });
 
@@ -217,7 +222,7 @@ describe("runWithheldRecheck: the first signal during the recheck (amendment 1)"
     expect(r.phases).toEqual(["phase-entered", "phase-left"]); // entered before the close, so it pairs
     expect(r.emitted).toHaveLength(1);
     expect(r.emitted[0]).toMatchObject({ type: "warning", code: RECHECK_SKIPPED_STOPPED_CODE });
-    expect(r.summary.skipped).toContain("SIGTERM or SIGINT");
+    expect(r.summary.skipped).toContain("SIGTERM, SIGINT or SIGHUP");
   });
 
   test("a stop signal that never fired: the rows are rechecked (control)", async () => {
@@ -290,6 +295,42 @@ describe("registerProcessStopSignal: the second signal (PR-277 part 2)", () => {
       off();
     }
   });
+
+  test("R1587: SIGHUP stops the run as SIGTERM does, but only where it is not ignored", () => {
+    for (const taken of [true, false]) {
+      const before = process.listenerCount("SIGHUP");
+      const off = registerProcessStopSignal(
+        () => {},
+        () => {},
+        { hangupStops: () => taken },
+      );
+      expect(process.listenerCount("SIGHUP") - before).toBe(taken ? 1 : 0);
+      off();
+      expect(process.listenerCount("SIGHUP")).toBe(before);
+    }
+  });
+
+  // `nohup lethal run` must go on when the terminal closes; a handler would undo the ignore that nohup set.
+  test.skipIf(process.platform !== "linux")(
+    "R1587: under a real nohup SIGHUP is left alone; without it, it is taken",
+    () => {
+      const script = `import { hangupStops } from ${JSON.stringify(join(import.meta.dir, "../src/orchestrator.ts"))}; process.stderr.write(String(hangupStops()));`;
+      const run = (before: string[]) =>
+        Bun.spawnSync([...before, process.execPath, "-e", script], {
+          stdin: "ignore",
+          stdout: "pipe",
+          stderr: "pipe",
+        }).stderr.toString();
+      // The test runner itself may have been started under nohup, so the other side is read from a file.
+      expect(run(["nohup"])).toEndWith("false");
+      expect(hangupStops("/no/such/file")).toBe(false);
+      const status = join(scratch("lethal-hup-"), "status");
+      writeFileSync(status, "SigBlk:\t0000000000000000\nSigIgn:\t0000000001001000\n");
+      expect(hangupStops(status)).toBe(true);
+      writeFileSync(status, "SigIgn:\t0000000001001001\n");
+      expect(hangupStops(status)).toBe(false);
+    },
+  );
 
   test("the exit code is the time-budget stop's", () => {
     expect(SIGNAL_STOP_EXIT_CODE).toBe(TIME_BUDGET_EXIT_CODE);

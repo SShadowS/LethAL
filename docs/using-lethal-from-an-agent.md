@@ -290,7 +290,19 @@ file. With the key absent, LethAL uses the sidecar the update script built besid
 build (`<build folder>/dotnet-sidecar/AlDotNetSidecar.dll`, named in `.gated`).
 **Passing no sidecar does not switch .NET off (R1351).** With the key set to `false`, or with no sidecar to pass, al-runner
 picks its own: the file beside its binary, whatever its sha256, else the helper inside its own binary, which it builds once
-into its cache with the installed .NET 8 SDK. Without that SDK, a test that reaches a .NET type is refused (`dotnet-unavailable`). So:
+into its cache with the installed .NET 8 SDK. Without that SDK, a test that reaches a .NET type is refused (`dotnet-unavailable`).
+**al-runner must also know which .NET version the BC build uses (R1585).** It reads that from a file of the build in its cache, and
+downloads the file at the first .NET call. If it cannot get the file, it refuses every test that calls .NET. Then LethAL prints the
+warning `al-runner-v3-dotnet-refused` once per run, with the number of tests for each cause and what to do:
+- `offline`: the file is not in the cache, and `downloadDemoData` is `false`. Run once with `true`, or copy the file to the path in the
+  warning, from an installation of that BC build. An offline run also says this once after its first call to al-runner, even when no test calls .NET;
+- `withdrawn`: Microsoft no longer publishes that build. Set `alRunnerV3.bcVersion` to one that it does publish, or copy the file there yourself;
+- `not-determined`: another reason, in al-runner's own words.
+
+After you copy the file, start a new run: a `--resume` can keep the old refusals. The file gives only the .NET version. A test that uses one
+of BC's own assemblies also needs that assembly, from a folder in `assemblyProbingPaths`.
+
+For the sidecar this means:
 - a sidecar beside the binary that no longer has the sha256 `.gated` recorded stops the run (`al-runner-v3-dotnet-sidecar-changed`),
   also with `false`: al-runner would load a file that no gate measured. Put the recorded file back, gate the build again, or name a sidecar;
 - a missing one is the warning `al-runner-v3-dotnet-sidecar-unusable` (none with `false`): the run goes on with the helper inside the binary;
@@ -462,7 +474,7 @@ The `instead` column is guidance.
 | `1` | Error, including an argv the parse refuses. The message is on stderr. |
 | `3` | **Quarantined.** The run refused to vouch for its own verdicts. On `al-runner-v3` also: an error ended the run after its first verdict. `quarantined.reason` names the error and says whether the verdicts so far stand; `--resume` goes on from them. When it says they were taken back and none is left, `--resume` finds nothing to continue: run from scratch (R1432). |
 | `4` | **Nothing scored.** Every mutant errored; the run measured nothing. With `--changed-tests`: every answer is "not known", or a changed test does not pass and the others decide nothing. |
-| `7` | **Time budget reached.** `--time-budget` ran out; the report is partial, so run with `--resume` to continue (with a new `--progress-out` path: a resume refuses a file that already holds events, R1253). A `--changed-tests` run cannot be resumed: run it again. |
+| `7` | **Time budget reached.** `--time-budget` ran out; the report is partial, so run with `--resume` to continue (with a new `--progress-out` path: a resume refuses a file that already holds events, R1253). A `--changed-tests` run cannot be resumed: run it again. Also when the rechecks after the main pass were stopped (`recheckUnfinished`, R1587). |
 | `8` | **No mutable lines.** `--lines` or `--changed-since` kept no mutation site; nothing ran and no report is written (`--dry-run` exits `8` too). A CI can treat it as a pass, but only for the app code: changed tests are not measured. With `--changed-since` the message says how many test files changed, or that LethAL could not check. Lines whose sites LethAL refused (hang-capable, an undecided `#if`) exit `1`, not `8`. With `--operator` or `--exclude-operator` an earlier check can exit `1` first. `--changed-tests` exits `8` when no test changed (no report), and when the changed tests pass and decide nothing (with a report). |
 | `9` | **Survivors on the changed lines.** Only with `--fail-on-survivors`, which is refused (exit `1`) without `--lines` or `--changed-since`. Survivors that al-runner-v3 caveats are listed apart and do not count. Advisory by default. |
 | `10` | **Prune audit mismatch.** Only with the bcdev reach prune in mode `on`: an audit found a dropped test that failed under a mutation or reached its line, so every pruned survivor is an `error` (`prune-unchecked`) and the survivor list is not complete (`validity.caveats` carries `prune-audit-mismatch`). Quarantine (`3`) wins over it; it wins over `4`, `7` and `9`. |
@@ -479,7 +491,7 @@ calls are made, no mutant of that batch is scored, and the report's `timeBudget.
 many baseline tests ran (`testsRun`) of how many (`testsTotal`); the exit code is still `7`. A baseline
 cut short is not stored, so `--resume` runs it again (raise `--time-budget` or narrow the run).
 
-A SIGTERM or SIGINT spends the same budget (R955), with or without `--time-budget`: the run stops at its next
+A SIGTERM, SIGINT or, on Linux, SIGHUP (a closed terminal; a run under `nohup` goes on, R1587) spends the same budget (R955), with or without `--time-budget`: the run stops at its next
 check, writes its normal `--out` report with `timeBudget.stoppedBySignal: true` (`budgetSeconds` is 0 when no
 budget was given), and exits `7`. A second signal while it stops gives the report 10 s more, and a
 third ends the process at once. A signal less than 1 s after one that counted is ignored (R1426), so press Ctrl-C again after a moment. An alc ended
@@ -586,7 +598,19 @@ enforced.
 mode the run used; a report written before it existed has none. `coverageOffFiles` is present only
 when LethAL itself turned coverage off for the run.
 
+`recheckUnfinished` (caveat `recheck-unfinished`, R1587) says that the report is not final. al-runner-v3 repeats some
+rows after the main pass (the rechecks), and LethAL writes `--out` once before them, so a run that is ended there still
+leaves a report. `withheld` and `shaped` count the rows that wait for an answer; `stoppedBy` names what stopped them and
+is missing when the process simply ended.
+
 #### Report notes (guidance)
+
+**A report with `recheckUnfinished`:** a withheld kill in it still reads `error`, and a survivor may turn out to be
+killed. Continue the run with `--resume`; it repeats only the rows without a final answer and the rechecks, and replaces
+`--out`. Two runs cannot be resumed and must be run again: a `--changed-tests` run, and one whose rows are all `error`. The
+first line of the console output says which it is. The exit code is `7` when something stopped the rechecks. `campaign`, `confirm-merge`, `--confirm-from` and the hybrid commands refuse such a report. The final report
+replaces the first one whole: LethAL writes it under a new name in the same folder and renames it. For a pipe or a
+device (`--out /dev/stdout`) only the final report is written.
 
 The report is the full result: every mutant with its verdict, location, operator, covering tests
 and coverage attribution. This is the artifact to archive.
@@ -632,8 +656,10 @@ placeholder), when no other code ran just before it. A lost answer looks the sam
   permission refusals and tests whose body never ran.
 - **Why they did not run (al-runner-v3, R1461):** `notRunCauses` groups the same tests by cause. A group is the tests
   al-runner refused because one earlier test of their codeunit changed a number sequence or an isolated storage key
-  that existed before it (`codeunit`, `earlierTest`, `changed`, `name`, `tests`). `notRecognised` holds every other test
-  of the list: timeouts, other refusals, and any refusal text LethAL does not recognise. The groups and `notRecognised`
+  that existed before it (`codeunit`, `earlierTest`, `changed`, `name`, `tests`). `dotnet` (R1585, only when there are such
+  tests) holds the tests refused because al-runner could not run .NET, by `cause`: `offline`, `withdrawn` or
+  `not-determined`. `notRecognised` holds every other test
+  of the list: timeouts, other refusals, and any refusal text LethAL does not recognise. The three
   add up to `notRunAtBaseline` exactly. The banner prints the total, up to 5 groups of 2 or more tests, and the
   "cause not recognised" count. It is read from al-runner's message text, so a reworded text lands in `notRecognised`.
   It only regroups names already listed: no verdict and no count changes.

@@ -113,7 +113,8 @@
               "prune-audit-mismatch",
               "bc-reach-prune-sampled",
               "runtime-untested",
-              "unjudged-mismatch"
+              "unjudged-mismatch",
+              "recheck-unfinished"
             ]
           }
         },
@@ -250,6 +251,25 @@
               }
             }
           }
+        }
+      }
+    },
+    "recheckUnfinished": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "withheld",
+        "shaped"
+      ],
+      "properties": {
+        "withheld": {
+          "type": "number"
+        },
+        "shaped": {
+          "type": "number"
+        },
+        "stoppedBy": {
+          "type": "string"
         }
       }
     },
@@ -2483,6 +2503,86 @@
                 }
               }
             }
+          }
+        },
+        "dotnet": {
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "cause",
+                  "build",
+                  "missingFile",
+                  "tests"
+                ],
+                "properties": {
+                  "cause": {
+                    "const": "offline"
+                  },
+                  "build": {
+                    "type": "string"
+                  },
+                  "missingFile": {
+                    "type": "string"
+                  },
+                  "tests": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "cause",
+                  "build",
+                  "tests"
+                ],
+                "properties": {
+                  "cause": {
+                    "const": "withdrawn"
+                  },
+                  "build": {
+                    "type": "string"
+                  },
+                  "tests": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "cause",
+                  "reason",
+                  "tests"
+                ],
+                "properties": {
+                  "cause": {
+                    "const": "not-determined"
+                  },
+                  "reason": {
+                    "type": "string"
+                  },
+                  "tests": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            ]
           }
         },
         "notRecognised": {
