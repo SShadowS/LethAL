@@ -61,6 +61,8 @@ ${Object.entries(methods)
 interface Behaviour {
   readonly enters: readonly Proc[];
   readonly kills: readonly Proc[];
+  /** The line of `Zed` whose mutants it does not kill. */
+  readonly spares?: number;
   readonly red?: true;
 }
 type Behaviours = Readonly<Record<string, Behaviour>>;
@@ -159,7 +161,11 @@ class Stub implements ExecutionBackend {
     const at = active?.procedureName as Proc | undefined;
     this.ran.at(-1)?.push(at === undefined ? ref.method : `${ref.method}@${at}`);
     this.onRun(ref.method, this);
-    const fails = does.red === true || (at !== undefined && does.kills.includes(at));
+    const kills =
+      at !== undefined &&
+      does.kills.includes(at) &&
+      !(at === "Zed" && active?.startLine === does.spares);
+    const fails = does.red === true || kills;
     return {
       ref,
       outcome: fails ? "fail" : "pass",
@@ -238,10 +244,10 @@ async function world() {
       suite(50200, methods).replace("Tests 50200", "Renamed"),
     );
   // A second object of the app, so a batch of its own.
-  const zed = () =>
+  const zed = (statements = 1) =>
     Bun.write(
       join(projectDir, "Zed.Codeunit.al"),
-      'codeunit 50101 "Zed"\n{\n    procedure Zed()\n    var\n        X: Integer;\n    begin\n        X := 1;\n    end;\n}\n',
+      `codeunit 50101 "Zed"\n{\n    procedure Zed()\n    var\n        X: Integer;\n    begin\n${"        X := 1;\n".repeat(statements)}    end;\n}\n`,
     );
   const namesake = () =>
     Bun.write(
@@ -332,7 +338,7 @@ describe("--changed-tests, a whole session", () => {
     expect(text).toMatch(
       /\n {4}M\d+ App\.Codeunit\.al:\d+ App\.Lost .*, killed by Tests 50200\.T then\n/,
     );
-    expect(text).toContain(`${held} held (`);
+    expect(text).toContain(`${held} held, not measured now (`);
     expect(text).toContain(`${of("Open").length} now killed by them`);
     expect(text).not.toContain("planned mutant(s) are not in this report");
     expect(text).not.toContain("kills not known");
@@ -376,7 +382,7 @@ describe("--changed-tests, a whole session", () => {
     await w.tests({ T: 2, N: 1 });
     await seenByNone(1);
     const lone = renderConsole((await w.run(BEFORE, flag)).report);
-    expect(lone).toContain(`${held} held, but not fully proven (edited test code that no test`);
+    expect(lone).toContain(`${held} held, not measured now and not fully proven (edited test code`);
     expect(lone).toMatch(/no test is seen to reach; .*:\n {4}.*50210/);
 
     await w.app(2);
@@ -674,6 +680,105 @@ describe("--changed-tests, a whole session", () => {
     const alone = await go(["Lost"]);
     expect([alone.older.kills.inDoubt, alone.answers.length]).toEqual([lost, 0]);
     expect(alone.exit).toBe(4);
+  });
+
+  describe("R1571: another LethAL made the older run, and two equal statements stand in one procedure", () => {
+    const OTHER =
+      "another LethAL made that run, and it may have put another change in the same place";
+    /** `Zed`'s two statements are on lines 7 and 8; its block, on 6, is the only one like it. */
+    const twin = (r: { readonly procedureName?: string | null; readonly line: number }) =>
+      r.procedureName === "Zed" && r.line > 6;
+    /** `then`: who enters and kills `Zed` in the older run, 2. */
+    const older = async (then: "T" | "U") => {
+      const w = await world();
+      await w.zed(2);
+      const add = (b: Behaviour | undefined): Behaviour => ({
+        enters: [...(b?.enters ?? []), "Zed"],
+        kills: [...(b?.kills ?? []), "Zed"],
+      });
+      const does: Behaviours = { ...BEFORE, [then]: add(BEFORE[then]) };
+      await w.run(does);
+      const lines = w.store
+        .mutantVerdicts(2)
+        .filter(twin)
+        .map((r) => r.line)
+        .sort();
+      expect(new Set(lines)).toEqual(new Set([7, 8]));
+      const set = (assign: string) => w.store.db.run(`UPDATE runs SET ${assign} WHERE id = 2`);
+      set("build_inputs = json_set(build_inputs, '$.lethal', 'another')");
+      await w.tests({ T: 2, N: 1 });
+      return { w, does, set, twins: lines.length };
+    };
+    const section = async (
+      w: Awaited<ReturnType<typeof world>>,
+      does: Behaviours,
+      note?: string,
+    ) => {
+      const { report } = await w.run(does, flag, (_method, backend) => {
+        backend.note = note;
+      });
+      const c = report.changedTests;
+      if (c?.older === undefined) throw new Error("no section");
+      expect(c.planned).toMatchObject({ olderRun: 2, otherLethal: true });
+      return { older: c.older, text: renderConsole(report) };
+    };
+    const open = (o: Awaited<ReturnType<typeof section>>["older"]) =>
+      o.notKnown.filter((r) => r.procedureName === "Zed");
+
+    test("the same numbering: each kill has its own mutant and still holds, counted apart and not measured", async () => {
+      const { w, does } = await older("U");
+      const { older: o, text } = await section(w, does);
+      expect(open(o)).toEqual([]);
+      expect(o.kills).toMatchObject({ held: 0, notKnown: 0 });
+      expect(o.kills.heldApart).toBeGreaterThan(0);
+      expect(o.apart).toEqual([OTHER]);
+      expect(text).toContain(`held, not measured now and not fully proven (${OTHER});`);
+      expect(text).toContain("0 held, not measured now (an unchanged test");
+    });
+
+    test.each([
+      ["another source", "generation_source_sha256 = 'x'"],
+      ["another dependency", "dependency_source_sha256 = 'x'"],
+      ["another numbering", "numbering_digest = 'x'"],
+      ["no numbering recorded", "numbering_digest = NULL"],
+      ["another twin list", "twin_tuples = json_insert(twin_tuples, '$[#]', 'x')"],
+      ["another hidden place", "carry_hidden = json_insert(carry_hidden, '$.tuples[#]', 'x')"],
+      ["another hidden file", "carry_hidden = json_insert(carry_hidden, '$.files[#]', 'x.al')"],
+    ])("%s: which of the two it is cannot be told", async (_what, assign) => {
+      const { w, does, set, twins } = await older("U");
+      set(assign);
+      const { older: o } = await section(w, does);
+      expect(open(o).map((r) => [r.why, r.mutants.length])).toEqual(
+        Array(twins).fill([WHY.notProven, 2]),
+      );
+    });
+
+    test.each([7, 8])(
+      "the lost one of the two is named, on line %d, and not its neighbour",
+      async (lost) => {
+        const { w, does } = await older("T");
+        const T: Behaviour = {
+          enters: ["Lost", "Open", "Zed"],
+          kills: ["Lost", "Zed"],
+          spares: lost,
+        };
+        const { older: o, text } = await section(w, { ...does, T });
+        const zed = o.settled.filter(twin);
+        expect(new Set(zed.map((r) => `${r.line} ${r.now} ${r.mutants.length}`))).toEqual(
+          new Set([`${lost} not-killed 1`, `${lost === 7 ? 8 : 7} killed 1`]),
+        );
+        expect(text).toMatch(new RegExp(`LOST.*\\n {4}M\\d+ Zed\\.Codeunit\\.al:${lost} `));
+        expect(text).toContain(`About the lost kills and those in doubt: ${OTHER}.`);
+
+        // The same with a refused test that runs the procedure (R1570).
+        const note = "[v3-refused-test-reached] Tests 50299.R: refused";
+        const marked = (await section(w, { ...does, T }, note)).older;
+        expect(new Set(marked.inDoubt.map((r) => `${r.procedureName} ${r.line}`))).toEqual(
+          new Set([`Zed ${lost}`]),
+        );
+        expect(marked.kills.lost).toBe(0);
+      },
+    );
   });
 
   test("R1554: an older kill by time-out is held only under a limit that the user set", async () => {

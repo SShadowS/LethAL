@@ -199,7 +199,10 @@ report, not a score: `mutationScore` is null.
   - `killed`: a test killed it in this run too.
   - `held`: not measured. An unchanged test had killed it, passes now and still enters its procedure, which did not
     change.
-  - `heldApart`: the same, but `older.apart` says why that is no full proof here, for example because the app changed.
+  - `heldApart`: not measured either, and `older.apart` says why it is no full proof here, for example because the app
+    changed. After an update of LethAL it says that the other LethAL may have put another change in the same place (R1571).
+    That holds for the lost kills too: such an older kill was of another mutant. If the update moved the numbering of the
+    mutants, equal statements in one file cannot be told apart, and their kills are `notKnown`.
   - `notKnown`: everything else. `older.notKnown` names each one and says why. Never read it as "still killed".
 - `older.errors` counts the older run's errors the same way. None of them is a lost kill: nobody knows whether a test had
   killed it.

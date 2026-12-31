@@ -251,12 +251,16 @@ export const checkedRecord = (
   },
 });
 
+/** R1571: the numbering names the place, and nothing recorded holds the text that the other LethAL put there. */
+const OTHER_LETHAL =
+  "another LethAL made that run, and it may have put another change in the same place";
+
 /** Why "an unchanged test had killed it and still passes" is no full proof in this run. */
 const apartOf = (p: ChangedTestsPlanned): string[] => [
   ...(p.appChanged
     ? ["the app changed, so nobody knows whether that test still runs the mutant's line"]
     : []),
-  ...(p.otherLethal ? ["another LethAL made that run"] : []),
+  ...(p.otherLethal ? [OTHER_LETHAL] : []),
   ...(p.unseen.length > 0 ? ["edited test code that no test is seen to reach"] : []),
 ];
 
@@ -435,7 +439,7 @@ function olderLines(run: number, o: ChangedTestsOlder): string[] {
   const unnamed = killedNow.filter((r) => r.by === undefined || r.killer === undefined).length;
   const lost = o.settled.filter((r) => r.was === "kill" && r.now !== "killed");
   const lines = [
-    `  Of ${k.all} kill(s) in run ${run}: ${k.lost} LOST, killed by no covering test any more; ${k.inDoubt > 0 ? `${k.inDoubt} SURVIVED NOW, IN DOUBT; ` : ""}${k.killed} still killed (${same} by the same test, ${killedNow.length - same - unnamed} by another, ${unnamed} where that is not known); ${k.held} held (an unchanged test had killed it, passes now and enters its procedure); ${k.heldApart > 0 ? `${k.heldApart} held, but not fully proven (${o.apart.join("; ")}); ` : ""}${k.notKnown} NOT KNOWN.`,
+    `  Of ${k.all} kill(s) in run ${run}: ${k.lost} LOST, killed by no covering test any more; ${k.inDoubt > 0 ? `${k.inDoubt} SURVIVED NOW, IN DOUBT; ` : ""}${k.killed} still killed (${same} by the same test, ${killedNow.length - same - unnamed} by another, ${unnamed} where that is not known); ${k.held} held, not measured now (an unchanged test had killed it, passes now and enters its procedure); ${k.heldApart > 0 ? `${k.heldApart} held, not measured now and not fully proven (${o.apart.join("; ")}); ` : ""}${k.notKnown} NOT KNOWN.`,
     ...shown(lost.map(lostLine)),
     ...markedLine("LOST", lost),
   ];
@@ -445,6 +449,10 @@ function olderLines(run: number, o: ChangedTestsOlder): string[] {
       `  ${k.inDoubt} kill(s) SURVIVED NOW, IN DOUBT, so perhaps lost: no covering test that passes kills it, and a test that al-runner refused runs code of its procedure and was not asked:`,
       ...shown(o.inDoubt.map((r) => `    ${r.mutants.join(", ")} ${place(r)}${killerOf(r)}`)),
       `  The first one's note (the JSON report has each row's): ${doubt.why}`,
+    );
+  if (o.apart.includes(OTHER_LETHAL) && k.lost + k.inDoubt > 0)
+    lines.push(
+      `  About the lost kills and those in doubt: ${OTHER_LETHAL}. Where it did, the older kill was of another mutant, and no test lost it.`,
     );
   if (e.all > 0)
     lines.push(
