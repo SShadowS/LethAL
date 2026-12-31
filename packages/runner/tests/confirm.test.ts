@@ -2012,6 +2012,26 @@ describe("mergeConfirmation: every join refusal is made by name", () => {
     expect(renderConfirmation(same).join("\n")).not.toContain("dependency-symbols-differ");
   });
 
+  test("R1584: a needed package with another version is named and refuses nothing; without the lists it is not known", () => {
+    const p = ok();
+    const packagesAt = (version: string) => ({
+      appRead: true,
+      packages: [
+        { id: "l", name: "Lib", publisher: "Maker", versions: [version], usedBy: "app" as const },
+      ],
+    });
+    // confirm-merge ties bc.json to v3.json's bytes, so only the BC side can be given after the fact.
+    const unknown = renderConfirmation(merge(p)).join("\n");
+    expect(unknown).toContain("dependency packages: not known whether they differ");
+    const v3 = { ...p.v3, dependencyPackages: packagesAt("1.0.0.0") } as SessionReport;
+    const c = merge({ ...p, v3, bc: { ...p.bc, dependencyPackages: packagesAt("2.0.0.0") } });
+    expect(c.dependencyPackages?.differences).toMatchObject([
+      { kind: "version", name: "Lib", alRunner: ["1.0.0.0"], bc: ["2.0.0.0"] },
+    ]);
+    expect(renderConfirmation(c).join("\n")).toContain("al-runner 1.0.0.0, BC 2.0.0.0");
+    expect(c.totals).toEqual(merge(p).totals);
+  });
+
   test("PR-177 review: an absent dependency sha on one side or both is flagged, never read as the same", () => {
     const p = ok();
     const { dependencySourceSha256: _v3, ...v3NoDep } = p.v3 as SessionReport & {

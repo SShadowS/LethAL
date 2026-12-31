@@ -6,6 +6,7 @@ import { pruneUncheckedNote } from "./bc-reach-prune";
 import type { LethalBuild } from "./build-info";
 import { type ChangedTestsRecord, foldChangedTests } from "./changed-tests-report";
 import type { ConfirmGiven, ConfirmRecord } from "./confirm";
+import type { DependencyPackages } from "./dependency-packages";
 import type { DependencyReportSourceRecord } from "./dependency-report-source";
 import type { EquivalenceMark } from "./equivalence-marks";
 import type { PruneAuditReport, RunEvent } from "./events";
@@ -380,6 +381,8 @@ export interface FoldedReport {
   readonly otherFiles?: OtherFiles;
   /** R1574 — see `SessionReport.lethal`. */
   readonly lethal?: LethalBuild;
+  /** See `SessionReport.dependencyPackages`. */
+  readonly dependencyPackages?: DependencyPackages;
   /** PR-559 — see `SessionReport.bcBuild` / `controlVersion`. */
   readonly bcBuild?: string;
   readonly controlVersion?: string;
@@ -757,6 +760,7 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
   let testSourceSha256: string | undefined;
   let otherFiles: OtherFiles | undefined;
   let lethal: LethalBuild | undefined;
+  let dependencyPackages: DependencyPackages | undefined;
   let bcBuild: string | undefined; // PR-559
   let controlVersion: string | undefined;
   let testAlSetSha256: string | undefined;
@@ -1081,6 +1085,7 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
         totalMs = e.elapsedMs;
         otherFiles = e.otherFiles;
         lethal = e.lethal;
+        dependencyPackages = e.dependencyPackages;
         break;
       case "tests-testpage-refused":
         // R-236c: the session's scan. The Set means a baseline row naming the same test adds
@@ -1869,6 +1874,7 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
     ...(testSourceSha256 !== undefined ? { testSourceSha256 } : {}),
     ...(otherFiles !== undefined ? { otherFiles } : {}),
     ...(lethal !== undefined ? { lethal } : {}),
+    ...(dependencyPackages !== undefined ? { dependencyPackages } : {}),
     ...(bcBuild !== undefined ? { bcBuild } : {}),
     ...(controlVersion !== undefined ? { controlVersion } : {}),
     ...(testAlSetSha256 !== undefined ? { testAlSetSha256 } : {}),

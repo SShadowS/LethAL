@@ -23,6 +23,7 @@ import type {
 import type { LethalBuild } from "./build-info";
 import { type ChangedTestsRecord, RUN_AGAIN, changedTestsLines } from "./changed-tests-report";
 import type { ConfirmRecord } from "./confirm";
+import type { DependencyPackages } from "./dependency-packages";
 import type { DependencyReportSourceRecord } from "./dependency-report-source";
 import {
   EQUIVALENCE_MARKS_FILENAME,
@@ -2701,6 +2702,15 @@ export interface SessionReport {
    */
   readonly lethal?: LethalBuild;
   /**
+   * The packages that the test app and the app under test need, directly or through another package, with the version
+   * this run used. `confirm-merge` and `hybrid-merge` name the ones that differ between the two runs, and refuse
+   * nothing. Microsoft's packages are compared by version only. For the others the AL source files are compared too, when
+   * both packages hold them; a change in a layout, a permission file or the manifest alone is not seen. Absent when the
+   * run could not prove which test app it ran or could not read a package, when the check after the last test
+   * warned `installed-apps-changed-during-run`, and on an older report: "not known".
+   */
+  readonly dependencyPackages?: DependencyPackages;
+  /**
    * PR-558 (N9): `alSourceSetSha256` (published-test-app.ts) over the local test folder's .al files: a CONTENT set,
    * paths ignored, so it compares with `publishedTestAlSetSha256`. Absent when the folder could not be read.
    */
@@ -5006,6 +5016,9 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
     ...(input.testSourceSha256 !== undefined ? { testSourceSha256: input.testSourceSha256 } : {}),
     ...(input.otherFiles !== undefined ? { otherFiles: input.otherFiles } : {}), // R1567
     ...(input.lethal !== undefined ? { lethal: input.lethal } : {}), // R1574
+    ...(input.dependencyPackages !== undefined
+      ? { dependencyPackages: input.dependencyPackages }
+      : {}),
     ...(input.bcBuild !== undefined ? { bcBuild: input.bcBuild } : {}), // PR-559
     ...(input.controlVersion !== undefined ? { controlVersion: input.controlVersion } : {}),
     ...(input.testAlSetSha256 !== undefined ? { testAlSetSha256: input.testAlSetSha256 } : {}),

@@ -31,6 +31,11 @@ import {
 } from "./al-runner-v3-backend";
 import { type BackendKind, isBcdev } from "./backend";
 import type { LethalBuild } from "./build-info";
+import {
+  type DependencyComparison,
+  compareDependencyPackages,
+  dependencyLines,
+} from "./dependency-packages";
 import type { OtherFiles } from "./files-in-app";
 import { resolveKiller } from "./hybrid-gate";
 import { keyOf } from "./mutant-key";
@@ -811,6 +816,8 @@ export interface Confirmation {
   readonly flags: readonly ConfirmationArtifactFlag[];
   /** Each run's `dependencySourceSha256`; a side that recorded none is absent. */
   readonly dependencySourceSha256: { readonly v3?: string; readonly bc?: string };
+  /** The needed packages that differ between the two runs. Absent only in an artifact from an older LethAL. */
+  readonly dependencyPackages?: DependencyComparison;
   readonly seed: string;
   readonly mutants: readonly ConfirmationMutant[];
   readonly totals: ConfirmationTotals;
@@ -966,6 +973,7 @@ export function mergeConfirmation(p: MergeInput): Confirmation {
       ...(v3Dep !== undefined ? { v3: v3Dep } : {}),
       ...(bcDep !== undefined ? { bc: bcDep } : {}),
     },
+    dependencyPackages: compareDependencyPackages(v3.dependencyPackages, bc.dependencyPackages),
     seed: block.seed,
     mutants,
     totals: totalsOf(mutants, v3, notedOf([...settled.values()], v3, bc), choice !== undefined),
@@ -1317,6 +1325,7 @@ export function renderConfirmation(c: Confirmation): string[] {
       `dependency-symbols-differ: v3 read dependency symbols ${c.dependencySourceSha256.v3 ?? "absent"}, BC ${c.dependencySourceSha256.bc ?? "absent"}; the two runs read different symbol builds, so a difference between them can come from that.`,
     );
   }
+  if (c.dependencyPackages !== undefined) lines.push(...dependencyLines(c.dependencyPackages));
   const s = c.sample;
   if (s.verdict === "disagreement") {
     lines.push(

@@ -321,6 +321,7 @@ import {
   scopeOfRun,
 } from "./confirm";
 import { rewriteControlAddInPaths } from "./controladdin-paths";
+import type { DependencyPackages } from "./dependency-packages";
 import {
   type DependencyReportSourceRecord,
   dependencyReportReader,
@@ -10663,6 +10664,8 @@ async function runSessionBody(
   let digestedInstalled: InstalledAppsRead | undefined = testDigestInstalled;
   // R687: set when the list moved before the lease (S3) or the after-run check found it moved (S2).
   let installedMoved = false;
+  // R1584: set by the after-run check alone. The dependency packages were read at the start, so then they are not known.
+  let installedMovedInRun = false;
   const installedEnvApps = (envPublishes?.apps ?? []).map((a) => a.id);
   // R389: the session's closed-world answer, bound into every test-app hash it reads or records.
   const sessionClosedWorld = pendingClosedWorld?.guard.closedWorld ?? OPEN_WORLD;
@@ -10704,7 +10707,7 @@ async function runSessionBody(
   ) {
     const got = await takeTestAppDependencies(cfg, "not-published", sourceSnapshot);
     if ("deps" in got) {
-      alRunnerTestApp = { hash: provenTestAppHash, bytesHash: provenTestAppBytes, deps: got.deps };
+      alRunnerTestApp = { hash: provenTestAppHash, bytesHash: provenTestAppBytes, ...got };
     } else
       warnTestAppDependenciesUnproven(
         emit,
@@ -12089,7 +12092,7 @@ async function runSessionBody(
     let readBack: PublishedTestSources | undefined;
     let readBackProof: { readonly proven: true } | { readonly why: string } | undefined;
     // R496: the read-back's dependency fingerprint, taken after the hook it awaited.
-    let readBackDeps: { readonly deps: string } | { readonly why: string } | undefined;
+    let readBackDeps: Awaited<ReturnType<typeof takeTestAppDependencies>> | undefined;
     if (envPublishes !== undefined) {
       const afterRead = await fetchPublishedTestApp(cfg);
       const after = await reportPublishedTestApp(
@@ -12130,7 +12133,7 @@ async function runSessionBody(
         after.packageHash !== undefined &&
         readBackDeps !== undefined &&
         "deps" in readBackDeps
-          ? { hash: proven, bytesHash: after.packageHash, deps: readBackDeps.deps }
+          ? { hash: proven, bytesHash: after.packageHash, ...readBackDeps }
           : undefined;
       // R486/R492: the row records the test app that ran, or NULL ("unknown"), never the outgoing
       // one and never an unproven one. R496: with its dependency fingerprint, or nothing.
@@ -12256,7 +12259,7 @@ async function runSessionBody(
           historyTestApp = {
             hash: provenTestAppHash,
             bytesHash: provenTestAppBytes,
-            deps: got.deps,
+            ...got,
           };
         } else {
           // In one step: no identity, no digests, one warning; `historyTestApp` stays undefined.
@@ -14218,6 +14221,7 @@ async function runSessionBody(
     }
     if (unknown !== undefined) warnNoTestDigests(emit, unknown);
     if (changed !== undefined) {
+      installedMovedInRun = true;
       emit({
         type: "warning",
         code: "installed-apps-changed-during-run",
@@ -14483,6 +14487,10 @@ async function runSessionBody(
     elapsedMs: totalMs,
     otherFiles: otherFilesNow(testFilesChanged.length > 0 ? null : testFilesAtStart),
     lethal: lethalNow(),
+    // From the proven identity alone: a run that lost it does not know which packages it ran with.
+    ...(historyTestApp?.packages !== undefined && !installedMovedInRun
+      ? { dependencyPackages: historyTestApp.packages }
+      : {}),
   });
   // buildReport(statics, events) (spec 2026-08-05 §A): the closed statics set this run was GIVEN —
   // the SAME `cfg` fields the `run-configured` event above (~line 1933) was built from, one source,
@@ -16777,6 +16785,7 @@ async function testAppDependencies(
   cfg: SessionConfig,
   pkg: Uint8Array | "not-published",
   source: ReadonlyMap<string, Buffer>,
+  onPackages?: (packages: DependencyPackages) => void,
 ): Promise<string> {
   const fetchPackage = cfg.backend.fetchPublishedAppPackage?.bind(cfg.backend);
   const published = pkg !== "not-published";
@@ -16809,6 +16818,7 @@ async function testAppDependencies(
     microsoft,
     await targetOf(cfg.projectDir, source),
     zipsDir !== undefined ? sourceZipReader(zipsDir) : undefined,
+    onPackages,
   );
 }
 
@@ -16817,9 +16827,13 @@ async function takeTestAppDependencies(
   cfg: SessionConfig,
   pkg: Uint8Array | "not-published",
   source: ReadonlyMap<string, Buffer>,
-): Promise<{ readonly deps: string } | { readonly why: string }> {
+): Promise<Pick<TestAppIdentity, "deps" | "packages"> | { readonly why: string }> {
   try {
-    return { deps: await testAppDependencies(cfg, pkg, source) };
+    let packages: DependencyPackages | undefined;
+    const deps = await testAppDependencies(cfg, pkg, source, (p) => {
+      packages = p;
+    });
+    return { deps, ...(packages !== undefined ? { packages } : {}) };
   } catch (err) {
     if (!(err instanceof DependencyUnreadableError)) throw err;
     return { why: err.message };
