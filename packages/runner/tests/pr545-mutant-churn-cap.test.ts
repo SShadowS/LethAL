@@ -239,7 +239,8 @@ describe("PR-545: the per-mutant cap on live refusal closes", () => {
     expect(capped("M0001")).toBe(false);
   });
 
-  test("a prior non-refusal close on the lane, then refusal closes: the guard trips first, before the mutant reaches the cap", async () => {
+  // R1566: the guard used to trip here on M0001's 8th refusal, one short of the cap that is there for it.
+  test("a prior non-refusal close on the lane, then refusal closes: the mutant reaches its cap, and the guard does not trip", async () => {
     const { r, sunk } = await rigWith((m) => [
       m === "M0001"
         ? refusedA
@@ -263,9 +264,9 @@ describe("PR-545: the per-mutant cap on live refusal closes", () => {
       await liveA(r, "M0001");
       feed();
     }
-    // 2 + 8 = 10 closes: the guard trips on M0001's 8th refusal close, one short of the cap
-    expect(stops).toEqual([CAP - 1]);
-    expect(r.notices.filter((n) => n.startsWith(CAUSE))).toEqual([]);
+    expect(refusals(r, "M0001")).toBe(CAP);
+    expect(stops).toEqual([]);
+    expect((await liveA(r, "M0001")).failureMessage).toContain(CAUSE);
   });
 
   test("a held timeout, then refusals: the refusal closes still count, and the timeout does not exempt the mutant", async () => {
@@ -284,25 +285,21 @@ describe("PR-545: the per-mutant cap on live refusal closes", () => {
     expect((await liveA(r, "M0001")).failureMessage).toContain(CAUSE);
   });
 
-  test("capped mutants back to back: a capped finish does not reset the guard, a clean one does", () => {
-    const capped = new Set(["M0001", "M0002"]);
+  // R1566: a capped finish used to keep the count; capped mutants in a row have a bound of their own now
+  // (r1566-churn-bounds.test.ts).
+  test("a capped finish resets the guard's count of closes, as a clean one does", () => {
+    const capped = new Set(["M0001"]);
     const scored = (id: string) =>
       ({ type: "mutant-scored", mutant: { mutantId: id }, seq: 3 }) as unknown as RunEvent;
     const close = { type: "serve-daemon-closed", lane: 0, reason: "refusal", seq: 2 } as RunEvent;
-    for (const finish of ["event", "lane"] as const) {
+    for (const finish of ["M0001", "M0099", "lane"]) {
       const g = new DaemonChurnGuard((id) => capped.has(id));
       g.see({ type: "phase-entered", phase: "mutants", seq: 1 } as RunEvent);
-      const end = (id: string) => (finish === "event" ? g.see(scored(id)) : g.finished(id));
       for (let i = 0; i < CAP; i++) expect(g.see(close)).toBeUndefined();
-      end("M0001"); // capped: the run of 9 stays
+      if (finish === "lane") g.finished();
+      else expect(g.see(scored(finish))).toBeUndefined();
+      for (let i = 0; i < CAP; i++) expect(g.see(close)).toBeUndefined();
       expect(g.see(close)).toEqual({ lane: 0, closes: V3_DAEMON_CHURN_CLOSES });
-      // a clean finish resets as ever
-      const h = new DaemonChurnGuard((id) => capped.has(id));
-      h.see({ type: "phase-entered", phase: "mutants", seq: 1 } as RunEvent);
-      for (let i = 0; i < CAP; i++) expect(h.see(close)).toBeUndefined();
-      if (finish === "event") h.see(scored("M0099"));
-      else h.finished("M0099");
-      expect(h.see(close)).toBeUndefined();
     }
   });
 
@@ -351,8 +348,9 @@ describe("PR-545: the per-mutant cap on live refusal closes", () => {
     expect(refusals(r, "M0001")).toBe(0);
   });
 
-  test("10 closes over different mutants with no finish: the session guard still trips, and no mutant is capped", async () => {
-    const ids = Array.from({ length: 10 }, (_, i) => `M${String(i + 1).padStart(4, "0")}`);
+  // R1566: 11, not 10: the refusals of ONE mutant (the first) are its cap's to count.
+  test("11 closes over different mutants with no finish: the session guard still trips, and no mutant is capped", async () => {
+    const ids = Array.from({ length: 11 }, (_, i) => `M${String(i + 1).padStart(4, "0")}`);
     const { r, sunk } = await rigWith(
       (m) => [m.startsWith("M") ? refusedA : { method: "A", status: "pass" }, passB],
       ids,
@@ -368,7 +366,7 @@ describe("PR-545: the per-mutant cap on live refusal closes", () => {
         if (s !== undefined) stops.push(s);
       }
     }
-    expect(stops).toEqual([{ lane: 0, closes: V3_DAEMON_CHURN_CLOSES }]);
+    expect(stops).toEqual([{ lane: 0, closes: V3_DAEMON_CHURN_CLOSES, mutants: ids.slice(1) }]);
   });
 
   test("serve-daemon-closed carries mutantId on a live close", async () => {
@@ -495,13 +493,13 @@ class WalkBackend implements ExecutionBackend {
   }
 }
 
-async function walk(b: WalkBackend) {
+async function walk(b: WalkBackend, source = SOURCE) {
   const root = await mkdtemp(join(tmpdir(), "lethal-pr545-"));
   try {
     await initParser();
     const app = { id: "11111111-2222-3333-4444-555555555555", name: "p", publisher: "x" };
     await Bun.write(join(root, "app", "app.json"), JSON.stringify({ ...app, version: "1.0.0.0" }));
-    await Bun.write(join(root, "app", "src", "K.Codeunit.al"), SOURCE);
+    await Bun.write(join(root, "app", "src", "K.Codeunit.al"), source);
     await Bun.write(join(root, "tests", "ATests.Codeunit.al"), TESTS);
     await Bun.write(
       join(root, "tests", "app.json"),
@@ -578,25 +576,34 @@ describe("PR-545: the walk and the session guard", () => {
     expect(scored.find((e) => e.mutant.mutantId === b.order[0])?.verdict).toBe("killed");
   });
 
-  test("capped mutants back to back: the next mutant's first close trips the session guard (the capped finish did not reset it)", async () => {
-    const run = async (capped: boolean) => {
+  // R1566: one refusal of the mutant after a capped one used to stop the whole session.
+  test("a capped mutant, then another's refusal: the session goes on; three capped in a row stop it, and the stop names them", async () => {
+    const run = async (cappedCount: number) => {
       const b = new WalkBackend();
       b.script = (ord, idx) =>
-        ord === 0 && idx === 0
-          ? { closes: CAP, row: "cap" }
-          : ord === 1 && idx === 0
+        ord < cappedCount
+          ? idx === 0
+            ? { closes: CAP, row: "cap" }
+            : { row: "cap" }
+          : idx === 0
             ? { closes: 1 }
             : {};
-      if (capped) b.cappedIds.add("__first__");
-      // the first mutant's id is known only once activated: mark it capped on its activation
+      // a mutant's id is known only once activated: mark it capped on its activation
       const act = b.activate.bind(b);
       b.activate = async (id) => {
         await act(id);
-        if (capped && b.order[0] !== undefined) b.cappedIds.add(b.order[0]);
+        for (const m of b.order.slice(0, cappedCount)) b.cappedIds.add(m);
       };
-      return walk(b);
+      return { b, ...(await walk(b, SOURCE.replace("X * 2", "X * 2 + X * 3 - X * 4"))) };
     };
-    expect((await run(true)).churn).toHaveLength(1);
-    expect((await run(false)).churn).toEqual([]); // a clean finish resets: 9 + 1 never reaches 10
+    const one = await run(1);
+    expect(one.churn).toEqual([]);
+    expect(one.scored.length).toBeGreaterThan(3);
+    const three = await run(3);
+    expect(three.churn).toHaveLength(1);
+    expect(three.scored).toHaveLength(3);
+    const message = three.churn[0]?.type === "warning" ? three.churn[0].message : "";
+    expect(message).toContain(`3 mutants in a row (${three.b.order.slice(0, 3).join(", ")})`);
+    expect(message).toContain(`${CAP} refused requests`);
   });
 });

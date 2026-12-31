@@ -3376,6 +3376,18 @@
             },
             "closes": {
               "type": "number"
+            },
+            "mutants": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "cappedMutants": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
             }
           }
         },

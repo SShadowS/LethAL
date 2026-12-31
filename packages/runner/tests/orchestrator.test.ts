@@ -121,6 +121,8 @@ import {
   targetOf,
 } from "../src/digest-inputs";
 import { discoverTests } from "../src/discovery";
+import { sha256 } from "../src/file-facts";
+import * as filesInAppModule from "../src/files-in-app";
 import { BASE_APPLICATION_ID } from "../src/hybrid-gate";
 // Namespace import purely so the two-batch test can `spyOn` `planArtifacts` — Bun's ESM
 // implementation makes that reach `runSession`'s own intra-module call site, which is the only way
@@ -224,6 +226,9 @@ import {
   testAppPackage,
 } from "./helpers/proven-test-app";
 import { CAUSES, UNREAD } from "./helpers/unread";
+
+/** R1573: the digest input of a test project that holds nothing but AL and its app.json. */
+const NO_OTHER_FILES = sha256("[[],[],{},{}]");
 
 const TARGET_AL = `codeunit 79000 "Sandbox Logic"
 {
@@ -877,6 +882,7 @@ describe("runSession", () => {
           await targetOf(dirs.projectDir),
         ),
         buildInputs: app.buildInputs,
+        testFiles: NO_OTHER_FILES,
       };
     };
 
@@ -893,9 +899,14 @@ describe("runSession", () => {
       dependentCount?: (appId: string) => Promise<number>,
       /** R687: the backend's `installedApps`, if any (al-runner has none). */
       installedApps?: () => Promise<readonly { readonly id: string; readonly version: string }[]>,
+      /** R1573: more files of the test project; those of `own` are the run's own. */
+      more: Readonly<Record<string, string>> = {},
+      own: readonly string[] = [],
     ) {
       const dirs = await makeProject(NEW_AL);
       await Bun.write(join(dirs.testDir, "app.json"), JSON.stringify(testApp));
+      for (const [rel, text] of Object.entries(more))
+        await Bun.write(join(dirs.testDir, rel), text);
       if (dependentCount !== undefined) await distinctTarget(dirs.projectDir);
       const stub = new StubBackend(CAPS_NST, (m) => (m === null ? "pass" : "fail"), [
         "IsOverBudget",
@@ -918,6 +929,7 @@ describe("runSession", () => {
         ...dirs,
         selectorIds,
         emit: [createEmitter([(e) => events.push(e)])],
+        ...(own.length > 0 ? { excludeOutputs: own.map((rel) => join(dirs.testDir, rel)) } : {}),
         ...extra,
       });
       const runId = (store.db.query("SELECT MAX(id) AS id FROM runs").get() as { id: number }).id;
@@ -999,7 +1011,7 @@ describe("runSession", () => {
             installed: installedAppsDigest(rows, OWN),
           }),
         );
-        expect(Object.values(r.store.testDigests(r.runId) ?? {})[0]).toStartWith("v4:");
+        expect(Object.values(r.store.testDigests(r.runId) ?? {})[0]).toStartWith("v5:");
         expect(
           (r.store.testDigestParts(r.runId) as { installed?: unknown }).installed,
         ).toBeDefined();
@@ -1870,6 +1882,54 @@ describe("runSession", () => {
       for (const h of [recordedHash ?? "", ...snapshotHashes])
         expect(h).not.toContain("closed-world");
       store.close();
+    });
+
+    // What verify computes later is `testFilesDigest` of the folder alone, without its own files.
+    for (const [what, ran, same] of [
+      ["the folder's resource: verify finds nothing new", "<a/>", true],
+      ["another resource: verify never finds the test unchanged", "<b/>", false],
+    ] as const)
+      test(`R1573: the published test app holds ${what}`, async () => {
+        const app = pkg({
+          "src/SandboxTests.Codeunit.al": TEST_AL,
+          "resources/expected.xml": ran,
+        });
+        const { dirs, store, runId, digestWarning } = await r372Run(
+          app,
+          {},
+          true,
+          fakeMicrosoftMode(),
+          { ...TESTS_APP, resourceFolders: ["data"] },
+          undefined,
+          undefined,
+          { "data/expected.xml": "<a/>", "data/run.ndjson": "{}" },
+          ["data/run.ndjson"],
+        );
+        expect(digestWarning).toEqual([]);
+        const testFiles = await filesInAppModule.testFilesDigest(dirs.testDir, [
+          join(dirs.testDir, "data", "run.ndjson"),
+        ]);
+        if (testFiles === null) throw new Error("the test project cannot be read");
+        const verifys = testDigestsOfSources([{ path: "old.al", text: TEST_AL }], [K], {
+          ...(await inputsFor(dirs, app)),
+          testFiles,
+        });
+        if (same) expect(store.testDigests(runId)).toEqual(verifys);
+        else expect(store.testDigests(runId)).not.toEqual(verifys);
+        store.close();
+      });
+
+    test("R1573: the test project's other files cannot be read: no digests, and the warning says why", async () => {
+      const read = spyOn(filesInAppModule, "testFilesDigest").mockResolvedValue(null);
+      try {
+        const { store, runId, digestWarning } = await r372Run(OLD_PKG);
+        expect(store.testDigests(runId)).toBeNull();
+        expect(digestWarning).toHaveLength(1);
+        expect(digestWarning[0]).toContain("files other than AL could not be read");
+        store.close();
+      } finally {
+        read.mockRestore();
+      }
     });
 
     test("a backend that publishes nothing (al-runner) still records the disk digests", async () => {
@@ -12190,6 +12250,7 @@ describe("runSession — Layer 5C-B1 Task 8: publish fence + op-gated release (d
           await targetOf(dirs.projectDir),
         ),
         buildInputs: app.buildInputs,
+        testFiles: NO_OTHER_FILES,
       });
     };
     const onlyP = (pkg: Uint8Array) => async () => pkg;
@@ -24837,6 +24898,7 @@ describe("C02-06 Task 5.4: runVerify", () => {
             projectDir,
           ),
           buildInputs: (await readAppJsonInputs(testDir)).buildInputs,
+          testFiles: NO_OTHER_FILES,
         },
       );
       const recorded = fx.store.testDigests(fx.installed.fromRunId);

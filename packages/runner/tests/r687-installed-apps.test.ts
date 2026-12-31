@@ -177,7 +177,7 @@ describe("R687 the I line in the digests and the parts", () => {
     const withI = testDigestsOfModel(m, t, { ...base, installed: x });
     expect(withI.parts.installed).toBe(x.slice(0, 16));
     for (const [k, d] of Object.entries(withI.digests)) expect(without.digests[k]).not.toBe(d);
-    expect(Object.values(without.digests).every((d) => d.startsWith("v4:"))).toBe(true);
+    expect(Object.values(without.digests).every((d) => d.startsWith("v5:"))).toBe(true);
   });
 
   test("the D line (dependencies) is its own input: only the list moving leaves it unchanged", () => {
