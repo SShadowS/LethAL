@@ -33,7 +33,7 @@ import { assertMatchesBaseline, isCoverageMode } from "../itest/baseline-guard";
 import { assertCardinality } from "./campaign-anchors";
 import { type CampaignManifest, resolveRecordsDir } from "./campaign-manifest";
 import { REDACTION_MARKER } from "./explain";
-import type { SessionReport } from "./report";
+import { type SessionReport, refuseUnfinishedRecheck } from "./report";
 import { refuseRetiredV2Report } from "./v2-retired";
 
 // `findRepoRoot`'s public surface (used by nothing outside this module today, per a repo-wide
@@ -80,6 +80,7 @@ export async function freezeStageTo(
   const report = JSON.parse(await readFile(reportPath, "utf8")) as SessionReport;
   // R654 F3: a report of the retired .NET al-runner is refused by name first.
   refuseRetiredV2Report(report, reportPath);
+  refuseUnfinishedRecheck(report, reportPath);
   // R586 (I4): a stage baseline records no backend, so a frozen v3 stage could later "match" a
   // bcdev run. Refused by name in v1; `campaign compare` of a v3 report stays allowed.
   if (report.backend === "al-runner-v3") {

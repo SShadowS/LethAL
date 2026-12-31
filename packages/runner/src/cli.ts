@@ -197,6 +197,7 @@ import type { AppPublisher, SpawnFn } from "./publisher";
 import { QuarantineStore } from "./quarantine-store";
 import { renderConsole, writeJsonReport } from "./report";
 import type { SessionReport } from "./report";
+import { checkOutPath, partialPathOf, reportSaver, rescueSaver } from "./report-save";
 import { quarantineResourceKey } from "./resource-key";
 import { assertResourceSelectorRuntime, runtimeBelow14 } from "./resource-selector";
 import { RunMutantTransport } from "./run-mutant-transport";
@@ -232,6 +233,7 @@ import {
   inputsIdentityOf,
   recheckSiteKey,
   scaledRecheckBudget,
+  stopNameOf,
 } from "./withheld-recheck";
 
 /**
@@ -3998,8 +4000,18 @@ export function v3NestedMethodRunner(
               scale: scale.text,
             }
           : undefined;
+      // R1587: a guard's stop leaves targets open. A signal's is the main session's to see (`stopSignal`).
+      const stoppedBy =
+        tb?.stoppedByMemory !== undefined || tb?.stoppedByDaemonChurn !== undefined
+          ? stopNameOf({
+              signalled: false,
+              memory: tb.stoppedByMemory,
+              churn: tb.stoppedByDaemonChurn,
+            })
+          : undefined;
       return {
         ...(budgetSpent !== undefined ? { budgetSpent } : {}),
+        ...(stoppedBy !== undefined ? { stoppedBy } : {}),
         budgetScale: scale.text,
         rows: report.mutants,
         baseline: events.flatMap((e) =>
@@ -5324,7 +5336,7 @@ export function runOutputPaths(
     ...(parsed.dbPath !== undefined
       ? [parsed.dbPath, `${parsed.dbPath}-wal`, `${parsed.dbPath}-shm`, `${parsed.dbPath}-journal`]
       : []),
-    ...(parsed.outPath !== undefined ? [parsed.outPath] : []),
+    ...(parsed.outPath !== undefined ? [parsed.outPath, partialPathOf(parsed.outPath)] : []), // R1587: its first name
     ...(parsed.progressOutPath !== undefined ? [parsed.progressOutPath] : []),
     ...(parsed.configPath !== undefined ? [parsed.configPath] : []),
   ];
@@ -5831,6 +5843,11 @@ export async function runFromCliWithAccept(
               ...mainConfig,
               ...(recheck !== undefined ? { recheck } : {}),
               ...(shapedRecheck !== undefined ? { shapedRecheck } : {}),
+              // R1587: here, never in `mainConfig`: the nested recheck sessions get that, and would write over `--out`.
+              ...(parsed.outPath !== undefined
+                ? { saveReport: reportSaver(parsed.outPath, parsed.dbPath) }
+                : {}),
+              rescueReportInputs: rescueSaver(parsed.dbPath),
             });
           } finally {
             // Best-effort cleanup — mirrors orchestrator.ts's own posture (~line 2056: "deliberately
@@ -8195,6 +8212,7 @@ export async function runAndReport(
   parsed: RunCliConfig,
   deps: Parameters<typeof runFromCliWithAccept>[1] = {},
 ): Promise<number> {
+  if (parsed.outPath !== undefined) checkOutPath(parsed.outPath, (l) => console.warn(l)); // R1587
   const { report, accept, acceptError } = await runFromCliWithAccept(parsed, deps);
   console.log(renderConsole(report, parsed.outPath));
   const changed = changedLineSurvivors(report, accept);
@@ -8204,6 +8222,7 @@ export async function runAndReport(
       `[lethal] the accept list could not be applied: ${acceptError.message}\nNothing was accepted, so the run does not pass.`,
     );
   }
+  // The session saved it already (R1587); this one has the accept list's counts too.
   if (parsed.outPath !== undefined) await writeJsonReport(report, parsed.outPath);
   if (acceptError !== undefined) return exitCodeForReport(report, false) || 1;
   return runExitCode(report, parsed, accept);

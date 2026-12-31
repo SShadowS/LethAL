@@ -81,6 +81,8 @@ export interface NestedRecheckResult {
     /** PR-621 (R1299): the scaled budget's formula and inputs (`scaledRecheckBudget`), when the budget was scaled. */
     readonly scale?: string;
   };
+  /** R1587: a guard (memory, daemon churn) ended the nested session: the targets without a row are still open. */
+  readonly stoppedBy?: string;
   /** PR-621 (R1299): the scaled budget's formula and inputs, for the `recheck` phase's detail; absent when fixed. */
   readonly budgetScale?: string;
 }
@@ -422,6 +424,8 @@ export interface RecheckSummary {
   readonly targets: number;
   readonly recovered: number;
   readonly skipped?: string;
+  /** R1587: see `NestedRecheckResult.stoppedBy`. */
+  readonly stoppedBy?: string;
 }
 
 /**
@@ -621,6 +625,8 @@ export async function runWithheldRecheck(d: RecheckDeps): Promise<RecheckSummary
     // Exactly one match: a twin site would make "its" row a guess.
     const row = found !== undefined && found.length === 1 ? found[0] : undefined;
     if (found === undefined && result.budgetSpent !== undefined) unscoredByBudget += 1;
+    // R1587: a guard ended the nested session before this one: no event, so it stays open (`openWithheld`).
+    if (found === undefined && result.stoppedBy !== undefined) continue;
     const decision = decideRecheck({
       target,
       row,
@@ -689,5 +695,17 @@ export async function runWithheldRecheck(d: RecheckDeps): Promise<RecheckSummary
       message: `[lethal] ${RECHECK_BUDGET_CODE}: the withheld-kill recheck's ${spent.budgetSeconds} s budget (${budgetOrigin(spent)}) ran out ${spent.inBaseline ? "inside its baseline" : "in its mutant phase"}; ${unscoredByBudget} of ${targets.length} withheld kill(s) were never rechecked and stay error. Their verdicts depend on how long this host took, not on the code: raise the budget, or run the recheck on a quieter host (R1299).`,
     });
   }
-  return { targets: targets.length, recovered };
+  return {
+    targets: targets.length,
+    recovered,
+    ...(result.stoppedBy !== undefined ? { stoppedBy: result.stoppedBy } : {}),
+  };
+}
+
+/** R1587: the withheld kills with no `mutant-rechecked` event: no recheck answered for them, not even with a reason. */
+export function openWithheld(events: readonly RunEvent[]): number {
+  const key = (e: { readonly mutant: RecheckTarget["mutant"]; readonly batchIndex: number }) =>
+    `${e.batchIndex}/${recheckSiteKey(e.mutant)}`;
+  const done = new Set(events.flatMap((e) => (e.type === "mutant-rechecked" ? [key(e)] : [])));
+  return recheckTargetsOf(events).filter((t) => !done.has(key(t))).length;
 }

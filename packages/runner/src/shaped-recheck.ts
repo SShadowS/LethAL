@@ -113,9 +113,27 @@ export interface ShapedRecheckDeps {
 export interface ShapedRecheckSummary {
   readonly targets: number;
   readonly killed: number;
+  /** R1587: targets a signal or a guard left without an answer; absent when none. */
+  readonly open?: number;
+  /** R1587: see `NestedRecheckResult.stoppedBy`. */
+  readonly stoppedBy?: string;
 }
 
 const fired = (s: AbortSignal | undefined): boolean => s?.aborted === true;
+
+/** PR-540: the shaped codeunits the main pass did NOT already run under `method`: only these are rechecked. */
+export function liveShaped(
+  shaped: ReadonlyMap<string, TestCodeunitShape>,
+  backend: Pick<ShapedRecheckDeps["backend"], "isolationOf">,
+): Map<string, TestCodeunitShape> {
+  // An id that is not a number (the parser's "?") cannot be looked up, so that codeunit stays in: it is rechecked.
+  return new Map(
+    [...shaped].filter(([, c]) => {
+      const id = Number(c.id);
+      return !(Number.isInteger(id) && backend.isolationOf?.(id) === "method");
+    }),
+  );
+}
 
 /**
  * Runs the recheck once. A test app with no shaped codeunit and no unparsed file: nothing, no event (the report field
@@ -125,13 +143,10 @@ export async function runShapedRecheck(d: ShapedRecheckDeps): Promise<ShapedRech
   const names = [...d.shaped.values()].map((c) => c.name).sort();
   if (names.length === 0 && d.unparsed.length === 0) return { targets: 0, killed: 0 };
   // PR-540: the shaped codeunits the main pass already ran under `method`, and the survivors that only they covered.
-  // An id that is not a number (the parser's "?") cannot be looked up, so that codeunit stays in: it is rechecked.
-  const onMethod = [...d.shaped.values()]
-    .filter((c) => {
-      const id = Number(c.id);
-      return Number.isInteger(id) && d.backend.isolationOf?.(id) === "method";
-    })
-    .map((c) => c.name)
+  const live = liveShaped(d.shaped, d.backend);
+  const onMethod = [...d.shaped]
+    .filter(([k]) => !live.has(k))
+    .map(([, c]) => c.name)
     .sort();
   let onMethodSurvivors = 0;
   const finished = (f: {
@@ -156,7 +171,6 @@ export async function runShapedRecheck(d: ShapedRecheckDeps): Promise<ShapedRech
   };
   if (d.skipped !== undefined)
     return finished({ targets: 0, killed: 0, baselineTests: 0, elapsedMs: 0, skipped: d.skipped });
-  const live = new Map([...d.shaped].filter(([, c]) => !onMethod.includes(c.name)));
   const targets = shapedTargetsOf(d.events, live);
   onMethodSurvivors = shapedTargetsOf(d.events, d.shaped).length - targets.length;
   if (targets.length === 0)
@@ -194,18 +208,21 @@ export async function runShapedRecheck(d: ShapedRecheckDeps): Promise<ShapedRech
   };
   const failed = (why: string): ShapedRecheckSummary => {
     left();
+    // R1587: a stopped recheck leaves the run unfinished, so a resume repeats it; one that failed by itself does not.
+    const signalled = fired(d.stopSignal) || fired(d.abort);
     d.emit({
       type: "warning",
       code: SHAPED_RECHECK_FAILED_CODE,
-      message: `[lethal] ${SHAPED_RECHECK_FAILED_CODE}: the shaped-survivor recheck did not finish (${why}); ${targets.length} survivor(s) stay survived (PR-537). The main pass is complete, so --resume does not repeat the recheck; a new run does (R1505).`,
+      message: `[lethal] ${SHAPED_RECHECK_FAILED_CODE}: the shaped-survivor recheck did not finish (${why}); ${targets.length} survivor(s) stay survived (PR-537). ${signalled ? "The run is not finished: --resume repeats the recheck (R1587)." : "The main pass is complete, so --resume does not repeat the recheck; a new run does (R1505)."}`,
     });
-    return finished({
+    const s = finished({
       targets: targets.length,
       killed: 0,
       baselineTests: tests.length,
       elapsedMs: monoNow() - startedMs,
       skipped: `failed: ${why}`,
     });
+    return signalled ? { ...s, open: targets.length } : s;
   };
   let result: NestedRecheckResult;
   try {
@@ -245,8 +262,10 @@ export async function runShapedRecheck(d: ShapedRecheckDeps): Promise<ShapedRech
   let killed = 0;
   // PR-622 (R1313): the targets with NO nested row while the nested budget ran out (a twin is a guess, not counted).
   const unreached: ShapedTarget[] = [];
+  let open = 0;
   for (const t of targets) {
     const found = byKey.get(recheckSiteKey(t.mutant));
+    if (found === undefined && result.stoppedBy !== undefined) open += 1;
     if (found === undefined && result.budgetSpent !== undefined) unreached.push(t);
     // Exactly one match: a twin site would make "its" row a guess.
     const row = found !== undefined && found.length === 1 ? found[0] : undefined;
@@ -287,10 +306,13 @@ export async function runShapedRecheck(d: ShapedRecheckDeps): Promise<ShapedRech
       message: `[lethal] ${RECHECK_BUDGET_CODE}: the shaped-survivor recheck's ${spent.budgetSeconds} s budget (${budgetOrigin(spent)}) ran out ${spent.inBaseline ? "inside its baseline" : "in its mutant phase"}; ${unreached.length} of ${targets.length} shaped survivor(s) have no recheck row, most likely because it never reached them, and stay survived: ${named.join(", ")}${more > 0 ? `, and ${more} more` : ""}. Their verdicts depend on how long this host took, not on the code: raise the budget, or run the recheck on a quieter host (R1313).`,
     });
   }
-  return finished({
+  const s = finished({
     targets: targets.length,
     killed,
     baselineTests: result.baseline.length,
     elapsedMs: monoNow() - startedMs,
   });
+  return result.stoppedBy !== undefined && open > 0
+    ? { ...s, open, stoppedBy: result.stoppedBy }
+    : s;
 }

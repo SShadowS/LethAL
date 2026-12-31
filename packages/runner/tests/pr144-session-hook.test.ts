@@ -18,6 +18,7 @@ import type { RunEvent } from "../src/events";
 import { V3_DAEMON_CHURN_CLOSES } from "../src/mutant-windows";
 import { generateMutationSet, runSession } from "../src/orchestrator";
 import { CAVEAT_INTERPRETATIONS, type SessionReport, renderConsole } from "../src/report";
+import { reportFromRescue, rescueText } from "../src/report-rescue";
 import { ResultsStore } from "../src/store";
 import { type RecheckRequest, recheckSiteKey, shouldRunRecheck } from "../src/withheld-recheck";
 
@@ -724,11 +725,11 @@ describe("PR-277: a stopped session skips the recheck; a signal abandons one in 
       afterMainPass: true,
     });
     expect(exitCodeForReport(r.report)).toBe(TIME_BUDGET_EXIT_CODE);
-    // The banner says nothing is left to resume; it never tells the user to --resume.
+    // R1587: the recheck is still open, so the run is not finished and a resume repeats it.
     const text = renderConsole(r.report);
     expect(text).toContain("STOPPED BY SIGNAL (SIGTERM or SIGINT) AFTER THE MAIN PASS");
-    expect(text).toContain("there is nothing to resume");
-    expect(text).not.toContain("--resume");
+    expect(text).not.toContain("there is nothing to resume");
+    expect(text).toContain("--resume repeats it");
   });
 
   test("a normal signal stop (in the mutants phase) still says --resume, not 'after the main pass' (control)", async () => {
@@ -784,4 +785,214 @@ describe("PR-277: a stopped session skips the recheck; a signal abandons one in 
     // Not every row errors, so the exit code reads the stop, not "nothing scored".
     expect(report.mutants.some((m) => m.verdict !== "error")).toBe(true);
   }
+});
+
+/**
+ * R1587: the report is saved after the main pass, marked as not final, and again at the end; only then is the run finished.
+ * So a process that ends anywhere in between leaves a report, a run `--resume` can go on with, or both.
+ */
+describe("R1587: the first report is saved before the recheck, the finished stamp comes last", () => {
+  type Kind = "first" | "final";
+  type Hooks = { stop?: () => void };
+  const emptyNested = {
+    rows: [],
+    baseline: [{ name: "Sandbox Tests.T", outcome: "pass" as const }],
+    baselineElapsedMs: 1,
+    identity: {},
+  };
+  async function savedRun(
+    o: {
+      nested?: (h: Hooks) => unknown;
+      onSave?: (kind: Kind) => void;
+      onEvent?: (e: RunEvent) => void;
+      noRecheck?: true;
+      rescue?: (runId: number, text: string) => string;
+    } = {},
+  ) {
+    const log: string[] = [];
+    const saved: { kind: Kind; report: SessionReport; finished: boolean }[] = [];
+    const h: Hooks = {};
+    return await withProject(async (projectDir, root) => {
+      const store = new ResultsStore(":memory:");
+      const finished = () => store.getRun(1)?.finished === true;
+      const recheck = {
+        budgetSeconds: 30,
+        runner: async () => {
+          log.push(`runner, finished ${finished()}`);
+          return (o.nested?.(h) ?? emptyNested) as never;
+        },
+      };
+      let report: SessionReport | undefined;
+      let error: Error | undefined;
+      try {
+        report = await runSession({
+          ...session(
+            projectDir,
+            root,
+            store,
+            new StubBackend(log, { serveEntries: true, refuse: 1 }),
+          ),
+          emit: [(e) => o.onEvent?.(e)],
+          ...(o.noRecheck === true ? {} : { recheck }),
+          registerStopSignal: (stop) => {
+            h.stop = stop;
+            return () => {};
+          },
+          saveReport: async (r, kind) => {
+            log.push(`save ${kind}`);
+            o.onSave?.(kind);
+            saved.push({ kind, report: r, finished: finished() });
+          },
+          ...(o.rescue !== undefined ? { rescueReportInputs: o.rescue } : {}),
+        });
+      } catch (e) {
+        error = e as Error;
+      }
+      const isFinished = finished();
+      store.close();
+      return { log, saved, report, error, finished: isFinished };
+    });
+  }
+  const consoleOf = (r: SessionReport | undefined): string => {
+    if (r === undefined) throw new Error("no report");
+    return renderConsole(r);
+  };
+
+  test("order: daemons closed, first save, recheck, final save, stamp; only the first is marked", async () => {
+    const r = await savedRun();
+    expect(r.error).toBeUndefined();
+    expect(r.log).toEqual([
+      "closeDaemons",
+      "save first",
+      "closeDaemons",
+      "runner, finished false",
+      "save final",
+    ]);
+    expect(r.saved.map((s) => s.finished)).toEqual([false, false]);
+    expect(r.finished).toBe(true);
+    const [first, final] = r.saved;
+    expect(first?.report.recheckUnfinished).toEqual({ withheld: 1, shaped: 0 });
+    expect(first?.report.validity.caveats).toContain("recheck-unfinished");
+    expect(consoleOf(first?.report)).toContain("NOT FINAL");
+    expect(final?.report === r.report).toBe(true);
+    expect(final?.report.mutants.length).toBe(first?.report.mutants.length ?? -1);
+    expect(final?.report.recheckUnfinished).toBeUndefined();
+    expect(final?.report.validity.caveats).not.toContain("recheck-unfinished");
+  });
+
+  test("no recheck configured: one save, and the stamp after it", async () => {
+    const r = await savedRun({ noRecheck: true });
+    expect(r.log).toEqual(["save final"]);
+    expect(r.saved.map((s) => s.finished)).toEqual([false]);
+    expect(r.finished).toBe(true);
+  });
+
+  test("the first save fails: the run ends with that error, unfinished, and no recheck starts", async () => {
+    const r = await savedRun({
+      onSave: () => {
+        throw new Error("disk full");
+      },
+    });
+    expect(r.error?.message).toContain("disk full");
+    expect(r.log).toEqual(["closeDaemons", "save first"]);
+    expect(r.finished).toBe(false);
+  });
+
+  test("the final save fails: unfinished, and the first report was saved", async () => {
+    const r = await savedRun({
+      onSave: (kind) => {
+        if (kind === "final") throw new Error("disk full");
+      },
+    });
+    expect(r.error?.message).toContain("disk full");
+    expect(r.saved.map((s) => s.kind)).toEqual(["first"]);
+    expect(r.finished).toBe(false);
+  });
+
+  test("a signal in the recheck: the final report says what is open, and the run stays unfinished", async () => {
+    const r = await savedRun({
+      nested: (h) => {
+        h.stop?.();
+        return undefined;
+      },
+    });
+    expect(r.report?.recheckUnfinished).toEqual({
+      withheld: 1,
+      shaped: 0,
+      stoppedBy: "a SIGTERM or SIGINT (R955)",
+    });
+    expect(r.finished).toBe(false);
+    expect(consoleOf(r.report)).toContain("--resume");
+    expect(consoleOf(r.report)).not.toContain("there is nothing to resume");
+  });
+
+  test("the memory guard ends the recheck: unfinished, the first report stands, the text says what helps", async () => {
+    const r = await savedRun({
+      nested: () => ({ ...emptyNested, stoppedBy: "the memory guard (R948)" }),
+    });
+    expect(r.saved.map((s) => s.kind)).toEqual(["first", "final"]);
+    expect(r.report?.recheckUnfinished?.stoppedBy).toBe("the memory guard (R948)");
+    expect(r.finished).toBe(false);
+    expect(consoleOf(r.report)).toContain("--workers");
+    expect(consoleOf(r.report)).toContain("more memory");
+  });
+
+  test("a recheck that fails by itself is final: the run is finished (control)", async () => {
+    const r = await savedRun({
+      nested: () => {
+        throw new Error("boom");
+      },
+    });
+    expect(r.report?.recheckUnfinished).toBeUndefined();
+    expect(r.finished).toBe(true);
+  });
+
+  // The fold refuses a stream without this event, so another type for it is a fault inside `buildReport`.
+  const breakFold = (e: RunEvent) => {
+    if (e.type === "mutation-set-generated") Object.assign(e, { type: "fault" });
+  };
+
+  test("buildReport throws: unfinished, and the rescue file gives the undisturbed report", async () => {
+    const files: { runId: number; text: string }[] = [];
+    const bad = await savedRun({
+      onEvent: breakFold,
+      rescue: (runId, text) => {
+        files.push({ runId, text });
+        return "/there/rescue.json";
+      },
+    });
+    expect(bad.error?.message).toContain("no mutation-set-generated event");
+    expect(bad.error?.message).toContain("/there/rescue.json");
+    expect(bad.error?.message).toContain("source text");
+    expect(bad.saved).toEqual([]);
+    expect(bad.finished).toBe(false);
+    expect(files.map((f) => f.runId)).toEqual([1]);
+    const good = (await savedRun()).saved[0]?.report;
+    const rebuilt = reportFromRescue(
+      (files[0]?.text ?? "").replaceAll('"fault"', '"mutation-set-generated"'),
+    );
+    const rows = (x: SessionReport | undefined) =>
+      x?.mutants.map((m) => [m.mutantCode, m.verdict, m.cause]);
+    expect(rows(rebuilt)).toEqual(rows(good));
+    expect(rebuilt.counts).toEqual(good?.counts ?? ({} as never));
+    expect(rebuilt.recheckUnfinished).toEqual({ withheld: 1, shaped: 0 });
+    expect(rebuilt.validity.caveats).toEqual(good?.validity.caveats ?? []);
+    expect(rebuilt.validity.executionContexts).toEqual(good?.validity.executionContexts ?? []);
+  });
+
+  test("the rescue text keeps carryDisabled, a Set, which plain JSON would write as {}", () => {
+    const text = rescueText({ carryDisabled: new Set(["a", "b"]) } as never, []);
+    expect(JSON.parse(text).statics.carryDisabled).toEqual(["a", "b"]);
+  });
+
+  test("a rescue file that cannot be written does not hide the first error", async () => {
+    const r = await savedRun({
+      onEvent: breakFold,
+      rescue: () => {
+        throw new Error("read-only folder");
+      },
+    });
+    expect(r.error?.message).toContain("no mutation-set-generated event");
+    expect(r.error?.message).toContain("read-only folder");
+  });
 });
