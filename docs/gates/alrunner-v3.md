@@ -52,6 +52,16 @@ The leg-by-leg tables live in those pre-commitments and are asserted by the ites
 
 The legs:
 
+- R1581, legs SC and EM name BC 28.4.53241.56646, and the other 30 legs do not. Both call .NET. Since edge-aebcadde0,
+  al-runner takes the .NET version of a run from `Microsoft.Dynamics.Nav.Server.runtimeconfig.json` of the very BC build the
+  run names, and refuses every .NET call without it. Microsoft has withdrawn the sandbox legs' build (28.0.46665.47126, HTTP
+  404), so its file cannot be had. Both legs put the file of 28.4.53241.56646 into caches of their own before a daemon starts,
+  from our copy in `/coord/cache/bc-service-files/` (its README.md has url, size, sha256 and date), checked by sha256
+  (`al-runner-v3-service-file.ts`). The file missing or with another sha256: both read `unmeasurable`, by name.
+  - Limit: the Microsoft packages of both legs stay 28.0; only the named build and its service file are 28.4.
+  - The update script runs both legs from the commit `current` was last gated on. After a change to them, run
+    `--regate <merge>` before the next update, or the next build is measured with the old legs.
+  - A carried EM record (R1371) does not read the file again: its sha256 is part of EM's hashed code.
 - PR-680 (R1327 step 3 prerequisite), leg EM: run by the update script on a PASS only (after leg SC, never on a refresh
   or a private gate, never changing the outcome) as `timeout <ECHO_MODE_TIMEOUT_S> bun scripts/al-runner-v3-echo-mode-facts.ts
   --bin <binary> --out <file> --assembly-dir <dir> ... --probe-assembly <name> --probe-type <type>`, on the build WITH its
@@ -677,6 +687,7 @@ Each has 7 mutants and one test, and no test takes the branch above 10.
   and so do these on a candidate build, or when the binary is not the run's own copy.
 - **Time (with all seven sessions):** the bar is 60 s more for the leg, on a gated build. With every probe fresh the seven took 81.4 s (fe62b586f, PASS), of which about 23 s in the sessions themselves; about 80 s is accepted for a candidate build.
   With the shared probe they took 27.6 s and the whole leg 67 s (77365095e, PASS, 2026-12-29, edge-add508f78): 1 fresh probe and 7 reads (`SR-resume` has two, its own and the nested recheck's).
+  The two that are left take 23.2 s and the whole leg 63 s (abe2b5f13, PASS, 2026-12-31, edge-aebcadde0): 1 fresh probe and 2 reads.
 - **Red check** (2026-12-29, the rule taken out by hand; the leg failed by name): the recheck without the carried rows (R1505): `SR-resume` read 4 `survived (carried)`, 0 targets.
 
 ### Leg TS: the two-step send (PR-906, R1453)
@@ -1148,6 +1159,9 @@ Leg T is judged against the committed alpha.2 baseline with the pinned keys over
   before aebcadde0 prints no start line, so it reads `diverged`. When the test does not get as far as .NET, for example because the app
   does not load, the fact reads `unmeasurable` with what came instead, an `infra-fail`. The text for a build that Microsoft's feed no longer has needs the
   network; only a unit test pins it.
+- 2026-12-31 (R1565: `--skip-known-survivors` is removed): **PASS, all 30 legs, at abe2b5f13 on edge-aebcadde0,** as pre-committed. The whole log was compared with the newest gate of the same build
+  (661feb3a0, before the removal). Apart from times, paths, fresh seeds and the probe's cache, only leg SR differs: its five sessions for the flag are gone, and its lines no longer count `known-survivor`.
+  No verdict, count or baseline moved. Log: `/coord/handoff/PR-1015/gate-v3-s2-abe2b5f13-aebcadde0.log`.
 - 2026-12-31 (R1201; spec `docs/superpowers/specs/2026-12-31-r1201-stale-buffer-fact.md`): leg C goes from 61 to 62 facts with
   `stale-buffer-served` (kind capability, invented ids 50880-50882, one fresh daemon, one request). It asks whether al-runner saves a
   record that was copied twice through one variable, as BC does, or raises "not up-to-date". It is gate-only, and the reading rides in

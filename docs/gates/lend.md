@@ -225,3 +225,5 @@ The live results are in `/coord/handoff/R-618/redcheck-live-results.md`, the off
 - PR-209: L0 observed on bc1, 2026-11-19: 3 / 17 / 6 over 26, `groupedCalls` 20; the four added rows' verdicts pinned
   (M0005, M0014, M0016 survived; M0022 no-coverage). The gate stopped at L0, so the later legs' figures (`resume*`,
   RL's 3 / 14 / 5) are not yet re-measured and may move.
+- 2026-12-31 (R1565: `--skip-known-survivors` is removed, and N0, N1 and N5 with it): **PASS on bc3** at abe2b5f13, every leg as pre-committed at the top of this page.
+  No baseline file changed. Log: `/coord/handoff/PR-1015/gate-lend-abe2b5f13.log`.
