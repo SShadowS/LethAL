@@ -75,7 +75,8 @@ The legs:
   line says whether there is something to read, and `!!` marks each such line:
   - al-runner's own `warning:` lines that the last gate log of `current` does not have, in full. They are listed; they do
     not hold a build.
-  - Legs SC and EM, key by key, beside what `current`'s record says.
+  - Legs SC and EM, key by key, beside what `current`'s record says. A key of EM that was carried and not measured in this run (R1371) says so, with the time of the record it came from. That record can itself
+    have carried it.
   - Fields of `current`'s record that the new record lacks, and facts that read `matches` there and do not now.
   - How many other log lines differ, and where they are (`log-differences.txt`, beside the kept gate log). Times, durations,
     ids, folders, build names and the values drawn from a seed are masked; counts are not, but for those on the two timing
@@ -833,6 +834,18 @@ no unit test covers it. A set that has to change is pre-committed on this page f
   (`AlRunnerV3UngatedBuildError`), unless `LETHAL_ALRUNNER_V3_CANDIDATE=1`.
 - **Two tracks (the owner's rulings on [[R813]] and [[R814]]).** A plain `bun scripts/al-runner-v3-update.ts` is the
   daily run, under one lock:
+  - **The way back (R1586).** `bun scripts/al-runner-v3-update.ts --back <build folder> --reason "<text>" --answer <question id>` is the
+    only way `current` goes backwards. The id is that of kraken's or the owner's answer; the script checks its form only.
+    - It takes the installed build as it is. It refuses by name when the binary, its version line or its .NET sidecar is not what the build's own `.gated` says, when upstream's order does not say `behind`
+      (or cannot be asked: name the older build by its path meanwhile), when the gate lock is held, and when `current` is in use.
+    - It marks the build that was left, in `<gate root>/left-builds.jsonl`. **While a mark is open, every candidate is gated and, when it passes, `held`.** A numbered
+      release is not gated at all: the log and the MUST READ block name it, and the first daily run after the close looks at it. No gated-builds row is published either, also not one that was still waiting from before. The build that was left had passed its gate, so the gate does not see the fault, and a newer build would bring it back unseen. A re-gate of `current` is not held.
+    - The marks are read by this script only, so a checkout from before R1586 does not see them. Run nothing but an up-to-date checkout after a `--back`.
+    - A list of marks that cannot be read holds everything too. A person then repairs the line that the message names.
+    - `--forward-again <left commit> --reason "<text>" --answer <question id>` closes that mark and moves nothing. A build held meanwhile then needs `--regate <newer master commit>` and `--edge-rejudge`,
+      or `--main` again; a release that waited is gated by the next daily run. The build that was left comes back this way only when a copy of it is in `held/` or `failed/`. With several marks open, nothing moves
+      before the last is closed.
+    - A newer build is then judged by the older build's hand pin (`pinRootOf`). A reading accepted only for the build that was left shows as a difference and stops at a person.
   - **Edge moves `current`.** `current` follows edge, and only forward. The downloaded binary's commit must be `ahead`
     of `current`'s, or `identical` (GitHub's compare). `behind` or `diverged` is not gated and is logged for a person.
     A compare that fails is `infra-fail`, never "ahead". `--edge` runs this track alone.

@@ -32,7 +32,7 @@
  * id already on master is never put back. The one collision left is a text conflict, if the daily
  * run adds a row to master while the branch is open; merge master in and re-run.
  *
- * R813/R814 (owner): two tracks. EDGE moves `current`, only forward (`commitOrder`). A numbered
+ * R813/R814 (owner): two tracks. EDGE moves `current`, only forward (`commitOrder`; back only by `--back`, R1586). A numbered
  * RELEASE never moves `current`: its pass adds it to the gate manifest, which is what users install.
  * R814: a candidate is judged against `current`'s hand pin (`LETHAL_V3_PIN_FROM`, the prediction,
  * committed before the run), so a build whose readings did not move passes with no person. Anything
@@ -60,6 +60,9 @@
  *    lacks, and where the other log differences are. It is there also when there is nothing to read; only a run that was
  *    killed, or never got its heavy slot, prints none, so a missing block is itself a fault.
  * `--regate <commit>`: gate the CURRENT build at a new LethAL commit; on pass `.gated` takes it.
+ * `--back <build folder> --reason <text> --answer <question id>` (R1586): the one way `current` goes backwards, by a person's
+ * word. It marks the build that is left; while a mark is open, every candidate that passes is `held`, and a release waits.
+ * `--forward-again <left commit> --reason <text> --answer <question id>` closes the mark and moves nothing.
  * The script's ONE commit: `publishToMaster` adds ledger rows to the gated-builds data file (R814),
  * from its own worktree, never forced. A row holds no reading, so it cannot move a verdict.
  * To-do (not v1; serve is out of v1): capture `serve`'s full summary for one edit in the CDO
@@ -141,6 +144,7 @@ import {
 } from "../packages/runner/src/sleep-log.ts";
 import { SELECTOR_RESOURCE_NAME } from "../packages/schemata/src/selector";
 import { CASCADE_SOURCES, cascadeEndingLines } from "./al-runner-v3-endings";
+import { addMark, markText, openMarks } from "./al-runner-v3-left-builds";
 import {
   LOG_DIFF_FILE,
   type MustRead,
@@ -777,6 +781,8 @@ interface ReadingsTaken {
   readonly em: EchoModeRecord | undefined;
   /** Why leg EM measured nothing (R1371), or `undefined`. */
   readonly emWhy: string | undefined;
+  /** When the record was gated that EM's readings were carried from; `undefined`: they were not carried. */
+  readonly emFrom?: string | undefined;
   readonly emCode: string | undefined;
   readonly sidecarSha: string | undefined;
 }
@@ -822,7 +828,8 @@ async function takeReadings(
           }
         : none,
     ));
-  return { sc, em, emWhy: emNotMeasuredOf(tag), emCode, sidecarSha };
+  const emFrom = carried !== undefined ? (gated.gatedAt ?? "an unknown time") : undefined;
+  return { sc, em, emWhy: emNotMeasuredOf(tag), emFrom, emCode, sidecarSha };
 }
 
 /**
@@ -831,11 +838,15 @@ async function takeReadings(
  * record reads the same, since then nothing is lost by the move.
  */
 export function judgeReadings(
-  got: Pick<ReadingsTaken, "sc" | "em" | "emWhy">,
+  got: Pick<ReadingsTaken, "sc" | "em" | "emWhy" | "emFrom">,
   current: GatedBuild,
 ): { readonly text: string; readonly bad: boolean }[] {
   const now = got.sc?.facts[SIDECAR_FACT] ?? "not run";
   const was = current.sidecarFacts?.[SIDECAR_FACT] ?? "not recorded";
+  const matches =
+    got.emFrom !== undefined
+      ? `matches (carried from the record of ${got.emFrom}, not measured again)`
+      : "matches";
   return [
     {
       text: `leg SC ${SIDECAR_FACT}: ${now} (current's record: ${was})`,
@@ -844,7 +855,7 @@ export function judgeReadings(
     ...ECHO_MODE_FACTS.map((k) => {
       const ok = got.em?.facts[k] === "matches";
       return {
-        text: `leg EM ${k}: ${ok ? "matches" : `not measured as matching${got.emWhy !== undefined ? ` (${got.emWhy})` : ""}`} (current's record: ${current.echoDropFacts?.[k] ?? "not recorded"})`,
+        text: `leg EM ${k}: ${ok ? matches : `not measured as matching${got.emWhy !== undefined ? ` (${got.emWhy})` : ""}`} (current's record: ${current.echoDropFacts?.[k] ?? "not recorded"})`,
         bad: !ok,
       };
     }),
@@ -1702,6 +1713,13 @@ export async function publishPending(deps: UpdateDeps): Promise<void> {
     const done = new Set(await textLines(publishedPath(deps.root)));
     const pending = (await readLedger(deps)).filter((e) => !done.has(e.id)).map(shippedRow);
     if (pending.length === 0) return;
+    // R1586: a row that is still waiting may be of the build that was left, or of one with the same fault.
+    const why = await heldByMarks(deps.root, "the next daily run then publishes them");
+    if (why !== undefined) {
+      const said = `gated-builds row(s) ${pending.map((e) => e.id).join(", ")} NOT published: ${why} (R1586)`;
+      troubles.push(said);
+      return await deps.log(`${deps.now()} ${said}`);
+    }
     const r = await deps.publishEntries(pending);
     if (r.published.length > 0)
       await writeFile(publishedPath(deps.root), `${r.published.join("\n")}\n`, { flag: "a" });
@@ -2088,6 +2106,21 @@ export async function gateOne(
       );
       return "held";
     }
+    if (candidate && !refresh) {
+      // R1586: an open mark of a way back holds every candidate (a release does not get this far: `updateLocked`).
+      const why = await heldByMarks(
+        root,
+        `then \`--regate <newer master commit>\` and ${opts.main === true ? "`--main` again" : "`--edge-rejudge`"}`,
+      );
+      if (why !== undefined) {
+        read.end = { text: `it passed and is HELD, \`current\` stays: ${why}`, bad: true };
+        await keepHeld();
+        await deps.log(
+          `${deps.now()} ${tag}: HELD by the marks of \`--back\`: current not moved, no .gated, no row: ${why} (R1586)`,
+        );
+        return "held";
+      }
+    }
     if (unacked.length > 0) {
       const what = priv
         ? "this private copy's .gated"
@@ -2398,9 +2431,7 @@ export async function gateOne(
         );
         return "pass";
       }
-      const tmp = join(root, `current.${randomUUID()}`);
-      await symlink(dest, tmp);
-      await rename(tmp, join(root, "current"));
+      await setCurrent(root, dest);
       read.end = { text: `passed; \`current\` moved to ${dest}`, bad: false };
       await deps.log(`${deps.now()} ${tag}: current -> ${dest} (a line for R586)${emPass}`);
     } else read.end = { text: `\`current\` passed again at ${commit}`, bad: false };
@@ -2459,7 +2490,20 @@ async function updateLocked(
       await deps.log(`${deps.now()} ${t}: a release tag this script cannot read; not gated`);
   const out: (Outcome | "skipped" | "not-ahead")[] = [];
   const unjudged: string[] = [];
-  for (const tag of candidates(tags, await newestListedAlpha(deps))) {
+  const waiting = candidates(tags, await newestListedAlpha(deps));
+  // R1586: no gate while a mark is open. A pass would publish a row to users for a build that may have the fault, and a
+  // held release would be gated again every day.
+  const why =
+    waiting.length > 0
+      ? await heldByMarks(deps.root, "the next daily run then looks at it")
+      : undefined;
+  if (why !== undefined) {
+    const said = `release ${waiting.join(", ")} WAITS and was not gated: ${why} (R1586)`;
+    troubles.push(said);
+    await deps.log(`${deps.now()} ${said}`);
+    return ["skipped"];
+  }
+  for (const tag of waiting) {
     // R632 D, per gate: a daily run can hold several.
     if (out.length > 0 && (await skippedForTheDay(deps, "alpha"))) {
       out.push("skipped");
@@ -2828,6 +2872,139 @@ export async function mainOnce(
     });
     await publishPending(deps); // As a rejudge: a pass can move `current`, so its row goes out now.
     return outcome;
+  } finally {
+    await lock.release();
+  }
+}
+
+/** R1586: why the marks of `--back` hold a candidate, with the way out (`again`: what follows it). Undefined: no mark is
+ * open. A list that cannot be read holds. */
+async function heldByMarks(root: string, again: string): Promise<string | undefined> {
+  try {
+    const marks = await openMarks(root);
+    if (marks.length === 0) return undefined;
+    return `${marks.map(markText).join("; ")}. Way out: \`--forward-again <commit>\` for each; ${again}`;
+  } catch (err) {
+    return `the list of left builds is unreadable: ${String(err).slice(0, 300)}. Way out: a person repairs that line; ${again}`;
+  }
+}
+
+/** The one place that moves the link: a new link, renamed over the old one. */
+async function setCurrent(root: string, dest: string): Promise<void> {
+  const tmp = join(root, `current.${randomUUID()}`);
+  await symlink(dest, tmp);
+  await rename(tmp, join(root, "current"));
+}
+
+/** R1586: the reason and the id of the answer that a move back, and its end, must name. */
+export interface WayBackWord {
+  readonly reason: string;
+  readonly answer: string;
+}
+
+/**
+ * R1586 `--back <build folder>`: the one move of `current` that goes backwards, by a person's word. It marks the build that is
+ * left (`al-runner-v3-left-builds.ts`) BEFORE it moves the link: stopped in between, the daily run is held too early, never
+ * too late, and the same command again finishes. Every refusal throws and changes nothing. The installed sidecar is checked as
+ * it is, never built again: two builds of one commit give two sha256.
+ */
+export async function goBack(
+  deps: UpdateDeps,
+  o: WayBackWord & { readonly folder: string },
+): Promise<void> {
+  const { root } = deps;
+  const refuse = (why: string): never => {
+    throw new Error(`al-runner-v3-back-refused: ${why}; nothing changed`);
+  };
+  if (!/^[\w+-][\w.+-]*$/.test(o.folder)) refuse(`"${o.folder}" is not the name of a build folder`);
+  const lock = await takeGateLock(deps, "back");
+  if (lock === undefined) return refuse("the gate lock is held (the line above says by whom)");
+  try {
+    const dest = join(root, o.folder);
+    if (!(await lstat(dest).catch(() => undefined))?.isDirectory())
+      refuse(`${dest} is not an installed build`);
+    // Asked from the binary, not from its `.gated`: a broken record on `current` must not close this way out.
+    const dir = await readlink(join(root, "current"));
+    if (dir === dest) refuse(`\`current\` is ${o.folder} already`);
+    const bin = join(dir, "al-runner");
+    const from = { dir, version: await deps.versionOf(bin), binarySha256: await sha256OfFile(bin) };
+    const where = join(dest, ".gated");
+    const text = await readFile(where, "utf8").catch(() => undefined);
+    if (text === undefined) return refuse(`${where} is missing: this build passed no gate`);
+    const to = parseGated(text, where);
+    const sha = await sha256OfFile(join(dest, "al-runner")).catch(() => "missing");
+    if (sha !== to.binarySha256)
+      refuse(`${dest}/al-runner has sha256 ${sha}, its record names ${to.binarySha256}`);
+    const version = (await deps.versionOf(join(dest, "al-runner"))).trim();
+    if (version !== to.version.trim())
+      refuse(`${dest}/al-runner reports "${version}", its record names "${to.version}"`);
+    const sidecar = to.dotnetSidecar;
+    if (sidecar !== undefined) {
+      const has = await sha256OfFile(join(dest, sidecar.file)).catch(() => "missing");
+      if (has !== sidecar.sha256)
+        refuse(`${join(dest, sidecar.file)} has sha256 ${has}, its record names ${sidecar.sha256}`);
+    }
+    const left = commitOfVersion(from.version);
+    let order: CommitOrder;
+    try {
+      order = await deps.commitOrder(left, commitOfVersion(to.version));
+    } catch (err) {
+      return refuse(
+        `upstream's order of the two builds is unknown: ${String(err).slice(0, 200)}. Until it is, a run can name the older build by its path ("alRunnerV3.path")`,
+      );
+    }
+    if (order !== "behind")
+      refuse(`${o.folder} is ${order}, not behind \`current\` (${from.version})`);
+    if (await deps.inUse()) refuse("`current` is in use");
+    const word = { reason: o.reason, answer: o.answer, at: deps.now() };
+    const marked = (await openMarks(root)).some((m) => m.left === left && m.to === o.folder);
+    if (!marked)
+      await addMark(root, {
+        version: from.version,
+        left,
+        binarySha256: from.binarySha256,
+        to: o.folder,
+        ...word,
+      });
+    await setCurrent(root, dest);
+    const facts = [
+      `SC ${to.sidecarFacts?.[SIDECAR_FACT] ?? "not recorded"}`,
+      ...ECHO_MODE_FACTS.map((k) => `EM ${k} ${to.echoDropFacts?.[k] ?? "not recorded"}`),
+    ].join(", ");
+    const said = `\`current\` moved BACK from ${from.dir} to ${dest} (${o.reason}; ${o.answer}). It was last gated at LethAL ${to.lethalCommit} on ${to.gatedAt ?? "an unrecorded day"}; its record says: ${facts}. No build moves \`current\` before \`--forward-again ${left}\` (R1586)`;
+    troubles.push(said);
+    await deps.log(`${deps.now()} back: ${said}`);
+  } finally {
+    await lock.release();
+  }
+}
+
+/** R1586 `--forward-again <commit>`: closes the mark of the build that was left. Moves nothing. */
+export async function forwardAgain(
+  deps: UpdateDeps,
+  o: WayBackWord & { readonly commit: string },
+): Promise<void> {
+  const refuse = (why: string): never => {
+    throw new Error(`al-runner-v3-forward-again-refused: ${why}; nothing changed`);
+  };
+  const lock = await takeGateLock(deps, "forward-again");
+  if (lock === undefined) return refuse("the gate lock is held (the line above says by whom)");
+  try {
+    const open = await openMarks(deps.root);
+    if (!open.some((m) => m.left === o.commit))
+      refuse(
+        `no open mark for "${o.commit}"; open: ${open.map((m) => m.left).join(", ") || "none"}`,
+      );
+    await addMark(deps.root, {
+      closes: o.commit,
+      reason: o.reason,
+      answer: o.answer,
+      at: deps.now(),
+    });
+    const rest = open.filter((m) => m.left !== o.commit).map((m) => m.left);
+    const said = `the mark of ${o.commit} is closed (${o.reason}; ${o.answer}); ${rest.length > 0 ? `still open: ${rest.join(", ")}, so nothing moves \`current\` yet` : "none is open: the next build that passes moves `current` again; a build held meanwhile needs `--regate <newer master commit>` and `--edge-rejudge`, or `--main` again"} (R1586)`;
+    troubles.push(said);
+    await deps.log(`${deps.now()} forward-again: ${said}`);
   } finally {
     await lock.release();
   }
@@ -4089,6 +4266,8 @@ export type UpdateMode =
   | { readonly mode: "edge-saved"; readonly folder: string }
   | { readonly mode: "regate"; readonly commit: string }
   | { readonly mode: "main"; readonly binary: string }
+  | ({ readonly mode: "back"; readonly folder: string } & WayBackWord)
+  | ({ readonly mode: "forward-again"; readonly commit: string } & WayBackWord)
   | { readonly mode: "private"; readonly root: string; readonly candidate: string };
 
 /** A bad command line. A class of its own, extending `Error` directly. */
@@ -4102,7 +4281,8 @@ export class UpdateArgsError extends Error {
 /**
  * PR-226: the ONE command-line reader, run before every branch. It refuses by name an unknown argument (`--root=x`
  * too), a missing value or one that starts with `-`, a repeated flag, two modes, `--root` or `--local-candidate` alone,
- * and either with any mode flag. No argument is the daily mode.
+ * and either with any mode flag. No argument is the daily mode. R1586: `--reason` and `--answer` come together, with `--back`
+ * and `--forward-again` and nothing else; only the FORM of the answer's id is checked, not that the answer exists.
  */
 export function parseUpdateArgs(argv: readonly string[]): UpdateMode {
   const BARE = ["--pin-digests", "--edge"];
@@ -4112,6 +4292,10 @@ export function parseUpdateArgs(argv: readonly string[]): UpdateMode {
     "--edge-saved",
     "--regate",
     "--main",
+    "--back",
+    "--forward-again",
+    "--reason",
+    "--answer",
     "--root",
     "--local-candidate",
   ];
@@ -4137,7 +4321,22 @@ export function parseUpdateArgs(argv: readonly string[]): UpdateMode {
     "--edge-saved",
     "--regate",
     "--main",
+    "--back",
+    "--forward-again",
   ].filter((f) => seen.has(f));
+  const word = {
+    reason: seen.get("--reason")?.trim() ?? "",
+    answer: seen.get("--answer")?.trim() ?? "",
+  };
+  const wayBack = seen.has("--back") || seen.has("--forward-again");
+  if (!wayBack && (seen.has("--reason") || seen.has("--answer")))
+    throw new UpdateArgsError("--reason and --answer go with --back or --forward-again only");
+  if (wayBack && word.reason === "")
+    throw new UpdateArgsError("--back and --forward-again need a --reason");
+  if (wayBack && !/^q-\d{8}T\d{6}-[0-9a-f]{8}$/.test(word.answer))
+    throw new UpdateArgsError(
+      "--back and --forward-again need --answer, the id of kraken's or the owner's answer (q-<time>-<8 hex>)",
+    );
   const [root, candidate] = [seen.get("--root"), seen.get("--local-candidate")];
   if (root !== undefined || candidate !== undefined) {
     const [first] = modes;
@@ -4167,6 +4366,10 @@ export function parseUpdateArgs(argv: readonly string[]): UpdateMode {
       return { mode: "edge-saved", folder: v };
     case "--main":
       return { mode: "main", binary: v };
+    case "--back":
+      return { mode: "back", folder: v, ...word };
+    case "--forward-again":
+      return { mode: "forward-again", commit: v, ...word };
     default:
       if (!FULL_SHA.test(v))
         throw new UpdateArgsError("--regate needs a full 40-character LethAL commit sha (F6)");
@@ -4182,6 +4385,8 @@ export interface UpdateHandlers {
   edgeRejudge(sha: string): Promise<void>;
   edgeSaved(folder: string): Promise<void>;
   main(binary: string): Promise<void>;
+  back(o: WayBackWord & { readonly folder: string }): Promise<void>;
+  forwardAgain(o: WayBackWord & { readonly commit: string }): Promise<void>;
   regate(commit: string): Promise<void>;
   daily(): Promise<void>;
   privateGate(root: string, candidate: string): Promise<void>;
@@ -4220,6 +4425,10 @@ async function dispatchMode(m: UpdateMode, h: UpdateHandlers): Promise<void> {
       return h.edgeSaved(m.folder);
     case "main":
       return h.main(m.binary);
+    case "back":
+      return h.back(m);
+    case "forward-again":
+      return h.forwardAgain(m);
     case "regate":
       return h.regate(m.commit);
     case "private":
@@ -4332,6 +4541,8 @@ if (import.meta.main) {
       console.log(`al-runner-v3-update --main: ${out}${emFinalSuffix()}`);
       process.exitCode = out === "pass" ? 0 : 2;
     },
+    back: (o) => goBack(realDeps(), o),
+    forwardAgain: (o) => forwardAgain(realDeps(), o),
     regate: async (regateAt) => {
       const out = await updateOnce(realDeps(), { regateAt });
       console.log(`al-runner-v3-update: ${out.join(", ")}${emFinalSuffix()}`);
