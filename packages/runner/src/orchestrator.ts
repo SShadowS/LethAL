@@ -13566,7 +13566,7 @@ async function runSessionBody(
           baseline,
           execute,
           perMutantTests,
-          caps.coverage !== "none",
+          (id) => caps.coverage !== "none" && coverageAttribution.get(id) !== "all-green",
         );
         if (unjudged !== undefined) {
           emit({ type: "unjudged-tests", batchIndex: batchIdx, ...unjudged });

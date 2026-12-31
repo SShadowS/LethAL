@@ -20,7 +20,7 @@ export interface SourceNotGreenRow {
 
 /** Why the test judged nothing in the source run; `undefined` when that cannot be told from what is stored. */
 export function sourceReason(
-  row: SourceNotGreenRow,
+  row: Pick<SourceNotGreenRow, "outcome" | "failureMessage">,
   snapshot: BaselineObservation | undefined,
 ): "notRun" | "failed" | undefined {
   if (row.outcome !== "fail" && row.outcome !== "error") return "notRun";
@@ -51,7 +51,8 @@ export function verifyUnjudged(a: {
   readonly severalBatches: boolean;
   readonly mutants: readonly (MemberSite & { readonly mutantId: string })[];
   readonly covering: ReadonlyMap<string, readonly TestMethodRef[]>;
-  readonly coverageOn: boolean;
+  /** As for `unjudgedReachOf`. */
+  readonly placed: (mutantId: string) => boolean;
 }): ReadonlyMap<string, Unjudged> {
   const inSnapshot = new Map((a.snapshot ?? []).map((b) => [testKeyOf(b.ref), b]));
   const rowsOf = new Map<string, SourceNotGreenRow[]>();
@@ -67,11 +68,12 @@ export function verifyUnjudged(a: {
     const skipped = rows.some((r) => r.outcome === "skip");
     // Green in this batch, so it did judge the batch's mutants; the run's red row is another batch's.
     if (!testPageRefused && !skipped && snap?.verdict.outcome === "pass") return [];
-    const [row] = rows;
+    // The run's rows do not name their batch, so with several batches only the snapshot says what happened in this one.
+    const row = a.severalBatches ? snap?.verdict : rows[0];
     const reason =
       testPageRefused || skipped
         ? "notRun"
-        : row === undefined || (a.snapshot === undefined && a.severalBatches)
+        : row === undefined
           ? undefined
           : sourceReason(row, snap);
     const name = `${ref.codeunitName}.${ref.method}`; // `qualifiedTestName`
@@ -90,7 +92,7 @@ export function verifyUnjudged(a: {
       },
     ];
   });
-  const reach = unjudgedReachOf(baseline, a.mutants, a.covering, a.coverageOn);
+  const reach = unjudgedReachOf(baseline, a.mutants, a.covering, a.placed);
   if (reach === undefined) return new Map();
   const rows = new Map(reach.rows.map((r) => [r.mutantId, r]));
   return new Map(

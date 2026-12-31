@@ -2774,6 +2774,11 @@ describe("C02-09: gap ids", () => {
     const [r] = (await w.verify(["0/M0001"])).results;
     expect(r?.verdict).toBe("survived");
     expect(r?.unjudged).toEqual({ state: "nearby", notRun: ["Old.P"] });
+
+    // Coverage placed the mutant nowhere, so its covering tests are a guess. Red: ask only for coverage "none".
+    w.store.db.run("UPDATE mutants SET coverage_attribution = 'all-green'");
+    const [guessed] = (await w.verify(["0/M0001"])).results;
+    expect(guessed?.unjudged).toEqual({ state: "not-known" });
     w.store.close();
   });
 
@@ -2892,6 +2897,15 @@ describe("C02-09: gap ids", () => {
       { state: "reached", failed: ["Excl.X"] },
     ]);
     expect(reached.exitCode).toBe(out.exitCode);
+
+    // A snapshot that cannot be read costs the names' ties, never the measured verdicts. Red: parse it without a guard.
+    for (const payload of ['[{"ref":', "{}"]) {
+      w.store.db.run("UPDATE baseline_snapshots SET payload = ?", [payload]);
+      const again = await w.verify(["0/M0001"]);
+      expect(again.results.map((r) => [r.verdict, r.unjudged])).toEqual([
+        ["survived", { state: "not-known" }],
+      ]);
+    }
     w.store.close();
   });
 

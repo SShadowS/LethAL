@@ -2644,16 +2644,19 @@ export class ResultsStore {
     verdict: MutantVerdict;
     coveringTests: readonly string[];
     carried: boolean | null;
+    /** R1583: coverage placed it nowhere, so `coveringTests` is every green test. */
+    allGreen?: true;
   }> {
     const rows = this.db
       .query(
-        "SELECT mutant_code, verdict, covering_tests, carried, ast_hash, codeunit_name, " +
+        "SELECT mutant_code, verdict, covering_tests, coverage_attribution, carried, ast_hash, codeunit_name, " +
           "operator_name FROM mutants WHERE run_id = ? AND batch_index = ? ORDER BY id",
       )
       .all(runId, batchIndex) as Array<{
       mutant_code: string;
       verdict: string;
       covering_tests: string | null;
+      coverage_attribution: string | null;
       carried: number | null;
       ast_hash: string;
       codeunit_name: string;
@@ -2670,6 +2673,7 @@ export class ResultsStore {
         verdict: r.verdict as MutantVerdict,
         coveringTests: this.parseCoveringTests(r.covering_tests, r),
         carried: r.carried === null ? null : r.carried !== 0,
+        ...(r.coverage_attribution === "all-green" ? { allGreen: true as const } : {}),
       };
     });
   }
@@ -3036,8 +3040,9 @@ export class ResultsStore {
     return row === null ? null : { batchHash: row.batch_hash, runId: row.run_id };
   }
 
-  /** R1583: the stored baseline a run's batch ran on, chosen as `snapshotBatchHash` chooses it. `undefined`: none, or one in
-   *  another payload format. Its rows can hold a test the run itself left out or refused. */
+  /** R1583: the stored baseline a run's batch ran on, chosen as `snapshotBatchHash` chooses it. `undefined`: none, one in
+   *  another payload format, or one that cannot be read: verify has measured its verdicts by now, and this only adds to
+   *  them. Its rows can hold a test the run itself left out or refused. */
   snapshotBaselineOf(runId: number, batchIndex: number): BaselineObservation[] | undefined {
     const from = this.snapshotBatchHash(runId, batchIndex);
     if (from === null) return undefined;
@@ -3047,7 +3052,13 @@ export class ResultsStore {
          ORDER BY id DESC LIMIT 1`,
       )
       .get(from.runId, from.batchHash, SNAPSHOT_PAYLOAD_FORMAT) as { payload: string } | null;
-    return row === null ? undefined : (JSON.parse(row.payload) as BaselineObservation[]);
+    if (row === null) return undefined;
+    try {
+      const baseline: unknown = JSON.parse(row.payload);
+      return Array.isArray(baseline) ? (baseline as BaselineObservation[]) : undefined;
+    } catch {
+      return undefined;
+    }
   }
 
   /**

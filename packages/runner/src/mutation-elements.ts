@@ -129,8 +129,7 @@ const UNJUDGED_TEXT: Readonly<Record<Unjudged["state"], string>> = {
   reached: "A test that judged nothing in this run reaches this code",
   nearby:
     "A test that judged nothing in this run is in the codeunit of a test that covers this code",
-  "not-known":
-    "This run had a test that judged nothing, and it is not known whether it reaches this code",
+  "not-known": "It is not known whether a test that judged nothing in this run reaches this code",
 };
 
 /**
@@ -160,7 +159,7 @@ export function describe(
   if (doubt !== undefined) {
     const why = unjudgedWhy(doubt);
     parts.push(
-      `${UNJUDGED_TEXT[doubt.state]}${why === "" ? "" : ` (${why})`}. Such a test kills nothing, so this survivor is false if only that test would kill it (R1583).`,
+      `${UNJUDGED_TEXT[doubt.state]}${why === "" ? "" : ` (${why})`}. Such a test kills nothing, so this survivor is not a real gap in your tests if only such a test would kill it (R1583).`,
     );
   }
   if (ctx.clientText !== undefined && SURVIVING_VERDICTS.has(m.verdict)) parts.push(ctx.clientText);

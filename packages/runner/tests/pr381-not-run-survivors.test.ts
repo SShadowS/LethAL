@@ -672,7 +672,7 @@ describe("PR-381 test 9: every surface, and its negative twin", () => {
     // R1583: each survivor says its own state, not the run's sentence. Red: put one text on every survivor.
     expect(survived.map((m) => m.description?.split(". Such a test")[0])).toEqual([
       `A test that judged nothing in this run is in the codeunit of a test that covers this code (not run: ${REFUSED})`,
-      "This run had a test that judged nothing, and it is not known whether it reaches this code",
+      "It is not known whether a test that judged nothing in this run reaches this code",
     ]);
     expect(mutants.find((m) => m.status === "Killed")?.description).toBeUndefined();
     expect(out.report.config.lethal.survivorsBesideUnrunTests).toEqual(COUNTS_TAGGED);

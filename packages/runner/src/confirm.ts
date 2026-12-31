@@ -40,7 +40,7 @@ import type { NotRunSurvivors } from "./not-run-survivors";
 import { failureTextMechanisms } from "./platform-artifact-kills";
 import type { MutantOutcome, SessionReport } from "./report";
 import { changedFiles } from "./session-inputs";
-import type { Unjudged } from "./unjudged";
+import { type Unjudged, readUnjudged } from "./unjudged";
 import { isUnreachedTable, unreachedTableOf } from "./unreached-table";
 
 /** The lead of R609's `no-coverage` note (`unsupportedCoverageNote` in orchestrator.ts writes it
@@ -701,8 +701,8 @@ export interface ConfirmationMutant {
   /** PR-858: on a `noted` or `nocov-noted` row, why BC's answer does not settle it. Absent: settled, or a stub kill. */
   readonly notSettled?: NotSettledReason;
   /**
-   * R1583: on a final `survived` or `known-survivor`, its `MutantOutcome.unjudged`: BC's where BC settled the row, else
-   * al-runner's. Absent: no doubt, or (a report without `failedAtBaseline`) not known.
+   * R1583: on a final `survived` or `known-survivor`, its `readUnjudged`: BC's where BC settled the row, else al-runner's, or
+   * BC's where al-runner has none. Absent: no doubt.
    */
   readonly unjudged?: Unjudged;
 }
@@ -893,10 +893,11 @@ export function mergeConfirmation(p: MergeInput): Confirmation {
 
   const settle = settler(bc);
   const settled = new Map<string, Settled>();
-  // R1583: an al-runner row that did not survive there has no state of its own; as a survivor BC did not settle, it is not known.
-  const v3Doubt = (m: MutantOutcome): Unjudged | undefined =>
-    SURVIVING_VERDICTS.has(m.verdict) || v3.failedAtBaseline === undefined
-      ? m.unjudged
+  // R1583: a survivor BC measured but did not settle. An al-runner row that did not survive there has no state of its own, so
+  // it is not known; one without a doubt there (a carried row with an old note) takes the doubt BC measured.
+  const openDoubt = (m: MutantOutcome, b: MutantOutcome): Unjudged | undefined =>
+    SURVIVING_VERDICTS.has(m.verdict)
+      ? (readUnjudged(v3, m) ?? readUnjudged(bc, b))
       : { state: "not-known" };
   const withDoubt = (finalVerdict: string, u: Unjudged | undefined) =>
     SURVIVING_VERDICTS.has(finalVerdict) && u !== undefined ? { unjudged: u } : {};
@@ -922,7 +923,7 @@ export function mergeConfirmation(p: MergeInput): Confirmation {
         measuredBy: "al-runner-v3",
         flags: [],
         ...(leftOut && m.failureNote !== undefined ? { v3Note: m.failureNote } : {}),
-        ...withDoubt(m.verdict, m.unjudged),
+        ...withDoubt(m.verdict, readUnjudged(v3, m)),
       };
     }
     if (group === "unreached" && !isKill(b.verdict) && b.verdict !== "error") {
@@ -951,7 +952,7 @@ export function mergeConfirmation(p: MergeInput): Confirmation {
         flags: ["bc-error"],
         ...(b.failureNote !== undefined ? { note: b.failureNote } : {}),
         ...notSettled,
-        ...withDoubt(m.verdict, m.unjudged),
+        ...withDoubt(m.verdict, readUnjudged(v3, m)),
       };
     }
     const stub = isStubKill(b);
@@ -964,7 +965,7 @@ export function mergeConfirmation(p: MergeInput): Confirmation {
       flags: stub ? ["linux-rdlc-stub"] : [],
       ...(b.killingTest !== undefined ? { killingTest: b.killingTest } : {}),
       ...notSettled,
-      ...withDoubt(b.verdict, "notSettled" in notSettled ? v3Doubt(m) : b.unjudged),
+      ...withDoubt(b.verdict, "notSettled" in notSettled ? openDoubt(m, b) : readUnjudged(bc, b)),
     };
   });
 

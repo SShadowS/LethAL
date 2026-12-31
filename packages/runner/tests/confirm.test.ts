@@ -1564,7 +1564,7 @@ describe("mergeConfirmation: PR-381 (R1197) survivors beside tests v3 did not ru
     const p = pair({
       v3: rows.map((r, i) => ({ ...r, ...(own[i] !== undefined ? { unjudged: own[i] } : {}) })),
       bc: { ...bc, 1: { ...bc[1], unjudged: onBc } },
-      bcExtra: { baselinePassed: ["Other.t"] },
+      bcExtra: { baselinePassed: ["Other.t"], failedAtBaseline: ["B.F"] },
     });
     const c = merge({
       ...p,
@@ -1710,6 +1710,41 @@ describe("mergeConfirmation: PR-858, does BC's answer settle a noted mutant", ()
     );
     // No verdict and no score moves.
     expect(r.c.mutants[0]).toMatchObject({ finalVerdict: "survived", measuredBy: "bcdev" });
+  });
+
+  // R1583. Red: take al-runner's state alone. An old note on a carried row, and every al-runner test passes today.
+  test("R1583: BC did not settle the row, al-runner has no doubt, BC has one: BC's doubt stands, and the line names no cause", () => {
+    const p = pair({
+      v3: [
+        {
+          verdict: "survived",
+          failureNote: refusedNearbyNoteOf(["R.x"]),
+          coveringTests: ["C.A"],
+        },
+      ],
+      bc: { 0: { verdict: "survived", unjudged: { state: "reached", failed: ["R.x"] } } },
+      bcExtra: {
+        baselinePassed: ["C.A"],
+        notRunAtBaseline: [],
+        unsupportedTests: ["R.x"],
+        failedAtBaseline: ["R.x"],
+      },
+    });
+    const c = merge({
+      ...p,
+      v3: { ...p.v3, notRunAtBaseline: [], failedAtBaseline: [] } as SessionReport,
+    });
+    expect(c.mutants[0]).toMatchObject({
+      notSettled: "refused-test-failed-on-bc",
+      unjudged: { state: "reached", failed: ["R.x"] },
+    });
+    expect(c.totals.provenance).toContain("0 not known. Such a test kills nothing");
+  });
+
+  // Red: copy the field of the row. An al-runner report from before it has only the note.
+  test("R1583: a row of an older al-runner report gets its state from the note", () => {
+    const left = one({}, {}, { baselinePassed: ["C.A", "C.B"] });
+    expect(left.c.mutants[0]?.unjudged).toEqual({ state: "nearby", notRun: ["R.x"] });
   });
 
   test("a refused test BC did not run settles nothing, whatever list it stands in", () => {

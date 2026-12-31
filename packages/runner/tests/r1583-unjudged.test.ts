@@ -45,6 +45,7 @@ const row = (
 describe("R1583: which tests stand behind a mutant (unjudgedReachOf)", () => {
   const green = ref(1, "A Tests", "Green");
   const covering = new Map([["M1", [green]]]);
+  const placed = () => true;
 
   // Red: filter with `didNotPassAtBaseline`, which drops a skip and a timeout.
   test("every outcome that is not a pass is in the list", () => {
@@ -53,7 +54,7 @@ describe("R1583: which tests stand behind a mutant (unjudgedReachOf)", () => {
       [row(green, "pass"), ...outcomes.map((o) => row(ref(1, "A Tests", o), o))],
       [site("M1", "Price")],
       covering,
-      true,
+      placed,
     );
     expect(r?.tests).toEqual([...outcomes].map((o) => `A Tests.${o}`).sort());
     expect(r?.rows).toEqual([{ mutantId: "M1", near: [0, 1, 2, 3, 4] }]);
@@ -67,7 +68,7 @@ describe("R1583: which tests stand behind a mutant (unjudgedReachOf)", () => {
         tests.map((t) => row(t, "fail")),
         [site("M1", "Price")],
         new Map([["M1", [ref(id, name, "Green")]]]),
-        true,
+        placed,
       );
     const named = (r: ReturnType<typeof at>) => (r?.rows[0]?.near ?? []).map((i) => r?.tests[i]);
     expect(named(at(1, "A Tests"))).toEqual(["A Tests.Red2"]);
@@ -80,20 +81,20 @@ describe("R1583: which tests stand behind a mutant (unjudgedReachOf)", () => {
       row(ref(1, "A Tests", "Hits"), "fail", covers("Price")),
       row(ref(1, "A Tests", "Not"), "fail"),
     ];
-    const r = unjudgedReachOf(reds, [site("M1", "Price"), site("M2", "Price")], covering, true);
+    const r = unjudgedReachOf(reds, [site("M1", "Price"), site("M2", "Price")], covering, placed);
     expect(r?.rows).toEqual([{ mutantId: "M1", reached: [0], near: [1] }]);
-    expect(unjudgedReachOf([row(green, "pass")], [site("M1", "Price")], covering, true)).toBe(
+    expect(unjudgedReachOf([row(green, "pass")], [site("M1", "Price")], covering, placed)).toBe(
       undefined,
     );
   });
 
   // Red: read the coverage-off caveat, which a configured `coverage: "none"` does not give.
-  test("coverage off: no near", () => {
+  test("a mutant that coverage did not place: no near", () => {
     const r = unjudgedReachOf(
       [row(ref(1, "A Tests", "Red"), "fail")],
       [site("M1", "Price")],
       covering,
-      false,
+      () => false,
     );
     expect(r).toEqual({ tests: ["A Tests.Red"], rows: [] });
   });
@@ -343,7 +344,7 @@ describe("R1583: lethal verify", () => {
       severalBatches: false,
       mutants: [site("M1", "Price")],
       covering: new Map([["M1", [ref(1, "A Tests", "Green")]]]),
-      coverageOn: true,
+      placed: () => true,
       ...extra,
     }).get("M1");
   const failed = [{ ...key, outcome: "fail", failureMessage: "Assert failed" }];
@@ -370,6 +371,20 @@ describe("R1583: lethal verify", () => {
   test("several batches and no snapshot: named, and the reason is not known", () => {
     const u = ask(failed, { severalBatches: true });
     expect(u).toEqual({ state: "nearby", reasonNotKnown: ["A Tests.Red"] });
+  });
+  // Red: take the run's first row, which is of an earlier batch.
+  test("several batches and a snapshot: the reason is the one of the batch verify works on, both ways", () => {
+    const permission =
+      "Sorry, the current permissions prevented the action. (TableData 79001 Priced Row Insert: A)";
+    const refusedRow = { ...key, outcome: "error", failureMessage: permission };
+    const snap = (outcome: "fail" | "error", failureMessage: string) => {
+      const r = row(red, outcome);
+      return [{ ...r, verdict: { ...r.verdict, failureMessage } }];
+    };
+    const now = (earlier: typeof failed, snapshot: ReturnType<typeof snap>) =>
+      ask(earlier, { snapshot, severalBatches: true });
+    expect(now([refusedRow], snap("fail", "Assert failed"))?.failed).toEqual(["A Tests.Red"]);
+    expect(now(failed, snap("error", permission))?.notRun).toEqual(["A Tests.Red"]);
   });
   // Red: call every row that is not a known refusal `failed`.
   test("an error with no known text has no reason; a permission refusal and a TestPage refusal were not run", () => {

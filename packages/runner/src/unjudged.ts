@@ -55,8 +55,8 @@ export function unjudgedReachOf(
   baseline: readonly { readonly ref: TestMethodRef; readonly verdict: TestVerdict }[],
   mutants: readonly (MemberSite & { readonly mutantId: string })[],
   covering: ReadonlyMap<string, readonly TestMethodRef[]>,
-  /** False with coverage off: every green test "covers" every mutant then, so near would say nothing. */
-  coverageOn: boolean,
+  /** Did coverage place the mutant? If not (coverage off, or `all-green`), every green test "covers" it and near says nothing. */
+  placed: (mutantId: string) => boolean,
 ): Pick<UnjudgedTestsEvent, "tests" | "rows"> | undefined {
   const nonPass = baseline.filter((b) => b.verdict.outcome !== "pass");
   if (nonPass.length === 0) return undefined;
@@ -86,7 +86,7 @@ export function unjudgedReachOf(
     if (tests === undefined) return []; // not covered: never a survivor
     const reached = new Set(reach(m).map(at));
     const near = new Set<number>();
-    if (coverageOn) {
+    if (placed(m.mutantId)) {
       for (const id of new Set(tests.map((t) => t.codeunitId))) {
         for (const i of inCodeunit.get(id) ?? []) if (!reached.has(i)) near.add(i);
       }

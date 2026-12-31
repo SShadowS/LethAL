@@ -87,6 +87,8 @@ interface World {
   readonly reuse?: boolean;
   /** R1583: the backend is configured without coverage, which gives no caveat of its own. */
   readonly coverageOff?: boolean;
+  /** R1583: no green test covers these members. */
+  readonly uncovered?: readonly Member[];
   readonly abortAfter?: number;
 }
 
@@ -155,7 +157,8 @@ class Stub implements ExecutionBackend {
       }
       const reached = this.w.refused?.[ref.method as Name];
       if (reached === undefined) {
-        const covers = ref.method === "Calls" ? ALL : [];
+        const covers =
+          ref.method === "Calls" ? ALL.filter((m) => this.w.uncovered?.includes(m) !== true) : [];
         return { ...base, outcome: "pass", coverage: coverageOf(covers) };
       }
       return {
@@ -652,6 +655,16 @@ describe("R1583: a whole session says what stands beside each survivor", () => {
     const states = r.report.mutants.map((m) => m.unjudged?.state);
     expect(states.length).toBeGreaterThan(0);
     expect(new Set(states)).toEqual(new Set(["not-known"]));
+  });
+
+  // Every green test is given to such a mutant as a guess, so standing beside one says nothing. Red: ask only for coverage "none".
+  test("a trigger that coverage places nowhere is not known, never nearby; a placed one is nearby", async () => {
+    const s = await setup();
+    const r = await s.run({ failed: { RefusedToo: [] }, uncovered: ["OnInsert", "OnModify"] });
+    expect(of(r, "OnInsert").coverageAttribution).toBe("all-green");
+    expect(of(r, "OnInsert").verdict).toBe("survived");
+    expect(of(r, "OnInsert").unjudged).toEqual({ state: "not-known" });
+    expect(of(r, "Price").unjudged).toEqual({ state: "nearby", failed: [FAILED] });
   });
 
   test("a refused and a failed test beside each other: each under its own reason, and both counted", async () => {

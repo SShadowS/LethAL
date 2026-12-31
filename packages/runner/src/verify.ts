@@ -338,6 +338,8 @@ export interface VerifySource {
     readonly batchIndex: number;
     readonly mutantCode: string;
     readonly coveringTests: readonly string[];
+    /** R1583: see `ResultsStore.batchMutantRows`. */
+    readonly allGreen?: true;
   }>;
   /** R259: every row of the installed batch, the candidates for `sameProcedure`. `carried` is
    *  null on a row recorded before that column existed. */
@@ -646,7 +648,12 @@ export function resolveVerifySource(store: ResultsStore, req: VerifyRequest): Ve
     } else if (row.verdict !== "survived" && row.verdict !== "no-coverage") {
       refuse("not-a-survivor", `its verdict is ${row.verdict}`);
     } else {
-      targets.push({ batchIndex, mutantCode, coveringTests: row.coveringTests });
+      targets.push({
+        batchIndex,
+        mutantCode,
+        coveringTests: row.coveringTests,
+        ...(row.allGreen === true ? { allGreen: true } : {}),
+      });
     }
   }
   const first = PER_ID_ORDER.find((reason) => offending.some((o) => o.reason === reason));
@@ -2476,6 +2483,7 @@ export async function runVerify(
     });
 
     // R1583: beside the verdicts, never in them: the exit code reads the rows without it.
+    const allGreen = new Set(source.targets.flatMap((t) => (t.allGreen ? [t.mutantCode] : [])));
     const doubts = verifyUnjudged({
       tests: plan.unjudgedTests ?? [],
       notGreenRows: store.baselineNotGreen(source.runId),
@@ -2483,7 +2491,7 @@ export async function runVerify(
       severalBatches: source.installed.batchIndex > 0, // the installed batch is the run's last
       mutants: [...plan.entries.values()],
       covering: plan.covering,
-      coverageOn: coverageMode !== "none",
+      placed: (code) => coverageMode !== "none" && !allGreen.has(code),
     });
     const rows = results.map((r) => {
       const unjudged = r.verdict === "survived" ? doubts.get(r.mutantCode) : undefined;

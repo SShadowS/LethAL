@@ -447,11 +447,13 @@ function unjudgedSentence(
       : []),
     ...(u.failedTests > 0 ? [`${tests(u.failedTests)} did not pass at this run's baseline`] : []),
   ].join(" and ");
+  // No cause: a merged row whose doubt comes from the BC run, beside an al-runner run where every test passed.
+  const because = why === "" ? "" : `, because ${why}`;
   const noDoubt =
     u.noDoubt === undefined ? "" : `, ${u.noDoubt} in batches where every test passed`;
   // A row measured on BC cannot be settled by running the app on BC.
   const onBc = scope.backend !== undefined && isBcServerName(scope.backend);
-  return `Of ${survivors} survivors: ${u.reached} reached by a test that judged nothing, ${u.nearby} near such a test, ${u.notKnown} not known${noDoubt}, because ${why}. Such a test kills nothing, so a survivor that only such a test would kill is not a real gap in your tests. Get those tests to run and pass${onBc ? "" : ", or run this app on BC"}`;
+  return `Of ${survivors} survivors: ${u.reached} reached by a test that judged nothing, ${u.nearby} near such a test, ${u.notKnown} not known${noDoubt}${because}. Such a test kills nothing, so a survivor that only such a test would kill is not a real gap in your tests. Get those tests to run and pass${onBc ? "" : ", or run this app on BC"}`;
 }
 
 /**
