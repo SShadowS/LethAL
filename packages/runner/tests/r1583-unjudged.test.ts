@@ -251,6 +251,11 @@ describe("R1583: the counts and the line (notRunSurvivors)", () => {
     expect(notRunLine(view(["not-known"], failed))).toContain("1 not known, because");
   });
 
+  // confirm-merge can have such a view: a row BC did not settle, beside an al-runner run where every test passed.
+  test("a doubt and no test to name: the line gives no cause", () => {
+    expect(notRunLine(view(["not-known"], {}))).toContain("1 not known. Such a test");
+  });
+
   // R1486's tests are in no other list. Red: count `notRunAtBaseline` alone.
   test("only a test that LethAL did not send for a stale part: counted as not run", () => {
     const r = view(["nearby"], { stalePartRefused: { tests: ["A.Stale"] } });

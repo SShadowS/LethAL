@@ -2483,11 +2483,16 @@ export async function runVerify(
     });
 
     // R1583: beside the verdicts, never in them: the exit code reads the rows without it.
+    const stored = store.snapshotBaselineOf(source.runId, source.installed.batchIndex);
+    if (stored === "unreadable")
+      log(
+        `[lethal] verify: the stored baseline of run ${source.runId} batch ${source.installed.batchIndex} cannot be read, so \`unjudged\` is less exact on the survivors here. The verdicts do not depend on it (R1583).`,
+      );
     const allGreen = new Set(source.targets.flatMap((t) => (t.allGreen ? [t.mutantCode] : [])));
     const doubts = verifyUnjudged({
       tests: plan.unjudgedTests ?? [],
       notGreenRows: store.baselineNotGreen(source.runId),
-      snapshot: store.snapshotBaselineOf(source.runId, source.installed.batchIndex),
+      snapshot: stored === "unreadable" ? undefined : stored,
       severalBatches: source.installed.batchIndex > 0, // the installed batch is the run's last
       mutants: [...plan.entries.values()],
       covering: plan.covering,

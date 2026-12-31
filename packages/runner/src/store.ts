@@ -3040,10 +3040,13 @@ export class ResultsStore {
     return row === null ? null : { batchHash: row.batch_hash, runId: row.run_id };
   }
 
-  /** R1583: the stored baseline a run's batch ran on, chosen as `snapshotBatchHash` chooses it. `undefined`: none, one in
-   *  another payload format, or one that cannot be read: verify has measured its verdicts by now, and this only adds to
+  /** R1583: the stored baseline a run's batch ran on, chosen as `snapshotBatchHash` chooses it. `undefined`: none, or one in
+   *  another payload format. `"unreadable"`, not a throw: verify has measured its verdicts by now, and this only adds to
    *  them. Its rows can hold a test the run itself left out or refused. */
-  snapshotBaselineOf(runId: number, batchIndex: number): BaselineObservation[] | undefined {
+  snapshotBaselineOf(
+    runId: number,
+    batchIndex: number,
+  ): BaselineObservation[] | "unreadable" | undefined {
     const from = this.snapshotBatchHash(runId, batchIndex);
     if (from === null) return undefined;
     const row = this.db
@@ -3055,9 +3058,12 @@ export class ResultsStore {
     if (row === null) return undefined;
     try {
       const baseline: unknown = JSON.parse(row.payload);
-      return Array.isArray(baseline) ? (baseline as BaselineObservation[]) : undefined;
+      const whole =
+        Array.isArray(baseline) &&
+        baseline.every((b) => b?.ref?.method !== undefined && b.verdict?.outcome !== undefined);
+      return whole ? (baseline as BaselineObservation[]) : "unreadable";
     } catch {
-      return undefined;
+      return "unreadable";
     }
   }
 

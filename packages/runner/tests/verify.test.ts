@@ -2899,9 +2899,12 @@ describe("C02-09: gap ids", () => {
     expect(reached.exitCode).toBe(out.exitCode);
 
     // A snapshot that cannot be read costs the names' ties, never the measured verdicts. Red: parse it without a guard.
-    for (const payload of ['[{"ref":', "{}"]) {
+    const unread = () => lines.filter((l) => l.includes("cannot be read, so `unjudged`")).length;
+    expect(unread()).toBe(0);
+    for (const [i, payload] of ['[{"ref":', "{}", "[null]", "[{}]"].entries()) {
       w.store.db.run("UPDATE baseline_snapshots SET payload = ?", [payload]);
       const again = await w.verify(["0/M0001"]);
+      expect(unread()).toBe(i + 1); // said, not silent
       expect(again.results.map((r) => [r.verdict, r.unjudged])).toEqual([
         ["survived", { state: "not-known" }],
       ]);

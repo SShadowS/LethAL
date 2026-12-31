@@ -893,12 +893,24 @@ export function mergeConfirmation(p: MergeInput): Confirmation {
 
   const settle = settler(bc);
   const settled = new Map<string, Settled>();
-  // R1583: a survivor BC measured but did not settle. An al-runner row that did not survive there has no state of its own, so
-  // it is not known; one without a doubt there (a carried row with an old note) takes the doubt BC measured.
-  const openDoubt = (m: MutantOutcome, b: MutantOutcome): Unjudged | undefined =>
-    SURVIVING_VERDICTS.has(m.verdict)
-      ? (readUnjudged(v3, m) ?? readUnjudged(bc, b))
-      : { state: "not-known" };
+  // R1583: the keys of the rows whose doubt comes from the BC run. al-runner's totals and advice are not about them.
+  const doubtOfBc = new Set<string>();
+  // A survivor BC measured: its own doubt where BC settled it, else al-runner's. al-runner has none for a carried row with an
+  // old note, or for a mutant that did not survive there: then BC's, and without that the latter is not known.
+  const measuredDoubt = (
+    m: MutantOutcome,
+    b: MutantOutcome,
+    open: boolean,
+  ): Unjudged | undefined => {
+    const own = open ? readUnjudged(v3, m) : undefined;
+    if (own !== undefined) return own;
+    const theirs = readUnjudged(bc, b);
+    const notKnown = open && !SURVIVING_VERDICTS.has(m.verdict);
+    if (notKnown && (theirs === undefined || theirs.state === "not-known"))
+      return { state: "not-known" };
+    if (theirs !== undefined) doubtOfBc.add(keyOf(m));
+    return theirs;
+  };
   const withDoubt = (finalVerdict: string, u: Unjudged | undefined) =>
     SURVIVING_VERDICTS.has(finalVerdict) && u !== undefined ? { unjudged: u } : {};
   const mutants: ConfirmationMutant[] = v3.mutants.map((m) => {
@@ -965,7 +977,7 @@ export function mergeConfirmation(p: MergeInput): Confirmation {
       flags: stub ? ["linux-rdlc-stub"] : [],
       ...(b.killingTest !== undefined ? { killingTest: b.killingTest } : {}),
       ...notSettled,
-      ...withDoubt(b.verdict, "notSettled" in notSettled ? openDoubt(m, b) : readUnjudged(bc, b)),
+      ...withDoubt(b.verdict, measuredDoubt(m, b, "notSettled" in notSettled)),
     };
   });
 
@@ -986,7 +998,14 @@ export function mergeConfirmation(p: MergeInput): Confirmation {
     },
     seed: block.seed,
     mutants,
-    totals: totalsOf(mutants, v3, notedOf([...settled.values()], v3, bc), choice !== undefined),
+    totals: totalsOf(
+      mutants,
+      v3,
+      notedOf([...settled.values()], v3, bc),
+      choice !== undefined,
+      // An older BC report says not known for every survivor: nothing to count.
+      { keys: doubtOfBc, counted: bc.failedAtBaseline !== undefined },
+    ),
     sample: sampleOf(mutants, block.sample, v3),
     ...(unreached !== undefined ? { unreached } : {}),
   };
@@ -1212,6 +1231,7 @@ function totalsOf(
   v3: SessionReport,
   noted: ConfirmationNoted | undefined,
   onlyAlone: boolean,
+  doubtOfBc: { readonly keys: ReadonlySet<string>; readonly counted: boolean },
 ): ConfirmationTotals {
   const leftOut = (v3Verdict: string) =>
     mutants.filter((m) => m.group === "noted-left-out" && m.v3Verdict === v3Verdict).length;
@@ -1234,6 +1254,7 @@ function totalsOf(
   const open = new Map(
     mutants
       .filter((m) => m.measuredBy === "al-runner-v3" || m.notSettled !== undefined)
+      .filter((m) => !doubtOfBc.keys.has(m.key))
       .map((m) => [m.key, m] as const),
   );
   // The stored result counts the whole run: this subset is recomputed, so the field is left out.
@@ -1274,7 +1295,13 @@ function totalsOf(
     notRun === undefined
       ? []
       : refusedMarkLines({ backend: v3.backend, survivorsBesideUnrunTests: notRun });
-  const notRunText = [notRunLine(view), ...marked].filter((t) => t !== undefined).join("; ");
+  const bcText =
+    doubtOfBc.counted && doubtOfBc.keys.size > 0
+      ? `${doubtOfBc.keys.size} survivor(s) measured on BC are in doubt because of tests that judged nothing in the BC run; each row's \`unjudged\` says how (R1583)`
+      : undefined;
+  const notRunText = [notRunLine(view), ...marked, bcText]
+    .filter((t) => t !== undefined)
+    .join("; ");
   return {
     byFinalVerdict,
     byMeasuredBy,

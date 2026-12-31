@@ -1713,7 +1713,7 @@ describe("mergeConfirmation: PR-858, does BC's answer settle a noted mutant", ()
   });
 
   // R1583. Red: take al-runner's state alone. An old note on a carried row, and every al-runner test passes today.
-  test("R1583: BC did not settle the row, al-runner has no doubt, BC has one: BC's doubt stands, and the line names no cause", () => {
+  test("R1583: BC did not settle the row, al-runner has no doubt, BC has one: BC's doubt stands, and nothing is said about al-runner's tests", () => {
     const p = pair({
       v3: [
         {
@@ -1738,7 +1738,30 @@ describe("mergeConfirmation: PR-858, does BC's answer settle a noted mutant", ()
       notSettled: "refused-test-failed-on-bc",
       unjudged: { state: "reached", failed: ["R.x"] },
     });
-    expect(c.totals.provenance).toContain("0 not known. Such a test kills nothing");
+    // Red: count the row in al-runner's totals; the text then speaks of refused tests that al-runner did not have.
+    expect(c.totals.survivorsBesideUnrunTests).toBeUndefined();
+    expect(c.totals.provenance).toBe(
+      "1 survivors, 1 of them measured on BC; BC did not settle 1 of 1 noted mutants; 1 survivor(s) measured on BC are in doubt because of tests that judged nothing in the BC run; each row's `unjudged` says how (R1583)",
+    );
+  });
+
+  // Red: call every such row not known. al-runner had no covering test, BC did, and a test that failed there reached it.
+  test("R1583: a mutant al-runner did not cover takes the doubt BC measured", () => {
+    const r = one(
+      {
+        verdict: "no-coverage",
+        failureNote: `${V3_NOCOV_REFUSAL_LEAD}: x`,
+        coveringTests: [],
+      },
+      { unjudged: { state: "reached", failed: ["R.x"] } },
+      {
+        baselinePassed: ["C.A", "C.B"],
+        unsupportedTests: ["R.x"],
+        failedAtBaseline: ["R.x"],
+      },
+    );
+    expect(r.reason).toBe("no-v3-covering-test");
+    expect(r.c.mutants[0]?.unjudged).toEqual({ state: "reached", failed: ["R.x"] });
   });
 
   // Red: copy the field of the row. An al-runner report from before it has only the note.
