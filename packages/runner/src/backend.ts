@@ -1092,8 +1092,8 @@ export interface ExecutionBackend {
    */
   setNotify?(notify?: (code: string, message: string) => void): void;
   /**
-   * PR-545, OPTIONAL (al-runner-v3): true when `mutantId` ended at its live refusal-close cap, with no kill. The
-   * session's churn guard is not reset by such a finish.
+   * PR-545, OPTIONAL (al-runner-v3): true when `mutantId` ended at its live refusal-close cap, with no kill.
+   * Three such mutants in a row stop the session (R1566).
    */
   mutantChurnCapped?(mutantId: string): boolean;
   /**
@@ -1114,6 +1114,8 @@ export interface ExecutionBackend {
       readonly mutantId?: string;
       /** PR-100: the request kind in flight on the lane when it closed, else `idle`. */
       readonly phase?: "warmup" | "prefetch" | "live" | "baseline" | "idle";
+      /** R1566: the request goes again with its echoes; the re-send's own close has no such mark. */
+      readonly resent?: true;
     }) => void,
   ): void;
   /**

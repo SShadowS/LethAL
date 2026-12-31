@@ -281,7 +281,7 @@ const GATES: Record<string, Pinned> = {
       "seed", "session", "assertNothingLent", "assertCodes", "equal", "message", "assertIdentity",
       "seed", "session", "assertNothingLent", "assertCodes", "message", "ok", "assertIdentity",
       "seed", "assertRefused", "refused", "endsWith", "seed", "assertRefused", "refused", "seed", "assertRefused",
-      "refused", "assertRefused", "refused",
+      "refused", "assertRefused", "refused", "seed", "assertRefused", "refused",
       "seed", "keySet", "keySet", "session", "printTable", "assertCodes", "message", "ok", "ok", "message", "equal",
       "ranHere", "deepEqual", "carriedKeys", "carriedInPartBatch", "assertFrozen", "equal", "deepEqual", "keyOf", "ok",
       "assertIdentity", "equal", "getRun",

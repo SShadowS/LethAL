@@ -39,6 +39,7 @@ function source(): { store: ResultsStore; a: number } {
     testAppDeps: D,
     carryHidden: { tuples: [], files: [] },
     generationSourceSha256: "gen",
+    sourceFiles: { "src/X.al": "x x", "app.json": "a a" },
     twinTuples: [],
     numberingDigest: "num",
     dependencySourceSha256: "dep",
@@ -187,6 +188,7 @@ describe("R618 seedRunFrom: each override changes only its own field", () => {
     ["hashSuffix pending", { hashSuffix: PENDING_SUFFIX }, ["testAppHash"]],
     ["testAppHash", { testAppHash: `${H}+internal`, hashSuffix: PENDING_SUFFIX }, ["testAppHash"]],
     ["revoke", { revoke: true }, ["testAppHash"]],
+    ["editedFile", { editedFile: "src/X.al" }, ["generationSourceSha256"]],
     ["rows: false", { rows: false }, []],
   ];
   for (const [name, over, fields] of cases) {
@@ -197,6 +199,21 @@ describe("R618 seedRunFrom: each override changes only its own field", () => {
       store.close();
     });
   }
+
+  test("R1565: a clone copies the source files, and editedFile changes that one alone", () => {
+    const { store, a } = source();
+    const was = store.runSourceFiles(a);
+    expect(was).toEqual({ "src/X.al": "x x", "app.json": "a a" });
+    expect(store.runSourceFiles(seedRunFrom(store, a))).toEqual(was);
+    expect(store.runSourceFiles(seedRunFrom(store, a, { editedFile: "src/X.al" }))).toEqual({
+      ...was,
+      "src/X.al": "r1565-seed r1565-seed",
+    });
+    expect(() => seedRunFrom(store, a, { editedFile: "src/Y.al" })).toThrow(
+      "records no source file src/Y.al",
+    );
+    store.close();
+  });
 
   test("pending and revoked append exactly their suffix", () => {
     const { store, a } = source();

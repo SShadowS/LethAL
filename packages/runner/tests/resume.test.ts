@@ -397,11 +397,8 @@ function manifestEntry(astHash: string): MutantManifestEntry {
  * and resuming is the natural recovery from a stranded run and must keep working; only the OFF
  * direction drops.
  */
-// PR-505 (review): `resume-recorded-not-carried` must name a mutant whose record is reachable only through rule 2's
-// member site (its key moved). Red: drop the by-site branch of `recordedVerdictOf`: the second expect reads
-// undefined.
-describe("PR-505: recordedVerdictOf finds a recorded verdict by key or by rule 2's member site", () => {
-  test("by key; by member site when the key moved; nothing without a member hash", () => {
+describe("PR-505: recordedVerdictOf finds a recorded verdict by its key, and by nothing else (R1565)", () => {
+  test("by key; nothing when the key moved, also in an unchanged member", () => {
     const index = buildResumeIndex(
       [row({ astHash: "h1", identityOrdinal: 5, memberHash: "mh" })],
       true,
@@ -417,9 +414,7 @@ describe("PR-505: recordedVerdictOf finds a recorded verdict by key or by rule 2
       identityOrdinal: 0,
       memberHash: "mh",
     } as MutantManifestEntry;
-    expect(recordedVerdictOf(index, moved)?.verdict).toBe("survived");
-    const noMember = { ...manifestEntry("h1"), identityOrdinal: 0 } as MutantManifestEntry;
-    expect(recordedVerdictOf(index, noMember)).toBeUndefined();
+    expect(recordedVerdictOf(index, moved)).toBeUndefined();
   });
 });
 
@@ -456,8 +451,8 @@ describe("buildResumeIndex — timeout-killed across the stop flag (R53)", () =>
 
 /**
  * R577 (B1). A kill recorded before the reproduction rule (or with it off) may be a flaky test's
- * chance failure. A session whose backend has the rule on must re-run it, not carry it, under both
- * carry rules; one that does not keeps carrying it. Directional, like R53's flag above.
+ * chance failure. A session whose backend has the rule on must re-run it, not carry it; one that does
+ * not keeps carrying it. Directional, like R53's flag above.
  */
 describe("buildResumeIndex — a kill without killReproduced under the reproduction rule (R577)", () => {
   const preRule = [
@@ -483,26 +478,22 @@ describe("buildResumeIndex — a kill without killReproduced under the reproduct
   ];
   const survivor = row({ verdict: "survived", astHash: "s", memberHash: "mh-s" });
 
-  test("with the rule on, neither pre-rule kill carries, under rule 1 or rule 2, and both are counted", () => {
+  test("with the rule on, neither pre-rule kill carries, and both are counted", () => {
     const index = buildResumeIndex([...preRule, survivor], true, true);
-    expect([...index.carryable.values()].map((c) => c.verdict)).toEqual(["survived"]);
-    expect([...index.carryableBySite.values()].map((c) => c.verdict)).toEqual(["survived"]);
-    // M2: counted as unreproduced kills, never as prior 'error' verdicts.
+    expect([...index.carryable.values()].map((c) => c.verdict)).toEqual(["survived"]); // M2: counted as unreproduced kills, never as prior 'error' verdicts.
     expect(index.unreproducedKills).toBe(2);
     expect(index.nonCarryableRows).toBe(0);
   });
 
-  test("with the rule on, a marked kill carries under both rules, with its marker and text", () => {
+  test("with the rule on, a marked kill carries, with its marker and text", () => {
     const index = buildResumeIndex(marked, true, true);
     expect(index.carryable.size).toBe(2);
-    expect(index.carryableBySite.size).toBe(2);
     const killed = [...index.carryable.values()].find((c) => c.verdict === "killed");
     expect(killed).toMatchObject({ killReproduced: true, reproducedFailure: "again" });
   });
 
   test("with the rule off (the default), a pre-rule kill still carries", () => {
     expect(buildResumeIndex(preRule, true).carryable.size).toBe(2);
-    expect(buildResumeIndex(preRule, true, false).carryableBySite.size).toBe(2);
   });
 
   // PR-43: a v3 CPU-stop timeout kill is deliberately not reproduced, so it has no marker.
@@ -522,7 +513,6 @@ describe("buildResumeIndex — a kill without killReproduced under the reproduct
     });
     const index = buildResumeIndex([cpu, neither], true, true);
     expect([...index.carryable.values()].map((c) => c.stopEvidence)).toEqual(["v3-cpu-stop"]);
-    expect([...index.carryableBySite.values()].map((c) => c.stopEvidence)).toEqual(["v3-cpu-stop"]);
     expect(index.unreproducedKills).toBe(1);
   });
 });
@@ -611,12 +601,13 @@ describe("buildResumeIndex (R47)", () => {
     expect(index.nonCarryableRows).toBe(1);
   });
 
-  test("carries `no-coverage` and `known-survivor`", () => {
+  test("holds `no-coverage`, and counts a `known-survivor` apart (R1565)", () => {
     const index = buildResumeIndex([
       row({ astHash: "h1", verdict: "no-coverage" }),
       row({ astHash: "h2", verdict: "known-survivor" }),
     ]);
-    expect(index.carryable.size).toBe(2);
+    expect([...index.carryable.values()].map((c) => c.verdict)).toEqual(["no-coverage"]);
+    expect([index.knownSurvivorRows, index.nonCarryableRows]).toEqual([1, 0]);
   });
 
   test("R193: twins with ordinals are two keys, carried separately, and a strand excludes only its own", () => {

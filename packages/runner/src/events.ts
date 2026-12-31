@@ -47,6 +47,7 @@ import type { HttpPolicySummary } from "./http-policy";
 import type { HybridDecisionRecord, HybridGiven } from "./hybrid-run";
 import type { IsolationChoiceRow } from "./isolation-auto";
 import type { ChangedSinceSource, LineRange } from "./line-filter";
+import type { DaemonChurnStop } from "./mutant-windows";
 import type { PermissionCanaryResult } from "./permission-canary";
 import type {
   Caveat,
@@ -1051,6 +1052,11 @@ export type RunEventInput =
        * or `baseline` for a baseline, coverage-window or echo request), or `idle` when none was.
        */
       readonly phase?: "warmup" | "prefetch" | "live" | "baseline" | "idle";
+      /**
+       * R1566: the request this close ended was sent without its echoes and goes again with them (PR-679's `batch`
+       * fallback). The re-send's own close has no such mark, so one refused request is counted once.
+       */
+      readonly resent?: true;
     }
   | ({
       /**
@@ -1131,8 +1137,8 @@ export type RunEventInput =
         readonly boundBytes: number;
         readonly source: string;
       };
-      /** PR-250: present when the daemon-churn guard stopped the session: the lane, and its daemon closes in a row with no mutant scored. */
-      readonly stoppedByDaemonChurn?: { readonly lane: number; readonly closes: number };
+      /** PR-250: present when the daemon-churn guard stopped the session: which bound, the lane, the closes, the mutants (R1566). */
+      readonly stoppedByDaemonChurn?: DaemonChurnStop;
       /**
        * PR-466 (R1228, r5): present when `--tier-slowdown-stop` stopped the session: the window's median ratio (a passing
        * mutant row's own duration to its baseline own duration), its row count and span, the host's CPU pressure, and

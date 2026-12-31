@@ -1,7 +1,10 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import nodePath, { resolve, sep } from "node:path";
+import { packageEntries } from "./app-package";
+import { readTargetSource } from "./baseline-snapshot";
 import { EQUIVALENCE_MARKS_FILENAME } from "./equivalence-marks";
+import { sha256 } from "./file-facts";
 import { isLethalConfigName, isProjectResource, resourceFolderKeys } from "./orchestrator";
 import { listTestInputs, sortedRecord, writtenByAlc } from "./session-inputs";
 import { realPathOf } from "./walk";
@@ -12,9 +15,12 @@ const manifestOf = (snapshot: ReadonlyMap<string, Buffer>) =>
     unknown
   >;
 
-/** A file of a kind LethAL or its user writes beside the app: reports, stores, logs, configs, notes, an office lock file. */
+/**
+ * A file of a kind LethAL or its user writes beside the app: reports, stores, logs, configs, notes, an office lock file, and
+ * a file without an extension.
+ */
 const BESIDE_THE_APP =
-  /\.(json|ndjson|sqlite|sqlite3|db|log|txt|md)(-wal|-shm|-journal)?$|(^|\/)(nohup\.out|~\$[^/]*)$/i;
+  /\.(json|jsonl|ndjson|html?|sqlite|sqlite3|db|log|txt|md)(-wal|-shm|-journal)?$|(^|\/)(nohup\.out|~\$[^/]*|[^./]+)$/i;
 
 const inFolder = (folders: readonly string[], rel: string): boolean =>
   folders.some((f) => f === "" || rel.toLowerCase().startsWith(`${f}/`));
@@ -22,7 +28,7 @@ const inFolder = (folders: readonly string[], rel: string): boolean =>
 /**
  * R1542: may this file be in the app? One of `BESIDE_THE_APP` only where the compiler takes it: under a folder of
  * app.json's `resourceFolders`, or named by the AL or app.json (a custom report layout can be a `.json`). Measured with
- * alc 18.1: it packed those two and no other `.json`, `.txt` or `.md`. By base name, so one that is only mentioned counts too.
+ * alc 18.1: it packed those two and no other `.json`, `.jsonl`, `.html`, `.txt`, `.md` or file without an extension. By base name, so one that is only mentioned counts too.
  * So a report or a verify's own output in the project never refuses, whether the run recorded it or not.
  */
 export function mayBeInApp(snapshot: ReadonlyMap<string, Buffer>): (rel: string) => boolean {
@@ -90,6 +96,70 @@ export async function testFilesInApp(
       entries.push([rel, createHash("sha256").update(bytes).digest("hex")]);
     }
     return sortedRecord(entries);
+  } catch {
+    return null;
+  }
+}
+
+/** Where alc puts a project's own files in a package. Its own translation file is not one of them. */
+const PACKED_FILE = /^(resources|layout|translations)\/(?!.*\.g\.xlf$)/i;
+
+const bytesHash = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
+
+const NAMED_LAYOUT =
+  /\b(?:LayoutFile|RDLCLayout|WordLayout|ExcelLayout)\s*=\s*'((?:[^'\r\n]|'')+)'/gi;
+
+/**
+ * The report layouts that the AL names, path as written to sha256; `null`: not to be read. alc takes one from outside
+ * the project or from a dot folder too, and `testFilesInApp` lists neither.
+ */
+async function namedLayouts(
+  testDir: string,
+  snapshot: ReadonlyMap<string, Buffer>,
+): Promise<Record<string, string | null>> {
+  const names = new Set<string>();
+  for (const [rel, bytes] of snapshot)
+    if (rel.toLowerCase().endsWith(".al"))
+      for (const [, name] of bytes.toString("utf8").matchAll(NAMED_LAYOUT))
+        if (name !== undefined) names.add(name.replaceAll("''", "'"));
+  const out: Record<string, string | null> = {};
+  for (const name of [...names].sort())
+    out[name] = await readFile(resolve(testDir, name.replaceAll("\\", "/"))).then(
+      (b) => bytesHash(new Uint8Array(b)),
+      () => null,
+    );
+  return out;
+}
+
+/**
+ * R1573: one hash of the test project's other files and of the folders app.json takes resources from, for every test's
+ * digest. `null`: they could not be read.
+ *
+ * `pkg`: the test app the server ran. It can be older than the folder. alc packs a file byte for byte (measured, 18.1),
+ * so a packed file whose contents are nowhere in the folder shows that; the answer is then one that no folder gives, and
+ * verify takes every test for new. shortcut: contents only, so two files that changed names after the publish are not
+ * seen, and neither is a new file that was never published (alc may leave a file out, so its absence proves nothing).
+ */
+export async function testFilesDigest(
+  testDir: string,
+  own: readonly string[],
+  pkg?: Uint8Array,
+): Promise<string | null> {
+  try {
+    const snapshot = await readTargetSource(testDir);
+    const files = await testFilesInApp(testDir, snapshot, own);
+    if (files === null) return null;
+    const layouts = await namedLayouts(testDir, snapshot);
+    if (pkg !== undefined) {
+      const here = new Set([...Object.values(files), ...Object.values(layouts)]);
+      const ran: string[] = [];
+      // One entry at a time: a package can hold hundreds of MB.
+      for (const e of packageEntries(Buffer.from(pkg)))
+        if (PACKED_FILE.test(e.name)) ran.push(bytesHash(new Uint8Array(e.data)));
+      if (ran.some((h) => !here.has(h))) return sha256(`package ${ran.sort().join(" ")}`);
+    }
+    const { resourceFolders = [], publicResourceFolders = [] } = manifestOf(snapshot);
+    return sha256(JSON.stringify([resourceFolders, publicResourceFolders, files, layouts]));
   } catch {
     return null;
   }

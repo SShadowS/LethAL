@@ -24,8 +24,9 @@ export interface BuildInputs {
   /** R1536: sha256 over the content of the named BC build's extracted service folder and the name of another extracted build
    *  that can answer a .NET call (`ServiceFolders`). Absent off al-runner v3, and where neither is there. */
   readonly dotnetHost?: string | null;
-  /** Every file but `.al` and app.json that a batch is built with: project path to sha256, sorted. `null`: not known, or
-   *  one of them changed during the run, so no single list describes all its rows. */
+  /** Every file but `.al` and app.json that can be in the built app (`filesInApp`; a log or a report beside it is not):
+   *  project path to sha256, sorted. `null`: not known, or one of them changed during the run, so no single list
+   *  describes all its rows. */
   readonly appFiles: Readonly<Record<string, string>> | null;
   /** The least time a mutant gets; only a `timeout-killed` depends on it. `"auto"`: al-runner v3's own rule (R954), which
    *  takes 20 times the slowest green test, 60 s at least. Two runs under it count as equal although their baselines'

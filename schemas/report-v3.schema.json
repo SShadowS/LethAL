@@ -1812,6 +1812,7 @@
             "errors",
             "apart",
             "settled",
+            "inDoubt",
             "notKnown"
           ],
           "properties": {
@@ -1824,6 +1825,7 @@
                 "heldApart",
                 "killed",
                 "lost",
+                "inDoubt",
                 "notKnown"
               ],
               "properties": {
@@ -1840,6 +1842,9 @@
                   "type": "number"
                 },
                 "lost": {
+                  "type": "number"
+                },
+                "inDoubt": {
                   "type": "number"
                 },
                 "notKnown": {
@@ -1942,6 +1947,59 @@
                     }
                   },
                   "note": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "inDoubt": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "was",
+                  "file",
+                  "line",
+                  "operatorName",
+                  "codeunitName",
+                  "procedureName",
+                  "mutants",
+                  "why"
+                ],
+                "properties": {
+                  "was": {
+                    "type": "string",
+                    "enum": [
+                      "kill",
+                      "error"
+                    ]
+                  },
+                  "file": {
+                    "type": "string"
+                  },
+                  "line": {
+                    "type": "number"
+                  },
+                  "operatorName": {
+                    "type": "string"
+                  },
+                  "codeunitName": {
+                    "type": "string"
+                  },
+                  "procedureName": {
+                    "type": "string"
+                  },
+                  "killer": {
+                    "type": "string"
+                  },
+                  "mutants": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "why": {
                     "type": "string"
                   }
                 }
@@ -3318,6 +3376,18 @@
             },
             "closes": {
               "type": "number"
+            },
+            "mutants": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "cappedMutants": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
             }
           }
         },

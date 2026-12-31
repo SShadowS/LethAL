@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { type MutantManifestEntry, identityTupleOf } from "@lethal/schemata";
+import type { MutantManifestEntry } from "@lethal/schemata";
 import type { CoverageMode, StopEvidence } from "./backend";
 import type { TakeOver } from "./build-inputs";
 import type { LineRange } from "./line-filter";
@@ -7,12 +7,10 @@ import {
   type CoverageAttribution,
   type CurrentCarrySide,
   type RecordedCarrySide,
-  carryRecord,
   identityKeyOf,
   isCarryDisabled,
-  memberSiteOf,
+  sameApp,
   serializeKey,
-  twinSiteOf,
 } from "./selection";
 import type { MutantVerdict, MutantVerdictRow, RunnerKind, StoredReach } from "./store";
 
@@ -41,15 +39,14 @@ import type { MutantVerdict, MutantVerdictRow, RunnerKind, StoredReach } from ".
  * a transient failure into every subsequent resume. Re-running it either reproduces the error (no
  * loss) or scores it (a gain), and both beat inheriting it.
  *
- * `known-survivor` IS carryable: it is a HISTORY verdict meaning "`--skip-known-survivors` chose
- * not to test this", which is as true on the resumed run as it was on the aborted one.
+ * `known-survivor` is not carryable either (R1565): that run did not test the mutant, and the run that did may have
+ * measured another version of the app.
  */
 export const CARRYABLE_VERDICTS: ReadonlySet<MutantVerdict> = new Set<MutantVerdict>([
   "killed",
   "survived",
   "timeout-killed",
   "no-coverage",
-  "known-survivor",
 ]);
 
 /**
@@ -148,13 +145,9 @@ export interface CarriedVerdict {
 export interface ResumeIndex {
   /** Identity key (`serializeKey`) to the verdict that may be carried for it. */
   readonly carryable: ReadonlyMap<string, CarriedVerdict>;
-  /** R391: `twinSiteOf(file, tuple)` to the verdict that may be carried for it under rule 2. A
-   *  site with more than one row is left out, like a colliding key. */
-  readonly carryableBySite: ReadonlyMap<string, CarriedVerdict>;
   /**
-   * R391: the two sides `carryRecord` decides on: the resumed run's generation hash and
-   * `twin_tuples`, and this session's. Set by `runSession` after generation; `carriedVerdictFor`
-   * throws without it, since no carry is safe before this session's twins are known.
+   * R1565: the app the resumed run measured, and this session's: a key names the same mutant only when they are the same
+   * app, and `carriedVerdictFor` throws when they are not (`runSession` has refused such a resume), or without this.
    */
   readonly carryRule?: {
     readonly recorded: RecordedCarrySide;
@@ -168,6 +161,8 @@ export interface ResumeIndex {
   readonly ambiguousKeys: number;
   /** Rows whose verdict is not carryable (today: `error`), and which will be re-executed. */
   readonly nonCarryableRows: number;
+  /** R1565: `known-survivor` rows, counted apart so the warning never calls them 'error' verdicts. */
+  readonly knownSurvivorRows: number;
   /**
    * R577 (B1, M2): `killed`/`timeout-killed` rows NOT carried because this session's backend has the
    * kill-reproduction rule and the row has no `killReproduced` (scored before the rule). Re-run, and
@@ -188,12 +183,10 @@ export interface ResumeIndex {
   readonly degradedWindowRows: number;
   /**
    * PR-627 (R1316): EVERY identity key the resumed run recorded a row for, whatever its verdict and even when ambiguous
-   * or not carryable (an `error`, an unreproduced kill), and rule 2's member site of every row that has one. Only to
-   * tell a re-measured mutant from one past the earlier run's frontier on the progress line (`wasRecorded`); never to
-   * carry.
+   * or not carryable (an `error`, an unreproduced kill). Only to tell a re-measured mutant from one past the earlier
+   * run's frontier on the progress line (`wasRecorded`); never to carry.
    */
   readonly recordedKeys: ReadonlySet<string>;
-  readonly recordedSites: ReadonlySet<string>;
   /**
    * R307 section 3 (fail closed): loose tuples of files this run refused under the header rule. A
    * mutant matching one is not carried (`isCarryDisabled`), but a stranded skip still holds. Set by
@@ -237,40 +230,25 @@ export function buildResumeIndex(
    * re-run instead. Directional, like `stopHungSessions`, and not in the fingerprint.
    */
   killsMustReproduce = false,
-  /**
-   * PR-456: the prior run measured on another database (the server restarted and lost it). Then a
-   * `survived` row carries (after its batch's baseline compared equal); a kill or `timeout-killed` stays
-   * in the index only so its killer can seed R197's ledger, and is re-run; `known-survivor` is not
-   * carried (its history lend is today's `--skip-known-survivors` path).
-   */
-  acrossRestart = false,
 ): ResumeIndex {
   const seen = new Map<string, MutantVerdictRow[]>();
-  // R391: the same rows grouped by (file, tuple), for rule 2.
-  const bySite = new Map<string, MutantVerdictRow[]>();
   for (const r of rows) {
     // R166: a row recorded before `procedure_name` existed reads back null. Skip it rather than
     // keying it as `""`, which is a REAL value for an object-level mutant: coercing would carry a
     // pre-R166 verdict onto a genuine object-level mutant of the same subtree. The mutant is simply
     // re-run, which is the cheap direction.
     if (r.procedureName === null) continue;
-    const identity = {
+    const key = serializeKey({
       astHash: r.astHash,
       codeunitName: r.codeunitName,
       procedureName: r.procedureName,
       operatorName: r.operatorName,
       operatorMajor: r.operatorMajor,
       ordinal: r.identityOrdinal,
-    };
-    const key = serializeKey(identity);
+    });
     const bucket = seen.get(key);
     if (bucket === undefined) seen.set(key, [r]);
     else bucket.push(r);
-    // The tuple is the key without its ordinal (`serializeKey` adds it only above 0).
-    const site = twinSiteOf(r.file, serializeKey({ ...identity, ordinal: 0 }));
-    const siteBucket = bySite.get(site);
-    if (siteBucket === undefined) bySite.set(site, [r]);
-    else siteBucket.push(r);
   }
 
   // R53: a `timeout-killed` is only obtainable by stopping a session. A run forbidden to do that
@@ -284,7 +262,6 @@ export function buildResumeIndex(
     !(row.verdict === "timeout-killed" && row.stopEvidence === "v3-cpu-stop");
   const carryableRow = (row: MutantVerdictRow): boolean =>
     CARRYABLE_VERDICTS.has(row.verdict) &&
-    (!acrossRestart || row.verdict !== "known-survivor") &&
     (row.verdict !== "timeout-killed" || stopHungSessions) &&
     !unreproducedKill(row);
 
@@ -292,6 +269,7 @@ export function buildResumeIndex(
   const strandedKeys = new Set<string>();
   let ambiguousKeys = 0;
   let nonCarryableRows = 0;
+  let knownSurvivorRows = 0;
   let unreproducedKills = 0;
   let degradedWindowRows = 0;
   for (const [key, bucket] of seen) {
@@ -318,33 +296,21 @@ export function buildResumeIndex(
     if (!carryableRow(row)) {
       // R577 (M2): counted under its own words, never as a prior 'error' verdict.
       if (unreproducedKill(row)) unreproducedKills += 1;
+      else if (row.verdict === "known-survivor") knownSurvivorRows += 1;
       else nonCarryableRows += 1;
       continue;
     }
     carryable.set(key, carriedOf(row));
   }
-  const carryableBySite = new Map<string, CarriedVerdict>();
-  for (const [site, bucket] of bySite) {
-    const [row] = bucket;
-    // R474: keyed with the row's member hash; a NULL one (a row from before R474) is no rule-2 site.
-    if (bucket.length === 1 && row !== undefined && carryableRow(row) && row.memberHash !== null) {
-      carryableBySite.set(memberSiteOf(site, row.memberHash), carriedOf(row));
-    }
-  }
   return {
     carryable,
-    carryableBySite,
     ambiguousKeys,
     nonCarryableRows,
+    knownSurvivorRows,
     unreproducedKills,
     strandedKeys,
     degradedWindowRows,
     recordedKeys: new Set(seen.keys()),
-    recordedSites: new Set(
-      [...bySite].flatMap(([site, bucket]) =>
-        bucket.flatMap((r) => (r.memberHash !== null ? [memberSiteOf(site, r.memberHash)] : [])),
-      ),
-    ),
   };
 }
 
@@ -381,41 +347,26 @@ export function wasStranded(index: ResumeIndex, m: MutantManifestEntry): boolean
 }
 
 /**
- * The prior verdict for one of THIS run's mutants, or `undefined` if it must be executed.
- *
- * A mutant whose source changed since the prior run has a different `astHash` and therefore a
- * different key, so it simply misses — a stale verdict never attaches to an edited statement.
- * R391: an edit elsewhere can still renumber a twin onto another mutant's key, so the record is
- * found through `carryRecord` (rule 1 by key, rule 2 by (file, tuple) and, since R474, an
- * unchanged enclosing member, else none). Edits outside the member can still carry under rule 2.
- * One exception (R621): a stored `no-coverage` never carries; it is re-derived.
- */
-/**
- * PR-505: the verdict the resumed run RECORDED for `m`, by key or by rule 2's member site, whatever the carry rules
- * decide; undefined when it recorded none. Used only to name what a resume re-runs (`resume-recorded-not-carried`),
- * never to carry.
+ * PR-505: the verdict the resumed run RECORDED for `m`, whatever the carry rules decide; undefined when it recorded none.
+ * Used only to name what a resume re-runs (`resume-recorded-not-carried`), never to carry.
  */
 export function recordedVerdictOf(
   index: ResumeIndex,
   m: MutantManifestEntry,
 ): CarriedVerdict | undefined {
-  const byKey = index.carryable.get(serializeKey(identityKeyOf(m)));
-  if (byKey !== undefined) return byKey;
-  if (m.memberHash === undefined) return undefined;
-  return index.carryableBySite.get(
-    memberSiteOf(twinSiteOf(m.file, identityTupleOf(m)), m.memberHash),
-  );
+  return index.carryable.get(serializeKey(identityKeyOf(m)));
 }
 
-/** PR-627 (R1316): whether the resumed run recorded ANY row for `m`, by key or by rule 2's member site. Never a carry. */
+/** PR-627 (R1316): whether the resumed run recorded ANY row for `m`. Never a carry. */
 export function wasRecorded(index: ResumeIndex, m: MutantManifestEntry): boolean {
-  if (index.recordedKeys.has(serializeKey(identityKeyOf(m)))) return true;
-  return (
-    m.memberHash !== undefined &&
-    index.recordedSites.has(memberSiteOf(twinSiteOf(m.file, identityTupleOf(m)), m.memberHash))
-  );
+  return index.recordedKeys.has(serializeKey(identityKeyOf(m)));
 }
 
+/**
+ * The prior verdict for one of THIS run's mutants, or `undefined` if it must be executed. By key alone: the resumed run
+ * measured the same app with the same LethAL, so a key names the same mutant in both (R391's rule 1, R1565).
+ * One exception (R621): a stored `no-coverage` never carries; it is re-derived.
+ */
 export function carriedVerdictFor(
   index: ResumeIndex,
   m: MutantManifestEntry,
@@ -427,13 +378,12 @@ export function carriedVerdictFor(
       `carriedVerdictFor: ${m.mutantId}: the resume index has no carry rule (R391), so it cannot tell whether a recorded key still names this mutant — caller-contract violation`,
     );
   }
-  const carried = carryRecord(
-    m,
-    rule.recorded,
-    rule.current,
-    (key) => index.carryable.get(key),
-    (site) => index.carryableBySite.get(site),
-  );
+  if (!sameApp(rule.recorded, rule.current)) {
+    throw new Error(
+      `carriedVerdictFor: ${m.mutantId}: the resumed run measured another app (R1565), and runSession refuses such a resume — caller-contract violation`,
+    );
+  }
+  const carried = recordedVerdictOf(index, m);
   // R621: a stored `no-coverage` is never carried; it is re-derived from THIS session's coverage.
   // A mutant uncovered now reads no-coverage again (step 5 records it, unflagged); one covered now
   // is run. So fresh coverage is never overruled. This subsumes R318's narrower rule (a renamed split member's pre-R318
@@ -693,12 +643,9 @@ export function withoutRefusedTests(
     v.coveringTests !== undefined
       ? v.coveringTests.some((t) => names.has(t))
       : v.killingTest !== undefined && methods.has(v.killingTest);
-  const kept = (m: ReadonlyMap<string, CarriedVerdict>) =>
-    new Map([...m].filter(([, v]) => !tookPart(v)));
-  const carryable = kept(index.carryable);
+  const carryable = new Map([...index.carryable].filter(([, v]) => !tookPart(v)));
   return {
-    // R391: the rule-2 lookup holds the same verdicts and drops them alike.
-    index: { ...index, carryable, carryableBySite: kept(index.carryableBySite) },
+    index: { ...index, carryable },
     dropped: index.carryable.size - carryable.size,
   };
 }

@@ -3745,6 +3745,9 @@
             "idle"
           ]
         },
+        "resent": {
+          "const": true
+        },
         "seq": {
           "type": "number"
         },
@@ -4300,6 +4303,18 @@
             },
             "closes": {
               "type": "number"
+            },
+            "mutants": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "cappedMutants": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
             }
           }
         },
@@ -4883,6 +4898,7 @@
             "holds",
             "fails",
             "noLoss",
+            "spoiled",
             "redCovers"
           ],
           "properties": {
@@ -4928,6 +4944,12 @@
                     "type": "string"
                   }
                 }
+              }
+            },
+            "spoiled": {
+              "type": "array",
+              "items": {
+                "type": "number"
               }
             },
             "redCovers": {

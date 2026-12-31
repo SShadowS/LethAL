@@ -13,13 +13,15 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 
 **What you must do once after this update** (R1532, R1541, R1573): start one new full `lethal run` for each project, without
 `--resume`. LethAL's own names for the mutants, and the hashes by which it knows an edited test, are made in a new way, so `--resume`,
-`--changed-tests` and `lethal verify` refuse a run of an older version; after the new run, later runs can use it again. If you keep a file of equivalence marks, check each mark against the new report, and then set `"identityScheme": 51` in that file.
+`--changed-tests` and `lethal verify` refuse a run of an older version; after the new run, later runs can use it again. If you
+keep a file of equivalence marks, check each mark against the new report, and then set `"identityScheme": 51` in that file.
 
 ### Added
 
 - **`lethal run --changed-tests`: did an edit of the tests lose a kill?** On al-runner v3 only. It compares today's tests with
   those of the latest full run in `--db`, and measures only what the changed tests decide. The report's `changedTests` accounts
-  for every kill of that run: lost, still killed, held by an unchanged test that still passes, or not known and why.
+  for every kill of that run: lost, survived now but in doubt (a test that al-runner refused may still kill it, R1570), still
+  killed, held by an unchanged test that still passes, or not known and why.
   - The older run must be a full one with the same settings, and with `"isolation": "test"` in `alRunnerV3`: the default
     `auto` is refused.
   - It gives no score, and it cannot be resumed.
@@ -43,14 +45,17 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 - **Fewer mutants that no test can kill** (R1534): `swap-rec-xrec` refuses reads that are the same on both records
   (`Names`, `Ordinals`, `FieldNo`, `FieldName`, `TableName`, `TableCaption`, `MaxStrLen`), and `empty-block` refuses a body
   that holds only `#pragma`, `#region` or `#endregion` lines.
+- **`--resume` and `--resume-run` refuse after an edit of the app** (R1565), and name the files that changed. Before, a resume kept an old
+  survivor whose own procedure was unchanged, and such a survivor could be wrong. Undo the edit to keep the verdicts, or start without the
+  flag. The warning `resume-source-changed` is gone. A log or a report in the app folder no longer counts as an edit. A mutant that the
+  earlier run only skipped (`known-survivor`) is now measured by the resume.
 - **`--confirm-from` and `confirm-merge` refuse after an edit of the tests, or of a layout, translation or resource** (R1567). Before,
   they compared only the app's `.al` files and `app.json`, so a kill that al-runner made before such an edit stayed in the merged score.
   The report has a new optional field, `otherFiles`, with the hash of each such file. **A report made by an older LethAL does not have it
   and is refused:** make the al-runner report again. `--hybrid-from` compares the same files (R1528).
 - **The README, the guide and the help text now say plainly that a reused survivor can be wrong after any edit of the app** (R1565).
-  It holds for `--skip-known-survivors` and for a resume, also when the edit is far from the mutant. The warnings
-  `history-source-changed` and `resume-source-changed` tell you; a fresh run without the flag gives a sure answer. What LethAL does has
-  not changed.
+  It holds for `--skip-known-survivors`, also when the edit is far from the mutant. The warning `history-source-changed` tells you; a
+  fresh run without the flag gives a sure answer. What that flag does has not changed.
 - **The hint "likely equivalent" is now set by place, not by operator** (R1564). `equivalenceRisk` no longer says `value-rewrite` or
   `loop-truncation`: on one large project, survivors with those hints were harmless no more often than survivors without one. New
   are `load-fields` (a deleted `SetLoadFields` or `AddLoadFields`), `lock-table` (a deleted `LockTable`) and `sort-key` (a deleted
@@ -64,7 +69,15 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
   publishes and LethAL Control. A change to any other installed app makes every test new. If the list changes during a
   run, that run records no digests and warns `installed-apps-changed-during-run`, naming the apps. An app republished
   at the same version with other content is still not seen.
-- **The digest scheme is v4** (R687): `lethal verify` refuses a source run recorded before this version once; run the
+- **`lethal verify` now sees more edits of the test app** (R1541, R1573). Before, it could take a changed test for unchanged, not run
+  it, and say that a mutant still survives. It now also sees:
+  - `using`, `#define`, `#if` and `#pragma` lines around the code that a test reaches;
+  - an event subscriber with an `#if` before its procedure, a codeunit whose header is split by `#if`, an enum, an interface and a
+    `dotnet` type: such an edit makes every test new;
+  - a file of the test app that is not `.al`, such as a layout or a resource: this too makes every test new.
+
+  It still does not see a new order of the tests in a codeunit.
+- **The digest scheme is v5** (R687, R1541, R1573): `lethal verify` refuses a source run recorded before this version once; run the
   source session again.
 - **LethAL Control 1.0.0.36 adds `InstalledApps`** (R687); `bun scripts/bc-linux-setup.ts` publishes it. It is needed to
   record test digests and to verify. An older control (1.0.0.29 is still the minimum) runs as before, but the run records
@@ -108,6 +121,10 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 
 ### Fixed
 
+- **One mutant no longer stops a whole al-runner v3 run** (R1566). A mutant whose tests are all refused has a limit of its own
+  (9 refused requests, then it ends as an error). Its refusals also counted toward the limit that stops the session, so one
+  refusal more, of any mutant, could end the run. Now they do not. Three such mutants in a row, with none measured between
+  them, stop the run. The message and the report's `stoppedByDaemonChurn` say which limit stopped it and name the mutants.
 - **The experimental switch `LETHAL_BC_REACH_PRUNE_REUSE=1` (stored replays, off by default) no longer uses an old replay
   after a change** of a layout, translation, resource or permission file, of an assembly DLL, of the BC company, of
   `preprocessorSymbols`, of the AL compiler or of LethAL itself (R1527). Replays stored before this version are not used again; the next run stores new ones.

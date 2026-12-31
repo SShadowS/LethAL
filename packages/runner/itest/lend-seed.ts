@@ -76,6 +76,8 @@ export interface SeedOverrides {
   readonly testAppHash?: string;
   /** Appended to the source run's test-app hash (`PENDING_SUFFIX`, `REVOKED_SUFFIX`). */
   readonly hashSuffix?: string;
+  /** R1565: this source file reads as another text, so the seed was measured on another version of the app. */
+  readonly editedFile?: string;
   /** Default true. `false` writes no mutant row. */
   readonly rows?: boolean;
   /** Only the rows whose identity key is in this set. Default: every row. */
@@ -118,6 +120,11 @@ export function seedRunFrom(store: ResultsStore, fromRunId: number, o: SeedOverr
   const backend = o.backend ?? src.backend;
   const runnerBuild = o.runnerBuild ?? src.runnerBuild ?? undefined;
   const testAppHash = `${o.testAppHash ?? src.testAppHash}${o.hashSuffix ?? ""}`;
+  const sourceFiles = store.runSourceFiles(fromRunId);
+  const { editedFile } = o;
+  if (editedFile !== undefined && sourceFiles?.[editedFile] === undefined) {
+    throw new Error(`seedRunFrom: run ${fromRunId} records no source file ${editedFile}`);
+  }
   const id = store.createRun({
     projectPath: src.projectPath,
     backend,
@@ -130,7 +137,16 @@ export function seedRunFrom(store: ResultsStore, fromRunId: number, o: SeedOverr
     testAppProven: true,
     testAppDeps: src.testAppDeps,
     carryHidden: src.carryHidden,
-    generationSourceSha256: src.generationSourceSha256,
+    generationSourceSha256:
+      editedFile === undefined ? src.generationSourceSha256 : "r1565-seed-another-app",
+    ...(sourceFiles !== null
+      ? {
+          sourceFiles:
+            editedFile === undefined
+              ? sourceFiles
+              : { ...sourceFiles, [editedFile]: "r1565-seed r1565-seed" },
+        }
+      : {}),
     twinTuples: src.twinTuples,
     numberingDigest: src.numberingDigest,
     dependencySourceSha256: src.dependencySourceSha256,

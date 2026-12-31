@@ -842,21 +842,22 @@ describe("R-389 re-review (sol): namespaces and this", () => {
 });
 
 // Recorded on lethal/r389 at e458eb55, BEFORE the final-review fixes.
-// R687: the scheme tag went v3 to v4; the hash after it is the same (the tag is outside the hash).
-const PIN_FORMAT_VALUE = "v4:f76b1742a86bdd76bae3c61adefbfaf6ee5c07e64c0f3e18a117cd89897cbb95";
+// R1541 (v5) moved every pin here once: this app holds an interface, whose text is now in every
+// digest. Checked by leaving that one line (`O`) out: all of them gave their old hash again.
+const PIN_FORMAT_VALUE = "v5:f0b2bef98aa4df0d81f1cbfd4865cc9a84122b9383e759a1c59cd5f377b4b2fe";
 
 // Recorded on lethal/r389 at 48598264 (master 5c0631a5 merged), BEFORE R-389's code: these
 // shapes must digest exactly as they did, so a change here is a regression, never a re-record.
-const PIN_RECORD = "v4:bed9abb7629d75d7adea58a19093f9aa35bbc94cdb65f43c0cae918ce2908d8b";
+const PIN_RECORD = "v5:660371dd9deeedf27127152c97cc8cb40d9e9ab8c6404a0d21d34f2fa97085e0";
 const PIN_REFS = [
-  "v4:40a021e0bdd1e0751352ca66a7f951ec1da31be2cbefb4af2cc4c65fe76d7b02",
-  "v4:84c3a61e922a71dd90b5e425e148f8a9915b5fafae5839c28998e375d0838249",
+  "v5:27b28459efe509d2c6d8c7561595e7836f3ed4f809c1129d3de5d24eec0ecd54",
+  "v5:76976d7b015c9eafb24656a6cabe052f3091dce31abdd6e8a498624fadad1b83",
 ];
 const PIN_SUB_UNTOUCHED = [
-  "v4:f8732cc9c930cddb0d47dde2ac578288c0760434df50384b47379531de8e0a11",
-  "v4:46e021429fff7e230a0c1b503e0551b8d1bddab987cc559881f2445ab182cdaf",
+  "v5:7583d9dd6dbce610ddf3e432bd91f110257432a1b87c403af19a2ae574477c9a",
+  "v5:be9f57677016c42e4a407e91c8912d7f1a4d2f4c581c7f20b26d460d8805978f",
 ];
 const PIN_BI_NONE = [
-  "v4:8152f53d3850547021a2d99d9e3d39dd0110426f55cb6fcef64cafd631093400",
-  "v4:d1d0656ce309cbcdc8f8cfdddd96d228e6e1de4e067aa4aa07913ba512cefe81",
+  "v5:d35dbe5afd8882296b02abc3ef45d4b82e5cdc3da844041b503f6bbf9c1e50cc",
+  "v5:b57956c43abcbe6c459128bb0b819894458d50837f92d9049b5582296773b8f8",
 ];

@@ -200,9 +200,9 @@ describe("R307 T6 (a): an exact refusal reserves its sites, so the twins keep th
       `${CODEUNIT_FILE} @7 ordinal 1`,
       `${CODEUNIT_FILE} @8 ordinal 2`,
     ]);
-    // Three different verdicts, so a key that moved onto a neighbour carries the wrong one. Each is
+    // Neighbours have different verdicts, so a key that moved onto one carries the wrong verdict. Each is
     // carryable (R621: a stored no-coverage never is, so it would read `undefined` here).
-    const verdicts: MutantVerdict[] = ["survived", "killed", "known-survivor"];
+    const verdicts: MutantVerdict[] = ["survived", "killed", "survived"];
     const index = buildResumeIndex(run1.map((m, i) => verdictRow(m, verdicts[i] ?? "error")));
 
     // Run 2: an enum added to Bad's file. It is refused whole; its sites are reserved.
@@ -228,10 +228,9 @@ describe("R307 T6 (a): an exact refusal reserves its sites, so the twins keep th
     const byKey = { ...index, carryRule: sameSourceRule() };
     expect(run2.map((m) => `${label(m)} ${carriedVerdictFor(byKey, m)?.verdict}`)).toEqual([
       `${CODEUNIT_FILE} @7 killed`,
-      `${CODEUNIT_FILE} @8 known-survivor`,
+      `${CODEUNIT_FILE} @8 survived`,
     ]);
-    // R391: the source DID change, and the two are twins in their file on both sides, so the real
-    // rule carries neither: they run.
+    // R1565: the source DID change, so runSession refuses the resume, and a caller that asks anyway is stopped.
     const twins = new Set(run2.map((m) => twinSiteOf(m.file, identityTupleOf(m))));
     const edited = {
       ...index,
@@ -241,7 +240,8 @@ describe("R307 T6 (a): an exact refusal reserves its sites, so the twins keep th
         sameTimeLimit: true,
       },
     };
-    expect(run2.map((m) => carriedVerdictFor(edited, m))).toEqual([undefined, undefined]);
+    for (const m of run2)
+      expect(() => carriedVerdictFor(edited, m)).toThrow("the resumed run measured another app");
   });
 });
 
@@ -253,14 +253,13 @@ describe("R307 T6 (b), unit: a disabled carry keeps the stranded skip", () => {
     if (m === undefined) throw new Error("expected a remove-assignment mutant");
     const index = {
       carryable: new Map(),
-      carryableBySite: new Map(),
       carryRule: sameSourceRule(),
       ambiguousKeys: 0,
       nonCarryableRows: 0,
+      knownSurvivorRows: 0,
       unreproducedKills: 0,
       degradedWindowRows: 0,
       recordedKeys: new Set<string>(),
-      recordedSites: new Set<string>(),
       strandedKeys: new Set([keyOfEntry(m)]),
     };
     expect(wasStranded(index, m)).toBe(true);
@@ -534,25 +533,6 @@ describe("R307 T6 (b): a header-rule refusal fails its loose twins closed", () =
       "lethal.remove-assignment known-survivor",
       "lethal.shift-integer known-survivor",
     ]);
-  });
-
-  test("resume: no twin is carried; control without Bad carries all three", async () => {
-    const { dirs, store, runId } = await survivedRun();
-    // R618: --resume-run refuses a finished run, so resume it as an interrupted one.
-    store.db.run("UPDATE runs SET finished_at = NULL WHERE id = ?", [runId]);
-    const resume = () =>
-      runSession({
-        backend: new SurviveBackend(),
-        store,
-        ...dirs,
-        selectorIds: skipSelectorIds,
-        resume: runId,
-      });
-    expect(goodRows(await resume())).toEqual(SURVIVED.map((r) => `${r} carried`));
-    await Bun.write(join(dirs.projectDir, BAD_FILE), NO_HEADER_AL);
-    const report = await resume();
-    expect(report.resumedFrom?.runId).toBe(runId);
-    expect(goodRows(report)).toEqual(SURVIVED);
   });
 
   test("marks: a mark on a twin's key takes no effect (stale); control without Bad matches", async () => {
@@ -912,26 +892,6 @@ describe("R442: a site hidden from numbering in one run poisons no key in the ne
     expect(w.store.getRun(second.runId)?.carryHidden?.tuples).toHaveLength(3);
   });
 
-  test("resume: Bad-X repaired and a new Bad-Y refused: both twin sets are executed, the batch deploys, Third carries", async () => {
-    const w = await r442World({
-      "src/BadX.al": obj(REFUSED_TABLE, X()),
-      "src/Good.al": obj(GOOD_CU, X(), Y(), Z()),
-    });
-    const p = await w.run();
-    const compute = p.rows("src/Good.al", "Compute");
-    const other = p.rows("src/Good.al", "Other");
-    const third = p.rows("src/Good.al", "Third");
-    await w.write("src/BadX.al", obj(REPAIRED_TABLE, X()));
-    await w.write("src/BadY.al", obj('namespace X; table 50101 "Other Twin"', Y()));
-    w.unfinish(p.runId);
-    const resumed = await w.run({ resume: p.runId });
-    expect(resumed.report.resumedFrom?.runId).toBe(p.runId);
-    expect(resumed.rows("src/BadX.al")).toEqual(compute);
-    expect(resumed.rows("src/Good.al", "Other")).toEqual(other);
-    expect(resumed.rows("src/Good.al", "Third")).toEqual(as(third, "survived carried"));
-    expect(resumed.backend.deploys).toBe(1);
-  });
-
   // PR-505 (pre-commitment 2026-11-28-pr505-lines-resume-carry.md). DOTests' f4-a: a `--lines` run hides every
   // site outside its range, so its in-range twins were never carried, though the resume numbered exactly as run 1.
   // Red: drop `numberingUnchanged` at the union (always keep R307's refusal): Compute's twins read `executed`.
@@ -953,25 +913,23 @@ describe("R442: a site hidden from numbering in one run poisons no key in the ne
     expect(resumed.warnings("resume-recorded-not-carried")).toEqual([]);
   });
 
-  // PR-505, the other direction: the numbering CHANGED (Bad-X repaired gives its sites ordinals), so the twins still
-  // must not carry (R442 holds), and every one of them is named with its reason, not re-run in silence.
-  // Red: make `numberingUnchanged` return true (the repair changes the digest too, so dropping only the hidden-set
-  // comparison stays green here; that comparison is pinned by selection.test.ts): Compute's twins read `carried`.
+  // PR-505, the other direction. Since R1565 a resume has the same app and the same LethAL, so the numbering cannot change;
+  // when the digests differ all the same, the twins must not carry (R442 holds), and every one of them is named with
+  // its reason, not re-run in silence.
+  // Red: make `numberingUnchanged` return true: Compute's twins read `carried`.
   // Red: drop `rerunBecause` at the not-carried branch: no warning.
-  test("PR-505: a resume whose numbering changed still re-runs the twins, and names each one with its reason", async () => {
+  test("PR-505: a resume whose numbering is not proven the same re-runs the twins, and names each one with its reason", async () => {
     const w = await r442World({
       "src/BadX.al": obj(REFUSED_TABLE, X()),
       "src/Good.al": obj(GOOD_CU, X(), Y()),
     });
     const p = await w.run();
     const compute = p.rows("src/Good.al", "Compute");
-    await w.write("src/BadX.al", obj(REPAIRED_TABLE, X()));
+    w.store.db.run("UPDATE runs SET numbering_digest = 'other' WHERE id = ?", [p.runId]);
     w.unfinish(p.runId);
     const resumed = await w.run({ resume: p.runId });
     expect(resumed.rows("src/Good.al", "Compute")).toEqual(compute); // executed, not carried
     expect(resumed.warnings("resume-numbering-unchanged")).toEqual([]);
-    // Mutant codes are per run: take Good's twins from the RESUMED run (BadX's newly numbered mutants come first and
-    // took Good's run-1 codes). Good's twins moved ordinal, so their record is found by rule 2's member site.
     const goodTwins = resumed.report.mutants
       .filter((m) => m.file === "src/Good.al" && m.procedureName === "Compute")
       .map((m) => m.mutantCode);
@@ -985,11 +943,13 @@ describe("R442: a site hidden from numbering in one run poisons no key in the ne
     for (const id of goodTwins) expect(listed.has(id)).toBe(true);
   });
 
-  test("resume: a preproc-undecided file since fixed is refused by name", async () => {
-    const COMMENTED = `table 50100 "Twin"\n{\n    /*\n    #if true\n    */\n${X()}}\n`;
-    const w = await r442World({ "src/A.al": COMMENTED, "src/Good.al": obj(GOOD_CU, X()) });
+  test("resume: a run that hid another file whole is refused by name", async () => {
+    const w = await r442World({ "src/Good.al": obj(GOOD_CU, X()) });
     const p = await w.run();
-    await w.write("src/A.al", obj('table 50100 "Twin"', X()));
+    w.store.db.run(
+      `UPDATE runs SET carry_hidden = json_set(carry_hidden, '$.files', json('["src/A.al"]')) WHERE id = ?`,
+      [p.runId],
+    );
     w.unfinish(p.runId);
     await expect(w.run({ resume: p.runId })).rejects.toThrow(
       `--resume: run ${p.runId} hid src/A.al whole from identity numbering, and this run hides no file`,
