@@ -818,12 +818,12 @@ no unit test covers it. A set that has to change is pre-committed on this page f
     only way `current` goes backwards. The id is that of kraken's or the owner's answer; the script checks its form only.
     - It takes the installed build as it is. It refuses by name when the binary, its version line or its .NET sidecar is not what the build's own `.gated` says, when upstream's order does not say `behind`
       (or cannot be asked: name the older build by its path meanwhile), when the gate lock is held, and when `current` is in use.
-    - It marks the build that was left, in `<gate root>/left-builds.jsonl`. **While a mark is open, every candidate is gated and, when it passes, `held`,** a numbered
-      release too, so no row of it is published. The build that was left had passed its gate, so the gate does not see the fault, and a newer build would bring it back unseen. A re-gate of `current` is not held.
+    - It marks the build that was left, in `<gate root>/left-builds.jsonl`. **While a mark is open, every candidate is gated and, when it passes, `held`.** A numbered
+      release is not gated at all: the log and the MUST READ block name it, no row of it is published, and the first daily run after the close gates it. The build that was left had passed its gate, so the gate does not see the fault, and a newer build would bring it back unseen. A re-gate of `current` is not held.
     - The marks are read by this script only, so a checkout from before R1586 does not see them. Run nothing but an up-to-date checkout after a `--back`.
     - A list of marks that cannot be read holds everything too. A person then repairs the line that the message names.
     - `--forward-again <left commit> --reason "<text>" --answer <question id>` closes that mark and moves nothing. A build held meanwhile then needs `--regate <newer master commit>` and `--edge-rejudge`,
-      or `--main` again; a release is gated again by the next daily run. The build that was left comes back this way only when a copy of it is in `held/` or `failed/`. With several marks open, nothing moves
+      or `--main` again; a release that waited is gated by the next daily run. The build that was left comes back this way only when a copy of it is in `held/` or `failed/`. With several marks open, nothing moves
       before the last is closed.
     - A newer build is then judged by the older build's hand pin (`pinRootOf`). A reading accepted only for the build that was left shows as a difference and stops at a person.
   - **Edge moves `current`.** `current` follows edge, and only forward. The downloaded binary's commit must be `ahead`

@@ -61,7 +61,7 @@
  *    killed, or never got its heavy slot, prints none, so a missing block is itself a fault.
  * `--regate <commit>`: gate the CURRENT build at a new LethAL commit; on pass `.gated` takes it.
  * `--back <build folder> --reason <text> --answer <question id>` (R1586): the one way `current` goes backwards, by a person's
- * word. It marks the build that is left; while a mark is open, every candidate that passes is `held`.
+ * word. It marks the build that is left; while a mark is open, every candidate that passes is `held`, and a release waits.
  * `--forward-again <left commit> --reason <text> --answer <question id>` closes the mark and moves nothing.
  * The script's ONE commit: `publishToMaster` adds ledger rows to the gated-builds data file (R814),
  * from its own worktree, never forced. A row holds no reading, so it cannot move a verdict.
@@ -2093,20 +2093,11 @@ export async function gateOne(
       return "held";
     }
     if (candidate && !refresh) {
-      // R1586: an open mark of a way back holds every candidate, a release too: its row would tell users that the build is
-      // good, and the gate did not see the fault. An unreadable list holds too.
-      let why: string | undefined;
-      const again =
-        opts.release === true
-          ? "the next daily run then gates it again"
-          : `then \`--regate <newer master commit>\` and ${opts.main === true ? "`--main` again" : "`--edge-rejudge`"}`;
-      try {
-        const marks = await openMarks(root);
-        if (marks.length > 0)
-          why = `${marks.map(markText).join("; ")}. Way out: \`--forward-again <commit>\` for each; ${again}`;
-      } catch (err) {
-        why = `the list of left builds is unreadable: ${String(err).slice(0, 300)}. Way out: a person repairs that line; ${again}`;
-      }
+      // R1586: an open mark of a way back holds every candidate (a release does not get this far: `updateLocked`).
+      const why = await heldByMarks(
+        root,
+        `then \`--regate <newer master commit>\` and ${opts.main === true ? "`--main` again" : "`--edge-rejudge`"}`,
+      );
       if (why !== undefined) {
         read.end = { text: `it passed and is HELD, \`current\` stays: ${why}`, bad: true };
         await keepHeld();
@@ -2485,7 +2476,20 @@ async function updateLocked(
       await deps.log(`${deps.now()} ${t}: a release tag this script cannot read; not gated`);
   const out: (Outcome | "skipped" | "not-ahead")[] = [];
   const unjudged: string[] = [];
-  for (const tag of candidates(tags, await newestListedAlpha(deps))) {
+  const waiting = candidates(tags, await newestListedAlpha(deps));
+  // R1586: no gate while a mark is open. A pass would publish a row to users for a build that may have the fault, and a
+  // held release would be gated again every day.
+  const why =
+    waiting.length > 0
+      ? await heldByMarks(deps.root, "the next daily run then gates it")
+      : undefined;
+  if (why !== undefined) {
+    const said = `release ${waiting.join(", ")} WAITS and was not gated: ${why} (R1586)`;
+    troubles.push(said);
+    await deps.log(`${deps.now()} ${said}`);
+    return ["skipped"];
+  }
+  for (const tag of waiting) {
     // R632 D, per gate: a daily run can hold several.
     if (out.length > 0 && (await skippedForTheDay(deps, "alpha"))) {
       out.push("skipped");
@@ -2856,6 +2860,18 @@ export async function mainOnce(
     return outcome;
   } finally {
     await lock.release();
+  }
+}
+
+/** R1586: why the marks of `--back` hold a candidate, with the way out (`again`: what follows it). Undefined: no mark is
+ * open. A list that cannot be read holds. */
+async function heldByMarks(root: string, again: string): Promise<string | undefined> {
+  try {
+    const marks = await openMarks(root);
+    if (marks.length === 0) return undefined;
+    return `${marks.map(markText).join("; ")}. Way out: \`--forward-again <commit>\` for each; ${again}`;
+  } catch (err) {
+    return `the list of left builds is unreadable: ${String(err).slice(0, 300)}. Way out: a person repairs that line; ${again}`;
   }
 }
 
