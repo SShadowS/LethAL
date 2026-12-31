@@ -20,7 +20,7 @@ export class ProbeFailedError extends Error {
 
 export interface ProbeRow {
   readonly ref: TestMethodRef;
-  readonly verdict: Pick<TestVerdict, "outcome" | "coverage" | "startCoverage" | "runnerRow">;
+  readonly verdict: Pick<TestVerdict, "outcome" | "coverage" | "startCoverage">;
 }
 
 /** The green tests (`testDigestKey`) that reach a mutant's procedure, or its object for a trigger. */

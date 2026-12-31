@@ -193,7 +193,9 @@ report, not a score: `mutationScore` is null.
   others:
   - `lost`: no covering test kills it any more. Strengthen the test. `older.settled` names each one. If a test that does not
     pass now may reach the mutant, the kill is `notKnown` instead, and `why` names the test (R1588). An unchanged test whose
-    coverage is not known counts there only if it covered the mutant in the older run.
+    coverage is not known counts there only if it covered the mutant in the older run, or in this run's first run of the
+    changed codeunits. `redTests` beside a lost kill names changed or new tests that stopped early in other code: whether
+    they reach the mutant is not known, so repair them before you write a new test.
   - `inDoubt`: perhaps lost (R1570). No covering test that passes kills it any more, but a test that al-runner refused runs
     code of its procedure and may still kill it on a BC server. `older.inDoubt` names each one, with the refused tests in
     `why`. Look at them as at the lost ones.
@@ -215,8 +217,8 @@ report, not a score: `mutationScore` is null.
   jq -e '.changedTests.older.kills | .lost == 0 and .inDoubt == 0' report.json
   ```
 - `changedTests.answers` holds the other mutants the changed tests reach, measured with those tests alone. `not-killed`
-  is not a survivor, because the other tests were not asked. If a changed test did not pass and may reach the mutant, `note`
-  names it beside `not-killed`, and in place of `not-reached` the answer is `not-known` (R1588).
+  is not a survivor, because the other tests were not asked. If a changed test does not pass, `note` names it
+  beside `not-killed`, and no mutant is `not-reached`: the answer is `not-known`, for that test stopped early (R1588).
 - `changedTests.planned.changed[].kills` of 0 means the older run cannot say whether that test became weaker: it only
   recorded the first test that killed each mutant.
 - `changedTests.planned.plan.left` and `changedTests.checked.left` name mutants it did not measure and why. Those no

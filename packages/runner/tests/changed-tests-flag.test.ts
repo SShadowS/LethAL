@@ -21,7 +21,7 @@ import { type ChangedTestsOlder, LEDGER_WHY } from "../src/changed-tests-ledger"
 import { NoTestChangedError } from "../src/changed-tests-older";
 import { WHY } from "../src/changed-tests-plan";
 import { RUN_AGAIN } from "../src/changed-tests-report";
-import { BASELINE_WHY } from "../src/changed-tests-run";
+import { BASELINE_WHY, MAY_REACH } from "../src/changed-tests-run";
 import { exitCodeForError, exitCodeForReport, parseCliConfig } from "../src/cli";
 import type { RunEvent } from "../src/events";
 import { type SessionConfig, runSession } from "../src/orchestrator";
@@ -685,7 +685,7 @@ describe("--changed-tests, a whole session", () => {
     const text = renderConsole(report);
     expect(text).toContain(none);
     expect(text).toContain(`${report.mutants.length} LOST`);
-    expect(text).toContain("; no test reaches it now");
+    expect(text).toContain("; no test that passes reaches it now");
     // Without an old kill to ask for, such a run decided nothing: never exit 0.
     await w.tests({ T: 1, N: 1 });
     await w.third({ New: 1 });
@@ -1020,20 +1020,22 @@ describe("--changed-tests, a whole session", () => {
   );
 
   // The probe places a trigger's mutant by object, the baseline by line. U did not change and is the only passing test
-  // that hits the trigger; T changed. A red test may be named only if it hit the trigger itself.
+  // that hits the trigger; T changed. A red test covers it only if it hit the trigger itself; it may reach it when it
+  // touched the table, for it stopped early.
   const NOTED =
     "not judged: mutant covered by test(s) that did not pass at baseline (Tests 50200.N), and by no passing test that this run uses for it";
+  const MAYBE = `${MAY_REACH}Tests 50200.N`;
   const tab = (w: World) =>
     Bun.write(
       join(w.projectDir, "Tab.Table.al"),
       'table 50102 "Tab"\n{\n    fields\n    {\n        field(1; A; Integer) { }\n        field(2; B; Integer) { }\n    }\n\n    trigger OnInsert()\n    begin\n        B := 1;\n    end;\n}\n',
     );
   test.each<[string, Behaviour["table"], Behaviour["table"], string, string | undefined]>([
-    ["T and the red N only touch the table", "touch", "touch", "not-reached", undefined],
+    ["T and the red N only touch the table", "touch", "touch", "not-known", MAYBE],
     ["T touches the table, the red N does not", "touch", undefined, "not-reached", undefined],
     ["T touches the table, the red N hits the trigger", "touch", "hit", "not-known", NOTED],
     ["T hits the trigger, the red N does not", "hit", undefined, "not-killed", undefined],
-    ["nobody hits the trigger, U too only touches", "touch", "touch", "not-reached", undefined],
+    ["nobody hits the trigger, U too only touches", "touch", "touch", "not-known", MAYBE],
   ])("R1588: a trigger's mutant, %s", async (what, t, n, answer, why) => {
     const w = await world();
     await tab(w);

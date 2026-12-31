@@ -49,6 +49,7 @@ function ledger(row: ChangedTestsOlderRow, over: Partial<LedgerFacts> = {}) {
     noneHolds: undefined,
     apart: [],
     checks: [check()],
+    editedRed: [],
     outcomes: [],
     answeredKilled: new Map(),
     ...over,
@@ -148,6 +149,20 @@ describe("asked", () => {
       ledger(asked({ was: "error" }), { checks, outcomes: [ended("M1", verdict)] }).settled[0];
     expect(of("survived")).toMatchObject({ now: "not-killed", redTests: ["Other.R"] });
     expect(of("killed")?.redTests).toBeUndefined();
+    expect(of("no-coverage")).toBeUndefined();
+  });
+  test("R1588: a changed test that stopped early elsewhere stands beside LOST; no older error is `not-reached` then", () => {
+    const editedRed = ["Changed.V"];
+    for (const v of ["survived", "no-coverage"] as const) {
+      const l = ledger(asked(), { editedRed, outcomes: [ended("M1", v)] });
+      expect(l.kills).toMatchObject({ lost: 1, notKnown: 0 });
+      expect(l.settled[0]?.redTests).toEqual(editedRed);
+    }
+    const error = (v: Outcome["verdict"]) =>
+      ledger(asked({ was: "error" }), { editedRed, outcomes: [ended("M1", v)] });
+    expect(error("survived").settled[0]).toMatchObject({ now: "not-killed", redTests: editedRed });
+    expect(error("no-coverage").notKnown[0]?.why).toBe(`${LEDGER_WHY.mayReach}Changed.V`);
+    expect(error("killed").settled[0]?.redTests).toBeUndefined();
   });
   test("R1588: `no-coverage` is lost only without a note, or with the one that says no test reached the table", () => {
     const of = (failureNote: string) => go(ended("M1", "no-coverage", { failureNote }));

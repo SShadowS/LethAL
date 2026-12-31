@@ -70,7 +70,10 @@ export interface ChangedTestsSettledRow {
   readonly now: "killed" | "not-killed" | "not-reached";
   /** The test that kills it now, when that is known. */
   readonly by?: string;
-  /** Only of an older error: tests that do not pass now and may reach it. A kill with such a test is not known (R1588). */
+  /**
+   * With a lost kill: changed or new tests that did not run to their end, so whether they reach the mutant is not known. With
+   * an older error that is `not-killed`: these, and the other tests that do not pass now and may reach it (R1588).
+   */
   readonly redTests?: readonly string[];
   /** With `not-killed`: what LethAL marks the survivor with. It does not take the answer away. */
   readonly note?: string;
@@ -144,6 +147,8 @@ export interface LedgerFacts {
     readonly rows: ChangedTestsRowCheck;
     readonly stands: boolean;
   }>;
+  /** Changed or new tests that do not pass in a baseline of this run. */
+  readonly editedRed: readonly string[];
   readonly outcomes: ReadonlyArray<
     Pick<SessionOutcome, "mutant" | "verdict" | "failureNote" | "killingTest" | "coveringTests">
   >;
@@ -278,12 +283,21 @@ export function ledgerOf(f: LedgerFacts): ChangedTestsOlder {
   for (const r of f.older) {
     const { row: _row, together: _t, asked: _a, notHeld: _n, noAnswer: _na, ...named } = r;
     const sum = r.was === "kill" ? kills : errors;
-    const red = [...new Set(r.mutants.flatMap((m) => redCovers.get(m) ?? []))];
+    const may = [...new Set(r.mutants.flatMap((m) => redCovers.get(m) ?? []))];
+    const red = [...new Set([...may, ...f.editedRed])];
     const said = settle(r);
-    // R1588: a kill is lost only when every test that does not pass is known not to reach the mutant.
-    const lost = r.was === "kill" && said !== "held" && "now" in said && said.now !== "killed";
+    // R1588: "lost" speaks of the tests that killed it or may have: a changed test that stopped early elsewhere stands beside
+    // it. That no test reaches an older error speaks of every test.
+    const against =
+      said === "held" || !("now" in said) || said.now === "killed"
+        ? []
+        : r.was === "kill"
+          ? may
+          : said.now === "not-reached"
+            ? red
+            : [];
     const state: State =
-      lost && red.length > 0 ? { why: `${LEDGER_WHY.mayReach}${red.join(", ")}` } : said;
+      against.length > 0 ? { why: `${LEDGER_WHY.mayReach}${against.join(", ")}` } : said;
     if (state === "held") {
       kills[f.apart.length > 0 ? "heldApart" : "held"] += 1;
     } else if ("inDoubt" in state) {
