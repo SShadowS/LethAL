@@ -141,3 +141,67 @@ file was amended AFTER the runs, only to carry that prediction here, with no fig
 - `delete-additive-left`, `Bal+Out -> Out`: survived (the balance is always 0 in every test).
 - Totals: killed 23 -> **25**, survived 8 -> **9**, no-coverage 11 unchanged. Score 74.2% -> **73.5%** (25 of 34 covered).
 - The 42 existing rows do not change. The first `killingTest` is the predictions file's "least sure" item 5.
+
+## Amended 2026-12-31: prediction for the re-freeze at 55 mutants, identity scheme 51 (written before any run)
+
+**Why.** The example's last run is from 2026-11-07, at identity scheme 45. Since then operators, texts and report fields were
+added, and a new user opens this report first. The prediction comes from reading the code, the tests and the committed pins.
+
+**Which mutants: 45 -> 55. Ten are new, none is gone, none changes its text.**
+- The new ones come from two operators that became defaults after the last freeze: `condition-true` (2) and
+  `blank-argument` (8). `instrumented-output-golden.json` pins the same total: 2 in the customer table, 53 in the codeunit.
+- Scheme steps 46 to 51 change no row here. This app has no recursion, loop, `case`, `xRec`, blank date or odd letter case.
+- The dry run says 59 sites and 55 deployed: 4 sites are displaced, as before.
+
+**In what order the tests run.** BC runs now use one fixed order for every mutant (R1412): the test that covers the fewest
+procedures first, then by name. Here that is `NoCreditLimitMeansNoBlock` (it never reaches `OutstandingOrderAmount`),
+`InvoicedOrdersStopCounting`, `OpenOrdersCountTowardTheLimit`, `OrderOverLimitIsBlocked`, `OrderUnderLimitIsAllowed`. The last
+freeze put a test first that had already killed in the same procedure.
+
+**The ten new mutants** (line in `CreditLimitMgt`):
+
+| Line | Operator | Change | Verdict | Killing test | Why |
+| --- | --- | --- | --- | --- | --- |
+| 10 | `blank-argument` | `CustomerNo` -> `''` | killed | `NoCreditLimitMeansNoBlock` | `Get('')` finds no customer |
+| 10 | `blank-argument` | `Amount` -> `0` | killed | `OpenOrdersCountTowardTheLimit` | the second order counts as 0, so 600 stays under 1000 |
+| 22 | `condition-true` | the condition -> `true` | killed | `NoCreditLimitMeansNoBlock` | every order is blocked |
+| 22 | `blank-argument` | `CustomerNo` -> `''` | killed | `NoCreditLimitMeansNoBlock` | `Get('')` finds no customer |
+| 22 | `blank-argument` | `NewOrderAmount` -> `0` | killed | `OpenOrdersCountTowardTheLimit` | as line 10 |
+| 33 | `condition-true` | the condition -> `true` | killed | `OpenOrdersCountTowardTheLimit` | no order is ever blocked |
+| 37 | `blank-argument` | `CustomerNo` -> `''` | killed | `OpenOrdersCountTowardTheLimit` | open orders of a blank customer: 0 |
+| 44 | `blank-argument` | `CustomerNo` -> `''` | no-coverage | | no test posts |
+| 44 | `blank-argument` | `Amount` -> `0` | no-coverage | | no test posts |
+| 49 | `blank-argument` | `CustomerNo` -> `''` | no-coverage | | no test posts |
+
+**The 45 old mutants: no verdict changes. Four kills name another test,** because of the fixed order:
+
+| Line | Operator | Old killing test | New killing test | Why it is met first now |
+| --- | --- | --- | --- | --- |
+| 17 | `void-method-call` (the deleted `Insert`) | `OpenOrdersCountTowardTheLimit` | `InvoicedOrdersStopCounting` | its `Get('SO-1006')` finds no order; `NoCreditLimitMeansNoBlock` checks nothing afterwards and passes |
+| 22 | `negate-guard` | `OpenOrdersCountTowardTheLimit` | `NoCreditLimitMeansNoBlock` | an order within the limit is blocked, and this test runs first |
+| 33 | `negate-conditional` | `OpenOrdersCountTowardTheLimit` | `NoCreditLimitMeansNoBlock` | limit 0 no longer means "no limit", and this test runs first |
+| 39 | `return-value` | `OpenOrdersCountTowardTheLimit` | `InvoicedOrdersStopCounting` | its first order, 600 of 1000, is blocked; with limit 0 the code ends at line 34, so the first test passes |
+
+**Totals.** Killed 25 -> **32**, survived **9** unchanged, no-coverage 11 -> **14**, error 0. Score 73.5% -> **78.0%** (32 of 41).
+The baseline is 5 tests, all green.
+
+**What the report shows today that the old one did not:**
+- `failedAtBaseline` and `notRunAtBaseline` are `[]`, `baselinePassed` names the 5 tests, and **no** survivor has `unjudged`. That means
+  "no doubt" here, where the old report could only say "not known". `unjudgedMismatch` is absent.
+- `dependencyPackages`: the app's own packages were read (`appRead: true`), and the list is empty. Neither app names a dependency
+  besides the app under test, and System is left out by rule.
+- `lethal` (version and commit), `bcBuild`, `controlVersion`, `baselineWorkDate`, `suspendLog: "clean"`, and `identityOrdinal` and
+  `memberHash` on the rows.
+- `likelyEquivalentSurvivors` is **gone**. Its one entry was a `value-rewrite` hint, and R1564 removed that class.
+- No row has the note for a mutant whose only tests failed at baseline (R1579): there is no such row.
+- Caveats: `session-warm` and `kills-without-assertion`, as before.
+
+**What blocks.** Any other set of mutants, verdict, killing test, total, or `unjudged` is a BLOCK: archive the report, freeze nothing,
+report it. A field or caveat that differs from the list above is explained by name before the freeze. Times are not predicted.
+
+**The runs,** under one lease on one of bc1, bc2 or bc3, twice, with the same command as in the amendment of 2026-10-23:
+1. Run 1 against the old baseline with `lethal campaign compare`. It must refuse, and the differences must be exactly the ten new
+   keys and the four killing tests above.
+2. Delete `demo.baseline.json`, `campaign freeze` run 1, and review the diff.
+3. Run 2 with `campaign compare` against the new baseline: a match for every mutant, texts included.
+4. The report, its events and the figures in `README.md` come from run 1. The README's note that the baseline lags by 3 rows goes.
