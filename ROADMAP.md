@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**40 of 1527 records have work left (`tracked: PR-NNN` names the coord task).**
+**41 of 1530 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -739,6 +739,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1421** · Six `#if` shapes that LethAL mutated correctly are refused since R14, because its list of admitted shapes does not hold them · [R1421.md](docs/roadmap/R1421.md) · closed 2026-12-14 — limit: refused whole and named in the report; one Base Application file
 - **R1442** · Texts that a user sees name our own servers and folders (bc1-bc3, server1, Cronus281, /coord/host/sleep.jsonl), and one of them is no longer true · [R1442.md](docs/roadmap/R1442.md) · done (84bd3f4be)
 - **R1525** · `--changed-since`: the output does not say that changed tests are not measured, so a green short run reads as "the tests are fine" · [R1525.md](docs/roadmap/R1525.md) · done (654ba931f)
+- **R1568** · An equivalence mark or an accepted survivor can be wrong after an edit elsewhere in the app, and the report does not say how many were made before the last edit · [R1568.md](docs/roadmap/R1568.md) · tracked: PR-1007
 
 ## Backends and tooling
 
@@ -1574,6 +1575,8 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1560** · `lethal verify` left out a test that was red in the source run, and called a mutant `survived` that no test reaches, without a word · [R1560.md](docs/roadmap/R1560.md) · done (46ec97469)
 - **R1562** · `lethal verify` did not say that a kill by an unchanged test means that something else moved · [R1562.md](docs/roadmap/R1562.md) · done (46ec97469)
 - **R1563** · `lethal verify` did not say that another version of LethAL made the source run · [R1563.md](docs/roadmap/R1563.md) · done (46ec97469)
+- **R1569** · `--changed-tests` was checked against a full run of a real project: no wrong answer, and its limits · [R1569.md](docs/roadmap/R1569.md) · closed 2026-12-31 — the proof found no wrong answer; the limits below stand
+- **R1572** · al-runner builds before 2026-12-19 could report a false kill where XML content is an empty text; Business Central agrees with the newer builds · [R1572.md](docs/roadmap/R1572.md) · closed 2026-12-31 — the survivors are right and the old kills were false; al-runner fixed the cause upstream…
 - **R1573** · An edited resource, layout or translation of the test app was in no test's digest, so `verify` could take its test for unchanged · [R1573.md](docs/roadmap/R1573.md) · tracked: PR-997
 
 ---
