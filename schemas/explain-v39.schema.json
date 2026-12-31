@@ -425,6 +425,10 @@
                 "type": "integer",
                 "description": "R1543: the survivor's line, shown when a later run refuses the mark. Never compared."
               },
+              "sourceSha256": {
+                "type": "string",
+                "description": "R1568: the report's sourceSha256, the version of the app the mark is made on. A later report counts the marks made on another version; it applies them as before. Absent when the report has none."
+              },
               "preprocessorSymbols": {
                 "type": "array",
                 "items": { "type": "string" },

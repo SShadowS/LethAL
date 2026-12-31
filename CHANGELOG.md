@@ -26,6 +26,11 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 - **A reused verdict names the run that measured it** (R1550): `measuredIn` on a row that `--resume` or `--skip-known-survivors` took
   from an earlier run, with that run's id and start time, in the report and in the event stream. The section "SURVIVORS ON THE
   CHANGED LINES" says how many of the counted survivors were reused, and from which runs. They are counted as before.
+- **The report counts the marks and accepted survivors that were made on another version of the app** (R1568). They keep applying,
+  but an edit elsewhere in the app can have made one wrong. The entries that `lethal explain` and `lethal run` print have a new
+  optional field, `sourceSha256`. For `lethal.equivalent.json` and `lethal.accepted.json` the report gives the number of entries, how
+  many are from another version, and how many do not say (`judgedOn`), and the console prints one line when there are any. An older entry
+  counts as "not known". No verdict, score or exit code changes.
 
 ### Changed
 

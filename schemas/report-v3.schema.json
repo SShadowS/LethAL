@@ -3288,6 +3288,55 @@
               }
             }
           }
+        },
+        "judgedOn": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "entries",
+            "otherVersion",
+            "notKnown"
+          ],
+          "properties": {
+            "entries": {
+              "type": "number"
+            },
+            "otherVersion": {
+              "type": "number"
+            },
+            "notKnown": {
+              "type": "number"
+            }
+          }
+        }
+      }
+    },
+    "acceptList": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "judgedOn"
+      ],
+      "properties": {
+        "judgedOn": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "entries",
+            "otherVersion",
+            "notKnown"
+          ],
+          "properties": {
+            "entries": {
+              "type": "number"
+            },
+            "otherVersion": {
+              "type": "number"
+            },
+            "notKnown": {
+              "type": "number"
+            }
+          }
         }
       }
     },

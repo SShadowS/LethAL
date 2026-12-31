@@ -1138,7 +1138,8 @@ Mark an equivalent survivor in `<project>/lethal.equivalent.json`:
       "numberingDigest": "3b4c1e0f9a8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d9c8b7a6f5e4d3c2b",
       "fileSingleton": true,
       "memberHash": "9f8e7d6c5b4a39281706f5e4d3c2b1a09f8e7d6c5b4a39281706f5e4d3c2b1a0",
-      "line": 42
+      "line": 42,
+      "sourceSha256": "1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f"
     }
   ]
 }
@@ -1200,6 +1201,26 @@ key = <astHash>|<codeunitName>|<procedureName>|<operatorName>|<operatorMajor>
 
 Use `triggerName` when `procedureName` is empty. For a row with `identityOrdinal` (a twin after
 the first), append `|<identityOrdinal>` as a sixth field; a row without it takes no sixth field.
+
+#### Judgements made on another version of the app (checked)
+
+A mark in `lethal.equivalent.json`, and an accepted survivor in `lethal.accepted.json` (the entry that `lethal run` prints
+under a survivor on the changed lines), keep applying after an edit elsewhere in the app. Such an edit can make one wrong,
+and LethAL does not check that. The report counts them for each file (R1568), in
+`readerMarkedEquivalent.judgedOn` and `acceptList.judgedOn`:
+
+- `entries`: every entry of the file, also those that match nothing in this run;
+- `otherVersion`: made on another version of the app than the one this run measured;
+- `notKnown`: the entry has no `sourceSha256` (it was written before R1568), or the report has none.
+
+The count changes no verdict, score or exit code, and it does not say that an entry is wrong. The console prints one line
+for a file when `otherVersion` or `notKnown` is above 0. `lethal.accepted.json` is read, and so counted, only with `--lines`
+or `--changed-since`.
+
+An entry's `sourceSha256` is copied from the ready entry, and you update it only after you have looked at the survivor
+again: never change it in bulk to silence the line. It is the report's own `sourceSha256`: a hash over the bytes of every
+`.al` file, `app.json` without its version, and the configured preprocessor symbols. So a changed comment, or CRLF on one
+machine and LF on another, counts as another version too. An edit in a dependency is not seen.
 
 #### Marking notes (guidance)
 
