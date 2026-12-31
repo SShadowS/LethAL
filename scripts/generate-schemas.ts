@@ -50,6 +50,7 @@ const FILES = [
   "changed-tests.ts", // SessionReport.changedTests and its three events
   "changed-tests-report.ts",
   "files-in-app.ts",
+  "build-info.ts", // R1574: SessionReport.lethal
   "changed-tests-ledger.ts",
   "not-run-survivors.ts",
   "mutant-windows.ts", // DaemonChurnStop

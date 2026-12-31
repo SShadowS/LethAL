@@ -30,6 +30,7 @@ import {
   refusedReachedTests,
 } from "./al-runner-v3-backend";
 import { type BackendKind, isBcdev } from "./backend";
+import type { LethalBuild } from "./build-info";
 import type { OtherFiles } from "./files-in-app";
 import { resolveKiller } from "./hybrid-gate";
 import { keyOf } from "./mutant-key";
@@ -142,6 +143,28 @@ export class ConfirmSourceMismatchError extends Error {
       `confirm-source-mismatch: the two runs did not see the same source or identity scheme: ${diffs.join("; ")}. Make the al-runner report again from the files as they are now, and confirm that one: a kill it holds may not hold on other files. Files that were only checked out with other line ends (CRLF or LF) count as different too: then check both out the same way.`,
     );
     this.name = "ConfirmSourceMismatchError";
+  }
+}
+const lethalText = (b: LethalBuild | undefined): string => {
+  // `== null`: a report is a file, and one edited by hand must be refused by name too.
+  if (b == null) return "not recorded (the report was made before R1574, or its stream was cut)";
+  const name = `LethAL ${b.version}, commit ${b.commit ?? "not known"}`;
+  return b.sourceSha256 == null
+    ? `${name}, but its own files changed during the run or could not be read`
+    : `${name}, own files ${b.sourceSha256.slice(0, 12)}`;
+};
+/** R1574: another LethAL can judge a kill in another way, and the merge keeps every al-runner kill it did not send to BC. */
+export class ConfirmLethalMismatchError extends Error {
+  constructor(alRunner: LethalBuild | undefined, bc: LethalBuild | undefined) {
+    const again = "make the al-runner report again with the LethAL you use for the BC run";
+    super(
+      `confirm-lethal-mismatch: the two runs were not made with the same LethAL, or it is not known. The al-runner run: ${lethalText(alRunner)}. The BC run: ${lethalText(bc)}. A kill that one LethAL counts may not count in the other. ${
+        alRunner == null || alRunner.sourceSha256 == null
+          ? `To go on, ${again}.`
+          : `To go on, make the BC run with the LethAL that made the al-runner report, or ${again}.`
+      } Leave LethAL's own folder alone until a run ends.`,
+    );
+    this.name = "ConfirmLethalMismatchError";
   }
 }
 export class ConfirmSkipKnownSurvivorsError extends Error {
@@ -462,6 +485,7 @@ export interface ScopeFacts {
   readonly sourceSha256: string | undefined;
   readonly testSourceSha256: string | undefined;
   readonly otherFiles: OtherFiles | undefined;
+  readonly lethal: LethalBuild | undefined;
   readonly dependencySourceSha256: string | undefined;
   readonly identityScheme: number;
 }
@@ -483,6 +507,7 @@ export function scopeOfReport(r: SessionReport): ScopeFacts {
     sourceSha256: r.sourceSha256,
     testSourceSha256: r.testSourceSha256,
     otherFiles: r.otherFiles,
+    lethal: r.lethal,
     dependencySourceSha256: r.dependencySourceSha256,
     identityScheme: r.identityScheme ?? 1,
   };
@@ -500,6 +525,7 @@ export function scopeOfRun(c: {
   readonly sourceSha256: string;
   readonly testSourceSha256: string | undefined;
   readonly otherFiles: OtherFiles;
+  readonly lethal: LethalBuild;
   readonly dependencySourceSha256: string;
   readonly identityScheme: number;
 }): ScopeFacts {
@@ -514,6 +540,7 @@ export function scopeOfRun(c: {
     sourceSha256: c.sourceSha256,
     testSourceSha256: c.testSourceSha256,
     otherFiles: c.otherFiles,
+    lethal: c.lethal,
     dependencySourceSha256: c.dependencySourceSha256,
     identityScheme: c.identityScheme,
   };
@@ -533,8 +560,8 @@ function otherFilesDiffer(a: ScopeFacts, b: ScopeFacts, side: keyof OtherFiles) 
   return `${files.slice(0, 5).join(", ")}${files.length > 5 ? ` and ${files.length - 5} more` : ""}`;
 }
 
-/** Refuse when the two sides differ in anything the key or the suite rests on. Applied by the
- *  confirm run (input report vs this run) and by the merge (v3 vs bc). A `sha256` missing on
+/** Refuse when the two sides differ in anything the key, the suite or a verdict rests on. Applied by the
+ *  confirm run (input report vs this run) and by the merge (v3 vs bc): `a` is the al-runner run. A `sha256` missing on
  *  either side is a difference: an unknown source is not the same source. */
 export function assertSameScope(a: ScopeFacts, b: ScopeFacts): void {
   const flags: string[] = [];
@@ -570,6 +597,10 @@ export function assertSameScope(a: ScopeFacts, b: ScopeFacts): void {
     source.push(`identityScheme ${a.identityScheme} vs ${b.identityScheme}`);
   }
   if (source.length > 0) throw new ConfirmSourceMismatchError(source);
+  // R1574. Last: after another source the al-runner report must be made again anyway.
+  const made = a.lethal?.sourceSha256;
+  if (made == null || made !== b.lethal?.sourceSha256)
+    throw new ConfirmLethalMismatchError(a.lethal, b.lethal);
 }
 
 // --- narrowing (runs AFTER numberIdentityOrdinals over the FULL set) ------------------------

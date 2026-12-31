@@ -1516,8 +1516,13 @@ not known:
   `--resume` nor `--skip-known-survivors`.
 - **`--confirm-from`, `confirm-merge` and `--hybrid-from` (experimental) compare less between runs** (R1567, R1528). They refuse after an
   edit of the app, of the tests, or of a layout, translation, resource or permission file. They do not see a replaced .NET DLL, a replaced
-  dependency package, another AL compiler or another build of LethAL: make the al-runner report again first. When a file of the test project
-  changes during a run, the run warns `test-files-changed-during-run`, and both refuse that run.
+  dependency package or another AL compiler: make the al-runner report again first. When a file of the test project
+  changes during a run, the run warns `test-files-changed-during-run`, and all of them refuse that run.
+- **Use one LethAL for the al-runner run and the BC run** (R1574). `--confirm-from`, `confirm-merge`, `--hybrid-from` and `hybrid-merge`
+  refuse another build (`confirm-lethal-mismatch`), a report from before R1574, and a run during which LethAL's own files changed. The
+  message names both builds. Do not update LethAL while a run goes on: at the next build of a batch, `build-inputs-changed-during-run` then
+  tells you to stop and start again. Go back to the LethAL that made the al-runner report, or make that report again. The report's `lethal` field
+  holds the version, the commit and `sourceSha256`; only `sourceSha256` is compared.
 - **A log, a note or a report in the app folder does not count** (R1565): a `.json`, `.jsonl`, `.ndjson`, `.html`, `.sqlite`, `.db`, `.log`, `.txt` or `.md` file, or one without an extension,
   counts only where it can be in the app, that is in a folder of `resourceFolders`, or when the AL or `app.json` names it. Every other file that LethAL
   copies into its build counts.

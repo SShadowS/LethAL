@@ -3,6 +3,7 @@ import { parseEarlierTestCause } from "./al-runner-rows";
 import { V3_NOT_RUN_SUFFIX } from "./al-runner-v3-backend";
 import { type BackendCapabilities, type TestMethodRef, isBcServer } from "./backend";
 import { pruneUncheckedNote } from "./bc-reach-prune";
+import type { LethalBuild } from "./build-info";
 import { type ChangedTestsRecord, foldChangedTests } from "./changed-tests-report";
 import type { ConfirmGiven, ConfirmRecord } from "./confirm";
 import type { DependencyReportSourceRecord } from "./dependency-report-source";
@@ -377,6 +378,8 @@ export interface FoldedReport {
   readonly testSourceSha256?: string;
   /** R1567 — see `SessionReport.otherFiles`. */
   readonly otherFiles?: OtherFiles;
+  /** R1574 — see `SessionReport.lethal`. */
+  readonly lethal?: LethalBuild;
   /** PR-559 — see `SessionReport.bcBuild` / `controlVersion`. */
   readonly bcBuild?: string;
   readonly controlVersion?: string;
@@ -753,6 +756,7 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
   let sourceSha256: string | undefined;
   let testSourceSha256: string | undefined;
   let otherFiles: OtherFiles | undefined;
+  let lethal: LethalBuild | undefined;
   let bcBuild: string | undefined; // PR-559
   let controlVersion: string | undefined;
   let testAlSetSha256: string | undefined;
@@ -1075,6 +1079,7 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
         sawSessionFinished = true;
         totalMs = e.elapsedMs;
         otherFiles = e.otherFiles;
+        lethal = e.lethal;
         break;
       case "tests-testpage-refused":
         // R-236c: the session's scan. The Set means a baseline row naming the same test adds
@@ -1857,6 +1862,7 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
     ...(sourceSha256 !== undefined ? { sourceSha256 } : {}),
     ...(testSourceSha256 !== undefined ? { testSourceSha256 } : {}),
     ...(otherFiles !== undefined ? { otherFiles } : {}),
+    ...(lethal !== undefined ? { lethal } : {}),
     ...(bcBuild !== undefined ? { bcBuild } : {}),
     ...(controlVersion !== undefined ? { controlVersion } : {}),
     ...(testAlSetSha256 !== undefined ? { testAlSetSha256 } : {}),

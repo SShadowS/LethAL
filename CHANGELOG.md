@@ -39,6 +39,10 @@ keep a file of equivalence marks, check each mark against the new report, and th
 
 ### Changed
 
+- **`--confirm-from`, `confirm-merge`, `--hybrid-from` and `hybrid-merge` refuse when the two runs were made with different builds of
+  LethAL** (R1574). Before, a false kill that only the older build counted stayed in the merged score. The report has a new optional field,
+  `lethal`, with the version, the commit and a hash of LethAL's own files; the refusal names both builds. **A report made by an older LethAL
+  does not have it and is refused:** make the al-runner report again.
 - **The letter case of AL source no longer changes the mutants; identity scheme 51** (R1532). `A AND B`, `procedure P():
   INTEGER` and `var X: byte` now give the same mutants as their usual spelling, and a `Local procedure` is reported as
   local. Runs stored under scheme 50 are not carried: `--resume-run` refuses one by name, `--skip-known-survivors` runs its

@@ -13,12 +13,13 @@
  * The version stamped into each filename comes from the root `package.json` — the single source of
  * truth for the release version (workspace packages stay at `0.0.0`, see `docs/releasing.md`).
  */
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { lethalSourceSha256 } from "../packages/runner/src/build-inputs";
+import { localBindingSourceSha256 } from "../packages/engine/src/ast/native-parser";
+import { lethalSourceSha256, lethalVerdictSha256 } from "../packages/runner/src/build-inputs";
 
 const REPO_ROOT = join(import.meta.dir, "..");
 const ENTRY = join(REPO_ROOT, "packages", "runner", "src", "cli.ts");
@@ -35,6 +36,7 @@ export const COMPILE_ENTRIES: readonly string[] = [
 const OUT_DIR = join(REPO_ROOT, "build");
 
 const NATIVE_DIR = join(REPO_ROOT, "packages", "engine", "vendor", "native");
+const CRATE_DIR = join(REPO_ROOT, "packages", "engine", "native");
 
 /** R834: a target's native parser addon is not on disk, so the binary would build and then parse nothing. */
 export class NativeAddonMissingError extends Error {
@@ -49,14 +51,46 @@ export class NativeAddonMissingError extends Error {
   }
 }
 
-/** Throws `NativeAddonMissingError` unless the addon the target embeds is there. The release workflow
- *  copies every target's addon in before `build:binaries`, so it is unaffected. */
+/** R1574: the addon is not proven to be built from this checkout's crate, whose hash the binary would carry. */
+export class NativeAddonStaleError extends Error {
+  constructor(nativeKey: string, why: string) {
+    super(
+      `the native AL parser for ${nativeKey} may be an old one: ${why}. A binary built now would say that it holds today's parser. Run \`bun scripts/build-native-parser.ts\` and build again.`,
+    );
+    this.name = "NativeAddonStaleError";
+  }
+}
+
+/** Throws unless the addon the target embeds is there and was built from this checkout's crate. The release workflow
+ *  copies every target's addon and provenance in before `build:binaries`, so it is unaffected.
+ *  The provenance file says it, not the addon's bytes: the darwin-x64 compiler splits the hash up in them. */
 export function requireNativeAddon(
   t: { readonly nativeKey: string },
   nativeDir: string = NATIVE_DIR,
 ): void {
-  const addonPath = join(nativeDir, `lethal-parser.${t.nativeKey}.node`);
+  const base = join(nativeDir, `lethal-parser.${t.nativeKey}`);
+  const addonPath = `${base}.node`;
   if (!existsSync(addonPath)) throw new NativeAddonMissingError(t.nativeKey, addonPath);
+  let provenance: { sha256?: unknown; nativeInfo?: { bindingSourceSha256?: unknown } } | null;
+  try {
+    provenance = JSON.parse(readFileSync(`${base}.provenance.json`, "utf8"));
+  } catch (e) {
+    throw new NativeAddonStaleError(
+      t.nativeKey,
+      `${base}.provenance.json cannot be read (${e instanceof Error ? e.message : String(e)})`,
+    );
+  }
+  const sha256 = new Bun.CryptoHasher("sha256").update(readFileSync(addonPath)).digest("hex");
+  if (provenance?.sha256 !== sha256)
+    throw new NativeAddonStaleError(
+      t.nativeKey,
+      `${base}.provenance.json describes another file than ${addonPath}`,
+    );
+  if (provenance.nativeInfo?.bindingSourceSha256 !== localBindingSourceSha256(CRATE_DIR))
+    throw new NativeAddonStaleError(
+      t.nativeKey,
+      `it was built from other sources than ${CRATE_DIR}`,
+    );
 }
 
 interface BuildTarget {
@@ -295,6 +329,8 @@ async function build(
       `--define=__LETHAL_NATIVE_KEY__=${JSON.stringify(t.nativeKey)}`,
       // R1523: which LethAL this is, by its own files; a run records it and lends its verdicts only to the same.
       `--define=__LETHAL_SOURCE_SHA256__=${JSON.stringify(lethalSourceSha256(REPO_ROOT, t.nativeKey))}`,
+      // R1574: the same for every target, so a confirmation may run on another operating system.
+      `--define=__LETHAL_VERDICT_SHA256__=${JSON.stringify(lethalVerdictSha256(REPO_ROOT))}`,
       ...COMPILE_ENTRIES,
       "--outfile",
       outPath,
