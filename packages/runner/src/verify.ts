@@ -1341,9 +1341,9 @@ const CAUSE_WORDS: Readonly<Record<NewTestCause, string>> = {
   around:
     "text outside the objects of a file it reaches changed (using, #define, #if, #pragma), or the place of a procedure among #if lines (R1541)",
   "test-files":
-    "a file of the test project that is not AL changed (a resource, layout or translation), or the test app that ran was built from other files than the folder held (R1573: it is in every test's digest, so every test is new)",
+    "a file of the test project that is not AL changed (a resource, layout or translation) or app.json's resource folders did, or these files cannot be read now, or the test app that ran holds a file that was not in the folder (R1573: they are in every test's digest, so every test is new)",
   subscriber:
-    "a subscriber, install or upgrade codeunit, extension, enum, interface, dotnet type or permission set changed, or LethAL widened what these cover (every one is in every test's digest, so every test is new)",
+    "a subscriber, install or upgrade codeunit, extension, enum, interface, dotnet type or permission set changed, or a using, #define, #if or #pragma line around one, or LethAL widened what these cover (every one is in every test's digest, so every test is new)",
   fallback:
     "a test-app edit, for a test whose reach has an edge the walk cannot follow (it covers the whole test-app source)",
   dependency:

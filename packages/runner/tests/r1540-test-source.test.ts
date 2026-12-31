@@ -156,7 +156,7 @@ function again(store: ResultsStore): Record<string, string> {
     {
       dependencies: store.getRun(1)?.testAppDeps ?? "",
       buildInputs: appInputsOfAppJson(JSON.parse(source.manifest[1])).buildInputs,
-      testFiles: sha256("{}"), // R1573: this project has no other file
+      testFiles: sha256("[[],[],{},{}]"), // R1573: this project has no other file
       ...(tag !== "none"
         ? { closedWorld: { public: true, internal: tag === "public+internal" } }
         : {}),

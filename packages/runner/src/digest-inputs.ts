@@ -1,5 +1,6 @@
 /**
- * R-371: the two things a test's digest covers that are not test-app source.
+ * R-371: two of the things a test's digest covers that are not test-app source. (The others: the installed apps, R687,
+ * and the test project's other files, R1573, `testFilesDigest`.)
  *
  * 1. The BUILD INPUTS: what in `app.json` changes what compiles (`preprocessorSymbols`, `runtime`,
  *    `features`, `target`, `application`, `platform`). A bcdev run reads them from the PUBLISHED

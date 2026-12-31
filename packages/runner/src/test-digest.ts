@@ -4,7 +4,7 @@
  * package: `alc`'s output differs between two compiles of the same source
  * (docs/measurements/README.md, "Dev endpoint: test-app read-back").
  *
- * Scheme v2 (R-371). A test's digest covers:
+ * A test's digest covers (scheme v5; `TEST_DIGEST_SCHEME` says what each scheme added):
  * - its own span and the span of every test-app procedure it reaches (the walk is testpage-scan's
  *   `Scanner.reach`, with `[HandlerFunctions]` handlers, with-receivers and OnRun followed);
  * - for every object it reaches, the object's parts outside its procedures (header, properties,
@@ -268,7 +268,12 @@ export function subscriberFold(
   const unwalked = model.objects.filter((o) => !WALKED.test(o.kind));
   for (const u of unwalked) lines.push(`O ${key(u)} ${u.textHash}`);
   lines.push(...aroundLines(model, keys, [...whole, ...missed, ...st.units, ...unwalked]));
-  for (const f of model.facts.values()) if (f.dotnet !== "") lines.push(`N ${f.dotnet}`);
+  // No object leads the walk to the text of a file that holds `dotnet` types only, or no object the
+  // model could name.
+  const holds = new Set([...model.units, ...model.objects].map((u) => u.file));
+  for (const [file, f] of model.facts)
+    if (f.dotnet !== "" || (f.around !== "" && !holds.has(file)))
+      lines.push(`N ${f.dotnet} ${f.around}`);
   // Parse damage can swallow a whole subscriber codeunit, so it never becomes a unit and is folded
   // nowhere: with any damaged file, every digest takes the whole-source fallback.
   const [damaged] = model.damaged;

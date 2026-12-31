@@ -101,13 +101,41 @@ export async function testFilesInApp(
 /** Where alc puts a project's own files in a package. Its own translation file is not one of them. */
 const PACKED_FILE = /^(resources|layout|translations)\/(?!.*\.g\.xlf$)/i;
 
+const bytesHash = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
+
+const NAMED_LAYOUT =
+  /\b(?:LayoutFile|RDLCLayout|WordLayout|ExcelLayout)\s*=\s*'((?:[^'\r\n]|'')+)'/gi;
+
 /**
- * R1573: one hash of the test project's other files, for every test's digest. `null`: they could not be read.
+ * The report layouts that the AL names, path as written to sha256; `null`: not to be read. alc takes one from outside
+ * the project or from a dot folder too, and `testFilesInApp` lists neither.
+ */
+async function namedLayouts(
+  testDir: string,
+  snapshot: ReadonlyMap<string, Buffer>,
+): Promise<Record<string, string | null>> {
+  const names = new Set<string>();
+  for (const [rel, bytes] of snapshot)
+    if (rel.toLowerCase().endsWith(".al"))
+      for (const [, name] of bytes.toString("utf8").matchAll(NAMED_LAYOUT))
+        if (name !== undefined) names.add(name.replaceAll("''", "'"));
+  const out: Record<string, string | null> = {};
+  for (const name of [...names].sort())
+    out[name] = await readFile(resolve(testDir, name.replaceAll("\\", "/"))).then(
+      (b) => bytesHash(new Uint8Array(b)),
+      () => null,
+    );
+  return out;
+}
+
+/**
+ * R1573: one hash of the test project's other files and of the folders app.json takes resources from, for every test's
+ * digest. `null`: they could not be read.
  *
  * `pkg`: the test app the server ran. It can be older than the folder. alc packs a file byte for byte (measured, 18.1),
- * so a packed file that is not in the folder shows that; the answer is then one that no folder gives, and verify takes
- * every test for new. shortcut: the other way round, a new file that was never published, is not looked for, because alc
- * may leave a file out; a test can read such a file by an edit of its AL only, or by listing the resources.
+ * so a packed file whose contents are nowhere in the folder shows that; the answer is then one that no folder gives, and
+ * verify takes every test for new. shortcut: contents only, so two files that changed names after the publish are not
+ * seen, and neither is a new file that was never published (alc may leave a file out, so its absence proves nothing).
  */
 export async function testFilesDigest(
   testDir: string,
@@ -115,16 +143,20 @@ export async function testFilesDigest(
   pkg?: Uint8Array,
 ): Promise<string | null> {
   try {
-    const files = await testFilesInApp(testDir, await readTargetSource(testDir), own);
+    const snapshot = await readTargetSource(testDir);
+    const files = await testFilesInApp(testDir, snapshot, own);
     if (files === null) return null;
+    const layouts = await namedLayouts(testDir, snapshot);
     if (pkg !== undefined) {
-      const here = new Set(Object.values(files));
-      const ran = [...packageEntries(Buffer.from(pkg))]
-        .filter((e) => PACKED_FILE.test(e.name))
-        .map((e) => createHash("sha256").update(new Uint8Array(e.data)).digest("hex"));
+      const here = new Set([...Object.values(files), ...Object.values(layouts)]);
+      const ran: string[] = [];
+      // One entry at a time: a package can hold hundreds of MB.
+      for (const e of packageEntries(Buffer.from(pkg)))
+        if (PACKED_FILE.test(e.name)) ran.push(bytesHash(new Uint8Array(e.data)));
       if (ran.some((h) => !here.has(h))) return sha256(`package ${ran.sort().join(" ")}`);
     }
-    return sha256(JSON.stringify(files));
+    const { resourceFolders = [], publicResourceFolders = [] } = manifestOf(snapshot);
+    return sha256(JSON.stringify([resourceFolders, publicResourceFolders, files, layouts]));
   } catch {
     return null;
   }

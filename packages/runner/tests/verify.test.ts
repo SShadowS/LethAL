@@ -84,7 +84,7 @@ const TEST_APP_JSON = '{"name":"Tests","publisher":"P","version":"1.0.0.0"}';
 /** R-371: the dependency fingerprint the planVerify fixtures record and verify with. */
 const DEPS = "fixture-dependencies";
 /** R1573: the digest input of a test project that holds nothing but AL and its app.json. */
-const NO_OTHER_FILES = sha256("{}");
+const NO_OTHER_FILES = sha256("[[],[],{},{}]");
 const boomFiles = (): never => {
   throw new Error("verify.test.ts: the fixture's test project cannot be read");
 };
@@ -2631,6 +2631,7 @@ describe("C02-09: gap ids", () => {
         })),
       log: over.log ?? (() => {}),
       ...(over.emit !== undefined ? { emit: over.emit } : {}),
+      ownFiles: [join(testDir, "data", "progress.ndjson")],
     };
     const verify = (survivors: readonly string[]) =>
       runVerify(
@@ -2691,6 +2692,7 @@ describe("C02-09: gap ids", () => {
           };
         },
       });
+      writeFileSync(join(testDir, "data", "progress.ndjson"), "{}"); // verify's own file
       await w.verify(["0/M0001"]);
       expect(sent.pop()).toEqual(["Old.A"]); // nothing edited yet: only the covering test
       writeFileSync(join(testDir, file), file.endsWith(".al") ? New.replace(before, after) : after);

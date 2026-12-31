@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { initParser } from "@lethal/engine";
 import * as filesInAppModule from "../src/files-in-app";
 import { testFilesDigest } from "../src/files-in-app";
+import { publishedAlSources } from "../src/published-test-app";
 import { explainNewTests, testDigestsOfModel } from "../src/test-digest";
 import { buildTestAppModel } from "../src/testpage-scan";
 import { buildFakeAppWithEntries } from "./helpers/fake-app";
@@ -108,17 +109,15 @@ describe("R1541: what every test can feel", () => {
     `codeunit 50124 "S"\n{\n    [EventSubscriber(ObjectType::Codeunit, Codeunit::"App Code", '${event}', '', false, false)]\n#if CLEAN25\n    [Obsolete('x')]\n#endif\n    local procedure P()\n    begin\n        ${body}\n    end;\n}\n`;
   const splitHeader = (body: string) =>
     `#if CLEAN25\ncodeunit 50125 "Old S"\n#else\ncodeunit 50125 "S"\n#endif\n{\n    procedure P()\n    begin\n        ${body}\n    end;\n}\n`;
+  const dotnet =
+    'dotnet\n{\n    assembly("X")\n    {\n        type("X.A"; "Thing") { }\n    }\n}\n';
   const cases: ReadonlyArray<readonly [string, string, string]> = [
     [
       "an enum's value number",
       'enum 50170 "E"\n{\n    value(1; A) { }\n}\n',
       'enum 50170 "E"\n{\n    value(2; A) { }\n}\n',
     ],
-    [
-      "a dotnet type",
-      'dotnet\n{\n    assembly("X")\n    {\n        type("X.A"; "Thing") { }\n    }\n}\n',
-      'dotnet\n{\n    assembly("X")\n    {\n        type("X.B"; "Thing") { }\n    }\n}\n',
-    ],
+    ["a dotnet type", dotnet, dotnet.replace("X.A", "X.B")],
     [
       "the event of a subscriber with an #if before its procedure",
       subscriber("OnA", "exit;"),
@@ -130,6 +129,8 @@ describe("R1541: what every test can feel", () => {
       subscriber("OnA", "Error('x');"),
     ],
     ["a codeunit whose header is split by #if", splitHeader("exit;"), splitHeader("Error('x');")],
+    ["the #if around a dotnet type", `#if A\n${dotnet}#endif\n`, `#if not A\n${dotnet}#endif\n`],
+    ["a dotnet type moved out of its #if", `#if A\n${dotnet}#endif\n`, `#if A\n#endif\n${dotnet}`],
   ];
   for (const [what, was, now] of cases)
     test(`${what}: every test is new`, () => {
@@ -192,6 +193,54 @@ describe("R1573: the test project's files that are not AL", () => {
     expect(other).not.toBe(folder);
     // Nor does the folder that holds what the server ran: verify must not read "unchanged" there.
     expect(await testFilesDigest(project({ "data/expected.xml": "<b/>" }), [])).not.toBe(other);
+  });
+
+  test("another resource folder in app.json gives another answer, with the same files", async () => {
+    const dir = project({});
+    const answers: (string | null)[] = [];
+    for (const folder of ["a", "b"]) {
+      mkdirSync(join(dir, "data", folder));
+      writeFileSync(join(dir, "data", folder, "x.xml"), `<${folder}/>`);
+    }
+    for (const folder of ["data/a", "data/b"]) {
+      writeFileSync(
+        join(dir, "app.json"),
+        `{"name":"T","publisher":"P","version":"1.0.0.0","resourceFolders":["${folder}"]}`,
+      );
+      answers.push(await testFilesDigest(dir, []));
+    }
+    expect(answers[0]).toMatch(/^[0-9a-f]{64}$/);
+    expect(answers[1]).not.toBe(answers[0]);
+  });
+
+  test("a layout that the AL names outside the project, or in a dot folder, is one of the files", async () => {
+    const dir = project({
+      "R.al": `report 50180 "R"\n{\n    RDLCLayout = '..\\shared-r1573.rdlc';\n    WordLayout = './.layouts/R.docx';\n}\n`,
+    });
+    const outside = join(dir, "..", "shared-r1573.rdlc");
+    roots.push(outside);
+    writeFileSync(outside, "rdlc");
+    mkdirSync(join(dir, ".layouts"));
+    writeFileSync(join(dir, ".layouts", "R.docx"), "docx");
+    const ran = buildFakeAppWithEntries({
+      "NavxManifest.xml": "<Package/>",
+      "layout/shared-r1573.rdlc": "rdlc",
+      "layout/R.docx": "docx",
+    });
+    const folder = await testFilesDigest(dir, []);
+    expect(folder).toMatch(/^[0-9a-f]{64}$/);
+    expect(await testFilesDigest(dir, [], ran)).toBe(folder);
+    writeFileSync(outside, "edited");
+    expect(await testFilesDigest(dir, [])).not.toBe(folder);
+  });
+
+  test("the published test app gives its AL files in the folder's order, not the package's", () => {
+    const app = buildFakeAppWithEntries({ "src/b.al": "b", "src/B.al": "B", "src/a.al": "a" });
+    expect(publishedAlSources(app).map((f) => f.path)).toEqual([
+      "src/B.al",
+      "src/a.al",
+      "src/b.al",
+    ]);
   });
 
   test("a folder or a package that cannot be read gives null, never an answer", async () => {

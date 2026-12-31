@@ -117,7 +117,7 @@ export function factsOf(source: string, root: ALSyntaxNode): FileFacts {
     if (n.rawKind === "preproc_split_declaration") splitHeader = true;
     if (n.rawKind === "dotnet_declaration") {
       dotnet.push(normalizeSource(n.text));
-      return "";
+      return "<dotnet>"; // shown only among `#if` or pragma lines, where its place counts
     }
     const name = nameOf(n);
     // An object the model holds is hashed there. One without a readable name stays as text.

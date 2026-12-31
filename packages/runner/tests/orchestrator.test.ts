@@ -228,7 +228,7 @@ import {
 import { CAUSES, UNREAD } from "./helpers/unread";
 
 /** R1573: the digest input of a test project that holds nothing but AL and its app.json. */
-const NO_OTHER_FILES = sha256("{}");
+const NO_OTHER_FILES = sha256("[[],[],{},{}]");
 
 const TARGET_AL = `codeunit 79000 "Sandbox Logic"
 {
@@ -899,9 +899,14 @@ describe("runSession", () => {
       dependentCount?: (appId: string) => Promise<number>,
       /** R687: the backend's `installedApps`, if any (al-runner has none). */
       installedApps?: () => Promise<readonly { readonly id: string; readonly version: string }[]>,
+      /** R1573: more files of the test project; those of `own` are the run's own. */
+      more: Readonly<Record<string, string>> = {},
+      own: readonly string[] = [],
     ) {
       const dirs = await makeProject(NEW_AL);
       await Bun.write(join(dirs.testDir, "app.json"), JSON.stringify(testApp));
+      for (const [rel, text] of Object.entries(more))
+        await Bun.write(join(dirs.testDir, rel), text);
       if (dependentCount !== undefined) await distinctTarget(dirs.projectDir);
       const stub = new StubBackend(CAPS_NST, (m) => (m === null ? "pass" : "fail"), [
         "IsOverBudget",
@@ -924,6 +929,7 @@ describe("runSession", () => {
         ...dirs,
         selectorIds,
         emit: [createEmitter([(e) => events.push(e)])],
+        ...(own.length > 0 ? { excludeOutputs: own.map((rel) => join(dirs.testDir, rel)) } : {}),
         ...extra,
       });
       const runId = (store.db.query("SELECT MAX(id) AS id FROM runs").get() as { id: number }).id;
@@ -1877,6 +1883,41 @@ describe("runSession", () => {
         expect(h).not.toContain("closed-world");
       store.close();
     });
+
+    // What verify computes later is `testFilesDigest` of the folder alone, without its own files.
+    for (const [what, ran, same] of [
+      ["the folder's resource: verify finds nothing new", "<a/>", true],
+      ["another resource: verify never finds the test unchanged", "<b/>", false],
+    ] as const)
+      test(`R1573: the published test app holds ${what}`, async () => {
+        const app = pkg({
+          "src/SandboxTests.Codeunit.al": TEST_AL,
+          "resources/expected.xml": ran,
+        });
+        const { dirs, store, runId, digestWarning } = await r372Run(
+          app,
+          {},
+          true,
+          fakeMicrosoftMode(),
+          { ...TESTS_APP, resourceFolders: ["data"] },
+          undefined,
+          undefined,
+          { "data/expected.xml": "<a/>", "data/run.ndjson": "{}" },
+          ["data/run.ndjson"],
+        );
+        expect(digestWarning).toEqual([]);
+        const testFiles = await filesInAppModule.testFilesDigest(dirs.testDir, [
+          join(dirs.testDir, "data", "run.ndjson"),
+        ]);
+        if (testFiles === null) throw new Error("the test project cannot be read");
+        const verifys = testDigestsOfSources([{ path: "old.al", text: TEST_AL }], [K], {
+          ...(await inputsFor(dirs, app)),
+          testFiles,
+        });
+        if (same) expect(store.testDigests(runId)).toEqual(verifys);
+        else expect(store.testDigests(runId)).not.toEqual(verifys);
+        store.close();
+      });
 
     test("R1573: the test project's other files cannot be read: no digests, and the warning says why", async () => {
       const read = spyOn(filesInAppModule, "testFilesDigest").mockResolvedValue(null);
