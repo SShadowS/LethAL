@@ -82,6 +82,8 @@ class Backend implements ExecutionBackend {
   calls = 0;
   /** Call number -> the closes the backend reports while that call runs (lane 0). */
   readonly closesOn = new Map<number, number>();
+  /** R1566: every close is the first one of a request that is sent again. */
+  resent = false;
   private sink: ((c: V3DaemonClose) => void) | undefined;
   groupsStarted = 0;
   readonly now = () => 1_000_000 + this.calls * 1000;
@@ -129,6 +131,7 @@ class Backend implements ExecutionBackend {
         reason: "refusal",
         family: "x",
         phase: this.calls <= BASELINE_CALLS ? "baseline" : "live",
+        ...(this.resent ? { resent: true as const } : {}),
       });
     if (!this.sigtermFirst && this.sigtermOn === this.calls) this.sigterm?.();
     this.signalledAfter.set(this.calls, this.handle?.signalled() === true);
@@ -184,6 +187,17 @@ describe("PR-250: the daemon-churn guard", () => {
       expect(churnWarnings).toEqual([]);
       expect(report.timeBudget).toBeUndefined();
       expect(report.mutants).toHaveLength(full.report.mutants.length);
+    });
+  });
+
+  test("R1566: the session hands `resent` on: closes of requests that are sent again do not trip", async () => {
+    await inProject(async (root) => {
+      const b = new Backend();
+      b.closesOn.set(firstMutantCall, 10);
+      b.resent = true;
+      const { report, churnWarnings } = await session(root, b);
+      expect(churnWarnings).toEqual([]);
+      expect(report.timeBudget).toBeUndefined();
     });
   });
 

@@ -258,10 +258,16 @@ export interface MemoryStop {
   readonly source: string;
 }
 
-/** PR-250: the lane whose daemon churned, and its closes in a row with no mutant finished. */
+/**
+ * PR-250: the lane whose daemon churned, and its closes in a row with no mutant finished.
+ * R1566: or, with `cappedMutants`, that many capped mutants in a row; `lane` and `closes` are then the last one's.
+ */
 export interface DaemonChurnStop {
   readonly lane: number;
   readonly closes: number;
+  /** The mutants whose closes were counted; absent when no counted close named one (a prefetch bundles many). */
+  readonly mutants?: readonly string[];
+  readonly cappedMutants?: readonly string[];
 }
 
 /**
@@ -275,48 +281,125 @@ export const V3_DAEMON_CHURN_CLOSES = 10;
 
 /**
  * PR-545 (R1276): this many LIVE refusal closes caused by ONE mutant end that mutant `error`
- * (`al-runner-v3-mutant-churn-cap`): none of its remaining covering tests is sent. One below the session guard's
- * count, so one runaway mutant never reaches the guard that stops the whole session.
+ * (`al-runner-v3-mutant-churn-cap`): none of its remaining covering tests is sent. The session guard leaves these
+ * closes out of its own count (R1566), so one runaway mutant never stops the whole session.
  */
 export const V3_MUTANT_REFUSAL_CLOSE_CAP = V3_DAEMON_CHURN_CLOSES - 1;
 
+/**
+ * R1566: this many capped mutants in a row, with no mutant measured between them, stop the session: the daemon starts,
+ * and then refuses every test. 3 is a choice (two mutants of one line cover the same tests); no run had even two.
+ */
+export const V3_CAPPED_MUTANTS_IN_A_ROW = 3;
+
 /** PR-545: the named cause a capped mutant's rows and stored note start with. */
 export const V3_MUTANT_CHURN_CAP_CAUSE = "al-runner-v3-mutant-churn-cap:";
+
+/** R1566: which of the two bounds stopped the session, and the mutants: one text for the warning and the report. */
+export function churnStopText(s: DaemonChurnStop): string {
+  if (s.cappedMutants !== undefined)
+    return `${s.cappedMutants.length} mutants in a row (${s.cappedMutants.join(", ")}) each reached the limit of ${V3_MUTANT_REFUSAL_CLOSE_CAP} refused requests for one mutant, and no mutant was measured between them (the last one on lane ${s.lane})`;
+  const who =
+    s.mutants === undefined
+      ? "none of these closes names a mutant"
+      : `closed under ${s.mutants.join(", ")}`;
+  return `lane ${s.lane}'s al-runner-v3 serve daemon closed ${s.closes} times in a row with no mutant finished anywhere in the session (${who}; a mutant's own refusals up to its limit are not counted)`;
+}
 
 /**
  * PR-250: the churn guard over the session's event stream. `see` returns the stop on the close that
  * reaches `V3_DAEMON_CHURN_CLOSES` on one lane, once; a `mutant-scored` resets every lane. Only closes in
  * the `mutants` phase count (by `phase-entered`; the close's own `phase` says `baseline` for a coverage
  * window or an echo request too, so it is not read).
+ *
+ * R1566: each close is counted in one place. Not here: the first close of a request that is sent again (`resent`; the
+ * re-send's own close counts), and, per lane and since the last finish, the live refusals of ONE mutant up to its cap.
+ * Past that number they count, because a killed mutant is never capped. Any finish resets the closes. Capped mutants
+ * have a bound of their own, in the order the records are written: only a MEASURED mutant ends such a row.
  */
 export class DaemonChurnGuard {
-  private readonly runs = new Map<number, number>();
+  private readonly runs = new Map<
+    number,
+    { closes: number; mutants: Set<string>; own: string | undefined; ownRefusals: number }
+  >();
+  /** Each mutant's lane and live refusal closes, until its record: what a stop by capped mutants names. */
+  private readonly refused = new Map<string, { readonly lane: number; closes: number }>();
+  private cappedRow: string[] = [];
   private inMutants = false;
   private tripped = false;
-  /**
-   * PR-545 (amendment 1): `capped` says whether a mutant ended at its live refusal-close cap. Such a finish does
-   * NOT reset the guard, so a run of capped mutants still trips it; a clean finish resets as ever.
-   */
+  /** PR-545: `capped` says whether a mutant ended at its live refusal-close cap. */
   constructor(private readonly capped: (mutantId: string) => boolean = () => false) {}
-  /** PR-281: a lane finished a mutant (parallel lanes). N = 1 resets through `mutant-scored`. */
-  finished(mutantId?: string): void {
-    if (mutantId !== undefined && this.capped(mutantId)) return;
+  /** PR-281: a lane finished a mutant (parallel lanes). N = 1 resets through its record's event. */
+  finished(): void {
     this.runs.clear();
   }
   see(e: RunEvent): DaemonChurnStop | undefined {
     if (e.type === "phase-entered") this.inMutants = e.phase === "mutants";
-    else if (e.type === "mutant-scored") {
-      if (!this.capped(e.mutant.mutantId)) this.runs.clear();
-    } else if (e.type === "serve-daemon-closed" && this.inMutants && !this.tripped) {
-      const lane = e.lane ?? 0;
-      const closes = (this.runs.get(lane) ?? 0) + 1;
-      this.runs.set(lane, closes);
-      if (closes >= V3_DAEMON_CHURN_CLOSES) {
-        this.tripped = true;
-        return { lane, closes };
+    else if (e.type === "mutant-scored")
+      return this.recorded(
+        e.mutant.mutantId,
+        e.verdict === "killed" || e.verdict === "survived" || e.verdict === "timeout-killed",
+      );
+    else if (e.type === "changed-tests-answer")
+      return this.recorded(
+        e.answer.site.mutantCode,
+        e.answer.answer === "killed" || e.answer.answer === "not-killed",
+      );
+    else if (e.type === "serve-daemon-closed" && this.inMutants && !this.tripped)
+      return this.closed(e.lane ?? 0, e.reason, e.mutantId, e.resent === true);
+    return undefined;
+  }
+  private closed(
+    lane: number,
+    reason: string,
+    mutantId: string | undefined,
+    resent: boolean,
+  ): DaemonChurnStop | undefined {
+    if (resent) return undefined;
+    const run = this.runs.get(lane) ?? {
+      closes: 0,
+      mutants: new Set<string>(),
+      own: undefined,
+      ownRefusals: 0,
+    };
+    this.runs.set(lane, run);
+    if (reason === "refusal" && mutantId !== undefined) {
+      const total = this.refused.get(mutantId) ?? { lane, closes: 0 };
+      total.closes += 1;
+      this.refused.set(mutantId, total);
+      run.own ??= mutantId;
+      if (run.own === mutantId && run.ownRefusals < V3_MUTANT_REFUSAL_CLOSE_CAP) {
+        run.ownRefusals += 1;
+        return undefined;
       }
     }
-    return undefined;
+    run.closes += 1;
+    if (mutantId !== undefined) run.mutants.add(mutantId);
+    if (run.closes < V3_DAEMON_CHURN_CLOSES) return undefined;
+    this.tripped = true;
+    return {
+      lane,
+      closes: run.closes,
+      ...(run.mutants.size > 0 ? { mutants: [...run.mutants] } : {}),
+    };
+  }
+  /** A mutant's record (or its `--changed-tests` answer) is written. */
+  private recorded(mutantId: string, measured: boolean): DaemonChurnStop | undefined {
+    this.runs.clear();
+    const refused = this.refused.get(mutantId);
+    this.refused.delete(mutantId);
+    if (!this.capped(mutantId)) {
+      if (measured) this.cappedRow = [];
+      return undefined;
+    }
+    this.cappedRow.push(mutantId);
+    if (this.cappedRow.length < V3_CAPPED_MUTANTS_IN_A_ROW || this.tripped) return undefined;
+    this.tripped = true;
+    return {
+      lane: refused?.lane ?? 0,
+      closes: refused?.closes ?? V3_MUTANT_REFUSAL_CLOSE_CAP,
+      cappedMutants: [...this.cappedRow],
+    };
   }
 }
 

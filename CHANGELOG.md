@@ -101,6 +101,10 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 
 ### Fixed
 
+- **One mutant no longer stops a whole al-runner v3 run** (R1566). A mutant whose tests are all refused has a limit of its own
+  (9 refused requests, then it ends as an error). Its refusals also counted toward the limit that stops the session, so one
+  refusal more, of any mutant, could end the run. Now they do not. Three such mutants in a row, with none measured between
+  them, stop the run. The message and the report's `stoppedByDaemonChurn` say which limit stopped it and name the mutants.
 - **The experimental switch `LETHAL_BC_REACH_PRUNE_REUSE=1` (stored replays, off by default) no longer uses an old replay
   after a change** of a layout, translation, resource or permission file, of an assembly DLL, of the BC company, of
   `preprocessorSymbols`, of the AL compiler or of LethAL itself (R1527). Replays stored before this version are not used again; the next run stores new ones.

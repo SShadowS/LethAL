@@ -457,6 +457,7 @@ import {
   ESTIMATE_WARN_MS,
   TimeBudget,
   V3_MUTANT_CHURN_CAP_CAUSE,
+  churnStopText,
   codeunitTotals,
   cutWindows,
   estimateCovered,
@@ -6974,6 +6975,7 @@ function handNotify(backend: ExecutionBackend, emit: RunEmitter): () => void {
       ...(c.test !== undefined ? { test: c.test } : {}),
       ...(c.mutantId !== undefined ? { mutantId: c.mutantId } : {}),
       ...(c.phase !== undefined ? { phase: c.phase } : {}),
+      ...(c.resent === true ? { resent: true as const } : {}),
     }),
   );
   // PR-56: a request that drifted from the baseline right after a kept refusal.
@@ -11412,7 +11414,7 @@ async function runSessionBody(
     emit({
       type: "warning",
       code: "al-runner-v3-daemon-churn",
-      message: `[lethal] al-runner-v3-daemon-churn: lane ${s.lane}'s serve daemon closed ${s.closes} times in a row with no mutant finished anywhere in the session, so the budget is spent: no mutant or batch starts after the ones in flight. Read its serve-daemon-closed events for the refusal that keeps closing it (PR-250)`,
+      message: `[lethal] al-runner-v3-daemon-churn: ${churnStopText(s)}, so the budget is spent: no mutant or batch starts after the ones in flight. Read its serve-daemon-closed events for the refusal that keeps closing it (PR-250)`,
     });
     timeBudget.stopForChurn(s);
   };
@@ -12475,7 +12477,7 @@ async function runSessionBody(
             parallel: {
               owner: cfg.backend,
               lanes: v3Lanes,
-              onMutantFinished: (id) => churn.finished(id), // PR-281
+              onMutantFinished: () => churn.finished(), // PR-281
             },
           }
         : {}),

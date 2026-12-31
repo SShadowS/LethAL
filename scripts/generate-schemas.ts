@@ -53,6 +53,7 @@ const FILES = [
   "build-info.ts", // R1574: SessionReport.lethal
   "changed-tests-ledger.ts",
   "not-run-survivors.ts",
+  "mutant-windows.ts", // DaemonChurnStop
 ].map((f) => join(SRC, f));
 
 /** Types the report references from OTHER packages. Listed explicitly for the same reason as above:
