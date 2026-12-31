@@ -1,3 +1,4 @@
+import { refusedReachedTests } from "../src/al-runner-v3-backend";
 /**
  * Leg CT: `--changed-tests` on a real al-runner. One full run, then the same project after an edit of its tests, then after an
  * edit of the app too. The leg WRITES the app into its scratch folder, as leg TS does, so there is no `fixtures/` project.
@@ -265,9 +266,10 @@ function differences(
   ];
 }
 
-/** `in doubt` only with the mark that names the refused test. */
+/** `in doubt` only with the mark that names the refused test, and no other. */
 const doubtOr = (why: string | undefined): string =>
-  why?.startsWith(UNSURE) === true && why.includes(CT_REFUSED_TEST)
+  why?.startsWith(UNSURE) === true &&
+  Bun.deepEquals(refusedReachedTests(why.slice(UNSURE.length)), [CT_REFUSED_TEST])
     ? "in doubt"
     : `not known: ${why ?? "no reason"}`;
 
@@ -296,7 +298,7 @@ export function judgeCtFull(r: Pick<SessionReport, "mutants" | "changedTests">):
 /** A later session against its table: every older kill, every answer, the counts, and what was left out. Pure. */
 export function judgeCtChanged(
   name: Exclude<CtSession, "CT-full">,
-  r: Pick<SessionReport, "changedTests">,
+  r: Pick<SessionReport, "changedTests" | "counts">,
 ): readonly string[] {
   const t = CT_TABLE[name];
   const c = r.changedTests;
@@ -316,6 +318,7 @@ export function judgeCtChanged(
     notGreen: c.checked.notGreen,
     kills: older.kills,
     errors: older.errors.all,
+    verdicts: [r.counts.killed, r.counts.survived, r.counts.noCoverage, r.counts.errors],
   };
   const want: typeof facts = {
     olderRun: 1,
@@ -330,6 +333,8 @@ export function judgeCtChanged(
     notGreen: [OLD_KILLER.Red],
     kills: t.kills,
     errors: 0,
+    // The 5 older kills of `Stronger`, of `Weaker` and `Doubt`, and of `Red`. An answer is never a verdict, so none is counted here.
+    verdicts: [5, 10, 0, 5],
   };
   const was = (x: { readonly killer?: string }) => `, then by ${x.killer ?? "no test"}`;
   return [

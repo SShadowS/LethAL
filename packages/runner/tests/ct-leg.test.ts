@@ -112,18 +112,20 @@ function sectionOf(name: Changed): ChangedTestsRecord {
     },
   };
 }
+const COUNTS = { killed: 5, survived: 10, noCoverage: 0, errors: 5 } as SessionReport["counts"];
+const judge = (name: Changed, changedTests: ChangedTestsRecord, counts = COUNTS) =>
+  judgeCtChanged(name, { changedTests, counts });
 const judged = (name: Changed, edit: (o: ChangedTestsOlder) => ChangedTestsOlder) => {
   const c = sectionOf(name);
   if (c.older === undefined) throw new Error("no older part");
-  return judgeCtChanged(name, { changedTests: { ...c, older: edit(c.older) } });
+  return judge(name, { ...c, older: edit(c.older) });
 };
 
 describe("leg CT of the v3 gate: --changed-tests", () => {
   test("a report that holds exactly the table passes, and each session has its warning set", () => {
     expect(NOTE).toContain(CT_REFUSED_TEST);
     expect(judgeCtFull(fullReport())).toEqual([]);
-    for (const name of LATER)
-      expect(judgeCtChanged(name, { changedTests: sectionOf(name) })).toEqual([]);
+    for (const name of LATER) expect(judge(name, sectionOf(name))).toEqual([]);
     for (const s of CT_SESSIONS) expect(GATE_WARNINGS[`al-runner-v3/${s}`]).toBeDefined();
     // From its first day it stops a switch of al-runner.
     expect(V3_GATE_LEGS as readonly string[]).toContain(V3_CT_LEG);
@@ -215,9 +217,45 @@ describe("leg CT of the v3 gate: --changed-tests", () => {
     expect(
       judged(name, (o) => ({ ...o, settled: [...o.settled, ...o.settled.slice(0, 1)] })),
     ).toEqual(["CT-tests, the older kills: a site stands twice"]);
-    expect(
-      judgeCtChanged(name, { changedTests: { ...c, answers: c.answers.slice(1) } }),
-    ).toHaveLength(1);
+    expect(judge(name, { ...c, answers: c.answers.slice(1) })).toHaveLength(1);
+  });
+
+  // Red: take one fact out of the judge, or one of its three row tables. The live leg would stay green: the product is right today.
+  test("each fact alone fails the leg, by its name", () => {
+    const c = sectionOf("CT-app");
+    const { planned, checked, older } = c;
+    if (planned.plan === undefined || older === undefined) throw new Error("no plan or older part");
+    const plan = planned.plan;
+    const withPlanned = (o: object) => ({ ...c, planned: { ...planned, ...o } });
+    const withChecked = (o: object) => ({ ...c, checked: { ...checked, ...o } });
+    const other = `${UNSURE}${refusedReachedNoteOf([CT_REFUSED_TEST, "Other.X"])}`;
+    const cases: [string, object][] = [
+      ["olderRun is", withPlanned({ olderRun: 2 })],
+      ["skippedRuns is", withPlanned({ skippedRuns: 0 })],
+      ["appChanged is", withPlanned({ appChanged: false })],
+      ["otherLethal is", withPlanned({ otherLethal: true })],
+      ["unseen is", withPlanned({ unseen: ["Changed B Tests"] })],
+      ["notReached is", withPlanned({ plan: { ...plan, notReached: 6 } })],
+      ["left out: ", withPlanned({ plan: { ...plan, left: plan.left.slice(1) } })],
+      ["batches is", withChecked({ batches: 2 })],
+      ["flipped is", withChecked({ flipped: ["x"] })],
+      ["missed is", withChecked({ left: ["x"] })],
+      ["notGreen is", withChecked({ notGreen: [] })],
+      ["errors is", { ...c, older: { ...older, errors: { ...older.errors, all: 1 } } }],
+    ];
+    for (const [says, edited] of cases) {
+      const fails = judge("CT-app", edited as ChangedTestsRecord);
+      expect(fails, says).toHaveLength(1);
+      expect(fails[0]).toContain(says);
+    }
+    // An answer that also names another refused test, and one with another reason: `Doubt` has two.
+    for (const why of [other, "its mutant has no result in this run"]) {
+      const answers = c.answers.map((a) => (a.answer === "not-known" ? { ...a, why } : a));
+      expect(judge("CT-app", { ...c, answers })).toHaveLength(2);
+    }
+    // The new test's kill counted as a verdict.
+    expect(judge("CT-app", c, { ...COUNTS, killed: 6 })).toHaveLength(1);
+    expect(judgeCtFull({ ...fullReport(), changedTests: c })).toHaveLength(1);
   });
 
   test("the older run: a moved verdict, a lost mark and a mark on another survivor fail; a report without the section fails", () => {
@@ -230,6 +268,6 @@ describe("leg CT of the v3 gate: --changed-tests", () => {
     expect(edit((m) => m.verdict === "no-coverage", { verdict: "survived" })).toHaveLength(2);
     expect(edit(survivor, { failureNote: undefined })).toHaveLength(2);
     expect(edit(survivor, { failureNote: NOTE })).toHaveLength(8);
-    expect(judgeCtChanged("CT-app", {})).toHaveLength(1);
+    expect(judgeCtChanged("CT-app", { counts: COUNTS })).toHaveLength(1);
   });
 });
