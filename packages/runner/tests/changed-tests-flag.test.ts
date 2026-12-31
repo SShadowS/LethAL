@@ -997,11 +997,7 @@ describe("--changed-tests, a whole session", () => {
       if (b.ran.at(-1)?.filter((r) => r === "T@Lost").length === 2) stop();
     };
     const T: Behaviour = { enters: ["Lost", "Open"], kills: [] };
-    const { report } = await w.run(
-      { ...BEFORE, T },
-      { ...flag, registerStopSignal },
-      inTheSecond,
-    );
+    const { report } = await w.run({ ...BEFORE, T }, { ...flag, registerStopSignal }, inTheSecond);
     expect(report.mutants.map((m) => `${m.procedureName} ${m.verdict}`)).toEqual(["Lost survived"]);
     const c = report.changedTests;
     expect(c?.older?.kills).toEqual({

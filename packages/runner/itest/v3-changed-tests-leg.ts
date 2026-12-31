@@ -36,7 +36,9 @@ const beginOf = (proc: Proc): number => FIRST_BEGIN + PROCS.indexOf(proc) * STRI
 
 const LOGIC_PATH = "target/src/ChangedLogic.Codeunit.al";
 /** `far`: what `Far` returns. Only a mutant of `Kept` runs it, so the edit moves one true verdict of an unchanged procedure. */
-const logic = (far: number): string => `// Leg CT: five procedures of one shape. Each older run kills 5 of the 7 mutants of each. Invented.
+const logic = (
+  far: number,
+): string => `// Leg CT: five procedures of one shape. Each older run kills 5 of the 7 mutants of each. Invented.
 codeunit 76500 "Changed Logic"
 {
 ${PROCS.map(
@@ -132,6 +134,12 @@ export const CT_TEST_EDIT: Readonly<Record<string, string>> = {
  * wants. So that kill is gone, although neither `Kept` nor its test changed: "held" would be wrong (R1565).
  */
 export const CT_APP_EDIT: Readonly<Record<string, string>> = { [LOGIC_PATH]: logic(2) };
+/** Pre-committed: `srSourcesSha256` over the three. Another source needs a table derived again. */
+export const CT_SOURCES_SHA256 = {
+  full: "7c62ed8cb81dcb180a607c04d1e8eaa565b800ba0cea4abebf93bf2229644739",
+  tests: "c7e7ebbdaa5a30f7e3635f5a09cad77a9ffc65b8abaee4136ed4ae00eeb3cece",
+  app: "f1f75b527441afdc94a5ad7669b2be7214892d35d3a541ca395d051f93a92679",
+} as const;
 
 const SITES = [
   [0, "empty-block", true],

@@ -597,7 +597,9 @@ async function session(
   const ownMarks: readonly string[] = [V3_SA_LEG, ...CT_SESSIONS];
   const marked = r.mutants.filter((m) => {
     const mark = survivorMark(m);
-    return !ownMarks.includes(leg) && mark !== undefined && ("reachedBy" in mark || leg !== "TC-on");
+    return (
+      !ownMarks.includes(leg) && mark !== undefined && ("reachedBy" in mark || leg !== "TC-on")
+    );
   });
   must(
     marked.length === 0,

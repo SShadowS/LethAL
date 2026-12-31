@@ -2,6 +2,7 @@
 // without looking. No server, no al-runner.
 import { describe, expect, test } from "bun:test";
 import { V3_GATE_LEGS } from "../itest/al-runner-v3-gate";
+import { srSourcesSha256 } from "../itest/alrunner-v3-legs";
 import { GATE_WARNINGS } from "../itest/gate-expected";
 import {
   CT_APP_EDIT,
@@ -9,6 +10,7 @@ import {
   CT_FULL_TABLE,
   CT_REFUSED_TEST,
   CT_SESSIONS,
+  CT_SOURCES_SHA256,
   CT_TABLE,
   CT_TEST_EDIT,
   type CtSession,
@@ -57,7 +59,7 @@ function sectionOf(name: Changed): ChangedTestsRecord {
     const [, state = "", killer = ""] = /^(.*), then by (.*)$/s.exec(says) ?? [];
     return { row: { ...placed(site), was: "kill" as const, mutants: ["M1"], killer }, state };
   });
-  const settled: ChangedTestsOlder["settled"] = older.flatMap(({ row, state }) => {
+  const settled = older.flatMap(({ row, state }): ChangedTestsOlder["settled"] => {
     if (state === "not-killed") return [{ ...row, now: "not-killed" as const }];
     const by = /^killed by (.*)$/.exec(state)?.[1];
     return by === undefined ? [] : [{ ...row, now: "killed" as const, by }];
@@ -125,6 +127,14 @@ describe("leg CT of the v3 gate: --changed-tests", () => {
     for (const s of CT_SESSIONS) expect(GATE_WARNINGS[`al-runner-v3/${s}`]).toBeDefined();
     // From its first day it stops a switch of al-runner.
     expect(V3_GATE_LEGS as readonly string[]).toContain(V3_CT_LEG);
+  });
+
+  test("the sources hash to the pre-committed values", () => {
+    expect({
+      full: srSourcesSha256(CT_FILES),
+      tests: srSourcesSha256(CT_TEST_EDIT),
+      app: srSourcesSha256(CT_APP_EDIT),
+    }).toEqual(CT_SOURCES_SHA256);
   });
 
   test("each site of the table stands on its line, and the edit of the app moves none", () => {
@@ -202,10 +212,12 @@ describe("leg CT of the v3 gate: --changed-tests", () => {
     }));
     expect(wrong).toHaveLength(5);
     expect(judged(name, (o) => ({ ...o, settled: o.settled.slice(1) }))).toHaveLength(1);
-    expect(judged(name, (o) => ({ ...o, settled: [...o.settled, ...o.settled.slice(0, 1)] }))).toEqual(
-      ["CT-tests, the older kills: a site stands twice"],
-    );
-    expect(judgeCtChanged(name, { changedTests: { ...c, answers: c.answers.slice(1) } })).toHaveLength(1);
+    expect(
+      judged(name, (o) => ({ ...o, settled: [...o.settled, ...o.settled.slice(0, 1)] })),
+    ).toEqual(["CT-tests, the older kills: a site stands twice"]);
+    expect(
+      judgeCtChanged(name, { changedTests: { ...c, answers: c.answers.slice(1) } }),
+    ).toHaveLength(1);
   });
 
   test("the older run: a moved verdict, a lost mark and a mark on another survivor fail; a report without the section fails", () => {
