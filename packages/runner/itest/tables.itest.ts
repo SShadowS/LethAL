@@ -1107,6 +1107,18 @@ function assertVerdictTable(report: SessionReport): void {
     "PR-387: survivors beside unrun",
   );
   assert.equal(report.survivorsBesideUnrunTests?.notRunTests, 1, "PR-387: not-run test count");
+  // R1583: the fixture has one test codeunit, so the refused test stands near every survivor.
+  assert.deepEqual(
+    report.survivorsBesideUnrunTests?.unjudged,
+    {
+      reached: 0,
+      nearby: TABLES_FIGURES.survived,
+      notKnown: 0,
+      notRunTests: 1,
+      failedTests: 0,
+    },
+    "R1583: the survivors by what the refused test means for them",
+  );
   assert.equal(
     report.survivorsBesideUnrunTests?.sharingACodeunit,
     undefined,

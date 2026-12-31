@@ -521,20 +521,25 @@ On a real 148-mutant run this was **19 exact against 88 object**. Reading all 10
 have meant roughly 87 pointless tests. `lethal explain` exists to make that distinction impossible
 to miss.
 
-**When some tests could not run at baseline, the score line says so.** A test that the runner refused,
-that timed out or that LethAL stopped at baseline cannot kill anything. So a mutant that only it would
-kill reads `survived`. When a run has such tests and has survivors, a line beside the score says how
-many survivors that could affect. For example:
+**When a test judged nothing, the score line says so, and each survivor says what that means for it (R1583).** A test that was
+refused, that timed out, that LethAL stopped or that did not pass at baseline (the first run, without a mutant) cannot kill
+anything. So a mutant that only it would kill reads `survived`. When a run has such tests and has survivors, a line beside the
+score counts the survivors. For example:
 
 ```text
-12 survivors, all in a run with 3 tests v3 did not run at baseline (refused, timed out or stopped; such a test kills nothing, so a survivor only it would kill is unknown); 4 carry the nearby tag (a hint, not a bound)
+Of 12 survivors: 4 reached by a test that judged nothing, 3 near such a test, 5 not known, because 3 tests were not run and 1 test did not pass at this run's baseline. Such a test kills nothing, so a survivor that only such a test would kill is not a real gap in your tests. Get those tests to run and pass, or run this app on BC
 ```
 
-On `bcdev` the reason reads "BC could not run at baseline in LethAL's session" (for example a TestPage
-or a permission refusal). The report names those tests in `notRunAtBaseline` and adds the caveat
-`survivors-beside-unrun-tests`. The count flags every survivor of the run, not
-only the ones those tests reach. No verdict or score changes. To narrow it, run those survivors where
-the tests can run (see the next section). Measured on one customer project: 9 of 47 such survivors
+The survivor's row says the same in its field `unjudged`, with the tests' names:
+- `reached`: such a test ran code of the mutant's procedure or trigger. Look at that test before you write a new one.
+- `nearby`: such a test is in the codeunit of a test that covers the mutant.
+- `not-known`: the run had such a test, and nothing ties it to this mutant.
+
+A row without the field has no such doubt. But in a report of an older LethAL, which has no `failedAtBaseline`, `survived` without
+the field means "not known". The console lists the first two kinds. The report names the tests in `notRunAtBaseline` (for example a
+TestPage or a permission refusal on `bcdev`) and `failedAtBaseline`, and adds the caveat
+`survivors-beside-unrun-tests`. No verdict or score changes. To settle those survivors, get the tests to run and pass, or run
+them where the tests can run (see the next section). Measured on one customer project: 9 of 47 such survivors
 were killed on BC by a test v3 had refused (PR-381, PR-387). On al-runner-v3, `notRunCauses` groups
 those tests by cause: often one earlier test of their codeunit changed a number sequence, and all the
 later tests were refused for it. The banner names that earlier test (R1461).
@@ -547,8 +552,8 @@ later tests were refused for it. The banner names that earlier test (R1461).
 - **Only tests that ran alone cover it** (`[v3-only-alone-tests]`): after a refusal, the later tests of that codeunit run alone. On BC
   they run after the refused test.
 
-The report says how many tests were refused, lists the marked survivors with the refused tests' names, and prints what the score
-would be if every marked survivor were a kill. The score itself does not change, and `--fail-on-survivors` counts the marked
+The report says how many tests were refused and how many survivors are marked, and prints what the score
+would be if every marked survivor were a kill. The marked ones are in the lists above. The score itself does not change, and `--fail-on-survivors` counts the marked
 survivors. An unmarked survivor can be false too, because a refused test may reach code only after the point of its refusal, or
 only through its codeunit's `OnRun` or the login, and a test run alone lacks what the earlier tests left behind. And the marks
 see only tests that al-runner refused or stopped, not a test that ran and gave a wrong result. Check

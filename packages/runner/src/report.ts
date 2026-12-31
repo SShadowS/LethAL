@@ -48,7 +48,6 @@ import {
   notRunNoCoverageLine,
   notRunSurvivors,
   refusedMarkLines,
-  survivorMark,
 } from "./not-run-survivors";
 import type { NotRunSurvivors } from "./not-run-survivors";
 import { type PermissionCanaryResult, permissionCanaryWarnings } from "./permission-canary";
@@ -71,6 +70,12 @@ import {
   TESTPAGE_REFUSED_DIAGNOSIS,
 } from "./testpage-unsupported";
 import { TIER_SLOWDOWN_REASON_PREFIX } from "./tier-slowdown";
+import {
+  type Unjudged,
+  type UnjudgedMismatch,
+  unjudgedMismatchText,
+  unjudgedWhy,
+} from "./unjudged";
 import { unreachedTableLine } from "./unreached-table";
 
 export type { BatchArtifact };
@@ -210,6 +215,8 @@ export interface SessionOutcome {
    * from outside, which no report reader can do.
    */
   readonly coveringTests?: readonly string[];
+  /** R1583: see `MutantOutcome.unjudged`. Set by the fold only. */
+  readonly unjudged?: Unjudged;
   /** Which attribution path placed `coveringTests` — see `MutantOutcome.coverageAttribution`. */
   readonly coverageAttribution?: CoverageAttribution;
   /** R1431: see `MutantOutcome.coveredByStart`. */
@@ -413,7 +420,9 @@ export type Caveat =
   // PR-671 §9: some walk stopped at c(r), so its survivor rests on a sampled audit (residual risk A).
   | "bc-reach-prune-sampled"
   // R584: the target's `app.json` names a `runtime` below 17.0. From the warning itself: no field.
-  | "runtime-untested";
+  | "runtime-untested"
+  // R1583: LethAL has a bug in what it says about the survivors a test without a verdict could have killed.
+  | "unjudged-mismatch";
 
 /**
  * R403 phase C: one test the arm filter dealt with, as `SessionReport.excludedTests` lists it.
@@ -1103,8 +1112,13 @@ export const CAVEAT_INTERPRETATIONS: Record<Caveat, Interpretation> = {
       "Some tests of this run could not be run to a verdict at baseline: the runner refused them, they " +
       "timed out or LethAL stopped them (`notRunAtBaseline` names them; it is filled for " +
       "al-runner-v3 and bcdev runs). Such a test kills nothing here, and there is no coverage for it, so a mutant that only it would kill reads " +
-      "`survived`. Every `survived` and `known-survivor` row of the run is flagged: the " +
-      "`survivorsBesideUnrunTests.survivors` count is all of them, and says nothing about how many are false. " +
+      "`survived`. A test that ran and did not pass at baseline (`failedAtBaseline`) judges no mutant either, and counts the same (R1583). " +
+      "Every `survived` and `known-survivor` row of the run is counted in " +
+      "`survivorsBesideUnrunTests.survivors`, which says nothing about how many are false. " +
+      "Each row says in its field `unjudged` what is known about it, and `survivorsBesideUnrunTests.unjudged` counts the rows by state: " +
+      "`reached` (such a test had run the mutant's procedure or trigger, or runs its statement when alone), `nearby` (one is in the codeunit " +
+      "of a covering test) and `not-known`. A row without the field is in a batch in which every test passed (`noDoubt`); in a report " +
+      "without `failedAtBaseline`, which is older, it means not known. The field speaks only of the tests of this run. " +
       "`markedSurvivors` (al-runner-v3 only, R1530) counts the survivors marked as possibly false, each once, for one or both " +
       "of two reasons: `reachedByRefusedTest` (the note `[v3-refused-test-reached]`), a refused test had run code of the " +
       "mutant's procedure or trigger before its refusal, or runs the mutant's statement when it runs alone; and " +
@@ -1129,8 +1143,8 @@ export const CAVEAT_INTERPRETATIONS: Record<Caveat, Interpretation> = {
       "survivors a refused test can reach was measured as no gain (PR-386, closed).",
     entailedNegative:
       "Not a wrong verdict, and not a claim that any one survivor is killable: no verdict moved and " +
-      "no score changed. A test that ran and failed on its own is not counted here: it is red on BC " +
-      "too.",
+      "no score changed. Not a claim that a test in `failedAtBaseline` fails in your own test run: on al-runner a test " +
+      "can also fail because al-runner differs from BC.",
     basis: "R1197",
   },
   "kill-ledger-off": {
@@ -1267,6 +1281,16 @@ export const CAVEAT_INTERPRETATIONS: Record<Caveat, Interpretation> = {
       "caveat does not prove 17.0 or newer: a `runtime` that is missing or unreadable raises a notice in the run and no " +
       "caveat, and older LethAL versions never looked.",
     basis: "R584",
+  },
+  "unjudged-mismatch": {
+    meaning:
+      "LethAL has a bug: what it recorded about the baseline tests that judged no mutant does not fit together, so it cannot say " +
+      "which survivors such a test could have killed. `unjudgedMismatch` names the batch and what did not fit. Every surviving row " +
+      "of that batch, or of the whole run when no batch is named, has `unjudged` with the state `not-known`. Please report it.",
+    entailedNegative:
+      "Not a claim that any verdict or the score is wrong: the field `unjudged` changes neither. The rows of the other batches are " +
+      "not affected.",
+    basis: "R1583",
   },
 };
 
@@ -2443,12 +2467,25 @@ export interface SessionReport {
    */
   readonly baselinePassed?: readonly string[];
   /**
-   * PR-381 (R1197): present when `notRunAtBaseline` is non-empty and the run has a `survived` or
-   * `known-survivor` row (caveat `survivors-beside-unrun-tests`); see `notRunSurvivors`. `sharingACodeunit` is absent when
+   * R1583: the baseline tests that ran and did not pass, in at least one batch, and that were run to a verdict in every
+   * batch. They judge no mutant, like the ones in `notRunAtBaseline`. Written on every al-runner-v3 and bcdev report (`[]`
+   * when none). A report without it is older: a surviving row without `unjudged` then means "not known". On bcdev-client a
+   * test here is in `notRunAtBaseline` too. Sorted qualified test names.
+   */
+  readonly failedAtBaseline?: readonly string[];
+  /**
+   * PR-381 (R1197), R1583: present when a `survived` or `known-survivor` row stands beside a test that was not run at
+   * baseline or failed there (caveat `survivors-beside-unrun-tests`); see `notRunSurvivors`. `unjudged` counts the rows by
+   * `MutantOutcome.unjudged`. `sharingACodeunit` is absent when
    * coverage is off, `onlyAloneTests` (R1406) when it is 0. R1530: `markedSurvivors` and its parts count the survivors
    * marked as possibly false; absent means not known, never none.
    */
   readonly survivorsBesideUnrunTests?: NotRunSurvivors;
+  /**
+   * R1583: what did not fit when `MutantOutcome.unjudged` was worked out (caveat and warning `unjudged-mismatch`): a bug in
+   * LethAL. The surviving rows of the named batch, or of the whole run, read `not-known`. Absent: everything fitted.
+   */
+  readonly unjudgedMismatch?: readonly UnjudgedMismatch[];
   /**
    * R72: KILLED mutants whose site carries a recognised platform kill mechanism, or (R1121) whose
    * killing failure text matches a `PLATFORM_FAILURE_TEXT_MECHANISMS` entry — a SCREEN over the
@@ -3573,6 +3610,12 @@ export interface MutantOutcome {
    * row's ready-to-paste mark. Absent on such a row: the report is older, or no procedure or trigger could be read.
    */
   readonly memberHash?: string;
+  /**
+   * R1583: on a `survived` or `known-survivor` row, whether a baseline test of its batch that was not run or did not pass
+   * could have killed it. Absent on such a row: every test of its batch passed. In a report without `failedAtBaseline`
+   * (an older one) absent means "not known".
+   */
+  readonly unjudged?: Unjudged;
 }
 
 /**
@@ -4158,6 +4201,7 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
       operatorMajor: identity.operatorMajor,
       ...(identity.ordinal > 0 ? { identityOrdinal: identity.ordinal } : {}),
       ...(SURVIVING_VERDICTS.has(o.verdict) ? memberHashOf(o.mutant) : {}),
+      ...(o.unjudged !== undefined ? { unjudged: o.unjudged } : {}),
       // R69 Phase 2 Task 5: the one place an absent input `runner` is read as "fenced" — see
       // `MutantOutcome.runner`.
       runner: o.runner ?? "fenced",
@@ -4227,6 +4271,24 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
     // risk on `survived` only. The row's `readerMark` is added below, from the run-level result.
     const risk = row.verdict === "survived" ? o.mutant.equivalenceRisk : undefined;
     mutants.push({ ...row, ...(risk !== undefined ? { equivalenceRisk: risk } : {}) });
+  }
+  // R1583: every survivor has a state, or its batch had no such test. That the state is right is the fold's to check.
+  const withState = mutants.filter((m) => m.unjudged !== undefined).length;
+  const surviving = counts.survived + counts.knownSurvivors;
+  let unjudgedMismatch = input.unjudgedMismatch;
+  if (withState + input.survivorsWithoutDoubt !== surviving) {
+    // A bug of ours, treated as in `foldUnjudged`. Every count below is taken from these rows, so they add up again.
+    unjudgedMismatch = [
+      ...unjudgedMismatch,
+      {
+        what: `${surviving} survivor(s), but ${withState} with an unjudged state and ${input.survivorsWithoutDoubt} without doubt`,
+      },
+    ];
+    mutants.forEach(({ unjudged: _wrong, ...m }, i) => {
+      mutants[i] = SURVIVING_VERDICTS.has(m.verdict)
+        ? { ...m, unjudged: { state: "not-known" } }
+        : m;
+    });
   }
 
   // R172 proposal 3. Matched here rather than in the fold because it needs the finished per-mutant
@@ -4561,7 +4623,11 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
   // The field is filled for al-runner-v3 and bcdev (PR-387); the fold picks each backend's own list.
   const notRunField =
     input.caps.kind === "al-runner-v3" || isBcServer(input.caps.kind)
-      ? { notRunAtBaseline: input.notRunAtBaseline, baselinePassed: input.baselinePassed } // PR-556: same backends
+      ? {
+          notRunAtBaseline: input.notRunAtBaseline,
+          baselinePassed: input.baselinePassed, // PR-556: same backends
+          failedAtBaseline: input.failedAtBaseline,
+        }
       : {};
   const notRun = notRunSurvivors(
     {
@@ -4570,12 +4636,16 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
       ...(input.caps.kind === "al-runner-v3" && input.refusedAtBaseline !== undefined
         ? { refusedAtBaseline: input.refusedAtBaseline }
         : {}),
+      ...(input.stalePartRefusedTests !== undefined
+        ? { stalePartRefused: { tests: input.stalePartRefusedTests } }
+        : {}),
       mutants,
       validity: { caveats },
     },
     { killed: counts.killed + counts.timeoutKilled, survived: counts.survived }, // as `mutationScore`
   );
   if (notRun !== undefined) caveats.push("survivors-beside-unrun-tests");
+  if (unjudgedMismatch.length > 0) caveats.push("unjudged-mismatch");
   // R912 - see CAVEAT_INTERPRETATIONS["time-budget-reached"].
   if (input.timeBudget !== undefined) caveats.push("time-budget-reached");
   // R1049 - see CAVEAT_INTERPRETATIONS["nondebuggable-no-coverage"]. The flag is a SITE property
@@ -4955,6 +5025,7 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
     // R1461: the fold sets it on al-runner-v3 only.
     ...(input.notRunCauses !== undefined ? { notRunCauses: input.notRunCauses } : {}),
     ...(notRun !== undefined ? { survivorsBesideUnrunTests: notRun } : {}),
+    ...(unjudgedMismatch.length > 0 ? { unjudgedMismatch } : {}),
     ...(platformArtifactKills !== undefined ? { platformArtifactKills } : {}),
     ...(restrictiveDefault !== undefined ? { restrictiveDefault } : {}),
     ...(sessionKind !== undefined && sessionKind.tests.length > 0
@@ -5254,21 +5325,41 @@ export function isolationMethodSurvivorLine(
   return `isolation: ${apart.length} of ${survivors.length} survivor(s) are covered by a codeunit that auto moved to method (${sure} of them by exact or line coverage). There each test ran apart from the others, so a mutant that only an earlier test's left-over state would reveal can survive there. LethAL's own BC path also runs each test alone; BC's standard test runner keeps the session across a codeunit's tests (R890), so there such a mutant may be killed. Not measured per survivor (R1462).`;
 }
 
-/** R1530: the marked survivors, listed apart, each with its refused tests by name. */
-export function markedSurvivorLines(mutants: readonly MutantOutcome[]): string[] {
-  const names = (tests: readonly string[] | undefined) => tests?.join(", ") ?? "not known";
-  const rows = mutants.flatMap((m) => {
-    const mark = survivorMark(m);
-    if (mark === undefined) return [];
-    const why = [
-      ...("reachedBy" in mark ? [`reached by refused: ${names(mark.reachedBy)}`] : []),
-      ...("onlyAloneAfter" in mark
-        ? [`covering tests ran alone after the refusal of: ${names(mark.onlyAloneAfter)}`]
-        : []),
+/** R1583: how many survivors per state, and how many tests per survivor, the console names. */
+const UNJUDGED_ROWS = 20;
+const UNJUDGED_TESTS = 3;
+
+/**
+ * R1583: the survivors that a test without a verdict reached, then the ones near such a test, each with the tests' names.
+ * The `not-known` ones are only counted, in the line before this list (`notRunLine`). `reportPath`: where the run writes its
+ * JSON report, which has every row; `undefined` when it writes none.
+ */
+export function unjudgedSurvivorLines(
+  mutants: readonly MutantOutcome[],
+  reportPath: string | undefined,
+): string[] {
+  const all =
+    reportPath !== undefined
+      ? `the JSON report ${reportPath} has every row, in the field unjudged`
+      : "run with --out <file> for a JSON report with every row, in the field unjudged";
+  const listOf = (state: "reached" | "nearby", title: string): string[] => {
+    const rows = mutants.flatMap((m) => {
+      const u = m.unjudged;
+      if (u?.state !== state) return [];
+      return `  ${mutantRef(m.batchIndex, m.mutantCode)} ${m.file}:${m.line} ${m.operatorName} ${m.procedureName || m.triggerName || ""}  [${unjudgedWhy(u, UNJUDGED_TESTS)}]`;
+    });
+    if (rows.length === 0) return [];
+    const more = rows.length - UNJUDGED_ROWS;
+    return [
+      `${title}: ${rows.length}`,
+      ...rows.slice(0, UNJUDGED_ROWS),
+      ...(more > 0 ? [`  and ${more} more: ${all}`] : []),
     ];
-    return `  ${mutantRef(m.batchIndex, m.mutantCode)} ${m.file}:${m.line} ${m.operatorName} ${m.procedureName || m.triggerName || ""}  [${why.join("; ")}]`;
-  });
-  return rows.length === 0 ? [] : [`marked survivors, check them on BC: ${rows.length}`, ...rows];
+  };
+  return [
+    ...listOf("reached", "survivors that a test without a verdict reached"),
+    ...listOf("nearby", "survivors near a test without a verdict"),
+  ];
 }
 
 /**
@@ -5294,7 +5385,8 @@ export function notRunCausesLines(r: Pick<SessionReport, "notRunCauses">): strin
   return lines;
 }
 
-export function renderConsole(r: SessionReport): string {
+/** `reportPath`: the file `--out` names, for a list that is cut short. */
+export function renderConsole(r: SessionReport, reportPath?: string): string {
   const lines: string[] = [];
   if (!r.authoritative) {
     lines.push(`[backend: ${r.backend} — mock runtime, indicative]`);
@@ -5356,7 +5448,11 @@ export function renderConsole(r: SessionReport): string {
         : notRunText,
     );
   }
-  lines.push(...refusedMarkLines(r), ...markedSurvivorLines(r.mutants));
+  if (r.unjudgedMismatch !== undefined)
+    lines.push(
+      `LethAL has a bug in what it says about survivors in doubt: ${unjudgedMismatchText(r.unjudgedMismatch)}. The survivors there read "not known"; no verdict changes (validity.caveats "unjudged-mismatch", R1583)`,
+    );
+  lines.push(...refusedMarkLines(r), ...unjudgedSurvivorLines(r.mutants, reportPath));
   const notRunNoCoverage = notRunNoCoverageLine(r);
   if (notRunNoCoverage !== undefined) lines.push(notRunNoCoverage);
   lines.push(...notRunCausesLines(r));

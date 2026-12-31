@@ -112,7 +112,8 @@
               "client-suite-restore-failed",
               "prune-audit-mismatch",
               "bc-reach-prune-sampled",
-              "runtime-untested"
+              "runtime-untested",
+              "unjudged-mismatch"
             ]
           }
         },
@@ -924,6 +925,44 @@
           },
           "memberHash": {
             "type": "string"
+          },
+          "unjudged": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "state"
+            ],
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "reached",
+                  "nearby",
+                  "not-known"
+                ]
+              },
+              "notRun": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "failed": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "reasonNotKnown": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "alsoNearby": {
+                "type": "number"
+              }
+            }
           }
         }
       }
@@ -2460,6 +2499,12 @@
         "type": "string"
       }
     },
+    "failedAtBaseline": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
     "survivorsBesideUnrunTests": {
       "type": "object",
       "additionalProperties": false,
@@ -2500,6 +2545,55 @@
         },
         "scoreIfMarkedWereKills": {
           "type": "number"
+        },
+        "unjudged": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "reached",
+            "nearby",
+            "notKnown",
+            "notRunTests",
+            "failedTests"
+          ],
+          "properties": {
+            "reached": {
+              "type": "number"
+            },
+            "nearby": {
+              "type": "number"
+            },
+            "notKnown": {
+              "type": "number"
+            },
+            "noDoubt": {
+              "type": "number"
+            },
+            "notRunTests": {
+              "type": "number"
+            },
+            "failedTests": {
+              "type": "number"
+            }
+          }
+        }
+      }
+    },
+    "unjudgedMismatch": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "what"
+        ],
+        "properties": {
+          "batchIndex": {
+            "type": "number"
+          },
+          "what": {
+            "type": "string"
+          }
         }
       }
     },

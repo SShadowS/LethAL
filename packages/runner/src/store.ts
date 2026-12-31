@@ -30,6 +30,7 @@ import { looseMutantKey, twinSiteOf } from "./selection";
 import { type TestSource, openTestSource, packTestSource } from "./test-source";
 import { TIER_SLOWDOWN_REASON_PREFIX } from "./tier-slowdown";
 import { RETIRED_V2_BACKEND, v2RetiredRun } from "./v2-retired";
+import type { SourceNotGreenRow } from "./verify-unjudged";
 import { commonWorkDate } from "./workdate-guard";
 
 /** PR-21: a stored JSON text, or `undefined` when it does not parse (the reader then has no value). */
@@ -2646,16 +2647,19 @@ export class ResultsStore {
     verdict: MutantVerdict;
     coveringTests: readonly string[];
     carried: boolean | null;
+    /** R1583: coverage placed it nowhere, so `coveringTests` is every green test. */
+    allGreen?: true;
   }> {
     const rows = this.db
       .query(
-        "SELECT mutant_code, verdict, covering_tests, carried, ast_hash, codeunit_name, " +
+        "SELECT mutant_code, verdict, covering_tests, coverage_attribution, carried, ast_hash, codeunit_name, " +
           "operator_name FROM mutants WHERE run_id = ? AND batch_index = ? ORDER BY id",
       )
       .all(runId, batchIndex) as Array<{
       mutant_code: string;
       verdict: string;
       covering_tests: string | null;
+      coverage_attribution: string | null;
       carried: number | null;
       ast_hash: string;
       codeunit_name: string;
@@ -2672,6 +2676,7 @@ export class ResultsStore {
         verdict: r.verdict as MutantVerdict,
         coveringTests: this.parseCoveringTests(r.covering_tests, r),
         carried: r.carried === null ? null : r.carried !== 0,
+        ...(r.coverage_attribution === "all-green" ? { allGreen: true as const } : {}),
       };
     });
   }
@@ -2754,6 +2759,27 @@ export class ResultsStore {
       )
       .all(runId) as Array<{ codeunit_id: number; method: string }>;
     return new Set(rows.map((r) => `${r.codeunit_id}::${r.method}`));
+  }
+
+  /** R1583: the rows behind `notGreenAtBaseline`, with outcome and text, in the order they were written. */
+  baselineNotGreen(runId: number): SourceNotGreenRow[] {
+    const rows = this.db
+      .query(
+        "SELECT codeunit_id, method, outcome, failure_message FROM test_results " +
+          "WHERE run_id = ? AND mutant_row_id IS NULL AND outcome <> 'pass' ORDER BY id",
+      )
+      .all(runId) as Array<{
+      codeunit_id: number;
+      method: string;
+      outcome: string;
+      failure_message: string | null;
+    }>;
+    return rows.map((r) => ({
+      codeunitId: r.codeunit_id,
+      method: r.method,
+      outcome: r.outcome,
+      ...(r.failure_message !== null ? { failureMessage: r.failure_message } : {}),
+    }));
   }
 
   /** C02-06: every BASELINE row of a run (`mutant_row_id IS NULL`), deduplicated, ordered by
@@ -3015,6 +3041,33 @@ export class ResultsStore {
       )
       .get(runId, batchIndex) as { batch_hash: string; run_id: number } | null;
     return row === null ? null : { batchHash: row.batch_hash, runId: row.run_id };
+  }
+
+  /** R1583: the stored baseline a run's batch ran on, chosen as `snapshotBatchHash` chooses it. `undefined`: none, or one in
+   *  another payload format. `"unreadable"`, not a throw: verify has measured its verdicts by now, and this only adds to
+   *  them. Its rows can hold a test the run itself left out or refused. */
+  snapshotBaselineOf(
+    runId: number,
+    batchIndex: number,
+  ): BaselineObservation[] | "unreadable" | undefined {
+    const from = this.snapshotBatchHash(runId, batchIndex);
+    if (from === null) return undefined;
+    const row = this.db
+      .query(
+        `SELECT payload FROM baseline_snapshots WHERE run_id = ? AND batch_hash = ? AND payload_format = ?
+         ORDER BY id DESC LIMIT 1`,
+      )
+      .get(from.runId, from.batchHash, SNAPSHOT_PAYLOAD_FORMAT) as { payload: string } | null;
+    if (row === null) return undefined;
+    try {
+      const baseline: unknown = JSON.parse(row.payload);
+      const whole =
+        Array.isArray(baseline) &&
+        baseline.every((b) => b?.ref?.method !== undefined && b.verdict?.outcome !== undefined);
+      return whole ? (baseline as BaselineObservation[]) : "unreadable";
+    } catch {
+      return "unreadable";
+    }
   }
 
   /**

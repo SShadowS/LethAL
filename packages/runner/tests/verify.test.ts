@@ -2759,6 +2759,29 @@ describe("C02-09: gap ids", () => {
     w.store.close();
   });
 
+  // R1583. Red: take only `notGreenInSource`, which does not list these tests.
+  test("R1583: a refused TestPage test that does not cover the survivor, and is not new, stands beside it as nearby", async () => {
+    const w = await verifyWorld([seed("M0001", undefined, "survived")], [], {
+      testDir: pageTestDir(),
+      baseline: [OLD_A, OLD_P, { codeunitId: 50101, codeunitName: "New", method: "NP" }],
+      coveringTests: ["Old.A"],
+      runNamed: async () => ({
+        outcomes: [{ mutant: entry("M0001"), verdict: "survived", batchIndex: 0 }],
+        baseline: [],
+        rerun: [],
+      }),
+    });
+    const [r] = (await w.verify(["0/M0001"])).results;
+    expect(r?.verdict).toBe("survived");
+    expect(r?.unjudged).toEqual({ state: "nearby", notRun: ["Old.P"] });
+
+    // Coverage placed the mutant nowhere, so its covering tests are a guess. Red: ask only for coverage "none".
+    w.store.db.run("UPDATE mutants SET coverage_attribution = 'all-green'");
+    const [guessed] = (await w.verify(["0/M0001"])).results;
+    expect(guessed?.unjudged).toEqual({ state: "not-known" });
+    w.store.close();
+  });
+
   /** A `runNamed` that publishes the test app and has `ref` kill M0001. */
   const killsM1 = (ref: TestMethodRef) => ({
     published: {
@@ -2845,6 +2868,47 @@ describe("C02-09: gap ids", () => {
       expect.stringContaining("1 test(s) were not green in run 1's baseline"),
     ]);
     expect(lines.join("\n")).toContain("not run: Excl.X.");
+
+    // R1583: no row had a doubt before; now Excl.X gives one. Without the batch's snapshot nothing ties it to the mutant.
+    expect(green.results.map((r) => r.unjudged)).toEqual([undefined]);
+    expect(out.results.map((r) => r.unjudged)).toEqual([{ state: "not-known" }]);
+    // With the snapshot its coverage does: `entry` mutates codeunit 50000's Post. The exit code stays. Red: read no snapshot.
+    const ref = { codeunitId: 50101, codeunitName: "Excl", method: "X" };
+    const member = { objectType: "Codeunit", objectId: 50000, procedure: "Post" };
+    w.store.recordBaselineSnapshot({
+      runId: 1,
+      batchIndex: 0,
+      batchHash: "b",
+      testAppHash: "t",
+      baseline: [
+        {
+          ref,
+          verdict: {
+            ref,
+            outcome: "fail",
+            durationMs: 1,
+            coverage: { granularity: "procedure", entries: [member] },
+          },
+        },
+      ],
+    });
+    const reached = await w.verify(["0/M0001"]);
+    expect(reached.results.map((r) => r.unjudged)).toEqual([
+      { state: "reached", failed: ["Excl.X"] },
+    ]);
+    expect(reached.exitCode).toBe(out.exitCode);
+
+    // A snapshot that cannot be read costs the names' ties, never the measured verdicts. Red: parse it without a guard.
+    const unread = () => lines.filter((l) => l.includes("cannot be read, so `unjudged`")).length;
+    expect(unread()).toBe(0);
+    for (const [i, payload] of ['[{"ref":', "{}", "[null]", "[{}]"].entries()) {
+      w.store.db.run("UPDATE baseline_snapshots SET payload = ?", [payload]);
+      const again = await w.verify(["0/M0001"]);
+      expect(unread()).toBe(i + 1); // said, not silent
+      expect(again.results.map((r) => [r.verdict, r.unjudged])).toEqual([
+        ["survived", { state: "not-known" }],
+      ]);
+    }
     w.store.close();
   });
 

@@ -8196,7 +8196,7 @@ export async function runAndReport(
   deps: Parameters<typeof runFromCliWithAccept>[1] = {},
 ): Promise<number> {
   const { report, accept, acceptError } = await runFromCliWithAccept(parsed, deps);
-  console.log(renderConsole(report));
+  console.log(renderConsole(report, parsed.outPath));
   const changed = changedLineSurvivors(report, accept);
   if (changed !== undefined) console.log(renderChangedLineSurvivors(changed, accept));
   if (acceptError !== undefined) {

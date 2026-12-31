@@ -232,6 +232,21 @@ function buildScenarioReport(): SessionReport {
         },
       ],
     },
+    // R1583: batch 0 has tests that did not pass; one is near M0002. Batches 1 and 2 have none.
+    {
+      type: "unjudged-tests",
+      batchIndex: 0,
+      tests: [
+        "Sales Permission Tests.WritesToAppTable",
+        "Sales Post Tests.PostBatchWaitsForLock",
+        "Sales Post Tests.ValidatePostingRejectsClosed",
+        "Sales Regression Tests.LegacyDiscountApplies",
+        "Sales UI Tests.OpensApprovalCard",
+      ],
+      rows: [{ mutantId: "M0002", near: [2] }],
+    },
+    { type: "baseline-batch-finished", batchIndex: 1, verdicts: [] },
+    { type: "baseline-batch-finished", batchIndex: 2, verdicts: [] },
     {
       type: "resume-resolved",
       fromRunId: 41,
