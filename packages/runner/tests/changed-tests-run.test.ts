@@ -658,29 +658,43 @@ describe("R1588: the table", () => {
     expect((await renamed("pass")).claim).toBe("LOST");
   });
 
-  test("the killer moved to another codeunit: red there, nobody tried it", async () => {
-    const moved = (method: string) => {
-      const V = ref(3, method);
-      const v = row(V, ["Not Reached"], "fail");
+  test("the killer moved to another codeunit: every test there must pass", async () => {
+    const moved = (method: string, outcome: TestOutcome, beside: TestOutcome) => {
+      const [V, X] = [ref(3, method), ref(3, "X")];
+      const rows = [row(V, ["Not Reached"], outcome), row(X, ["Not Reached"], beside), nRow];
       const over = {
-        changed: { ...deleted.changed, added: [V], codeunits: [V, N] },
-        tests: [V, N, U],
-        probe: async () => [v, nRow],
+        changed: { ...deleted.changed, added: [V], codeunits: [V, X, N] },
+        tests: [V, X, N, U],
+        probe: async () => rows,
       };
-      return judge(over, [v, nRow, uRow]);
+      return judge(over, [...rows, uRow]);
     };
-    expect((await moved("T")).claim).toBe("not known: Tests 3.T");
+    // AL names ignore case.
+    for (const name of ["T", "t"])
+      expect((await moved(name, "fail", "pass")).claim).toBe(`not known: Tests 3.${name}`);
+    expect((await moved("T", "pass", "fail")).claim).toBe("not known: Tests 3.X");
+    expect((await moved("T", "pass", "pass")).claim).toBe("LOST");
     // Another name there is only a new test.
-    expect((await moved("Other")).claim).toBe("LOST + Tests 3.Other");
+    expect((await moved("Other", "fail", "pass")).claim).toBe("LOST + Tests 3.Other");
+    expect((await moved("Other", "pass", "fail")).claim).toBe("LOST");
+    // An unchanged test elsewhere with the name of a deleted killer is not that killer.
+    const same = ref(2, "T");
+    const rows = [nRow, uRow, row(same, ["Not Reached"], "fail")];
+    expect((await judge({ ...deleted, tests: [N, U, same] }, rows)).claim).toBe("LOST");
   });
 
   test("a passing test may have lost its start lines: the first test that hides them stands against LOST", async () => {
     // F ran the start and has no lines now. S passes, but it was not tried: only the start took it to the mutant. T still
     // reaches the mutant, or "coverage cannot tell" is said first.
     const met = [row(T, ["Killed by T", "Survived"]), nRow];
-    const go = (cu: number, edited: boolean, then: boolean) => {
+    const go = (
+      cu: number,
+      edited: boolean,
+      then: boolean,
+      fNow: ProbeRow["verdict"] = { outcome: "timeout" },
+    ) => {
       const [F, S] = [ref(cu, "F"), ref(cu, "S")];
-      const f: ProbeRow = { ref: F, verdict: { outcome: "timeout" } };
+      const f: ProbeRow = { ref: F, verdict: fNow };
       const s: ProbeRow = {
         ref: S,
         verdict: { outcome: "pass", coverage: { ...covers("Not Reached"), startedBy: "F" } },
@@ -697,6 +711,8 @@ describe("R1588: the table", () => {
     expect((await go(3, true, false)).claim).toBe("not known: Tests 3.F");
     // Nothing links S to the mutant.
     expect((await go(2, false, false)).claim).toBe("LOST");
+    // F fails too, but its lines are known, so the start is: it does not reach the mutant any more.
+    expect((await go(2, false, true, elsewhere)).claim).toBe("LOST");
   });
 
   test("a test of today without a row did not pass", async () => {

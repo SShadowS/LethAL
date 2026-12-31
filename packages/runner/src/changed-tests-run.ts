@@ -151,7 +151,7 @@ export interface BaselineCheck {
    * Asked mutant -> the tests that do not pass now and stand against "lost" (R1588). First, each one in a codeunit that made
    * the older kill. Then those that may reach the mutant: they covered it in the older run or in the probe, or the lines they
    * ran now, or those of their codeunit's start, reach it. Where nobody knows what a test ran, it counts when it is changed
-   * or new itself. Last, a test whose missing lines hide the start of a codeunit where a passing test may reach the mutant.
+   * or new itself. Last, those of a codeunit whose start nobody knows, where a passing test may reach the mutant.
    * A trigger is placed by its object, as everywhere in this check.
    */
   readonly redCovers: ReadonlyMap<string, readonly TestMethodRef[]>;
@@ -345,9 +345,11 @@ export function checkAgainstBaseline(
         .map((x) => x.codeunitName),
     ];
     if (killer !== undefined && names.some((n) => n === killer.codeunitName)) return true;
-    // The killer moved: it is gone from there, and a test with its name stands elsewhere.
-    if (killer !== undefined && !today.has(testDigestKey(killer)) && t.method === killer.method)
-      return true;
+    // The killer moved: it is gone from there, and a new test has its name. That codeunit is the killer's now.
+    if (killer !== undefined && !today.has(testDigestKey(killer))) {
+      const moved = testDigestKey({ ...killer, codeunitId: t.codeunitId });
+      if (run.changed.added.some((a) => testDigestKey(a) === moved)) return true;
+    }
     // Nobody knows which one killed, or it took several: every codeunit that met the mutant then.
     const several = killer === undefined || isTogether(row);
     return (

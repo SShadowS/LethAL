@@ -196,8 +196,8 @@ report, not a score: `mutationScore` is null.
     order, or if a test that does not pass may reach the mutant (R1588). An unchanged test of another codeunit whose coverage
     is not known counts there only if it covered the mutant in the older run, or in this run's first run of the changed
     codeunits. A deleted test does not stand in the way: if every test that is left passes and none kills, the kill is
-    `lost`. `lost` can still be wrong in two cases, if the test stops early now: the test that killed it was moved to
-    another codeunit and renamed, or its codeunit got a new id and a new name in one go. `redTests` beside a lost kill names changed or new tests that stopped early in other code: whether
+    `lost`. `lost` can still be wrong in two cases, if a test of that codeunit fails now: the test that killed it was
+    moved to another codeunit and renamed, or it was deleted and its codeunit got a new id and a new name in one go. `redTests` beside a lost kill names changed or new tests that stopped early in other code: whether
     they reach the mutant is not known, so repair them before you write a new test.
   - `inDoubt`: perhaps lost (R1570). No covering test that passes kills it any more, but a test that al-runner refused runs
     code of its procedure and may still kill it on a BC server. `older.inDoubt` names each one, with the refused tests in
