@@ -189,11 +189,11 @@ card demo is in [examples/gift-card/README.md](examples/gift-card/README.md#run-
   - **To turn it off,** set `"refusedCutTail": false`. A `--resume` across the change, in either direction, is refused by
     name: start a fresh run.
 - **al-runner's login replay is off under LethAL by default** (PR-360). LethAL sets `ALRUNNER_LOGIN_REPLAY=0` for every
-  al-runner it starts, and ignores any `ALRUNNER_LOGIN_REPLAY*` variable in your own environment. Since then,
-  `"alRunnerV3": { "loginReplay": true }` turns it on, as an experiment (R1182, R1469). On one large project it changed no
-  verdict, but it did not make the run faster, so it stays off.
-  At the moment LethAL refuses `"loginReplay": true` on al-runner builds from edge-3d397c152 on: the run stops with
-  `al-runner-v3-login-replay-unsupported` before it measures anything (R1518). Normal runs are not affected.
+  al-runner it starts, and ignores any `ALRUNNER_LOGIN_REPLAY*` variable in your own environment.
+  `"alRunnerV3": { "loginReplay": true }` is an experiment of LethAL's own development (R1182, R1469). On one large project
+  it changed no verdict, but it did not make the run faster, so it stays off. **You cannot turn it on:** on every
+  al-runner release that LethAL lists, the run stops with `al-runner-v3-login-replay-unsupported` before it measures
+  anything (R1483). Normal runs are not affected.
 - **`"isolation"` in the `alRunnerV3` section says what the tests of one codeunit share.** Under `test`, they run together
   and keep the codeunit's global variables from test to test. Under `method`, each test runs alone. The default, `auto`,
   chooses per test codeunit: it stays on `test` unless `method` passes strictly more tests at baseline (R1269).
