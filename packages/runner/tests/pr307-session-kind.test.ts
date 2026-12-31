@@ -885,7 +885,7 @@ describe("PR-307: every path reads the setting from the one config load", () => 
 
 describe("PR-665 (R1168): the baseline-failing coverage note names a session-kind mismatch", () => {
   const LEAD = "session kind differs from your CI:";
-  const GENERIC = "unsupported test type:";
+  const GENERIC = "no passing test:";
   const mismatch = {
     handlers: new Set(["K.H"]),
     backend: "headless" as const,

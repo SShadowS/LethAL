@@ -105,10 +105,14 @@ describe("SessionReport.permissionsRefused (R35)", () => {
 describe("unsupportedCoverageNote (R35)", () => {
   const DIAGNOSIS = 'permissions diagnosis: … BC\'s own words: "…prevented the action."';
 
-  test("keeps the old wording when no covering test was refused", () => {
+  test("names no cause when no covering test was refused (R1579)", () => {
     const note = unsupportedCoverageNote(["T.A", "T.B"], new Map());
-    expect(note).toStartWith("unsupported test type:");
+    expect(note).toStartWith("no passing test:");
     expect(note).toContain("T.A, T.B");
+    // The test may simply be red: its kind is not known to be the cause.
+    expect(note).not.toContain("unsupported");
+    // `scripts/bc-v3-join.ts` sorts errors by these words.
+    expect(note).toContain("did not pass at baseline");
   });
 
   test("names the permissions cause and appends BC's words verbatim", () => {
@@ -133,7 +137,7 @@ describe("unsupportedCoverageNote (R35)", () => {
   // A map entry for a test that does not cover this mutant must not drag the diagnosis in.
   test("ignores refusals for tests that do not cover this mutant", () => {
     const note = unsupportedCoverageNote(["T.A"], new Map([["T.Elsewhere", DIAGNOSIS]]));
-    expect(note).toStartWith("unsupported test type:");
+    expect(note).toStartWith("no passing test:");
     expect(note).not.toContain(DIAGNOSIS);
   });
 });

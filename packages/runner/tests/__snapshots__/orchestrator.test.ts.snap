@@ -727,7 +727,7 @@ exports[`C02-04 characterization 2: two batches 1`] = `
       "coverage_attribution": null,
       "covering_tests": "[]",
       "duration_ms": 0,
-      "failure_note": "unsupported test type: mutant covered only by test(s) that did not pass at baseline (Sandbox Tests.CoveringTest)",
+      "failure_note": "no passing test: mutant covered only by test(s) that did not pass at baseline (Sandbox Tests.CoveringTest)",
       "kill_position": null,
       "killing_test": null,
       "killing_test_failure": null,
@@ -741,7 +741,7 @@ exports[`C02-04 characterization 2: two batches 1`] = `
       "coverage_attribution": null,
       "covering_tests": "[]",
       "duration_ms": 0,
-      "failure_note": "unsupported test type: mutant covered only by test(s) that did not pass at baseline (Sandbox Tests.CoveringTest)",
+      "failure_note": "no passing test: mutant covered only by test(s) that did not pass at baseline (Sandbox Tests.CoveringTest)",
       "kill_position": null,
       "killing_test": null,
       "killing_test_failure": null,
@@ -755,7 +755,7 @@ exports[`C02-04 characterization 2: two batches 1`] = `
       "coverage_attribution": null,
       "covering_tests": "[]",
       "duration_ms": 0,
-      "failure_note": "unsupported test type: mutant covered only by test(s) that did not pass at baseline (Sandbox Tests.CoveringTest)",
+      "failure_note": "no passing test: mutant covered only by test(s) that did not pass at baseline (Sandbox Tests.CoveringTest)",
       "kill_position": null,
       "killing_test": null,
       "killing_test_failure": null,
@@ -1553,7 +1553,7 @@ exports[`C02-04 characterization 2: two batches 1`] = `
       "event": {
         "batchIndex": 1,
         "coveringTests": [],
-        "failureNote": "unsupported test type: mutant covered only by test(s) that did not pass at baseline (Sandbox Tests.CoveringTest)",
+        "failureNote": "no passing test: mutant covered only by test(s) that did not pass at baseline (Sandbox Tests.CoveringTest)",
         "mutant": {
           "astHash": "7e1eda20374f755671af0b4b422934c280ca0c487f0ea6289475cbfb3fcc3596",
           "bcReachLine": 24,
@@ -1594,7 +1594,7 @@ exports[`C02-04 characterization 2: two batches 1`] = `
       "event": {
         "batchIndex": 1,
         "coveringTests": [],
-        "failureNote": "unsupported test type: mutant covered only by test(s) that did not pass at baseline (Sandbox Tests.CoveringTest)",
+        "failureNote": "no passing test: mutant covered only by test(s) that did not pass at baseline (Sandbox Tests.CoveringTest)",
         "mutant": {
           "astHash": "650357e7d6f68774520e84855ebe30b09c1085cbd72161c749a6e64c8a220891",
           "bcReachLine": 24,
@@ -1631,7 +1631,7 @@ exports[`C02-04 characterization 2: two batches 1`] = `
       "event": {
         "batchIndex": 1,
         "coveringTests": [],
-        "failureNote": "unsupported test type: mutant covered only by test(s) that did not pass at baseline (Sandbox Tests.CoveringTest)",
+        "failureNote": "no passing test: mutant covered only by test(s) that did not pass at baseline (Sandbox Tests.CoveringTest)",
         "mutant": {
           "astHash": "5cfdb9522301830688a4995d6cad59294c6076c4e870b494f660a31a793a697e",
           "bcReachLine": 24,
