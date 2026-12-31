@@ -31,7 +31,8 @@ export const negateConditional: MutationOperator = {
     const op = findOperator(node);
     if (op === null) return false;
     if (node.kind === ALNodeKind.comparison_expression) return COMPARISON_FLIP.has(op);
-    if (node.kind === ALNodeKind.logical_expression) return LOGICAL_FLIP.has(op);
+    // R1532: `AND` is `and`. The raw token still goes to `replaceOperatorToken`, which finds it in the text.
+    if (node.kind === ALNodeKind.logical_expression) return LOGICAL_FLIP.has(op.toLowerCase());
     return false;
   },
 
@@ -46,7 +47,7 @@ export const negateConditional: MutationOperator = {
       flipped = COMPARISON_FLIP.get(op);
       parentContext = "statement-position";
     } else if (node.kind === ALNodeKind.logical_expression) {
-      flipped = LOGICAL_FLIP.get(op);
+      flipped = LOGICAL_FLIP.get(op.toLowerCase());
       parentContext = "short-circuit-operand";
     } else {
       return [];

@@ -35,6 +35,7 @@ import {
   procedureLikeReturnType,
   varDeclarations,
 } from "../ast/tree-walks";
+import { canonicalTypeText } from "../ast/type-text";
 
 export interface SourceFile {
   readonly path: string;
@@ -895,7 +896,7 @@ function conditionallyDeclared(member: ALSyntaxNode): string[] {
  * reachable by position only and never by a call's name.
  */
 function parseSplitProcedure(node: ALSyntaxNode, owner: string): ProcedureSymbol {
-  const norm = (t: string): string => t.replace(/\s+/g, " ").trim();
+  const norm = (t: string): string => canonicalTypeText(t.replace(/\s+/g, " ").trim());
   const arms = memberArms(node);
   const perArm = arms.map((arm) => {
     const m = new Map<string, { sym: VarSymbol; type: string; param: boolean }>();

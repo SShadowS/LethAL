@@ -106,4 +106,21 @@ describe("emptyBlock", () => {
       .flatMap((n) => emptyBlock.generate(n, ctx));
     expect(specs.map((s) => s.before.text)).toEqual(["begin DoThing(); end"]);
   });
+
+  // R1534: revert = drop `NOT_A_STATEMENT` in `targets`. An `#if` can hold a statement, so it stays.
+  it("refuses a body of only #pragma, #region or #endregion lines, and keeps an #if with a statement", () => {
+    const claims = (body: string) => {
+      const root = wrapRoot(
+        parseAL(`codeunit 51704 C {\n  procedure P()\n  begin\n${body}\n  end;\n}`),
+      );
+      const ctx = buildSemanticContext([{ path: "directives.al", root }]);
+      const blocks = findAll(root, ALNodeKind.block);
+      expect(blocks).toHaveLength(1);
+      return blocks.filter((n) => emptyBlock.targets(n, ctx)).length;
+    };
+    expect(claims("#pragma warning disable AA0001\n#pragma warning restore AA0001")).toBe(0);
+    expect(claims("#region Later\n// nothing yet\n#endregion")).toBe(0);
+    expect(claims("#region Now\n    DoThing();\n#endregion")).toBe(1);
+    expect(claims("#if CLEAN\n    DoThing();\n#endif")).toBe(1);
+  });
 });

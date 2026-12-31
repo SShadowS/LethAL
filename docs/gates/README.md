@@ -88,6 +88,8 @@ compared across a scheme change. There a byte-identical twin's mutated text cann
   each are not checked by their text until these are recorded again ("text verified" reads 16, not 24).
   R1501 raised it to 50. No fixture mutant went away or changed its key. The ten v3 baselines are recorded at 50. `tables`
   and `bcdev.prune` stay at 49 and join the list: the next `itest:tables` and `itest:bcdev-prune` record run clears each.
+  R1532 raised it to 51. No fixture mutant went away or changed its key. The ten v3 baselines are recorded at 51; the BC
+  ones stay on the list.
 
 ## A v3 baseline row changing on a pinned build (R849)
 

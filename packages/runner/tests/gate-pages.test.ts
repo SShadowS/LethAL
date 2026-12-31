@@ -373,7 +373,7 @@ const LAGGING_SCHEME: Readonly<Record<string, string>> = {
   "bcdev.wrapped.baseline.json": "R14",
   "hang.single.baseline.json": "R14",
   "harden.baseline.json": "R14",
-  // Scheme 49. R1501 (scheme 50) moves no fixture mutant: recorded when their gate next runs.
+  // Scheme 49. R1501 (scheme 50) and R1532 (scheme 51) move no fixture mutant: recorded when their gate next runs.
   "tables.baseline.json": "R1501",
   "bcdev.prune.baseline.json": "R1501",
 };
