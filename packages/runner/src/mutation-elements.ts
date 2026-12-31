@@ -127,7 +127,8 @@ export function positionOf(src: string, offset: number): { line: number; column:
 /** R1583: a surviving row's doubt, in words. */
 const UNJUDGED_TEXT: Readonly<Record<Unjudged["state"], string>> = {
   reached: "A test that judged nothing in this run reaches this code",
-  nearby: "A test that judged nothing in this run is in the codeunit of a test that covers this code",
+  nearby:
+    "A test that judged nothing in this run is in the codeunit of a test that covers this code",
   "not-known":
     "This run had a test that judged nothing, and it is not known whether it reaches this code",
 };

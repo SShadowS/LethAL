@@ -170,6 +170,38 @@
             "description": "R1560: the mutant's verdict in the source run. On every row since that change; absent from an older build.",
             "enum": ["survived", "no-coverage"]
           },
+          "unjudged": {
+            "type": "object",
+            "description": "R1583: on a survived row, what a test of notGreenInSource or testPageRefused could mean for it. Absent: no such test. In the output of an older build it means not known when one of those lists names a test.",
+            "additionalProperties": false,
+            "required": ["state"],
+            "properties": {
+              "state": {
+                "type": "string",
+                "description": "reached: such a test ran code of the mutant's procedure or trigger. nearby: one is in the codeunit of a covering test. not-known: nothing ties one to this mutant.",
+                "enum": ["reached", "nearby", "not-known"]
+              },
+              "notRun": {
+                "type": "array",
+                "description": "The tests behind the state that were not run to a verdict.",
+                "items": { "type": "string" }
+              },
+              "failed": {
+                "type": "array",
+                "description": "The tests behind the state that ran and did not pass in the source run.",
+                "items": { "type": "string" }
+              },
+              "reasonNotKnown": {
+                "type": "array",
+                "description": "The tests behind the state that were not green in the source run, which does not say why, or not in which batch.",
+                "items": { "type": "string" }
+              },
+              "alsoNearby": {
+                "type": "integer",
+                "description": "With reached: how many more such tests are nearby."
+              }
+            }
+          },
           "testsRun": {
             "type": "array",
             "description": "Qualified names sent to runNamedMutants. Since version 10, the ones also in invalidBaseline were left out and did not run.",

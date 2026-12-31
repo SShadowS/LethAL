@@ -85,6 +85,8 @@ interface World {
   readonly kills?: readonly Member[];
   /** The baseline of an earlier run is taken over. */
   readonly reuse?: boolean;
+  /** R1583: the backend is configured without coverage, which gives no caveat of its own. */
+  readonly coverageOff?: boolean;
   readonly abortAfter?: number;
 }
 
@@ -112,7 +114,7 @@ class Stub implements ExecutionBackend {
   capabilities(): BackendCapabilities {
     return {
       kind: "al-runner-v3",
-      coverage: "procedure",
+      coverage: this.w.coverageOff === true ? "none" : "procedure",
       deploy: "none",
       isolation: "session",
       authoritative: false,
@@ -477,15 +479,16 @@ describe("R1530: what is not known is said, never read as none", () => {
 
   test("bcdev and an older report have no counts: not known; a run where no test was refused says nothing", () => {
     const old = { survivors: 3, notRunTests: 1, sharingACodeunit: 1, onlyAloneTests: 1 };
-    for (const [backend, n] of [
-      ["bcdev", { survivors: 3, notRunTests: 1 }],
-      ["al-runner-v3", old],
-    ] as const) {
-      const [line = "", ...more] = refusedMarkLines({ backend, survivorsBesideUnrunTests: n });
-      expect(more).toEqual([]);
-      expect(line).toStartWith("Which survivors a refused test had reached is not known.");
-      expect(line.includes("1 survivor(s) are marked for another reason")).toBe(n === old);
-    }
+    const [line = "", ...more] = refusedMarkLines({
+      backend: "al-runner-v3",
+      survivorsBesideUnrunTests: old,
+    });
+    expect(more).toEqual([]);
+    expect(line).toStartWith("Which survivors a refused test had reached is not known.");
+    expect(line).toContain("1 survivor(s) are marked for another reason");
+    // R1583: the text is about al-runner's refusals, so a BC run gets none of it.
+    const bc = { survivors: 3, notRunTests: 1 };
+    expect(refusedMarkLines({ backend: "bcdev", survivorsBesideUnrunTests: bc })).toEqual([]);
     const none = { survivors: 3, notRunTests: 1, refusedTests: 0, refusedTestsWithoutReach: 0 };
     expect(refusedMarkLines({ backend: "al-runner-v3", survivorsBesideUnrunTests: none })).toEqual(
       [],
@@ -640,6 +643,15 @@ describe("R1583: a whole session says what stands beside each survivor", () => {
     expect(plain.report.survivorsBesideUnrunTests).toBeUndefined();
     expect(renderConsole(plain.report)).not.toContain("judged nothing");
     expect(plain.events.some((e) => e.type === "unjudged-tests")).toBe(false);
+  });
+
+  // Red: pass `true` for coverage in the orchestrator.
+  test("a run configured without coverage says not known, never nearby", async () => {
+    const s = await setup();
+    const r = await s.run({ failed: { RefusedToo: [] }, coverageOff: true });
+    const states = r.report.mutants.map((m) => m.unjudged?.state);
+    expect(states.length).toBeGreaterThan(0);
+    expect(new Set(states)).toEqual(new Set(["not-known"]));
   });
 
   test("a refused and a failed test beside each other: each under its own reason, and both counted", async () => {

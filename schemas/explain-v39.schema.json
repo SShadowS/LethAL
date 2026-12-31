@@ -81,7 +81,7 @@
         },
         "survivorsBesideUnrunTests": {
           "type": "object",
-          "description": "PR-381 (R1197): verbatim from the report's survivorsBesideUnrunTests. Present exactly when the report has it: an al-runner-v3 or bcdev run with at least one test not run at baseline (refused, timed out or stopped) and at least one survivor. The words are the interpretation of the caveat survivors-beside-unrun-tests. An upper bound on the survivors at risk, not a verdict.",
+          "description": "PR-381 (R1197): verbatim from the report's survivorsBesideUnrunTests. Present exactly when the report has it: an al-runner-v3 or bcdev run with at least one survivor beside a test not run at baseline (refused, timed out or stopped) or, since R1583, one that did not pass there. The words are the interpretation of the caveat survivors-beside-unrun-tests. An upper bound on the survivors at risk, not a verdict.",
           "additionalProperties": false,
           "required": ["survivors", "notRunTests"],
           "properties": {
@@ -128,6 +128,29 @@
             "scoreIfMarkedWereKills": {
               "type": "number",
               "description": "The score if every marked survivor were a kill, 0 to 1. mutationScore does not change."
+            },
+            "unjudged": {
+              "type": "object",
+              "description": "R1583: the survivors by survivors[].unjudged.state. With noDoubt they add up to survivors. Absent for a report written before the field.",
+              "additionalProperties": false,
+              "required": ["reached", "nearby", "notKnown", "notRunTests", "failedTests"],
+              "properties": {
+                "reached": { "type": "integer" },
+                "nearby": { "type": "integer" },
+                "notKnown": { "type": "integer" },
+                "noDoubt": {
+                  "type": "integer",
+                  "description": "Survivors of a batch in which every test passed. Absent when there is none."
+                },
+                "notRunTests": {
+                  "type": "integer",
+                  "description": "Tests not run to a verdict at baseline."
+                },
+                "failedTests": {
+                  "type": "integer",
+                  "description": "Tests that ran and did not pass at baseline."
+                }
+              }
             }
           }
         }
@@ -282,6 +305,38 @@
             "type": "array",
             "items": { "type": "string" },
             "description": "R1431: the coveringTests that did not hit this mutant themselves. The code ran before their codeunit's first test, or in it, so they were run as well. Absent: there is none. An optional additive field: no version bump."
+          },
+          "unjudged": {
+            "type": "object",
+            "description": "R1583: what a baseline test that judged no mutant (refused, stopped, timed out or not passed) means for this survivor. For a report written before the field it is made from the row's note and the report's lists. Absent: every test of the row's batch passed. An optional additive field: no version bump.",
+            "additionalProperties": false,
+            "required": ["state"],
+            "properties": {
+              "state": {
+                "type": "string",
+                "description": "reached: such a test ran code of the mutant's procedure or trigger. nearby: one is in the codeunit of a covering test. not-known: nothing ties one to this mutant.",
+                "enum": ["reached", "nearby", "not-known"]
+              },
+              "notRun": {
+                "type": "array",
+                "description": "The tests behind the state that were not run to a verdict.",
+                "items": { "type": "string" }
+              },
+              "failed": {
+                "type": "array",
+                "description": "The tests behind the state that ran and did not pass.",
+                "items": { "type": "string" }
+              },
+              "reasonNotKnown": {
+                "type": "array",
+                "description": "Written by lethal verify only.",
+                "items": { "type": "string" }
+              },
+              "alsoNearby": {
+                "type": "integer",
+                "description": "With reached: how many more such tests are nearby."
+              }
+            }
           },
           "coveringTestLocations": {
             "type": "array",

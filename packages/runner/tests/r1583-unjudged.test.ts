@@ -5,6 +5,7 @@ import type { MutantManifestEntry } from "@lethal/schemata";
 import { V3_NOT_RUN_SUFFIX, refusedReachedNoteOf } from "../src/al-runner-v3-backend";
 import type { CoverageMap, TestMethodRef, TestVerdict } from "../src/backend";
 import type { RunEvent } from "../src/events";
+import { type NotRunView, notRunLine, notRunSurvivors } from "../src/not-run-survivors";
 import type { MutantOutcome, SessionOutcome } from "../src/report";
 import { unjudgedSurvivorLines } from "../src/report";
 import {
@@ -68,15 +69,17 @@ describe("R1583: which tests stand behind a mutant (unjudgedReachOf)", () => {
         new Map([["M1", [ref(id, name, "Green")]]]),
         true,
       );
-    const named = (r: ReturnType<typeof at>) =>
-      (r?.rows[0]?.near ?? []).map((i) => r?.tests[i]);
+    const named = (r: ReturnType<typeof at>) => (r?.rows[0]?.near ?? []).map((i) => r?.tests[i]);
     expect(named(at(1, "A Tests"))).toEqual(["A Tests.Red2"]);
     expect(named(at(2, "A Tests"))).toEqual(["A Tests.Red"]);
     expect(named(at(3, "B. C, D"))).toEqual(["B. C, D.Red"]);
   });
 
   test("a reached test is not near as well, an uncovered mutant has no row, all green gives nothing", () => {
-    const reds = [row(ref(1, "A Tests", "Hits"), "fail", covers("Price")), row(ref(1, "A Tests", "Not"), "fail")];
+    const reds = [
+      row(ref(1, "A Tests", "Hits"), "fail", covers("Price")),
+      row(ref(1, "A Tests", "Not"), "fail"),
+    ];
     const r = unjudgedReachOf(reds, [site("M1", "Price"), site("M2", "Price")], covering, true);
     expect(r?.rows).toEqual([{ mutantId: "M1", reached: [0], near: [1] }]);
     expect(unjudgedReachOf([row(green, "pass")], [site("M1", "Price")], covering, true)).toBe(
@@ -191,7 +194,11 @@ describe("R1583: the fold", () => {
   // Each on its own: a bug of ours must not read `not-known`.
   const throws: [string, readonly UnjudgedTestsEvent[], string][] = [
     ["no event", [], "no unjudged-tests event"],
-    ["two events", [eventOf(0, ["A.Red", "A.Skip"]), eventOf(0, ["A.Red", "A.Skip"])], "two unjudged-tests"],
+    [
+      "two events",
+      [eventOf(0, ["A.Red", "A.Skip"]), eventOf(0, ["A.Red", "A.Skip"])],
+      "two unjudged-tests",
+    ],
     ["an event without the skipped test", [eventOf(0, ["A.Red"])], "names 1 test(s)"],
     ["an event that names a green test", [eventOf(0, ["A.Red", "A.Green"])], "or other ones"],
     [
@@ -208,8 +215,46 @@ describe("R1583: the fold", () => {
     });
   }
   test("throws: a survivor of a batch without a baseline; a killed row asks for nothing", () => {
-    expect(() => foldUnjudged("al-runner-v3", [], [], [outcome("M1")])).toThrow("no baseline-batch");
+    expect(() => foldUnjudged("al-runner-v3", [], [], [outcome("M1")])).toThrow(
+      "no baseline-batch",
+    );
     expect(foldUnjudged("al-runner-v3", [], [], [outcome("M1", 0, "error")]).noDoubt).toBe(0);
+  });
+});
+
+describe("R1583: the counts and the line (notRunSurvivors)", () => {
+  const view = (rows: readonly (Unjudged["state"] | undefined)[], extra: Partial<NotRunView>) => ({
+    backend: "al-runner-v3",
+    notRunAtBaseline: [],
+    failedAtBaseline: [],
+    mutants: rows.map((state) => ({
+      verdict: "survived" as const,
+      ...(state !== undefined ? { unjudged: { state } } : {}),
+    })),
+    ...extra,
+  });
+  const none = { killed: 0, survived: 0 };
+
+  // Red: go by the tests' lists and not by the rows.
+  test("every survivor is in a batch where all passed, beside an all-red batch: no caveat and no line", () => {
+    const r = view([undefined, undefined], { failedAtBaseline: ["A.Red"] });
+    expect(notRunSurvivors(r, none)).toBeUndefined();
+    expect(notRunLine(r)).toBeUndefined();
+  });
+
+  test("some are in such a batch: they are counted apart, and the line says so only then", () => {
+    const failed = { failedAtBaseline: ["A.Red"] };
+    const mixed = view(["not-known", undefined], failed);
+    expect(notRunSurvivors(mixed, none)?.unjudged).toMatchObject({ notKnown: 1, noDoubt: 1 });
+    expect(notRunLine(mixed)).toContain("1 not known, 1 in batches where every test passed,");
+    expect(notRunLine(view(["not-known"], failed))).toContain("1 not known, because");
+  });
+
+  // R1486's tests are in no other list. Red: count `notRunAtBaseline` alone.
+  test("only a test that LethAL did not send for a stale part: counted as not run", () => {
+    const r = view(["nearby"], { stalePartRefused: { tests: ["A.Stale"] } });
+    expect(notRunSurvivors(r, none)?.unjudged).toMatchObject({ notRunTests: 1, failedTests: 0 });
+    expect(notRunLine(r)).toContain("because 1 test(s) was not run.");
   });
 });
 

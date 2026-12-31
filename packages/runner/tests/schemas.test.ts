@@ -188,7 +188,9 @@ describe("published JSON Schemas (R152)", () => {
     // composes it. Its leaves are checked against their own type in the next test, and every
     // OTHER schema leaf must still equal `ExplainOutput`'s, exactly as before.
     const fromType = typeLeafPaths({
-      files: ["explain.ts", "interpretation.ts", "not-run-survivors.ts"].map((f) => join(SRC, f)),
+      files: ["explain.ts", "interpretation.ts", "not-run-survivors.ts", "unjudged.ts"].map((f) =>
+        join(SRC, f),
+      ),
       root: "ExplainOutput",
       expectedLeafTypeNames: [
         "Caveat",
@@ -753,7 +755,7 @@ describe("published JSON Schema - verify (C02-06 Task 6)", () => {
 
   test("the verify schema describes exactly the leaves VerifyOutput declares", () => {
     const fromType = typeLeafPaths({
-      files: [join(SRC, "verify.ts")],
+      files: [join(SRC, "verify.ts"), join(SRC, "unjudged.ts")],
       root: "VerifyOutput",
       expectedLeafTypeNames: [
         "VerifyVerdict",
@@ -2096,6 +2098,12 @@ describe("generated JSON Schemas — report and stream (R152)", () => {
         "not-decided",
       ],
       "#/properties/survivors/items/properties/reachGrain": ["statement", "enclosing", "unplaced"],
+      // R1583: a new optional field, added to v39 while it is unreleased
+      "#/properties/survivors/items/properties/unjudged/properties/state": [
+        "reached",
+        "nearby",
+        "not-known",
+      ],
       "#/properties/survivors/items/properties/artifactIdAbsent": [
         "carried",
         "not-recorded",

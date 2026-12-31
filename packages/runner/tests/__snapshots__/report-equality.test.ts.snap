@@ -92,6 +92,9 @@ exports[`buildReport output is stable across the event-stream refactor an event 
     "siteCount": 9,
     "totalFiles": 13,
   },
+  "failedAtBaseline": [
+    "Sales Post Tests.ValidatePostingRejectsClosed",
+  ],
   "groupedCalls": 0,
   "identityScheme": 51,
   "isolation": {
@@ -173,6 +176,12 @@ exports[`buildReport output is stable across the event-stream refactor an event 
       "procedureName": "FilterLines",
       "runner": "fenced",
       "startIndex": 1500,
+      "unjudged": {
+        "failed": [
+          "Sales Post Tests.ValidatePostingRejectsClosed",
+        ],
+        "state": "nearby",
+      },
       "verdict": "survived",
     },
     {
@@ -558,6 +567,14 @@ exports[`buildReport output is stable across the event-stream refactor an event 
   "survivorsBesideUnrunTests": {
     "notRunTests": 3,
     "survivors": 5,
+    "unjudged": {
+      "failedTests": 1,
+      "nearby": 1,
+      "noDoubt": 4,
+      "notKnown": 0,
+      "notRunTests": 3,
+      "reached": 0,
+    },
   },
   "survivorsByProcedure": [
     {

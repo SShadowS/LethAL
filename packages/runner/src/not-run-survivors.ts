@@ -296,9 +296,7 @@ export function notRunSurvivors(
   if (rows.length === 0) return undefined;
   const unjudged = unjudgedCounts(r, rows);
   const beside =
-    unjudged === undefined
-      ? tests.length
-      : unjudged.reached + unjudged.nearby + unjudged.notKnown;
+    unjudged === undefined ? tests.length : unjudged.reached + unjudged.nearby + unjudged.notKnown;
   if (beside === 0) return undefined;
   const coverageOff = (r.validity?.caveats ?? []).includes("al-runner-v3-coverage-off");
   const tagged = (tag: string) => rows.filter((m) => (m.failureNote ?? "").includes(tag)).length;

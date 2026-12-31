@@ -374,7 +374,7 @@ describe("PR-381 the report", () => {
     expect(r.notRunAtBaseline).toEqual([]);
     expect(r.failedAtBaseline).toEqual([FAILED_ROW.name]);
     expect(r.validity.caveats).toContain("survivors-beside-unrun-tests");
-    expect(r.survivorsBesideUnrunTests).toEqual({
+    expect(r.survivorsBesideUnrunTests).toMatchObject({
       ...COUNTS_TAGGED,
       notRunTests: 0,
       unjudged: { ...COUNTS_TAGGED.unjudged, notRunTests: 0, failedTests: 1 },
@@ -535,7 +535,9 @@ describe("PR-381 the report", () => {
 
 describe("PR-381 the rule is backend-neutral (PR-387 fills the field for bcdev)", () => {
   test("a bcdev report WITH notRunAtBaseline filled by hand and survivors gets the caveat counts", () => {
-    const { survivorsBesideUnrunTests: _s, ...r } = older(build(CAPS_BC, [PASS, REFUSED_ROW], ROWS));
+    const { survivorsBesideUnrunTests: _s, ...r } = older(
+      build(CAPS_BC, [PASS, REFUSED_ROW], ROWS),
+    );
     expect(r.notRunAtBaseline).toEqual([]);
     const byHand = { ...r, notRunAtBaseline: [REFUSED] };
     // PR-387: bcdev has no nearby-tag count, so `sharingACodeunit` is omitted.

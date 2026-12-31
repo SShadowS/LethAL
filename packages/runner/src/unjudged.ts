@@ -9,7 +9,13 @@ import {
   refusedNearbyTests,
   refusedReachedTests,
 } from "./al-runner-v3-backend";
-import { type BackendKind, type TestMethodRef, type TestVerdict, isBcServer, isBcdevClient } from "./backend";
+import {
+  type BackendKind,
+  type TestMethodRef,
+  type TestVerdict,
+  isBcServer,
+  isBcdevClient,
+} from "./backend";
 import { SURVIVING_VERDICTS } from "./equivalence-marks";
 import type { RunEvent } from "./events";
 import {
@@ -59,7 +65,8 @@ export function unjudgedReachOf(
   const index = new Map(tests.map((t, i) => [t, i]));
   const at = (name: string): number => {
     const i = index.get(name);
-    if (i === undefined) throw new Error(`unjudgedReachOf: ${name} is not in the batch's list (a bug)`);
+    if (i === undefined)
+      throw new Error(`unjudgedReachOf: ${name} is not in the batch's list (a bug)`);
     return i;
   };
   const reach = refusedReach(
@@ -104,7 +111,9 @@ export function unjudgedReason(
   if (v.outcome !== "fail" && v.outcome !== "error") return "notRun";
   // The client path sets `notRun` on a test that ran and failed, for `notRunAtBaseline`.
   if (isBcdevClient(kind) && v.outcome === "fail") return "failed";
-  return (isBcServer(kind) ? isBcdevNotRunBaselineRow(v) : isNotRunBaselineRow(v)) ? "notRun" : "failed";
+  return (isBcServer(kind) ? isBcdevNotRunBaselineRow(v) : isNotRunBaselineRow(v))
+    ? "notRun"
+    : "failed";
 }
 
 export interface FoldedUnjudged {
@@ -142,7 +151,10 @@ export function foldUnjudged(
   }
   const reachOf = new Map<
     number,
-    { readonly tests: readonly string[]; readonly rows: ReadonlyMap<string, UnjudgedTestsEvent["rows"][number]> }
+    {
+      readonly tests: readonly string[];
+      readonly rows: ReadonlyMap<string, UnjudgedTestsEvent["rows"][number]>;
+    }
   >();
   for (const e of events) {
     if (reachOf.has(e.batchIndex)) throw bug(e.batchIndex, "two unjudged-tests events");
@@ -163,13 +175,18 @@ export function foldUnjudged(
   const out = outcomes.map((o) => {
     if (!SURVIVING_VERDICTS.has(o.verdict)) return o;
     const reasons = reasonsOf.get(o.batchIndex);
-    if (reasons === undefined) throw bug(o.batchIndex, "a survivor, but no baseline-batch-finished event");
+    if (reasons === undefined)
+      throw bug(o.batchIndex, "a survivor, but no baseline-batch-finished event");
     if (reasons.size === 0) {
       noDoubt++;
       return o;
     }
     const batch = reachOf.get(o.batchIndex);
-    if (batch === undefined) throw bug(o.batchIndex, "a survivor and a test that did not pass, but no unjudged-tests event");
+    if (batch === undefined)
+      throw bug(
+        o.batchIndex,
+        "a survivor and a test that did not pass, but no unjudged-tests event",
+      );
     const row = batch.rows.get(o.mutant.mutantId);
     const reached = row?.reached ?? [];
     const near = row?.near ?? [];
@@ -178,8 +195,12 @@ export function foldUnjudged(
       if (name === undefined) throw bug(o.batchIndex, `the unjudged-tests event has no test ${i}`);
       return name;
     });
-    const because = (why: "notRun" | "failed") => named.filter((t) => reasons.get(t)?.has(why) === true);
-    return { ...o, unjudged: unjudgedOf(reached.length, near.length, because("notRun"), because("failed")) };
+    const because = (why: "notRun" | "failed") =>
+      named.filter((t) => reasons.get(t)?.has(why) === true);
+    return {
+      ...o,
+      unjudged: unjudgedOf(reached.length, near.length, because("notRun"), because("failed")),
+    };
   });
   const all = [...reasonsOf.values()].flatMap((r) => [...r]);
   const notRunTests = new Set(all.flatMap(([t, why]) => (why.has("notRun") ? [t] : [])));

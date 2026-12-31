@@ -150,6 +150,44 @@
               "refused-test-not-run-on-bc",
               "covering-test-not-run-on-bc"
             ]
+          },
+          "unjudged": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "state"
+            ],
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "reached",
+                  "nearby",
+                  "not-known"
+                ]
+              },
+              "notRun": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "failed": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "reasonNotKnown": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "alsoNearby": {
+                "type": "number"
+              }
+            }
           }
         }
       }
@@ -287,6 +325,37 @@
             },
             "scoreIfMarkedWereKills": {
               "type": "number"
+            },
+            "unjudged": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "reached",
+                "nearby",
+                "notKnown",
+                "notRunTests",
+                "failedTests"
+              ],
+              "properties": {
+                "reached": {
+                  "type": "number"
+                },
+                "nearby": {
+                  "type": "number"
+                },
+                "notKnown": {
+                  "type": "number"
+                },
+                "noDoubt": {
+                  "type": "number"
+                },
+                "notRunTests": {
+                  "type": "number"
+                },
+                "failedTests": {
+                  "type": "number"
+                }
+              }
             }
           }
         }

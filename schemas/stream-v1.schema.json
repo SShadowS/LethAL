@@ -2034,6 +2034,64 @@
       "additionalProperties": false,
       "required": [
         "type",
+        "batchIndex",
+        "tests",
+        "rows",
+        "seq"
+      ],
+      "properties": {
+        "type": {
+          "const": "unjudged-tests"
+        },
+        "batchIndex": {
+          "type": "number"
+        },
+        "tests": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "mutantId"
+            ],
+            "properties": {
+              "mutantId": {
+                "type": "string"
+              },
+              "reached": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                }
+              },
+              "near": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                }
+              }
+            }
+          }
+        },
+        "seq": {
+          "type": "number"
+        },
+        "atMs": {
+          "type": "number"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
         "result",
         "seq"
       ],

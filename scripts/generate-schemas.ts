@@ -55,6 +55,7 @@ const FILES = [
   "not-run-survivors.ts",
   "mutant-windows.ts", // DaemonChurnStop
   "equivalence-marks.ts", // JudgedOn
+  "unjudged.ts",
 ].map((f) => join(SRC, f));
 
 /** Types the report references from OTHER packages. Listed explicitly for the same reason as above:
