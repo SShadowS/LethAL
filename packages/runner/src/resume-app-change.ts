@@ -75,9 +75,11 @@ export function appChangeText(runId: number, was: AppState, now: AppState): stri
     return `run ${runId} does not say which app its verdicts were measured on: a file of the app changed while it ran, or one could not be read. So none of them can be kept. ${START_AGAIN}`;
   if (now.files === null)
     return `the files of the app besides its AL could not be read, so nobody can tell whether it is the app run ${runId} was measured on. Make them readable and resume again.`;
+  const lineEnds =
+    changedFiles(was.sourceFiles ?? {}, now.sourceFiles ?? {}).length > sources.length;
   if (names.length > 0)
-    return `${another} ${names.slice(0, MAX_NAMES).join(", ")}${more > 0 ? ` and ${more} more` : ""}. To keep its verdicts, undo that and resume again. ${START_AGAIN}`;
-  if (changedFiles(was.sourceFiles ?? {}, now.sourceFiles ?? {}).length > 0)
+    return `${another} ${names.slice(0, MAX_NAMES).join(", ")}${more > 0 ? ` and ${more} more` : ""}.${lineEnds ? " The line ends of other source files differ too." : ""} To keep its verdicts, undo that and resume again. ${START_AGAIN}`;
+  if (lineEnds)
     return `${another} Only the line ends of its source differ; a checkout with another line-end setting does that. To keep its verdicts, bring the old line ends back and resume again. ${START_AGAIN}`;
   return `${another} No file differs, but the preprocessor symbols in the LethAL config do. To keep its verdicts, set them as they were and resume again. ${START_AGAIN}`;
 }

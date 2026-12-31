@@ -843,7 +843,8 @@ async function gateChecks(
     "RN5",
     await live.refused("RN5", { resume: KE }),
     `--resume-run ${KE}: run ${KE} was measured on another version of the app. src/SandboxLogic.Codeunit.al (changed). To keep its verdicts, undo that and resume again.`,
-    "(R1565)",
+    // The newest run that a resume would take: not KR, KPd or KV, which the legs above saw refused.
+    `it was measured on this app: --resume-run ${K2}. (R1565)`,
   );
 
   // ---- RP (R601): a crashed closed-world run's state (K's partial shape, `H|pending`, on A's

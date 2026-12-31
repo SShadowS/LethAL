@@ -1477,7 +1477,7 @@ not known:
   edit of the app, of the tests, or of a layout, translation, resource or permission file. They do not see a replaced .NET DLL, a replaced
   dependency package, another AL compiler or another build of LethAL: make the al-runner report again first. When a file of the test project
   changes during a run, the run warns `test-files-changed-during-run`, and both refuse that run.
-- **A log, a note or a report in the app folder does not count** (R1565): a `.json`, `.ndjson`, `.sqlite`, `.db`, `.log`, `.txt` or `.md` file
+- **A log, a note or a report in the app folder does not count** (R1565): a `.json`, `.jsonl`, `.ndjson`, `.html`, `.sqlite`, `.db`, `.log`, `.txt` or `.md` file, or one without an extension,
   counts only where it can be in the app, that is in a folder of `resourceFolders`, or when the AL or `app.json` names it. Every other file that LethAL
   copies into its build counts.
 - **A checkout with other line ends is an edit too.** The refusal then says that only the line ends differ.

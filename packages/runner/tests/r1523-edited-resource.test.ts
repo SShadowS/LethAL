@@ -375,7 +375,16 @@ describe("R1565: a resume after an edit of the app", () => {
     await Bun.write(at("old.log"), "1");
     await run("strict", true);
     await Bun.write(at("old.log"), "12");
-    for (const name of ["report.json", "events.ndjson", "lethal.sqlite", "build.log", "README.md"])
+    for (const name of [
+      "report.json",
+      "events.ndjson",
+      "run1.jsonl",
+      "page.html",
+      "sub/result",
+      "lethal.sqlite",
+      "build.log",
+      "README.md",
+    ])
       await Bun.write(at(name), "text");
     await Bun.write(
       at("lethal.equivalent.json"),
@@ -422,6 +431,20 @@ describe("R1565: a resume after an edit of the app", () => {
     const text = await said(run("lax", false, resume));
     expect(text).toContain("run 2 was measured on another version of the app");
     expect(text).not.toContain("--resume-run");
+  });
+
+  // Red: drop the checks of a resume from `sameAppRun`: the user is sent to run 1, which its test app refuses.
+  test("the older run measured today's app, but a resume would refuse it: it is not named", async () => {
+    for (const change of ["test_app_hash = 'other'", "carry_hidden = NULL"]) {
+      const run = await world();
+      await run("strict", true);
+      await run("lax", true);
+      run.store.db.run(`UPDATE runs SET ${change} WHERE id = 1`);
+      const text = await said(run("strict", false, resume));
+      expect(text).toContain("run 2 was measured on another version of the app");
+      expect(text).not.toContain("--resume-run");
+      expect(await said(run("strict", false, { resume: 1 }))).not.toBe("");
+    }
   });
 
   test("the app AND LethAL changed: LethAL is named; the app AND the compiler: from scratch", async () => {

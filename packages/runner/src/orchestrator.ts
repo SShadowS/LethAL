@@ -6294,7 +6294,10 @@ function resolveResume(
     sourceFiles: cfg.store.runSourceFiles(row.id),
     files: row.buildInputs?.appFiles ?? null,
   });
-  /** R1565: the newest unfinished run but `refused` with this session's settings and app: the one to name instead. */
+  /**
+   * R1565: the newest unfinished run but `refused` that a resume would take now, on this app: the one to name instead. So it
+   * asks every check of a resume (each throws): else the refusal could send the user to a run that is refused too.
+   */
   const sameAppRun = (refused: number): number | undefined =>
     cfg.store
       .unfinishedRunsAfter({
@@ -6306,11 +6309,16 @@ function resolveResume(
         if (r.runId === refused || !r.carries || r.configFingerprint !== configFingerprint)
           return false;
         const row = cfg.store.getRun(r.runId);
-        return (
-          row !== null &&
-          cfg.store.runMayLend(row, lendingSession, { site: "resume" }) === undefined &&
-          sameAppState(appOf(row), appNow)
-        );
+        if (row === null || row.carryHidden === null || !sameAppState(appOf(row), appNow))
+          return false;
+        try {
+          sameTestApp(row, "");
+          assertSameBuildSymbols(row, "", buildSymbols);
+          assertSameResumeInputs(row, "", resumeInputs);
+        } catch {
+          return false;
+        }
+        return cfg.store.runMayLend(row, lendingSession, { site: "resume" }) === undefined;
       })?.runId;
   // R619: the one lend decision (`runMayLend`), called once in each branch below: step 1 (R586,
   // R654; a throw), then the branch's own checks (each throws).
@@ -11589,7 +11597,7 @@ async function runSessionBody(
     cfg.store.setResumedFrom(runId, resolvedResume.runId);
     cfg.store.abandonRun(runId, APP_ABANDONED);
     throw new ResumeAppChangedError(
-      `--resume: ${dependencyChangeText(resolvedResume.runId)} (R1565)`,
+      `${cfg.resume === "last" ? "--resume" : `--resume-run ${resolvedResume.runId}`}: ${dependencyChangeText(resolvedResume.runId)} (R1565)`,
     );
   }
   // R214: fail loudly if the set recorded on the run (above) and the set generation enumerated
@@ -13436,16 +13444,15 @@ async function runSessionBody(
             unreached(objectKey) && !killed.has(looseMutantKey(identityKeyOf(m)));
         };
         const rowBatchHashes = new Map<number, string | null>();
-        /** The resume's decision for one mutant (`resumeCarryDecision`); `refused` takes R391's refused keys. */
+        /** The resume's decision for one mutant (`resumeCarryDecision`). */
         const carryDecision = (
           state: NonNullable<typeof resumeState>,
           m: MutantManifestEntry,
           covering: readonly TestMethodRef[] | undefined,
-          index: ResumeIndex,
         ): ResumeCarryDecision =>
           resumeCarryDecision({
             mutant: m,
-            index,
+            index: state.index,
             newer: state.newer,
             covering,
             ...(state.restart !== undefined
@@ -13476,18 +13483,6 @@ async function runSessionBody(
           const state = resumeState;
           const { flips, unknownRuns } = baselineGradeFlips(baseline, priors.priors);
           if (flips.length === 0 && unknownRuns.length === 0 && !priors.chainCut) return;
-          // The check only asks: refused keys go to a set of its own, never into the session's R391 count.
-          const rule = state.index.carryRule;
-          const probe: ResumeIndex =
-            rule === undefined
-              ? state.index
-              : {
-                  ...state.index,
-                  carryRule: {
-                    ...rule,
-                    current: { ...rule.current, refused: new Set() },
-                  },
-                };
           const { mutants, coverageUnknown } = driftTouched({
             flips,
             priors: priors.priors,
@@ -13496,7 +13491,7 @@ async function runSessionBody(
               .filter((m) => historyLend(m, covering.get(m.mutantId)) !== "lent")
               .map((m) => {
                 const now = covering.get(m.mutantId);
-                const d = carryDecision(state, m, now, probe);
+                const d = carryDecision(state, m, now);
                 return {
                   id: m.mutantId,
                   coveredNow: now !== undefined,
@@ -14113,8 +14108,8 @@ async function runSessionBody(
             const covering = perMutantTests.get(m.mutantId);
             if (covering === undefined) continue; // step 5 already recorded no-coverage
             // R53's stranded skips were recorded at step 1b', before coverage (R-646c).
-            // R1298: the same decision `checkDrift` asked for, over the session's own index.
-            const d = carryDecision(resumeState, m, covering, resumeState.index);
+            // R1298: the same decision `checkDrift` asked for.
+            const d = carryDecision(resumeState, m, covering);
             if (d.kind !== "carry") {
               if (d.kind === "restart-kill") {
                 // Its prior killer goes into R197's ledger FIRST, as an ordering hint only (D6). A
@@ -16569,7 +16564,7 @@ export type ResumeCarryDecision =
 
 /**
  * R1298: the one decision of a resume for one mutant, asked by the drift check and then by the carry loop. It records
- * nothing; `index.carryRule.current.refused` is the only thing it adds to (R391), so the check passes its own set.
+ * nothing.
  * `covering` undefined: no green test covers the mutant now, and the answer is what WOULD carry if one did.
  */
 export function resumeCarryDecision(a: {

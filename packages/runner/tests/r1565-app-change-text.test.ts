@@ -38,6 +38,15 @@ describe("R1565: appChangeText", () => {
     expect(appChangeText(7, app(), other({ "src/A.al": "a\r\n" }))).toContain(
       "Only the line ends of its source differ",
     );
+    // Both at once: naming only the layout would refuse the user a second time.
+    expect(
+      appChangeText(7, app(), {
+        ...other({ "src/A.al": "a\r\n" }),
+        files: { "layouts/L.rdlc": "m" },
+      }),
+    ).toContain(
+      "layouts/L.rdlc (changed). The line ends of other source files differ too. To keep",
+    );
     expect(appChangeText(7, app(), app({ hash: "h2" }))).toContain(
       "No file differs, but the preprocessor symbols in the LethAL config do",
     );
