@@ -435,7 +435,11 @@ describe("R1565: a resume after an edit of the app", () => {
 
   // Red: drop the checks of a resume from `sameAppRun`: the user is sent to run 1, which its test app refuses.
   test("the older run measured today's app, but a resume would refuse it: it is not named", async () => {
-    for (const change of ["test_app_hash = 'other'", "carry_hidden = NULL"]) {
+    for (const change of [
+      "test_app_hash = 'other'",
+      "carry_hidden = NULL",
+      "backend = 'envtool'",
+    ]) {
       const run = await world();
       await run("strict", true);
       await run("lax", true);

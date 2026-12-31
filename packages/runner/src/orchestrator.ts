@@ -6306,8 +6306,8 @@ function resolveResume(
         carryableVerdicts: [...CARRYABLE_VERDICTS],
       })
       .find((r) => {
-        if (r.runId === refused || !r.carries || r.configFingerprint !== configFingerprint)
-          return false;
+        if (r.runId === refused || !r.carries) return false;
+        if (r.backend !== backendName || r.configFingerprint !== configFingerprint) return false;
         const row = cfg.store.getRun(r.runId);
         if (row === null || row.carryHidden === null || !sameAppState(appOf(row), appNow))
           return false;
