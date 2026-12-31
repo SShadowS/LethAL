@@ -129,9 +129,9 @@ The legs:
   keyed by the binary sha256, LethAL's probe code, bcVersion, the packages folder, alc, the cache dir and the `.gated`
   commit. This gate never does: it sets `LETHAL_V3_FRESH_PROBE=1` for every session it starts, and leg C calls
   `runV3ContractProbe` directly, so the figures below are always measured fresh. The update gate runs this gate.
-- C: the contract probe, 62 facts (`runV3ContractProbe`, `V3_LEG_C_FACTS`; the 62nd is `stale-buffer-served`, R1201, in the
-  history entry of 2026-12-31): 9 defect, 18 contract,
-  2 warn (`serve-keep-reasons`, and since R1461 `refusal-cause-parses`, below) and 8 capability (r9, below; capability since PR-114a), plus the carry fact `batch-sequential-carry`
+- C: the contract probe, 63 facts (`runV3ContractProbe`, `V3_LEG_C_FACTS`; the last two are `stale-buffer-served`, R1201, and
+  `dotnet-refusal-parses`, R1585, in the history entries of 2026-12-31): 9 defect, 18 contract,
+  3 warn (`serve-keep-reasons`, since R1461 `refusal-cause-parses`, below, and `dotnet-refusal-parses`) and 8 capability (r9, below; capability since PR-114a), plus the carry fact `batch-sequential-carry`
   (PR-340), `stop-groups` (PR-342), since PR-442 the 14 `entry-no-cross-*` facts and, since PR-452,
   `stop-groups-earlier-killer` (PR-256 amendments 6-7, invented ids 50790-50792): one fresh daemon, `testIsolation`
   test, three requests over a codeunit whose GLOBAL `TestPage` its first test leaves open. It reads `matches` only when
@@ -1140,6 +1140,13 @@ Leg T is judged against the committed alpha.2 baseline with the pinned keys over
   duplicate key, 4 TestPage, and R975's 6 Data Main `OnValidate` rows that read `no-coverage` by line attribution).
 
 ## History
+- 2026-12-31 (R1585): leg C goes from 62 to 63 facts with `dotnet-refusal-parses` (kind warn, invented id 50940, one fresh daemon, one
+  request). LethAL reads two texts of al-runner to say why a test that calls .NET was refused: the line at the start of an offline
+  run, and the refusal itself. The daemon gets an empty cache and no downloads, so both texts must come and must be read as
+  "offline" with the run's BC build. It needs no .NET helper: al-runner asks for the build's .NET version first. Anything else prints
+  `al-runner-v3-dotnet-refusal-moved` with the texts and fails nothing: LethAL then quotes al-runner's reason. A build
+  before aebcadde0 prints no start line, so it reads `diverged`. The text for a build that Microsoft's feed no longer has needs the
+  network; only a unit test pins it.
 - 2026-12-31 (R1201; spec `docs/superpowers/specs/2026-12-31-r1201-stale-buffer-fact.md`): leg C goes from 61 to 62 facts with
   `stale-buffer-served` (kind capability, invented ids 50880-50882, one fresh daemon, one request). It asks whether al-runner saves a
   record that was copied twice through one variable, as BC does, or raises "not up-to-date". It is gate-only, and the reading rides in

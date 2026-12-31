@@ -139,6 +139,10 @@ keep a file of equivalence marks, check each mark against the new report, and th
   - The line beside the score is new: it counts the survivors by state and says what to do next.
   - The console list of marked survivors is now two lists, "survivors that a test without a verdict reached" and "survivors near a
     test without a verdict". Each is shorter: 20 survivors and 3 tests per survivor, then how many more there are and where every row is.
+- **al-runner v3: LethAL says why tests that call .NET were not run** (R1585). al-runner refuses them all when it does not know which .NET
+  version the BC build uses, for example offline with a cache that lacks one file, or for a build that Microsoft no longer
+  publishes. The new warning `al-runner-v3-dotnet-refused` gives the number of tests for each cause and what to do, `notRunCauses.dotnet`
+  lists them, and an offline run says it at its start. A cause LethAL does not know is quoted. No verdict changes.
 
 ### Fixed
 

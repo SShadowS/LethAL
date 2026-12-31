@@ -16,6 +16,7 @@ import { writeFile } from "node:fs/promises";
 import { AlRunnerCoverageFrameError } from "../src/al-runner-coverage";
 import type { AlRunnerV3Config, V3EntriesStats } from "../src/al-runner-v3-backend";
 import {
+  DOTNET_REFUSAL_FACT,
   ENTRY_CARRY_PREFIX,
   LOGIN_REPLAY_FACT_ID,
   REFUSAL_CAUSE_FACT,
@@ -687,9 +688,10 @@ export const V3_DEFECT_FACTS = [
  * `midD` answer, so no new daemon; a `diverged` only prints `al-runner-v3-refusal-cause-moved`: the banner then lists
  * those tests as "cause not recognised"). R1201: 62, the fact `stale-buffer-served` (`STALE_BUFFER_FACT`, gate-only, outside
  * `V3_CAPABILITY_FACTS`; a build from before the fix that raises prints `al-runner-v3-stale-buffer-raises`, any other
- * `diverged` is a gate-fail).
+ * `diverged` is a gate-fail). R1585: 63, the warn fact `dotnet-refusal-parses` (`DOTNET_REFUSAL_FACT`, one more daemon; a
+ * `diverged` only prints `al-runner-v3-dotnet-refusal-moved`; builds before aebcadde0 print no start line and read so).
  */
-export const V3_LEG_C_FACTS = 62;
+export const V3_LEG_C_FACTS = 63;
 
 /** F4 (R639): leg C's per-fact log line, with `measured` whole. */
 export const legCFactLine = (f: {
@@ -703,7 +705,11 @@ export const legCFactLine = (f: {
  * `al-runner-v3-serve-keep-reason-moved` in the log and receipt lines and changes no outcome.
  * R1461: `refusal-cause-parses` prints its own code, `al-runner-v3-refusal-cause-moved`, the same way.
  */
-export const V3_WARN_FACTS: readonly string[] = ["serve-keep-reasons", REFUSAL_CAUSE_FACT];
+export const V3_WARN_FACTS: readonly string[] = [
+  "serve-keep-reasons",
+  REFUSAL_CAUSE_FACT,
+  DOTNET_REFUSAL_FACT,
+];
 
 /**
  * RC-2 (I-2): leg C's verdict. A contract fact must read `matches` and a defect fact (`defects`)
@@ -789,7 +795,9 @@ export function classifyLegC(
       const code =
         f.fact === REFUSAL_CAUSE_FACT
           ? "al-runner-v3-refusal-cause-moved"
-          : "al-runner-v3-serve-keep-reason-moved";
+          : f.fact === DOTNET_REFUSAL_FACT
+            ? "al-runner-v3-dotnet-refusal-moved" // R1585: only the words of the .NET warning
+            : "al-runner-v3-serve-keep-reason-moved";
       lines.push(`${code}: ${f.fact}: ${f.verdict}${m}`);
     } else if (f.verdict === "unmeasurable") {
       // R1000 review: a warn fact too, since an unmeasured serve-keep-reasons would let an unkept

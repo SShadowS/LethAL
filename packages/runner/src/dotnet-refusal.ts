@@ -1,0 +1,97 @@
+// R1585: why al-runner v3 refused tests that call .NET, read from al-runner's own texts: its line at the start of a run, and the
+// message of a refused test. LethAL never works out the state of al-runner's cache itself. A reworded reason is "not-determined"
+// with the text quoted, never silence.
+import { compareCodeUnits } from "@lethal/schemata";
+import { V3_NOT_RUN_SUFFIX } from "./al-runner-v3-backend";
+
+/**
+ * - `offline`: the file with the .NET version of the run's BC build is not in al-runner's cache, and downloads are off.
+ * - `withdrawn`: Microsoft's feed does not have that build (HTTP 404).
+ * - `not-determined`: any other reason, for example a .NET helper that is not built.
+ */
+export type DotnetCause =
+  | { readonly cause: "offline"; readonly build: string; readonly missingFile: string }
+  | { readonly cause: "withdrawn"; readonly build: string }
+  | { readonly cause: "not-determined"; readonly reason: string };
+
+export type DotnetRefusalGroup = DotnetCause & { readonly tests: readonly string[] };
+
+const START_LINE = /^warning: every DotNet call of this run will be refused: (.*)$/m;
+const REFUSED = /^NotRun: out-of-scope: dotnet-unavailable\b:? ?(?:DotNet '[^']*' )?/;
+const OF_BUILD = /^the \.NET runtime of BC build (\d+(?:\.\d+)+)'s service tier is not known: (.*)$/s;
+const NOT_CACHED = / is not in the artifact cache \((.+)\) and downloading is off\b/;
+const NOT_PUBLISHED = /: not found \(HTTP 404\)$/;
+
+function causeOf(reason: string): DotnetCause {
+  const [, build, why] = OF_BUILD.exec(reason) ?? [];
+  if (build !== undefined && why !== undefined) {
+    const missingFile = NOT_CACHED.exec(why)?.[1];
+    if (missingFile !== undefined) return { cause: "offline", build, missingFile };
+    if (NOT_PUBLISHED.test(why)) return { cause: "withdrawn", build };
+  }
+  return { cause: "not-determined", reason };
+}
+
+/** al-runner's line at the start of an offline run (from edge aebcadde0), or `undefined` when `text` has none. */
+export function dotnetStartCause(text: string): DotnetCause | undefined {
+  const reason = START_LINE.exec(text)?.[1]?.trim();
+  return reason === undefined ? undefined : causeOf(reason);
+}
+
+/** The cause of a test that al-runner refused because it could not run .NET; `undefined` for every other text. */
+export function dotnetRefusalOf(message: string): DotnetCause | undefined {
+  if (!REFUSED.test(message)) return undefined;
+  const [own = message] = message.split(V3_NOT_RUN_SUFFIX); // LethAL's own words come after al-runner's
+  return causeOf(own.replace(REFUSED, "").trim());
+}
+
+/** Tests by cause, the largest group first. */
+export function groupDotnetRefusals(
+  refused: ReadonlyMap<string, DotnetCause>,
+): readonly DotnetRefusalGroup[] {
+  const groups = new Map<string, { cause: DotnetCause; tests: string[] }>();
+  for (const [test, cause] of refused) {
+    const key = JSON.stringify(cause);
+    const hit = groups.get(key);
+    if (hit !== undefined) hit.tests.push(test);
+    else groups.set(key, { cause, tests: [test] });
+  }
+  return [...groups]
+    .sort(([a, x], [b, y]) => y.tests.length - x.tests.length || compareCodeUnits(a, b))
+    .map(([, g]) => ({ ...g.cause, tests: g.tests.sort(compareCodeUnits) }));
+}
+
+/** The cause in a few words, for a count. */
+export function dotnetCauseText(c: DotnetCause): string {
+  switch (c.cause) {
+    case "offline":
+      return `the .NET version of BC ${c.build} is not in al-runner's cache, and downloads are off`;
+    case "withdrawn":
+      return `Microsoft's feed does not have BC ${c.build} (HTTP 404), so its .NET version is not known`;
+    case "not-determined":
+      return `al-runner says: ${c.reason}`;
+  }
+}
+
+function advice(c: DotnetCause): string {
+  switch (c.cause) {
+    case "offline":
+      return ` Run once with "alRunnerV3.downloadDemoData": true, which works while Microsoft publishes that build; or put the missing file there from an installation of BC ${c.build}: ${c.missingFile}`;
+    case "withdrawn":
+      return ` Allowing downloads does not help. Set "alRunnerV3.bcVersion" to a build that Microsoft still publishes. Or run once with "alRunnerV3.downloadDemoData": false: al-runner then names the missing file, and you can put it there from an installation of BC ${c.build}.`;
+    case "not-determined":
+      return "";
+  }
+}
+
+/** One plain line at the start: al-runner prints its own in every such run, also when no test calls .NET. */
+export function dotnetStartLine(c: DotnetCause): string {
+  return `[lethal] A test that calls .NET will be refused in this run, and what only it would kill is not measured: ${dotnetCauseText(c)}.${advice(c)} (R1585)`;
+}
+
+/** The warning after a baseline in which al-runner refused tests for .NET. */
+export function dotnetRefusedWarning(groups: readonly DotnetRefusalGroup[]): string {
+  const total = groups.reduce((n, g) => n + g.tests.length, 0);
+  const each = groups.map((g) => `${g.tests.length}: ${dotnetCauseText(g)}.${advice(g)}`);
+  return `[lethal] al-runner-v3-dotnet-refused: al-runner refused ${total} test(s) at baseline because it could not run .NET. ${each.join(" ")} The tests are in the report's \`notRunCauses.dotnet\`; the survivors they could have killed say so in \`unjudged\` (R1585).`;
+}

@@ -349,6 +349,12 @@ import {
   targetOf,
 } from "./digest-inputs";
 import { type ArmAwareDiscovery, discoverTests, excludeNamedTests } from "./discovery";
+import {
+  type DotnetCause,
+  dotnetRefusalOf,
+  dotnetRefusedWarning,
+  groupDotnetRefusals,
+} from "./dotnet-refusal";
 import { EnvToolError, EnvToolNotStartedError } from "./env-tool";
 import {
   type EquivalenceMark,
@@ -12428,6 +12434,7 @@ async function runSessionBody(
     // R-422: the backslash-path warning fires once per session; every batch re-reads the same
     // manifest snapshot, so every batch would report the same changes.
     let appJsonPathsWarned = false;
+    let dotnetRefusedWarned = false; // R1585: every batch's baseline runs the whole suite
     // R727: once per run, before the FIRST target publish; warn only.
     let dependentsChecked = false;
     // R845: the dependents that read found ("name version", direct then transitive), for the U3
@@ -13318,6 +13325,20 @@ async function runSessionBody(
             );
           }
         };
+        // R1585: before the two stops below, which a run without .NET can reach.
+        const noDotnet = new Map<string, DotnetCause>();
+        for (const b of baseline) {
+          const cause = dotnetRefusalOf(b.verdict.failureMessage ?? "");
+          if (cause !== undefined) noDotnet.set(qualifiedTestName(b.ref), cause);
+        }
+        if (noDotnet.size > 0 && !dotnetRefusedWarned) {
+          dotnetRefusedWarned = true;
+          emit({
+            type: "warning",
+            code: "al-runner-v3-dotnet-refused",
+            message: dotnetRefusedWarning(groupDotnetRefusals(noDotnet)),
+          });
+        }
         if (greenTests.length === 0) {
           const note = noGreenBaselineNote(baseline, cfg.backend.baselineNote?.());
           // Review 5: an all-red batch still names its flips (no test covers anything now).

@@ -23,6 +23,8 @@ import {
   BURN_HUGE,
   BURN_RELATIVE_FACTOR,
   BURN_TRIES,
+  DOTNET_REFUSAL_FACT,
+  DOTNET_REFUSAL_TEST,
   EARLIER_KILLER_A,
   EARLIER_KILLER_B,
   LOGIN_REPLAY_FACT_ID,
@@ -807,6 +809,13 @@ const isCoverageRequest = (q: Record<string, unknown>): boolean =>
 const isTailCutRequest = (q: Record<string, unknown>): boolean =>
   Array.isArray(q.sourcePaths) && folderName(String(q.sourcePaths[0])) === TAIL_CUT_FACT;
 
+/** R1585: is this serve request the dotnet-refusal-parses fact's? */
+const isDotnetRequest = (q: Record<string, unknown>): boolean =>
+  Array.isArray(q.sourcePaths) && folderName(String(q.sourcePaths[0])) === DOTNET_REFUSAL_FACT;
+
+/** R1585: why an offline run of edge aebcadde0 with an empty cache refuses every .NET call. */
+const NO_DOTNET = `the .NET runtime of BC build ${BC}'s service tier is not known: Microsoft.Dynamics.Nav.Server.runtimeconfig.json of build ${BC} is not in the artifact cache (/c/runtimeconfig.json) and downloading is off; a run without --no-download caches it at its first DotNet call`;
+
 /** R1390: al-runner's refusals in the fixture, as measured on c45721d7d (the spec's texts 1 and 3). */
 const TAIL_CUT_HTTP =
   "NotRun: out-of-scope: an outbound HTTP request that a test handler does not answer: the runtime never opens a connection (ADR-027). To run the test, bind an [HttpClientHandler] that answers the request, or set TestHttpRequestPolicy = BlockOutboundRequests on the test codeunit to get BC's error for it";
@@ -906,6 +915,12 @@ function fakeServe(
           const a = loginFake.answer(req);
           errPush(a.stderr);
           for (const t of a.tests) emit(JSON.stringify({ type: "test", ...t }));
+          emit(JSON.stringify({ type: "summary", exitCode: 1 }));
+        } else if (req.command === "runTests" && isDotnetRequest(req)) {
+          errPush(`warning: every DotNet call of this run will be refused: ${NO_DOTNET}\n`);
+          const message = `NotRun: out-of-scope: dotnet-unavailable: DotNet 'System.AppContext' ${NO_DOTNET}`;
+          const t = { name: DOTNET_REFUSAL_TEST, status: "error", notRun: true, message };
+          emit(JSON.stringify({ type: "test", ...t }));
           emit(JSON.stringify({ type: "summary", exitCode: 1 }));
         } else if (
           req.command === "runTests" &&
@@ -1057,9 +1072,9 @@ describe("R645: the probe's v3 processes run in its scratch dir, not the caller'
     // PR-363: and one fresh daemon per family app, after serve-keep-reasons' own (now 4 + V3_KEEP_APP_FAMILIES)
     // PR-442: and the entry facts' two (login replay off, on); PR-452: and stop-groups-earlier-killer's; R1390: and tail-cut-keeps-rows' six
     // R1389: and serve-keep-clean's two per app, the main one included; R1427: and five for the coverage facts
-    // R1201: and stale-buffer-served's
+    // R1201: and stale-buffer-served's; R1585: and dotnet-refusal-parses'
     expect(serveCwds).toHaveLength(
-      14 +
+      15 +
         COVERAGE_DAEMONS +
         V3_KEEP_APP_FAMILIES +
         2 * (1 + V3_KEEP_APP_FAMILIES) +
@@ -1239,6 +1254,17 @@ describe("R612 serve-keep-reasons: a warn fact that pins V3_SERVE_SAFE_REFUSALS 
         "--dep",
         expect.stringMatching(/login-replay[\\/]login$/),
       ]),
+      // R1585: dotnet-refusal-parses', offline and with a helper that does not exist
+      [
+        ...serveArgv,
+        "--package-cache",
+        "/fake/deps",
+        "--bc-version",
+        BC,
+        "--no-download",
+        "--dotnet-sidecar",
+        expect.stringMatching(/no-dotnet-helper\.dll$/),
+      ],
     ]);
     const run = s.requests.filter(
       (q) =>
@@ -1248,6 +1274,7 @@ describe("R612 serve-keep-reasons: a warn fact that pins V3_SERVE_SAFE_REFUSALS 
         !isEarlierKillerRequest(q) &&
         !isStaleBufferRequest(q) &&
         !isTailCutRequest(q) &&
+        !isDotnetRequest(q) &&
         !isCoverageRequest(q) &&
         !isEntryRequest(q) &&
         !LoginReplayFake.handles(q) &&
@@ -1637,8 +1664,12 @@ describe("R612 serve-keep-reasons: a warn fact that pins V3_SERVE_SAFE_REFUSALS 
     expect(c.lines.join("\n")).toMatch(/infra-fail: serve-keep-reasons: unmeasurable/);
   });
 
-  test("V3_WARN_FACTS is exactly serve-keep-reasons and refusal-cause-parses (R1461), and the same divergence on a CONTRACT fact list would gate-fail", async () => {
-    expect([...V3_WARN_FACTS]).toEqual(["serve-keep-reasons", "refusal-cause-parses"]);
+  test("V3_WARN_FACTS is exactly serve-keep-reasons, refusal-cause-parses (R1461) and dotnet-refusal-parses (R1585), and the same divergence on a CONTRACT fact list would gate-fail", async () => {
+    expect([...V3_WARN_FACTS]).toEqual([
+      "serve-keep-reasons",
+      "refusal-cause-parses",
+      "dotnet-refusal-parses",
+    ]);
     const rows = {
       ...SERVE_ROWS,
       "Codeunit50671.CommitCall": { ...SERVE_ROWS["Codeunit50671.CommitCall"], message: "x" },
@@ -1751,6 +1782,8 @@ describe("§8 the contract probe", () => {
         "tail-cut-keeps-rows",
         // R1461
         "refusal-cause-parses",
+        // R1585
+        DOTNET_REFUSAL_FACT,
         // R1389
         "serve-keep-clean",
         // PR-442
@@ -1970,7 +2003,7 @@ describe("PR-114a: the eight capability facts", () => {
       LOGIN_REPLAY_FACT_ID,
     ])
       expect(r.facts.find((x) => x.fact === n)?.verdict, n).toBe("matches");
-    expect(r.facts.length).toBe(62);
+    expect(r.facts.length).toBe(63);
     expect(classifyLegC(r.facts, V3_DEFECT_FACTS, V3_LEG_C_FACTS).outcome).toBe("pass");
   });
 
@@ -2161,7 +2194,7 @@ describe("PR-114a: the eight capability facts", () => {
         seen.set(name, readFileSync(join(dir, "src", "Batch.Codeunit.al"), "utf8"));
       return def;
     });
-    expect(r.facts.length).toBe(62);
+    expect(r.facts.length).toBe(63);
     expect([...seen.keys()].sort()).toEqual([...V3_CAPABILITY_FACTS, V3_CARRY_FACT].sort());
     // PR-342: stop-groups' own AL, ids 50781-50785 (its own scratch folder, so the carry fact's 50780s do not meet it).
     const stopIds = [...(stopAl ?? "").matchAll(/^codeunit (\d+) /gm)].map((m) => Number(m[1]));
@@ -2751,7 +2784,7 @@ describe("§8 the contract probe, continued", () => {
       kind: "contract",
       verdict: "matches",
     });
-    expect(r.facts.length).toBe(62);
+    expect(r.facts.length).toBe(63);
     expect(classifyLegC(r.facts, V3_DEFECT_FACTS, V3_LEG_C_FACTS).outcome).toBe("pass");
   });
 
@@ -3100,7 +3133,7 @@ describe("R639 (pre-commitment r9): leg C's BC readings", () => {
   });
 
   // Red (PR-452): drop the `stopEarlierKillerFact` push in runV3ContractProbe, or set V3_LEG_C_FACTS back to 52.
-  test("P10 (R590, r13; PR-114a; PR-340; PR-342; PR-442; PR-452; R1390; R1389; R1427; R1434; PR-918; R1461; R1201): 62 facts, 9 defect, 18 contract, 2 warn (serve-keep-reasons, refusal-cause-parses), 33 capability-kind (4 coverage facts + 8 + the carry fact + stop-groups + stop-groups-earlier-killer + stale-buffer-served + tail-cut-keeps-rows + 14 entry facts + serve-keep-clean + login-replay); the old counts 61, 60, 59, 54, 53, 52, 38, 37, 36 and 28 are gate-fail", async () => {
+  test("P10 (R590, r13; PR-114a; PR-340; PR-342; PR-442; PR-452; R1390; R1389; R1427; R1434; PR-918; R1461; R1201; R1585): 63 facts, 9 defect, 18 contract, 3 warn (serve-keep-reasons, refusal-cause-parses, dotnet-refusal-parses), 33 capability-kind (4 coverage facts + 8 + the carry fact + stop-groups + stop-groups-earlier-killer + stale-buffer-served + tail-cut-keeps-rows + 14 entry facts + serve-keep-clean + login-replay); the old counts 61, 60, 59, 54, 53, 52, 38, 37, 36 and 28 are gate-fail", async () => {
     const r = await probe();
     const kinds = (k: string) => r.facts.filter((f) => f.kind === k).length;
     expect([
@@ -3109,8 +3142,9 @@ describe("R639 (pre-commitment r9): leg C's BC readings", () => {
       kinds("contract"),
       kinds("warn"),
       kinds("capability"),
-    ]).toEqual([62, 9, 18, 2, 33]);
-    expect(V3_LEG_C_FACTS).toBe(62);
+    ]).toEqual([63, 9, 18, 3, 33]);
+    expect(V3_LEG_C_FACTS).toBe(63);
+    expect(classifyLegC(r.facts, V3_DEFECT_FACTS, 62).outcome).toBe("gate-fail");
     expect(classifyLegC(r.facts, V3_DEFECT_FACTS, 61).outcome).toBe("gate-fail");
     expect(classifyLegC(r.facts, V3_DEFECT_FACTS, 60).outcome).toBe("gate-fail");
     expect(classifyLegC(r.facts, V3_DEFECT_FACTS, 59).outcome).toBe("gate-fail");
@@ -4730,6 +4764,7 @@ describe("PR-363: serve-keep-reasons' per-family apps, each on its own fresh dae
             !isEarlierKillerRequest(q) &&
             !isStaleBufferRequest(q) &&
             !isTailCutRequest(q) &&
+            !isDotnetRequest(q) &&
             !isCoverageRequest(q) &&
             !isEntryRequest(q) &&
             !LoginReplayFake.handles(q),
@@ -4920,7 +4955,7 @@ describe("R1427, R1431: the coverage facts ask as a baseline asks", () => {
     expect(factOf(r, "coverage-onrun-under-first-test")).toMatchObject({ verdict: "unmeasurable" });
     expect(factOf(r, "coverage-login-under-first-test")).toMatchObject({ verdict: "unmeasurable" });
     expect(factOf(r, "coverage-trigger-routes")).toMatchObject({ verdict: "matches" });
-    expect(r.facts.length).toBe(62);
+    expect(r.facts.length).toBe(63);
   });
 
   // Red: in coverageFacts' `answer`, drop `sumsDiffer`, or read a missing entry as an empty one; in `joined`, drop it.
