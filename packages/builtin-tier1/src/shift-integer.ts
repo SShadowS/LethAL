@@ -77,14 +77,14 @@ export const shiftInteger: MutationOperator = {
   targetNodeKinds: [ALNodeKind.integer_literal],
   producesNodeKinds: [ALNodeKind.integer_literal],
   // R196: the hang refusal resolves symbols (`hangCapableForMutatedNode` calls `resolveVarRef`).
-  requiresSemantic: ["symbol-table"],
+  requiresSemantic: ["symbol-table", "type-info"],
 
   targets(node: ALSyntaxNode, ctx: SemanticContext): boolean {
     return shifted(node, ctx) !== null;
   },
 
   refusesHangCapable(node: ALSyntaxNode, ctx: SemanticContext): boolean {
-    return shiftedBeforeHang(node) !== null && hangCapableForMutatedNode(node, ctx) !== null;
+    return shiftedBeforeHang(node, ctx) !== null && hangCapableForMutatedNode(node, ctx) !== null;
   },
 
   generate(node: ALSyntaxNode, ctx: SemanticContext): readonly MutationSpec[] {
@@ -154,14 +154,14 @@ export const shiftInteger: MutationOperator = {
 
 /** The shifted literal text, or `null` where this operator does not claim the site. */
 function shifted(node: ALSyntaxNode, ctx: SemanticContext): string | null {
-  const after = shiftedBeforeHang(node);
+  const after = shiftedBeforeHang(node, ctx);
   // R196: a value written to a variable an enclosing loop's condition reads is refused, and
   // counted per file through `refusesHangCapable` (R447).
   return after !== null && hangCapableForMutatedNode(node, ctx) === null ? after : null;
 }
 
 /** `shifted` without R196's hang check: every other check, in the same order (R447). */
-function shiftedBeforeHang(node: ALSyntaxNode): string | null {
+function shiftedBeforeHang(node: ALSyntaxNode, ctx: SemanticContext): string | null {
   if (node.rawKind !== ALNodeKind.integer_literal) return null;
   if (!inExecutableBody(node)) return null;
   if (inLoopCondition(node)) return null;
@@ -179,7 +179,26 @@ function shiftedBeforeHang(node: ALSyntaxNode): string | null {
 
   const value = Number.parseInt(node.text, 10);
   if (!Number.isSafeInteger(value) || value >= AL_MAX_INTEGER) return null;
+  if ((value === 255 || value === 65535) && overflowsTarget(value, parent, ctx)) return null;
   return String(value + 1);
+}
+
+/** The largest value of the two types whose limit an AL literal can pass (alc: `C := 256` is fine for a Char). */
+const LARGEST: ReadonlyMap<string, number> = new Map([
+  ["Byte", 255],
+  ["Char", 65535],
+]);
+
+/**
+ * R1533: `B := 256` to a Byte and `C := 65536` to a Char are AL0369. Only `:=`: alc accepts `B += 256` and `B = 256`.
+ * A target of unknown type (a field, an array element, a quoted name) keeps its mutant: one that does not compile is
+ * found and left out, and a refused good one is never seen again.
+ */
+function overflowsTarget(value: number, parent: ALSyntaxNode, ctx: SemanticContext): boolean {
+  if (parent.rawKind !== ALNodeKind.assignment_statement) return false;
+  if (!parent.children.some((c) => c.text === ":=")) return false;
+  const target = parent.namedChildren[0];
+  return target !== undefined && LARGEST.get(ctx.types.typeOf(target) ?? "") === value;
 }
 
 /**

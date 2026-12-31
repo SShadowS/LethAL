@@ -296,7 +296,7 @@ function v3Rows(rows: ReadonlyArray<Row>): SessionReport {
     schemaVersion: 3,
     backend: "al-runner-v3",
     preprocessorSymbols: [],
-    identityScheme: 50,
+    identityScheme: 51,
     sourceSha256: "s".repeat(64),
     testSourceSha256: "t".repeat(64),
     otherFiles: { app: {}, tests: {} },

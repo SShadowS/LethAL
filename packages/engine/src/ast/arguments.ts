@@ -124,3 +124,49 @@ export function exactArguments(call: ALSyntaxNode, count: number): readonly ALSy
 export function soleArgument(call: ALSyntaxNode): ALSyntaxNode | null {
   return exactArguments(call, 1)?.[0] ?? null;
 }
+
+/**
+ * R455: record and query builtins whose arguments NAME a field, by 1-based position ("every" means
+ * all of them). In such an argument the receiver's field wins over a local of the same name (alc
+ * 18.0.43), so the swap `R.SetRange(Value, Amount)` of `R.SetRange(Amount, Value)` is AL0166;
+ * BaseApp had 28 of them. Matched by METHOD NAME, on a member call and on an unqualified call (an
+ * implicit record), without resolving the receiver. That is conservative: a custom procedure or a
+ * value-taking overload with one of these names loses swap sites at those positions; it never
+ * gains a wrong one. The list is the measured set of builtins, not all of them. RecordRef's `Field`/`FieldIndex` take numbers, so they are not listed.
+ */
+const FIELD_POSITIONS: ReadonlyMap<string, "every" | 1> = new Map<string, "every" | 1>([
+  ...[
+    "calcfields",
+    "calcsums",
+    "setloadfields",
+    "addloadfields",
+    "setcurrentkey",
+    "setautocalcfields",
+    "loadfields",
+    "arefieldsloaded",
+  ].map((m) => [m, "every"] as const),
+  ...[
+    "setrange",
+    "setfilter",
+    "validate",
+    "testfield",
+    "fielderror",
+    "fieldno",
+    "fieldcaption",
+    "fieldname",
+    "fieldactive",
+    "getfilter",
+    "getrangemin",
+    "getrangemax",
+    "modifyall",
+    "setascending",
+    // R1533: `R.CopyFilter(Field, Dest.Field)` takes two arguments, and any record's field may be the second (alc).
+    "copyfilter",
+  ].map((m) => [m, 1] as const),
+]);
+
+/** Whether the 1-based argument `position` of a call to `method` (its name, quoted or not) names a field of the receiver. */
+export function namesFieldAt(method: string, position: number): boolean {
+  const at = FIELD_POSITIONS.get(method.replace(/^"(.*)"$/, "$1").toLowerCase());
+  return at === "every" || at === position;
+}

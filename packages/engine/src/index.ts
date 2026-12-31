@@ -59,8 +59,10 @@ export {
   argumentsReadable,
   countArguments,
   exactArguments,
+  namesFieldAt,
   soleArgument,
 } from "./ast/arguments";
+export { canonicalTypeText } from "./ast/type-text";
 export { fieldSegments, lastFieldChild, nameSegments } from "./ast/qualified-name";
 export type { ArmEvaluation } from "./ast/preproc-arms";
 
