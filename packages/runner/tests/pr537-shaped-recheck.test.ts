@@ -717,6 +717,8 @@ describe("PR-537: v3ShapedRecheckOf (cli wiring)", () => {
   const mainConfig = {
     shapedRecheck: { marker: true },
     recheck: { marker: true },
+    saveReport: async () => {},
+    rescueReportInputs: () => "",
   } as unknown as SessionConfig;
   const wire = async (
     alRunnerV3: Record<string, unknown>,
@@ -777,6 +779,9 @@ describe("PR-537: v3ShapedRecheckOf (cli wiring)", () => {
     expect(built).toEqual([join("/scratch", "shaped-recheck")]);
     expect(ran[0]?.shapedRecheck).toBeUndefined();
     expect(ran[0]?.recheck).toBeUndefined();
+    // R1587: nor what saves the user's report. Red: drop either strip.
+    expect(ran[0]?.saveReport).toBeUndefined();
+    expect(ran[0]?.rescueReportInputs).toBeUndefined();
     expect(ran[0]?.instrumentedDir).toBe(join("/scratch", "shaped-recheck-instrumented"));
   });
 

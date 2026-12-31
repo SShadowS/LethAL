@@ -980,6 +980,111 @@ describe("R1587: the first report is saved before the recheck, the finished stam
     expect(rebuilt.validity.executionContexts).toEqual(good?.validity.executionContexts ?? []);
   });
 
+  /** Fails under every mutant: what a nested run under `method` sees of both kinds. */
+  class KillingStub extends StubBackend {
+    override async run(ref: TestMethodRef, opts: RunOpts): Promise<TestVerdict> {
+      const v = await super.run(ref, opts);
+      return this.active === null ? v : { ...v, outcome: "fail", failureMessage: "Expected 1" };
+    }
+    private active: string | null = null;
+    override async activate(id: string | null): Promise<void> {
+      this.active = id;
+      await super.activate(id);
+    }
+  }
+
+  // Withheld kills are measured again on a resume; shaped survivors are CARRIED, and must be rechecked all the same.
+  test("a resume after a stop in the recheck answers both kinds, as an undisturbed run does", async () => {
+    await withProject(async (projectDir, root) => {
+      const shape = { name: "Sandbox Tests", id: "?", tests: 1, A: true, B: false };
+      const shaped = new Map([["sandbox tests", { ...shape, guards: [], carriers: [] }]]);
+      let nestedNo = 0;
+      const one = async (
+        store: ResultsStore,
+        o: { stopIn?: "recheck"; resume?: "last"; first?: SessionReport },
+      ) => {
+        let stop: (() => void) | undefined;
+        const targets: Record<string, number> = {};
+        const main = new StubBackend([], { serveEntries: true, refuse: 1 });
+        const { version, binarySha256 } = await main.runnerBuild();
+        const runner = (kind: string) => async (req: RecheckRequest) => {
+          targets[kind] = req.targets.length;
+          if (o.stopIn === kind) stop?.();
+          const nestedStore = new ResultsStore(":memory:");
+          nestedNo += 1;
+          try {
+            const nested = await runSession({
+              ...session(
+                projectDir,
+                root,
+                nestedStore,
+                new KillingStub([], { methodIsolation: true, serveEntries: true }),
+              ),
+              instrumentedDir: join(root, `nested-${nestedNo}`),
+              exactSites: new Set(req.targets.map((t) => recheckSiteKey(t.mutant))),
+            });
+            return {
+              rows: nested.mutants,
+              baseline: [{ name: "Sandbox Tests.T", outcome: "pass" as const }],
+              baselineElapsedMs: 1,
+              identity: {
+                version,
+                binarySha256,
+                sourceSha256: nested.sourceSha256,
+                dependencySourceSha256: nested.dependencySourceSha256,
+              },
+            } as never;
+          } finally {
+            nestedStore.close();
+          }
+        };
+        const report = await runSession({
+          ...session(projectDir, root, store, main),
+          recheck: { budgetSeconds: 30, runner: runner("recheck") },
+          shapedRecheck: { budgetSeconds: 30, runner: runner("shaped"), shaped, unparsed: [] },
+          registerStopSignal: (s) => {
+            stop = s;
+            return () => {};
+          },
+          ...(o.resume !== undefined ? { resume: o.resume } : {}),
+        });
+        return { report, targets };
+      };
+      const rows = (r: SessionReport) =>
+        r.mutants.map((m) => [m.mutantCode, m.verdict, m.killingTest]);
+      const [whole, store] = [new ResultsStore(":memory:"), new ResultsStore(":memory:")];
+      try {
+        const undisturbed = await one(whole, {});
+        expect(undisturbed.targets).toEqual({ recheck: 1, shaped: 2 });
+        expect(undisturbed.report.mutants.every((m) => m.verdict === "killed")).toBe(true);
+
+        const stopped = await one(store, { stopIn: "recheck" });
+        expect(stopped.report.recheckUnfinished).toEqual({
+          withheld: 1,
+          shaped: 2,
+          stoppedBy: "a SIGTERM or SIGINT (R955)",
+        });
+        expect(stopped.report.mutants.map((m) => m.verdict)).toEqual([
+          "error",
+          "survived",
+          "survived",
+        ]);
+
+        const resumed = await one(store, { resume: "last" });
+        expect(resumed.targets).toEqual({ recheck: 1, shaped: 2 });
+        expect(resumed.report.resumedFrom).toBeDefined();
+        expect(rows(resumed.report)).toEqual(rows(undisturbed.report));
+        expect(resumed.report.counts).toEqual(undisturbed.report.counts);
+        expect(resumed.report.mutationScore).toBe(undisturbed.report.mutationScore);
+        expect(resumed.report.recheckUnfinished).toBeUndefined();
+        expect([store.getRun(1)?.finished, store.getRun(2)?.finished]).toEqual([false, true]);
+      } finally {
+        whole.close();
+        store.close();
+      }
+    });
+  });
+
   test("the rescue text keeps carryDisabled, a Set, which plain JSON would write as {}", () => {
     const text = rescueText({ carryDisabled: new Set(["a", "b"]) } as never, []);
     expect(JSON.parse(text).statics.carryDisabled).toEqual(["a", "b"]);

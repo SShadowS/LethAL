@@ -3912,6 +3912,9 @@ export function v3NestedMethodRunner(
       backend: _backend,
       store: _store,
       instrumentedDir: _dir,
+      // R1587: the nested session's report is not the user's: it would write over `--out`, or beside the user's store.
+      saveReport: _saveReport,
+      rescueReportInputs: _rescue,
       // excludeTests stays in `base` (R488: the excluded look-alike tests are excluded in the nested run too).
       ...base
     } = a.mainConfig;
