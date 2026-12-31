@@ -337,11 +337,14 @@ import {
   InstalledAppsError,
   type InstalledAppsRead,
   type MicrosoftMode,
+  type NotCompared,
   appInputsOfPackage,
   changedInstalledIds,
   checkInstalled,
   dependencyFingerprint,
+  describeNotCompared,
   installedExclusions,
+  namesOfNotCompared,
   packageFolderReader,
   publishedPackageReader,
   readAppJsonId,
@@ -351,6 +354,12 @@ import {
   targetOf,
 } from "./digest-inputs";
 import { type ArmAwareDiscovery, discoverTests, excludeNamedTests } from "./discovery";
+import {
+  type DotnetCause,
+  dotnetRefusalOf,
+  dotnetRefusedWarning,
+  groupDotnetRefusals,
+} from "./dotnet-refusal";
 import { EnvToolError, EnvToolNotStartedError } from "./env-tool";
 import {
   type EquivalenceMark,
@@ -5796,8 +5805,9 @@ const CARRY_UNTRUSTED_WHY =
   "recorded no list of the sites it numbered no identity ordinal for (it ran before R442, or stopped before generation), so any of its keys may name another mutant in this run";
 
 /** R247: why no verdict crosses a test-app change, said the same way on every path. */
-const TEST_APP_WHY =
-  "A verdict measured against one test app says nothing about another: a changed test is exactly what might kill a survivor or spare a kill. A different identity means another build of the test app: its content changed (a source, entry, version or manifest field), or, on a BC server, the same source was built again from a folder that lists its files in another order (one file saved again can be enough, R1445); or a prior recorded in the pre-R1234 form. A recompile that changes only the build timestamp no longer counts as a different test app (R1234)";
+const TEST_APP_ANOTHER =
+  "A verdict measured against one test app says nothing about another: a changed test is exactly what might kill a survivor or spare a kill";
+const TEST_APP_WHY = `${TEST_APP_ANOTHER}. A different identity means another build of the test app: its content changed (a source, entry, version or manifest field), or, on a BC server, the same source was built again from a folder that lists its files in another order (one file saved again can be enough, R1445); or a prior recorded in the pre-R1234 form. A recompile that changes only the build timestamp no longer counts as a different test app (R1234)`;
 
 /**
  * R247: refuses to carry any verdict of `row` unless it measured against THIS session's test app.
@@ -5844,9 +5854,10 @@ function assertSameTestApp(
     `${flag}: run ${row.id} was measured against test app ${describeTestApp(row.testAppHash)}${recordedTestAppNote(
       row.testAppHash,
       row.testAppProven,
+      row.testAppUnprovenWhy,
     )}, and this session's test app is ${describeTestApp(testAppHash)}${
       testAppHash === undefined ? ` (${TEST_APP_UNPROVEN})` : ""
-    }.${revoked}${note} ${TEST_APP_WHY}, so none of its verdicts is carried (R247, R495${note === "" ? "" : ", R601"}).${oldForm}${wayBack} Drop the resume flag to run from scratch.`,
+    }.${revoked}${note} ${row.testAppUnprovenWhy === null ? TEST_APP_WHY : TEST_APP_ANOTHER}, so none of its verdicts is carried (R247, R495${note === "" ? "" : ", R601"}).${oldForm}${wayBack} Drop the resume flag to run from scratch.`,
   );
 }
 
@@ -6047,8 +6058,9 @@ function oldFormSentence(prior: string | null | undefined, current: string | und
 }
 
 /** R495: what a recorded run's test-app identity is worth, for a refusal or warning. */
-function recordedTestAppNote(hash: string | null, proven: boolean): string {
+function recordedTestAppNote(hash: string | null, proven: boolean, why: string | null): string {
   if (hash === null) {
+    if (why !== null) return ` (it recorded none: ${why})`;
     return " (it recorded none: its test app was not proven installed, or it ran before R247)";
   }
   return proven ? "" : ` (${TEST_APP_UNPROVEN})`;
@@ -10678,6 +10690,7 @@ async function runSessionBody(
     testDigests,
     testDigestParts,
     testDigestDependencies,
+    testDigestNotCompared,
     digestedSource,
     testDigestInstalled,
     closedWorld: pendingClosedWorld,
@@ -12264,6 +12277,7 @@ async function runSessionBody(
     // fingerprint, and a session WITHOUT a hook takes that fingerprint HERE, under the lease, never
     // from the pre-lease walk: another lease holder may have published a dependency while this
     // session waited. Before the batch loop, so before any carry or snapshot reuse.
+    let testAppUnprovenWhy: string | undefined;
     if (envPublishes === undefined) {
       if (isLocalRunner(buildBackend.kind)) {
         // No lease and no server: taken before the run row and recorded with it.
@@ -12281,8 +12295,9 @@ async function runSessionBody(
           "why" in got
             ? `its dependencies could not be fingerprinted under the lease: ${got.why}`
             : pre !== undefined && pre !== got.deps
-              ? `a dependency changed while this session waited for the lease (its digests were taken over dependencies ${pre}, and under the lease they are ${got.deps})`
+              ? `${describeNotCompared(got.notCompared ?? [], testDigestNotCompared) ?? "a dependency changed while this session waited for the lease"} (its digests were taken over dependencies ${pre}, and under the lease they are ${got.deps})`
               : undefined;
+        testAppUnprovenWhy = why;
         if (why === undefined && "deps" in got && provenTestAppBytes !== undefined) {
           cfg.store.setRunTestAppHash(
             runId,
@@ -12297,7 +12312,7 @@ async function runSessionBody(
           };
         } else {
           // In one step: no identity, no digests, one warning; `historyTestApp` stays undefined.
-          cfg.store.setRunTestAppHash(runId, null, false, null);
+          cfg.store.setRunTestAppHash(runId, null, false, null, why);
           if (testDigests !== undefined) {
             cfg.store.clearRunTestDigests(runId);
             warnNoTestDigests(
@@ -12348,7 +12363,7 @@ async function runSessionBody(
       const prior = cfg.store.getRun(resolvedResume.runId);
       const reason =
         historyTestApp === undefined
-          ? "this session's test app is not proven: a dependency changed while it waited for the lease, or could not be read"
+          ? `this session's test app is not proven: ${testAppUnprovenWhy ?? "a dependency changed while it waited for the lease, or could not be read"}`
           : prior?.testAppProven !== true ||
               !resumableTestApp(
                 prior.testAppHash,
@@ -12360,7 +12375,11 @@ async function runSessionBody(
             : prior.testAppDeps === null
               ? "it recorded no dependency fingerprint (it ran before R496, or its fingerprint could not be taken)"
               : prior.testAppDeps !== historyTestApp.deps
-                ? `the test app's dependencies changed (${prior.testAppDeps}, now ${historyTestApp.deps}) (or LethAL changed how it fingerprints System, R1230: a run recorded before it cannot be resumed; start a fresh run)`
+                ? `the test app's dependencies changed (${prior.testAppDeps}, now ${historyTestApp.deps}) (or LethAL changed how it fingerprints System, R1230: a run recorded before it cannot be resumed; start a fresh run). A dependency without AL source that was built again counts as changed, whatever changed in it (R1582)${
+                    historyTestApp.notCompared === undefined
+                      ? ""
+                      : `. These hold no AL source and cannot be compared with an earlier download, which alone can be the reason: ${namesOfNotCompared(historyTestApp.notCompared)}`
+                  }`
                 : undefined;
       if (reason !== undefined) {
         throw new TestAppRepublishedError(
@@ -12464,6 +12483,7 @@ async function runSessionBody(
     // R-422: the backslash-path warning fires once per session; every batch re-reads the same
     // manifest snapshot, so every batch would report the same changes.
     let appJsonPathsWarned = false;
+    let dotnetRefusedWarned = false; // R1585: every batch's baseline runs the whole suite
     // R727: once per run, before the FIRST target publish; warn only.
     let dependentsChecked = false;
     // R845: the dependents that read found ("name version", direct then transitive), for the U3
@@ -13354,6 +13374,20 @@ async function runSessionBody(
             );
           }
         };
+        // R1585: before the two stops below, which a run without .NET can reach.
+        const noDotnet = new Map<string, DotnetCause>();
+        for (const b of baseline) {
+          const cause = dotnetRefusalOf(b.verdict.failureMessage ?? "");
+          if (cause !== undefined) noDotnet.set(qualifiedTestName(b.ref), cause);
+        }
+        if (noDotnet.size > 0 && !dotnetRefusedWarned) {
+          dotnetRefusedWarned = true;
+          emit({
+            type: "warning",
+            code: "al-runner-v3-dotnet-refused",
+            message: dotnetRefusedWarning(groupDotnetRefusals(noDotnet)),
+          });
+        }
         if (greenTests.length === 0) {
           const note = noGreenBaselineNote(baseline, cfg.backend.baselineNote?.());
           // Review 5: an all-red batch still names its flips (no test covers anything now).
@@ -16730,6 +16764,8 @@ async function testAppIdentity(
   testDigestInstalled?: InstalledAppsRead;
   /** R496 F9: the full dependency fingerprint the digests were taken over. */
   testDigestDependencies?: string;
+  /** The packages in that fingerprint that could not be compared (R1582). */
+  testDigestNotCompared?: readonly NotCompared[];
   digestedSource?: DigestedSource;
   /** R601 (review I3): why this session is open-world, when it is (no `closedWorld`). */
   openWorldWhy?: string;
@@ -16827,6 +16863,7 @@ async function testAppIdentity(
     testDigests: got.digests,
     testDigestParts: got.parts,
     testDigestDependencies: got.dependencies,
+    testDigestNotCompared: got.notCompared,
     digestedSource: got.source,
     ...(installed !== undefined ? { testDigestInstalled: installed } : {}),
     ...(c !== undefined
@@ -16913,6 +16950,7 @@ async function testAppDependencies(
   pkg: Uint8Array | "not-published",
   source: ReadonlyMap<string, Buffer>,
   onPackages?: (packages: DependencyPackages) => void,
+  onNotCompared?: (packages: readonly NotCompared[]) => void,
 ): Promise<string> {
   const fetchPackage = cfg.backend.fetchPublishedAppPackage?.bind(cfg.backend);
   const published = pkg !== "not-published";
@@ -16946,6 +16984,7 @@ async function testAppDependencies(
     await targetOf(cfg.projectDir, source),
     zipsDir !== undefined ? sourceZipReader(zipsDir) : undefined,
     onPackages,
+    onNotCompared,
   );
 }
 
@@ -16954,13 +16993,26 @@ async function takeTestAppDependencies(
   cfg: SessionConfig,
   pkg: Uint8Array | "not-published",
   source: ReadonlyMap<string, Buffer>,
-): Promise<Pick<TestAppIdentity, "deps" | "packages"> | { readonly why: string }> {
+): Promise<Pick<TestAppIdentity, "deps" | "packages" | "notCompared"> | { readonly why: string }> {
   try {
     let packages: DependencyPackages | undefined;
-    const deps = await testAppDependencies(cfg, pkg, source, (p) => {
-      packages = p;
-    });
-    return { deps, ...(packages !== undefined ? { packages } : {}) };
+    let notCompared: readonly NotCompared[] = [];
+    const deps = await testAppDependencies(
+      cfg,
+      pkg,
+      source,
+      (p) => {
+        packages = p;
+      },
+      (n) => {
+        notCompared = n;
+      },
+    );
+    return {
+      deps,
+      ...(packages !== undefined ? { packages } : {}),
+      ...(notCompared.length > 0 ? { notCompared } : {}),
+    };
   } catch (err) {
     if (!(err instanceof DependencyUnreadableError)) throw err;
     return { why: err.message };
@@ -17003,6 +17055,8 @@ async function digestsOf(
       readonly parts: TestDigestParts;
       /** The FULL fingerprint the digests were taken over (the parts keep only 16 hex), for F9. */
       readonly dependencies: string;
+      /** The packages in it that could not be compared (R1582); none when `takenDependencies` was handed in. */
+      readonly notCompared: readonly NotCompared[];
       readonly source: DigestedSource;
     }
   | { readonly why: string }
@@ -17021,9 +17075,18 @@ async function digestsOf(
     const inputs = published
       ? { ...appInputsOfPackage(sources.pkg), text: String(xml) }
       : await readAppJsonInputs(cfg.testDir);
+    let notCompared: readonly NotCompared[] = [];
     const dependencies =
       takenDependencies ??
-      (await testAppDependencies(cfg, published ? sources.pkg : "not-published", source));
+      (await testAppDependencies(
+        cfg,
+        published ? sources.pkg : "not-published",
+        source,
+        undefined,
+        (n) => {
+          notCompared = n;
+        },
+      ));
     const testFiles = await testFilesDigest(
       cfg.testDir,
       [...(cfg.excludeOutputs ?? []), ...(cfg.configPath !== undefined ? [cfg.configPath] : [])],
@@ -17048,6 +17111,7 @@ async function digestsOf(
       digests,
       parts,
       dependencies,
+      notCompared,
       source: {
         manifest: [published ? "NavxManifest.xml" : "app.json", inputs.text],
         ...(published ? { files: sources.files } : {}),

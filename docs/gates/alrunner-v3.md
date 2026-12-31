@@ -161,9 +161,9 @@ The legs:
   keyed by the binary sha256, LethAL's probe code, bcVersion, the packages folder, alc, the cache dir and the `.gated`
   commit. This gate never does: it sets `LETHAL_V3_FRESH_PROBE=1` for every session it starts, and leg C calls
   `runV3ContractProbe` directly, so the figures below are always measured fresh. The update gate runs this gate.
-- C: the contract probe, 62 facts (`runV3ContractProbe`, `V3_LEG_C_FACTS`; the 62nd is `stale-buffer-served`, R1201, in the
-  history entry of 2026-12-31): 9 defect, 18 contract,
-  2 warn (`serve-keep-reasons`, and since R1461 `refusal-cause-parses`, below) and 8 capability (r9, below; capability since PR-114a), plus the carry fact `batch-sequential-carry`
+- C: the contract probe, 63 facts (`runV3ContractProbe`, `V3_LEG_C_FACTS`; the last two are `stale-buffer-served`, R1201, and
+  `dotnet-refusal-parses`, R1585, in the history entries of 2026-12-31): 9 defect, 18 contract,
+  3 warn (`serve-keep-reasons`, since R1461 `refusal-cause-parses`, below, and `dotnet-refusal-parses`) and 8 capability (r9, below; capability since PR-114a), plus the carry fact `batch-sequential-carry`
   (PR-340), `stop-groups` (PR-342), since PR-442 the 14 `entry-no-cross-*` facts and, since PR-452,
   `stop-groups-earlier-killer` (PR-256 amendments 6-7, invented ids 50790-50792): one fresh daemon, `testIsolation`
   test, three requests over a codeunit whose GLOBAL `TestPage` its first test leaves open. It reads `matches` only when
@@ -1205,6 +1205,15 @@ Leg T is judged against the committed alpha.2 baseline with the pinned keys over
   duplicate key, 4 TestPage, and R975's 6 Data Main `OnValidate` rows that read `no-coverage` by line attribution).
 
 ## History
+- 2026-12-31 (R1585): leg C goes from 62 to 63 facts with `dotnet-refusal-parses` (kind warn, invented id 50940, one fresh daemon, one
+  request). LethAL reads two texts of al-runner to say why a test that calls .NET was refused: the line at the start of an offline
+  run, and the refusal itself. The daemon gets an empty cache and no downloads, so both texts must come and must be read as
+  "offline" with the run's BC build. It needs no .NET helper: al-runner asks for the build's .NET version first. Anything else prints
+  `al-runner-v3-dotnet-refusal-moved` with the texts and fails nothing: LethAL then quotes al-runner's reason. A build
+  before aebcadde0 prints no start line, so it reads `diverged`. When the test does not get as far as .NET, for example because the app
+  does not load, the fact reads `unmeasurable` with what came instead, an `infra-fail`. The text for a build that Microsoft's feed no longer has needs the
+  network; only a unit test pins it. Measured with leg C alone, as predicted: edge-aebcadde0 `matches`; edge-add508f78 `diverged` with that
+  line (no start line, and its refusal says "sidecar not built"), and the leg passes on both.
 - 2026-12-31 (R1584: the report names the dependency packages a run used): **PASS, all 30 legs, at 57551b2ce on edge-aebcadde0,** as pre-committed. The whole log equals that of the gate for R1565 (below) apart from
   times, fresh seeds and the `timings` lines that a report folder brings: no verdict, count, warning set or baseline moved. The gate does not check the new field `dependencyPackages`, so each leg's report was kept
   (`LETHAL_ITEST_V3_REPORT_DIR`) and read: leg T lists Library Assert, D1 and D1c list the same packages as each other, and every other report has an empty list. Log: `/coord/handoff/PR-1016/gate-v3-57551b2ce.log`.

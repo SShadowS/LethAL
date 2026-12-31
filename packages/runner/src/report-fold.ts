@@ -8,6 +8,7 @@ import { type ChangedTestsRecord, foldChangedTests } from "./changed-tests-repor
 import type { ConfirmGiven, ConfirmRecord } from "./confirm";
 import type { DependencyPackages } from "./dependency-packages";
 import type { DependencyReportSourceRecord } from "./dependency-report-source";
+import { type DotnetCause, dotnetRefusalOf, groupDotnetRefusals } from "./dotnet-refusal";
 import type { EquivalenceMark } from "./equivalence-marks";
 import type { PruneAuditReport, RunEvent } from "./events";
 import {
@@ -58,7 +59,8 @@ export class NotRunCausesSumError extends Error {
 /**
  * R1461: group the not-run tests by the cause in their refusal text. `messages` holds every not-run row's text per
  * test. A test whose rows all parse to ONE cause joins the group (codeunit, earlier test, changed, name); any other
- * test (timeout, another refusal, a reworded or conflicting text, no text) is `notRecognised`.
+ * test (timeout, another refusal, a reworded or conflicting text, no text) is `notRecognised`. R1585: a test whose rows
+ * are all .NET refusals is in `dotnet`, under the cause of its first row.
  */
 export function groupNotRunCauses(
   notRun: readonly string[],
@@ -66,8 +68,15 @@ export function groupNotRunCauses(
 ): NotRunCauses {
   const groups = new Map<string, { g: Omit<NotRunCauseGroup, "tests">; tests: string[] }>();
   const notRecognised: string[] = [];
+  const noDotnet = new Map<string, DotnetCause>();
   for (const test of notRun) {
-    const causes = (messages.get(test) ?? []).map(parseEarlierTestCause);
+    const texts = messages.get(test) ?? [];
+    const [refusal, ...others] = texts.map(dotnetRefusalOf);
+    if (refusal !== undefined && others.every((o) => o !== undefined)) {
+      noDotnet.set(test, refusal);
+      continue;
+    }
+    const causes = texts.map(parseEarlierTestCause);
     const [first] = causes;
     const same =
       first !== undefined &&
@@ -99,12 +108,19 @@ export function groupNotRunCauses(
         compareCodeUnits(a.changed, b.changed) ||
         compareCodeUnits(a.name, b.name),
     );
-  return { groups: sorted, notRecognised: notRecognised.sort(compareCodeUnits) };
+  return {
+    groups: sorted,
+    ...(noDotnet.size > 0 ? { dotnet: groupDotnetRefusals(noDotnet) } : {}),
+    notRecognised: notRecognised.sort(compareCodeUnits),
+  };
 }
 
 /** R1461: throws `NotRunCausesSumError` unless every `notRunAtBaseline` test is in exactly one place. */
 export function checkNotRunCausesSum(causes: NotRunCauses, notRun: readonly string[]): void {
-  const seen = [...causes.groups.flatMap((g) => g.tests), ...causes.notRecognised];
+  const seen = [
+    ...[...causes.groups, ...(causes.dotnet ?? [])].flatMap((g) => g.tests),
+    ...causes.notRecognised,
+  ];
   const dup = seen.find((t, i) => seen.indexOf(t) !== i);
   if (dup !== undefined) throw new NotRunCausesSumError(`not-run cause: test ${dup} appears twice`);
   const want = new Set(notRun);

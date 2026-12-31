@@ -309,6 +309,7 @@ import {
 } from "./baseline-snapshot";
 import type { BuildTools } from "./build-inputs";
 import { monoNow } from "./clock";
+import { dotnetStartCause, dotnetStartLine } from "./dotnet-refusal";
 import { ServiceFolders } from "./extracted-builds";
 import {
   KNOWN_HANGS_ENV,
@@ -4959,6 +4960,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   /** R1435: a process of this session ran without demo data, or with another build's. */
   private demoDataNotOwn = false;
   private demoMayDownloadWarned = false;
+  private dotnetStartSaid = false; // R1585
 
   /**
    * R885: before the first al-runner call, one informational line when v3 may download the demo
@@ -4979,6 +4981,12 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     this.demoDataNotOwn ||= outputs.some(v3DemoDataNotOwn);
     this.demoDataCame ||= outputs.some(v3DemoDataCame);
     for (const text of outputs) {
+      const noDotnet = this.dotnetStartSaid ? undefined : dotnetStartCause(text);
+      if (noDotnet !== undefined) {
+        this.dotnetStartSaid = true;
+        // Plain text without a code: no test may call .NET. The warning comes with the first refused one (R1585).
+        console.error(dotnetStartLine(noDotnet));
+      }
       // v3 prints this line itself when it really starts the download (not when the cache holds the
       // data, not with --no-download), so the notice is never a guess. It reaches us when the call
       // ends: a one-shot call is read after it exits, serve after each request (ponytail: not live).
@@ -5050,6 +5058,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       this.helperFolderWarned = false;
       this.demoDownloadWarned = false;
       this.demoMayDownloadWarned = false;
+      this.dotnetStartSaid = false;
       // PR-244: the near-miss and storm warnings are per session too.
       this.nearMissChecked.clear();
       this.nearMissKnownShown.clear();

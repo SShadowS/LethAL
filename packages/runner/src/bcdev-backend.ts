@@ -821,7 +821,7 @@ export class BcDevMcpBackend implements ExecutionBackend {
       readControl: () =>
         this.fetchPublishedAppPackage({ publisher: "LethAL", name: "LethAL Control" }),
       controlVersion: () => verifier.fetchControlVersion(),
-      installed: (appId) => verifier.fetchInstalledVersions(appId),
+      installed: (appId) => verifier.fetchInstalledPackages(appId),
     };
   }
 

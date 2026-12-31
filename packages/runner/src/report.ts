@@ -25,6 +25,7 @@ import { type ChangedTestsRecord, RUN_AGAIN, changedTestsLines } from "./changed
 import type { ConfirmRecord } from "./confirm";
 import type { DependencyPackages } from "./dependency-packages";
 import type { DependencyReportSourceRecord } from "./dependency-report-source";
+import { type DotnetRefusalGroup, dotnetCauseText } from "./dotnet-refusal";
 import {
   EQUIVALENCE_MARKS_FILENAME,
   type EquivalenceMarkReport,
@@ -2033,6 +2034,8 @@ export interface NotRunCauseGroup {
 }
 export interface NotRunCauses {
   readonly groups: readonly NotRunCauseGroup[];
+  /** R1585: the tests al-runner refused because it could not run .NET, by cause. Absent when there are none. */
+  readonly dotnet?: readonly DotnetRefusalGroup[];
   readonly notRecognised: readonly string[];
 }
 
@@ -2482,7 +2485,8 @@ export interface SessionReport {
    * R1461: why the `notRunAtBaseline` tests were not run, read from the head of v3's refusal text (the tail is never
    * read). Present on an al-runner-v3 report when `notRunAtBaseline` is non-empty. A group is the tests refused
    * because one earlier test of their codeunit changed one number sequence or isolated storage key; `notRecognised`
-   * holds every other test of the list (timeouts, other refusals, a reworded text). Groups add up with `notRecognised`
+   * holds every other test of the list (timeouts, other refusals, a reworded text). `dotnet` (R1585) holds the tests
+   * refused because al-runner could not run .NET. Groups add up with `dotnet` and `notRecognised`
    * to `notRunAtBaseline` exactly (the fold throws otherwise). Groups sorted by size descending, then by codeunit,
    * earlier test and name; every test list sorted. A regrouping of names already listed: no verdict moves.
    */
@@ -5402,7 +5406,9 @@ export function unjudgedSurvivorLines(
 export function notRunCausesLines(r: Pick<SessionReport, "notRunCauses">): string[] {
   const c = r.notRunCauses;
   if (c === undefined) return [];
-  const total = c.groups.reduce((n, g) => n + g.tests.length, 0) + c.notRecognised.length;
+  const dotnet = c.dotnet ?? [];
+  const total =
+    [...c.groups, ...dotnet].reduce((n, g) => n + g.tests.length, 0) + c.notRecognised.length;
   const lines = [`${total} test(s) were not run at baseline (notRunCauses, R1461)`];
   const big = c.groups.filter((g) => g.tests.length >= 2);
   for (const g of big.slice(0, 5)) {
@@ -5411,6 +5417,8 @@ export function notRunCausesLines(r: Pick<SessionReport, "notRunCauses">): strin
     );
   }
   if (big.length > 5) lines.push(`and ${big.length - 5} more group(s) of 2 or more tests`);
+  for (const g of dotnet)
+    lines.push(`${g.tests.length} test(s) call .NET: ${dotnetCauseText(g)} (R1585)`);
   if (c.notRecognised.length > 0) {
     lines.push(`${c.notRecognised.length} not-run test(s): cause not recognised`);
   }

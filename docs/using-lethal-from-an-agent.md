@@ -286,7 +286,19 @@ file. With the key absent, LethAL uses the sidecar the update script built besid
 build (`<build folder>/dotnet-sidecar/AlDotNetSidecar.dll`, named in `.gated`).
 **Passing no sidecar does not switch .NET off (R1351).** With the key set to `false`, or with no sidecar to pass, al-runner
 picks its own: the file beside its binary, whatever its sha256, else the helper inside its own binary, which it builds once
-into its cache with the installed .NET 8 SDK. Without that SDK, a test that reaches a .NET type is refused (`dotnet-unavailable`). So:
+into its cache with the installed .NET 8 SDK. Without that SDK, a test that reaches a .NET type is refused (`dotnet-unavailable`).
+**al-runner must also know which .NET version the BC build uses (R1585).** It reads that from a file of the build in its cache, and
+downloads the file at the first .NET call. If it cannot get the file, it refuses every test that calls .NET. Then LethAL prints the
+warning `al-runner-v3-dotnet-refused` once per run, with the number of tests for each cause and what to do:
+- `offline`: the file is not in the cache, and `downloadDemoData` is `false`. Run once with `true`, or copy the file to the path in the
+  warning, from an installation of that BC build. An offline run also says this once after its first call to al-runner, even when no test calls .NET;
+- `withdrawn`: Microsoft no longer publishes that build. Set `alRunnerV3.bcVersion` to one that it does publish, or copy the file there yourself;
+- `not-determined`: another reason, in al-runner's own words.
+
+After you copy the file, start a new run: a `--resume` can keep the old refusals. The file gives only the .NET version. A test that uses one
+of BC's own assemblies also needs that assembly, from a folder in `assemblyProbingPaths`.
+
+For the sidecar this means:
 - a sidecar beside the binary that no longer has the sha256 `.gated` recorded stops the run (`al-runner-v3-dotnet-sidecar-changed`),
   also with `false`: al-runner would load a file that no gate measured. Put the recorded file back, gate the build again, or name a sidecar;
 - a missing one is the warning `al-runner-v3-dotnet-sidecar-unusable` (none with `false`): the run goes on with the helper inside the binary;
@@ -640,8 +652,10 @@ placeholder), when no other code ran just before it. A lost answer looks the sam
   permission refusals and tests whose body never ran.
 - **Why they did not run (al-runner-v3, R1461):** `notRunCauses` groups the same tests by cause. A group is the tests
   al-runner refused because one earlier test of their codeunit changed a number sequence or an isolated storage key
-  that existed before it (`codeunit`, `earlierTest`, `changed`, `name`, `tests`). `notRecognised` holds every other test
-  of the list: timeouts, other refusals, and any refusal text LethAL does not recognise. The groups and `notRecognised`
+  that existed before it (`codeunit`, `earlierTest`, `changed`, `name`, `tests`). `dotnet` (R1585, only when there are such
+  tests) holds the tests refused because al-runner could not run .NET, by `cause`: `offline`, `withdrawn` or
+  `not-determined`. `notRecognised` holds every other test
+  of the list: timeouts, other refusals, and any refusal text LethAL does not recognise. The three
   add up to `notRunAtBaseline` exactly. The banner prints the total, up to 5 groups of 2 or more tests, and the
   "cause not recognised" count. It is read from al-runner's message text, so a reworded text lands in `notRecognised`.
   It only regroups names already listed: no verdict and no count changes.
@@ -1437,7 +1451,11 @@ upgrade carries nothing on `--resume` and re-runs every baseline. The runs it re
 AND its dependency fingerprint: every app the test app depends on, transitive ones too, hashed by
 the package the server holds, each with exactly one installed row at that version. A session lends
 to another only when both are equal, so a library the tests depend on that was rebuilt between two
-runs (same id and version, other bytes) carries nothing across. Where the fingerprint is taken:
+runs (same id and version, other bytes) carries nothing across. On a BC server a dependency without `.al` source is not compared by its
+bytes, because BC writes it anew at each download, but by its contents, its build time and the installed app's package id (R1582):
+built again counts as changed. If the build time or the id is missing it counts as changed every time; the refusal of `--resume` names it, and so
+does the warning when the run itself saw it change (a session with a hook reads it once, so it warns of nothing).
+Where the fingerprint is taken:
 - bcdev without a hook: under the lease, from the served test-app package's manifest (a package
   without `.al` source is not proven at all since R932, so it gets no fingerprint). If a dependency changed while the session waited for
   the lease, so that its pre-lease digests no longer match, the run keeps neither its identity nor

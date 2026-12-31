@@ -52,6 +52,19 @@ describe("HarnessVerifier.fetchInstalledVersions (R-385 T1)", () => {
     expect(await v.fetchInstalledVersions(A)).toEqual(["28.4.1.0"]);
   });
 
+  test("R1582: fetchInstalledPackages gives the installed row's own packageId, and none when it is not text", async () => {
+    const f = fake({
+      [A]: [
+        { ...row([28, 5, 2, 0], false), packageId: "other" },
+        { ...row([28, 4, 1, 0], true), packageId: "mine" },
+      ],
+      [B]: [{ ...row([28, 4, 1, 0], true), packageId: 7 }],
+    });
+    const v = new HarnessVerifier(CFG, f.fetchFn);
+    expect(await v.fetchInstalledPackages(A)).toEqual([{ version: "28.4.1.0", packageId: "mine" }]);
+    expect(await v.fetchInstalledPackages(B)).toEqual([{ version: "28.4.1.0" }]);
+  });
+
   test("an id with no rows returns no versions", async () => {
     const f = fake({});
     expect(await new HarnessVerifier(CFG, f.fetchFn).fetchInstalledVersions(A)).toEqual([]);
