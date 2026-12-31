@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { writeFileSync } from "node:fs";
 import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -15,6 +16,7 @@ import type {
   TestMethodRef,
   TestVerdict,
 } from "../src/backend";
+import { type ChangedTestsOlder, LEDGER_WHY } from "../src/changed-tests-ledger";
 import { NoTestChangedError } from "../src/changed-tests-older";
 import { WHY } from "../src/changed-tests-plan";
 import { RUN_AGAIN } from "../src/changed-tests-report";
@@ -254,8 +256,21 @@ async function world() {
       join(testDir, "Third.Codeunit.al"),
       `namespace Other;\n${suite(50202, { T: 1 }).replace("Tests 50202", "Tests 50200")}`,
     );
-  return { store, testDir, app, tests, third, renamed, namesake, zed, run, full: full.report };
+  return {
+    store,
+    projectDir,
+    testDir,
+    app,
+    tests,
+    third,
+    renamed,
+    namesake,
+    zed,
+    run,
+    full: full.report,
+  };
 }
+type World = Awaited<ReturnType<typeof world>>;
 const flag = { changedTests: { maxTests: 100 } };
 
 describe("--changed-tests, a whole session", () => {
@@ -370,10 +385,10 @@ describe("--changed-tests, a whole session", () => {
     expect(await go(2)).toEqual(one);
   });
 
-  test("the app changed too, or edited test code nobody is seen to reach: what holds is counted apart", async () => {
+  test("edited test code nobody is seen to reach: held apart; the app changed too: not known (R1565)", async () => {
     const w = await world();
     const held = w.full.mutants.filter((m) => m.procedureName === "Held").length;
-    const kills = { held: 0, heldApart: held };
+    const kills = { held: 0, heldApart: 0 };
     const seenByNone = (value: number) =>
       Bun.write(
         join(w.testDir, "Lone.Codeunit.al"),
@@ -391,14 +406,66 @@ describe("--changed-tests, a whole session", () => {
     if (c === undefined) throw new Error("no section");
     expect(c.planned.appChanged).toBe(true);
     expect(c.older?.kills).toMatchObject(kills);
-    expect(c.older?.apart).toHaveLength(2);
+    const open = (r: typeof c) => r.older?.notKnown.filter((x) => x.procedureName === "Held") ?? [];
+    expect(open(c)).toHaveLength(held);
+    expect(c.older?.apart).toHaveLength(1);
     const text = renderConsole(report);
     expect(text).toContain("THE APP CHANGED TOO");
+    expect(text).toMatch(/a lost one can come from that edit.*--changed-since.*settles the rest\./);
+    expect(text).not.toContain("not fully proven");
     expect(text).not.toContain("Another LethAL");
     const other = { ...c, planned: { ...c.planned, otherLethal: true } };
     expect(renderConsole({ ...report, changedTests: other })).toContain(
       "Another LethAL made run 1",
     );
+  });
+
+  // The mutant's own procedure did not change in any of these: with the mutant, its killer may still run into the edit.
+  test.each([
+    ["another object of the app", (w: World) => w.zed()],
+    ["a layout", (w: World) => Bun.write(join(w.projectDir, "layouts", "A.rdlc"), "new")],
+  ])(
+    "R1565: an edit of %s: no kill is held, each is not known and says why",
+    async (_what, edit) => {
+      const w = await world();
+      const held = w.full.mutants.filter((m) => m.procedureName === "Held").length;
+      await w.tests({ T: 2, N: 1 });
+      const older = async () => (await w.run(BEFORE, flag)).report.changedTests?.older;
+      expect((await older())?.kills).toMatchObject({ held, heldApart: 0 });
+      await edit(w);
+      const now = await w.run(BEFORE, flag);
+      expect(now.report.changedTests?.older?.kills).toMatchObject({ held: 0, heldApart: 0 });
+      expect(whyHeld(now.report)).toEqual(Array(held).fill(LEDGER_WHY.appChanged));
+      // No line of the app's code changed, so `--changed-since` has nothing to measure.
+      expect(renderConsole(now.report).includes("--changed-since")).toBe(_what !== "a layout");
+    },
+  );
+  const whyHeld = (r: { readonly changedTests?: { readonly older?: ChangedTestsOlder } }) =>
+    r.changedTests?.older?.notKnown.filter((x) => x.procedureName === "Held").map((x) => x.why);
+
+  // Found at the build of the batch, and found only at the end of the run.
+  test.each([
+    [
+      "a layout, before the batch is built",
+      (w: World, b: Stub) =>
+        b.ran.length === 1 && writeFileSync(join(w.projectDir, "A.rdlc"), "new"),
+    ],
+    [
+      "the compiler, after the last build",
+      (_w: World, b: Stub) => {
+        if (b.ran.length === 2) b.alc = "18.2";
+      },
+    ],
+  ])("R1565: %s, changes during the run: no kill is held", async (_what, edit) => {
+    const w = await world();
+    const held = w.full.mutants.filter((m) => m.procedureName === "Held").length;
+    await w.tests({ T: 2, N: 1 });
+    const { report, events } = await w.run(BEFORE, flag, (_method, b) => edit(w, b));
+    const code = "build-inputs-changed-during-run";
+    expect(events.filter((e) => e.type === "warning" && e.code === code)).toHaveLength(1);
+    expect(report.changedTests?.planned.appChanged).toBe(false);
+    expect(report.changedTests?.older?.kills).toMatchObject({ held: 0, heldApart: 0 });
+    expect(whyHeld(report)).toEqual(Array(held).fill(LEDGER_WHY.buildChanged));
   });
 
   test("a lost kill that a red test covers: lost, and the red test is named", async () => {
@@ -747,10 +814,22 @@ describe("--changed-tests, a whole session", () => {
     ])("%s: which of the two it is cannot be told", async (_what, assign) => {
       const { w, does, set, twins } = await older("U");
       set(assign);
-      const { older: o } = await section(w, does);
-      expect(open(o).map((r) => [r.why, r.mutants.length])).toEqual(
+      const { older: o, text } = await section(w, does);
+      const rows = open(o);
+      expect(rows.filter(twin).map((r) => [r.why, r.mutants.length])).toEqual(
         Array(twins).fill([WHY.notProven, 2]),
       );
+      // The one on line 6 is known; only another app takes its proof away (R1565).
+      const appChanged = /source_sha256/.test(assign);
+      expect(rows.filter((r) => !twin(r)).map((r) => [r.why, r.mutants.length])).toEqual(
+        appChanged ? [[LEDGER_WHY.appChanged, 1]] : [],
+      );
+      if (!appChanged) return;
+      // As large a group and met first, but it says nothing about one kill: it stands below the reason that does.
+      expect(o.notKnown.filter((r) => r.why === LEDGER_WHY.appChanged)).toHaveLength(twins);
+      const at = (why: string) => text.indexOf(`kills not known, ${why}`);
+      expect(at(WHY.notProven)).toBeGreaterThan(0);
+      expect(at(LEDGER_WHY.appChanged)).toBeGreaterThan(at(WHY.notProven));
     });
 
     test.each([7, 8])(

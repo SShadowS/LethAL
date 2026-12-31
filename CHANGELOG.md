@@ -24,6 +24,7 @@ keep a file of equivalence marks, check each mark against the new report, and th
   killed, held by an unchanged test that still passes, or not known and why.
   - The older run must be a full one with the same settings, and with `"isolation": "test"` in `alRunnerV3`: the default
     `auto` is refused.
+  - After an edit of the app no kill is "held": what was not measured now is "not known" (R1565).
   - It gives no score, and it cannot be resumed.
   - Exit code `8`: no test changed, or none that decides anything. Exit code `4`: every answer is "not known". A lost kill
     does not change the exit code.
