@@ -298,6 +298,16 @@ warning `al-runner-v3-dotnet-refused` once per run, with the number of tests for
 After you copy the file, start a new run: a `--resume` can keep the old refusals. The file gives only the .NET version. A test that uses one
 of BC's own assemblies also needs that assembly, from a folder in `assemblyProbingPaths`.
 
+**A newer al-runner runs those tests with the nearest .NET version it knows (R1590).** Such a build does not refuse them: it takes the .NET
+version of the nearest BC build it knows, and flags the tests that use .NET. LethAL says it in one line, also when no test calls .NET, and
+the report's `nearestDotnet` names both builds and the version.
+- **When a baseline test is flagged:** the report has the caveat `nearest-dotnet-version`, and the run the warning
+  `al-runner-v3-nearest-dotnet`. `nearestDotnet.flaggedTests` is an upper limit, because al-runner flags tests for other reasons too;
+  `testMethods[].baselineFlagged` names them. A survivor or a kill rests on the .NET version only if one of those tests covers it.
+- **When `flaggedTests` is absent:** the run reuses results of an earlier run, or the flag of a test is not known. Then the number is not known.
+- **What it does not say:** the flags are from the baseline. If a test calls .NET only under a mutant, the report does not show it.
+- **To run with the real version:** give al-runner the missing file, as above, and start a new run.
+
 For the sidecar this means:
 - a sidecar beside the binary that no longer has the sha256 `.gated` recorded stops the run (`al-runner-v3-dotnet-sidecar-changed`),
   also with `false`: al-runner would load a file that no gate measured. Put the recorded file back, gate the build again, or name a sidecar;

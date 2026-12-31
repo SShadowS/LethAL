@@ -213,7 +213,7 @@ export interface TestVerdict {
    */
   readonly flagged?: true;
   /**
-   * R949: on a `pass`, the answer came from a serve daemon, whose rows cannot carry `flagged`: the
+   * R949: on a `pass`, the answer came from a serve daemon whose build may leave `flagged` out of its rows: the
    * flagged state is UNKNOWN (never read it as unflagged). Absent for a one-shot answer.
    */
   readonly flaggedUnknown?: true;

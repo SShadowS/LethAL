@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**37 of 1552 records have work left (`tracked: PR-NNN` names the coord task).**
+**38 of 1553 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -517,6 +517,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1585** · When al-runner cannot run .NET, the report does not say why the tests were refused or what to do · [R1585.md](docs/roadmap/R1585.md) · done (50ac69194)
 - **R1587** · A run that is killed during the final recheck loses its whole report, and the store calls the run finished · [R1587.md](docs/roadmap/R1587.md) · done (11c22d58c4f6a29e9e734d9b5b32fbd04cd9eeb7)
 - **R1588** · `--changed-tests` can answer "not known" with the wrong test names for a mutant in a trigger · [R1588.md](docs/roadmap/R1588.md) · tracked: PR-1027
+- **R1590** · The next al-runner runs .NET tests with the nearest known .NET version, and the report does not say so · [R1590.md](docs/roadmap/R1590.md) · tracked: PR-1031
 
 ## Product gaps a real project hits
 

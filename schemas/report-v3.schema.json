@@ -114,7 +114,8 @@
               "bc-reach-prune-sampled",
               "runtime-untested",
               "unjudged-mismatch",
-              "recheck-unfinished"
+              "recheck-unfinished",
+              "nearest-dotnet-version"
             ]
           }
         },
@@ -2590,6 +2591,15 @@
           "items": {
             "type": "string"
           }
+        }
+      }
+    },
+    "nearestDotnet": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "flaggedTests": {
+          "type": "number"
         }
       }
     },

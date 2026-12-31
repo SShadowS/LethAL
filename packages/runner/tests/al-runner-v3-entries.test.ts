@@ -8943,6 +8943,10 @@ SUITE_METHODS[CU3] = ["D"];
 const SUITE3 = [ref("A"), ref("B"), ref("C", CU2), ref("D", CU3)];
 const GIB = 2 ** 30;
 
+/** R1590: al-runner edge 4b95b2943's line, shortened. */
+const NEAREST_LINE =
+  "warning: the .NET version of BC build 28.1.2.3 is not known, using .NET 8 of BC build 28.1.2.9 (tests that use DotNet are flagged): x.json is not in the artifact cache";
+
 /** A rig with the daemon baseline on, a baseline stop (2 s) that differs from the mutant phase's (5 s), and coverage on both transports. */
 function dbRig(o: RigOpts = {}): Promise<Rig> {
   return rig({
@@ -9607,6 +9611,34 @@ describe("R948 A: the baseline through one daemon", () => {
     );
     expect(n[0]?.[1]).not.toMatch(/up to \d/); // R949 review: a count here undercounted later batches
     expect(r.b.daemonBaselineReport().dropped).toBeUndefined();
+  });
+
+  // Red: mark every daemon row as unknown, as before R1590; or send the notice whenever a daemon answered.
+  test("R1590: a build that prints the nearest-.NET line has `flagged` on its serve rows: a pass without it is not flagged", async () => {
+    const seen: [string, string][] = [];
+    const err = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const r = await dbRig({
+        notify: (c, m) => seen.push([c, m]),
+        serve: { stderr: (_q, n) => (n === 0 ? NEAREST_LINE : undefined) },
+      });
+      const v = await baseline(r.b, SUITE3);
+      expect(r.b.daemonBaselineReport().served).toBeGreaterThan(0);
+      expect(v.some((x) => x.flaggedUnknown === true)).toBe(false);
+      expect(seen.some(([c]) => c === "al-runner-v3-serve-flagged-unknown")).toBe(false);
+      expect(r.b.nearestDotnet()).toEqual({
+        build: "28.1.2.3",
+        dotnet: "8",
+        usedBuild: "28.1.2.9",
+      });
+      const said = () => err.mock.calls.filter(([m]) => String(m).includes("(R1590)"));
+      expect(said()).toHaveLength(1);
+      expect(String(said()[0]?.[0])).not.toContain("\n");
+      r.b.setNotify(() => {}); // the next session on this backend
+      expect(r.b.nearestDotnet()).toBeUndefined();
+    } finally {
+      err.mockRestore();
+    }
   });
 
   test("R949: no daemon answer used, no notice and no unknown", async () => {

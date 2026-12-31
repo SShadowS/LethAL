@@ -2710,6 +2710,7 @@ async function withStopDaemon<T>(
               status: String(t.status),
               notRun: t.notRun === true,
               message: typeof t.message === "string" ? t.message : undefined,
+              ...(t.flagged === true ? { flagged: true as const } : {}),
             })),
           };
         } catch (err) {
@@ -3297,7 +3298,7 @@ export function judgeDotnetRefusal(
  * build before it looks for its helper (read in aebcadde0's source), so there the fact needs none. From 4b95b2943 on (R1590) the
  * test runs, with the helper that al-runner builds into the empty cache. The HTTP 404 text needs the network: a unit test pins it.
  */
-async function dotnetRefusalFact(env: V3ProbeEnv, root: string): Promise<V3Fact> {
+export async function dotnetRefusalFact(env: V3ProbeEnv, root: string): Promise<V3Fact> {
   const expected =
     "with an empty cache and downloads off, a test that calls .NET is refused, and that and the start line are read as offline, with the run's build (R1585); or the start line names the nearest known .NET version, and the test passes with flagged (R1590)";
   try {
@@ -3315,13 +3316,7 @@ async function dotnetRefusalFact(env: V3ProbeEnv, root: string): Promise<V3Fact>
       env,
       root,
       dir,
-      [
-        "--package-cache",
-        env.packagesDir,
-        "--bc-version",
-        env.bcVersion,
-        "--no-download",
-      ],
+      ["--package-cache", env.packagesDir, "--bc-version", env.bcVersion, "--no-download"],
       { ALRUNNER_CACHE: join(root, "dotnet-refusal-empty-cache") },
       async (ask, stderr) => {
         const answer = await ask({});

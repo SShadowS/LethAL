@@ -1667,6 +1667,29 @@
         "workDate": {
           "type": "string"
         },
+        "nearestDotnet": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "build",
+            "dotnet",
+            "usedBuild"
+          ],
+          "properties": {
+            "build": {
+              "type": "string"
+            },
+            "dotnet": {
+              "type": "string"
+            },
+            "usedBuild": {
+              "type": "string"
+            },
+            "flagsUnknown": {
+              "const": true
+            }
+          }
+        },
         "verdicts": {
           "type": "array",
           "items": {

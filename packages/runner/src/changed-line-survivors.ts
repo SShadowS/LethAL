@@ -10,7 +10,7 @@ import { notRunLine, refusedMarkLines, survivorMark } from "./not-run-survivors"
 import { mutantRef } from "./report";
 import type { MutantOutcome, SessionReport } from "./report";
 
-// Positive signals only. An unknown flag (serve rows carry none, upstream #7954) or an unrecorded
+// Positive signals only. An unknown flag (R949, upstream #7954) or an unrecorded
 // one (a resumed run) never puts a survivor apart: it counts, and the section says how many.
 export type ApartReason = "baselineFlagged" | "coverageOff" | "restrictiveDefault";
 
@@ -241,7 +241,7 @@ export function renderChangedLineSurvivors(s: ChangedLineSurvivors, accept?: Acc
   if (s.judgedOn !== undefined) lines.push(s.judgedOn);
   if (s.unknownFlagCount > 0) {
     lines.push(
-      `${s.unknownFlagCount} survivor(s) on the changed lines have a covering test whose al-runner flag is unknown or not recorded (serve rows carry none, upstream #7954): they are counted.`,
+      `${s.unknownFlagCount} survivor(s) on the changed lines have a covering test whose al-runner flag is unknown or not recorded (R949, upstream #7954): they are counted.`,
     );
   }
   lines.push(`listed apart (al-runner-v3 caveat, never fails): ${s.apart.length}`);

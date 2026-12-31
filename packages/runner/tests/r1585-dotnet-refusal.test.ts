@@ -11,6 +11,8 @@ import {
   dotnetStartCause,
   dotnetStartLine,
   groupDotnetRefusals,
+  nearestDotnetOf,
+  nearestDotnetWarning,
 } from "../src/dotnet-refusal";
 import { notRunCausesLines } from "../src/report";
 import { checkNotRunCausesSum, groupNotRunCauses } from "../src/report-fold";
@@ -22,6 +24,8 @@ const OFFLINE = `${NOT_KNOWN}Microsoft.Dynamics.Nav.Server.runtimeconfig.json of
 const FEED = `https://bcartifacts-exdbf9fwegejdqak.b02.azurefd.net/sandbox/${BUILD}/platform`;
 const NOT_FOUND = `${NOT_KNOWN}${FEED}: ${FEED}: not found (HTTP 404)`;
 const START = `warning: every DotNet call of this run will be refused: ${OFFLINE}`;
+/** Edge 4b95b2943's line, copied from a run; only the builds and the path are changed. */
+const NEAREST = `warning: the .NET version of BC build ${BUILD} is not known, using .NET 8 of BC build 28.4.53241.55685 (tests that use DotNet are flagged): Microsoft.Dynamics.Nav.Server.runtimeconfig.json of build ${BUILD} is not in the artifact cache (${FILE}) and downloading is off; a run without --no-download caches it at its first DotNet call`;
 const refusal = (reason: string) =>
   `NotRun: out-of-scope: dotnet-unavailable: DotNet 'System.AppContext' ${reason}`;
 /** As the backend passes it on: LethAL's own words follow. */
@@ -68,6 +72,28 @@ describe("the two texts of al-runner", () => {
     expect(
       dotnetStartCause("note: test data is off: the demo data of build 28 ..."),
     ).toBeUndefined();
+  });
+});
+
+describe("R1590: the line of edge 4b95b2943 that names the nearest known .NET version", () => {
+  const nearest = { build: BUILD, dotnet: "8", usedBuild: "28.4.53241.55685" };
+
+  test("it gives both builds and the version, and is no refusal; the older line and other text give nothing", () => {
+    expect(nearestDotnetOf(`one\n${NEAREST}\ntwo`)).toEqual(nearest);
+    expect(dotnetStartCause(NEAREST)).toBeUndefined();
+    expect(nearestDotnetOf(START)).toBeUndefined();
+    expect(nearestDotnetOf("")).toBeUndefined();
+  });
+
+  // Red: say a count when it is not known, or leave out why it can be high.
+  test("the warning gives an upper limit and why it can be high; without the flags it says that the limit is not known", () => {
+    const known = nearestDotnetWarning(nearest, 3);
+    expect(known).toContain("At most 3 test(s) that passed at baseline");
+    expect(known).toContain("marks tests for other reasons too");
+    expect(known).toContain("testMethods[].baselineFlagged");
+    const unknown = nearestDotnetWarning(nearest, undefined);
+    expect(unknown).toContain("How many tests call .NET is not known in this run");
+    expect(unknown).not.toContain("At most");
   });
 });
 
@@ -151,6 +177,31 @@ describe("leg C: dotnet-refusal-parses", () => {
     expect(judge(refusal("new words"), START)).toBe("diverged");
     expect(judge(refusal(OFFLINE), START, "28.0.1.2")).toBe("diverged");
     expect(judgeDotnetRefusal({ failed: "deadline" }, START, BUILD).verdict).toBe("unmeasurable");
+  });
+
+  // Red: take any pass beside the line as `matches`, or do not compare the build.
+  test("R1590: the nearest-.NET line matches only with a flagged pass, for the build of the run", () => {
+    const judge = (o: { flagged?: true; status?: string }, build = BUILD) =>
+      judgeDotnetRefusal(
+        {
+          rows: [
+            {
+              name: DOTNET_REFUSAL_TEST,
+              status: "pass",
+              notRun: false,
+              message: o.status === undefined ? undefined : "dotnet-unavailable: no helper",
+              ...o,
+            },
+          ],
+        },
+        `one\n${NEAREST}\n`,
+        build,
+      );
+    expect(judge({ flagged: true }).verdict).toBe("matches");
+    expect(judge({}).verdict).toBe("diverged");
+    expect(judge({}).measured).toStartWith("row: pass, not flagged");
+    expect(judge({ flagged: true }, "28.0.1.2").verdict).toBe("diverged");
+    expect(judge({ flagged: true, status: "error" }).verdict).toBe("diverged");
   });
 
   // Red: call these diverged. That says al-runner's texts changed, when nobody saw them.

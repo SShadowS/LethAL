@@ -4110,6 +4110,104 @@ describe("runSession — Task 6 unsupported-baseline qualification (spec §9)", 
     expect(await warnings("NotRun: out-of-scope: a page of its own")).toEqual([]);
   });
 
+  describe("R1590: al-runner ran .NET with the version of the nearest known build", () => {
+    const NEAREST = { build: "28.1.2.3", dotnet: "8", usedBuild: "28.1.2.9" };
+    class NearestBackend extends QualificationBackend {
+      constructor(
+        private readonly flags: Partial<TestVerdict>,
+        private readonly says = true,
+      ) {
+        super(() => ({ outcome: "pass" as const, procedure: "IsOverBudget" }));
+        Object.assign(this, servesTestApp());
+      }
+      nearestDotnet() {
+        return this.says ? NEAREST : undefined;
+      }
+      override async run(ref: TestMethodRef, opts: RunOpts): Promise<TestVerdict> {
+        const v = await super.run(ref, opts);
+        return v.outcome === "pass" && ref.method === "GreenTest" ? { ...v, ...this.flags } : v;
+      }
+    }
+    const measure = async (
+      backend: NearestBackend,
+      o: {
+        store?: ResultsStore;
+        dirs?: Awaited<ReturnType<typeof qualProject>>;
+        resume?: number;
+      } = {},
+    ) => {
+      const events: RunEvent[] = [];
+      const report = await runSession({
+        backend,
+        store: o.store ?? new ResultsStore(":memory:"),
+        ...(o.dirs ?? (await qualProject())),
+        selectorIds,
+        ...(o.resume !== undefined ? { resume: o.resume } : {}),
+        emit: [createEmitter([(e) => events.push(e)])],
+      });
+      const said = (code: string) =>
+        events.flatMap((e) => (e.type === "warning" && e.code === code ? [e.message] : []));
+      return {
+        nearest: report.nearestDotnet,
+        caveat: report.validity.caveats.includes("nearest-dotnet-version"),
+        warnings: said("al-runner-v3-nearest-dotnet"),
+        lines: renderConsole(report)
+          .split("\n")
+          .filter((l) => l.includes("nearest-dotnet-version")),
+        reused: said("resume-baseline-reused").length > 0,
+      };
+    };
+
+    // Red: raise the caveat whenever al-runner printed the line.
+    test("a flagged baseline test: field with the count, caveat, one warning, one console line; none flagged: the field alone", async () => {
+      const flagged = await measure(new NearestBackend({ flagged: true }));
+      expect(flagged.nearest).toEqual({ ...NEAREST, flaggedTests: 1 });
+      expect(flagged.caveat).toBe(true);
+      expect(flagged.warnings).toHaveLength(1);
+      expect(flagged.warnings[0]).toContain("At most 1 test(s)");
+      expect(flagged.lines).toHaveLength(1);
+      const none = await measure(new NearestBackend({}));
+      expect(none).toMatchObject({ caveat: false, warnings: [], lines: [] });
+      expect(none.nearest).toEqual({ ...NEAREST, flaggedTests: 0 });
+    });
+
+    test("an al-runner that does not say it: nothing, also with a flagged test", async () => {
+      const r = await measure(new NearestBackend({ flagged: true }, false));
+      expect(r).toMatchObject({ caveat: false, warnings: [], lines: [] });
+      expect(r.nearest).toBeUndefined();
+    });
+
+    // Red: count a pass whose flag is not known as not flagged.
+    test("a pass whose flag state is not known: no count, and the caveat", async () => {
+      const r = await measure(new NearestBackend({ flaggedUnknown: true }));
+      expect(r.nearest).toEqual(NEAREST);
+      expect(r.caveat).toBe(true);
+      expect(r.warnings[0]).toContain("is not known in this run");
+    });
+
+    // Red: do not store the note, or do not read it from the run whose results are used.
+    test("a resume that reuses the baseline keeps the note, without a count, also when al-runner says nothing now", async () => {
+      const dirs = await qualProject();
+      await Bun.write(join(dirs.testDir, "app.json"), testAppJson()); // R495: a proven test app, so run 1 can be resumed
+      const store = new ResultsStore(":memory:");
+      await measure(new NearestBackend({ flagged: true }), { store, dirs });
+      expect(store.getRun(1)?.nearestDotnet).toEqual(NEAREST);
+      store.db.run("DELETE FROM test_results WHERE mutant_row_id IS NOT NULL");
+      store.db.run("DELETE FROM mutants");
+      store.db.run("UPDATE runs SET finished_at = NULL");
+      const r = await measure(new NearestBackend({ flagged: true }, false), {
+        store,
+        dirs,
+        resume: 1,
+      });
+      expect(r.reused).toBe(true);
+      expect(r.nearest).toEqual(NEAREST);
+      expect(r.caveat).toBe(true);
+      expect(r.warnings).toHaveLength(1);
+      expect(store.getRun(2)?.nearestDotnet).toEqual(NEAREST); // for a resume of this one
+    });
+  });
+
   test("a mutant covered by a green test still runs (no over-exclusion)", async () => {
     const dirs = await qualProject();
     const backend = new QualificationBackend(baselineFor);
