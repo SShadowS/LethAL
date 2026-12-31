@@ -3,6 +3,7 @@ import type { CompiledArtifact } from "./artifact";
 import type { IdRange } from "./client-coverage";
 import type { ClientCodeunitResult } from "./client-run";
 import type { MicrosoftMode } from "./digest-inputs";
+import type { NearestDotnet } from "./dotnet-refusal";
 import type { AlSource, RenamedMemberNames } from "./line-map";
 import type { OperationOutcome } from "./operation-outcome";
 
@@ -1351,6 +1352,9 @@ export interface ExecutionBackend {
    * (v3: its "test data is off" note), else `undefined`.
    */
   baselineNote?(): string | undefined;
+
+  /** R1590, OPTIONAL: v3 said in this session that it runs .NET with the version of the nearest known BC build. */
+  nearestDotnet?(): NearestDotnet | undefined;
 
   /**
    * R678, OPTIONAL: a batch's baseline came from a reused `--resume` snapshot (R192), so no

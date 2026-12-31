@@ -43,6 +43,7 @@ import type {
 import type { ConfirmGiven } from "./confirm";
 import type { DependencyPackages } from "./dependency-packages";
 import type { DependencyReportSourceRecord } from "./dependency-report-source";
+import type { NearestDotnet } from "./dotnet-refusal";
 import type { HangRefusedFile, PreprocExcludedFile, RefusedExcludedFile } from "./excluded-sites";
 import type { OtherFiles } from "./files-in-app";
 import type { HttpPolicySummary } from "./http-policy";
@@ -618,6 +619,12 @@ export type RunEventInput =
        * in hub mode and in older streams.
        */
       readonly workDate?: string;
+      /**
+       * R1590: al-runner v3 ran .NET with the version of the nearest known BC build, in this session or in a run whose
+       * results it uses. `flagsUnknown`: the rows' `flagged` does not say which tests it can concern. Absent: al-runner did
+       * not say so.
+       */
+      readonly nearestDotnet?: NearestDotnet & { readonly flagsUnknown?: true };
       readonly verdicts: readonly {
         readonly name: string;
         readonly outcome: TestOutcome;

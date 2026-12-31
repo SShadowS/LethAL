@@ -39,6 +39,29 @@ export function dotnetStartCause(text: string): DotnetCause | undefined {
   return reason === undefined ? undefined : causeOf(reason);
 }
 
+/** al-runner did not know the .NET version of `build`, and ran .NET with `dotnet`, the version of `usedBuild`. */
+export interface NearestDotnet {
+  readonly build: string;
+  readonly dotnet: string;
+  readonly usedBuild: string;
+}
+
+/** `flaggedTests`: the baseline passes al-runner flagged, for this or another reason. Absent: not known. */
+export interface NearestDotnetUse extends NearestDotnet {
+  readonly flaggedTests?: number;
+}
+
+const NEAREST_LINE =
+  /^warning: the \.NET version of BC build (\d+(?:\.\d+)+) is not known, using \.NET (\S+) of BC build (\d+(?:\.\d+)+) \(tests that use DotNet are flagged\)/m;
+
+/** al-runner's line at the start of a run (from edge 4b95b2943), or `undefined` when `text` has none. */
+export function nearestDotnetOf(text: string): NearestDotnet | undefined {
+  const [, build, dotnet, usedBuild] = NEAREST_LINE.exec(text) ?? [];
+  return build === undefined || dotnet === undefined || usedBuild === undefined
+    ? undefined
+    : { build, dotnet, usedBuild };
+}
+
 /** The cause of a test that al-runner refused because it could not run .NET; `undefined` for every other text. */
 export function dotnetRefusalOf(message: string): DotnetCause | undefined {
   if (!REFUSED.test(message)) return undefined;
@@ -91,6 +114,32 @@ function advice(c: DotnetCause): string {
 /** One plain line, after the first call to al-runner has ended: al-runner prints its own in every offline run, also when no test calls .NET. */
 export function dotnetStartLine(c: DotnetCause): string {
   return `[lethal] A test that calls .NET will be refused in this run, and what only it would kill is not measured: ${dotnetCauseText(c)}.${advice(c)} (R1585)`;
+}
+
+/** R1590: the fact in a few words. */
+export function nearestDotnetText(n: NearestDotnet): string {
+  return `the .NET version of BC ${n.build} is not known, so al-runner ran .NET calls with .NET ${n.dotnet}, the version of BC ${n.usedBuild}`;
+}
+
+/** R1590: one plain line, as `dotnetStartLine`. */
+export function nearestDotnetLine(n: NearestDotnet): string {
+  return `[lethal] In this run ${nearestDotnetText(n)}. A test that calls .NET can behave differently on the real build (R1590)`;
+}
+
+/** R1590: how many tests it can concern. `undefined`: the flags are not known (a reused baseline, a carried result). */
+export function nearestDotnetReach(flaggedTests: number | undefined): string {
+  return flaggedTests === undefined
+    ? "How many tests call .NET is not known in this run"
+    : `At most ${flaggedTests} test(s) that passed at baseline, among them every one that calls .NET`;
+}
+
+/** R1590: the warning, once per run, when a baseline test is flagged or the flags are not known. */
+export function nearestDotnetWarning(n: NearestDotnet, flaggedTests: number | undefined): string {
+  const names =
+    flaggedTests === undefined
+      ? "A new run without `--resume` can say it."
+      : "al-runner marks tests for other reasons too, so the number can be high. The report names them (`testMethods[].baselineFlagged`).";
+  return `[lethal] al-runner-v3-nearest-dotnet: ${nearestDotnetText(n)}. ${nearestDotnetReach(flaggedTests)}. ${names} A verdict that rests on a test that calls .NET is not proven for BC ${n.build} (R1590).`;
 }
 
 /** The warning after a baseline in which al-runner refused tests for .NET. */

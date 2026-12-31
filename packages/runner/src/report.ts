@@ -25,7 +25,13 @@ import { type ChangedTestsRecord, RUN_AGAIN, changedTestsLines } from "./changed
 import type { ConfirmRecord } from "./confirm";
 import type { DependencyPackages } from "./dependency-packages";
 import type { DependencyReportSourceRecord } from "./dependency-report-source";
-import { type DotnetRefusalGroup, dotnetCauseText } from "./dotnet-refusal";
+import {
+  type DotnetRefusalGroup,
+  dotnetCauseText,
+  type NearestDotnetUse,
+  nearestDotnetReach,
+  nearestDotnetText,
+} from "./dotnet-refusal";
 import {
   EQUIVALENCE_MARKS_FILENAME,
   type EquivalenceMarkReport,
@@ -426,7 +432,9 @@ export type Caveat =
   // R1583: LethAL has a bug in what it says about the survivors a test without a verdict could have killed.
   | "unjudged-mismatch"
   // R1587: a recheck this report should hold has not ended. From `recheckUnfinished`.
-  | "recheck-unfinished";
+  | "recheck-unfinished"
+  // R1590: al-runner ran .NET with the version of the nearest known BC build, and a baseline pass is flagged or that is not known.
+  | "nearest-dotnet-version";
 
 /** R1587: what a report still lacks from the rechecks after the main pass. */
 export interface RecheckUnfinished {
@@ -1318,6 +1326,19 @@ export const CAVEAT_INTERPRETATIONS: Record<Caveat, Interpretation> = {
       "Not a wrong verdict: a recheck only turns these `error` and `survived` rows into kills. So the score can still move, and " +
       "nothing should be compared with this report.",
     basis: "R1587",
+  },
+  "nearest-dotnet-version": {
+    meaning:
+      "al-runner does not know which .NET version the run's BC build has, so it ran .NET calls with the version of the nearest " +
+      "build it knows. `nearestDotnet` names both builds and that version. `nearestDotnet.flaggedTests` is an upper limit: the tests " +
+      "that passed at baseline and that al-runner flagged, among them every one that calls .NET. It can be high, because al-runner " +
+      "flags tests for other reasons too; `testMethods[].baselineFlagged` names them. When the count is absent, it is not " +
+      "known which tests it concerns, because this run uses results of an earlier run. A verdict that rests on a test that calls .NET is " +
+      "not proven for the real build.",
+    entailedNegative:
+      "Not a claim that any test behaves differently on the real build. A survivor or a kill that no flagged test covers does not " +
+      "rest on it. The flags are from the baseline: what a test calls only under a mutant is not recorded.",
+    basis: "R1590",
   },
 };
 
@@ -2491,6 +2512,13 @@ export interface SessionReport {
    * earlier test and name; every test list sorted. A regrouping of names already listed: no verdict moves.
    */
   readonly notRunCauses?: NotRunCauses;
+  /**
+   * R1590: al-runner v3 did not know the .NET version of `build` and ran .NET calls with `dotnet`, the version of `usedBuild`.
+   * `flaggedTests` counts the baseline passes that al-runner flagged: at most so many tests called .NET, for it flags tests for
+   * other reasons too. Absent: not known, because this run uses results of an earlier run. The caveat `nearest-dotnet-version`
+   * comes with it unless the count is 0. The whole field is absent when al-runner did not say so.
+   */
+  readonly nearestDotnet?: NearestDotnetUse;
   /**
    * PR-556 (R1279): the baseline tests that PASSED in every baseline batch they ran in, with a known R907 flag state
    * (a pass R949 marks `baselineFlaggedUnknown` is left out). The hybrid gate's v3 red set is every test in scope
@@ -4679,6 +4707,9 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
   if (notRun !== undefined) caveats.push("survivors-beside-unrun-tests");
   if (unjudgedMismatch.length > 0) caveats.push("unjudged-mismatch");
   if (statics.recheckUnfinished !== undefined) caveats.push("recheck-unfinished"); // R1587
+  // R1590: known and 0 means that no test that passed at baseline called .NET.
+  if (input.nearestDotnet !== undefined && input.nearestDotnet.flaggedTests !== 0)
+    caveats.push("nearest-dotnet-version");
   // R912 - see CAVEAT_INTERPRETATIONS["time-budget-reached"].
   if (input.timeBudget !== undefined) caveats.push("time-budget-reached");
   // R1049 - see CAVEAT_INTERPRETATIONS["nondebuggable-no-coverage"]. The flag is a SITE property
@@ -5057,6 +5088,7 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
     ...notRunField,
     // R1461: the fold sets it on al-runner-v3 only.
     ...(input.notRunCauses !== undefined ? { notRunCauses: input.notRunCauses } : {}),
+    ...(input.nearestDotnet !== undefined ? { nearestDotnet: input.nearestDotnet } : {}),
     ...(notRun !== undefined ? { survivorsBesideUnrunTests: notRun } : {}),
     ...(unjudgedMismatch.length > 0 ? { unjudgedMismatch } : {}),
     ...(statics.recheckUnfinished !== undefined
@@ -5516,6 +5548,10 @@ export function renderConsole(r: SessionReport, reportPath?: string): string {
   const notRunNoCoverage = notRunNoCoverageLine(r);
   if (notRunNoCoverage !== undefined) lines.push(notRunNoCoverage);
   lines.push(...notRunCausesLines(r));
+  if (r.nearestDotnet !== undefined && r.nearestDotnet.flaggedTests !== 0)
+    lines.push(
+      `${nearestDotnetReach(r.nearestDotnet.flaggedTests)}; ${nearestDotnetText(r.nearestDotnet)} (validity.caveats "nearest-dotnet-version", R1590)`,
+    );
   // R844: the `error` rows are outside the score; say how far it could move had they run.
   // N is `counts.errors`, which already holds the deadline-exceeded and unstable rows, exactly the
   // rows `mutationScore` leaves out. With nothing scored (denominator 0) the range is 0% to 100%.

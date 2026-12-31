@@ -531,7 +531,10 @@ async function session(
   const leg = basename(scratch);
   // R785: a `LETHAL_ITEST_V3_WORKERS > 1` D-leg run also says how many lanes started; that one code is
   // expected on top of the leg's N = 1 set. Unset (the gate), the pinned set is checked unchanged.
-  const pinned = GATE_WARNINGS[`al-runner-v3/${leg}`];
+  // R1590: a build that prints the nearest-.NET line has `flagged` on its serve rows, so there R949's "not known" is not said.
+  const pinned = GATE_WARNINGS[`al-runner-v3/${leg}`]?.filter(
+    (c) => r.nearestDotnet === undefined || c !== "al-runner-v3-serve-flagged-unknown",
+  );
   const serveLeg = v3ItestLegTransport(leg, process.env).transport !== undefined;
   if (serveLeg) {
     console.log(`  ${leg}: entries ${JSON.stringify(backend.entriesStats())}`);

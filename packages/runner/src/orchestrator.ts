@@ -359,6 +359,7 @@ import {
   dotnetRefusalOf,
   dotnetRefusedWarning,
   groupDotnetRefusals,
+  nearestDotnetWarning,
 } from "./dotnet-refusal";
 import { EnvToolError, EnvToolNotStartedError } from "./env-tool";
 import {
@@ -8753,6 +8754,31 @@ async function scoreBatch(scope: BatchScope, input: ScoreBatchInput): Promise<Sc
   // now sourced from — report-fold.ts folds them from `classification` here, not from a
   // session-level accumulator in this function (event-stream refactor, spec 2026-08-05 §A).
   const batchWorkDate = backend.batchWorkDate?.();
+  // R1590: this session's own note, else that of a run whose results are used here: the reused baseline's, or the resumed
+  // run's, whose verdicts are carried. A stored baseline keeps no flags, so the count is then not known.
+  const ownDotnet = backend.nearestDotnet?.();
+  const nearestDotnet =
+    ownDotnet ??
+    [reused?.runId, input.snapshot?.resumedRunId]
+      .flatMap((id) => (id === undefined ? [] : [store.getRun(id)?.nearestDotnet ?? undefined]))
+      .find((n) => n !== undefined);
+  const dotnetFlagsUnknown =
+    reused !== undefined ||
+    ownDotnet === undefined ||
+    baseline.some((b) => b.verdict.outcome === "pass" && b.verdict.flaggedUnknown === true);
+  if (nearestDotnet !== undefined) {
+    const said = store.getRun(runId)?.nearestDotnet != null;
+    store.setNearestDotnet(runId, nearestDotnet);
+    const flagged = dotnetFlagsUnknown
+      ? undefined
+      : baseline.filter((b) => b.verdict.outcome === "pass" && b.verdict.flagged === true).length;
+    if (!said && flagged !== 0)
+      emit({
+        type: "warning",
+        code: "al-runner-v3-nearest-dotnet",
+        message: nearestDotnetWarning(nearestDotnet, flagged),
+      });
+  }
   emit({
     type: "baseline-batch-finished",
     batchIndex: batchIdx,
@@ -8763,6 +8789,14 @@ async function scoreBatch(scope: BatchScope, input: ScoreBatchInput): Promise<Sc
       : {}),
     // R1131: the start WorkDate this batch's baseline ran under (bcdev outside hub mode).
     ...(batchWorkDate !== undefined ? { workDate: batchWorkDate } : {}),
+    ...(nearestDotnet !== undefined
+      ? {
+          nearestDotnet: {
+            ...nearestDotnet,
+            ...(dotnetFlagsUnknown ? { flagsUnknown: true as const } : {}),
+          },
+        }
+      : {}),
     verdicts: baseline.map((b) => {
       const classification: BaselineClassification[] = [];
       // R139: a line-count answer is the transport reporting that RunMutant did not return one

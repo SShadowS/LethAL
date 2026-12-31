@@ -23,6 +23,7 @@ import {
 import type { DependencyPackages } from "./dependency-packages";
 import type { PublishOutcome } from "./deployment-verifier";
 import type { NotCompared } from "./digest-inputs";
+import type { NearestDotnet } from "./dotnet-refusal";
 import type { InstalledBundleRows, InstalledBundleWrite } from "./installed-bundle";
 import { normalizeRelPath } from "./line-filter";
 import { type MutantScope, parseMutantScope } from "./mutant-scope";
@@ -441,6 +442,8 @@ export interface RunRow {
   /** PR-456: `runs.resumed_across_restart`: the run carried a survivor across a restart that lost the
    *  database (or carried one that did), so a later resume of it keeps the caveat. `false` on an older row. */
   readonly resumedAcrossRestart: boolean;
+  /** R1590: `runs.nearest_dotnet`; `null` when al-runner did not say it, and on an older row. */
+  readonly nearestDotnet: NearestDotnet | null;
   /** R586: `runs.runner_build` (an al-runner-v3 run's build), `null` on every other run, except a bcdev run in the fixed test order, its default since R1412: `NO_KILL_LEDGER_BUILD_TAG`. A bcdev run with `--kill-ledger`, and every default one before R1412, has `null`. */
   readonly runnerBuild: string | null;
   /** R585: the sorted keys (`testKeyOf`) of the tests the run's baseline was given. `null` on a
@@ -1169,6 +1172,8 @@ export class ResultsStore {
       ["runs", "database_id TEXT", runCols],
       // PR-456: 1 once the run carried a survivor across a restart that lost the database; NULL otherwise.
       ["runs", "resumed_across_restart INTEGER", runCols],
+      // R1590: a `NearestDotnet` as JSON; NULL when al-runner did not say it, and before R1590.
+      ["runs", "nearest_dotnet TEXT", runCols],
       // PR-595 (R1298): the run this one resumed; NULL for a fresh run and for a run stored before PR-595.
       ["runs", "resumed_from INTEGER", runCols],
       // R442: NULL on an older row, read as untrusted: no resume carries from it.
@@ -1577,6 +1582,14 @@ export class ResultsStore {
       .query("UPDATE runs SET resumed_across_restart = 1 WHERE id = ?")
       .run(runId).changes;
     if (changed !== 1) throw new Error(`store.ts: markResumedAcrossRestart: no run ${runId}`);
+  }
+
+  /** R1590: al-runner ran .NET with the version of the nearest known build, in this run or in one whose results it uses. */
+  setNearestDotnet(runId: number, nearest: NearestDotnet): void {
+    const changed = this.db
+      .query("UPDATE runs SET nearest_dotnet = ? WHERE id = ?")
+      .run(JSON.stringify(nearest), runId).changes;
+    if (changed !== 1) throw new Error(`store.ts: setNearestDotnet: no run ${runId}`);
   }
 
   /** PR-595 (R1298): records that `runId` resumed `priorRunId`, so a later resume can walk the chain. */
@@ -1991,11 +2004,12 @@ export class ResultsStore {
   getRun(runId: number): RunRow | null {
     const row = this.db
       .query(
-        "SELECT id, project_path, backend, config_fingerprint, finished_at, COALESCE(identity_scheme, 1) AS identity_scheme, build_symbols, coverage_mode, test_app_hash, test_app_proven, test_app_deps, test_app_unproven_why, carry_hidden, generation_source_sha256, twin_tuples, numbering_digest, dependency_source_sha256, runner_build, resource_key, server_generation, database_id, resumed_across_restart, test_scope, test_narrowing, mutant_scope, resume_inputs, build_inputs, bc_build, control_version FROM runs WHERE id = ?",
+        "SELECT id, project_path, backend, config_fingerprint, finished_at, COALESCE(identity_scheme, 1) AS identity_scheme, build_symbols, coverage_mode, test_app_hash, test_app_proven, test_app_deps, test_app_unproven_why, carry_hidden, generation_source_sha256, twin_tuples, numbering_digest, dependency_source_sha256, runner_build, resource_key, server_generation, database_id, resumed_across_restart, nearest_dotnet, test_scope, test_narrowing, mutant_scope, resume_inputs, build_inputs, bc_build, control_version FROM runs WHERE id = ?",
       )
       .get(runId) as {
       build_inputs: string | null;
       resumed_across_restart: number | null;
+      nearest_dotnet: string | null;
       resume_inputs: string | null;
       test_scope: string | null;
       test_narrowing: string | null;
@@ -2050,6 +2064,7 @@ export class ResultsStore {
       bcBuild: row.bc_build,
       controlVersion: row.control_version,
       resumedAcrossRestart: row.resumed_across_restart === 1,
+      nearestDotnet: row.nearest_dotnet === null ? null : JSON.parse(row.nearest_dotnet),
       testScope: parseTestScope(row.test_scope, row.id),
       testNarrowing: parseTestNarrowing(row.test_narrowing, row.id),
       mutantScope: parseMutantScope(row.mutant_scope, row.id),
