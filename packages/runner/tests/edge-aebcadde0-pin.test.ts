@@ -40,10 +40,13 @@ describe("the edge aebcadde0 pin", () => {
     expect(matches(V, SHA, READ.replace("not trusted: later", "not trusted: later!"))).toBe(false);
   });
 
-  test("it is main-10dd50ecb's readings except refusal-cascade", () => {
+  test("it is main-10dd50ecb's readings except refusal-cascade, and there by exactly the one field", () => {
     const old = base?.legC["refusal-cascade"];
-    if (pin === undefined || base === undefined || old === undefined)
+    const now = pin?.legC["refusal-cascade"];
+    if (pin === undefined || base === undefined || old === undefined || now === undefined)
       throw new Error("pin missing");
+    expect(now.measured.source.replace('"flagged":true,', "")).toBe(old.measured.source);
+    expect({ ...now, measured: 0, evidence: "" }).toEqual({ ...old, measured: 0, evidence: "" });
     const same = {
       ...pin,
       id: base.id,
