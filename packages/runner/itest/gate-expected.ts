@@ -377,7 +377,7 @@ export const LEND_FIGURES = {
  * (master 59225044). They change only through a NEW observe run, an explanation per code and a new
  * pre-commitment. `hang/baseline` equals check 11 of `hang-baseline-leg.ts` (a unit test keeps the
  * two equal). Left ABSENT on purpose: `envtool/run` (host-only, R683: it refuses by name until the
- * owner's observe run), and the legs that throw by design (lend RN3, RN1d, RN2, RN4, RN5; v3 N1E, SR-edit).
+ * owner's observe run), and the legs that throw by design (lend RN3, RN1d, RN2, RN4, RN5; v3 N1E, SR-edit, SR-old).
  * v3 S1E (R761) is `[]`, from the R-761 observe run (pre-commitment master a86927e1).
  * `verify-scale` is exempt (a measurement script, R270).
  *

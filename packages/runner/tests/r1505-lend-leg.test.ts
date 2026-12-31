@@ -5,6 +5,7 @@ import { srSourcesSha256 } from "../itest/alrunner-v3-legs";
 import { GATE_WARNINGS } from "../itest/gate-expected";
 import {
   LEND_EDIT,
+  LEND_REFUSALS,
   LEND_SESSIONS,
   LEND_SOURCES_SHA256,
   LEND_TABLE,
@@ -12,10 +13,11 @@ import {
   type LendReport,
   type LendSession,
   RESUME_FILES,
-  judgeLendEdit,
   judgeLendProbes,
+  judgeLendRefused,
   judgeLendSession,
 } from "../itest/v3-lend-leg";
+import { type BuildInputs, buildInputsRefusal } from "../src/build-inputs";
 
 /** The report that holds exactly what the table says. */
 function good(name: LendSession): LendReport {
@@ -61,13 +63,25 @@ describe("R1505: leg SR's lending sessions", () => {
   test("SR-edit: a resume that is not refused, that names no file, or that makes a run fails; the undo is the first app", () => {
     const said =
       "--resume: run 1 was measured on another version of the app. src/StepCalc.Codeunit.al (changed). To keep its verdicts, undo that and resume again. (R1565)";
-    expect(judgeLendEdit(said, 1)).toEqual([]);
-    expect(judgeLendEdit(undefined, 2)).toHaveLength(2);
-    expect(judgeLendEdit(said.replace(" src/StepCalc.Codeunit.al (changed).", ""), 1)).toHaveLength(
-      1,
-    );
+    expect(judgeLendRefused("SR-edit", said, 1)).toEqual([]);
+    expect(judgeLendRefused("SR-edit", undefined, 2)).toHaveLength(2);
+    const unnamed = said.replace(" src/StepCalc.Codeunit.al (changed).", "");
+    expect(judgeLendRefused("SR-edit", unnamed, 1)).toHaveLength(1);
     expect({ ...RESUME_FILES, ...LEND_EDIT }).not.toEqual(RESUME_FILES);
     expect({ ...RESUME_FILES, ...LEND_EDIT, ...LEND_UNDO }).toEqual(RESUME_FILES);
+  });
+
+  // The text is built from the product's own refusal, so another wording shows here and not first in the live gate.
+  test("SR-old: only the refusal of a run that recorded no LethAL passes", () => {
+    const now: BuildInputs = { lethal: "a", appFiles: {}, mutantTimeoutMs: "auto" };
+    const why = buildInputsRefusal(1, null, now)?.why;
+    const said = `--resume: run 1: ${why}; none of its verdicts is carried. Drop the resume flag.`;
+    expect(judgeLendRefused("SR-old", said, 1)).toEqual([]);
+    expect(judgeLendRefused("SR-old", undefined, 2)).toHaveLength(2);
+    // Refused for another reason is not this refusal.
+    expect(judgeLendRefused("SR-old", LEND_REFUSALS["SR-edit"], 1)).toHaveLength(1);
+    const other = buildInputsRefusal(1, { ...now, lethal: "b" }, now)?.why;
+    expect(judgeLendRefused("SR-old", `--resume: run 1: ${other}`, 1)).toHaveLength(1);
   });
 
   test.each([...LEND_SESSIONS])("%s: the table's own report passes", (name) => {
