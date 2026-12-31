@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**38 of 1551 records have work left (`tracked: PR-NNN` names the coord task).**
+**37 of 1552 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -515,7 +515,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1583** · A survivor's own row does not say whether a baseline test without a verdict could have killed it · [R1583.md](docs/roadmap/R1583.md) · done (b8f9ef8fd)
 - **R1584** · The merged report did not name the dependency packages that differ between the al-runner run and the BC run · [R1584.md](docs/roadmap/R1584.md) · done (90560a3bd)
 - **R1585** · When al-runner cannot run .NET, the report does not say why the tests were refused or what to do · [R1585.md](docs/roadmap/R1585.md) · done (50ac69194)
-- **R1587** · A run that is killed during the final recheck loses its whole report, and the store calls the run finished · [R1587.md](docs/roadmap/R1587.md) · tracked: PR-1026
+- **R1587** · A run that is killed during the final recheck loses its whole report, and the store calls the run finished · [R1587.md](docs/roadmap/R1587.md) · done (11c22d58c4f6a29e9e734d9b5b32fbd04cd9eeb7)
 - **R1588** · `--changed-tests` can say LOST or "not reached" although a test that did not pass may reach the mutant · [R1588.md](docs/roadmap/R1588.md) · tracked: PR-1027
 
 ## Product gaps a real project hits
@@ -1595,10 +1595,11 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1576** · The event stream of a run with equivalence marks had a field that our published stream schema forbids · [R1576.md](docs/roadmap/R1576.md) · done (8e88f6a09)
 - **R1577** · Nine legs of the v3 gate can be red and `current` still moves to that al-runner build, among them SR, the only leg that lends verdicts between al-runner runs · [R1577.md](docs/roadmap/R1577.md) · done (4777423661185ba2fc1e95a794d94bf4a5023c9c)
 - **R1578** · The update script could gate and keep an al-runner edge build under the name of another one · [R1578.md](docs/roadmap/R1578.md) · done (79dcae0d66e002aa0b01f2b0f5d00054467df024)
-- **R1579** · A mutant whose only covering tests failed at baseline is reported as "unsupported test type" · [R1579.md](docs/roadmap/R1579.md) · tracked: PR-1020
+- **R1579** · A mutant whose only covering tests failed at baseline is reported as "unsupported test type" · [R1579.md](docs/roadmap/R1579.md) · done (7ccba7916)
 - **R1580** · An al-runner build with its own hand pin becomes the yardstick of every later build, by itself · [R1580.md](docs/roadmap/R1580.md) · closed 2026-12-31 — kraken: later builds may take a build's own pin as their yardstick; the comparison stays…
 - **R1581** · Legs SC and EM lost every .NET call when al-runner began to read the .NET version from the named BC build · [R1581.md](docs/roadmap/R1581.md) · done (661feb3a0884f462bff1b4bee057258d2dbdf8e0)
 - **R1586** · `current` can only go forward: a difference found after an al-runner update has no tested way back to the build before · [R1586.md](docs/roadmap/R1586.md) · done (09ce35313)
+- **R1589** · Leg SA of the v3 gate loses its stopped test on the next al-runner edge: al-runner now serves a number sequence after a row written under AutoRollback · [R1589.md](docs/roadmap/R1589.md) · tracked: PR-1030
 
 ---
 
