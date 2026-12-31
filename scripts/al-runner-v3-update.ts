@@ -781,6 +781,8 @@ interface ReadingsTaken {
   readonly em: EchoModeRecord | undefined;
   /** Why leg EM measured nothing (R1371), or `undefined`. */
   readonly emWhy: string | undefined;
+  /** When the record was gated that EM's readings were carried from; `undefined`: they were not carried. */
+  readonly emFrom?: string | undefined;
   readonly emCode: string | undefined;
   readonly sidecarSha: string | undefined;
 }
@@ -826,7 +828,8 @@ async function takeReadings(
           }
         : none,
     ));
-  return { sc, em, emWhy: emNotMeasuredOf(tag), emCode, sidecarSha };
+  const emFrom = carried !== undefined ? (gated.gatedAt ?? "an unknown time") : undefined;
+  return { sc, em, emWhy: emNotMeasuredOf(tag), emFrom, emCode, sidecarSha };
 }
 
 /**
@@ -835,11 +838,15 @@ async function takeReadings(
  * record reads the same, since then nothing is lost by the move.
  */
 export function judgeReadings(
-  got: Pick<ReadingsTaken, "sc" | "em" | "emWhy">,
+  got: Pick<ReadingsTaken, "sc" | "em" | "emWhy" | "emFrom">,
   current: GatedBuild,
 ): { readonly text: string; readonly bad: boolean }[] {
   const now = got.sc?.facts[SIDECAR_FACT] ?? "not run";
   const was = current.sidecarFacts?.[SIDECAR_FACT] ?? "not recorded";
+  const matches =
+    got.emFrom !== undefined
+      ? `matches (carried from the record of ${got.emFrom}, not measured again)`
+      : "matches";
   return [
     {
       text: `leg SC ${SIDECAR_FACT}: ${now} (current's record: ${was})`,
@@ -848,7 +855,7 @@ export function judgeReadings(
     ...ECHO_MODE_FACTS.map((k) => {
       const ok = got.em?.facts[k] === "matches";
       return {
-        text: `leg EM ${k}: ${ok ? "matches" : `not measured as matching${got.emWhy !== undefined ? ` (${got.emWhy})` : ""}`} (current's record: ${current.echoDropFacts?.[k] ?? "not recorded"})`,
+        text: `leg EM ${k}: ${ok ? matches : `not measured as matching${got.emWhy !== undefined ? ` (${got.emWhy})` : ""}`} (current's record: ${current.echoDropFacts?.[k] ?? "not recorded"})`,
         bad: !ok,
       };
     }),

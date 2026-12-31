@@ -75,7 +75,8 @@ The legs:
   line says whether there is something to read, and `!!` marks each such line:
   - al-runner's own `warning:` lines that the last gate log of `current` does not have, in full. They are listed; they do
     not hold a build.
-  - Legs SC and EM, key by key, beside what `current`'s record says.
+  - Legs SC and EM, key by key, beside what `current`'s record says. A key of EM that was carried and not measured in this run (R1371) says so, with the time of the record it came from. That record can itself
+    have carried it.
   - Fields of `current`'s record that the new record lacks, and facts that read `matches` there and do not now.
   - How many other log lines differ, and where they are (`log-differences.txt`, beside the kept gate log). Times, durations,
     ids, folders, build names and the values drawn from a seed are masked; counts are not, but for those on the two timing

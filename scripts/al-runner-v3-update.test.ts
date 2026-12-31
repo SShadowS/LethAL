@@ -3889,9 +3889,17 @@ linuxOnly("R814: the two tracks", () => {
           echoModeFacts: counted,
           emCodeSha: async () => code,
         });
+        resetMustRead();
         expect(await updateOnce(d, { regateAt: REGATE_COMMIT })).toEqual(["pass"]);
-        return { g: JSON.parse(await readFile(gatedFile, "utf8")), logs: seen.logs.join("\n") };
+        return {
+          g: JSON.parse(await readFile(gatedFile, "utf8")),
+          logs: seen.logs.join("\n"),
+          block: mustReadText(),
+        };
       };
+      // R1586. Red: leave `emFrom` out of takeReadings' result, or set it when EM was measured.
+      const carriedText =
+        "matches (carried from the record of 2026-10-21T00:00:00Z, not measured again)";
       const keys = {
         "echo-drop:sidecar+timeout-stop": "matches",
         "echo-drop:sidecar+stop": "matches",
@@ -3903,6 +3911,10 @@ linuxOnly("R814: the two tracks", () => {
       const second = await regate(sha("code-1"));
       expect(calls).toBe(1);
       expect(second.logs).toContain("leg EM carried from the record gated at");
+      for (const k of Object.keys(keys)) {
+        expect(first.block).toContain(`ok leg EM ${k}: matches (current's record`);
+        expect(second.block).toContain(`ok leg EM ${k}: ${carriedText} (current's record`);
+      }
       expect(second.g.echoDropFacts).toMatchObject(keys);
       expect(second.g.echoDropSidecarSha).toBe(first.g.echoDropSidecarSha);
       expect(second.g.echoDropAssemblyDirsSha).toBe(first.g.echoDropAssemblyDirsSha);
@@ -3911,6 +3923,7 @@ linuxOnly("R814: the two tracks", () => {
       const third = await regate(sha("code-2"));
       expect(calls).toBe(2);
       expect(third.logs).not.toContain("leg EM carried");
+      expect(third.block).not.toContain("carried");
       expect(third.g.echoDropCodeSha).toBe(sha("code-2"));
       // new DLL bytes at the same folder path, same size, later mtime: EM runs again
       const dll = join((await asmDirs())[0] ?? "", "A.dll");
