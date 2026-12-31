@@ -281,6 +281,7 @@ import {
   V3_CT_LEG,
   judgeCtChanged,
   judgeCtFull,
+  judgeCtUnjudged,
 } from "./v3-changed-tests-leg";
 import {
   LEND_EDIT,
@@ -2805,7 +2806,10 @@ async function legCT(scratch: string): Promise<void> {
       undefined,
       join(scratch, "lethal.sqlite"),
     );
-    const fails = name === "CT-full" ? judgeCtFull(r) : judgeCtChanged(name, r);
+    const fails = [
+      ...(name === "CT-full" ? judgeCtFull(r) : judgeCtChanged(name, r)),
+      ...judgeCtUnjudged(name, r),
+    ];
     for (const f of fails) console.log(`    - ${f}`);
     const [first] = fails;
     if (first !== undefined) throw new LegFailure(first);

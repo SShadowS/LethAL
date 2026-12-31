@@ -208,6 +208,9 @@ export function legacyBuildReport(input: LegacyBuildReportInput): SessionReport 
     });
   }
   push({ type: "baseline-batch-finished", batchIndex: 0, verdicts });
+  // R1583: the event a real session sends beside a baseline with a test that did not pass. No reach is claimed.
+  const red = [...new Set(verdicts.flatMap((v) => (v.outcome === "pass" ? [] : [v.name])))];
+  if (red.length > 0) push({ type: "unjudged-tests", batchIndex: 0, tests: red, rows: [] });
 
   if (input.quarantined !== undefined) {
     push({ type: "quarantined", reason: input.quarantined.reason });

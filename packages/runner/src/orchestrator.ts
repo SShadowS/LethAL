@@ -718,6 +718,7 @@ import {
   tierSlowdownWouldStopLine,
 } from "./tier-slowdown";
 import { reachPruneMessage } from "./timing-summary";
+import { unjudgedMismatchText, unjudgedReachOf } from "./unjudged";
 import { unreachedTableNote } from "./unreached-table";
 import { AlRunnerV2RetiredError, RETIRED_V2_BACKEND, v2RetiredRun } from "./v2-retired";
 import { onSkippedLinks, refuseProjectLinks, walkFiles } from "./walk";
@@ -13562,6 +13563,17 @@ async function runSessionBody(
             }
         }
         checkDrift(perMutantTests);
+        // R1583: here, where the covering tests are final and no row is recorded yet, so a carried row and a row written
+        // before a late error have it too. A reach of its own: `reachedByRefused` below also writes the survivor notes.
+        const unjudged = unjudgedReachOf(
+          baseline,
+          execute,
+          perMutantTests,
+          (id) => caps.coverage !== "none" && coverageAttribution.get(id) !== "all-green",
+        );
+        if (unjudged !== undefined) {
+          emit({ type: "unjudged-tests", batchIndex: batchIdx, ...unjudged });
+        }
         // A mutant uncovered by any GREEN test but covered by a non-passing
         // baseline test is `error` (score-excluded) with a named note — never a
         // silent `no-coverage` false-negative (a real test DOES cover it; it just
@@ -14580,6 +14592,13 @@ async function runSessionBody(
     reachTrace.verify(scored);
   }
   const report = buildReport(statics, collectedEvents);
+  // In no gate's expected warnings, so a gate that sees it fails.
+  if (report.unjudgedMismatch !== undefined)
+    emit({
+      type: "warning",
+      code: "unjudged-mismatch",
+      message: `[lethal] LethAL has a bug: what it recorded about the baseline tests that judged no mutant does not fit together (${unjudgedMismatchText(report.unjudgedMismatch)}). The survivors there read "not known" in \`unjudged\`; no verdict changes. Please report it (R1583).`,
+    });
   // R89: a run ASKED to resume must SAY it resumed. This is the invariant the code already claims —
   // `resolveResume` throws when it finds no target, and `resumedFrom` is keyed on the request
   // (`resume-resolved`) rather than on whether anything was carried, so `cfg.resume !== undefined`

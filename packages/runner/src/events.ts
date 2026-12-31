@@ -740,6 +740,22 @@ export type RunEventInput =
       readonly resumeRecorded?: readonly string[];
     }
   | {
+      /**
+       * R1583: once per batch in which a baseline test did not pass, before the batch's first scored row. `tests` is every
+       * such test, whatever the reason (the reason is in `baseline-batch-finished`). `rows` has the covered mutants that
+       * such a test reached, or that one is `near` (in the codeunit of a covering test), by index into `tests`. A mutant
+       * without a row has neither. See `unjudged.ts`.
+       */
+      readonly type: "unjudged-tests";
+      readonly batchIndex: number;
+      readonly tests: readonly string[];
+      readonly rows: readonly {
+        readonly mutantId: string;
+        readonly reached?: readonly number[];
+        readonly near?: readonly number[];
+      }[];
+    }
+  | {
       /** The once-per-session permission canary's measured verdict — one observation. */
       readonly type: "permission-canary";
       readonly result: PermissionCanaryResult;

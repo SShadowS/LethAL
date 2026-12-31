@@ -71,6 +71,8 @@ export type ReportView = {
     | "resumedFrom"
     | "quarantined"
     | "notRunAtBaseline"
+    | "failedAtBaseline"
+    | "stalePartRefused"
     | "survivorsBesideUnrunTests"
     | "testsOnly"
     | "changedTests"

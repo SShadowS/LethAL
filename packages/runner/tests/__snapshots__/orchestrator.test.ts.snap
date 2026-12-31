@@ -1110,16 +1110,27 @@ exports[`C02-04 characterization 2: two batches 1`] = `
     },
     {
       "event": {
+        "batchIndex": 0,
+        "rows": [],
+        "seq": 18,
+        "tests": [
+          "Sandbox Tests.CoveringTest",
+        ],
+        "type": "unjudged-tests",
+      },
+    },
+    {
+      "event": {
         "detail": "estimate: 0 covered mutant(s), about 0 s of their covering tests' baseline time (not a bound or a forecast of this phase: on al-runner v3 serve it took 0.7 to 5.8 times it, R940)",
         "phase": "mutants",
-        "seq": 18,
+        "seq": 19,
         "type": "phase-entered",
       },
     },
     {
       "event": {
         "phase": "mutants",
-        "seq": 19,
+        "seq": 20,
         "type": "phase-left",
       },
     },
@@ -1159,7 +1170,7 @@ exports[`C02-04 characterization 2: two batches 1`] = `
           "startIndex": 104,
           "startLine": 4,
         },
-        "seq": 20,
+        "seq": 21,
         "type": "mutant-scored",
         "verdict": "error",
       },
@@ -1196,7 +1207,7 @@ exports[`C02-04 characterization 2: two batches 1`] = `
           "startIndex": 118,
           "startLine": 5,
         },
-        "seq": 21,
+        "seq": 22,
         "type": "mutant-scored",
         "verdict": "error",
       },
@@ -1233,7 +1244,7 @@ exports[`C02-04 characterization 2: two batches 1`] = `
           "startIndex": 123,
           "startLine": 5,
         },
-        "seq": 22,
+        "seq": 23,
         "type": "mutant-scored",
         "verdict": "error",
       },
@@ -1241,7 +1252,7 @@ exports[`C02-04 characterization 2: two batches 1`] = `
     {
       "event": {
         "phase": "deploy",
-        "seq": 23,
+        "seq": 24,
         "type": "phase-entered",
       },
     },
@@ -1254,14 +1265,14 @@ exports[`C02-04 characterization 2: two batches 1`] = `
         "appVersion": "<appVersion#2>",
         "batchIndex": 1,
         "guardCount": 6,
-        "seq": 24,
+        "seq": 25,
         "type": "batch-published",
       },
     },
     {
       "event": {
         "phase": "deploy",
-        "seq": 25,
+        "seq": 26,
         "type": "phase-left",
       },
     },
@@ -1269,7 +1280,7 @@ exports[`C02-04 characterization 2: two batches 1`] = `
       "event": {
         "batchIndex": 1,
         "phase": "baseline",
-        "seq": 26,
+        "seq": 27,
         "testCount": 2,
         "type": "phase-entered",
       },
@@ -1296,14 +1307,14 @@ exports[`C02-04 characterization 2: two batches 1`] = `
     {
       "event": {
         "phase": "baseline",
-        "seq": 27,
+        "seq": 28,
         "type": "phase-left",
       },
     },
     {
       "event": {
         "batchIndex": 1,
-        "seq": 28,
+        "seq": 29,
         "type": "baseline-batch-finished",
         "verdicts": [
           {
@@ -1325,7 +1336,7 @@ exports[`C02-04 characterization 2: two batches 1`] = `
         "batchIndex": 1,
         "coveredCount": 3,
         "noCoverageCount": 3,
-        "seq": 29,
+        "seq": 30,
         "type": "coverage-split",
         "unplaceableCount": 0,
         "unplaceableMutants": [],
@@ -1334,9 +1345,39 @@ exports[`C02-04 characterization 2: two batches 1`] = `
     },
     {
       "event": {
+        "batchIndex": 1,
+        "rows": [
+          {
+            "mutantId": "M0001",
+            "near": [
+              0,
+            ],
+          },
+          {
+            "mutantId": "M0002",
+            "near": [
+              0,
+            ],
+          },
+          {
+            "mutantId": "M0003",
+            "near": [
+              0,
+            ],
+          },
+        ],
+        "seq": 31,
+        "tests": [
+          "Sandbox Tests.CoveringTest",
+        ],
+        "type": "unjudged-tests",
+      },
+    },
+    {
+      "event": {
         "detail": "estimate: 3 covered mutant(s), about 0 s of their covering tests' baseline time (not a bound or a forecast of this phase: on al-runner v3 serve it took 0.7 to 5.8 times it, R940)",
         "phase": "mutants",
-        "seq": 30,
+        "seq": 32,
         "type": "phase-entered",
       },
     },
@@ -1405,7 +1446,7 @@ exports[`C02-04 characterization 2: two batches 1`] = `
           "startIndex": 107,
           "startLine": 4,
         },
-        "seq": 31,
+        "seq": 33,
         "type": "mutant-scored",
         "verdict": "killed",
       },
@@ -1471,7 +1512,7 @@ exports[`C02-04 characterization 2: two batches 1`] = `
           "startIndex": 121,
           "startLine": 5,
         },
-        "seq": 32,
+        "seq": 34,
         "type": "mutant-scored",
         "verdict": "killed",
       },
@@ -1537,7 +1578,7 @@ exports[`C02-04 characterization 2: two batches 1`] = `
           "startIndex": 126,
           "startLine": 5,
         },
-        "seq": 33,
+        "seq": 35,
         "type": "mutant-scored",
         "verdict": "killed",
       },
@@ -1545,7 +1586,7 @@ exports[`C02-04 characterization 2: two batches 1`] = `
     {
       "event": {
         "phase": "mutants",
-        "seq": 34,
+        "seq": 36,
         "type": "phase-left",
       },
     },
@@ -1585,7 +1626,7 @@ exports[`C02-04 characterization 2: two batches 1`] = `
           "startIndex": 229,
           "startLine": 9,
         },
-        "seq": 35,
+        "seq": 37,
         "type": "mutant-scored",
         "verdict": "error",
       },
@@ -1622,7 +1663,7 @@ exports[`C02-04 characterization 2: two batches 1`] = `
           "startIndex": 243,
           "startLine": 10,
         },
-        "seq": 36,
+        "seq": 38,
         "type": "mutant-scored",
         "verdict": "error",
       },
@@ -1659,7 +1700,7 @@ exports[`C02-04 characterization 2: two batches 1`] = `
           "startIndex": 248,
           "startLine": 10,
         },
-        "seq": 37,
+        "seq": 39,
         "type": "mutant-scored",
         "verdict": "error",
       },
@@ -1667,7 +1708,7 @@ exports[`C02-04 characterization 2: two batches 1`] = `
     {
       "event": {
         "phase": "teardown",
-        "seq": 38,
+        "seq": 40,
         "type": "phase-entered",
       },
     },
@@ -1679,13 +1720,13 @@ exports[`C02-04 characterization 2: two batches 1`] = `
     {
       "event": {
         "phase": "teardown",
-        "seq": 39,
+        "seq": 41,
         "type": "phase-left",
       },
     },
     {
       "event": {
-        "seq": 40,
+        "seq": 42,
         "tests": [
           {
             "batchIndex": 1,
@@ -1704,7 +1745,7 @@ exports[`C02-04 characterization 2: two batches 1`] = `
           "app": {},
           "tests": {},
         },
-        "seq": 41,
+        "seq": 43,
         "type": "session-finished",
       },
     },

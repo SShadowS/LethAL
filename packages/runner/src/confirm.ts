@@ -36,6 +36,7 @@ import {
   compareDependencyPackages,
   dependencyLines,
 } from "./dependency-packages";
+import { SURVIVING_VERDICTS } from "./equivalence-marks";
 import type { OtherFiles } from "./files-in-app";
 import { resolveKiller } from "./hybrid-gate";
 import { keyOf } from "./mutant-key";
@@ -44,6 +45,7 @@ import type { NotRunSurvivors } from "./not-run-survivors";
 import { failureTextMechanisms } from "./platform-artifact-kills";
 import type { MutantOutcome, SessionReport } from "./report";
 import { changedFiles } from "./session-inputs";
+import { type Unjudged, readUnjudged } from "./unjudged";
 import { isUnreachedTable, unreachedTableOf } from "./unreached-table";
 
 /** The lead of R609's `no-coverage` note (`unsupportedCoverageNote` in orchestrator.ts writes it
@@ -703,6 +705,11 @@ export interface ConfirmationMutant {
   readonly v3Note?: string;
   /** PR-858: on a `noted` or `nocov-noted` row, why BC's answer does not settle it. Absent: settled, or a stub kill. */
   readonly notSettled?: NotSettledReason;
+  /**
+   * R1583: on a final `survived` or `known-survivor`, its `readUnjudged`: BC's where BC settled the row, else al-runner's, or
+   * BC's where al-runner has none. Absent: no doubt.
+   */
+  readonly unjudged?: Unjudged;
 }
 
 /** PR-858: what BC settled of the `noted` and `nocov-noted` rows. The numbers add up to `sent`. */
@@ -893,6 +900,26 @@ export function mergeConfirmation(p: MergeInput): Confirmation {
 
   const settle = settler(bc);
   const settled = new Map<string, Settled>();
+  // R1583: the keys of the rows whose doubt comes from the BC run. al-runner's totals and advice are not about them.
+  const doubtOfBc = new Set<string>();
+  // A survivor BC measured: its own doubt where BC settled it, else al-runner's. al-runner has none for a carried row with an
+  // old note, or for a mutant that did not survive there: then BC's, and without that the latter is not known.
+  const measuredDoubt = (
+    m: MutantOutcome,
+    b: MutantOutcome,
+    open: boolean,
+  ): Unjudged | undefined => {
+    const own = open ? readUnjudged(v3, m) : undefined;
+    if (own !== undefined) return own;
+    const theirs = readUnjudged(bc, b);
+    const notKnown = open && !SURVIVING_VERDICTS.has(m.verdict);
+    if (notKnown && (theirs === undefined || theirs.state === "not-known"))
+      return { state: "not-known" };
+    if (theirs !== undefined) doubtOfBc.add(keyOf(m));
+    return theirs;
+  };
+  const withDoubt = (finalVerdict: string, u: Unjudged | undefined) =>
+    SURVIVING_VERDICTS.has(finalVerdict) && u !== undefined ? { unjudged: u } : {};
   const mutants: ConfirmationMutant[] = v3.mutants.map((m) => {
     const key = keyOf(m);
     const group = groupOf.get(key);
@@ -915,6 +942,7 @@ export function mergeConfirmation(p: MergeInput): Confirmation {
         measuredBy: "al-runner-v3",
         flags: [],
         ...(leftOut && m.failureNote !== undefined ? { v3Note: m.failureNote } : {}),
+        ...withDoubt(m.verdict, readUnjudged(v3, m)),
       };
     }
     if (group === "unreached" && !isKill(b.verdict) && b.verdict !== "error") {
@@ -943,6 +971,7 @@ export function mergeConfirmation(p: MergeInput): Confirmation {
         flags: ["bc-error"],
         ...(b.failureNote !== undefined ? { note: b.failureNote } : {}),
         ...notSettled,
+        ...withDoubt(m.verdict, readUnjudged(v3, m)),
       };
     }
     const stub = isStubKill(b);
@@ -955,6 +984,7 @@ export function mergeConfirmation(p: MergeInput): Confirmation {
       flags: stub ? ["linux-rdlc-stub"] : [],
       ...(b.killingTest !== undefined ? { killingTest: b.killingTest } : {}),
       ...notSettled,
+      ...withDoubt(b.verdict, measuredDoubt(m, b, "notSettled" in notSettled)),
     };
   });
 
@@ -976,7 +1006,14 @@ export function mergeConfirmation(p: MergeInput): Confirmation {
     dependencyPackages: compareDependencyPackages(v3.dependencyPackages, bc.dependencyPackages),
     seed: block.seed,
     mutants,
-    totals: totalsOf(mutants, v3, notedOf([...settled.values()], v3, bc), choice !== undefined),
+    totals: totalsOf(
+      mutants,
+      v3,
+      notedOf([...settled.values()], v3, bc),
+      choice !== undefined,
+      // An older BC report says not known for every survivor: nothing to count.
+      { keys: doubtOfBc, counted: bc.failedAtBaseline !== undefined },
+    ),
     sample: sampleOf(mutants, block.sample, v3),
     ...(unreached !== undefined ? { unreached } : {}),
   };
@@ -1202,6 +1239,7 @@ function totalsOf(
   v3: SessionReport,
   noted: ConfirmationNoted | undefined,
   onlyAlone: boolean,
+  doubtOfBc: { readonly keys: ReadonlySet<string>; readonly counted: boolean },
 ): ConfirmationTotals {
   const leftOut = (v3Verdict: string) =>
     mutants.filter((m) => m.group === "noted-left-out" && m.v3Verdict === v3Verdict).length;
@@ -1224,15 +1262,24 @@ function totalsOf(
   const open = new Map(
     mutants
       .filter((m) => m.measuredBy === "al-runner-v3" || m.notSettled !== undefined)
-      .map((m) => [m.key, m.finalVerdict as MutantOutcome["verdict"]] as const),
+      .filter((m) => !doubtOfBc.keys.has(m.key))
+      .map((m) => [m.key, m] as const),
   );
   // The stored result counts the whole run: this subset is recomputed, so the field is left out.
   const { survivorsBesideUnrunTests: stored, ...v3Rest } = v3;
   const view = {
     ...v3Rest,
     mutants: v3.mutants.flatMap((m) => {
-      const verdict = open.get(keyOf(m));
-      return verdict === undefined ? [] : [{ ...m, verdict }];
+      const o = open.get(keyOf(m));
+      if (o === undefined) return [];
+      const { unjudged: _v3, ...row } = m;
+      return [
+        {
+          ...row,
+          verdict: o.finalVerdict as MutantOutcome["verdict"],
+          ...(o.unjudged !== undefined ? { unjudged: o.unjudged } : {}),
+        },
+      ];
     }),
   };
   // R1530: a v3 report that did not know what the refused tests had run stays "not known" here.
@@ -1256,7 +1303,13 @@ function totalsOf(
     notRun === undefined
       ? []
       : refusedMarkLines({ backend: v3.backend, survivorsBesideUnrunTests: notRun });
-  const notRunText = [notRunLine(view), ...marked].filter((t) => t !== undefined).join("; ");
+  const bcText =
+    doubtOfBc.counted && doubtOfBc.keys.size > 0
+      ? `${doubtOfBc.keys.size} survivor(s) measured on BC are in doubt because of tests that judged nothing in the BC run; each row's \`unjudged\` says how (R1583)`
+      : undefined;
+  const notRunText = [notRunLine(view), ...marked, bcText]
+    .filter((t) => t !== undefined)
+    .join("; ");
   return {
     byFinalVerdict,
     byMeasuredBy,

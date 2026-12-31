@@ -1,12 +1,12 @@
-import { refusedReachedTests } from "../src/al-runner-v3-backend";
 /**
  * Leg CT: `--changed-tests` on a real al-runner. One full run, then the same project after an edit of its tests, then after an
  * edit of the app too. The leg WRITES the app into its scratch folder, as leg TS does, so there is no `fixtures/` project.
  * Every row here was derived by hand from the sources below, before the first run. No baseline file: the table pins every row.
  */
+import { refusedReachedTests } from "../src/al-runner-v3-backend";
 import { LEDGER_WHY } from "../src/changed-tests-ledger";
 import type { ChangedTestsRecord } from "../src/changed-tests-report";
-import { survivorMark } from "../src/not-run-survivors";
+import { type UnjudgedCounts, survivorMark } from "../src/not-run-survivors";
 import type { SessionReport } from "../src/report";
 import { UNSURE } from "../src/survivor-doubt";
 
@@ -293,6 +293,28 @@ export function judgeCtFull(r: Pick<SessionReport, "mutants" | "changedTests">):
       CT_FULL_TABLE,
     ),
   ];
+}
+
+/**
+ * R1583: the 10 survivors of each session by what the tests that judged nothing mean for them. R1 reaches `Doubt`, which has 2
+ * of them in `CT-full` and 5 later. Nothing points at the others: 2 each of the other four procedures, later `Weaker`'s 5.
+ * `E1_Red` fails in the later sessions only, and runs only `Red`, which has no survivor there.
+ */
+export const CT_UNJUDGED: Readonly<Record<CtSession, UnjudgedCounts>> = {
+  "CT-full": { reached: 2, nearby: 0, notKnown: 8, notRunTests: 1, failedTests: 0 },
+  "CT-tests": { reached: 5, nearby: 0, notKnown: 5, notRunTests: 1, failedTests: 1 },
+  "CT-app": { reached: 5, nearby: 0, notKnown: 5, notRunTests: 1, failedTests: 1 },
+};
+export function judgeCtUnjudged(
+  name: CtSession,
+  r: Pick<SessionReport, "survivorsBesideUnrunTests">,
+): readonly string[] {
+  const got = r.survivorsBesideUnrunTests?.unjudged;
+  return Bun.deepEquals(got, CT_UNJUDGED[name])
+    ? []
+    : [
+        `${name}: unjudged is ${JSON.stringify(got)}, pre-committed ${JSON.stringify(CT_UNJUDGED[name])}`,
+      ];
 }
 
 /** A later session against its table: every older kill, every answer, the counts, and what was left out. Pure. */

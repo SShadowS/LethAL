@@ -13,14 +13,17 @@ import {
   CT_SOURCES_SHA256,
   CT_TABLE,
   CT_TEST_EDIT,
+  CT_UNJUDGED,
   type CtSession,
   V3_CT_LEG,
   judgeCtChanged,
   judgeCtFull,
+  judgeCtUnjudged,
 } from "../itest/v3-changed-tests-leg";
 import { refusedReachedNoteOf } from "../src/al-runner-v3-backend";
 import type { ChangedTestsOlder } from "../src/changed-tests-ledger";
 import type { ChangedTestsRecord } from "../src/changed-tests-report";
+import type { UnjudgedCounts } from "../src/not-run-survivors";
 import type { SessionReport } from "../src/report";
 import { UNSURE } from "../src/survivor-doubt";
 
@@ -269,5 +272,29 @@ describe("leg CT of the v3 gate: --changed-tests", () => {
     expect(edit(survivor, { failureNote: undefined })).toHaveLength(2);
     expect(edit(survivor, { failureNote: NOTE })).toHaveLength(8);
     expect(judgeCtChanged("CT-app", { counts: COUNTS })).toHaveLength(1);
+  });
+
+  // Red: take a report without the counts for one that has them. The marks of CT_FULL_TABLE give the 2 of 10.
+  test("R1583: the survivors in doubt are counted per session, and a report without the counts fails", () => {
+    const survived = Object.values(CT_FULL_TABLE).filter((s) => s.startsWith("survived"));
+    expect(survived.filter((s) => s.endsWith("(marked)"))).toHaveLength(
+      CT_UNJUDGED["CT-full"].reached,
+    );
+    for (const s of CT_SESSIONS) {
+      const beside = (unjudged?: UnjudgedCounts) =>
+        judgeCtUnjudged(s, {
+          survivorsBesideUnrunTests: {
+            survivors: 10,
+            notRunTests: 1,
+            ...(unjudged !== undefined ? { unjudged } : {}),
+          },
+        });
+      const { reached, notKnown } = CT_UNJUDGED[s];
+      expect(reached + notKnown).toBe(survived.length);
+      expect(beside(CT_UNJUDGED[s])).toEqual([]);
+      expect(beside({ ...CT_UNJUDGED[s], reached: 0, notKnown: 10 })).toHaveLength(1);
+      expect(beside()).toHaveLength(1);
+      expect(judgeCtUnjudged(s, {})).toHaveLength(1);
+    }
   });
 });

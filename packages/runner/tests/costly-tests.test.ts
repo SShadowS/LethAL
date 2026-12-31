@@ -403,6 +403,7 @@ describe("costlyTests: amendment 1 (final outcomes, ambiguous kills, invalidated
         ...head(["T1"]),
         scored("M0001", "killed", 0),
         scored("M0003", "survived", 0),
+        { type: "baseline-batch-finished", batchIndex: 1, verdicts: [] },
         scored("M0002", "survived", 1),
         costs([
           row(`${CU}.T1`, { batchIndex: 0, ownMs: 30, surv: 10 }),
