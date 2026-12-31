@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**37 of 1526 records have work left (`tracked: PR-NNN` names the coord task).**
+**38 of 1527 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -738,6 +738,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1421** · Six `#if` shapes that LethAL mutated correctly are refused since R14, because its list of admitted shapes does not hold them · [R1421.md](docs/roadmap/R1421.md) · closed 2026-12-14 — limit: refused whole and named in the report; one Base Application file
 - **R1442** · Texts that a user sees name our own servers and folders (bc1-bc3, server1, Cronus281, /coord/host/sleep.jsonl), and one of them is no longer true · [R1442.md](docs/roadmap/R1442.md) · done (84bd3f4be)
 - **R1525** · `--changed-since`: the output does not say that changed tests are not measured, so a green short run reads as "the tests are fine" · [R1525.md](docs/roadmap/R1525.md) · done (654ba931f)
+- **R1568** · An equivalence mark or an accepted survivor can be wrong after an edit elsewhere in the app, and the report does not say how many were made before the last edit · [R1568.md](docs/roadmap/R1568.md) · tracked: PR-1007
 
 ## Backends and tooling
 
