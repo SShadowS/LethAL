@@ -170,7 +170,9 @@ export function publishedAlSources(pkg: Buffer): Array<{ path: string; text: str
     const source = readPackageEntry(pkg, entry);
     if (source !== null) out.push({ path: entry, text: source.toString("utf8") });
   }
-  return out;
+  // R1541: in the order `readTestAppSources` gives a folder. A digest numbers an object that stands
+  // in two files by that order, and alc packs in another one (R1445).
+  return out.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 }
 
 /**

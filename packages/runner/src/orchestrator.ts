@@ -370,7 +370,13 @@ import {
 import type { HangRefusedFile, PreprocExcludedFile } from "./excluded-sites";
 import type { ServiceFolders } from "./extracted-builds";
 import { ActivationFailure } from "./failure-classes";
-import { type FilesByName, type OtherFiles, filesInApp, testFilesInApp } from "./files-in-app";
+import {
+  type FilesByName,
+  type OtherFiles,
+  filesInApp,
+  testFilesDigest,
+  testFilesInApp,
+} from "./files-in-app";
 import {
   type FreezeReading,
   type FreezeWatch,
@@ -17301,6 +17307,15 @@ async function digestsOf(
     const dependencies =
       takenDependencies ??
       (await testAppDependencies(cfg, published ? sources.pkg : "not-published", source));
+    const testFiles = await testFilesDigest(
+      cfg.testDir,
+      [...(cfg.excludeOutputs ?? []), ...(cfg.configPath !== undefined ? [cfg.configPath] : [])],
+      published ? sources.pkg : undefined,
+    );
+    if (testFiles === null)
+      return {
+        why: "the test project's files other than AL could not be read, so an edit to one would not be seen",
+      };
     const { digests, parts } = testDigestsOfModel(
       published ? buildTestAppModel(sources.files) : diskModel,
       tests,
@@ -17309,6 +17324,7 @@ async function digestsOf(
         buildInputs: inputs.buildInputs,
         ...(closedWorld !== undefined ? { closedWorld } : {}),
         ...(installed !== undefined ? { installed: installed.digest } : {}),
+        testFiles,
       },
     );
     return {
