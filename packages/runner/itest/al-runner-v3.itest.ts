@@ -284,16 +284,16 @@ import {
 } from "./v3-changed-tests-leg";
 import {
   LEND_EDIT,
-  LEND_EDIT_SESSION,
   LEND_GUARD_CAP,
   LEND_SESSIONS,
   LEND_SOURCES_SHA256,
   LEND_STOP_AFTER,
   LEND_UNDO,
+  type LendRefused,
   type LendSession,
   RESUME_FILES,
-  judgeLendEdit,
   judgeLendProbes,
+  judgeLendRefused,
   judgeLendSession,
 } from "./v3-lend-leg";
 import { adoptPlan, planPlainCopy, recordedBuildOf } from "./v3-plain-copy";
@@ -2486,24 +2486,55 @@ async function lendSessions(scratch: string, packagesDir: string): Promise<void>
   await one("SR-stop", RESUME_FILES, stoppable, (e) => {
     if (e.type === "mutant-scored" && ++scored === LEND_STOP_AFTER) stop?.();
   });
-  // R1565: the same resume after an edit of the app is refused; SR-resume is it with the edit undone.
-  let refused: string | undefined;
-  try {
-    await shapedSession(join(scratch, "SR-resume-app"), LEND_EDIT, packagesDir, 1, undefined, {
-      name: LEND_EDIT_SESSION,
-      config: { ...capped, resume: "last" },
-      onEvent: () => {},
-    });
-  } catch (e) {
-    if (e instanceof LegFailure) throw e;
-    refused = e instanceof Error ? e.message : String(e);
-  }
-  const edited = new Database(join(scratch, "SR-resume-app", "lethal.sqlite"));
-  const last = edited.query("SELECT max(id) AS id FROM runs").get() as { id: number };
-  edited.close();
-  const [wrong] = judgeLendEdit(refused, last.id);
-  if (wrong !== undefined) throw new LegFailure(wrong);
-  console.log(`  ${LEND_EDIT_SESSION}: refused by name and no run made, as pre-committed`);
+  const inStore = <T>(use: (db: Database) => T): T => {
+    const db = new Database(join(scratch, "SR-resume-app", "lethal.sqlite"));
+    try {
+      return use(db);
+    } finally {
+      db.close();
+    }
+  };
+  /** The resume that SR-resume does last, here with something about it that must refuse it (`LEND_REFUSALS`). */
+  const refusedResume = async (
+    name: LendRefused,
+    files: Readonly<Record<string, string>>,
+  ): Promise<void> => {
+    let said: string | undefined;
+    try {
+      await shapedSession(join(scratch, "SR-resume-app"), files, packagesDir, 1, undefined, {
+        name,
+        config: { ...capped, resume: "last" },
+        onEvent: () => {},
+      });
+    } catch (e) {
+      if (e instanceof LegFailure) throw e;
+      // A refused session has no warning set, so this error comes only from one that ran to its end: it was not refused.
+      if (!isGateWarningsError(e)) said = e instanceof Error ? e.message : String(e);
+    }
+    const last = inStore(
+      (db) => db.query("SELECT max(id) AS id FROM runs").get() as { id: number },
+    );
+    const fails = judgeLendRefused(name, said, last.id);
+    for (const f of fails) console.log(`    - ${f}`);
+    const [first] = fails;
+    if (first !== undefined) throw new LegFailure(first);
+    console.log(`  ${name}: refused by name and no run made, as pre-committed`);
+  };
+  await refusedResume("SR-edit", LEND_EDIT);
+  // R1523: the run as one from before R1523. Its value is put back after it, or SR-resume would be refused too.
+  const recorded = inStore((db) => {
+    const row = db.query("SELECT build_inputs AS v FROM runs WHERE id = 1").get() as {
+      v: string | null;
+    };
+    db.run("UPDATE runs SET build_inputs = NULL WHERE id = 1");
+    return row.v;
+  });
+  must(
+    recorded !== null,
+    "SR-old: SR-stop recorded no build_inputs, so there is nothing to take away",
+  );
+  await refusedResume("SR-old", LEND_UNDO);
+  inStore((db) => db.run("UPDATE runs SET build_inputs = ? WHERE id = 1", [recorded]));
   await one("SR-resume", LEND_UNDO, { ...capped, resume: "last" });
   console.log(
     `  SR: ${LEND_SESSIONS.length} lending sessions in ${((Date.now() - started) / 1000).toFixed(1)} s`,
@@ -2523,7 +2554,7 @@ async function shapedSession(
   shaped: 0 | 1,
   daemonSpawn?: ServerSpawnFn,
   lend?: {
-    readonly name: LendSession | typeof LEND_EDIT_SESSION;
+    readonly name: LendSession | LendRefused;
     readonly config: Partial<SessionConfig>;
     readonly onEvent: EventSubscriber;
   },

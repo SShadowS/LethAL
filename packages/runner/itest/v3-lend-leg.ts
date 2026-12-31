@@ -69,23 +69,34 @@ export const RESUME_FILES: Readonly<Record<string, string>> = { ...SR_FILES, ...
 export const LEND_EDIT: Readonly<Record<string, string>> = { [STEP_PATH]: stepCalc("300") };
 
 /**
- * R1565: SR-edit resumes the stopped run after `LEND_EDIT`. It must be refused by name and make no run; SR-resume then
- * resumes the same run with the edit undone. It gives no report, so it is not one of `LEND_SESSIONS`.
+ * The resumes of the stopped run that must be refused by name and make no run, in run order, each with the start of its text.
+ * SR-resume then resumes the same run. They give no report, so they are not in `LEND_SESSIONS`.
+ * - SR-edit (R1565): after `LEND_EDIT`.
+ * - SR-old (R1523): the edit undone, and the run's `build_inputs` empty, as in a run from before R1523.
  */
-export const LEND_EDIT_SESSION = "SR-edit";
-/** SR-edit's own answer, or what is wrong with it. `runs`: the store's highest run id after it. Pure. */
-export function judgeLendEdit(message: string | undefined, runs: number): readonly string[] {
-  const want =
-    "--resume: run 1 was measured on another version of the app. src/StepCalc.Codeunit.al (changed). To keep its verdicts, undo that and resume again.";
+export const LEND_REFUSALS = {
+  "SR-edit":
+    "--resume: run 1 was measured on another version of the app. src/StepCalc.Codeunit.al (changed). To keep its verdicts, undo that and resume again.",
+  "SR-old":
+    "--resume: run 1: run 1 did not record which LethAL made it (it ran before R1523, or ended as it started), so it is not known whether its verdicts still hold; none of its verdicts is carried.",
+} as const;
+export type LendRefused = keyof typeof LEND_REFUSALS;
+/** What is wrong with a refused resume's answer. `runs`: the store's highest run id after it. Pure. */
+export function judgeLendRefused(
+  name: LendRefused,
+  message: string | undefined,
+  runs: number,
+): readonly string[] {
+  const want = LEND_REFUSALS[name];
   return [
     ...(message?.startsWith(want) === true
       ? []
       : [
-          `${LEND_EDIT_SESSION}: the resume said ${JSON.stringify(message ?? "nothing: it was not refused")}, pre-committed ${JSON.stringify(want)}`,
+          `${name}: the resume said ${JSON.stringify(message ?? "nothing: it was not refused")}, pre-committed ${JSON.stringify(want)}`,
         ]),
     ...(runs === 1
       ? []
-      : [`${LEND_EDIT_SESSION}: the store's last run is ${runs}, pre-committed 1 (SR-stop's)`]),
+      : [`${name}: the store's last run is ${runs}, pre-committed 1 (SR-stop's)`]),
   ];
 }
 /** The edit undone. */

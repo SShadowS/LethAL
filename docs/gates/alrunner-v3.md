@@ -594,7 +594,7 @@ Both run as the other legs do (`runSession`, the v3 backend, one-shot, coverage 
 
 ### Leg RC: the withheld-kill recheck (PR-144)
 
-Pre-committed in `docs/superpowers/specs/2026-11-18-pr144-withheld-kill-recheck.md` §0f (amendment 6, PR-162) and §0g (amendment 7; §0b is the leg's design and §0c its warning set `[]`), before it was built or run. It is a default itest leg, after WRE, and it is NOT in `V3_GATE_LEGS` (a build gated before it stays gated). Its baseline, `al-runner-v3.recheck.baseline.json`, was recorded on 2026-11-18 on edge-4ebfe7913 by the R849 pinned-record route: its 8 rows were pre-committed in §0h (amendment 8) as an expected file, the record equalled it, and the confirm run passed (`/coord/handoff/PR-162/rc-record4.log`, `rc-confirm.log`). The 4 `Sevens` mutants are `killed` by `A1_OneSeven`; the 4 `SevensB` mutants are `error` (`runner-refused`).
+Pre-committed in `docs/superpowers/specs/2026-11-18-pr144-withheld-kill-recheck.md` §0f (amendment 6, PR-162) and §0g (amendment 7; §0b is the leg's design and §0c its warning set `[]`), before it was built or run. It is a default itest leg, after WRE, and in `V3_GATE_LEGS` since R1577. Its baseline, `al-runner-v3.recheck.baseline.json`, was recorded on 2026-11-18 on edge-4ebfe7913 by the R849 pinned-record route: its 8 rows were pre-committed in §0h (amendment 8) as an expected file, the record equalled it, and the confirm run passed (`/coord/handoff/PR-162/rc-record4.log`, `rc-confirm.log`). The 4 `Sevens` mutants are `killed` by `A1_OneSeven`; the 4 `SevensB` mutants are `error` (`runner-refused`).
 
 - **Fixture:** `fixtures/sandbox-recheck` and `fixtures/sandbox-recheck-tests` (runtime 17, invented code, ids 76000-76099).
   - Codeunit "Recheck Logic": `Sevens(N)` and `SevensB(N)`, each a loop of `C := '7'; T += Format(C);`. Table "Recheck Row" (76001) is only the record handed to `Page.RunModal`.
@@ -614,7 +614,7 @@ Pre-committed in `docs/superpowers/specs/2026-11-18-pr144-withheld-kill-recheck.
 
 ### Leg TC: the refused-cut tail, on by default (PR-347)
 
-Pre-committed in `docs/superpowers/specs/2026-11-23-pr347-refused-cut-tail-default.md`. It is a default itest leg, after RC, and it is NOT in `V3_GATE_LEGS`. Its baseline, `al-runner-v3.tailcut.baseline.json` (TC-on's table: 10 killed, 1 survived, 1 error since PR-393, which adds `Halve`; spec `docs/superpowers/specs/2026-11-23-pr393-tc-live-packing.md`), was re-recorded once on 2026-11-23 (main-bf3a3e863) by R332 and R849, equal per mutant to a pre-committed expected file built from `TC_TABLE` (the expected file is then deleted as stale). The leg refuses to start without the baseline. TC-on's first live packs: 2 sent, 0 failed (PR-344's packing, asserted by (a3)).
+Pre-committed in `docs/superpowers/specs/2026-11-23-pr347-refused-cut-tail-default.md`. It is a default itest leg, after RC, and in `V3_GATE_LEGS` since R1577. Its baseline, `al-runner-v3.tailcut.baseline.json` (TC-on's table: 10 killed, 1 survived, 1 error since PR-393, which adds `Halve`; spec `docs/superpowers/specs/2026-11-23-pr393-tc-live-packing.md`), was re-recorded once on 2026-11-23 (main-bf3a3e863) by R332 and R849, equal per mutant to a pre-committed expected file built from `TC_TABLE` (the expected file is then deleted as stale). The leg refuses to start without the baseline. TC-on's first live packs: 2 sent, 0 failed (PR-344's packing, asserted by (a3)).
 
 - **Why it exists:** since PR-347 `alRunnerV3.refusedCutTail` is on unless it is `false`. Step 1 of the flip measured 0 PR-250 cuts and 0 tail alone calls in every other leg, so no other leg proves the tail route. RC cannot cut (its refused tests are kept, so the daemon is reused) and pins the flag off, explicitly.
 - **Fixture:** `fixtures/sandbox-tailcut` and `fixtures/sandbox-tailcut-tests` (runtime 17, ids 76100-76199). Codeunit "Tailcut Logic": `Triple`, `Double`, `IsBig(N) = N > 5`, `IsSmall(N) = N < 3`, `Halve(N) = N div 2` (PR-393). "Tailcut Tests", in order: `G0_TripleTwo`, `T0_Refused` (refused, unkept; `Format(8, 2, '<Integer,2>')` until edge-add508f78 served it, `IsolatedStorage.SetEncrypted` of 215 bytes since R1522), `T1_DoubleTwo`, `T2_IsBigTen`, `T3_SetsMark`, `T4_SeesTheMark` (unstable: red alone), `T5_IsSmallOne`, `T6_HalveZero`, `T7_HalveTen` (the last two are stable tail tests that cover `Halve`, so PR-344 packs them).
@@ -635,7 +635,7 @@ Pre-committed in `docs/superpowers/specs/2026-11-23-pr347-refused-cut-tail-defau
 ### Leg SR: the shaped-survivor recheck under `auto` (PR-537)
 
 Pre-committed in `docs/superpowers/specs/2026-11-29-pr537-shaped-survivor-recheck.md`, amendments 1 to 4. It is a default itest
-leg, after TC, and it is NOT in `V3_GATE_LEGS`. Its baseline, `al-runner-v3.shaped.baseline.json`, is recorded once by
+leg, after TC, and in `V3_GATE_LEGS` since R1577. Its baseline, `al-runner-v3.shaped.baseline.json`, is recorded once by
 R332 and R849, equal per mutant to a pre-committed expected file. It was recorded on 2026-11-29 (4 killed, all by
 `B_ValueIsRight`), and the leg refuses to start without it.
 
@@ -701,6 +701,11 @@ Each has 7 mutants and one test, and no test takes the branch above 10.
 - **Warning sets:** each has SR's `al-runner-v3-test-data-off`. `SR-resume` adds `resume-reusing-run`.
 - **`SR-edit`** (R1565, pre-committed 2026-12-31 before its first run), between `SR-stop` and `SR-resume`: `exit(200)` becomes `exit(300)` in `Edited`, and `--resume` must be refused with a text that names
   `src/StepCalc.Codeunit.al`; the store gets no new run. `SR-resume` then runs with that edit undone, so its 4 taken-over rows also show that an undone edit keeps the stopped run's verdicts. No other figure or warning set of the leg changes.
+- **`SR-old`** (R1523, pre-committed 2026-12-31 before its first run; PASS that day on edge-add508f78), after `SR-edit`, with the edit undone: the stopped run's `build_inputs` is emptied in the store, as in a run from before R1523. `--resume` must be
+  refused with the text that the run did not record which LethAL made it, and the store gets no new run. The value is then put back, so `SR-resume` also shows that nothing else stood against the resume. No other figure, warning set or probe count changes.
+  An old run with no recorded inputs is refused twice over, and `SR-old` guards the first refusal, by its exact text.
+  Red check (2026-12-31), **not as predicted:** with the first refusal taken out the leg failed at `SR-old`, but the prediction was that the resume would go on and make run 2. It was still refused, by R1565's check: such a run does not name the app's files either.
+  A second red check, with both refusals taken out: `--resume` went on and made run 2, and `SR-old` failed for it. That session did not end, though it was predicted to: a third check (`carriedVerdictFor`) threw before any old verdict was carried. So `SR-old` notices a resume that starts; one that runs to its end was not seen.
 - **`SR-resume` must have taken over 4 rows** (`costlyTests.carriedMutants`; 0 in `SR-stop`). Without this a resume that took over nothing would pass: the 4 would survive again in its own main pass,
   and the recheck would kill them. Added on 2026-12-29 after the review; the 4 had been seen in the runs before.
 - **The contract probe is shared by these sessions** (the orchestrator's ruling, 2026-12-29): `SR-stop` finds no cache file and probes fresh, and `SR-resume` reads its result, as a user's later sessions do (R762).
@@ -714,7 +719,7 @@ Each has 7 mutants and one test, and no test takes the branch above 10.
 ### Leg TS: the two-step send (PR-906, R1453)
 
 Pre-committed here and in `itest/v3-two-steps-leg.ts` before its first run; the design is `docs/superpowers/specs/2026-12-16-pr906-two-step-send.md`. It is a default itest
-leg, after SR, and it is NOT in `V3_GATE_LEGS`. It has no baseline file: its table pins every row.
+leg, after SR, and in `V3_GATE_LEGS` since R1577. It has no baseline file: its table pins every row.
 
 - **What it proves:** with `LETHAL_V3_PREFETCH_STEPS=2` a mutant's first two test codeunits go first, and the rest is sent only if they gave no confirmed kill. The result must
   equal today's. A verdict alone proves nothing here, because a wrongly left-out codeunit is asked for live. So the leg also pins what was left out, sent and asked for live.
@@ -759,7 +764,7 @@ leg, after SR, and it is NOT in `V3_GATE_LEGS`. It has no baseline file: its tab
 
 ### Leg SA: a stopped test runs once alone (R1530)
 
-The table and the counts were pre-committed in `itest/v3-stopped-alone-leg.ts` before the first run and have not changed. The test app has: in the first live run (2026-12-29) al-runner ran `S4`, so the leg had no stopped test and failed by name. A default itest leg, after TS, NOT in `V3_GATE_LEGS`. No baseline file: its table pins every row.
+The table and the counts were pre-committed in `itest/v3-stopped-alone-leg.ts` before the first run and have not changed. The test app has: in the first live run (2026-12-29) al-runner ran `S4`, so the leg had no stopped test and failed by name. A default itest leg, after TS, and in `V3_GATE_LEGS` since R1577. No baseline file: its table pins every row.
 
 - **What it proves:** a test that al-runner refuses because of an EARLIER test runs once alone at baseline, and marks the survivors whose own statement it runs there. No other gate leg has such a test.
 - **No fixture:** the leg WRITES an invented app (`SA_FILES`, ids 76400-76499) into its scratch folder. `S2_ChecksNothing` covers all of `Price` and checks nothing. `S3_TakesANumber` changes a number sequence that existed before the codeunit.
