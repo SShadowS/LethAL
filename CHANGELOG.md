@@ -142,7 +142,7 @@ keep a file of equivalence marks, check each mark against the new report, and th
 - **al-runner v3: LethAL says why tests that call .NET were not run** (R1585). al-runner refuses them all when it does not know which .NET
   version the BC build uses, for example offline with a cache that lacks one file, or for a build that Microsoft no longer
   publishes. The new warning `al-runner-v3-dotnet-refused` gives the number of tests for each cause and what to do, `notRunCauses.dotnet`
-  lists them, and an offline run says it at its start. A cause LethAL does not know is quoted. No verdict changes.
+  lists them, and an offline run says it once, after its first call to al-runner. A cause LethAL does not know is quoted. No verdict changes.
 
 ### Fixed
 

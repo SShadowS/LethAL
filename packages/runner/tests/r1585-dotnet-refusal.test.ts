@@ -61,7 +61,7 @@ describe("the two texts of al-runner", () => {
   test("another refusal, a failure and a run without the line give nothing", () => {
     for (const text of [
       "NotRun: out-of-scope: DotNet System.Environment.Version: a member the runtime does not implement",
-      "Assert.AreEqual failed: dotnet-unavailable",
+      `Assert.AreEqual failed: ${refusal(OFFLINE)}`, // Red: drop the `^` of REFUSED.
       "",
     ])
       expect(dotnetRefusalOf(text)).toBeUndefined();
@@ -96,10 +96,14 @@ describe("the words for the user", () => {
     ]);
     const text = dotnetRefusedWarning(groups);
     expect(text).toContain("refused 4 test(s) at baseline because it could not run .NET");
-    expect(text).toContain("2: the .NET version of BC");
-    expect(text).toContain("1: al-runner says: sidecar not built.");
-    expect(text).toContain("1: Microsoft's feed does not have BC");
+    expect(text).toContain("2 test(s): the .NET version of BC");
+    expect(text).toContain("1 test(s): al-runner says: sidecar not built.");
+    expect(text).toContain("1 test(s): Microsoft's feed does not have BC");
     expect(text).toContain("Allowing downloads does not help");
+    expect(text).toContain('Set "alRunnerV3.bcVersion" to a build');
+    expect(text).toContain('Or run once with "alRunnerV3.downloadDemoData": false');
+    // Both causes that a copied file mends: a resumed run can keep the old refusals.
+    expect(text.split("Then start a new run, not a `--resume`.")).toHaveLength(3);
     expect(text).toContain("say so in `unjudged`");
   });
 });
@@ -107,7 +111,7 @@ describe("the words for the user", () => {
 describe("the report's notRunCauses", () => {
   const notRun = ["C.a", "C.b", "C.c"];
   const messages = new Map([
-    ["C.a", [row(OFFLINE), row(OFFLINE)]], // two batches
+    ["C.a", [row(OFFLINE), row("sidecar not built")]], // two batches: the first cause stands
     ["C.b", ["Test exceeded 30s timeout."]],
     ["C.c", [row(OFFLINE), "Test exceeded 30s timeout."]],
   ]);
@@ -156,7 +160,9 @@ describe("leg C: dotnet-refusal-parses", () => {
     for (const [a, said] of [
       [{ refused: "no System package" }, "no System package"],
       [{ rows: [] }, "no row for it"],
-      [answer("the app does not load"), "the app does not load"],
+      // The probe's own names say "Dotnet" and "dotnet-refusal"; al-runner's texts say "DotNet" and "dotnet-unavailable".
+      [answer('codeunit "Dotnet Refusal Tests" does not load'), '"Dotnet Refusal Tests" does not'],
+      [answer("LethAL R1585 dotnet-refusal: not loaded"), "dotnet-refusal: not loaded"],
     ] as const) {
       expect(judge(a).verdict).toBe("unmeasurable");
       expect(judge(a).measured).toContain(said);

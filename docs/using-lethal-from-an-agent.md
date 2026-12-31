@@ -290,10 +290,13 @@ into its cache with the installed .NET 8 SDK. Without that SDK, a test that reac
 **al-runner must also know which .NET version the BC build uses (R1585).** It reads that from a file of the build in its cache, and
 downloads the file at the first .NET call. If it cannot get the file, it refuses every test that calls .NET. Then LethAL prints the
 warning `al-runner-v3-dotnet-refused` once per run, with the number of tests for each cause and what to do:
-- `offline`: the file is not in the cache, and `downloadDemoData` is `false`. Run once with `true`, or put the file at the path in the
-  warning, from an installation of that BC build. An offline run also says this at its start, before any test;
-- `withdrawn`: Microsoft no longer publishes that build. Set `alRunnerV3.bcVersion` to one that it does publish, or put the file there yourself;
+- `offline`: the file is not in the cache, and `downloadDemoData` is `false`. Run once with `true`, or copy the file to the path in the
+  warning, from an installation of that BC build. An offline run also says this once after its first call to al-runner, even when no test calls .NET;
+- `withdrawn`: Microsoft no longer publishes that build. Set `alRunnerV3.bcVersion` to one that it does publish, or copy the file there yourself;
 - `not-determined`: another reason, in al-runner's own words.
+
+After you copy the file, start a new run: a `--resume` can keep the old refusals. The file gives only the .NET version. A test that uses one
+of BC's own assemblies also needs that assembly, from a folder in `assemblyProbingPaths`.
 
 For the sidecar this means:
 - a sidecar beside the binary that no longer has the sha256 `.gated` recorded stops the run (`al-runner-v3-dotnet-sidecar-changed`),

@@ -74,18 +74,21 @@ export function dotnetCauseText(c: DotnetCause): string {
   }
 }
 
+/** A resumed run can reuse its stored baseline, and nothing in the run's identity covers a file in al-runner's cache. */
+const NEW_RUN = "Then start a new run, not a `--resume`.";
+
 function advice(c: DotnetCause): string {
   switch (c.cause) {
     case "offline":
-      return ` Run once with "alRunnerV3.downloadDemoData": true, which works while Microsoft publishes that build; or put the missing file there from an installation of BC ${c.build}: ${c.missingFile}`;
+      return ` Run once with "alRunnerV3.downloadDemoData": true, which works while Microsoft publishes that build; or copy the missing file "${c.missingFile}" from an installation of BC ${c.build}. ${NEW_RUN}`;
     case "withdrawn":
-      return ` Allowing downloads does not help. Set "alRunnerV3.bcVersion" to a build that Microsoft still publishes. Or run once with "alRunnerV3.downloadDemoData": false: al-runner then names the missing file, and you can put it there from an installation of BC ${c.build}.`;
+      return ` Allowing downloads does not help. Set "alRunnerV3.bcVersion" to a build that Microsoft still publishes. Or run once with "alRunnerV3.downloadDemoData": false: al-runner then names the missing file, and you can copy it from an installation of BC ${c.build}. ${NEW_RUN}`;
     case "not-determined":
       return "";
   }
 }
 
-/** One plain line at the start: al-runner prints its own in every such run, also when no test calls .NET. */
+/** One plain line, after the first call to al-runner has ended: al-runner prints its own in every offline run, also when no test calls .NET. */
 export function dotnetStartLine(c: DotnetCause): string {
   return `[lethal] A test that calls .NET will be refused in this run, and what only it would kill is not measured: ${dotnetCauseText(c)}.${advice(c)} (R1585)`;
 }
@@ -93,6 +96,6 @@ export function dotnetStartLine(c: DotnetCause): string {
 /** The warning after a baseline in which al-runner refused tests for .NET. */
 export function dotnetRefusedWarning(groups: readonly DotnetRefusalGroup[]): string {
   const total = groups.reduce((n, g) => n + g.tests.length, 0);
-  const each = groups.map((g) => `${g.tests.length}: ${dotnetCauseText(g)}.${advice(g)}`);
+  const each = groups.map((g) => `${g.tests.length} test(s): ${dotnetCauseText(g)}.${advice(g)}`);
   return `[lethal] al-runner-v3-dotnet-refused: al-runner refused ${total} test(s) at baseline because it could not run .NET. ${each.join(" ")} The tests are in the report's \`notRunCauses.dotnet\`; the survivors they could have killed say so in \`unjudged\` (R1585).`;
 }

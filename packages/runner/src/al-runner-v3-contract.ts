@@ -3259,7 +3259,7 @@ export function judgeDotnetRefusal(
     return { verdict: "unmeasurable", measured: `no answer: ${answer.failed}` };
   const row = only(answer, DOTNET_REFUSAL_TEST);
   const message = row?.message ?? "";
-  if (row === undefined || (row.status !== "pass" && !/dotnet/i.test(message)))
+  if (row === undefined || (row.status !== "pass" && !/DotNet|dotnet-unavailable/.test(message)))
     return {
       verdict: "unmeasurable",
       measured: `the test did not reach .NET: ${"refused" in answer ? answer.refused : row === undefined ? `no row for it; ${stopRowText(answer)}` : `${row.status} [${message}]`}`,
@@ -4910,7 +4910,7 @@ export async function runV3ContractProbe(env: V3ProbeEnv): Promise<V3ContractRes
       facts.push(...judgeEntryFacts(runs), await keepCleanFact(env, root, keepRows, runs));
       // PR-918: login-replay, GATE-ONLY like stop-groups (12 daemons: PR-443 r2 plus the C, D, E, F cases).
       facts.push(await loginReplayFact(env, root, env.loginReplayWaitMs));
-      facts.push(await dotnetRefusalFact(env, root)); // R1585, GATE-ONLY; only warns
+      facts.push(await dotnetRefusalFact(env, root)); // R1585, GATE-ONLY; a `diverged` only warns
     }
     // duplicate-key-insert-raises (#5603), r9 §6 (branch F): bc1 FAILS the test at its end.
     const keys = await call(["--codeunit", "50655"], { codeunit: 50655 });
