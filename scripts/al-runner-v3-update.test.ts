@@ -4786,7 +4786,9 @@ linuxOnly("R1586: the way back", () => {
     resetMustRead();
     expect(await edgeOnce(w.ahead)).toBe("held");
     expect(existsSync(at("held/edge-c893e3633/al-runner"))).toBe(true);
-    expect(w.logs()).toContain("HELD: `current` was moved back");
+    expect(w.logs()).toContain(
+      "HELD by the marks of `--back`: current not moved, no .gated, no row",
+    );
     expect(mustReadText()).toContain(
       "!! it passed and is HELD, `current` stays: 91253f2d6 was left",
     );
