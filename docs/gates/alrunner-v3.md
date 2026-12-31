@@ -1158,7 +1158,8 @@ Leg T is judged against the committed alpha.2 baseline with the pinned keys over
   `al-runner-v3-dotnet-refusal-moved` with the texts and fails nothing: LethAL then quotes al-runner's reason. A build
   before aebcadde0 prints no start line, so it reads `diverged`. When the test does not get as far as .NET, for example because the app
   does not load, the fact reads `unmeasurable` with what came instead, an `infra-fail`. The text for a build that Microsoft's feed no longer has needs the
-  network; only a unit test pins it.
+  network; only a unit test pins it. Measured with leg C alone, as predicted: edge-aebcadde0 `matches`; edge-add508f78 `diverged` with that
+  line (no start line, and its refusal says "sidecar not built"), and the leg passes on both.
 - 2026-12-31 (R1565: `--skip-known-survivors` is removed): **PASS, all 30 legs, at abe2b5f13 on edge-aebcadde0,** as pre-committed. The whole log was compared with the newest gate of the same build
   (661feb3a0, before the removal). Apart from times, paths, fresh seeds and the probe's cache, only leg SR differs: its five sessions for the flag are gone, and its lines no longer count `known-survivor`.
   No verdict, count or baseline moved. Log: `/coord/handoff/PR-1015/gate-v3-s2-abe2b5f13-aebcadde0.log`.
