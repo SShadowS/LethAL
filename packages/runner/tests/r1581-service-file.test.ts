@@ -67,6 +67,30 @@ describe("R1581: putServiceFile", () => {
 });
 
 describe("R1581: leg SC", () => {
+  // Red: put the file after the daemon starts, or into another folder than the daemon's ALRUNNER_CACHE.
+  test("the file is in the daemon's own cache when the daemon is started", async () => {
+    const { root, cache, file } = await rig();
+    const seen: boolean[] = [];
+    await runSidecarFact(
+      {
+        alRunnerPath: join(root, "al-runner"),
+        expectedVersion: "",
+        packagesDir: root,
+        bcVersion: DOTNET_LEGS_BC,
+        cacheDir: cache,
+        serveSpawn: (_argv, opts) => {
+          const at = opts?.env?.ALRUNNER_CACHE ?? "no cache was named";
+          seen.push(existsSync(join(at, "artifacts", DOTNET_LEGS_BC, "service", "server.json")));
+          throw new Error("stop here");
+        },
+      },
+      root,
+      { commit: "abc", blobSha: "0".repeat(40) },
+      (c) => putServiceFile(c, file),
+    );
+    expect(seen).toEqual([true, true]); // login replay off, then on
+  });
+
   // Red: drop the early return, or read the fault as an answer.
   test("a service file fault: unmeasurable by name, and no daemon is started", async () => {
     const { root, cache } = await rig();

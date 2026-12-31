@@ -934,7 +934,7 @@ function judgeRuns(
       // The daemon's own cache folder: the copy that was put there, then what it holds after the daemon closed.
       const cacheFault =
         r.prepareFault !== undefined
-          ? `the warm build could not be put into its cache: ${r.prepareFault}`
+          ? `its cache could not be prepared: ${r.prepareFault}`
           : judgeDaemonCache(r.cache, warmShas);
       if (cacheFault !== undefined) {
         v.cache.push(`${label}: ${cacheFault}`);
@@ -1263,7 +1263,7 @@ export interface EchoCacheState {
  * daemon (the AL cannot read the cwd, so nothing else can show it). It must hold: a compile cache entry, `dotnet-sidecar/run/`,
  * and every embedded build the warm step made, still present with the same sha256 (the copy the probe put there).
  * LIMIT: production shares one cache across a session's daemons; the probe gives each daemon its own, seeded with a copy of
- * the warm build, because al-runner's policy refuses every AL route to the cwd. The echo question is asked inside one
+ * the warm build and the BC build's service file (R1581: under `artifacts/`, which therefore proves nothing), because al-runner's policy refuses every AL route to the cwd. The echo question is asked inside one
  * daemon (orchestrator ruling 2026-12-05). Returns the first thing missing, or `undefined`.
  */
 export function judgeDaemonCache(

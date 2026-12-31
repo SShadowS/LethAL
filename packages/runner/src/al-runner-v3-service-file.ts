@@ -20,6 +20,7 @@ export interface ServiceFile {
   readonly name: string;
   /** The platform zip of the build; the file is its one `ServiceTier/.../Service/<name>` entry. */
   readonly url: string;
+  /** In bytes, for the record: the sha256 decides. */
   readonly size: number;
   readonly sha256: string;
   /** Our own copy, outside every cache al-runner may clean. */
