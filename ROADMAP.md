@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**38 of 1551 records have work left (`tracked: PR-NNN` names the coord task).**
+**37 of 1551 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -515,7 +515,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1583** · A survivor's own row does not say whether a baseline test without a verdict could have killed it · [R1583.md](docs/roadmap/R1583.md) · done (b8f9ef8fd)
 - **R1584** · The merged report did not name the dependency packages that differ between the al-runner run and the BC run · [R1584.md](docs/roadmap/R1584.md) · done (90560a3bd)
 - **R1585** · When al-runner cannot run .NET, the report does not say why the tests were refused or what to do · [R1585.md](docs/roadmap/R1585.md) · done (50ac69194)
-- **R1587** · A run that is killed during the final recheck loses its whole report, and the store calls the run finished · [R1587.md](docs/roadmap/R1587.md) · tracked: PR-1026
+- **R1587** · A run that is killed during the final recheck loses its whole report, and the store calls the run finished · [R1587.md](docs/roadmap/R1587.md) · done (11c22d58c4f6a29e9e734d9b5b32fbd04cd9eeb7)
 - **R1588** · `--changed-tests` can answer "not known" with the wrong test names for a mutant in a trigger · [R1588.md](docs/roadmap/R1588.md) · tracked: PR-1027
 
 ## Product gaps a real project hits
