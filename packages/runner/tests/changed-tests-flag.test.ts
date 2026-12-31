@@ -975,7 +975,9 @@ describe("--changed-tests, a whole session", () => {
     "R1579: a changed test %s: an answer that is not known, and no verdict",
     async (_what, T, N, why) => {
       const w = await world();
-      const open = w.full.mutants.filter((m) => m.procedureName === "Open").length;
+      const older = w.full.mutants.filter((m) => m.procedureName === "Open");
+      const open = older.length;
+      for (const m of older) expect(m.coveringTests).toContain("Tests 50201.U");
       await w.tests({ T: 2, N: 1 });
       const does: Record<string, Behaviour> = {
         ...BEFORE,
@@ -983,9 +985,11 @@ describe("--changed-tests, a whole session", () => {
         N,
       };
       // N runs last in the probe; T is another test from then on.
-      const { report } = await w.run(does, flag, (method, b) => {
+      const { report, ran } = await w.run(does, flag, (method, b) => {
         if (method === "N" && b.ran.length === 1) does.T = T;
       });
+      expect(ran[1]).toContain("U");
+      expect(ran[1]).not.toContain("U@Open");
       const answers = report.changedTests?.answers.filter((x) => x.site.procedureName === "Open");
       expect(open).toBeGreaterThan(0);
       expect(answers?.map((x) => [x.answer, x.why])).toEqual(Array(open).fill(["not-known", why]));
