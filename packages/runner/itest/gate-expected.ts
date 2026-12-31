@@ -554,7 +554,7 @@ export const GATE_WARNINGS: Readonly<Record<string, readonly string[]>> = {
   "al-runner-v3/SA": [],
   // Leg CT. The refused test is the only one of its codeunit and does not pass, so no mutant is sent there: no cut, no tail.
   // The daemon serves the baseline of the codeunits that the cross-check does not sample (SA has one codeunit, and that is the
-  // sample). PREDICTED, never observed.
+  // sample). Predicted, then observed on 2026-12-31.
   "al-runner-v3/CT-full": ["al-runner-v3-serve-flagged-unknown"],
   "al-runner-v3/CT-tests": ["al-runner-v3-serve-flagged-unknown"],
   "al-runner-v3/CT-app": ["al-runner-v3-serve-flagged-unknown"],
