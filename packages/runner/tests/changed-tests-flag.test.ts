@@ -1011,7 +1011,8 @@ describe("--changed-tests, a whole session", () => {
     ["T touches the table, the red N does not", "touch", undefined, "not-reached", undefined],
     ["T touches the table, the red N hits the trigger", "touch", "hit", "not-known", NOTED],
     ["T hits the trigger, the red N does not", "hit", undefined, "not-killed", undefined],
-  ])("R1588: a trigger's mutant, %s", async (_what, t, n, answer, why) => {
+    ["nobody hits the trigger, U too only touches", "touch", "touch", "not-reached", undefined],
+  ])("R1588: a trigger's mutant, %s", async (what, t, n, answer, why) => {
     const w = await world();
     await tab(w);
     const table = (of: Behaviour["table"]) => (of !== undefined ? { table: of } : {});
@@ -1029,8 +1030,10 @@ describe("--changed-tests, a whole session", () => {
 
     await w.tests({ T: 2, N: 1 });
     const N: Behaviour = { enters: ["Lost"], kills: [], red: true, ...table(n) };
+    // Then the line rule itself finds no test, before `--changed-tests` drops one.
+    const now: Behaviour = what.startsWith("nobody") ? { ...U, table: "touch" } : U;
     const { report } = await w.run(
-      { ...BEFORE, U, N, T: { enters: ["Lost", "Open"], kills: ["Lost"], ...table(t) } },
+      { U: now, N, T: { enters: ["Lost", "Open"], kills: ["Lost"], ...table(t) } },
       flag,
     );
     const answers = report.changedTests?.answers.filter((x) => x.site.file === "Tab.Table.al");
