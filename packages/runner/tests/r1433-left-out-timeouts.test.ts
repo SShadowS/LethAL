@@ -51,8 +51,8 @@ interface World {
   readonly slow: readonly string[];
   /** These fail once a slow test is left out. */
   readonly needsSlow?: readonly string[];
-  /** A stop signal comes while the second run's first test runs. */
-  readonly stopInSecondRun?: boolean;
+  /** A stop signal comes just before the second run, or while this test of it runs. */
+  readonly stopAt?: "before" | "First" | "Last";
 }
 
 class Stub implements ExecutionBackend {
@@ -92,6 +92,7 @@ class Stub implements ExecutionBackend {
     if (!this.bracket) throw new Error("leaveOutTimeouts outside the baseline bracket");
     this.calls.push("|");
     this.asked = true;
+    if (this.w.stopAt === "before") this.stop();
     return {
       leftOut: this.w.slow.map((m) => `Codeunit79100.${m}`),
       again: new Set(this.w.slow.length > 0 ? [79100] : []),
@@ -100,7 +101,7 @@ class Stub implements ExecutionBackend {
   }
   async run(ref: TestMethodRef): Promise<TestVerdict> {
     this.calls.push(`${this.active === null ? "-" : "M"}:${ref.method}`);
-    if (this.asked && this.w.stopInSecondRun === true) this.stop();
+    if (this.asked && this.w.stopAt === ref.method) this.stop();
     const base = { ref, durationMs: 5, coverage: coverageOf(...(this.w.reach[ref.method] ?? [])) };
     if (this.w.slow.includes(ref.method))
       return {
@@ -252,18 +253,23 @@ describe("R1433: a session with a test that never ends", () => {
     );
   });
 
-  // Red: go on with the second run after the signal, or call that baseline whole.
-  test("a stop signal in the second run ends the baseline there: no mutant runs, and the report says where it stopped", async () => {
-    const s = await session({
-      reach: { First: ["Price"], Slow: [], Last: ["Price"], Other: ["Rate"] },
-      slow: ["Slow"],
-      stopInSecondRun: true,
+  // Red: "before": drop the check in front of a call; "Last": drop the one after it.
+  for (const [stopAt, ran] of [
+    ["before", []],
+    ["First", ["-:First"]],
+    ["Last", ["-:First", "-:Last"]],
+  ] as const)
+    test(`a stop signal in the second run (${stopAt}) ends the baseline there: no mutant runs, and the report says where it stopped`, async () => {
+      const s = await session({
+        reach: { First: ["Price"], Slow: [], Last: ["Price"], Other: ["Rate"] },
+        slow: ["Slow"],
+        stopAt,
+      });
+      expect(s.backend.calls).toEqual(["-:First", "-:Slow", "-:Last", "-:Other", "|", ...ran]);
+      expect(s.report.timeBudget?.baselineStopped).toBeDefined();
+      expect(s.report.mutants).toEqual([]);
+      expect(s.said).toEqual([]);
     });
-    expect(s.backend.calls).toEqual(["-:First", "-:Slow", "-:Last", "-:Other", "|", "-:First"]);
-    expect(s.report.timeBudget?.baselineStopped).toBeDefined();
-    expect(s.report.mutants).toEqual([]);
-    expect(s.said).toEqual([]);
-  });
 
   test("no slow test: asked once, nothing runs again, and nothing is said", async () => {
     const s = await session({

@@ -6331,8 +6331,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   } {
     const again = new Set<number>();
     const limitSeconds = stopSecondsOf(limitMs);
-    // One-shot sessions are not touched: there a time-out costs its time and ends nothing.
-    if (this.inBaseline && this.entries && !runsLeftOutTests(this.build?.version ?? "")) {
+    // A one-shot session stores no `baselineRows`, so it is not touched: there a time-out costs its time and ends nothing.
+    if (this.inBaseline && !runsLeftOutTests(this.build?.version ?? "")) {
       const out = new Map(this.timedOut);
       for (const [cu, rows] of [...this.baselineRows]) {
         // A test that runs alone (R857) is in no request but its own, and no mutant plan holds a test that is not green.
@@ -6345,9 +6345,6 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         this.baselineRows.delete(cu);
         this.baselineSource.delete(cu);
         this.baselineRefused.delete(cu);
-        this.daemonBaseline.delete(cu);
-        this.oneShotKept.delete(cu);
-        this.speculative?.calls.delete(cu);
         for (const l of this.laneList) l.rowsByCodeunit.delete(cu);
       }
       if (out.size > this.timedOut.size) {

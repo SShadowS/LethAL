@@ -685,8 +685,11 @@ function fakeServe(script: ServeScript = {}) {
               .filter((x): x is string => x !== undefined)
               .map(Number);
             for (const cu of script.batchCus ?? present) {
+              const exact = (body.excludeTestsExact as string[] | undefined) ?? []; // R1433
               const rs = rowsOf(onDisk, cu).filter(
-                (r) => !out.some((x) => `Codeunit${cu}.${r.method}`.toLowerCase().includes(x)),
+                (r) =>
+                  !out.some((x) => `Codeunit${cu}.${r.method}`.toLowerCase().includes(x)) &&
+                  !exact.includes(`Codeunit${cu}.${r.method}`),
               );
               if (rs.length === 0) continue;
               selected.add(cu);
@@ -6156,6 +6159,28 @@ describe("R1433: a test that times out at baseline is left out, and the run goes
       entries.filter((e) => String(e.test) === `Codeunit${cu}.`).map((e) => e.excludeTestsExact);
     expect(new Set(sent(CU).map(String))).toEqual(new Set([`Codeunit${CU}.A,Codeunit${CU}.B`]));
     expect(new Set(sent(CU2).map(String))).toEqual(new Set([`Codeunit${CU2}.D`]));
+  });
+
+  test("the baseline through one daemon, as the CLI runs it: the second run is a process of its own, and the run goes on", async () => {
+    const slowB: RowsFn = (m, cu, d, n) =>
+      allPass(m, cu, d, n).map((x) =>
+        x.method === "B"
+          ? { ...x, status: "error" as const, notRun: true, message: TIMEOUT_1S }
+          : x,
+      );
+    const r = await dbRig({ oneShotRows: slowB, serve: { rows: slowB } });
+    r.b.baselinePhase(true);
+    await r.b.activate(null);
+    for (const t of SUITE3) await r.b.run(t, OPTS);
+    const second = r.b.leaveOutTimeouts(OPTS.timeoutMs);
+    expect(second.leftOut).toEqual([`Codeunit${CU}.B`]);
+    const n = r.one.calls.length;
+    expect((await r.b.run(ref("A"), OPTS)).outcome).toBe("pass");
+    expect(r.one.calls.slice(n).map((c) => c.includes("--exclude-test-exact"))).toEqual([true]);
+    r.b.baselinePhase(false, true);
+    await r.b.prefetchMutants(plans(["M0001"], [ref("A"), ref("C", CU2)]));
+    await r.b.activate("M0001");
+    expect((await r.b.run(ref("A"), OPTS)).outcome).toBe("pass");
   });
 
   test("every test of a codeunit times out: no second run of it, and no later request names it", async () => {
@@ -15028,6 +15053,35 @@ describe("PR-123: the batched re-check of a reused baseline", () => {
     };
     expect(p.baselineStats.batchDiscards).toBe(1);
     expect(p.baselineBatchingSpent).toContain("no row of the batch");
+  });
+
+  // Red: drop `...this.exactlyLeftOut()` from the batch's body: B runs in the re-check, and its row is one too many.
+  test("R1433: a batch of the re-check leaves out the test that timed out at the stored baseline", async () => {
+    const slowB: RowsFn = (m, cu, d, n) =>
+      allPass(m, cu, d, n).map((x) =>
+        x.method === "B"
+          ? { ...x, status: "error" as const, notRun: true, message: TIMEOUT_1S }
+          : x,
+      );
+    const r = await named({ oneShotRows: slowB, serve: { rows: slowB, coverage: plainCoverage } });
+    const got = new Map((await baseline(r.b, SUITE7)).map((v) => [v.ref.method, v]));
+    r.b.baselinePhase(true);
+    expect(r.b.leaveOutTimeouts(OPTS.timeoutMs).leftOut).toEqual([`Codeunit${CU}.B`]);
+    got.set("A", await r.b.run(ref("A"), OPTS));
+    const coverage = new Map(
+      [...got.values()].map((v) => [
+        `codeunit${v.ref.codeunitId}.${v.ref.method}`.toLowerCase(),
+        baselineCoverageText(v),
+      ]),
+    );
+    const { why, r2 } = await resume(
+      { state: await r.b.baselineState(), coverage },
+      { rows: slowB },
+    );
+    r.b.baselinePhase(false);
+    expect(why).toBeUndefined();
+    expect(batchesOf(r2).length).toBeGreaterThan(0);
+    for (const q of batchesOf(r2)) expect(q.body.excludeTestsExact).toEqual([`Codeunit${CU}.B`]);
   });
 
   test("the same answers, the same outcome: one stored row differs (a codeunit no sample covers), not reused either way, nothing imported", async () => {

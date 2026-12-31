@@ -611,6 +611,18 @@ describe("splitBackend forwards the resume hooks to the owner", () => {
     expect(calls).toEqual([["state"], ["recheck", { a: 1 }, [["k", "v"]], 7]]);
   });
 
+  test("R1433: the owner says which timed-out tests are left out; absent on an owner without it", () => {
+    const answer = { leftOut: ["Codeunit1.B"], again: new Set([1]), limitSeconds: 5 };
+    const limits: number[] = [];
+    const leaveOutTimeouts = (ms: number) => {
+      limits.push(ms);
+      return answer;
+    };
+    expect(splitBackend(stub({ leaveOutTimeouts }), lane).leaveOutTimeouts?.(5000)).toBe(answer);
+    expect(limits).toEqual([5000]);
+    expect(splitBackend(stub({}), lane).leaveOutTimeouts).toBeUndefined();
+  });
+
   test("an owner without the optional two leaves them absent; the getters read false", () => {
     const split = splitBackend(stub({}), lane);
     expect(split.baselineState).toBeUndefined();
