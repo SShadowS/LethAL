@@ -13,7 +13,7 @@ import {
   legCFactLine,
 } from "../itest/al-runner-v3-gate";
 import type { ServerSpawnFn } from "../src/al-runner-server";
-import type { V3Row } from "../src/al-runner-v3-backend";
+import { type V3Row, V3_STALE_BUFFER_TEXT } from "../src/al-runner-v3-backend";
 import {
   BC_END_OF_TEST_TEXT,
   BC_HTTP_HUB_TEXT,
@@ -29,6 +29,8 @@ import {
   MESSAGE_PREFIX_REASON,
   SERVE_CASES,
   SERVE_TESTS_AL,
+  STALE_BUFFER_FACT,
+  STALE_BUFFER_OLDER_PREFIX,
   STOP_EARLIER_KILLER_FACT,
   STOP_EARLIER_KILLER_REQUESTS,
   STOP_GROUPS_FACT,
@@ -48,8 +50,10 @@ import {
   V3_ENTRY_FACTS,
   V3_KEEP_APP_FAMILIES,
   V3_KEEP_CASES,
+  beforeStaleBufferFix,
   burnerArgv,
   classifySleep,
+  judgeStaleBuffer,
   judgeStopEarlierKiller,
   judgeStopGroups,
   judgeTailCut,
@@ -790,6 +794,11 @@ function earlierKillerAnswer(req: Record<string, unknown>): CapAnswer {
   return { tests: [A, { name: EARLIER_KILLER_B, entry: e?.id, ...B }], summary: {} };
 }
 
+/** R1201: is this serve request the stale-buffer-served fact's? */
+const isStaleBufferRequest = (q: Record<string, unknown>): boolean =>
+  Array.isArray(q.sourcePaths) && folderName(String(q.sourcePaths[0])) === STALE_BUFFER_FACT;
+const STALE_BUFFER_TEST = "Codeunit50882.CopyTwiceThroughOneVariable";
+
 /** R1427: is this serve request a coverage fact's? */
 const isCoverageRequest = (q: Record<string, unknown>): boolean =>
   Array.isArray(q.sourcePaths) && coverageAnswer(String(q.sourcePaths[0])) !== null;
@@ -903,6 +912,7 @@ function fakeServe(
           (capFact?.startsWith("batch-") === true ||
             capFact === "stop-groups" ||
             capFact === STOP_EARLIER_KILLER_FACT ||
+            capFact === STALE_BUFFER_FACT ||
             capFact === TAIL_CUT_FACT ||
             isCoverageRequest(req) ||
             isEntryRequest(req))
@@ -928,7 +938,9 @@ function fakeServe(
                   ? earlierKillerAnswer(req)
                   : capFact === TAIL_CUT_FACT
                     ? tailCutAnswer(req)
-                    : capabilityAnswer(capFact ?? "", req);
+                    : capFact === STALE_BUFFER_FACT
+                      ? { tests: [{ name: STALE_BUFFER_TEST, status: "pass" }], summary: {} }
+                      : capabilityAnswer(capFact ?? "", req);
           const ans = o.cap?.(capFact ?? "", req, def) ?? def;
           const send = (a: CapAnswer): void => {
             if ("hang" in a) late = a.hang;
@@ -1045,8 +1057,9 @@ describe("R645: the probe's v3 processes run in its scratch dir, not the caller'
     // PR-363: and one fresh daemon per family app, after serve-keep-reasons' own (now 4 + V3_KEEP_APP_FAMILIES)
     // PR-442: and the entry facts' two (login replay off, on); PR-452: and stop-groups-earlier-killer's; R1390: and tail-cut-keeps-rows' six
     // R1389: and serve-keep-clean's two per app, the main one included; R1427: and five for the coverage facts
+    // R1201: and stale-buffer-served's
     expect(serveCwds).toHaveLength(
-      13 +
+      14 +
         COVERAGE_DAEMONS +
         V3_KEEP_APP_FAMILIES +
         2 * (1 + V3_KEEP_APP_FAMILIES) +
@@ -1201,7 +1214,7 @@ describe("R612 serve-keep-reasons: a warn fact that pins V3_SERVE_SAFE_REFUSALS 
       "--no-download",
     ];
     expect(s.argvs).toEqual([
-      ...Array.from({ length: 5 + V3_KEEP_APP_FAMILIES }, () => serveArgv), // PR-452: + stop-groups-earlier-killer's
+      ...Array.from({ length: 6 + V3_KEEP_APP_FAMILIES }, () => serveArgv), // PR-452: + stop-groups-earlier-killer's; R1201: + stale-buffer-served's
       // R1390: tail-cut-keeps-rows' six, with the session's BC version (al-runner's sequence rules depend on it)
       ...Array.from({ length: 6 }, () => [...serveArgv, "--bc-version", BC, "--no-download"]),
       // R1427: the coverage facts', with the entry facts' argv, but the packages folder absolute (on Windows it gets a drive)
@@ -1233,6 +1246,7 @@ describe("R612 serve-keep-reasons: a warn fact that pins V3_SERVE_SAFE_REFUSALS 
         !isCapabilityRequest(q) &&
         !isStopGroupsRequest(q) &&
         !isEarlierKillerRequest(q) &&
+        !isStaleBufferRequest(q) &&
         !isTailCutRequest(q) &&
         !isCoverageRequest(q) &&
         !isEntryRequest(q) &&
@@ -1731,6 +1745,8 @@ describe("§8 the contract probe", () => {
         "stop-groups",
         // PR-452
         "stop-groups-earlier-killer",
+        // R1201
+        "stale-buffer-served",
         // R1390
         "tail-cut-keeps-rows",
         // R1461
@@ -1778,6 +1794,7 @@ describe("PR-114a: the eight capability facts", () => {
       V3_CARRY_FACT,
       STOP_GROUPS_FACT,
       STOP_EARLIER_KILLER_FACT,
+      STALE_BUFFER_FACT,
       TAIL_CUT_FACT,
       ...V3_COVERAGE_FACTS,
       ...V3_ENTRY_FACTS,
@@ -1945,6 +1962,7 @@ describe("PR-114a: the eight capability facts", () => {
       V3_CARRY_FACT,
       STOP_GROUPS_FACT,
       STOP_EARLIER_KILLER_FACT,
+      STALE_BUFFER_FACT,
       TAIL_CUT_FACT,
       ...V3_COVERAGE_FACTS,
       ...V3_ENTRY_FACTS,
@@ -1952,7 +1970,7 @@ describe("PR-114a: the eight capability facts", () => {
       LOGIN_REPLAY_FACT_ID,
     ])
       expect(r.facts.find((x) => x.fact === n)?.verdict, n).toBe("matches");
-    expect(r.facts.length).toBe(61);
+    expect(r.facts.length).toBe(62);
     expect(classifyLegC(r.facts, V3_DEFECT_FACTS, V3_LEG_C_FACTS).outcome).toBe("pass");
   });
 
@@ -1968,9 +1986,9 @@ describe("PR-114a: the eight capability facts", () => {
     // the next fact, and every other, reads as if nothing had happened: a fresh daemon after the timeout
     for (const n of V3_CAPABILITY_FACTS.filter((x) => x !== "batch-no-cross-singleinstance"))
       expect(f(n)?.verdict, n).toBe("matches");
-    // R1389: last, serve-keep-clean's two per app; R1427: 14 + the coverage facts' five
+    // R1389: last, serve-keep-clean's two per app; R1427: 14 + the coverage facts' five; R1201: 15, stale-buffer-served's
     expect(serve.argvs.length).toBe(
-      14 +
+      15 +
         COVERAGE_DAEMONS +
         V3_KEEP_APP_FAMILIES +
         2 * (1 + V3_KEEP_APP_FAMILIES) +
@@ -2134,11 +2152,16 @@ describe("PR-114a: the eight capability facts", () => {
         ekAl = readFileSync(join(dir, "src", "Stop.Codeunit.al"), "utf8");
       else if (name === TAIL_CUT_FACT)
         tailAl = readFileSync(join(dir, "src", "Stop.Codeunit.al"), "utf8");
-      else if (name !== STOP_EARLIER_KILLER_FACT && name !== "stop-groups" && !seen.has(name))
+      else if (
+        name !== STOP_EARLIER_KILLER_FACT &&
+        name !== STALE_BUFFER_FACT &&
+        name !== "stop-groups" &&
+        !seen.has(name)
+      )
         seen.set(name, readFileSync(join(dir, "src", "Batch.Codeunit.al"), "utf8"));
       return def;
     });
-    expect(r.facts.length).toBe(61);
+    expect(r.facts.length).toBe(62);
     expect([...seen.keys()].sort()).toEqual([...V3_CAPABILITY_FACTS, V3_CARRY_FACT].sort());
     // PR-342: stop-groups' own AL, ids 50781-50785 (its own scratch folder, so the carry fact's 50780s do not meet it).
     const stopIds = [...(stopAl ?? "").matchAll(/^codeunit (\d+) /gm)].map((m) => Number(m[1]));
@@ -2728,7 +2751,7 @@ describe("§8 the contract probe, continued", () => {
       kind: "contract",
       verdict: "matches",
     });
-    expect(r.facts.length).toBe(61);
+    expect(r.facts.length).toBe(62);
     expect(classifyLegC(r.facts, V3_DEFECT_FACTS, V3_LEG_C_FACTS).outcome).toBe("pass");
   });
 
@@ -3077,7 +3100,7 @@ describe("R639 (pre-commitment r9): leg C's BC readings", () => {
   });
 
   // Red (PR-452): drop the `stopEarlierKillerFact` push in runV3ContractProbe, or set V3_LEG_C_FACTS back to 52.
-  test("P10 (R590, r13; PR-114a; PR-340; PR-342; PR-442; PR-452; R1390; R1389; R1427; R1434; PR-918; R1461): 61 facts, 9 defect, 18 contract, 2 warn (serve-keep-reasons, refusal-cause-parses), 32 capability-kind (4 coverage facts + 8 + the carry fact + stop-groups + stop-groups-earlier-killer + tail-cut-keeps-rows + 14 entry facts + serve-keep-clean + login-replay); the old counts 60, 59, 54, 53, 52, 38, 37, 36 and 28 are gate-fail", async () => {
+  test("P10 (R590, r13; PR-114a; PR-340; PR-342; PR-442; PR-452; R1390; R1389; R1427; R1434; PR-918; R1461; R1201): 62 facts, 9 defect, 18 contract, 2 warn (serve-keep-reasons, refusal-cause-parses), 33 capability-kind (4 coverage facts + 8 + the carry fact + stop-groups + stop-groups-earlier-killer + stale-buffer-served + tail-cut-keeps-rows + 14 entry facts + serve-keep-clean + login-replay); the old counts 61, 60, 59, 54, 53, 52, 38, 37, 36 and 28 are gate-fail", async () => {
     const r = await probe();
     const kinds = (k: string) => r.facts.filter((f) => f.kind === k).length;
     expect([
@@ -3086,8 +3109,9 @@ describe("R639 (pre-commitment r9): leg C's BC readings", () => {
       kinds("contract"),
       kinds("warn"),
       kinds("capability"),
-    ]).toEqual([61, 9, 18, 2, 32]);
-    expect(V3_LEG_C_FACTS).toBe(61);
+    ]).toEqual([62, 9, 18, 2, 33]);
+    expect(V3_LEG_C_FACTS).toBe(62);
+    expect(classifyLegC(r.facts, V3_DEFECT_FACTS, 61).outcome).toBe("gate-fail");
     expect(classifyLegC(r.facts, V3_DEFECT_FACTS, 60).outcome).toBe("gate-fail");
     expect(classifyLegC(r.facts, V3_DEFECT_FACTS, 59).outcome).toBe("gate-fail");
     expect(classifyLegC(r.facts, V3_DEFECT_FACTS, 58).outcome).toBe("gate-fail");
@@ -3757,8 +3781,9 @@ describe("PR-340: the carry fact batch-sequential-carry", () => {
         const keepClean = 2 * (1 + V3_KEEP_APP_FAMILIES);
         // R1427: between the tail cut's six and the entry facts' two, the coverage facts' (a baseline's env: no variable).
         // PR-918: and last, login-replay's twelve (mutant-daemon env: AL_STRICT_SEQUENTIAL=1).
+        // R1201: stale-buffer-served's comes after stop-groups-earlier-killer's (no variable).
         expect(envs).toHaveLength(
-          6 + 6 + COVERAGE_DAEMONS + 1 + V3_KEEP_APP_FAMILIES + keepClean + LOGIN_REPLAY_DAEMONS,
+          7 + 6 + COVERAGE_DAEMONS + 1 + V3_KEEP_APP_FAMILIES + keepClean + LOGIN_REPLAY_DAEMONS,
         );
         const beforeLogin = envs.slice(0, -LOGIN_REPLAY_DAEMONS);
         expect(
@@ -3796,6 +3821,7 @@ describe("PR-340: the carry fact batch-sequential-carry", () => {
           ...Array.from({ length: 1 + V3_KEEP_APP_FAMILIES }, () => undefined),
           undefined,
           "1",
+          undefined,
           undefined,
           undefined,
           ...Array.from({ length: 6 }, () => "1"),
@@ -4702,6 +4728,7 @@ describe("PR-363: serve-keep-reasons' per-family apps, each on its own fresh dae
             !isCapabilityRequest(q) &&
             !isStopGroupsRequest(q) &&
             !isEarlierKillerRequest(q) &&
+            !isStaleBufferRequest(q) &&
             !isTailCutRequest(q) &&
             !isCoverageRequest(q) &&
             !isEntryRequest(q) &&
@@ -4893,7 +4920,7 @@ describe("R1427, R1431: the coverage facts ask as a baseline asks", () => {
     expect(factOf(r, "coverage-onrun-under-first-test")).toMatchObject({ verdict: "unmeasurable" });
     expect(factOf(r, "coverage-login-under-first-test")).toMatchObject({ verdict: "unmeasurable" });
     expect(factOf(r, "coverage-trigger-routes")).toMatchObject({ verdict: "matches" });
-    expect(r.facts.length).toBe(61);
+    expect(r.facts.length).toBe(62);
   });
 
   // Red: in coverageFacts' `answer`, drop `sumsDiffer`, or read a missing entry as an empty one; in `joined`, drop it.
@@ -4935,6 +4962,141 @@ describe("R1427, R1431: the coverage facts ask as a baseline asks", () => {
 });
 
 // PR-918: the login-replay fact through the probe (a fake serve that answers from the recorded edge-add508f78 answers), and leg C's reading of it.
+describe("R1201: stale-buffer-served", () => {
+  const FIXED = "al-runner 3.0.0-alpha.18+edge.20261228 (add508f78)";
+  const OLD = "al-runner 3.0.0-alpha.17+edge.20261219 (ea26b3cf3)";
+  const row = (o: Partial<{ status: string; notRun: boolean; message: string }>): StopAnswer => ({
+    rows: [{ name: STALE_BUFFER_TEST, status: "pass", notRun: false, message: undefined, ...o }],
+  });
+  const RAISES = row({
+    status: "fail",
+    message: `The changes to the record ${V3_STALE_BUFFER_TEXT}. Close the page`,
+  });
+  const gate = (a: StopAnswer, version: string) =>
+    classifyLegC([{ fact: STALE_BUFFER_FACT, ...judgeStaleBuffer(a, version) }], [], 1);
+
+  // Red: `<=` for the date, drop the alpha compare, or read an unreadable line as older.
+  test("which builds are from before the fix", () => {
+    for (const v of [
+      "al-runner 3.0.0-alpha.12 (d4bc8d3a5)",
+      "al-runner 3.0.0-alpha.17 (c74b8974d)",
+      "al-runner 3.0.0-alpha.16+main.20261203 (10dd50ecb)",
+      "al-runner 3.0.0-alpha.17+edge.20270105 (000000000)",
+      "al-runner 3.0.0-alpha.18 (000000000)",
+      "al-runner 3.0.0-alpha.18+edge.20261227 (000000000)",
+      OLD,
+    ])
+      expect(beforeStaleBufferFix(v), v).toBe(true);
+    for (const v of [
+      FIXED,
+      "al-runner 3.0.0-alpha.18+main.20261229 (000000000)",
+      "al-runner 3.0.0-alpha.19 (000000000)",
+      "al-runner 3.0.0-alpha.19+edge.20261227 (000000000)",
+      "al-runner 3.0.0-beta.1 (000000000)",
+      "al-runner 3.0.0 (000000000)",
+      "",
+    ])
+      expect(beforeStaleBufferFix(v), v).toBe(false);
+  });
+
+  test("a pass is BC's answer on every build: no line", () => {
+    for (const v of [FIXED, OLD]) {
+      expect(judgeStaleBuffer(row({}), v).verdict).toBe("matches");
+      expect(gate(row({}), v)).toEqual({ outcome: "pass", lines: [] });
+    }
+  });
+
+  // Red: drop the STALE_BUFFER_FACT branch in classifyLegC (the older build then fails), or its prefix check (the newer passes).
+  test("a raise: recorded on an older build, a gate-fail from the fix on", () => {
+    const old = gate(RAISES, OLD);
+    expect(old.outcome).toBe("pass");
+    expect(old.lines).toHaveLength(1);
+    expect(old.lines[0]).toStartWith(
+      `al-runner-v3-stale-buffer-raises: ${STALE_BUFFER_FACT} (measured ${STALE_BUFFER_OLDER_PREFIX}`,
+    );
+    // The build's record says it: `batchFacts` holds the verdict.
+    expect(judgeStaleBuffer(RAISES, OLD).verdict).toBe("diverged");
+    const now = gate(RAISES, FIXED);
+    expect(now.outcome).toBe("gate-fail");
+    expect(now.lines[0]).toStartWith(`gate-fail: ${STALE_BUFFER_FACT}: diverged`);
+  });
+
+  // Red: take any failing row for the raise.
+  test("another failure or a refusal is not the known raise: a gate-fail on an older build too", () => {
+    for (const a of [
+      row({ status: "fail", message: "MEASURED count=4" }),
+      row({ status: "error", notRun: true, message: `NotRun: ${V3_STALE_BUFFER_TEXT}` }),
+      row({ status: "pass", notRun: true }),
+    ])
+      expect(gate(a, OLD).outcome).toBe("gate-fail");
+  });
+
+  test("no row, two rows, a refused request or no answer: unmeasurable, an infra-fail", () => {
+    const one = { name: STALE_BUFFER_TEST, status: "pass", notRun: false, message: undefined };
+    for (const a of [
+      { rows: [] },
+      { rows: [one, one] },
+      { refused: "unknown field" },
+      { failed: "deadline" },
+    ])
+      expect(gate(a, FIXED).outcome).toBe("infra-fail");
+  });
+
+  test("through the probe: one request for the whole codeunit, judged by the build's own version line", async () => {
+    const serve = fakeServe(SERVE_ROWS, {
+      cap: (name, _q, def) =>
+        name === STALE_BUFFER_FACT
+          ? {
+              tests: [
+                { name: STALE_BUFFER_TEST, status: "fail", message: `It ${V3_STALE_BUFFER_TEXT}.` },
+              ],
+              summary: {},
+            }
+          : def,
+    });
+    const r = await probe({}, serve.spawn);
+    expect(r.facts.find((f) => f.fact === STALE_BUFFER_FACT)).toMatchObject({
+      kind: "capability",
+      verdict: "diverged",
+      measured: expect.stringContaining(V3_STALE_BUFFER_TEXT),
+    });
+    expect(serve.requests.filter(isStaleBufferRequest)).toEqual([
+      expect.objectContaining({
+        testIsolation: "test",
+        entries: [{ id: "c", test: "Codeunit50882." }],
+      }),
+    ]);
+    // It never refuses a session: the guard holds such a row.
+    expect(v3ContractRefusals(r)).toEqual([]);
+  });
+
+  // Red: push staleBufferFact outside the `gateOnlyTrusted === undefined` guard.
+  test("a session (gate-only) never measures it", async () => {
+    const s = fakeServe();
+    const r = await runV3ContractProbe({
+      alRunnerPath: "/fake/alrunner",
+      expectedVersion: VERSION,
+      packagesDir: "/fake/deps",
+      bcVersion: BC,
+      alcPath: "/fake/alc",
+      alcIo: fakeAlcIo,
+      tasksetPath: "/usr/bin/taskset",
+      startBurner: () => ({ kill: () => {} }),
+      spawn: fakeV3(),
+      serveSpawn: s.spawn,
+      gateOnlyTrusted: "the gated build's leg C at 5eb544ef",
+    });
+    expect(r.facts.some((x) => x.fact === STALE_BUFFER_FACT)).toBe(false);
+    expect(s.requests.some(isStaleBufferRequest)).toBe(false);
+  });
+
+  // The receipt copies only the facts named there into the build's record. Red: drop the line in legC().
+  test("leg C puts the reading into the build's record", () => {
+    const src = readFileSync(join(import.meta.dir, "../itest/al-runner-v3.itest.ts"), "utf8");
+    expect(src).toContain("f.fact === STALE_BUFFER_FACT,\n      )\n      .map(");
+  });
+});
+
 describe("PR-918: login-replay through runV3ContractProbe and classifyLegC", () => {
   const probeLogin = (loginReplay: FakeEdit | undefined, loginReplayWaitMs: number) => {
     const serve = fakeServe(SERVE_ROWS, loginReplay !== undefined ? { loginReplay } : {});
