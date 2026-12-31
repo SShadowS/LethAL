@@ -125,7 +125,9 @@ export function servedIsInstalled(served: () => Uint8Array | PackageUnread): Mic
     installed: async (id) => {
       if (id !== TEST_APP.id) return base.installed(id);
       const pkg = served();
-      return pkg instanceof Uint8Array ? [readAppIdentity(Buffer.from(pkg)).version] : [];
+      return pkg instanceof Uint8Array
+        ? [{ version: readAppIdentity(Buffer.from(pkg)).version }]
+        : [];
     },
   };
 }

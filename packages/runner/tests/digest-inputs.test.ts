@@ -83,7 +83,8 @@ function bytes(o: BytesOpts = {}): MicrosoftMode & { kind: "bytes"; asked: strin
     controlVersion: async () => o.controlVersion ?? CONTROL_VERSION,
     installed: async (id) => {
       asked.push(id);
-      return o.installed !== undefined ? o.installed(id) : ["1.0.0.0"];
+      const versions = o.installed !== undefined ? await o.installed(id) : ["1.0.0.0"];
+      return versions.map((version) => ({ version }));
     },
   };
 }

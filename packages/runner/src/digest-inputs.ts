@@ -35,11 +35,10 @@
  *   before the run ends (v1, then v2, then v1 between the two reads) is invisible too, as with
  *   R389's guard. L0 is narrowed, not closed. `I` is never folded into this fingerprint: that is also the test-app identity a resume
  *   compares.
- * - L1: a symbols-only package (no `.al` entries, only `SymbolReference.json`) keeps its bytes when
- *   only procedure bodies change. Measured on Cronus28 and Cronus284: `Application` (0 `.al`; that
- *   is expected, it is a wrapper app whose dependencies carry the source) and the `LethAL Control`
- *   package (0 `.al`, 4 entries; its bytes are not hashed anyway, L3). Every other closure package
- *   holds source.
+ * - L1 (R1582): a package without `.al` entries does not show a change in a procedure's body. BC writes such a package
+ *   anew at each download (new package id, new entry times), so its raw bytes never compare equal. `sourceLessLine` takes
+ *   it by its entries, the build time in its manifest and the installed row's package id. Not seen: a package changed by
+ *   hand that keeps both. That the row holds the PUBLISHED file's id is seen on our own apps only (R1582, docs/gates/servers.md).
  * - L2: a server-only binary update (new service-tier DLLs, no new `System` package) changes how
  *   tests run; whether `System`'s bytes move with it is unmeasured.
  * - L3: the control app's own bytes are not hashed: that would make every recorded test new on
@@ -50,15 +49,17 @@
  */
 import { readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
-import { packageEntries, readPackageEntry } from "./app-package";
+import { listPackageEntries, packageEntries, readPackageEntry } from "./app-package";
 import { type PackageUnread, type PublishedPackageRead, isUnread } from "./backend";
+import { hasNavxShape, soleBuildTimestamp } from "./baseline-snapshot";
 import {
   type DependencyPackage,
   type DependencyPackages,
   isMicrosoftPublisher as isMicrosoft,
 } from "./dependency-packages";
-import { CONTROL_APP_ID, UnfilteredExtensionsQueryError } from "./harness";
+import { CONTROL_APP_ID, type InstalledPackage, UnfilteredExtensionsQueryError } from "./harness";
 import {
+  isAlSourceEntry,
   publishedAlSourceSetSha256,
   readAppIdentity,
   symbolPackageId,
@@ -286,7 +287,7 @@ export type MicrosoftMode =
       readSystem(): Promise<PublishedPackageRead>;
       readControl(): Promise<PublishedPackageRead>;
       controlVersion(): Promise<string>;
-      installed(appId: string): Promise<readonly string[]>;
+      installed(appId: string): Promise<readonly InstalledPackage[]>;
     }
   | { readonly kind: "declared" }
   | { readonly kind: "folder" };
@@ -297,8 +298,9 @@ export type MicrosoftMode =
  * count. Lines: `H <sha256 of the bytes before the first local header>`, then per entry sorted by
  * raw UTF-8 name bytes `E <name>\t<size>\t<sha256 of the uncompressed bytes>`.
  * `DependencyUnreadableError` naming `what` when any entry cannot be read; never a partial digest.
+ * `withHeader` false leaves the `H` line out: only for `sourceLessLine`, which checks the header's shape itself.
  */
-export function packageContentDigest(buf: Buffer, what: string): string {
+export function packageContentDigest(buf: Buffer, what: string, withHeader = true): string {
   try {
     const rows: { nameBytes: Buffer; line: string }[] = [];
     const walk = packageEntries(buf);
@@ -315,12 +317,69 @@ export function packageContentDigest(buf: Buffer, what: string): string {
       });
     }
     rows.sort((a, b) => Buffer.compare(a.nameBytes, b.nameBytes));
-    const head = `H ${sha256(buf.subarray(0, step.value.headerEnd))}`;
-    return sha256([head, ...rows.map((r) => r.line)].join("\n"));
+    const head = withHeader ? [`H ${sha256(buf.subarray(0, step.value.headerEnd))}`] : [];
+    return sha256([...head, ...rows.map((r) => r.line)].join("\n"));
   } catch (err) {
     throw new DependencyUnreadableError(
       `the package read for ${what} has no readable content: ${message(err)}`,
     );
+  }
+}
+
+/** A dependency without AL source that was taken by its raw bytes, because two downloads of it cannot be compared (R1582). */
+export interface NotCompared {
+  readonly id: string;
+  readonly name: string;
+  readonly why: string;
+  readonly sha256: string;
+}
+
+/** Each package with its reason, for a message. */
+export const namesOfNotCompared = (packages: readonly NotCompared[]): string =>
+  packages.map((p) => `"${p.name}" (${p.id}): ${p.why}`).join("; ");
+
+/** The packages of `now` whose bytes `before` does not hold: each reads as changed, whether it changed or not (R1582). */
+export function describeNotCompared(
+  now: readonly NotCompared[],
+  before: readonly NotCompared[] = [],
+): string | undefined {
+  const known = new Set(before.map((p) => `${p.id} ${p.sha256}`));
+  const moved = now.filter((p) => !known.has(`${p.id} ${p.sha256}`));
+  if (moved.length === 0) return undefined;
+  return `a dependency without AL source that cannot be compared with an earlier download, so it counts as changed: ${namesOfNotCompared(moved)} (R1582; another dependency may have changed too)`;
+}
+
+/** A real date and time: a placeholder such as year 0001 says nothing about the build. */
+const BUILD_TIME = /^20\d\d-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(Z|[+-]\d\d:\d\d)$/;
+const PACKAGE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const NO_ID = "00000000-0000-0000-0000-000000000000";
+
+/**
+ * R1582: what identifies a package WITHOUT `.al` entries on a BC server, or why nothing does (it then stays by raw bytes).
+ * `e1:<digest of its entries> <the installed row's package id>`. The build time is in the manifest, so it is in the digest.
+ * Both are asked for: a changed procedure body shows in nothing else, and equal entries without them prove nothing.
+ */
+function sourceLessLine(
+  whole: Buffer,
+  app: Buffer,
+  manifest: string,
+  row: InstalledPackage,
+  what: string,
+): { readonly line: string } | { readonly why: string } {
+  if (app !== whole) return { why: "it is a Ready-to-Run package" };
+  if (!hasNavxShape(whole)) return { why: "it is signed or has an unknown shape" };
+  if (!BUILD_TIME.test(soleBuildTimestamp(manifest)?.value ?? "")) {
+    return { why: "its manifest holds no usable build time" };
+  }
+  const id = row.packageId?.toLowerCase();
+  if (id === undefined || !PACKAGE_ID.test(id) || id === NO_ID) {
+    return { why: "the server's row of the installed app holds no usable package id" };
+  }
+  try {
+    return { line: `e1:${packageContentDigest(whole, what, false)} ${id}` };
+  } catch (err) {
+    if (!(err instanceof DependencyUnreadableError)) throw err;
+    return { why: err.message };
   }
 }
 
@@ -329,6 +388,9 @@ function openPackage(
   bytes: PublishedPackageRead,
   what: string,
 ): {
+  /** The file as served, and the app in it (the same buffer unless it is a Ready-to-Run wrapper). */
+  whole: Buffer;
+  app: Buffer;
   bytes: Uint8Array;
   identity: ReturnType<typeof readAppIdentity>;
   manifest: string;
@@ -350,6 +412,8 @@ function openPackage(
     const manifest = readPackageEntry(app, "NavxManifest.xml");
     if (manifest === null) throw new Error("no NavxManifest.xml");
     return {
+      whole: buf,
+      app,
       bytes,
       identity,
       manifest: manifest.toString("utf8"),
@@ -377,6 +441,7 @@ function openPackage(
  *
  * `onPackages` gets the packages the test app and the app under test need, for the report. They are not part of the
  * fingerprint. System and what only the control app needs are left out: an al-runner run has neither.
+ * `onNotCompared` gets the packages a BC walk could not compare (R1582), for a warning or a refusal.
  */
 export async function dependencyFingerprint(
   root: AppInputs,
@@ -385,7 +450,9 @@ export async function dependencyFingerprint(
   target?: { readonly id: string; readonly inputs: AppInputs },
   sourceZips?: SourceZipReader,
   onPackages?: (packages: DependencyPackages) => void,
+  onNotCompared?: (packages: readonly NotCompared[]) => void,
 ): Promise<string> {
+  const notCompared: NotCompared[] = [];
   const lines = new Set<string>();
   const seen = new Set<string>();
   const queue: AppDependency[] = [];
@@ -495,10 +562,8 @@ export async function dependencyFingerprint(
       );
     }
     for (const bytes of packages) {
-      const { identity, manifest, source } = openPackage(
-        bytes,
-        `dependency "${dep.name}" (${dep.id})`,
-      );
+      const what = `dependency "${dep.name}" (${dep.id})`;
+      const { whole, app, identity, manifest, source } = openPackage(bytes, what);
       if (identity.id.toLowerCase() !== dep.id) {
         throw new DependencyUnreadableError(
           `the package read for dependency "${dep.name}" (${dep.id}) is app ${identity.id} ("${identity.name}"), not that dependency`,
@@ -508,8 +573,23 @@ export async function dependencyFingerprint(
       // be the installed one: a partner dependency served at v2 while v1 is installed would
       // otherwise fingerprint v2 for a run that measured v1. Each check is the per-app
       // `$filter=id eq <GUID>` read (`fetchExtensionRows`), never a list.
-      if (bytesMode !== undefined) await checkInstalled(bytesMode, dep, identity.version);
-      lines.add(`X ${dep.id} ${sha256(bytes)}`);
+      const row =
+        bytesMode === undefined
+          ? undefined
+          : await checkInstalled(bytesMode, dep, identity.version);
+      const entries =
+        row !== undefined && !listPackageEntries(app).some(isAlSourceEntry)
+          ? sourceLessLine(whole, app, manifest, row, what)
+          : undefined;
+      if (entries !== undefined && "line" in entries) {
+        lines.add(`X ${dep.id} ${entries.line}`);
+      } else {
+        const raw = sha256(bytes);
+        lines.add(`X ${dep.id} ${raw}`);
+        if (entries !== undefined) {
+          notCompared.push({ id: dep.id, name: identity.name, why: entries.why, sha256: raw });
+        }
+      }
       enqueue(appInputsOfManifest(manifest), dep.id);
       if (onPackages === undefined) continue;
       const sourceSha256 = isMicrosoft(identity.publisher) ? undefined : source();
@@ -528,6 +608,7 @@ export async function dependencyFingerprint(
       appRead: targetId !== undefined && seen.has(targetId),
       packages: packagesOf(found, needs, targetId),
     });
+  onNotCompared?.(notCompared);
   return sha256([...lines].sort().join("\n"));
 }
 
@@ -589,14 +670,14 @@ function packagesOf(
  * resident. R373: the env-tool deferred digest step applies it to every app its hook published.
  * R496: an `UnfilteredExtensionsQueryError` (a read not filtered by one app id, refused before it
  * was sent) is a caller-contract violation inside LethAL, so it propagates: it is never read as
- * "not installed", which would only make the run unproven.
+ * "not installed", which would only make the run unproven. Returns that one row.
  */
 export async function checkInstalled(
   mode: Extract<MicrosoftMode, { kind: "bytes" }>,
   dep: AppDependency,
   served: string,
-): Promise<void> {
-  let installed: readonly string[];
+): Promise<InstalledPackage> {
+  let installed: readonly InstalledPackage[];
   try {
     installed = await mode.installed(dep.id);
   } catch (err) {
@@ -605,11 +686,13 @@ export async function checkInstalled(
       `the installed version of "${dep.name}" (${dep.id}) could not be read: ${message(err)}`,
     );
   }
-  if (installed.length !== 1 || installed[0] !== served) {
+  const [row] = installed;
+  if (installed.length !== 1 || row === undefined || row.version !== served) {
     throw new DependencyUnreadableError(
-      `"${dep.name}" (${dep.id}): the server serves version ${served}, but its installed version(s) are [${installed.join(", ")}]; exactly one installed row at the served version is required`,
+      `"${dep.name}" (${dep.id}): the server serves version ${served}, but its installed version(s) are [${installed.map((r) => r.version).join(", ")}]; exactly one installed row at the served version is required`,
     );
   }
+  return row;
 }
 
 /** R-372's read: bcdev's `fetchPublishedAppPackage`, the package the SERVER holds. */

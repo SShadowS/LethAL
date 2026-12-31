@@ -22,6 +22,7 @@ import {
 } from "./build-inputs";
 import type { DependencyPackages } from "./dependency-packages";
 import type { PublishOutcome } from "./deployment-verifier";
+import type { NotCompared } from "./digest-inputs";
 import type { InstalledBundleRows, InstalledBundleWrite } from "./installed-bundle";
 import { normalizeRelPath } from "./line-filter";
 import { type MutantScope, parseMutantScope } from "./mutant-scope";
@@ -332,6 +333,8 @@ export interface TestAppIdentity {
   readonly deps: string;
   /** The packages `deps` was taken over, for the report only: never stored, never compared here. */
   readonly packages?: DependencyPackages;
+  /** The packages `deps` took by raw bytes because they cannot be compared (R1582): for a warning only, never stored. */
+  readonly notCompared?: readonly NotCompared[];
 }
 
 /** A run row, as `--resume` reads it back to check the candidate is actually resumable. */
@@ -403,6 +406,8 @@ export interface RunRow {
    *  implies it is set. `null` on every row recorded before the column, and on an unproven run:
    *  never equal to anything. */
   readonly testAppDeps: string | null;
+  /** R1582: why the identity was withdrawn, as text for a refusal; `null` when it was not, or not recorded. */
+  readonly testAppUnprovenWhy: string | null;
   /** R442: what the run numbered no ordinal for. `null` on a row recorded before the column, or a
    *  run that died before generation: untrusted, so no resume carries from it. */
   readonly carryHidden: CarryHidden | null;
@@ -1138,6 +1143,8 @@ export class ResultsStore {
       ["runs", "test_app_proven INTEGER", runCols],
       // R496: NULL on an older row, read as "no dependency fingerprint": it lends nothing.
       ["runs", "test_app_deps TEXT", runCols],
+      // R1582: why the run's test-app identity was withdrawn, for a refusal's text only. NULL when it was not, or not recorded.
+      ["runs", "test_app_unproven_why TEXT", runCols],
       // R-278: NULL on an older row; verify refuses it as source-predates-verify.
       ["runs", "test_digests TEXT", runCols],
       // R-371: NULL on an older row; verify's too-many-new-tests refusal then names no cause.
@@ -1546,19 +1553,20 @@ export class ResultsStore {
    *  fingerprint, written TOGETHER in one UPDATE so a hash never stands without its flag and a flag
    *  never without its fingerprint. `null` records "unknown", which no resume or snapshot
    *  matches; `proven` is stored only with a hash and a fingerprint, and the fingerprint only with
-   *  the flag. */
+   *  the flag. `why`: what withdrew the identity, for a later refusal's text (R1582). */
   setRunTestAppHash(
     runId: number,
     testAppHash: string | null,
     proven: boolean,
     deps: string | null,
+    why?: string,
   ): void {
     const flag = testAppHash !== null && deps !== null && proven;
     const changed = this.db
       .query(
-        "UPDATE runs SET test_app_hash = ?, test_app_proven = ?, test_app_deps = ? WHERE id = ?",
+        "UPDATE runs SET test_app_hash = ?, test_app_proven = ?, test_app_deps = ?, test_app_unproven_why = ? WHERE id = ?",
       )
-      .run(testAppHash, flag ? 1 : null, flag ? deps : null, runId).changes;
+      .run(testAppHash, flag ? 1 : null, flag ? deps : null, why ?? null, runId).changes;
     if (changed !== 1) throw new Error(`store.ts: setRunTestAppHash: no run ${runId}`);
   }
 
@@ -1983,7 +1991,7 @@ export class ResultsStore {
   getRun(runId: number): RunRow | null {
     const row = this.db
       .query(
-        "SELECT id, project_path, backend, config_fingerprint, finished_at, COALESCE(identity_scheme, 1) AS identity_scheme, build_symbols, coverage_mode, test_app_hash, test_app_proven, test_app_deps, carry_hidden, generation_source_sha256, twin_tuples, numbering_digest, dependency_source_sha256, runner_build, resource_key, server_generation, database_id, resumed_across_restart, test_scope, test_narrowing, mutant_scope, resume_inputs, build_inputs, bc_build, control_version FROM runs WHERE id = ?",
+        "SELECT id, project_path, backend, config_fingerprint, finished_at, COALESCE(identity_scheme, 1) AS identity_scheme, build_symbols, coverage_mode, test_app_hash, test_app_proven, test_app_deps, test_app_unproven_why, carry_hidden, generation_source_sha256, twin_tuples, numbering_digest, dependency_source_sha256, runner_build, resource_key, server_generation, database_id, resumed_across_restart, test_scope, test_narrowing, mutant_scope, resume_inputs, build_inputs, bc_build, control_version FROM runs WHERE id = ?",
       )
       .get(runId) as {
       build_inputs: string | null;
@@ -2001,6 +2009,7 @@ export class ResultsStore {
       runner_build: string | null;
       test_app_proven: number | null;
       test_app_deps: string | null;
+      test_app_unproven_why: string | null;
       carry_hidden: string | null;
       generation_source_sha256: string | null;
       twin_tuples: string | null;
@@ -2028,6 +2037,7 @@ export class ResultsStore {
       testAppHash: row.test_app_hash,
       testAppProven: row.test_app_proven === 1,
       testAppDeps: row.test_app_deps,
+      testAppUnprovenWhy: row.test_app_unproven_why,
       carryHidden: parseCarryHidden(row.carry_hidden, row.id),
       generationSourceSha256: row.generation_source_sha256,
       twinTuples: parseTwinTuples(row.twin_tuples, row.id),
