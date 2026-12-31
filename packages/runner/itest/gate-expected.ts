@@ -553,10 +553,11 @@ export const GATE_WARNINGS: Readonly<Record<string, readonly string[]>> = {
   // run is pre-committed in an amendment (docs/gates/alrunner-v3.md, leg SA).
   "al-runner-v3/SA": [],
   // Leg CT. The refused test is the only one of its codeunit and does not pass, so no mutant is sent there: no cut, no tail.
-  // PREDICTED, never observed.
-  "al-runner-v3/CT-full": [],
-  "al-runner-v3/CT-tests": [],
-  "al-runner-v3/CT-app": [],
+  // The daemon serves the baseline of the codeunits that the cross-check does not sample (SA has one codeunit, and that is the
+  // sample). PREDICTED, never observed.
+  "al-runner-v3/CT-full": ["al-runner-v3-serve-flagged-unknown"],
+  "al-runner-v3/CT-tests": ["al-runner-v3-serve-flagged-unknown"],
+  "al-runner-v3/CT-app": ["al-runner-v3-serve-flagged-unknown"],
   // R866: leg ISO's own session runs under --isolate-tests, which says so.
   "al-runner-v3/ISO": ["al-runner-v3-isolate-tests"],
   "al-runner-v3/S1E": [],

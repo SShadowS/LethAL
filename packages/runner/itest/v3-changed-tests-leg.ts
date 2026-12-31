@@ -5,7 +5,6 @@
  */
 import { LEDGER_WHY } from "../src/changed-tests-ledger";
 import type { ChangedTestsRecord } from "../src/changed-tests-report";
-import { BASELINE_WHY } from "../src/changed-tests-run";
 import { survivorMark } from "../src/not-run-survivors";
 import type { SessionReport } from "../src/report";
 import { UNSURE } from "../src/survivor-doubt";
@@ -176,6 +175,9 @@ export const CT_FULL_TABLE: Rows = {
   ...rows(FAR, "no-coverage"),
 };
 
+/** `Red`'s mutants are errors: the only test that covers them does not pass. The ledger gives the error's own text as the reason. */
+const RED_WHY = `unsupported test type: mutant covered only by test(s) that did not pass at baseline (${OLD_KILLER.Red})`;
+
 /** What becomes of each older kill that is not held, in both later sessions. */
 const OLDER: Rows = {
   ...rows(sitesOf("Weaker", true), `not-killed, then by ${OLD_KILLER.Weaker}`),
@@ -184,7 +186,7 @@ const OLDER: Rows = {
     `killed by ${OLD_KILLER.Stronger}, then by ${OLD_KILLER.Stronger}`,
   ),
   ...rows(sitesOf("Doubt", true), `in doubt, then by ${OLD_KILLER.Doubt}`),
-  ...rows(sitesOf("Red", true), `not known: ${BASELINE_WHY.red}, then by ${OLD_KILLER.Red}`),
+  ...rows(sitesOf("Red", true), `not known: ${RED_WHY}, then by ${OLD_KILLER.Red}`),
 };
 /** The older survivors that a changed test reaches: `Red`'s only test does not pass, and A did not change. */
 const ANSWERS: Rows = {

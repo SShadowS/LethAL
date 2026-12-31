@@ -763,7 +763,7 @@ The table and the counts were pre-committed in `itest/v3-stopped-alone-leg.ts` b
 - **`CT-tests`,** after an edit of the tests alone. Of the 25 older kills: 5 held (`Kept`), 5 lost (`Weaker`), 5 killed by the same test (`Stronger`), 5 in doubt (`Doubt`), 5 not known because the killer does not pass now (`Red`).
   Of the 6 older survivors that a changed test reaches: 1 killed by the new test, 3 not killed, 2 in doubt.
 - **`CT-app`,** after an edit of `Far` too, compared with `CT-full` again: 0 held (R1565). `Kept`'s 5 are not known, because the app changed. One of them is really gone: `condition-true` now survives, although neither `Kept` nor its test changed. The other rows are as in `CT-tests`.
-- **Warning sets:** none in all three (predicted).
+- **Warning sets:** `al-runner-v3-serve-flagged-unknown` alone in all three (predicted): the daemon serves the baseline of the codeunits that the cross-check does not sample.
 - **When al-runner serves the refused statement,** each session fails by name as a leg without a subject (R1522). Give R's test another statement that al-runner refuses.
 - **Not in the leg:** kills by time-out, kills that needed several codeunits, older errors, triggers, deleted tests, another LethAL, and a stop by the time budget. They have unit tests.
 
