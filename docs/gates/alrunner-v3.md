@@ -1145,7 +1145,8 @@ Leg T is judged against the committed alpha.2 baseline with the pinned keys over
   run, and the refusal itself. The daemon gets an empty cache and no downloads, so both texts must come and must be read as
   "offline" with the run's BC build. It needs no .NET helper: al-runner asks for the build's .NET version first. Anything else prints
   `al-runner-v3-dotnet-refusal-moved` with the texts and fails nothing: LethAL then quotes al-runner's reason. A build
-  before aebcadde0 prints no start line, so it reads `diverged`. The text for a build that Microsoft's feed no longer has needs the
+  before aebcadde0 prints no start line, so it reads `diverged`. When the test does not get as far as .NET, for example because the app
+  does not load, the fact reads `unmeasurable` with what came instead, an `infra-fail`. The text for a build that Microsoft's feed no longer has needs the
   network; only a unit test pins it.
 - 2026-12-31 (R1201; spec `docs/superpowers/specs/2026-12-31-r1201-stale-buffer-fact.md`): leg C goes from 61 to 62 facts with
   `stale-buffer-served` (kind capability, invented ids 50880-50882, one fresh daemon, one request). It asks whether al-runner saves a

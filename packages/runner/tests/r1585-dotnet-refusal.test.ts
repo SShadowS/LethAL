@@ -147,6 +147,22 @@ describe("leg C: dotnet-refusal-parses", () => {
     expect(judgeDotnetRefusal({ failed: "deadline" }, START, BUILD).verdict).toBe("unmeasurable");
   });
 
+  // Red: call these diverged. That says al-runner's texts changed, when nobody saw them.
+  test("a test that did not get as far as .NET is unmeasurable, with what came instead; one that passes is diverged", () => {
+    const judge = (a: Parameters<typeof judgeDotnetRefusal>[0]) =>
+      judgeDotnetRefusal(a, START, BUILD);
+    for (const [a, said] of [
+      [{ refused: "no System package" }, "no System package"],
+      [{ rows: [] }, "no row for it"],
+      [answer("the app does not load"), "the app does not load"],
+    ] as const) {
+      expect(judge(a).verdict).toBe("unmeasurable");
+      expect(judge(a).measured).toContain(said);
+    }
+    const passed = { name: DOTNET_REFUSAL_TEST, status: "pass", notRun: false, message: undefined };
+    expect(judge({ rows: [passed] }).verdict).toBe("diverged");
+  });
+
   test("a reworded text is shown whole, under its own code, and blocks nothing", () => {
     const { verdict, measured } = judgeDotnetRefusal(answer(refusal("new words")), START, BUILD);
     const c = classifyLegC([{ fact: "dotnet-refusal-parses", verdict, measured }], [], 1);

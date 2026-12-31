@@ -3243,7 +3243,10 @@ codeunit 50940 "Dotnet Refusal Tests"
 }
 `;
 
-/** `matches`: both texts are read as `offline`, for the build of the run. */
+/**
+ * `matches`: both texts are read as `offline`, for the build of the run. `diverged`: the test ran, or was refused for .NET, with
+ * other texts. `unmeasurable`: the test did not get as far as .NET (no row, or a row that does not name it), so nothing was seen.
+ */
 export function judgeDotnetRefusal(
   answer: StopAnswer,
   stderr: string,
@@ -3251,7 +3254,13 @@ export function judgeDotnetRefusal(
 ): { readonly verdict: V3ContractVerdict; readonly measured: string } {
   if ("failed" in answer)
     return { verdict: "unmeasurable", measured: `no answer: ${answer.failed}` };
-  const message = only(answer, DOTNET_REFUSAL_TEST)?.message ?? "";
+  const row = only(answer, DOTNET_REFUSAL_TEST);
+  const message = row?.message ?? "";
+  if (row === undefined || (row.status !== "pass" && !/dotnet/i.test(message)))
+    return {
+      verdict: "unmeasurable",
+      measured: `the test did not reach .NET: ${"refused" in answer ? answer.refused : row === undefined ? `no row for it; ${stopRowText(answer)}` : `${row.status} [${message}]`}`,
+    };
   const line = stderr.split("\n").find((l) => l.includes("DotNet call")) ?? "";
   const read = [
     { what: "start line", text: line, cause: dotnetStartCause(line) },
