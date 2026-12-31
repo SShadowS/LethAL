@@ -476,8 +476,7 @@ export const V3_ED_LEG = "ED";
  * R948: S1E with the baseline through one serve daemon (`daemonBaseline`) and the memory guard on at
  * its default headroom, per mutant equal to the same frozen table S1E reads (`bcdev.baseline.json`),
  * the same serve counters, and the daemon baseline asserted USED (not dropped) with its cross-check
- * sample run and compared. Serve by construction. Not in `V3_GATE_LEGS` (a build gated before this
- * leg stays gated); every gate runs it from now on. Only the CLI sets `daemonBaseline`, so without
+ * sample run and compared. Serve by construction. Only the CLI sets `daemonBaseline`, so without
  * this leg no gate would run the path users get.
  */
 export const V3_DB_LEG = "DB";
@@ -488,7 +487,7 @@ export const V3_DBI_LEG = "DBI";
 /**
  * PR-114a: the daemon baseline over `sandbox-optin` (4 test codeunits, no OnRun), against the same
  * fixture with the one-shot baseline: per mutant equal, one request per codeunit. Batching is off, so
- * these are today's counts; PR-114b turns batching on for this leg. Not in `V3_GATE_LEGS`, as DB and DBI are not.
+ * these are today's counts; PR-114b turns batching on for this leg.
  */
 export const V3_DBM_LEG = "DBM";
 
@@ -625,7 +624,6 @@ export function judgeN1Serve(
  * PR-144, leg RC: `sandbox-recheck` under `"isolation": "test"`, serve, `recheckWithheldKills`, one worker.
  * Pre-commitment: `docs/superpowers/specs/2026-11-18-pr144-withheld-kill-recheck.md` §0f (amendment 6, PR-162) with
  * §0g (amendment 7: the refused tests cover no mutant); §0b is the leg's design and §0c its warning set.
- * Not in `V3_GATE_LEGS` (a build gated before this leg stays gated); every gate runs it from now on.
  */
 export const V3_RC_LEG = "RC";
 
@@ -749,8 +747,7 @@ export function judgeRecheckLeg(
 /**
  * PR-537, leg SR (R1269 (b)): the shaped-survivor recheck under isolation `auto`, on an invented Initialize pair the leg
  * WRITES into its own scratch folder (`SR_FILES`; no `fixtures/` project, so no symbol tar). Pre-commitment:
- * `docs/superpowers/specs/2026-11-29-pr537-shaped-survivor-recheck.md`, amendments 1 to 3. Not in `V3_GATE_LEGS` (a build
- * gated before this leg stays gated), as RC and TC are not. The generated sources are pinned by sha256
+ * `docs/superpowers/specs/2026-11-29-pr537-shaped-survivor-recheck.md`, amendments 1 to 3. The generated sources are pinned by sha256
  * (`SR_SOURCES_SHA256`): a silent edit to them fails the leg by name, never passes.
  *
  * R1431 (amendment 3): the pair's setup runs in the codeunit's FIRST test, so the main pass now runs `B_ValueIsRight`
@@ -1266,7 +1263,6 @@ export function judgeMainPassKills(
  * `"isolation": "test"`, three sessions on `current`: TC-off (`refusedCutTail: false`), TC-on (the key absent, the new
  * default) and TC-alone (`isolateTests`, where `refusedCut()` is undefined). Pre-commitment:
  * `docs/superpowers/specs/2026-11-23-pr347-refused-cut-tail-default.md` (the table, and the judge's order (a1)-(e)).
- * Not in `V3_GATE_LEGS` (a build gated before this leg stays gated), as RC is not.
  */
 export const V3_TC_LEG = "TC";
 export const TC_SESSIONS = ["TC-off", "TC-on", "TC-alone"] as const;
@@ -1592,9 +1588,9 @@ export function v3DefaultLegs(o: { readonly cdo: boolean; readonly tables: boole
     "S1",
     V3_S1E_LEG,
     V3_ED_LEG, // PR-679: after S1E, whose report and counters it is judged against
-    V3_DB_LEG, // R948: not in V3_GATE_LEGS, as ISO is not
-    V3_DBI_LEG, // R948: the per-test path, likewise
-    V3_DBM_LEG, // PR-114a: the daemon baseline over several codeunits; likewise
+    V3_DB_LEG,
+    V3_DBI_LEG, // R948: the per-test path
+    V3_DBM_LEG, // PR-114a: the daemon baseline over several codeunits
     "S3",
     "N1",
     V3_N1E_LEG,
@@ -1611,12 +1607,12 @@ export function v3DefaultLegs(o: { readonly cdo: boolean; readonly tables: boole
     // R918: the same two on serve-entries, per mutant equal to the one-shot legs' baselines.
     "MOE",
     "WRE",
-    V3_RC_LEG, // PR-144: the withheld-kill recheck; not in V3_GATE_LEGS, as ISO and DB are not
-    V3_TC_LEG, // PR-347: the refused-cut tail, off / default / alone; not in V3_GATE_LEGS, as RC is not
-    V3_SR_LEG, // PR-537: the shaped-survivor recheck under `auto`; not in V3_GATE_LEGS, as RC is not
-    V3_TS_LEG, // PR-906: the two-step send, unset and `2`; not in V3_GATE_LEGS, as RC is not
-    V3_SA_LEG, // R1530: a stopped test runs once alone and marks by statement; not in V3_GATE_LEGS, as RC is not
-    V3_K_LEG,
+    V3_RC_LEG, // PR-144: the withheld-kill recheck
+    V3_TC_LEG, // PR-347: the refused-cut tail, off / default / alone
+    V3_SR_LEG, // PR-537: the shaped-survivor recheck under `auto`
+    V3_TS_LEG, // PR-906: the two-step send, unset and `2`
+    V3_SA_LEG, // R1530: a stopped test runs once alone and marks by statement
+    V3_K_LEG, // the only one outside V3_GATE_LEGS (R1577)
     ...(o.cdo ? ["D1", "D1c"] : []),
     ...(o.tables ? ["T"] : []),
   ];

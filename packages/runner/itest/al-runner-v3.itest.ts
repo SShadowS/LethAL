@@ -536,7 +536,8 @@ async function session(
     reportDir: REPORT_DIR,
     check: () => {
       const lost = lostSubject(leg, r.notRunAtBaseline);
-      if (lost !== undefined && !observeRequested()) throw new LegFailure(lost);
+      // R1577: the build did nothing wrong, so a person decides: `held`, never a gate-fail, which is kept in failed/.
+      if (lost !== undefined && !observeRequested()) throw new V3LegHeld([lost]);
       if (V3_WORKERS > 1 && cfg.workers !== undefined && !observeRequested()) {
         assertGateWarnings(
           "al-runner-v3",

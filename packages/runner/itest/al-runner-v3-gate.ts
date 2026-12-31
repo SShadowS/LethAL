@@ -184,7 +184,9 @@ export function cdoCheckoutRefusal(c: {
  *  R784 adds O1 (the serve order probe): a build whose entries carry state over cannot become
  *  `current`, because R778's kill-pair batching rests on per-entry isolation.
  *  R918 adds MOE and WRE (MO and WR under serve-entries): the serve default runs those shapes since
- *  R918, so a build that breaks them on serve must not move `current`. */
+ *  R918, so a build that breaks them on serve must not move `current`.
+ *  R1577 adds the last nine, DB to SA: `current` moved once with TC and TS red. Every default leg but K is here now, and
+ *  K has a check of its own in the update script's `readReceipt`. */
 export const V3_GATE_LEGS = [
   "C",
   "S1",
@@ -207,6 +209,15 @@ export const V3_GATE_LEGS = [
   "D1",
   "D1c",
   "T",
+  "DB",
+  "DBI",
+  "DBM",
+  "ISO",
+  "RC",
+  "TC",
+  "TS",
+  "SR",
+  "SA",
 ] as const;
 
 /** Rows by key; a key repeated (R193 twins) is not classified here, so it is refused upstream. */

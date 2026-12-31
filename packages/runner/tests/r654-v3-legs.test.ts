@@ -87,9 +87,19 @@ describe("R654 S2: the leg sets", () => {
     expect(V3_GATE_LEGS as readonly string[]).not.toContain("K");
   });
 
-  test("PR-114a: DBM is a default leg outside V3_GATE_LEGS, as DB and DBI are", () => {
-    expect(V3_GATE_LEGS as readonly string[]).not.toContain("DBM");
-    expect(v3DefaultLegs({ cdo: false, tables: false })).toContain("DBM");
+  // Red: take any leg out of V3_GATE_LEGS, or add a default leg without it.
+  test("R1577: every leg the gate runs decides whether `current` moves; only K is judged elsewhere", () => {
+    const run: string[] = v3DefaultLegs({ cdo: true, tables: true }).filter((l) => l !== "K");
+    expect<string[]>([...V3_GATE_LEGS].sort()).toEqual(run.sort());
+    for (const l of V3_GATE_LEGS)
+      for (const bad of ["gate-fail", "held", "infra-fail", undefined] as const) {
+        const legs = Object.fromEntries(V3_GATE_LEGS.map((x) => [x, "pass" as const]));
+        const { [l]: _, ...without } = legs;
+        expect(gateOutcome(legs)).toBe("pass");
+        expect(gateOutcome(bad === undefined ? without : { ...without, [l]: bad })).toBe(
+          bad ?? "infra-fail",
+        );
+      }
   });
 
   test("the default legs: K always listed (it runs, or is skipped with its summary); D and T only when configured", () => {
@@ -100,15 +110,15 @@ describe("R654 S2: the leg sets", () => {
       "S1",
       "S1E", // R761: also in V3_GATE_LEGS (alpha.2 reads pass, not applicable)
       "ED", // PR-679: S1E with the group echoes dropped, judged against S1E; also in V3_GATE_LEGS
-      "DB", // R948: S1E with the daemon baseline and the memory guard; not in V3_GATE_LEGS
-      "DBI", // R948: ISO's session with the daemon baseline (per-test requests); likewise
-      "DBM", // PR-114a: the daemon baseline over sandbox-optin's four codeunits; likewise
+      "DB", // R948: S1E with the daemon baseline and the memory guard
+      "DBI", // R948: ISO's session with the daemon baseline (per-test requests)
+      "DBM", // PR-114a: the daemon baseline over sandbox-optin's four codeunits
       "S3",
       "N1",
       "N1E", // R722: also in V3_GATE_LEGS (alpha.2 reads pass, not applicable)
       "N1S", // R763: also in V3_GATE_LEGS (alpha.2 reads pass, not applicable)
       "O1", // R784: also in V3_GATE_LEGS (alpha.2 reads pass, not applicable)
-      "ISO", // R857: not in V3_GATE_LEGS, so a build gated before it stays gated
+      "ISO",
       "X",
       "L1",
       "Y-A",
@@ -117,11 +127,11 @@ describe("R654 S2: the leg sets", () => {
       "WR",
       "MOE", // R918: also in V3_GATE_LEGS (MO and WR on serve-entries)
       "WRE",
-      "RC", // PR-144: the withheld-kill recheck; not in V3_GATE_LEGS
-      "TC", // PR-347: the refused-cut tail; not in V3_GATE_LEGS
-      "SR", // PR-537: the shaped-survivor recheck under auto; not in V3_GATE_LEGS
-      "TS", // PR-906: the two-step send; not in V3_GATE_LEGS
-      "SA", // R1530: a stopped test runs alone; not in V3_GATE_LEGS
+      "RC", // PR-144: the withheld-kill recheck
+      "TC", // PR-347: the refused-cut tail
+      "SR", // PR-537: the shaped-survivor recheck under auto
+      "TS", // PR-906: the two-step send
+      "SA", // R1530: a stopped test runs alone
       "K",
     ]);
     expect(v3DefaultLegs({ cdo: true, tables: true })).toEqual([
@@ -203,15 +213,6 @@ describe("R654 S2, condition (1): on a candidate K is skipped with its summary, 
   const SELECTED = v3DefaultLegs({ cdo: true, tables: true });
   const candidateLegs = (k: string | undefined) => ({
     ...Object.fromEntries(V3_GATE_LEGS.map((l) => [l, "pass"])),
-    ISO: "pass", // R857: a default leg outside V3_GATE_LEGS
-    DB: "pass", // R948: so is DB
-    RC: "pass", // PR-144: and RC
-    TC: "pass", // PR-347: and TC
-    SR: "pass", // PR-537: and SR
-    TS: "pass", // PR-906: and TS
-    SA: "pass", // R1530: and SA
-    DBI: "pass", // and DBI
-    DBM: "pass", // and DBM (PR-114a)
     ...(k !== undefined ? { K: k } : {}),
   });
 
