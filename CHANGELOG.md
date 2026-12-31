@@ -137,6 +137,12 @@ keep a file of equivalence marks, check each mark against the new report, and th
 
 ### Fixed
 
+- **A dependency that hides its AL source no longer stops `--resume` and the reuse of results on BC** (R1582). BC writes such a package
+  anew at each download, so every BC run with one read it as changed: the run warned `test-digests-unavailable`, `--resume` and
+  `lethal verify` refused it, and it lent nothing to a later run. The verdicts were right. LethAL now compares the package's
+  contents, its build time and the package id of the installed app. All three must be equal, so a dependency that was built again
+  counts as changed, even when nothing in it changed. When the build time or the id is missing, the package still counts as changed
+  every time, and the warning and the refusal now name it and say why.
 - **A `--progress-out` file of a run with equivalence marks follows our stream schema again** (R1576). The `run-configured` event
   carried all marks in a field that `schemas/stream-v1.schema.json` does not allow. The event no longer has it; the report lists the
   marks as before.
