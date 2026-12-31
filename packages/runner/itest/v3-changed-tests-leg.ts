@@ -185,7 +185,7 @@ export const CT_FULL_TABLE: Rows = {
 };
 
 /** `Red`'s mutants are errors: the only test that covers them does not pass. The ledger gives the error's own text as the reason. */
-const RED_WHY = `unsupported test type: mutant covered only by test(s) that did not pass at baseline (${OLD_KILLER.Red})`;
+const RED_WHY = `not judged: mutant covered by test(s) that did not pass at baseline (${OLD_KILLER.Red}), and by no passing test that this run uses for it`;
 
 /** What becomes of each older kill that is not held, in both later sessions. */
 const OLDER: Rows = {
