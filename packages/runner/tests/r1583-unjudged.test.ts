@@ -1,13 +1,21 @@
 // R1583: what each survivor's row says about a baseline test that judged no mutant. The whole-session tests are in
 // r1530-marked-survivors.test.ts, beside the rig they need. Invented names only.
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { MutantManifestEntry } from "@lethal/schemata";
 import { V3_NOT_RUN_SUFFIX, refusedReachedNoteOf } from "../src/al-runner-v3-backend";
 import type { CoverageMap, TestMethodRef, TestVerdict } from "../src/backend";
 import type { RunEvent } from "../src/events";
-import { type NotRunView, notRunLine, notRunSurvivors } from "../src/not-run-survivors";
-import type { MutantOutcome, SessionOutcome } from "../src/report";
-import { unjudgedSurvivorLines } from "../src/report";
+import { explain } from "../src/explain";
+import {
+  NOT_RECORDED_TEXT,
+  type NotRunView,
+  notRunLine,
+  notRunSurvivors,
+} from "../src/not-run-survivors";
+import type { MutantOutcome, SessionOutcome, SessionReport } from "../src/report";
+import { renderConsole, unjudgedSurvivorLines } from "../src/report";
 import {
   type Unjudged,
   type UnjudgedTestsEvent,
@@ -290,6 +298,19 @@ describe("R1583: a report written before the field (readUnjudged)", () => {
   test("in a new report an old note on a carried row raises no doubt", () => {
     const carried = m(refusedReachedNoteOf(["A.Red"]));
     expect(readUnjudged({ ...green, failedAtBaseline: [] }, carried)).toBe(undefined);
+  });
+
+  // Red: read a missing `notRunAtBaseline` as an empty one. Once the demo report is written anew, take another old report here.
+  test("the committed demo report, written before the field: each survivor reads not known, and no reader fails", () => {
+    const file = join(import.meta.dir, "../../../examples/credit-limit/demo.report.json");
+    const demo = JSON.parse(readFileSync(file, "utf8")) as SessionReport;
+    expect("failedAtBaseline" in demo).toBe(false);
+    const { survivors } = explain(demo);
+    expect(survivors.map((s) => s.unjudged)).toEqual(
+      Array.from({ length: demo.counts.survived }, () => ({ state: "not-known" })),
+    );
+    expect(survivors.length).toBeGreaterThan(0);
+    expect(renderConsole(demo)).toContain(NOT_RECORDED_TEXT);
   });
 });
 
