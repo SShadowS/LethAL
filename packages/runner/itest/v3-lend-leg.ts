@@ -79,8 +79,31 @@ export const LEND_FILES: Readonly<Record<string, string>> = {
   ...Object.fromEntries(Object.entries(SR_FILES).filter(([path]) => path.endsWith("app.json"))),
   ...STEP_FILES,
 };
-/** SR-lend4's edit: another number in a branch that no test takes, so the sites and the true verdicts stay. */
+/** SR-edit's and SR-lend4's edit: another number in a branch that no test takes, so the sites and the true verdicts stay. */
 export const LEND_EDIT: Readonly<Record<string, string>> = { [STEP_PATH]: stepCalc("300") };
+
+/**
+ * R1565: SR-edit resumes the stopped run after `LEND_EDIT`, on store 1. It must be refused by name and make no run; SR-resume then
+ * resumes the same run with the edit undone. It gives no report, so it is not one of `LEND_SESSIONS`.
+ */
+export const LEND_EDIT_SESSION = "SR-edit";
+/** SR-edit's own answer, or what is wrong with it. `runs`: the store's highest run id after it. Pure. */
+export function judgeLendEdit(message: string | undefined, runs: number): readonly string[] {
+  const want =
+    "--resume: run 1 was measured on another version of the app. src/StepCalc.Codeunit.al (changed). To keep its verdicts, undo that and resume again.";
+  return [
+    ...(message?.startsWith(want) === true
+      ? []
+      : [
+          `${LEND_EDIT_SESSION}: the resume said ${JSON.stringify(message ?? "nothing: it was not refused")}, pre-committed ${JSON.stringify(want)}`,
+        ]),
+    ...(runs === 1
+      ? []
+      : [`${LEND_EDIT_SESSION}: the store's last run is ${runs}, pre-committed 1 (SR-stop's)`]),
+  ];
+}
+/** The edit undone. */
+export const LEND_UNDO: Readonly<Record<string, string>> = { [STEP_PATH]: stepCalc("200") };
 
 /** Pre-committed: `srSourcesSha256` over `RESUME_FILES`, `LEND_FILES` and `LEND_EDIT`. */
 export const LEND_SOURCES_SHA256 = {

@@ -35,18 +35,6 @@ const LOGIC_AL = `codeunit 79000 "Sandbox Logic"
     end;
 }
 `;
-/** The realistic cause: the covered procedure, edited between the sessions, now calls UnderLimit. */
-const LOGIC_CALLS_EXTRA_AL = `codeunit 79000 "Sandbox Logic"
-{
-    procedure IsOverBudget(Amount: Decimal; Budget: Decimal): Boolean
-    var
-        Extra: Codeunit "Sandbox Extra";
-    begin
-        if Extra.UnderLimit(Amount, Budget) then;
-        exit(Amount > Budget);
-    end;
-}
-`;
 const EXTRA_AL = `codeunit 79002 "Sandbox Extra"
 {
     procedure UnderLimit(Amount: Decimal; Limit: Decimal): Boolean
@@ -170,7 +158,6 @@ const inExtra = (r: SessionReport) => r.mutants.filter((m) => m.procedureName ==
 async function scenario(
   shape: "whole" | "partial",
   nowCovered: ReadonlyArray<typeof LOGIC>,
-  editLogic = false,
   /** Drop run 1's baseline snapshots, so run 2 measures coverage fresh. With one on record for an
    *  unchanged instrumented tree and test app, run 2 reuses it (R192), coverage included. */
   noSnapshot = false,
@@ -182,8 +169,6 @@ async function scenario(
   const split = shape === "whole" ? { maxGuardsPerBatch: 1 } : {};
   const first = new CoverBackend([LOGIC], shape === "whole" ? { fromDeploy: 2 } : { after: 1 });
   const r1 = await runSession({ backend: first, store, ...dirs, selectorIds, ...split });
-  if (editLogic)
-    await Bun.write(join(dirs.projectDir, "SandboxLogic.Codeunit.al"), LOGIC_CALLS_EXTRA_AL);
   if (noSnapshot) store.db.run("DELETE FROM baseline_snapshots");
   const second = new CoverBackend(nowCovered);
   const events: RunEvent[] = [];
@@ -210,7 +195,7 @@ describe("R621: a stored no-coverage carries only when this session leaves the m
   });
 
   test("(1) a batch whose every mutant was scored, one stored no-coverage, covered now: not carried whole, re-run", async () => {
-    const { r1, r2, events } = await scenario("whole", [LOGIC, EXTRA], false, true);
+    const { r1, r2, events } = await scenario("whole", [LOGIC, EXTRA], true);
     // Precondition: Extra's batch was fully scored in run 1 (all no-coverage). Before R-646c a
     // whole-batch replay carried such a batch; now it takes the ordinary path.
     const extraBatch = inExtra(r1)[0]?.batchIndex;
@@ -228,7 +213,7 @@ describe("R621: a stored no-coverage carries only when this session leaves the m
   });
 
   test("(2) partly carried batch (scoreBatch), covered now: re-run, fresh coverage wins", async () => {
-    const { r1, r2 } = await scenario("partial", [LOGIC, EXTRA], false, true);
+    const { r1, r2 } = await scenario("partial", [LOGIC, EXTRA], true);
     expect(r1.batches).toBe(1);
     expect(inExtra(r2).map((m) => m.verdict)).toEqual(inExtra(r1).map(() => "killed"));
     expect(inExtra(r2).some((m) => m.carried === true)).toBe(false);
@@ -240,18 +225,6 @@ describe("R621: a stored no-coverage carries only when this session leaves the m
       expect(inExtra(r2).map((m) => m.verdict)).toEqual(inExtra(r1).map(() => "no-coverage"));
       expect(inExtra(r2).some((m) => m.carried === true)).toBe(false);
     }
-  });
-
-  test("(1) and (2) through a real cause: a target edit makes UnderLimit covered; the resume is not refused", async () => {
-    const got: string[] = [];
-    const want: string[] = [];
-    for (const shape of ["whole", "partial"] as const) {
-      const { r1, r2 } = await scenario(shape, [LOGIC, EXTRA], true);
-      expect(r2.resumedFrom).toBeDefined();
-      got.push(...inExtra(r2).map((m) => `${shape}:${m.verdict}`));
-      want.push(...inExtra(r1).map(() => `${shape}:killed`));
-    }
-    expect(got).toEqual(want);
   });
 
   test("control (1): whole batch, uncovered now: stays no-coverage", async () => {

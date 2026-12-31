@@ -12,9 +12,12 @@ const manifestOf = (snapshot: ReadonlyMap<string, Buffer>) =>
     unknown
   >;
 
-/** A file of a kind LethAL or its user writes beside the app: reports, stores, logs, configs, notes, an office lock file. */
+/**
+ * A file of a kind LethAL or its user writes beside the app: reports, stores, logs, configs, notes, an office lock file, and
+ * a file without an extension.
+ */
 const BESIDE_THE_APP =
-  /\.(json|ndjson|sqlite|sqlite3|db|log|txt|md)(-wal|-shm|-journal)?$|(^|\/)(nohup\.out|~\$[^/]*)$/i;
+  /\.(json|jsonl|ndjson|html?|sqlite|sqlite3|db|log|txt|md)(-wal|-shm|-journal)?$|(^|\/)(nohup\.out|~\$[^/]*|[^./]+)$/i;
 
 const inFolder = (folders: readonly string[], rel: string): boolean =>
   folders.some((f) => f === "" || rel.toLowerCase().startsWith(`${f}/`));
@@ -22,7 +25,7 @@ const inFolder = (folders: readonly string[], rel: string): boolean =>
 /**
  * R1542: may this file be in the app? One of `BESIDE_THE_APP` only where the compiler takes it: under a folder of
  * app.json's `resourceFolders`, or named by the AL or app.json (a custom report layout can be a `.json`). Measured with
- * alc 18.1: it packed those two and no other `.json`, `.txt` or `.md`. By base name, so one that is only mentioned counts too.
+ * alc 18.1: it packed those two and no other `.json`, `.jsonl`, `.html`, `.txt`, `.md` or file without an extension. By base name, so one that is only mentioned counts too.
  * So a report or a verify's own output in the project never refuses, whether the run recorded it or not.
  */
 export function mayBeInApp(snapshot: ReadonlyMap<string, Buffer>): (rel: string) => boolean {

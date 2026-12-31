@@ -45,7 +45,7 @@ import {
   marksUnderOtherSymbols,
 } from "./equivalence-marks";
 import { createEmitter } from "./events";
-import { mayBeInApp } from "./files-in-app";
+import { filesInApp } from "./files-in-app";
 import { type GapRow, tallyGaps } from "./gaps";
 import { HarnessVerificationError } from "./harness";
 import { type AlSource, coverageRefusedObjects } from "./line-map";
@@ -793,16 +793,18 @@ async function appFilesProblem(
     );
     return undefined;
   }
-  const was = source.buildInputs.appFiles;
-  if (was === null)
-    return `run ${source.runId} does not say which layouts, translations and resources the installed build holds: a file or the compiler changed during that run, or a file could not be read. Keep a file that changes while a run goes on, such as a console log, outside the project`;
+  if (source.buildInputs.appFiles === null)
+    return `run ${source.runId} does not say which layouts, translations and resources the installed build holds: a file or the compiler changed during that run, or a file could not be read`;
   const snapshot = await readTargetSource(source.projectPath);
-  const now = await appFilesOf(source.projectPath, snapshot.get("app.json"), ownFiles, undefined);
-  if (now === null)
+  // Both sides by today's rule: a store can hold a list made before a file was named in the AL.
+  const was = filesInApp(source.buildInputs.appFiles, snapshot);
+  const now = filesInApp(
+    await appFilesOf(source.projectPath, snapshot.get("app.json"), ownFiles, undefined),
+    snapshot,
+  );
+  if (was === null || now === null)
     return `the layouts, translations and resources of ${source.projectPath} could not be read, so they cannot be compared with the installed build's`;
-  const counts = mayBeInApp(snapshot);
-  const beside = [...Object.keys(was), ...Object.keys(now)].filter((f) => !counts(f));
-  const files = changedFiles(was, now, new Set(beside));
+  const files = changedFiles(was, now);
   return files.length === 0
     ? undefined
     : `the installed build was made with other files than ${source.projectPath} holds now: ${files.slice(0, 5).join(", ")}${files.length > 5 ? ` and ${files.length - 5} more` : ""}`;
