@@ -2814,6 +2814,8 @@ export type V3DaemonClose = {
   readonly mutantId?: string;
   /** PR-100: the request kind in flight on the lane when it closed, else `idle`. */
   readonly phase: "warmup" | "prefetch" | "live" | "baseline" | "idle";
+  /** R1566: the request goes again with its echoes; the re-send's own close has no such mark. */
+  readonly resent?: true;
 };
 
 const V3_TIMING_NUMBERS = [
@@ -4771,11 +4773,12 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     reason: V3DaemonCloseReason,
     family?: string,
     detail?: { readonly text?: string; readonly test?: string },
+    eventOnly?: { readonly resent?: true },
   ): Promise<void> {
     const prev = lane.inFlight;
     lane.inFlight = kind;
     try {
-      await this.closeLane(lane, reason, family, detail);
+      await this.closeLane(lane, reason, family, detail, eventOnly);
     } finally {
       lane.inFlight = prev;
     }
@@ -4794,7 +4797,12 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     family?: string,
     detail?: { readonly text?: string; readonly test?: string },
     /** PR-410: carried on the close EVENT only; never counted (closeFamilies, storm, near-miss). */
-    eventOnly?: { readonly family?: string; readonly text?: string; readonly test?: string },
+    eventOnly?: {
+      readonly family?: string;
+      readonly text?: string;
+      readonly test?: string;
+      readonly resent?: true;
+    },
   ): Promise<void> {
     const keys = lane.daemonKeys();
     const phase = lane.inFlight ?? "idle";
@@ -4859,6 +4867,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       ...(evTest !== undefined ? { test: evTest } : {}),
       ...(mutantId !== undefined ? { mutantId } : {}),
       phase,
+      ...(eventOnly?.resent === true ? { resent: true as const } : {}),
     });
   }
 
@@ -14270,6 +14279,10 @@ export class AlRunnerV3Backend implements ExecutionBackend {
           phase === "prefetchMs" ? "prefetch" : "live",
           lane,
           fallback === "cut" ? "timeout" : "unkept-row",
+          undefined,
+          undefined,
+          // R1566: not a cut, whose time-out is a cost of its own
+          fallback === "batch" ? { resent: true } : undefined,
         );
       return this.requestOne(lane, groups, phase, mode, groupCount, alone, true, {
         ...tag,

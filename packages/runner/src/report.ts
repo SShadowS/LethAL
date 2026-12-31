@@ -37,6 +37,7 @@ import type { HybridRecord } from "./hybrid-run";
 import type { Interpretation } from "./interpretation";
 import type { IsolationChoiceRow } from "./isolation-auto";
 import { type ChangedSinceSource, type LineRange, changedTestsNote } from "./line-filter";
+import { type DaemonChurnStop, churnStopText } from "./mutant-windows";
 import {
   notRunLine,
   notRunNoCoverageLine,
@@ -2996,8 +2997,8 @@ export interface SessionReport {
       readonly boundBytes: number;
       readonly source: string;
     };
-    /** PR-250: the daemon-churn guard stopped the run: the lane whose al-runner-v3 serve daemon closed, and how many times in a row with no mutant scored. */
-    readonly stoppedByDaemonChurn?: { readonly lane: number; readonly closes: number };
+    /** PR-250: the daemon-churn guard stopped the run: the lane whose al-runner-v3 serve daemon closed, how many times in a row, and the mutants. R1566: with `cappedMutants` that many mutants in a row reached their own limit. */
+    readonly stoppedByDaemonChurn?: DaemonChurnStop;
     /**
      * PR-466 (R1228, r5): `--tier-slowdown-stop` stopped the run: the window's median ratio (a passing mutant row's own
      * duration over its baseline own duration), its row count and span, the host's CPU pressure (percent), and where
@@ -5970,7 +5971,7 @@ export function renderConsole(r: SessionReport): string {
     } else if (churn !== undefined) {
       // PR-250: the churn guard happens in the mutant phase only, so no baseline was stopped.
       lines.push(
-        `STOPPED BY THE DAEMON-CHURN GUARD: lane ${churn.lane}'s al-runner-v3 serve daemon closed ${churn.closes} times in a row with no mutant scored anywhere in the session (al-runner-v3-daemon-churn, PR-250); the --time-budget did not run out. Read the serve-daemon-closed events for the refusal that keeps closing it${thenGoOn}`,
+        `STOPPED BY THE DAEMON-CHURN GUARD: ${churnStopText(churn)} (al-runner-v3-daemon-churn, PR-250); the --time-budget did not run out. Read the serve-daemon-closed events for the refusal that keeps closing it${thenGoOn}`,
         `${r.timeBudget.unscheduledCount} mutant(s) of the batch it stopped in were left out of this report, and ${r.timeBudget.batchesNotStarted} later batch(es) never started (their mutants are not counted): none of them are survivors, and none are in the score.`,
       );
       if (r.timeBudget.stoppedBySignal === true)
