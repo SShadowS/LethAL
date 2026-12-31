@@ -52,6 +52,16 @@ The leg-by-leg tables live in those pre-commitments and are asserted by the ites
 
 The legs:
 
+- R1581, legs SC and EM name BC 28.4.53241.56646, and the other 30 legs do not. Both call .NET. Since edge-aebcadde0,
+  al-runner takes the .NET version of a run from `Microsoft.Dynamics.Nav.Server.runtimeconfig.json` of the very BC build the
+  run names, and refuses every .NET call without it. Microsoft has withdrawn the sandbox legs' build (28.0.46665.47126, HTTP
+  404), so its file cannot be had. Both legs put the file of 28.4.53241.56646 into caches of their own before a daemon starts,
+  from our copy in `/coord/cache/bc-service-files/` (its README.md has url, size, sha256 and date), checked by sha256
+  (`al-runner-v3-service-file.ts`). The file missing or with another sha256: both read `unmeasurable`, by name.
+  - Limit: the Microsoft packages of both legs stay 28.0; only the named build and its service file are 28.4.
+  - The update script runs both legs from the commit `current` was last gated on. After a change to them, run
+    `--regate <merge>` before the next update, or the next build is measured with the old legs.
+  - A carried EM record (R1371) does not read the file again: its sha256 is part of EM's hashed code.
 - PR-680 (R1327 step 3 prerequisite), leg EM: run by the update script on a PASS only (after leg SC, never on a refresh
   or a private gate, never changing the outcome) as `timeout <ECHO_MODE_TIMEOUT_S> bun scripts/al-runner-v3-echo-mode-facts.ts
   --bin <binary> --out <file> --assembly-dir <dir> ... --probe-assembly <name> --probe-type <type>`, on the build WITH its
@@ -822,6 +832,10 @@ no unit test covers it. A set that has to change is pre-committed on this page f
   - **It needs no masks.** The judges read only pin data, so this is exactly what a hand pin on shared readings gets.
   - **A pass needs no person.** `.gated` records `readingsFrom`, and one row goes into
     `packages/runner/src/al-runner-v3-gated-builds.json`.
+  - **A build with its own hand pin is the next root.** Its `.gated` names its own pin, so the next candidate is judged by
+    that one. Since edge-aebcadde0 (2026-12-31, [[R1580]]) that is main-10dd50ecb's readings with one field more:
+    al-runner's #9914 puts `"flagged":true` on a failed, refused or skipped row too, and leg C's `refusal-cascade` compares
+    such a row as text. Leg C's other pinned rows carry no such field.
   - **A row cannot move a verdict.** Its strict parse refuses any key but the fixed few, and `readingsFrom` must name a
     hand pin. `readingsDigest` binds the row to that pin: editing a hand pin fails `r814-gated-builds.test.ts` until
     a person deals with its rows (a release can be re-gated; an old edge row can only be removed, because that binary is gone).

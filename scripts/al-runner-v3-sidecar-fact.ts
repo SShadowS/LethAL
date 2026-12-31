@@ -2,7 +2,8 @@
 // print ONE JSON line: { fact, verdict, measured }. The update gate (al-runner-v3-update.ts) runs it as a child, the way it
 // runs family-sweep.ts. Exit 0 whatever the verdict; exit 2 on a usage error.
 //   usage: bun scripts/al-runner-v3-sidecar-fact.ts --bin <al-runner> [--alpackages <dir>]
-// The inputs are the v3 gate itest's: sandbox-tests' Microsoft packages, BC 28.0.46665.47126, the shared compile cache.
+// The packages are the v3 gate itest's: sandbox-tests' Microsoft packages (28.0). The BC build named is not: `DOTNET_LEGS_BC`,
+// whose service file is put into a cache of the probe's own (R1581).
 // `--alpackages`: the folder to take the Microsoft packages from (default: this checkout's fixtures/sandbox-tests/.alpackages,
 // which the update gate's worktree fills; a fresh worktree has none).
 import { execFileSync } from "node:child_process";
@@ -11,6 +12,7 @@ import { cp, mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
+import { DOTNET_LEGS_BC, putServiceFile } from "../packages/runner/src/al-runner-v3-service-file";
 import {
   SIDECAR_ISO_FOLDER,
   type SidecarPolicy,
@@ -21,7 +23,6 @@ import { homeDir } from "../packages/runner/src/home.ts";
 const REPO = resolve(import.meta.dir, "..");
 const UPSTREAM = "aldevtools/BusinessCentral.AL.Runner";
 const POLICY_PATH = "crates/al-vm/src/dotnet/policy.txt";
-const SANDBOX_BC = "28.0.46665.47126";
 
 export async function microsoftPackages(
   dir: string,
@@ -108,11 +109,12 @@ if (import.meta.main) {
         alRunnerPath: bin,
         expectedVersion: version,
         packagesDir: await microsoftPackages(root, values.alpackages),
-        bcVersion: SANDBOX_BC,
-        cacheDir: process.env.LETHAL_ALRUNNER_V3_CACHE ?? "/work/tools/al-runtime-rs/cache",
+        bcVersion: DOTNET_LEGS_BC,
+        cacheDir: join(root, "cache"),
       },
       root,
       policy,
+      (cache) => putServiceFile(cache),
     );
     console.log(
       JSON.stringify({

@@ -822,6 +822,7 @@ describe("R771: the edge build a157b2d34 (alpha.5's readings plus N1E)", () => {
       "main-ccd0f823d", // PR-255: the root's readings
       "main-ef9f6a222", // R1161: the root's readings
       "main-10dd50ecb", // PR-635: main-ef9f6a222's readings, refusal-cascade's reading moved
+      "edge-aebcadde0", // main-10dd50ecb's readings, refusal-cascade's row flagged (al-runner #9914)
     ]);
     expect(serveRowFieldsFor(A_VERSION, A_SHA)).toBe(true);
     expect(serveRowFieldsFor(A_VERSION, flip(A_SHA))).toBe(false);

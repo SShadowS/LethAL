@@ -708,6 +708,58 @@
     }
   },
   {
+    "id": "edge-aebcadde0",
+    "track": "edge",
+    "version": "al-runner 3.0.0-alpha.18+edge.20261231 (aebcadde0)",
+    "binarySha256": "d038eaa35bde833a6678a873cb0acf1f1f86f1798775a13fc0cfe39d93d4486e",
+    "readingsFrom": "edge-aebcadde0",
+    "readingsDigest": "4b4a9d5295a3631521d7abbaf185f9f929038826c2cd0d6673b74497e9783f59",
+    "lethalCommit": "f2cc193d50aacb4a93614d10b94421c785498c63",
+    "gatedAt": "2026-12-31T11:23:30.407Z",
+    "warnFacts": {
+      "serve-keep-reasons": "diverged",
+      "refusal-cause-parses": "matches",
+      "known-pair:10882": "acknowledged"
+    },
+    "sidecarFacts": {
+      "entry-no-cross-sidecar-static": "unmeasurable"
+    },
+    "sidecarPolicySha": "9d128d78537010c26061ec2a186a131f4af98e56",
+    "echoDropFacts": {
+      "echo-drop-leg": "matches"
+    },
+    "echoDropConfigSha": "b6c6b719b2f1078d7d0a5cd5dfba9a49280ae53d39a8a763e7f9f779ae8b45d1",
+    "dotnetSidecarSha256": "3321e8830fcd11bb36977871e5a576d006be18d43eeccc12b920ccb6a6406e3e",
+    "batchFacts": {
+      "batch-no-cross-singleinstance": "matches",
+      "batch-no-cross-library-global": "matches",
+      "batch-no-cross-row": "matches",
+      "batch-no-cross-subscriber": "matches",
+      "batch-onrun-excluded-no-carry": "matches",
+      "batch-onrun-included-duplicates": "matches",
+      "batch-lane-hint-only": "matches",
+      "batch-lane-strict-reruns": "matches",
+      "batch-sequential-carry": "matches",
+      "stop-groups": "matches",
+      "stop-groups-earlier-killer": "matches",
+      "stale-buffer-served": "matches",
+      "entry-no-cross-selector-cache": "matches",
+      "entry-no-cross-singleinstance": "matches",
+      "entry-no-cross-test-singleinstance": "matches",
+      "entry-no-cross-codeunit-global": "matches",
+      "entry-no-cross-library-global": "matches",
+      "entry-no-cross-workdate": "matches",
+      "entry-no-cross-globallanguage": "matches",
+      "entry-no-cross-temp-table": "matches",
+      "entry-no-cross-manual-subscriber": "matches",
+      "entry-no-cross-static-subscriber": "matches",
+      "entry-no-cross-rows": "matches",
+      "entry-no-cross-isolatedstorage": "matches",
+      "entry-no-cross-numbersequence": "matches",
+      "entry-no-cross-lasterror": "matches"
+    }
+  },
+  {
     "id": "edge-c15a53a36",
     "track": "edge",
     "version": "al-runner 3.0.0-alpha.17+edge.20261204 (c15a53a36)",
