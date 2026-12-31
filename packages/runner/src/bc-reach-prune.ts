@@ -391,8 +391,6 @@ export function assertBcReachPruneConfig(a: {
   readonly resume: boolean;
   /** The hybrid gate (`--hybrid`): a planned layout can move a verdict (A0 vs A1), so the gate never runs with one. */
   readonly hybrid: boolean;
-  /** `--skip-known-survivors` (history lending). */
-  readonly lend: boolean;
 }): void {
   const refuse = (reason: string, detail: string): never => {
     throw new BcReachPruneRefusedError(reason, detail);
@@ -424,11 +422,6 @@ export function assertBcReachPruneConfig(a: {
       );
   }
   if (a.hybrid) refuse("bc-reach-prune-hybrid", "--hybrid; the hybrid gate runs unplanned");
-  if (a.lend)
-    refuse(
-      "bc-reach-prune-lend",
-      "--skip-known-survivors; a lent survivor never runs, so its pairs would leave the denominator",
-    );
   if (a.resume)
     refuse(
       "bc-reach-prune-resume",

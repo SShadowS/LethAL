@@ -26,7 +26,7 @@ export function r932PkgA(): Uint8Array {
 /**
  * R495: what a real bcdev backend gives a session and the in-memory fakes lacked: the SERVED
  * test-app package and the server's installed versions. With both, the run's test-app identity is
- * proven (exactly one installed row at the package's own version) and resume, history and the R192
+ * proven (exactly one installed row at the package's own version) and resume and the R192
  * snapshot may use it. A fake without them records no identity and lends nothing, as it should.
  */
 export const TEST_APP = {
@@ -63,8 +63,7 @@ export function testAppPackage(
 export const SERVED_BC_BUILD = { bcBuild: "28.4.53241.56590", controlVersion: "1.0.0.32" } as const;
 
 /**
- * R1555: the server a fake bcdev session runs on, spread into its `SessionConfig`. `--skip-known-survivors` lends only
- * between two runs on one KNOWN server, so without it every history test would skip nothing, for that reason alone. The
+ * R1555: the server a fake bcdev session runs on, spread into its `SessionConfig`, so two runs are on one KNOWN server. The
  * store holds no quarantine and forgets a new one: a strand in one test must not refuse the next.
  */
 export const ONE_SERVER: {

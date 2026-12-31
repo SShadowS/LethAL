@@ -15,7 +15,7 @@ export const CT_IDS = { selectorId: 76549, controlId: 76548, tableId: 76547 } as
 /** In run order, on one store. The second and the third compare with the first. */
 export const CT_SESSIONS = ["CT-full", "CT-tests", "CT-app"] as const;
 export type CtSession = (typeof CT_SESSIONS)[number];
-/** The refused test, as the report names it. When al-runner serves it, `lostSubject` fails each session by that name (R1522). */
+/** The refused test, as the report names it. When al-runner serves it, `lostSubject` holds the leg by that name (R1522, R1577). */
 export const CT_REFUSED_TEST = "Changed R Tests.R1_Refused";
 
 const TARGET = {

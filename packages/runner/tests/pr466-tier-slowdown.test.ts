@@ -1794,7 +1794,6 @@ describe("PR-466 r5: the flag is in the run's identity", () => {
       projectDir: "/p",
       testDir: "/t",
       backend: "al-runner-v3",
-      skipKnownSurvivors: false,
       identityScheme: 1,
       selectorIds: { selectorId: 1, controlId: 2, tableId: 3 },
     };
@@ -1858,7 +1857,6 @@ describe("PR-466 r5: the flag is in the run's identity", () => {
           backendKind: "al-runner-v3",
           dbPath: ":memory:",
           configPath: join(root, "lethal.config.json"),
-          skipKnownSurvivors: false,
           workers: 1,
           keepEnv: false,
           allowExpiringEnv: false,

@@ -23,6 +23,7 @@ import { V3_CAPABILITY_FACTS } from "../packages/runner/src/al-runner-v3-contrac
 import type { KnownPair } from "../packages/runner/src/al-runner-v3-known-pairs";
 import { type GatedBuild, checkGated, parseGated } from "../packages/runner/src/al-runner-v3-pin";
 import {
+  ECHO_MODE_FACTS,
   type GatedBuildEntry,
   PRIVATE_PIN_DELTAS,
   type PrivatePinDelta,
@@ -71,10 +72,13 @@ import {
   gateInputsMovedIn,
   gateOne,
   isUnderRoot,
+  judgeReadings,
   legEchoMode,
+  lostFields,
   mainOnce,
   mergeEchoDropFacts,
   movesUnder,
+  mustReadText,
   parseGateLegs,
   parseUpdateArgs,
   pinDigests,
@@ -88,6 +92,7 @@ import {
   receiptEchoDropFacts,
   refreshRows,
   resetEmNotMeasured,
+  resetMustRead,
   runToLog,
   savedEdge,
   shippedRow,
@@ -306,6 +311,7 @@ function fake(o: {
       o.listed ??
       ([{ id: "a2", track: "release", tag: "v3.0.0-alpha.2" }] as unknown as GatedBuildEntry[]),
     inUse: async () => o.inUse === true,
+    readingsDecide: false, // R1577: most tests here have no SC and EM; those of the rule set it
     log: async (l) => {
       seen.logs.push(l);
     },
@@ -494,6 +500,12 @@ linuxOnly("T19: the v3 update gate", () => {
           dbmBatched: o.batched,
           legs: withDbm(o.dbm),
         });
+        // R1577: leg DBM decides too, so without its pass there is no record at all.
+        if (o.dbm !== "pass") {
+          expect(await updateOnce(deps), JSON.stringify(o)).not.toEqual(["pass"]);
+          expect(existsSync(join(root, ALPHA3_DIR, ".gated"))).toBe(false);
+          continue;
+        }
         expect(await updateOnce(deps)).toEqual(["pass"]);
         expect("batchFacts" in (await gatedOf()), JSON.stringify(o)).toBe(false);
       }
@@ -2498,8 +2510,8 @@ linuxOnly("R814: the two tracks", () => {
     const no = fake({
       ...pinnedPass,
       batchFacts: ALL,
-      dbmBatched: true,
-      legs: { ...legsFor("pass"), DBM: "gate-fail" },
+      dbmBatched: false,
+      legs: { ...legsFor("pass"), DBM: "pass" },
     });
     expect(await updateOnce(no.deps)).toEqual(["pass"]);
     const [r2] = await ledger();
@@ -3342,6 +3354,229 @@ linuxOnly("R814: the two tracks", () => {
     /** A gate's deps with the echo-mode entry the gate config would hold. */
     const withEm = <T extends UpdateDeps>(d: T, extra: Record<string, unknown>): T =>
       ({ ...d, echoModeConfig: echoConfig, ...extra }) as T;
+
+    describe("R1577: `current` moves only when legs SC and EM matched", () => {
+      const SC = "entry-no-cross-sidecar-static";
+      const sc = (verdict: string) => async () => ({ verdict, measured: "m" });
+      const good = {
+        readingsDecide: true,
+        buildSidecar: sidecarBuilt,
+        sidecarFact: sc("matches"),
+        echoModeFacts: realish(ALL_MATCH),
+      };
+      const run = async (extra: Record<string, unknown>, o: Parameters<typeof fake>[0] = {}) => {
+        await rm(root, { recursive: true, force: true });
+        resetEmNotMeasured();
+        resetMustRead();
+        await setupPinned();
+        const before = await current();
+        const f = edgeOf({ ...pinnedPass, ...o });
+        const out = await edgeOnce(withEm(f.deps, { ...good, ...extra }));
+        return { out, moved: (await current()) !== before, logs: f.seen.logs.join("\n") };
+      };
+
+      test("both match: it moves, and the block says there is nothing to read of them", async () => {
+        const r = await run({});
+        expect([r.out, r.moved]).toEqual(["pass", true]);
+        expect(mustReadText()).toContain(`ok leg SC ${SC}: matches`);
+        expect(mustReadText()).toContain("ok leg EM echo-drop:sidecar+stop: matches");
+      });
+
+      // Red, one at a time: drop the hold in gateOne; take the readings after `.gated`; let `judgeReadings` pass a missing key.
+      const LOST: readonly (readonly [string, Record<string, unknown>, string])[] = [
+        ["SC unmeasurable", { sidecarFact: sc("unmeasurable") }, `leg SC ${SC}: unmeasurable`],
+        ["SC diverged", { sidecarFact: sc("diverged") }, `leg SC ${SC}: diverged`],
+        ["SC not wired", { sidecarFact: undefined }, `leg SC ${SC}: not run`],
+        ["EM not wired", { echoModeFacts: undefined }, "echo-drop:sidecar+stop: not measured"],
+        ["EM without config", { echoModeConfig: undefined }, "skipped (no echo-mode config"],
+        [
+          "one EM key lost",
+          {
+            echoModeFacts: realish([
+              entry("echo-drop:sidecar+timeout-stop", "matches", true),
+              entry("echo-drop:sidecar+stop", "unmeasurable", false),
+            ]),
+          },
+          "leg EM echo-drop:sidecar+stop: not measured as matching",
+        ],
+        [
+          "no sidecar",
+          {
+            buildSidecar: async () => {
+              throw new Error("publish failed");
+            },
+          },
+          `leg SC ${SC}: unmeasurable`,
+        ],
+        ["no sidecar builder", { buildSidecar: undefined }, `leg SC ${SC}: unmeasurable`],
+      ];
+      test.each(LOST)("%s: held, `current` stays, no .gated, no row", async (_n, extra, why) => {
+        const r = await run(extra);
+        expect([r.out, r.moved]).toEqual(["held", false]);
+        expect(existsSync(join(root, EDGE_DIR))).toBe(false);
+        expect(await ledger()).toEqual([]);
+        expect(existsSync(join(root, "held", "edge-c893e3633", "al-runner"))).toBe(true);
+        expect(r.logs).toContain("READING LOST (R1577)");
+        expect(mustReadText()).toStartWith("MUST READ: the lines marked !!");
+        expect(mustReadText()).toContain(why);
+      });
+
+      // Red: drop either half of `couldNotRun`, or say it for a reading the leg itself gave.
+      test("a leg that could not run is said to be maybe a passing fault, with the way out; a bad reading is not", async () => {
+        const fails = async () => {
+          throw new Error("exit 124");
+        };
+        for (const [extra, why] of [
+          [{ sidecarFact: fails }, "leg SC: it failed: Error: exit 124"],
+          [{ echoModeFacts: fails }, "leg EM: failed"],
+          [{ buildSidecar: fails }, "leg SC: no .NET sidecar"],
+        ] as const) {
+          expect((await run(extra)).out).toBe("held");
+          expect(mustReadText()).toContain("!! COULD NOT RUN, which may be a passing fault");
+          expect(mustReadText()).toContain(why);
+          expect(mustReadText()).toContain(
+            "`--regate <newer master commit>`, then `--edge-rejudge`",
+          );
+        }
+        expect((await run({ sidecarFact: sc("unmeasurable") })).out).toBe("held");
+        expect(mustReadText()).not.toContain("COULD NOT RUN");
+      });
+
+      // Red: compare with "matches" only, or drop the `was` half.
+      test("SC diverged passes only when current's own record reads diverged", () => {
+        const em = { facts: Object.fromEntries(ECHO_MODE_FACTS.map((k) => [k, "matches"])) };
+        const bad = (now: string, was: string | undefined) =>
+          judgeReadings({ sc: { facts: { [SC]: now } }, em: em as never, emWhy: undefined }, {
+            sidecarFacts: was === undefined ? undefined : { [SC]: was },
+          } as never).some((x) => x.bad);
+        expect(bad("diverged", "diverged")).toBe(false);
+        expect(bad("diverged", "matches")).toBe(true);
+        expect(bad("diverged", undefined)).toBe(true);
+        expect(bad("unmeasurable", "unmeasurable")).toBe(true);
+      });
+
+      // Red: take the readings below the known-pair hold or the held branch.
+      test("a build held by a leg, or by a known pair, still shows both readings; a gate-fail runs neither", async () => {
+        for (const o of [
+          { outcome: "held" as const },
+          { knownPairs: [pairOf()], orderOf: inBuild([PRESENT]) },
+        ]) {
+          const r = await run({}, o);
+          expect([r.out, r.moved]).toEqual(["held", false]);
+          expect(mustReadText()).toContain(`ok leg SC ${SC}: matches`);
+          expect(mustReadText()).toContain("ok leg EM echo-drop:sidecar+stop: matches");
+        }
+        const r = await run({}, { outcome: "gate-fail" });
+        expect(r.out).toBe("gate-fail");
+        expect(r.logs).not.toContain("leg SC");
+        expect(mustReadText()).toContain("!! legs SC and EM: not run");
+      });
+
+      // Red: drop the sha comparison after `keepStagedSidecar`.
+      test("the sidecar kept beside the build is not the one SC and EM ran with: held", async () => {
+        const r = await run({
+          sidecarFact: async (binary: string) => {
+            await writeFile(join(dirname(binary), "dotnet-sidecar", "AlDotNetSidecar.dll"), "new");
+            return { verdict: "matches", measured: "m" };
+          },
+          echoModeFacts: realish(ALL_MATCH, { sidecarSha256: sha("dll") }),
+        });
+        expect([r.out, r.moved]).toEqual(["held", false]);
+        expect(existsSync(join(root, EDGE_DIR))).toBe(false); // Red: leave the half-written folder
+        expect(await ledger()).toEqual([]);
+        expect(r.logs).toContain("but legs SC and EM ran with");
+      });
+
+      // Red: hold a re-gate too (there is nothing to move back to), or stay silent about it.
+      test("a re-gate of `current` that lost SC still passes, and the block says so", async () => {
+        await rm(root, { recursive: true, force: true });
+        resetEmNotMeasured();
+        resetMustRead();
+        await setup();
+        const f = fake({ outcome: "pass", receiptSha: sha("alpha2") });
+        f.deps.versionOf = async () => "alrunner 3.0.0-alpha.2 (91253f2d6)";
+        const deps = withEm(f.deps, { ...good, sidecarFact: sc("unmeasurable") });
+        expect(await updateOnce(deps, { regateAt: REGATE_COMMIT })).toEqual(["pass"]);
+        expect(mustReadText()).toContain(`!! leg SC ${SC}: unmeasurable`);
+      });
+
+      // Red: leave `readingsDecide` out of realDeps, or set it false.
+      test("the real dependencies let the readings decide", () => {
+        expect(realDeps(root).readingsDecide).toBe(true);
+      });
+
+      // Red: use the regate log without reading its receipt's binary; read it after the gate wrote over it.
+      test("the log comparison: current's own last log, the new warning in full, the file kept; no log is said by name", async () => {
+        const gateLog = "warning: every DotNet call of this run will be refused\nwarm-up 6\n";
+        await run({}, { gateLog });
+        expect(mustReadText()).toContain("!! gate log: NOT COMPARED: no gate log of current's own");
+
+        await rm(root, { recursive: true, force: true });
+        resetMustRead();
+        await setupPinned();
+        const cur = JSON.parse(await readFile(join(await current(), ".gated"), "utf8"));
+        await mkdir(join(root, "regate"), { recursive: true });
+        const at = join(root, "regate", `${cur.lethalCommit}.`);
+        await writeFile(`${at}gate.log`, "warm-up 7\nof another build\n");
+        await writeFile(`${at}receipt.json`, JSON.stringify({ binarySha256: "0".repeat(64) }));
+        await writeFile(join(await current(), "gate.log"), "warm-up 7\n");
+        await writeFile(
+          join(await current(), "receipt.json"),
+          JSON.stringify({ binarySha256: cur.binarySha256 }),
+        );
+        const f = edgeOf({ ...pinnedPass, gateLog });
+        expect(await edgeOnce(withEm(f.deps, good))).toBe("pass");
+        const text = mustReadText();
+        expect(text).toContain(
+          "!! new al-runner warning: warning: every DotNet call of this run will be refused",
+        );
+        const file = join(root, EDGE_DIR, "log-differences.txt");
+        expect(text).toContain(`ok other log differences: 3 line(s), ${file}`);
+        expect((await readFile(file, "utf8")).trim().split("\n")).toEqual(
+          [
+            "- 1\twarm-up 7",
+            "+ 1\twarm-up 6",
+            "+ 1\twarning: every DotNet call of this run will be refused",
+          ].sort((a, b) => ((a.split("\t")[1] ?? "") < (b.split("\t")[1] ?? "") ? -1 : 1)),
+        );
+      });
+
+      // Red: compare only the top level, or list `dir`.
+      // Red also: drop the `matches` comparison.
+      test("lost fields are named, the keys inside a field and a lost `matches` too", () => {
+        const was = {
+          dir: "/x",
+          tarballSha256: "t",
+          dotnetSidecarNote: "n",
+          sidecarFacts: { [SC]: "matches" },
+          echoDropFacts: { a: "matches", b: "matches" },
+          batchFacts: { c: "matches", d: "diverged" },
+        };
+        const now = { echoDropFacts: { a: "matches" }, batchFacts: { c: "diverged", d: "gone" } };
+        expect(lostFields(was as never, now as never)).toEqual([
+          "dotnetSidecarNote",
+          "sidecarFacts",
+          "echoDropFacts.b",
+          "batchFacts.c (matches, now diverged)",
+        ]);
+      });
+
+      // Red: leave `read.end` unset on the deferral, or drop the `troubles.push` of the failed download.
+      test("a pass that did not move `current`, and a failed download, are both things to read", async () => {
+        const r = await run({}, { inUse: true });
+        expect([r.out, r.moved]).toEqual(["pass", false]);
+        expect(mustReadText()).toContain("!! passed, but `current` NOT moved: it is in use");
+
+        const d = await run({
+          download: async () => {
+            throw new Error("HTTP 502");
+          },
+        });
+        expect(d.out).toBe("infra-fail");
+        expect(mustReadText()).toStartWith("MUST READ: the lines marked !!");
+        expect(mustReadText()).toContain("the download failed: Error: HTTP 502");
+      });
+    });
 
     test("a candidate's pass runs leg EM on its binary and records the keys, ED's key and the sidecar sha in .gated and the row", async () => {
       await setupPinned();
@@ -4374,6 +4609,16 @@ linuxOnly("PR-255: --main", () => {
     }
   });
 
+  // Red: hold only on the edge path.
+  test("R1577: a --main build without SC and EM is held too", async () => {
+    const bin = await setupEdge();
+    const before = await current();
+    expect(await mainOnce({ ...mainFake().deps, readingsDecide: true }, bin)).toBe("held");
+    expect(await current()).toBe(before);
+    expect(existsSync(join(root, MAIN_DIR))).toBe(false);
+    expect(await ledger()).toEqual([]);
+  });
+
   test("a pass writes main-<commit>/, a ledger row main-<commit> on track main, moves current forward; the old edge folder is byte-identical", async () => {
     const bin = await setupEdge();
     const oldEdge = await tree(join(root, OLD_EDGE));
@@ -5072,7 +5317,9 @@ linuxOnly("R859: refreshRows", () => {
     const p = await world({ batchFacts: OLD });
     const { deps } = mk(p, {
       ancestor: () => false,
-      legs: { ...legsFor("pass"), DBM: "gate-fail" },
+      batchFacts: NEW,
+      dbmBatched: false,
+      legs: { ...legsFor("pass"), DBM: "pass" },
     });
     expect(await refreshRows(deps, ["edge-aaaaaaaaa"])).toEqual(["pass"]);
     const [a] = JSON.parse(await readFile(p, "utf8"));
@@ -5522,9 +5769,30 @@ describe("PR-226: parseUpdateArgs and dispatchUpdate (the one strict dispatcher)
     ];
     for (const [argv, want] of cases) {
       const { ran, h } = counters();
-      await dispatchUpdate(argv, h);
+      await dispatchUpdate(argv, h, () => {});
       expect(ran, argv.join(" ")).toEqual([want]);
     }
+  });
+
+  // Red: print the block outside the `finally`, drop the `catch`, or print it in a mode that moves nothing.
+  test("R1577: the block is the last thing said, after a throw too, and only in modes that can touch `current`", async () => {
+    const said: string[] = [];
+    const say = (t: string) => void said.push(t);
+    for (const argv of [
+      ["--pin-digests"],
+      ["--refresh-rows", "a"],
+      ["--root", "/r", "--local-candidate", "/c"],
+    ])
+      await dispatchUpdate(argv, counters().h, say);
+    expect(said).toEqual([]);
+    resetMustRead();
+    for (const argv of [[], ["--edge"], ["--main", "/b"], ["--regate", FULL]])
+      await dispatchUpdate(argv, counters().h, say);
+    expect(said).toEqual(Array(4).fill("MUST READ: no gate ran; the lines above say why"));
+    const h = { ...counters().h, daily: async () => Promise.reject(new Error("boom")) };
+    await expect(dispatchUpdate([], h, say)).rejects.toThrow("boom");
+    expect(said.at(-1)).toContain("!! the run stopped: Error: boom");
+    resetMustRead();
   });
 });
 

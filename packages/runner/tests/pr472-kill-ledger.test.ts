@@ -10,7 +10,7 @@ import type {
 } from "../src/backend";
 import { parseCliConfig, runFromCliWithAccept } from "../src/cli";
 import { KillLedgerFlagBackendError, runSession } from "../src/orchestrator";
-import { ResultsStore } from "../src/store";
+import { NO_KILL_LEDGER_BUILD_TAG, ResultsStore, backendBuildRefusal } from "../src/store";
 import { ONE_SERVER, servesTestApp, testAppJson } from "./helpers/proven-test-app";
 import { scratchDirs } from "./helpers/scratch";
 
@@ -331,33 +331,20 @@ describe("PR-472, R1412: bcdev's fixed test order and --kill-ledger", () => {
   });
 
   // Red: drop the NO_KILL_LEDGER_BUILD_TAG comparison in backendBuildRefusal (store.ts).
-  test("(h) history: --skip-known-survivors lends within one test order, never across, either way", async () => {
-    const cases = [
-      { first: undefined, second: undefined, lent: true },
-      { first: false, second: undefined, lent: true },
-      { first: true, second: true, lent: true },
-      { first: true, second: undefined, lent: false },
-      { first: undefined, second: true, lent: false },
-    ] as const;
-    for (const c of cases) {
-      const store = new ResultsStore(":memory:");
-      const project = await makeProject();
-      const extraOf = (k: boolean | undefined) => (k !== undefined ? { killLedger: k } : {});
-      const one = await session(new StateStub(BCDEV, Z1_ONLY), extraOf(c.first), {
-        store,
-        project,
-        tag: "-1",
-      });
-      expect(one.row("M0002")?.verdict).toBe("survived");
-      const b2 = new StateStub(BCDEV, Z1_ONLY);
-      await session(
-        b2,
-        { ...extraOf(c.second), skipKnownSurvivors: true },
-        { store, project, tag: "-2" },
+  test("(h) a run lends within one test order, never across, either way", () => {
+    const FIXED = NO_KILL_LEDGER_BUILD_TAG;
+    for (const [run, now] of [
+      [FIXED, FIXED],
+      [null, undefined],
+      [null, FIXED],
+      [FIXED, undefined],
+    ] as const) {
+      const why = backendBuildRefusal(
+        { id: 7, backend: "bcdev", runnerBuild: run },
+        { backend: "bcdev", runnerBuild: now },
       );
-      // Lent: M0002 is skipped (never executed). Refused: it is executed again.
-      expect(b2.runsOf("M0002").length > 0).toBe(!c.lent);
-      store.close();
+      if ((run === FIXED) === (now === FIXED)) expect(why).toBeUndefined();
+      else expect(why).toContain("a verdict is lent only within one test order (PR-472)");
     }
   });
 
@@ -450,7 +437,6 @@ describe("PR-472, R1412: bcdev's fixed test order and --kill-ledger", () => {
           backendKind: "al-runner-v3",
           dbPath: ":memory:",
           configPath: join(root, "lethal.config.json"),
-          skipKnownSurvivors: false,
           workers: 1,
           keepEnv: false,
           allowExpiringEnv: false,

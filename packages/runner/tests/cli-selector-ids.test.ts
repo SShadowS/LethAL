@@ -44,7 +44,6 @@ function runConfig(projectDir: string, backendKind: "bcdev" | "al-runner-v3"): R
     backendKind,
     dbPath: "db",
     configPath: "cfg",
-    skipKnownSurvivors: false,
     workers: 1,
     keepEnv: false,
     allowExpiringEnv: false,

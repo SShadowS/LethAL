@@ -3517,7 +3517,7 @@ export interface MutantOutcome {
   readonly reachMeasuredInRun?: number;
   /**
    * R1550: on a REUSED row, the run that measured this verdict and when that run started. A reused row is a `carried` one
-   * (`--resume`) or a `known-survivor` (`--skip-known-survivors`). It is the first run of a chain of reuse, so possibly
+   * (`--resume`) or an older LethAL's `known-survivor` (R1565). It is the first run of a chain of reuse, so possibly
    * earlier than the run this session read it from. Never on a row measured in this run. Absent on a reused row when it
    * is not known: the row was reused before LethAL recorded this, or two rows of different runs matched.
    */

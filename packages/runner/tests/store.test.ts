@@ -17,8 +17,6 @@ const ref = { codeunitId: 79100, codeunitName: "Sandbox Tests", method: "Posting
 const APP = "df1aa9ff-6539-4c86-a9d0-ad702b61ac9a";
 /** R442: a run that hid nothing from identity numbering, as `runSession` records a clean one. */
 const NO_HIDDEN = { tuples: [], files: [] };
-/** R496: the proven identity the seeded "T" runs record (hash and dependency fingerprint). */
-const T_APP = { hash: "T", deps: "D" } as const;
 
 function mutantRow(verdict: MutantVerdict, over: Record<string, unknown> = {}) {
   return {
@@ -59,8 +57,11 @@ describe("ResultsStore", () => {
     store.recordMutant(runId, mutantRow("killed", { killingTest: "PostingUpdatesTotal" }));
     store.recordMutant(runId, mutantRow("survived", { mutantCode: "M0002", astHash: "def456" }));
     store.finishRun(runId, { batchCount: 1, baselineGreen: true });
-    expect(store.priorSurvivorKeys("/p", "procedure", T_APP, [], [], []).keys).toEqual(
-      new Set(["def456|Sample|Post|conditional-boundary|1"]),
+    expect(store.mutantVerdicts(runId).map((m) => [m.astHash, m.procedureName, m.verdict])).toEqual(
+      [
+        ["abc123", "Post", "killed"],
+        ["def456", "Post", "survived"],
+      ],
     );
     store.close();
   });
@@ -112,10 +113,8 @@ describe("ResultsStore", () => {
     // The path is stored as typed: another spelling of it hides nothing.
     const other = start("./p");
     store.recordMutant(other, mutantRow("killed", { astHash: "respelled" }));
-    const current = start();
-    store.recordMutant(current, mutantRow("killed", { astHash: "mine" }));
 
-    expect(store.newerVerdicts(lending, current)).toEqual(
+    expect(store.newerVerdicts(lending)).toEqual(
       new Map([
         [key("respelled"), [{ runId: other, verdict: "killed" }]],
         [
@@ -128,119 +127,17 @@ describe("ResultsStore", () => {
         [key("lost"), [{ runId: third, verdict: "error" }]],
       ]),
     );
-    expect([...store.newerVerdicts(lending, undefined).keys()]).toContain(key("mine"));
 
     // R1557: an OLDER run that was still going when `second` started. Only what it recorded after that counts.
     store.recordMutant(lending, mutantRow("killed", { astHash: "late" }));
-    const sinceSecond = store.newerVerdicts(second, current);
+    const sinceSecond = store.newerVerdicts(second);
     expect(sinceSecond.get(key("late"))).toEqual([{ runId: lending, verdict: "killed" }]);
     expect(sinceSecond.has(key("own"))).toBe(false);
     // A run stored before the column existed names only the runs after it, as it did.
     store.db.run("UPDATE runs SET mutants_before = NULL");
-    const old = store.newerVerdicts(second, current);
+    const old = store.newerVerdicts(second);
     expect(old.has(key("late"))).toBe(false);
     expect(old.has(key("respelled"))).toBe(true);
-    store.close();
-  });
-
-  test("priorSurvivorKeys reads only the latest finished run for the project", () => {
-    const store = new ResultsStore(":memory:");
-    const r1 = store.createRun({
-      testScope: [],
-      coverageMode: "procedure",
-      testAppHash: "T",
-      testAppProven: true,
-      testAppDeps: "D",
-      identityScheme: IDENTITY_SCHEME,
-      buildSymbols: [],
-      projectPath: "/p",
-      backend: "bcdev",
-      appVersion: "1",
-      carryHidden: NO_HIDDEN,
-    });
-    store.recordMutant(r1, mutantRow("survived"));
-    store.finishRun(r1, { batchCount: 1, baselineGreen: true });
-    const r2 = store.createRun({
-      testScope: [],
-      coverageMode: "procedure",
-      testAppHash: "T",
-      testAppProven: true,
-      testAppDeps: "D",
-      identityScheme: IDENTITY_SCHEME,
-      buildSymbols: [],
-      projectPath: "/p",
-      backend: "bcdev",
-      appVersion: "2",
-      carryHidden: NO_HIDDEN,
-    });
-    store.recordMutant(r2, mutantRow("killed"));
-    store.finishRun(r2, { batchCount: 1, baselineGreen: true });
-    expect(store.priorSurvivorKeys("/p", "procedure", T_APP, [], [], []).keys.size).toBe(0);
-    store.close();
-  });
-
-  // I4: --skip-known-survivors demotes a survivor to "known-survivor" on the
-  // run that skips re-testing it (see filterHistory in selection.ts). That
-  // demoted verdict must keep counting as a prior survivor in every run
-  // after that, not just the one where it was still "survived".
-  test("known-survivor verdicts count as prior survivors just like survived (I4)", () => {
-    const store = new ResultsStore(":memory:");
-    const key = "abc123|Sample|Post|conditional-boundary|1";
-
-    const r1 = store.createRun({
-      testScope: [],
-      coverageMode: "procedure",
-      testAppHash: "T",
-      testAppProven: true,
-      testAppDeps: "D",
-      identityScheme: IDENTITY_SCHEME,
-      buildSymbols: [],
-      projectPath: "/p",
-      backend: "bcdev",
-      appVersion: "1",
-      carryHidden: NO_HIDDEN,
-    });
-    store.recordMutant(r1, mutantRow("survived"));
-    store.finishRun(r1, { batchCount: 1, baselineGreen: true });
-    expect(store.priorSurvivorKeys("/p", "procedure", T_APP, [], [], []).keys).toEqual(
-      new Set([key]),
-    );
-
-    // Run 2 skips re-testing it (skip-known-survivors) and records it as
-    // "known-survivor" instead of re-deriving "survived".
-    const r2 = store.createRun({
-      testScope: [],
-      coverageMode: "procedure",
-      testAppHash: "T",
-      testAppProven: true,
-      testAppDeps: "D",
-      identityScheme: IDENTITY_SCHEME,
-      buildSymbols: [],
-      projectPath: "/p",
-      backend: "bcdev",
-      appVersion: "2",
-      carryHidden: NO_HIDDEN,
-    });
-    store.recordMutant(r2, mutantRow("known-survivor"));
-    store.finishRun(r2, { batchCount: 1, baselineGreen: true });
-
-    // Run 3 starts (mid-flight, not yet finished) and must still see the key
-    // via run 2's now-latest-finished results.
-    store.createRun({
-      testScope: [],
-      coverageMode: "procedure",
-      testAppHash: "T",
-      testAppProven: true,
-      testAppDeps: "D",
-      identityScheme: IDENTITY_SCHEME,
-      buildSymbols: [],
-      projectPath: "/p",
-      backend: "bcdev",
-      appVersion: "3",
-    });
-    expect(store.priorSurvivorKeys("/p", "procedure", T_APP, [], [], []).keys).toEqual(
-      new Set([key]),
-    );
     store.close();
   });
 
@@ -290,8 +187,7 @@ describe("ResultsStore", () => {
       // independent of mutant_code (which repeats across batches).
       store.recordTestResult(runId, mutantRowId, "M0001", ref, "fail", 12);
       store.finishRun(runId, { batchCount: 1, baselineGreen: true });
-      // No public read API beyond priorSurvivorKeys — this test's job is
-      // simply to prove the new signature compiles and executes without
+      // This test's job is simply to prove the new signature compiles and executes without
       // throwing (schema round-trip); orchestrator.test.ts exercises the
       // end-to-end wiring.
       store.close();
@@ -617,8 +513,8 @@ describe("ResultsStore", () => {
     rmSync(path, { force: true });
   });
 
-  // R354: a runs table from before R354 gains coverage_mode, its rows read NULL (unknown), and a
-  // NULL never equals a mode: history skips nothing from it. A new row records its mode.
+  // R354: a runs table from before R354 gains coverage_mode, its rows read NULL (unknown). A new
+  // row records its mode.
   test("migrates a pre-R354 runs table: coverage_mode is added and existing rows are NULL", () => {
     const path = testDbPath("lethal-store-r354.sqlite");
     const legacy = new Database(path);
@@ -650,16 +546,6 @@ describe("ResultsStore", () => {
       { coverage_mode: null },
     ]);
     expect(store.getRun(1)?.coverageMode).toBeNull();
-    // The old run's survivor is not history for any mode.
-    store.recordMutant(1, mutantRow("survived"));
-    store.finishRun(1, { batchCount: 1, baselineGreen: true });
-    const seen: unknown[] = [];
-    expect(
-      store.priorSurvivorKeys("P", "procedure", T_APP, [], [], [], {
-        coverageModeChanged: (i) => seen.push(i),
-      }).keys.size,
-    ).toBe(0);
-    expect(seen).toEqual([{ runId: 1, coverageMode: null }]);
     const runId = store.createRun({
       testScope: [],
       coverageMode: "fenced",
@@ -676,8 +562,7 @@ describe("ResultsStore", () => {
     rmSync(path, { force: true });
   });
 
-  // R247: a runs table from before R247 gains test_app_hash and its rows read NULL (unknown). NULL
-  // never matches, NULL against NULL included: history skips nothing from it.
+  // R247: a runs table from before R247 gains test_app_hash and its rows read NULL (unknown).
   test("migrates a pre-R247 runs table: test_app_hash is added and existing rows are NULL", () => {
     const path = testDbPath("lethal-store-r247.sqlite");
     const legacy = new Database(path);
@@ -710,16 +595,6 @@ describe("ResultsStore", () => {
       { test_app_hash: null },
     ]);
     expect(store.getRun(1)?.testAppHash).toBeNull();
-    store.recordMutant(1, mutantRow("survived"));
-    store.finishRun(1, { batchCount: 1, baselineGreen: true });
-    for (const current of [T_APP, undefined]) {
-      const seen: unknown[] = [];
-      const keys = store.priorSurvivorKeys("P", "procedure", current, [], [], [], {
-        testAppChanged: (i) => seen.push(i),
-      }).keys;
-      expect(keys.size).toBe(0);
-      expect(seen).toEqual([{ runId: 1, testAppHash: null, proven: false, deps: null }]);
-    }
     const runId = store.createRun({
       testScope: [],
       coverageMode: "procedure",
@@ -788,9 +663,8 @@ describe("ResultsStore", () => {
     rmSync(path, { force: true });
   });
 
-  // R495: a runs table from before R495 gains test_app_proven, and its rows read NULL (not proven):
-  // a recorded hash, even with digests, lends nothing until a run proves it again.
-  test("migrates a pre-R495 runs table: test_app_proven is added and an existing row lends nothing", () => {
+  // R495: a runs table from before R495 gains test_app_proven, and its rows read NULL (not proven).
+  test("migrates a pre-R495 runs table: test_app_proven is added and an existing row is not proven", () => {
     const path = testDbPath("lethal-store-r495.sqlite");
     const legacy = new Database(path);
     legacy.exec(`CREATE TABLE runs (
@@ -825,22 +699,8 @@ describe("ResultsStore", () => {
     expect(store.getRun(1)?.testAppDeps).toBeNull();
     expect(store.getRun(1)?.testAppHash).toBe("package:a");
     expect(store.getRun(1)?.testAppProven).toBe(false);
-    store.setCarryHidden(1, NO_HIDDEN);
-    store.recordMutant(1, mutantRow("survived"));
-    store.finishRun(1, { batchCount: 1, baselineGreen: true });
-    const seen: unknown[] = [];
-    const A = { hash: "package:a", deps: "D" };
-    const keys = store.priorSurvivorKeys("P", "procedure", A, [], [], [], {
-      testAppChanged: (i) => seen.push(i),
-    }).keys;
-    expect(keys.size).toBe(0);
-    expect(seen).toEqual([{ runId: 1, testAppHash: "package:a", proven: false, deps: null }]);
-    // Control: proven again (and given the facts later checks need), the same row lends.
-    store.setRunTestAppHash(1, "package:a", true, "D");
-    store.db.run(
-      "UPDATE runs SET build_symbols = '[]', twin_tuples = '[]', test_scope = '[]' WHERE id = 1",
-    );
-    expect(store.priorSurvivorKeys("P", "procedure", A, [], [], []).keys.size).toBe(1);
+    store.setRunTestAppHash(1, "package:a", true, "D"); // control: proven again
+    expect(store.getRun(1)?.testAppProven).toBe(true);
     store.close();
     rmSync(path, { force: true });
   });
@@ -876,9 +736,8 @@ describe("ResultsStore", () => {
   });
 
   // R557 (I1): a runs table from before R557 gains `al_runner_names` (the column stays after R654,
-  // which stopped reading it). R654: a retired .NET al-runner row lends no survivor at all; a
-  // bcdev row lends as before.
-  test("R557/R654: migrates al_runner_names; a retired al-runner run lends no survivor, a bcdev run does", () => {
+  // which stopped reading it).
+  test("R557: migrates al_runner_names", () => {
     const path = testDbPath("lethal-store-r557.sqlite");
     const legacy = new Database(path);
     legacy.exec(`CREATE TABLE runs (
@@ -898,32 +757,11 @@ describe("ResultsStore", () => {
     identity_scheme INTEGER,
     coverage_mode TEXT
   );`);
-    legacy.exec(
-      `INSERT INTO runs (project_path, backend, app_version, identity_scheme, coverage_mode) VALUES ('P','al-runner','0.0.0.0', ${IDENTITY_SCHEME}, 'procedure'), ('Q','bcdev','0.0.0.0', ${IDENTITY_SCHEME}, 'procedure')`,
-    );
     legacy.close();
 
     const store = new ResultsStore(path);
     const cols = store.db.query("PRAGMA table_info(runs)").all() as Array<{ name: string }>;
     expect(cols.map((c) => c.name)).toContain("al_runner_names");
-    const A = { hash: "package:a", deps: "D" };
-    for (const id of [1, 2]) {
-      store.setRunTestAppHash(id, "package:a", true, "D");
-      // R585: and a test scope, so the controls that lend pass the last check (an old row has none).
-      store.db.run(
-        "UPDATE runs SET build_symbols = '[]', twin_tuples = '[]', test_scope = '[]' WHERE id = ?",
-        [id],
-      );
-      store.setCarryHidden(id, NO_HIDDEN);
-      store.recordMutant(id, mutantRow("survived"));
-      store.finishRun(id, { batchCount: 1, baselineGreen: true });
-    }
-    const ask = (p: string) => store.priorSurvivorKeys(p, "procedure", A, [], [], []).keys.size;
-    expect(ask("P")).toBe(0);
-    expect(ask("Q")).toBe(1);
-    // The old mark no longer lends: set it on the al-runner row and nothing comes back.
-    store.db.run("UPDATE runs SET al_runner_names = 1 WHERE id = 1");
-    expect(ask("P")).toBe(0);
     store.close();
     rmSync(path, { force: true });
   });
@@ -959,75 +797,6 @@ describe("ResultsStore", () => {
     expect(() => store.getRun(id)).toThrow(/corrupt "test_scope"/);
     store.close();
     rmSync(path, { force: true });
-  });
-
-  test("priorSurvivorKeys returns a same-test-app run's survivors and none across a change", () => {
-    const store = new ResultsStore(":memory:");
-    const runId = store.createRun({
-      testScope: [],
-      coverageMode: "procedure",
-      testAppHash: "package:a",
-      testAppProven: true,
-      testAppDeps: "D",
-      identityScheme: IDENTITY_SCHEME,
-      buildSymbols: [],
-      projectPath: "/p",
-      backend: "bcdev",
-      appVersion: "1",
-      carryHidden: NO_HIDDEN,
-    });
-    store.recordMutant(runId, mutantRow("survived"));
-    store.finishRun(runId, { batchCount: 1, baselineGreen: true });
-    expect(
-      store.priorSurvivorKeys("/p", "procedure", { hash: "package:a", deps: "D" }, [], [], []).keys
-        .size,
-    ).toBe(1);
-    const seen: unknown[] = [];
-    const keys = store.priorSurvivorKeys(
-      "/p",
-      "procedure",
-      { hash: "package:b", deps: "D" },
-      [],
-      [],
-      [],
-      { testAppChanged: (i) => seen.push(i) },
-    ).keys;
-    expect(keys.size).toBe(0);
-    expect(seen).toEqual([{ runId, testAppHash: "package:a", proven: true, deps: "D" }]);
-    store.close();
-  });
-
-  // R496 (F2, F4): the same proven test app against another dependency closure, or a run that
-  // recorded no fingerprint (an R495-era row), lends no survivor.
-  test("R496: priorSurvivorKeys returns nothing across a dependency change, or from NULL deps", () => {
-    const store = new ResultsStore(":memory:");
-    const runId = store.createRun({
-      testScope: [],
-      coverageMode: "procedure",
-      testAppHash: "package:a",
-      testAppProven: true,
-      testAppDeps: "one",
-      identityScheme: IDENTITY_SCHEME,
-      buildSymbols: [],
-      projectPath: "/p",
-      backend: "bcdev",
-      appVersion: "1",
-      carryHidden: NO_HIDDEN,
-    });
-    store.recordMutant(runId, mutantRow("survived"));
-    store.finishRun(runId, { batchCount: 1, baselineGreen: true });
-    const seen: unknown[] = [];
-    const ask = (deps: string) =>
-      store.priorSurvivorKeys("/p", "procedure", { hash: "package:a", deps }, [], [], [], {
-        testAppChanged: (i) => seen.push(i),
-      }).keys.size;
-    expect(ask("one")).toBe(1);
-    expect(ask("two")).toBe(0);
-    expect(seen).toEqual([{ runId, testAppHash: "package:a", proven: true, deps: "one" }]);
-    // An R495-era row: proven, the same hash, NULL deps.
-    store.db.run("UPDATE runs SET test_app_deps = NULL WHERE id = ?", [runId]);
-    expect(ask("one")).toBe(0);
-    store.close();
   });
 
   // R496: the invariant `test_app_proven = 1` implies `test_app_deps IS NOT NULL`, at both writers.
@@ -1149,7 +918,7 @@ describe("ResultsStore", () => {
 
   // I2: SCHEMA is `CREATE TABLE IF NOT EXISTS` only, which never reconciles
   // an existing table's columns. Persistent DBs are a supported workflow
-  // (priorSurvivorKeys history, runId monotonicity for BC app versioning),
+  // (--resume, runId monotonicity for BC app versioning),
   // so opening a pre-4.3 lethal.sqlite must not leave recordMutant throwing
   // "table mutants has no column named failure_note" mid-run.
   describe("failure_note migration (I2)", () => {
@@ -1222,9 +991,9 @@ CREATE TABLE IF NOT EXISTS mutants (
         store.recordMutant(runId, mutantRow("survived"));
         store.finishRun(runId, { batchCount: 1, baselineGreen: true });
         // The identity must round-trip through the new column, not silently key on the old tuple.
-        expect(store.priorSurvivorKeys("/p", "procedure", T_APP, [], [], []).keys).toEqual(
-          new Set(["abc123|Sample|Post|conditional-boundary|1"]),
-        );
+        expect(store.mutantVerdicts(runId).map((m) => [m.astHash, m.procedureName])).toEqual([
+          ["abc123", "Post"],
+        ]);
         store.close();
 
         const check = new Database(dbPath);
@@ -1863,7 +1632,7 @@ describe("ResultsStore: what lethal verify reads (C02-06)", () => {
     store.close();
   });
 
-  test("a verify run row is never found by findResumableRun, priorSurvivorKeys or artifactRecordById", () => {
+  test("a verify run row is never found by findResumableRun or artifactRecordById", () => {
     const store = new ResultsStore(":memory:");
     // Run A, shaped the way runSession writes one.
     const a = store.createRun({
@@ -1883,8 +1652,6 @@ describe("ResultsStore: what lethal verify reads (C02-06)", () => {
     store.recordArtifact(a, artifact(0, A0, { appPath: "x.app", instrumentedDir: "d" }));
     store.recordMutant(a, mutantRow("survived", { carried: false, coveringTests: [] }));
     store.finishRun(a, { batchCount: 1, baselineGreen: true });
-    const aKeys = store.priorSurvivorKeys("P", "procedure", T_APP, [], [], []);
-    expect(aKeys.keys.size).toBe(1);
     // Run B, the verify row, created exactly as decision 4 says.
     const b = store.createRun({
       testScope: [],
@@ -1908,7 +1675,6 @@ describe("ResultsStore: what lethal verify reads (C02-06)", () => {
       carryableVerdicts: [...CARRYABLE_VERDICTS],
     };
     expect(store.findResumableRun(query)).toBeNull();
-    expect(store.priorSurvivorKeys("P", "procedure", T_APP, [], [], [])).toEqual(aKeys);
     expect(store.artifactRecordById(A0)?.runId).toBe(a);
 
     // Negative control: a row with A's backend and fingerprint and a survivor IS found, so the

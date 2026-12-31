@@ -25,7 +25,7 @@ const keys = (cs: readonly string[]): Set<string> => new Set(cs.map((c) => keyOf
 function source(): { store: ResultsStore; a: number } {
   const store = new ResultsStore(":memory:");
   const a = store.createRun({
-    // R585: the scope the clones copy; the history session below sends a subset of it.
+    // R585: the scope the clones copy.
     testScope: SCOPE,
     projectPath: "/fixtures/sandbox-app",
     backend: "bcdev",
@@ -101,31 +101,6 @@ function changed(x: RunRow | null, y: RunRow | null): string[] {
     );
 }
 
-const survivorKeys = (store: ResultsStore) => {
-  const fired: string[] = [];
-  const hit = (n: string) => () => fired.push(n);
-  const k = store.priorSurvivorKeys(
-    "/fixtures/sandbox-app",
-    "fenced",
-    { hash: H, deps: D },
-    ["CLEAN24"],
-    [],
-    ["79100::ClampPercentRuns"],
-    {
-      session: { backend: "bcdev", runnerBuild: undefined, buildInputs: BUILT },
-      backendBuildRefused: hit("backendBuildRefused"),
-      schemeChanged: hit("schemeChanged"),
-      coverageModeChanged: hit("coverageModeChanged"),
-      testAppChanged: hit("testAppChanged"),
-      symbolsChanged: hit("symbolsChanged"),
-      carryUntrusted: hit("carryUntrusted"),
-      hiddenFilesChanged: hit("hiddenFilesChanged"),
-      testScopeChanged: hit("testScopeChanged"),
-    },
-  ).keys;
-  return { keys: k, fired };
-};
-
 const resumable = (store: ResultsStore) =>
   store.findResumableRun({
     projectPath: "/fixtures/sandbox-app",
@@ -147,10 +122,8 @@ describe("R618 seedRunFrom: a clone with no override is the source run", () => {
     store.close();
   });
 
-  test("the run row, the verdicts, history and resume read it as the source", () => {
+  test("the run row, the verdicts and resume read it as the source", () => {
     const { store, a } = source();
-    const before = survivorKeys(store);
-    expect(before.keys.size).toBe(17);
     const c = seedRunFrom(store, a, { finished: true });
     expect(changed(store.getRun(a), store.getRun(c))).toEqual([]);
     const sorted = (id: number) =>
@@ -162,17 +135,9 @@ describe("R618 seedRunFrom: a clone with no override is the source run", () => {
         )
         .sort();
     expect(sorted(c)).toEqual(sorted(a));
-    expect(survivorKeys(store)).toEqual(before);
     const u = seedRunFrom(store, a);
     expect(store.getRun(u)?.finished).toBe(false);
     expect(resumable(store)).toBe(u);
-    store.close();
-  });
-
-  test("the source's 17 survivors are exactly LEND_MUTANTS' survived keys", () => {
-    const { store } = source();
-    const survived = CODES.filter((c) => LEND_MUTANTS[c].verdict === "survived");
-    expect(survivorKeys(store).keys).toEqual(keys(survived));
     store.close();
   });
 });
@@ -284,23 +249,6 @@ describe("R618 seedRunFrom: K is permuted by code, keyed intact, with a sentinel
 });
 
 describe("R618: each seed gives the refusal its leg expects", () => {
-  test("N0 lends, N1 names only the backend step, N5 names only the test app", () => {
-    for (const [over, keysLent, fired] of [
-      [{}, 17, []],
-      [{ backend: "al-runner-v3", runnerBuild: "r618-seed" }, 0, ["backendBuildRefused"]],
-      [{ revoke: true }, 0, ["testAppChanged"]],
-    ] as const) {
-      const { store, a } = source();
-      seedRunFrom(store, a, { finished: true, ...over });
-      const got = survivorKeys(store);
-      expect({ keys: got.keys.size, fired: got.fired }).toEqual({
-        keys: keysLent,
-        fired: [...fired],
-      });
-      store.close();
-    }
-  });
-
   test("SP1 to SP4 lend no snapshot (the source's is found); SV3's is found and refused by step 1", () => {
     const { store, a } = source();
     seedRunFrom(store, a, { rows: false, hashSuffix: PENDING_SUFFIX, snapshot: "run" });

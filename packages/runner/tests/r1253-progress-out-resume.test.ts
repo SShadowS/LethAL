@@ -73,7 +73,6 @@ async function layout(
       backendKind: "al-runner-v3",
       dbPath: ":memory:",
       configPath,
-      skipKnownSurvivors: false,
       workers: 1,
       keepEnv: false,
       allowExpiringEnv: false,

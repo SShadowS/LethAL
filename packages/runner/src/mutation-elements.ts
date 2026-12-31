@@ -167,8 +167,8 @@ export function describe(
   }
   if (m.verdict === "known-survivor") {
     parts.push(
-      "Carried from a PRIOR run (--skip-known-survivors); it was not executed in this one. The " +
-        "schema has no provenance, so it is shown as Survived.",
+      "Taken from an EARLIER run by an older LethAL; it was not executed in this one, and it can be " +
+        "wrong if the app was edited between the two (R1565). The schema has no provenance, so it is shown as Survived.",
     );
   }
   if (m.coverageAttribution === "object" || m.coverageAttribution === "all-green") {

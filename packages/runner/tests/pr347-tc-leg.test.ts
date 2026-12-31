@@ -318,10 +318,10 @@ describe("R1522: a leg whose refused test is served says that it has no subject"
   });
 
   // Red: move the call below the warning check, or drop it or its throw.
-  test("the gate reads the subject, and fails on a lost one, before the warning set", () => {
+  test("the gate reads the subject, and holds on a lost one (R1577), before the warning set", () => {
     const itest = read("packages/runner/itest/al-runner-v3.itest.ts");
     const at = itest.indexOf("const lost = lostSubject(leg, r.notRunAtBaseline);");
-    const fails = itest.indexOf("throw new LegFailure(lost);", at);
+    const fails = itest.indexOf("throw new V3LegHeld([lost]);", at);
     expect(at).toBeGreaterThan(0);
     expect(fails).toBeGreaterThan(at);
     expect(fails).toBeLessThan(

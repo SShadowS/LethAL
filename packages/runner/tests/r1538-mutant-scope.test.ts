@@ -182,10 +182,10 @@ describe("R1538: runs.mutant_scope", () => {
       const slim = { profile: "slim" as const, excludeOperators: [...SLIM_LEFT_OUT].sort() };
       await run({ exclude: ["Other*", "Oth*"], ...slim });
       expect(scope()).toEqual({ exclude: ["Oth*", "Other*"], ...slim });
-      await run({ skipKnownSurvivors: true, only: ["*.al"] });
-      expect(scope()).toEqual({ skipKnownSurvivors: true, only: ["*.al"] });
+      await run({ only: ["*.al"] });
+      expect(scope()).toEqual({ only: ["*.al"] });
       // Tests left out are `test_narrowing`'s (R759).
-      await run({ testsOnly: ["Sandbox*"], skipKnownSurvivors: false });
+      await run({ testsOnly: ["Sandbox*"] });
       expect(scope()).toEqual({});
     });
   });
@@ -196,6 +196,9 @@ describe("R1538: runs.mutant_scope", () => {
       await run();
       store.db.run("UPDATE runs SET mutant_scope = NULL");
       expect(store.getRun(1)?.mutantScope).toBeNull();
+      // R1565: the setting is gone; a run made with it is still read, and still no full run.
+      store.db.run(`UPDATE runs SET mutant_scope = '{"skipKnownSurvivors":true}'`);
+      expect(store.getRun(1)?.mutantScope).toEqual({ skipKnownSurvivors: true });
       for (const bad of ["[]", "null", '{"lines":3}', '{"only":[1]}']) {
         store.db.run("UPDATE runs SET mutant_scope = ?", [bad]);
         expect(() => store.getRun(1)).toThrow(/corrupt "mutant_scope"/);
@@ -207,7 +210,7 @@ describe("R1538: runs.mutant_scope", () => {
     const narrowing = Object.entries(SETTING_NARROWS).flatMap(([k, v]) =>
       v === "mutants" ? k : [],
     );
-    expect(narrowing.length).toBe(12);
+    expect(narrowing.length).toBe(11);
     for (const name of narrowing)
       expect(mutantScopeOf({ [name]: ["x"] } as Partial<SessionConfig>)).toEqual({ [name]: ["x"] });
   });
