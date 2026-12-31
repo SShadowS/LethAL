@@ -9,8 +9,9 @@
  * anyone noticed (2026-08-07 and 2026-08-08); both were redacted on 2026-08-09.
  *
  * THE RULING this implements, from the repository owner on 2026-08-09: **filenames, paths, procedure
- * names and test names are fine to publish; source code is not.** So exactly two fields go, and
- * nothing else is touched — not verdicts, not counts, not `killingTestFailure`, not coverage, not ast
+ * names and test names are fine to publish; source code is not.** So exactly two fields of a mutant go,
+ * and the report's `dependencyPackages` (R1584): it names other companies' packages and their publishers,
+ * and partner names are not published. Nothing else is touched — not verdicts, not counts, not `killingTestFailure`, not coverage, not ast
  * hashes. Everything a reader needs to check the campaign's own numbers against the artifact that
  * produced them survives, which is why redaction was chosen over deletion.
  *
@@ -112,6 +113,7 @@ export function firstPartyVerdict(
 
 interface Report {
   mutants?: Array<Record<string, unknown>>;
+  dependencyPackages?: unknown;
 }
 
 /**
@@ -194,10 +196,17 @@ if (import.meta.main) {
         if (!check) mutant[field] = REDACTION_MARKER;
       }
     }
+    // R1584: removed, not marked: a report without the field reads as "not known", which is then true.
+    if (report.dependencyPackages !== undefined) {
+      touched += 1;
+      if (!check) report.dependencyPackages = undefined;
+    }
     if (check) {
       if (touched > 0) {
         offending += 1;
-        console.error(`UNREDACTED: ${path} — ${touched} field(s) still carry target source`);
+        console.error(
+          `UNREDACTED: ${path} — ${touched} field(s) still carry target source or the names of dependency packages`,
+        );
       } else {
         console.log(`ok: ${path}`);
       }
@@ -209,7 +218,7 @@ if (import.meta.main) {
 
   if (check && offending > 0) {
     console.error(
-      `\n${offending} report(s) carry verbatim target AL source. Run this script without --check BEFORE committing — after a push the source is already public and redacting only changes what a fresh clone sees.`,
+      `\n${offending} report(s) carry verbatim target AL source, or the names of dependency packages. Run this script without --check BEFORE committing — after a push the source is already public and redacting only changes what a fresh clone sees.`,
     );
     process.exit(1);
   }

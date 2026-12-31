@@ -1516,9 +1516,17 @@ not known:
 - **Not compared: the installed .NET, and what al-runner downloaded itself** (R1536). After an update of the installed .NET, use neither
   `--resume` nor `--skip-known-survivors`.
 - **`--confirm-from`, `confirm-merge` and `--hybrid-from` (experimental) compare less between runs** (R1567, R1528). They refuse after an
-  edit of the app, of the tests, or of a layout, translation, resource or permission file. They do not see a replaced .NET DLL, a replaced
-  dependency package or another AL compiler: make the al-runner report again first. When a file of the test project
+  edit of the app, of the tests, or of a layout, translation, resource or permission file. They do not refuse after a replaced .NET DLL, a
+  replaced dependency package or another AL compiler: make the al-runner report again first. When a file of the test project
   changes during a run, the run warns `test-files-changed-during-run`, and all of them refuse that run.
+- **The merged report names the dependency packages that differ** (R1584). A run's report lists the packages that the app and its tests
+  need, with their versions (`dependencyPackages`). `confirm-merge` and `hybrid-merge` compare the two lists and print a line for each
+  difference; the file holds them in `dependencyPackages.differences`. Nothing is refused, and no verdict changes. Read a verdict that
+  depends on such a package with care: it was made with one version and not checked with the other.
+  - Microsoft's packages are compared by version only, in one line.
+  - For another package at the same version, the AL source is compared, when both packages hold it. A change in a layout, a permission file or
+    the manifest alone is not seen. Without source the line says that the content could not be compared.
+  - "Not known" is not "the same": an older report, a run that ended early, and a run that could not prove its test app have no list.
 - **Use one LethAL for the al-runner run and the BC run** (R1574). `--confirm-from`, `confirm-merge`, `--hybrid-from` and `hybrid-merge`
   refuse another build (`confirm-lethal-mismatch`), a report from before R1574, and a run during which LethAL's own files changed. The
   message names both builds. Do not update LethAL while a run goes on: at the next build of a batch, `build-inputs-changed-during-run` then

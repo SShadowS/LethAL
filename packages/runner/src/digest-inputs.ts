@@ -52,8 +52,18 @@ import { readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { packageEntries, readPackageEntry } from "./app-package";
 import { type PackageUnread, type PublishedPackageRead, isUnread } from "./backend";
+import {
+  type DependencyPackage,
+  type DependencyPackages,
+  isMicrosoftPublisher as isMicrosoft,
+} from "./dependency-packages";
 import { CONTROL_APP_ID, UnfilteredExtensionsQueryError } from "./harness";
-import { readAppIdentity, symbolPackageId, unwrapSymbolPackage } from "./published-test-app";
+import {
+  publishedAlSourceSetSha256,
+  readAppIdentity,
+  symbolPackageId,
+  unwrapSymbolPackage,
+} from "./published-test-app";
 
 export interface AppDependency {
   /** Lowercase GUID. */
@@ -238,7 +248,6 @@ export type PackageReader = (
 /** R630: ` (<cause>)` for a failed read, appended to the message that refuses on it. */
 const causeOf = (r: PublishedPackageRead): string => (isUnread(r) ? ` (${r.unread})` : "");
 
-const isMicrosoft = (publisher: string): boolean => publisher.trim().toLowerCase() === "microsoft";
 const sha256 = (b: Uint8Array | string): string =>
   new Bun.CryptoHasher("sha256").update(b).digest("hex");
 const message = (err: unknown): string => (err instanceof Error ? err.message : String(err));
@@ -325,6 +334,8 @@ function openPackage(
   manifest: string;
   /** PR-457: the content digest (timestamps, entry order and compression do not count). */
   content(): string;
+  /** `DependencyPackage.sourceSha256`. It is only named in a report, so files that cannot be read stop nothing. */
+  source(): string | undefined;
 } {
   if (!(bytes instanceof Uint8Array) || bytes.byteLength === 0) {
     throw new DependencyUnreadableError(
@@ -343,6 +354,13 @@ function openPackage(
       identity,
       manifest: manifest.toString("utf8"),
       content: () => packageContentDigest(buf, what),
+      source: () => {
+        try {
+          return publishedAlSourceSetSha256(app);
+        } catch {
+          return undefined;
+        }
+      },
     };
   } catch (err) {
     throw new DependencyUnreadableError(
@@ -356,6 +374,9 @@ function openPackage(
  * which is not hashed (see the module comment) but whose own dependencies are walked from its
  * project's `app.json`. Packages are read one at a time, and each is dropped once hashed; the
  * lines are sorted, so the walk order does not matter.
+ *
+ * `onPackages` gets the packages the test app and the app under test need, for the report. They are not part of the
+ * fingerprint. System and what only the control app needs are left out: an al-runner run has neither.
  */
 export async function dependencyFingerprint(
   root: AppInputs,
@@ -363,12 +384,20 @@ export async function dependencyFingerprint(
   microsoft: MicrosoftMode,
   target?: { readonly id: string; readonly inputs: AppInputs },
   sourceZips?: SourceZipReader,
+  onPackages?: (packages: DependencyPackages) => void,
 ): Promise<string> {
   const lines = new Set<string>();
   const seen = new Set<string>();
   const queue: AppDependency[] = [];
   const bytesMode = microsoft.kind === "bytes" ? microsoft : undefined;
-  const enqueue = (i: AppInputs): void => {
+  const found: FoundPackage[] = [];
+  /** Who needs what: the walk meets an app once, so its order cannot say who needs it. */
+  const needs = new Map<string, Set<string>>();
+  const enqueue = (i: AppInputs, owner: string): void => {
+    const ids = needs.get(owner) ?? new Set<string>();
+    needs.set(owner, ids);
+    for (const d of i.dependencies) ids.add(d.id);
+    if (i.application !== undefined && microsoft.kind !== "declared") ids.add(APPLICATION_APP_ID);
     if (i.application !== undefined) {
       lines.add(`M application ${i.application}`);
       // R-385: a real suite reaches Base and System Application through this meta app.
@@ -397,7 +426,7 @@ export async function dependencyFingerprint(
     }
     // PR-457 (R1230): BC serves a different zip of System per server instance (measured across restarts, R1230), so hash its content, not its bytes.
     lines.add(`P content c1:${system.content()}`);
-    enqueue(appInputsOfManifest(system.manifest));
+    enqueue(appInputsOfManifest(system.manifest), "System");
     // R-385 control root: the dependencies of the control app the server RUNS (Test Runner). Its
     // own bytes are not hashed (limit L3); its version proves the served package is the running one.
     const control = openPackage(await bytesMode.readControl(), 'the control app "LethAL Control"');
@@ -421,18 +450,19 @@ export async function dependencyFingerprint(
     }
     queue.push(...appInputsOfManifest(control.manifest).dependencies);
   }
-  enqueue(root);
+  enqueue(root, TEST_APP);
   const targetId = target?.id.toLowerCase();
   for (let dep = queue.shift(); dep !== undefined; dep = queue.shift()) {
     if (seen.has(dep.id)) continue;
     seen.add(dep.id);
     if (dep.id === targetId && target !== undefined) {
       lines.add(`T ${dep.id}`);
-      enqueue(target.inputs);
+      enqueue(target.inputs, dep.id);
       continue;
     }
     if (microsoft.kind === "declared" && isMicrosoft(dep.publisher)) {
       lines.add(`M ${dep.id} ${dep.version}`);
+      found.push({ ...dep, askedOnly: true });
       continue;
     }
     const packages = await read(dep);
@@ -447,7 +477,8 @@ export async function dependencyFingerprint(
       const zips = (await sourceZips?.(dep)) ?? [];
       for (const zip of zips) {
         lines.add(`X ${dep.id} ${sha256(zip.bytes)}`);
-        enqueue(zip.inputs);
+        enqueue(zip.inputs, dep.id);
+        found.push({ ...dep, version: zip.version });
       }
       if (zips.length > 0) continue;
     }
@@ -464,7 +495,10 @@ export async function dependencyFingerprint(
       );
     }
     for (const bytes of packages) {
-      const { identity, manifest } = openPackage(bytes, `dependency "${dep.name}" (${dep.id})`);
+      const { identity, manifest, source } = openPackage(
+        bytes,
+        `dependency "${dep.name}" (${dep.id})`,
+      );
       if (identity.id.toLowerCase() !== dep.id) {
         throw new DependencyUnreadableError(
           `the package read for dependency "${dep.name}" (${dep.id}) is app ${identity.id} ("${identity.name}"), not that dependency`,
@@ -476,10 +510,73 @@ export async function dependencyFingerprint(
       // `$filter=id eq <GUID>` read (`fetchExtensionRows`), never a list.
       if (bytesMode !== undefined) await checkInstalled(bytesMode, dep, identity.version);
       lines.add(`X ${dep.id} ${sha256(bytes)}`);
-      enqueue(appInputsOfManifest(manifest));
+      enqueue(appInputsOfManifest(manifest), dep.id);
+      if (onPackages === undefined) continue;
+      const sourceSha256 = isMicrosoft(identity.publisher) ? undefined : source();
+      found.push({
+        id: dep.id,
+        name: identity.name,
+        publisher: identity.publisher,
+        version: identity.version,
+        ...(sourceSha256 !== undefined ? { sourceSha256 } : {}),
+      });
     }
   }
+  onPackages?.({
+    appRead: targetId !== undefined && seen.has(targetId),
+    packages: packagesOf(found, needs, targetId),
+  });
   return sha256([...lines].sort().join("\n"));
+}
+
+/** The test app's key in `needs`; no app id is spelled so. */
+const TEST_APP = "test app";
+
+/** One package the walk read, or one Microsoft app it only knows by the version asked for. */
+interface FoundPackage extends AppDependency {
+  readonly askedOnly?: true;
+  readonly sourceSha256?: string;
+}
+
+function packagesOf(
+  found: readonly FoundPackage[],
+  needs: ReadonlyMap<string, ReadonlySet<string>>,
+  targetId: string | undefined,
+): DependencyPackage[] {
+  const reach = (from: string): ReadonlySet<string> => {
+    const out = new Set<string>();
+    const todo = [...(needs.get(from) ?? [])];
+    for (let id = todo.pop(); id !== undefined; id = todo.pop()) {
+      if (out.has(id)) continue;
+      out.add(id);
+      todo.push(...(needs.get(id) ?? []));
+    }
+    return out;
+  };
+  const byTests = reach(TEST_APP);
+  const byApp: ReadonlySet<string> =
+    targetId !== undefined && byTests.has(targetId) ? reach(targetId) : new Set();
+  const byId = new Map<string, FoundPackage[]>();
+  for (const f of found) byId.set(f.id, [...(byId.get(f.id) ?? []), f]);
+  return [...byId]
+    .filter(([id]) => byTests.has(id))
+    .sort(([a], [b]) => (a < b ? -1 : 1))
+    .flatMap(([id, all]): DependencyPackage[] => {
+      const [first] = all;
+      if (first === undefined) return [];
+      const { sourceSha256 } = first;
+      return [
+        {
+          id,
+          name: first.name,
+          publisher: first.publisher,
+          versions: [...new Set(all.map((f) => f.version))].sort(),
+          ...(first.askedOnly === true ? { askedOnly: true } : {}),
+          usedBy: byApp.has(id) ? "app" : "tests",
+          ...(all.length === 1 && sourceSha256 !== undefined ? { sourceSha256 } : {}),
+        },
+      ];
+    });
 }
 
 /**
@@ -575,6 +672,8 @@ export type SourceZipReader = ((dep: AppDependency) => Promise<readonly SourceZi
 interface SourceZip {
   readonly bytes: Uint8Array;
   readonly inputs: AppInputs;
+  /** Its app.json's; "" when it names none. */
+  readonly version: string;
 }
 
 /**
@@ -601,7 +700,8 @@ export function sourceZipReader(dir: string): SourceZipReader {
         const id = str(json.id);
         if (id !== undefined) {
           const key = id.toLowerCase();
-          out.set(key, [...(out.get(key) ?? []), { bytes, inputs: appInputsOfAppJson(json) }]);
+          const zip = { bytes, inputs: appInputsOfAppJson(json), version: str(json.version) ?? "" };
+          out.set(key, [...(out.get(key) ?? []), zip]);
         }
       } catch {
         // not a readable source zip: it cannot be the dependency either

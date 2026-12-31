@@ -937,6 +937,10 @@ exports[`C02-04 characterization R192: the resumed run reuses batch 1's baseline
     },
     {
       "event": {
+        "dependencyPackages": {
+          "appRead": false,
+          "packages": [],
+        },
         "lethal": "<lethal>",
         "otherFiles": {
           "app": {},

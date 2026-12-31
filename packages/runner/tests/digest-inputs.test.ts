@@ -479,7 +479,7 @@ describe("R435: Microsoft dependencies by the bytes in the package folder", () =
   const cache =
     (id: string, build: string, inputs: AppInputs = appInputsOfAppJson({})): SourceZipReader =>
     async (d) =>
-      d.id === id ? [{ bytes: zipOf(id, build), inputs }] : [];
+      d.id === id ? [{ bytes: zipOf(id, build), inputs, version: "1.0.0.0" }] : [];
 
   test("a Microsoft dependency found only in the artifact cache zip is hashed; a changed zip moves the fingerprint", async () => {
     const only = (build: string) =>

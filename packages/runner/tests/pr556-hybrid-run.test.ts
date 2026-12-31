@@ -422,6 +422,25 @@ describe("PR-556: lethal hybrid-merge", () => {
     expect(renderHybrid(a)[0]).toContain("NON-AUTHORITATIVE");
   });
 
+  test("R1584: a needed package that differs is named, and nothing else in the merge moves", async () => {
+    const { v3Text, bc } = await pair(firstErrorThenSurvivors, 0);
+    const lib = { id: "l", name: "Lib", publisher: "Maker", usedBy: "app" as const };
+    const at = (version: string) => ({
+      appRead: true,
+      packages: [{ ...lib, versions: [version] }],
+    });
+    const a = merge(v3Text, bc);
+    const b = mergeHybrid({
+      v3: { ...(JSON.parse(v3Text) as SessionReport), dependencyPackages: at("1.0.0.0") },
+      v3Sha256: sha256Hex(v3Text),
+      bc: { ...bc, dependencyPackages: at("2.0.0.0") },
+      bcSha256: "x",
+      proven: [PROVEN],
+    });
+    expect(renderHybrid(b).join("\n")).toContain("al-runner 1.0.0.0, BC 2.0.0.0");
+    expect({ ...b, dependencyPackages: a.dependencyPackages }).toEqual(a);
+  });
+
   test("R1523: LethAL changed during the run: BC measures every row, and the merge refuses (R1574)", async () => {
     for (const audit of [0, 1000]) {
       const { v3Text, bc } = await pair(firstErrorThenSurvivors, audit, {

@@ -14378,6 +14378,16 @@ describe("runSession — Layer 5C-B1 Task 8: publish fence + op-gated release (d
         // Control: B installed at the served version, the same closure is proven.
         const ok = await withB("1.0.0.0")({});
         expect(ok.store.getRun(ok.runId)?.testAppProven).toBe(true);
+        // R1584: the report names the closure, and an unproven run names nothing.
+        const named = (outcome: unknown) =>
+          (outcome as SessionReport).dependencyPackages?.packages.map((p) => [p.name, p.versions]);
+        expect(named(ok.outcome)).toEqual(
+          expect.arrayContaining([
+            [DEP.name, ["1.0.0.0"]],
+            [B.name, ["1.0.0.0"]],
+          ]),
+        );
+        expect(named(r.outcome)).toBeUndefined();
         ok.store.close();
       });
 
@@ -14433,6 +14443,8 @@ describe("runSession — Layer 5C-B1 Task 8: publish fence + op-gated release (d
         const r = await race()({});
         expect(r.outcome).not.toBeInstanceOf(Error);
         unproven(r);
+        // R1584: the packages were read, but they are withdrawn with the identity.
+        expect((r.outcome as SessionReport).dependencyPackages).toBeUndefined();
         expect(r.store.testDigests(r.runId)).toBeNull();
         expect(r.store.testDigestParts(r.runId)).toBeNull();
         expect(r.digestWarning).toHaveLength(1);

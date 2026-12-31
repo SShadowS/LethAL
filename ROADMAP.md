@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**39 of 1542 records have work left (`tracked: PR-NNN` names the coord task).**
+**40 of 1543 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -511,6 +511,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1567** · `--confirm-from` and `confirm-merge` did not see an edited test, layout, translation or resource, so an old al-runner kill could stand after the edit · [R1567.md](docs/roadmap/R1567.md) · done (d51912b49)
 - **R1570** · `--changed-tests` said "not known" where only a refused test of another codeunit stood against the answer, and so hid lost kills · [R1570.md](docs/roadmap/R1570.md) · done (c9ac22083)
 - **R1574** · `--confirm-from` and `confirm-merge` did not see that another build of LethAL made the al-runner report, so its false kill could stand · [R1574.md](docs/roadmap/R1574.md) · tracked: PR-1010
+- **R1584** · The merged report did not name the dependency packages that differ between the al-runner run and the BC run · [R1584.md](docs/roadmap/R1584.md) · tracked: PR-1016
 
 ## Product gaps a real project hits
 

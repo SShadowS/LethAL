@@ -19,7 +19,8 @@ const scratch = scratchDirs();
  * A campaign report against a commercial product carries that product's AL source in
  * `originalText`/`mutatedText`. Two were committed to this PUBLIC repository before anyone noticed.
  * The ruling (2026-08-09) is that filenames, paths, procedure names and test names are fine and
- * source code is not, so the script removes exactly two fields and must be provably incapable of
+ * source code is not, so the script removes exactly two fields of a mutant, and the report's dependency
+ * packages (R1584: partner names are not published), and must be provably incapable of
  * removing anything else — a redactor that also ate verdicts would destroy the record it exists to
  * protect.
  *
@@ -102,6 +103,29 @@ describe("redact-campaign-report", () => {
       }
       expect(after.mutationScore).toBe(0.5);
       expect(after.counts).toEqual({ killed: 1, survived: 1 });
+    },
+    SPAWN_TEST_TIMEOUT_MS,
+  );
+
+  test(
+    "R1584: the dependency packages alone make --check refuse, and redacting removes them",
+    () => {
+      const { path } = reportFixture();
+      expect(run([path]).status).toBe(0);
+      const redacted = JSON.parse(readFileSync(path, "utf8"));
+      const dependencyPackages = {
+        appRead: true,
+        packages: [
+          { id: "l", name: "Lib", publisher: "Maker", versions: ["1.0.0.0"], usedBy: "app" },
+        ],
+      };
+      writeFileSync(path, JSON.stringify({ ...redacted, dependencyPackages }), "utf8");
+      const check = run(["--check", path]);
+      expect(check.status).toBe(1);
+      expect(check.stderr).toContain("the names of dependency packages");
+      expect(run([path]).status).toBe(0);
+      expect(JSON.parse(readFileSync(path, "utf8"))).toEqual(redacted);
+      expect(run(["--check", path]).status).toBe(0);
     },
     SPAWN_TEST_TIMEOUT_MS,
   );
@@ -285,6 +309,28 @@ describe("redact-campaign-report", () => {
         return isMutationElementsExport(parsed);
       });
       expect(offenders).toEqual([]);
+    },
+    SPAWN_TEST_TIMEOUT_MS,
+  );
+
+  test(
+    "R1584: no committed data file names a third party's dependency packages, whatever its shape",
+    () => {
+      // An event stream and a merged report carry the field too, and the script reads neither.
+      const r = spawnSync(
+        "git",
+        ["grep", "-lE", '"dependencyPackages" *:', "--", "*.json", "*.ndjson", "*.jsonl"],
+        { cwd: join(import.meta.dir, ".."), encoding: "utf8" },
+      );
+      const found = r.stdout.split(/\r?\n/).filter((f) => f !== "");
+      // The search works: the schema of the report declares the field.
+      expect(found).toContain("schemas/report-v3.schema.json");
+      const ours = new Set(firstParty().map((e) => e.path));
+      expect(
+        found.filter(
+          (f) => !f.startsWith("schemas/") && !f.startsWith("examples/") && !ours.has(f),
+        ),
+      ).toEqual([]);
     },
     SPAWN_TEST_TIMEOUT_MS,
   );

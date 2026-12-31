@@ -8,6 +8,11 @@
  */
 import { asSessionReport, partialReason, scopeOfReport } from "./confirm";
 import {
+  type DependencyComparison,
+  compareDependencyPackages,
+  dependencyLines,
+} from "./dependency-packages";
+import {
   type HybridGateDecision,
   type HybridGateReason,
   type HybridSource,
@@ -77,6 +82,8 @@ export interface HybridArtifact {
   readonly bcSha256: string;
   readonly configuration: { readonly key: string; readonly bcPlatformBuild: string };
   readonly flags: readonly "dependency-symbols-differ"[];
+  /** The needed packages that differ between the two runs. */
+  readonly dependencyPackages: DependencyComparison;
   readonly rows: readonly HybridMergedRow[];
   readonly totals: {
     readonly bySource: Readonly<Record<string, number>>;
@@ -376,6 +383,10 @@ export function mergeHybrid(p: {
         ? ["dependency-symbols-differ" as const]
         : [];
     })(),
+    dependencyPackages: compareDependencyPackages(
+      asSessionReport(p.v3).dependencyPackages,
+      bc.dependencyPackages,
+    ),
     rows: finalRows,
     totals: {
       bySource: count((r) => r.source),
@@ -412,5 +423,6 @@ export function renderHybrid(a: HybridArtifact): string[] {
         ]
       : []),
     ...(a.flags.includes("dependency-symbols-differ") ? ["  flag: dependency-symbols-differ"] : []),
+    ...dependencyLines(a.dependencyPackages).map((l) => `  ${l}`),
   ];
 }
