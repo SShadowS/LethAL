@@ -145,12 +145,12 @@ describe("R1423: a run that measured a part is narrowed", () => {
       "0 scored mutant(s) in 10 .al file(s); only the mutants BC measured in a hybrid run",
     );
   });
-  test("a stop after the main pass left nothing out -> full, and the console says the recheck was cut short", () => {
+  test("a stop after the main pass left nothing out -> full, and the console says no recheck was left open (R1587)", () => {
     const r = reportFor({}, false, { stoppedBySignal: true, afterMainPass: true });
     expect(r.validity.reliability).toBe("full");
     expect(r.validity.scoreDescribes).not.toContain("stopped early");
     expect(r.validity.caveats).toContain("time-budget-reached");
-    expect(renderConsole(r)).toContain("Only the withheld-kill recheck was cut short");
+    expect(renderConsole(r)).toContain("every mutant was scored and no recheck was left open");
   });
   test("no stop -> full", () => {
     expect(reportFor({}).validity.reliability).toBe("full");

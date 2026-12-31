@@ -643,7 +643,9 @@ describe("R762: --fresh-probe reaches the backend", () => {
         { selectorId: 79199, controlId: 79198, tableId: 79197 },
       );
       const { cfg } = b as unknown as { cfg: { freshProbe?: boolean; ownFiles?: string[] } };
-      expect(cfg.ownFiles).toEqual([join(e.root, "report.json")]); // R1435: the run's own files, never a test's input
+      // R1435: the run's own files, never a test's input; R1587: --out has two names.
+      const out = join(e.root, "report.json");
+      expect(cfg.ownFiles).toEqual([out, `${out}.partial-${process.pid}`]);
       return cfg.freshProbe;
     };
     expect(await build(true)).toBe(true);
