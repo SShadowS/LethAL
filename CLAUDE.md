@@ -64,7 +64,8 @@ Run a gate in the background, wait for its exit notice, and never poll: a foregr
     [bcdev-names](docs/gates/bcdev-names.md) and [bcdev-wrapped](docs/gates/bcdev-wrapped.md).
   - `LETHAL_ITEST_ALRUNNER_V3=1 bun run itest:alrunner-v3` — the Rust al-runner, no BC server
     ([page](docs/gates/alrunner-v3.md)). Its results are not authoritative (R586). It runs only a build `.gated` or the
-    gate manifest names (R814); `current` moves only through `bun scripts/al-runner-v3-update.ts`, only forward (R723).
+    gate manifest names (R814); `current` moves only through `bun scripts/al-runner-v3-update.ts`, only forward (R723),
+    except by its `--back`, which needs a reason and the id of kraken's or the owner's answer (R1586).
     The gate PRINTS the build it ran against as its first line: read it before calling a difference a regression.
     **Never pin an older al-runner to make the gate pass:** find the cause, and fix LethAL or report upstream (R125).
     When al-runner moves, sweep the prose too (`grep -rn "al-runner" README.md docs/*.md fixtures/README.md

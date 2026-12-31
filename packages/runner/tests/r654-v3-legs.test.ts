@@ -132,6 +132,7 @@ describe("R654 S2: the leg sets", () => {
       "SR", // PR-537: the shaped-survivor recheck under auto
       "TS", // PR-906: the two-step send
       "SA", // R1530: a stopped test runs alone
+      "CT", // `--changed-tests`
       "K",
     ]);
     expect(v3DefaultLegs({ cdo: true, tables: true })).toEqual([
@@ -161,6 +162,7 @@ describe("R654 S2: the leg sets", () => {
       "SR",
       "TS",
       "SA",
+      "CT",
       "K",
       "D1",
       "D1c",
