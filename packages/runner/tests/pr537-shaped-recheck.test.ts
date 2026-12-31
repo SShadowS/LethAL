@@ -438,7 +438,7 @@ const STATICS: FoldStatics = {
   },
   buildSymbols: [],
 } as FoldStatics;
-function report(extra: RunEventInput[]): SessionReport {
+function report(extra: RunEventInput[], baseline: RunEventInput = BASELINE): SessionReport {
   return buildReport(
     STATICS,
     seqOf([
@@ -456,7 +456,7 @@ function report(extra: RunEventInput[]): SessionReport {
         excludedByExclude: 0,
         excludedByOperator: 0,
       },
-      BASELINE,
+      baseline,
       {
         type: "coverage-split",
         batchIndex: 0,
@@ -503,6 +503,39 @@ describe("PR-537: the fold", () => {
     expect(m?.shapedRecheck).toEqual({ shapedCodeunits: ["Pair Tests"] });
     expect(r.validity.caveats).toContain("shaped-recheck-kills");
     expect(r.shapedRecheck).toMatchObject({ targets: 1, killed: 1, baselineTests: 2 });
+  });
+
+  // Red: work the doubt out for a killed row too.
+  test("R1583: a recheck kills one of two survivors beside a red test: only the one left has a doubt", () => {
+    const red = "Other Tests.Plain";
+    const r = report(
+      [
+        {
+          type: "unjudged-tests",
+          batchIndex: 0,
+          tests: [red],
+          rows: ["M1", "M2"].map((mutantId) => ({ mutantId, near: [0] })),
+        },
+        scored("M1", "survived", ["Pair Tests.First"]),
+        scored("M2", "survived", ["Pair Tests.First"]),
+        KILL("M1"),
+        FINISHED(1),
+      ],
+      {
+        type: "baseline-batch-finished",
+        batchIndex: 0,
+        verdicts: [
+          { name: "Pair Tests.First", outcome: "pass", classification: [] },
+          { name: "Pair Tests.Second", outcome: "pass", classification: [] },
+          { name: red, outcome: "fail", classification: [] },
+        ],
+      },
+    );
+    expect(r.mutants.map((m) => [m.mutantCode, m.verdict, m.unjudged])).toEqual([
+      ["M1", "killed", undefined],
+      ["M2", "survived", { state: "nearby", failed: [red] }],
+    ]);
+    expect(r.unjudgedMismatch).toBeUndefined();
   });
 
   // R1505. Red: keep `carried`, a prior-run figure or the carried counts on the row the recheck killed.

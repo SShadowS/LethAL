@@ -70,7 +70,12 @@ import {
   TESTPAGE_REFUSED_DIAGNOSIS,
 } from "./testpage-unsupported";
 import { TIER_SLOWDOWN_REASON_PREFIX } from "./tier-slowdown";
-import { type Unjudged, unjudgedWhy } from "./unjudged";
+import {
+  type Unjudged,
+  type UnjudgedMismatch,
+  unjudgedMismatchText,
+  unjudgedWhy,
+} from "./unjudged";
 import { unreachedTableLine } from "./unreached-table";
 
 export type { BatchArtifact };
@@ -415,7 +420,9 @@ export type Caveat =
   // PR-671 §9: some walk stopped at c(r), so its survivor rests on a sampled audit (residual risk A).
   | "bc-reach-prune-sampled"
   // R584: the target's `app.json` names a `runtime` below 17.0. From the warning itself: no field.
-  | "runtime-untested";
+  | "runtime-untested"
+  // R1583: LethAL has a bug in what it says about the survivors a test without a verdict could have killed.
+  | "unjudged-mismatch";
 
 /**
  * R403 phase C: one test the arm filter dealt with, as `SessionReport.excludedTests` lists it.
@@ -1274,6 +1281,16 @@ export const CAVEAT_INTERPRETATIONS: Record<Caveat, Interpretation> = {
       "caveat does not prove 17.0 or newer: a `runtime` that is missing or unreadable raises a notice in the run and no " +
       "caveat, and older LethAL versions never looked.",
     basis: "R584",
+  },
+  "unjudged-mismatch": {
+    meaning:
+      "LethAL has a bug: what it recorded about the baseline tests that judged no mutant does not fit together, so it cannot say " +
+      "which survivors such a test could have killed. `unjudgedMismatch` names the batch and what did not fit. Every surviving row " +
+      "of that batch, or of the whole run when no batch is named, has `unjudged` with the state `not-known`. Please report it.",
+    entailedNegative:
+      "Not a claim that any verdict or the score is wrong: the field `unjudged` changes neither. The rows of the other batches are " +
+      "not affected.",
+    basis: "R1583",
   },
 };
 
@@ -2464,6 +2481,11 @@ export interface SessionReport {
    * marked as possibly false; absent means not known, never none.
    */
   readonly survivorsBesideUnrunTests?: NotRunSurvivors;
+  /**
+   * R1583: what did not fit when `MutantOutcome.unjudged` was worked out (caveat and warning `unjudged-mismatch`): a bug in
+   * LethAL. The surviving rows of the named batch, or of the whole run, read `not-known`. Absent: everything fitted.
+   */
+  readonly unjudgedMismatch?: readonly UnjudgedMismatch[];
   /**
    * R72: KILLED mutants whose site carries a recognised platform kill mechanism, or (R1121) whose
    * killing failure text matches a `PLATFORM_FAILURE_TEXT_MECHANISMS` entry — a SCREEN over the
@@ -4252,10 +4274,21 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
   }
   // R1583: every survivor has a state, or its batch had no such test. That the state is right is the fold's to check.
   const withState = mutants.filter((m) => m.unjudged !== undefined).length;
-  if (withState + input.survivorsWithoutDoubt !== counts.survived + counts.knownSurvivors) {
-    throw new Error(
-      `buildReport: ${counts.survived + counts.knownSurvivors} survivor(s), but ${withState} with an unjudged state and ${input.survivorsWithoutDoubt} without doubt (R1583, a bug)`,
-    );
+  const surviving = counts.survived + counts.knownSurvivors;
+  let unjudgedMismatch = input.unjudgedMismatch;
+  if (withState + input.survivorsWithoutDoubt !== surviving) {
+    // A bug of ours, treated as in `foldUnjudged`. Every count below is taken from these rows, so they add up again.
+    unjudgedMismatch = [
+      ...unjudgedMismatch,
+      {
+        what: `${surviving} survivor(s), but ${withState} with an unjudged state and ${input.survivorsWithoutDoubt} without doubt`,
+      },
+    ];
+    mutants.forEach(({ unjudged: _wrong, ...m }, i) => {
+      mutants[i] = SURVIVING_VERDICTS.has(m.verdict)
+        ? { ...m, unjudged: { state: "not-known" } }
+        : m;
+    });
   }
 
   // R172 proposal 3. Matched here rather than in the fold because it needs the finished per-mutant
@@ -4612,6 +4645,7 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
     { killed: counts.killed + counts.timeoutKilled, survived: counts.survived }, // as `mutationScore`
   );
   if (notRun !== undefined) caveats.push("survivors-beside-unrun-tests");
+  if (unjudgedMismatch.length > 0) caveats.push("unjudged-mismatch");
   // R912 - see CAVEAT_INTERPRETATIONS["time-budget-reached"].
   if (input.timeBudget !== undefined) caveats.push("time-budget-reached");
   // R1049 - see CAVEAT_INTERPRETATIONS["nondebuggable-no-coverage"]. The flag is a SITE property
@@ -4991,6 +5025,7 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
     // R1461: the fold sets it on al-runner-v3 only.
     ...(input.notRunCauses !== undefined ? { notRunCauses: input.notRunCauses } : {}),
     ...(notRun !== undefined ? { survivorsBesideUnrunTests: notRun } : {}),
+    ...(unjudgedMismatch.length > 0 ? { unjudgedMismatch } : {}),
     ...(platformArtifactKills !== undefined ? { platformArtifactKills } : {}),
     ...(restrictiveDefault !== undefined ? { restrictiveDefault } : {}),
     ...(sessionKind !== undefined && sessionKind.tests.length > 0
@@ -5413,6 +5448,10 @@ export function renderConsole(r: SessionReport, reportPath?: string): string {
         : notRunText,
     );
   }
+  if (r.unjudgedMismatch !== undefined)
+    lines.push(
+      `LethAL has a bug in what it says about survivors in doubt: ${unjudgedMismatchText(r.unjudgedMismatch)}. The survivors there read "not known"; no verdict changes (validity.caveats "unjudged-mismatch", R1583)`,
+    );
   lines.push(...refusedMarkLines(r), ...unjudgedSurvivorLines(r.mutants, reportPath));
   const notRunNoCoverage = notRunNoCoverageLine(r);
   if (notRunNoCoverage !== undefined) lines.push(notRunNoCoverage);

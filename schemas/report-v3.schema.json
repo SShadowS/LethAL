@@ -112,7 +112,8 @@
               "client-suite-restore-failed",
               "prune-audit-mismatch",
               "bc-reach-prune-sampled",
-              "runtime-untested"
+              "runtime-untested",
+              "unjudged-mismatch"
             ]
           }
         },
@@ -2574,6 +2575,24 @@
             "failedTests": {
               "type": "number"
             }
+          }
+        }
+      }
+    },
+    "unjudgedMismatch": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "what"
+        ],
+        "properties": {
+          "batchIndex": {
+            "type": "number"
+          },
+          "what": {
+            "type": "string"
           }
         }
       }

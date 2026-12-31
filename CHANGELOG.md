@@ -143,6 +143,8 @@ keep a file of equivalence marks, check each mark against the new report, and th
   - The line beside the score is new: it counts the survivors by state and says what to do next.
   - The console list of marked survivors is now two lists, "survivors that a test without a verdict reached" and "survivors near a
     test without a verdict". Each is shorter: 20 survivors and 3 tests per survivor, then how many more there are and where every row is.
+  - The caveat and warning `unjudged-mismatch`, with the report field `unjudgedMismatch`, say that LethAL has a bug in working this out.
+    The survivors concerned then read `not-known`; no verdict changes.
 
 ### Fixed
 

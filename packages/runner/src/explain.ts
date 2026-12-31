@@ -334,7 +334,8 @@ import { refuseRetiredV2Report } from "./v2-retired";
  * R1530 (likewise) adds six optional counts to `$.score.survivorsBesideUnrunTests`, for the survivors marked as possibly false.
  * R1543 (likewise) adds `$.survivors[].mark.memberHash` and `$.survivors[].mark.line`; a row without a hash has no `mark`.
  * R1568 (likewise) adds the optional `$.survivors[].mark.sourceSha256`.
- * R1583 (likewise) adds the optional `$.survivors[].unjudged` and `$.score.survivorsBesideUnrunTests.unjudged`.
+ * R1583 (likewise) adds the optional `$.survivors[].unjudged` and `$.score.survivorsBesideUnrunTests.unjudged`,
+ * and the caveat value `unjudged-mismatch`.
  */
 export const EXPLAIN_SCHEMA_VERSION = 39;
 

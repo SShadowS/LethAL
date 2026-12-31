@@ -2077,6 +2077,8 @@ describe("generated JSON Schemas — report and stream (R152)", () => {
         "bc-reach-prune-sampled",
         // R584: added to v39 while it is unreleased
         "runtime-untested",
+        // R1583: likewise
+        "unjudged-mismatch",
       ],
       "#/properties/survivorSelection/properties/rankedBy": ["report-order", "actionability"],
       "#/properties/survivors/items/properties/attribution": [

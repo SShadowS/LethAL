@@ -643,7 +643,8 @@ placeholder), when no other code ran just before it. A lost answer looks the sam
   - `reached`: such a test had run code of the mutant's procedure or trigger, or runs its statement when alone. Do not write a test for this
     survivor before you have looked at the named ones. `alsoNearby` counts more such tests near it.
   - `nearby`: such a test is in the codeunit of a test that covers the mutant. It is a hint. The mutant may be out of that test's reach.
-  - `not-known`: the row's batch had such a test, and nothing ties it to this mutant.
+  - `not-known`: the row's batch had such a test, and nothing ties it to this mutant. Or LethAL has a bug here: then the report has the
+    caveat `unjudged-mismatch`, and `unjudgedMismatch` says which batch and what did not fit. Please report it.
   - **No field on a `survived` row has two meanings.** In a report with `failedAtBaseline` it means no doubt: the run had no such test, or
     none in this row's batch, where every test passed (`survivorsBesideUnrunTests.unjudged.noDoubt` counts those). In a report without
     `failedAtBaseline`, `survived` without the field means "not known".

@@ -222,7 +222,8 @@
               "client-suite-restore-failed",
               "prune-audit-mismatch",
               "bc-reach-prune-sampled",
-              "runtime-untested"
+              "runtime-untested",
+              "unjudged-mismatch"
             ]
           },
           "interpretation": { "$ref": "#/$defs/interpretation" }

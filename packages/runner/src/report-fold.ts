@@ -44,7 +44,7 @@ import {
 import type { BatchArtifact, CarryHidden } from "./store";
 import { describeRequestPageRefusal, describeTestPageUnsupported } from "./testpage-unsupported";
 import { TIER_SLOWDOWN_REASON_PREFIX, type TierSlowdownWouldStop } from "./tier-slowdown";
-import { type UnjudgedTestsEvent, foldUnjudged } from "./unjudged";
+import { type UnjudgedMismatch, type UnjudgedTestsEvent, foldUnjudged } from "./unjudged";
 
 /** R1461: the not-run cause groups plus `notRecognised` do not add up to `notRunAtBaseline`. Never a silent drop. */
 export class NotRunCausesSumError extends Error {
@@ -332,6 +332,8 @@ export interface FoldedReport {
   readonly failedAtBaseline: readonly string[];
   /** R1583: surviving rows without `unjudged`: every test of their batch passed. */
   readonly survivorsWithoutDoubt: number;
+  /** R1583: see `SessionReport.unjudgedMismatch`. */
+  readonly unjudgedMismatch: readonly UnjudgedMismatch[];
   /** R1461: see `SessionReport.notRunCauses`. Set only on al-runner-v3 with a non-empty `notRunAtBaseline`. */
   readonly notRunCauses?: NotRunCauses;
   /** R1530: the baseline tests v3 refused. Absent when a refused row does not say whether its reach is stored (an older
@@ -1705,6 +1707,7 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
     outcomes: unjudged.outcomes,
     failedAtBaseline: unjudged.failedTests,
     survivorsWithoutDoubt: unjudged.noDoubt,
+    unjudgedMismatch: unjudged.mismatches,
     plannedMutants,
     unsupportedTests: [...unsupportedTests].sort(),
     excludedSites: buildExcludedSites({
