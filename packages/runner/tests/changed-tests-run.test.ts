@@ -675,7 +675,9 @@ describe("R1588: the table", () => {
   });
 
   test("a passing test may have lost its start lines: the first test that hides them stands against LOST", async () => {
-    // F ran the start and has no lines now. W passes, but it was not tried: only the start took it to the mutant.
+    // F ran the start and has no lines now. S passes, but it was not tried: only the start took it to the mutant. T still
+    // reaches the mutant, or "coverage cannot tell" is said first.
+    const met = [row(T, ["Killed by T", "Survived"]), nRow];
     const go = (cu: number, edited: boolean, then: boolean) => {
       const [F, S] = [ref(cu, "F"), ref(cu, "S")];
       const f: ProbeRow = { ref: F, verdict: { outcome: "timeout" } };
@@ -687,9 +689,9 @@ describe("R1588: the table", () => {
         was: then ? but(1, { coveringTests: ["Tests 1.T", `Tests ${cu}.S`] }) : was,
         changed: edited ? { ...CHANGED, added: [S], codeunits: [T, N, F, S] } : CHANGED,
         tests: [T, N, U, F, S],
-        probe: async () => [...PROBE, ...(edited ? [f, s] : [])],
+        probe: async () => [...met, ...(edited ? [f, s] : [])],
       };
-      return judge(over, [...PROBE, uRow, f, s]);
+      return judge(over, [...met, uRow, f, s]);
     };
     expect((await go(2, false, true)).claim).toBe("not known: Tests 2.F");
     expect((await go(3, true, false)).claim).toBe("not known: Tests 3.F");
