@@ -148,6 +148,20 @@ keep a file of equivalence marks, check each mark against the new report, and th
 
 ### Fixed
 
+- **An al-runner v3 run that is ended during its rechecks keeps its report and can be resumed** (R1587). After the main pass such a run
+  repeats some rows, which can take long. A process that ended there left no report, and `--resume` said that the run was finished.
+  - `--out` is now written before the rechecks too. That report has the new optional field `recheckUnfinished` and the caveat
+    `recheck-unfinished`, and the console calls it "NOT FINAL". The final report replaces it. `campaign`, `confirm-merge`,
+    `--confirm-from` and the hybrid commands refuse a report that is not final.
+  - A run counts as finished only once its final report is saved. A signal, or LethAL's own memory or daemon guard, that ends a recheck
+    leaves the run open: the exit code is `7`, and `--resume` repeats the recheck. A `--changed-tests` run, and a run whose rows are all
+    `error`, cannot be resumed.
+  - On Linux, a closed terminal (SIGHUP) stops a run as Ctrl-C does, with its report. A run under `nohup` goes on.
+  - `--out` is checked before the run starts, so a path that cannot be written is refused at once (`out-not-writable`) and not after the
+    run. A report is written under a new name and then renamed, so there is never half of one. If the final report cannot be
+    written there, it goes beside the results database, and the error names the file.
+  - If LethAL cannot build the report, it keeps what the report is made from in `lethal-events-run<N>.json` beside the database. That
+    file holds source text, so do not post it.
 - **A `--progress-out` file of a run with equivalence marks follows our stream schema again** (R1576). The `run-configured` event
   carried all marks in a field that `schemas/stream-v1.schema.json` does not allow. The event no longer has it; the report lists the
   marks as before.

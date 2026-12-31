@@ -7,6 +7,7 @@ import {
   closeSync,
   existsSync,
   lstatSync,
+  mkdirSync,
   openSync,
   readlinkSync,
   realpathSync,
@@ -76,6 +77,7 @@ export function checkOutPath(outPath: string, say: (line: string) => void): void
     target = renameTarget(outPath);
     if (target !== undefined) {
       try {
+        mkdirSync(dirname(target), { recursive: true }); // as `Bun.write` did
         writeFileSync(partialPathOf(outPath), "");
         rmSync(partialPathOf(outPath));
       } catch (e) {
@@ -106,6 +108,7 @@ export function writeReport(json: string, outPath: string): void {
   // The file keeps its rights: a report holds source text, and one that only its owner could read stays so.
   const mode = statSync(target, { throwIfNoEntry: false })?.mode;
   try {
+    mkdirSync(dirname(target), { recursive: true }); // again: the folder can go during the run
     writeFileSync(partial, json, mode === undefined ? {} : { mode: mode & 0o777 });
     if (mode !== undefined) chmodSync(partial, mode & 0o777);
     renameSync(partial, target);
@@ -121,27 +124,34 @@ export function reportSaver(
   outPath: string,
   dbPath: string,
 ): (report: SessionReport, which: "first" | "final", runId: number) => Promise<void> {
-  return async (report, _which, runId) => {
+  let firstBeside: string | undefined;
+  return async (report, which, runId) => {
     const json = JSON.stringify(report, null, 2);
     try {
       // A device or a pipe gets one document, the one `runAndReport` writes last.
       if (renameTarget(outPath) === undefined) return;
       writeReport(json, outPath);
+      // The final report is where it belongs, so an unfinished one from this run has no more use.
+      if (firstBeside !== undefined) rmSync(firstBeside, { force: true });
     } catch (e) {
       const beside = join(dirname(resolve(dbPath)), `lethal-report-run${runId}.json`);
+      const goOn = `The run is not finished: --resume-run ${runId} continues it.`;
       try {
         writeReport(json, beside);
       } catch (e2) {
         throw new ReportNotSavedError(
           outPath,
           text(e),
-          `Nor could ${beside} (${text(e2)}). The run is not finished: make room, then continue it with --resume-run ${runId}.`,
+          `Nor could ${beside} (${text(e2)}). ${which === "first" ? "Until the run ends there is no report." : `Make room first. ${goOn}`}`,
         );
       }
+      if (which === "first") firstBeside = beside;
       throw new ReportNotSavedError(
         outPath,
         text(e),
-        `The report is in ${beside} instead. The run is not finished: --resume-run ${runId} continues it.`,
+        which === "first"
+          ? `The report so far, marked as not final, is in ${beside}.`
+          : `The report is in ${beside} instead. ${goOn}`,
       );
     }
   };

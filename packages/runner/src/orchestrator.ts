@@ -2327,8 +2327,8 @@ export interface SessionConfig {
   readonly registerStopSignal?: (stop: () => void, again: () => void) => () => void;
   /**
    * R1587: saves a report where the user asked for it. Called with `"first"` after the main pass, only when a recheck still
-   * has work, and with `"final"` at the end; the run is stamped finished only after the final one is saved. A throw ends the
-   * session and leaves the run unfinished. Never part of a nested recheck session's settings: it would write over the user's.
+   * has work, and with `"final"` at the end; the run is stamped finished only after the final one is saved. A throw of the
+   * first is a warning; one of the final ends the session and leaves the run unfinished. Never part of a nested recheck session's settings: it would write over the user's.
    */
   readonly saveReport?: (
     report: SessionReport,
@@ -14579,11 +14579,17 @@ async function runSessionBody(
     emitTestCosts(add);
     emitSuspendLog(add, runStartWallMs, clockSuspends, undefined);
     await emitFinished(add);
-    await save(
-      reportOf({ ...staticsNow(), recheckUnfinished: unfinished }, events),
-      "first",
-      runId,
-    );
+    const report = reportOf({ ...staticsNow(), recheckUnfinished: unfinished }, events);
+    try {
+      await save(report, "first", runId);
+    } catch (e) {
+      // The main pass is done and the rechecks can take hours: only the final report has to be saved.
+      emit({
+        type: "warning",
+        code: "first-report-not-saved",
+        message: `[lethal] first-report-not-saved: ${e instanceof Error ? e.message : String(e)} The run goes on with its rechecks (R1587).`,
+      });
+    }
   }
   function reportOf(given: FoldStatics, events: readonly RunEvent[]): SessionReport {
     const rescue = cfg.rescueReportInputs;

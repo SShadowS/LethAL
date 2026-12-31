@@ -5417,7 +5417,6 @@ export function notRunCausesLines(r: Pick<SessionReport, "notRunCauses">): strin
   return lines;
 }
 
-/** `reportPath`: the file `--out` names, for a list that is cut short. */
 /** R1587: the first line of a report whose rechecks have not ended. */
 function recheckUnfinishedLine(u: RecheckUnfinished, r: SessionReport): string {
   // A resume finds a run by a row it can carry, and it carries no `error` row and no `known-survivor`.
@@ -5437,6 +5436,7 @@ function recheckUnfinishedLine(u: RecheckUnfinished, r: SessionReport): string {
   return `NOT FINAL: the rechecks were ended by ${u.stoppedBy}; ${open}. ${goOn}${help} (R1587)`;
 }
 
+/** `reportPath`: the file `--out` names, for a list that is cut short. */
 export function renderConsole(r: SessionReport, reportPath?: string): string {
   const lines: string[] = [];
   if (r.recheckUnfinished !== undefined) lines.push(recheckUnfinishedLine(r.recheckUnfinished, r));

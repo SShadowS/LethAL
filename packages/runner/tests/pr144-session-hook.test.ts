@@ -891,15 +891,22 @@ describe("R1587: the first report is saved before the recheck, the finished stam
     expect(r.finished).toBe(true);
   });
 
-  test("the first save fails: the run ends with that error, unfinished, and no recheck starts", async () => {
+  test("the first save fails: a warning says so, the rechecks run, and the final save finishes the run", async () => {
+    const warned: string[] = [];
     const r = await savedRun({
-      onSave: () => {
-        throw new Error("disk full");
+      onSave: (kind) => {
+        if (kind === "first") throw new Error("disk full");
+      },
+      onEvent: (e) => {
+        if (e.type === "warning" && e.code === "first-report-not-saved") warned.push(e.message);
       },
     });
-    expect(r.error?.message).toContain("disk full");
-    expect(r.log).toEqual(["closeDaemons", "save first"]);
-    expect(r.finished).toBe(false);
+    expect(r.error).toBeUndefined();
+    expect(warned).toHaveLength(1);
+    expect(warned[0]).toContain("disk full");
+    expect(r.log).toContain("runner, finished false");
+    expect(r.saved.map((s) => s.kind)).toEqual(["final"]);
+    expect(r.finished).toBe(true);
   });
 
   test("the final save fails: unfinished, and the first report was saved", async () => {

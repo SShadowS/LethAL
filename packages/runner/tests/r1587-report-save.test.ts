@@ -74,9 +74,9 @@ describe("R1587: --out", () => {
   );
 
   test("the start refuses a path that cannot be written, and leaves nothing behind when it can", () => {
-    expect(() => checkOutPath(join(dir, "no-such-folder", "r.json"), say)).toThrow(
-      OutNotWritableError,
-    );
+    writeFileSync(join(dir, "file"), "");
+    expect(() => checkOutPath(join(dir, "file", "r.json"), say)).toThrow(OutNotWritableError);
+    rmSync(join(dir, "file"));
     lines.length = 0;
     checkOutPath(join(dir, "r.json"), say);
     expect(readdirSync(dir)).toEqual([]);
@@ -121,20 +121,38 @@ describe("R1587: --out", () => {
     },
   );
 
-  test("a write that fails at the end: the report is beside the store, and the error names it", async () => {
-    mkdirSync(join(dir, "gone"));
+  test("a folder that is not there is made, at the start and again when it went during the run", async () => {
+    const out = join(dir, "new", "deep", "r.json");
+    checkOutPath(out, say);
+    expect(readdirSync(join(dir, "new", "deep"))).toEqual([]);
+    rmSync(join(dir, "new"), { recursive: true });
+    await reportSaver(out, join(dir, "s.sqlite"))(report(8), "final", 1);
+    expect(read(out)).toEqual({ n: 8 });
+  });
+
+  test("a write that fails: the report is beside the store, and the error names it", async () => {
     mkdirSync(join(dir, "store"));
-    const save = reportSaver(join(dir, "gone", "r.json"), join(dir, "store", "s.sqlite"));
-    rmSync(join(dir, "gone"), { recursive: true });
-    const error = await save(report(4), "final", 12).then(
-      () => undefined,
-      (e: Error) => e,
-    );
+    const out = join(dir, "o", "r.json");
+    const save = reportSaver(out, join(dir, "store", "s.sqlite"));
     const beside = join(dir, "store", "lethal-report-run12.json");
-    expect(error).toBeInstanceOf(ReportNotSavedError);
-    expect(error?.message).toContain(beside);
-    expect(error?.message).toContain("--resume-run 12");
-    expect(read(beside)).toEqual({ n: 4 });
+    const failed = async (n: number, which: "first" | "final") => {
+      const error = await save(report(n), which, 12).then(
+        () => undefined,
+        (e: Error) => e,
+      );
+      expect(error).toBeInstanceOf(ReportNotSavedError);
+      expect(error?.message).toContain(beside);
+      expect(read(beside)).toEqual({ n });
+      return error?.message;
+    };
+    writeFileSync(join(dir, "o"), "a file where the folder was");
+    // The run goes on after the first one, so it is not told to resume.
+    expect(await failed(3, "first")).not.toContain("--resume-run");
+    expect(await failed(4, "final")).toContain("--resume-run 12");
+    rmSync(join(dir, "o"));
+    await save(report(5), "final", 12);
+    expect(read(out)).toEqual({ n: 5 });
+    expect(existsSync(beside)).toBe(false); // the unfinished one has no more use
   });
 
   test("the first name of the file is one of the run's own outputs", () => {
