@@ -3555,22 +3555,6 @@ linuxOnly("R814: the two tracks", () => {
         expect(mustReadText()).toStartWith("MUST READ: the lines marked !!");
         expect(mustReadText()).toContain("the download failed: Error: HTTP 502");
       });
-
-      // Red: hold only on the edge path.
-      test("a --main build that lost SC is held too", async () => {
-        const bin = await setupEdge();
-        const before = await current();
-        const f = fake({
-          outcome: "pass",
-          pinApplied: ROOT_PIN,
-          realSha: true,
-          version: "al-runner 3.0.0-alpha.14+main.20261120 (9835579c6)",
-        });
-        const deps = withEm(f.deps, { ...good, sidecarFact: sc("unmeasurable") });
-        expect(await mainOnce(deps, bin)).toBe("held");
-        expect(await current()).toBe(before);
-        expect(existsSync(join(root, "main-9835579c6"))).toBe(false);
-      });
     });
 
     test("a candidate's pass runs leg EM on its binary and records the keys, ED's key and the sidecar sha in .gated and the row", async () => {
@@ -4602,6 +4586,16 @@ linuxOnly("PR-255: --main", () => {
       expect(seen.gates).toEqual([]);
       expect(await tree()).toEqual(before);
     }
+  });
+
+  // Red: hold only on the edge path.
+  test("R1577: a --main build without SC and EM is held too", async () => {
+    const bin = await setupEdge();
+    const before = await current();
+    expect(await mainOnce({ ...mainFake().deps, readingsDecide: true }, bin)).toBe("held");
+    expect(await current()).toBe(before);
+    expect(existsSync(join(root, MAIN_DIR))).toBe(false);
+    expect(await ledger()).toEqual([]);
   });
 
   test("a pass writes main-<commit>/, a ledger row main-<commit> on track main, moves current forward; the old edge folder is byte-identical", async () => {
