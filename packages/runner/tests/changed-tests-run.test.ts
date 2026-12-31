@@ -26,7 +26,7 @@ import {
   testsToRun,
   toMeasure,
 } from "../src/changed-tests-run";
-import type { StoredVerdictRow } from "../src/store";
+import type { KillerRow, StoredVerdictRow } from "../src/store";
 import { UNSURE } from "../src/survivor-doubt";
 import { unreachedTableNote } from "../src/unreached-table";
 
@@ -782,14 +782,33 @@ describe("R1588: the tests that did not pass and may reach a mutant", () => {
       changed: { ...unchanged.changed, thenTests },
     };
     expect(await go(row(V, [], "fail"), renamed)).toEqual({ asked: ["M1 V"], reached: [] });
-    // The killer's codeunit has a new id: it is known by its name of then.
-    const killers = new Map([
-      [1, { ...ref(9, "V"), codeunitName: "Old" }],
-      [2, U],
-    ]);
-    expect(
-      await go(row(V, [], "fail"), { ...unchanged, killers, changed: renamed.changed }),
-    ).toEqual({ asked: ["M1 V"], reached: [] });
+  });
+
+  // K is gone, and V stands in its codeunit. Each case has one way to know that codeunit; without it V counts for nothing.
+  test("the codeunit that made the kill is known by its id, its name, its name of then, or what met the mutant", async () => {
+    const asked = async (killer: KillerRow | undefined, over: Over = {}) => {
+      const killers = new Map<number, KillerRow>([[2, U]]);
+      if (killer !== undefined) killers.set(1, killer);
+      const all = { ...unchanged, killers, ...over };
+      expect((await planned(all)).plan.ask.has("M1")).toBe(true);
+      return (await go(row(V, [], "fail"), all)).asked;
+    };
+    const K = (codeunitId: number, codeunitName: string | null) => ({
+      codeunitId,
+      codeunitName,
+      method: "K",
+    });
+    expect(await asked(K(3, null))).toEqual(["M1 V"]);
+    expect(await asked(K(9, "Tests 3"))).toEqual(["M1 V"]);
+    const thenTests = [T, { ...F, codeunitName: "Old" }];
+    const changed = { ...unchanged.changed, thenTests };
+    expect(await asked(K(9, "Old"), { changed })).toEqual(["M1 V"]);
+    expect(await asked(K(9, "Other"), { changed })).toEqual([]);
+    // Nobody knows the killer, and F met the mutant then.
+    const met = { coveringTests: ["Tests 3.F"] };
+    expect(await asked(undefined, { was: but(1, met) })).toEqual(["M1 V"]);
+    // An older error was no kill, so no codeunit made one.
+    expect(await asked(undefined, { was: but(1, { ...met, verdict: "error" }) })).toEqual([]);
   });
 
   test("the start of its codeunit is in the lines of the first test, also when that one passes", async () => {
