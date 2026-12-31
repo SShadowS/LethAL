@@ -18,7 +18,8 @@ export type DotnetRefusalGroup = DotnetCause & { readonly tests: readonly string
 
 const START_LINE = /^warning: every DotNet call of this run will be refused: (.*)$/m;
 const REFUSED = /^NotRun: out-of-scope: dotnet-unavailable\b:? ?(?:DotNet '[^']*' )?/;
-const OF_BUILD = /^the \.NET runtime of BC build (\d+(?:\.\d+)+)'s service tier is not known: (.*)$/s;
+const OF_BUILD =
+  /^the \.NET runtime of BC build (\d+(?:\.\d+)+)'s service tier is not known: (.*)$/s;
 const NOT_CACHED = / is not in the artifact cache \((.+)\) and downloading is off\b/;
 const NOT_PUBLISHED = /: not found \(HTTP 404\)$/;
 

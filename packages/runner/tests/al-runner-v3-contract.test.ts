@@ -2019,9 +2019,9 @@ describe("PR-114a: the eight capability facts", () => {
     // the next fact, and every other, reads as if nothing had happened: a fresh daemon after the timeout
     for (const n of V3_CAPABILITY_FACTS.filter((x) => x !== "batch-no-cross-singleinstance"))
       expect(f(n)?.verdict, n).toBe("matches");
-    // R1389: last, serve-keep-clean's two per app; R1427: 14 + the coverage facts' five; R1201: 15, stale-buffer-served's
+    // R1389: last, serve-keep-clean's two per app; R1427: 14 + the coverage facts' five; R1201: 15, stale-buffer-served's; R1585: 16, dotnet-refusal-parses'
     expect(serve.argvs.length).toBe(
-      15 +
+      16 +
         COVERAGE_DAEMONS +
         V3_KEEP_APP_FAMILIES +
         2 * (1 + V3_KEEP_APP_FAMILIES) +
@@ -3816,6 +3816,10 @@ describe("PR-340: the carry fact batch-sequential-carry", () => {
         // R1427: between the tail cut's six and the entry facts' two, the coverage facts' (a baseline's env: no variable).
         // PR-918: and last, login-replay's twelve (mutant-daemon env: AL_STRICT_SEQUENTIAL=1).
         // R1201: stale-buffer-served's comes after stop-groups-earlier-killer's (no variable).
+        // R1585: and the very last, dotnet-refusal-parses' (no variable, and a cache of its own).
+        const dotnet = mergeChildEnv(envs.pop() ?? {});
+        expect(dotnet.AL_STRICT_SEQUENTIAL).toBeUndefined();
+        expect(dotnet.ALRUNNER_CACHE).toEndWith("dotnet-refusal-empty-cache");
         expect(envs).toHaveLength(
           7 + 6 + COVERAGE_DAEMONS + 1 + V3_KEEP_APP_FAMILIES + keepClean + LOGIN_REPLAY_DAEMONS,
         );

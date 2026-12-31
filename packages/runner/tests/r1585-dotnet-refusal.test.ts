@@ -65,7 +65,9 @@ describe("the two texts of al-runner", () => {
       "",
     ])
       expect(dotnetRefusalOf(text)).toBeUndefined();
-    expect(dotnetStartCause("note: test data is off: the demo data of build 28 ...")).toBeUndefined();
+    expect(
+      dotnetStartCause("note: test data is off: the demo data of build 28 ..."),
+    ).toBeUndefined();
   });
 });
 
@@ -163,7 +165,8 @@ describe("leg C: dotnet-refusal-parses", () => {
     expect(judge({ rows: [passed] }).verdict).toBe("diverged");
   });
 
-  test("a reworded text is shown whole, under its own code, and blocks nothing", () => {
+  // Red: leave the start line first. The gate's line cuts `measured`, so the reworded refusal is not in it.
+  test("a reworded text is shown first, under its own code, and blocks nothing", () => {
     const { verdict, measured } = judgeDotnetRefusal(answer(refusal("new words")), START, BUILD);
     const c = classifyLegC([{ fact: "dotnet-refusal-parses", verdict, measured }], [], 1);
     expect(c.outcome).toBe("pass");

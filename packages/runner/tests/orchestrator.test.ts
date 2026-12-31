@@ -4062,7 +4062,8 @@ describe("runSession — Task 6 unsupported-baseline qualification (spec §9)", 
 
   // Red: warn in every batch; warn after the stop for a baseline without a green test; or warn for any refusal.
   test("R1585: tests refused for .NET give one warning per run, also when no test is green", async () => {
-    const DOTNET = "NotRun: out-of-scope: dotnet-unavailable: DotNet 'System.Uri' sidecar not built";
+    const DOTNET =
+      "NotRun: out-of-scope: dotnet-unavailable: DotNet 'System.Uri' sidecar not built";
     const warnings = async (failureMessage: string, allRefused = false) => {
       const dirs = await qualProject();
       await Bun.write(

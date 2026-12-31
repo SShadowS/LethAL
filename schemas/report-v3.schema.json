@@ -2484,6 +2484,86 @@
             }
           }
         },
+        "dotnet": {
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "cause",
+                  "build",
+                  "missingFile",
+                  "tests"
+                ],
+                "properties": {
+                  "cause": {
+                    "const": "offline"
+                  },
+                  "build": {
+                    "type": "string"
+                  },
+                  "missingFile": {
+                    "type": "string"
+                  },
+                  "tests": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "cause",
+                  "build",
+                  "tests"
+                ],
+                "properties": {
+                  "cause": {
+                    "const": "withdrawn"
+                  },
+                  "build": {
+                    "type": "string"
+                  },
+                  "tests": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "cause",
+                  "reason",
+                  "tests"
+                ],
+                "properties": {
+                  "cause": {
+                    "const": "not-determined"
+                  },
+                  "reason": {
+                    "type": "string"
+                  },
+                  "tests": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        },
         "notRecognised": {
           "type": "array",
           "items": {

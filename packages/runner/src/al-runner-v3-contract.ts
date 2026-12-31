@@ -2695,26 +2695,29 @@ async function withStopDaemon<T>(
       ...args,
       ...(env.environment !== undefined ? ["--environment", env.environment] : []),
     ]);
-    return await run(async (body) => {
-      try {
-        const r = await s.runEntries(
-          { command: "runTests", sourcePaths: [dir], testIsolation: "test", ...body },
-          env.serveDeadlineMs ?? SERVE_DEADLINE_MS,
-        );
-        return {
-          rows: r.tests.map((t) => ({
-            name: String(t.name),
-            status: String(t.status),
-            notRun: t.notRun === true,
-            message: typeof t.message === "string" ? t.message : undefined,
-          })),
-        };
-      } catch (err) {
-        if (err instanceof AlRunnerServerRequestError && err.kind === "error")
-          return { refused: err.message };
-        return { failed: String(err) };
-      }
-    }, () => s.stderrSoFar());
+    return await run(
+      async (body) => {
+        try {
+          const r = await s.runEntries(
+            { command: "runTests", sourcePaths: [dir], testIsolation: "test", ...body },
+            env.serveDeadlineMs ?? SERVE_DEADLINE_MS,
+          );
+          return {
+            rows: r.tests.map((t) => ({
+              name: String(t.name),
+              status: String(t.status),
+              notRun: t.notRun === true,
+              message: typeof t.message === "string" ? t.message : undefined,
+            })),
+          };
+        } catch (err) {
+          if (err instanceof AlRunnerServerRequestError && err.kind === "error")
+            return { refused: err.message };
+          return { failed: String(err) };
+        }
+      },
+      () => s.stderrSoFar(),
+    );
   } finally {
     await s.close();
   }
@@ -3265,11 +3268,12 @@ export function judgeDotnetRefusal(
   const read = [
     { what: "start line", text: line, cause: dotnetStartCause(line) },
     { what: "refusal", text: message, cause: dotnetRefusalOf(message) },
-  ];
-  const ok = read.every(({ cause }) => cause?.cause === "offline" && cause.build === build);
+  ].map((r) => ({ ...r, ok: r.cause?.cause === "offline" && r.cause.build === build }));
   return {
-    verdict: ok ? "matches" : "diverged",
+    verdict: read.every((r) => r.ok) ? "matches" : "diverged",
+    // The text that is not as expected comes first: the gate's line cuts `measured`.
     measured: read
+      .sort((a, b) => Number(a.ok) - Number(b.ok))
       .map(({ what, text, cause }) => `${what}: ${cause?.cause ?? "not read"} [${text}]`)
       .join("; "),
   };
