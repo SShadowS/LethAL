@@ -30,6 +30,7 @@ import { discoverTests } from "../src/discovery";
 import { EquivalenceMarksError } from "../src/equivalence-marks";
 import { explain } from "../src/explain";
 import { sha256 } from "../src/file-facts";
+import * as filesInAppModule from "../src/files-in-app";
 import { testFilesDigest } from "../src/files-in-app";
 import { bundleOfParts } from "../src/installed-bundle";
 import { NamedMutantError, type NamedMutantRequest } from "../src/named-mutants";
@@ -1294,6 +1295,27 @@ describe("planVerify", () => {
     });
     expect(keys(plan.newTests)).toEqual([]);
     expect(keys(plan.requests[0]?.methods ?? [])).toEqual(["50100::M"]);
+  });
+
+  test("R1573: the test project's other files cannot be read: every test is new, never unchanged", async () => {
+    const codeunits = [{ id: 50100, name: "T", methods: ["M", "K"] }];
+    const sourceTestDigests = await recordedOver(codeunits);
+    const read = spyOn(filesInAppModule, "testFilesDigest").mockResolvedValue(null);
+    try {
+      const plan = await planVerify({
+        coverage: "procedure",
+        source: source(project(), [{ mutantCode: "M0001", coveringTests: ["T.M"] }]),
+        manifest: manifest([entry("M0001")]),
+        sourceBaseline: [row(50100, "T", "M"), row(50100, "T", "K")],
+        sourceTestDigests,
+        dependencies: DEPS,
+        testDir: testDir(codeunits),
+        maxNewTests: 1000,
+      });
+      expect(keys(plan.newTests).sort()).toEqual(["50100::K", "50100::M"]);
+    } finally {
+      read.mockRestore();
+    }
   });
 
   // R687: verify's fresh read of the installed list is the I line. Same list: nothing is new;

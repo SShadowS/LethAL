@@ -1,8 +1,9 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { initParser } from "@lethal/engine";
+import * as filesInAppModule from "../src/files-in-app";
 import { testFilesDigest } from "../src/files-in-app";
 import { explainNewTests, testDigestsOfModel } from "../src/test-digest";
 import { buildTestAppModel } from "../src/testpage-scan";
@@ -134,6 +135,15 @@ describe("R1541: what every test can feel", () => {
     test(`${what}: every test is new`, () => {
       expect(moved(base(plain, { "X.al": was }), base(plain, { "X.al": now }))).toEqual(BOTH);
     });
+
+  test("code that a codeunit with a split header calls: every test is new", () => {
+    const app = (body: string) =>
+      base(plain, {
+        "X.al": splitHeader("Codeunit.Run(50110);"),
+        "H.al": `codeunit 50110 "Helper"\n{\n    trigger OnRun()\n    begin\n        ${body}\n    end;\n}\n`,
+      });
+    expect(moved(app("exit;"), app("Error('x');"))).toEqual(BOTH);
+  });
 });
 
 describe("R1573: the test project's files that are not AL", () => {
@@ -156,6 +166,8 @@ describe("R1573: the test project's files that are not AL", () => {
     buildFakeAppWithEntries({
       "NavxManifest.xml": "<Package/>",
       "resources/expected.xml": text,
+      // alc writes this one itself; it is never in the folder.
+      "Translations/T.g.xlf": "<xliff/>",
     });
 
   test("an edited resource, or a new one, gives another answer; a note beside the app does not", async () => {
@@ -185,6 +197,13 @@ describe("R1573: the test project's files that are not AL", () => {
   test("a folder or a package that cannot be read gives null, never an answer", async () => {
     expect(await testFilesDigest(join(tmpdir(), "lethal-r1573-none"), [])).toBeNull();
     expect(await testFilesDigest(project({}), [], new Uint8Array([1, 2, 3]))).toBeNull();
+    // One file whose contents cannot be read: `testFilesInApp` answers null and throws nothing.
+    const listed = spyOn(filesInAppModule, "testFilesInApp").mockResolvedValue(null);
+    try {
+      expect(await testFilesDigest(project({}), [])).toBeNull();
+    } finally {
+      listed.mockRestore();
+    }
   });
 
   test("it is in every test's digest, and the cause is named", () => {

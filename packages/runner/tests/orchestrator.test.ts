@@ -122,6 +122,7 @@ import {
 } from "../src/digest-inputs";
 import { discoverTests } from "../src/discovery";
 import { sha256 } from "../src/file-facts";
+import * as filesInAppModule from "../src/files-in-app";
 import { BASE_APPLICATION_ID } from "../src/hybrid-gate";
 // Namespace import purely so the two-batch test can `spyOn` `planArtifacts` — Bun's ESM
 // implementation makes that reach `runSession`'s own intra-module call site, which is the only way
@@ -1875,6 +1876,19 @@ describe("runSession", () => {
       for (const h of [recordedHash ?? "", ...snapshotHashes])
         expect(h).not.toContain("closed-world");
       store.close();
+    });
+
+    test("R1573: the test project's other files cannot be read: no digests, and the warning says why", async () => {
+      const read = spyOn(filesInAppModule, "testFilesDigest").mockResolvedValue(null);
+      try {
+        const { store, runId, digestWarning } = await r372Run(OLD_PKG);
+        expect(store.testDigests(runId)).toBeNull();
+        expect(digestWarning).toHaveLength(1);
+        expect(digestWarning[0]).toContain("files other than AL could not be read");
+        store.close();
+      } finally {
+        read.mockRestore();
+      }
     });
 
     test("a backend that publishes nothing (al-runner) still records the disk digests", async () => {
