@@ -59,11 +59,32 @@ The legs:
   from our copy in `/coord/cache/bc-service-files/` (its README.md has url, size, sha256 and date), checked by sha256
   (`al-runner-v3-service-file.ts`). The file missing or with another sha256: both read `unmeasurable`, by name.
   - Limit: the Microsoft packages of both legs stay 28.0; only the named build and its service file are 28.4.
-  - The update script runs both legs from the commit `current` was last gated on. After a change to them, run
-    `--regate <merge>` before the next update, or the next build is measured with the old legs.
+  - The update script runs both legs from the commit `current` was last gated on. Their files are in `V3_GATE_INPUT_FILES`
+    since R1577, so after a change to them the script first gates `current` again by itself. `--regate <merge>` does the
+    same at once.
   - A carried EM record (R1371) does not read the file again: its sha256 is part of EM's hashed code.
-- PR-680 (R1327 step 3 prerequisite), leg EM: run by the update script on a PASS only (after leg SC, never on a refresh
-  or a private gate, never changing the outcome) as `timeout <ECHO_MODE_TIMEOUT_S> bun scripts/al-runner-v3-echo-mode-facts.ts
+- R1577, `current` moves only when legs SC and EM matched too. Both run on the candidate, with its own sidecar, after the
+  gate's legs and before anything of the build is written.
+  - SC must read `matches`, and so must both EM keys. A reading that is missing, not run or `unmeasurable` makes the build
+    `held`: no `.gated`, no row, `current` stays. `diverged` on SC passes only when `current`'s own record reads `diverged`.
+  - The way out of such a hold is a change on master, then a rejudge. There is no switch. When a leg only could not run (no
+    network for the sidecar build, a timeout), gate `current` at a newer master commit (`--regate`), then rejudge. The block then says `COULD NOT RUN`, with why.
+  - A build that a leg or a known pair (R1484) holds still gets both readings. A `gate-fail` or `infra-fail` runs neither.
+  - A re-gate of `current` is never held by them: there is no build to stay on. It says so loudly.
+- R1577, the script's output ends with one block, `MUST READ`, in every mode that can move or re-gate `current`. Its first
+  line says whether there is something to read, and `!!` marks each such line:
+  - al-runner's own `warning:` lines that the last gate log of `current` does not have, in full. They are listed; they do
+    not hold a build.
+  - Legs SC and EM, key by key, beside what `current`'s record says.
+  - Fields of `current`'s record that the new record lacks, and facts that read `matches` there and do not now.
+  - How many other log lines differ, and where they are (`log-differences.txt`, beside the kept gate log). Times, durations,
+    ids, folders, build names and the values drawn from a seed are masked; counts are not, but for those on the two timing
+    lines of a leg.
+  - No log of `current`'s own binary to compare with: the block says so by name.
+  - A gate that did not end in a pass, a pass that did not move `current` because it is in use, a failed download, a track
+    that threw. A run that was killed prints no block at all: a missing block is itself a fault.
+- PR-680 (R1327 step 3 prerequisite), leg EM: run by the update script after leg SC (never on a refresh
+  or a private gate; since R1577 it can hold a candidate, see above) as `timeout <ECHO_MODE_TIMEOUT_S> bun scripts/al-runner-v3-echo-mode-facts.ts
   --bin <binary> --out <file> --assembly-dir <dir> ... --probe-assembly <name> --probe-type <type>`, on the build WITH its
   .NET sidecar beside it. It measures the large partner project's shape only: a daemon started with `--dotnet-sidecar <the build's own sidecar
   dll>` and one `--dotnet-assembly-dir` per folder of the gate's echo-mode entry (`<gate root>/echo-mode.config.json`:
@@ -353,7 +374,7 @@ The legs:
 - ISO (R857): does `runSelectedOnly` really run a test alone? One daemon, and a codeunit with a writer and a reader, `ISO_PROBE_AL`, added to a scratch copy of `fixtures/sandbox-order-tests` (a fixture file would move R-307's golden list).
   - A whole-codeunit entry must show the writer's date reach the reader: that control proves the probe can see a leak. Then each test as its own entry, with `runSelectedOnly`: the reader must not see it.
   - A build that accepted the field and ignored it would still give one row per entry, so `--isolate-tests` would read clean: this leg is what catches that. Any other reading is `gate-fail`.
-  - It is a default leg, outside `V3_GATE_LEGS`, so a build gated before it stays gated. On a build with no serve path it reads "not applicable".
+  - It is a default leg, and in `V3_GATE_LEGS` since R1577. On a build with no serve path it reads "not applicable".
 - DBM (PR-114a; pre-commitment `docs/superpowers/specs/2026-11-17-pr114a-batching-capability-facts.md`):
   - What it runs: `fixtures/sandbox-optin` and `-tests` (4 test codeunits, no OnRun) twice under serve-entries, once
     with `daemonBaseline` and once with the one-shot baseline. No fixture file is edited (R-307's golden list).
@@ -368,7 +389,7 @@ The legs:
   - Warning sets (`GATE_WARNINGS`, keys `dbm-daemon` and `dbm-oneshot`, one per session), observed: daemon `al-runner-v3-memory-guard` and `al-runner-v3-serve-flagged-unknown`; one-shot `[]`.
     Selector ids 77249/77248/77247 lie inside the target's id range (outside it alc rejects the app and all mutants read `error`).
     First live reading: 15 killed / 3 survived / 104 no-coverage over 122, identical in both sessions; daemon baseline 4 requests for 4 codeunits, 2 sampled.
-  - It is a default leg, outside `V3_GATE_LEGS`, as DB and DBI are.
+  - It is a default leg, and in `V3_GATE_LEGS` since R1577, as DB and DBI are.
 - DBI-W (PR-707, R1190; pre-commitment `docs/superpowers/specs/2026-11-25-pr434-per-test-baseline-spread.md` r3,
   outcome 3): two sessions inside leg DBI, run after DBI passes.
   - What it runs: `fixtures/sandbox-optin` and `-tests` (4 test codeunits of one test each, so 4 codeunit groups;
@@ -530,9 +551,9 @@ Each leg first checks its pre-committed table. A difference is `gate-fail`, and 
     1. On a candidate (`LETHAL_ALRUNNER_V3_CANDIDATE=1`), K does not run. Its value in the itest's leg summary is `"K":"skipped (candidate build)"`, and its reason goes into the log and the receipt lines. It is never silent.
     2. On a gated build, a K that is anything but a pass FAILS the itest, a skip included (`v3ItestFailures`). So K can never become an always-skipped leg.
   - **R938: every leg states its environment.** The gate passes `--environment saas` on every leg (the value the pinned tables were measured under; K states it in its `alRunnerV3` section), and prints `al-runner-v3 itest: environment <value> (every leg; R938)` after the LethAL line. `LETHAL_ITEST_V3_ENVIRONMENT=saas|onprem` sets it for every leg (any other value is refused by name); an `onprem` run is a measurement, not a pass against the frozen figures.
-  - **R586c: K can run on a candidate** with `LETHAL_ITEST_V3_K_ON_CANDIDATE=1` (any other value is refused by name). The itest then passes the test-only `alRunnerCandidate` seam to `buildBackend` (no CLI flag, no config key; `alRunnerV3.candidate` is rejected). With the variable set, a K skip on a candidate fails the itest. K is still outside `V3_GATE_LEGS`, and its result is read from the log, not the receipt.
+  - **R586c: K can run on a candidate** with `LETHAL_ITEST_V3_K_ON_CANDIDATE=1` (any other value is refused by name). The itest then passes the test-only `alRunnerCandidate` seam to `buildBackend` (no CLI flag, no config key; `alRunnerV3.candidate` is rejected). With the variable set, a K skip on a candidate fails the itest. K is still outside `V3_GATE_LEGS`; the update script reads it from the receipt itself and asks K `pass` of every candidate.
 
-  The update gate's receipt outcome reads only `V3_GATE_LEGS` (which now holds MO and WR, below).
+  The update gate's receipt outcome reads only `V3_GATE_LEGS`. Since R1577 that is every default leg but K: before, nine legs could be red and `current` still moved.
 
 ### Legs MO and WR (R602)
 
@@ -606,7 +627,7 @@ Pre-committed in `docs/superpowers/specs/2026-11-23-pr347-refused-cut-tail-defau
   - `IsSmall` `N <= 3`: `error` in TC-off; `survived` in TC-on and TC-alone.
 - **The "only alone" mark (PR-856, pre-committed 2026-12-14, before its first run):** `onlyAloneTests` is exactly 1 in TC-on (`IsSmall` `N <= 3`, which only `T5_IsSmallOne` covers) and absent in TC-off and TC-alone, judged by name. No verdict, no warning set and no other figure of this gate moves.
 - **Survivors marked as possibly false (R1530, pre-committed 2026-12-29, before its first run):** over the whole gate but leg SA exactly one survivor is marked, that same one in TC-on, and its mark names `T0_Refused`. No row of any other leg carries `[v3-refused-test-reached]`: no refused test of a gate fixture (TC, TS, RC) runs code of a mutant's procedure, and leg T refuses none on builds pinned with `refusedTests: 0`. A build that refuses leg T's Commit tests again can mark rows there, which fails the leg by name. No verdict and no score moves.
-- **A lost subject comes first (R1522):** when al-runner serves `T0_Refused` (in leg TS: `B4_Refused`), the session fails with "this build serves ...: the leg has no subject" (`lostSubject`), before its warning set and the judge.
+- **A lost subject comes first (R1522):** when al-runner serves `T0_Refused` (in leg TS: `B4_Refused`), the session reads `held` with "this build serves ...: the leg has no subject" (`lostSubject`), before its warning set and the judge. The build did nothing wrong, so a person decides (R1577).
 - **The leg fails by name** (`judgeTailcutLeg`, BEFORE the own-baseline compare), in order: `TC: no PR-250 cut` (TC-off or TC-on read 0 cut entries; it prints T0's evidence), `TC: the tail route did not run` (the stability notice does not name T1, T2, T3, T5, T6 and T7 stable and T4 unstable, or 0 tail alone calls under a mutant), `TC: packing did not run as pre-committed` (PR-393, (a3): TC-on's `packs` is not exactly 2, or `failedPacks` is not 0; `servedFromPack` is recorded only), then any row of the three tables, TC-on differing from TC-alone anywhere but `IsBig` `N >= 5`, and a tail kill without its note.
 - **Warning sets** (PREDICTED, from RC's `[]` and ISO's, never observed): `al-runner-v3/TC-off` `[al-runner-v3-baseline-refused-cut]`; `TC-on` that, `al-runner-v3-refused-cut-tail` and `alone-confirm`; `TC-alone` `[al-runner-v3-isolate-tests]`. A first-run difference is pre-committed in an amendment before the record run.
 - **The flip's side effects:** every default v3 run now carries ` refused-cut-tail` in its lending build and the key `v3RefusedCutTail` in its fingerprint, so rows lent by older builds no longer match and a `--resume` of an older run is refused by name (`refused-cut-tail-resume-refused`, naming `"refusedCutTail": false` as the way to resume it). Per-test, method-isolation and one-shot runs are tagged too, though no cut acts there.
@@ -748,7 +769,7 @@ The table and the counts were pre-committed in `itest/v3-stopped-alone-leg.ts` b
 - **Counts:** 1 test refused, 0 of unknown reach, 0 not tried alone, 5 reached, 5 marked. The console line `reach of stopped tests (R1530)` comes once, with 1 refused, 1 run alone, 1 passed.
 - **The baseline runs through a daemon,** as in a normal run with this transport: the step uses that daemon only. The second live run lacked the setting, so nothing was marked and the leg failed.
 - **Warning set:** none (predicted).
-- **When al-runner serves `S4`** (it has been asked to), the leg fails with "SA: this build serves Stopped Tests.S4_StoppedAtTheRead ...: the leg has no subject", before anything else. Give it another test that is refused because of an earlier one.
+- **When al-runner serves `S4`** (it has been asked to), the leg reads `held` with "SA: this build serves Stopped Tests.S4_StoppedAtTheRead ...: the leg has no subject", before anything else. Give it another test that is refused because of an earlier one.
 
 ## `--workers N` (R766 step b)
 

@@ -2,14 +2,13 @@
  * Leg SA (R1530): a test that al-runner stops at baseline because of an EARLIER test runs once alone, and marks the survivors
  * whose own statement it runs there. The leg WRITES the app into its scratch folder, as leg TS does. Every row here was
  * derived by hand before the first run. The first run had no stopped test, so the TESTS were changed; the rows were not.
- * Not in `V3_GATE_LEGS`.
  */
 import { survivorMark } from "../src/not-run-survivors";
 import type { SessionReport } from "../src/report";
 
 export const V3_SA_LEG = "SA";
 export const SA_IDS = { selectorId: 76449, controlId: 76448, tableId: 76447 } as const;
-/** The stopped test, as the report names it. When al-runner serves it, `lostSubject` fails the leg by that name. */
+/** The stopped test, as the report names it. When al-runner serves it, `lostSubject` holds the leg by that name. */
 export const SA_STOPPED_TEST = "Stopped Tests.S4_StoppedAtTheRead";
 
 const TARGET = {
