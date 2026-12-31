@@ -1206,6 +1206,9 @@ Leg T is judged against the committed alpha.2 baseline with the pinned keys over
   duplicate key, 4 TestPage, and R975's 6 Data Main `OnValidate` rows that read `no-coverage` by line attribution).
 
 ## History
+- 2026-12-31 (R1579: the note of a mutant whose only tests did not pass at baseline): **PASS, all 31 legs, at b2d7f56d8 on edge-aebcadde0,** as pre-committed: `Red`'s 5 rows in `CT-tests` and 5 in `CT-app` have the new
+  text, and every count of leg CT is the old one. The whole log equals that of the gate for R1585 (below) apart from times, folder names, random seeds
+  and the line on the fixtures' `.alpackages` (extracted in a new worktree, verified in the other). Log: `/coord/handoff/PR-1020/gate-v3-b2d7f56d8.log`.
 - 2026-12-31 (R1585, the full gate): **PASS, all 31 legs, at f7aa336c7 on edge-aebcadde0,** as pre-committed; leg C has 63 facts and `dotnet-refusal-parses` reads `matches`. Each session's report was
   kept (`LETHAL_ITEST_V3_REPORT_DIR`): all 45 equal those of the gate for R1583 (f0575db34, same build) per mutant. New in the log is one plain line per session, "A test that calls .NET will be refused in
   this run": the gate runs offline, and al-runner's cache has no .NET version for its BC builds. The warning `al-runner-v3-dotnet-refused` appears nowhere, since no leg's AL calls .NET.
