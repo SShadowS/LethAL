@@ -4699,7 +4699,7 @@ linuxOnly("R1586: the way back", () => {
   // Red: do not take the lock.
   test("--back and --forward-again refuse while a gate holds the lock", async () => {
     const w = await world();
-    await writeFile(join(root, ".gate.lock"), JSON.stringify({ pid: 1, startedAt: "x" }));
+    await writeFile(join(root, ".gate.lock"), JSON.stringify({ pid: otherPid(), startedAt: "x" }));
     const deps = { ...w.deps, procCmdline: async () => "bun scripts/al-runner-v3-update.ts" };
     await expect(goBack(deps, { ...word, folder: OLD })).rejects.toThrow("the gate lock is held");
     await expect(forwardAgain(deps, { ...word, commit: "91253f2d6" })).rejects.toThrow("lock");
