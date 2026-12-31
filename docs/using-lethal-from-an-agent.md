@@ -1525,9 +1525,10 @@ not known:
   depends on such a package with care: it was made with one version and not checked with the other.
   - Microsoft's packages are compared by version only, in one line.
   - For another package at the same version, the AL source is compared, when both packages hold it. A change in a layout, a permission file or
-    the manifest alone is not seen. Without source the line says that the content could not be compared.
-  - "Not known" is not "the same": an older report has no list, and neither has a run that could not prove its test app, or during
-    which another app was published to the server.
+    the manifest alone is not seen. Without source, or when al-runner had several packages of that version with other source, the line
+    says that the content could not be compared.
+  - "Not known" is not "the same": an older report has no list, and neither has a run that could not prove its test app, or that warned
+    `installed-apps-changed-during-run` at its end. The packages are read once, at the start: do not publish a package during a run.
 - **Use one LethAL for the al-runner run and the BC run** (R1574). `--confirm-from`, `confirm-merge`, `--hybrid-from` and `hybrid-merge`
   refuse another build (`confirm-lethal-mismatch`), a report from before R1574, and a run during which LethAL's own files changed. The
   message names both builds. Do not update LethAL while a run goes on: at the next build of a batch, `build-inputs-changed-during-run` then
