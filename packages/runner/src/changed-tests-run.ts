@@ -151,7 +151,8 @@ export interface BaselineCheck {
    * Asked mutant -> the tests that do not pass now and stand against "lost" (R1588). First, each one in a codeunit that made
    * the older kill. Then those that may reach the mutant: they covered it in the older run or in the probe, or the lines they
    * ran now, or those of their codeunit's start, reach it. Where nobody knows what a test ran, it counts when it is changed
-   * or new itself. A trigger is placed by its object, as everywhere in this check.
+   * or new itself. Last, a test whose missing lines hide the start of a codeunit where a passing test may reach the mutant.
+   * A trigger is placed by its object, as everywhere in this check.
    */
   readonly redCovers: ReadonlyMap<string, readonly TestMethodRef[]>;
   /**
@@ -314,7 +315,7 @@ export function checkAgainstBaseline(
   const edited = new Set(
     [...run.changed.changed.map((c) => c.ref), ...run.changed.added].map(testDigestKey),
   );
-  // A changed test that passes, but whose codeunit's start nobody knows: only the codeunit's first test could say it.
+  // Codeunits where a test passes, but nobody knows what the start ran: only the codeunit's first test could say it.
   const startLost = new Set(
     baseline
       .filter((r) => r.verdict.outcome === "pass" && now.blind.has(testDigestKey(r.ref)))
@@ -344,6 +345,9 @@ export function checkAgainstBaseline(
         .map((x) => x.codeunitName),
     ];
     if (killer !== undefined && names.some((n) => n === killer.codeunitName)) return true;
+    // The killer moved: it is gone from there, and a test with its name stands elsewhere.
+    if (killer !== undefined && !today.has(testDigestKey(killer)) && t.method === killer.method)
+      return true;
     // Nobody knows which one killed, or it took several: every codeunit that met the mutant then.
     const several = killer === undefined || isTogether(row);
     return (
@@ -364,9 +368,12 @@ export function checkAgainstBaseline(
       if (by !== "unknown" && by.includes(key)) return true;
       return edited.has(key) && (now.blind.has(key) || by === "unknown");
     };
+    // Another test of its codeunit passes and may reach the mutant by the start alone: nobody tried that one either.
+    const hidesStart = ({ codeunitId }: TestMethodRef) =>
+      startLost.has(codeunitId) && refs.some((w) => w.codeunitId === codeunitId && mayReach(w));
     const kills = killsOf.get(m.mutantId) ?? [];
     const covers = run.plan.ask.has(m.mutantId)
-      ? redRefs.filter((t) => mayReach(t) || kills.some((o) => besideKiller(o, t)))
+      ? redRefs.filter((t) => mayReach(t) || hidesStart(t) || kills.some((o) => besideKiller(o, t)))
       : [];
     if (covers.length > 0) redCovers.set(m.mutantId, covers);
     const reaches = run.plan.reached.has(m.mutantId)

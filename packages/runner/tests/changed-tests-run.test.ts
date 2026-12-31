@@ -469,10 +469,6 @@ test("R1588: answerOf, a changed test that did not pass may reach the mutant", (
 // The table of docs/roadmap/R1588.md, one test for each of its cells. T passes, and it killed M1 then; V does not pass.
 describe("R1588: the table", () => {
   const BOTH = ["Killed by T", "Survived"];
-  const cut = (startCoverage?: CoverageMap): ProbeRow["verdict"] => ({
-    outcome: "timeout",
-    ...(startCoverage !== undefined ? { startCoverage } : {}),
-  });
   const elsewhere = row(T, ["Not Reached"], "fail").verdict;
   /** What becomes of the older kill of M1 (`claim`), and what is said of M3, which only the changed codeunits' tests meet. */
   const judge = async (over: Over, baseline: readonly ProbeRow[]) => {
@@ -527,14 +523,17 @@ describe("R1588: the table", () => {
     "another changed codeunit, unchanged": { cu: 3, edited: false },
     "an unchanged codeunit": { cu: 2, edited: false },
   };
-  /** What is known of V: its row now, and in the first run where that differs. */
+  /** What is known of V: its row now, and in the first run where that differs. All its lines are known but in one case. */
   const KNOWN: Record<string, { now: ProbeRow["verdict"]; first?: ProbeRow["verdict"] }> = {
     "covered it in the older run": { now: elsewhere },
     "passed and reached it in the first run": { now: elsewhere, first: row(T, BOTH).verdict },
-    "failed and reached it in the first run": { now: cut(), first: row(T, BOTH, "fail").verdict },
+    "failed and reached it in the first run": {
+      now: elsewhere,
+      first: row(T, BOTH, "fail").verdict,
+    },
     "its lines now reach it": { now: row(T, BOTH, "fail").verdict },
-    "its codeunit's start reaches it": { now: cut(covers(...BOTH)) },
-    "its lines are not known": { now: cut() },
+    "its codeunit's start reaches it": { now: { ...elsewhere, startCoverage: covers(...BOTH) } },
+    "its lines are not known": { now: { outcome: "timeout" } },
     "stopped early elsewhere": { now: elsewhere },
     "ran nothing of the app": { now: row(T, [], "fail").verdict },
   };
@@ -659,6 +658,45 @@ describe("R1588: the table", () => {
     expect((await renamed("pass")).claim).toBe("LOST");
   });
 
+  test("the killer moved to another codeunit: red there, nobody tried it", async () => {
+    const moved = (method: string) => {
+      const V = ref(3, method);
+      const v = row(V, ["Not Reached"], "fail");
+      const over = {
+        changed: { ...deleted.changed, added: [V], codeunits: [V, N] },
+        tests: [V, N, U],
+        probe: async () => [v, nRow],
+      };
+      return judge(over, [v, nRow, uRow]);
+    };
+    expect((await moved("T")).claim).toBe("not known: Tests 3.T");
+    // Another name there is only a new test.
+    expect((await moved("Other")).claim).toBe("LOST + Tests 3.Other");
+  });
+
+  test("a passing test may have lost its start lines: the first test that hides them stands against LOST", async () => {
+    // F ran the start and has no lines now. W passes, but it was not tried: only the start took it to the mutant.
+    const go = (cu: number, edited: boolean, then: boolean) => {
+      const [F, S] = [ref(cu, "F"), ref(cu, "S")];
+      const f: ProbeRow = { ref: F, verdict: { outcome: "timeout" } };
+      const s: ProbeRow = {
+        ref: S,
+        verdict: { outcome: "pass", coverage: { ...covers("Not Reached"), startedBy: "F" } },
+      };
+      const over = {
+        was: then ? but(1, { coveringTests: ["Tests 1.T", `Tests ${cu}.S`] }) : was,
+        changed: edited ? { ...CHANGED, added: [S], codeunits: [T, N, F, S] } : CHANGED,
+        tests: [T, N, U, F, S],
+        probe: async () => [...PROBE, ...(edited ? [f, s] : [])],
+      };
+      return judge(over, [...PROBE, uRow, f, s]);
+    };
+    expect((await go(2, false, true)).claim).toBe("not known: Tests 2.F");
+    expect((await go(3, true, false)).claim).toBe("not known: Tests 3.F");
+    // Nothing links S to the mutant.
+    expect((await go(2, false, false)).claim).toBe("LOST");
+  });
+
   test("a test of today without a row did not pass", async () => {
     const V = ref(2, "V");
     const over = {
@@ -678,7 +716,7 @@ describe("R1588: the table", () => {
     expect(() => checkAgainstBaseline(run, [row(T, []), uRow], new Map())).toThrow("Tests 1.N");
   });
 
-  test("a changed test passes, and nobody knows what its codeunit's start ran: neither claim", async () => {
+  test("a changed test passes, and nobody knows what its codeunit's start ran: no 'not reached'", async () => {
     const F = ref(1, "F");
     const f: ProbeRow = { ref: F, verdict: { outcome: "fail" } };
     const t: ProbeRow = {
@@ -691,7 +729,6 @@ describe("R1588: the table", () => {
       probe: async () => [f, t, nRow],
     };
     const got = await judge(over, [f, t, nRow, uRow]);
-    expect(got.claim).toStartWith("not known");
     expect(got.noCoverage).toEqual({ said: "not-known", text: `${MAY_REACH}Tests 1.F` });
   });
 

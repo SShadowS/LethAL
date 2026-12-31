@@ -63,7 +63,9 @@ function sectionOf(name: Changed): ChangedTestsRecord {
     return { row: { ...placed(site), was: "kill" as const, mutants: ["M1"], killer }, state };
   });
   const settled = older.flatMap(({ row, state }): ChangedTestsOlder["settled"] => {
-    if (state === "not-killed") return [{ ...row, now: "not-killed" as const }];
+    const beside = /^not-killed \(beside: (.*)\)$/.exec(state)?.[1];
+    if (beside !== undefined)
+      return [{ ...row, now: "not-killed" as const, redTests: beside.split(", ") }];
     const by = /^killed by (.*)$/.exec(state)?.[1];
     return by === undefined ? [] : [{ ...row, now: "killed" as const, by }];
   });
@@ -96,9 +98,10 @@ function sectionOf(name: Changed): ChangedTestsRecord {
       const by = /^killed by (.*)$/.exec(says)?.[1];
       const at = { ...placed(site), mutantCode: "M1" };
       if (by !== undefined) return { site: at, answer: "killed" as const, killingTest: by };
-      return says === "in doubt"
-        ? { site: at, answer: "not-known" as const, why: `${UNSURE}${NOTE}` }
-        : { site: at, answer: "not-killed" as const };
+      if (says === "in doubt")
+        return { site: at, answer: "not-known" as const, why: `${UNSURE}${NOTE}` };
+      const note = /^not-killed \(note: (.*)\)$/.exec(says)?.[1];
+      return { site: at, answer: "not-killed" as const, ...(note !== undefined ? { note } : {}) };
     }),
     older: {
       kills: t.kills,
@@ -221,6 +224,19 @@ describe("leg CT of the v3 gate: --changed-tests", () => {
       judged(name, (o) => ({ ...o, settled: [...o.settled, ...o.settled.slice(0, 1)] })),
     ).toEqual(["CT-tests, the older kills: a site stands twice"]);
     expect(judge(name, { ...c, answers: c.answers.slice(1) })).toHaveLength(1);
+  });
+
+  test("R1588: a lost kill or an answer that does not name the changed test that failed, fails", () => {
+    for (const name of LATER) {
+      const c = sectionOf(name);
+      const lost = judged(name, (o) => ({
+        ...o,
+        settled: o.settled.map(({ redTests: _r, ...r }) => r),
+      }));
+      expect(lost).toHaveLength(5);
+      const answers = c.answers.map(({ note: _n, ...a }) => a);
+      expect(judge(name, { ...c, answers })).toHaveLength(3);
+    }
   });
 
   // Red: take one fact out of the judge, or one of its three row tables. The live leg would stay green: the product is right today.

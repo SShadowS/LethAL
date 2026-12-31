@@ -196,7 +196,8 @@ report, not a score: `mutationScore` is null.
     order, or if a test that does not pass may reach the mutant (R1588). An unchanged test of another codeunit whose coverage
     is not known counts there only if it covered the mutant in the older run, or in this run's first run of the changed
     codeunits. A deleted test does not stand in the way: if every test that is left passes and none kills, the kill is
-    `lost`. `redTests` beside a lost kill names changed or new tests that stopped early in other code: whether
+    `lost`. `lost` can still be wrong in two cases, if the test stops early now: the test that killed it was moved to
+    another codeunit and renamed, or its codeunit got a new id and a new name in one go. `redTests` beside a lost kill names changed or new tests that stopped early in other code: whether
     they reach the mutant is not known, so repair them before you write a new test.
   - `inDoubt`: perhaps lost (R1570). No covering test that passes kills it any more, but a test that al-runner refused runs
     code of its procedure and may still kill it on a BC server. `older.inDoubt` names each one, with the refused tests in
@@ -220,7 +221,7 @@ report, not a score: `mutationScore` is null.
   ```
 - `changedTests.answers` holds the other mutants the changed tests reach, measured with those tests alone. `not-killed`
   is not a survivor, because the other tests were not asked. If a changed test does not pass, `note` names it
-  beside `not-killed`, and no mutant is `not-reached`: the answer is `not-known`, for that test stopped early (R1588).
+  beside `not-killed`, and instead of `not-reached` the answer is `not-known`, for that test stopped early (R1588).
 - `changedTests.planned.changed[].kills` of 0 means the older run cannot say whether that test became weaker: it only
   recorded the first test that killed each mutant.
 - `changedTests.planned.plan.left` and `changedTests.checked.left` name mutants it did not measure and why. Those no
