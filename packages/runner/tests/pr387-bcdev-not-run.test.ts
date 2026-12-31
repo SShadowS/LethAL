@@ -29,7 +29,11 @@ const CAPS_V3: BackendCapabilities = {
 };
 const CAPS_BC: BackendCapabilities = { ...CAPS_V3, kind: "bcdev", authoritative: true };
 
-const BC_SENTENCE = (survivors: number, tests: number) =>
+/** R1583: the sentence of a report of now. It names no backend, and never sends a row measured on BC to BC. */
+const SENTENCE =
+  "Of 2 survivors: 0 reached by a test that judged nothing, 0 near one, 2 not known, because 1 test(s) was not run. Such a test kills nothing, so a survivor that only it would kill is false. Get those tests to run and pass";
+/** The sentence that a report written before R1583 still gets. */
+const OLDER_BC_SENTENCE = (survivors: number, tests: number) =>
   `${survivors} survivors, all in a run with ${tests} ${tests === 1 ? "test" : "tests"} BC could not run at baseline in LethAL's session (TestPage or permission refusals, timed out or stopped; such a test kills nothing, so a survivor only it would kill is unknown)`;
 
 interface Base {
@@ -79,6 +83,7 @@ function build(
   baseline: readonly Base[],
   verdicts: readonly Verdict[] = SURV,
 ): SessionReport {
+  const red = baseline.flatMap((v) => (v.outcome === "pass" ? [] : [v.name]));
   const events: RunEventInput[] = [
     {
       type: "mutation-set-generated",
@@ -124,6 +129,9 @@ function build(
       unplaceableCount: 0,
       unplaceableMutants: [],
     },
+    ...(red.length > 0
+      ? [{ type: "unjudged-tests" as const, batchIndex: 0, tests: red, rows: [] }]
+      : []),
     ...verdicts.map(
       (verdict, i): RunEventInput => ({
         type: "mutant-scored",
@@ -150,14 +158,18 @@ describe("PR-387 test 1: the refused class and its negative twin", () => {
     const r = build(CAPS_BC, [PASS, REFUSED]);
     expect(r.notRunAtBaseline).toEqual([REFUSED.name]);
     expect(r.validity.caveats).toContain("survivors-beside-unrun-tests");
-    expect(r.survivorsBesideUnrunTests).toEqual({ survivors: 2, notRunTests: 1 });
-    expect(renderConsole(r)).toContain(BC_SENTENCE(2, 1));
+    expect(r.survivorsBesideUnrunTests).toEqual({
+      survivors: 2,
+      notRunTests: 1,
+      unjudged: { reached: 0, nearby: 0, notKnown: 2, notRunTests: 1, failedTests: 0 },
+    });
+    expect(renderConsole(r)).toContain(SENTENCE);
   });
   test("that row's class removed (a skip of no known origin still counts; a pass does not)", () => {
     const r = build(CAPS_BC, [PASS, { ...REFUSED, outcome: "pass", classification: [] }]);
     expect(r.notRunAtBaseline).toEqual([]);
     expect(r.validity.caveats).not.toContain("survivors-beside-unrun-tests");
-    expect(renderConsole(r)).not.toContain("could not run at baseline");
+    expect(renderConsole(r)).not.toContain("judged nothing");
   });
 });
 
@@ -189,10 +201,12 @@ describe("PR-387 test 2: each counted class alone gives the caveat", () => {
 });
 
 describe("PR-387 test 3: not counted", () => {
-  test("a test that FAILED by assertion: [] and no caveat", () => {
+  test("a test that FAILED by assertion is not in the not-run list; R1583 counts it beside that list", () => {
     const r = build(CAPS_BC, [PASS, FAILED]);
     expect(r.notRunAtBaseline).toEqual([]);
-    expect(r.validity.caveats).not.toContain("survivors-beside-unrun-tests");
+    expect(r.failedAtBaseline).toEqual([FAILED.name]);
+    expect(r.validity.caveats).toContain("survivors-beside-unrun-tests");
+    expect(renderConsole(r)).toContain("because 1 test(s) did not pass at this run's baseline.");
   });
   test("stale-test-app alone, and a plain error", () => {
     expect(isBcdevNotRunBaselineRow({ outcome: "error", classification: ["stale-test-app"] })).toBe(
@@ -232,7 +246,7 @@ describe("PR-387 test 4: only kills, errors and no-coverage", () => {
 
 describe("PR-387 test 5: an older report and an empty one", () => {
   const yes = build(CAPS_BC, [PASS, REFUSED]);
-  const { notRunAtBaseline: _a, survivorsBesideUnrunTests: _b, ...old } = yes;
+  const { notRunAtBaseline: _a, failedAtBaseline: _f, survivorsBesideUnrunTests: _b, ...old } = yes;
 
   test("no field: 'not recorded' in the console, notRunLine and explain", () => {
     expect(notRunSurvivors(old, old.counts)).toBeUndefined();
@@ -265,17 +279,21 @@ describe("PR-387 tests 6 and 7: sharingACodeunit and the sentence, both directio
     expect(v3.survivorsBesideUnrunTests).toHaveProperty("sharingACodeunit");
   });
   test("each backend prints its own sentence and not the other's", () => {
-    const bc = renderConsole(build(CAPS_BC, [PASS, REFUSED]));
-    expect(bc).toContain(BC_SENTENCE(2, 1));
-    expect(bc).not.toContain("v3 did not run");
-    const v3 = renderConsole(
-      build(CAPS_V3, [
-        PASS,
-        row("Refused", { outcome: "error", failureMessage: "NotRun: out-of-scope: needs a thing" }),
-      ]),
-    );
-    expect(v3).toContain("tests v3 did not run at baseline".replace("tests ", "test "));
-    expect(v3).not.toContain("BC could not run");
+    const v3Report = build(CAPS_V3, [
+      PASS,
+      row("Refused", { outcome: "error", failureMessage: "NotRun: out-of-scope: needs a thing" }),
+    ]);
+    const bcReport = build(CAPS_BC, [PASS, REFUSED]);
+    expect(renderConsole(bcReport)).not.toContain("or run this app on BC");
+    expect(renderConsole(v3Report)).toContain(`${SENTENCE}, or run this app on BC`);
+
+    // A report written before R1583.
+    const older = (r: SessionReport) =>
+      renderConsole({ ...r, survivorsBesideUnrunTests: { survivors: 2, notRunTests: 1 } });
+    expect(older(bcReport)).toContain(OLDER_BC_SENTENCE(2, 1));
+    expect(older(bcReport)).not.toContain("v3 did not run");
+    expect(older(v3Report)).toContain("1 test v3 did not run at baseline");
+    expect(older(v3Report)).not.toContain("BC could not run");
   });
   test("v3's predicate is untouched by the bcdev one", () => {
     expect(isNotRunBaselineRow({ outcome: "skip" })).toBe(false);

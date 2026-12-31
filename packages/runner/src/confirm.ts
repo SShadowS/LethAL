@@ -31,6 +31,7 @@ import {
 } from "./al-runner-v3-backend";
 import { type BackendKind, isBcdev } from "./backend";
 import type { LethalBuild } from "./build-info";
+import { SURVIVING_VERDICTS } from "./equivalence-marks";
 import type { OtherFiles } from "./files-in-app";
 import { resolveKiller } from "./hybrid-gate";
 import { keyOf } from "./mutant-key";

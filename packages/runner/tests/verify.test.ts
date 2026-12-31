@@ -2845,6 +2845,35 @@ describe("C02-09: gap ids", () => {
       expect.stringContaining("1 test(s) were not green in run 1's baseline"),
     ]);
     expect(lines.join("\n")).toContain("not run: Excl.X.");
+
+    // R1583: no row had a doubt before; now Excl.X gives one. Without the batch's snapshot nothing ties it to the mutant.
+    expect(green.results.map((r) => r.unjudged)).toEqual([undefined]);
+    expect(out.results.map((r) => r.unjudged)).toEqual([{ state: "not-known" }]);
+    // With the snapshot its coverage does: `entry` mutates codeunit 50000's Post. The exit code stays. Red: read no snapshot.
+    const ref = { codeunitId: 50101, codeunitName: "Excl", method: "X" };
+    const member = { objectType: "Codeunit", objectId: 50000, procedure: "Post" };
+    w.store.recordBaselineSnapshot({
+      runId: 1,
+      batchIndex: 0,
+      batchHash: "b",
+      testAppHash: "t",
+      baseline: [
+        {
+          ref,
+          verdict: {
+            ref,
+            outcome: "fail",
+            durationMs: 1,
+            coverage: { granularity: "procedure", entries: [member] },
+          },
+        },
+      ],
+    });
+    const reached = await w.verify(["0/M0001"]);
+    expect(reached.results.map((r) => r.unjudged)).toEqual([
+      { state: "reached", failed: ["Excl.X"] },
+    ]);
+    expect(reached.exitCode).toBe(out.exitCode);
     w.store.close();
   });
 

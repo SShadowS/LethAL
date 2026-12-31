@@ -1551,6 +1551,35 @@ describe("mergeConfirmation: PR-381 (R1197) survivors beside tests v3 did not ru
     expect(c.confirmationVersion).toBe(2);
   });
 
+  // R1583. Red: take al-runner's state for every row, or count the rows BC settled.
+  test("R1583: a row says what the backend that settled it says; the totals count the rows BC did not settle", () => {
+    const own: MutantOutcome["unjudged"][] = [
+      { state: "reached", notRun: ["Z.T"] },
+      { state: "nearby", notRun: ["Z.T"] },
+      { state: "reached", failed: ["Z.F"] },
+      { state: "not-known" },
+      undefined,
+    ];
+    const onBc = { state: "nearby", failed: ["B.F"] } as const;
+    const p = pair({
+      v3: rows.map((r, i) => ({ ...r, ...(own[i] !== undefined ? { unjudged: own[i] } : {}) })),
+      bc: { ...bc, 1: { ...bc[1], unjudged: onBc } },
+      bcExtra: { baselinePassed: ["Other.t"] },
+    });
+    const c = merge({
+      ...p,
+      v3: { ...p.v3, notRunAtBaseline: ["Z.T"], failedAtBaseline: ["Z.F"] } as SessionReport,
+    });
+    expect(c.mutants.map((m) => m.unjudged)).toEqual([undefined, onBc, own[2], own[3], undefined]);
+    expect(c.totals.survivorsBesideUnrunTests).toMatchObject({
+      survivors: 2,
+      unjudged: { reached: 1, nearby: 0, notKnown: 1, notRunTests: 1, failedTests: 1 },
+    });
+    expect(c.totals.provenance).toContain(
+      "because 1 test(s) was not run and 1 test(s) did not pass at this run's baseline.",
+    );
+  });
+
   // PR-856 (R1406): the marked row BC settled (0) is not counted, the one BC could not measure (2) is.
   test("onlyAloneTests is recomputed over the survivors still measured by v3", () => {
     const marked = `${NOTE} ${ONLY_ALONE_NOTE}`;

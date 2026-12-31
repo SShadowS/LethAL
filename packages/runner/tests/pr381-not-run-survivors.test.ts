@@ -141,6 +141,21 @@ function build(
       unplaceableMutants: [],
     });
   }
+  // R1583: the row with the nearby tag stands near the first such test; coverage off gives no near.
+  const red = [...new Set(baseline.flatMap((v) => (v.outcome === "pass" ? [] : [v.name])))].sort();
+  if (red.length > 0) {
+    events.push({
+      type: "unjudged-tests",
+      batchIndex: 0,
+      tests: red,
+      rows:
+        caps.coverageOffFiles !== undefined
+          ? []
+          : rows
+              .filter((r) => r.failureNote?.includes(TAG))
+              .map((r) => ({ mutantId: r.id, near: [0] })),
+    });
+  }
   for (const r of rows) {
     events.push({
       type: "mutant-scored",
@@ -165,10 +180,33 @@ const ROWS: readonly Row[] = [
   { id: "M0003", verdict: "killed" },
 ];
 
-const SENT_TAGGED =
+/** R1583: the sentence of a report of now, on al-runner. */
+const sentence = (counts: string, because: string) =>
+  `Of ${counts}, because ${because}. Such a test kills nothing, so a survivor that only it would kill is false. Get those tests to run and pass, or run this app on BC`;
+const SENT_TAGGED = sentence(
+  "2 survivors: 0 reached by a test that judged nothing, 1 near one, 1 not known",
+  "1 test(s) was not run",
+);
+const COUNTS_TAGGED = {
+  survivors: 2,
+  notRunTests: 1,
+  sharingACodeunit: 1,
+  unjudged: { reached: 0, nearby: 1, notKnown: 1, notRunTests: 1, failedTests: 0 },
+};
+/** The sentence that a report written before R1583 still gets. */
+const SENT_OLDER =
   "2 survivors, all in a run with 1 test v3 did not run at baseline (refused, timed out or stopped; such a test kills nothing, so a survivor only it would kill is unknown); 1 carry the nearby tag (a hint, not a bound)";
-const SENT_NO_HINT =
-  "2 survivors, all in a run with 1 test v3 did not run at baseline (refused, timed out or stopped; such a test kills nothing, so a survivor only it would kill is unknown)";
+
+/** `r` as LethAL wrote it before R1583. */
+function older(r: SessionReport): SessionReport {
+  const { failedAtBaseline: _f, survivorsBesideUnrunTests: s, ...rest } = r;
+  const { unjudged: _u, ...counts } = s ?? { survivors: 0, notRunTests: 0 };
+  return {
+    ...rest,
+    mutants: r.mutants.map(({ unjudged: _, ...m }) => m),
+    ...(s !== undefined ? { survivorsBesideUnrunTests: counts } : {}),
+  } as SessionReport;
+}
 
 describe("R1451: no-coverage beside tests that did not run at baseline", () => {
   const LOOK =
@@ -237,13 +275,15 @@ describe("PR-381 the report", () => {
     const r = build(CAPS_V3, [PASS, REFUSED_ROW], ROWS);
     expect(r.notRunAtBaseline).toEqual([REFUSED]);
     expect(r.validity.caveats).toContain("survivors-beside-unrun-tests");
-    expect(r.survivorsBesideUnrunTests).toEqual({
-      survivors: 2,
-      notRunTests: 1,
-      sharingACodeunit: 1,
-    });
+    expect(r.survivorsBesideUnrunTests).toEqual(COUNTS_TAGGED);
     expect(notRunSentence(r.survivorsBesideUnrunTests as never)).toBe(SENT_TAGGED);
     expect(renderConsole(r)).toContain(SENT_TAGGED);
+  });
+
+  test("1a: a report written before R1583 keeps its own sentence", () => {
+    const text = renderConsole(older(build(CAPS_V3, [PASS, REFUSED_ROW], ROWS)));
+    expect(text).toContain(SENT_OLDER);
+    expect(text).not.toContain("judged nothing");
   });
 
   test("1b: a timed out baseline test and a stopped one count too", () => {
@@ -326,24 +366,30 @@ describe("PR-381 the report", () => {
     expect(r.validity.caveats).not.toContain("survivors-beside-unrun-tests");
     expect(r.survivorsBesideUnrunTests).toBeUndefined();
     expect(r.mutants.map((m) => m.verdict)).toEqual(["killed", "error", "no-coverage"]);
-    expect(renderConsole(r)).not.toContain("did not run at baseline");
+    expect(renderConsole(r)).not.toContain("judged nothing");
   });
 
-  test("3: survivors and only a test that ran and FAILED: no caveat, the field is written empty", () => {
+  test("3: survivors and only a test that ran and FAILED: R1583 gives the caveat; the not-run field is written empty", () => {
     const r = build(CAPS_V3, [PASS, FAILED_ROW], ROWS);
     expect(r.notRunAtBaseline).toEqual([]);
-    expect(r.validity.caveats).not.toContain("survivors-beside-unrun-tests");
-    expect(r.survivorsBesideUnrunTests).toBeUndefined();
-    expect(renderConsole(r)).not.toContain("did not run at baseline");
+    expect(r.failedAtBaseline).toEqual([FAILED_ROW.name]);
+    expect(r.validity.caveats).toContain("survivors-beside-unrun-tests");
+    expect(r.survivorsBesideUnrunTests).toEqual({
+      ...COUNTS_TAGGED,
+      notRunTests: 0,
+      unjudged: { ...COUNTS_TAGGED.unjudged, notRunTests: 0, failedTests: 1 },
+    });
+    expect(renderConsole(r)).toContain("because 1 test(s) did not pass at this run's baseline.");
     expect(renderConsole(r)).not.toContain(NOT_RECORDED_TEXT);
   });
 
-  test("4: bcdev, test 1's fixture: v3's refusal TEXT is not a bcdev class, so the field is written empty (PR-387 fills it by classification)", () => {
+  test("4: bcdev, test 1's fixture: v3's refusal TEXT is not a bcdev class, so the test counts as failed (PR-387 goes by classification)", () => {
     const r = build(CAPS_BC, [PASS, REFUSED_ROW], ROWS);
-    expect(r.validity.caveats).not.toContain("survivors-beside-unrun-tests");
     expect(r.notRunAtBaseline).toEqual([]);
-    expect(r.survivorsBesideUnrunTests).toBeUndefined();
-    expect(renderConsole(r)).not.toContain("did not run at baseline");
+    expect(r.failedAtBaseline).toEqual([REFUSED]);
+    // R1583: a row measured on BC is not sent to BC.
+    expect(renderConsole(r)).toContain("Get those tests to run and pass");
+    expect(renderConsole(r)).not.toContain("or run this app on BC");
   });
 
   test("5: the hint counts survivors that carry the tag, whatever the codeunit's name holds", () => {
@@ -373,19 +419,21 @@ describe("PR-381 the report", () => {
       notRunTests: 1,
       sharingACodeunit: 3,
       onlyAloneTests: 2,
+      unjudged: { reached: 0, nearby: 3, notKnown: 0, notRunTests: 1, failedTests: 0 },
     });
-    expect(renderConsole(r)).toContain(
+    expect(renderConsole(older(r))).toContain(
       "; check first the 2 whose failureNote in the run report holds [v3-only-alone-tests]: only tests that ran alone cover them",
     );
     const none = build(CAPS_V3, [PASS, REFUSED_ROW], ROWS);
     expect(none.survivorsBesideUnrunTests).not.toHaveProperty("onlyAloneTests");
-    expect(renderConsole(none)).not.toContain("check first");
+    expect(renderConsole(older(none))).not.toContain("check first");
     // Coverage off: the mark is still written, so it is still counted (absent means none).
     const off = build({ ...CAPS_V3, coverageOffFiles: ["a.al"] }, [PASS, REFUSED_ROW], rows);
     expect(off.survivorsBesideUnrunTests).toEqual({
       survivors: 3,
       notRunTests: 1,
       onlyAloneTests: 2,
+      unjudged: { reached: 0, nearby: 0, notKnown: 3, notRunTests: 1, failedTests: 0 },
     });
   });
 
@@ -422,6 +470,7 @@ describe("PR-381 the report", () => {
         unplaceableCount: 0,
         unplaceableMutants: [],
       },
+      { type: "unjudged-tests", batchIndex: 0, tests: [REFUSED], rows: [] },
       {
         type: "mutant-carried",
         mutant: mutant("M0001"),
@@ -438,6 +487,7 @@ describe("PR-381 the report", () => {
       survivors: 1,
       notRunTests: 1,
       sharingACodeunit: 0,
+      unjudged: { reached: 0, nearby: 0, notKnown: 1, notRunTests: 1, failedTests: 0 },
     });
   });
 
@@ -448,26 +498,32 @@ describe("PR-381 the report", () => {
       survivors: 1,
       notRunTests: 1,
       sharingACodeunit: 0,
+      unjudged: { reached: 0, nearby: 0, notKnown: 1, notRunTests: 1, failedTests: 0 },
     });
     expect(r.validity.caveats).toContain("survivors-beside-unrun-tests");
   });
 
   test("8: coverage off: the caveat, without sharingACodeunit", () => {
     const r = build({ ...CAPS_V3, coverageOffFiles: ["a.al"] }, [PASS, REFUSED_ROW], ROWS);
-    expect(r.survivorsBesideUnrunTests).toEqual({ survivors: 2, notRunTests: 1 });
-    expect(renderConsole(r)).toContain(SENT_NO_HINT);
-    expect(renderConsole(r)).not.toContain("carry the nearby tag");
+    expect(r.survivorsBesideUnrunTests).toEqual({
+      survivors: 2,
+      notRunTests: 1,
+      unjudged: { reached: 0, nearby: 0, notKnown: 2, notRunTests: 1, failedTests: 0 },
+    });
+    expect(renderConsole(r)).toContain("0 near one, 2 not known");
+    expect(renderConsole(older(r))).not.toContain("carry the nearby tag");
   });
 
   test('a narrowed run says "of this session\'s tests"', () => {
     const r = build(CAPS_V3, [PASS, REFUSED_ROW], ROWS, { testsOnly: ["test/Posting/**"] });
-    expect(renderConsole(r)).toContain(
+    expect(renderConsole(r)).toContain("because 1 of this session's tests was not run.");
+    expect(renderConsole(older(r))).toContain(
       "2 survivors, all in a run with 1 of this session's tests v3 did not run at baseline (refused, timed out or stopped; such a test kills nothing, so a survivor only it would kill is unknown); 1 carry the nearby tag (a hint, not a bound)",
     );
   });
 
   test("an older al-runner-v3 report with survivors and no field: not recorded, never silence", () => {
-    const r = build(CAPS_V3, [PASS, REFUSED_ROW], ROWS);
+    const r = older(build(CAPS_V3, [PASS, REFUSED_ROW], ROWS));
     const { notRunAtBaseline: _a, survivorsBesideUnrunTests: _b, ...old } = r;
     expect(notRunSurvivors(old, old.counts)).toBeUndefined();
     expect(renderConsole(old as SessionReport)).toContain(NOT_RECORDED_TEXT);
@@ -479,7 +535,7 @@ describe("PR-381 the report", () => {
 
 describe("PR-381 the rule is backend-neutral (PR-387 fills the field for bcdev)", () => {
   test("a bcdev report WITH notRunAtBaseline filled by hand and survivors gets the caveat counts", () => {
-    const r = build(CAPS_BC, [PASS, REFUSED_ROW], ROWS);
+    const { survivorsBesideUnrunTests: _s, ...r } = older(build(CAPS_BC, [PASS, REFUSED_ROW], ROWS));
     expect(r.notRunAtBaseline).toEqual([]);
     const byHand = { ...r, notRunAtBaseline: [REFUSED] };
     // PR-387: bcdev has no nearby-tag count, so `sharingACodeunit` is omitted.
@@ -487,15 +543,15 @@ describe("PR-381 the rule is backend-neutral (PR-387 fills the field for bcdev)"
     expect(notRunLine(byHand)).toContain("BC could not run at baseline");
   });
   test("a bcdev report without the field says 'not recorded' (PR-387), never silence", () => {
-    const r = build(CAPS_BC, [PASS, REFUSED_ROW], ROWS);
-    const { notRunAtBaseline: _a, ...old } = r;
+    const r = older(build(CAPS_BC, [PASS, REFUSED_ROW], ROWS));
+    const { notRunAtBaseline: _a, survivorsBesideUnrunTests: _s, ...old } = r;
     expect(notRunLine(old)).toBe(NOT_RECORDED_TEXT);
   });
 });
 
 describe("PR-381 test 9: every surface, and its negative twin", () => {
   const yes = build(CAPS_V3, [PASS, REFUSED_ROW], ROWS);
-  const no = build(CAPS_V3, [PASS, FAILED_ROW], ROWS);
+  const no = build(CAPS_V3, [PASS], ROWS); // R1583: a test that failed gives the sentence too
 
   test("console: the line under the score, with the R844 range and the withheld line", () => {
     const withErrors = (r: SessionReport): SessionReport => ({
@@ -511,7 +567,7 @@ describe("PR-381 test 9: every surface, and its negative twin", () => {
     );
     const range = lines.find((l) => l.includes("had they run, it would read"));
     expect(range).toContain(`Its survivors: ${SENT_TAGGED}.`);
-    expect(renderConsole(withErrors(no))).not.toContain("did not run at baseline");
+    expect(renderConsole(withErrors(no))).not.toContain("judged nothing");
   });
 
   test("readers print the STORED field, not a recomputation (S2)", () => {
@@ -541,12 +597,12 @@ describe("PR-381 test 9: every surface, and its negative twin", () => {
       .split("\n")
       .find((l) => l.includes("are withheld kills"));
     expect(line).toContain(`The score's survivors: ${SENT_TAGGED}.`);
-    const twin = build(CAPS_V3, [PASS, FAILED_ROW], [...ROWS, withheld]);
+    const twin = build(CAPS_V3, [PASS], [...ROWS, withheld]);
     expect(
       renderConsole(twin)
         .split("\n")
         .find((l) => l.includes("are withheld kills")),
-    ).not.toContain("did not run at baseline");
+    ).not.toContain("judged nothing");
   });
 
   test("explain on an older al-runner-v3 report: the not-recorded tool condition (S3)", () => {
@@ -573,11 +629,12 @@ describe("PR-381 test 9: every surface, and its negative twin", () => {
 
   test("explain: the three counts and the caveat; absent on the twin", () => {
     const out = explain(yes);
-    expect(out.score.survivorsBesideUnrunTests).toEqual({
-      survivors: 2,
-      notRunTests: 1,
-      sharingACodeunit: 1,
-    });
+    expect(out.score.survivorsBesideUnrunTests).toEqual(COUNTS_TAGGED);
+    // R1583: each row's own state, and what an older report's note says.
+    const states = (r: SessionReport) => explain(r).survivors.map((s) => s.unjudged?.state);
+    expect(states(yes).sort()).toEqual(["nearby", "not-known"]);
+    expect(states(older(yes)).sort()).toEqual(["nearby", "not-known"]);
+    expect(states(no)).toEqual([undefined, undefined]);
     expect(out.caveats.map((c) => c.caveat)).toContain("survivors-beside-unrun-tests");
     const twin = explain(no);
     expect(twin.score.survivorsBesideUnrunTests).toBeUndefined();
@@ -596,7 +653,7 @@ describe("PR-381 test 9: every surface, and its negative twin", () => {
     );
     const t = changedLineSurvivors(narrowed(no));
     expect(t?.notRun).toBeUndefined();
-    expect(renderChangedLineSurvivors(t as never)).not.toContain("did not run at baseline");
+    expect(renderChangedLineSurvivors(t as never)).not.toContain("judged nothing");
   });
 
   test("Stryker export: each survivor's description, config.lethal and one loss line", async () => {
@@ -610,19 +667,18 @@ describe("PR-381 test 9: every surface, and its negative twin", () => {
       (f) => (f as { mutants: { status: string; description?: string }[] }).mutants,
     );
     const survived = mutants.filter((m) => m.status === "Survived");
-    expect(survived).toHaveLength(2);
-    for (const m of survived) expect(m.description).toContain(SENT_TAGGED);
+    // R1583: each survivor says its own state, not the run's sentence. Red: put one text on every survivor.
+    expect(survived.map((m) => m.description?.split(". Such a test")[0])).toEqual([
+      `A test that judged nothing in this run is in the codeunit of a test that covers this code (not run: ${REFUSED})`,
+      "This run had a test that judged nothing, and it is not known whether it reaches this code",
+    ]);
     expect(mutants.find((m) => m.status === "Killed")?.description).toBeUndefined();
-    expect(out.report.config.lethal.survivorsBesideUnrunTests).toEqual({
-      survivors: 2,
-      notRunTests: 1,
-      sharingACodeunit: 1,
-    });
+    expect(out.report.config.lethal.survivorsBesideUnrunTests).toEqual(COUNTS_TAGGED);
     expect(out.report.config.lethal.notRunAtBaseline).toEqual([REFUSED]);
     expect(out.losses.some((l) => l.startsWith(SENT_TAGGED))).toBe(true);
     const twin = await toMutationElements(no, opts);
     const twinText = JSON.stringify(twin.report.files) + twin.losses.join("\n");
-    expect(twinText).not.toContain("did not run at baseline");
+    expect(twinText).not.toContain("judged nothing");
     expect(twin.report.config.lethal.survivorsBesideUnrunTests).toBeUndefined();
   });
 });

@@ -75,6 +75,8 @@ const ALL: readonly Member[] = ["Price", "Rate", "OnInsert", "OnModify"];
 interface World {
   /** What each refused test had run before its refusal; `"unknown"`: no coverage was kept. Not named here: it passes. */
   readonly refused?: Partial<Record<Name, readonly Member[] | "unknown">>;
+  /** R1583: these tests ran to their end at baseline and failed, having run these members. */
+  readonly failed?: Partial<Record<Name, readonly Member[]>>;
   /** These refused tests are refused because of an EARLIER test, and reach this when alone; `"none"`: no pass alone; `"left"`: the step ended before it. */
   readonly alone?: Partial<Record<Name, CoverageMap | "none" | "left">>;
   /** The members whose mutants have only covering tests that ran alone after a refusal. */
@@ -140,6 +142,15 @@ class Stub implements ExecutionBackend {
     const base = { ref, durationMs: 5 };
     if (this.active === null) {
       this.baselineRuns += 1;
+      const failed = this.w.failed?.[ref.method as Name];
+      if (failed !== undefined) {
+        return {
+          ...base,
+          outcome: "fail",
+          failureMessage: "Assert.AreEqual failed. Expected 1, actual 2.",
+          coverage: { ...coverageOf(failed), startedBy: "Calls" },
+        };
+      }
       const reached = this.w.refused?.[ref.method as Name];
       if (reached === undefined) {
         const covers = ref.method === "Calls" ? ALL : [];
@@ -264,7 +275,7 @@ describe("R1530: which survivor is marked", () => {
     expect(price?.verdict).toBe("survived");
     if (price === undefined) throw new Error("no Price mutant");
     expect(survivorMark(price)).toEqual({ reachedBy: [REFUSED] });
-    expect(renderConsole(r.report)).toContain(`reached by refused: ${REFUSED}`);
+    expect(renderConsole(r.report)).toContain(`[not run: ${REFUSED}]`);
     expect(field(r)).toMatchObject({
       refusedTests: 1,
       refusedTestsWithoutReach: 0,
@@ -393,7 +404,7 @@ describe("R1530: which survivor is marked", () => {
     const text = renderConsole(r.report);
     expect(text).toContain("al-runner v3 refused 1 test(s) at baseline. 0 survivor(s) are marked");
     expect(text).toContain("another survivor can be false too");
-    expect(text).not.toContain("marked survivors, check them on BC");
+    expect(text).not.toContain("survivors that a test without a verdict reached");
   });
 
   // Shape 2 of the invented example: the refused test had run nothing of the app.
@@ -404,9 +415,8 @@ describe("R1530: which survivor is marked", () => {
     const rate = r.report.mutants.find((m) => m.procedureName === "Rate");
     if (rate === undefined) throw new Error("no Rate mutant");
     expect(survivorMark(rate)).toEqual({ onlyAloneAfter: [REFUSED] });
-    expect(renderConsole(r.report)).toContain(
-      `covering tests ran alone after the refusal of: ${REFUSED}`,
-    );
+    // R1583: the refused test stands in the codeunit of the tests that cover it, so the row is near it.
+    expect(rate.unjudged).toEqual({ state: "nearby", notRun: [REFUSED] });
   });
 
   // Red: add the two causes up.
@@ -582,6 +592,103 @@ describe("R1530: reuse", () => {
     expect(resumed.backend.baselineRuns).toBe(0);
     expect(resumed.backend.askedAlone).toEqual([]);
     expect(markedMembers(resumed)).toEqual(markedMembers(whole));
+    expect(field(resumed)).toEqual(field(whole));
+  });
+});
+
+describe("R1583: a whole session says what stands beside each survivor", () => {
+  const FAILED = "Pricing Tests.RefusedToo";
+  const of = (r: Ran, member: Member) => {
+    const m = r.report.mutants.find((x) => (x.procedureName || x.triggerName) === member);
+    if (m === undefined) throw new Error(`no ${member} mutant`);
+    return m;
+  };
+  /** What must not move: verdicts, notes, covering tests and the score. */
+  const fixed = (r: Ran) => ({
+    score: r.report.mutationScore,
+    counts: r.report.counts,
+    rows: r.report.mutants.map((m) => [m.mutantCode, m.verdict, m.failureNote, m.coveringTests]),
+    gate: r.report.mutants.map((m) => gateMutant(m, m.coveringTests, new Set())),
+  });
+
+  // Red: give only refused tests to `unjudgedReachOf`; or write a note for a failed one (the gate then moves).
+  test("a FAILED test that ran code of the procedure reached its survivor; nothing else moves", async () => {
+    const s = await setup();
+    const w: World = { kills: ["OnModify"] };
+    const r = await s.run({ ...w, failed: { RefusedToo: ["Price"] } });
+    expect(of(r, "Price").unjudged).toEqual({ state: "reached", failed: [FAILED] });
+    expect(of(r, "Rate").unjudged).toEqual({ state: "nearby", failed: [FAILED] });
+    expect(of(r, "OnModify").unjudged).toBeUndefined();
+    expect(r.report.failedAtBaseline).toEqual([FAILED]);
+    expect(r.report.notRunAtBaseline).toEqual([]);
+    const plain = await s.run(w);
+    expect(fixed(r)).toEqual(fixed(plain));
+
+    // The caveat and the line stand for the failed test alone, and never speak of "0 tests".
+    expect(r.report.validity.caveats).toContain("survivors-beside-unrun-tests");
+    const near = s.codes("Rate") + s.codes("OnInsert");
+    const text = renderConsole(r.report);
+    expect(text).toContain(
+      `Of ${s.codes("Price") + near} survivors: ${s.codes("Price")} reached by a test that judged nothing, ${near} near one, 0 not known, because 1 test(s) did not pass at this run's baseline.`,
+    );
+    expect(text).toContain("Get those tests to run and pass, or run this app on BC");
+    expect(text).not.toContain("al-runner v3 refused");
+
+    // The same fixture, all green.
+    expect(plain.report.failedAtBaseline).toEqual([]);
+    expect(plain.report.mutants.some((m) => m.unjudged !== undefined)).toBe(false);
+    expect(plain.report.survivorsBesideUnrunTests).toBeUndefined();
+    expect(renderConsole(plain.report)).not.toContain("judged nothing");
+    expect(plain.events.some((e) => e.type === "unjudged-tests")).toBe(false);
+  });
+
+  test("a refused and a failed test beside each other: each under its own reason, and both counted", async () => {
+    const s = await setup();
+    const r = await s.run({
+      refused: { Refused: ["Price"] },
+      failed: { RefusedToo: ["Price", "Rate"] },
+    });
+    expect(of(r, "Price").unjudged).toEqual({
+      state: "reached",
+      notRun: [REFUSED],
+      failed: [FAILED],
+    });
+    expect(of(r, "Rate").unjudged).toEqual({ state: "reached", failed: [FAILED], alsoNearby: 1 });
+    expect(field(r)?.unjudged).toMatchObject({ notKnown: 0, notRunTests: 1, failedTests: 1 });
+    // The counts stand before the list.
+    const text = renderConsole(r.report);
+    expect(text.indexOf("Of ")).toBeLessThan(text.indexOf("survivors that a test without"));
+  });
+
+  // Red: copy the state from the note, or work it out from the run that measured the row.
+  test("a carried row is judged by today's baseline: a test red now counts, one green now does not", async () => {
+    const all = ["Price", "Rate", "OnInsert", "OnModify"] as const;
+    const carriedOf = (r: Ran) => r.report.mutants.filter((m) => m.carried === true);
+    const now = await setup();
+    await now.run({ abortAfter: 1 });
+    const newlyRed = await now.run({ failed: { RefusedToo: all } }, { resume: "last" });
+    expect(carriedOf(newlyRed).length).toBeGreaterThan(0);
+    for (const m of carriedOf(newlyRed))
+      expect(m.unjudged).toEqual({ state: "reached", failed: [FAILED] });
+
+    const then = await setup();
+    await then.run({ refused: { Refused: all }, abortAfter: 1 });
+    const newlyGreen = await then.run({}, { resume: "last" });
+    // A row whose covering tests changed is run again; whichever way, no doubt of the old run is left.
+    expect(newlyGreen.report.mutants.every((m) => m.unjudged === undefined)).toBe(true);
+    expect(field(newlyGreen)).toBeUndefined();
+  });
+
+  // Red: emit the event only for a baseline that ran in this session.
+  test("a resume that takes the stored baseline over says the same as a run without a stop", async () => {
+    const s = await setup();
+    const w: World = { failed: { RefusedToo: ["Price"] }, reuse: true };
+    const whole = await s.run(w, {}, new ResultsStore(":memory:"));
+    await s.run({ ...w, abortAfter: 1 });
+    const resumed = await s.run(w, { resume: "last" });
+    expect(resumed.backend.baselineRuns).toBe(0);
+    const doubts = (r: Ran) => r.report.mutants.map((m) => [m.mutantCode, m.unjudged]).sort();
+    expect(doubts(resumed)).toEqual(doubts(whole));
     expect(field(resumed)).toEqual(field(whole));
   });
 });
