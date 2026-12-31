@@ -197,7 +197,7 @@ describe("R586c pins: the table", () => {
 // Leg C
 // ---------------------------------------------------------------------------------------------
 
-/** The 62 facts as alpha.5 read them (stale-buffer-served, R1201, set to matches: not measured there): login-replay (PR-918), refusal-cause-parses (R1461), the 4 coverage facts, 9 defect, 18 contract, 1 warn, 8 capability, the carry fact, stop-groups, the 14 entry facts, stop-groups-earlier-killer, tail-cut-keeps-rows and serve-keep-clean (all matches). */
+/** The 63 facts as alpha.5 read them (stale-buffer-served, R1201, and dotnet-refusal-parses, R1585, set to matches: not measured there): login-replay (PR-918), refusal-cause-parses (R1461), the 4 coverage facts, 9 defect, 18 contract, 1 warn, 8 capability, the carry fact, stop-groups, the 14 entry facts, stop-groups-earlier-killer, tail-cut-keeps-rows and serve-keep-clean (all matches). */
 function alpha5Facts(): { fact: string; verdict: string; measured?: string }[] {
   const facts: { fact: string; verdict: string; measured?: string }[] = [];
   for (const d of V3_DEFECT_FACTS) {
@@ -221,6 +221,7 @@ function alpha5Facts(): { fact: string; verdict: string; measured?: string }[] {
     "serve-keep-clean",
     LOGIN_REPLAY_FACT_ID, // PR-918
     "refusal-cause-parses", // R1461
+    "dotnet-refusal-parses", // R1585
     "stale-buffer-served", // R1201
   ])
     facts.push({ fact: f, verdict: "matches", measured: "ok" }); // PR-452, R1390, R1389
@@ -241,8 +242,8 @@ const runC = (facts: ReturnType<typeof alpha5Facts>, withPin = true) =>
   );
 
 describe("R586c leg C: the pin", () => {
-  test("the 62 facts: 4 coverage, 9 defect, 18 contract, 2 warn, 8 capability, the carry fact (no pin entry), stop-groups, 14 entry facts, stop-groups-earlier-killer, tail-cut-keeps-rows, serve-keep-clean, login-replay, stale-buffer-served", () => {
-    expect(V3_LEG_C_FACTS).toBe(62);
+  test("the 63 facts: 4 coverage, 9 defect, 18 contract, 3 warn, 8 capability, the carry fact (no pin entry), stop-groups, 14 entry facts, stop-groups-earlier-killer, tail-cut-keeps-rows, serve-keep-clean, login-replay, stale-buffer-served", () => {
+    expect(V3_LEG_C_FACTS).toBe(63);
     expect(alpha5Facts().length).toBe(V3_LEG_C_FACTS);
   });
   test("C-pin-1: alpha.5's readings with the pin pass, with seven pinned lines and no held line", () => {
@@ -674,6 +675,7 @@ describe("R756 edge pin: the edge readings are pinned and pass", () => {
       ...V3_COVERAGE_FACTS,
       "serve-keep-clean",
       "refusal-cause-parses", // R1461
+      "dotnet-refusal-parses", // R1585
     ])
       facts.push({ fact: f, verdict: "matches", measured: "ok" }); // PR-452, R1390, R1389
     return facts;

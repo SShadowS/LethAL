@@ -64,7 +64,7 @@ const server = (controlNeeds: readonly string[] = []): MicrosoftMode => ({
   readControl: async () =>
     pkg({ id: CONTROL_APP_ID, name: "LethAL Control", publisher: "LethAL", needs: controlNeeds }),
   controlVersion: async () => "1.0.0.0",
-  installed: async () => ["1.0.0.0"],
+  installed: async () => [{ version: "1.0.0.0" }],
 });
 const reader =
   (...all: readonly Pkg[]) =>

@@ -15,7 +15,8 @@
  * - `warn` (R612, plan r3 §2): `serve-keep-reasons`. Never refuses a session; a non-`matches` reading
  *   prints `al-runner-v3-serve-keep-reason-moved` (`V3_WARN_FACTS`), except `unkept` (R1000: a refusal
  *   no keep-list entry accepts), which fails the gate. R1461: also `refusal-cause-parses` (gate-only);
- *   a non-`matches` reading prints `al-runner-v3-refusal-cause-moved` and fails nothing.
+ *   a non-`matches` reading prints `al-runner-v3-refusal-cause-moved` and fails nothing. R1585:
+ *   `dotnet-refusal-parses` the same way, with `al-runner-v3-dotnet-refusal-moved`.
  * - `capability` (PR-114a): the eight `V3_CAPABILITY_FACTS` baseline batching rests on. `matches` /
  *   `diverged` / `unmeasurable`. Gate-fail in leg C when not `matches`; NEVER refuses a session (it only
  *   feeds `baselineBatchingFor`).
@@ -44,6 +45,7 @@ import {
   decodeV3Rows,
   v3DependencySkipLines,
   v3MissingDependencyStop,
+  yieldTurn,
 } from "./al-runner-v3-backend";
 import { batchBody, coverageFields, exclusionOf } from "./al-runner-v3-baseline-batch";
 import {
@@ -63,6 +65,7 @@ import { decodeV3Coverage } from "./al-runner-v3-sleep";
 import { BC_HTTP_HUB_TEXT } from "./al-runner-v3-texts";
 import { AlcCompileError, ArtifactCompiler, type ArtifactIo, defaultArtifactIo } from "./artifact";
 import { monoNow } from "./clock";
+import { dotnetRefusalOf, dotnetStartCause } from "./dotnet-refusal";
 import { type SpawnFn, absToolPath, defaultSpawn } from "./publisher";
 
 /**
@@ -2675,7 +2678,10 @@ async function withStopDaemon<T>(
   dir: string,
   args: readonly string[],
   serverEnv: Readonly<Record<string, string>> | undefined,
-  run: (ask: (body: Record<string, unknown>) => Promise<StopAnswer>) => Promise<T>,
+  run: (
+    ask: (body: Record<string, unknown>) => Promise<StopAnswer>,
+    stderr: () => string,
+  ) => Promise<T>,
 ): Promise<T> {
   const cache = env.cacheDir !== undefined ? { ALRUNNER_CACHE: resolve(env.cacheDir) } : undefined;
   const spawn: ServerSpawnFn = (argv) =>
@@ -2689,26 +2695,29 @@ async function withStopDaemon<T>(
       ...args,
       ...(env.environment !== undefined ? ["--environment", env.environment] : []),
     ]);
-    return await run(async (body) => {
-      try {
-        const r = await s.runEntries(
-          { command: "runTests", sourcePaths: [dir], testIsolation: "test", ...body },
-          env.serveDeadlineMs ?? SERVE_DEADLINE_MS,
-        );
-        return {
-          rows: r.tests.map((t) => ({
-            name: String(t.name),
-            status: String(t.status),
-            notRun: t.notRun === true,
-            message: typeof t.message === "string" ? t.message : undefined,
-          })),
-        };
-      } catch (err) {
-        if (err instanceof AlRunnerServerRequestError && err.kind === "error")
-          return { refused: err.message };
-        return { failed: String(err) };
-      }
-    });
+    return await run(
+      async (body) => {
+        try {
+          const r = await s.runEntries(
+            { command: "runTests", sourcePaths: [dir], testIsolation: "test", ...body },
+            env.serveDeadlineMs ?? SERVE_DEADLINE_MS,
+          );
+          return {
+            rows: r.tests.map((t) => ({
+              name: String(t.name),
+              status: String(t.status),
+              notRun: t.notRun === true,
+              message: typeof t.message === "string" ? t.message : undefined,
+            })),
+          };
+        } catch (err) {
+          if (err instanceof AlRunnerServerRequestError && err.kind === "error")
+            return { refused: err.message };
+          return { failed: String(err) };
+        }
+      },
+      () => s.stderrSoFar(),
+    );
   } finally {
     await s.close();
   }
@@ -3209,6 +3218,110 @@ export function judgeRefusalCause(midD: StopAnswer): {
       )
       .join("; "),
   };
+}
+
+/** R1585: the warn fact that pins the two .NET texts `dotnet-refusal.ts` reads: the start line, and an offline refusal. */
+export const DOTNET_REFUSAL_FACT = "dotnet-refusal-parses";
+export const DOTNET_REFUSAL_TEST = "Codeunit50940.CallsDotNet";
+
+const DOTNET_REFUSAL_AL = `dotnet
+{
+    assembly("mscorlib")
+    {
+        type("System.AppContext"; "Fact Context") { }
+    }
+}
+
+codeunit 50940 "Dotnet Refusal Tests"
+{
+    Subtype = Test;
+
+    [Test]
+    procedure CallsDotNet()
+    var
+        Context: DotNet "Fact Context";
+    begin
+        Context.SetData('LETHAL', 'x');
+    end;
+}
+`;
+
+/**
+ * `matches`: both texts are read as `offline`, for the build of the run. `diverged`: the test ran, or was refused for .NET, with
+ * other texts. `unmeasurable`: the test did not get as far as .NET (no row, or a row that does not name it), so nothing was seen.
+ */
+export function judgeDotnetRefusal(
+  answer: StopAnswer,
+  stderr: string,
+  build: string,
+): { readonly verdict: V3ContractVerdict; readonly measured: string } {
+  if ("failed" in answer)
+    return { verdict: "unmeasurable", measured: `no answer: ${answer.failed}` };
+  const row = only(answer, DOTNET_REFUSAL_TEST);
+  const message = row?.message ?? "";
+  if (row === undefined || (row.status !== "pass" && !/DotNet|dotnet-unavailable/.test(message)))
+    return {
+      verdict: "unmeasurable",
+      measured: `the test did not reach .NET: ${"refused" in answer ? answer.refused : row === undefined ? `no row for it; ${stopRowText(answer)}` : `${row.status} [${message}]`}`,
+    };
+  const line = stderr.split("\n").find((l) => l.includes("DotNet call")) ?? "";
+  const read = [
+    { what: "start line", text: line, cause: dotnetStartCause(line) },
+    { what: "refusal", text: message, cause: dotnetRefusalOf(message) },
+  ].map((r) => ({ ...r, ok: r.cause?.cause === "offline" && r.cause.build === build }));
+  return {
+    verdict: read.every((r) => r.ok) ? "matches" : "diverged",
+    // The text that is not as expected comes first: the gate's line cuts `measured`.
+    measured: read
+      .sort((a, b) => Number(a.ok) - Number(b.ok))
+      .map(({ what, text, cause }) => `${what}: ${cause?.cause ?? "not read"} [${text}]`)
+      .join("; "),
+  };
+}
+
+/**
+ * R1585: one daemon with an empty cache and downloads off, on an app that calls .NET. al-runner asks for the .NET version of the
+ * build before it looks for its helper (read in aebcadde0's source), so the fact needs none; the helper named here does not exist,
+ * so that an older build does not build one. The HTTP 404 text needs the network: a unit test pins it.
+ */
+async function dotnetRefusalFact(env: V3ProbeEnv, root: string): Promise<V3Fact> {
+  const expected =
+    "with an empty cache and downloads off, the start line and the refusal of a test that calls .NET are read as offline, with the run's build (R1585)";
+  try {
+    const dir = await writeStopApp(
+      root,
+      DOTNET_REFUSAL_FACT,
+      {
+        id: "7a1c0e52-5b8e-4d3a-9f60-2c7b8e1d0940",
+        name: "LethAL R1585 dotnet-refusal",
+        idFrom: 50940,
+      },
+      DOTNET_REFUSAL_AL,
+    );
+    const j = await withStopDaemon(
+      env,
+      root,
+      dir,
+      [
+        "--package-cache",
+        env.packagesDir,
+        "--bc-version",
+        env.bcVersion,
+        "--no-download",
+        "--dotnet-sidecar",
+        join(root, "no-dotnet-helper.dll"),
+      ],
+      { ALRUNNER_CACHE: join(root, "dotnet-refusal-empty-cache") },
+      async (ask, stderr) => {
+        const answer = await ask({});
+        await yieldTurn(); // its stderr is read by a loop of its own
+        return judgeDotnetRefusal(answer, stderr(), env.bcVersion);
+      },
+    );
+    return fact(DOTNET_REFUSAL_FACT, "warn", j.verdict, expected, j.measured);
+  } catch (err) {
+    return fact(DOTNET_REFUSAL_FACT, "warn", "unmeasurable", expected, String(err));
+  }
 }
 
 /** R1390: the `tail-cut-keeps-rows` fact: six requests, each on its own fresh daemon (leg C only). R1461: and `refusal-cause-parses`, read from the mid cut's answer. */
@@ -4797,6 +4910,7 @@ export async function runV3ContractProbe(env: V3ProbeEnv): Promise<V3ContractRes
       facts.push(...judgeEntryFacts(runs), await keepCleanFact(env, root, keepRows, runs));
       // PR-918: login-replay, GATE-ONLY like stop-groups (12 daemons: PR-443 r2 plus the C, D, E, F cases).
       facts.push(await loginReplayFact(env, root, env.loginReplayWaitMs));
+      facts.push(await dotnetRefusalFact(env, root)); // R1585, GATE-ONLY; a `diverged` only warns
     }
     // duplicate-key-insert-raises (#5603), r9 §6 (branch F): bc1 FAILS the test at its end.
     const keys = await call(["--codeunit", "50655"], { codeunit: 50655 });

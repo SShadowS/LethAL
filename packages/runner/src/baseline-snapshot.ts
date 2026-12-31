@@ -626,9 +626,9 @@ export function hashPackage(bytes: Uint8Array): string {
   return h.digest("hex");
 }
 
-/** The one NAVX shape check `hashPackage` and `appContentIdentity` share: "NAVX" at 0 and 36, header
- *  length 40, format version 2, and the u64 at 28 equal to the bytes after the header. */
-function hasNavxShape(bytes: Uint8Array): boolean {
+/** The one NAVX shape check `hashPackage`, `appContentIdentity` and the dependency fingerprint (R1582) share: "NAVX" at 0
+ *  and 36, header length 40, format version 2, and the u64 at 28 equal to the bytes after the header. */
+export function hasNavxShape(bytes: Uint8Array): boolean {
   const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   return (
     bytes.byteLength >= 40 &&
@@ -641,26 +641,34 @@ function hasNavxShape(bytes: Uint8Array): boolean {
 }
 
 /**
- * PR-476 (R1234): `NavxManifest.xml` with the value of the ONE `Timestamp` attribute of the ONE
- * `<Build` element emptied, or the bytes unchanged. It blanks only when exactly one `<Build` element
- * carries exactly one attribute named exactly `Timestamp` (so not `XTimestamp`); anything else is
- * hashed as it is (fail closed).
+ * The ONE `Timestamp` attribute of the ONE `<Build` element of a manifest: where its value starts and the value. `undefined`
+ * unless exactly one `<Build` element carries exactly one attribute named exactly `Timestamp` (so not `XTimestamp`).
  */
-function blankBuildTimestamp(manifest: Buffer): Buffer {
-  const text = manifest.toString("latin1"); // a byte-exact round trip
-  const builds = [...text.matchAll(/<Build(?=[\s/>])(?:"[^"]*"|'[^']*'|[^>"'])*>/g)];
+export function soleBuildTimestamp(
+  manifest: string,
+): { readonly at: number; readonly value: string } | undefined {
+  const builds = [...manifest.matchAll(/<Build(?=[\s/>])(?:"[^"]*"|'[^']*'|[^>"'])*>/g)];
   const [build] = builds;
-  if (builds.length !== 1 || build === undefined) return manifest;
+  if (builds.length !== 1 || build === undefined) return undefined;
   const stamps = [...build[0].matchAll(/\s+([^\s=/>"']+)\s*=\s*("[^"]*"|'[^']*')/g)].filter(
     (a) => a[1] === "Timestamp",
   );
   const [stamp] = stamps;
-  if (stamps.length !== 1 || stamp === undefined) return manifest;
-  const whole = stamp[0];
-  const quote = stamp[2]?.[0] ?? '"';
-  const blanked = whole.slice(0, whole.indexOf(quote)) + quote + quote;
-  const at = (build.index ?? 0) + (stamp.index ?? 0);
-  return Buffer.from(text.slice(0, at) + blanked + text.slice(at + whole.length), "latin1");
+  const quoted = stamp?.[2];
+  if (stamps.length !== 1 || stamp === undefined || quoted === undefined) return undefined;
+  const at = (build.index ?? 0) + (stamp.index ?? 0) + stamp[0].length - quoted.length + 1;
+  return { at, value: quoted.slice(1, -1) };
+}
+
+/**
+ * PR-476 (R1234): `NavxManifest.xml` with the build time (`soleBuildTimestamp`) emptied, or the bytes unchanged when there is
+ * not exactly one: then it is hashed as it is (fail closed).
+ */
+function blankBuildTimestamp(manifest: Buffer): Buffer {
+  const text = manifest.toString("latin1"); // a byte-exact round trip
+  const stamp = soleBuildTimestamp(text);
+  if (stamp === undefined) return manifest;
+  return Buffer.from(text.slice(0, stamp.at) + text.slice(stamp.at + stamp.value.length), "latin1");
 }
 
 /**

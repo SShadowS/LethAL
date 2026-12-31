@@ -145,6 +145,10 @@ keep a file of equivalence marks, check each mark against the new report, and th
     test without a verdict". Each is shorter: 20 survivors and 3 tests per survivor, then how many more there are and where every row is.
   - The caveat and warning `unjudged-mismatch`, with the report field `unjudgedMismatch`, say that LethAL has a bug in working this out.
     The survivors concerned then read `not-known`; no verdict changes.
+- **al-runner v3: LethAL says why tests that call .NET were not run** (R1585). al-runner refuses them all when it does not know which .NET
+  version the BC build uses, for example offline with a cache that lacks one file, or for a build that Microsoft no longer
+  publishes. The new warning `al-runner-v3-dotnet-refused` gives the number of tests for each cause and what to do, `notRunCauses.dotnet`
+  lists them, and an offline run says it once, after its first call to al-runner. A cause LethAL does not know is quoted. No verdict changes.
 
 ### Fixed
 
@@ -153,6 +157,12 @@ keep a file of equivalence marks, check each mark against the new report, and th
   It adds "and by no passing test that this run uses for it", and so do the notes with a known cause where they said "and by no test that
   passed". A passing test can cover the mutant and be left out of the run, for example under `--changed-tests`.
   The mutant still ends as an error, and no verdict, score or exit code changes. A script that looks for the old words needs the new ones.
+- **A dependency that hides its AL source no longer stops `--resume` and the reuse of results on BC** (R1582). BC writes such a package
+  anew at each download, so every BC run with one read it as changed: the run warned `test-digests-unavailable`, `--resume` and
+  `lethal verify` refused it, and it lent nothing to a later run. The verdicts were right. LethAL now compares the package's
+  contents, its build time and the package id of the installed app. All three must be equal, so a dependency that was built again
+  counts as changed, even when nothing in it changed. When the build time or the id is missing, the package still counts as changed
+  every time, and the refusal of `--resume` now names it and says why; so does the warning, when the run itself saw it change.
 - **A `--progress-out` file of a run with equivalence marks follows our stream schema again** (R1576). The `run-configured` event
   carried all marks in a field that `schemas/stream-v1.schema.json` does not allow. The event no longer has it; the report lists the
   marks as before.
