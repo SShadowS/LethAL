@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**39 of 1548 records have work left (`tracked: PR-NNN` names the coord task).**
+**38 of 1548 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -1595,7 +1595,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1579** · A mutant whose only covering tests failed at baseline is reported as "unsupported test type" · [R1579.md](docs/roadmap/R1579.md) · tracked: PR-1020
 - **R1580** · An al-runner build with its own hand pin becomes the yardstick of every later build, by itself · [R1580.md](docs/roadmap/R1580.md) · closed 2026-12-31 — kraken: later builds may take a build's own pin as their yardstick; the comparison stays…
 - **R1581** · Legs SC and EM lost every .NET call when al-runner began to read the .NET version from the named BC build · [R1581.md](docs/roadmap/R1581.md) · done (661feb3a0884f462bff1b4bee057258d2dbdf8e0)
-- **R1586** · `current` can only go forward: a difference found after an al-runner update has no tested way back to the build before · [R1586.md](docs/roadmap/R1586.md) · tracked: PR-1021
+- **R1586** · `current` can only go forward: a difference found after an al-runner update has no tested way back to the build before · [R1586.md](docs/roadmap/R1586.md) · done (09ce35313)
 
 ---
 
