@@ -1,6 +1,9 @@
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readFileSync, readdirSync, statSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { localBindingSourceSha256 } from "@lethal/engine";
+import { LETHAL_VERSION, type LethalBuild, buildStamp } from "./build-info";
 import type { SpawnFn } from "./publisher";
 import { changedFiles } from "./session-inputs";
 import { walkFilesSync } from "./walk";
@@ -267,16 +270,12 @@ export function fileSha256(path: string): string | null {
 }
 
 declare const __LETHAL_SOURCE_SHA256__: string;
+declare const __LETHAL_VERDICT_SHA256__: string;
 
 const REPO_ROOT = join(import.meta.dir, "..", "..", "..");
 
-/**
- * Every file of LethAL that can reach a verdict, relative to the repository root, sorted: all of `packages/<name>/src`,
- * the two parsers, and the lock file and version. `build-inputs.test.ts` refuses a source that IMPORTS a file outside this
- * list; a path built from `import.meta.dir` it does not see. There are two: the client driver, a part of its own, and the
- * parser's crate, whose addon is refused when it was built from other sources. Throws when a part is missing.
- */
-export function lethalFiles(root: string, nativeKey: string): string[] {
+/** Every file under `packages/<name>/src`, relative to the repository root. Throws when there is none. */
+function lethalSources(root: string): string[] {
   const packages = readdirSync(join(root, "packages")).sort();
   const sources = packages.flatMap((p) => {
     const src = join("packages", p, "src");
@@ -286,9 +285,19 @@ export function lethalFiles(root: string, nativeKey: string): string[] {
     return [...files, ...skippedLinks].map((f) => join(src, f));
   });
   if (sources.length === 0) throw new Error(`no LethAL sources under ${root}`);
+  return sources.map((f) => f.replaceAll("\\", "/"));
+}
+
+/**
+ * Every file of LethAL that can reach a verdict, relative to the repository root, sorted: all of `packages/<name>/src`,
+ * the two parsers, and the lock file and version. `build-inputs.test.ts` refuses a source that IMPORTS a file outside this
+ * list; a path built from `import.meta.dir` it does not see. There are two: the client driver, a part of its own, and the
+ * parser's crate, whose addon is refused when it was built from other sources. Throws when a part is missing.
+ */
+export function lethalFiles(root: string, nativeKey: string): string[] {
   const vendor = join("packages", "engine", "vendor");
   return [
-    ...sources,
+    ...lethalSources(root),
     join(vendor, "native", `lethal-parser.${nativeKey}.node`),
     join(vendor, "tree-sitter-al.wasm"),
     "bun.lock",
@@ -306,6 +315,29 @@ export function lethalSourceSha256(root: string, nativeKey: string): string {
     h.update(`${f}\0${bytes.length}\0`).update(bytes);
   }
   return h.digest("hex");
+}
+
+/**
+ * R1574: which LethAL made a report, equal for one commit on every operating system. `lethalSourceSha256` is not: it holds
+ * the built native parser of one platform. Here the parser counts by its crate's sources (an addon built from others is
+ * refused), and text is read without `\r`. `package.json` is left out: its scripts and version reach no verdict.
+ */
+export function lethalVerdictSha256(root: string): string {
+  const engine = "packages/engine";
+  const h = createHash("sha256");
+  for (const f of [
+    ...lethalSources(root),
+    `${engine}/vendor/tree-sitter-al.wasm`,
+    "bun.lock",
+  ].sort()) {
+    const raw = readFileSync(join(root, f));
+    // latin1 keeps every byte as one character, so only the `\r` go.
+    const bytes = f.endsWith(".wasm")
+      ? raw
+      : Buffer.from(raw.toString("latin1").replaceAll("\r", ""), "latin1");
+    h.update(`${f}\0${bytes.length}\0`).update(new Uint8Array(bytes));
+  }
+  return h.update(localBindingSourceSha256(join(root, engine, "native"))).digest("hex");
 }
 
 /** Size and times of the same files: equal means nothing was written, so they need no second read. */
@@ -359,4 +391,41 @@ export function ownLethal(): LethalWatch {
       ? { sha256: __LETHAL_SOURCE_SHA256__, unchanged: () => true }
       : watchLethal(REPO_ROOT, NATIVE_KEY);
   return own;
+}
+
+/** The checkout's commit, `undefined` when git does not tell. Only for the reader of a report, never compared. */
+function commitOf(root: string): string | undefined {
+  // Without its own `.git`, git would name the commit of a repository around it.
+  if (!existsSync(join(root, ".git"))) return undefined;
+  const r = spawnSync("git", ["describe", "--always", "--dirty", "--abbrev=9", "--exclude=*"], {
+    cwd: root,
+    encoding: "utf8",
+    env: { ...process.env, GIT_OPTIONAL_LOCKS: "0" },
+    windowsHide: true,
+  });
+  return r.status === 0 && r.stdout.trim() !== "" ? r.stdout.trim() : undefined;
+}
+
+let ownBuild: LethalBuild | undefined;
+
+/** R1574: what a report says of the LethAL that made it. Read once, at the first call, as `ownLethal` is. */
+export function ownLethalBuild(): LethalBuild {
+  if (ownBuild === undefined) {
+    const stamp = buildStamp();
+    const compiled = typeof __LETHAL_VERDICT_SHA256__ !== "undefined";
+    const commit =
+      stamp !== undefined
+        ? `${stamp.commit.slice(0, 9)}${stamp.dirty ? "-dirty" : ""}`
+        : compiled
+          ? undefined
+          : commitOf(REPO_ROOT);
+    ownBuild = {
+      version: LETHAL_VERSION,
+      ...(commit !== undefined ? { commit } : {}),
+      sourceSha256: compiled
+        ? __LETHAL_VERDICT_SHA256__
+        : orNull(() => lethalVerdictSha256(REPO_ROOT)),
+    };
+  }
+  return ownBuild;
 }

@@ -28,6 +28,10 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 
 ### Changed
 
+- **`--confirm-from`, `confirm-merge`, `--hybrid-from` and `hybrid-merge` refuse when the two runs were made with different builds of
+  LethAL** (R1574). Before, a false kill that only the older build counted stayed in the merged score. The report has a new optional field,
+  `lethal`, with the version, the commit and a hash of LethAL's own files; the refusal names both builds. **A report made by an older LethAL
+  does not have it and is refused:** make the al-runner report again.
 - **`--confirm-from` and `confirm-merge` refuse after an edit of the tests, or of a layout, translation or resource** (R1567). Before,
   they compared only the app's `.al` files and `app.json`, so a kill that al-runner made before such an edit stayed in the merged score.
   The report has a new optional field, `otherFiles`, with the hash of each such file. **A report made by an older LethAL does not have it

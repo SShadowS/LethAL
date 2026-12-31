@@ -683,8 +683,10 @@ off, nearly every noted survivor reads `covering-test-not-run-on-bc`, because v3
   prints `unnoted-disagreement`: run the whole scope on BC.
 - **Same source, same build.** Run both from one commit, with the same LethAL. The two runs must agree on the
   source (above), `--only`, `--exclude`, `--operator`, `--lines`, preprocessor symbols, `--tests-only` and
-  `--exclude-test`. Another build of LethAL is not refused and not named: a kill that a newer LethAL
-  would no longer count then stays in the merged score.
+  `--exclude-test`. Another build of LethAL is refused, and so is a report that does not say which one
+  made it (from before R1574): a kill that a newer LethAL would no longer count would stay in the merged
+  score. If you updated LethAL in between, use the old one for the BC run, or repeat the al-runner run.
+  A build for another operating system from the same commit is the same LethAL.
 - **Not allowed with `--confirm-from`:** `--resume`, `--resume-run`, `--skip-known-survivors`,
   `--dry-run`.
 

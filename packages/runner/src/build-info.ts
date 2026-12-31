@@ -32,9 +32,25 @@
  * crashing, and no build-time plumbing is needed to run from source.
  */
 
+// R49: a STATIC import, not a runtime read of `package.json` (R50, above). The root `package.json` is the single source of
+// truth for the release version (see `docs/releasing.md`); workspace packages stay at 0.0.0 and are private.
+import rootPackageJson from "../../../package.json" with { type: "json" };
+
 declare const __LETHAL_BUILD_COMMIT__: string;
 declare const __LETHAL_BUILD_TIME__: string;
 declare const __LETHAL_BUILD_DIRTY__: string;
+
+/** R49: the release version, bundled at build time by the static import above. */
+export const LETHAL_VERSION: string = rootPackageJson.version;
+
+/** R1574: which LethAL made a report (`SessionReport.lethal`). Only `sourceSha256` is compared; the rest is for the reader. */
+export interface LethalBuild {
+  readonly version: string;
+  /** The commit, shortened, with `-dirty` when the checkout had other changes. Absent when git did not tell. */
+  readonly commit?: string;
+  /** `lethalVerdictSha256`. `null`: not known, or LethAL's own files changed during the run. */
+  readonly sourceSha256: string | null;
+}
 
 export interface BuildStamp {
   /** Full 40-character commit sha the binary was built from. */

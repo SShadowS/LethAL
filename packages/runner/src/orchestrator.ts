@@ -229,6 +229,7 @@ import {
   isolateBreakingMutants,
   parseAlcErrors,
 } from "./bisect";
+import type { LethalBuild } from "./build-info";
 import {
   type BuildInputs,
   type BuildInputsRefusal,
@@ -238,6 +239,7 @@ import {
   appFilesChange,
   buildInputsRefusal,
   ownLethal,
+  ownLethalBuild,
   sameAppFiles,
 } from "./build-inputs";
 import type { ChangedTests } from "./changed-tests";
@@ -10786,6 +10788,11 @@ async function runSessionBody(
     ]);
   const testFilesAtStart = await testFilesNow();
   const otherFilesNow = (tests: FilesByName): OtherFiles => ({ app: appOtherFiles, tests });
+  // R1574: `checkBuildInputs` sets `buildInputs.lethal` to `null` when LethAL's own files changed during the run.
+  const lethalNow = (): LethalBuild => ({
+    ...ownLethalBuild(),
+    ...(buildInputs.lethal === null ? { sourceSha256: null } : {}),
+  });
   const takeOver = new TakeOver();
   const lendingSession: LendingSession = {
     buildInputs,
@@ -11248,7 +11255,7 @@ async function runSessionBody(
     emit({
       type: "warning",
       code: "build-inputs-changed-during-run",
-      message: `[lethal] run ${runId}: ${changes.join(" and ")} changed during this run, so its verdicts were not all measured on one state (R1523). From here on it takes nothing over from another run. ${buildInputs.lethal === null || buildInputs.clientDriver === null ? "No later run takes anything over from it, and it cannot be resumed." : buildInputs.alc === null || buildInputs.assemblies === null || buildInputs.dotnetHost === null ? "No later run takes anything over from it." : "A later run takes over none of its kills and none of its baselines."}${buildInputs.appFiles === null ? " `lethal verify` refuses this run (R1542)." : ""}${appOtherFiles === null ? " `--confirm-from` and `confirm-merge` refuse it (R1567)." : ""} Leave these files alone until a run ends, keep a file that changes by itself, such as a console log, outside the project, and start again from scratch for one report on one state.`,
+      message: `[lethal] run ${runId}: ${changes.join(" and ")} changed during this run, so its verdicts were not all measured on one state (R1523). From here on it takes nothing over from another run. ${buildInputs.lethal === null || buildInputs.clientDriver === null ? "No later run takes anything over from it, and it cannot be resumed." : buildInputs.alc === null || buildInputs.assemblies === null || buildInputs.dotnetHost === null ? "No later run takes anything over from it." : "A later run takes over none of its kills and none of its baselines."}${buildInputs.appFiles === null ? " `lethal verify` refuses this run (R1542)." : ""}${appOtherFiles === null || buildInputs.lethal === null ? ` \`--confirm-from\`, \`confirm-merge\`, \`--hybrid-from\` and \`hybrid-merge\` will refuse it (R1567, R1574): if you need it for one of them, ${atEnd ? "" : "stop it now and "}start again.` : ""} Leave these files alone until a run ends, keep a file that changes by itself, such as a console log, outside the project, and start again from scratch for one report on one state.`,
     });
   };
   // PR-606 (delta review 1): the run's own marker, written before any mutant and never caught, so the resume refusal
@@ -11468,6 +11475,7 @@ async function runSessionBody(
               sourceSha256: sourceHashAtGeneration,
               testSourceSha256: testSourceHash,
               otherFiles: otherFilesNow(testFilesAtStart),
+              lethal: lethalNow(),
               dependencySourceSha256,
               identityScheme: IDENTITY_SCHEME,
             }),
@@ -11495,6 +11503,7 @@ async function runSessionBody(
         sourceSha256: sourceHashAtGeneration,
         testSourceSha256: testSourceHash,
         otherFiles: otherFilesNow(testFilesAtStart),
+        lethal: lethalNow(),
         dependencySourceSha256,
         identityScheme: IDENTITY_SCHEME,
       }),
@@ -14856,6 +14865,7 @@ async function runSessionBody(
     type: "session-finished",
     elapsedMs: totalMs,
     otherFiles: otherFilesNow(testFilesChanged.length > 0 ? null : testFilesAtStart),
+    lethal: lethalNow(),
   });
   // buildReport(statics, events) (spec 2026-08-05 §A): the closed statics set this run was GIVEN —
   // the SAME `cfg` fields the `run-configured` event above (~line 1933) was built from, one source,

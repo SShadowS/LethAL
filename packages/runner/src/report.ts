@@ -20,6 +20,7 @@ import type {
   TestMethodRef,
   TestOutcome,
 } from "./backend";
+import type { LethalBuild } from "./build-info";
 import { type ChangedTestsRecord, RUN_AGAIN, changedTestsLines } from "./changed-tests-report";
 import type { ConfirmRecord } from "./confirm";
 import type { DependencyReportSourceRecord } from "./dependency-report-source";
@@ -2691,6 +2692,11 @@ export interface SessionReport {
    */
   readonly otherFiles?: OtherFiles;
   /**
+   * R1574: the LethAL that made this report. `--confirm-from`, `confirm-merge`, `--hybrid-from` and `hybrid-merge` refuse
+   * another `sourceSha256`, a `null` and an absence. Absent on a report from before R1574.
+   */
+  readonly lethal?: LethalBuild;
+  /**
    * PR-558 (N9): `alSourceSetSha256` (published-test-app.ts) over the local test folder's .al files: a CONTENT set,
    * paths ignored, so it compares with `publishedTestAlSetSha256`. Absent when the folder could not be read.
    */
@@ -4986,6 +4992,7 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
     ...(input.sourceSha256 !== undefined ? { sourceSha256: input.sourceSha256 } : {}),
     ...(input.testSourceSha256 !== undefined ? { testSourceSha256: input.testSourceSha256 } : {}),
     ...(input.otherFiles !== undefined ? { otherFiles: input.otherFiles } : {}), // R1567
+    ...(input.lethal !== undefined ? { lethal: input.lethal } : {}), // R1574
     ...(input.bcBuild !== undefined ? { bcBuild: input.bcBuild } : {}), // PR-559
     ...(input.controlVersion !== undefined ? { controlVersion: input.controlVersion } : {}),
     ...(input.testAlSetSha256 !== undefined ? { testAlSetSha256: input.testAlSetSha256 } : {}),

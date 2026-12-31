@@ -32,6 +32,7 @@ import type {
   V3RequestTimed,
   V3RowsAccounting,
 } from "./backend";
+import type { LethalBuild } from "./build-info";
 import type { ChangedTestsRowCheck } from "./changed-tests-ledger";
 import type {
   ChangedTestsAnswered,
@@ -1198,6 +1199,8 @@ export type RunEventInput =
       readonly elapsedMs: number;
       /** R1567: see `SessionReport.otherFiles`. At the end, since a change during the run makes them "not known". */
       readonly otherFiles?: OtherFiles;
+      /** R1574: see `SessionReport.lethal`. At the end for the same reason. */
+      readonly lethal?: LethalBuild;
     };
 
 export type RunEvent = RunEventInput & Base;

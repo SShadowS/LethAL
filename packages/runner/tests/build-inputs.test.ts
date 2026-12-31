@@ -10,6 +10,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { LETHAL_VERSION } from "../src/build-info";
 import {
   type BuildInputs,
   alcVersionIn,
@@ -18,7 +19,9 @@ import {
   buildInputsRefusal,
   lethalFiles,
   lethalSourceSha256,
+  lethalVerdictSha256,
   ownLethal,
+  ownLethalBuild,
   parseBuildInputs,
   sameAppFiles,
   watchLethal,
@@ -113,6 +116,60 @@ describe("R1523: which LethAL a run was measured by", () => {
     const watch = watchLethal(join(tmpdir(), "no-such-lethal"), KEY);
     expect(watch.sha256).toBeNull();
     expect(watch.unchanged()).toBe(false);
+  });
+
+  describe("R1574: the hash a report carries", () => {
+    const CRATE = Object.fromEntries(
+      ["Cargo.toml", "Cargo.lock", "build.rs", "src/lib.rs"].map((f) => [
+        `packages/engine/native/${f}`,
+        `${f}\nsecond line\n`,
+      ]),
+    );
+    const all: Readonly<Record<string, string>> = { ...PARTS, ...CRATE };
+    const hash = (over: Readonly<Record<string, string>> = {}) =>
+      lethalVerdictSha256(tree({ ...CRATE, ...over }));
+    const was = hash();
+    const addon = `packages/engine/vendor/native/lethal-parser.${KEY}.node`;
+    const notCounted = [addon, "packages/empty/README.md", "package.json"];
+
+    test("one byte in any part that can reach a verdict, or one more source file, is another", () => {
+      for (const f of Object.keys(all).filter((x) => !notCounted.includes(x)))
+        expect(hash({ [f]: `${all[f]} ` }), f).not.toBe(was);
+      expect(hash({ "packages/engine/src/b.ts": "" })).not.toBe(was);
+    });
+
+    test("another platform's addon, docs, tests, scripts and package.json are the same LethAL", () => {
+      for (const f of notCounted) expect(hash({ [f]: "other" }), f).toBe(was);
+      for (const f of ["docs/a.md", "scripts/a.ts", "packages/engine/tests/a.test.ts"])
+        expect(hash({ [f]: "new" }), f).toBe(was);
+      const root = tree(CRATE);
+      rmSync(join(root, addon));
+      expect(lethalVerdictSha256(root)).toBe(was);
+    });
+
+    test("a checkout with CRLF line ends is the same; the binary grammar is read as it is", () => {
+      const lf = { "packages/engine/src/a.ts": "a\nb\n", "bun.lock": "x\ny\n" };
+      const crlf = Object.fromEntries(
+        Object.entries({ ...CRATE, ...lf }).map(([f, t]) => [f, t.replaceAll("\n", "\r\n")]),
+      );
+      expect(hash(crlf)).toBe(hash(lf));
+      expect(hash({ "packages/engine/vendor/tree-sitter-al.wasm": "wa\rsm" })).not.toBe(was);
+    });
+
+    test("a missing part throws", () => {
+      for (const f of ["bun.lock", "packages/engine/native/src/lib.rs"]) {
+        const root = tree(CRATE);
+        rmSync(join(root, f));
+        expect(() => lethalVerdictSha256(root), f).toThrow();
+      }
+    });
+
+    test("this LethAL is known", () => {
+      expect(ownLethalBuild()).toMatchObject({
+        version: LETHAL_VERSION,
+        sourceSha256: lethalVerdictSha256(ROOT),
+      });
+    });
   });
 
   // A source that reads a repository file outside the list would let that file change a verdict unseen.

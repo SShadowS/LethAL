@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**40 of 1529 records have work left (`tracked: PR-NNN` names the coord task).**
+**41 of 1530 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -506,6 +506,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1564** · The equivalence hint set by operator said nothing: two classes are gone, and three deleted record calls are marked by place · [R1564.md](docs/roadmap/R1564.md) · done (bec1a28b93af8963037c46caa0e1ab3423b80aae)
 - **R1565** · A survivor reused after an edit elsewhere in the app was wrong: the mutant itself sends its test into the changed code · [R1565.md](docs/roadmap/R1565.md) · tracked: PR-1006
 - **R1567** · `--confirm-from` and `confirm-merge` did not see an edited test, layout, translation or resource, so an old al-runner kill could stand after the edit · [R1567.md](docs/roadmap/R1567.md) · tracked: PR-1008
+- **R1574** · `--confirm-from` and `confirm-merge` did not see that another build of LethAL made the al-runner report, so its false kill could stand · [R1574.md](docs/roadmap/R1574.md) · tracked: PR-1010
 
 ## Product gaps a real project hits
 
