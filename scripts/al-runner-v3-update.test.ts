@@ -4718,10 +4718,32 @@ linuxOnly("R1586: the way back", () => {
     expect(await marks()).toBe(one);
 
     const u = await world();
-    await rm(at("left-builds.jsonl"), { force: true });
-    await mkdir(at("left-builds.jsonl")); // the mark cannot be written
-    await expect(goBack(u.deps, { ...word, folder: OLD })).rejects.toThrow();
+    await mkdir(at("left-builds.jsonl.tmp")); // the list can be read, the mark cannot be written
+    await expect(goBack(u.deps, { ...word, folder: OLD })).rejects.toThrow("EISDIR");
     expect(await current()).toBe(at(NOW));
+    expect(await marks()).toBe("");
+  });
+
+  // Red: read `current`'s own `.gated` in goBack.
+  test("--back works when the record of the build that is left is broken", async () => {
+    const w = await world();
+    await writeFile(at(`${NOW}/.gated`), '{"version":');
+    await goBack(w.deps, { ...word, folder: OLD });
+    expect(await current()).toBe(at(OLD));
+    expect((await openMarks(root)).map((m) => m.left)).toEqual(["91253f2d6"]);
+  });
+
+  // Red: hold only the builds that would move `current`.
+  test("a release is held too while a mark is open, with no row; after the close the next daily run passes it", async () => {
+    const w = await world({ tags: ["v3.0.0-alpha.3"] });
+    await goBack(w.deps, { ...word, folder: OLD });
+    expect(await updateOnce(w.ahead)).toEqual(["held"]);
+    expect(existsSync(at("gated-builds.jsonl"))).toBe(false);
+    expect(existsSync(at(ALPHA3_DIR))).toBe(false);
+    expect(w.logs()).toContain("the next daily run then gates it again");
+    await forwardAgain(w.deps, { ...word, commit: "91253f2d6" });
+    expect(await updateOnce(w.ahead)).toEqual(["pass"]);
+    expect(await current()).toBe(at(OLD));
   });
 
   // Red: drop the hold in gateOne, or read the marks only for the edge.
@@ -4741,11 +4763,9 @@ linuxOnly("R1586: the way back", () => {
     await writeFile(at("build/al-runner"), "mainbin");
     expect(await mainOnce(w.ahead, at("build/al-runner"))).toBe("held");
 
-    const regated = async (lethalCommit: string) => {
-      const f = at(`${OLD}/.gated`);
-      const g = JSON.parse(await readFile(f, "utf8"));
-      await writeFile(f, JSON.stringify({ ...g, lethalCommit }));
-    };
+    // The way out as the hold line prints it.
+    const regated = async (regateAt: string) =>
+      expect(await updateOnce(w.deps, { regateAt })).toEqual(["pass"]);
     await regated(FIXED_COMMIT);
     expect(await edgeRejudge(w.ahead, "c893e3633")).toBe("held");
     expect(await current()).toBe(at(OLD));

@@ -61,7 +61,7 @@
  *    killed, or never got its heavy slot, prints none, so a missing block is itself a fault.
  * `--regate <commit>`: gate the CURRENT build at a new LethAL commit; on pass `.gated` takes it.
  * `--back <build folder> --reason <text> --answer <question id>` (R1586): the one way `current` goes backwards, by a person's
- * word. It marks the build that is left; while a mark is open, every build that would move `current` is `held`.
+ * word. It marks the build that is left; while a mark is open, every candidate that passes is `held`.
  * `--forward-again <left commit> --reason <text> --answer <question id>` closes the mark and moves nothing.
  * The script's ONE commit: `publishToMaster` adds ledger rows to the gated-builds data file (R814),
  * from its own worktree, never forced. A row holds no reading, so it cannot move a verdict.
@@ -2092,21 +2092,26 @@ export async function gateOne(
       );
       return "held";
     }
-    if (movesCurrent) {
-      // R1586: an open mark of a way back holds every build that would move `current`. An unreadable list holds too.
+    if (candidate && !refresh) {
+      // R1586: an open mark of a way back holds every candidate, a release too: its row would tell users that the build is
+      // good, and the gate did not see the fault. An unreadable list holds too.
       let why: string | undefined;
+      const again =
+        opts.release === true
+          ? "the next daily run then gates it again"
+          : `then \`--regate <newer master commit>\` and ${opts.main === true ? "`--main` again" : "`--edge-rejudge`"}`;
       try {
         const marks = await openMarks(root);
         if (marks.length > 0)
-          why = `${marks.map(markText).join("; ")}. Way out: \`--forward-again <commit>\` for each, then \`--regate <newer master commit>\`${opts.main === true ? " and `--main` again" : " and `--edge-rejudge`"}`;
+          why = `${marks.map(markText).join("; ")}. Way out: \`--forward-again <commit>\` for each; ${again}`;
       } catch (err) {
-        why = `the list of left builds is unreadable: ${String(err).slice(0, 300)}`;
+        why = `the list of left builds is unreadable: ${String(err).slice(0, 300)}. Way out: a person repairs that line; ${again}`;
       }
       if (why !== undefined) {
         read.end = { text: `it passed and is HELD, \`current\` stays: ${why}`, bad: true };
         await keepHeld();
         await deps.log(
-          `${deps.now()} ${tag}: HELD: \`current\` was moved back: current not moved, no .gated, no row: ${why} (R1586)`,
+          `${deps.now()} ${tag}: HELD by the marks of \`--back\`: current not moved, no .gated, no row: ${why} (R1586)`,
         );
         return "held";
       }
@@ -2888,8 +2893,11 @@ export async function goBack(
     const dest = join(root, o.folder);
     if (!(await lstat(dest).catch(() => undefined))?.isDirectory())
       refuse(`${dest} is not an installed build`);
-    const from = await readCurrentGated(root);
-    if (from.dir === dest) refuse(`\`current\` is ${o.folder} already`);
+    // Asked from the binary, not from its `.gated`: a broken record on `current` must not close this way out.
+    const dir = await readlink(join(root, "current"));
+    if (dir === dest) refuse(`\`current\` is ${o.folder} already`);
+    const bin = join(dir, "al-runner");
+    const from = { dir, version: await deps.versionOf(bin), binarySha256: await sha256OfFile(bin) };
     const where = join(dest, ".gated");
     const text = await readFile(where, "utf8").catch(() => undefined);
     if (text === undefined) return refuse(`${where} is missing: this build passed no gate`);
@@ -2964,7 +2972,7 @@ export async function forwardAgain(
       at: deps.now(),
     });
     const rest = open.filter((m) => m.left !== o.commit).map((m) => m.left);
-    const said = `the mark of ${o.commit} is closed (${o.reason}; ${o.answer}); ${rest.length > 0 ? `still open: ${rest.join(", ")}, so nothing moves \`current\` yet` : "none is open: the next build that passes moves `current` again"} (R1586)`;
+    const said = `the mark of ${o.commit} is closed (${o.reason}; ${o.answer}); ${rest.length > 0 ? `still open: ${rest.join(", ")}, so nothing moves \`current\` yet` : "none is open: the next build that passes moves `current` again; a build held meanwhile needs `--regate <newer master commit>` and `--edge-rejudge`, or `--main` again"} (R1586)`;
     troubles.push(said);
     await deps.log(`${deps.now()} forward-again: ${said}`);
   } finally {

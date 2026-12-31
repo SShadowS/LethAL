@@ -1,10 +1,11 @@
 /**
  * R1586: the builds that `current` was moved BACK from (`al-runner-v3-update.ts --back`), one JSON line each in
- * `<root>/left-builds.jsonl`. Lines are only added. While one mark is open, no candidate moves `current`: the build that was
+ * `<root>/left-builds.jsonl`. Lines are only added. While one mark is open, every candidate is held: the build that was
  * left had passed its gate, so the gate does not see why it was left, and a newer build would bring the fault back unseen.
  * `--forward-again <commit>` adds the line that closes a mark.
  */
-import { appendFile, readFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 const LEFT_BUILDS_FILE = "left-builds.jsonl";
@@ -53,8 +54,17 @@ export async function openMarks(root: string): Promise<LeftBuild[]> {
   return [...open.values()];
 }
 
-export const addMark = (root: string, line: LeftBuild | ({ readonly closes: string } & Word)) =>
-  appendFile(join(root, LEFT_BUILDS_FILE), `${JSON.stringify(line)}\n`);
+/** Adds one line, by a new file renamed over the old one: a write that stops half way leaves the old list whole. The caller
+ * holds the gate lock, so there is one writer. */
+export async function addMark(
+  root: string,
+  line: LeftBuild | ({ readonly closes: string } & Word),
+): Promise<void> {
+  const file = join(root, LEFT_BUILDS_FILE);
+  const old = existsSync(file) ? await readFile(file, "utf8") : "";
+  await writeFile(`${file}.tmp`, `${old}${JSON.stringify(line)}\n`);
+  await rename(`${file}.tmp`, file);
+}
 
 /** One mark, for a log line. */
 export const markText = (m: LeftBuild): string =>
