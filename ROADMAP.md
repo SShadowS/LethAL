@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**38 of 1529 records have work left (`tracked: PR-NNN` names the coord task).**
+**40 of 1531 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -506,6 +506,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1564** · The equivalence hint set by operator said nothing: two classes are gone, and three deleted record calls are marked by place · [R1564.md](docs/roadmap/R1564.md) · done (bec1a28b93af8963037c46caa0e1ab3423b80aae)
 - **R1565** · A survivor reused after an edit elsewhere in the app was wrong: the mutant itself sends its test into the changed code · [R1565.md](docs/roadmap/R1565.md) · tracked: PR-1006
 - **R1567** · `--confirm-from` and `confirm-merge` did not see an edited test, layout, translation or resource, so an old al-runner kill could stand after the edit · [R1567.md](docs/roadmap/R1567.md) · done (d51912b49)
+- **R1570** · `--changed-tests` said "not known" where only a refused test of another codeunit stood against the answer, and so hid lost kills · [R1570.md](docs/roadmap/R1570.md) · tracked: PR-1011
 
 ## Product gaps a real project hits
 
@@ -1576,6 +1577,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1562** · `lethal verify` did not say that a kill by an unchanged test means that something else moved · [R1562.md](docs/roadmap/R1562.md) · done (46ec97469)
 - **R1563** · `lethal verify` did not say that another version of LethAL made the source run · [R1563.md](docs/roadmap/R1563.md) · done (46ec97469)
 - **R1569** · `--changed-tests` was checked against a full run of a real project: no wrong answer, and its limits · [R1569.md](docs/roadmap/R1569.md) · closed 2026-12-31 — the proof found no wrong answer; the limits below stand
+- **R1571** · After an update of LethAL, `--changed-tests` could not tell equal statements in one file apart, although the numbering had not moved · [R1571.md](docs/roadmap/R1571.md) · tracked: PR-1011
 - **R1572** · al-runner builds before 2026-12-19 could report a false kill where XML content is an empty text; Business Central agrees with the newer builds · [R1572.md](docs/roadmap/R1572.md) · closed 2026-12-31 — the survivors are right and the old kills were false; al-runner fixed the cause upstream…
 
 ---
