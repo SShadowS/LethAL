@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**42 of 1541 records have work left (`tracked: PR-NNN` names the coord task).**
+**41 of 1541 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -1588,7 +1588,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1575** · The heat stop read `acpitz`, which shows about 5 C less than the processor package, so it saw no reading at the limit where the package had two · [R1575.md](docs/roadmap/R1575.md) · done (f1335abc9)
 - **R1576** · The event stream of a run with equivalence marks had a field that our published stream schema forbids · [R1576.md](docs/roadmap/R1576.md) · done (8e88f6a09)
 - **R1578** · The update script could gate and keep an al-runner edge build under the name of another one · [R1578.md](docs/roadmap/R1578.md) · tracked: PR-1019
-- **R1580** · An al-runner build with its own hand pin becomes the yardstick of every later build, without a person's word · [R1580.md](docs/roadmap/R1580.md) · tracked: PR-1017
+- **R1580** · An al-runner build with its own hand pin becomes the yardstick of every later build, by itself · [R1580.md](docs/roadmap/R1580.md) · closed 2026-12-31 — kraken: later builds may take a build's own pin as their yardstick; the comparison stays…
 
 ---
 
