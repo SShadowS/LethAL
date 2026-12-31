@@ -198,7 +198,8 @@ report, not a score: `mutationScore` is null.
     `why`. Look at them as at the lost ones.
   - `killed`: a test killed it in this run too.
   - `held`: not measured. An unchanged test had killed it, passes now and still enters its procedure, and the app did not
-    change. After any edit of the app no kill is `held` or `heldApart`: what was not measured now is `notKnown` (R1565).
+    change. After any edit of the app no kill is `held` or `heldApart`: what was not measured now is `notKnown` (R1565). The
+    same holds when the run warns `build-inputs-changed-during-run`.
   - `heldApart`: not measured either, and `older.apart` says why it is no full proof here. After an update of LethAL it says that the other LethAL may have put another change in the same place (R1571).
     That holds for the lost kills too: such an older kill was of another mutant. If the update moved the numbering of the
     mutants, equal statements in one file cannot be told apart, and their kills are `notKnown`.
@@ -230,7 +231,8 @@ report, not a score: `mutationScore` is null.
 - An older kill by time-out is never held, and is not known if its mutant survives now, unless both runs had the same
   `--mutant-timeout-ms`: without it the time limit follows the slowest passing test, so it need not be the same in both
   runs (R1554). If no test reaches the mutant now, the kill is lost all the same.
-- When the app changed too, the summary says so. Run `--changed-since` for that part; the two flags do not go together.
+- When the app changed too, the summary says so. Most older kills are then `notKnown`, and a lost one can come from that edit, not
+  from a test. Run `--changed-since` for the changed lines; the two flags do not go together. Only a full run settles the rest.
 - Known limit: coverage places triggers by object only, so a kill in a trigger is measured or not known, never held.
 
 **Backends.** `bcdev` is authoritative. `al-runner-v3` (the Rust al-runner, configured by the

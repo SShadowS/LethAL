@@ -136,8 +136,8 @@ export interface LedgerFacts {
   /** Counted from the older run's own rows. */
   readonly olderKills: number;
   readonly olderErrors: number;
-  /** The app is not proven to be the one of the older run: then no kill holds that was not measured now (R1565). */
-  readonly appChanged: boolean;
+  /** Why no kill holds that was not measured now: this run is not proven to have built the older run's app (R1565). */
+  readonly noneHolds: string | undefined;
   readonly apart: readonly string[];
   /** Every batch's; `stands: false` when the batch was taken back. */
   readonly checks: ReadonlyArray<{
@@ -157,7 +157,9 @@ export const LEDGER_WHY = {
   notMeasured: "its mutant has no result in this run",
   noWalk: "it needed several test codeunits, and they were not tried together now",
   appChanged:
-    "the app changed since, so its old killer may not kill it any more, and this run did not measure it",
+    "the app changed since, or that is not known, so its old killer may not kill it any more, and this run did not measure it",
+  buildChanged:
+    "a file of the build changed during this run, so its old killer may not kill it any more, and this run did not measure it",
 } as const;
 
 /** The mark of a survivor whose covering codeunits also ran in one session, in order (R1173). */
@@ -204,7 +206,7 @@ export function ledgerOf(f: LedgerFacts): ChangedTestsOlder {
     if (against !== undefined) return against.fails.get(r.row) ?? LEDGER_WHY.noReason;
     // Last, so that a reason of the row's own is said first. The killer passing without the mutant proves nothing here:
     // with the mutant it may run into the changed code (R1565).
-    return f.appChanged ? LEDGER_WHY.appChanged : undefined;
+    return f.noneHolds;
   };
   const nowOf = (r: ChangedTestsOlderRow, code: string): Now => {
     if (f.answeredKilled.has(code)) return { now: "killed", by: f.answeredKilled.get(code) };

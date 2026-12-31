@@ -1341,7 +1341,8 @@ RUN — scope. These bound cost. --tests-only can change a verdict; the others c
                              with every covering test, and the others the changed tests reach and no
                              unchanged test had killed, with the changed tests alone. No score.
                              Refused by name beside --resume and every flag that narrows a run. For
-                             changed app code use --changed-since. No changed test exits ${NO_MUTABLE_LINES_EXIT_CODE}
+                             changed app code use --changed-since. After an edit of the app, an older
+                             kill that was not measured now is not known. No changed test exits ${NO_MUTABLE_LINES_EXIT_CODE}
   --max-changed-tests <n>    refuse when more tests than this changed (default ${MAX_CHANGED_TESTS}); a full run is
                              the better answer then. Needs --changed-tests
   --hybrid-from <v3.json>    EXPERIMENTAL, non-authoritative (R1279): keep an al-runner-v3 report's verdict

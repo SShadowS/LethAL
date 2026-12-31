@@ -7,6 +7,7 @@ import {
   type ChangedTestsOlderRow,
   type ChangedTestsRowCheck,
   type ChangedTestsSettledRow,
+  LEDGER_WHY,
   type LedgerFacts,
   ledgerOf,
 } from "./changed-tests-ledger";
@@ -275,6 +276,8 @@ export function foldChangedTests(a: {
     readonly answer: ChangedTestsAnswered;
   }>;
   readonly invalidated: ReadonlyArray<{ readonly batchIndex: number; readonly reason: string }>;
+  /** The run found a file of its build changed after the plan: the baselines may stand on another app (R1523). */
+  readonly buildChanged: boolean;
   /** After every batch that was taken back made its rows errors. */
   readonly outcomes: LedgerFacts["outcomes"];
 }): ChangedTestsRecord {
@@ -307,7 +310,11 @@ export function foldChangedTests(a: {
             older: older.rows,
             olderKills: older.kills,
             olderErrors: older.errors,
-            appChanged: planned.appChanged,
+            noneHolds: planned.appChanged
+              ? LEDGER_WHY.appChanged
+              : a.buildChanged
+                ? LEDGER_WHY.buildChanged
+                : undefined,
             apart: apartOf(planned),
             checks: a.checks.map((c) => ({ rows: c.rows, stands: stands(c) })),
             outcomes: a.outcomes,
@@ -381,7 +388,7 @@ export function changedTestsLines(record: ChangedTestsRecord): string[] {
   const waiting = p.plan?.left.filter((l) => l.why === "not-reached-changed").length ?? 0;
   if (p.appChanged)
     lines.push(
-      `  THE APP CHANGED TOO since run ${p.olderRun}: ${waiting} mutant(s) in new or changed code were not measured. Run the same command with --changed-since <the commit of run ${p.olderRun}> in place of --changed-tests; it measures the changed LINES, and the other mutants of those procedures need a full run.`,
+      `  THE APP CHANGED TOO since run ${p.olderRun}, or that is not known. So an older kill that was not measured now is not known, and a lost one can come from that edit, not from a test. ${waiting > 0 ? `${waiting} mutant(s) in new or changed code were not measured: for the changed LINES, run the same command with --changed-since <the commit of run ${p.olderRun}> in place of --changed-tests. ` : ""}Only a full run settles ${waiting > 0 ? "the rest" : "them"}.`,
     );
   const row = (t: ChangedTestsTest, what: string): string =>
     `  ${t.test}: ${what}, ${t.kills > 0 ? `recorded killer of ${t.kills} mutant(s)` : `never a recorded killer, so run ${p.olderRun} cannot say whether it became weaker`}`;
@@ -461,9 +468,10 @@ function olderLines(run: number, o: ChangedTestsOlder): string[] {
     const why = `${r.was === "kill" ? "kills" : "errors"} not known, ${reasonOf(r.why)}`;
     by.set(why, [...(by.get(why) ?? []), `    ${place(r)}${killerOf(r)}`]);
   }
-  // The known limit last: it stands in every run, so it must not hide what this edit did.
+  // Last what is no finding about one kill, the known limit and a changed app: it must not hide what the tests' edit did.
+  const general = [BASELINE_WHY.byObject, LEDGER_WHY.appChanged, LEDGER_WHY.buildChanged];
   const rank = (why: string) =>
-    why.startsWith("errors") ? 2 : why.endsWith(BASELINE_WHY.byObject) ? 1 : 0;
+    why.startsWith("errors") ? 2 : general.some((g) => why.endsWith(g)) ? 1 : 0;
   const groups = [...by].sort(([a, x], [b, y]) => rank(a) - rank(b) || y.length - x.length);
   // One reason for every row is one line: the JSON names them.
   for (const [why, rows] of groups)
