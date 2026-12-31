@@ -49,7 +49,6 @@ import {
   ConfirmMergeUnselectedKeyError,
   ConfirmNotedNoneMarkedError,
   ConfirmResumeError,
-  ConfirmSkipKnownSurvivorsError,
   ConfirmSourceMismatchError,
   ConfirmSuiteMismatchError,
   type ScopeFacts,
@@ -325,7 +324,6 @@ function plan(report: SessionReport, extra: Partial<Parameters<typeof planConfir
     inputPath: "v3.json",
     input,
     inputSha256,
-    skipKnownSurvivors: false,
     resume: false,
     exactSites: false,
     ...extra,
@@ -526,10 +524,7 @@ describe("selection: planConfirm", () => {
     expect(() => plan(stranded)).toThrow(ConfirmInputPartialError);
   });
 
-  test("refuses: --skip-known-survivors, --resume and the recheck's exactSites", () => {
-    expect(() => plan(report, { skipKnownSurvivors: true })).toThrow(
-      ConfirmSkipKnownSurvivorsError,
-    );
+  test("refuses: --resume and the recheck's exactSites", () => {
     expect(() => plan(report, { resume: true })).toThrow(ConfirmResumeError);
     expect(() => plan(report, { exactSites: true })).toThrow(ConfirmExactSitesError);
   });
@@ -548,7 +543,6 @@ function basePlan(): Parameters<typeof planConfirm>[0] {
     inputPath: "v3.json",
     input: null,
     inputSha256: "0".repeat(64),
-    skipKnownSurvivors: false,
     resume: false,
     exactSites: false,
   };
@@ -1309,12 +1303,6 @@ describe("runSession with --confirm-from", () => {
       });
     });
 
-    test("--skip-known-survivors", async () => {
-      const r = await refused((v) => v, { skipKnownSurvivors: true });
-      expect(r.error).toBeInstanceOf(ConfirmSkipKnownSurvivorsError);
-      expect(r.deploys).toBe(0);
-    });
-
     test("--resume", async () => {
       const r = await refused((v) => v, { resume: "last" });
       expect(r.error).toBeInstanceOf(ConfirmResumeError);
@@ -1395,7 +1383,6 @@ function pair(opts: {
     sample: opts.sample ?? 0,
     seed: "seed",
     ...(opts.noted !== undefined ? { noted: opts.noted } : {}),
-    skipKnownSurvivors: false,
     resume: false,
     exactSites: false,
   }).given;
@@ -1564,6 +1551,35 @@ describe("mergeConfirmation: PR-381 (R1197) survivors beside tests v3 did not ru
     expect(c.confirmationVersion).toBe(2);
   });
 
+  // R1583. Red: take al-runner's state for every row, or count the rows BC settled.
+  test("R1583: a row says what the backend that settled it says; the totals count the rows BC did not settle", () => {
+    const own: MutantOutcome["unjudged"][] = [
+      { state: "reached", notRun: ["Z.T"] },
+      { state: "nearby", notRun: ["Z.T"] },
+      { state: "reached", failed: ["Z.F"] },
+      { state: "not-known" },
+      undefined,
+    ];
+    const onBc = { state: "nearby", failed: ["B.F"] } as const;
+    const p = pair({
+      v3: rows.map((r, i) => ({ ...r, ...(own[i] !== undefined ? { unjudged: own[i] } : {}) })),
+      bc: { ...bc, 1: { ...bc[1], unjudged: onBc } },
+      bcExtra: { baselinePassed: ["Other.t"], failedAtBaseline: ["B.F"] },
+    });
+    const c = merge({
+      ...p,
+      v3: { ...p.v3, notRunAtBaseline: ["Z.T"], failedAtBaseline: ["Z.F"] } as SessionReport,
+    });
+    expect(c.mutants.map((m) => m.unjudged)).toEqual([undefined, onBc, own[2], own[3], undefined]);
+    expect(c.totals.survivorsBesideUnrunTests).toMatchObject({
+      survivors: 2,
+      unjudged: { reached: 1, nearby: 0, notKnown: 1, notRunTests: 1, failedTests: 1 },
+    });
+    expect(c.totals.provenance).toContain(
+      "because 1 test was not run and 1 test did not pass at this run's baseline.",
+    );
+  });
+
   // PR-856 (R1406): the marked row BC settled (0) is not counted, the one BC could not measure (2) is.
   test("onlyAloneTests is recomputed over the survivors still measured by v3", () => {
     const marked = `${NOTE} ${ONLY_ALONE_NOTE}`;
@@ -1694,6 +1710,64 @@ describe("mergeConfirmation: PR-858, does BC's answer settle a noted mutant", ()
     );
     // No verdict and no score moves.
     expect(r.c.mutants[0]).toMatchObject({ finalVerdict: "survived", measuredBy: "bcdev" });
+  });
+
+  // R1583. Red: take al-runner's state alone. An old note on a carried row, and every al-runner test passes today.
+  test("R1583: BC did not settle the row, al-runner has no doubt, BC has one: BC's doubt stands, and nothing is said about al-runner's tests", () => {
+    const p = pair({
+      v3: [
+        {
+          verdict: "survived",
+          failureNote: refusedNearbyNoteOf(["R.x"]),
+          coveringTests: ["C.A"],
+        },
+      ],
+      bc: { 0: { verdict: "survived", unjudged: { state: "reached", failed: ["R.x"] } } },
+      bcExtra: {
+        baselinePassed: ["C.A"],
+        notRunAtBaseline: [],
+        unsupportedTests: ["R.x"],
+        failedAtBaseline: ["R.x"],
+      },
+    });
+    const c = merge({
+      ...p,
+      v3: { ...p.v3, notRunAtBaseline: [], failedAtBaseline: [] } as SessionReport,
+    });
+    expect(c.mutants[0]).toMatchObject({
+      notSettled: "refused-test-failed-on-bc",
+      unjudged: { state: "reached", failed: ["R.x"] },
+    });
+    // Red: count the row in al-runner's totals; the text then speaks of refused tests that al-runner did not have.
+    expect(c.totals.survivorsBesideUnrunTests).toBeUndefined();
+    expect(c.totals.provenance).toBe(
+      "1 survivors, 1 of them measured on BC; BC did not settle 1 of 1 noted mutants; 1 survivor(s) measured on BC are in doubt because of tests that judged nothing in the BC run; each row's `unjudged` says how (R1583)",
+    );
+  });
+
+  // Red: call every such row not known. al-runner had no covering test, BC did, and a test that failed there reached it.
+  test("R1583: a mutant al-runner did not cover takes the doubt BC measured", () => {
+    const r = one(
+      {
+        verdict: "no-coverage",
+        failureNote: `${V3_NOCOV_REFUSAL_LEAD}: x`,
+        coveringTests: [],
+      },
+      { unjudged: { state: "reached", failed: ["R.x"] } },
+      {
+        baselinePassed: ["C.A", "C.B"],
+        unsupportedTests: ["R.x"],
+        failedAtBaseline: ["R.x"],
+      },
+    );
+    expect(r.reason).toBe("no-v3-covering-test");
+    expect(r.c.mutants[0]?.unjudged).toEqual({ state: "reached", failed: ["R.x"] });
+  });
+
+  // Red: copy the field of the row. An al-runner report from before it has only the note.
+  test("R1583: a row of an older al-runner report gets its state from the note", () => {
+    const left = one({}, {}, { baselinePassed: ["C.A", "C.B"] });
+    expect(left.c.mutants[0]?.unjudged).toEqual({ state: "nearby", notRun: ["R.x"] });
   });
 
   test("a refused test BC did not run settles nothing, whatever list it stands in", () => {
@@ -2023,6 +2097,26 @@ describe("mergeConfirmation: every join refusal is made by name", () => {
     expect(c.dependencySourceSha256).toEqual({ v3: "d".repeat(64), bc: "e".repeat(64) });
     expect(renderConfirmation(c).join("\n")).toContain("dependency-symbols-differ");
     expect(renderConfirmation(same).join("\n")).not.toContain("dependency-symbols-differ");
+  });
+
+  test("R1584: a needed package with another version is named and refuses nothing; without the lists it is not known", () => {
+    const p = ok();
+    const packagesAt = (version: string) => ({
+      appRead: true,
+      packages: [
+        { id: "l", name: "Lib", publisher: "Maker", versions: [version], usedBy: "app" as const },
+      ],
+    });
+    // confirm-merge ties bc.json to v3.json's bytes, so only the BC side can be given after the fact.
+    const unknown = renderConfirmation(merge(p)).join("\n");
+    expect(unknown).toContain("dependency packages: not known whether they differ");
+    const v3 = { ...p.v3, dependencyPackages: packagesAt("1.0.0.0") } as SessionReport;
+    const c = merge({ ...p, v3, bc: { ...p.bc, dependencyPackages: packagesAt("2.0.0.0") } });
+    expect(c.dependencyPackages?.differences).toMatchObject([
+      { kind: "version", name: "Lib", alRunner: ["1.0.0.0"], bc: ["2.0.0.0"] },
+    ]);
+    expect(renderConfirmation(c).join("\n")).toContain("al-runner 1.0.0.0, BC 2.0.0.0");
+    expect(c.totals).toEqual(merge(p).totals);
   });
 
   test("PR-177 review: an absent dependency sha on one side or both is flagged, never read as the same", () => {

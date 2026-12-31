@@ -421,7 +421,7 @@ describe("resolveVerifySource", () => {
     expect(killed.reason).toBe("not-a-survivor");
     const known = refusal(() => resolveVerifySource(store, parseVerifyRequest(A1, ["0/M0002"])));
     expect(known.reason).toBe("not-a-survivor");
-    expect(known.detail).toContain("re-run without --skip-known-survivors");
+    expect(known.detail).toContain("known-survivor was skipped by an older LethAL, not measured");
     const ok = resolveVerifySource(store, parseVerifyRequest(A1, ["0/M0003,0/M0004"]));
     expect(ok.targets.map((t) => t.mutantCode)).toEqual(["M0003", "M0004"]);
     expect(ok.targets[0]?.coveringTests).toEqual([]);
@@ -2759,6 +2759,29 @@ describe("C02-09: gap ids", () => {
     w.store.close();
   });
 
+  // R1583. Red: take only `notGreenInSource`, which does not list these tests.
+  test("R1583: a refused TestPage test that does not cover the survivor, and is not new, stands beside it as nearby", async () => {
+    const w = await verifyWorld([seed("M0001", undefined, "survived")], [], {
+      testDir: pageTestDir(),
+      baseline: [OLD_A, OLD_P, { codeunitId: 50101, codeunitName: "New", method: "NP" }],
+      coveringTests: ["Old.A"],
+      runNamed: async () => ({
+        outcomes: [{ mutant: entry("M0001"), verdict: "survived", batchIndex: 0 }],
+        baseline: [],
+        rerun: [],
+      }),
+    });
+    const [r] = (await w.verify(["0/M0001"])).results;
+    expect(r?.verdict).toBe("survived");
+    expect(r?.unjudged).toEqual({ state: "nearby", notRun: ["Old.P"] });
+
+    // Coverage placed the mutant nowhere, so its covering tests are a guess. Red: ask only for coverage "none".
+    w.store.db.run("UPDATE mutants SET coverage_attribution = 'all-green'");
+    const [guessed] = (await w.verify(["0/M0001"])).results;
+    expect(guessed?.unjudged).toEqual({ state: "not-known" });
+    w.store.close();
+  });
+
   /** A `runNamed` that publishes the test app and has `ref` kill M0001. */
   const killsM1 = (ref: TestMethodRef) => ({
     published: {
@@ -2845,6 +2868,47 @@ describe("C02-09: gap ids", () => {
       expect.stringContaining("1 test(s) were not green in run 1's baseline"),
     ]);
     expect(lines.join("\n")).toContain("not run: Excl.X.");
+
+    // R1583: no row had a doubt before; now Excl.X gives one. Without the batch's snapshot nothing ties it to the mutant.
+    expect(green.results.map((r) => r.unjudged)).toEqual([undefined]);
+    expect(out.results.map((r) => r.unjudged)).toEqual([{ state: "not-known" }]);
+    // With the snapshot its coverage does: `entry` mutates codeunit 50000's Post. The exit code stays. Red: read no snapshot.
+    const ref = { codeunitId: 50101, codeunitName: "Excl", method: "X" };
+    const member = { objectType: "Codeunit", objectId: 50000, procedure: "Post" };
+    w.store.recordBaselineSnapshot({
+      runId: 1,
+      batchIndex: 0,
+      batchHash: "b",
+      testAppHash: "t",
+      baseline: [
+        {
+          ref,
+          verdict: {
+            ref,
+            outcome: "fail",
+            durationMs: 1,
+            coverage: { granularity: "procedure", entries: [member] },
+          },
+        },
+      ],
+    });
+    const reached = await w.verify(["0/M0001"]);
+    expect(reached.results.map((r) => r.unjudged)).toEqual([
+      { state: "reached", failed: ["Excl.X"] },
+    ]);
+    expect(reached.exitCode).toBe(out.exitCode);
+
+    // A snapshot that cannot be read costs the names' ties, never the measured verdicts. Red: parse it without a guard.
+    const unread = () => lines.filter((l) => l.includes("cannot be read, so `unjudged`")).length;
+    expect(unread()).toBe(0);
+    for (const [i, payload] of ['[{"ref":', "{}", "[null]", "[{}]"].entries()) {
+      w.store.db.run("UPDATE baseline_snapshots SET payload = ?", [payload]);
+      const again = await w.verify(["0/M0001"]);
+      expect(unread()).toBe(i + 1); // said, not silent
+      expect(again.results.map((r) => [r.verdict, r.unjudged])).toEqual([
+        ["survived", { state: "not-known" }],
+      ]);
+    }
     w.store.close();
   });
 
@@ -4415,39 +4479,19 @@ describe("C02-09: gap ids", () => {
       w.store.close();
     });
 
-    test("verify's target and probe rows never reach priorSurvivorKeys (verify never finishes its run)", async () => {
+    test("verify records its target and probe rows in a run it never finishes, so --changed-tests never judges from it", async () => {
       const seeds = [inPost("M0001", "survived"), inPost("M0002", "survived")];
       const w = await recordingWorld(seeds, { target: { M0001: killedBy(N1) } });
-      // The verify run copies its source's hidden files; a NULL there would make the history
-      // refuse the run for a reason that has nothing to do with `finished_at`.
-      w.store.db.run("UPDATE runs SET carry_hidden = ?", [
-        JSON.stringify({ tuples: [], files: [] }),
-      ]);
       await w.verify(["0/M0001"]);
-      const run = w.store.db
-        .query("SELECT id, project_path FROM runs WHERE backend = 'lethal-verify'")
-        .get() as { id: number; project_path: string };
+      const run = w.store.db.query("SELECT id FROM runs WHERE backend = 'lethal-verify'").get() as {
+        id: number;
+      };
       const rows = w.store.db
         .query("SELECT mutant_code FROM mutants WHERE run_id = ? ORDER BY mutant_code")
         .all(run.id) as Array<{ mutant_code: string }>;
       // M0001 is the target, M0002 its probe sibling.
       expect(rows.map((r) => r.mutant_code)).toEqual(["M0001", "M0002"]);
-      const info = w.store.getRun(run.id);
-      if (info?.coverageMode == null || info.testAppHash === null || info.carryHidden === null) {
-        throw new Error("the verify run did not record what priorSurvivorKeys checks");
-      }
-      // Exactly the arguments the next `lethal run` of this project would pass.
-      expect(
-        w.store.priorSurvivorKeys(
-          run.project_path,
-          info.coverageMode,
-          // R496: the next run's identity is the hash and its own dependency fingerprint.
-          { hash: info.testAppHash, deps: info.testAppDeps ?? "the next run's" },
-          info.buildSymbols ?? [],
-          info.carryHidden.files,
-          [],
-        ).keys.size,
-      ).toBe(0);
+      expect(w.store.getRun(run.id)?.finished).toBe(false);
       w.store.close();
     });
 

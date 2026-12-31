@@ -717,7 +717,6 @@ describe("PR-307: every path reads the setting from the one config load", () => 
       backendKind: "al-runner-v3",
       dbPath: join(root, "lethal.sqlite"),
       configPath,
-      skipKnownSurvivors: false,
       workers: 1,
       keepEnv: false,
       allowExpiringEnv: false,
@@ -793,17 +792,6 @@ describe("PR-307: every path reads the setting from the one config load", () => 
     await expect(runFromCli({ ...first.parsed, resume: "last" }, deps(refused))).rejects.toThrow(
       SessionKindUnsetError,
     );
-    untouched(refused);
-  });
-
-  test("a lend (--skip-known-survivors on a store with history) refuses without it", async () => {
-    const first = await cliProject({ ciSessionKind: "client" });
-    await runFromCli(first.parsed, deps(new PassingV3()));
-    await writeFile(first.configPath, JSON.stringify({}));
-    const refused = new PassingV3();
-    await expect(
-      runFromCli({ ...first.parsed, skipKnownSurvivors: true }, deps(refused)),
-    ).rejects.toThrow(SessionKindUnsetError);
     untouched(refused);
   });
 

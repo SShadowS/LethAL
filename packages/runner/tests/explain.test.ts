@@ -246,6 +246,23 @@ function interpretationsIn(
  * plain object, so a new `summary: string`, a new `priority: 1` and a new `deserved: true` all show
  * up identically.
  */
+// R1583: pairwise distinct, so a swap shows. `fullCoverageReport` holds both.
+const COUNTS_BY_STATE = {
+  reached: 31,
+  nearby: 23,
+  notKnown: 19,
+  noDoubt: 5,
+  notRunTests: 37,
+  failedTests: 43,
+};
+const DOUBT: NonNullable<MutantOutcome["unjudged"]> = {
+  state: "reached",
+  notRun: ["Foo Tests.Refused"],
+  failed: ["Foo Tests.Fails"],
+  reasonNotKnown: ["Foo Tests.Red"],
+  alsoNearby: 2,
+};
+
 function leafPathsIn(value: unknown, path = "$"): readonly string[] {
   if (Array.isArray(value)) return value.flatMap((v) => leafPathsIn(v, `${path}[]`));
   if (typeof value === "object" && value !== null) {
@@ -323,6 +340,10 @@ const PROJECTION_AUTHORED_STRINGS: readonly string[] = [
   ...Object.keys(GUARD_EVIDENCE_INTERPRETATIONS),
   // SurvivorReach — R116, derived from a PAIR, so absent from the report.
   ...Object.keys(REACH_INTERPRETATIONS),
+  // R1583: `unjudged.state`, which `readUnjudged` makes for a report written before the field.
+  "reached",
+  "nearby",
+  "not-known",
   // ToolCondition — a field NAME in the report, never a value.
   ...TOOL_CONDITIONS,
   // SurvivorRanking — R150. Describes how this projection ordered its own output, so it can come
@@ -403,6 +424,7 @@ function fullCoverageReport(): SessionReport {
   // undetected.
   const survivorWithMark: MutantOutcome = {
     ...m0001,
+    unjudged: DOUBT,
     // C02-09: a gap of its own, whose batch published an artifact.
     gapId: "G1a2b3c4d5e01",
     blockStartLine: 39,
@@ -568,7 +590,9 @@ function fullCoverageReport(): SessionReport {
       markedForBoth: 11,
       markedSurvivors: 59,
       scoreIfMarkedWereKills: 0.71,
+      unjudged: COUNTS_BY_STATE,
     },
+    failedAtBaseline: ["Foo Tests.Fails"],
     // C02-01: batch 1 published (M0001's); batch 4 (M0002) did not, and batch 6's survivor is
     // carried, so this run names no artifact for it whatever `artifacts` holds.
     artifacts: [
@@ -627,7 +651,9 @@ function fullCoverageReport(): SessionReport {
 function derivedExplainLeafPaths(): readonly string[] {
   const src = join(import.meta.dir, "..", "src");
   return typeLeafPaths({
-    files: ["explain.ts", "interpretation.ts", "not-run-survivors.ts"].map((f) => join(src, f)),
+    files: ["explain.ts", "interpretation.ts", "not-run-survivors.ts", "unjudged.ts"].map((f) =>
+      join(src, f),
+    ),
     root: "ExplainOutput",
     expectedLeafTypeNames: [
       "Caveat",
@@ -669,6 +695,12 @@ const EXPLAIN_LEAF_PATHS: readonly string[] = [
   "$.score.survivorsBesideUnrunTests.markedForBoth", // [verbatim]
   "$.score.survivorsBesideUnrunTests.markedSurvivors", // [verbatim]
   "$.score.survivorsBesideUnrunTests.scoreIfMarkedWereKills", // [verbatim]
+  "$.score.survivorsBesideUnrunTests.unjudged.reached", // [verbatim] the same field, R1583; so are the next five
+  "$.score.survivorsBesideUnrunTests.unjudged.nearby", // [verbatim]
+  "$.score.survivorsBesideUnrunTests.unjudged.notKnown", // [verbatim]
+  "$.score.survivorsBesideUnrunTests.unjudged.noDoubt", // [verbatim]
+  "$.score.survivorsBesideUnrunTests.unjudged.notRunTests", // [verbatim]
+  "$.score.survivorsBesideUnrunTests.unjudged.failedTests", // [verbatim]
   "$.caveats[].caveat", // [enum] Caveat
   "$.caveats[].interpretation.meaning", // [registry]
   "$.caveats[].interpretation.entailedNegative", // [registry]
@@ -689,6 +721,12 @@ const EXPLAIN_LEAF_PATHS: readonly string[] = [
   "$.survivors[].executionProven", // [enum] derived: attribution "exact" or "line" (R975)
   "$.survivors[].coveringTests[]", // [verbatim]
   "$.survivors[].coveredByStart[]", // [verbatim] (R1431)
+  // R1583: the row's own field; for an older report `readUnjudged` makes it from the notes and lists.
+  "$.survivors[].unjudged.state", // [enum] Unjudged["state"]
+  "$.survivors[].unjudged.notRun[]", // [verbatim]
+  "$.survivors[].unjudged.failed[]", // [verbatim]
+  "$.survivors[].unjudged.reasonNotKnown[]", // [verbatim] verify's, the type is shared
+  "$.survivors[].unjudged.alsoNearby", // [verbatim]
   // R873, only under `--project`: the covering tests' places, from report.testMethods.
   "$.survivors[].coveringTestLocations[].name", // [verbatim] testMethods[].name
   "$.survivors[].coveringTestLocations[].file", // [verbatim] testMethods[].file
@@ -999,7 +1037,9 @@ describe("explain — the admissibility rule, made executable", () => {
       markedForBoth: 11,
       markedSurvivors: 59,
       scoreIfMarkedWereKills: 0.71,
+      unjudged: COUNTS_BY_STATE,
     });
+    expect(out.survivors.map((s) => s.unjudged)).toContainEqual(DOUBT);
     // The five that were swappable. Asserted as one object so a swap between any pair shows as a
     // diff rather than as five independent equalities anyone could add four of.
     expect({

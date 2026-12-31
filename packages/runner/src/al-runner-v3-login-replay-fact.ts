@@ -495,9 +495,11 @@ export type LoginReplayRead = Readonly<Record<string, LoginReplayDaemonRead>>;
 export const loginReplayKey = (app: LoginReplayApp, mode: string, arm: string): string =>
   `${app}/${mode}-${arm}`;
 
+// R1518: al-runner names the reasons behind three of the counts, `1 refused by the gate (1: single instances moved in)`. The
+// judge below pins each of those counts, so a reason alone never makes a difference and never hides one.
 const START =
-  /^login start: (\d+) replayed, (\d+) kept \([\d.]+ MB\), (\d+) not imaged, (\d+) too large, (\d+) refused by the gate, (\d+) no key(?:; replay vs run: (\d+) checked, (\d+) differ(?:; no kept start: (\d+))?)?$/;
-/** PR-918: one `login start:` line as numbers (cumulative over the daemon's life), or `undefined` when it does not parse. */
+  /^login start: (\d+) replayed, (\d+) kept \([\d.]+ MB\), (\d+) not imaged(?: \(\d+: .+?\))?, (\d+) too large, (\d+) refused by the gate(?: \(\d+: .+?\))?, (\d+) no key(?: \(\d+: .+?\))?(?:; replay vs run: (\d+) checked, (\d+) differ(?:; no kept start: (\d+))?)?$/;
+/** PR-918: one `login start:` line as numbers (they start again at a walk, R1518), or `undefined` when it does not parse. */
 export function parseLoginStartLine(line: string):
   | {
       readonly replayed: number;

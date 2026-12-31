@@ -255,7 +255,11 @@ class ParStub implements ExecutionBackend {
       ? { ref, outcome: "fail", durationMs: 5, failureMessage: `Assert failed under ${code}` }
       : { ref, outcome: "pass", durationMs: 5 };
   }
+  /** R1583: these tests do not pass at baseline. */
+  redAtBaseline: readonly string[] = [];
   baselineVerdict(ref: TestMethodRef): TestVerdict {
+    if (this.redAtBaseline.includes(ref.method))
+      return { ref, outcome: "fail", durationMs: 5, failureMessage: "red at baseline" };
     return {
       ref,
       outcome: "pass",
@@ -1131,7 +1135,7 @@ describe("PR-99: the split prefetch, through a session", () => {
   const lateRun = async (
     err: () => Error,
     /** R1435: `end` is the stub's `proveBatchEnd`. */
-    o: { workers?: number; first?: true; end?: () => Promise<void> } = {},
+    o: { workers?: number; first?: true; end?: () => Promise<void>; redT1?: true } = {},
   ) => {
     const root = await project();
     const { procOf } = await learn(root);
@@ -1141,7 +1145,9 @@ describe("PR-99: the split prefetch, through a session", () => {
       procOf,
       delay: (code) => (o.workers !== undefined && code === bad ? 80 : 1),
       throwAt: (code) => (code === bad ? err() : undefined),
+      ...(o.redT1 === true ? { fails: () => false } : {}),
     });
+    if (o.redT1 === true) stub.redAtBaseline = ["T1"];
     if (o.end !== undefined) Object.assign(stub, { proveBatchEnd: o.end });
     const store = new ResultsStore(":memory:");
     const logged = spyOn(console, "error").mockImplementation(() => {});
@@ -1199,6 +1205,44 @@ describe("PR-99: the split prefetch, through a session", () => {
       expect(x.log).toContain("RangeError: a bug of our own");
       expect(x.log).toContain("r766-parallel-v3.test.ts"); // a stack line
     });
+
+  // Red, this one and the next: send no `unjudged-tests` event.
+  for (const workers of [undefined, 2])
+    test(`R1583 workers ${workers ?? 1}: a late error beside a test red at baseline: every survivor kept has its doubt`, async () => {
+      const { report, before } = await lateRun(() => new RangeError("a bug of our own"), {
+        ...(workers !== undefined ? { workers } : {}),
+        redT1: true,
+      });
+      expect(report?.quarantined?.reason).toContain("RangeError: a bug of our own");
+      const red = report?.failedAtBaseline ?? [];
+      expect(red).toEqual([expect.stringMatching(/\.T1$/)]);
+      expect(report?.mutants.map((m) => [m.verdict, m.unjudged])).toEqual(
+        before.map(() => ["survived", { state: "nearby", failed: red }]),
+      );
+      expect(before.length).toBeGreaterThan(0);
+      expect(report?.unjudgedMismatch).toBeUndefined();
+    });
+
+  test("R1583: two lanes beside a test red at baseline say the same of each survivor as one lane", async () => {
+    const root = await project();
+    const { procOf } = await learn(root);
+    const doubts = async (extra: Partial<SessionConfig>) => {
+      const stub = new ParStub({ procOf, fails: () => false });
+      stub.redAtBaseline = ["T1"];
+      const events: RunEvent[] = [];
+      const r = await session(root, stub, extra, events);
+      expect(events.filter((e) => e.type === "unjudged-tests")).toHaveLength(1);
+      expect(r.unjudgedMismatch).toBeUndefined();
+      const lanes = new Set(stub.activations.map((a) => a.lane)).size;
+      return { lanes, rows: r.mutants.map((m) => [m.mutantCode, m.verdict, m.unjudged?.state]) };
+    };
+    const one = await doubts({});
+    const two = await doubts({ workers: 2 });
+    expect([one.lanes, two.lanes]).toEqual([1, 2]);
+    expect(one.rows).toHaveLength(procOf.size);
+    expect(one.rows.every(([, v, s]) => v === "survived" && s === "nearby")).toBe(true);
+    expect(two.rows).toEqual(one.rows);
+  });
 
   for (const workers of [undefined, 2])
     test(`PR-887 workers ${workers ?? 1}: files changed mid-run: the batch is taken back, in the report and in the store`, async () => {

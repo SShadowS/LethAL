@@ -111,8 +111,8 @@ function statesVersion(text: string, key: string, version: number): boolean {
 }
 
 /** Flags a reader may legitimately meet that are not in `RUN_FLAGS`: `parseCliConfig` answers these
- *  two before `parseArgs` ever runs, so they are real but live outside the table. */
-const NON_TABLE_FLAGS = new Set(["--help", "--version"]);
+ *  before `parseArgs` ever runs, so they are real but live outside the table. The last one is refused by name (R1565). */
+const NON_TABLE_FLAGS = new Set(["--help", "--version", "--skip-known-survivors"]);
 
 describe("the agent-facing documents (R153)", () => {
   const docs: ReadonlyArray<[string, string]> = [

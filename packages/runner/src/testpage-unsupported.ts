@@ -172,6 +172,11 @@ function openingCallOffsets(source: string, kind: string, id: number, proc: stri
   return out;
 }
 
+/** R1583: the CLR message of `describeLinuxPageRefusal` stands on line one; without the source it can be any failure with it. */
+export function mayBeLinuxPageRefusal(failureText: string | undefined): boolean {
+  return failureText?.split("\n")[0]?.trim() === LINUX_CLR_MESSAGE;
+}
+
 /**
  * R909: names Linux BC's page-open failure, or returns `undefined`. Needs the exact CLR message on
  * line one AND a top AL frame whose procedure (or trigger) has a page-opening call exactly K rows

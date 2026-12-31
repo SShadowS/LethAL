@@ -11,7 +11,7 @@ import { ResultsStore } from "../src/store";
 
 /**
  * R1523: after any change during a run, that run takes nothing over from another run. `TakeOver` alone decides it, and
- * every path asks it. The behaviour of resume, history and the stored baseline is tested through `runSession`
+ * every path asks it. The behaviour of resume and the stored baseline is tested through `runSession`
  * (r1523-edited-resource.test.ts); here is the list that a NEW path must join.
  */
 
@@ -20,7 +20,6 @@ const READS_ANOTHER_RUN: Readonly<Record<string, { path: TakeOverPath; calls: nu
   // The second call is `--changed-tests`: an older kill by an unchanged test leaves its mutant out.
   mutantVerdicts: { path: "resume", calls: 2 },
   killers: { path: "changed-tests", calls: 1 },
-  priorSurvivorKeys: { path: "history", calls: 1 },
   findBaselineSnapshot: { path: "snapshot", calls: 1 },
   // It lets a batch's survivors carry over a restart (each still goes through `resumeCarryDecision`), and it words a
   // warning about tests whose grade changed.
@@ -30,17 +29,17 @@ const READS_ANOTHER_RUN: Readonly<Record<string, { path: TakeOverPath; calls: nu
 /** Every other method of `ResultsStore`, and why it takes nothing over. */
 const TAKES_NOTHING_OVER: Readonly<Record<string, string>> = {
   "it writes, or it is about the file itself":
-    "abandonRun checkpoint clearRunTestDigests clearSnapshotSuspect close confirmClosedWorld confirmClosedWorldIdentityOnly createRun deletePublishOutcomes dropBaselineSnapshot dropBundlesOfResource finishRun invalidateBatch keepCarriedFacedTests keepFacedTests markBatchLost markDegradedWindow markPruneUnchecked markResumedAcrossRestart markSnapshotSuspect migrate pruneBundle recordArtifact recordBaselineSnapshot recordMutant recordMutantWithPrune recordPruneAudit recordPruneShadow recordPublishOutcome recordSnapshotReuse recordSourceHash recordTestResult recordWarmReplay revokeTestAppHash setBuildInputs setCarryHidden setDependencySourceSha256 setNumberingDigest setResumedFrom setRunIsolationChoice setRunTestAppHash setRunTestDigests setTestDigests setTestSource setTwinTuples",
+    "abandonRun checkpoint clearRunTestDigests clearSnapshotSuspect close confirmClosedWorld confirmClosedWorldIdentityOnly createRun deletePublishOutcomes dropBaselineSnapshot dropBundlesOfResource finishRun invalidateBatch keepCarriedFacedTests markBatchLost markDegradedWindow markPruneUnchecked markResumedAcrossRestart markSnapshotSuspect migrate pruneBundle recordArtifact recordBaselineSnapshot recordMutant recordMutantWithPrune recordPruneAudit recordPruneShadow recordPublishOutcome recordSnapshotReuse recordSourceHash recordTestResult recordWarmReplay revokeTestAppHash setBuildInputs setCarryHidden setDependencySourceSha256 setNumberingDigest setResumedFrom setRunIsolationChoice setRunTestAppHash setRunTestDigests setTestDigests setTestSource setTwinTuples",
   "it parses or decides, and reads no verdict":
     "parseAttribution parseCoveringTests parsePublishOutcome parseReach parseRunnerKind parseStopEvidence runMayLend runsWithAppFiles sessionIdLiveness",
   "it says which run, or what a run was":
     "degradedWindowOf findResumableRun finishedRuns getRun hasDegradedWindow hasPruneShadow measuredIn resumeChain runIsolationChoice runSourceFiles sessionIdsOf unfinishedRunUnderOtherCoverageMode unfinishedRunUnderOtherEnvironment unfinishedRunUnderOtherScheme unfinishedRunUnderOtherSymbols unfinishedRunsAfter windowMark",
   "its answer can only stop a verdict from being taken over, or word a warning":
-    "carriedNothingOfTree copiedFromOtherSource heldVerdictKeys lastMutantId newerVerdicts snapshotBatchHash",
+    "carriedNothingOfTree heldVerdictKeys lastMutantId newerVerdicts snapshotBatchHash",
   "it reads the times of this run and of the resumed one, for the slowdown check":
     "baselineOwnDurations",
   "it reads this run, or a command other than `lethal run` reads the run it was given":
-    "artifactRecordById artifactsForRun baselineTests batchMutantRows findWarmReplay groupedRows hasInstalledBundle installedBundle listPruneAudits listPruneShadow notGreenAtBaseline notPassTestsOf scoredByRun scoredInBatch testDigestParts testDigests testSource trustedArtifactRecord",
+    "artifactRecordById artifactsForRun baselineNotGreen baselineTests batchMutantRows findWarmReplay groupedRows hasInstalledBundle installedBundle listPruneAudits listPruneShadow notGreenAtBaseline notPassTestsOf scoredByRun scoredInBatch snapshotBaselineOf testDigestParts testDigests testSource trustedArtifactRecord",
   "it holds publish sizes of a server": "publishOutcomeTiers publishOutcomes",
 };
 
@@ -74,9 +73,9 @@ describe("R1523: the list of ways to take something over", () => {
     expect(count(/new ReplayEvidenceStore\(/g)).toBe(1);
   });
 
-  test("a verdict of another run is written at two places: one carries, one lends", () => {
+  test("a verdict of another run is written at one place, which carries; none is written as a known survivor (R1565)", () => {
     expect(count(/true, \/\/ carried\n/g)).toBe(1);
-    expect(count(/record\(\s*cfg\.store,\s*runId,\s*m,\s*"known-survivor"/g)).toBe(1);
+    expect(count(/record\(\s*cfg\.store,\s*runId,\s*m,\s*"known-survivor"/g)).toBe(0);
   });
 
   test("every path asks at the moment it takes over", () => {
@@ -101,10 +100,10 @@ describe("R1523: TakeOver", () => {
     const takeOver = new TakeOver();
     const run = { id: 1, backend: "bcdev", runnerBuild: null };
     const session = { backend: "bcdev", runnerBuild: undefined, takeOver };
-    for (const site of ["history", "resume", "resume-run", "snapshot"] as const)
+    for (const site of ["resume", "resume-run", "snapshot"] as const)
       expect(store.runMayLend(run, session, { site })).toBeUndefined();
     takeOver.stop("x");
-    for (const site of ["history", "resume", "resume-run", "snapshot"] as const)
+    for (const site of ["resume", "resume-run", "snapshot"] as const)
       expect(store.runMayLend(run, session, { site })?.step).toBe("changed-during-run");
     store.close();
   });

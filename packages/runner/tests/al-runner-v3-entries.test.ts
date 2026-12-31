@@ -3299,7 +3299,6 @@ describe("the CLI threads the option through (wiring)", () => {
         backendKind: "al-runner-v3",
         dbPath: "db",
         configPath: "cfg",
-        skipKnownSurvivors: false,
         workers: 1,
         keepEnv: false,
         allowExpiringEnv: false,

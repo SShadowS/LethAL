@@ -6,6 +6,7 @@ import { CLIENT_NO_COVERAGE_TEXT } from "./client-mode";
 import { SURVIVING_VERDICTS } from "./equivalence-marks";
 import { notRunLine, refusedMarkLines } from "./not-run-survivors";
 import { type MutantOutcome, type SessionReport, mutantRef } from "./report";
+import { type Unjudged, readUnjudged, unjudgedWhy } from "./unjudged";
 
 /**
  * R178: project a `SessionReport` into `mutation-testing-report-schema`, the interchange format the
@@ -123,6 +124,14 @@ export function positionOf(src: string, offset: number): { line: number; column:
   return { line, column: offset - lineStart + 1 };
 }
 
+/** R1583: a surviving row's doubt, in words. */
+const UNJUDGED_TEXT: Readonly<Record<Unjudged["state"], string>> = {
+  reached: "A test that judged nothing in this run reaches this code",
+  nearby:
+    "A test that judged nothing in this run is in the codeunit of a test that covers this code",
+  "not-known": "It is not known whether a test that judged nothing in this run reaches this code",
+};
+
 /**
  * The qualification this mutant carries that the schema's `status` cannot express, or `undefined`.
  *
@@ -139,14 +148,20 @@ export function describe(
     /** How the two sets name a mutant: R231's `<batchIndex>/<mutantCode>` on a v3 report. Absent:
      *  the bare code, as an archived v2 report wrote it. */
     readonly refOf?: (m: MutantOutcome) => string;
-    /** PR-381 (R1197): `notRunLine` of the report; goes onto every survivor. */
-    readonly notRunText?: string;
+    /** R1583: `readUnjudged` of the report: this row's own doubt, never a text that stands on every survivor. */
+    readonly unjudgedOf?: (m: MutantOutcome) => Unjudged | undefined;
     /** PR-479: `CLIENT_NO_COVERAGE_TEXT` on a bcdev-client report; goes onto every survivor. */
     readonly clientText?: string;
   },
 ): string | undefined {
   const parts: string[] = [];
-  if (ctx.notRunText !== undefined && SURVIVING_VERDICTS.has(m.verdict)) parts.push(ctx.notRunText);
+  const doubt = ctx.unjudgedOf?.(m);
+  if (doubt !== undefined) {
+    const why = unjudgedWhy(doubt);
+    parts.push(
+      `${UNJUDGED_TEXT[doubt.state]}${why === "" ? "" : ` (${why})`}. Such a test kills nothing, so this survivor is not a real gap in your tests if only such a test would kill it (R1583).`,
+    );
+  }
   if (ctx.clientText !== undefined && SURVIVING_VERDICTS.has(m.verdict)) parts.push(ctx.clientText);
   const ref = ctx.refOf?.(m) ?? m.mutantCode;
   if (ctx.unplaceable.has(ref)) {
@@ -167,8 +182,8 @@ export function describe(
   }
   if (m.verdict === "known-survivor") {
     parts.push(
-      "Carried from a PRIOR run (--skip-known-survivors); it was not executed in this one. The " +
-        "schema has no provenance, so it is shown as Survived.",
+      "Taken from an EARLIER run by an older LethAL; it was not executed in this one, and it can be " +
+        "wrong if the app was edited between the two (R1565). The schema has no provenance, so it is shown as Survived.",
     );
   }
   if (m.coverageAttribution === "object" || m.coverageAttribution === "all-green") {
@@ -209,7 +224,7 @@ export function lossesFor(report: SessionReport): string[] {
   const notRunText = notRunLine(report);
   if (notRunText !== undefined) {
     losses.push(
-      `${notRunText}: the viewer's own score carries no qualification. The text is on each survivor's description and in config.lethal (PR-381, R1197).`,
+      `${notRunText}: the viewer's own score carries no qualification. The text is in config.lethal, and each survivor's description says what is known about it (R1197, R1583).`,
     );
   }
   for (const line of refusedMarkLines(report)) {
@@ -375,7 +390,7 @@ export async function toMutationElements(
           unplaceable,
           likelyEquivalent,
           refOf,
-          ...(notRunText !== undefined ? { notRunText } : {}),
+          unjudgedOf: (row) => readUnjudged(report, row),
           ...(clientText !== undefined ? { clientText } : {}),
         });
         return {

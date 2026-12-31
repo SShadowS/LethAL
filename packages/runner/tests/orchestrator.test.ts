@@ -220,7 +220,6 @@ import {
   TEST_APP,
   r932PkgA,
   servedIsInstalled,
-  servedTestAppDeps,
   servesTestApp,
   testAppJson,
   testAppPackage,
@@ -1384,6 +1383,10 @@ describe("runSession", () => {
           const of = (code: string) =>
             events.flatMap((e) => (e.type === "warning" && e.code === code ? [e.message] : []));
           expect(of("installed-apps-changed-during-run")).toEqual([]);
+          // R1584: nothing changed, so the report names its packages (the control of the test below).
+          expect(events.find((e) => e.type === "session-finished")).toHaveProperty(
+            "dependencyPackages",
+          );
           const warned = of("test-digests-unavailable");
           expect(warned).toHaveLength(1);
           expect(warned[0]).toContain(expected);
@@ -1448,6 +1451,10 @@ describe("runSession", () => {
           expect(changed).toHaveLength(1);
           expect(changed[0]).toContain("changed while it ran");
           expect(changed[0]).toContain(X_APP);
+          // R1584: the packages were read before that change, so the report does not name them.
+          expect(events.find((e) => e.type === "session-finished")).not.toHaveProperty(
+            "dependencyPackages",
+          );
           const newRunId = (
             first.store.db.query("SELECT MAX(id) AS id FROM runs").get() as { id: number }
           ).id;
@@ -2513,34 +2520,7 @@ ${otherProc}}
         });
 
         // Sol run 002: a stored `survived` from a run before the fix (same identity scheme) must
-        // not be carried past the current index's refusal, by either carry path.
-        test("a stored survived is not skipped as a known survivor", async () => {
-          const dirs = await undecidedProject();
-          const store = new ResultsStore(":memory:");
-          try {
-            const first = await quietly(() =>
-              runSession({ backend: plain(), store, ...dirs, selectorIds }),
-            );
-            expect(first.mutants.filter((m) => m.file.includes("Repro"))[0]?.verdict).toBe(
-              "survived",
-            );
-            const report = await quietly(() =>
-              runSession({
-                backend: indexing(),
-                store,
-                ...dirs,
-                selectorIds,
-                skipKnownSurvivors: true,
-              }),
-            );
-            expectRefused(report);
-            // The plain codeunit's survivors ARE skipped: the gate is not blanket.
-            expect(report.mutants.some((m) => m.verdict === "known-survivor")).toBe(true);
-          } finally {
-            store.close();
-          }
-        });
-
+        // not be carried past the current index's refusal.
         test("a stored survived is not carried by a full-batch --resume", async () => {
           const dirs = await undecidedProject();
           const store = new ResultsStore(":memory:");
@@ -4284,8 +4264,7 @@ describe("runSession — Task 6 unsupported-baseline qualification (spec §9)", 
       // in would be a report nobody can trust, dressed up as a refusal.
       expect(backend.ranActive).toBe(0);
       // And the run must be left in the shape a `--resume` can pick up after the operator
-      // republishes: recorded, unfinished, holding no mutant verdict. `finishRun` never stamps it,
-      // which is also what keeps it out of `priorSurvivorKeys`.
+      // republishes: recorded, unfinished, holding no mutant verdict. `finishRun` never stamps it.
       expect(store.getRun(1)?.finished).toBe(false);
       expect(store.mutantVerdicts(1)).toEqual([]);
     });
@@ -8064,7 +8043,6 @@ describe("runSession — Layer 5A deployment identity", () => {
       backendKind: "al-runner-v3",
       dbPath: ":memory:",
       configPath,
-      skipKnownSurvivors: false,
       workers: 1,
       keepEnv: false,
       allowExpiringEnv: false,
@@ -8883,174 +8861,6 @@ describe("runSession — bisection on compile failure", () => {
     expect(noted?.failureNote).toContain("MORE THAN ONE mutant breaks the compile");
     expect(noted?.failureNote).toContain("resource limit exceeded");
     expect(noted?.failureNote).not.toContain("fails to compile on its own");
-    store.close();
-  });
-});
-
-// ————————————————————————————————————————————————————————————————————————
-// Task 7: bisect the full manifest (not the history-filtered `execute` set),
-// and never let a non-compiler failure reach — or survive inside — bisection.
-// ————————————————————————————————————————————————————————————————————————
-
-/**
- * Writes `projectDir`'s full (unfiltered) mutation set to a throwaway scratch dir and returns
- * its manifest entries — used only to read a REAL mutant's identity fields ahead of a real run,
- * so a seeded "prior survivor" (see `seedPriorSurvivor` below) structurally matches a mutant
- * `runSession` will itself generate for the same project. `generateMutationSet` +
- * `writeInstrumentedProject` are pure functions of the project's source (same file list, same
- * AST traversal order, same `astSubtreeHash`), so calling this once here and letting
- * `runSession` regenerate the same project again independently yields identical identity
- * fields for the same mutant — this is exactly what `narrowFilesToSubset`'s own (file, span,
- * operator) matching and every existing `deployGuard`-reads-the-manifest test above already
- * lean on.
- */
-async function manifestMutants(
-  projectDir: string,
-  scratchDir: string,
-): Promise<readonly MutantManifestEntry[]> {
-  const { files } = await generateMutationSet(projectDir);
-  await writeInstrumentedProject(
-    withRunIdentityOrdinals({
-      targetDir: scratchDir,
-      files,
-      selectorIds,
-      artifactId: "seed00000000000000000000000000",
-      targetAppId: "df1aa9ff-6539-4c86-a9d0-ad702b61ac9a",
-      operatorTiers,
-    }),
-  );
-  const manifest = JSON.parse(await readFile(join(scratchDir, "mutant-manifest.json"), "utf8")) as {
-    mutants: MutantManifestEntry[];
-  };
-  await rm(scratchDir, { recursive: true, force: true });
-  return manifest.mutants;
-}
-
-/**
- * Seeds `store` with a single prior "survived" mutant whose identity matches `target`'s exactly
- * on the four fields `identityKeyOf`/`priorSurvivorKeys` (selection.ts/store.ts) key on —
- * astHash, codeunitName, operatorName, and operatorMajor (operatorVersion's leading component)
- * — NEVER the per-batch `mutantId` label, which `assignMutantIds` renumbers fresh per batch and
- * so cannot identify a mutant across two independent generations of the same project. Finishes
- * the run so a subsequent `runSession({ store, skipKnownSurvivors: true })` against the SAME
- * `projectPath` sees it via `priorSurvivorKeys` and excludes it from `execute` — while it stays
- * compiled into the artifact regardless, exactly the shipped defect this file's first new test
- * below exists to catch.
- */
-async function seedPriorSurvivor(
-  store: ResultsStore,
-  dirs: { projectDir: string; testDir: string },
-  target: MutantManifestEntry,
-): Promise<void> {
-  const runId = store.createRun({
-    // R585: ran TEST_AL's one test (`testKeyOf`), the suite the session sends, or nothing lends.
-    testScope: ["79100::OverBudgetDetected"],
-    coverageMode: "procedure",
-    // R247: measured against the same test app, or no survivor from it is ever skipped. R495: and
-    // proven: the package the session's backend serves installed (`servesTestApp`).
-    testAppHash: `package:${hashPackage(testAppPackage())}`,
-    testAppProven: true,
-    // R496: and against the same dependency closure the session fingerprints under its lease.
-    testAppDeps: await servedTestAppDeps(dirs.projectDir),
-    projectPath: dirs.projectDir,
-    identityScheme: IDENTITY_SCHEME,
-    buildSymbols: [],
-    backend: "bcdev",
-    appVersion: "0.0.0.1",
-    // R442: a run that hid nothing from numbering; a NULL list is untrusted and skips nothing.
-    carryHidden: { tuples: [], files: [] },
-    // R391: a run that measured its twins and found none, so the seed (a singleton) carries under
-    // rule 2. A NULL record is "not measured" and carries nothing.
-    twinTuples: [],
-  });
-  store.recordMutant(runId, {
-    mutantCode: "SEED",
-    astHash: target.astHash,
-    codeunitName: target.codeunitName,
-    // From the TARGET, like every other identity component here: R166 put `procedureName` into the
-    // key, so a hardcoded value seeds a row that can never match the mutant it is meant to name.
-    procedureName: target.procedureName,
-    operatorName: target.operatorName,
-    operatorMajor: Number(target.operatorVersion.split(".")[0] ?? "0"),
-    file: target.file,
-    line: target.startLine,
-    verdict: "survived",
-    durationMs: 0,
-    batchIndex: 0,
-    // R474: rule 2 also matches the enclosing member's hash, from the target like the rest.
-    ...(target.memberHash !== undefined ? { memberHash: target.memberHash } : {}),
-  });
-  store.finishRun(runId, { batchCount: 1, baselineGreen: true });
-}
-
-describe("runSession — Task 7: bisects the full manifest, not the history-filtered execute set", () => {
-  // Defect 1 (sequential path): `execute` (post `filterHistory`) omits known survivors, but
-  // `writeInstrumentedProject` still compiled them into the artifact — they were only excluded
-  // from EXECUTION, not from COMPILATION. Bisecting `execute` (the shipped bug) can therefore
-  // never find a malformed known-survivor: `compiles(execute)` never re-includes it in any
-  // candidate subset, so the very first check trivially "compiles" and bisection reports
-  // "no-repro" — an admitted, but previously unexplained, dead end. Bisecting
-  // `manifest.mutants` (every mutant the artifact actually contains) finds it like any other.
-  //
-  // R644 (build review minor 3): since R644, `execute` holds the history candidates too, so on
-  // the SEQUENTIAL path `execute` and `manifest.mutants` are the same set and this test can no
-  // longer tell a bisect over `execute` from one over the manifest. It now guards R644's I1 rule
-  // (the candidate gets the batch's error row). Task 7 itself stays guarded by the worker-shard
-  // test below, where a shard is a strict subset of the manifest.
-  test("bisects the FULL embedded manifest, so a malformed known-survivor is findable", async () => {
-    const dirs = await makeProject();
-    const scratchDir = join(dirs.instrumentedDir, "seed-scratch");
-    const mutants = await manifestMutants(dirs.projectDir, scratchDir);
-    const boundary = mutants.find((m) => m.operatorName === "lethal.conditional-boundary");
-    expect(boundary).toBeDefined();
-    if (boundary === undefined) throw new Error("unreachable: asserted above");
-
-    const store = new ResultsStore(":memory:");
-    await seedPriorSurvivor(store, dirs, boundary);
-    // R495: the backend serves the seeded run's test app, installed, so history may skip from it.
-    await Bun.write(join(dirs.testDir, "app.json"), testAppJson());
-
-    // The whole-artifact deploy fails as long as the conditional-boundary spec is present.
-    // `execute` (skipKnownSurvivors: true) excludes it, but the compiled artifact — what this
-    // guard actually inspects — does not; the failure is deterministic on every attempt that
-    // still contains it.
-    const backend = new StubBackend(
-      CAPS_NST,
-      () => "pass",
-      ["IsOverBudget"],
-      undefined,
-      undefined,
-      (dir: string) => {
-        const manifest = JSON.parse(readFileSync(join(dir, "mutant-manifest.json"), "utf8")) as {
-          mutants: Array<{ operatorName: string }>;
-        };
-        const hasBoundary = manifest.mutants.some(
-          (m) => m.operatorName === "lethal.conditional-boundary",
-        );
-        return hasBoundary
-          ? new AlcCompileError("Sandbox.al(5,9): error AL0001: malformed operator replacement")
-          : undefined;
-      },
-    );
-    const report = await runSession({
-      backend: Object.assign(backend, servesTestApp()),
-      store,
-      ...dirs,
-      selectorIds,
-      skipKnownSurvivors: true,
-    });
-    expect(report.counts.errors).toBeGreaterThan(0);
-    // R644 (review I1): the history candidate stays inside `execute` through the compile bisect, so
-    // it is not lent: it gets the batch's error row with the shared note like every other mutant.
-    expect(report.mutants.find((m) => m.verdict === "known-survivor")).toBeUndefined();
-    const candidate = report.mutants.filter(
-      (m) => m.operatorName === "lethal.conditional-boundary" && m.line === boundary.startLine,
-    );
-    expect(candidate.map((m) => m.verdict)).toEqual(["error"]);
-    const noted = report.mutants.find((m) => m.failureNote !== undefined);
-    expect(noted).toBeDefined();
-    expect(noted?.failureNote).toContain("fails to compile on its own");
-    expect(noted?.failureNote).toContain("lethal.conditional-boundary");
     store.close();
   });
 });
@@ -11213,17 +11023,12 @@ describe("runSession — Task 10 workers=1 assertion + per-artifact clean-attest
 // stopped reading `outcomes[]`) corrects only the folded REPORT — the `mutants` rows already
 // written to `store` during the batch keep whatever verdict they had at `record()` time (no
 // store-row-update API exists).
-// `priorSurvivorKeys` (store.ts) treats the most recent FINISHED run's "survived"/"known-survivor"
-// rows as a future session's `skipKnownSurvivors` skip-list. Without a guard, a quarantined run's
-// uncorrected on-disk "survived" rows (from a NEVER-attested, unproven binary) would become that
-// skip-list — permanently skipping re-test of a mutant whose only "survived" ever came from a
-// binary that was never confirmed to be the one that actually ran. Fix: `runSession` never calls
-// `store.finishRun` for a run that latched unsafe, so `priorSurvivorKeys`'s
-// `finished_at IS NOT NULL` filter excludes it entirely — uses `runSession` directly (not the
-// Task 11 `runSessionForTest` helper, which discards its internal `store`/`projectDir`) so this
-// test can query `priorSurvivorKeys` against the SAME store afterward.
-describe("runSession — Task 10 fix: a quarantined run never seeds a future skip-list", () => {
-  test("a never-attested (quarantined) run leaves no finished row for priorSurvivorKeys to find", async () => {
+// A later session that reads a FINISHED run's rows (`--changed-tests`) would then take a "survived"
+// from a NEVER-attested, unproven binary. Fix: `runSession` never calls `store.finishRun` for a run
+// that latched unsafe. This uses `runSession` directly (not the Task 11 `runSessionForTest` helper,
+// which discards its internal `store`), to read the SAME store afterward.
+describe("runSession — Task 10 fix: a quarantined run is never a finished run", () => {
+  test("a never-attested (quarantined) run stays unfinished and holds no survivor", async () => {
     const dirs = await makeProject();
     await Bun.write(join(dirs.projectDir, "SandboxLogic.Codeunit.al"), THREE_PROC_AL);
     const store = new ResultsStore(":memory:");
@@ -11239,7 +11044,7 @@ describe("runSession — Task 10 fix: a quarantined run never seeds a future ski
     });
     expect(report.quarantined).toBeDefined();
     // R47 strengthened this. It used to assert the opposite — that the store still HELD uncorrected
-    // "survived" rows, and that only `finished_at IS NOT NULL` kept them out of history. `--resume`
+    // "survived" rows, and that only `finished_at IS NOT NULL` kept them from being read. `--resume`
     // reads by `finished_at IS NULL`, the exact complement, so that arrangement would have made the
     // false survivors preferentially readable. `store.invalidateBatch` now applies the gate's
     // correction durably, and nothing on disk claims "survived" from an unproven binary.
@@ -11249,23 +11054,8 @@ describe("runSession — Task 10 fix: a quarantined run never seeds a future ski
     expect(rawVerdicts.length).toBeGreaterThan(0);
     expect(rawVerdicts.some((r) => r.verdict === "survived")).toBe(false);
     expect(rawVerdicts.every((r) => r.verdict === "error")).toBe(true);
-    // The original guard still holds independently: an unfinished run is invisible to
-    // priorSurvivorKeys, so this does not rely on the correction alone.
-    // R496: the identity is the hash and the dependency fingerprint the run itself recorded.
-    const sourceRead = await testAppHashFor(undefined, dirs.testDir);
-    const sourceHash = typeof sourceRead === "string" ? sourceRead : undefined;
-    const recordedDeps = (
-      store.db.query("SELECT MAX(test_app_deps) AS d FROM runs").get() as { d: string | null }
-    ).d;
-    const keys = store.priorSurvivorKeys(
-      dirs.projectDir,
-      backend.capabilities().coverage,
-      sourceHash === undefined ? undefined : { hash: sourceHash, deps: recordedDeps ?? "" },
-      [],
-      [],
-      [],
-    );
-    expect(keys.keys.size).toBe(0);
+    // The original guard still holds independently, so this does not rely on the correction alone.
+    expect(store.getRun(1)?.finished).toBe(false);
     store.close();
   });
 });
@@ -12211,20 +12001,12 @@ describe("runSession — Layer 5C-B1 Task 8: publish fence + op-gated release (d
         digestWarning: warningsOf("test-digests-unavailable"),
         mismatchWarning: warningsOf("published-test-app-mismatch"),
         unreadableWarning: warningsOf("published-test-app-unreadable"),
-        historyWarning: warningsOf("history-test-app-changed"),
         reuseWarning: warningsOf("resume-baseline-reused"),
         depsWarning: warningsOf("test-app-dependencies-unproven"),
         identityWarning: warningsOf("test-app-identity-unproven"),
         leaseResetWarning: warningsOf("resume-across-lease-reset"),
         warningsOf,
         events,
-        knownSurvivors: (
-          store.db
-            .query(
-              "SELECT COUNT(*) AS n FROM mutants WHERE run_id = ? AND verdict = 'known-survivor'",
-            )
-            .get(runId) as { n: number }
-        ).n,
         fetchesAfterHook: () => fetchesAfterHook,
         readsDuringHook: () => readsDuringHook,
         installedCalls,
@@ -13436,7 +13218,7 @@ describe("runSession — Layer 5C-B1 Task 8: publish fence + op-gated release (d
 
     // R492 item 1: the server serves P2 while P1 is still installed, so run 1 MEASURES P1. Later P2
     // is installed. A run whose recorded identity was never proven installed must not lend its
-    // verdicts to a P2 run: not through --resume, not through --skip-known-survivors.
+    // verdicts to a P2 run.
     describe("R492: an unproven served hash is never a test-app identity", () => {
       const measuredP1ServedP2 = (extra: Partial<SessionConfig>) =>
         envRun({ post: P2, installed: { [APP_ID]: ["1.0.0.1"] }, extra });
@@ -13477,23 +13259,6 @@ describe("runSession — Layer 5C-B1 Task 8: publish fence + op-gated release (d
           extra: { resume: first.runId },
         });
         expect(refusal(r, `--resume-run ${first.runId}`)).toContain("not proven to be what runs");
-        r.store.close();
-      });
-      // The history direction: the prior run proved P2, this one is served P2 with P1 installed.
-      test("--skip-known-survivors in an unproven session takes nothing from a proven run", async () => {
-        const skip: Partial<SessionConfig> = { skipKnownSurvivors: true };
-        const first = await envRun({ post: P2, extra: skip });
-        expect(first.outcome).not.toBeInstanceOf(Error);
-        const r = await envRun({
-          pre: P2,
-          post: P2,
-          installed: { [APP_ID]: ["1.0.0.1"] },
-          dirs: first.dirs,
-          store: first.store,
-          extra: skip,
-        });
-        expect(r.outcome).not.toBeInstanceOf(Error);
-        expect(r.knownSurvivors).toBe(0);
         r.store.close();
       });
       // B1': an older row (hash recorded, no proof) lends no R192 baseline snapshot to an env-tool
@@ -13567,29 +13332,6 @@ describe("runSession — Layer 5C-B1 Task 8: publish fence + op-gated release (d
         expect(r.store.baselineTests(r.runId)).toEqual([]);
         r.store.close();
       });
-      // The same older row lends no known survivors to a proven env-tool session either.
-      test("--skip-known-survivors takes nothing from an older row (hash, no proof)", async () => {
-        const skip: Partial<SessionConfig> = { skipKnownSurvivors: true };
-        const first = await envRun({ post: P2, extra: skip });
-        first.store.db.run(
-          "UPDATE runs SET test_app_proven = NULL, test_digests = NULL, test_digest_parts = NULL WHERE id = ?",
-          [first.runId],
-        );
-        const r = await envRun({ ...provenP2, dirs: first.dirs, store: first.store, extra: skip });
-        expect(r.outcome).not.toBeInstanceOf(Error);
-        expect(r.knownSurvivors).toBe(0);
-        r.store.close();
-        // Control: with its proof, the same row's survivors are skipped.
-        const second = await envRun({ post: P2, extra: skip });
-        const again = await envRun({
-          ...provenP2,
-          dirs: second.dirs,
-          store: second.store,
-          extra: skip,
-        });
-        expect(again.knownSurvivors).toBeGreaterThan(0);
-        again.store.close();
-      });
       // A row recorded before R492 holds a hash with no digests: its identity was never proven.
       // R495: and no proven flag (the marker that replaced digests); a row with digests but no
       // flag is the next test's case.
@@ -13647,22 +13389,12 @@ describe("runSession — Layer 5C-B1 Task 8: publish fence + op-gated release (d
         expect(r.store.getRun(r.runId)?.testAppHash).toBeNull();
         r.store.close();
       });
-      test("--skip-known-survivors takes nothing from it in a proven P2 run", async () => {
-        const skip: Partial<SessionConfig> = { skipKnownSurvivors: true };
-        const first = await measuredP1ServedP2(skip);
-        expect(first.outcome).not.toBeInstanceOf(Error);
-        const r = await envRun({ ...provenP2, dirs: first.dirs, store: first.store, extra: skip });
-        expect(r.outcome).not.toBeInstanceOf(Error);
-        expect(r.knownSurvivors).toBe(0);
-        r.store.close();
-      });
     });
 
     // R495: the same false carry where a session has NO hook, and across hook and non-hook
     // sessions (they share the backend name and fingerprint). Run 1 is served P2 while P1 is
     // installed, so it MEASURES P1; the later session has P2 served and installed.
     describe("R495: no unproven test-app identity crosses sessions, hook or not", () => {
-      const skip: Partial<SessionConfig> = { skipKnownSurvivors: true };
       /** P2 served and installed: a session that proves P2, with or without a hook. */
       const provenP2 = { pre: P2, post: P2, installed: { [APP_ID]: ["1.0.0.2"] } } as const;
       const count = (s: ResultsStore, sql: string, ...args: number[]) =>
@@ -13670,8 +13402,8 @@ describe("runSession — Layer 5C-B1 Task 8: publish fence + op-gated release (d
       const carriedAfter = (s: ResultsStore, runId: number) =>
         count(s, "SELECT COUNT(*) AS n FROM mutants WHERE run_id > ? AND carried = 1", runId);
       /** `first`'s run lends nothing to a proven `later` session: its resume is refused by name
-       *  before anything is carried, and the history filter skips nothing and says why. */
-      const resumeAndSkip = async (
+       *  before anything is carried. */
+      const refusesResume = async (
         first: (extra: Partial<SessionConfig>) => ReturnType<typeof envRun>,
         later: { noHook?: boolean },
       ) => {
@@ -13691,22 +13423,9 @@ describe("runSession — Layer 5C-B1 Task 8: publish fence + op-gated release (d
         expect((resumed.outcome as Error).message).toContain("not proven installed");
         expect(carriedAfter(resumed.store, r1.runId)).toBe(0);
         resumed.store.close();
-        const s1 = await first(skip);
-        const skipped = await envRun({
-          ...provenP2,
-          ...later,
-          dirs: s1.dirs,
-          store: s1.store,
-          extra: skip,
-        });
-        expect(skipped.outcome).not.toBeInstanceOf(Error);
-        expect(skipped.knownSurvivors).toBe(0);
-        expect(skipped.historyWarning).toHaveLength(1);
-        expect(skipped.historyWarning[0]).toContain("not proven installed");
-        skipped.store.close();
       };
-      /** `first`'s run lends to a proven `later` session: its resume carries, its R192 snapshot is
-       *  reused, and the history filter skips its survivors. */
+      /** `first`'s run lends to a proven `later` session: its resume carries and its R192 snapshot is
+       *  reused. */
       const lends = async (
         first: (extra: Partial<SessionConfig>) => ReturnType<typeof envRun>,
         later: { noHook?: boolean },
@@ -13731,18 +13450,6 @@ describe("runSession — Layer 5C-B1 Task 8: publish fence + op-gated release (d
         expect(carriedAfter(resumed.store, r1.runId)).toBeGreaterThan(0);
         expect(resumed.reuseWarning).toHaveLength(1);
         resumed.store.close();
-        const s1 = await first(skip);
-        const skipped = await envRun({
-          ...provenP2,
-          ...later,
-          dirs: s1.dirs,
-          store: s1.store,
-          extra: skip,
-        });
-        expect(skipped.outcome).not.toBeInstanceOf(Error);
-        expect(skipped.knownSurvivors).toBeGreaterThan(0);
-        expect(skipped.historyWarning).toEqual([]);
-        skipped.store.close();
       };
       const noHookProvenP2 = (extra: Partial<SessionConfig>) =>
         envRun({ noHook: true, ...provenP2, extra });
@@ -13769,7 +13476,7 @@ describe("runSession — Layer 5C-B1 Task 8: publish fence + op-gated release (d
       };
       for (const to of ["no hook", "a hook"] as const) {
         test(`a row from before R495 (hash and digests, no flag) lends nothing to a session with ${to}`, async () => {
-          await resumeAndSkip(oldProvenRow, { noHook: to === "no hook" });
+          await refusesResume(oldProvenRow, { noHook: to === "no hook" });
         });
       }
       // B1: a bcdev session that cannot form the request identifies its test app by the SOURCE
@@ -13782,7 +13489,7 @@ describe("runSession — Layer 5C-B1 Task 8: publish fence + op-gated release (d
         expect(r.store.getRun(r.runId)?.testAppHash).toBeNull();
         expect(r.store.getRun(r.runId)?.testAppProven).toBe(false);
         r.store.close();
-        await resumeAndSkip(first, { noHook: true });
+        await refusesResume(first, { noHook: true });
       });
       // B2: the proof reads the PACKAGE's version, never the local app.json's. The local app.json
       // says 1.0.0.2, which is installed; the served package is 1.0.0.1, which is not. Revert:
@@ -14096,42 +13803,6 @@ describe("runSession — Layer 5C-B1 Task 8: publish fence + op-gated release (d
           r.store.close();
         });
       }
-      // Sol, final review: `--skip-known-survivors` records a batch's known survivors before its
-      // baseline, so the check must come first. Control: without the change, batch 1 skips some.
-      test("I1: a drifted batch records no known survivor", async () => {
-        const dirs = await twoBatches();
-        const first = await envRun({
-          noHook: true,
-          ...provenP2,
-          dirs,
-          extra: { ...skip, maxGuardsPerBatch: 1 },
-        });
-        expect(first.outcome).not.toBeInstanceOf(Error);
-        const control = await envRun({
-          noHook: true,
-          ...provenP2,
-          dirs,
-          store: first.store,
-          extra: { ...skip, maxGuardsPerBatch: 1 },
-        });
-        expect(
-          count(
-            control.store,
-            "SELECT COUNT(*) AS n FROM mutants WHERE run_id = ? AND batch_index = 1 AND verdict = 'known-survivor'",
-            control.runId,
-          ),
-        ).toBeGreaterThan(0);
-        const r = await envRun({
-          noHook: true,
-          ...provenP2,
-          preSequence: [P2, P2, P2, P1],
-          dirs,
-          store: first.store,
-          extra: { ...skip, maxGuardsPerBatch: 1 },
-        });
-        drifted(r);
-        r.store.close();
-      });
       // The top-of-batch read on a resume. Since R-646c a fully carried batch is deployed and
       // reaches `scoreBatch` too, so batch 0 reads twice. Reads: 1 the session's, 2 batch 0's top,
       // 3 batch 0's `scoreBatch` read (its every mutant carried), 4 batch 1's top.
@@ -14170,13 +13841,13 @@ describe("runSession — Layer 5C-B1 Task 8: publish fence + op-gated release (d
         return r;
       };
       test("a session without a hook: an unproven served hash lends nothing", async () => {
-        await resumeAndSkip(noHookMeasuringP1, { noHook: true });
+        await refusesResume(noHookMeasuringP1, { noHook: true });
       });
       test("a non-hook session lends nothing from an old hook row", async () => {
-        await resumeAndSkip(oldHookRowMeasuringP1, { noHook: true });
+        await refusesResume(oldHookRowMeasuringP1, { noHook: true });
       });
       test("a hook session lends nothing from a non-hook row (its digests prove nothing)", async () => {
-        await resumeAndSkip(noHookMeasuringP1, {});
+        await refusesResume(noHookMeasuringP1, {});
       });
     });
 
@@ -14185,7 +13856,6 @@ describe("runSession — Layer 5C-B1 Task 8: publish fence + op-gated release (d
     // test-app bytes against a rebuilt dependency (same id and version, other bytes). Kinds: N is a
     // non-hook bcdev session, H a hook session whose publishApps holds the dependency only.
     describe("R496: the dependency fingerprint is part of the proven test-app identity", () => {
-      const skip: Partial<SessionConfig> = { skipKnownSurvivors: true };
       const P2D = testPkg({ version: "1.0.0.2", body: BODY_B, dep: true });
       /** The same test app without `.al` source: no digests, so no pre-lease `D` part. */
       const P2DS = testPkg({ version: "1.0.0.2", body: BODY_B, dep: true, source: false });
@@ -14223,8 +13893,7 @@ describe("runSession — Layer 5C-B1 Task 8: publish fence + op-gated release (d
       };
       /**
        * What `donor`'s runs lend `later`, per consumer. Resume: a donor run made unfinished with
-       * work left. History: a finished donor run, then `--skip-known-survivors`. The R192 snapshot:
-       * A (donor) records a snapshot; B (later) is made unfinished and loses its own; C (later)
+       * work left. The R192 snapshot: A (donor) records a snapshot; B (later) is made unfinished and loses its own; C (later)
        * resumes B, so A's snapshot is the only candidate.
        */
       const consumers = async (donor: Session, later: Session) => {
@@ -14238,11 +13907,6 @@ describe("runSession — Layer 5C-B1 Task 8: publish fence + op-gated release (d
           reused: resumed.reuseWarning.length,
         };
         resumed.store.close();
-        const s1 = await donor(skip);
-        const s2 = await later(skip, s1);
-        expect(s2.outcome).not.toBeInstanceOf(Error);
-        const history = { skipped: s2.knownSurvivors, warning: s2.historyWarning };
-        s2.store.close();
         const a = await donor({});
         const b = await later({}, a);
         expect(b.outcome).not.toBeInstanceOf(Error);
@@ -14251,23 +13915,19 @@ describe("runSession — Layer 5C-B1 Task 8: publish fence + op-gated release (d
         const c = await later({ resume: b.runId }, a);
         const snapshot = { outcome: c.outcome, reused: c.reuseWarning.length };
         c.store.close();
-        return { resume, history, snapshot };
+        return { resume, snapshot };
       };
       type Lent = Awaited<ReturnType<typeof consumers>>;
       const lendsAll = (got: Lent) => {
         expect(got.resume.outcome).not.toBeInstanceOf(Error);
         expect(got.resume.carried).toBeGreaterThan(0);
         expect(got.resume.reused).toBe(1);
-        expect(got.history.skipped).toBeGreaterThan(0);
-        expect(got.history.warning).toEqual([]);
         expect(got.snapshot.outcome).not.toBeInstanceOf(Error);
         expect(got.snapshot.reused).toBe(1);
       };
       const lendsNothing = (got: Lent) => {
         expect(got.resume.outcome).toBeInstanceOf(Error);
         expect(got.resume.carried).toBe(0);
-        expect(got.history.skipped).toBe(0);
-        expect(got.history.warning).toHaveLength(1);
         expect(got.snapshot.reused).toBe(0);
       };
       const unproven = (r: { store: ResultsStore; runId: number }) => {
@@ -14286,18 +13946,13 @@ describe("runSession — Layer 5C-B1 Task 8: publish fence + op-gated release (d
 
       for (const [from, to] of PAIRS) {
         // T1 (F1), T2 (F2), T3 (F3): A (dep one) records batch 0; C (dep two) resumes B (dep two).
-        test(`T1-T3 ${from}->${to}: a changed dependency lends nothing to resume, history or the snapshot`, async () => {
+        test(`T1-T3 ${from}->${to}: a changed dependency lends nothing to resume or the snapshot`, async () => {
           const got = await consumers(session(from, "one"), session(to, "two"));
           expect(got.resume.outcome).toBeInstanceOf(TestAppRepublishedError);
           expect((got.resume.outcome as Error).message).toMatch(
             /the test app's dependencies changed \([0-9a-f]{64}, now [0-9a-f]{64}\)/,
           );
           expect(got.resume.carried).toBe(0);
-          expect(got.history.skipped).toBe(0);
-          expect(got.history.warning).toHaveLength(1);
-          expect(got.history.warning[0]).toMatch(
-            /with dependencies [0-9a-f]{64}, and this session's test app is .* with dependencies [0-9a-f]{64}/,
-          );
           expect(got.snapshot.outcome).not.toBeInstanceOf(Error);
           expect(got.snapshot.reused).toBe(0);
         });
@@ -14377,6 +14032,16 @@ describe("runSession — Layer 5C-B1 Task 8: publish fence + op-gated release (d
         // Control: B installed at the served version, the same closure is proven.
         const ok = await withB("1.0.0.0")({});
         expect(ok.store.getRun(ok.runId)?.testAppProven).toBe(true);
+        // R1584: the report names the closure, and an unproven run names nothing.
+        const named = (outcome: unknown) =>
+          (outcome as SessionReport).dependencyPackages?.packages.map((p) => [p.name, p.versions]);
+        expect(named(ok.outcome)).toEqual(
+          expect.arrayContaining([
+            [DEP.name, ["1.0.0.0"]],
+            [B.name, ["1.0.0.0"]],
+          ]),
+        );
+        expect(named(r.outcome)).toBeUndefined();
         ok.store.close();
       });
 
@@ -14432,6 +14097,8 @@ describe("runSession — Layer 5C-B1 Task 8: publish fence + op-gated release (d
         const r = await race()({});
         expect(r.outcome).not.toBeInstanceOf(Error);
         unproven(r);
+        // R1584: the packages were read, but they are withdrawn with the identity.
+        expect((r.outcome as SessionReport).dependencyPackages).toBeUndefined();
         expect(r.store.testDigests(r.runId)).toBeNull();
         expect(r.store.testDigestParts(r.runId)).toBeNull();
         expect(r.digestWarning).toHaveLength(1);
@@ -14445,7 +14112,6 @@ describe("runSession — Layer 5C-B1 Task 8: publish fence + op-gated release (d
           "this session's test app is not proven",
         );
         expect(got.resume.carried).toBe(0);
-        expect(got.history.skipped).toBe(0);
         expect(got.snapshot.reused).toBe(0);
       });
       // T7c-R389 (merge review I1): the same race on a server that answers 0 dependents, before
@@ -14510,17 +14176,13 @@ describe("runSession — Layer 5C-B1 Task 8: publish fence + op-gated release (d
         expect(r.store.testDigests(r.runId)).toBeNull();
         r.store.close();
       });
-      // T7e (order, F9 before the deps write): no proven write for the run, and no identity at
-      // batch 0's history filter.
-      test("T7e: on an F9 mismatch the proof is never written and history sees no identity", async () => {
+      // T7e (order, F9 before the deps write): no proven write for the run.
+      test("T7e: on an F9 mismatch the proof is never written", async () => {
         const store = new ResultsStore(":memory:");
         const setHash = spyOn(store, "setRunTestAppHash");
-        const history = spyOn(store, "priorSurvivorKeys");
-        const r = await race()(skip, { dirs: await makeProject(BODY_B), store });
+        const r = await race()({}, { dirs: await makeProject(BODY_B), store });
         expect(r.outcome).not.toBeInstanceOf(Error);
         expect(setHash.mock.calls.filter((c) => c[0] === r.runId && c[2] === true)).toEqual([]);
-        expect(history.mock.calls.length).toBeGreaterThan(0);
-        expect(history.mock.calls[0]?.[2]).toBeUndefined();
         store.close();
       });
 
@@ -14906,50 +14568,6 @@ describe("runSession — Layer 5C-B1 Task 8: publish fence + op-gated release (d
           ).n,
         ).toBeGreaterThan(0);
         w.store.close();
-      });
-    });
-
-    // R486 (review M2): the history filter runs per batch, after the hook, so it compares the
-    // READ-BACK. A finished run measured under P1 is no evidence once the hook published P2.
-    describe("R486: --skip-known-survivors compares the read-back, not the pre-lease test app", () => {
-      const skip: Partial<SessionConfig> = { skipKnownSurvivors: true };
-      test("the hook publishes a new test app: the session proceeds, skips nothing, and says why", async () => {
-        const first = await priorRun(skip);
-        const r = await envRun({ post: P2, dirs: first.dirs, store: first.store, extra: skip });
-        expect(r.outcome).not.toBeInstanceOf(Error);
-        expect(r.knownSurvivors).toBe(0);
-        expect(r.historyWarning).toHaveLength(1);
-        expect(r.historyWarning[0]).toContain(hashPackage(P2));
-        r.store.close();
-      });
-      test("an unchanged read-back skips the known survivors (control)", async () => {
-        const first = await priorRun(skip);
-        const r = await envRun({
-          post: P1,
-          file: P1,
-          installed: { [APP_ID]: ["1.0.0.1"] },
-          dirs: first.dirs,
-          store: first.store,
-          extra: skip,
-        });
-        expect(r.outcome).not.toBeInstanceOf(Error);
-        expect(r.knownSurvivors).toBeGreaterThan(0);
-        expect(r.historyWarning).toEqual([]);
-        r.store.close();
-      });
-      test("an unreadable read-back skips nothing (fail closed)", async () => {
-        const first = await priorRun(skip);
-        const r = await envRun({
-          post: null,
-          file: P1,
-          dirs: first.dirs,
-          store: first.store,
-          extra: skip,
-        });
-        expect(r.outcome).not.toBeInstanceOf(Error);
-        expect(r.knownSurvivors).toBe(0);
-        expect(r.historyWarning).toHaveLength(1);
-        r.store.close();
       });
     });
 
@@ -17548,25 +17166,17 @@ describe("R508: a lease lost mid-batch, then --resume", () => {
     store.close();
   });
 
-  test("--skip-known-survivors on a later run does not read the lost batch's survivor", async () => {
-    const { dirs, store, run2 } = await loseThenResume();
-    const row = store.getRun(run2);
-    expect(row?.finished).toBe(true);
-    const keys = store.priorSurvivorKeys(
-      dirs.projectDir,
-      "none",
-      row?.testAppHash === null || row?.testAppHash === undefined
-        ? undefined
-        : { hash: row.testAppHash, deps: row.testAppDeps ?? "" },
-      [],
-      row?.carryHidden?.files ?? [],
-      row?.testScope ?? [],
-    );
+  test("the finished resume holds batch 0's survivor and not the lost batch's", async () => {
+    const { store, run2 } = await loseThenResume();
+    expect(store.getRun(run2)?.finished).toBe(true);
     // Exactly batch 0's survivor (M0001, carried into the finished run 2), and not batch 1's
     // survivor (`IsOverBudget`'s return-value), measured under the lost lease.
-    expect([...keys.keys].map((k) => k.split("|").slice(-4).join("|"))).toEqual([
-      "Sandbox Extra|UnderLimit|lethal.empty-block|1",
-    ]);
+    expect(
+      store
+        .mutantVerdicts(run2)
+        .filter((m) => m.verdict === "survived")
+        .map((m) => [m.codeunitName, m.procedureName, m.operatorName]),
+    ).toEqual([["Sandbox Extra", "UnderLimit", "lethal.empty-block"]]);
     store.close();
   });
 
@@ -23277,7 +22887,7 @@ describe("C02-04b: runNamedMutants", () => {
   });
 
   // Review r1 fix 1: verdicts written under a finished run, or under the source run itself, land
-  // in history `priorSurvivorKeys` reads, so its survivors would join the skip list.
+  // in rows a later session reads (`--changed-tests`, `--resume`).
   test("runNamedMutants refuses a runId with no run row before any backend call", async () => {
     const fx = await installedFixture();
     const err = await runNamedMutants({ ...fx.cfg, runId: 9999 }).catch((e: unknown) => e);
@@ -25018,8 +24628,7 @@ describe("C02-06 Task 5.4: runVerify", () => {
     });
   });
 
-  // R247: verify republishes the test app on purpose and never goes through resolveResume or
-  // priorSurvivorKeys, so a source run measured against another test app does not stop it. Its own
+  // R247: verify republishes the test app on purpose and never goes through resolveResume, so a source run measured against another test app does not stop it. Its own
   // run row records the package it publishes, the key a later bcdev session computes for it.
   test("R247: verify records the test app it publishes, and a source run's other test app does not refuse it", async () => {
     const fx = await verifyFixture();

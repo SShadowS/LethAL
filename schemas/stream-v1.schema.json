@@ -2034,6 +2034,64 @@
       "additionalProperties": false,
       "required": [
         "type",
+        "batchIndex",
+        "tests",
+        "rows",
+        "seq"
+      ],
+      "properties": {
+        "type": {
+          "const": "unjudged-tests"
+        },
+        "batchIndex": {
+          "type": "number"
+        },
+        "tests": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "mutantId"
+            ],
+            "properties": {
+              "mutantId": {
+                "type": "string"
+              },
+              "reached": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                }
+              },
+              "near": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                }
+              }
+            }
+          }
+        },
+        "seq": {
+          "type": "number"
+        },
+        "atMs": {
+          "type": "number"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
         "result",
         "seq"
       ],
@@ -5142,6 +5200,60 @@
                 "string",
                 "null"
               ]
+            }
+          }
+        },
+        "dependencyPackages": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "appRead",
+            "packages"
+          ],
+          "properties": {
+            "appRead": {
+              "type": "boolean"
+            },
+            "packages": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "id",
+                  "name",
+                  "publisher",
+                  "versions",
+                  "usedBy"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "publisher": {
+                    "type": "string"
+                  },
+                  "versions": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "usedBy": {
+                    "type": "string",
+                    "enum": [
+                      "app",
+                      "tests"
+                    ]
+                  },
+                  "sourceSha256": {
+                    "type": "string"
+                  }
+                }
+              }
             }
           }
         },

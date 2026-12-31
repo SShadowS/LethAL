@@ -20,6 +20,7 @@ import {
   encodeGroups,
   parseCensusMessage,
 } from "../src/al-runner-v3-entries";
+import { daemonLifeText } from "../src/al-runner-v3-login-run";
 import {
   CU,
   CU2,
@@ -417,7 +418,25 @@ describe("PR-918 round 2: the per-daemon line", () => {
     const lines = notices(r, "al-runner-v3-login-replay-daemon");
     expect(lines.length).toBeGreaterThan(0);
     // the guard daemon replayed once over one codeunit's request
-    expect(lines.some((l) => /lane 0: 1 replayed, most recordings kept \d+/.test(l))).toBe(true);
+    expect(lines.some((l) => /lane 0: at least 1 replayed, most recordings kept \d+/.test(l))).toBe(
+      true,
+    );
+  });
+
+  // The first line is al-runner's own, from a walk over two codeunits on edge-add508f78.
+  // Red: take the reason in brackets out of `START`; or print the last line's counts as the total.
+  test("R1518: a line with reasons in brackets is read, and the counts of each walk are added", () => {
+    const walk =
+      "login start: 1 replayed, 1 kept (0.0 MB), 0 not imaged, 0 too large, 1 refused by the gate (1: single instances moved in), 0 no key";
+    const all =
+      "login start: 3 replayed, 2 kept (0.0 MB), 2 not imaged (1: a, 1: b (c)), 0 too large, 1 refused by the gate (1: x), 4 no key (4: y)";
+    expect(daemonLifeText(2, `${walk}\n${startLine(1, 1)}\n${startLine(2, 5)}\n`)).toContain(
+      "lane 2: at least 3 replayed, most recordings kept 5, at least 0 not imaged, 0 too large, 1 refused by the gate, 0 no key, over 3 request(s)",
+    );
+    expect(daemonLifeText(0, `${all}\n`)).toContain(
+      "at least 3 replayed, most recordings kept 2, at least 2 not imaged, 0 too large, 1 refused by the gate, 4 no key, over 1 request(s)",
+    );
+    expect(() => daemonLifeText(0, "login start: not a line\n")).toThrow(/does not parse/);
   });
 
   test("with the switch off, no daemon prints it", async () => {

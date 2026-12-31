@@ -31,6 +31,12 @@ import {
 } from "./al-runner-v3-backend";
 import { type BackendKind, isBcdev } from "./backend";
 import type { LethalBuild } from "./build-info";
+import {
+  type DependencyComparison,
+  compareDependencyPackages,
+  dependencyLines,
+} from "./dependency-packages";
+import { SURVIVING_VERDICTS } from "./equivalence-marks";
 import type { OtherFiles } from "./files-in-app";
 import { resolveKiller } from "./hybrid-gate";
 import { keyOf } from "./mutant-key";
@@ -39,6 +45,7 @@ import type { NotRunSurvivors } from "./not-run-survivors";
 import { failureTextMechanisms } from "./platform-artifact-kills";
 import type { MutantOutcome, SessionReport } from "./report";
 import { changedFiles } from "./session-inputs";
+import { type Unjudged, readUnjudged } from "./unjudged";
 import { isUnreachedTable, unreachedTableOf } from "./unreached-table";
 
 /** The lead of R609's `no-coverage` note (`unsupportedCoverageNote` in orchestrator.ts writes it
@@ -167,14 +174,6 @@ export class ConfirmLethalMismatchError extends Error {
     this.name = "ConfirmLethalMismatchError";
   }
 }
-export class ConfirmSkipKnownSurvivorsError extends Error {
-  constructor() {
-    super(
-      "confirm-skip-known-survivors: --skip-known-survivors cannot be used with --confirm-from. A `known-survivor` row is not a measurement made in this run.",
-    );
-    this.name = "ConfirmSkipKnownSurvivorsError";
-  }
-}
 export class ConfirmResumeError extends Error {
   constructor() {
     super(
@@ -202,7 +201,7 @@ export class ConfirmEmptySetError extends Error {
 export class ConfirmNotedNoneMarkedError extends Error {
   constructor() {
     super(
-      `confirm-noted-none-marked: --confirm-noted only-alone, but no \`survived\` row of the v3 report holds ${V3_ONLY_ALONE_TAG}. The run does not start: it would send the sample alone. Possible causes: no survivor is covered only by tests that ran alone; the report comes from a LethAL older than R1406; the v3 run used isolateTests, method isolation or refusedCutTail: false, which mark none; or it used --skip-known-survivors: a known survivor carries no mark and is never sent. Leave the flag out to send every noted mutant.`,
+      `confirm-noted-none-marked: --confirm-noted only-alone, but no \`survived\` row of the v3 report holds ${V3_ONLY_ALONE_TAG}. The run does not start: it would send the sample alone. Possible causes: no survivor is covered only by tests that ran alone; the report comes from a LethAL older than R1406; the v3 run used isolateTests, method isolation or refusedCutTail: false, which mark none; or an older LethAL took its survivors from an earlier run (\`known-survivor\` rows): such a row carries no mark and is never sent. Leave the flag out to send every noted mutant.`,
     );
     this.name = "ConfirmNotedNoneMarkedError";
   }
@@ -410,7 +409,6 @@ export interface ConfirmPlanInput {
   readonly sample?: number;
   readonly seed?: string;
   readonly noted?: "only-alone";
-  readonly skipKnownSurvivors: boolean;
   readonly resume: boolean;
   /** PR-144's `exactSites` is set on this session. */
   readonly exactSites: boolean;
@@ -432,7 +430,6 @@ function unreachedByTable(report: SessionReport): ReadonlyMap<string, readonly s
 
 /** Every refusal that needs only the flags and the input file: all before any generation. */
 export function planConfirm(p: ConfirmPlanInput): ConfirmPlan {
-  if (p.skipKnownSurvivors) throw new ConfirmSkipKnownSurvivorsError();
   if (p.resume) throw new ConfirmResumeError();
   if (p.exactSites) throw new ConfirmExactSitesError();
   const report = assertConfirmInput(p.input);
@@ -708,6 +705,11 @@ export interface ConfirmationMutant {
   readonly v3Note?: string;
   /** PR-858: on a `noted` or `nocov-noted` row, why BC's answer does not settle it. Absent: settled, or a stub kill. */
   readonly notSettled?: NotSettledReason;
+  /**
+   * R1583: on a final `survived` or `known-survivor`, its `readUnjudged`: BC's where BC settled the row, else al-runner's, or
+   * BC's where al-runner has none. Absent: no doubt.
+   */
+  readonly unjudged?: Unjudged;
 }
 
 /** PR-858: what BC settled of the `noted` and `nocov-noted` rows. The numbers add up to `sent`. */
@@ -821,6 +823,8 @@ export interface Confirmation {
   readonly flags: readonly ConfirmationArtifactFlag[];
   /** Each run's `dependencySourceSha256`; a side that recorded none is absent. */
   readonly dependencySourceSha256: { readonly v3?: string; readonly bc?: string };
+  /** The needed packages that differ between the two runs. Absent only in an artifact from an older LethAL. */
+  readonly dependencyPackages?: DependencyComparison;
   readonly seed: string;
   readonly mutants: readonly ConfirmationMutant[];
   readonly totals: ConfirmationTotals;
@@ -873,7 +877,6 @@ export function mergeConfirmation(p: MergeInput): Confirmation {
     sample: block.sample,
     seed: block.seed,
     ...(choice !== undefined ? { noted: choice } : {}),
-    skipKnownSurvivors: false,
     resume: false,
     exactSites: false,
   }).given.selected;
@@ -897,6 +900,26 @@ export function mergeConfirmation(p: MergeInput): Confirmation {
 
   const settle = settler(bc);
   const settled = new Map<string, Settled>();
+  // R1583: the keys of the rows whose doubt comes from the BC run. al-runner's totals and advice are not about them.
+  const doubtOfBc = new Set<string>();
+  // A survivor BC measured: its own doubt where BC settled it, else al-runner's. al-runner has none for a carried row with an
+  // old note, or for a mutant that did not survive there: then BC's, and without that the latter is not known.
+  const measuredDoubt = (
+    m: MutantOutcome,
+    b: MutantOutcome,
+    open: boolean,
+  ): Unjudged | undefined => {
+    const own = open ? readUnjudged(v3, m) : undefined;
+    if (own !== undefined) return own;
+    const theirs = readUnjudged(bc, b);
+    const notKnown = open && !SURVIVING_VERDICTS.has(m.verdict);
+    if (notKnown && (theirs === undefined || theirs.state === "not-known"))
+      return { state: "not-known" };
+    if (theirs !== undefined) doubtOfBc.add(keyOf(m));
+    return theirs;
+  };
+  const withDoubt = (finalVerdict: string, u: Unjudged | undefined) =>
+    SURVIVING_VERDICTS.has(finalVerdict) && u !== undefined ? { unjudged: u } : {};
   const mutants: ConfirmationMutant[] = v3.mutants.map((m) => {
     const key = keyOf(m);
     const group = groupOf.get(key);
@@ -919,6 +942,7 @@ export function mergeConfirmation(p: MergeInput): Confirmation {
         measuredBy: "al-runner-v3",
         flags: [],
         ...(leftOut && m.failureNote !== undefined ? { v3Note: m.failureNote } : {}),
+        ...withDoubt(m.verdict, readUnjudged(v3, m)),
       };
     }
     if (group === "unreached" && !isKill(b.verdict) && b.verdict !== "error") {
@@ -947,6 +971,7 @@ export function mergeConfirmation(p: MergeInput): Confirmation {
         flags: ["bc-error"],
         ...(b.failureNote !== undefined ? { note: b.failureNote } : {}),
         ...notSettled,
+        ...withDoubt(m.verdict, readUnjudged(v3, m)),
       };
     }
     const stub = isStubKill(b);
@@ -959,6 +984,7 @@ export function mergeConfirmation(p: MergeInput): Confirmation {
       flags: stub ? ["linux-rdlc-stub"] : [],
       ...(b.killingTest !== undefined ? { killingTest: b.killingTest } : {}),
       ...notSettled,
+      ...withDoubt(b.verdict, measuredDoubt(m, b, "notSettled" in notSettled)),
     };
   });
 
@@ -977,9 +1003,17 @@ export function mergeConfirmation(p: MergeInput): Confirmation {
       ...(v3Dep !== undefined ? { v3: v3Dep } : {}),
       ...(bcDep !== undefined ? { bc: bcDep } : {}),
     },
+    dependencyPackages: compareDependencyPackages(v3.dependencyPackages, bc.dependencyPackages),
     seed: block.seed,
     mutants,
-    totals: totalsOf(mutants, v3, notedOf([...settled.values()], v3, bc), choice !== undefined),
+    totals: totalsOf(
+      mutants,
+      v3,
+      notedOf([...settled.values()], v3, bc),
+      choice !== undefined,
+      // An older BC report says not known for every survivor: nothing to count.
+      { keys: doubtOfBc, counted: bc.failedAtBaseline !== undefined },
+    ),
     sample: sampleOf(mutants, block.sample, v3),
     ...(unreached !== undefined ? { unreached } : {}),
   };
@@ -1205,6 +1239,7 @@ function totalsOf(
   v3: SessionReport,
   noted: ConfirmationNoted | undefined,
   onlyAlone: boolean,
+  doubtOfBc: { readonly keys: ReadonlySet<string>; readonly counted: boolean },
 ): ConfirmationTotals {
   const leftOut = (v3Verdict: string) =>
     mutants.filter((m) => m.group === "noted-left-out" && m.v3Verdict === v3Verdict).length;
@@ -1227,15 +1262,24 @@ function totalsOf(
   const open = new Map(
     mutants
       .filter((m) => m.measuredBy === "al-runner-v3" || m.notSettled !== undefined)
-      .map((m) => [m.key, m.finalVerdict as MutantOutcome["verdict"]] as const),
+      .filter((m) => !doubtOfBc.keys.has(m.key))
+      .map((m) => [m.key, m] as const),
   );
   // The stored result counts the whole run: this subset is recomputed, so the field is left out.
   const { survivorsBesideUnrunTests: stored, ...v3Rest } = v3;
   const view = {
     ...v3Rest,
     mutants: v3.mutants.flatMap((m) => {
-      const verdict = open.get(keyOf(m));
-      return verdict === undefined ? [] : [{ ...m, verdict }];
+      const o = open.get(keyOf(m));
+      if (o === undefined) return [];
+      const { unjudged: _v3, ...row } = m;
+      return [
+        {
+          ...row,
+          verdict: o.finalVerdict as MutantOutcome["verdict"],
+          ...(o.unjudged !== undefined ? { unjudged: o.unjudged } : {}),
+        },
+      ];
     }),
   };
   // R1530: a v3 report that did not know what the refused tests had run stays "not known" here.
@@ -1259,7 +1303,13 @@ function totalsOf(
     notRun === undefined
       ? []
       : refusedMarkLines({ backend: v3.backend, survivorsBesideUnrunTests: notRun });
-  const notRunText = [notRunLine(view), ...marked].filter((t) => t !== undefined).join("; ");
+  const bcText =
+    doubtOfBc.counted && doubtOfBc.keys.size > 0
+      ? `${doubtOfBc.keys.size} survivor(s) measured on BC are in doubt because of tests that judged nothing in the BC run; each row's \`unjudged\` says how (R1583)`
+      : undefined;
+  const notRunText = [notRunLine(view), ...marked, bcText]
+    .filter((t) => t !== undefined)
+    .join("; ");
   return {
     byFinalVerdict,
     byMeasuredBy,
@@ -1328,6 +1378,7 @@ export function renderConfirmation(c: Confirmation): string[] {
       `dependency-symbols-differ: v3 read dependency symbols ${c.dependencySourceSha256.v3 ?? "absent"}, BC ${c.dependencySourceSha256.bc ?? "absent"}; the two runs read different symbol builds, so a difference between them can come from that.`,
     );
   }
+  if (c.dependencyPackages !== undefined) lines.push(...dependencyLines(c.dependencyPackages));
   const s = c.sample;
   if (s.verdict === "disagreement") {
     lines.push(

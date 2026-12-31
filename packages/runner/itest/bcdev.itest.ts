@@ -312,8 +312,7 @@ async function runOnce(scratchRoot: string, leg: "first" | "second"): Promise<Ru
       new RunMutantTransport(odataCfg, targetAppId, artifactId, undefined, { controlState }),
   );
 
-  // Persistent, NOT `:memory:` — historical run data (priorSurvivorKeys) is a supported
-  // workflow. NOTE: app-version monotonicity no longer depends on this DB — since Layer 5A
+  // Persistent, NOT `:memory:` — a later run may resume from it. NOTE: app-version monotonicity no longer depends on this DB — since Layer 5A
   // versions are clock-derived via reserveAppVersion (app-version.ts), so deleting
   // lethal.sqlite can no longer break publishing.
   const instrumentedDir = join(scratchRoot, "instrumented");

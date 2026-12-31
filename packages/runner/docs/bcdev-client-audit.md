@@ -67,7 +67,6 @@ count must equal the number of sites it claims. An unclaimed site, or a count th
 | packages/runner/src/orchestrator.ts | caps.kind === "al-runner-v3" // PR-556 v3Settings | 1 | unreachable | v3Settings is recorded for a v3 run only; a client run has none |
 | packages/runner/src/orchestrator.ts | const sessionBuild = isBcServer(caps.kind) | 1 | same-as-bcdev | PR-559: a client run records its BC build and control version as bcdev does |
 | packages/runner/src/orchestrator.ts | cfg.lease !== undefined && isBcServer(caps.kind) ? { build: sessionBuild } | 1 | unreachable | PR-559: the resume binding; a client run cannot be resumed (ClientNeverMixedError) |
-| packages/runner/src/orchestrator.ts | ...(isBcServer(caps.kind) ? { server: { resourceKey }, bcBuild: sessionBuild } : {}) | 1 | same-as-bcdev | R1555, PR-561: history lends within the client side only (PR-479), and only on the same server and BC build, as bcdev |
 | packages/runner/src/orchestrator.ts | const stalePartRefused: ReadonlyMap<string, string> = isBcServer(caps.kind) | 1 | same-as-bcdev | R1486: BC refreshes a page part after a host field edit; the stale-part refusal is for al-runner only |
 | packages/runner/src/cli.ts | throw new HybridBackendNotBcdevError(backendArg) | 1 | refuse:HybridBackendNotBcdevError | --hybrid-from needs headless bcdev (PR-556) |
 | packages/runner/src/doctor.ts | runCheck("al-runner-v3" | 1 | unreachable | the v3 check |
@@ -82,8 +81,8 @@ count must equal the number of sites it claims. An unclaimed site, or a count th
 | packages/runner/src/line-map.ts | case "al-runner-v3": | 1 | same-as-bcdev | the v3 rule |
 | packages/runner/src/mutation-elements.ts | import { BCDEV_CLIENT } | 1 | new-arm | import |
 | packages/runner/src/mutation-elements.ts | report.backend === BCDEV_CLIENT | 2 | new-arm | the elements page carries the client-no-coverage text on each survivor |
-| packages/runner/src/not-run-survivors.ts | isBcServerName(r.backend) | 2 | same-as-bcdev | BC wording, no nearby tag |
-| packages/runner/src/not-run-survivors.ts | isBcServerName(scope.backend) | 1 | same-as-bcdev | BC wording |
+| packages/runner/src/not-run-survivors.ts | isBcServerName(r.backend) | 3 | same-as-bcdev | BC wording, no nearby tag, no line about al-runner's refusals |
+| packages/runner/src/not-run-survivors.ts | isBcServerName(scope.backend) | 2 | same-as-bcdev | BC wording; no advice to run the app on BC (R1583) |
 | packages/runner/src/preprocessor-symbols.ts | import type { BackendKind } | 1 | same-as-bcdev | import |
 | packages/runner/src/preprocessor-symbols.ts | export type BuildBackend | 1 | new-arm | the build backend may be a client run |
 | packages/runner/src/report-fold.ts | readonly backendSessionKind | 1 | new-arm | accumulator type |
@@ -99,6 +98,10 @@ count must equal the number of sites it claims. An unclaimed site, or a count th
 | packages/runner/src/report.ts | isBcServer(input.caps.kind) && | 1 | new-arm | nondebuggable-no-coverage: a BC server with coverage on, so a client-fenced run too (PR-511 amendment 4 item 6) |
 | packages/runner/src/report.ts | sessionKind.backendSessionKind !== | 1 | new-arm | session-kind-mismatch follows the client kind |
 | packages/runner/src/session-kind.ts | export function backendSessionKind( | 1 | new-arm | returns "client" for bcdev-client |
+| packages/runner/src/unjudged.ts | type BackendKind, | 1 | same-as-bcdev | import |
+| packages/runner/src/unjudged.ts | kind: BackendKind, | 2 | same-as-bcdev | a parameter type (R1583) |
+| packages/runner/src/unjudged.ts | if (isBcdevClient(kind) && v.outcome === "fail") | 1 | new-arm | a client test that ran and failed carries `notRun`; its reason is still "failed" (R1583) |
+| packages/runner/src/unjudged.ts | isBcServer(kind) ? isBcdevNotRunBaselineRow(v) | 1 | same-as-bcdev | the BC list of tests not run at baseline |
 | packages/runner/src/store.ts | import { BCDEV_CLIENT } | 1 | new-arm | import |
 | packages/runner/src/store.ts | const v3 = "al-runner-v3"; | 1 | same-as-bcdev | the lending rule for v3 |
 | packages/runner/src/store.ts | run.backend === BCDEV_CLIENT && session === undefined | 1 | refuse:lend-no-session | with no session a client run lends nothing |

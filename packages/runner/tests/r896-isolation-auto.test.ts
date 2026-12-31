@@ -432,6 +432,28 @@ describe("R896: the session", () => {
     });
   });
 
+  // Red: hand the `method` pass a copy of the baseline, so its rows do not replace the old ones.
+  test("R1583: a baseline taken again under method, with one test still red: the survivors name what is red now", async () => {
+    await inProject(async (root) => {
+      // A2 is red under `test` and green under `method`; C1 is red and stays so. Every mutant survives.
+      const b = autoStub((ref, mode) =>
+        ref.method === "C1" || (ref.method === "A2" && mode === "test") ? "fail" : "pass",
+      );
+      const { report, events } = await session(root, new ResultsStore(":memory:"), b);
+      expect(b.chooseCalls).toContainEqual([A, "method"]);
+      expect(events.filter((e) => e.type === "baseline-batch-finished")).toHaveLength(1);
+      expect(events.flatMap((e) => (e.type === "unjudged-tests" ? [e.tests] : []))).toEqual([
+        ["C Tests.C1"],
+      ]);
+      const survivors = report.mutants.filter((m) => m.verdict === "survived");
+      expect(survivors.length).toBeGreaterThan(0);
+      // A2 covers them, so its old red row would read `nearby`.
+      for (const m of survivors) expect(m.unjudged).toEqual({ state: "not-known" });
+      expect(report.failedAtBaseline).toEqual(["C Tests.C1"]);
+      expect(report.unjudgedMismatch).toBeUndefined();
+    });
+  });
+
   test("R955: a budget that runs out in the auto re-baseline is reported as that, and scores nothing", async () => {
     await inProject(async (root) => {
       const store = new ResultsStore(":memory:");
@@ -580,7 +602,6 @@ describe("R896: fingerprint and lending", () => {
     projectDir: "/p",
     testDir: "/t",
     backend: "al-runner-v3",
-    skipKnownSurvivors: false,
     identityScheme: 1,
     selectorIds: { selectorId: 1, controlId: 2, tableId: 3 },
   };
@@ -588,21 +609,19 @@ describe("R896: fingerprint and lending", () => {
     expect(sessionFingerprint({ ...base, isolationAuto: true })).not.toBe(sessionFingerprint(base));
   });
 
-  test("an auto session borrows no history or snapshot; a resume still lends; a forced run never meets an auto one", () => {
+  test("an auto session borrows no snapshot; a resume still lends; a forced run never meets an auto one", () => {
     const store = new ResultsStore(":memory:");
     const auto = `X${ISOLATION_AUTO_BUILD_TAG}`;
     const session = { backend: "al-runner-v3", runnerBuild: auto };
     const run = { id: 7, backend: "al-runner-v3", runnerBuild: auto };
-    for (const site of ["history", "snapshot"] as const) {
-      expect(store.runMayLend(run, session, { site })).toMatchObject({
-        step: "backend-build",
-        why: expect.stringContaining("R896"),
-      });
-    }
+    expect(store.runMayLend(run, session, { site: "snapshot" })).toMatchObject({
+      step: "backend-build",
+      why: expect.stringContaining("R896"),
+    });
     expect(store.runMayLend(run, session, { site: "resume" })).toBeUndefined();
     const forced = { backend: "al-runner-v3", runnerBuild: "X" };
-    expect(store.runMayLend(run, forced, { site: "history" })?.step).toBe("backend-build");
-    expect(store.runMayLend({ ...run, runnerBuild: "X" }, forced, { site: "history" })).toBe(
+    expect(store.runMayLend(run, forced, { site: "snapshot" })?.step).toBe("backend-build");
+    expect(store.runMayLend({ ...run, runnerBuild: "X" }, forced, { site: "snapshot" })).toBe(
       undefined,
     );
   });
@@ -614,7 +633,7 @@ describe("R896: fingerprint and lending", () => {
       const r = store.runMayLend(
         { id: 7, backend: "al-runner-v3", runnerBuild: was },
         { backend: "al-runner-v3", runnerBuild: is },
-        { site: "history" },
+        { site: "snapshot" },
       );
       if (r === undefined || !("why" in r)) throw new Error("no refusal with a text");
       return r.why;

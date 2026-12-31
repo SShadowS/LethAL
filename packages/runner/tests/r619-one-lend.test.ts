@@ -1,5 +1,5 @@
 // R619 (plan docs/superpowers/plans/2026-10-22-r619-one-lend-decision.md, r2): R586's T14 cases
-// through the four REAL lend sites (history, --resume, --resume-run, baseline-snapshot reuse), by
+// through the three REAL lend sites (--resume, --resume-run, baseline-snapshot reuse), by
 // effect: lend or not, the throw, the warning code and text. Written first and run on master
 // unchanged, as the evidence that moving the sites onto `ResultsStore.runMayLend` moves no outcome.
 //
@@ -153,7 +153,6 @@ const lastRun = (store: ResultsStore) =>
   (store.db.query("SELECT MAX(id) AS id FROM runs").get() as { id: number }).id;
 const warned = (events: readonly RunEvent[], code: string) =>
   events.flatMap((e) => (e.type === "warning" && e.code === code ? [e.message] : []));
-const known = (r: SessionReport) => r.mutants.filter((m) => m.verdict === "known-survivor");
 const carried = (r: SessionReport) => r.mutants.filter((m) => m.carried === true);
 
 /** What a run row is rewritten to before the session that might lend from it. */
@@ -225,24 +224,6 @@ function collect(store: ResultsStore, spy: boolean | undefined) {
 }
 const lends = (log: readonly string[]) => log.filter((l) => l.startsWith("runMayLend:"));
 
-/** History: run 1 finishes, is reshaped, then a `--skip-known-survivors` session. */
-async function history(c: Case) {
-  const dirs = await project();
-  const store = new ResultsStore(":memory:");
-  const r1 = await runSession({ ...base(store, dirs), backend: new Stub() });
-  const runId = lastRun(store);
-  reshape(store, runId, c.run);
-  const { events, log, emit } = collect(store, c.spy);
-  const report = await runSession({
-    ...base(store, dirs),
-    backend: new Stub(),
-    skipKnownSurvivors: true,
-    emit: [emit],
-  });
-  store.close();
-  return { survived: r1.counts.survived, report, events, runId, log };
-}
-
 /** --resume / --resume-run: run 1 aborts (unfinished), is reshaped, then resumed. */
 async function resumed(c: Case, how: "last" | "run") {
   const dirs = await project();
@@ -274,65 +255,6 @@ const otherBuild = (id: number, build: string) =>
 /** R654 F3: what every site says of a stored run of the retired .NET al-runner. */
 const retired = (id: number) =>
   `al-runner-v2-retired: run ${id} ran on the retired .NET al-runner (R654); nothing of it is lent`;
-
-describe("R619 history (priorSurvivorKeys through runSession): T14's cases", () => {
-  const refusedBy = async (c: Case, code: string, text: (id: number) => string) => {
-    const h = await history(c);
-    expect(h.survived).toBeGreaterThan(0);
-    expect(known(h.report)).toEqual([]);
-    const w = warned(h.events, code);
-    expect(w).toEqual([expect.stringContaining(text(h.runId))]);
-    return h;
-  };
-  const backendBuild = (id: number, why: string) =>
-    `[lethal] --skip-known-survivors: ${why}, so no survivor from it is skipped: every mutant is executed.`;
-
-  test("bcdev run, v3 session: step 1", async () => {
-    await refusedBy(
-      { run: { backend: "bcdev", runnerBuild: null } },
-      "history-backend-build-changed",
-      (id) => backendBuild(id, otherBackend(id, "bcdev", "al-runner-v3")),
-    );
-  });
-  test("R654 F3: a retired al-runner run, v3 session: step 1, by name", async () => {
-    await refusedBy(
-      { run: { backend: "al-runner", runnerBuild: null } },
-      "history-backend-build-changed",
-      (id) => backendBuild(id, retired(id)),
-    );
-  });
-  test("v3 run of another build, and of an unrecorded one: step 1", async () => {
-    await refusedBy({ run: { runnerBuild: B2 } }, "history-backend-build-changed", (id) =>
-      backendBuild(id, otherBuild(id, B2)),
-    );
-    await refusedBy({ run: { runnerBuild: null } }, "history-backend-build-changed", (id) =>
-      backendBuild(id, otherBuild(id, "<unrecorded>")),
-    );
-  });
-  test("v3 run, same build: lends", async () => {
-    const h = await history({ run: {} });
-    expect(h.survived).toBeGreaterThan(0);
-    expect(known(h.report)).toHaveLength(h.survived);
-    expect(h.events.filter((e) => e.type === "warning" && e.code.startsWith("history-"))).toEqual(
-      [],
-    );
-  });
-  test("order: a same-build run under another coverage mode names the mode (site check after step 1)", async () => {
-    await refusedBy(
-      { run: { coverageMode: "al-runner" } },
-      "history-coverage-mode-changed",
-      (id) => `the latest finished run, run ${id}, was measured under`,
-    );
-  });
-  test("order (R654): a retired al-runner run under another coverage mode names step 1", async () => {
-    const h = await refusedBy(
-      { run: { backend: "al-runner", runnerBuild: null, coverageMode: "al-runner" } },
-      "history-backend-build-changed",
-      (id) => backendBuild(id, retired(id)),
-    );
-    expect(warned(h.events, "history-coverage-mode-changed")).toEqual([]);
-  });
-});
 
 const expectCarries = (r: Awaited<ReturnType<typeof resumed>>) => {
   expect(r.error).toBeUndefined();
@@ -891,26 +813,6 @@ describe("R619 ruling (b): a snapshot whose run row is missing throws", () => {
 });
 
 // --- Part (a): each site makes exactly ONE `runMayLend` call, and it is the one that decides ----
-
-describe("R619 spy: history calls runMayLend once per batch, and its step is the refusal", () => {
-  test("A1: a lending run: one `history:lends`, and its survivors are the known survivors", async () => {
-    const h = await history({ run: {}, spy: true });
-    expect(lends(h.log)).toEqual(["runMayLend:history:lends"]);
-    expect(known(h.report)).toHaveLength(h.survived);
-  });
-  test("each refusal is the step runMayLend returned", async () => {
-    const cases: Array<[Case, string]> = [
-      [{ run: { runnerBuild: B2 } }, "backend-build"],
-      [{ run: { backend: "al-runner", runnerBuild: null } }, "backend-build"],
-      // The site's own checks run inside the call, after step 1.
-      [{ run: { coverageMode: "al-runner" } }, "site"],
-    ];
-    for (const [c, step] of cases) {
-      const h = await history({ ...c, spy: true });
-      expect(lends(h.log), step).toEqual([`runMayLend:history:${step}`]);
-    }
-  });
-});
 
 describe("R619 spy: --resume calls runMayLend once, after findResumableRun", () => {
   test("A2: a lending run", async () => {

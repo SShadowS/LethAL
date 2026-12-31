@@ -58,6 +58,8 @@ interface World {
   readonly reuse?: boolean;
   /** The run stops after this many mutant tests, so it stays resumable. */
   readonly abortAfter?: number;
+  /** R1583: called on each baseline run with the test and how often it has run there: once per batch. */
+  readonly onBaselineRun?: (method: string, nth: number) => void;
 }
 const BIG = ["R1", "R2", "R3", "R4"];
 const OBJECT: Readonly<Record<string, number>> = {
@@ -111,6 +113,7 @@ class Stub implements ExecutionBackend {
   async run(ref: TestMethodRef): Promise<TestVerdict> {
     const nth = (this.baselineRuns.get(ref.method) ?? 0) + (this.active === null ? 1 : 0);
     this.baselineRuns.set(ref.method, nth);
+    if (this.active === null) this.w.onBaselineRun?.(ref.method, nth);
     if (this.w.red?.includes(ref.method) === true || (this.w.laterAllRed === true && nth > 1))
       return { ref, outcome: "fail", durationMs: 5, failureMessage: "The date is in the past." };
     if (this.active === null) {
@@ -344,6 +347,41 @@ describe("R1298: a resume refuses on baseline drift", () => {
     expect(b.error).toBeUndefined();
     expect(b.rows.every((r) => r.carried === 1)).toBe(true);
     expect(b.report?.validity.caveats).not.toContain("resume-baseline-drift");
+  });
+
+  // Red: send no `unjudged-tests` event.
+  test("R1583: a signal in the second batch's baseline, beside a red test and carried survivors: the report is whole", async () => {
+    const s = await setup({ twoBatches: true });
+    const w: World = { covers: SHARED, red: ["T1"] };
+    const a = await s.run(w);
+    expect(new Set(a.rows.map((r) => r.batch))).toEqual(new Set([0, 1]));
+    expect(a.rows.every((r) => r.verdict === "survived")).toBe(true);
+    s.store.db.run("UPDATE runs SET finished_at = NULL WHERE id = ?", [a.id]);
+    let stop = () => {};
+    const b = await s.run(
+      // T1 is red in the stopped baseline too: it runs before T2.
+      { ...w, onBaselineRun: (method, nth) => method === "T2" && nth === 2 && stop() },
+      {
+        resume: "last",
+        registerStopSignal: (f: () => void) => {
+          stop = f;
+          return () => {};
+        },
+      },
+    );
+    expect(b.error).toBeUndefined();
+    expect(b.report?.timeBudget?.baselineStopped).toBeDefined();
+    const batches = (type: RunEvent["type"]) =>
+      b.events.flatMap((e) => (e.type === type && "batchIndex" in e ? [e.batchIndex] : []));
+    expect(batches("baseline-batch-finished")).toEqual([0, 1]);
+    expect(batches("unjudged-tests")).toEqual([0]);
+    const rows = b.report?.mutants ?? [];
+    expect(rows).toHaveLength(a.rows.filter((r) => r.batch === 0).length);
+    for (const m of rows) {
+      expect(m.carried).toBe(true);
+      expect(m.unjudged).toEqual({ state: "nearby", failed: ["Sandbox Tests.T1"] });
+    }
+    expect(b.report?.unjudgedMismatch).toBeUndefined();
   });
 
   test("red to green: not refused, and the survivor it covers runs again and can be killed", async () => {
@@ -695,24 +733,6 @@ describe("R1298: a resume refuses on baseline drift", () => {
       expect(c.drift.filter((d) => d.tests.length > 0)).toEqual([]);
     });
   });
-
-  test("a mutant history skips is not counted", async () => {
-    const s = await setup({ base: { skipKnownSurvivors: true } });
-    // A finished run: P1 survives (history lends it), P2 is killed by T2.
-    const kills = { T2: ["P2"] };
-    const covers = { T1: ["P1"], T2: ["P1", "P2"], T3: ["P1"] };
-    await s.run({ covers, kills });
-    const b = await s.run({ covers, kills });
-    s.store.db.run("UPDATE runs SET finished_at = NULL WHERE id = ?", [b.id]);
-    // Run 2 never recorded the skipped ones, so no verdict of theirs is carried; T1 covered them and is red now.
-    s.store.db.run("DELETE FROM mutants WHERE run_id = ? AND verdict = 'known-survivor'", [b.id]);
-    const c = await s.run({ covers, kills, red: ["T1"] }, { resume: "last" });
-    expect(c.error).toBeUndefined();
-    expect(c.rows.filter((r) => r.verdict === "known-survivor").map((r) => r.code)).toEqual(
-      s.inProc("P1"),
-    );
-    expect(c.drift[0]?.mutants).toEqual([]);
-  });
 });
 
 describe("R1298: --accept-baseline-drift", () => {
@@ -781,7 +801,6 @@ describe("R1298: resumeCarryDecision, every outcome of the carry loop", () => {
         hash: sameSource ? "same" : "other",
         twins: new Set(),
         dependencyHash: "dep",
-        refused: new Set(),
       },
     },
   });

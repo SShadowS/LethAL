@@ -329,12 +329,9 @@ export const PRUNE_FIGURES = {
 export const LEND_FIGURES = {
   // PR-209 (spec §3): the sandbox-app fixture's 22 + 4 added rows.
   totalMutantSites: 26,
-  /** L0 (fill), N1, N5: nothing lent, the frozen table. (R855: 22 sites, +2 survived, +1 no-coverage.
+  /** L0 and L1 (fill): nothing lent, the frozen table. (R855: 22 sites, +2 survived, +1 no-coverage.
    *  PR-209: 26 sites, +3 survived, +1 no-coverage, groupedCalls 20; observed on bc1, 2026-11-19.) */
   fresh: { killed: 3, survived: 17, noCoverage: 6, groupedCalls: 20 },
-  /** L1 and N0: the 17 survivors carried as known survivors; 3 kills scored. PR-209: RECORDED on bc1 (lend observe,
-   *  /coord/handoff/PR-209-bc/): 3 / 0 / 6, knownSurvivors 17, groupedCalls 3 (was 3 / 0 / 5, 14, 3). */
-  history: { killed: 3, survived: 0, noCoverage: 6, knownSurvivors: 17, groupedCalls: 3 },
   /** R1: `--resume-run` of an unfinished full clone. Since R621 (pre-commitment
    *  docs/superpowers/specs/2026-10-22-r585-lend-precommitment.md) a stored no-coverage is never
    *  carried, so the batch is not carried whole: it deploys, reuses B's snapshot, re-derives the 6
@@ -380,7 +377,7 @@ export const LEND_FIGURES = {
  * (master 59225044). They change only through a NEW observe run, an explanation per code and a new
  * pre-commitment. `hang/baseline` equals check 11 of `hang-baseline-leg.ts` (a unit test keeps the
  * two equal). Left ABSENT on purpose: `envtool/run` (host-only, R683: it refuses by name until the
- * owner's observe run), and the legs that throw by design (lend RN3, RN1d, RN2, RN4, RN5; v3 N1E, SR-edit).
+ * owner's observe run), and the legs that throw by design (lend RN3, RN1d, RN2, RN4, RN5; v3 N1E, SR-edit, SR-old).
  * v3 S1E (R761) is `[]`, from the R-761 observe run (pre-commitment master a86927e1).
  * `verify-scale` is exempt (a measurement script, R270).
  *
@@ -447,7 +444,6 @@ export const GATE_WARNINGS: Readonly<Record<string, readonly string[]>> = {
   "bcdev-prune/on-min": withStopOff([]),
   "lend/L0": withStopOff([]),
   "lend/L1": withStopOff([]),
-  "lend/N0": withStopOff([]),
   // R687 (pre-commitment docs/superpowers/specs/2026-12-19-pr789-lend-warning-sets-precommitment.md): every leg that
   // resumes a seeded clone (no digests by design, lend-seed.ts) records none and warns test-digests-unavailable.
   "lend/R1": withStopOff([...RESUME_REUSED, NO_DIGESTS]),
@@ -457,8 +453,6 @@ export const GATE_WARNINGS: Readonly<Record<string, readonly string[]>> = {
   // generation, so no resume-baseline-reused; the carry across the reset is said by name.
   "lend/RL": withStopOff(["resume-across-lease-reset", "resume-reusing-run", NO_DIGESTS]),
   "lend/R3": withStopOff(["resume-reusing-run", "snapshot-backend-build-changed", NO_DIGESTS]),
-  "lend/N1": withStopOff(["history-backend-build-changed"]),
-  "lend/N5": withStopOff(["history-test-app-changed"]),
   "verify/run": withStopOff([]),
   "verify/step3": [],
   "verify/step4": [],
@@ -509,20 +503,9 @@ export const GATE_WARNINGS: Readonly<Record<string, readonly string[]>> = {
   "al-runner-v3/SR-first": ["al-runner-v3-test-data-off"],
   // R1431 (amendment 6): built as SR, with a one-shot baseline. Predicted, then observed on its first live run.
   "al-runner-v3/SR-carry": ["al-runner-v3-test-data-off"],
-  // R1505: SR's seven lending sessions. PREDICTED before their first run: SR's own notice, and what each session says of the
-  // run it reads. `v3-lend-leg.ts` pins a part of the text where one code has two causes.
+  // R1505: SR's two lending sessions: SR's own notice, and what the resume says of the run it reads.
   "al-runner-v3/SR-stop": ["al-runner-v3-test-data-off"],
   "al-runner-v3/SR-resume": ["al-runner-v3-test-data-off", "resume-reusing-run"],
-  "al-runner-v3/SR-auto": ["al-runner-v3-test-data-off", "history-backend-build-changed"],
-  "al-runner-v3/SR-lend1": ["al-runner-v3-test-data-off"],
-  "al-runner-v3/SR-lend2": ["al-runner-v3-test-data-off"],
-  "al-runner-v3/SR-lend3": ["al-runner-v3-test-data-off", "history-backend-build-changed"],
-  // Amendment 3, after the first run: the survivor in the edited procedure whose own text is unchanged is refused by name (R391).
-  "al-runner-v3/SR-lend4": [
-    "al-runner-v3-test-data-off",
-    "carry-refused-renumbered",
-    "history-source-changed",
-  ],
   // PR-347 (pre-commitment 2026-11-23-pr347-refused-cut-tail-default.md, "GATE_WARNINGS, three keys"): each starts from
   // RC's set (a plain serve session, no daemon baseline). TC-off adds the PR-250 cut line; TC-on adds that, the tail's
   // stability notice and R1067's alone-confirm; TC-alone runs --isolate-tests (ISO's notice) and has no cut at all.
@@ -552,6 +535,12 @@ export const GATE_WARNINGS: Readonly<Record<string, readonly string[]>> = {
   // R1530: a kept refusal in the last test, so no cut and no tail. Predicted, never observed: a difference on the first live
   // run is pre-committed in an amendment (docs/gates/alrunner-v3.md, leg SA).
   "al-runner-v3/SA": [],
+  // Leg CT. The refused test is the only one of its codeunit and does not pass, so no mutant is sent there: no cut, no tail.
+  // The daemon serves the baseline of the codeunits that the cross-check does not sample (SA has one codeunit, and that is the
+  // sample). Predicted, then observed on 2026-12-31.
+  "al-runner-v3/CT-full": ["al-runner-v3-serve-flagged-unknown"],
+  "al-runner-v3/CT-tests": ["al-runner-v3-serve-flagged-unknown"],
+  "al-runner-v3/CT-app": ["al-runner-v3-serve-flagged-unknown"],
   // R866: leg ISO's own session runs under --isolate-tests, which says so.
   "al-runner-v3/ISO": ["al-runner-v3-isolate-tests"],
   "al-runner-v3/S1E": [],

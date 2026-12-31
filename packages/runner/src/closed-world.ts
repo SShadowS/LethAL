@@ -132,7 +132,7 @@ export function sameClosedWorld(first: ClosedWorldResult, again: ClosedWorldResu
 
 /**
  * R389 carry binding: the test-app identity a run records and compares (resume,
- * `--skip-known-survivors`, baseline reuse), with the guard's answer appended when it is not
+ * baseline reuse), with the guard's answer appended when it is not
  * open. An open answer, and every run recorded before the guard, keeps the bare hash.
  */
 export function guardedTestAppHash(hash: string, cw: ClosedWorld): string {

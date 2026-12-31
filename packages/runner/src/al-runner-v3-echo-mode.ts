@@ -934,7 +934,7 @@ function judgeRuns(
       // The daemon's own cache folder: the copy that was put there, then what it holds after the daemon closed.
       const cacheFault =
         r.prepareFault !== undefined
-          ? `the warm build could not be put into its cache: ${r.prepareFault}`
+          ? `its cache could not be prepared: ${r.prepareFault}`
           : judgeDaemonCache(r.cache, warmShas);
       if (cacheFault !== undefined) {
         v.cache.push(`${label}: ${cacheFault}`);
@@ -1263,7 +1263,7 @@ export interface EchoCacheState {
  * daemon (the AL cannot read the cwd, so nothing else can show it). It must hold: a compile cache entry, `dotnet-sidecar/run/`,
  * and every embedded build the warm step made, still present with the same sha256 (the copy the probe put there).
  * LIMIT: production shares one cache across a session's daemons; the probe gives each daemon its own, seeded with a copy of
- * the warm build, because al-runner's policy refuses every AL route to the cwd. The echo question is asked inside one
+ * the warm build and the BC build's service file (R1581: under `artifacts/`, which therefore proves nothing), because al-runner's policy refuses every AL route to the cwd. The echo question is asked inside one
  * daemon (orchestrator ruling 2026-12-05). Returns the first thing missing, or `undefined`.
  */
 export function judgeDaemonCache(
@@ -1271,8 +1271,9 @@ export function judgeDaemonCache(
   warmShas: Readonly<Record<string, string>> | undefined,
 ): string | undefined {
   if (cache === undefined) return "the daemon's own cache folder was not listed after it closed";
-  if (!cache.top.some((t) => t !== "dotnet-sidecar"))
-    return "the daemon's own cache holds no compile cache entry (nothing but dotnet-sidecar/)";
+  // R1581: `artifacts/` is there before the daemon starts (the service file), so it proves nothing either.
+  if (!cache.top.some((t) => t !== "dotnet-sidecar" && t !== "artifacts"))
+    return "the daemon's own cache holds no compile cache entry (nothing but dotnet-sidecar/ and artifacts/)";
   if (!cache.hasRun) return "the daemon's own cache has no dotnet-sidecar/run/";
   const want = Object.entries(warmShas ?? {});
   if (want.length === 0) return "the warm step recorded no embedded build to compare with";
@@ -1554,6 +1555,11 @@ export interface EchoModeDeps {
     daemonCache: string,
     warmState: EchoCacheState | undefined,
   ) => Promise<string | undefined>;
+  /**
+   * R1581: puts the service file of the BC build into a cache before a daemon starts on it (`putServiceFile`). Returns the
+   * fault text, or `undefined`. Required: a probe without it would be refused every .NET call by al-runner.
+   */
+  readonly putServiceFile: (cache: string) => Promise<string | undefined>;
   /** Lists the cache. Default: the real one (`inspectCache`). */
   readonly inspectCache?: (cache: string) => Promise<EchoCacheState>;
   /** `realpath` for the judge. Default `safeRealpath`. */
@@ -1781,6 +1787,9 @@ export async function runEchoModeProbe(
     join(root, "warm-bin"),
   );
   if ("fault" in warmBin) return { ...stub(warmBin.fault, warmBin.evidence), fingerprint };
+  // R1581: no service file, no daemon: both keys read unmeasurable, by name.
+  const serviceFault = await deps.putServiceFile(warmCache);
+  if (serviceFault !== undefined) return { ...stub(serviceFault), fingerprint };
   // The warm step: the copy, the same folders (review S2: the probe app may need them to compile), NO sidecar, its own cache.
   let warmAnswer: EchoModeAnswer | undefined;
   const warmNonce = nonce();
@@ -1823,7 +1832,9 @@ export async function runEchoModeProbe(
     const daemonCache = join(cacheRoot, `d${k}`);
     let prepareFault: string | undefined;
     try {
-      prepareFault = await prepare(warmCache, daemonCache, afterWarm);
+      prepareFault =
+        (await prepare(warmCache, daemonCache, afterWarm)) ??
+        (await deps.putServiceFile(daemonCache));
     } catch (err) {
       prepareFault = `preparing ${daemonCache} threw: ${String(err)}`;
     }

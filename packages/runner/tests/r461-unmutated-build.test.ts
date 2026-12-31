@@ -14,12 +14,11 @@ import type {
   TestVerdict,
 } from "../src/backend";
 import { refusalLine } from "../src/cli";
-import type { RunEvent } from "../src/events";
 import { firstCallOnly, runSession } from "../src/orchestrator";
 import { StaleTestAppError, TestAppChangedError } from "../src/stale-test-app";
 import { ResultsStore } from "../src/store";
 import { ProjectSymlinkRefusedError, setPackageCacheDirs, walkFilesSync } from "../src/walk";
-import { ONE_SERVER, servesTestApp, testAppJson } from "./helpers/proven-test-app";
+import { servesTestApp, testAppJson } from "./helpers/proven-test-app";
 import { scratchDirs } from "./helpers/scratch";
 
 const scratch = scratchDirs();
@@ -493,43 +492,6 @@ describe("R461: the unmutated build is compiled once, at the first compile failu
     const run2 = store.mutantVerdicts(2);
     expect(run2.map((r) => r.verdict).sort()).toEqual(run1.map((r) => r.verdict).sort());
     expect(run2.every((r) => r.codeunitName === "Sandbox Extra")).toBe(true);
-    store.close();
-  });
-
-  test("10: a refused run is not history: a later run skips none of its survivors", async () => {
-    // R1555: one server, for the same reason as the one BC build above.
-    const dirs = { ...(await makeProject({ secondFile: true })), ...ONE_SERVER };
-    const store = new ResultsStore(":memory:");
-    const refused = new R461Backend(dirs.root, batch1Fails, () => FAIL_STDOUT);
-    await settle(
-      runSession({ backend: refused, store, ...dirs, selectorIds, maxGuardsPerBatch: 1 }),
-    );
-    expect(store.mutantVerdicts(1).some((r) => r.verdict === "survived")).toBe(true);
-
-    const healthy = new R461Backend(
-      dirs.root,
-      () => OK,
-      () => OK,
-    );
-    const events: RunEvent[] = [];
-    const report = await runSession({
-      backend: healthy,
-      store,
-      ...dirs,
-      selectorIds,
-      maxGuardsPerBatch: 1,
-      skipKnownSurvivors: true,
-      emit: [(e: RunEvent) => events.push(e)],
-    });
-    expect(report.mutants.filter((m) => m.verdict === "known-survivor")).toEqual([]);
-    // Not refused by the build check (PR-561) or the server check: the refused run is simply not a finished run.
-    expect(
-      events.filter(
-        (e) =>
-          e.type === "warning" &&
-          (e.code === "history-bc-build-changed" || e.code === "history-server-changed"),
-      ),
-    ).toEqual([]);
     store.close();
   });
 

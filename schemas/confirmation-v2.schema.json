@@ -48,6 +48,93 @@
         }
       }
     },
+    "dependencyPackages": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "notKnown",
+        "appNotRead",
+        "differences"
+      ],
+      "properties": {
+        "notKnown": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "al-runner",
+              "bc"
+            ]
+          }
+        },
+        "appNotRead": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "al-runner",
+              "bc"
+            ]
+          }
+        },
+        "differences": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "id",
+              "name",
+              "publisher",
+              "usedBy",
+              "alRunner",
+              "bc"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "version",
+                  "version-not-known",
+                  "source",
+                  "not-compared",
+                  "one-side"
+                ]
+              },
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "publisher": {
+                "type": "string"
+              },
+              "usedBy": {
+                "type": "string",
+                "enum": [
+                  "app",
+                  "tests"
+                ]
+              },
+              "alRunner": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "bc": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "seed": {
       "type": "string"
     },
@@ -150,6 +237,44 @@
               "refused-test-not-run-on-bc",
               "covering-test-not-run-on-bc"
             ]
+          },
+          "unjudged": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "state"
+            ],
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "reached",
+                  "nearby",
+                  "not-known"
+                ]
+              },
+              "notRun": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "failed": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "reasonNotKnown": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "alsoNearby": {
+                "type": "number"
+              }
+            }
           }
         }
       }
@@ -287,6 +412,37 @@
             },
             "scoreIfMarkedWereKills": {
               "type": "number"
+            },
+            "unjudged": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "reached",
+                "nearby",
+                "notKnown",
+                "notRunTests",
+                "failedTests"
+              ],
+              "properties": {
+                "reached": {
+                  "type": "number"
+                },
+                "nearby": {
+                  "type": "number"
+                },
+                "notKnown": {
+                  "type": "number"
+                },
+                "noDoubt": {
+                  "type": "number"
+                },
+                "notRunTests": {
+                  "type": "number"
+                },
+                "failedTests": {
+                  "type": "number"
+                }
+              }
             }
           }
         }

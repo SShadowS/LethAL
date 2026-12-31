@@ -23,6 +23,7 @@ import { V3_CAPABILITY_FACTS } from "../packages/runner/src/al-runner-v3-contrac
 import type { KnownPair } from "../packages/runner/src/al-runner-v3-known-pairs";
 import { type GatedBuild, checkGated, parseGated } from "../packages/runner/src/al-runner-v3-pin";
 import {
+  ECHO_MODE_FACTS,
   type GatedBuildEntry,
   PRIVATE_PIN_DELTAS,
   type PrivatePinDelta,
@@ -32,6 +33,7 @@ import {
   v3ReadingsDigest,
 } from "../packages/runner/src/al-runner-v3-pins";
 import type { SleepVerdict } from "../packages/runner/src/sleep-log";
+import { openMarks } from "./al-runner-v3-left-builds";
 import {
   type CommitOrder,
   ECHO_MODE_CONFIG_FILE,
@@ -68,13 +70,18 @@ import {
   emFinalSuffix,
   emNotMeasuredOf,
   expectedSha,
+  forwardAgain,
   gateInputsMovedIn,
   gateOne,
+  goBack,
   isUnderRoot,
+  judgeReadings,
   legEchoMode,
+  lostFields,
   mainOnce,
   mergeEchoDropFacts,
   movesUnder,
+  mustReadText,
   parseGateLegs,
   parseUpdateArgs,
   pinDigests,
@@ -88,6 +95,7 @@ import {
   receiptEchoDropFacts,
   refreshRows,
   resetEmNotMeasured,
+  resetMustRead,
   runToLog,
   savedEdge,
   shippedRow,
@@ -306,6 +314,7 @@ function fake(o: {
       o.listed ??
       ([{ id: "a2", track: "release", tag: "v3.0.0-alpha.2" }] as unknown as GatedBuildEntry[]),
     inUse: async () => o.inUse === true,
+    readingsDecide: false, // R1577: most tests here have no SC and EM; those of the rule set it
     log: async (l) => {
       seen.logs.push(l);
     },
@@ -494,6 +503,12 @@ linuxOnly("T19: the v3 update gate", () => {
           dbmBatched: o.batched,
           legs: withDbm(o.dbm),
         });
+        // R1577: leg DBM decides too, so without its pass there is no record at all.
+        if (o.dbm !== "pass") {
+          expect(await updateOnce(deps), JSON.stringify(o)).not.toEqual(["pass"]);
+          expect(existsSync(join(root, ALPHA3_DIR, ".gated"))).toBe(false);
+          continue;
+        }
         expect(await updateOnce(deps)).toEqual(["pass"]);
         expect("batchFacts" in (await gatedOf()), JSON.stringify(o)).toBe(false);
       }
@@ -2498,8 +2513,8 @@ linuxOnly("R814: the two tracks", () => {
     const no = fake({
       ...pinnedPass,
       batchFacts: ALL,
-      dbmBatched: true,
-      legs: { ...legsFor("pass"), DBM: "gate-fail" },
+      dbmBatched: false,
+      legs: { ...legsFor("pass"), DBM: "pass" },
     });
     expect(await updateOnce(no.deps)).toEqual(["pass"]);
     const [r2] = await ledger();
@@ -3343,6 +3358,229 @@ linuxOnly("R814: the two tracks", () => {
     const withEm = <T extends UpdateDeps>(d: T, extra: Record<string, unknown>): T =>
       ({ ...d, echoModeConfig: echoConfig, ...extra }) as T;
 
+    describe("R1577: `current` moves only when legs SC and EM matched", () => {
+      const SC = "entry-no-cross-sidecar-static";
+      const sc = (verdict: string) => async () => ({ verdict, measured: "m" });
+      const good = {
+        readingsDecide: true,
+        buildSidecar: sidecarBuilt,
+        sidecarFact: sc("matches"),
+        echoModeFacts: realish(ALL_MATCH),
+      };
+      const run = async (extra: Record<string, unknown>, o: Parameters<typeof fake>[0] = {}) => {
+        await rm(root, { recursive: true, force: true });
+        resetEmNotMeasured();
+        resetMustRead();
+        await setupPinned();
+        const before = await current();
+        const f = edgeOf({ ...pinnedPass, ...o });
+        const out = await edgeOnce(withEm(f.deps, { ...good, ...extra }));
+        return { out, moved: (await current()) !== before, logs: f.seen.logs.join("\n") };
+      };
+
+      test("both match: it moves, and the block says there is nothing to read of them", async () => {
+        const r = await run({});
+        expect([r.out, r.moved]).toEqual(["pass", true]);
+        expect(mustReadText()).toContain(`ok leg SC ${SC}: matches`);
+        expect(mustReadText()).toContain("ok leg EM echo-drop:sidecar+stop: matches");
+      });
+
+      // Red, one at a time: drop the hold in gateOne; take the readings after `.gated`; let `judgeReadings` pass a missing key.
+      const LOST: readonly (readonly [string, Record<string, unknown>, string])[] = [
+        ["SC unmeasurable", { sidecarFact: sc("unmeasurable") }, `leg SC ${SC}: unmeasurable`],
+        ["SC diverged", { sidecarFact: sc("diverged") }, `leg SC ${SC}: diverged`],
+        ["SC not wired", { sidecarFact: undefined }, `leg SC ${SC}: not run`],
+        ["EM not wired", { echoModeFacts: undefined }, "echo-drop:sidecar+stop: not measured"],
+        ["EM without config", { echoModeConfig: undefined }, "skipped (no echo-mode config"],
+        [
+          "one EM key lost",
+          {
+            echoModeFacts: realish([
+              entry("echo-drop:sidecar+timeout-stop", "matches", true),
+              entry("echo-drop:sidecar+stop", "unmeasurable", false),
+            ]),
+          },
+          "leg EM echo-drop:sidecar+stop: not measured as matching",
+        ],
+        [
+          "no sidecar",
+          {
+            buildSidecar: async () => {
+              throw new Error("publish failed");
+            },
+          },
+          `leg SC ${SC}: unmeasurable`,
+        ],
+        ["no sidecar builder", { buildSidecar: undefined }, `leg SC ${SC}: unmeasurable`],
+      ];
+      test.each(LOST)("%s: held, `current` stays, no .gated, no row", async (_n, extra, why) => {
+        const r = await run(extra);
+        expect([r.out, r.moved]).toEqual(["held", false]);
+        expect(existsSync(join(root, EDGE_DIR))).toBe(false);
+        expect(await ledger()).toEqual([]);
+        expect(existsSync(join(root, "held", "edge-c893e3633", "al-runner"))).toBe(true);
+        expect(r.logs).toContain("READING LOST (R1577)");
+        expect(mustReadText()).toStartWith("MUST READ: the lines marked !!");
+        expect(mustReadText()).toContain(why);
+      });
+
+      // Red: drop either half of `couldNotRun`, or say it for a reading the leg itself gave.
+      test("a leg that could not run is said to be maybe a passing fault, with the way out; a bad reading is not", async () => {
+        const fails = async () => {
+          throw new Error("exit 124");
+        };
+        for (const [extra, why] of [
+          [{ sidecarFact: fails }, "leg SC: it failed: Error: exit 124"],
+          [{ echoModeFacts: fails }, "leg EM: failed"],
+          [{ buildSidecar: fails }, "leg SC: no .NET sidecar"],
+        ] as const) {
+          expect((await run(extra)).out).toBe("held");
+          expect(mustReadText()).toContain("!! COULD NOT RUN, which may be a passing fault");
+          expect(mustReadText()).toContain(why);
+          expect(mustReadText()).toContain(
+            "`--regate <newer master commit>`, then `--edge-rejudge`",
+          );
+        }
+        expect((await run({ sidecarFact: sc("unmeasurable") })).out).toBe("held");
+        expect(mustReadText()).not.toContain("COULD NOT RUN");
+      });
+
+      // Red: compare with "matches" only, or drop the `was` half.
+      test("SC diverged passes only when current's own record reads diverged", () => {
+        const em = { facts: Object.fromEntries(ECHO_MODE_FACTS.map((k) => [k, "matches"])) };
+        const bad = (now: string, was: string | undefined) =>
+          judgeReadings({ sc: { facts: { [SC]: now } }, em: em as never, emWhy: undefined }, {
+            sidecarFacts: was === undefined ? undefined : { [SC]: was },
+          } as never).some((x) => x.bad);
+        expect(bad("diverged", "diverged")).toBe(false);
+        expect(bad("diverged", "matches")).toBe(true);
+        expect(bad("diverged", undefined)).toBe(true);
+        expect(bad("unmeasurable", "unmeasurable")).toBe(true);
+      });
+
+      // Red: take the readings below the known-pair hold or the held branch.
+      test("a build held by a leg, or by a known pair, still shows both readings; a gate-fail runs neither", async () => {
+        for (const o of [
+          { outcome: "held" as const },
+          { knownPairs: [pairOf()], orderOf: inBuild([PRESENT]) },
+        ]) {
+          const r = await run({}, o);
+          expect([r.out, r.moved]).toEqual(["held", false]);
+          expect(mustReadText()).toContain(`ok leg SC ${SC}: matches`);
+          expect(mustReadText()).toContain("ok leg EM echo-drop:sidecar+stop: matches");
+        }
+        const r = await run({}, { outcome: "gate-fail" });
+        expect(r.out).toBe("gate-fail");
+        expect(r.logs).not.toContain("leg SC");
+        expect(mustReadText()).toContain("!! legs SC and EM: not run");
+      });
+
+      // Red: drop the sha comparison after `keepStagedSidecar`.
+      test("the sidecar kept beside the build is not the one SC and EM ran with: held", async () => {
+        const r = await run({
+          sidecarFact: async (binary: string) => {
+            await writeFile(join(dirname(binary), "dotnet-sidecar", "AlDotNetSidecar.dll"), "new");
+            return { verdict: "matches", measured: "m" };
+          },
+          echoModeFacts: realish(ALL_MATCH, { sidecarSha256: sha("dll") }),
+        });
+        expect([r.out, r.moved]).toEqual(["held", false]);
+        expect(existsSync(join(root, EDGE_DIR))).toBe(false); // Red: leave the half-written folder
+        expect(await ledger()).toEqual([]);
+        expect(r.logs).toContain("but legs SC and EM ran with");
+      });
+
+      // Red: hold a re-gate too (there is nothing to move back to), or stay silent about it.
+      test("a re-gate of `current` that lost SC still passes, and the block says so", async () => {
+        await rm(root, { recursive: true, force: true });
+        resetEmNotMeasured();
+        resetMustRead();
+        await setup();
+        const f = fake({ outcome: "pass", receiptSha: sha("alpha2") });
+        f.deps.versionOf = async () => "alrunner 3.0.0-alpha.2 (91253f2d6)";
+        const deps = withEm(f.deps, { ...good, sidecarFact: sc("unmeasurable") });
+        expect(await updateOnce(deps, { regateAt: REGATE_COMMIT })).toEqual(["pass"]);
+        expect(mustReadText()).toContain(`!! leg SC ${SC}: unmeasurable`);
+      });
+
+      // Red: leave `readingsDecide` out of realDeps, or set it false.
+      test("the real dependencies let the readings decide", () => {
+        expect(realDeps(root).readingsDecide).toBe(true);
+      });
+
+      // Red: use the regate log without reading its receipt's binary; read it after the gate wrote over it.
+      test("the log comparison: current's own last log, the new warning in full, the file kept; no log is said by name", async () => {
+        const gateLog = "warning: every DotNet call of this run will be refused\nwarm-up 6\n";
+        await run({}, { gateLog });
+        expect(mustReadText()).toContain("!! gate log: NOT COMPARED: no gate log of current's own");
+
+        await rm(root, { recursive: true, force: true });
+        resetMustRead();
+        await setupPinned();
+        const cur = JSON.parse(await readFile(join(await current(), ".gated"), "utf8"));
+        await mkdir(join(root, "regate"), { recursive: true });
+        const at = join(root, "regate", `${cur.lethalCommit}.`);
+        await writeFile(`${at}gate.log`, "warm-up 7\nof another build\n");
+        await writeFile(`${at}receipt.json`, JSON.stringify({ binarySha256: "0".repeat(64) }));
+        await writeFile(join(await current(), "gate.log"), "warm-up 7\n");
+        await writeFile(
+          join(await current(), "receipt.json"),
+          JSON.stringify({ binarySha256: cur.binarySha256 }),
+        );
+        const f = edgeOf({ ...pinnedPass, gateLog });
+        expect(await edgeOnce(withEm(f.deps, good))).toBe("pass");
+        const text = mustReadText();
+        expect(text).toContain(
+          "!! new al-runner warning: warning: every DotNet call of this run will be refused",
+        );
+        const file = join(root, EDGE_DIR, "log-differences.txt");
+        expect(text).toContain(`ok other log differences: 3 line(s), ${file}`);
+        expect((await readFile(file, "utf8")).trim().split("\n")).toEqual(
+          [
+            "- 1\twarm-up 7",
+            "+ 1\twarm-up 6",
+            "+ 1\twarning: every DotNet call of this run will be refused",
+          ].sort((a, b) => ((a.split("\t")[1] ?? "") < (b.split("\t")[1] ?? "") ? -1 : 1)),
+        );
+      });
+
+      // Red: compare only the top level, or list `dir`.
+      // Red also: drop the `matches` comparison.
+      test("lost fields are named, the keys inside a field and a lost `matches` too", () => {
+        const was = {
+          dir: "/x",
+          tarballSha256: "t",
+          dotnetSidecarNote: "n",
+          sidecarFacts: { [SC]: "matches" },
+          echoDropFacts: { a: "matches", b: "matches" },
+          batchFacts: { c: "matches", d: "diverged" },
+        };
+        const now = { echoDropFacts: { a: "matches" }, batchFacts: { c: "diverged", d: "gone" } };
+        expect(lostFields(was as never, now as never)).toEqual([
+          "dotnetSidecarNote",
+          "sidecarFacts",
+          "echoDropFacts.b",
+          "batchFacts.c (matches, now diverged)",
+        ]);
+      });
+
+      // Red: leave `read.end` unset on the deferral, or drop the `troubles.push` of the failed download.
+      test("a pass that did not move `current`, and a failed download, are both things to read", async () => {
+        const r = await run({}, { inUse: true });
+        expect([r.out, r.moved]).toEqual(["pass", false]);
+        expect(mustReadText()).toContain("!! passed, but `current` NOT moved: it is in use");
+
+        const d = await run({
+          download: async () => {
+            throw new Error("HTTP 502");
+          },
+        });
+        expect(d.out).toBe("infra-fail");
+        expect(mustReadText()).toStartWith("MUST READ: the lines marked !!");
+        expect(mustReadText()).toContain("the download failed: Error: HTTP 502");
+      });
+    });
+
     test("a candidate's pass runs leg EM on its binary and records the keys, ED's key and the sidecar sha in .gated and the row", async () => {
       await setupPinned();
       const f = edgeOf({
@@ -3651,9 +3889,17 @@ linuxOnly("R814: the two tracks", () => {
           echoModeFacts: counted,
           emCodeSha: async () => code,
         });
+        resetMustRead();
         expect(await updateOnce(d, { regateAt: REGATE_COMMIT })).toEqual(["pass"]);
-        return { g: JSON.parse(await readFile(gatedFile, "utf8")), logs: seen.logs.join("\n") };
+        return {
+          g: JSON.parse(await readFile(gatedFile, "utf8")),
+          logs: seen.logs.join("\n"),
+          block: mustReadText(),
+        };
       };
+      // R1586. Red: leave `emFrom` out of takeReadings' result, or set it when EM was measured.
+      const carriedText =
+        "matches (carried from the record of 2026-10-21T00:00:00Z, not measured again)";
       const keys = {
         "echo-drop:sidecar+timeout-stop": "matches",
         "echo-drop:sidecar+stop": "matches",
@@ -3665,6 +3911,10 @@ linuxOnly("R814: the two tracks", () => {
       const second = await regate(sha("code-1"));
       expect(calls).toBe(1);
       expect(second.logs).toContain("leg EM carried from the record gated at");
+      for (const k of Object.keys(keys)) {
+        expect(first.block).toContain(`ok leg EM ${k}: matches (current's record`);
+        expect(second.block).toContain(`ok leg EM ${k}: ${carriedText} (current's record`);
+      }
       expect(second.g.echoDropFacts).toMatchObject(keys);
       expect(second.g.echoDropSidecarSha).toBe(first.g.echoDropSidecarSha);
       expect(second.g.echoDropAssemblyDirsSha).toBe(first.g.echoDropAssemblyDirsSha);
@@ -3673,6 +3923,7 @@ linuxOnly("R814: the two tracks", () => {
       const third = await regate(sha("code-2"));
       expect(calls).toBe(2);
       expect(third.logs).not.toContain("leg EM carried");
+      expect(third.block).not.toContain("carried");
       expect(third.g.echoDropCodeSha).toBe(sha("code-2"));
       // new DLL bytes at the same folder path, same size, later mtime: EM runs again
       const dll = join((await asmDirs())[0] ?? "", "A.dll");
@@ -4310,6 +4561,345 @@ linuxOnly("R814: the two tracks", () => {
 });
 
 // PR-255: `--main <binary>` gates a local build of an upstream main commit as an edge candidate.
+linuxOnly("R1586: the way back", () => {
+  const ROOT_PIN = "alpha.12-d4bc8d3a5";
+  const OLD = "edge-aaaaaaaaa-aaaaaaaaa";
+  const OLDER = "edge-bbbbbbbbb-bbbbbbbbb";
+  const NOW = "3.0.0-alpha.2-91253f2d6"; // `current` after setup()
+  const word = { reason: "wrong answers", answer: "q-20261231T092601-0a847202" };
+  const V: Record<string, string> = {
+    alpha2: "alrunner 3.0.0-alpha.2 (91253f2d6)",
+    old: "al-runner 3.0.0-alpha.18+edge.20261228 (aaaaaaaaa)",
+    older: "al-runner 3.0.0-alpha.18+edge.20261220 (bbbbbbbbb)",
+    alpha3: "al-runner 3.0.0-alpha.3 (c893e3633)",
+    mainbin: "al-runner 3.0.0-alpha.14+main.20261120 (9835579c6)",
+  };
+  /** `current` and two older gated builds, `old` with a sidecar. */
+  const world = async (o: Parameters<typeof fake>[0] = {}) => {
+    await setup();
+    resetMustRead();
+    for (const [dir, bytes] of [
+      [OLD, "old"],
+      [OLDER, "older"],
+    ] as const) {
+      await mkdir(join(root, dir, "dotnet-sidecar"), { recursive: true });
+      await writeFile(join(root, dir, "al-runner"), bytes);
+      await writeFile(join(root, dir, "dotnet-sidecar", "S.dll"), "dll");
+      await writeFile(
+        join(root, dir, ".gated"),
+        JSON.stringify({
+          version: V[bytes],
+          binarySha256: sha(bytes),
+          lethalCommit: GATED_COMMIT,
+          gatedAt: "2026-12-28T00:00:00Z",
+          readingsFrom: ROOT_PIN,
+          dotnetSidecar: { file: "dotnet-sidecar/S.dll", sha256: sha("dll") },
+          sidecarFacts: { "entry-no-cross-sidecar-static": "matches" },
+        }),
+      );
+    }
+    const f = fake({ outcome: "pass", pinApplied: ROOT_PIN, realSha: true, order: "behind", ...o });
+    const deps = {
+      ...f.deps,
+      versionOf: async (b: string) => V[await readFile(b, "utf8")] ?? "unknown",
+      edgeCommit: async () => "c893e3633",
+    };
+    /** The deps a candidate's gate sees: upstream says it is ahead. */
+    const ahead = { ...deps, commitOrder: async (): Promise<CommitOrder> => "ahead" };
+    return {
+      deps,
+      ahead,
+      logs: () => f.seen.logs.join("\n"),
+      gates: () => f.seen.gates.length,
+    };
+  };
+  const marks = async () =>
+    existsSync(join(root, "left-builds.jsonl"))
+      ? await readFile(join(root, "left-builds.jsonl"), "utf8")
+      : "";
+  const at = (dir: string) => join(root, dir);
+
+  test("--back moves the link, marks the build that was left, and says what the older record holds", async () => {
+    const w = await world();
+    await goBack(w.deps, { ...word, folder: OLD });
+    expect(await current()).toBe(at(OLD));
+    expect(
+      (await marks())
+        .trim()
+        .split("\n")
+        .map((l) => JSON.parse(l)),
+    ).toEqual([
+      {
+        version: V.alpha2,
+        left: "91253f2d6",
+        binarySha256: sha("alpha2"),
+        to: OLD,
+        ...word,
+        at: "2026-10-21T00:00:00Z",
+      },
+    ]);
+    for (const text of [w.logs(), mustReadText()]) {
+      expect(text).toContain(`moved BACK from ${at(NOW)} to ${at(OLD)} (wrong answers; q-2026`);
+      expect(text).toContain(`last gated at LethAL ${GATED_COMMIT} on 2026-12-28`);
+      expect(text).toContain("SC matches, EM echo-drop:sidecar+timeout-stop not recorded");
+    }
+    expect(mustReadText()).toStartWith("MUST READ: the lines marked !!");
+    expect(existsSync(join(root, ".gate.lock"))).toBe(false);
+  });
+
+  // Red: drop the check each row names.
+  const REFUSED: readonly (readonly [
+    string,
+    string,
+    Parameters<typeof fake>[0],
+    () => Promise<unknown>,
+    string,
+  ])[] = [
+    ["a path", "../x", {}, async () => {}, "is not the name of a build folder"],
+    ["the link itself", "current", {}, async () => {}, "is not an installed build"],
+    ["not installed", "edge-ccccccccc-ccccccccc", {}, async () => {}, "is not an installed build"],
+    ["current already", NOW, {}, async () => {}, "already"],
+    ["no record", OLD, {}, () => rm(at(`${OLD}/.gated`)), "passed no gate"],
+    ["a broken record", OLD, {}, () => writeFile(at(`${OLD}/.gated`), "{}"), "has no version"],
+    [
+      "another binary",
+      OLD,
+      {},
+      () => writeFile(at(`${OLD}/al-runner`), "older"),
+      `has sha256 ${sha("older")}`,
+    ],
+    [
+      "another version line",
+      OLD,
+      {},
+      async () => {
+        const g = JSON.parse(await readFile(at(`${OLD}/.gated`), "utf8"));
+        await writeFile(at(`${OLD}/.gated`), JSON.stringify({ ...g, version: V.older }));
+      },
+      'reports "al-runner 3.0.0-alpha.18+edge.20261228 (aaaaaaaaa)"',
+    ],
+    [
+      "a changed sidecar",
+      OLD,
+      {},
+      () => writeFile(at(`${OLD}/dotnet-sidecar/S.dll`), "new"),
+      `S.dll has sha256 ${sha("new")}`,
+    ],
+    [
+      "a missing sidecar",
+      OLD,
+      {},
+      () => rm(at(`${OLD}/dotnet-sidecar/S.dll`)),
+      "S.dll has sha256 missing",
+    ],
+    ["a newer build", OLD, { order: "ahead" }, async () => {}, "is ahead, not behind"],
+    ["a build on another line", OLD, { order: "diverged" }, async () => {}, "is diverged"],
+    ["GitHub not reached", OLD, { orderThrows: true }, async () => {}, "alRunnerV3.path"],
+    ["in use", OLD, { inUse: true }, async () => {}, "`current` is in use"],
+    [
+      "broken marks",
+      OLD,
+      {},
+      () => writeFile(at("left-builds.jsonl"), "{}\n"),
+      "neither a left build",
+    ],
+  ];
+  test.each(REFUSED)("--back refuses %s; nothing changes", async (_n, folder, o, spoil, why) => {
+    const w = await world(o);
+    await spoil();
+    const before = await marks();
+    await expect(goBack(w.deps, { ...word, folder })).rejects.toThrow(why);
+    expect(await current()).toBe(at(NOW));
+    expect(await marks()).toBe(before);
+    expect(existsSync(join(root, ".gate.lock"))).toBe(false);
+  });
+
+  // Red: do not take the lock.
+  test("--back and --forward-again refuse while a gate holds the lock", async () => {
+    const w = await world();
+    await writeFile(join(root, ".gate.lock"), JSON.stringify({ pid: otherPid(), startedAt: "x" }));
+    const deps = { ...w.deps, procCmdline: async () => "bun scripts/al-runner-v3-update.ts" };
+    await expect(goBack(deps, { ...word, folder: OLD })).rejects.toThrow("the gate lock is held");
+    await expect(forwardAgain(deps, { ...word, commit: "91253f2d6" })).rejects.toThrow("lock");
+    expect(await current()).toBe(at(NOW));
+  });
+
+  // Red: move the link before the mark is written; or write a second mark on the second start.
+  test("stopped between the mark and the move: it stays marked, and the same command finishes", async () => {
+    const w = await world();
+    await goBack(w.deps, { ...word, folder: OLD });
+    const one = await marks();
+    await rm(join(root, "current"));
+    await symlink(at(NOW), join(root, "current"));
+    await goBack(w.deps, { ...word, folder: OLD });
+    expect(await current()).toBe(at(OLD));
+    expect(await marks()).toBe(one);
+
+    const u = await world();
+    await mkdir(at("left-builds.jsonl.tmp")); // the list can be read, the mark cannot be written
+    await expect(goBack(u.deps, { ...word, folder: OLD })).rejects.toThrow("EISDIR");
+    expect(await current()).toBe(at(NOW));
+    expect(await marks()).toBe("");
+  });
+
+  // Red: read `current`'s own `.gated` in goBack.
+  test("--back works when the record of the build that is left is broken", async () => {
+    const w = await world();
+    await writeFile(at(`${NOW}/.gated`), '{"version":');
+    await goBack(w.deps, { ...word, folder: OLD });
+    expect(await current()).toBe(at(OLD));
+    expect((await openMarks(root)).map((m) => m.left)).toEqual(["91253f2d6"]);
+  });
+
+  // Red: drop the check in updateLocked.
+  test("a release waits without a gate while a mark is open, and is named; after the close it is gated once", async () => {
+    const w = await world({ tags: ["v3.0.0-alpha.3"] });
+    await goBack(w.deps, { ...word, folder: OLD });
+    resetMustRead();
+    for (const _day of [1, 2]) expect(await updateOnce(w.ahead)).toEqual(["skipped"]);
+    expect(w.gates()).toBe(0);
+    expect(existsSync(at("gated-builds.jsonl"))).toBe(false);
+    for (const text of [w.logs(), mustReadText()]) {
+      expect(text).toContain("release v3.0.0-alpha.3 WAITS and was not gated: 91253f2d6 was left");
+      expect(text).toContain(
+        "`--forward-again <commit>` for each; the next daily run then looks at it",
+      );
+    }
+    await forwardAgain(w.deps, { ...word, commit: "91253f2d6" });
+    expect(await updateOnce(w.ahead)).toEqual(["pass"]);
+    expect(w.gates()).toBe(1);
+    expect(await current()).toBe(at(OLD));
+  });
+
+  // Red: publish without a look at the marks.
+  test("a row that was not published before --back stays here until the mark is closed", async () => {
+    const sent: string[] = [];
+    let network = false;
+    const w = await world({
+      publish: async (e) => {
+        if (!network) throw new Error("no network");
+        sent.push(...e.map((x) => x.id));
+        return { published: e.map((x) => x.id), refused: [] };
+      },
+    });
+    expect(await edgeOnce(w.ahead)).toBe("pass");
+    expect(w.logs()).toContain("gated-builds publish failed, next run retries: Error: no network");
+    network = true;
+    await goBack(w.deps, { ...word, folder: OLD });
+    resetMustRead();
+    await publishPending(w.deps);
+    expect(sent).toEqual([]);
+    expect(mustReadText()).toContain(
+      "!! gated-builds row(s) edge-c893e3633 NOT published: c893e3633",
+    );
+    await forwardAgain(w.deps, { ...word, commit: "c893e3633" });
+    await publishPending(w.deps);
+    expect(sent).toEqual(["edge-c893e3633"]);
+  });
+
+  // Red: hold only a build that would move `current`.
+  test("a rejudge of a build that is behind `current` is held too: its pass would write a row", async () => {
+    const w = await world();
+    await goBack(w.deps, { ...word, folder: OLD });
+    expect(await edgeOnce(w.ahead)).toBe("held");
+    expect(await updateOnce(w.deps, { regateAt: REGATE_COMMIT })).toEqual(["pass"]);
+    expect(await edgeRejudge(w.deps, "c893e3633")).toBe("held"); // w.deps: upstream says "behind"
+    expect(existsSync(at("gated-builds.jsonl"))).toBe(false);
+  });
+
+  // Red: append without the check of the last newline.
+  test("a list repaired by hand without its last newline still takes the next line", async () => {
+    const w = await world();
+    await goBack(w.deps, { ...word, folder: OLD });
+    await writeFile(at("left-builds.jsonl"), (await marks()).trimEnd());
+    await forwardAgain(w.deps, { ...word, commit: "91253f2d6" });
+    expect(await openMarks(root)).toEqual([]);
+    expect((await marks()).trim().split("\n").length).toBe(2);
+  });
+
+  // Red: say it with no release waiting.
+  test("with no new release, an open mark says nothing about releases", async () => {
+    const w = await world({ tags: ["v3.0.0-alpha.2"] });
+    await goBack(w.deps, { ...word, folder: OLD });
+    expect(await updateOnce(w.ahead)).toEqual([]);
+    expect(w.logs()).not.toContain("WAITS");
+  });
+
+  // Red: drop the hold in gateOne, or read the marks only for the edge.
+  test("while the mark is open, edge, daily, --main and a rejudge are gated and held; after --forward-again a rejudge moves", async () => {
+    const w = await world();
+    await goBack(w.deps, { ...word, folder: OLD });
+    resetMustRead();
+    expect(await edgeOnce(w.ahead)).toBe("held");
+    expect(existsSync(at("held/edge-c893e3633/al-runner"))).toBe(true);
+    expect(w.logs()).toContain(
+      "HELD by the marks of `--back`: current not moved, no .gated, no row",
+    );
+    expect(mustReadText()).toContain(
+      "!! it passed and is HELD, `current` stays: 91253f2d6 was left",
+    );
+    await rm(at("edge.last-seen"));
+    expect((await dailyOnce({ ...w.ahead, listReleases: async () => [] })).edge).toBe("held");
+    await mkdir(at("build"));
+    await writeFile(at("build/al-runner"), "mainbin");
+    expect(await mainOnce(w.ahead, at("build/al-runner"))).toBe("held");
+
+    // The way out as the hold line prints it.
+    const regated = async (regateAt: string) =>
+      expect(await updateOnce(w.deps, { regateAt })).toEqual(["pass"]);
+    await regated(FIXED_COMMIT);
+    expect(await edgeRejudge(w.ahead, "c893e3633")).toBe("held");
+    expect(await current()).toBe(at(OLD));
+    expect(existsSync(at("gated-builds.jsonl"))).toBe(false);
+
+    await forwardAgain(w.deps, { ...word, commit: "91253f2d6" });
+    expect(await current()).toBe(at(OLD));
+    await regated(REGATE_COMMIT);
+    expect(await edgeRejudge(w.ahead, "c893e3633")).toBe("pass");
+    expect(await current()).toBe(at(EDGE_DIR));
+  });
+
+  // Red: hold the re-gate of `current` too.
+  test("a re-gate of the older build itself is not held by the mark", async () => {
+    const w = await world();
+    await goBack(w.deps, { ...word, folder: OLD });
+    expect(await updateOnce(w.deps, { regateAt: REGATE_COMMIT })).toEqual(["pass"]);
+    expect(await current()).toBe(at(OLD));
+  });
+
+  // Red: let one close end every mark, or move when only the newest is closed.
+  test("back twice: --forward-again closes the one it names; nothing moves until none is open", async () => {
+    const w = await world();
+    await goBack(w.deps, { ...word, folder: OLD });
+    await goBack(w.deps, { ...word, folder: OLDER });
+    expect((await openMarks(root)).map((m) => m.left)).toEqual(["91253f2d6", "aaaaaaaaa"]);
+    await expect(forwardAgain(w.deps, { ...word, commit: "bbbbbbbbb" })).rejects.toThrow(
+      'no open mark for "bbbbbbbbb"; open: 91253f2d6, aaaaaaaaa',
+    );
+    await forwardAgain(w.deps, { ...word, commit: "aaaaaaaaa" });
+    expect(await edgeOnce(w.ahead)).toBe("held");
+    await forwardAgain(w.deps, { ...word, commit: "91253f2d6" });
+    await rm(at("edge.last-seen"));
+    expect(await edgeOnce(w.ahead)).toBe("pass");
+    expect(await current()).toBe(at(EDGE_DIR));
+  });
+
+  // Red: read a broken list as "no mark".
+  test("a broken list of marks holds every build", async () => {
+    for (const bad of [
+      "not json\n",
+      "{}\n",
+      '{"closes":"abc","reason":"r","answer":"a","at":"t"}\n',
+    ]) {
+      const w = await world();
+      await writeFile(at("left-builds.jsonl"), bad);
+      expect(await edgeOnce(w.ahead)).toBe("held");
+      expect(await current()).toBe(at(NOW));
+      expect(mustReadText()).toContain("the list of left builds is unreadable");
+    }
+  });
+});
+
 linuxOnly("PR-255: --main", () => {
   const ROOT_PIN = "alpha.12-d4bc8d3a5";
   const MAIN_V = "al-runner 3.0.0-alpha.14+main.20261120 (9835579c6)";
@@ -4372,6 +4962,16 @@ linuxOnly("PR-255: --main", () => {
       expect(seen.gates).toEqual([]);
       expect(await tree()).toEqual(before);
     }
+  });
+
+  // Red: hold only on the edge path.
+  test("R1577: a --main build without SC and EM is held too", async () => {
+    const bin = await setupEdge();
+    const before = await current();
+    expect(await mainOnce({ ...mainFake().deps, readingsDecide: true }, bin)).toBe("held");
+    expect(await current()).toBe(before);
+    expect(existsSync(join(root, MAIN_DIR))).toBe(false);
+    expect(await ledger()).toEqual([]);
   });
 
   test("a pass writes main-<commit>/, a ledger row main-<commit> on track main, moves current forward; the old edge folder is byte-identical", async () => {
@@ -5072,7 +5672,9 @@ linuxOnly("R859: refreshRows", () => {
     const p = await world({ batchFacts: OLD });
     const { deps } = mk(p, {
       ancestor: () => false,
-      legs: { ...legsFor("pass"), DBM: "gate-fail" },
+      batchFacts: NEW,
+      dbmBatched: false,
+      legs: { ...legsFor("pass"), DBM: "pass" },
     });
     expect(await refreshRows(deps, ["edge-aaaaaaaaa"])).toEqual(["pass"]);
     const [a] = JSON.parse(await readFile(p, "utf8"));
@@ -5373,6 +5975,7 @@ linuxOnly("R859: refreshRows", () => {
 // PR-226: gate a local build privately (`--root`, `--local-candidate`).
 describe("PR-226: parseUpdateArgs and dispatchUpdate (the one strict dispatcher)", () => {
   const FULL = "a".repeat(40);
+  const ANSWER = "q-20261231T092601-0a847202";
   const refused = (argv: string[]) => {
     try {
       parseUpdateArgs(argv);
@@ -5482,6 +6085,8 @@ describe("PR-226: parseUpdateArgs and dispatchUpdate (the one strict dispatcher)
       edgeRejudge: async (sha) => void ran.push(`edge-rejudge:${sha}`),
       edgeSaved: async (folder) => void ran.push(`edge-saved:${folder}`),
       main: async (b) => void ran.push(`main:${b}`),
+      back: async (o) => void ran.push(`back:${o.folder}:${o.reason}:${o.answer}`),
+      forwardAgain: async (o) => void ran.push(`forward:${o.commit}:${o.reason}:${o.answer}`),
       regate: async (c) => void ran.push(`regate:${c}`),
       daily: async () => void ran.push("daily"),
       privateGate: async (r, c) => void ran.push(`private:${r}:${c}`),
@@ -5499,6 +6104,17 @@ describe("PR-226: parseUpdateArgs and dispatchUpdate (the one strict dispatcher)
       ["--root", "x", "--local-candidate", "y", "--regate", FULL],
       ["--bogus"],
       ["--edge", "--bogus"],
+      // R1586. Red: drop the check of the reason, of the answer's form, or of their mode.
+      ["--back", "b"],
+      ["--back", "b", "--reason", "r"],
+      ["--back", "b", "--answer", ANSWER],
+      ["--back", "b", "--reason", " ", "--answer", ANSWER],
+      ["--back", "b", "--reason", "r", "--answer", "kraken said so"],
+      ["--forward-again", "c", "--reason", "r"],
+      ["--back", "b", "--edge", "--reason", "r", "--answer", ANSWER],
+      ["--back", "b", "--forward-again", "c", "--reason", "r", "--answer", ANSWER],
+      ["--edge", "--reason", "r"],
+      ["--answer", ANSWER],
     ]) {
       const { ran, h } = counters();
       await expect(dispatchUpdate(argv, h), argv.join(" ")).rejects.toThrow(
@@ -5518,13 +6134,36 @@ describe("PR-226: parseUpdateArgs and dispatchUpdate (the one strict dispatcher)
       [["--edge-saved", "/s/edge-c893e3633"], "edge-saved:/s/edge-c893e3633"],
       [["--regate", FULL], `regate:${FULL}`],
       [["--main", "/b"], "main:/b"],
+      [["--back", "b", "--reason", "r s", "--answer", ANSWER], `back:b:r s:${ANSWER}`],
+      [["--forward-again", "c", "--reason", "r", "--answer", ANSWER], `forward:c:r:${ANSWER}`],
       [["--root", "/r", "--local-candidate", "/c"], "private:/r:/c"],
     ];
     for (const [argv, want] of cases) {
       const { ran, h } = counters();
-      await dispatchUpdate(argv, h);
+      await dispatchUpdate(argv, h, () => {});
       expect(ran, argv.join(" ")).toEqual([want]);
     }
+  });
+
+  // Red: print the block outside the `finally`, drop the `catch`, or print it in a mode that moves nothing.
+  test("R1577: the block is the last thing said, after a throw too, and only in modes that can touch `current`", async () => {
+    const said: string[] = [];
+    const say = (t: string) => void said.push(t);
+    for (const argv of [
+      ["--pin-digests"],
+      ["--refresh-rows", "a"],
+      ["--root", "/r", "--local-candidate", "/c"],
+    ])
+      await dispatchUpdate(argv, counters().h, say);
+    expect(said).toEqual([]);
+    resetMustRead();
+    for (const argv of [[], ["--edge"], ["--main", "/b"], ["--regate", FULL]])
+      await dispatchUpdate(argv, counters().h, say);
+    expect(said).toEqual(Array(4).fill("MUST READ: no gate ran; the lines above say why"));
+    const h = { ...counters().h, daily: async () => Promise.reject(new Error("boom")) };
+    await expect(dispatchUpdate([], h, say)).rejects.toThrow("boom");
+    expect(said.at(-1)).toContain("!! the run stopped: Error: boom");
+    resetMustRead();
   });
 });
 

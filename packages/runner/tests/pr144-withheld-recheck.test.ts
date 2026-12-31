@@ -1093,7 +1093,6 @@ describe("v3RecheckOf (cli wiring)", () => {
     resume: undefined,
     lines: [{ file: "x.al", start: 1, end: 2 }],
     excludeTests: ["A.B"],
-    skipKnownSurvivors: true,
   } as unknown as SessionConfig;
 
   function wire(
@@ -1347,7 +1346,7 @@ describe("v3RecheckOf (cli wiring)", () => {
     expect(nested?.projectDir).toBe("/proj");
     expect(nested?.only).toEqual(["src/**"]);
     expect(nested?.excludeTests).toEqual(["A.B"]); // R488: kept
-    for (const k of ["recheck", "resume", "skipKnownSurvivors", "changedSince"] as const)
+    for (const k of ["recheck", "resume", "changedSince"] as const)
       expect(nested?.[k]).toBeUndefined();
     expect(nested?.emit).toHaveLength(1); // its own collector, never the main run's subscribers
     expect(res?.identity).toEqual({

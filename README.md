@@ -189,11 +189,11 @@ card demo is in [examples/gift-card/README.md](examples/gift-card/README.md#run-
   - **To turn it off,** set `"refusedCutTail": false`. A `--resume` across the change, in either direction, is refused by
     name: start a fresh run.
 - **al-runner's login replay is off under LethAL by default** (PR-360). LethAL sets `ALRUNNER_LOGIN_REPLAY=0` for every
-  al-runner it starts, and ignores any `ALRUNNER_LOGIN_REPLAY*` variable in your own environment. Since then,
-  `"alRunnerV3": { "loginReplay": true }` turns it on, as an experiment (R1182, R1469). On one large project it changed no
-  verdict, but it did not make the run faster, so it stays off.
-  At the moment LethAL refuses `"loginReplay": true` on al-runner builds from edge-3d397c152 on: the run stops with
-  `al-runner-v3-login-replay-unsupported` before it measures anything (R1518). Normal runs are not affected.
+  al-runner it starts, and ignores any `ALRUNNER_LOGIN_REPLAY*` variable in your own environment.
+  `"alRunnerV3": { "loginReplay": true }` is an experiment of LethAL's own development (R1182, R1469). On one large project
+  it changed no verdict, but it did not make the run faster, so it stays off. **You cannot turn it on:** on every
+  al-runner release that LethAL lists, the run stops with `al-runner-v3-login-replay-unsupported` before it measures
+  anything (R1483). Normal runs are not affected.
 - **`"isolation"` in the `alRunnerV3` section says what the tests of one codeunit share.** Under `test`, they run together
   and keep the codeunit's global variables from test to test. Under `method`, each test runs alone. The default, `auto`,
   chooses per test codeunit: it stays on `test` unless `method` passes strictly more tests at baseline (R1269).
@@ -503,7 +503,7 @@ Beyond killed, survived and no-coverage, three verdicts show up on longer runs:
 | Verdict | Meaning |
 |---------|---------|
 | **timeout-killed** | The change ran past its time budget and BC confirmed it stopped the session. A kill resting on a stopped session rather than a failing assertion, and the weakest evidence there is |
-| **known-survivor** | Recorded as surviving by an earlier finished run and skipped this time via `--skip-known-survivors`. Carried, not re-measured. **After any edit of the app it can be wrong** (R1565) |
+| **known-survivor** | Only in a report made by an older LethAL: a survivor taken from an earlier run and not measured again. **After any edit of the app it can be wrong** (R1565) |
 | **error** | No verdict could be obtained. Never counted as a kill or a survivor |
 
 **A survivor is not automatically a finding**, and this is the single most useful thing to
@@ -521,20 +521,25 @@ On a real 148-mutant run this was **19 exact against 88 object**. Reading all 10
 have meant roughly 87 pointless tests. `lethal explain` exists to make that distinction impossible
 to miss.
 
-**When some tests could not run at baseline, the score line says so.** A test that the runner refused,
-that timed out or that LethAL stopped at baseline cannot kill anything. So a mutant that only it would
-kill reads `survived`. When a run has such tests and has survivors, a line beside the score says how
-many survivors that could affect. For example:
+**When a test judged nothing, the score line says so, and each survivor says what that means for it (R1583).** A test that was
+refused, that timed out, that LethAL stopped or that did not pass at baseline (the first run, without a mutant) cannot kill
+anything. So a mutant that only it would kill reads `survived`. When a run has such tests and has survivors, a line beside the
+score counts the survivors. For example:
 
 ```text
-12 survivors, all in a run with 3 tests v3 did not run at baseline (refused, timed out or stopped; such a test kills nothing, so a survivor only it would kill is unknown); 4 carry the nearby tag (a hint, not a bound)
+Of 12 survivors: 4 reached by a test that judged nothing, 3 near such a test, 5 not known, because 3 tests were not run and 1 test did not pass at this run's baseline. Such a test kills nothing, so a survivor that only such a test would kill is not a real gap in your tests. Get those tests to run and pass, or run this app on BC
 ```
 
-On `bcdev` the reason reads "BC could not run at baseline in LethAL's session" (for example a TestPage
-or a permission refusal). The report names those tests in `notRunAtBaseline` and adds the caveat
-`survivors-beside-unrun-tests`. The count flags every survivor of the run, not
-only the ones those tests reach. No verdict or score changes. To narrow it, run those survivors where
-the tests can run (see the next section). Measured on one customer project: 9 of 47 such survivors
+The survivor's row says the same in its field `unjudged`, with the tests' names:
+- `reached`: such a test ran code of the mutant's procedure or trigger. Look at that test before you write a new one.
+- `nearby`: such a test is in the codeunit of a test that covers the mutant.
+- `not-known`: the run had such a test, and nothing ties it to this mutant.
+
+A row without the field has no such doubt. But in a report of an older LethAL, which has no `failedAtBaseline`, `survived` without
+the field means "not known". The console lists the first two kinds. The report names the tests in `notRunAtBaseline` (for example a
+TestPage or a permission refusal on `bcdev`) and `failedAtBaseline`, and adds the caveat
+`survivors-beside-unrun-tests`. No verdict or score changes. To settle those survivors, get the tests to run and pass, or run
+them where the tests can run (see the next section). Measured on one customer project: 9 of 47 such survivors
 were killed on BC by a test v3 had refused (PR-381, PR-387). On al-runner-v3, `notRunCauses` groups
 those tests by cause: often one earlier test of their codeunit changed a number sequence, and all the
 later tests were refused for it. The banner names that earlier test (R1461).
@@ -547,8 +552,8 @@ later tests were refused for it. The banner names that earlier test (R1461).
 - **Only tests that ran alone cover it** (`[v3-only-alone-tests]`): after a refusal, the later tests of that codeunit run alone. On BC
   they run after the refused test.
 
-The report says how many tests were refused, lists the marked survivors with the refused tests' names, and prints what the score
-would be if every marked survivor were a kill. The score itself does not change, and `--fail-on-survivors` counts the marked
+The report says how many tests were refused and how many survivors are marked, and prints what the score
+would be if every marked survivor were a kill. The marked ones are in the lists above. The score itself does not change, and `--fail-on-survivors` counts the marked
 survivors. An unmarked survivor can be false too, because a refused test may reach code only after the point of its refusal, or
 only through its codeunit's `OnRun` or the login, and a test run alone lacks what the earlier tests left behind. And the marks
 see only tests that al-runner refused or stopped, not a test that ran and gave a wrong result. Check
@@ -653,7 +658,10 @@ its kills, and a kill made before the edit may not hold after it (R1567). A repo
 record these files, so it is refused. Files checked out with other line ends count as different.
 The two runs often read different dependency symbols (v3 and BC are different builds). That is not a
 refusal: the file records both hashes, sets the flag `dependency-symbols-differ`, and the merge
-prints one line about it.
+prints one line about it. It also names each package that the app or its tests need and that differs between the
+two runs (`dependencyPackages`, R1584), and refuses nothing for it. Microsoft's packages are compared by version
+only. For the others the AL source is compared too, when both packages hold it; a change in a layout, a permission file
+or the manifest alone is not seen.
 
 **What BC did not settle.** A noted mutant can come back from BC without an answer, so the merge counts those and
 gives each a `notSettled` reason in its row. A BC `survived` settles a noted survivor only when every refused test
@@ -686,8 +694,7 @@ off, nearly every noted survivor reads `covering-test-not-run-on-bc`, because v3
   made it (from before R1574): a kill that a newer LethAL would no longer count would stay in the merged
   score. If you updated LethAL in between, use the old one for the BC run, or repeat the al-runner run.
   A build for another operating system from the same commit is the same LethAL.
-- **Not allowed with `--confirm-from`:** `--resume`, `--resume-run`, `--skip-known-survivors`,
-  `--dry-run`.
+- **Not allowed with `--confirm-from`:** `--resume`, `--resume-run`, `--dry-run`.
 
 ## Commands
 
@@ -885,7 +892,6 @@ as described above, and it publishes to a BC server, so use a sandbox.
 | `--exclude-test <Codeunit.Method>` | *(none)* | Leave one test method out of the run (bcdev only; al-runner-v3 runs whole codeunits and refuses). Repeatable. A name that matches no test is refused. **Can change a verdict**: a mutant only that test kills reads survived or no-coverage. Flagged `tests-narrowed`; the report lists it in `excludedTests` |
 | `--keep-company-tests` | off | A bcdev or envtool run LEAVES OUT every test method that writes the Company table (`Insert`, `Delete` or `Rename` on a `Record Company`, in the method or in one test-app procedure it calls; a write two calls away is not seen), by name, reason `company-write` in `excludedTests`, flagged `tests-narrowed` (R1113: on BC 29 such a test broke the server's tier). A no-coverage mutant in an object those methods name reads `error` / `left-out-test-reach` (not measured), never survived. This flag runs them: use it on a server you can restart. `--dry-run` reads it. al-runner-v3 leaves nothing out |
 | `"ciSessionKind"` (config) / `--ci-session-kind` | *(none; required when needed)* | `client` or `headless`: the session kind your CI runs tests in. The flag overrides the config (flag, then config, then unset), for a config you cannot edit. A run with a session-kind-sensitive test (`HandlerFunctions`; on al-runner-v3 also TestPage) refuses without it. The report lists such tests and flags `session-kind-mismatch` when the backend's kind differs (bcdev is headless, v3 client unless `noClient`). See R1168 |
-| `--skip-known-survivors` | `false` | Skip mutants the project's latest finished run recorded as survivors. **On al-runner v3 it skips nothing with default settings**: it needs `"isolation": "test"` or `"method"`, in both runs. **A skipped survivor can be wrong after any edit of the app**, also an edit far from the mutant (R1565). The warning `history-source-changed` tells you; run without the flag for a sure answer |
 | `--dry-run` | `false` | Plan mutants without executing them |
 
 Cost and recovery:

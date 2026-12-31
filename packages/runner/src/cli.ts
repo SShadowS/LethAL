@@ -485,6 +485,12 @@ function parseBackendKind(raw: string | undefined): BackendKind {
   return raw;
 }
 
+/** R1565: what a user of the removed flag reads. */
+export const SKIP_KNOWN_SURVIVORS_REMOVED =
+  "--skip-known-survivors was removed: a survivor from an earlier run can be wrong after any edit of the app (R1565). " +
+  "After an edit of the app use --changed-since <ref>, which measures only the changed lines; after an edit of the tests " +
+  "use --changed-tests. A run without these flags measures everything, and is the way to a new score for the whole app.";
+
 /** R266: the execution flags `lethal run --dry-run` refuses by name. `--out` is not here: it
  *  writes the dry-run listing. R917: nor are `--tests` and `--allow-large-run`, which it reads. */
 export const DRY_RUN_REFUSED = [
@@ -494,7 +500,6 @@ export const DRY_RUN_REFUSED = [
   "allow-expiring-env",
   // R1252: --selector-id, --control-id and --table-id left the list: a dry run checks the ids it would inject against
   // the target's idRanges, so a project whose ranges exclude the defaults must be able to name its own.
-  "skip-known-survivors",
   "max-guards-per-batch",
   "max-methods-per-call",
   "request-ceiling-ms",
@@ -591,7 +596,6 @@ export interface RunCliConfig {
   readonly backendKind: BackendKind;
   readonly dbPath: string;
   readonly configPath: string;
-  readonly skipKnownSurvivors: boolean;
   readonly outPath?: string;
   readonly workers: number;
   // Env-tool session controls (Task 7). Both default to false and are only meaningful for the
@@ -1312,9 +1316,6 @@ RUN — scope. These bound cost. --tests-only can change a verdict; the others c
   --ci-session-kind <kind>   client | headless: the session kind your CI runs tests in. OVERRIDES the
                              config's "ciSessionKind" (flag, then config, then unset); needed when a
                              test can change with the session kind (PR-307)
-  --skip-known-survivors    skip mutants the latest finished run recorded as survivors. After ANY edit
-                             of the app such a result can be wrong (warning history-source-changed):
-                             run without this flag for a sure answer
   --confirm-from <v3.json>   deploy only the mutants an al-runner-v3 report selects: its survivors
                              noted '[v3-refused-test-nearby]', '[v3-refused-test-reached]',
                              '[v3-only-alone-tests]' or '[v3-refused-reader-before-covering]',
@@ -1322,8 +1323,7 @@ RUN — scope. These bound cost. --tests-only can change a verdict; the others c
                              one mutant per table noted '[v3-no-test-in-table]' (at most 12, R1427),
                              and a seeded sample of its unnoted survivors (R1122). Join the result
                              with 'lethal confirm-merge'. Refused by name beside --resume,
-                             --skip-known-survivors, --exclude-test, a different scope or source,
-                             and any backend but bcdev
+                             --exclude-test, a different scope or source, and any backend but bcdev
   --confirm-sample <n>       how many unnoted survivors to add (default 30; 0 turns it off). Needs
                              --confirm-from
   --confirm-seed <text>      the sample's seed (default: the sha256 of the report). Needs --confirm-from
@@ -1708,7 +1708,6 @@ export const RUN_FLAGS = {
   db: { type: "string" },
   out: { type: "string" },
   config: { type: "string" },
-  "skip-known-survivors": { type: "boolean", default: false },
   "dry-run": { type: "boolean", default: false },
   workers: { type: "string" },
   server: { type: "string" },
@@ -1831,7 +1830,6 @@ export const RUN_FLAGS = {
 /** Flags only `lethal run` reads. One sentence serves them all: none has a second home. */
 const RUN_ONLY_FLAGS = [
   "bcdev-warm-up",
-  "skip-known-survivors",
   "dry-run",
   "workers",
   "keep-env",
@@ -2168,6 +2166,11 @@ export function parseCliConfig(argv: readonly string[]): CliConfig {
   }
   if (argv.includes("--version") || argv.includes("-V")) {
     return { mode: "version" };
+  }
+
+  // R1565: refused by name for every subcommand. `parseArgs` would only say "unknown option", and not what to use.
+  if (argv.some((a) => /^--skip-known-survivors(=|$)/.test(a))) {
+    throw new Error(SKIP_KNOWN_SURVIVORS_REMOVED);
   }
 
   const { values, positionals } = parseArgs({
@@ -2946,11 +2949,6 @@ export function parseCliConfig(argv: readonly string[]): CliConfig {
     if (!isBcdev(backendArg)) throw new HybridBackendNotBcdevError(backendArg);
     if (confirmFrom !== undefined)
       throw new Error("--hybrid-from cannot be used with --confirm-from");
-    if (values["skip-known-survivors"] === true) {
-      throw new Error(
-        "--hybrid-from cannot be used with --skip-known-survivors: a known-survivor row is not a measurement made in this run",
-      );
-    }
   }
   // R586 (T16): v3 is not measured on Windows.
   if (backendArg === "al-runner-v3") {
@@ -2971,7 +2969,6 @@ export function parseCliConfig(argv: readonly string[]): CliConfig {
     backendKind: backendArg,
     dbPath: values.db ?? join(projectDir, "lethal.sqlite"),
     configPath: values.config ?? join(projectDir, "lethal.config.json"),
-    skipKnownSurvivors: values["skip-known-survivors"] ?? false,
     workers,
     keepEnv,
     allowExpiringEnv,
@@ -3902,7 +3899,6 @@ export function v3NestedMethodRunner(
       shapedRecheck: _shapedRecheck,
       resume: _resume,
       retryStranded: _retryStranded,
-      skipKnownSurvivors: _skip,
       // PR-171: the nested run is narrowed to the targets' exact sites, which `--confirm-from` refuses.
       confirm: _confirm,
       changedTests: _changedTests, // the nested run has its targets, and a store with no older run
@@ -5445,7 +5441,6 @@ export async function runFromCliWithAccept(
             },
       resume: parsed.resume !== undefined,
       hybrid: parsed.hybrid !== undefined,
-      lend: parsed.skipKnownSurvivors,
     });
   }
   const evidenceWarning = replayEvidenceWarning(bcReachPrune);
@@ -5721,7 +5716,6 @@ export async function runFromCliWithAccept(
               excludeOutputs: runOutputPaths(parsed),
               configPath: parsed.configPath,
               selectorIds,
-              skipKnownSurvivors: parsed.skipKnownSurvivors,
               workers: parsed.workers,
               // `SessionConfig.emit` is typed `readonly EventSubscriber[]` (events.ts) precisely
               // because `runSession` splices them into its own canonical, seq-stamped stream — every
@@ -8202,7 +8196,7 @@ export async function runAndReport(
   deps: Parameters<typeof runFromCliWithAccept>[1] = {},
 ): Promise<number> {
   const { report, accept, acceptError } = await runFromCliWithAccept(parsed, deps);
-  console.log(renderConsole(report));
+  console.log(renderConsole(report, parsed.outPath));
   const changed = changedLineSurvivors(report, accept);
   if (changed !== undefined) console.log(renderChangedLineSurvivors(changed, accept));
   if (acceptError !== undefined) {

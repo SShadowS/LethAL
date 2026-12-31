@@ -112,7 +112,6 @@ describe("assertBcReachPruneConfig", () => {
     group: G,
     resume: false,
     hybrid: false,
-    lend: false,
   };
   test("the spec's settings pass", () => {
     expect(() => assertBcReachPruneConfig(ok)).not.toThrow();
@@ -127,7 +126,6 @@ describe("assertBcReachPruneConfig", () => {
     ["grace 0", { group: { ...G, stopGraceMs: 0 } }, "bc-reach-prune-ceiling"],
     ["resume", { resume: true }, "bc-reach-prune-resume"],
     ["the hybrid gate", { hybrid: true }, "bc-reach-prune-hybrid"],
-    ["history lending", { lend: true }, "bc-reach-prune-lend"],
   ];
   for (const [name, over, reason] of cases)
     test(`refuses ${name} by name`, () => {

@@ -13,10 +13,10 @@ import type {
   TestMethodRef,
   TestVerdict,
 } from "../src/backend";
-import type { RunEvent } from "../src/events";
 import { generateMutationSet, runSession } from "../src/orchestrator";
 import type { SessionReport } from "../src/report";
 import { ResultsStore } from "../src/store";
+import { carriedAcross } from "./helpers/carried-across";
 import { buildFakeAppWithEntries } from "./helpers/fake-app";
 import { ONE_SERVER, servesTestApp, testAppJson } from "./helpers/proven-test-app";
 import { removeScratchDir } from "./helpers/scratch";
@@ -26,8 +26,9 @@ import { testDbPath } from "./helpers/test-db";
  * R391: an identity key carries no file. Twins (one identity tuple: here a table and a codeunit
  * both named "Twin", each with `X := X + 1;` in `Bump`, since the tuple reads the object NAME) are
  * told apart by their run-wide ordinal alone, so an edit that removes one twin renumbers the
- * others and a key-only carry hands a verdict to another mutant: history skips it as a known
- * survivor, and `--resume` can carry a `killed` onto a mutant nobody measured.
+ * others and a key-only carry hands a verdict to another mutant. Since R1565 no run reuses a verdict
+ * after an edit; `--changed-tests` still asks which mutant of today an older verdict belongs to, and
+ * `carriedAcross` below asks it the same way.
  *
  * A recorded verdict now carries only when (rule 1) the recorded run's generation-time source hash
  * equals this run's, or (rule 2) the mutant's (file, tuple) is a singleton in its file in BOTH runs,
@@ -254,18 +255,12 @@ function rowsB(r: SessionReport): string[] {
   return rows(r).filter((x) => x.startsWith(B));
 }
 
-function refusedWarnings(events: readonly RunEvent[]): string[] {
-  return events.flatMap((e) =>
-    e.type === "warning" && e.code === "carry-refused-renumbered" ? [e.message] : [],
-  );
-}
-
 describe("R391: a recorded verdict carries only under rule 1 or rule 2", () => {
   beforeAll(async () => {
     await initParser();
   });
 
-  test("history, two files: removing the table's twin does not let the codeunit's mutant inherit `survived`", async () => {
+  test("two files: removing the table's twin does not let the codeunit's mutant inherit `survived`", async () => {
     const p = await project([TWIN], [TWIN]);
     const store = new ResultsStore(":memory:");
     const outcomes = { [`${B}:8`]: "fail" } as const;
@@ -278,17 +273,12 @@ describe("R391: a recorded verdict carries only under rule 1 or rule 2", () => {
     expect(rows(first)).toEqual([`${A} @13 survived`, `${B} @8 killed`]);
 
     await p.writeA(["X := 2;"]);
-    const second = await runSession({
-      backend: new SiteBackend(outcomes),
-      store,
-      ...p.dirs,
-      selectorIds,
-      skipKnownSurvivors: true,
-    });
-    expect(rows(second)).toEqual([`${A} @13 survived`, `${B} @8 killed`]);
+    await runSession({ backend: new SiteBackend({}), store, ...p.dirs, selectorIds });
+    // Key-only, B@8 takes A@13's old key and its `survived`.
+    expect(carriedAcross(store, 1, OP)).toEqual([`${A} @13 new`, `${B} @8 killed`]);
   });
 
-  test("history, three twins (A one, B two): an edit in A moves no verdict onto B's twins", async () => {
+  test("three twins (A one, B two): an edit in A moves no verdict onto B's twins", async () => {
     const p = await project([TWIN], [TWIN, TWIN]);
     const store = new ResultsStore(":memory:");
     const outcomes = { [`${B}:9`]: "fail" } as const;
@@ -301,18 +291,12 @@ describe("R391: a recorded verdict carries only under rule 1 or rule 2", () => {
     expect(rows(first)).toEqual([`${A} @13 survived`, `${B} @8 survived`, `${B} @9 killed`]);
 
     await p.writeA(["X := 2;"]);
-    const second = await runSession({
-      backend: new SiteBackend(outcomes),
-      store,
-      ...p.dirs,
-      selectorIds,
-      skipKnownSurvivors: true,
-    });
-    // Key-only, B@9 takes B@8's old key and is skipped as a survivor although it is killed.
-    expect(rows(second)).toEqual([`${A} @13 survived`, `${B} @8 survived`, `${B} @9 killed`]);
+    await runSession({ backend: new SiteBackend({}), store, ...p.dirs, selectorIds });
+    // Key-only, B@9 takes B@8's old key and reads as a survivor although it was killed.
+    expect(carriedAcross(store, 1, OP)).toEqual([`${A} @13 new`, `${B} @8 new`, `${B} @9 new`]);
   });
 
-  test("history, insertion: a survived singleton gains a same-file twin; neither twin inherits `survived`", async () => {
+  test("insertion: a survived singleton gains a same-file twin; neither twin inherits `survived`", async () => {
     // Sol's post-merge review of R-391: the recorded run says A's tuple is a singleton in A, so only
     // THIS run's twin facts (`!current.twins.has(site)` in `carryRecord`) can refuse the carry.
     const p = await project([TWIN], ["Y := 5;"]);
@@ -326,21 +310,15 @@ describe("R391: a recorded verdict carries only under rule 1 or rule 2", () => {
     expect(rows(first)).toEqual([`${A} @13 survived`, `${B} @8 survived`]);
 
     await p.writeA([TWIN, TWIN]);
-    const second = await runSession({
-      backend: new SiteBackend({ [`${A}:13`]: "fail", [`${A}:14`]: "fail" }),
-      store,
-      ...p.dirs,
-      selectorIds,
-      skipKnownSurvivors: true,
-    });
-    expect(rows(second).filter((x) => x.startsWith(A))).toEqual([
-      `${A} @13 killed`,
-      `${A} @14 killed`,
+    await runSession({ backend: new SiteBackend({}), store, ...p.dirs, selectorIds });
+    expect(carriedAcross(store, 1, OP)).toEqual([
+      `${A} @13 new`,
+      `${A} @14 new`,
+      `${B} @8 survived`,
     ]);
   });
 
-  test("history, undercount: a killed twin beside a survived twin is still a twin", async () => {
-    // Counted from the SURVIVOR rows (all history reads) B's tuple has one row: a singleton.
+  test("a killed twin beside a survived twin is still a twin when one of them is removed", async () => {
     const p = await project(["X := 2;"], [TWIN, TWIN]);
     const store = new ResultsStore(":memory:");
     const first = await runSession({
@@ -352,17 +330,11 @@ describe("R391: a recorded verdict carries only under rule 1 or rule 2", () => {
     expect(rowsB(first)).toEqual([`${B} @8 survived`, `${B} @9 killed`]);
 
     await p.writeB([TWIN]);
-    const second = await runSession({
-      backend: new SiteBackend({ [`${B}:8`]: "fail" }),
-      store,
-      ...p.dirs,
-      selectorIds,
-      skipKnownSurvivors: true,
-    });
-    expect(rowsB(second)).toEqual([`${B} @8 killed`]);
+    await runSession({ backend: new SiteBackend({}), store, ...p.dirs, selectorIds });
+    expect(carriedAcross(store, 1, OP)).toEqual([`${A} @13 survived`, `${B} @8 new`]);
   });
 
-  test("history, a statement moved to another file does not take the old file's verdict", async () => {
+  test("a statement moved to another file does not take the old file's verdict", async () => {
     const p = await project([TWIN], ["Y := 7;"]);
     const store = new ResultsStore(":memory:");
     const outcomes = { [`${B}:8`]: "fail", [`${B}:9`]: "fail" } as const;
@@ -377,14 +349,8 @@ describe("R391: a recorded verdict carries only under rule 1 or rule 2", () => {
     // The twin moves from A to B: one site of the tuple run-wide on both sides, in another file.
     await p.writeA(["X := 2;"]);
     await p.writeB(["Y := 7;", TWIN]);
-    const second = await runSession({
-      backend: new SiteBackend(outcomes),
-      store,
-      ...p.dirs,
-      selectorIds,
-      skipKnownSurvivors: true,
-    });
-    expect(rows(second)).toEqual([`${A} @13 survived`, `${B} @8 killed`, `${B} @9 killed`]);
+    await runSession({ backend: new SiteBackend(outcomes), store, ...p.dirs, selectorIds });
+    expect(carriedAcross(store, 1, OP)).toEqual([`${A} @13 new`, `${B} @8 new`, `${B} @9 new`]);
   });
 
   test("control: a singleton carries across an unrelated edit (rule 2), and `[]` is recorded, not NULL", async () => {
@@ -401,39 +367,31 @@ describe("R391: a recorded verdict carries only under rule 1 or rule 2", () => {
     expect(store.getRun(run1.id)?.twinTuples).toEqual([]);
 
     await p.writeB(["Y := 8;"]);
-    const second = await runSession({
-      backend: new SiteBackend({ [`${A}:13`]: "fail", [`${B}:8`]: "fail" }),
-      store,
-      ...p.dirs,
-      selectorIds,
-      skipKnownSurvivors: true,
-    });
-    expect(rows(second)).toEqual([`${A} @13 known-survivor`, `${B} @8 killed`]);
+    await runSession({ backend: new SiteBackend({}), store, ...p.dirs, selectorIds });
+    expect(carriedAcross(store, 1, OP)).toEqual([`${A} @13 survived`, `${B} @8 new`]);
   });
 
-  test("control: with no edit, same-file twins carry under rule 1 (history)", async () => {
+  test("control: with no edit, same-file twins carry under rule 1, each its own", async () => {
     const p = await project(["X := 2;"], [TWIN, TWIN]);
     const store = new ResultsStore(":memory:");
     const first = await runSession({
-      backend: new SiteBackend({}),
+      backend: new SiteBackend({ [`${B}:9`]: "fail" }),
       store,
       ...p.dirs,
       selectorIds,
     });
-    expect(rowsB(first)).toEqual([`${B} @8 survived`, `${B} @9 survived`]);
+    expect(rowsB(first)).toEqual([`${B} @8 survived`, `${B} @9 killed`]);
 
-    const second = await runSession({
-      backend: new SiteBackend({ [`${B}:8`]: "fail", [`${B}:9`]: "fail" }),
-      store,
-      ...p.dirs,
-      selectorIds,
-      skipKnownSurvivors: true,
-    });
-    expect(rowsB(second)).toEqual([`${B} @8 known-survivor`, `${B} @9 known-survivor`]);
+    await runSession({ backend: new SiteBackend({}), store, ...p.dirs, selectorIds });
+    expect(carriedAcross(store, 1, OP)).toEqual([
+      `${A} @13 survived`,
+      `${B} @8 survived`,
+      `${B} @9 killed`,
+    ]);
   });
 
   // R565 test 8 (plan r2 item 4). Red: drop the dependency digest from `carryRecord`'s rule 1.
-  test("R565: same source, same-file twins, a changed dependency report entry: history carries nothing", async () => {
+  test("R565: same source, same-file twins, a changed dependency report entry: the twins carry nothing", async () => {
     const p = await project(["X := 2;"], [TWIN, TWIN]);
     await Bun.write(join(p.dirs.projectDir, "C_Uses.Codeunit.al"), USES_DEP_AL);
     const store = new ResultsStore(":memory:");
@@ -456,32 +414,38 @@ describe("R391: a recorded verdict carries only under rule 1 or rule 2", () => {
 
     // the same bytes: carried (rule 1)
     const same = await runSession({
-      backend: new SiteBackend({ [`${B}:8`]: "fail", [`${B}:9`]: "fail" }),
+      backend: new SiteBackend({}),
       store,
       ...p.dirs,
       selectorIds,
-      skipKnownSurvivors: true,
       dependencyPackageDirs: [await depFolder(DEP_REP_AL)],
     });
-    expect(rowsB(same)).toEqual([`${B} @8 known-survivor`, `${B} @9 known-survivor`]);
+    expect(carriedAcross(store, 1, OP)).toEqual([
+      `${A} @13 survived`,
+      `${B} @8 survived`,
+      `${B} @9 survived`,
+    ]);
 
-    // one byte of the dependency entry changed, the project source not: the twins run
+    // one byte of the dependency entry changed, the project source not: the twins are unknown
     const edited = await runSession({
-      backend: new SiteBackend({ [`${B}:8`]: "fail", [`${B}:9`]: "fail" }),
+      backend: new SiteBackend({}),
       store,
       ...p.dirs,
       selectorIds,
-      skipKnownSurvivors: true,
       dependencyPackageDirs: [await depFolder(`${DEP_REP_AL}\n`)],
     });
     expect(edited.sourceSha256).toBe(same.sourceSha256);
     expect(edited.dependencySourceSha256).not.toBe(same.dependencySourceSha256);
-    expect(rowsB(edited)).toEqual([`${B} @8 killed`, `${B} @9 killed`]);
+    expect(carriedAcross(store, 1, OP)).toEqual([
+      `${A} @13 survived`,
+      `${B} @8 new`,
+      `${B} @9 new`,
+    ]);
   });
 
   // R565 test 9, through the store: a run row from before R565 holds NULL. Red: read a NULL digest
   // as equal (to anything, or to NULL).
-  test("R565: a NULL dependency digest (a row from before R565), same source, twins: history carries nothing", async () => {
+  test("R565: a NULL dependency digest (a row from before R565), same source: the twins carry nothing", async () => {
     const p = await project(["X := 2;"], [TWIN, TWIN]);
     const store = new ResultsStore(p.dbPath);
     try {
@@ -489,14 +453,12 @@ describe("R391: a recorded verdict carries only under rule 1 or rule 2", () => {
       const db = new Database(p.dbPath);
       db.run("UPDATE runs SET dependency_source_sha256 = NULL");
       db.close();
-      const second = await runSession({
-        backend: new SiteBackend({ [`${B}:8`]: "fail", [`${B}:9`]: "fail" }),
-        store,
-        ...p.dirs,
-        selectorIds,
-        skipKnownSurvivors: true,
-      });
-      expect(rowsB(second)).toEqual([`${B} @8 killed`, `${B} @9 killed`]);
+      await runSession({ backend: new SiteBackend({}), store, ...p.dirs, selectorIds });
+      expect(carriedAcross(store, 1, OP)).toEqual([
+        `${A} @13 survived`,
+        `${B} @8 new`,
+        `${B} @9 new`,
+      ]);
     } finally {
       store.close();
     }
@@ -559,14 +521,8 @@ describe("R391: a recorded verdict carries only under rule 1 or rule 2", () => {
       db.run("UPDATE runs SET generation_source_sha256 = NULL, twin_tuples = NULL");
       db.close();
 
-      const second = await runSession({
-        backend: new SiteBackend({ [`${A}:13`]: "fail", [`${B}:8`]: "fail" }),
-        store,
-        ...p.dirs,
-        selectorIds,
-        skipKnownSurvivors: true,
-      });
-      expect(rows(second)).toEqual([`${A} @13 killed`, `${B} @8 killed`]);
+      await runSession({ backend: new SiteBackend({}), store, ...p.dirs, selectorIds });
+      expect(carriedAcross(store, 1, OP)).toEqual([`${A} @13 new`, `${B} @8 new`]);
     } finally {
       store.close();
     }
@@ -581,14 +537,8 @@ describe("R391: a recorded verdict carries only under rule 1 or rule 2", () => {
       db.run("UPDATE runs SET generation_source_sha256 = NULL");
       db.close();
 
-      const second = await runSession({
-        backend: new SiteBackend({ [`${A}:13`]: "fail", [`${B}:8`]: "fail" }),
-        store,
-        ...p.dirs,
-        selectorIds,
-        skipKnownSurvivors: true,
-      });
-      expect(rows(second)).toEqual([`${A} @13 known-survivor`, `${B} @8 known-survivor`]);
+      await runSession({ backend: new SiteBackend({}), store, ...p.dirs, selectorIds });
+      expect(carriedAcross(store, 1, OP)).toEqual([`${A} @13 survived`, `${B} @8 survived`]);
     } finally {
       store.close();
     }

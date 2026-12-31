@@ -4,7 +4,6 @@ import {
   buildCoverageIndex,
   buildNonGreenIndex,
   coverageFilter,
-  filterHistory,
   identityKeyOf,
   looseMutantKey,
   newerDifferentVerdict,
@@ -105,37 +104,6 @@ test("R1409: a skipped survivor and a measured survival are the same verdict; a 
     }
   }
   expect(newerDifferentVerdict(entry(), "killed", newer("killed"))).toBeUndefined();
-});
-
-describe("filterHistory", () => {
-  const survivorKey = serializeKey(identityKeyOf(entry()));
-  // R391: rule 1 (the recorded run had this session's source), so a key match carries.
-  const prior = {
-    keys: new Set([survivorKey]),
-    sites: new Set<string>(),
-    recorded: { hash: "same", twins: null, dependencyHash: "dep", sameAppFiles: true },
-    faced: { byKey: new Map(), bySite: new Map() },
-  };
-  const current = () => ({
-    hash: "same",
-    twins: new Set<string>(),
-    dependencyHash: "dep",
-    refused: new Set<string>(),
-  });
-  test("default: everything executes", () => {
-    const s = filterHistory([entry()], prior, { skipKnownSurvivors: false, current: current() });
-    expect(s.execute.length).toBe(1);
-    expect(s.knownSurvivors.length).toBe(0);
-  });
-  test("skipKnownSurvivors demotes matching keys", () => {
-    const fresh = entry({ mutantId: "M0002", astHash: "zzz999" });
-    const s = filterHistory([entry(), fresh], prior, {
-      skipKnownSurvivors: true,
-      current: current(),
-    });
-    expect(s.execute).toEqual([fresh]);
-    expect(s.knownSurvivors.length).toBe(1);
-  });
 });
 
 const t1 = { codeunitId: 79100, codeunitName: "Sandbox Tests", method: "PostingUpdatesTotal" };

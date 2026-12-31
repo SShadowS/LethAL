@@ -41,6 +41,7 @@ import type {
   ChangedTestsPlanned,
 } from "./changed-tests-report";
 import type { ConfirmGiven } from "./confirm";
+import type { DependencyPackages } from "./dependency-packages";
 import type { DependencyReportSourceRecord } from "./dependency-report-source";
 import type { HangRefusedFile, PreprocExcludedFile, RefusedExcludedFile } from "./excluded-sites";
 import type { OtherFiles } from "./files-in-app";
@@ -739,6 +740,22 @@ export type RunEventInput =
       readonly resumeRecorded?: readonly string[];
     }
   | {
+      /**
+       * R1583: once per batch in which a baseline test did not pass, before the batch's first scored row. `tests` is every
+       * such test, whatever the reason (the reason is in `baseline-batch-finished`). `rows` has the covered mutants that
+       * such a test reached, or that one is `near` (in the codeunit of a covering test), by index into `tests`. A mutant
+       * without a row has neither. See `unjudged.ts`.
+       */
+      readonly type: "unjudged-tests";
+      readonly batchIndex: number;
+      readonly tests: readonly string[];
+      readonly rows: readonly {
+        readonly mutantId: string;
+        readonly reached?: readonly number[];
+        readonly near?: readonly number[];
+      }[];
+    }
+  | {
       /** The once-per-session permission canary's measured verdict — one observation. */
       readonly type: "permission-canary";
       readonly result: PermissionCanaryResult;
@@ -1207,6 +1224,8 @@ export type RunEventInput =
       readonly otherFiles?: OtherFiles;
       /** R1574: see `SessionReport.lethal`. At the end for the same reason. */
       readonly lethal?: LethalBuild;
+      /** See `SessionReport.dependencyPackages`. At the end: a BC run reads them under the lease, after the mutant set. */
+      readonly dependencyPackages?: DependencyPackages;
     };
 
 export type RunEvent = RunEventInput & Base;

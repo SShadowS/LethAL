@@ -584,7 +584,6 @@ describe("PR-256 rule 7: the key, the fact, the fingerprint, the lending build",
       projectDir: "/p",
       testDir: "/t",
       backend: "al-runner-v3",
-      skipKnownSurvivors: false,
       identityScheme: 1,
       selectorIds: { selectorId: 1, controlId: 2, tableId: 3 },
     };

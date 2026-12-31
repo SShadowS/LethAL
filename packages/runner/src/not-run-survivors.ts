@@ -202,9 +202,29 @@ export interface NotRunView {
   /** R1530: al-runner-v3 only; absent when it is not known (an older report). */
   readonly refusedAtBaseline?: RefusedAtBaseline;
   /** A `SessionReport`'s rows. */
-  readonly mutants?: readonly Pick<MutantOutcome, "verdict" | "failureNote">[];
+  readonly mutants?: readonly Pick<MutantOutcome, "verdict" | "failureNote" | "unjudged">[];
   readonly validity?: { readonly caveats: readonly string[] };
   readonly testsOnly?: readonly string[];
+  /** R1583: written on every report of now (`[]` when none), so its absence tells an older report. */
+  readonly failedAtBaseline?: readonly string[];
+  /** R1486: tests LethAL did not send. Not in `notRunAtBaseline`. */
+  readonly stalePartRefused?: { readonly tests: readonly string[] };
+}
+
+/**
+ * R1583: the survivors by what a test that judged no mutant could mean for them (`MutantOutcome.unjudged`). With `noDoubt`
+ * they add up to `survivors`.
+ */
+export interface UnjudgedCounts {
+  readonly reached: number;
+  readonly nearby: number;
+  readonly notKnown: number;
+  /** Survivors of a batch in which every test passed. Only when above 0. */
+  readonly noDoubt?: number;
+  /** Tests not run to a verdict in at least one batch: `notRunAtBaseline` and `stalePartRefused`, less `failedTests`. */
+  readonly notRunTests: number;
+  /** `failedAtBaseline`. */
+  readonly failedTests: number;
 }
 
 /** R1530: the baseline tests al-runner v3 refused. */
@@ -251,6 +271,8 @@ export interface NotRunSurvivors {
   readonly markedSurvivors?: number;
   /** R1530: what the score would be if every marked survivor were a kill. Unmarked survivors can be false too. */
   readonly scoreIfMarkedWereKills?: number;
+  /** R1583: absent in a report written before the field. */
+  readonly unjudged?: UnjudgedCounts;
 }
 
 /** What a reader prints for an al-runner-v3 report written before the field existed. */
@@ -260,8 +282,9 @@ const survivorRows = (r: NotRunView) =>
   (r.mutants ?? []).filter((m) => SURVIVING_VERDICTS.has(m.verdict));
 
 /**
- * The rule, pure, on ANY backend: `undefined` unless `notRunAtBaseline` is non-empty and the report has at
- * least one `survived` or `known-survivor` row. (Both al-runner-v3 and bcdev fill the field.) confirm-merge passes a view holding only the survivors still measured by v3.
+ * The rule, pure, on ANY backend: `undefined` unless a `survived` or `known-survivor` row stands beside a test that judged
+ * no mutant: one not run at baseline or, since R1583, one that failed there. In an older report (no `failedAtBaseline`) only
+ * `notRunAtBaseline` counts. confirm-merge passes a view holding only the survivors still measured by v3.
  */
 export function notRunSurvivors(
   r: NotRunView,
@@ -269,9 +292,12 @@ export function notRunSurvivors(
   scored: ScoredCounts,
 ): NotRunSurvivors | undefined {
   const tests = r.notRunAtBaseline ?? [];
-  if (tests.length === 0) return undefined;
   const rows = survivorRows(r);
   if (rows.length === 0) return undefined;
+  const unjudged = unjudgedCounts(r, rows);
+  const beside =
+    unjudged === undefined ? tests.length : unjudged.reached + unjudged.nearby + unjudged.notKnown;
+  if (beside === 0) return undefined;
   const coverageOff = (r.validity?.caveats ?? []).includes("al-runner-v3-coverage-off");
   const tagged = (tag: string) => rows.filter((m) => (m.failureNote ?? "").includes(tag)).length;
   const onlyAlone = tagged(V3_ONLY_ALONE_TAG);
@@ -284,6 +310,27 @@ export function notRunSurvivors(
       : { sharingACodeunit: tagged(V3_REFUSED_NEARBY_TAG) }),
     ...(onlyAlone > 0 ? { onlyAloneTests: onlyAlone } : {}),
     ...markCounts(r, coverageOff, scored),
+    ...(unjudged !== undefined ? { unjudged } : {}),
+  };
+}
+
+function unjudgedCounts(
+  r: NotRunView,
+  rows: readonly Pick<MutantOutcome, "unjudged">[],
+): UnjudgedCounts | undefined {
+  if (r.failedAtBaseline === undefined) return undefined;
+  const failed = new Set(r.failedAtBaseline);
+  const notRun = new Set([...(r.notRunAtBaseline ?? []), ...(r.stalePartRefused?.tests ?? [])]);
+  const of = (state: string) => rows.filter((m) => m.unjudged?.state === state).length;
+  const noDoubt = rows.filter((m) => m.unjudged === undefined).length;
+  return {
+    reached: of("reached"),
+    nearby: of("nearby"),
+    notKnown: of("not-known"),
+    ...(noDoubt > 0 ? { noDoubt } : {}),
+    // bcdev-client lists a test that failed in `notRunAtBaseline` too.
+    notRunTests: [...notRun].filter((t) => !failed.has(t)).length,
+    failedTests: failed.size,
   };
 }
 
@@ -317,7 +364,8 @@ function markCounts(r: NotRunView, coverageOff: boolean, scored: ScoredCounts) {
  */
 export function refusedMarkLines(r: NotRunView): string[] {
   const n = r.survivorsBesideUnrunTests;
-  if (n === undefined || n.refusedTests === 0) return [];
+  // Its text is about al-runner's refusals, so a BC run prints none of it.
+  if (n === undefined || n.refusedTests === 0 || isBcServerName(r.backend)) return [];
   const beyond =
     "A refused test may also reach code beyond the marked survivors, for example after the point of its refusal or in code that runs at login, so another survivor can be false too. The marks see only tests that al-runner refused or stopped, not a test that ran and gave a wrong result.";
   const alone = n.onlyAloneTests ?? 0;
@@ -364,6 +412,7 @@ export function notRunSentence(
   n: NotRunSurvivors,
   scope: { readonly testsOnly?: readonly string[]; readonly backend?: string } = {},
 ): string {
+  if (n.unjudged !== undefined) return unjudgedSentence(n.survivors, n.unjudged, scope);
   const tests =
     scope.testsOnly !== undefined && scope.testsOnly.length > 0
       ? `${n.notRunTests} of this session's tests`
@@ -381,6 +430,30 @@ export function notRunSentence(
       ? "BC could not run at baseline in LethAL's session (TestPage or permission refusals, timed out or stopped"
       : "v3 did not run at baseline (refused, timed out or stopped";
   return `${n.survivors} survivors, all in a run with ${tests} ${who}; such a test kills nothing, so a survivor only it would kill is unknown)${hint}${alone}`;
+}
+
+/** R1583: the counts by state, the cause and what to do. A cause with 0 tests is not named. No full stop: callers go on. */
+function unjudgedSentence(
+  survivors: number,
+  u: UnjudgedCounts,
+  scope: { readonly testsOnly?: readonly string[]; readonly backend?: string },
+): string {
+  const ofSession = (scope.testsOnly?.length ?? 0) > 0;
+  const tests = (n: number) =>
+    ofSession ? `${n} of this session's tests` : `${n} ${n === 1 ? "test" : "tests"}`;
+  const why = [
+    ...(u.notRunTests > 0
+      ? [`${tests(u.notRunTests)} ${u.notRunTests === 1 ? "was" : "were"} not run`]
+      : []),
+    ...(u.failedTests > 0 ? [`${tests(u.failedTests)} did not pass at this run's baseline`] : []),
+  ].join(" and ");
+  // No cause: a merged row whose doubt comes from the BC run, beside an al-runner run where every test passed.
+  const because = why === "" ? "" : `, because ${why}`;
+  const noDoubt =
+    u.noDoubt === undefined ? "" : `, ${u.noDoubt} in batches where every test passed`;
+  // A row measured on BC cannot be settled by running the app on BC.
+  const onBc = scope.backend !== undefined && isBcServerName(scope.backend);
+  return `Of ${survivors} survivors: ${u.reached} reached by a test that judged nothing, ${u.nearby} near such a test, ${u.notKnown} not known${noDoubt}${because}. Such a test kills nothing, so a survivor that only such a test would kill is not a real gap in your tests. Get those tests to run and pass${onBc ? "" : ", or run this app on BC"}`;
 }
 
 /**

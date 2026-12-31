@@ -272,18 +272,29 @@ import { writeReportThenCheck } from "./leg-report";
 import { compareMutants, keyOf, normalizeForComparison } from "./mutant-equality";
 import { assertSymbolBuild, printSymbolTable } from "./symbol-fixture";
 import {
+  CT_APP_EDIT,
+  CT_FILES,
+  CT_IDS,
+  CT_SESSIONS,
+  CT_TEST_EDIT,
+  type CtSession,
+  V3_CT_LEG,
+  judgeCtChanged,
+  judgeCtFull,
+  judgeCtUnjudged,
+} from "./v3-changed-tests-leg";
+import {
   LEND_EDIT,
-  LEND_EDIT_SESSION,
-  LEND_FILES,
   LEND_GUARD_CAP,
   LEND_SESSIONS,
   LEND_SOURCES_SHA256,
   LEND_STOP_AFTER,
   LEND_UNDO,
+  type LendRefused,
   type LendSession,
   RESUME_FILES,
-  judgeLendEdit,
   judgeLendProbes,
+  judgeLendRefused,
   judgeLendSession,
 } from "./v3-lend-leg";
 import { adoptPlan, planPlainCopy, recordedBuildOf } from "./v3-plain-copy";
@@ -536,7 +547,8 @@ async function session(
     reportDir: REPORT_DIR,
     check: () => {
       const lost = lostSubject(leg, r.notRunAtBaseline);
-      if (lost !== undefined && !observeRequested()) throw new LegFailure(lost);
+      // R1577: the build did nothing wrong, so a person decides: `held`, never a gate-fail, which is kept in failed/.
+      if (lost !== undefined && !observeRequested()) throw new V3LegHeld([lost]);
       if (V3_WORKERS > 1 && cfg.workers !== undefined && !observeRequested()) {
         assertGateWarnings(
           "al-runner-v3",
@@ -582,10 +594,14 @@ async function session(
   );
   // R1530: pre-committed that no refused test of a gate fixture ran code of a mutant's procedure, and that only TC-on has
   // a survivor that only tail tests cover (`TC_MARKS` pins which). Leg SA is the one with such a test; `SA_TABLE` pins its
-  // marks. Any other marked row: pre-commit it per leg.
+  // marks. Leg CT has one too: `judgeCtFull` pins every mark, `judgeCtChanged` what each does to an answer. Any other marked
+  // row: pre-commit it per leg.
+  const ownMarks: readonly string[] = [V3_SA_LEG, ...CT_SESSIONS];
   const marked = r.mutants.filter((m) => {
     const mark = survivorMark(m);
-    return leg !== V3_SA_LEG && mark !== undefined && ("reachedBy" in mark || leg !== "TC-on");
+    return (
+      !ownMarks.includes(leg) && mark !== undefined && ("reachedBy" in mark || leg !== "TC-on")
+    );
   });
   must(
     marked.length === 0,
@@ -2410,7 +2426,7 @@ async function legSR(scratch: string): Promise<SessionReport> {
 /**
  * R1505: SR's lending sessions (`v3-lend-leg.ts` holds the app and the table). Each is judged before the next one starts, because
  * the next one reads its verdicts from the store.
- * The contract probe: the first session runs it fresh and the others read its result, as a user's later sessions do (R762). Only
+ * The contract probe: the first session runs it fresh and the second reads its result, as a user's later sessions do (R762). Only
  * when the binary is this run's own copy, so that the cache file beside it is new; every other session of the gate, and all of a
  * candidate build's, probe fresh.
  */
@@ -2418,15 +2434,11 @@ async function lendSessions(scratch: string, packagesDir: string): Promise<void>
   const started = Date.now();
   const share = ownCopy && !CANDIDATE;
   const one = async (
-    app: "resume" | "lend",
     name: LendSession,
     files: Readonly<Record<string, string>>,
-    isolation: "auto" | "test",
     config: Partial<SessionConfig>,
-    recheck = false,
     onEvent?: (e: Parameters<EventSubscriber>[0]) => void,
   ): Promise<void> => {
-    const warnings: Record<string, string> = {};
     const said: string[] = [];
     const warn = console.warn;
     console.warn = (...a: unknown[]) => {
@@ -2436,38 +2448,23 @@ async function lendSessions(scratch: string, packagesDir: string): Promise<void>
     if (share) delete process.env[FRESH_PROBE_ENV];
     let r: SessionReport;
     try {
-      r = await shapedSession(
-        join(scratch, `SR-${app}-app`),
-        files,
-        packagesDir,
-        app === "resume" ? 1 : 0,
-        undefined,
-        {
-          name,
-          isolation,
-          recheck,
-          config,
-          onEvent: (e) => {
-            if (e.type === "warning") warnings[e.code] ??= e.message;
-            onEvent?.(e);
-          },
-        },
-      );
+      r = await shapedSession(join(scratch, "SR-resume-app"), files, packagesDir, 1, undefined, {
+        name,
+        config,
+        onEvent: (e) => onEvent?.(e),
+      });
     } finally {
       process.env[FRESH_PROBE_ENV] = "1";
       console.warn = warn;
     }
-    const fails = [...judgeLendSession(name, r, warnings), ...judgeLendProbes(name, said, share)];
+    const fails = [...judgeLendSession(name, r), ...judgeLendProbes(name, said, share)];
     for (const f of fails) console.log(`    - ${f}`);
     const [first] = fails;
     if (first !== undefined) throw new LegFailure(first);
-    console.log(
-      `  ${name}: ${counts(r)}, known-survivor ${r.counts.knownSurvivors}, as pre-committed`,
-    );
+    console.log(`  ${name}: ${counts(r)}, as pre-committed`);
   };
   for (const [name, files] of [
     ["resume", RESUME_FILES],
-    ["lend", LEND_FILES],
     ["edit", LEND_EDIT],
   ] as const) {
     const sha = srSourcesSha256(files);
@@ -2477,7 +2474,6 @@ async function lendSessions(scratch: string, packagesDir: string): Promise<void>
     );
   }
   const capped = { maxGuardsPerBatch: LEND_GUARD_CAP };
-  const skip = { skipKnownSurvivors: true };
 
   let stop: (() => void) | undefined;
   let scored = 0;
@@ -2488,45 +2484,59 @@ async function lendSessions(scratch: string, packagesDir: string): Promise<void>
       return () => {};
     },
   };
-  await one("resume", "SR-stop", RESUME_FILES, "auto", stoppable, true, (e) => {
+  await one("SR-stop", RESUME_FILES, stoppable, (e) => {
     if (e.type === "mutant-scored" && ++scored === LEND_STOP_AFTER) stop?.();
   });
-  // R1565: the same resume after an edit of the app is refused; SR-resume is it with the edit undone.
-  let refused: string | undefined;
-  try {
-    await shapedSession(join(scratch, "SR-resume-app"), LEND_EDIT, packagesDir, 1, undefined, {
-      name: LEND_EDIT_SESSION,
-      isolation: "auto",
-      recheck: true,
-      config: { ...capped, resume: "last" },
-      onEvent: () => {},
-    });
-  } catch (e) {
-    if (e instanceof LegFailure) throw e;
-    refused = e instanceof Error ? e.message : String(e);
-  }
-  const edited = new Database(join(scratch, "SR-resume-app", "lethal.sqlite"));
-  const last = edited.query("SELECT max(id) AS id FROM runs").get() as { id: number };
-  edited.close();
-  const [wrong] = judgeLendEdit(refused, last.id);
-  if (wrong !== undefined) throw new LegFailure(wrong);
-  console.log(`  ${LEND_EDIT_SESSION}: refused by name and no run made, as pre-committed`);
-  await one("resume", "SR-resume", LEND_UNDO, "auto", { ...capped, resume: "last" }, true);
-  await one("resume", "SR-auto", {}, "auto", { ...capped, ...skip });
-
-  await one("lend", "SR-lend1", LEND_FILES, "test", {});
-  await one("lend", "SR-lend2", {}, "test", skip);
-  // The latest run reads now as one that did not record what it was built with (R1523).
-  const db = new Database(join(scratch, "SR-lend-app", "lethal.sqlite"));
-  const emptied = db
-    .query(
-      "UPDATE runs SET build_inputs = NULL WHERE id = (SELECT max(id) FROM runs) AND build_inputs IS NOT NULL",
-    )
-    .run().changes;
-  db.close();
-  must(emptied === 1, `SR-lend3: ${emptied} run(s) had their build_inputs emptied, not 1`);
-  await one("lend", "SR-lend3", {}, "test", skip);
-  await one("lend", "SR-lend4", LEND_EDIT, "test", skip);
+  const inStore = <T>(use: (db: Database) => T): T => {
+    const db = new Database(join(scratch, "SR-resume-app", "lethal.sqlite"));
+    try {
+      return use(db);
+    } finally {
+      db.close();
+    }
+  };
+  /** The resume that SR-resume does last, here with something about it that must refuse it (`LEND_REFUSALS`). */
+  const refusedResume = async (
+    name: LendRefused,
+    files: Readonly<Record<string, string>>,
+  ): Promise<void> => {
+    let said: string | undefined;
+    try {
+      await shapedSession(join(scratch, "SR-resume-app"), files, packagesDir, 1, undefined, {
+        name,
+        config: { ...capped, resume: "last" },
+        onEvent: () => {},
+      });
+    } catch (e) {
+      if (e instanceof LegFailure) throw e;
+      // A refused session has no warning set, so this error comes only from one that ran to its end: it was not refused.
+      if (!isGateWarningsError(e)) said = e instanceof Error ? e.message : String(e);
+    }
+    const last = inStore(
+      (db) => db.query("SELECT max(id) AS id FROM runs").get() as { id: number },
+    );
+    const fails = judgeLendRefused(name, said, last.id);
+    for (const f of fails) console.log(`    - ${f}`);
+    const [first] = fails;
+    if (first !== undefined) throw new LegFailure(first);
+    console.log(`  ${name}: refused by name and no run made, as pre-committed`);
+  };
+  await refusedResume("SR-edit", LEND_EDIT);
+  // R1523: the run as one from before R1523. Its value is put back after it, or SR-resume would be refused too.
+  const recorded = inStore((db) => {
+    const row = db.query("SELECT build_inputs AS v FROM runs WHERE id = 1").get() as {
+      v: string | null;
+    };
+    db.run("UPDATE runs SET build_inputs = NULL WHERE id = 1");
+    return row.v;
+  });
+  must(
+    recorded !== null,
+    "SR-old: SR-stop recorded no build_inputs, so there is nothing to take away",
+  );
+  await refusedResume("SR-old", LEND_UNDO);
+  inStore((db) => db.run("UPDATE runs SET build_inputs = ? WHERE id = 1", [recorded]));
+  await one("SR-resume", LEND_UNDO, { ...capped, resume: "last" });
   console.log(
     `  SR: ${LEND_SESSIONS.length} lending sessions in ${((Date.now() - started) / 1000).toFixed(1)} s`,
   );
@@ -2536,7 +2546,7 @@ async function lendSessions(scratch: string, packagesDir: string): Promise<void>
  * One session of leg SR: `files` written into `scratch`, the main pass under `auto`, the recheck under `method`.
  * `shaped`: how many test codeunits of `files` must have an Initialize guard.
  * `daemonSpawn` (R1434): starts the daemons, and the main pass takes its baseline through one, as the CLI does.
- * `lend` (R1505): one of several sessions on the app and the store in `scratch`, with its own folder, isolation and config.
+ * `lend` (R1505): one of several sessions on the app and the store in `scratch`, with its own folder and config.
  */
 async function shapedSession(
   scratch: string,
@@ -2545,9 +2555,7 @@ async function shapedSession(
   shaped: 0 | 1,
   daemonSpawn?: ServerSpawnFn,
   lend?: {
-    readonly name: LendSession | typeof LEND_EDIT_SESSION;
-    readonly isolation: "auto" | "test";
-    readonly recheck: boolean;
+    readonly name: LendSession | LendRefused;
     readonly config: Partial<SessionConfig>;
     readonly onEvent: EventSubscriber;
   },
@@ -2561,7 +2569,7 @@ async function shapedSession(
   const projectDir = join(scratch, "target");
   const testDir = join(scratch, "tests");
   const ids = SR_IDS;
-  const make = (isolation: "auto" | "method" | "test", dir: string) =>
+  const make = (isolation: "auto" | "method", dir: string) =>
     new AlRunnerV3Backend(
       backendCfg({
         instrumentedDir: dir,
@@ -2605,7 +2613,7 @@ async function shapedSession(
     throw new LegFailure(
       `SR: the shaped-survivor recheck was not built from its config, or found ${shapedRecheck?.shaped.size} shaped codeunit(s), not ${shaped}, or could not parse ${shapedRecheck?.unparsed.join(", ")}`,
     );
-  const b = make(lend?.isolation ?? "auto", join(own, "backend"));
+  const b = make("auto", join(own, "backend"));
   return session(
     own,
     b,
@@ -2614,7 +2622,7 @@ async function shapedSession(
       testDir,
       selectorIds: ids,
       workers: 1,
-      ...(lend?.recheck === false ? {} : { shapedRecheck }),
+      shapedRecheck,
       ...lend?.config,
     },
     lend?.onEvent,
@@ -2756,6 +2764,64 @@ async function legSA(scratch: string): Promise<void> {
   if (first !== undefined) throw new LegFailure(first);
   console.log(
     "  SA: 8 survivors, 5 marked by the stopped test's run alone and 3 not, as pre-committed",
+  );
+}
+
+/** Leg CT: `--changed-tests` after an edit of the tests, then of the app too, on one store (`v3-changed-tests-leg.ts`). */
+async function legCT(scratch: string): Promise<void> {
+  const started = Date.now();
+  const projectDir = join(scratch, "target");
+  const testDir = join(scratch, "tests");
+  const packagesDir = await microsoftDeps(scratch);
+  const run = async (name: CtSession, files: Readonly<Record<string, string>>): Promise<void> => {
+    for (const [path, text] of Object.entries(files)) {
+      await mkdir(dirname(join(scratch, path)), { recursive: true });
+      await writeFile(join(scratch, path), text);
+    }
+    const dir = join(scratch, name);
+    await mkdir(dir, { recursive: true });
+    const b = new AlRunnerV3Backend(
+      backendCfg({
+        instrumentedDir: join(dir, "backend"),
+        testDir,
+        packagesDir,
+        bcVersion: SANDBOX_BC,
+        selectorObjectId: CT_IDS.selectorId,
+        sourceProjectDir: projectDir,
+        transport: "serve-entries",
+        isolation: "test", // the flag refuses `auto` (R896)
+        daemonBaseline: true, // as the CLI does with this transport
+      }),
+    );
+    const r = await session(
+      dir,
+      b,
+      {
+        projectDir,
+        testDir,
+        selectorIds: CT_IDS,
+        workers: 1,
+        ...(name === "CT-full" ? {} : { changedTests: { maxTests: 100 } }),
+      },
+      undefined,
+      join(scratch, "lethal.sqlite"),
+    );
+    const fails = [
+      ...(name === "CT-full" ? judgeCtFull(r) : judgeCtChanged(name, r)),
+      ...judgeCtUnjudged(name, r),
+    ];
+    for (const f of fails) console.log(`    - ${f}`);
+    const [first] = fails;
+    if (first !== undefined) throw new LegFailure(first);
+    console.log(
+      `  ${name}: ${name === "CT-full" ? counts(r) : `the older kills are ${JSON.stringify(r.changedTests?.older?.kills)}, ${r.changedTests?.answers.length} other answers`}, as pre-committed`,
+    );
+  };
+  await run("CT-full", CT_FILES);
+  await run("CT-tests", CT_TEST_EDIT);
+  await run("CT-app", CT_APP_EDIT);
+  console.log(
+    `  CT: ${CT_SESSIONS.length} sessions in ${((Date.now() - started) / 1000).toFixed(1)} s`,
   );
 }
 
@@ -3087,7 +3153,6 @@ async function legK(scratch: string): Promise<void> {
         backendKind: "al-runner-v3",
         dbPath: join(scratch, "cli.sqlite"),
         configPath: join(scratch, "lethal.config.json"),
-        skipKnownSurvivors: false,
         workers: 1,
         keepEnv: false,
         allowExpiringEnv: false,
@@ -4216,6 +4281,8 @@ async function main(): Promise<void> {
           await legTS(scratch); // PR-906: no baseline file, its table pins every row
         } else if (leg === V3_SA_LEG) {
           await legSA(scratch); // R1530: likewise
+        } else if (leg === V3_CT_LEG) {
+          await legCT(scratch); // likewise
         } else if (leg === "MOE") {
           // R918: the serve legs, compared with the ONE-SHOT legs' frozen baselines and never
           // recording (`compareOnlyEnv`): serve must equal one-shot per mutant.
