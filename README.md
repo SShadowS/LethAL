@@ -658,7 +658,10 @@ its kills, and a kill made before the edit may not hold after it (R1567). A repo
 record these files, so it is refused. Files checked out with other line ends count as different.
 The two runs often read different dependency symbols (v3 and BC are different builds). That is not a
 refusal: the file records both hashes, sets the flag `dependency-symbols-differ`, and the merge
-prints one line about it.
+prints one line about it. It also names each package that the app or its tests need and that differs between the
+two runs (`dependencyPackages`, R1584), and refuses nothing for it. Microsoft's packages are compared by version
+only. For the others the AL source is compared too, when both packages hold it; a change in a layout, a permission file
+or the manifest alone is not seen.
 
 **What BC did not settle.** A noted mutant can come back from BC without an answer, so the merge counts those and
 gives each a `notSettled` reason in its row. A BC `survived` settles a noted survivor only when every refused test

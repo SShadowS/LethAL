@@ -41,6 +41,7 @@ import type {
   ChangedTestsPlanned,
 } from "./changed-tests-report";
 import type { ConfirmGiven } from "./confirm";
+import type { DependencyPackages } from "./dependency-packages";
 import type { DependencyReportSourceRecord } from "./dependency-report-source";
 import type { HangRefusedFile, PreprocExcludedFile, RefusedExcludedFile } from "./excluded-sites";
 import type { OtherFiles } from "./files-in-app";
@@ -1223,6 +1224,8 @@ export type RunEventInput =
       readonly otherFiles?: OtherFiles;
       /** R1574: see `SessionReport.lethal`. At the end for the same reason. */
       readonly lethal?: LethalBuild;
+      /** See `SessionReport.dependencyPackages`. At the end: a BC run reads them under the lease, after the mutant set. */
+      readonly dependencyPackages?: DependencyPackages;
     };
 
 export type RunEvent = RunEventInput & Base;

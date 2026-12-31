@@ -377,7 +377,7 @@ export const LEND_FIGURES = {
  * (master 59225044). They change only through a NEW observe run, an explanation per code and a new
  * pre-commitment. `hang/baseline` equals check 11 of `hang-baseline-leg.ts` (a unit test keeps the
  * two equal). Left ABSENT on purpose: `envtool/run` (host-only, R683: it refuses by name until the
- * owner's observe run), and the legs that throw by design (lend RN3, RN1d, RN2, RN4, RN5; v3 N1E, SR-edit).
+ * owner's observe run), and the legs that throw by design (lend RN3, RN1d, RN2, RN4, RN5; v3 N1E, SR-edit, SR-old).
  * v3 S1E (R761) is `[]`, from the R-761 observe run (pre-commitment master a86927e1).
  * `verify-scale` is exempt (a measurement script, R270).
  *
@@ -535,6 +535,12 @@ export const GATE_WARNINGS: Readonly<Record<string, readonly string[]>> = {
   // R1530: a kept refusal in the last test, so no cut and no tail. Predicted, never observed: a difference on the first live
   // run is pre-committed in an amendment (docs/gates/alrunner-v3.md, leg SA).
   "al-runner-v3/SA": [],
+  // Leg CT. The refused test is the only one of its codeunit and does not pass, so no mutant is sent there: no cut, no tail.
+  // The daemon serves the baseline of the codeunits that the cross-check does not sample (SA has one codeunit, and that is the
+  // sample). Predicted, then observed on 2026-12-31.
+  "al-runner-v3/CT-full": ["al-runner-v3-serve-flagged-unknown"],
+  "al-runner-v3/CT-tests": ["al-runner-v3-serve-flagged-unknown"],
+  "al-runner-v3/CT-app": ["al-runner-v3-serve-flagged-unknown"],
   // R866: leg ISO's own session runs under --isolate-tests, which says so.
   "al-runner-v3/ISO": ["al-runner-v3-isolate-tests"],
   "al-runner-v3/S1E": [],

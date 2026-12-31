@@ -48,6 +48,93 @@
         }
       }
     },
+    "dependencyPackages": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "notKnown",
+        "appNotRead",
+        "differences"
+      ],
+      "properties": {
+        "notKnown": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "al-runner",
+              "bc"
+            ]
+          }
+        },
+        "appNotRead": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "al-runner",
+              "bc"
+            ]
+          }
+        },
+        "differences": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "id",
+              "name",
+              "publisher",
+              "usedBy",
+              "alRunner",
+              "bc"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "version",
+                  "version-not-known",
+                  "source",
+                  "not-compared",
+                  "one-side"
+                ]
+              },
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "publisher": {
+                "type": "string"
+              },
+              "usedBy": {
+                "type": "string",
+                "enum": [
+                  "app",
+                  "tests"
+                ]
+              },
+              "alRunner": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "bc": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "seed": {
       "type": "string"
     },

@@ -20,6 +20,7 @@ import {
   parseBuildInputs,
   sameAppFiles,
 } from "./build-inputs";
+import type { DependencyPackages } from "./dependency-packages";
 import type { PublishOutcome } from "./deployment-verifier";
 import type { InstalledBundleRows, InstalledBundleWrite } from "./installed-bundle";
 import { normalizeRelPath } from "./line-filter";
@@ -329,6 +330,8 @@ export interface TestAppIdentity {
    *  builder can leave the drift check without its input. */
   readonly bytesHash: string;
   readonly deps: string;
+  /** The packages `deps` was taken over, for the report only: never stored, never compared here. */
+  readonly packages?: DependencyPackages;
 }
 
 /** A run row, as `--resume` reads it back to check the candidate is actually resumable. */

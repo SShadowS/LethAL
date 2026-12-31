@@ -37,6 +37,10 @@ keep a file of equivalence marks, check each mark against the new report, and th
   optional field, `sourceSha256`. For `lethal.equivalent.json` and `lethal.accepted.json` the report gives the number of entries, how
   many are from another version, and how many do not say (`judgedOn`), and the console prints one line when there are any. An older entry
   counts as "not known". No verdict, score or exit code changes.
+- **`confirm-merge` and `hybrid-merge` name the dependency packages that differ between the al-runner run and the BC run** (R1584):
+  another version, other AL source at the same version, or needed by one run only. The report has a new optional field,
+  `dependencyPackages`, with the packages that the app and its tests need. Microsoft's packages are compared by version only. Nothing is
+  refused, and no verdict changes. An older report says "not known".
 
 ### Changed
 

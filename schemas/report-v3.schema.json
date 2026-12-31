@@ -2908,6 +2908,60 @@
         }
       }
     },
+    "dependencyPackages": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "appRead",
+        "packages"
+      ],
+      "properties": {
+        "appRead": {
+          "type": "boolean"
+        },
+        "packages": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "name",
+              "publisher",
+              "versions",
+              "usedBy"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "publisher": {
+                "type": "string"
+              },
+              "versions": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "usedBy": {
+                "type": "string",
+                "enum": [
+                  "app",
+                  "tests"
+                ]
+              },
+              "sourceSha256": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
     "testAlSetSha256": {
       "type": "string"
     },
