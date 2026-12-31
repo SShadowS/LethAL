@@ -66,6 +66,8 @@ interface Behaviour {
   /** The line of `Zed` whose mutants it does not kill. */
   readonly spares?: number;
   readonly red?: true;
+  /** What it runs of table `Tab`: the lines of its trigger, or another line of the object. Coverage is then by line. */
+  readonly table?: "hit" | "touch";
 }
 type Behaviours = Readonly<Record<string, Behaviour>>;
 
@@ -168,20 +170,37 @@ class Stub implements ExecutionBackend {
       does.kills.includes(at) &&
       !(at === "Zed" && active?.startLine === does.spares);
     const fails = does.red === true || kills;
+    const byLine = Object.values(this.does).some((d) => d.table !== undefined);
     return {
       ref,
       outcome: fails ? "fail" : "pass",
       durationMs: 5,
       ...(fails ? { failureMessage: "no" } : {}),
       coverage: {
-        granularity: "procedure",
-        entries: does.enters.map((procedure) => ({
-          objectType: "Codeunit",
-          objectId: procedure === "Zed" ? 50101 : 50100,
-          procedure,
-        })),
+        granularity: byLine ? "line" : "procedure",
+        entries: [
+          // By line it enters the procedure and stops above the mutant.
+          ...does.enters.map((procedure) => ({
+            objectType: "Codeunit",
+            objectId: procedure === "Zed" ? 50101 : 50100,
+            procedure,
+            ...(byLine ? { line: 1 } : {}),
+          })),
+          ...this.tableLines(does.table).map((line) => ({
+            objectType: "Table",
+            objectId: 50102,
+            line,
+          })),
+        ],
       },
     };
+  }
+  /** Line 1 is no statement. The probe's build has no mutants, so there a hit is a touch too. */
+  private tableLines(what: Behaviour["table"]): number[] {
+    if (what === undefined) return [];
+    if (what === "touch") return [1];
+    const at = [...this.byId.values()].filter((m) => m.triggerName !== undefined);
+    return [1, ...at.flatMap((m) => m.reachLine ?? [])];
   }
 }
 
@@ -945,6 +964,13 @@ describe("--changed-tests, a whole session", () => {
       { enters: ["Lost", "Open"], kills: [], red: true },
       "not judged: mutant covered by test(s) that did not pass at baseline (Tests 50200.N), and by no passing test that this run uses for it",
     ],
+    // R1588: the rule for triggers is not for a procedure. There a red test that stopped above the mutant is still named.
+    [
+      "does not reach it in the baseline, and a red changed test enters the procedure, by line",
+      { enters: ["Lost"], kills: [] },
+      { enters: ["Lost", "Open"], kills: [], red: true, table: "touch" },
+      "not judged: mutant covered by test(s) that did not pass at baseline (Tests 50200.N), and by no passing test that this run uses for it",
+    ],
   ])(
     "R1579: a changed test %s: an answer that is not known, and no verdict",
     async (_what, T, N, why) => {
@@ -966,6 +992,44 @@ describe("--changed-tests, a whole session", () => {
       expect(report.mutants.filter((m) => m.procedureName === "Open")).toEqual([]);
     },
   );
+
+  // The probe places a trigger's mutant by object, the baseline by line. U did not change and is the only passing test
+  // that hits the trigger; T changed. A red test may be named only if it hit the trigger itself.
+  const NOTED =
+    "not judged: mutant covered by test(s) that did not pass at baseline (Tests 50200.N), and by no passing test that this run uses for it";
+  test.each<[string, Behaviour["table"], Behaviour["table"], string, string | undefined]>([
+    ["T and the red N only touch the table", "touch", "touch", "not-reached", undefined],
+    ["T touches the table, the red N does not", "touch", undefined, "not-reached", undefined],
+    ["T touches the table, the red N hits the trigger", "touch", "hit", "not-known", NOTED],
+    ["T hits the trigger, the red N does not", "hit", undefined, "not-killed", undefined],
+  ])("R1588: a trigger's mutant, %s", async (_what, t, n, answer, why) => {
+    const w = await world();
+    await Bun.write(
+      join(w.projectDir, "Tab.Table.al"),
+      'table 50102 "Tab"\n{\n    fields\n    {\n        field(1; A; Integer) { }\n        field(2; B; Integer) { }\n    }\n\n    trigger OnInsert()\n    begin\n        B := 1;\n    end;\n}\n',
+    );
+    const table = (of: Behaviour["table"]) => (of !== undefined ? { table: of } : {});
+    const U: Behaviour = { enters: ["Held", "Open"], kills: ["Held"], table: "hit" };
+    const T: Behaviour = { enters: ["Lost", "Open"], kills: ["Lost"], table: "touch" };
+    const full = await w.run({ ...BEFORE, T, U });
+    const older = full.report.mutants.filter((m) => m.triggerName !== undefined);
+    expect(older.length).toBeGreaterThan(0);
+    for (const m of older)
+      expect([m.verdict, m.coverageAttribution, m.coveringTests]).toEqual([
+        "survived",
+        "line",
+        ["Tests 50201.U"],
+      ]);
+
+    await w.tests({ T: 2, N: 1 });
+    const N: Behaviour = { enters: ["Lost"], kills: [], red: true, ...table(n) };
+    const { report } = await w.run(
+      { ...BEFORE, U, N, T: { enters: ["Lost", "Open"], kills: ["Lost"], ...table(t) } },
+      flag,
+    );
+    const answers = report.changedTests?.answers.filter((x) => x.site.file === "Tab.Table.al");
+    expect(answers?.map((x) => [x.answer, x.why])).toEqual(Array(older.length).fill([answer, why]));
+  });
 
   test("a changed test that decides nothing exits 8; one that is red now exits 4", async () => {
     const w = await world();
