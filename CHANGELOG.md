@@ -39,6 +39,10 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 - **Fewer mutants that no test can kill** (R1534): `swap-rec-xrec` refuses reads that are the same on both records
   (`Names`, `Ordinals`, `FieldNo`, `FieldName`, `TableName`, `TableCaption`, `MaxStrLen`), and `empty-block` refuses a body
   that holds only `#pragma`, `#region` or `#endregion` lines.
+- **`--confirm-from` and `confirm-merge` refuse after an edit of the tests, or of a layout, translation or resource** (R1567). Before,
+  they compared only the app's `.al` files and `app.json`, so a kill that al-runner made before such an edit stayed in the merged score.
+  The report has a new optional field, `otherFiles`, with the hash of each such file. **A report made by an older LethAL does not have it
+  and is refused:** make the al-runner report again. `--hybrid-from` compares the same files (R1528).
 - **The README, the guide and the help text now say plainly that a reused survivor can be wrong after any edit of the app** (R1565).
   It holds for `--skip-known-survivors` and for a resume, also when the edit is far from the mutant. The warnings
   `history-source-changed` and `resume-source-changed` tell you; a fresh run without the flag gives a sure answer. What LethAL does has

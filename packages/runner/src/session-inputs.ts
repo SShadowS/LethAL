@@ -49,7 +49,7 @@ const ALC_WRITES = [
  * characters in a file name, and what alc writes then is not known: there every file of the folder with such an ending is
  * excepted (`guessed`, and the session warns), because comparing alc's own file stops a run wherever it is missing or old.
  */
-function writtenByAlc(
+export function writtenByAlc(
   app: { features?: unknown; name?: unknown },
   platform: NodeJS.Platform,
 ): { covers: (key: string) => boolean; guessed: boolean } {
