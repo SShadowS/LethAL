@@ -30,12 +30,14 @@ import {
   refusedReachedTests,
 } from "./al-runner-v3-backend";
 import { type BackendKind, isBcdev } from "./backend";
+import type { OtherFiles } from "./files-in-app";
 import { resolveKiller } from "./hybrid-gate";
 import { keyOf } from "./mutant-key";
 import { notRunLine, notRunSurvivors, refusedMarkLines } from "./not-run-survivors";
 import type { NotRunSurvivors } from "./not-run-survivors";
 import { failureTextMechanisms } from "./platform-artifact-kills";
 import type { MutantOutcome, SessionReport } from "./report";
+import { changedFiles } from "./session-inputs";
 import { isUnreachedTable, unreachedTableOf } from "./unreached-table";
 
 /** The lead of R609's `no-coverage` note (`unsupportedCoverageNote` in orchestrator.ts writes it
@@ -137,7 +139,7 @@ export class ConfirmSuiteMismatchError extends Error {
 export class ConfirmSourceMismatchError extends Error {
   constructor(diffs: readonly string[]) {
     super(
-      `confirm-source-mismatch: the two runs did not see the same source or identity scheme: ${diffs.join("; ")}. Run both from one commit.`,
+      `confirm-source-mismatch: the two runs did not see the same source or identity scheme: ${diffs.join("; ")}. Make the al-runner report again from the files as they are now, and confirm that one: a kill it holds may not hold on other files. Files that were only checked out with other line ends (CRLF or LF) count as different too: then check both out the same way.`,
     );
     this.name = "ConfirmSourceMismatchError";
   }
@@ -458,6 +460,8 @@ export interface ScopeFacts {
   readonly testsOnly: readonly string[];
   readonly excludeTests: readonly string[];
   readonly sourceSha256: string | undefined;
+  readonly testSourceSha256: string | undefined;
+  readonly otherFiles: OtherFiles | undefined;
   readonly dependencySourceSha256: string | undefined;
   readonly identityScheme: number;
 }
@@ -477,6 +481,8 @@ export function scopeOfReport(r: SessionReport): ScopeFacts {
       (r.excludedTests ?? []).filter((t) => t.reason === "exclude-test").map((t) => t.test),
     ),
     sourceSha256: r.sourceSha256,
+    testSourceSha256: r.testSourceSha256,
+    otherFiles: r.otherFiles,
     dependencySourceSha256: r.dependencySourceSha256,
     identityScheme: r.identityScheme ?? 1,
   };
@@ -492,6 +498,8 @@ export function scopeOfRun(c: {
   readonly testsOnly?: readonly string[] | undefined;
   readonly excludeTests?: readonly string[] | undefined;
   readonly sourceSha256: string;
+  readonly testSourceSha256: string | undefined;
+  readonly otherFiles: OtherFiles;
   readonly dependencySourceSha256: string;
   readonly identityScheme: number;
 }): ScopeFacts {
@@ -504,12 +512,26 @@ export function scopeOfRun(c: {
     testsOnly: sorted(c.testsOnly),
     excludeTests: sorted(c.excludeTests),
     sourceSha256: c.sourceSha256,
+    testSourceSha256: c.testSourceSha256,
+    otherFiles: c.otherFiles,
     dependencySourceSha256: c.dependencySourceSha256,
     identityScheme: c.identityScheme,
   };
 }
 
 const show = (a: readonly string[]): string => `[${sorted(a).join(", ")}]`;
+
+/** R1567: how one side's other files differ; `undefined` when they are the same. Not known on either side is a difference. */
+function otherFilesDiffer(a: ScopeFacts, b: ScopeFacts, side: keyof OtherFiles) {
+  const [was, now] = [a.otherFiles?.[side], b.otherFiles?.[side]];
+  if (was === undefined || now === undefined)
+    return "not recorded in one of the reports (it was made before R1567, or its stream was cut)";
+  if (was === null || now === null)
+    return "not known for one of the runs (they could not be read, or they, the AL compiler or a DLL it uses changed during it; a warning of that run names a change)";
+  const files = changedFiles(was, now);
+  if (files.length === 0) return undefined;
+  return `${files.slice(0, 5).join(", ")}${files.length > 5 ? ` and ${files.length - 5} more` : ""}`;
+}
 
 /** Refuse when the two sides differ in anything the key or the suite rests on. Applied by the
  *  confirm run (input report vs this run) and by the merge (v3 vs bc). A `sha256` missing on
@@ -527,7 +549,20 @@ export function assertSameScope(a: ScopeFacts, b: ScopeFacts): void {
   if (suite.length > 0) throw new ConfirmSuiteMismatchError(suite);
   const source: string[] = [];
   if (a.sourceSha256 === undefined || a.sourceSha256 !== b.sourceSha256) {
-    source.push(`sourceSha256 ${a.sourceSha256 ?? "absent"} vs ${b.sourceSha256 ?? "absent"}`);
+    source.push(
+      `the app's AL source or app.json: sourceSha256 ${a.sourceSha256 ?? "absent"} vs ${b.sourceSha256 ?? "absent"}`,
+    );
+  }
+  // R1567: the merge keeps every al-runner kill it did not send to BC, so the files behind those kills must be the same.
+  if (a.testSourceSha256 === undefined || a.testSourceSha256 !== b.testSourceSha256) {
+    source.push(
+      `the tests' AL source or app.json: testSourceSha256 ${a.testSourceSha256 ?? "absent"} vs ${b.testSourceSha256 ?? "absent"}`,
+    );
+  }
+  for (const side of ["app", "tests"] as const) {
+    const why = otherFilesDiffer(a, b, side);
+    if (why !== undefined)
+      source.push(`the ${side === "app" ? "app's" : "tests'"} other files: ${why}`);
   }
   // PR-177: `dependencySourceSha256` is NOT compared. A v3-versus-BC pair normally reads different
   // symbol builds; the merge records both and flags a difference (`dependency-symbols-differ`).

@@ -42,6 +42,7 @@ import type {
 import type { ConfirmGiven } from "./confirm";
 import type { DependencyReportSourceRecord } from "./dependency-report-source";
 import type { HangRefusedFile, PreprocExcludedFile, RefusedExcludedFile } from "./excluded-sites";
+import type { OtherFiles } from "./files-in-app";
 import type { HttpPolicySummary } from "./http-policy";
 import type { HybridDecisionRecord, HybridGiven } from "./hybrid-run";
 import type { IsolationChoiceRow } from "./isolation-auto";
@@ -1198,7 +1199,12 @@ export type RunEventInput =
       readonly durationMs: number;
       readonly answer: ChangedTestsAnswered;
     }
-  | { readonly type: "session-finished"; readonly elapsedMs: number };
+  | {
+      readonly type: "session-finished";
+      readonly elapsedMs: number;
+      /** R1567: see `SessionReport.otherFiles`. At the end, since a change during the run makes them "not known". */
+      readonly otherFiles?: OtherFiles;
+    };
 
 export type RunEvent = RunEventInput & Base;
 

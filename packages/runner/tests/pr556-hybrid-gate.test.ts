@@ -4,7 +4,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import type { ScopeFacts } from "../src/confirm";
-import { ConfirmFlagsMismatchError } from "../src/confirm";
+import { ConfirmFlagsMismatchError, ConfirmSourceMismatchError } from "../src/confirm";
 import {
   HYBRID_SAFE_NOTE_TAGS,
   HybridBackendNotBcdevError,
@@ -276,6 +276,8 @@ const scope: ScopeFacts = {
   testsOnly: [],
   excludeTests: [],
   sourceSha256: "src",
+  testSourceSha256: "tests",
+  otherFiles: { app: { "a.rdlc": "1" }, tests: {} },
   dependencySourceSha256: undefined,
   identityScheme: 2,
 };
@@ -333,11 +335,14 @@ describe("checkHybridRun (R1, R2, R4-R6) and provenConfiguration (R3)", () => {
     expect(run(facts())()).toBe(provenKey);
   });
   // Red: add any key to hybrid-proven-configs.json.
-  test("R1528: the shipped list stays empty while the gate does not compare the app's other files", () => {
-    expect(
-      SHIPPED,
-      "R1528 first: the hybrid gate must compare layouts, translations and resources with the al-runner report's before any configuration is added",
-    ).toEqual([]);
+  test("the shipped list stays empty until a configuration is proven", () => {
+    expect(SHIPPED, "a configuration enters this list only with its proof (R1279)").toEqual([]);
+  });
+  test("R1528: an edited layout, translation or resource refuses, and so does a report that does not record them", () => {
+    const other = (otherFiles: ScopeFacts["otherFiles"]) =>
+      run(alt("bc", "scope", { ...scope, otherFiles }));
+    expect(other({ app: { "a.rdlc": "2" }, tests: {} })).toThrow(ConfirmSourceMismatchError);
+    expect(other(undefined)).toThrow(ConfirmSourceMismatchError);
   });
   test("an empty proven list refuses every input", () => {
     expect(() => provenConfiguration(facts(), ["28.4"], [])).toThrow(
