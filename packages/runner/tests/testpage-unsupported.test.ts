@@ -234,9 +234,7 @@ describe("unsupportedCoverageNote names the TestPage cause (R69)", () => {
   const PERMISSIONS = 'permissions diagnosis: … BC\'s own words: "…prevented the action."';
 
   test("keeps the generic wording when no covering test hit the refusal", () => {
-    expect(unsupportedCoverageNote(["T.A"], new Map(), new Map())).toStartWith(
-      "no passing test:",
-    );
+    expect(unsupportedCoverageNote(["T.A"], new Map(), new Map())).toStartWith("no passing test:");
   });
 
   test("names the TestPage cause and appends BC's words verbatim", () => {
@@ -277,8 +275,6 @@ describe("unsupportedCoverageNote names the TestPage cause (R69)", () => {
 
   // The existing two-argument call sites must keep their exact behaviour.
   test("is backward compatible with the two-argument R35 call shape", () => {
-    expect(unsupportedCoverageNote(["T.A", "T.B"], new Map())).toStartWith(
-      "no passing test:",
-    );
+    expect(unsupportedCoverageNote(["T.A", "T.B"], new Map())).toStartWith("no passing test:");
   });
 });
