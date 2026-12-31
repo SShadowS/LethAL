@@ -1995,8 +1995,8 @@ export const V3_STALE_BUFFER_NOTE =
 /**
  * PR-396: a FAILED row under a mutant whose message holds #8721's text becomes `error` (a runner error, kept text plus
  * `V3_STALE_BUFFER_NOTE`), so it kills nothing. It deliberately carries no `V3_NOT_RUN_SUFFIX`: PR-144's recheck would
- * re-run it alone, where #8721 fails the same way and the false kill would be "recovered". Remove when a gated `current`
- * carries #8801 (M13065 passes under v3 on it).
+ * re-run it alone, where #8721 fails the same way and the false kill would be "recovered". Remove when every al-runner build
+ * that LethAL allows passes the repro (R1201): leg C's `stale-buffer-served` records it per build.
  */
 export function staleBufferGuard(v: TestVerdict): TestVerdict {
   if (v.outcome !== "fail" || !(v.failureMessage ?? "").includes(V3_STALE_BUFFER_TEXT)) return v;

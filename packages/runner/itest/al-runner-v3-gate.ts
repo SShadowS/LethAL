@@ -19,6 +19,8 @@ import {
   ENTRY_CARRY_PREFIX,
   LOGIN_REPLAY_FACT_ID,
   REFUSAL_CAUSE_FACT,
+  STALE_BUFFER_FACT,
+  STALE_BUFFER_OLDER_PREFIX,
   STOP_EARLIER_KILLER_FACT,
   STOP_GROUPS_FACT,
   TAIL_CUT_FACT,
@@ -683,9 +685,11 @@ export const V3_DEFECT_FACTS = [
  * `V3_CAPABILITY_FACTS`; a `diverged` only prints `al-runner-v3-login-replay-absent` or `-differs`, `unmeasurable` is an infra-fail).
  * R1461: 61, the warn fact `refusal-cause-parses` (`REFUSAL_CAUSE_FACT`, in `V3_WARN_FACTS`; read from `tail-cut-keeps-rows`'
  * `midD` answer, so no new daemon; a `diverged` only prints `al-runner-v3-refusal-cause-moved`: the banner then lists
- * those tests as "cause not recognised").
+ * those tests as "cause not recognised"). R1201: 62, the fact `stale-buffer-served` (`STALE_BUFFER_FACT`, gate-only, outside
+ * `V3_CAPABILITY_FACTS`; a build from before the fix that raises prints `al-runner-v3-stale-buffer-raises`, any other
+ * `diverged` is a gate-fail).
  */
-export const V3_LEG_C_FACTS = 61;
+export const V3_LEG_C_FACTS = 62;
 
 /** F4 (R639): leg C's per-fact log line, with `measured` whole. */
 export const legCFactLine = (f: {
@@ -814,6 +818,14 @@ export function classifyLegC(
       // PR-342: a build without #8564 (or with a stop PR-256 cannot read) keeps `alRunnerV3.stopGroups` refused,
       // through its record; the flag is off by default, so it costs the build nothing.
       lines.push(`al-runner-v3-stop-groups-off: ${f.fact}: diverged${m}`);
+    } else if (
+      f.fact === STALE_BUFFER_FACT &&
+      f.verdict === "diverged" &&
+      f.measured?.startsWith(STALE_BUFFER_OLDER_PREFIX) === true
+    ) {
+      // R1201: known on every build before add508f78, and `staleBufferGuard` holds such a row. On a later build a raise
+      // means the fix went away: the last branch fails the gate.
+      lines.push(`al-runner-v3-stale-buffer-raises: ${f.fact}${m}`);
     } else if (f.fact === LOGIN_REPLAY_FACT_ID && f.verdict === "diverged") {
       // PR-918: never fails the gate; `loginReplayFor` reads the record, and the flag stays refused unless it reads `matches`.
       const code = (f.measured ?? "").startsWith(LOGIN_REPLAY_ABSENT_PREFIX)
