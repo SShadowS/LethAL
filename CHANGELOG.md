@@ -11,6 +11,11 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 
 ## [Unreleased]
 
+**What you must do once after this update** (R1532, R1541, R1573): start one new full `lethal run` for each project, without
+`--resume`. LethAL's own names for the mutants, and the hashes by which it knows an edited test, are made in a new way, so `--resume`,
+`--changed-tests` and `lethal verify` refuse a run of an older version; after the new run, later runs can use it again. If you
+keep a file of equivalence marks, check each mark against the new report, and then set `"identityScheme": 51` in that file.
+
 ### Added
 
 - **`lethal run --changed-tests`: did an edit of the tests lose a kill?** On al-runner v3 only. It compares today's tests with
@@ -29,6 +34,17 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 
 ### Changed
 
+- **The letter case of AL source no longer changes the mutants; identity scheme 51** (R1532). `A AND B`, `procedure P():
+  INTEGER` and `var X: byte` now give the same mutants as their usual spelling, and a `Local procedure` is reported as
+  local. Runs stored under scheme 50 are not carried: `--resume-run` refuses one by name, `--skip-known-survivors` runs its
+  survivors again, and marks files need `"identityScheme": 51`.
+- **Fewer mutants that do not compile** (R1533): `swap-rec-xrec` leaves the field argument of `SetLoadFields`,
+  `AreFieldsLoaded`, `SetAutoCalcFields`, `GetRangeMin`, `GetRangeMax`, `FieldActive`, `SetAscending` and the first one of
+  `CopyFilter` alone, also behind a comment or a pragma, and `shift-integer` no longer makes `B := 256` for a `Byte` or
+  `C := 65536` for a `Char`.
+- **Fewer mutants that no test can kill** (R1534): `swap-rec-xrec` refuses reads that are the same on both records
+  (`Names`, `Ordinals`, `FieldNo`, `FieldName`, `TableName`, `TableCaption`, `MaxStrLen`), and `empty-block` refuses a body
+  that holds only `#pragma`, `#region` or `#endregion` lines.
 - **`--resume` and `--resume-run` refuse after an edit of the app** (R1565), and name the files that changed. Before, a resume kept an old
   survivor whose own procedure was unchanged, and such a survivor could be wrong. Undo the edit to keep the verdicts, or start without the
   flag. The warning `resume-source-changed` is gone. A log or a report in the app folder no longer counts as an edit. A mutant that the

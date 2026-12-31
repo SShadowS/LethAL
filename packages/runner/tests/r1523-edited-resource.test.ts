@@ -747,14 +747,15 @@ describe("R1523: a store the LethAL before it wrote", () => {
     store.close();
   });
 
-  // The old run measured the very files `world` writes, so only the missing record can stop the reuse.
+  // The old run measured the very files `world` writes, and is given this build's identity scheme, so only the missing
+  // record can stop the reuse.
   test("it lends nothing: history runs every survivor again, a resume is refused with the way on", async () => {
     const store = new ResultsStore(await oldStore());
     const run = await world(store);
     await run("strict", true); // run 2, for this folder's config fingerprint and server; never finished, so history skips it
     const here = (finished: string) =>
       store.db.run(
-        `UPDATE runs SET project_path = ?, finished_at = ${finished}, (config_fingerprint, resource_key) = (SELECT config_fingerprint, resource_key FROM runs WHERE id = 2) WHERE id = 1`,
+        `UPDATE runs SET project_path = ?, finished_at = ${finished}, (config_fingerprint, resource_key, identity_scheme) = (SELECT config_fingerprint, resource_key, identity_scheme FROM runs WHERE id = 2) WHERE id = 1`,
         [run.dirs.projectDir],
       );
     here("NULL");

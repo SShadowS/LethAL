@@ -233,10 +233,13 @@ describe("writeInstrumentedProject", () => {
   local procedure LocalP() begin
     Y := 2;
   end;
+  Local procedure CapitalP() begin
+    Y := 3;
+  end;
 }`;
       const root = wrapRoot(parseAL(src));
       const assigns = findAll(root, ALNodeKind.assignment_statement);
-      if (assigns.length !== 2) throw new Error(`expected 2 assignments, got ${assigns.length}`);
+      if (assigns.length !== 3) throw new Error(`expected 3 assignments, got ${assigns.length}`);
       const specs: MutationSpec[] = assigns.map((a, i) => ({
         operatorName: "op.flip",
         operatorVersion: "1.0.0",
@@ -263,6 +266,7 @@ describe("writeInstrumentedProject", () => {
       );
       expect(byProc.get("PublicP")).toBe("public");
       expect(byProc.get("LocalP")).toBe("local");
+      expect(byProc.get("CapitalP")).toBe("local"); // R1532
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
