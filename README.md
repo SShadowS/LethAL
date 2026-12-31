@@ -192,8 +192,6 @@ card demo is in [examples/gift-card/README.md](examples/gift-card/README.md#run-
   al-runner it starts, and ignores any `ALRUNNER_LOGIN_REPLAY*` variable in your own environment. Since then,
   `"alRunnerV3": { "loginReplay": true }` turns it on, as an experiment (R1182, R1469). On one large project it changed no
   verdict, but it did not make the run faster, so it stays off.
-  At the moment LethAL refuses `"loginReplay": true` on al-runner builds from edge-3d397c152 on: the run stops with
-  `al-runner-v3-login-replay-unsupported` before it measures anything (R1518). Normal runs are not affected.
 - **`"isolation"` in the `alRunnerV3` section says what the tests of one codeunit share.** Under `test`, they run together
   and keep the codeunit's global variables from test to test. Under `method`, each test runs alone. The default, `auto`,
   chooses per test codeunit: it stays on `test` unless `method` passes strictly more tests at baseline (R1269).
