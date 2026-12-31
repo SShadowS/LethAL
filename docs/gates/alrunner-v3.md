@@ -863,6 +863,12 @@ no unit test covers it. A set that has to change is pre-committed on this page f
   above `current`; once a newer release is `current` it is never a candidate again, so its record is final. When
   an older candidate passes after a newer one's `infra-fail`, the log says so (`<tag>: passed after <newer tag> was
   not judged (infra-fail) today`): the newer release has no verdict yet.
+- **An edge is the build its name says ([[R1578]]).** `--edge` downloads right after it reads the release's name, before
+  any re-gate of `current`. A binary whose `--version` names another commit is refused
+  (`al-runner-v3-edge-name-mismatch`): nothing gated, nothing kept, not marked seen, and the next run tries again.
+- `--edge-saved <dir>/edge-<commit>` ([[R1578]]) is `--edge` on a saved download: the folder holds the Linux tarball and
+  SHA256SUMS, and its name is the caller's word for the build. The checksum and the version line are checked as in
+  `--edge`, and so is everything after them. The folder is only read.
 - `--edge-rejudge <edge sha>` (R639) re-gates a KEPT edge binary at `.gated`'s current commit, never a new
   download, and never reads or writes `edge.last-seen`.
   - It refuses by name (`al-runner-v3-edge-rejudge-refused`) when `failed/edge-<sha>@<commit>` exists at all, or a
