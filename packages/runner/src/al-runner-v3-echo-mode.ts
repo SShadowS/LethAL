@@ -1271,8 +1271,9 @@ export function judgeDaemonCache(
   warmShas: Readonly<Record<string, string>> | undefined,
 ): string | undefined {
   if (cache === undefined) return "the daemon's own cache folder was not listed after it closed";
-  if (!cache.top.some((t) => t !== "dotnet-sidecar"))
-    return "the daemon's own cache holds no compile cache entry (nothing but dotnet-sidecar/)";
+  // R1581: `artifacts/` is there before the daemon starts (the service file), so it proves nothing either.
+  if (!cache.top.some((t) => t !== "dotnet-sidecar" && t !== "artifacts"))
+    return "the daemon's own cache holds no compile cache entry (nothing but dotnet-sidecar/ and artifacts/)";
   if (!cache.hasRun) return "the daemon's own cache has no dotnet-sidecar/run/";
   const want = Object.entries(warmShas ?? {});
   if (want.length === 0) return "the warm step recorded no embedded build to compare with";
@@ -1554,6 +1555,11 @@ export interface EchoModeDeps {
     daemonCache: string,
     warmState: EchoCacheState | undefined,
   ) => Promise<string | undefined>;
+  /**
+   * R1581: puts the service file of the BC build into a cache before a daemon starts on it (`putServiceFile`). Returns the
+   * fault text, or `undefined`. Required: a probe without it would be refused every .NET call by al-runner.
+   */
+  readonly putServiceFile: (cache: string) => Promise<string | undefined>;
   /** Lists the cache. Default: the real one (`inspectCache`). */
   readonly inspectCache?: (cache: string) => Promise<EchoCacheState>;
   /** `realpath` for the judge. Default `safeRealpath`. */
@@ -1781,6 +1787,9 @@ export async function runEchoModeProbe(
     join(root, "warm-bin"),
   );
   if ("fault" in warmBin) return { ...stub(warmBin.fault, warmBin.evidence), fingerprint };
+  // R1581: no service file, no daemon: both keys read unmeasurable, by name.
+  const serviceFault = await deps.putServiceFile(warmCache);
+  if (serviceFault !== undefined) return { ...stub(serviceFault), fingerprint };
   // The warm step: the copy, the same folders (review S2: the probe app may need them to compile), NO sidecar, its own cache.
   let warmAnswer: EchoModeAnswer | undefined;
   const warmNonce = nonce();
@@ -1823,7 +1832,9 @@ export async function runEchoModeProbe(
     const daemonCache = join(cacheRoot, `d${k}`);
     let prepareFault: string | undefined;
     try {
-      prepareFault = await prepare(warmCache, daemonCache, afterWarm);
+      prepareFault =
+        (await prepare(warmCache, daemonCache, afterWarm)) ??
+        (await deps.putServiceFile(daemonCache));
     } catch (err) {
       prepareFault = `preparing ${daemonCache} threw: ${String(err)}`;
     }
