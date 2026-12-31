@@ -4774,14 +4774,17 @@ linuxOnly("R1586: the way back", () => {
   // Red: publish without a look at the marks.
   test("a row that was not published before --back stays here until the mark is closed", async () => {
     const sent: string[] = [];
+    let network = false;
     const w = await world({
       publish: async (e) => {
+        if (!network) throw new Error("no network");
         sent.push(...e.map((x) => x.id));
         return { published: e.map((x) => x.id), refused: [] };
       },
     });
     expect(await edgeOnce(w.ahead)).toBe("pass");
-    expect(existsSync(at("gated-builds.jsonl"))).toBe(true);
+    expect(w.logs()).toContain("gated-builds publish failed, next run retries: Error: no network");
+    network = true;
     await goBack(w.deps, { ...word, folder: OLD });
     resetMustRead();
     await publishPending(w.deps);
