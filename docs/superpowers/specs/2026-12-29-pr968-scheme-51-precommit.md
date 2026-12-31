@@ -15,6 +15,10 @@ mutant, by file, operator, span, identity tuple and ordinal:
 
 So no frozen leg loses a mutant, and none can be named here.
 
+**Compared again on 2026-12-31,** still before any gate, because master had changed operator files and fixture comments: master 44fccd981 and
+the branch with that master merged in. 251 projects, 22 of them with nothing to mutate on both sides: identical. The partner project's
+checkout: the same one mutant goes away, and nothing else moves.
+
 ## What proves the change, since the gates cannot
 
 No fixture has these shapes. A green gate shows only that nothing else moved. The proof is:
