@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**40 of 1537 records have work left (`tracked: PR-NNN` names the coord task).**
+**41 of 1538 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -1585,6 +1585,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1572** · al-runner builds before 2026-12-19 could report a false kill where XML content is an empty text; Business Central agrees with the newer builds · [R1572.md](docs/roadmap/R1572.md) · closed 2026-12-31 — the survivors are right and the old kills were false; al-runner fixed the cause upstream…
 - **R1573** · An edited resource, layout or translation of the test app was in no test's digest, so `verify` could take its test for unchanged · [R1573.md](docs/roadmap/R1573.md) · done (3f8ca1d07)
 - **R1575** · The heat stop read `acpitz`, which shows about 5 C less than the processor package, so it saw no reading at the limit where the package had two · [R1575.md](docs/roadmap/R1575.md) · done (f1335abc9)
+- **R1576** · The event stream of a run with equivalence marks had a field that our published stream schema forbids · [R1576.md](docs/roadmap/R1576.md) · tracked: PR-1007
 
 ---
 

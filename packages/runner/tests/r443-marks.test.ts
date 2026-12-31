@@ -30,6 +30,7 @@ import {
 } from "../src/report";
 import { numberingDigestOf, serializeKey, twinSiteOf } from "../src/selection";
 import { ResultsStore } from "../src/store";
+import { conformsTo } from "./helpers/json-schema-subset";
 import { removeScratchDir } from "./helpers/scratch";
 
 /**
@@ -161,6 +162,7 @@ interface RunOpts {
   readonly only?: readonly string[];
   readonly lines?: readonly LineRange[];
   readonly emit?: (e: RunEvent) => void;
+  readonly extra?: Partial<Parameters<typeof runSession>[0]>;
 }
 
 async function world(files: Readonly<Record<string, string>>) {
@@ -184,6 +186,7 @@ async function world(files: Readonly<Record<string, string>>) {
       ...(o.only !== undefined ? { only: o.only } : {}),
       ...(o.lines !== undefined ? { lines: o.lines } : {}),
       ...(o.emit !== undefined ? { emit: [o.emit] } : {}),
+      ...o.extra,
     });
   const write = (p: string, text: string) => Bun.write(join(projectDir, p), text);
   return { run, write };
@@ -744,6 +747,43 @@ describe("R1568: the report counts the marks that were made on another version o
     expect(() =>
       parse({ ...mark, sourceSha256: "a".repeat(64) }, { ...mark, sourceSha256: "b".repeat(64) }),
     ).toThrow(/duplicate key/);
+  });
+});
+
+describe("R1576: the event stream of a run with marks follows the published schema", () => {
+  test("a run with marks and every narrowing: each event conforms to stream-v1", async () => {
+    const w = await world({
+      "A_Twin.Table.al": table('table 50100 "Twin"', [TWIN]),
+      "B_Other.Codeunit.al": codeunit('codeunit 50101 "Other"', [TWIN]),
+    });
+    const first = await w.run();
+    const a = one(twinsOf(first, "A_Twin.Table.al"), "the table's mutant");
+    const lines = [{ file: "A_Twin.Table.al", start: 1, end: 20 }];
+    const events: RunEvent[] = [];
+    const report = await w.run({
+      marks: [markFor(first, a)],
+      only: ["*.al"],
+      lines,
+      emit: (e) => events.push(e),
+      extra: {
+        exclude: ["B_*.al"],
+        operators: [OP],
+        testsOnly: ["**"],
+        stopHungSessions: true,
+        changedSince: { ref: "main", mergeBase: "0".repeat(40), untrackedFiles: [] },
+      },
+    });
+    // Not a vacuous stream: the mark was applied and a mutant was scored.
+    expect(matchedSites(report)).toEqual([`A_Twin.Table.al @${a.line}`]);
+    expect(events.map((e) => e.type)).toContain("mutant-scored");
+    const configured = events.find((e) => e.type === "run-configured");
+    for (const k of ["only", "exclude", "operators", "lines", "testsOnly", "stopHungSessions"])
+      expect(configured, k).toHaveProperty(k);
+    const schema = JSON.parse(
+      await Bun.file(join(import.meta.dir, "../../../schemas/stream-v1.schema.json")).text(),
+    );
+    for (const e of events)
+      expect(conformsTo(schema, JSON.parse(JSON.stringify(e))), e.type).toEqual([]);
   });
 });
 

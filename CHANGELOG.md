@@ -126,6 +126,9 @@ keep a file of equivalence marks, check each mark against the new report, and th
 
 ### Fixed
 
+- **A `--progress-out` file of a run with equivalence marks follows our stream schema again** (R1576). The `run-configured` event
+  carried all marks in a field that `schemas/stream-v1.schema.json` does not allow. The event no longer has it; the report lists the
+  marks as before.
 - **One mutant no longer stops a whole al-runner v3 run** (R1566). A mutant whose tests are all refused has a limit of its own
   (9 refused requests, then it ends as an error). Its refusals also counted toward the limit that stops the session, so one
   refusal more, of any mutant, could end the run. Now they do not. Three such mutants in a row, with none measured between
