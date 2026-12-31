@@ -1311,7 +1311,8 @@ export const CAVEAT_INTERPRETATIONS: Record<Caveat, Interpretation> = {
       "not ended. `recheckUnfinished.withheld` counts kills that still read `error`, and `recheckUnfinished.shaped` counts " +
       "survivors that a recheck can still turn into kills. Without `stoppedBy`, it was saved before the rechecks, and the final " +
       "report replaces it: if the run is no longer going, it was ended from outside. With `stoppedBy`, that ended the " +
-      "rechecks. Either way the run is not finished, and `--resume` repeats what is missing.",
+      "rechecks. Either way the run is not finished, and `--resume` repeats what is missing. A `--changed-tests` run, and a run " +
+      "whose rows are all `error`, cannot be resumed: run it again.",
     entailedNegative:
       "Not a wrong verdict: a recheck only turns these `error` and `survived` rows into kills. So the score can still move, and " +
       "nothing should be compared with this report.",
@@ -5418,20 +5419,27 @@ export function notRunCausesLines(r: Pick<SessionReport, "notRunCauses">): strin
 
 /** `reportPath`: the file `--out` names, for a list that is cut short. */
 /** R1587: the first line of a report whose rechecks have not ended. */
-function recheckUnfinishedLine(u: RecheckUnfinished): string {
+function recheckUnfinishedLine(u: RecheckUnfinished, r: SessionReport): string {
+  // A resume finds a run by a row it can carry, and it carries no `error` row and no `known-survivor`.
+  const goOn =
+    r.changedTests !== undefined
+      ? RUN_AGAIN
+      : r.mutants.some((m) => m.verdict !== "error" && m.verdict !== "known-survivor")
+        ? "Run again with --resume to repeat them."
+        : "Run it again from the start: it has no row that --resume can carry over.";
   const open = `${u.withheld} withheld kill(s) still read as error and ${u.shaped} survivor(s) wait for a recheck`;
   if (u.stoppedBy === undefined)
-    return `NOT FINAL: this report was saved before the rechecks; ${open}. The final report replaces it. If the run is no longer going, continue it with --resume (R1587).`;
+    return `NOT FINAL: this report was saved before the rechecks; ${open}. The final report replaces it. If the run is no longer going: ${goOn} (R1587)`;
   // A resume meets the same limit again, so say what moves it.
   const help = u.stoppedBy.startsWith("the memory guard")
     ? " It can stop at the same place again: use fewer lanes (--workers) or give it more memory."
     : "";
-  return `NOT FINAL: the rechecks were ended by ${u.stoppedBy}; ${open}. Run again with --resume to repeat them.${help} (R1587)`;
+  return `NOT FINAL: the rechecks were ended by ${u.stoppedBy}; ${open}. ${goOn}${help} (R1587)`;
 }
 
 export function renderConsole(r: SessionReport, reportPath?: string): string {
   const lines: string[] = [];
-  if (r.recheckUnfinished !== undefined) lines.push(recheckUnfinishedLine(r.recheckUnfinished));
+  if (r.recheckUnfinished !== undefined) lines.push(recheckUnfinishedLine(r.recheckUnfinished, r));
   if (!r.authoritative) {
     lines.push(`[backend: ${r.backend} — mock runtime, indicative]`);
   }
@@ -6113,7 +6121,7 @@ export function renderConsole(r: SessionReport, reportPath?: string): string {
             : "SIGNAL (SIGTERM, SIGINT or SIGHUP)";
     lines.push(
       r.recheckUnfinished !== undefined
-        ? `STOPPED BY ${by} AFTER THE MAIN PASS: every mutant was scored, so the stop left nothing unscheduled. Only a recheck was cut short or not started; --resume repeats it (PR-277, R1587).`
+        ? `STOPPED BY ${by} AFTER THE MAIN PASS: every mutant was scored, so the stop left nothing unscheduled. Only a recheck was cut short or not started; the first line says how to repeat it (PR-277, R1587).`
         : `STOPPED BY ${by} AFTER THE MAIN PASS: every mutant was scored and no recheck was left open; the run is finished and there is nothing to resume (PR-277).`,
     );
   } else if (r.timeBudget !== undefined) {
@@ -6280,6 +6288,6 @@ export function refuseUnfinishedRecheck(
 ): void {
   if (r.recheckUnfinished === undefined) return;
   throw new Error(
-    `recheck-unfinished: ${who} is not a final report: its rechecks have not ended, so kills in it still read as error or survived. Continue that run with --resume, and use the report it writes (R1587).`,
+    `recheck-unfinished: ${who} is not a final report: its rechecks have not ended, so kills in it still read as error or survived. Continue that run with --resume, or run it again if it cannot be resumed, and use the report that writes (R1587).`,
   );
 }

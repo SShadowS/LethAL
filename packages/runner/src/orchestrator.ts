@@ -14443,7 +14443,8 @@ async function runSessionBody(
   const recheckStoppedBy = stopNameOf(timeBudget) ?? withheldRun?.stoppedBy ?? shapedStoppedBy;
   const withheldOpen = withheldRun === undefined ? 0 : openWithheld(collectedEvents);
   const recheckUnfinished: RecheckUnfinished | undefined =
-    recheckStoppedBy !== undefined && withheldOpen + shapedOpen > 0
+    // A run stopped in its main pass is unfinished anyway, and says so itself (`time-budget-reached`).
+    mainPassFinished && recheckStoppedBy !== undefined && withheldOpen + shapedOpen > 0
       ? { withheld: withheldOpen, shaped: shapedOpen, stoppedBy: recheckStoppedBy }
       : undefined;
   // PR-277: a signal that came after the main pass's last check (during the recheck, or just before it) still makes

@@ -2474,6 +2474,9 @@ describe("exitCodeForReport (R190)", () => {
       exitCodeForReport(report({ quarantined: { reason: "x" }, caveats: ["all-errors"] })),
     ).toBe(QUARANTINED_EXIT_CODE);
   });
+  test("R1587: a run whose rechecks were stopped is not complete: 7, also with no spent time budget", () => {
+    expect(exitCodeForReport(report({ caveats: ["recheck-unfinished"] }))).toBe(7);
+  });
   test("the two codes are distinct from each other and from the plain error exit", () => {
     expect(new Set([0, 1, QUARANTINED_EXIT_CODE, NOTHING_SCORED_EXIT_CODE]).size).toBe(4);
   });

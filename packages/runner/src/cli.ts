@@ -7961,8 +7961,12 @@ export function exitCodeForReport(
   if (report.quarantined !== undefined) return QUARANTINED_EXIT_CODE;
   if (report.validity.caveats.includes("prune-audit-mismatch"))
     return PRUNE_AUDIT_MISMATCH_EXIT_CODE;
+  // R1587: a guard can end a recheck's own session, which leaves this one no `time-budget-reached`.
+  const stopped = (["time-budget-reached", "recheck-unfinished"] as const).some((c) =>
+    report.validity.caveats.includes(c),
+  );
   if (report.changedTests !== undefined) {
-    if (report.validity.caveats.includes("time-budget-reached")) return TIME_BUDGET_EXIT_CODE;
+    if (stopped) return TIME_BUDGET_EXIT_CODE;
     // Its answers count although they have no row, so "all-errors" (rows only) does not speak for it.
     const decided = changedTestsOutcome(report.changedTests);
     return decided === "answered"
@@ -7972,7 +7976,7 @@ export function exitCodeForReport(
         : NO_MUTABLE_LINES_EXIT_CODE;
   }
   if (report.validity.caveats.includes("all-errors")) return NOTHING_SCORED_EXIT_CODE;
-  if (report.validity.caveats.includes("time-budget-reached")) return TIME_BUDGET_EXIT_CODE;
+  if (stopped) return TIME_BUDGET_EXIT_CODE;
   if (failOnSurvivors && (changedLineSurvivors(report, accept)?.counted.length ?? 0) > 0) {
     return SURVIVORS_ON_CHANGED_LINES_EXIT_CODE;
   }

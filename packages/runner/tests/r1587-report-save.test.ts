@@ -1,6 +1,7 @@
 // R1587: how `--out` is written, and who refuses a report whose rechecks have not ended.
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
+  chmodSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -85,6 +86,40 @@ describe("R1587: --out", () => {
     expect(readFileSync(join(dir, "r.json"), "utf8")).toBe("last night");
     expect(lines.join()).toContain("exists");
   });
+
+  test("a folder is refused at the start; a link to a file that is not there yet stays a link", async () => {
+    expect(() => checkOutPath(dir, say)).toThrow(/it is a folder/);
+    symlinkSync(join(dir, "later.json"), join(dir, "link.json"));
+    checkOutPath(join(dir, "link.json"), say);
+    await reportSaver(join(dir, "link.json"), join(dir, "s.sqlite"))(report(5), "final", 1);
+    expect(lstatSync(join(dir, "link.json")).isSymbolicLink()).toBe(true);
+    expect(read(join(dir, "later.json"))).toEqual({ n: 5 });
+  });
+
+  test.skipIf(process.platform === "win32")(
+    "the file keeps its rights, and a writable file in a read-only folder is still written",
+    async () => {
+      const sub = join(dir, "sub");
+      const out = join(sub, "r.json");
+      mkdirSync(sub);
+      writeFileSync(out, "old", { mode: 0o600 });
+      const save = reportSaver(out, join(dir, "s.sqlite"));
+      await save(report(6), "first", 1);
+      expect([statSync(out).mode & 0o777, read(out)]).toEqual([0o600, { n: 6 }]);
+      chmodSync(sub, 0o555);
+      try {
+        checkOutPath(out, say);
+        await save(report(7), "final", 1);
+        expect(read(out)).toEqual({ n: 7 });
+        chmodSync(out, 0o400);
+        // Root may write anything, so only another user sees this refusal.
+        if (process.getuid?.() !== 0)
+          expect(() => checkOutPath(out, say)).toThrow(OutNotWritableError);
+      } finally {
+        chmodSync(sub, 0o755);
+      }
+    },
+  );
 
   test("a write that fails at the end: the report is beside the store, and the error names it", async () => {
     mkdirSync(join(dir, "gone"));

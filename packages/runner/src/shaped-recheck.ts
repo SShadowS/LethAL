@@ -206,14 +206,14 @@ export async function runShapedRecheck(d: ShapedRecheckDeps): Promise<ShapedRech
       ...(detail !== "" ? { detail } : {}),
     });
   };
-  const failed = (why: string): ShapedRecheckSummary => {
+  const failed = (why: string, stoppedBy?: string): ShapedRecheckSummary => {
     left();
     // R1587: a stopped recheck leaves the run unfinished, so a resume repeats it; one that failed by itself does not.
-    const signalled = fired(d.stopSignal) || fired(d.abort);
+    const ended = fired(d.stopSignal) || fired(d.abort) || stoppedBy !== undefined;
     d.emit({
       type: "warning",
       code: SHAPED_RECHECK_FAILED_CODE,
-      message: `[lethal] ${SHAPED_RECHECK_FAILED_CODE}: the shaped-survivor recheck did not finish (${why}); ${targets.length} survivor(s) stay survived (PR-537). ${signalled ? "The run is not finished: --resume repeats the recheck (R1587)." : "The main pass is complete, so --resume does not repeat the recheck; a new run does (R1505)."}`,
+      message: `[lethal] ${SHAPED_RECHECK_FAILED_CODE}: the shaped-survivor recheck did not finish (${why}); ${targets.length} survivor(s) stay survived (PR-537). ${ended ? "The run is not finished; the report's first line says how to repeat the recheck (R1587)." : "The main pass is complete, so --resume does not repeat the recheck; a new run does (R1505)."}`,
     });
     const s = finished({
       targets: targets.length,
@@ -222,7 +222,9 @@ export async function runShapedRecheck(d: ShapedRecheckDeps): Promise<ShapedRech
       elapsedMs: monoNow() - startedMs,
       skipped: `failed: ${why}`,
     });
-    return signalled ? { ...s, open: targets.length } : s;
+    return ended
+      ? { ...s, open: targets.length, ...(stoppedBy !== undefined ? { stoppedBy } : {}) }
+      : s;
   };
   let result: NestedRecheckResult;
   try {
@@ -251,6 +253,9 @@ export async function runShapedRecheck(d: ShapedRecheckDeps): Promise<ShapedRech
     return failed(err instanceof Error ? err.message : String(err));
   }
   if (fired(d.stopSignal)) return failed("a SIGTERM, SIGINT or SIGHUP stopped it");
+  // R1587: before rule (d): a session a guard ended before its first row names no build, which reads as a mismatch.
+  if (result.stoppedBy !== undefined && result.rows.length === 0)
+    return failed(`${result.stoppedBy} stopped it before its first row`, result.stoppedBy);
   // PR-144's rule (d): the same build, and a value missing on either side is a mismatch.
   const mismatch = ruleDSameBuild(d.main, result.identity);
   if (mismatch !== undefined) return failed(mismatch);

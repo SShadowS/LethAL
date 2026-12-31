@@ -2,7 +2,19 @@
  * R1587: how `lethal run` writes `--out`. A report is written under a new name and renamed, so a reader never finds half of
  * one, and the report saved after the main pass is only ever replaced by a whole one.
  */
-import { existsSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  closeSync,
+  existsSync,
+  lstatSync,
+  openSync,
+  readlinkSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import type { SessionReport } from "./report";
 
@@ -28,8 +40,14 @@ const text = (e: unknown): string => (e instanceof Error ? e.message : String(e)
 
 /** The file a rename would replace, links followed; undefined for a device or a pipe, which a rename would destroy. */
 function renameTarget(outPath: string): string | undefined {
-  if (!existsSync(outPath)) return resolve(outPath);
-  return statSync(outPath).isFile() ? realpathSync(outPath) : undefined;
+  const itself = lstatSync(outPath, { throwIfNoEntry: false });
+  if (itself === undefined) return resolve(outPath);
+  // A link to a file that is not there yet: that file is made, and the link stays.
+  if (itself.isSymbolicLink() && !existsSync(outPath))
+    return renameTarget(resolve(dirname(outPath), readlinkSync(outPath)));
+  const s = statSync(outPath);
+  if (s.isDirectory()) throw new Error("it is a folder");
+  return s.isFile() ? realpathSync(outPath) : undefined;
 }
 
 /** The new name a report is written under first. Listed with the run's own files (`runOutputPaths`). */
@@ -43,14 +61,27 @@ export function partialPathOf(outPath: string): string {
   return `${target ?? resolve(outPath)}.partial-${process.pid}`;
 }
 
+/**
+ * The folder takes no new name (it is read-only), or the file itself cannot be replaced (it is a mount of its own). The
+ * file was written in place before R1587, so it still is. Never for a full disk: that would destroy the first report.
+ */
+const NO_RENAME = new Set(["EACCES", "EPERM", "EROFS", "EBUSY"]);
+const onlyInPlace = (e: unknown, target: string): boolean =>
+  NO_RENAME.has(String((e as { code?: unknown }).code)) && existsSync(target);
+
 /** Before the run: `--out` can be written. A device or a pipe is neither opened nor written, only named. */
 export function checkOutPath(outPath: string, say: (line: string) => void): void {
   let target: string | undefined;
   try {
     target = renameTarget(outPath);
     if (target !== undefined) {
-      writeFileSync(partialPathOf(outPath), "");
-      rmSync(partialPathOf(outPath));
+      try {
+        writeFileSync(partialPathOf(outPath), "");
+        rmSync(partialPathOf(outPath));
+      } catch (e) {
+        if (!onlyInPlace(e, target)) throw e;
+        closeSync(openSync(target, "r+")); // writable, and not changed
+      }
     }
   } catch (e) {
     throw new OutNotWritableError(outPath, text(e));
@@ -72,12 +103,16 @@ export function writeReport(json: string, outPath: string): void {
     return;
   }
   const partial = partialPathOf(outPath);
+  // The file keeps its rights: a report holds source text, and one that only its owner could read stays so.
+  const mode = statSync(target, { throwIfNoEntry: false })?.mode;
   try {
-    writeFileSync(partial, json);
+    writeFileSync(partial, json, mode === undefined ? {} : { mode: mode & 0o777 });
+    if (mode !== undefined) chmodSync(partial, mode & 0o777);
     renameSync(partial, target);
   } catch (e) {
     rmSync(partial, { force: true });
-    throw e;
+    if (!onlyInPlace(e, target)) throw e;
+    writeFileSync(target, json);
   }
 }
 
@@ -87,10 +122,10 @@ export function reportSaver(
   dbPath: string,
 ): (report: SessionReport, which: "first" | "final", runId: number) => Promise<void> {
   return async (report, _which, runId) => {
-    // A device or a pipe gets one document, the one `runAndReport` writes last.
-    if (renameTarget(outPath) === undefined) return;
     const json = JSON.stringify(report, null, 2);
     try {
+      // A device or a pipe gets one document, the one `runAndReport` writes last.
+      if (renameTarget(outPath) === undefined) return;
       writeReport(json, outPath);
     } catch (e) {
       const beside = join(dirname(resolve(dbPath)), `lethal-report-run${runId}.json`);

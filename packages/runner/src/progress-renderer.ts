@@ -291,7 +291,7 @@ export function createProgressRenderer(
         }
         write(
           event.afterMainPass === true
-            ? `${head} AFTER THE MAIN PASS: every mutant was scored. The report's first lines say whether a recheck was left open; only then has --resume work to do (R1587).`
+            ? `${head} AFTER THE MAIN PASS: every mutant was scored. The report's first line says whether a recheck was left open, and how to repeat it (R1587).`
             : `${head}: ${why}${event.unscheduledCount} mutant(s) left out of this report, and ${event.batchesNotStarted} later batch(es) never started. ${changedTests ? RUN_AGAIN : "Run with --resume to continue."}`,
         );
         break;

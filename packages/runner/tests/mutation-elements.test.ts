@@ -479,6 +479,13 @@ describe("R1080: the HTML page", () => {
     expect(quarantined).not.toContain("secret-host");
   });
 
+  test("R1587: a report whose rechecks have not ended is no final score, also on a full run", async () => {
+    const html = await page(run("full", ["recheck-unfinished"]));
+    expect(html).toContain("This is not a final score.");
+    expect(html).toContain("rechecks have not ended");
+    expect(html).not.toContain("not a score for the whole project");
+  });
+
   test("R199: known survivors are named, every value is escaped, the not-run line is beside the score, and no validity is refused by name", async () => {
     const known = await page(
       run("narrowed", ["narrowed"], { counts: { noCoverage: 0, knownSurvivors: 3 } } as never),

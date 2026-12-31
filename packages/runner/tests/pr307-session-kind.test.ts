@@ -831,6 +831,30 @@ describe("PR-307: every path reads the setting from the one config load", () => 
     expect(existsSync(out)).toBe(false);
   });
 
+  test("R1587: runAndReport refuses an --out it cannot write before the run, and gives the session the writer", async () => {
+    const { root, parsed } = await cliProject({ ciSessionKind: "headless" });
+    let sessions = 0;
+    const at: (string | boolean)[] = [];
+    const out = join(root, "out.json");
+    const go = (outPath: string) =>
+      runAndReport(
+        { ...parsed, outPath },
+        {
+          ...deps(new PassingV3()),
+          runSession: async (cfg) => {
+            sessions += 1;
+            const report = await runSession(cfg);
+            at.push(existsSync(out)); // the session itself saved it, before it returned
+            return report;
+          },
+        },
+      );
+    await expect(go(root)).rejects.toThrow("out-not-writable:");
+    expect(sessions).toBe(0);
+    await go(out);
+    expect([sessions, at]).toEqual([1, [true]]);
+  });
+
   test("the entry `lethal run` and a campaign stage both call (runAndReport) refuses without it", async () => {
     const unset = await cliProject({});
     const refused = new PassingV3();

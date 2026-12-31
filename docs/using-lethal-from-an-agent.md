@@ -458,7 +458,7 @@ The `instead` column is guidance.
 | `1` | Error, including an argv the parse refuses. The message is on stderr. |
 | `3` | **Quarantined.** The run refused to vouch for its own verdicts. On `al-runner-v3` also: an error ended the run after its first verdict. `quarantined.reason` names the error and says whether the verdicts so far stand; `--resume` goes on from them. When it says they were taken back and none is left, `--resume` finds nothing to continue: run from scratch (R1432). |
 | `4` | **Nothing scored.** Every mutant errored; the run measured nothing. With `--changed-tests`: every answer is "not known", or a changed test does not pass and the others decide nothing. |
-| `7` | **Time budget reached.** `--time-budget` ran out; the report is partial, so run with `--resume` to continue (with a new `--progress-out` path: a resume refuses a file that already holds events, R1253). A `--changed-tests` run cannot be resumed: run it again. |
+| `7` | **Time budget reached.** `--time-budget` ran out; the report is partial, so run with `--resume` to continue (with a new `--progress-out` path: a resume refuses a file that already holds events, R1253). A `--changed-tests` run cannot be resumed: run it again. Also when the rechecks after the main pass were stopped (`recheckUnfinished`, R1587). |
 | `8` | **No mutable lines.** `--lines` or `--changed-since` kept no mutation site; nothing ran and no report is written (`--dry-run` exits `8` too). A CI can treat it as a pass, but only for the app code: changed tests are not measured. With `--changed-since` the message says how many test files changed, or that LethAL could not check. Lines whose sites LethAL refused (hang-capable, an undecided `#if`) exit `1`, not `8`. With `--operator` or `--exclude-operator` an earlier check can exit `1` first. `--changed-tests` exits `8` when no test changed (no report), and when the changed tests pass and decide nothing (with a report). |
 | `9` | **Survivors on the changed lines.** Only with `--fail-on-survivors`, which is refused (exit `1`) without `--lines` or `--changed-since`. Survivors that al-runner-v3 caveats are listed apart and do not count. Advisory by default. |
 | `10` | **Prune audit mismatch.** Only with the bcdev reach prune in mode `on`: an audit found a dropped test that failed under a mutation or reached its line, so every pruned survivor is an `error` (`prune-unchecked`) and the survivor list is not complete (`validity.caveats` carries `prune-audit-mismatch`). Quarantine (`3`) wins over it; it wins over `4`, `7` and `9`. |
@@ -591,7 +591,8 @@ is missing when the process simply ended.
 
 **A report with `recheckUnfinished`:** a withheld kill in it still reads `error`, and a survivor may turn out to be
 killed. Continue the run with `--resume`; it repeats only the rows without a final answer and the rechecks, and replaces
-`--out`. `campaign`, `confirm-merge`, `--confirm-from` and the hybrid commands refuse such a report. The final report
+`--out`. Two runs cannot be resumed and must be run again: a `--changed-tests` run, and one whose rows are all `error`. The
+first line of the console output says which it is. The exit code is `7` when something stopped the rechecks. `campaign`, `confirm-merge`, `--confirm-from` and the hybrid commands refuse such a report. The final report
 replaces the first one whole: LethAL writes it under a new name in the same folder and renames it. For a pipe or a
 device (`--out /dev/stdout`) only the final report is written.
 

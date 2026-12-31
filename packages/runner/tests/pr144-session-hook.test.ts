@@ -730,12 +730,15 @@ describe("PR-277: a stopped session skips the recheck; a signal abandons one in 
     const text = renderConsole(r.report);
     expect(text).toContain("STOPPED BY SIGNAL (SIGTERM, SIGINT or SIGHUP) AFTER THE MAIN PASS");
     expect(text).not.toContain("there is nothing to resume");
-    expect(text).toContain("--resume repeats it");
+    expect(text).toContain("Run again with --resume to repeat them.");
   });
 
   test("a normal signal stop (in the mutants phase) still says --resume, not 'after the main pass' (control)", async () => {
     const r = await stoppedRun({ onMutantRun: (n, _b, h) => (n === 2 ? h.stop?.() : undefined) });
     expect(r.report.timeBudget?.afterMainPass).toBeUndefined();
+    // R1587: "every mutant of the main pass is in it" would be false here, although a withheld kill is open.
+    expect(r.report.mutants.some((m) => m.withheldKill !== undefined)).toBe(true);
+    expect(r.report.recheckUnfinished).toBeUndefined();
     const text = renderConsole(r.report);
     expect(text).toContain("Run with --resume to continue.");
     expect(text).not.toContain("AFTER THE MAIN PASS");
@@ -934,6 +937,12 @@ describe("R1587: the first report is saved before the recheck, the finished stam
     expect(r.saved.map((s) => s.kind)).toEqual(["first", "final"]);
     expect(r.report?.recheckUnfinished?.stoppedBy).toBe("the memory guard (R948)");
     expect(r.finished).toBe(false);
+    // A run whose rows are all `error` is never found by --resume, so it must not be told to use it.
+    if (r.report === undefined) throw new Error("no report");
+    const errors = r.report.mutants.filter((m) => m.verdict === "error");
+    const [line] = consoleOf({ ...r.report, mutants: errors }).split("\n");
+    expect(line).toContain("Run it again from the start");
+    expect(line).not.toContain("Run again with --resume");
     expect(consoleOf(r.report)).toContain("--workers");
     expect(consoleOf(r.report)).toContain("more memory");
   });
