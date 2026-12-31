@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, readFile, rename, rm, symlink, utimes } from "node:fs/p
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { initParser } from "@lethal/engine";
-import type { MutantManifest, MutantManifestEntry } from "@lethal/schemata";
+import { IDENTITY_SCHEME, type MutantManifest, type MutantManifestEntry } from "@lethal/schemata";
 import { AlcCompileError, type CompiledArtifact } from "../src/artifact";
 import type {
   BackendCapabilities,
@@ -23,7 +23,7 @@ import { removeScratchDir } from "./helpers/scratch";
 /**
  * R1523: the source hash a carry compares holds the `.al` files and app.json, not the other files the batch compiles
  * with (report layouts, translations, resources). So after an edit of only such a file, a resume carried a kill whose
- * test may pass now: a false kill.
+ * test may pass now: a false kill. R1565: a resume after any edit of the app is refused.
  */
 
 const CODEUNIT_AL = `codeunit 50100 "Reader"
@@ -99,7 +99,6 @@ class ResourceBackend implements ExecutionBackend {
       throw new AlcCompileError(`${FILE}(1,1): error AL0118: the mutant does not compile`);
   }
   private deploys = 0;
-  private description = "";
   async buildTools(): Promise<BuildTools> {
     return this.tools;
   }
@@ -136,8 +135,6 @@ class ResourceBackend implements ExecutionBackend {
     this.compile(manifest);
     this.byId = new Map(manifest.mutants.map((m) => [m.mutantId, m]));
     this.resource = await readFile(join(instrumentedDir, "res", "rule.txt"), "utf8");
-    const app = JSON.parse(await readFile(join(instrumentedDir, "app.json"), "utf8"));
-    this.description = app.description ?? "";
     this.deploys += 1;
     await this.onDeploy(this.deploys);
     return null;
@@ -153,13 +150,10 @@ class ResourceBackend implements ExecutionBackend {
     if (m !== null && basename(m.file) === FILE) this.activated.push(m.startLine);
   }
   async run(ref: TestMethodRef): Promise<TestVerdict> {
-    // Fails on any app whose app.json says "red", mutant or not; on one that says "green" it notices the later mutant.
-    const readsAppJson = ref.method === "ReadsAppJson";
-    const red = readsAppJson && this.description === "red";
     if (this.active === null) {
       return {
         ref,
-        outcome: red ? "fail" : "pass",
+        outcome: "pass",
         durationMs: 5,
         coverage: {
           granularity: "procedure",
@@ -182,8 +176,7 @@ class ResourceBackend implements ExecutionBackend {
     }
     const dll = this.dll === undefined ? "" : await readFile(this.dll, "utf8");
     const strict = [this.resource, this.data, this.sidecar, dll].includes("strict");
-    const notices = readsAppJson && this.description === "green" && this.active.startLine === LATER;
-    const fails = red || notices || (this.active.startLine === S && strict);
+    const fails = this.active.startLine === S && strict;
     return {
       ref,
       outcome: fails ? "fail" : "pass",
@@ -272,10 +265,10 @@ describe("R1523: an edited resource is an edit of what is compiled", () => {
     expect(await run("lax", false)).toEqual({ verdict: "survived", ran: true });
   });
 
-  test("resume: a kill measured with the old resource is measured again", async () => {
+  test("resume: a kill measured with the old resource is not taken over: the resume is refused", async () => {
     const run = await world();
     expect(await run("strict", true)).toEqual({ verdict: "killed", ran: true });
-    expect(await run("lax", false, { resume: "last" })).toEqual({ verdict: "survived", ran: true });
+    await expect(run("lax", false, { resume: "last" })).rejects.toThrow("res/rule.txt (changed)");
   });
 
   test("control: with the resource unchanged the kill is carried", async () => {
@@ -288,46 +281,192 @@ describe("R1523: an edited resource is an edit of what is compiled", () => {
   });
 });
 
-describe("R1523: a resume after an edit", () => {
+describe("R1565: a resume after an edit of the app", () => {
   const resume = { resume: "last" };
+  const said = (p: Promise<unknown>) =>
+    p.then(
+      () => "",
+      (e: Error) => `${e.name}: ${e.message}`,
+    );
+  const runs = (run: { store: ResultsStore }) =>
+    run.store.db.query("SELECT COUNT(*) AS n FROM runs").get();
+  const ZED_AL = CODEUNIT_AL.replace('50100 "Reader"', '50101 "Zed"');
 
-  test("a survivor is still carried over a changed resource, and the warning names the file", async () => {
+  /** A project with a second codeunit, after the first in the run's order, and `at`: a path in it. */
+  async function withZed(al = ZED_AL) {
     const run = await world();
-    expect(await run("lax", true)).toEqual({ verdict: "survived", ran: true });
-    expect(await run("strict", false, resume)).toEqual({ verdict: "survived", ran: false });
-    const [said, ...more] = run.warned("resume-source-changed");
-    expect(more).toEqual([]);
-    expect(said).toContain("not known: res/rule.txt (changed).");
+    const at = (...p: string[]) => join(run.dirs.projectDir, ...p);
+    await Bun.write(at("Zed.Codeunit.al"), al);
+    return { run, at };
+  }
+  type At = (...p: string[]) => string;
+
+  for (const [what, edit, undo, named] of [
+    [
+      "AL outside the mutant's procedure",
+      (at: At) => Bun.write(at("Zed.Codeunit.al"), ZED_AL.replace("Y := 5", "Y := 6")),
+      (at: At) => Bun.write(at("Zed.Codeunit.al"), ZED_AL),
+      "Zed.Codeunit.al (changed)",
+    ],
+    [
+      "app.json",
+      (at: At) =>
+        Bun.write(at("app.json"), JSON.stringify({ ...JSON.parse(APP_JSON), description: "new" })),
+      (at: At) => Bun.write(at("app.json"), APP_JSON),
+      "app.json (changed)",
+    ],
+    [
+      "a layout",
+      (at: At) => Bun.write(at("Some.rdlc"), "<new/>"),
+      (at: At) => Bun.write(at("Some.rdlc"), "<old/>"),
+      "Some.rdlc (changed)",
+    ],
+    [
+      "a new file under a resource folder, a log too",
+      (at: At) => Bun.write(at("res", "new.log"), "1"),
+      (at: At) => rm(at("res", "new.log")),
+      "res/new.log (added)",
+    ],
+    [
+      "a codeunit that is gone",
+      (at: At) => rm(at("Zed.Codeunit.al")),
+      (at: At) => Bun.write(at("Zed.Codeunit.al"), ZED_AL),
+      "Zed.Codeunit.al (removed)",
+    ],
+  ] as const) {
+    test(`${what}: both flags refuse, name the file and make no run; undone, everything is carried`, async () => {
+      const { run, at } = await withZed();
+      await Bun.write(at("Some.rdlc"), "<old/>");
+      expect(await run("strict", true)).toEqual({ verdict: "killed", ran: true });
+      await edit(at);
+      for (const how of [resume, { resume: 1 }]) {
+        const text = await said(run("strict", false, how));
+        expect(text).toStartWith("ResumeAppChangedError: --resume");
+        expect(text).toContain(named);
+        expect(text).toContain("undo that and resume again");
+      }
+      expect(runs(run)).toEqual({ n: 1 });
+      await undo(at);
+      expect(await run("strict", false, resume)).toEqual({ verdict: "killed", ran: false });
+    });
+  }
+
+  test("only the line ends of the AL differ: refused, and it says so", async () => {
+    const { run, at } = await withZed();
+    await run("strict", true);
+    await Bun.write(at("Zed.Codeunit.al"), ZED_AL.replaceAll("\n", "\r\n"));
+    expect(await said(run("strict", false, resume))).toContain("Only the line ends of its source");
   });
 
-  test("the end says what became of the kills that were measured again", async () => {
+  test("a new version in app.json alone is no edit", async () => {
+    const { run, at } = await withZed();
+    await run("strict", true);
+    await Bun.write(
+      at("app.json"),
+      JSON.stringify({ ...JSON.parse(APP_JSON), version: "1.0.0.1" }),
+    );
+    expect(await run("strict", false, resume)).toEqual({ verdict: "killed", ran: false });
+  });
+
+  test("a report, a store, a log, a note or a mark beside the app is no edit", async () => {
+    const { run, at } = await withZed();
+    await Bun.write(at("old.log"), "1");
+    await run("strict", true);
+    await Bun.write(at("old.log"), "12");
+    for (const name of ["report.json", "events.ndjson", "lethal.sqlite", "build.log", "README.md"])
+      await Bun.write(at(name), "text");
+    await Bun.write(
+      at("lethal.equivalent.json"),
+      JSON.stringify({ identityScheme: IDENTITY_SCHEME, marks: [] }),
+    );
+    expect(await run("strict", false, resume)).toEqual({ verdict: "killed", ran: false });
+  });
+
+  test("the same kind of file counts when the AL names it", async () => {
+    const { run, at } = await withZed(`// uses Named.json\n${ZED_AL}`);
+    await run("strict", true);
+    await Bun.write(at("Named.json"), "{}");
+    expect(await said(run("strict", false, resume))).toContain("Named.json (added)");
+  });
+
+  test("a log that grows while the run is on ends nothing", async () => {
+    const { run, at } = await withZed();
+    const grows = { onDeploy: (nth: number) => void Bun.write(at("run.log"), String(nth)) };
+    await run("strict", true, { maxGuardsPerBatch: 1 }, grows);
+    expect(run.warned("build-inputs-changed-during-run")).toEqual([]);
+    expect(await run("strict", false, { ...resume, maxGuardsPerBatch: 1 })).toEqual({
+      verdict: "killed",
+      ran: false,
+    });
+  });
+
+  test("the older run measured today's app: the refusal names it, and it can be resumed", async () => {
     const run = await world();
     await run("strict", true);
-    await run("strict again", false, resume);
-    expect(run.warned("resume-kills-measured-again")).toEqual([
-      expect.stringContaining("3 kill(s) of run 1 were measured again"), // three operators on the line
-    ]);
-    expect(run.warned("resume-kills-measured-again")[0]).toContain("0 killed again, 3 survived");
+    await run("lax", true);
+    const text = await said(run("strict", false, resume));
+    expect(text).toContain("run 2 was measured on another version of the app");
+    expect(text).toContain("it was measured on this app: --resume-run 1.");
+    // Run 2 measured another verdict for the mutant after run 1, so it is run again (R1409).
+    expect(await run("strict", false, { resume: 1 })).toEqual({ verdict: "killed", ran: true });
+    expect(run.warned("resume-reusing-run")[0]).toContain("reusing run 1 ");
   });
 
-  // One rule, no list of exceptions: what a batch copies counts. A run's own outputs are not copied into its batches.
-  test("this run's own output is no edit; any other new file is, an earlier run's output and a log too", async () => {
-    for (const [name, own] of [
-      ["report.json", true],
-      ["report.json", false],
-      ["build.log", false],
-      ["README.md", false],
-    ] as const) {
+  test("the app AND LethAL changed: LethAL is named; the app AND the compiler: from scratch", async () => {
+    const run = await world();
+    await run("strict", true, {}, { tools: { alc: "18.1.1" } });
+    expect(await run("lax", false, resume, { tools: { alc: "18.1.2" } })).toEqual({
+      verdict: "survived",
+      ran: true,
+    });
+    expect(run.warned("resume-other-build")).toHaveLength(1);
+    run.recorded(1, { lethal: "f".repeat(64) });
+    const text = await said(run("lax", false, { resume: 1 }, { tools: { alc: "18.1.1" } }));
+    expect(text).toContain("another LethAL");
+    expect(text).not.toContain("version of the app");
+  });
+
+  test("the source of a report in a dependency differs, or was not recorded: refused, and the refused run says why", async () => {
+    for (const was of ["'other'", "NULL"]) {
       const run = await world();
-      const file = join(run.dirs.projectDir, name);
-      const outputs = { excludeOutputs: [join(run.dirs.projectDir, "report.json")] };
-      await run("strict", true, outputs);
-      await Bun.write(file, "text");
-      expect(await run("strict", false, { ...resume, ...(own ? outputs : {}) })).toEqual({
-        verdict: "killed",
-        ran: !own,
-      });
+      await run("strict", true);
+      const [row] = run.store.db.query("SELECT dependency_source_sha256 AS h FROM runs").all() as {
+        h: string;
+      }[];
+      run.store.db.run(`UPDATE runs SET dependency_source_sha256 = ${was}`);
+      expect(await said(run("strict", false, resume))).toContain("a report in a dependency");
+      expect(await said(run("strict", false, { resume: 2 }))).toContain(
+        "ResumeAppChangedError: --resume-run 2: run 2 was itself a resume, stopped because the source of a report in a dependency was not the one run 1 was measured with",
+      );
+      run.store.db.run("UPDATE runs SET dependency_source_sha256 = ? WHERE id = 1", [row?.h ?? ""]);
+      expect(await run("strict", false, resume)).toEqual({ verdict: "killed", ran: false });
     }
+  });
+
+  test("a mutant the earlier run only skipped as a known survivor is measured, and is not called an error", async () => {
+    const run = await world();
+    const skip = { skipKnownSurvivors: true };
+    await run("lax", false);
+    expect(await run("lax", true, skip)).toEqual({ verdict: "known-survivor", ran: false });
+    run.store.db.run("UPDATE runs SET finished_at = NULL, config_fingerprint = 'x' WHERE id = 1"); // no history any more
+    run.store.db.run("UPDATE runs SET finished_at = NULL WHERE id = 2"); // as if it died at its very end
+    const { n } = run.store.db
+      .query("SELECT COUNT(*) AS n FROM mutants WHERE run_id = 2 AND verdict = 'known-survivor'")
+      .get() as { n: number };
+    // One verdict that a resume can carry: a run with none is not resumable.
+    run.store.db.run(
+      "UPDATE mutants SET verdict = 'survived' WHERE id = (SELECT MAX(id) FROM mutants WHERE run_id = 2)",
+    );
+    expect(await run("lax", false, { ...skip, resume: 2 })).toEqual({
+      verdict: "survived",
+      ran: true,
+    });
+    const [line] = run.warned("resume-reusing-run");
+    expect(line).toMatch(
+      / \d+ mutant\(s\) that run 2 skipped as known survivors were not measured/,
+    );
+    expect(n).toBeGreaterThan(1);
+    expect(line).not.toContain("prior 'error' verdict(s)");
   });
 
   test("a resource that an earlier run named as its output by mistake: a later edit of it still counts", async () => {
@@ -337,65 +476,15 @@ describe("R1523: a resume after an edit", () => {
     await run("strict", true, { excludeOutputs: [other] });
     await run("strict", true);
     await Bun.write(other, "edited");
-    expect(await run("strict", false, { resume: 2, retryStranded: true })).toEqual({
-      verdict: "killed",
-      ran: true,
-    });
+    expect(await said(run("strict", false, { resume: 2 }))).toContain("res/other.txt (changed)");
   });
 
-  test("the stored baseline is reused only with the same resource", async () => {
-    for (const [now, reused] of [
-      ["lax", 1],
-      ["lax again", 0],
-    ] as const) {
-      const run = await world();
-      await run("lax", true);
-      await run(now, false, { ...resume, retryStranded: true });
-      expect(run.warned("resume-baseline-reused")).toHaveLength(reused);
-    }
-  });
-
-  // Over three runs: run 2 copies run 1's survivor over the edit, so run 3 has run 2's files but not run 1's.
-  test("a survivor copied over an edit is still named one run later", async () => {
+  test("the stored baseline is reused with the same app", async () => {
     const run = await world();
     await run("lax", true);
-    expect(await run("lax again", false, { ...resume, retryStranded: true })).toEqual({
-      verdict: "survived",
-      ran: false,
-    });
-    run.store.db.run("UPDATE runs SET finished_at = NULL WHERE id = 2"); // as if it died at its very end
-    expect(await run("lax again", false, resume)).toEqual({ verdict: "survived", ran: false });
-    expect(run.warned("resume-source-changed")).toHaveLength(1);
+    await run("lax", false, { ...resume, retryStranded: true });
+    expect(run.warned("resume-baseline-reused")).toHaveLength(1);
   });
-
-  // The batch's hash holds its `.al` files only, so an edit of app.json alone matched the old baseline. A test that was
-  // red there and is green now was then never tried: a false survivor. A test that is red now was still tried: no false
-  // kill, because a kill is confirmed without the mutant, but the mutant ended as `error`.
-  for (const [then, now, verdict] of [
-    ["red", "green", "killed"],
-    ["green", "red", "survived"],
-  ] as const) {
-    test(`an edit of app.json alone, a test ${then} then and ${now} now: the baseline is measured again`, async () => {
-      const run = await world();
-      const appJson = (description: string) =>
-        Bun.write(
-          join(run.dirs.projectDir, "app.json"),
-          JSON.stringify({ ...JSON.parse(APP_JSON), description }),
-        );
-      await Bun.write(
-        join(run.dirs.testDir, "Reader.Codeunit.al"),
-        TEST_AL.replace(
-          "    end;\n}",
-          "    end;\n\n    [Test]\n    procedure ReadsAppJson()\n    begin\n    end;\n}",
-        ),
-      );
-      await appJson(then);
-      await run("lax", true);
-      await appJson(now);
-      await run("lax", false, { ...resume, retryStranded: true, acceptBaselineDrift: true });
-      expect(run.later()).toBe(verdict);
-    });
-  }
 });
 
 describe("R1523: another LethAL, compiler or client driver", () => {
@@ -592,6 +681,10 @@ describe("R1523: another LethAL, compiler or client driver", () => {
         verdict: ran ? "killed" : "timeout-killed",
         ran,
       });
+      // The end says what became of them: three operators on the line.
+      const end = run.warned("resume-kills-measured-again");
+      expect(end).toHaveLength(ran ? 1 : 0);
+      if (ran) expect(end[0]).toMatch(/ 3 kill\(s\) of run 1 were .*: 3 killed again, 0 survived/);
     }
   });
 });
@@ -642,7 +735,7 @@ describe("R1523: a store the LethAL before it wrote", () => {
 describe("R1523: a file edited while the run is on", () => {
   // The second file makes a second batch. The run dies in it, right after its files were read: nothing it would do at
   // its end can help, so the mark must be in the store already.
-  test("the run dies in the next batch: its kills are measured again, even with the first text back", async () => {
+  test("the run dies in the next batch: it cannot be resumed, even with the first text back", async () => {
     const run = await world();
     await Bun.write(
       join(run.dirs.projectDir, "Second.Codeunit.al"),
@@ -664,9 +757,16 @@ describe("R1523: a file edited while the run is on", () => {
     expect(run.store.getRun(1)?.buildInputs?.appFiles).toBeNull();
     const warned = run.warned("build-inputs-changed-during-run");
     expect(warned).toEqual([expect.stringContaining("res/rule.txt")]);
-    expect(warned[0]).toContain("`lethal verify` refuses this run (R1542)");
-    const again = await run("strict", false, { resume: "last", maxGuardsPerBatch: 1 });
-    expect(again).toEqual({ verdict: "killed", ran: true });
+    expect(warned[0]).toContain("it cannot be resumed (R1565). `lethal verify` (R1542)");
+    // R1565: nobody knows which of its verdicts were measured on which text, so undoing the edit does not help either.
+    for (const resume of ["last", 1]) {
+      const said = await run("strict", false, { resume, maxGuardsPerBatch: 1 }).then(
+        () => "",
+        (e: Error) => e.message,
+      );
+      expect(said).toContain("run 1 does not say which app its verdicts were measured");
+      expect(said).not.toContain("undo");
+    }
   });
 
   async function twoBatches() {

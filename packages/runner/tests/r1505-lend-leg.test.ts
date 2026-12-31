@@ -9,9 +9,11 @@ import {
   LEND_SESSIONS,
   LEND_SOURCES_SHA256,
   LEND_TABLE,
+  LEND_UNDO,
   type LendReport,
   type LendSession,
   RESUME_FILES,
+  judgeLendEdit,
   judgeLendProbes,
   judgeLendSession,
 } from "../itest/v3-lend-leg";
@@ -67,6 +69,18 @@ describe("R1505: leg SR's lending sessions", () => {
       lend: srSourcesSha256(LEND_FILES),
       edit: srSourcesSha256(LEND_EDIT),
     }).toEqual(LEND_SOURCES_SHA256);
+  });
+
+  test("SR-edit: a resume that is not refused, that names no file, or that makes a run fails; the undo is the first app", () => {
+    const said =
+      "--resume: run 1 was measured on another version of the app. src/StepCalc.Codeunit.al (changed). To keep its verdicts, undo that and resume again. (R1565)";
+    expect(judgeLendEdit(said, 1)).toEqual([]);
+    expect(judgeLendEdit(undefined, 2)).toHaveLength(2);
+    expect(judgeLendEdit(said.replace(" src/StepCalc.Codeunit.al (changed).", ""), 1)).toHaveLength(
+      1,
+    );
+    expect({ ...RESUME_FILES, ...LEND_EDIT }).not.toEqual(RESUME_FILES);
+    expect({ ...RESUME_FILES, ...LEND_EDIT, ...LEND_UNDO }).toEqual(RESUME_FILES);
   });
 
   test.each([...LEND_SESSIONS])("%s: the table's own report passes", (name) => {

@@ -554,7 +554,7 @@ function canonicalJson(v: unknown): string {
  * rest still do. A file that does not parse (or is not an object) hashes as its raw bytes, so it
  * still counts as different.
  */
-function normaliseAppJson(bytes: Buffer): Buffer {
+export function normaliseAppJson(bytes: Buffer): Buffer {
   try {
     const text = bytes.toString("utf8").replace(/^﻿/, "");
     const parsed: unknown = JSON.parse(text);

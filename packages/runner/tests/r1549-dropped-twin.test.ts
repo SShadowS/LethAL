@@ -313,23 +313,6 @@ for (const s of SHAPES) {
       expect(ran).toContain(at(now));
     });
 
-    for (const [old, fresh] of [
-      ["pass", "fail"],
-      ["fail", "pass"],
-    ] as const) {
-      test(`--resume: a stored ${old} of the other twin is not copied`, async () => {
-        const w = await world(s);
-        const last = s.before.split("\n").findIndex((l) => l.includes("Y := 5;")) + 1;
-        const dies = { [`lethal.remove-assignment:${last}`]: "abort" } as const;
-        await w.run({ [at(was)]: old, ...dies });
-        await w.edit();
-        const { report, ran } = await w.run({ [at(now)]: fresh }, { resume: "last" });
-        expect(report.resumedFrom?.runId).toBeDefined();
-        expect(ran).toContain(at(now));
-        expect(twin(report, s)).toEqual([`@${now} ${fresh === "fail" ? "killed" : "survived"}`]);
-      });
-    }
-
     test("a run from before R1549, which recorded no such twin: this run's own side is enough", async () => {
       const w = await world(s);
       await w.run({});

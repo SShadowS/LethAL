@@ -28,14 +28,17 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 
 ### Changed
 
+- **`--resume` and `--resume-run` refuse after an edit of the app** (R1565), and name the files that changed. Before, a resume kept an old
+  survivor whose own procedure was unchanged, and such a survivor could be wrong. Undo the edit to keep the verdicts, or start without the
+  flag. The warning `resume-source-changed` is gone. A log or a report in the app folder no longer counts as an edit. A mutant that the
+  earlier run only skipped (`known-survivor`) is now measured by the resume.
 - **`--confirm-from` and `confirm-merge` refuse after an edit of the tests, or of a layout, translation or resource** (R1567). Before,
   they compared only the app's `.al` files and `app.json`, so a kill that al-runner made before such an edit stayed in the merged score.
   The report has a new optional field, `otherFiles`, with the hash of each such file. **A report made by an older LethAL does not have it
   and is refused:** make the al-runner report again. `--hybrid-from` compares the same files (R1528).
 - **The README, the guide and the help text now say plainly that a reused survivor can be wrong after any edit of the app** (R1565).
-  It holds for `--skip-known-survivors` and for a resume, also when the edit is far from the mutant. The warnings
-  `history-source-changed` and `resume-source-changed` tell you; a fresh run without the flag gives a sure answer. What LethAL does has
-  not changed.
+  It holds for `--skip-known-survivors`, also when the edit is far from the mutant. The warning `history-source-changed` tells you; a
+  fresh run without the flag gives a sure answer. What that flag does has not changed.
 - **The hint "likely equivalent" is now set by place, not by operator** (R1564). `equivalenceRisk` no longer says `value-rewrite` or
   `loop-truncation`: on one large project, survivors with those hints were harmless no more often than survivors without one. New
   are `load-fields` (a deleted `SetLoadFields` or `AddLoadFields`), `lock-table` (a deleted `LockTable`) and `sort-key` (a deleted

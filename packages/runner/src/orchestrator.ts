@@ -235,7 +235,6 @@ import {
   type BuildTools,
   type LethalWatch,
   TakeOver,
-  appFilesChange,
   buildInputsRefusal,
   ownLethal,
   sameAppFiles,
@@ -547,6 +546,14 @@ import {
 } from "./resume";
 import type { CarriedVerdict, ResumeIndex, SessionFingerprintInput } from "./resume";
 import {
+  type AppState,
+  ResumeAppChangedError,
+  appChangeText,
+  dependencyChangeText,
+  sameAppState,
+  sourceFilesOf,
+} from "./resume-app-change";
+import {
   type PriorBaseline,
   ResumeBaselineDriftError,
   ResumeNoGreenBaselineError,
@@ -628,6 +635,7 @@ import {
 } from "./stale-test-app";
 import {
   ABANDONED,
+  APP_ABANDONED,
   DRIFT_ABANDONED,
   ISOLATION_AUTO_BUILD_TAG,
   type LendingSession,
@@ -6128,6 +6136,11 @@ function passedOverWhy(
       "it was itself a resume, and its baseline had moved, so it was given up (R1298)",
       never,
     ];
+  if (run.configFingerprint.endsWith(APP_ABANDONED))
+    return [
+      "it was itself a resume, and a dependency's source had changed, so it was given up (R1565)",
+      never,
+    ];
   if (run.configFingerprint.endsWith(ABANDONED))
     return [
       "its serve daemon did not start, so LethAL gave it up and ran one-shot instead (R786)",
@@ -6196,6 +6209,8 @@ function resolveResume(
   /** R247: the test app this session measures against; `undefined` is unknown. */
   testAppHash: string | undefined,
   emit: RunEmitter,
+  /** R1565: the app this session measures. A run on another one is never resumed. */
+  appNow: AppState,
   /** R214: this build's effective symbols. A run built under another set is never resumed. */
   buildSymbols: readonly string[],
   /** R-236c: the tests this session refuses; a carried verdict any of them took part in is re-scored. */
@@ -6274,6 +6289,29 @@ function resolveResume(
     restart = generationCheck?.restart;
     if (!testAppAfterHook) assertSameTestApp(row, flag, testAppHash, pending);
   };
+  const appOf = (row: RunRow): AppState => ({
+    hash: row.generationSourceSha256,
+    sourceFiles: cfg.store.runSourceFiles(row.id),
+    files: row.buildInputs?.appFiles ?? null,
+  });
+  /** R1565: the newest unfinished run but `refused` with this session's settings and app: the one to name instead. */
+  const sameAppRun = (refused: number): number | undefined =>
+    cfg.store
+      .unfinishedRunsAfter({
+        projectPath: cfg.projectDir,
+        after: 0,
+        carryableVerdicts: [...CARRYABLE_VERDICTS],
+      })
+      .find((r) => {
+        if (r.runId === refused || !r.carries || r.configFingerprint !== configFingerprint)
+          return false;
+        const row = cfg.store.getRun(r.runId);
+        return (
+          row !== null &&
+          cfg.store.runMayLend(row, lendingSession, { site: "resume" }) === undefined &&
+          sameAppState(appOf(row), appNow)
+        );
+      })?.runId;
   // R619: the one lend decision (`runMayLend`), called once in each branch below: step 1 (R586,
   // R654; a throw), then the branch's own checks (each throws).
   const lend = (
@@ -6294,7 +6332,15 @@ function resolveResume(
         return false;
       },
     });
-    if (r === undefined) return "lends";
+    if (r === undefined) {
+      // R1565: last, so another LethAL is named first, and another compiler still goes on from scratch.
+      const why = appChangeText(row.id, appOf(row), appNow);
+      if (why === undefined) return "lends";
+      const other = sameAppRun(row.id);
+      throw new ResumeAppChangedError(
+        `${flag}: ${why}${other === undefined ? "" : ` Run ${other} is unfinished too, and it was measured on this app: --resume-run ${other}.`} (R1565)`,
+      );
+    }
     switch (r.step) {
       case "build-inputs":
         if (!r.goesOn) throw refused(r);
@@ -6623,6 +6669,12 @@ function resolveResume(
         `--resume-run ${id}: run ${id} was itself a resume, stopped because a baseline test turned red (baseline drift) or because no baseline test passed. Resume run ${prior ?? "(unknown)"} instead: while the cause, or a stored red baseline, is still there, that resume stops too and says what you can do. Or drop the resume flag to run from scratch (R1298).`,
       );
     }
+    if (row.configFingerprint?.endsWith(APP_ABANDONED) === true) {
+      const prior = cfg.store.resumeChain(id).runs[1];
+      throw new ResumeAppChangedError(
+        `--resume-run ${id}: run ${id} was itself a resume, stopped because the source of a report in a dependency was not the one run ${prior ?? "(unknown)"} was measured with. It holds no verdict. Put the old dependency back and resume run ${prior ?? "(unknown)"}, or start without the resume flag (R1565).`,
+      );
+    }
     // PR-347: named BEFORE the lend step, whose "another build" refusal would hide the real reason (the build tag moves with the flag).
     if (cutTailFlag !== undefined && row.configFingerprint === cutTailFlag.otherFingerprint) {
       throw new Error(refusedCutTailResumeMessage(`--resume-run ${id}`, cutTailFlag.on));
@@ -6715,7 +6767,6 @@ function resolveResume(
       cfg.store.mutantVerdicts(priorRunId),
       cfg.stopHungSessions === true,
       cfg.backend.killsMustReproduce === true,
-      restart !== undefined,
     ),
     refusedTests,
   );
@@ -6771,6 +6822,10 @@ function resolveResume(
     }${
       index.nonCarryableRows > 0
         ? ` ${index.nonCarryableRows} prior 'error' verdict(s) will be re-executed.`
+        : ""
+    }${
+      index.knownSurvivorRows > 0
+        ? ` ${index.knownSurvivorRows} mutant(s) that run ${priorRunId} skipped as known survivors were not measured there, so they are not carried (R1565).`
         : ""
     }${
       // R577 (M2): a kill scored before the reproduction rule is re-run, and said so in its own words.
@@ -10695,6 +10750,7 @@ async function runSessionBody(
   }
   const sourceSymbols = cfg.preprocessorSymbols ?? [];
   const sourceHashAtGeneration = hashSourceSnapshot(sourceSnapshot, sourceSymbols);
+  const sourceFiles = sourceFilesOf(sourceSnapshot);
   // PR-556 (R1279): the TEST project's source, hashed the same way on every backend, so a hybrid run can refuse a v3
   // report made from another test source. A test dir that cannot be read leaves it unrecorded, which the hybrid gate
   // refuses by name; no other reader depends on it.
@@ -10765,27 +10821,32 @@ async function runSessionBody(
     ...(await buildToolsOf(cfg.backend)),
     ...(assemblies !== undefined ? { assemblies } : {}),
     ...(dotnetHost !== undefined ? { dotnetHost } : {}),
-    appFiles: await appFilesOf(
-      cfg.projectDir,
-      sourceSnapshot.get("app.json"),
-      cfg.excludeOutputs ?? [],
-      cfg.configPath,
+    // R1565: only what can be in the app, so a log or a report beside it is no edit of it, for any reader of this list.
+    appFiles: filesInApp(
+      await appFilesOf(
+        cfg.projectDir,
+        sourceSnapshot.get("app.json"),
+        cfg.excludeOutputs ?? [],
+        cfg.configPath,
+      ),
+      sourceSnapshot,
     ),
     // R954: without the flag a local runner's stop comes from its baseline (`applyV3MutantStop`), not from this floor.
     mutantTimeoutMs:
       cfg.mutantTimeoutMs ?? (isLocalRunner(caps.kind) ? "auto" : MIN_MUTANT_BUDGET_MS),
   };
   // R1567: the files besides `.al` that a confirmation on BC must find unchanged. `checkBuildInputs` sets the
-  // app's to `null` when one of THEM changed (a growing log is none of them, unlike in `buildInputs.appFiles`), or a
-  // tool that builds the app; the test project's are read again at the end.
-  let appOtherFiles = filesInApp(buildInputs.appFiles, sourceSnapshot);
+  // app's to `null` when one of them changed, or a tool that builds the app; the test project's are read again at the end.
   const testFilesNow = (): Promise<FilesByName> =>
     testFilesInApp(cfg.testDir, testSnapshot, [
       ...(cfg.excludeOutputs ?? []),
       ...(cfg.configPath !== undefined ? [cfg.configPath] : []),
     ]);
   const testFilesAtStart = await testFilesNow();
-  const otherFilesNow = (tests: FilesByName): OtherFiles => ({ app: appOtherFiles, tests });
+  const otherFilesNow = (tests: FilesByName): OtherFiles => ({
+    app: buildInputs.appFiles,
+    tests,
+  });
   const takeOver = new TakeOver();
   const lendingSession: LendingSession = {
     buildInputs,
@@ -10986,6 +11047,7 @@ async function runSessionBody(
     caps.coverage,
     provenTestAppHash,
     emit,
+    { hash: sourceHashAtGeneration, sourceFiles, files: buildInputs.appFiles },
     buildSymbols,
     testPageRefusedNames,
     stalePartRefusedTests,
@@ -11137,6 +11199,7 @@ async function runSessionBody(
     coverageMode: caps.coverage,
     // R391: rule 1's "same source" fact, recorded with the row so no mutant row exists without it.
     generationSourceSha256: sourceHashAtGeneration,
+    sourceFiles, // R1565
     // R360: the group `finishRun` prunes installed bundles within, with the run's app id.
     ...(resourceKey !== undefined ? { resourceKey } : {}),
     // R680: the generation this session runs on (read before the guard ask, the lease asked at it).
@@ -11220,18 +11283,12 @@ async function runSessionBody(
         changes.push(`the extracted BC build that .NET calls load from: ${namesSample(files)}`);
       }
     }
-    if (changes.length > 0) appOtherFiles = null; // R1567: a tool that builds the app
-    if (copied !== undefined) {
-      const files = appFilesChange(buildInputs, { appFiles: copied }) ?? [];
-      // Also after a change of a log alone made `buildInputs.appFiles` "not known".
-      const inApp =
-        appOtherFiles === null
-          ? []
-          : changedFiles(appOtherFiles, filesInApp(copied, sourceSnapshot) ?? {});
-      if (files.length > 0) buildInputs.appFiles = null;
-      if (inApp.length > 0) appOtherFiles = null;
-      const named = files.length > 0 ? files : inApp;
-      if (named.length > 0) changes.push(`the app's file(s) ${namesSample(named)}`);
+    if (copied !== undefined && buildInputs.appFiles !== null) {
+      const files = changedFiles(buildInputs.appFiles, filesInApp(copied, sourceSnapshot) ?? {});
+      if (files.length > 0) {
+        buildInputs.appFiles = null;
+        changes.push(`the app's file(s) ${namesSample(files)}`);
+      }
     }
     // The backend starts the driver again from the same path, so a new one measures the rows still to come.
     if (buildInputs.clientDriver != null && tools.clientDriver !== buildInputs.clientDriver) {
@@ -11248,7 +11305,7 @@ async function runSessionBody(
     emit({
       type: "warning",
       code: "build-inputs-changed-during-run",
-      message: `[lethal] run ${runId}: ${changes.join(" and ")} changed during this run, so its verdicts were not all measured on one state (R1523). From here on it takes nothing over from another run. ${buildInputs.lethal === null || buildInputs.clientDriver === null ? "No later run takes anything over from it, and it cannot be resumed." : buildInputs.alc === null || buildInputs.assemblies === null || buildInputs.dotnetHost === null ? "No later run takes anything over from it." : "A later run takes over none of its kills and none of its baselines."}${buildInputs.appFiles === null ? " `lethal verify` refuses this run (R1542)." : ""}${appOtherFiles === null ? " `--confirm-from` and `confirm-merge` refuse it (R1567)." : ""} Leave these files alone until a run ends, keep a file that changes by itself, such as a console log, outside the project, and start again from scratch for one report on one state.`,
+      message: `[lethal] run ${runId}: ${changes.join(" and ")} changed during this run, so its verdicts were not all measured on one state (R1523). From here on it takes nothing over from another run. ${buildInputs.lethal === null || buildInputs.clientDriver === null ? "No later run takes anything over from it, and it cannot be resumed." : buildInputs.alc === null || buildInputs.assemblies === null || buildInputs.dotnetHost === null ? "No later run takes anything over from it." : "A later run takes over none of its kills and none of its baselines, and it cannot be resumed (R1565)."}${buildInputs.appFiles === null ? " `lethal verify` (R1542), `--confirm-from` and `confirm-merge` (R1567) refuse this run." : ""} Leave these files alone until a run ends, and start again from scratch for one report on one state.`,
     });
   };
   // PR-606 (delta review 1): the run's own marker, written before any mutant and never caught, so the resume refusal
@@ -11523,6 +11580,18 @@ async function runSessionBody(
     dependencyHash: dependencySourceSha256,
     refused: new Set(),
   };
+  // R1565: known only after generation, so this run has a row already. It is given up under its own name, or a later
+  // `--resume-run` of it could not say why it holds nothing.
+  if (
+    resolvedResume !== undefined &&
+    resolvedResume.recorded.dependencyHash !== dependencySourceSha256
+  ) {
+    cfg.store.setResumedFrom(runId, resolvedResume.runId);
+    cfg.store.abandonRun(runId, APP_ABANDONED);
+    throw new ResumeAppChangedError(
+      `--resume: ${dependencyChangeText(resolvedResume.runId)} (R1565)`,
+    );
+  }
   // R214: fail loudly if the set recorded on the run (above) and the set generation enumerated
   // under ever diverge; today both read the same snapshot.
   if (!sameBuildSymbols(generatedSymbols, buildSymbols)) {
@@ -11971,9 +12040,8 @@ async function runSessionBody(
   let historyBcBuildWarned = false;
   // R1555: likewise for its BC-server warning.
   let historyServerWarned = false;
-  // R1409 (R474): likewise for the warnings that an old verdict was reused although the source changed.
+  // R1409 (R474): likewise for the warning that an old verdict was reused although the source changed.
   let historySourceWarned = false;
-  let resumeSourceWarned = false;
   // R1523: every recorded kill this resume measures again, because its inputs changed, with its time in the old run.
   const killsAgain = new Map<MutantManifestEntry, number>();
   // True when one of `reused`, verdicts of run `fromRunId`, was not measured on this session's source and dependencies:
@@ -11990,11 +12058,6 @@ async function runSessionBody(
     const copied = copiedElsewhere.get(fromRunId) ?? cfg.store.copiedFromOtherSource(fromRunId);
     copiedElsewhere.set(fromRunId, copied);
     return reused.some((m) => copied.has(serializeKey(identityKeyOf(m))));
-  };
-  /** R1523: `: <files>` when the app files (besides `.al`) of run `fromRunId` are known and differ from this run's. */
-  const changedAppFiles = (fromRunId: number): string => {
-    const files = appFilesChange(cfg.store.getRun(fromRunId)?.buildInputs, buildInputs) ?? [];
-    return files.length === 0 ? "" : `: ${namesSample(files)}`;
   };
   // R1409: what runs newer than the lending one (`since`) recorded, read once per session and only with the flag.
   let newerThanHistory: { readonly since: number; readonly verdicts: NewerVerdicts } | undefined;
@@ -14041,7 +14104,6 @@ async function runSessionBody(
           // PR-456: a resume across a restart that lost the database carries SURVIVORS only, and only
           // of a batch whose fresh baseline equalled the prior run's (`restartDecision.carry`).
           const restartMode = resumeState.restart !== undefined;
-          const carriedNow: MutantManifestEntry[] = [];
           let restartCarried = 0;
           let restartKillsRerun = 0;
           let restartSeeded = 0;
@@ -14137,7 +14199,6 @@ async function runSessionBody(
               byStart,
               carried.measuredRun,
             );
-            carriedNow.push(m);
             if (restartMode) restartCarried += 1;
             // R644 (build review I2): a carried survivor was not run here, so its STORE row keeps
             // the tests it faced where it was scored, never the tests covering it now; a later
@@ -14152,22 +14213,6 @@ async function runSessionBody(
               const killer = carriedKillerRef(carried, tests);
               if (killer !== undefined) recordKill(killLedger, m, killer);
             }
-          }
-          // R474's limit on the resume path (R1409), as for history above.
-          if (
-            !resumeSourceWarned &&
-            measuredOnOtherSource(
-              resumeState.runId,
-              resumeState.index.carryRule?.recorded ?? resumeState.recorded,
-              carriedNow,
-            )
-          ) {
-            resumeSourceWarned = true;
-            emit({
-              type: "warning",
-              code: "resume-source-changed",
-              message: `[lethal] --resume: survivors are carried although the source, a dependency or another file of the app changed since they were measured, or that is not known${changedAppFiles(resumeState.runId)}. Each one's own procedure is unchanged, but an edit to code it calls is not seen, so a carried survivor may be out of date. Every kill is measured again (R1523). Run without --resume before you trust the score (R474).`,
-            });
           }
           // PR-456 (D4, NIT9): said once per batch, at its decision and AFTER the carries happened (R969's
           // rule: never claim a carry that did not). It names both generations and both database ids.
@@ -16462,7 +16507,7 @@ export type RestartRowAction =
 /**
  * PR-456 (r3 items 3-4, r5 #3-#4): the per-row decision of a resume across a restart that lost the
  * database. `carried` is the prior verdict `carriedVerdictFor` matched (the index holds `survived` and
- * kills only: `known-survivor` never enters it in restart mode). A kill is re-run, seeded through
+ * kills only). A kill is re-run, seeded through
  * `isSeedableCarriedKill` and `carriedKillerRef` as R1179 does. A survivor carries only when its batch's
  * baseline compared equal (`decision.carry`), its own batch hashes to that snapshot (a mismatch throws),
  * and R646 holds (a recorded, non-empty faced list covering every test covering it now).
@@ -16477,7 +16522,7 @@ export function restartRowAction(a: {
   readonly rowBatchHash: (batchIndex: number) => string | null;
 }): RestartRowAction {
   const { carried, decision } = a;
-  // `known-survivor` (a history lend, R644) and anything else but a survivor or a kill is never carried here.
+  // Anything else but a survivor or a kill is never carried here.
   if (carried.verdict !== "survived" && !isSeedableKillVerdict(carried.verdict)) {
     return { kind: "rerun", why: "not-carryable" };
   }
@@ -16498,8 +16543,7 @@ export function restartRowAction(a: {
   return { kind: "carry" };
 }
 
-const isCarriedSurvivor = (carried: CarriedVerdict): boolean =>
-  carried.verdict === "survived" || carried.verdict === "known-survivor";
+const isCarriedSurvivor = (carried: CarriedVerdict): boolean => carried.verdict === "survived";
 
 const isRecordedKill = (v: CarriedVerdict): boolean =>
   v.verdict === "killed" || v.verdict === "timeout-killed";
@@ -16543,9 +16587,8 @@ export function resumeCarryDecision(a: {
 }): ResumeCarryDecision {
   const { mutant: m, index, covering } = a;
   const carried = carriedVerdictFor(index, m);
-  // R1523: a kill is reused only while everything that reaches the build or the run is as it was: after an edit of code
-  // the mutant only CALLS, or of a layout, its test may pass now, and the old kill would be false. Before R391's reason,
-  // which would name the wrong cause. A survivor keeps R474's rule. (Across a restart every kill is re-run anyway.)
+  // R1523: nothing is reused once an input of the build or the run changed while this run goes on. The app of the resumed
+  // run is this one's (R1565, `runSession` refuses another). (Across a restart every kill is re-run anyway.)
   const rule = index.carryRule;
   const old = carried ?? recordedVerdictOf(index, m);
   const changed = rule?.takeOver?.refused("resume");
@@ -16555,32 +16598,19 @@ export function resumeCarryDecision(a: {
       because: `changed-during-run (${changed})`,
       ...(isRecordedKill(old) ? { killMs: old.durationMs } : {}),
     };
-  if (a.restart === undefined && rule !== undefined && old !== undefined && isRecordedKill(old)) {
-    if (!sameApp(rule.recorded, rule.current))
-      return {
-        kind: "rerun",
-        because:
-          "app-changed (R1523: a kill is measured again when the app's source, a dependency's source or another file of the app changed, or that is not known)",
-        killMs: old.durationMs,
-      };
-    if (old.verdict === "timeout-killed" && !rule.sameTimeLimit)
-      return {
-        kind: "rerun",
-        because:
-          "time-limit-changed (R1523: a mutant stopped for time got another least time then)",
-        killMs: old.durationMs,
-      };
-  }
-  if (carried === undefined) {
-    // PR-505: a recorded verdict exists for this mutant, by key or by rule 2's member site, yet it is not
-    // carried: say why. (A recorded `no-coverage` is never carried by design, R621, and is not counted.)
-    const rec = recordedVerdictOf(index, m)?.verdict;
-    if (rec === undefined || rec === "no-coverage") return { kind: "rerun" };
+  if (a.restart === undefined && old?.verdict === "timeout-killed" && rule?.sameTimeLimit === false)
     return {
       kind: "rerun",
-      because: isCarryDisabled(m, index.carryDisabled)
-        ? "carry-disabled (R307: shares a tuple with a site a run numbered no ordinal for)"
-        : "carry-refused (R391: the recorded key may name another mutant)",
+      because: "time-limit-changed (R1523: a mutant stopped for time got another least time then)",
+      killMs: old.durationMs,
+    };
+  if (carried === undefined) {
+    // PR-505: a recorded verdict exists for this mutant, yet it is not carried: say why. Only R307's rule is left. (A
+    // recorded `no-coverage` is never carried by design, R621, and is not counted.)
+    if (old === undefined || old.verdict === "no-coverage") return { kind: "rerun" };
+    return {
+      kind: "rerun",
+      because: "carry-disabled (R307: shares a tuple with a site a run numbered no ordinal for)",
     };
   }
   if (a.restart !== undefined) {
@@ -22195,15 +22225,15 @@ async function batchResources(
 }
 
 /**
- * R1523: what `BuildInputs.appFiles` holds for a file a batch copies. EVERY copied file has an entry, a log and a README
- * too: a list of files that "cannot matter" would have to be complete, and a gap in it is a stale verdict.
+ * R1523: the entry of a file a batch copies. EVERY copied file has one, a log and a README too; `filesInApp` then keeps
+ * those that can be in the app (R1565).
  */
 const appFileEntry = (rel: string, bytes: Uint8Array): [string, string] => [
   rel.replaceAll("\\", "/"),
   createHash("sha256").update(bytes).digest("hex"),
 ];
 
-/** R1523: `BuildInputs.appFiles` of the project as it is on disk now; `null` when it cannot be read. `appJson`: the bytes
+/** R1523: every file a batch would copy from the project as it is on disk now; `null` when it cannot be read. `appJson`: the bytes
  *  the session started from. */
 export async function appFilesOf(
   projectDir: string,

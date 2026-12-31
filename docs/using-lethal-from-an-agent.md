@@ -1428,11 +1428,11 @@ baseline what the tests of a codeunit share, so an older run's survivors may not
 `history-backend-build-changed` says so. To use the flag there, set `"isolation": "test"` or `"method"` in the `alRunnerV3` section, the same for both runs.
 `--resume` works under `auto` too.
 
-**A reused survivor can be wrong after ANY edit of the app** (R474, R1565). This holds for `--skip-known-survivors`, and for `--resume`
-and `--resume-run`, which keep survivors by the same rule. LethAL compares only the mutant's own procedure. The edit may be anywhere
-else: the mutant itself can send its test into the changed code, also when that test does not run this code without the mutant. So the
-tests' coverage does not show which survivors are at risk. The warning `history-source-changed` or `resume-source-changed` tells you
-that such survivors were reused. For a sure answer, run without the flag. For the lines you edited, `--changed-since` measures afresh.
+**With `--skip-known-survivors`, a reused survivor can be wrong after ANY edit of the app** (R474, R1565). LethAL compares only the
+mutant's own procedure. The edit may be anywhere else: the mutant itself can send its test into the changed code, also when that test
+does not run this code without the mutant. So the tests' coverage does not show which survivors are at risk. The warning
+`history-source-changed` tells you that such survivors were reused. For a sure answer, run without the flag. For the lines you edited,
+`--changed-since` measures afresh. **`--resume` and `--resume-run` do not do this: they refuse after an edit of the app.**
 
 **When each flag pays.** `--skip-known-survivors` gives sure answers only when nothing changed since the last finished run: the same app,
 the same tests, the same scope. After an edit of the app it still skips survivors whose own procedure did not change, and those are the
@@ -1444,7 +1444,7 @@ not known:
 
 | Changed since the old run | `--resume`, `--resume-run` | `--skip-known-survivors` |
 |---|---|---|
-| The app: AL, `app.json`, a dependency's source, or another file it is built with (a layout, translation, resource, permission file) | Every kill is measured again. A survivor is kept where its own procedure is unchanged, and **can be wrong** (R1565); warning `resume-source-changed`. The baseline runs again | A survivor is skipped where its own procedure is unchanged, and **can be wrong** (R1565); warning `history-source-changed` |
+| The app: AL, `app.json`, a dependency's source, or another file it is built with (a layout, translation, resource, permission file) | Refused, with up to ten of the files that changed (R1565). Undo the edit to keep the verdicts, or start without the flag | A survivor is skipped where its own procedure is unchanged, and **can be wrong** (R1565); warning `history-source-changed` |
 | LethAL's own files, or the client driver | Refused | Skips nothing |
 | On Business Central: the server or its instance (R1555) | Refused, by the server's generation and database id, not by its name (R680, R969) | Skips nothing, warning `history-server-changed` |
 | On Business Central: the `company` (R1546; compared letter by letter, upper and lower case too) | Refused | Skips nothing |
@@ -1456,8 +1456,8 @@ not known:
   LethAL that made it, or start again.
 - **Resume a long run from the same LethAL folder, and leave that folder and the app alone until the run ends.** When LethAL finds,
   at the build of a batch, that the AL compiler, the client driver, LethAL itself or a file of the app other than its AL and `app.json` has changed, it warns
-  `build-inputs-changed-during-run`. From then on that run takes over nothing from another run, and later runs take over none of its kills,
-  or nothing at all. An edit of the AL or of `app.json` is not built into that run: it warns `source-changed-during-run`.
+  `build-inputs-changed-during-run`. From then on that run takes over nothing from another run, it cannot be resumed (after a change of the
+  compiler alone, a resume goes on from scratch), and later runs take over none of its kills, or nothing at all. An edit of the AL or of `app.json` is not built into that run: it warns `source-changed-during-run`.
 - **The assembly probing folders are compared by content (R1526),** every file in them and in their subfolders, never by date: the same
   DLL copied again is no change. Files ending in `.log`, `.txt`, `.md`, `.pdb` or `.tmp` and LethAL's own output do not count. If a folder
   cannot be read whole, for example because it holds a link to another folder, the run warns `assembly-folders-not-known`, takes nothing over and lends nothing.
@@ -1477,9 +1477,12 @@ not known:
   edit of the app, of the tests, or of a layout, translation, resource or permission file. They do not see a replaced .NET DLL, a replaced
   dependency package, another AL compiler or another build of LethAL: make the al-runner report again first. When a file of the test project
   changes during a run, the run warns `test-files-changed-during-run`, and both refuse that run.
-- **Every file in the app folder that LethAL copies into its build counts,** a log or an earlier run's `--progress-out` file too. Only the
-  run's own output files are left out. Write logs and reports outside the app folder.
-- **After such an edit, `resume-kills-measured-again`** says at the end how many old kills were killed again and how many were not.
+- **A log, a note or a report in the app folder does not count** (R1565): a `.json`, `.ndjson`, `.sqlite`, `.db`, `.log`, `.txt` or `.md` file
+  counts only where it can be in the app, that is in a folder of `resourceFolders`, or when the AL or `app.json` names it. Every other file that LethAL
+  copies into its build counts.
+- **A checkout with other line ends is an edit too.** The refusal then says that only the line ends differ.
+- **`resume-kills-measured-again`** says at the end how many old kills a resume measured again, and how many were killed again. That
+  happens after a change of `--mutant-timeout-ms`, and when a file of the build changed while the resume went on.
 
 **The order of a mutant's tests on BC (R1412).** Every mutant's tests run in one fixed order: the test that covers the least code first, then by
 name. Before R1412 the tests that had already killed a mutant in the same procedure ran first (the kill ledger). That order could hide a kill: in one test
@@ -1551,8 +1554,8 @@ resume. "Newer" is any later run in the same results store, finished or not, and
 recorded after the run that lends had started (R1557). If one recorded another verdict (a kill, a
 survival, a timeout or an error) for the mutant or for a twin of it, the old verdict is not reused. The warning names that run:
 `history-newer-verdict`, or the `newer-verdict` reason in `resume-recorded-not-carried`. Three limits:
-- **For a survivor, an edit outside the mutant's own procedure is not seen while no newer run exists** (R474, R1565). When old survivors are reused although the source
-  changed since they were measured, the run warns `history-source-changed` or `resume-source-changed`, and so does every later run
+- **With `--skip-known-survivors`, an edit outside the mutant's own procedure is not seen while no newer run exists** (R474, R1565). When old survivors are
+  reused although the source changed since they were measured, the run warns `history-source-changed`, and so does every later run
   until a run measures them again. Run without the flag for a sure answer.
 - **A store with a run resumed before this fix can still hold a stale survivor.** One finished run without the flag settles it.
 - **A kill in another results store is not seen.**
