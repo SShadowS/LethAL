@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**40 of 1547 records have work left (`tracked: PR-NNN` names the coord task).**
+**39 of 1547 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -1589,7 +1589,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1573** · An edited resource, layout or translation of the test app was in no test's digest, so `verify` could take its test for unchanged · [R1573.md](docs/roadmap/R1573.md) · done (3f8ca1d07)
 - **R1575** · The heat stop read `acpitz`, which shows about 5 C less than the processor package, so it saw no reading at the limit where the package had two · [R1575.md](docs/roadmap/R1575.md) · done (f1335abc9)
 - **R1576** · The event stream of a run with equivalence marks had a field that our published stream schema forbids · [R1576.md](docs/roadmap/R1576.md) · done (8e88f6a09)
-- **R1577** · Nine legs of the v3 gate can be red and `current` still moves to that al-runner build, among them SR, the only leg that lends verdicts between al-runner runs · [R1577.md](docs/roadmap/R1577.md) · tracked: PR-1017
+- **R1577** · Nine legs of the v3 gate can be red and `current` still moves to that al-runner build, among them SR, the only leg that lends verdicts between al-runner runs · [R1577.md](docs/roadmap/R1577.md) · done (4777423661185ba2fc1e95a794d94bf4a5023c9c)
 - **R1578** · The update script could gate and keep an al-runner edge build under the name of another one · [R1578.md](docs/roadmap/R1578.md) · done (79dcae0d66e002aa0b01f2b0f5d00054467df024)
 - **R1579** · A mutant whose only covering tests failed at baseline is reported as "unsupported test type" · [R1579.md](docs/roadmap/R1579.md) · tracked: PR-1020
 - **R1580** · An al-runner build with its own hand pin becomes the yardstick of every later build, by itself · [R1580.md](docs/roadmap/R1580.md) · closed 2026-12-31 — kraken: later builds may take a build's own pin as their yardstick; the comparison stays…
