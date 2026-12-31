@@ -77,7 +77,7 @@ import { freezeStageTo } from "./campaign-freeze";
 import { UncommittedPathError, assertCommitted } from "./campaign-git";
 import { findRepoRoot, readCampaignManifest, resolveRecordsDirIn } from "./campaign-manifest";
 import { ClientNeverMixedError } from "./client-mode";
-import type { SessionReport } from "./report";
+import { type SessionReport, refuseUnfinishedRecheck } from "./report";
 import { refuseRetiredV2Report } from "./v2-retired";
 
 /** One `git` invocation's raw result. */
@@ -425,7 +425,8 @@ export async function runCampaignAnchors(args: CampaignAnchorsArgs): Promise<num
   const read = JSON.parse(await readFile(args.reportPath, "utf8")) as {
     backend?: unknown;
     alRunnerMeasure?: unknown;
-  };
+  } & Pick<SessionReport, "recheckUnfinished">;
+  refuseUnfinishedRecheck(read, args.reportPath);
   // PR-739: no gate accepts a measurement of an al-runner build.
   if (read.alRunnerMeasure !== undefined)
     throw new Error(
@@ -611,6 +612,7 @@ export async function compareCampaignStage(args: CampaignArgsBase): Promise<Camp
   const report = JSON.parse(await readFile(args.reportPath, "utf8")) as SessionReport;
   // R654 F3: a report of the retired .NET al-runner is refused by name.
   refuseRetiredV2Report(report, args.reportPath);
+  refuseUnfinishedRecheck(report, args.reportPath);
   // PR-739: a measurement of an al-runner build is never compared with a stage.
   if (report.alRunnerMeasure !== undefined)
     throw new Error(

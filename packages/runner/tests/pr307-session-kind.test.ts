@@ -1,5 +1,5 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -793,6 +793,66 @@ describe("PR-307: every path reads the setting from the one config load", () => 
       SessionKindUnsetError,
     );
     untouched(refused);
+  });
+
+  // R1587, here for this file's CLI project: the rescue file is written by a run with a real config, and holds none of it.
+  test("R1587: a report that cannot be built leaves the rescue file beside the store, without the config's secrets", async () => {
+    process.env.R1587_PLANTED = "planted-in-env";
+    const { root, parsed } = await cliProject({
+      ciSessionKind: "headless",
+      bcdev: {
+        server: "http://planted-server.invalid",
+        company: "planted-company",
+        env: { BC_DEV_USERNAME: "planted-login", BC_DEV_PASSWORD: "planted-password" },
+      },
+    });
+    const breakFold = (e: RunEvent) => {
+      if (e.type === "mutation-set-generated") Object.assign(e, { type: "fault" });
+    };
+    const out = join(root, "out.json");
+    try {
+      await expect(
+        runAndReport(
+          { ...parsed, outPath: out },
+          {
+            ...deps(new PassingV3()),
+            runSession: (cfg) => runSession({ ...cfg, emit: [...(cfg.emit ?? []), breakFold] }),
+          },
+        ),
+      ).rejects.toThrow("lethal-events-run1.json");
+    } finally {
+      process.env.R1587_PLANTED = undefined;
+    }
+    const path = join(root, "lethal-events-run1.json");
+    if (process.platform !== "win32") expect(statSync(path).mode & 0o777).toBe(0o600);
+    const text = readFileSync(path, "utf8");
+    expect(text).toContain("mutant-scored"); // it holds the run
+    expect(text).not.toContain("planted");
+    expect(existsSync(out)).toBe(false);
+  });
+
+  test("R1587: runAndReport refuses an --out it cannot write before the run, and gives the session the writer", async () => {
+    const { root, parsed } = await cliProject({ ciSessionKind: "headless" });
+    let sessions = 0;
+    const at: (string | boolean)[] = [];
+    const out = join(root, "out.json");
+    const go = (outPath: string) =>
+      runAndReport(
+        { ...parsed, outPath },
+        {
+          ...deps(new PassingV3()),
+          runSession: async (cfg) => {
+            sessions += 1;
+            const report = await runSession(cfg);
+            at.push(existsSync(out)); // the session itself saved it, before it returned
+            return report;
+          },
+        },
+      );
+    await expect(go(root)).rejects.toThrow("out-not-writable:");
+    expect(sessions).toBe(0);
+    await go(out);
+    expect([sessions, at]).toEqual([1, [true]]);
   });
 
   test("the entry `lethal run` and a campaign stage both call (runAndReport) refuses without it", async () => {

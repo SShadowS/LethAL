@@ -1362,6 +1362,7 @@ describe("runFromCli hands the run's own output paths to the session (R363)", ()
       `${db}-shm`,
       `${db}-journal`,
       join(dir, "report.json"),
+      join(dir, `report.json.partial-${process.pid}`), // R1587: the name it is written under first
       join(dir, "events.ndjson"),
       configPath,
     ]);

@@ -113,7 +113,8 @@
               "prune-audit-mismatch",
               "bc-reach-prune-sampled",
               "runtime-untested",
-              "unjudged-mismatch"
+              "unjudged-mismatch",
+              "recheck-unfinished"
             ]
           }
         },
@@ -250,6 +251,25 @@
               }
             }
           }
+        }
+      }
+    },
+    "recheckUnfinished": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "withheld",
+        "shaped"
+      ],
+      "properties": {
+        "withheld": {
+          "type": "number"
+        },
+        "shaped": {
+          "type": "number"
+        },
+        "stoppedBy": {
+          "type": "string"
         }
       }
     },

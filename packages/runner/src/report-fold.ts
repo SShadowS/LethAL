@@ -35,6 +35,7 @@ import {
   type NotInstrumentedFile,
   type NotRunCauseGroup,
   type NotRunCauses,
+  type RecheckUnfinished,
   type ResumeBaselineDrift,
   type SessionOutcome,
   type ShapedRecheckSummary,
@@ -221,6 +222,8 @@ export interface FoldStatics {
    * input to `buildReport`, never a report field.
    */
   readonly carryDisabled?: ReadonlySet<string>;
+  /** R1587: see `SessionReport.recheckUnfinished`. The session knows it; no event says it. */
+  readonly recheckUnfinished?: RecheckUnfinished;
   /**
    * R101(c): the AL preprocessor symbols this run compiled the target WITH. Always present, even as
    * an empty array, because `[]` is a real configuration (it selects every `#else` branch) and not

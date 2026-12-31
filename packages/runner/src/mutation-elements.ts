@@ -270,7 +270,9 @@ function scopeHeader(run: ElementsReport["config"]["lethal"]): string[] {
   const stoppedEarly =
     run.quarantined === true ||
     (run.timeBudget !== undefined && run.timeBudget.afterMainPass !== true);
-  if (reliability === "full" && !caveats.includes("narrowed") && !stoppedEarly) return [];
+  const notFinal = caveats.includes("recheck-unfinished"); // R1587
+  if (reliability === "full" && !caveats.includes("narrowed") && !stoppedEarly && !notFinal)
+    return [];
   const score = run.mutationScore === null ? "n/a" : `${(run.mutationScore * 100).toFixed(1)}%`;
   const notInScore = [
     ...(run.counts.noCoverage > 0 ? [`${run.counts.noCoverage} no-coverage mutant(s)`] : []),
@@ -281,13 +283,18 @@ function scopeHeader(run: ElementsReport["config"]["lethal"]): string[] {
   const lines = [
     `Scope: ${scoreDescribes}. Tests in the run: ${baselineTests.total}${caveats.includes("tests-narrowed") ? ", only part of the test suite" : ""}.`,
     ...(stoppedEarly ? ["The run was stopped early, so not every mutant was measured."] : []),
+    ...(notFinal
+      ? [
+          "This report is not final: the run's rechecks have not ended, and they can still turn survivors and errors into kills.",
+        ]
+      : []),
     `LethAL's mutation score: ${score}.${notInScore.length > 0 ? ` The viewer's "of total" figure also counts ${notInScore.join(" and ")} as not killed; LethAL's score leaves them out.` : ""}`,
     ...(run.notRunText !== undefined ? [run.notRunText] : []),
     `Run: ${reliability}. Caveats: ${caveats.join(", ")}.`,
   ];
   return [
     '<div id="lethal-scope" role="note" style="font-family:sans-serif;padding:12px 16px;background:#fff3cd;color:#332701;border-bottom:2px solid #997404">',
-    "<strong>This is not a score for the whole project.</strong>",
+    `<strong>${notFinal ? "This is not a final score." : "This is not a score for the whole project."}</strong>`,
     ...lines.map((l) => `<p>${Bun.escapeHTML(l)}</p>`),
     "</div>",
   ];

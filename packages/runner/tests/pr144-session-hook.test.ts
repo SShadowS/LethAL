@@ -16,10 +16,12 @@ import type {
 import { TIME_BUDGET_EXIT_CODE, exitCodeForReport } from "../src/cli";
 import type { RunEvent } from "../src/events";
 import { V3_DAEMON_CHURN_CLOSES } from "../src/mutant-windows";
-import { generateMutationSet, runSession } from "../src/orchestrator";
+import { type SessionConfig, generateMutationSet, runSession } from "../src/orchestrator";
 import { CAVEAT_INTERPRETATIONS, type SessionReport, renderConsole } from "../src/report";
+import { reportFromRescue, rescueText } from "../src/report-rescue";
 import { ResultsStore } from "../src/store";
 import { type RecheckRequest, recheckSiteKey, shouldRunRecheck } from "../src/withheld-recheck";
+import { testAppJson } from "./helpers/proven-test-app";
 
 describe("shouldRunRecheck: the decision runSessionBody takes", () => {
   const recheck = { budgetSeconds: 1, runner: async () => ({}) };
@@ -599,7 +601,7 @@ describe("PR-277: a stopped session skips the recheck; a signal abandons one in 
   test("stopped by a signal: no recheck, the report is written with the skip warning", async () => {
     const r = await stoppedRun({ onMutantRun: (n, _b, h) => (n === 2 ? h.stop?.() : undefined) });
     expect(r.report.timeBudget?.stoppedBySignal).toBe(true);
-    expectSkipped(r, "a SIGTERM or SIGINT");
+    expectSkipped(r, "a SIGTERM, SIGINT or SIGHUP");
   });
 
   test("stopped by the time budget: no recheck, the report is written with the skip warning", async () => {
@@ -662,7 +664,7 @@ describe("PR-277: a stopped session skips the recheck; a signal abandons one in 
     const failed = r.events.find(
       (e) => e.type === "warning" && e.code === "withheld-recheck-failed",
     );
-    expect(failed?.type === "warning" ? failed.message : "").toContain("SIGTERM or SIGINT");
+    expect(failed?.type === "warning" ? failed.message : "").toContain("SIGTERM, SIGINT or SIGHUP");
     expectWithheldStayError(r.report);
     expect(r.events.at(-1)?.type).toBe("session-finished");
     // The report is a signal stop, so the CLI exits 7.
@@ -724,16 +726,19 @@ describe("PR-277: a stopped session skips the recheck; a signal abandons one in 
       afterMainPass: true,
     });
     expect(exitCodeForReport(r.report)).toBe(TIME_BUDGET_EXIT_CODE);
-    // The banner says nothing is left to resume; it never tells the user to --resume.
+    // R1587: the recheck is still open, so the run is not finished and a resume repeats it.
     const text = renderConsole(r.report);
-    expect(text).toContain("STOPPED BY SIGNAL (SIGTERM or SIGINT) AFTER THE MAIN PASS");
-    expect(text).toContain("there is nothing to resume");
-    expect(text).not.toContain("--resume");
+    expect(text).toContain("STOPPED BY SIGNAL (SIGTERM, SIGINT or SIGHUP) AFTER THE MAIN PASS");
+    expect(text).not.toContain("there is nothing to resume");
+    expect(text).toContain("Run again with --resume to repeat them.");
   });
 
   test("a normal signal stop (in the mutants phase) still says --resume, not 'after the main pass' (control)", async () => {
     const r = await stoppedRun({ onMutantRun: (n, _b, h) => (n === 2 ? h.stop?.() : undefined) });
     expect(r.report.timeBudget?.afterMainPass).toBeUndefined();
+    // R1587: "every mutant of the main pass is in it" would be false here, although a withheld kill is open.
+    expect(r.report.mutants.some((m) => m.withheldKill !== undefined)).toBe(true);
+    expect(r.report.recheckUnfinished).toBeUndefined();
     const text = renderConsole(r.report);
     expect(text).toContain("Run with --resume to continue.");
     expect(text).not.toContain("AFTER THE MAIN PASS");
@@ -784,4 +789,361 @@ describe("PR-277: a stopped session skips the recheck; a signal abandons one in 
     // Not every row errors, so the exit code reads the stop, not "nothing scored".
     expect(report.mutants.some((m) => m.verdict !== "error")).toBe(true);
   }
+});
+
+/**
+ * R1587: the report is saved after the main pass, marked as not final, and again at the end; only then is the run finished.
+ * So a process that ends anywhere in between leaves a report, a run `--resume` can go on with, or both.
+ */
+describe("R1587: the first report is saved before the recheck, the finished stamp comes last", () => {
+  type Kind = "first" | "final";
+  type Hooks = { stop?: () => void };
+  const emptyNested = {
+    rows: [],
+    baseline: [{ name: "Sandbox Tests.T", outcome: "pass" as const }],
+    baselineElapsedMs: 1,
+    identity: {},
+  };
+  async function savedRun(
+    o: {
+      nested?: (h: Hooks) => unknown;
+      onSave?: (kind: Kind) => void;
+      onEvent?: (e: RunEvent) => void;
+      noRecheck?: true;
+      rescue?: (runId: number, text: string) => string;
+    } = {},
+  ) {
+    const log: string[] = [];
+    const saved: { kind: Kind; report: SessionReport; finished: boolean }[] = [];
+    const h: Hooks = {};
+    return await withProject(async (projectDir, root) => {
+      const store = new ResultsStore(":memory:");
+      const finished = () => store.getRun(1)?.finished === true;
+      const recheck = {
+        budgetSeconds: 30,
+        runner: async () => {
+          log.push(`runner, finished ${finished()}`);
+          return (o.nested?.(h) ?? emptyNested) as never;
+        },
+      };
+      let report: SessionReport | undefined;
+      let error: Error | undefined;
+      try {
+        report = await runSession({
+          ...session(
+            projectDir,
+            root,
+            store,
+            new StubBackend(log, { serveEntries: true, refuse: 1 }),
+          ),
+          emit: [(e) => o.onEvent?.(e)],
+          ...(o.noRecheck === true ? {} : { recheck }),
+          registerStopSignal: (stop) => {
+            h.stop = stop;
+            return () => {};
+          },
+          saveReport: async (r, kind) => {
+            log.push(`save ${kind}`);
+            o.onSave?.(kind);
+            saved.push({ kind, report: r, finished: finished() });
+          },
+          ...(o.rescue !== undefined ? { rescueReportInputs: o.rescue } : {}),
+        });
+      } catch (e) {
+        error = e as Error;
+      }
+      const isFinished = finished();
+      store.close();
+      return { log, saved, report, error, finished: isFinished };
+    });
+  }
+  const consoleOf = (r: SessionReport | undefined): string => {
+    if (r === undefined) throw new Error("no report");
+    return renderConsole(r);
+  };
+
+  test("order: daemons closed, first save, recheck, final save, stamp; only the first is marked", async () => {
+    const r = await savedRun();
+    expect(r.error).toBeUndefined();
+    expect(r.log).toEqual([
+      "closeDaemons",
+      "save first",
+      "closeDaemons",
+      "runner, finished false",
+      "save final",
+    ]);
+    expect(r.saved.map((s) => s.finished)).toEqual([false, false]);
+    expect(r.finished).toBe(true);
+    const [first, final] = r.saved;
+    expect(first?.report.recheckUnfinished).toEqual({ withheld: 1, shaped: 0 });
+    expect(first?.report.validity.caveats).toContain("recheck-unfinished");
+    expect(consoleOf(first?.report)).toContain("NOT FINAL");
+    expect(final?.report === r.report).toBe(true);
+    expect(final?.report.mutants.length).toBe(first?.report.mutants.length ?? -1);
+    expect(final?.report.recheckUnfinished).toBeUndefined();
+    expect(final?.report.validity.caveats).not.toContain("recheck-unfinished");
+  });
+
+  test("no recheck configured: one save, and the stamp after it", async () => {
+    const r = await savedRun({ noRecheck: true });
+    expect(r.log).toEqual(["save final"]);
+    expect(r.saved.map((s) => s.finished)).toEqual([false]);
+    expect(r.finished).toBe(true);
+  });
+
+  test("the first save fails: a warning says so, the rechecks run, and the final save finishes the run", async () => {
+    const warned: string[] = [];
+    const r = await savedRun({
+      onSave: (kind) => {
+        if (kind === "first") throw new Error("disk full");
+      },
+      onEvent: (e) => {
+        if (e.type === "warning" && e.code === "first-report-not-saved") warned.push(e.message);
+      },
+    });
+    expect(r.error).toBeUndefined();
+    expect(warned).toHaveLength(1);
+    expect(warned[0]).toContain("disk full");
+    expect(r.log).toContain("runner, finished false");
+    expect(r.saved.map((s) => s.kind)).toEqual(["final"]);
+    expect(r.finished).toBe(true);
+  });
+
+  test("the final save fails: unfinished, and the first report was saved", async () => {
+    const r = await savedRun({
+      onSave: (kind) => {
+        if (kind === "final") throw new Error("disk full");
+      },
+    });
+    expect(r.error?.message).toContain("disk full");
+    expect(r.saved.map((s) => s.kind)).toEqual(["first"]);
+    expect(r.finished).toBe(false);
+  });
+
+  test("a signal in the recheck: the final report says what is open, and the run stays unfinished", async () => {
+    const r = await savedRun({
+      nested: (h) => {
+        h.stop?.();
+        return undefined;
+      },
+    });
+    expect(r.report?.recheckUnfinished).toEqual({
+      withheld: 1,
+      shaped: 0,
+      stoppedBy: "a SIGTERM, SIGINT or SIGHUP (R955)",
+    });
+    expect(r.finished).toBe(false);
+    expect(consoleOf(r.report)).toContain("--resume");
+    expect(consoleOf(r.report)).not.toContain("there is nothing to resume");
+  });
+
+  test("the memory guard ends the recheck: unfinished, the first report stands, the text says what helps", async () => {
+    const r = await savedRun({
+      nested: () => ({ ...emptyNested, stoppedBy: "the memory guard (R948)" }),
+    });
+    expect(r.saved.map((s) => s.kind)).toEqual(["first", "final"]);
+    expect(r.report?.recheckUnfinished?.stoppedBy).toBe("the memory guard (R948)");
+    expect(r.finished).toBe(false);
+    // A run whose rows are all `error` is never found by --resume, so it must not be told to use it.
+    if (r.report === undefined) throw new Error("no report");
+    const errors = r.report.mutants.filter((m) => m.verdict === "error");
+    const [line] = consoleOf({ ...r.report, mutants: errors }).split("\n");
+    expect(line).toContain("Run it again from the start");
+    expect(line).not.toContain("Run again with --resume");
+    expect(consoleOf(r.report)).toContain("--workers");
+    expect(consoleOf(r.report)).toContain("more memory");
+  });
+
+  test("a recheck that fails by itself is final: the run is finished (control)", async () => {
+    const r = await savedRun({
+      nested: () => {
+        throw new Error("boom");
+      },
+    });
+    expect(r.report?.recheckUnfinished).toBeUndefined();
+    expect(r.finished).toBe(true);
+  });
+
+  // The fold refuses a stream without this event, so another type for it is a fault inside `buildReport`.
+  const breakFold = (e: RunEvent) => {
+    if (e.type === "mutation-set-generated") Object.assign(e, { type: "fault" });
+  };
+
+  test("buildReport throws: unfinished, and the rescue file gives the undisturbed report", async () => {
+    const files: { runId: number; text: string }[] = [];
+    const bad = await savedRun({
+      onEvent: breakFold,
+      rescue: (runId, text) => {
+        files.push({ runId, text });
+        return "/there/rescue.json";
+      },
+    });
+    expect(bad.error?.message).toContain("no mutation-set-generated event");
+    expect(bad.error?.message).toContain("/there/rescue.json");
+    expect(bad.error?.message).toContain("source text");
+    expect(bad.saved).toEqual([]);
+    expect(bad.finished).toBe(false);
+    expect(files.map((f) => f.runId)).toEqual([1]);
+    const good = (await savedRun()).saved[0]?.report;
+    const rebuilt = reportFromRescue(
+      (files[0]?.text ?? "").replaceAll('"fault"', '"mutation-set-generated"'),
+    );
+    const rows = (x: SessionReport | undefined) =>
+      x?.mutants.map((m) => [m.mutantCode, m.verdict, m.cause]);
+    expect(rows(rebuilt)).toEqual(rows(good));
+    expect(rebuilt.counts).toEqual(good?.counts ?? ({} as never));
+    expect(rebuilt.recheckUnfinished).toEqual({ withheld: 1, shaped: 0 });
+    expect(rebuilt.validity.caveats).toEqual(good?.validity.caveats ?? []);
+    expect(rebuilt.validity.executionContexts).toEqual(good?.validity.executionContexts ?? []);
+  });
+
+  /** Fails under every mutant: what a nested run under `method` sees of both kinds. */
+  class KillingStub extends StubBackend {
+    readonly killsMustReproduce = true;
+    override async run(ref: TestMethodRef, opts: RunOpts): Promise<TestVerdict> {
+      const v = await super.run(ref, opts);
+      return this.active === null ? v : { ...v, outcome: "fail", failureMessage: "Expected 1" };
+    }
+    private active: string | null = null;
+    override async activate(id: string | null): Promise<void> {
+      this.active = id;
+      await super.activate(id);
+    }
+  }
+
+  // Withheld kills are measured again on a resume; shaped survivors are CARRIED, and must be rechecked all the same.
+  test("a resume after a stop in the recheck answers both kinds, as an undisturbed run does", async () => {
+    await withProject(async (projectDir, root) => {
+      await Bun.write(join(root, "tests", "app.json"), testAppJson()); // a resume needs a proven test app
+      const shape = { name: "Sandbox Tests", id: "?", tests: 1, A: true, B: false };
+      const shaped = new Map([["sandbox tests", { ...shape, guards: [], carriers: [] }]]);
+      let nestedNo = 0;
+      const one = async (
+        store: ResultsStore,
+        o: { stopIn?: "recheck"; resume?: "last"; saveReport?: SessionConfig["saveReport"] },
+      ) => {
+        let stop: (() => void) | undefined;
+        const targets: Record<string, number> = {};
+        const main = Object.assign(new StubBackend([], { serveEntries: true, refuse: 1 }), {
+          inputsSha256: () => "in1",
+        });
+        const { version, binarySha256 } = await main.runnerBuild();
+        const runner = (kind: string) => async (req: RecheckRequest) => {
+          targets[kind] = req.targets.length;
+          if (o.stopIn === kind) stop?.();
+          const nestedStore = new ResultsStore(":memory:");
+          nestedNo += 1;
+          try {
+            const nested = await runSession({
+              ...session(
+                projectDir,
+                root,
+                nestedStore,
+                new KillingStub([], { methodIsolation: true, serveEntries: true }),
+              ),
+              instrumentedDir: join(root, `nested-${nestedNo}`),
+              exactSites: new Set(req.targets.map((t) => recheckSiteKey(t.mutant))),
+            });
+            return {
+              rows: nested.mutants,
+              baseline: [{ name: "Sandbox Tests.T", outcome: "pass" as const }],
+              baselineElapsedMs: 1,
+              identity: {
+                version,
+                binarySha256,
+                sourceSha256: nested.sourceSha256,
+                dependencySourceSha256: nested.dependencySourceSha256,
+                inputsSha256: "in1",
+              },
+            } as never;
+          } finally {
+            nestedStore.close();
+          }
+        };
+        const report = await runSession({
+          ...session(projectDir, root, store, main),
+          recheck: { budgetSeconds: 30, runner: runner("recheck") },
+          shapedRecheck: { budgetSeconds: 30, runner: runner("shaped"), shaped, unparsed: [] },
+          registerStopSignal: (s) => {
+            stop = s;
+            return () => {};
+          },
+          ...(o.resume !== undefined ? { resume: o.resume } : {}),
+          ...(o.saveReport !== undefined ? { saveReport: o.saveReport } : {}),
+        });
+        return { report, targets };
+      };
+      const rows = (r: SessionReport) =>
+        r.mutants.map((m) => [m.mutantCode, m.verdict, m.killingTest]);
+      const [whole, store] = [new ResultsStore(":memory:"), new ResultsStore(":memory:")];
+      const late = new ResultsStore(":memory:");
+      try {
+        const undisturbed = await one(whole, {});
+        expect(undisturbed.targets).toEqual({ recheck: 1, shaped: 2 });
+        expect(
+          undisturbed.report.mutants
+            .filter((m) => m.verdict !== "killed")
+            .map((m) => m.failureNote),
+        ).toEqual([]);
+
+        const stopped = await one(store, { stopIn: "recheck" });
+        expect(stopped.report.recheckUnfinished).toEqual({
+          withheld: 1,
+          shaped: 2,
+          stoppedBy: "a SIGTERM, SIGINT or SIGHUP (R955)",
+        });
+        expect(stopped.report.mutants.map((m) => m.verdict)).toEqual([
+          "error",
+          "survived",
+          "survived",
+        ]);
+
+        const resumed = await one(store, { resume: "last" });
+        expect(resumed.targets).toEqual({ recheck: 1, shaped: 2 });
+        expect(resumed.report.resumedFrom).toBeDefined();
+        expect(rows(resumed.report)).toEqual(rows(undisturbed.report));
+        expect(resumed.report.counts).toEqual(undisturbed.report.counts);
+        expect(resumed.report.mutationScore).toBe(undisturbed.report.mutationScore);
+        expect(resumed.report.recheckUnfinished).toBeUndefined();
+        expect([store.getRun(1)?.finished, store.getRun(2)?.finished]).toEqual([false, true]);
+
+        // The process ends after the final report is saved and before the stamp: a resume writes an equal second report.
+        let last: SessionReport | undefined;
+        const ended = one(late, {
+          saveReport: async (r, which) => {
+            if (which === "first") return;
+            last = r;
+            throw new Error("the process ends here");
+          },
+        });
+        await expect(ended).rejects.toThrow("the process ends here");
+        expect(late.getRun(1)?.finished).toBe(false);
+        if (last === undefined) throw new Error("no final report");
+        const second = await one(late, { resume: "last" });
+        expect(rows(second.report)).toEqual(rows(last));
+        expect(rows(last)).toEqual(rows(undisturbed.report));
+        expect(second.report.mutationScore).toBe(last.mutationScore);
+      } finally {
+        whole.close();
+        store.close();
+        late.close();
+      }
+    });
+  });
+
+  test("the rescue text keeps carryDisabled, a Set, which plain JSON would write as {}", () => {
+    const text = rescueText({ carryDisabled: new Set(["a", "b"]) } as never, []);
+    expect(JSON.parse(text).statics.carryDisabled).toEqual(["a", "b"]);
+  });
+
+  test("a rescue file that cannot be written does not hide the first error", async () => {
+    const r = await savedRun({
+      onEvent: breakFold,
+      rescue: () => {
+        throw new Error("read-only folder");
+      },
+    });
+    expect(r.error?.message).toContain("no mutation-set-generated event");
+    expect(r.error?.message).toContain("read-only folder");
+  });
 });

@@ -915,7 +915,7 @@ Environment and output:
 |------|---------|-------------|
 | `--config <path>` | `<project>/lethal.config.json` | Server, company, credentials, optional `envTool` section |
 | `--db <path>` | `<project>/lethal.sqlite` | Results database |
-| `--out <path>` | *(none)* | Write the JSON report here |
+| `--out <path>` | *(none)* | Write the JSON report here. An al-runner-v3 run with rechecks to do writes it once before them, marked `recheckUnfinished`, and replaces it at the end (R1587) |
 | `--progress-out <path>` | *(none)* | Stream events to this file as NDJSON, one object per line, flushed as each arrives: a crash diagnostic and a structured feed for agents/CI. Verdict lines are provisional until `session-finished`: a later `batch-invalidated` event can supersede one already written. One file holds one segment: a fresh run overwrites it, and a `--resume` refuses a file that already holds events (R1253) |
 | `--selector-id` / `--control-id` / `--table-id` | `79197` to `79199` | Override the injected object ids, e.g. when your `idRanges` exclude the defaults. `--dry-run` reads them too and checks them against your `idRanges` |
 | `--keep-env` / `--allow-expiring-env` | `false` | Env-tool session controls. If `createEnv` is stopped or fails before it answers, LethAL knows no id and can delete nothing: check your provider's own list of environments, since one may exist and be billing |
