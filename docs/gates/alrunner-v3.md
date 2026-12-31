@@ -1206,6 +1206,10 @@ Leg T is judged against the committed alpha.2 baseline with the pinned keys over
   duplicate key, 4 TestPage, and R975's 6 Data Main `OnValidate` rows that read `no-coverage` by line attribution).
 
 ## History
+- 2026-12-31 (R1585, the full gate): **PASS, all 31 legs, at f7aa336c7 on edge-aebcadde0,** as pre-committed; leg C has 63 facts and `dotnet-refusal-parses` reads `matches`. Each session's report was
+  kept (`LETHAL_ITEST_V3_REPORT_DIR`): all 45 equal those of the gate for R1583 (f0575db34, same build) per mutant. New in the log is one plain line per session, "A test that calls .NET will be refused in
+  this run": the gate runs offline, and al-runner's cache has no .NET version for its BC builds. The warning `al-runner-v3-dotnet-refused` appears nowhere, since no leg's AL calls .NET.
+  Log: `/coord/handoff/PR-1022/v3-gate-1.log`.
 - 2026-12-31 (R1585): leg C goes from 62 to 63 facts with `dotnet-refusal-parses` (kind warn, invented id 50940, one fresh daemon, one
   request). LethAL reads two texts of al-runner to say why a test that calls .NET was refused: the line at the start of an offline
   run, and the refusal itself. The daemon gets an empty cache and no downloads, so both texts must come and must be read as
