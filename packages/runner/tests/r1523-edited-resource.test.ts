@@ -339,12 +339,14 @@ describe("R1565: a resume after an edit of the app", () => {
       await Bun.write(at("Some.rdlc"), "<old/>");
       expect(await run("strict", true)).toEqual({ verdict: "killed", ran: true });
       await edit(at);
-      for (const how of [resume, { resume: 1 }]) {
-        const text = await said(run("strict", false, how));
-        expect(text).toStartWith("ResumeAppChangedError: --resume");
-        expect(text).toContain(named);
-        expect(text).toContain("undo that and resume again");
-      }
+      // The start of both texts is what the gate legs SR-edit (al-runner v3) and RN5 (itest:lend) expect.
+      for (const [how, flag] of [
+        [resume, "--resume"],
+        [{ resume: 1 }, "--resume-run 1"],
+      ] as const)
+        expect(await said(run("strict", false, how))).toStartWith(
+          `ResumeAppChangedError: ${flag}: run 1 was measured on another version of the app. ${named}. To keep its verdicts, undo that and resume again.`,
+        );
       expect(runs(run)).toEqual({ n: 1 });
       await undo(at);
       expect(await run("strict", false, resume)).toEqual({ verdict: "killed", ran: false });

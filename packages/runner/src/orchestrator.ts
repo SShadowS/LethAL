@@ -6338,7 +6338,7 @@ function resolveResume(
       if (why === undefined) return "lends";
       const other = sameAppRun(row.id);
       throw new ResumeAppChangedError(
-        `${flag}: ${why}${other === undefined ? "" : ` Run ${other} is unfinished too, and it was measured on this app: --resume-run ${other}.`} (R1565)`,
+        `${site === "resume" ? "--resume" : flag}: ${why}${other === undefined ? "" : ` Run ${other} is unfinished too, and it was measured on this app: --resume-run ${other}.`} (R1565)`,
       );
     }
     switch (r.step) {
