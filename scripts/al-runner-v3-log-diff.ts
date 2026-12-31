@@ -85,7 +85,7 @@ export function mustReadBlock(
 ): string {
   if (gates.length === 0 && troubles.length === 0)
     return "MUST READ: no gate ran; the lines above say why";
-  let something = troubles.length > 0;
+  let something = false;
   const out: string[] = [];
   const say = (bad: boolean, text: string): void => {
     something ||= bad;
