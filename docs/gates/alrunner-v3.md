@@ -1139,6 +1139,8 @@ Leg T is judged against the committed alpha.2 baseline with the pinned keys over
   duplicate key, 4 TestPage, and R975's 6 Data Main `OnValidate` rows that read `no-coverage` by line attribution).
 
 ## History
+- 2026-12-31 (R1532, R1533, R1534; spec `docs/superpowers/specs/2026-12-29-pr968-scheme-51-precommit.md`): the ten `al-runner-v3.*` baselines moved from identity scheme 50 to 51, by R332's procedure on `current`
+  (edge-add508f78), through the pinned record rule. Each file changed by one line, the scheme: no key, verdict or text hash moved. Logs: `/coord/handoff/PR-968/`.
 - 2026-12-22 (R1500, R1501; spec `docs/superpowers/specs/2026-12-22-pr963-scheme-50-precommit.md`): the ten `al-runner-v3.*` baselines moved from identity scheme 49 to 50, by R332's procedure on `current`
   (edge-ea26b3cf3), through the pinned record rule. Each file changed by one line, the scheme: no key, verdict or text hash moved. Logs: `/coord/handoff/PR-963/`.
 - 2026-12-15 (PR-882, R1427; spec `docs/superpowers/specs/2026-12-14-r1427-v3-unreached-table-triggers.md`): a table trigger mutant in a table that no baseline test reached reads `no-coverage`. No figure moves, and none was
