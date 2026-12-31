@@ -554,7 +554,7 @@ function canonicalJson(v: unknown): string {
  * rest still do. A file that does not parse (or is not an object) hashes as its raw bytes, so it
  * still counts as different.
  */
-function normaliseAppJson(bytes: Buffer): Buffer {
+export function normaliseAppJson(bytes: Buffer): Buffer {
   try {
     const text = bytes.toString("utf8").replace(/^﻿/, "");
     const parsed: unknown = JSON.parse(text);
@@ -566,7 +566,10 @@ function normaliseAppJson(bytes: Buffer): Buffer {
   }
 }
 
-/** `hashTargetSource` over a snapshot `readTargetSource` took. */
+/**
+ * `hashTargetSource` over a snapshot `readTargetSource` took. Files and symbols only: with another part here,
+ * `appChangeText` must name it too, since it blames the symbols when no file differs (R1565).
+ */
 export function hashSourceSnapshot(
   snapshot: ReadonlyMap<string, Buffer>,
   preprocessorSymbols: readonly string[],

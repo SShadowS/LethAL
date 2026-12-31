@@ -377,26 +377,24 @@ describe("buildResumeIndex in restart mode (r5 #3, D1, D6)", () => {
     row({ astHash: "e", verdict: "error" }),
     row({ astHash: "c", verdict: "no-coverage" }),
   ];
-  test("known-survivor does not carry in restart mode, and carries as today otherwise", () => {
-    const restart = buildResumeIndex(rows, true, true, true);
-    const verdicts = [...restart.carryable.values()].map((v) => v.verdict).sort();
+  test("R1565: known-survivor does not carry, and is counted apart from the errors", () => {
+    const index = buildResumeIndex(rows, true, true);
+    const verdicts = [...index.carryable.values()].map((v) => v.verdict).sort();
     // (a stored no-coverage stays in the index and is dropped by `carriedVerdictFor`, R621)
     expect(verdicts).toEqual(["killed", "no-coverage", "survived", "timeout-killed"]);
-    const plain = buildResumeIndex(rows, true, true, false);
-    expect([...plain.carryable.values()].map((v) => v.verdict)).toContain("known-survivor");
+    expect([index.knownSurvivorRows, index.nonCarryableRows]).toEqual([1, 1]);
   });
   test("a carried verdict carries its batch (r5 #4)", () => {
-    const restart = buildResumeIndex(rows, true, true, true);
+    const restart = buildResumeIndex(rows, true, true);
     for (const v of restart.carryable.values()) expect(v.batchIndex).toBe(4);
   });
   test("a strand stays a stranded key in restart mode (D1)", () => {
     const strand = row({ astHash: "x", verdict: "error", failureNote: "quarantined: invented" });
-    expect(buildResumeIndex([strand], true, true, true).strandedKeys.size).toBe(1);
+    expect(buildResumeIndex([strand], true, true).strandedKeys.size).toBe(1);
   });
   test("an unreproduced kill is not kept even for seeding (the oracle's rule)", () => {
     const idx = buildResumeIndex(
       [row({ astHash: "k", verdict: "killed", killingTest: "T1" })],
-      true,
       true,
       true,
     );
@@ -415,11 +413,9 @@ describe("buildResumeIndex in restart mode (r5 #3, D1, D6)", () => {
       ],
       true,
       true,
-      true,
     );
     expect(idx.recordedKeys.size).toBe(9); // s k t n e c u a m
     expect([...idx.carryable.values()].map((v) => v.verdict)).not.toContain("error");
-    expect(idx.recordedSites.size).toBe(1); // only the row with a member hash has a rule-2 site
   });
 });
 

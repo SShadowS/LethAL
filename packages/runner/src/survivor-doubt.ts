@@ -33,16 +33,29 @@ export const marksIn = (text: string): string[] =>
 /** Leads the reason of an answer that a mark took away. */
 export const UNSURE = "it survived, but LethAL marks it as possibly a false survivor: ";
 
+/** Counts the refused tests of the whole suite, also those of a codeunit that no changed test is in (R1570). */
+const REACHED = "v3-refused-test-reached";
+
 export type SurvivorDoubt =
-  /** Why this survivor is no answer. */
-  | { readonly why: string }
+  /**
+   * Why this survivor is no answer. `reached`: the note, when `REACHED` is the only mark against it. v3 runs each test
+   * codeunit in a fresh entry, so a refused test spoils only what its own codeunit shows: the caller, who knows which
+   * tests did not pass, may still answer.
+   */
+  | { readonly why: string; readonly reached?: string }
   /** What to say beside the answer. */
   | { readonly beside: string };
 
 /** `undefined`: nothing in the note speaks against the survivor. A mark that is not in the table does. */
 export function survivorDoubt(note: string | undefined): SurvivorDoubt | undefined {
   if (note === undefined) return undefined;
-  const kinds = marksIn(note).map((mark) => SURVIVOR_MARKS[mark] ?? "unsure");
-  if (kinds.includes("unsure")) return { why: `${UNSURE}${note}` };
-  return kinds.includes("beside") ? { beside: note } : undefined;
+  const kindOf = (mark: string) => SURVIVOR_MARKS[mark] ?? "unsure";
+  const marks = marksIn(note);
+  const against = marks.filter((mark) => kindOf(mark) === "unsure");
+  if (against.length > 0)
+    return {
+      why: `${UNSURE}${note}`,
+      ...(against.every((mark) => mark === REACHED) ? { reached: note } : {}),
+    };
+  return marks.some((mark) => kindOf(mark) === "beside") ? { beside: note } : undefined;
 }

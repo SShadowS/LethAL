@@ -696,25 +696,6 @@ describe("R1298: a resume refuses on baseline drift", () => {
     });
   });
 
-  test("the check adds nothing to the renumbered warning (R391)", async () => {
-    const s = await setup();
-    const a = await s.run({});
-    // Run 1 recorded another source and no twins, so no key of it may name a mutant of this run.
-    s.store.db.run(
-      "UPDATE runs SET finished_at = NULL, generation_source_sha256 = 'other', twin_tuples = NULL WHERE id = ?",
-      [a.id],
-    );
-    const b = await s.run({ red: ["T1"] }, { resume: "last" });
-    expect(b.error).toBeUndefined();
-    // P1 is uncovered now, so only the check asked about its mutants: the carry loop counts P2's alone.
-    const warning = b.events.flatMap((e) =>
-      e.type === "warning" && e.code === "carry-refused-renumbered" ? [e.message] : [],
-    );
-    expect(s.inProc("P1").length).toBeGreaterThan(0);
-    expect(warning).toHaveLength(1);
-    expect(warning[0]).toContain(`[lethal] ${s.inProc("P2").length} mutant(s) matched`);
-  });
-
   test("a mutant history skips is not counted", async () => {
     const s = await setup({ base: { skipKnownSurvivors: true } });
     // A finished run: P1 survives (history lends it), P2 is killed by T2.
@@ -824,10 +805,8 @@ describe("R1298: resumeCarryDecision, every outcome of the carry loop", () => {
     expect(decide(row({ verdict: "no-coverage" }))).toEqual({ kind: "rerun" });
     expect(decide(row({ coveringTests: [] }))).toEqual({ kind: "no-record" });
     expect(decide(row(), { covering: [T1, T2] })).toEqual({ kind: "not-faced" });
-    expect(decide(row(), { index: indexOf(row(), false) })).toMatchObject({
-      kind: "rerun",
-      because: expect.stringContaining("R391"),
-    });
+    // R1565: runSession has refused another app, so asking about one is a caller's mistake.
+    expect(() => decide(row(), { index: indexOf(row(), false) })).toThrow("measured another app");
     const key = looseMutantKey({ ...row(), procedureName: "P1" });
     const newer = new Map([[key, [{ runId: 9, verdict: "killed" }]]]);
     expect(decide(row(), { newer })).toMatchObject({
@@ -838,39 +817,22 @@ describe("R1298: resumeCarryDecision, every outcome of the carry loop", () => {
     expect(decide(row(), { newer, covering: [T1, T2] })).toEqual({ kind: "not-faced" });
   });
 
-  // R1523. Red, each on its own: drop the app-changed branch; drop the time-limit branch.
-  test("a kill is measured again after a change of what it was measured on, a survivor is not", () => {
+  // R1523. Red: drop the time-limit branch.
+  test("another time limit: only a mutant stopped for time is measured again", () => {
     const stopped = row({ verdict: "timeout-killed", killingTest: "T1", killReproduced: true });
-    type Rule = NonNullable<ResumeIndex["carryRule"]>;
-    const under = (r: MutantVerdictRow, edit: (rule: Rule) => Rule) => {
-      const index = indexOf(r);
-      if (index.carryRule === undefined) throw new Error("no carry rule");
-      return decide(r, { index: { ...index, carryRule: edit(index.carryRule) } });
+    const otherLimit = (r: MutantVerdictRow) => {
+      const { carryRule, ...index } = indexOf(r);
+      if (carryRule === undefined) throw new Error("no carry rule");
+      return decide(r, { index: { ...index, carryRule: { ...carryRule, sameTimeLimit: false } } });
     };
-    const otherFiles = (rule: Rule): Rule => ({
-      ...rule,
-      recorded: { ...rule.recorded, sameAppFiles: false },
-    });
-    const otherLimit = (rule: Rule): Rule => ({ ...rule, sameTimeLimit: false });
-    for (const r of [killed, stopped]) {
-      expect(decide(r).kind).toBe("carry");
-      expect(under(r, otherFiles)).toMatchObject({
-        kind: "rerun",
-        because: expect.stringContaining("app-changed"),
-        killMs: 1,
-      });
-      expect(decide(r, { index: indexOf(r, false) })).toMatchObject({
-        kind: "rerun",
-        because: expect.stringContaining("app-changed"),
-      });
-    }
-    // Only a mutant stopped for time depends on the limit.
-    expect(under(stopped, otherLimit)).toMatchObject({
+    expect(decide(stopped).kind).toBe("carry");
+    expect(otherLimit(stopped)).toMatchObject({
       kind: "rerun",
       because: expect.stringContaining("time-limit-changed"),
+      killMs: 1,
     });
-    expect(under(killed, otherLimit).kind).toBe("carry");
-    expect(under(row(), otherLimit).kind).toBe("carry");
+    expect(otherLimit(killed).kind).toBe("carry");
+    expect(otherLimit(row()).kind).toBe("carry");
   });
 
   test("uncovered now: what would carry if a green test covered it", () => {

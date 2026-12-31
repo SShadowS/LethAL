@@ -50,6 +50,8 @@ export interface ChangedTestsRowCheck {
   readonly fails: readonly ChangedTestsRowNote[];
   /** Asked rows where "nobody kills it now" is no lost kill, and why. */
   readonly noLoss: readonly ChangedTestsRowNote[];
+  /** Asked rows with a test in their older killer's codeunit that does not pass: it can spoil what a later test shows. */
+  readonly spoiled: readonly number[];
   /** Tests that do not pass now and cover an asked mutant. */
   readonly redCovers: readonly ChangedTestsRedCover[];
 }
@@ -74,7 +76,7 @@ export interface ChangedTestsSettledRow {
   readonly note?: string;
 }
 
-/** An older row this run says nothing of. */
+/** An older row this run does not settle: `why` says what stands against an answer. */
 export interface ChangedTestsUnknownRow {
   readonly was: "kill" | "error";
   readonly file: string;
@@ -98,6 +100,8 @@ export interface ChangedTestsKillSum {
   readonly killed: number;
   /** No covering test kills it any more. */
   readonly lost: number;
+  /** Survived every covering test that passes, but a refused test of another codeunit runs its procedure: perhaps lost (R1570). */
+  readonly inDoubt: number;
   readonly notKnown: number;
 }
 
@@ -115,6 +119,8 @@ export interface ChangedTestsOlder {
   /** Why what holds is counted as `heldApart`. Empty: it is counted as `held`. */
   readonly apart: readonly string[];
   readonly settled: readonly ChangedTestsSettledRow[];
+  /** The kills of `kills.inDoubt`: survived now, and neither lost nor held. `why` names the refused tests. */
+  readonly inDoubt: readonly ChangedTestsUnknownRow[];
   readonly notKnown: readonly ChangedTestsUnknownRow[];
 }
 
@@ -159,6 +165,7 @@ type Now =
       readonly by?: string | undefined;
       readonly note?: string;
     }
+  | { readonly inDoubt: string }
   | { readonly why: string };
 type State = "held" | Now;
 
@@ -178,6 +185,7 @@ export function ledgerOf(f: LedgerFacts): ChangedTestsOlder {
       ...notes.filter((n) => n.why !== WHY.timeLimit),
     ].map((n) => [n.row, n.why]),
   );
+  const spoiled = new Set(f.checks.flatMap((c) => c.rows.spoiled));
   const redCovers = new Map<string, readonly string[]>();
   for (const { mutantCode, tests } of f.checks.flatMap((c) => c.rows.redCovers))
     redCovers.set(mutantCode, [...new Set([...(redCovers.get(mutantCode) ?? []), ...tests])]);
@@ -215,7 +223,13 @@ export function ledgerOf(f: LedgerFacts): ChangedTestsOlder {
     if (r.together && o.failureNote?.includes(WALKED) !== true) return { why: LEDGER_WHY.noWalk };
     const doubt = survivorDoubt(o.failureNote);
     if (doubt === undefined) return { now: "not-killed" };
-    return "why" in doubt ? doubt : { now: "not-killed", note: doubt.beside };
+    if ("beside" in doubt) return { now: "not-killed", note: doubt.beside };
+    // R1570: the older killer's codeunit ran clean, so only a refused test of another codeunit stands against "lost". A
+    // kill by several codeunits is left out: the walk puts them into one entry, so a refused test in any of them counts.
+    const clean = standing.length > 0 && !spoiled.has(r.row) && r.killer !== undefined;
+    return doubt.reached !== undefined && clean && r.was === "kill" && !r.together
+      ? { inDoubt: doubt.why }
+      : { why: doubt.why };
   };
   const settle = (r: ChangedTestsOlderRow): State => {
     const why = notHeld(r);
@@ -233,6 +247,8 @@ export function ledgerOf(f: LedgerFacts): ChangedTestsOlder {
     if (killed.length > 0)
       return { why: `it can be ${each.length} mutants of today, and ${killed.length} are killed` };
     if (each.length === 0) return { why: LEDGER_WHY.noReason };
+    const inDoubt = each.find((x) => "inDoubt" in x);
+    if (inDoubt !== undefined) return inDoubt;
     const reached = each.some((x) => "now" in x && x.now === "not-killed");
     const notes = [...new Set(each.flatMap((x) => ("now" in x ? (x.note ?? []) : [])))];
     return {
@@ -241,9 +257,10 @@ export function ledgerOf(f: LedgerFacts): ChangedTestsOlder {
     };
   };
 
-  const kills = { held: 0, heldApart: 0, killed: 0, lost: 0, notKnown: 0 };
+  const kills = { held: 0, heldApart: 0, killed: 0, lost: 0, inDoubt: 0, notKnown: 0 };
   const errors = { killed: 0, notKilled: 0, notKnown: 0 };
   const settled: ChangedTestsSettledRow[] = [];
+  const inDoubt: ChangedTestsUnknownRow[] = [];
   const notKnown: ChangedTestsUnknownRow[] = [];
   for (const r of f.older) {
     const { row: _row, together: _t, asked: _a, notHeld: _n, noAnswer: _na, ...named } = r;
@@ -251,6 +268,9 @@ export function ledgerOf(f: LedgerFacts): ChangedTestsOlder {
     const state = settle(r);
     if (state === "held") {
       kills[f.apart.length > 0 ? "heldApart" : "held"] += 1;
+    } else if ("inDoubt" in state) {
+      kills.inDoubt += 1;
+      inDoubt.push({ ...named, why: state.inDoubt });
     } else if ("why" in state) {
       sum.notKnown += 1;
       notKnown.push({ ...named, why: state.why });
@@ -275,6 +295,7 @@ export function ledgerOf(f: LedgerFacts): ChangedTestsOlder {
     errors: { all: f.olderErrors, ...errors },
     apart: f.apart,
     settled,
+    inDoubt,
     notKnown,
   };
 }

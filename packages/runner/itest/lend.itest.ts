@@ -9,7 +9,7 @@
  * there. This gate fills a SCRATCH store with one real run of `fixtures/sandbox-app` (L0), then
  * lends from it on the positive half (L1 history, R1/R2/R3 resume) and seeds clones of it that one
  * field makes untrustworthy on the negative half (N0 control, N1 v3, N5 revoked; RN3, RN1d, RN2,
- * RN4 refused before the lease), then (R601, RP) resumes a crashed closed-world run's pending
+ * RN4, RN5 refused before the lease), then (R601, RP) resumes a crashed closed-world run's pending
  * state on the same server, and last (R969, RL) resets the lease with no restart and resumes a clone
  * across the new generation on the unchanged database id. Seeds are written by `lend-seed.ts`, whose offline test pins that
  * each override changes only its own field.
@@ -186,6 +186,7 @@ const SUBLEGS = [
   "RN1d",
   "RN2",
   "RN4",
+  "RN5",
   "RP",
   "RL",
 ] as const;
@@ -835,6 +836,15 @@ async function gateChecks(
     "RN4",
     await live.refused("RN4", { resume: A }),
     `--resume-run ${A}: run ${A} already finished; nothing to resume.`,
+  );
+  // R1565: a run measured on another version of the app is not resumable, and the refusal names the file.
+  const KE = live.seed("KE", A, { editedFile: "src/SandboxLogic.Codeunit.al" });
+  assertRefused(
+    "RN5",
+    await live.refused("RN5", { resume: KE }),
+    `--resume-run ${KE}: run ${KE} was measured on another version of the app. src/SandboxLogic.Codeunit.al (changed). To keep its verdicts, undo that and resume again.`,
+    // The newest run that a resume would take: not KR, KPd or KV, which the legs above saw refused.
+    `it was measured on this app: --resume-run ${K2}. (R1565)`,
   );
 
   // ---- RP (R601): a crashed closed-world run's state (K's partial shape, `H|pending`, on A's

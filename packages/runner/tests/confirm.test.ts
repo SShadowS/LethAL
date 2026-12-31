@@ -1054,7 +1054,7 @@ describe("runSession with --confirm-from", () => {
       expect(tests.warned[0]).toContain("data.xml (changed)");
     });
 
-    test("a log that grows in the app folder ends the reuse, not the confirmation; a layout after it still does", async () => {
+    test("a log that grows in the app folder is no change (R1565); a layout that changes with it is", async () => {
       for (const layoutToo of [false, true])
         await withProject(async (projectDir, root) => {
           const [log, layout] = [
@@ -1075,9 +1075,12 @@ describe("runSession with --confirm-from", () => {
               },
             ],
           });
-          expect(warned).toHaveLength(1);
-          expect(warned[0]).toContain("`lethal verify` refuses this run (R1542).");
-          expect(warned[0]?.includes("`confirm-merge` refuse it")).toBe(layoutToo);
+          expect(warned).toHaveLength(layoutToo ? 1 : 0);
+          for (const w of warned) {
+            expect(w).toContain("layouts/Invoice.rdlc (changed)");
+            expect(w).not.toContain("run.log");
+            expect(w).toContain("`confirm-merge` (R1567) refuse this run.");
+          }
           expect(report.otherFiles?.app).toEqual(
             layoutToo ? null : { "layouts/Invoice.rdlc": sha256Hex("old") },
           );

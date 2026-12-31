@@ -4898,6 +4898,7 @@
             "holds",
             "fails",
             "noLoss",
+            "spoiled",
             "redCovers"
           ],
           "properties": {
@@ -4943,6 +4944,12 @@
                     "type": "string"
                   }
                 }
+              }
+            },
+            "spoiled": {
+              "type": "array",
+              "items": {
+                "type": "number"
               }
             },
             "redCovers": {

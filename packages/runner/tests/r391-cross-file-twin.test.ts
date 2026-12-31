@@ -312,109 +312,30 @@ describe("R391: a recorded verdict carries only under rule 1 or rule 2", () => {
     expect(rows(second)).toEqual([`${A} @13 survived`, `${B} @8 survived`, `${B} @9 killed`]);
   });
 
-  test("resume, three twins: after an edit in A no `killed` is carried onto B's other twin", async () => {
-    const p = await project([TWIN], [TWIN, TWIN]);
-    const store = new ResultsStore(":memory:");
-    const first = await runSession({
-      backend: new SiteBackend({ [`${B}:8`]: "fail", [`${B}:9`]: "abort" }),
-      store,
-      ...p.dirs,
-      selectorIds,
-    });
-    expect(rows(first)).toEqual([`${A} @13 survived`, `${B} @8 killed`, `${B} @9 error`]);
-
-    await p.writeA(["X := 2;"]);
-    const events: RunEvent[] = [];
-    const second = await runSession({
-      backend: new SiteBackend({ [`${B}:8`]: "fail" }),
-      store,
-      ...p.dirs,
-      selectorIds,
-      resume: "last",
-      emit: [(e) => events.push(e)],
-    });
-    expect(second.resumedFrom?.runId).toBeDefined();
-    // Key-only, B@8 carries A's `survived` and B@9 carries B@8's `killed`: a false kill.
-    expect(rows(second)).toEqual([`${A} @13 survived`, `${B} @8 killed`, `${B} @9 survived`]);
-    // Refused carries are counted in ONE warning for the session.
-    const warned = refusedWarnings(events);
-    expect(warned.length).toBe(1);
-    expect(warned[0]).toMatch(/R391/);
-  });
-
-  test("resume, same file: deleting twin 0 (recorded killed) does not hand `killed` to twin 1", async () => {
-    const p = await project(["X := 2;"], [TWIN, TWIN]);
-    const store = new ResultsStore(":memory:");
-    const first = await runSession({
-      backend: new SiteBackend({ [`${B}:8`]: "fail", [`${B}:9`]: "abort" }),
-      store,
-      ...p.dirs,
-      selectorIds,
-    });
-    expect(rowsB(first)).toEqual([`${B} @8 killed`, `${B} @9 error`]);
-
-    await p.writeB([TWIN]);
-    const second = await runSession({
-      backend: new SiteBackend({}),
-      store,
-      ...p.dirs,
-      selectorIds,
-      resume: "last",
-    });
-    expect(rowsB(second)).toEqual([`${B} @8 survived`]);
-  });
-
-  test("resume, partial rows: twin 1 never got a row; deleting twin 0 still makes twin 1 run", async () => {
-    // The run dies on `Y := 5;`, between the twins, so only twin 0 is recorded. Counted from the
-    // run's ROWS the tuple looks like a singleton in B; the run's `twin_tuples` says it is not.
-    const p = await project(["X := 2;"], [TWIN, "Y := 5;", TWIN]);
-    const store = new ResultsStore(":memory:");
-    const first = await runSession({
-      backend: new SiteBackend({ [`${B}:8`]: "fail", [`${B}:9`]: "abort" }),
-      store,
-      ...p.dirs,
-      selectorIds,
-    });
-    expect(rowsB(first)).toEqual([`${B} @8 killed`, `${B} @9 error`]);
-
-    await p.writeB(["Y := 5;", TWIN]);
-    const second = await runSession({
-      backend: new SiteBackend({}),
-      store,
-      ...p.dirs,
-      selectorIds,
-      resume: "last",
-    });
-    // `Y := 5;` stranded the tier and stays skipped (key-matched); the twin runs and survives.
-    expect(rowsB(second)).toEqual([`${B} @8 error`, `${B} @9 survived`]);
-  });
-
-  test("resume, insertion: a killed singleton gains a same-file twin; neither twin inherits `killed`", async () => {
+  test("history, insertion: a survived singleton gains a same-file twin; neither twin inherits `survived`", async () => {
     // Sol's post-merge review of R-391: the recorded run says A's tuple is a singleton in A, so only
     // THIS run's twin facts (`!current.twins.has(site)` in `carryRecord`) can refuse the carry.
     const p = await project([TWIN], ["Y := 5;"]);
     const store = new ResultsStore(":memory:");
     const first = await runSession({
-      backend: new SiteBackend({ [`${A}:13`]: "fail", [`${B}:8`]: "abort" }),
-      store,
-      ...p.dirs,
-      selectorIds,
-    });
-    expect(rows(first)).toEqual([`${A} @13 killed`, `${B} @8 error`]);
-
-    await p.writeA([TWIN, TWIN]);
-    // Everything would SURVIVE if executed, so a `killed` on either twin can only be carried.
-    const second = await runSession({
       backend: new SiteBackend({}),
       store,
       ...p.dirs,
       selectorIds,
-      resume: "last",
     });
-    expect(second.resumedFrom?.runId).toBeDefined();
+    expect(rows(first)).toEqual([`${A} @13 survived`, `${B} @8 survived`]);
+
+    await p.writeA([TWIN, TWIN]);
+    const second = await runSession({
+      backend: new SiteBackend({ [`${A}:13`]: "fail", [`${A}:14`]: "fail" }),
+      store,
+      ...p.dirs,
+      selectorIds,
+      skipKnownSurvivors: true,
+    });
     expect(rows(second).filter((x) => x.startsWith(A))).toEqual([
-      `${A} @13 survived`,
-      `${A} @14 survived`,
+      `${A} @13 killed`,
+      `${A} @14 killed`,
     ]);
   });
 
