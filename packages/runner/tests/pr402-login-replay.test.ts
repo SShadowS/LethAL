@@ -272,7 +272,6 @@ describe("PR-402: config, wiring, fingerprint and lending build", () => {
       projectDir: "/p",
       testDir: "/t",
       backend: "al-runner-v3",
-      skipKnownSurvivors: false,
       identityScheme: 1,
       selectorIds: { selectorId: 1, controlId: 2, tableId: 3 },
     };

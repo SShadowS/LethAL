@@ -471,7 +471,7 @@ describe("PR-556: lethal hybrid-merge", () => {
       audit: 0,
       seed: "s",
     };
-    const opts = { confirm: false, skipKnownSurvivors: false, exactSites: false };
+    const opts = { confirm: false, exactSites: false };
     expect(() => planHybrid(h, opts)).toThrow(HybridInputMeasureModeError);
     expect(() => planHybrid({ ...h, input: JSON.parse(v3Text) }, opts)).not.toThrow();
     // The recorded input sha is the original file's, so only the measure mark can refuse.
@@ -604,7 +604,6 @@ describe("PR-558: the build review's open sequences", () => {
         projectDir: "p",
         testDir: "t",
         backend: "bcdev",
-        skipKnownSurvivors: false,
         identityScheme: 1,
         selectorIds: { selectorId: 1, controlId: 2, tableId: 3 },
         ...(hybrid !== undefined ? { hybrid } : {}),

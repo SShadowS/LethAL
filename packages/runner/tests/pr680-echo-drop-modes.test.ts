@@ -496,6 +496,8 @@ interface ProbeOpts {
     daemonCache: string,
     warm: EchoCacheState | undefined,
   ) => Promise<string | undefined>;
+  /** R1581: the step that puts the service file into a cache: its fault text, or undefined. Default: none. */
+  service?: (cache: string) => string | undefined;
   /** Milliseconds daemon k waits inside its close: makes the daemons finish out of their index order. */
   closeDelay?: (k: number) => number;
   /** A daemon whose start throws (by index). */
@@ -539,6 +541,10 @@ async function probe(o: ProbeOpts = {}) {
       prepareDaemonCache: async (warmCache, daemonCache, warm) => {
         trace.events.push(`prepare:${daemonCache}`);
         return o.prepare?.(warmCache, daemonCache, warm);
+      },
+      putServiceFile: async (cache) => {
+        trace.events.push(`service:${cache}`);
+        return o.service?.(cache);
       },
       inspectCache: async (path) => {
         trace.events.push(`inspect:${path}`);
@@ -1808,6 +1814,8 @@ describe("PR-680 r5b: the helper's identity (es base) and the warm step", () => 
   test("a daemon's OWN cache missing its compile cache, run/ or the copied build reads THAT key unmeasurable, never the other", async () => {
     const pieces: [string, EchoCacheState | null][] = [
       ["no compile cache", { ...GOOD_CACHE, top: ["dotnet-sidecar"] }],
+      // R1581: the probe itself makes `artifacts/`, so it is no proof that the daemon used this cache
+      ["only the service file", { ...GOOD_CACHE, top: ["dotnet-sidecar", "artifacts"] }],
       ["no run/", { ...GOOD_CACHE, hasRun: false }],
       ["no copied build", { ...GOOD_CACHE, embeddedDlls: [], embeddedShas: {} }],
       ["another sha256", { ...GOOD_CACHE, embeddedShas: { [EMBEDDED_DLL]: "b".repeat(64) } }],
@@ -1861,6 +1869,35 @@ describe("PR-680 r5b: the helper's identity (es base) and the warm step", () => 
     });
     expect(failed.facts[0]?.evidence).toContain("copy refused");
     expect(failed.trace.starts.some((s) => DAEMON_OF.exec(s.opts.cache)?.[1] === "2")).toBe(false);
+  });
+
+  // R1581. Red: drop the put before the warm step, or the one before a measured daemon.
+  test("the service file is put into the warm cache and into each daemon's own cache before that daemon starts", async () => {
+    const { trace } = await probe();
+    for (const cache of [WARM_CACHE, ...Array.from({ length: 12 }, (_, k) => DAEMON_CACHE(k))]) {
+      const put = trace.events.indexOf(`service:${cache}`);
+      expect(put, cache).toBeGreaterThanOrEqual(0);
+      expect(trace.events.indexOf(`start:${cache}`), cache).toBeGreaterThan(put);
+    }
+  });
+
+  // R1581. Red: ignore the fault of either put.
+  test("a service file fault: both keys unmeasurable by name and nothing started; on one daemon, that key only", async () => {
+    const all = await judged({ service: () => "the service file of BC X cannot be read" });
+    expect(verdicts(all.facts)).toEqual(ALL("unmeasurable"));
+    for (const f of all.facts) {
+      expect(f.measured).toBe(false);
+      expect(f.detail).toContain("the service file of BC X cannot be read");
+    }
+    expect(all.trace.starts).toHaveLength(0);
+    const one = await judged({
+      service: (c) => (DAEMON_OF.exec(c)?.[1] === "2" ? "another sha256" : undefined),
+    });
+    expect(verdicts(one.facts)).toEqual({
+      "echo-drop:sidecar+timeout-stop": "unmeasurable",
+      "echo-drop:sidecar+stop": "matches",
+    });
+    expect(one.facts[0]?.evidence).toContain("another sha256");
   });
 
   // Red: let the pool run more than ECHO_MODE_POOL daemons (or one at a time): the counting fake sees the peak.

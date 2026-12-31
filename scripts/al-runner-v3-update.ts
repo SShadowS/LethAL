@@ -498,6 +498,8 @@ export const EM_CODE_FILES: readonly string[] = [
   "packages/runner/src/al-runner-v3-seed.ts",
   "scripts/al-runner-v3-sidecar-fact.ts",
   "packages/runner/src/al-runner-v3-sidecar-fact.ts",
+  // R1581: the BC build both .NET legs name, and its service file
+  "packages/runner/src/al-runner-v3-service-file.ts",
   // the refusal and timeout texts the daemon and the entries module read rows by (PR-718 review #3)
   "packages/runner/src/al-runner-rows.ts",
   // contract.ts reads rows with its decodeV3Rows and dependency-stop readers. Orchestrator's ruling (PR-718, option b):

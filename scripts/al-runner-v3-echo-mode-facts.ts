@@ -8,7 +8,8 @@
 //            [--assembly-dir <dir>]... [--probe-assembly <name> --probe-type <type>] [--alpackages <dir>]
 // With no --assembly-dir (or no probe type) both keys are written `unmeasurable` ("no assembly folders configured") and
 // no daemon is started. The repo names no machine path: the gate passes the folders from its own config.
-// The inputs are the v3 gate itest's, as in leg SC: sandbox-tests' Microsoft packages, BC 28.0.46665.47126.
+// The packages are the v3 gate itest's, as in leg SC: sandbox-tests' Microsoft packages (28.0). The BC build named is not:
+// `DOTNET_LEGS_BC`, whose service file goes into every daemon's cache first (R1581).
 import { existsSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -25,9 +26,9 @@ import {
 } from "../packages/runner/src/al-runner-v3-echo-mode";
 import { sha256OfFile } from "../packages/runner/src/al-runner-v3-pin";
 import { ECHO_MODE_FACTS } from "../packages/runner/src/al-runner-v3-pins";
+import { DOTNET_LEGS_BC, putServiceFile } from "../packages/runner/src/al-runner-v3-service-file";
 import { microsoftPackages } from "./al-runner-v3-sidecar-fact";
 
-const SANDBOX_BC = "28.0.46665.47126";
 /** The sidecar's file beside the binary (`SIDECAR_DIR`/`AlDotNetSidecar.dll`, as the update gate builds it). */
 const SIDECAR_FILE = join("dotnet-sidecar", "AlDotNetSidecar.dll");
 /** The sha256 of no lines: the listing hash of an empty folder list. */
@@ -99,10 +100,10 @@ if (import.meta.main) {
           alRunnerPath: binary,
           expectedVersion: "",
           packagesDir: await microsoftPackages(root, values.alpackages),
-          bcVersion: SANDBOX_BC,
+          bcVersion: DOTNET_LEGS_BC,
         },
         root,
-        { sidecar: { path: sidecar }, config },
+        { sidecar: { path: sidecar }, config, putServiceFile: (cache) => putServiceFile(cache) },
       );
       const facts = judgeEchoModeFacts(result.input);
       file = {

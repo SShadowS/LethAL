@@ -6,11 +6,10 @@ import { readFileSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { IDENTITY_SCHEME } from "@lethal/schemata";
 import { freezeStageTo } from "../src/campaign-freeze";
 import { exportFromCli, loadDryRunConfig, parseCliConfig } from "../src/cli";
 import { assertExplainableReport } from "../src/explain";
-import { ResultsStore, backendBuildRefusal } from "../src/store";
+import { backendBuildRefusal } from "../src/store";
 import { AlRunnerV2RetiredError } from "../src/v2-retired";
 
 const FLAG_TEXT =
@@ -69,54 +68,6 @@ describe("R654 F3: a stored v2 run lends nothing, by name", () => {
       undefined,
     );
     expect(backendBuildRefusal(row("bcdev"), undefined)).toBe(undefined);
-  });
-
-  test("history (priorSurvivorKeys): a v2 survivor is refused by name, a bcdev one lends", () => {
-    const store = new ResultsStore(":memory:");
-    const finished = (backend: string) => {
-      const id = store.createRun({
-        testScope: [],
-        projectPath: "P",
-        backend,
-        appVersion: "1.0.0.0",
-        identityScheme: IDENTITY_SCHEME,
-        buildSymbols: [],
-        coverageMode: "none",
-        testAppHash: "T",
-        testAppProven: true,
-        testAppDeps: "D",
-        carryHidden: { tuples: [], files: [] },
-        twinTuples: [],
-      });
-      store.recordMutant(id, {
-        mutantCode: "M0001",
-        astHash: "abc123",
-        codeunitName: "Sample",
-        procedureName: "Post",
-        operatorName: "conditional-boundary",
-        operatorMajor: 1,
-        file: "Sample.Codeunit.al",
-        line: 12,
-        verdict: "survived",
-        durationMs: 40,
-        batchIndex: 0,
-      });
-      store.finishRun(id, { batchCount: 1, baselineGreen: true });
-      return id;
-    };
-    const ask = () => {
-      const refused: string[] = [];
-      const prior = store.priorSurvivorKeys("P", "none", { hash: "T", deps: "D" }, [], [], [], {
-        session: { backend: "bcdev", runnerBuild: undefined },
-        backendBuildRefused: (i) => refused.push(i.why),
-      });
-      return { keys: prior.keys.size, refused };
-    };
-    const v2 = finished("al-runner");
-    expect(ask()).toEqual({ keys: 0, refused: [runText(v2)] });
-    finished("bcdev");
-    expect(ask()).toEqual({ keys: 1, refused: [] });
-    store.close();
   });
 });
 

@@ -60,7 +60,6 @@ import { buildFakeAppWithEntries } from "./helpers/fake-app";
 import { fakeMicrosoftMode } from "./helpers/microsoft-mode";
 import {
   ONE_SERVER,
-  SERVED_BC_BUILD,
   TEST_APP,
   servedIsInstalled,
   servesTestApp,
@@ -215,7 +214,7 @@ class CountingBackend implements ExecutionBackend {
   microsoftMode(): MicrosoftMode {
     return servedIsInstalled(() => this.served);
   }
-  // R1281 (PR-561): one BC build, so history lends between this backend's runs.
+  // R1281 (PR-561): one BC build, so a resume carries between this backend's runs.
   installedVersions = servesTestApp().installedVersions;
   controlVersion = servesTestApp().controlVersion;
   capabilities(): BackendCapabilities {
@@ -362,7 +361,7 @@ function sameSource(index: ResumeIndex): ResumeIndex {
     ...index,
     carryRule: {
       recorded: { hash: "same", twins: null, dependencyHash: "dep", sameAppFiles: true },
-      current: { hash: "same", twins: new Set(), dependencyHash: "dep", refused: new Set() },
+      current: { hash: "same", twins: new Set(), dependencyHash: "dep" },
       sameTimeLimit: true,
     },
   };
@@ -665,7 +664,6 @@ describe("sessionFingerprint (R47)", () => {
     projectDir: "/p",
     testDir: "/t",
     backend: "bcdev",
-    skipKnownSurvivors: false,
     identityScheme: IDENTITY_SCHEME,
     selectorIds: { selectorId: 1, controlId: 2, tableId: 3 },
   };
@@ -829,12 +827,6 @@ describe("sessionFingerprint (R47)", () => {
 
   test("no narrowing is distinct from an empty-array narrowing's patterns", () => {
     expect(sessionFingerprint({ ...base, only: [] })).not.toBe(sessionFingerprint(base));
-  });
-
-  test("--skip-known-survivors changes it", () => {
-    expect(sessionFingerprint({ ...base, skipKnownSurvivors: true })).not.toBe(
-      sessionFingerprint(base),
-    );
   });
 
   test("maxGuardsPerBatch is deliberately NOT part of it", () => {
@@ -2992,11 +2984,11 @@ describe("C02-04 characterization", () => {
 // by this build and then rewritten to look like one recorded before the scheme existed: its
 // `identity_scheme` is NULL (read as 1) and its fingerprint is the one a scheme-1 build computes.
 describe("R325: no verdict crosses an identity-scheme change", () => {
-  async function oldSchemeRun(opts: { finished: boolean }) {
+  async function oldSchemeRun() {
     const dirs = await makeProject();
     const store = new ResultsStore(":memory:");
-    const first = await runSession({
-      backend: new CountingBackend("pass", opts.finished ? undefined : 1),
+    await runSession({
+      backend: new CountingBackend("pass", 1),
       store,
       ...dirs,
       selectorIds,
@@ -3009,7 +3001,6 @@ describe("R325: no verdict crosses an identity-scheme change", () => {
       projectDir: dirs.projectDir,
       testDir: dirs.testDir,
       backend: run.backend,
-      skipKnownSurvivors: false,
       selectorIds,
       identityScheme: 1,
     });
@@ -3017,7 +3008,7 @@ describe("R325: no verdict crosses an identity-scheme change", () => {
       oldFingerprint,
       run.id,
     ]);
-    return { dirs, store, first, runId: run.id };
+    return { dirs, store, runId: run.id };
   }
 
   test("the report carries the identity scheme it was keyed under", async () => {
@@ -3064,47 +3055,8 @@ describe("R325: no verdict crosses an identity-scheme change", () => {
     expect(report.identityScheme).toBe(IDENTITY_SCHEME);
   });
 
-  test("history: an old-scheme survivor is executed, not skipped as a known survivor", async () => {
-    const { dirs, store, first, runId } = await oldSchemeRun({ finished: true });
-    expect(first.counts.survived).toBeGreaterThan(0);
-    const events: RunEvent[] = [];
-    const report = await runSession({
-      backend: new CountingBackend("pass"),
-      store,
-      ...dirs,
-      selectorIds,
-      skipKnownSurvivors: true,
-      emit: [(e) => events.push(e)],
-    });
-    expect(report.mutants.filter((m) => m.verdict === "known-survivor")).toEqual([]);
-    expect(report.counts.survived).toBe(first.counts.survived);
-    const warned = events.filter(
-      (e) => e.type === "warning" && e.code === "history-identity-scheme-changed",
-    );
-    expect(warned).toHaveLength(1);
-    const [w] = warned;
-    const message = w?.type === "warning" ? w.message : "";
-    expect(message).toContain(`run ${runId}`);
-    expect(message).toContain("identity scheme 1");
-  });
-
-  test("history control: the same run under the current scheme IS skipped", async () => {
-    const { dirs, store, first, runId } = await oldSchemeRun({ finished: true });
-    store.db.run("UPDATE runs SET identity_scheme = ? WHERE id = ?", [IDENTITY_SCHEME, runId]);
-    const report = await runSession({
-      backend: new CountingBackend("pass"),
-      store,
-      ...dirs,
-      selectorIds,
-      skipKnownSurvivors: true,
-    });
-    expect(report.mutants.filter((m) => m.verdict === "known-survivor")).toHaveLength(
-      first.counts.survived,
-    );
-  });
-
   test("--resume-run of an old-scheme run is refused by name", async () => {
-    const { dirs, store, runId } = await oldSchemeRun({ finished: false });
+    const { dirs, store, runId } = await oldSchemeRun();
     await expect(
       runSession({
         backend: new CountingBackend("pass"),
@@ -3121,7 +3073,7 @@ describe("R325: no verdict crosses an identity-scheme change", () => {
   });
 
   test("no verdict is carried from an old-scheme run, by any resume path", async () => {
-    const { dirs, store, runId } = await oldSchemeRun({ finished: false });
+    const { dirs, store, runId } = await oldSchemeRun();
     for (const resume of [runId, "last" as const]) {
       await expect(
         runSession({ backend: new CountingBackend("pass"), store, ...dirs, selectorIds, resume }),
@@ -3130,7 +3082,7 @@ describe("R325: no verdict crosses an identity-scheme change", () => {
   });
 
   test("--resume last names the old-scheme run instead of reporting none found", async () => {
-    const { dirs, store, runId } = await oldSchemeRun({ finished: false });
+    const { dirs, store, runId } = await oldSchemeRun();
     await expect(
       runSession({
         backend: new CountingBackend("pass"),
@@ -3147,7 +3099,6 @@ describe("R325: no verdict crosses an identity-scheme change", () => {
       projectDir: "/p",
       testDir: "/t",
       backend: "bcdev",
-      skipKnownSurvivors: false,
       selectorIds: { selectorId: 1, controlId: 2, tableId: 3 },
       identityScheme: 2,
     };
@@ -3218,12 +3169,12 @@ describe("R325: no verdict crosses an identity-scheme change", () => {
 });
 
 describe("R354: no verdict crosses a coverage-mode change", () => {
-  /** A run recorded under `mode`: finished, or aborted after one mutant (so it stays resumable). */
-  async function recordedRun(mode: CoverageMode, opts: { finished: boolean }) {
+  /** A run recorded under `mode`, aborted after one mutant (so it stays resumable). */
+  async function recordedRun(mode: CoverageMode) {
     const dirs = await makeProject();
     const store = new ResultsStore(":memory:");
-    const first = await runSession({
-      backend: new CountingBackend("pass", opts.finished ? undefined : 1, undefined, false, mode),
+    await runSession({
+      backend: new CountingBackend("pass", 1, undefined, false, mode),
       store,
       ...dirs,
       selectorIds,
@@ -3235,7 +3186,7 @@ describe("R354: no verdict crosses a coverage-mode change", () => {
     };
     // The run records the mode it measured under.
     expect(run.coverage_mode).toBe(mode);
-    return { dirs, store, first, runId: run.id, backend: run.backend };
+    return { dirs, store, runId: run.id, backend: run.backend };
   }
 
   /** Relabels a run as one measured under `mode` (NULL: from before R354), fingerprint included,
@@ -3249,7 +3200,6 @@ describe("R354: no verdict crosses a coverage-mode change", () => {
       projectDir: run.dirs.projectDir,
       testDir: run.dirs.testDir,
       backend: run.backend,
-      skipKnownSurvivors: false,
       selectorIds,
       identityScheme: IDENTITY_SCHEME,
       ...(mode !== null ? { coverageMode: mode } : {}),
@@ -3264,30 +3214,15 @@ describe("R354: no verdict crosses a coverage-mode change", () => {
   const session = (
     r: { dirs: Awaited<ReturnType<typeof makeProject>>; store: ResultsStore },
     mode: CoverageMode,
-    extra: { resume?: number | "last"; skipKnownSurvivors?: boolean; emit?: RunEvent[] } = {},
-  ) => {
-    const backend = new CountingBackend("pass", undefined, undefined, false, mode);
-    const events = extra.emit;
-    return {
-      backend,
-      run: runSession({
-        backend,
-        store: r.store,
-        ...r.dirs,
-        selectorIds,
-        ...(extra.resume !== undefined ? { resume: extra.resume } : {}),
-        ...(extra.skipKnownSurvivors !== undefined
-          ? { skipKnownSurvivors: extra.skipKnownSurvivors }
-          : {}),
-        ...(events !== undefined ? { emit: [(e: RunEvent) => events.push(e)] } : {}),
-      }),
-    };
-  };
-
-  const warningsOf = (events: readonly RunEvent[]) =>
-    events.flatMap((e) =>
-      e.type === "warning" && e.code === "history-coverage-mode-changed" ? [e.message] : [],
-    );
+    extra: { resume: number | "last" },
+  ) =>
+    runSession({
+      backend: new CountingBackend("pass", undefined, undefined, false, mode),
+      store: r.store,
+      ...r.dirs,
+      selectorIds,
+      ...extra,
+    });
 
   for (const [from, to] of [
     ["none", "procedure"],
@@ -3295,8 +3230,8 @@ describe("R354: no verdict crosses a coverage-mode change", () => {
   ] as const) {
     describe(`coverage ${from} to ${to}`, () => {
       test("--resume-run is refused by name", async () => {
-        const r = await recordedRun(from, { finished: false });
-        await expect(session(r, to, { resume: r.runId }).run).rejects.toThrow(
+        const r = await recordedRun(from);
+        await expect(session(r, to, { resume: r.runId })).rejects.toThrow(
           new RegExp(
             `^--resume-run ${r.runId} was measured under coverage mode ${from}, but this session measures under coverage mode ${to}\\. .*\\(R354\\)\\. Drop --resume-run to run from scratch\\.$`,
           ),
@@ -3304,28 +3239,12 @@ describe("R354: no verdict crosses a coverage-mode change", () => {
       });
 
       test("--resume last is refused, naming the run", async () => {
-        const r = await recordedRun(from, { finished: false });
-        await expect(session(r, to, { resume: "last" }).run).rejects.toThrow(
+        const r = await recordedRun(from);
+        await expect(session(r, to, { resume: "last" })).rejects.toThrow(
           new RegExp(
             `^--resume found an unfinished run for this project and backend, run ${r.runId}, but it was measured under coverage mode ${from}, and this session measures under coverage mode ${to}\\. .*\\(R354\\)`,
           ),
         );
-      });
-
-      test("history skips nothing and warns once", async () => {
-        const r = await recordedRun(from, { finished: true });
-        expect(r.first.counts.survived).toBeGreaterThan(0);
-        const events: RunEvent[] = [];
-        const s = session(r, to, { skipKnownSurvivors: true, emit: events });
-        const report = await s.run;
-        expect(report.mutants.filter((m) => m.verdict === "known-survivor")).toEqual([]);
-        expect(s.backend.mutantRuns).toBeGreaterThanOrEqual(report.mutants.length);
-        const warned = warningsOf(events);
-        expect(warned).toHaveLength(1);
-        expect(warned[0]).toContain(`run ${r.runId}`);
-        expect(warned[0]).toContain(`coverage mode ${from}`);
-        expect(warned[0]).toContain(`coverage mode ${to}`);
-        expect(warned[0]).toContain("R354");
       });
     });
   }
@@ -3333,101 +3252,46 @@ describe("R354: no verdict crosses a coverage-mode change", () => {
   for (const mode of ["none", "procedure"] as const) {
     describe(`control, same mode (${mode})`, () => {
       test("--resume-run carries", async () => {
-        const r = await recordedRun(mode, { finished: false });
-        const s = session(r, mode, { resume: r.runId });
-        const report = await s.run;
+        const r = await recordedRun(mode);
+        const report = await session(r, mode, { resume: r.runId });
         expect(report.mutants.filter((m) => m.carried === true).length).toBeGreaterThan(0);
       });
 
       test("--resume last carries", async () => {
-        const r = await recordedRun(mode, { finished: false });
-        const s = session(r, mode, { resume: "last" });
-        const report = await s.run;
+        const r = await recordedRun(mode);
+        const report = await session(r, mode, { resume: "last" });
         expect(report.resumedFrom?.runId).toBe(r.runId);
         expect(report.mutants.filter((m) => m.carried === true).length).toBeGreaterThan(0);
-      });
-
-      test("history skips the survivors, and does not warn", async () => {
-        const r = await recordedRun(mode, { finished: true });
-        const events: RunEvent[] = [];
-        const report = await session(r, mode, { skipKnownSurvivors: true, emit: events }).run;
-        expect(report.mutants.filter((m) => m.verdict === "known-survivor")).toHaveLength(
-          r.first.counts.survived,
-        );
-        expect(warningsOf(events)).toEqual([]);
       });
     });
   }
 
   test("fenced against procedure is a change: every path refuses", async () => {
-    const open = await recordedRun("procedure", { finished: false });
+    const open = await recordedRun("procedure");
     relabel(open.store, open, "fenced");
-    await expect(session(open, "procedure", { resume: open.runId }).run).rejects.toThrow(
+    await expect(session(open, "procedure", { resume: open.runId })).rejects.toThrow(
       new RegExp(
         `--resume-run ${open.runId} was measured under coverage mode fenced, but this session measures under coverage mode procedure\\..*R354`,
       ),
     );
-    await expect(session(open, "procedure", { resume: "last" }).run).rejects.toThrow(
+    await expect(session(open, "procedure", { resume: "last" })).rejects.toThrow(
       new RegExp(`run ${open.runId}, but it was measured under coverage mode fenced.*R354`),
     );
-    const done = await recordedRun("procedure", { finished: true });
-    relabel(done.store, done, "fenced");
-    const events: RunEvent[] = [];
-    const report = await session(done, "procedure", { skipKnownSurvivors: true, emit: events }).run;
-    expect(report.mutants.filter((m) => m.verdict === "known-survivor")).toEqual([]);
-    expect(warningsOf(events)).toHaveLength(1);
   });
 
   test("a run from before R354 (no recorded mode) never carries, on any path", async () => {
-    const open = await recordedRun("procedure", { finished: false });
+    const open = await recordedRun("procedure");
     relabel(open.store, open, null);
-    await expect(session(open, "procedure", { resume: open.runId }).run).rejects.toThrow(
+    await expect(session(open, "procedure", { resume: open.runId })).rejects.toThrow(
       new RegExp(
         `--resume-run ${open.runId} was measured under an unrecorded coverage mode \\(the run predates R354\\), but this session measures under coverage mode procedure\\.`,
       ),
     );
-    await expect(session(open, "procedure", { resume: "last" }).run).rejects.toThrow(
+    await expect(session(open, "procedure", { resume: "last" })).rejects.toThrow(
       new RegExp(
         `run ${open.runId}, but it was measured under an unrecorded coverage mode \\(the run predates R354\\)`,
       ),
     );
-    const done = await recordedRun("procedure", { finished: true });
-    relabel(done.store, done, null);
-    const events: RunEvent[] = [];
-    const report = await session(done, "procedure", { skipKnownSurvivors: true, emit: events }).run;
-    expect(report.mutants.filter((m) => m.verdict === "known-survivor")).toEqual([]);
-    const warned = warningsOf(events);
-    expect(warned).toHaveLength(1);
-    expect(warned[0]).toContain("an unrecorded coverage mode (the run predates R354)");
-  });
-
-  // The history filter runs once per batch, so the warning's once-per-session guard is only
-  // exercised with two batches: each would otherwise warn.
-  test("history across a mode change warns exactly once over two batches", async () => {
-    const dirs = await makeProject({ secondFile: true });
-    const store = new ResultsStore(":memory:");
-    const first = await runSession({
-      backend: new CountingBackend("pass", undefined, undefined, false, "none"),
-      store,
-      ...dirs,
-      selectorIds,
-      maxGuardsPerBatch: 1,
-    });
-    expect(first.batches).toBe(2);
-    expect(first.counts.survived).toBeGreaterThan(0);
-    const events: RunEvent[] = [];
-    const report = await runSession({
-      backend: new CountingBackend("pass", undefined, undefined, false, "procedure"),
-      store,
-      ...dirs,
-      selectorIds,
-      maxGuardsPerBatch: 1,
-      skipKnownSurvivors: true,
-      emit: [(e) => events.push(e)],
-    });
-    expect(report.batches).toBe(2);
-    expect(report.mutants.filter((m) => m.verdict === "known-survivor")).toEqual([]);
-    expect(warningsOf(events)).toHaveLength(1);
   });
 
   // Run 002: a resumed batch with work left may reuse a baseline snapshot, found by its source and
@@ -3512,7 +3376,6 @@ describe("R354: no verdict crosses a coverage-mode change", () => {
     );
     expect(offSurvivors.length).toBeGreaterThan(0);
     expect(offSurvivors.every((m) => m.coverageAttribution === undefined)).toBe(true);
-    const r = { dirs, store };
     const onBackend = new CountingBackend("pass", undefined, undefined, true, "procedure");
     const attempt: SessionReport | Error = await runSession({
       backend: onBackend,
@@ -3532,7 +3395,13 @@ describe("R354: no verdict crosses a coverage-mode change", () => {
       /^--resume found an unfinished run for this project and backend, run \d+, but it was measured under coverage mode none, and this session measures under coverage mode procedure\. .*\(R354\)\. Drop --resume to run from scratch\.$/,
     );
     // Run fresh instead, as the refusal says: every survivor is attributed.
-    const fresh = await session(r, "procedure").run;
+    const fresh = await runSession({
+      backend: new CountingBackend("pass", undefined, undefined, true, "procedure"),
+      store,
+      ...dirs,
+      selectorIds,
+      maxGuardsPerBatch: 1,
+    });
     expect(fresh.coverageMode).toBe("procedure");
     const survivors = fresh.mutants.filter((m) => m.verdict === "survived");
     expect(survivors.length).toBeGreaterThan(0);
@@ -3825,7 +3694,6 @@ describe("R318: the scheme bump retires verdicts attributed the old way", () => 
       projectDir: dirs.projectDir,
       testDir: dirs.testDir,
       backend: run.backend,
-      skipKnownSurvivors: false,
       selectorIds,
       identityScheme: scheme,
       // R354: what runSession computes: it always passes the mode, here the backend's.
@@ -3842,50 +3710,6 @@ describe("R318: the scheme bump retires verdicts attributed the old way", () => 
     ]);
     return { dirs, store, first, runId: run.id };
   }
-
-  // R214: the code under test sits in #if R318A; the build defines R318A, so its arm is live (orchestrator ruling q-20260930T055856).
-  test("history: a previous-scheme survivor is executed, and reads no-coverage", async () => {
-    const { dirs, store, runId } = await oldNamingRun(IDENTITY_SCHEME - 1, true);
-    const events: RunEvent[] = [];
-    const report = await runSession({
-      backend: r3Backend("post"),
-      store,
-      ...dirs,
-      selectorIds,
-      preprocessorSymbols: ["R318A"],
-      skipKnownSurvivors: true,
-      emit: [(e) => events.push(e)],
-    });
-    expect(wrappedOf(report)).toEqual(["20:no-coverage", "21:no-coverage"]);
-    const warned = events.filter(
-      (e) => e.type === "warning" && e.code === "history-identity-scheme-changed",
-    );
-    expect(warned).toHaveLength(1);
-    expect(warned[0]?.type === "warning" ? warned[0].message : "").toContain(`run ${runId}`);
-  });
-
-  // R214: the code under test sits in #if R318A; the build defines R318A, so its arm is live (orchestrator ruling q-20260930T055856).
-  // R644: at the current scheme the old survivor is a history CANDIDATE (no scheme warning), but
-  // since R644 it is lent only when the tests covering it NOW are ones it faced. Under the new
-  // naming no test covers it, so it is not lent and reads no-coverage: the false verdict this control
-  // used to show (`known-survivor`) is now refused per mutant as well as by the scheme bump.
-  test("history control: at the current scheme the old survivor is a candidate, and R644 does not lend it", async () => {
-    const { dirs, store } = await oldNamingRun(IDENTITY_SCHEME, true);
-    const events: RunEvent[] = [];
-    const report = await runSession({
-      backend: r3Backend("post"),
-      store,
-      ...dirs,
-      selectorIds,
-      preprocessorSymbols: ["R318A"],
-      skipKnownSurvivors: true,
-      emit: [(e) => events.push(e)],
-    });
-    expect(wrappedOf(report)).toEqual(["20:no-coverage", "21:no-coverage"]);
-    expect(
-      events.filter((e) => e.type === "warning" && e.code === "history-identity-scheme-changed"),
-    ).toHaveLength(0);
-  });
 
   // R214: the code under test sits in #if R318A; the build defines R318A, so its arm is live (orchestrator ruling q-20260930T055856).
   test("--resume-run: a previous-scheme run is refused by name", async () => {
@@ -4015,8 +3839,8 @@ describe("R247: no verdict crosses a test-app change", () => {
   const hashOf = (b: Uint8Array) => `package:${Bun.SHA256.hash(b, "hex")}`;
 
   /** Batch 0 fully scored, batch 1 aborted: an unfinished run holding a whole carried batch
-   *  (R192's shape). With `finished`, a completed run. */
-  async function recorded(app: Uint8Array, opts: { finished: boolean }) {
+   *  (R192's shape). */
+  async function recorded(app: Uint8Array) {
     const dirs = await makeProject({ secondFile: true });
     // The test app's own app.json names the package the backend is asked for.
     await Bun.write(
@@ -4024,8 +3848,8 @@ describe("R247: no verdict crosses a test-app change", () => {
       JSON.stringify({ name: "Sandbox Tests", publisher: "LethAL", version: "1.0.0.0" }),
     );
     const store = new ResultsStore(":memory:");
-    const first = await runSession({
-      backend: new PackageBackend(app, opts.finished ? undefined : 2),
+    await runSession({
+      backend: new PackageBackend(app, 2),
       store,
       ...dirs,
       selectorIds,
@@ -4037,28 +3861,22 @@ describe("R247: no verdict crosses a test-app change", () => {
     };
     // The run records the test app it measured against.
     expect(run.test_app_hash).toBe(hashOf(app));
-    return { dirs, store, first, runId: run.id };
+    return { dirs, store, runId: run.id };
   }
 
   const again = (
     r: Awaited<ReturnType<typeof recorded>>,
     backend: CountingBackend,
-    extra: { resume?: number | "last"; skipKnownSurvivors?: boolean; events?: RunEvent[] } = {},
-  ) => {
-    const events = extra.events;
-    return runSession({
+    extra: { resume: number | "last" },
+  ) =>
+    runSession({
       backend,
       store: r.store,
       ...r.dirs,
       selectorIds,
       maxGuardsPerBatch: 1,
-      ...(extra.resume !== undefined ? { resume: extra.resume } : {}),
-      ...(extra.skipKnownSurvivors !== undefined
-        ? { skipKnownSurvivors: extra.skipKnownSurvivors }
-        : {}),
-      ...(events !== undefined ? { emit: [(e: RunEvent) => events.push(e)] } : {}),
+      ...extra,
     });
-  };
 
   for (const mode of ["run", "last"] as const) {
     describe(`--resume ${mode}`, () => {
@@ -4066,7 +3884,7 @@ describe("R247: no verdict crosses a test-app change", () => {
       const flag = (runId: number) => (mode === "last" ? "--resume" : `--resume-run ${runId}`);
 
       test("the same test app carries: the fully scored batch is deployed and reuses its snapshot, nothing re-run there", async () => {
-        const r = await recorded(APP_A, { finished: false });
+        const r = await recorded(APP_A);
         const backend = new PackageBackend(APP_A);
         const report = await again(r, backend, { resume: target(r.runId) });
         expect(report.resumedFrom?.runId).toBe(r.runId);
@@ -4085,7 +3903,7 @@ describe("R247: no verdict crosses a test-app change", () => {
       });
 
       test("a republish that only moved the version stamp is refused by name; nothing is deployed or run", async () => {
-        const r = await recorded(APP_A, { finished: false });
+        const r = await recorded(APP_A);
         const backend = new PackageBackend(APP_B);
         await expect(again(r, backend, { resume: target(r.runId) })).rejects.toThrow(
           new RegExp(
@@ -4097,7 +3915,7 @@ describe("R247: no verdict crosses a test-app change", () => {
       });
 
       test("a run from before R247 (NULL) is refused, even against a readable test app", async () => {
-        const r = await recorded(APP_A, { finished: false });
+        const r = await recorded(APP_A);
         r.store.db.run("UPDATE runs SET test_app_hash = NULL");
         await expect(
           again(r, new PackageBackend(APP_A), { resume: target(r.runId) }),
@@ -4109,7 +3927,7 @@ describe("R247: no verdict crosses a test-app change", () => {
       });
 
       test("an unreadable test app this session (unknown) is refused", async () => {
-        const r = await recorded(APP_A, { finished: false });
+        const r = await recorded(APP_A);
         await expect(
           again(r, new PackageBackend(UNREAD), { resume: target(r.runId) }),
         ).rejects.toThrow(
@@ -4139,53 +3957,11 @@ describe("R247: no verdict crosses a test-app change", () => {
       });
     });
   }
-
-  const historyWarnings = (events: readonly RunEvent[]) =>
-    events.flatMap((e) =>
-      e.type === "warning" && e.code === "history-test-app-changed" ? [e.message] : [],
-    );
-
-  test("history across a changed test app skips nothing and warns once over two batches", async () => {
-    const r = await recorded(APP_A, { finished: true });
-    expect(r.first.counts.survived).toBeGreaterThan(0);
-    const events: RunEvent[] = [];
-    const report = await again(r, new PackageBackend(APP_B), { skipKnownSurvivors: true, events });
-    expect(report.batches).toBe(2);
-    expect(report.mutants.filter((m) => m.verdict === "known-survivor")).toEqual([]);
-    expect(report.counts.survived).toBe(r.first.counts.survived);
-    const warned = historyWarnings(events);
-    expect(warned).toHaveLength(1);
-    expect(warned[0]).toContain(`run ${r.runId}`);
-    expect(warned[0]).toContain(hashOf(APP_A));
-    expect(warned[0]).toContain(hashOf(APP_B));
-    expect(warned[0]).toContain("R247");
-  });
-
-  test("history from a run with no recorded test app skips nothing and warns once", async () => {
-    const r = await recorded(APP_A, { finished: true });
-    r.store.db.run("UPDATE runs SET test_app_hash = NULL");
-    const events: RunEvent[] = [];
-    const report = await again(r, new PackageBackend(APP_A), { skipKnownSurvivors: true, events });
-    expect(report.mutants.filter((m) => m.verdict === "known-survivor")).toEqual([]);
-    const warned = historyWarnings(events);
-    expect(warned).toHaveLength(1);
-    expect(warned[0]).toContain("was measured against test app unknown");
-  });
-
-  test("history control: the same test app skips the survivors and does not warn", async () => {
-    const r = await recorded(APP_A, { finished: true });
-    const events: RunEvent[] = [];
-    const report = await again(r, new PackageBackend(APP_A), { skipKnownSurvivors: true, events });
-    expect(report.mutants.filter((m) => m.verdict === "known-survivor")).toHaveLength(
-      r.first.counts.survived,
-    );
-    expect(historyWarnings(events)).toEqual([]);
-  });
 });
 
 /**
- * R389 (sol's re-review): the closed-world guard's answer is part of what resume, survivor skips
- * and baseline reuse compare. A real published package (manifest id + the test source) and a
+ * R389 (sol's re-review): the closed-world guard's answer is part of what resume and baseline
+ * reuse compare. A real published package (manifest id + the test source) and a
  * counting DependentCount, so the guard actually engages; "0" is closed-world, "1" open.
  */
 describe("R389: no verdict or baseline crosses a closed-world guard flip", () => {
@@ -4275,19 +4051,6 @@ describe("R389: no verdict or baseline crosses a closed-world guard flip", () =>
         const report = await resumed;
         expect(report.mutants.filter((m) => m.carried === true).length).toBeGreaterThan(0);
       }
-      store.close();
-    });
-
-    test(`--skip-known-survivors: recorded with count ${a}, then ${b}: ${flip ? "skips nothing" : "skips the survivors"}`, async () => {
-      const dirs = await project(false);
-      const store = new ResultsStore(":memory:");
-      const first = await session(dirs, store, new GuardBackend(() => a));
-      expect(first.counts.survived).toBeGreaterThan(0);
-      const report = await session(dirs, store, new GuardBackend(() => b), {
-        skipKnownSurvivors: true,
-      });
-      const known = report.mutants.filter((m) => m.verdict === "known-survivor").length;
-      expect(known).toBe(flip ? 0 : first.counts.survived);
       store.close();
     });
 
@@ -7785,154 +7548,6 @@ describe("R1179: --resume seeds the kill ledger from carried kills", () => {
       true,
     );
     expect(isSeedableCarriedKill({ verdict: "survived" })).toBe(false);
-  });
-});
-
-/** R1281 (PR-561): `--skip-known-survivors` lends only from a run on this session's BC build and control version. */
-describe("PR-561: history lends only on the same BC build and control version", () => {
-  async function finishedRun() {
-    const dirs = await makeProject({ secondFile: true });
-    await Bun.write(
-      join(dirs.testDir, "app.json"),
-      JSON.stringify({ name: "Sandbox Tests", publisher: "LethAL", version: "1.0.0.0" }),
-    );
-    const store = new ResultsStore(":memory:");
-    const first = await runSession({ backend: new CountingBackend(), store, ...dirs, selectorIds });
-    expect(first.counts.survived).toBeGreaterThan(0);
-    return { dirs, store, first };
-  }
-  async function history(
-    r: {
-      store: ResultsStore;
-      dirs: Pick<Parameters<typeof runSession>[0], "projectDir" | "testDir" | "instrumentedDir">;
-    },
-    backend: CountingBackend,
-    extra: Partial<Parameters<typeof runSession>[0]> = {},
-  ) {
-    const events: RunEvent[] = [];
-    const report = await runSession({
-      backend,
-      store: r.store,
-      ...r.dirs,
-      selectorIds,
-      skipKnownSurvivors: true,
-      emit: [(e: RunEvent) => events.push(e)],
-      ...extra,
-    });
-    const said = (code: string) =>
-      events.flatMap((e) => (e.type === "warning" && e.code === code ? [e.message] : []));
-    return {
-      known: report.mutants.filter((m) => m.verdict === "known-survivor").length,
-      warned: said("history-bc-build-changed"),
-      server: said("history-server-changed"),
-    };
-  }
-  const OTHER_BUILD = "28.4.53241.99999";
-
-  test("control: the same build and control version lend, with no warning", async () => {
-    const r = await finishedRun();
-    const h = await history(r, new CountingBackend());
-    expect(h.known).toBe(r.first.counts.survived);
-    expect(h.warned).toEqual([]);
-  });
-
-  test("another BC build lends nothing and names both builds and the count", async () => {
-    const r = await finishedRun();
-    const b = new CountingBackend();
-    b.installedVersions = async (id) =>
-      (await servesTestApp().installedVersions(id)).map(() => OTHER_BUILD);
-    const h = await history(r, b);
-    expect(h.known).toBe(0);
-    expect(h.warned).toHaveLength(1);
-    expect(h.warned[0]).toContain(`BC build ${SERVED_BC_BUILD.bcBuild}`);
-    expect(h.warned[0]).toContain(`BC build ${OTHER_BUILD}`);
-    expect(h.warned[0]).toContain(`none of its ${r.first.counts.survived} survivor(s) is skipped`);
-  });
-
-  test("another control version lends nothing", async () => {
-    const r = await finishedRun();
-    const b = new CountingBackend();
-    b.controlVersion = async () => "1.0.0.99";
-    const h = await history(r, b);
-    expect(h.known).toBe(0);
-    expect(h.warned[0]).toContain("LethAL Control 1.0.0.99");
-  });
-
-  test("a lending run with no recorded build (before PR-559) lends nothing", async () => {
-    const r = await finishedRun();
-    r.store.db.run("UPDATE runs SET bc_build = NULL");
-    const h = await history(r, new CountingBackend());
-    expect(h.known).toBe(0);
-    expect(h.warned[0]).toContain("BC build not recorded");
-  });
-
-  test("a session whose build cannot be read lends nothing", async () => {
-    const r = await finishedRun();
-    const b = new CountingBackend();
-    b.installedVersions = async () => {
-      throw new Error("pr561 read failed");
-    };
-    const h = await history(r, b);
-    expect(h.known).toBe(0);
-    expect(h.warned[0]).toContain("BC build unknown");
-    expect(h.warned[0]).toContain("pr561 read failed");
-  });
-
-  test("both sides unknown (no recorded build, unreadable now) lend nothing: unknown never equals unknown", async () => {
-    const r = await finishedRun();
-    r.store.db.run("UPDATE runs SET bc_build = NULL, control_version = NULL");
-    const b = new CountingBackend();
-    b.installedVersions = async () => {
-      throw new Error("pr561 read failed");
-    };
-    b.controlVersion = async () => {
-      throw new Error("pr561 control read failed");
-    };
-    const h = await history(r, b);
-    expect(h.known).toBe(0);
-    expect(h.warned[0]).toContain("BC build not recorded");
-    expect(h.warned[0]).toContain("BC build unknown");
-  });
-
-  // R1555: likewise only from a run on this session's own server.
-  const HERE = "http://one-server|BC";
-
-  test("R1555: the same server, written another way, lends with no warning", async () => {
-    const r = await finishedRun();
-    const h = await history(r, new CountingBackend(), { resourceServer: "HTTP://One-Server/" });
-    expect(h.known).toBe(r.first.counts.survived);
-    expect(h.server).toEqual([]);
-  });
-
-  test.each([
-    ["server", { resourceServer: "http://other" }, "http://other|BC"],
-    ["instance", { resourceServerInstance: "BC2" }, "http://one-server|BC2"],
-  ])("R1555: another %s lends nothing and names both servers", async (_what, extra, now) => {
-    const r = await finishedRun();
-    const h = await history(r, new CountingBackend(), extra);
-    expect(h.known).toBe(0);
-    expect(h.server).toHaveLength(1);
-    expect(h.server[0]).toContain(`was measured on BC server ${HERE},`);
-    expect(h.server[0]).toContain(`this session runs on BC server ${now}.`);
-    expect(h.server[0]).toContain(`none of its ${r.first.counts.survived} survivor(s) is skipped`);
-    expect(h.server[0]).toContain("one results store per server (--db)");
-  });
-
-  test("R1555: a server unknown on either side, or on both, lends nothing", async () => {
-    const r = await finishedRun();
-    const { projectDir, testDir, instrumentedDir } = r.dirs;
-    const noServer = { store: r.store, dirs: { projectDir, testDir, instrumentedDir } };
-    const unknownNow = await history(noServer, new CountingBackend());
-    expect(unknownNow.known).toBe(0);
-    expect(unknownNow.server[0]).toContain(`${HERE}, and this session runs on BC server (unknown)`);
-    r.store.db.run("UPDATE runs SET resource_key = NULL");
-    const unknownBoth = await history(noServer, new CountingBackend());
-    expect(unknownBoth.known).toBe(0);
-    expect(unknownBoth.server).toHaveLength(1);
-    r.store.db.run("UPDATE runs SET resource_key = NULL");
-    const unknownThen = await history(r, new CountingBackend());
-    expect(unknownThen.known).toBe(0);
-    expect(unknownThen.server[0]).toContain("BC server (not recorded)");
   });
 });
 

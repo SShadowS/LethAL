@@ -639,7 +639,7 @@ export function resolveVerifySource(store: ResultsStore, req: VerifyRequest): Ve
     } else if (row.verdict === "known-survivor") {
       refuse(
         "not-a-survivor",
-        "known-survivor was skipped, not measured; re-run without --skip-known-survivors",
+        "known-survivor was skipped by an older LethAL, not measured; run lethal run again",
       );
     } else if (row.verdict !== "survived" && row.verdict !== "no-coverage") {
       refuse("not-a-survivor", `its verdict is ${row.verdict}`);

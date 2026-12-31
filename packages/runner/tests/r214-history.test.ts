@@ -12,7 +12,6 @@ import type {
   TestMethodRef,
   TestVerdict,
 } from "../src/backend";
-import type { RunEvent } from "../src/events";
 import { runSession } from "../src/orchestrator";
 import type { SessionReport } from "../src/report";
 import { sessionFingerprint } from "../src/resume";
@@ -20,7 +19,7 @@ import { ResultsStore } from "../src/store";
 import { ONE_SERVER, servesTestApp } from "./helpers/proven-test-app";
 import { privateTmp, removeScratchDir } from "./helpers/scratch";
 
-// R214 Task 8: history, resume and marks apply only between runs built under the IDENTICAL
+// R214 Task 8: resume and marks apply only between runs built under the IDENTICAL
 // effective symbol set (C1), and the scheme N-1 to N transition on the same-text key (I4).
 
 // R428: a STARVATION GUARD, local to this file (no suite-wide timeout changes). Measured
@@ -212,13 +211,12 @@ async function oldEngineKey(): Promise<{ scheme: number; key: string; line: numb
 /**
  * A run the OLD engine made under [LETHALB]: one row, master's L13 `return-value` key and line,
  * verdict `survived` (the frozen R321 [LETHALB] baseline scores that compiled-out mutant exactly
- * so). Written through the store API, beside one real current-engine run whose project path,
- * backend, coverage mode and test app it copies, so it is found as the same project and differs
- * from that run only where the test says. It is created AFTER that run, so it is the latest.
- * `buildSymbols` is B by default, so the scheme is its ONLY difference from the current-scheme
- * control; `null` is the shape a real pre-R214 row has.
+ * so). Written through the store API, unfinished, beside one real current-engine run whose project
+ * path, backend, coverage mode and test app it copies, so it is found as the same project. It is
+ * created AFTER that run, so it is the latest. Its symbols are B, so the scheme is its ONLY
+ * difference from the current-scheme control.
  */
-async function oldEngineRun(opts: { finished: boolean; buildSymbols?: readonly string[] | null }) {
+async function oldEngineRun() {
   const old = await oldEngineKey();
   const dirs = await makeSymbolsProject();
   const store = new ResultsStore(":memory:");
@@ -238,14 +236,13 @@ async function oldEngineRun(opts: { finished: boolean; buildSymbols?: readonly s
     test_app_hash: string | null;
     runner_build: string | null; // R1412: the test order; the scheme must stay the only difference
   };
-  const buildSymbols = opts.buildSymbols === undefined ? B : opts.buildSymbols;
   const runId = store.createRun({
     testScope: [],
     projectPath: real.project_path,
     backend: real.backend,
     appVersion: "1.0.0.0",
     identityScheme: old.scheme,
-    buildSymbols: buildSymbols ?? [],
+    buildSymbols: B,
     coverageMode: real.coverage_mode,
     ...(real.test_app_hash !== null ? { testAppHash: real.test_app_hash } : {}),
     ...(real.runner_build !== null ? { runnerBuild: real.runner_build } : {}),
@@ -253,15 +250,12 @@ async function oldEngineRun(opts: { finished: boolean; buildSymbols?: readonly s
       projectDir: dirs.projectDir,
       testDir: dirs.testDir,
       backend: real.backend,
-      skipKnownSurvivors: false,
       selectorIds,
       identityScheme: old.scheme,
       coverageMode: real.coverage_mode,
       preprocessorSymbols: B,
     }),
   });
-  if (buildSymbols === null)
-    store.db.run("UPDATE runs SET build_symbols = NULL WHERE id = ?", [runId]);
   const [astHash = "", codeunitName = "", procedureName = "", operatorName = "", major = ""] =
     old.key.split("|");
   store.recordMutant(runId, {
@@ -278,7 +272,6 @@ async function oldEngineRun(opts: { finished: boolean; buildSymbols?: readonly s
     durationMs: 1,
     batchIndex: 0,
   });
-  if (opts.finished) store.finishRun(runId, { batchCount: 1, baselineGreen: true });
   return { dirs, store, runId, old };
 }
 
@@ -287,41 +280,6 @@ const B = ["LETHALB"];
 describe("R214 C1: the same key text names a different site in another build", () => {
   test("pin: L13 under [LETHALA] and L15 under [LETHALB] carry identical key text", async () => {
     expect(await armKey(1)).toBe(await armKey(2));
-  });
-
-  test("history: a [LETHALA] survivor is not skipped in a [LETHALB] run, and the run says why", async () => {
-    const { dirs, store, runId } = await storedRun({ symbols: ["LETHALA"], finished: true });
-    const events: RunEvent[] = [];
-    const report = await runSession({
-      backend: new SurvivingBackend(),
-      store,
-      ...dirs,
-      selectorIds,
-      preprocessorSymbols: B,
-      skipKnownSurvivors: true,
-      emit: [(e) => events.push(e)],
-    });
-    expect(armOf(report, 15).verdict).toBe("survived");
-    const w = events.flatMap((e) =>
-      e.type === "warning" && e.code === "history-build-symbols-changed" ? [e.message] : [],
-    );
-    expect(w).toHaveLength(1);
-    expect(w[0]).toContain(`run ${runId}`);
-    expect(w[0]).toContain("LETHALA");
-    expect(w[0]).toContain("LETHALB");
-  });
-
-  test("history control: a [LETHALB] survivor IS skipped in a [LETHALB] run", async () => {
-    const { dirs, store } = await storedRun({ symbols: B, finished: true });
-    const report = await runSession({
-      backend: new SurvivingBackend(),
-      store,
-      ...dirs,
-      selectorIds,
-      preprocessorSymbols: B,
-      skipKnownSurvivors: true,
-    });
-    expect(armOf(report, 15).verdict).toBe("known-survivor");
   });
 
   test("the run row records the effective set, not NULL", async () => {
@@ -435,40 +393,6 @@ describe("R214: a current-scheme row with no recorded symbols (NULL) never match
     }
     return stored;
   }
-
-  test("history: the NULL row's survivor is not skipped, and symbolsChanged says why", async () => {
-    const { dirs, store, runId } = await nullRow({ finished: true, nulled: true });
-    const events: RunEvent[] = [];
-    const report = await runSession({
-      backend: new SurvivingBackend(),
-      store,
-      ...dirs,
-      selectorIds,
-      preprocessorSymbols: [],
-      skipKnownSurvivors: true,
-      emit: [(e) => events.push(e)],
-    });
-    expect(armOf(report, 17).verdict).toBe("survived");
-    const w = events.flatMap((e) =>
-      e.type === "warning" && e.code === "history-build-symbols-changed" ? [e.message] : [],
-    );
-    expect(w).toHaveLength(1);
-    expect(w[0]).toContain(`run ${runId}`);
-    expect(w[0]).toContain("(not recorded)");
-  });
-
-  test("history control: the same row with [] recorded IS skipped", async () => {
-    const { dirs, store } = await nullRow({ finished: true, nulled: false });
-    const report = await runSession({
-      backend: new SurvivingBackend(),
-      store,
-      ...dirs,
-      selectorIds,
-      preprocessorSymbols: [],
-      skipKnownSurvivors: true,
-    });
-    expect(armOf(report, 17).verdict).toBe("known-survivor");
-  });
 
   test("--resume-run of the NULL row is refused by name", async () => {
     const { dirs, store, runId } = await nullRow({ finished: false, nulled: true });
@@ -584,55 +508,8 @@ describe("R214 I4: an old-engine record never reaches a current-scheme mutant wi
     expect(IDENTITY_SCHEME).toBeGreaterThan(old.scheme);
   });
 
-  test("history: the old L13 survivor is not skipped at the new L15, and the run names the scheme", async () => {
-    const { dirs, store, runId, old } = await oldEngineRun({ finished: true });
-    const events: RunEvent[] = [];
-    const report = await runSession({
-      backend: new SurvivingBackend(),
-      store,
-      ...dirs,
-      selectorIds,
-      preprocessorSymbols: B,
-      skipKnownSurvivors: true,
-      emit: [(e) => events.push(e)],
-    });
-    expect(armOf(report, 15).verdict).toBe("survived");
-    const w = events.flatMap((e) =>
-      e.type === "warning" && e.code === "history-identity-scheme-changed" ? [e.message] : [],
-    );
-    expect(w).toHaveLength(1);
-    expect(w[0]).toContain(`run ${runId}`);
-    expect(w[0]).toContain(`identity scheme ${old.scheme}`);
-  });
-
-  test("history: the real pre-R214 row shape (build_symbols NULL) is not skipped either", async () => {
-    const { dirs, store } = await oldEngineRun({ finished: true, buildSymbols: null });
-    const report = await runSession({
-      backend: new SurvivingBackend(),
-      store,
-      ...dirs,
-      selectorIds,
-      preprocessorSymbols: B,
-      skipKnownSurvivors: true,
-    });
-    expect(armOf(report, 15).verdict).toBe("survived");
-  });
-
-  test("history control: a current-engine, current-scheme survivor IS skipped (the key collides)", async () => {
-    const { dirs, store } = await storedRun({ symbols: B, finished: true });
-    const report = await runSession({
-      backend: new SurvivingBackend(),
-      store,
-      ...dirs,
-      selectorIds,
-      preprocessorSymbols: B,
-      skipKnownSurvivors: true,
-    });
-    expect(armOf(report, 15).verdict).toBe("known-survivor");
-  });
-
   test("--resume-run of the old run is refused, naming both schemes and R325", async () => {
-    const { dirs, store, runId, old } = await oldEngineRun({ finished: false });
+    const { dirs, store, runId, old } = await oldEngineRun();
     await expect(
       runSession({
         backend: new SurvivingBackend(),
@@ -650,7 +527,7 @@ describe("R214 I4: an old-engine record never reaches a current-scheme mutant wi
   });
 
   test("--resume last names the old run", async () => {
-    const { dirs, store, runId, old } = await oldEngineRun({ finished: false });
+    const { dirs, store, runId, old } = await oldEngineRun();
     await expect(
       runSession({
         backend: new SurvivingBackend(),

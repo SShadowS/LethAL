@@ -503,7 +503,7 @@ Beyond killed, survived and no-coverage, three verdicts show up on longer runs:
 | Verdict | Meaning |
 |---------|---------|
 | **timeout-killed** | The change ran past its time budget and BC confirmed it stopped the session. A kill resting on a stopped session rather than a failing assertion, and the weakest evidence there is |
-| **known-survivor** | Recorded as surviving by an earlier finished run and skipped this time via `--skip-known-survivors`. Carried, not re-measured. **After any edit of the app it can be wrong** (R1565) |
+| **known-survivor** | Only in a report made by an older LethAL: a survivor taken from an earlier run and not measured again. **After any edit of the app it can be wrong** (R1565) |
 | **error** | No verdict could be obtained. Never counted as a kill or a survivor |
 
 **A survivor is not automatically a finding**, and this is the single most useful thing to
@@ -689,8 +689,7 @@ off, nearly every noted survivor reads `covering-test-not-run-on-bc`, because v3
   made it (from before R1574): a kill that a newer LethAL would no longer count would stay in the merged
   score. If you updated LethAL in between, use the old one for the BC run, or repeat the al-runner run.
   A build for another operating system from the same commit is the same LethAL.
-- **Not allowed with `--confirm-from`:** `--resume`, `--resume-run`, `--skip-known-survivors`,
-  `--dry-run`.
+- **Not allowed with `--confirm-from`:** `--resume`, `--resume-run`, `--dry-run`.
 
 ## Commands
 
@@ -888,7 +887,6 @@ as described above, and it publishes to a BC server, so use a sandbox.
 | `--exclude-test <Codeunit.Method>` | *(none)* | Leave one test method out of the run (bcdev only; al-runner-v3 runs whole codeunits and refuses). Repeatable. A name that matches no test is refused. **Can change a verdict**: a mutant only that test kills reads survived or no-coverage. Flagged `tests-narrowed`; the report lists it in `excludedTests` |
 | `--keep-company-tests` | off | A bcdev or envtool run LEAVES OUT every test method that writes the Company table (`Insert`, `Delete` or `Rename` on a `Record Company`, in the method or in one test-app procedure it calls; a write two calls away is not seen), by name, reason `company-write` in `excludedTests`, flagged `tests-narrowed` (R1113: on BC 29 such a test broke the server's tier). A no-coverage mutant in an object those methods name reads `error` / `left-out-test-reach` (not measured), never survived. This flag runs them: use it on a server you can restart. `--dry-run` reads it. al-runner-v3 leaves nothing out |
 | `"ciSessionKind"` (config) / `--ci-session-kind` | *(none; required when needed)* | `client` or `headless`: the session kind your CI runs tests in. The flag overrides the config (flag, then config, then unset), for a config you cannot edit. A run with a session-kind-sensitive test (`HandlerFunctions`; on al-runner-v3 also TestPage) refuses without it. The report lists such tests and flags `session-kind-mismatch` when the backend's kind differs (bcdev is headless, v3 client unless `noClient`). See R1168 |
-| `--skip-known-survivors` | `false` | Skip mutants the project's latest finished run recorded as survivors. **On al-runner v3 it skips nothing with default settings**: it needs `"isolation": "test"` or `"method"`, in both runs. **A skipped survivor can be wrong after any edit of the app**, also an edit far from the mutant (R1565). The warning `history-source-changed` tells you; run without the flag for a sure answer |
 | `--dry-run` | `false` | Plan mutants without executing them |
 
 Cost and recovery:

@@ -49,7 +49,6 @@ import {
   ConfirmMergeUnselectedKeyError,
   ConfirmNotedNoneMarkedError,
   ConfirmResumeError,
-  ConfirmSkipKnownSurvivorsError,
   ConfirmSourceMismatchError,
   ConfirmSuiteMismatchError,
   type ScopeFacts,
@@ -325,7 +324,6 @@ function plan(report: SessionReport, extra: Partial<Parameters<typeof planConfir
     inputPath: "v3.json",
     input,
     inputSha256,
-    skipKnownSurvivors: false,
     resume: false,
     exactSites: false,
     ...extra,
@@ -526,10 +524,7 @@ describe("selection: planConfirm", () => {
     expect(() => plan(stranded)).toThrow(ConfirmInputPartialError);
   });
 
-  test("refuses: --skip-known-survivors, --resume and the recheck's exactSites", () => {
-    expect(() => plan(report, { skipKnownSurvivors: true })).toThrow(
-      ConfirmSkipKnownSurvivorsError,
-    );
+  test("refuses: --resume and the recheck's exactSites", () => {
     expect(() => plan(report, { resume: true })).toThrow(ConfirmResumeError);
     expect(() => plan(report, { exactSites: true })).toThrow(ConfirmExactSitesError);
   });
@@ -548,7 +543,6 @@ function basePlan(): Parameters<typeof planConfirm>[0] {
     inputPath: "v3.json",
     input: null,
     inputSha256: "0".repeat(64),
-    skipKnownSurvivors: false,
     resume: false,
     exactSites: false,
   };
@@ -1309,12 +1303,6 @@ describe("runSession with --confirm-from", () => {
       });
     });
 
-    test("--skip-known-survivors", async () => {
-      const r = await refused((v) => v, { skipKnownSurvivors: true });
-      expect(r.error).toBeInstanceOf(ConfirmSkipKnownSurvivorsError);
-      expect(r.deploys).toBe(0);
-    });
-
     test("--resume", async () => {
       const r = await refused((v) => v, { resume: "last" });
       expect(r.error).toBeInstanceOf(ConfirmResumeError);
@@ -1395,7 +1383,6 @@ function pair(opts: {
     sample: opts.sample ?? 0,
     seed: "seed",
     ...(opts.noted !== undefined ? { noted: opts.noted } : {}),
-    skipKnownSurvivors: false,
     resume: false,
     exactSites: false,
   }).given;

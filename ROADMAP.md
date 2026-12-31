@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**42 of 1545 records have work left (`tracked: PR-NNN` names the coord task).**
+**40 of 1547 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -507,10 +507,10 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1557** · "A newer run measured another verdict" went by run id, so a kill that an older, still running run recorded late was not seen · [R1557.md](docs/roadmap/R1557.md) · done (640e65111)
 - **R1561** · `lethal verify` answered `survived` beside a new test that it had not sent, though that test could have killed the mutant · [R1561.md](docs/roadmap/R1561.md) · done (46ec97469)
 - **R1564** · The equivalence hint set by operator said nothing: two classes are gone, and three deleted record calls are marked by place · [R1564.md](docs/roadmap/R1564.md) · done (bec1a28b93af8963037c46caa0e1ab3423b80aae)
-- **R1565** · A survivor reused after an edit elsewhere in the app was wrong: the mutant itself sends its test into the changed code · [R1565.md](docs/roadmap/R1565.md) · tracked: PR-1015
+- **R1565** · A survivor reused after an edit elsewhere in the app was wrong: the mutant itself sends its test into the changed code · [R1565.md](docs/roadmap/R1565.md) · done (c8a4c3443)
 - **R1567** · `--confirm-from` and `confirm-merge` did not see an edited test, layout, translation or resource, so an old al-runner kill could stand after the edit · [R1567.md](docs/roadmap/R1567.md) · done (d51912b49)
 - **R1570** · `--changed-tests` said "not known" where only a refused test of another codeunit stood against the answer, and so hid lost kills · [R1570.md](docs/roadmap/R1570.md) · done (c9ac22083)
-- **R1574** · `--confirm-from` and `confirm-merge` did not see that another build of LethAL made the al-runner report, so its false kill could stand · [R1574.md](docs/roadmap/R1574.md) · tracked: PR-1010
+- **R1574** · `--confirm-from` and `confirm-merge` did not see that another build of LethAL made the al-runner report, so its false kill could stand · [R1574.md](docs/roadmap/R1574.md) · done (bb71818c0)
 - **R1582** · On BC, a dependency package without source is written anew for every download, so the dependency fingerprint changes although nothing changed · [R1582.md](docs/roadmap/R1582.md) · tracked: PR-1024
 - **R1583** · A survivor's own row does not say whether a baseline test without a verdict could have killed it · [R1583.md](docs/roadmap/R1583.md) · tracked: PR-1023
 - **R1584** · The merged report did not name the dependency packages that differ between the al-runner run and the BC run · [R1584.md](docs/roadmap/R1584.md) · tracked: PR-1016
@@ -1590,9 +1590,11 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1573** · An edited resource, layout or translation of the test app was in no test's digest, so `verify` could take its test for unchanged · [R1573.md](docs/roadmap/R1573.md) · done (3f8ca1d07)
 - **R1575** · The heat stop read `acpitz`, which shows about 5 C less than the processor package, so it saw no reading at the limit where the package had two · [R1575.md](docs/roadmap/R1575.md) · done (f1335abc9)
 - **R1576** · The event stream of a run with equivalence marks had a field that our published stream schema forbids · [R1576.md](docs/roadmap/R1576.md) · done (8e88f6a09)
-- **R1578** · The update script could gate and keep an al-runner edge build under the name of another one · [R1578.md](docs/roadmap/R1578.md) · tracked: PR-1019
+- **R1577** · Nine legs of the v3 gate can be red and `current` still moves to that al-runner build, among them SR, the only leg that lends verdicts between al-runner runs · [R1577.md](docs/roadmap/R1577.md) · tracked: PR-1017
+- **R1578** · The update script could gate and keep an al-runner edge build under the name of another one · [R1578.md](docs/roadmap/R1578.md) · done (79dcae0d66e002aa0b01f2b0f5d00054467df024)
 - **R1579** · A mutant whose only covering tests failed at baseline is reported as "unsupported test type" · [R1579.md](docs/roadmap/R1579.md) · tracked: PR-1020
 - **R1580** · An al-runner build with its own hand pin becomes the yardstick of every later build, by itself · [R1580.md](docs/roadmap/R1580.md) · closed 2026-12-31 — kraken: later builds may take a build's own pin as their yardstick; the comparison stays…
+- **R1581** · Legs SC and EM lost every .NET call when al-runner began to read the .NET version from the named BC build · [R1581.md](docs/roadmap/R1581.md) · done (661feb3a0884f462bff1b4bee057258d2dbdf8e0)
 
 ---
 

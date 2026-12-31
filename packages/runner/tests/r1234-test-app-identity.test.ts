@@ -13,8 +13,6 @@ import type {
   TestVerdict,
 } from "../src/backend";
 import type { MicrosoftMode } from "../src/digest-inputs";
-import type { RunEvent } from "../src/events";
-import { createEmitter } from "../src/events";
 import { runSession } from "../src/orchestrator";
 import { ResultsStore } from "../src/store";
 import { servedIsInstalled, testAppJson, testAppPackage } from "./helpers/proven-test-app";
@@ -264,27 +262,5 @@ describe("PR-476 test 7: an old-form prior says so, naming both causes, on every
       expect(other).toContain("Drop the resume flag");
       expect(other).not.toContain("To resume it, publish");
     }
-  });
-  test("--skip-known-survivors: the history warning carries the sentence", async () => {
-    const dirs = await project();
-    const store = new ResultsStore(":memory:");
-    await runSession({ ...base(store, dirs), backend: new Stub() });
-    const runId = lastRun(store);
-    store.db.run("UPDATE runs SET test_app_hash = ? WHERE id = ?", [OLD_FORM(), runId]);
-    const events: RunEvent[] = [];
-    await runSession({
-      ...base(store, dirs),
-      backend: new Stub(),
-      skipKnownSurvivors: true,
-      emit: [createEmitter([(e) => events.push(e)])],
-    });
-    const warnings = events.flatMap((e) =>
-      e.type === "warning" && e.code === "history-test-app-changed" ? [e.message] : [],
-    );
-    expect(warnings).toHaveLength(1);
-    expect(warnings[0]).toContain(SENTENCE);
-    expect(warnings[0]).toContain(BOTH);
-    expect(warnings[0]).toContain(REBUILT);
-    store.close();
   });
 });

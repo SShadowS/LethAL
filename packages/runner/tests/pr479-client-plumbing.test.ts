@@ -953,41 +953,6 @@ describe("PR-479: lending never crosses the client line", () => {
     expect(backendBuildRefusal(run(BCDEV_CLIENT), undefined)).toContain("named no session backend");
     expect(backendBuildRefusal(run("bcdev"), undefined)).toBeUndefined();
   });
-
-  // Coverage is "none" on BOTH sides, so R354's coverage-mode refusal cannot pass the test: only the backend arms
-  // (`backendBuildRefusal`) can. Red: drop the client arms in `backendBuildRefusal` (store.ts): the cross cases lend.
-  test("--skip-known-survivors never lends a survivor across the line, either way; within one side it does", async () => {
-    const headlessNone = { ...HEADLESS, coverage: "none" as const };
-    const cases = [
-      { first: headlessNone, second: headlessNone, lent: true },
-      { first: CLIENT, second: CLIENT, lent: true },
-      { first: CLIENT, second: headlessNone, lent: false },
-      { first: headlessNone, second: CLIENT, lent: false },
-    ] as const;
-    for (const c of cases) {
-      const store = new ResultsStore(":memory:");
-      const project = await makeProject();
-      const one = await session(new Stub(c.first), {}, { store, project, tag: "-1" });
-      const survivor = one.report.mutants.find((m) => m.verdict === "survived");
-      expect(survivor, `${c.first.kind} -> ${c.second.kind}`).toBeDefined();
-      const b2 = new Stub(c.second);
-      const events: RunEvent[] = [];
-      await session(
-        b2,
-        { skipKnownSurvivors: true, emit: [(e) => events.push(e)] },
-        { store, project, tag: "-2" },
-      );
-      const reran = b2.log.includes(`run:${survivor?.mutantCode}`);
-      const codes = events.flatMap((e) => (e.type === "warning" ? [e.code] : []));
-      // A lent survivor is skipped (never executed); a refused one runs again and says why.
-      expect(reran, `${c.first.kind} -> ${c.second.kind}`).toBe(!c.lent);
-      expect(
-        codes.includes("history-backend-build-changed"),
-        `${c.first.kind} -> ${c.second.kind}`,
-      ).toBe(!c.lent);
-      store.close();
-    }
-  });
 });
 
 describe("PR-479: baseline-snapshot reuse never crosses the client line", () => {

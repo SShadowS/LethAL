@@ -540,7 +540,7 @@ describe("R565 test 9: carryRecord's rule 1 needs both digests, and null is neve
     carryRecord(
       m,
       side(rec),
-      { ...side(cur), twins: new Set<string>(), refused: new Set<string>() },
+      { ...side(cur), twins: new Set<string>() },
       () => "carried",
       () => undefined,
     );

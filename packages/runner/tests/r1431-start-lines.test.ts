@@ -680,18 +680,6 @@ describe("R1431: a session", () => {
     expect(await reach("timeout-no-lines")).toEqual({ warned: true, reached: [undefined] });
   });
 
-  test("a history candidate that faced only the first test is not lent", async () => {
-    const s = await setup();
-    const a = await s.run({ marks: false });
-    expect(s.of(a, "P1")?.verdict).toBe("survived");
-    // The control: with the same covering sets it IS lent.
-    const same = await s.run({ marks: false }, { skipKnownSurvivors: true });
-    expect(s.of(same, "P1")?.verdict).toBe("known-survivor");
-    const b = await s.run({ kills: { T2: ["P1"] } }, { skipKnownSurvivors: true });
-    expect(s.of(b, "P1")?.verdict).toBe("killed");
-    expect(b.warned.map((w) => w.code)).toContain("history-tests-not-faced");
-  });
-
   test("a resume whose first test turned red carries no more than before", async () => {
     const carriedOf = async (marks: boolean) => {
       const s = await setup();

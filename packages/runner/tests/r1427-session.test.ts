@@ -279,20 +279,8 @@ describe("R1427: a session keeps the old rule on a doubt", () => {
   });
 });
 
-describe("R1427: history and resume", () => {
+describe("R1427: resume", () => {
   const DOUBT: World = { outcome: { T3: "timeout" } };
-
-  // Red: drop `unreachedIds`' merge of the history split. R1428 left this split untested.
-  test("--skip-known-survivors: yesterday's all-green survivors read no-coverage with the note, and are counted", async () => {
-    const s = await setup();
-    expect(s.table(await s.run(DOUBT)).verdict).toBe("survived");
-    const r = await s.run({}, { skipKnownSurvivors: true });
-    const t = s.table(r);
-    expect([t.verdict, t.ran]).toEqual(["no-coverage", []]);
-    expect(t.note).toStartWith(LEAD);
-    if (r.report === undefined) throw r.error;
-    expect(renderConsole(r.report)).toContain(`REACHED: ${s.tables} table trigger mutant(s)`);
-  });
 
   // Red: drop `isUnreached` from the drift check's split.
   test("a resume is not stopped by a flipped test that never touched the table", async () => {

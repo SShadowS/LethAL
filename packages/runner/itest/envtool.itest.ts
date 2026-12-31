@@ -256,7 +256,6 @@ async function runOnce(scratchRoot: string): Promise<SessionReport> {
     backendKind: "bcdev",
     dbPath: join(PROJECT_DIR, "lethal.sqlite"),
     configPath: CONFIG_PATH,
-    skipKnownSurvivors: false,
     workers: 1,
     keepEnv: KEEP_ENV,
     allowExpiringEnv: false,
@@ -271,8 +270,7 @@ async function runOnce(scratchRoot: string): Promise<SessionReport> {
 
   return await withEnvTeardown(envSession, parsed.keepEnv, async () => {
     const backend = await buildBackend(parsed, effectiveConfig, scratchRoot, deploy);
-    // Persistent, NOT `:memory:` — historical run data (priorSurvivorKeys) is a supported
-    // workflow, matching bcdev.itest.ts.
+    // Persistent, NOT `:memory:` — a later run may resume from it, matching bcdev.itest.ts.
     // R1241: the fixture's store is SHARED by every gate in this worktree: hold it, and read only this session's run.
     const fixture = openFixtureStore(FIXTURE_STORE);
     const store = fixture.store;

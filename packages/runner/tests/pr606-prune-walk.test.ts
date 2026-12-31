@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { IDENTITY_SCHEME } from "@lethal/schemata";
 import type { CompiledArtifact } from "../src/artifact";
 import type {
   BackendCapabilities,
@@ -636,43 +635,6 @@ describe("PR-606: review S3, a prune run never carries into a run without it", (
       msg = String(e);
     }
     expect(msg).not.toContain("bc-reach-prune-resume");
-    store.close();
-  });
-
-  test("history lends a survivor until the run has a prune row", () => {
-    const store = new ResultsStore(":memory:");
-    const runId = store.createRun({
-      testScope: [],
-      coverageMode: "procedure",
-      testAppHash: "T",
-      testAppProven: true,
-      testAppDeps: "D",
-      identityScheme: IDENTITY_SCHEME,
-      buildSymbols: [],
-      projectPath: "/p",
-      backend: "bcdev",
-      appVersion: "1.0.1.1",
-      carryHidden: { tuples: [], files: [] },
-    });
-    store.recordMutant(runId, {
-      mutantCode: "M0001",
-      astHash: "def456",
-      codeunitName: "Sample",
-      procedureName: "Post",
-      operatorName: "conditional-boundary",
-      operatorMajor: 1,
-      file: "Sample.Codeunit.al",
-      line: 12,
-      verdict: "survived",
-      durationMs: 40,
-      batchIndex: 0,
-    });
-    store.finishRun(runId, { batchCount: 1, baselineGreen: true });
-    const lent = () =>
-      store.priorSurvivorKeys("/p", "procedure", { hash: "T", deps: "D" }, [], [], []).keys.size;
-    expect(lent()).toBe(1);
-    store.recordPruneShadow({ runId, mutantId: "M0001", siteKey: "s", mode: "plan", payload: {} });
-    expect(lent()).toBe(0);
     store.close();
   });
 });

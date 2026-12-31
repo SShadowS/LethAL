@@ -199,7 +199,6 @@ function refusalOf(
  */
 export const TAKE_OVER_PATHS = [
   "resume", // `resumeCarryDecision`: a kill or survivor of the resumed run
-  "history", // `historyLend`: a survivor under --skip-known-survivors
   "snapshot", // a stored baseline
   "hybrid", // `gateBatch`: a verdict of the al-runner-v3 report
   "reach-evidence", // `reuseSetupOf`: stored replays of the BC reach prune

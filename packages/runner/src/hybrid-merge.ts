@@ -163,7 +163,7 @@ export function mergeHybrid(p: {
   }
   const plan = planHybrid(
     { inputPath: h.inputPath, input: p.v3, inputSha256: p.v3Sha256, audit: h.audit, seed: h.seed },
-    { confirm: false, skipKnownSurvivors: false, exactSites: false },
+    { confirm: false, exactSites: false },
   );
   if (JSON.stringify(plan.tests) !== JSON.stringify(h.tests)) {
     throw new HybridMergeError(
