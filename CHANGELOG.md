@@ -24,6 +24,7 @@ keep a file of equivalence marks, check each mark against the new report, and th
   killed, held by an unchanged test that still passes, or not known and why.
   - The older run must be a full one with the same settings, and with `"isolation": "test"` in `alRunnerV3`: the default
     `auto` is refused.
+  - After an edit of the app no kill is "held": what was not measured now is "not known" (R1565).
   - It gives no score, and it cannot be resumed.
   - Exit code `8`: no test changed, or none that decides anything. Exit code `4`: every answer is "not known". A lost kill
     does not change the exit code.
@@ -31,9 +32,18 @@ keep a file of equivalence marks, check each mark against the new report, and th
 - **A reused verdict names the run that measured it** (R1550): `measuredIn` on a row that `--resume` or `--skip-known-survivors` took
   from an earlier run, with that run's id and start time, in the report and in the event stream. The section "SURVIVORS ON THE
   CHANGED LINES" says how many of the counted survivors were reused, and from which runs. They are counted as before.
+- **The report counts the marks and accepted survivors that were made on another version of the app** (R1568). They keep applying,
+  but an edit elsewhere in the app can have made one wrong. The entries that `lethal explain` and `lethal run` print have a new
+  optional field, `sourceSha256`. For `lethal.equivalent.json` and `lethal.accepted.json` the report gives the number of entries, how
+  many are from another version, and how many do not say (`judgedOn`), and the console prints one line when there are any. An older entry
+  counts as "not known". No verdict, score or exit code changes.
 
 ### Changed
 
+- **`--confirm-from`, `confirm-merge`, `--hybrid-from` and `hybrid-merge` refuse when the two runs were made with different builds of
+  LethAL** (R1574). Before, a false kill that only the older build counted stayed in the merged score. The report has a new optional field,
+  `lethal`, with the version, the commit and a hash of LethAL's own files; the refusal names both builds. **A report made by an older LethAL
+  does not have it and is refused:** make the al-runner report again.
 - **The letter case of AL source no longer changes the mutants; identity scheme 51** (R1532). `A AND B`, `procedure P():
   INTEGER` and `var X: byte` now give the same mutants as their usual spelling, and a `Local procedure` is reported as
   local. Runs stored under scheme 50 are not carried: `--resume-run` refuses one by name, `--skip-known-survivors` runs its
@@ -121,6 +131,9 @@ keep a file of equivalence marks, check each mark against the new report, and th
 
 ### Fixed
 
+- **A `--progress-out` file of a run with equivalence marks follows our stream schema again** (R1576). The `run-configured` event
+  carried all marks in a field that `schemas/stream-v1.schema.json` does not allow. The event no longer has it; the report lists the
+  marks as before.
 - **One mutant no longer stops a whole al-runner v3 run** (R1566). A mutant whose tests are all refused has a limit of its own
   (9 refused requests, then it ends as an error). Its refusals also counted toward the limit that stops the session, so one
   refusal more, of any mutant, could end the run. Now they do not. Three such mutants in a row, with none measured between

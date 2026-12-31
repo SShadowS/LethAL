@@ -282,7 +282,8 @@ bun scripts/build-native-parser.ts --test       # the Rust tests
 ```
 
 A local `build:binary` needs only the host's addon; `build:binaries` needs all five, so it is a CI
-job.
+job. Both refuse an addon that was not built from today's crate, or that has no `.provenance.json`
+beside it (R1574): run `bun scripts/build-native-parser.ts` again.
 
 ### Reproducibility
 

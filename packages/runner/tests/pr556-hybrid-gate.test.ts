@@ -4,7 +4,11 @@
  */
 import { describe, expect, test } from "bun:test";
 import type { ScopeFacts } from "../src/confirm";
-import { ConfirmFlagsMismatchError, ConfirmSourceMismatchError } from "../src/confirm";
+import {
+  ConfirmFlagsMismatchError,
+  ConfirmLethalMismatchError,
+  ConfirmSourceMismatchError,
+} from "../src/confirm";
 import {
   HYBRID_SAFE_NOTE_TAGS,
   HybridBackendNotBcdevError,
@@ -278,6 +282,7 @@ const scope: ScopeFacts = {
   sourceSha256: "src",
   testSourceSha256: "tests",
   otherFiles: { app: { "a.rdlc": "1" }, tests: {} },
+  lethal: { version: "1.0.0", commit: "abc", sourceSha256: "one" },
   dependencySourceSha256: undefined,
   identityScheme: 2,
 };
@@ -343,6 +348,17 @@ describe("checkHybridRun (R1, R2, R4-R6) and provenConfiguration (R3)", () => {
       run(alt("bc", "scope", { ...scope, otherFiles }));
     expect(other({ app: { "a.rdlc": "2" }, tests: {} })).toThrow(ConfirmSourceMismatchError);
     expect(other(undefined)).toThrow(ConfirmSourceMismatchError);
+  });
+  test("R1574: another LethAL, one that changed during its run, and a report that names none refuse", () => {
+    const other = (lethal: ScopeFacts["lethal"]) => run(alt("bc", "scope", { ...scope, lethal }));
+    for (const l of [
+      { version: "1.0.0", commit: "abc", sourceSha256: "two" },
+      { version: "1.0.0", commit: "abc", sourceSha256: null },
+      undefined,
+    ])
+      expect(other(l)).toThrow(ConfirmLethalMismatchError);
+    // The version and the commit are only named: a later commit that changed only docs is the same LethAL.
+    expect(other({ version: "1.0.1", sourceSha256: "one" })()).toBe(provenKey);
   });
   test("an empty proven list refuses every input", () => {
     expect(() => provenConfiguration(facts(), ["28.4"], [])).toThrow(

@@ -332,6 +332,7 @@ import { refuseRetiredV2Report } from "./v2-retired";
  * is frozen. R1486 (v39 still unreleased) adds the caveat value `tests-stale-part-refused`; R584 (likewise) `runtime-untested`.
  * R1530 (likewise) adds six optional counts to `$.score.survivorsBesideUnrunTests`, for the survivors marked as possibly false.
  * R1543 (likewise) adds `$.survivors[].mark.memberHash` and `$.survivors[].mark.line`; a row without a hash has no `mark`.
+ * R1568 (likewise) adds the optional `$.survivors[].mark.sourceSha256`.
  */
 export const EXPLAIN_SCHEMA_VERSION = 39;
 
@@ -588,6 +589,8 @@ export interface ExplainMark {
   readonly memberHash: string;
   /** R1543: the row's line, shown when a later run refuses the mark. */
   readonly line: number;
+  /** R1568: the report's `sourceSha256`, so a later report can count the marks made on another version of the app. */
+  readonly sourceSha256?: string;
   /** The report's `buildSymbols`, when non-empty: a mark applies only to a build with that set. */
   readonly preprocessorSymbols?: readonly string[];
 }
@@ -1957,6 +1960,7 @@ function markBuilderOf(
         !hiddenFiles.has(file),
       memberHash: m.memberHash,
       line: m.line,
+      ...(report.sourceSha256 !== undefined ? { sourceSha256: report.sourceSha256 } : {}),
       ...(buildSymbols !== undefined && buildSymbols.length > 0
         ? { preprocessorSymbols: [...buildSymbols] }
         : {}),

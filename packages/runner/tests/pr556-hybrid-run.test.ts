@@ -15,7 +15,7 @@ import type {
   TestMethodRef,
   TestVerdict,
 } from "../src/backend";
-import { sha256Hex } from "../src/confirm";
+import { ConfirmLethalMismatchError, sha256Hex } from "../src/confirm";
 import type { RunEvent } from "../src/events";
 import {
   BASE_APPLICATION_ID,
@@ -422,13 +422,19 @@ describe("PR-556: lethal hybrid-merge", () => {
     expect(renderHybrid(a)[0]).toContain("NON-AUTHORITATIVE");
   });
 
-  test("R1523: LethAL changed during the run: BC measures every row, and the merge takes BC's", async () => {
+  test("R1523: LethAL changed during the run: BC measures every row, and the merge refuses (R1574)", async () => {
     for (const audit of [0, 1000]) {
       const { v3Text, bc } = await pair(firstErrorThenSurvivors, audit, {
         lethalWatch: { sha256: "a".repeat(64), unchanged: () => false },
       });
-      const a = merge(v3Text, bc);
-      const n = (JSON.parse(v3Text) as SessionReport).mutants.length;
+      expect(bc.lethal?.sourceSha256).toBeNull();
+      expect(() => merge(v3Text, bc)).toThrow(ConfirmLethalMismatchError);
+      const v3 = JSON.parse(v3Text) as SessionReport;
+      if (v3.lethal === undefined)
+        throw new Error("the v3 report does not say which LethAL made it");
+      // The rows themselves, as if the build were known.
+      const a = merge(v3Text, { ...bc, lethal: v3.lethal });
+      const n = v3.mutants.length;
       expect(a.totals.bySource).toEqual({ bc: n });
       expect(a.rows.filter((r) => r.gate === "changed-during-run")).toHaveLength(n - 1);
       expect(a.rows.every((r) => r.bcVerdict !== undefined)).toBe(true);

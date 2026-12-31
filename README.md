@@ -637,8 +637,7 @@ first line, unless the v3 report says that this test did not pass there: al-runn
 On a large project the noted survivors can be thousands. `--confirm-noted only-alone` sends only those marked
 `[v3-only-alone-tests]`, and no `no-coverage` row; the sample stays the same and can then cost more than the marked rows (`--confirm-sample 0` leaves it out). It is a cheaper first look, not a proof
 about the rest: the merge gives the left-out rows the group `noted-left-out` and says how many there are. The mark rests
-on one codeunit (R1406). The run is refused when no `survived` row holds the mark. A v3 report made with `--resume` can
-be partly marked: rows carried from a LethAL older than R1406 have no mark.
+on one codeunit (R1406). The run is refused when no `survived` row holds the mark.
 
 Every `survived` mutant marked `[v3-only-alone-tests]` (only tests that ran alone cover it, R1406) is a noted
 survivor, wherever the mark stands in its note. The merge
@@ -646,7 +645,7 @@ writes a separate `lethal-confirmation` file ([schema](schemas/confirmation-v2.s
 report. Each mutant is marked with who measured it: BC, or v3. A BC `error` is not a measurement, so
 that mutant keeps v3's verdict. A kill on the Linux RDLC stub stays a kill but is counted apart. The
 merge prints "N survivors, M of them measured on BC" beside every score, and refuses by name when the
-two runs do not belong together (different source, flags, suite or identity scheme). "Source" is, for the
+two runs do not belong together (different source, flags, suite, identity scheme or LethAL build). "Source" is, for the
 app and for the test project: the `.al` files, `app.json` without its `version` (so a version bump alone is not a
 difference), and the other files that may be built in, such as layouts, translations and resources. A report, a log or
 a note beside them does not count. After any edit of these, make the al-runner report again: the merge keeps
@@ -683,8 +682,10 @@ off, nearly every noted survivor reads `covering-test-not-run-on-bc`, because v3
   prints `unnoted-disagreement`: run the whole scope on BC.
 - **Same source, same build.** Run both from one commit, with the same LethAL. The two runs must agree on the
   source (above), `--only`, `--exclude`, `--operator`, `--lines`, preprocessor symbols, `--tests-only` and
-  `--exclude-test`. Another build of LethAL is not refused and not named: a kill that a newer LethAL
-  would no longer count then stays in the merged score.
+  `--exclude-test`. Another build of LethAL is refused, and so is a report that does not say which one
+  made it (from before R1574): a kill that a newer LethAL would no longer count would stay in the merged
+  score. If you updated LethAL in between, use the old one for the BC run, or repeat the al-runner run.
+  A build for another operating system from the same commit is the same LethAL.
 - **Not allowed with `--confirm-from`:** `--resume`, `--resume-run`, `--skip-known-survivors`,
   `--dry-run`.
 
@@ -877,7 +878,7 @@ as described above, and it publishes to a BC server, so use a sandbox.
 | `--backend` | *(required)* | `bcdev` or `al-runner-v3` (`al-runner`, the retired .NET al-runner, is refused by name: `al-runner-v2-retired`, R654) |
 | `--only <glob>` | *(all files)* | Only these files contribute mutants. Repeatable. Cannot change a verdict, because every file is still parsed, compiled and published |
 | `--changed-since <ref>` | *(all lines)* | Only mutants on the lines that differ between `git merge-base <ref> HEAD` and your working tree, plus every line of untracked `.al` files that git does not ignore. `--changed-since HEAD` takes only uncommitted edits. It joins with `--lines`. A **deleted** line adds no mutant: give the whole procedure with `--lines` for that. **Changed tests are not measured**, and survivors on other lines are not looked for; the summary says so and counts the changed test files, or says "not checked" (R1525). No mutant on the changed lines: exit `8`. Flagged `line-narrowed`. On one large project, with the whole test suite as baseline, such a run took 2 to 4 minutes on a quiet machine with 2 lanes |
-| `--changed-tests` | off | For changed **tests** (al-runner-v3 only). It compares today's tests with those of the latest full run in `--db` and measures only what the changed ones decide: the mutants a changed or removed test had killed, with every covering test; and the others the changed tests reach, with those tests alone, except those an unchanged test had killed. A helper a test calls counts as part of it, and in doubt a test counts as changed. When there is anything to measure, the whole suite runs once without mutants. **No score**: the answers stand in the report's `changedTests`, and "not killed by the changed tests" is no survivor. It accounts for every kill of the older run: lost, still killed, held by an unchanged test that still passes, or not known and why. The older run must be a full one with the same settings, `"isolation": "test"` included (the default `auto` is refused). Refused beside `--resume` and every flag that narrows a run. It cannot be resumed. No changed test, or none that decides anything: exit `8`. Flagged `narrowed` |
+| `--changed-tests` | off | For changed **tests** (al-runner-v3 only). It compares today's tests with those of the latest full run in `--db` and measures only what the changed ones decide: the mutants a changed or removed test had killed, with every covering test; and the others the changed tests reach, with those tests alone, except those an unchanged test had killed. A helper a test calls counts as part of it, and in doubt a test counts as changed. When there is anything to measure, the whole suite runs once without mutants. **No score**: the answers stand in the report's `changedTests`, and "not killed by the changed tests" is no survivor. It accounts for every kill of the older run: lost, still killed, held by an unchanged test that still passes, or not known and why. After an edit of the **app** none is held: a kill that was not measured now is not known (R1565). The older run must be a full one with the same settings, `"isolation": "test"` included (the default `auto` is refused). Refused beside `--resume` and every flag that narrows a run. It cannot be resumed. No changed test, or none that decides anything: exit `8`. Flagged `narrowed` |
 | `--max-changed-tests <n>` | `100` | With `--changed-tests`: refuse when more tests than this changed. A full run is the better answer then |
 | `--lines <file>:<a>-<b>` | *(all lines)* | Only mutants that touch these lines. Repeatable, `<file>:<n>` for one line, paths relative to the project. Flagged `line-narrowed` |
 | `--tests-only <glob>` | *(whole suite)* | Only these test files run at baseline. Repeatable. **Can change a verdict**: excluding a killing test manufactures a survivor. Flagged `tests-narrowed` in the report |

@@ -30,6 +30,7 @@ import {
 } from "../src/report";
 import { numberingDigestOf, serializeKey, twinSiteOf } from "../src/selection";
 import { ResultsStore } from "../src/store";
+import { conformsTo } from "./helpers/json-schema-subset";
 import { removeScratchDir } from "./helpers/scratch";
 
 /**
@@ -161,6 +162,7 @@ interface RunOpts {
   readonly only?: readonly string[];
   readonly lines?: readonly LineRange[];
   readonly emit?: (e: RunEvent) => void;
+  readonly extra?: Partial<Parameters<typeof runSession>[0]>;
 }
 
 async function world(files: Readonly<Record<string, string>>) {
@@ -184,6 +186,7 @@ async function world(files: Readonly<Record<string, string>>) {
       ...(o.only !== undefined ? { only: o.only } : {}),
       ...(o.lines !== undefined ? { lines: o.lines } : {}),
       ...(o.emit !== undefined ? { emit: [o.emit] } : {}),
+      ...o.extra,
     });
   const write = (p: string, text: string) => Bun.write(join(projectDir, p), text);
   return { run, write };
@@ -659,6 +662,128 @@ describe("R443: explain's mark comes from the RECORDED facts", () => {
     // Only some of the three facts is a corrupt report, refused by name.
     const { twinSites: _t, ...partial } = r;
     expect(() => explain(partial as SessionReport)).toThrow(/written together/);
+  });
+});
+
+describe("R1568: the report counts the marks that were made on another version of the app", () => {
+  const LINE = "lethal.equivalent.json: of ";
+
+  test("an edit elsewhere: the mark still applies, and it is counted; a mark without the field is not known", async () => {
+    const w = await world({
+      "A_Twin.Table.al": table('table 50100 "Twin"', [TWIN]),
+      "B_Other.Codeunit.al": codeunit('codeunit 50101 "Other"', ["X := 2;"]),
+    });
+    const first = await w.run();
+    const a = one(twinsOf(first, "A_Twin.Table.al"), "the table's mutant");
+    const mark = markFor(first, a);
+    if (first.sourceSha256 === undefined) throw new Error("the report has no source hash");
+    // `lethal explain` writes the report's own hash, and the parser keeps it.
+    expect(mark.sourceSha256).toBe(first.sourceSha256);
+
+    // The same version: counted as an entry and nothing else, and no line.
+    const same = await w.run({ marks: [mark] });
+    expect(same.readerMarkedEquivalent?.judgedOn).toEqual({
+      entries: 1,
+      otherVersion: 0,
+      notKnown: 0,
+    });
+    expect(renderConsole(same)).not.toContain(LINE);
+
+    await w.write("B_Other.Codeunit.al", codeunit('codeunit 50101 "Other"', ["X := 3;"]));
+    const { sourceSha256: _, ...older } = mark;
+    // An older entry that matches nothing in this run: every entry of the file is counted.
+    const gone = { ...older, key: "gone|Twin|Bump|lethal.remove-assignment|1" };
+    const plain = await w.run();
+    const second = await w.run({ marks: [mark, gone] });
+    expect(second.readerMarkedEquivalent?.judgedOn).toEqual({
+      entries: 2,
+      otherVersion: 1,
+      notKnown: 1,
+    });
+    // It applies as before, and moves nothing.
+    expect(matchedSites(second)).toEqual([`A_Twin.Table.al @${a.line}`]);
+    expect(second.mutationScore).toBe(plain.mutationScore);
+    expect(second.counts).toEqual(plain.counts);
+    expect(second.validity.caveats).toEqual(plain.validity.caveats);
+    const said = renderConsole(second)
+      .split("\n")
+      .filter((l) => l.includes(LINE));
+    expect(said).toHaveLength(1);
+    expect(said[0]).toContain(
+      "of 2 entries, 1 were made on another version of the app than the one this run measured (or under other configured preprocessor symbols), and for 1 the version is not known",
+    );
+    expect(said[0]).toContain(second.sourceSha256 ?? "no hash");
+  });
+
+  test("a report without a source hash: every entry is not known", async () => {
+    const w = await world({ "A_Twin.Table.al": table('table 50100 "Twin"', [TWIN]) });
+    const first = await w.run();
+    const mark = markFor(first, one(twinsOf(first, "A_Twin.Table.al"), "the table's mutant"));
+    const events: RunEvent[] = [];
+    await w.run({ marks: [mark], emit: (e) => events.push(e) });
+    const older = events.map((e) => {
+      if (!("sourceSha256" in e)) return e;
+      const { sourceSha256: _, ...rest } = e;
+      return rest as RunEvent;
+    });
+    const caps = new AllSurvive().capabilities();
+    const report = buildReport(
+      { caps, buildSymbols: [], equivalenceMarks: [mark], preprocessorSymbols: [] },
+      older,
+    );
+    expect(report.sourceSha256).toBeUndefined();
+    expect(report.readerMarkedEquivalent?.judgedOn).toEqual({
+      entries: 1,
+      otherVersion: 0,
+      notKnown: 1,
+    });
+  });
+
+  test("the parser refuses a malformed hash, and the hash does not make a duplicate a second mark", () => {
+    const mark = { key: "h|Twin|Bump|lethal.remove-assignment|1", reason: "r" };
+    const parse = (...marks: unknown[]) =>
+      parseEquivalenceMarks(JSON.stringify({ identityScheme: 1, marks }), "f.json");
+    expect(() => parse({ ...mark, sourceSha256: "ABC" })).toThrow(/"sourceSha256" must be 64/);
+    expect(() =>
+      parse({ ...mark, sourceSha256: "a".repeat(64) }, { ...mark, sourceSha256: "b".repeat(64) }),
+    ).toThrow(/duplicate key/);
+  });
+});
+
+describe("R1576: the event stream of a run with marks follows the published schema", () => {
+  test("a run with marks and every narrowing: each event conforms to stream-v1", async () => {
+    const w = await world({
+      "A_Twin.Table.al": table('table 50100 "Twin"', [TWIN]),
+      "B_Other.Codeunit.al": codeunit('codeunit 50101 "Other"', [TWIN]),
+    });
+    const first = await w.run();
+    const a = one(twinsOf(first, "A_Twin.Table.al"), "the table's mutant");
+    const lines = [{ file: "A_Twin.Table.al", start: 1, end: 20 }];
+    const events: RunEvent[] = [];
+    const report = await w.run({
+      marks: [markFor(first, a)],
+      only: ["*.al"],
+      lines,
+      emit: (e) => events.push(e),
+      extra: {
+        exclude: ["B_*.al"],
+        operators: [OP],
+        testsOnly: ["**"],
+        stopHungSessions: true,
+        changedSince: { ref: "main", mergeBase: "0".repeat(40), untrackedFiles: [] },
+      },
+    });
+    // Not a vacuous stream: the mark was applied and a mutant was scored.
+    expect(matchedSites(report)).toEqual([`A_Twin.Table.al @${a.line}`]);
+    expect(events.map((e) => e.type)).toContain("mutant-scored");
+    const configured = events.find((e) => e.type === "run-configured");
+    for (const k of ["only", "exclude", "operators", "lines", "testsOnly", "stopHungSessions"])
+      expect(configured, k).toHaveProperty(k);
+    const schema = JSON.parse(
+      await Bun.file(join(import.meta.dir, "../../../schemas/stream-v1.schema.json")).text(),
+    );
+    for (const e of events)
+      expect(conformsTo(schema, JSON.parse(JSON.stringify(e))), e.type).toEqual([]);
   });
 });
 
