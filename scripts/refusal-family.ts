@@ -5694,8 +5694,8 @@ codeunit 51025 "Y2 Probe"
 
 /**
  * PR-195: the collation refusal DO's y2 window closed on (`ordering of the character U+516C (no collation weight)`), driven by
- * an invented cell (no corpus source text). `InRange` is written in the shape the mutant has: `Ch >= 'A'` turned into
- * `Ch >= ''`, so a Char compare becomes a Text compare. Depth 3: test -> Derive -> Clean -> InRange. Cell i is codeunit
+ * an invented cell (no corpus source text). `IsPlain` is written in the shape the mutant has: `Ch >= 'A'` turned into
+ * `Ch >= ''`, so a Char compare becomes a Text compare. Depth 3: test -> Derive -> Clean -> IsPlain. Cell i is codeunit
  * BASE_ID + 1 + i (51001 to 51007); the support codeunits are 51000 and 51008 to 51009 (`extraIds`).
  */
 const y2c = (method: string, code: string, setup: string[] = [], vars: string[] = []): Cell =>
@@ -5744,7 +5744,7 @@ export const Y2_COLLATION: Family = {
         Value := UpperCase(Value);
         for i := 1 to StrLen(Value) do begin
             Ch := Value[i];
-            if InRange(Ch) then
+            if IsPlain(Ch) then
                 Result.Append(Format(Ch))
             else
                 Result.Append('-');
@@ -5752,9 +5752,11 @@ export const Y2_COLLATION: Family = {
         exit(Result.ToText());
     end;
 
-    local procedure InRange(Ch: Char): Boolean
+    local procedure IsPlain(Ch: Char): Boolean
     begin
-        exit(((Ch >= '') and (Ch <= 'Z')) or ((Ch >= '0') and (Ch <= '9')));
+        if (Ch <= '9') and (Ch >= '0') then
+            exit(true);
+        exit((Ch >= '') and (Ch <= 'Z'));
     end;
 }
 
@@ -6750,7 +6752,7 @@ report 51000 "C6 Caption"
 codeunit 51004 "C6 Printer Subscriber"
 {
     [EventSubscriber(ObjectType::Codeunit, 2000000005, 'GetPrinterName', '', false, false)]
-    local procedure OnAfterFindPrinter(ReportID: Integer; var PrinterName: Text[250])
+    local procedure NotePrinter(ReportID: Integer; var PrinterName: Text[250])
     begin
     end;
 

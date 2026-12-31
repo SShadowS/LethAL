@@ -4,7 +4,7 @@ import { BCDEV_CLIENT } from "./backend";
 import { isClientFencedMode } from "./backend";
 import { CLIENT_NO_COVERAGE_TEXT } from "./client-mode";
 import { SURVIVING_VERDICTS } from "./equivalence-marks";
-import { notRunLine } from "./not-run-survivors";
+import { notRunLine, refusedMarkLines } from "./not-run-survivors";
 import { type MutantOutcome, type SessionReport, mutantRef } from "./report";
 
 /**
@@ -159,9 +159,10 @@ export function describe(
   }
   if (ctx.likelyEquivalent.has(ref)) {
     parts.push(
-      "LIKELY EQUIVALENT (R172). This operator rewrites a value or bounds a loop, so where nothing " +
-        "downstream depends on the change the mutant cannot be killed by any test. Read it as a lead " +
-        "only after checking that something does.",
+      // R1564: also shown for an older report's `value-rewrite` and `loop-truncation`, which were harmless no more often
+      // than the rest, so it claims no rate.
+      "LIKELY EQUIVALENT (R172). The report marks this survivor as a kind that can be harmless. It is not " +
+        "proven equivalent. Read it as a lead only after checking that something depends on the change.",
     );
   }
   if (m.verdict === "known-survivor") {
@@ -209,6 +210,11 @@ export function lossesFor(report: SessionReport): string[] {
   if (notRunText !== undefined) {
     losses.push(
       `${notRunText}: the viewer's own score carries no qualification. The text is on each survivor's description and in config.lethal (PR-381, R1197).`,
+    );
+  }
+  for (const line of refusedMarkLines(report)) {
+    losses.push(
+      `${line}: the counts are in config.lethal, and the viewer's score does not show them.`,
     );
   }
   if (report.backend === BCDEV_CLIENT && !isClientFencedMode(report.coverageMode)) {

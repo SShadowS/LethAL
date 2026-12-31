@@ -72,7 +72,7 @@ import type { MutantOutcome } from "../src/report";
 import { SessionKindUnsetError, backendSessionKind } from "../src/session-kind";
 import { SessionSafety } from "../src/session-safety";
 import { ResultsStore, backendBuildRefusal } from "../src/store";
-import { servesTestApp, testAppJson } from "./helpers/proven-test-app";
+import { ONE_SERVER, servesTestApp, testAppJson } from "./helpers/proven-test-app";
 import { scratchDirs } from "./helpers/scratch";
 
 /**
@@ -533,7 +533,7 @@ async function makeProject(extraTestFiles: Record<string, string> = {}) {
   for (const [name, text] of Object.entries(extraTestFiles))
     await Bun.write(join(testDir, name), text);
   await Bun.write(join(testDir, "app.json"), testAppJson());
-  return { projectDir, testDir, instrumentedDir: join(root, "instr") };
+  return { projectDir, testDir, instrumentedDir: join(root, "instr"), ...ONE_SERVER };
 }
 
 /** A BC-server stub: kills M0001 with A1, everything else survives. Counts every call. */
@@ -1185,11 +1185,10 @@ describe("PR-479: survivors carry the caveat", () => {
   const survivor = { verdict: "survived", failureNote: "" } as const;
 
   test("the not-run wording and count follow bcdev's for a client run (no nearby tag)", () => {
-    const n = notRunSurvivors({
-      backend: BCDEV_CLIENT,
-      notRunAtBaseline: ["T"],
-      mutants: [survivor],
-    });
+    const n = notRunSurvivors(
+      { backend: BCDEV_CLIENT, notRunAtBaseline: ["T"], mutants: [survivor] },
+      { killed: 0, survived: 1 },
+    );
     expect(n).toEqual({ survivors: 1, notRunTests: 1 });
     expect(
       notRunLine({ backend: BCDEV_CLIENT, notRunAtBaseline: ["T"], mutants: [survivor] }),

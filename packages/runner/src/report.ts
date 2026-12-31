@@ -1,5 +1,4 @@
-import { tier1Operators } from "@lethal/builtin-tier1";
-import { tier2Operators } from "@lethal/builtin-tier2";
+import type { EquivalenceRisk } from "@lethal/engine";
 import { CARRIER_KINDS, IDENTITY_SCHEME } from "@lethal/schemata";
 import type { MutantManifestEntry, ReachGrain } from "@lethal/schemata";
 import { RAN_AFTER_HEAD_NOTE } from "./al-runner-rows";
@@ -21,6 +20,7 @@ import type {
   TestMethodRef,
   TestOutcome,
 } from "./backend";
+import { type ChangedTestsRecord, RUN_AGAIN, changedTestsLines } from "./changed-tests-report";
 import type { ConfirmRecord } from "./confirm";
 import type { DependencyReportSourceRecord } from "./dependency-report-source";
 import {
@@ -36,7 +36,14 @@ import type { HybridRecord } from "./hybrid-run";
 import type { Interpretation } from "./interpretation";
 import type { IsolationChoiceRow } from "./isolation-auto";
 import { type ChangedSinceSource, type LineRange, changedTestsNote } from "./line-filter";
-import { notRunLine, notRunNoCoverageLine, notRunSurvivors } from "./not-run-survivors";
+import {
+  notRunLine,
+  notRunNoCoverageLine,
+  notRunSurvivors,
+  refusedMarkLines,
+  survivorMark,
+} from "./not-run-survivors";
+import type { NotRunSurvivors } from "./not-run-survivors";
 import { type PermissionCanaryResult, permissionCanaryWarnings } from "./permission-canary";
 import {
   PLATFORM_ARTIFACT_KILL_DIAGNOSIS,
@@ -49,7 +56,7 @@ import { RESTRICTIVE_DEFAULT_DIAGNOSIS } from "./restrictive-default";
 import type { CoverageAttribution } from "./selection";
 import { identityKeyOf, isCarryDisabled, memberGroupNameOf, serializeKey } from "./selection";
 import { STALE_PART_DIAGNOSIS } from "./stale-part-scan";
-import type { BatchArtifact, MutantVerdict, RunnerKind } from "./store";
+import type { BatchArtifact, MeasuredIn, MutantVerdict, RunnerKind } from "./store";
 import {
   REQUEST_PAGE_ALSO_SENTENCE,
   REQUEST_PAGE_DIAGNOSIS,
@@ -210,6 +217,8 @@ export interface SessionOutcome {
   readonly reachedBy?: readonly string[];
   /** R1317: see `MutantOutcome.reachMeasuredInRun`. */
   readonly reachMeasuredInRun?: number;
+  /** R1550: see `MutantOutcome.measuredIn`. */
+  readonly measuredIn?: MeasuredIn;
   /** R54: this verdict was CARRIED from a prior run by `--resume`, not measured here — see
    *  `MutantOutcome.carried`. */
   readonly carried?: boolean;
@@ -488,7 +497,8 @@ export const CAVEAT_INTERPRETATIONS: Record<Caveat, Interpretation> = {
     meaning:
       "The run was scoped by `--only` (or `--exclude`, or `--confirm-from`, which deploys only the " +
       "mutants a v3 report selected: see `confirm`; or `--hybrid-from`, whose report holds only the rows BC " +
-      "measured: see `hybrid`). `mutationScore` covers what was RUN, and a narrowed " +
+      "measured: see `hybrid`; or `--changed-tests`, which measures what the changed tests decide and has no score: " +
+      "see `changedTests`). `mutationScore` covers what was RUN, and a narrowed " +
       "run's score describes the chosen slice, not the project.",
     entailedNegative:
       "`only` selects which mutants run and cannot itself change a verdict — unlike " +
@@ -1086,8 +1096,19 @@ export const CAVEAT_INTERPRETATIONS: Record<Caveat, Interpretation> = {
       "Some tests of this run could not be run to a verdict at baseline: the runner refused them, they " +
       "timed out or LethAL stopped them (`notRunAtBaseline` names them; it is filled for " +
       "al-runner-v3 and bcdev runs). Such a test kills nothing here, and there is no coverage for it, so a mutant that only it would kill reads " +
-      "`survived`. Every `survived` and `known-survivor` row of the run is flagged, and the " +
-      "`survivorsBesideUnrunTests` count is an UPPER BOUND on the survivors at risk. " +
+      "`survived`. Every `survived` and `known-survivor` row of the run is flagged: the " +
+      "`survivorsBesideUnrunTests.survivors` count is all of them, and says nothing about how many are false. " +
+      "`markedSurvivors` (al-runner-v3 only, R1530) counts the survivors marked as possibly false, each once, for one or both " +
+      "of two reasons: `reachedByRefusedTest` (the note `[v3-refused-test-reached]`), a refused test had run code of the " +
+      "mutant's procedure or trigger before its refusal, or runs the mutant's statement when it runs alone; and " +
+      "`onlyAloneTests`, below. `markedForBoth` have both. " +
+      "`scoreIfMarkedWereKills` is the score if every marked survivor were a kill; `mutationScore` stays as it is. Unmarked " +
+      "survivors can be false too, so the true score can be higher still: a refused test may reach code only after the point of its " +
+      "refusal, code that runs at login is listed for a codeunit's first test only, and for " +
+      "`refusedTestsWithoutReach` of the `refusedTests` it is not known what they run. `refusedTestsNotTriedAlone` of them " +
+      "were refused only because of an earlier test and did not run alone, or gave no usable coverage there, so too few survivors may be marked. " +
+      "The marks see only tests that al-runner refused or stopped, not a test that ran and gave a wrong result. When `reachedByRefusedTest` is " +
+      "absent, which survivors a refused test had reached is NOT KNOWN; it does not mean none. " +
       "`sharingACodeunit` (al-runner-v3 runs only) counts the survivors that carry the `[v3-refused-test-nearby]` note, a hint " +
       "and not a bound (omitted when coverage is off). Evidence: on one run of a partner project, 9 of 47 survivors " +
       "were killed on BC by a test v3 had refused at baseline. `onlyAloneTests` (al-runner-v3 runs only, omitted when " +
@@ -2257,6 +2278,12 @@ export interface SessionReport {
    */
   readonly hybrid?: HybridRecord;
   /**
+   * `--changed-tests`: which tests changed since an older full run, and what they decide now. `mutants` holds those a
+   * changed test killed then, measured with every covering test; `answers` those measured with the changed tests alone,
+   * which have no verdict. `mutationScore` is null. Absent on every other run. Raises the `narrowed` caveat.
+   */
+  readonly changedTests?: ChangedTestsRecord;
+  /**
    * PR-671 §9: the bcdev reach prune in `on` mode (EXPERIMENTAL). Absent on every other run, `shadow` and `plan`
    * included, and on an `on` run in which no file was decided (no mutant with covering tests). Each mutant's own part
    * is `MutantResult.prune`.
@@ -2410,15 +2437,11 @@ export interface SessionReport {
   readonly baselinePassed?: readonly string[];
   /**
    * PR-381 (R1197): present when `notRunAtBaseline` is non-empty and the run has a `survived` or
-   * `known-survivor` row (caveat `survivors-beside-unrun-tests`); see `notRunSurvivors`. An upper bound
-   * on the survivors at risk. `sharingACodeunit` is absent when coverage is off, `onlyAloneTests` (R1406) when it is 0.
+   * `known-survivor` row (caveat `survivors-beside-unrun-tests`); see `notRunSurvivors`. `sharingACodeunit` is absent when
+   * coverage is off, `onlyAloneTests` (R1406) when it is 0. R1530: `markedSurvivors` and its parts count the survivors
+   * marked as possibly false; absent means not known, never none.
    */
-  readonly survivorsBesideUnrunTests?: {
-    readonly survivors: number;
-    readonly notRunTests: number;
-    readonly sharingACodeunit?: number;
-    readonly onlyAloneTests?: number;
-  };
+  readonly survivorsBesideUnrunTests?: NotRunSurvivors;
   /**
    * R72: KILLED mutants whose site carries a recognised platform kill mechanism, or (R1121) whose
    * killing failure text matches a `PLATFORM_FAILURE_TEXT_MECHANISMS` entry — a SCREEN over the
@@ -2842,17 +2865,17 @@ export interface SessionReport {
    */
   readonly unplaceableMutants: readonly string[];
   /**
-   * R172. Survivors whose OPERATOR declares an elevated equivalence risk, grouped by that risk.
+   * R172. Survivors whose SITE carries an elevated equivalence risk, grouped by that risk.
    *
-   * An equivalent mutant is a survivor no test could ever kill, because the mutated program behaves
-   * identically. It is reported exactly like a survivor that IS a lead, so a reader chases it and
-   * loses the time this tool exists to save. Deciding equivalence is undecidable in general, so this
+   * A harmless survivor is reported exactly like one that IS a lead, so a reader chases it and loses
+   * the time this tool exists to save. Deciding equivalence is undecidable in general, so this
    * claims nothing about any particular mutant: it says which survivors are worth reading with that
    * possibility in mind, the way `platformArtifactKills` hints at a kill's mechanism without moving
    * the verdict.
    *
-   * Absent when no survivor came from a declaring operator. Nothing here is subtracted from
-   * `mutationScore` and no verdict moves.
+   * Absent when no survivor's site carries one. Nothing here is subtracted from `mutationScore` and
+   * no verdict moves. Reports written before the classes set by operator were dropped may also name
+   * `value-rewrite` and `loop-truncation`.
    */
   readonly likelyEquivalentSurvivors?: {
     readonly count: number;
@@ -2902,8 +2925,17 @@ export interface SessionReport {
      */
     readonly refused?: ReadonlyArray<{
       readonly key: string;
-      readonly reason: "no-proof" | "no-run-facts" | "renumbered" | "twin-in-file";
+      readonly reason:
+        | "no-proof"
+        | "no-run-facts"
+        | "renumbered"
+        | "twin-in-file"
+        | "no-member-hash"
+        | "member-changed";
       readonly file?: string;
+      /** R1543: the line the mark names, and the reason its reader wrote. */
+      readonly line?: number;
+      readonly markReason?: string;
     }>;
     /** Marks this run REFUTED: the mutant did not survive. */
     readonly contradicted: ReadonlyArray<{
@@ -3354,8 +3386,8 @@ export interface MutantOutcome {
    */
   readonly blockStartLine?: number;
   readonly blockEndLine?: number;
-  /** C02-01. The equivalence risk this row's OPERATOR declared (R172), or its SITE's where the
-   *  manifest entry carries one (R983), on a `survived` row only: the value
+  /** C02-01. The equivalence risk of this row's SITE, from the manifest entry (R983), on a
+   *  `survived` row only: the value
    *  `likelyEquivalentSurvivors` is grouped by, but per row, because
    *  mutant ids restart per batch and that list held bare `mutantCode`s until R231 (v3).
    *  Absent: not recorded, which never means "not equivalent". */
@@ -3459,6 +3491,13 @@ export interface MutantOutcome {
    */
   readonly reachMeasuredInRun?: number;
   /**
+   * R1550: on a REUSED row, the run that measured this verdict and when that run started. A reused row is a `carried` one
+   * (`--resume`) or a `known-survivor` (`--skip-known-survivors`). It is the first run of a chain of reuse, so possibly
+   * earlier than the run this session read it from. Never on a row measured in this run. Absent on a reused row when it
+   * is not known: the row was reused before LethAL recorded this, or two rows of different runs matched.
+   */
+  readonly measuredIn?: MeasuredIn;
+  /**
    * R54: this verdict was CARRIED from a prior run by `--resume` rather than measured here.
    *
    * Provenance a consumer needs and cannot derive: the mutant is real and its verdict is real, but
@@ -3494,6 +3533,11 @@ export interface MutantOutcome {
    * optional field rather than a bump.
    */
   readonly identityOrdinal?: number;
+  /**
+   * R1543: `MutantManifestEntry.memberHash`, on a `survived` or `known-survivor` row only: `lethal explain` puts it in the
+   * row's ready-to-paste mark. Absent on such a row: the report is older, or no procedure or trigger could be read.
+   */
+  readonly memberHash?: string;
 }
 
 /**
@@ -3875,15 +3919,25 @@ function buildExecutionContexts(
 /**
  * R172: what each `EquivalenceRisk` means to a reader. Prose lives HERE and only here.
  */
-const EQUIVALENCE_RISK_EXPLANATIONS: Readonly<Record<string, string>> = {
-  "value-rewrite":
-    "This operator rewrites a written or compared VALUE. Where nothing downstream reads that value, " +
-    "the mutant is equivalent and no source-derived layer can see it without dataflow. Read these " +
-    "survivors as leads only after checking that something actually depends on the value.",
-  "loop-truncation":
-    "This operator bounds a LOOP. Where the covering test drives exactly one iteration, truncating " +
-    "to one iteration changes nothing and the mutant is equivalent. A survivor here may mean the " +
-    "test drives one row, which is itself the finding.",
+export const EQUIVALENCE_RISK_EXPLANATIONS: Readonly<Record<string, string>> = {
+  "load-fields":
+    "This mutant deletes a `SetLoadFields` or `AddLoadFields` call. Business Central loads a missing " +
+    "field when the code reads it, so the result is normally the same and only the speed differs. An " +
+    "ordinary test rarely shows this. A test can: with the call, the later load fails if the row was " +
+    "deleted in between, and can fail if it was changed; without the call there is no later load. So " +
+    "a test that expects that error tells the two apart.",
+  "lock-table":
+    "This mutant deletes a `LockTable` call. The lock matters when two users work at the same time, " +
+    "so an ordinary test in one session rarely shows this. The mutant may still do harm in " +
+    "production: check that the lock is meant, and do not read a survivor here as proof that it is " +
+    "not needed. One effect shows in a single session: with the lock, a later " +
+    "`if Codeunit.Run(...)` in the same transaction stops with an error, and without it that call " +
+    "runs. This was measured in a test's own code only.",
+  "sort-key":
+    "This mutant deletes a `SetCurrentKey` call. It matters mainly where the order of the rows decides " +
+    "something: `FindFirst`, `FindLast`, a loop that depends on the order, a list that is shown. An " +
+    "ordinary test rarely shows this unless it inserts rows whose order differs between the two " +
+    "keys. Check whether the code after the call depends on the order.",
   "compared-value":
     "This mutant changes a literal on one side of a COMPARISON (`X = ''`, `X <> 0D`, `N = 5`), so " +
     "the comparison itself reads the value. For `=` and `<>` the branch changes only where the " +
@@ -3891,17 +3945,7 @@ const EQUIVALENCE_RISK_EXPLANATIONS: Readonly<Record<string, string>> = {
     "for any value between the two. The mutant is equivalent only if no such value can reach this " +
     "comparison. Check whether a test drives the other side to one of those values before reading " +
     "a survivor here as equivalent.",
-};
-
-/**
- * Operator name -> declared risk, built from the registry so a newly-tagged operator needs no change
- * here. Tier 2 is included for the same reason, even though none declares a risk today.
- */
-const EQUIVALENCE_RISK_BY_OPERATOR: ReadonlyMap<string, string> = new Map(
-  [...tier1Operators, ...tier2Operators]
-    .filter((o) => o.equivalenceRisk !== undefined)
-    .map((o) => [o.name, o.equivalenceRisk as string]),
-);
+} satisfies Record<EquivalenceRisk, string>;
 
 /**
  * The R166 identity a reader's mark is matched against. ONE definition, used by the per-row
@@ -3922,6 +3966,9 @@ export function markIdentityOf(m: MutantOutcome): string {
     ordinal: m.identityOrdinal ?? 0,
   });
 }
+
+const memberHashOf = (m: { readonly memberHash?: string } | undefined) =>
+  m?.memberHash !== undefined ? { memberHash: m.memberHash } : {};
 
 /** R443: a row's identity tuple (`identityTupleOf`): `markIdentityOf` without the twin ordinal. */
 export function markTupleOfRow(m: MutantOutcome): string {
@@ -4075,6 +4122,7 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
       codeunitName: identity.codeunitName,
       operatorMajor: identity.operatorMajor,
       ...(identity.ordinal > 0 ? { identityOrdinal: identity.ordinal } : {}),
+      ...(SURVIVING_VERDICTS.has(o.verdict) ? memberHashOf(o.mutant) : {}),
       // R69 Phase 2 Task 5: the one place an absent input `runner` is read as "fenced" — see
       // `MutantOutcome.runner`.
       runner: o.runner ?? "fenced",
@@ -4102,6 +4150,7 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
       ...(o.reachedBy !== undefined ? { reachedBy: o.reachedBy } : {}),
       ...(o.carried === true ? { carried: true } : {}),
       ...(o.reachMeasuredInRun !== undefined ? { reachMeasuredInRun: o.reachMeasuredInRun } : {}),
+      ...(o.measuredIn !== undefined ? { measuredIn: o.measuredIn } : {}),
       ...(o.mutant.triggerName !== undefined ? { triggerName: o.mutant.triggerName } : {}),
       ...(o.mutant.coverageArmNames !== undefined
         ? { coverageArmNames: o.mutant.coverageArmNames }
@@ -4138,14 +4187,10 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
       ...(o.mutant.blockStartLine !== undefined ? { blockStartLine: o.mutant.blockStartLine } : {}),
       ...(o.mutant.blockEndLine !== undefined ? { blockEndLine: o.mutant.blockEndLine } : {}),
     };
-    // C02-01: decided per ROW, by this row's operator, because mutant ids restart per batch (the
+    // C02-01: decided per ROW, by this row's site, because mutant ids restart per batch (the
     // run-level lists below were keyed by bare `mutantCode` until R231). Same rule as that list:
     // risk on `survived` only. The row's `readerMark` is added below, from the run-level result.
-    // R983: a SITE's risk (a blank toggle inside a comparison) before its operator's.
-    const risk =
-      row.verdict === "survived"
-        ? (o.mutant.equivalenceRisk ?? EQUIVALENCE_RISK_BY_OPERATOR.get(row.operatorName))
-        : undefined;
+    const risk = row.verdict === "survived" ? o.mutant.equivalenceRisk : undefined;
     mutants.push({ ...row, ...(risk !== undefined ? { equivalenceRisk: risk } : {}) });
   }
 
@@ -4172,15 +4217,17 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
       // R307 section 3: a mutant whose carry is disabled is not offered to any mark, so a mark on
       // its key reads stale this run. `mutants[i]` was built from `input.outcomes[i]`.
       mutants
-        .filter((_, i) => carryOff[i] !== true)
-        .map((m) => ({
+        .map((m, i) => ({
           batchIndex: m.batchIndex,
           mutantCode: m.mutantCode,
           identity: markIdentityOf(m),
           file: m.file,
           tuple: markTupleOfRow(m),
           verdict: m.verdict,
-        })),
+          // R1543: from the outcome, because a killed row does not carry it.
+          ...memberHashOf(input.outcomes[i]?.mutant),
+        }))
+        .filter((_, i) => carryOff[i] !== true),
       // R325: this report's keys are made by this build.
       IDENTITY_SCHEME,
       // R214: and under this build's effective symbols.
@@ -4214,6 +4261,8 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
           key: r.key,
           reason: r.reason,
           ...(r.file !== undefined ? { file: r.file } : {}),
+          ...(r.line !== undefined ? { line: r.line } : {}),
+          ...(r.markReason !== undefined ? { markReason: r.markReason } : {}),
         })),
     };
   }
@@ -4357,7 +4406,8 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
     input.only !== undefined ||
     input.exclude !== undefined ||
     input.confirm !== undefined ||
-    input.hybrid !== undefined
+    input.hybrid !== undefined ||
+    input.changedTests !== undefined
   )
     caveats.push("narrowed");
   // See CAVEAT_INTERPRETATIONS["operator-narrowed"] for what this caveat means to a reader.
@@ -4476,12 +4526,18 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
     input.caps.kind === "al-runner-v3" || isBcServer(input.caps.kind)
       ? { notRunAtBaseline: input.notRunAtBaseline, baselinePassed: input.baselinePassed } // PR-556: same backends
       : {};
-  const notRun = notRunSurvivors({
-    backend: input.caps.kind,
-    ...notRunField,
-    mutants,
-    validity: { caveats },
-  });
+  const notRun = notRunSurvivors(
+    {
+      backend: input.caps.kind,
+      ...notRunField,
+      ...(input.caps.kind === "al-runner-v3" && input.refusedAtBaseline !== undefined
+        ? { refusedAtBaseline: input.refusedAtBaseline }
+        : {}),
+      mutants,
+      validity: { caveats },
+    },
+    { killed: counts.killed + counts.timeoutKilled, survived: counts.survived }, // as `mutationScore`
+  );
   if (notRun !== undefined) caveats.push("survivors-beside-unrun-tests");
   // R912 - see CAVEAT_INTERPRETATIONS["time-budget-reached"].
   if (input.timeBudget !== undefined) caveats.push("time-budget-reached");
@@ -4551,8 +4607,7 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
     }
   }
   if (platformKillsByMechanism.size > 0) caveats.push("platform-artifact-kills");
-  // R172: survivors whose OPERATOR declares an elevated equivalence risk, looked up by operator NAME
-  // against the registry. R983: or whose SITE carries its own (manifest), already resolved on the
+  // R172, R983: survivors whose SITE carries an elevated equivalence risk (manifest), already on the
   // row above, so the row and this list cannot disagree.
   const equivalentByRisk = new Map<string, MutantOutcome[]>();
   for (const m of mutants) {
@@ -4683,7 +4738,10 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
     caveats.push("session-kind-mismatch");
   // R1423: the one fact behind every way a session ends early. A session that finishes writes one row per planned
   // mutant (1,824 of 1,824 stored runs), so fewer rows than planned means a part was never measured, whatever the cause.
-  const missingRows = Math.max(0, input.plannedMutants - input.outcomes.length);
+  const missingRows = Math.max(
+    0,
+    input.plannedMutants - input.outcomes.length - (input.changedTests?.answers.length ?? 0),
+  );
   const stop = input.timeBudget;
   const narrowed =
     input.only !== undefined ||
@@ -4709,6 +4767,7 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
     // R1423: three kinds that are a part even when every planned mutant has a row: a hybrid run's BC half, a quarantined
     // session (its last row is the stranded one) and a slowdown stop (its window's rows are `error`).
     input.hybrid !== undefined ||
+    input.changedTests !== undefined ||
     input.quarantined !== undefined ||
     stop?.stoppedByTierSlowdown !== undefined;
   // R190: a run that measured nothing is degraded whatever its baseline said.
@@ -4771,6 +4830,9 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
       : "");
   const partText =
     (input.hybrid !== undefined ? "; only the mutants BC measured in a hybrid run" : "") +
+    (input.changedTests !== undefined
+      ? `; only what the tests changed since run ${input.changedTests.planned.olderRun} decide`
+      : "") +
     (input.quarantined !== undefined ? "; quarantined before it finished" : "") +
     (stop !== undefined && stop.afterMainPass !== true
       ? `; stopped early${stop.baselineStopped !== undefined ? " inside a baseline" : ""}${stop.stoppedByTierSlowdown !== undefined ? ", with the slowdown window's mutants as errors" : ""}`
@@ -4898,7 +4960,11 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
     baselineGreen: input.baselineGreen,
     batches: input.batches,
     counts,
-    mutationScore: denom === 0 ? null : (counts.killed + counts.timeoutKilled) / denom,
+    // A `--changed-tests` run holds the mutants a test may have lost, so a share of them is a score of nothing.
+    mutationScore:
+      denom === 0 || input.changedTests !== undefined
+        ? null
+        : (counts.killed + counts.timeoutKilled) / denom,
     mutants,
     unsupportedTests: input.unsupportedTests,
     excludedSites: input.excludedSites,
@@ -4960,6 +5026,7 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
     ...(input.lines !== undefined ? { lines: input.lines } : {}),
     ...(input.confirm !== undefined ? { confirm: input.confirm } : {}),
     ...(input.hybrid !== undefined ? { hybrid: input.hybrid } : {}),
+    ...(input.changedTests !== undefined ? { changedTests: input.changedTests } : {}),
     ...((s) => (s !== undefined ? { bcReachPrune: s } : {}))(
       bcReachPruneSummaryOf(input.prune, mutants),
     ),
@@ -5145,6 +5212,23 @@ export function isolationMethodSurvivorLine(
   return `isolation: ${apart.length} of ${survivors.length} survivor(s) are covered by a codeunit that auto moved to method (${sure} of them by exact or line coverage). There each test ran apart from the others, so a mutant that only an earlier test's left-over state would reveal can survive there. LethAL's own BC path also runs each test alone; BC's standard test runner keeps the session across a codeunit's tests (R890), so there such a mutant may be killed. Not measured per survivor (R1462).`;
 }
 
+/** R1530: the marked survivors, listed apart, each with its refused tests by name. */
+export function markedSurvivorLines(mutants: readonly MutantOutcome[]): string[] {
+  const names = (tests: readonly string[] | undefined) => tests?.join(", ") ?? "not known";
+  const rows = mutants.flatMap((m) => {
+    const mark = survivorMark(m);
+    if (mark === undefined) return [];
+    const why = [
+      ...("reachedBy" in mark ? [`reached by refused: ${names(mark.reachedBy)}`] : []),
+      ...("onlyAloneAfter" in mark
+        ? [`covering tests ran alone after the refusal of: ${names(mark.onlyAloneAfter)}`]
+        : []),
+    ];
+    return `  ${mutantRef(m.batchIndex, m.mutantCode)} ${m.file}:${m.line} ${m.operatorName} ${m.procedureName || m.triggerName || ""}  [${why.join("; ")}]`;
+  });
+  return rows.length === 0 ? [] : [`marked survivors, check them on BC: ${rows.length}`, ...rows];
+}
+
 /**
  * R1461: the banner lines for `notRunCauses`. The total is always shown; a group of 2 or more tests gets a line
  * (at most 5, then "and N more"); a test of no recognised cause is always counted, even one, so a reworded refusal
@@ -5230,6 +5314,7 @@ export function renderConsole(r: SessionReport): string {
         : notRunText,
     );
   }
+  lines.push(...refusedMarkLines(r), ...markedSurvivorLines(r.mutants));
   const notRunNoCoverage = notRunNoCoverageLine(r);
   if (notRunNoCoverage !== undefined) lines.push(notRunNoCoverage);
   lines.push(...notRunCausesLines(r));
@@ -5483,9 +5568,9 @@ export function renderConsole(r: SessionReport): string {
   if (r.likelyEquivalentSurvivors !== undefined) {
     const e = r.likelyEquivalentSurvivors;
     lines.push(
-      `LIKELY-EQUIVALENT SURVIVORS: ${e.count} survivor(s) come from operators (or sites) whose survivors are ` +
-        "likelier than average to be EQUIVALENT — mutants no test could ever kill, because the " +
-        "mutated program behaves identically. Nothing here is subtracted from the score and no " +
+      `LIKELY-EQUIVALENT SURVIVORS: ${e.count} survivor(s) come from sites whose survivors are ` +
+        "likelier than average to be harmless, and some are EQUIVALENT (the mutated program behaves " +
+        "identically). Nothing here is subtracted from the score and no " +
         "verdict moved; this only says which survivors to read with that possibility in mind, so a " +
         "reader does not spend the time on them that this tool exists to save (R172).",
     );
@@ -5512,7 +5597,7 @@ export function renderConsole(r: SessionReport): string {
     const refused = e.refused ?? [];
     if (refused.length > 0) {
       lines.push(
-        `EQUIVALENCE MARKS REFUSED: ${refused.length} mark(s) cannot show that their key still names the mutant they were written for, so each mutant stays a plain survivor (R443). A key holds no file, and an edit, --only, --lines or a repaired header can hand it to another twin. Re-mark each: \`lethal explain <this report>\` prints every survivor's mark, with its proof fields, ready to paste into ${EQUIVALENCE_MARKS_FILENAME}:`,
+        `EQUIVALENCE MARKS REFUSED: ${refused.length} mark(s) cannot show that their key still names the mutant they were written for, so each mutant stays a plain survivor (R443). A key holds no file, and an edit, --only, --lines or a repaired header can hand it to another twin. Re-mark each: \`lethal explain <this report>\` prints the mark of each survivor that can have one, with its proof fields, ready to replace the old one in ${EQUIVALENCE_MARKS_FILENAME}:`,
       );
       for (const x of refused) lines.push(`  ${refusedMarkLine(x)}`);
     }
@@ -5818,6 +5903,7 @@ export function renderConsole(r: SessionReport): string {
       `NARROWED (--confirm-from${r.confirm.noted !== undefined ? ` --confirm-noted ${r.confirm.noted}` : ""}): ${r.confirm.selected.length} mutant(s) selected from ${r.confirm.inputPath} (sha256 ${r.confirm.inputSha256.slice(0, 12)}) — ${r.confirm.excludedSiteCount} mutation site(s) were excluded. The score above covers those mutants ONLY, it is not a project score. Join it to the v3 report with \`lethal confirm-merge\`.`,
     );
   }
+  if (r.changedTests !== undefined) lines.push(...changedTestsLines(r.changedTests));
   // Same reasoning as NOT INSTRUMENTED above: a qualifier on the score belongs next to the score.
   // R907: a qualifier on the score, for the same reason.
   if (r.coverageOffFiles !== undefined && r.coverageOffFiles.length > 0) {
@@ -5846,6 +5932,10 @@ export function renderConsole(r: SessionReport): string {
     const mem = r.timeBudget.stoppedByMemory;
     const churn = r.timeBudget.stoppedByDaemonChurn;
     const slow = r.timeBudget.stoppedByTierSlowdown;
+    // The tier-slowdown stop is BC's, so it never meets a `--changed-tests` run.
+    const goOn = r.changedTests !== undefined ? RUN_AGAIN : "Run with --resume to continue.";
+    const thenGoOn =
+      r.changedTests !== undefined ? `. ${RUN_AGAIN}` : ", then continue with --resume.";
     if (slow !== undefined) {
       // PR-466 (R1228): a spent budget, not a quarantine. N1/N2: nothing here speaks for rows BEFORE the window
       // (the ratios rose for hours before the stop in the measurements); kill confirmation guards those.
@@ -5871,7 +5961,7 @@ export function renderConsole(r: SessionReport): string {
     } else if (churn !== undefined) {
       // PR-250: the churn guard happens in the mutant phase only, so no baseline was stopped.
       lines.push(
-        `STOPPED BY THE DAEMON-CHURN GUARD: lane ${churn.lane}'s al-runner-v3 serve daemon closed ${churn.closes} times in a row with no mutant scored anywhere in the session (al-runner-v3-daemon-churn, PR-250); the --time-budget did not run out. Read the serve-daemon-closed events for the refusal that keeps closing it, then continue with --resume.`,
+        `STOPPED BY THE DAEMON-CHURN GUARD: lane ${churn.lane}'s al-runner-v3 serve daemon closed ${churn.closes} times in a row with no mutant scored anywhere in the session (al-runner-v3-daemon-churn, PR-250); the --time-budget did not run out. Read the serve-daemon-closed events for the refusal that keeps closing it${thenGoOn}`,
         `${r.timeBudget.unscheduledCount} mutant(s) of the batch it stopped in were left out of this report, and ${r.timeBudget.batchesNotStarted} later batch(es) never started (their mutants are not counted): none of them are survivors, and none are in the score.`,
       );
       if (r.timeBudget.stoppedBySignal === true)
@@ -5882,7 +5972,7 @@ export function renderConsole(r: SessionReport): string {
       // R948: no --time-budget was spent; say memory, never "--time-budget 0 s".
       const gib = (n: number) => (n / 2 ** 30).toFixed(1);
       lines.push(
-        `STOPPED BY THE MEMORY GUARD: the container used ${gib(mem.usedBytes)} GiB, over the ${gib(mem.boundBytes)} GiB bound (its limit in ${mem.source} less the headroom), and stayed there, so no new test call was started (R948). Free memory or raise the limit, or lower "alRunnerV3.memoryHeadroomGb", then continue with --resume.`,
+        `STOPPED BY THE MEMORY GUARD: the container used ${gib(mem.usedBytes)} GiB, over the ${gib(mem.boundBytes)} GiB bound (its limit in ${mem.source} less the headroom), and stayed there, so no new test call was started (R948). Free memory or raise the limit, or lower "alRunnerV3.memoryHeadroomGb"${thenGoOn}`,
       );
       if (bs !== undefined) {
         lines.push(
@@ -5903,7 +5993,7 @@ export function renderConsole(r: SessionReport): string {
         );
       }
       lines.push(
-        `${r.timeBudget.unscheduledCount} mutant(s) of the batch it stopped in were left out of this report, and ${r.timeBudget.batchesNotStarted} later batch(es) never started (their mutants are not counted): none of them are survivors, and none are in the score. Run with --resume to continue.`,
+        `${r.timeBudget.unscheduledCount} mutant(s) of the batch it stopped in were left out of this report, and ${r.timeBudget.batchesNotStarted} later batch(es) never started (their mutants are not counted): none of them are survivors, and none are in the score. ${goOn}`,
       );
     } else if (bs?.inAutoRebaseline === true) {
       lines.push(
@@ -5921,7 +6011,7 @@ export function renderConsole(r: SessionReport): string {
       r.timeBudget.stoppedBySignal !== true
     ) {
       lines.push(
-        `TIME BUDGET REACHED: --time-budget ${r.timeBudget.budgetSeconds} s ran out. ${r.timeBudget.unscheduledCount} mutant(s) of the batch it stopped in were left out of this report, and ${r.timeBudget.batchesNotStarted} later batch(es) never started (their mutants are not counted): none of them are survivors, and none are in the score. Run with --resume to continue.`,
+        `TIME BUDGET REACHED: --time-budget ${r.timeBudget.budgetSeconds} s ran out. ${r.timeBudget.unscheduledCount} mutant(s) of the batch it stopped in were left out of this report, and ${r.timeBudget.batchesNotStarted} later batch(es) never started (their mutants are not counted): none of them are survivors, and none are in the score. ${goOn}`,
       );
     }
   }

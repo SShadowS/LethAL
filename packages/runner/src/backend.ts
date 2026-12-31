@@ -274,6 +274,13 @@ export interface TestVerdict {
    * covers anything.
    */
   readonly startCoverage?: CoverageMap;
+  /**
+   * R1530: what this refused baseline test reached in a second run of it ALONE, where it passed (`aloneReach`); `"none"`: it
+   * ran alone and gave no reach (it did not pass), so nothing asks for it again. Absent: not tried. It only marks
+   * survivors as possibly false (`refusedReach`): it is never coverage, and the row's outcome stays the refusal. The lines of
+   * the login and of the codeunit's `OnRun` are in it, since al-runner does not tell them from the test's own.
+   */
+  readonly aloneCoverage?: CoverageMap | "none";
   /** PR-645: set only by bcdev on a fenced run that answered with rows; internal, never in a report. */
   readonly coverageEvidence?: FencedCoverageEvidence;
   /**
@@ -788,8 +795,17 @@ export const V3_LIVE_PURPOSES = [
 ] as const;
 export type V3LivePurpose = (typeof V3_LIVE_PURPOSES)[number];
 
-/** R1471: why a request's answer was thrown away (R1429's echo fallback, PR-94's scan gap, PR-56's kept-refusal drift). */
-export type V3RequestDiscard = "echo-fallback" | "scan-gap" | "kept-refusal-drift";
+/**
+ * R1471: why a request's answer was thrown away (R1429's echo fallback, PR-94's scan gap, PR-56's kept-refusal drift).
+ * R1537: the two `hit-` reasons are a baseline request's, sent again for the full coverage list; they stand only on the
+ * `resend`, never as `discarded` on the request before it.
+ */
+export type V3RequestDiscard =
+  | "echo-fallback"
+  | "scan-gap"
+  | "kept-refusal-drift"
+  | "hit-refused"
+  | "hit-no-proof";
 
 /**
  * PR-100: what the request-timed sink gets (`ExecutionBackend.setRequestTimedSink`), one per serve
@@ -1386,6 +1402,16 @@ export interface ExecutionBackend {
   baselinePhase?(on: boolean, completed?: boolean): void | Promise<void>;
 
   /**
+   * R1530, OPTIONAL (al-runner v3): run each of `refs` once ALONE, without a mutant, and give the coverage of those that
+   * passed and `"none"` for the others. Called inside the baseline bracket, after its last test, with the tests that
+   * al-runner refused because of an earlier test. A test that it did not get to is not in the map.
+   */
+  aloneReach?(
+    refs: readonly TestMethodRef[],
+    timeoutMs: number,
+  ): Promise<ReadonlyMap<TestMethodRef, CoverageMap | "none">>;
+
+  /**
    * R1131, OPTIONAL (bcdev outside hub mode): the start WorkDate the current batch's baseline ran under (its
    * baseline calls, or a reused snapshot's verdicts), or `undefined` when none is known. Read when the batch's
    * baseline ends; it travels on `baseline-batch-finished` as `workDate`.
@@ -1449,6 +1475,9 @@ export interface ExecutionBackend {
    * Read after `decideTransport`. Absent counts as false.
    */
   readonly resumeRunsBaseline?: boolean;
+
+  /** OPTIONAL, read by `--changed-tests` after the first `status()`: `mocksEndWithCodeunitFor`. Absent counts as false. */
+  readonly mocksEndWithCodeunit?: boolean;
 
   /**
    * R635 §4, OPTIONAL: once at the top of each mutant-loop call, every covered mutant of that

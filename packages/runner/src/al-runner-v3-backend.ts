@@ -46,7 +46,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { freemem } from "node:os";
-import { dirname, join, relative, resolve } from "node:path";
+import { basename, dirname, join, relative, resolve } from "node:path";
 import { initParser } from "@lethal/engine";
 import {
   CONTROL_REGISTER_FILENAME,
@@ -62,6 +62,7 @@ import {
   emitStaticSelector,
 } from "@lethal/schemata";
 import {
+  AlRunnerCoverageFrameError,
   type AlRunnerCoverageIndex,
   alRunnerCoverageFromServer,
   buildAlRunnerCoverageIndex,
@@ -69,7 +70,10 @@ import {
 } from "./al-runner-coverage";
 import {
   RAN_AFTER_HEAD_NOTE,
+  V3_ONLY_ALONE_TAG,
+  V3_REFUSED_REACHED_TAG,
   V3_TIMEOUT_MESSAGE,
+  isStoppedByEarlierTest,
   isV3RefusalText,
   ranAfterRefusedRow,
   v3BaselineCoverage,
@@ -80,6 +84,7 @@ import {
   AlRunnerServer,
   AlRunnerServerRequestError,
   AlRunnerServerStartEofError,
+  AlRunnerServerStartError,
   MAX_TIMER_MS,
   type ServerSpawnFn,
   type ServerTestLine,
@@ -92,11 +97,15 @@ import {
 import { type AssemblyFingerprint, assemblyFingerprint } from "./al-runner-v3-assembly-fingerprint";
 import {
   BASELINE_BATCH_SIZE,
+  type V3CoverageAsk,
+  type V3FullListReason,
   batchBody,
+  coverageFields,
   decodeBatchAnswer,
   exclusionOf,
   exclusionsFor,
   planBaselineBatches,
+  resendField,
   scanTestCodeunits,
 } from "./al-runner-v3-baseline-batch";
 import {
@@ -136,6 +145,7 @@ import {
   entryDamage,
   missingEntryRefusal,
   missingEntryUnproven,
+  needsFullList,
 } from "./al-runner-v3-empty-test";
 import {
   AlRunnerV3EntriesRefusedError,
@@ -203,6 +213,7 @@ import {
   echoDropOffReason,
   echoModeKeyFor,
   loginReplayFor,
+  mocksEndWithCodeunitFor,
   ownV3Pin,
   pinnedDefectCoverage,
   serveRowFieldsFor,
@@ -296,7 +307,9 @@ import {
   scanAlTree,
   scanTestDir,
 } from "./baseline-snapshot";
+import type { BuildTools } from "./build-inputs";
 import { monoNow } from "./clock";
+import { ServiceFolders } from "./extracted-builds";
 import {
   KNOWN_HANGS_ENV,
   KNOWN_HANGS_OFF,
@@ -317,6 +330,7 @@ import { assertResourceSelectorRuntime, installResourceSelector } from "./resour
 import {
   type SessionInputs,
   alcFileIsGuessed,
+  alcWritesIn,
   changedFiles,
   inputsDigest,
   listTestInputs,
@@ -337,6 +351,7 @@ import {
   walkFiles,
   walkFilesSync,
 } from "./walk";
+import { type LeftOut, WatchedFolders, leftOutOf } from "./watched-folders";
 
 /**
  * `--version` of a v3 build: `alrunner 3.0.0-alpha.2 (91253f2d6)` (alpha.3 renamed it `al-runner`).
@@ -347,7 +362,7 @@ export const AL_RUNNER_V3_VERSION =
   /^al-?runner 3\.\d+\.\d+(?:-[\w.]+)?(?:\+[0-9A-Za-z.-]+)? \([0-9a-f]+\)$/;
 
 /** v3's refusal row prefix; R675 moved its one source to `al-runner-rows.ts`. */
-export { V3_REFUSAL_PREFIX } from "./al-runner-rows";
+export { V3_REFUSAL_PREFIX, V3_ONLY_ALONE_TAG, V3_REFUSED_REACHED_TAG } from "./al-runner-rows";
 
 /** v3's timeout row (`notRun: true`), anchored: `Test exceeded <N>s timeout.` (R895: source in `al-runner-rows.ts`) */
 export { V3_TIMEOUT_MESSAGE };
@@ -424,20 +439,47 @@ export function refusedNearbyNoteOf(qualifiedTests: readonly string[]): string {
  * pieces that match no test, so a reader that looks them up fails closed.
  */
 export function refusedNearbyTests(note: string): readonly string[] | undefined {
-  const [, text, ...more] = note.split(V3_REFUSED_NEARBY_TAG);
+  return namesInNote(note, V3_REFUSED_NEARBY_TAG, REFUSED_NEARBY_END);
+}
+// ponytail: a codeunit name that holds ", " comes back in pieces. They are only shown, and confirm refuses names it cannot find.
+function namesInNote(note: string, tag: string, endText: string): readonly string[] | undefined {
+  const [, text, ...more] = note.split(tag);
   if (text === undefined) return [];
-  const end = text.indexOf(REFUSED_NEARBY_END);
+  const end = text.indexOf(endText);
   if (more.length > 0 || end < 0) return undefined;
   const names = text.slice(0, end).trim().split(", ");
   return names.every((n) => n !== "") ? names : undefined;
 }
 /**
- * PR-856 (R1406): a survivor whose EVERY covering test ran alone, after a baseline refusal cut its codeunit (PR-297). The
- * refused test may be the one that would kill it. Limit: the mark rests on one DO codeunit, where it would have marked all
- * 9 survivors that BC refuted (worked out from the stored report). A survivor carried from a run of an older build has no tag: the mark can be missing, never wrong.
+ * R1530: a survivor that a refused test may kill on BC, because the test had run code of its procedure (or trigger) before
+ * v3 refused it (its stored coverage, R609), or runs the survivor's statement when it runs alone (`aloneReach`). Limits: a
+ * test without an alone reach that would reach the procedure only after its refusal is not named, nor one without stored
+ * coverage, nor one that reaches it only by the codeunit's `OnRun` or the login (`refusedReach`); two triggers of one name
+ * in one object count as one.
  */
-export const V3_ONLY_ALONE_TAG = "[v3-only-alone-tests]";
-export const V3_ONLY_ALONE_NOTE = `${V3_ONLY_ALONE_TAG} survived, and every test that covers it ran alone, because v3 refused another test of the same codeunit at baseline: it may be a false survivor, so check it on BC first (R1406)`;
+const REFUSED_REACHED_END =
+  ": refused by v3 at baseline, but each had run code of this procedure or trigger before that, or runs this code when alone";
+export function refusedReachedNoteOf(qualifiedTests: readonly string[]): string {
+  return `${V3_REFUSED_REACHED_TAG} ${qualifiedTests.join(", ")}${REFUSED_REACHED_END}, so this may be a false survivor: check it on BC (R1530)`;
+}
+/** As `refusedNearbyTests`, for the reached note. */
+export function refusedReachedTests(note: string): readonly string[] | undefined {
+  return namesInNote(note, V3_REFUSED_REACHED_TAG, REFUSED_REACHED_END);
+}
+/**
+ * PR-856 (R1406): a survivor whose EVERY covering test ran alone, after a baseline refusal cut its codeunit (PR-297). The
+ * refused test may be the one that would kill it. The note names the test whose refusal cut each covering codeunit (R1530);
+ * a note of an older build names none (`onlyAloneCuts` is `undefined`).
+ */
+const ONLY_ALONE_END =
+  ": refused by v3 at baseline, so every test that covers this survivor ran alone";
+export function onlyAloneNoteOf(cutTests: readonly string[]): string {
+  return `${V3_ONLY_ALONE_TAG} ${cutTests.join(", ")}${ONLY_ALONE_END}: it may be a false survivor, so check it on BC first (R1406)`;
+}
+/** As `refusedNearbyTests`, for the only-alone note: the tests whose refusal made the covering tests run alone. */
+export function onlyAloneCuts(note: string): readonly string[] | undefined {
+  return namesInNote(note, V3_ONLY_ALONE_TAG, ONLY_ALONE_END);
+}
 /** PR-570 (R1285): a survivor's covering test passed after a non-covering test, green at baseline, did not pass. */
 export const V3_REFUSED_READER_TAG = "[v3-refused-reader-before-covering]";
 
@@ -1459,6 +1501,12 @@ export const MEMORY_WATCH_MS = 5000;
 export const MEMORY_WATCH_OVER_TICKS = 3;
 /** R948: what the guard counts one started al-runner process or request at (measured 2-3.3 GB, R961). */
 export const MEMORY_CALL_ESTIMATE_BYTES = 3 * 2 ** 30;
+/**
+ * R1485: what one more baseline one-shot adds to a run's booked peak (measured up to 3.95 GiB). Only
+ * the text that tells the reader what to book uses it: raising the guard's estimate above would also
+ * change when lanes start.
+ */
+const ONE_SHOT_BOOKING_BYTES = 4 * 2 ** 30;
 
 /**
  * Waits until I/O that has already arrived (the stderr pump's) is read. A step ends on `setImmediate`, or on a 0 ms timer if
@@ -2214,7 +2262,7 @@ export function v3CallArgv(a: {
   readonly noDownload?: boolean;
   /** R886: `--dotnet-sidecar <dll>`. Absent: not passed. */
   readonly dotnetSidecar?: string;
-  /** R941/R943: one `--dotnet-assembly-dir <dir>` each, after the sidecar; only with `dotnetSidecar`. */
+  /** R941/R943/R1536: one `--dotnet-assembly-dir <dir>` each, after the sidecar (`passedAssemblyDirs`). */
   readonly dotnetAssemblyDirs?: readonly string[];
   readonly symbols: readonly string[];
   readonly coverageJson?: string;
@@ -2248,13 +2296,8 @@ export function v3CallArgv(a: {
     ...(a.license !== undefined ? ["--license", a.license] : []),
     ...(a.companies !== undefined ? ["--companies", a.companies] : []), // PR-282
     ...(a.noDownload === true ? ["--no-download"] : []),
-    ...(a.dotnetSidecar !== undefined
-      ? [
-          "--dotnet-sidecar",
-          a.dotnetSidecar,
-          ...(a.dotnetAssemblyDirs ?? []).flatMap((d) => ["--dotnet-assembly-dir", d]),
-        ]
-      : []),
+    ...(a.dotnetSidecar !== undefined ? ["--dotnet-sidecar", a.dotnetSidecar] : []),
+    ...(a.dotnetAssemblyDirs ?? []).flatMap((d) => ["--dotnet-assembly-dir", d]),
     ...a.symbols.flatMap((s) => ["--define", s]),
     ...(a.coverageJson !== undefined ? ["--coverage-json", a.coverageJson] : []),
     a.activeDir,
@@ -4036,6 +4079,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   }
   /** PR-402: the build fact `login-replay`, read in `status()` from the build's gate record (`loginReplayFor`). */
   private loginReplayFact = false;
+  /** See `ExecutionBackend.mocksEndWithCodeunit`; read in `status()`. */
+  mocksEndWithCodeunit = false;
   private loginReplayNoticed = false;
   /**
    * PR-256: over every lane, counted only for an entry of an answer that stood: `skipped`, the skips that are
@@ -4421,6 +4466,10 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   private discovered: readonly TestMethodRef[] = [];
   /** §4: set ONLY by the orchestrator's `baselinePhase` bracket. */
   private inBaseline = false;
+  /** R1537: al-runner refused `coverage: "hit"`, so this session asks for the full list from then on. */
+  private hitWordRefused = false;
+  /** R1537: baseline requests sent with `"hit"`, and those asked again for the full list, by reason. */
+  private hitAsks = { sent: 0, refused: 0, noProof: 0 };
   /** R780: the test-app compile cache's counters (this instance). */
   private readonly testAppCache = { hits: 0, misses: 0 };
   /** §3 (N1): the one-shot baseline's rows per codeunit, recorded inside the bracket. */
@@ -4450,7 +4499,11 @@ export class AlRunnerV3Backend implements ExecutionBackend {
    * ALONE once at the end of the baseline phase. One result per session, shared by all lanes; a test not in
    * the set is unstable (a refusal, fail, timeout, missing row or a failed request: fail closed, never retried).
    */
-  private tailStable = new Map<number, Set<string>>();
+  private tailStable = new Map<
+    number,
+    /** `cutBy`: the refused test (its method) that cut the codeunit when this was measured (R1530). */
+    { readonly stable: ReadonlySet<string>; readonly cutBy: string }
+  >();
   /** PR-297: how many alone tail requests the stability pass sent, and how many a mutant run sent. */
   private tailAloneCalls = { stability: 0, mutant: 0 };
   /** PR-344: tail packs sent, and those that failed (a thrown request error, or no row for entry 0). */
@@ -4980,6 +5033,12 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       this.demoDataCame = false;
       this.demoDataNotOwn = false;
       this.inputs = undefined; // R1435: this session takes its own reference
+      this.probing = new WatchedFolders(this.dotnetAssemblyDirs(), this.leftOutOfFolders); // R1526: here too
+      this.services = new ServiceFolders(this.cfg.bcVersion, this.dotnetAssemblyDirs()); // R1536
+      this.otherBuildWarned = false;
+      this.helperFolder = undefined;
+      this.helperDir = undefined;
+      this.helperFolderWarned = false;
       this.demoDownloadWarned = false;
       this.demoMayDownloadWarned = false;
       // PR-244: the near-miss and storm warnings are per session too.
@@ -5039,6 +5098,13 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     this.ownFiles = new Set(
       [...(cfg.ownFiles ?? []), ...license].map((p) => realPathOf(resolve(p))),
     );
+    this.leftOutOfFolders = leftOutOf(
+      cfg.ownFiles ?? [],
+      [cfg.instrumentedDir, ...(cfg.cacheDir !== undefined ? [cfg.cacheDir] : [])],
+      (path) => alcWritesIn(cfg.testDir, this.seams.platform)(path),
+    );
+    this.probing = new WatchedFolders(this.dotnetAssemblyDirs(), this.leftOutOfFolders);
+    this.services = new ServiceFolders(cfg.bcVersion, this.dotnetAssemblyDirs());
     if (typeof cfg.dotnetSidecar === "string") this.sidecarPath = resolve(cfg.dotnetSidecar); // R886
     this.configuredAlRunnerPath = cfg.alRunnerPath; // PR-685
     this.sidecarBesideSeen = sidecarBesideBinary(cfg.alRunnerPath, this.cfg.alRunnerPath);
@@ -5157,6 +5223,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   /** `--version` must be a v3 build and, when pinned, the binary must be the pinned bytes. */
   async status(): Promise<BackendStatus> {
     this.preRunDemoLine(); // R885
+    this.warnOfOtherBuild(); // R1536
     if (typeof this.cfg.dotnetSidecar === "string") {
       try {
         namedSidecar(this.cfg.dotnetSidecar); // R886: the caller named it, so a missing file refuses
@@ -5379,6 +5446,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     // about; the session prints one pin line instead, so a pinned build is never fully silent.
     this.sleepRuleRetired = sleepRuleRetiredFor(this.contract, reported, binarySha256);
     this.serveRowFields = serveRowFieldsFor(reported, binarySha256); // R782
+    this.mocksEndWithCodeunit = mocksEndWithCodeunitFor(gatedRecord);
     // PR-256 (rule 7): the flag needs the build fact; no silent fallback.
     this.stopGroupsFact = stopGroupsFor(gatedRecord);
     if (this.cfg.stopGroups === true && !this.stopGroupsFact)
@@ -5527,7 +5595,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     const path = this.sidecarPath;
     if (path === undefined) return Promise.resolve(undefined);
     // PR-680 (r5b): the folders are fingerprinted once, here, with the function leg EM's output uses.
-    this.assemblyFpMemo ??= assemblyFingerprint(this.dotnetAssemblyDirs()).then(
+    this.assemblyFpMemo ??= assemblyFingerprint(this.passedAssemblyDirs()).then(
       (fp) => {
         this.assemblyFpKnown = fp;
         return fp;
@@ -5863,10 +5931,85 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       );
     return this.sidecarBesideSeen;
   }
-  /** R1350: the sha256 of the sidecar al-runner will load (`loadedSidecar`), or `undefined` for none. */
+  /**
+   * R1350, R1526: which sidecar al-runner will load (`loadedSidecar`): one sha256 over its name and its whole folder, because
+   * .NET loads the DLLs and the `runtimeconfig.json` beside it too; `undefined` for none. Only for reuse: `.gated` and PR-680
+   * compare the DLL's own sha256. A folder that cannot be read gives a value that equals no other.
+   */
   private async loadedSidecarSha(): Promise<string | undefined> {
     const p = loadedSidecar(this.sidecarPath, this.cfg.alRunnerPath);
-    return p === undefined ? undefined : await sha256OfFile(p);
+    if (p === undefined) return undefined;
+    if (this.helperFolder?.dirs[0] !== dirname(p))
+      this.helperFolder = new WatchedFolders([dirname(p)], this.leftOutOfFolders);
+    const hash = await this.helperFolder.reference();
+    if (hash != null)
+      return createHash("sha256")
+        .update(JSON.stringify([basename(p), hash]))
+        .digest("hex");
+    if (!this.helperFolderWarned) {
+      this.helperFolderWarned = true;
+      this.notify(
+        "al-runner-v3-sidecar-folder-not-known",
+        `[lethal] al-runner-v3-sidecar-folder-not-known: the files beside the .NET sidecar ${p} could not all be read (${this.helperFolder.why}), so this run's verdicts and baseline are not reused, and a file replaced there during the run is not noticed (R1526).`,
+      );
+    }
+    return `not known (${randomUUID()})`; // the refusal of a resume quotes it
+  }
+  private helperFolderWarned = false;
+  /** R1526: the folder of the sidecar, once `loadedSidecarSha` has read it. */
+  private helperFolder: WatchedFolders | undefined;
+  /** R1526: where the sidecar was when the session took its reference; al-runner looks beside its binary at every start. */
+  private helperDir: { readonly at: string | undefined } | undefined;
+  private sidecarDirNow(): string | undefined {
+    const p = loadedSidecar(this.sidecarPath, this.cfg.alRunnerPath);
+    return p === undefined ? undefined : dirname(p);
+  }
+  /** R1526: what LethAL and al-runner write themselves is no input. */
+  private readonly leftOutOfFolders: LeftOut;
+  /** R1526: the assembly probing folders. The session records this one reference (`probingFolders`). */
+  private probing: WatchedFolders;
+  probingFolders(): WatchedFolders {
+    return this.probing;
+  }
+  /** R1526: throws when a file in those folders is not as in the reference; nothing before the reference was read. */
+  private async assertFolders(content: boolean): Promise<void> {
+    const now = this.sidecarDirNow();
+    if (this.helperDir !== undefined && this.helperDir.at !== now)
+      throw new AlRunnerV3InputChangedError(
+        `the .NET sidecar that al-runner loads was in ${this.helperDir.at ?? "no folder"} and is now in ${now ?? "no folder"}: it changed`,
+        true,
+      );
+    for (const [what, folders] of [
+      ["the assembly probing folders", this.probing],
+      ["the .NET sidecar's folder", this.helperFolder],
+    ] as const) {
+      const files = (await folders?.changed(content)) ?? [];
+      if (files.length > 0)
+        throw new AlRunnerV3InputChangedError(
+          `${files.length} file(s) in ${what} changed: ${files.slice(0, 5).join(", ")}`,
+          true,
+          "Make the folder as it was and use --resume, or start a fresh run.",
+        );
+    }
+    // R1536: by stamps, at a batch's end too: the folder can be 700 MB. The session reads the content once at the end.
+    const builds = await this.services.changed(false);
+    if (builds.length > 0)
+      throw new AlRunnerV3InputChangedError(
+        `the BC builds extracted on this machine, from which al-runner loads .NET assemblies, changed: ${builds.slice(0, 5).join(", ")}`,
+        true,
+        "Make BcContainerHelper's artifact folder as it was and use --resume, or start a fresh run.",
+      );
+  }
+  /** R1536: the extracted BC builds, as they were when the session began. */
+  private services: ServiceFolders;
+  serviceFolders(): ServiceFolders {
+    return this.services;
+  }
+  private otherBuildWarned = false;
+  private warnOfOtherBuild(): void {
+    const text = this.otherBuildWarned ? undefined : this.services.warning();
+    this.otherBuildWarned = true;
+    if (text !== undefined) this.notify("al-runner-v3-other-bc-build", text);
   }
   /** PR-685: `alRunnerV3.path` as configured, before R950's resolve (read with the resolved path). */
   private readonly configuredAlRunnerPath: string;
@@ -5874,10 +6017,21 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   private dotnetAssemblyDirs(): string[] {
     return (this.cfg.assemblyProbingPaths ?? []).map((d) => resolve(d));
   }
+  /**
+   * R1536: the folders al-runner is given: the user's, then the named build's extracted service folder. In this order the
+   * user's DLL wins (measured). Without it al-runner takes the newest extracted build when every package is a local file.
+   * With `own` they are passed also when no sidecar is: al-runner then runs .NET all the same (R1351), and reads the folders
+   * (measured). Without either the command line stays as it was before R1536.
+   */
+  private passedAssemblyDirs(): string[] {
+    const { own } = this.services.found;
+    if (own === undefined) return this.sidecarPath === undefined ? [] : this.dotnetAssemblyDirs();
+    return [...this.dotnetAssemblyDirs(), own];
+  }
 
   /**
    * R886: the settings a `--resume` must find unchanged: the sidecar al-runner will load (R1350:
-   * `loadedSidecar`, the passed one or the one beside the binary; its dll's sha256, or "none") and
+   * `loadedSidecar`, the passed one or the one beside the binary; `loadedSidecarSha`, or "none") and
    * R885's demo-data switch. Call after `status()`, which resolves
    * the pinned default sidecar.
    * R1435: and the test project's files. The first call takes the session's REFERENCE (`inputs`); the session calls it
@@ -5885,12 +6039,20 @@ export class AlRunnerV3Backend implements ExecutionBackend {
    */
   async resumeInputs(): Promise<ResumeInputs> {
     this.inputs ??= await this.readInputs();
+    this.helperDir ??= { at: this.sidecarDirNow() };
+    await this.probing.reference();
+    await this.services.reference();
     return {
       dotnetSidecar: (await this.loadedSidecarSha()) ?? "none",
       downloadDemoData: !this.noDownload(),
       testFiles: this.inputs.testFiles,
       ownFiles: [...this.ownFiles].map((p) => relative(this.cfg.testDir, p).replaceAll("\\", "/")),
     };
+  }
+
+  /** R1523: the compiler every batch of this session is built with. */
+  async buildTools(): Promise<BuildTools> {
+    return { alc: await this.compiler.version() };
   }
 
   private async readInputs(): Promise<SessionInputs> {
@@ -5904,11 +6066,16 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     return sessionInputsOf({ ...t, testDirHash: t.testScan.hash, deps });
   }
 
-  /** R1435: what a recheck compares with its own: the reference, the sidecar and the licence. In memory only. */
+  /**
+   * R1435: what a recheck compares with its own: the reference, the sidecar and the licence. R1526: and the folders;
+   * `undefined` when one is not known. In memory only.
+   */
   inputsSha256(): string | undefined {
     if (this.inputs === undefined || this.heldFiles === undefined) return undefined;
+    const folders = [this.probing.known, this.helperFolder?.known, this.services.known];
+    if (folders.includes(null)) return undefined;
     const passed = this.heldFiles.filter((f) => f.readAgain).map((f) => f.sha256);
-    return inputsDigest(this.inputs, passed);
+    return inputsDigest(this.inputs, [...passed, ...folders.map((f) => f ?? "none")]);
   }
 
   /** Provenance for the run row and the report: the `--version` line and the binary's sha256. */
@@ -6180,6 +6347,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     if (!on && this.inBaseline && this.cfg.refusedCutTail !== false && this.entries)
       return this.endBaselineAfterTailStability(completed === true);
     if (!on) this.leftOut = undefined; // R1435: as in `endBaselineAfterTailStability`
+    if (!on) this.sayHitAsks();
     this.inBaseline = on;
     // R948: the baseline's own daemon is closed before the mutant phase starts its own (its stop
     // differs, and it holds 2-3 GB).
@@ -6224,6 +6392,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       }
     } finally {
       this.inBaseline = false;
+      this.sayHitAsks();
       // R1435: the deploy's probe, a baseline that fell back to one-shot and the pass above drop their errors on purpose.
       // One that counts has been thrown by now, and a baseline that stopped half way scores nothing.
       this.leftOut = undefined;
@@ -6310,7 +6479,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         (r) => cut.methods.has(r.method.toLowerCase()) && r.status === "pass" && !r.notRun,
       );
       const stable = new Set<string>();
-      this.tailStable.set(cu, stable);
+      this.tailStable.set(cu, { stable, cutBy: cut.method });
       const unstable: string[] = [];
       const firstError: { text?: string } = {};
       const packError: { text?: string } = {};
@@ -6430,7 +6599,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   private isStableTail(ref: TestMethodRef): boolean {
     return (
       this.cfg.refusedCutTail !== false &&
-      this.tailStable.get(ref.codeunitId)?.has(ref.method.toLowerCase()) === true &&
+      this.tailStable.get(ref.codeunitId)?.stable.has(ref.method.toLowerCase()) === true &&
       !this.oneShotCodeunits.has(ref.codeunitId)
     );
   }
@@ -6741,6 +6910,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         const now = await this.readInputs().catch(() => undefined);
         try {
           if (now !== undefined) this.assertSameInputs(now);
+          await this.assertFolders(true); // R1526: alc reads the DLLs too
         } catch (changed) {
           // The stop names the change; the compile's own text may name a second cause.
           this.notify(
@@ -7298,6 +7468,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
    * starts a fresh one: the row stands, nothing is re-run. `undefined`: the answer is not usable
    * (a suite test without exactly one row, or no coverage), so that call runs one-shot.
    * A request error propagates as `AlRunnerServerRequestError` (the daemon is already closed).
+   * R1537: coverage is asked as `ask` says, and a `"hit"` answer that is not enough is asked once more for the full list.
    */
   private async baselineRequest(
     lane: Lane,
@@ -7305,10 +7476,21 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     call: number,
     stopSeconds: number,
     coverage: boolean,
+    ask: V3CoverageAsk = coverage && this.hitAsk(),
+    /** R1530: one test of the codeunit `call`, alone (`aloneReach`). */
+    alone?: IsolatedSelection,
   ): Promise<BaselineAnswer | undefined> {
+    const again = (why: V3FullListReason) =>
+      this.baselineRequest(lane, mode, call, stopSeconds, coverage, why, alone);
     const daemon = await this.baselineDaemonFor(lane, mode, stopSeconds);
     const started = monoNow();
-    const out = await this.plain(lane, daemon, mode, call, coverage, stopSeconds);
+    let out: Awaited<ReturnType<AlRunnerV3Backend["plain"]>>;
+    try {
+      out = await this.plain(lane, daemon, mode, call, ask, stopSeconds, undefined, alone);
+    } catch (err) {
+      if (ask !== "hit" || !this.refusedHit(err)) throw err;
+      return again("hit-refused");
+    }
     const wallMs = monoNow() - started;
     if (daemon.dirty) {
       await this.closeLaneIn(
@@ -7319,6 +7501,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         daemon.dirtyWhy,
       );
     }
+    if (ask === "hit" && this.fullListDue(out.rows, out.coverage)) return again("hit-no-proof");
     if (coverage && out.coverage.kind === "unavailable") return undefined;
     return {
       rows: out.rows.map((r) => ({ ...r, flaggedUnknown: true as const })), // R949
@@ -7328,6 +7511,137 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       withCoverage: coverage,
       fromDaemon: true,
     };
+  }
+
+  /**
+   * R1530: see `ExecutionBackend.aloneReach`. One request per test, on the fill's own daemon: the fill leaves it open when an
+   * answer holds such a test, because loading the app again costs far more than the requests. The end of the bracket closes
+   * it. Only a pass counts: a test that is refused again, or fails for want of an earlier test's state, does not show what
+   * it reaches on BC. No row, verdict or later request reads the answer. A failed start, request or coverage read ends the
+   * step and is said: without a reach the marks fall back to what the test had run before its refusal, and a resume asks
+   * again. Any other error (a changed app, the memory bound) is thrown.
+   * ponytail: only with the baseline daemon (serve-entries); a one-shot baseline gives no alone reach.
+   */
+  async aloneReach(
+    refs: readonly TestMethodRef[],
+    timeoutMs: number,
+  ): Promise<ReadonlyMap<TestMethodRef, CoverageMap | "none">> {
+    const out = new Map<TestMethodRef, CoverageMap | "none">();
+    if (refs.length === 0 || !this.inBaseline || this.coverageIndex === undefined) return out;
+    if (!this.daemonBaselineOn()) {
+      console.warn(
+        `[lethal] al-runner-v3 reach of stopped tests (R1530): not measured for ${refs.length} test(s), because the baseline did not run through a daemon; they mark survivors only by what they had run before their refusal.`,
+      );
+      return out;
+    }
+    const lane = this.lane;
+    const started = monoNow();
+    let passed = 0;
+    let ended = "";
+    for (const ref of refs) {
+      if (
+        this.stopHandle?.spent() === true ||
+        this.stopHandle?.signalled() === true ||
+        !(await this.memoryGate(true))
+      ) {
+        ended = "; ended early: the run's time budget, a stop signal or the memory bound";
+        break;
+      }
+      const selection = isolatedSelection(
+        ref.codeunitId,
+        ref.method,
+        this.discovered.filter((t) => t.codeunitId === ref.codeunitId).map((t) => t.method),
+      );
+      try {
+        await this.checkBound(lane); // inside the try: a throw still releases the hold
+        const answer = await this.baselineRequest(
+          lane,
+          this.modeOfCall(ref.codeunitId),
+          ref.codeunitId,
+          stopSecondsOf(timeoutMs),
+          true,
+          undefined,
+          selection,
+        );
+        // As the fill: an answer that came with a stop signal is dropped (`fullListDue` did not ask for its proof).
+        if (this.stopHandle?.signalled() === true) {
+          ended = "; ended early: a stop signal";
+          break;
+        }
+        const [row, ...more] = answer?.rows ?? [];
+        // No usable answer: the test stays "not tried", and a resume asks again.
+        if (answer === undefined || row === undefined || more.length > 0) continue;
+        if (row.method.toLowerCase() !== ref.method.toLowerCase()) continue;
+        if (row.status !== "pass" || row.notRun) {
+          out.set(ref, "none");
+          continue;
+        }
+        const reach = this.coverageOf(lane, row.name, answer.coverage);
+        if (reach === undefined || reach === "unavailable") continue;
+        passed += 1;
+        out.set(ref, reach);
+      } catch (err) {
+        if (
+          !(
+            err instanceof AlRunnerServerRequestError ||
+            err instanceof AlRunnerServerStartError ||
+            err instanceof AlRunnerServerStartEofError ||
+            err instanceof AlRunnerCoverageFrameError ||
+            err instanceof AlRunnerV3CoverageJoinError
+          )
+        )
+          throw err;
+        ended = `; ended early: ${err.message}`;
+        break;
+      } finally {
+        this.memoryRelease();
+      }
+    }
+    const without = refs
+      .filter((r) => (out.get(r) ?? "none") === "none")
+      .map((r) => `${r.codeunitId}.${r.method}`);
+    const wall = ((monoNow() - started) / 1000).toFixed(1);
+    console.warn(
+      `[lethal] al-runner-v3 reach of stopped tests (R1530): al-runner refused ${refs.length} test(s) because of an earlier test; ${out.size} of them ran once alone with a usable answer, without a mutant, to see what they reach, and ${passed} passed and can mark survivors (${wall} s)${without.length > 0 ? `; no reach for: ${without.join(", ")}` : ""}${ended}.`,
+    );
+    return out;
+  }
+
+  /** R1537: this baseline's `hitAsks`, printed once at its end. A re-check's requests, sent outside the bracket, count in the next. */
+  private sayHitAsks(): void {
+    const h = this.hitAsks;
+    this.hitAsks = { sent: 0, refused: 0, noProof: 0 };
+    if (h.sent > 0)
+      console.warn(
+        `[lethal] al-runner-v3 baseline coverage (R1537): ${h.sent} request(s) asked for the statements that ran, ${h.refused + h.noProof} asked again for the full list (${h.refused} word refused, ${h.noProof} no proof why a test has no entry).`,
+      );
+  }
+
+  /** R1537: how a baseline request asks for coverage: `"hit"`, until al-runner has refused the word once. */
+  private hitAsk(): V3CoverageAsk {
+    if (this.hitWordRefused) return true;
+    this.hitAsks.sent += 1;
+    return "hit";
+  }
+
+  /** R1537: whether `err` is al-runner refusing the word `"hit"` (a build before al-runner #8244). After a stop signal nothing is asked again. */
+  private refusedHit(err: unknown): boolean {
+    if (!(err instanceof AlRunnerServerRequestError) || err.kind !== "error") return false;
+    if (!err.message.includes('the request was refused: "`coverage` ')) return false;
+    this.hitWordRefused = true;
+    if (this.stopHandle?.signalled() === true) return false;
+    this.hitAsks.refused += 1;
+    return true;
+  }
+
+  /**
+   * R1537: `needsFullList`, counted. After a stop signal nothing is asked again: the caller drops the answer. A spent budget
+   * does not stop it: without the full list the missing entry ends the session with an error, and the request ran nothing.
+   */
+  private fullListDue(rows: readonly V3Row[], doc: V3CoverageRead): boolean {
+    if (!needsFullList(rows, doc) || this.stopHandle?.signalled() === true) return false;
+    this.hitAsks.noProof += 1;
+    return true;
   }
 
   /**
@@ -7344,9 +7658,12 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     group: readonly number[],
     stopSeconds: number,
     excludeTests: readonly string[],
-    /** PR-126: false for the re-check's non-sample batches: no coverage asked, step 5 skipped. */
-    withCoverage = true,
+    /** PR-126: false for the re-check's non-sample batches: no coverage asked, step 5 skipped. R1537: as `baselineRequest`. */
+    ask: V3CoverageAsk = this.hitAsk(),
   ): Promise<Map<number, BaselineAnswer> | undefined> {
+    const withCoverage = ask !== false;
+    const again = (why: V3FullListReason) =>
+      this.batchRequest(lane, mode, group, stopSeconds, excludeTests, why);
     const daemon = await this.baselineDaemonFor(lane, mode, stopSeconds);
     const prev = lane.inFlight;
     lane.inFlight = "baseline";
@@ -7368,19 +7685,22 @@ export class AlRunnerV3Backend implements ExecutionBackend {
           wallMs: monoNow() - timedAt,
           entries: group.length,
           tests: totalTests,
+          ...resendField(ask),
           ...extra,
         });
       };
       let answer: Awaited<ReturnType<AlRunnerServer["runEntries"]>>;
       try {
         answer = await daemon.server.runEntries(
-          batchBody(lane.requestBase(mode), excludeTests, withCoverage),
+          batchBody(lane.requestBase(mode), excludeTests, ask),
           v3CallDeadlineMs(stopSeconds, totalTests),
         );
       } catch (err) {
         emit({ failed: true });
         await this.closeLane(lane, "request-failed");
-        throw this.requestFailure(err, daemon);
+        const failure = this.requestFailure(err, daemon);
+        if (ask === "hit" && this.refusedHit(failure)) return await again("hit-refused");
+        throw failure;
       }
       const wallMs = monoNow() - timedAt;
       const timings = pickV3Timings(answer.summary.timings);
@@ -7400,22 +7720,25 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         }
         rows.push(r);
       }
-      // An orderHints list is ignored (a batch is not a strict-order run); only its size is counted.
-      if (Array.isArray(answer.summary.orderHints))
-        this.baselineStats.orderHints += answer.summary.orderHints.length;
+      const read = decodeV3Coverage(
+        JSON.stringify({
+          coverage: answer.summary.coverage,
+          perTestCoverage: answer.summary.perTestCoverage,
+        }),
+      );
       const decoded = decodeBatchAnswer<V3Row>({
         ids: group,
         rows,
-        coverage: decodeV3Coverage(
-          JSON.stringify({
-            coverage: answer.summary.coverage,
-            perTestCoverage: answer.summary.perTestCoverage,
-          }),
-        ),
+        coverage: read,
         isKept: (r) => serveDaemonReusable(serveLines([r]), "v3"),
         hasEveryRow: (have, id) => this.hasEveryRow(have, this.suitePerCodeunit.get(id) ?? []),
         withCoverage,
       });
+      if (decoded.ok && ask === "hit" && this.fullListDue(rows, read))
+        return await again("hit-no-proof");
+      // An orderHints list is ignored (a batch is not a strict-order run); only its size is counted.
+      if (Array.isArray(answer.summary.orderHints))
+        this.baselineStats.orderHints += answer.summary.orderHints.length;
       if (!decoded.ok) {
         this.baselineBatchingSpent = decoded.why;
         this.baselineStats.batchDiscards += 1;
@@ -7743,7 +8066,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     this.baselineStats.oneShotsMaxConcurrent = 0;
     this.announceMemoryGuard();
     if (prefetchPeak !== undefined) {
-      const est = this.memoryEstimate();
+      const est = ONE_SHOT_BOOKING_BYTES;
       const gib = (b: number) => (b / 2 ** 30).toFixed(1);
       console.warn(
         `[lethal] al-runner-v3-sample-prefetch (PR-933): up to ${SAMPLE_PREFETCH_PROCESSES} baseline one-shots at once (today 1); declared peak ${gib(prefetchPeak)} GiB. Book this run's heavy-slot --peak at today's peak + ${Math.ceil(est / 2 ** 30)} GiB (one more one-shot, estimated ${gib(est)} GiB), and give that booked peak here.`,
@@ -8033,6 +8356,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       return batchFailed ? { got, batchFailed: true } : { got };
     };
     let loopError: { readonly e: unknown } | undefined;
+    let keepOpen = false;
     // PR-933: set here, next to the `try` whose `finally` clears it.
     if (prefetchPeak !== undefined) this.sampleSlots = { live: 0, waiters: [] };
     try {
@@ -8205,6 +8529,12 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         return;
       }
       for (const [k, v] of answers) this.daemonBaseline.set(k, v);
+      keepOpen =
+        coverage &&
+        !stopped &&
+        [...answers.values()].some((a) =>
+          a.rows.some((r) => r.notRun && isStoppedByEarlierTest(r.message)),
+        );
     } catch (err) {
       loopError = { e: err };
       throw err;
@@ -8228,8 +8558,9 @@ export class AlRunnerV3Backend implements ExecutionBackend {
           );
       }
       this.sampleSlots = undefined;
-      // The test-mode daemon is not needed again; the per-test baseline starts its own.
-      await this.closeLane(lane, "baseline-end");
+      // The test-mode daemon is not needed again; the per-test baseline starts its own. R1530: except for `aloneReach`,
+      // which follows in this bracket. The memory gate and the bracket's end close it.
+      if (!keepOpen) await this.closeLane(lane, "baseline-end");
       const s = this.baselineStats;
       const off = this.baselineBatchingSpent ?? this.baselineBatchingWhyOff;
       console.warn(
@@ -8291,6 +8622,9 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   ): Promise<void> {
     const f = this.budgetFloor;
     if (f === undefined) return;
+    // R1530: the test-mode fill may have left its daemon open for `aloneReach`. Beside this fill's own it would cost a lane
+    // its room, and the end of this fill closes both.
+    await this.closeBaselineDaemons();
     // The refs this fill answers, in queue order; the sample is by position in that order.
     const eligible = this.serveRefs(queue).filter(
       (ref) => this.isolated(this.callId(ref)) !== undefined,
@@ -9086,9 +9420,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       // R907: only a call with a mutant active; a baseline Sleep test stopped at the limit would
       // otherwise leave its codeunit's later tests not run, counted refused at baseline.
       skipAfterTimeout: this.skipAfterTimeoutOn(o.id) && o.mutantActive === true,
-      ...(this.sidecarPath !== undefined
-        ? { dotnetSidecar: this.sidecarPath, dotnetAssemblyDirs: this.dotnetAssemblyDirs() }
-        : {}),
+      ...(this.sidecarPath !== undefined ? { dotnetSidecar: this.sidecarPath } : {}),
+      dotnetAssemblyDirs: this.passedAssemblyDirs(),
       symbols: this.cfg.preprocessorSymbols ?? [],
       ...(o.coverageJson !== undefined ? { coverageJson: resolve(o.coverageJson) } : {}),
       activeDir: o.activeDir,
@@ -9153,7 +9486,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   /**
    * R1435: called once a process has read them (a daemon after its ready line, a one-shot call after its end) and before
    * any answer of it is used. After and not before the start: a file replaced between the two would run unseen.
-   * `atBatchEnd`: only those that a running daemon reads again.
+   * `atBatchEnd`: only those that a running daemon reads again, and by their CONTENT (R1526): a batch that is proven here
+   * stands for good, and a stamp cannot say when a file changed.
    * The demo data too: without it, al-runner tries the download again on every request, so it can come in the middle of a
    * batch, after a baseline that ran without it.
    */
@@ -9167,7 +9501,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     for (const f of this.heldFiles ?? []) {
       if (atBatchEnd && !f.readAgain) continue;
       const now = await fileStatKey(f.path);
-      if (now !== undefined && now === f.stat) continue;
+      if (!atBatchEnd && now !== undefined && now === f.stat) continue;
       const sha = await sha256OfFile(f.path).catch(() => undefined);
       if (sha !== f.sha256)
         throw new AlRunnerV3InputChangedError(
@@ -9176,6 +9510,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         );
       f.stat = now;
     }
+    await this.assertFolders(atBatchEnd);
   }
 
   /**
@@ -9323,6 +9658,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       baselineState: no("baselineState"),
       recheckReusedBaseline: no("recheckReusedBaseline"),
       chooseIsolation: no("chooseIsolation"),
+      aloneReach: no("aloneReach"),
       // PR-99 (§2.1): a lane prefetches its own unit's covered mutants on its own daemon.
       prefetchMutants: (plans, opts) => b.prefetchMutantsOn(lane, plans, opts),
       leftOutOf: (id) => b.leftOutOf(id), // R1453: the records are the batch's
@@ -9891,10 +10227,13 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       const batchBytes = await readFile(batchApp);
       await writeFile(join(staged, "lethal-v3-batch.app"), batchBytes);
       // No snapshot (the test dir could not be read before the compile): no key, alc runs live.
+      // R1526: the DLLs by content, read before the compile and again after it: a compile across a change proves nothing.
+      const caches = snap !== undefined && this.proofStore() !== undefined;
+      const assemblies = caches ? await this.probing.hashNow() : null;
       const key =
-        snap === undefined
+        snap === undefined || assemblies === null
           ? undefined
-          : await this.testAppKey(snap, activeAppJsonText, batchBytes, usedDeps);
+          : await this.testAppKey(snap, activeAppJsonText, batchBytes, usedDeps, assemblies);
       // R811: before the cache check, so a run that hits still warns, as R422 does.
       const pathChanges =
         snap === undefined
@@ -9949,7 +10288,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       return {
         sha256: out.sha256,
         live: true,
-        key: store === undefined ? undefined : key,
+        key: key === undefined || (await this.probing.hashNow()) !== assemblies ? undefined : key,
         copied: projectDir !== this.cfg.testDir,
       };
     } finally {
@@ -9964,6 +10303,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     activeAppJsonText: string,
     targetApp: Buffer,
     deps: readonly { name: string; sha256: string }[],
+    assembliesSha256: string | undefined,
   ): Promise<string | undefined> {
     const activeAppJson = appJsonForKey(activeAppJsonText);
     const symbolInterface = symbolInterfaceForKey(targetApp, !snap.testScan.hasExtensionObject);
@@ -9985,6 +10325,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       ...(this.cfg.assemblyProbingPaths !== undefined
         ? { assemblyProbingPaths: this.cfg.assemblyProbingPaths }
         : {}),
+      ...(assembliesSha256 !== undefined ? { assembliesSha256 } : {}),
       transport: this.entries ? "serve-entries" : "one-shot",
     });
   }
@@ -10000,8 +10341,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     const dir = join(this.cfg.instrumentedDir, "compile-check");
     try {
       await this.stage(instrumentedDir, dir);
-      const out = await this.compileTarget(dir);
-      await rm(out.appPath, { force: true }).catch(() => {});
+      await this.compileOnly(dir);
     } finally {
       await rm(dir, { recursive: true, force: true }).catch(() => {});
     }
@@ -10010,8 +10350,18 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   /** §3 step 5 (R461): alc on the plain copy of the target. */
   async compilePlainCheck(dir: string): Promise<void> {
     this.dropPair();
-    const out = await this.compileTarget(dir);
-    await rm(out.appPath, { force: true }).catch(() => {});
+    await this.compileOnly(dir);
+  }
+
+  /** R1526: a failure after a DLL was replaced is that change, not a mutant that does not compile. */
+  private async compileOnly(dir: string): Promise<void> {
+    try {
+      const out = await this.compileTarget(dir);
+      await rm(out.appPath, { force: true }).catch(() => {});
+    } catch (err) {
+      if (err instanceof AlcCompileError) await this.assertFolders(true);
+      throw err;
+    }
   }
 
   async activate(mutantId: string | null): Promise<void> {
@@ -11104,7 +11454,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       this.refusedNearbyNote(covering),
       // PR-856 (R1406): every covering test ran alone after a baseline-refusal cut. One normal covering test: no note.
       covering.length > 0 && covering.every((r) => this.isStableTail(r))
-        ? V3_ONLY_ALONE_NOTE
+        ? onlyAloneNoteOf(this.cutTestsOf(covering))
         : undefined,
       this.singleInstanceCarryNote(covering, site),
     ].filter((n) => n !== undefined);
@@ -11121,6 +11471,15 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     site: { readonly objectType: string; readonly codeunitId: number } | undefined,
   ): string | undefined {
     return singleInstanceCarryNoteOf(this.coverageIndex?.singleInstance, covering, site);
+  }
+
+  /** R1530: the refused test that cut each covering codeunit, by qualified name. */
+  private cutTestsOf(covering: readonly TestMethodRef[]): string[] {
+    const codeunits = new Map(covering.map((r) => [r.codeunitId, r.codeunitName]));
+    return [...codeunits].flatMap(([id, name]) => {
+      const cutBy = this.tailStable.get(id)?.cutBy;
+      return cutBy === undefined ? [] : [`${name}.${cutBy}`];
+    });
   }
 
   private refusedNearbyNote(covering: readonly TestMethodRef[]): string | undefined {
@@ -12140,13 +12499,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         ...(this.cfg.companies !== undefined ? ["--companies", this.cfg.companies] : []), // PR-282
         ...(this.cfg.serveTimings === true ? ["--timings"] : []), // PR-237
         ...(this.noDownload() ? ["--no-download"] : []),
-        ...(this.sidecarPath !== undefined
-          ? [
-              "--dotnet-sidecar",
-              this.sidecarPath,
-              ...this.dotnetAssemblyDirs().flatMap((d) => ["--dotnet-assembly-dir", d]),
-            ]
-          : []),
+        ...(this.sidecarPath !== undefined ? ["--dotnet-sidecar", this.sidecarPath] : []),
+        ...this.passedAssemblyDirs().flatMap((d) => ["--dotnet-assembly-dir", d]),
       ]);
     } catch (err) {
       await this.assertHeldFiles(); // R1435: a replaced file may be why it did not start
@@ -12349,8 +12703,10 @@ export class AlRunnerV3Backend implements ExecutionBackend {
 
   /**
    * R1223, form G, for the one request that has no entries: the carry walk (a batch body, one session). Runs `f` with the
-   * FILE `login-ids.txt` = the run's login set plus a nonce line, so the key of its login can never match a recording. The
-   * plain set is put back after, even on a throw. Every other request carries a nonce PER ENTRY (`encodeGroups`). A daemon
+   * FILE `login-ids.txt` = the run's login set plus a nonce line. A file on disk is not in al-runner's login key, but
+   * al-runner drops its recordings when one changed (R1518; the `login-replay` fact measures it), so the walk takes no
+   * recording of another request. The plain set is put back after, even on a throw. Every other request carries a nonce PER
+   * ENTRY (`encodeGroups`), which is in the key. A daemon
    * that is not a replay daemon (the switch off, a failed census) gets nothing; a replay daemon before the census throws.
    */
   private async withLoginNonce<T>(
@@ -12478,7 +12834,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
    * Step 5: on a replay-ON daemon, each test codeunit gets its OWN request with two entries, body ids G1 then G2 (start
    * NONE). The `login start:` line is per request and its counts are cumulative over the daemon, so a codeunit's replays are
    * the change in `replayed` across its request; one request holding several codeunits could not say which one replayed.
-   * A codeunit whose second entry did not replay is named in the warning. Report only: its entries run as usual.
+   * A codeunit in whose request no entry replayed is named in the warning. Since al-runner #11026 the first entry can take
+   * another codeunit's recording, so a replay does not say WHICH entry replayed (R1518). Report only: its entries run as usual.
    */
   private async runGuardCheck(lane: Lane, s: number): Promise<void> {
     const t0 = monoNow();
@@ -14399,6 +14756,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   private refusedCut(cu: number):
     | {
         readonly test: string;
+        /** `test`'s method, as al-runner spells it. */
+        readonly method: string;
         readonly text: string;
         readonly names: readonly string[];
         /** The cut tests, lower-case methods. */
@@ -14427,6 +14786,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     if (names.every((n) => r998.has(n.toLowerCase()))) return undefined;
     return {
       test: first.name,
+      method: first.method,
       text: first.message ?? "",
       names,
       methods: new Set(cut.map((r) => r.method.toLowerCase())),
@@ -15840,16 +16200,28 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     daemon: Daemon,
     mode: RequestMode,
     call: number,
-    coverage: boolean,
+    /** R1537: `"hit"` from a baseline request only. A mutant's coverage window needs the unhit Sleep lines too (R586 §6). */
+    coverage: V3CoverageAsk,
     stopSeconds?: number,
     leaveOut?: readonly string[],
+    /** R1530: exactly this one test of the codeunit `call`. */
+    alone?: IsolatedSelection,
   ): Promise<{ readonly rows: readonly V3Row[]; readonly coverage: V3CoverageRead }> {
     // PR-100: a plain request is a baseline, coverage-window or echo request: closes in it say `baseline`.
     const prev = lane.inFlight;
     lane.inFlight = "baseline";
     try {
       // (R1223: a coverage or echo window scores a mutant's first run, so it reads the plain set; none re-runs a kill.)
-      return await this.plainInFlight(lane, daemon, mode, call, coverage, stopSeconds, leaveOut);
+      return await this.plainInFlight(
+        lane,
+        daemon,
+        mode,
+        call,
+        coverage,
+        stopSeconds,
+        leaveOut,
+        alone,
+      );
     } finally {
       lane.inFlight = prev;
     }
@@ -15860,21 +16232,22 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     daemon: Daemon,
     mode: RequestMode,
     call: number,
-    coverage: boolean,
+    coverage: V3CoverageAsk,
     /** R948: the baseline daemon's own stop; absent: the mutant phase's `serveStopSeconds`. */
     stopSeconds?: number,
     /** R998: a plain codeunit's left-out tests (the §6 coverage window only; never the baseline). */
     leaveOut?: readonly string[],
+    alone?: IsolatedSelection,
   ): Promise<{ readonly rows: readonly V3Row[]; readonly coverage: V3CoverageRead }> {
     const s = stopSeconds ?? this.serveStopSeconds() ?? 1;
-    const one = this.isolated(call);
+    const one = alone ?? this.isolated(call);
     const cu = one?.codeunit ?? call;
     const excludeTests = one !== undefined ? one.excludeTests : leaveOut;
     const body = {
       ...lane.requestBase(mode),
       test: one?.test ?? `Codeunit${cu}.`,
       ...(excludeTests !== undefined ? { excludeTests } : {}),
-      ...(coverage ? { coverage: true, perTestCoverage: true } : {}),
+      ...coverageFields(coverage),
     };
     let answer: Awaited<ReturnType<AlRunnerServer["runEntries"]>>;
     // PR-113: a plain request made while the baseline runs is timed as `baseline`; the mutant phase's
@@ -15896,6 +16269,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         wallMs: monoNow() - timedAt,
         entries: 1,
         tests: timedTests,
+        ...resendField(coverage),
         ...extra,
       });
     };

@@ -509,6 +509,20 @@ export const GATE_WARNINGS: Readonly<Record<string, readonly string[]>> = {
   "al-runner-v3/SR-first": ["al-runner-v3-test-data-off"],
   // R1431 (amendment 6): built as SR, with a one-shot baseline. Predicted, then observed on its first live run.
   "al-runner-v3/SR-carry": ["al-runner-v3-test-data-off"],
+  // R1505: SR's seven lending sessions. PREDICTED before their first run: SR's own notice, and what each session says of the
+  // run it reads. `v3-lend-leg.ts` pins a part of the text where one code has two causes.
+  "al-runner-v3/SR-stop": ["al-runner-v3-test-data-off"],
+  "al-runner-v3/SR-resume": ["al-runner-v3-test-data-off", "resume-reusing-run"],
+  "al-runner-v3/SR-auto": ["al-runner-v3-test-data-off", "history-backend-build-changed"],
+  "al-runner-v3/SR-lend1": ["al-runner-v3-test-data-off"],
+  "al-runner-v3/SR-lend2": ["al-runner-v3-test-data-off"],
+  "al-runner-v3/SR-lend3": ["al-runner-v3-test-data-off", "history-backend-build-changed"],
+  // Amendment 3, after the first run: the survivor in the edited procedure whose own text is unchanged is refused by name (R391).
+  "al-runner-v3/SR-lend4": [
+    "al-runner-v3-test-data-off",
+    "carry-refused-renumbered",
+    "history-source-changed",
+  ],
   // PR-347 (pre-commitment 2026-11-23-pr347-refused-cut-tail-default.md, "GATE_WARNINGS, three keys"): each starts from
   // RC's set (a plain serve session, no daemon baseline). TC-off adds the PR-250 cut line; TC-on adds that, the tail's
   // stability notice and R1067's alone-confirm; TC-alone runs --isolate-tests (ISO's notice) and has no cut at all.
@@ -535,6 +549,9 @@ export const GATE_WARNINGS: Readonly<Record<string, readonly string[]>> = {
       ],
     ]),
   ),
+  // R1530: a kept refusal in the last test, so no cut and no tail. Predicted, never observed: a difference on the first live
+  // run is pre-committed in an amendment (docs/gates/alrunner-v3.md, leg SA).
+  "al-runner-v3/SA": [],
   // R866: leg ISO's own session runs under --isolate-tests, which says so.
   "al-runner-v3/ISO": ["al-runner-v3-isolate-tests"],
   "al-runner-v3/S1E": [],

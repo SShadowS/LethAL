@@ -90,6 +90,10 @@ export interface HistorySplit {
   /** R644: each known survivor's `FacedTests`, by `mutantId`. These are CANDIDATES: the session
    *  lends one only after its own baseline shows every test covering it now is in this list. */
   readonly faced: ReadonlyMap<string, FacedTests>;
+  /** R1550: the run that measured each known survivor, by `mutantId`; no entry when that is not known. */
+  readonly measuredRun: ReadonlyMap<string, number>;
+  /** R1556: the note of each known survivor's old row, by `mutantId`; no entry when it had none. */
+  readonly notes: ReadonlyMap<string, string>;
 }
 
 /**
@@ -151,19 +155,39 @@ export function memberSiteOf(site: string, memberHash: string): string {
 }
 
 /** R391: the sorted `twinSiteOf` pairs that occur more than once, i.e. the tuples that have a
- *  twin in the same FILE. Built from the full numbered set (deployed sites plus reserved ones). */
+ *  twin in the same FILE. Built from the full numbered set (deployed sites plus reserved ones).
+ *  R1549: a numbered site is a twin of a DROPPED one too, or an edit outside the procedure can swap which of the two is
+ *  built, and a verdict or a mark moves to the other. */
 export function twinSitesOf(
   entries: readonly { readonly file: string; readonly tuple: string }[],
+  dropped: readonly DroppedSite[],
 ): string[] {
   const seen = new Set<string>();
   const twins = new Set<string>();
+  const gone = new Set(
+    dropped.map((d) => twinSiteOf(d.file, d.anyHash ? scopeOf(d.tuple) : d.tuple)),
+  );
   for (const e of entries) {
     const site = twinSiteOf(e.file, e.tuple);
-    if (seen.has(site)) twins.add(site);
+    if (seen.has(site) || gone.has(site) || gone.has(twinSiteOf(e.file, scopeOf(e.tuple))))
+      twins.add(site);
     else seen.add(site);
   }
   return [...twins].sort();
 }
+
+/** R1549: a site generation found and did not build, for a reason that can lie outside its procedure. */
+export interface DroppedSite {
+  readonly file: string;
+  /** `identityTupleOf`. */
+  readonly tuple: string;
+  /** A hang check refuses a site before its mutant is made, so nobody knows the exact node the mutant would replace:
+   *  it counts as a twin of every site of its operator in its procedure. */
+  readonly anyHash: boolean;
+}
+
+/** A tuple without its hash (`identityTupleOf`: hex, then `|`): `|object|scope|operator|major`. */
+const scopeOf = (tuple: string): string => tuple.slice(tuple.indexOf("|"));
 
 /**
  * R443: sha256 of a run's numbering OUTPUT: every numbered entry's (file with `/` separators,
@@ -206,6 +230,9 @@ export interface RecordedCarrySide {
   /** R565: `runs.dependency_source_sha256`; null when not recorded (a run from before R565, or one
    *  that died before generation finished). */
   readonly dependencyHash: string | null;
+  /** R1523: the run's app files but for `.al` (`BuildInputs.appFiles`: layouts, translations, resources, permission
+   *  files) are known and the same as this session's. */
+  readonly sameAppFiles: boolean;
 }
 
 /** R391: the same facts for THIS session, plus the keys whose recorded verdict was refused. */
@@ -231,7 +258,7 @@ export interface CurrentCarrySide {
  *   refusal removes, so it moves ordinals too). Identical source and dependency reads give
  *   identical tuples, files and ordinals (every other input has its own gate), so the key names the
  *   same mutant: look it up by key. A null on either side is never equal, null against null
- *   included.
+ *   included. R1523: the app's other files must be the same too.
  * - Rule 2: otherwise, when the recorded run measured its twins and `m`'s (file, tuple) is a
  *   singleton in its file on BOTH sides: look it up by (file, tuple) AND its enclosing member's
  *   hash (R474). No renumbering can move a verdict onto it: a twin in another file has another
@@ -255,10 +282,7 @@ export function carryRecord<T>(
   const key = serializeKey(identityKeyOf(m));
   const keyed = byKey(key);
   let carried: T | undefined;
-  if (
-    sameKnown(recorded.hash, current.hash) &&
-    sameKnown(recorded.dependencyHash, current.dependencyHash)
-  ) {
+  if (sameApp(recorded, current)) {
     carried = keyed;
   } else if (recorded.twins !== null) {
     const site = twinSiteOf(m.file, identityTupleOf(m));
@@ -269,7 +293,18 @@ export function carryRecord<T>(
   return carried;
 }
 
-/** Rule 1's equality: both known and equal. */
+/**
+ * Rule 1's condition, and R1523's for a recorded KILL: the app is the same as when the verdict was measured, in every
+ * part a session reads. Each part is known on both sides and equal.
+ */
+export const sameApp = (
+  recorded: RecordedCarrySide,
+  current: Pick<CurrentCarrySide, "hash" | "dependencyHash">,
+): boolean =>
+  sameKnown(recorded.hash, current.hash) &&
+  sameKnown(recorded.dependencyHash, current.dependencyHash) &&
+  recorded.sameAppFiles;
+
 const sameKnown = (a: string | null, b: string | null): boolean =>
   a !== null && b !== null && a === b;
 
@@ -288,6 +323,17 @@ export interface PriorSurvivors {
   readonly faced: {
     readonly byKey: ReadonlyMap<string, FacedTests>;
     readonly bySite: ReadonlyMap<string, FacedTests>;
+  };
+  /** R1550: the run that measured each survivor row, by key and by site; `undefined`: not known. It decides nothing. */
+  readonly measuredRun?: {
+    readonly byKey: ReadonlyMap<string, number | undefined>;
+    readonly bySite: ReadonlyMap<string, number | undefined>;
+  };
+  /** R1556: each survivor row's note, by key and by site. Two rows with different notes have no `faced` record, so
+   *  neither is lent. */
+  readonly notes?: {
+    readonly byKey: ReadonlyMap<string, string | undefined>;
+    readonly bySite: ReadonlyMap<string, string | undefined>;
   };
 }
 
@@ -330,7 +376,7 @@ export type FacedTests = readonly string[] | null;
 export const NO_PRIOR_SURVIVORS: PriorSurvivors = {
   keys: new Set(),
   sites: new Set(),
-  recorded: { hash: null, twins: null, dependencyHash: null },
+  recorded: { hash: null, twins: null, dependencyHash: null, sameAppFiles: false },
   faced: { byKey: new Map(), bySite: new Map() },
 };
 
@@ -344,14 +390,24 @@ export function filterHistory(
   },
 ): HistorySplit {
   const faced = new Map<string, FacedTests>();
-  if (!opts.skipKnownSurvivors) return { execute: [...mutants], knownSurvivors: [], faced };
+  const measuredRun = new Map<string, number>();
+  const notes = new Map<string, string>();
+  if (!opts.skipKnownSurvivors)
+    return { execute: [...mutants], knownSurvivors: [], faced, measuredRun, notes };
   const execute: MutantManifestEntry[] = [];
   const knownSurvivors: MutantManifestEntry[] = [];
   // R644 (minor 4): a match reads the matched row's OWN list, through the same rule that matched.
   const hit =
-    (set: ReadonlySet<string>, lists: ReadonlyMap<string, FacedTests>) =>
-    (s: string): { readonly faced: FacedTests } | undefined =>
-      set.has(s) ? { faced: lists.get(s) ?? null } : undefined;
+    (
+      set: ReadonlySet<string>,
+      lists: ReadonlyMap<string, FacedTests>,
+      runs: ReadonlyMap<string, number | undefined> | undefined,
+      noted: ReadonlyMap<string, string | undefined> | undefined,
+    ) =>
+    (s: string) =>
+      set.has(s)
+        ? { faced: lists.get(s) ?? null, run: runs?.get(s), note: noted?.get(s) }
+        : undefined;
   for (const m of mutants) {
     const carried = isCarryDisabled(m, opts.carryDisabled)
       ? undefined
@@ -359,15 +415,17 @@ export function filterHistory(
           m,
           prior.recorded,
           opts.current,
-          hit(prior.keys, prior.faced.byKey),
-          hit(prior.sites, prior.faced.bySite),
+          hit(prior.keys, prior.faced.byKey, prior.measuredRun?.byKey, prior.notes?.byKey),
+          hit(prior.sites, prior.faced.bySite, prior.measuredRun?.bySite, prior.notes?.bySite),
         );
     if (carried !== undefined) {
       knownSurvivors.push(m);
       faced.set(m.mutantId, carried.faced);
+      if (carried.run !== undefined) measuredRun.set(m.mutantId, carried.run);
+      if (carried.note !== undefined) notes.set(m.mutantId, carried.note);
     } else execute.push(m);
   }
-  return { execute, knownSurvivors, faced };
+  return { execute, knownSurvivors, faced, measuredRun, notes };
 }
 
 /**

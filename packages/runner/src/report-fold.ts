@@ -1,7 +1,9 @@
 import { compareCodeUnits } from "@lethal/schemata";
 import { parseEarlierTestCause } from "./al-runner-rows";
+import { V3_NOT_RUN_SUFFIX } from "./al-runner-v3-backend";
 import { type BackendCapabilities, type TestMethodRef, isBcServer } from "./backend";
 import { pruneUncheckedNote } from "./bc-reach-prune";
+import { type ChangedTestsRecord, foldChangedTests } from "./changed-tests-report";
 import type { ConfirmGiven, ConfirmRecord } from "./confirm";
 import type { DependencyReportSourceRecord } from "./dependency-report-source";
 import type { EquivalenceMark } from "./equivalence-marks";
@@ -17,6 +19,7 @@ import type { HybridBatchDecision, HybridGiven, HybridRecord } from "./hybrid-ru
 import type { IsolationChoiceRow } from "./isolation-auto";
 import type { ChangedSinceSource, LineRange } from "./line-filter";
 import { isBcdevNotRunBaselineRow, isNotRunBaselineRow } from "./not-run-survivors";
+import type { RefusedAtBaseline } from "./not-run-survivors";
 import type { PermissionCanaryResult } from "./permission-canary";
 import {
   type BaselineWarmUpRecord,
@@ -267,6 +270,8 @@ export interface FoldedReport {
   readonly confirm?: ConfirmRecord;
   /** PR-556 (R1279): see `SessionReport.hybrid`. */
   readonly hybrid?: HybridRecord;
+  /** See `SessionReport.changedTests`. */
+  readonly changedTests?: ChangedTestsRecord;
   /** PR-671 §9: the `prune-qualification` and `prune-audit` events, in stream order (`on` runs only). */
   readonly prune?: {
     readonly qualification: readonly (Extract<
@@ -320,6 +325,9 @@ export interface FoldedReport {
   readonly notRunAtBaseline: readonly string[];
   /** R1461: see `SessionReport.notRunCauses`. Set only on al-runner-v3 with a non-empty `notRunAtBaseline`. */
   readonly notRunCauses?: NotRunCauses;
+  /** R1530: the baseline tests v3 refused. Absent when a refused row does not say whether its reach is stored (an older
+   *  stream). The builder reads it only for al-runner-v3. */
+  readonly refusedAtBaseline?: RefusedAtBaseline;
   /** PR-556 (R1279): see `SessionReport.baselinePassed`. */
   readonly baselinePassed: readonly string[];
   readonly runnerDisagreementTests?: readonly string[];
@@ -748,6 +756,9 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
   let hybridTests: readonly string[] | undefined;
   let hybridConfiguration: HybridRecord["configuration"];
   const hybridDecisions: HybridBatchDecision[] = [];
+  let changedPlanned: Extract<RunEvent, { type: "changed-tests-planned" }> | undefined;
+  const changedChecks: Array<Extract<RunEvent, { type: "changed-tests-checked" }>> = [];
+  const changedAnswers: Array<Extract<RunEvent, { type: "changed-tests-answer" }>> = [];
   let v3Settings: Readonly<Record<string, string | boolean>> | undefined;
   let dependencyReportSources: readonly DependencyReportSourceRecord[] | undefined;
   let dependencySourceSha256: string | undefined;
@@ -774,6 +785,10 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
   let sessionKindSensitive: FoldedReport["sessionKindSensitive"];
   const baselineStoppedTests = new Set<string>();
   const v3NotRunTests = new Set<string>(); // PR-381
+  const v3Refused = new Set<string>(); // R1530
+  const v3RefusedWithoutReach = new Set<string>(); // R1530
+  const v3NotTriedAlone = new Set<string>(); // R1530
+  let refusedNotSaid = false; // R1530: a refused row of an older stream
   const v3NotRunMessages = new Map<string, string[]>(); // R1461: every not-run row's text, per test
   const bcdevNotRunTests = new Set<string>(); // PR-387
   let stoppedBudgetMs: number | undefined;
@@ -1015,6 +1030,11 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
               v.failureMessage ?? "",
             ]);
           }
+          if (v.refused !== undefined) {
+            v3Refused.add(v.name);
+            if (v.refused === "unknown") v3RefusedWithoutReach.add(v.name);
+            if (v.notTriedAlone === true) v3NotTriedAlone.add(v.name);
+          } else if (v.failureMessage?.includes(V3_NOT_RUN_SUFFIX) === true) refusedNotSaid = true;
           if (isBcdevNotRunBaselineRow(v)) bcdevNotRunTests.add(v.name); // PR-387
           if (v.durationMs !== undefined) {
             baselineDurations.set(v.name, [...(baselineDurations.get(v.name) ?? []), v.durationMs]);
@@ -1138,6 +1158,15 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
         else if (e.phase === "deploy") deployMs += e.elapsedMs;
         else if (e.phase === "baseline") baselineMs += e.elapsedMs;
         break;
+      case "changed-tests-planned":
+        changedPlanned = e;
+        break;
+      case "changed-tests-checked":
+        changedChecks.push(e);
+        break;
+      case "changed-tests-answer":
+        changedAnswers.push(e);
+        break;
       case "hybrid-batch-gated": {
         // PR-556: one test table for the whole run (every batch carries v3's same list); a change is a broken producer.
         if (hybridTests !== undefined && JSON.stringify(hybridTests) !== JSON.stringify(e.tests)) {
@@ -1223,6 +1252,7 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
           ...(e.reproducedFailure !== undefined ? { reproducedFailure: e.reproducedFailure } : {}),
           ...(e.cause !== undefined ? { cause: e.cause } : {}),
           ...(e.runner !== undefined ? { runner: e.runner } : {}),
+          ...(e.measuredIn !== undefined ? { measuredIn: e.measuredIn } : {}), // R1550
         });
         // R1227: which stream position scored it, for `degraded-window`.
         for (const pushed of outcomes.slice(-1)) {
@@ -1271,6 +1301,7 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
           ...(e.reachMeasuredInRun !== undefined
             ? { reachMeasuredInRun: e.reachMeasuredInRun }
             : {}),
+          ...(e.measuredIn !== undefined ? { measuredIn: e.measuredIn } : {}), // R1550
         });
         break;
       case "mutant-skipped-stranded":
@@ -1423,6 +1454,7 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
             guardReached: _guardReached,
             reachedBy: _reachedBy,
             reachMeasuredInRun: _reachMeasuredInRun,
+            measuredIn: _measuredIn,
             ...own
           } = kept;
           rest = own;
@@ -1676,6 +1708,18 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
     ...(statics.confirm !== undefined
       ? { confirm: { ...statics.confirm, excludedSiteCount: excludedByConfirm } }
       : {}),
+    ...(changedPlanned !== undefined
+      ? {
+          changedTests: foldChangedTests({
+            planned: changedPlanned.planned,
+            older: changedPlanned.older,
+            checks: changedChecks,
+            answers: changedAnswers,
+            invalidated: invalidations,
+            outcomes,
+          }),
+        }
+      : {}),
     ...(statics.hybrid !== undefined
       ? {
           hybrid: {
@@ -1716,6 +1760,15 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
       ...(isBcServer(statics.caps.kind) ? bcdevNotRunTests : v3NotRunTests),
     ].sort(),
     ...(notRunCauses !== undefined ? { notRunCauses } : {}),
+    ...(refusedNotSaid
+      ? {}
+      : {
+          refusedAtBaseline: {
+            tests: v3Refused.size,
+            withoutReach: v3RefusedWithoutReach.size,
+            notTriedAlone: v3NotTriedAlone.size,
+          },
+        }),
     baselinePassed: [...passedTests].filter((t) => !notPassedTests.has(t)).sort(),
     ...(baselineStoppedTests.size > 0
       ? {

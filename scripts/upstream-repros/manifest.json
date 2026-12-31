@@ -1059,6 +1059,62 @@
       "tests": {
         "Codeunit108341.SetFilterGuidNotEqualTwoTextLiterals": { "status": "fail", "message": "MEASURED count=1 id=3" }
       }
+    },
+    {
+      "id": "u8721-modify-after-failed-insert",
+      "issue": "https://github.com/aldevtools/BusinessCentral.AL.Runner/issues/8721",
+      "bcEvidence": "measured on BC 29.0.54011.57673 (bc4, lethal-bugs, 2026-11-22, PR-302) with this app: all seven cells accept the Modify. The seed rows are not committed; the issue's comments treat a committed seed, which is not in this app. #8721 is closed (2026-11-26); edge-add508f78 gives BC's result in all seven, main-bf3a3e863 failed cells 5 to 7, so this entry is a guard. R1522",
+      "rerun": [],
+      "tests": {
+        "Codeunit91752.FailedInsertThenModifyNoFind": {
+          "status": "fail",
+          "message": "MEASURED cell1 ok"
+        },
+        "Codeunit91753.FailedInsertThenFindThenModify": {
+          "status": "fail",
+          "message": "MEASURED cell2 ok"
+        },
+        "Codeunit91754.MovedKeyModifyNoInsertNoFind": {
+          "status": "fail",
+          "message": "MEASURED cell3 ok"
+        },
+        "Codeunit91755.CopiedRowSameKeyModifyNoFind": {
+          "status": "fail",
+          "message": "MEASURED cell4 ok"
+        },
+        "Codeunit91757.RunTwiceNoWriteBetween": {
+          "status": "fail",
+          "message": "MEASURED cell5 ok"
+        },
+        "Codeunit91758.RunTwiceTargetWrittenBetween": {
+          "status": "fail",
+          "message": "MEASURED cell6 ok"
+        },
+        "Codeunit91759.RunTwiceSourceWrittenBetween": {
+          "status": "fail",
+          "message": "MEASURED cell7 ok"
+        }
+      }
+    },
+    {
+      "id": "u10295-enabled-after-gotokey",
+      "issue": "https://github.com/aldevtools/BusinessCentral.AL.Runner/issues/10295",
+      "bcEvidence": "measured on BC 28.4 W1 on Linux (bc1, lethal-bugs, 2026-12-29, PR-989) with the same page and eight tests; this app keeps three of them and leaves out an unused counter. After GoToKey the action is enabled and Invoke runs it, and every GoToKey answers Yes. edge-add508f78 and edge-ea26b3cf3 keep Enabled false, so Invoke does nothing, without an error, and with SetTableView the next GoToKey answers No. R1535",
+      "rerun": ["R1535: the partner project's test that walks two key hops on a filtered page"],
+      "tests": {
+        "Codeunit91562.NoView_Small": {
+          "status": "fail",
+          "message": "MEASURED [open: 1/1 target 0 enabled false] goto(1,2)=Yes [row 1,2: 1/2 target 2 enabled true] [after hop 1: 2/1 target 0 enabled false] goto(2,3)=Yes [row 2,3: 2/3 target 3 enabled true] [after hop 2: 3/1 target 0 enabled false] goto(3,2)=Yes [end: 3/2 target 0 enabled false]"
+        },
+        "Codeunit91562.View_Small": {
+          "status": "fail",
+          "message": "MEASURED [open: 1/1 target 0 enabled false] goto(1,2)=Yes [row 1,2: 1/2 target 2 enabled true] [after hop 1: 2/1 target 0 enabled false] goto(2,3)=Yes [row 2,3: 2/3 target 3 enabled true] [after hop 2: 3/1 target 0 enabled false] goto(3,2)=Yes [end: 3/2 target 0 enabled false]"
+        },
+        "Codeunit91562.Blind_View_Small": {
+          "status": "fail",
+          "message": "MEASURED goto(1,2)=Yes goto(2,3)=Yes goto(3,2)=Yes [end: 3/2 target 0 enabled false]"
+        }
+      }
     }
   ]
 }

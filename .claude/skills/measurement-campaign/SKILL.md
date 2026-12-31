@@ -257,6 +257,9 @@ verdicts recorded, and bare `--resume` created a fresh run anyway, printed no `R
 re-measured from scratch. A resume that cannot use its target should throw. Naming the run id
 sidesteps it.
 
+**Resume an interrupted full run from the worktree that made it, and leave that worktree and the app untouched until
+the run ends** (R1523). LethAL refuses to resume a run that another LethAL made, and one changed file is another LethAL.
+
 A resumed run is admissible as a run-vs-run verdict comparison only if you decide so BEFORE seeing
 the result and name the excluded identities. It is never a valid differential input — see
 `coverage-differential`, and `recover-tier` for getting a quarantined tier back.

@@ -1482,12 +1482,10 @@ describe("PR-195: the y2-collation family", () => {
     expect(f.support).toMatch(/^table 51001 "Y2C Order Row"/m);
   });
 
-  test("InRange has the mutated shape, three calls deep: Derive -> Clean -> InRange", () => {
-    expect(f.support).toContain(
-      "exit(((Ch >= '') and (Ch <= 'Z')) or ((Ch >= '0') and (Ch <= '9')));",
-    );
+  test("IsPlain has the mutated shape, three calls deep: Derive -> Clean -> IsPlain", () => {
+    expect(f.support).toContain("exit((Ch >= '') and (Ch <= 'Z'));");
     expect(f.support).toContain("exit(Clean(Name));");
-    expect(f.support).toContain("if InRange(Ch) then");
+    expect(f.support).toContain("if IsPlain(Ch) then");
     expect(f.cells.every((c) => c.call.includes("W.Derive("))).toBe(true);
   });
 

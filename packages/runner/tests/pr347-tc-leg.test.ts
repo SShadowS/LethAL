@@ -47,16 +47,23 @@ const green = (): TcInput => ({
   tailNotices: [STABILITY],
   t0Evidence: { off: "T0_Refused off", on: "T0_Refused on" },
   notRun: {
-    "TC-off": { notRunAtBaseline: [TC_NOT_RUN_TEST], caveat: undefined, onlyAloneTests: undefined },
+    "TC-off": {
+      notRunAtBaseline: [TC_NOT_RUN_TEST],
+      caveat: undefined,
+      onlyAloneTests: undefined,
+      marks: [],
+    },
     "TC-on": {
       notRunAtBaseline: [TC_NOT_RUN_TEST],
       caveat: { survivors: 1, notRunTests: 1 },
       onlyAloneTests: 1,
+      marks: ['IsSmall {"onlyAloneAfter":["Tailcut Tests.T0_Refused"]}'],
     },
     "TC-alone": {
       notRunAtBaseline: [TC_NOT_RUN_TEST],
       caveat: { survivors: 2, notRunTests: 1 },
       onlyAloneTests: undefined,
+      marks: [],
     },
   },
 });
@@ -261,6 +268,20 @@ describe("PR-347 leg TC: the judge", () => {
       ]);
   });
 
+  // Red: drop the check.
+  test("(f) R1530: TC-on's one mark names T0; a mark without the name, another cause, or a mark in another session fails", () => {
+    for (const [s, marks] of [
+      ["TC-on", []],
+      ["TC-on", ["IsSmall {}"]],
+      ["TC-on", ['IsSmall {"reachedBy":["Tailcut Tests.T0_Refused"]}']],
+      ["TC-alone", ['IsSmall {"onlyAloneAfter":["Tailcut Tests.T0_Refused"]}']],
+    ] as const) {
+      const [fail = "", ...more] = judgeTailcutLeg(withNotRun(s, { marks }));
+      expect(more).toEqual([]);
+      expect(fail).toStartWith(`TC: ${s} marked survivors are ${marks.join("; ") || "none"}, `);
+    }
+  });
+
   // Red: drop the (d) loop.
   test("(d) a tail kill without the note is named", () => {
     const fails = judgeTailcutLeg(
@@ -276,8 +297,10 @@ describe("PR-347 leg TC: the judge", () => {
 
 describe("R1522: a leg whose refused test is served says that it has no subject", () => {
   // Red: return undefined from lostSubject, or drop a session from REFUSED_SUBJECT.
-  test("each TC and TS session fails by name when its test ran; refused, it passes; other legs have no subject", () => {
-    expect(Object.keys(REFUSED_SUBJECT).sort()).toEqual([...TC_SESSIONS, ...TS_SESSIONS].sort());
+  test("each TC, TS and SA session fails by name when its test ran; refused, it passes; other legs have no subject", () => {
+    expect(Object.keys(REFUSED_SUBJECT).sort()).toEqual(
+      [...TC_SESSIONS, ...TS_SESSIONS, "SA"].sort(),
+    );
     for (const [leg, subject] of Object.entries(REFUSED_SUBJECT)) {
       for (const served of [undefined, [], ["Other Tests.X"]])
         expect(lostSubject(leg, served)).toStartWith(`${leg}: this build serves ${subject}, `);

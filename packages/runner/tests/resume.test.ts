@@ -50,7 +50,7 @@ import {
 import type { ResumeIndex, SessionFingerprintInput } from "../src/resume";
 import { RUNNER_DISAGREEMENT_NOTE } from "../src/runner-disagreement";
 import { serializeKey } from "../src/selection";
-import { ResultsStore } from "../src/store";
+import { ResultsStore, VERIFY_BACKEND } from "../src/store";
 import type { MutantVerdictRow } from "../src/store";
 import { recheckTargetsOf } from "../src/withheld-recheck";
 import { BaselineWorkDateUnstableError, WorkDateGuard } from "../src/workdate-guard";
@@ -59,6 +59,7 @@ import type { Trace } from "./helpers/characterize";
 import { buildFakeAppWithEntries } from "./helpers/fake-app";
 import { fakeMicrosoftMode } from "./helpers/microsoft-mode";
 import {
+  ONE_SERVER,
   SERVED_BC_BUILD,
   TEST_APP,
   servedIsInstalled,
@@ -165,7 +166,7 @@ async function makeProjectRaw(opts: { secondFile?: boolean } = {}) {
   await Bun.write(join(projectDir, "app.json"), APP_JSON);
   await Bun.write(join(testDir, "SandboxTests.Codeunit.al"), TEST_AL);
   await Bun.write(join(testDir, "app.json"), testAppJson());
-  return { projectDir, testDir, instrumentedDir };
+  return { projectDir, testDir, instrumentedDir, ...ONE_SERVER };
 }
 
 /** C02-02: `n` random bytes as lowercase hex, the same shape a real artifactId/sha256 takes. */
@@ -360,8 +361,9 @@ function sameSource(index: ResumeIndex): ResumeIndex {
   return {
     ...index,
     carryRule: {
-      recorded: { hash: "same", twins: null, dependencyHash: "dep" },
+      recorded: { hash: "same", twins: null, dependencyHash: "dep", sameAppFiles: true },
       current: { hash: "same", twins: new Set(), dependencyHash: "dep", refused: new Set() },
+      sameTimeLimit: true,
     },
   };
 }
@@ -409,13 +411,13 @@ describe("PR-505: recordedVerdictOf finds a recorded verdict by key or by rule 2
       identityOrdinal: 5,
       memberHash: "mh",
     } as MutantManifestEntry;
-    expect(recordedVerdictOf(index, atKey)).toBe("survived");
+    expect(recordedVerdictOf(index, atKey)?.verdict).toBe("survived");
     const moved = {
       ...manifestEntry("h1"),
       identityOrdinal: 0,
       memberHash: "mh",
     } as MutantManifestEntry;
-    expect(recordedVerdictOf(index, moved)).toBe("survived");
+    expect(recordedVerdictOf(index, moved)?.verdict).toBe("survived");
     const noMember = { ...manifestEntry("h1"), identityOrdinal: 0 } as MutantManifestEntry;
     expect(recordedVerdictOf(index, noMember)).toBeUndefined();
   });
@@ -1144,6 +1146,8 @@ describe("ResultsStore resume queries (R47)", () => {
     });
     expect(store.mutantVerdicts(id)).toEqual([
       {
+        rowId: 1,
+        line: 3,
         astHash: "h",
         codeunitName: "C",
         procedureName: "Post",
@@ -2470,6 +2474,77 @@ describe("runSession --resume (R47)", () => {
     expect(resumed.resumedFrom?.carriedMutants).toBe(1);
   });
 
+  // Red: drop the `passedOver` emit, or the `passedOverSince(0)` refusal, in `resolveResume`.
+  test("R1545: a newer unfinished run that --resume passes over is named, as a warning and in the refusal", async () => {
+    const dirs = await makeProject();
+    const store = new ResultsStore(":memory:");
+    const only = ["SandboxLogic.Codeunit.al"];
+    const go = async (abort: boolean, o: { only?: string[]; resume?: "last" }) => {
+      const passed: string[] = [];
+      const report = await runSession({
+        backend: new CountingBackend("pass", abort ? 1 : undefined),
+        store,
+        ...dirs,
+        selectorIds,
+        ...o,
+        emit: [
+          (e) => {
+            if (e.type === "warning" && e.code === "resume-newer-run-passed-over")
+              passed.push(e.message);
+          },
+        ],
+      });
+      return { report, passed };
+    };
+    await go(true, { only }); // run 1
+    // Nothing to resume: the refusal keeps the general reasons (the last run may have completed) and adds run 1.
+    await expect(go(false, { resume: "last" })).rejects.toThrow(
+      /found no unfinished run to resume.*A run that COMPLETED is not resumable.* Run 1 is unfinished \(or still running\) and was passed over: it was scoped or configured differently/,
+    );
+    await go(true, {}); // run 2, newer
+    // Run 1 is found, run 2 is newer: named.
+    const older = await go(true, { only, resume: "last" });
+    expect(older.report.resumedFrom?.runId).toBe(1);
+    expect(older.passed).toHaveLength(1);
+    expect(older.passed[0]).toStartWith("[lethal] --resume takes run 1. Run 2 is unfinished");
+    // Control: the run found is the newest, so the older ones are not named.
+    await go(true, { only });
+    const newest = await go(true, { only, resume: "last" });
+    expect(newest.report.resumedFrom?.runId).toBe(4);
+    expect(newest.passed).toEqual([]);
+  });
+
+  // Red: drop `backend <> ?` from `unfinishedRunsAfter`; drop the `carries` condition of the warning.
+  test("R1545: a verify run, and an attempt without a verdict, are nothing to warn about", async () => {
+    const dirs = await makeProject();
+    const store = new ResultsStore(":memory:");
+    const codes: string[] = [];
+    const go = (abort: boolean, resume?: "last") =>
+      runSession({
+        backend: new CountingBackend("pass", abort ? 1 : undefined),
+        store,
+        ...dirs,
+        selectorIds,
+        ...(resume !== undefined ? { resume } : {}),
+        emit: [(e) => void (e.type === "warning" && codes.push(e.code))],
+      });
+    await go(true); // run 1
+    await go(true); // run 2, with a verdict
+    // `lethal verify` records its runs under its own backend and never finishes them.
+    store.db.run("UPDATE runs SET backend = ? WHERE id = 2", [VERIFY_BACKEND]);
+    store.db.run(
+      "INSERT INTO runs (project_path, backend, app_version, config_fingerprint) SELECT project_path, backend, app_version, 'other' FROM runs WHERE id = 1",
+    ); // run 3, without a verdict
+    const resumed = await go(true, "last");
+    expect(resumed.resumedFrom?.runId).toBe(1);
+    expect(codes).not.toContain("resume-newer-run-passed-over");
+    // Only the verify run is left unfinished: the refusal does not name it.
+    store.db.run("UPDATE runs SET finished_at = 'x' WHERE id <> 2");
+    const refused = await go(false, "last").catch((e: unknown) => String(e));
+    expect(refused).toContain("found no unfinished run to resume");
+    expect(refused).not.toContain("was passed over");
+  });
+
   test("--resume refuses to reuse a run scoped by different --only patterns", async () => {
     const dirs = await makeProject();
     const store = new ResultsStore(":memory:");
@@ -2722,7 +2797,8 @@ describe("C02-04 characterization", () => {
     // R495: the reader serves the package, installed at its version (CountingBackend's default):
     // it used to answer `undefined` ("cannot form the request"), whose source-tree fallback a bcdev
     // run no longer counts as proven, so it would lend no snapshot.
-    const dirs = await makeProject({ secondFile: true });
+    const { projectDir, testDir, instrumentedDir } = await makeProject({ secondFile: true });
+    const dirs = { projectDir, testDir, instrumentedDir }; // the frozen trace names no server
     const store = new ResultsStore(":memory:");
     const first = new CountingBackend("pass", undefined, 2);
     const firstReport = await runSession({
@@ -3113,6 +3189,8 @@ describe("R325: no verdict crosses an identity-scheme change", () => {
     // R443: the mark carries the numbering digest of the run it was made from (rule 1).
     const numberingDigest = first.numberingDigest;
     if (numberingDigest === undefined) throw new Error("the report records no numbering digest");
+    const { memberHash } = survivor; // R1543
+    if (memberHash === undefined) throw new Error("the survivor has no member hash");
     const run = async (identityScheme: number) => {
       const events: RunEvent[] = [];
       const report = await runSession({
@@ -3120,7 +3198,9 @@ describe("R325: no verdict crosses an identity-scheme change", () => {
         store: new ResultsStore(":memory:"),
         ...dirs,
         selectorIds,
-        equivalenceMarks: [{ key, reason: "same either way", identityScheme, numberingDigest }],
+        equivalenceMarks: [
+          { key, reason: "same either way", identityScheme, numberingDigest, memberHash },
+        ],
         emit: [(e) => events.push(e)],
       });
       return { report, events };
@@ -3731,6 +3811,7 @@ describe("R318: the scheme bump retires verdicts attributed the old way", () => 
       projectDir: join(root, "app"),
       testDir: join(root, "tests"),
       instrumentedDir: join(root, "instr"),
+      ...ONE_SERVER,
     };
     await Bun.write(join(dirs.projectDir, "Repro.Codeunit.al"), R318_R3_TARGET);
     await Bun.write(join(dirs.projectDir, "app.json"), APP_JSON);
@@ -3905,6 +3986,7 @@ describe("R318: the scheme bump retires verdicts attributed the old way", () => 
             reason: "same either way",
             identityScheme,
             preprocessorSymbols: ["R318A"],
+            ...(survivor.memberHash !== undefined ? { memberHash: survivor.memberHash } : {}), // R1543
             ...(first.numberingDigest !== undefined
               ? { numberingDigest: first.numberingDigest }
               : {}),
@@ -4157,7 +4239,7 @@ describe("R389: no verdict or baseline crosses a closed-world guard flip", () =>
     return dirs;
   };
   const session = (
-    dirs: Awaited<ReturnType<typeof project>>,
+    dirs: Pick<Awaited<ReturnType<typeof project>>, "projectDir" | "testDir" | "instrumentedDir">,
     store: ResultsStore,
     backend: CountingBackend,
     extra: Partial<Parameters<typeof runSession>[0]> = {},
@@ -4291,7 +4373,9 @@ describe("R389: no verdict or baseline crosses a closed-world guard flip", () =>
     (store.db.query("SELECT MAX(id) AS id FROM runs").get() as { id: number }).id;
   /** The crash: run 1 on SERVER, count 0, batch 1 aborted, killed at its confirmation. */
   const crashed = async (kills = 1) => {
-    const dirs = await project(true);
+    // Without `ONE_SERVER`: each test names its own server, or none.
+    const { projectDir, testDir, instrumentedDir } = await project(true);
+    const dirs = { projectDir, testDir, instrumentedDir };
     const store = new KilledAtConfirm(":memory:", kills);
     await expect(session(dirs, store, new GuardBackend(() => 0, 2), onServer())).rejects.toThrow(
       "killed before confirmation",
@@ -7726,7 +7810,14 @@ describe("PR-561: history lends only on the same BC build and control version", 
     expect(first.counts.survived).toBeGreaterThan(0);
     return { dirs, store, first };
   }
-  async function history(r: Awaited<ReturnType<typeof finishedRun>>, backend: CountingBackend) {
+  async function history(
+    r: {
+      store: ResultsStore;
+      dirs: Pick<Parameters<typeof runSession>[0], "projectDir" | "testDir" | "instrumentedDir">;
+    },
+    backend: CountingBackend,
+    extra: Partial<Parameters<typeof runSession>[0]> = {},
+  ) {
     const events: RunEvent[] = [];
     const report = await runSession({
       backend,
@@ -7735,12 +7826,14 @@ describe("PR-561: history lends only on the same BC build and control version", 
       selectorIds,
       skipKnownSurvivors: true,
       emit: [(e: RunEvent) => events.push(e)],
+      ...extra,
     });
+    const said = (code: string) =>
+      events.flatMap((e) => (e.type === "warning" && e.code === code ? [e.message] : []));
     return {
       known: report.mutants.filter((m) => m.verdict === "known-survivor").length,
-      warned: events.flatMap((e) =>
-        e.type === "warning" && e.code === "history-bc-build-changed" ? [e.message] : [],
-      ),
+      warned: said("history-bc-build-changed"),
+      server: said("history-server-changed"),
     };
   }
   const OTHER_BUILD = "28.4.53241.99999";
@@ -7808,6 +7901,47 @@ describe("PR-561: history lends only on the same BC build and control version", 
     expect(h.known).toBe(0);
     expect(h.warned[0]).toContain("BC build not recorded");
     expect(h.warned[0]).toContain("BC build unknown");
+  });
+
+  // R1555: likewise only from a run on this session's own server.
+  const HERE = "http://one-server|BC";
+
+  test("R1555: the same server, written another way, lends with no warning", async () => {
+    const r = await finishedRun();
+    const h = await history(r, new CountingBackend(), { resourceServer: "HTTP://One-Server/" });
+    expect(h.known).toBe(r.first.counts.survived);
+    expect(h.server).toEqual([]);
+  });
+
+  test.each([
+    ["server", { resourceServer: "http://other" }, "http://other|BC"],
+    ["instance", { resourceServerInstance: "BC2" }, "http://one-server|BC2"],
+  ])("R1555: another %s lends nothing and names both servers", async (_what, extra, now) => {
+    const r = await finishedRun();
+    const h = await history(r, new CountingBackend(), extra);
+    expect(h.known).toBe(0);
+    expect(h.server).toHaveLength(1);
+    expect(h.server[0]).toContain(`was measured on BC server ${HERE},`);
+    expect(h.server[0]).toContain(`this session runs on BC server ${now}.`);
+    expect(h.server[0]).toContain(`none of its ${r.first.counts.survived} survivor(s) is skipped`);
+    expect(h.server[0]).toContain("one results store per server (--db)");
+  });
+
+  test("R1555: a server unknown on either side, or on both, lends nothing", async () => {
+    const r = await finishedRun();
+    const { projectDir, testDir, instrumentedDir } = r.dirs;
+    const noServer = { store: r.store, dirs: { projectDir, testDir, instrumentedDir } };
+    const unknownNow = await history(noServer, new CountingBackend());
+    expect(unknownNow.known).toBe(0);
+    expect(unknownNow.server[0]).toContain(`${HERE}, and this session runs on BC server (unknown)`);
+    r.store.db.run("UPDATE runs SET resource_key = NULL");
+    const unknownBoth = await history(noServer, new CountingBackend());
+    expect(unknownBoth.known).toBe(0);
+    expect(unknownBoth.server).toHaveLength(1);
+    r.store.db.run("UPDATE runs SET resource_key = NULL");
+    const unknownThen = await history(r, new CountingBackend());
+    expect(unknownThen.known).toBe(0);
+    expect(unknownThen.server[0]).toContain("BC server (not recorded)");
   });
 });
 

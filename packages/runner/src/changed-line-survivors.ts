@@ -6,7 +6,7 @@ import { BCDEV_CLIENT } from "./backend";
 import { isClientFencedMode } from "./backend";
 import { CLIENT_NO_COVERAGE_TEXT } from "./client-mode";
 import { SURVIVING_VERDICTS } from "./equivalence-marks";
-import { notRunLine } from "./not-run-survivors";
+import { notRunLine, refusedMarkLines, survivorMark } from "./not-run-survivors";
 import { mutantRef } from "./report";
 import type { MutantOutcome, SessionReport } from "./report";
 
@@ -39,10 +39,16 @@ export interface ChangedLineSurvivors {
   readonly apart: readonly ApartSurvivor[];
   /** Counted survivors with a covering test whose al-runner flag is unknown or unrecorded (v3 only). */
   readonly unknownFlagCount: number;
+  /** R1530: how many of `counted` are marked as possibly false. They count. */
+  readonly markedCount: number;
+  /** R1550: how many of `counted` this run did not measure but took from earlier runs, and which; absent when none. */
+  readonly reused?: string;
   /** Set when the run stopped early (quarantine or time budget): the lists are not complete. */
   readonly partial?: string;
   /** PR-381 (R1197): `notRunLine` of the run, shown under the counted survivors; absent when nothing to say. */
   readonly notRun?: string;
+  /** R1530: `refusedMarkLines` of the run; empty when no test was refused. */
+  readonly refusedMarks: readonly string[];
   /** PR-479: `CLIENT_NO_COVERAGE_TEXT`, set on a bcdev-client report: its survivors may be mutants no test reached. */
   readonly clientNoCoverage?: string;
 }
@@ -65,6 +71,7 @@ export type ReportView = {
     | "notRunAtBaseline"
     | "survivorsBesideUnrunTests"
     | "testsOnly"
+    | "changedTests"
   >
 >;
 
@@ -113,6 +120,8 @@ export function changedLineSurvivors(
   const apart: ApartSurvivor[] = [];
   const accepted: AcceptedSurvivor[] = [];
   let unknownFlagCount = 0;
+  let markedCount = 0;
+  const reused: MutantOutcome[] = [];
   for (const m of report.mutants ?? []) {
     if (!SURVIVING_VERDICTS.has(m.verdict)) continue;
     const row = {
@@ -132,6 +141,8 @@ export function changedLineSurvivors(
     if (reasons.length === 0) {
       counted.push(row);
       if (v3 && m.coveringTests.some(isUnknown)) unknownFlagCount++;
+      if (survivorMark(m) !== undefined) markedCount++;
+      if (m.carried === true || m.verdict === "known-survivor") reused.push(m);
     } else apart.push({ ...row, reasons });
   }
   const stopped =
@@ -147,6 +158,10 @@ export function changedLineSurvivors(
     accepted: accepted.sort(byFileLineCode),
     apart: apart.sort(byFileLineCode),
     unknownFlagCount,
+    markedCount,
+    ...(reused.length > 0 ? { reused: reusedLine(reused) } : {}),
+    refusedMarks:
+      report.backend !== undefined ? refusedMarkLines({ ...report, backend: report.backend }) : [],
     ...(stopped !== undefined ? { partial: stopped } : {}),
     ...(notRun !== undefined ? { notRun } : {}),
     // PR-511: not on a run with client coverage on, where a survivor ran against its covering codeunits.
@@ -154,6 +169,21 @@ export function changedLineSurvivors(
       ? { clientNoCoverage: CLIENT_NO_COVERAGE_TEXT }
       : {}),
   };
+}
+
+/** R1550: "<n> of them were not measured in this run but taken from an earlier one: 2 from run 3 (2026-12-29)". */
+function reusedLine(rows: readonly MutantOutcome[]): string {
+  const byRun = new Map<string, number>();
+  const order = (m: MutantOutcome) => m.measuredIn?.runId ?? Number.MAX_SAFE_INTEGER; // not known: last
+  for (const { measuredIn } of [...rows].sort((a, b) => order(a) - order(b))) {
+    const run =
+      measuredIn === undefined
+        ? "a run that is not known"
+        : `run ${measuredIn.runId} (${measuredIn.startedAt.slice(0, 10)})`;
+    byRun.set(run, (byRun.get(run) ?? 0) + 1);
+  }
+  const from = [...byRun].map(([run, n]) => `${n} from ${run}`).join(", ");
+  return `${rows.length} of them were not measured in this run but taken from an earlier one: ${from}. They are counted`;
 }
 
 /**
@@ -169,8 +199,15 @@ export function renderChangedLineSurvivors(s: ChangedLineSurvivors, accept?: Acc
       ? `SURVIVORS ON THE CHANGED LINES (partial: ${s.partial}; the counts are not a full list)`
       : "SURVIVORS ON THE CHANGED LINES";
   const lines = ["", head, `counted: ${s.counted.length}`];
-  // The sentence counts the whole run's survivors, not only the counted ones above.
+  if (s.markedCount > 0) {
+    lines.push(
+      `${s.markedCount} of them are marked as possibly false: they are counted, so check them on BC (R1530)`,
+    );
+  }
+  if (s.reused !== undefined) lines.push(s.reused);
+  // These sentences count the whole run's survivors, not only the counted ones above.
   if (s.notRun !== undefined) lines.push(`of the whole run: ${s.notRun}`);
+  for (const l of s.refusedMarks) lines.push(`of the whole run: ${l}`);
   if (s.clientNoCoverage !== undefined) lines.push(s.clientNoCoverage);
   for (const m of s.counted) {
     lines.push(row(m));

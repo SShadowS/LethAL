@@ -3,7 +3,6 @@ import { readFileSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { tier1Operators } from "@lethal/builtin-tier1";
 import { IDENTITY_SCHEME } from "@lethal/schemata";
 import { explainFromCli, helpText, parseCliConfig } from "../src/cli";
 import { MARK_REASON_PLACEHOLDER } from "../src/equivalence-marks";
@@ -28,6 +27,7 @@ import { lateErrorReason } from "../src/late-error";
 import {
   CAVEAT_INTERPRETATIONS,
   COVERAGE_NOT_MEASURED_INTERPRETATION,
+  EQUIVALENCE_RISK_EXPLANATIONS,
   ERROR_CAUSE_INTERPRETATIONS,
   GUARD_EVIDENCE_INTERPRETATIONS,
   LATE_V3_ERROR_INTERPRETATION,
@@ -88,6 +88,7 @@ function survivorMutant(
     astHash: `hash-${code}`,
     codeunitName: "Foo Mgt.",
     operatorMajor: 1,
+    memberHash: "5".repeat(64),
   };
 }
 
@@ -422,12 +423,11 @@ function fullCoverageReport(): SessionReport {
       reason: "reader confirmed this rewrite is never read downstream",
     },
   };
-  // C02-01: `lethal.remove-assignment` is the operator whose registry entry declares
-  // "value-rewrite" (remove-assignment.ts), the only way `buildReport` can produce that risk.
+  // C02-01: `lethal.void-method-call` is the operator that puts "sort-key" on a site.
   const survivorWithRisk: MutantOutcome = {
     ...survivorMutant("M0002", "object", false, 4),
-    operatorName: "lethal.remove-assignment",
-    equivalenceRisk: "value-rewrite",
+    operatorName: "lethal.void-method-call",
+    equivalenceRisk: "sort-key",
     gapId: "G1a2b3c4d5e02",
     blockStartLine: 41,
     blockEndLine: 46,
@@ -560,6 +560,13 @@ function fullCoverageReport(): SessionReport {
       notRunTests: 17,
       sharingACodeunit: 53,
       onlyAloneTests: 29,
+      refusedTests: 13,
+      refusedTestsWithoutReach: 3,
+      refusedTestsNotTriedAlone: 7,
+      reachedByRefusedTest: 41,
+      markedForBoth: 11,
+      markedSurvivors: 59,
+      scoreIfMarkedWereKills: 0.71,
     },
     // C02-01: batch 1 published (M0001's); batch 4 (M0002) did not, and batch 6's survivor is
     // carried, so this run names no artifact for it whatever `artifacts` holds.
@@ -619,7 +626,7 @@ function fullCoverageReport(): SessionReport {
 function derivedExplainLeafPaths(): readonly string[] {
   const src = join(import.meta.dir, "..", "src");
   return typeLeafPaths({
-    files: [join(src, "explain.ts"), join(src, "interpretation.ts")],
+    files: ["explain.ts", "interpretation.ts", "not-run-survivors.ts"].map((f) => join(src, f)),
     root: "ExplainOutput",
     expectedLeafTypeNames: [
       "Caveat",
@@ -654,6 +661,13 @@ const EXPLAIN_LEAF_PATHS: readonly string[] = [
   "$.score.survivorsBesideUnrunTests.notRunTests", // [verbatim] survivorsBesideUnrunTests.notRunTests
   "$.score.survivorsBesideUnrunTests.sharingACodeunit", // [verbatim] survivorsBesideUnrunTests.sharingACodeunit
   "$.score.survivorsBesideUnrunTests.onlyAloneTests", // [verbatim] survivorsBesideUnrunTests.onlyAloneTests, PR-856
+  "$.score.survivorsBesideUnrunTests.refusedTests", // [verbatim] the same field, R1530; so are the next six
+  "$.score.survivorsBesideUnrunTests.refusedTestsWithoutReach", // [verbatim]
+  "$.score.survivorsBesideUnrunTests.refusedTestsNotTriedAlone", // [verbatim]
+  "$.score.survivorsBesideUnrunTests.reachedByRefusedTest", // [verbatim]
+  "$.score.survivorsBesideUnrunTests.markedForBoth", // [verbatim]
+  "$.score.survivorsBesideUnrunTests.markedSurvivors", // [verbatim]
+  "$.score.survivorsBesideUnrunTests.scoreIfMarkedWereKills", // [verbatim]
   "$.caveats[].caveat", // [enum] Caveat
   "$.caveats[].interpretation.meaning", // [registry]
   "$.caveats[].interpretation.entailedNegative", // [registry]
@@ -710,6 +724,8 @@ const EXPLAIN_LEAF_PATHS: readonly string[] = [
   "$.survivors[].mark.file", // [verbatim] the row's file, `/` separators
   "$.survivors[].mark.numberingDigest", // [verbatim] report.numberingDigest
   "$.survivors[].mark.fileSingleton", // [derived] report.twinSites and report.carryHidden
+  "$.survivors[].mark.memberHash", // [verbatim] the row's (R1543)
+  "$.survivors[].mark.line", // [verbatim] the row's (R1543)
   "$.survivors[].mark.preprocessorSymbols[]", // [verbatim] report.buildSymbols
   "$.markIdentityScheme", // [verbatim] report.identityScheme, or 1 when absent (R325), R265
   "$.markKeysStale.reportScheme", // [derived] markIdentityScheme, restated
@@ -858,19 +874,11 @@ describe("explain — the admissibility rule, made executable", () => {
       r.mutants.filter((m) => m.failureNote?.startsWith("not re-run on resume:") === true).length,
     );
     // C02-01: `equivalenceRisk` only on a `survived` row, `readerMark` only on `survived` or
-    // `known-survivor`, and both keyed to what `buildReport` would actually derive rather than to
-    // a value the fixture merely asserts.
-    const riskByOperator = new Map(tier1Operators.map((o) => [o.name, o.equivalenceRisk] as const));
+    // `known-survivor`. The risk must be a class an operator can put on a site today.
     for (const m of r.mutants) {
       if (m.equivalenceRisk !== undefined) {
         expect(m.verdict).toBe("survived");
-        const risk = riskByOperator.get(m.operatorName);
-        if (risk === undefined) {
-          throw new Error(
-            `no tier1 operator named ${m.operatorName}, or it declares no equivalenceRisk`,
-          );
-        }
-        expect(m.equivalenceRisk).toBe(risk);
+        expect(Object.keys(EQUIVALENCE_RISK_EXPLANATIONS)).toContain(m.equivalenceRisk);
       }
       if (m.readerMark !== undefined) {
         expect(["survived", "known-survivor"]).toContain(m.verdict);
@@ -976,12 +984,19 @@ describe("explain — the admissibility rule, made executable", () => {
     expect(out.score.scoreDescribes).toBe(report.validity.scoreDescribes);
     expect(out.score.reliability).toBe(report.validity.reliability);
     expect(out.score.mutationScore).toBe(report.mutationScore);
-    // PR-381, PR-856: the four counts are copied, each from its own field.
+    // PR-381, PR-856, R1530: the counts are copied, each from its own field.
     expect(out.score.survivorsBesideUnrunTests).toEqual({
       survivors: 91,
       notRunTests: 17,
       sharingACodeunit: 53,
       onlyAloneTests: 29,
+      refusedTests: 13,
+      refusedTestsWithoutReach: 3,
+      refusedTestsNotTriedAlone: 7,
+      reachedByRefusedTest: 41,
+      markedForBoth: 11,
+      markedSurvivors: 59,
+      scoreIfMarkedWereKills: 0.71,
     });
     // The five that were swappable. Asserted as one object so a swap between any pair shows as a
     // diff rather than as five independent equalities anyone could add four of.
@@ -1102,6 +1117,8 @@ describe("explain — the admissibility rule, made executable", () => {
         file: m.file,
         numberingDigest: report.numberingDigest ?? "",
         fileSingleton: m.mutantCode !== "M0002",
+        memberHash: "5".repeat(64), // R1543
+        line: m.line,
         preprocessorSymbols: report.buildSymbols ?? [],
       })),
     );
@@ -2575,9 +2592,20 @@ describe("lethal explain — CLI", () => {
   }
 
   test("R265: each survivor's mark key is printed under it on stderr, and stdout stays JSON", async () => {
-    const report = reportFixture({ identityScheme: IDENTITY_SCHEME });
+    const report = reportFixture({
+      identityScheme: IDENTITY_SCHEME,
+      numberingDigest: "a".repeat(64),
+      twinSites: [],
+      carryHidden: { tuples: [], files: [] },
+    });
     const { out, err } = await runCli(JSON.stringify(report));
     const printed = JSON.parse(out) as { survivors: { mutantCode: string; markKey: string }[] };
+    // R1543: a survivor without a hash of its member has no mark, and the console says why.
+    const bare = report.mutants.map(({ memberHash: _, ...m }) => m);
+    const without = await runCli(JSON.stringify({ ...report, mutants: bare }));
+    const why = without.err.filter((l) => l.startsWith("  no mark for this survivor: "));
+    expect(why).toHaveLength(2);
+    expect(why[0]).toContain("`#if` splits");
     expect(printed.survivors).toHaveLength(2);
     expect(err[0]).toBe(
       `mark keys below take "identityScheme": ${IDENTITY_SCHEME} in the marks file`,

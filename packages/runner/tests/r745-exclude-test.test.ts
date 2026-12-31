@@ -18,7 +18,7 @@ import { type SessionConfig, runSession } from "../src/orchestrator";
 import { CAVEAT_INTERPRETATIONS, type SessionReport, renderConsole } from "../src/report";
 import { sessionFingerprint } from "../src/resume";
 import { ResultsStore } from "../src/store";
-import { servesTestApp } from "./helpers/proven-test-app";
+import { ONE_SERVER, servesTestApp } from "./helpers/proven-test-app";
 import { removeScratchDirs } from "./helpers/scratch";
 
 const TARGET_AL = `codeunit 79000 "Sandbox Logic"
@@ -169,6 +169,7 @@ const session = (
     instrumentedDir: join(root, `instr-${++n}`),
     selectorIds: { selectorId: 50147, controlId: 50148, tableId: 50149 },
     emit: [(e) => events.push(e)],
+    ...ONE_SERVER,
     ...extra,
   });
 

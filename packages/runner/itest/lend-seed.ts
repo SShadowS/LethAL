@@ -145,6 +145,8 @@ export function seedRunFrom(store: ResultsStore, fromRunId: number, o: SeedOverr
     ...(src.bcBuild !== null ? { bcBuild: src.bcBuild } : {}),
     ...(src.controlVersion !== null ? { controlVersion: src.controlVersion } : {}),
   });
+  // R1548: and what it was built and measured with (R1523), or a clone lends nothing at all.
+  if (src.buildInputs !== null) store.setBuildInputs(id, src.buildInputs);
   if (o.rows !== false) {
     const rows = storedMutants(store, fromRunId).filter(
       (r) => o.keepKeys === undefined || o.keepKeys.has(rowKey(r)),

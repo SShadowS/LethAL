@@ -2,12 +2,13 @@
 // of procedure scopes, the per-mutant table equal to N = 1 under a forced interleaving, and the stop
 // rule. The backend is a scripted fake with lane views; "time" is a count of event-loop turns.
 import { afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { initParser } from "@lethal/engine";
 import {
   AlRunnerV3DependencySkippedError,
+  AlRunnerV3InputChangedError,
   AlRunnerV3ServeFallbackWarmupError,
   AlRunnerV3ServeStopUnsetError,
   AlRunnerV3UnprovenBatchError,
@@ -22,10 +23,13 @@ import type {
 } from "../src/backend";
 import { QUARANTINED_EXIT_CODE, exitCodeForReport } from "../src/cli";
 import type { RunEvent } from "../src/events";
+import { ServiceFolders } from "../src/extracted-builds";
 import { type SessionConfig, runSession } from "../src/orchestrator";
 import type { SessionReport } from "../src/report";
 import { SessionUnsafeError } from "../src/session-safety";
 import { ResultsStore } from "../src/store";
+import { WatchedFolders } from "../src/watched-folders";
+import { withExtractedBuilds } from "./helpers/extracted-builds";
 import { removeScratchDirs } from "./helpers/scratch";
 
 // Three procedures, two comparisons each, so each scope holds several mutants. The procedure of a mutant
@@ -1328,6 +1332,115 @@ describe("PR-99: the split prefetch, through a session", () => {
       expect(errorBatches(r)).toEqual([1]);
       expect(r.quarantined?.reason).toContain("row(s) of batch 1.");
       expect(r.quarantined?.reason).not.toContain("After it");
+    });
+
+  // R1526: the backend's own folders (`probingFolders`) are what the session records; the stop itself is the backend's.
+  // Red: let the session check them too (`assemblies` becomes null, and no later run can use batch 0).
+  for (const stopped of [false, true])
+    test(`R1526: a DLL replaced in batch 1${stopped ? ", in a run that a signal stops" : ""}: batch 0 stands, and a resume carries it only with the old DLL`, async () => {
+      const root = await twoBatches();
+      const net = join(root, "netpackages");
+      const dll = join(net, "Calc.dll");
+      await Bun.write(dll, "old");
+      const stubWith = (script: ConstructorParameters<typeof ParStub>[0]) => {
+        const folders = new WatchedFolders([net]);
+        return Object.assign(new ParStub(script), {
+          probingFolders: () => folders,
+          proveBatchEnd: async () => {
+            const files = await folders.changed(true);
+            if (files.length > 0) throw new AlRunnerV3InputChangedError(files.join(), true);
+          },
+        });
+      };
+      let signal: () => void = () => {};
+      let calls = 0;
+      const stub: ReturnType<typeof stubWith> = stubWith({
+        throwAt: () => {
+          if (stub.deploys === 2) {
+            writeFileSync(dll, "new");
+            calls += 1;
+            if (stopped && calls === 5) signal(); // some of the batch's mutants are scored by then
+          }
+          return undefined;
+        },
+      });
+      const store = new ResultsStore(":memory:");
+      const base = { store, maxGuardsPerBatch: 1, assemblyProbingPaths: [net] };
+      const r = await quiet(() =>
+        session(root, stub, {
+          ...base,
+          registerStopSignal: (onSignal) => {
+            signal = onSignal;
+            return () => {};
+          },
+        }),
+      );
+      expect(r.mutants.some((m) => m.batchIndex === 0 && m.verdict === "killed")).toBe(true);
+      expect(errorBatches(r)).toEqual([1]);
+      expect(r.quarantined?.reason).toContain("Calc.dll (changed)");
+      expect(r.timeBudget?.stoppedBySignal === true).toBe(stopped);
+      const recorded = store.getRun(1)?.buildInputs?.assemblies;
+      expect(recorded).toMatch(/^[0-9a-f]{64}$/);
+
+      const other = await session(root, stubWith({}), { ...base, resume: 1 });
+      expect(other.resumedFrom).toBeUndefined();
+      await Bun.write(dll, "old");
+      const again = await session(root, stubWith({}), { ...base, resume: 1 });
+      expect(again.resumedFrom?.carriedMutants).toBe(
+        r.mutants.filter((m) => m.batchIndex === 0).length,
+      );
+    });
+
+  // R1536: the folder is read by content only once, at the end of the run. Red: `services.changed(false)` there, or no check.
+  for (const changed of [false, true])
+    test(`R1536: a DLL of the extracted BC build ${changed ? "changed with its old stamp kept: found at the end, and nothing is lent from the run" : "that did not change: the run lends"}`, async () => {
+      await withExtractedBuilds(async ({ extract }) => {
+        const root = await twoBatches();
+        const own = await extract("28.4.1.1", { "Answer.dll": "old" });
+        const stubWith = (script: ConstructorParameters<typeof ParStub>[0]) => {
+          const services = new ServiceFolders("28.4.1.1", []);
+          // The file system cannot keep an old stamp here, so the check is told that no stamp ever moves.
+          const { watched } = services as unknown as { watched: WatchedFolders };
+          Object.assign(watched, { stamp: () => "still" });
+          return Object.assign(new ParStub(script), {
+            serviceFolders: () => services,
+            proveBatchEnd: async () => {
+              expect(await services.changed(false)).toEqual([]); // by stamps nothing is seen
+            },
+          });
+        };
+        const stub: ReturnType<typeof stubWith> = stubWith({
+          throwAt: () => {
+            if (changed && stub.deploys === 2) writeFileSync(join(own, "Answer.dll"), "new");
+            return undefined;
+          },
+        });
+        const store = new ResultsStore(":memory:");
+        const events: RunEvent[] = [];
+        const base = { store, maxGuardsPerBatch: 1 };
+        const r = await quiet(() =>
+          session(root, stub, { ...base, emit: [(e) => events.push(e)] }),
+        );
+        expect(errorBatches(r)).toEqual([]);
+        const inputs = store.getRun(1)?.buildInputs;
+        const said = events.filter(
+          (e) => e.type === "warning" && e.code === "build-inputs-changed-during-run",
+        );
+        if (changed) {
+          expect(inputs).toMatchObject({ dotnetHost: null, appFiles: null });
+          expect(said).toEqual([
+            expect.objectContaining({
+              message: expect.stringContaining("No later run takes anything over from it."),
+            }),
+          ]);
+        } else {
+          expect(inputs?.dotnetHost).toMatch(/^[0-9a-f]{64}$/);
+          expect(said).toHaveLength(0);
+        }
+        store.db.run("UPDATE runs SET finished_at = NULL"); // so that a resume may ask for it
+        const later = await quiet(() => session(root, stubWith({}), { ...base, resume: 1 }));
+        expect(later.resumedFrom === undefined).toBe(changed);
+      });
     });
 
   // Red: do not add to a latched session's first reason.

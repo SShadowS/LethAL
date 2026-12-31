@@ -14,6 +14,7 @@
  * A process-private store (a `mkdtemp` scratch directory) needs neither; `latestRunId` stays for those.
  */
 import { linkSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { runOutputPaths } from "../src/cli";
 import { ResultsStore } from "../src/store";
 
 export class FixtureStoreHeldError extends Error {
@@ -178,6 +179,11 @@ export function holdFixtureStore(
 
 export interface FixtureStore {
   readonly store: ResultsStore;
+  /**
+   * R1551: the store's own files, which lie in the fixture project. A gate passes them as `runSession`'s `excludeOutputs`,
+   * as the CLI does for `--db`; else the run counts them as app files, and warns that they changed (R1523).
+   */
+  readonly outputs: readonly string[];
   /** The one run this gate's session made: exactly one run newer than the open's mark, else a throw naming them. */
   ownRunId(): number;
   close(): void;
@@ -195,6 +201,7 @@ export function openFixtureStore(storePath: string): FixtureStore {
   ).id;
   return {
     store,
+    outputs: [...runOutputPaths({ dbPath: storePath }), `${storePath}.itest-holder`],
     ownRunId() {
       const ids = (
         store.db.query("SELECT id FROM runs WHERE id > ? ORDER BY id").all(mark) as { id: number }[]

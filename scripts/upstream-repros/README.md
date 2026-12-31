@@ -125,6 +125,15 @@ which upstream folded into the closed #9656. BC's figures are measured on BC 28.
 - The two Guid shapes are separate apps: a refused test marks the later tests of its app ("ran after refused test"), and that
   would hide the guard.
 
+## Coverage (R1522, R1535)
+
+Two entries, 10 tests (259 in all). BC's result is measured for each.
+- `u8721-modify-after-failed-insert` (#8721, closed): a record copied from another row, an `Insert` that fails because the key
+  exists, then `Modify(true)` without a `Find`. 7 tests, each in its own codeunit. All seven match BC on edge-add508f78: a guard,
+  because the old fault gave a wrong kill (R1522).
+- `u10295-enabled-after-gotokey` (#10295, open): an action whose `Enabled` is a page variable that `OnAfterGetRecord` sets. After
+  `GoToKey`, al-runner still has the old value, so `Invoke` does nothing. 3 tests, and all three differ on edge-add508f78.
+
 ## Coverage (R-997)
 
 In the set (13 repros, 44 tests, about 50 s for both builds): #7811, #7812, #7818, #7819, #7853, #7854, #7922, #8006, #8027,

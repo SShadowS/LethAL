@@ -6,6 +6,8 @@
       "file": "src/HardenLogic.Codeunit.al",
       "numberingDigest": "b17c8faacb985dcbe560b8e226aca00810c859c32084d4985361c09f3f2be9a7",
       "fileSingleton": true,
+      "memberHash": "0552bdae8af30b1f77ef771c5084f47afd211e67ec4d1fe1769277c1e17be9b0",
+      "line": 40,
       "reason": "Equivalent: Bonus is a local, AL sets every local to its default (0) on each call, and nothing reads Bonus before `Bonus := 0`, so deleting the statement changes no observable value. Planted by C02-03; see fixtures/README.md, sandbox-harden.",
       "markedBy": "C02-03",
       "markedOn": "2026-09-25"

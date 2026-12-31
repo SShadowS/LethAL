@@ -103,15 +103,22 @@ const PATTERN_ALLOWED: Record<string, { readonly fn: string; readonly why: strin
     fn: "readAlRunnerCache",
     why: "one-level stat of named build folders",
   },
+  // R1536: it asks about folders BcContainerHelper names, one by one, linked ones too; Add-ins is walked with walk.ts.
+  "packages/runner/src/extracted-builds.ts": {
+    fn: "isDir",
+    why: "one-level stat of named artifact folders",
+  },
 };
 
-/** `text` without the top-level function `fn` (from its declaration to the next column-0 `}`).
+/** `text` without the top-level function `fn` (from its declaration to the next column-0 `}`, or `};` for a `const`).
  *  A missing function is a stale exemption: it throws. */
 function withoutFunction(text: string, fn: string): string {
-  const start = text.search(new RegExp(`\\bfunction ${fn}\\s*\\(`));
-  const end = start < 0 ? -1 : text.indexOf("\n}\n", start);
+  const declared = new RegExp(`\\b(?:function ${fn}\\s*\\(|const ${fn} = )`).exec(text);
+  const start = declared?.index ?? -1;
+  const close = declared?.[0].startsWith("const") ? "\n};\n" : "\n}\n";
+  const end = start < 0 ? -1 : text.indexOf(close, start);
   if (start < 0 || end < 0) throw new Error(`walk-guard exemption names a missing function ${fn}`);
-  return text.slice(0, start) + text.slice(end + 3);
+  return text.slice(0, start) + text.slice(end + close.length);
 }
 
 describe("R631 walk guard: the detectors", () => {

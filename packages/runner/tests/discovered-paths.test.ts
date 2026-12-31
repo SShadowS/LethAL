@@ -239,7 +239,8 @@ test("5. sandbox-data's manifest is byte-identical from a `\\`-keyed snapshot an
   // PR-588: call/foreach/exit joined the measured list (was 83655a6d...).
   // R14: `ClassifyLevel`'s `empty-block` astHash, the only change (was d67ffd90...e669).
   // R1521: `memberHash` holds where the member stands, the only change (was 97edace5...9e41).
-  const pinned = "083adc88dacfd9088d8700a91a975e500f75f700959e038cd70248b3d2fa94f7";
+  // R1564: two deleted `SetLoadFields` gain `equivalenceRisk`, the only change (was 083adc88...94f7).
+  const pinned = "03d42a6fcbd42224f54d481242ddc349a27603af84289a94a72369c8d492fbfe";
   // PR-209: `pinned` is the OLD default set's hash (`--profile slim`).
   expect(
     await hashOf(await generateMutationSet(fixtureDir, { ...SLIM_OPTIONS, emit: () => {} })),

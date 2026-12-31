@@ -50,6 +50,7 @@ count must equal the number of sites it claims. An unclaimed site, or a count th
 | packages/runner/src/changed-line-survivors.ts | import { BCDEV_CLIENT } | 1 | new-arm | import |
 | packages/runner/src/changed-line-survivors.ts | const v3 = report.backend === "al-runner-v3" | 1 | same-as-bcdev | only v3 puts a survivor apart |
 | packages/runner/src/changed-line-survivors.ts | report.backend === BCDEV_CLIENT | 1 | new-arm | the survivor list carries the client-no-coverage text |
+| packages/runner/src/changed-tests-session.ts | if (backend !== "al-runner-v3") | 1 | refuse:ChangedTestsRefusedError | `--changed-tests` runs on v3 only |
 | packages/runner/src/client-mode.ts | "bcdev" section has no | 1 | unreachable | an error text |
 | packages/runner/src/confirm.ts | import { type BackendKind, isBcdev } | 1 | same-as-bcdev | import |
 | packages/runner/src/confirm.ts | r.backend !== "al-runner-v3" | 1 | refuse:ConfirmInputNotV3Error | a client report is not a --confirm-from input |
@@ -66,7 +67,7 @@ count must equal the number of sites it claims. An unclaimed site, or a count th
 | packages/runner/src/orchestrator.ts | caps.kind === "al-runner-v3" // PR-556 v3Settings | 1 | unreachable | v3Settings is recorded for a v3 run only; a client run has none |
 | packages/runner/src/orchestrator.ts | const sessionBuild = isBcServer(caps.kind) | 1 | same-as-bcdev | PR-559: a client run records its BC build and control version as bcdev does |
 | packages/runner/src/orchestrator.ts | cfg.lease !== undefined && isBcServer(caps.kind) ? { build: sessionBuild } | 1 | unreachable | PR-559: the resume binding; a client run cannot be resumed (ClientNeverMixedError) |
-| packages/runner/src/orchestrator.ts | ...(isBcServer(caps.kind) ? { bcBuild: sessionBuild } : {}) | 1 | same-as-bcdev | PR-561: history lends within the client side only (PR-479), and only on the same BC build, as bcdev |
+| packages/runner/src/orchestrator.ts | ...(isBcServer(caps.kind) ? { server: { resourceKey }, bcBuild: sessionBuild } : {}) | 1 | same-as-bcdev | R1555, PR-561: history lends within the client side only (PR-479), and only on the same server and BC build, as bcdev |
 | packages/runner/src/orchestrator.ts | const stalePartRefused: ReadonlyMap<string, string> = isBcServer(caps.kind) | 1 | same-as-bcdev | R1486: BC refreshes a page part after a host field edit; the stale-part refusal is for al-runner only |
 | packages/runner/src/cli.ts | throw new HybridBackendNotBcdevError(backendArg) | 1 | refuse:HybridBackendNotBcdevError | --hybrid-from needs headless bcdev (PR-556) |
 | packages/runner/src/doctor.ts | runCheck("al-runner-v3" | 1 | unreachable | the v3 check |
@@ -94,6 +95,7 @@ count must equal the number of sites it claims. An unclaimed site, or a count th
 | packages/runner/src/report.ts | runnerBuild !== undefined && caps.kind === "al-runner-v3" | 1 | same-as-bcdev | v3 build stamp |
 | packages/runner/src/report.ts | if (isBcdevClient(input.caps.kind)) { | 1 | new-arm | the client-no-coverage caveat (coverage off only) and client-mode-risks (every bcdev-client report) |
 | packages/runner/src/report.ts | input.caps.kind === "al-runner-v3" \|\| isBcServer(input.caps.kind) | 1 | same-as-bcdev | notRunAtBaseline is filled |
+| packages/runner/src/report.ts | input.caps.kind === "al-runner-v3" && input.refusedAtBaseline !== undefined | 1 | same-as-bcdev | the refused tests' counts are v3 only (R1530) |
 | packages/runner/src/report.ts | isBcServer(input.caps.kind) && | 1 | new-arm | nondebuggable-no-coverage: a BC server with coverage on, so a client-fenced run too (PR-511 amendment 4 item 6) |
 | packages/runner/src/report.ts | sessionKind.backendSessionKind !== | 1 | new-arm | session-kind-mismatch follows the client kind |
 | packages/runner/src/session-kind.ts | export function backendSessionKind( | 1 | new-arm | returns "client" for bcdev-client |
@@ -129,7 +131,7 @@ count must equal the number of sites it claims. An unclaimed site, or a count th
 | packages/runner/src/orchestrator.ts | if (caps.kind === "al-runner-v3" && workers > 1) | 1 | same-as-bcdev | v3 lanes |
 | packages/runner/src/orchestrator.ts | caps.kind === "al-runner-v3" | 1 | new-arm | the collapse is gone: a client run stores its own name |
 | packages/runner/src/orchestrator.ts | ? { kind: "al-runner-v3" } | 1 | same-as-bcdev | the v3 build backend |
-| packages/runner/src/orchestrator.ts | isLocalRunner( | 10 | same-as-bcdev | the client is not a local runner |
+| packages/runner/src/orchestrator.ts | isLocalRunner( | 11 | same-as-bcdev | the client is not a local runner |
 | packages/runner/src/orchestrator.ts | const companyWrites = isBcServer(caps.kind) | 1 | same-as-bcdev | the company-write scan runs for both BC kinds |
 | packages/runner/src/orchestrator.ts | isBcdevClient(caps.kind) && companyWrites.length > 0 | 1 | refuse:bcdev-client-refused-client-company-writes | S5: a client run leaves no method out, so company-write methods are refused unless --keep-company-tests (--tests-only still drops whole codeunits) |
 | packages/runner/src/orchestrator.ts | sessionKindSensitiveTests(testModel, tests, !isBcdev(caps.kind)) | 1 | new-arm | S5: a client run takes the TestPage and unreadable-source reasons too; only headless bcdev is handlers-only |
@@ -157,6 +159,7 @@ count must equal the number of sites it claims. An unclaimed site, or a count th
 | packages/runner/src/orchestrator.ts | isBcdev(args.backend.capabilities().kind) | 1 | off | R1174's re-walk is off on a client run |
 | packages/runner/src/orchestrator.ts | if (caps.kind !== "al-runner-v3") return undefined; | 1 | same-as-bcdev | the unreached-table rule (R1427) is v3-only |
 | packages/runner/src/orchestrator.ts | if (kind !== "al-runner-v3") return undefined; | 1 | same-as-bcdev | no runner build on a client run |
+| packages/runner/src/orchestrator.ts | now.backend === "al-runner-v3" && run.runnerBuild !== now.runnerBuild | 1 | same-as-bcdev | the reason "another al-runner build" for a passed-over run (R1545) is v3-only |
 | packages/runner/src/orchestrator.ts | cfg.tierSlowdownStop === true && !isBcdev(caps.kind) | 1 | refuse:tier-slowdown-flag-backend | --tier-slowdown-stop is refused on a client run (TierSlowdownFlagBackendError; PR-466, merged in) |
 | packages/runner/src/orchestrator.ts | const slowdownMonitor: TierSlowdownMonitor | 1 | off | the tier-slowdown monitor watches headless bcdev runs; a client run builds none (PR-466, merged in) |
 | packages/runner/src/orchestrator.ts | if (!isBcdev(caps.kind)) { | 1 | refuse:bcdev-warm-up | --bcdev-warm-up is headless bcdev only; a client run (and al-runner-v3) is refused by name (PR-583) |

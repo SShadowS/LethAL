@@ -38,6 +38,7 @@ import { ResultsStore } from "../src/store";
 import {
   KILLED_BY,
   NEW_TEST_STATES,
+  SOURCE_VERDICTS,
   UNMUTATED_OUTCOMES,
   VERIFY_EXCLUSION_REASONS,
   VERIFY_REFUSALS,
@@ -187,7 +188,7 @@ describe("published JSON Schemas (R152)", () => {
     // composes it. Its leaves are checked against their own type in the next test, and every
     // OTHER schema leaf must still equal `ExplainOutput`'s, exactly as before.
     const fromType = typeLeafPaths({
-      files: [join(SRC, "explain.ts"), join(SRC, "interpretation.ts")],
+      files: ["explain.ts", "interpretation.ts", "not-run-survivors.ts"].map((f) => join(SRC, f)),
       root: "ExplainOutput",
       expectedLeafTypeNames: [
         "Caveat",
@@ -529,6 +530,7 @@ function verifySchemaFixtureEntry(): MutantManifestEntry {
     procedureName: "Post",
     originalText: "a",
     mutatedText: "b",
+    memberHash: "7".repeat(64),
   };
 }
 
@@ -571,6 +573,7 @@ async function buildVerifyHappyPathOutput() {
             key: serializeKey(identityKeyOf(entry)),
             reason: "same either way",
             numberingDigest: "d".repeat(64),
+            memberHash: entry.memberHash,
           },
         ],
       }),
@@ -754,6 +757,7 @@ describe("published JSON Schema - verify (C02-06 Task 6)", () => {
       root: "VerifyOutput",
       expectedLeafTypeNames: [
         "VerifyVerdict",
+        "SourceVerdict",
         "KilledBy",
         "NewTestState",
         "UnmutatedOutcome",
@@ -768,6 +772,7 @@ describe("published JSON Schema - verify (C02-06 Task 6)", () => {
 
   test("every verify enum equals the runtime domain it copies", () => {
     expect(enumAt(verifySchema, "$.results[].verdict")).toEqual([...VERIFY_VERDICTS]);
+    expect(enumAt(verifySchema, "$.results[].sourceVerdict")).toEqual([...SOURCE_VERDICTS]);
     expect(enumAt(verifySchema, "$.refused.reason")).toEqual([...VERIFY_REFUSALS]);
     expect(enumAt(verifySchema, "$.results[].killedBy")).toEqual([...KILLED_BY]);
     expect(enumAt(verifySchema, "$.newTests[].state")).toEqual([...NEW_TEST_STATES]);

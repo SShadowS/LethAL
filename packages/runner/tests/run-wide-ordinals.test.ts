@@ -29,7 +29,7 @@ import type { SessionReport } from "../src/report";
 import { sessionFingerprint } from "../src/resume";
 import { serializeKey } from "../src/selection";
 import { ResultsStore } from "../src/store";
-import { servesTestApp, testAppJson } from "./helpers/proven-test-app";
+import { ONE_SERVER, servesTestApp, testAppJson } from "./helpers/proven-test-app";
 import { removeScratchDir } from "./helpers/scratch";
 
 /**
@@ -125,7 +125,7 @@ async function makeProject(codeunit: string) {
   await Bun.write(join(projectDir, "app.json"), APP_JSON);
   await Bun.write(join(testDir, "TwinTests.Codeunit.al"), TEST_AL);
   await Bun.write(join(testDir, "app.json"), testAppJson());
-  return { root, projectDir, testDir, instrumentedDir };
+  return { root, projectDir, testDir, instrumentedDir, ...ONE_SERVER };
 }
 
 /** The guard budget that puts the table alone in batch 0 and the codeunit in batch 1. */
@@ -452,12 +452,21 @@ describe("R374: the scheme bump retires per-batch keys", () => {
 
   test("marks: a previous-scheme mark on the codeunit twin's key is stale; the control matches", async () => {
     const run = async (identityScheme: number) => {
-      const { dirs, first, maxGuardsPerBatch } = await storedRun(IDENTITY_SCHEME, true);
+      const { dirs, store, first, runId, maxGuardsPerBatch } = await storedRun(
+        IDENTITY_SCHEME,
+        true,
+      );
       const codeunit = first.mutants.find(
         (m) => m.operatorName === OP && m.file === "B_Twin.Codeunit.al",
       );
       if (codeunit === undefined) throw new Error("expected the codeunit twin");
       const key = keyOf(codeunit);
+      // R1543: that run killed the twin, and only a survivor's report row holds the member hash, so it comes from the store.
+      const { member_hash: memberHash } = store.db
+        .query(
+          "SELECT member_hash FROM mutants WHERE run_id = ? AND batch_index = ? AND mutant_code = ?",
+        )
+        .get(runId, codeunit.batchIndex, codeunit.mutantCode) as { member_hash: string };
       const report = await runSession({
         backend: new TwinBackend(new Set()),
         store: new ResultsStore(":memory:"),
@@ -473,6 +482,7 @@ describe("R374: the scheme bump retires per-batch keys", () => {
             ...(first.numberingDigest !== undefined
               ? { numberingDigest: first.numberingDigest }
               : {}),
+            memberHash,
           },
         ],
       });

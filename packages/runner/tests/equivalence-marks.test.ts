@@ -28,8 +28,19 @@ const OTHER_DIGEST = "e".repeat(64);
 const FACTS = { numberingDigest: DIGEST, twinSites: new Set<string>() };
 /** A markable mutant whose key is its own tuple (ordinal 0), in file `F.al`. */
 function mut(mutantCode: string, identity: string, verdict: string, file = "F.al") {
-  return { batchIndex: 0, mutantCode, identity, file, tuple: identity, verdict };
+  return {
+    batchIndex: 0,
+    mutantCode,
+    identity,
+    file,
+    tuple: identity,
+    verdict,
+    memberHash: MEMBER,
+  };
 }
+/** R1543: the hash of the one member every mutant and mark here stands in. */
+const MEMBER = "a".repeat(64);
+const PROOF = { numberingDigest: DIGEST, memberHash: MEMBER } as const;
 
 describe("parseEquivalenceMarks refuses rather than loading partially", () => {
   test("a well-formed file loads, trimming the reason", () => {
@@ -123,8 +134,8 @@ describe("parseEquivalenceMarks refuses rather than loading partially", () => {
       "78d263bdf45458172865b270cf8c37ce220abae7feec90e4dd915b0eabc69b89|Symbol Logic|Rate|lethal.swap-additive|1";
     const parsed = parseEquivalenceMarks(
       file([
-        { key: KEY_SA, reason: "L13", preprocessorSymbols: ["LETHALA"], numberingDigest: DIGEST },
-        { key: KEY_SA, reason: "L15", preprocessorSymbols: ["LETHALB"], numberingDigest: DIGEST },
+        { key: KEY_SA, reason: "L13", preprocessorSymbols: ["LETHALA"], ...PROOF },
+        { key: KEY_SA, reason: "L15", preprocessorSymbols: ["LETHALB"], ...PROOF },
       ]),
       "m.json",
     );
@@ -166,13 +177,8 @@ describe("parseEquivalenceMarks refuses rather than loading partially", () => {
 
 describe("applyEquivalenceMarks separates matched, stale and contradicted", () => {
   const marks: EquivalenceMark[] = [
-    { key: KEY_A, reason: "self-assignment", identityScheme: 2, numberingDigest: DIGEST },
-    {
-      key: KEY_B,
-      reason: "returns 3 from either start",
-      identityScheme: 2,
-      numberingDigest: DIGEST,
-    },
+    { key: KEY_A, reason: "self-assignment", identityScheme: 2, ...PROOF },
+    { key: KEY_B, reason: "returns 3 from either start", identityScheme: 2, ...PROOF },
   ];
 
   // R325: a mark made under another scheme may name another mutant, so it is stale even when its
@@ -335,7 +341,7 @@ describe("equivalenceMarkWarnings", () => {
 
 describe("R443: a mark is applied only under rule 1 (same numbering) or rule 2 (a proven singleton)", () => {
   const TUPLE = "h|Twin|Bump|lethal.remove-assignment|1";
-  const base = { reason: "equivalent", identityScheme: 1 } as const;
+  const base = { reason: "equivalent", identityScheme: 1, memberHash: MEMBER } as const;
   // Two twins of TUPLE in two files: A holds ordinal 0, B ordinal 1.
   const rows = [
     {
@@ -345,6 +351,7 @@ describe("R443: a mark is applied only under rule 1 (same numbering) or rule 2 (
       file: "A.al",
       tuple: TUPLE,
       verdict: "survived",
+      memberHash: MEMBER,
     },
     {
       batchIndex: 0,
@@ -353,6 +360,7 @@ describe("R443: a mark is applied only under rule 1 (same numbering) or rule 2 (
       file: "B.al",
       tuple: TUPLE,
       verdict: "survived",
+      memberHash: MEMBER,
     },
   ];
   const apply = (marks: EquivalenceMark[], facts = FACTS, mutants = rows) =>
@@ -382,7 +390,37 @@ describe("R443: a mark is applied only under rule 1 (same numbering) or rule 2 (
       facts,
     );
     expect(r.matched).toEqual([]);
-    expect(r.refused).toEqual([{ key: TUPLE, reason: "twin-in-file", file: "B.al" }]);
+    expect(r.refused).toEqual([
+      { key: TUPLE, reason: "twin-in-file", file: "B.al", markReason: "equivalent" },
+    ]);
+  });
+
+  // R1543. Red: drop the member check; drop the `no-member-hash` check.
+  test("both rules refuse another member, whatever the verdict, and a mark that names none", () => {
+    const rule1 = { ...base, key: TUPLE, numberingDigest: DIGEST, file: "A.al", line: 12 };
+    const rule2 = { ...rule1, numberingDigest: OTHER_DIGEST, fileSingleton: true };
+    for (const mark of [rule1, rule2]) {
+      expect(apply([mark]).matched.map((m) => m.mutantCode)).toEqual(["M1"]);
+      const { memberHash: _, ...none } = mark;
+      expect(apply([none]).refused.map((x) => x.reason)).toEqual(["no-member-hash"]);
+      for (const verdict of ["survived", "killed"]) {
+        const moved = rows.map((m) => ({ ...m, verdict, memberHash: "b".repeat(64) }));
+        expect(apply([mark], FACTS, moved)).toEqual({
+          matched: [],
+          stale: [],
+          contradicted: [],
+          refused: [
+            {
+              key: TUPLE,
+              reason: "member-changed",
+              file: "A.al",
+              line: 12,
+              markReason: "equivalent",
+            },
+          ],
+        });
+      }
+    }
   });
 
   test("another digest and no singleton proof: refused `renumbered`", () => {
@@ -395,7 +433,7 @@ describe("R443: a mark is applied only under rule 1 (same numbering) or rule 2 (
 
   test("a key-only (legacy) mark is refused `no-proof`, even on an exact key", () => {
     const r = apply([{ ...base, key: TUPLE }]);
-    expect(r.refused).toEqual([{ key: TUPLE, reason: "no-proof" }]);
+    expect(r.refused).toEqual([{ key: TUPLE, reason: "no-proof", markReason: "equivalent" }]);
     expect(r.matched).toEqual([]);
     expect(r.stale).toEqual([]);
   });
@@ -457,6 +495,8 @@ describe("R443: the marks file's proof fields", () => {
     expect(one({ numberingDigest: "abc" })).toThrow(/numberingDigest/);
     expect(one({ fileSingleton: "yes" })).toThrow(/fileSingleton/);
     expect(one({ file: "" })).toThrow(/"file"/);
+    expect(one({ memberHash: "abc" })).toThrow(/memberHash/);
+    expect(one({ line: 0 })).toThrow(/"line"/);
     expect(one({ fileSingleton: true })).toThrow(/names no "file"/);
   });
 

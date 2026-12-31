@@ -74,6 +74,9 @@ It passed on bc1, bc2 and bc3 at 7084eece (see [servers.md](servers.md) and Hist
 - R2 has 9 KEPT rows. It carries 7 of them, every one this session covers; its two KEPT rows that this session
   leaves uncovered come back as fresh no-coverage (see "A stored no-coverage is always re-derived" below). It re-runs the other 10, one of them from an `error` row. `carried` is 7, `nonCarryableRows` 1,
   `groupedCalls` 13 (1 error row plus 12 survivors; PR-209's 3 new survivors are scored here).
+- L1, R1 and R2 also check that every reused row names the run that measured it, in the report and in the store, and that no other
+  row names one (R1550): run A for L1's 17, the seeded clone for R1's 20 and R2's 7. No leg reuses a row twice, so the gate does not
+  show that a chain names its first run; `r474-context.test.ts` does.
 - R3's K2 holds every row but M0026 (its size is not asserted). It carries the 20 this session covers, re-derives the
   uncovered ones, and scores M0026 (was M0022) as no-coverage. `carried` is 20.
 - The sentinel row (M0004 in K) has `durationMs` 987654.

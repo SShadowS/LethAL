@@ -1045,6 +1045,7 @@ describe("runSession", () => {
         expect(reads).toBe(3); // before the lease with the digests, under the lease, after execution
         expect(r.store.testDigests(r.runId)).toBeNull();
         expect(r.store.testDigestParts(r.runId)).toBeNull();
+        expect(r.store.testSource(r.runId)).toBeNull(); // R1540
         expect(r.installedWarning).toHaveLength(1);
         expect(r.installedWarning[0]).toContain(X_APP);
         expect(r.installedWarning[0]).toContain(Y_APP);
@@ -1547,6 +1548,12 @@ describe("runSession", () => {
       expect((r.store.testDigestParts(r.runId) as { closedWorld?: unknown }).closedWorld).toBe(
         "public",
       );
+      // R1540: the source kept is the published package's, not the test project's on disk.
+      const kept = r.store.testSource(r.runId);
+      expect(kept?.manifest[0]).toBe("NavxManifest.xml");
+      expect(kept?.manifest[1]).toContain("<App ");
+      expect(kept?.files).toEqual([["src/SandboxTests.Codeunit.al", TEST_AL]]);
+      expect(kept?.buildSymbols).toBeNull();
       expect(r.guardWarning).toEqual([]);
       r.store.close();
     });
@@ -12195,6 +12202,10 @@ describe("runSession — Layer 5C-B1 Task 8: publish fence + op-gated release (d
       expect(recorded).toEqual(await digestsOfPkg(r.dirs, P2, BODY_B, onlyP(P2)));
       expect(recorded).not.toEqual(await digestsOfPkg(r.dirs, P1, BODY_A, onlyP(P1)));
       expect(r.store.testDigestParts(r.runId)).not.toBeNull();
+      // R1540: and so is the source kept with them.
+      expect(r.store.testSource(r.runId)?.files).toEqual([
+        ["src/SandboxTests.Codeunit.al", BODY_B],
+      ]);
       r.store.close();
     });
 
@@ -12972,6 +12983,23 @@ describe("runSession — Layer 5C-B1 Task 8: publish fence + op-gated release (d
           expect(r.leaseResetWarning).toEqual([]);
           expect(renderConsole(report)).toContain("RESUMED ACROSS A RESTART");
           r.store.close();
+        });
+
+        test("R1558: a session that dies right after its first carried row has the run flag set already", async () => {
+          const p = await priorRestart();
+          const { store } = p.first;
+          const real = store.recordMutant.bind(store);
+          store.recordMutant = (runId, row) => {
+            const id = real(runId, row);
+            if (row.carried === true) throw new Error("the session dies here (invented)");
+            return id;
+          };
+          const r = await restart(p);
+          expect(r.outcome).toBeInstanceOf(Error);
+          expect((r.outcome as Error).message).toContain("the session dies here");
+          expect(rowsOf(store, r.runId).filter((x) => x.carried === 1)).toHaveLength(1);
+          expect(store.getRun(r.runId)?.resumedAcrossRestart).toBe(true);
+          store.close();
         });
 
         test("a start WorkDate that differs re-runs the batch, nothing carries, and the warning is not the caveat", async () => {
@@ -25007,10 +25035,11 @@ describe("C02-06 Task 5.4: runVerify", () => {
     const manifest = JSON.parse(
       await readFile(join(fx.installed.instrumentedDir, "mutant-manifest.json"), "utf8"),
     ) as { mutants: MutantManifestEntry[] };
-    const keyOf = (code: string) => {
+    // R1543: with the hash of the mutant's member.
+    const siteOf = (code: string) => {
       const e = manifest.mutants.find((m) => m.mutantId === code);
-      if (e === undefined) throw new Error(`no ${code}`);
-      return serializeKey(identityKeyOf(e));
+      if (e?.memberHash === undefined) throw new Error(`no ${code}, or it has no member hash`);
+      return { key: serializeKey(identityKeyOf(e)), memberHash: e.memberHash };
     };
     // R443: a mark proves its mutant by the source run's numbering digest (rule 1).
     const numberingDigest = fx.store.getRun(fx.installed.fromRunId)?.numberingDigest;
@@ -25020,8 +25049,8 @@ describe("C02-06 Task 5.4: runVerify", () => {
       JSON.stringify({
         identityScheme: IDENTITY_SCHEME,
         marks: [
-          { key: keyOf("M0001"), reason: "same either way", numberingDigest },
-          { key: keyOf("M0002"), reason: "also equivalent", numberingDigest },
+          { ...siteOf("M0001"), reason: "same either way", numberingDigest },
+          { ...siteOf("M0002"), reason: "also equivalent", numberingDigest },
         ],
       }),
     );

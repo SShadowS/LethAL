@@ -165,6 +165,11 @@
             "description": "The manifest entry's gap id, whether the mutant was named directly or through a gap. Absent only when the installed manifest predates gap ids."
           },
           "verdict": { "type": "string", "enum": ["killed", "survived", "error", "skipped"] },
+          "sourceVerdict": {
+            "type": "string",
+            "description": "R1560: the mutant's verdict in the source run. On every row since that change; absent from an older build.",
+            "enum": ["survived", "no-coverage"]
+          },
           "testsRun": {
             "type": "array",
             "description": "Qualified names sent to runNamedMutants. Since version 10, the ones also in invalidBaseline were left out and did not run.",
@@ -172,7 +177,7 @@
           },
           "notRun": {
             "type": "array",
-            "description": "R-236c: qualified names of requested methods not sent, each with a reachable call that may open a TestPage.",
+            "description": "R-236c: qualified names of requested methods not sent, each with a reachable call that may open a TestPage. Since R1561 a survival beside one is error, because that test could have killed the mutant; an older build wrote survived.",
             "items": { "type": "string" }
           },
           "invalidBaseline": {
@@ -334,6 +339,11 @@
           "reason": { "type": "string", "enum": ["tests-only", "exclude-test", "company-write"] }
         }
       }
+    },
+    "notGreenInSource": {
+      "type": "array",
+      "description": "R1560: qualified names of the tests that were not green in the source run's baseline and count as unchanged since, so none was run. Empty when there are none. Absent when verify refused, when every survivor was skipped, or from an older build.",
+      "items": { "type": "string" }
     },
     "testPageRefused": {
       "type": "object",

@@ -8,7 +8,7 @@
 // The five procedures are a CONTROL SET, not five sites of the same thing:
 //
 //   IsDueDateSet     `= 0D`  in a comparison -- the MAJORITY shape. 77 of the 81 claimable literals
-//                            on do-rel2/Cloud are already blank, so blank-to-non-blank is what this
+//                            on a real corpus are already blank, so blank-to-non-blank is what this
 //                            operator mostly does. `0D` is AL's blank date and this is the idiomatic
 //                            BC "is it set" check.
 //   StampFixedDate   `:= 20240402D` -- the MINORITY direction, non-blank to blank, 4 of 81. Without

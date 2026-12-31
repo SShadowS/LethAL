@@ -18,7 +18,7 @@ import { generateMutationSet, runSession } from "../src/orchestrator";
 import type { SessionReport } from "../src/report";
 import { ResultsStore } from "../src/store";
 import { buildFakeAppWithEntries } from "./helpers/fake-app";
-import { servesTestApp, testAppJson } from "./helpers/proven-test-app";
+import { ONE_SERVER, servesTestApp, testAppJson } from "./helpers/proven-test-app";
 import { removeScratchDir } from "./helpers/scratch";
 import { testDbPath } from "./helpers/test-db";
 
@@ -232,7 +232,7 @@ async function project(a: readonly string[], b: readonly string[]) {
   await Bun.write(join(testDir, "TwinTests.Codeunit.al"), TEST_AL);
   await Bun.write(join(testDir, "app.json"), testAppJson());
   return {
-    dirs: { projectDir, testDir, instrumentedDir },
+    dirs: { projectDir, testDir, instrumentedDir, ...ONE_SERVER },
     // R714: the two file-backed stores here (the NULL-digest and NULL-columns tests) sat on disk,
     // the one place R616's tmpfs move missed, and timed out under a parallel verify's disk load.
     dbPath: testDbPath("lethal.sqlite"),

@@ -112,8 +112,6 @@ export const toggleBlankTemporal: MutationOperator = {
     ALNodeKind.datetime_literal,
   ],
   requiresSemantic: [],
-  // R172: it rewrites a written value, like `toggle-blank-string` and `remove-assignment`.
-  equivalenceRisk: "value-rewrite",
 
   targets(node: ALSyntaxNode, _ctx: SemanticContext): boolean {
     return toggled(node) !== null;
@@ -130,7 +128,7 @@ export const toggleBlankTemporal: MutationOperator = {
         before: node,
         after: synthesizeAfter(node, after),
         parentContext: "statement-position",
-        // R983: a comparison operand is READ by the comparison; its own risk, not value-rewrite's.
+        // R983: a comparison operand is READ by the comparison.
         ...(node.parent?.rawKind === ALNodeKind.comparison_expression
           ? { equivalenceRisk: "compared-value" as const }
           : {}),

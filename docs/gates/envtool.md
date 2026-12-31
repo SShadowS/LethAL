@@ -57,3 +57,5 @@ R556).
   fixture's company, `CRONUS Danmark A/S`, so the harness returns 404 after the control app has
   published without error. A brand-new environment without the fixture published once by hand
   fails the tests app with `AL0185: Codeunit 'Sandbox Logic' is missing`.
+- Not run since R1523 (2026-12-29). The gate's own store then counted as an app file, as measured on `itest:tables`; here it is
+  fixed by reading only (R1551).

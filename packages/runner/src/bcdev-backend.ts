@@ -46,6 +46,7 @@ import {
   assertReplayControlVersion,
   replayAnswerOf,
 } from "./bc-warm-evidence";
+import { type BuildTools, fileSha256 } from "./build-inputs";
 import {
   ClientCoverageError,
   type IdRange,
@@ -57,6 +58,7 @@ import {
   type ClientDriverLauncher,
   ClientDriverProtocolError,
   type ClientDriverStep,
+  DEFAULT_DRIVER_DLL,
   coverageSettingsFound,
   ranCoverage,
   resolveClientDriverArgv,
@@ -67,8 +69,8 @@ import {
   BcdevClientMethodRunError,
   ClientCoverageModeRefusedError,
   ClientModeRefusedError,
-  ClientSetupRefusedError,
   type ClientSessionProbe,
+  ClientSetupRefusedError,
   assertClientControlVersion,
   probeClientSession,
 } from "./client-mode";
@@ -111,13 +113,13 @@ import type { LeaseFence } from "./orchestrator";
 import type { AppPublisher } from "./publisher";
 import { quarantineResourceKey } from "./resource-key";
 import { drainPending, newControlState, takeLateRefusal } from "./run-mutant-transport";
-import { objectKeyOf } from "./selection";
 import type {
   ControlState,
   FencedCoverageRow,
   FencedCoverageStats,
   RunMutantTransport,
 } from "./run-mutant-transport";
+import { objectKeyOf } from "./selection";
 import { NO_RESULT_FOR_METHOD } from "./stale-test-app";
 import {
   compileTestApp as compileTestAppOf,
@@ -1409,6 +1411,17 @@ export class BcDevMcpBackend implements ExecutionBackend {
     this.bindTransport(
       this.runMutantTransportFactory?.(artifact.appId, artifact.artifactId, this.controlState),
     );
+  }
+
+  /** R1523: the compiler, and in client mode the driver, that this session builds and runs with. R1546: and the company. */
+  async buildTools(): Promise<BuildTools> {
+    return {
+      company: this.cfg.company ?? null,
+      ...(this.deployment !== undefined ? { alc: await this.deployment.compiler.version() } : {}),
+      ...(this.cfg.clientMode === true && this.cfg.clientDriverLauncher === undefined
+        ? { clientDriver: fileSha256(this.cfg.clientDriverPath ?? DEFAULT_DRIVER_DLL) }
+        : {}),
+    };
   }
 
   /**

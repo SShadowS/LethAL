@@ -192,6 +192,11 @@ card demo is in [examples/gift-card/README.md](examples/gift-card/README.md#run-
   al-runner it starts, and ignores any `ALRUNNER_LOGIN_REPLAY*` variable in your own environment. Since then,
   `"alRunnerV3": { "loginReplay": true }` turns it on, as an experiment (R1182, R1469). On one large project it changed no
   verdict, but it did not make the run faster, so it stays off.
+  At the moment LethAL refuses `"loginReplay": true` on al-runner builds from edge-3d397c152 on: the run stops with
+  `al-runner-v3-login-replay-unsupported` before it measures anything (R1518). Normal runs are not affected.
+- **`"isolation"` in the `alRunnerV3` section says what the tests of one codeunit share.** Under `test`, they run together
+  and keep the codeunit's global variables from test to test. Under `method`, each test runs alone. The default, `auto`,
+  chooses per test codeunit: it stays on `test` unless `method` passes strictly more tests at baseline (R1269).
 
 **Settings for long runs** (al-runner v3, set as environment variables before `lethal run`):
 - **The last window's order, on by default** (R1447, R1468). With several lanes, a long run can end with most lanes idle
@@ -498,7 +503,7 @@ Beyond killed, survived and no-coverage, three verdicts show up on longer runs:
 | Verdict | Meaning |
 |---------|---------|
 | **timeout-killed** | The change ran past its time budget and BC confirmed it stopped the session. A kill resting on a stopped session rather than a failing assertion, and the weakest evidence there is |
-| **known-survivor** | Recorded as surviving by an earlier finished run and skipped this time via `--skip-known-survivors`. Carried, not re-measured |
+| **known-survivor** | Recorded as surviving by an earlier finished run and skipped this time via `--skip-known-survivors`. Carried, not re-measured. **After any edit of the app it can be wrong** (R1565) |
 | **error** | No verdict could be obtained. Never counted as a kill or a survivor |
 
 **A survivor is not automatically a finding**, and this is the single most useful thing to
@@ -527,12 +532,27 @@ many survivors that could affect. For example:
 
 On `bcdev` the reason reads "BC could not run at baseline in LethAL's session" (for example a TestPage
 or a permission refusal). The report names those tests in `notRunAtBaseline` and adds the caveat
-`survivors-beside-unrun-tests`. The count is an upper bound: it flags every survivor of the run, not
+`survivors-beside-unrun-tests`. The count flags every survivor of the run, not
 only the ones those tests reach. No verdict or score changes. To narrow it, run those survivors where
 the tests can run (see the next section). Measured on one customer project: 9 of 47 such survivors
 were killed on BC by a test v3 had refused (PR-381, PR-387). On al-runner-v3, `notRunCauses` groups
 those tests by cause: often one earlier test of their codeunit changed a number sequence, and all the
 later tests were refused for it. The banner names that earlier test (R1461).
+
+**Survivors marked as possibly false (al-runner-v3, R1530).** Some survivors carry a mark, for one or both of two reasons:
+- **A refused test reaches the code** (`[v3-refused-test-reached]`): a test that al-runner refused had run code of the
+  mutant's procedure or trigger before its refusal, or runs the mutant's statement when it runs alone. On BC that test runs to
+  its end and may kill the mutant. LethAL runs a test alone, once and without a mutant, when it was refused only because of an
+  earlier test of its codeunit (with coverage on and the serve transport; the console says for which tests that gave nothing).
+- **Only tests that ran alone cover it** (`[v3-only-alone-tests]`): after a refusal, the later tests of that codeunit run alone. On BC
+  they run after the refused test.
+
+The report says how many tests were refused, lists the marked survivors with the refused tests' names, and prints what the score
+would be if every marked survivor were a kill. The score itself does not change, and `--fail-on-survivors` counts the marked
+survivors. An unmarked survivor can be false too, because a refused test may reach code only after the point of its refusal, or
+only through its codeunit's `OnRun` or the login, and a test run alone lacks what the earlier tests left behind. And the marks
+see only tests that al-runner refused or stopped, not a test that ran and gave a wrong result. Check
+the marked ones on BC (next section) before you write a test for them.
 
 The same tests can hide coverage: a mutant that only they would reach reads `no-coverage`. So another line beside the score says
 it too, also when nothing survived:
@@ -647,7 +667,8 @@ off, nearly every noted survivor reads `covering-test-not-run-on-bc`, because v3
   taken as not reaching it. Coverage may miss a test that does ([R1328](docs/roadmap/R1328.md), not decided).
 - **A mutant v3 killed is never re-checked.** A false v3 kill stays in the final score.
 - **A refused test can hide a survivor from the note.** A refused test in a codeunit that has no
-  passing covering test of the mutant leaves that mutant unnoted. Only the sample can catch it.
+  passing covering test of the mutant leaves that mutant unnoted, unless it had run code of the mutant's procedure
+  before its refusal, or runs the mutant's statement when alone (R1530). Only the sample can catch the rest.
 - **The note marks a codeunit, not a test,** so some noted mutants cost BC time and change nothing.
 - **Unnoted survivors outside the sample keep v3's verdict.** The sample bounds that error; it does
   not remove it. When fewer survivors were drawn than there are unnoted survivors, the merge prints
@@ -683,11 +704,15 @@ If a run aborts partway, continue it instead of starting over:
 lethal run ... --resume
 ```
 
-**After an upgrade, the first `--resume` of an older run is slower once.** A saved baseline written by
-a LethAL from before 2026-11-23 is not reused. That LethAL did not record which bcdev baseline tests
-never ran their body, so reusing its baseline would make the not-run count too low (see [Reading the report](#reading-the-report)). So each
-batch runs its baseline again, once. No verdict changes, and later resumes reuse the new saved baseline
-(R1199).
+**After an edit, `--resume` keeps old survivors where the code around them is unchanged, and measures every kill again**
+(R1523). An edit is any change to the app: its AL, its `app.json`, a dependency's source, or another file it is built
+with, such as a report layout or a translation. A new file counts too, also a log or an earlier run's progress file, so
+write those outside the app folder. **After any such edit a kept survivor can be wrong**, also when the edit is far from the
+mutant (R1565). The warning `resume-source-changed` tells you; start a fresh run for a sure answer.
+
+**Resume with the LethAL that started the run.** Another version, or one with any file of its own changed, refuses: a
+change in LethAL can change a verdict. That includes every run made before R1523. Another AL compiler does not stop
+the run: it goes on from scratch and says so at the start.
 
 `lethal run` discovers a stopped environment, a stale control app, a quarantined server, or a
 missing `alc`/`altool` one at a time, each only after whatever ran before it. Check all of them at
@@ -847,11 +872,15 @@ as described above, and it publishes to a BC server, so use a sandbox.
 | `--tests` | *(required)* | Test project directory (refused with `--dry-run`, which needs no test project) |
 | `--backend` | *(required)* | `bcdev` or `al-runner-v3` (`al-runner`, the retired .NET al-runner, is refused by name: `al-runner-v2-retired`, R654) |
 | `--only <glob>` | *(all files)* | Only these files contribute mutants. Repeatable. Cannot change a verdict, because every file is still parsed, compiled and published |
+| `--changed-since <ref>` | *(all lines)* | Only mutants on the lines that differ between `git merge-base <ref> HEAD` and your working tree, plus every line of untracked `.al` files that git does not ignore. `--changed-since HEAD` takes only uncommitted edits. It joins with `--lines`. A **deleted** line adds no mutant: give the whole procedure with `--lines` for that. **Changed tests are not measured**, and survivors on other lines are not looked for; the summary says so and counts the changed test files, or says "not checked" (R1525). No mutant on the changed lines: exit `8`. Flagged `line-narrowed`. On one large project, with the whole test suite as baseline, such a run took 2 to 4 minutes on a quiet machine with 2 lanes |
+| `--changed-tests` | off | For changed **tests** (al-runner-v3 only). It compares today's tests with those of the latest full run in `--db` and measures only what the changed ones decide: the mutants a changed or removed test had killed, with every covering test; and the others the changed tests reach, with those tests alone, except those an unchanged test had killed. A helper a test calls counts as part of it, and in doubt a test counts as changed. When there is anything to measure, the whole suite runs once without mutants. **No score**: the answers stand in the report's `changedTests`, and "not killed by the changed tests" is no survivor. It accounts for every kill of the older run: lost, still killed, held by an unchanged test that still passes, or not known and why. The older run must be a full one with the same settings, `"isolation": "test"` included (the default `auto` is refused). Refused beside `--resume` and every flag that narrows a run. It cannot be resumed. No changed test, or none that decides anything: exit `8`. Flagged `narrowed` |
+| `--max-changed-tests <n>` | `100` | With `--changed-tests`: refuse when more tests than this changed. A full run is the better answer then |
+| `--lines <file>:<a>-<b>` | *(all lines)* | Only mutants that touch these lines. Repeatable, `<file>:<n>` for one line, paths relative to the project. Flagged `line-narrowed` |
 | `--tests-only <glob>` | *(whole suite)* | Only these test files run at baseline. Repeatable. **Can change a verdict**: excluding a killing test manufactures a survivor. Flagged `tests-narrowed` in the report |
 | `--exclude-test <Codeunit.Method>` | *(none)* | Leave one test method out of the run (bcdev only; al-runner-v3 runs whole codeunits and refuses). Repeatable. A name that matches no test is refused. **Can change a verdict**: a mutant only that test kills reads survived or no-coverage. Flagged `tests-narrowed`; the report lists it in `excludedTests` |
 | `--keep-company-tests` | off | A bcdev or envtool run LEAVES OUT every test method that writes the Company table (`Insert`, `Delete` or `Rename` on a `Record Company`, in the method or in one test-app procedure it calls; a write two calls away is not seen), by name, reason `company-write` in `excludedTests`, flagged `tests-narrowed` (R1113: on BC 29 such a test broke the server's tier). A no-coverage mutant in an object those methods name reads `error` / `left-out-test-reach` (not measured), never survived. This flag runs them: use it on a server you can restart. `--dry-run` reads it. al-runner-v3 leaves nothing out |
 | `"ciSessionKind"` (config) / `--ci-session-kind` | *(none; required when needed)* | `client` or `headless`: the session kind your CI runs tests in. The flag overrides the config (flag, then config, then unset), for a config you cannot edit. A run with a session-kind-sensitive test (`HandlerFunctions`; on al-runner-v3 also TestPage) refuses without it. The report lists such tests and flags `session-kind-mismatch` when the backend's kind differs (bcdev is headless, v3 client unless `noClient`). See R1168 |
-| `--skip-known-survivors` | `false` | Skip mutants the project's latest finished run recorded as survivors. **Can be out of date**: after an edit to code that a skipped survivor calls, the old result may be wrong; run without the flag before you trust the score |
+| `--skip-known-survivors` | `false` | Skip mutants the project's latest finished run recorded as survivors. **On al-runner v3 it skips nothing with default settings**: it needs `"isolation": "test"` or `"method"`, in both runs. **A skipped survivor can be wrong after any edit of the app**, also an edit far from the mutant (R1565). The warning `history-source-changed` tells you; run without the flag for a sure answer |
 | `--dry-run` | `false` | Plan mutants without executing them |
 
 Cost and recovery:
@@ -1182,7 +1211,7 @@ a LethAL feature or a mode.
   - A `TestPage` finds a control that BC hides at the company's experience level, for example a Premium-only control in an
     Essential company (#8333, [R1126](docs/roadmap/R1126.md)). A test that fails on BC then passes on v3, and its `killed` can be wrong. How to check one:
     [What LethAL cannot measure](docs/using-lethal-from-an-agent.md#what-lethal-cannot-measure-guidance).
-  - `serve-entries` is the default transport where it is proven (R761). A config with no `"transport"` key falls back to one-shot, with the warning `al-runner-v3-serve-default-fallback`, for a test name shape not yet proven under serve, a build with no serve path, or a `--resume` session under an explicit `"isolation"` of `"test"` or `"method"` (under the default `"auto"` a resume keeps serve). Multi-object and `#if`-wrapped files take serve since R918 (gate legs MOE and WRE). An explicit `"transport"` is always honoured, except that an explicit `serve-entries` with a dotted test method name is refused before any test runs (#5798, R722).
+  - `serve-entries` is the default transport where it is proven (R761). A config with no `"transport"` key falls back to one-shot, with the warning `al-runner-v3-serve-default-fallback`, for a test name shape not yet proven under serve, or a build with no serve path. A `--resume` keeps serve and runs the baseline again (R1008). Multi-object and `#if`-wrapped files take serve since R918 (gate legs MOE and WRE). An explicit `"transport"` is always honoured, except that an explicit `serve-entries` with a dotted test method name is refused before any test runs (#5798, R722).
 
   `--isolate-tests` (R857, off by default) runs every test alone, so a work date, a language, a
   codeunit variable, a SingleInstance codeunit or a bound subscriber an earlier test left behind

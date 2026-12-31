@@ -339,22 +339,12 @@ export function assertHardenVerdicts(report: SessionReport, expected = EXPECTED)
       `survivors' operators are ${gotOps.join(", ")}, expected ${wantOps.join(", ")}`,
     );
   }
-  const s5 = mutantFor(paired, plantedRow(expected, "S5"));
+  // S5 is equivalent, but its site has none of the shapes that carry a risk: only the reader's mark
+  // says so (`assertHardenMarks`).
   const les = report.likelyEquivalentSurvivors;
-  const [group, ...rest] = les?.byRisk ?? [];
-  if (
-    les === undefined ||
-    les.count !== 1 ||
-    group === undefined ||
-    rest.length !== 0 ||
-    group.risk !== "value-rewrite" ||
-    typeof group.meaning !== "string" ||
-    JSON.stringify(group.mutants) !== JSON.stringify([mutantRef(s5.batchIndex, s5.mutantCode)]) ||
-    JSON.stringify(Object.keys(les).sort()) !== JSON.stringify(["byRisk", "count"]) ||
-    JSON.stringify(Object.keys(group).sort()) !== JSON.stringify(["meaning", "mutants", "risk"])
-  ) {
+  if (les !== undefined) {
     throw new HardenGateError(
-      `likelyEquivalentSurvivors must list exactly S5 (${mutantRef(s5.batchIndex, s5.mutantCode)}) under value-rewrite, got ${JSON.stringify(les ?? null)}`,
+      `likelyEquivalentSurvivors must be absent (no survivor's site carries a risk), got ${JSON.stringify(les)}`,
     );
   }
 }

@@ -44,7 +44,7 @@ import {
   v3DependencySkipLines,
   v3MissingDependencyStop,
 } from "./al-runner-v3-backend";
-import { batchBody, exclusionOf } from "./al-runner-v3-baseline-batch";
+import { batchBody, coverageFields, exclusionOf } from "./al-runner-v3-baseline-batch";
 import {
   COVERAGE_PROBES,
   type CoverageAnswer,
@@ -3137,7 +3137,8 @@ export async function tailCutFact(env: V3ProbeEnv, root: string): Promise<V3Fact
 /**
  * R1427, R1431, R1434: the four coverage facts (`al-runner-v3-coverage-facts.ts`), leg C only. The requests have the shape of a
  * baseline's: one-shot per codeunit, through serve per codeunit, and through a fresh daemon in a batch that leaves one out
- * (not for a codeunit with an `OnRun`). Not LethAL's shape: one source folder in place of two, and a 3 s stop.
+ * (not for a codeunit with an `OnRun`). R1537: the daemon is asked for `"hit"`, as a baseline asks, and the one-shot call gives
+ * the full list; both must show the same lines. Not LethAL's shape: one source folder in place of two, and a 3 s stop.
  */
 export async function coverageFacts(env: V3ProbeEnv, root: string): Promise<V3Fact[]> {
   const cache = env.cacheDir !== undefined ? { ALRUNNER_CACHE: resolve(env.cacheDir) } : undefined;
@@ -3240,9 +3241,9 @@ export async function coverageFacts(env: V3ProbeEnv, root: string): Promise<V3Fa
       };
       const base = { command: "runTests", sourcePaths: [dir], testIsolation: "test" };
       return leaveOut !== undefined
-        ? await ask(batchBody(base, [exclusionOf(leaveOut)]))
+        ? await ask(batchBody(base, [exclusionOf(leaveOut)], "hit"))
         : await joined(p.codeunits, (id) =>
-            ask({ ...base, test: exclusionOf(id), coverage: true, perTestCoverage: true }),
+            ask({ ...base, test: exclusionOf(id), ...coverageFields("hit") }),
           );
     } finally {
       await s.close();
@@ -3985,7 +3986,7 @@ export async function runEntryProbe(
  * PR-918 (PR-443 r2): the leg-C fact `login-replay` that `alRunnerV3.loginReplay` needs (PR-402). GATE-ONLY like
  * `stop-groups`, outside `V3_CAPABILITY_FACTS`: `loginReplayFor` reads the build's record (`batchFacts`). A `diverged`
  * (`measured` starting `absent:` for a build without the switch) never fails the gate; `unmeasurable` is an infra-fail.
- * Pins: al-runner c45721d7d, where a login that writes IsolatedStorage IS imaged and replayed (upstream #10124, 86112a1082).
+ * Pins: al-runner since #11026 (R1518), where a recording also serves other test codeunits.
  * The name equals `LOGIN_REPLAY_FACT` in al-runner-v3-pins.ts (which imports this module, so it cannot be imported here).
  */
 export const LOGIN_REPLAY_FACT_ID = "login-replay";
@@ -3997,7 +3998,7 @@ export async function loginReplayFact(
   waitMs?: number,
 ): Promise<V3Fact> {
   const expected =
-    "OFF, ON and ON+CHECK daemons (test data off), both isolation modes, three invented apps: rows exactly the pinned ones (login reads the body file: entry 2 never replays; codeunit and start file in the key; a test body's IsolatedStorage write never reaches a later login; M2's IsolatedStorage login is imaged and replayed, al-runner #10124 / 86112a1082), ON replayed/kept and CHECK sessions/compared/across/replay-vs-run equal to the pins, every differ 0, OFF prints no login line";
+    "OFF, ON and ON+CHECK daemons (test data off), both isolation modes, three invented apps: rows exactly the pinned ones (login reads the body file: entry 2 never replays; the start file in the key, the codeunit not, al-runner #11026; a confirm's nonce never replays; a test body's IsolatedStorage write never reaches a later login; M2's IsolatedStorage login is imaged and replayed, al-runner #10124 / 86112a1082), ON replayed/kept and CHECK sessions/compared/replay-vs-run equal to the pins, every differ 0, OFF prints no login line";
   try {
     const j = judgeLoginReplay(await runLoginReplayProbe(env, root, waitMs));
     return fact(LOGIN_REPLAY_FACT_ID, "capability", j.verdict, expected, j.measured);

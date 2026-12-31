@@ -285,6 +285,7 @@ async function runOnce(scratchRoot: string): Promise<SessionReport> {
         emit: [warnings.subscriber, rec.subscriber],
         backend,
         store,
+        excludeOutputs: fixture.outputs,
         projectDir: PROJECT_DIR,
         testDir: TEST_DIR,
         instrumentedDir: join(scratchRoot, "instrumented"),

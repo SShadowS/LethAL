@@ -21,7 +21,7 @@ import { generateMutationSet, operatorTiers, runSession } from "../src/orchestra
 import { sessionFingerprint } from "../src/resume";
 import { identityKeyOf, serializeKey } from "../src/selection";
 import { ResultsStore } from "../src/store";
-import { servesTestApp, testAppJson } from "./helpers/proven-test-app";
+import { ONE_SERVER, servesTestApp, testAppJson } from "./helpers/proven-test-app";
 import { removeScratchDir } from "./helpers/scratch";
 
 // R323: a named return value (`procedure P() Result: Integer`) is a local of its member. These pin
@@ -545,7 +545,7 @@ async function makeN14Project() {
   await Bun.write(join(projectDir, "app.json"), JSON.stringify(APP_JSON));
   await Bun.write(join(testDir, "ReproTests.Codeunit.al"), TEST_AL);
   await Bun.write(join(testDir, "app.json"), testAppJson());
-  return { projectDir, testDir, instrumentedDir };
+  return { projectDir, testDir, instrumentedDir, ...ONE_SERVER };
 }
 
 type ReportMutant = Awaited<ReturnType<typeof runSession>>["mutants"][number];
@@ -707,13 +707,15 @@ describe("R323: a scheme-2 record never reaches a current-scheme mutant with the
     });
     const numberingDigest = plain.numberingDigest;
     if (numberingDigest === undefined) throw new Error("the report records no numbering digest");
+    const { memberHash } = l5Of(plain); // R1543
+    if (memberHash === undefined) throw new Error("the L5 survivor has no member hash");
     return runSession({
       backend: new SurvivingBackend(),
       store: new ResultsStore(":memory:"),
       ...dirs,
       selectorIds,
       equivalenceMarks: [
-        { key: N14_KEY, reason: "same either way", identityScheme, numberingDigest },
+        { key: N14_KEY, reason: "same either way", identityScheme, numberingDigest, memberHash },
       ],
     });
   }

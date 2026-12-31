@@ -10,6 +10,7 @@ import {
 } from "../../src/digest-inputs";
 import { BASE_APPLICATION_ID } from "../../src/hybrid-gate";
 import { readAppIdentity } from "../../src/published-test-app";
+import { type QuarantineRecord, QuarantineStore } from "../../src/quarantine-store";
 import { buildFakeAppWithEntries } from "./fake-app";
 import { fakeMicrosoftMode } from "./microsoft-mode";
 
@@ -60,6 +61,28 @@ export function testAppPackage(
 
 /** R1281 (PR-561): the BC build and control version `servesTestApp`'s server reports. */
 export const SERVED_BC_BUILD = { bcBuild: "28.4.53241.56590", controlVersion: "1.0.0.32" } as const;
+
+/**
+ * R1555: the server a fake bcdev session runs on, spread into its `SessionConfig`. `--skip-known-survivors` lends only
+ * between two runs on one KNOWN server, so without it every history test would skip nothing, for that reason alone. The
+ * store holds no quarantine and forgets a new one: a strand in one test must not refuse the next.
+ */
+export const ONE_SERVER: {
+  readonly resourceServer: string;
+  readonly resourceServerInstance: string;
+  readonly quarantineStore: QuarantineStore;
+} = {
+  resourceServer: "http://one-server",
+  resourceServerInstance: "BC",
+  quarantineStore: new (class extends QuarantineStore {
+    override async read(): Promise<null> {
+      return null;
+    }
+    override async record(rec: Omit<QuarantineRecord, "generation">): Promise<QuarantineRecord> {
+      return { ...rec, generation: 1 };
+    }
+  })("never-read"),
+};
 
 /** The members a fake bcdev backend needs for a proven identity: it serves `pkg`, installed at its own
  *  version, on one BC build (`SERVED_BC_BUILD`, read by `readSessionBuild`; any other app id reads as not

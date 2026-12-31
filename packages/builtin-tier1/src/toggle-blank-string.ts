@@ -95,8 +95,6 @@ export const toggleBlankString: MutationOperator = {
   targetNodeKinds: [ALNodeKind.text_literal],
   producesNodeKinds: [ALNodeKind.text_literal],
   requiresSemantic: ["type-info", "symbol-table"],
-  // R172: R172 names it beside the other two; it rewrites a written string.
-  equivalenceRisk: "value-rewrite",
 
   targets(node: ALSyntaxNode, ctx: SemanticContext): boolean {
     return toggled(node, ctx) !== null;
@@ -113,7 +111,7 @@ export const toggleBlankString: MutationOperator = {
         before: node,
         after: synthesizeAfter(node, after),
         parentContext: "statement-position",
-        // R983: a comparison operand is READ by the comparison; its own risk, not value-rewrite's.
+        // R983: a comparison operand is READ by the comparison.
         ...(node.parent?.rawKind === ALNodeKind.comparison_expression
           ? { equivalenceRisk: "compared-value" as const }
           : {}),

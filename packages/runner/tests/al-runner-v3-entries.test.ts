@@ -4,7 +4,14 @@
 // orchestrator's seams (tests 14, 15) are in orchestrator.test.ts. Call counters, no wall clock.
 import { afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { appendFileSync, existsSync, mkdtempSync, readFileSync, readdirSync } from "node:fs";
+import {
+  appendFileSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  statSync,
+} from "node:fs";
 import {
   appendFile,
   mkdir,
@@ -114,6 +121,7 @@ import { splitBackend } from "../src/parallel-queue";
 import type { SpawnFn } from "../src/publisher";
 import { installResourceSelector } from "../src/resource-selector";
 import { backendBuildRefusal } from "../src/store";
+import { withExtractedBuilds } from "./helpers/extracted-builds";
 import { buildFakeAppWithEntries } from "./helpers/fake-app";
 
 const TARGET_ID = "df1aa9ff-6539-4c86-a9d0-ad702b61ac9a";
@@ -635,6 +643,15 @@ function fakeServe(script: ServeScript = {}) {
           });
           let selected: Set<number>;
           let extra: Record<string, unknown> = {};
+          // R1537: as al-runner c4f0bc58ad on: with "hit" the totals hold only the statements that ran, and only their files.
+          const asksCoverage = body.coverage === true || body.coverage === "hit";
+          const listed = (totals: unknown): unknown =>
+            body.coverage !== "hit" || !Array.isArray(totals)
+              ? totals
+              : (totals as { statements?: { hits?: number }[] }[]).flatMap((f) => {
+                  const ran = (f.statements ?? []).filter((s) => (s.hits ?? 0) > 0);
+                  return ran.length > 0 ? [{ ...f, statements: ran }] : [];
+                });
           if (entries.length > 0) {
             selected = new Set(entries.map((e) => cuOf(e.test)));
             const per: Record<string, unknown>[] = [];
@@ -667,28 +684,28 @@ function fakeServe(script: ServeScript = {}) {
               selected.add(cu);
               for (const r of rs) lines.push(testLine(cu, r));
               count(rs);
-              if (body.coverage === true) {
+              if (asksCoverage) {
                 const doc = (script.coverage?.(onDisk, cu, active, testDir) ?? {
                   coverage: [],
                   perTestCoverage: [],
                 }) as { coverage: unknown[]; perTestCoverage: unknown[] };
-                cov.coverage.push(...doc.coverage);
+                cov.coverage.push(...(listed(doc.coverage) as unknown[]));
                 cov.perTestCoverage.push(...doc.perTestCoverage);
               }
             }
-            if (body.coverage === true) extra = cov;
+            if (asksCoverage) extra = cov;
           } else {
             const cu = cuOf(body.test);
             selected = new Set([cu]);
             const rs = picked(cu, body.test, body.excludeTests, rowsOf(onDisk, cu));
             for (const r of rs) lines.push(testLine(cu, r));
             count(rs);
-            if (body.coverage === true) {
+            if (asksCoverage) {
               const doc = (script.coverage?.(onDisk, cu, active, testDir) ?? {
                 coverage: [],
                 perTestCoverage: [],
               }) as Record<string, unknown>;
-              extra = { coverage: doc.coverage, perTestCoverage: doc.perTestCoverage };
+              extra = { coverage: listed(doc.coverage), perTestCoverage: doc.perTestCoverage };
             }
           }
           const cached = [...selected].every((c) => compiled.has(c));
@@ -4383,6 +4400,153 @@ describe("R1435: files that change during a run", () => {
         expect(err).toBeInstanceOf(AlRunnerV3InputChangedError);
         expect(lateErrorTrust(err)).toBe("doubtful");
       }
+    });
+
+    // R1526: a rig with one DLL in an assembly probing folder and one beside the sidecar; the reference is taken.
+    const dllRig = async (opts: Pick<RigOpts, "lanes"> = {}) => {
+      const root = await mkdtemp(join(tmpdir(), "r1526-"));
+      const files = {
+        probing: join(root, "netpackages", "Calc.dll"),
+        sidecar: join(root, "helper", "Render.dll"),
+      };
+      const own = join(root, "netpackages", "report.json");
+      for (const f of Object.values(files)) {
+        await mkdir(dirname(f), { recursive: true });
+        await writeFile(f, "old");
+      }
+      await writeFile(join(root, "helper", "AlDotNetSidecar.dll"), "helper");
+      const r = await rig({
+        ...opts,
+        extra: {
+          assemblyProbingPaths: [dirname(files.probing)],
+          dotnetSidecar: join(root, "helper", "AlDotNetSidecar.dll"),
+          ownFiles: [own],
+        },
+      });
+      await r.b.resumeInputs();
+      if (opts.lanes === undefined) await baseline(r.b, SUITE1);
+      return { r, files, own };
+    };
+
+    // Red: drop `assertFolders` from `assertHeldFiles`.
+    for (const which of ["probing", "sidecar"] as const) {
+      test(`R1526: a DLL replaced (${which} folder) while a daemon runs: the batch is refused as doubtful, by file name`, async () => {
+        const { r, files, own } = await dllRig();
+        await r.b.prefetchMutants(plans(["M0001"]));
+        await writeFile(own, "{}");
+        await writeFile(join(dirname(files[which]), "build.log"), "no input");
+        await r.b.proveBatchEnd();
+        await writeFile(files[which], "new");
+        const err = await r.b.proveBatchEnd().catch((e: unknown) => e);
+        expect(err).toBeInstanceOf(AlRunnerV3InputChangedError);
+        expect(String(err)).toContain(`${files[which]} (changed)`);
+        expect(lateErrorTrust(err)).toBe("doubtful");
+        await writeFile(files[which], "old"); // put back: a resume goes on
+        await r.b.proveBatchEnd();
+      });
+
+      test(`R1526: a DLL replaced (${which} folder) before a daemon's start: no request is sent`, async () => {
+        const { r, files } = await dllRig();
+        await writeFile(files[which], "new");
+        await expect(r.b.prefetchMutants(plans(["M0001"]))).rejects.toBeInstanceOf(
+          AlRunnerV3InputChangedError,
+        );
+        expect(r.serve.requests).toHaveLength(0);
+      });
+
+      // Red: give a lane that starts later its own reference (a new one in `prefetchMutantsOn`).
+      test(`R1526: a DLL replaced (${which} folder) after lane 0 ran and before lane 1 starts: lane 1 sends no request`, async () => {
+        const run = async (replaced: boolean) => {
+          const { r, files } = await dllRig({ lanes: 2 });
+          const [v0, v1] = r.views;
+          if (v0?.prefetchMutants === undefined || v1?.prefetchMutants === undefined)
+            throw new Error("no lane views");
+          r.b.baselinePhase(true);
+          await v0.activate(null);
+          for (const x of SUITE1) await v0.run(x, OPTS);
+          await r.b.baselinePhase(false);
+          await v0.prefetchMutants(plans(["M0001"]));
+          const before = r.serve.requests.length;
+          expect(before).toBeGreaterThan(0);
+          if (replaced) await writeFile(files[which], "new");
+          const err = await v1.prefetchMutants(plans(["M0002"])).then(
+            () => undefined,
+            (e: unknown) => e,
+          );
+          return { err, file: files[which], sent: r.serve.requests.length - before };
+        };
+        const { err, file, sent } = await run(true);
+        expect(err).toBeInstanceOf(AlRunnerV3InputChangedError);
+        expect(String(err)).toContain(`${file} (changed)`);
+        expect(sent).toBe(0);
+        const same = await run(false); // the other direction: lane 1 does start
+        expect(same.err).toBeUndefined();
+        expect(same.sent).toBeGreaterThan(0);
+      });
+    }
+
+    // Red: let the check at a batch's end trust the stamp: the batch is proven, and stands for good.
+    test("R1526: a change that moved no stamp is found at the end of the SAME batch", async () => {
+      const { r, files } = await dllRig();
+      Object.assign(r.b.probingFolders(), { stamp: () => "still" });
+      await r.b.probingFolders().changed(true); // every file is held under that stamp now
+      await writeFile(files.probing, "new");
+      await r.b.prefetchMutants(plans(["M0001"])); // the start sees nothing
+      await expect(r.b.proveBatchEnd()).rejects.toThrow("Calc.dll (changed)");
+    });
+
+    // Red: skip a held file whose stamp did not move, as the check at a start does.
+    test("R1526: a held file is read again at a batch's end, whatever its stamp says", async () => {
+      const r = await rig();
+      const path = await hold(r, "the licence file", true);
+      await baseline(r.b, SUITE1);
+      await writeFile(path, "new");
+      const s = statSync(path, { bigint: true });
+      const stat = `${s.size}/${s.mtimeNs}/${s.ctimeNs}/${s.ino}`;
+      const [held] = (r.b as unknown as { heldFiles: { stat: string }[] }).heldFiles;
+      if (held !== undefined) held.stat = stat;
+      await expect(r.b.proveBatchEnd()).rejects.toThrow("the licence file changed");
+    });
+
+    // Red: compare only the folder the session found at its start: al-runner loads one that appears later too.
+    test("R1526: a sidecar that appears beside the binary during the run stops it", async () => {
+      const dir = await mkdtemp(join(tmpdir(), "r1526-"));
+      const r = await rig({ extra: { alRunnerPath: join(dir, "al-runner") } });
+      expect((await r.b.resumeInputs()).dotnetSidecar).toBe("none");
+      await baseline(r.b, SUITE1);
+      await r.b.proveBatchEnd();
+      await mkdir(join(dir, "dotnet-sidecar"));
+      await writeFile(join(dir, "dotnet-sidecar", "AlDotNetSidecar.dll"), "v1");
+      await expect(r.b.proveBatchEnd()).rejects.toThrow("is now in");
+      await expect(r.b.prefetchMutants(plans(["M0001"]))).rejects.toBeInstanceOf(
+        AlRunnerV3InputChangedError,
+      );
+    });
+
+    // Red: drop `services.changed` from `assertFolders`; or `dotnetAssemblyDirs` for `passedAssemblyDirs` in the daemon's start.
+    test("R1536: the daemon gets the named build's folder; a change of the extracted builds stops the run", async () => {
+      await withExtractedBuilds(async ({ extract, dir, sandbox }) => {
+        const own = await extract("28.0.46665.47126", { "Answer.dll": "1" });
+        const dll = join(dir, "helper", "AlDotNetSidecar.dll"); // a folder of its own: that one is watched too
+        await mkdir(dirname(dll));
+        await writeFile(dll, "x");
+        const r = await rig({ extra: { dotnetSidecar: dll } });
+        await r.b.resumeInputs();
+        await baseline(r.b, SUITE1);
+        await r.b.prefetchMutants(plans(["M0001"])); // starts the daemon
+        const argv = r.serve.daemons[0] ?? [];
+        expect(
+          argv.flatMap((a, i) => (a === "--dotnet-assembly-dir" ? [argv[i + 1]] : [])),
+        ).toEqual([own]);
+        await r.b.proveBatchEnd();
+
+        await extract("28.9.1.1", { "New.dll": "2" }); // al-runner would load New.dll from it
+        await expect(r.b.proveBatchEnd()).rejects.toThrow("and is 28.9.1.1");
+        await rm(join(sandbox, "28.9.1.1"), { recursive: true });
+        await r.b.proveBatchEnd(); // as it was: a resume goes on
+        await writeFile(join(own, "Answer.dll"), "other");
+        await expect(r.b.proveBatchEnd()).rejects.toThrow("Answer.dll (changed)");
+      });
     });
 
     test("on the one-shot transport: an unchanged batch passes, a changed one is refused", async () => {
@@ -8807,7 +8971,7 @@ describe("R948 A: the baseline through one daemon", () => {
     ]);
     expect(new Set(r.serve.requests.map((q) => q.daemon))).toEqual(new Set([0]));
     expect(r.serve.daemons[0]?.join(" ")).toContain("--test-timeout 1");
-    for (const q of r.serve.requests) expect(q.body.coverage).toBe(true);
+    for (const q of r.serve.requests) expect(q.body.coverage).toBe("hit");
     // (the baseline call's own timeout, OPTS' 1000 ms, not the mutant phase's 5 s)
     // The sample: the 2nd (CU2) and the last (CU3), one process each; never index 0, so CU came from
     // the daemon alone.
@@ -8936,6 +9100,356 @@ describe("R948 A: the baseline through one daemon", () => {
     }
   });
 
+  // R1537: every baseline request asks for the statements that ran; the full list only when that is not enough.
+  for (const baselineBatching of [false, true]) {
+    const suite = SUITE3.map(located);
+    const hitRun = async (
+      serve: NonNullable<RigOpts["serve"]>,
+      oneShotCoverage: CoverageFn,
+      extra: RigOpts["extra"] = {},
+    ) => {
+      const r = await dbRig({
+        suite,
+        serve,
+        oneShotCoverage,
+        extra: { coverage: "al-runner", ...extra },
+        seams: { baselineBatching, baselineBatchSize: 2 },
+      });
+      const timed: V3RequestTimed[] = [];
+      r.b.setRequestTimedSink((e) => timed.push(e));
+      const warn = spyOn(console, "warn");
+      try {
+        const v = await baseline(r.b, suite);
+        const said = warn.mock.calls.map((c) => String(c[0])).filter((l) => l.includes("(R1537)"));
+        expect(said).toHaveLength(1);
+        expect(r.b.daemonBaselineReport()?.dropped).toBeUndefined();
+        return {
+          v: v.map((x) => ({ outcome: x.outcome, coverage: x.coverage })),
+          asked: r.serve.requests.map((q) => q.body.coverage),
+          daemons: r.serve.requests.map((q) => q.daemon),
+          resends: timed.map((e) => e.resend),
+          said: said[0] ?? "",
+        };
+      } finally {
+        warn.mockRestore();
+      }
+    };
+    /** One request per codeunit, or [CU, CU2] in one batch and CU3 alone. */
+    const n = baselineBatching ? 2 : 3;
+
+    // Red: in `hitAsk`, return true. Red: in `plainInFlight` or `batchRequest`, send `true`.
+    test(`R1537: a baseline asks for "hit" once per request, and nothing again (batched: ${baselineBatching})`, async () => {
+      const got = await hitRun({ coverage: without([EMPTY_B]) }, without([EMPTY_B]));
+      expect(got.asked).toEqual(Array(n).fill("hit"));
+      expect(got.resends).toEqual(Array(n).fill(undefined));
+      expect(got.said).toContain(
+        `${n} request(s) asked for the statements that ran, 0 asked again`,
+      );
+    });
+
+    /** These tests are refused before their first statement, and every other one is green. */
+    const refusing =
+      (...methods: string[]): RowsFn =>
+      (_m, cu) =>
+        (SUITE_METHODS[cu] ?? []).map((method) =>
+          methods.includes(method)
+            ? { method, status: "error" as const, notRun: true, message: COMMIT }
+            : { method, status: "pass" as const },
+        );
+    // In CU and CU2 no statement runs: A and C are refused at once, and B is empty. The full list has them with 0 hits.
+    const nothingRan = without([`Codeunit${CU}.A`, EMPTY_B, `Codeunit${CU2}.C`]);
+
+    // Red: drop the `fullListDue` line of `baselineRequest` or `batchRequest`: the baseline then stops on B.
+    test(`R1537: where nothing ran and a green test has no entry, the full list is asked for, and counted (batched: ${baselineBatching})`, async () => {
+      const got = await hitRun({ coverage: nothingRan, rows: refusing("A", "C") }, nothingRan);
+      expect(got.v.map((x) => x.outcome)).toEqual(["error", "pass", "error", "pass"]);
+      expect(got.v[1]?.coverage).toEqual({ granularity: "line", entries: [], startedBy: "A" });
+      // B's request only: alone, CU2 has no green test, so its empty list hides nothing.
+      expect(got.asked).toEqual(["hit", true, ...Array(n - 1).fill("hit")]);
+      expect(got.resends).toEqual([undefined, "hit-no-proof", ...Array(n - 1).fill(undefined)]);
+      expect(new Set(got.daemons)).toEqual(new Set([0]));
+      expect(got.said).toContain("1 asked again for the full list (0 word refused, 1 no proof");
+    });
+
+    // Red: in `needsFullList`, drop the `v3BaselineCoverage` test.
+    test(`R1537: a codeunit whose tests were all refused is not asked again (batched: ${baselineBatching})`, async () => {
+      const got = await hitRun({ coverage: nothingRan, rows: refusing("A", "B", "C") }, nothingRan);
+      expect(got.v.map((x) => x.outcome)).toEqual(["error", "error", "error", "pass"]);
+      expect(got.asked).toEqual(Array(n).fill("hit"));
+      expect(got.said).toContain(" 0 asked again");
+    });
+
+    // Red: drop the `signalled` check of `fullListDue` (first case) or of `refusedHit` (second).
+    test(`R1537: after a stop signal nothing is asked again (batched: ${baselineBatching})`, async () => {
+      for (const serve of [
+        { coverage: nothingRan, rows: refusing("A", "C") },
+        { answer: () => ({ lines: [{ error: "`coverage` is true or false" }] }) },
+      ]) {
+        const box: { r?: Rig } = {};
+        const asked = () => box.r?.serve.requests.length ?? 0;
+        const r = await dbRig({
+          suite,
+          serve,
+          extra: { coverage: "al-runner" },
+          seams: { baselineBatching, baselineBatchSize: 2 },
+          stopHandle: {
+            spent: () => asked() >= 1,
+            signalled: () => asked() >= 1,
+            stopForMemory: () => {},
+          },
+        });
+        box.r = r;
+        await baseline(r.b, suite).catch(() => undefined); // what the calls after the fill do is not asked here
+        expect(r.serve.requests.map((q) => q.body.coverage)).toEqual(["hit"]);
+      }
+    });
+
+    // Red: in `baselinePhase`, drop `sayHitAsks` (the first case) or its reset (the second baseline's line).
+    test(`R1537: the count is said at both ends of a baseline, and each baseline counts its own (batched: ${baselineBatching})`, async () => {
+      const got = await hitRun({ coverage: plainCoverage }, plainCoverage, {
+        refusedCutTail: false,
+      });
+      expect(got.said).toContain(`${n} request(s) asked`);
+      const r = await dbRig({
+        suite,
+        extra: { coverage: "al-runner", refusedCutTail: false },
+        seams: { baselineBatching, baselineBatchSize: 2 },
+      });
+      const warn = spyOn(console, "warn");
+      try {
+        await baseline(r.b, suite);
+        await r.b.baselinePhase(true);
+        await r.b.baselinePhase(false);
+        const said = warn.mock.calls.map((c) => String(c[0])).filter((l) => l.includes("(R1537)"));
+        expect(said).toHaveLength(1); // the second baseline asked nothing
+      } finally {
+        warn.mockRestore();
+      }
+    });
+
+    // Red: drop the `refusedHit` line of `baselineRequest` or `batchRequest`, or `hitWordRefused = true`.
+    test(`R1537: a build that does not know "hit" refuses it once, and the baseline is the full list's (batched: ${baselineBatching})`, async () => {
+      const coverage = without([EMPTY_B]);
+      const old = await hitRun(
+        {
+          coverage,
+          // The answer of a build before al-runner #8244, word for word.
+          answer: (q) =>
+            q.body.coverage === "hit"
+              ? { lines: [{ error: "`coverage` is true or false" }] }
+              : undefined,
+        },
+        coverage,
+      );
+      expect(old.v).toEqual((await hitRun({ coverage }, coverage)).v);
+      expect(old.asked).toEqual(["hit", ...Array(n).fill(true)]);
+      expect(old.resends).toEqual([undefined, "hit-refused", ...Array(n - 1).fill(undefined)]);
+      expect(old.daemons).toEqual([0, ...Array(n).fill(1)]);
+      expect(old.said).toContain("1 asked again for the full list (1 word refused, 0 no proof");
+      if (baselineBatching) return;
+      // One request per test (`--isolate-tests`): the same, over four tests.
+      const each = await hitRun(
+        {
+          coverage: plainCoverage,
+          answer: (q) =>
+            q.body.coverage === "hit"
+              ? { lines: [{ error: "`coverage` is true or false" }] }
+              : undefined,
+        },
+        plainCoverage,
+        { isolateTests: true },
+      );
+      expect(each.asked).toEqual(["hit", true, true, true, true]);
+      expect(each.v.map((x) => x.outcome)).toEqual(["pass", "pass", "pass", "pass"]);
+    });
+  }
+
+  // R1530: the reach of a stopped test, from one request of its own on the baseline's daemon.
+  describe("R1530: aloneReach", () => {
+    const suite = SUITE3.map(located);
+    const [a, b, c] = suite as [TestMethodRef, TestMethodRef, TestMethodRef];
+    const run = async (o: RigOpts, refs: readonly TestMethodRef[], before?: (r: Rig) => void) => {
+      const r = await dbRig({
+        suite,
+        ...o,
+        serve: { coverage: sleepCoverage(true), ...(o.serve ?? {}) },
+        oneShotCoverage: sleepCoverage(true),
+        extra: { coverage: "al-runner", ...(o.extra ?? {}) },
+      });
+      const warn = spyOn(console, "warn");
+      try {
+        r.b.baselinePhase(true);
+        await r.b.activate(null);
+        for (const t of suite) await r.b.run(t, OPTS);
+        const n = r.serve.requests.length;
+        before?.(r);
+        const reach = await r.b.aloneReach(refs, 1000);
+        const asked = r.serve.requests.slice(n);
+        r.b.baselinePhase(false);
+        const said = warn.mock.calls.map((x) => String(x[0])).filter((l) => l.includes("(R1530)"));
+        return { r, reach, asked, said };
+      } finally {
+        warn.mockRestore();
+      }
+    };
+
+    // Red: ask for the whole codeunit (drop `alone` in `plainInFlight`). Red: a daemon per test.
+    test("one request per test, for that test only, all on one daemon that the bracket's end closes; the answer is that test's reach", async () => {
+      const got = await run({}, [a, b]);
+      expect(got.asked.map((q) => q.body.test)).toEqual([`Codeunit${CU}.A`, `Codeunit${CU}.B`]);
+      // No test of this baseline was stopped, so the fill closed its daemon (0) and the step starts one.
+      expect(got.asked.map((q) => q.daemon)).toEqual([1, 1]);
+      expect(got.r.serve.closes).toHaveLength(2);
+      expect(got.reach.get(a)).toMatchObject({ entries: [{ objectId: 79000, line: 5 }] });
+      expect(got.reach.get(b)).toMatchObject({ entries: [] });
+      expect(got.said).toHaveLength(1);
+      expect(got.said[0]).toContain("2 test(s)");
+    });
+
+    // A text that a keep rule takes: after any other the daemon is closed anyway.
+    const message =
+      "NotRun: out-of-scope: an earlier test of this codeunit, A, changed number sequence 'S' that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured; no cell has an OnRun that did more than read";
+
+    // Two big daemons side by side would cost a lane its room. Red: drop the close at the start of `fillIsolatedViaDaemon`.
+    test("a per-test baseline that follows (isolation auto) finds the fill's daemon closed", async () => {
+      const rows: RowsFn = (_m, cu) =>
+        (SUITE_METHODS[cu] ?? []).map((method) =>
+          method === "B"
+            ? { method, status: "error" as const, notRun: true, message }
+            : { method, status: "pass" as const },
+        );
+      const r = await dbRig({
+        suite,
+        serve: { rows, coverage: sleepCoverage(true) },
+        oneShotRows: rows,
+        oneShotCoverage: sleepCoverage(true),
+        extra: { coverage: "al-runner", isolation: "auto" },
+      });
+      r.b.baselinePhase(true);
+      await r.b.activate(null);
+      for (const t of suite) await r.b.run(t, OPTS);
+      const n = r.serve.requests.length;
+      expect(r.serve.closes).toHaveLength(0);
+      r.b.chooseIsolation(CU2, "method");
+      await r.b.run(c, OPTS);
+      expect(r.serve.requests.length).toBeGreaterThan(n);
+      expect(r.serve.closes[0]).toEqual({ daemon: 0, afterRequests: n });
+      await r.b.baselinePhase(false);
+    });
+
+    // Stored as "none", a resume would never try the test again. Red: drop the signal check after the answer.
+    test("an answer that comes with a stop signal is dropped: the test counts as not tried", async () => {
+      let sent = () => 0;
+      let from = Number.POSITIVE_INFINITY;
+      const got = await run(
+        {
+          stopHandle: {
+            spent: () => false,
+            signalled: () => sent() > from,
+            stopForMemory: () => {},
+          },
+        },
+        [a, b],
+        (r) => {
+          sent = () => r.serve.requests.length;
+          from = sent();
+        },
+      );
+      expect(got.asked).toHaveLength(1);
+      expect(got.reach.size).toBe(0);
+      expect(got.said[0]).toContain("ended early: a stop signal");
+    });
+
+    // Red: give such a test "none".
+    test("a pass without usable coverage leaves the test as not tried", async () => {
+      let alone = false;
+      const coverage: CoverageFn = (m, cu, active, testDir) =>
+        (alone ? without([`Codeunit${CU}.A`], CU) : sleepCoverage(true))(m, cu, active, testDir);
+      const got = await run({ serve: { coverage } }, [a], () => {
+        alone = true;
+      });
+      expect(got.reach.size).toBe(0);
+      expect(got.said[0]).toContain(`no reach for: ${CU}.A`);
+      expect(got.said[0]).not.toContain("ended early");
+    });
+
+    // Loading the app into a new daemon costs a minute on a large one. Red: always close the fill's daemon.
+    test("where the baseline has a stopped test, the step runs on the fill's own daemon, which the bracket's end closes", async () => {
+      let alone = false;
+      const rows: RowsFn = (_m, cu) =>
+        (SUITE_METHODS[cu] ?? []).map((method) =>
+          !alone && method === "B"
+            ? { method, status: "error" as const, notRun: true, message }
+            : { method, status: "pass" as const },
+        );
+      let openAt = -1;
+      const got = await run({ serve: { rows } }, [b], (r) => {
+        alone = true;
+        openAt = r.serve.closes.length;
+      });
+      expect(openAt).toBe(0);
+      expect(got.asked.map((q) => q.daemon)).toEqual([0]);
+      expect(got.reach.get(b)).toMatchObject({ entries: [] });
+      expect(got.r.serve.closes).toHaveLength(1);
+    });
+
+    // Red, one each: drop `AlRunnerServerStartEofError` or `AlRunnerServerStartError` from the catch.
+    for (const start of ["eof", "not a readiness line"])
+      test(`a daemon that does not start ends the step only (${start})`, async () => {
+        const got = await run({ serve: { badStart: (d) => (d === 1 ? start : undefined) } }, [a]);
+        expect(got.reach.size).toBe(0);
+        expect(got.said[0]).toContain("ended early");
+      });
+
+    // Red: drop the `status` test, or the `notRun` test.
+    test("a test that fails or is refused alone has no reach, and is named", async () => {
+      let alone = false;
+      const rows: RowsFn = (_m, cu) =>
+        (SUITE_METHODS[cu] ?? []).map((method) =>
+          alone && method === "A"
+            ? { method, status: "fail" as const, message: "boom" }
+            : alone && method === "B"
+              ? // "pass", so that `notRun` alone decides here.
+                { method, status: "pass" as const, notRun: true, message: COMMIT }
+              : { method, status: "pass" as const },
+        );
+      const got = await run({ serve: { rows } }, [a, b, c], () => {
+        alone = true;
+      });
+      expect([got.reach.get(a), got.reach.get(b)]).toEqual(["none", "none"]);
+      expect(got.reach.get(c)).toMatchObject({ granularity: "line" });
+      expect(got.said[0]).toContain(`no reach for: ${CU}.A, ${CU}.B`);
+    });
+
+    // Red: rethrow, or go on after the error.
+    test("an error ends the step without a throw, and is said", async () => {
+      let alone = false;
+      const answer: ServeScript["answer"] = () =>
+        alone ? { lines: [{ error: "no such test" }] } : undefined;
+      const got = await run({ serve: { answer } }, [a, b], () => {
+        alone = true;
+      });
+      expect(got.reach.size).toBe(0);
+      expect(got.asked).toHaveLength(1); // B is not asked after A's error
+      expect(got.said[0]).toContain(
+        "2 test(s) because of an earlier test; 0 of them ran once alone",
+      );
+      expect(got.said[0]).toContain("ended early");
+    });
+
+    // Red: drop the bracket test, or the daemon test.
+    test("outside the baseline, or without the baseline daemon, nothing is asked", async () => {
+      const got = await run({}, []);
+      const n = got.r.serve.requests.length;
+      expect((await got.r.b.aloneReach([a], 1000)).size).toBe(0);
+      expect(got.r.serve.requests).toHaveLength(n);
+      const off = await run({ extra: { daemonBaseline: false } }, [a]);
+      expect(off.asked).toEqual([]);
+      expect(off.reach.size).toBe(0);
+      expect(off.said[0]).toContain("not measured for 1 test(s)");
+    });
+  });
+
   // A hidden test (al-runner runs it and reports no row) would take lines that no entry and no total shows.
   test("PR-892: no baseline request with coverage can hide a test", async () => {
     const forms = new Set<string>();
@@ -8943,7 +9457,7 @@ describe("R948 A: the baseline through one daemon", () => {
       const r = await dbRig({ ...o, extra: { coverage: "al-runner", ...o.extra } });
       await baseline(r.b, SUITE3);
       for (const { body } of r.serve.requests) {
-        if (body.coverage !== true) continue;
+        if (body.coverage === undefined) continue;
         const left = (body.excludeTests as string[] | undefined) ?? [];
         if (body.test === undefined) {
           expect(left.length).toBeGreaterThan(0);
@@ -9504,7 +10018,7 @@ describe("R948 B: `method` codeunits as per-test requests", () => {
     for (const q of r.serve.requests) {
       expect(q.body.testIsolation).toBe("codeunit");
       expect(q.body.runSelectedOnly).toBe(true);
-      expect(q.body.coverage).toBe(true);
+      expect(q.body.coverage).toBe("hit");
       expect(q.daemon).toBe(0);
     }
     expect(r.serve.daemons[0]?.join(" ")).toContain("--test-timeout 1");
@@ -12813,7 +13327,7 @@ describe("PR-21 (L5): re-check of a reused serve baseline", () => {
       ]),
     );
     const state = JSON.parse(JSON.stringify(await r1.b.baselineState())) as Record<string, unknown>;
-    expect(state.sidecarSha256).toBe(createHash("sha256").update("v1").digest("hex"));
+    expect(state.sidecarSha256).toMatch(/^[0-9a-f]{64}$/);
     const again = async () => {
       const r2 = await named({ serve: { rows: allPass, coverage: plainCoverage }, extra: at });
       r2.b.baselinePhase(true);
@@ -12821,6 +13335,11 @@ describe("PR-21 (L5): re-check of a reused serve baseline", () => {
     };
     expect(await again()).toBeUndefined();
     await writeFile(dll, "v2");
+    expect(await again()).toStartWith("the .NET sidecar");
+    // R1526: a file beside the DLL counts as the DLL does.
+    await writeFile(dll, "v1");
+    expect(await again()).toBeUndefined();
+    await writeFile(join(dir, "dotnet-sidecar", "AlDotNetSidecar.runtimeconfig.json"), "{}");
     expect(await again()).toStartWith("the .NET sidecar");
   });
 
@@ -12867,7 +13386,7 @@ describe("PR-21 (L5): re-check of a reused serve baseline", () => {
       ).toBe(true);
       // the samples ask for no coverage either (build review): nothing would read it
       expect(r2.serve.requests.length).toBeGreaterThan(0);
-      expect(r2.serve.requests.every((q) => q.body.coverage !== true)).toBe(true);
+      expect(r2.serve.requests.every((q) => q.body.coverage === undefined)).toBe(true);
     } finally {
       warn.mockRestore();
     }
@@ -13778,7 +14297,7 @@ describe("PR-115: batching the daemon baseline", () => {
       `Codeunit${CU3}.`,
     ]);
     for (const q of r.serve.requests) {
-      expect(q.body.coverage).toBe(true);
+      expect(q.body.coverage).toBe("hit");
       expect(q.body.perTestCoverage).toBe(true);
     }
   });
@@ -14137,7 +14656,7 @@ describe("PR-123: the batched re-check of a reused baseline", () => {
     expect(singles.map((q) => q.body.test).sort()).toEqual(
       [CU2, CU4, CU7].map((c) => `Codeunit${c}.`).sort(),
     );
-    for (const q of singles) expect(q.body.coverage).toBe(true);
+    for (const q of singles) expect(q.body.coverage).toBe("hit");
     for (const q of batches) {
       for (const c of [CU2, CU4, CU7]) expect(q.body.excludeTests).toContain(`Codeunit${c}.`);
       expect(q.body).not.toHaveProperty("coverage");
@@ -14166,7 +14685,7 @@ describe("PR-123: the batched re-check of a reused baseline", () => {
     for (const s of seen) expect(s).toEqual({ withCoverage: false, kind: "unavailable" });
   });
 
-  test("PR-126: the fill's batch body still asks for coverage (both fields true)", async () => {
+  test("PR-126: the fill's batch body still asks for coverage (both fields)", async () => {
     const r = await dbRig({
       suite: SUITE4,
       seams: { baselineBatching: true, baselineBatchSize: 2 },
@@ -14175,7 +14694,7 @@ describe("PR-123: the batched re-check of a reused baseline", () => {
     const batches = r.serve.requests.filter(isBatch);
     expect(batches.length).toBeGreaterThan(0);
     for (const q of batches) {
-      expect(q.body.coverage).toBe(true);
+      expect(q.body.coverage).toBe("hit");
       expect(q.body.perTestCoverage).toBe(true);
     }
   });
@@ -14282,7 +14801,7 @@ describe("PR-123: the batched re-check of a reused baseline", () => {
       expect(rowsOf(r2).size).toBe(0);
       // the discarded batch, then CU alone (and no coverage: CU is no sample); the second batch is never sent (the latch)
       expect(r2.serve.requests.map((q) => q.body.test)).toEqual([undefined, `Codeunit${CU}.`]);
-      expect(singlesOf(r2).map((q) => q.body.coverage === true)).toEqual([false]);
+      expect(singlesOf(r2).map((q) => q.body.coverage !== undefined)).toEqual([false]);
       expect(priv(r2).baselineBatchingSpent).toStartWith("the re-check: ");
       expect(priv(r2).baselineBatchingSpent).toContain(`test Codeunit${CU}.Extra appears twice`); // step 3
       expect(priv(r2).baselineStats.batchDiscards).toBe(1);
@@ -14352,7 +14871,7 @@ describe("PR-123: the batched re-check of a reused baseline", () => {
       ...[CU, CU2, CU3, CU4, CU5, CU6, CU7].map((c) => `Codeunit${c}.`),
     ]);
     // coverage only for the samples CU2, CU4, CU7
-    expect(singlesOf(r2).map((q) => q.body.coverage === true)).toEqual([
+    expect(singlesOf(r2).map((q) => q.body.coverage !== undefined)).toEqual([
       false,
       true,
       false,

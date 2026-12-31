@@ -47,6 +47,10 @@ const FILES = [
   "http-policy.ts",
   "hybrid-run.ts", // PR-556: SessionReport.hybrid, the hybrid-batch-gated event
   "hybrid-gate.ts",
+  "changed-tests.ts", // SessionReport.changedTests and its three events
+  "changed-tests-report.ts",
+  "changed-tests-ledger.ts",
+  "not-run-survivors.ts",
 ].map((f) => join(SRC, f));
 
 /** Types the report references from OTHER packages. Listed explicitly for the same reason as above:

@@ -209,18 +209,20 @@ export function appInputsOfAppJson(json: unknown): AppInputs {
  * `dir/app.json` read. Fails closed: a missing, unreadable or unparseable app.json throws
  * `DependencyUnreadableError`, never empty inputs. A test project always has one (alc needs it),
  * so no absence is supported; empty inputs would give a credible, narrower digest, and two failed
- * reads would compare equal.
+ * reads would compare equal. `text` is the file as read (R1540).
  */
-export async function readAppJsonInputs(dir: string): Promise<AppInputs> {
+export async function readAppJsonInputs(dir: string): Promise<AppInputs & { text: string }> {
+  let text: string;
   let json: unknown;
   try {
-    json = JSON.parse((await readFile(join(dir, "app.json"), "utf8")).replace(/^\uFEFF/, ""));
+    text = await readFile(join(dir, "app.json"), "utf8");
+    json = JSON.parse(text.replace(/^\uFEFF/, ""));
   } catch (err) {
     throw new DependencyUnreadableError(
       `the test project's app.json (${join(dir, "app.json")}) could not be read: ${err instanceof Error ? err.message : String(err)}`,
     );
   }
-  return appInputsOfAppJson(json);
+  return { ...appInputsOfAppJson(json), text };
 }
 
 /**

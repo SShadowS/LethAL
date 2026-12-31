@@ -17,7 +17,7 @@ import { runSession } from "../src/orchestrator";
 import type { SessionReport } from "../src/report";
 import { sessionFingerprint } from "../src/resume";
 import { ResultsStore } from "../src/store";
-import { servesTestApp } from "./helpers/proven-test-app";
+import { ONE_SERVER, servesTestApp } from "./helpers/proven-test-app";
 import { privateTmp, removeScratchDir } from "./helpers/scratch";
 
 // R214 Task 8: history, resume and marks apply only between runs built under the IDENTICAL
@@ -125,15 +125,15 @@ async function makeSymbolsProject() {
   const testDir = join(root, "tests");
   await cp(join(REPO, "fixtures", "sandbox-symbols"), projectDir, { recursive: true });
   await cp(join(REPO, "fixtures", "sandbox-symbols-tests"), testDir, { recursive: true });
-  return { projectDir, testDir, instrumentedDir: join(root, "instr") };
+  return { projectDir, testDir, instrumentedDir: join(root, "instr"), ...ONE_SERVER };
 }
 
-/** R443: the numbering digest a run of `dirs` under `symbols` records, read from a real run's
- *  report, so a mark built here matches by key (rule 1). */
-async function numberingDigestFor(
+/** R443, R1543: the numbering digest a run of `dirs` under `symbols` records and the member hash of its
+ *  L15 survivor, read from a real run's report, so a mark built here matches by key (rule 1). */
+async function proofFor(
   dirs: Awaited<ReturnType<typeof makeSymbolsProject>>,
   symbols: readonly string[],
-): Promise<string> {
+): Promise<{ readonly numberingDigest: string; readonly memberHash: string }> {
   const report = await runSession({
     backend: new SurvivingBackend(),
     store: new ResultsStore(":memory:"),
@@ -141,8 +141,11 @@ async function numberingDigestFor(
     selectorIds,
     preprocessorSymbols: symbols,
   });
-  if (report.numberingDigest === undefined) throw new Error("the report records no digest");
-  return report.numberingDigest;
+  const { numberingDigest } = report;
+  if (numberingDigest === undefined) throw new Error("the report records no digest");
+  const { memberHash } = armOf(report, 15);
+  if (memberHash === undefined) throw new Error("the L15 survivor has no member hash");
+  return { numberingDigest, memberHash };
 }
 
 /** The pre-committed key text of the arm pair's `return-value` under `set`, read from the committed
@@ -397,8 +400,8 @@ describe("R214 C1: the same key text names a different site in another build", (
           key: await armKey(2),
           reason: "same either way",
           identityScheme: IDENTITY_SCHEME,
-          // R443: the numbering digest of this build's run, so only the symbols decide.
-          numberingDigest: await numberingDigestFor(dirs, B),
+          // R443: the proof of this build's run, so only the symbols decide.
+          ...(await proofFor(dirs, B)),
           ...(markSymbols !== undefined ? { preprocessorSymbols: markSymbols } : {}),
         },
       ],
@@ -659,7 +662,7 @@ describe("R214 I4: an old-engine record never reaches a current-scheme mutant wi
     const old = await oldEngineKey();
     const key = old.key;
     // R443: the mark proves its mutant by this build's numbering digest (rule 1).
-    const numberingDigest = await numberingDigestFor(dirs, B);
+    const proof = await proofFor(dirs, B);
     const run = (identityScheme: number) =>
       runSession({
         backend: new SurvivingBackend(),
@@ -673,7 +676,7 @@ describe("R214 I4: an old-engine record never reaches a current-scheme mutant wi
             reason: "same either way",
             identityScheme,
             preprocessorSymbols: B,
-            numberingDigest,
+            ...proof,
           },
         ],
       });

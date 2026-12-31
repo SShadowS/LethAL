@@ -78,8 +78,6 @@ export const shiftInteger: MutationOperator = {
   producesNodeKinds: [ALNodeKind.integer_literal],
   // R196: the hang refusal resolves symbols (`hangCapableForMutatedNode` calls `resolveVarRef`).
   requiresSemantic: ["symbol-table", "type-info"],
-  // R172: MEASURED equivalent on `sandbox-hang`: `Counter := 0` -> `1` still returns 3, because the loop walks 2,3 instead of 1,2,3.
-  equivalenceRisk: "value-rewrite",
 
   targets(node: ALSyntaxNode, ctx: SemanticContext): boolean {
     return shifted(node, ctx) !== null;
@@ -100,7 +98,7 @@ export const shiftInteger: MutationOperator = {
         before: node,
         after: synthesizeAfter(node, after),
         parentContext: "statement-position",
-        // R984: a comparison operand is READ by the comparison; R983's risk, not value-rewrite's.
+        // R984: a comparison operand is READ by the comparison; R983's risk.
         ...(node.parent?.rawKind === ALNodeKind.comparison_expression
           ? { equivalenceRisk: "compared-value" as const }
           : {}),

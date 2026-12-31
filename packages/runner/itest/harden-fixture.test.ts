@@ -2,8 +2,6 @@ import { describe, expect, test } from "bun:test";
 import { access, mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { tier1Operators } from "@lethal/builtin-tier1";
-import { tier2Operators } from "@lethal/builtin-tier2";
 import {
   IDENTITY_SCHEME,
   type MutantManifest,
@@ -97,11 +95,6 @@ function withCounts(report: SessionReport, s5: ExpectedMutant): SessionReport {
       errors: 0,
       deadlineExceeded: 0,
     },
-    likelyEquivalentSurvivors: {
-      count: 1,
-      // R231 (v3): list entries are `<batchIndex>/<mutantCode>`; mark entries carry `batchIndex`.
-      byRisk: [{ risk: "value-rewrite", mutants: [`0/${s5m?.mutantCode ?? ""}`], meaning: "m" }],
-    },
     readerMarkedEquivalent: {
       matched: [{ batchIndex: 0, mutantCode: s5m?.mutantCode ?? "", key: "k", reason: "r" }],
       stale: [],
@@ -151,12 +144,14 @@ describe("C02-03: sandbox-harden's mutant set is exactly the pre-committed one",
     expect(mark.file).toBe(hit.file.replaceAll("\\", "/"));
     expect(mark.fileSingleton).toBe(true);
     expect(mark.numberingDigest).toMatch(/^[0-9a-f]{64}$/);
+    // R1543: and the hash of `BonusFor`; an edit there means judging S5 again and writing the new one.
+    expect([mark.memberHash, mark.line]).toEqual([hit.memberHash, hit.startLine]);
     // This run's numbering facts, computed the way `runSession` computes them.
     const set = await generateMutationSet(PROJECT_DIR);
     const entries = runIdentityEntries(set.files, operatorTiers, set.reservedIdentityEntries);
     const facts = {
       numberingDigest: numberingDigestOf(entries, numberIdentityOrdinals(entries)),
-      twinSites: new Set(twinSitesOf(entries)),
+      twinSites: new Set(twinSitesOf(entries, set.droppedSites)),
     };
     const rows = m.mutants.map((e) => ({
       batchIndex: 0,
@@ -165,6 +160,7 @@ describe("C02-03: sandbox-harden's mutant set is exactly the pre-committed one",
       file: e.file,
       tuple: identityTupleOf(e),
       verdict: "survived",
+      ...(e.memberHash !== undefined ? { memberHash: e.memberHash } : {}),
     }));
     // R214: the mark still applies under the new scheme to the build the harden gate runs, which
     // has no preprocessor symbols. A mark that went stale here would lose the planted equivalent.
@@ -182,14 +178,15 @@ describe("C02-03: sandbox-harden's mutant set is exactly the pre-committed one",
     expect(byFile.refused).toEqual([]);
   });
 
-  test("C02-03: only the planted equivalent's operator declares an equivalence risk", () => {
-    const registry = new Map([...tier1Operators, ...tier2Operators].map((o) => [o.name, o]));
+  test("C02-03: no planted survivor's site carries an equivalence risk, the equivalent's neither", async () => {
+    const m = await manifest();
     for (const row of EXPECTED.filter((r) => r.planted !== undefined)) {
-      const op = registry.get(row.operator);
-      if (op === undefined) throw new Error(`${row.operator} is not registered`);
-      expect(op.equivalenceRisk, `${row.planted} ${row.operator}`).toBe(
-        row.planted === "S5" ? "value-rewrite" : undefined,
+      const entry = m.mutants.find(
+        (e) =>
+          siteOf(e.file, e.startLine, e.operatorName) === siteOf(row.file, row.line, row.operator),
       );
+      if (entry === undefined) throw new Error(`${row.planted} is not in the manifest`);
+      expect(entry.equivalenceRisk, `${row.planted} ${row.operator}`).toBeUndefined();
     }
   });
 
@@ -257,14 +254,14 @@ describe("C02-03: sandbox-harden's mutant set is exactly the pre-committed one",
     } as SessionReport;
     expect(() => assertHardenVerdicts(noCovReport)).toThrow("no-coverage");
 
-    const twoLikely = {
+    const oneLikely = {
       ...good,
       likelyEquivalentSurvivors: {
-        count: 2,
-        byRisk: [{ risk: "value-rewrite", mutants: ["0/M0001", "0/M0016"], meaning: "m" }],
+        count: 1,
+        byRisk: [{ risk: "sort-key", mutants: ["0/M0001"], meaning: "m" }],
       },
     } as SessionReport;
-    expect(() => assertHardenVerdicts(twoLikely)).toThrow("likelyEquivalentSurvivors");
+    expect(() => assertHardenVerdicts(oneLikely)).toThrow("likelyEquivalentSurvivors");
 
     const { readerMarkedEquivalent: _dropped, ...noMarks } = good;
     expect(() => assertHardenMarks(noMarks as SessionReport)).toThrow("readerMarkedEquivalent");
@@ -304,10 +301,6 @@ describe("C02-03: sandbox-harden's mutant set is exactly the pre-committed one",
             },
       ),
       // What a live report would then say: S5 is M0001, the same code batch 0's first mutant has.
-      likelyEquivalentSurvivors: {
-        count: 1,
-        byRisk: [{ risk: "value-rewrite", mutants: ["1/M0001"], meaning: "m" }],
-      },
       readerMarkedEquivalent: {
         matched: [{ batchIndex: 1, mutantCode: "M0001", key: "k", reason: "r" }],
         stale: [],

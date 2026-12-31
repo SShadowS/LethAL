@@ -86,12 +86,16 @@ import {
 import { BcDevMcpBackend, DEFAULT_COVERAGE_MODE } from "./bcdev-backend";
 import type { BcDevConfig } from "./bcdev-backend";
 import { renderVersion } from "./build-info";
+import { alcVersionIn, ownLethal } from "./build-inputs";
 import {
   compareCampaignStage,
   runCampaignAnchors,
   runCampaignCompare,
   runCampaignFreeze,
 } from "./campaign-subcommands";
+import { NoTestChangedError } from "./changed-tests-older";
+import { changedTestsOutcome } from "./changed-tests-report";
+import { MAX_CHANGED_TESTS } from "./changed-tests-session";
 import {
   CONFIGURATION_ERROR,
   INVALID_ARGUMENT,
@@ -518,6 +522,8 @@ export const DRY_RUN_REFUSED = [
   "confirm-sample",
   "confirm-seed",
   "confirm-noted",
+  "changed-tests",
+  "max-changed-tests",
   "hybrid-from",
   "hybrid-audit",
   "hybrid-seed",
@@ -742,6 +748,8 @@ export interface RunCliConfig {
   readonly isolateTests?: boolean;
   /** PR-77: `--fail-on-survivors`: exit `SURVIVORS_ON_CHANGED_LINES_EXIT_CODE` when a counted survivor sits on the changed lines. Needs a line filter. */
   readonly failOnSurvivors?: true;
+  /** `--changed-tests [--max-changed-tests <n>]`. See `SessionConfig.changedTests`. */
+  readonly changedTests?: { readonly maxTests: number };
   /**
    * PR-171 (R1122): `--confirm-from <v3 report.json> [--confirm-sample <n>] [--confirm-seed <s>]
    * [--confirm-noted <all|only-alone>]` (PR-858; `all` leaves no key).
@@ -1310,10 +1318,13 @@ RUN — scope. These bound cost. --tests-only can change a verdict; the others c
   --ci-session-kind <kind>   client | headless: the session kind your CI runs tests in. OVERRIDES the
                              config's "ciSessionKind" (flag, then config, then unset); needed when a
                              test can change with the session kind (PR-307)
-  --skip-known-survivors    skip mutants the latest finished run recorded as survivors
+  --skip-known-survivors    skip mutants the latest finished run recorded as survivors. After ANY edit
+                             of the app such a result can be wrong (warning history-source-changed):
+                             run without this flag for a sure answer
   --confirm-from <v3.json>   deploy only the mutants an al-runner-v3 report selects: its survivors
-                             noted '[v3-refused-test-nearby]', '[v3-only-alone-tests]' or
-                             '[v3-refused-reader-before-covering]', its no-coverage rows noted by R609,
+                             noted '[v3-refused-test-nearby]', '[v3-refused-test-reached]',
+                             '[v3-only-alone-tests]' or '[v3-refused-reader-before-covering]',
+                             its no-coverage rows noted by R609,
                              one mutant per table noted '[v3-no-test-in-table]' (at most 12, R1427),
                              and a seeded sample of its unnoted survivors (R1122). Join the result
                              with 'lethal confirm-merge'. Refused by name beside --resume,
@@ -1325,6 +1336,14 @@ RUN — scope. These bound cost. --tests-only can change a verdict; the others c
   --confirm-noted <which>    which noted mutants to send: 'all' (default), or 'only-alone': only the
                              survivors noted '[v3-only-alone-tests]', and no no-coverage row. The sample
                              does not change. Needs --confirm-from
+  --changed-tests            measure only what the tests changed since the latest full run in --db
+                             decide (al-runner-v3): the mutants a changed or removed test had killed,
+                             with every covering test, and the others the changed tests reach and no
+                             unchanged test had killed, with the changed tests alone. No score.
+                             Refused by name beside --resume and every flag that narrows a run. For
+                             changed app code use --changed-since. No changed test exits ${NO_MUTABLE_LINES_EXIT_CODE}
+  --max-changed-tests <n>    refuse when more tests than this changed (default ${MAX_CHANGED_TESTS}); a full run is
+                             the better answer then. Needs --changed-tests
   --hybrid-from <v3.json>    EXPERIMENTAL, non-authoritative (R1279): keep an al-runner-v3 report's verdict
                              where the hybrid gate trusts it and run only the rest on BC. Needs
                              --hybrid-audit. Refuses any al-runner configuration not on the proven list
@@ -1396,7 +1415,9 @@ RUN — cost and recovery
   --fail-on-survivors        needs --lines or --changed-since: exit ${SURVIVORS_ON_CHANGED_LINES_EXIT_CODE} when a survivor on those lines is
                              not caveated by al-runner-v3. Advisory without it. The console ends
                              with SURVIVORS ON THE CHANGED LINES with or without the flag
-  --resume                   continue the most recent unfinished run in --db, reusing its verdicts
+  --resume                   continue the most recent unfinished run in --db, reusing its verdicts.
+                             After ANY edit of the app a reused survivor can be wrong (warning
+                             resume-source-changed): start a fresh run for a sure answer
   --resume-run <id>          resume a specific run id
   --retry-stranded           on resume, retry mutants that left the server stuck (skipped by default:
                              a mutant that never terminates blocks every mutant behind it)
@@ -1650,7 +1671,8 @@ EXIT CODES
   0 ok   1 error   ${QUARANTINED_EXIT_CODE} quarantined (the run refused to vouch for its own verdicts)
   ${NOTHING_SCORED_EXIT_CODE} nothing scored (every mutant errored; the run measured nothing)
   ${TIME_BUDGET_EXIT_CODE} time budget reached (--time-budget; the report is partial, run --resume to continue)
-  ${NO_MUTABLE_LINES_EXIT_CODE} no mutable lines (--lines or --changed-since kept no mutation site; nothing ran, no report is written)
+  ${NO_MUTABLE_LINES_EXIT_CODE} no mutable lines (--lines or --changed-since kept no mutation site; nothing ran, no report is written),
+    or --changed-tests found no changed test, or none that decides anything
   ${SURVIVORS_ON_CHANGED_LINES_EXIT_CODE} survivors on the changed lines (--fail-on-survivors; a survivor that al-runner-v3 caveats is listed apart and does not count; 3, 4 and 7 win)
   ${PRUNE_AUDIT_MISMATCH_EXIT_CODE} prune audit mismatch (bcdev reach prune "on": pruned survivors are unchecked errors; 3 wins)
 
@@ -1803,6 +1825,8 @@ export const RUN_FLAGS = {
   "confirm-sample": { type: "string" },
   "confirm-seed": { type: "string" },
   "confirm-noted": { type: "string" },
+  "changed-tests": { type: "boolean", default: false },
+  "max-changed-tests": { type: "string" },
   // PR-556 (R1279): see `RunCliConfig.hybrid`. Owned by `run` alone in FLAG_OWNERS.
   "hybrid-from": { type: "string" },
   "hybrid-audit": { type: "string" },
@@ -1855,6 +1879,8 @@ const RUN_ONLY_FLAGS = [
   "confirm-sample",
   "confirm-seed",
   "confirm-noted",
+  "changed-tests",
+  "max-changed-tests",
   "hybrid-from",
   "hybrid-audit",
   "hybrid-seed",
@@ -2892,6 +2918,18 @@ export function parseCliConfig(argv: readonly string[]): CliConfig {
   if (hybridFrom === "") {
     throw new Error("--hybrid-from needs the path of an al-runner-v3 report (a run's --out file)");
   }
+  const maxChangedRaw = values["max-changed-tests"];
+  if (maxChangedRaw !== undefined && values["changed-tests"] !== true)
+    throw new Error("--max-changed-tests needs --changed-tests");
+  if (maxChangedRaw !== undefined && !/^[1-9]\d*$/.test(maxChangedRaw))
+    throw new Error(
+      `--max-changed-tests must be a whole number, 1 or more; got ${JSON.stringify(maxChangedRaw)}`,
+    );
+  // The other flags that narrow a run are refused by the session; an `exclude` there may be the config file's.
+  if (values["changed-tests"] === true && values.exclude !== undefined)
+    throw new Error(
+      'changed-tests-refused: --changed-tests is refused beside --exclude; only an "exclude" in the config file, the same as in the older run, may stand',
+    );
   if (hybridFrom === undefined) {
     for (const f of ["hybrid-audit", "hybrid-seed"] as const) {
       if (values[f] !== undefined) throw new Error(`--${f} needs --hybrid-from`);
@@ -2973,6 +3011,13 @@ export function parseCliConfig(argv: readonly string[]): CliConfig {
     ...(alRunnerMeasure !== undefined ? { alRunnerMeasure } : {}),
     ...(values["isolate-tests"] === true ? { isolateTests: true } : {}),
     ...(values["fail-on-survivors"] === true ? { failOnSurvivors: true as const } : {}),
+    ...(values["changed-tests"] === true
+      ? {
+          changedTests: {
+            maxTests: maxChangedRaw === undefined ? MAX_CHANGED_TESTS : Number(maxChangedRaw),
+          },
+        }
+      : {}),
     ...(hybridFrom !== undefined && hybridAuditRaw !== undefined
       ? {
           hybrid: {
@@ -3865,6 +3910,7 @@ export function v3NestedMethodRunner(
       skipKnownSurvivors: _skip,
       // PR-171: the nested run is narrowed to the targets' exact sites, which `--confirm-from` refuses.
       confirm: _confirm,
+      changedTests: _changedTests, // the nested run has its targets, and a store with no older run
       hybrid: _hybrid, // PR-556: the nested run measures its own targets on BC alone.
       lines: _lines,
       changedSince: _changedSince,
@@ -5722,6 +5768,7 @@ export async function runFromCliWithAccept(
               ...(parsed.groupRuns !== undefined ? { groupRuns: parsed.groupRuns } : {}),
               ...(bcReachPrune !== undefined ? { bcReachPrune } : {}),
               ...(parsed.resume !== undefined ? { resume: parsed.resume } : {}),
+              ...(parsed.changedTests !== undefined ? { changedTests: parsed.changedTests } : {}),
               ...(parsed.hybrid !== undefined && hybridInput !== undefined
                 ? {
                     hybrid: {
@@ -5987,7 +6034,9 @@ export const PRUNE_AUDIT_MISMATCH_EXIT_CODE = 10;
 
 /** The exit code a top-level error earns: 8 for the line-filter refusal, else 1. */
 export function exitCodeForError(err: unknown): number {
-  return err instanceof NoMutableLinesError ? NO_MUTABLE_LINES_EXIT_CODE : 1;
+  return err instanceof NoMutableLinesError || err instanceof NoTestChangedError
+    ? NO_MUTABLE_LINES_EXIT_CODE
+    : 1;
 }
 
 /**
@@ -6719,11 +6768,10 @@ export async function buildDoctorDeps(
           const { alc } = await toolPaths();
           if (alc === "") throw new Error("no alc found (see tool-paths)");
           const out = await (opts.alcSpawn ?? defaultSpawn)([alc, "/?"]);
-          const banner = /AL Compiler version\s+(\S+)/.exec(`${out.stdout}\n${out.stderr}`);
           const systemRuntime = await readSystemRuntime(cachePath);
           return {
             alcPath: alc,
-            alcVersion: banner?.[1] ?? out.stdout.split("\n")[0]?.trim() ?? "",
+            alcVersion: alcVersionIn(out) ?? out.stdout.split("\n")[0]?.trim() ?? "",
             cachePath,
             ...(systemRuntime !== undefined ? { systemRuntime } : {}),
           };
@@ -7507,6 +7555,10 @@ export async function explainFromCli(parsed: ExplainCliConfig): Promise<number> 
   for (const s of out.survivors) {
     console.error(`survivor ${s.batchIndex}/${s.mutantCode} ${s.file}:${s.line}`);
     console.error(`  mark key: ${s.markKey}`);
+    if (s.mark === undefined)
+      console.error(
+        "  no mark for this survivor: the report has no hash of the procedure or trigger around it, or no numbering facts. An older report has neither: run again. In a trigger whose header `#if` splits, a survivor cannot be marked (R1543).",
+      );
   }
   return 0;
 }
@@ -7611,6 +7663,7 @@ export async function verifyFromCli(
           resourceServer,
           resourceServerInstance,
           preprocessorSymbols: validatePreprocessorSymbols(configFile.preprocessorSymbols),
+          ownFiles: runOutputPaths(parsed),
           emit: [progress],
           // R-384: the reach filter's state lines go to stderr, beside the progress lines.
           log: (line) => process.stderr.write(`${line}\n`),
@@ -7898,6 +7951,16 @@ export function exitCodeForReport(
   if (report.quarantined !== undefined) return QUARANTINED_EXIT_CODE;
   if (report.validity.caveats.includes("prune-audit-mismatch"))
     return PRUNE_AUDIT_MISMATCH_EXIT_CODE;
+  if (report.changedTests !== undefined) {
+    if (report.validity.caveats.includes("time-budget-reached")) return TIME_BUDGET_EXIT_CODE;
+    // Its answers count although they have no row, so "all-errors" (rows only) does not speak for it.
+    const decided = changedTestsOutcome(report.changedTests);
+    return decided === "answered"
+      ? 0
+      : decided === "nothing-known"
+        ? NOTHING_SCORED_EXIT_CODE
+        : NO_MUTABLE_LINES_EXIT_CODE;
+  }
   if (report.validity.caveats.includes("all-errors")) return NOTHING_SCORED_EXIT_CODE;
   if (report.validity.caveats.includes("time-budget-reached")) return TIME_BUDGET_EXIT_CODE;
   if (failOnSurvivors && (changedLineSurvivors(report, accept)?.counted.length ?? 0) > 0) {
@@ -8066,6 +8129,8 @@ export function dryRunDependencyPackageDirs(
 }
 
 async function main(): Promise<number> {
+  // R1523: before anything else, so the recorded identity is of the files this process was just loaded from.
+  ownLethal();
   const parsed = (() => {
     try {
       return parseCliConfig(process.argv.slice(2));

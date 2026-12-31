@@ -290,16 +290,17 @@ through its `Amount` field's `OnValidate`. Ids: target 79500-79549, tests
 | S2 | `CountInCategory` | `lethal.remove-setrange` | none | every row in the base test is already in the wanted category | `CountInCategoryIgnoresOtherCategories`: two `A` rows and one `B` row, count of `A` must be 2 |
 | S3 | `FirstAmount` | `lethal.swap-find-direction` (`FindFirst` to `FindLast`) | none | the base test inserts one row, so first and last are the same row | `FirstAmountReadsTheFirstRow`: row 1 (Amount 7) then row 2 (Amount 9), result must be 7 |
 | S4 | `SetAmount` | `lethal.validate-to-assign` | none | the base test reads `Amount`, never `Doubled`, which `OnValidate` sets | `SetAmountRunsValidation`: after `SetAmount(Entry, 5)`, `Doubled` must be 10 |
-| S5 | `BonusFor` | `lethal.remove-assignment` on `Bonus := 0` | `value-rewrite` | equivalent, see below | none. `BonusForTwiceOnOneInstance` tries and is expected to fail (pass on the mutant) |
+| S5 | `BonusFor` | `lethal.remove-assignment` on `Bonus := 0` | none | equivalent, see below | none. `BonusForTwiceOnOneInstance` tries and is expected to fail (pass on the mutant) |
 
 Four different operators plant S1 to S4, three of them AL-specific (Tier 2). The fifth,
-`remove-assignment`, is the one operator here that declares an `equivalenceRisk`, and it plants the
-equivalent. The equivalent is recorded in the target's own committed `lethal.equivalent.json`, a
+`remove-assignment`, plants the equivalent. No planted site carries an `equivalenceRisk`, so the
+report itself gives no hint about S5. The equivalent is recorded in the target's own committed `lethal.equivalent.json`, a
 reader mark whose key is the row's serialized identity (`identityKeyOf` / `serializeKey`,
 `packages/runner/src/selection.ts`), matched live against `readerMarkedEquivalent`. Since R443 the
 mark also carries the proof `lethal explain` printed for S5 (`file`, `numberingDigest`,
 `fileSingleton`); S5 is the only such site in its file, so the mark still applies if the digest
-moves.
+moves. Since R1543 it also carries the hash of `BonusFor`: after an edit of that procedure, judge S5
+again and write the hash and line that `harden-fixture.test.ts` prints.
 
 ### Why S5 is equivalent, not just untested
 

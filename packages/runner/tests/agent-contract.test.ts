@@ -61,6 +61,7 @@ import { identityKeyOf, serializeKey } from "../src/selection";
 import {
   KILLED_BY,
   NEW_TEST_STATES,
+  SOURCE_VERDICTS,
   TEST_APP_REFUSALS,
   UNMUTATED_OUTCOMES,
   VERIFY_EXIT,
@@ -1246,8 +1247,10 @@ describe("C02-07: the hardening loop, run from the documents", () => {
     const committed = JSON.parse(read(GIFT_CARD_SCHEME3)) as SessionReport;
     expect(explain(committed).survivors.every((s) => s.mark === undefined)).toBe(true);
     const digest = "0".repeat(64);
+    const memberHash = "1".repeat(64);
     const report: SessionReport = {
       ...committed,
+      mutants: committed.mutants.map((m) => ({ ...m, memberHash })), // R1543
       numberingDigest: digest,
       twinSites: [],
       carryHidden: { tuples: [], files: [] },
@@ -1286,6 +1289,7 @@ describe("C02-07: the hardening loop, run from the documents", () => {
       file: m.file,
       tuple: identity({ ...m, identityOrdinal: 0 }),
       verdict: m.verdict,
+      memberHash,
     }));
     const facts = { numberingDigest: digest, twinSites: new Set<string>() };
     // Under the report's own scheme every mark matches its survivor.
@@ -1370,6 +1374,7 @@ describe("C02-07: the hardening loop, run from the documents", () => {
       return new Set(ticks(matching[0]?.[1] ?? ""));
     };
     expect(valuesOf("results[].verdict")).toEqual(new Set(VERIFY_VERDICTS));
+    expect(valuesOf("results[].sourceVerdict")).toEqual(new Set(SOURCE_VERDICTS));
     expect(valuesOf("newTests[].state")).toEqual(new Set(NEW_TEST_STATES));
     expect(valuesOf("newTests[].runs[].outcome")).toEqual(new Set(UNMUTATED_OUTCOMES));
     expect(valuesOf("results[].killedBy")).toEqual(new Set(KILLED_BY));

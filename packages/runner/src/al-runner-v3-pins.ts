@@ -1354,6 +1354,15 @@ export function stopGroupsFor(gated: Pick<GatedBuild, "batchFacts"> | undefined)
   return gated?.batchFacts?.[STOP_GROUPS_FACT] === "matches";
 }
 
+/** Did this build's gate see that a subscriber bound by hand is gone when its test codeunit ends? */
+export function mocksEndWithCodeunitFor(
+  gated: Pick<GatedBuild, "batchFacts"> | undefined,
+): boolean {
+  return (["batch-no-cross-subscriber", "entry-no-cross-manual-subscriber"] as const).every(
+    (fact) => gated?.batchFacts?.[fact] === "matches",
+  );
+}
+
 /** PR-679: the fact leg ED writes into a gate record whose ED passed. */
 export const ECHO_DROP_FACT = "echo-drop-leg";
 

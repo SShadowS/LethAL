@@ -530,7 +530,12 @@ describe("R565 test 9: carryRecord's rule 1 needs both digests, and null is neve
     originalText: "Original();",
     mutatedText: "",
   };
-  const side = (dependencyHash: string | null) => ({ hash: "src", twins: null, dependencyHash });
+  const side = (dependencyHash: string | null) => ({
+    hash: "src",
+    twins: null,
+    dependencyHash,
+    sameAppFiles: true,
+  });
   const carry = (rec: string | null, cur: string | null) =>
     carryRecord(
       m,

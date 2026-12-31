@@ -43,7 +43,8 @@ const FULL_APP_SHA256: Readonly<Record<string, string>> = {
   "x3-refusals": "0ef4566f0993242f904d4bf385ef39dc917ae0fa6c41ea369d4a00afa903888c",
   "y1-refusals": "83e391514bb35362a57b3426276e722ef48b25af3b0c5de8669601d5c7eeb5a2",
   "y2-xml": "2c9a64f47571c86d0391d13ba93e2dcdd3f4af1190188f94347ef9ebb6bfad3d",
-  "y2-collation": "94862c82c367622279c2810b9b3c8b2f6ca33d72627420af4a36065344932c8b",
+  // R1477: moved on purpose (was 94862c82c367…): one helper of the support codeunit is written another way, same answers
+  "y2-collation": "2c5f813650b567165ebb5bf7e329653f7b13615f3745e7c5230ce6450ab967d3",
   // PR-373: the app bc4 and main-bf3a3e863 ran (the emitted AL equals /coord/handoff/PR-373/bc-check/src)
   "format-region": "484b0b635a4186fcb6ad1401f26db20243919458ff886d9aced6537e50464d9d",
   // PR-374: the apps bc4 and main-bf3a3e863 ran (each emitted AL equals /coord/handoff/PR-374/<family>/bc-check/src)
@@ -78,7 +79,8 @@ const FULL_APP_SHA256: Readonly<Record<string, string>> = {
   // PR-531: moved on purpose (was 5f77b3fc87e6…): UI.TwoMsgHandlers' handlers add 1 and 10
   "test-framework": "b28a46d44debe4afef46775ba6602fef4739d501a503e2c142aa50479b5ed7e5",
   // PR-533: a new family (no earlier output to equal), pinned at its first emit
-  "c6-refusals": "152b9d6a5e544e6887931e87690079a11aebf31c99c976340acb8bae199e65f3",
+  // R1477: moved on purpose (was 152b9d6a5e54…): the subscriber procedure has another name, same answers
+  "c6-refusals": "044ddb2d9b41c642c7b329ff01d1577071030e8785af4141bf5758d69880c486",
   // PR-548: a new family (no earlier output to equal), pinned at its first emit; alc compiled it to 0 errors and 0 warnings on 2026-11-30
   // PR-548 fix round: moved on purpose (was 78dcfbbc7499…): Add resets both key fields after Init, and RefsSet's TableId differs from its RecordId's table
   "followups-1130": "e1338ae70f2ebd7099aa716871c6e6a00fadee3fbe5f67c99a7a5d31da20895f",

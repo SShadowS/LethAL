@@ -15,6 +15,8 @@ const H = `package:${"a".repeat(64)}|closed-world:public`;
 const D = "deps:r618";
 const FP = "fp:r618";
 const SCOPE = ["79100::ClampPercentRuns", "79100::Other"];
+/** R1548: what run and session were built and measured with (R1523). */
+const BUILT = { lethal: "l", alc: "18.1", company: "C", appFiles: {}, mutantTimeoutMs: 1 };
 const CODES = Object.keys(LEND_MUTANTS) as LendCode[];
 const keyOf = (c: LendCode): string => LEND_MUTANTS[c].key;
 const keys = (cs: readonly string[]): Set<string> => new Set(cs.map((c) => keyOf(c as LendCode)));
@@ -50,6 +52,7 @@ function source(): { store: ResultsStore; a: number } {
     bcBuild: "28.4.53241.56590",
     controlVersion: "1.0.0.32",
   });
+  store.setBuildInputs(a, BUILT);
   CODES.forEach((code, i) => {
     const m = LEND_MUTANTS[code];
     const [astHash = "", codeunitName = "", procedureName = "", operatorName = ""] =
@@ -108,7 +111,7 @@ const survivorKeys = (store: ResultsStore) => {
     [],
     ["79100::ClampPercentRuns"],
     {
-      session: { backend: "bcdev", runnerBuild: undefined },
+      session: { backend: "bcdev", runnerBuild: undefined, buildInputs: BUILT },
       backendBuildRefused: hit("backendBuildRefused"),
       schemeChanged: hit("schemeChanged"),
       coverageModeChanged: hit("coverageModeChanged"),
@@ -131,6 +134,18 @@ const resumable = (store: ResultsStore) =>
   });
 
 describe("R618 seedRunFrom: a clone with no override is the source run", () => {
+  // The next test compares every field of the two rows. A field the source leaves out is null on both sides, so a clone
+  // that does not copy it would pass there and lend nothing live. A new field: set it in `source()` and copy it.
+  test("R1548: the source sets every field of a run but the ones named here", () => {
+    const { store, a } = source();
+    const unset = Object.entries(store.getRun(a) ?? {}).flatMap(([k, v]) =>
+      v === null ? [k] : [],
+    );
+    // A whole run on a BC server has none of these: two are al-runner v3's, two a narrowed run's.
+    expect(unset.sort()).toEqual(["mutantScope", "resumeInputs", "runnerBuild", "testNarrowing"]);
+    store.close();
+  });
+
   test("the run row, the verdicts, history and resume read it as the source", () => {
     const { store, a } = source();
     const before = survivorKeys(store);
@@ -140,7 +155,10 @@ describe("R618 seedRunFrom: a clone with no override is the source run", () => {
     const sorted = (id: number) =>
       store
         .mutantVerdicts(id)
-        .map((v) => JSON.stringify(v))
+        // R1550: a run's own rows name that run, the clone's too; `itest:lend` expects the clone's id in legs R1 and R2.
+        .map(({ rowId, ...v }) =>
+          JSON.stringify({ ...v, measuredRun: v.measuredRun === id ? "itself" : v }),
+        )
         .sort();
     expect(sorted(c)).toEqual(sorted(a));
     expect(survivorKeys(store)).toEqual(before);

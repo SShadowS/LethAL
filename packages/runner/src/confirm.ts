@@ -24,13 +24,16 @@ import {
 import {
   V3_ONLY_ALONE_TAG,
   V3_REFUSED_NEARBY_TAG,
+  V3_REFUSED_REACHED_TAG,
   V3_REFUSED_READER_TAG,
   refusedNearbyTests,
+  refusedReachedTests,
 } from "./al-runner-v3-backend";
 import { type BackendKind, isBcdev } from "./backend";
 import { resolveKiller } from "./hybrid-gate";
 import { keyOf } from "./mutant-key";
-import { notRunLine, notRunSurvivors } from "./not-run-survivors";
+import { notRunLine, notRunSurvivors, refusedMarkLines } from "./not-run-survivors";
+import type { NotRunSurvivors } from "./not-run-survivors";
 import { failureTextMechanisms } from "./platform-artifact-kills";
 import type { MutantOutcome, SessionReport } from "./report";
 import { isUnreachedTable, unreachedTableOf } from "./unreached-table";
@@ -334,14 +337,16 @@ function duplicateKeys(r: SessionReport): string[] {
 // --- selection ----------------------------------------------------------------------------
 
 /**
- * A v3 survivor whose note holds the refused-test tag, the refused-reader tag (R1285) or the only-alone tag (R1406), wherever
- * the tag stands: a carry-walk note can stand before it (R1410).
+ * A v3 survivor whose note holds the refused-test tag, the refused-reader tag (R1285), the only-alone tag (R1406) or the
+ * reached tag (R1530), wherever the tag stands: a carry-walk note can stand before it (R1410).
  */
 export function isNotedSurvivor(m: MutantOutcome): boolean {
   const note = m.failureNote ?? "";
   return (
     m.verdict === "survived" &&
-    [V3_REFUSED_NEARBY_TAG, V3_REFUSED_READER_TAG, V3_ONLY_ALONE_TAG].some((t) => note.includes(t))
+    [V3_REFUSED_NEARBY_TAG, V3_REFUSED_READER_TAG, V3_ONLY_ALONE_TAG, V3_REFUSED_REACHED_TAG].some(
+      (t) => note.includes(t),
+    )
   );
 }
 
@@ -551,7 +556,7 @@ export function narrowToConfirmed(
   files: readonly InstrumentedFile[],
   ordinals: ReadonlyMap<string, number>,
   tierOf: Parameters<typeof dedupeSpecs>[1],
-  selected: readonly ConfirmSelectedKey[],
+  selected: readonly { readonly key: string; readonly group?: ConfirmGroup }[],
 ): NarrowResult {
   const want = new Set(selected.map((s) => s.key));
   const matched = new Map<string, number>();
@@ -676,12 +681,7 @@ export interface ConfirmationTotals {
   /** PR-858: what `--confirm-noted only-alone` did not send. Present only with that choice, also when both are 0. */
   readonly notedLeftOut?: { readonly survivors: number; readonly noCoverage: number };
   /** PR-381 (R1197): the counts behind that sentence; absent when it does not apply. */
-  readonly survivorsBesideUnrunTests?: {
-    readonly survivors: number;
-    readonly notRunTests: number;
-    readonly sharingACodeunit?: number;
-    readonly onlyAloneTests?: number;
-  };
+  readonly survivorsBesideUnrunTests?: NotRunSurvivors;
 }
 
 export interface ConfirmationSample {
@@ -1034,7 +1034,13 @@ function settler(bc: SessionReport) {
     if (isKill(b.verdict)) return { by: isStubKill(b) ? "stubKilled" : "killed" };
     // The scored walk skipped covering tests (reach prune), and `coveringTests` still lists them.
     if (b.prune?.stopped === true) return { notSettled: "bc-walk-pruned" };
-    const named = refusedNearbyTests(m.failureNote ?? "")?.map((n) => n.toLowerCase());
+    // R1530: the reached note can name a test of a codeunit that has no covering test, so both lists count.
+    const near = refusedNearbyTests(m.failureNote ?? "");
+    const reachedBy = refusedReachedTests(m.failureNote ?? "");
+    const named =
+      near === undefined || reachedBy === undefined
+        ? undefined
+        : [...lower([...near, ...reachedBy])];
     if (
       passed === undefined ||
       named === undefined ||
@@ -1158,7 +1164,7 @@ function totalsOf(
       .map((m) => [m.key, m.finalVerdict as MutantOutcome["verdict"]] as const),
   );
   // The stored result counts the whole run: this subset is recomputed, so the field is left out.
-  const { survivorsBesideUnrunTests: _stored, ...v3Rest } = v3;
+  const { survivorsBesideUnrunTests: stored, ...v3Rest } = v3;
   const view = {
     ...v3Rest,
     mutants: v3.mutants.flatMap((m) => {
@@ -1166,15 +1172,35 @@ function totalsOf(
       return verdict === undefined ? [] : [{ ...m, verdict }];
     }),
   };
-  const notRun = notRunSurvivors(view);
-  const notRunText = notRunLine(view);
+  // R1530: a v3 report that did not know what the refused tests had run stays "not known" here.
+  const { refusedTests, refusedTestsWithoutReach, refusedTestsNotTriedAlone } = stored ?? {};
+  const notRun = notRunSurvivors(
+    refusedTests !== undefined && refusedTestsWithoutReach !== undefined
+      ? {
+          ...view,
+          refusedAtBaseline: {
+            tests: refusedTests,
+            withoutReach: refusedTestsWithoutReach,
+            ...(refusedTestsNotTriedAlone !== undefined
+              ? { notTriedAlone: refusedTestsNotTriedAlone }
+              : {}),
+          },
+        }
+      : view,
+    { killed, survived },
+  );
+  const marked =
+    notRun === undefined
+      ? []
+      : refusedMarkLines({ backend: v3.backend, survivorsBesideUnrunTests: notRun });
+  const notRunText = [notRunLine(view), ...marked].filter((t) => t !== undefined).join("; ");
   return {
     byFinalVerdict,
     byMeasuredBy,
     bcStubKills: mutants.filter((m) => m.flags.includes("linux-rdlc-stub")).length,
     score: killed + survived === 0 ? null : killed / (killed + survived),
     // Known-survivors count as survivors, as the not-run sentence counts them.
-    provenance: `${survived + (byFinalVerdict["known-survivor"] ?? 0)} survivors, ${survivorsOnBc} of them measured on BC${noted !== undefined ? `; BC did not settle ${notSettledCount(noted)} of ${noted.sent} noted mutants${noted.stubKilled > 0 ? `, and ${noted.stubKilled} more on an R1121 stub kill` : ""}` : ""}${notedLeftOut !== undefined ? `; ${leftOutSentence(notedLeftOut)}` : ""}${notRunText !== undefined ? `; ${notRunText}` : ""}`,
+    provenance: `${survived + (byFinalVerdict["known-survivor"] ?? 0)} survivors, ${survivorsOnBc} of them measured on BC${noted !== undefined ? `; BC did not settle ${notSettledCount(noted)} of ${noted.sent} noted mutants${noted.stubKilled > 0 ? `, and ${noted.stubKilled} more on an R1121 stub kill` : ""}` : ""}${notedLeftOut !== undefined ? `; ${leftOutSentence(notedLeftOut)}` : ""}${notRunText !== "" ? `; ${notRunText}` : ""}`,
     ...(noted !== undefined ? { noted } : {}),
     ...(notedLeftOut !== undefined ? { notedLeftOut } : {}),
     ...(notRun !== undefined ? { survivorsBesideUnrunTests: notRun } : {}),

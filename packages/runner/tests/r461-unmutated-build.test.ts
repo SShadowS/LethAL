@@ -19,7 +19,7 @@ import { firstCallOnly, runSession } from "../src/orchestrator";
 import { StaleTestAppError, TestAppChangedError } from "../src/stale-test-app";
 import { ResultsStore } from "../src/store";
 import { ProjectSymlinkRefusedError, setPackageCacheDirs, walkFilesSync } from "../src/walk";
-import { servesTestApp, testAppJson } from "./helpers/proven-test-app";
+import { ONE_SERVER, servesTestApp, testAppJson } from "./helpers/proven-test-app";
 import { scratchDirs } from "./helpers/scratch";
 
 const scratch = scratchDirs();
@@ -497,7 +497,8 @@ describe("R461: the unmutated build is compiled once, at the first compile failu
   });
 
   test("10: a refused run is not history: a later run skips none of its survivors", async () => {
-    const dirs = await makeProject({ secondFile: true });
+    // R1555: one server, for the same reason as the one BC build above.
+    const dirs = { ...(await makeProject({ secondFile: true })), ...ONE_SERVER };
     const store = new ResultsStore(":memory:");
     const refused = new R461Backend(dirs.root, batch1Fails, () => FAIL_STDOUT);
     await settle(
@@ -521,9 +522,13 @@ describe("R461: the unmutated build is compiled once, at the first compile failu
       emit: [(e: RunEvent) => events.push(e)],
     });
     expect(report.mutants.filter((m) => m.verdict === "known-survivor")).toEqual([]);
-    // Not refused by the build check (PR-561): the refused run is simply not a finished run.
+    // Not refused by the build check (PR-561) or the server check: the refused run is simply not a finished run.
     expect(
-      events.filter((e) => e.type === "warning" && e.code === "history-bc-build-changed"),
+      events.filter(
+        (e) =>
+          e.type === "warning" &&
+          (e.code === "history-bc-build-changed" || e.code === "history-server-changed"),
+      ),
     ).toEqual([]);
     store.close();
   });

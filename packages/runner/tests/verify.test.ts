@@ -31,7 +31,7 @@ import { EquivalenceMarksError } from "../src/equivalence-marks";
 import { explain } from "../src/explain";
 import { bundleOfParts } from "../src/installed-bundle";
 import { NamedMutantError, type NamedMutantRequest } from "../src/named-mutants";
-import type { NamedMutantsConfig } from "../src/orchestrator";
+import { type NamedMutantsConfig, appFilesOf } from "../src/orchestrator";
 import type { MutantOutcome, SessionOutcome, SessionReport } from "../src/report";
 import { identityKeyOf, serializeKey, testKeyOf } from "../src/selection";
 import { type MutantVerdict, ResultsStore } from "../src/store";
@@ -146,6 +146,9 @@ function oneBatchRun(
   return runId;
 }
 
+/** R1543: every fixture mutant's member; a mark applies only with this hash. */
+const MEMBER_HASH = "7".repeat(64);
+
 function entry(mutantId: string, over: Partial<MutantManifestEntry> = {}): MutantManifestEntry {
   return {
     mutantId,
@@ -162,6 +165,7 @@ function entry(mutantId: string, over: Partial<MutantManifestEntry> = {}): Mutan
     procedureName: "Post",
     originalText: "a",
     mutatedText: "b",
+    memberHash: MEMBER_HASH,
     ...over,
   };
 }
@@ -620,6 +624,94 @@ describe("assertSourceUnchanged", () => {
     writeFileSync(join(dir, "app.json"), '{"id":"y"}');
     const manifest = await assertSourceUnchanged(source, SYMBOLS, tests).catch((e: unknown) => e);
     expect((manifest as VerifyError).reason).toBe("source-changed");
+  });
+
+  describe("R1542: the app's files other than AL", () => {
+    /** A target with a layout, and the run's record of it as the store gives it back. */
+    async function recorded() {
+      const { dir, tests, source } = await project();
+      writeFileSync(join(dir, "src", "Sheet.rdlc"), "layout 1");
+      const appFiles = await appFilesOf(dir, undefined, [], undefined);
+      expect(appFiles).toEqual({ "src/Sheet.rdlc": expect.any(String) });
+      const store = new ResultsStore(":memory:");
+      const runId = oneBatchRun(store, A1, [mutantRow("M0001", "survived")], dir);
+      store.recordSourceHash(runId, source.sourceSha256);
+      const inputs = { lethal: "a".repeat(64), appFiles, mutantTimeoutMs: 1000 };
+      store.setBuildInputs(runId, inputs);
+      const said: string[] = [];
+      const check = async (ownFiles: readonly string[] = []) => {
+        const from = resolveVerifySource(store, parseVerifyRequest(A1, ["0/M0001"]));
+        const log = (l: string) => said.push(l);
+        const e = await assertSourceUnchanged(from, SYMBOLS, tests, log, ownFiles).then(
+          () => undefined,
+          (err: unknown) => err as VerifyError,
+        );
+        return e === undefined ? "passes" : `${e.reason}: ${e.detail}`;
+      };
+      const rehash = async () =>
+        store.recordSourceHash(runId, await hashTargetSource(dir, SYMBOLS));
+      return { dir, store, runId, inputs, said, check, rehash };
+    }
+
+    // Red: drop the `appFilesProblem` call, or `buildInputs` in `resolveVerifySource`.
+    test("an edited, removed or added layout is source-changed and named; the old one back passes", async () => {
+      const { dir, said, check } = await recorded();
+      const layout = join(dir, "src", "Sheet.rdlc");
+      expect(await check()).toBe("passes");
+      writeFileSync(layout, "layout 2");
+      expect(await check()).toMatch(/^source-changed: .*src\/Sheet\.rdlc \(changed\)/);
+      rmSync(layout);
+      expect(await check()).toMatch(/^source-changed: .*src\/Sheet\.rdlc \(removed\)/);
+      writeFileSync(layout, "layout 1");
+      writeFileSync(join(dir, "src", "App.da-DK.xlf"), "x");
+      expect(await check()).toMatch(/^source-changed: .*src\/App\.da-DK\.xlf \(added\)/);
+      rmSync(join(dir, "src", "App.da-DK.xlf"));
+      expect(await check()).toBe("passes");
+      expect(said).toEqual([]);
+    });
+
+    // Red, one each: drop the `BESIDE_THE_APP` line, the marks line, `ownFiles`.
+    test("a report, a store, a verify's own output and marks in the project do not refuse, recorded or not", async () => {
+      const { dir, store, runId, inputs, check } = await recorded();
+      const beside = ["verify.json", "events.ndjson", "lethal.sqlite", "lethal.sqlite-wal"];
+      for (const f of [...beside, "lethal.equivalent.json", "results.store"])
+        writeFileSync(join(dir, f), "x");
+      expect(await check([join(dir, "results.store")])).toBe("passes");
+      expect(await check()).toMatch(/results\.store \(added\)/);
+      rmSync(join(dir, "results.store"));
+      const old = [...beside, "lethal.equivalent.json", "gone.log"].map((f) => [f, "0".repeat(64)]);
+      const appFiles = { ...inputs.appFiles, ...Object.fromEntries(old) };
+      store.setBuildInputs(runId, { ...inputs, appFiles });
+      expect(await check()).toBe("passes");
+    });
+
+    // alc packs a `.json` or `.txt` in these two cases only. Red, one each: drop the folder line, the name line.
+    test("a file of such a kind that the app can hold counts: under a resource folder, or named by the AL", async () => {
+      const { dir, check, rehash } = await recorded();
+      writeFileSync(join(dir, "app.json"), '{"id":"x","resourceFolders":["./Res"]}');
+      const al = "report 50102 R { rendering { layout(L) { LayoutFile = 'src/Card.JSON'; } } }";
+      writeFileSync(join(dir, "src", "R.Report.al"), al);
+      await rehash();
+      expect(await check()).toBe("passes");
+      mkdirSync(join(dir, "Res"));
+      writeFileSync(join(dir, "Res", "verify.json"), "x");
+      expect(await check()).toMatch(/Res\/verify\.json \(added\)/);
+      rmSync(join(dir, "Res", "verify.json"));
+      writeFileSync(join(dir, "src", "card.json"), "x");
+      expect(await check()).toMatch(/src\/card\.json \(added\)/);
+    });
+
+    // Red: read a `null` list as "nothing to compare"; drop the line for an old run.
+    test("files that changed during the run refuse; a run from before R1523 passes and says so", async () => {
+      const { store, runId, inputs, said, check } = await recorded();
+      store.setBuildInputs(runId, { ...inputs, appFiles: null });
+      expect(await check()).toMatch(/^source-changed: run \d+ does not say/);
+      expect(said).toEqual([]);
+      store.db.run("UPDATE runs SET build_inputs = NULL");
+      expect(await check()).toBe("passes");
+      expect(said).toHaveLength(1);
+      expect(said[0]).toContain("before R1523");
+    });
   });
 
   test("an unchanged project with its tests beside it passes the source check", async () => {
@@ -1560,6 +1652,7 @@ describe("planVerify", () => {
           key: "hash-M0001|Logic|Post|lethal.negate-conditional|1",
           reason: "same either way",
           numberingDigest: SOURCE_DIGEST,
+          memberHash: MEMBER_HASH,
         },
       ],
     };
@@ -1593,7 +1686,13 @@ describe("planVerify", () => {
     const marks = (preprocessorSymbols: readonly string[]) => ({
       identityScheme: IDENTITY_SCHEME,
       marks: [
-        { key, reason: "same either way", preprocessorSymbols, numberingDigest: SOURCE_DIGEST },
+        {
+          key,
+          reason: "same either way",
+          preprocessorSymbols,
+          numberingDigest: SOURCE_DIGEST,
+          memberHash: MEMBER_HASH,
+        },
       ],
     });
     const other = await markedPlan(marks(["LETHALA"]), [entry("M0001")], ["LETHALB"]);
@@ -1623,9 +1722,9 @@ describe("planVerify", () => {
   });
 
   test("equivalenceRisk alone never skips", async () => {
-    // remove-assignment declares equivalenceRisk "value-rewrite"; with no mark it still runs.
+    // The site carries a risk; with no mark it still runs.
     const plan = await markedPlan(undefined, [
-      entry("M0001", { operatorName: "lethal.remove-assignment" }),
+      entry("M0001", { operatorName: "lethal.void-method-call", equivalenceRisk: "load-fields" }),
     ]);
     expect(plan.skipped).toEqual([]);
     expect(plan.requests.map((r) => r.mutantId)).toEqual(["M0001"]);
@@ -1640,6 +1739,7 @@ describe("planVerify", () => {
             key: "hash-M0001|Logic|OnInsert|lethal.negate-conditional|1",
             reason: "r",
             numberingDigest: SOURCE_DIGEST,
+            memberHash: MEMBER_HASH,
           },
         ],
       },
@@ -1690,8 +1790,12 @@ describe("planVerify", () => {
         numberingDigest: "e".repeat(64),
         file: "Logic.Codeunit.al",
         fileSingleton: true,
+        memberHash: MEMBER_HASH,
       };
       expect(await skippedOf(plan(other))).toEqual(["M0001"]);
+      // R1543: another member, or a mark without one, skips nothing. Red: drop `memberHash` from verify's entries.
+      expect(await skippedOf(plan({ ...other, memberHash: "8".repeat(64) }))).toEqual([]);
+      expect(await skippedOf(plan({ numberingDigest: SOURCE_DIGEST }))).toEqual([]);
       // And refused when the source run recorded a twin of it in that file.
       expect(await skippedOf(plan(other, { twinTuples: [SITE] }))).toEqual([]);
     });
@@ -2352,6 +2456,8 @@ describe("C02-09: gap ids", () => {
       readonly dependentCount?: (appId: string) => Promise<number>;
       readonly testAppId?: string;
       readonly sourceClosedWorld?: { public: boolean; internal: boolean };
+      /** R1563: the LethAL hash the source run recorded (default: the one verify itself has). */
+      readonly sourceLethal?: string | null;
     } = {},
   ) {
     const projectDir = scratch("lethal-verify-gap-proj-");
@@ -2364,6 +2470,7 @@ describe("C02-09: gap ids", () => {
         key: serializeKey(identityKeyOf(s.entry)),
         reason: "same either way",
         numberingDigest: SOURCE_DIGEST,
+        memberHash: MEMBER_HASH,
       }));
     if (marks.length > 0) {
       writeFileSync(
@@ -2393,6 +2500,12 @@ describe("C02-09: gap ids", () => {
       await hashTargetSource(projectDir, []),
       over.coveringTests,
     );
+    // R1542: as a run records them; without it every verify says that they are not known.
+    store.setBuildInputs(runId, {
+      lethal: over.sourceLethal === undefined ? "a".repeat(64) : over.sourceLethal,
+      appFiles: await appFilesOf(projectDir, undefined, [], undefined),
+      mutantTimeoutMs: 1000,
+    });
     for (const ref of over.baseline ?? [{ codeunitId: 50100, codeunitName: "T", method: "M" }]) {
       store.recordTestResult(runId, null, null, ref, "pass", 1);
     }
@@ -2467,6 +2580,7 @@ describe("C02-09: gap ids", () => {
         },
         serverGeneration: async () => boom(),
       },
+      lethalSha256: "a".repeat(64),
       resourceServer: "http://gap-fixture",
       resourceServerInstance: "BC",
       preprocessorSymbols: [],
@@ -2548,11 +2662,147 @@ describe("C02-09: gap ids", () => {
     expect([...(seen[0]?.testPageRefused?.keys() ?? [])].sort()).toEqual(["50100::P", "50101::NP"]);
     expect(seen[0]?.rerunOnUnmutated).toEqual([]);
     const [r] = out.results;
-    expect(r?.verdict).toBe("survived");
+    // R1561 moved this on purpose: it was `survived`, though New.NP never ran and could have killed it.
+    expect(r?.verdict).toBe("error");
+    expect(r?.failureNote).toContain("New.NP; one of them could have killed it (R1561)");
+    expect(out.exitCode).toBe(VERIFY_EXIT.nothingMeasured);
     expect(r?.testsRun).toEqual(["Old.A"]);
     expect(r?.notRun).toEqual(["Old.P", "New.NP"]);
     expect(out.newTests).toEqual([]);
     expect(out.testPageRefused?.tests).toEqual(["New.NP", "Old.P"]);
+    w.store.close();
+  });
+
+  /** A `runNamed` that publishes the test app and has `ref` kill M0001. */
+  const killsM1 = (ref: TestMethodRef) => ({
+    published: {
+      appId: APP,
+      name: "Tests",
+      publisher: "P",
+      version: "1.0.0.0",
+      sha256: "e".repeat(64),
+      compiledAgainst: { artifactId: A1, sha256: "b".repeat(64) },
+    } satisfies PublishedTestApp,
+    runNamed: (async (cfg) => {
+      await cfg.inLease?.({ publish: (run) => run() });
+      return {
+        outcomes: [
+          { mutant: entry("M0001"), verdict: "killed", batchIndex: 0, killingTestRef: ref },
+        ],
+        baseline: [],
+        rerun: [],
+      };
+    }) satisfies VerifyDeps["runNamed"],
+  });
+
+  test("R1561: a kill beside a test that was not sent stays a kill", async () => {
+    const w = await verifyWorld([seed("M0001", undefined, "survived")], [], {
+      testDir: pageTestDir(),
+      baseline: [OLD_A, OLD_P],
+      coveringTests: ["Old.A", "Old.P"],
+      ...killsM1(OLD_A),
+    });
+    const [r] = (await w.verify(["0/M0001"])).results;
+    expect(r?.verdict).toBe("killed");
+    expect(r?.notRun).toEqual(["Old.P", "New.NP"]);
+    w.store.close();
+  });
+
+  test("R1560: a test that was red in the source run and was not edited is not sent, and is named", async () => {
+    const lines: string[] = [];
+    const seen: NamedMutantsConfig[] = [];
+    const testDir = narrowDir();
+    const w = await verifyWorld([seed("M0001", undefined, "survived")], [], {
+      testDir,
+      baseline: [
+        { codeunitId: 50100, codeunitName: "T", method: "M" },
+        { codeunitId: 50101, codeunitName: "Excl", method: "X" },
+        { codeunitId: 50101, codeunitName: "Excl", method: "Y" },
+        { codeunitId: 50102, codeunitName: "In", method: "I" },
+      ],
+      runNamed: async (cfg) => {
+        seen.push(cfg);
+        const runs = (cfg.rerunOnUnmutated ?? []).map((ref) => ({
+          ref,
+          outcome: "pass" as const,
+          fresh: true,
+        }));
+        return {
+          outcomes: [{ mutant: entry("M0001"), verdict: "survived", batchIndex: 0 }],
+          baseline: runs,
+          rerun: runs,
+        };
+      },
+      log: (l) => lines.push(l),
+    });
+    // All green: the field is there and empty, and stderr is quiet.
+    const green = await w.verify(["0/M0001"]);
+    expect(green.notGreenInSource).toEqual([]);
+    expect(lines.filter((l) => l.includes("R1560"))).toEqual([]);
+
+    // Excl.X and In.I were red, and In.I has been edited since: it is new, so it is sent and not named.
+    w.store.db.run(
+      "UPDATE test_results SET outcome = 'fail' WHERE mutant_row_id IS NULL AND method IN ('X', 'I')",
+    );
+    writeFileSync(
+      join(testDir, "50102.Codeunit.al"),
+      'codeunit 50102 "In"\n{\n    Subtype = Test;\n\n    [Test]\n    procedure I()\n    var\n        N: Integer;\n    begin\n        N := 1;\n    end;\n}\n',
+    );
+    const out = await w.verify(["0/M0001"]);
+    expect(out.refused).toBeUndefined();
+    expect(seen[1]?.requests.map((r) => r.methods.map(testKeyOf))).toEqual([
+      ["50100::M", "50102::I"],
+    ]);
+    expect(out.notGreenInSource).toEqual(["Excl.X"]);
+    expect(out.results.map((r) => r.verdict)).toEqual(["survived"]);
+    expect(lines.filter((l) => l.includes("R1560"))).toEqual([
+      expect.stringContaining("1 test(s) were not green in run 1's baseline"),
+    ]);
+    expect(lines.join("\n")).toContain("not run: Excl.X.");
+    w.store.close();
+  });
+
+  test("R1562: a kill by an unchanged test stands, and its row says that something else moved", async () => {
+    const w = await verifyWorld(
+      [seed("M0001", undefined, "survived")],
+      [],
+      killsM1({ codeunitId: 50100, codeunitName: "T", method: "M" }),
+    );
+    const out = await w.verify(["0/M0001"]);
+    const [r] = out.results;
+    expect(r?.verdict).toBe("killed");
+    expect(r?.killedByNewTest).toBe(false);
+    expect(out.exitCode).toBe(VERIFY_EXIT.ok);
+    expect(r?.failureNote).toContain("killed by T.M, which counts as unchanged since run 1");
+    w.store.close();
+  });
+
+  test("R1563: a source run made by another LethAL gets one stderr line and no refusal", async () => {
+    // `null` is a run that recorded no hash; `undefined` keeps the fixture's own, equal one.
+    for (const [recorded, said] of [
+      [undefined, 0],
+      ["b".repeat(64), 1],
+      [null, 1],
+    ] as const) {
+      const lines: string[] = [];
+      const w = await verifyWorld([seed("M0001", undefined, "survived")], [], {
+        log: (l) => lines.push(l),
+        ...(recorded !== undefined ? { sourceLethal: recorded } : {}),
+      });
+      const out = await w.verify(["0/M0001"]);
+      expect(out.refused).toBeUndefined();
+      expect(lines.filter((l) => l.includes("another LethAL")).length).toBe(said);
+      w.store.close();
+    }
+  });
+
+  test("R1560: a row says what the source run's verdict was", async () => {
+    const w = await verifyWorld([
+      seed("M0001", undefined, "survived"),
+      seed("M0002", undefined, "no-coverage"),
+    ]);
+    const out = await w.verify(["0/M0001,0/M0002"]);
+    expect(out.results.map((r) => r.sourceVerdict)).toEqual(["survived", "no-coverage"]);
     w.store.close();
   });
 

@@ -34,6 +34,7 @@ import {
   type FlatNames,
   IDENTITY_SCHEME,
   type IdentityEntry,
+  type IdentitySite,
   type InstrumentedFile,
   type IsolatedOut,
   type MutantManifest,
@@ -64,21 +65,29 @@ import {
   varSectionUnparsed,
   writeInstrumentedProject,
 } from "@lethal/schemata";
+import { isStoppedByEarlierTest } from "./al-runner-rows";
 import {
   AlRunnerV3ServeFallbackWarmupError,
+  CARRY_SKIP_ENV,
   CARRY_WALK_ENV,
   REACH_PRUNE_ENV,
   UNIT_ORDER_ENV,
   V3_SINGLEINSTANCE_NOTE,
   readCarrySkip,
+  refusedReachedNoteOf,
 } from "./al-runner-v3-backend";
+import {
+  DEFAULT_VERDICT_SWITCHES,
+  type VerdictSwitchState,
+  verdictSwitchTags,
+} from "./al-runner-v3-switches";
 import {
   type AppJsonPathChange,
   caseChangeText,
   diskCaseResolver,
   normaliseAppJsonPaths,
 } from "./app-json-paths";
-import { listPackageEntries } from "./app-package";
+import { listPackageEntries, readPackageEntry } from "./app-package";
 import {
   UpgradeClashRefusedError,
   UpgradeNotRestoredError,
@@ -221,6 +230,44 @@ import {
   parseAlcErrors,
 } from "./bisect";
 import {
+  type BuildInputs,
+  type BuildInputsRefusal,
+  type BuildTools,
+  type LethalWatch,
+  TakeOver,
+  appFilesChange,
+  buildInputsRefusal,
+  ownLethal,
+  sameAppFiles,
+} from "./build-inputs";
+import type { ChangedTests } from "./changed-tests";
+import {
+  ChangedTestsRefusedError,
+  NoTestChangedError,
+  type OlderRun,
+  olderRunFor,
+} from "./changed-tests-older";
+import type { SameMutantFacts } from "./changed-tests-plan";
+import { runProbe } from "./changed-tests-probe";
+import {
+  RUN_AGAIN,
+  answeredRecord,
+  checkedRecord,
+  olderRecord,
+  plannedRecord,
+} from "./changed-tests-report";
+import {
+  type ChangedTestsAnswer,
+  type ChangedTestsRun,
+  NO_BASELINE_FINDINGS,
+  answerOf,
+  checkAgainstBaseline,
+  planChangedTests,
+  testsToRun,
+  toMeasure,
+} from "./changed-tests-run";
+import { changedSince, refuseSettingsBeside } from "./changed-tests-session";
+import {
   type IdRange,
   assertNoInterference,
   assertNoOnRunCode,
@@ -322,6 +369,7 @@ import {
   createEmitter,
 } from "./events";
 import type { HangRefusedFile, PreprocExcludedFile } from "./excluded-sites";
+import type { ServiceFolders } from "./extracted-builds";
 import { ActivationFailure } from "./failure-classes";
 import {
   type FreezeReading,
@@ -398,6 +446,7 @@ import {
   wrappedRuleFor,
 } from "./line-map";
 import { linuxReportSaveTagger } from "./linux-report-save";
+import { mutantScopeOf } from "./mutant-scope";
 import {
   type CostModel,
   DaemonChurnGuard,
@@ -416,6 +465,7 @@ import {
   windowMethodsTotal,
 } from "./mutant-windows";
 import { nestedProjectWarning } from "./nested-project";
+import { refusedReach } from "./not-run-survivors";
 import { checkObjectClashes, dependenciesOf } from "./object-clash";
 import { isRetrySafe, requiresUnsafeLatch } from "./operation-outcome";
 import {
@@ -527,6 +577,7 @@ import {
   numberingDigestOf,
   numberingUnchanged,
   objectKeyOf,
+  sameApp,
   serializeKey,
   startLinesOf,
   testKeyOf,
@@ -537,11 +588,12 @@ import {
 import type {
   CoverageAttribution,
   CurrentCarrySide,
+  DroppedSite,
   FacedTests,
   NewerVerdicts,
   RecordedCarrySide,
 } from "./selection";
-import { changedFiles } from "./session-inputs";
+import { changedFiles, sortedRecord } from "./session-inputs";
 import {
   SessionKindUnsetError,
   backendSessionKind,
@@ -574,6 +626,7 @@ import {
   staleTargetMember,
 } from "./stale-test-app";
 import {
+  ABANDONED,
   DRIFT_ABANDONED,
   ISOLATION_AUTO_BUILD_TAG,
   type LendingSession,
@@ -586,6 +639,7 @@ import type {
   CarryHidden,
   MutantRow,
   MutantVerdict,
+  PassedOverRun,
   ResumeInputs,
   RunRow,
   RunnerKind,
@@ -597,6 +651,7 @@ import {
   TestDigestError,
   type TestDigestParts,
   parseDigestParts,
+  testDigestKey,
   testDigestsOfModel,
 } from "./test-digest";
 import {
@@ -620,6 +675,7 @@ import {
   recordKill,
   seedKill,
 } from "./test-order";
+import type { TestSource } from "./test-source";
 import {
   type ClosedWorld,
   OPEN_WORLD,
@@ -653,6 +709,7 @@ import { unreachedTableNote } from "./unreached-table";
 import { AlRunnerV2RetiredError, RETIRED_V2_BACKEND, v2RetiredRun } from "./v2-retired";
 import { onSkippedLinks, refuseProjectLinks, walkFiles } from "./walk";
 import { WarmReplayCache, warmReplayKey } from "./warm-replay-cache";
+import { WatchedFolders, leftOutOf } from "./watched-folders";
 import { describeWebServiceHttpText } from "./webservice-http-text";
 import {
   type RecheckRunner,
@@ -972,6 +1029,9 @@ export interface MutationSetResult {
    * they are consumed, so a dry run never builds them and the loop holds no per-mutant entry.
    */
   readonly reservedIdentityEntries: readonly IdentityEntry[];
+  /** R1549: in the files that build mutants, the sites found and not built: compiled out by `#if`, or refused by a hang
+   *  check. They take no ordinal; they only make a like site a twin (`twinSitesOf`). */
+  readonly droppedSites: readonly DroppedSite[];
   /** R307: files the per-file trial refused, in path order. Empty when none was. */
   readonly refusedFiles: readonly RefusedFile[];
   /** R214: files whose sites the build's preprocessor symbols decided: sites in an arm the build
@@ -1376,6 +1436,31 @@ export function identityOrdinalsOf(
   return runIdentityOrdinals(set.files, operatorTiers, set.reservedIdentityEntries);
 }
 
+/**
+ * R1549: the dropped sites of a file the writer accepted. The writer never saw these sites, and no site it did not see
+ * may stop the run: one before the file's first header, where `identityEntriesOf` throws, is left out. Nothing built can
+ * be its twin, because a file with a BUILT site there is refused whole.
+ */
+export function droppedSitesOf(
+  file: Pick<InstrumentedFile, "path" | "source" | "root">,
+  dropped: readonly { readonly at: IdentitySite; readonly anyHash: boolean }[],
+): DroppedSite[] {
+  if (dropped.length === 0) return [];
+  const [first] = objectHeadersOf(file.source, file.path, file.root);
+  const placed = dropped.filter(
+    (d) => first !== undefined && d.at.before.startIndex >= first.startIndex,
+  );
+  const entries = identityEntriesOf(
+    file,
+    placed.map((d) => d.at),
+  );
+  return entries.map(({ tuple }, i) => ({
+    file: file.path,
+    tuple,
+    anyHash: placed[i]?.anyHash === true,
+  }));
+}
+
 export async function generateMutationSet(
   projectDir: string,
   options: MutationSetOptions = {},
@@ -1543,6 +1628,7 @@ export async function generateMutationSet(
   // R307: the exact entries of refused files only. A deployed file's entries are built when the
   // ordinals are numbered (`identityOrdinalsOf`), not held across this loop (R400).
   const reservedIdentityEntries: IdentityEntry[] = [];
+  const droppedSites: DroppedSite[] = [];
   const refusedFiles: RefusedFile[] = [];
   // R442: what the run numbers no ordinal for (`MutationSetResult.carryHidden`).
   const hiddenTuples: string[] = [];
@@ -1576,6 +1662,8 @@ export async function generateMutationSet(
     let declarativeInThisFile = 0;
     let caseLabelCollisionsHere = 0;
     const hangRefusedHere = new Map<string, number>();
+    // R1549: the sites below that are found and not built, whatever `--operator` and `--lines` say.
+    const droppedHere: { readonly at: IdentitySite; readonly anyHash: boolean }[] = [];
     const carrierFile = canCarryMutationSelectorVar(root);
     // R1359: per file, since it caches members by start offset.
     const tagReportSave = linuxReportSaveTagger(ctx);
@@ -1595,11 +1683,19 @@ export async function generateMutationSet(
           (openItemHangRefuses(node, ctx, op.name) ||
             (op.name === CLOCK_SWAP && clockSwapHangs(node, ctx)));
         if (!targeted || r501) {
+          const refused = r501 || op.refusesHangCapable?.(node, ctx) === true;
+          if (refused) {
+            const { name: operatorName, version: operatorVersion } = op;
+            droppedHere.push({
+              at: { before: node, operatorName, operatorVersion },
+              anyHash: true,
+            });
+          }
           // R447: a site a hang check refused (R196's loop-condition write, or R501 above), counted
           // only where this run would have mutated it: not compiled out, and admitted by
           // `--operator` and `--lines`.
           if (
-            (r501 || op.refusesHangCapable?.(node, ctx) === true) &&
+            refused &&
             !startsInInactiveArm(inactive, node.startIndex) &&
             (admittedOperators === undefined || admittedOperators.has(op.name)) &&
             (lineRanges === undefined ||
@@ -1611,6 +1707,7 @@ export async function generateMutationSet(
           for (const spec of op.generate(node, ctx)) {
             if (startsInInactiveArm(inactive, spec.before.startIndex)) {
               compiledOutHere++;
+              droppedHere.push({ at: spec, anyHash: false });
               continue;
             }
             // Reject specs whose `before` isn't a real node in this file's
@@ -1802,6 +1899,13 @@ export async function generateMutationSet(
     // Only AFTER the trial: an operator whose only sites sit in refused files deploys nothing.
     for (const spec of fileSpecs) producedInstrumentable.add(spec.operatorName);
     files.push({ path: rel, source, root, specs: fileSpecs });
+    // R1549: a mutant that lost to a more specific operator's equal one is not built either. From `specs`, so that a
+    // run narrowed by `--operator` or `--lines` finds the same ones.
+    const winners = new Set(dedupeSpecs(specs, tierOf));
+    for (const spec of specs)
+      if (!winners.has(spec)) droppedHere.push({ at: spec, anyHash: false });
+    // Only for a file that builds mutants: a twin counts within one file.
+    droppedSites.push(...droppedSitesOf({ path: rel, source, root }, droppedHere));
     for (const r of reachLatchRefusals(fileSpecs)) {
       warn(
         "reach-latch-refused",
@@ -2032,6 +2136,7 @@ export async function generateMutationSet(
     declarativeSites,
     hangRefused,
     reservedIdentityEntries,
+    droppedSites,
     refusedFiles,
     preprocExcluded,
     buildSymbols,
@@ -2159,6 +2264,12 @@ export interface SessionConfig {
     readonly noted?: "only-alone";
   };
   /**
+   * `--changed-tests`: compare today's tests with those of the latest full run in the store, and measure only the
+   * mutants the changed ones decide. al-runner v3 only; refused beside every setting that narrows a run, but for
+   * `exclude` (the config file's). `maxTests`: more changed tests than this are refused.
+   */
+  readonly changedTests?: { readonly maxTests: number };
+  /**
    * PR-556 (R1279, `--hybrid-from`): EXPERIMENTAL, non-authoritative. Deploy the full set as usual; after each batch's
    * baseline and coverage split, gate every mutant against this al-runner-v3 report (`hybrid-gate.ts`) and run on BC
    * only the rows the gate does not trust, plus the seeded audit draw. Trusted rows are never recorded (no verdict, no
@@ -2208,6 +2319,8 @@ export interface SessionConfig {
    * hardcoded 30 s floor was the only thing standing between a real suite and an aborted session.
    */
   readonly mutantTimeoutMs?: number;
+  /** R1523: LethAL's own files; absent, this process's. Only a test gives one. */
+  readonly lethalWatch?: LethalWatch;
   /**
    * R912 (`--time-budget <seconds>`): once this many seconds of the session are used, no new window
    * or mutant is scheduled; work in flight ends, and the report is written without the mutants not
@@ -2811,6 +2924,8 @@ export async function prepareArtifactDir(args: {
   readonly configPath: string | undefined;
   /** R739: the session's emitter, for the rebase-collision warning. */
   readonly emit?: RunEmitter;
+  /** R1523: `checkBuildInputs`, on every artifact whose answers become rows. */
+  readonly onResources?: (copied: Readonly<Record<string, string>>) => Promise<void>;
 }): Promise<readonly AppJsonPathChange[]> {
   await rm(args.targetDir, { recursive: true, force: true });
   const files =
@@ -2840,6 +2955,7 @@ export async function prepareArtifactDir(args: {
     flatNames,
     args.configPath,
     args.emit,
+    args.onResources,
   );
 }
 
@@ -4417,7 +4533,7 @@ function tierAllowsStoring(
  * PR-653: the reuse knob's batch-level key parts, or a warning that names what is missing and leaves reuse off for this
  * batch (the store is then neither read nor written). Called only with the knob on.
  */
-async function reuseSetupOf(
+export async function reuseSetupOf(
   scope: BatchScope,
   input: ScoreBatchInput,
   settings: BcReachPruneSettings,
@@ -4437,6 +4553,8 @@ async function reuseSetupOf(
   const run = scope.reuseRun;
   if (reuse === undefined || memo === undefined || run === undefined) return undefined;
   if (snap === undefined) return off("this batch has no snapshot context");
+  const changed = snap.lendingSession?.takeOver?.refused("reach-evidence");
+  if (changed !== undefined) return off(changed);
   const r = await reuseBatchParts({
     batchDir: snap.batchDir,
     testDir: snap.testDir,
@@ -4449,6 +4567,8 @@ async function reuseSetupOf(
     backendKind: scope.caps.kind,
     coverageMode: scope.caps.coverage,
     workDate: backend.batchWorkDate?.(),
+    buildInputs: snap.lendingSession?.buildInputs,
+    buildSymbols: snap.buildSymbols,
     installedVersions: backend.installedVersions?.bind(backend),
     readPackage:
       backend.fetchPublishedAppPackage !== undefined
@@ -5964,6 +6084,95 @@ function assertSameBuildSymbols(
   );
 }
 
+/**
+ * R1545: the unfinished runs `--resume` passed over, in one sentence each: the newest one that holds a verdict to carry (else
+ * the newest), why, and the way out; then how many more there are. `undefined` when there is none. `--resume-run` is never the
+ * way out: it refuses for each of these reasons too.
+ */
+export function passedOverText(
+  runs: readonly PassedOverRun[],
+  now: {
+    readonly backend: string;
+    readonly configFingerprint: string;
+    readonly runnerBuild?: string | undefined;
+  },
+): string | undefined {
+  const run = runs.find((r) => r.carries) ?? runs[0];
+  if (run === undefined) return undefined;
+  const [why, wayOut] = passedOverWhy(run, now);
+  const more = runs.length - 1;
+  return `Run ${run.runId} is unfinished (or still running) and was passed over: ${why}. ${wayOut}${more === 0 ? "" : ` ${more} more unfinished run(s) of this project were passed over.`}`;
+}
+
+function passedOverWhy(
+  run: PassedOverRun,
+  now: {
+    readonly backend: string;
+    readonly configFingerprint: string;
+    readonly runnerBuild?: string | undefined;
+  },
+): readonly [string, string] {
+  const never = "It cannot be resumed.";
+  if (!run.carries) return ["it holds no verdict to carry", "Nothing is lost by that."];
+  if (run.backend === RETIRED_V2_BACKEND)
+    return ["it ran on the retired .NET al-runner (R654)", never];
+  if (run.identityScheme !== IDENTITY_SCHEME)
+    return [
+      `it was keyed under identity scheme ${run.identityScheme}, and this LethAL keys under ${IDENTITY_SCHEME}`,
+      "This LethAL cannot resume it.",
+    ];
+  if (run.configFingerprint === null) return ["it recorded no configuration (before R47)", never];
+  if (run.configFingerprint.endsWith(DRIFT_ABANDONED))
+    return [
+      "it was itself a resume, and its baseline had moved, so it was given up (R1298)",
+      never,
+    ];
+  if (run.configFingerprint.endsWith(ABANDONED))
+    return [
+      "its serve daemon did not start, so LethAL gave it up and ran one-shot instead (R786)",
+      never,
+    ];
+  // R1523: a run is resumed only by the LethAL that made it, and this text does not know whether that is this one.
+  const only = (need: string) => `It can be resumed only with ${need}, by the LethAL that made it.`;
+  if (run.backend !== now.backend)
+    return [
+      `it ran on backend ${run.backend}, and this session runs on ${now.backend}`,
+      only("that backend"),
+    ];
+  const config = run.configFingerprint !== now.configFingerprint;
+  // As in `findResumableRun`: only an al-runner-v3 session chooses by the build.
+  const keys = now.backend === "al-runner-v3" && run.runnerBuild !== now.runnerBuild;
+  // The key is `<version> <sha256>` and tags. The tags but one are settings that the fingerprint holds too; `baselineSourceTag` is not.
+  const binaryOf = (b: string | null | undefined) => b?.match(/^.* [0-9a-f]{64}/)?.[0] ?? b;
+  const build = keys && binaryOf(run.runnerBuild) !== binaryOf(now.runnerBuild);
+  if (!config && !build) {
+    const daemon = baselineSourceTag({ baselineDaemon: true });
+    const [was, is] = [run.runnerBuild ?? "", now.runnerBuild ?? ""];
+    if (keys && was.replace(daemon, "") === is.replace(daemon, ""))
+      return [
+        `its baseline ran ${was.includes(daemon) ? "on a serve daemon, and this session's runs one-shot" : "one-shot, and this session's runs on a serve daemon"} (R948)`,
+        only(`"alRunnerV3.transport" ${was.includes(daemon) ? "not set to" : "set to"} "one-shot"`),
+      ];
+    // Two queries: a session on the same database can write between them. A warning's text never stops a run.
+    if (!keys) return ["it may have started or changed just now", "Look at it again when it ends."];
+  }
+  const why = [
+    ...(config
+      ? ["it was scoped or configured differently (for example --only, or another setting)"]
+      : []),
+    ...(build || !config
+      ? [
+          `it ran on al-runner-v3 build ${run.runnerBuild ?? "(not recorded)"}, and this session runs ${now.runnerBuild ?? "(not recorded)"}`,
+        ]
+      : []),
+  ];
+  const need = [
+    ...(config ? ["its own settings"] : []),
+    ...(build || !config ? ["the build it ran on"] : []),
+  ];
+  return [why.join("; "), only(need.join(" and "))];
+}
+
 /** PR-209 (M6): why a default run will not resume a store an older default run wrote, and the way to. */
 function olderDefaultResumeMessage(subject: string): string {
   return `${subject} was recorded by a default run made BEFORE PR-209, whose default set did not hold lethal.condition-true and lethal.blank-argument. This run's default set does, so it measures more mutants and cannot carry that run's verdicts. Resume it with --profile slim (the older default set), or drop the resume flag to run from scratch.`;
@@ -6005,9 +6214,19 @@ function resolveResume(
   /** PR-209: the digest an OLDER default run recorded for this same configuration; set only on a run with no operator narrowing. */
   olderDefaultFingerprint?: string,
   /** PR-303: the digest with the prune flag the other way, and this session's flag state. */
-  pruneFlag?: { readonly otherPruneFingerprint: string; readonly reachPrune: boolean },
+  pruneFlag?: {
+    readonly otherPruneFingerprint: string;
+    /** R1519: the lending key with the flag the other way; absent on a backend that records no build. */
+    readonly otherRunnerBuild?: string;
+    readonly reachPrune: boolean;
+  },
   /** PR-340: the digest with the carry-walk knob the other way, and this session's state of it. */
-  carryFlag?: { readonly otherCarryFingerprint: string; readonly carryWalk: boolean },
+  carryFlag?: {
+    readonly otherCarryFingerprint: string;
+    /** R1544: the lending key with the knob the other way; absent on a backend that records no build. */
+    readonly otherRunnerBuild?: string;
+    readonly carryWalk: boolean;
+  },
   /** R1179: this session's discovered tests, to count the carried kills that may seed R197's ledger. */
   sessionTests: readonly TestMethodRef[] = [],
   /** PR-347: the digest with `refusedCutTail` the other way, and this session's state of it; set only on al-runner-v3. */
@@ -6036,7 +6255,11 @@ function resolveResume(
       restart?: RestartResume;
       /** PR-456: the prior run itself carried across a restart: its carried rows keep the caveat. */
       priorAcrossRestart: boolean;
+      /** R1523: the resumed run gave a mutant the same least time (`BuildInputs.mutantTimeoutMs`). */
+      sameTimeLimit: boolean;
     }
+  /** R1523, R1526: built with another AL compiler or other .NET DLLs: this session runs on, and carries nothing from it. */
+  | "other-build"
   | undefined {
   if (cfg.resume === undefined) return undefined;
   let leaseResetWarning: string | undefined;
@@ -6057,7 +6280,12 @@ function resolveResume(
     flag: string,
     site: "resume" | "resume-run",
     siteChecks: () => void,
-  ): void => {
+  ): "lends" | "other-build" => {
+    const wayBack = (r: BuildInputsRefusal) => (r.wayBack === undefined ? "" : ` ${r.wayBack}`);
+    const refused = (r: BuildInputsRefusal): Error =>
+      new Error(
+        `${flag}: ${r.why}; none of its verdicts is carried.${wayBack(r)} Drop the resume flag to run from scratch: one fresh run is needed, once.`,
+      );
     const r = cfg.store.runMayLend(row, lendingSession, {
       site,
       siteChecks: () => {
@@ -6065,8 +6293,17 @@ function resolveResume(
         return false;
       },
     });
-    if (r === undefined) return;
+    if (r === undefined) return "lends";
     switch (r.step) {
+      case "build-inputs":
+        if (!r.goesOn) throw refused(r);
+        // An editor's update can change the compiler, and a restore the DLLs, so this never stops a run.
+        emit({
+          type: "warning",
+          code: "resume-other-build",
+          message: `[lethal] ${flag}: ${r.why}. This run goes on, and carries nothing from run ${row.id}: no kill, no survivor and no baseline.${wayBack(r)}`,
+        });
+        return "other-build";
       case "backend-build":
         // PR-472: a run of the other kill-ledger mode keeps its own named refusal.
         if (
@@ -6076,11 +6313,27 @@ function resolveResume(
           // R1412: the site's own checks first. Every default run before R1412 is of the other order, and where another reason
           // refuses the run too (its identity scheme, its symbols), "Pass --kill-ledger" would only lead to that refusal.
           siteChecks();
+          // R1523: likewise when another LethAL measured it: the other order would only lead to that refusal.
+          const other =
+            lendingSession?.buildInputs === undefined
+              ? undefined
+              : buildInputsRefusal(row.id, row.buildInputs, lendingSession.buildInputs);
+          if (other !== undefined && !other.goesOn) throw refused(other);
           throw new KillLedgerResumeError(killLedgerResumeMessage(flag, ledgerFlag.killLedgerOff));
         }
+        // R1519, R1544: the reach prune and the carry walk are in the build tag. Where one is the only difference, the site's
+        // own checks run: they name the switch, after any reason that setting the switch would not cure.
+        if (
+          row.runnerBuild !== null &&
+          (row.runnerBuild === pruneFlag?.otherRunnerBuild ||
+            row.runnerBuild === carryFlag?.otherRunnerBuild)
+        )
+          siteChecks();
         throw new Error(
           `${flag}: ${r.why}; none of its verdicts is carried. Drop the resume flag to run from scratch.`,
         );
+      case "changed-during-run": // the resume is resolved before the first check, so this cannot happen
+        throw new Error(`${flag}: ${r.why}`);
       case "site":
         throw new Error(
           `${flag}: a resume site check returned a refusal instead of throwing (R619)`,
@@ -6097,7 +6350,19 @@ function resolveResume(
   // R601: the resumed run's recorded test-app identity, for the `resume-reusing-run` clause.
   let priorTestAppHash: string | null;
   let priorAcrossRestart = false;
+  let priorTimeLimit: BuildInputs["mutantTimeoutMs"] | undefined;
   if (cfg.resume === "last") {
+    const passedOverSince = (after: number): readonly PassedOverRun[] =>
+      cfg.store.unfinishedRunsAfter({
+        projectPath: cfg.projectDir,
+        after,
+        carryableVerdicts: [...CARRYABLE_VERDICTS],
+      });
+    const thisSession = {
+      backend: backendName,
+      configFingerprint,
+      runnerBuild: lendingSession?.runnerBuild,
+    };
     const found = cfg.store.findResumableRun({
       projectPath: cfg.projectDir,
       backend: backendName,
@@ -6117,8 +6382,8 @@ function resolveResume(
           backend: backendName,
           configFingerprint: pruneFlag.otherPruneFingerprint,
           carryableVerdicts: [...CARRYABLE_VERDICTS],
-          ...(lendingSession?.runnerBuild !== undefined
-            ? { runnerBuild: lendingSession.runnerBuild }
+          ...(pruneFlag.otherRunnerBuild !== undefined
+            ? { runnerBuild: pruneFlag.otherRunnerBuild } // R1519: the lending tag moves with the flag
             : {}),
         });
         if (other !== null)
@@ -6133,8 +6398,8 @@ function resolveResume(
           backend: backendName,
           configFingerprint: carryFlag.otherCarryFingerprint,
           carryableVerdicts: [...CARRYABLE_VERDICTS],
-          ...(lendingSession?.runnerBuild !== undefined
-            ? { runnerBuild: lendingSession.runnerBuild }
+          ...(carryFlag.otherRunnerBuild !== undefined
+            ? { runnerBuild: carryFlag.otherRunnerBuild } // R1544: the lending tag moves with the knob
             : {}),
         });
         if (other !== null)
@@ -6274,17 +6539,28 @@ function resolveResume(
           }
         }
       }
+      // R1545: beside the general reasons, not in their place: the last run may have completed, and an old one be unfinished.
+      const passedOver = passedOverText(passedOverSince(0), thisSession);
       throw new Error(
-        `--resume found no unfinished run to resume in this database for this project (${cfg.projectDir}), backend ${backendName}, and configuration. A run that COMPLETED is not resumable (there is nothing left to score), and a run scoped by different --only/--tests-only patterns is deliberately not matched — carrying its verdicts would describe a different slice of the project. Drop --resume to run from scratch.`,
+        `--resume found no unfinished run to resume in this database for this project (${cfg.projectDir}), backend ${backendName}, and configuration. A run that COMPLETED is not resumable (there is nothing left to score), and a run scoped by different --only/--tests-only patterns is deliberately not matched — carrying its verdicts would describe a different slice of the project. Drop --resume to run from scratch.${passedOver === undefined ? "" : ` ${passedOver}`}`,
       );
     }
     priorRunId = found;
     const foundRow = cfg.store.getRun(found);
     if (foundRow === null)
       throw new Error("--resume: the run it found is no longer in this database");
+    // R1545: before the checks below, so it is said also when they refuse the run that was found. An attempt that stopped
+    // before its first verdict is common (R52) and nothing to warn about.
+    const newer = passedOverSince(found);
+    if (newer.some((r) => r.carries))
+      emit({
+        type: "warning",
+        code: "resume-newer-run-passed-over",
+        message: `[lethal] --resume takes run ${found}. ${passedOverText(newer, thisSession)}`,
+      });
     // Review M4: step 1 cannot refuse here in production (`findResumableRun` selects the backend
     // and, on v3, the build); it stays as the guard.
-    lend(foundRow, `--resume: run ${found}`, "resume", () => {
+    const lent = lend(foundRow, `--resume: run ${found}`, "resume", () => {
       sameTestApp(foundRow, "--resume");
       // R214: the fingerprint carries the symbols, but a row recorded before the column (NULL)
       // must still never be read as a match.
@@ -6296,11 +6572,13 @@ function resolveResume(
         );
       }
     });
+    if (lent === "other-build") return lent;
     // Review M5: the site checks lent only with a `carry_hidden`.
     priorHidden = foundRow.carryHidden;
     if (priorHidden === null)
       throw new Error(`--resume: run ${found} lent with no carry_hidden (R619)`);
-    recorded = recordedCarrySideOf(foundRow);
+    recorded = recordedCarrySideOf(foundRow, lendingSession?.buildInputs);
+    priorTimeLimit = foundRow.buildInputs?.mutantTimeoutMs;
     priorNumberingDigest = foundRow.numberingDigest;
     priorTestAppHash = foundRow.testAppHash;
     priorAcrossRestart = foundRow.resumedAcrossRestart;
@@ -6348,7 +6626,7 @@ function resolveResume(
     if (cutTailFlag !== undefined && row.configFingerprint === cutTailFlag.otherFingerprint) {
       throw new Error(refusedCutTailResumeMessage(`--resume-run ${id}`, cutTailFlag.on));
     }
-    lend(row, `--resume-run ${id}`, "resume-run", () => {
+    const lent = lend(row, `--resume-run ${id}`, "resume-run", () => {
       // R325: checked BEFORE the fingerprint, so the refusal names the real reason. The
       // fingerprint carries the scheme too and would refuse this run anyway, as "scoped
       // differently".
@@ -6411,11 +6689,13 @@ function resolveResume(
         );
       }
     });
+    if (lent === "other-build") return lent;
     // Review M5: the site checks lent only with a `carry_hidden`.
     priorHidden = row.carryHidden;
     if (priorHidden === null)
       throw new Error(`--resume-run ${id} lent with no carry_hidden (R619)`);
-    recorded = recordedCarrySideOf(row);
+    recorded = recordedCarrySideOf(row, lendingSession?.buildInputs);
+    priorTimeLimit = row.buildInputs?.mutantTimeoutMs;
     priorNumberingDigest = row.numberingDigest;
     priorTestAppHash = row.testAppHash;
     priorAcrossRestart = row.resumedAcrossRestart;
@@ -6544,6 +6824,9 @@ function resolveResume(
     newer: cfg.store.newerVerdicts(priorRunId, undefined),
     priorNumberingDigest,
     priorAcrossRestart,
+    sameTimeLimit:
+      priorTimeLimit !== undefined &&
+      priorTimeLimit === lendingSession?.buildInputs?.mutantTimeoutMs,
     ...(leaseResetWarning !== undefined ? { leaseResetWarning } : {}),
     ...(restart !== undefined ? { restart } : {}),
   };
@@ -6578,12 +6861,17 @@ export function resumeRecordedNotCarriedMessage(
 }
 
 /** R391: a run row's side of `carryRecord`. A missing row, like a NULL column, carries nothing. */
-function recordedCarrySideOf(row: RunRow | null): RecordedCarrySide {
+function recordedCarrySideOf(
+  row: RunRow | null,
+  /** R1523: this session's, to compare the app's other files with. */
+  now: BuildInputs | undefined,
+): RecordedCarrySide {
   const twins = row?.twinTuples ?? null;
   return {
     hash: row?.generationSourceSha256 ?? null,
     twins: twins === null ? null : new Set(twins),
     dependencyHash: row?.dependencySourceSha256 ?? null,
+    sameAppFiles: sameAppFiles(row?.buildInputs, now),
   };
 }
 
@@ -6819,6 +7107,8 @@ interface CoveringPlan {
   readonly memberCountsByTest: ReadonlyMap<string, number>;
   /** R1431: see `StartedCoverageSplit.added`; absent where nothing was split by coverage. */
   readonly addedByStart?: ReadonlyMap<string, ReadonlySet<string>>;
+  /** R1530: the refused baseline tests that had run code of a mutant's procedure; absent where no baseline has them. */
+  readonly refusedReach?: ReturnType<typeof refusedReach>;
 }
 interface ScoreBatchInput {
   readonly batchIndex: number;
@@ -6862,6 +7152,10 @@ interface ScoreBatchInput {
     /** R586: `runMayLend` step 1's session side; a snapshot from another backend or v3 build is
      *  not reused. Absent: no v3 snapshot is reused. */
     readonly lendingSession?: LendingSession;
+    /** R1523: this session's `generationSourceSha256`: a snapshot is reused only for the same app source and app.json. */
+    readonly generationSourceSha256: string;
+    /** R1527: the effective preprocessor symbols, a part of the stored replays' key. */
+    readonly buildSymbols: readonly string[];
     /** R1435: al-runner v3's list of test project files; a snapshot is reused only from a run with the same one. */
     readonly testFiles?: ResumeInputs["testFiles"];
   };
@@ -8085,6 +8379,12 @@ async function scoreBatch(scope: BatchScope, input: ScoreBatchInput): Promise<Sc
               // PR-559 (review S1): with a generation, only a snapshot recorded on the same build and control version.
               serverGeneration !== undefined ? (sessionBuild ?? {}) : undefined,
               testFiles,
+              input.snapshot.lendingSession?.buildInputs === undefined
+                ? undefined
+                : {
+                    generationSourceSha256: input.snapshot.generationSourceSha256,
+                    buildInputs: input.snapshot.lendingSession.buildInputs,
+                  },
             )
           : null;
       reused = snapshotApplies(reusable, batchHash, testAppHash) ? reusable : undefined;
@@ -8109,6 +8409,8 @@ async function scoreBatch(scope: BatchScope, input: ScoreBatchInput): Promise<Sc
           const notReused = `run ${snap.runId}'s batch ${snap.batchIndex} baseline snapshot`;
           switch (refused.step) {
             case "backend-build":
+            case "build-inputs":
+            case "changed-during-run":
               emit({
                 type: "warning",
                 code: "snapshot-backend-build-changed",
@@ -8317,6 +8619,9 @@ async function scoreBatch(scope: BatchScope, input: ScoreBatchInput): Promise<Sc
       );
     }
     baselineCompleted = baseline.length === tests.length;
+    // R1530: INSIDE the bracket too. A reused snapshot also: the session that stored it may have ended this step early.
+    if (baselineCompleted && !safety.isUnsafe)
+      await addAloneReach(backend, baseline, scope.baselineTimeoutMs);
   } finally {
     await backend.baselinePhase?.(false, baselineCompleted); // R948: closes the baseline's own daemon
   }
@@ -8458,6 +8763,16 @@ async function scoreBatch(scope: BatchScope, input: ScoreBatchInput): Promise<Sc
         // R949: a serve daemon answered, so flagged is unknown (never unflagged).
         ...(ranHere.has(b.ref) && b.verdict.outcome === "pass" && b.verdict.flaggedUnknown === true
           ? { flaggedUnknown: true as const }
+          : {}),
+        // R1530: also for a reused baseline: its rows keep the coverage.
+        ...(b.verdict.runnerRow === "runner-refused"
+          ? {
+              refused:
+                b.verdict.coverage !== undefined || typeof b.verdict.aloneCoverage === "object"
+                  ? ("reached" as const)
+                  : ("unknown" as const),
+              ...(isUntriedAlone(b) ? { notTriedAlone: true as const } : {}),
+            }
           : {}),
       };
     }),
@@ -8755,6 +9070,7 @@ async function scoreBatch(scope: BatchScope, input: ScoreBatchInput): Promise<Sc
     testCosts,
     memberCountsByTest: memberCounts,
     ...(plan.addedByStart !== undefined ? { addedByStart: plan.addedByStart } : {}),
+    ...(plan.refusedReach !== undefined ? { refusedReach: plan.refusedReach } : {}),
     groupRuns,
     sessionReuse,
     ...(scope.stopHungSessions !== undefined ? { stopHungSessions: scope.stopHungSessions } : {}),
@@ -9536,6 +9852,12 @@ async function runSessionBody(
   const carryWalk = readCarryWalk(process.env);
   // PR-410: `LETHAL_V3_CARRY_SKIP=off` (only "off" or unset), refused by name when it is anything else.
   const carrySkip = readCarrySkip(process.env);
+  // R1544: `true` = not at the default. Read only where an al-runner-v3 build is recorded (`lendingRunnerBuild`).
+  const verdictSwitches: VerdictSwitchState = {
+    [REACH_PRUNE_ENV]: reachPrune,
+    [CARRY_WALK_ENV]: !carryWalk,
+    [CARRY_SKIP_ENV]: !carrySkip,
+  };
   reachTrace?.start();
   const caps = cfg.backend.capabilities();
   // R1296: refused by name before any BC call (status, preflight and lease reads included).
@@ -9713,6 +10035,7 @@ async function runSessionBody(
     resolvedOperators !== undefined &&
     JSON.stringify(resolvedOperators) ===
       JSON.stringify(slimOperatorNames([...operatorTiers.keys()]));
+  if (cfg.changedTests !== undefined) refuseSettingsBeside(cfg, caps.kind);
   // PR-171: every refusal that needs only the flags and the v3 file, before the run is announced.
   const confirmPlan =
     cfg.confirm === undefined
@@ -10301,6 +10624,7 @@ async function runSessionBody(
     testDigests,
     testDigestParts,
     testDigestDependencies,
+    digestedSource,
     testDigestInstalled,
     closedWorld: pendingClosedWorld,
     openWorldWhy,
@@ -10406,13 +10730,60 @@ async function runSessionBody(
   const backendName = buildBackend.kind;
   // R586 (plan r2 §10): the run row's `runner_build` and `runMayLend` step 1's session side.
   const v3Build = await runnerBuildOf(cfg.backend, caps.kind);
+  const lethal = cfg.lethalWatch ?? ownLethal();
+  // R1526: al-runner v3 watches the folders itself and stops the run on a change, so its reference is the recorded value.
+  const backendFolders = probingFoldersOf(cfg.backend);
+  const ownFolders =
+    backendFolders === undefined
+      ? new WatchedFolders(
+          cfg.assemblyProbingPaths ?? [],
+          leftOutOf(cfg.excludeOutputs ?? [], [cfg.instrumentedDir]),
+        )
+      : undefined;
+  const folders = backendFolders ?? ownFolders;
+  const assemblies = await folders?.reference();
+  if (assemblies === null)
+    emit({
+      type: "warning",
+      code: "assembly-folders-not-known",
+      message: `[lethal] the files in the assembly probing folders could not all be read (${folders?.why}), so this run takes nothing over from another run, no later run takes anything over from it, and a DLL replaced there during the run is not noticed (R1526).`,
+    });
+  // R1536: al-runner v3's extracted BC builds. The backend stops the run when a stamp moves; the content is read here at the end.
+  const services = serviceFoldersOf(cfg.backend);
+  const dotnetHost = await services?.reference();
+  if (dotnetHost === null)
+    emit({
+      type: "warning",
+      code: "assembly-folders-not-known",
+      message: `[lethal] the files in the extracted service folder of the BC build in alRunnerV3.bcVersion could not all be read (${services?.why}), so this run takes nothing over from another run, no later run takes anything over from it, and a DLL replaced there during the run is not noticed (R1536).`,
+    });
+  // R1523: what this run is built and measured with. The one object the run row, every lend and every carry read: a part
+  // found changed during the run is set to `null` here (`checkBuildInputs`), so from then on it equals nothing.
+  const buildInputs: { -readonly [K in keyof BuildInputs]: BuildInputs[K] } = {
+    lethal: lethal.sha256,
+    ...(await buildToolsOf(cfg.backend)),
+    ...(assemblies !== undefined ? { assemblies } : {}),
+    ...(dotnetHost !== undefined ? { dotnetHost } : {}),
+    appFiles: await appFilesOf(
+      cfg.projectDir,
+      sourceSnapshot.get("app.json"),
+      cfg.excludeOutputs ?? [],
+      cfg.configPath,
+    ),
+    // R954: without the flag a local runner's stop comes from its baseline (`applyV3MutantStop`), not from this floor.
+    mutantTimeoutMs:
+      cfg.mutantTimeoutMs ?? (isLocalRunner(caps.kind) ? "auto" : MIN_MUTANT_BUDGET_MS),
+  };
+  const takeOver = new TakeOver();
   const lendingSession: LendingSession = {
+    buildInputs,
+    takeOver,
     backend: backendName,
     // R857: part of what lends, so a run under --isolate-tests lends nothing to a default run, and
     // the other way, by the one check every lend passes.
     runnerBuild:
       v3Build !== undefined
-        ? lendingRunnerBuild(cfg.backend, v3Build)
+        ? lendingRunnerBuild(cfg.backend, v3Build, undefined, verdictSwitches)
         : ledgerOffOn // PR-472: the fixed order records the tag; a ledger run stays undefined
           ? NO_KILL_LEDGER_BUILD_TAG
           : undefined,
@@ -10576,7 +10947,10 @@ async function runSessionBody(
           ...(ledgerOffOn ? { killLedgerOff: true } : {}),
         }
       : undefined;
-  const configFingerprint = fingerprintWith(reachPrune);
+  const plainFingerprint = fingerprintWith(reachPrune);
+  // Such a run is part of an answer, so nothing resumes it.
+  const configFingerprint =
+    cfg.changedTests === undefined ? plainFingerprint : `${plainFingerprint}|changed-tests`;
   const otherPruneFingerprint = fingerprintWith(!reachPrune);
   const otherCarryFingerprint = fingerprintWith(reachPrune, !carryWalk);
   const olderDefaultFingerprint =
@@ -10591,7 +10965,9 @@ async function runSessionBody(
           ...(slowdownStopOn ? { tierSlowdownStop: true as const } : {}), // PR-466
         })
       : undefined;
-  const resolvedResume = resolveResume(
+  // R1557: read before a resume asks for newer verdicts, so one that another run writes in between counts for later runs.
+  const mutantsBefore = cfg.store.lastMutantId();
+  const resumeAnswer = resolveResume(
     cfg,
     backendName,
     configFingerprint,
@@ -10613,14 +10989,38 @@ async function runSessionBody(
     },
     resumeInputs,
     olderDefaultFingerprint,
-    { otherPruneFingerprint, reachPrune },
-    carryApplies ? { otherCarryFingerprint, carryWalk } : undefined,
+    {
+      otherPruneFingerprint,
+      ...(v3Build !== undefined
+        ? {
+            otherRunnerBuild: lendingRunnerBuild(cfg.backend, v3Build, undefined, {
+              ...verdictSwitches,
+              [REACH_PRUNE_ENV]: !reachPrune,
+            }),
+          }
+        : {}),
+      reachPrune,
+    },
+    carryApplies
+      ? {
+          otherCarryFingerprint,
+          ...(v3Build !== undefined
+            ? {
+                otherRunnerBuild: lendingRunnerBuild(cfg.backend, v3Build, undefined, {
+                  ...verdictSwitches,
+                  [CARRY_WALK_ENV]: carryWalk,
+                }),
+              }
+            : {}),
+          carryWalk,
+        }
+      : undefined,
     tests,
     // PR-347: only al-runner-v3 (the getter exists there and only there), and only with a recorded build.
     cfg.backend.refusedCutTail !== undefined && v3Build !== undefined
       ? {
           otherFingerprint: fingerprintWith(reachPrune, carryWalk, !cutTailOn),
-          otherRunnerBuild: lendingRunnerBuild(cfg.backend, v3Build, !cutTailOn),
+          otherRunnerBuild: lendingRunnerBuild(cfg.backend, v3Build, !cutTailOn, verdictSwitches),
           on: cutTailOn,
         }
       : undefined,
@@ -10645,6 +11045,8 @@ async function runSessionBody(
         }
       : undefined,
   );
+  // R1523: from here on such a run is a fresh one.
+  const resolvedResume = resumeAnswer === "other-build" ? undefined : resumeAnswer;
   // PR-606 (review S3): a run measured in the prune's planned calls never carries into a run without them (a prune run
   // refuses any resume itself, in the CLI).
   if (resolvedResume !== undefined && cfg.store.hasPruneShadow(resolvedResume.runId))
@@ -10652,8 +11054,56 @@ async function runSessionBody(
       "bc-reach-prune-resume",
       `run ${resolvedResume.runId} ran under LETHAL_BC_REACH_PRUNE (planned calls), so its verdicts are not carried into this run; drop the resume flag`,
     );
+  // `--changed-tests`: which older run, and what changed since. Every refusal comes before this run has a row.
+  let testsSince:
+    | {
+        readonly older: OlderRun;
+        readonly changed: ChangedTests;
+      }
+    | undefined;
+  if (cfg.changedTests !== undefined) {
+    const { changedTests: _flag, ...without } = cfg;
+    const older = olderRunFor(cfg.store, {
+      projectPath: cfg.projectDir,
+      session: lendingSession,
+      scope: mutantScopeOf(without),
+      symbols: buildSymbols,
+      fingerprint: plainFingerprint,
+      deps: alRunnerTestApp?.deps,
+      inputsChange: (row) =>
+        resumeInputsChange(row, resumeInputs) ?? testFilesChange(row, resumeInputs),
+    });
+    const { buildInputs: testBuildInputs } = await readAppJsonInputs(cfg.testDir);
+    const changed = await changedSince(
+      older,
+      {
+        files: testFiles,
+        tests,
+        inputs: {
+          dependencies: alRunnerTestApp?.deps ?? "",
+          buildInputs: testBuildInputs,
+          closedWorld: sessionClosedWorld,
+        },
+      },
+      {
+        olderParts: cfg.store.testDigestParts(older.run.id),
+        scratch: join(cfg.instrumentedDir, "older-tests"),
+        mocksEndWithCodeunit: cfg.backend.mocksEndWithCodeunit === true,
+        max: cfg.changedTests.maxTests,
+      },
+    );
+    const appChanged =
+      older.run.generationSourceSha256 !== sourceHashAtGeneration ||
+      !sameAppFiles(older.run.buildInputs, buildInputs);
+    if (changed.changed.length + changed.added.length + changed.gone.length === 0)
+      throw new NoTestChangedError(
+        `${appChanged ? "NOTHING WAS CHECKED, AND THE APP CHANGED: to measure its changed lines, run the same command with --changed-since <the commit of that run> in place of --changed-tests. For the tests: " : ""}no test changed since run ${older.run.id}; nothing ran.${changed.unseen.length > 0 ? ` But code of the test app was edited that no test is seen to reach, so if one does, it was missed: ${namesSample(changed.unseen)}.` : ""}`,
+      );
+    testsSince = { older, changed };
+  }
 
   const runId = cfg.store.createRun({
+    mutantsBefore,
     ...(resumeInputs !== undefined ? { resumeInputs } : {}), // R886
     identityScheme: IDENTITY_SCHEME,
     buildSymbols,
@@ -10667,6 +11117,7 @@ async function runSessionBody(
       excludeTests: excludeTestKeys,
       ...(companyWriteKeys.length > 0 ? { companyWrites: companyWriteKeys } : {}),
     },
+    mutantScope: mutantScopeOf(cfg), // R1538
     // R586: a v3 run records its build; `runMayLend` lends it only to that build.
     ...(lendingSession.runnerBuild !== undefined
       ? { runnerBuild: lendingSession.runnerBuild }
@@ -10712,6 +11163,76 @@ async function runSessionBody(
       (isBcServer(caps.kind) ? undefined : readAppVersionBestEffort(sourceSnapshot)) ??
       "0.0.0.0",
   });
+  cfg.store.setBuildInputs(runId, buildInputs);
+  // R1540: kept with the digests, and only with them.
+  const keepTestSource = (s: DigestedSource): void =>
+    cfg.store.setTestSource(runId, {
+      buildSymbols: s.files === undefined ? testBuildSymbols : null,
+      manifest: s.manifest,
+      files: (s.files ?? testFiles).map((f) => [f.path, f.text] as const),
+    });
+  if (digestedSource !== undefined) keepTestSource(digestedSource);
+  /**
+   * R1523: called before each build, with the files it was just given (`copied`), after it, before that batch takes over or
+   * writes a verdict, and once more at the end. A change makes this run's record false for the rows still to come, so the
+   * part becomes "not known" in the store FIRST: a run that dies right after lends nothing. And from then on this run
+   * takes nothing over (`TakeOver`). Not seen: a compiler or client driver replaced and put back between two checks.
+   */
+  const checkBuildInputs = async (
+    copied?: Readonly<Record<string, string>>,
+    atEnd = false,
+  ): Promise<void> => {
+    const changes: string[] = [];
+    const tools = await buildToolsOf(cfg.backend);
+    // Asked twice when it gives no version: one failed start of `alc` is no new compiler.
+    const alc = tools.alc ?? (await buildToolsOf(cfg.backend)).alc ?? null;
+    if (buildInputs.alc != null && alc !== buildInputs.alc) {
+      changes.push(`the AL compiler (${buildInputs.alc}, now ${alc ?? "not known"})`);
+      buildInputs.alc = null;
+      buildInputs.appFiles = null;
+    }
+    if (ownFolders !== undefined && buildInputs.assemblies != null) {
+      const files = await ownFolders.changed(true);
+      if (files.length > 0) {
+        buildInputs.assemblies = null;
+        buildInputs.appFiles = null;
+        changes.push(`file(s) in the assembly probing folders: ${namesSample(files)}`);
+      }
+    }
+    // R1536: up to 700 MB, so its content is read once, here at the end: a file changed with its old stamp kept is seen only now.
+    if (atEnd && services !== undefined && buildInputs.dotnetHost != null) {
+      const files = await services.changed(true);
+      if (files.length > 0) {
+        buildInputs.dotnetHost = null;
+        buildInputs.appFiles = null;
+        changes.push(`the extracted BC build that .NET calls load from: ${namesSample(files)}`);
+      }
+    }
+    if (copied !== undefined && buildInputs.appFiles !== null) {
+      const files = appFilesChange(buildInputs, { appFiles: copied }) ?? [];
+      if (files.length > 0) {
+        buildInputs.appFiles = null;
+        changes.push(`the app's file(s) ${namesSample(files)}`);
+      }
+    }
+    // The backend starts the driver again from the same path, so a new one measures the rows still to come.
+    if (buildInputs.clientDriver != null && tools.clientDriver !== buildInputs.clientDriver) {
+      buildInputs.clientDriver = null;
+      changes.push("the client driver");
+    }
+    if (buildInputs.lethal !== null && !lethal.unchanged()) {
+      buildInputs.lethal = null;
+      changes.push("LethAL's own files");
+    }
+    if (changes.length === 0) return;
+    takeOver.stop(changes.join(" and "));
+    cfg.store.setBuildInputs(runId, buildInputs);
+    emit({
+      type: "warning",
+      code: "build-inputs-changed-during-run",
+      message: `[lethal] run ${runId}: ${changes.join(" and ")} changed during this run, so its verdicts were not all measured on one state (R1523). From here on it takes nothing over from another run. ${buildInputs.lethal === null || buildInputs.clientDriver === null ? "No later run takes anything over from it, and it cannot be resumed." : buildInputs.alc === null || buildInputs.assemblies === null || buildInputs.dotnetHost === null ? "No later run takes anything over from it." : "A later run takes over none of its kills and none of its baselines."}${buildInputs.appFiles === null ? " `lethal verify` refuses this run (R1542)." : ""} Leave these files alone until a run ends, keep a file that changes by itself, such as a console log, outside the project, and start again from scratch for one report on one state.`,
+    });
+  };
   // PR-606 (delta review 1): the run's own marker, written before any mutant and never caught, so the resume refusal
   // and history's lending filter (hasPruneShadow) hold even when every per-mutant record fails (M2 makes those warnings).
   if (cfg.bcReachPrune !== undefined)
@@ -10851,6 +11372,7 @@ async function runSessionBody(
     declarativeSites: declarativeSiteFiles,
     hangRefused,
     reservedIdentityEntries,
+    droppedSites,
     refusedFiles,
     preprocExcluded,
     buildSymbols: generatedSymbols,
@@ -10964,10 +11486,10 @@ async function runSessionBody(
     allFiles = narrowed.files;
     excludedByConfirm = narrowed.excluded;
   }
-  // R391: which tuples have a twin in their FILE, from exactly the set the ordinals number. A fact
+  // R391: which tuples have a twin in their FILE, from the set the ordinals number and the dropped sites (R1549). A fact
   // of the run, written before any mutant row (known-survivor and stranded rows included): an
   // interrupted run's rows undercount it. `carryCurrent` is this session's side of every carry.
-  const twinTuples = twinSitesOf(identityEntries);
+  const twinTuples = twinSitesOf(identityEntries, droppedSites);
   cfg.store.setTwinTuples(runId, twinTuples);
   // R443: the numbering OUTPUT's digest. With `twinTuples` and `carryHidden` it is what an
   // equivalence mark's proof is checked against, and what `lethal explain` prints into one.
@@ -11026,7 +11548,12 @@ async function runSessionBody(
         ...resolvedResume.index,
         ...(union.size > 0 && keepRefusal ? { carryDisabled: union } : {}),
         // R391: the resumed run's generation facts against this session's.
-        carryRule: { recorded: resolvedResume.recorded, current: carryCurrent },
+        carryRule: {
+          recorded: resolvedResume.recorded,
+          current: carryCurrent,
+          sameTimeLimit: resolvedResume.sameTimeLimit,
+          takeOver,
+        },
       },
     };
     // PR-595 (R1298): the link a later resume walks to compare baseline grades across every carried run.
@@ -11058,6 +11585,186 @@ async function runSessionBody(
   const barredFiles = carryBarredFiles(allFiles, wrappedRule, bcArms);
   const carryBarred = (m: MutantManifestEntry): boolean =>
     barredFiles.has(m.file.replaceAll("\\", "/"));
+  // R47: the configured floor for a mutant run's time budget — see `SessionConfig.mutantTimeoutMs`.
+  const minMutantBudgetMs = cfg.mutantTimeoutMs ?? MIN_MUTANT_BUDGET_MS;
+  const baselineTimeoutMs = cfg.baselineTimeoutMs ?? BASELINE_TIMEOUT_DEFAULT;
+  // R517: before the first run; every worker gets the same pair below. al-runner --server starts
+  // its daemon with the larger of the two as its one in-run stop.
+  cfg.backend.useMutantBudgetFloor?.(minMutantBudgetMs, baselineTimeoutMs);
+  // R948: a backend that runs calls ahead of the loop below checks the same stop state, and its
+  // memory guard stops the session through the budget (R955's path).
+  cfg.backend.useStopHandle?.({
+    spent: () => timeBudget.exhausted,
+    // PR-250: the churn guard's stop is a spent budget, never `signalled` (it kills nothing); a real signal,
+    // before or after it, still is one.
+    signalled: () => timeBudget.signalled,
+    stopForMemory: (info) => timeBudget.stopForMemory(info),
+  });
+  // Session-scoped: threads each reserved app version into the next reservation so versions
+  // stay strictly increasing within one session even when the clock doesn't advance (or a
+  // conflict retry re-stamped above something newer than the clock would produce).
+  let lastIssuedVersion: string | undefined;
+  // R671: the worker fan-out is gone; `workers > 1` is refused by name below. The floor lets a
+  // direct runSession caller pass 1.5 and run as 1; 2.5 is refused either way. The CLI only
+  // accepts integers.
+  const workers = Math.max(1, Math.floor(cfg.workers ?? 1));
+  // Layer 5C-A Task 8, Task 10 (design §G, preconditions): bcdev (authoritative) is single-flight
+  // in 5C-A — the single `LC Mutation Active` row is not lease-protected against concurrent
+  // RunMutant calls, so two workers racing activate()/run() against the same container could
+  // silently cross-attribute a verdict to the wrong mutant. Cross-process safety (a real lease)
+  // is 5C-B; for now this must fail loudly rather than let it happen.
+  if (isBcServer(caps.kind) && workers > 1) {
+    throw new Error(
+      `runSession: workers=${workers} > 1 is rejected for an authoritative (${caps.kind}) backend in Layer 5C-A — the single LC Mutation Active row is not lease-protected against parallel RunMutant calls (cross-process safety is 5C-B).`,
+    );
+  }
+  // R766 (b): the v3 backend runs `--workers N` as N serve lanes of ONE backend: the compile proof, the
+  // selector binding and `compilePlainCheck` (R461) stay the owner's, once. Asked here, after
+  // `decideTransport` (above): the transport and the §6 Sleep rule decide whether it may run. And before
+  // the first deploy, which is the probe's with `--changed-tests`.
+  let v3Lanes: readonly ExecutionBackend[] | undefined;
+  // R1490: the lane charge switch with one lane or one-shot would do nothing; refused before anything is deployed.
+  // Only the v3 backend has `laneChargeRefusal`, so no backend-identity read is needed here.
+  const laneChargeWhy = (cfg.backend as Partial<V3ParallelOwner>).laneChargeRefusal?.(workers);
+  if (laneChargeWhy !== undefined) throw new Error(laneChargeWhy);
+  if (caps.kind === "al-runner-v3" && workers > 1) {
+    if (workers > MAX_V3_WORKERS) {
+      throw new Error(
+        `al-runner-v3-workers-cap: --workers ${workers} is above the cap of ${MAX_V3_WORKERS} (R766).`,
+      );
+    }
+    const parallel = asParallelOwner(cfg.backend);
+    if (parallel === undefined) {
+      throw new Error(
+        `al-runner-v3-workers-refused: --workers ${workers} > 1 needs a v3 backend that can run lanes (R766).`,
+      );
+    }
+    const why = parallel.parallelRefusal();
+    if (why !== undefined) throw new Error(why);
+    v3Lanes = parallel.lanes(workers);
+  }
+  // `--changed-tests`: what the changed tests reach now, and so which mutants this run builds. After the numbering and
+  // the coverage rules above, which are the whole project's.
+  let changedRun: ChangedTestsRun | undefined;
+  if (testsSince !== undefined) {
+    const { older, changed } = testsSince;
+    const recorded = recordedCarrySideOf(older.run, buildInputs);
+    const appChanged = !sameApp(recorded, carryCurrent);
+    const { carryHidden: hiddenThen, numberingDigest: digestThen } = older.run;
+    const alike = numberingUnchanged(
+      { digest: digestThen, hidden: hiddenThen?.tuples ?? null, twins: recorded.twins },
+      { digest: numberingDigest, hidden: carryHidden.tuples, twins: carryCurrent.twins },
+    );
+    // R442: a file hidden in one run and not in the other moves ordinals, and so can another LethAL.
+    const keysHold =
+      !older.otherLethal &&
+      hiddenThen !== null &&
+      sameHiddenFiles(hiddenThen.files, carryHidden.files);
+    const same: SameMutantFacts = {
+      recorded: {
+        ...recorded,
+        hash: keysHold ? recorded.hash : null,
+        twins: hiddenThen === null ? null : recorded.twins,
+      },
+      current: carryCurrent,
+      disabled: new Set(alike ? [] : [...(hiddenThen?.tuples ?? []), ...carryHidden.tuples]),
+      hiddenFiles: carryHidden.files,
+    };
+    const projectManifest = await readProjectManifest(cfg.projectDir, 0, sourceSnapshot);
+    const write = async (name: string, files: readonly InstrumentedFile[]): Promise<string> => {
+      const targetDir = join(cfg.instrumentedDir, `run-${runId}-${name}`);
+      lastIssuedVersion = reserveAppVersion({
+        sourceVersion: String(projectManifest.version),
+        nowMs: Date.now(),
+        ...(lastIssuedVersion !== undefined ? { lastIssued: lastIssuedVersion } : {}),
+      });
+      await prepareArtifactDir({
+        targetDir,
+        files,
+        identityOrdinals,
+        selectorIds: cfg.selectorIds,
+        projectDir: cfg.projectDir,
+        projectManifest,
+        appVersion: lastIssuedVersion,
+        artifactId: newArtifactId(),
+        source: sourceSnapshot,
+        excludeOutputs: cfg.excludeOutputs ?? [],
+        configPath: cfg.configPath,
+        onResources: checkBuildInputs,
+      });
+      return targetDir;
+    };
+    // The manifest of the whole project, by the writer the batches use, so both name every mutant alike.
+    const all = await write("all-mutants", generatedFiles);
+    const { mutants } = JSON.parse(
+      await readFile(join(all, "mutant-manifest.json"), "utf8"),
+    ) as MutantManifest;
+    await rm(all, { recursive: true, force: true });
+    let probeMs = 0;
+    changedRun = await planChangedTests({
+      changed,
+      was: cfg.store.mutantVerdicts(older.run.id),
+      killers: cfg.store.killers(older.run.id),
+      mutants,
+      same,
+      refused: coverageRefused,
+      tests,
+      // `olderRunFor` has refused an older run with another setting.
+      autoLimit: cfg.mutantTimeoutMs === undefined,
+      probe: async () => {
+        const startedMs = monoNow();
+        const rows = await runProbe({
+          backend: cfg.backend,
+          runsOn: v3Lanes?.[0] ?? cfg.backend,
+          dir: await write("probe", []),
+          tests: changed.codeunits,
+          suite: tests,
+          undecidedKept: undecidedKeptTests,
+          timeoutMs: baselineTimeoutMs,
+          spent: () => timeBudget.exhausted,
+        });
+        probeMs = monoNow() - startedMs;
+        return rows;
+      },
+    });
+    await checkBuildInputs();
+    const stopped = takeOver.refused("changed-tests");
+    if (stopped !== undefined) throw new ChangedTestsRefusedError(`${stopped}. ${RUN_AGAIN}`);
+    emit({
+      type: "changed-tests-planned",
+      planned: plannedRecord({ older, appChanged, changed, probeMs, run: changedRun }),
+      ...(changedRun !== undefined ? { older: olderRecord(changedRun) } : {}),
+    });
+    if (changedRun === undefined) reachBudget(timeBudget, 0, 0);
+    allFiles =
+      changedRun === undefined
+        ? []
+        : narrowToConfirmed(
+            generatedFiles,
+            identityOrdinals,
+            tierOf,
+            toMeasure(changedRun).map((m) => ({ key: serializeKey(identityKeyOf(m)) })),
+          ).files;
+  }
+  // The ids the plan names its mutants by; every batch keeps them.
+  const plannedIds = changedRun === undefined ? undefined : fixedIdsOf(toMeasure(changedRun));
+  // What the batches' baselines say of the plan; a batch that ended before its own says nothing.
+  let baselineCheck = NO_BASELINE_FINDINGS;
+  // The batches in which a test run gave such an answer: a late error treats them as those with a verdict.
+  const answered = new Set<number>();
+  setChangedTestsAsk(
+    cfg.store,
+    changedRun === undefined
+      ? undefined
+      : (m, verdict, note) => {
+          const asked = changedRun?.plan.reached.get(m.mutantId);
+          if (asked === undefined) return undefined;
+          const given = answerOf(verdict, asked, baselineCheck, note);
+          // A survivor was measured, also where a mark on it takes the answer away.
+          if (given.answer !== "not-known" || verdict === "survived") answered.add(scoringBatch);
+          return given;
+        },
+  );
   // R92: raw site count (every spec that made it into an instrumentable file) vs the DEPLOYED
   // count once per-file dedup (`dedupeSpecs`) collapses same-site operator collisions into one
   // winner — the same collapse `writeInstrumentedProject` runs at compile time, per file (identity
@@ -11181,7 +11888,8 @@ async function runSessionBody(
       cfg.only !== undefined ||
       resolvedOperators !== undefined ||
       cfg.lines !== undefined ||
-      confirmPlan !== undefined,
+      confirmPlan !== undefined ||
+      changedRun !== undefined,
     allowLargeRun: cfg.allowLargeRun ?? false,
   });
   const artifacts = planArtifacts(allFiles, {
@@ -11189,9 +11897,6 @@ async function runSessionBody(
     emit,
   });
 
-  // R47: the configured floor for a mutant run's time budget — see `SessionConfig.mutantTimeoutMs`.
-  const minMutantBudgetMs = cfg.mutantTimeoutMs ?? MIN_MUTANT_BUDGET_MS;
-  const baselineTimeoutMs = cfg.baselineTimeoutMs ?? BASELINE_TIMEOUT_DEFAULT;
   // R821: a stop needs a request still open to send it on. A baseline test that runs past the ceiling
   // can be cut by the hosting gateway first: no stop is sent, and the run quarantines.
   const baselineCeilingMs = cfg.groupRuns?.requestCeilingMs ?? REQUEST_CEILING_MS;
@@ -11202,18 +11907,6 @@ async function runSessionBody(
       message: `[lethal] --baseline-timeout-ms ${baselineTimeoutMs} plus the ${STOP_GRACE_MS} ms stop grace is over the ${baselineCeilingMs} ms request ceiling. On a hosted server the gateway can cut a hung baseline test's call before LethAL can stop it: the run then quarantines, and the operation stays on the server until an NST restart.`,
     });
   }
-  // R517: before the first run; every worker gets the same pair below. al-runner --server starts
-  // its daemon with the larger of the two as its one in-run stop.
-  cfg.backend.useMutantBudgetFloor?.(minMutantBudgetMs, baselineTimeoutMs);
-  // R948: a backend that runs calls ahead of the loop below checks the same stop state, and its
-  // memory guard stops the session through the budget (R955's path).
-  cfg.backend.useStopHandle?.({
-    spent: () => timeBudget.exhausted,
-    // PR-250: the churn guard's stop is a spent budget, never `signalled` (it kills nothing); a real signal,
-    // before or after it, still is one.
-    signalled: () => timeBudget.signalled,
-    stopForMemory: (info) => timeBudget.stopForMemory(info),
-  });
   // R198: group runs, on a backend that has the call. `undefined` is the sequential loop.
   const groupRuns = resolveGroupRuns({
     groupRuns: cfg.groupRuns,
@@ -11232,48 +11925,6 @@ async function runSessionBody(
   // run 002, review r1 #3); the report fold reads the same fact from `tests-testpage-refused`.
   let baselineGreenOverall =
     testPageRefusedNames.length === 0 && stalePartRefusedNames.length === 0;
-  // R671: the worker fan-out is gone; `workers > 1` is refused by name below. The floor lets a
-  // direct runSession caller pass 1.5 and run as 1; 2.5 is refused either way. The CLI only
-  // accepts integers.
-  const workers = Math.max(1, Math.floor(cfg.workers ?? 1));
-  // Layer 5C-A Task 8, Task 10 (design §G, preconditions): bcdev (authoritative) is single-flight
-  // in 5C-A — the single `LC Mutation Active` row is not lease-protected against concurrent
-  // RunMutant calls, so two workers racing activate()/run() against the same container could
-  // silently cross-attribute a verdict to the wrong mutant. Cross-process safety (a real lease)
-  // is 5C-B; for now this must fail loudly rather than let it happen.
-  if (isBcServer(caps.kind) && workers > 1) {
-    throw new Error(
-      `runSession: workers=${workers} > 1 is rejected for an authoritative (${caps.kind}) backend in Layer 5C-A — the single LC Mutation Active row is not lease-protected against parallel RunMutant calls (cross-process safety is 5C-B).`,
-    );
-  }
-  // R766 (b): the v3 backend runs `--workers N` as N serve lanes of ONE backend: the compile proof, the
-  // selector binding and `compilePlainCheck` (R461) stay the owner's, once. Asked here, after
-  // `decideTransport` (above): the transport and the §6 Sleep rule decide whether it may run.
-  let v3Lanes: readonly ExecutionBackend[] | undefined;
-  // R1490: the lane charge switch with one lane or one-shot would do nothing; refused before anything is deployed.
-  // Only the v3 backend has `laneChargeRefusal`, so no backend-identity read is needed here.
-  const laneChargeWhy = (cfg.backend as Partial<V3ParallelOwner>).laneChargeRefusal?.(workers);
-  if (laneChargeWhy !== undefined) throw new Error(laneChargeWhy);
-  if (caps.kind === "al-runner-v3" && workers > 1) {
-    if (workers > MAX_V3_WORKERS) {
-      throw new Error(
-        `al-runner-v3-workers-cap: --workers ${workers} is above the cap of ${MAX_V3_WORKERS} (R766).`,
-      );
-    }
-    const parallel = asParallelOwner(cfg.backend);
-    if (parallel === undefined) {
-      throw new Error(
-        `al-runner-v3-workers-refused: --workers ${workers} > 1 needs a v3 backend that can run lanes (R766).`,
-      );
-    }
-    const why = parallel.parallelRefusal();
-    if (why !== undefined) throw new Error(why);
-    v3Lanes = parallel.lanes(workers);
-  }
-  // Session-scoped: threads each reserved app version into the next reservation so versions
-  // stay strictly increasing within one session even when the clock doesn't advance (or a
-  // conflict retry re-stamped above something newer than the clock would produce).
-  let lastIssuedVersion: string | undefined;
   // R461: the unmutated build is compiled at most once per session, at the first compile failure.
   const plainBuild = firstCallOnly(checkPlainBuild);
   // R325: the history filter runs per batch; its scheme warning is said once per session.
@@ -11296,28 +11947,32 @@ async function runSessionBody(
   let historyTestScopeWarned = false;
   // R1281 (PR-561): likewise for its BC-build warning.
   let historyBcBuildWarned = false;
+  // R1555: likewise for its BC-server warning.
+  let historyServerWarned = false;
   // R1409 (R474): likewise for the warnings that an old verdict was reused although the source changed.
   let historySourceWarned = false;
   let resumeSourceWarned = false;
+  // R1523: every recorded kill this resume measures again, because its inputs changed, with its time in the old run.
+  const killsAgain = new Map<MutantManifestEntry, number>();
   // True when one of `reused`, verdicts of run `fromRunId`, was not measured on this session's source and dependencies:
   // that run had another source, or it had copied the verdict from a run that did.
   const copiedElsewhere = new Map<number, ReadonlySet<string>>();
   const measuredOnOtherSource = (
     fromRunId: number,
-    recorded: { readonly hash: string | null; readonly dependencyHash: string | null },
+    recorded: RecordedCarrySide,
     reused: readonly MutantManifestEntry[],
   ): boolean => {
     if (reused.length === 0) return false;
-    if (
-      recorded.hash !== carryCurrent.hash ||
-      recorded.dependencyHash !== carryCurrent.dependencyHash
-    ) {
-      return true;
-    }
+    if (!sameApp(recorded, carryCurrent)) return true;
     // The same source as that run, so the keys name the same mutants.
     const copied = copiedElsewhere.get(fromRunId) ?? cfg.store.copiedFromOtherSource(fromRunId);
     copiedElsewhere.set(fromRunId, copied);
     return reused.some((m) => copied.has(serializeKey(identityKeyOf(m))));
+  };
+  /** R1523: `: <files>` when the app files (besides `.al`) of run `fromRunId` are known and differ from this run's. */
+  const changedAppFiles = (fromRunId: number): string => {
+    const files = appFilesChange(cfg.store.getRun(fromRunId)?.buildInputs, buildInputs) ?? [];
+    return files.length === 0 ? "" : `: ${namesSample(files)}`;
   };
   // R1409: what runs newer than the lending one (`since`) recorded, read once per session and only with the flag.
   let newerThanHistory: { readonly since: number; readonly verdicts: NewerVerdicts } | undefined;
@@ -11548,6 +12203,7 @@ async function runSessionBody(
       if ("why" in got) warnNoTestDigests(emit, got.why);
       else {
         cfg.store.setRunTestDigests(runId, got.digests, got.parts);
+        keepTestSource(got.source);
         digestedInstalled = envInstalled;
       }
     }
@@ -11846,6 +12502,7 @@ async function runSessionBody(
       const pathChanges = await prepareArtifactDir({
         targetDir: batchDir,
         files: batchFiles,
+        ...(plannedIds !== undefined ? { fixedIds: plannedIds } : {}),
         identityOrdinals,
         selectorIds: cfg.selectorIds,
         projectDir: cfg.projectDir,
@@ -11856,6 +12513,7 @@ async function runSessionBody(
         excludeOutputs: cfg.excludeOutputs ?? [],
         configPath: cfg.configPath,
         emit,
+        onResources: checkBuildInputs,
       });
       if (pathChanges.length > 0 && !appJsonPathsWarned) {
         appJsonPathsWarned = true;
@@ -12026,8 +12684,21 @@ async function runSessionBody(
         {
           // R586: `runMayLend` step 1, first.
           session: lendingSession,
-          // R1281 (PR-561): a BC session lends only from a run on its own BC build and control version.
-          ...(isBcServer(caps.kind) ? { bcBuild: sessionBuild } : {}),
+          // R1523: the test project's other files, the .NET helper and the demo data, compared as `--resume` does.
+          resumeInputsRefusal: (was) =>
+            resumeInputsChange({ resumeInputs: was }, resumeInputs) ??
+            testFilesChange({ resumeInputs: was }, resumeInputs),
+          // R1555, R1281 (PR-561): a BC session lends only from a run on its own server, BC build and control version.
+          ...(isBcServer(caps.kind) ? { server: { resourceKey }, bcBuild: sessionBuild } : {}),
+          serverChanged: (old) => {
+            if (historyServerWarned || !(cfg.skipKnownSurvivors ?? false)) return;
+            historyServerWarned = true;
+            emit({
+              type: "warning",
+              code: "history-server-changed",
+              message: `[lethal] --skip-known-survivors: the latest finished run, run ${old.runId}, was measured on BC server ${old.server ?? "(not recorded)"}, and this session runs on BC server ${resourceKey ?? "(unknown)"}. A test can kill on one server's data what survives on another's, and an unknown server is never the same one, so none of its ${old.survivors} survivor(s) is skipped: every mutant is executed (R1555). Only the project's latest finished run is read, so to keep skipping, use one results store per server (--db).`,
+            });
+          },
           bcBuildChanged: (old) => {
             if (historyBcBuildWarned || !(cfg.skipKnownSurvivors ?? false)) return;
             historyBcBuildWarned = true;
@@ -12162,7 +12833,7 @@ async function runSessionBody(
         emit({
           type: "warning",
           code: "history-newer-verdict",
-          message: `[lethal] --skip-known-survivors: batch ${batchIdx}: survivor(s) of the latest finished run are not skipped, because a newer run recorded another verdict for them or for a twin of them: ${[
+          message: `[lethal] --skip-known-survivors: batch ${batchIdx}: survivor(s) of the latest finished run are not skipped, because a newer run, or one that was still going then, recorded another verdict for them or for a twin of them: ${[
             ...newerVerdict,
           ]
             .map(([why, ids]) => `${ids.length} (${why}): ${namesSample(ids)}`)
@@ -12473,6 +13144,7 @@ async function runSessionBody(
                 excludeOutputs: cfg.excludeOutputs ?? [],
                 configPath: cfg.configPath,
                 emit,
+                onResources: checkBuildInputs,
               }),
             original: manifest.mutants,
             readManifest: async () =>
@@ -12521,6 +13193,7 @@ async function runSessionBody(
       }
       if (!("done" in attempt))
         throw new Error("runSession: the deploy attempt ended with no outcome");
+      await checkBuildInputs(); // R1523: after the build too, a second one included
       compiled = attempt.done;
       // 3d. provenance: correct the run row with what was ACTUALLY compiled and deployed —
       // createRun could only write a placeholder. Backends with no compiled artifact
@@ -12627,6 +13300,18 @@ async function runSessionBody(
       ): CoveringPlan | undefined => {
         const greenTests = baseline.filter((b) => b.verdict.outcome === "pass");
         if (greenTests.length < baseline.length) baselineGreenOverall = false;
+        // R1530: a survivor in a procedure a refused test had run is marked, and history never lends one.
+        const reachedByRefused = refusedReach(
+          baseline
+            .filter((b) => b.verdict.runnerRow === "runner-refused")
+            .map((b) => ({
+              ref: b.ref,
+              ...(b.verdict.aloneCoverage !== undefined && b.verdict.aloneCoverage !== "none"
+                ? { aloneCoverage: b.verdict.aloneCoverage }
+                : {}),
+              ...(b.verdict.coverage !== undefined ? { coverage: b.verdict.coverage } : {}),
+            })),
+        );
         // R644: whether history lends a candidate, given this session's covering sets (undefined: not a candidate, or
         // uncovered now).
         const historyLend = (
@@ -12635,6 +13320,11 @@ async function runSessionBody(
         ): "lent" | "no-record" | "not-faced" | undefined => {
           const faced = candidates.get(m.mutantId);
           if (faced === undefined || covering === undefined) return undefined;
+          // R1523: the candidates were read before the build; a change since then has its own warning.
+          if (takeOver.refused("history") !== undefined) return undefined;
+          // R1530: marked, so it runs again. "Only alone" is not asked here: the earlier run measured this survivor with
+          // its tests in a normal request, which is the better answer (a row that WAS only alone then is no candidate).
+          if (reachedByRefused(m).length > 0) return undefined;
           if (faced === null) return "no-record";
           return facedEveryCoveringTest(faced, covering) ? "lent" : "not-faced";
         };
@@ -12709,7 +13399,7 @@ async function runSessionBody(
               : {
                   ...state.index,
                   carryRule: {
-                    recorded: rule.recorded,
+                    ...rule,
                     current: { ...rule.current, refused: new Set() },
                   },
                 };
@@ -13065,6 +13755,24 @@ async function runSessionBody(
               : {}),
           });
         }
+        if (changedRun !== undefined) {
+          baselineCheck = checkAgainstBaseline(changedRun, baseline, batchRefused);
+          emit({
+            type: "changed-tests-checked",
+            batchIndex: batchIdx,
+            ...checkedRecord(changedRun, baselineCheck),
+          });
+          const run = testsToRun(changedRun, perMutantTests);
+          perMutantTests = run.tests;
+          const none = new Set(run.uncovered);
+          uncovered = [...uncovered, ...execute.filter((m) => none.has(m.mutantId))];
+          // The older killers first, as a resume seeds them: an order, never a verdict.
+          for (const m of execute)
+            for (const k of changedRun.plan.ask.get(m.mutantId) ?? []) {
+              const ref = tests.find((t) => testDigestKey(t) === testDigestKey(k));
+              if (ref !== undefined && !ledgerOffOn) seedKill(killLedger, m, ref);
+            }
+        }
         checkDrift(perMutantTests);
         // A mutant uncovered by any GREEN test but covered by a non-passing
         // baseline test is `error` (score-excluded) with a named note — never a
@@ -13211,14 +13919,48 @@ async function runSessionBody(
           lent.add(m.mutantId);
           // The report row is unchanged (`coveringTests` [], this run ran it against nothing); the
           // STORE row keeps the source's list, so the run after this one can lend it again.
-          const rowId = record(cfg.store, runId, m, "known-survivor", outcomes, batchIdx, emit);
-          cfg.store.keepFacedTests(rowId, faced);
+          const rowId = record(
+            cfg.store,
+            runId,
+            m,
+            "known-survivor",
+            outcomes,
+            batchIdx,
+            emit,
+            undefined, // killingTest
+            history.notes.get(m.mutantId), // R1556: the old row's marks, or the reader would see none
+            undefined, // cause
+            undefined, // durationMs
+            undefined, // coveringTests
+            undefined, // coverageAttribution
+            undefined, // guardObserved
+            undefined, // carried
+            undefined, // strandedSkip
+            undefined, // runner
+            undefined, // runnerDisagreement
+            undefined, // runnerDisagreementTest
+            undefined, // fromRunId
+            undefined, // permissionRefusedTest
+            undefined, // killingTestFailure
+            undefined, // unplaceable
+            undefined, // killPosition
+            undefined, // reach
+            undefined, // killingTestRef
+            undefined, // reproduction
+            undefined, // stopEvidence
+            undefined, // acrossRestart
+            undefined, // costMs
+            undefined, // prune
+            undefined, // coveredByStart
+            history.measuredRun.get(m.mutantId),
+          );
+          if (rowId !== undefined) cfg.store.keepFacedTests(rowId, faced);
         }
         if (noRecord.length > 0) {
           emit({
             type: "warning",
             code: "history-survivor-no-record",
-            message: `[lethal] --skip-known-survivors: batch ${batchIdx}: ${noRecord.length} survivor(s) of the latest finished run have no record of the tests they were run against (a row lent before R644, or written before R192), so they are executed, not skipped: ${namesSample(noRecord.map((m) => m.mutantId))} (R644).`,
+            message: `[lethal] --skip-known-survivors: batch ${batchIdx}: ${noRecord.length} survivor(s) of the latest finished run have no record of the tests they were run against (a row lent before R644 or written before R192, or two rows on one identity that differ), so they are executed, not skipped: ${namesSample(noRecord.map((m) => m.mutantId))} (R644).`,
           });
         }
         if (notFaced.length > 0) {
@@ -13281,6 +14023,7 @@ async function runSessionBody(
           let restartCarried = 0;
           let restartKillsRerun = 0;
           let restartSeeded = 0;
+          let killsAgainMs = 0;
           let carryReach: BaselineReach | undefined; // R1431: built only when a carried reach names no test any more
           for (const m of remaining) {
             const covering = perMutantTests.get(m.mutantId);
@@ -13300,13 +14043,22 @@ async function runSessionBody(
                 }
               } else if (d.kind === "no-record") carryNoRecord.push(m);
               else if (d.kind === "not-faced") carryNotFaced.push(m);
-              else if (d.because !== undefined) rerunBecause(d.because, m);
+              else if (d.because !== undefined) {
+                rerunBecause(d.because, m);
+                if (d.killMs !== undefined) {
+                  killsAgain.set(m, d.killMs);
+                  killsAgainMs += d.killMs;
+                }
+              }
               toExecute.push(m);
               continue;
             }
             const carried = d.carried;
             const survivor = isCarriedSurvivor(carried);
             const byStart = startNamesOf(covering, addedByStart.get(m.mutantId)); // R1431
+            // R1558: before the row, so a session killed between the two writes leaves no carried row without the caveat.
+            const acrossRestart = restartMode || resumeState.priorAcrossRestart;
+            if (acrossRestart) cfg.store.markResumedAcrossRestart(runId);
             const carriedRowId = record(
               cfg.store,
               runId,
@@ -13357,20 +14109,18 @@ async function runSessionBody(
               carriedReproduction(carried),
               carried.stopEvidence,
               // PR-456: a row carried across a restart (or from a run that did) keeps the caveat.
-              restartMode || resumeState.priorAcrossRestart,
+              acrossRestart,
               undefined, // costMs
               undefined, // prune
               byStart,
+              carried.measuredRun,
             );
             carriedNow.push(m);
-            if (restartMode || resumeState.priorAcrossRestart) {
-              cfg.store.markResumedAcrossRestart(runId);
-              if (restartMode) restartCarried += 1;
-            }
+            if (restartMode) restartCarried += 1;
             // R644 (build review I2): a carried survivor was not run here, so its STORE row keeps
             // the tests it faced where it was scored, never the tests covering it now; a later
             // history session reads that list as "faced". The report row above is unchanged.
-            if (survivor) {
+            if (survivor && carriedRowId !== undefined) {
               cfg.store.keepCarriedFacedTests(carriedRowId, carried.coveringTests ?? []);
             }
             // R1179: a carried kill feeds the session's one ledger (R197) before any remaining
@@ -13384,13 +14134,17 @@ async function runSessionBody(
           // R474's limit on the resume path (R1409), as for history above.
           if (
             !resumeSourceWarned &&
-            measuredOnOtherSource(resumeState.runId, resumeState.recorded, carriedNow)
+            measuredOnOtherSource(
+              resumeState.runId,
+              resumeState.index.carryRule?.recorded ?? resumeState.recorded,
+              carriedNow,
+            )
           ) {
             resumeSourceWarned = true;
             emit({
               type: "warning",
               code: "resume-source-changed",
-              message: `[lethal] --resume: verdicts are carried although the source or a dependency changed since they were measured, or that is not known. Each one's own procedure is unchanged, but an edit to code it calls is not seen, so a carried verdict may be out of date. Run without --resume before you trust the score (R474).`,
+              message: `[lethal] --resume: survivors are carried although the source, a dependency or another file of the app changed since they were measured, or that is not known${changedAppFiles(resumeState.runId)}. Each one's own procedure is unchanged, but an edit to code it calls is not seen, so a carried survivor may be out of date. Every kill is measured again (R1523). Run without --resume before you trust the score (R474).`,
             });
           }
           // PR-456 (D4, NIT9): said once per batch, at its decision and AFTER the carries happened (R969's
@@ -13426,7 +14180,8 @@ async function runSessionBody(
             emit({
               type: "warning",
               code: "resume-recorded-not-carried",
-              message: resumeRecordedNotCarriedMessage(batchIdx, resumeState.runId, recordedRerun),
+              // A kill that survives now runs every covering test, so the old time is the least it takes.
+              message: `${resumeRecordedNotCarriedMessage(batchIdx, resumeState.runId, recordedRerun)}${killsAgainMs > 0 ? ` Measuring the kills among them again takes at least about ${(killsAgainMs / 1000).toFixed(0)} s of test time, as they took in run ${resumeState.runId}.` : ""}`,
             });
           }
         }
@@ -13436,8 +14191,12 @@ async function runSessionBody(
             hybridPlan.tests,
             baseline.map((b) => qualifiedTestName(b.ref)),
           );
-          const gated = gateBatch(hybridPlan, remaining, toExecute, (id) =>
-            perMutantTests.get(id)?.map((ref) => qualifiedTestName(ref)),
+          const gated = gateBatch(
+            hybridPlan,
+            remaining,
+            toExecute,
+            (id) => perMutantTests.get(id)?.map((ref) => qualifiedTestName(ref)),
+            takeOver,
           );
           toExecute = gated.toExecute;
           emit({
@@ -13455,6 +14214,7 @@ async function runSessionBody(
           measuredDuration: measuredDurationOf(greenTests),
           memberCountsByTest: memberCounts,
           addedByStart,
+          refusedReach: reachedByRefused,
         };
       };
       scoringBatch = batchIdx;
@@ -13502,6 +14262,8 @@ async function runSessionBody(
             : {}),
           ...(sessionDatabaseId !== undefined ? { databaseId: sessionDatabaseId } : {}), // PR-653
           lendingSession,
+          generationSourceSha256: sourceHashAtGeneration,
+          buildSymbols,
         },
         select,
       });
@@ -13597,7 +14359,7 @@ async function runSessionBody(
     const endedItself = endCheck && (safety.isUnsafe || timeBudget.reached !== undefined);
     const late =
       trust !== undefined &&
-      (hasOwnVerdict(outcomes) || endedItself) &&
+      (hasOwnVerdict(outcomes) || answered.size > 0 || endedItself) &&
       !(err instanceof ResumeBaselineDriftError || err instanceof ResumeNoGreenBaselineError);
     // The error itself stays in the log, stack and causes included: before the store write below, which can throw.
     if (late) console.error(`[lethal] al-runner-v3-late-error: ${inspect(caught)}`);
@@ -13605,7 +14367,10 @@ async function runSessionBody(
       console.error(`[lethal] al-runner-v3-late-error: found after it: ${inspect(drift)}`);
     // A doubtful batch is taken back even when this run rejects: `--resume` would carry its rows and its baseline.
     const batches = doubtfulBatches(
-      outcomes,
+      [
+        ...outcomes,
+        ...[...answered].map((batchIndex) => ({ verdict: "survived" as const, batchIndex })),
+      ].sort((a, b) => a.batchIndex - b.batchIndex),
       currentBatch,
       reachesProvenBatch(judged) ? undefined : provenThrough,
     );
@@ -13716,6 +14481,21 @@ async function runSessionBody(
       ...(timeBudget.reached.baselineStopped !== undefined
         ? { baselineStopped: timeBudget.reached.baselineStopped }
         : {}),
+    });
+  }
+
+  // R1523: the edit's window ends here; an earlier end (a crash, a signal) had the check at each batch.
+  await checkBuildInputs(undefined, true);
+  if (killsAgain.size > 0 && resumeState !== undefined) {
+    const verdictOf = new Map(outcomes.map((o) => [o.mutant.mutantId, o.verdict]));
+    const now = [...killsAgain.keys()].map((m) => verdictOf.get(m.mutantId));
+    const killed = now.filter((v) => v === "killed" || v === "timeout-killed").length;
+    const survived = now.filter((v) => v === "survived").length;
+    const ms = [...killsAgain.values()].reduce((a, b) => a + b, 0);
+    emit({
+      type: "warning",
+      code: "resume-kills-measured-again",
+      message: `[lethal] --resume: ${killsAgain.size} kill(s) of run ${resumeState.runId} were measured again, because what they were measured on changed: ${killed} killed again, ${survived} survived, ${killsAgain.size - killed - survived} with another answer or not reached. In run ${resumeState.runId} these mutants took ${(ms / 1000).toFixed(0)} s together (R1523).`,
     });
   }
 
@@ -14145,7 +14925,12 @@ async function runSessionBody(
   // the four facts a diagnosis needs — which is the difference between another unreproducible field
   // report and a bug someone can fix. Twelve hours of re-measurement is what the silent version
   // costs.
-  if (cfg.resume !== undefined && report.resumedFrom === undefined) {
+  // R1523: the one resume that carries nothing on purpose, and said so at the start (`resume-other-build`).
+  if (
+    cfg.resume !== undefined &&
+    resumeAnswer !== "other-build" &&
+    report.resumedFrom === undefined
+  ) {
     const resolved = resumeState === undefined ? "undefined" : `runId ${resumeState.runId}`;
     const resolvedEvents = collectedEvents.filter((e) => e.type === "resume-resolved").length;
     throw new Error(
@@ -15109,6 +15894,46 @@ export function appendNote(existing: string | undefined, note: string): string {
   return existing !== undefined ? `${note} ${existing}` : note;
 }
 
+/** R1530: v3 refused this test only because of an earlier one, and it has not run alone yet. */
+const isUntriedAlone = (b: { readonly verdict: TestVerdict }) =>
+  b.verdict.runnerRow === "runner-refused" &&
+  b.verdict.aloneCoverage === undefined &&
+  isStoppedByEarlierTest(b.verdict.failureMessage);
+
+/** R1530: gives each test that v3 refused only because of an earlier one its `aloneCoverage`, where the backend tried it. */
+async function addAloneReach(
+  backend: Pick<ExecutionBackend, "aloneReach">,
+  baseline: Array<{ ref: TestMethodRef; verdict: TestVerdict }>,
+  timeoutMs: number,
+): Promise<void> {
+  const stopped = baseline.filter(isUntriedAlone);
+  if (stopped.length === 0) return;
+  const reach = await backend.aloneReach?.(
+    stopped.map((b) => b.ref),
+    timeoutMs,
+  );
+  for (const b of stopped) {
+    const aloneCoverage = reach?.get(b.ref);
+    if (aloneCoverage !== undefined) b.verdict = { ...b.verdict, aloneCoverage };
+  }
+}
+
+/** A survivor's note: the backend's own (R586), then the refused tests that reach it (R1530). */
+function survivorNoteOf(
+  args: {
+    readonly backend: Pick<ExecutionBackend, "survivorNote">;
+    readonly refusedReach?: CoveringPlan["refusedReach"];
+  },
+  covering: readonly TestMethodRef[],
+  m: MutantManifestEntry,
+): string | undefined {
+  const own = args.backend.survivorNote?.(covering, m);
+  const reachedBy = args.refusedReach?.(m) ?? [];
+  if (reachedBy.length === 0) return own;
+  const reached = refusedReachedNoteOf(reachedBy);
+  return own === undefined || own === "" ? reached : `${own} ${reached}`;
+}
+
 export function baselineReachOf(
   baseline: readonly BaselineRow[],
   lineEvidence: ReadonlySet<TestMethodRef>,
@@ -15637,6 +16462,9 @@ export function restartRowAction(a: {
 const isCarriedSurvivor = (carried: CarriedVerdict): boolean =>
   carried.verdict === "survived" || carried.verdict === "known-survivor";
 
+const isRecordedKill = (v: CarriedVerdict): boolean =>
+  v.verdict === "killed" || v.verdict === "timeout-killed";
+
 /** R1298: a carried verdict as the drift check reads it. */
 function usableVerdictOf(carried: CarriedVerdict): UsableVerdict {
   return isCarriedSurvivor(carried)
@@ -15652,8 +16480,9 @@ export type ResumeCarryDecision =
   /** R646: a survivor with no record of the tests it faced, or covered now by one it never faced. */
   | { readonly kind: "no-record" }
   | { readonly kind: "not-faced" }
-  /** Everything else; `because` is set when a recorded verdict was not carried (PR-505). */
-  | { readonly kind: "rerun"; readonly because?: string };
+  /** Everything else; `because` is set when a recorded verdict was not carried (PR-505). `killMs`: it was a KILL, measured
+   *  on other inputs, and how long it took then (R1523). */
+  | { readonly kind: "rerun"; readonly because?: string; readonly killMs?: number };
 
 /**
  * R1298: the one decision of a resume for one mutant, asked by the drift check and then by the carry loop. It records
@@ -15675,10 +16504,38 @@ export function resumeCarryDecision(a: {
 }): ResumeCarryDecision {
   const { mutant: m, index, covering } = a;
   const carried = carriedVerdictFor(index, m);
+  // R1523: a kill is reused only while everything that reaches the build or the run is as it was: after an edit of code
+  // the mutant only CALLS, or of a layout, its test may pass now, and the old kill would be false. Before R391's reason,
+  // which would name the wrong cause. A survivor keeps R474's rule. (Across a restart every kill is re-run anyway.)
+  const rule = index.carryRule;
+  const old = carried ?? recordedVerdictOf(index, m);
+  const changed = rule?.takeOver?.refused("resume");
+  if (changed !== undefined && old !== undefined && old.verdict !== "no-coverage")
+    return {
+      kind: "rerun",
+      because: `changed-during-run (${changed})`,
+      ...(isRecordedKill(old) ? { killMs: old.durationMs } : {}),
+    };
+  if (a.restart === undefined && rule !== undefined && old !== undefined && isRecordedKill(old)) {
+    if (!sameApp(rule.recorded, rule.current))
+      return {
+        kind: "rerun",
+        because:
+          "app-changed (R1523: a kill is measured again when the app's source, a dependency's source or another file of the app changed, or that is not known)",
+        killMs: old.durationMs,
+      };
+    if (old.verdict === "timeout-killed" && !rule.sameTimeLimit)
+      return {
+        kind: "rerun",
+        because:
+          "time-limit-changed (R1523: a mutant stopped for time got another least time then)",
+        killMs: old.durationMs,
+      };
+  }
   if (carried === undefined) {
     // PR-505: a recorded verdict exists for this mutant, by key or by rule 2's member site, yet it is not
     // carried: say why. (A recorded `no-coverage` is never carried by design, R621, and is not counted.)
-    const rec = recordedVerdictOf(index, m);
+    const rec = recordedVerdictOf(index, m)?.verdict;
     if (rec === undefined || rec === "no-coverage") return { kind: "rerun" };
     return {
       kind: "rerun",
@@ -15720,7 +16577,7 @@ export function resumeCarryDecision(a: {
   if (newer !== undefined)
     return {
       kind: "rerun",
-      because: `newer-verdict (R1409: the newer run ${newer.runId} recorded ${newer.verdict} for the mutant or a twin of it)`,
+      because: `newer-verdict (R1409: run ${newer.runId} recorded ${newer.verdict} for the mutant or a twin of it after the resumed run had started)`,
     };
   return { kind: "carry", carried };
 }
@@ -16046,6 +16903,12 @@ const UNREADABLE =
 /** R630: `UNREADABLE`, with the read's cause. */
 const unreadable = (cause: string): string => `${UNREADABLE}: ${cause}`;
 
+/** R1540: what the digests were taken from. No `files`: the test project's own, as the session read them at its start. */
+interface DigestedSource {
+  readonly manifest: TestSource["manifest"];
+  readonly files?: ReadonlyArray<{ path: string; text: string }>;
+}
+
 /** R389: a closed-world answer not yet confirmed after execution, and the digests it would give. */
 interface PendingClosedWorld {
   readonly guard: ClosedWorldResult;
@@ -16083,6 +16946,7 @@ async function testAppIdentity(
   testDigestInstalled?: InstalledAppsRead;
   /** R496 F9: the full dependency fingerprint the digests were taken over. */
   testDigestDependencies?: string;
+  digestedSource?: DigestedSource;
   /** R601 (review I3): why this session is open-world, when it is (no `closedWorld`). */
   openWorldWhy?: string;
 }> {
@@ -16170,12 +17034,16 @@ async function testAppIdentity(
       )
     : undefined;
   if (c !== undefined && "why" in c) return none(c.why);
+  // R1540: the source kept is the first read's, so the digests that may replace those must be of the same `app.json`.
+  if (c !== undefined && c.source.manifest[1] !== got.source.manifest[1])
+    return none("the test project's app.json changed while its digests were taken");
   return {
     testAppHash: guardedHash,
     bytesHash: guardedBytesHash,
     testDigests: got.digests,
     testDigestParts: got.parts,
     testDigestDependencies: got.dependencies,
+    digestedSource: got.source,
     ...(installed !== undefined ? { testDigestInstalled: installed } : {}),
     ...(c !== undefined
       ? { closedWorld: { guard, digests: c.digests, parts: c.parts, recheck: ask } }
@@ -16345,6 +17213,7 @@ async function digestsOf(
       readonly parts: TestDigestParts;
       /** The FULL fingerprint the digests were taken over (the parts keep only 16 hex), for F9. */
       readonly dependencies: string;
+      readonly source: DigestedSource;
     }
   | { readonly why: string }
 > {
@@ -16357,8 +17226,10 @@ async function digestsOf(
   }
   try {
     const published = sources.kind === "published";
+    const xml = published && readPackageEntry(Buffer.from(sources.pkg), "NavxManifest.xml");
+    // `appInputsOfPackage` throws for a package without that entry, so `text` is never the word "null".
     const inputs = published
-      ? appInputsOfPackage(sources.pkg)
+      ? { ...appInputsOfPackage(sources.pkg), text: String(xml) }
       : await readAppJsonInputs(cfg.testDir);
     const dependencies =
       takenDependencies ??
@@ -16373,7 +17244,15 @@ async function digestsOf(
         ...(installed !== undefined ? { installed: installed.digest } : {}),
       },
     );
-    return { digests, parts, dependencies };
+    return {
+      digests,
+      parts,
+      dependencies,
+      source: {
+        manifest: [published ? "NavxManifest.xml" : "app.json", inputs.text],
+        ...(published ? { files: sources.files } : {}),
+      },
+    };
   } catch (err) {
     if (err instanceof DependencyUnreadableError) {
       return {
@@ -17642,6 +18521,8 @@ interface RunMutantsArgs {
   readonly fullPerMutantTests?: ReadonlyMap<string, readonly TestMethodRef[]>;
   /** R1431: see `CoveringPlan.addedByStart`. */
   readonly addedByStart?: ReadonlyMap<string, ReadonlySet<string>>;
+  /** R1530: see `CoveringPlan.refusedReach`. */
+  readonly refusedReach?: CoveringPlan["refusedReach"];
   /** Which attribution path placed each mutant's covering tests — see `CoverageSplit.attribution`. */
   readonly coverageAttribution: ReadonlyMap<string, CoverageAttribution>;
   readonly baselineDuration: ReadonlyMap<string, number>;
@@ -18361,7 +19242,7 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
       const prunedSurvivor = () => {
         const modeNow = (cu: number) => args.backend.isolationOf?.(cu) ?? "test";
         const reach = reachWhy(m, fullCovering, args.baselineReach, modeNow).reach;
-        const survNote = args.backend.survivorNote?.(fullCovering, m);
+        const survNote = survivorNoteOf(args, fullCovering, m);
         const note = survNote !== undefined ? `${PRUNED_NOTE}; ${survNote}` : `${PRUNED_NOTE}`;
         args.reachTrace?.stage(m.mutantId, {
           file: m.file,
@@ -20151,7 +21032,7 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
     // R586 (I3): the backend's tagged note on a survivor (v3: a baseline refusal beside it).
     if (verdict === "survived") {
       // PR-303: over the FULL covering set; PR-327 (a): with the site, and appended (the survivor note first).
-      let note = args.backend.survivorNote?.(fullCovering, m);
+      let note = survivorNoteOf(args, fullCovering, m);
       if (carry?.kind === "walked" && note !== undefined) {
         // The walk answered the question the label raises: the label is replaced by its own note.
         note = note.replace(V3_SINGLEINSTANCE_NOTE, "").trim();
@@ -20271,6 +21152,8 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
         pruneWrite,
         startNamesOf(fullCovering, args.addedByStart?.get(m.mutantId)),
       );
+      // Without a row there is nothing for a test result, a mark or a cost to hang on.
+      if (mutantRowId === undefined) return;
       // PR-538 (R1273): after the row it marks, so the fold attaches the mark to a row that exists.
       if (aloneRechecked.length > 0) {
         args.emit({
@@ -20972,6 +21855,20 @@ async function resumeInputsOf(backend: ExecutionBackend): Promise<ResumeInputs |
   return typeof b.resumeInputs === "function" ? await b.resumeInputs() : undefined;
 }
 
+/** R1526: the probing folders a backend watches itself (al-runner v3). */
+const probingFoldersOf = (backend: ExecutionBackend): WatchedFolders | undefined =>
+  (backend as { probingFolders?: () => WatchedFolders }).probingFolders?.();
+
+/** R1536: the extracted BC builds a backend loads .NET assemblies from (al-runner v3). */
+const serviceFoldersOf = (backend: ExecutionBackend): ServiceFolders | undefined =>
+  (backend as { serviceFolders?: () => ServiceFolders }).serviceFolders?.();
+
+/** R1523: the compiler and driver a backend names; nothing on one that names none (test stubs). */
+async function buildToolsOf(backend: ExecutionBackend): Promise<BuildTools> {
+  const b = backend as { buildTools?: () => Promise<BuildTools> };
+  return typeof b.buildTools === "function" ? await b.buildTools() : {};
+}
+
 /** R886: why a run cannot be resumed under these inputs, or undefined. Only the names that differ. */
 export function resumeInputsChange(
   row: { readonly resumeInputs: ResumeInputs | null },
@@ -21031,13 +21928,15 @@ export function testFilesChange(
 /**
  * The v3 session's `runner_build` lending key. ORDER MATTERS: `store.unfinishedRunUnderOtherEnvironment`
  * strips the end-anchored ` environment-X[ license-H][ companies-H][ refused-cut-tail][ stop-groups][ login-replay][ isolation-auto]`, and ` isolation-auto` must be
- * last (`runMayLend`). So the baseline-source tag goes BEFORE the environment tag.
+ * last (`runMayLend`). So the baseline-source and switch tags go BEFORE the environment tag.
  */
 export function lendingRunnerBuild(
   backend: ExecutionBackend,
   v3Build: { readonly version: string; readonly binarySha256: string },
   /** PR-347: the tag as it would read with `refusedCutTail` set this way; absent: the backend's own state. */
   refusedCutTailAs?: boolean,
+  /** R1519, R1544: the environment switches that can change a verdict. A survivor is lent only to a run with the same ones. */
+  switches: VerdictSwitchState = DEFAULT_VERDICT_SWITCHES,
 ): string {
   const cutTail = refusedCutTailAs ?? backend.refusedCutTail === true;
   // PR-739 (review m1): ` measure-<facts>` right after the sha, so no verdict, snapshot or ledger row
@@ -21046,7 +21945,7 @@ export function lendingRunnerBuild(
     backend.alRunnerMeasure !== undefined
       ? ` measure-${backend.alRunnerMeasure.replace(":", "-")}`
       : "";
-  return `${v3Build.version} ${v3Build.binarySha256}${measure}${backend.isolatesTests === true ? " isolate-tests" : ""}${backend.noClient === true ? " no-client" : ""}${backend.skipAfterTimeoutSupported === true ? " skip-after-timeout" : ""}${backend.methodIsolation === true ? " isolation-method" : ""}${baselineSourceTag(backend)}${backend.environmentChoice?.value !== undefined ? ` environment-${backend.environmentChoice.value}` : ""}${backend.license !== undefined ? ` license-${backend.license.sha256.slice(0, 8)}` : ""}${backend.companies !== undefined ? ` companies-${createHash("sha256").update(backend.companies).digest("hex").slice(0, 8)}` : ""}${cutTail ? " refused-cut-tail" : ""}${backend.stopGroups === true ? " stop-groups" : ""}${backend.loginReplay === true ? " login-replay" : ""}${backend.isolationAuto === true ? ISOLATION_AUTO_BUILD_TAG : ""}`;
+  return `${v3Build.version} ${v3Build.binarySha256}${measure}${backend.isolatesTests === true ? " isolate-tests" : ""}${backend.noClient === true ? " no-client" : ""}${backend.skipAfterTimeoutSupported === true ? " skip-after-timeout" : ""}${backend.methodIsolation === true ? " isolation-method" : ""}${baselineSourceTag(backend)}${verdictSwitchTags(switches)}${backend.environmentChoice?.value !== undefined ? ` environment-${backend.environmentChoice.value}` : ""}${backend.license !== undefined ? ` license-${backend.license.sha256.slice(0, 8)}` : ""}${backend.companies !== undefined ? ` companies-${createHash("sha256").update(backend.companies).digest("hex").slice(0, 8)}` : ""}${cutTail ? " refused-cut-tail" : ""}${backend.stopGroups === true ? " stop-groups" : ""}${backend.loginReplay === true ? " login-replay" : ""}${backend.isolationAuto === true ? ISOLATION_AUTO_BUILD_TAG : ""}`;
 }
 
 /**
@@ -21230,6 +22129,68 @@ export function isProjectResource(rel: string, resourceFolders: readonly string[
 }
 
 /**
+ * R1523: the project files, besides `.al` and app.json, a batch is built with, in the walk's order: resources, layouts,
+ * translations, permission files. ONE list for the batch's copy (`prepareBatchProject`) and the run's record of them
+ * (`appFilesOf`), so the record cannot miss a file that is built in.
+ */
+async function batchResources(
+  projectDir: string,
+  resourceFolders: readonly string[],
+  excludeOutputs: readonly string[],
+  configPath: string | undefined,
+): Promise<string[]> {
+  // R363: the run's own output files (the results database and its sidecars, `--out`,
+  // `--progress-out`), named by the caller. Exact paths only: an old report this run did not name
+  // is copied like any resource, and nothing is guessed from an extension.
+  const excluded = new Set(excludeOutputs.map(outputPathKey));
+  const isConfig = await sameFileAs(configPath);
+  const out: string[] = [];
+  // R631: a link refuses here too, so a batch never copies a tree alc would compile differently.
+  for (const rel of (await walkFiles(projectDir, { links: "refuse" })).files) {
+    if (!isProjectResource(rel, resourceFolders)) continue;
+    if (excluded.has(outputPathKey(join(projectDir, rel)))) continue;
+    if (await isConfig(join(projectDir, rel))) continue;
+    out.push(rel);
+  }
+  return out;
+}
+
+/**
+ * R1523: what `BuildInputs.appFiles` holds for a file a batch copies. EVERY copied file has an entry, a log and a README
+ * too: a list of files that "cannot matter" would have to be complete, and a gap in it is a stale verdict.
+ */
+const appFileEntry = (rel: string, bytes: Uint8Array): [string, string] => [
+  rel.replaceAll("\\", "/"),
+  createHash("sha256").update(bytes).digest("hex"),
+];
+
+/** R1523: `BuildInputs.appFiles` of the project as it is on disk now; `null` when it cannot be read. `appJson`: the bytes
+ *  the session started from. */
+export async function appFilesOf(
+  projectDir: string,
+  appJson: Buffer | undefined,
+  excludeOutputs: readonly string[],
+  configPath: string | undefined,
+): Promise<Readonly<Record<string, string>> | null> {
+  try {
+    const manifest: Record<string, unknown> =
+      appJson === undefined ? {} : JSON.parse(appJson.toString("utf8").replace(/^\uFEFF/, ""));
+    const entries: [string, string][] = [];
+    for (const rel of await batchResources(
+      projectDir,
+      resourceFolderKeys(manifest),
+      excludeOutputs,
+      configPath,
+    )) {
+      entries.push(appFileEntry(rel, new Uint8Array(await readFile(join(projectDir, rel)))));
+    }
+    return sortedRecord(entries);
+  } catch {
+    return null;
+  }
+}
+
+/**
  * R668: LethAL's own config (`lethal.config.json`, `lethal.config.<name>.json`, any case, any
  * depth). It holds the server login and its default place is the target folder, so it is never a
  * batch resource. A `--config` of any other name is caught by identity (`sameFileAs`).
@@ -21361,16 +22322,17 @@ export async function prepareBatchProject(
   configPath?: string,
   /** R739: where the rebase-collision warning goes as an event; absent, it prints to the console. */
   emit?: RunEmitter,
+  /** R1523: called with the resources this batch holds, as `BuildInputs.appFiles` names them. */
+  onResources?: (copied: Readonly<Record<string, string>>) => Promise<void>,
 ): Promise<readonly AppJsonPathChange[]> {
   const pathChanges = await writeStampedAppJson(batchDir, projectManifest, appVersion, projectDir);
-  // R363: the run's own output files (the results database and its sidecars, `--out`,
-  // `--progress-out`), named by the caller. Exact paths only: an old report this run did not name
-  // is copied like any resource, and nothing is guessed from an extension.
-  const excluded = new Set(excludeOutputs.map(outputPathKey));
-  const isConfig = await sameFileAs(configPath);
-
-  // R631: a link refuses here too, so a batch never copies a tree alc would compile differently.
-  const entries = (await walkFiles(projectDir, { links: "refuse" })).files;
+  // The outputs, the config and any link are left out or refused there.
+  const entries = await batchResources(
+    projectDir,
+    resourceFolderKeys(projectManifest),
+    excludeOutputs,
+    configPath,
+  );
 
   // writeInstrumentedProject only wrote files with >=1 mutant spec in this
   // batch; copy every other project source file verbatim (files whose sites
@@ -21434,16 +22396,15 @@ export async function prepareBatchProject(
   const rebased = new Map<string, { readonly tail: string; readonly owners: string[] }>();
   /** R1510: where each resource's own copy went -> its project path, so no rebased copy replaces it. */
   const copied = new Map<string, string>();
-  const resourceFolders = resourceFolderKeys(projectManifest);
+  const held: [string, string][] = [];
   for (const rel of entries) {
-    const lower = rel.toLowerCase();
-    if (!isProjectResource(rel, resourceFolders)) continue;
-    if (excluded.has(outputPathKey(join(projectDir, rel)))) continue;
-    if (await isConfig(join(projectDir, rel))) continue;
-    if (lower.replaceAll("\\", "/") === reserved) refuseReserved(rel);
+    if (rel.toLowerCase().replaceAll("\\", "/") === reserved) refuseReserved(rel);
     const dest = join(batchDir, rel);
     await mkdir(dirname(dest), { recursive: true });
-    await copyFile(join(projectDir, rel), dest);
+    // R1523: read once, and what was read is both written and recorded, so an edit in between cannot split the two.
+    const bytes = new Uint8Array(await readFile(join(projectDir, rel)));
+    await writeFile(dest, bytes);
+    held.push(appFileEntry(rel, bytes));
     copied.set(outputPathKey(dest), rel);
 
     // The NEAREST enclosing AL directory, so one resource is rebased once rather than once per
@@ -21458,6 +22419,7 @@ export async function prepareBatchProject(
     group.owners.push(rel);
     rebased.set(key, group);
   }
+  await onResources?.(sortedRecord(held));
 
   // Issue #20: two AL directories can own same-named resource trees, and flattening makes their
   // rebased copies collide. Such a tail gets NO rebased copy, for every owner, rather than letting
@@ -21473,10 +22435,11 @@ export async function prepareBatchProject(
     // R1510: the project has a resource of its own there. It stays; equal content needs no word.
     const own = copied.get(outputPathKey(join(batchDir, tail)));
     if (own !== undefined) {
-      const ownBytes = await readFile(join(projectDir, own));
+      // The batch's own copies, not the project's files again (R1523).
+      const ownBytes = await readFile(join(batchDir, own));
       const differing: string[] = [];
       for (const o of owners) {
-        if (!ownBytes.equals(await readFile(join(projectDir, o)))) differing.push(`"${o}"`);
+        if (!ownBytes.equals(await readFile(join(batchDir, o)))) differing.push(`"${o}"`);
       }
       if (differing.length > 0) {
         warnCollision(
@@ -21495,7 +22458,7 @@ export async function prepareBatchProject(
     if (only === undefined) continue;
     const rebasedDest = join(batchDir, tail);
     await mkdir(dirname(rebasedDest), { recursive: true });
-    await copyFile(join(projectDir, only), rebasedDest);
+    await copyFile(join(batchDir, only), rebasedDest);
   }
   const sidecar = flatNamesSidecar(flatNames.renamed);
   if (sidecar !== undefined) await writeFile(join(batchDir, FLAT_NAMES_FILENAME), sidecar);
@@ -21845,6 +22808,19 @@ export function setLeftOutReach(
   else leftOutReach.set(store, { names, alsoSurvived });
 }
 
+/** `--changed-tests`: the answer of a mutant that met the changed tests alone; `undefined` for every other mutant. */
+type ChangedTestsAsk = (
+  m: MutantManifestEntry,
+  verdict: MutantVerdict,
+  note: string | undefined,
+) => ChangedTestsAnswer | undefined;
+const changedTestsAsk = new WeakMap<ResultsStore, ChangedTestsAsk>();
+// Exported ONLY for the test that drives `record()` directly.
+export function setChangedTestsAsk(store: ResultsStore, ask: ChangedTestsAsk | undefined): void {
+  if (ask === undefined) changedTestsAsk.delete(store);
+  else changedTestsAsk.set(store, ask);
+}
+
 export function record(
   store: ResultsStore,
   runId: number,
@@ -21954,7 +22930,27 @@ export function record(
   },
   // R1431: the `coveringTests` only their request's start lines added (`startNamesOf`); see `MutantOutcome.coveredByStart`.
   coveredByStart?: readonly string[],
-): number {
+  // R1550: the run that measured a REUSED verdict, when known (`MutantOutcome.measuredIn`). Passed only by the resume
+  // replay and the lending site. NOT `fromRunId`: that run can itself have reused the verdict.
+  measuredRun?: number,
+  /** `undefined`: no row, because the mutant met the changed tests alone, and that is no verdict. */
+): number | undefined {
+  if (measuredRun !== undefined && carried !== true && verdict !== "known-survivor") {
+    throw new Error(
+      "record(): measuredRun on a verdict measured in this run — caller-contract violation (R1550)",
+    );
+  }
+  const answer = changedTestsAsk.get(store)?.(m, verdict, failureNote);
+  if (answer !== undefined) {
+    emit({
+      type: "changed-tests-answer",
+      batchIndex,
+      durationMs,
+      answer: answeredRecord(m, answer, killingTestRef),
+    });
+    return undefined;
+  }
+  const measured = measuredRun !== undefined ? { measuredIn: store.measuredIn(measuredRun) } : {};
   const key = identityKeyOf(m);
   const byStart = coveredByStart !== undefined ? { coveredByStart } : {};
   // R1317: a carried reach was measured by an earlier run, never this one, so it must name that run.
@@ -22039,6 +23035,7 @@ export function record(
           },
         }
       : {}),
+    ...(measuredRun !== undefined ? { measuredRun } : {}),
   };
   const mutantRowId =
     prune === undefined || pruneMarker === undefined
@@ -22070,6 +23067,7 @@ export function record(
       ? { guardReached: reach.guardReached, reachedBy: reach.reachedBy }
       : {}),
     ...carriedReach,
+    ...measured,
     ...(carried === true ? { carried: true } : {}),
     ...(killingTest !== undefined ? { killingTest } : {}),
     // C02-06 decision 14: `SessionOutcome` only, never store, never an event (see the parameter's
@@ -22108,6 +23106,7 @@ export function record(
       ...(runner !== undefined ? { runner } : {}),
       ...(acrossRestart === true ? { acrossRestart: true as const } : {}),
       ...carriedReach,
+      ...measured,
     });
   } else if (strandedSkip === true) {
     if (failureNote === undefined) {
@@ -22144,6 +23143,7 @@ export function record(
       ...(runnerDisagreement !== undefined ? { runnerDisagreement } : {}),
       ...(runnerDisagreementTest !== undefined ? { runnerDisagreementTest } : {}),
       ...(permissionRefusedTest !== undefined ? { permissionRefusedTest } : {}),
+      ...measured,
     });
   }
   return mutantRowId;

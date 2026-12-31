@@ -1,6 +1,7 @@
 import { Database } from "bun:sqlite";
 import { statSync } from "node:fs";
 import { IDENTITY_SCHEME, coarseIdentityTupleOf } from "@lethal/schemata";
+import { V3_ONLY_ALONE_TAG, V3_REFUSED_REACHED_TAG } from "./al-runner-rows";
 import { BCDEV_CLIENT } from "./backend";
 import { COVERAGE_MODE_SET } from "./backend";
 import type {
@@ -12,9 +13,18 @@ import type {
 } from "./backend";
 import type { BaselineObservation, BaselineSnapshot } from "./baseline-snapshot";
 import { PRUNE_UNCHECKED_NOTE_PREFIX } from "./bc-reach-prune";
+import {
+  type BuildInputs,
+  type BuildInputsRefusal,
+  type TakeOver,
+  buildInputsRefusal,
+  parseBuildInputs,
+  sameAppFiles,
+} from "./build-inputs";
 import type { PublishOutcome } from "./deployment-verifier";
 import type { InstalledBundleRows, InstalledBundleWrite } from "./installed-bundle";
 import { normalizeRelPath } from "./line-filter";
+import { type MutantScope, parseMutantScope } from "./mutant-scope";
 import { sameBuildSymbols } from "./preprocessor-symbols";
 import type {
   CoverageAttribution,
@@ -31,6 +41,7 @@ import {
   serializeKey,
   twinSiteOf,
 } from "./selection";
+import { type TestSource, openTestSource, packTestSource } from "./test-source";
 import { TIER_SLOWDOWN_REASON_PREFIX } from "./tier-slowdown";
 import { RETIRED_V2_BACKEND, v2RetiredRun } from "./v2-retired";
 import { commonWorkDate } from "./workdate-guard";
@@ -202,6 +213,24 @@ export interface MutantRow {
   readonly memberHash?: string;
   /** R1317: the row's decided reach (GH-24) and the run that measured it. Absent writes NULL: no reach. */
   readonly reach?: StoredReach;
+  /** R1550: on a REUSED row (carried or lent), the run that measured the verdict, handed on from row to row. Absent writes
+   *  NULL: this run measured it, or nobody knows (a row reused before the column); `measuredRunOf` tells them apart. */
+  readonly measuredRun?: number;
+}
+
+/** R1550: the run that measured a reused verdict, and when that run started (UTC, ISO 8601). */
+export interface MeasuredIn {
+  readonly runId: number;
+  readonly startedAt: string;
+}
+
+/** R1550: the run that measured the verdict of a stored row of run `runId`. `undefined`: not known, never a guess. */
+function measuredRunOf(
+  r: { measured_run: number | null; carried: number | null; verdict: string },
+  runId: number,
+): number | undefined {
+  if (r.measured_run !== null) return r.measured_run;
+  return r.carried === 0 && r.verdict !== "known-survivor" ? runId : undefined;
 }
 
 /** R1317: a decided reach (`MutantOutcome.guardReached`/`reachedBy`) and `run`, the run that MEASURED it: a
@@ -274,6 +303,21 @@ export interface MutantVerdictRow {
   readonly memberHash: string | null;
   /** R1317: `MutantRow.reach`; absent on a row with no decided reach, or from before the column. */
   readonly reach?: StoredReach;
+  /** R1550: the run that measured this verdict, itself or an earlier one; absent when that is not known. */
+  readonly measuredRun?: number;
+}
+
+/** `mutantVerdicts`' row, with its key in the store: `killers` names the test of a kill by it. */
+export interface StoredVerdictRow extends MutantVerdictRow {
+  readonly rowId: number;
+  readonly line: number;
+}
+
+/** The test that killed a mutant, resolved: `killing_test` alone is a bare method name. */
+export interface KillerRow {
+  readonly codeunitId: number;
+  readonly codeunitName: string | null;
+  readonly method: string;
 }
 
 /**
@@ -347,6 +391,8 @@ export interface RunRow {
   /** R886: see `ResumeInputs`. `null` on a row recorded before the column, and on every run of a
    *  backend that has none (bcdev): "not recorded". */
   readonly resumeInputs: ResumeInputs | null;
+  /** R1523: see `BuildInputs`. `null` on a row recorded before the column: such a run lends nothing. */
+  readonly buildInputs: BuildInputs | null;
   readonly id: number;
   readonly projectPath: string;
   readonly backend: string;
@@ -416,6 +462,8 @@ export interface RunRow {
   /** R759: what the run was narrowed by. `null` on a row recorded before the column, or by a
    *  caller that did not say (a verify run): unknown, never "nothing left out". */
   readonly testNarrowing: TestNarrowing | null;
+  /** R1538: the settings that left mutants out of the run, `{}` for none. `null`: unknown, never "none". */
+  readonly mutantScope: MutantScope | null;
 }
 
 /** R759: `--tests-only` globs and the `testKeyOf` of each test `--exclude-test` left out. */
@@ -428,6 +476,8 @@ export interface TestNarrowing {
 
 /** R896: the `runner_build` suffix of an `isolation: "auto"` run (always last). */
 export const ISOLATION_AUTO_BUILD_TAG = " isolation-auto";
+/** The way out where only `isolation: "auto"` keeps two runs apart. A clause: callers go on with ", so ...". */
+const ISOLATION_REMEDY = ` (to lend between two runs, set "isolation": "test" in the alRunnerV3 section for both; a test that passes only under "method" is then lost)`;
 
 /** PR-472: the `runner_build` of a bcdev run in the fixed test order, the default since R1412. A run with the kill ledger records NULL. */
 export const NO_KILL_LEDGER_BUILD_TAG = "no-kill-ledger";
@@ -439,6 +489,11 @@ export const PRUNED_NOTE = "pruned: no covering test reaches its site";
 export interface LendingSession {
   readonly backend: string;
   readonly runnerBuild: string | undefined;
+  /** R1523: what this session builds and measures with, compared with the run's `build_inputs`. `runSession` always
+   *  sets it; absent (unit callers), nothing of it is compared. */
+  readonly buildInputs?: BuildInputs;
+  /** R1523: whether the session may still take anything over. `runSession` always sets it. */
+  readonly takeOver?: TakeOver;
 }
 
 /**
@@ -490,7 +545,10 @@ export function backendBuildRefusal(
     return `run ${run.id} ran on ${run.backend} and this session runs ${session.backend}; a verdict is lent only within al-runner-v3 (R586)`;
   }
   if (run.runnerBuild === null || run.runnerBuild !== session.runnerBuild) {
-    return `run ${run.id} ran on al-runner-v3 build ${run.runnerBuild ?? "<unrecorded>"}, and this session runs ${session.runnerBuild ?? "<unknown>"}; a v3 verdict is lent only to the same build (R586)`;
+    const [was, is] = [run.runnerBuild ?? "", session.runnerBuild ?? ""];
+    const onlyIsolation =
+      was === is + ISOLATION_AUTO_BUILD_TAG || is === was + ISOLATION_AUTO_BUILD_TAG;
+    return `run ${run.id} ran on al-runner-v3 build ${run.runnerBuild ?? "<unrecorded>"}, and this session runs ${session.runnerBuild ?? "<unknown>"}; a v3 verdict is lent only to the same build (R586)${onlyIsolation ? ISOLATION_REMEDY : ""}`;
   }
   return undefined;
 }
@@ -498,8 +556,12 @@ export function backendBuildRefusal(
 /** R619: why `ResultsStore.runMayLend` lends nothing, by step; `undefined` there = it lends. */
 export type LendRefusal =
   | { readonly step: "backend-build"; readonly why: string }
+  /** R1523: something changed during this run (`TakeOver`). */
+  | { readonly step: "changed-during-run"; readonly why: string }
   /** The site's own check refused, and has already said why. */
-  | { readonly step: "site" };
+  | { readonly step: "site" }
+  /** R1523: another LethAL, client driver or AL compiler. A resume stops, but for `alc`: then it goes on, carrying nothing. */
+  | ({ readonly step: "build-inputs" } & BuildInputsRefusal);
 
 /** R391: a stored `twin_tuples`, checked. NULL stays `null`; anything but a JSON string array
  *  is a corrupt row and throws. */
@@ -847,6 +909,12 @@ CREATE TABLE IF NOT EXISTS bc_prune_audit (
   result TEXT NOT NULL,
   tests TEXT NOT NULL
 );
+-- R1540: the test source a run's digests were taken from (test-source.ts), once per distinct content; runs.test_source
+-- names the hash. The user's own source, like installed_bundles. Never pruned: about half a megabyte for 160 files.
+CREATE TABLE IF NOT EXISTS test_sources (
+  hash TEXT PRIMARY KEY,
+  gz BLOB NOT NULL
+);
 `;
 
 /**
@@ -862,17 +930,38 @@ CREATE TABLE IF NOT EXISTS bc_prune_audit (
  * 4: R1431, `CoverageMap.startedBy` and `TestVerdict.startCoverage`, which decide covering sets. In a format-3 snapshot
  * their absence does not say that a test was its request's first, so it is never reused. The cost, once, is the same.
  * A row can hold both: its own `coverage`, and the lines of a first test that the recording session did not measure.
+ * R1530's `aloneCoverage` needs no new format: a resume measures it for the rows that lack it (`addAloneReach`).
  */
 export const SNAPSHOT_PAYLOAD_FORMAT = 4;
 
 /** The `mutants` rows history may lend: survivors, never a pruned one (PR-303: it never ran a test). */
-const LENDABLE_SURVIVOR =
-  "verdict IN ('survived', 'known-survivor') AND COALESCE(failure_note, '') NOT LIKE 'pruned:%'" +
+const LENDABLE_SURVIVOR = [
+  "verdict IN ('survived', 'known-survivor') AND COALESCE(failure_note, '') NOT LIKE 'pruned:%'",
+  // R1530: a survivor marked as possibly false is measured again, never lent.
+  `instr(COALESCE(failure_note, ''), '${V3_REFUSED_REACHED_TAG}') = 0`,
+  `instr(COALESCE(failure_note, ''), '${V3_ONLY_ALONE_TAG}') = 0`,
   // PR-606 (review S3): never from a run measured in the reach prune's planned calls.
-  " AND run_id NOT IN (SELECT run_id FROM bc_prune_shadow)";
+  "run_id NOT IN (SELECT run_id FROM bc_prune_shadow)",
+].join(" AND ");
 
 /** R1298: `abandonRun`'s suffix for a resume refused for baseline drift. */
 export const DRIFT_ABANDONED = "|abandoned:baseline-drift";
+/** R786: `abandonRun`'s suffix for a serve attempt that fell back to one-shot. */
+export const ABANDONED = "|abandoned";
+
+/** The backend `lethal verify` records its own runs under. Nothing finishes such a run, and none is ever resumed. */
+export const VERIFY_BACKEND = "lethal-verify";
+
+/** R1545: an unfinished run that `--resume` did not take, with what it chooses by. */
+export interface PassedOverRun {
+  readonly runId: number;
+  readonly backend: string;
+  readonly configFingerprint: string | null;
+  readonly identityScheme: number;
+  readonly runnerBuild: string | null;
+  /** It holds at least one verdict a resume may carry. */
+  readonly carries: boolean;
+}
 
 export class ResultsStore {
   readonly db: Database;
@@ -1052,6 +1141,8 @@ export class ResultsStore {
       ["mutants", "member_hash TEXT", cols],
       // R1317: NULL on an older row: no reach, which `lethal explain` reads as not decided.
       ["mutants", "reach TEXT", cols],
+      // R1550: NULL on an older row; see `measuredRunOf`.
+      ["mutants", "measured_run INTEGER", cols],
       ["runs", "source_sha256 TEXT", runCols],
       // R325: NULL on an older row, and read as scheme 1, the only scheme there was.
       ["runs", "identity_scheme INTEGER", runCols],
@@ -1059,6 +1150,8 @@ export class ResultsStore {
       ["runs", "build_symbols TEXT", runCols],
       // R886: NULL on an older row and on every non-v3 run; see `ResumeInputs`.
       ["runs", "resume_inputs TEXT", runCols],
+      // R1523: NULL on an older row, read as "not recorded": nothing is lent from it; see `BuildInputs`.
+      ["runs", "build_inputs TEXT", runCols],
       // R896: NULL until an `isolation: "auto"` run chose; see `setRunIsolationChoice`.
       ["runs", "isolation_choice TEXT", runCols],
       // R354: NULL on an older row, read as "coverage mode unknown", which never equals a mode.
@@ -1115,10 +1208,16 @@ export class ResultsStore {
       ["runs", "test_scope TEXT", runCols],
       // R759: JSON `{testsOnly, excludeTests}`; NULL on an older row, read as "unknown".
       ["runs", "test_narrowing TEXT", runCols],
+      // R1538: JSON of `mutantScopeOf`, `{}` for a run over every mutant; NULL on an older row, read as "unknown".
+      ["runs", "mutant_scope TEXT", runCols],
+      // R1540: the hash of the run's row in `test_sources`; NULL on an older row or with no digests, read as "unknown".
+      ["runs", "test_source TEXT", runCols],
       // PR-559 (R1280): the BC build (Base Application version) and the LethAL Control version a session WITH A
       // LEASE started on; NULL with no lease, or before PR-559, read as "unknown": a resume refuses it.
       ["runs", "bc_build TEXT", runCols],
       ["runs", "control_version TEXT", runCols],
+      // R1557: the highest `mutants.id` when the run started; NULL on an older row. See `newerVerdicts`.
+      ["runs", "mutants_before INTEGER", runCols],
     ] as const) {
       const name = col.split(" ")[0] ?? "";
       if (!known.some((c) => c.name === name)) {
@@ -1195,12 +1294,17 @@ export class ResultsStore {
     /** R759: the run's `--tests-only` globs and the keys of the tests `--exclude-test` left out.
      *  Absent writes NULL ("unknown"); `runSession` always passes it. */
     testNarrowing?: TestNarrowing;
+    /** R1538: what left mutants out of the run (`mutantScopeOf`). Absent writes NULL ("unknown"); `runSession` always
+     *  passes it. */
+    mutantScope?: MutantScope;
     /** R886: the v3 settings this run measured under. Absent writes NULL. */
     resumeInputs?: ResumeInputs;
     /** PR-559 (R1280): the BC build (installed Base Application version) the session started on. Absent writes NULL. */
     bcBuild?: string;
     /** PR-559 (R1280): the LethAL Control version the session started on. Absent writes NULL. */
     controlVersion?: string;
+    /** R1557: `lastMutantId()`, read before the session looked for newer verdicts. Absent: read now. */
+    mutantsBefore?: number;
   }): number {
     // R325: every run records the identity scheme its keys are made under, so no later session
     // can read them as keys of another scheme.
@@ -1211,8 +1315,8 @@ export class ResultsStore {
       info.testAppDeps !== undefined;
     const r = this.db
       .query(
-        "INSERT INTO runs (project_path, backend, app_version, config_fingerprint, identity_scheme, build_symbols, coverage_mode, resource_key, server_generation, database_id, test_app_hash, test_app_proven, test_app_deps, test_digests, test_digest_parts, carry_hidden, generation_source_sha256, twin_tuples, numbering_digest, dependency_source_sha256, runner_build, test_scope, test_narrowing, resume_inputs, bc_build, control_version) " +
-          "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+        "INSERT INTO runs (project_path, backend, app_version, config_fingerprint, identity_scheme, build_symbols, coverage_mode, resource_key, server_generation, database_id, test_app_hash, test_app_proven, test_app_deps, test_digests, test_digest_parts, carry_hidden, generation_source_sha256, twin_tuples, numbering_digest, dependency_source_sha256, runner_build, test_scope, test_narrowing, mutant_scope, resume_inputs, bc_build, control_version, mutants_before) " +
+          "VALUES (?, ?,?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
       )
       .get(
         info.projectPath,
@@ -1247,13 +1351,22 @@ export class ResultsStore {
                 ? { companyWrites: [...new Set(info.testNarrowing.companyWrites)].sort() }
                 : {}),
             }),
+        info.mutantScope === undefined ? null : JSON.stringify(info.mutantScope),
         info.resumeInputs === undefined ? null : JSON.stringify(info.resumeInputs),
         info.bcBuild ?? null,
         info.controlVersion ?? null,
+        info.mutantsBefore ?? this.lastMutantId(),
       ) as {
       id: number;
     };
     return r.id;
+  }
+
+  /** R1557: the highest row number of `mutants` so far, 0 for none; `newerVerdicts` counts what is written after it. */
+  lastMutantId(): number {
+    return (
+      this.db.query("SELECT COALESCE(MAX(id), 0) AS n FROM mutants").get() as { readonly n: number }
+    ).n;
   }
 
   /** R389: replaces the run's open-world test digests with the closed-world ones, for a run that
@@ -1423,6 +1536,33 @@ export class ResultsStore {
     }
   }
 
+  /** R1540: keeps the source the run's test digests were taken from, once per distinct content. */
+  setTestSource(runId: number, source: TestSource): void {
+    const { hash, gz } = packTestSource(source);
+    this.db.transaction(() => {
+      // Written again when it is there: a damaged row heals.
+      this.db
+        .query(
+          "INSERT INTO test_sources (hash, gz) VALUES (?, ?) ON CONFLICT (hash) DO UPDATE SET gz = excluded.gz",
+        )
+        .run(hash, gz);
+      const changed = this.db
+        .query("UPDATE runs SET test_source = ? WHERE id = ?")
+        .run(hash, runId).changes;
+      if (changed !== 1) throw new Error(`store.ts: setTestSource: no run ${runId}`);
+    })();
+  }
+
+  /** R1540: that source, or `null` when it is unknown: none recorded, or a damaged row. */
+  testSource(runId: number): TestSource | null {
+    const row = this.db
+      .query(
+        "SELECT s.hash, s.gz FROM runs r JOIN test_sources s ON s.hash = r.test_source WHERE r.id = ?",
+      )
+      .get(runId) as { hash: string; gz: Uint8Array } | null;
+    return row === null ? null : openTestSource(row);
+  }
+
   /** R486, R495, R496: the run's test-app identity, whether it is proven, and its dependency
    *  fingerprint, written TOGETHER in one UPDATE so a hash never stands without its flag and a flag
    *  never without its fingerprint. `null` records "unknown", which no resume, history or snapshot
@@ -1572,7 +1712,9 @@ export class ResultsStore {
    *  rows changed (no such run) is a caller-contract violation and throws. */
   clearRunTestDigests(runId: number): void {
     const changed = this.db
-      .query("UPDATE runs SET test_digests = NULL, test_digest_parts = NULL WHERE id = ?")
+      .query(
+        "UPDATE runs SET test_digests = NULL, test_digest_parts = NULL, test_source = NULL WHERE id = ?",
+      )
       .run(runId).changes;
     if (changed !== 1) throw new Error(`store.ts: clearRunTestDigests: no run ${runId}`);
   }
@@ -1593,6 +1735,27 @@ export class ResultsStore {
       .query("UPDATE runs SET dependency_source_sha256 = ? WHERE id = ?")
       .run(digest, runId).changes;
     if (changed !== 1) throw new Error(`store.ts: setDependencySourceSha256: no run ${runId}`);
+  }
+
+  /** R1523: what the run is built and measured with. Written right after `createRun`, and again BEFORE a batch writes a
+   *  row when a part turned out to have changed during the run (that part is then `null`, which equals nothing). */
+  setBuildInputs(runId: number, inputs: BuildInputs): void {
+    const changed = this.db
+      .query("UPDATE runs SET build_inputs = ? WHERE id = ?")
+      .run(JSON.stringify(inputs), runId).changes;
+    if (changed !== 1) throw new Error(`store.ts: setBuildInputs: no run ${runId}`);
+  }
+
+  /** R1523: the runs whose app files (all but `.al`) are known and the same as `now`, among `candidates`. */
+  private runsWithAppFiles(
+    candidates: ReadonlyArray<{ readonly id: number; readonly build_inputs: string | null }>,
+    now: Pick<BuildInputs, "appFiles"> | null,
+  ): string {
+    return JSON.stringify(
+      candidates.flatMap((r) =>
+        sameAppFiles(parseBuildInputs(r.build_inputs, r.id), now ?? undefined) ? [r.id] : [],
+      ),
+    );
   }
 
   /**
@@ -1650,6 +1813,39 @@ export class ResultsStore {
       id: number;
     } | null;
     return row === null ? null : row.id;
+  }
+
+  /**
+   * R1545: every unfinished run of this project after run `after` (0: all), newest first, with what `findResumableRun`
+   * chooses by; a run of `lethal verify` is none. The store has no sign that a run is still going, so one of those reads
+   * as unfinished. `--resume` passed them over; this exists so it can name them with the reason.
+   */
+  unfinishedRunsAfter(q: {
+    projectPath: string;
+    after: number;
+    carryableVerdicts: readonly string[];
+  }): PassedOverRun[] {
+    const placeholders = q.carryableVerdicts.map(() => "?").join(", ");
+    const rows = this.db
+      .query(
+        `SELECT id, backend, config_fingerprint, COALESCE(identity_scheme, 1) AS scheme, runner_build, EXISTS (SELECT 1 FROM mutants m WHERE m.run_id = runs.id AND (${EFFECTIVE_VERDICT_SQL}) IN (${placeholders})) AS carries FROM runs WHERE project_path = ? AND id > ? AND finished_at IS NULL AND backend <> ? ORDER BY id DESC`,
+      )
+      .all(...q.carryableVerdicts, q.projectPath, q.after, VERIFY_BACKEND) as {
+      id: number;
+      backend: string;
+      config_fingerprint: string | null;
+      scheme: number;
+      runner_build: string | null;
+      carries: number;
+    }[];
+    return rows.map((r) => ({
+      runId: r.id,
+      backend: r.backend,
+      configFingerprint: r.config_fingerprint,
+      identityScheme: r.scheme,
+      runnerBuild: r.runner_build,
+      carries: r.carries === 1,
+    }));
   }
 
   /**
@@ -1799,13 +1995,15 @@ export class ResultsStore {
   getRun(runId: number): RunRow | null {
     const row = this.db
       .query(
-        "SELECT id, project_path, backend, config_fingerprint, finished_at, COALESCE(identity_scheme, 1) AS identity_scheme, build_symbols, coverage_mode, test_app_hash, test_app_proven, test_app_deps, carry_hidden, generation_source_sha256, twin_tuples, numbering_digest, dependency_source_sha256, runner_build, resource_key, server_generation, database_id, resumed_across_restart, test_scope, test_narrowing, resume_inputs, bc_build, control_version FROM runs WHERE id = ?",
+        "SELECT id, project_path, backend, config_fingerprint, finished_at, COALESCE(identity_scheme, 1) AS identity_scheme, build_symbols, coverage_mode, test_app_hash, test_app_proven, test_app_deps, carry_hidden, generation_source_sha256, twin_tuples, numbering_digest, dependency_source_sha256, runner_build, resource_key, server_generation, database_id, resumed_across_restart, test_scope, test_narrowing, mutant_scope, resume_inputs, build_inputs, bc_build, control_version FROM runs WHERE id = ?",
       )
       .get(runId) as {
+      build_inputs: string | null;
       resumed_across_restart: number | null;
       resume_inputs: string | null;
       test_scope: string | null;
       test_narrowing: string | null;
+      mutant_scope: string | null;
       resource_key: string | null;
       server_generation: string | null;
       database_id: string | null;
@@ -1856,7 +2054,9 @@ export class ResultsStore {
       resumedAcrossRestart: row.resumed_across_restart === 1,
       testScope: parseTestScope(row.test_scope, row.id),
       testNarrowing: parseTestNarrowing(row.test_narrowing, row.id),
+      mutantScope: parseMutantScope(row.mutant_scope, row.id),
       resumeInputs: parseResumeInputs(row.resume_inputs, row.id),
+      buildInputs: parseBuildInputs(row.build_inputs, row.id),
     };
   }
 
@@ -1963,20 +2163,22 @@ export class ResultsStore {
    *  R513: a row of a batch in `lost_batches` reads as `invalidateBatch` would have left it:
    *  `error`, the loss note, no killing fields. Read as error rather than dropped, so a stranded
    *  row there still reaches `strandedKeys`, and a colliding identity key stays ambiguous. */
-  mutantVerdicts(runId: number): MutantVerdictRow[] {
+  mutantVerdicts(runId: number): StoredVerdictRow[] {
     const rows = this.db
       .query(
-        `SELECT ast_hash, codeunit_name, procedure_name, operator_name, operator_major,
+        `SELECT m.id AS row_id, ast_hash, codeunit_name, procedure_name, operator_name, operator_major,
            ${EFFECTIVE_VERDICT_SQL} AS verdict, m.verdict AS stored_verdict,
            COALESCE((SELECT l.note FROM lost_batches l WHERE l.run_id = m.run_id AND l.batch_index = m.batch_index),
              (SELECT w.note FROM degraded_windows w WHERE w.run_id = m.run_id)) AS lost_note,
            ${IN_DEGRADED_WINDOW_SQL} AS in_window, m.batch_index AS batch_index,
            killing_test, failure_note, killing_test_failure, kill_position, stop_evidence, kill_reproduced,
-           reproduced_failure, duration_ms, runner, covering_tests, coverage_attribution, unplaceable, identity_ordinal, file, member_hash,
-           reach
+           reproduced_failure, duration_ms, runner, covering_tests, coverage_attribution, unplaceable, identity_ordinal, file, line, member_hash,
+           reach, carried, measured_run
          FROM mutants m WHERE m.run_id = ?`,
       )
       .all(runId) as Array<{
+      row_id: number;
+      line: number;
       stored_verdict: string;
       lost_note: string | null;
       in_window: number;
@@ -1984,6 +2186,8 @@ export class ResultsStore {
       file: string;
       member_hash: string | null;
       reach: string | null;
+      carried: number | null;
+      measured_run: number | null;
       ast_hash: string;
       codeunit_name: string;
       procedure_name: string | null;
@@ -2019,7 +2223,11 @@ export class ResultsStore {
               reproduced_failure: null,
               reach: null,
             };
+      const measuredRun = measuredRunOf(r, runId);
       return {
+        rowId: r.row_id,
+        line: r.line,
+        ...(measuredRun !== undefined ? { measuredRun } : {}),
         identityOrdinal: r.identity_ordinal ?? 0,
         file: r.file,
         batchIndex: r.batch_index,
@@ -2077,7 +2285,7 @@ export class ResultsStore {
    * a suffix no real fingerprint has. A finished run is left alone. `suffix` says why (R1298: a resume
    * refused for baseline drift has its own, so `--resume-run` can name that reason).
    */
-  abandonRun(runId: number, suffix: "|abandoned" | typeof DRIFT_ABANDONED = "|abandoned"): void {
+  abandonRun(runId: number, suffix: typeof ABANDONED | typeof DRIFT_ABANDONED = ABANDONED): void {
     this.db
       .query(
         "UPDATE runs SET config_fingerprint = config_fingerprint || ? WHERE id = ? AND finished_at IS NULL AND config_fingerprint NOT LIKE '%|abandoned%'",
@@ -2478,6 +2686,86 @@ export class ResultsStore {
     });
   }
 
+  /**
+   * Row id -> the test that killed that mutant: the one test of its `killing_test`'s name that did
+   * not pass against it. A row whose name fits no such test, or two, is NOT in the map. A row that
+   * `--resume` carried has no tests of its own: there it is the one covering test of that name.
+   */
+  killers(runId: number): Map<number, KillerRow> {
+    const rows = this.db
+      .query(
+        `SELECT m.id AS row_id, t.codeunit_id, MAX(t.codeunit_name) AS codeunit_name, MAX(t.method) AS method,
+           COUNT(DISTINCT t.codeunit_id) AS n
+         FROM mutants m JOIN test_results t ON t.mutant_row_id = m.id
+         WHERE m.run_id = ? AND t.outcome <> 'pass' AND lower(t.method) = lower(m.killing_test)
+         GROUP BY m.id HAVING n = 1`,
+      )
+      .all(runId) as Array<{
+      row_id: number;
+      codeunit_id: number;
+      codeunit_name: string | null;
+      method: string;
+    }>;
+    const out = new Map<number, KillerRow>(
+      rows.map((r) => [
+        r.row_id,
+        { codeunitId: r.codeunit_id, codeunitName: r.codeunit_name, method: r.method },
+      ]),
+    );
+    const carried = this.db
+      .query(
+        `SELECT id, ast_hash, codeunit_name, operator_name, killing_test, covering_tests FROM mutants
+         WHERE run_id = ? AND carried = 1 AND killing_test IS NOT NULL AND covering_tests IS NOT NULL`,
+      )
+      .all(runId) as Array<{
+      id: number;
+      ast_hash: string;
+      codeunit_name: string;
+      operator_name: string;
+      killing_test: string;
+      covering_tests: string;
+    }>;
+    if (carried.length === 0) return out;
+    const byMethod = new Map<string, KillerRow[]>();
+    for (const t of this.baselineTests(runId)) {
+      const method = t.method.toLowerCase();
+      byMethod.set(method, [...(byMethod.get(method) ?? []), t]);
+    }
+    for (const r of carried) {
+      const covering = new Set(
+        this.parseCoveringTests(r.covering_tests, r).map((name) => name.toLowerCase()),
+      );
+      const fits = (byMethod.get(r.killing_test.toLowerCase()) ?? []).filter((t) =>
+        covering.has(`${t.codeunitName}.${t.method}`.toLowerCase()),
+      );
+      const [only] = fits;
+      if (only !== undefined && fits.length === 1) out.set(r.id, only);
+    }
+    return out;
+  }
+
+  /** The finished runs of a project on one backend, newest first. */
+  finishedRuns(projectPath: string, backend: string): number[] {
+    const rows = this.db
+      .query(
+        "SELECT id FROM runs WHERE project_path = ? AND backend = ? AND finished_at IS NOT NULL ORDER BY id DESC",
+      )
+      .all(projectPath, backend) as { id: number }[];
+    return rows.map((r) => r.id);
+  }
+
+  /** R1560: the baseline tests of a run with a row that is not a pass, as `testKeyOf` writes a test. A run of several
+   *  batches runs its baseline in each: one such row is enough. */
+  notGreenAtBaseline(runId: number): Set<string> {
+    const rows = this.db
+      .query(
+        "SELECT DISTINCT codeunit_id, method FROM test_results " +
+          "WHERE run_id = ? AND mutant_row_id IS NULL AND outcome <> 'pass'",
+      )
+      .all(runId) as Array<{ codeunit_id: number; method: string }>;
+    return new Set(rows.map((r) => `${r.codeunit_id}::${r.method}`));
+  }
+
   /** C02-06: every BASELINE row of a run (`mutant_row_id IS NULL`), deduplicated, ordered by
    *  codeunit id then method. `codeunitName` is null on a pre-column row. */
   baselineTests(
@@ -2597,6 +2885,9 @@ export class ResultsStore {
    * (Other pairs are `runMayLend`'s to refuse.) Absent, no filter: only unit callers omit it.
    * R1435: with `testFiles` (al-runner v3, `ResumeInputs`), only from a run that recorded the same list. A resource or an
    * app.json can change while the test app's hash (its `.al` files) does not. `=` never matches NULL.
+   * R1523: with `app`, only from a run of the same app source, app.json and other files. `batchHash` holds the batch's
+   * `.al` files only, so an edit of app.json alone matched the old baseline: a test red then and green now was never
+   * tried (a false survivor), and a test red now was (its mutants ended as `error`).
    */
   findBaselineSnapshot(
     batchHash: string,
@@ -2609,7 +2900,23 @@ export class ResultsStore {
      *  matches NULL, so an unknown on either side lends none). A generation survives an in-place upgrade. */
     build?: { readonly bcBuild?: string; readonly controlVersion?: string },
     testFiles?: ResumeInputs["testFiles"], // `null` (not known) matches no run: only `undefined` is "no filter"
+    /** R1523: `runSession` always gives it; absent (unit callers), no filter. */
+    app?: { readonly generationSourceSha256: string; readonly buildInputs: BuildInputs },
   ): BaselineSnapshot | null {
+    const sameApp =
+      app === undefined
+        ? null
+        : this.runsWithAppFiles(
+            this.db
+              .query(
+                "SELECT id, build_inputs FROM runs WHERE generation_source_sha256 = ? AND id IN (SELECT run_id FROM baseline_snapshots WHERE batch_hash = ?)",
+              )
+              .all(app.generationSourceSha256, batchHash) as {
+              id: number;
+              build_inputs: string | null;
+            }[],
+            app.buildInputs,
+          );
     const row = this.db
       .query(
         `SELECT run_id, batch_index, batch_hash, test_app_hash, payload, backend_state FROM baseline_snapshots
@@ -2624,6 +2931,7 @@ export class ResultsStore {
              AND (?10 = 0 OR (bc_build = ?11 AND control_version = ?12))
              AND (?13 IS NULL OR json_extract(resume_inputs, '$.testFiles') = ?13)
              AND COALESCE(test_app_hash, '') NOT LIKE '%|pending')
+           AND (?14 IS NULL OR run_id IN (SELECT value FROM json_each(?14)))
            AND NOT EXISTS (SELECT 1 FROM suspect_snapshots s WHERE s.run_id = baseline_snapshots.run_id AND s.batch_index = baseline_snapshots.batch_index)
            AND NOT EXISTS (SELECT 1 FROM lost_batches l WHERE l.run_id = baseline_snapshots.run_id AND l.batch_index = baseline_snapshots.batch_index)
            AND NOT EXISTS (SELECT 1 FROM degraded_windows d WHERE d.run_id = baseline_snapshots.run_id AND baseline_snapshots.id > d.after_snapshot_id)
@@ -2643,6 +2951,7 @@ export class ResultsStore {
         build?.bcBuild ?? null,
         build?.controlVersion ?? null,
         testFiles !== undefined ? JSON.stringify(testFiles) : null,
+        sameApp,
       ) as {
       run_id: number;
       batch_index: number;
@@ -2786,8 +3095,8 @@ export class ResultsStore {
          operator_name, operator_major, file, line, verdict, killing_test, failure_note,
          killing_test_failure, kill_position, stop_evidence, kill_reproduced, reproduced_failure, duration_ms,
          batch_index, runner, covering_tests, coverage_attribution, unplaceable, identity_ordinal,
-         carried, member_hash, reach, covered_by_start)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+         carried, member_hash, reach, covered_by_start, measured_run)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
       )
       .get(
         runId,
@@ -2818,9 +3127,20 @@ export class ResultsStore {
         row.memberHash ?? null,
         row.reach !== undefined ? JSON.stringify(row.reach) : null,
         row.coveredByStart !== undefined ? JSON.stringify(row.coveredByStart) : null,
+        row.measuredRun ?? null,
       ) as { id: number };
     this.#markOf(runId).mutantId = r.id;
     return r.id;
+  }
+
+  /** R1550: run `runId` as a reused row names it. */
+  measuredIn(runId: number): MeasuredIn {
+    const r = this.db.query("SELECT started_at FROM runs WHERE id = ?").get(runId) as {
+      started_at: string;
+    } | null;
+    if (r === null) throw new Error(`store.ts: measuredIn: no run ${runId} (R1550)`);
+    // SQLite's `datetime('now')`: UTC, without saying so.
+    return { runId, startedAt: `${r.started_at.replace(" ", "T")}Z` };
   }
 
   /** R1227: per run, the last mutant row id and baseline snapshot id this process recorded. */
@@ -3356,13 +3676,15 @@ export class ResultsStore {
    * orchestrator), and nothing else decides. Remove-only, in a fixed order; the first step that
    * refuses names the reason. 1: backend and build (`backendBuildRefusal`, which also names a run
    * of the retired .NET al-runner, R654). Then the site's own checks (`siteChecks`). R654 removed
-   * R557's steps 2 and 3, which only a v2 run reached.
+   * R557's steps 2 and 3, which only a v2 run reached. R1523: last, what the run was built and
+   * measured with (`buildInputsRefusal`), so a run from before that column keeps a more exact reason.
    */
   runMayLend(
     run: {
       readonly id: number;
       readonly backend: string;
       readonly runnerBuild: string | null;
+      readonly buildInputs?: BuildInputs | null;
     },
     session: LendingSession | undefined,
     ctx: {
@@ -3373,6 +3695,8 @@ export class ResultsStore {
       readonly siteChecks?: () => boolean;
     },
   ): LendRefusal | undefined {
+    const changed = session?.takeOver?.refused(ctx.site === "resume-run" ? "resume" : ctx.site);
+    if (changed !== undefined) return { step: "changed-during-run", why: changed };
     const why = backendBuildRefusal(run, session);
     if (why !== undefined) return { step: "backend-build", why };
     // R896 (review 3): an `isolation: "auto"` session neither borrows history or a snapshot, nor (as
@@ -3383,11 +3707,13 @@ export class ResultsStore {
     ) {
       return {
         step: "backend-build",
-        why: `this session runs al-runner-v3 under "alRunnerV3.isolation": "auto", whose per-codeunit modes are chosen by its own baseline, so run ${run.id}'s verdicts are not lent to it (R896)`,
+        why: `this session runs al-runner-v3 under "alRunnerV3.isolation": "auto", whose per-codeunit modes are chosen by its own baseline, so run ${run.id}'s verdicts are not lent to it (R896)${ISOLATION_REMEDY}`,
       };
     }
     if (ctx.siteChecks?.() === true) return { step: "site" };
-    return undefined;
+    if (session?.buildInputs === undefined) return undefined;
+    const other = buildInputsRefusal(run.id, run.buildInputs ?? null, session.buildInputs);
+    return other === undefined ? undefined : { step: "build-inputs", ...other };
   }
 
   /** A prior "known-survivor" verdict counts exactly like "survived" here (I4) — it means the
@@ -3465,6 +3791,15 @@ export class ResultsStore {
       readonly session?: LendingSession;
       /** R586: step 1 refused the latest finished run (another backend or v3 build): no key. */
       readonly backendBuildRefused?: (info: { runId: number; why: string }) => void;
+      /** R1555: this BC session's server (`quarantineResourceKey`). Present: the latest finished run lends only when it
+       *  recorded the same one; unknown on either side never does. Absent (no BC server): nothing compared. */
+      readonly server?: { readonly resourceKey: string | undefined };
+      /** R1555: the server check refused the latest finished run and its `survivors`. Checked before the BC build. */
+      readonly serverChanged?: (info: {
+        runId: number;
+        server: string | null;
+        survivors: number;
+      }) => void;
       /** R1281 (PR-561): this BC session's build (PR-559's `readSessionBuild`). Present: the latest finished run
        *  lends only when its `bc_build` and `control_version` equal these; unknown on either side never does.
        *  Absent (a session with no BC server): nothing compared. */
@@ -3477,14 +3812,20 @@ export class ResultsStore {
         controlVersion: string | null;
         survivors: number;
       }) => void;
+      /** R1523: why the run's test files, .NET helper or demo data refuse it (`undefined`: they do not), by the same
+       *  comparison as `--resume`. Said as a `backendBuildRefused`. */
+      readonly resumeInputsRefusal?: (was: ResumeInputs | null) => string | undefined;
     } = {},
   ): PriorSurvivors {
     const none = NO_PRIOR_SURVIVORS;
     const run = this.db
       .query(
-        "SELECT id, backend, COALESCE(identity_scheme, 1) AS scheme, build_symbols, coverage_mode, test_app_hash, test_app_proven, test_app_deps, carry_hidden, generation_source_sha256, twin_tuples, dependency_source_sha256, runner_build, test_scope, bc_build, control_version FROM runs WHERE project_path = ? AND finished_at IS NOT NULL ORDER BY id DESC LIMIT 1",
+        "SELECT id, backend, COALESCE(identity_scheme, 1) AS scheme, build_symbols, coverage_mode, test_app_hash, test_app_proven, test_app_deps, carry_hidden, generation_source_sha256, twin_tuples, dependency_source_sha256, runner_build, test_scope, resource_key, bc_build, control_version, resume_inputs, build_inputs FROM runs WHERE project_path = ? AND finished_at IS NOT NULL ORDER BY id DESC LIMIT 1",
       )
       .get(projectPath) as {
+      resource_key: string | null;
+      resume_inputs: string | null;
+      build_inputs: string | null;
       bc_build: string | null;
       control_version: string | null;
       test_scope: string | null;
@@ -3505,8 +3846,9 @@ export class ResultsStore {
     if (!run) return none;
     // R619: the one lend decision (`runMayLend`): step 1 (R586) before any other reason, so the
     // reason named is the real one; then this site's own checks.
+    const buildInputs = parseBuildInputs(run.build_inputs, run.id);
     const refused = this.runMayLend(
-      { id: run.id, backend: run.backend, runnerBuild: run.runner_build },
+      { id: run.id, backend: run.backend, runnerBuild: run.runner_build, buildInputs },
       on.session,
       {
         site: "history",
@@ -3555,6 +3897,27 @@ export class ResultsStore {
             on.hiddenFilesChanged?.({ runId: run.id, before: seen.files, now: hiddenFiles });
             return true;
           }
+          const survivors = (): number =>
+            (
+              this.db
+                .query(
+                  `SELECT COUNT(*) AS n FROM mutants WHERE run_id = ? AND ${LENDABLE_SURVIVOR}`,
+                )
+                .get(run.id) as { n: number }
+            ).n;
+          // R1555: another server has other data, so a test there can kill what survived here. NULL never matches. The
+          // database id is not compared: lending across a restart stands (R680).
+          if (
+            on.server !== undefined &&
+            (run.resource_key === null || run.resource_key !== on.server.resourceKey)
+          ) {
+            on.serverChanged?.({
+              runId: run.id,
+              server: run.resource_key,
+              survivors: survivors(),
+            });
+            return true;
+          }
           // R1281 (PR-561): a survivor measured on another BC build or control version, or an unknown one, is not
           // a survivor here. NULL never matches.
           const now = on.bcBuild;
@@ -3565,15 +3928,17 @@ export class ResultsStore {
               run.bc_build !== now.bcBuild ||
               run.control_version !== now.controlVersion)
           ) {
-            const { n } = this.db
-              .query(`SELECT COUNT(*) AS n FROM mutants WHERE run_id = ? AND ${LENDABLE_SURVIVOR}`)
-              .get(run.id) as { n: number };
             on.bcBuildChanged?.({
               runId: run.id,
               bcBuild: run.bc_build,
               controlVersion: run.control_version,
-              survivors: n,
+              survivors: survivors(),
             });
+            return true;
+          }
+          const why = on.resumeInputsRefusal?.(parseResumeInputs(run.resume_inputs, run.id));
+          if (why !== undefined) {
+            on.backendBuildRefused?.({ runId: run.id, why: `run ${run.id}: ${why}` });
             return true;
           }
           return false;
@@ -3581,7 +3946,7 @@ export class ResultsStore {
       },
     );
     if (refused !== undefined) {
-      if (refused.step === "backend-build") {
+      if (refused.step !== "site") {
         on.backendBuildRefused?.({ runId: run.id, why: refused.why });
       }
       return none;
@@ -3610,10 +3975,14 @@ export class ResultsStore {
     const hiddenTuples = new Set(hidden.tuples);
     const rows = this.db
       .query(
-        `SELECT ast_hash, codeunit_name, procedure_name, operator_name, operator_major, identity_ordinal, file, member_hash, covering_tests FROM mutants WHERE run_id = ? AND ${LENDABLE_SURVIVOR}`,
+        `SELECT ast_hash, codeunit_name, procedure_name, operator_name, operator_major, identity_ordinal, file, member_hash, covering_tests, carried, measured_run, failure_note, verdict FROM mutants WHERE run_id = ? AND ${LENDABLE_SURVIVOR}`,
       )
       .all(run.id) as Array<{
+      failure_note: string | null;
       covering_tests: string | null;
+      carried: number | null;
+      measured_run: number | null;
+      verdict: string;
       file: string;
       member_hash: string | null;
       ast_hash: string;
@@ -3659,45 +4028,56 @@ export class ResultsStore {
           file: r.file,
           memberHash: r.member_hash,
           faced: listed.length === 0 ? null : listed,
+          measuredRun: measuredRunOf(r, run.id),
+          note: r.failure_note ?? undefined,
         };
       });
-    // R644 (minor 4): one entry per key and per site. Two rows on one with different lists are
-    // ambiguous: no record, so the mutant is re-run.
-    const facedBy = (pairs: ReadonlyArray<readonly [string, FacedTests]>) => {
+    // R1550: one entry per key and per site, like `facedBy`: rows of different runs name none. R1556: likewise a note.
+    const oneOf = <T>(pairs: ReadonlyArray<readonly [string, T | undefined]>) => {
+      const m = new Map<string, T | undefined>();
+      for (const [k, r] of pairs) m.set(k, !m.has(k) || m.get(k) === r ? r : undefined);
+      return m;
+    };
+    // R644 (minor 4): one entry per key and per site. Two rows on one with different lists, or different notes (R1556),
+    // are ambiguous: no record, so the mutant is re-run.
+    const facedBy = (pairs: ReadonlyArray<readonly [string, (typeof kept)[number]]>) => {
       const m = new Map<string, FacedTests>();
-      for (const [k, f] of pairs) {
+      const notes = new Map<string, string | undefined>();
+      for (const [k, { faced: f, note }] of pairs) {
         const had = m.get(k);
-        m.set(k, had === undefined ? f : sameFaced(had, f) ? had : null);
+        if (had === undefined) notes.set(k, note);
+        m.set(k, had === undefined ? f : sameFaced(had, f) && notes.get(k) === note ? had : null);
       }
       return m;
     };
     const siteOf = (k: { file: string; tuple: string; memberHash: string | null }) =>
       k.memberHash === null ? undefined : memberSiteOf(twinSiteOf(k.file, k.tuple), k.memberHash);
+    const byKey = kept.map((k) => [k.key, k] as const);
+    const bySite = kept.flatMap((k) => {
+      const site = siteOf(k);
+      return site === undefined ? [] : [[site, k] as const];
+    });
     // R391: rule 2 (`carryRecord`) needs the survivors' (file, tuple) and the run's own twin facts.
     const twins = parseTwinTuples(run.twin_tuples, run.id);
     return {
       runId: run.id,
       keys: new Set(kept.map((k) => k.key)),
       // R474: a rule-2 site also names the member's hash; a NULL one (an older row) names none.
-      sites: new Set(
-        kept.flatMap((k) => {
-          const site = siteOf(k);
-          return site === undefined ? [] : [site];
-        }),
-      ),
+      sites: new Set(bySite.map(([site]) => site)),
       recorded: {
         hash: run.generation_source_sha256,
         twins: twins === null ? null : new Set(twins),
         dependencyHash: run.dependency_source_sha256,
+        sameAppFiles: sameAppFiles(buildInputs, on.session?.buildInputs),
       },
-      faced: {
-        byKey: facedBy(kept.map((k) => [k.key, k.faced] as const)),
-        bySite: facedBy(
-          kept.flatMap((k) => {
-            const site = siteOf(k);
-            return site === undefined ? [] : [[site, k.faced] as const];
-          }),
-        ),
+      faced: { byKey: facedBy(byKey), bySite: facedBy(bySite) },
+      measuredRun: {
+        byKey: oneOf(byKey.map(([s, k]) => [s, k.measuredRun] as const)),
+        bySite: oneOf(bySite.map(([s, k]) => [s, k.measuredRun] as const)),
+      },
+      notes: {
+        byKey: oneOf(byKey.map(([s, k]) => [s, k.note] as const)),
+        bySite: oneOf(bySite.map(([s, k]) => [s, k.note] as const)),
       },
     };
   }
@@ -3706,14 +4086,22 @@ export class ResultsStore {
    * R1409 (R474): the identity keys of run `runId`'s COPIED verdicts (lent or carried) that no earlier run measured on
    * that run's own source and dependencies. Without this, only the first run after an edit could say that it reuses a
    * verdict from before the edit: the next one compares with that run and sees no change. A source hash that was not
-   * recorded is never the same one.
+   * recorded is never the same one. R1523: nor is one with other app files (`BuildInputs.appFiles`), or unknown ones.
    */
   copiedFromOtherSource(runId: number): ReadonlySet<string> {
+    const sameApp = this.runsWithAppFiles(
+      this.db
+        .query(
+          "SELECT id, build_inputs FROM runs WHERE id < ?1 AND generation_source_sha256 = (SELECT generation_source_sha256 FROM runs WHERE id = ?1)",
+        )
+        .all(runId) as { id: number; build_inputs: string | null }[],
+      this.getRun(runId)?.buildInputs ?? null,
+    );
     const rows = this.db
       .query(
         `SELECT m.ast_hash, m.codeunit_name, m.procedure_name, m.operator_name, m.operator_major, COALESCE(m.identity_ordinal, 0) AS ordinal
          FROM mutants m JOIN runs r ON r.id = m.run_id
-         WHERE m.run_id = ? AND (m.verdict = 'known-survivor' OR m.carried = 1) AND m.procedure_name IS NOT NULL
+         WHERE m.run_id = ?1 AND (m.verdict = 'known-survivor' OR m.carried = 1) AND m.procedure_name IS NOT NULL
            AND NOT EXISTS (
              SELECT 1 FROM mutants o JOIN runs s ON s.id = o.run_id
              WHERE o.ast_hash = m.ast_hash AND o.codeunit_name = m.codeunit_name AND o.procedure_name = m.procedure_name
@@ -3722,9 +4110,10 @@ export class ResultsStore {
                AND o.run_id < m.run_id AND COALESCE(o.carried, 0) = 0
                AND o.verdict = CASE m.verdict WHEN 'known-survivor' THEN 'survived' ELSE m.verdict END
                AND s.generation_source_sha256 = r.generation_source_sha256
+               AND s.id IN (SELECT value FROM json_each(?2))
                AND s.dependency_source_sha256 = r.dependency_source_sha256)`,
       )
-      .all(runId) as Array<{
+      .all(runId, sameApp) as Array<{
       ast_hash: string;
       codeunit_name: string;
       procedure_name: string;
@@ -3747,9 +4136,11 @@ export class ResultsStore {
   }
 
   /**
-   * R1409: what every run NEWER than `sinceRunId` measured, finished or not, whatever its backend, build or scope. Not
-   * `currentRunId`'s own rows. Only for `newerDifferentVerdict`, which refuses reuse and never grants it. So the project
-   * path is not compared: it is stored as typed, and another spelling of it must not hide a verdict.
+   * R1409: what every other run measured after `sinceRunId` STARTED, finished or not, whatever its backend, build or
+   * scope. R1557: that is by when the row was written, not by run id: an older run that was still going can record its
+   * kill after a newer one lent the old survivor. Not `sinceRunId`'s or `currentRunId`'s own rows. Only for
+   * `newerDifferentVerdict`, which refuses reuse and never grants it. So the project path is not compared: it is stored
+   * as typed, and another spelling of it must not hide a verdict.
    * A copied row (`carried`, `known-survivor`), a `no-coverage` and a pruned survivor measured nothing. A row of a lost
    * batch or a degraded window reads `error` (R513), which still differs: that run may have seen a kill there.
    */
@@ -3757,7 +4148,8 @@ export class ResultsStore {
     const rows = this.db
       .query(
         `SELECT DISTINCT run_id, ast_hash, codeunit_name, procedure_name, operator_name, ${EFFECTIVE_VERDICT_SQL} AS verdict
-         FROM mutants m WHERE m.run_id > ? AND m.run_id IS NOT ?
+         FROM mutants m WHERE m.run_id <> ?1 AND m.run_id IS NOT ?2
+           AND (m.run_id > ?1 OR m.id > (SELECT mutants_before FROM runs WHERE id = ?1))
            AND COALESCE(m.carried, 0) = 0 AND m.procedure_name IS NOT NULL
            AND m.verdict NOT IN ('known-survivor', 'no-coverage') AND COALESCE(m.failure_note, '') NOT LIKE 'pruned:%'
          ORDER BY run_id DESC`,
