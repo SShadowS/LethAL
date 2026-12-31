@@ -412,6 +412,16 @@ describe("R1565: a resume after an edit of the app", () => {
     expect(run.warned("resume-reusing-run")[0]).toContain("reusing run 1 ");
   });
 
+  // Red: drop `sameAppState` in `sameAppRun`: the refusal sends the user to run 1, which is refused too.
+  test("no earlier run measured today's app: the refusal names none", async () => {
+    const run = await world();
+    await run("strict", true);
+    await run("strict", true);
+    const text = await said(run("lax", false, resume));
+    expect(text).toContain("run 2 was measured on another version of the app");
+    expect(text).not.toContain("--resume-run");
+  });
+
   test("the app AND LethAL changed: LethAL is named; the app AND the compiler: from scratch", async () => {
     const run = await world();
     await run("strict", true, {}, { tools: { alc: "18.1.1" } });
