@@ -3,7 +3,13 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { COMPILE_ENTRIES, NativeAddonMissingError, requireNativeAddon } from "./build-binary";
+import { localBindingSourceSha256 } from "../packages/engine/src/ast/native-parser";
+import {
+  COMPILE_ENTRIES,
+  NativeAddonMissingError,
+  NativeAddonStaleError,
+  requireNativeAddon,
+} from "./build-binary";
 
 describe("PR-292: every worker thread is a compile entry point", () => {
   test('each `new Worker(new URL("./x", import.meta.url))` in the runner\'s sources is in COMPILE_ENTRIES', () => {
@@ -43,16 +49,47 @@ describe("requireNativeAddon", () => {
     }
   });
 
-  test("a present addon passes, and only its own key counts", () => {
+  const CRATE = join(import.meta.dir, "..", "packages", "engine", "native");
+  const provenanceOf = (addon: string, bindingSourceSha256 = localBindingSourceSha256(CRATE)) =>
+    JSON.stringify({
+      sha256: new Bun.CryptoHasher("sha256").update(addon).digest("hex"),
+      nativeInfo: { bindingSourceSha256 },
+    });
+  /** The addon's bytes are "x"; `provenance` undefined: the file is missing. */
+  const withAddon = (provenance: string | undefined, check: (dir: string) => void) => {
     const dir = mkdtempSync(join(tmpdir(), "lethal-addon-"));
     try {
-      writeFileSync(join(dir, "lethal-parser.linux-x64.node"), "x");
+      const base = join(dir, "lethal-parser.linux-x64");
+      writeFileSync(`${base}.node`, "x");
+      if (provenance !== undefined) writeFileSync(`${base}.provenance.json`, provenance);
+      check(dir);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+
+  test("a present addon passes, and only its own key counts", () => {
+    withAddon(provenanceOf("x"), (dir) => {
       expect(() => requireNativeAddon({ nativeKey: "linux-x64" }, dir)).not.toThrow();
       expect(() => requireNativeAddon({ nativeKey: "win32-x64" }, dir)).toThrow(
         NativeAddonMissingError,
       );
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+    });
+  });
+
+  // R1574: the binary carries the hash of today's crate, so it must hold the parser built from it.
+  test.each([
+    ["built from an older crate", provenanceOf("x", "0".repeat(64)), "built from other sources"],
+    ["replaced without its provenance", provenanceOf("y"), "describes another file"],
+    ["without provenance", undefined, "cannot be read"],
+    ["with a cut-off provenance", '{"sha256": "', "cannot be read"],
+    ["with an empty provenance", "null", "describes another file"],
+  ])("an addon %s is refused, with the way on", (_what, provenance, why) => {
+    withAddon(provenance, (dir) => {
+      const go = () => requireNativeAddon({ nativeKey: "linux-x64" }, dir);
+      expect(go).toThrow(NativeAddonStaleError);
+      expect(go).toThrow(why);
+      expect(go).toThrow("Run `bun scripts/build-native-parser.ts`");
+    });
   });
 });
