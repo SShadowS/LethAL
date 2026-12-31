@@ -131,6 +131,9 @@ keep a file of equivalence marks, check each mark against the new report, and th
 
 ### Fixed
 
+- **A mutant whose only tests failed without a mutant is no longer called "unsupported test type"** (R1579). Its note now starts with
+  `no passing test:` and names the tests, as before. Often such a test is only red, so the old words sent you to the wrong cause.
+  The mutant still ends as an error, and no verdict, score or exit code changes. A script that looks for the old words needs the new ones.
 - **A `--progress-out` file of a run with equivalence marks follows our stream schema again** (R1576). The `run-configured` event
   carried all marks in a field that `schemas/stream-v1.schema.json` does not allow. The event no longer has it; the report lists the
   marks as before.
