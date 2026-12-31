@@ -167,14 +167,6 @@ export class ConfirmLethalMismatchError extends Error {
     this.name = "ConfirmLethalMismatchError";
   }
 }
-export class ConfirmSkipKnownSurvivorsError extends Error {
-  constructor() {
-    super(
-      "confirm-skip-known-survivors: --skip-known-survivors cannot be used with --confirm-from. A `known-survivor` row is not a measurement made in this run.",
-    );
-    this.name = "ConfirmSkipKnownSurvivorsError";
-  }
-}
 export class ConfirmResumeError extends Error {
   constructor() {
     super(
@@ -202,7 +194,7 @@ export class ConfirmEmptySetError extends Error {
 export class ConfirmNotedNoneMarkedError extends Error {
   constructor() {
     super(
-      `confirm-noted-none-marked: --confirm-noted only-alone, but no \`survived\` row of the v3 report holds ${V3_ONLY_ALONE_TAG}. The run does not start: it would send the sample alone. Possible causes: no survivor is covered only by tests that ran alone; the report comes from a LethAL older than R1406; the v3 run used isolateTests, method isolation or refusedCutTail: false, which mark none; or it used --skip-known-survivors: a known survivor carries no mark and is never sent. Leave the flag out to send every noted mutant.`,
+      `confirm-noted-none-marked: --confirm-noted only-alone, but no \`survived\` row of the v3 report holds ${V3_ONLY_ALONE_TAG}. The run does not start: it would send the sample alone. Possible causes: no survivor is covered only by tests that ran alone; the report comes from a LethAL older than R1406; the v3 run used isolateTests, method isolation or refusedCutTail: false, which mark none; or an older LethAL took its survivors from an earlier run (\`known-survivor\` rows): such a row carries no mark and is never sent. Leave the flag out to send every noted mutant.`,
     );
     this.name = "ConfirmNotedNoneMarkedError";
   }
@@ -410,7 +402,6 @@ export interface ConfirmPlanInput {
   readonly sample?: number;
   readonly seed?: string;
   readonly noted?: "only-alone";
-  readonly skipKnownSurvivors: boolean;
   readonly resume: boolean;
   /** PR-144's `exactSites` is set on this session. */
   readonly exactSites: boolean;
@@ -432,7 +423,6 @@ function unreachedByTable(report: SessionReport): ReadonlyMap<string, readonly s
 
 /** Every refusal that needs only the flags and the input file: all before any generation. */
 export function planConfirm(p: ConfirmPlanInput): ConfirmPlan {
-  if (p.skipKnownSurvivors) throw new ConfirmSkipKnownSurvivorsError();
   if (p.resume) throw new ConfirmResumeError();
   if (p.exactSites) throw new ConfirmExactSitesError();
   const report = assertConfirmInput(p.input);
@@ -873,7 +863,6 @@ export function mergeConfirmation(p: MergeInput): Confirmation {
     sample: block.sample,
     seed: block.seed,
     ...(choice !== undefined ? { noted: choice } : {}),
-    skipKnownSurvivors: false,
     resume: false,
     exactSites: false,
   }).given.selected;

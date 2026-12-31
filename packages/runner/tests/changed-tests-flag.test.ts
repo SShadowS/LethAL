@@ -1045,7 +1045,6 @@ describe("--changed-tests, a whole session", () => {
     await refused({ only: ["App*"] }).toThrow("refused beside: only");
     await refused({ resume: "last" }).toThrow("refused beside: resume");
     await refused({ testsOnly: ["First*"] }).toThrow("refused beside: testsOnly");
-    await refused({ skipKnownSurvivors: true }).toThrow("refused beside: skipKnownSurvivors");
     await refused({ exclude: ["Other*"] }).toThrow("holds no finished full run");
     await refused({ changedTests: { maxTests: 1 } }).toThrow("--max-changed-tests 2");
   });

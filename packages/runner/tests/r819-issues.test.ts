@@ -212,7 +212,6 @@ describe("#46: the flag the report names", () => {
         backendKind: "al-runner-v3",
         dbPath: ":memory:",
         configPath: join(dir, "lethal.config.json"),
-        skipKnownSurvivors: false,
         workers: 1,
         keepEnv: false,
         allowExpiringEnv: false,

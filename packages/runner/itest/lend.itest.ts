@@ -4,11 +4,11 @@
  * docs/superpowers/plans/2026-10-22-r618-bc-lend-gate.md, r2; pre-committed in
  * docs/superpowers/specs/2026-10-22-r618-lend-precommitment.md before the first live run).
  *
- * Every other BC gate starts from an empty results store and uses no lend flag, so history
- * (`--skip-known-survivors`), `--resume`, `--resume-run` and baseline-snapshot reuse never lend
- * there. This gate fills a SCRATCH store with one real run of `fixtures/sandbox-app` (L0), then
- * lends from it on the positive half (L1 history, R1/R2/R3 resume) and seeds clones of it that one
- * field makes untrustworthy on the negative half (N0 control, N1 v3, N5 revoked; RN3, RN1d, RN2,
+ * Every other BC gate starts from an empty results store and uses no lend flag, so `--resume`,
+ * `--resume-run` and baseline-snapshot reuse never lend there. This gate fills a SCRATCH store with
+ * two real runs of `fixtures/sandbox-app` (L0, and L1, whose snapshot R1 and R2 reuse), then lends on
+ * the positive half (R1/R2/R3 resume) and seeds clones that one field makes untrustworthy on the
+ * negative half (RN3, RN1d, RN2,
  * RN4, RN5 refused before the lease), then (R601, RP) resumes a crashed closed-world run's pending
  * state on the same server, and last (R969, RL) resets the lease with no restart and resumes a clone
  * across the new generation on the unchanged database id. Seeds are written by `lend-seed.ts`, whose offline test pins that
@@ -28,7 +28,7 @@
  *
  * Not reachable here, and covered elsewhere (docs/gates/lend.md): `backendBuildRefusal` at the two
  * resume sites and the snapshot site's R557 check (the al-runner / al-runner-v3 legs and unit
- * tests), another `runner_build` (only v3 compares builds), and `carry-refused-renumbered`.
+ * tests), and another `runner_build` (only v3 compares builds).
  *
  * Replay (R1372): `LETHAL_ITEST_LEND_REPLAY=<root>` (the root a failed run kept) runs every OFFLINE check through the
  * same `gateChecks` sequence as a live run, on the legs' saved reports and events, the ids the run saved as it made
@@ -90,7 +90,6 @@ import {
 } from "./gate-warnings";
 import { PENDING_SUFFIX, REVOKED_SUFFIX, type SeedOverrides, seedRunFrom } from "./lend-seed";
 import { compareMutants, keyOf, normalizeForComparison } from "./mutant-equality";
-import type { NormalizedMutant } from "./mutant-equality";
 
 const REPLAY = process.env.LETHAL_ITEST_LEND_REPLAY;
 
@@ -115,7 +114,7 @@ const SELECTOR_IDS = { selectorId: 79199, controlId: 79198, tableId: 79197 };
 const SEED_BUILD = "r618-seed";
 const CLOSED_WORLD = "|closed-world:public";
 /** The warning codes of the lend sites; a leg names exactly which of them it expects. */
-const LEND_CODE = /^(history-|resume-|snapshot-|carry-refused-renumbered$)/;
+const LEND_CODE = /^(resume-|snapshot-)/;
 
 const CODES = Object.keys(LEND_MUTANTS) as LendCode[];
 const ALL_BY_CODE: Readonly<Record<string, { readonly key: string }>> = LEND_MUTANTS;
@@ -134,7 +133,6 @@ const KEPT = keySet(LEND_FIGURES.kept);
 const NO_COVERAGE = keySet(CODES.filter((c) => LEND_MUTANTS[c].verdict === "no-coverage"));
 const carriedInPartBatch = (rows: Set<string>): Set<string> =>
   new Set([...rows].filter((k) => !NO_COVERAGE.has(k)));
-const SURVIVED = keySet(CODES.filter((c) => LEND_MUTANTS[c].verdict === "survived"));
 
 interface LaunchLocalConfig {
   readonly configurations: ReadonlyArray<{
@@ -160,7 +158,7 @@ interface Leg {
   readonly runId: number;
 }
 
-type LegExtra = Partial<Pick<SessionConfig, "resume" | "skipKnownSurvivors">>;
+type LegExtra = Partial<Pick<SessionConfig, "resume">>;
 
 /** What a refused leg left: the error text (absent when it did not throw) and MAX(runs.id) around it. */
 interface Refusal {
@@ -179,9 +177,6 @@ const SUBLEGS = [
   "R1",
   "R2",
   "R3",
-  "N0",
-  "N1",
-  "N5",
   "RN3",
   "RN1d",
   "RN2",
@@ -249,7 +244,7 @@ async function session(
   store: ResultsStore,
   root: string,
   label: string,
-  extra: Partial<Pick<SessionConfig, "resume" | "skipKnownSurvivors">> = {},
+  extra: LegExtra = {},
 ): Promise<Leg> {
   const { launchCfg, bcdev, odataCfg } = await connection();
   const toolPaths = await defaultAlToolPaths();
@@ -421,13 +416,8 @@ function ranHere(events: readonly RunEvent[]): number {
 }
 
 /** Per mutant, by identity key, equal to the frozen baseline (I1). */
-function assertFrozen(
-  leg: string,
-  baseline: GateBaseline,
-  report: SessionReport,
-  map: (m: NormalizedMutant) => NormalizedMutant = (m) => m,
-): void {
-  const cmp = compareMutants(baseline.entries, normalizeForComparison(report).map(map), {
+function assertFrozen(leg: string, baseline: GateBaseline, report: SessionReport): void {
+  const cmp = compareMutants(baseline.entries, normalizeForComparison(report), {
     sameScheme: baseline.identityScheme === IDENTITY_SCHEME,
   });
   assert.deepEqual(
@@ -438,9 +428,6 @@ function assertFrozen(
   const identity = identityStatement(leg, baseline.identityScheme, IDENTITY_SCHEME, cmp);
   if (identity !== undefined) console.log(identity);
 }
-
-const asSurvived = (m: NormalizedMutant): NormalizedMutant =>
-  m.verdict === "known-survivor" ? { ...m, verdict: "survived" } : m;
 
 /** The leg's own run row records the identity L0 proved, so a faithful clone WOULD have lent. */
 function assertIdentity(
@@ -465,7 +452,6 @@ function assertCounts(
   leg: string,
   r: SessionReport,
   want: { killed: number; survived: number; noCoverage: number; groupedCalls: number },
-  knownSurvivors = 0,
 ): void {
   // PR-209: print the observed counts BEFORE asserting, so a record or observe run shows every leg's figures. Print only.
   console.log(
@@ -480,7 +466,7 @@ function assertCounts(
       groupedCalls: r.groupedCalls,
       mutants: r.mutants.length,
     },
-    { ...want, knownSurvivors, mutants: LEND_FIGURES.totalMutantSites },
+    { ...want, knownSurvivors: 0, mutants: LEND_FIGURES.totalMutantSites },
     `${leg}: counts`,
   );
 }
@@ -493,7 +479,7 @@ function assertMeasuredIn(
   measured: number,
   count: number,
 ): void {
-  const reused = report.mutants.filter((m) => m.carried === true || m.verdict === "known-survivor");
+  const reused = report.mutants.filter((m) => m.carried === true);
   const stored = store.db
     .query(
       "SELECT measured_run AS run, COUNT(*) AS n FROM mutants WHERE run_id = ? AND measured_run IS NOT NULL GROUP BY measured_run",
@@ -509,26 +495,6 @@ function assertMeasuredIn(
       reused.includes(m) ? want : undefined,
       `${leg}: ${m.mutantCode} (${m.verdict}): measuredIn`,
     );
-}
-
-/** A history leg that lends: the 14 survivors known, the rest scored and frozen. */
-function assertHistoryLent(leg: string, baseline: GateBaseline, r: SessionReport): void {
-  printTable(leg, r);
-  assertCounts(leg, r, LEND_FIGURES.history, LEND_FIGURES.history.knownSurvivors);
-  const known = new Set(r.mutants.filter((m) => m.verdict === "known-survivor").map(keyOf));
-  assert.deepEqual(
-    known,
-    SURVIVED,
-    `${leg}: the known survivors must be the 14 frozen survivors, by key`,
-  );
-  assertFrozen(leg, baseline, r, asSurvived);
-}
-
-/** A history leg whose seed must lend nothing: the frozen table, every mutant executed. */
-function assertNothingLent(leg: string, baseline: GateBaseline, r: SessionReport): void {
-  printTable(leg, r);
-  assertCounts(leg, r, LEND_FIGURES.fresh);
-  assertFrozen(leg, baseline, r);
 }
 
 /** A refusal before the lease: the exact head and tail, and no run row created. */
@@ -602,12 +568,14 @@ async function gateChecks(
   );
   const identity = { hash: H, deps: D };
 
-  // ---- L1: history. Run B with --skip-known-survivors; the latest finished run is A.
-  const l1 = await live.session("L1", { skipKnownSurvivors: true });
-  assertHistoryLent("L1", baseline, l1.report);
+  // ---- L1: run B, no flag. A finished run in the store lends nothing by itself (R1565). R1 and R2 reuse its snapshot.
+  const l1 = await live.session("L1");
+  printTable("L1", l1.report);
+  assertCounts("L1", l1.report, LEND_FIGURES.fresh);
+  assertFrozen("L1", baseline, l1.report);
+  assert.equal(ranHere(l1.events), l0Ran, "L1: the baseline ran here, as L0's did");
   assertCodes("L1", l1.events, []);
   assertIdentity("L1", store, l1.runId, identity);
-  assertMeasuredIn("L1", store, l1, A, LEND_FIGURES.history.knownSurvivors);
   const B = l1.runId;
 
   // ---- R1: --resume-run of an UNFINISHED full clone. R621: its batch holds 5 stored
@@ -767,43 +735,6 @@ async function gateChecks(
   );
   assertIdentity("R3", store, r3.runId, identity);
 
-  // ---- N0: control. A finished clone, no override, lends exactly as A did.
-  live.seed("N0", A, { finished: true });
-  const n0 = await live.session("N0", { skipKnownSurvivors: true });
-  assertHistoryLent("N0", baseline, n0.report);
-  assertCodes("N0", n0.events, []);
-  assertIdentity("N0", store, n0.runId, identity);
-
-  // ---- N1: a finished v3 clone, one field changed, lends nothing.
-  const v3 = live.seed("v3", A, {
-    finished: true,
-    backend: "al-runner-v3",
-    runnerBuild: SEED_BUILD,
-  });
-  const n1 = await live.session("N1", { skipKnownSurvivors: true });
-  assertNothingLent("N1", baseline, n1.report);
-  assertCodes("N1", n1.events, ["history-backend-build-changed"]);
-  assert.equal(
-    message(n1.events, "history-backend-build-changed"),
-    `[lethal] --skip-known-survivors: run ${v3} ran on al-runner-v3 and this session runs bcdev; a verdict is lent only within al-runner-v3 (R586), so no survivor from it is skipped: every mutant is executed.`,
-    "N1: the history refusal, exactly (M3)",
-  );
-  assertIdentity("N1", store, n1.runId, identity);
-
-  // ---- N5: a finished clone, then revoked (R389), lends nothing.
-  const revoked = live.seed("revoked", A, { finished: true, revoke: true });
-  const n5 = await live.session("N5", { skipKnownSurvivors: true });
-  assertNothingLent("N5", baseline, n5.report);
-  assertCodes("N5", n5.events, ["history-test-app-changed"]);
-  const n5Message = message(n5.events, "history-test-app-changed");
-  assert.ok(
-    n5Message.includes(
-      `the latest finished run, run ${revoked}, was measured against test app ${H}${REVOKED_SUFFIX},`,
-    ),
-    `N5: the refusal must name run ${revoked} and ${H}${REVOKED_SUFFIX}; got ${n5Message}`,
-  );
-  assertIdentity("N5", store, n5.runId, identity);
-
   // ---- Refusals before createRun and the lease.
   const KV = live.seed("KV", A, { backend: "al-runner-v3", runnerBuild: SEED_BUILD });
   assertRefused(
@@ -875,8 +806,8 @@ async function gateChecks(
     `RP: resume-reusing-run must pick KP (${KP}), name 9 carryable and 1 error row, and say R601's clause; got ${rpReusing}`,
   );
   assert.ok(
-    message(rp.events, "resume-baseline-reused").includes(`same as run ${n5.runId}'s batch 0,`),
-    `RP: the reused snapshot must be N5's run's (${n5.runId}), the newest confirmed owner`,
+    message(rp.events, "resume-baseline-reused").includes(`same as run ${r3.runId}'s batch 0,`),
+    `RP: the reused snapshot must be R3's run's (${r3.runId}), the newest confirmed owner`,
   );
   assert.equal(ranHere(rp.events), 0, "RP: a reused baseline runs no unmutated test here (M-E)");
   assert.deepEqual(

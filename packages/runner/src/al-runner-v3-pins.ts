@@ -858,6 +858,30 @@ export const V3_BUILD_PINS: readonly V3BuildPin[] = [
     },
     o1: { ...O1_8078BCF49, cdoApps: 18 },
   },
+  {
+    // main-10dd50ecb's readings with ONE change, in refusal-cascade's raw row: `"flagged":true`. Since upstream's b07595f3e8
+    // (#9914) a failed, refused or skipped row says too that its test ran through an unprobed assumption; before, only a pass
+    // did. LethAL decides by `flagged` on a pass only. Agreed for this build before its second gate, by kraken on the
+    // owner's behalf (q-20261231T092055-2b533e2d).
+    id: "edge-aebcadde0",
+    version: "al-runner 3.0.0-alpha.18+edge.20261231 (aebcadde0)",
+    binarySha256: "d038eaa35bde833a6678a873cb0acf1f1f86f1798775a13fc0cfe39d93d4486e",
+    ...READINGS_8078BCF49,
+    legC: {
+      ...READINGS_8078BCF49.legC,
+      "refusal-cascade": {
+        verdict: "gone",
+        measured: pinPattern(
+          `[${ROW(50654, "LaterFails")},"status":"error","durationMs":{n},"message":"NotRun: out-of-scope: ${RAN_AFTER_HTTP}; this failure is not trusted: later","notRun":true,"flagged":true,"ranAfterRefused":"${RAN_AFTER_HTTP}","ranAfterHead":"HttpGetPublic"}] exit 1`,
+        ),
+        bc: "matches",
+        issue: `${REPO}/10150`,
+        evidence:
+          "ADR-083 (#10150): the later test runs and fails with its own text, as on BC; LethAL withholds it (PR-635). #9914: the row is flagged",
+      },
+    },
+    o1: { ...O1_8078BCF49, cdoApps: 18 },
+  },
 ];
 
 /**

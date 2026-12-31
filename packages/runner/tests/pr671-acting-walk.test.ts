@@ -1189,7 +1189,6 @@ describe("PR-671 step 3a: the acting walk", () => {
         { groupRuns: { requestCeilingMs: 420_000, maxMethodsPerCall: 2 } },
       ],
       ["bc-reach-prune-ceiling", CAPS, { groupRuns: {} }],
-      ["bc-reach-prune-lend", CAPS, { skipKnownSurvivors: true }],
       ["bc-reach-prune-resume", CAPS, { resume: "last" }],
     ] as const) {
       const b = new Stub();

@@ -87,8 +87,7 @@ async function run(argv: readonly string[], { allowFailure = false } = {}): Prom
 }
 
 // 1. LOCAL — the results database. Deleting it is what makes the next run a fresh one rather than a
-//    resumable continuation of the last take, and it is what stops `--skip-known-survivors` from
-//    quietly narrowing a demo run.
+//    resumable continuation of the last take.
 step("results database");
 for (const name of ["lethal.sqlite", "lethal.sqlite-shm", "lethal.sqlite-wal"]) {
   const path = join(projectDir, name);

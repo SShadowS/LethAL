@@ -278,7 +278,6 @@ describe("R745 T3: fingerprint", () => {
     projectDir: "p",
     testDir: "t",
     backend: "bcdev",
-    skipKnownSurvivors: false,
     identityScheme: 1,
     selectorIds: { selectorId: 1, controlId: 2, tableId: 3 },
   };
@@ -300,43 +299,6 @@ describe("R745 T4: resume", () => {
     await expect(session(root, store, new Stub("bcdev"), { resume: 1 })).rejects.toThrow(
       /--resume-run 1 was scoped differently/,
     );
-  });
-});
-
-describe("R745 T5: history lend", () => {
-  const warns = (ev: RunEvent[]) =>
-    ev.flatMap((e) => (e.type === "warning" && e.code.startsWith("history-") ? [e.code] : []));
-  test("an exclusion run's survivors are not lent to a full run", async () => {
-    const root = await project();
-    const store = new ResultsStore(":memory:");
-    const r1 = await session(root, store, new Stub("bcdev"), {
-      excludeTests: ["Excl Tests.Killer"],
-    });
-    expect(r1.counts.survived).toBeGreaterThan(0);
-    const ev: RunEvent[] = [];
-    const r2 = await session(root, store, new Stub("bcdev"), { skipKnownSurvivors: true }, ev);
-    expect(r2.mutants.filter((m) => m.verdict === "known-survivor")).toEqual([]);
-    expect(r2.counts.killed).toBe(r1.counts.survived);
-    expect(warns(ev)).toEqual(["history-test-scope-changed"]);
-  });
-  test("a full run's survivors are lent to an exclusion run", async () => {
-    const root = await project();
-    const store = new ResultsStore(":memory:");
-    // The full run's survivors need Killer not to kill: it covers nothing here.
-    const r1 = await session(root, store, new Stub("bcdev", new Set(["Other"])));
-    expect(r1.counts.survived).toBeGreaterThan(0);
-    const ev: RunEvent[] = [];
-    const r2 = await session(
-      root,
-      store,
-      new Stub("bcdev", new Set(["Other"])),
-      { skipKnownSurvivors: true, excludeTests: ["Excl Tests.Killer"] },
-      ev,
-    );
-    expect(r2.mutants.filter((m) => m.verdict === "known-survivor")).toHaveLength(
-      r1.counts.survived,
-    );
-    expect(warns(ev)).toEqual([]);
   });
 });
 
