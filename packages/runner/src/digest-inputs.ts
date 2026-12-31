@@ -334,6 +334,10 @@ export interface NotCompared {
   readonly sha256: string;
 }
 
+/** Each package with its reason, for a message. */
+export const namesOfNotCompared = (packages: readonly NotCompared[]): string =>
+  packages.map((p) => `"${p.name}" (${p.id}): ${p.why}`).join("; ");
+
 /** The packages of `now` whose bytes `before` does not hold: each reads as changed, whether it changed or not (R1582). */
 export function describeNotCompared(
   now: readonly NotCompared[],
@@ -342,11 +346,11 @@ export function describeNotCompared(
   const known = new Set(before.map((p) => `${p.id} ${p.sha256}`));
   const moved = now.filter((p) => !known.has(`${p.id} ${p.sha256}`));
   if (moved.length === 0) return undefined;
-  const names = moved.map((p) => `"${p.name}" (${p.id}): ${p.why}`).join("; ");
-  return `a dependency without AL source that cannot be compared with an earlier download, so it counts as changed: ${names} (R1582)`;
+  return `a dependency without AL source that cannot be compared with an earlier download, so it counts as changed: ${namesOfNotCompared(moved)} (R1582; another dependency may have changed too)`;
 }
 
-const BUILD_TIME = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(Z|[+-]\d\d:\d\d)$/;
+/** A real date and time: a placeholder such as year 0001 says nothing about the build. */
+const BUILD_TIME = /^20\d\d-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(Z|[+-]\d\d:\d\d)$/;
 const PACKAGE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const NO_ID = "00000000-0000-0000-0000-000000000000";
 
@@ -365,11 +369,11 @@ function sourceLessLine(
   if (app !== whole) return { why: "it is a Ready-to-Run package" };
   if (!hasNavxShape(whole)) return { why: "it is signed or has an unknown shape" };
   if (!BUILD_TIME.test(soleBuildTimestamp(manifest)?.value ?? "")) {
-    return { why: "its manifest holds no build time" };
+    return { why: "its manifest holds no usable build time" };
   }
   const id = row.packageId?.toLowerCase();
   if (id === undefined || !PACKAGE_ID.test(id) || id === NO_ID) {
-    return { why: "the server's row of the installed app holds no package id" };
+    return { why: "the server's row of the installed app holds no usable package id" };
   }
   try {
     return { line: `e1:${packageContentDigest(whole, what, false)} ${id}` };

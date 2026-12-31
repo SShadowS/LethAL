@@ -7,6 +7,7 @@ import {
   appInputsOfAppJson,
   dependencyFingerprint,
   describeNotCompared,
+  packageContentDigest,
 } from "../src/digest-inputs";
 import type { InstalledPackage } from "../src/harness";
 import { fakeMicrosoftMode } from "./helpers/microsoft-mode";
@@ -43,6 +44,7 @@ const entries = (o: Served) =>
 const served = (o: Served = {}) =>
   new Uint8Array(navxPackage({ id: o.download ?? 1, time: o.download ?? 1, entries: entries(o) }));
 
+const sha = (s: string | Uint8Array) => createHash("sha256").update(s).digest("hex");
 const row = (packageId?: string): InstalledPackage => ({
   version: "1.0.0.0",
   ...(packageId !== undefined ? { packageId } : {}),
@@ -112,20 +114,18 @@ describe("R1582: a dependency without AL source on a BC server", () => {
   });
 
   // Each of these keeps the raw bytes, so two downloads differ, and says why.
+  const NO_TIME = "no usable build time";
+  const NO_ID = "no usable package id";
   const RAW: readonly (readonly [string, Served, InstalledPackage, string])[] = [
-    ["an empty <Build />", { build: "<Build />" }, row(FILE_1), "no build time"],
-    ["no <Build> element", { build: "" }, row(FILE_1), "no build time"],
-    ["an empty Timestamp", { timestamp: "" }, row(FILE_1), "no build time"],
-    ["a Timestamp that is a date only", { timestamp: "2026-12-31" }, row(FILE_1), "no build time"],
-    [
-      "two <Build> elements",
-      { extra: `<Build Timestamp="${T1}" />` },
-      row(FILE_1),
-      "no build time",
-    ],
-    ["a row without a package id", {}, row(), "no package id"],
-    ["a package id of zeros", {}, row("00000000-0000-0000-0000-000000000000"), "no package id"],
-    ["a package id that is no GUID", {}, row("1"), "no package id"],
+    ["an empty <Build />", { build: "<Build />" }, row(FILE_1), NO_TIME],
+    ["no <Build> element", { build: "" }, row(FILE_1), NO_TIME],
+    ["an empty Timestamp", { timestamp: "" }, row(FILE_1), NO_TIME],
+    ["a Timestamp that is a date only", { timestamp: "2026-12-31" }, row(FILE_1), NO_TIME],
+    ["a placeholder Timestamp", { timestamp: "0001-01-01T00:00:00Z" }, row(FILE_1), NO_TIME],
+    ["two <Build> elements", { extra: `<Build Timestamp="${T1}" />` }, row(FILE_1), NO_TIME],
+    ["a row without a package id", {}, row(), NO_ID],
+    ["a package id of zeros", {}, row("00000000-0000-0000-0000-000000000000"), NO_ID],
+    ["a package id that is no GUID", {}, row("1"), NO_ID],
   ];
   for (const [label, o, installed, why] of RAW) {
     test(`${label}: not comparable, so two downloads differ and the package is named`, async () => {
@@ -188,6 +188,15 @@ describe("R1582: a dependency without AL source on a BC server", () => {
     expect(y.notCompared).toEqual([]);
     // The line is the raw sha256, as before R1582: no installed package id moves it.
     expect((await walk(a, row(FILE_2))).fp).toBe(x.fp);
+    const base = fakeMicrosoftMode();
+    const system = base.kind === "bytes" ? await base.readSystem() : undefined;
+    if (!(system instanceof Uint8Array)) throw new Error("the fake serves no System package");
+    const lines = [
+      `P content c1:${packageContentDigest(Buffer.from(system), "System")}`,
+      `X ${DEP} ${sha(a)}`,
+      `X ${OTHER} ${sha(other)}`,
+    ];
+    expect(x.fp).toBe(sha(lines.sort().join("\n")));
   });
 
   test("al-runner's folder mode keeps the raw bytes of a package without source", async () => {
@@ -198,7 +207,6 @@ describe("R1582: a dependency without AL source on a BC server", () => {
     ];
     expect(x.fp).not.toBe(y.fp);
     expect(y.notCompared).toEqual([]);
-    const sha = (s: string | Uint8Array) => createHash("sha256").update(s).digest("hex");
     const lines = [
       "K folder",
       `X ${DEP} ${sha(served({ download: 1 }))}`,

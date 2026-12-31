@@ -343,6 +343,7 @@ import {
   dependencyFingerprint,
   describeNotCompared,
   installedExclusions,
+  namesOfNotCompared,
   packageFolderReader,
   publishedPackageReader,
   readAppJsonId,
@@ -12334,7 +12335,11 @@ async function runSessionBody(
             : prior.testAppDeps === null
               ? "it recorded no dependency fingerprint (it ran before R496, or its fingerprint could not be taken)"
               : prior.testAppDeps !== historyTestApp.deps
-                ? `the test app's dependencies changed (${prior.testAppDeps}, now ${historyTestApp.deps}) (or LethAL changed how it fingerprints System, R1230: a run recorded before it cannot be resumed; start a fresh run). A dependency without AL source that was built again counts as changed, whatever changed in it (R1582)`
+                ? `the test app's dependencies changed (${prior.testAppDeps}, now ${historyTestApp.deps}) (or LethAL changed how it fingerprints System, R1230: a run recorded before it cannot be resumed; start a fresh run). A dependency without AL source that was built again counts as changed, whatever changed in it (R1582)${
+                    historyTestApp.notCompared === undefined
+                      ? ""
+                      : `. These hold no AL source and cannot be compared with an earlier download, which alone can be the reason: ${namesOfNotCompared(historyTestApp.notCompared)}`
+                  }`
                 : undefined;
       if (reason !== undefined) {
         throw new TestAppRepublishedError(

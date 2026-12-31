@@ -142,7 +142,7 @@ keep a file of equivalence marks, check each mark against the new report, and th
   `lethal verify` refused it, and it lent nothing to a later run. The verdicts were right. LethAL now compares the package's
   contents, its build time and the package id of the installed app. All three must be equal, so a dependency that was built again
   counts as changed, even when nothing in it changed. When the build time or the id is missing, the package still counts as changed
-  every time, and the warning and the refusal now name it and say why.
+  every time, and the refusal of `--resume` now names it and says why; so does the warning, when the run itself saw it change.
 - **A `--progress-out` file of a run with equivalence marks follows our stream schema again** (R1576). The `run-configured` event
   carried all marks in a field that `schemas/stream-v1.schema.json` does not allow. The event no longer has it; the report lists the
   marks as before.

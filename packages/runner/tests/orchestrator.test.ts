@@ -14240,7 +14240,7 @@ describe("runSession — Layer 5C-B1 Task 8: publish fence + op-gated release (d
         expect(r.outcome).not.toBeInstanceOf(Error);
         unproven(r);
         expect(r.digestWarning).toHaveLength(1);
-        const cause = `"${DEP.name}" (${DEP.id}): its manifest holds no build time`;
+        const cause = `"${DEP.name}" (${DEP.id}): its manifest holds no usable build time`;
         expect(r.digestWarning[0]).toContain(cause);
         r.store.close();
         const got = await consumers(hiding("<Build />"), hiding("<Build />"));
@@ -14248,6 +14248,24 @@ describe("runSession — Layer 5C-B1 Task 8: publish fence + op-gated release (d
         const refused = (got.resume.outcome as Error).message;
         expect(refused).toContain(cause);
         expect(refused).not.toContain("another build of the test app");
+      });
+      // A hook session reads its dependencies once, so nothing differs until a later resume: that refusal names the package.
+      test("R1582: a hook session with such a dependency is refused at --resume with the package named", async () => {
+        const hook = (download: number) =>
+          session("H", "one", {
+            dep: { pre: depPkg("one"), post: hidden(download, "<Build />") },
+          });
+        const got = await consumers(hook(1), hook(2));
+        lendsNothing(got);
+        const refused = (got.resume.outcome as Error).message;
+        expect(refused).toContain("the test app's dependencies changed");
+        expect(refused).toContain(
+          `which alone can be the reason: "${DEP.name}" (${DEP.id}): its manifest holds no usable build time`,
+        );
+        // Control: with a build time the same session lends.
+        const built = (download: number) =>
+          session("H", "one", { dep: { pre: depPkg("one"), post: hidden(download, BUILT) } });
+        lendsAll(await consumers(built(1), built(2)));
       });
 
       // T8: a hook session's fingerprint is taken after the hook it awaited.
