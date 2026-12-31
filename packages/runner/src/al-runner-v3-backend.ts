@@ -136,6 +136,7 @@ import {
 import {
   type V3ContractResult,
   runV3ContractProbe,
+  runsLeftOutTests,
   v3ContractRefusals,
   v3ContractSummary,
   v3DefectWarnings,
@@ -1569,6 +1570,11 @@ export interface L5BaselineState {
   readonly rows: readonly (readonly [number, readonly V3Row[]])[];
   readonly seed: number | null;
   readonly sidecarSha256: string | null;
+  /** R1433: the tests that ran out of time and are not in `rows`, and the limit they reached. Absent: none. */
+  readonly leftOut?: {
+    readonly limitSeconds: number;
+    readonly tests: readonly (readonly [number, readonly string[]])[];
+  };
 }
 
 /** PR-21: a stored state read back, or `undefined` when it is not one (never a partial one). */
@@ -1585,6 +1591,14 @@ export function parseL5State(x: unknown): L5BaselineState | undefined {
       const row = r as Record<string, unknown> | null;
       if (row === null || typeof row.method !== "string" || typeof row.status !== "string")
         return undefined;
+    }
+  }
+  if (s.leftOut !== undefined) {
+    const o = s.leftOut as { limitSeconds?: unknown; tests?: unknown } | null;
+    if (typeof o?.limitSeconds !== "number" || !Array.isArray(o.tests)) return undefined;
+    for (const e of o.tests as unknown[]) {
+      if (!Array.isArray(e) || typeof e[0] !== "number" || !Array.isArray(e[1])) return undefined;
+      if ((e[1] as unknown[]).some((n) => typeof n !== "string")) return undefined;
     }
   }
   return s as unknown as L5BaselineState;
@@ -2271,6 +2285,8 @@ export function v3CallArgv(a: {
   readonly testDir: string;
   /** R857: the one test to run alone (`Codeunit<ID>.<Method>`), in place of the whole codeunit. */
   readonly onlyTest?: string;
+  /** R1433: tests of the codeunit (`Codeunit<ID>.<Method>`) that do not run. Absent or empty: not passed. */
+  readonly leftOut?: readonly string[];
   /** R890: `--isolation` value. Absent: `"test"`. */
   readonly isolation?: "test" | "codeunit";
   /** R907: `--skip-after-timeout`, right after the stop pair. Absent: not passed. */
@@ -2288,6 +2304,7 @@ export function v3CallArgv(a: {
     ...(a.onlyTest !== undefined
       ? ["--test-exact", a.onlyTest, "--run-selected-only"]
       : ["--codeunit", String(a.codeunitId)]),
+    ...(a.leftOut ?? []).flatMap((n) => ["--exclude-test-exact", n]),
     "--package-cache",
     a.packagesDir,
     "--bc-version",
@@ -6259,6 +6276,86 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     const m = new Map<number, TestMethodRef[]>();
     for (const t of suite) m.set(t.codeunitId, [...(m.get(t.codeunitId) ?? []), t]);
     this.suitePerCodeunit = m;
+    if (this.beforeTimedOut !== undefined) this.beforeTimedOut = { ...this.beforeTimedOut, suite };
+  }
+
+  /**
+   * R1433: per codeunit, the tests (`Codeunit<id>.<method>`) that ran out of time at this batch's baseline. While it is
+   * set, `discovered` and `suitePerCodeunit` do not hold them, so every rule below reads the codeunit as if it did not
+   * have the test, and every request and process leaves it out by its exact name. The baseline rows come from a run with
+   * the same gap, so the tests that stay start from the same state as in a mutant's request.
+   */
+  private timedOut: ReadonlyMap<number, readonly string[]> = new Map();
+  /** R1433: what `timedOut` took the tests out of; put back for the next batch. */
+  private beforeTimedOut:
+    | { readonly suite: readonly TestMethodRef[]; readonly discovered: readonly TestMethodRef[] }
+    | undefined;
+  /** R1433: the baseline's time limit, in seconds, that the tests of `timedOut` reached. */
+  private timedOutLimit: number | undefined;
+
+  private leaveOut(out: ReadonlyMap<number, readonly string[]>): void {
+    const before = this.beforeTimedOut ?? {
+      suite: [...this.suitePerCodeunit.values()].flat(),
+      discovered: this.discovered,
+    };
+    this.takeAllBack();
+    const gone = new Set([...out.values()].flat().map((n) => n.toLowerCase()));
+    const stays = (t: TestMethodRef) =>
+      !gone.has(`Codeunit${t.codeunitId}.${t.method}`.toLowerCase());
+    this.useDiscoveredTests(before.discovered.filter(stays));
+    this.useSessionTests(before.suite.filter(stays));
+    this.beforeTimedOut = before;
+    this.timedOut = out;
+  }
+
+  private takeAllBack(): void {
+    const before = this.beforeTimedOut;
+    this.beforeTimedOut = undefined;
+    this.timedOut = new Map();
+    if (before === undefined) return;
+    this.useDiscoveredTests(before.discovered);
+    this.useSessionTests(before.suite);
+  }
+
+  /** R1433: the field of an entry of `cu`, or of a whole request (`cu` absent: every codeunit's). */
+  private exactlyLeftOut(cu?: number): { readonly excludeTestsExact?: readonly string[] } {
+    const names = cu === undefined ? [...this.timedOut.values()].flat() : this.timedOut.get(cu);
+    return names === undefined || names.length === 0 ? {} : { excludeTestsExact: names };
+  }
+
+  /** R1433: see `ExecutionBackend.leaveOutTimeouts`. */
+  leaveOutTimeouts(limitMs: number): {
+    readonly leftOut: readonly string[];
+    readonly again: ReadonlySet<number>;
+    readonly limitSeconds: number;
+  } {
+    const again = new Set<number>();
+    const limitSeconds = stopSecondsOf(limitMs);
+    // One-shot sessions are not touched: there a time-out costs its time and ends nothing.
+    if (this.inBaseline && this.entries && !runsLeftOutTests(this.build?.version ?? "")) {
+      const out = new Map(this.timedOut);
+      for (const [cu, rows] of [...this.baselineRows]) {
+        // A test that runs alone (R857) is in no request but its own, and no mutant plan holds a test that is not green.
+        if (cu < 0 || this.perTest(cu) || out.has(cu)) continue;
+        const names = rows.filter(isTimeoutRow).map((r) => `Codeunit${cu}.${r.method}`);
+        if (names.length === 0) continue;
+        out.set(cu, names);
+        if (names.length < rows.length) again.add(cu); // al-runner refuses a call that selects no test
+        // The rows of the first run are no yardstick: later tests started from what the stopped one had left behind.
+        this.baselineRows.delete(cu);
+        this.baselineSource.delete(cu);
+        this.baselineRefused.delete(cu);
+        this.daemonBaseline.delete(cu);
+        this.oneShotKept.delete(cu);
+        this.speculative?.calls.delete(cu);
+        for (const l of this.laneList) l.rowsByCodeunit.delete(cu);
+      }
+      if (out.size > this.timedOut.size) {
+        this.leaveOut(out);
+        this.timedOutLimit = limitSeconds;
+      }
+    }
+    return { leftOut: [...this.timedOut.values()].flat(), again, limitSeconds };
   }
 
   /** PR-99: every lane's stored kill pairs (an owner call between phases). */
@@ -6830,6 +6927,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   /** C2 and R349: every field derived from the deployed layout or the active mutant. */
   private resetLayoutState(): void {
     for (const l of this.laneList) l.resetLayout();
+    this.takeAllBack(); // R1433: the next batch's baseline runs every test again
     this.coverageIndex = undefined;
     this.sleepIndex = undefined;
     this.proof = undefined;
@@ -7710,7 +7808,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       let answer: Awaited<ReturnType<AlRunnerServer["runEntries"]>>;
       try {
         answer = await daemon.server.runEntries(
-          batchBody(lane.requestBase(mode), excludeTests, ask),
+          { ...batchBody(lane.requestBase(mode), excludeTests, ask), ...this.exactlyLeftOut() },
           v3CallDeadlineMs(stopSeconds, totalTests),
         );
       } catch (err) {
@@ -9423,7 +9521,9 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     const argv = v3CallArgv({
       alRunnerPath: absToolPath(this.cfg.alRunnerPath),
       codeunitId: o.id,
-      ...(o.onlyTest !== undefined ? { onlyTest: o.onlyTest } : {}),
+      ...(o.onlyTest !== undefined
+        ? { onlyTest: o.onlyTest }
+        : { leftOut: this.timedOut.get(o.id) ?? [] }), // R1433
       // R890, R896: per codeunit, so every caller (`callCodeunit`, `speculateBaseline`,
       // `fillIsolatedBaseline`) sends the mode its codeunit is on.
       ...(this.isolationOf(o.id) === "method" ? { isolation: "codeunit" as const } : {}),
@@ -9677,6 +9777,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       recheckReusedBaseline: no("recheckReusedBaseline"),
       chooseIsolation: no("chooseIsolation"),
       aloneReach: no("aloneReach"),
+      leaveOutTimeouts: no("leaveOutTimeouts"),
       // PR-99 (§2.1): a lane prefetches its own unit's covered mutants on its own daemon.
       prefetchMutants: (plans, opts) => b.prefetchMutantsOn(lane, plans, opts),
       leftOutOf: (id) => b.leftOutOf(id), // R1453: the records are the batch's
@@ -11314,6 +11415,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     // Step 0b's body: the batch shape plus `strictOrder`, NEVER `runSelectedOnly`.
     const body = {
       ...batchBody(lane.requestBase(mode), complement, false),
+      ...this.exactlyLeftOut(),
       strictOrder: true,
     };
     const tests = kept.reduce((n, cu) => n + (this.testsPerCodeunit.get(cu) ?? 1), 1);
@@ -12025,7 +12127,32 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       rows: [...this.baselineRows.entries()].map(([k, rows]) => [k, rows]),
       seed: this.observedSeed ?? null,
       sidecarSha256: (await this.loadedSidecarSha()) ?? null,
+      ...(this.timedOut.size > 0 && this.timedOutLimit !== undefined
+        ? { leftOut: { limitSeconds: this.timedOutLimit, tests: [...this.timedOut] } }
+        : {}),
     };
+  }
+
+  /**
+   * R1433: a stored baseline that left out tests is checked with the same tests left out, and only under the time limit
+   * they reached: with another limit they may end in time, so the baseline runs again.
+   */
+  async recheckReusedBaseline(
+    state: unknown,
+    storedCoverage: ReadonlyMap<string, string>,
+    timeoutMs: number,
+  ): Promise<string | undefined> {
+    const out = parseL5State(state)?.leftOut;
+    if (out !== undefined) {
+      const now = stopSecondsOf(timeoutMs);
+      if (out.limitSeconds !== now)
+        return `the time limit (${out.tests.flatMap(([, names]) => names).join(", ")} reached the limit of ${out.limitSeconds} s then, and the limit is ${now} s now)`;
+      this.leaveOut(new Map(out.tests));
+      this.timedOutLimit = now;
+    }
+    const why = await this.recheckStoredRows(state, storedCoverage, timeoutMs);
+    if (why !== undefined && out !== undefined) this.takeAllBack();
+    return why;
   }
 
   /**
@@ -12039,7 +12166,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
    * Only a session whose every codeunit is a plain serve codeunit reuses (no test alone, no
    * one-shot codeunit, no method isolation): those re-run, by name.
    */
-  async recheckReusedBaseline(
+  private async recheckStoredRows(
     state: unknown,
     storedCoverage: ReadonlyMap<string, string>,
     timeoutMs: number,
@@ -13402,7 +13529,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         blocker === undefined
           ? `; with no "alRunnerV3.transport" key the default would re-run this session one-shot instead (R786)`
           : named.bad !== undefined && isTimeoutRow(named.bad)
-            ? '. The test reaches the time limit without any mutant. Way out: start a new run that leaves its test file out, with --tests-only <glob> for the files to keep. A mutant that only a left-out test kills is then not killed (survived or no-coverage), so if that file holds tests you need, move this test to a file of its own first. Or set "alRunnerV3.transport" to "one-shot", which is slower. --exclude-test is refused on al-runner-v3 (R1433)'
+            ? '. The test reaches the time limit without any mutant. LethAL leaves out the tests that do so in the first baseline run (not on an al-runner before 2026-12-02, which runs a left-out test all the same); this one did so in a later run. Way out: start a new run that leaves its test file out, with --tests-only <glob> for the files to keep. A mutant that only a left-out test kills is then not killed (survived or no-coverage), so if that file holds tests you need, move this test to a file of its own first. Or set "alRunnerV3.transport" to "one-shot", which is much slower: every mutant can wait for the limit again (about 140 s per mutant in a small example with a limit of 60 s). --exclude-test is refused on al-runner-v3 (R1433)'
             : "";
       throw new AlRunnerV3EntriesRefusedError(
         "al-runner-v3-entries-warmup-dirty",
@@ -13651,6 +13778,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         resources: e.resources,
         test: e.test,
         ...(e.excludeTests !== undefined ? { excludeTests: e.excludeTests } : {}),
+        ...this.exactlyLeftOut(e.codeunit),
         ...(stop ? { stopGroup: e.id } : {}),
       })),
     };
@@ -16269,6 +16397,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       ...lane.requestBase(mode),
       test: one?.test ?? `Codeunit${cu}.`,
       ...(excludeTests !== undefined ? { excludeTests } : {}),
+      ...this.exactlyLeftOut(cu),
       ...coverageFields(coverage),
     };
     let answer: Awaited<ReturnType<AlRunnerServer["runEntries"]>>;

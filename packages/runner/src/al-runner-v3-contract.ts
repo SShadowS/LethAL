@@ -2957,6 +2957,18 @@ export function beforeStaleBufferFix(version: string): boolean {
   return alpha < 18 || (alpha === 18 && (m[2] === undefined || m[2] < "20261228"));
 }
 
+/**
+ * R1433: does this build still RUN a test it is told to leave out? Every build before al-runner 10618714b (2026-12-01
+ * 23:29Z) does: it only hides the row (R1094). The release alpha.16 has the fix; a dated alpha.16 build has it from
+ * 20261202. A version line that cannot be read is not older.
+ */
+export function runsLeftOutTests(version: string): boolean {
+  const m = /\b3\.0\.0-alpha\.(\d+)(?:\+(?:edge|main)\.(\d{8}))? \(/.exec(version);
+  if (m === null) return false;
+  const alpha = Number(m[1]);
+  return alpha < 16 || (alpha === 16 && m[2] !== undefined && m[2] < "20261202");
+}
+
 /** R1201: BC passes the test. A raise with BC's stale-record text is known on an older build; any other row is `diverged`. */
 export function judgeStaleBuffer(
   a: StopAnswer,

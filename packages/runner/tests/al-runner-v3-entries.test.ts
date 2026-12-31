@@ -705,7 +705,10 @@ function fakeServe(script: ServeScript = {}) {
           } else {
             const cu = cuOf(body.test);
             selected = new Set([cu]);
-            const rs = picked(cu, body.test, body.excludeTests, rowsOf(onDisk, cu));
+            const exact = (body.excludeTestsExact as string[] | undefined) ?? []; // R1433
+            const rs = picked(cu, body.test, body.excludeTests, rowsOf(onDisk, cu)).filter(
+              (r) => !exact.includes(`Codeunit${cu}.${r.method}`),
+            );
             for (const r of rs) lines.push(testLine(cu, r));
             count(rs);
             if (asksCoverage) {
@@ -6077,15 +6080,22 @@ describe("R1433: a test that times out at baseline is left out, and the run goes
           ? { method, status: "error" as const, notRun: true, message: TIMEOUT_1S }
           : { method, status: "pass" as const },
       );
-  type Rerun = {
-    rerunWithoutTimeouts?: (o: RunOpts) => Promise<{ readonly leftOut: readonly TestMethodRef[] }>;
-  };
   /** The session's order: the whole baseline, then the second run, both inside the baseline phase. */
   const twoBaselines = async (r: Rig) => {
-    const first = await baseline(r.b, SUITE_MID);
     r.b.baselinePhase(true);
     try {
-      return { first, second: await (r.b as unknown as Rerun).rerunWithoutTimeouts?.(OPTS) };
+      await r.b.activate(null);
+      const first: TestVerdict[] = [];
+      for (const t of SUITE_MID) first.push(await r.b.run(t, OPTS));
+      const second = r.b.leaveOutTimeouts(OPTS.timeoutMs);
+      const again: TestVerdict[] = [];
+      for (const t of SUITE_MID)
+        if (
+          second.again.has(t.codeunitId) &&
+          !second.leftOut.includes(`Codeunit${t.codeunitId}.${t.method}`)
+        )
+          again.push(await r.b.run(t, OPTS));
+      return { first, second, again };
     } finally {
       r.b.baselinePhase(false);
     }
@@ -6095,7 +6105,13 @@ describe("R1433: a test that times out at baseline is left out, and the run goes
     const base = await twoBaselines(r);
     const sentBefore = r.serve.requests.length;
     const err = await r.b
-      .prefetchMutants(plans(["M0001", "M0002"], [ref("A"), ref("BB"), ref("C", CU2)]))
+      .prefetchMutants(
+        plans(
+          ["M0001", "M0002"],
+          // as in a session: only a test that passed covers a mutant
+          SUITE_MID.filter((_, i) => base.first[i]?.outcome === "pass"),
+        ),
+      )
       .then(() => undefined)
       .catch((e: unknown) => e);
     const entries = r.serve.requests
@@ -6105,9 +6121,10 @@ describe("R1433: a test that times out at baseline is left out, and the run goes
   };
 
   test("a mid test: the warm-up and the mutant requests go on without it, and it alone is left out", async () => {
-    const { r, second, err, entries } = await mutantRun(withSlow("B"));
+    const { r, second, again, err, entries } = await mutantRun(withSlow("B"));
     expect(err).toBeUndefined();
-    expect(second?.leftOut).toEqual([ref("B")]);
+    expect(second.leftOut).toEqual([`Codeunit${CU}.B`]);
+    expect(again.map((v) => v.outcome)).toEqual(["pass", "pass"]);
     const mine = entries.filter((e) => String(e.test) === `Codeunit${CU}.`);
     expect(mine.length).toBeGreaterThan(1); // the warm-up and the mutants
     // Exact: `excludeTests` matches a part of a name and would take BB too.
@@ -6133,7 +6150,7 @@ describe("R1433: a test that times out at baseline is left out, and the run goes
   test("time-outs in two codeunits, and two in one, are all left out before one second run each", async () => {
     const { r, second, err, entries } = await mutantRun(withSlow("A", "B", "D"));
     expect(err).toBeUndefined();
-    expect(second?.leftOut).toEqual([ref("A"), ref("B"), ref("D", CU2)]);
+    expect(second.leftOut).toEqual([`Codeunit${CU}.A`, `Codeunit${CU}.B`, `Codeunit${CU2}.D`]);
     expect(r.one.calls.filter((c) => c.includes("--exclude-test-exact"))).toHaveLength(2);
     const sent = (cu: number) =>
       entries.filter((e) => String(e.test) === `Codeunit${cu}.`).map((e) => e.excludeTestsExact);
@@ -6144,7 +6161,8 @@ describe("R1433: a test that times out at baseline is left out, and the run goes
   test("every test of a codeunit times out: no second run of it, and no later request names it", async () => {
     const { r, second, err, entries } = await mutantRun(withSlow("C", "D"));
     expect(err).toBeUndefined();
-    expect(second?.leftOut).toEqual([ref("C", CU2), ref("D", CU2)]);
+    expect(second.leftOut).toEqual([`Codeunit${CU2}.C`, `Codeunit${CU2}.D`]);
+    expect(second.again.size).toBe(0);
     // al-runner refuses a call that selects no test, so nothing is asked of this codeunit again.
     expect(r.one.calls.filter((c) => c.includes("--exclude-test-exact"))).toEqual([]);
     expect(entries.filter((e) => String(e.test) === `Codeunit${CU2}.`)).toEqual([]);
@@ -6154,18 +6172,17 @@ describe("R1433: a test that times out at baseline is left out, and the run goes
   test("no time-out: no second run, and no request names a left-out test", async () => {
     const { r, second, err, entries } = await mutantRun(withSlow());
     expect(err).toBeUndefined();
-    expect(second?.leftOut ?? []).toEqual([]);
+    expect(second.leftOut).toEqual([]);
     expect(r.one.calls.filter((c) => c.includes("--exclude-test-exact"))).toEqual([]);
     for (const e of entries) expect(e.excludeTestsExact).toBeUndefined();
   });
 
   test("a NEW time-out in the second run stops the run by name, as before", async () => {
     // BB ends only while B runs before it: without B it never ends.
-    const base = withSlow("B");
-    let oneShots = 0;
+    let runs = 0; // of this codeunit, in a process or in the daemon
     const rows: RowsFn = (m, cu, d, n) => {
-      if (d === -1 && cu === CU) oneShots += 1;
-      return (d === -1 && oneShots > 1 ? withSlow("B", "BB") : base)(m, cu, d, n);
+      if (cu === CU) runs += 1;
+      return (runs > 1 ? withSlow("B", "BB") : withSlow("B"))(m, cu, d, n);
     };
     const r = await rig({ suite: SUITE_MID, oneShotRows: rows, serve: { rows } });
     const err = await twoBaselines(r)
