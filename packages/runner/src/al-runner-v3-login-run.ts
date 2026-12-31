@@ -66,12 +66,22 @@ export function guardText(
   return `[lethal] ${LOGIN_GUARD_CODE}: ${checked} test codeunit(s) checked in ${ms} ms; ${parts.length === 0 ? "in every one at least one entry replayed its login" : parts.join("; ")}${nothing ? "; replay did nothing in this run" : ""}; their entries run as usual, a miss costs time and never a verdict (PR-918)`;
 }
 
-/** One line per replay daemon life, at close, from its whole stderr. */
+const COUNTS = ["replayed", "notImaged", "tooLarge", "refused", "noKey"] as const;
+
+/**
+ * One line per replay daemon life, at close, from its whole stderr. al-runner's counts start again at each walk (R1518), so
+ * the last line is no total: a count that fell starts a new stretch, and the stretches' last lines are added. A start that
+ * lowers no count is not seen, so each sum is a lower bound and the text says "at least".
+ */
 export function daemonLifeText(lane: number, stderr: string): string {
   const starts = loginStartsOf(stderr);
-  const last = starts[starts.length - 1];
-  if (last === undefined)
+  if (starts.length === 0)
     return `[lethal] ${LOGIN_DAEMON_CODE}: lane ${lane}: the replay daemon printed no 'login start:' line (PR-918)`;
+  const lasts = starts.filter((s, i) => {
+    const next = starts[i + 1];
+    return next === undefined || COUNTS.some((c) => next[c] < s[c]);
+  });
+  const sum = (c: (typeof COUNTS)[number]): number => lasts.reduce((n, s) => n + s[c], 0);
   const most = Math.max(...starts.map((s) => s.kept));
-  return `[lethal] ${LOGIN_DAEMON_CODE}: lane ${lane}: ${last.replayed} replayed, most recordings kept ${most}, ${last.notImaged} not imaged, ${last.tooLarge} too large, ${last.refused} refused by the gate, ${last.noKey} no key, over ${starts.length} request(s) (PR-918)`;
+  return `[lethal] ${LOGIN_DAEMON_CODE}: lane ${lane}: at least ${sum("replayed")} replayed, most recordings kept ${most}, at least ${sum("notImaged")} not imaged, ${sum("tooLarge")} too large, ${sum("refused")} refused by the gate, ${sum("noKey")} no key, over ${starts.length} request(s) (PR-918)`;
 }

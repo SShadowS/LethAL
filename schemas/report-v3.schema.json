@@ -112,7 +112,8 @@
               "client-suite-restore-failed",
               "prune-audit-mismatch",
               "bc-reach-prune-sampled",
-              "runtime-untested"
+              "runtime-untested",
+              "unjudged-mismatch"
             ]
           }
         },
@@ -2658,6 +2659,24 @@
         }
       }
     },
+    "unjudgedMismatch": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "what"
+        ],
+        "properties": {
+          "batchIndex": {
+            "type": "number"
+          },
+          "what": {
+            "type": "string"
+          }
+        }
+      }
+    },
     "platformArtifactKills": {
       "type": "object",
       "additionalProperties": false,
@@ -2985,6 +3004,60 @@
             "string",
             "null"
           ]
+        }
+      }
+    },
+    "dependencyPackages": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "appRead",
+        "packages"
+      ],
+      "properties": {
+        "appRead": {
+          "type": "boolean"
+        },
+        "packages": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "name",
+              "publisher",
+              "versions",
+              "usedBy"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "publisher": {
+                "type": "string"
+              },
+              "versions": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "usedBy": {
+                "type": "string",
+                "enum": [
+                  "app",
+                  "tests"
+                ]
+              },
+              "sourceSha256": {
+                "type": "string"
+              }
+            }
+          }
         }
       }
     },

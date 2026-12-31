@@ -37,6 +37,10 @@ keep a file of equivalence marks, check each mark against the new report, and th
   optional field, `sourceSha256`. For `lethal.equivalent.json` and `lethal.accepted.json` the report gives the number of entries, how
   many are from another version, and how many do not say (`judgedOn`), and the console prints one line when there are any. An older entry
   counts as "not known". No verdict, score or exit code changes.
+- **`confirm-merge` and `hybrid-merge` name the dependency packages that differ between the al-runner run and the BC run** (R1584):
+  another version, other AL source at the same version, or needed by one run only. The report has a new optional field,
+  `dependencyPackages`, with the packages that the app and its tests need. Microsoft's packages are compared by version only. Nothing is
+  refused, and no verdict changes. An older report says "not known".
 
 ### Changed
 
@@ -139,6 +143,8 @@ keep a file of equivalence marks, check each mark against the new report, and th
   - The line beside the score is new: it counts the survivors by state and says what to do next.
   - The console list of marked survivors is now two lists, "survivors that a test without a verdict reached" and "survivors near a
     test without a verdict". Each is shorter: 20 survivors and 3 tests per survivor, then how many more there are and where every row is.
+  - The caveat and warning `unjudged-mismatch`, with the report field `unjudgedMismatch`, say that LethAL has a bug in working this out.
+    The survivors concerned then read `not-known`; no verdict changes.
 - **al-runner v3: LethAL says why tests that call .NET were not run** (R1585). al-runner refuses them all when it does not know which .NET
   version the BC build uses, for example offline with a cache that lacks one file, or for a build that Microsoft no longer
   publishes. The new warning `al-runner-v3-dotnet-refused` gives the number of tests for each cause and what to do, `notRunCauses.dotnet`

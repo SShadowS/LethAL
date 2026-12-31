@@ -2,7 +2,7 @@
  * PR-906, leg TS (R1453): the two-step send (`LETHAL_V3_PREFETCH_STEPS`) on a real al-runner. The same invented app runs twice
  * on the same build, with the switch unset (`TS-off`) and with `2` (`TS-2`). The leg WRITES the app into its scratch folder,
  * as leg SR does, so there is no `fixtures/` project. Spec: `docs/superpowers/specs/2026-12-16-pr906-two-step-send.md`,
- * section 8. Every figure here was derived by hand from the sources below, before the first run. Not in `V3_GATE_LEGS`.
+ * section 8. Every figure here was derived by hand from the sources below, before the first run.
  */
 import type { V3StepRecord } from "../src/al-runner-v3-two-steps";
 

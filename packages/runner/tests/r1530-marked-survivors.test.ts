@@ -1,7 +1,7 @@
 // R1530 through whole sessions: a survivor is marked as possibly false when a refused test had run code of its procedure
 // before al-runner v3 refused it, or when only tests that ran alone after a refusal cover it. Invented code only.
 // The rig is modeled on r1427-session.
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { join } from "node:path";
 import { isStoppedByEarlierTest } from "../src/al-runner-rows";
 import { V3_NOT_RUN_SUFFIX, onlyAloneNoteOf } from "../src/al-runner-v3-backend";
@@ -14,13 +14,17 @@ import type {
   TestVerdict,
 } from "../src/backend";
 import { changedLineSurvivors, renderChangedLineSurvivors } from "../src/changed-line-survivors";
+import { exitCodeForReport } from "../src/cli";
 import type { MicrosoftMode } from "../src/digest-inputs";
 import type { RunEvent } from "../src/events";
+import { explain } from "../src/explain";
 import { gateMutant } from "../src/hybrid-gate";
+import { toMutationElements } from "../src/mutation-elements";
 import { refusedMarkLines, refusedReach, survivorMark } from "../src/not-run-survivors";
 import { runSession } from "../src/orchestrator";
 import { CAVEAT_INTERPRETATIONS, type SessionReport, renderConsole } from "../src/report";
 import { ResultsStore } from "../src/store";
+import * as unjudgedNs from "../src/unjudged";
 import { servedIsInstalled, testAppJson, testAppPackage } from "./helpers/proven-test-app";
 import { scratchDirs } from "./helpers/scratch";
 
@@ -90,6 +94,8 @@ interface World {
   /** R1583: no green test covers these members. */
   readonly uncovered?: readonly Member[];
   readonly abortAfter?: number;
+  /** R1583: sees each event after the session's own copy took it: the same object, so a change here is one in the report. */
+  readonly onEvent?: (e: RunEvent) => void;
 }
 
 // Without lines, so the triggers are placed by member and not by R975's line rule.
@@ -247,7 +253,7 @@ async function setup() {
       retryStranded: true,
       ...extra,
       backend,
-      emit: [(e: RunEvent) => void events.push(e)],
+      emit: [(e: RunEvent) => void events.push(e), (e: RunEvent) => w.onEvent?.(e)],
     });
     const id = (into.db.query("SELECT MAX(id) AS id FROM runs").get() as { id: number }).id;
     return { report, id, backend, events };
@@ -715,6 +721,93 @@ describe("R1583: a whole session says what stands beside each survivor", () => {
     const doubts = (r: Ran) => r.report.mutants.map((m) => [m.mutantCode, m.unjudged]).sort();
     expect(doubts(resumed)).toEqual(doubts(whole));
     expect(field(resumed)).toEqual(field(whole));
+  });
+
+  const warned = (r: Ran) =>
+    r.events.flatMap((e) =>
+      e.type === "warning" && e.code === "unjudged-mismatch" ? [e.message] : [],
+    );
+  /** What a bug of ours may change: every survivor reads not known, everywhere, and the report and a warning say why. */
+  const onlyTheDoubtMoved = async (wrong: Ran, right: Ran, said: string) => {
+    expect(fixed(wrong)).toEqual(fixed(right));
+    expect(exitCodeForReport(wrong.report)).toBe(exitCodeForReport(right.report));
+    const survivors = wrong.report.mutants.filter((m) => m.verdict === "survived");
+    expect(survivors.length).toBeGreaterThan(0);
+    for (const m of survivors) expect(m.unjudged).toEqual({ state: "not-known" });
+    expect(wrong.report.mutants.filter((m) => m.unjudged !== undefined)).toEqual(survivors);
+    expect(field(wrong)?.unjudged).toEqual({
+      reached: 0,
+      nearby: 0,
+      notKnown: survivors.length,
+      notRunTests: 0,
+      failedTests: 1,
+    });
+    expect(wrong.report.validity.caveats).toContain("unjudged-mismatch");
+    expect(wrong.report.validity.caveats).toContain("survivors-beside-unrun-tests");
+    expect(renderConsole(wrong.report)).toContain("LethAL has a bug");
+    expect(renderConsole(wrong.report)).toContain(said);
+    expect(warned(wrong)).toEqual([expect.stringContaining(said)]);
+    // The other readers.
+    const explained = explain(wrong.report);
+    expect(explained.caveats.map((c) => c.caveat)).toContain("unjudged-mismatch");
+    expect(explained.survivors.map((m) => m.unjudged)).toEqual(
+      survivors.map(() => ({ state: "not-known" })),
+    );
+    const { report: exported } = await toMutationElements(wrong.report, {
+      projectDir: "unused",
+      readSource: async () => CODE_AL,
+      thresholds: { high: 80, low: 60 },
+    });
+    const files = Object.values(exported.files) as {
+      mutants: { status: string; description?: string }[];
+    }[];
+    const alive = files.flatMap((f) => f.mutants.filter((m) => m.status === "Survived"));
+    expect(alive).toHaveLength(survivors.length);
+    for (const m of alive) expect(m.description).toContain("It is not known whether a test");
+  };
+  const FAULT: World = { kills: ["OnModify"], failed: { RefusedToo: ["Price"] } };
+
+  // Red: throw in the fold (no report), or leave out the field, the caveat or the warning that a gate reads.
+  test("a bug of ours in the event does not cost the report", async () => {
+    const s = await setup();
+    const right = await s.run(FAULT);
+    const wrong = await s.run({
+      ...FAULT,
+      onEvent: (e) => {
+        if (e.type === "unjudged-tests") (e.tests as string[])[0] = "Pricing Tests.Another";
+      },
+    });
+    const what =
+      "the unjudged-tests event names 1 test(s), and the baseline has 1 that did not pass, or other ones";
+    expect(wrong.report.unjudgedMismatch).toEqual([{ batchIndex: 0, what }]);
+    await onlyTheDoubtMoved(wrong, right, `batch 0: ${what}`);
+
+    expect(warned(right)).toEqual([]);
+    expect("unjudgedMismatch" in right.report).toBe(false);
+    expect(right.report.validity.caveats).not.toContain("unjudged-mismatch");
+  });
+
+  // No input reaches this: the fold counts the same rows. Red: throw in `buildReport`, or keep the rows as they are.
+  test("rows and counts that do not add up do not cost the report either: the whole run's survivors read not known", async () => {
+    const s = await setup();
+    const right = await s.run(FAULT);
+    const real = unjudgedNs.foldUnjudged;
+    // Loses the state of every survivor, and gives a killed row one.
+    const spy = spyOn(unjudgedNs, "foldUnjudged").mockImplementation((...a) => {
+      const r = real(...a);
+      return {
+        ...r,
+        outcomes: r.outcomes.map(({ unjudged: _lost, ...o }) =>
+          o.verdict === "killed" ? { ...o, unjudged: { state: "nearby" as const } } : o,
+        ),
+      };
+    });
+    const wrong = await s.run(FAULT).finally(() => spy.mockRestore());
+    const { survived, killed } = right.report.counts;
+    const what = `${survived} survivor(s), but ${killed} with an unjudged state and 0 without doubt`;
+    expect(survived).not.toBe(killed);
+    expect(wrong.report.unjudgedMismatch).toEqual([{ what }]);
+    await onlyTheDoubtMoved(wrong, right, `the whole run: ${what}`);
   });
 });
 

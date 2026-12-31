@@ -981,6 +981,51 @@ describe("--changed-tests, a whole session", () => {
     ]);
   });
 
+  test("a stop after the first measured mutant: it keeps its answer, and the rest is not known, never lost", async () => {
+    const w = await world();
+    const all = (p: Proc) => w.full.mutants.filter((m) => m.procedureName === p).length;
+    const [asked, held] = [all("Lost"), all("Held")];
+    expect(asked).toBeGreaterThan(1);
+    await w.tests({ T: 2, N: 1 });
+    let stop = () => {};
+    const registerStopSignal = (first: () => void) => {
+      stop = first;
+      return () => {};
+    };
+    // In the second mutant: a stop leaves out the mutant it meets.
+    const inTheSecond = (_method: string, b: Stub) => {
+      if (b.ran.at(-1)?.filter((r) => r === "T@Lost").length === 2) stop();
+    };
+    const T: Behaviour = { enters: ["Lost", "Open"], kills: [] };
+    const { report } = await w.run({ ...BEFORE, T }, { ...flag, registerStopSignal }, inTheSecond);
+    expect(report.mutants.map((m) => `${m.procedureName} ${m.verdict}`)).toEqual(["Lost survived"]);
+    const c = report.changedTests;
+    expect(c?.older?.kills).toEqual({
+      all: asked + held,
+      held,
+      heldApart: 0,
+      killed: 0,
+      lost: 1,
+      inDoubt: 0,
+      notKnown: asked - 1,
+    });
+    expect(c?.older?.notKnown.map((r) => r.why)).toEqual(
+      Array(asked - 1).fill(LEDGER_WHY.notMeasured),
+    );
+    // Planned, and never run: no answer, and the text names each as not known.
+    const open = c?.planned.plan?.reached.length;
+    expect(open).toBe(all("Open"));
+    expect(c?.answers).toEqual([]);
+    expect(exitCodeForReport(report)).toBe(7);
+    const text = renderConsole(report);
+    expect(text).toContain(`0 not reached in this run, ${open} not known:`);
+    expect(text).toContain(RUN_AGAIN);
+    expect(text).not.toContain("--resume");
+    expect(w.store.finishedRuns(String(w.store.getRun(1)?.projectPath), "al-runner-v3")).toEqual([
+      1,
+    ]);
+  });
+
   test("a compiler that changes while the tests are tried out: no plan on the older kills", async () => {
     const w = await world();
     await w.tests({ T: 2, N: 1 });

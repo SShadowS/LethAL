@@ -1,18 +1,27 @@
 // R1583: what each survivor's row says about a baseline test that judged no mutant. The whole-session tests are in
 // r1530-marked-survivors.test.ts, beside the rig they need. Invented names only.
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { MutantManifestEntry } from "@lethal/schemata";
 import { V3_NOT_RUN_SUFFIX, refusedReachedNoteOf } from "../src/al-runner-v3-backend";
 import type { CoverageMap, TestMethodRef, TestVerdict } from "../src/backend";
 import type { RunEvent } from "../src/events";
-import { type NotRunView, notRunLine, notRunSurvivors } from "../src/not-run-survivors";
-import type { MutantOutcome, SessionOutcome } from "../src/report";
-import { unjudgedSurvivorLines } from "../src/report";
+import { explain } from "../src/explain";
+import {
+  NOT_RECORDED_TEXT,
+  type NotRunView,
+  notRunLine,
+  notRunSurvivors,
+} from "../src/not-run-survivors";
+import type { MutantOutcome, SessionOutcome, SessionReport } from "../src/report";
+import { renderConsole, unjudgedSurvivorLines } from "../src/report";
 import {
   type Unjudged,
   type UnjudgedTestsEvent,
   foldUnjudged,
   readUnjudged,
+  unjudgedMismatchText,
   unjudgedReachOf,
   unjudgedReason,
 } from "../src/unjudged";
@@ -192,8 +201,8 @@ describe("R1583: the fold", () => {
     expect(r.outcomes[0]?.unjudged).toEqual({ state: "reached", failed: ["A.Red"], alsoNearby: 1 });
   });
 
-  // Each on its own: a bug of ours must not read `not-known`.
-  const throws: [string, readonly UnjudgedTestsEvent[], string][] = [
+  // Each on its own: a bug of ours costs no report, and never reads as no doubt or in silence.
+  const wrong: [string, readonly UnjudgedTestsEvent[], string][] = [
     ["no event", [], "no unjudged-tests event"],
     [
       "two events",
@@ -208,18 +217,48 @@ describe("R1583: the fold", () => {
       "has no test 7",
     ],
   ];
-  for (const [what, events, message] of throws) {
-    test(`throws: ${what}`, () => {
-      const fold = () =>
-        foldUnjudged("al-runner-v3", [baselineOf(0, pass, fail, skip)], events, [outcome("M1")]);
-      expect(fold).toThrow(message);
+  for (const [what, events, message] of wrong) {
+    test(`a mismatch: ${what}: every survivor of that batch reads not known, the other batch's does not`, () => {
+      const r = foldUnjudged(
+        "al-runner-v3",
+        [baselineOf(0, pass, fail, skip), baselineOf(1, pass)],
+        events,
+        [outcome("M1"), outcome("M2"), outcome("M3", 0, "killed"), outcome("M1", 1)],
+      );
+      expect(r.mismatches).toEqual([{ batchIndex: 0, what: expect.stringContaining(message) }]);
+      expect(states(r)).toEqual(["not-known", "not-known", undefined, undefined]);
+      expect(r.noDoubt).toBe(1);
+      expect([r.notRunTests, r.failedTests]).toEqual([["A.Skip"], ["A.Red"]]);
     });
   }
-  test("throws: a survivor of a batch without a baseline; a killed row asks for nothing", () => {
-    expect(() => foldUnjudged("al-runner-v3", [], [], [outcome("M1")])).toThrow(
-      "no baseline-batch",
+  test("a mismatch: a survivor of a batch without a baseline; a killed row asks for nothing", () => {
+    const r = foldUnjudged(
+      "al-runner-v3",
+      [baselineOf(1, pass)],
+      [],
+      [outcome("M1"), outcome("M1", 1)],
     );
-    expect(foldUnjudged("al-runner-v3", [], [], [outcome("M1", 0, "error")]).noDoubt).toBe(0);
+    expect(r.mismatches).toEqual([
+      { batchIndex: 0, what: "a survivor, but no baseline-batch-finished event" },
+    ]);
+    expect(states(r)).toEqual(["not-known", undefined]);
+    const dead = foldUnjudged("al-runner-v3", [], [], [outcome("M1", 0, "error")]);
+    expect([dead.noDoubt, dead.mismatches]).toEqual([0, []]);
+  });
+  // Red: blame the batch the event names, which has no rows: the other survivors then read as no doubt.
+  test("a mismatch no batch can be named for: an event of a batch without a baseline: every survivor reads not known", () => {
+    const r = foldUnjudged(
+      "al-runner-v3",
+      [baselineOf(0, pass), baselineOf(1, pass, fail)],
+      [eventOf(1, ["A.Red"], [{ mutantId: "M1", near: [0] }]), eventOf(7, ["A.Red"])],
+      [outcome("M1"), outcome("M1", 1), outcome("M2", 1, "killed")],
+    );
+    expect(r.mismatches).toEqual([
+      { what: "an unjudged-tests event for batch 7, which has no baseline-batch-finished event" },
+    ]);
+    expect(states(r)).toEqual(["not-known", "not-known", undefined]);
+    expect(r.noDoubt).toBe(0);
+    expect(unjudgedMismatchText(r.mismatches)).toStartWith("the whole run: an unjudged-tests");
   });
 });
 
@@ -290,6 +329,19 @@ describe("R1583: a report written before the field (readUnjudged)", () => {
   test("in a new report an old note on a carried row raises no doubt", () => {
     const carried = m(refusedReachedNoteOf(["A.Red"]));
     expect(readUnjudged({ ...green, failedAtBaseline: [] }, carried)).toBe(undefined);
+  });
+
+  // Red: read a missing `notRunAtBaseline` as an empty one. Once the demo report is written anew, take another old report here.
+  test("the committed demo report, written before the field: each survivor reads not known, and no reader fails", () => {
+    const file = join(import.meta.dir, "../../../examples/credit-limit/demo.report.json");
+    const demo = JSON.parse(readFileSync(file, "utf8")) as SessionReport;
+    expect("failedAtBaseline" in demo).toBe(false);
+    const { survivors } = explain(demo);
+    expect(survivors.map((s) => s.unjudged)).toEqual(
+      Array.from({ length: demo.counts.survived }, () => ({ state: "not-known" })),
+    );
+    expect(survivors.length).toBeGreaterThan(0);
+    expect(renderConsole(demo)).toContain(NOT_RECORDED_TEXT);
   });
 });
 

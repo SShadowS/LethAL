@@ -124,11 +124,29 @@ export interface FoldedUnjudged {
   readonly failedTests: readonly string[];
   /** Surviving rows of a batch whose tests all passed. */
   readonly noDoubt: number;
+  /** Empty unless LethAL has a bug here. */
+  readonly mismatches: readonly UnjudgedMismatch[];
 }
+
+/** What did not fit when `unjudged` was worked out: a bug in LethAL. */
+export interface UnjudgedMismatch {
+  /** Every surviving row of this batch reads `not-known`. Absent: no batch can be named, so every surviving row of the run does. */
+  readonly batchIndex?: number;
+  readonly what: string;
+}
+
+/** For the warning and the console. */
+export const unjudgedMismatchText = (mismatches: readonly UnjudgedMismatch[]): string =>
+  mismatches
+    .map(
+      (m) => `${m.batchIndex === undefined ? "the whole run" : `batch ${m.batchIndex}`}: ${m.what}`,
+    )
+    .join("; ");
 
 /**
  * Puts `unjudged` on every surviving row. Call it after every step that changes a verdict. A missing or doubled event, or
- * one whose tests are not exactly the batch's tests that did not pass, throws: read as `not-known` it would hide a bug.
+ * one whose tests are not exactly the batch's tests that did not pass, is a bug of ours. It does not throw: this field moves
+ * no verdict, so it must not cost the report. The rows read `not-known`, and `mismatches` makes the report and a warning say so.
  */
 export function foldUnjudged(
   kind: BackendKind,
@@ -136,8 +154,13 @@ export function foldUnjudged(
   events: readonly UnjudgedTestsEvent[],
   outcomes: readonly SessionOutcome[],
 ): FoldedUnjudged {
-  const bug = (batch: number, what: string) =>
-    new Error(`foldUnjudged: batch ${batch}: ${what} (R1583, a bug)`);
+  const mismatches: UnjudgedMismatch[] = [];
+  const wrong = new Set<number>();
+  const bug = (batchIndex: number, what: string) => {
+    if (!wrong.has(batchIndex)) mismatches.push({ batchIndex, what }); // the first one of a batch is enough
+    wrong.add(batchIndex);
+  };
+  let allWrong = false;
   type Reasons = Map<string, Set<"notRun" | "failed">>;
   const reasonsOf = new Map<number, Reasons>();
   for (const b of baselines) {
@@ -157,15 +180,25 @@ export function foldUnjudged(
     }
   >();
   for (const e of events) {
-    if (reachOf.has(e.batchIndex)) throw bug(e.batchIndex, "two unjudged-tests events");
+    if (reachOf.has(e.batchIndex)) bug(e.batchIndex, "two unjudged-tests events");
     const want = reasonsOf.get(e.batchIndex);
     const got = new Set(e.tests);
-    if (want === undefined || got.size !== want.size || e.tests.some((t) => !want.has(t))) {
-      throw bug(
+    if (want === undefined) {
+      // Which batch it belongs to is not known, so no row can be trusted.
+      allWrong = true;
+      mismatches.push({
+        what: `an unjudged-tests event for batch ${e.batchIndex}, which has no baseline-batch-finished event`,
+      });
+    } else if (got.size !== want.size || e.tests.some((t) => !want.has(t))) {
+      bug(
         e.batchIndex,
-        `the unjudged-tests event names ${got.size} test(s), and the baseline has ${want?.size ?? "no"} that did not pass, or other ones`,
+        `the unjudged-tests event names ${got.size} test(s), and the baseline has ${want.size} that did not pass, or other ones`,
       );
     }
+    const none = e.rows
+      .flatMap((r) => [...(r.reached ?? []), ...(r.near ?? [])])
+      .find((i) => e.tests[i] === undefined);
+    if (none !== undefined) bug(e.batchIndex, `the unjudged-tests event has no test ${none}`);
     reachOf.set(e.batchIndex, {
       tests: e.tests,
       rows: new Map(e.rows.map((r) => [r.mutantId, r])),
@@ -175,26 +208,21 @@ export function foldUnjudged(
   const out = outcomes.map((o) => {
     if (!SURVIVING_VERDICTS.has(o.verdict)) return o;
     const reasons = reasonsOf.get(o.batchIndex);
+    const batch = reachOf.get(o.batchIndex);
     if (reasons === undefined)
-      throw bug(o.batchIndex, "a survivor, but no baseline-batch-finished event");
-    if (reasons.size === 0) {
+      bug(o.batchIndex, "a survivor, but no baseline-batch-finished event");
+    else if (reasons.size > 0 && batch === undefined)
+      bug(o.batchIndex, "a survivor and a test that did not pass, but no unjudged-tests event");
+    if (allWrong || wrong.has(o.batchIndex) || reasons === undefined)
+      return { ...o, unjudged: unjudgedOf(0, 0, [], []) };
+    if (batch === undefined || reasons.size === 0) {
       noDoubt++;
       return o;
     }
-    const batch = reachOf.get(o.batchIndex);
-    if (batch === undefined)
-      throw bug(
-        o.batchIndex,
-        "a survivor and a test that did not pass, but no unjudged-tests event",
-      );
     const row = batch.rows.get(o.mutant.mutantId);
     const reached = row?.reached ?? [];
     const near = row?.near ?? [];
-    const named = (reached.length > 0 ? reached : near).map((i) => {
-      const name = batch.tests[i];
-      if (name === undefined) throw bug(o.batchIndex, `the unjudged-tests event has no test ${i}`);
-      return name;
-    });
+    const named = (reached.length > 0 ? reached : near).flatMap((i) => batch.tests[i] ?? []);
     const because = (why: "notRun" | "failed") =>
       named.filter((t) => reasons.get(t)?.has(why) === true);
     return {
@@ -209,6 +237,7 @@ export function foldUnjudged(
     outcomes: out,
     notRunTests: [...notRunTests].sort(),
     failedTests: [...failedTests].sort(),
+    mismatches,
     noDoubt,
   };
 }

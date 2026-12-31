@@ -23,6 +23,7 @@ import type {
 import type { LethalBuild } from "./build-info";
 import { type ChangedTestsRecord, RUN_AGAIN, changedTestsLines } from "./changed-tests-report";
 import type { ConfirmRecord } from "./confirm";
+import type { DependencyPackages } from "./dependency-packages";
 import type { DependencyReportSourceRecord } from "./dependency-report-source";
 import { type DotnetRefusalGroup, dotnetCauseText } from "./dotnet-refusal";
 import {
@@ -70,7 +71,12 @@ import {
   TESTPAGE_REFUSED_DIAGNOSIS,
 } from "./testpage-unsupported";
 import { TIER_SLOWDOWN_REASON_PREFIX } from "./tier-slowdown";
-import { type Unjudged, unjudgedWhy } from "./unjudged";
+import {
+  type Unjudged,
+  type UnjudgedMismatch,
+  unjudgedMismatchText,
+  unjudgedWhy,
+} from "./unjudged";
 import { unreachedTableLine } from "./unreached-table";
 
 export type { BatchArtifact };
@@ -415,7 +421,9 @@ export type Caveat =
   // PR-671 §9: some walk stopped at c(r), so its survivor rests on a sampled audit (residual risk A).
   | "bc-reach-prune-sampled"
   // R584: the target's `app.json` names a `runtime` below 17.0. From the warning itself: no field.
-  | "runtime-untested";
+  | "runtime-untested"
+  // R1583: LethAL has a bug in what it says about the survivors a test without a verdict could have killed.
+  | "unjudged-mismatch";
 
 /**
  * R403 phase C: one test the arm filter dealt with, as `SessionReport.excludedTests` lists it.
@@ -1274,6 +1282,16 @@ export const CAVEAT_INTERPRETATIONS: Record<Caveat, Interpretation> = {
       "caveat does not prove 17.0 or newer: a `runtime` that is missing or unreadable raises a notice in the run and no " +
       "caveat, and older LethAL versions never looked.",
     basis: "R584",
+  },
+  "unjudged-mismatch": {
+    meaning:
+      "LethAL has a bug: what it recorded about the baseline tests that judged no mutant does not fit together, so it cannot say " +
+      "which survivors such a test could have killed. `unjudgedMismatch` names the batch and what did not fit. Every surviving row " +
+      "of that batch, or of the whole run when no batch is named, has `unjudged` with the state `not-known`. Please report it.",
+    entailedNegative:
+      "Not a claim that any verdict or the score is wrong: the field `unjudged` changes neither. The rows of the other batches are " +
+      "not affected.",
+    basis: "R1583",
   },
 };
 
@@ -2468,6 +2486,11 @@ export interface SessionReport {
    */
   readonly survivorsBesideUnrunTests?: NotRunSurvivors;
   /**
+   * R1583: what did not fit when `MutantOutcome.unjudged` was worked out (caveat and warning `unjudged-mismatch`): a bug in
+   * LethAL. The surviving rows of the named batch, or of the whole run, read `not-known`. Absent: everything fitted.
+   */
+  readonly unjudgedMismatch?: readonly UnjudgedMismatch[];
+  /**
    * R72: KILLED mutants whose site carries a recognised platform kill mechanism, or (R1121) whose
    * killing failure text matches a `PLATFORM_FAILURE_TEXT_MECHANISMS` entry — a SCREEN over the
    * kills, not a classification of them. See `CAVEAT_INTERPRETATIONS["platform-artifact-kills"]`
@@ -2719,6 +2742,15 @@ export interface SessionReport {
    * another `sourceSha256`, a `null` and an absence. Absent on a report from before R1574.
    */
   readonly lethal?: LethalBuild;
+  /**
+   * The packages that the test app and the app under test need, directly or through another package, with the version
+   * this run used. `confirm-merge` and `hybrid-merge` name the ones that differ between the two runs, and refuse
+   * nothing. Microsoft's packages are compared by version only. For the others the AL source files are compared too, when
+   * both packages hold them; a change in a layout, a permission file or the manifest alone is not seen. Absent when the
+   * run could not prove which test app it ran or could not read a package, when the check after the last test
+   * warned `installed-apps-changed-during-run`, and on an older report: "not known".
+   */
+  readonly dependencyPackages?: DependencyPackages;
   /**
    * PR-558 (N9): `alSourceSetSha256` (published-test-app.ts) over the local test folder's .al files: a CONTENT set,
    * paths ignored, so it compares with `publishedTestAlSetSha256`. Absent when the folder could not be read.
@@ -4246,10 +4278,21 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
   }
   // R1583: every survivor has a state, or its batch had no such test. That the state is right is the fold's to check.
   const withState = mutants.filter((m) => m.unjudged !== undefined).length;
-  if (withState + input.survivorsWithoutDoubt !== counts.survived + counts.knownSurvivors) {
-    throw new Error(
-      `buildReport: ${counts.survived + counts.knownSurvivors} survivor(s), but ${withState} with an unjudged state and ${input.survivorsWithoutDoubt} without doubt (R1583, a bug)`,
-    );
+  const surviving = counts.survived + counts.knownSurvivors;
+  let unjudgedMismatch = input.unjudgedMismatch;
+  if (withState + input.survivorsWithoutDoubt !== surviving) {
+    // A bug of ours, treated as in `foldUnjudged`. Every count below is taken from these rows, so they add up again.
+    unjudgedMismatch = [
+      ...unjudgedMismatch,
+      {
+        what: `${surviving} survivor(s), but ${withState} with an unjudged state and ${input.survivorsWithoutDoubt} without doubt`,
+      },
+    ];
+    mutants.forEach(({ unjudged: _wrong, ...m }, i) => {
+      mutants[i] = SURVIVING_VERDICTS.has(m.verdict)
+        ? { ...m, unjudged: { state: "not-known" } }
+        : m;
+    });
   }
 
   // R172 proposal 3. Matched here rather than in the fold because it needs the finished per-mutant
@@ -4606,6 +4649,7 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
     { killed: counts.killed + counts.timeoutKilled, survived: counts.survived }, // as `mutationScore`
   );
   if (notRun !== undefined) caveats.push("survivors-beside-unrun-tests");
+  if (unjudgedMismatch.length > 0) caveats.push("unjudged-mismatch");
   // R912 - see CAVEAT_INTERPRETATIONS["time-budget-reached"].
   if (input.timeBudget !== undefined) caveats.push("time-budget-reached");
   // R1049 - see CAVEAT_INTERPRETATIONS["nondebuggable-no-coverage"]. The flag is a SITE property
@@ -4985,6 +5029,7 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
     // R1461: the fold sets it on al-runner-v3 only.
     ...(input.notRunCauses !== undefined ? { notRunCauses: input.notRunCauses } : {}),
     ...(notRun !== undefined ? { survivorsBesideUnrunTests: notRun } : {}),
+    ...(unjudgedMismatch.length > 0 ? { unjudgedMismatch } : {}),
     ...(platformArtifactKills !== undefined ? { platformArtifactKills } : {}),
     ...(restrictiveDefault !== undefined ? { restrictiveDefault } : {}),
     ...(sessionKind !== undefined && sessionKind.tests.length > 0
@@ -5046,6 +5091,9 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
     ...(input.testSourceSha256 !== undefined ? { testSourceSha256: input.testSourceSha256 } : {}),
     ...(input.otherFiles !== undefined ? { otherFiles: input.otherFiles } : {}), // R1567
     ...(input.lethal !== undefined ? { lethal: input.lethal } : {}), // R1574
+    ...(input.dependencyPackages !== undefined
+      ? { dependencyPackages: input.dependencyPackages }
+      : {}),
     ...(input.bcBuild !== undefined ? { bcBuild: input.bcBuild } : {}), // PR-559
     ...(input.controlVersion !== undefined ? { controlVersion: input.controlVersion } : {}),
     ...(input.testAlSetSha256 !== undefined ? { testAlSetSha256: input.testAlSetSha256 } : {}),
@@ -5408,6 +5456,10 @@ export function renderConsole(r: SessionReport, reportPath?: string): string {
         : notRunText,
     );
   }
+  if (r.unjudgedMismatch !== undefined)
+    lines.push(
+      `LethAL has a bug in what it says about survivors in doubt: ${unjudgedMismatchText(r.unjudgedMismatch)}. The survivors there read "not known"; no verdict changes (validity.caveats "unjudged-mismatch", R1583)`,
+    );
   lines.push(...refusedMarkLines(r), ...unjudgedSurvivorLines(r.mutants, reportPath));
   const notRunNoCoverage = notRunNoCoverageLine(r);
   if (notRunNoCoverage !== undefined) lines.push(notRunNoCoverage);

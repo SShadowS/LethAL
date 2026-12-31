@@ -334,6 +334,27 @@ describe("PR-918: login-replay judge, on the recorded answers", () => {
     }
   });
 
+  // R1518: since the pattern reads a reason, only the pins stop such a line. Red: leave those three counts out of the comparison.
+  test("a count with its reason in brackets still differs, by its count and not as a line that does not parse", () => {
+    for (const [arm, first] of [
+      ["on", "1/2"],
+      ["on-check", "0/2"],
+    ] as const)
+      for (const [name, counts] of [
+        ["not imaged", "1/0/0/0"],
+        ["refused by the gate", "0/0/1/0"],
+        ["no key", "0/0/0/1"],
+      ] as const) {
+        const j = judgeLoginReplay(
+          edited("p443", arm, 0, (r) =>
+            swap(r.lines, new RegExp(`, 0 ${name}`), `, 1 ${name} (1: single instances moved in)`),
+          ),
+        );
+        expect([arm, name, j.verdict]).toEqual([arm, name, "diverged"]);
+        expect(j.measured).toContain(`refused/no key ${first}/${counts}, pinned`);
+      }
+  });
+
   test("a non-zero differ anywhere is diverged: the check line's, the replay-vs-run one, and a session with no kept start", () => {
     const spots: [RegExp, string][] = [
       [/, 1 compared, 0 differ$/, ", 1 compared, 1 differ"],
