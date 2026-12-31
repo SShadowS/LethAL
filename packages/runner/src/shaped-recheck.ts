@@ -259,6 +259,7 @@ export async function runShapedRecheck(d: ShapedRecheckDeps): Promise<ShapedRech
   // PR-144's rule (d): the same build, and a value missing on either side is a mismatch.
   const mismatch = ruleDSameBuild(d.main, result.identity);
   if (mismatch !== undefined) return failed(mismatch);
+  for (const n of result.nearestDotnet ?? []) d.emit(n); // R1590
   const byKey = new Map<string, NestedRow[]>();
   for (const r of result.rows) {
     const k = recheckSiteKey(r);

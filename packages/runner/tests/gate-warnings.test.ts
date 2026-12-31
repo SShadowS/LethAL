@@ -16,6 +16,7 @@ import {
   assertLanesStarted,
   checkGateWarnings,
   collectWarnings,
+  expectedV3Warnings,
   finishGate,
   gateEndLine,
   nonPassExit,
@@ -85,6 +86,25 @@ describe("assertGateWarnings", () => {
     expect(() => checkGateWarnings("verify", "run", w, {})).toThrow(
       /lease-renew-unanswered: renew could not be answered: 503; 503/,
     );
+  });
+
+  // Red: hand the committed set on unchanged, or allow the new code without asking for it.
+  test("R1590: a v3 leg's set follows the build: with the nearest-.NET line no unknown flags, and its warning exactly when a test is flagged", () => {
+    const old = "al-runner-v3-serve-flagged-unknown";
+    const own = "al-runner-v3-nearest-dotnet";
+    const leg = "al-runner-v3/CT-app";
+    expect(expectedV3Warnings(leg, undefined)).toEqual([old]);
+    expect(expectedV3Warnings(leg, { flaggedTests: 0 })).toEqual([]);
+    expect(expectedV3Warnings(leg, { flaggedTests: 2 })).toEqual([own]);
+    expect(expectedV3Warnings(leg, {})).toEqual([own]);
+    expect(expectedV3Warnings("al-runner-v3/none", { flaggedTests: 2 })).toBeUndefined();
+    const w = collectWarnings();
+    w.subscriber(warn(own, "m"));
+    const check = (n: { flaggedTests?: number } | undefined) => () =>
+      checkGateWarnings("al-runner-v3", "CT-app", w, {}, expectedV3Warnings(leg, n));
+    expect(check({ flaggedTests: 2 })).not.toThrow();
+    expect(check({ flaggedTests: 0 })).toThrow(own);
+    expect(check(undefined)).toThrow(own);
   });
 
   test("R852: a blip never fails a gate, and the next code along still does", () => {

@@ -43,7 +43,6 @@ import type {
 import type { ConfirmGiven } from "./confirm";
 import type { DependencyPackages } from "./dependency-packages";
 import type { DependencyReportSourceRecord } from "./dependency-report-source";
-import type { NearestDotnet } from "./dotnet-refusal";
 import type { HangRefusedFile, PreprocExcludedFile, RefusedExcludedFile } from "./excluded-sites";
 import type { OtherFiles } from "./files-in-app";
 import type { HttpPolicySummary } from "./http-policy";
@@ -619,12 +618,6 @@ export type RunEventInput =
        * in hub mode and in older streams.
        */
       readonly workDate?: string;
-      /**
-       * R1590: al-runner v3 ran .NET with the version of the nearest known BC build, in this session or in a run whose
-       * results it uses. `flagsUnknown`: the rows' `flagged` does not say which tests it can concern. Absent: al-runner did
-       * not say so.
-       */
-      readonly nearestDotnet?: NearestDotnet & { readonly flagsUnknown?: true };
       readonly verdicts: readonly {
         readonly name: string;
         readonly outcome: TestOutcome;
@@ -761,6 +754,18 @@ export type RunEventInput =
         readonly reached?: readonly number[];
         readonly near?: readonly number[];
       }[];
+    }
+  | {
+      /**
+       * R1590: al-runner v3 said that it runs .NET with the version of the nearest known BC build. Once per batch with a
+       * baseline, and once for each other source: a run whose results are used, a first .NET call under a mutant, a recheck's
+       * nested session. `flagged`: the baseline passes al-runner flagged, for this or another reason; absent: not known.
+       */
+      readonly type: "nearest-dotnet";
+      readonly build: string;
+      readonly dotnet: string;
+      readonly usedBuild: string;
+      readonly flagged?: readonly string[];
     }
   | {
       /** The once-per-session permission canary's measured verdict — one observation. */

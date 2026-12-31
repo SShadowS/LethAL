@@ -1667,29 +1667,6 @@
         "workDate": {
           "type": "string"
         },
-        "nearestDotnet": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "build",
-            "dotnet",
-            "usedBuild"
-          ],
-          "properties": {
-            "build": {
-              "type": "string"
-            },
-            "dotnet": {
-              "type": "string"
-            },
-            "usedBuild": {
-              "type": "string"
-            },
-            "flagsUnknown": {
-              "const": true
-            }
-          }
-        },
         "verdicts": {
           "type": "array",
           "items": {
@@ -2100,6 +2077,43 @@
                 }
               }
             }
+          }
+        },
+        "seq": {
+          "type": "number"
+        },
+        "atMs": {
+          "type": "number"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "build",
+        "dotnet",
+        "usedBuild",
+        "seq"
+      ],
+      "properties": {
+        "type": {
+          "const": "nearest-dotnet"
+        },
+        "build": {
+          "type": "string"
+        },
+        "dotnet": {
+          "type": "string"
+        },
+        "usedBuild": {
+          "type": "string"
+        },
+        "flagged": {
+          "type": "array",
+          "items": {
+            "type": "string"
           }
         },
         "seq": {

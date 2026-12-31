@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -22,6 +23,7 @@ import { CAVEAT_INTERPRETATIONS, type SessionReport, renderConsole } from "../sr
 import { reportFromRescue, rescueText } from "../src/report-rescue";
 import { ResultsStore } from "../src/store";
 import { type RecheckRequest, recheckSiteKey, shouldRunRecheck } from "../src/withheld-recheck";
+import { conformsTo } from "./helpers/json-schema-subset";
 import { testAppJson } from "./helpers/proven-test-app";
 
 describe("shouldRunRecheck: the decision runSessionBody takes", () => {
@@ -905,7 +907,20 @@ describe("R1587: the first report is saved before the recheck, the finished stam
       expect(report.nearestDotnet).toMatchObject(nearestDotnet);
       expect(report.nearestDotnet?.flaggedTests).toBeGreaterThan(0);
       expect(report.validity.caveats).toContain("nearest-dotnet-version");
+      // Red: `NearestDotnetUse extends NearestDotnet`: the published schema then refuses the three fields of the base.
+      const schema = JSON.parse(
+        readFileSync(join(import.meta.dir, "../../../schemas/report-v3.schema.json"), "utf8"),
+      );
+      expect(conformsTo(schema.properties.nearestDotnet, report.nearestDotnet)).toEqual([]);
     }
+  });
+
+  // Red: drop the nested session's notes. It has an al-runner of its own.
+  test("R1590: a note that only the recheck's session has is in the final report, not in the first", async () => {
+    const note = { type: "nearest-dotnet", build: "28.1.2.3", dotnet: "8", usedBuild: "28.1.2.9" };
+    const r = await savedRun({ nested: () => ({ ...emptyNested, nearestDotnet: [note] }) });
+    expect(r.saved.map((s) => s.report.nearestDotnet?.dotnet)).toEqual([undefined, "8"]);
+    expect(r.report?.validity.caveats).toContain("nearest-dotnet-version");
   });
 
   test("no recheck configured: one save, and the stamp after it", async () => {

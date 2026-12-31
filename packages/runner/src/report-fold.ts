@@ -10,10 +10,11 @@ import type { DependencyPackages } from "./dependency-packages";
 import type { DependencyReportSourceRecord } from "./dependency-report-source";
 import {
   type DotnetCause,
+  type NearestDotnetNote,
+  type NearestDotnetUse,
   dotnetRefusalOf,
   groupDotnetRefusals,
-  type NearestDotnet,
-  type NearestDotnetUse,
+  mergeNearestDotnet,
 } from "./dotnet-refusal";
 import type { EquivalenceMark } from "./equivalence-marks";
 import type { PruneAuditReport, RunEvent } from "./events";
@@ -866,8 +867,7 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
   const baselineFlaggedTests = new Set<string>();
   // R949: passes a serve daemon answered: flagged unknown.
   const baselineFlaggedUnknownTests = new Set<string>();
-  let nearestDotnet: NearestDotnet | undefined; // R1590
-  let nearestDotnetFlagsUnknown = false;
+  let nearestDotnet: NearestDotnetNote | undefined; // R1590
 
   // How many times this run entered the deploy phase — one per batch loop iteration, emitted
   // unconditionally before that batch's deploy attempt (including a failed one), so it counts
@@ -1030,16 +1030,14 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
       case "unjudged-tests":
         unjudgedEvents.push(e);
         break;
+      case "nearest-dotnet":
+        nearestDotnet = mergeNearestDotnet(nearestDotnet, e);
+        break;
       case "baseline-batch-finished":
         baselineEvents.push(e);
         sawBaselineBatchFinished = true;
         if (e.stoppedBudgetMs !== undefined) stoppedBudgetMs = e.stoppedBudgetMs;
         baselineWorkDate ??= e.workDate;
-        if (e.nearestDotnet !== undefined) {
-          const { flagsUnknown, ...nearest } = e.nearestDotnet;
-          nearestDotnet ??= nearest;
-          nearestDotnetFlagsUnknown ||= flagsUnknown === true;
-        }
         // R106: a batch with at least one GREEN test is a batch that reaches the coverage filter.
         // A batch whose baseline is entirely red does not — `runSession` records every mutant
         // "no green baseline tests" and `continue`s BEFORE step 5 — so it owes no `coverage-split`
@@ -1838,8 +1836,12 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
     ...(nearestDotnet !== undefined
       ? {
           nearestDotnet: {
-            ...nearestDotnet,
-            ...(nearestDotnetFlagsUnknown ? {} : { flaggedTests: baselineFlaggedTests.size }),
+            build: nearestDotnet.build,
+            dotnet: nearestDotnet.dotnet,
+            usedBuild: nearestDotnet.usedBuild,
+            ...(nearestDotnet.flagged !== undefined
+              ? { flaggedTests: nearestDotnet.flagged.length }
+              : {}),
           },
         }
       : {}),

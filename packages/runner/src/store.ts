@@ -23,7 +23,7 @@ import {
 import type { DependencyPackages } from "./dependency-packages";
 import type { PublishOutcome } from "./deployment-verifier";
 import type { NotCompared } from "./digest-inputs";
-import type { NearestDotnet } from "./dotnet-refusal";
+import type { NearestDotnetNote } from "./dotnet-refusal";
 import type { InstalledBundleRows, InstalledBundleWrite } from "./installed-bundle";
 import { normalizeRelPath } from "./line-filter";
 import { type MutantScope, parseMutantScope } from "./mutant-scope";
@@ -443,7 +443,7 @@ export interface RunRow {
    *  database (or carried one that did), so a later resume of it keeps the caveat. `false` on an older row. */
   readonly resumedAcrossRestart: boolean;
   /** R1590: `runs.nearest_dotnet`; `null` when al-runner did not say it, and on an older row. */
-  readonly nearestDotnet: NearestDotnet | null;
+  readonly nearestDotnet: NearestDotnetNote | null;
   /** R586: `runs.runner_build` (an al-runner-v3 run's build), `null` on every other run, except a bcdev run in the fixed test order, its default since R1412: `NO_KILL_LEDGER_BUILD_TAG`. A bcdev run with `--kill-ledger`, and every default one before R1412, has `null`. */
   readonly runnerBuild: string | null;
   /** R585: the sorted keys (`testKeyOf`) of the tests the run's baseline was given. `null` on a
@@ -1172,7 +1172,7 @@ export class ResultsStore {
       ["runs", "database_id TEXT", runCols],
       // PR-456: 1 once the run carried a survivor across a restart that lost the database; NULL otherwise.
       ["runs", "resumed_across_restart INTEGER", runCols],
-      // R1590: a `NearestDotnet` as JSON; NULL when al-runner did not say it, and before R1590.
+      // R1590: a `NearestDotnetNote` as JSON; NULL when al-runner did not say it, and before R1590.
       ["runs", "nearest_dotnet TEXT", runCols],
       // PR-595 (R1298): the run this one resumed; NULL for a fresh run and for a run stored before PR-595.
       ["runs", "resumed_from INTEGER", runCols],
@@ -1585,7 +1585,7 @@ export class ResultsStore {
   }
 
   /** R1590: al-runner ran .NET with the version of the nearest known build, in this run or in one whose results it uses. */
-  setNearestDotnet(runId: number, nearest: NearestDotnet): void {
+  setNearestDotnet(runId: number, nearest: NearestDotnetNote): void {
     const changed = this.db
       .query("UPDATE runs SET nearest_dotnet = ? WHERE id = ?")
       .run(JSON.stringify(nearest), runId).changes;

@@ -244,7 +244,7 @@ import {
   recordRequested,
 } from "./baseline-guard";
 import { copyTestDirForV3, prepareFixtureSymbols, v3GateTestDir } from "./fixture-symbols";
-import { DBM_FIGURES, GATE_WARNINGS } from "./gate-expected";
+import { DBM_FIGURES } from "./gate-expected";
 import { emitFailed, emitPassed, emitSkipped } from "./gate-receipt";
 import {
   WarningsObservedError,
@@ -252,6 +252,7 @@ import {
   assertLanesStarted,
   checkGateWarnings,
   collectWarnings,
+  expectedV3Warnings,
   finishGate,
   gateEndLine,
   isGateWarningsError,
@@ -531,10 +532,7 @@ async function session(
   const leg = basename(scratch);
   // R785: a `LETHAL_ITEST_V3_WORKERS > 1` D-leg run also says how many lanes started; that one code is
   // expected on top of the leg's N = 1 set. Unset (the gate), the pinned set is checked unchanged.
-  // R1590: a build that prints the nearest-.NET line has `flagged` on its serve rows, so there R949's "not known" is not said.
-  const pinned = GATE_WARNINGS[`al-runner-v3/${leg}`]?.filter(
-    (c) => r.nearestDotnet === undefined || c !== "al-runner-v3-serve-flagged-unknown",
-  );
+  const pinned = expectedV3Warnings(`al-runner-v3/${leg}`, r.nearestDotnet); // R1590
   const serveLeg = v3ItestLegTransport(leg, process.env).transport !== undefined;
   if (serveLeg) {
     console.log(`  ${leg}: entries ${JSON.stringify(backend.entriesStats())}`);
@@ -562,7 +560,7 @@ async function session(
         );
         // PR-98: the notice must also report as many lanes as asked, or the leg fails by name.
         assertLanesStarted(gateWarnings.examples()["al-runner-v3-lanes-started"], V3_WORKERS);
-      } else checkGateWarnings("al-runner-v3", leg, gateWarnings);
+      } else checkGateWarnings("al-runner-v3", leg, gateWarnings, process.env, pinned);
     },
   });
   // PR-679 (pre-commitment item 4): the new refusal code is pre-committed at 0 on every leg, ED included, so no

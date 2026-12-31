@@ -1332,12 +1332,12 @@ export const CAVEAT_INTERPRETATIONS: Record<Caveat, Interpretation> = {
       "al-runner does not know which .NET version the run's BC build has, so it ran .NET calls with the version of the nearest " +
       "build it knows. `nearestDotnet` names both builds and that version. `nearestDotnet.flaggedTests` is an upper limit: the tests " +
       "that passed at baseline and that al-runner flagged, among them every one that calls .NET. It can be high, because al-runner " +
-      "flags tests for other reasons too; `testMethods[].baselineFlagged` names them. When the count is absent, it is not " +
-      "known which tests it concerns, because this run uses results of an earlier run. A verdict that rests on a test that calls .NET is " +
-      "not proven for the real build.",
+      "flags tests for other reasons too; `testMethods[].baselineFlagged` names those of this run's own baseline. When the count is " +
+      "absent, it is not known which tests it concerns: al-runner first said it after a baseline, so a test called .NET under a " +
+      "mutant, or the baseline is of an earlier run. A verdict that rests on a test that calls .NET is not proven for the real build.",
     entailedNegative:
-      "Not a claim that any test behaves differently on the real build. A survivor or a kill that no flagged test covers does not " +
-      "rest on it. The flags are from the baseline: what a test calls only under a mutant is not recorded.",
+      "Not a claim that any test behaves differently on the real build. A test without the flag did not call .NET at baseline. " +
+      "What a test calls only under a mutant is not recorded per test.",
     basis: "R1590",
   },
 };
@@ -2515,8 +2515,9 @@ export interface SessionReport {
   /**
    * R1590: al-runner v3 did not know the .NET version of `build` and ran .NET calls with `dotnet`, the version of `usedBuild`.
    * `flaggedTests` counts the baseline passes that al-runner flagged: at most so many tests called .NET, for it flags tests for
-   * other reasons too. Absent: not known, because this run uses results of an earlier run. The caveat `nearest-dotnet-version`
-   * comes with it unless the count is 0. The whole field is absent when al-runner did not say so.
+   * other reasons too. Absent: not known, because al-runner first said it after a baseline (a .NET call under a mutant, or a
+   * baseline of an earlier run). The caveat `nearest-dotnet-version` comes with it unless the count is 0. The whole field is
+   * absent when al-runner did not say so. A run that uses results of an earlier one keeps that run's note.
    */
   readonly nearestDotnet?: NearestDotnetUse;
   /**

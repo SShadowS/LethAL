@@ -46,15 +46,36 @@ export interface NearestDotnet {
   readonly usedBuild: string;
 }
 
-/** `flaggedTests`: the baseline passes al-runner flagged, for this or another reason. Absent: not known. */
-export interface NearestDotnetUse extends NearestDotnet {
-  readonly flaggedTests?: number;
+/** `flagged`: the baseline passes al-runner flagged, for this or another reason. Absent: not known which tests called .NET. */
+export type NearestDotnetNote = NearestDotnet & { readonly flagged?: readonly string[] };
+
+/** The report's form of it. An intersection, not `extends`: the schema generator does not read `extends`. */
+export type NearestDotnetUse = NearestDotnet & { readonly flaggedTests?: number };
+
+/** Two notes of one run: every flagged test of both; not known when one of them does not know. */
+export function mergeNearestDotnet(
+  a: NearestDotnetNote | undefined,
+  b: NearestDotnetNote,
+): NearestDotnetNote {
+  const { build, dotnet, usedBuild } = a ?? b;
+  const known = a === undefined ? [] : a.flagged;
+  return {
+    build,
+    dotnet,
+    usedBuild,
+    ...(known !== undefined && b.flagged !== undefined
+      ? { flagged: [...new Set([...known, ...b.flagged])] }
+      : {}),
+  };
 }
 
 const NEAREST_LINE =
   /^warning: the \.NET version of BC build (\d+(?:\.\d+)+) is not known, using \.NET (\S+) of BC build (\d+(?:\.\d+)+) \(tests that use DotNet are flagged\)/m;
 
-/** al-runner's line at the start of a run (from edge 4b95b2943), or `undefined` when `text` has none. */
+/**
+ * al-runner's line (from edge 4b95b2943), or `undefined` when `text` has none. It comes at the start with downloads off, and at
+ * the first .NET call with downloads on, which can be in setup code outside every test.
+ */
 export function nearestDotnetOf(text: string): NearestDotnet | undefined {
   const [, build, dotnet, usedBuild] = NEAREST_LINE.exec(text) ?? [];
   return build === undefined || dotnet === undefined || usedBuild === undefined
@@ -126,7 +147,7 @@ export function nearestDotnetLine(n: NearestDotnet): string {
   return `[lethal] In this run ${nearestDotnetText(n)}. A test that calls .NET can behave differently on the real build (R1590)`;
 }
 
-/** R1590: how many tests it can concern. `undefined`: the flags are not known (a reused baseline, a carried result). */
+/** R1590: how many tests it can concern. `undefined`: not known (`NearestDotnetNote`). */
 export function nearestDotnetReach(flaggedTests: number | undefined): string {
   return flaggedTests === undefined
     ? "How many tests call .NET is not known in this run"
@@ -137,7 +158,7 @@ export function nearestDotnetReach(flaggedTests: number | undefined): string {
 export function nearestDotnetWarning(n: NearestDotnet, flaggedTests: number | undefined): string {
   const names =
     flaggedTests === undefined
-      ? "A new run without `--resume` can say it."
+      ? "al-runner first said it after a baseline, so a test called .NET under a mutant, or the baseline is of another run."
       : "al-runner marks tests for other reasons too, so the number can be high. The report names them (`testMethods[].baselineFlagged`).";
   return `[lethal] al-runner-v3-nearest-dotnet: ${nearestDotnetText(n)}. ${nearestDotnetReach(flaggedTests)}. ${names} A verdict that rests on a test that calls .NET is not proven for BC ${n.build} (R1590).`;
 }

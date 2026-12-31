@@ -4030,6 +4030,13 @@ export function v3NestedMethodRunner(
         phases: events.flatMap((e) =>
           e.type === "phase-left" ? [{ phase: e.phase, elapsedMs: e.elapsedMs }] : [],
         ),
+        nearestDotnet: events.flatMap((e) => {
+          if (e.type !== "nearest-dotnet") return [];
+          const { type, build, dotnet, usedBuild, flagged } = e;
+          return [
+            { type, build, dotnet, usedBuild, ...(flagged !== undefined ? { flagged } : {}) },
+          ];
+        }), // R1590
         identity: {
           ...(ctx?.runnerBuild !== undefined ? { version: ctx.runnerBuild } : {}),
           ...(ctx?.binarySha256 !== undefined ? { binarySha256: ctx.binarySha256 } : {}),

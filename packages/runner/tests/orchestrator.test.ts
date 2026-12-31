@@ -121,6 +121,7 @@ import {
   targetOf,
 } from "../src/digest-inputs";
 import { discoverTests } from "../src/discovery";
+import { mergeNearestDotnet } from "../src/dotnet-refusal";
 import { sha256 } from "../src/file-facts";
 import * as filesInAppModule from "../src/files-in-app";
 import { BASE_APPLICATION_ID } from "../src/hybrid-gate";
@@ -4115,13 +4116,15 @@ describe("runSession — Task 6 unsupported-baseline qualification (spec §9)", 
     class NearestBackend extends QualificationBackend {
       constructor(
         private readonly flags: Partial<TestVerdict>,
-        private readonly says = true,
+        private readonly says: boolean | "under-a-mutant" = true,
       ) {
         super(() => ({ outcome: "pass" as const, procedure: "IsOverBudget" }));
         Object.assign(this, servesTestApp());
       }
       nearestDotnet() {
-        return this.says ? NEAREST : undefined;
+        return this.says === true || (this.says === "under-a-mutant" && this.ranActive > 0)
+          ? NEAREST
+          : undefined;
       }
       override async run(ref: TestMethodRef, opts: RunOpts): Promise<TestVerdict> {
         const v = await super.run(ref, opts);
@@ -4134,12 +4137,14 @@ describe("runSession — Task 6 unsupported-baseline qualification (spec §9)", 
         store?: ResultsStore;
         dirs?: Awaited<ReturnType<typeof qualProject>>;
         resume?: number;
+        maxGuardsPerBatch?: number;
       } = {},
     ) => {
       const events: RunEvent[] = [];
       const report = await runSession({
         backend,
         store: o.store ?? new ResultsStore(":memory:"),
+        ...(o.maxGuardsPerBatch !== undefined ? { maxGuardsPerBatch: o.maxGuardsPerBatch } : {}),
         ...(o.dirs ?? (await qualProject())),
         selectorIds,
         ...(o.resume !== undefined ? { resume: o.resume } : {}),
@@ -4148,6 +4153,7 @@ describe("runSession — Task 6 unsupported-baseline qualification (spec §9)", 
       const said = (code: string) =>
         events.flatMap((e) => (e.type === "warning" && e.code === code ? [e.message] : []));
       return {
+        batches: report.batches,
         nearest: report.nearestDotnet,
         caveat: report.validity.caveats.includes("nearest-dotnet-version"),
         warnings: said("al-runner-v3-nearest-dotnet"),
@@ -4177,34 +4183,103 @@ describe("runSession — Task 6 unsupported-baseline qualification (spec §9)", 
       expect(r.nearest).toBeUndefined();
     });
 
-    // Red: count a pass whose flag is not known as not flagged.
-    test("a pass whose flag state is not known: no count, and the caveat", async () => {
+    // Red: no count as soon as one pass has an unknown flag. With downloads on, rows come before the line.
+    test("a pass that was answered before the line is not flagged", async () => {
       const r = await measure(new NearestBackend({ flaggedUnknown: true }));
-      expect(r.nearest).toEqual(NEAREST);
-      expect(r.caveat).toBe(true);
-      expect(r.warnings[0]).toContain("is not known in this run");
+      expect(r.nearest).toEqual({ ...NEAREST, flaggedTests: 0 });
+      expect(r.caveat).toBe(false);
     });
 
-    // Red: do not store the note, or do not read it from the run whose results are used.
-    test("a resume that reuses the baseline keeps the note, without a count, also when al-runner says nothing now", async () => {
-      const dirs = await qualProject();
-      await Bun.write(join(dirs.testDir, "app.json"), testAppJson()); // R495: a proven test app, so run 1 can be resumed
+    // Red: look for the line only at the baseline.
+    test("the line comes first under a mutant: no count, the caveat and one warning, and it is stored", async () => {
       const store = new ResultsStore(":memory:");
-      await measure(new NearestBackend({ flagged: true }), { store, dirs });
-      expect(store.getRun(1)?.nearestDotnet).toEqual(NEAREST);
-      store.db.run("DELETE FROM test_results WHERE mutant_row_id IS NOT NULL");
-      store.db.run("DELETE FROM mutants");
-      store.db.run("UPDATE runs SET finished_at = NULL");
-      const r = await measure(new NearestBackend({ flagged: true }, false), {
-        store,
-        dirs,
-        resume: 1,
-      });
-      expect(r.reused).toBe(true);
+      const backend = new NearestBackend({}, "under-a-mutant");
+      const r = await measure(backend, { store });
+      expect(backend.ranActive).toBeGreaterThan(0);
       expect(r.nearest).toEqual(NEAREST);
       expect(r.caveat).toBe(true);
       expect(r.warnings).toHaveLength(1);
-      expect(store.getRun(2)?.nearestDotnet).toEqual(NEAREST); // for a resume of this one
+      expect(r.warnings[0]).toContain("is not known in this run");
+      expect(store.getRun(1)?.nearestDotnet).toEqual(NEAREST);
+    });
+
+    const resumed = async (first: NearestBackend, then: NearestBackend) => {
+      const dirs = await qualProject();
+      await Bun.write(join(dirs.testDir, "app.json"), testAppJson()); // R495: a proven test app, so run 1 can be resumed
+      const store = new ResultsStore(":memory:");
+      await measure(first, { store, dirs });
+      store.db.run("DELETE FROM test_results WHERE mutant_row_id IS NOT NULL");
+      store.db.run("DELETE FROM mutants");
+      store.db.run("UPDATE runs SET finished_at = NULL");
+      const r = await measure(then, { store, dirs, resume: 1 });
+      expect(r.reused).toBe(true);
+      return { ...r, stored: store.getRun(2)?.nearestDotnet };
+    };
+
+    // Red: do not store the note, or do not read it from the run whose results are used.
+    test("a resume that reuses the baseline keeps the note and its count, also when al-runner says nothing now", async () => {
+      for (const says of [false, true]) {
+        const r = await resumed(
+          new NearestBackend({ flagged: true }),
+          new NearestBackend({ flagged: true }, says),
+        );
+        expect(r.nearest).toEqual({ ...NEAREST, flaggedTests: 1 });
+        expect(r.caveat).toBe(true);
+        expect(r.warnings).toHaveLength(1);
+        expect(r.stored).toEqual({ ...NEAREST, flagged: ["Sandbox Tests.GreenTest"] }); // for a resume of this one
+      }
+    });
+
+    // Red: take every reused baseline as not known.
+    test("a resume of a run with no flagged test stays without the caveat", async () => {
+      const r = await resumed(new NearestBackend({}), new NearestBackend({}));
+      expect(r.nearest).toEqual({ ...NEAREST, flaggedTests: 0 });
+      expect(r.caveat).toBe(false);
+      expect(r.warnings).toEqual([]);
+    });
+
+    // Red: count the flags of a baseline that ran with the known version.
+    test("a reused baseline of a run that did not say it, and al-runner says it now: no count", async () => {
+      const r = await resumed(new NearestBackend({}, false), new NearestBackend({}));
+      expect(r.nearest).toEqual(NEAREST);
+      expect(r.caveat).toBe(true);
+    });
+
+    // Red: warn when the note comes, instead of when it first concerns a test.
+    test("two batches, and only the second has a flagged test: still one warning", async () => {
+      const dirs = await qualProject();
+      await Bun.write(
+        join(dirs.projectDir, "SandboxExtra.Codeunit.al"),
+        `codeunit 79002 "Sandbox Extra"
+{
+    procedure UnderLimit(Amount: Decimal; Limit: Decimal): Boolean
+    begin
+        exit(Amount < Limit);
+    end;
+}
+`,
+      );
+      class SecondBatch extends NearestBackend {
+        override async run(ref: TestMethodRef, opts: RunOpts): Promise<TestVerdict> {
+          const v = await super.run(ref, opts);
+          return this.deploys.length > 1 && v.outcome === "pass" ? { ...v, flagged: true } : v;
+        }
+      }
+      const r = await measure(new SecondBatch({}), { dirs, maxGuardsPerBatch: 1 });
+      expect(r.batches).toBe(2);
+      expect(r.nearest).toEqual({ ...NEAREST, flaggedTests: 2 });
+      expect(r.warnings).toHaveLength(1);
+      expect(r.warnings[0]).toContain("At most 2 test(s)");
+    });
+
+    test("two notes of one run: the tests of both, each once; not known when one does not know", () => {
+      const a = { ...NEAREST, flagged: ["C.a", "C.b"] };
+      expect(mergeNearestDotnet(a, { ...NEAREST, flagged: ["C.b", "C.c"] })).toEqual({
+        ...NEAREST,
+        flagged: ["C.a", "C.b", "C.c"],
+      });
+      expect(mergeNearestDotnet(a, NEAREST)).toEqual(NEAREST);
+      expect(mergeNearestDotnet(NEAREST, a)).toEqual(NEAREST);
     });
   });
 

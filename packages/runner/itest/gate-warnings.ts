@@ -141,18 +141,36 @@ export function printObserved(gate: string, leg: string, w: WarningCollector): v
   }
 }
 
+/**
+ * R1590: a v3 leg's committed set, for the al-runner build that ran it. A build that prints the nearest-.NET line (the report has
+ * `nearestDotnet`) has `flagged` on its serve rows, so R949's "not known" is not said; and it has the line's own warning exactly
+ * when the count is not 0. The gates run offline, where the line comes at the start.
+ */
+export function expectedV3Warnings(
+  key: string,
+  nearest: { readonly flaggedTests?: number } | undefined,
+): readonly string[] | undefined {
+  const committed = GATE_WARNINGS[key];
+  if (committed === undefined || nearest === undefined) return committed;
+  return [
+    ...committed.filter((c) => c !== "al-runner-v3-serve-flagged-unknown"),
+    ...(nearest.flaggedTests !== 0 ? ["al-runner-v3-nearest-dotnet"] : []),
+  ];
+}
+
 /** Call after each runSession: assert the leg's set, or print it in observe mode. */
 export function checkGateWarnings(
   gate: string,
   leg: string,
   w: WarningCollector,
   env: NodeJS.ProcessEnv = process.env,
+  expected: readonly string[] | undefined = GATE_WARNINGS[`${gate}/${leg}`],
 ): void {
   if (observeRequested(env)) {
     printObserved(gate, leg, w);
     return;
   }
-  assertGateWarnings(gate, leg, w.codes(), GATE_WARNINGS[`${gate}/${leg}`], w.examples());
+  assertGateWarnings(gate, leg, w.codes(), expected, w.examples());
 }
 
 /**

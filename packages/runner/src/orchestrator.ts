@@ -356,9 +356,12 @@ import {
 import { type ArmAwareDiscovery, discoverTests, excludeNamedTests } from "./discovery";
 import {
   type DotnetCause,
+  type NearestDotnet,
+  type NearestDotnetNote,
   dotnetRefusalOf,
   dotnetRefusedWarning,
   groupDotnetRefusals,
+  mergeNearestDotnet,
   nearestDotnetWarning,
 } from "./dotnet-refusal";
 import { EnvToolError, EnvToolNotStartedError } from "./env-tool";
@@ -8340,6 +8343,40 @@ async function chooseIsolationAuto(
   emit({ type: "baseline-isolation-chosen", batchIndex: batchIdx, codeunits: rows });
 }
 
+/** R1590: adds `note` to what this run has: the store (for a run that uses its results), the event, and one warning. */
+function noteNearestDotnet(
+  store: ResultsStore,
+  runId: number,
+  emit: RunEmitter,
+  note: NearestDotnetNote,
+): void {
+  const before = store.getRun(runId)?.nearestDotnet ?? undefined;
+  const now = mergeNearestDotnet(before, note);
+  store.setNearestDotnet(runId, now);
+  emit({ type: "nearest-dotnet", ...note });
+  const concerns = (n?: NearestDotnetNote) => n !== undefined && n.flagged?.length !== 0;
+  if (concerns(now) && !concerns(before))
+    emit({
+      type: "warning",
+      code: "al-runner-v3-nearest-dotnet",
+      message: nearestDotnetWarning(now, now.flagged?.length),
+    });
+}
+
+/**
+ * R1590: with downloads on, al-runner says it at the first .NET call, not at the start. When that comes after a baseline, a
+ * mutant led to it, and no flag names the test.
+ */
+function noteLateNearestDotnet(
+  store: ResultsStore,
+  runId: number,
+  emit: RunEmitter,
+  own: NearestDotnet | undefined,
+): void {
+  if (own !== undefined && store.getRun(runId)?.nearestDotnet === null)
+    noteNearestDotnet(store, runId, emit, own);
+}
+
 async function scoreBatch(scope: BatchScope, input: ScoreBatchInput): Promise<ScoreBatchResult> {
   // PR-479 round 3b: a bcdev-client run scores through whole-codeunit client ops; nothing below runs for it.
   if (isBcdevClient(scope.caps.kind)) return scoreClientBatch(scope, input);
@@ -8754,31 +8791,23 @@ async function scoreBatch(scope: BatchScope, input: ScoreBatchInput): Promise<Sc
   // now sourced from — report-fold.ts folds them from `classification` here, not from a
   // session-level accumulator in this function (event-stream refactor, spec 2026-08-05 §A).
   const batchWorkDate = backend.batchWorkDate?.();
-  // R1590: this session's own note, else that of a run whose results are used here: the reused baseline's, or the resumed
-  // run's, whose verdicts are carried. A stored baseline keeps no flags, so the count is then not known.
+  // R1590: a reused baseline has the note of the run that measured it. This session's own line says nothing about it, so
+  // when that run has none (its version was known), it is not known which tests call .NET.
   const ownDotnet = backend.nearestDotnet?.();
-  const nearestDotnet =
-    ownDotnet ??
-    [reused?.runId, input.snapshot?.resumedRunId]
-      .flatMap((id) => (id === undefined ? [] : [store.getRun(id)?.nearestDotnet ?? undefined]))
-      .find((n) => n !== undefined);
-  const dotnetFlagsUnknown =
-    reused !== undefined ||
-    ownDotnet === undefined ||
-    baseline.some((b) => b.verdict.outcome === "pass" && b.verdict.flaggedUnknown === true);
-  if (nearestDotnet !== undefined) {
-    const said = store.getRun(runId)?.nearestDotnet != null;
-    store.setNearestDotnet(runId, nearestDotnet);
-    const flagged = dotnetFlagsUnknown
-      ? undefined
-      : baseline.filter((b) => b.verdict.outcome === "pass" && b.verdict.flagged === true).length;
-    if (!said && flagged !== 0)
-      emit({
-        type: "warning",
-        code: "al-runner-v3-nearest-dotnet",
-        message: nearestDotnetWarning(nearestDotnet, flagged),
-      });
-  }
+  const reusedDotnet = reused === undefined ? undefined : store.getRun(reused.runId)?.nearestDotnet;
+  if (reusedDotnet != null) noteNearestDotnet(store, runId, emit, reusedDotnet);
+  else if (ownDotnet !== undefined)
+    noteNearestDotnet(store, runId, emit, {
+      ...ownDotnet,
+      ...(reused === undefined
+        ? {
+            // An unflagged pass of this build is not flagged, also one that `flaggedUnknown` marks: it came before the line.
+            flagged: baseline
+              .filter((b) => b.verdict.outcome === "pass" && b.verdict.flagged === true)
+              .map((b) => qualifiedTestName(b.ref)),
+          }
+        : {}),
+    });
   emit({
     type: "baseline-batch-finished",
     batchIndex: batchIdx,
@@ -8789,14 +8818,6 @@ async function scoreBatch(scope: BatchScope, input: ScoreBatchInput): Promise<Sc
       : {}),
     // R1131: the start WorkDate this batch's baseline ran under (bcdev outside hub mode).
     ...(batchWorkDate !== undefined ? { workDate: batchWorkDate } : {}),
-    ...(nearestDotnet !== undefined
-      ? {
-          nearestDotnet: {
-            ...nearestDotnet,
-            ...(dotnetFlagsUnknown ? { flagsUnknown: true as const } : {}),
-          },
-        }
-      : {}),
     verdicts: baseline.map((b) => {
       const classification: BaselineClassification[] = [];
       // R139: a line-count answer is the transport reporting that RunMutant did not return one
@@ -12518,6 +12539,10 @@ async function runSessionBody(
     // manifest snapshot, so every batch would report the same changes.
     let appJsonPathsWarned = false;
     let dotnetRefusedWarned = false; // R1585: every batch's baseline runs the whole suite
+    // R1590: the run whose verdicts this one carries, or whose kills it is asked about.
+    const usedRun = resumeState?.runId ?? testsSince?.older.run.id;
+    const usedDotnet = usedRun === undefined ? undefined : cfg.store.getRun(usedRun)?.nearestDotnet;
+    if (usedDotnet != null) noteNearestDotnet(cfg.store, runId, emit, usedDotnet);
     // R727: once per run, before the FIRST target publish; warn only.
     let dependentsChecked = false;
     // R845: the dependents that read found ("name version", direct then transitive), for the U3
@@ -14063,6 +14088,7 @@ async function runSessionBody(
         },
         select,
       });
+      noteLateNearestDotnet(cfg.store, runId, emit, cfg.backend.nearestDotnet?.()); // R1590
       // R1435: every lane has settled, so this is after the batch's last request, whatever `scored` says.
       if (cfg.backend.proveBatchEnd !== undefined) {
         endCheck = true;
@@ -14426,6 +14452,10 @@ async function runSessionBody(
   } else {
     emit({ type: "quarantined", reason: safety.reason ?? "unknown" });
   }
+  noteLateNearestDotnet(cfg.store, runId, emit, cfg.backend.nearestDotnet?.()); // R1590: after a batch that threw
+  // R1590: a recheck's nested session has a backend of its own, so its notes come as events.
+  const emitFromRecheck: RunEmitter = (e) =>
+    e.type === "nearest-dotnet" ? noteNearestDotnet(cfg.store, runId, emit, e) : emit(e);
   // R1587: the report so far, before the rechecks: they can take long, and a process that ends in them leaves nothing else.
   // The main pass's daemons are closed first (each recheck does the same), so the report is built while memory is free.
   const openShaped = (): number =>
@@ -14462,7 +14492,7 @@ async function runSessionBody(
       events: [...collectedEvents],
       // PR-225: each target's candidate killers, from this run's own stored test results.
       notPassOf: (t) => cfg.store.notPassTestsOf(runId, t.mutant.mutantId, t.batchIndex),
-      emit: (e) => emit(e),
+      emit: emitFromRecheck,
       main: {
         ...(v3Build !== undefined
           ? { version: v3Build.version, binarySha256: v3Build.binarySha256 }
@@ -14491,7 +14521,7 @@ async function runSessionBody(
       events: [...collectedEvents],
       shaped: cfg.shapedRecheck.shaped,
       unparsed: cfg.shapedRecheck.unparsed,
-      emit: (e) => emit(e),
+      emit: emitFromRecheck,
       main: {
         ...(v3Build !== undefined
           ? { version: v3Build.version, binarySha256: v3Build.binarySha256 }

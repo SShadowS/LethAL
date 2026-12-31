@@ -2597,7 +2597,21 @@
     "nearestDotnet": {
       "type": "object",
       "additionalProperties": false,
+      "required": [
+        "build",
+        "dotnet",
+        "usedBuild"
+      ],
       "properties": {
+        "build": {
+          "type": "string"
+        },
+        "dotnet": {
+          "type": "string"
+        },
+        "usedBuild": {
+          "type": "string"
+        },
         "flaggedTests": {
           "type": "number"
         }
