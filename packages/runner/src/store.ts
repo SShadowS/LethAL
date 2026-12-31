@@ -29,6 +29,7 @@ import { looseMutantKey, twinSiteOf } from "./selection";
 import { type TestSource, openTestSource, packTestSource } from "./test-source";
 import { TIER_SLOWDOWN_REASON_PREFIX } from "./tier-slowdown";
 import { RETIRED_V2_BACKEND, v2RetiredRun } from "./v2-retired";
+import type { SourceNotGreenRow } from "./verify-unjudged";
 import { commonWorkDate } from "./workdate-guard";
 
 /** PR-21: a stored JSON text, or `undefined` when it does not parse (the reader then has no value). */
@@ -2753,6 +2754,27 @@ export class ResultsStore {
     return new Set(rows.map((r) => `${r.codeunit_id}::${r.method}`));
   }
 
+  /** R1583: the rows behind `notGreenAtBaseline`, with outcome and text, in the order they were written. */
+  baselineNotGreen(runId: number): SourceNotGreenRow[] {
+    const rows = this.db
+      .query(
+        "SELECT codeunit_id, method, outcome, failure_message FROM test_results " +
+          "WHERE run_id = ? AND mutant_row_id IS NULL AND outcome <> 'pass' ORDER BY id",
+      )
+      .all(runId) as Array<{
+      codeunit_id: number;
+      method: string;
+      outcome: string;
+      failure_message: string | null;
+    }>;
+    return rows.map((r) => ({
+      codeunitId: r.codeunit_id,
+      method: r.method,
+      outcome: r.outcome,
+      ...(r.failure_message !== null ? { failureMessage: r.failure_message } : {}),
+    }));
+  }
+
   /** C02-06: every BASELINE row of a run (`mutant_row_id IS NULL`), deduplicated, ordered by
    *  codeunit id then method. `codeunitName` is null on a pre-column row. */
   baselineTests(
@@ -3012,6 +3034,20 @@ export class ResultsStore {
       )
       .get(runId, batchIndex) as { batch_hash: string; run_id: number } | null;
     return row === null ? null : { batchHash: row.batch_hash, runId: row.run_id };
+  }
+
+  /** R1583: the stored baseline a run's batch ran on, chosen as `snapshotBatchHash` chooses it. `undefined`: none, or one in
+   *  another payload format. Its rows can hold a test the run itself left out or refused. */
+  snapshotBaselineOf(runId: number, batchIndex: number): BaselineObservation[] | undefined {
+    const from = this.snapshotBatchHash(runId, batchIndex);
+    if (from === null) return undefined;
+    const row = this.db
+      .query(
+        `SELECT payload FROM baseline_snapshots WHERE run_id = ? AND batch_hash = ? AND payload_format = ?
+         ORDER BY id DESC LIMIT 1`,
+      )
+      .get(from.runId, from.batchHash, SNAPSHOT_PAYLOAD_FORMAT) as { payload: string } | null;
+    return row === null ? undefined : (JSON.parse(row.payload) as BaselineObservation[]);
   }
 
   /**

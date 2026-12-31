@@ -46,6 +46,7 @@ import type {
 import { ATTRIBUTION_INTERPRETATIONS, twinSiteOf } from "./selection";
 import type { CoverageAttribution } from "./selection";
 import type { MutantVerdict } from "./store";
+import { type Unjudged, readUnjudged } from "./unjudged";
 import { refuseRetiredV2Report } from "./v2-retired";
 
 /**
@@ -333,6 +334,7 @@ import { refuseRetiredV2Report } from "./v2-retired";
  * R1530 (likewise) adds six optional counts to `$.score.survivorsBesideUnrunTests`, for the survivors marked as possibly false.
  * R1543 (likewise) adds `$.survivors[].mark.memberHash` and `$.survivors[].mark.line`; a row without a hash has no `mark`.
  * R1568 (likewise) adds the optional `$.survivors[].mark.sourceSha256`.
+ * R1583 (likewise) adds the optional `$.survivors[].unjudged` and `$.score.survivorsBesideUnrunTests.unjudged`.
  */
 export const EXPLAIN_SCHEMA_VERSION = 39;
 
@@ -477,6 +479,8 @@ export interface ExplainSurvivor {
    */
   readonly attribution: ExplainAttribution;
   readonly executionProven: boolean;
+  /** R1583: `MutantOutcome.unjudged`, or what an older report's notes and lists say (`readUnjudged`). Absent: no doubt. */
+  readonly unjudged?: Unjudged;
   readonly coveringTests: readonly string[];
   /** R1431: verbatim from the report row: the `coveringTests` that did not hit this mutant themselves. The code ran before
    *  their codeunit's first test, or in it, so they were run as well. Absent: there is none. */
@@ -2100,8 +2104,10 @@ export function explain(report: SessionReport, options: ExplainOptions = {}): Ex
     .map((m) => {
       const survivor = survivorOf(m, validated.artifacts, validated.coverageMode);
       const mark = markOf?.(m);
+      const unjudged = readUnjudged(validated, m);
       return {
         ...survivor,
+        ...(unjudged !== undefined ? { unjudged } : {}),
         ...(mark !== undefined ? { mark } : {}),
         ...(projectText !== undefined && testsByName !== undefined
           ? { coveringTestLocations: testLocationsOf(m, testsByName) }

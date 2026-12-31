@@ -101,6 +101,7 @@ import {
   scanTestPageModel,
 } from "./testpage-scan";
 import { TESTPAGE_REFUSED_DIAGNOSIS } from "./testpage-unsupported";
+import type { Unjudged } from "./unjudged";
 import {
   type ReachFilterOffReason,
   type ReachFilterState,
@@ -109,6 +110,7 @@ import {
   narrowVerifyRequests,
   reachStateOf,
 } from "./verify-reach";
+import { verifyUnjudged } from "./verify-unjudged";
 import { refuseProjectLinks } from "./walk";
 
 /** C02-06 decision 7: every reason `lethal verify` can refuse for, before it measures anything. */
@@ -871,6 +873,8 @@ export interface VerifyPlan {
   readonly covering: ReadonlyMap<string, readonly TestMethodRef[]>;
   /** R1560: `VerifyOutput.notGreenInSource`. Absent when no survivor runs: then no test was looked at. */
   readonly notGreenInSource?: readonly string[];
+  /** R1583: the tests that judged nothing in the source run and that verify does not send. Absent as the field above. */
+  readonly unjudgedTests?: Parameters<typeof verifyUnjudged>[0]["tests"];
   /** R-384: the cap's numbers, for check 2 after the filter and the state line. Its `s` is S,
    *  fixed here before any filtering, never recomputed. */
   readonly cap: CapNumbers;
@@ -1208,12 +1212,19 @@ export async function planVerify(a: {
   // R1560: unchanged, and in no survivor's covering list because the source run had no green run of it. It is not sent: one
   // red test makes every survival an `error` (R1331). A covering test was green in the batch that verify runs on.
   const coveringNames = new Set(running.flatMap((t) => t.coveringTests));
-  const notGreenInSource = suite
-    .filter(
-      (ref) => a.sourceNotGreen?.has(testKeyOf(ref)) === true && !isNew(ref) && !isRefused(ref),
-    )
-    .map(qualifiedTestName)
-    .filter((name) => !coveringNames.has(name));
+  const notGreenRefs = suite.filter(
+    (ref) =>
+      a.sourceNotGreen?.has(testKeyOf(ref)) === true &&
+      !isNew(ref) &&
+      !isRefused(ref) &&
+      !coveringNames.has(qualifiedTestName(ref)),
+  );
+  const notGreenInSource = notGreenRefs.map(qualifiedTestName);
+  // R1583: the refused ones too, which that list leaves out. One that covers a survivor makes its row an `error` (R1561).
+  const unjudgedTests = [
+    ...notGreenRefs.map((ref) => ({ ref, testPageRefused: false })),
+    ...suite.filter(isRefused).map((ref) => ({ ref, testPageRefused: true })),
+  ];
   // R-384 The cap (R4): EXTRA TEST RUNS against a budget, S fixed here, before any filtering.
   // Built only when a check refuses, so a passing run pays no `explainNewTests`.
   const cap: CapNumbers = {
@@ -1326,6 +1337,7 @@ export async function planVerify(a: {
     markedKeys,
     covering,
     notGreenInSource,
+    unjudgedTests,
     cap,
   };
 }
@@ -1501,7 +1513,9 @@ export async function verifyInstalledApps(
  *  mutant runs on the rest, so a `killed` row may carry it (a field changed meaning). v9 is frozen.
  *  R1560 and R1561 did NOT bump. `notGreenInSource` and `results[].sourceVerdict` are new fields, written also when they say
  *  "none", so an absent one never reads as "none". `survived` became narrower, as `killed` did in R873: an older v10
- *  `survived` row beside a test that was not sent is told by its `notRun`. */
+ *  `survived` row beside a test that was not sent is told by its `notRun`.
+ *  R1583 did NOT bump: `results[].unjudged` is new, and where it is absent the lists `notGreenInSource` and
+ *  `testPageRefused` say whether there was such a test at all. */
 export const VERIFY_SCHEMA_VERSION = 10;
 export const VERIFY_VERDICTS = ["killed", "survived", "error", "skipped"] as const;
 /** R1560: what a named mutant can have been in the source run (`resolveVerifySource` refuses every other). */
@@ -1581,6 +1595,11 @@ export interface VerifyResult {
   readonly verdict: VerifyVerdict;
   /** R1560: its verdict in the source run. `survived` above can also be a mutant that no test has reached yet. */
   readonly sourceVerdict?: SourceVerdict;
+  /**
+   * R1583: on a `survived` row, what a test that was not green in the source run (`notGreenInSource`) or was not sent
+   * (`testPageRefused`) could mean for it. Absent: no such test. An older verify that lists such tests has no field: not known.
+   */
+  readonly unjudged?: Unjudged;
   /** Qualified names sent to `runNamedMutants`. */
   readonly testsRun?: readonly string[];
   /** R-236c: qualified names of requested methods not sent, each with a reachable call that may
@@ -2456,6 +2475,21 @@ export async function runVerify(
       };
     });
 
+    // R1583: beside the verdicts, never in them: the exit code reads the rows without it.
+    const doubts = verifyUnjudged({
+      tests: plan.unjudgedTests ?? [],
+      notGreenRows: store.baselineNotGreen(source.runId),
+      snapshot: store.snapshotBaselineOf(source.runId, source.installed.batchIndex),
+      severalBatches: source.installed.batchIndex > 0, // the installed batch is the run's last
+      mutants: [...plan.entries.values()],
+      covering: plan.covering,
+      coverageOn: coverageMode !== "none",
+    });
+    const rows = results.map((r) => {
+      const unjudged = r.verdict === "survived" ? doubts.get(r.mutantCode) : undefined;
+      return unjudged !== undefined ? { ...r, unjudged } : r;
+    });
+
     const quarantined = ran?.quarantined;
     const exitCode = verifyExitCode({
       ...(quarantined !== undefined ? { quarantined } : {}),
@@ -2467,7 +2501,7 @@ export async function runVerify(
       ok: exitCode === VERIFY_EXIT.ok,
       exitCode,
       newTests,
-      results,
+      results: rows,
       counts: {
         killed: results.filter((r) => r.verdict === "killed").length,
         survived: results.filter((r) => r.verdict === "survived").length,

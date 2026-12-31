@@ -43,6 +43,7 @@ import {
 import type { BatchArtifact, CarryHidden } from "./store";
 import { describeRequestPageRefusal, describeTestPageUnsupported } from "./testpage-unsupported";
 import { TIER_SLOWDOWN_REASON_PREFIX, type TierSlowdownWouldStop } from "./tier-slowdown";
+import { type UnjudgedTestsEvent, foldUnjudged } from "./unjudged";
 
 /** R1461: the not-run cause groups plus `notRecognised` do not add up to `notRunAtBaseline`. Never a silent drop. */
 export class NotRunCausesSumError extends Error {
@@ -326,6 +327,10 @@ export interface FoldedReport {
    * same `baseline-batch-finished`, so a resumed run's carried batches are counted too.
    */
   readonly notRunAtBaseline: readonly string[];
+  /** R1583: see `SessionReport.failedAtBaseline`. */
+  readonly failedAtBaseline: readonly string[];
+  /** R1583: surviving rows without `unjudged`: every test of their batch passed. */
+  readonly survivorsWithoutDoubt: number;
   /** R1461: see `SessionReport.notRunCauses`. Set only on al-runner-v3 with a non-empty `notRunAtBaseline`. */
   readonly notRunCauses?: NotRunCauses;
   /** R1530: the baseline tests v3 refused. Absent when a refused row does not say whether its reach is stored (an older
@@ -801,6 +806,8 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
   let refusedNotSaid = false; // R1530: a refused row of an older stream
   const v3NotRunMessages = new Map<string, string[]>(); // R1461: every not-run row's text, per test
   const bcdevNotRunTests = new Set<string>(); // PR-387
+  const baselineEvents: Extract<RunEvent, { type: "baseline-batch-finished" }>[] = []; // R1583
+  const unjudgedEvents: UnjudgedTestsEvent[] = []; // R1583
   let stoppedBudgetMs: number | undefined;
   // R1131: the first batch's baseline start WorkDate (ponytail: a later batch on another date, after midnight,
   // is not recorded here; its rows carry `workdate-changed` only if a batch's own answers moved).
@@ -985,7 +992,11 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
           }
         }
         break;
+      case "unjudged-tests":
+        unjudgedEvents.push(e);
+        break;
       case "baseline-batch-finished":
+        baselineEvents.push(e);
         sawBaselineBatchFinished = true;
         if (e.stoppedBudgetMs !== undefined) stoppedBudgetMs = e.stoppedBudgetMs;
         baselineWorkDate ??= e.workDate;
@@ -1679,11 +1690,16 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
       : undefined;
   if (notRunCauses !== undefined) checkNotRunCausesSum(notRunCauses, notRunList);
 
+  // R1583: last, after every pass above that changes a verdict.
+  const unjudged = foldUnjudged(statics.caps.kind, baselineEvents, unjudgedEvents, outcomes);
+
   return {
     caps: statics.caps,
     baselineGreen,
     batches: deployPhaseEntries,
-    outcomes,
+    outcomes: unjudged.outcomes,
+    failedAtBaseline: unjudged.failedTests,
+    survivorsWithoutDoubt: unjudged.noDoubt,
     plannedMutants,
     unsupportedTests: [...unsupportedTests].sort(),
     excludedSites: buildExcludedSites({

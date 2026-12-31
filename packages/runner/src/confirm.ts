@@ -39,6 +39,7 @@ import type { NotRunSurvivors } from "./not-run-survivors";
 import { failureTextMechanisms } from "./platform-artifact-kills";
 import type { MutantOutcome, SessionReport } from "./report";
 import { changedFiles } from "./session-inputs";
+import type { Unjudged } from "./unjudged";
 import { isUnreachedTable, unreachedTableOf } from "./unreached-table";
 
 /** The lead of R609's `no-coverage` note (`unsupportedCoverageNote` in orchestrator.ts writes it
@@ -698,6 +699,11 @@ export interface ConfirmationMutant {
   readonly v3Note?: string;
   /** PR-858: on a `noted` or `nocov-noted` row, why BC's answer does not settle it. Absent: settled, or a stub kill. */
   readonly notSettled?: NotSettledReason;
+  /**
+   * R1583: on a final `survived` or `known-survivor`, its `MutantOutcome.unjudged`: BC's where BC settled the row, else
+   * al-runner's. Absent: no doubt, or (a report without `failedAtBaseline`) not known.
+   */
+  readonly unjudged?: Unjudged;
 }
 
 /** PR-858: what BC settled of the `noted` and `nocov-noted` rows. The numbers add up to `sent`. */
@@ -886,6 +892,13 @@ export function mergeConfirmation(p: MergeInput): Confirmation {
 
   const settle = settler(bc);
   const settled = new Map<string, Settled>();
+  // R1583: an al-runner row that did not survive there has no state of its own; as a survivor BC did not settle, it is not known.
+  const v3Doubt = (m: MutantOutcome): Unjudged | undefined =>
+    SURVIVING_VERDICTS.has(m.verdict) || v3.failedAtBaseline === undefined
+      ? m.unjudged
+      : { state: "not-known" };
+  const withDoubt = (finalVerdict: string, u: Unjudged | undefined) =>
+    SURVIVING_VERDICTS.has(finalVerdict) && u !== undefined ? { unjudged: u } : {};
   const mutants: ConfirmationMutant[] = v3.mutants.map((m) => {
     const key = keyOf(m);
     const group = groupOf.get(key);
@@ -908,6 +921,7 @@ export function mergeConfirmation(p: MergeInput): Confirmation {
         measuredBy: "al-runner-v3",
         flags: [],
         ...(leftOut && m.failureNote !== undefined ? { v3Note: m.failureNote } : {}),
+        ...withDoubt(m.verdict, m.unjudged),
       };
     }
     if (group === "unreached" && !isKill(b.verdict) && b.verdict !== "error") {
@@ -936,6 +950,7 @@ export function mergeConfirmation(p: MergeInput): Confirmation {
         flags: ["bc-error"],
         ...(b.failureNote !== undefined ? { note: b.failureNote } : {}),
         ...notSettled,
+        ...withDoubt(m.verdict, m.unjudged),
       };
     }
     const stub = isStubKill(b);
@@ -948,6 +963,7 @@ export function mergeConfirmation(p: MergeInput): Confirmation {
       flags: stub ? ["linux-rdlc-stub"] : [],
       ...(b.killingTest !== undefined ? { killingTest: b.killingTest } : {}),
       ...notSettled,
+      ...withDoubt(b.verdict, "notSettled" in notSettled ? v3Doubt(m) : b.unjudged),
     };
   });
 
@@ -1216,15 +1232,23 @@ function totalsOf(
   const open = new Map(
     mutants
       .filter((m) => m.measuredBy === "al-runner-v3" || m.notSettled !== undefined)
-      .map((m) => [m.key, m.finalVerdict as MutantOutcome["verdict"]] as const),
+      .map((m) => [m.key, m] as const),
   );
   // The stored result counts the whole run: this subset is recomputed, so the field is left out.
   const { survivorsBesideUnrunTests: stored, ...v3Rest } = v3;
   const view = {
     ...v3Rest,
     mutants: v3.mutants.flatMap((m) => {
-      const verdict = open.get(keyOf(m));
-      return verdict === undefined ? [] : [{ ...m, verdict }];
+      const o = open.get(keyOf(m));
+      if (o === undefined) return [];
+      const { unjudged: _v3, ...row } = m;
+      return [
+        {
+          ...row,
+          verdict: o.finalVerdict as MutantOutcome["verdict"],
+          ...(o.unjudged !== undefined ? { unjudged: o.unjudged } : {}),
+        },
+      ];
     }),
   };
   // R1530: a v3 report that did not know what the refused tests had run stays "not known" here.

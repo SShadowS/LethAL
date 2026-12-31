@@ -717,6 +717,7 @@ import {
   tierSlowdownWouldStopLine,
 } from "./tier-slowdown";
 import { reachPruneMessage } from "./timing-summary";
+import { unjudgedReachOf } from "./unjudged";
 import { unreachedTableNote } from "./unreached-table";
 import { AlRunnerV2RetiredError, RETIRED_V2_BACKEND, v2RetiredRun } from "./v2-retired";
 import { onSkippedLinks, refuseProjectLinks, walkFiles } from "./walk";
@@ -13559,6 +13560,17 @@ async function runSessionBody(
             }
         }
         checkDrift(perMutantTests);
+        // R1583: here, where the covering tests are final and no row is recorded yet, so a carried row and a row written
+        // before a late error have it too. A reach of its own: `reachedByRefused` below also writes the survivor notes.
+        const unjudged = unjudgedReachOf(
+          baseline,
+          execute,
+          perMutantTests,
+          caps.coverage !== "none",
+        );
+        if (unjudged !== undefined) {
+          emit({ type: "unjudged-tests", batchIndex: batchIdx, ...unjudged });
+        }
         // A mutant uncovered by any GREEN test but covered by a non-passing
         // baseline test is `error` (score-excluded) with a named note — never a
         // silent `no-coverage` false-negative (a real test DOES cover it; it just
