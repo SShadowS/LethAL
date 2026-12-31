@@ -34,6 +34,7 @@ different answer there would be a finding of its own.
 
 **Addendum, 2026-12-31.**
 - **Prediction for the next build, edge 8f366fbee,** written at 07:33Z before any run of the fact on it: `matches`, no new line. A raise there is a BLOCK.
+  At 08:28Z edge aebcadde0 took its place as the next build, again before any run of the fact: the same prediction holds for it.
 - **Measured, leg C alone at 18365380a:** edge-ea26b3cf3 reads `diverged`, `older build, known to raise:`, with the one line, and the leg passes. edge-add508f78 reads
   `matches`, 62 facts, and its other 61 verdicts equal those of the full gate at 61536a2ff. Both as predicted.
 - **Not compared:** `login-replay` on edge-ea26b3cf3. It differs from its pinned figures, which were written for edge-add508f78 on 2026-12-29 (R1518), and no earlier
