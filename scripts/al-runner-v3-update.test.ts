@@ -89,6 +89,7 @@ import {
   refreshRows,
   resetEmNotMeasured,
   runToLog,
+  savedEdge,
   shippedRow,
   staleCause,
   updateExitCode,
@@ -1607,10 +1608,152 @@ linuxOnly("the daily edge path (edgeOnce)", () => {
     expect(await edgeOnce(edge({ outcome: "gate-fail" }).deps)).toBe("gate-fail");
     expect(await current()).toBe(join(root, "3.0.0-alpha.2-91253f2d6"));
     await rm(join(root, "edge.last-seen"));
-    expect(await edgeOnce(edge({ outcome: "held" }, { commit: "d00d00d00" }).deps)).toBe("held");
+    const version = "al-runner 3.0.0-alpha.3+edge.20261021 (d00d00d00)";
+    expect(await edgeOnce(edge({ outcome: "held", version }, { commit: "d00d00d00" }).deps)).toBe(
+      "held",
+    );
     expect(existsSync(join(root, "held", "edge-d00d00d00"))).toBe(true);
     expect(existsSync(failedAt("edge-d00d00d00"))).toBe(false);
     expect(await current()).toBe(join(root, "3.0.0-alpha.2-91253f2d6"));
+  });
+
+  test("R1578: a download that is another build than the name read is refused: nothing gated, kept or marked seen", async () => {
+    for (const outcome of ["pass", "held", "gate-fail"] as const) {
+      await setup();
+      const { deps, seen } = edge({ outcome }, { commit: "d00d00d00" });
+      expect(await edgeOnce(deps)).toBe("skipped");
+      expect(seen.gates).toEqual([]);
+      expect(seen.published).toEqual([]);
+      for (const d of ["held", "failed", "infra"]) expect(existsSync(join(root, d))).toBe(false);
+      expect(existsSync(join(root, "edge.last-seen"))).toBe(false);
+      expect(await current()).toBe(join(root, "3.0.0-alpha.2-91253f2d6"));
+      expect(seen.logs.join("\n")).toMatch(
+        /al-runner-v3-edge-name-mismatch.*d00d00d00.*c893e3633.*not marked seen/,
+      );
+      expect((await readdir(root)).filter((d) => d.startsWith(".work-"))).toEqual([]);
+    }
+  });
+
+  test("R1578: a failed download is infra-fail at once: current is not re-gated first, no work folder stays", async () => {
+    await setup();
+    const f = edge({
+      outcome: "pass",
+      inputsMovedAt: { [GATED_COMMIT]: ["packages/runner/itest/gate-expected.ts"] },
+      realSha: true,
+    });
+    const download = async (): Promise<never> => {
+      throw new Error("no network");
+    };
+    expect(await edgeOnce({ ...f.deps, download })).toBe("infra-fail");
+    expect(f.seen.gates).toEqual([]);
+    expect(f.seen.logs.join("\n")).toMatch(/infra-fail: download: Error: no network/);
+    expect(existsSync(join(root, "infra", "edge-c893e3633.count"))).toBe(true);
+    expect((await readdir(root)).filter((d) => d.startsWith(".work-"))).toEqual([]);
+  });
+
+  test("R1578: the edge is downloaded right after its name is read, before the re-gate of current", async () => {
+    await setup();
+    const f = edge({
+      outcome: "pass",
+      inputsMovedAt: { [GATED_COMMIT]: ["packages/runner/itest/gate-expected.ts"] },
+      realSha: true,
+    });
+    const order: string[] = [];
+    const { edgeCommit, download, runGate } = f.deps;
+    const deps = {
+      ...f.deps,
+      edgeCommit: async () => {
+        order.push("name");
+        return edgeCommit();
+      },
+      download: async (tag: string, dir: string) => {
+        order.push("download");
+        return download(tag, dir);
+      },
+      runGate: async (...a: Parameters<typeof runGate>) => {
+        order.push(`gate ${a[0] === FIXED_COMMIT ? "script's commit" : a[0]}`);
+        await runGate(...a);
+      },
+    };
+    expect(await edgeOnce(deps)).toBe("pass");
+    expect(order).toEqual([
+      "name",
+      "download",
+      "gate script's commit", // the re-gate of current
+      "gate script's commit", // the edge
+    ]);
+    expect(f.seen.downloads).toBe(1);
+  });
+
+  /** A saved download in `<root>/saved/<name>`, and the edge path on it; GitHub is out of reach. */
+  const saved = async (name: string, o: Parameters<typeof fake>[0], tarball = "tarball") => {
+    await setup();
+    const folder = join(root, "saved", name);
+    await mkdir(folder, { recursive: true });
+    const file = "al-runner-edge-x86_64-unknown-linux-musl.tar.xz";
+    await writeFile(join(folder, file), tarball);
+    await writeFile(join(folder, "SHA256SUMS"), `${sha("tarball")}  ${file}\n`);
+    const f = fake(o);
+    const offline = async (): Promise<never> => {
+      throw new Error("GitHub was asked");
+    };
+    return { folder, seen: f.seen, deps: { ...f.deps, edgeCommit: offline, download: offline } };
+  };
+
+  test("R1578: --edge-saved gates a saved download as --edge does, and asks GitHub nothing", async () => {
+    const s = await saved("edge-c893e3633", { outcome: "pass" });
+    expect(await edgeOnce(savedEdge(s.deps, s.folder))).toBe("pass");
+    expect(s.seen.gates).toEqual([GATED_COMMIT]);
+    expect(await current()).toBe(join(root, EDGE_DIR));
+    expect((await readdir(s.folder)).sort()).toEqual([
+      "SHA256SUMS",
+      "al-runner-edge-x86_64-unknown-linux-musl.tar.xz",
+    ]);
+  });
+
+  test("R1578: --edge-saved refuses another build, other bytes, and a folder without a commit in its name", async () => {
+    const other = await saved("edge-d00d00d00", { outcome: "pass" });
+    expect(await edgeOnce(savedEdge(other.deps, other.folder))).toBe("skipped");
+    expect(other.seen.logs.join("\n")).toMatch(/al-runner-v3-edge-name-mismatch/);
+    const bytes = await saved("edge-c893e3633", { outcome: "pass" }, "changed");
+    expect(await edgeOnce(savedEdge(bytes.deps, bytes.folder))).toBe("infra-fail");
+    expect(bytes.seen.logs.join("\n")).toMatch(/CHECKSUM MISMATCH/);
+    for (const s of [other, bytes]) expect(s.seen.gates).toEqual([]);
+    expect(await current()).toBe(join(root, ALPHA2_DIR));
+    expect(() => savedEdge(bytes.deps, "/x/newest")).toThrow(
+      /al-runner-v3-edge-saved-refused.*edge-<commit>/,
+    );
+    // held/ and failed/ use the name, so a longer spelling of the same commit is another key.
+    const long = await saved("edge-c893e3633aa", { outcome: "pass" });
+    expect(await edgeOnce(savedEdge(long.deps, long.folder))).toBe("skipped");
+    const two = await saved("edge-c893e3633", { outcome: "pass" });
+    await writeFile(join(two.folder, "b-x86_64-unknown-linux-gnu.tar.xz"), "tarball");
+    expect(await edgeOnce(savedEdge(two.deps, two.folder))).toBe("infra-fail");
+    expect(two.seen.logs.join("\n")).toMatch(/exactly one linux-x64 tarball/);
+  });
+
+  test("R1578: --edge-saved keeps the live edge's mark, and refuses a build that is installed or held", async () => {
+    const s = await saved("edge-c893e3633", { outcome: "pass" });
+    const marks = join(root, "edge.last-seen");
+    await writeFile(marks, "0000000aaa\n");
+    const run = () => edgeOnce(savedEdge(s.deps, s.folder));
+    expect(await run()).toBe("pass");
+    expect(await readFile(marks, "utf8")).toBe("0000000aaa\nc893e3633\n");
+    expect(await run()).toBe("no-op");
+    // The daily run: neither build is gated again.
+    for (const commit of ["0000000aaa", "c893e3633"])
+      expect(await edgeOnce(edge({ outcome: "pass" }, { commit }).deps)).toBe("no-op");
+    await writeFile(marks, "0000000aaa\n");
+    await expect(run()).rejects.toThrow(
+      /al-runner-v3-edge-saved-refused: edge-c893e3633-c893e3633 /,
+    );
+    const h = await saved("edge-c893e3633", { outcome: "held" });
+    expect(await edgeOnce(savedEdge(h.deps, h.folder))).toBe("held");
+    await rm(join(root, "edge.last-seen"));
+    await expect(edgeOnce(savedEdge(h.deps, h.folder))).rejects.toThrow(
+      /al-runner-v3-edge-saved-refused: held\/edge-c893e3633 exists/,
+    );
+    expect(existsSync(join(root, ".gate.lock"))).toBe(false);
   });
 
   test("skipped with 3 other heavy jobs or under 10 GB; 2 other heavy jobs and 10 GB proceed", async () => {
@@ -4333,14 +4476,15 @@ linuxOnly("PR-255: --main", () => {
     const bin = await setupEdge();
     expect(await mainOnce(mainFake().deps, bin)).toBe("pass");
     const order: string[] = [];
-    const e = edgeOf({ outcome: "pass", pinApplied: ROOT_PIN }, "4ebfe7913");
+    const version = "al-runner 3.0.0-alpha.13+edge.20261118 (4ebfe7913)";
+    const e = edgeOf({ outcome: "pass", pinApplied: ROOT_PIN, version }, "4ebfe7913");
     e.deps.commitOrder = async (b, h) => {
       order.push(`${b}..${h}`);
       return "behind";
     };
     expect(await edgeOnce(e.deps)).toBe("skipped");
     const d = edgeOf(
-      { outcome: "pass", pinApplied: ROOT_PIN, tags: ["edge", "v3.0.0-alpha.2"] },
+      { outcome: "pass", pinApplied: ROOT_PIN, version, tags: ["edge", "v3.0.0-alpha.2"] },
       "4ebfe7913",
     );
     d.deps.commitOrder = e.deps.commitOrder;
@@ -5285,6 +5429,8 @@ describe("PR-226: parseUpdateArgs and dispatchUpdate (the one strict dispatcher)
       ["--regate", `${FULL}0`],
       ["--edge-rejudge"],
       ["--edge-rejudge", "--edge"],
+      ["--edge-saved"],
+      ["--edge-saved", "/s/edge-c893e3633", "--edge"],
       ["--refresh-rows"],
       ["--edge", "--edge"],
     ];
@@ -5334,6 +5480,7 @@ describe("PR-226: parseUpdateArgs and dispatchUpdate (the one strict dispatcher)
       refreshRows: async (ids) => void ran.push(`refresh-rows:${ids.join(",")}`),
       edge: async () => void ran.push("edge"),
       edgeRejudge: async (sha) => void ran.push(`edge-rejudge:${sha}`),
+      edgeSaved: async (folder) => void ran.push(`edge-saved:${folder}`),
       main: async (b) => void ran.push(`main:${b}`),
       regate: async (c) => void ran.push(`regate:${c}`),
       daily: async () => void ran.push("daily"),
@@ -5368,6 +5515,7 @@ describe("PR-226: parseUpdateArgs and dispatchUpdate (the one strict dispatcher)
       [["--pin-digests"], "pin-digests"],
       [["--refresh-rows", "a,b"], "refresh-rows:a,b"],
       [["--edge-rejudge", "c893e3633"], "edge-rejudge:c893e3633"],
+      [["--edge-saved", "/s/edge-c893e3633"], "edge-saved:/s/edge-c893e3633"],
       [["--regate", FULL], `regate:${FULL}`],
       [["--main", "/b"], "main:/b"],
       [["--root", "/r", "--local-candidate", "/c"], "private:/r:/c"],
