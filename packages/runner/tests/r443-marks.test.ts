@@ -707,7 +707,7 @@ describe("R1568: the report counts the marks that were made on another version o
       .filter((l) => l.includes(LINE));
     expect(said).toHaveLength(1);
     expect(said[0]).toContain(
-      "of 2 entries, 1 were made on another version of the app than the one this run measured, and for 1 the version is not known",
+      "of 2 entries, 1 were made on another version of the app than the one this run measured (or under other configured preprocessor symbols), and for 1 the version is not known",
     );
     expect(said[0]).toContain(second.sourceSha256 ?? "no hash");
   });

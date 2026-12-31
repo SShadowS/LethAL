@@ -1220,7 +1220,9 @@ or `--changed-since`.
 An entry's `sourceSha256` is copied from the ready entry, and you update it only after you have looked at the survivor
 again: never change it in bulk to silence the line. It is the report's own `sourceSha256`: a hash over the bytes of every
 `.al` file, `app.json` without its version, and the configured preprocessor symbols. So a changed comment, or CRLF on one
-machine and LF on another, counts as another version too. An edit in a dependency is not seen.
+machine and LF on another, counts as another version too. So does an entry made under other configured preprocessor symbols:
+a project that is measured under two sets always counts the entries of the other set. An edit in a dependency is not seen,
+and neither is one in the app's own layouts, translations or resources.
 
 #### Marking notes (guidance)
 

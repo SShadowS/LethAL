@@ -105,7 +105,10 @@ CI, add an accept entry for it.
 - **Edits outside the procedure are not seen.** If the procedure is unchanged but its meaning changed through an edit in a
   callee, a global, a table trigger or an event subscriber elsewhere, the entry stays. Re-opening on any edit in the file or the
   project would re-open entries on unrelated fixes made in the same pull request after the review, and the list would become
-  unusable. The procedure is the widest anchor that stays stable through one pull request's review.
+  unusable. The procedure is the widest anchor that stays stable through one pull request's review. Instead, the section
+  prints one line with the number of entries that were made on another version of the app, and of those that do not say
+  (R1568); the report has it as `acceptList.judgedOn`. It changes no count and no exit code. The entry's `sourceSha256` names
+  the version: update it only after you have reviewed the survivor again.
 - **After a merge.** A later pull request that edits only another line of the procedure does not list the survivor again,
   because its line is not in that diff. The entry is re-checked the next time the survivor's own line changes.
 - **`app.json` is not part of the anchor.**

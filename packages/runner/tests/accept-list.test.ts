@@ -1035,7 +1035,8 @@ describe("PR-79: runFromCli", () => {
   for (const quarantined of [true, false]) {
     test(`M1: a failing accept step keeps the report and --out; exit ${quarantined ? 3 : 1}`, async () => {
       const rows = [rowOf(POST, { ...M1, spanShift: 1 })];
-      const { root, parsed } = await setup(JSON.stringify({ accepted: [] }));
+      const e = await entryFor(POST, [rowOf(POST, M1)]);
+      const { root, parsed } = await setup(JSON.stringify({ accepted: [e] }));
       const outPath = join(root, "out.json");
       const log = spyOn(console, "log").mockImplementation(() => {});
       const err = spyOn(console, "error").mockImplementation(() => {});
@@ -1055,7 +1056,10 @@ describe("PR-79: runFromCli", () => {
           },
         );
         expect(code).toBe(quarantined ? 3 : 1);
-        expect(JSON.parse(await readFile(outPath, "utf8")).mutants).toHaveLength(1);
+        const written = JSON.parse(await readFile(outPath, "utf8")) as SessionReport;
+        expect(written.mutants).toHaveLength(1);
+        // R1568: the count is about the file, so it is there although the match failed.
+        expect(written.acceptList?.judgedOn.entries).toBe(1);
         const printed = err.mock.calls.map((c) => String(c[0])).join("\n");
         expect(printed).toContain("spans lines");
         expect(printed).toContain("Nothing was accepted");

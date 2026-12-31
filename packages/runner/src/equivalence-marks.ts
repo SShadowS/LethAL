@@ -140,7 +140,7 @@ export function judgedOnLine(
   if (j.otherVersion + j.notKnown === 0) return undefined;
   const own =
     runSourceSha256 !== undefined ? ` This run's sourceSha256 is ${runSourceSha256}.` : "";
-  return `${file}: of ${j.entries} entries, ${j.otherVersion} were made on another version of the app than the one this run measured, and for ${j.notKnown} the version is not known. None is dropped or refused for that. An edit elsewhere in the app can have made one wrong: look again when you reviewed it before a larger change.${own} (R1568)`;
+  return `${file}: of ${j.entries} entries, ${j.otherVersion} were made on another version of the app than the one this run measured (or under other configured preprocessor symbols), and for ${j.notKnown} the version is not known. None is dropped or refused for that. An edit elsewhere in the app can have made one wrong: look again when you reviewed it before a larger change.${own} (R1568)`;
 }
 
 /** The minimum a caller must know about a mutant to match marks against it. Deliberately
