@@ -808,6 +808,10 @@ no unit test covers it. A set that has to change is pre-committed on this page f
   - **It needs no masks.** The judges read only pin data, so this is exactly what a hand pin on shared readings gets.
   - **A pass needs no person.** `.gated` records `readingsFrom`, and one row goes into
     `packages/runner/src/al-runner-v3-gated-builds.json`.
+  - **A build with its own hand pin is the next root.** Its `.gated` names its own pin, so the next candidate is judged by
+    that one. Since edge-aebcadde0 (2026-12-31, [[R1580]]) that is main-10dd50ecb's readings with one field more:
+    al-runner's #9914 puts `"flagged":true` on a failed, refused or skipped row too, and leg C's `refusal-cascade` compares
+    such a row as text. Leg C's other pinned rows carry no such field.
   - **A row cannot move a verdict.** Its strict parse refuses any key but the fixed few, and `readingsFrom` must name a
     hand pin. `readingsDigest` binds the row to that pin: editing a hand pin fails `r814-gated-builds.test.ts` until
     a person deals with its rows (a release can be re-gated; an old edge row can only be removed, because that binary is gone).
