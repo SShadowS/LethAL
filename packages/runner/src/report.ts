@@ -20,14 +20,18 @@ import type {
   TestMethodRef,
   TestOutcome,
 } from "./backend";
+import type { LethalBuild } from "./build-info";
 import { type ChangedTestsRecord, RUN_AGAIN, changedTestsLines } from "./changed-tests-report";
 import type { ConfirmRecord } from "./confirm";
 import type { DependencyReportSourceRecord } from "./dependency-report-source";
 import {
   EQUIVALENCE_MARKS_FILENAME,
   type EquivalenceMarkReport,
+  type JudgedOn,
   SURVIVING_VERDICTS,
   applyEquivalenceMarks,
+  judgedOnLine,
+  judgedOnOf,
   refusedMarkLine,
 } from "./equivalence-marks";
 import type { MutantCostMs, MutantPrune, PruneAuditReport, RunEvent } from "./events";
@@ -2692,6 +2696,11 @@ export interface SessionReport {
    */
   readonly otherFiles?: OtherFiles;
   /**
+   * R1574: the LethAL that made this report. `--confirm-from`, `confirm-merge`, `--hybrid-from` and `hybrid-merge` refuse
+   * another `sourceSha256`, a `null` and an absence. Absent on a report from before R1574.
+   */
+  readonly lethal?: LethalBuild;
+  /**
    * PR-558 (N9): `alSourceSetSha256` (published-test-app.ts) over the local test folder's .al files: a CONTENT set,
    * paths ignored, so it compares with `publishedTestAlSetSha256`. Absent when the folder could not be read.
    */
@@ -2955,7 +2964,14 @@ export interface SessionReport {
       readonly reason: string;
       readonly verdict: string;
     }>;
+    /** R1568: every mark of `lethal.equivalent.json`, by the version of the app it was made on. Absent before R1568. */
+    readonly judgedOn?: JudgedOn;
   };
+  /**
+   * R1568: about `lethal.accepted.json`, only how many of its entries were made on another version of the app. The CLI adds
+   * it after the session, on a run on changed lines whose file has entries; which survivors it accepts is not recorded.
+   */
+  readonly acceptList?: { readonly judgedOn: JudgedOn };
   /**
    * Set only when the session latched unsafe (spec §8/§12) — see `QUARANTINE_INTERPRETATION` for
    * what its presence means to a reader and how to recover. `reason` is `SessionSafety.reason`
@@ -4249,7 +4265,9 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
           }
         : undefined,
     );
+    const judgedOn = judgedOnOf(marks, input.sourceSha256);
     readerMarkedEquivalent = {
+      ...(judgedOn !== undefined ? { judgedOn } : {}),
       matched: [...marked.matched].sort(byBatchThenCode).map((m) => ({
         batchIndex: m.batchIndex,
         mutantCode: m.mutantCode,
@@ -4987,6 +5005,7 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
     ...(input.sourceSha256 !== undefined ? { sourceSha256: input.sourceSha256 } : {}),
     ...(input.testSourceSha256 !== undefined ? { testSourceSha256: input.testSourceSha256 } : {}),
     ...(input.otherFiles !== undefined ? { otherFiles: input.otherFiles } : {}), // R1567
+    ...(input.lethal !== undefined ? { lethal: input.lethal } : {}), // R1574
     ...(input.bcBuild !== undefined ? { bcBuild: input.bcBuild } : {}), // PR-559
     ...(input.controlVersion !== undefined ? { controlVersion: input.controlVersion } : {}),
     ...(input.testAlSetSha256 !== undefined ? { testAlSetSha256: input.testAlSetSha256 } : {}),
@@ -5624,6 +5643,11 @@ export function renderConsole(r: SessionReport): string {
       for (const m of e.matched)
         lines.push(`  ${mutantRef(m.batchIndex, m.mutantCode)}: ${m.reason}`);
     }
+    const judged =
+      e.judgedOn !== undefined
+        ? judgedOnLine(EQUIVALENCE_MARKS_FILENAME, e.judgedOn, r.sourceSha256)
+        : undefined;
+    if (judged !== undefined) lines.push(judged);
   }
   if (r.platformArtifactKills !== undefined) {
     lines.push(

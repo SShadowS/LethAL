@@ -131,6 +131,8 @@ function normalize(x: unknown): unknown {
   const ids = new Map<string, number>();
   return JSON.parse(
     JSON.stringify(x)
+      // R1574: LethAL's version, commit and own hash, which every commit changes.
+      .replace(/"lethal":\{[^{}]*\}/g, '"lethal":"<lethal>"')
       // Numbered by first appearance, not collapsed, so "batch 1's id is not batch 0's" still shows.
       .replace(ID32, (id) => {
         const n = ids.get(id) ?? ids.size + 1;

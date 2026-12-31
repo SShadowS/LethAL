@@ -4,6 +4,7 @@ export {
   NativeParserMissingError,
   initNativeParser,
   liveParseResults,
+  localBindingSourceSha256,
   nativeInfo,
   parseALNative,
   parsesSinceStart,

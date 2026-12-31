@@ -1139,7 +1139,8 @@ Mark an equivalent survivor in `<project>/lethal.equivalent.json`:
       "numberingDigest": "3b4c1e0f9a8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d9c8b7a6f5e4d3c2b",
       "fileSingleton": true,
       "memberHash": "9f8e7d6c5b4a39281706f5e4d3c2b1a09f8e7d6c5b4a39281706f5e4d3c2b1a0",
-      "line": 42
+      "line": 42,
+      "sourceSha256": "1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f"
     }
   ]
 }
@@ -1201,6 +1202,28 @@ key = <astHash>|<codeunitName>|<procedureName>|<operatorName>|<operatorMajor>
 
 Use `triggerName` when `procedureName` is empty. For a row with `identityOrdinal` (a twin after
 the first), append `|<identityOrdinal>` as a sixth field; a row without it takes no sixth field.
+
+#### Judgements made on another version of the app (checked)
+
+A mark in `lethal.equivalent.json`, and an accepted survivor in `lethal.accepted.json` (the entry that `lethal run` prints
+under a survivor on the changed lines), keep applying after an edit elsewhere in the app. Such an edit can make one wrong,
+and LethAL does not check that. The report counts them for each file (R1568), in
+`readerMarkedEquivalent.judgedOn` and `acceptList.judgedOn`:
+
+- `entries`: every entry of the file, also those that match nothing in this run;
+- `otherVersion`: made on another version of the app than the one this run measured;
+- `notKnown`: the entry has no `sourceSha256` (it was written before R1568), or the report has none.
+
+The count changes no verdict, score or exit code, and it does not say that an entry is wrong. The console prints one line
+for a file when `otherVersion` or `notKnown` is above 0. `lethal.accepted.json` is read, and so counted, only with `--lines`
+or `--changed-since`.
+
+An entry's `sourceSha256` is copied from the ready entry, and you update it only after you have looked at the survivor
+again: never change it in bulk to silence the line. It is the report's own `sourceSha256`: a hash over the bytes of every
+`.al` file, `app.json` without its version, and the configured preprocessor symbols. So a changed comment, or CRLF on one
+machine and LF on another, counts as another version too. So does an entry made under other configured preprocessor symbols:
+a project that is measured under two sets always counts the entries of the other set. An edit in a dependency is not seen,
+and neither is one in the app's own layouts, translations or resources.
 
 #### Marking notes (guidance)
 
@@ -1494,8 +1517,13 @@ not known:
   `--resume` nor `--skip-known-survivors`.
 - **`--confirm-from`, `confirm-merge` and `--hybrid-from` (experimental) compare less between runs** (R1567, R1528). They refuse after an
   edit of the app, of the tests, or of a layout, translation, resource or permission file. They do not see a replaced .NET DLL, a replaced
-  dependency package, another AL compiler or another build of LethAL: make the al-runner report again first. When a file of the test project
-  changes during a run, the run warns `test-files-changed-during-run`, and both refuse that run.
+  dependency package or another AL compiler: make the al-runner report again first. When a file of the test project
+  changes during a run, the run warns `test-files-changed-during-run`, and all of them refuse that run.
+- **Use one LethAL for the al-runner run and the BC run** (R1574). `--confirm-from`, `confirm-merge`, `--hybrid-from` and `hybrid-merge`
+  refuse another build (`confirm-lethal-mismatch`), a report from before R1574, and a run during which LethAL's own files changed. The
+  message names both builds. Do not update LethAL while a run goes on: at the next build of a batch, `build-inputs-changed-during-run` then
+  tells you to stop and start again. Go back to the LethAL that made the al-runner report, or make that report again. The report's `lethal` field
+  holds the version, the commit and `sourceSha256`; only `sourceSha256` is compared.
 - **A log, a note or a report in the app folder does not count** (R1565): a `.json`, `.jsonl`, `.ndjson`, `.html`, `.sqlite`, `.db`, `.log`, `.txt` or `.md` file, or one without an extension,
   counts only where it can be in the app, that is in a folder of `resourceFolders`, or when the AL or `app.json` names it. Every other file that LethAL
   copies into its build counts.

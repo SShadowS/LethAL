@@ -229,6 +229,7 @@ import {
   isolateBreakingMutants,
   parseAlcErrors,
 } from "./bisect";
+import type { LethalBuild } from "./build-info";
 import {
   type BuildInputs,
   type BuildInputsRefusal,
@@ -237,6 +238,7 @@ import {
   TakeOver,
   buildInputsRefusal,
   ownLethal,
+  ownLethalBuild,
   sameAppFiles,
 } from "./build-inputs";
 import type { ChangedTests } from "./changed-tests";
@@ -10147,11 +10149,6 @@ async function runSessionBody(
       : {}),
     ...(cfg.testsOnly !== undefined ? { testsOnly: cfg.testsOnly } : {}),
     ...(cfg.stopHungSessions === true ? { stopHungSessions: true } : {}),
-    // R172 proposal 3. Passed through as GIVEN; `buildReport` decides which marks matched, went
-    // stale, or were contradicted, because those are questions about the finished verdicts.
-    ...(cfg.equivalenceMarks !== undefined && cfg.equivalenceMarks.length > 0
-      ? { equivalenceMarks: cfg.equivalenceMarks }
-      : {}),
   });
   // R325: a mark made under another identity scheme is reported stale by `buildReport`; this is
   // the one line that says why, before anything runs.
@@ -10863,6 +10860,18 @@ async function runSessionBody(
     app: buildInputs.appFiles,
     tests,
   });
+  // R1574: `checkBuildInputs` sets `buildInputs.lethal` to `null` when LethAL's own files changed during the run.
+  const lethalNow = (): LethalBuild => ({
+    ...ownLethalBuild(),
+    ...(buildInputs.lethal === null ? { sourceSha256: null } : {}),
+  });
+  if (lethalNow().sourceSha256 === null)
+    emit({
+      type: "warning",
+      code: "lethal-files-not-known",
+      message:
+        "[lethal] LethAL's own files could not all be read when this run started, so `--confirm-from`, `confirm-merge`, `--hybrid-from` and `hybrid-merge` will refuse it (R1574). If you need it for one of them, stop it now. A broken link or an open editor's lock file in LethAL's `packages/*/src` folders can be the cause.",
+    });
   const takeOver = new TakeOver();
   const lendingSession: LendingSession = {
     buildInputs,
@@ -11321,7 +11330,7 @@ async function runSessionBody(
     emit({
       type: "warning",
       code: "build-inputs-changed-during-run",
-      message: `[lethal] run ${runId}: ${changes.join(" and ")} changed during this run, so its verdicts were not all measured on one state (R1523). From here on it takes nothing over from another run. ${buildInputs.lethal === null || buildInputs.clientDriver === null ? "No later run takes anything over from it, and it cannot be resumed." : buildInputs.alc === null || buildInputs.assemblies === null || buildInputs.dotnetHost === null ? "No later run takes anything over from it." : "A later run takes over none of its kills and none of its baselines, and it cannot be resumed (R1565)."}${buildInputs.appFiles === null ? " `lethal verify` (R1542), `--confirm-from` and `confirm-merge` (R1567) refuse this run." : ""} Leave these files alone until a run ends, and start again from scratch for one report on one state.`,
+      message: `[lethal] run ${runId}: ${changes.join(" and ")} changed during this run, so its verdicts were not all measured on one state (R1523). From here on it takes nothing over from another run. ${buildInputs.lethal === null || buildInputs.clientDriver === null ? "No later run takes anything over from it, and it cannot be resumed." : buildInputs.alc === null || buildInputs.assemblies === null || buildInputs.dotnetHost === null ? "No later run takes anything over from it." : "A later run takes over none of its kills and none of its baselines, and it cannot be resumed (R1565)."}${buildInputs.appFiles === null ? " `lethal verify` refuses this run (R1542)." : ""}${buildInputs.appFiles === null || buildInputs.lethal === null ? ` \`--confirm-from\`, \`confirm-merge\`, \`--hybrid-from\` and \`hybrid-merge\` will refuse it (R1567, R1574): if you need it for one of them, ${atEnd ? "" : "stop it now and "}start again.` : ""} Leave these files alone until a run ends, and start again from scratch for one report on one state.`,
     });
   };
   // PR-606 (delta review 1): the run's own marker, written before any mutant and never caught, so the resume refusal
@@ -11541,6 +11550,7 @@ async function runSessionBody(
               sourceSha256: sourceHashAtGeneration,
               testSourceSha256: testSourceHash,
               otherFiles: otherFilesNow(testFilesAtStart),
+              lethal: lethalNow(),
               dependencySourceSha256,
               identityScheme: IDENTITY_SCHEME,
             }),
@@ -11568,6 +11578,7 @@ async function runSessionBody(
         sourceSha256: sourceHashAtGeneration,
         testSourceSha256: testSourceHash,
         otherFiles: otherFilesNow(testFilesAtStart),
+        lethal: lethalNow(),
         dependencySourceSha256,
         identityScheme: IDENTITY_SCHEME,
       }),
@@ -14899,12 +14910,13 @@ async function runSessionBody(
     emit({
       type: "warning",
       code: "test-files-changed-during-run",
-      message: `[lethal] file(s) of the test project changed during this run: ${namesSample(testFilesChanged)}. It is not known which of its verdicts they decided, so \`--confirm-from\` and \`confirm-merge\` refuse this run (R1567). Leave these files alone until a run ends, and keep a file that changes by itself outside the project.`,
+      message: `[lethal] file(s) of the test project changed during this run: ${namesSample(testFilesChanged)}. It is not known which of its verdicts they decided, so \`--confirm-from\`, \`confirm-merge\`, \`--hybrid-from\` and \`hybrid-merge\` refuse this run (R1567). Leave these files alone until a run ends, and keep a file that changes by itself outside the project.`,
     });
   emit({
     type: "session-finished",
     elapsedMs: totalMs,
     otherFiles: otherFilesNow(testFilesChanged.length > 0 ? null : testFilesAtStart),
+    lethal: lethalNow(),
   });
   // buildReport(statics, events) (spec 2026-08-05 §A): the closed statics set this run was GIVEN —
   // the SAME `cfg` fields the `run-configured` event above (~line 1933) was built from, one source,
@@ -14942,10 +14954,8 @@ async function runSessionBody(
       ? { testsOnly: cfg.testsOnly }
       : {}),
     ...(cfg.stopHungSessions === true ? { stopHungSessions: true } : {}),
-    // R172 proposal 3. Carried on BOTH the `run-configured` event (~line 4307) and these statics:
-    // one `cfg` source, two carriages. This is the only statics assembly and `buildReport`'s only
-    // call; a run that ends early takes its own return path and builds no report here, so there
-    // is no second assembly to keep in step.
+    // R172 proposal 3. Here only: the `run-configured` event does not carry the marks, since neither its type nor the
+    // published stream schema has them (R1576). `buildReport` decides which matched, went stale or were contradicted.
     ...(cfg.equivalenceMarks !== undefined && cfg.equivalenceMarks.length > 0
       ? { equivalenceMarks: cfg.equivalenceMarks }
       : {}),

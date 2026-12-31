@@ -797,7 +797,10 @@ describe("R1523: a file edited while the run is on", () => {
     expect(run.store.getRun(1)?.buildInputs?.appFiles).toBeNull();
     const warned = run.warned("build-inputs-changed-during-run");
     expect(warned).toEqual([expect.stringContaining("res/rule.txt")]);
-    expect(warned[0]).toContain("it cannot be resumed (R1565). `lethal verify` (R1542)");
+    expect(warned[0]).toContain(
+      "it cannot be resumed (R1565). `lethal verify` refuses this run (R1542). `--confirm-from`",
+    );
+    expect(warned[0]).toContain("will refuse it (R1567, R1574)");
     // R1565: nobody knows which of its verdicts were measured on which text, so undoing the edit does not help either.
     for (const resume of ["last", 1]) {
       const said = await run("strict", false, { resume, maxGuardsPerBatch: 1 }).then(

@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**40 of 1537 records have work left (`tracked: PR-NNN` names the coord task).**
+**40 of 1539 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -510,6 +510,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1565** · A survivor reused after an edit elsewhere in the app was wrong: the mutant itself sends its test into the changed code · [R1565.md](docs/roadmap/R1565.md) · tracked: PR-1015
 - **R1567** · `--confirm-from` and `confirm-merge` did not see an edited test, layout, translation or resource, so an old al-runner kill could stand after the edit · [R1567.md](docs/roadmap/R1567.md) · done (d51912b49)
 - **R1570** · `--changed-tests` said "not known" where only a refused test of another codeunit stood against the answer, and so hid lost kills · [R1570.md](docs/roadmap/R1570.md) · done (c9ac22083)
+- **R1574** · `--confirm-from` and `confirm-merge` did not see that another build of LethAL made the al-runner report, so its false kill could stand · [R1574.md](docs/roadmap/R1574.md) · tracked: PR-1010
 
 ## Product gaps a real project hits
 
@@ -743,7 +744,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1421** · Six `#if` shapes that LethAL mutated correctly are refused since R14, because its list of admitted shapes does not hold them · [R1421.md](docs/roadmap/R1421.md) · closed 2026-12-14 — limit: refused whole and named in the report; one Base Application file
 - **R1442** · Texts that a user sees name our own servers and folders (bc1-bc3, server1, Cronus281, /coord/host/sleep.jsonl), and one of them is no longer true · [R1442.md](docs/roadmap/R1442.md) · done (84bd3f4be)
 - **R1525** · `--changed-since`: the output does not say that changed tests are not measured, so a green short run reads as "the tests are fine" · [R1525.md](docs/roadmap/R1525.md) · done (654ba931f)
-- **R1568** · An equivalence mark or an accepted survivor can be wrong after an edit elsewhere in the app, and the report does not say how many were made before the last edit · [R1568.md](docs/roadmap/R1568.md) · tracked: PR-1007
+- **R1568** · An equivalence mark or an accepted survivor can be wrong after an edit elsewhere in the app, and the report does not say how many were made before the last edit · [R1568.md](docs/roadmap/R1568.md) · done (545a2056a)
 
 ## Backends and tooling
 
@@ -1585,6 +1586,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1572** · al-runner builds before 2026-12-19 could report a false kill where XML content is an empty text; Business Central agrees with the newer builds · [R1572.md](docs/roadmap/R1572.md) · closed 2026-12-31 — the survivors are right and the old kills were false; al-runner fixed the cause upstream…
 - **R1573** · An edited resource, layout or translation of the test app was in no test's digest, so `verify` could take its test for unchanged · [R1573.md](docs/roadmap/R1573.md) · done (3f8ca1d07)
 - **R1575** · The heat stop read `acpitz`, which shows about 5 C less than the processor package, so it saw no reading at the limit where the package had two · [R1575.md](docs/roadmap/R1575.md) · done (f1335abc9)
+- **R1576** · The event stream of a run with equivalence marks had a field that our published stream schema forbids · [R1576.md](docs/roadmap/R1576.md) · done (8e88f6a09)
 
 ---
 

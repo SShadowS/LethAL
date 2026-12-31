@@ -22,6 +22,7 @@ import type {
   TestVerdict,
 } from "../src/backend";
 import { hashSourceSnapshot } from "../src/baseline-snapshot";
+import { ownLethalBuild } from "../src/build-inputs";
 import { confirmMergeFromCli, confirmSessionOf, parseCliConfig } from "../src/cli";
 import {
   CONFIRMATION_VERSION,
@@ -36,6 +37,7 @@ import {
   ConfirmInputNotV3Error,
   ConfirmInputPartialError,
   ConfirmKeyMatchError,
+  ConfirmLethalMismatchError,
   ConfirmMergeBcNotBcdevError,
   ConfirmMergeBcPartialError,
   ConfirmMergeBcRowNotMeasuredError,
@@ -300,6 +302,7 @@ function v3Rows(rows: ReadonlyArray<Row>): SessionReport {
     sourceSha256: "s".repeat(64),
     testSourceSha256: "t".repeat(64),
     otherFiles: { app: {}, tests: {} },
+    lethal: { version: "1.0.0", commit: "abc123456", sourceSha256: "1".repeat(64) },
     dependencySourceSha256: "d".repeat(64),
     mutants: rows.map((r, i) => ({
       mutantCode: `M${i}`,
@@ -670,6 +673,56 @@ describe("assertSameScope", () => {
       expect(text).toContain("other line ends (CRLF or LF)");
     });
   });
+
+  describe("R1574: which LethAL made the two runs", () => {
+    const said = (alRunner: ScopeFacts["lethal"], bc: ScopeFacts["lethal"]): string => {
+      try {
+        assertSameScope({ ...base, lethal: alRunner }, { ...base, lethal: bc });
+      } catch (e) {
+        expect(e).toBeInstanceOf(ConfirmLethalMismatchError);
+        return (e as Error).message;
+      }
+      return "passed";
+    };
+    const one = { version: "1.0.0", commit: "aaaaaaaaa", sourceSha256: "1".repeat(64) };
+    const two = { version: "1.0.0", commit: "bbbbbbbbb", sourceSha256: "2".repeat(64) };
+    const goBack = "make the BC run with the LethAL that made the al-runner report, or";
+    const again = "make the al-runner report again";
+
+    test("the same files pass, also under another commit or version", () => {
+      expect(said(one, { ...one })).toBe("passed");
+      expect(said(one, { version: "1.0.1", sourceSha256: one.sourceSha256 })).toBe("passed");
+    });
+
+    test("another build refuses, names both sides, and says to go back first", () => {
+      const text = said(one, two);
+      expect(text).toContain("The al-runner run: LethAL 1.0.0, commit aaaaaaaaa, own files 1111");
+      expect(text).toContain("The BC run: LethAL 1.0.0, commit bbbbbbbbb, own files 2222");
+      expect(text).toContain(`${goBack} ${again}`);
+    });
+
+    test("not known and not recorded refuse, also when both sides say the same", () => {
+      const changed = { ...one, sourceSha256: null };
+      expect(said(changed, changed)).toContain("its own files changed during the run");
+      expect(said(undefined, undefined)).toContain("made before R1574");
+      // A report is a file: one edited by hand is refused by name as well.
+      const fromFile = (json: string) => JSON.parse(json) as ScopeFacts["lethal"];
+      expect(said(fromFile("null"), fromFile("null"))).toContain("made before R1574");
+      expect(said(fromFile("{}"), fromFile("{}"))).toContain("could not be read");
+      // Nobody can go back to a LethAL that is not known.
+      for (const l of [changed, undefined]) {
+        expect(said(l, one)).toContain(again);
+        expect(said(l, one)).not.toContain(goBack);
+        expect(said(one, l)).toContain(goBack);
+      }
+    });
+
+    test("after another source, that is what it says", () => {
+      expect(() =>
+        assertSameScope(base, { ...base, sourceSha256: "z", lethal: undefined }),
+      ).toThrow(ConfirmSourceMismatchError);
+    });
+  });
 });
 
 // --------------------------------------------------------------------------------------------
@@ -854,7 +907,10 @@ describe("runSession with --confirm-from", () => {
 
   describe("an edit between the al-runner run and the BC run", () => {
     /** One old al-runner kill that nothing sends to BC, then `edit`: what the confirm run and the merge each say. */
-    async function editedBetween(edit: (projectDir: string, root: string) => Promise<unknown>) {
+    async function editedBetween(
+      edit: (projectDir: string, root: string) => Promise<unknown>,
+      madeBy: Pick<SessionReport, "lethal"> = {},
+    ) {
       return withProject(async (projectDir, root) => {
         await Bun.write(join(projectDir, "layouts", "Invoice.rdlc"), "old");
         const asV3 = (r: SessionReport) =>
@@ -865,7 +921,7 @@ describe("runSession with --confirm-from", () => {
                 ? { verdict: "killed", killingTest: "T" }
                 : {},
           );
-        const old = asV3((await session(projectDir, root)).report);
+        const old = { ...asV3((await session(projectDir, root)).report), ...madeBy };
         await edit(projectDir, root);
         const confirm = await confirmRun(projectDir, root, old);
         // The merge must see it by itself too: here the BC run was confirmed against a report made after the edit, and
@@ -914,6 +970,16 @@ describe("runSession with --confirm-from", () => {
         confirm: "ran, 1 deploy(s)",
         merge: "merged, 1 old al-runner kill(s) stand",
       });
+    });
+
+    test("R1574: a report made by another LethAL, or by one that is not known: refused by both", async () => {
+      for (const sourceSha256 of ["f".repeat(64), null])
+        expect(
+          await editedBetween(async () => {}, { lethal: { version: "0.0.1", sourceSha256 } }),
+        ).toEqual({
+          confirm: "refused: ConfirmLethalMismatchError, 0 deploy(s)",
+          merge: "refused: ConfirmLethalMismatchError",
+        });
     });
 
     test("a layout: refused by both", async () => {
@@ -1019,6 +1085,56 @@ describe("runSession with --confirm-from", () => {
       });
     });
 
+    test("R1574: the LethAL that made it, without its hash when its own files changed during the run", async () => {
+      await withProject(async (projectDir, root) => {
+        expect((await session(projectDir, root)).report.lethal).toEqual(ownLethalBuild());
+        const lethalWatch = { sha256: "a".repeat(64), unchanged: () => false };
+        const warned: string[] = [];
+        let scored = 0;
+        const { report } = await session(projectDir, root, {
+          lethalWatch,
+          emit: [
+            (e) => {
+              if (e.type === "mutant-scored") scored++;
+              // Said before the first verdict, not at the end of a run of hours.
+              if (e.type === "warning" && e.code === "build-inputs-changed-during-run")
+                warned.push(`${scored}: ${e.message}`);
+            },
+          ],
+        });
+        expect(report.lethal).toEqual({ ...ownLethalBuild(), sourceSha256: null });
+        expect(scored).toBeGreaterThan(0);
+        expect(warned).toHaveLength(1);
+        expect(warned[0]).toStartWith("0: ");
+        expect(warned[0]).toContain("LethAL's own files changed during this run");
+        expect(warned[0]).toContain(
+          "`confirm-merge`, `--hybrid-from` and `hybrid-merge` will refuse it (R1567, R1574): if you need it for one of them, stop it now and start again.",
+        );
+      });
+    });
+
+    test("R1574: LethAL's own files not readable at the start: said before the first verdict", async () => {
+      await withProject(async (projectDir, root) => {
+        const warnedWith = async (sha256: string | null) => {
+          const warned: number[] = [];
+          let scored = 0;
+          const { report } = await session(projectDir, root, {
+            lethalWatch: { sha256, unchanged: () => sha256 !== null },
+            emit: [
+              (e) => {
+                if (e.type === "mutant-scored") scored++;
+                if (e.type === "warning" && e.code === "lethal-files-not-known")
+                  warned.push(scored);
+              },
+            ],
+          });
+          return { warned, known: report.lethal?.sourceSha256 !== null };
+        };
+        expect(await warnedWith(null)).toEqual({ warned: [0], known: false });
+        expect(await warnedWith("a".repeat(64))).toEqual({ warned: [], known: true });
+      });
+    });
+
     test("a file changed during the run is not known, on its own side only", async () => {
       const during = (path: (p: string, root: string) => string) =>
         withProject(async (projectDir, root) => {
@@ -1079,7 +1195,8 @@ describe("runSession with --confirm-from", () => {
           for (const w of warned) {
             expect(w).toContain("layouts/Invoice.rdlc (changed)");
             expect(w).not.toContain("run.log");
-            expect(w).toContain("`confirm-merge` (R1567) refuse this run.");
+            expect(w).toContain("`lethal verify` refuses this run (R1542).");
+            expect(w).toContain("`hybrid-merge` will refuse it (R1567, R1574)");
           }
           expect(report.otherFiles?.app).toEqual(
             layoutToo ? null : { "layouts/Invoice.rdlc": sha256Hex("old") },

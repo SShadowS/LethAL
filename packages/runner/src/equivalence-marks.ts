@@ -98,6 +98,49 @@ export interface EquivalenceMark {
   readonly memberHash?: string;
   /** R1543: the line the mutant stood on when it was marked. Printed when the mark is refused, never compared. */
   readonly line?: number;
+  /** R1568: the marked run's `sourceSha256`, the app's version the mark was made on. Counted (`judgedOnOf`), never compared to match. */
+  readonly sourceSha256?: string;
+}
+
+/**
+ * R1568: of the entries of one file of judgements (`lethal.equivalent.json` or `lethal.accepted.json`), how many were made
+ * on another version of the app than the one a run measured. Every entry is counted, also one that matches nothing.
+ */
+export interface JudgedOn {
+  readonly entries: number;
+  /** The entry's `sourceSha256` is not the run's. */
+  readonly otherVersion: number;
+  /** The entry has no `sourceSha256`, or the run's report has none. */
+  readonly notKnown: number;
+}
+
+/** R1568: the count, or `undefined` for a file without entries. */
+export function judgedOnOf(
+  entries: readonly { readonly sourceSha256?: string }[],
+  runSourceSha256: string | undefined,
+): JudgedOn | undefined {
+  if (entries.length === 0) return undefined;
+  const known = entries.filter((e) => e.sourceSha256 !== undefined);
+  if (runSourceSha256 === undefined) {
+    return { entries: entries.length, otherVersion: 0, notKnown: entries.length };
+  }
+  return {
+    entries: entries.length,
+    otherVersion: known.filter((e) => e.sourceSha256 !== runSourceSha256).length,
+    notKnown: entries.length - known.length,
+  };
+}
+
+/** R1568: the one console line about a file's count, or `undefined` when every entry was made on this version. */
+export function judgedOnLine(
+  file: string,
+  j: JudgedOn,
+  runSourceSha256: string | undefined,
+): string | undefined {
+  if (j.otherVersion + j.notKnown === 0) return undefined;
+  const own =
+    runSourceSha256 !== undefined ? ` This run's sourceSha256 is ${runSourceSha256}.` : "";
+  return `${file}: of ${j.entries} entries, ${j.otherVersion} were made on another version of the app than the one this run measured (or under other configured preprocessor symbols), and for ${j.notKnown} the version is not known. None is dropped or refused for that. An edit elsewhere in the app can have made one wrong: look again when you reviewed it before a larger change.${own} (R1568)`;
 }
 
 /** The minimum a caller must know about a mutant to match marks against it. Deliberately
@@ -292,6 +335,15 @@ export function parseEquivalenceMarks(text: string, sourceName: string): Equival
         `${at}: "memberHash" must be 64 lowercase hex characters (a sha256, as \`lethal explain\` prints it) when present. Got: ${JSON.stringify(memberHash)}`,
       );
     }
+    const sourceSha256 = e.sourceSha256;
+    if (
+      sourceSha256 !== undefined &&
+      (typeof sourceSha256 !== "string" || !/^[0-9a-f]{64}$/.test(sourceSha256))
+    ) {
+      throw new EquivalenceMarksError(
+        `${at}: "sourceSha256" must be 64 lowercase hex characters (a sha256, as \`lethal explain\` prints it) when present. Got: ${JSON.stringify(sourceSha256)}`,
+      );
+    }
     const line = e.line;
     if (line !== undefined && !(Number.isInteger(line) && (line as number) >= 1)) {
       throw new EquivalenceMarksError(`${at}: "line" must be a positive integer when present`);
@@ -323,6 +375,7 @@ export function parseEquivalenceMarks(text: string, sourceName: string): Equival
       ...(typeof fileSingleton === "boolean" ? { fileSingleton } : {}),
       ...(typeof memberHash === "string" ? { memberHash } : {}),
       ...(typeof line === "number" ? { line } : {}),
+      ...(typeof sourceSha256 === "string" ? { sourceSha256 } : {}),
       ...(typeof markedBy === "string" && markedBy.trim() !== "" ? { markedBy } : {}),
       ...(typeof markedOn === "string" && markedOn.trim() !== "" ? { markedOn } : {}),
     };

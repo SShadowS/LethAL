@@ -31,12 +31,6 @@ import {
   scanDeclaredObjects,
   validateSelectorIds,
 } from "@lethal/schemata";
-// R49: a STATIC import, not a runtime read of `package.json`. R50 measured what happens to a
-// runtime-computed path under `bun build --compile` — it resolves against Bun's virtual root and
-// fails — so the version has to be bundled the same way the wasm assets are. The root
-// `package.json` is the single source of truth for the release version (see `docs/releasing.md`);
-// workspace packages stay at 0.0.0 and are private.
-import rootPackageJson from "../../../package.json" with { type: "json" };
 import type { ActivationConfig, FetchFn } from "./activation";
 import { alRunnerCoverageSupport } from "./al-runner-coverage";
 import type { ServerSpawnFn } from "./al-runner-server";
@@ -85,8 +79,8 @@ import {
 } from "./bc-reach-prune";
 import { BcDevMcpBackend, DEFAULT_COVERAGE_MODE } from "./bcdev-backend";
 import type { BcDevConfig } from "./bcdev-backend";
-import { renderVersion } from "./build-info";
-import { alcVersionIn, ownLethal } from "./build-inputs";
+import { LETHAL_VERSION, renderVersion } from "./build-info";
+import { alcVersionIn, ownLethal, ownLethalBuild } from "./build-inputs";
 import {
   compareCampaignStage,
   runCampaignAnchors,
@@ -136,7 +130,7 @@ import {
   startEnvToolSession,
 } from "./env-tool-session";
 import type { EnvToolSession } from "./env-tool-session";
-import { loadEquivalenceMarks } from "./equivalence-marks";
+import { judgedOnOf, loadEquivalenceMarks } from "./equivalence-marks";
 import { HybridBackendNotBcdevError } from "./hybrid-gate";
 import { mergeHybrid, renderHybrid } from "./hybrid-merge";
 import { symbolPackageIdentity } from "./published-test-app";
@@ -5552,8 +5546,10 @@ export async function runFromCliWithAccept(
       acceptError = err instanceof Error ? err : new Error(String(err));
     }
   }
+  // R1568: about the file, not the match, so an accept step that failed does not lose it.
+  const judgedOn = judgedOnOf(acceptList?.entries ?? [], report.sourceSha256);
   return {
-    report,
+    report: judgedOn !== undefined ? { ...report, acceptList: { judgedOn } } : report,
     ...(accept !== undefined ? { accept } : {}),
     ...(acceptError !== undefined ? { acceptError } : {}),
   };
@@ -7939,8 +7935,7 @@ export async function forceResetLeaseFromCli(
   return 0;
 }
 
-/** R49: the release version, bundled at build time — see the import at the top of this file. */
-export const LETHAL_VERSION: string = rootPackageJson.version;
+export { LETHAL_VERSION };
 
 /** The exit code a finished run earns — see `QUARANTINED_EXIT_CODE` and `NOTHING_SCORED_EXIT_CODE`. */
 export function exitCodeForReport(
@@ -8131,6 +8126,7 @@ export function dryRunDependencyPackageDirs(
 async function main(): Promise<number> {
   // R1523: before anything else, so the recorded identity is of the files this process was just loaded from.
   ownLethal();
+  ownLethalBuild();
   const parsed = (() => {
     try {
       return parseCliConfig(process.argv.slice(2));

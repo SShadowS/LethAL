@@ -201,6 +201,7 @@ describe("R230: a twin after the first can be reader-marked, through the real re
       stale: [],
       contradicted: [],
       refused: [],
+      judgedOn: { entries: 1, otherVersion: 0, notKnown: 1 },
     });
     const marked = report.mutants.filter((m) => m.readerMark !== undefined);
     expect(marked.map((m) => m.mutantCode)).toEqual([second.mutantId]);
@@ -255,6 +256,7 @@ describe("R229: a trigger mutant can be reader-marked, through the real report p
       stale: [],
       contradicted: [],
       refused: [],
+      judgedOn: { entries: 1, otherVersion: 0, notKnown: 1 },
     });
     expect(row.readerMark).toEqual({ key, reason: "reader ruling" });
   });
@@ -296,6 +298,7 @@ describe("R265: explain's markKey, written as a mark, marks that mutant and only
       stale: [],
       contradicted: [],
       refused: [],
+      judgedOn: { entries: 1, otherVersion: 0, notKnown: 1 },
     });
     expect(
       report.mutants.filter((m) => m.readerMark !== undefined).map((m) => m.mutantCode),

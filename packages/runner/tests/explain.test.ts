@@ -548,6 +548,7 @@ function fullCoverageReport(): SessionReport {
     // R443: the numbering facts each survivor's `mark` is made from. M0002's (file, tuple) is a
     // recorded twin site, so its `fileSingleton` is false and the others' true. `buildSymbols`
     // reaches `mark.preprocessorSymbols[]`.
+    sourceSha256: "8".repeat(64), // R1568: reaches `mark.sourceSha256`
     numberingDigest: "9".repeat(64),
     twinSites: [twinSiteOf(survivorWithRisk.file, markTupleOfRow(survivorWithRisk))],
     carryHidden: { tuples: [], files: [] },
@@ -726,6 +727,7 @@ const EXPLAIN_LEAF_PATHS: readonly string[] = [
   "$.survivors[].mark.fileSingleton", // [derived] report.twinSites and report.carryHidden
   "$.survivors[].mark.memberHash", // [verbatim] the row's (R1543)
   "$.survivors[].mark.line", // [verbatim] the row's (R1543)
+  "$.survivors[].mark.sourceSha256", // [verbatim] report.sourceSha256 (R1568)
   "$.survivors[].mark.preprocessorSymbols[]", // [verbatim] report.buildSymbols
   "$.markIdentityScheme", // [verbatim] report.identityScheme, or 1 when absent (R325), R265
   "$.markKeysStale.reportScheme", // [derived] markIdentityScheme, restated
@@ -1119,6 +1121,7 @@ describe("explain — the admissibility rule, made executable", () => {
         fileSingleton: m.mutantCode !== "M0002",
         memberHash: "5".repeat(64), // R1543
         line: m.line,
+        sourceSha256: report.sourceSha256 ?? "", // R1568
         preprocessorSymbols: report.buildSymbols ?? [],
       })),
     );

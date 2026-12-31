@@ -2811,6 +2811,28 @@
         }
       }
     },
+    "lethal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "sourceSha256"
+      ],
+      "properties": {
+        "version": {
+          "type": "string"
+        },
+        "commit": {
+          "type": "string"
+        },
+        "sourceSha256": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
     "testAlSetSha256": {
       "type": "string"
     },
@@ -3286,6 +3308,55 @@
               "verdict": {
                 "type": "string"
               }
+            }
+          }
+        },
+        "judgedOn": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "entries",
+            "otherVersion",
+            "notKnown"
+          ],
+          "properties": {
+            "entries": {
+              "type": "number"
+            },
+            "otherVersion": {
+              "type": "number"
+            },
+            "notKnown": {
+              "type": "number"
+            }
+          }
+        }
+      }
+    },
+    "acceptList": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "judgedOn"
+      ],
+      "properties": {
+        "judgedOn": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "entries",
+            "otherVersion",
+            "notKnown"
+          ],
+          "properties": {
+            "entries": {
+              "type": "number"
+            },
+            "otherVersion": {
+              "type": "number"
+            },
+            "notKnown": {
+              "type": "number"
             }
           }
         }

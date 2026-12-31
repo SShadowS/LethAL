@@ -4,6 +4,8 @@ import { existsSync, readFileSync } from "node:fs";
 import { join, normalize } from "node:path";
 import { ownTimeout } from "@lethal/engine/own-timeout";
 import { IDENTITY_SCHEME, type MutantManifestEntry } from "@lethal/schemata";
+import { ACCEPT_LIST_FILENAME } from "../src/accept-list";
+import { hashSourceSnapshot } from "../src/baseline-snapshot";
 import {
   DOCTOR_CAVEAT_KINDS,
   DOCTOR_CREATE_MODE_CAVEAT,
@@ -36,6 +38,7 @@ import { checkAlcRuntime } from "../src/doctor";
 import {
   EQUIVALENCE_MARKS_FILENAME,
   applyEquivalenceMarks,
+  judgedOnOf,
   loadEquivalenceMarks,
   parseEquivalenceMarks,
 } from "../src/equivalence-marks";
@@ -1238,6 +1241,37 @@ describe("C02-07: the hardening loop, run from the documents", () => {
     );
     const own = ownText(read(REFERENCE), "Marking an equivalent survivor (checked)");
     expect(own).toContain(`\`<project>/${EQUIVALENCE_MARKS_FILENAME}\``);
+  });
+
+  test("R1568: the count of judgements from another version has the guide's names, and the hash covers what it says", () => {
+    const body = flowed(
+      section(read(REFERENCE), "Judgements made on another version of the app (checked)"),
+    );
+    expect(body).toContain(`\`${EQUIVALENCE_MARKS_FILENAME}\``);
+    expect(body).toContain(`\`${ACCEPT_LIST_FILENAME}\``);
+    const THIS = "a".repeat(64);
+    const count = judgedOnOf([{ sourceSha256: "b".repeat(64) }, {}, { sourceSha256: THIS }], THIS);
+    expect(count).toEqual({ entries: 3, otherVersion: 1, notKnown: 1 });
+    for (const k of Object.keys(count ?? {})) expect(body).toContain(`- \`${k}\`:`);
+    const reportSchema = JSON.parse(read(join(REPO_ROOT, "schemas/report-v3.schema.json")));
+    for (const at of ["readerMarkedEquivalent", "acceptList"]) {
+      expect(body).toContain(`\`${at}.judgedOn\``);
+      expect(reportSchema.properties[at].properties).toHaveProperty("judgedOn");
+    }
+    // The guide's claims about the hash: which edit counts as another version.
+    const hash = (al: string, version = "1.0.0.0", symbols: string[] = []) =>
+      hashSourceSnapshot(
+        new Map([
+          ["A.al", Buffer.from(al)],
+          ["app.json", Buffer.from(JSON.stringify({ id: "x", version }))],
+        ]),
+        symbols,
+      );
+    const base = hash("codeunit 1 A\n{\n}\n");
+    expect(hash("codeunit 1 A\n{\n}\n", "2.0.0.0")).toBe(base);
+    expect(hash("codeunit 1 A\n{ // a comment\n}\n")).not.toBe(base);
+    expect(hash("codeunit 1 A\r\n{\r\n}\r\n")).not.toBe(base);
+    expect(hash("codeunit 1 A\n{\n}\n", "1.0.0.0", ["CLEAN27"])).not.toBe(base);
   });
 
   test("R265, R443: the explain recipe (paste mark, set markIdentityScheme) matches, and stale means re-run", () => {
