@@ -1713,6 +1713,13 @@ export async function publishPending(deps: UpdateDeps): Promise<void> {
     const done = new Set(await textLines(publishedPath(deps.root)));
     const pending = (await readLedger(deps)).filter((e) => !done.has(e.id)).map(shippedRow);
     if (pending.length === 0) return;
+    // R1586: a row that is still waiting may be of the build that was left, or of one with the same fault.
+    const why = await heldByMarks(deps.root, "the next daily run then publishes them");
+    if (why !== undefined) {
+      const said = `gated-builds row(s) ${pending.map((e) => e.id).join(", ")} NOT published: ${why} (R1586)`;
+      troubles.push(said);
+      return await deps.log(`${deps.now()} ${said}`);
+    }
     const r = await deps.publishEntries(pending);
     if (r.published.length > 0)
       await writeFile(publishedPath(deps.root), `${r.published.join("\n")}\n`, { flag: "a" });
@@ -2488,7 +2495,7 @@ async function updateLocked(
   // held release would be gated again every day.
   const why =
     waiting.length > 0
-      ? await heldByMarks(deps.root, "the next daily run then gates it")
+      ? await heldByMarks(deps.root, "the next daily run then looks at it")
       : undefined;
   if (why !== undefined) {
     const said = `release ${waiting.join(", ")} WAITS and was not gated: ${why} (R1586)`;

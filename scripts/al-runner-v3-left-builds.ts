@@ -62,7 +62,8 @@ export async function addMark(
 ): Promise<void> {
   const file = join(root, LEFT_BUILDS_FILE);
   const old = existsSync(file) ? await readFile(file, "utf8") : "";
-  await writeFile(`${file}.tmp`, `${old}${JSON.stringify(line)}\n`);
+  const gap = old === "" || old.endsWith("\n") ? "" : "\n"; // a list repaired by hand can lack its last newline
+  await writeFile(`${file}.tmp`, `${old}${gap}${JSON.stringify(line)}\n`);
   await rename(`${file}.tmp`, file);
 }
 

@@ -4762,13 +4762,56 @@ linuxOnly("R1586: the way back", () => {
     for (const text of [w.logs(), mustReadText()]) {
       expect(text).toContain("release v3.0.0-alpha.3 WAITS and was not gated: 91253f2d6 was left");
       expect(text).toContain(
-        "`--forward-again <commit>` for each; the next daily run then gates it",
+        "`--forward-again <commit>` for each; the next daily run then looks at it",
       );
     }
     await forwardAgain(w.deps, { ...word, commit: "91253f2d6" });
     expect(await updateOnce(w.ahead)).toEqual(["pass"]);
     expect(w.gates()).toBe(1);
     expect(await current()).toBe(at(OLD));
+  });
+
+  // Red: publish without a look at the marks.
+  test("a row that was not published before --back stays here until the mark is closed", async () => {
+    const sent: string[] = [];
+    const w = await world({
+      publish: async (e) => {
+        sent.push(...e.map((x) => x.id));
+        return { published: e.map((x) => x.id), refused: [] };
+      },
+    });
+    expect(await edgeOnce(w.ahead)).toBe("pass");
+    expect(existsSync(at("gated-builds.jsonl"))).toBe(true);
+    await goBack(w.deps, { ...word, folder: OLD });
+    resetMustRead();
+    await publishPending(w.deps);
+    expect(sent).toEqual([]);
+    expect(mustReadText()).toContain(
+      "!! gated-builds row(s) edge-c893e3633 NOT published: c893e3633",
+    );
+    await forwardAgain(w.deps, { ...word, commit: "c893e3633" });
+    await publishPending(w.deps);
+    expect(sent).toEqual(["edge-c893e3633"]);
+  });
+
+  // Red: hold only a build that would move `current`.
+  test("a rejudge of a build that is behind `current` is held too: its pass would write a row", async () => {
+    const w = await world();
+    await goBack(w.deps, { ...word, folder: OLD });
+    expect(await edgeOnce(w.ahead)).toBe("held");
+    expect(await updateOnce(w.deps, { regateAt: REGATE_COMMIT })).toEqual(["pass"]);
+    expect(await edgeRejudge(w.deps, "c893e3633")).toBe("held"); // w.deps: upstream says "behind"
+    expect(existsSync(at("gated-builds.jsonl"))).toBe(false);
+  });
+
+  // Red: append without the check of the last newline.
+  test("a list repaired by hand without its last newline still takes the next line", async () => {
+    const w = await world();
+    await goBack(w.deps, { ...word, folder: OLD });
+    await writeFile(at("left-builds.jsonl"), (await marks()).trimEnd());
+    await forwardAgain(w.deps, { ...word, commit: "91253f2d6" });
+    expect(await openMarks(root)).toEqual([]);
+    expect((await marks()).trim().split("\n").length).toBe(2);
   });
 
   // Red: say it with no release waiting.

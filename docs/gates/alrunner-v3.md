@@ -820,7 +820,7 @@ no unit test covers it. A set that has to change is pre-committed on this page f
     - It takes the installed build as it is. It refuses by name when the binary, its version line or its .NET sidecar is not what the build's own `.gated` says, when upstream's order does not say `behind`
       (or cannot be asked: name the older build by its path meanwhile), when the gate lock is held, and when `current` is in use.
     - It marks the build that was left, in `<gate root>/left-builds.jsonl`. **While a mark is open, every candidate is gated and, when it passes, `held`.** A numbered
-      release is not gated at all: the log and the MUST READ block name it, no row of it is published, and the first daily run after the close gates it. The build that was left had passed its gate, so the gate does not see the fault, and a newer build would bring it back unseen. A re-gate of `current` is not held.
+      release is not gated at all: the log and the MUST READ block name it, and the first daily run after the close looks at it. No gated-builds row is published either, also not one that was still waiting from before. The build that was left had passed its gate, so the gate does not see the fault, and a newer build would bring it back unseen. A re-gate of `current` is not held.
     - The marks are read by this script only, so a checkout from before R1586 does not see them. Run nothing but an up-to-date checkout after a `--back`.
     - A list of marks that cannot be read holds everything too. A person then repairs the line that the message names.
     - `--forward-again <left commit> --reason "<text>" --answer <question id>` closes that mark and moves nothing. A build held meanwhile then needs `--regate <newer master commit>` and `--edge-rejudge`,
