@@ -194,11 +194,11 @@ export function checkHybridRun(f: HybridRunFacts): void {
   // R1
   if (f.v3.partialReason !== undefined) throw new HybridInputPartialError(f.v3.partialReason);
   if (f.v3.duplicateKeys.length > 0) throw new HybridDuplicateKeyError(f.v3.duplicateKeys);
-  // R2 (confirm's scope check, then the test source)
-  assertSameScope(f.v3.scope, f.bc.scope);
+  // R2 (the test source under its own name, then confirm's scope check, which since R1567 has the other files too)
   const v3Tests = need("v3", "testSourceSha256", f.v3.testSourceSha256);
   const bcTests = need("bc", "testSourceSha256", f.bc.testSourceSha256);
   if (v3Tests !== bcTests) throw new HybridTestSourceMismatchError(v3Tests, bcTests);
+  assertSameScope(f.v3.scope, f.bc.scope);
   // PR-558 (N9): BC runs the PUBLISHED test app, not the local folder; its source set must be what v3 compiled.
   const v3Set = need("v3", "testAlSetSha256", f.v3.testAlSetSha256);
   const published = need(

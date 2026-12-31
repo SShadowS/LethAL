@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**38 of 1528 records have work left (`tracked: PR-NNN` names the coord task).**
+**40 of 1529 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -487,7 +487,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1523** · A resume does not notice an edit in a file of the app that is not AL (a report layout, a translation, a resource): it carries the old kill, although no test may fail now · [R1523.md](docs/roadmap/R1523.md) · done (0b14562de)
 - **R1526** · A .NET DLL replaced under the same path in an assembly probing folder was noticed by nothing: `--resume` and `--skip-known-survivors` could take over old verdicts · [R1526.md](docs/roadmap/R1526.md) · done (e10d90bf7)
 - **R1527** · Stored replay evidence of the BC reach prune (`LETHAL_BC_REACH_PRUNE_REUSE=1`) is used again after a change of a layout, of the AL compiler or of LethAL itself · [R1527.md](docs/roadmap/R1527.md) · done (c476e45b1)
-- **R1528** · The hybrid gate (`--hybrid-from`) does not compare the app's layouts, translations and resources with those of the al-runner report, so an old al-runner verdict can stand after such an edit · [R1528.md](docs/roadmap/R1528.md) · closed 2026-12-29 — not built: no configuration is proven, so every hybrid run is refused, and a test holds…
+- **R1528** · The hybrid gate (`--hybrid-from`) does not compare the app's layouts, translations and resources with those of the al-runner report, so an old al-runner verdict can stand after such an edit · [R1528.md](docs/roadmap/R1528.md) · tracked: PR-1008
 - **R1530** · On al-runner v3, a survivor whose covering tests all ran alone can be false: the test that would kill it was refused at baseline. Checked on BC; a guard is built · [R1530.md](docs/roadmap/R1530.md) · closed 2026-12-29 — measured: by the rule fixed before the run, a guard is built (coord PR-987)
 - **R1531** · al-runner v3: a run that is KILLED after one of its files was replaced, and before LethAL's next check, keeps the rows measured since; with the old file put back, `--resume` carries them · [R1531.md](docs/roadmap/R1531.md) · closed 2026-12-29 — known limit
 - **R1536** · al-runner v3: a test's .NET calls can be answered by files LethAL neither names nor records: the installed .NET framework, BC's service folder, and another BC build than the one in `bcVersion` · [R1536.md](docs/roadmap/R1536.md) · done (1daed7530)
@@ -505,6 +505,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1561** · `lethal verify` answered `survived` beside a new test that it had not sent, though that test could have killed the mutant · [R1561.md](docs/roadmap/R1561.md) · done (46ec97469)
 - **R1564** · The equivalence hint set by operator said nothing: two classes are gone, and three deleted record calls are marked by place · [R1564.md](docs/roadmap/R1564.md) · done (bec1a28b93af8963037c46caa0e1ab3423b80aae)
 - **R1565** · A survivor reused after an edit elsewhere in the app was wrong: the mutant itself sends its test into the changed code · [R1565.md](docs/roadmap/R1565.md) · tracked: PR-1006
+- **R1567** · `--confirm-from` and `confirm-merge` did not see an edited test, layout, translation or resource, so an old al-runner kill could stand after the edit · [R1567.md](docs/roadmap/R1567.md) · tracked: PR-1008
 
 ## Product gaps a real project hits
 

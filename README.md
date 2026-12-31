@@ -646,8 +646,12 @@ writes a separate `lethal-confirmation` file ([schema](schemas/confirmation-v2.s
 report. Each mutant is marked with who measured it: BC, or v3. A BC `error` is not a measurement, so
 that mutant keeps v3's verdict. A kill on the Linux RDLC stub stays a kill but is counted apart. The
 merge prints "N survivors, M of them measured on BC" beside every score, and refuses by name when the
-two runs do not belong together (different source, flags, suite or identity scheme). "Source" is
-the `.al` files and `app.json` without its `version`, so a version bump alone is not a difference.
+two runs do not belong together (different source, flags, suite or identity scheme). "Source" is, for the
+app and for the test project: the `.al` files, `app.json` without its `version` (so a version bump alone is not a
+difference), and the other files that may be built in, such as layouts, translations and resources. A report, a log or
+a note beside them does not count. After any edit of these, make the al-runner report again: the merge keeps
+its kills, and a kill made before the edit may not hold after it (R1567). A report from a LethAL before R1567 does not
+record these files, so it is refused. Files checked out with other line ends count as different.
 The two runs often read different dependency symbols (v3 and BC are different builds). That is not a
 refusal: the file records both hashes, sets the flag `dependency-symbols-differ`, and the merge
 prints one line about it.
@@ -677,9 +681,10 @@ off, nearly every noted survivor reads `covering-test-not-run-on-bc`, because v3
   says "all unnoted survivors measured" instead. The BC run must be `--backend bcdev`, and the merge
   recomputes the selection from the v3 report and refuses if the BC report recorded another. If BC kills any sampled survivor, the merge
   prints `unnoted-disagreement`: run the whole scope on BC.
-- **Same source, same build.** Run both from one commit. The two runs must agree on source hash,
-  `--only`, `--exclude`, `--operator`, `--lines`, preprocessor symbols, `--tests-only` and
-  `--exclude-test`. An edit that changes behaviour but keeps every identity key is not caught.
+- **Same source, same build.** Run both from one commit, with the same LethAL. The two runs must agree on the
+  source (above), `--only`, `--exclude`, `--operator`, `--lines`, preprocessor symbols, `--tests-only` and
+  `--exclude-test`. Another build of LethAL is not refused and not named: a kill that a newer LethAL
+  would no longer count then stays in the merged score.
 - **Not allowed with `--confirm-from`:** `--resume`, `--resume-run`, `--skip-known-survivors`,
   `--dry-run`.
 
