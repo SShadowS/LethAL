@@ -449,8 +449,9 @@ describe("PR-344 amendment 1", () => {
 
   test("entry 0 is a kept refusal: no mate is stored, the daemon is not closed", async () => {
     const { on, off } = await both("M0010", [A, C, D, E]);
-    expect(tails(on, "M0010")).toEqual([["C", "D", "E"], ["D"], ["E"]]);
-    expect(tails(off, "M0010")).toEqual([["C"], ["D"], ["E"]]);
+    // D twice: run alone after the kept refusal it cannot be compared, so it goes again on a fresh daemon (R1604)
+    expect(tails(on, "M0010")).toEqual([["C", "D", "E"], ["D"], ["D"], ["E"]]);
+    expect(tails(off, "M0010")).toEqual([["C"], ["D"], ["D"], ["E"]]);
     const pack = on.serve.requests.find((q) => q.mutants[0] === "M0010" && q.tests.length > 1);
     const next = on.serve.requests.find(
       (q) => q.mutants[0] === "M0010" && q.tests.length === 1 && !whole(q),
@@ -460,8 +461,9 @@ describe("PR-344 amendment 1", () => {
 
   test("S-3: a kept refusal at a mate is not stored and the daemon is closed", async () => {
     const { on, off } = await both("M0009", [A, C, D, E]);
-    expect(tails(on, "M0009")).toEqual([["C", "D", "E"], ["D"], ["E"]]);
-    expect(tails(off, "M0009")).toEqual([["C"], ["D"], ["E"]]);
+    // E twice: D's own run held the kept refusal, and E alone cannot be compared after it (R1604)
+    expect(tails(on, "M0009")).toEqual([["C", "D", "E"], ["D"], ["E"], ["E"]]);
+    expect(tails(off, "M0009")).toEqual([["C"], ["D"], ["E"], ["E"]]);
     const pack = on.serve.requests.find((q) => q.mutants[0] === "M0009" && q.tests.length > 1);
     const next = on.serve.requests.find(
       (q) => q.mutants[0] === "M0009" && q.tests.length === 1 && !whole(q),
