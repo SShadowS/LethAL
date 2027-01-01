@@ -14150,6 +14150,7 @@ describe("PR-56: drift after a kept refusal", () => {
     await r.b.prefetchMutants(plans(["M0001"], [ref("A")]));
     await r.b.prefetchMutants(plans(["M0002"], [ref("A")]));
     expect(unprovenOf(r)).toEqual([0, 1, 0, 0]);
+    expect(driftStats(r).unprovenAgain).toBe(0); // red if every re-send counts: this warm-up was clean
     sentAgain(r);
     await r.b.activate("M0002");
     expect((await r.b.run(ref("A"), OPTS)).outcome).toBe("pass");
@@ -14165,6 +14166,7 @@ describe("PR-56: drift after a kept refusal", () => {
     const ofM2 = r.serve.requests.filter((q) => q.ids.some((id) => id.startsWith("M0002|")));
     expect(ofM2.length).toBe(2);
     expect(unprovenOf(r)).toEqual([0, 0, 1, 0]);
+    expect(driftStats(r).unprovenAgain).toBe(1); // red without the warm-up's note: the fresh daemon met the refusal too
     sentAgain(r);
     await r.b.activate("M0002");
     expect((await r.b.run(ref("B"), OPTS)).outcome).toBe("pass");
