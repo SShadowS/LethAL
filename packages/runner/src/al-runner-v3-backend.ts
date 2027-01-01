@@ -14573,6 +14573,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       if (gaps.size > 0) {
         uncount();
         emitHeld("scan-gap"); // R1471
+        // R1604: the answer is thrown away, but its refusal happened in this daemon, which answers the re-send.
+        daemon.keptRefusal ??= this.firstKeptRefusal(sent, rows);
         for (const [cu, miss] of gaps) {
           this.neverFlag.add(cu);
           this.notify(
@@ -14590,7 +14592,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     }
     // PR-56: the request after a kept refusal must not differ from the baseline where it cannot. On
     // drift no verdict is read from it: close the daemon and run the same request on a fresh one.
-    // R1604: the same when none of its rows could be compared. Once only: a fresh daemon holds no kept refusal yet.
+    // R1604: the same when none of its rows could be compared. The fresh daemon is not marked, so its answer is read, also
+    // when its own warm-up held a kept refusal (R1072's open point).
     // An answer cut at a timeout (`partial`) is not checked: its daemon is already killed and the rest
     // is re-sent (review L2).
     // R1429: an answer whose first entries stand armed the daemon itself (`sendInFlight`): it is not its own prior refusal.
@@ -14624,6 +14627,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
             text: prior.text,
             test: drift?.test ?? prior.test,
           },
+          // R1604: not for the churn guard: a mutant with many refused tests can close one daemon for each, all in order.
+          unproven !== undefined ? { resent: true } : undefined,
         );
         // PR-102 (H1): as the scan-gap re-send, no pair cut. PR-679: an echoed fallback's re-run keeps its echoes;
         // without them it would take the `kept` fallback again and drift again, without end (test 5c found it).
