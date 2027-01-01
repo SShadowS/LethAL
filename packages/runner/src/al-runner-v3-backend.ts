@@ -10386,6 +10386,13 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     return this.seams.sleepRuleRetired ?? this.sleepRuleRetired;
   }
 
+  /** R1607: under the §6 Sleep rule a green test that misses the site can still score `error`, so it must run. */
+  reachPruneRefusal(): string | undefined {
+    return this.sleepRuleRetiredForParallel()
+      ? undefined
+      : "the §6 Sleep rule applies on this al-runner build, so a test that never reaches the mutated statement can still score the mutant error (R1607)";
+  }
+
   /** R766 (b): the first latch of this batch and the mutant behind it, or `undefined`. */
   latched(): { readonly mutantId: string; readonly why: string } | undefined {
     return this.latchBy;
