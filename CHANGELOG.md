@@ -189,6 +189,9 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
   nothing to compare, for example one test run alone, it was believed all the same. Now LethAL starts a fresh process and asks again. Two
   cases are still read unchecked and only counted: an answer cut at a time limit, and a fresh process that met such a refusal while it
   warmed up. No wrong verdict is known. `serve-request-timed` and `serve-daemon-closed` have the new reason `kept-refusal-unproven`.
+- **al-runner v3: a thrown-away answer no longer leaves a possibly unclean process in use** (R1609). After most refusals LethAL starts a fresh
+  al-runner process. It did not when the whole answer was thrown away and asked for again, because a test was missing in it or an earlier
+  refusal stood in it. No wrong verdict is known. The run's end line counts these.
 - **On al-runner v3, one test that never ends no longer stops the whole run** (R1591). A default run ended before the first mutant, without
   a report. Now the test is left out after the baseline, the other tests of its codeunit run once more without it, and the run goes on.
   The warning `baseline-timeout-left-out` names the test and the limit; `--baseline-timeout-ms` raises the limit for a test that is only slow.

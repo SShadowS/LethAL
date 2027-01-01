@@ -13127,6 +13127,40 @@ describe("PR-94: runSelectedOnly on prefix-cut requests", () => {
     });
   });
 
+  // Red: no `closeIfUnkept` before the scan gap's re-send (one daemon: the re-send is read from the one that held the refusal).
+  test("R1609: a discarded answer that held an unkept refusal closes its daemon", async () => {
+    await withABCD(async () => {
+      const suite = ABCD_NAMES.map((m) => ref(m));
+      const message = "NotRun: out-of-scope: InStream method on an unassigned Variant";
+      const all = rowsIn(ABCD_NAMES);
+      let sends = 0;
+      const r = await rig({
+        suite,
+        serve: {
+          // only the first answer under M0001 holds the refusal
+          rows: (m, cu, d, n) => {
+            const first = m === "M0001" && cu === CU && sends++ === 0;
+            return all(m, cu, d, n).map((x) =>
+              first && x.method === "A"
+                ? { ...x, status: "error" as const, notRun: true, message }
+                : x,
+            );
+          },
+          answer: (req, _n, lines) => dropBUnderFlag(req, lines),
+        },
+      });
+      const closes: [string, true | undefined][] = [];
+      r.b.setDaemonCloseSink((c) => {
+        if (c.phase === "prefetch") closes.push([c.reason, c.resent]);
+      });
+      await baseline(r.b, suite);
+      await r.b.prefetchMutants(plans(["M0001"], [ref("A"), ref("B"), ref("C")]));
+      expect(closes).toEqual([["refusal", true]]);
+      expect(r.b.entriesStats().discardedUnkept).toBe(1);
+      expect(r.serve.daemons.length).toBe(2);
+    });
+  });
+
   test("H1: a flagged answer that drops nothing stands: no re-send, no warning, no never-flag", async () => {
     await withABCD(async () => {
       const suite = ABCD_NAMES.map((m) => ref(m));

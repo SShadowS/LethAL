@@ -342,6 +342,24 @@ describe("R1429: the entries before the first kept refusal stand, the rest goes 
     expect(closes).toEqual([["refusal", undefined]]);
   });
 
+  // The kept refusal is in the first entry, so nothing stands and the whole request goes again.
+  // Red: no `closeIfUnkept` on the `kept` fallback (one daemon), or no `resent` on its close.
+  test("R1609: an unkept refusal behind a kept one in a discarded answer closes the daemon", async () => {
+    const { ids, closes, stats } = await sent({
+      rows: (m, send, cu) =>
+        cu !== CU
+          ? undefined
+          : m === "M0001"
+            ? [refused("A"), pass("B")]
+            : m === "M0003" && send === 0
+              ? [notRun("A", UNKEPT), pass("B")]
+              : undefined,
+    });
+    expect(ids.map(own)).toEqual([6, 6]);
+    expect(closes).toEqual([["refusal", true]]);
+    expect([stats.daemons, stats.discardedUnkept]).toEqual([2, 1]);
+  });
+
   // Red: let the second answer's calls replace the mutant's first ones.
   test("the refusal in a mutant's second codeunit: its first one stands and is not run again", async () => {
     const { ids, live, verdicts } = await sent({

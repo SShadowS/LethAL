@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**36 of 1568 records have work left (`tracked: PR-NNN` names the coord task).**
+**37 of 1569 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -1616,6 +1616,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1602** · the update's family sweep said nothing about a cell that al-runner refused before and now answers wrongly · [R1602.md](docs/roadmap/R1602.md) · done (c64764385)
 - **R1604** · al-runner v3: the check after a kept refusal could be used up by an answer that held no row to compare · [R1604.md](docs/roadmap/R1604.md) · tracked: PR-1058
 - **R1605** · al-runner v3: running only the single tests that reach a mutant saves no more than leaving out whole test codeunits once it is made safe, and it loses kills when it is not · [R1605.md](docs/roadmap/R1605.md) · closed 2027-01-01 — priced and not built: with its safety rules it gains no more than whole codeunits…
+- **R1609** · al-runner v3: a thrown-away answer with an unkept refusal did not close its daemon · [R1609.md](docs/roadmap/R1609.md) · tracked: PR-1060
 
 ---
 
