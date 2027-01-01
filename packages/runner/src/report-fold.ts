@@ -1,6 +1,7 @@
 import { compareCodeUnits } from "@lethal/schemata";
 import { parseEarlierTestCause } from "./al-runner-rows";
 import { V3_NOT_RUN_SUFFIX } from "./al-runner-v3-backend";
+import type { BaselineCrossCheck } from "./al-runner-v3-baseline-check";
 import { type BackendCapabilities, type TestMethodRef, isBcServer } from "./backend";
 import { pruneUncheckedNote } from "./bc-reach-prune";
 import type { LethalBuild } from "./build-info";
@@ -417,6 +418,8 @@ export interface FoldedReport {
   readonly lethal?: LethalBuild;
   /** See `SessionReport.dependencyPackages`. */
   readonly dependencyPackages?: DependencyPackages;
+  /** See `SessionReport.baselineCrossChecks`. */
+  readonly baselineCrossChecks?: readonly BaselineCrossCheck[];
   /** PR-559 — see `SessionReport.bcBuild` / `controlVersion`. */
   readonly bcBuild?: string;
   readonly controlVersion?: string;
@@ -795,6 +798,7 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
   let otherFiles: OtherFiles | undefined;
   let lethal: LethalBuild | undefined;
   let dependencyPackages: DependencyPackages | undefined;
+  let baselineCrossChecks: readonly BaselineCrossCheck[] | undefined;
   let bcBuild: string | undefined; // PR-559
   let controlVersion: string | undefined;
   let testAlSetSha256: string | undefined;
@@ -1130,6 +1134,7 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
         otherFiles = e.otherFiles;
         lethal = e.lethal;
         dependencyPackages = e.dependencyPackages;
+        baselineCrossChecks = e.baselineCrossChecks;
         break;
       case "tests-testpage-refused":
         // R-236c: the session's scan. The Set means a baseline row naming the same test adds
@@ -1926,6 +1931,7 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
     ...(otherFiles !== undefined ? { otherFiles } : {}),
     ...(lethal !== undefined ? { lethal } : {}),
     ...(dependencyPackages !== undefined ? { dependencyPackages } : {}),
+    ...(baselineCrossChecks !== undefined ? { baselineCrossChecks } : {}),
     ...(bcBuild !== undefined ? { bcBuild } : {}),
     ...(controlVersion !== undefined ? { controlVersion } : {}),
     ...(testAlSetSha256 !== undefined ? { testAlSetSha256 } : {}),

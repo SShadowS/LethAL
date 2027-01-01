@@ -14761,6 +14761,7 @@ async function runSessionBody(
         code: "test-files-changed-during-run",
         message: `[lethal] file(s) of the test project changed during this run: ${namesSample(testFilesChanged)}. It is not known which of its verdicts they decided, so \`--confirm-from\`, \`confirm-merge\`, \`--hybrid-from\` and \`hybrid-merge\` refuse this run (R1567). Leave these files alone until a run ends, and keep a file that changes by itself outside the project.`,
       });
+    const crossChecks = cfg.backend.baselineCrossChecks?.() ?? [];
     to({
       type: "session-finished",
       elapsedMs: totalMs,
@@ -14770,6 +14771,7 @@ async function runSessionBody(
       ...(historyTestApp?.packages !== undefined && !installedMovedInRun
         ? { dependencyPackages: historyTestApp.packages }
         : {}),
+      ...(crossChecks.length > 0 ? { baselineCrossChecks: crossChecks } : {}),
     });
   }
   // R1587: its closing events go into this report only, never into the stream: the session has not ended.

@@ -223,6 +223,11 @@ card demo is in [examples/gift-card/README.md](examples/gift-card/README.md#run-
   runs the killing test alone. If that does not confirm the kill, the normal check follows, and it must succeed twice when the
   test had passed alone. It does nothing for a test codeunit that runs one test at a time, as under isolation `auto`. It
   is new, and not measured on a full run yet. A run with it cannot resume one without it.
+- **A shorter check of the baseline, off by default** (R1606). When one al-runner process runs the whole baseline, LethAL runs a few
+  test codeunits again, each in a process of its own, and compares. Each of those processes normally compiles your app again. With
+  `LETHAL_V3_FRESH_SERVE_SAMPLES=1` only one of them does; the others read the first compile. If any comparison differs,
+  LethAL runs the whole baseline again in separate processes, and all of those few compile again. The report's `baselineCrossChecks`
+  names the one that was compiled again, and those that had a second run only. The saving is not measured yet.
 
 ## Quick start
 

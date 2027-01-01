@@ -8,6 +8,7 @@
  * - `readCgroupMemory`, `memoryBoundBytes`: the memory guard reads the CONTAINER's cgroup, because
  *   that is what the OOM killer reads (the host is far bigger and shared by every lane).
  */
+import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import type { V3CoverageRead } from "./al-runner-v3-sleep";
 
@@ -50,6 +51,29 @@ export function baselineSampleIds(
     idx = [idx[0] ?? 1, ...thinned, idx.at(-1) ?? 1];
   }
   return [...new Set(idx)].map((i) => ids[i]).filter((x): x is number => x !== undefined);
+}
+
+/**
+ * `LETHAL_V3_FRESH_SERVE_SAMPLES`: the one of `planned` whose check compiles the app again. By a hash of the run's own input
+ * (`input`), so the same input gives the same sample, and another input can give any of them.
+ */
+export function compiledSampleOf<T>(planned: readonly T[], input: unknown): T | undefined {
+  if (planned.length === 0) return undefined;
+  const n = createHash("sha256").update(JSON.stringify(input)).digest().readUInt32BE(0);
+  return planned[n % planned.length];
+}
+
+/** How one baseline's cross-check samples were compared, by codeunit; see `SessionReport.baselineCrossChecks`. */
+export interface BaselineCrossCheck {
+  /** Compared with a run that compiled the app again. */
+  readonly compiledTwice: readonly string[];
+  /** Compared with a second run only, in a process of its own that read the first compile. */
+  readonly secondRunOnly: readonly string[];
+  /**
+   * The daemon's baseline was thrown away, so every test codeunit ran again in a process of its own before a mutant was
+   * judged, and each planned sample compiled the app for itself. The two lists hold what had compared equal before that.
+   */
+  readonly dropped?: true;
 }
 
 /** R951: the fewest clean compared samples a fill may end with (or fewer when the plan holds fewer). */

@@ -195,6 +195,34 @@ describe("foldEvents — mandatory events, throwing rather than defaulting", () 
     expect(() => foldEvents(STATICS, events)).toThrow(/session-finished/);
   });
 
+  test("R1606: the report names the baseline's cross-check samples when the session's end does, and only then", () => {
+    const start: RunEventInput[] = [
+      {
+        type: "mutation-set-generated",
+        siteCount: 0,
+        deployedCount: 0,
+        hangCapableCount: 0,
+        totalFiles: 1,
+        instrumentableFiles: 1,
+        notInstrumentedFiles: [],
+        declarativeSiteFiles: [],
+        preprocExcludedFiles: [],
+        excludedByOnly: 0,
+        excludedByExclude: 0,
+        excludedByOperator: 0,
+      },
+      { type: "baseline-batch-finished", batchIndex: 0, verdicts: [] },
+    ];
+    const baselineCrossChecks = [{ compiledTwice: ["Codeunit1"], secondRunOnly: ["Codeunit2"] }];
+    const of = (end: RunEventInput) => buildReport(STATICS, seq([...start, end]));
+    expect(
+      of({ type: "session-finished", elapsedMs: 10, baselineCrossChecks }).baselineCrossChecks,
+    ).toEqual(baselineCrossChecks);
+    expect(of({ type: "session-finished", elapsedMs: 10 })).not.toHaveProperty(
+      "baselineCrossChecks",
+    );
+  });
+
   test("accepts the quarantined path instead of baseline-batch-finished", () => {
     const events = seq([
       {

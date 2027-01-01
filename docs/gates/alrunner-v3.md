@@ -394,6 +394,10 @@ The legs:
     Selector ids 77249/77248/77247 lie inside the target's id range (outside it alc rejects the app and all mutants read `error`).
     First live reading: 15 killed / 3 survived / 104 no-coverage over 122, identical in both sessions; daemon baseline 4 requests for 4 codeunits, 2 sampled.
   - It is a default leg, and in `V3_GATE_LEGS` since R1577, as DB and DBI are.
+  - **A third session, `dbm-fresh` (R1606), pre-committed 2027-01-01, before its first run:** the daemon session with
+    `LETHAL_V3_FRESH_SERVE_SAMPLES` on. Per mutant equal to the daemon session, texts included. Of the 2 samples, 1 is compiled
+    again and the other has a second run only; the daemon baseline is not dropped. Which of the two is compiled again follows from a hash
+    of the input, so it is printed and not pinned. Warning set: that of `dbm-daemon` (predicted).
 - DBI-W (PR-707, R1190; pre-commitment `docs/superpowers/specs/2026-11-25-pr434-per-test-baseline-spread.md` r3,
   outcome 3): two sessions inside leg DBI, run after DBI passes.
   - What it runs: `fixtures/sandbox-optin` and `-tests` (4 test codeunits of one test each, so 4 codeunit groups;

@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**38 of 1566 records have work left (`tracked: PR-NNN` names the coord task).**
+**39 of 1567 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -1614,6 +1614,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1600** · al-runner refuses a later read of a number sequence after a page operation, or after a step inside a report saved as Pdf; BC keeps every draw there · [R1600.md](docs/roadmap/R1600.md) · closed 2027-01-01 — a limit of al-runner, measured on BC and written up for upstream #10628; nothing to build…
 - **R1602** · the update's family sweep said nothing about a cell that al-runner refused before and now answers wrongly · [R1602.md](docs/roadmap/R1602.md) · tracked: PR-1039
 - **R1604** · al-runner v3: the check after a kept refusal could be used up by an answer that held no row to compare · [R1604.md](docs/roadmap/R1604.md) · tracked: PR-1058
+- **R1606** · al-runner v3: each cross-check sample of the baseline compiles the app again; behind a switch only one does, and the others get a second run · [R1606.md](docs/roadmap/R1606.md) · tracked: PR-1054
 
 ---
 

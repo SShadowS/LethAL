@@ -119,6 +119,7 @@ export function splitBackend(owner: ExecutionBackend, lane0: ExecutionBackend): 
     // holding this view sees an absent method, which means no walk.
     baselineNote: () => owner.baselineNote?.(),
     nearestDotnet: () => owner.nearestDotnet?.(), // R1590: the owner reads every lane's stderr
+    baselineCrossChecks: () => owner.baselineCrossChecks?.() ?? [],
   };
 }
 

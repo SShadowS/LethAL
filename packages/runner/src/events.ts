@@ -32,6 +32,7 @@ import type {
   V3RequestTimed,
   V3RowsAccounting,
 } from "./backend";
+import type { BaselineCrossCheck } from "./al-runner-v3-baseline-check";
 import type { LethalBuild } from "./build-info";
 import type { ChangedTestsRowCheck } from "./changed-tests-ledger";
 import type {
@@ -1238,6 +1239,8 @@ export type RunEventInput =
       readonly lethal?: LethalBuild;
       /** See `SessionReport.dependencyPackages`. At the end: a BC run reads them under the lease, after the mutant set. */
       readonly dependencyPackages?: DependencyPackages;
+      /** See `SessionReport.baselineCrossChecks`. */
+      readonly baselineCrossChecks?: readonly BaselineCrossCheck[];
     };
 
 export type RunEvent = RunEventInput & Base;

@@ -16330,6 +16330,146 @@ describe("PR-119: cross-check samples beside the daemon", () => {
       expect(w.max).toBe(1);
     });
   });
+
+  describe("R1606: the samples but one in fresh serve processes", () => {
+    /** The plan is codeunit index 1 and 5. `at: 1` keeps index 5 a one-shot, so index 1 is the fresh sample. */
+    const freshSetup = async (o: RigOpts & { at?: 0 | 1; hooks?: Hooks } = {}) => {
+      const { at: place, ...rest } = o;
+      const t = await setup({
+        ...rest,
+        seams: { freshServeSamples: true, compiledSampleAt: place ?? 1, ...(rest.seams ?? {}) },
+      });
+      const holder = t.r.b as unknown as { spawn: SpawnFn };
+      const real = holder.spawn;
+      /** Per codeunit, one entry a one-shot process: "1" when it compiled the app for itself. */
+      const own = new Map<number, (string | undefined)[]>();
+      holder.spawn = (argv, opts) => {
+        const i = argv.indexOf("--codeunit");
+        if (i >= 0) {
+          const cu = Number(argv[i + 1]);
+          own.set(cu, [...(own.get(cu) ?? []), opts?.env?.ALRUNNER_NO_WORKSPACE_CACHE]);
+        }
+        return real(argv, opts);
+      };
+      return { ...t, own };
+    };
+    const quiet = async (f: () => Promise<void>) => {
+      const warn = spyOn(console, "warn").mockImplementation(() => {});
+      try {
+        await f();
+      } finally {
+        warn.mockRestore();
+      }
+    };
+    const cu = (i: number) => `Codeunit${at(i)}`;
+
+    test("the chosen sample is a one-shot, the other a request of its own daemon with full coverage; the report names both", () =>
+      quiet(async () => {
+        for (const [place, oneShot, second] of [
+          [1, 5, 1],
+          [0, 1, 5],
+        ] as const) {
+          const t = await freshSetup({ at: place });
+          await baseline(t.r.b, SUITE);
+          expect(t.rep()).toMatchObject({ dropped: undefined, compared: 2 });
+          expect([...t.own]).toEqual([[at(oneShot), ["1"]]]);
+          const asked = t.r.serve.requests.filter((q) => q.ids[0] === `plain:${cu(second)}.`);
+          expect(asked).toHaveLength(2); // the baseline daemon's, and the sample's own daemon's
+          expect(new Set(asked.map((q) => q.daemon)).size).toBe(2);
+          expect(asked.filter((q) => q.body.coverage === true)).toHaveLength(1);
+          expect(t.r.b.baselineCrossChecks()).toEqual([
+            { compiledTwice: [cu(oneShot)], secondRunOnly: [cu(second)] },
+          ]);
+        }
+      }));
+
+    test("only the compiled sample differs: dropped, every planned sample compiles for itself, no daemon's answer is used", () =>
+      quiet(async () => {
+        const t = await freshSetup({
+          oneShotRows: (m, c, d, n) =>
+            allPass(m, c, d, n).map((x) =>
+              c === at(5) ? { ...x, status: "fail" as const, message: "differs" } : x,
+            ),
+        });
+        const verdicts = await baseline(t.r.b, SUITE);
+        expect(t.rep().dropped).toBeDefined();
+        expect(t.rep().served).toBe(0);
+        // index 1 compared clean against a fresh daemon only, so it runs again and compiles for itself
+        expect(t.own.get(at(1))).toEqual(["1"]);
+        expect(t.own.get(at(5))).toEqual(["1", "1"]);
+        // the codeunits outside the plan run one-shot too, and may share a compile
+        for (const i of [0, 2, 3, 4]) expect(t.own.get(at(i))).toEqual([undefined]);
+        expect(verdicts.map((v) => v.outcome)).toEqual([
+          "pass",
+          "pass",
+          "pass",
+          "pass",
+          "pass",
+          "fail",
+        ]);
+        expect(t.r.b.baselineCrossChecks()).toEqual([
+          { compiledTwice: [], secondRunOnly: [cu(1)], dropped: true },
+        ]);
+      }));
+
+    test("only a fresh sample differs: dropped too, and its answer is not kept", () =>
+      quiet(async () => {
+        const seen = new Map<number, number>();
+        const t = await freshSetup({
+          serve: {
+            rows: (m, c, d, n) => {
+              seen.set(c, (seen.get(c) ?? 0) + 1);
+              const second = c === at(1) && seen.get(c) === 2;
+              return allPass(m, c, d, n).map((x) =>
+                second ? { ...x, status: "fail" as const, message: "differs" } : x,
+              );
+            },
+          },
+        });
+        const verdicts = await baseline(t.r.b, SUITE);
+        expect(t.rep().dropped).toBeDefined();
+        expect(verdicts.every((v) => v.outcome === "pass")).toBe(true);
+        expect(t.own.get(at(1))).toEqual(["1"]);
+      }));
+
+    test("a fresh daemon that does not start: its sample is a one-shot, as without the switch", () =>
+      quiet(async () => {
+        const t = await freshSetup({ serve: { badStart: (d) => (d === 1 ? "eof" : undefined) } });
+        await baseline(t.r.b, SUITE);
+        expect(t.rep()).toMatchObject({ dropped: undefined, compared: 2 });
+        expect(t.r.b.baselineCrossChecks()).toEqual([
+          { compiledTwice: [cu(1), cu(5)], secondRunOnly: [] },
+        ]);
+      }));
+
+    test("the chosen sample gets no answer: what replaces it is a one-shot too", () =>
+      quiet(async () => {
+        const t = await freshSetup({ hooks: { stub: { [at(5)]: timedOut } } });
+        await baseline(t.r.b, SUITE);
+        expect(t.rep().dropped).toBeUndefined();
+        const [c] = t.r.b.baselineCrossChecks();
+        expect(c?.compiledTwice).toHaveLength(1);
+        expect(c?.compiledTwice).not.toContain(cu(5));
+        expect(c?.secondRunOnly).toEqual([cu(1)]);
+      }));
+
+    test("off: nothing is named; another value than 1 is refused", async () => {
+      await quiet(async () => {
+        const t = await setup();
+        await baseline(t.r.b, SUITE);
+        expect(t.r.b.baselineCrossChecks()).toEqual([]);
+      });
+      const before = process.env.LETHAL_V3_FRESH_SERVE_SAMPLES;
+      process.env.LETHAL_V3_FRESH_SERVE_SAMPLES = "yes";
+      try {
+        await expect(setup()).rejects.toThrow(/al-runner-v3-fresh-serve-samples-refused/);
+      } finally {
+        if (before === undefined)
+          Reflect.deleteProperty(process.env, "LETHAL_V3_FRESH_SERVE_SAMPLES");
+        else process.env.LETHAL_V3_FRESH_SERVE_SAMPLES = before;
+      }
+    });
+  });
 });
 
 describe("PR-252: a request's wallMs is a monotonic interval", () => {
