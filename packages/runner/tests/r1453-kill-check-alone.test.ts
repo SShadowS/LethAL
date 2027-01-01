@@ -79,6 +79,11 @@ async function run(
     table,
     checks,
     stats: rig.b.killCheckAloneStats(),
+    /** What each request without an unmutated entry asks for under M: the walk's own runs, never a kill's check. */
+    walked: rig.serve.bodies
+      .map((b) => JSON.parse(b) as Record<string, unknown>)
+      .filter((q) => q.entries !== undefined && asked(rig, q, "NONE").length === 0)
+      .map((q) => asked(rig, q, M)),
     /** The report's own notes of the mutants that ended as an error. */
     notes: report.mutants.flatMap((m) => (m.failureNote !== undefined ? [m.failureNote] : [])),
     line: (m: string) => table.filter((l) => l.startsWith(`${m} `)),
@@ -155,6 +160,8 @@ for (const steps of [undefined, 2] as const) {
         expect(on.notes.join(" ")).toContain("kill-check-incomplete: ");
         expect(on.notes.join(" ")).not.toContain("fails at baseline confirmation");
         expect(on.checks).toHaveLength(sent);
+        // Nothing more is sent: `runOn` would refuse the kill too, but only after one more run of A2 alone.
+        expect(on.walked).not.toContainEqual(["A:A2"]);
         expect(on.stats.twiceConfirmed).toBe(0);
       });
 
@@ -303,12 +310,8 @@ test("a killer that passed alone, and that the walk then measures alone, is no k
     },
   };
   const on = await run(o, { killCheckAlone: true });
-  // the premise: the walk ran A2 alone under M (a check alone has an unmutated entry too), and no whole pair confirmed
-  const walked = on.rig.serve.bodies
-    .map((b) => JSON.parse(b) as Record<string, unknown>)
-    .filter((q) => q.entries !== undefined && asked(on.rig, q, "NONE").length === 0)
-    .map((q) => asked(on.rig, q, M));
-  expect(walked).toContainEqual(["A:A2"]);
+  // the premise: the walk ran A2 alone under M, and no whole pair confirmed
+  expect(on.walked).toContainEqual(["A:A2"]);
   expect(on.stats.twice).toBe(0);
   expect(on.line(M)[0]).toStartWith(`${M} error`);
   expect(on.notes.join(" ")).toContain("kill-check-incomplete: ");
