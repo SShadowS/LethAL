@@ -639,7 +639,7 @@ export function judgeCarryRequest(a: {
     };
   // B1: classify exactly as the ordinary path does. A refusal marker without notRun, a RUNNER_REFUSAL
   // text, an OnRun or timeout row and a notRun row are never a pass or a fail: the walk is not sound.
-  // PR-396: a #8721 stale-buffer row reads error here too, so the walk fails rather than kills.
+  // PR-396: while the guard is on, a #8721 stale-buffer row reads error here too, so the walk fails rather than kills.
   const verdicts = new Map<string, TestVerdict["outcome"]>();
   for (const [k, r] of map) {
     const v = staleBufferGuard(
@@ -2034,7 +2034,7 @@ export function decodeV3Rows(
 /**
  * PR-396 (spec docs/superpowers/specs/2026-11-23-pr396-v3-stale-buffer-guard.md): BC's stale-record error, which al-runner
  * raises in upstream #8721's shape (a stale record buffer after a failed `Insert` of a copy; fix in draft #8801). On DO both
- * v3 kills that carry it (M13065, M13625) PASS on BC, so a v3 kill with this text is not trusted.
+ * v3 kills that carry it (M13065, M13625) PASS on BC, so a v3 kill with this text is not trusted while the guard is on.
  */
 export const V3_STALE_BUFFER_TEXT =
   "cannot be saved because some information on the page is not up-to-date";
@@ -2045,8 +2045,8 @@ export const V3_STALE_BUFFER_NOTE =
  * PR-396: a FAILED row under a mutant whose message holds #8721's text becomes `error` (a runner error, kept text plus
  * `V3_STALE_BUFFER_NOTE`), so it kills nothing. It deliberately carries no `V3_NOT_RUN_SUFFIX`: PR-144's recheck would
  * re-run it alone, where #8721 fails the same way and the false kill would be "recovered".
- * R1201: `served` (`staleBufferServedFor`) lifts it for a build whose own gate saw the repro pass: there the raise is one
- * BC makes too. Remove the guard when every al-runner build that LethAL allows passes the repro.
+ * R1201: `served` (`staleBufferServedFor`) lifts it for a build whose own gate saw the repro pass: the one shape known to
+ * raise where BC does not is gone there. Remove the guard when every al-runner build that LethAL allows passes the repro.
  */
 export function staleBufferGuard(v: TestVerdict, served: boolean): TestVerdict {
   if (served || v.outcome !== "fail" || !(v.failureMessage ?? "").includes(V3_STALE_BUFFER_TEXT))
