@@ -603,6 +603,17 @@ describe("serveDaemonReusable, the rule alone", () => {
     THEN(PAGE, "isolated storage key 'K'"),
     THEN(PAGE, "number sequence 'S'", ""),
     THEN(PAGE, "number sequence 'S'", "B_Opens, C_Opens"),
+    // the same with a test name that holds spaces: the name part must not reach past the name
+    ...[
+      `${PDF.replace("; no cell has ", "")} between the draws and a read`,
+      "a page or TestPage operation, in an earlier test, A First between the draws and a read",
+      "a page or TestPage operation",
+      "a test that did not pass between the draws and a read",
+      `${PAGE}; and more`,
+      `${PAGE}, in an earlier test, A First`,
+    ].map((shape) => THEN(shape, "number sequence 'S'", "Opens A Page")),
+    THEN(PAGE, "number sequence 'S'", "Opens A Page, in an earlier test, A First"),
+    `${SEQ_HEAD}${PDF}, in an earlier test, A First`,
   );
   // R998 (coord R-998): DO's mutant-phase families, each text measured clean (`/coord/handoff/R-998/probe/`).
   const RR = (m: string) =>
