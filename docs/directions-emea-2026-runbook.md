@@ -4,9 +4,10 @@ Everything needed to run the LethAL demo live, in the order you need it. The pla
 before the conference is `docs/superpowers/plans/2026-08-16-directions-emea-2026-readiness.md`; this
 file is what you hold on the day.
 
-**The demo is `examples/gift-card`.** 61 mutants, and the last measured run took **43.4 seconds**.
-That figure includes load: it was re-frozen on 2026-11-07 on bc-demo on server1, which other projects share. On a
-quiet machine the 60-mutant run took 20.6 to 22.7 s. Do not quote 43.4 s as the run's speed.
+**The demo is `examples/gift-card`.** 72 mutants, and the last measured run took **33.4 seconds**.
+These figures were measured on bc2 on 2027-01-01, and not on bc-demo: run `campaign compare` on bc-demo (section 1) before a
+talk. server1 is shared, so the time includes other projects' load: do not quote it as the run's speed. The last run on bc-demo
+took 43.4 s (2026-11-07, 61 mutants); on a quiet machine the 60-mutant run took 20.6 to 22.7 s.
 Its expected verdicts are frozen at `docs/campaign/2026-08-16-gift-card/`.
 
 ---
@@ -128,17 +129,17 @@ you prepared. Never present a prepared result as live.
 
 ## 4. The beat-by-beat
 
-Target: five minutes. Times are from the measured 43.4 s run, so the narration has to carry the
+Target: five minutes. Times are from the measured 33.4 s run, so the narration has to carry the
 middle, not the tool.
 
 | Time | What you do | What you say |
 |---|---|---|
 | 0:00 | One slide: three objects, eight tests, all green. **Start the run immediately.** | "You have all written this app. Eight tests, all passing. Would you ship it?" |
 | 0:20 | The run streams verdicts while you walk the test list | Name the tests: error paths, a trigger assertion, an audit-trail check. Let them believe the suite. |
-| 0:40 | Run finishes. Read the summary. | "35 killed, 15 survived, 11 no-coverage. Coverage on `GetBalance` was 100% the whole time." |
-| 1:00 | `lethal explain report.json --top 10` | **Use `--top 10`, not `--top 5`**: on bcdev the planted bug ranks tenth of fifteen (measured 2026-10-25 on a fresh bc-demo run and on the frozen report), so `--top 10` only just includes it and any smaller cap cuts it (see the note below the table). |
+| 0:40 | Run finishes. Read the summary. | "43 killed, 17 survived, 12 no-coverage. Coverage on `GetBalance` was 100% the whole time." |
+| 1:00 | `lethal explain report.json --top 15` | **Use `--top 15`, not `--top 10`**: two new survivors rank above the planted bug, so on bcdev it is now twelfth of seventeen (measured 2027-01-01 on two servers), and `--top 10` no longer shows it. |
 | 1:20 | The planted survivor: the deleted `SetRange` | "One line gone, every test green. This function now returns the whole store's outstanding balance instead of this card's. `reach: reached-unnoticed`: `RedeemReducesBalance` provably ran this exact statement, and still passed." (bcdev only: see the note.) |
-| 2:10 | The `no-coverage` cluster: `BlockExpiredCards` | "11 mutants, no test executed any of them. That is the nightly job. Expiry *is* tested — at redeem time, which is different code." |
+| 2:10 | The `no-coverage` cluster: `BlockExpiredCards` | "12 mutants, no test executed any of them. That is the nightly job. Expiry *is* tested — at redeem time, which is different code." |
 | 2:40 | The honest beat: the expiry boundary survivor | "Is a card valid ON its expiry date? Nobody wrote that down, so the tool will not tell you it is a bug. A survivor is a lead, not a verdict." |
 | 3:10 | The agent loop (§ below), or its recording | "The output was built for this: an agent reads the report, writes the test, re-runs." |
 | 4:40 | Close | "Green suite, shippable bug, one loop to close it. It runs on your app this afternoon." |
@@ -151,8 +152,8 @@ the rank can move. Re-read both on a new report before you quote them (R257). `e
 procedure-level: it says a covering test entered the mutated PROCEDURE, not that the mutated line
 ran. On a current report, `reach` and `reachedBy` answer the line question where they are decided.
 Re-read 2026-10-22 (R664) with the current build's `explain --top 10` on the same committed report:
-the planted bug now ranks **tenth of fifteen** survivors, which is what the 1:00 row says. The R664
-re-freeze writes a new report; read the rank again on it.
+the planted bug then ranked **tenth of fifteen** survivors. On the report of 2027-01-01 it is **twelfth of seventeen**, which is
+what the 1:00 row says. A re-freeze writes a new report; read the rank again on it.
 
 **Measured 2026-10-25 (R257), master 8c6a9fe8.** Evidence: `/coord/handoff/R-257/`.
 - **bcdev on bc-demo (the demo's backend).** A fresh run took 27.2 s, and `campaign compare` matched all 60
@@ -197,10 +198,10 @@ Prompt the agent with the shipped skill and one instruction:
 > Read `report.json`. Take the survivor in `GetBalance`: the deleted `SetRange`. Write the test that
 > kills it, publish the test app, and re-run LethAL narrowed to that file to show the verdict flip.
 
-You pick the lead on stage, so the prompt names it: the planted bug ranks tenth of fifteen
+You pick the lead on stage, so the prompt names it: the planted bug ranks twelfth of seventeen
 survivors, so "the top survivor" would send the agent to a different one than the talk shows (R664).
 Re-measured 2026-10-25 (R257): "the top survivor" is M0006, the removed `TestField` in table `Gift Card`, on bcdev,
-and M0009 in `Issue` on v3.
+and M0009 in `Issue` on v3. In the report of 2027-01-01 the same `TestField` row is M0007.
 
 The kill it should write is a **second gift card**: issue two, redeem against one, assert each
 balance separately. That makes the missing `SetRange` load-bearing for the first time.

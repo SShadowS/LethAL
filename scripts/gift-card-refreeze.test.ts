@@ -290,5 +290,6 @@ describe("gift-card-refreeze (R664)", () => {
       .map((l) => l.replace(label, ""));
     expect(phrases.length).toBe(4);
     for (const p of phrases) expect(runbook).toContain(p);
+    expect(runbook).toContain(`explain report.json --top ${DEMO_TOP}\``);
   });
 });
