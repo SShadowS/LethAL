@@ -38,6 +38,9 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
   - Exit code `8`: no test changed, or none that decides anything. Exit code `4`: every answer is "not known". A lost kill
     does not change the exit code.
   - `--max-changed-tests <n>` (default 100) refuses when more tests than that changed; a full run is the better answer then.
+- **al-runner v3: `LETHAL_V3_KILL_CHECK_ALONE=1`, off by default** (R1453). A kill is checked with its killing test alone first.
+  If that does not confirm it, the check with the tests before it follows as before, and twice when the test had passed alone. A run
+  with the setting and a run without it do not resume each other or lend each other verdicts.
 - **A reused verdict names the run that measured it** (R1550): `measuredIn` on a row that `--resume` took
   from an earlier run, with that run's id and start time, in the report and in the event stream. The section "SURVIVORS ON THE
   CHANGED LINES" says how many of the counted survivors were reused, and from which runs. They are counted as before.

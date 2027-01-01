@@ -132,6 +132,7 @@ describe("R654 S2: the leg sets", () => {
       "SR", // PR-537: the shaped-survivor recheck under auto
       "TS", // PR-906: the two-step send
       "SA", // R1530: a stopped test runs alone
+      "KA", // R1453: a kill checked with its killing test alone
       "CT", // `--changed-tests`
       "BT", // R1591: a baseline test at the time limit
       "K",
@@ -163,6 +164,7 @@ describe("R654 S2: the leg sets", () => {
       "SR",
       "TS",
       "SA",
+      "KA",
       "CT",
       "BT",
       "K",

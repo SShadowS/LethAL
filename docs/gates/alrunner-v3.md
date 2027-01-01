@@ -781,6 +781,26 @@ The table and the counts were pre-committed in `itest/v3-stopped-alone-leg.ts` b
 - **Warning set:** none (predicted).
 - **When al-runner serves `S4`** (it has been asked to), the leg reads `held` with "SA: this build serves Stopped Tests.S4_StoppedAtTheRead ...: the leg has no subject", before anything else. Give it another test that is refused because of an earlier one.
 
+### Leg KA: a kill is checked with its killing test alone first (R1453)
+
+**Pre-committed 2027-01-01, before the first run.** The table and the counts are in `itest/v3-kill-check-alone-leg.ts`, derived by hand from the sources there. A default itest leg, after SA, and in `V3_GATE_LEGS`. No baseline file: its table pins every row.
+
+- **What it proves:** with `LETHAL_V3_KILL_CHECK_ALONE=1` a check of the killing test alone can settle a kill, and a kill it does not settle is not lost. A verdict alone does not show which check settled a kill, so the leg also pins the counts.
+- **No fixture:** the leg WRITES an invented app (`KA_FILES`, ids 76600-76699) into its scratch folder. One test codeunit: `K1` sets a variable of the codeunit, which the later tests find set, and which a test that runs alone finds unset.
+- **Two sessions** on the same build, serve-entries, one worker: `KA-off` and `KA-on`. Then `KA-on` is compared with `KA-off` per mutant, texts included.
+
+| Procedure | Mutants | Killed in both sessions by | With the switch: the killing test alone | What settles the kill |
+|---|---|---|---|---|
+| `Confirmed` | 2 | `K2_Confirmed` | passes without the mutant, fails under it | the check alone |
+| `PassesAlone` | 2 | `K3_PassesAlone` | passes under the mutant too | two whole pairs |
+| `FailsAlone` | 2 | `K4_FailsAlone` | fails without the mutant too | one whole pair |
+| `RefusedAlone` | 2 | `K5_RefusedAlone` | al-runner refuses it | one whole pair |
+
+- **Counts of `KA-on`:** 8 checked alone, 2 confirmed, 2 passed under the mutant; for those 2 a second whole pair was sent, and it confirmed both. `KA-off`: all 0.
+- **Warning sets:** none, in both sessions (predicted).
+- **When al-runner serves `K5`'s call,** the count of kills that passed alone rises and the leg fails by name. Give `K5` another refused call.
+- **No other leg moves:** the switch is off in all of them.
+
 ### Leg CT: `--changed-tests` after an edit of the tests, then of the app
 
 **Pre-committed; its first live run (2026-12-31, edge-add508f78) gave exactly the table, in 34 s.** The table is in `itest/v3-changed-tests-leg.ts`, derived by hand from the sources there and a second time by a reader who had not seen it. The sources are pinned by sha256 (`CT_SOURCES_SHA256`). Proven once (2026-12-31, edge-aebcadde0, 0cf9cfc43): a full run of each edited state gave the verdict predicted by hand for each of the 37 mutants. Killed / survived / no-coverage / error: 11 / 17 / 2 / 7 with the tests edited, 10 / 18 / 2 / 7 with the app edited too, where `Kept`'s `condition-true` survives. The script that compares them first reported 11 and 10 differences, because it wanted a killer's name with its codeunit; after that correction it reported none on the same two reports. The prediction was not changed. A default itest leg, after SA, and in `V3_GATE_LEGS`: `current` cannot move to a build that fails it. No baseline file: its table pins every row.
