@@ -16197,7 +16197,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       )
         throw err;
       // R1453: the live runs below are one check, and this kill needs two, so it ends as an error and not as a kill.
-      if (first) {
+      if (first || second) {
         lane.pair = { mutantId, ref, noneVerdict: uncheckedTwice(ref), next: "null" };
         return;
       }
@@ -16210,10 +16210,13 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     // Stored only now: request() may itself close the daemon (an R612 cut, a dirty daemon).
     const none = out.results.get(SELECTOR_RESOURCE_NONE)?.get(cu);
     const m = out.results.get(mutantId)?.get(cu);
-    const confirms = rowOutcome(none, ref) === "pass" && rowOutcome(m, ref) === "fail";
+    const without = rowOutcome(none, ref);
+    const under = rowOutcome(m, ref);
+    const confirms = without === "pass" && under === "fail";
     if (second && confirms) this.aloneChecks.twiceConfirmed += 1;
-    if (first && (none === undefined || m === undefined)) {
-      // A cut pair is completed by live runs, and together they are one check: this kill needs two.
+    if ((first || second) && (without === undefined || under === undefined)) {
+      // Cut before the killer's row (a time limit too), or no answer: live runs would complete it, of the killer alone perhaps,
+      // and this kill needs two whole pairs.
       for (const c of [none, m]) if (c !== undefined) this.rowsLedger.sweep(c.rows); // R1488
       lane.pair = { mutantId, ref, noneVerdict: uncheckedTwice(ref), next: "null" };
       return;
@@ -16856,7 +16859,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     if (this.killCheckAlone) {
       const a = this.aloneChecks;
       console.warn(
-        `[lethal] al-runner-v3-kill-check-alone (R1453): ${a.sent} kills were checked with the killing test alone: ${a.confirmed} confirmed, ${a.passed} passed under the mutant, and ${a.sent - a.confirmed - a.passed} checked nothing and went to one whole pair. Of those that passed, one whole pair confirmed ${a.twice}, so each got a second, which confirmed ${a.twiceConfirmed} (each needs an earlier test of its codeunit, or failed by chance three times).`,
+        `[lethal] al-runner-v3-kill-check-alone (R1453): ${a.sent} checks of a kill with the killing test alone were sent: ${a.confirmed} confirmed it, in ${a.passed} the test passed under the mutant, and ${a.sent - a.confirmed - a.passed} settled nothing (a kill can be checked again when such a request broke off). Of those that passed, one whole pair confirmed ${a.twice}, so each got a second, which confirmed ${a.twiceConfirmed} (each needs an earlier test of its codeunit, or failed by chance three times).`,
       );
     }
     // With nothing to split the line is said with zeros, unless the run already said that two steps are off.

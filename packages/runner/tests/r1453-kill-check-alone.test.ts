@@ -3,7 +3,7 @@
 // mutant, two such pairs must confirm. Whole sessions on a faked al-runner; what it says is no evidence of what al-runner does.
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import type { AlRunnerV3Config } from "../src/al-runner-v3-backend";
-import { ECHO, type FakeRow, type Req } from "./helpers/v3-lanes-rig";
+import { ECHO, type FakeRow, type Req, TIMEOUT_1S } from "./helpers/v3-lanes-rig";
 import {
   CU_A,
   CU_B,
@@ -122,6 +122,25 @@ for (const steps of [undefined, 2] as const) {
       expect(on.checks).toHaveLength(2);
       expect(on.stats.twice).toBe(0);
     });
+
+    // A1 reaches its time limit in one whole pair, so that answer ends before A2. Run alone after that, A2 fails again.
+    // Red: look only for a missing answer, not a missing row (first pair), or let the second pair be completed by live runs.
+    for (const [which, at, sent] of [
+      ["first", 3, 2],
+      ["second", 4, 3],
+    ] as const)
+      test(`the ${which} whole pair ends before the killer's row: an error, no kill`, async () => {
+        const o = only((cu, n) => {
+          if (!isA(cu)) return undefined;
+          if (n === 2) return aRows();
+          if (n !== at) return aRows("A2");
+          return [{ method: "A1", status: "error", notRun: true, message: TIMEOUT_1S }];
+        });
+        const on = await run(o, { ...more, killCheckAlone: true });
+        expect(on.line(M)[0]).toStartWith(`${M} error`);
+        expect(on.checks).toHaveLength(sent);
+        expect(on.stats.twiceConfirmed).toBe(0);
+      });
 
     // Red: send two pairs whenever the check alone did not confirm.
     test("the killer fails without the mutant too, alone and in the pair: no kill, as today, after one pair", async () => {
