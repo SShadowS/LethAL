@@ -4,7 +4,8 @@ Status: **PRICED AND NOT BUILT** (2027-01-01, the orchestrator's ruling; [[R1605
 adversarial review of the first found three ways to a wrong answer, and section 11 says what changed.
 
 **The outcome.** Step 0 (section 9) priced the design on a stored full run of a partner project, before any product code:
-- **With its safety rules it gains no more than leaving out whole test codeunits,** which is [[R1520]]'s rule and has a switch already. Many
+- **With its safety rules it gains no more than leaving out whole test codeunits,** judged by the tests up to the last covering one. That is
+  [[R1520]]'s rule in a slightly wider form than today's switch, which asks every test of the codeunit. Many
   tests run code in a single-instance codeunit, so rule 4 sends nearly all of their entries whole. What is left saves about as much as the
   extra baseline pass, the sample and the killed mutants' extra entries cost.
 - **Without the safety rules it gains more, and it loses kills** that the run really had. [[R1148]] found the same.
