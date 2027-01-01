@@ -2842,10 +2842,26 @@ export type V3DaemonCloseReason =
   | "stop-signal"
   /** PR-56: the request after a kept refusal gave a row that differs from the baseline where it cannot (`keptRefusalDrift`). */
   | "kept-refusal-drift"
+  /** R1604: no row of the request after a kept refusal could be compared with the baseline, so its answer was not read. */
+  | "kept-refusal-unproven"
   /** PR-140 (R1120): a lane-gate hold closed this daemon of a lane that was not running (idle), which the gate charged. */
   | "lane-idle"
   /** R1490: the lane charge's guard shed this lane; its daemons close after its taken batch. */
   | "lane-shed";
+
+/**
+ * R1604: why an answer after a kept refusal had no row to compare with the baseline; also its counter in `V3EntriesStats`.
+ * The first that holds for one of its entries counts: no known covering test, no such row in the answer, or a timeout
+ * (`Other`); every baseline row that could be compared was refused, timed out or, under a mutant, red (`Baseline`); a
+ * mutant's first covering test is the first of its codeunit (`First`); only tests run alone (`Alone`).
+ */
+const V3_KEPT_UNPROVEN = [
+  "unprovenOther",
+  "unprovenBaseline",
+  "unprovenFirst",
+  "unprovenAlone",
+] as const;
+type V3KeptUnproven = (typeof V3_KEPT_UNPROVEN)[number];
 
 /**
  * PR-56: what the drift sink gets (`ExecutionBackend.setKeptDriftSink`): the kept refusal text the
@@ -3078,6 +3094,13 @@ export interface V3EntriesStats {
   refusedCutEntries: number;
   /** PR-56: requests after a kept refusal whose rows drifted from the baseline (the daemon closed, the request re-run). */
   keptDrifts: number;
+  /** R1604: requests after a kept refusal of which no row could be compared (daemon closed, request re-run), by why. */
+  unprovenAlone: number;
+  unprovenFirst: number;
+  unprovenBaseline: number;
+  unprovenOther: number;
+  /** R1604: answers after a kept refusal that were cut at a timeout: not compared, and their rows before the cut are read. */
+  keptCuts: number;
   /** PR-94: prefetch and live requests sent with `runSelectedOnly` (every entry whole or a prefix cut), the
    *  excluded tests in them, and the requests with a cut entry that could not be flagged. */
   selectedOnlyRequests: number;
@@ -3260,6 +3283,11 @@ function newLaneStats(): Omit<V3EntriesStats, V3PhaseTimer> {
     l4OrderBroken: 0,
     refusedCutEntries: 0,
     keptDrifts: 0,
+    unprovenAlone: 0,
+    unprovenFirst: 0,
+    unprovenBaseline: 0,
+    unprovenOther: 0,
+    keptCuts: 0,
     selectedOnlyRequests: 0, // PR-94, per lane under PR-99
     selectedOnlyTestsSkipped: 0,
     selectedOnlyRefusedGapped: 0,
@@ -14562,32 +14590,39 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     }
     // PR-56: the request after a kept refusal must not differ from the baseline where it cannot. On
     // drift no verdict is read from it: close the daemon and run the same request on a fresh one.
+    // R1604: the same when none of its rows could be compared. Once only: a fresh daemon holds no kept refusal yet.
     // An answer cut at a timeout (`partial`) is not checked: its daemon is already killed and the rest
     // is re-sent (review L2).
     // R1429: an answer whose first entries stand armed the daemon itself (`sendInFlight`): it is not its own prior refusal.
     const standsTo = answer.noEcho?.standsTo;
     const prior = standsTo === undefined ? daemon.keptRefusal : undefined;
     if (prior !== undefined) lane.stats.armedRequests += 1; // PR-99 (§6): a request armed by `requestOne`
+    if (prior !== undefined && partial !== undefined) lane.stats.keptCuts += 1; // R1604: not checked, so counted
     if (prior !== undefined && partial === undefined) {
-      const drift = this.keptRefusalDrift(sent, rows, alone);
-      if (drift !== undefined) {
+      const { drift, unproven } = this.keptRefusalDrift(sent, rows, alone);
+      if (drift !== undefined || unproven !== undefined) {
+        // R1604: an answer no row of which could be compared proves nothing about the daemon: it is not read either.
+        const reason = drift !== undefined ? "kept-refusal-drift" : "kept-refusal-unproven";
         uncount();
-        emitHeld("kept-refusal-drift"); // R1471
-        lane.stats.keptDrifts += 1;
-        const event: V3KeptDrift = { lane: lane.index, refusal: prior.text, ...drift };
-        this.driftSink?.(event);
-        this.notify(
-          "al-runner-v3-serve-drift-after-kept-refusal",
-          `[lethal] al-runner-v3-serve-drift-after-kept-refusal: after the kept refusal "${prior.text}" (${prior.test}) the next request on the same daemon gave ${drift.test} the row [${drift.row}], the baseline's is [${drift.baselineRow}], where it cannot differ. The daemon was closed and the request re-run on a fresh one (PR-56)`,
-        );
+        emitHeld(reason); // R1471
+        if (unproven !== undefined) lane.stats[unproven] += 1;
+        if (drift !== undefined) {
+          lane.stats.keptDrifts += 1;
+          const event: V3KeptDrift = { lane: lane.index, refusal: prior.text, ...drift };
+          this.driftSink?.(event);
+          this.notify(
+            "al-runner-v3-serve-drift-after-kept-refusal",
+            `[lethal] al-runner-v3-serve-drift-after-kept-refusal: after the kept refusal "${prior.text}" (${prior.test}) the next request on the same daemon gave ${drift.test} the row [${drift.row}], the baseline's is [${drift.baselineRow}], where it cannot differ. The daemon was closed and the request re-run on a fresh one (PR-56)`,
+          );
+        }
         await this.closeLaneIn(
           phase === "prefetchMs" ? "prefetch" : "live",
           lane,
-          "kept-refusal-drift",
+          reason,
           undefined,
           {
             text: prior.text,
-            test: drift.test,
+            test: drift?.test ?? prior.test,
           },
         );
         // PR-102 (H1): as the scan-gap re-send, no pair cut. PR-679: an echoed fallback's re-run keeps its echoes;
@@ -14600,7 +14635,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
           groupCount,
           alone,
           echoForced,
-          { ...tag, resend: "kept-refusal-drift" },
+          { ...tag, resend: reason },
         );
       }
     }
@@ -14936,47 +14971,67 @@ export class AlRunnerV3Backend implements ExecutionBackend {
    * (`rowsClass`: status, and for a refusal its reason; a fail's text is not compared). Not compared:
    * a test the baseline refused or timed out, a row with no baseline row, an entry whose covering set
    * is unknown or not in the baseline order, and (R1115) in a mutant entry, a test red at baseline.
+   * R1604: `unproven` when NO row of the whole answer was compared: it says nothing about the daemon. It names why, as
+   * the counter to raise.
    */
   private keptRefusalDrift(
     sent: readonly SentEntry[],
     rows: ReadonlyMap<string, readonly V3Row[]>,
     /** A test run alone (R857/R896) starts from other state than the codeunit's run: not compared (review M1). */
     alone?: { readonly calls: ReadonlyMap<number, unknown> },
-  ): { readonly test: string; readonly baselineRow: string; readonly row: string } | undefined {
+  ): {
+    readonly drift?: { readonly test: string; readonly baselineRow: string; readonly row: string };
+    readonly unproven?: V3KeptUnproven;
+  } {
+    let compared = false;
+    const why = new Set<V3KeptUnproven>();
     for (const e of sent) {
       if (e.echo) continue;
-      if (alone?.calls.has(callOf(e)) === true) continue;
+      if (alone?.calls.has(callOf(e)) === true) {
+        why.add("unprovenAlone");
+        continue;
+      }
       const cu = callOf(e);
       const order = this.baselineOrder(cu);
       let limit = order.length;
       if (e.mutantId !== SELECTOR_RESOURCE_NONE) {
         const covering = this.coveringOf.get(e.mutantId)?.get(cu);
-        if (covering === undefined || covering.size === 0) continue;
-        const at = [...covering].map((m) => order.indexOf(m));
-        if (at.some((i) => i < 0)) continue;
+        const at = [...(covering ?? [])].map((m) => order.indexOf(m));
+        if (at.length === 0 || at.some((i) => i < 0)) {
+          why.add("unprovenOther");
+          continue;
+        }
         limit = Math.min(...at);
+        if (limit === 0) {
+          why.add("unprovenFirst");
+          continue;
+        }
       }
-      const base = new Map(
-        (this.baselineRows.get(cu) ?? []).map((r) => [r.method.toLowerCase(), r]),
-      );
+      const baseline = this.baselineRows.get(cu) ?? [];
+      const base = new Map(baseline.map((r) => [r.method.toLowerCase(), r]));
+      const timedOut = (x: V3Row) =>
+        x.status === "error" && V3_TIMEOUT_MESSAGE.test(x.message ?? "");
+      // R1115 (PR-145): in a MUTANT entry, a test red at baseline is in no plan, so "before the first covering
+      // test" says nothing about its reach: the mutant can make it pass. Not compared. A NONE entry keeps it.
+      const usable = (b: V3Row) =>
+        !b.notRun && !timedOut(b) && (e.mutantId === SELECTOR_RESOURCE_NONE || b.status === "pass");
+      // R1604: why this entry compares nothing, if it does not: no usable baseline row, or none that came back
+      why.add(baseline.slice(0, limit).some(usable) ? "unprovenOther" : "unprovenBaseline");
       for (const r of rows.get(e.id) ?? []) {
         const key = r.method.toLowerCase();
         const b = base.get(key);
         const i = order.indexOf(key);
         if (b === undefined || i < 0 || i >= limit) continue;
         // a timeout row, in the baseline or in this answer, is not drift (review L2)
-        const timedOut = (x: V3Row) =>
-          x.status === "error" && V3_TIMEOUT_MESSAGE.test(x.message ?? "");
-        if (b.notRun || timedOut(b) || timedOut(r)) continue;
-        // R1115 (PR-145): in a MUTANT entry, a test red at baseline is in no plan, so "before the first covering
-        // test" says nothing about its reach: the mutant can make it pass. Not compared. A NONE entry keeps it.
-        if (e.mutantId !== SELECTOR_RESOURCE_NONE && b.status !== "pass") continue;
+        if (!usable(b) || timedOut(r)) continue;
+        compared = true;
         const want = rowsClass([b]);
         const got = rowsClass([r]);
-        if (got !== want) return { test: r.name, baselineRow: want, row: got };
+        if (got !== want) return { drift: { test: r.name, baselineRow: want, row: got } };
       }
     }
-    return undefined;
+    if (compared) return {};
+    return { unproven: V3_KEPT_UNPROVEN.find((k) => why.has(k)) ?? "unprovenOther" };
   }
 
   /**
@@ -16636,7 +16691,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       const printPool = printPoolCounts();
       const rowsClause = this.rowsLedger.text(); // R1488
       console.warn(
-        `[lethal] al-runner-v3 serve-entries (R635): daemons ${s.daemons}, cached:false ${s.cachedFalse}, requests warm-up ${s.warmups} / prefetch ${s.prefetchRequests} / live ${s.liveRequests} / coverage ${s.coverageRequests} / echo ${s.echoRequests}, entries sent ${s.entriesSent}${s.discardedEntries > 0 ? ` (not counted: ${s.discardedEntries} in ${s.discardedRequests + s.keptParts} request(s) thrown away and sent again, ${s.keptParts > 0 ? `${s.keptParts} of them from the first refusal on, ` : ""}R1429; the wall ms below include their ${s.discardedMs} ms)` : ""}, echo mismatches ${s.echoMismatches}, kill pairs ${s.pairRequests} (fallbacks M cut ${s.pairFallbacks1}, confirm passed ${s.pairFallbacks1Passed} / NONE cut ${s.pairFallbacks2}, confirm passed ${s.pairFallbacks2Passed}; batched pairs: requests ${s.pairBatchRequests}, stored ${s.pairBatchStored}, served ${s.pairBatchServed}, refused ${s.pairBatchRefused} [another codeunit ${this.pairRefusals.otherCodeunit}, not prefetched ${this.pairRefusals.notPrefetched}, not after the kill ${this.pairRefusals.notAfterKill}, cut before the killer ${this.pairRefusals.cutBeforeKiller}]); mutant entries (PR-20) ${s.l4MutantEntries} of ${s.l4WholeTests} test(s), cut after the last covering test ${s.l4Entries}, tests left out ${s.l4Excluded}, widened ${s.l4Widened}, order broken ${s.l4OrderBroken}; cut before a baseline-refused test (PR-250) ${s.refusedCutEntries}; drift after a kept refusal (PR-56) ${s.keptDrifts}; selected-only requests (PR-94) ${s.selectedOnlyRequests}, tests skipped ${s.selectedOnlyTestsSkipped}, refused for a gap ${s.selectedOnlyRefusedGapped}${this.cfg.stopGroups === true ? `; stop-skipped rows (PR-256) ${this.stopCounts.skipped} (not counted as a saving ${this.stopCounts.uncounted}), re-run alone ${this.stopCounts.reruns}, requests without the stop for a baseline-red test ${this.stopCounts.heldForRed}` : ""}${this.ownReading() ? `; lane charge own-reading (R1490): guard checks ${this.guardChecks}, at margin old (M 2.0) ${this.guardChecksOld}, ${this.shedIdleText()}` : ""}; memory waits ${this.memoryWaits} (${Math.round(this.memoryWaitMs)} ms, R948)${this.recycleSpans.n > 0 ? `; recycles ${this.recycleSpans.n}: close ${Math.round(this.recycleSpans.closeMs)} ms, spawn and warm-up ${Math.round(this.recycleSpans.spawnMs)} ms, proofs before the first request ${Math.round(this.recycleSpans.proveMs)} ms (summed; R1490)` : ""}; wall ms warm-up ${s.warmupMs} / prefetch ${s.prefetchMs} / live ${s.liveMs} / windows ${s.windowMs} (coverage ${s.coverageMs}, echo ${s.echoMs}) / bound ${s.boundMs} over ${s.boundChecks} checks (PR-807, whole process: in the print workers ${Math.round(printPool.workerMs)} ms, prints that waited for a worker to start ${printPool.coldPrints}); ${this.echoDropLine()}: group echoes sent ${s.echoesSent}, entry groups sent ${s.groupsSent} in ${s.groupRequests} request(s) (PR-736), resourcesHash mismatches ${s.resourcesHashMismatches}, hashless notRun entries ${s.hashlessNotRun}, cuts proven by hash (PR-865) ${s.cutsProven}, re-sent with echoes (cut ${s.echoFallbacksCut}, batch ${s.echoFallbacksBatch}, kept ${s.echoFallbacksKept}), answers whose entries before a refusal stood ${s.keptParts} (${s.keptPartEntries} entries), echoes kept on an unmeasured path (stop groups ${s.echoKeptStop}, kept refusal ${s.echoKeptKeptRefusal}, sidecar ${s.echoKeptSidecar}, daemon depth ${s.echoKeptDepth}), echoes kept for a refusal seen at baseline (R1429) ${s.echoKeptExpected}, groups that rest on one echo (R1430) (answer cut ${s.echoOnlyCut}, build without hashes ${s.echoOnlyOldBuild}), requests that dropped their echoes by set (plain ${s.echoDropsPlain}, sidecar ${s.echoDropsSidecar}, stop ${s.echoDropsStop}, sidecar+stop ${s.echoDropsSidecarStop}); test-app compile cache (R780) hits ${this.testAppCache.hits} / misses ${this.testAppCache.misses}; ${v3DaemonClosesText(this.daemonCloses())}${this.lanesBuilt ? `; ${this.splitStatsText()}` : ""}${rowsClause === undefined ? "" : `; ${rowsClause}`}.`,
+        `[lethal] al-runner-v3 serve-entries (R635): daemons ${s.daemons}, cached:false ${s.cachedFalse}, requests warm-up ${s.warmups} / prefetch ${s.prefetchRequests} / live ${s.liveRequests} / coverage ${s.coverageRequests} / echo ${s.echoRequests}, entries sent ${s.entriesSent}${s.discardedEntries > 0 ? ` (not counted: ${s.discardedEntries} in ${s.discardedRequests + s.keptParts} request(s) thrown away and sent again, ${s.keptParts > 0 ? `${s.keptParts} of them from the first refusal on, ` : ""}R1429; the wall ms below include their ${s.discardedMs} ms)` : ""}, echo mismatches ${s.echoMismatches}, kill pairs ${s.pairRequests} (fallbacks M cut ${s.pairFallbacks1}, confirm passed ${s.pairFallbacks1Passed} / NONE cut ${s.pairFallbacks2}, confirm passed ${s.pairFallbacks2Passed}; batched pairs: requests ${s.pairBatchRequests}, stored ${s.pairBatchStored}, served ${s.pairBatchServed}, refused ${s.pairBatchRefused} [another codeunit ${this.pairRefusals.otherCodeunit}, not prefetched ${this.pairRefusals.notPrefetched}, not after the kill ${this.pairRefusals.notAfterKill}, cut before the killer ${this.pairRefusals.cutBeforeKiller}]); mutant entries (PR-20) ${s.l4MutantEntries} of ${s.l4WholeTests} test(s), cut after the last covering test ${s.l4Entries}, tests left out ${s.l4Excluded}, widened ${s.l4Widened}, order broken ${s.l4OrderBroken}; cut before a baseline-refused test (PR-250) ${s.refusedCutEntries}; drift after a kept refusal (PR-56) ${s.keptDrifts}; answers after one with no row to compare, sent again on a fresh daemon (R1604): tests alone ${s.unprovenAlone}, first covering test is the codeunit's first ${s.unprovenFirst}, no usable baseline row ${s.unprovenBaseline}, other ${s.unprovenOther}; answers after one cut at a timeout, not compared ${s.keptCuts}; selected-only requests (PR-94) ${s.selectedOnlyRequests}, tests skipped ${s.selectedOnlyTestsSkipped}, refused for a gap ${s.selectedOnlyRefusedGapped}${this.cfg.stopGroups === true ? `; stop-skipped rows (PR-256) ${this.stopCounts.skipped} (not counted as a saving ${this.stopCounts.uncounted}), re-run alone ${this.stopCounts.reruns}, requests without the stop for a baseline-red test ${this.stopCounts.heldForRed}` : ""}${this.ownReading() ? `; lane charge own-reading (R1490): guard checks ${this.guardChecks}, at margin old (M 2.0) ${this.guardChecksOld}, ${this.shedIdleText()}` : ""}; memory waits ${this.memoryWaits} (${Math.round(this.memoryWaitMs)} ms, R948)${this.recycleSpans.n > 0 ? `; recycles ${this.recycleSpans.n}: close ${Math.round(this.recycleSpans.closeMs)} ms, spawn and warm-up ${Math.round(this.recycleSpans.spawnMs)} ms, proofs before the first request ${Math.round(this.recycleSpans.proveMs)} ms (summed; R1490)` : ""}; wall ms warm-up ${s.warmupMs} / prefetch ${s.prefetchMs} / live ${s.liveMs} / windows ${s.windowMs} (coverage ${s.coverageMs}, echo ${s.echoMs}) / bound ${s.boundMs} over ${s.boundChecks} checks (PR-807, whole process: in the print workers ${Math.round(printPool.workerMs)} ms, prints that waited for a worker to start ${printPool.coldPrints}); ${this.echoDropLine()}: group echoes sent ${s.echoesSent}, entry groups sent ${s.groupsSent} in ${s.groupRequests} request(s) (PR-736), resourcesHash mismatches ${s.resourcesHashMismatches}, hashless notRun entries ${s.hashlessNotRun}, cuts proven by hash (PR-865) ${s.cutsProven}, re-sent with echoes (cut ${s.echoFallbacksCut}, batch ${s.echoFallbacksBatch}, kept ${s.echoFallbacksKept}), answers whose entries before a refusal stood ${s.keptParts} (${s.keptPartEntries} entries), echoes kept on an unmeasured path (stop groups ${s.echoKeptStop}, kept refusal ${s.echoKeptKeptRefusal}, sidecar ${s.echoKeptSidecar}, daemon depth ${s.echoKeptDepth}), echoes kept for a refusal seen at baseline (R1429) ${s.echoKeptExpected}, groups that rest on one echo (R1430) (answer cut ${s.echoOnlyCut}, build without hashes ${s.echoOnlyOldBuild}), requests that dropped their echoes by set (plain ${s.echoDropsPlain}, sidecar ${s.echoDropsSidecar}, stop ${s.echoDropsStop}, sidecar+stop ${s.echoDropsSidecarStop}); test-app compile cache (R780) hits ${this.testAppCache.hits} / misses ${this.testAppCache.misses}; ${v3DaemonClosesText(this.daemonCloses())}${this.lanesBuilt ? `; ${this.splitStatsText()}` : ""}${rowsClause === undefined ? "" : `; ${rowsClause}`}.`,
       );
       // PR-297: the tail alone-call counts (spec section 4(b)); only with the flag on, so no other output moves.
       if (this.cfg.refusedCutTail !== false)

@@ -809,6 +809,8 @@ export type V3RequestDiscard =
   | "after-refusal"
   | "scan-gap"
   | "kept-refusal-drift"
+  /** R1604: no row of the request after a kept refusal could be compared with the baseline. */
+  | "kept-refusal-unproven"
   | "hit-refused"
   | "hit-no-proof";
 

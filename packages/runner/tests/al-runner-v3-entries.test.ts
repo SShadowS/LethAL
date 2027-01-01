@@ -13972,16 +13972,17 @@ describe("PR-56: drift after a kept refusal", () => {
     // covering A and C: B lies after the first covering test and is not covering
     await r.b.prefetchMutants(plans(["M0002"], [ref("A"), ref("C")]));
     expect(events).toEqual([]);
-    expect(r.serve.daemons.length).toBe(1);
+    expect(driftStats(r).keptDrifts).toBe(0);
   });
 
   test("a NONE row differs (a kill pair): same close, fresh re-run, the fresh NONE rows stand", async () => {
     const { r, events } = await driftRig((m, x, d, n) =>
       m === "M0002" && x.method === "A"
-        ? refused(keptsIn(m, x))
-        : keptsIn(m, m === "NONE" && d === 0 && n >= 3 && x.method === "A" ? failed(x) : x),
+        ? refused(x)
+        : m === "NONE" && d === 0 && n >= 2 && x.method === "A"
+          ? failed(x)
+          : x,
     );
-    await r.b.prefetchMutants(plans(["M0001"], [ref("A")]));
     await r.b.prefetchMutants(plans(["M0002"], [ref("A")]));
     expect(events).toEqual([]);
     await r.b.activate("M0002");
@@ -14024,9 +14025,9 @@ describe("PR-56: drift after a kept refusal", () => {
     });
     await r.b.prefetchMutants(plans(["M0001"], [ref("C")])); // kept refusal
     await r.b.prefetchMutants(plans(["M0002"], [ref("B"), ref("C")])); // A is before B, the first covering test
-    // red without the R1115 skip: one drift event and a second daemon
+    // red without the R1115 skip: one drift event
     expect(events).toEqual([]);
-    expect(r.serve.daemons.length).toBe(1);
+    expect(unprovenOf(r)).toEqual([0, 0, 1, 0]); // R1604: so nothing was compared
   });
 
   test("R1115: a NONE entry still compares a test red at baseline", async () => {
@@ -14057,15 +14058,75 @@ describe("PR-56: drift after a kept refusal", () => {
   });
 
   test("review M1: a NONE confirm run alone after a kept refusal is not compared", async () => {
-    const { r, events } = await driftRig((m, x, d, n) =>
-      keptsIn(m, m === "NONE" && d === 0 && n >= 2 && x.method === "A" ? failed(x) : x),
+    // It fails on every daemon: run alone it may differ from the codeunit run's baseline row.
+    const { r, events } = await driftRig((m, x, _d, n) =>
+      keptsIn(m, m === "NONE" && n >= 2 && x.method === "A" ? failed(x) : x),
     );
     await r.b.prefetchMutants(plans(["M0001"], [ref("A")]));
     await r.b.activate(null);
-    // red without the skip: the alone row of A differs from the codeunit run's baseline row, as it may
     const v = await r.b.run(ref("A"), { ...OPTS, alone: true });
     expect(v.outcome).toBe("fail");
-    expect(events).toEqual([]);
+    expect(events).toEqual([]); // red without the skip
+  });
+
+  // R1604: a request after a kept refusal that compares no row proves nothing, so its answer is not read: the daemon
+  // closes and the request goes once more on a fresh one. Daemon 0 is spoiled in each: it answers a fail that the fresh one
+  // does not. Red for each: raise `compared` whatever was compared (one daemon, and the spoiled row is the verdict).
+  const unprovenOf = (r: Rig) => {
+    const s = driftStats(r);
+    return [s.unprovenAlone, s.unprovenFirst, s.unprovenBaseline, s.unprovenOther];
+  };
+  const sentAgain = (r: Rig) => {
+    expect(r.serve.daemons.length).toBe(2);
+    expect(r.b.daemonCloses().byReason.get("kept-refusal-unproven")).toBe(1);
+  };
+
+  test("R1604: a test run alone after a kept refusal goes again on a fresh daemon", async () => {
+    // the warm-up is request 0, M0001 request 1; the fresh daemon's own warm-up must equal the baseline
+    const { r, events } = await driftRig((m, x, d, n) =>
+      keptsIn(m, m === "NONE" && d === 0 && n >= 2 && x.method === "B" ? failed(x) : x),
+    );
+    await r.b.prefetchMutants(plans(["M0001"], [ref("A")]));
+    await r.b.activate(null);
+    expect((await r.b.run(ref("B"), { ...OPTS, alone: true })).outcome).toBe("pass");
+    expect(unprovenOf(r)).toEqual([1, 0, 0, 0]);
+    sentAgain(r);
+    expect(events).toEqual([]); // it is no drift: nothing was compared
+  });
+
+  test("R1604: a mutant whose first covering test is the codeunit's first goes again on a fresh daemon", async () => {
+    const { r } = await driftRig((m, x, d) =>
+      keptsIn(m, m === "M0002" && d === 0 && x.method === "A" ? failed(x) : x),
+    );
+    await r.b.prefetchMutants(plans(["M0001"], [ref("A")]));
+    await r.b.prefetchMutants(plans(["M0002"], [ref("A")]));
+    expect(unprovenOf(r)).toEqual([0, 1, 0, 0]);
+    sentAgain(r);
+    await r.b.activate("M0002");
+    expect((await r.b.run(ref("A"), OPTS)).outcome).toBe("pass");
+  });
+
+  test("R1604: a mutant before whose covering test the baseline holds only a refusal goes again, once", async () => {
+    // A is a kept refusal everywhere, so the fresh daemon's answer holds one too: it is not sent a third time
+    const { r } = await driftRig((m, x, d) =>
+      x.method === "A" ? refused(x) : m === "M0002" && d === 0 && x.method === "B" ? failed(x) : x,
+    );
+    await r.b.prefetchMutants(plans(["M0001"], [ref("B")]));
+    await r.b.prefetchMutants(plans(["M0002"], [ref("B")]));
+    const ofM2 = r.serve.requests.filter((q) => q.ids.some((id) => id.startsWith("M0002|")));
+    expect(ofM2.length).toBe(2);
+    expect(unprovenOf(r)).toEqual([0, 0, 1, 0]);
+    sentAgain(r);
+    await r.b.activate("M0002");
+    expect((await r.b.run(ref("B"), OPTS)).outcome).toBe("pass");
+  });
+
+  // Red: call every answer unproven in which one entry compared nothing.
+  test("R1604: one compared row is enough: the answer stands, also for a mutant beside it with none", async () => {
+    const { r } = await driftRig(keptsIn);
+    await r.b.prefetchMutants(plans(["M0001"], [ref("A")]));
+    await r.b.prefetchMutants([...plans(["M0002"], [ref("A")]), ...plans(["M0003"], [ref("B")])]);
+    expect(unprovenOf(r)).toEqual([0, 0, 0, 0]);
     expect(r.serve.daemons.length).toBe(1);
   });
 
@@ -14120,6 +14181,12 @@ describe("PR-56: drift after a kept refusal", () => {
     expect(c.r.b.entriesStats().timeoutCuts).toBe(1);
     expect(c.events).toEqual([]);
     expect(driftStats(c.r).keptDrifts).toBe(0);
+    // R1604: it is counted; the other rig's answer came whole, with a timeout row as the only one before B
+    expect([driftStats(c.r).keptCuts, driftStats(t.r).keptCuts]).toEqual([1, 0]);
+    expect([unprovenOf(c.r), unprovenOf(t.r)]).toEqual([
+      [0, 0, 0, 0],
+      [0, 0, 0, 1],
+    ]);
   });
 });
 

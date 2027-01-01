@@ -184,6 +184,10 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 
 ### Fixed
 
+- **al-runner v3: the check after a refused test can no longer be used up without checking anything** (R1604). After some refusals LethAL
+  keeps the al-runner process and compares the next answer with the baseline, to see that the process is still clean. When that answer held
+  nothing to compare, for example one test run alone, it was believed all the same. Now LethAL starts a fresh process and asks again. No
+  wrong verdict is known. `serve-request-timed` and `serve-daemon-closed` have the new reason `kept-refusal-unproven`.
 - **On al-runner v3, one test that never ends no longer stops the whole run** (R1591). A default run ended before the first mutant, without
   a report. Now the test is left out after the baseline, the other tests of its codeunit run once more without it, and the run goes on.
   The warning `baseline-timeout-left-out` names the test and the limit; `--baseline-timeout-ms` raises the limit for a test that is only slow.
