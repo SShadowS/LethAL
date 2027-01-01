@@ -21,6 +21,7 @@ import {
   type LedgerIo,
   RERUN_MAX_FILES,
   RERUN_TIMEOUT_FLOOR_MS,
+  SLOW_NOT_GUARDS,
   type SlotIo,
   type SlotSignal,
   SlotTimeoutError,
@@ -36,6 +37,7 @@ import {
   countOverlaps,
   discoverTestFiles,
   execWatched,
+  guardTestFiles,
   isChildOf,
   ledgerAppend,
   ledgerLine,
@@ -198,6 +200,56 @@ describe("A2 a partial run never reads as full, over EVERY line it prints", () =
       expect((await runVerify(argv, failing)).code, `${argv.join(" ")} failing`).toBe(1);
     }
     expect((await runVerify([], io())).code).toBe(0);
+  });
+  // verify-push.sh pushes only on exit 0, and the merge chain only on the text "VERIFY FULL: PASS".
+  test("--guards: GUARDS ONLY, exit 4, and nothing in it reads as a VERIFY", async () => {
+    const ran: string[][] = [];
+    const r = await runVerify(["--guards"], {
+      ...io(),
+      guardFiles: () => ["x.test.ts", "y.test.ts"],
+      exec: (cmd) => {
+        ran.push(cmd);
+        return { code: 0, output: OUT };
+      },
+    });
+    expect(r.code).toBe(4);
+    expect(r.lines.at(-1)).toStartWith("GUARDS ONLY: PASS, exit 4");
+    expect(r.lines.at(-1)).toContain("before submit");
+    expect(r.lines[0]).toContain("NOT a submit");
+    expect(r.lines.join("\n")).not.toMatch(/^VERIFY|VERIFY FULL|test \(all\)/m);
+    // The tests alone, and only the named files: no typecheck.
+    expect(ran.map((c) => c.filter((a) => a.endsWith(".test.ts")))).toEqual([
+      ["x.test.ts", "y.test.ts"],
+    ]);
+  });
+  test("--guards with no file is refused: bun without a path would run every test", async () => {
+    await expect(runVerify(["--guards"], { ...io(), guardFiles: () => [] })).rejects.toThrow(
+      VerifyArgsError,
+    );
+  });
+  test("--guards stands alone, and is refused under CI", () => {
+    expect(parseArgs(["--guards"], KNOWN)).toEqual({ kind: "guards", paths: [] });
+    expect(() => parseArgs(["--guards", "runner"], KNOWN)).toThrow(VerifyArgsError);
+    expect(() => parseArgs(["--changed", "--guards"], KNOWN)).toThrow(VerifyArgsError);
+    expect(() => parseArgs(["--guards"], KNOWN, { CI: "true" })).toThrow(VerifyArgsError);
+  });
+  test("guardTestFiles finds the guards that turned most full runs red, and leaves out a test that reads no file", () => {
+    const found = guardTestFiles(REPO_ROOT);
+    for (const f of ["bcdev-client-audit", "r586-backend-kind", "r1523-take-over", "pr347-tc-leg"])
+      expect(found).toContain(`packages/runner/tests/${f}.test.ts`);
+    for (const f of SLOW_NOT_GUARDS) {
+      expect(existsSync(join(REPO_ROOT, f)), f).toBe(true);
+      expect(found).not.toContain(f);
+    }
+    const dir = tempDir("guards");
+    try {
+      writeFileSync(join(dir, "a.test.ts"), "readFileSync(join(import.meta.dir, 'x.ts'))");
+      writeFileSync(join(dir, "b.test.ts"), "readFileSync(join(tmp, 'x.ts'))");
+      writeFileSync(join(dir, "c.test.ts"), "test(import.meta.dir, () => {})");
+      expect(guardTestFiles(dir)).toEqual(["a.test.ts"]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
   test("--changed names the resolved sha and the blind spot", async () => {
     const all = (await runVerify(["--changed"], io())).lines.join("\n");
