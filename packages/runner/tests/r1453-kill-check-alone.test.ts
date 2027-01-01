@@ -58,7 +58,8 @@ async function run(o: SessionRigOpts, config: Partial<AlRunnerV3Config>) {
     ...o,
     config,
   });
-  const table = tableOf(await rig.run(), rig);
+  const report = await rig.run();
+  const table = tableOf(report, rig);
   const code = [...rig.names].find(([, x]) => x === M)?.[0] ?? "";
   const checks = rig.serve.bodies
     .map((b) => JSON.parse(b) as Record<string, unknown>)
@@ -73,6 +74,8 @@ async function run(o: SessionRigOpts, config: Partial<AlRunnerV3Config>) {
     table,
     checks,
     stats: rig.b.killCheckAloneStats(),
+    /** The report's own notes of the mutants that ended as an error. */
+    notes: report.mutants.flatMap((m) => (m.failureNote !== undefined ? [m.failureNote] : [])),
     line: (m: string) => table.filter((l) => l.startsWith(`${m} `)),
   };
 }
@@ -143,6 +146,9 @@ for (const steps of [undefined, 2] as const) {
         });
         const on = await run(o, { ...more, killCheckAlone: true });
         expect(on.line(M)[0]).toStartWith(`${M} error`);
+        // Red: let the report say that the test fails without the mutant.
+        expect(on.notes.join(" ")).toContain("kill-check-incomplete: ");
+        expect(on.notes.join(" ")).not.toContain("fails at baseline confirmation");
         expect(on.checks).toHaveLength(sent);
         expect(on.stats.twiceConfirmed).toBe(0);
       });
@@ -184,6 +190,12 @@ for (const steps of [undefined, 2] as const) {
       const table = tableOf(await rig.run(), rig);
       expect(broken).toBe(1);
       expect(table).toContain(`${M} killed A2`);
+      // Red: say nothing when the check breaks off.
+      expect(
+        rig.events.filter(
+          (e) => e.type === "warning" && e.code === "al-runner-v3-kill-check-alone-skipped",
+        ),
+      ).toHaveLength(1);
     });
 
     // Alone, A2 is refused, or reaches its time limit: nothing was checked, so one pair decides, as without the switch.
@@ -267,6 +279,43 @@ test("a check alone behind a kept refusal in the same answer confirms nothing: o
   expect(on.checks.slice(1).map((q) => asked(on.rig, q, M))).toEqual([["A:"]]);
   expect(on.stats).toEqual({ sent: 2, confirmed: 0, passed: 0, twice: 0, twiceConfirmed: 0 });
 });
+
+// The walk starts with B1, for it killed mutant 1, but the check after the prefetch takes A's first failing test, A2, which
+// passes alone. B1's kill is not confirmed. A3 reached its time limit in the prefetch, so the walk then runs A2 alone, and it
+// fails each time: a kill that no whole pair confirms.
+// Red: drop the look at `unsettledAlone` from `runOn`.
+test("a killer that passed alone, and that the walk then measures alone, is no kill", async () => {
+  const o: SessionRigOpts = {
+    mutant: (m, cu, n) => {
+      if (m === "P9#1") return cu.id === CU_B.id ? [fail("B1")] : undefined;
+      if (m !== M) return undefined;
+      if (cu.id === CU_B.id) return n === 1 ? [fail("B1")] : [pass("B1")];
+      if (!isA(cu)) return undefined;
+      const a3: FakeRow = { method: "A3", status: "error", notRun: true, message: TIMEOUT_1S };
+      if (n === 1) return [pass("A1"), fail("A2"), a3];
+      return n === 2 ? aRows() : aRows("A2");
+    },
+  };
+  const on = await run(o, { killCheckAlone: true });
+  // the premise: A2 passed its check alone, and the walk then ran it alone
+  expect(on.stats.passed).toBeGreaterThan(0);
+  expect(on.rig.log.filter((r) => r.kind === "alone").length).toBeGreaterThan(0);
+  expect(on.line(M)[0]).toStartWith(`${M} error`);
+  expect(on.notes.join(" ")).toContain("kill-check-incomplete: ");
+});
+
+// One lane, and each kill's own live check in place of the batch after the prefetch.
+// Red: look at the switch in the batch only.
+for (const o of [{ lanes: 1 }, { pairBatch: false }, { lanes: 1, pairBatch: false }] as const)
+  test(`${JSON.stringify(o)}: the check alone confirms, and a failure by chance is no kill`, async () => {
+    const yes = await run({ ...failsIn(1, 2), ...o }, { killCheckAlone: true });
+    expect(yes.line(M)).toEqual([`${M} killed A2`]);
+    expect(yes.checks.map((q) => asked(yes.rig, q, M))).toEqual([["A:A2"]]);
+    expect(yes.stats).toEqual({ sent: 1, confirmed: 1, passed: 0, twice: 0, twiceConfirmed: 0 });
+    const no = await run({ ...failsIn(1, 3), ...o }, { killCheckAlone: true });
+    expect(no.line(M)).toEqual([`${M} error kill-not-reproduced`]);
+    expect(no.stats).toEqual({ sent: 1, confirmed: 0, passed: 1, twice: 1, twiceConfirmed: 0 });
+  });
 
 // Its tests run one at a time already, so the pair of today holds the killer alone.
 // Red: drop the `perTest` filter from `checkKillsAlone`.

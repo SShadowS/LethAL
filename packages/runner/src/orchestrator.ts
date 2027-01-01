@@ -72,6 +72,7 @@ import {
   CARRY_SKIP_ENV,
   CARRY_WALK_ENV,
   KILL_CHECK_ALONE_ENV,
+  KILL_CHECK_INCOMPLETE,
   REACH_PRUNE_ENV,
   UNIT_ORDER_ENV,
   V3_SINGLEINSTANCE_NOTE,
@@ -20618,7 +20619,11 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
               runnerDisagreementTest = qualifiedTestName(ref);
             }
             failureNote = `unstable test ${ref.method}: ${
-              aloneKill ? ALONE_UNSTABLE_NOTE : "fails at baseline confirmation"
+              aloneKill
+                ? ALONE_UNSTABLE_NOTE
+                : confirm.failureMessage?.startsWith(KILL_CHECK_INCOMPLETE) === true
+                  ? confirm.failureMessage
+                  : "fails at baseline confirmation"
             }${refusal !== undefined ? ` — ${refusal}` : ""}${
               disagreement !== undefined ? ` — ${disagreement}` : ""
             }`;

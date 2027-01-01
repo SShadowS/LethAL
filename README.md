@@ -221,8 +221,8 @@ card demo is in [examples/gift-card/README.md](examples/gift-card/README.md#run-
 - **A shorter check of each kill, off by default** (R1453). LethAL repeats every kill before it counts it. Normally it
   repeats the killing test together with the tests before it in its codeunit. With `LETHAL_V3_KILL_CHECK_ALONE=1` it first
   runs the killing test alone. If that does not confirm the kill, the normal check follows, and it must succeed twice when the
-  test had passed alone. It does nothing for a test codeunit that runs one test at a time, as under isolation `auto`. It
-  is new, and not measured on a full run yet. A run with it cannot resume one without it.
+  test had passed alone. It does nothing for a test codeunit whose tests run one at a time, such as one that isolation
+  `auto` moved to `method`. It is new, and not measured on a full run yet. A run with it cannot resume one without it.
 
 ## Quick start
 

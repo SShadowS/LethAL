@@ -3223,6 +3223,7 @@ export interface V3EntriesStats {
    * found but refused (another codeunit, or a kill that did not come from the prefetch, or a pair that
    * did not run after it). `liveRequests = pairBatchRequests +` the old per-kill formula over the
    * kills that took today's path; a served pair adds no live request and no bound check of its own.
+   * With `LETHAL_V3_KILL_CHECK_ALONE` a kill can send up to three live requests of its own, so the formula does not hold.
    * That old formula (and `pairRequests` above) holds only over kills that took today's path:
    * `pairRequests` also counts reproductions served from the batch.
    */
@@ -3813,7 +3814,7 @@ class PrefetchState {
   pairStore = new Map<string, StoredPair>();
   /**
    * R1453 (`LETHAL_V3_KILL_CHECK_ALONE`): the kills whose killing test was checked alone and did not confirm, by mutant and
-   * test. None is checked alone again. `true`: the test PASSED under the mutant, so the whole pair must confirm twice.
+   * test. This lane checks none of them alone again. `true`: the test PASSED under the mutant, so the whole pair must confirm twice.
    * Kept over this lane's prefetches, until the next layout: cleared, a kill that failed its check could pass an easier one.
    */
   unsettledAlone = new Map<string, boolean>();
@@ -10868,6 +10869,16 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   private async runOn(lane: Lane, ref: TestMethodRef, opts: RunOpts): Promise<TestVerdict> {
     const seen = { alone: false, tail: false };
     const v = await this.runRow(lane, ref, opts, seen);
+    // R1453: a kill measured alone is confirmed and reproduced alone, never by a whole pair. This test passed alone under this
+    // mutant before, so its kill needs two whole pairs.
+    if (
+      seen.alone &&
+      opts.alone !== true &&
+      lane.lastActivated !== null &&
+      v.outcome === "fail" &&
+      lane.prefetch.unsettledAlone.get(aloneKey(lane.lastActivated, ref)) === true
+    )
+      return { ...uncheckedTwice(ref), selection: "alone" };
     // PR-545: a kill a measured test found stands; the cap never reaches a killed mutant.
     // Only a `fail` exempts: a timeout can end unstable or error, and its closes count toward the guard anyway.
     if (lane.lastActivated !== null && v.outcome === "fail")
@@ -16067,8 +16078,17 @@ export class AlRunnerV3Backend implements ExecutionBackend {
           this.request(lane, groups, "liveMs", { calls, first: 0 }, purpose),
         );
       } catch (err) {
-        if (err instanceof AlRunnerServerRequestError) break; // the whole pairs say what is wrong, if it stays
-        throw err;
+        if (!(err instanceof AlRunnerServerRequestError)) {
+          // The session stops: the checks that confirmed are not used (R1488).
+          for (const c of confirmed.values()) this.rowsLedger.sweep([...c.none.rows, ...c.m.rows]);
+          throw err;
+        }
+        if (this.stopHandle?.spent() !== true)
+          this.notify(
+            "al-runner-v3-kill-check-alone-skipped",
+            `[lethal] al-runner-v3-kill-check-alone-skipped: a request that checked ${chunk.length} kill(s) with the killing test alone gave no usable answer (${err.kind}: ${err.message.slice(0, 300)}); whole pairs check these kills and the ones not sent yet (R1453).`,
+          );
+        break;
       }
       const used = new Set<CallRows>();
       // A test that ran behind a kept refusal in this answer confirms nothing: no row of a test alone can show whether the
@@ -16085,6 +16105,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         if (!behind && none !== undefined && m !== undefined && under === "fail") {
           if (rowOutcome(none, k.ref) === "pass") {
             confirmed.set(k, { seq: out.seq, none, m });
+            this.aloneChecks.confirmed += 1;
             used.add(none).add(m);
             continue;
           }
@@ -16095,7 +16116,6 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       for (const byCu of out.results.values())
         for (const c of byCu.values()) if (!used.has(c)) this.rowsLedger.sweep(c.rows); // R1488
     }
-    this.aloneChecks.confirmed += confirmed.size;
     return confirmed;
   }
 
@@ -16149,7 +16169,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       if (stored.cu !== id) this.pairRefusals.otherCodeunit += 1;
       else if (killSeq === undefined) this.pairRefusals.notPrefetched += 1;
       else if (stored.seq <= killSeq) this.pairRefusals.notAfterKill += 1;
-      else this.pairRefusals.cutBeforeKiller += 1;
+      else this.pairRefusals.cutBeforeKiller += 1; // R1453: or a check alone of another test
       this.rowsLedger.sweep([...stored.none.rows, ...stored.m.rows]); // R1488: the refused pair's rows are unused
       return undefined;
     }
@@ -16983,11 +17003,13 @@ function refKey(ref: TestMethodRef): string {
 /** R1453: what names a kill checked alone: its mutant and its killing test. */
 const aloneKey = (mutantId: string, ref: TestMethodRef): string => `${mutantId}|${refKey(ref)}`;
 
-/** R1453: the killing test passed alone under the mutant, and the first of the two whole pairs did not answer whole. */
+/** R1453: how the message of a kill begins that needed two whole pairs and did not get them. */
+export const KILL_CHECK_INCOMPLETE = "kill-check-incomplete: ";
+/** R1453: the killing test passed alone under the mutant, and one of the two whole pairs was not sent or did not answer whole. */
 const uncheckedTwice = (ref: TestMethodRef): TestVerdict =>
   refusalVerdict(
     ref,
-    `kill-check-incomplete: ${ref.codeunitName}.${ref.method} passed alone under this mutant, and its codeunit did not run twice without and under it, so the kill is not confirmed (R1453)`,
+    `${KILL_CHECK_INCOMPLETE}${ref.codeunitName}.${ref.method} passed alone under this mutant, and its codeunit did not run twice without and under it, so the kill is not confirmed (R1453)`,
     0,
   );
 
