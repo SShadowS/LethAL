@@ -3101,7 +3101,7 @@ export interface V3EntriesStats {
   unprovenOther: number;
   /** R1604: answers after a kept refusal that were cut at a timeout: not compared, and their rows before the cut are read. */
   keptCuts: number;
-  /** R1604: requests sent again for an unproven answer, on a daemon whose own warm-up held a kept refusal: read unproven. */
+  /** R1604: requests sent again for an unproven answer, on a daemon whose own warm-up held a kept refusal. */
   unprovenAgain: number;
   /** PR-94: prefetch and live requests sent with `runSelectedOnly` (every entry whole or a prefix cut), the
    *  excluded tests in them, and the requests with a cut entry that could not be flagged. */

@@ -192,9 +192,10 @@ describe("R1429: the entries before the first kept refusal stand, the rest goes 
     expect(verdicts).toContain("M0003 B pass");
   });
 
-  // Red: send the rest without `echoForced`.
+  // Red: do not judge the echoes of a request that is sent again with them.
   test("a wrong mutant read after the refusal is caught by its echo in the second send", async () => {
     const { stats, verdicts } = await sent({
+      compared: true,
       rows: M2_REFUSED,
       echo: (m) => ({
         method: "Echo",
@@ -271,7 +272,7 @@ describe("R1429: the entries before the first kept refusal stand, the rest goes 
   });
 
   // B is left out of M0001's and M0002's entries, so the request is flagged, and M0003's row of A is missing once.
-  // Red: look for the gap only in the entries that stand; arm the daemon after the gap check.
+  // Red: look for the gap only in the entries that stand.
   test("a scan gap behind the refusal: nothing stands, and the second send has its echoes", async () => {
     const { ids, stats, timed } = await sent({
       refs: [A, C2],
