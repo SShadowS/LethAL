@@ -1,13 +1,14 @@
 // R1429, leg KP of the v3 gate: the judge passes exactly the table and the figures, and fails by name on a moved verdict, a
 // lost split, the refused entry counted as standing, and a moved stored row. "No subject" only on the one exact picture.
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { V3_GATE_LEGS } from "../itest/al-runner-v3-gate";
 import { GATE_WARNINGS } from "../itest/gate-expected";
 import {
   KP_FILES,
   KP_REFUSED_SITE,
   KP_SESSIONS,
-  KP_STATS,
   KP_TABLE,
   type KpRow,
   type KpSeen,
@@ -52,7 +53,7 @@ const stored = (n: number): KpRow[] =>
     outcome: "pass",
     message: null,
   }));
-/** A good session; the numbers are written out, not taken from the leg. */
+/** A good session; its numbers are written out, not taken from the leg. The table is the leg's. */
 const good = (name: KpSession): KpSeen => ({
   report: { mutants: Object.entries(KP_TABLE).map(([site, says]) => rowOf(site, says)) },
   rows: stored(93),
@@ -64,7 +65,18 @@ const good = (name: KpSession): KpSeen => ({
           prefetch(40, { discarded: "after-refusal", firstRefusedEntry: 14 }),
           prefetch(39, { resend: "after-refusal" }),
         ],
-  stats: { ...KP_STATS[name], entriesSent: name === "KP-echo" ? 164 : 149 },
+  stats: {
+    keptParts: name === "KP-echo" ? 0 : 1,
+    keptPartEntries: name === "KP-echo" ? 0 : 14,
+    discardedEntries: name === "KP-echo" ? 0 : 26,
+    echoFallbacksKept: 0,
+    echoFallbacksCut: 0,
+    echoFallbacksBatch: 0,
+    keptDrifts: 0,
+    echoMismatches: 0,
+    resourcesHashMismatches: 0,
+    entriesSent: name === "KP-echo" ? 164 : 149,
+  },
 });
 const change = (s: KpSeen, site: string, more: Partial<Record<keyof Mutant, unknown>>): KpSeen => ({
   ...s,
@@ -171,6 +183,19 @@ describe("R1429: leg KP", () => {
     expect(judgeKpRows(stored(3), [{ ...first, outcome: "fail" }, ...rest])).toHaveLength(1);
     expect(judgeKpRows(stored(3), stored(2))).toHaveLength(1);
     expect(judgeKpRows(stored(2), stored(3))).toHaveLength(1);
+  });
+
+  // Red: log the line and return, or run `KP-drop` first.
+  test("the gate holds on a lost subject, before it judges the session and before KP-drop runs", () => {
+    const itest = readFileSync(join(import.meta.dir, "../itest/al-runner-v3.itest.ts"), "utf8");
+    const at = [
+      "const lost = kpLostSubject(echo);",
+      "if (lost !== undefined) throw new V3LegHeld([lost]);",
+      'check(judgeKp("KP-echo", echo));',
+      'const drop = await run("KP-drop");',
+    ].map((line, i, all) => itest.indexOf(line, i === 0 ? 0 : itest.indexOf(all[0] ?? "")));
+    expect(at[0]).toBeGreaterThan(0);
+    expect(at).toEqual([...at].sort((a, b) => a - b));
   });
 
   // Red: judge only the one row, or let any difference through.

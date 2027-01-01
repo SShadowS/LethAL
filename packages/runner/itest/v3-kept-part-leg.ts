@@ -152,7 +152,7 @@ const ZERO = {
   resourcesHashMismatches: 0,
 } as const;
 /** Without `entriesSent`, which also counts the kills' checks (`want` below). */
-export const KP_STATS: Readonly<Record<KpSession, Readonly<Record<keyof typeof ZERO, number>>>> = {
+const KP_STATS: Readonly<Record<KpSession, Readonly<Record<keyof typeof ZERO, number>>>> = {
   "KP-echo": ZERO,
   "KP-drop": { ...ZERO, keptParts: 1, keptPartEntries: 14, discardedEntries: 26 },
 };
@@ -244,7 +244,7 @@ export function kpLostSubject(seen: KpSeen): string | undefined {
 
 /** The stored rows of the two sessions, one for one. An empty set fails in `judgeKp`, by its number. Pure. */
 export function judgeKpRows(echo: readonly KpRow[], drop: readonly KpRow[]): readonly string[] {
-  // The message of a refusal can name the staged app's version, which is new in every run.
+  // A failed test's message names the staged app's version, which is new in every run.
   const keys = (rows: readonly KpRow[]) =>
     rows.map((r) => JSON.stringify(r).replace(/version \d+(\.\d+){3}/g, "version <staged>")).sort();
   const [a, b] = [keys(echo), keys(drop)];
