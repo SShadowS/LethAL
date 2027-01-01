@@ -81,7 +81,10 @@ import {
   runV3ContractProbe,
   v3DefectWarnings,
 } from "../src/al-runner-v3-contract";
-import { RESOURCES_HASH_MISMATCH } from "../src/al-runner-v3-entries";
+import {
+  AlRunnerV3EntriesRefusedError,
+  RESOURCES_HASH_MISMATCH,
+} from "../src/al-runner-v3-entries";
 import { KEEP_CLEAN_EVIDENCE } from "../src/al-runner-v3-keep-clean";
 import {
   AL_RUNNER_V3_DEFAULT_PATH,
@@ -273,6 +276,19 @@ import {
 import { writeReportThenCheck } from "./leg-report";
 import { compareMutants, keyOf, normalizeForComparison } from "./mutant-equality";
 import { assertSymbolBuild, printSymbolTable } from "./symbol-fixture";
+import {
+  BT_AGAIN,
+  BT_ENDLESS,
+  BT_FILES,
+  BT_IDS,
+  BT_LIMIT_MS,
+  BT_SESSIONS,
+  type BtSession,
+  V3_BT_LEG,
+  btWatch,
+  judgeBt,
+  judgeBtCalls,
+} from "./v3-baseline-timeout-leg";
 import {
   CT_APP_EDIT,
   CT_FILES,
@@ -2829,6 +2845,87 @@ async function legCT(scratch: string): Promise<void> {
   );
 }
 
+/** Leg BT: a test that reaches the time limit at baseline, then a resume from the stored baseline (`v3-baseline-timeout-leg.ts`). */
+async function legBT(scratch: string): Promise<void> {
+  const started = Date.now();
+  const projectDir = join(scratch, "target");
+  const testDir = join(scratch, "tests");
+  const storePath = join(scratch, "lethal.sqlite");
+  for (const [path, text] of Object.entries(BT_FILES)) {
+    await mkdir(dirname(join(scratch, path)), { recursive: true });
+    await writeFile(join(scratch, path), text);
+  }
+  const packagesDir = await microsoftDeps(scratch);
+  const run = async (name: BtSession): Promise<void> => {
+    const dir = join(scratch, name);
+    await mkdir(dir, { recursive: true });
+    const b = new AlRunnerV3Backend(
+      backendCfg({
+        instrumentedDir: join(dir, "backend"),
+        testDir,
+        packagesDir,
+        bcVersion: SANDBOX_BC,
+        selectorObjectId: BT_IDS.selectorId,
+        sourceProjectDir: projectDir,
+        transport: "serve-entries",
+        isolation: "test",
+        daemonBaseline: true, // as the CLI does with this transport
+      }),
+    );
+    let stop: (() => void) | undefined;
+    // A left-out test that still runs costs the time limit in every request: the first one is enough.
+    const watch = btWatch(name, () => stop?.());
+    const r = await session(
+      dir,
+      b,
+      {
+        projectDir,
+        testDir,
+        selectorIds: BT_IDS,
+        workers: 1,
+        baselineTimeoutMs: BT_LIMIT_MS,
+        ...(name === "BT-resume" ? { resume: "last" as const } : {}),
+        registerStopSignal: (s) => {
+          stop = s;
+          return () => undefined;
+        },
+      },
+      watch.event,
+      storePath,
+    ).catch((e: unknown) => {
+      const [slow] = judgeBtCalls(name, watch.seen());
+      if (slow !== undefined) throw new LegFailure(slow);
+      // Untyped it would read `infra-fail`, which blames nobody.
+      if (e instanceof AlRunnerV3EntriesRefusedError)
+        throw new LegFailure(`${name}: the run stopped: ${e.message}`);
+      throw e;
+    });
+    const fails = judgeBt(name, r, watch.seen());
+    for (const f of fails) console.log(`    - ${f}`);
+    const [first] = fails;
+    if (first !== undefined) throw new LegFailure(first);
+    console.log(
+      `  ${name}: ${counts(r)}, ${watch.seen().calls.length} calls without ${BT_ENDLESS}, as pre-committed`,
+    );
+  };
+  await run("BT-full");
+  // As if the run had been stopped before it judged one procedure: the resume then sends mutants from the stored baseline.
+  const db = new Database(storePath);
+  try {
+    const where = "SELECT id FROM mutants WHERE procedure_name = ?";
+    db.query(`DELETE FROM test_results WHERE mutant_row_id IN (${where})`).run(BT_AGAIN);
+    const gone = db.query("DELETE FROM mutants WHERE procedure_name = ?").run(BT_AGAIN).changes;
+    must(gone === 4, `BT: ${gone} stored verdicts of ${BT_AGAIN}, pre-committed 4`);
+    db.query("UPDATE runs SET finished_at = NULL").run();
+  } finally {
+    db.close();
+  }
+  await run("BT-resume");
+  console.log(
+    `  BT: ${BT_SESSIONS.length} sessions in ${((Date.now() - started) / 1000).toFixed(1)} s`,
+  );
+}
+
 /**
  * PR-906, leg TS (R1453): the two-step send on a real al-runner, unset and `2` on the same build (`v3-two-steps-leg.ts`). Two
  * workers, because only packed requests go in two steps. No figure depends on whether lane 1 starts in time.
@@ -4287,6 +4384,8 @@ async function main(): Promise<void> {
           await legSA(scratch); // R1530: likewise
         } else if (leg === V3_CT_LEG) {
           await legCT(scratch); // likewise
+        } else if (leg === V3_BT_LEG) {
+          await legBT(scratch); // R1591: likewise
         } else if (leg === "MOE") {
           // R918: the serve legs, compared with the ONE-SHOT legs' frozen baselines and never
           // recording (`compareOnlyEnv`): serve must equal one-shot per mutant.

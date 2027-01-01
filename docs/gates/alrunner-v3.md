@@ -798,6 +798,24 @@ The table and the counts were pre-committed in `itest/v3-stopped-alone-leg.ts` b
 - **When al-runner serves the refused statement,** the first session reads `held` with "the leg has no subject" (R1522, R1577). Give R's test another statement that al-runner refuses.
 - **Not in the leg:** kills by time-out, kills that needed several codeunits, older errors, triggers, deleted tests, another LethAL, and a stop by the time budget. They have unit tests.
 
+### Leg BT: a test that reaches the time limit at baseline (R1591)
+
+**Pre-committed 2027-01-01, before the first run.** The table, the counts and the warning are in `itest/v3-baseline-timeout-leg.ts`. A default itest leg, after CT, and in `V3_GATE_LEGS` from its first day. No baseline file: its table pins every row.
+
+- **What it proves:** LethAL leaves such a test out and goes on, and al-runner really does not run it again. No other leg has a baseline time-out with serve-entries. It is a leg of its own, because SA, TC, TS and CT read `held` once al-runner serves their refused test, and then judge nothing else.
+- **No fixture:** the leg WRITES an invented app (`BT_FILES`, ids 76600-76699) into its scratch folder. One test codeunit: `A`, then `B`, which inserts a row and never ends, then `C`. The time limit is 5 s. On a cold al-runner `A` and `C` took 0 ms of their own (2026-12-31).
+- **`BT-full`:** 17 mutants: 9 killed, 2 survived, 0 no-coverage, 6 error.
+  - `A` kills 5 and `C` kills 4.
+  - The 2 survivors are `unjudged`, reached by `B`.
+  - The 6 errors are "not judged" and name `B`: 4 in a procedure that only `B` calls, 2 in the trigger of a table that only `B` touches.
+- **`BT-resume`:** the same verdicts from the same store. The leg first deletes the 4 verdicts of `Other` and marks the run as unfinished. So 7 rows are carried, the 4 are measured again with the left-out list read from the store, and no baseline process runs.
+- **A left-out test that still runs, with its row hidden** (R1094), gives the right verdicts and costs the time limit in every request. So the leg reads the time of each request. The first one of 5 s or more stops the session and fails by name. The text gives its time and says that a busy machine is the other possible cause.
+- **Warning sets:** `baseline-timeout-left-out`; in the resume also `resume-baseline-reused` and `resume-reusing-run`.
+- **Time:** about 34 s (estimate). The baseline waits for the limit twice: once in the cross-check's process, once in the daemon.
+- **R164 does not apply** (ruled 2027-01-01): it speaks of a hang-capable SITE, and here no mutant can hang, because the target has no loop. The endless loop is in a test. Two bounds: al-runner's limit stops the test after 5 s, and LethAL ends a call after 240 s (10 x 5 s x 3 tests + 90 s). No BC server is used.
+- **An al-runner from before 2026-12-02 fails this leg by name:** it still runs left-out tests, so LethAL leaves none out there. There is no exception for it.
+- **Not in the leg:** two workers, another time limit at the resume, and a test that needs what the left-out one left behind. They have unit tests.
+
 ## `--workers N` (R766 step b)
 
 `lethal run --backend al-runner-v3 --workers N` (N 2 to 8) runs the mutants on N serve lanes of one backend. No gate

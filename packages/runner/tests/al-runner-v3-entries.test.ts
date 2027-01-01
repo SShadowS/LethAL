@@ -6141,6 +6141,38 @@ describe("R1433: a test that times out at baseline is left out, and the run goes
     expect((await r.b.run(ref("BB"), OPTS)).outcome).toBe("pass");
   });
 
+  // Red: drop `...this.exactlyLeftOut(cu)` from the entries.
+  test("two workers: the test is left out of what each lane's own process is sent", async () => {
+    const rows = withSlow("B");
+    const r = await rig({ suite: SUITE_MID, oneShotRows: rows, serve: { rows }, lanes: 2 });
+    const [v0, v1] = r.views;
+    if (v0 === undefined || v1 === undefined) throw new Error("no two lanes");
+    // As a session with two workers does: the whole backend, with lane 0 for the calls of one mutant.
+    const b = splitBackend(r.b, v0);
+    r.b.baselinePhase(true);
+    await b.activate(null);
+    for (const t of SUITE_MID) await b.run(t, OPTS);
+    const second = b.leaveOutTimeouts?.(OPTS.timeoutMs);
+    expect(second?.leftOut).toEqual([`Codeunit${CU}.B`]);
+    for (const m of ["A", "BB"]) expect((await b.run(ref(m), OPTS)).outcome).toBe("pass");
+    await r.b.baselinePhase(false);
+    const passed = SUITE_MID.filter((t) => t.method !== "B");
+    for (const [view, mutant] of [
+      [v0, "M0001"],
+      [v1, "M0002"],
+    ] as const) {
+      const from = r.serve.requests.length;
+      await view.prefetchMutants?.(plans([mutant], passed));
+      const sent = r.serve.requests.slice(from);
+      expect(new Set(sent.map((q) => laneOf(r, q)))).toEqual(new Set([view === v0 ? "0" : "1"]));
+      const mine = sent
+        .flatMap((q) => (q.body.entries as Record<string, unknown>[] | undefined) ?? [])
+        .filter((e) => String(e.test) === `Codeunit${CU}.`);
+      expect(mine.length).toBeGreaterThan(1); // the lane's warm-up and its mutant
+      for (const e of mine) expect(e.excludeTestsExact).toEqual([`Codeunit${CU}.B`]);
+    }
+  });
+
   test("the second run is one process for that codeunit only, without the test; the first run's time-out row stays the test's verdict", async () => {
     const { r, first } = await mutantRun(withSlow("B"));
     const again = r.one.calls.filter((c) => c.includes("--exclude-test-exact"));
