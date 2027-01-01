@@ -790,7 +790,7 @@ The table and the counts were pre-committed in `itest/v3-stopped-alone-leg.ts` b
 **Pre-committed 2027-01-01, before the first run.** The table and the counts are in `itest/v3-kill-check-alone-leg.ts`, derived by hand from the sources there. A default itest leg, after SA, and in `V3_GATE_LEGS`. No baseline file: its table pins every row.
 
 - **What it proves:** with `LETHAL_V3_KILL_CHECK_ALONE=1` a check of the killing test alone can settle a kill, and a kill it does not settle is not lost. A verdict alone does not show which check settled a kill, so the leg also pins the counts.
-- **No fixture:** the leg WRITES an invented app (`KA_FILES`, ids 76600-76699) into its scratch folder. One test codeunit: `K1` sets a variable of the codeunit, which the later tests find set, and which a test that runs alone finds unset.
+- **No fixture:** the leg WRITES an invented app (`KA_FILES`, ids 76800-76899) into its scratch folder. One test codeunit: `K1` sets a variable of the codeunit, which the later tests find set, and which a test that runs alone finds unset.
 - **Two sessions** on the same build, serve-entries, one worker: `KA-off` and `KA-on`. Then `KA-on` is compared with `KA-off` per mutant, texts included.
 
 | Procedure | Mutants | Killed in both sessions by | With the switch: the killing test alone | What settles the kill |
@@ -802,7 +802,7 @@ The table and the counts were pre-committed in `itest/v3-stopped-alone-leg.ts` b
 
 - **Counts of `KA-on`:** 8 checked alone, 2 confirmed, 2 passed under the mutant; for those 2 a second whole pair was sent, and it confirmed both. `KA-off`: all 0.
 - **Warning sets:** none, in both sessions (predicted).
-- **When al-runner serves `K5`'s call,** the count of kills that passed alone rises and the leg fails by name. Give `K5` another refused call.
+- **When al-runner serves `K5`'s call,** the count of kills that the check alone confirms rises to 4 and the leg fails by name. Give `K5` another refused call.
 - **No other leg moves:** the switch is off in all of them.
 
 ### Leg CT: `--changed-tests` after an edit of the tests, then of the app
