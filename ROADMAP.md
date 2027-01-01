@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**37 of 1566 records have work left (`tracked: PR-NNN` names the coord task).**
+**36 of 1566 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -1613,7 +1613,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1595** · A changed table of some v3 gate legs did not make the update script gate `current` again, because its list of gate inputs lacked their files · [R1595.md](docs/roadmap/R1595.md) · done (87395b382)
 - **R1599** · al-runner added words to a cascade refusal that LethAL kept, so the daemon closed again; and a second sentence that a real project now meets was never kept · [R1599.md](docs/roadmap/R1599.md) · done (5c42e1d73)
 - **R1600** · al-runner refuses a later read of a number sequence after a page operation, or after a step inside a report saved as Pdf; BC keeps every draw there · [R1600.md](docs/roadmap/R1600.md) · closed 2027-01-01 — a limit of al-runner, measured on BC and written up for upstream #10628; nothing to build…
-- **R1602** · the update's family sweep said nothing about a cell that al-runner refused before and now answers wrongly · [R1602.md](docs/roadmap/R1602.md) · tracked: PR-1039
+- **R1602** · the update's family sweep said nothing about a cell that al-runner refused before and now answers wrongly · [R1602.md](docs/roadmap/R1602.md) · done (c64764385)
 
 ---
 
