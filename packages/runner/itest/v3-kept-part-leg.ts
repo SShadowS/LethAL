@@ -157,6 +157,9 @@ const ZERO = {
   unprovenOther: 0,
   unprovenAgain: 0,
   keptCuts: 0,
+  // R1609: the only refusal is one the daemon is kept for, so no thrown-away answer closes it, nor is a warm-up sent twice.
+  discardedUnkept: 0,
+  warmupsDiscardedUnkept: 0,
 } as const;
 /** The baseline's daemon and the mutants' one. */
 const DAEMONS = 2;

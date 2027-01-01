@@ -81,6 +81,8 @@ const good = (name: KpSession): KpSeen => ({
     unprovenOther: 0,
     unprovenAgain: 0,
     keptCuts: 0,
+    discardedUnkept: 0,
+    warmupsDiscardedUnkept: 0,
     entriesSent: name === "KP-echo" ? 164 : 149,
     armedRequests: name === "KP-echo" ? 1 : 2,
     daemons: 2,
@@ -167,13 +169,21 @@ describe("R1429: leg KP", () => {
     const s = good("KP-drop");
     expect(
       judgeKp("KP-drop", { ...s, stats: { ...s.stats, unprovenOther: 1, daemons: 3 } }),
-    ).toEqual([
-      "KP-drop: unprovenOther 1, pre-committed 0",
-      "KP-drop: daemons 3, pre-committed 2",
-    ]);
+    ).toEqual(["KP-drop: unprovenOther 1, pre-committed 0", "KP-drop: daemons 3, pre-committed 2"]);
     expect(judgeKp("KP-drop", { ...s, stats: { ...s.stats, armedRequests: 1 } })).toEqual([
       "KP-drop: armedRequests 1, pre-committed 2",
     ]);
+  });
+
+  // Red: take either counter out of the leg's pinned figures.
+  test("R1609: a daemon closed for a thrown-away answer fails, and so does a warm-up thrown away", () => {
+    for (const name of KP_SESSIONS) {
+      const s = good(name);
+      for (const k of ["discardedUnkept", "warmupsDiscardedUnkept"] as const)
+        expect(judgeKp(name, { ...s, stats: { ...s.stats, [k]: 1 } })).toEqual([
+          `${name}: ${k} 1, pre-committed 0`,
+        ]);
+    }
   });
 
   test("a moved verdict fails by its site, and so does a refusal with another text", () => {
