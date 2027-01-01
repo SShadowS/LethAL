@@ -801,9 +801,12 @@ export type V3LivePurpose = (typeof V3_LIVE_PURPOSES)[number];
  * R1471: why a request's answer was thrown away (R1429's echo fallback, PR-94's scan gap, PR-56's kept-refusal drift).
  * R1537: the two `hit-` reasons are a baseline request's, sent again for the full coverage list; they stand only on the
  * `resend`, never as `discarded` on the request before it.
+ * R1429: `after-refusal` throws away only a part: the entries from the first kept refusal on (`firstRefusedEntry`), or from
+ * the first entry after an earlier row that closed the daemon. The entries before it stand.
  */
 export type V3RequestDiscard =
   | "echo-fallback"
+  | "after-refusal"
   | "scan-gap"
   | "kept-refusal-drift"
   | "hit-refused"
@@ -841,6 +844,12 @@ export type V3RequestTimed = {
   readonly purpose?: V3LivePurpose;
   /** R1471: this request's answer was thrown away and the request sent again. */
   readonly discarded?: V3RequestDiscard;
+  /**
+   * R1429: only beside `discarded`, when the answer held a refusal LethAL keeps its daemon after: the place of the first
+   * entry with one (0 is the first of `entries`), and the test time of the entries before it.
+   */
+  readonly firstRefusedEntry?: number;
+  readonly testMsBeforeRefusal?: number;
   /** R1471: this request repeats one that was thrown away, for this reason. */
   readonly resend?: V3RequestDiscard;
 };

@@ -3983,16 +3983,24 @@
           "type": "string",
           "enum": [
             "echo-fallback",
+            "after-refusal",
             "scan-gap",
             "kept-refusal-drift",
             "hit-refused",
             "hit-no-proof"
           ]
         },
+        "firstRefusedEntry": {
+          "type": "number"
+        },
+        "testMsBeforeRefusal": {
+          "type": "number"
+        },
         "resend": {
           "type": "string",
           "enum": [
             "echo-fallback",
+            "after-refusal",
             "scan-gap",
             "kept-refusal-drift",
             "hit-refused",

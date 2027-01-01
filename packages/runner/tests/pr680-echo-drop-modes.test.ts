@@ -2489,6 +2489,29 @@ describe("PR-680 r5b: the consumer lifts only a PASSED sidecar's EXACT set key",
     expect(kept(diverged)).toBe(true);
   });
 
+  // Red: return the answer whose first entries stand without its `stop` (B's skipped row then reads as a refusal).
+  test("R1429: an entry that stands before a kept refusal keeps its stop skips: the skipped test runs alone, no error", async () => {
+    const r = await ran({
+      ...withSidecar,
+      stop: true,
+      facts: { "echo-drop:sidecar+stop": "matches" },
+      rows: rowsWith((m, cu) =>
+        cu !== CU
+          ? undefined
+          : m === "M0001"
+            ? [fail("A"), pass("B")]
+            : m === "M0002"
+              ? [{ method: "A", status: "error", notRun: true, message: KEPT }, pass("B")]
+              : undefined,
+      ),
+    });
+    const s = r.b.entriesStats();
+    expect([s.keptParts, s.keptPartEntries, s.daemons]).toEqual([1, 2, 1]);
+    await r.b.activate("M0001");
+    expect((await r.b.run(A, OPTS)).outcome).toBe("fail");
+    expect((await r.b.run(B, OPTS)).outcome).toBe("pass");
+  });
+
   // Red: let a stop key (echo-drop:stop) or an empty-set key lift a session with no passed sidecar.
   test("the sets {} and {stop} never lift: the embedded helper, and a no-helper stop session, keep their echoes whatever the keys say", async () => {
     const all = { ...BOTH, "echo-drop:stop": "matches" };
