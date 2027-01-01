@@ -351,7 +351,10 @@ describe("PR-241 backend: one packed prefetch call", () => {
     d.keptRefusal = { text: "kept", test: "A" };
     r.serve.requests.length = 0;
     // the fake's answer to the first request leaves no kept refusal, so the guard is spent
-    await prefetch([unitPlans(1), unitPlans(2), unitPlans(3)].flat(), { unitSizes: [5, 5, 5] });
+    // (unit 1 is covered by B only, so A's row is compared and its answer is read, R1604)
+    await prefetch([unitPlans(1, 5, [B]), unitPlans(2), unitPlans(3)].flat(), {
+      unitSizes: [5, 5, 5],
+    });
     const ofUnits = (...us: number[]) => us.flatMap((u) => unitPlans(u).map((p) => p.mutantId));
     expect(real(r).map((q) => q.mutants)).toEqual([ofUnits(1), ofUnits(2, 3)]);
   });

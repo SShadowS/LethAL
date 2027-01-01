@@ -2491,7 +2491,7 @@ describe("PR-680 r5b: the consumer lifts only a PASSED sidecar's EXACT set key",
 
   // Red: return the answer whose first entries stand without its `stop` (B's skipped row then reads as a refusal).
   test("R1429: an entry that stands before a kept refusal keeps its stop skips: the skipped test runs alone, no error", async () => {
-    const r = await ran({
+    const r = await rig({
       ...withSidecar,
       stop: true,
       facts: { "echo-drop:sidecar+stop": "matches" },
@@ -2501,10 +2501,17 @@ describe("PR-680 r5b: the consumer lifts only a PASSED sidecar's EXACT set key",
           : m === "M0001"
             ? [fail("A"), pass("B")]
             : m === "M0002"
-              ? [{ method: "A", status: "error", notRun: true, message: KEPT }, pass("B")]
+              ? [pass("A"), { method: "B", status: "error", notRun: true, message: KEPT }]
               : undefined,
       ),
     });
+    await baseline(r);
+    // M0002 is covered by B and C only, so A's row in the second send can be compared and its answer is read (R1604)
+    const plans = [
+      { mutantId: "M0001", refs: REFS },
+      { mutantId: "M0002", refs: REFS.slice(1) },
+    ];
+    await r.b.prefetchMutants(plans, { batchPlans: plans });
     const s = r.b.entriesStats();
     expect([s.keptParts, s.keptPartEntries, s.daemons]).toEqual([1, 2, 1]);
     await r.b.activate("M0001");
@@ -3001,7 +3008,7 @@ describe("PR-680 r5b: the consumer lifts only a PASSED sidecar's EXACT set key",
     await prefetch(r, ["M0001"]);
     for (const b of mutantBodies(r)) expect(echoIds(b)).toEqual([]);
     const before = mutantBodies(r).length;
-    await prefetch(r, ["M0002"]);
+    await prefetch(r, ["M0002"], REFS.slice(1)); // not A: its row is compared, so the answer is read (R1604)
     const next = mutantBodies(r).slice(before);
     expect(next.length).toBeGreaterThanOrEqual(1);
     for (const b of next) expect(echoIds(b).length).toBeGreaterThanOrEqual(1);

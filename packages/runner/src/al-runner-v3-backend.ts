@@ -14641,6 +14641,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         );
         // PR-102 (H1): as the scan-gap re-send, no pair cut. PR-679: an echoed fallback's re-run keeps its echoes;
         // without them it would take the `kept` fallback again and drift again, without end (test 5c found it).
+        // R1604: an unproven one always has its echoes: a part of its answer could stand otherwise, and the rest close this daemon too.
         return this.requestOne(
           lane,
           groups.map(withoutThrough),
@@ -14648,7 +14649,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
           mode,
           groupCount,
           alone,
-          echoForced,
+          echoForced || unproven !== undefined,
           { ...tag, resend: reason },
         );
       }
