@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**36 of 1566 records have work left (`tracked: PR-NNN` names the coord task).**
+**35 of 1567 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -1509,7 +1509,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1425** · A test run started outside the repo root deleted the scratch folder of every running `lethal run` · [R1425.md](docs/roadmap/R1425.md) · done (b219aa7b2)
 - **R1427** · al-runner v3: mutants in the triggers of a table that no baseline test touches run every green test; on a full run of a partner project 260 of them hold 19.1% of the mutants' lane time, and none was killed · [R1427.md](docs/roadmap/R1427.md) · done (40145eae6)
 - **R1428** · al-runner v3: LethAL drops the coverage of a baseline test that FAILS, so a mutant only that test reaches reads `survived` (a table trigger) or a bare `no-coverage`, where BC's backend says `error` and names the test · [R1428.md](docs/roadmap/R1428.md) · done (462f82470)
-- **R1429** · al-runner v3: the echo drop throws whole requests away when an answer holds a kept refusal, and the counters hide it: 270 requests, 16,019 s (20 % of request time) on a full run of a partner project · [R1429.md](docs/roadmap/R1429.md) · tracked: PR-1046
+- **R1429** · al-runner v3: the echo drop throws whole requests away when an answer holds a kept refusal, and the counters hide it: 270 requests, 16,019 s (20 % of request time) on a full run of a partner project · [R1429.md](docs/roadmap/R1429.md) · done (c550ea8ea)
 - **R1432** · al-runner v3: an error thrown late in a run (`al-runner-v3-entries-batch-refused` and others like it) ends LethAL without a report · [R1432.md](docs/roadmap/R1432.md) · done (5dc5f046f)
 - **R1434** · al-runner v3: one green test that runs no statement (an empty placeholder test) can stop the whole run at baseline: al-runner writes no coverage entry for it, and LethAL reads a missing entry as a lost answer · [R1434.md](docs/roadmap/R1434.md) · done (ae3785e08)
 - **R1436** · A test that makes its temporary folder inside scripts/ can stop another test that walks scripts/: VERIFY is red with 0 failed tests · [R1436.md](docs/roadmap/R1436.md) · done (612992031)
@@ -1614,6 +1614,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1599** · al-runner added words to a cascade refusal that LethAL kept, so the daemon closed again; and a second sentence that a real project now meets was never kept · [R1599.md](docs/roadmap/R1599.md) · done (5c42e1d73)
 - **R1600** · al-runner refuses a later read of a number sequence after a page operation, or after a step inside a report saved as Pdf; BC keeps every draw there · [R1600.md](docs/roadmap/R1600.md) · closed 2027-01-01 — a limit of al-runner, measured on BC and written up for upstream #10628; nothing to build…
 - **R1602** · the update's family sweep said nothing about a cell that al-runner refused before and now answers wrongly · [R1602.md](docs/roadmap/R1602.md) · done (c64764385)
+- **R1605** · al-runner v3: running only the single tests that reach a mutant saves no more than leaving out whole test codeunits once it is made safe, and it loses kills when it is not · [R1605.md](docs/roadmap/R1605.md) · closed 2027-01-01 — priced and not built: with its safety rules it gains no more than whole codeunits…
 
 ---
 
