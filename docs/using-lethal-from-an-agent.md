@@ -305,7 +305,7 @@ warning `al-runner-v3-dotnet-refused` once per run, with the number of tests for
 After you copy the file, start a new run: a `--resume` can keep the old refusals. The file gives only the .NET version. A test that uses one
 of BC's own assemblies also needs that assembly, from a folder in `assemblyProbingPaths`.
 
-**A newer al-runner runs those tests with the nearest .NET version it knows (R1590).** Such a build does not refuse them: it takes the .NET
+**From edge 4b95b2943 on, al-runner runs those tests with the nearest .NET version it knows (R1590).** It does not refuse them: it takes the .NET
 version of the nearest BC build it knows, and flags the tests that use .NET. LethAL says it in one line, and the report's `nearestDotnet`
 names both builds and the version. With `downloadDemoData: false` that comes at the start of every such run, also when no test calls .NET;
 otherwise at the first .NET call, which can also be in setup code that runs before the tests.
