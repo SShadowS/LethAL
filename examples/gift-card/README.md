@@ -74,7 +74,8 @@ dry run: 2 file(s), 76 mutant site(s), 72 deployed mutant(s), 1 batch(es)
   src/GiftCard.Table.al  sites=9  deployed=8
 ```
 
-Four sites are raw-but-not-deployed: a Tier-2 operator claimed the site and displaced the Tier-1
+A **site** is every change an operator proposes; a **deployed mutant** is one that a run really tries, so the results below
+count 72. Four sites are not deployed: a Tier-2 operator claimed the site and displaced the Tier-1
 `void-method-call` that would otherwise sit there (the `TestField` at `:22`, the two `SetRange`s at
 `:53` and `:62`, and the `TestField` in the table's `OnInsert`). The dry run prints each one and
 says so, which is worth showing: the difference between "sites" and "deployed" is a thing people ask
