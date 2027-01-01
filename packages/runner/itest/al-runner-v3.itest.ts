@@ -109,6 +109,7 @@ import {
 } from "../src/al-runner-v3-seed";
 import { SLEEP_NOTE_TAG } from "../src/al-runner-v3-sleep";
 import { AlcCompileError, ArtifactCompiler, defaultArtifactIo } from "../src/artifact";
+import type { V3RequestTimed } from "../src/backend";
 import { type RunCliConfig, buildBackend, v3RecheckOf, v3ShapedRecheckOf } from "../src/cli";
 import type { EventSubscriber } from "../src/events";
 import { formatFailure } from "../src/format-failure";
