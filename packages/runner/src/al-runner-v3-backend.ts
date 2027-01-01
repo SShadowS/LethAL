@@ -13022,6 +13022,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
               [SELECTOR_START_RESOURCE_NAME]: SELECTOR_RESOURCE_NONE,
             },
             test,
+            ...this.exactlyLeftOut(cu), // R1433
           }));
           assertEntriesWellFormed(entries, "Codeunit0.", false, true);
           const before = loginStartsOf(daemon.server.stderrSoFar());

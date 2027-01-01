@@ -37,6 +37,21 @@ ${procs
   .join("\n\n")}
 }
 `;
+const TABLE_AL = `table 79003 "Ledger"
+{
+    fields
+    {
+        field(1; "No."; Code[20])
+        {
+            trigger OnValidate()
+            begin
+                if "No." = '' then
+                    Error('blank');
+            end;
+        }
+    }
+}
+`;
 const TESTS_AL = `codeunit 79100 "Sandbox Tests"
 {
     Subtype = Test;
@@ -60,6 +75,8 @@ interface World {
   readonly abortAfter?: number;
   /** R1433: these reach the time limit at baseline, and are left out. */
   readonly timedOut?: readonly string[];
+  /** R1433: table 79003 is what they had reached by then. */
+  readonly timedOutInTable?: true;
   /** R1583: called on each baseline run with the test and how often it has run there: once per batch. */
   readonly onBaselineRun?: (method: string, nth: number) => void;
 }
@@ -124,6 +141,14 @@ class Stub implements ExecutionBackend {
         failureMessage: "Test exceeded 2s timeout.",
         timeoutIn: "body",
         reportedStopMs: 2_000,
+        ...(this.w.timedOutInTable === true
+          ? {
+              coverage: {
+                granularity: "procedure",
+                entries: [{ objectType: "Table", objectId: 79003 }],
+              },
+            }
+          : {}),
       };
     if (this.w.red?.includes(ref.method) === true || (this.w.laterAllRed === true && nth > 1))
       return { ref, outcome: "fail", durationMs: 5, failureMessage: "The date is in the past." };
@@ -172,7 +197,12 @@ class Stub implements ExecutionBackend {
 }
 
 async function setup(
-  o: { twoBatches?: boolean; bigFile?: boolean; base?: Record<string, unknown> } = {},
+  o: {
+    twoBatches?: boolean;
+    bigFile?: boolean;
+    table?: boolean;
+    base?: Record<string, unknown>;
+  } = {},
 ) {
   const root = scratch("lethal-r1298-");
   const dirs = {
@@ -183,6 +213,7 @@ async function setup(
   await Bun.write(join(dirs.projectDir, "A.Codeunit.al"), codeunit(79000, "A", ["P1", "P2"]));
   if (o.twoBatches === true)
     await Bun.write(join(dirs.projectDir, "B.Codeunit.al"), codeunit(79001, "B", ["Q1"]));
+  if (o.table === true) await Bun.write(join(dirs.projectDir, "T.Table.al"), TABLE_AL);
   if (o.bigFile === true)
     await Bun.write(join(dirs.projectDir, "C.Codeunit.al"), codeunit(79002, "C", BIG));
   await Bun.write(
@@ -369,6 +400,23 @@ describe("R1298: a resume refuses on baseline drift", () => {
     const b = await s.run({ covers: SHARED, kills: { T1: ["P1", "P2"] } }, { resume: "last" });
     expect(b.error).toBeUndefined();
     expect(b.rows.every((r) => r.verdict === "killed" && r.carried === 0)).toBe(true);
+  });
+
+  // Red: split the earlier run's baseline without its timed-out tests: the table's mutants then read as covered by every
+  // green test in that run and by none now, and T2, which never touched the table, stops the resume.
+  test("R1433: a table only a timed-out test reached, in both runs, does not stop the resume when another test turns red", async () => {
+    const s = await setup({ table: true });
+    const world = {
+      covers: { T2: ["P1", "P2"], T3: ["P1", "P2"] },
+      timedOut: ["T1"],
+      timedOutInTable: true,
+    } as const;
+    const a = await s.run(world);
+    s.store.db.run("UPDATE runs SET finished_at = NULL WHERE id = ?", [a.id]);
+    expect(new Set(a.rows.map((r) => r.verdict))).toEqual(new Set(["survived", "error"]));
+    const b = await s.run({ ...world, red: ["T2"] }, { resume: "last" });
+    expect(b.error).toBeUndefined();
+    expect(b.drift[0]?.mutants).toEqual([]);
   });
 
   test("carried survivors that all faced the test and keep a green cover: not refused, no caveat", async () => {

@@ -152,6 +152,12 @@ keep a file of equivalence marks, check each mark against the new report, and th
 
 ### Fixed
 
+- **On al-runner v3, one test that never ends no longer stops the whole run** (R1591). A default run ended before the first mutant, without
+  a report. Now the test is left out after the baseline, the other tests of its codeunit run once more without it, and the run goes on.
+  The warning `baseline-timeout-left-out` names the test and the limit; `--baseline-timeout-ms` raises the limit for a test that is only slow.
+  - **Counts can move in a run with such a test,** also with the one-shot transport. A mutant that the test had reached before the limit, and
+    that no passing test covers, now reads `error` ("not judged") with the test's name. Before, it read `no-coverage`, or `survived` for a table
+    trigger when none of the tests that ran touched the table. Neither `error` nor `no-coverage` is in the score.
 - **A mutant whose only tests failed without a mutant is no longer called "unsupported test type"** (R1579). Its note now starts with
   `not judged:` and names the tests, as before. Often such a test is only red, so the old words sent you to the wrong cause.
   It adds "and by no passing test that this run uses for it", and so do the notes with a known cause where they said "and by no test that

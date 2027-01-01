@@ -2960,11 +2960,12 @@ export function beforeStaleBufferFix(version: string): boolean {
 /**
  * R1433: does this build still RUN a test it is told to leave out? Every build before al-runner 10618714b (2026-12-01
  * 23:29Z) does: it only hides the row (R1094). The release alpha.16 has the fix; a dated alpha.16 build has it from
- * 20261202. A version line that cannot be read is not older.
+ * 20261202. Every version after the alphas has it. A line that cannot be read counts as older: the run then stops by name,
+ * where the other guess would let every request wait for the limit unseen.
  */
 export function runsLeftOutTests(version: string): boolean {
   const m = /\b3\.0\.0-alpha\.(\d+)(?:\+(?:edge|main)\.(\d{8}))? \(/.exec(version);
-  if (m === null) return false;
+  if (m === null) return !/\b\d+\.\d+\.\d+/.test(version) || version.includes("3.0.0-alpha.");
   const alpha = Number(m[1]);
   return alpha < 16 || (alpha === 16 && m[2] !== undefined && m[2] < "20261202");
 }

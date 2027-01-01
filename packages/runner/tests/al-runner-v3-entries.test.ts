@@ -851,6 +851,8 @@ async function rig(opts: RigOpts = {}): Promise<Rig> {
     opts.now,
   );
   (b as unknown as { pairBatch: boolean }).pairBatch = opts.pairBatch === true;
+  // As `status()` leaves it in a session (R1433 reads the version).
+  Object.assign(b, { build: { version: "al-runner 3.0.0 (000000000)", binarySha256: "0" } });
   b.useBuildSymbols([]);
   b.useDiscoveredTests(suite);
   b.useSessionTests(suite);

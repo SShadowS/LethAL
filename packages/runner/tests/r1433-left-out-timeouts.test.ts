@@ -10,6 +10,7 @@ import type {
   TestMethodRef,
   TestVerdict,
 } from "../src/backend";
+import { isNotedNoCoverage } from "../src/confirm";
 import type { MicrosoftMode } from "../src/digest-inputs";
 import type { RunEvent } from "../src/events";
 import { runSession } from "../src/orchestrator";
@@ -51,6 +52,8 @@ interface World {
   readonly slow: readonly string[];
   /** These fail once a slow test is left out. */
   readonly needsSlow?: readonly string[];
+  /** al-runner refuses these at baseline, part-way. */
+  readonly refused?: readonly string[];
   /** A stop signal comes just before the second run, or while this test of it runs. */
   readonly stopAt?: "before" | "First" | "Last";
 }
@@ -111,6 +114,14 @@ class Stub implements ExecutionBackend {
         timeoutIn: "body",
         reportedStopMs: 10_000,
       };
+    if (this.w.refused?.includes(ref.method) === true)
+      return {
+        ...base,
+        outcome: "error",
+        runnerRow: "runner-refused",
+        failureMessage:
+          "NotRun: out-of-scope: an outbound HTTP request [al-runner v3 did not run this test (notRun)]",
+      };
     if (this.asked && this.w.needsSlow?.includes(ref.method) === true)
       return { ...base, outcome: "fail", failureMessage: "The row is not there." };
     return { ...base, outcome: "pass" };
@@ -147,8 +158,9 @@ async function session(w: World) {
   await Bun.write(join(dirs.testDir, "app.json"), testAppJson());
   const events: RunEvent[] = [];
   const backend = new Stub(w);
+  const store = new ResultsStore(":memory:");
   const report = await runSession({
-    store: new ResultsStore(":memory:"),
+    store,
     ...dirs,
     selectorIds: { selectorId: 50000, controlId: 50001, tableId: 50002 },
     stopHungSessions: true,
@@ -169,7 +181,9 @@ async function session(w: World) {
     e.type === "baseline-batch-finished" ? e.verdicts.map((v) => `${v.name}=${v.outcome}`) : [],
   );
   const of = (m: Member) => report.mutants.filter((x) => x.procedureName === m);
-  return { report, backend, said, verdicts, of };
+  /** Baselines that a `--resume` may take over. */
+  const stored = store.db.query("SELECT id FROM baseline_snapshots").all().length;
+  return { report, backend, said, verdicts, of, stored };
 }
 
 describe("R1433: a session with a test that never ends", () => {
@@ -190,6 +204,7 @@ describe("R1433: a session with a test that never ends", () => {
       "-:Last",
     ]);
     expect(s.backend.calls).not.toContain("M:Slow");
+    expect(s.stored).toBe(1);
     expect(s.verdicts).toEqual([
       "Pricing Tests.First=pass",
       "Pricing Tests.Slow=timeout",
@@ -219,6 +234,21 @@ describe("R1433: a session with a test that never ends", () => {
       );
     }
     for (const m of s.of("Rate")) expect(m.verdict).toBe("survived");
+  });
+
+  // Red: ask `coveringNames`, not `notTimedOut`: error, and confirm on BC no longer takes it.
+  test("a mutant that only a refused and the slow test reach keeps R609's no-coverage and note, with both names", async () => {
+    const s = await session({
+      reach: { First: [], Slow: ["Price"], Last: ["Price"], Other: ["Rate"] },
+      slow: ["Slow"],
+      refused: ["Last"],
+    });
+    expect(s.of("Price").length).toBeGreaterThan(0);
+    for (const m of s.of("Price")) {
+      expect(isNotedNoCoverage(m)).toBe(true);
+      expect(m.failureNote).toContain("(Pricing Tests.Last)");
+      expect(m.failureNote).toContain("(Pricing Tests.Slow)");
+    }
   });
 
   // Red: drop any one of the sentence's parts.
@@ -253,7 +283,8 @@ describe("R1433: a session with a test that never ends", () => {
     );
   });
 
-  // Red: "before": drop the check in front of a call; "Last": drop the one after it.
+  // Red: "before": drop the check in front of a call; "Last": drop the one after it. All three: store the baseline by its row
+  // count. It has every row, but some are of the first run, so a `--resume` must not take it over.
   for (const [stopAt, ran] of [
     ["before", []],
     ["First", ["-:First"]],
@@ -268,6 +299,7 @@ describe("R1433: a session with a test that never ends", () => {
       expect(s.backend.calls).toEqual(["-:First", "-:Slow", "-:Last", "-:Other", "|", ...ran]);
       expect(s.report.timeBudget?.baselineStopped).toBeDefined();
       expect(s.report.mutants).toEqual([]);
+      expect(s.stored).toBe(0);
       expect(s.said).toEqual([]);
     });
 
