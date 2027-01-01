@@ -81,6 +81,9 @@ The legs:
   - How many other log lines differ, and where they are (`log-differences.txt`, beside the kept gate log). Times, durations,
     ids, folders, build names and the values drawn from a seed are masked; counts are not, but for those on the two timing
     lines of a leg.
+  - R1602, the family sweep's loud lines: a cell equal to BC on `current` that differs on the candidate (`REGRESSION`), one
+    that `current` refused and the candidate answers, not as BC does (`ANSWERED WRONGLY`), and a sweep that did not run. None
+    of them holds a build. R1602 says how to tell a wrong answer from a difference of form.
   - No log of `current`'s own binary to compare with: the block says so by name.
   - A gate that did not end in a pass, a pass that did not move `current` because it is in use, a failed download, a track
     that threw. A run that was killed prints no block at all: a missing block is itself a fault.

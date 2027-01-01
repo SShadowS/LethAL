@@ -293,6 +293,10 @@ const SUMMARY_MOVES = [
   "cell changed",
 ] as const;
 
+/** R1602: a line of `sweepReportLines` (or the update's own "not run" line) that a person must read: every one but the counts. */
+export const isLoudSweepLine = (line: string): boolean =>
+  /^(?:REGRESSION \(|ANSWERED WRONGLY \(|FAMILY SWEEP FAILED)/.test(line);
+
 /**
  * PR-618: the update's lines for a candidate swept against the pin (`--baseline`), from that run's summary.tsv and
  * moves.tsv. One count line; then a loud REGRESSION line naming each regressed cell (equal to BC on the pin, not on the
@@ -337,7 +341,7 @@ export function sweepReportLines(
       : []),
     ...(wrong.length > 0
       ? [
-          `ANSWERED WRONGLY (family sweep): ${wrong.length} cell(s) the pin refused or did not run are answered by the candidate, not as BC does: ${named(wrong)}. Read each one: a wrong answer can give a wrong verdict, a refusal cannot (moves: ${movesPath})`,
+          `ANSWERED WRONGLY (family sweep): ${wrong.length} cell(s) the pin refused or did not run are answered by the candidate, not as BC does: ${named(wrong)}. Compare the columns "v3 now" and "bc" of each. It is NOT a wrong answer when they differ only in the server's name or port, in how a line break is written, or in a last space (R1602): do not file those (moves: ${movesPath})`,
         ]
       : []),
     ...failed.map((f) => `FAMILY SWEEP FAILED for ${f[0]}: ${(f[13] ?? "").slice(0, 200)}`),

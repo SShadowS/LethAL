@@ -202,7 +202,7 @@ describe("PR-618: sweepReportLines, the update's report of a candidate against t
     );
     expect(lines).toEqual([
       "family sweep, candidate against the pin: 2 of 2 families, 15 cells; equal to BC 1 on the pin, 4 on the candidate; fixed 3, regressed 0, newly refused 0, newly answered 4, of them wrong 2 (moves: /m.tsv)",
-      "ANSWERED WRONGLY (family sweep): 2 cell(s) the pin refused or did not run are answered by the candidate, not as BC does: a 51003; b 51004. Read each one: a wrong answer can give a wrong verdict, a refusal cannot (moves: /m.tsv)",
+      'ANSWERED WRONGLY (family sweep): 2 cell(s) the pin refused or did not run are answered by the candidate, not as BC does: a 51003; b 51004. Compare the columns "v3 now" and "bc" of each. It is NOT a wrong answer when they differ only in the server\'s name or port, in how a line break is written, or in a last space (R1602): do not file those (moves: /m.tsv)',
     ]);
   });
 
