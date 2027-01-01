@@ -300,6 +300,13 @@ import {
   judgeCtUnjudged,
 } from "./v3-changed-tests-leg";
 import {
+  KA_FILES,
+  KA_IDS,
+  type KA_SESSIONS,
+  V3_KA_LEG,
+  judgeKillCheckAloneLeg,
+} from "./v3-kill-check-alone-leg";
+import {
   LEND_EDIT,
   LEND_GUARD_CAP,
   LEND_SESSIONS,
