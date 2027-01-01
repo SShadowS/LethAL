@@ -98,8 +98,12 @@ async function baseline(r: LanesRig): Promise<void> {
   }
 }
 
-const prefetch = (r: LanesRig, mutants: readonly string[]) => {
-  const plans = mutants.map((mutantId) => ({ mutantId, refs: REFS }));
+/** `compared`: this mutant is covered by B and C only, so A's row in it can be compared after a kept refusal (R1604). */
+const prefetch = (r: LanesRig, mutants: readonly string[], compared?: string) => {
+  const plans = mutants.map((mutantId) => ({
+    mutantId,
+    refs: mutantId === compared ? [B, C2] : REFS,
+  }));
   return r.b.prefetchMutants(plans, { batchPlans: plans });
 };
 
@@ -276,7 +280,7 @@ describe("PR-679: a no-echo answer that keeps no verdict is re-sent with its ech
       hash: GOOD,
     });
     await baseline(r);
-    await prefetch(r, ["M0001", "M0002"]);
+    await prefetch(r, ["M0001", "M0002"], "M0002");
     const bodies = mutantBodies(r);
     expect(bodies).toHaveLength(2);
     expect(echoIds(bodies[0] ?? {})).toEqual([]);
@@ -287,7 +291,7 @@ describe("PR-679: a no-echo answer that keeps no verdict is re-sent with its ech
     // PR-56 keeps the daemon: one daemon, one warm-up (a close would start a second)
     expect([s.daemons, s.warmups]).toEqual([1, 1]);
     expect(s.echoesSent).toBe(echoIds(bodies[1] ?? {}).length);
-    expect(shape(await verdict(r, "M0002", A))).toEqual(["pass", ""]);
+    expect(shape(await verdict(r, "M0002", B))).toEqual(["pass", ""]);
   });
 
   // Orchestrator: the arming is a safety step, so it is pinned. A covers neither mutant here (refs B and C), so A's row
@@ -397,7 +401,7 @@ describe("PR-884 (R1429): a kept refusal seen at baseline asks for the echoes fr
       hash: GOOD,
     });
     await baseline(r);
-    await prefetch(r, ["M0001", "M0002"]);
+    await prefetch(r, ["M0001", "M0002"], "M0002");
     const s = r.b.entriesStats();
     expect([s.echoFallbacksKept, s.echoKeptExpected]).toEqual([1, 0]);
     expect(s.discardedRequests).toBe(1);
@@ -466,11 +470,35 @@ describe("PR-679: the paths no fact measured keep their echoes", () => {
     expect(r.b.entriesStats().echoFallbacksKept).toBe(0);
     for (const b of mutantBodies(r)) expect(echoIds(b)).toEqual([]);
     const before = mutantBodies(r).length;
-    await prefetch(r, ["M0002"]);
+    await prefetch(r, ["M0002"], "M0002");
     const next = mutantBodies(r).slice(before);
     expect(next.length).toBeGreaterThanOrEqual(1);
     for (const b of next) expect(echoIds(b).length).toBeGreaterThanOrEqual(1);
     expect(r.b.entriesStats().echoKeptKeptRefusal).toBeGreaterThanOrEqual(1);
+  });
+
+  // Red: send the unproven answer's request again without its echoes (its new refusal takes the fallback, which closes a
+  // second daemon).
+  test("R1604: an unproven answer goes again with its echoes, so a new refusal in it costs no second daemon", async () => {
+    const r = await rig({
+      rows: rowsWith((m, cu) =>
+        m === "M0001" && cu === CU2
+          ? [notRun("C", KEPT)]
+          : m === "M0002" && cu === CU
+            ? [notRun("A", KEPT), pass("B")]
+            : undefined,
+      ),
+      hash: GOOD,
+    });
+    await baseline(r);
+    await prefetch(r, ["M0001"]);
+    const before = mutantBodies(r).length;
+    await prefetch(r, ["M0002"]);
+    const next = mutantBodies(r).slice(before);
+    expect(next).toHaveLength(2);
+    for (const b of next) expect(echoIds(b).length).toBeGreaterThanOrEqual(1);
+    const s = r.b.entriesStats();
+    expect([s.daemons, s.unprovenFirst, s.echoFallbacksKept]).toEqual([2, 1, 0]);
   });
 
   test("6: a sidecar session keeps the echoes and counts echoKeptSidecar", async () => {

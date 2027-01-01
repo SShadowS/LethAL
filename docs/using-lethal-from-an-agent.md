@@ -914,7 +914,9 @@ number of rows the daemon returned (R1488). Beside `discarded`, `firstRefusedEnt
 it; both are absent when it held none that LethAL keeps its daemon after (R1429). `discarded`:
 `after-refusal` means that only a part was thrown away: the entries before that refusal count (when an
 earlier refusal made LethAL close the daemon, only the entries up to that one), and
-the next request repeats the rest. On a `baseline` request, `resend` is `hit-refused` or
+the next request repeats the rest. `kept-refusal-unproven` means that LethAL could not check whether the
+daemon was still clean after a refused test: it closed the daemon and asked again on a fresh one (R1604).
+On a `baseline` request, `resend` is `hit-refused` or
 `hit-no-proof`: it repeats the same lane's request before it, now for the full coverage list (R1537).
 The `serve-rows-accounting` event, once per backend session, says where those rows went (`readMutant`, `readConfirm`, `readRepro`, and why the others
 were not read); the read counts are reads, not what the store wrote. It comes AFTER `session-finished`
