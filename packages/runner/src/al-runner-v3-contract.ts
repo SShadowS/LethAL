@@ -638,6 +638,10 @@ const SLEEP_TESTS_AL = `codeunit 50660 "Sleep Probe"
 }
 `;
 
+/** R1599: the layout of `SERVE_TESTS_AL`'s report. al-runner writes a placeholder Pdf and never reads it; it must be there. */
+export const SERVE_LAYOUT_FILE = "printed.docx";
+export const SERVE_LAYOUT_TEXT = "x";
+
 /**
  * R612 `serve-keep-reasons` (plan r3 §2): one test per entry of `V3_SERVE_SAFE_REFUSALS`, run in
  * ONE `serve` request. Its own tests folder, so these tests never reach the one-shot facts. The
@@ -772,6 +776,108 @@ codeunit 50676 "Serve Cascade Key"
         V: Text;
     begin
         IsolatedStorage.Get('R1000KEY', DataScope::Module, V);
+    end;
+}
+
+// R1599: the sequences of the next two codeunits exist before their first test. An OnRun that makes one is another refusal.
+codeunit 50695 "Serve Sequences"
+{
+    Subtype = Install;
+
+    trigger OnInstallAppPerCompany()
+    begin
+        NumberSequence.Insert('R1599PDF');
+        NumberSequence.Insert('R1599PAGE');
+    end;
+}
+
+// Saved as Pdf, so it needs a layout file (SERVE_LAYOUT_FILE) and a row.
+report 50692 "Serve Report Commits"
+{
+    UseRequestPage = false;
+    UsageCategory = None;
+    DefaultRenderingLayout = Printed;
+
+    dataset
+    {
+        dataitem(Blobs; "Serve Blob Row")
+        {
+            column(No; "No.") { }
+        }
+    }
+
+    rendering
+    {
+        layout(Printed)
+        {
+            Type = Word;
+            LayoutFile = './src/printed.docx';
+        }
+    }
+
+    trigger OnPreReport()
+    begin
+        Commit();
+    end;
+}
+
+codeunit 50692 "Serve Cascade Pdf"
+{
+    Subtype = Test;
+
+    [Test]
+    procedure B_SavesPdf()
+    var
+        Row: Record "Serve Blob Row";
+        OutS: OutStream;
+        N: BigInteger;
+    begin
+        Row.Insert();
+        N := NumberSequence.Next('R1599PDF');
+        Commit();
+        N := NumberSequence.Next('R1599PDF');
+        Row.Data.CreateOutStream(OutS);
+        Report.SaveAs(Report::"Serve Report Commits", '', ReportFormat::Pdf, OutS);
+    end;
+
+    [Test]
+    procedure C_UsesSeq()
+    var
+        N: BigInteger;
+    begin
+        N := NumberSequence.Next('R1599PDF');
+    end;
+}
+
+codeunit 50693 "Serve Cascade Page"
+{
+    Subtype = Test;
+
+    [Test]
+    procedure B_Draws()
+    var
+        N: BigInteger;
+    begin
+        N := NumberSequence.Next('R1599PAGE');
+        Commit();
+        N := NumberSequence.Next('R1599PAGE');
+    end;
+
+    [Test]
+    procedure C_OpensPage()
+    var
+        TP: TestPage "Serve Caption Page";
+    begin
+        TP.OpenView();
+        TP.Close();
+    end;
+
+    [Test]
+    procedure D_UsesSeq()
+    var
+        N: BigInteger;
+    begin
+        N := NumberSequence.Next('R1599PAGE');
     end;
 }
 
@@ -1210,6 +1316,10 @@ export const SERVE_CASES: ReadonlyArray<readonly [string, string, boolean, boole
   // texts were never on the gate, so edge-847b1fa5a's reworded cascade passed it unseen.
   ["cascade-existing-state", "Codeunit50675.C_UsesSeq", false, true],
   ["cascade-existing-state", "Codeunit50676.C_UsesKey", false, true],
+  // R1599: the ending "... inside a report that is saved as Pdf" (edge-fae476988; the builds before it leave out the last words),
+  // and the second sentence, "... and then C_OpensPage ran: ...".
+  ["cascade-existing-state", "Codeunit50692.C_UsesSeq", false, true],
+  ["cascade-existing-state", "Codeunit50693.D_UsesSeq", false, true],
   // Not `company-findset`: this daemon runs with no package cache, so `Record Company` is "outside the
   // workspace" here (measured on the gate, R-989); its text is checked one-shot with packages instead
   // (`/coord/handoff/R-989/probe-cases/`, all 15 gated builds).
@@ -1335,6 +1445,7 @@ async function serveKeepReasons(
     }),
   );
   await writeFile(join(tests, "src", "Serve.Codeunit.al"), SERVE_TESTS_AL);
+  await writeFile(join(tests, "src", SERVE_LAYOUT_FILE), SERVE_LAYOUT_TEXT);
   const cache = env.cacheDir !== undefined ? { ALRUNNER_CACHE: resolve(env.cacheDir) } : undefined;
   // R645: in the probe's scratch dir, so v3's coverage file never lands in the caller's.
   const spawn: ServerSpawnFn = (argv) =>
@@ -1344,7 +1455,7 @@ async function serveKeepReasons(
     });
   const server = new AlRunnerServer(absToolPath(env.alRunnerPath), spawn, [], "serve");
   const pinned = env.serveKeepMoved === true;
-  const expected = `one serve daemon (--test-timeout ${SERVE_TEST_TIMEOUT_S}, testIsolation test): twenty-three codeunits, a report, two pages and four tables (twenty-four tests), each judged row notRun, error, and its V3_SERVE_SAFE_REFUSALS entry (${SERVE_CASES.map(([e]) => e).join(", ")}); the localhost http test and cascade also accepted as a plain trusted fail (R705), and the RecordRef and GetTable cases as one with BC's error (R1026); the public-host http test must be a refusal (R808); the two cascade-existing-state rows also accepted as a plain pass; a refused row no entry accepts is unkept, a gate-fail (R1000)${pinned ? "; this build's pin (R808): commit a plain pass, and no row at all for Codeunit50673.Never (onrun-failed: since #5859 a test codeunit whose OnRun raises gives no row)" : ""}; then (PR-363) one more fresh daemon and request per refusal family (${V3_KEEP_APP_FAMILIES} apps), each judged on its own rows: every chosen case a refusal under its own entry, no plain fail or pass allowed, and every refused row of the request kept`;
+  const expected = `one serve daemon (--test-timeout ${SERVE_TEST_TIMEOUT_S}, testIsolation test): twenty-six codeunits, two reports, two pages and four tables (twenty-nine tests), each judged row notRun, error, and its V3_SERVE_SAFE_REFUSALS entry (${SERVE_CASES.map(([e]) => e).join(", ")}); the localhost http test and cascade also accepted as a plain trusted fail (R705), and the RecordRef and GetTable cases as one with BC's error (R1026); the public-host http test must be a refusal (R808); the two cascade-existing-state rows also accepted as a plain pass; a refused row no entry accepts is unkept, a gate-fail (R1000)${pinned ? "; this build's pin (R808): commit a plain pass, and no row at all for Codeunit50673.Never (onrun-failed: since #5859 a test codeunit whose OnRun raises gives no row)" : ""}; then (PR-363) one more fresh daemon and request per refusal family (${V3_KEEP_APP_FAMILIES} apps), each judged on its own rows: every chosen case a refusal under its own entry, no plain fail or pass allowed, and every refused row of the request kept`;
   // PR-363: never run the old request alone, which would read exactly as it did before the family apps.
   const keepApps = env.keepApps;
   const keepCases = keepApps?.reduce((n, a) => n + a.cases.length, 0) ?? 0;

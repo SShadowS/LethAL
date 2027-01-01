@@ -564,6 +564,19 @@ const SERVE_ROWS: Record<string, { status: string; notRun?: boolean; message?: s
   },
   // R998 (coord R-998): the three kept families, as edge-a184cfc79 words them (R-998's probe).
   ...R998_ROWS,
+  // R1599: edge-fae476988's two texts, as the cells read on it.
+  "Codeunit50692.C_UsesSeq": {
+    status: "error",
+    notRun: true,
+    message:
+      "NotRun: out-of-scope: an earlier test of this codeunit, B_SavesPdf, changed number sequence 'R1599PDF' that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured; no cell has a Commit(), a Codeunit.Run, a trapped error or another report inside a report that is saved as Pdf",
+  },
+  "Codeunit50693.D_UsesSeq": {
+    status: "error",
+    notRun: true,
+    message:
+      "NotRun: out-of-scope: an earlier test of this codeunit changed number sequence 'r1599page', and then C_OpensPage ran: what the later tests read of it is not measured; no cell of the assumption that served it has a page or TestPage operation between the draws and a read",
+  },
 };
 
 type ServeRow = { status: string; notRun?: boolean; message?: string };
@@ -1291,6 +1304,8 @@ describe("R612 serve-keep-reasons: a warn fact that pins V3_SERVE_SAFE_REFUSALS 
     ["http", "Codeunit50674.HttpGetPublic"],
     ["cascade-existing-state", "Codeunit50675.C_UsesSeq"],
     ["cascade-existing-state", "Codeunit50676.C_UsesKey"],
+    ["cascade-existing-state", "Codeunit50692.C_UsesSeq"],
+    ["cascade-existing-state", "Codeunit50693.D_UsesSeq"],
     ["cascade-manual-binding", "Codeunit50685.B_BindAgain"],
     ["format-region-std4", "Codeunit50687.Refuses"],
     ["caption-no-source-table", "Codeunit50689.Refuses"],
@@ -1380,7 +1395,7 @@ describe("R612 serve-keep-reasons: a warn fact that pins V3_SERVE_SAFE_REFUSALS 
     const today = await probe({}, fakeServe(TODAY_ROWS).spawn, true);
     const f = today.facts.find((x) => x.fact === "serve-keep-reasons");
     expect(f?.verdict).toBe("matches");
-    expect((f?.measured.match(/cascade-existing-state: refusal/g) ?? []).length).toBe(2);
+    expect((f?.measured.match(/cascade-existing-state: refusal/g) ?? []).length).toBe(4); // R1599: + two
     expect(classifyLegC(today.facts, V3_DEFECT_FACTS, V3_LEG_C_FACTS).outcome).toBe("pass");
     const passing = {
       ...TODAY_ROWS,
@@ -1488,12 +1503,13 @@ describe("R612 serve-keep-reasons: a warn fact that pins V3_SERVE_SAFE_REFUSALS 
     // PR-53: 50696 is the SetFilter-Boolean case's test codeunit.
     // PR-54: 50697 is the File.DownloadFromStream case's test codeunit. The zip family needs the .NET
     // helper, which the update gate does not have (R1017): no dotnet declaration here.
-    expect(SERVE_TESTS_AL.match(/^codeunit 506[789]\d /gm)).toHaveLength(23);
+    // R1599: 50692 and 50693 are the two cascade cases, 50695 the install codeunit that makes their sequences.
+    expect(SERVE_TESTS_AL.match(/^codeunit 506[789]\d /gm)).toHaveLength(26);
     expect(SERVE_TESTS_AL).not.toMatch(/^dotnet\b|DotNet /m);
     // R1043: the caption case's page; PR-47: the GoToKey case's list page.
     expect(SERVE_TESTS_AL.match(/^page 506[789]\d /gm)).toHaveLength(2);
-    // PR-18: the FormatRegion case's report.
-    expect(SERVE_TESTS_AL.match(/^report 506[789]\d /gm)).toHaveLength(1);
+    // PR-18: the FormatRegion case's report; R1599: the one saved as Pdf.
+    expect(SERVE_TESTS_AL.match(/^report 506[789]\d /gm)).toHaveLength(2);
     // PR-29: the stale-buffer case's table; PR-47: the GoToKey case's table.
     // PR-53: the SetFilter-Boolean case's table.
     // PR-54: 50698 holds the Blob the download and zip cases read.
