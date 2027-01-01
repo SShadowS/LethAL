@@ -289,7 +289,8 @@ test("a killer that passed alone, and that the walk then measures alone, is no k
     mutant: (m, cu, n) => {
       if (m === "P9#1") return cu.id === CU_B.id ? [fail("B1")] : undefined;
       if (m !== M) return undefined;
-      if (cu.id === CU_B.id) return n === 1 ? [fail("B1")] : [pass("B1")];
+      // run 2 is the prefetch sent again behind A3's time limit
+      if (cu.id === CU_B.id) return n <= 2 ? [fail("B1")] : [pass("B1")];
       if (!isA(cu)) return undefined;
       const a3: FakeRow = { method: "A3", status: "error", notRun: true, message: TIMEOUT_1S };
       if (n === 1) return [pass("A1"), fail("A2"), a3];
@@ -297,9 +298,11 @@ test("a killer that passed alone, and that the walk then measures alone, is no k
     },
   };
   const on = await run(o, { killCheckAlone: true });
-  // the premise: A2 passed its check alone, and the walk then ran it alone
-  expect(on.stats.passed).toBeGreaterThan(0);
-  expect(on.rig.log.filter((r) => r.kind === "alone").length).toBeGreaterThan(0);
+  // the premise: the walk ran a test alone under M (a check alone has two entries a kill), and no whole pair confirmed
+  expect(on.rig.log.filter((r) => r.kind === "alone" && r.groups.length === 1)).toEqual([
+    expect.objectContaining({ groups: [`${M}:?`] }),
+  ]);
+  expect(on.stats.twice).toBe(0);
   expect(on.line(M)[0]).toStartWith(`${M} error`);
   expect(on.notes.join(" ")).toContain("kill-check-incomplete: ");
 });
