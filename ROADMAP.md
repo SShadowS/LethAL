@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**35 of 1559 records have work left (`tracked: PR-NNN` names the coord task).**
+**35 of 1560 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -523,6 +523,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1593** · An output file in a folder that does not exist: only a real run makes the folder · [R1593.md](docs/roadmap/R1593.md) · tracked: PR-1034
 - **R1596** · al-runner since fae476988: an interface that was never set, handed by value to a TryFunction, fails the test; BC traps the error · [R1596.md](docs/roadmap/R1596.md) · closed 2027-01-01 — a stated limit, filed upstream as #12871; LethAL cannot see it in a run
 - **R1597** · al-runner reads an XML declaration with an empty or unknown `standalone`; BC's `ReadFrom` returns false · [R1597.md](docs/roadmap/R1597.md) · closed 2027-01-01 — a stated limit, filed upstream as #12872; older than edge fae476988, where two more cells…
+- **R1598** · al-runner v3 on edge-fae476988: some tests are still not run because an earlier test of their codeunit drew from a number sequence; the report counts them as not run · [R1598.md](docs/roadmap/R1598.md) · closed 2027-01-01 — a limit: LethAL does not run the earlier tests first, because that costs far too much on…
 
 ## Product gaps a real project hits
 
