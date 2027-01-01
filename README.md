@@ -63,7 +63,10 @@ Building from source needs:
 
 ## Installation
 
-There is no published release yet, so build it yourself. This produces a standalone `lethal`
+The [releases page](https://github.com/SShadowS/LethAL/releases) has a ready `lethal` for each platform, and the control app that belongs
+to it as a zip. Take both from the same release.
+
+To get a newer state than the last release, build it yourself. This produces a standalone `lethal`
 executable in `build/` that needs no Bun, Node or npm to run. The parser LethAL uses is a native
 add-on that you build first; `bun run build:binary` refuses to run without it:
 
@@ -940,7 +943,7 @@ measured with it.
 
 Exit codes: `0` ok, `1` error, `3` quarantined, meaning the run refused to vouch for its own verdicts,
 `4` nothing scored, meaning every mutant errored and the run measured nothing, `7` time budget reached (or a signal), meaning
-the report is partial and `--resume` continues it, `8` no mutable line or no changed test, `9` survivors on the changed lines (only
+the report is partial and `--resume` continues it, `8` no mutable line, or no changed test that decides anything, `9` survivors on the changed lines (only
 with `--fail-on-survivors`), `10` prune audit mismatch. Every case:
 [the full table](docs/using-lethal-from-an-agent.md#exit-codes-checked). For CI, see [`docs/ci/`](docs/ci/README.md).
 
@@ -1227,7 +1230,7 @@ a LethAL feature or a mode.
   the index has no rule for (two-arm `#if/#else`, `#elif`, nested, or a multi-object file holding a
   wrapper). Windows, `serverMode`, `selectorMode` and `campaign freeze` are refused by name, and so is
   `--workers` above 1 without the serve-entries transport.
-- **A mutant that never terminates is stepped over, not scored.** AL cannot preempt a running loop,
+- **On `bcdev` without `--stop-hung-sessions`, a mutant that never terminates is not scored.** AL cannot preempt a running loop,
   so LethAL sees only its own abort and cannot tell it from "the server is still working". Such a
   mutant is recorded as an unmeasured error; `--resume` skips it so the run completes rather than
   dying on it forever.
@@ -1235,13 +1238,20 @@ a LethAL feature or a mode.
   project could make never-ending. A loop in ANOTHER installed app that depends on yours, and calls into it,
   is not seen. Measured on three ISV corpora (R-634): adding each dependent's source to the analysis
   refused 0 more mutants on all 25 pairs.
-- **Some loops can still hang, and LethAL does not refuse them.** LethAL refuses a mutant it can tell would stop a loop ending, by
+- **Some loops can still hang, and on `bcdev` a hang stops the run unless you give `--stop-hung-sessions`.** LethAL refuses a mutant it can tell would stop a loop ending, by
   reading names and shapes, not by proving it. Known cases that stay in the run: a change inside a helper that the loop calls for its
   progress; emptying an `if` or `case` arm that holds the loop's only step, or flipping that arm's condition; a loop that moves only
   through an event subscriber or another object's state; a loop that ends only by a `TestField` error; and `negate-conditional` or
   `swap-additive` on a condition, selector or bound that a loop's step depends on. They are rare: most such sites still end, and the
-  shapes a reading can confirm are a handful in 2.3 million on the BaseApp history. What you see is a timeout, on BC 28 and BC 29
-  alike: the mutant ends as a timeout, and the run goes on. The other direction also exists: LethAL refuses some calls that could
+  shapes a reading can confirm are a handful in 2.3 million on the BaseApp history. What you see when a mutant hangs:
+  - **On `bcdev`, by default:** the run is quarantined (exit `3`), and the mutants after it are not measured. Restart the server,
+    run `lethal clear-quarantine`, and then run again with `--resume`, which skips the hung one (unless you give `--retry-stranded`).
+  - **On `bcdev` with `--stop-hung-sessions`:** LethAL ends the session, the mutant usually reads `timeout-killed`, and the run goes on. A stop
+    that BC does not confirm still quarantines the run.
+  - **On `al-runner-v3`:** al-runner stops the test at the time limit. The mutant usually reads `timeout-killed`, and the run goes on. A test that hangs without a mutant is left out
+    after the baseline, and the run goes on too (R1591). With `"transport": "one-shot"` nothing is left out.
+
+  The other direction also exists: LethAL refuses some calls that could
   not hang, because a missed hang costs far more than a lost mutant.
 - **The advanced operator set is not built.** <!-- operators: limits -->32 operators today, in two groups: 22 generic ones (Tier 1) and 10 AL-specific ones (Tier 2), plus 1 opt-in (run only when --operator names it)<!-- /operators: limits -->.
   Tier 1 covers comparisons, return values and empty blocks, among others; Tier 2 covers

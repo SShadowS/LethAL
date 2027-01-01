@@ -117,7 +117,7 @@ section 1 again.
 lethal run --project examples/gift-card --tests examples/gift-card-tests --backend bcdev --config examples/gift-card/lethal.config.local.json --out report.json
 ```
 
-If it stops partway, continue it with the same command plus `--resume`. If you have edited the app since, that is refused:
+If it stops partway, continue it with the same command plus `--resume`. If you have edited the app or its tests since, that is refused:
 start the run again without the flag.
 
 Exit codes: `0` the run completed (it says nothing about survivors), `1` an error, `3` quarantined
@@ -140,7 +140,7 @@ The number to read first is not the score. It is each survivor's evidence:
 - **no-coverage**: no test runs that code. It is left out of the score and reported on its own.
 - **error**: no verdict could be had. It counts as neither a kill nor a survivor.
 - **timeout-killed**: the change ran past its time budget and BC confirmed it stopped the session. It
-  is the weakest kind of kill. This only happens with `--stop-hung-sessions` (or `stopHungSessions` in
+  is the weakest kind of kill. On `bcdev` this only happens with `--stop-hung-sessions` (or `stopHungSessions` in
   the config), which you may set only on a server whose owner agreed. Without it, a mutant that runs
   past its budget quarantines the run (exit `3`).
 

@@ -1028,7 +1028,7 @@ server, so a survivor from an earlier batch is refused as `batch-not-installed`.
 ### Running verify (guidance)
 
 Verify works on `bcdev` only, and the server must have the control app that comes with this LethAL (with an older one a run
-still scores, but verify refuses `dependency-unreadable`). It prints one JSON object on stdout and its progress on stderr. The
+still scores but records no test digests, and verify refuses that run as `source-predates-verify`: publish the control app, then run again). It prints one JSON object on stdout and its progress on stderr. The
 ids are checked when verify runs, not when the argv is parsed, so a wrong id is exit `6` with
 `malformed-request` rather than a usage error (exit `1`). Each call that runs at least one survivor
 publishes the test app once. **The test project IS published, and it stays installed afterwards**:
@@ -1708,7 +1708,7 @@ Stated so a consumer does not read an absence as a finding.
   is stopped at the limit, the rest of its codeunit is not run, so a hung mutant costs one limit.
 - On bcdev, a test that opens a `TestPage` cannot be scored, and on the default path one such test can hang
   and quarantine the whole run. The report names the refusal rather than guessing at a verdict.
-- A mutant that never terminates is recorded as an unmeasured error, not scored. AL cannot preempt
+- On bcdev, a mutant that never terminates is recorded as an unmeasured error, not scored. AL cannot preempt
   a running loop, so on the default path (`--stop-hung-sessions` off) it strands its tier and every
   mutant queued behind it is left unmeasured too. **This is the one limit that costs you a whole
   run rather than one verdict**, so the shapes that can cause it are named below.
