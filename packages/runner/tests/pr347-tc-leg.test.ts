@@ -325,7 +325,7 @@ describe("R1522: a leg whose refused test is served says that it has no subject"
     expect(at).toBeGreaterThan(0);
     expect(fails).toBeGreaterThan(at);
     expect(fails).toBeLessThan(
-      itest.indexOf('checkGateWarnings("al-runner-v3", leg, gateWarnings)'),
+      itest.indexOf('checkGateWarnings("al-runner-v3", leg, gateWarnings, process.env, pinned)'),
     );
   });
 });

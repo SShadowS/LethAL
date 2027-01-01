@@ -3374,6 +3374,18 @@ describe("§5 the row decoder", () => {
     notRun: false,
     ...o,
   });
+  // Red: keep al-runner's mark on a pass only: a test that failed on the nearest .NET version is then not in the report.
+  test("R1590: al-runner's `flagged` stays on a pass, a fail and a row that was not run; without it there is none", () => {
+    for (const o of [
+      { status: "pass" as const },
+      { status: "fail" as const, message: "Assert.AreEqual failed." },
+      { status: "error" as const, notRun: true, message: "NotRun: something" },
+    ]) {
+      expect(v3RowVerdict(r, row({ ...o, flagged: true }), 3, 10, undefined).flagged).toBe(true);
+      expect(v3RowVerdict(r, row(o), 3, 10, undefined).flagged).toBeUndefined();
+    }
+  });
+
   test("R956: a refusal for a missing license names alRunnerV3.license; another refusal does not", () => {
     const refuse = (message: string) =>
       v3RowVerdict(r, row({ status: "error", notRun: true, message }), 3, 10, undefined);

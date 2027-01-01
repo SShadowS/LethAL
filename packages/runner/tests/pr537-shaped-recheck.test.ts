@@ -218,6 +218,24 @@ describe("PR-537: the shaped-survivor recheck", () => {
     ]);
   });
 
+  // Red: drop the nested session's notes. Its kills count, so what they rest on must be said.
+  test("R1590: the nested session's note on the nearest .NET version is handed on", async () => {
+    const note = {
+      type: "nearest-dotnet",
+      build: "28.1.2.3",
+      dotnet: "8",
+      usedBuild: "28.1.2.9",
+    } as const;
+    const { emitted } = await run(
+      [BASELINE, scored("M1", "survived", ["Pair Tests.First"])],
+      () => ({
+        ...nested([row("M1")]),
+        nearestDotnet: [note],
+      }),
+    );
+    expect(emitted.filter((e) => e.type === "nearest-dotnet")).toEqual([note]);
+  });
+
   // Red: take `mutant-scored` rows only.
   test("R1505: a survivor carried by --resume is a target as a scored one is; a carried kill or an unshaped one is not", async () => {
     const { summary, emitted } = await run(

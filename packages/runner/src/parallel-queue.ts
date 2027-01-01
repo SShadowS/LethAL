@@ -118,6 +118,7 @@ export function splitBackend(owner: ExecutionBackend, lane0: ExecutionBackend): 
     // that scored the mutant; forwarding it to lane 0 would walk on another lane's daemon. A caller
     // holding this view sees an absent method, which means no walk.
     baselineNote: () => owner.baselineNote?.(),
+    nearestDotnet: () => owner.nearestDotnet?.(), // R1590: the owner reads every lane's stderr
   };
 }
 

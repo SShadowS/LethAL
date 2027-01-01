@@ -141,7 +141,7 @@ const describeRow = (r: ComparableRow): string =>
 
 /**
  * Differences between a daemon answer and a fresh process's answer for ONE codeunit, per test:
- * status, notRun, the fail text (NOT `flagged`: serve cannot report it, R949), and the exact per-test coverage set (and the whole
+ * status, notRun, the fail text (NOT `flagged`: older builds leave it out of serve rows, R949), and the exact per-test coverage set (and the whole
  * call's). Empty: they agree. Durations are not compared (a warm daemon is faster by design; the
  * budget rule handles that).
  * PR-115: `wholeCall: false` (a codeunit sliced out of a batch, whose top level is the union of its
@@ -168,7 +168,7 @@ export function compareBaselineAnswers(
     const fields = [
       ...(a.status !== b.status ? ["status"] : []),
       ...(a.notRun !== b.notRun ? ["notRun"] : []),
-      // R949: `flagged` is never compared: serve rows cannot carry it (upstream issue 7954).
+      // R949: `flagged` is never compared: older builds leave it out of serve rows (upstream issue 7954).
       ...(textOf(a) !== textOf(b) ? ["failText"] : []),
     ];
     if (fields.length > 0) {

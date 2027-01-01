@@ -6,6 +6,7 @@
 import { refusedReachedTests } from "../src/al-runner-v3-backend";
 import { LEDGER_WHY } from "../src/changed-tests-ledger";
 import type { ChangedTestsRecord } from "../src/changed-tests-report";
+import { MAY_REACH } from "../src/changed-tests-run";
 import { type UnjudgedCounts, survivorMark } from "../src/not-run-survivors";
 import type { SessionReport } from "../src/report";
 import { UNSURE } from "../src/survivor-doubt";
@@ -187,9 +188,16 @@ export const CT_FULL_TABLE: Rows = {
 /** `Red`'s mutants are errors: the only test that covers them does not pass. The ledger gives the error's own text as the reason. */
 const RED_WHY = `not judged: mutant covered by test(s) that did not pass at baseline (${OLD_KILLER.Red}), and by no passing test that this run uses for it`;
 
-/** What becomes of each older kill that is not held, in both later sessions. */
+/**
+ * What becomes of each older kill that is not held, in both later sessions. R1588: `Weaker`'s 5 stay lost although E1 does not
+ * pass, because E1 stands in another codeunit than their killer B1, and nothing says that it reaches `Weaker`: its lines
+ * now are all known. It is changed, so it is named beside them.
+ */
 const OLDER: Rows = {
-  ...rows(sitesOf("Weaker", true), `not-killed, then by ${OLD_KILLER.Weaker}`),
+  ...rows(
+    sitesOf("Weaker", true),
+    `not-killed (beside: ${OLD_KILLER.Red}), then by ${OLD_KILLER.Weaker}`,
+  ),
   ...rows(
     sitesOf("Stronger", true),
     `killed by ${OLD_KILLER.Stronger}, then by ${OLD_KILLER.Stronger}`,
@@ -197,10 +205,12 @@ const OLDER: Rows = {
   ...rows(sitesOf("Doubt", true), `in doubt, then by ${OLD_KILLER.Doubt}`),
   ...rows(sitesOf("Red", true), `not known: ${RED_WHY}, then by ${OLD_KILLER.Red}`),
 };
+/** R1588: E1 is a changed test that does not pass, so it stands beside every "not-killed": what it decides is not known. */
+const NOT_KILLED = `not-killed (note: ${MAY_REACH}${OLD_KILLER.Red})`;
 /** The older survivors that a changed test reaches: `Red`'s only test does not pass, and A did not change. */
 const ANSWERS: Rows = {
-  ...rows(sitesOf("Weaker", false), "not-killed"),
-  ...rows(sitesOf("Stronger", false), "not-killed"),
+  ...rows(sitesOf("Weaker", false), NOT_KILLED),
+  ...rows(sitesOf("Stronger", false), NOT_KILLED),
   // 11 takes this branch: the new test's kill, and no older one.
   [LARGE]: "killed by Changed C Tests.C2_Large",
   ...rows(sitesOf("Doubt", false), "in doubt"),
@@ -373,7 +383,7 @@ export function judgeCtChanged(
           (x) =>
             [
               siteOf(x),
-              `${x.now}${x.by !== undefined ? ` by ${x.by}` : ""}${x.note !== undefined ? ` (note: ${x.note})` : ""}${was(x)}`,
+              `${x.now}${x.by !== undefined ? ` by ${x.by}` : ""}${x.redTests !== undefined ? ` (beside: ${x.redTests.join(", ")})` : ""}${x.note !== undefined ? ` (note: ${x.note})` : ""}${was(x)}`,
             ] as const,
         ),
         ...older.inDoubt.map((x) => [siteOf(x), `${doubtOr(x.why)}${was(x)}`] as const),

@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**37 of 1553 records have work left (`tracked: PR-NNN` names the coord task).**
+**37 of 1555 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -516,8 +516,10 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1584** · The merged report did not name the dependency packages that differ between the al-runner run and the BC run · [R1584.md](docs/roadmap/R1584.md) · done (90560a3bd)
 - **R1585** · When al-runner cannot run .NET, the report does not say why the tests were refused or what to do · [R1585.md](docs/roadmap/R1585.md) · done (50ac69194)
 - **R1587** · A run that is killed during the final recheck loses its whole report, and the store calls the run finished · [R1587.md](docs/roadmap/R1587.md) · done (11c22d58c4f6a29e9e734d9b5b32fbd04cd9eeb7)
-- **R1588** · `--changed-tests` can answer "not known" with the wrong test names for a mutant in a trigger · [R1588.md](docs/roadmap/R1588.md) · tracked: PR-1027
+- **R1588** · `--changed-tests` can say LOST or "not reached" although a test that did not pass may reach the mutant · [R1588.md](docs/roadmap/R1588.md) · done (8a52d376a)
+- **R1590** · The next al-runner runs .NET tests with the nearest known .NET version, and the report does not say so · [R1590.md](docs/roadmap/R1590.md) · tracked: PR-1031
 - **R1591** · al-runner v3: a test that times out without a mutant ended the whole run; now it is left out and the run goes on · [R1591.md](docs/roadmap/R1591.md) · tracked: PR-1032
+- **R1592** · al-runner: two procedures whose `#if` arms swap names read `no-coverage` without a mark, although a passing test runs them · [R1592.md](docs/roadmap/R1592.md) · closed 2027-01-01 — a stated limit: 0 known sites, and each small fix tried had side effects on other mutants…
 
 ## Product gaps a real project hits
 

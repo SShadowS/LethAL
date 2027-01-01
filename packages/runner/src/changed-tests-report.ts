@@ -42,7 +42,7 @@ export interface ChangedTestsTest {
 
 export interface ChangedTestsLeftSite {
   readonly site: ChangedTestsSite;
-  /** `unknown-reach`: coverage cannot tell. `not-reached-changed`: new or changed code no changed test reaches.
+  /** `unknown-reach`: coverage cannot tell. `not-reached-changed`: new or changed code no changed test that passes reaches.
    *  `probe-missed`: left out by the plan, and the run's baseline says a changed test reaches it. */
   readonly why: "unknown-reach" | "not-reached-changed" | "probe-missed";
 }
@@ -98,7 +98,10 @@ export interface ChangedTestsAnswered {
   readonly answer: "killed" | "not-killed" | "not-reached" | "not-known";
   /** With `not-known`. */
   readonly why?: string;
-  /** With `not-killed`: what LethAL marks the survivor with. It does not take the answer away. */
+  /**
+   * With `not-killed`: what LethAL marks the survivor with, and the changed tests that did not pass (R1588). It does not take
+   * the answer away.
+   */
   readonly note?: string;
   /** `Codeunit.Method`; with `killed`. */
   readonly killingTest?: string;
@@ -289,6 +292,7 @@ export function foldChangedTests(a: {
   const names = (of: (c: ChangedTestsChecked) => readonly string[]) =>
     [...new Set(checks.flatMap(of))].sort();
   const left = new Map(checks.flatMap((c) => c.left).map((l) => [l.site.mutantCode, l]));
+  const edited = new Set([...planned.changed.map((t) => t.test), ...planned.added]);
   const answers = a.answers.map(({ batchIndex, answer }): ChangedTestsAnswered => {
     const why = takenBack.get(batchIndex);
     return why === undefined || answer.answer === "not-known"
@@ -317,6 +321,7 @@ export function foldChangedTests(a: {
                 : undefined,
             apart: apartOf(planned),
             checks: a.checks.map((c) => ({ rows: c.rows, stands: stands(c) })),
+            editedRed: names((c) => c.notGreen).filter((t) => edited.has(t)),
             outcomes: a.outcomes,
             answeredKilled: new Map(
               answers
@@ -340,7 +345,7 @@ export function changedTestsPlanLine(p: ChangedTestsPlanned): string {
 }
 
 const LEFT_TEXT: Readonly<Record<ChangedTestsLeftSite["why"], string>> = {
-  "not-reached-changed": "in new or changed code that no changed test reaches",
+  "not-reached-changed": "in new or changed code that no changed test that passes reaches",
   "unknown-reach": "coverage cannot tell whether a changed test reaches it",
   "probe-missed":
     "a changed test reaches it in the baseline, and did not in the first run of the tests",
@@ -495,12 +500,12 @@ function markedLine(what: string, rows: ReadonlyArray<{ readonly note?: string }
   return first === undefined
     ? []
     : [
-        `  ${notes.length} of those ${what} have a mark beside them (the JSON report has each row's note). The first: ${first}`,
+        `  ${notes.length} of those ${what} have a note beside them (the JSON report has each row's note). The first: ${first}`,
       ];
 }
 
 const lostLine = (r: ChangedTestsSettledRow): string =>
-  `    ${r.mutants.join(", ")} ${place(r)}${killerOf(r)}${r.now === "not-reached" ? "; no test reaches it now" : ""}${r.redTests !== undefined ? `; ${r.redTests.join(", ")} covers it and does not pass now, so it may kill it once it passes` : ""}${r.note !== undefined ? `; marked ${marks(r.note)}` : ""}`;
+  `    ${r.mutants.join(", ")} ${place(r)}${killerOf(r)}${r.now === "not-reached" ? "; no test that passes reaches it now" : ""}${r.note !== undefined ? `; marked ${marks(r.note)}` : ""}${r.redTests !== undefined ? `; did not run to its end, so whether it reaches the mutant is not known: ${r.redTests.join(", ")}` : ""}`;
 
 /**
  * What the run decided. `nothing-known`: it asked and got no answer, or a changed test does not pass, or coverage

@@ -120,6 +120,7 @@ import type {
   ServerDependenciesProbe,
   TextSearchDependenciesProbe,
 } from "./doctor";
+import { mergeNearestDotnet } from "./dotnet-refusal";
 import { EnvToolClient, EnvToolError, READS_KEYS, validateEnvToolConfig } from "./env-tool";
 import type { EnvToolBlock, EnvToolConfigSection } from "./env-tool";
 import { EnvToolPublisher } from "./env-tool-publisher";
@@ -4030,6 +4031,11 @@ export function v3NestedMethodRunner(
         phases: events.flatMap((e) =>
           e.type === "phase-left" ? [{ phase: e.phase, elapsedMs: e.elapsedMs }] : [],
         ),
+        nearestDotnet: events.flatMap((e) =>
+          e.type === "nearest-dotnet"
+            ? [{ type: e.type, ...mergeNearestDotnet(undefined, e) }]
+            : [],
+        ), // R1590
         identity: {
           ...(ctx?.runnerBuild !== undefined ? { version: ctx.runnerBuild } : {}),
           ...(ctx?.binarySha256 !== undefined ? { binarySha256: ctx.binarySha256 } : {}),

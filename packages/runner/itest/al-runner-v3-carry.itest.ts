@@ -42,6 +42,7 @@ import { emitFailed, emitPassed, emitSkipped } from "./gate-receipt";
 import {
   checkGateWarnings,
   collectWarnings,
+  expectedV3Warnings,
   finishGate,
   gateEndLine,
   nonPassExit,
@@ -171,7 +172,8 @@ async function runArm(
       settleThrown("al-runner-v3-carry", arm, collected);
       throw e;
     });
-    checkGateWarnings("al-runner-v3-carry", arm, collected);
+    const expected = expectedV3Warnings(`al-runner-v3-carry/${arm}`, report.nearestDotnet); // R1590
+    checkGateWarnings("al-runner-v3-carry", arm, collected, process.env, expected);
     return { report, carryOff: backend.carryWalkOffWhy(), order };
   } finally {
     if (was === undefined) Reflect.deleteProperty(process.env, CARRY_WALK_ENV);

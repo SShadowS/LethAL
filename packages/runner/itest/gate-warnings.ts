@@ -9,7 +9,11 @@
  * non-pass (exit 3, a failed receipt), exactly as a baseline record run does.
  */
 import type { EventSubscriber } from "../src/events";
-import { GATE_WARNINGS } from "./gate-expected";
+import {
+  GATE_WARNINGS,
+  LAST_BUILD_WITHOUT_NEAREST_DOTNET,
+  NEAREST_DOTNET_FLAGGED,
+} from "./gate-expected";
 
 export const OBSERVE_WARNINGS_ENV = "LETHAL_ITEST_OBSERVE_WARNINGS";
 
@@ -141,18 +145,67 @@ export function printObserved(gate: string, leg: string, w: WarningCollector): v
   }
 }
 
+/**
+ * R1590: a v3 leg's committed set, for the al-runner build that ran it. A build that prints the nearest-.NET line (the report has
+ * `nearestDotnet`) has `flagged` on its serve rows, so R949's "not known" is not said; and it has the line's own warning exactly
+ * when a test is flagged. The gates run offline, where the line comes at the start.
+ */
+export function expectedV3Warnings(
+  key: string,
+  nearest: { readonly flaggedTests?: readonly string[] } | undefined,
+): readonly string[] | undefined {
+  const committed = GATE_WARNINGS[key];
+  if (committed === undefined || nearest === undefined) return committed;
+  return [
+    ...committed.filter((c) => c !== "al-runner-v3-serve-flagged-unknown"),
+    ...(nearest.flaggedTests?.length !== 0 ? ["al-runner-v3-nearest-dotnet"] : []),
+  ];
+}
+
+/**
+ * R1590: `expectedV3Warnings` believes the report, so these numbers do not: on the last build without the line no session has the
+ * field. On a later one (`current` only moves forward) no session's list is unknown, since a gate session is offline and measures
+ * its own baseline; and each pinned session has as many flagged tests that passed as written down before. `undefined`: as expected.
+ */
+export function nearestDotnetMismatch(
+  leg: string,
+  buildVersion: string | undefined,
+  r: {
+    readonly nearestDotnet?: { readonly flaggedTests?: readonly string[] };
+    readonly baselinePassed?: readonly string[];
+  },
+): string | undefined {
+  const flagged = r.nearestDotnet?.flaggedTests;
+  const passed = new Set(r.baselinePassed);
+  const got =
+    r.nearestDotnet === undefined
+      ? "no nearestDotnet"
+      : `${flagged?.filter((t) => passed.has(t)).length ?? "unknown"} flagged`;
+  const old = buildVersion?.includes(LAST_BUILD_WITHOUT_NEAREST_DOTNET) === true;
+  const pin = NEAREST_DOTNET_FLAGGED[leg];
+  if (!old && pin === undefined && got !== "unknown flagged") return undefined;
+  const want = old ? "no nearestDotnet" : `${pin ?? "a known number of"} flagged`;
+  if (got === want) return undefined;
+  const cache =
+    !old && r.nearestDotnet === undefined
+      ? " Is the .NET version of the gate's BC build now known, for example because a run with downloads on filled the cache? Then nothing is wrong with al-runner."
+      : "";
+  return `${leg}: ${got}, pre-committed ${want} on ${buildVersion ?? "a build with no version"} (R1590).${cache}`;
+}
+
 /** Call after each runSession: assert the leg's set, or print it in observe mode. */
 export function checkGateWarnings(
   gate: string,
   leg: string,
   w: WarningCollector,
   env: NodeJS.ProcessEnv = process.env,
+  expected: readonly string[] | undefined = GATE_WARNINGS[`${gate}/${leg}`],
 ): void {
   if (observeRequested(env)) {
     printObserved(gate, leg, w);
     return;
   }
-  assertGateWarnings(gate, leg, w.codes(), GATE_WARNINGS[`${gate}/${leg}`], w.examples());
+  assertGateWarnings(gate, leg, w.codes(), expected, w.examples());
 }
 
 /**

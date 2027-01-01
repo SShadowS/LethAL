@@ -191,8 +191,14 @@ under `test`, and survivors in codeunits with a once-only setup are not rechecke
 report, not a score: `mutationScore` is null.
 - **Start with `changedTests.older.kills`.** It accounts for every kill of the older run, and `all` is the sum of the
   others:
-  - `lost`: no covering test kills it any more. Strengthen the test. `older.settled` names each one; with `redTests`, a
-    test that covers it does not pass now, and may kill it once it does.
+  - `lost`: no covering test kills it any more. Strengthen the test. `older.settled` names each one. The kill is
+    `notKnown` instead if a test of the killer's codeunit does not pass now, because those tests share variables and run in
+    order, or if a test that does not pass may reach the mutant (R1588). An unchanged test of another codeunit whose coverage
+    is not known counts there only if it covered the mutant in the older run, or in this run's first run of the changed
+    codeunits. A deleted test does not stand in the way: if every test that is left passes and none kills, the kill is
+    `lost`. `lost` can still be wrong in two cases, if a test of that codeunit fails now: the test that killed it was
+    moved to another codeunit and renamed, or it was deleted and its codeunit got a new id and a new name in one go. `redTests` beside a lost kill names changed or new tests that stopped early in other code: whether
+    they reach the mutant is not known, so repair them before you write a new test.
   - `inDoubt`: perhaps lost (R1570). No covering test that passes kills it any more, but a test that al-runner refused runs
     code of its procedure and may still kill it on a BC server. `older.inDoubt` names each one, with the refused tests in
     `why`. Look at them as at the lost ones.
@@ -208,17 +214,18 @@ report, not a score: `mutationScore` is null.
   killed it.
 - **A lost kill does not change the exit code**, as a survivor does not in any run. To fail a CI on one, read the report.
   This exits `1` if a kill was lost or is in doubt, or if the time budget ended the run before it had a plan. It does not
-  fail on `notKnown`:
+  fail on `notKnown`, so it also passes when a test that does not pass hides a lost kill. Repair that test and run again:
 
   ```bash
   jq -e '.changedTests.older.kills | .lost == 0 and .inDoubt == 0' report.json
   ```
 - `changedTests.answers` holds the other mutants the changed tests reach, measured with those tests alone. `not-killed`
-  is not a survivor, because the other tests were not asked.
+  is not a survivor, because the other tests were not asked. If a changed test does not pass, `note` names it
+  beside `not-killed`, and instead of `not-reached` the answer is `not-known`, for that test stopped early (R1588).
 - `changedTests.planned.changed[].kills` of 0 means the older run cannot say whether that test became weaker: it only
   recorded the first test that killed each mutant.
 - `changedTests.planned.plan.left` and `changedTests.checked.left` name mutants it did not measure and why. Those no
-  changed test reaches are only counted (`notReached`).
+  changed test that passes reaches are only counted (`notReached`).
 - With `checked.batches` 0 nothing was checked: there was nothing to measure, so the whole suite did not run, and every
   older kill is not known. The summary says it first, and the exit code is `8`.
 - `changedTests.planned.unseen` names edited code of the test app that no test is seen to reach. If a test does reach it,
@@ -230,7 +237,7 @@ report, not a score: `mutationScore` is null.
   the changed tests did not kill the mutant, and only another codeunit's test was refused.
 - An older kill by time-out is never held, and is not known if its mutant survives now, unless both runs had the same
   `--mutant-timeout-ms`: without it the time limit follows the slowest passing test, so it need not be the same in both
-  runs (R1554). If no test reaches the mutant now, the kill is lost all the same.
+  runs (R1554). If it is known that no test reaches the mutant now, the kill is lost all the same.
 - When the app changed too, the summary says so. Most older kills are then `notKnown`, and a lost one can come from that edit, not
   from a test. Run `--changed-since` for the changed lines; the two flags do not go together. Only a full run settles the rest.
 - Known limit: coverage places triggers by object only, so a kill in a trigger is measured or not known, never held.
@@ -297,6 +304,20 @@ warning `al-runner-v3-dotnet-refused` once per run, with the number of tests for
 
 After you copy the file, start a new run: a `--resume` can keep the old refusals. The file gives only the .NET version. A test that uses one
 of BC's own assemblies also needs that assembly, from a folder in `assemblyProbingPaths`.
+
+**A newer al-runner runs those tests with the nearest .NET version it knows (R1590).** Such a build does not refuse them: it takes the .NET
+version of the nearest BC build it knows, and flags the tests that use .NET. LethAL says it in one line, and the report's `nearestDotnet`
+names both builds and the version. With `downloadDemoData: false` that comes at the start of every such run, also when no test calls .NET;
+otherwise at the first .NET call, which can also be in setup code that runs before the tests.
+- **When a baseline test is flagged:** the report has the caveat `nearest-dotnet-version`, and the run the warning
+  `al-runner-v3-nearest-dotnet`. `nearestDotnet.flaggedTests` names the flagged tests, passed or not. It is an upper limit, because al-runner
+  flags tests for other reasons too. A baseline test that is not in the list did not call .NET there.
+- **When a flagged test failed at baseline:** the .NET version can be the reason. Such a test judges no mutant.
+- **When `flaggedTests` is absent:** al-runner first said it after a baseline. So .NET was called under a mutant, or the baseline is of
+  an earlier run. Then it is not known which tests it concerns.
+- **What it does not say:** which test called .NET only under a mutant. If a baseline test called .NET too, the report does not say that it happened.
+  And a .NET call in setup code flags no test: when no test is flagged, the printed report says that in one plain sentence.
+- **To run with the real version:** give al-runner the missing file, as above, and start a new run.
 
 For the sidecar this means:
 - a sidecar beside the binary that no longer has the sha256 `.gated` recorded stops the run (`al-runner-v3-dotnet-sidecar-changed`),

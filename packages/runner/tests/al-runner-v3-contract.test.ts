@@ -1255,17 +1255,8 @@ describe("R612 serve-keep-reasons: a warn fact that pins V3_SERVE_SAFE_REFUSALS 
         "--dep",
         expect.stringMatching(/login-replay[\\/]login$/),
       ]),
-      // R1585: dotnet-refusal-parses', offline and with a helper that does not exist
-      [
-        ...serveArgv,
-        "--package-cache",
-        "/fake/deps",
-        "--bc-version",
-        BC,
-        "--no-download",
-        "--dotnet-sidecar",
-        expect.stringMatching(/no-dotnet-helper\.dll$/),
-      ],
+      // R1585: dotnet-refusal-parses', offline
+      [...serveArgv, "--package-cache", "/fake/deps", "--bc-version", BC, "--no-download"],
     ]);
     const run = s.requests.filter(
       (q) =>
