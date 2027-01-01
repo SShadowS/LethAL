@@ -402,9 +402,10 @@ describe("R1429: the entries before the first kept refusal stand, the rest goes 
 
   // Red: store the standing entries before the second send.
   test("a stop signal during the second send: the prefetch ends, and nothing of that request is stored", async () => {
-    const { ids, closes, notices, stats, live } = await sent({ rows: M2_REFUSED, stopAt: 1 });
+    const { r, ids, notices, stats, live } = await sent({ rows: M2_REFUSED, stopAt: 1 });
     expect(ids).toHaveLength(2); // the answer that stood in part, and the send that the signal ended
-    expect(closes.map(([reason]) => reason)).toEqual(["stop-signal"]);
+    // A routine close sends no event, so the backend's own count is read.
+    expect(r.b.daemonCloses().byReason.get("stop-signal")).toBe(1);
     expect(notices).not.toContain("al-runner-v3-entries-prefetch-dropped"); // nothing runs live after a stop
     expect([stats.prefetchDropped, stats.keptParts, stats.keptPartEntries]).toEqual([0, 0, 0]);
     // With the signal gone, a verdict has to ask for M0001's first entry again, though it stood.
