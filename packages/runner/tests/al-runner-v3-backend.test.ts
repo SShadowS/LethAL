@@ -4801,14 +4801,22 @@ describe("R609: a test v3 refused MID-RUN keeps the coverage it reached before t
     ]);
   });
 
-  test("R1428: a timeout, and a fail that holds the refusal marker, carry no coverage although v3 gave an entry", async () => {
+  test("R1428: a fail that holds the refusal marker carries no coverage although v3 gave an entry", async () => {
     const message = `Runtime error: ${REFUSAL}`;
     const marked = await runA({ method: "A", status: "fail", message });
     expect(marked.outcome).toBe("error");
     expect(marked.coverage).toBeUndefined();
-    expect(
-      v3BaselineCoverage({ status: "error", notRun: true, message: "Test exceeded 120s timeout." }),
-    ).toBe("none");
+  });
+
+  // Red: in `v3BaselineCoverage` give a time-out "none"; or drop the coverage from `v3RowVerdict`'s time-out.
+  test("R1433: a test stopped at the time limit carries what it reached; with no entry it has no coverage and the run goes on", async () => {
+    const row = { status: "error", notRun: true, message: "Test exceeded 1s timeout." } as const;
+    const v = await runA({ method: "A", ...row });
+    expect(v.outcome).toBe("timeout");
+    expect(v.coverage?.entries).toEqual([
+      { objectType: "Codeunit", objectId: 79000, procedure: "Twice", line: 6 },
+    ]);
+    expect(v3BaselineCoverage(row)).toBe("if-present");
   });
 
   // R1431: the login's and `OnRun`'s lines are under the request's FIRST row, so every other row names it.
@@ -4854,16 +4862,22 @@ describe("R609: a test v3 refused MID-RUN keeps the coverage it reached before t
       c.perTestCoverage[0]?.coverage[0]?.statements.push({ line: 999, hits: 1 });
       return c;
     };
-    for (const rowA of [
-      { method: "A", status: "fail" as const, message: `Runtime error: ${REFUSAL}` },
-      { method: "A", status: "error" as const, notRun: true, message: "Test exceeded 1s timeout." },
-    ]) {
-      const [a, b] = await runRows([rowA, PASS_B], gap);
-      expect(a?.coverage).toBeUndefined();
-      expect(a?.startCoverage?.entries).toContainEqual(A_LINES[0] as never);
-      expect(a?.startCoverage?.namingGaps?.length ?? 0).toBeGreaterThan(0);
-      expect(b?.coverage?.startedBy).toBe("A");
-    }
+    const rowA = { method: "A", status: "fail" as const, message: `Runtime error: ${REFUSAL}` };
+    const [a, b] = await runRows([rowA, PASS_B], gap);
+    expect(a?.coverage).toBeUndefined();
+    expect(a?.startCoverage?.entries).toContainEqual(A_LINES[0] as never);
+    expect(a?.startCoverage?.namingGaps?.length ?? 0).toBeGreaterThan(0);
+    expect(b?.coverage?.startedBy).toBe("A");
+  });
+
+  test("R1433: a first row stopped at the time limit still gives the start lines of the rows after it", async () => {
+    const rowA = { status: "error" as const, notRun: true, message: "Test exceeded 1s timeout." };
+    const out = await runRows([{ method: "A", ...rowA }, PASS_B]);
+    expect(out[1]?.coverage?.startedBy).toBe("A");
+    const starts = startLinesOf(out.map((verdict) => ({ ref: verdict.ref, verdict })));
+    const [start] = [...starts.values()];
+    if (start === undefined || start === "unknown") throw new Error("no start lines");
+    expect(start.entries).toContainEqual(A_LINES[0] as never);
   });
 
   test("R1431: a dropped row that is not the first, or is alone in its request, keeps nothing", async () => {
@@ -5196,17 +5210,6 @@ describe("R609: a test v3 refused MID-RUN keeps the coverage it reached before t
       ],
     });
     await expect(runA({ method: "A", status: "pass" }, none)).rejects.toThrow(/R586 §6/);
-  });
-
-  test("a timeout notRun row stays without coverage", async () => {
-    const v = await runA({
-      method: "A",
-      status: "error",
-      notRun: true,
-      message: "Test exceeded 1s timeout.",
-    });
-    expect(v.outcome).toBe("timeout");
-    expect(v.coverage).toBeUndefined();
   });
 
   test("a refusal-marker row (a fail, not notRun) stays without coverage", async () => {

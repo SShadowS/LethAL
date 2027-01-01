@@ -28,6 +28,7 @@ import {
   type LanesRig,
   OPTS,
   type Req,
+  TIMEOUT_1S,
   allPass,
   cleanRigs,
   lanesRig,
@@ -100,7 +101,12 @@ const bodiesOf = (r: LanesRig) =>
   r.serve.bodies.map(
     (b) =>
       JSON.parse(b) as {
-        entries?: { id: string; test: string; resources: Record<string, string> }[];
+        entries?: {
+          id: string;
+          test: string;
+          resources: Record<string, string>;
+          excludeTestsExact?: string[];
+        }[];
       },
   );
 const idsFile = (r: LanesRig) =>
@@ -267,6 +273,40 @@ describe("PR-918 round 2: the census and the guard check", () => {
     // the guard daemon is replay ON with the caps
     const g = r.serve.requests.find((q) => q.mutants.includes("G1"));
     expect(r.serve.envs[g?.daemon ?? -1]?.[REPLAY]).toBe("1");
+  });
+
+  // Red: drop `exactlyLeftOut` from the guard check's entries: the slow test runs to the limit twice.
+  test("R1433: a test left out at its time limit is left out of the guard check too", async () => {
+    let leftOut = false;
+    const rows = (m: string, cu: number): FakeRow[] =>
+      rowsWith("LETHAL-CENSUS:M0001:END")(m, cu).flatMap((x) =>
+        x.method !== "B"
+          ? [x]
+          : leftOut
+            ? []
+            : [{ ...x, status: "error" as const, notRun: true, message: TIMEOUT_1S }],
+      );
+    const r = await lanesRig({
+      lanes: 0,
+      mutants: ["M0001"],
+      loginReplay: true,
+      loginPreflight: true,
+      rows,
+      serve: { rows, stderr: guardStderr([CU]) },
+    });
+    r.b.baselinePhase(true);
+    await r.b.activate(null);
+    for (const t of r.suite) await r.b.run(t, OPTS);
+    expect(r.b.leaveOutTimeouts(OPTS.timeoutMs).leftOut).toEqual([`Codeunit${CU}.B`]);
+    leftOut = true;
+    await r.b.run(A, OPTS);
+    await r.b.baselinePhase(false, true);
+    await prefetch(r, ["M0001"]);
+    const guard = bodiesOf(r)
+      .flatMap((b) => b.entries ?? [])
+      .filter((e) => /^G\d\|/.test(e.id));
+    expect(guard).toHaveLength(2);
+    for (const e of guard) expect(e.excludeTestsExact).toEqual([`Codeunit${CU}.B`]);
   });
 
   test("when no codeunit replays, the run says replay did nothing", async () => {

@@ -132,6 +132,7 @@ count must equal the number of sites it claims. An unclaimed site, or a count th
 | packages/runner/src/orchestrator.ts | isBcdevClient(cfg.backend.capabilities().kind) | 1 | refuse:bcdev-client-refused-named-mutants | S3: runNamedMutants has no client preflight or refusals |
 | packages/runner/src/orchestrator.ts | cfg.excludeTests.length > 0 && !isBcdev(caps.kind) | 1 | refuse:exclude-test | the client refusal comes first (bcdev-client-refused-exclude-test) |
 | packages/runner/src/orchestrator.ts | if (caps.kind === "al-runner-v3" && workers > 1) | 1 | same-as-bcdev | v3 lanes |
+| packages/runner/src/orchestrator.ts | caps.kind === "al-runner-v3" && | 1 | same-as-bcdev | R1433: only al-runner v3 says what a timed-out test had run; a BC run keeps no such coverage |
 | packages/runner/src/orchestrator.ts | caps.kind === "al-runner-v3" | 1 | new-arm | the collapse is gone: a client run stores its own name |
 | packages/runner/src/orchestrator.ts | ? { kind: "al-runner-v3" } | 1 | same-as-bcdev | the v3 build backend |
 | packages/runner/src/orchestrator.ts | isLocalRunner( | 11 | same-as-bcdev | the client is not a local runner |

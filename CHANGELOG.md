@@ -156,6 +156,14 @@ keep a file of equivalence marks, check each mark against the new report, and th
 
 ### Fixed
 
+- **On al-runner v3, one test that never ends no longer stops the whole run** (R1591). A default run ended before the first mutant, without
+  a report. Now the test is left out after the baseline, the other tests of its codeunit run once more without it, and the run goes on.
+  The warning `baseline-timeout-left-out` names the test and the limit; `--baseline-timeout-ms` raises the limit for a test that is only slow.
+  - **Counts can move in a run with such a test,** also with the one-shot transport. A mutant that the test had reached before the limit, and
+    that no passing test covers, now reads `error` ("not judged") with the test's name. Before, it read `no-coverage`. When a test that
+    al-runner refused reached it too, it reads `no-coverage`, and its note names both tests.
+  - **The score can move for a table trigger that no passing test reached.** Before, LethAL ran all passing tests against it, and it read
+    `survived` or `killed`. Now it reads as above, and neither `error` nor `no-coverage` is in the score.
 - **`--changed-tests` no longer says LOST or "not reached" when a test that did not pass may reach the mutant** (R1588). An older kill
   could read LOST although nobody had tried its killer again, for example when the first test of the codeunit now ran out of time
   or was refused. LOST now needs every test of the killer's codeunit to pass, because those tests share variables and run in order. Else

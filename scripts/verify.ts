@@ -6,6 +6,9 @@
  *                                           #   links to the diff since <ref> (default: merge-base
  *                                           #   with origin/master)
  *   bun scripts/verify.ts runner engine     # PARTIAL: ... `bun test packages/runner packages/engine`
+ *   bun scripts/verify.ts --guards          # GUARDS ONLY: no typecheck, only the tests that read files of this repository
+ *                                           #   (`guardTestFiles`). Run it before a full verify: of 54 red full runs in
+ *                                           #   three weeks, 25 were red only because of such tests
  *
  * Steps: `bun run typecheck`; delete every `packages/*\/dist` IN-PROCESS (so no shell `rm -rf`
  * hook can block it, and stale compiled `*.test.js` cannot cause phantom failures); `bun test`
@@ -124,9 +127,11 @@ export type Env = Record<string, string | undefined>;
 export type VerifyMode =
   | { readonly kind: "full" }
   | { readonly kind: "changed"; readonly ref: string | undefined }
-  | { readonly kind: "packages"; readonly paths: readonly string[] };
+  | { readonly kind: "packages"; readonly paths: readonly string[] }
+  /** `parseArgs` leaves `paths` empty; `runVerify` fills it from `guardTestFiles`. */
+  | { readonly kind: "guards"; readonly paths: readonly string[] };
 
-const USAGE = "usage: verify.ts [--changed[=<ref>] | pkg...]";
+const USAGE = "usage: verify.ts [--changed[=<ref>] | --guards | pkg...]";
 
 export const ALLOW_SNAPSHOT_CREATE = "LETHAL_TEST_ALLOW_SNAPSHOT_CREATE";
 
@@ -153,7 +158,11 @@ export function parseArgs(
   if (argv.length === 0) return { kind: "full" };
   let changed: VerifyMode | undefined;
   const paths: string[] = [];
-  for (const arg of argv) {
+  const guards = argv.includes("--guards");
+  if (guards && argv.length > 1) {
+    throw new VerifyArgsError(`'--guards' stands alone (${USAGE})`);
+  }
+  for (const arg of guards ? [] : argv) {
     if (arg === "--changed" || arg.startsWith("--changed=")) {
       if (changed !== undefined) throw new VerifyArgsError(`'--changed' given twice (${USAGE})`);
       const ref = arg === "--changed" ? undefined : arg.slice("--changed=".length);
@@ -176,6 +185,7 @@ export function parseArgs(
       `a partial verify (${argv.join(" ")}) is refused under ${ci}: CI runs the full suite`,
     );
   }
+  if (guards) return { kind: "guards", paths };
   return changed ?? { kind: "packages", paths };
 }
 
@@ -214,7 +224,7 @@ export function testCommand(
     "test",
     ...(p > 1 ? [`--parallel=${p}`] : []),
     ...(mode.kind === "changed" ? [`--changed=${changedSha}`] : []),
-    ...(mode.kind === "packages" ? mode.paths : []),
+    ...(mode.kind === "packages" || mode.kind === "guards" ? mode.paths : []),
     ...(timeoutMs !== undefined ? [`--timeout=${timeoutMs}`] : []),
     "--reporter=junit",
     `--reporter-outfile=${junitPath}`,
@@ -408,6 +418,38 @@ export function discoverTestFiles(root: string): string[] {
   };
   walk("");
   return found.sort();
+}
+
+const READS_A_FILE =
+  /\b(readFileSync|readFile|readdirSync|createSourceFile)\b|Bun\.file\(|"(ls-files|grep)"/;
+const FROM_THE_REPO = /\bimport\.meta\.|\bREPO|process\.cwd\(\)/;
+
+/**
+ * Left out of `--guards` for their time only: together 155 of its 244 test seconds (measured 2027-01-01). None of them caused one
+ * of the 25 full runs that were red only because of a guard. A slow file missing here costs time, nothing else.
+ */
+export const SLOW_NOT_GUARDS: readonly string[] = [
+  "packages/runner/tests/al-runner-v3-contract.test.ts",
+  "packages/runner/tests/al-runner-v3-entries.test.ts",
+  "packages/runner/tests/orchestrator.test.ts",
+  "packages/runner/tests/pr671-acting-walk.test.ts",
+  "scripts/heat-rule.test.ts",
+  "scripts/heavy-slot-class.test.ts",
+  "scripts/verify.test.ts",
+];
+
+/**
+ * The test files that read files of this repository, by their text: such a test can compare our source, docs or tests with a
+ * list, so a right change that is missing from the list turns it red. Too wide on purpose (a test that reads its own fixture is
+ * in it): a hand-kept list of the guards would be one more list to forget. A guard that reads through its own script
+ * (line-citations, public-text-check) is not found.
+ */
+export function guardTestFiles(root: string): string[] {
+  return discoverTestFiles(root).filter((f) => {
+    if (SLOW_NOT_GUARDS.includes(f)) return false;
+    const text = readFileSync(join(root, f), "utf8");
+    return READS_A_FILE.test(text) && FROM_THE_REPO.test(text);
+  });
 }
 
 /**
@@ -924,7 +966,7 @@ export interface LedgerSelf {
  *   p       the P it ran with
  *   result  pass or fail; `-` on START
  *   failed  the failed-test count, `?` when no summary was read; `-` on START
- *   scope   full, changed or packages
+ *   scope   full, changed, packages or guards
  *   worktree the repo root; tabs and newlines become spaces, and a long one keeps only its tail
  *   pressure `pressureText` read at that event (R616), `-` when none was read; cut to its first
  *            PRESSURE_MAX characters
@@ -1293,6 +1335,8 @@ function scopeOf(plan: TestStepPlan): string {
       return `changed since ${plan.changedSha}`;
     case "packages":
       return `packages: ${plan.mode.paths.map((p) => p.replace(/^packages\//, "")).join(" ")}`;
+    case "guards":
+      return `guards: ${plan.mode.paths.length} test files that read this repository`;
   }
 }
 
@@ -1670,10 +1714,16 @@ export function receipt(
       : `${summary.pass} pass / ${summary.skip} skip / ${summary.fail} fail${rerunText}`;
   const tail = `${guardOff ? " (snapshot guard OFF)" : ""} [${seconds.toFixed(1)} s]`;
   // PR-584 (owner rule 2026-12-01): a run that failed on time across a server1 suspend is VOID: re-run it, never score it.
+  const label =
+    mode.kind === "full"
+      ? "VERIFY FULL"
+      : mode.kind === "guards"
+        ? "GUARDS ONLY"
+        : "VERIFY PARTIAL";
   if (voidBy !== undefined)
-    return `VERIFY ${mode.kind === "full" ? "FULL" : "PARTIAL"}: VOID, re-run it (${counts}; failed on time, and ${voidBy})${tail}`;
-  if (mode.kind === "full") return `VERIFY FULL: ${ok ? "PASS" : "FAIL"} (${counts})${tail}`;
-  return `VERIFY PARTIAL: ${ok ? `PASS, exit ${PARTIAL_PASS_EXIT}` : "FAIL"} (${counts})${tail} -- run \`bun scripts/verify.ts\` with no arguments before submit`;
+    return `${label}: VOID, re-run it (${counts}; failed on time, and ${voidBy})${tail}`;
+  if (mode.kind === "full") return `${label}: ${ok ? "PASS" : "FAIL"} (${counts})${tail}`;
+  return `${label}: ${ok ? `PASS, exit ${PARTIAL_PASS_EXIT}` : "FAIL"} (${counts})${tail} -- run \`bun scripts/verify.ts\` with no arguments before submit`;
 }
 
 /**
@@ -1696,6 +1746,8 @@ export interface VerifyIo extends TestStepIo {
   /** A git command in the repo; throws on a non-zero exit. */
   git(args: string[]): string;
   cleanDist(): string[];
+  /** The files of `--guards` (`guardTestFiles`); read in that mode only. */
+  readonly guardFiles?: () => readonly string[];
   now(): number;
   print(line: string): void;
   /** The R622 ledger; none, no ledger lines. */
@@ -1724,7 +1776,13 @@ export async function runVerify(
     io.print(l);
   };
   const t0 = io.now();
-  const mode = parseArgs(argv, io.packages, io.env);
+  const parsed = parseArgs(argv, io.packages, io.env);
+  const mode: VerifyMode =
+    parsed.kind === "guards" ? { kind: "guards", paths: io.guardFiles?.() ?? [] } : parsed;
+  // `bun test` without a path runs every file, so an empty list must not reach it.
+  if (mode.kind === "guards" && mode.paths.length === 0) {
+    throw new VerifyArgsError("'--guards' found no test file that reads this repository");
+  }
   const { p, why } = parallelism(io.env, io.cores);
   let changedSha: string | undefined;
   if (mode.kind === "changed") {
@@ -1791,17 +1849,21 @@ export async function runVerify(
     return { code: exitCode(mode, code), lines };
   };
 
-  const tc = await io.exec(["bun", "run", "typecheck"], io.env);
-  if (tc.code !== 0) {
-    say(`typecheck: FAIL (exit ${tc.code}), log ${io.log(tc.output)}`);
-    for (const l of tc.output
-      .split(/\r?\n/)
-      .filter((l) => /error TS\d+/.test(l))
-      .slice(0, 30))
-      say(l);
-    return done(1, null);
+  if (mode.kind === "guards") {
+    say("typecheck: not run (--guards)");
+  } else {
+    const tc = await io.exec(["bun", "run", "typecheck"], io.env);
+    if (tc.code !== 0) {
+      say(`typecheck: FAIL (exit ${tc.code}), log ${io.log(tc.output)}`);
+      for (const l of tc.output
+        .split(/\r?\n/)
+        .filter((l) => /error TS\d+/.test(l))
+        .slice(0, 30))
+        say(l);
+      return done(1, null);
+    }
+    say("typecheck: ok");
   }
-  say("typecheck: ok");
   const removed = io.cleanDist();
   say(`clean dist: removed ${removed.length} (${removed.join(", ") || "none present"})`);
   const ci = ciVariable(io.env);
@@ -1940,6 +2002,7 @@ async function main(argv: readonly string[]): Promise<number> {
       readJunit: (p) => (existsSync(p) ? readFileSync(p, "utf8") : ""),
       expectedTestFiles: () => discoverTestFiles(REPO_ROOT),
       cleanDist: () => cleanDist(REPO_ROOT),
+      guardFiles: () => guardTestFiles(REPO_ROOT),
       now: () => Date.now(),
       print: (l) => console.log(l),
       ledger: {
