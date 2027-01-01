@@ -274,6 +274,8 @@ interface FakeRow {
   notRun?: boolean;
   /** R907: al-runner's `flagged` (a pass resting on an unprobed assumption). */
   flagged?: boolean;
+  /** R1601: al-runner's `assumptions`, sent as given: the ids behind `flagged`. LethAL reads none of them. */
+  assumptions?: unknown;
   /** R963: the row has NO `durationMs` of its own (al-runner may omit it). */
   noDuration?: boolean;
 }
@@ -643,6 +645,7 @@ function fakeServe(script: ServeScript = {}) {
             ...(r.message !== undefined ? { message: r.message } : {}),
             ...(r.notRun === true ? { notRun: true } : {}),
             ...(r.flagged !== undefined ? { flagged: r.flagged } : {}),
+            ...(r.assumptions !== undefined ? { assumptions: r.assumptions } : {}),
             ...(entry !== undefined ? { entry } : {}),
           });
           let selected: Set<number>;
@@ -7894,6 +7897,19 @@ describe("R907: --no-client", () => {
     expect(a.flagged).toBe(true);
     expect(b.outcome).toBe("pass");
     expect(b).not.toHaveProperty("flagged");
+  });
+
+  test("R1601: a serve row with an `assumptions` id nobody knows stays flagged", async () => {
+    const assumptions = ["an-id-nobody-knows"];
+    const withIds: RowsFn = (m, cu, d, n) =>
+      allPass(m, cu, d, n).map((row) =>
+        row.method === "A" ? { ...row, flagged: true, assumptions } : row,
+      );
+    const r = await readyRig({ serve: { rows: withIds }, extra: { noClient: true } });
+    await r.b.activate("M0002");
+    const a = await r.b.run(ref("A"), OPTS);
+    expect(a).toMatchObject({ outcome: "pass", flagged: true });
+    expect(await r.b.run(ref("B"), OPTS)).not.toHaveProperty("flagged");
   });
 
   // R-911: under --no-client al-runner refuses a surface it cannot answer with a not-run row; that

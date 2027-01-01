@@ -933,6 +933,41 @@ linuxOnly("T19: the v3 update gate", () => {
       ).toBe(true);
     });
 
+    const SWEPT = (regressed: number, answered: number) =>
+      sweepReportLines(
+        `${SUMMARY_HEAD}\na\tj\t2\t2\t1\t0\t${regressed}\t0\t${answered}\t0\t0\t0\t0\t`,
+        [
+          "family\tid\tcell\tmove\tdepends\tclass before",
+          ...(regressed > 0 ? ["a\t51001\tT M\tregressed\t\tequal"] : []),
+          ...(answered > 0 ? ["a\t51002\tT M\tnewly answered\t\tv3 refused"] : []),
+        ].join("\n"),
+        "/out/candidate/moves.tsv",
+      );
+    const sweptBlock = async (lines: readonly string[] | Error): Promise<string[]> => {
+      await setup();
+      resetMustRead();
+      const { deps } = edgeOf({ outcome: "pass" });
+      expect(await edgeOnce(withSweep(deps, [], lines))).toBe("pass"); // a report: it blocks nothing
+      return mustReadText().split("\n");
+    };
+
+    // Red: leave `read.sweep` unset, or take one kind of line out of `isLoudSweepLine`.
+    test("R1602: the block holds a regression, a wrong answer and a sweep that did not run, each as a !! line", async () => {
+      const both = await sweptBlock(SWEPT(1, 1));
+      expect(both[0]).toBe("MUST READ: the lines marked !!");
+      for (const kind of ["REGRESSION (family sweep): 1", "ANSWERED WRONGLY (family sweep): 1"])
+        expect(both.filter((l) => l.startsWith(`  !! ${kind} cell(s)`))).toHaveLength(1);
+      const died = await sweptBlock(new Error("sweep died"));
+      expect(died).toContain("  !! FAMILY SWEEP FAILED (not run): Error: sweep died");
+    });
+
+    // Red: put every line of the sweep into the block, or print a kind with a count of 0.
+    test("R1602: with no such cell the block says nothing of the sweep", async () => {
+      const lines = SWEPT(0, 0);
+      expect(lines).toHaveLength(1); // the count line stays in the log
+      expect((await sweptBlock(lines)).filter((l) => /family sweep/i.test(l))).toEqual([]);
+    });
+
     // Red: drop the catch's log line (a failed sweep would pass in silence), or let the throw escape.
     test("a sweep that throws is a loud FAILED line, and changes no verdict", async () => {
       await setup();

@@ -57,7 +57,7 @@
  * 5. R1577: `current` moves only onto a build on which legs SC and EM matched too. They run on the candidate before anything
  *    of it is written; one that is missing, not run or `unmeasurable` makes the build `held`.
  * 6. The output ends with one block, `MUST READ`: al-runner's own new `warning:` lines, legs SC and EM, fields the new record
- *    lacks, and where the other log differences are. It is there also when there is nothing to read; only a run that was
+ *    lacks, the family sweep's loud lines (R1602), and where the other log differences are. It is there also when there is nothing to read; only a run that was
  *    killed, or never got its heavy slot, prints none, so a missing block is itself a fault.
  * `--regate <commit>`: gate the CURRENT build at a new LethAL commit; on pass `.gated` takes it.
  * `--back <build folder> --reason <text> --answer <question id>` (R1586): the one way `current` goes backwards, by a person's
@@ -162,7 +162,7 @@ import {
   parsePs,
   slotHeld,
 } from "./corpus-snapshot";
-import { sweepReportLines } from "./family-sweep";
+import { isLoudSweepLine, sweepReportLines } from "./family-sweep";
 import { gatedBuildsReaderTests } from "./gated-builds-readers";
 import {
   MEMORY_RESERVE_GIB,
@@ -1948,17 +1948,18 @@ export async function gateOne(
     // PR-618: the family sweep, the candidate against `current` per cell, on the same builds as the repros. A REPORT: a
     // regression gets a loud line for whoever runs the update to file, and never changes the outcome (the owner's
     // word would be needed to make it block). A sweep that cannot run is logged loudly, never skipped in silence.
+    // R1602: the loud lines stand in the MUST READ block too; there they block nothing either.
     if (candidate && !refresh && outcome !== "infra-fail" && deps.familySweep !== undefined) {
+      let lines: readonly string[];
       try {
         const cur = join(await readlink(join(root, "current")), "al-runner");
         const out = join(root, "family-sweep", `${tag}-${randomUUID().slice(0, 8)}`);
-        for (const l of await deps.familySweep(runBinary, cur, out))
-          await deps.log(`${deps.now()} ${tag}: ${l}`);
+        lines = await deps.familySweep(runBinary, cur, out);
       } catch (err) {
-        await deps.log(
-          `${deps.now()} ${tag}: FAMILY SWEEP FAILED (not run): ${String(err).slice(0, 300)}`,
-        );
+        lines = [`FAMILY SWEEP FAILED (not run): ${String(err).slice(0, 300)}`];
       }
+      read.sweep = lines.filter(isLoudSweepLine);
+      for (const l of lines) await deps.log(`${deps.now()} ${tag}: ${l}`);
     }
     // R632 C, R633 I1: the receipt and the gate's own output (`gate.log`) outlive `work`, beside the
     // outcome they gave, each when it exists. R633 M2: a failed copy is logged and never blocks the

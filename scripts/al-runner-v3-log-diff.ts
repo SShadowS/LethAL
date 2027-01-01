@@ -71,6 +71,8 @@ export interface MustRead {
   diffFile?: string;
   /** What `current`'s record has and the new record lost (`lostFields`). */
   missing?: readonly string[];
+  /** R1602: the family sweep's loud lines (`isLoudSweepLine`). Undefined or empty: nothing to read, and the block says nothing. */
+  sweep?: readonly string[];
   /** How a pass ended. A gate that ended any other way leaves it undefined, and the block says so. */
   end?: { readonly text: string; readonly bad: boolean };
 }
@@ -109,6 +111,7 @@ export function mustReadBlock(
     else if (g.missing.length === 0)
       say(false, "the gate record: every field of current's is there");
     else say(true, `the gate record lost what current's has: ${g.missing.join(", ")}`);
+    for (const l of g.sweep ?? []) say(true, l);
   }
   for (const t of troubles) say(true, t);
   return [`MUST READ: ${something ? "the lines marked !!" : "nothing, all ok"}`, ...out].join("\n");
