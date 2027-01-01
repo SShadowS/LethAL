@@ -564,7 +564,7 @@ export const GATE_WARNINGS: Readonly<Record<string, readonly string[]>> = {
   "al-runner-v3/BT-full": ["baseline-timeout-left-out"],
   "al-runner-v3/BT-resume": ["baseline-timeout-left-out", ...RESUME_REUSED],
   // R1429, leg KP: its app names a platform, as leg SR's, so al-runner says its test data is off; no test needs any.
-  // Predicted, never observed.
+  // Predicted, then observed on 2027-01-01.
   "al-runner-v3/KP-echo": ["al-runner-v3-test-data-off"],
   "al-runner-v3/KP-drop": ["al-runner-v3-test-data-off"],
   // R866: leg ISO's own session runs under --isolate-tests, which says so.

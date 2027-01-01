@@ -831,6 +831,7 @@ The table and the counts were pre-committed in `itest/v3-stopped-alone-leg.ts` b
 - **When al-runner serves that `FindSet`,** the leg reads `held` with "the leg has no subject" (R1522, R1577), and `KP-drop` does not run. Give `ReadNothing` another statement whose refusal is in `V3_SERVE_SAFE_REFUSALS`, and pre-commit its text. It reads so only when that one mutant is killed by its own test and everything else is as pinned; a refusal with another text fails the leg.
 - **Warning sets:** `al-runner-v3-test-data-off` in both. The app names a `platform`, because Company is a system table; no test needs demo data.
 - **Not in the leg:** two workers, a passed .NET helper, and stop groups.
+- **First run, 2027-01-01:** it passed on edge-fae476988 with every figure as pre-committed, in 23 s. It was also shown to fail on that build with the split switched off, with a wrong verdict in an entry that stood, and with the refused entry counted as standing, and to read `held` when the app's statement is one that al-runner serves.
 
 ## `--workers N` (R766 step b)
 
