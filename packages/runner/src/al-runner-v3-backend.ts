@@ -15887,7 +15887,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     for (const [k, pair] of alone) store(k, { ...pair, only: k.ref.method.toLowerCase() });
     // A kill whose test passed alone needs two whole pairs: `sendKillPairOn` sends both when the kill is scored.
     const pairs = kills.filter(
-      (k) => !alone.has(k) && lane.prefetch.unsettledAlone.get(aloneKey(k.mutantId, k.ref)) !== true,
+      (k) =>
+        !alone.has(k) && lane.prefetch.unsettledAlone.get(aloneKey(k.mutantId, k.ref)) !== true,
     );
     // A kill is 4 entries (two groups of echo + codeunit); a pair is never split across chunks.
     // R987: each chunk is cut when it is sent, from the costs measured so far (`groupsThatFit`), over
