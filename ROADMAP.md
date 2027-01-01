@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**37 of 1566 records have work left (`tracked: PR-NNN` names the coord task).**
+**38 of 1567 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -526,6 +526,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1598** · al-runner v3 on edge-fae476988: some tests are still not run because an earlier test of their codeunit drew from a number sequence; the report counts them as not run · [R1598.md](docs/roadmap/R1598.md) · closed 2027-01-01 — a limit: LethAL does not run the earlier tests first, because that costs far too much on…
 - **R1601** · al-runner will name the assumptions behind `flagged`: LethAL reads none of them yet, and no unknown id can hide a flag · [R1601.md](docs/roadmap/R1601.md) · tracked: PR-1048
 - **R1603** · al-runner: GoToKey in a modal page handler on a long descending list is refused, although BC follows one rule at every size measured (60 to 200 rows) · [R1603.md](docs/roadmap/R1603.md) · closed 2027-01-01 — a stated limit of al-runner (#9500): a refusal, never a wrong answer; BC's rule is…
+- **R1607** · al-runner v3 with `LETHAL_V3_REACH_PRUNE=on`: where LethAL's Sleep rule still applies, a mutant that reads `error` with the switch off reads `survived` with it on · [R1607.md](docs/roadmap/R1607.md) · tracked: PR-979
 
 ## Product gaps a real project hits
 
