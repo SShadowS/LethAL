@@ -30,6 +30,9 @@ afterEach(async () => {
 
 /** A refusal after which LethAL does not keep the process. */
 const REFUSED = "NotRun: out-of-scope: the install baseline read resource active-mutant.txt";
+/** One after which it does (`V3_SERVE_SAFE_REFUSALS`). */
+const KEPT =
+  "NotRun: out-of-scope: an outbound HTTP request with no [HttpClientHandler] bound to the test: the runtime never opens a connection (ADR-027)";
 const M = "P9#2";
 // A has three tests: the killer is A2, so a pair of today runs A1 too.
 const CUS: readonly TestCu[] = [{ ...CU_A, tests: ["A1", "A2", "A3"] }, CU_B, CU_C, CU_D];
@@ -237,6 +240,33 @@ for (const steps of [undefined, 2] as const) {
       });
   });
 }
+
+// One request checks two kills alone. Under the first mutant al-runner refuses A2 with a refusal that keeps the process, so
+// what runs behind it is not trusted, though it passes and fails as a kill should.
+// Red: drop `behind` from `checkKillsAlone` (the second kill is then confirmed by its check alone).
+test("a check alone behind a kept refusal in the same answer confirms nothing: one whole pair decides", async () => {
+  const on = await run(
+    {
+      mutant: (m, cu, n) => {
+        if (!isA(cu) || (m !== "P9#1" && m !== M)) return undefined;
+        if (m === M || n !== 2) return aRows("A2");
+        return [
+          pass("A1"),
+          { method: "A2", status: "error", notRun: true, message: KEPT },
+          pass("A3"),
+        ];
+      },
+    },
+    { killCheckAlone: true },
+  );
+  expect(on.line("P9#1")).toEqual(["P9#1 killed A2"]);
+  expect(on.line(M)).toEqual([`${M} killed A2`]);
+  // the premise: both checks were in one request
+  const first = on.checks[0] ?? {};
+  expect([asked(on.rig, first, "P9#1"), asked(on.rig, first, M)]).toEqual([["A:A2"], ["A:A2"]]);
+  expect(on.checks.slice(1).map((q) => asked(on.rig, q, M))).toEqual([["A:"]]);
+  expect(on.stats).toEqual({ sent: 2, confirmed: 0, passed: 0, twice: 0, twiceConfirmed: 0 });
+});
 
 // Its tests run one at a time already, so the pair of today holds the killer alone.
 // Red: drop the `perTest` filter from `checkKillsAlone`.

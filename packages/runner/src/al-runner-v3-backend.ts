@@ -16071,13 +16071,18 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         throw err;
       }
       const used = new Set<CallRows>();
+      // A test that ran behind a kept refusal in this answer confirms nothing: no row of a test alone can show whether the
+      // refusal left something behind (as `tailCall`'s mates, PR-344 S-3).
+      let behindKept = false;
       for (const k of chunk) {
         const id = this.packId(k.ref);
         const none = out.results.get(`${SELECTOR_RESOURCE_NONE}#${k.mutantId}`)?.get(id);
         const m = out.results.get(`${k.mutantId}#m`)?.get(id);
         const under = rowOutcome(m, k.ref);
+        const behind = behindKept;
+        behindKept ||= [none, m].some((c) => c?.rows.some(isKeptRefusalRow) === true);
         // No row: a refusal before it cut the request. Not asked again alone: one whole pair decides, as without the switch.
-        if (none !== undefined && m !== undefined && under === "fail") {
+        if (!behind && none !== undefined && m !== undefined && under === "fail") {
           if (rowOutcome(none, k.ref) === "pass") {
             confirmed.set(k, { seq: out.seq, none, m });
             used.add(none).add(m);
