@@ -12,6 +12,7 @@ import {
 import type {
   BackendCapabilities,
   BackendStatus,
+  CoverageMap,
   ExecutionBackend,
   TestMethodRef,
   TestVerdict,
@@ -20,7 +21,7 @@ import { type ChangedTestsOlder, LEDGER_WHY } from "../src/changed-tests-ledger"
 import { NoTestChangedError } from "../src/changed-tests-older";
 import { WHY } from "../src/changed-tests-plan";
 import { RUN_AGAIN } from "../src/changed-tests-report";
-import { BASELINE_WHY } from "../src/changed-tests-run";
+import { BASELINE_WHY, MAY_REACH } from "../src/changed-tests-run";
 import { exitCodeForError, exitCodeForReport, parseCliConfig } from "../src/cli";
 import type { RunEvent } from "../src/events";
 import { type SessionConfig, runSession } from "../src/orchestrator";
@@ -66,6 +67,14 @@ interface Behaviour {
   /** The line of `Zed` whose mutants it does not kill. */
   readonly spares?: number;
   readonly red?: true;
+  /** What it runs of table `Tab`: the lines of its trigger, or another line of the object. Coverage is then by line. `object`: by object. */
+  readonly table?: "hit" | "touch" | "object";
+  /** Without a mutant: al-runner refuses it part-way, or it runs into the time limit as its codeunit's first test. */
+  readonly ends?: "refused" | "timeout";
+  /** Nobody knows what it ran. */
+  readonly noCoverage?: true;
+  /** The first test of its codeunit, whose lines hold what the codeunit's start ran. */
+  readonly after?: string;
 }
 type Behaviours = Readonly<Record<string, Behaviour>>;
 
@@ -168,20 +177,52 @@ class Stub implements ExecutionBackend {
       does.kills.includes(at) &&
       !(at === "Zed" && active?.startLine === does.spares);
     const fails = does.red === true || kills;
+    const byLine = Object.values(this.does).some((d) => d.table === "hit" || d.table === "touch");
+    const coverage: CoverageMap = {
+      granularity: byLine ? "line" : "procedure",
+      entries: [
+        // By line it enters the procedure and stops above the mutant.
+        ...does.enters.map((procedure) => ({
+          objectType: "Codeunit",
+          objectId: procedure === "Zed" ? 50101 : 50100,
+          procedure,
+          ...(byLine ? { line: 1 } : {}),
+        })),
+        ...this.tableLines(does.table).map((line) => ({
+          objectType: "Table",
+          objectId: 50102,
+          ...(byLine ? { line } : {}),
+        })),
+      ],
+      ...(does.after !== undefined ? { startedBy: does.after } : {}),
+    };
+    // As the v3 backend: a time-out keeps its lines only as the start of the tests after it.
+    if (does.ends === "timeout")
+      return { ref, outcome: "timeout", durationMs: 5, startCoverage: coverage };
+    if (does.ends === "refused")
+      return {
+        ref,
+        outcome: "error",
+        durationMs: 5,
+        failureMessage: "NotRun: out-of-scope: x",
+        operation: "completed-accepted",
+        runnerRow: "runner-refused",
+        coverage,
+      };
     return {
       ref,
       outcome: fails ? "fail" : "pass",
       durationMs: 5,
       ...(fails ? { failureMessage: "no" } : {}),
-      coverage: {
-        granularity: "procedure",
-        entries: does.enters.map((procedure) => ({
-          objectType: "Codeunit",
-          objectId: procedure === "Zed" ? 50101 : 50100,
-          procedure,
-        })),
-      },
+      ...(does.noCoverage === true ? {} : { coverage }),
     };
+  }
+  /** Line 1 is no statement. The probe's build has no mutants, so there a hit is a touch too. */
+  private tableLines(what: Behaviour["table"]): number[] {
+    if (what === undefined) return [];
+    if (what !== "hit") return [1];
+    const at = [...this.byId.values()].filter((m) => m.triggerName !== undefined);
+    return [1, ...at.flatMap((m) => m.reachLine ?? [])];
   }
 }
 
@@ -468,7 +509,7 @@ describe("--changed-tests, a whole session", () => {
     expect(whyHeld(report)).toEqual(Array(held).fill(LEDGER_WHY.buildChanged));
   });
 
-  test("a lost kill that a red test covers: lost, and the red test is named", async () => {
+  test("R1588: no passing test kills it, and a red test covers it: not known, never lost, and the red test is named", async () => {
     const w = await world();
     await w.tests({ T: 2, N: 1 });
     const { report } = await w.run(
@@ -481,10 +522,10 @@ describe("--changed-tests, a whole session", () => {
     );
     const lost = w.full.mutants.filter((m) => m.procedureName === "Lost").length;
     const text = renderConsole(report);
-    expect(text).toContain(`${lost} LOST`);
-    expect(text).toMatch(/App\.Lost .*; Tests 50201\.U covers it and does not pass now/);
+    expect(text).toContain("0 LOST");
+    expect(text).toContain(`${lost} kills not known, ${LEDGER_WHY.mayReach}Tests 50201.U:`);
     // U had killed Held, so nothing says that this kill still holds.
-    expect(report.changedTests?.older?.kills).toMatchObject({ held: 0, lost });
+    expect(report.changedTests?.older?.kills).toMatchObject({ held: 0, lost: 0 });
     expect(text).toContain(`kills not known, ${BASELINE_WHY.red}`);
   });
 
@@ -644,7 +685,7 @@ describe("--changed-tests, a whole session", () => {
     const text = renderConsole(report);
     expect(text).toContain(none);
     expect(text).toContain(`${report.mutants.length} LOST`);
-    expect(text).toContain("; no test reaches it now");
+    expect(text).toContain("; no test that passes reaches it now");
     // Without an old kill to ask for, such a run decided nothing: never exit 0.
     await w.tests({ T: 1, N: 1 });
     await w.third({ New: 1 });
@@ -706,7 +747,7 @@ describe("--changed-tests, a whole session", () => {
       [lost, "LOST"],
       [open, "not killed by the changed tests"],
     ])
-      expect(beside.text).toContain(`  ${n} of those ${what} have a mark beside them`);
+      expect(beside.text).toContain(`  ${n} of those ${what} have a note beside them`);
     expect(beside.text).toContain(`The first: ${near}`);
   });
 
@@ -945,6 +986,13 @@ describe("--changed-tests, a whole session", () => {
       { enters: ["Lost", "Open"], kills: [], red: true },
       "not judged: mutant covered by test(s) that did not pass at baseline (Tests 50200.N), and by no passing test that this run uses for it",
     ],
+    // R1588: the rule for triggers is not for a procedure. There a red test that stopped above the mutant is still named.
+    [
+      "does not reach it in the baseline, and a red changed test enters the procedure, by line",
+      { enters: ["Lost"], kills: [] },
+      { enters: ["Lost", "Open"], kills: [], red: true, table: "touch" },
+      "not judged: mutant covered by test(s) that did not pass at baseline (Tests 50200.N), and by no passing test that this run uses for it",
+    ],
   ])(
     "R1579: a changed test %s: an answer that is not known, and no verdict",
     async (_what, T, N, why) => {
@@ -970,6 +1018,153 @@ describe("--changed-tests, a whole session", () => {
       expect(report.mutants.filter((m) => m.procedureName === "Open")).toEqual([]);
     },
   );
+
+  // The probe places a trigger's mutant by object, the baseline by line. U did not change and is the only passing test
+  // that hits the trigger; T changed. A red test covers it only if it hit the trigger itself; it may reach it when it
+  // touched the table, for it stopped early.
+  const NOTED =
+    "not judged: mutant covered by test(s) that did not pass at baseline (Tests 50200.N), and by no passing test that this run uses for it";
+  const MAYBE = `${MAY_REACH}Tests 50200.N`;
+  const tab = (w: World) =>
+    Bun.write(
+      join(w.projectDir, "Tab.Table.al"),
+      'table 50102 "Tab"\n{\n    fields\n    {\n        field(1; A; Integer) { }\n        field(2; B; Integer) { }\n    }\n\n    trigger OnInsert()\n    begin\n        B := 1;\n    end;\n}\n',
+    );
+  test.each<[string, Behaviour["table"], Behaviour["table"], string, string | undefined]>([
+    ["T and the red N only touch the table", "touch", "touch", "not-known", MAYBE],
+    ["T touches the table, the red N does not", "touch", undefined, "not-reached", undefined],
+    ["T touches the table, the red N hits the trigger", "touch", "hit", "not-known", NOTED],
+    ["T hits the trigger, the red N does not", "hit", undefined, "not-killed", undefined],
+    ["nobody hits the trigger, U too only touches", "touch", "touch", "not-known", MAYBE],
+  ])("R1588: a trigger's mutant, %s", async (what, t, n, answer, why) => {
+    const w = await world();
+    await tab(w);
+    const table = (of: Behaviour["table"]) => (of !== undefined ? { table: of } : {});
+    const U: Behaviour = { enters: ["Held", "Open"], kills: ["Held"], table: "hit" };
+    const T: Behaviour = { enters: ["Lost", "Open"], kills: ["Lost"], table: "touch" };
+    const full = await w.run({ ...BEFORE, T, U });
+    const older = full.report.mutants.filter((m) => m.triggerName !== undefined);
+    expect(older.length).toBeGreaterThan(0);
+    for (const m of older)
+      expect([m.verdict, m.coverageAttribution, m.coveringTests]).toEqual([
+        "survived",
+        "line",
+        ["Tests 50201.U"],
+      ]);
+
+    await w.tests({ T: 2, N: 1 });
+    const N: Behaviour = { enters: ["Lost"], kills: [], red: true, ...table(n) };
+    // Then the line rule itself finds no test, before `--changed-tests` drops one.
+    const now: Behaviour = what.startsWith("nobody") ? { ...U, table: "touch" } : U;
+    const { report } = await w.run(
+      { U: now, N, T: { enters: ["Lost", "Open"], kills: ["Lost"], ...table(t) } },
+      flag,
+    );
+    const answers = report.changedTests?.answers.filter((x) => x.site.file === "Tab.Table.al");
+    expect(answers?.map((x) => [x.answer, x.why])).toEqual(Array(older.length).fill([answer, why]));
+  });
+
+  // Coverage without lines: U covers the table by object, and T no longer touches it in the baseline.
+  test.each<[string, Behaviour["table"], string, string | undefined]>([
+    ["did not touch the table: not named", undefined, "not-reached", undefined],
+    ["touched the table: named, no line says better", "object", "not-known", NOTED],
+  ])(
+    "R1588: a trigger's mutant placed by object, a red test that %s",
+    async (_what, n, answer, why) => {
+      const w = await world();
+      await tab(w);
+      const T: Behaviour = { enters: ["Lost", "Open"], kills: ["Lost"] };
+      const U: Behaviour = { enters: ["Held", "Open"], kills: ["Held"], table: "object" };
+      const older = (await w.run({ ...BEFORE, U })).report.mutants.filter(
+        (m) => m.triggerName !== undefined,
+      );
+      expect(older.length).toBeGreaterThan(0);
+      for (const m of older)
+        expect([m.verdict, m.coverageAttribution, m.coveringTests]).toEqual([
+          "survived",
+          "object",
+          ["Tests 50201.U"],
+        ]);
+
+      await w.tests({ T: 2, N: 1 });
+      const N: Behaviour = { enters: ["Lost"], kills: [], red: true };
+      const does: Record<string, Behaviour> = {
+        U,
+        N: n !== undefined ? { ...N, table: n } : N,
+        T: { ...T, table: "object" },
+      };
+      const { report } = await w.run(does, flag, (method, b) => {
+        if (method === "N" && b.ran.length === 1) does.T = T;
+      });
+      const answers = report.changedTests?.answers.filter((x) => x.site.file === "Tab.Table.al");
+      expect(answers?.map((x) => [x.answer, x.why])).toEqual(
+        Array(older.length).fill([answer, why]),
+      );
+    },
+  );
+
+  // T passes and only touches the table. V, changed too, does not pass, and it ran the trigger or nobody knows.
+  const QUIET: Behaviour = { enters: [], kills: [] };
+  test.each<[string, Behaviour, Behaviour | undefined]>([
+    ["refused after it ran the trigger", { ...QUIET, ends: "refused", table: "hit" }, undefined],
+    [
+      "refused after it ran the trigger, beside a red one that only touches the table",
+      { ...QUIET, ends: "refused", table: "hit" },
+      { ...QUIET, red: true, table: "touch" },
+    ],
+    ["red, and nobody knows what it ran", { ...QUIET, red: true, noCoverage: true }, undefined],
+    [
+      "out of time as the codeunit's first test, after its start ran the trigger",
+      { ...QUIET, ends: "timeout", table: "hit" },
+      undefined,
+    ],
+  ])("R1588: a changed test %s: not known, never not reached", async (_what, V, N) => {
+    const w = await world();
+    await tab(w);
+    const U: Behaviour = { enters: ["Held"], kills: ["Held"], table: "hit" };
+    const T: Behaviour = { ...QUIET, table: "touch" };
+    await w.tests({ V: 1, N: 1, T: 1 });
+    const older = (await w.run({ V: T, N: T, T, U })).report.mutants.filter(
+      (m) => m.triggerName !== undefined,
+    );
+    expect(older.map((m) => m.verdict)).toEqual(older.map(() => "survived"));
+
+    await w.tests({ V: 2, N: 2, T: 2 });
+    const now = V.ends === "timeout" ? { ...T, after: "V" } : T;
+    // With U on the line, V's start lines would add T to U, and T would be run and give an answer.
+    const u: Behaviour = V.ends === "timeout" ? { ...U, table: "touch" } : U;
+    const { report } = await w.run({ V, N: N ?? now, T: now, U: u }, flag);
+    const answers = report.changedTests?.answers ?? [];
+    expect(answers.map((x) => x.site.file)).toEqual(older.map(() => "Tab.Table.al"));
+    expect(answers.map((x) => x.answer)).toEqual(older.map(() => "not-known"));
+    for (const x of answers) expect(x.why).toContain("Tests 50200.V");
+    expect(exitCodeForReport(report)).toBe(4);
+  });
+
+  // The killer T still passes, and the start of its codeunit still runs the code: only the lines are F's.
+  test.each<[string, Behaviour]>([
+    ["runs out of time", { ...QUIET, ends: "timeout", enters: ["Lost"] }],
+    ["is refused", { ...QUIET, ends: "refused", enters: ["Lost"] }],
+  ])("R1588: an older kill whose codeunit's first test %s now is not LOST", async (_what, F) => {
+    const w = await world();
+    await w.tests({ F: 1, T: 1 });
+    const T: Behaviour = { enters: ["Open"], kills: ["Lost"], after: "F" };
+    const U: Behaviour = { enters: ["Held"], kills: ["Held"] };
+    const full = await w.run({ F: { ...QUIET, enters: ["Lost"] }, T, U });
+    const kills = full.report.mutants.filter((m) => m.procedureName === "Lost");
+    expect(kills.length).toBeGreaterThan(0);
+    for (const m of kills)
+      expect([m.verdict, m.killingTest, m.coveredByStart]).toEqual([
+        "killed",
+        "T",
+        ["Tests 50200.T"],
+      ]);
+
+    await w.tests({ F: 1, T: 2 });
+    const { report } = await w.run({ F, T, U }, flag);
+    expect(report.changedTests?.older?.kills.lost).toBe(0);
+    expect(renderConsole(report)).toContain("0 LOST");
+  });
 
   test("a changed test that decides nothing exits 8; one that is red now exits 4", async () => {
     const w = await world();
