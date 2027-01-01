@@ -13779,7 +13779,7 @@ async function runSessionBody(
             });
           }
           const coveringNames = (covering ?? []).map(qualifiedTestName);
-          // R1433: a timed-out test beside a refused one changes nothing here, so confirm on BC still takes the mutant.
+          // R1433: with a timed-out test beside a refused one the row is still R609's, so confirm on BC takes the mutant.
           const notTimedOut = coveringNames.filter((n) => !v3TimedOutThisBatch.has(n));
           if (notTimedOut.length > 0 && notTimedOut.every((n) => v3RefusedThisBatch.has(n))) {
             // R609: every test that reaches it is one al-runner v3 refused. The verdict stays
@@ -14150,8 +14150,8 @@ async function runSessionBody(
               testPageThisBatch,
               v3RefusedThisBatch,
               httpTextThisBatch,
-              // PR-665: only here. The no-coverage call above runs only when every covering test is v3-refused,
-              // so R609's cause always wins there.
+              // PR-665: only here. The no-coverage call above runs only when every covering test is v3-refused
+              // or timed out, and one is refused, so R609's cause always wins there.
               sessionKindMismatch,
               v3TimedOutThisBatch,
             ),

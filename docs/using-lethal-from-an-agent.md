@@ -684,11 +684,12 @@ placeholder), when no other code ran just before it. A lost answer looks the sam
   end, or may only be slow: then `--baseline-timeout-ms` raises the limit.
   - It is in `notRunAtBaseline`, and a survivor that it reached has `unjudged.state` `reached` with its name.
   - A mutant that it had reached and that no passing test covers reads `error`. The note begins with "not judged" and names the test. When a
-    test that al-runner refused reached the mutant too, the row stays `no-coverage`, and its note names both.
+    test that al-runner refused reached the mutant too, the row is `no-coverage`, and its note names both.
   - What the test would have reached after the limit is not known. So a plain `no-coverage` in such a run does not prove that no test gets there.
   - A test that passed first and fails without the left-out one is red at baseline, and the warning names it: it may need what that test does first.
   - Nothing is left out, and there is no such warning, with `"alRunnerV3.transport": "one-shot"`, for a codeunit whose tests each run alone
-    (`--isolate-tests`, or method isolation), and on an al-runner from before 2026-12-02. The test is in `notRunAtBaseline` there too.
+    (`--isolate-tests`, or method isolation), and on an al-runner from before 2026-12-02 or one whose version line LethAL cannot read.
+    The test is in `notRunAtBaseline` there too.
 - **Survivors marked as possibly false (al-runner-v3, R1530).** A `survived` row can be marked for two reasons, and a row can have both:
   - `[v3-refused-test-reached]` in `failureNote`: a refused test, named there, had run code of the mutant's procedure or trigger before its
     refusal, or runs the mutant's statement when alone. `reachedByRefusedTest` counts these rows. LethAL runs a test alone, once and
