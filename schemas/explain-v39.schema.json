@@ -224,7 +224,8 @@
               "bc-reach-prune-sampled",
               "runtime-untested",
               "unjudged-mismatch",
-              "recheck-unfinished"
+              "recheck-unfinished",
+              "nearest-dotnet-version"
             ]
           },
           "interpretation": { "$ref": "#/$defs/interpretation" }

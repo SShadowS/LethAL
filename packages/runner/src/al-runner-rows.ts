@@ -296,7 +296,7 @@ export function verdictFromRunnerTest(
     readonly abortProven?: boolean;
     /** R907: al-runner's `flagged`: a pass that rests on an unprobed assumption. */
     readonly flagged?: boolean;
-    /** R949: the row came from a serve daemon, which cannot report `flagged`: unknown, not false. */
+    /** R949: from a serve daemon whose build may leave `flagged` out of its rows: unknown, not false. */
     readonly flaggedUnknown?: boolean;
   },
   durationMs: number,

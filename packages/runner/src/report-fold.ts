@@ -8,7 +8,13 @@ import { type ChangedTestsRecord, foldChangedTests } from "./changed-tests-repor
 import type { ConfirmGiven, ConfirmRecord } from "./confirm";
 import type { DependencyPackages } from "./dependency-packages";
 import type { DependencyReportSourceRecord } from "./dependency-report-source";
-import { type DotnetCause, dotnetRefusalOf, groupDotnetRefusals } from "./dotnet-refusal";
+import {
+  type DotnetCause,
+  type NearestDotnetNote,
+  dotnetRefusalOf,
+  groupDotnetRefusals,
+  mergeNearestDotnet,
+} from "./dotnet-refusal";
 import type { EquivalenceMark } from "./equivalence-marks";
 import type { PruneAuditReport, RunEvent } from "./events";
 import {
@@ -355,6 +361,8 @@ export interface FoldedReport {
   readonly unjudgedMismatch: readonly UnjudgedMismatch[];
   /** R1461: see `SessionReport.notRunCauses`. Set only on al-runner-v3 with a non-empty `notRunAtBaseline`. */
   readonly notRunCauses?: NotRunCauses;
+  /** R1590: see `SessionReport.nearestDotnet`. */
+  readonly nearestDotnet?: NearestDotnetNote;
   /** R1530: the baseline tests v3 refused. Absent when a refused row does not say whether its reach is stored (an older
    *  stream). The builder reads it only for al-runner-v3. */
   readonly refusedAtBaseline?: RefusedAtBaseline;
@@ -858,6 +866,7 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
   const baselineFlaggedTests = new Set<string>();
   // R949: passes a serve daemon answered: flagged unknown.
   const baselineFlaggedUnknownTests = new Set<string>();
+  let nearestDotnet: NearestDotnetNote | undefined; // R1590
 
   // How many times this run entered the deploy phase — one per batch loop iteration, emitted
   // unconditionally before that batch's deploy attempt (including a failed one), so it counts
@@ -1019,6 +1028,9 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
         break;
       case "unjudged-tests":
         unjudgedEvents.push(e);
+        break;
+      case "nearest-dotnet":
+        nearestDotnet = mergeNearestDotnet(nearestDotnet, e);
         break;
       case "baseline-batch-finished":
         baselineEvents.push(e);
@@ -1820,6 +1832,7 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
       ...(isBcServer(statics.caps.kind) ? bcdevNotRunTests : v3NotRunTests),
     ].sort(),
     ...(notRunCauses !== undefined ? { notRunCauses } : {}),
+    ...(nearestDotnet !== undefined ? { nearestDotnet } : {}),
     ...(refusedNotSaid
       ? {}
       : {

@@ -2092,6 +2092,43 @@
       "additionalProperties": false,
       "required": [
         "type",
+        "build",
+        "dotnet",
+        "usedBuild",
+        "seq"
+      ],
+      "properties": {
+        "type": {
+          "const": "nearest-dotnet"
+        },
+        "build": {
+          "type": "string"
+        },
+        "dotnet": {
+          "type": "string"
+        },
+        "usedBuild": {
+          "type": "string"
+        },
+        "flaggedTests": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "seq": {
+          "type": "number"
+        },
+        "atMs": {
+          "type": "number"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
         "result",
         "seq"
       ],

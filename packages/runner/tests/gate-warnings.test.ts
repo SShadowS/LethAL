@@ -16,8 +16,10 @@ import {
   assertLanesStarted,
   checkGateWarnings,
   collectWarnings,
+  expectedV3Warnings,
   finishGate,
   gateEndLine,
+  nearestDotnetMismatch,
   nonPassExit,
   observeRequested,
   preflightObserve,
@@ -85,6 +87,51 @@ describe("assertGateWarnings", () => {
     expect(() => checkGateWarnings("verify", "run", w, {})).toThrow(
       /lease-renew-unanswered: renew could not be answered: 503; 503/,
     );
+  });
+
+  // Red: hand the committed set on unchanged, or allow the new code without asking for it.
+  test("R1590: a v3 leg's set follows the build: with the nearest-.NET line no unknown flags, and its warning exactly when a test is flagged", () => {
+    const old = "al-runner-v3-serve-flagged-unknown";
+    const own = "al-runner-v3-nearest-dotnet";
+    const leg = "al-runner-v3/CT-app";
+    expect(expectedV3Warnings(leg, undefined)).toEqual([old]);
+    expect(expectedV3Warnings(leg, { flaggedTests: [] })).toEqual([]);
+    expect(expectedV3Warnings(leg, { flaggedTests: ["C.a"] })).toEqual([own]);
+    expect(expectedV3Warnings(leg, {})).toEqual([own]);
+    expect(expectedV3Warnings("al-runner-v3/none", { flaggedTests: ["C.a"] })).toBeUndefined();
+    const w = collectWarnings();
+    w.subscriber(warn(own, "m"));
+    const check = (n: { flaggedTests?: string[] } | undefined) => () =>
+      checkGateWarnings("al-runner-v3", "CT-app", w, {}, expectedV3Warnings(leg, n));
+    expect(check({ flaggedTests: ["C.a"] })).not.toThrow();
+    expect(check({ flaggedTests: [] })).toThrow(own);
+    expect(check(undefined)).toThrow(own);
+  });
+
+  // Red: compare the report with itself only, as `expectedV3Warnings` does.
+  test("R1590: a pinned session's count is held against the number written down before, and the old build has no field", () => {
+    const now = "3.0.0-alpha.18+edge.20261231 (4b95b2943)";
+    const old = "3.0.0-alpha.18+edge.20261230 (aebcadde0)";
+    const report = (...flaggedTests: string[]) => ({
+      nearestDotnet: { flaggedTests },
+      baselinePassed: ["C.a", "C.b", "C.c"],
+    });
+    // A flagged test that did not pass is in the list, and not in the pinned number.
+    expect(nearestDotnetMismatch("RC", now, report("C.a", "C.b", "C.c", "C.failed"))).toBe(
+      undefined,
+    );
+    expect(nearestDotnetMismatch("TC-alone", now, report("C.failed"))).toBeUndefined();
+    expect(nearestDotnetMismatch("RC", now, report())).toContain("0 flagged");
+    expect(nearestDotnetMismatch("TC-alone", now, {})).toContain("no nearestDotnet");
+    expect(nearestDotnetMismatch("TC-alone", now, {})).toContain("filled the cache");
+    expect(nearestDotnetMismatch("RC", undefined, {})).toContain("no nearestDotnet");
+    expect(nearestDotnetMismatch("not pinned", now, report("C.a"))).toBeUndefined();
+    expect(nearestDotnetMismatch("not pinned", now, {})).toBeUndefined();
+    // Red: judge the pinned sessions only: a session that lost its list then expects its own false warning.
+    for (const leg of ["RC", "not pinned"])
+      expect(nearestDotnetMismatch(leg, now, { nearestDotnet: {} })).toContain("unknown flagged");
+    expect(nearestDotnetMismatch("RC", old, {})).toBeUndefined();
+    expect(nearestDotnetMismatch("not pinned", old, report())).toContain("0 flagged");
   });
 
   test("R852: a blip never fails a gate, and the next code along still does", () => {

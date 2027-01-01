@@ -305,6 +305,20 @@ warning `al-runner-v3-dotnet-refused` once per run, with the number of tests for
 After you copy the file, start a new run: a `--resume` can keep the old refusals. The file gives only the .NET version. A test that uses one
 of BC's own assemblies also needs that assembly, from a folder in `assemblyProbingPaths`.
 
+**A newer al-runner runs those tests with the nearest .NET version it knows (R1590).** Such a build does not refuse them: it takes the .NET
+version of the nearest BC build it knows, and flags the tests that use .NET. LethAL says it in one line, and the report's `nearestDotnet`
+names both builds and the version. With `downloadDemoData: false` that comes at the start of every such run, also when no test calls .NET;
+otherwise at the first .NET call, which can also be in setup code that runs before the tests.
+- **When a baseline test is flagged:** the report has the caveat `nearest-dotnet-version`, and the run the warning
+  `al-runner-v3-nearest-dotnet`. `nearestDotnet.flaggedTests` names the flagged tests, passed or not. It is an upper limit, because al-runner
+  flags tests for other reasons too. A baseline test that is not in the list did not call .NET there.
+- **When a flagged test failed at baseline:** the .NET version can be the reason. Such a test judges no mutant.
+- **When `flaggedTests` is absent:** al-runner first said it after a baseline. So .NET was called under a mutant, or the baseline is of
+  an earlier run. Then it is not known which tests it concerns.
+- **What it does not say:** which test called .NET only under a mutant. If a baseline test called .NET too, the report does not say that it happened.
+  And a .NET call in setup code flags no test: when no test is flagged, the printed report says that in one plain sentence.
+- **To run with the real version:** give al-runner the missing file, as above, and start a new run.
+
 For the sidecar this means:
 - a sidecar beside the binary that no longer has the sha256 `.gated` recorded stops the run (`al-runner-v3-dotnet-sidecar-changed`),
   also with `false`: al-runner would load a file that no gate measured. Put the recorded file back, gate the build again, or name a sidecar;

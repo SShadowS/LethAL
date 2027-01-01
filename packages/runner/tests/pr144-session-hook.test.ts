@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -14,6 +15,7 @@ import type {
   TestVerdict,
 } from "../src/backend";
 import { TIME_BUDGET_EXIT_CODE, exitCodeForReport } from "../src/cli";
+import type { NearestDotnet } from "../src/dotnet-refusal";
 import type { RunEvent } from "../src/events";
 import { V3_DAEMON_CHURN_CLOSES } from "../src/mutant-windows";
 import { type SessionConfig, generateMutationSet, runSession } from "../src/orchestrator";
@@ -21,6 +23,7 @@ import { CAVEAT_INTERPRETATIONS, type SessionReport, renderConsole } from "../sr
 import { reportFromRescue, rescueText } from "../src/report-rescue";
 import { ResultsStore } from "../src/store";
 import { type RecheckRequest, recheckSiteKey, shouldRunRecheck } from "../src/withheld-recheck";
+import { conformsTo } from "./helpers/json-schema-subset";
 import { testAppJson } from "./helpers/proven-test-app";
 
 describe("shouldRunRecheck: the decision runSessionBody takes", () => {
@@ -102,6 +105,8 @@ class StubBackend implements ExecutionBackend {
       refuse?: boolean | number;
       /** PR-277: called on each mutant run (1-based), before it answers. */
       onMutantRun?: (n: number, b: StubBackend) => void;
+      /** R1590: said by al-runner; the baseline passes are flagged then. */
+      nearestDotnet?: NearestDotnet;
     } = {},
   ) {}
   private mutantRuns = 0;
@@ -118,6 +123,9 @@ class StubBackend implements ExecutionBackend {
   }
   async closeDaemons(): Promise<void> {
     this.log.push("closeDaemons");
+  }
+  nearestDotnet() {
+    return this.opts.nearestDotnet;
   }
   async runnerBuild(): Promise<{ version: string; binarySha256: string }> {
     return { version: "alrunner 3.0.0-alpha.2 (91253f2d6)", binarySha256: "b".repeat(64) };
@@ -165,6 +173,7 @@ class StubBackend implements ExecutionBackend {
               granularity: "procedure" as const,
               entries: [{ objectType: "Codeunit", objectId: 79000, procedure: "IsOver" }],
             },
+            ...(this.opts.nearestDotnet !== undefined ? { flagged: true as const } : {}),
           }
         : {}),
       ...(opts.coverage === "none"
@@ -811,6 +820,7 @@ describe("R1587: the first report is saved before the recheck, the finished stam
       onEvent?: (e: RunEvent) => void;
       noRecheck?: true;
       rescue?: (runId: number, text: string) => string;
+      nearestDotnet?: NearestDotnet;
     } = {},
   ) {
     const log: string[] = [];
@@ -834,7 +844,11 @@ describe("R1587: the first report is saved before the recheck, the finished stam
             projectDir,
             root,
             store,
-            new StubBackend(log, { serveEntries: true, refuse: 1 }),
+            new StubBackend(log, {
+              serveEntries: true,
+              refuse: 1,
+              ...(o.nearestDotnet !== undefined ? { nearestDotnet: o.nearestDotnet } : {}),
+            }),
           ),
           emit: [(e) => o.onEvent?.(e)],
           ...(o.noRecheck === true ? {} : { recheck }),
@@ -882,6 +896,39 @@ describe("R1587: the first report is saved before the recheck, the finished stam
     expect(final?.report.mutants.length).toBe(first?.report.mutants.length ?? -1);
     expect(final?.report.recheckUnfinished).toBeUndefined();
     expect(final?.report.validity.caveats).not.toContain("recheck-unfinished");
+  });
+
+  // Red: keep the note outside the events, for the final report alone.
+  test("R1590: the nearest .NET version and its caveat are in the first report and in the final one", async () => {
+    const nearestDotnet = { build: "28.1.2.3", dotnet: "8", usedBuild: "28.1.2.9" };
+    const r = await savedRun({ nearestDotnet });
+    expect(r.saved.map((s) => s.kind)).toEqual(["first", "final"]);
+    for (const { report } of r.saved) {
+      expect(report.nearestDotnet).toMatchObject(nearestDotnet);
+      expect(report.nearestDotnet?.flaggedTests?.length).toBeGreaterThan(0);
+      expect(report.validity.caveats).toContain("nearest-dotnet-version");
+      // Red: `NearestDotnetNote extends NearestDotnet`: the published schema then refuses the three fields of the base.
+      const schema = JSON.parse(
+        readFileSync(join(import.meta.dir, "../../../schemas/report-v3.schema.json"), "utf8"),
+      );
+      expect(conformsTo(schema.properties.nearestDotnet, report.nearestDotnet)).toEqual([]);
+    }
+  });
+
+  // Red: drop the nested session's notes. It has an al-runner of its own.
+  test("R1590: a note that only the recheck's session has is in the final report, not in the first", async () => {
+    const note = { type: "nearest-dotnet", build: "28.1.2.3", dotnet: "8", usedBuild: "28.1.2.9" };
+    const warned: string[] = [];
+    const r = await savedRun({
+      nested: () => ({ ...emptyNested, nearestDotnet: [note] }),
+      onEvent: (e) => {
+        if (e.type === "warning") warned.push(e.code);
+      },
+    });
+    expect(r.saved.map((s) => s.report.nearestDotnet?.dotnet)).toEqual([undefined, "8"]);
+    // Red: send the event on without `noteNearestDotnet`: the run then has no warning of it, and stores nothing.
+    expect(warned.filter((c) => c === "al-runner-v3-nearest-dotnet")).toHaveLength(1);
+    expect(r.report?.validity.caveats).toContain("nearest-dotnet-version");
   });
 
   test("no recheck configured: one save, and the stamp after it", async () => {

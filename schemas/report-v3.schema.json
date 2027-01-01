@@ -114,7 +114,8 @@
               "bc-reach-prune-sampled",
               "runtime-untested",
               "unjudged-mismatch",
-              "recheck-unfinished"
+              "recheck-unfinished",
+              "nearest-dotnet-version"
             ]
           }
         },
@@ -2586,6 +2587,32 @@
           }
         },
         "notRecognised": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "nearestDotnet": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "build",
+        "dotnet",
+        "usedBuild"
+      ],
+      "properties": {
+        "build": {
+          "type": "string"
+        },
+        "dotnet": {
+          "type": "string"
+        },
+        "usedBuild": {
+          "type": "string"
+        },
+        "flaggedTests": {
           "type": "array",
           "items": {
             "type": "string"

@@ -335,7 +335,8 @@ import { refuseRetiredV2Report } from "./v2-retired";
  * R1543 (likewise) adds `$.survivors[].mark.memberHash` and `$.survivors[].mark.line`; a row without a hash has no `mark`.
  * R1568 (likewise) adds the optional `$.survivors[].mark.sourceSha256`.
  * R1583 (likewise) adds the optional `$.survivors[].unjudged` and `$.score.survivorsBesideUnrunTests.unjudged`,
- * and the caveat value `unjudged-mismatch`. R1587 (likewise) adds the caveat value `recheck-unfinished`.
+ * and the caveat value `unjudged-mismatch`. R1587 (likewise) adds the caveat value `recheck-unfinished`, and R1590
+ * `nearest-dotnet-version`.
  */
 export const EXPLAIN_SCHEMA_VERSION = 39;
 
