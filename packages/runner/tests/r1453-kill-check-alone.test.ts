@@ -303,10 +303,12 @@ test("a killer that passed alone, and that the walk then measures alone, is no k
     },
   };
   const on = await run(o, { killCheckAlone: true });
-  // the premise: the walk ran a test alone under M (a check alone has two entries a kill), and no whole pair confirmed
-  expect(on.rig.log.filter((r) => r.kind === "alone" && r.groups.length === 1)).toEqual([
-    expect.objectContaining({ groups: [`${M}:?`] }),
-  ]);
+  // the premise: the walk ran A2 alone under M (a check alone has an unmutated entry too), and no whole pair confirmed
+  const walked = on.rig.serve.bodies
+    .map((b) => JSON.parse(b) as Record<string, unknown>)
+    .filter((q) => q.entries !== undefined && asked(on.rig, q, "NONE").length === 0)
+    .map((q) => asked(on.rig, q, M));
+  expect(walked).toContainEqual(["A:A2"]);
   expect(on.stats.twice).toBe(0);
   expect(on.line(M)[0]).toStartWith(`${M} error`);
   expect(on.notes.join(" ")).toContain("kill-check-incomplete: ");
