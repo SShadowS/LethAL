@@ -559,6 +559,9 @@ export const GATE_WARNINGS: Readonly<Record<string, readonly string[]>> = {
   "al-runner-v3/CT-full": ["al-runner-v3-serve-flagged-unknown"],
   "al-runner-v3/CT-tests": ["al-runner-v3-serve-flagged-unknown"],
   "al-runner-v3/CT-app": ["al-runner-v3-serve-flagged-unknown"],
+  // R1591, leg BT: one test reaches the time limit at baseline; the resume takes the stored baseline. Predicted, never observed.
+  "al-runner-v3/BT-full": ["baseline-timeout-left-out"],
+  "al-runner-v3/BT-resume": ["baseline-timeout-left-out", ...RESUME_REUSED],
   // R866: leg ISO's own session runs under --isolate-tests, which says so.
   "al-runner-v3/ISO": ["al-runner-v3-isolate-tests"],
   "al-runner-v3/S1E": [],

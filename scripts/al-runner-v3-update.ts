@@ -194,14 +194,25 @@ const PINS_FILE = "packages/runner/src/al-runner-v3-pins.ts";
  * R1258 (PR-518): the files the gate reads its own rules from. When one differs between `.gated`'s `lethalCommit` and
  * this script's HEAD, the gate at `lethalCommit` would judge on the old rule, so `current` is re-gated here first
  * (`gatedWithAllLegs`). Git pathspecs: an entry with `*` is a glob. shortcut: a hand list; a gate input in a NEW file is
- * unseen until added here, so add a file the moment the gate starts reading it.
+ * unseen until added here, so add a file the moment the gate starts reading it. A test holds the list against every file
+ * of `itest/` that the gate imports (R1595), not against `src/`, `scripts/` or the fixtures.
  */
 export const V3_GATE_INPUT_FILES = [
   // the itest, its judge (al-runner-v3-gate.ts), its known tables and every committed v3 baseline
   "packages/runner/itest/al-runner-v3*",
   "packages/runner/itest/alrunner-v3-legs.ts",
+  "packages/runner/itest/v3-*", // the legs with their own app and table: SA, CT, TS, BT, SR's lending sessions (R1595)
   "packages/runner/itest/gate-expected.ts", // GATE_WARNINGS, DBM_FIGURES
   "packages/runner/itest/gate-warnings.ts",
+  // R1595: the tables of more legs, and how every leg compares and reports
+  "packages/runner/itest/layout-fixture.ts",
+  "packages/runner/itest/symbol-fixture.ts",
+  "packages/runner/itest/wrapped-fixture.ts",
+  "packages/runner/itest/fixture-symbols.ts",
+  "packages/runner/itest/mutant-equality.ts",
+  "packages/runner/itest/baseline-guard.ts",
+  "packages/runner/itest/leg-report.ts",
+  "packages/runner/itest/gate-receipt.ts",
   PINS_FILE,
   "packages/runner/src/al-runner-v3-pin.ts",
   "packages/runner/src/al-runner-v3-contract.ts", // V3_SERVE_SAFE_REFUSALS
