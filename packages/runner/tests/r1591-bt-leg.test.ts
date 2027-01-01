@@ -18,6 +18,7 @@ import {
 import { AlRunnerV3EntriesRefusedError } from "../src/al-runner-v3-entries";
 import type { V3BaselineOneShotTimed } from "../src/backend";
 import type { RunEvent } from "../src/events";
+import { V3_MUTANT_STOP_MIN_MS } from "../src/orchestrator";
 import type { SessionReport } from "../src/report";
 import { ResumeBaselineDriftError, ResumeNoGreenBaselineError } from "../src/resume-baseline-drift";
 
@@ -75,7 +76,7 @@ const GOOD: Readonly<Record<BtSession, readonly RunEvent[]>> = {
 };
 const watched = (name: BtSession, events: readonly RunEvent[]) => {
   let stops = 0;
-  const w = btWatch(name, () => {
+  const w = btWatch(name, V3_MUTANT_STOP_MIN_MS, () => {
     stops += 1;
   });
   for (const e of events) w.event(e);
@@ -147,21 +148,30 @@ describe("R1591: leg BT", () => {
   });
 
   test("a left-out test that still runs: the first slow call stops the session and names the possible causes", () => {
-    const events = [...GOOD["BT-full"], request(BT_LIMIT_MS), request(7_000)];
+    // With mutants the test would cost the mutant stop, so half of that is slow.
+    const half = V3_MUTANT_STOP_MIN_MS / 2;
+    const events = [...GOOD["BT-full"], request(half), request(half + 1)];
     expect(watched("BT-full", events).stops).toBe(1);
     const [first] = judge("BT-full", undefined, events);
-    expect(first).toContain("a prefetch request took 5.0 s after Codeunit76650.B was left out");
+    expect(first).toContain(
+      `a prefetch request took ${half / 1000}.0 s after Codeunit76650.B was left out; it must take less than ${half / 1000} s`,
+    );
     expect(first).toContain("or the machine was busy");
     // The second baseline run is a process of its own, without B.
     expect(judge("BT-full", undefined, [...GOOD["BT-full"], process("other", 5_200)])[0]).toContain(
       "a baseline process (other) took 5.2 s",
     );
     // In the resume B is left out from the start, before any warning.
-    expect(watched("BT-resume", [request(5_000)]).stops).toBe(1);
+    expect(watched("BT-resume", [request(BT_LIMIT_MS, "baseline")]).stops).toBe(1);
   });
 
   test("under the limit, and before B is left out, no call is slow", () => {
-    expect(watched("BT-full", [...GOOD["BT-full"], request(BT_LIMIT_MS - 1)]).stops).toBe(0);
+    for (const quick of [
+      request(BT_LIMIT_MS - 1, "baseline"),
+      request(V3_MUTANT_STOP_MIN_MS / 2 - 1, "warmup"),
+      request(V3_MUTANT_STOP_MIN_MS / 2 - 1, "live"),
+    ])
+      expect(watched("BT-full", [...GOOD["BT-full"], quick]).stops).toBe(0);
     // Any process before that has B in it, whatever its reason.
     expect(watched("BT-full", [process("other", 10_100), ...GOOD["BT-full"]]).stops).toBe(0);
   });

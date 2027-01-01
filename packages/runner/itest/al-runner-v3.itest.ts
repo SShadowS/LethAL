@@ -117,6 +117,7 @@ import {
   BASELINE_TIMEOUT_DEFAULT,
   SLIM_OPTIONS,
   type SessionConfig,
+  V3_MUTANT_STOP_MIN_MS,
   runSession,
 } from "../src/orchestrator";
 import { effectiveBuildSymbols } from "../src/preprocessor-symbols";
@@ -2870,8 +2871,8 @@ async function legBT(scratch: string): Promise<void> {
       }),
     );
     let stop: (() => void) | undefined;
-    // A left-out test that still runs costs a whole limit in every request (with mutants 60 s or more): the first is enough.
-    const watch = btWatch(name, () => stop?.());
+    // A left-out test that still runs costs a whole limit in every request: the first is enough.
+    const watch = btWatch(name, V3_MUTANT_STOP_MIN_MS, () => stop?.());
     const r = await session(
       dir,
       b,

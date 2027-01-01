@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**37 of 1557 records have work left (`tracked: PR-NNN` names the coord task).**
+**38 of 1558 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -1605,6 +1605,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1586** · `current` can only go forward: a difference found after an al-runner update has no tested way back to the build before · [R1586.md](docs/roadmap/R1586.md) · done (09ce35313)
 - **R1589** · Leg SA of the v3 gate loses its stopped test on the next al-runner edge: al-runner now serves a number sequence after a row written under AutoRollback · [R1589.md](docs/roadmap/R1589.md) · tracked: PR-1030
 - **R1594** · Nearly half of our red full VERIFYs are red only because a test that compares our own files with a list was not run first · [R1594.md](docs/roadmap/R1594.md) · tracked: PR-1035
+- **R1595** · A changed table of some v3 gate legs did not make the update script gate `current` again, because its list of gate inputs lacked their files · [R1595.md](docs/roadmap/R1595.md) · tracked: PR-1036
 
 ---
 

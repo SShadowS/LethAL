@@ -174,21 +174,30 @@ export interface BtSeen {
   /** The `baseline-timeout-left-out` messages. */
   readonly said: readonly string[];
   /** From the moment B is left out (in the resume: from the start), each request or process that holds B's codeunit. */
-  readonly calls: readonly { readonly what: string; readonly wallMs: number }[];
+  readonly calls: readonly BtCall[];
   /** In the resume, every process that ran a baseline. There must be none. */
   readonly oneShots: number;
 }
+interface BtCall {
+  readonly what: string;
+  readonly wallMs: number;
+  /** From here on it is slow. */
+  readonly slowMs: number;
+}
 
-/** Collects `BtSeen`; `slow` is called once, at the first call that took the limit or longer. Pure but for its own state. */
-export function btWatch(name: BtSession, slow: () => void) {
+/**
+ * Collects `BtSeen`; `slow` is called once, at the first slow call. At baseline al-runner stops a test at `BT_LIMIT_MS`, in the
+ * warm-up and with mutants at `mutantStopMs`. Half of that is slow there: B would cost all of it, and a busy machine little.
+ */
+export function btWatch(name: BtSession, mutantStopMs: number, slow: () => void) {
   const said: string[] = [];
-  const calls: { what: string; wallMs: number }[] = [];
+  const calls: BtCall[] = [];
   let oneShots = 0;
   let out = name === "BT-resume"; // it reads from the store that B is left out
   let told = false;
-  const call = (what: string, wallMs: number) => {
-    calls.push({ what, wallMs });
-    if (wallMs < BT_LIMIT_MS || told) return;
+  const call = (what: string, wallMs: number, slowMs: number) => {
+    calls.push({ what, wallMs, slowMs });
+    if (wallMs < slowMs || told) return;
     told = true;
     slow();
   };
@@ -198,23 +207,28 @@ export function btWatch(name: BtSession, slow: () => void) {
         said.push(e.message);
         out = true;
       } else if (e.type === "serve-request-timed") {
-        if (out) call(`${e.kind} request`, e.wallMs);
+        if (out)
+          call(
+            `${e.kind} request`,
+            e.wallMs,
+            e.kind === "baseline" ? BT_LIMIT_MS : mutantStopMs / 2,
+          );
       } else if (e.type === "baseline-one-shot-timed") {
         oneShots += 1;
-        if (out) call(`baseline process (${e.reason})`, e.wallMs);
+        if (out) call(`baseline process (${e.reason})`, e.wallMs, BT_LIMIT_MS);
       }
     },
     seen: (): BtSeen => ({ said, calls, oneShots }),
   };
 }
 
-/** The calls that took the time limit or longer, although B was left out. */
-export function judgeBtCalls(name: BtSession, seen: BtSeen): readonly string[] {
+/** The slow calls, although B was left out. */
+function judgeBtCalls(name: BtSession, seen: BtSeen): readonly string[] {
   return seen.calls
-    .filter((c) => c.wallMs >= BT_LIMIT_MS)
+    .filter((c) => c.wallMs >= c.slowMs)
     .map(
       (c) =>
-        `${name}: a ${c.what} took ${(c.wallMs / 1000).toFixed(1)} s after ${BT_ENDLESS} was left out; the time limit is ${BT_LIMIT_MS / 1000} s. Possible causes: al-runner still runs the left-out test and hides its row, LethAL did not send the left-out list, or the machine was busy`,
+        `${name}: a ${c.what} took ${(c.wallMs / 1000).toFixed(1)} s after ${BT_ENDLESS} was left out; it must take less than ${c.slowMs / 1000} s. Possible causes: al-runner still runs the left-out test and hides its row, LethAL did not send the left-out list, or the machine was busy`,
     );
 }
 
