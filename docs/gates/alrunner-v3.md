@@ -1253,6 +1253,9 @@ Leg T is judged against the committed alpha.2 baseline with the pinned keys over
   duplicate key, 4 TestPage, and R975's 6 Data Main `OnValidate` rows that read `no-coverage` by line attribution).
 
 ## History
+- 2027-01-01 (R1604: an answer after a kept refusal that holds nothing to compare is not read): **PASS, all 32 legs, at 0cc202f3e on edge-fae476988,** as pre-committed: the new counts in the `serve-entries` line are 0 in
+  all 45 sessions, because no session has a request after a kept refusal. So this gate shows that nothing else moved; it does NOT show the new restart on a real al-runner. The whole log equals that of the full gate
+  before it on the same build, apart from times, memory, random seeds, folder names and headers. Log: `/coord/handoff/PR-1058/gate-v3-0cc202f3e.log`.
 - 2027-01-01 (R1590: the report says when .NET calls ran with the nearest known .NET version): **PASS, all 31 legs, at 6867dd6f7, twice,** as pre-committed (the next entry).
   - On edge-aebcadde0: no session has the field `nearestDotnet`. All 45 reports equal those of the gate for R1588 (below) per mutant, and the warning sets are the old ones.
   - On edge 4b95b2943, run by path and not as `current`: all 45 reports have the field, none with an unknown list. The seven pinned counts are as written down, `dotnet-refusal-parses` reads `matches`, and

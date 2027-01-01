@@ -342,6 +342,63 @@ describe("R1429: the entries before the first kept refusal stand, the rest goes 
     expect(closes).toEqual([["refusal", undefined]]);
   });
 
+  // The kept refusal is in the first entry, so nothing stands and the whole request goes again.
+  // Red: no `closeIfUnkept` on the `kept` fallback (one daemon), or no `resent` on its close.
+  test("R1609: an unkept refusal behind a kept one in a discarded answer closes the daemon", async () => {
+    const { ids, closes, stats } = await sent({
+      compared: true,
+      rows: (m, send, cu) =>
+        cu !== CU
+          ? undefined
+          : m === "M0001"
+            ? [refused("A"), pass("B")]
+            : m === "M0003" && send === 0
+              ? [notRun("A", UNKEPT), pass("B")]
+              : undefined,
+    });
+    expect(ids.map(own)).toEqual([6, 6]);
+    expect(closes).toEqual([["refusal", true]]);
+    expect([stats.daemons, stats.discardedUnkept]).toEqual([2, 1]);
+  });
+
+  // Flagged (B is left out of M0001's and M0002's entries), and M0003's row of A is missing once.
+  // Red: `echoForced` alone at the scan gap's re-send (no echoes: a kept refusal in it could close this daemon too).
+  test("R1609: after a scan gap whose answer held an unkept refusal, the request goes with its echoes on a fresh daemon", async () => {
+    const { ids, closes, stats, timed } = await sent({
+      refs: [A, C2],
+      compared: true,
+      rows: (m, send, cu) =>
+        cu !== CU || send > 0
+          ? undefined
+          : m === "M0001"
+            ? [notRun("A", UNKEPT), pass("B")]
+            : m === "M0003"
+              ? [pass("B")]
+              : undefined,
+    });
+    expect(timed[0]?.discarded).toBe("scan-gap");
+    expect([echoes(ids[0]), own(ids[1]), echoes(ids[1])]).toEqual([0, 6, 3]);
+    expect(closes).toEqual([["refusal", true]]);
+    expect([stats.daemons, stats.discardedUnkept]).toEqual([2, 1]);
+  });
+
+  // Red: mark a timeout's close `resent` too.
+  test("R1609: a timeout in a discarded answer closes the daemon, and its close counts", async () => {
+    const { closes, stats } = await sent({
+      compared: true,
+      rows: (m, send, cu) =>
+        cu !== CU
+          ? undefined
+          : m === "M0001"
+            ? [refused("A"), pass("B")]
+            : m === "M0003" && send === 0
+              ? [{ method: "A", status: "error", message: "Test exceeded 60s timeout." }, pass("B")]
+              : undefined,
+    });
+    expect(closes).toEqual([["timeout", undefined]]);
+    expect([stats.daemons, stats.discardedUnkept]).toEqual([2, 1]);
+  });
+
   // Red: let the second answer's calls replace the mutant's first ones.
   test("the refusal in a mutant's second codeunit: its first one stands and is not run again", async () => {
     const { ids, live, verdicts } = await sent({
