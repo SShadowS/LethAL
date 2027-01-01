@@ -3808,6 +3808,7 @@ class PrefetchState {
   /**
    * R1453 (`LETHAL_V3_KILL_CHECK_ALONE`): the kills whose killing test was checked alone and did not confirm, by mutant and
    * test. None is checked alone again. `true`: the test PASSED under the mutant, so the whole pair must confirm twice.
+   * Kept over this lane's prefetches, until the next layout: cleared, a kill that failed its check could pass an easier one.
    */
   unsettledAlone = new Map<string, boolean>();
   /** R912: the time left of `--time-budget`, set only while this lane's `prefetchMutants` runs. */
@@ -16212,10 +16213,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       )
         throw err;
       // R1453: the live runs below are one check, and this kill needs two, so it ends as an error and not as a kill.
-      if (first || second) {
-        lane.pair = { mutantId, ref, noneVerdict: uncheckedTwice(ref), next: "null" };
-        return;
-      }
+      if (first || second) return this.endUncheckedTwice(lane, mutantId, ref);
       this.notify(
         "al-runner-v3-pair-skipped",
         `[lethal] al-runner-v3-pair-skipped: the kill pair for ${mutantId} was not sent (${err instanceof Error ? `${err.name}: ${err.message.slice(0, 300)}` : String(err)}); the confirm and the reproduction run as live requests (R653).`,
@@ -16233,8 +16231,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       // Cut before the killer's row (a time limit too), or no answer: live runs would complete it, of the killer alone perhaps,
       // and this kill needs two whole pairs.
       for (const c of [none, m]) if (c !== undefined) this.rowsLedger.sweep(c.rows); // R1488
-      lane.pair = { mutantId, ref, noneVerdict: uncheckedTwice(ref), next: "null" };
-      return;
+      return this.endUncheckedTwice(lane, mutantId, ref);
     }
     if (first && confirms) {
       this.aloneChecks.twice += 1;
@@ -16252,6 +16249,12 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       ...(fallback !== undefined ? { fallback } : {}),
       next: "null",
     };
+  }
+
+  /** R1453: a kill that needs two whole pairs and did not get them ends as an error, and counts as a check without an answer. */
+  private endUncheckedTwice(lane: Lane, mutantId: string, ref: TestMethodRef): void {
+    this.countFailedCheck(mutantId, ref);
+    lane.pair = { mutantId, ref, noneVerdict: uncheckedTwice(ref), next: "null" };
   }
 
   /**

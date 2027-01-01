@@ -28,6 +28,8 @@ afterEach(async () => {
   await cleanSessionRigs();
 });
 
+/** A refusal after which LethAL does not keep the process. */
+const REFUSED = "NotRun: out-of-scope: the install baseline read resource active-mutant.txt";
 const M = "P9#2";
 // A has three tests: the killer is A2, so a pair of today runs A1 too.
 const CUS: readonly TestCu[] = [{ ...CU_A, tests: ["A1", "A2", "A3"] }, CU_B, CU_C, CU_D];
@@ -180,8 +182,75 @@ for (const steps of [undefined, 2] as const) {
       expect(broken).toBe(1);
       expect(table).toContain(`${M} killed A2`);
     });
+
+    // Alone, A2 is refused, or reaches its time limit: nothing was checked, so one pair decides, as without the switch.
+    // Red: take a refused row for a pass (two pairs), or for no kill (no pair).
+    for (const [how, message] of [
+      ["is refused alone", REFUSED],
+      ["reaches its time limit alone", TIMEOUT_1S],
+    ] as const)
+      test(`the killer ${how}: one whole pair decides`, async () => {
+        const o = only((cu, n) => {
+          if (!isA(cu)) return undefined;
+          if (n !== 2) return aRows("A2");
+          return [pass("A1"), { method: "A2", status: "error", notRun: true, message }, pass("A3")];
+        });
+        const on = await run(o, { ...more, killCheckAlone: true });
+        expect(on.line(M)).toEqual([`${M} killed A2`]);
+        expect(on.checks.map((q) => asked(on.rig, q, M))).toEqual([["A:A2"], ["A:"]]);
+        expect(on.stats).toEqual({ sent: 1, confirmed: 0, passed: 0, twice: 0, twiceConfirmed: 0 });
+      });
+
+    // A2 passed alone, so it needs two whole pairs, and the request of one of them breaks off.
+    // Red: let live runs or the other pair stand in for the one that broke.
+    for (const [which, at] of [
+      ["first", 2],
+      ["second", 3],
+    ] as const)
+      test(`the request of the ${which} whole pair breaks off: an error, no kill, and nothing more is sent`, async () => {
+        const held: { rig?: SessionRig } = {};
+        let checks = 0;
+        const eofAt = (_n: number, q: Req): boolean => {
+          const names = q.mutants.map((m) => held.rig?.names.get(m) ?? m);
+          if (!names.includes(M) || !names.includes("NONE")) return false;
+          checks += 1;
+          return checks === at;
+        };
+        const rig = await v3SessionRig({
+          procedures: 9,
+          lanes: 2,
+          packEntries: 128,
+          cus: CUS,
+          ...only((cu, n) => (isA(cu) ? (n === 2 ? aRows() : aRows("A2")) : undefined)),
+          serve: { eofAt },
+          config: { ...more, killCheckAlone: true },
+        });
+        held.rig = rig;
+        const table = tableOf(await rig.run(), rig);
+        expect(table.find((l) => l.startsWith(`${M} `))).toStartWith(`${M} error`);
+        expect(checks).toBe(at);
+        expect(rig.b.killCheckAloneStats()).toMatchObject({
+          passed: 1,
+          twice: at - 2,
+          twiceConfirmed: 0,
+        });
+      });
   });
 }
+
+// Its tests run one at a time already, so the pair of today holds the killer alone.
+// Red: drop the `perTest` filter from `checkKillsAlone`.
+test("a codeunit whose tests run one at a time: the switch sends nothing of its own", async () => {
+  const o = only((cu) => (isA(cu) ? aRows("A2") : undefined));
+  const off = await run(o, { isolateTests: true });
+  const on = await run(o, { isolateTests: true, killCheckAlone: true });
+  expect(off.line(M)).toEqual([`${M} killed A2`]);
+  expect(on.table).toEqual(off.table);
+  expect(on.checks.map((q) => asked(on.rig, q, M))).toEqual(
+    off.checks.map((q) => asked(off.rig, q, M)),
+  );
+  expect(on.stats.sent).toBe(0);
+});
 
 describe("LETHAL_V3_KILL_CHECK_ALONE: the scorer names another failing test than the one checked", () => {
   // Mutant 1 is killed by A3 alone, so the kill count puts A3 first for mutant 2, where A2 fails too.
@@ -203,16 +272,18 @@ test("the switch is in the run's fingerprint and its settings, so no resume cros
   const was = process.env.LETHAL_V3_KILL_CHECK_ALONE;
   // One project for every run: its folder is in the fingerprint too, so two projects differ whatever the switch says.
   let first: SessionRig | undefined;
-  const of = async (v: string | undefined) => {
+  const of = async (v: string | undefined, resume?: number) => {
     if (v === undefined) delete process.env.LETHAL_V3_KILL_CHECK_ALONE;
     else process.env.LETHAL_V3_KILL_CHECK_ALONE = v;
     const rig = await v3SessionRig({ cus: CUS, ...(first !== undefined ? { from: first } : {}) });
     first ??= rig;
-    const report = await rig.run();
+    const report = await rig.run(resume !== undefined ? { resume } : {});
     const row = rig.store.db
-      .query("SELECT config_fingerprint AS f FROM runs ORDER BY id DESC LIMIT 1")
-      .get() as { f: string };
-    return { f: row.f, settings: report.v3Settings };
+      .query(
+        "SELECT id, config_fingerprint AS f, runner_build AS build FROM runs ORDER BY id DESC LIMIT 1",
+      )
+      .get() as { id: number; f: string; build: string };
+    return { ...row, settings: report.v3Settings, from: report.resumedFrom?.runId };
   };
   try {
     const off = await of(undefined);
@@ -224,6 +295,13 @@ test("the switch is in the run's fingerprint and its settings, so no resume cros
     expect((await of("")).f).toBe(off.f);
     expect((await of("1")).f).toBe(on.f);
     expect(on.f).not.toBe(off.f);
+    // Red: leave the switch out of `verdictSwitches`. The store lends a verdict only under the same build text.
+    expect(on.build).toContain(" kill-check-alone");
+    expect(off.build).not.toContain("kill-check-alone");
+    // Both ways a resume by number is refused; with the same value it is taken.
+    await expect(of("1", off.id)).rejects.toThrow("none of its verdicts is carried");
+    await expect(of(undefined, on.id)).rejects.toThrow("none of its verdicts is carried");
+    expect((await of("1", on.id)).from).toBe(on.id);
     await expect(of("yes")).rejects.toThrow(/lethal-v3-kill-check-alone-refused/);
   } finally {
     if (was === undefined) delete process.env.LETHAL_V3_KILL_CHECK_ALONE;
