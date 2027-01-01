@@ -16236,6 +16236,9 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         err instanceof AlRunnerV3EntriesRefusedError ||
         err instanceof AlRunnerServerRequestError
       ) {
+        // R1453: the scorer sends a transport failure again as live runs. They are one check, and this kill needs two.
+        if ((first || second) && err instanceof AlRunnerServerRequestError)
+          return this.endUncheckedTwice(lane, mutantId, ref);
         this.countFailedCheck(mutantId, ref);
         // As `liveCall` maps the same throw (a refusal latches).
         const noneVerdict = this.liveFailure(lane, ref, err, monoNow() - started);

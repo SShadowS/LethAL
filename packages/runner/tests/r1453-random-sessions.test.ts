@@ -124,7 +124,7 @@ async function session(seed: number, density: number, killCheckAlone: boolean) {
 for (const [density, from, seeds, least, alone] of [
   [0.12, 100, 4, 20, false],
   [0.35, 200, 4, 20, false],
-  [0.35, 500, 4, 20, true],
+  [0.35, 200, 4, 20, true], // the same seeds: the switch alone may not change how much is left out
 ] as const)
   test(`${seeds} random sessions, a share of ${density} of the answers is no plain pass: two steps${alone ? " with each kill checked alone" : ""} give today's table`, async () => {
     let sent = 0;

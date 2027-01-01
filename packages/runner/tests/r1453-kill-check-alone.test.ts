@@ -205,7 +205,7 @@ for (const steps of [undefined, 2] as const) {
       });
 
     // A2 passed alone, so it needs two whole pairs, and the request of one of them breaks off.
-    // Red: let live runs or the other pair stand in for the one that broke.
+    // Red: let live runs or the other pair stand in for the one that broke (drop `endUncheckedTwice` for a request error).
     for (const [which, at] of [
       ["first", 2],
       ["second", 3],
@@ -328,7 +328,8 @@ test("the switch is in the run's fingerprint and its settings, so no resume cros
     // Red: leave the switch out of `verdictSwitches`. The store lends a verdict only under the same build text.
     expect(on.build).toContain(" kill-check-alone");
     expect(off.build).not.toContain("kill-check-alone");
-    // Both ways a resume by number is refused; with the same value it is taken.
+    // Both ways a resume by number is refused; with the same value it is taken. A finished run is refused before that (R618).
+    first?.store.db.run("UPDATE runs SET finished_at = NULL");
     await expect(of("1", off.id)).rejects.toThrow("none of its verdicts is carried");
     await expect(of(undefined, on.id)).rejects.toThrow("none of its verdicts is carried");
     expect((await of("1", on.id)).from).toBe(on.id);
