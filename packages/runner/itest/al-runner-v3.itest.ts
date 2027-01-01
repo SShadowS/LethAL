@@ -1010,6 +1010,7 @@ async function legED(scratch: string): Promise<void> {
     "echoFallbacksCut",
     "echoFallbacksBatch",
     "echoFallbacksKept",
+    "keptParts",
     "echoKeptStop",
     "echoKeptKeptRefusal",
     "echoKeptSidecar",
