@@ -1211,12 +1211,20 @@ Leg T is judged against the committed alpha.2 baseline with the pinned keys over
   duplicate key, 4 TestPage, and R975's 6 Data Main `OnValidate` rows that read `no-coverage` by line attribution).
 
 ## History
-- 2026-12-31 (R1590, PRE-COMMITTED, no run yet): from edge 4b95b2943 al-runner takes the .NET version of the nearest BC build it knows and prints a line that
+- 2027-01-01 (R1590: the report says when .NET calls ran with the nearest known .NET version): **PASS, all 31 legs, at 6867dd6f7, twice,** as pre-committed (the next entry).
+  - On edge-aebcadde0: no session has the field `nearestDotnet`. All 45 reports equal those of the gate for R1588 (below) per mutant, and the warning sets are the old ones.
+  - On edge 4b95b2943, run by path and not as `current`: all 45 reports have the field, none with an unknown list. The seven pinned counts are as written down, `dotnet-refusal-parses` reads `matches`, and
+    `al-runner-v3-serve-flagged-unknown` appears nowhere. D1 and D1c, which were not pinned, have 21 flagged tests each. Every mutant row and count equals edge-aebcadde0's.
+  - Logs: `/coord/handoff/PR-1031/gate-A-6867dd6f7.log` and `gate-B-6867dd6f7.log`.
+- 2026-12-31 (R1590, the pre-commitment for the entry above): from edge 4b95b2943 al-runner takes the .NET version of the nearest BC build it knows and prints a line that
   says so; the gate runs offline, so every session of BC 28.0.46665.47126 has that line (measured for that build; D1 and D1c run another BC build, for which it is not measured, and they are not pinned). Expected on such a build: `dotnet-refusal-parses` reads `matches` (it now accepts the line together with a flagged
   pass); `al-runner-v3-serve-flagged-unknown` appears in no session; a session with a flagged baseline test has the new warning
   `al-runner-v3-nearest-dotnet`. No session's list of flagged tests is unknown. Seven sessions are pinned by the count of flagged tests that passed at baseline (`NEAREST_DOTNET_FLAGGED`): RC 3, TC-off 7, TC-on 7, TC-alone 0, TS-off 1, TS-2 1,
   xd-d 1. They were counted in the reports of the gate of 4b95b2943, written by a LethAL without this change. No fixture test calls .NET: the flags have other reasons.
   On edge-aebcadde0 no session has the field, and every warning set is the old one. No verdict, count or baseline moves on either build.
+- 2027-01-01 (R1588: LOST and "not reached" in `--changed-tests` beside tests that do not pass): **PASS, all 31 legs, at e69598fee on edge-aebcadde0,** as pre-committed: in `CT-tests` and in `CT-app`, 8 rows
+  each name `E1_Red` (`Weaker`'s 5 lost rows, and the notes of 3 "not killed" answers). Each session's report was kept: every mutant row and warning set equals that of the gate for R1579 (below).
+  Leg SA's test source is new since that gate (R1589), and its result is the same. Log: `/coord/handoff/PR-1027/gate-v3-e69598fee.log`.
 - 2026-12-31 (R1579: the note of a mutant whose only tests did not pass at baseline): **PASS, all 31 legs, at b2d7f56d8 on edge-aebcadde0,** as pre-committed: `Red`'s 5 rows in `CT-tests` and 5 in `CT-app` have the new
   text, and every count of leg CT is the old one. The whole log equals that of the gate for R1585 (below) apart from times, folder names, random seeds
   and the line on the fixtures' `.alpackages` (extracted in a new worktree, verified in the other). Log: `/coord/handoff/PR-1020/gate-v3-b2d7f56d8.log`.
