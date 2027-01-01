@@ -9126,7 +9126,7 @@ async function scoreBatch(scope: BatchScope, input: ScoreBatchInput): Promise<Sc
     emit({
       type: "warning",
       code: "reach-prune-off",
-      message: `[lethal] reach-prune-off: batch ${batchIdx + 1}: ${REACH_PRUNE_ENV}=on left no test out: ${pruneRefusal}`,
+      message: `[lethal] reach-prune-off: batch ${batchIdx}:${REACH_PRUNE_ENV}=on left no test out: ${pruneRefusal}`,
     });
   } else if (scope.reachPrune === true) {
     const pruned = new Map(perMutantTests);

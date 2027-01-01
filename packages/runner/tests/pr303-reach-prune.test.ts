@@ -712,7 +712,7 @@ describe("R1607: a session in which LethAL's Sleep rule applies", () => {
       e.type === "warning" && e.code.startsWith("reach-prune") ? [`${e.code}|${e.message}`] : [],
     );
     expect(said).toEqual([
-      "reach-prune-off|[lethal] reach-prune-off: batch 1: LETHAL_V3_REACH_PRUNE=on left no test out: WHY",
+      "reach-prune-off|[lethal] reach-prune-off: batch 0:LETHAL_V3_REACH_PRUNE=on left no test out: WHY",
     ]);
   });
 
