@@ -13,13 +13,18 @@ import {
   V3_BT_LEG,
   btWatch,
   judgeBt,
+  judgeBtThrown,
 } from "../itest/v3-baseline-timeout-leg";
+import { AlRunnerV3EntriesRefusedError } from "../src/al-runner-v3-entries";
+import type { V3BaselineOneShotTimed } from "../src/backend";
 import type { RunEvent } from "../src/events";
 import type { SessionReport } from "../src/report";
+import { ResumeBaselineDriftError, ResumeNoGreenBaselineError } from "../src/resume-baseline-drift";
 
 type Row = Record<string, unknown>;
+/** LethAL's words, as `r1433-left-out-timeouts.test.ts` pins them on a session. */
 const NOTE =
-  "not judged: every test that covers this mutant is a test that reached the time limit at baseline, without any mutant (Timeout Tests.B)";
+  "not judged: mutant covered by test(s) that reached the time limit at baseline, without any mutant (Timeout Tests.B)";
 
 /** The report row that reads as `says`. */
 const rowOf = (site: string, says: string): Row => {
@@ -61,7 +66,7 @@ const warning = (code = "baseline-timeout-left-out") =>
   }) as RunEvent;
 const request = (wallMs: number, kind = "prefetch") =>
   ({ type: "serve-request-timed", kind, wallMs }) as unknown as RunEvent;
-const process = (reason: string, wallMs: number) =>
+const process = (reason: V3BaselineOneShotTimed["reason"], wallMs: number) =>
   ({ type: "baseline-one-shot-timed", reason, wallMs }) as unknown as RunEvent;
 /** What a good session says: the full run waits for the limit twice before B is left out. */
 const GOOD: Readonly<Record<BtSession, readonly RunEvent[]>> = {
@@ -141,22 +146,42 @@ describe("R1591: leg BT", () => {
     ]);
   });
 
-  test("a left-out test that still runs: the first slow call stops the session and names both possible causes", () => {
+  test("a left-out test that still runs: the first slow call stops the session and names the possible causes", () => {
     const events = [...GOOD["BT-full"], request(BT_LIMIT_MS), request(7_000)];
     expect(watched("BT-full", events).stops).toBe(1);
     const [first] = judge("BT-full", undefined, events);
     expect(first).toContain("a prefetch request took 5.0 s after Codeunit76650.B was left out");
     expect(first).toContain("or the machine was busy");
     // The second baseline run is a process of its own, without B.
-    expect(
-      judge("BT-full", undefined, [...GOOD["BT-full"], process("fallback", 5_200)])[0],
-    ).toContain("a baseline process (fallback) took 5.2 s");
+    expect(judge("BT-full", undefined, [...GOOD["BT-full"], process("other", 5_200)])[0]).toContain(
+      "a baseline process (other) took 5.2 s",
+    );
     // In the resume B is left out from the start, before any warning.
     expect(watched("BT-resume", [request(5_000)]).stops).toBe(1);
   });
 
   test("under the limit, and before B is left out, no call is slow", () => {
     expect(watched("BT-full", [...GOOD["BT-full"], request(BT_LIMIT_MS - 1)]).stops).toBe(0);
+    // Any process before that has B in it, whatever its reason.
+    expect(watched("BT-full", [process("other", 10_100), ...GOOD["BT-full"]]).stops).toBe(0);
+  });
+
+  test("a session that stopped: LethAL's own words come first, then a slow call; any other error stays what it is", () => {
+    const slow = watched("BT-full", [...GOOD["BT-full"], request(60_000, "warmup")]).seen;
+    const quick = watched("BT-full", GOOD["BT-full"]).seen;
+    const refused = new AlRunnerV3EntriesRefusedError("al-runner-v3-entries-warmup-dirty", "B");
+    expect(judgeBtThrown("BT-full", refused, slow)).toMatch(
+      /^BT-full: the run stopped: al-runner-v3-entries-warmup-dirty: B .*; BT-full: a warmup request took 60\.0 s/,
+    );
+    for (const e of [
+      refused,
+      new ResumeBaselineDriftError("x"),
+      new ResumeNoGreenBaselineError("x"),
+      new Error("--resume found no unfinished run"),
+    ])
+      expect(judgeBtThrown("BT-resume", e, quick)).toBe(`BT-resume: the run stopped: ${e.message}`);
+    expect(judgeBtThrown("BT-full", new Error("x"), slow)).toStartWith("BT-full: a warmup request");
+    expect(judgeBtThrown("BT-full", new Error("x"), quick)).toBeUndefined();
   });
 
   test("a session that timed no call, and a resume that ran a baseline, each fail", () => {
@@ -166,5 +191,9 @@ describe("R1591: leg BT", () => {
     expect(
       judge("BT-resume", undefined, [process("cross-check", 900), ...GOOD["BT-resume"]]),
     ).toEqual([expect.stringContaining("the stored baseline was not reused")]);
+    // A slow one: the cause still stands first.
+    expect(
+      judge("BT-resume", undefined, [process("cross-check", 10_100), ...GOOD["BT-resume"]])[0],
+    ).toContain("the stored baseline was not reused");
   });
 });

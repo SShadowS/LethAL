@@ -7303,6 +7303,7 @@ describe("R1258: the gate's own input files (PR-518)", () => {
     expect(v3).toContain("packages/runner/itest/al-runner-v3.itest.ts");
     expect(v3).toContain("packages/runner/itest/al-runner-v3-gate.ts");
     expect(v3).toContain("packages/runner/itest/al-runner-v3.tables.baseline.json");
+    expect(V3_GATE_INPUT_FILES).toContain("packages/runner/itest/v3-*");
     expect(V3_GATE_INPUT_FILES).toContain("packages/runner/itest/gate-expected.ts");
     expect(V3_GATE_INPUT_FILES).toContain("packages/runner/src/al-runner-v3-contract.ts");
   });

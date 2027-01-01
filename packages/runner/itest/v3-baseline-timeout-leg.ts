@@ -4,8 +4,10 @@
  * scratch folder, as leg TS does. Every row here was derived by hand before the first run. No baseline file: the table pins
  * every row. Unlike SA, TC, TS and CT it needs no test that al-runner refuses, so it never reads "no subject".
  */
+import { AlRunnerV3EntriesRefusedError } from "../src/al-runner-v3-entries";
 import type { RunEvent } from "../src/events";
 import type { SessionReport } from "../src/report";
+import { ResumeBaselineDriftError, ResumeNoGreenBaselineError } from "../src/resume-baseline-drift";
 import { differences } from "./v3-changed-tests-leg";
 
 export const V3_BT_LEG = "BT";
@@ -199,8 +201,7 @@ export function btWatch(name: BtSession, slow: () => void) {
         if (out) call(`${e.kind} request`, e.wallMs);
       } else if (e.type === "baseline-one-shot-timed") {
         oneShots += 1;
-        // The cross-check is the first baseline, with B in it. Any other process is the second run, without B.
-        if (e.reason !== "cross-check") call(`baseline process (${e.reason})`, e.wallMs);
+        if (out) call(`baseline process (${e.reason})`, e.wallMs);
       }
     },
     seen: (): BtSeen => ({ said, calls, oneShots }),
@@ -213,8 +214,25 @@ export function judgeBtCalls(name: BtSession, seen: BtSeen): readonly string[] {
     .filter((c) => c.wallMs >= BT_LIMIT_MS)
     .map(
       (c) =>
-        `${name}: a ${c.what} took ${(c.wallMs / 1000).toFixed(1)} s after ${BT_ENDLESS} was left out; the time limit is ${BT_LIMIT_MS / 1000} s. Either al-runner still runs the left-out test and hides its row, or the machine was busy`,
+        `${name}: a ${c.what} took ${(c.wallMs / 1000).toFixed(1)} s after ${BT_ENDLESS} was left out; the time limit is ${BT_LIMIT_MS / 1000} s. Possible causes: al-runner still runs the left-out test and hides its row, LethAL did not send the left-out list, or the machine was busy`,
     );
+}
+
+/**
+ * What a session's own error means for the leg: LethAL's words first, because they name the cause, then a slow call.
+ * `undefined`: neither, so the error stays what it is (untyped it reads `infra-fail`, which blames nobody).
+ */
+export function judgeBtThrown(name: BtSession, e: unknown, seen: BtSeen): string | undefined {
+  const named =
+    e instanceof AlRunnerV3EntriesRefusedError ||
+    e instanceof ResumeBaselineDriftError ||
+    e instanceof ResumeNoGreenBaselineError ||
+    (e instanceof Error && e.message.startsWith("--resume "));
+  const said = [
+    ...(named ? [`${name}: the run stopped: ${e.message}`] : []),
+    ...judgeBtCalls(name, seen),
+  ];
+  return said.length > 0 ? said.join("; ") : undefined;
 }
 
 /** A finished session against `BT_TABLE`, its counts, its one warning, and its calls. Pure. */
@@ -245,6 +263,12 @@ export function judgeBt(
   const [first] = seen.said;
   const start = `${BT_ENDLESS} reached the time limit of ${BT_LIMIT_MS / 1000} s without any mutant`;
   return [
+    // First: it is the cause of a slow call, when there is one.
+    ...(name === "BT-full" || seen.oneShots === 0
+      ? []
+      : [
+          `${name}: ${seen.oneShots} baseline process(es) ran, pre-committed none: the stored baseline was not reused`,
+        ]),
     ...judgeBtCalls(name, seen),
     ...differences(
       name,
@@ -267,10 +291,5 @@ export function judgeBt(
     ...(seen.calls.length > 0
       ? []
       : [`${name}: no request was timed after ${BT_ENDLESS} was left out`]),
-    ...(name === "BT-full" || seen.oneShots === 0
-      ? []
-      : [
-          `${name}: ${seen.oneShots} baseline process(es) ran, pre-committed none: the stored baseline was not reused`,
-        ]),
   ];
 }

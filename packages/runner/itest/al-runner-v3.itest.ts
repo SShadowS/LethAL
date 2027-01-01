@@ -21,8 +21,8 @@
  *   cache every R586 measurement used, so the gate runs on the artifacts the pre-commitment
  *   measured; lane ruling 2026-10-21. `/work/tools/al-runner-v3/cache` is unused).
  * - `LETHAL_ALC_DIR`: the folder holding `alc`.
- * - `LETHAL_ITEST_V3_LEGS=C,S1,...`: a subset (default every leg that is configured: C, S1, S1E,
- *   S3, N1, N1E, N1S, O1, X, L1, Y-A, Y-B, MO, WR, MOE, WRE, K, then D1, D1c and T when configured). R761: S1E is S1's
+ * - `LETHAL_ITEST_V3_LEGS=C,S1,...`: a subset (default: `v3DefaultLegs`, with D1, D1c and T
+ *   when configured). R761: S1E is S1's
  *   project and assertions under serve-entries by construction; on a build with no serve path it
  *   reads "not applicable" (pass). Its serve counters are printed, pinned after the R-761 observe run.
  * - `LETHAL_ITEST_V3_CDO=<Continia Document Output checkout at 5f2a71d>`: the D legs (a corpus job).
@@ -81,10 +81,7 @@ import {
   runV3ContractProbe,
   v3DefectWarnings,
 } from "../src/al-runner-v3-contract";
-import {
-  AlRunnerV3EntriesRefusedError,
-  RESOURCES_HASH_MISMATCH,
-} from "../src/al-runner-v3-entries";
+import { RESOURCES_HASH_MISMATCH } from "../src/al-runner-v3-entries";
 import { KEEP_CLEAN_EVIDENCE } from "../src/al-runner-v3-keep-clean";
 import {
   AL_RUNNER_V3_DEFAULT_PATH,
@@ -287,7 +284,7 @@ import {
   V3_BT_LEG,
   btWatch,
   judgeBt,
-  judgeBtCalls,
+  judgeBtThrown,
 } from "./v3-baseline-timeout-leg";
 import {
   CT_APP_EDIT,
@@ -2873,7 +2870,7 @@ async function legBT(scratch: string): Promise<void> {
       }),
     );
     let stop: (() => void) | undefined;
-    // A left-out test that still runs costs the time limit in every request: the first one is enough.
+    // A left-out test that still runs costs a whole limit in every request (with mutants 60 s or more): the first is enough.
     const watch = btWatch(name, () => stop?.());
     const r = await session(
       dir,
@@ -2893,12 +2890,8 @@ async function legBT(scratch: string): Promise<void> {
       watch.event,
       storePath,
     ).catch((e: unknown) => {
-      const [slow] = judgeBtCalls(name, watch.seen());
-      if (slow !== undefined) throw new LegFailure(slow);
-      // Untyped it would read `infra-fail`, which blames nobody.
-      if (e instanceof AlRunnerV3EntriesRefusedError)
-        throw new LegFailure(`${name}: the run stopped: ${e.message}`);
-      throw e;
+      const why = judgeBtThrown(name, e, watch.seen());
+      throw why === undefined ? e : new LegFailure(why);
     });
     const fails = judgeBt(name, r, watch.seen());
     for (const f of fails) console.log(`    - ${f}`);

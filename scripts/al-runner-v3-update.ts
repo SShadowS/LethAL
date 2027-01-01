@@ -200,6 +200,7 @@ export const V3_GATE_INPUT_FILES = [
   // the itest, its judge (al-runner-v3-gate.ts), its known tables and every committed v3 baseline
   "packages/runner/itest/al-runner-v3*",
   "packages/runner/itest/alrunner-v3-legs.ts",
+  "packages/runner/itest/v3-*", // the legs with their own app and table: SA, CT, TS, BT, SR's lending sessions
   "packages/runner/itest/gate-expected.ts", // GATE_WARNINGS, DBM_FIGURES
   "packages/runner/itest/gate-warnings.ts",
   PINS_FILE,

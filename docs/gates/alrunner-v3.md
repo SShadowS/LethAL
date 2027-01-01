@@ -52,7 +52,7 @@ The leg-by-leg tables live in those pre-commitments and are asserted by the ites
 
 The legs:
 
-- R1581, legs SC and EM name BC 28.4.53241.56646, and the other 30 legs do not. Both call .NET. Since edge-aebcadde0,
+- R1581, legs SC and EM name BC 28.4.53241.56646, and the other legs do not. Both call .NET. Since edge-aebcadde0,
   al-runner takes the .NET version of a run from `Microsoft.Dynamics.Nav.Server.runtimeconfig.json` of the very BC build the
   run names, and refuses every .NET call without it. Microsoft has withdrawn the sandbox legs' build (28.0.46665.47126, HTTP
   404), so its file cannot be had. Both legs put the file of 28.4.53241.56646 into caches of their own before a daemon starts,
@@ -809,10 +809,10 @@ The table and the counts were pre-committed in `itest/v3-stopped-alone-leg.ts` b
   - The 2 survivors are `unjudged`, reached by `B`.
   - The 6 errors are "not judged" and name `B`: 4 in a procedure that only `B` calls, 2 in the trigger of a table that only `B` touches.
 - **`BT-resume`:** the same verdicts from the same store. The leg first deletes the 4 verdicts of `Other` and marks the run as unfinished. So 7 rows are carried, the 4 are measured again with the left-out list read from the store, and no baseline process runs.
-- **A left-out test that still runs, with its row hidden** (R1094), gives the right verdicts and costs the time limit in every request. So the leg reads the time of each request. The first one of 5 s or more stops the session and fails by name. The text gives its time and says that a busy machine is the other possible cause.
+- **A left-out test that still runs, with its row hidden** (R1094), gives the right verdicts and costs a whole limit in every request: 5 s in a baseline, 60 s or more with mutants. So the leg reads the time of each request. The first one of 5 s or more stops the session and fails by name. The text gives its time and the possible causes: that one, a list that LethAL did not send, or a busy machine. When LethAL itself stopped the run, its own words come first.
 - **Warning sets:** `baseline-timeout-left-out`; in the resume also `resume-baseline-reused` and `resume-reusing-run`.
 - **Time:** about 34 s (estimate). The baseline waits for the limit twice: once in the cross-check's process, once in the daemon.
-- **R164 does not apply** (ruled 2027-01-01): it speaks of a hang-capable SITE, and here no mutant can hang, because the target has no loop. The endless loop is in a test. Two bounds: al-runner's limit stops the test after 5 s, and LethAL ends a call after 240 s (10 x 5 s x 3 tests + 90 s). No BC server is used.
+- **R164 does not apply** (ruled 2027-01-01): it speaks of a hang-capable SITE, and here no mutant can hang, because the target has no loop. The endless loop is in a test. Two bounds: at baseline al-runner's limit stops the test after 5 s, and LethAL ends a call after 240 s (10 x 5 s x 3 tests + 90 s). `B` is sent with no mutant. No BC server is used.
 - **An al-runner from before 2026-12-02 fails this leg by name:** it still runs left-out tests, so LethAL leaves none out there. There is no exception for it.
 - **Not in the leg:** two workers, another time limit at the resume, and a test that needs what the left-out one left behind. They have unit tests.
 
