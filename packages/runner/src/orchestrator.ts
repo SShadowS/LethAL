@@ -8343,6 +8343,62 @@ async function chooseIsolationAuto(
   emit({ type: "baseline-isolation-chosen", batchIndex: batchIdx, codeunits: rows });
 }
 
+/**
+ * R1433: the tests that ran out of time at this baseline are left out of everything sent from here on, and the other tests
+ * of their codeunits run once more without them: those verdicts are the baseline that counts. The left-out test keeps its
+ * own verdict and its place in the session's tests, so the report, the doubts and `--changed-tests` still see it.
+ * `false`: a stop or the time budget ended it, and the baseline is not whole.
+ */
+async function leaveOutTimeouts(
+  scope: BatchScope,
+  batchIdx: number,
+  baseline: Array<{ ref: TestMethodRef; verdict: TestVerdict }>,
+  mutantCount: number,
+): Promise<boolean> {
+  const got = scope.backend.leaveOutTimeouts?.(scope.baselineTimeoutMs);
+  if (got === undefined || got.leftOut.length === 0) return true;
+  const out = new Set(got.leftOut.map((n) => n.toLowerCase()));
+  const passedBefore: string[] = [];
+  for (const [i, b] of baseline.entries()) {
+    const { ref } = b;
+    if (
+      !got.again.has(ref.codeunitId) ||
+      out.has(`Codeunit${ref.codeunitId}.${ref.method}`.toLowerCase()) ||
+      refusedBeforeSending(scope, ref) !== undefined
+    )
+      continue;
+    const reach = () =>
+      scope.timeBudget?.reach(mutantCount, batchIdx + 1, {
+        testsRun: i,
+        testsTotal: baseline.length,
+      });
+    if (scope.timeBudget?.exhausted === true) {
+      reach();
+      return false;
+    }
+    const { verdict, stop } = await dispatchUnmutated(scope, ref);
+    if (scope.timeBudget?.signalled === true) {
+      reach();
+      return false;
+    }
+    if (stop) return false;
+    if (b.verdict.outcome === "pass" && verdict.outcome !== "pass")
+      passedBefore.push(qualifiedTestName(ref));
+    baseline[i] = { ref, verdict };
+  }
+  const one = got.leftOut.length === 1;
+  scope.emit({
+    type: "warning",
+    code: "baseline-timeout-left-out",
+    message: `[lethal] baseline-timeout-left-out: ${got.leftOut.join(", ")} reached the time limit of ${got.limitSeconds} s without any mutant, so batch ${batchIdx} runs without ${one ? "it" : "them"}. ${one ? "The test" : "Such a test"} may never end, or may only be slow: --baseline-timeout-ms raises the limit. ${one ? "It judged" : "They judged"} no mutant, so a survivor that ${one ? "it" : "one of them"} may reach is in doubt; the report's field "unjudged" says which.${
+      passedBefore.length > 0
+        ? ` Passed before ${one ? "it was" : "they were"} left out, and did not pass after: ${passedBefore.join(", ")}. ${passedBefore.length === 1 ? "That test" : "Each of those tests"} may need what a left-out test does first, and judges no mutant either.`
+        : ""
+    } (R1433)`,
+  });
+  return true;
+}
+
 /** R1590: adds `note` to what this run has: the store (for a run that uses its results), the event, and one warning. */
 function noteNearestDotnet(
   store: ResultsStore,
@@ -8621,7 +8677,7 @@ async function scoreBatch(scope: BatchScope, input: ScoreBatchInput): Promise<Sc
         emit({
           type: "warning",
           code: "resume-baseline-reused",
-          message: `[lethal] --resume: batch ${batchIdx}'s baseline was not re-run. Its instrumented source and the published test app hash the same as run ${reused.runId}'s batch ${reused.batchIndex}, so that run's ${reused.baseline.length} baseline verdict(s), coverage and durations are reused (R192). ${backend.recheckReusedBaseline !== undefined && backend.resumeRunsBaseline === true ? "Re-checked on this session's daemon: every test's outcome, and three codeunits' coverage (PR-21); a test that flips only sometimes can pass that check." : "Not re-checked: the environment's DATA, which a re-run baseline would have observed; a test that has gone red since is not detected here."} A timeout is confirmed unmutated, with R53's 2x margin, before it is scored (R514).`,
+          message: `[lethal] --resume: batch ${batchIdx}'s baseline was not re-run. Its instrumented source and the published test app hash the same as run ${reused.runId}'s batch ${reused.batchIndex}, so that run's ${reused.baseline.length} baseline verdict(s), coverage and durations are reused (R192). ${backend.recheckReusedBaseline !== undefined && backend.resumeRunsBaseline === true ? "Re-checked on this session's daemon: every test's outcome (but not of a test left out at its time limit, R1433), and three codeunits' coverage (PR-21); a test that flips only sometimes can pass that check." : "Not re-checked: the environment's DATA, which a re-run baseline would have observed; a test that has gone red since is not detected here."} A timeout is confirmed unmutated, with R53's 2x margin, before it is scored (R514).`,
         });
         for (const saved of reused.baseline) {
           // R-236c: the scan outranks the snapshot. A refused test's stored verdict (a pass from a
@@ -8715,7 +8771,10 @@ async function scoreBatch(scope: BatchScope, input: ScoreBatchInput): Promise<Sc
         input.mutantCount ?? 0,
       );
     }
-    baselineCompleted = baseline.length === tests.length;
+    baselineCompleted =
+      baseline.length === tests.length &&
+      (safety.isUnsafe ||
+        (await leaveOutTimeouts(scope, batchIdx, baseline, input.mutantCount ?? 0)));
     // R1530: INSIDE the bracket too. A reused snapshot also: the session that stored it may have ended this step early.
     if (baselineCompleted && !safety.isUnsafe)
       await addAloneReach(backend, baseline, scope.baselineTimeoutMs);
@@ -8733,16 +8792,16 @@ async function scoreBatch(scope: BatchScope, input: ScoreBatchInput): Promise<Sc
   scope.slowdown?.noteBaselineEnd(); // PR-466: the host's PSI when the first baseline ended, for the arming line
   if (safety.isUnsafe) return "unsafe"; // the caller stops the session: no mutant scheduling, no next batch
   // R192 (second half): a baseline that ran EVERY test to a verdict is recorded under its two
-  // hashes for the next resume. `baseline.length === tests.length` is what "completed" means
-  // here: the lease and in-flight branches above `break` out of the loop short, and a partial
-  // baseline must never be reused as a whole one. A reused baseline is not re-recorded; the
-  // snapshot it came from is still there.
+  // hashes for the next resume. `baselineCompleted`, not the row count: the lease and in-flight branches
+  // above `break` out of the loop short, and R1433's second run replaces rows in place, so one that was
+  // stopped has every row and is not whole. A partial baseline must never be reused as a whole one. A
+  // reused baseline is not re-recorded; the snapshot it came from is still there.
   const testAppHash = snapshotKey?.testAppHash;
   if (
     snapshotKey !== undefined &&
     reused === undefined &&
     testAppHash !== undefined &&
-    baseline.length === tests.length &&
+    baselineCompleted &&
     // R857: nothing can reuse it, and as the newest match it would hide a default run's own.
     backend.isolatesTests !== true &&
     // PR-235: the key does not say whether the baseline was batched; a knob-off run records none.
@@ -13235,6 +13294,7 @@ async function runSessionBody(
       let refusedThisBatch = new Map<string, string>();
       let testPageThisBatch = new Map<string, string>();
       let httpTextThisBatch = new Map<string, string>(); // R713
+      let v3TimedOutThisBatch = new Set<string>(); // R1433
       let v3RefusedThisBatch = new Set<string>(); // R609
       // Sol run 001 (I): plus what THIS batch's deployed index refused by name, read after deploy
       // and before any mutant is scored. Selection read the original source, which can decide
@@ -13290,6 +13350,11 @@ async function runSessionBody(
           return (objectKey, m) =>
             unreached(objectKey) && !killed.has(looseMutantKey(identityKeyOf(m)));
         };
+        /** R1433: al-runner v3 says what this test had run before its time limit. */
+        const isV3TimedOut = (b: { readonly verdict: Pick<TestVerdict, "outcome" | "coverage"> }) =>
+          caps.kind === "al-runner-v3" &&
+          b.verdict.outcome === "timeout" &&
+          b.verdict.coverage !== undefined;
         const rowBatchHashes = new Map<number, string | null>();
         /** The resume's decision for one mutant (`resumeCarryDecision`). */
         const carryDecision = (
@@ -13353,7 +13418,7 @@ async function runSessionBody(
                   earlier
                     .filter(
                       (b) =>
-                        didNotPassAtBaseline(b.verdict.outcome) &&
+                        (didNotPassAtBaseline(b.verdict.outcome) || isV3TimedOut(b)) &&
                         b.verdict.runnerRow !== "runner-refused",
                     )
                     .map((b) => ({
@@ -13497,7 +13562,14 @@ async function runSessionBody(
         // collects it regardless of outcome), so a mutant may be covered ONLY by
         // one of them. Name every such test in the report; below, distinguish a
         // mutant covered only by one from a genuinely uncovered mutant.
-        const unsupportedBaseline = baseline.filter((b) => didNotPassAtBaseline(b.verdict.outcome));
+        // R1433: al-runner says what a test had run before its time limit, so a mutant that only such a test covers is
+        // named too, and is not read as one that no test reaches.
+        const unsupportedBaseline = baseline.filter(
+          (b) => didNotPassAtBaseline(b.verdict.outcome) || isV3TimedOut(b),
+        );
+        v3TimedOutThisBatch = new Set(
+          baseline.filter(isV3TimedOut).map((b) => qualifiedTestName(b.ref)),
+        );
         // R35, blind spot 1. The evidence is already here, per-test, in BC's own words — the same
         // text R27 reads on the `unstable` path. Nothing looked at it HERE, so a suite whose test
         // codeunits omit `TestPermissions = Disabled` had its writing tests refused, dropped from
@@ -13766,14 +13838,22 @@ async function runSessionBody(
           if (covering !== undefined && lineUncoveredIds.has(m.mutantId)) {
             // R1428: a green test touched this object and none hit this line, so a red test is named only when IT hit
             // the line. With no green test on the object, R140's object rule stands (`lineUncoveredIds` lacks it).
-            // A test v3 refused keeps R609's object grain: its note says so, and it may have gone on.
+            // A test v3 refused keeps R609's object grain: its note says so, and it may have gone on. So does one that was
+            // stopped at the time limit (R1433).
             const reach = testsReachingTrigger(unsupportedIndexForSplit, m, `mutant ${m.mutantId}`);
-            covering = covering.filter(
-              (t) => v3RefusedThisBatch.has(qualifiedTestName(t)) || reach.has(testKeyOf(t)),
-            );
+            covering = covering.filter((t) => {
+              const name = qualifiedTestName(t);
+              return (
+                v3RefusedThisBatch.has(name) ||
+                v3TimedOutThisBatch.has(name) ||
+                reach.has(testKeyOf(t))
+              );
+            });
           }
           const coveringNames = (covering ?? []).map(qualifiedTestName);
-          if (coveringNames.length > 0 && coveringNames.every((n) => v3RefusedThisBatch.has(n))) {
+          // R1433: with a timed-out test beside a refused one the row is still R609's, so confirm on BC takes the mutant.
+          const notTimedOut = coveringNames.filter((n) => !v3TimedOutThisBatch.has(n));
+          if (notTimedOut.length > 0 && notTimedOut.every((n) => v3RefusedThisBatch.has(n))) {
             // R609: every test that reaches it is one al-runner v3 refused. The verdict stays
             // `no-coverage` (counts and frozen tables do not move); only the note is added, in the
             // slot R298's refusal sentence uses.
@@ -14143,9 +14223,10 @@ async function runSessionBody(
               testPageThisBatch,
               v3RefusedThisBatch,
               httpTextThisBatch,
-              // PR-665: only here. The no-coverage call above runs only when every covering test is v3-refused,
-              // so R609's cause always wins there.
+              // PR-665: only here. The no-coverage call above runs only when every covering test is v3-refused
+              // or timed out, and one is refused, so R609's cause always wins there.
               sessionKindMismatch,
+              v3TimedOutThisBatch,
             ),
           );
         }
@@ -16132,7 +16213,7 @@ function didNotPassAtBaseline(o: TestVerdict["outcome"]): boolean {
 
 /**
  * R1579: not "only", and not "by no test that passed". `--changed-tests` can leave out a passing test that covers the
- * mutant, a test that timed out is not in the note's list, and one that the user left out never ran.
+ * mutant, a test that timed out is in the note's list only on al-runner v3 (R1433), and one that the user left out never ran.
  */
 const NO_OTHER_TEST_USED = "and by no passing test that this run uses for it";
 
@@ -16165,6 +16246,8 @@ export function unsupportedCoverageNote(
     readonly backend: SessionKind;
     readonly ci: SessionKind;
   },
+  /** R1433: tests that reached the time limit at an al-runner v3 baseline (qualified names). */
+  v3TimedOutThisBatch: ReadonlySet<string> = new Set(),
 ): string {
   // "Covered by refused tests AND others" and "covered ONLY by refused tests" are different facts;
   // saying "only" in both cases contradicts the list that follows it. Shared by both named causes.
@@ -16250,6 +16333,16 @@ export function unsupportedCoverageNote(
       v3,
       "the test reaches this code (or its object, for a trigger mutant) before v3 refused it; v3 refused it, so the mutant is not measured here, and this is not evidence of a gap in your suite",
       "al-runner v3 refused at baseline",
+    );
+  }
+
+  const timedOut = qualified.filter((n) => v3TimedOutThisBatch.has(n));
+  if (timedOut.length > 0) {
+    return describe(
+      "not judged",
+      timedOut,
+      "such a test reached this code (or its object, for a trigger mutant) and runs against no mutant, so whether it would kill this one is not known; if it is only slow, --baseline-timeout-ms raises the limit (R1433)",
+      "that reached the time limit at baseline, without any mutant",
     );
   }
 

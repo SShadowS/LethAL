@@ -846,7 +846,9 @@ export function testsReachingTrigger(
  *
  * Takes the RAW baseline rows, because what matters is what the indexes leave out. Login code and a test codeunit's `OnRun`
  * run before its first test, with the mutant active, and their lines stand under that test whatever its outcome (R1431).
- * So a row without an answer (a timeout) may hide such a line, and one line under a refused test is enough to doubt the table.
+ * So a row without an answer may hide such a line, and one line under a refused test is enough to doubt the table.
+ * A test stopped at the time limit has no whole answer, also where it has coverage (R1433): which tables it would still have
+ * reached is not known, so nothing is said of any table.
  * A first test that the session does not measure has no row at all. R1431 keeps its lines as the START lines of the rows
  * after it (`startLinesOf`), so those count too, and a start that is not known is a missing answer.
  * An EMPTY answer is an answer: the test ran nothing of the app. But if every green test's answer is empty, the join to the
@@ -870,6 +872,7 @@ export function unreachedTables(
   let greenHasEntry = false;
   for (const { ref, verdict } of rows) {
     const { coverage } = verdict;
+    if (verdict.outcome === "timeout") return undefined;
     if (coverage?.granularity !== "line" || !o.lineTrusted(ref)) return undefined;
     touch(coverage, `baseline coverage of ${testKeyOf(ref)}`);
     if (verdict.outcome === "pass" && coverage.entries.length > 0) greenHasEntry = true;

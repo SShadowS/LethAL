@@ -343,6 +343,7 @@ function shell(
     [3, 1],
   ]);
   b.suitePerCodeunit = new Map();
+  b.timedOut = new Map(); // R1433
   b.baselineRows =
     o.baseline ??
     new Map([
@@ -464,6 +465,21 @@ describe("PR-340: carryWalkOn, on a shell backend", () => {
     }
     // the file is back to what it was
     expect(await readFile(lane.resourcePath(), "utf8")).toBe("NONE");
+  });
+
+  // Red: drop `...this.exactlyLeftOut()` from the walk's body: the test that never ends then runs in the walk.
+  test("R1433: each of the walk's requests leaves out the test that timed out without a mutant", async () => {
+    const s = shell();
+    s.raw.timedOut = new Map([[1, ["Codeunit1.Slow"]]]);
+    const lane = s.lanes[0] as Lane0;
+    await writeFile(lane.resourcePath(), "NONE", "utf8");
+    files.push(lane.resourcePath());
+    expect(await s.walk(lane)).toMatchObject({ kind: "killed", method: "T1" });
+    expect(s.calls.map((c) => c.body.excludeTestsExact)).toEqual([
+      ["Codeunit1.Slow"],
+      ["Codeunit1.Slow"],
+      ["Codeunit1.Slow"],
+    ]);
   });
 
   // 12. Red: remove the `finally` that writes `prior` back (or `rm`s the file) in carryWalkOn.

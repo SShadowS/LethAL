@@ -154,6 +154,8 @@ class Stub implements ExecutionBackend {
     if (id !== null && m === undefined) throw new Error(`${id} is not deployed`);
     return m;
   }
+  /** R1433: set by a test that wants the session to leave its timed-out tests out, as on a new al-runner. */
+  leaveOutTimeouts?: NonNullable<ExecutionBackend["leaveOutTimeouts"]>;
   async activate(id: string | null) {
     if (this.lanesBuilt) throw new Error("activate() was called on the root backend");
     this.active = this.mutantOf(id);
@@ -196,9 +198,8 @@ class Stub implements ExecutionBackend {
       ],
       ...(does.after !== undefined ? { startedBy: does.after } : {}),
     };
-    // As the v3 backend: a time-out keeps its lines only as the start of the tests after it.
-    if (does.ends === "timeout")
-      return { ref, outcome: "timeout", durationMs: 5, startCoverage: coverage };
+    // As the v3 backend: a time-out keeps what it had run (R1433).
+    if (does.ends === "timeout") return { ref, outcome: "timeout", durationMs: 5, coverage };
     if (does.ends === "refused")
       return {
         ref,
@@ -527,6 +528,34 @@ describe("--changed-tests, a whole session", () => {
     // U had killed Held, so nothing says that this kill still holds.
     expect(report.changedTests?.older?.kills).toMatchObject({ held: 0, lost: 0 });
     expect(text).toContain(`kills not known, ${BASELINE_WHY.red}`);
+  });
+
+  // N reached nothing of the app before its limit: it counts because it stands in the killer's codeunit.
+  test("R1433: no passing test kills it, and a test of the killer's codeunit was left out at the time limit: not known, and that test is named", async () => {
+    const w = await world();
+    await w.tests({ T: 2, N: 1 });
+    const { report, ran } = await w.run(
+      {
+        ...BEFORE,
+        T: { enters: ["Lost"], kills: [] },
+        N: { enters: [], kills: [], ends: "timeout" },
+      },
+      flag,
+      (_method, backend) => {
+        backend.leaveOutTimeouts = (limitMs) => ({
+          leftOut: ["Codeunit50200.N"],
+          again: new Set([50200]),
+          limitSeconds: Math.ceil(limitMs / 1000),
+        });
+      },
+    );
+    // Left out: once in the probe and once in the baseline, never again and never with a mutant.
+    expect(ran.map((r) => r.filter((x) => x.startsWith("N")))).toEqual([["N"], ["N"]]);
+    const lost = w.full.mutants.filter((m) => m.procedureName === "Lost").length;
+    expect(report.changedTests?.older?.kills).toMatchObject({ lost: 0, notKnown: lost });
+    const text = renderConsole(report);
+    expect(text).toContain("0 LOST");
+    expect(text).toContain(`${lost} kills not known, ${LEDGER_WHY.mayReach}Tests 50200.N:`);
   });
 
   test("an error in the older run that a changed test met: measured again, also when no test reaches it now", async () => {

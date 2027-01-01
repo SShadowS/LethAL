@@ -2724,14 +2724,17 @@ ${TRIGGER_TABLE_AL}#endif
       red: "hits-the-line" | "elsewhere" | "no-touch" | "none",
       v3Refused = false,
       greenTableLines: number[] = [1],
+      timedOut = false,
     ) {
       const dirs = await makeProject(TWO_TEST_AL);
       await Bun.write(join(dirs.projectDir, "SandboxTable.Table.al"), TRIGGER_TABLE_AL);
-      const backend = new StubBackend(CAPS_NST, (mutant, ref) =>
+      const backend = new StubBackend(timedOut ? CAPS_NST_WORKERS : CAPS_NST, (mutant, ref) =>
         mutant === null && ref.method === RED && red !== "none"
-          ? v3Refused
-            ? "error"
-            : "fail"
+          ? timedOut
+            ? "timeout"
+            : v3Refused
+              ? "error"
+              : "fail"
           : "pass",
       );
       if (v3Refused)
@@ -2799,6 +2802,34 @@ ${TRIGGER_TABLE_AL}#endif
         expect(m.failureNote).toContain("al-runner v3 refused");
         expect(m.failureNote).toContain(`Sandbox Tests.${RED}`);
       }
+    });
+
+    // Red: take `v3TimedOutThisBatch` out of the filter: a plain no-coverage, without the test's name.
+    test("R1433: a test stopped at the time limit that touched the table elsewhere is named: it might have gone on", async () => {
+      const { lineDecided } = await runIt("elsewhere", false, [1], true);
+      expect(lineDecided.length).toBeGreaterThan(0);
+      for (const m of lineDecided) {
+        expect(m.verdict).toBe("error");
+        expect(m.failureNote).toContain("reached the time limit at baseline");
+        expect(m.failureNote).toContain(`Sandbox Tests.${RED}`);
+      }
+    });
+
+    // Red: drop the time-out's line from unreachedTables: no-coverage, and nothing ran.
+    test("R1433: no test was seen in the table, but one was stopped at the time limit: every passing test runs", async () => {
+      const { report } = await runIt("no-touch", false, [], true);
+      const table = report.mutants.filter((m) => m.file.includes("SandboxTable"));
+      expect(table.length).toBeGreaterThan(0);
+      for (const m of table) expect(m.verdict).toBe("survived");
+      expect(report.untargetedTriggerCount).toBe(table.length);
+    });
+
+    test("R1433: only the stopped test touched the table: error, never survived against tests that do not touch it", async () => {
+      const { report } = await runIt("elsewhere", false, [], true);
+      const table = report.mutants.filter((m) => m.file.includes("SandboxTable"));
+      expect(table.length).toBeGreaterThan(0);
+      for (const m of table) expect(m.verdict).toBe("error");
+      expect(report.untargetedTriggerCount).toBe(0);
     });
 
     test("a failing test that hit the mutant's line: error with R140's note", async () => {

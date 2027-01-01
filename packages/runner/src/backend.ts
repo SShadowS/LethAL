@@ -1409,6 +1409,18 @@ export interface ExecutionBackend {
   baselinePhase?(on: boolean, completed?: boolean): void | Promise<void>;
 
   /**
+   * R1433, OPTIONAL (al-runner v3 on serve-entries): asked once per batch, inside the baseline bracket, after the baseline's
+   * last test (a reused baseline too). From then on nothing that is sent holds a test that ran out of time
+   * (`leftOut`, `Codeunit<id>.<method>`). `again`: the codeunits whose baseline must run once more without them; the
+   * caller runs their other tests again and keeps the first verdict of the left-out ones.
+   */
+  leaveOutTimeouts?(limitMs: number): {
+    readonly leftOut: readonly string[];
+    readonly again: ReadonlySet<number>;
+    readonly limitSeconds: number;
+  };
+
+  /**
    * R1530, OPTIONAL (al-runner v3): run each of `refs` once ALONE, without a mutant, and give the coverage of those that
    * passed and `"none"` for the others. Called inside the baseline bracket, after its last test, with the tests that
    * al-runner refused because of an earlier test. A test that it did not get to is not in the map.
