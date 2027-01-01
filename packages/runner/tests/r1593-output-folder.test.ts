@@ -1,6 +1,6 @@
 // R1593: a command that writes a file for the user makes a missing folder, as `lethal run --out` does. `confirm-merge` and
 // `--progress-out` are held by a path in a new folder in confirm.test.ts and pr85-doctor-deps-and-env-credentials.test.ts.
-// `hybrid-merge` has no test here: it writes with the same `writeReport`, and today it refuses every run before it writes.
+// `hybrid-merge` has no test here: it writes with the same `writeInPlace`, and today it refuses every run before it writes.
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

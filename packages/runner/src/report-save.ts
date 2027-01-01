@@ -70,10 +70,19 @@ const NO_RENAME = new Set(["EACCES", "EPERM", "EROFS", "EBUSY"]);
 const onlyInPlace = (e: unknown, target: string): boolean =>
   NO_RENAME.has(String((e as { code?: unknown }).code)) && existsSync(target);
 
-/** R1593: every file a user names is made with its folder, as `Bun.write` does. */
+/** R1593: the folder of an `--out` or `--progress-out` path, as `Bun.write` makes it. */
 export const makeFolderOf = (path: string): void => {
   mkdirSync(dirname(path), { recursive: true });
 };
+
+/**
+ * R1593: an `--out` that is quick to write again (a dry run, `init`, `export`, the merges). In place, not through a rename as
+ * `writeReport`: a read-only file is refused and not replaced, and a folder is refused with its path.
+ */
+export function writeInPlace(content: string, outPath: string): void {
+  makeFolderOf(outPath);
+  writeFileSync(outPath, content);
+}
 
 /** Before the run: `--out` can be written. A device or a pipe is neither opened nor written, only named. */
 export function checkOutPath(outPath: string, say: (line: string) => void): void {
@@ -103,7 +112,6 @@ export function checkOutPath(outPath: string, say: (line: string) => void): void
     );
 }
 
-/** Writes the text to `--out`, whole or not at all, and makes its folder. For every command that has an `--out` (R1593). */
 export function writeReport(json: string, outPath: string): void {
   const target = renameTarget(outPath);
   if (target === undefined) {

@@ -204,7 +204,7 @@ import {
   partialPathOf,
   reportSaver,
   rescueSaver,
-  writeReport,
+  writeInPlace,
 } from "./report-save";
 import { quarantineResourceKey } from "./resource-key";
 import { assertResourceSelectorRuntime, runtimeBelow14 } from "./resource-selector";
@@ -5171,7 +5171,7 @@ export async function printDryRun(
       })),
       notInstrumented: skipped.map((s) => ({ file: s.file, kinds: s.kinds, sites: s.sites })),
     };
-    writeReport(`${JSON.stringify(listing, null, 2)}\n`, paths.outPath);
+    writeInPlace(`${JSON.stringify(listing, null, 2)}\n`, paths.outPath);
   }
   for (const [i, artifact] of artifacts.entries()) {
     const artifactSites = sitesOf(artifact);
@@ -7128,7 +7128,7 @@ export async function initFromCli(parsed: InitCliConfig): Promise<number> {
       },
       selectorIds: picked,
     };
-    writeReport(`${JSON.stringify(v3Config, null, 2)}\n`, outPath);
+    writeInPlace(`${JSON.stringify(v3Config, null, 2)}\n`, outPath);
     console.log(`init: wrote ${outPath} for ${appName} (al-runner-v3)`);
     console.log(
       `  selectorIds ${picked.selectorId}/${picked.controlId}/${picked.tableId} — inside this app's own idRanges, so the objects LethAL injects will compile`,
@@ -7174,7 +7174,7 @@ export async function initFromCli(parsed: InitCliConfig): Promise<number> {
     },
     selectorIds: picked,
   };
-  writeReport(`${JSON.stringify(config, null, 2)}\n`, outPath);
+  writeInPlace(`${JSON.stringify(config, null, 2)}\n`, outPath);
 
   console.log(`init: wrote ${outPath} for ${appName}`);
   console.log(
@@ -7423,7 +7423,7 @@ export async function confirmMergeFromCli(parsed: ConfirmMergeCliConfig): Promis
     bc: bc.value,
     bcSha256: bc.sha256,
   });
-  writeReport(`${JSON.stringify(confirmation, null, 2)}\n`, parsed.outPath);
+  writeInPlace(`${JSON.stringify(confirmation, null, 2)}\n`, parsed.outPath);
   console.log(`wrote ${parsed.outPath}`);
   for (const line of renderConfirmation(confirmation)) console.log(line);
   return 0;
@@ -7442,7 +7442,7 @@ export async function hybridMergeFromCli(parsed: HybridMergeCliConfig): Promise<
     bc: bc.value,
     bcSha256: bc.sha256,
   });
-  writeReport(`${JSON.stringify(artifact, null, 2)}\n`, parsed.outPath);
+  writeInPlace(`${JSON.stringify(artifact, null, 2)}\n`, parsed.outPath);
   console.log(`wrote ${parsed.outPath}`);
   for (const line of renderHybrid(artifact)) console.log(line);
   return 0;
@@ -7475,7 +7475,7 @@ export async function exportFromCli(parsed: ExportCliConfig): Promise<number> {
     thresholds: parsed.thresholds,
     version: LETHAL_VERSION,
   });
-  writeReport(
+  writeInPlace(
     parsed.format === "mutation-elements-html"
       ? toMutationElementsHtml(projected)
       : `${JSON.stringify(projected, null, 2)}\n`,

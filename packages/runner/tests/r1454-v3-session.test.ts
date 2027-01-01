@@ -220,7 +220,8 @@ for (const arm of ARMS) {
     });
     // R1406, R1530: this is also a FALSE kill through the tail, when al-runner answers wrong only for a test that runs alone.
     // b2 passes alone without the mutant and fails alone with it, twice, so every check LethAL has agrees. Nothing asks for
-    // b2's answer in its codeunit's run, which al-runner cuts before it. So the kill stands, and the note is the one sign.
+    // b2's answer in its codeunit's run, which LethAL cuts before b2, at al-runner's refusal. So the kill stands, and the note
+    // is the one sign on its row.
     test("5b: A and B both have such a tail, and only B's fails, alone: killed by it, never survived, and the note says it ran alone", async () => {
       const { rig, r, row } = await runCase(
         arm,

@@ -208,8 +208,8 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
     written there, it goes beside the results database, and the error names the file.
   - If LethAL cannot build the report, it keeps what the report is made from in `lethal-events-run<N>.json` beside the database. That
     file holds source text, so do not post it.
-- **Every command makes the missing folder of the file you name** (R1593): `--out` of a dry run, `init`, `export`, `confirm-merge` and
-  `hybrid-merge`, and `--progress-out` of a run. Before, they stopped with a bare `ENOENT`; only `--out` of a real run made the folder.
+- **`--out` and `--progress-out` make a missing folder in every command** (R1593): a dry run, `init`, `export`, `confirm-merge` and
+  `hybrid-merge`. Before, they stopped with a bare `ENOENT`; only `--out` of a real run made the folder.
 - **A dependency that hides its AL source no longer stops `--resume` and the reuse of results on BC** (R1582). BC writes such a package
   anew at each download, so every BC run with one read it as changed: the run warned `test-digests-unavailable`, `--resume` and
   `lethal verify` refused it, and it lent nothing to a later run. The verdicts were right. LethAL now compares the package's
