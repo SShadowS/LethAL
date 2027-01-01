@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**38 of 1553 records have work left (`tracked: PR-NNN` names the coord task).**
+**37 of 1553 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -516,7 +516,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1584** · The merged report did not name the dependency packages that differ between the al-runner run and the BC run · [R1584.md](docs/roadmap/R1584.md) · done (90560a3bd)
 - **R1585** · When al-runner cannot run .NET, the report does not say why the tests were refused or what to do · [R1585.md](docs/roadmap/R1585.md) · done (50ac69194)
 - **R1587** · A run that is killed during the final recheck loses its whole report, and the store calls the run finished · [R1587.md](docs/roadmap/R1587.md) · done (11c22d58c4f6a29e9e734d9b5b32fbd04cd9eeb7)
-- **R1588** · `--changed-tests` can answer "not known" with the wrong test names for a mutant in a trigger · [R1588.md](docs/roadmap/R1588.md) · tracked: PR-1027
+- **R1588** · `--changed-tests` can say LOST or "not reached" although a test that did not pass may reach the mutant · [R1588.md](docs/roadmap/R1588.md) · tracked: PR-1027
 - **R1590** · The next al-runner runs .NET tests with the nearest known .NET version, and the report does not say so · [R1590.md](docs/roadmap/R1590.md) · tracked: PR-1031
 
 ## Product gaps a real project hits
@@ -1566,7 +1566,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1516** · al-runner v3: the wait before R590's dependency-skip check could end before the stderr pipe was read, so a skip line that had arrived was missed on that request · [R1516.md](docs/roadmap/R1516.md) · done (59220315e)
 - **R1514** · al-runner v3: coverage of a test-project file was credited to the target file with the same file name: a `no-coverage` mutant read `survived`, or a valid session stopped · [R1514.md](docs/roadmap/R1514.md) · done (febb8c325)
 - **R1517** · edge-3d397c152 refuses `GetUrl` for an object type with a new list of the forms it serves, so the serve keep-list no longer matches leg C's probe · [R1517.md](docs/roadmap/R1517.md) · done (0962f7ecc)
-- **R1518** · The v3 gate's `login-replay` reading says `diverged` from edge-3d397c152 on: al-runner replays more logins on purpose and its check line has one more field; until our fact is renewed, `alRunnerV3.loginReplay` is refused on such a build · [R1518.md](docs/roadmap/R1518.md) · tracked: PR-1001
+- **R1518** · The v3 gate's `login-replay` reading says `diverged` from edge-3d397c152 on: al-runner replays more logins on purpose and its check line has one more field; until our fact is renewed, `alRunnerV3.loginReplay` is refused on such a build · [R1518.md](docs/roadmap/R1518.md) · done (694c32107810f5557b08b477b03ee167977d337a)
 - **R1520** · al-runner v3: leave out whole test codeunits that cannot reach a mutant, priced again on a newer al-runner build; two later checks would lose kills as the switch works today, and a mutant with nothing left to run needs a verdict of its own · [R1520.md](docs/roadmap/R1520.md) · tracked: PR-979
 - **R1522** · Legs TC and TS of the v3 gate lost their refused test on edge-add508f78: al-runner now serves the statement, so no leg proved the refused-cut tail there · [R1522.md](docs/roadmap/R1522.md) · done (750f20c10)
 - **R1524** · al-runner v3: requests thrown away and sent again grew back to about 8 % of request time, because the newer al-runner runs tests that it refuses only under a mutant; no fix of ours is worth it · [R1524.md](docs/roadmap/R1524.md) · closed 2026-12-29 — measured, no fix of ours: the refusal is al-runner's; reopen when the baseline of a gated…

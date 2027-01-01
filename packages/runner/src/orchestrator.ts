@@ -11931,7 +11931,7 @@ async function runSessionBody(
       : (m, verdict, note) => {
           const asked = changedRun?.plan.reached.get(m.mutantId);
           if (asked === undefined) return undefined;
-          const given = answerOf(verdict, asked, baselineCheck, note);
+          const given = answerOf(verdict, asked, baselineCheck, note, m.mutantId);
           // A survivor was measured, also where a mark on it takes the answer away.
           if (given.answer !== "not-known" || verdict === "survived") answered.add(scoringBatch);
           return given;
@@ -13599,7 +13599,8 @@ async function runSessionBody(
         let unplaceableIds: ReadonlySet<string> = new Set();
         // R298: which of `uncovered` are refused (wrapped objects), with the sentence naming why.
         let refusedIds: ReadonlyMap<string, string> = new Map();
-        // R975: which of `uncovered` the LINE rule decided (no test hit the statement).
+        // R975: which of `uncovered` the LINE rule decided (no test hit the statement). R1588: and the triggers' mutants
+        // whose passing tests `--changed-tests` does not ask.
         let lineUncoveredIds: ReadonlySet<string> = new Set();
         // R1427: which of `uncovered` stand in a table no baseline test has a line in.
         let unreachedIds: ReadonlySet<string> = new Set();
@@ -13684,7 +13685,14 @@ async function runSessionBody(
           const run = testsToRun(changedRun, perMutantTests);
           perMutantTests = run.tests;
           const none = new Set(run.uncovered);
-          uncovered = [...uncovered, ...execute.filter((m) => none.has(m.mutantId))];
+          const dropped = execute.filter((m) => none.has(m.mutantId));
+          uncovered = [...uncovered, ...dropped];
+          // R1588: a passing test covers these, so for a trigger the rules of the line-decided ones hold below: a red test
+          // is named only if it hit the trigger, and the fallback to every red test is not for them.
+          lineUncoveredIds = new Set([
+            ...lineUncoveredIds,
+            ...dropped.flatMap((m) => (m.triggerName !== undefined ? [m.mutantId] : [])),
+          ]);
           // The older killers first, as a resume seeds them: an order, never a verdict.
           for (const m of execute)
             for (const k of changedRun.plan.ask.get(m.mutantId) ?? []) {
@@ -13711,7 +13719,8 @@ async function runSessionBody(
         // second index; empty for coverage:"none" (uncovered is empty there too).
         //
         // Its `untargetedTriggerCount` is deliberately NOT folded into the session tally, and stays
-        // structurally 0 after R140. A table trigger reaches `uncovered` by two routes: (a) fallback 2
+        // structurally 0 after R140. A table trigger reaches `uncovered` by two routes (R1588: under
+        // `--changed-tests` by a third, its passing tests are not asked; it is treated as (b)): (a) fallback 2
         // DECLINED because `unsupportedIndex.byObject` holds its object key — the same key FALLBACK 1
         // looks up in this call, on this same index, so it resolves here at object level and can never
         // reach this call's own fallback 2; (b) R975's LINE rule found no test that hit its statement

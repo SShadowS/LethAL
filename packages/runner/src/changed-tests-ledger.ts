@@ -6,7 +6,7 @@
 import { WHY } from "./changed-tests-plan";
 import { resolveKiller } from "./hybrid-gate";
 import type { SessionOutcome } from "./report";
-import { survivorDoubt } from "./survivor-doubt";
+import { noCoverageDoubt, survivorDoubt } from "./survivor-doubt";
 
 // Flat on purpose: scripts/generate-schemas.ts reads members, not heritage.
 /** A kill or an error of the older run, before any test of this run was asked. */
@@ -52,7 +52,7 @@ export interface ChangedTestsRowCheck {
   readonly noLoss: readonly ChangedTestsRowNote[];
   /** Asked rows with a test in their older killer's codeunit that does not pass: it can spoil what a later test shows. */
   readonly spoiled: readonly number[];
-  /** Tests that do not pass now and cover an asked mutant. */
+  /** Tests that do not pass now, and may reach an asked mutant or stand in the codeunit that killed it then. */
   readonly redCovers: readonly ChangedTestsRedCover[];
 }
 
@@ -70,7 +70,10 @@ export interface ChangedTestsSettledRow {
   readonly now: "killed" | "not-killed" | "not-reached";
   /** The test that kills it now, when that is known. */
   readonly by?: string;
-  /** Tests that do not pass now and cover it: they may kill it once they pass. */
+  /**
+   * With a lost kill: changed or new tests that did not run to their end, so whether they reach the mutant is not known. With
+   * an older error that is `not-killed`: these, and the other tests that do not pass now and may reach it (R1588).
+   */
   readonly redTests?: readonly string[];
   /** With `not-killed`: what LethAL marks the survivor with. It does not take the answer away. */
   readonly note?: string;
@@ -144,6 +147,8 @@ export interface LedgerFacts {
     readonly rows: ChangedTestsRowCheck;
     readonly stands: boolean;
   }>;
+  /** Changed or new tests that do not pass in a baseline of this run. */
+  readonly editedRed: readonly string[];
   readonly outcomes: ReadonlyArray<
     Pick<SessionOutcome, "mutant" | "verdict" | "failureNote" | "killingTest" | "coveringTests">
   >;
@@ -156,6 +161,8 @@ export const LEDGER_WHY = {
   noReason: "nothing in this run proves it",
   notMeasured: "its mutant has no result in this run",
   noWalk: "it needed several test codeunits, and they were not tried together now",
+  mayReach:
+    "no test that passes kills it, but tests that do not pass now may reach it, or stand in the codeunit that killed it then: ",
   appChanged:
     "the app changed since, or that is not known, so its old killer may not kill it any more, and this run did not measure it",
   buildChanged:
@@ -227,7 +234,10 @@ export function ledgerOf(f: LedgerFacts): ChangedTestsOlder {
     // No time limit has a part in a mutant that no test reaches: it did not run.
     const byLimit = o.verdict === "no-coverage" && against === WHY.timeLimit;
     if (against !== undefined && !byLimit) return { why: against };
-    if (o.verdict === "no-coverage") return { now: "not-reached" };
+    if (o.verdict === "no-coverage") {
+      const unsure = noCoverageDoubt(o.failureNote);
+      return unsure === undefined ? { now: "not-reached" } : { why: unsure };
+    }
     // Only a survivor ran every test that covers it, and each one passed (R198).
     if (r.together && o.failureNote?.includes(WALKED) !== true) return { why: LEDGER_WHY.noWalk };
     const doubt = survivorDoubt(o.failureNote);
@@ -274,7 +284,21 @@ export function ledgerOf(f: LedgerFacts): ChangedTestsOlder {
   for (const r of f.older) {
     const { row: _row, together: _t, asked: _a, notHeld: _n, noAnswer: _na, ...named } = r;
     const sum = r.was === "kill" ? kills : errors;
-    const state = settle(r);
+    const may = [...new Set(r.mutants.flatMap((m) => redCovers.get(m) ?? []))];
+    const red = [...new Set([...may, ...f.editedRed])];
+    const said = settle(r);
+    // R1588: "lost" speaks of the codeunit that killed it and of the tests that may reach it: a changed test of another
+    // codeunit that stopped early elsewhere stands beside it. That no test reaches an older error speaks of every test.
+    const against =
+      said === "held" || !("now" in said) || said.now === "killed"
+        ? []
+        : r.was === "kill"
+          ? may
+          : said.now === "not-reached"
+            ? red
+            : [];
+    const state: State =
+      against.length > 0 ? { why: `${LEDGER_WHY.mayReach}${against.join(", ")}` } : said;
     if (state === "held") {
       kills[f.apart.length > 0 ? "heldApart" : "held"] += 1;
     } else if ("inDoubt" in state) {
@@ -287,7 +311,6 @@ export function ledgerOf(f: LedgerFacts): ChangedTestsOlder {
       if (state.now === "killed") sum.killed += 1;
       else if (r.was === "kill") kills.lost += 1;
       else errors.notKilled += 1;
-      const red = [...new Set(r.mutants.flatMap((m) => redCovers.get(m) ?? []))];
       settled.push({
         ...named,
         now: state.now,

@@ -30,6 +30,14 @@ export const SURVIVOR_MARKS: Readonly<Record<string, "unsure" | "beside" | "none
 export const marksIn = (text: string): string[] =>
   [...text.matchAll(/\[((?:v3|singleinstance)-[a-z0-9-]+)/g)].flatMap(([, name]) => name ?? []);
 
+/**
+ * R1588: why a `no-coverage` mutant is not known to be out of every test's reach; `undefined`: it is. Its note says that a
+ * test which did not pass reaches it (R609), or that its coverage cannot be trusted (R298). Only R1427's note says that no
+ * test reached it. Any other note counts as a doubt, also one that is written later.
+ */
+export const noCoverageDoubt = (note: string | undefined): string | undefined =>
+  note === undefined || marksIn(note).includes("v3-no-test-in-table") ? undefined : note;
+
 /** Leads the reason of an answer that a mark took away. */
 export const UNSURE = "it survived, but LethAL marks it as possibly a false survivor: ";
 

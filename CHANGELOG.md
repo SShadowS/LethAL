@@ -156,6 +156,16 @@ keep a file of equivalence marks, check each mark against the new report, and th
 
 ### Fixed
 
+- **`--changed-tests` no longer says LOST or "not reached" when a test that did not pass may reach the mutant** (R1588). An older kill
+  could read LOST although nobody had tried its killer again, for example when the first test of the codeunit now ran out of time
+  or was refused. LOST now needs every test of the killer's codeunit to pass, because those tests share variables and run in order. Else
+  the kill is "not known". A codeunit with a test that al-runner always refuses can therefore have no lost kill. LOST stays when a
+  failing test of another codeunit has no known link to the mutant. If that test is changed or new, all its lines must be known too, and
+  it is named beside it. "Not reached"
+  is no longer said while a changed test fails, and a run that knows nothing else now exits `4`, not `0`. "Not killed" stays, with the test named beside it. **If your CI fails on `lost`, look at
+  `notKnown` too:** a kill that a failing test covers was counted as lost before. No verdict or score was wrong.
+- **`--changed-tests` no longer says that a failed test covers a trigger it never ran** (R1588). If such a test touched the trigger's
+  table, the answer says that it may reach the mutant.
 - **A mutant whose only tests failed without a mutant is no longer called "unsupported test type"** (R1579). Its note now starts with
   `not judged:` and names the tests, as before. Often such a test is only red, so the old words sent you to the wrong cause.
   It adds "and by no passing test that this run uses for it", and so do the notes with a known cause where they said "and by no test that
