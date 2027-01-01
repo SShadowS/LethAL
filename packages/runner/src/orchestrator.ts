@@ -9146,6 +9146,9 @@ async function scoreBatch(scope: BatchScope, input: ScoreBatchInput): Promise<Sc
         (cu, covering) => backend.entryTestsOf?.(cu, covering),
       );
       if (kept.length === full.length) continue;
+      // R1520: a mutant with nothing to run is recorded before the carry walk, which can still find its kill.
+      if (kept.length === 0 && scope.carryWalk === true && backend.carryWalkApplies?.(full, m))
+        continue;
       pruned.set(m.mutantId, kept); // an empty list keeps its key: an absent key reads as uncovered
       entriesLeftOut += entryCount(full, isolates) - entryCount(kept, isolates);
       if (kept.length === 0) prunedSurvived += 1;

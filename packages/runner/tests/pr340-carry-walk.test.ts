@@ -560,6 +560,27 @@ describe("PR-340: carryWalkOn, on a shell backend", () => {
     expect(plain.events.length + one.events.length).toBe(0);
   });
 
+  // Red: answer `true` always, or drop either condition.
+  test("R1520: carryWalkApplies says what the walk then does, sends nothing, and passes the lanes' wrapper", async () => {
+    const two = [ref(1, "T1"), ref(2, "T2")];
+    for (const [o, covering, walks] of [
+      [{}, two, true],
+      [{}, [ref(1, "T1"), ref(1, "T1b")], false],
+      [{ singleInstance: false }, two, false],
+      [{ whyOff: "not proven" }, two, false],
+    ] as const) {
+      const s = shell(o);
+      expect(s.b.carryWalkApplies(covering, SITE)).toBe(walks);
+      expect(splitBackend(s.b, s.b).carryWalkApplies?.(covering, SITE)).toBe(walks);
+      expect(s.calls).toHaveLength(0);
+      await s.walk(s.lanes[0] as Lane0, covering);
+      expect(s.calls.length > 0).toBe(walks);
+    }
+    expect(
+      splitBackend({} as ExecutionBackend, {} as ExecutionBackend).carryWalkApplies?.(two, SITE),
+    ).toBe(false);
+  });
+
   // The guards: the bound check and the manifest check come BEFORE every resource write; a mutant that is not in the manifest throws.
   // Red: move `assertBound` after the `writeFile` of the resource file, or drop the manifest check.
   test("the bound check runs before each request's resource write; an id outside the manifest throws and sends nothing", async () => {

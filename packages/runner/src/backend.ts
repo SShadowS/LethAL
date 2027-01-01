@@ -1349,6 +1349,11 @@ export interface ExecutionBackend {
     covering: readonly TestMethodRef[],
     site?: { readonly objectType: string; readonly codeunitId: number },
   ): Promise<CarryWalkResult | undefined>;
+  /** R1520, OPTIONAL: would `carryWalk` walk a survivor with these covering tests at this site? Sends nothing. */
+  carryWalkApplies?(
+    covering: readonly TestMethodRef[],
+    site: { readonly objectType: string; readonly codeunitId: number },
+  ): boolean;
 
   /**
    * R586 (I3), OPTIONAL: a tagged note for a SURVIVOR with these covering tests

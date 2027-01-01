@@ -5988,6 +5988,17 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     return `echo drop off (${reason}) (PR-680)`;
   }
 
+  /** R1520: see `ExecutionBackend.carryWalkApplies`: the two conditions `carryWalkSend` checks first. */
+  carryWalkApplies(
+    covering: readonly TestMethodRef[],
+    site: { readonly objectType: string; readonly codeunitId: number },
+  ): boolean {
+    return (
+      this.carryWalkWhyOff === undefined &&
+      this.singleInstanceCarryNote(covering, site) !== undefined
+    );
+  }
+
   /** PR-340 §4: why the carry walk is off, or `undefined` when allowed (the carry gate prints and checks it). */
   carryWalkOffWhy(): string | undefined {
     return this.carryWalkWhyOff;

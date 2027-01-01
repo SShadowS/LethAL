@@ -12862,8 +12862,11 @@ describe("PR-20 (L4): a mutant entry stops after its last covering test", () => 
       Object.assign(r.b, { oneShotCodeunits: new Set() });
       Object.assign(r.b, { build: { version: "al-runner 3.0.0-alpha.15 (000000000)" } });
       expect(r.b.entryTestsOf(CU, ["A"])).toBeUndefined();
-      const perTest = await orderRig(ABC, { extra: { isolateTests: true } });
-      expect(perTest.b.entryTestsOf(CU, ["A"])).toBeUndefined();
+      // `isolation: "auto"` can move a codeunit to one call per test AFTER its whole baseline: the rows are still there.
+      const auto = await orderRig(ABC, { extra: { isolation: "auto" } });
+      expect(auto.b.entryTestsOf(CU, ["A"])).toEqual(["a"]);
+      auto.b.chooseIsolation(CU, "method");
+      expect(auto.b.entryTestsOf(CU, ["A"])).toBeUndefined();
     });
 
     test("the lanes' wrapper passes it on", async () => {

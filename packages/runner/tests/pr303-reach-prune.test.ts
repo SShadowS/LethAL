@@ -1,10 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
-import { REACH_PRUNE_ENV } from "../src/al-runner-v3-backend";
+import { CARRY_WALK_ENV, REACH_PRUNE_ENV } from "../src/al-runner-v3-backend";
 import { DEFAULT_VERDICT_SWITCHES } from "../src/al-runner-v3-switches";
 import type {
   BackendCapabilities,
   BackendStatus,
+  CarryWalkResult,
   ExecutionBackend,
   RunOpts,
   TestMethodRef,
@@ -394,6 +395,8 @@ class StubBackend implements ExecutionBackend {
   survivorNote?: (covering: readonly TestMethodRef[]) => string | undefined;
   /** R1607: why this session may not prune. */
   reachPruneRefusal?: () => string | undefined;
+  carryWalkApplies?: NonNullable<ExecutionBackend["carryWalkApplies"]>;
+  carryWalk?: NonNullable<ExecutionBackend["carryWalk"]>;
   /** R1520: the tests that may run in a codeunit's entry. */
   entryTestsOf?: (codeunitId: number, covering: readonly string[]) => readonly string[] | undefined;
   useCoveringBudgets(mutantId: string, budgets: readonly { readonly ref: TestMethodRef }[]): void {
@@ -819,6 +822,65 @@ describe("R1520: the session asks the backend which tests may run", () => {
     expect(on.mutants.map((x) => [x.verdict, x.killingTest])).toEqual(
       off.mutants.map((x) => [x.verdict, x.killingTest]),
     );
+  });
+});
+
+describe("R1520: a mutant that the carry walk would take keeps its tests", () => {
+  // Every test is green and misses, so the prune would leave nothing to run, and the walk would never be asked.
+  const make = (applies: boolean, answer: CarryWalkResult) => {
+    const walked: string[][] = [];
+    const b = new StubBackend(allPass, nobody);
+    b.carryWalkApplies = () => applies;
+    b.carryWalk = async (_id, covering) => {
+      walked.push(covering.map((r) => r.method));
+      return applies ? answer : undefined;
+    };
+    return { b, walked };
+  };
+  const B1_FAILS = {
+    kind: "killed",
+    codeunitId: 79101,
+    method: "B1",
+    failure: "boom",
+    reproduced: "boom",
+  } as const;
+
+  // Red: drop the `carryWalkApplies` line of the prune block.
+  test("the walk's kill, and its clean end, are the flag-off run's", async () => {
+    for (const answer of [B1_FAILS, { kind: "walked" }] as const) {
+      const off = await run(make(true, answer).b, undefined);
+      const { b, walked } = make(true, answer);
+      const on = await run(b, "on");
+      const rows = (r: typeof on) =>
+        r.mutants.map((x) => [x.verdict, x.killingTest, x.failureNote, x.guardReached]);
+      expect(off.mutants.length).toBeGreaterThan(0);
+      expect(
+        off.mutants.every((x) => x.verdict === (answer.kind === "killed" ? "killed" : "survived")),
+      ).toBe(true);
+      expect(rows(on)).toEqual(rows(off));
+      expect(walked.length).toBe(on.mutants.length);
+      for (const w of walked) expect([...w].sort()).toEqual(["A1", "A2", "B1"]);
+    }
+  });
+
+  test("where the walk does not apply, or is switched off, the mutant runs nothing, as before", async () => {
+    const plain = make(false, B1_FAILS);
+    const offWalk = make(true, B1_FAILS);
+    const reports = [await run(plain.b, "on")];
+    const before = process.env[CARRY_WALK_ENV];
+    process.env[CARRY_WALK_ENV] = "off";
+    try {
+      reports.push(await run(offWalk.b, "on"));
+    } finally {
+      if (before === undefined) Reflect.deleteProperty(process.env, CARRY_WALK_ENV);
+      else process.env[CARRY_WALK_ENV] = before;
+    }
+    for (const r of reports) {
+      expect(r.mutants.length).toBeGreaterThan(0);
+      expect(r.mutants.every((x) => x.failureNote?.startsWith("pruned:") === true)).toBe(true);
+    }
+    expect([...plain.b.mutatedRuns, ...offWalk.b.mutatedRuns]).toEqual([]);
+    expect([...plain.walked, ...offWalk.walked]).toEqual([]);
   });
 });
 
