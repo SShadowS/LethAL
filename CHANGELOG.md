@@ -63,6 +63,9 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 
 ### Changed
 
+- **al-runner v3: less is sent twice after a refused test** (R1429). When a mutant makes al-runner refuse a test in the middle of a large
+  request, LethAL keeps the answers before it and asks again only for the rest. Before, it asked again for everything. No verdict changes.
+  `serve-request-timed` has the new reason `after-refusal`.
 - **`lethal verify` answers `error`, not `survived`, when a new test could not be sent to BC** (R1561), for example because it may open a
   TestPage. That test might have killed the mutant; the row's note names it. When every row is an `error`, the exit code is `4`. Before,
   it was `5`.
