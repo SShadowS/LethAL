@@ -14659,6 +14659,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         unkept?.reason ?? "unkept-row",
         unkept?.family,
         unkept,
+        // R1566: the entry that closed it goes again below, and that send's own close counts. One that stands does not.
+        standsTo !== undefined && cut >= standsTo ? { resent: true } : undefined,
       );
     }
     if (partial !== undefined && cut === sent.length)
@@ -14792,14 +14794,15 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       // The time of what is thrown away: by the rows' own durations, or by the entries when no row has one.
       const allMs = testMsOf(sent, rows);
       const share = allMs > 0 ? testMsOf(again, rows) / allMs : again.length / sent.length;
-      lane.stats.discardedEntries += again.length;
-      lane.stats.discardedMs += Math.round(wallMs * share);
-      lane.stats.entriesSent -= again.length;
       const rest = await this.requestOne(lane, resend, phase, mode, groupCount, alone, true, {
         ...tag,
         resend: "after-refusal",
         rest: true,
       });
+      // All of it after the send: one that throws leaves no half of these counts.
+      lane.stats.discardedEntries += again.length;
+      lane.stats.discardedMs += Math.round(wallMs * share);
+      lane.stats.entriesSent -= again.length;
       lane.stats.keptParts += 1;
       lane.stats.keptPartEntries += standing.length;
       for (const [k, m] of rest.results) results.set(k, new Map([...(results.get(k) ?? []), ...m]));

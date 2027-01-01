@@ -86,6 +86,10 @@ async function sent(o: {
   });
   const timed: V3RequestTimed[] = [];
   r.b.setRequestTimedSink((e) => timed.push(e));
+  const closes: [string, true | undefined][] = [];
+  r.b.setDaemonCloseSink((c) => {
+    if (c.phase === "prefetch") closes.push([c.reason, c.resent]);
+  });
   await r.b.baselinePhase(true);
   await r.b.activate(null);
   for (const t of r.suite) await r.b.run(t, OPTS);
@@ -101,7 +105,16 @@ async function sent(o: {
       for (const t of p.refs)
         verdicts.push(`${p.mutantId} ${t.method} ${(await r.b.run(t, OPTS)).outcome}`);
     }
-  return { r, ids, stats, verdicts, timed: timed.filter((e) => e.kind === "prefetch") };
+  const live = sentIds(r).slice(ids.length).flat();
+  return {
+    r,
+    ids,
+    live,
+    closes,
+    stats,
+    verdicts,
+    timed: timed.filter((e) => e.kind === "prefetch"),
+  };
 }
 const M2_REFUSED = (m: string, _send: number, cu: number): FakeRow[] | undefined =>
   m === "M0002" && cu === CU ? [refused("A"), pass("B")] : undefined;
@@ -295,6 +308,42 @@ describe("R1429: the entries before the first kept refusal stand, the rest goes 
       expect([stats.daemons, stats.keptParts, stats.keptPartEntries]).toEqual([2, 1, 6 - again]);
     });
 
+  // Red: no `resent` on the first close (the churn guard would count one refused request twice).
+  test("a refusal LethAL does not keep, in both sends: only the second close counts, and what follows it goes again", async () => {
+    const { ids, closes, stats, verdicts } = await sent({
+      rows: (m, send, cu) =>
+        m === "M0003" && cu === CU ? [notRun("A", UNKEPT), pass("B")] : M2_REFUSED(m, send, cu),
+    });
+    expect(closes).toEqual([
+      ["refusal", true],
+      ["refusal", undefined],
+    ]);
+    expect(ids.map(own)).toEqual([6, 4, 1]); // M0003's second entry, handed back by the second answer
+    expect(stats.keptParts).toBe(1);
+    expect(verdicts).toContain("M0003 C pass");
+  });
+
+  // Red: mark every close of an answer that stands in part.
+  test("a refusal LethAL does not keep, in an entry that stands: its close counts", async () => {
+    const { closes } = await sent({
+      rows: (m, send, cu) =>
+        m === "M0001" && cu === CU ? [notRun("A", UNKEPT), pass("B")] : M2_REFUSED(m, send, cu),
+      judge: false,
+    });
+    expect(closes).toEqual([["refusal", undefined]]);
+  });
+
+  // Red: let the second answer's calls replace the mutant's first ones.
+  test("the refusal in a mutant's second codeunit: its first one stands and is not run again", async () => {
+    const { ids, live, verdicts } = await sent({
+      rows: (m, _s, cu) => (m === "M0002" && cu !== CU ? [refused("C")] : undefined),
+    });
+    expect(ids.map(own)).toEqual([6, 3]);
+    expect(verdicts).toContain("M0002 A pass");
+    expect(verdicts).toContain("M0002 B pass");
+    expect(live.filter((id) => id === ids[0]?.[2])).toEqual([]);
+  });
+
   // Red: take `rest` out of `speaksForBatch` and the batch state.
   test("a second send refused whole with one unsafe text does not stop the session", async () => {
     // A request takes 16 entries here (no memory reading), so the batch stands at 240 after the 15th, which has the refusal.
@@ -324,6 +373,8 @@ describe("R1429: the entries before the first kept refusal stand, the rest goes 
     expect(stats.keptParts).toBe(0);
     const broken = await sent({ rows: M2_REFUSED, eofAt: 1 });
     expect([broken.stats.keptParts, broken.stats.keptPartEntries]).toEqual([0, 0]);
+    expect(broken.stats.discardedEntries).toBe(0);
+    expect(broken.live).toContain(broken.ids[0]?.[0] ?? "none"); // M0001's first entry, though it stood
     expect(broken.verdicts.filter((v) => !v.startsWith("M0002"))).toEqual(
       verdicts.filter((v) => !v.startsWith("M0002")),
     );

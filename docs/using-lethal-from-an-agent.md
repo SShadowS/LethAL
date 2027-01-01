@@ -912,7 +912,8 @@ excluded tests are not subtracted), never a count of tests run; the optional `ro
 number of rows the daemon returned (R1488). Beside `discarded`, `firstRefusedEntry` (from 0) and
 `testMsBeforeRefusal` say where the answer's first refusal stood and how much test time lay before
 it; both are absent when it held none that LethAL keeps its daemon after (R1429). `discarded`:
-`after-refusal` means that only a part was thrown away: the entries before that refusal count, and
+`after-refusal` means that only a part was thrown away: the entries before that refusal count (when an
+earlier refusal made LethAL close the daemon, only the entries up to that one), and
 the next request repeats the rest. On a `baseline` request, `resend` is `hit-refused` or
 `hit-no-proof`: it repeats the same lane's request before it, now for the full coverage list (R1537).
 The `serve-rows-accounting` event, once per backend session, says where those rows went (`readMutant`, `readConfirm`, `readRepro`, and why the others

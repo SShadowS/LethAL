@@ -36,7 +36,8 @@ same state as in any answer without echoes, and is judged as there.
 5. *Scan gap.* Looked for in the whole first answer, also behind the cut, before anything stands. A gap throws all of it
    away, as today. The daemon is armed by then, so that second send has echoes too, unless the daemon was recycled in between.
 6. *An unkept refusal in the same answer.* The daemon closes in every case, and the rest goes again with echoes on a fresh
-   one. Before `k`: R612's cut is earlier and wins. In `k` itself or after it: the cut stays before `k` (SA 3).
+   one. Before `k`: R612's cut is earlier and wins. In `k` itself or after it: the cut stays before `k` (SA 3), and the close
+   is marked `resent` (R1566): that refusal comes again in the second send, whose close is the one that the churn guard counts.
 7. *The second send is made inside `requestOne`,* not handed back in `resend`. The prefetch sends a handed-back mutant again
    only once and after its other requests, when the daemon may no longer be armed. The two answers are merged as the
    answers of two request modes are. Whatever the second answer hands back in `resend` is handed on.
@@ -51,8 +52,8 @@ same state as in any answer without echoes, and is judged as there.
 - `discardedEntries` and `discardedMs` take only the entries from `k` on. Their time is the request's wall time by the share of
   their rows' own durations, or by their share of the entries when no row has one (SA 6). `entriesSent` leaves them out.
 - `echoFallbacksKept` and `discardedRequests` keep their meaning: a WHOLE answer thrown away.
-- New: `keptParts` (answers whose first part stood) and `keptPartEntries` (the entries that stood), counted once the second
-  send has returned. The end line names both.
+- New: `keptParts` (answers whose first part stood) and `keptPartEntries` (the entries that stood). The end line names both.
+  They and the three counts above are taken once the second send has returned.
 - The rows from `k` on are `discarded` in the rows ledger.
 - On `serve-request-timed`, `discarded` and `resend` get the reason `after-refusal`: only the entries from
   `firstRefusedEntry` on were thrown away, or from R612's cut when that is earlier.
@@ -67,7 +68,8 @@ same state as in any answer without echoes, and is judged as there.
 - a stop skip in an entry that stands (a refused-test cut is read only by coverage windows; it takes the same return);
 - the first answer is not compared with its own refusal, and drift in the second send is seen;
 - a scan gap: nothing stands, and the second send has echoes;
-- an unkept refusal before the kept one, one in the same entry, and one after it;
+- an unkept refusal before the kept one, one in the same entry, and one after it; one that comes in both sends counts as one close;
+- a refusal in a mutant's second codeunit: its first one stands and is not run again;
 - a second send refused whole with one unsafe text does not stop the session;
 - a second send that throws: its mutants run live, and nothing is counted as kept;
 - the counters, with and without row durations;
