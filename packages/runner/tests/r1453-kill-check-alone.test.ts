@@ -303,7 +303,7 @@ test("the switch is in the run's fingerprint and its settings, so no resume cros
   // One project for every run: its folder is in the fingerprint too, so two projects differ whatever the switch says.
   let first: SessionRig | undefined;
   const of = async (v: string | undefined, resume?: number) => {
-    if (v === undefined) delete process.env.LETHAL_V3_KILL_CHECK_ALONE;
+    if (v === undefined) Reflect.deleteProperty(process.env, "LETHAL_V3_KILL_CHECK_ALONE");
     else process.env.LETHAL_V3_KILL_CHECK_ALONE = v;
     const rig = await v3SessionRig({ cus: CUS, ...(first !== undefined ? { from: first } : {}) });
     first ??= rig;
@@ -335,7 +335,7 @@ test("the switch is in the run's fingerprint and its settings, so no resume cros
     expect((await of("1", on.id)).from).toBe(on.id);
     await expect(of("yes")).rejects.toThrow(/lethal-v3-kill-check-alone-refused/);
   } finally {
-    if (was === undefined) delete process.env.LETHAL_V3_KILL_CHECK_ALONE;
+    if (was === undefined) Reflect.deleteProperty(process.env, "LETHAL_V3_KILL_CHECK_ALONE");
     else process.env.LETHAL_V3_KILL_CHECK_ALONE = was;
   }
 });
