@@ -12,6 +12,7 @@
  */
 import { createHash } from "node:crypto";
 import {
+  STALE_BUFFER_FACT,
   type V3ContractResult,
   V3_CAPABILITY_FACTS,
   V3_CARRY_FACT,
@@ -1376,6 +1377,11 @@ export function loginReplayFor(gated: Pick<GatedBuild, "batchFacts"> | undefined
  */
 export function stopGroupsFor(gated: Pick<GatedBuild, "batchFacts"> | undefined): boolean {
   return gated?.batchFacts?.[STOP_GROUPS_FACT] === "matches";
+}
+
+/** R1201: did this build's own gate see it pass the repro of the stale-record raise BC does not make? Lifts `staleBufferGuard`. */
+export function staleBufferServedFor(gated: Pick<GatedBuild, "batchFacts"> | undefined): boolean {
+  return gated?.batchFacts?.[STALE_BUFFER_FACT] === "matches";
 }
 
 /** Did this build's gate see that a subscriber bound by hand is gone when its test codeunit ends? */

@@ -3674,6 +3674,24 @@ describe("T18: the .gated pin", () => {
     await expect(checkGated(bin, VERSION)).rejects.toThrow(/pins/);
   });
 
+  // R1201. Red: let checkGated read `.gated` for a candidate too.
+  test("R1201: a candidate beside a .gated whose stale-buffer-served matches gets no build facts, so the guard stays", async () => {
+    const bin = await setup();
+    await writeFile(
+      join(dir, ".gated"),
+      JSON.stringify({
+        version: VERSION,
+        binarySha256: await sha256OfFile(bin),
+        lethalCommit: COMMIT,
+        batchFacts: { "stale-buffer-served": "matches" },
+      }),
+    );
+    const served = async (o?: { candidate: true }) =>
+      (await checkGated(bin, VERSION, o)).batchFacts?.["stale-buffer-served"];
+    expect(await served()).toBe("matches"); // control: the file is read by a normal session
+    expect(await served({ candidate: true })).toBeUndefined();
+  });
+
   test("a candidate run reads no .gated, and a corrupt .gated is refused, never defaulted", async () => {
     const bin = await setup();
     expect((await checkGated(bin, VERSION, { candidate: true })).binarySha256).toBe(
