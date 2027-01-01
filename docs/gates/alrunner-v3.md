@@ -1253,6 +1253,9 @@ Leg T is judged against the committed alpha.2 baseline with the pinned keys over
   duplicate key, 4 TestPage, and R975's 6 Data Main `OnValidate` rows that read `no-coverage` by line attribution).
 
 ## History
+- 2027-01-01 (R1609: a refusal in an answer that is thrown away closes its process): **PASS, all 32 legs, at a9ddb6ba3 on edge-fae476988,** as pre-committed: both new counts in the `serve-entries` line are 0 in all
+  45 sessions, because no session throws an answer away. So this gate shows that nothing else moved; it does NOT show the new close on a real al-runner. The whole log equals that of the next entry, apart from
+  times, memory, random values, a core number and the job's queue lines. Log: `/coord/handoff/PR-1060/gate-v3-a9ddb6ba3.log`.
 - 2027-01-01 (R1604: an answer after a kept refusal that holds nothing to compare is not read): **PASS, all 32 legs, at 0cc202f3e on edge-fae476988,** as pre-committed: the new counts in the `serve-entries` line are 0 in
   all 45 sessions, because no session has a request after a kept refusal. So this gate shows that nothing else moved; it does NOT show the new restart on a real al-runner. The whole log equals that of the full gate
   before it on the same build, apart from times, memory, random seeds, folder names and headers. Log: `/coord/handoff/PR-1058/gate-v3-0cc202f3e.log`.
