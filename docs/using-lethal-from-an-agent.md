@@ -243,7 +243,7 @@ report, not a score: `mutationScore` is null.
 - Known limit: coverage places triggers by object only, so a kill in a trigger is measured or not known, never held.
 
 **Backends.** `bcdev` is authoritative. `al-runner-v3` (the Rust al-runner, configured by the
-`alRunnerV3` section, Linux only, one worker) is offline and is NOT: its coverage is CONDITIONAL. A
+`alRunnerV3` section, Linux only, one worker unless `--workers` asks for 2 to 8) is offline and is NOT: its coverage is CONDITIONAL. A
 project holding an `#if`-wrapped object file of a shape the index has no rule for (two-arm,
 `#elif`, nested, or a multi-object file holding a wrapper) runs with coverage off, with a
 warning naming the file (multi-object and single-wrapper files keep coverage on, R602), and without coverage an unreached mutant comes back survived rather than
@@ -305,7 +305,7 @@ warning `al-runner-v3-dotnet-refused` once per run, with the number of tests for
 After you copy the file, start a new run: a `--resume` can keep the old refusals. The file gives only the .NET version. A test that uses one
 of BC's own assemblies also needs that assembly, from a folder in `assemblyProbingPaths`.
 
-**A newer al-runner runs those tests with the nearest .NET version it knows (R1590).** Such a build does not refuse them: it takes the .NET
+**From edge 4b95b2943 on, al-runner runs those tests with the nearest .NET version it knows (R1590).** It does not refuse them: it takes the .NET
 version of the nearest BC build it knows, and flags the tests that use .NET. LethAL says it in one line, and the report's `nearestDotnet`
 names both builds and the version. With `downloadDemoData: false` that comes at the start of every such run, also when no test calls .NET;
 otherwise at the first .NET call, which can also be in setup code that runs before the tests.
@@ -375,17 +375,13 @@ TestPage-only killers, 7 killers red at BC's baseline). The recheck is its own p
 alone under a mutant after a baseline refusal cut that codeunit's run (PR-250, PR-297). Without it those mutants read
 `error`. A kill found this way carries a `[refused-cut tail ...]` note, and the run warns `al-runner-v3-refused-cut-tail`.
 Several tail tests of one mutant may go in one request (PR-344's packing, inside the same switch). The flag is part of
-the run's fingerprint and lending build, so a `--resume` across a change of it is refused by name. Evidence (PR-347, one
-customer project, against BC): 0 false kills, 7 confirmed, 9 false survivors (flagged by the
-`survivors-beside-unrun-tests` caveat), 6 not judgeable.
+the run's fingerprint and lending build, so a `--resume` across a change of it is refused by name. Both verdicts can be wrong
+there: a check against BC found false survivors (marked since R1530), and an earlier one found a false kill, from an al-runner fault that
+has since been fixed (R1406). No command sends kills to BC by itself; run the kill's line there with `--lines <file>:<line>`.
 LethAL also sets `ALRUNNER_LOGIN_REPLAY=0` on every al-runner child and drops any ambient `ALRUNNER_LOGIN_REPLAY*`
 variable (PR-360): al-runner's login replay stays off until it is measured.
-**Runs stored before this change.** A serve-entries session now records ` baseline-daemon` in its lending build
-(`runs.runner_build`), because its baseline comes from a daemon, not from one process per codeunit, and a verdict or
-baseline snapshot should be lent only to a session whose baseline came the same way. So a run stored by an earlier
-LethAL is not lent to, or resumed by, a new serve-entries session (and the other way round), and a one-shot session
-(`"transport": "one-shot"`, or the fallback) neither lends to nor borrows from one. Start a fresh
-run; the `--resume` refusal names the two builds.
+A run on serve-entries and a one-shot run (`"transport": "one-shot"`, or the fallback) share no verdicts and no baseline, because
+their baselines are made in different ways. `--resume` across the two is refused and names both builds.
 A run prints one line, `[lethal] al-runner: <path> (<version>)`, naming the binary it used. Full steps:
 [README](../README.md#running-without-a-bc-server-the-al-runner-v3-backend).
 
@@ -396,7 +392,8 @@ A run prints one line, `[lethal] al-runner: <path> (<version>)`, naming the bina
 **Cost.** On `bcdev` a mutant's covering tests run in ONE call to the server (one per mutant, not
 one per test), stopping at the first failure, so a survivor with forty covering tests costs one
 round trip instead of forty. This needs LethAL Control 1.0.0.29 or newer on the server; an older
-one is refused before any test runs. The report's `groupedCalls` says how many such calls were
+one is refused before any test runs. `lethal verify` needs more: the control app that comes
+with this LethAL, also for the run it reads (R687). The report's `groupedCalls` says how many such calls were
 made. Three flags touch it and you should not need them: `--max-methods-per-call <n>` caps one
 call, `--request-ceiling-ms <n>` bounds one call (keep it under the hosting gateway's idle
 timeout; the default is 300 s), and `--no-group-runs` goes back to one call per test. A
@@ -499,9 +496,9 @@ The `instead` column is guidance.
 `4` is returned when `validity.caveats` carries `all-errors`. When a run is both quarantined and
 scored nothing, `3` wins. `7` is returned when `validity.caveats` carries `time-budget-reached`; the
 mutants not reached are left out of the report and are not survivors. Quarantine (`3`) and nothing
-scored (`4`) win over `7`. `9` is returned only when `--fail-on-survivors` is given and a survivor on the
-changed lines is not caveated; `3`, `4` and `7` win over it. `8` is returned only for the line-filter refusal ("kept no deployable
-mutation site"); every other error stays `1`.
+scored (`4`) win over `7`; with `--changed-tests`, `7` wins over `4` and `8`. `9` is returned only when `--fail-on-survivors` is given and a survivor on the
+changed lines is not listed apart; `3`, `4` and `7` win over it. Of the refusals only two return `8`: the line filter ("kept no deployable
+mutation site") and `--changed-tests` when no test changed. Every other error stays `1`.
 
 Since R955 the budget bounds the baseline too. When it runs out inside the baseline, no more baseline
 calls are made, no mutant of that batch is scored, and the report's `timeBudget.baselineStopped` says how
@@ -1030,7 +1027,8 @@ server, so a survivor from an earlier batch is refused as `batch-not-installed`.
 
 ### Running verify (guidance)
 
-Verify works on `bcdev` only. It prints one JSON object on stdout and its progress on stderr. The
+Verify works on `bcdev` only, and the server must have the control app that comes with this LethAL (with an older one a run
+still scores but records no test digests, and verify refuses that run as `source-predates-verify`: publish the control app, then run again). It prints one JSON object on stdout and its progress on stderr. The
 ids are checked when verify runs, not when the argv is parsed, so a wrong id is exit `6` with
 `malformed-request` rather than a usage error (exit `1`). Each call that runs at least one survivor
 publishes the test app once. **The test project IS published, and it stays installed afterwards**:
@@ -1179,7 +1177,7 @@ The set of reasons is checked; the advice is guidance.
 | `carried` | The verdict was carried, so nothing of it is installed. Run a fresh `lethal run`. |
 | `source-predates-verify` | Run `lethal run` again: the run predates verify, stopped early, or its source changed while it ran. A gap id against an artifact whose manifest was written before gap ids existed refuses this way too; name its mutants as `<batchIndex>/<mutantCode>` ids instead, or run again. |
 | `source-changed` | The target changed since it was instrumented: its AL, `app.json`, or another file it is built with (a layout, translation or resource), or the run cannot say which of those it was built with. Run again. A `.json`, `.sqlite`, `.txt`, `.md` or log file counts only under one of app.json's `resourceFolders` or when the AL names it. Keep a file that changes during a run, such as a console log, outside the project. |
-| `test-project-nested` | The `--tests` folder lies inside the target project, contains it, or cannot be resolved (R-260). The target build compiles every `.al` under its folder, so nested tests are part of the installed target app. Move the test project out of the target folder so it sits beside it, update the `--tests` you pass to both `lethal run` and `lethal verify` to that folder (no config field names the test folder), run `lethal run` again, then verify with its artifact id. Since R445 `lethal run` refuses the same layout by name (`test-project-nested`) before it builds anything; `lethal run --dry-run` takes no `--tests` and lists a nested project's test files as mutants. |
+| `test-project-nested` | The `--tests` folder lies inside the target project, contains it, or cannot be resolved (R-260). The target build compiles every `.al` under its folder, so nested tests are part of the installed target app. Move the test project out of the target folder so it sits beside it, update the `--tests` you pass to both `lethal run` and `lethal verify` to that folder (no config field names the test folder), run `lethal run` again, then verify with its artifact id. Since R445 `lethal run` refuses the same layout by name (`test-project-nested`) before it builds anything; `lethal run --dry-run` without `--tests` cannot see it, and lists a nested project's test files as mutants. |
 | `covering-test-unmatched` | A covering test was renamed, renumbered or removed. Restore it, or run again. |
 | `no-tests-to-run` | Write a test first. |
 | `unsupported-config` | Verify runs on `bcdev` only, with no `envTool`. |
@@ -1204,7 +1202,7 @@ Mark an equivalent survivor in `<project>/lethal.equivalent.json`:
 
 ```json
 {
-  "identityScheme": 41,
+  "identityScheme": 51,
   "marks": [
     {
       "key": "...",
@@ -1264,11 +1262,10 @@ A marks file without `identityScheme` was written before the field existed and r
 and a mark made under a scheme other than the one the run keys under is reported stale and never
 applied, because a key can name a different mutant after an engine change renumbers its twins
 (R325). The current scheme is 51 (R1532). Since R565 (scheme 40) the hang-refused set depends on the source of the
-dependency reports the project calls, read from its dependency packages. So history and `--resume`
-carry a verdict by its key (rule 1) only when both the source hash and the report's
-`dependencySourceSha256` equal the recorded run's, and the app's other files are the same (R1523). A
-SURVIVOR that is a singleton in its file can still carry under rule 2, by its file and its member's
-hash, whatever the digests say; that is by design (R391, R474). A kill never does (R1523). `markKey` (and a mark's `key`) is this key, built from the survivor's row in `report.json`:
+dependency reports the project calls, read from its dependency packages. So `--resume`
+carries a verdict, by its key, only when both the source hash and the report's
+`dependencySourceSha256` equal the recorded run's, and the app's other files are the same (R1523, R1565).
+`markKey` (and a mark's `key`) is this key, built from the survivor's row in `report.json`:
 
 ```text
 key = <astHash>|<codeunitName>|<procedureName>|<operatorName>|<operatorMajor>
@@ -1347,21 +1344,14 @@ many tests new.
 
 What verify still does NOT see, so it reports the affected tests as OLD (not re-run, no cause) with
 no warning:
-- an installed app that no test-app dependency reaches (R434, a stated limit). Installing,
-  upgrading or removing such an app leaves every test old, even when it changes what a test does,
-  for example through a global event subscriber, a setup change, or a test-runner extension.
-  Measured on LethAL's own servers (2026-10-23): each holds about 120 installed apps (100 Microsoft
-  ones), and one of them is outside every test app's dependencies: ALDirectCompile's "Test Runner
-  Extension". After you install or upgrade an app on the server, re-run `lethal run` before you
-  trust verify. (A partner dependency that is published but not the installed version IS seen
-  since R496: verify refuses `dependency-unreadable`, above.)
-- a body-only rebuild of a symbols-only package (no `.al` source inside): measured, that is
-  `Application`, which is expected because it is a wrapper app whose dependencies carry the source,
-  and the `LethAL Control` package, whose bytes are not hashed anyway;
+- an installed app outside the test app's dependencies that was published again at the SAME version with other content, or
+  a change of the installed apps that was undone before the run ended. Any other change to such an app (installed, removed,
+  another version) makes every test new (R687);
+- a dependency without `.al` source that was changed by hand and keeps its build time and package id. One that was built again
+  counts as changed (R1582);
 - a service-tier binary update with no new `System` package (unmeasured);
 - the control app's own changes: its bytes are not hashed, or every control-app upgrade would make
-  every test new;
-- on al-runner-v3, Microsoft apps are still read by declared version (R435; verify is bcdev only).
+  every test new.
 
 Under `fenced` coverage (bcdev's default) a new test is sent only to the survivors its own
 coverage reaches (R-384), read from the unmutated run verify already makes of it, so the filter
@@ -1373,7 +1363,7 @@ survivor's own covering tests are never dropped. A survivor that no new test rea
 no covering test is sent nothing and stays `survived`, with `testsRun: []` and a `failureNote`
 that says so; it still counts toward exit `5`. Every new test still runs once unmutated, and
 again after the mutants when it was sent to at least one survivor; one sent to none is not rerun
-and reads `not-rerun` (R-427). The
+and reads `not-rerun` (verify schema v6, R-427). The
 filter is off under the hub modes (`procedure`, `line`), whose coverage comes from another
 session, and under `none`. One stderr line says which:
 `[lethal] verify: reach filter on (fenced coverage): ...` with the runs it saved, or
@@ -1476,9 +1466,6 @@ runs at the top of each batch and again before its baseline, so a republish duri
 caught at the next one; a change to what is installed that leaves the served package unchanged is
 not caught.
 
-**One-time cost on upgrade.** Runs recorded before R495 carry no proof, so the first run after the
-upgrade carries nothing on `--resume` and re-runs every baseline. The runs it records are proven, so the next session lends normally again.
-
 **The identity includes the test app's dependencies (R496).** A run's identity is its test-app hash
 AND its dependency fingerprint: every app the test app depends on, transitive ones too, hashed by
 the package the server holds, each with exactly one installed row at that version. A session lends
@@ -1518,9 +1505,6 @@ command; if that command repackages the file, the bytes differ and the run stays
 BC server serves a rebuilt symbol-only package (no source, fresh entry times, a NUL-padded
 `SymbolReference.json`) that never equals the compiled file, so on Windows such a run is always
 unproven: build the test app so its `.app` includes its source.
-
-**Second one-time cost on upgrade.** Runs recorded before R496, R495's included, carry no
-fingerprint, so the first run after this upgrade carries nothing on `--resume` and re-runs every baseline.
 
 **`--skip-known-survivors` was removed (R1565).** It skipped mutants that an earlier finished run had recorded as survivors. Such a
 survivor can be wrong after ANY edit of the app: the mutant itself can send its test into the changed code, also when that test does not
@@ -1597,18 +1581,13 @@ ran before A, passed, and the next mutant was reported `survived`. Measured on B
 happens in a real app. `--kill-ledger` brings the old order back, with the caveat `kill-ledger-on`. Three things to know:
 - **The fixed order is not your CI's order.** CI runs a codeunit's tests as they are declared, so a kill that needs that order can still be missed (R1235).
 - **A few mutants can move from killed to survived:** those whose killing test failed only because the old order ran another test before it.
-- **A one-time cost on upgrade.** The two orders never share verdicts. An unfinished
-  run from before it needs `--kill-ledger` to resume, and every other resume rule still applies. `lethal verify` always uses the fixed order on BC.
+- **The two orders never share verdicts.** A run resumes only with the setting it was started with. `lethal verify` always uses the fixed order on BC.
 
 **`--resume` deploys every batch (R-646c).** No batch is recorded from the resumed run without a
 deploy any more: `resume-batch-carried` is no longer emitted. Each batch is deployed, and its
 baseline is reused from a saved snapshot when one matches (`resume-baseline-reused`), or run again
 when none does. That costs one deploy per fully scored batch per resume (about 40 s on a hosted
-server), plus a baseline when no snapshot matches (R643 tracks the cost). A snapshot saved before PR-392
-(2026-11-23) has no `payload_format` and is never reused: it lacks PR-387's body-never-ran marks, so reusing it would
-under-count `notRunAtBaseline`. So the first `--resume` of such a store re-runs each batch's baseline once (R1199).
-No verdict moves. The same holds for a snapshot saved before R1431 (`payload_format` 3 or less), on BC too: it does not say which test
-ran first. On al-runner v3, that resume runs a survivor again when a test added by R1431 now covers it. The one exception: a batch
+server), plus a baseline when no snapshot matches (R643 tracks the cost). The one exception: a batch
 whose every mutant stranded the tier in a prior run (R53) has nothing to run and is not deployed.
 A stranded mutant is skipped before coverage, so it keeps its skip note even when nothing covers it
 now.
@@ -1727,9 +1706,9 @@ Stated so a consumer does not read an absence as a finding.
   there, so a test can fail at bcdev's baseline although nothing is wrong with it. al-runner v3 answers No.
 - One-shot calls ask al-runner to skip after a timeout when the build supports it (R897): after a test
   is stopped at the limit, the rest of its codeunit is not run, so a hung mutant costs one limit.
-- A test that opens a `TestPage` cannot be scored, and on the default path one such test can hang
+- On bcdev, a test that opens a `TestPage` cannot be scored, and on the default path one such test can hang
   and quarantine the whole run. The report names the refusal rather than guessing at a verdict.
-- A mutant that never terminates is recorded as an unmeasured error, not scored. AL cannot preempt
+- On bcdev, a mutant that never terminates is recorded as an unmeasured error, not scored. AL cannot preempt
   a running loop, so on the default path (`--stop-hung-sessions` off) it strands its tier and every
   mutant queued behind it is left unmeasured too. **This is the one limit that costs you a whole
   run rather than one verdict**, so the shapes that can cause it are named below.
@@ -1803,13 +1782,14 @@ and skips the stranded mutant by default. `--stop-hung-sessions` scores these pr
 `timeout-killed` instead, and it is off by default because it ENDS a session on your server, so do
 not turn it on unless you have been asked to.
 
-Full evidence for each is in [`../README.md`](../README.md) under Limits.
+Full evidence for each is in its record under [`roadmap/`](roadmap/).
 
 ## Config (guidance)
 
 `lethal.config.json` sits next to the app by default; `--config` points elsewhere. Every required
 field is checked at startup and a missing one is named rather than defaulted. The shape is in the
-README's Configuration section. Credentials live in it, so treat it as a secret: do not read it
+README's [Quick start](../README.md#quick-start), and for al-runner-v3 in
+[Running without a BC server](../README.md#running-without-a-bc-server-the-al-runner-v3-backend). Credentials live in it, so treat it as a secret: do not read it
 into a transcript and do not copy it into an issue. To keep the login out of the file, write
 `"credentialsEnv": {"username": "<VAR>", "password": "<VAR>"}` in the `bcdev` section (or run
 `lethal init --credentials-env <USER_VAR>,<PASS_VAR>`): LethAL reads the two environment variables
