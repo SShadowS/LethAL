@@ -309,7 +309,13 @@ import {
 } from "./baseline-snapshot";
 import type { BuildTools } from "./build-inputs";
 import { monoNow } from "./clock";
-import { dotnetStartCause, dotnetStartLine } from "./dotnet-refusal";
+import {
+  type NearestDotnet,
+  dotnetStartCause,
+  dotnetStartLine,
+  nearestDotnetLine,
+  nearestDotnetOf,
+} from "./dotnet-refusal";
 import { ServiceFolders } from "./extracted-builds";
 import {
   KNOWN_HANGS_ENV,
@@ -1891,7 +1897,7 @@ export interface V3Row {
   readonly notRun: boolean;
   /** R907: al-runner's `flagged: true` (a pass resting on an unprobed assumption). Absent otherwise. */
   readonly flagged?: true;
-  /** R949: set on a row a serve daemon answered: serve rows never carry `flagged`, so it is unknown, not false. */
+  /** R949: set on a row a serve daemon answered, when the build may be one whose serve rows leave `flagged` out. `flagged` wins. */
   readonly flaggedUnknown?: true;
   /**
    * PR-635: set ONLY on a raw `fail` that ran after a refused step (`ranAfterRefusedRow`), which the decoder made
@@ -2024,9 +2030,14 @@ export function withoutUntrustedCpuStop(v: TestVerdict, measure: boolean): TestV
 /**
  * §5: one decoded row -> its verdict. `notRun: true` wins over the message prefix: a not-run row is
  * a timeout (its stop parsed, and it must be the stop the call was sent) or a refusal, never a
- * pass or a fail; `notRun` with `pass`/`fail` is a contract error.
+ * pass or a fail; `notRun` with `pass`/`fail` is a contract error. R1590: al-runner's `flagged` stays on every outcome.
  */
-export function v3RowVerdict(
+export function v3RowVerdict(...args: Parameters<typeof unflaggedRowVerdict>): TestVerdict {
+  const v = unflaggedRowVerdict(...args);
+  return args[1].flagged === true ? { ...v, flagged: true } : v;
+}
+
+function unflaggedRowVerdict(
   ref: TestMethodRef,
   row: V3Row,
   callStopSeconds: number,
@@ -4348,7 +4359,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
    * A daemon answer for one is never used for the rest of the SESSION: not reset by a deploy.
    */
   private readonly uncleanCalls = new Set<number>();
-  /** R949: the once-per-session notice that daemon answers carry no `flagged`. */
+  /** R949: the once-per-session notice that a daemon answer's flag state is not known. */
   private flaggedUnknownNoted = false;
   /** R948: why the daemon baseline was dropped. Session-wide (a deploy keeps it): the baseline is then one-shot for every batch. */
   private daemonBaselineOff: string | undefined;
@@ -4961,6 +4972,22 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   private demoDataNotOwn = false;
   private demoMayDownloadWarned = false;
   private dotnetStartSaid = false; // R1585
+  private nearestDotnetSeen: NearestDotnet | undefined; // R1590
+
+  /** R1590: see `ExecutionBackend.nearestDotnet`. */
+  nearestDotnet(): NearestDotnet | undefined {
+    return this.nearestDotnetSeen;
+  }
+
+  /**
+   * R949: a daemon row without `flagged` is "not known", because older builds left the flag out of serve rows. al-runner got
+   * the flag there (68def023cd) before R1590's line, so a build that printed the line would have flagged the row.
+   */
+  private withFlagState(rows: readonly V3Row[]): readonly V3Row[] {
+    return this.nearestDotnetSeen !== undefined
+      ? rows
+      : rows.map((r) => ({ ...r, flaggedUnknown: true as const }));
+  }
 
   /**
    * R885: before the first al-runner call, one informational line when v3 may download the demo
@@ -4986,6 +5013,12 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         this.dotnetStartSaid = true;
         // Plain text without a code: no test may call .NET. The warning comes with the first refused one (R1585).
         console.error(dotnetStartLine(noDotnet));
+      }
+      if (this.nearestDotnetSeen === undefined) {
+        this.nearestDotnetSeen = nearestDotnetOf(text);
+        // As above: plain, because no test may call .NET. The warning and the caveat need a flagged baseline test.
+        if (this.nearestDotnetSeen !== undefined)
+          console.error(nearestDotnetLine(this.nearestDotnetSeen));
       }
       // v3 prints this line itself when it really starts the download (not when the cache holds the
       // data, not with --no-download), so the notice is never a guess. It reaches us when the call
@@ -5059,6 +5092,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       this.demoDownloadWarned = false;
       this.demoMayDownloadWarned = false;
       this.dotnetStartSaid = false;
+      this.nearestDotnetSeen = undefined;
       // PR-244: the near-miss and storm warnings are per session too.
       this.nearMissChecked.clear();
       this.nearMissKnownShown.clear();
@@ -7522,7 +7556,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     if (ask === "hit" && this.fullListDue(out.rows, out.coverage)) return again("hit-no-proof");
     if (coverage && out.coverage.kind === "unavailable") return undefined;
     return {
-      rows: out.rows.map((r) => ({ ...r, flaggedUnknown: true as const })), // R949
+      rows: this.withFlagState(out.rows),
       coverage: out.coverage,
       wallMs,
       stopSeconds,
@@ -7772,7 +7806,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
           return [
             id,
             {
-              rows: d.rows.map((r) => ({ ...r, flaggedUnknown: true as const })), // R949
+              rows: this.withFlagState(d.rows),
               coverage: d.coverage,
               wallMs,
               stopSeconds,
@@ -9106,11 +9140,11 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       this.baselineStats.served += 1;
       // R949: once per session, when the first daemon answer is used. No count here: later batches and
       // per-test fills are not known yet; the report's per-test `baselineFlaggedUnknown` is the record.
-      if (!this.flaggedUnknownNoted) {
+      if (!this.flaggedUnknownNoted && a.rows.some((r) => r.flaggedUnknown === true)) {
         this.flaggedUnknownNoted = true;
         this.notify(
           "al-runner-v3-serve-flagged-unknown",
-          `[lethal] al-runner-v3-serve-flagged-unknown: the baseline came from an al-runner serve daemon, whose rows carry no "flagged" (a pass resting on an unprobed assumption), so every passing test the daemon answered has an UNKNOWN flagged state; the report marks each one baselineFlaggedUnknown, never unflagged. Upstream: https://github.com/aldevtools/BusinessCentral.AL.Runner/issues/7954 (R949).`,
+          `[lethal] al-runner-v3-serve-flagged-unknown: the baseline came from an al-runner serve daemon, and older builds of al-runner leave out "flagged" there (a pass resting on an unprobed assumption), so every passing test the daemon answered has an UNKNOWN flagged state unless its row is flagged; the report marks each one baselineFlaggedUnknown, never unflagged. Upstream: https://github.com/aldevtools/BusinessCentral.AL.Runner/issues/7954 (R949).`,
         );
       }
     }

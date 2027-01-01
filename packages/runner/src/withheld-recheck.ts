@@ -70,6 +70,8 @@ export interface NestedRecheckResult {
   readonly identity: RecheckIdentity;
   /** PR-370 (R1189): the nested session's `phase-left` events in order, for the `recheck` phase's detail. */
   readonly phases?: readonly { readonly phase: string; readonly elapsedMs: number }[];
+  /** R1590: the nested session's `nearest-dotnet` events: its results are used, so its notes are too. */
+  readonly nearestDotnet?: readonly Extract<RunEventInput, { type: "nearest-dotnet" }>[];
   /**
    * PR-596 (R1299): present when the nested session stopped because its own time budget ran out (its
    * `SessionReport.timeBudget`, and none of the other stops that block carries): the budget, and whether it ran out
@@ -598,6 +600,7 @@ export async function runWithheldRecheck(d: RecheckDeps): Promise<RecheckSummary
     });
     return { targets: targets.length, recovered: 0, skipped: `failed: ${why}` };
   }
+  for (const n of result.nearestDotnet ?? []) d.emit(n); // R1590
   // As the main side: a test counts as passed only if it passed in EVERY batch it ran in.
   const recheckBaseline = new Map<string, TestOutcome>();
   for (const b of result.baseline) {

@@ -1,8 +1,5 @@
 # The gift card demo
 
-> **The frozen sample lags the code by 1 row** until R-856's re-freeze lands: `swap-call-arguments` 1.1.0 adds 1 mutant
-> here, and the frozen figures below predate it.
-
 A small Business Central extension whose test suite is green, looks thorough, and does not notice
 that one line is wrong. It exists to be run with LethAL in front of people.
 
@@ -53,7 +50,7 @@ nothing checked it.
 
 ## What else the run finds
 
-All three MEASURED on a live container (see The measured result, below), not predicted:
+All MEASURED on a live container (see The measured result, below), not predicted:
 
 - **`Redeem`'s balance guard** (`:40`), `if GiftCard."Remaining Amount" < Amount`. Flip `<` to `<=`
   and a customer can never spend a card down to exactly zero. No test redeems the exact balance:
@@ -61,37 +58,34 @@ All three MEASURED on a live container (see The measured result, below), not pre
 - **`Redeem`'s expiry guard** (`:37`), `if GiftCard."Expiry Date" < WorkDate()`. Flip it and a card
   stops working ON its expiry date rather than after it. Is that a bug? Nobody wrote the rule down.
   This is the honest one: a survivor is a lead, not a verdict, and no tool can read your spec.
-- **`BlockExpiredCards`** is called by no test at all, so all eleven of its mutants come back `no-coverage`.
+- **`BlockExpiredCards`** is called by no test at all, so all twelve of its mutants come back `no-coverage`.
   Expiry *is* tested, at redeem time, which is exactly why a coverage-percentage mindset files
   expiry as handled. The nightly job that runs in production ran zero times in the suite.
+- **The customer on an entry** (`:25` and `:46`). Pass a blank customer number to `PostEntry` and every test stays green:
+  no test reads `"Customer No."` of an entry.
 
 ## The measured mutant inventory
 
 From `lethal run --project examples/gift-card --dry-run`, which executes nothing:
 
 ```
-dry run: 2 file(s), 65 mutant site(s), 61 deployed mutant(s), 1 batch(es)
-  src\GiftCardMgt.Codeunit.al  sites=43  deployed=40
-  src\GiftCard.Table.al        sites=6   deployed=5
+dry run: 2 file(s), 76 mutant site(s), 72 deployed mutant(s), 1 batch(es)
+  src/GiftCardMgt.Codeunit.al  sites=67  deployed=64
+  src/GiftCard.Table.al  sites=9  deployed=8
 ```
 
-Four sites are raw-but-not-deployed: a Tier-2 operator claimed the site and displaced the Tier-1
+A **site** is every change an operator proposes; a **deployed mutant** is one that a run really tries, so the results below
+count 72. Four sites are not deployed: a Tier-2 operator claimed the site and displaced the Tier-1
 `void-method-call` that would otherwise sit there (the `TestField` at `:22`, the two `SetRange`s at
 `:53` and `:62`, and the `TestField` in the table's `OnInsert`). The dry run prints each one and
 says so, which is worth showing: the difference between "sites" and "deployed" is a thing people ask
 about.
 
-Ten of the twelve operators appear. `remove-calcfields` does not, because the app sums with
+Nineteen operators appear. `remove-calcfields` does not, because the app sums with
 `CalcSums` rather than reading a FlowField, and `swap-find-direction` does not, because entries are
 numbered by `AutoIncrement` rather than by `FindLast` + 1. That last choice is deliberate: a
 `FindLast` to `FindFirst` swap here would collide on the primary key, which scores as killed while
 asserting nothing — a platform artifact rather than a test doing its job.
-
-**One measured surprise worth knowing before you present it:** the `Blocked` guard at `:34`
-(`if GiftCard.Blocked then`) produces **no mutant at all** — no operator claims a bare boolean
-condition. So `RedeemBlockedCardFails` kills nothing of its own. It is a perfectly reasonable test
-that mutation testing does not reward, and saying so out loud is more useful than pretending every
-test earns its place.
 
 ## Running it
 
@@ -136,7 +130,7 @@ lethal run --project examples/gift-card \
            --backend bcdev \
            --config  examples/gift-card/lethal.config.local.json \
            --out     report.json
-lethal explain report.json --top 10
+lethal explain report.json --top 15
 ```
 
 Copy `lethal.config.example.json` to `lethal.config.local.json` and fill in your own server. That
@@ -199,7 +193,7 @@ cp examples/gift-card/lethal.config.v3.example.json examples/gift-card/lethal.co
 ./build/lethal-0.1.0-alpha.4-linux-x64 run --project examples/gift-card \
     --tests examples/gift-card-tests --backend al-runner-v3 \
     --config examples/gift-card/lethal.config.local.json --out report.json
-./build/lethal-0.1.0-alpha.4-linux-x64 explain report.json --top 10
+./build/lethal-0.1.0-alpha.4-linux-x64 explain report.json --top 15
 ```
 
 The `<tag>` in step 2 is the release tag LethAL lists. If the al-runner is missing or is not a gated
@@ -208,24 +202,22 @@ When all is well it prints `ok: every check passed`.
 
 ## The measured result
 
-Run against a BC 28 container, last re-measured 2026-08-20:
+Run against a BC 28.4 server on 2027-01-01. A second run on another server gave the same result for every mutant:
 
 ```
-score: 70.0%  (killed 35, survived 15, no-coverage 11, error 0)
+score: 71.7%  (killed 43, survived 17, no-coverage 12, error 0)
 baseline batch 0: 8/8 passed
-TIMING: total 19.0s = generate 0.1s + deploy 4.5s + baseline 0.9s + mutants 10.5s + overhead 3.0s
-reliability: full
+TIMING: total 33.4s = generate 0.1s + deploy 2.5s + baseline 1.2s + mutants 5.6s + overhead 24.0s
 ```
 
-**About twenty seconds** for 61 mutants, which is what makes this runnable live rather than
-narrated. The score covers the 50 that are scorable; the eleven `no-coverage` rows are excluded
-from it and reported separately.
+**About half a minute** for 72 mutants, on a server that other projects share. The score covers the 60 that are
+scorable; the twelve `no-coverage` rows are excluded from it and reported separately.
 
 The first rehearsal, on 2026-08-16, was 36 mutants at 69.0% in 13.8s. All 36 verdicts were
 PRE-COMMITTED in
 [`docs/superpowers/specs/2026-08-16-gift-card-demo-precommitment.md`](../../docs/superpowers/specs/2026-08-16-gift-card-demo-precommitment.md)
 before that run, and **all 36 matched**, including the two rows that file flagged as its least
-confident. The nine mutants added since come from operators that landed later, and each batch was
+confident. The mutants added since come from operators that landed later, and each batch was
 pre-committed before its own run in the same way. The stage record
 [`docs/campaign/2026-08-16-gift-card/rehearsal.precommit.md`](../../docs/campaign/2026-08-16-gift-card/rehearsal.precommit.md)
 is AMENDED rather than edited, so what was predicted when is still readable, and it records that
@@ -235,11 +227,9 @@ The planted bug came back `survived` with `coverageAttribution: "exact"` and `gu
 covered by `Gift Card Tests.RedeemReducesBalance`. That is the whole demo in one row: a test
 provably executed the line and did not notice.
 
-**Use `--top 10`, not `--top 5`.** `explain` ranks survivors by how much evidence each carries, ties
-broken by file and line, and the planted bug lands **ninth of fifteen** (it was eighth of eleven, and sixth of nine before that,
-as operators added survivors above it). Read from a real report's survivor order (an al-runner-v3 run,
-34 / 15 / 11), not predicted: `--top 5` cuts the headline off the list, and `--top 10` still shows it
-with five rows omitted below it.
+**Use `--top 15`, not `--top 10`.** `explain` ranks survivors by how much evidence each carries, ties
+broken by file and line, and the planted bug lands **twelfth of seventeen** in the frozen report. It was sixth of nine
+at first: new operators add survivors above it. `--top 10` cuts the headline off the list.
 
 That run is FROZEN under [`docs/campaign/2026-08-16-gift-card/`](../../docs/campaign/2026-08-16-gift-card/):
 the report, the per-mutant baseline, and the pre-commitment it was checked against. Before
@@ -247,7 +237,7 @@ presenting, re-run and `lethal campaign compare` against that baseline, so drift
 rehearsal and the stage is a diff rather than a surprise.
 
 The archived report is also the sample the docs point at: `lethal explain
-docs/campaign/2026-08-16-gift-card/rehearsal.report.json --top 10` works with no server. It keeps its
+docs/campaign/2026-08-16-gift-card/rehearsal.report.json --top 15` works with no server. It keeps its
 source text, unlike every other committed report, because this app is ours -- see
 `scripts/redact-first-party-reports.json`.
 

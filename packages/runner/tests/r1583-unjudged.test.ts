@@ -331,12 +331,9 @@ describe("R1583: a report written before the field (readUnjudged)", () => {
     expect(readUnjudged({ ...green, failedAtBaseline: [] }, carried)).toBe(undefined);
   });
 
-  // Red: read a missing `notRunAtBaseline` as an empty one. Once this report is written anew, take another old report here.
+  // Red: read a missing `notRunAtBaseline` as an empty one. The file is a frozen copy (R758): no re-freeze writes it anew.
   test("a committed report written before the field: each survivor reads not known, and no reader fails", () => {
-    const file = join(
-      import.meta.dir,
-      "../../../docs/campaign/2026-08-16-gift-card/rehearsal.report.json",
-    );
+    const file = join(import.meta.dir, "__fixtures__/gift-card-scheme3.report.json");
     const demo = JSON.parse(readFileSync(file, "utf8")) as SessionReport;
     expect("failedAtBaseline" in demo).toBe(false);
     const { survivors } = explain(demo);

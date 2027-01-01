@@ -1,6 +1,7 @@
 {
   "coverageMode": "fenced",
-  "identityScheme": 45,
+  "backend": "bcdev",
+  "identityScheme": 51,
   "entries": [
     {
       "key": "0cd56f4baccb05aa031327082dff149977f2af506479054d7f9ebf148eaae72e|Gift Card Mgt|PostEntry|lethal.remove-assignment|1",
@@ -41,6 +42,14 @@
       "coverageFiltered": false,
       "errorClass": null,
       "mutatedTextSha256": "03c41bb4749c464d7556b8ddb24f5e8f773e6968cfa173f563be77011bf9ba00"
+    },
+    {
+      "key": "1eb419c4cc1f5ca0ab95cd792c1f2c5f01eb2c70ed59518e4985c9415d365d69|Gift Card Mgt|Issue|lethal.condition-true|1",
+      "verdict": "killed",
+      "killingTest": "IssueCreatesCard",
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b"
     },
     {
       "key": "1eb419c4cc1f5ca0ab95cd792c1f2c5f01eb2c70ed59518e4985c9415d365d69|Gift Card Mgt|Issue|lethal.conditional-boundary|1",
@@ -107,6 +116,14 @@
       "mutatedTextSha256": "1fcfa01809556d07889fa075b5defcc9a3efa91856e23076c4a9ac5a8acbd48e"
     },
     {
+      "key": "32982752766eef997aa5f09f9a732c094add4f7d45273fa4ddeaa6a7d9e223ec|Gift Card Mgt|Redeem|lethal.condition-true|1",
+      "verdict": "killed",
+      "killingTest": "RedeemReducesBalance",
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b"
+    },
+    {
       "key": "32982752766eef997aa5f09f9a732c094add4f7d45273fa4ddeaa6a7d9e223ec|Gift Card Mgt|Redeem|lethal.conditional-boundary|1",
       "verdict": "survived",
       "killingTest": null,
@@ -121,6 +138,14 @@
       "coverageFiltered": false,
       "errorClass": null,
       "mutatedTextSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "key": "4650354ebe38f5989ecbd1dce5eaec6ea4913495121151000954685ba2d9d116|Gift Card Mgt|BlockExpiredCards|lethal.condition-true|1",
+      "verdict": "no-coverage",
+      "killingTest": null,
+      "coverageFiltered": true,
+      "errorClass": null,
+      "mutatedTextSha256": "b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b"
     },
     {
       "key": "4650354ebe38f5989ecbd1dce5eaec6ea4913495121151000954685ba2d9d116|Gift Card Mgt|BlockExpiredCards|lethal.negate-guard|1",
@@ -185,6 +210,38 @@
       "coverageFiltered": true,
       "errorClass": null,
       "mutatedTextSha256": "fcbcf165908dd18a9e49f7ff27810176db8e9f63b4352213741664245224f8aa"
+    },
+    {
+      "key": "68eef1763bb45ee8e7516190d3e31bfb031e144e8ca640198681ce5da363f62f|Gift Card Mgt|Issue|lethal.blank-argument|1",
+      "verdict": "killed",
+      "killingTest": "RedeemReducesBalance",
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "6f49cdbd80e1b95d5e6427e1501fc217790daee87055fa5b4e71064288bddede"
+    },
+    {
+      "key": "68eef1763bb45ee8e7516190d3e31bfb031e144e8ca640198681ce5da363f62f|Gift Card Mgt|Issue|lethal.blank-argument|1|1",
+      "verdict": "survived",
+      "killingTest": null,
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "6f49cdbd80e1b95d5e6427e1501fc217790daee87055fa5b4e71064288bddede"
+    },
+    {
+      "key": "68eef1763bb45ee8e7516190d3e31bfb031e144e8ca640198681ce5da363f62f|Gift Card Mgt|Issue|lethal.blank-argument|1|2",
+      "verdict": "killed",
+      "killingTest": "RedeemReducesBalance",
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9"
+    },
+    {
+      "key": "68eef1763bb45ee8e7516190d3e31bfb031e144e8ca640198681ce5da363f62f|Gift Card Mgt|Redeem|lethal.blank-argument|1",
+      "verdict": "killed",
+      "killingTest": "RedeemReducesBalance",
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "6f49cdbd80e1b95d5e6427e1501fc217790daee87055fa5b4e71064288bddede"
     },
     {
       "key": "76db29d927954316a7b0fc30e574c27484bd443eb1050f73e3e54757ef41c569|Gift Card Mgt|Issue|lethal.remove-assignment|1",
@@ -257,6 +314,14 @@
       "coverageFiltered": false,
       "errorClass": null,
       "mutatedTextSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "key": "9eaf0ecbdaac839f6fe5312085551c1475b6d3012805cae24d5328dedbf22602|Gift Card Mgt|Redeem|lethal.condition-true|1",
+      "verdict": "killed",
+      "killingTest": "RedeemReducesBalance",
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b"
     },
     {
       "key": "9eaf0ecbdaac839f6fe5312085551c1475b6d3012805cae24d5328dedbf22602|Gift Card Mgt|Redeem|lethal.conditional-boundary|1",
@@ -347,6 +412,14 @@
       "mutatedTextSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
     },
     {
+      "key": "bf9b18335ec204f292695a6681fc5a744f1b9e1b9b0179bf9bf759b0adc6cbbd|Gift Card Mgt|Redeem|lethal.blank-argument|1",
+      "verdict": "survived",
+      "killingTest": null,
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "6f49cdbd80e1b95d5e6427e1501fc217790daee87055fa5b4e71064288bddede"
+    },
+    {
       "key": "c88702df06dca2c0edbdf144edf99c2682ad63278023dbd7e46f42c9875e0364|Gift Card|OnValidate|lethal.toggle-blank-string|1",
       "verdict": "killed",
       "killingTest": "IssueRequiresCustomer",
@@ -393,6 +466,14 @@
       "coverageFiltered": false,
       "errorClass": null,
       "mutatedTextSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "key": "d756d8caf231db9901369e33ee609ae2614f4094f7a804227b1dea6f1d9cb676|Gift Card Mgt|Redeem|lethal.condition-true|1",
+      "verdict": "killed",
+      "killingTest": "RedeemReducesBalance",
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b"
     },
     {
       "key": "d756d8caf231db9901369e33ee609ae2614f4094f7a804227b1dea6f1d9cb676|Gift Card Mgt|Redeem|lethal.negate-guard|1",
@@ -465,6 +546,14 @@
       "coverageFiltered": false,
       "errorClass": null,
       "mutatedTextSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "key": "ebf6b0d98b6959b4f6dda571cd8616ecaa384910613f0414bfb759c4b2ca682e|Gift Card|OnValidate|lethal.condition-true|1",
+      "verdict": "killed",
+      "killingTest": "IssueCreatesCard",
+      "coverageFiltered": false,
+      "errorClass": null,
+      "mutatedTextSha256": "b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b"
     },
     {
       "key": "ebf6b0d98b6959b4f6dda571cd8616ecaa384910613f0414bfb759c4b2ca682e|Gift Card|OnValidate|lethal.negate-conditional|1",

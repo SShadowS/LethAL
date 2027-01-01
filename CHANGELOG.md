@@ -149,6 +149,10 @@ keep a file of equivalence marks, check each mark against the new report, and th
   version the BC build uses, for example offline with a cache that lacks one file, or for a build that Microsoft no longer
   publishes. The new warning `al-runner-v3-dotnet-refused` gives the number of tests for each cause and what to do, `notRunCauses.dotnet`
   lists them, and an offline run says it once, after its first call to al-runner. A cause LethAL does not know is quoted. No verdict changes.
+- **al-runner v3: the report says when .NET ran with only the nearest known version** (R1590). A newer al-runner no longer refuses those
+  tests: it runs them with the .NET version of the nearest BC build it knows. The new report field `nearestDotnet` names both builds, that
+  version and the tests al-runner flagged. When a baseline test is flagged, the caveat `nearest-dotnet-version` and the warning
+  `al-runner-v3-nearest-dotnet` give the most tests it can concern, or say that the number is not known. A resumed run keeps the note.
 
 ### Fixed
 

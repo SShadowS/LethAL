@@ -65,7 +65,7 @@ import { decodeV3Coverage } from "./al-runner-v3-sleep";
 import { BC_HTTP_HUB_TEXT } from "./al-runner-v3-texts";
 import { AlcCompileError, ArtifactCompiler, type ArtifactIo, defaultArtifactIo } from "./artifact";
 import { monoNow } from "./clock";
-import { dotnetRefusalOf, dotnetStartCause } from "./dotnet-refusal";
+import { dotnetRefusalOf, dotnetStartCause, nearestDotnetOf } from "./dotnet-refusal";
 import { type SpawnFn, absToolPath, defaultSpawn } from "./publisher";
 
 /**
@@ -2540,6 +2540,8 @@ export interface StopRow {
   readonly status: string;
   readonly notRun: boolean;
   readonly message: string | undefined;
+  /** R1590. */
+  readonly flagged?: true;
 }
 
 /** PR-342: a request's rows; or the build's own refusal of it (an error line); or no answer (deadline, EOF, protocol). */
@@ -2708,6 +2710,7 @@ async function withStopDaemon<T>(
               status: String(t.status),
               notRun: t.notRun === true,
               message: typeof t.message === "string" ? t.message : undefined,
+              ...(t.flagged === true ? { flagged: true as const } : {}),
             })),
           };
         } catch (err) {
@@ -3247,8 +3250,10 @@ codeunit 50940 "Dotnet Refusal Tests"
 `;
 
 /**
- * `matches`: both texts are read as `offline`, for the build of the run. `diverged`: the test ran, or was refused for .NET, with
- * other texts. `unmeasurable`: the test did not get as far as .NET (no row, or a row that does not name it), so nothing was seen.
+ * `matches`: both texts are read as `offline`, for the build of the run; or (R1590, from edge 4b95b2943) the line that names the
+ * nearest known .NET version is read, for that build, and the test passed with `flagged`. `diverged`: the test ran, or was refused
+ * for .NET, with other texts or without the flag. `unmeasurable`: the test did not get as far as .NET (no row, or a row that does
+ * not name it), so nothing was seen.
  */
 export function judgeDotnetRefusal(
   answer: StopAnswer,
@@ -3264,7 +3269,16 @@ export function judgeDotnetRefusal(
       verdict: "unmeasurable",
       measured: `the test did not reach .NET: ${"refused" in answer ? answer.refused : row === undefined ? `no row for it; ${stopRowText(answer)}` : `${row.status} [${message}]`}`,
     };
-  const line = stderr.split("\n").find((l) => l.includes("DotNet call")) ?? "";
+  const nearest = nearestDotnetOf(stderr);
+  if (nearest !== undefined)
+    return {
+      verdict:
+        nearest.build === build && row.status === "pass" && row.flagged === true
+          ? "matches"
+          : "diverged",
+      measured: `row: ${row.status}, ${row.flagged === true ? "flagged" : "not flagged"} [${message}]; start line: nearest, .NET ${nearest.dotnet} of BC ${nearest.usedBuild} for BC ${nearest.build}`,
+    };
+  const line = stderr.split("\n").find((l) => /DotNet call|\.NET version/.test(l)) ?? "";
   const read = [
     { what: "start line", text: line, cause: dotnetStartCause(line) },
     { what: "refusal", text: message, cause: dotnetRefusalOf(message) },
@@ -3281,12 +3295,12 @@ export function judgeDotnetRefusal(
 
 /**
  * R1585: one daemon with an empty cache and downloads off, on an app that calls .NET. al-runner asks for the .NET version of the
- * build before it looks for its helper (read in aebcadde0's source), so the fact needs none; the helper named here does not exist,
- * so that an older build does not build one. The HTTP 404 text needs the network: a unit test pins it.
+ * build before it looks for its helper (read in aebcadde0's source), so there the fact needs none. From 4b95b2943 on (R1590) the
+ * test runs, with the helper that al-runner builds into the empty cache. The HTTP 404 text needs the network: a unit test pins it.
  */
 async function dotnetRefusalFact(env: V3ProbeEnv, root: string): Promise<V3Fact> {
   const expected =
-    "with an empty cache and downloads off, the start line and the refusal of a test that calls .NET are read as offline, with the run's build (R1585)";
+    "with an empty cache and downloads off, a test that calls .NET is refused, and that and the start line are read as offline, with the run's build (R1585); or the start line names the nearest known .NET version, and the test passes with flagged (R1590)";
   try {
     const dir = await writeStopApp(
       root,
@@ -3302,15 +3316,7 @@ async function dotnetRefusalFact(env: V3ProbeEnv, root: string): Promise<V3Fact>
       env,
       root,
       dir,
-      [
-        "--package-cache",
-        env.packagesDir,
-        "--bc-version",
-        env.bcVersion,
-        "--no-download",
-        "--dotnet-sidecar",
-        join(root, "no-dotnet-helper.dll"),
-      ],
+      ["--package-cache", env.packagesDir, "--bc-version", env.bcVersion, "--no-download"],
       { ALRUNNER_CACHE: join(root, "dotnet-refusal-empty-cache") },
       async (ask, stderr) => {
         const answer = await ask({});

@@ -83,8 +83,10 @@ Expect the test-app check to fail until you publish the apps in section 4.
 lethal run --project examples/gift-card --dry-run
 ```
 
-This lists every mutant a run would try and executes nothing. On the gift card it prints about 65
-sites. On your own app, read the count before you run anything.
+This lists every mutant a run would try and executes nothing. On the gift card it prints 76 mutant
+sites (every change an operator proposes) and 72 deployed mutants (the changes a run really tries: where
+two operators propose one for the same statement, only one is used). On your own app, read the count
+before you run anything.
 
 A run of more than 1,000 mutation sites is refused unless you pass `--allow-large-run`. The flag does
 not make the run cheaper. Narrow first: `--only "src/Posting/**"` picks files, and
@@ -147,7 +149,7 @@ run). A narrowed score is never a project score. The full meaning of every field
 [Driving LethAL from an agent](using-lethal-from-an-agent.md).
 
 `--top 15` keeps the planted bug in view. `explain` ranks survivors by evidence, and the gift card's
-planted bug sits around row 10, so a smaller number can cut it off.
+planted bug sits around row 12, so a smaller number can cut it off.
 
 On the gift card, the planted bug is the missing filter in `GetBalance`: it survives, with
 `executionProven` true, because every test creates only one card.
@@ -180,7 +182,7 @@ the old verdicts).
 
 `--changed-since` selects mutants from the lines of the **app code** that changed. It does not look at
 your tests. After the test-only fix in sections 6 and 7 it keeps nothing, and the run is refused (R1079).
-So after a test-only fix, re-run the whole gift card (about 65 sites), with the same command as in
+So after a test-only fix, re-run the whole gift card (72 mutants), with the same command as in
 section 4.
 
 On al-runner v3, `--changed-tests` measures what changed tests decide. It gives no score; see

@@ -22,6 +22,24 @@ export const BCDEV_FIGURES = {
 } as const;
 
 /**
+ * R1590: the flagged tests that passed at baseline, for seven sessions of the al-runner-v3 gate. Counted 2026-12-31 in the test rows of the
+ * gate reports of edge 4b95b2943, which LethAL wrote before it had `nearestDotnet`. No fixture test calls .NET, so al-runner
+ * flags these for other reasons.
+ */
+export const NEAREST_DOTNET_FLAGGED: Readonly<Record<string, number>> = {
+  RC: 3,
+  "TC-off": 7,
+  "TC-on": 7,
+  "TC-alone": 0,
+  "TS-off": 1,
+  "TS-2": 1,
+  "xd-d": 1,
+};
+
+/** R1590: the last build that refuses .NET tests offline and does not print the nearest-.NET line. */
+export const LAST_BUILD_WITHOUT_NEAREST_DOTNET = "aebcadde0";
+
+/**
  * PR-114a: leg DBM of the al-runner-v3 gate (sandbox-optin, default operators), both sessions. First live
  * reading 2026-11-17 (/coord/handoff/PR-114/gate-dbm.log); pre-committed in the spec addendum.
  */

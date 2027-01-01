@@ -117,10 +117,11 @@ describe("R618 seedRunFrom: a clone with no override is the source run", () => {
     const unset = Object.entries(store.getRun(a) ?? {}).flatMap(([k, v]) =>
       v === null ? [k] : [],
     );
-    // A whole run on a BC server has none of these: two are al-runner v3's, two a narrowed run's, and `testAppUnprovenWhy` is
-    // set only on a run that lost its identity, which `seedRunFrom` refuses to clone (R1582).
+    // A whole run on a BC server has none of these: three are al-runner v3's (R1590's note too), two a narrowed run's, and
+    // `testAppUnprovenWhy` is set only on a run that lost its identity, which `seedRunFrom` refuses to clone (R1582).
     expect(unset.sort()).toEqual([
       "mutantScope",
+      "nearestDotnet",
       "resumeInputs",
       "runnerBuild",
       "testAppUnprovenWhy",
