@@ -951,6 +951,67 @@
     }
   },
   {
+    "id": "edge-fae476988",
+    "track": "edge",
+    "version": "al-runner 3.0.0-alpha.18+edge.20270101 (fae476988)",
+    "binarySha256": "29f15c3527f3babed40d0a18b0f773728b208c05d1fea64da523c7618b14f1a5",
+    "readingsFrom": "edge-aebcadde0",
+    "readingsDigest": "4b4a9d5295a3631521d7abbaf185f9f929038826c2cd0d6673b74497e9783f59",
+    "lethalCommit": "2c6aaea9ef4f8b536f43ffee87ba0c30fcf1b324",
+    "gatedAt": "2027-01-01T05:23:15.464Z",
+    "warnFacts": {
+      "serve-keep-reasons": "diverged",
+      "refusal-cause-parses": "matches",
+      "dotnet-refusal-parses": "matches",
+      "known-pair:10882": "acknowledged"
+    },
+    "sidecarFacts": {
+      "entry-no-cross-sidecar-static": "matches"
+    },
+    "sidecarPolicySha": "9d128d78537010c26061ec2a186a131f4af98e56",
+    "echoDropFacts": {
+      "echo-drop-leg": "matches",
+      "echo-drop:sidecar+timeout-stop": "matches",
+      "echo-drop:sidecar+stop": "matches"
+    },
+    "echoDropSidecarSha": "b13cd9ef5b250b22a91febb81da64de10f1d45f4a03216be295319121e4942cd",
+    "echoDropAssemblyDirsSha": "25661207aa1c7bbe2ff1f11015bc265d5f55c02c8d26d2324a9e426944fb44b9",
+    "echoDropAssemblyHash": "fede51670ddbef3e0b7a84089e1a02bb86829633c3344a58526d415e12d50f13",
+    "echoDropAssemblyFiles": 1178,
+    "echoDropRequests": 600,
+    "echoDropPool": 4,
+    "echoDropConfigSha": "b6c6b719b2f1078d7d0a5cd5dfba9a49280ae53d39a8a763e7f9f779ae8b45d1",
+    "dotnetSidecarSha256": "b13cd9ef5b250b22a91febb81da64de10f1d45f4a03216be295319121e4942cd",
+    "batchFacts": {
+      "batch-no-cross-singleinstance": "matches",
+      "batch-no-cross-library-global": "matches",
+      "batch-no-cross-row": "matches",
+      "batch-no-cross-subscriber": "matches",
+      "batch-onrun-excluded-no-carry": "matches",
+      "batch-onrun-included-duplicates": "matches",
+      "batch-lane-hint-only": "matches",
+      "batch-lane-strict-reruns": "matches",
+      "batch-sequential-carry": "matches",
+      "stop-groups": "matches",
+      "stop-groups-earlier-killer": "matches",
+      "stale-buffer-served": "matches",
+      "entry-no-cross-selector-cache": "matches",
+      "entry-no-cross-singleinstance": "matches",
+      "entry-no-cross-test-singleinstance": "matches",
+      "entry-no-cross-codeunit-global": "matches",
+      "entry-no-cross-library-global": "matches",
+      "entry-no-cross-workdate": "matches",
+      "entry-no-cross-globallanguage": "matches",
+      "entry-no-cross-temp-table": "matches",
+      "entry-no-cross-manual-subscriber": "matches",
+      "entry-no-cross-static-subscriber": "matches",
+      "entry-no-cross-rows": "matches",
+      "entry-no-cross-isolatedstorage": "matches",
+      "entry-no-cross-numbersequence": "matches",
+      "entry-no-cross-lasterror": "matches"
+    }
+  },
+  {
     "id": "main-10dd50ecb",
     "track": "main",
     "version": "al-runner 3.0.0-alpha.16+main.20261203 (10dd50ecb)",

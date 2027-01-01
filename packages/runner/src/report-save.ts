@@ -70,6 +70,20 @@ const NO_RENAME = new Set(["EACCES", "EPERM", "EROFS", "EBUSY"]);
 const onlyInPlace = (e: unknown, target: string): boolean =>
   NO_RENAME.has(String((e as { code?: unknown }).code)) && existsSync(target);
 
+/** R1593: the folder of an `--out` or `--progress-out` path, as `Bun.write` makes it. */
+export const makeFolderOf = (path: string): void => {
+  mkdirSync(dirname(path), { recursive: true });
+};
+
+/**
+ * R1593: an `--out` that is quick to write again (a dry run, `init`, `export`, the merges). In place, not through a rename as
+ * `writeReport`: a read-only file is refused and not replaced, and a folder is refused with its path.
+ */
+export function writeInPlace(content: string, outPath: string): void {
+  makeFolderOf(outPath);
+  writeFileSync(outPath, content);
+}
+
 /** Before the run: `--out` can be written. A device or a pipe is neither opened nor written, only named. */
 export function checkOutPath(outPath: string, say: (line: string) => void): void {
   let target: string | undefined;
@@ -77,7 +91,7 @@ export function checkOutPath(outPath: string, say: (line: string) => void): void
     target = renameTarget(outPath);
     if (target !== undefined) {
       try {
-        mkdirSync(dirname(target), { recursive: true }); // as `Bun.write` did
+        makeFolderOf(target);
         writeFileSync(partialPathOf(outPath), "");
         rmSync(partialPathOf(outPath));
       } catch (e) {
@@ -108,7 +122,7 @@ export function writeReport(json: string, outPath: string): void {
   // The file keeps its rights: a report holds source text, and one that only its owner could read stays so.
   const mode = statSync(target, { throwIfNoEntry: false })?.mode;
   try {
-    mkdirSync(dirname(target), { recursive: true }); // again: the folder can go during the run
+    makeFolderOf(target); // again: the folder can go during the run
     writeFileSync(partial, json, mode === undefined ? {} : { mode: mode & 0o777 });
     if (mode !== undefined) chmodSync(partial, mode & 0o777);
     renameSync(partial, target);

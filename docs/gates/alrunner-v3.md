@@ -811,10 +811,11 @@ The table and the counts were pre-committed in `itest/v3-stopped-alone-leg.ts` b
 - **`BT-resume`:** the same verdicts from the same store. The leg first deletes the 4 verdicts of `Other` and marks the run as unfinished. So 7 rows are carried, the 4 are measured again with the left-out list read from the store, and no baseline process runs.
 - **A left-out test that still runs, with its row hidden** (R1094), gives the right verdicts and costs a whole limit in every request: 5 s in a baseline, 60 s or more with mutants. So the leg reads the time of each request. The first slow one stops the session and fails by name. Slow is 5 s or more at baseline, and 30 s or more in the warm-up and with mutants: half of that phase's own limit (`V3_MUTANT_STOP_MIN_MS`), so it moves with it. The text gives its time and the possible causes: that one, a list that LethAL did not send, or a busy machine. When LethAL itself stopped the run, its own words come first.
 - **Warning sets:** `baseline-timeout-left-out`; in the resume also `resume-baseline-reused` and `resume-reusing-run`.
-- **Time:** about 34 s (estimate). The baseline waits for the limit twice: once in the cross-check's process, once in the daemon.
+- **Time:** 31 and 33 s in two runs of the leg alone (2027-01-01). The baseline waits for the limit twice: once in the cross-check's process, once in the daemon.
 - **R164 does not apply** (ruled 2027-01-01): it speaks of a hang-capable SITE, and here no mutant can hang, because the target has no loop. The endless loop is in a test. Two bounds: at baseline al-runner's limit stops the test after 5 s, and LethAL ends a call after 240 s (10 x 5 s x 3 tests + 90 s). `B` is sent with no mutant. No BC server is used.
 - **An al-runner from before 2026-12-02 fails this leg by name:** it still runs left-out tests, so LethAL leaves none out there. There is no exception for it.
 - **Not in the leg:** two workers, another time limit at the resume, and a test that needs what the left-out one left behind. They have unit tests.
+- **Also not in the leg, and it looks as if it were:** a trigger whose table a passing test touches without hitting the mutated statement (R1433). Here only `B` touches the table, so the leg passes even without that rule (checked 2027-01-01). Its unit test in `orchestrator.test.ts` holds it.
 
 ## `--workers N` (R766 step b)
 
