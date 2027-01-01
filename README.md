@@ -63,7 +63,10 @@ Building from source needs:
 
 ## Installation
 
-There is no published release yet, so build it yourself. This produces a standalone `lethal`
+The [releases page](https://github.com/SShadowS/LethAL/releases) has a ready `lethal` for each platform, and the control app that belongs
+to it as a zip. Take both from the same release.
+
+To get a newer state than the last release, build it yourself. This produces a standalone `lethal`
 executable in `build/` that needs no Bun, Node or npm to run. The parser LethAL uses is a native
 add-on that you build first; `bun run build:binary` refuses to run without it:
 
@@ -171,29 +174,25 @@ credentials.
 - `selectorIds` are three object ids from your own app's id range; `lethal init` picks them, and skips
   ids that your own code or a dependency's codeunits already use. The values above fit the gift card demo.
 
-Check it, then run. `lethal doctor --config <file>` on a config like this prints one line,
-`al-runner-v3`: the al-runner version, whether it is a gated build, and that `bcVersion` matches the
-symbols, and, when you set `alcPath`, that it is an executable file. A run prints one line,
+Check it, then run. `lethal doctor --config <file>` on a config like this prints the line
+`al-runner-v3` (the al-runner version, whether it is a gated build, and that `bcVersion` matches the
+symbols, and, when you set `alcPath`, that it is an executable file) and the line `al-runner-v3-environment`. A run prints one line,
 `[lethal] al-runner: <path> (<version>)`, naming the al-runner it used. A full walk-through on the gift
 card demo is in [examples/gift-card/README.md](examples/gift-card/README.md#run-it-with-no-bc-server-the-al-runner-v3-backend).
 
-**Two behaviours that changed on 2026-11-23:**
-- **Tests after a refused test now run alone, by default** (`alRunnerV3.refusedCutTail`, PR-347).
-  - **The problem:** when al-runner refuses a test at baseline, LethAL stops that test codeunit's run before it. Before this
-    change, every mutant that needed a later test of that codeunit then read `error`.
-  - **What happens now:** those later tests (the "tail") run alone, each from a fresh state, and only tail tests that pass
-    alone at baseline are used. A kill found this way carries a `[refused-cut tail ...]` note.
-  - **How it was measured:** on one customer project, checked on BC: 0 false kills, 7 confirmed. 9 survivors were wrong (a
-    refused test would have killed them), and the not-run caveat flags them (see [Reading the report](#reading-the-report)).
-    6 could not be judged.
-  - **To turn it off,** set `"refusedCutTail": false`. A `--resume` across the change, in either direction, is refused by
-    name: start a fresh run.
-- **al-runner's login replay is off under LethAL by default** (PR-360). LethAL sets `ALRUNNER_LOGIN_REPLAY=0` for every
-  al-runner it starts, and ignores any `ALRUNNER_LOGIN_REPLAY*` variable in your own environment.
-  `"alRunnerV3": { "loginReplay": true }` is an experiment of LethAL's own development (R1182, R1469). On one large project
-  it changed no verdict, but it did not make the run faster, so it stays off. **You cannot turn it on:** on every
-  al-runner release that LethAL lists, the run stops with `al-runner-v3-login-replay-unsupported` before it measures
-  anything (R1483). Normal runs are not affected.
+**How tests run on this backend:**
+- **Tests after a refused test run alone** (`alRunnerV3.refusedCutTail`, on by default).
+  - When al-runner refuses a test at baseline, LethAL stops that test codeunit's run before it. The later tests (the "tail") run
+    alone, each from a fresh state, and only those that pass alone at baseline are used.
+  - A survivor that only such tests cover can be wrong, and is marked (see [Reading the report](#reading-the-report)).
+  - **A kill found this way can be wrong too:** al-runner can answer differently for a test that runs alone. One such kill was found in an
+    earlier check against BC. Its cause was a fault in al-runner that has since been fixed (R1406, al-runner issue 8721). Each such kill
+    has a `[refused-cut tail ...]` note in its `killingTestFailure`.
+  - **To check such a kill on BC,** run its line there: `lethal run --backend bcdev ... --lines <file>:<line>`. `--confirm-from` does not do it: it
+    takes survivors and `no-coverage` rows, never kills.
+  - **To turn it off,** set `"refusedCutTail": false`. A `--resume` across that change is refused: start a fresh run.
+- **al-runner's login replay is off by default.** LethAL sets `ALRUNNER_LOGIN_REPLAY=0` for every al-runner it starts, and ignores any
+  `ALRUNNER_LOGIN_REPLAY*` variable in your own environment.
 - **`"isolation"` in the `alRunnerV3` section says what the tests of one codeunit share.** Under `test`, they run together
   and keep the codeunit's global variables from test to test. Under `method`, each test runs alone. The default, `auto`,
   chooses per test codeunit: it stays on `test` unless `method` passes strictly more tests at baseline (R1269).
@@ -577,12 +576,16 @@ output asserts something you cannot go and check.
 ### When an `al-runner-v3` survivor is a good lead
 
 The `al-runner-v3` backend is not authoritative (see [Limits](#limits)), but most of its survivors
-are still worth acting on. One note tells you which ones are not.
+are still worth acting on. A mark in the survivor's `failureNote` tells you which ones to check first.
 
-**The note.** A v3 survivor's `failureNote` can hold `[v3-refused-test-nearby]`, followed by
-test names. It means al-runner refused one or more tests at baseline in the same test codeunit as a
-test that covers the mutant. Those refused tests never ran under the mutant, so a kill one of them
-would make on BC was **not measured**. For example:
+**The four marks.** Each is followed by test names, and each means that a kill BC would make may be **not measured**:
+- `[v3-refused-test-nearby]`: al-runner refused one or more tests at baseline in the same test codeunit as a test that
+  covers the mutant. Those tests never ran under the mutant.
+- `[v3-refused-test-reached]` and `[v3-only-alone-tests]`: see "Survivors marked as possibly false" above.
+- `[v3-refused-reader-before-covering]`: a covering test passed under the mutant after an earlier test, green at baseline, did not
+  pass there.
+
+For example:
 
 ```text
 [v3-refused-test-nearby] Invoice Send Tests.Post_WhenRenderedAsPdf_SendsOnce: refused by v3 at
@@ -593,10 +596,10 @@ baseline in a covering test's codeunit, so a kill it might make on BC is not mea
 
 | v3 survivor | Read it as | Do this |
 |---|---|---|
-| no `[v3-refused-test-nearby]` note | survived | act on it: add or strengthen a test |
-| with the note | not measured | confirm it on BC (`--backend bcdev`) before acting |
+| with none of the four marks | survived | act on it: add or strengthen a test |
+| with any of them | not measured | confirm it on BC (`--backend bcdev`) before acting |
 
-**How this was measured** (coord PR-137, 2026-11-18): three scopes of one private customer project,
+**How the first mark was measured** (`[v3-refused-test-nearby]`, "the note" below; 2026-11-18): three scopes of one private customer project,
 1,494 mutants, each run on al-runner v3 and on BC (`bcdev`), compared mutant by mutant.
 - **Without the note:** 947 survivors. BC agreed on 945 (99.8%). The other 2 are one mutant counted
   in two runs, and its cause is an al-runner wrong answer: `Evaluate` of an empty text into an
@@ -797,7 +800,8 @@ If a publish failed once for a reason that had nothing to do with size (a contai
 say), LethAL will keep refusing files that size. `lethal clear-ceiling` forgets that measurement:
 
 ```bash
-lethal clear-ceiling --project path/to/your-al-app \n                     --server http://YourContainer --instance BC [--file Big.Codeunit.al]
+lethal clear-ceiling --project path/to/your-al-app \
+                     --server http://YourContainer --instance BC [--file Big.Codeunit.al]
 ```
 
 It clears the whole server unless `--file` narrows it, prints every record it removed, and **exits
@@ -808,30 +812,18 @@ From a source checkout, replace `lethal` with `bun packages/runner/src/cli.ts`.
 
 ## Driving it from an agent, a script or CI
 
-LethAL is built to be called by a program: one binary, flags rather than prompts, distinct exit
-codes (`0` completed, `1` error, `3` quarantined, meaning the run refused to vouch for its own
-verdicts, `4` nothing scored, meaning every mutant errored and the run measured nothing), a
-read-only pre-flight in `lethal doctor --json`, a versioned JSON report, an NDJSON event stream
+LethAL is built to be called by a program: one binary, flags rather than prompts, distinct
+[exit codes](docs/using-lethal-from-an-agent.md#exit-codes-checked) (two to treat as "no result": `3`, the run does not vouch for
+its verdicts, and `4`, it measured nothing), a read-only pre-flight in `lethal doctor --json`, a versioned JSON report, an NDJSON event stream
 flushed per event, and `lethal explain`, whose whole purpose is telling a consumer what the data
 means rather than making it guess. `lethal verify` then measures whether a test you wrote kills a
 named survivor on the build the run left installed; the reference's
 [hardening loop](docs/using-lethal-from-an-agent.md#the-hardening-loop-guidance) walks the steps and
 its own exit codes.
 
-Under `fenced` coverage (bcdev's default), `lethal verify` sends a new or edited test only to the
-survivors its own coverage reaches. The coverage comes from the unmutated run verify already makes
-of every test, so the filter costs no extra call. A test whose coverage cannot be used (it did not
-pass in a fresh session, or reported none) still runs against every survivor, and so does a
-survivor whose code coverage cannot place. One stderr line says whether the filter was on and how
-many runs it saved, and the JSON records it (`reachFilter`, and `reachNarrowed` per survivor,
-since verify schema v5). A new test the filter sends to no survivor is not rerun after the mutants,
-and reads `not-rerun` (verify schema v6). The filter sees only code a new test runs itself, in its own session. A test
-that fails only because an EARLIER test in the same call left state behind (SingleInstance
-globals, committed data), or because of code run in another session (StartSession, a scheduled
-task, the job queue), is not sent to that survivor. A fresh `lethal run` has the same blind spot.
-Pass `--no-reach-filter` to send every new test to every survivor, as before R-384. On apps that
+`lethal verify` sends a new or edited test only to the survivors its own coverage reaches. On apps that
 use background sessions, the job queue or SingleInstance state (most real apps), prefer
-`--no-reach-filter` when a missed kill would matter (R426).
+`--no-reach-filter` when a missed kill would matter (R426); the reference says what the filter cannot see.
 
 Two documents collect that contract so nobody has to derive it from the source:
 
@@ -881,7 +873,7 @@ as described above, and it publishes to a BC server, so use a sandbox.
 | Flag | Default | Description |
 |------|---------|-------------|
 | `--project` | *(required)* | AL project directory to mutate |
-| `--tests` | *(required)* | Test project directory (refused with `--dry-run`, which needs no test project) |
+| `--tests` | *(required)* | Test project directory (optional with `--dry-run`) |
 | `--backend` | *(required)* | `bcdev` or `al-runner-v3` (`al-runner`, the retired .NET al-runner, is refused by name: `al-runner-v2-retired`, R654) |
 | `--only <glob>` | *(all files)* | Only these files contribute mutants. Repeatable. Cannot change a verdict, because every file is still parsed, compiled and published |
 | `--changed-since <ref>` | *(all lines)* | Only mutants on the lines that differ between `git merge-base <ref> HEAD` and your working tree, plus every line of untracked `.al` files that git does not ignore. `--changed-since HEAD` takes only uncommitted edits. It joins with `--lines`. A **deleted** line adds no mutant: give the whole procedure with `--lines` for that. **Changed tests are not measured**, and survivors on other lines are not looked for; the summary says so and counts the changed test files, or says "not checked" (R1525). No mutant on the changed lines: exit `8`. Flagged `line-narrowed`. On one large project, with the whole test suite as baseline, such a run took 2 to 4 minutes on a quiet machine with 2 lanes |
@@ -906,8 +898,8 @@ Cost and recovery:
 | `--kill-ledger` | off | bcdev only. Try a procedure's earlier killers first, not the default fixed order (narrowest test first, then name). It can report a killable mutant as `survived`: it can move a test ahead of another test of its codeunit whose leftover state it needs to fail (R1412). `killingTest` and cost also move. A resume must use the same setting. `--no-kill-ledger` is the default, and still accepted |
 | `--accept-baseline-drift` | `false` | On resume, go on although a baseline test that was green in an earlier run is red now and verdicts depend on it. Refused by default, because the report would mix two baselines. With it, the report lists the mutants it can name. It does not cover a batch with no green test (R1298) |
 | `--allow-large-run` | `false` | Run more than 1,000 mutation sites |
-| `--workers <n>` | `1` | Must be 1; above 1 is refused for every backend |
-| `--isolate-tests` | `false` | `al-runner-v3` only: run every test alone. Refused on `bcdev` and where serve-entries is not available. Slower, and a run with it shares nothing with a run without it. See [Limits](#limits) |
+| `--workers <n>` | `1` | `al-runner-v3` only: 2 to 8 lanes, with the `serve-entries` transport. Above 1 is refused on `bcdev` |
+| `--isolate-tests` | `false` | `al-runner-v3` only: run every test alone. Needs `"isolation": "test"` in the `alRunnerV3` section: the default `auto` is refused. Also refused on `bcdev` and where serve-entries is not available. Slower, and a run with it shares nothing with a run without it. See [Limits](#limits) |
 
 Environment and output:
 
@@ -955,7 +947,9 @@ measured with it.
 
 Exit codes: `0` ok, `1` error, `3` quarantined, meaning the run refused to vouch for its own verdicts,
 `4` nothing scored, meaning every mutant errored and the run measured nothing, `7` time budget reached (or a signal), meaning
-the report is partial and `--resume` continues it. For CI, see [`docs/ci/`](docs/ci/README.md).
+the report is partial and `--resume` continues it, `8` no mutable line, or no changed test that decides anything, `9` survivors on the changed lines (only
+with `--fail-on-survivors`), `10` prune audit mismatch. Every case:
+[the full table](docs/using-lethal-from-an-agent.md#exit-codes-checked). For CI, see [`docs/ci/`](docs/ci/README.md).
 
 ## How it works, in short
 
@@ -1109,7 +1103,7 @@ The short version, before the evidence:
 - **Sandbox or dev container only.** The changed build stays published until you republish your own
   app. Never point this at a production tenant.
 - **Tests run without a GUI**, so code behind a `Confirm` or a dialog may be unmeasurable.
-- **A test that has a reachable call that may open a `TestPage` is refused before it is sent**,
+- **On BC, a test that has a reachable call that may open a `TestPage` is refused before it is sent**,
   reported as not run; a page LethAL cannot detect can still stall a whole run.
 - **Big apps must be run in slices** (`--only`). A run above 1,000 mutation sites is refused by
   default: the limit counts sites, so one large file can exceed it even with `--only`.
@@ -1134,10 +1128,6 @@ a LethAL feature or a mode.
   could not execute, so mutants scored `survived` against tests that never ran the mutated
   code. Under the default, `no-coverage` means exactly "no green test executed this on the
   runner that produces verdicts".
-
-  That mode is not dead, though, and the `TestPage` entry below is why: it is currently the only way
-  to keep a run alive when the suite contains a test that opens a real page. Choosing it means
-  accepting the dual-runner disagreement described above. The report names any test that disagrees.
 - **On BC (bcdev), every verdict describes your app's NON-GUI branch** (R60). LethAL executes every mutant in a
   `GuiAllowed=No`, `ClientType=ODataV4` session, while a developer running the same suite from VS
   Code runs GUI-allowed. A handler-less `Confirm` returns its default silently instead of raising
@@ -1224,7 +1214,7 @@ a LethAL feature or a mode.
     [What LethAL cannot measure](docs/using-lethal-from-an-agent.md#what-lethal-cannot-measure-guidance).
   - `serve-entries` is the default transport where it is proven (R761). A config with no `"transport"` key falls back to one-shot, with the warning `al-runner-v3-serve-default-fallback`, for a test name shape not yet proven under serve, or a build with no serve path. A `--resume` keeps serve and runs the baseline again (R1008). Multi-object and `#if`-wrapped files take serve since R918 (gate legs MOE and WRE). An explicit `"transport"` is always honoured, except that an explicit `serve-entries` with a dotted test method name is refused before any test runs (#5798, R722).
 
-  `--isolate-tests` (R857, off by default) runs every test alone, so a work date, a language, a
+  `--isolate-tests` (R857, off by default; it needs `"isolation": "test"`) runs every test alone, so a work date, a language, a
   codeunit variable, a SingleInstance codeunit or a bound subscriber an earlier test left behind
   does not reach it. Use it when a survivor or a kill may depend on test order. It fixes the
   common `IsInitialized` setup: a whole-codeunit run on v3 skips `Initialize` in the second test
@@ -1242,9 +1232,9 @@ a LethAL feature or a mode.
   survived. Coverage is on for a project holding a multi-object file or a single-wrapper `#if` object
   file (R602, measured); it is turned off, with a warning naming the file, only for a wrapper shape
   the index has no rule for (two-arm `#if/#else`, `#elif`, nested, or a multi-object file holding a
-  wrapper). One-shot only; `--workers > 1`, Windows, `serverMode`, `selectorMode` and
-  `campaign freeze` are refused by name.
-- **A mutant that never terminates is stepped over, not scored.** AL cannot preempt a running loop,
+  wrapper). Windows, `serverMode`, `selectorMode` and `campaign freeze` are refused by name, and so is
+  `--workers` above 1 without the serve-entries transport.
+- **On `bcdev` without `--stop-hung-sessions`, a mutant that never terminates is not scored.** AL cannot preempt a running loop,
   so LethAL sees only its own abort and cannot tell it from "the server is still working". Such a
   mutant is recorded as an unmeasured error; `--resume` skips it so the run completes rather than
   dying on it forever.
@@ -1252,13 +1242,20 @@ a LethAL feature or a mode.
   project could make never-ending. A loop in ANOTHER installed app that depends on yours, and calls into it,
   is not seen. Measured on three ISV corpora (R-634): adding each dependent's source to the analysis
   refused 0 more mutants on all 25 pairs.
-- **Some loops can still hang, and LethAL does not refuse them.** LethAL refuses a mutant it can tell would stop a loop ending, by
+- **Some loops can still hang, and on `bcdev` a hang stops the run unless you give `--stop-hung-sessions`.** LethAL refuses a mutant it can tell would stop a loop ending, by
   reading names and shapes, not by proving it. Known cases that stay in the run: a change inside a helper that the loop calls for its
   progress; emptying an `if` or `case` arm that holds the loop's only step, or flipping that arm's condition; a loop that moves only
   through an event subscriber or another object's state; a loop that ends only by a `TestField` error; and `negate-conditional` or
   `swap-additive` on a condition, selector or bound that a loop's step depends on. They are rare: most such sites still end, and the
-  shapes a reading can confirm are a handful in 2.3 million on the BaseApp history. What you see is a timeout, on BC 28 and BC 29
-  alike: the mutant ends as a timeout, and the run goes on. The other direction also exists: LethAL refuses some calls that could
+  shapes a reading can confirm are a handful in 2.3 million on the BaseApp history. What you see when a mutant hangs:
+  - **On `bcdev`, by default:** the run is quarantined (exit `3`), and the mutants after it are not measured. Restart the server,
+    run `lethal clear-quarantine`, and then run again with `--resume`, which skips the hung one (unless you give `--retry-stranded`).
+  - **On `bcdev` with `--stop-hung-sessions`:** LethAL ends the session, the mutant usually reads `timeout-killed`, and the run goes on. A stop
+    that BC does not confirm still quarantines the run.
+  - **On `al-runner-v3`:** al-runner stops the test at the time limit. The mutant usually reads `timeout-killed`, and the run goes on. A test that hangs without a mutant is left out
+    after the baseline, and the run goes on too (R1591). With `"transport": "one-shot"` nothing is left out.
+
+  The other direction also exists: LethAL refuses some calls that could
   not hang, because a missed hang costs far more than a lost mutant.
 - **The advanced operator set is not built.** <!-- operators: limits -->32 operators today, in two groups: 22 generic ones (Tier 1) and 10 AL-specific ones (Tier 2), plus 1 opt-in (run only when --operator names it)<!-- /operators: limits -->.
   Tier 1 covers comparisons, return values and empty blocks, among others; Tier 2 covers
@@ -1268,7 +1265,7 @@ a LethAL feature or a mode.
   limit was closed. A `pageextension`'s implicit `Rec` is still refused deliberately: it resolves to
   the extended page's `SourceTable`, which the project usually cannot see, and guessing would claim
   sites wrongly. Measured on a real extension: zero sites would have been gained by guessing.)
-- **A test that has a reachable call that may open a `TestPage` is refused before it is sent.**
+- **On BC (bcdev), a test that has a reachable call that may open a `TestPage` is refused before it is sent.**
   LethAL reads the test app's source before the run and never sends such a test, whether the call
   is in the test itself or in a helper codeunit in the test app. The report lists each one as
   "TestPage refused, not run", naming the call path it was refused for. The policy is static and
@@ -1361,19 +1358,18 @@ The `LethAL Control` AL extension owns the state a republish of your app cannot 
 ### Testing
 
 ```bash
-bun run typecheck          # tsc --build --force
-rm -rf packages/*/dist     # AFTER typecheck, BEFORE bun test
-bun test                   # unit suite
+bun scripts/verify.ts      # typecheck, removes old build output, then the unit suite; never a bare `bun test`
 ```
 
 Integration suites are env-gated, take minutes, and run against a live server. Each has a **frozen
-per-mutant baseline**, where a differing verdict is a regression, never "close enough":
+per-mutant baseline**, where a differing verdict is a regression, never "close enough". The figures of each are on its page
+under [`docs/gates/`](docs/gates/README.md):
 
-| Command | Proves | Frozen |
-|---------|--------|--------|
-| `LETHAL_ITEST_BCDEV=1 bun run itest:bcdev` | End-to-end verdicts against real BC | 3 killed / 12 survived / 4 no-coverage |
-| `LETHAL_ITEST_TABLES=1 bun run itest:tables` | Tier-2 operators, table-trigger and extension-object mutation | 299 / 63 / 15 over 377 deployed |
-| `LETHAL_ITEST_ENVTOOL=1 bun run itest:envtool` | An externally-owned environment, reached through config | 3 / 12 / 4 |
-| `LETHAL_ITEST_ALRUNNER_V3=1 bun run itest:alrunner-v3` | The al-runner-v3 backend (R586): contract probe, sandbox-app, sandbox-names, the compile proof and its binding, the Sleep rule live; opt-in the R546 partner slice (`LETHAL_ITEST_V3_CDO`) and the tables fixture (`LETHAL_ITEST_V3_TABLES=1`, the update gate's leg T) | 3 / 12 / 4 and 36 / 0 / 0, per mutant equal to bcdev; the partner slice per mutant equal to its frozen baseline; tables 290 / 57 / 59 against v3's own baseline (`docs/superpowers/specs/2026-10-21-r586-alrunner-v3-precommitment.md`) |
-| `LETHAL_ITEST_BCDEV=1 bun run itest:lease` | Lease lifecycle, contention, recovery | n/a |
-| `LETHAL_ITEST_BCDEV=1 bun run itest:stale-publish` | Publish serialization and staleness | n/a |
+| Command | Proves |
+|---------|--------|
+| `LETHAL_ITEST_BCDEV=1 bun run itest:bcdev` | End-to-end verdicts against real BC |
+| `LETHAL_ITEST_TABLES=1 bun run itest:tables` | Tier-2 operators, table-trigger and extension-object mutation |
+| `LETHAL_ITEST_ENVTOOL=1 bun run itest:envtool` | An externally-owned environment, reached through config |
+| `LETHAL_ITEST_ALRUNNER_V3=1 bun run itest:alrunner-v3` | The al-runner-v3 backend (R586): contract probe, sandbox-app, sandbox-names, the compile proof and its binding, the Sleep rule live; opt-in the R546 partner slice (`LETHAL_ITEST_V3_CDO`) and the tables fixture (`LETHAL_ITEST_V3_TABLES=1`, the update gate's leg T) |
+| `LETHAL_ITEST_BCDEV=1 bun run itest:lease` | Lease lifecycle, contention, recovery |
+| `LETHAL_ITEST_BCDEV=1 bun run itest:stale-publish` | Publish serialization and staleness |

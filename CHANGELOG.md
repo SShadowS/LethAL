@@ -11,10 +11,16 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 
 ## [Unreleased]
 
-**What you must do once after this update** (R1532, R1541, R1573): start one new full `lethal run` for each project, without
-`--resume`. LethAL's own names for the mutants, and the hashes by which it knows an edited test, are made in a new way, so `--resume`,
-`--changed-tests` and `lethal verify` refuse a run of an older version; after the new run, later runs can use it again. If you
-keep a file of equivalence marks, check each mark against the new report, and then set `"identityScheme": 51` in that file.
+**What you must do once after this update:**
+1. **On BC, publish LethAL Control 1.0.0.36** (R687), the control app of this version. The release page has it as a zip: unzip it, publish
+   the `.app` as in step 2 of the README's [Quick start](README.md#quick-start), and point `controlSymbolPath` at it. Do this before step 2:
+   with an older one a run still works, but `lethal verify` cannot use that run.
+2. **Start one new full `lethal run` for each project, without `--resume`** (R1523, R1532, R1541, R1573). LethAL's own names for the
+   mutants, and the hashes by which it knows an edited test, are made in a new way, so `--resume`, `--changed-tests` and `lethal verify`
+   refuse a run of an older version. Later runs can use the new one.
+3. **Make your equivalence marks again** (R1543). No old mark in `lethal.equivalent.json` is applied any more. The report lists
+   them as stale, by their keys only, so keep a copy of your old file: it has your reasons. Run `lethal explain` on the new report, judge each
+   survivor again, replace the old mark with the new one, and set `"identityScheme": 51` in the file.
 
 ### Added
 
@@ -25,6 +31,9 @@ keep a file of equivalence marks, check each mark against the new report, and th
   - The older run must be a full one with the same settings, and with `"isolation": "test"` in `alRunnerV3`: the default
     `auto` is refused.
   - After an edit of the app no kill is "held": what was not measured now is "not known" (R1565).
+  - A kill is "lost" only when every test of its killer's codeunit passed without the mutant, because those tests share variables and run
+    in order (R1588). A failing test of another codeunit prevents "lost" only when it may reach the mutant. Otherwise the kill is "not
+    known". **If your CI fails on `lost`, look at `notKnown` too.**
   - It gives no score, and it cannot be resumed.
   - Exit code `8`: no test changed, or none that decides anything. Exit code `4`: every answer is "not known". A lost kill
     does not change the exit code.
@@ -41,17 +50,36 @@ keep a file of equivalence marks, check each mark against the new report, and th
   another version, other AL source at the same version, or needed by one run only. The report has a new optional field,
   `dependencyPackages`, with the packages that the app and its tests need. Microsoft's packages are compared by version only. Nothing is
   refused, and no verdict changes. An older report says "not known".
+- **The report groups the tests that al-runner v3 refused because of an earlier test** (R1461). One test that changes, for example, a
+  number sequence can cost many later tests of its codeunit. `notRunCauses` names that test and what it changed, and counts the tests
+  whose cause LethAL does not recognise.
+- **`lethal verify` says more about its answer** (R1560, R1562, R1563). `notGreenInSource` lists the tests that were not green in the source
+  run and were not sent. `sourceVerdict` on each row is the mutant's verdict in that run. When an unchanged test kills the survivor, a note says that
+  something other than the test must have changed. A line on stderr says when another LethAL made the source run.
+- **`--changed-since` says that changed tests are not measured** (R1525), and names up to five changed test files. Before, a short run
+  without survivors could read as "the tests are fine".
+- **A caveat and a notice, `runtime-untested`, for an app whose `app.json` has a `runtime` below 17.0** (R584). LethAL is not tested with
+  such apps. What is refused has not changed: a `runtime` below 14.0 on al-runner v3 with the serve-entries transport.
 
 ### Changed
 
+- **`lethal verify` answers `error`, not `survived`, when a new test could not be sent to BC** (R1561), for example because it may open a
+  TestPage. That test might have killed the mutant; the row's note names it. When every row is an `error`, the exit code is `4`. Before,
+  it was `5`.
+- **`lethal verify` refuses (`source-changed`) after an edit of a layout, translation, permission file or resource** (R1542), and names the
+  files. Before, it ran the new tests on the build without that edit. Run `lethal run` again first.
+- **The results database now also keeps the source of your test app** (R1540), compressed, once for each new content. It already kept the
+  app's. No report and no event has it. Do not share or commit the database.
+- **On al-runner v3, some tests that use a page part are left out** (R1486): a test that edits a field of a page through a TestPage and
+  later reads a field of one of its parts. al-runner can read an old value there, which gave false kills. `stalePartRefused` names the tests, and
+  the report has the caveat `tests-stale-part-refused`.
 - **`--confirm-from`, `confirm-merge`, `--hybrid-from` and `hybrid-merge` refuse when the two runs were made with different builds of
   LethAL** (R1574). Before, a false kill that only the older build counted stayed in the merged score. The report has a new optional field,
   `lethal`, with the version, the commit and a hash of LethAL's own files; the refusal names both builds. **A report made by an older LethAL
   does not have it and is refused:** make the al-runner report again.
 - **The letter case of AL source no longer changes the mutants; identity scheme 51** (R1532). `A AND B`, `procedure P():
   INTEGER` and `var X: byte` now give the same mutants as their usual spelling, and a `Local procedure` is reported as
-  local. Runs stored under scheme 50 are not carried: `--resume-run` refuses one by name, and marks files need
-  `"identityScheme": 51`.
+  local.
 - **Fewer mutants that do not compile** (R1533): `swap-rec-xrec` leaves the field argument of `SetLoadFields`,
   `AreFieldsLoaded`, `SetAutoCalcFields`, `GetRangeMin`, `GetRangeMax`, `FieldActive`, `SetAscending` and the first one of
   `CopyFilter` alone, also behind a comment or a pragma, and `shift-integer` no longer makes `B := 256` for a `Byte` or
@@ -97,11 +125,9 @@ keep a file of equivalence marks, check each mark against the new report, and th
   - a file of the test app that is not `.al`, such as a layout or a resource: this too makes every test new.
 
   It still does not see a new order of the tests in a codeunit.
-- **The digest scheme is v5** (R687, R1541, R1573): `lethal verify` refuses a source run recorded before this version once; run the
-  source session again.
-- **LethAL Control 1.0.0.36 adds `InstalledApps`** (R687); `bun scripts/bc-linux-setup.ts` publishes it. It is needed to
+- **LethAL Control 1.0.0.36 adds `InstalledApps`** (R687). It is needed to
   record test digests and to verify. An older control (1.0.0.29 is still the minimum) runs as before, but the run records
-  no test digests, the warning names the control's version, and `lethal verify` refuses `dependency-unreadable`.
+  no test digests, the warning names the control's version, and `lethal verify` refuses that run (`source-predates-verify`).
 - **`envTool` times must be numbers** (R1503): `timeoutSeconds`, `readyWhen.timeoutSeconds` (both above 0) and
   `readyWhen.pollSeconds` (0 or more). A quoted number such as `"1800"`, which worked by accident, is refused too: remove
   the quotes. Text such as `"30m"` made LethAL poll without end, or stop the tool at once.
@@ -111,9 +137,8 @@ keep a file of equivalence marks, check each mark against the new report, and th
   and the test app. In a run over a whole large app a baseline request is seconds shorter and al-runner needs
   less memory; a run over a few lines gains little. Verdicts and covering tests stay the same. An al-runner that does not
   know the short form is asked for the full list.
-- **A run made before this version cannot be resumed** (R1523): `--resume` and `--resume-run` refuse it. It did not record
-  which LethAL measured it, so nobody can tell whether its results still hold. This happens once; finish such a run with the
-  LethAL that made it, or start again. From now on the same goes for any run made by another LethAL.
+- **`--resume` and `--resume-run` refuse a run that another LethAL made** (R1523). Finish such a run with the LethAL that made it, or
+  start again.
 - **Another AL compiler, or a changed file in an assembly probing folder: a resume goes on from scratch** and says so at
   the start (R1523, R1526).
 - **A file in an assembly probing folder that is replaced, added or removed during a run on al-runner v3 stops the run**
@@ -149,7 +174,7 @@ keep a file of equivalence marks, check each mark against the new report, and th
   version the BC build uses, for example offline with a cache that lacks one file, or for a build that Microsoft no longer
   publishes. The new warning `al-runner-v3-dotnet-refused` gives the number of tests for each cause and what to do, `notRunCauses.dotnet`
   lists them, and an offline run says it once, after its first call to al-runner. A cause LethAL does not know is quoted. No verdict changes.
-- **al-runner v3: the report says when .NET ran with only the nearest known version** (R1590). A newer al-runner no longer refuses those
+- **al-runner v3: the report says when .NET ran with only the nearest known version** (R1590). From edge 4b95b2943 on, al-runner no longer refuses those
   tests: it runs them with the .NET version of the nearest BC build it knows. The new report field `nearestDotnet` names both builds, that
   version and the tests al-runner flagged. When a baseline test is flagged, the caveat `nearest-dotnet-version` and the warning
   `al-runner-v3-nearest-dotnet` give the most tests it can concern, or say that the number is not known. A resumed run keeps the note.
@@ -164,16 +189,6 @@ keep a file of equivalence marks, check each mark against the new report, and th
     al-runner refused reached it too, it reads `no-coverage`, and its note names both tests.
   - **The score can move for a table trigger that no passing test reached.** Before, LethAL ran all passing tests against it, and it read
     `survived` or `killed`. Now it reads as above, and neither `error` nor `no-coverage` is in the score.
-- **`--changed-tests` no longer says LOST or "not reached" when a test that did not pass may reach the mutant** (R1588). An older kill
-  could read LOST although nobody had tried its killer again, for example when the first test of the codeunit now ran out of time
-  or was refused. LOST now needs every test of the killer's codeunit to pass, because those tests share variables and run in order. Else
-  the kill is "not known". A codeunit with a test that al-runner always refuses can therefore have no lost kill. LOST stays when a
-  failing test of another codeunit has no known link to the mutant. If that test is changed or new, all its lines must be known too, and
-  it is named beside it. "Not reached"
-  is no longer said while a changed test fails, and a run that knows nothing else now exits `4`, not `0`. "Not killed" stays, with the test named beside it. **If your CI fails on `lost`, look at
-  `notKnown` too:** a kill that a failing test covers was counted as lost before. No verdict or score was wrong.
-- **`--changed-tests` no longer says that a failed test covers a trigger it never ran** (R1588). If such a test touched the trigger's
-  table, the answer says that it may reach the mutant.
 - **A mutant whose only tests failed without a mutant is no longer called "unsupported test type"** (R1579). Its note now starts with
   `not judged:` and names the tests, as before. Often such a test is only red, so the old words sent you to the wrong cause.
   It adds "and by no passing test that this run uses for it", and so do the notes with a known cause where they said "and by no test that
@@ -217,9 +232,8 @@ keep a file of equivalence marks, check each mark against the new report, and th
 - **An equivalence mark no longer moves to another trigger** (R1543). Affected: `v0.1.0-alpha.4`. A mark in
   `lethal.equivalent.json` written for a mutant in one field's trigger could be applied to the same code in another field's
   trigger, after the trigger was moved or two fields changed places. A survivor nobody had judged then read as judged, and
-  `lethal verify` skipped it. Verdicts and scores were not affected. **Every existing mark is refused once, by name
-  (`no-member-hash`):** the refusal shows its file and your old reason. Run `lethal explain` on a new report and replace the
-  old mark with the survivor's new one. From now on a mark is also refused after an edit inside its procedure or trigger
+  `lethal verify` skipped it. Verdicts and scores were not affected. No existing mark is applied until you make it again: it is listed as
+  stale or, once the file says scheme 51, refused (`no-member-hash`). From now on a mark is also refused after an edit inside its procedure or trigger
   (`member-changed`). CRLF and LF line endings count as the same text here.
 - **False survivor: on al-runner v3, .NET calls no longer load their DLLs from a newer BC build than the one in
   `alRunnerV3.bcVersion`** (R1536). Affected: `v0.1.0-alpha.4`, only on al-runner v3, when BcContainerHelper had extracted
@@ -260,13 +274,11 @@ keep a file of equivalence marks, check each mark against the new report, and th
   such an object is a page or an enum beside a codeunit or a table, the file is now refused (`object-mix`).
 - **al-runner v3: `--resume` now rechecks the survivors it carries** (R1505). A stopped run never did the shaped-survivor
   recheck for them, and the resumed run left them out, so a mutant that an unstopped run kills could stay `survived`. One
-  the recheck kills now is this run's own row, not `carried`. When the recheck itself is stopped or fails, the warning
-  says that `--resume` does not repeat it and a new run does.
-- **`swap-rec-xrec` no longer mutates the type part of an option or enum value; identity scheme 50** (R1501). In
+  the recheck kills now is this run's own row, not `carried`. `--resume` also repeats a recheck that was stopped (R1587). A recheck
+  that failed by itself is not repeated: the warning says so, and a new run does it.
+- **`swap-rec-xrec` no longer mutates the type part of an option or enum value** (R1501). In
   `if Rec.Status = Rec.Status::Open then`, the second `Rec.Status` only names the field's type, so swapping it to `xRec`
-  changes nothing and the mutant always survived. Now only the compared `Rec.Status` is mutated. Runs stored under scheme
-  49 are not carried: `--resume-run` refuses one by name, and marks files
-  need `"identityScheme": 50`.
+  changes nothing and the mutant always survived. Now only the compared `Rec.Status` is mutated.
 - **`toggle-blank-temporal` is refused where it would stop a loop from ending** (R1500), as `toggle-blank-string` already
   was: `until D = 0D`, `while T <> 0T do`, and a body's `X := 0DT` when the loop ends on `X = 0DT`. Such a mutant ended as a
   timeout and, without `--stop-hung-sessions`, could stop the rest of the run.
