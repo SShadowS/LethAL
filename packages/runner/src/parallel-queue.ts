@@ -107,6 +107,7 @@ export function splitBackend(owner: ExecutionBackend, lane0: ExecutionBackend): 
       ? { isolationOf: (cu: number) => owner.isolationOf?.(cu) ?? "test" }
       : {}),
     reachPruneRefusal: () => owner.reachPruneRefusal?.(), // R1607
+    entryTestsOf: (cu, covering) => owner.entryTestsOf?.(cu, covering), // R1520
     dependencyPackageDirs: () => owner.dependencyPackageDirs?.() ?? [],
     dependencyArtifactAppsDir: () => owner.dependencyArtifactAppsDir?.(),
     useCoveringBudgets: (id, budgets) => lane0.useCoveringBudgets?.(id, budgets),

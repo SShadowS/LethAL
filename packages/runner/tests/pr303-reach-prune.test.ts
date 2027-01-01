@@ -176,6 +176,72 @@ describe("PR-303: pruneCodeunitsForReach", () => {
   });
 });
 
+describe("R1520: only the tests that may run in the entry are asked", () => {
+  /** B1 hits, so a plan is never empty unless the case says so. `may` is the backend's answer for codeunit A. */
+  const kept = (
+    rows: Array<[TestMethodRef, boolean | undefined]>,
+    covering: readonly TestMethodRef[],
+    may: readonly string[] | undefined,
+    hit = true,
+  ) =>
+    pruneWithFinal(
+      m,
+      [...covering, B1],
+      evidence([...rows, [B1, hit]]),
+      noMove,
+      [A1, A2, B1],
+      (cu) => (cu === 79100 ? may : ["b1"]),
+    );
+  // Red: ask the whole list again.
+  test("a failed or refused test after the cut no longer keeps its codeunit", () => {
+    const rows: Array<[TestMethodRef, boolean | undefined]> = [
+      [A1, false],
+      [A2, undefined],
+    ];
+    expect(kept(rows, [A1], ["a1"])).toEqual([B1]);
+    // the same with the cut not reaching A2 (a name that starts another's), and with no cut known: both keep A
+    expect(kept(rows, [A1], ["a1", "a2"])).toEqual([A1, B1]);
+    expect(kept(rows, [A1], undefined)).toEqual([A1, B1]);
+  });
+  test("one before a covering test keeps it", () => {
+    const rows: Array<[TestMethodRef, boolean | undefined]> = [
+      [A1, undefined],
+      [A2, false],
+    ];
+    expect(kept(rows, [A2], ["a1", "a2"])).toEqual([A2, B1]);
+  });
+  test("a covering test that hits keeps it, whatever the backend answers", () => {
+    const rows: Array<[TestMethodRef, boolean | undefined]> = [
+      [A1, false],
+      [A2, true],
+    ];
+    expect(kept(rows, [A1, A2], ["a1"])).toEqual([A1, A2, B1]);
+  });
+  // Red: skip a name that is not in the list; read an empty answer as "all miss".
+  test("a test that is not in LethAL's list keeps it, and so does an empty answer", () => {
+    const rows: Array<[TestMethodRef, boolean | undefined]> = [
+      [A1, false],
+      [A2, false],
+    ];
+    expect(kept(rows, [A1], ["x", "a1"])).toEqual([A1, B1]);
+    expect(kept(rows, [A1], [])).toEqual([A1, B1]);
+    expect(kept(rows, [A1], ["a1"])).toEqual([B1]);
+  });
+  // Red: let the cut empty a plan.
+  test("a mutant with nothing left to run goes by the whole list: only the codeunit left out by the cut comes back", () => {
+    const rows: Array<[TestMethodRef, boolean | undefined]> = [
+      [A1, false],
+      [A2, undefined],
+    ];
+    expect(kept(rows, [A1], ["a1"], false)).toEqual([A1]);
+    const green: Array<[TestMethodRef, boolean | undefined]> = [
+      [A1, false],
+      [A2, false],
+    ];
+    expect(kept(green, [A1], ["a1"], false)).toEqual([]);
+  });
+});
+
 // ---------------------------------------------------------------- the flag
 
 describe("PR-303: the flag", () => {
@@ -328,6 +394,8 @@ class StubBackend implements ExecutionBackend {
   survivorNote?: (covering: readonly TestMethodRef[]) => string | undefined;
   /** R1607: why this session may not prune. */
   reachPruneRefusal?: () => string | undefined;
+  /** R1520: the tests that may run in a codeunit's entry. */
+  entryTestsOf?: (codeunitId: number, covering: readonly string[]) => readonly string[] | undefined;
   useCoveringBudgets(mutantId: string, budgets: readonly { readonly ref: TestMethodRef }[]): void {
     this.budgetCalls.push({
       mutantId,
@@ -675,6 +743,82 @@ describe("PR-303: other sessions never inherit pruning", () => {
       expect([...tests].sort()).toEqual(FULL);
     }
     for (const mut of report.mutants) expect(mut.failureNote ?? "").not.toContain("pruned:");
+  });
+});
+
+describe("R1520: the session asks the backend which tests may run", () => {
+  const notRun =
+    (kind: "fail" | "refused", at: string, script: (r: TestMethodRef) => "pass" | "fail") =>
+    (lines: (r: TestMethodRef) => number[]) => {
+      const b = new StubBackend(
+        (mutant, r) =>
+          mutant !== null
+            ? script(r)
+            : r.method === at
+              ? kind === "fail"
+                ? "fail"
+                : "error"
+              : "pass",
+        lines,
+      );
+      if (kind === "refused")
+        b.extra = (mutant, r) => (mutant === null && r.method === at ? refusedAtBaseline : {});
+      return b;
+    };
+  const passes = () => "pass" as const;
+  const inA = (b: StubBackend) => b.mutatedRuns.filter((t) => t.startsWith("Sandbox Tests A."));
+
+  for (const kind of ["fail", "refused"] as const) {
+    // A1 misses, A2 is not green and stands after the cut, B1 hits.
+    test(`A has a ${kind} test after the cut: A is left out, B runs, and the row is a plain survivor`, async () => {
+      const make = () =>
+        notRun(kind, "A2", passes)((r) => (r.method === "B1" ? [REACH_LINE] : [4]));
+      const off = make();
+      const before = await run(off, undefined);
+      const on = make();
+      const asked: Array<[number, readonly string[]]> = [];
+      on.entryTestsOf = (cu, covering) => {
+        asked.push([cu, covering]);
+        return cu === 79100 ? ["a1"] : ["b1"];
+      };
+      const after = await run(on, "on");
+      expect(before.mutants.length).toBeGreaterThan(0);
+      expect(after.mutants.map((x) => x.verdict)).toEqual(before.mutants.map((x) => x.verdict));
+      expect(before.mutants.every((x) => x.verdict === "survived")).toBe(true);
+      expect(inA(off).length).toBeGreaterThan(0);
+      expect(inA(on)).toEqual([]);
+      expect(on.mutatedRuns).toContain("Sandbox Tests B.B1");
+      expect(after.mutants.some((x) => x.failureNote?.startsWith("pruned:") === true)).toBe(false);
+      // only A was asked about: B's covering test hits. And with the covering tests alone, not the whole list.
+      expect(asked.length).toBeGreaterThan(0);
+      for (const a of asked) expect(a).toEqual([79100, ["A1"]]);
+    });
+
+    test(`A has a ${kind} test after the cut and covers alone: nothing would be left, so A runs`, async () => {
+      const on = notRun(kind, "A2", passes)((r) => (r.method === "B1" ? [] : [4]));
+      on.entryTestsOf = () => ["a1"];
+      const after = await run(on, "on");
+      expect(after.mutants.length).toBeGreaterThan(0);
+      expect(after.mutants.every((x) => x.verdict === "survived")).toBe(true);
+      expect(on.mutatedRuns).toContain("Sandbox Tests A.A1");
+      expect(after.mutants.some((x) => x.failureNote?.startsWith("pruned:") === true)).toBe(false);
+    });
+  }
+
+  test("a refused test BEFORE a covering one that kills: still killed, as with the switch off", async () => {
+    const make = () =>
+      notRun("refused", "A1", (r) => (r.method === "A2" ? "fail" : "pass"))((r) =>
+        r.method === "B1" ? [REACH_LINE] : [4],
+      );
+    const off = await run(make(), undefined);
+    const b = make();
+    b.entryTestsOf = (cu) => (cu === 79100 ? ["a1", "a2"] : ["b1"]);
+    const on = await run(b, "on");
+    expect(off.mutants.length).toBeGreaterThan(0);
+    expect(off.mutants.every((x) => x.killingTest === "A2")).toBe(true);
+    expect(on.mutants.map((x) => [x.verdict, x.killingTest])).toEqual(
+      off.mutants.map((x) => [x.verdict, x.killingTest]),
+    );
   });
 });
 

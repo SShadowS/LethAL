@@ -1415,6 +1415,12 @@ export interface ExecutionBackend {
   reachPruneRefusal?(): string | undefined;
 
   /**
+   * R1520, OPTIONAL (al-runner v3): the tests (lower-case methods) of test codeunit `codeunitId` that may run under a mutant
+   * whose covering tests there are `covering`. `undefined`: not known, so every test of it may run.
+   */
+  entryTestsOf?(codeunitId: number, covering: readonly string[]): readonly string[] | undefined;
+
+  /**
    * R635 §4, OPTIONAL: `true` right before a batch's baseline step (`activateOnce(null)`), `false`
    * in a `finally` after its baseline loop. al-runner v3's serve-entries transport reads its
    * baseline (one-shot, coverage, baseline refusals) from this bracket ONLY, never from "no mutant

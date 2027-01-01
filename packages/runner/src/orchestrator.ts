@@ -9143,6 +9143,7 @@ async function scoreBatch(scope: BatchScope, input: ScoreBatchInput): Promise<Sc
         baselineReach,
         (cu) => backend.isolationOf?.(cu) ?? "test",
         tests,
+        (cu, covering) => backend.entryTestsOf?.(cu, covering),
       );
       if (kept.length === full.length) continue;
       pruned.set(m.mutantId, kept); // an empty list keeps its key: an absent key reads as uncovered
@@ -16023,8 +16024,9 @@ export function reachWhy(
  * with line evidence, the mode unchanged). Amendment 2: a test codeunit is dropped only when EVERY test of
  * it in `finalTests` (the run's whole list, not only the covering ones) is explicit false; one test that may
  * reach, or any test not measured green with lines (refused, cut, failed, missing row...), keeps the whole codeunit.
- * Limit: the backend's `refusedCut` reads the daemon's raw `baselineRows`, while this reads the orchestrator's final
- * test list, so a refusal of a method the discovery does not list would be unseen here; no route to that exists today.
+ * R1520: where the backend knows which tests may run in the entry (`entryTests`), only those are asked, so a test after the
+ * mutant's last covering one no longer keeps its codeunit. One of them that is not in `finalTests` does keep it. A mutant
+ * that would have nothing left to run goes by amendment 2 alone, so "nothing ran" always means that every test was asked.
  */
 export function pruneCodeunitsForReach(
   m: Pick<MutantManifestEntry, "reachGrain" | "reachLine" | "objectType" | "codeunitId">,
@@ -16032,19 +16034,43 @@ export function pruneCodeunitsForReach(
   baselineReach: BaselineReach | undefined,
   isolationOf: (codeunitId: number) => "test" | "method",
   finalTests: readonly TestMethodRef[],
+  entryTests: (
+    codeunitId: number,
+    covering: readonly string[],
+  ) => readonly string[] | undefined = () => undefined,
 ): readonly TestMethodRef[] {
   // Amendment 2: a codeunit is droppable only when EVERY test of it in the run's final list is explicit false.
   // `reachWhy` decides only a passing row with line evidence, so a refused, cut, failed, errored, skipped,
   // timed-out or unstable test, a missing row and a green test without lines all read undecided and keep it.
-  const inCovering = new Set(covering.map((r) => r.codeunitId));
-  const keep = new Set<number>();
-  for (const ref of finalTests) {
-    if (!inCovering.has(ref.codeunitId) || keep.has(ref.codeunitId)) continue;
-    if (reachWhy(m, [ref], baselineReach, isolationOf).reach?.guardReached !== false) {
-      keep.add(ref.codeunitId);
-    }
+  const misses = (ref: TestMethodRef): boolean =>
+    reachWhy(m, [ref], baselineReach, isolationOf).reach?.guardReached === false;
+  const left = new Set<number>();
+  /** The codeunits of `left` with a test that is no explicit miss: left out only because it cannot run in the entry. */
+  const byCut = new Set<number>();
+  for (const cu of new Set(covering.map((r) => r.codeunitId))) {
+    const mine = covering.filter((r) => r.codeunitId === cu);
+    if (!mine.every(misses)) continue; // first: it settles most codeunits without asking the backend
+    const listed = finalTests.filter((r) => r.codeunitId === cu);
+    const every = listed.every(misses);
+    const may = entryTests(
+      cu,
+      mine.map((r) => r.method),
+    );
+    const byName = new Map(listed.map((r) => [r.method.toLowerCase(), r]));
+    const out =
+      may === undefined
+        ? every
+        : may.length > 0 &&
+          may.every((name) => {
+            const ref = byName.get(name);
+            return ref !== undefined && misses(ref);
+          });
+    if (!out) continue;
+    left.add(cu);
+    if (!every) byCut.add(cu);
   }
-  return covering.filter((ref) => keep.has(ref.codeunitId));
+  const kept = covering.filter((r) => !left.has(r.codeunitId));
+  return kept.length > 0 ? kept : covering.filter((r) => byCut.has(r.codeunitId));
 }
 
 /** PR-303: a refused `LETHAL_V3_REACH_PRUNE`: a bad value, a backend it does not apply to, or a baseline it does not hold under. */

@@ -12783,6 +12783,94 @@ describe("PR-20 (L4): a mutant entry stops after its last covering test", () => 
     // review 1: the live repeat of the (mutant, codeunit) entry is not counted again
     expect(stats(r)).toMatchObject({ l4MutantEntries: 1, l4WholeTests: 3, l4Excluded: 2 });
   });
+
+  // R1520: what the reach prune asks. Each answer is set beside the tests that the sent entry really runs.
+  describe("R1520: entryTestsOf, the tests that may run in a mutant's entry", () => {
+    const REFUSED_TEXT =
+      "NotRun: out-of-scope: the install baseline read resource active-mutant.txt";
+    /** A rig whose codeunit holds `order`, baseline run; a test named `R` is refused. */
+    const orderRig = async (order: readonly string[], opts: RigOpts = {}) => {
+      SUITE_METHODS[CU] = [...order];
+      const suite = order.map((m) => ref(m));
+      const rows = rowsIn(order, (_m, x) =>
+        x.method === "R"
+          ? { ...x, status: "error" as const, notRun: true, message: REFUSED_TEXT }
+          : x,
+      );
+      const r = await rig({ suite, ...opts, serve: { rows } });
+      await baseline(r.b, suite);
+      return r;
+    };
+    const saved = SUITE_METHODS[CU] ?? [];
+    afterEach(() => {
+      SUITE_METHODS[CU] = saved;
+    });
+    /** `entryTestsOf`'s answer, and the tests that the prefetched entry of M0001 runs. */
+    const both = async (order: readonly string[], covering: readonly string[]) => {
+      const r = await orderRig(order);
+      const may = r.b.entryTestsOf(CU, covering); // before any plan, as the prune asks
+      await r.b.prefetchMutants(
+        plans(
+          ["M0001"],
+          covering.map((m) => ref(m)),
+        ),
+      );
+      const sent = entriesOf(r, "M0001");
+      expect(sent).toHaveLength(1);
+      const out = new Set((sent[0]?.excludeTests as string[] | undefined) ?? []);
+      const runs = order.filter((m) => !out.has(`Codeunit${CU}.${m}`)).map((m) => m.toLowerCase());
+      return { may, runs };
+    };
+
+    test("the tests up to the last covering one, and they are what the entry runs", async () => {
+      expect(await both(ABC, ["A"])).toEqual({ may: ["a"], runs: ["a"] });
+      expect(await both(ABC, ["B"])).toEqual({ may: ["a", "b"], runs: ["a", "b"] });
+      expect(await both(ABC, ["C"])).toEqual({ may: ["a", "b", "c"], runs: ["a", "b", "c"] });
+    });
+
+    test("#8059: a tail test whose name starts a test that runs is named too", async () => {
+      expect(await both(["AB", "A", "C"], ["AB"])).toEqual({ may: ["ab", "a"], runs: ["ab", "a"] });
+    });
+
+    // Red: give `cutAfter` its usual base: the answer is then only `a`, and C, which runs alone under the mutant, is lost.
+    test("a refused test before a covering one is named, and so is the covering one, though the entry leaves both out", async () => {
+      expect(await both(["A", "R", "C"], ["C"])).toEqual({ may: ["a", "r", "c"], runs: ["a"] });
+    });
+
+    test("a refused test after the last covering one is not named", async () => {
+      expect(await both(["A", "R", "C"], ["A"])).toEqual({ may: ["a"], runs: ["a"] });
+    });
+
+    test("a listed test without a baseline row: no cut, and that test is named", async () => {
+      const r = await orderRig(ABC);
+      r.b.useDiscoveredTests([...SUITE_ABC, ref("Late")]);
+      expect(r.b.entryTestsOf(CU, ["A"])).toEqual(["a", "b", "c", "late"]);
+    });
+
+    test("a test the daemon ran that LethAL does not list is named", async () => {
+      const r = await orderRig(["X", "A", "B"]);
+      r.b.useDiscoveredTests([ref("A"), ref("B")]);
+      expect(r.b.entryTestsOf(CU, ["A"])).toEqual(["x", "a"]);
+    });
+
+    test("not known: a one-shot codeunit, a per-test codeunit, no baseline row, an older build", async () => {
+      const r = await orderRig(ABC);
+      expect(r.b.entryTestsOf(CU, ["A"])).toEqual(["a"]);
+      expect(r.b.entryTestsOf(CU2, ["C"])).toBeUndefined();
+      Object.assign(r.b, { oneShotCodeunits: new Set([CU]) });
+      expect(r.b.entryTestsOf(CU, ["A"])).toBeUndefined();
+      Object.assign(r.b, { oneShotCodeunits: new Set() });
+      Object.assign(r.b, { build: { version: "al-runner 3.0.0-alpha.15 (000000000)" } });
+      expect(r.b.entryTestsOf(CU, ["A"])).toBeUndefined();
+      const perTest = await orderRig(ABC, { extra: { isolateTests: true } });
+      expect(perTest.b.entryTestsOf(CU, ["A"])).toBeUndefined();
+    });
+
+    test("the lanes' wrapper passes it on", async () => {
+      const r = await orderRig(ABC);
+      expect(splitBackend(r.b, r.b).entryTestsOf?.(CU, ["B"])).toEqual(["a", "b"]);
+    });
+  });
 });
 
 // PR-94: a prefetch or live request whose entries are all whole or a prefix cut sends `runSelectedOnly`, so the

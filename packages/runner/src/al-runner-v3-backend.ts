@@ -15336,6 +15336,27 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     return names.size === (base?.length ?? 0) ? base : [...names].sort();
   }
 
+  /**
+   * R1520: the tests (lower-case) that may run in a mutant's entry for `cu` when `covering` are its covering tests there.
+   * `undefined` when no cut can be read: a codeunit that does not run as one serve entry, or a build that still runs the
+   * tests it is told to leave out. `cutAfter` gets NO base: the base also hides a refused test that stands before a
+   * covering one, and that covering test then runs alone under the mutant. It reads the plan's tests from its argument,
+   * because `coveringOf` is not filled yet when the prune asks.
+   */
+  entryTestsOf(cu: number, covering: readonly string[]): readonly string[] | undefined {
+    if (!this.entries || this.oneShotCodeunits.has(cu) || this.perTest(cu)) return undefined;
+    if (runsLeftOutTests(this.build?.version ?? "")) return undefined;
+    const order = this.baselineOrder(cu);
+    if (order.length === 0) return undefined;
+    const cut = this.cutAfter(cu, new Set(covering.map((m) => m.toLowerCase())), undefined);
+    if (cut === undefined) {
+      const listed = this.discovered.filter((t) => t.codeunitId === cu);
+      return [...new Set([...order, ...listed.map((t) => t.method.toLowerCase())])];
+    }
+    const out = new Set(cut.map((n) => n.toLowerCase()));
+    return order.filter((m) => !out.has(`codeunit${cu}.${m}`));
+  }
+
   /** PR-20 (L4): `cu`'s tests in their baseline order, lower-case. */
   private baselineOrder(cu: number): readonly string[] {
     return (this.baselineRows.get(cu) ?? []).map((r) => r.method.toLowerCase());
