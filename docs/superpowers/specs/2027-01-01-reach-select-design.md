@@ -1,8 +1,23 @@
 # Reach selection on al-runner v3: run only the tests that get to the mutated statement (design)
 
-Status: DESIGN, second draft, 2027-01-01, lane lethal-preproc (coord PR-1055). By reading only: nothing was built or run for it.
-An adversarial review of the first draft found three ways to a wrong answer; section 11 says what changed. No product code before the
-orchestrator has read this. The switch is off by default, whatever comes out.
+Status: **PRICED AND NOT BUILT** (2027-01-01, the orchestrator's ruling; [[R1605]]). Lane lethal-preproc, coord PR-1055. Second draft; an
+adversarial review of the first found three ways to a wrong answer, and section 11 says what changed.
+
+**The outcome.** Step 0 (section 9) priced the design on a stored full run of a partner project, before any product code:
+- **With its safety rules it gains no more than leaving out whole test codeunits,** which is [[R1520]]'s rule and has a switch already. Many
+  tests run code in a single-instance codeunit, so rule 4 sends nearly all of their entries whole. What is left saves about as much as the
+  extra baseline pass, the sample and the killed mutants' extra entries cost.
+- **Without the safety rules it gains more, and it loses kills** that the run really had. [[R1148]] found the same.
+- So the work goes on in R1520. The model is one run of one project; its limits are in R1605.
+
+**One correction, from the pricing.** Rule 9 below is too strict. When every test of the whole entry is green with known lines and none
+of them reaches the mutant, the mutated statement never runs: the entry is the baseline's own run again. Carried state cannot matter
+then, so rules 4 to 6 are not needed for leaving a whole codeunit out.
+
+**One idea worth keeping: the entry for the drift guard** (section 4, gap 1). When a marked daemon's next request has nothing to compare,
+one short codeunit run without a mutant gives the guard its rows, at a small part of the cost of repeating a large request.
+
+The rest is the design as it was written before the pricing.
 
 It starts from a trial patch made outside this repository. The patch's own figures are private and are not quoted here.
 Related: [[R1148]], [[R1520]] (the same idea, by whole codeunits), [[R1431]], [[R1269]], [[R1289]], [[R1429]], [[R1173]].
