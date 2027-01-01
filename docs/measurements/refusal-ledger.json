@@ -1565,8 +1565,8 @@
   },
   {
     "key": "NotRun: out-of-scope: RecordRef.FindSet on a RecordRef that is not open: BC's error text, and whether Get(RecordId) opens the table of the RecordId, are not pinned (docs/probes-needed.md)",
-    "state": "fixed",
-    "note": "PR-39: fixed on edge-5a58a0f16: 3 mutant sighting(s) re-run on the same app now run, none shows it (apps: dataarchivetes, recordlinkmana; a re-score of their stored runs can count them) (was: PR-05: not re-run on edge-a184cfc79 (its projects are outside the PR-05 re-run: sources cleaned or not a BC.History sweep project); family issue (unopened RecordRef), this instance not named in it (was: R-983: not examined)); PR-673: #8254 took the unopened-RecordRef family (its maintainer comment of 2026-11-17)",
+    "state": "open",
+    "note": "PR-1050 (2027-01-01): open again, by the argument. On edge-fae476988 an invented app is answered for FindSet() without an argument, and refused for FindSet(false) and FindSet(true); one refused mutant, which removes an assignment, met FindSet(false). BC 28.4 raises RecordNotOpened, \"The record is not open.\", for all three (bc3, Test Runner 130450). PR-39: fixed on edge-5a58a0f16: 3 mutant sighting(s) re-run on the same app now run, none shows it (apps: dataarchivetes, recordlinkmana; a re-score of their stored runs can count them) (was: PR-05: not re-run on edge-a184cfc79 (its projects are outside the PR-05 re-run: sources cleaned or not a BC.History sweep project); family issue (unopened RecordRef), this instance not named in it (was: R-983: not examined)); PR-673: #8254 took the unopened-RecordRef family (its maintainer comment of 2026-11-17)",
     "issue": "#7819, #8036, #10647",
     "repro": "scripts/upstream-repros/u7819-refusals"
   },
@@ -2667,7 +2667,7 @@
     "key": "NotRun: out-of-scope: GoToKey on a list that opened on the last row of its descending view, with more rows above the rows it holds than a window (not pinned)",
     "state": "open",
     "issue": "#9500",
-    "note": "PR-678 (R1342): still refused on edge-2dc353892 for 2 of 2 previously refused test(s) (the partner project B baseline triage, against PR-649's). PR-668: re-pointed from #8172, closed as a duplicate of #9500. PR-497: seen on e5176a9fd in partner project B's test stores (4: (test 4)); family gotokey-descending (v3-refusal-cost.ts, PR-492/493)"
+    "note": "R1603: still refused on edge-fae476988 for an invented list of 61 rows or more; BC 28.4's trigger order is measured there in ten cells. PR-678 (R1342): still refused on edge-2dc353892 for 2 of 2 previously refused test(s) (the partner project B baseline triage, against PR-649's). PR-668: re-pointed from #8172, closed as a duplicate of #9500. PR-497: seen on e5176a9fd in partner project B's test stores (4: (test 4)); family gotokey-descending (v3-refusal-cost.ts, PR-492/493)"
   },
   {
     "key": "NotRun: out-of-scope: SetRange or SetFilter of Code <x> into a BigInteger field in a shape no cell measures (assumption setrange-other-type-convert)",
