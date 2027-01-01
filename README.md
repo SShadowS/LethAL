@@ -183,9 +183,13 @@ card demo is in [examples/gift-card/README.md](examples/gift-card/README.md#run-
 **How tests run on this backend:**
 - **Tests after a refused test run alone** (`alRunnerV3.refusedCutTail`, on by default).
   - When al-runner refuses a test at baseline, LethAL stops that test codeunit's run before it. The later tests (the "tail") run
-    alone, each from a fresh state, and only those that pass alone at baseline are used. A kill found this way carries a
-    `[refused-cut tail ...]` note.
+    alone, each from a fresh state, and only those that pass alone at baseline are used.
   - A survivor that only such tests cover can be wrong, and is marked (see [Reading the report](#reading-the-report)).
+  - **A kill found this way can be wrong too:** al-runner can answer differently for a test that runs alone. One such kill was found in an
+    earlier check against BC. Its cause was a fault in al-runner that has since been fixed (R1406, al-runner issue 8721). Each such kill
+    has a `[refused-cut tail ...]` note in its `killingTestFailure`.
+  - **To check such a kill on BC,** run its line there: `lethal run --backend bcdev ... --lines <file>:<line>`. `--confirm-from` does not do it: it
+    takes survivors and `no-coverage` rows, never kills.
   - **To turn it off,** set `"refusedCutTail": false`. A `--resume` across that change is refused: start a fresh run.
 - **al-runner's login replay is off by default.** LethAL sets `ALRUNNER_LOGIN_REPLAY=0` for every al-runner it starts, and ignores any
   `ALRUNNER_LOGIN_REPLAY*` variable in your own environment.

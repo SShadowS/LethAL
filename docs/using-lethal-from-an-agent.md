@@ -375,9 +375,9 @@ TestPage-only killers, 7 killers red at BC's baseline). The recheck is its own p
 alone under a mutant after a baseline refusal cut that codeunit's run (PR-250, PR-297). Without it those mutants read
 `error`. A kill found this way carries a `[refused-cut tail ...]` note, and the run warns `al-runner-v3-refused-cut-tail`.
 Several tail tests of one mutant may go in one request (PR-344's packing, inside the same switch). The flag is part of
-the run's fingerprint and lending build, so a `--resume` across a change of it is refused by name. Evidence (PR-347, one
-customer project, against BC): 0 false kills, 7 confirmed, 9 false survivors (flagged by the
-`survivors-beside-unrun-tests` caveat), 6 not judgeable.
+the run's fingerprint and lending build, so a `--resume` across a change of it is refused by name. Both verdicts can be wrong
+there: a check against BC found false survivors (marked since R1530), and an earlier one found a false kill, from an al-runner fault that
+has since been fixed (R1406). No command sends kills to BC by itself; run the kill's line there with `--lines <file>:<line>`.
 LethAL also sets `ALRUNNER_LOGIN_REPLAY=0` on every al-runner child and drops any ambient `ALRUNNER_LOGIN_REPLAY*`
 variable (PR-360): al-runner's login replay stays off until it is measured.
 A run on serve-entries and a one-shot run (`"transport": "one-shot"`, or the fallback) share no verdicts and no baseline, because
