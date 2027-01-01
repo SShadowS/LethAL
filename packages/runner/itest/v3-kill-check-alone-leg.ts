@@ -7,7 +7,7 @@ import type { AlRunnerV3Backend } from "../src/al-runner-v3-backend";
 
 export const V3_KA_LEG = "KA";
 export const KA_SESSIONS = ["KA-off", "KA-on"] as const;
-export const KA_IDS = { selectorId: 76749, controlId: 76748, tableId: 76747 } as const;
+export const KA_IDS = { selectorId: 76849, controlId: 76848, tableId: 76847 } as const;
 
 const TARGET = {
   id: "9d4b6c18-3e72-4f05-a8b1-c27d5e90f364",
@@ -20,9 +20,9 @@ const COMMON = { runtime: "17.0" } as const;
 
 /** The app by path under the leg's folder: the target project and its tests project. */
 export const KA_FILES: Readonly<Record<string, string>> = {
-  "target/app.json": `${JSON.stringify({ ...TARGET, ...COMMON, idRanges: [{ from: 76700, to: 76749 }] }, null, 2)}\n`,
+  "target/app.json": `${JSON.stringify({ ...TARGET, ...COMMON, idRanges: [{ from: 76800, to: 76849 }] }, null, 2)}\n`,
   "target/src/AloneLogic.Codeunit.al": `// Leg KA (R1453): one procedure for each way a check of the killing test alone can end. Invented.
-codeunit 76700 "Alone Logic"
+codeunit 76800 "Alone Logic"
 {
     procedure Confirmed(N: Integer): Integer
     begin
@@ -52,7 +52,7 @@ codeunit 76700 "Alone Logic"
       publisher: "LethAL",
       version: "1.0.0.0",
       ...COMMON,
-      idRanges: [{ from: 76750, to: 76799 }],
+      idRanges: [{ from: 76850, to: 76899 }],
       dependencies: [TARGET],
     },
     null,
@@ -60,7 +60,7 @@ codeunit 76700 "Alone Logic"
   )}\n`,
   "tests/src/AloneTests.Codeunit.al": `// Leg KA (R1453). K1 sets a variable of this codeunit, which lasts from test to test (R1203). A test that runs alone finds it
 // unset. Invented.
-codeunit 76750 "Alone Tests"
+codeunit 76850 "Alone Tests"
 {
     Subtype = Test;
 
