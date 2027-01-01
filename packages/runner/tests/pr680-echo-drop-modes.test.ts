@@ -2519,6 +2519,34 @@ describe("PR-680 r5b: the consumer lifts only a PASSED sidecar's EXACT set key",
     expect((await r.b.run(B, OPTS)).outcome).toBe("pass");
   });
 
+  // The kept refusal is in the first entry, so the whole answer is thrown away. In it M0002's B is skipped by the stop.
+  // Red: return the thrown-away answer without its `stop` (B's skipped row then closes the daemon as a refusal).
+  test("R1609: a test the stop skipped in a thrown-away answer closes no daemon", async () => {
+    const r = await rig({
+      ...withSidecar,
+      stop: true,
+      facts: { "echo-drop:sidecar+stop": "matches" },
+      rows: rowsWith((m, cu) =>
+        cu !== CU
+          ? undefined
+          : m === "M0001"
+            ? [pass("A"), { method: "B", status: "error", notRun: true, message: KEPT }]
+            : m === "M0002"
+              ? [fail("A"), pass("B")]
+              : undefined,
+      ),
+    });
+    await baseline(r);
+    // M0001 is covered by B and C only, so A's row in the second send can be compared and its answer is read (R1604)
+    const plans = [
+      { mutantId: "M0001", refs: REFS.slice(1) },
+      { mutantId: "M0002", refs: REFS },
+    ];
+    await r.b.prefetchMutants(plans, { batchPlans: plans });
+    const s = r.b.entriesStats();
+    expect([s.echoFallbacksKept, s.discardedUnkept, s.daemons]).toEqual([1, 0, 1]);
+  });
+
   // Red: let a stop key (echo-drop:stop) or an empty-set key lift a session with no passed sidecar.
   test("the sets {} and {stop} never lift: the embedded helper, and a no-helper stop session, keep their echoes whatever the keys say", async () => {
     const all = { ...BOTH, "echo-drop:stop": "matches" };

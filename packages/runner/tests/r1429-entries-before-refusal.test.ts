@@ -346,6 +346,7 @@ describe("R1429: the entries before the first kept refusal stand, the rest goes 
   // Red: no `closeIfUnkept` on the `kept` fallback (one daemon), or no `resent` on its close.
   test("R1609: an unkept refusal behind a kept one in a discarded answer closes the daemon", async () => {
     const { ids, closes, stats } = await sent({
+      compared: true,
       rows: (m, send, cu) =>
         cu !== CU
           ? undefined
