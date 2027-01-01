@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**37 of 1556 records have work left (`tracked: PR-NNN` names the coord task).**
+**36 of 1556 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -518,7 +518,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1587** · A run that is killed during the final recheck loses its whole report, and the store calls the run finished · [R1587.md](docs/roadmap/R1587.md) · done (11c22d58c4f6a29e9e734d9b5b32fbd04cd9eeb7)
 - **R1588** · `--changed-tests` can say LOST or "not reached" although a test that did not pass may reach the mutant · [R1588.md](docs/roadmap/R1588.md) · done (8a52d376a)
 - **R1590** · The next al-runner runs .NET tests with the nearest known .NET version, and the report does not say so · [R1590.md](docs/roadmap/R1590.md) · done (3f2b8e185)
-- **R1591** · al-runner v3: a test that times out without a mutant ended the whole run; now it is left out and the run goes on · [R1591.md](docs/roadmap/R1591.md) · tracked: PR-1032
+- **R1591** · al-runner v3: a test that times out without a mutant ended the whole run; now it is left out and the run goes on · [R1591.md](docs/roadmap/R1591.md) · done (23f38d6b3)
 - **R1592** · al-runner: two procedures whose `#if` arms swap names read `no-coverage` without a mark, although a passing test runs them · [R1592.md](docs/roadmap/R1592.md) · closed 2027-01-01 — a stated limit: 0 known sites, and each small fix tried had side effects on other mutants…
 - **R1593** · An output file in a folder that does not exist: only a real run makes the folder · [R1593.md](docs/roadmap/R1593.md) · tracked: PR-1034
 
