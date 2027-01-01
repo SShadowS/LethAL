@@ -297,14 +297,14 @@ describe("R1429: the entries before the first kept refusal stand, the rest goes 
 
   // Red: take `rest` out of `speaksForBatch` and the batch state.
   test("a second send refused whole with one unsafe text does not stop the session", async () => {
-    // 85 mutants fill one request (two entries and the echo's place each, 256 at most), so a second send that were counted
-    // as the batch's next request would start a new 256, in which no entry has run.
+    // A request takes 16 entries here (no memory reading), so the batch stands at 240 after the 15th, which has the refusal.
+    // Its second send has 21: counted as the batch's next request it would start a new 256, in which no entry has run.
     let echo = -1; // the send whose echoes are being made
     const { ids, stats } = await sent({
-      mutants: Array.from({ length: 85 }, (_, i) => `M${String(i + 1).padStart(4, "0")}`),
+      mutants: Array.from({ length: 120 }, (_, i) => `M${String(i + 1).padStart(4, "0")}`),
       rows: (m, send, cu) => {
-        if (send !== 1) return M2_REFUSED(m, send, cu);
-        return (cu === CU ? ["A", "B"] : ["C"]).map((t) => notRun(t, UNKEPT));
+        if (send === 15) return (cu === CU ? ["A", "B"] : ["C"]).map((t) => notRun(t, UNKEPT));
+        return m === "M0114" && cu === CU ? [refused("A"), pass("B")] : undefined;
       },
       echo: (m, _d, n) => {
         if (m.startsWith("M") && echo < 0) echo = n;
@@ -314,7 +314,8 @@ describe("R1429: the entries before the first kept refusal stand, the rest goes 
       },
       judge: false,
     });
-    expect([own(ids[0]), own(ids[1]), echoes(ids[1])]).toEqual([170, 168, 84]);
+    expect(ids.slice(0, 15).map(own)).toEqual(Array.from({ length: 15 }, () => 16));
+    expect([own(ids[15]), echoes(ids[15])]).toEqual([14, 7]);
     expect(stats.keptParts).toBe(1);
   });
 
