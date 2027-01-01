@@ -1,0 +1,213 @@
+// R1453, LETHAL_V3_KILL_CHECK_ALONE: a kill is checked with its killing test alone, without the mutant and then under it. Unless
+// that confirms it, today's pair (the codeunit from the start, twice) goes out and decides; when the test PASSED alone under the
+// mutant, two such pairs must confirm. Whole sessions on a faked al-runner; what it says is no evidence of what al-runner does.
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import type { AlRunnerV3Config } from "../src/al-runner-v3-backend";
+import { ECHO, type FakeRow, type Req } from "./helpers/v3-lanes-rig";
+import {
+  CU_A,
+  CU_B,
+  CU_C,
+  CU_D,
+  type SessionRig,
+  type SessionRigOpts,
+  type TestCu,
+  cleanSessionRigs,
+  fail,
+  pass,
+  tableOf,
+  v3SessionRig,
+} from "./helpers/v3-session-rig";
+
+let quiet: ReturnType<typeof spyOn>;
+beforeEach(() => {
+  quiet = spyOn(console, "warn").mockImplementation(() => {});
+});
+afterEach(async () => {
+  quiet.mockRestore();
+  await cleanSessionRigs();
+});
+
+const M = "P9#2";
+// A has three tests: the killer is A2, so a pair of today runs A1 too.
+const CUS: readonly TestCu[] = [{ ...CU_A, tests: ["A1", "A2", "A3"] }, CU_B, CU_C, CU_D];
+/** A's rows when these of its tests fail. */
+const aRows = (...bad: string[]): FakeRow[] =>
+  ["A1", "A2", "A3"].map((t) => (bad.includes(t) ? fail(t) : pass(t)));
+
+/** The tests that a request's entries ask for under `mutant` ("NONE": unmutated), one string an entry. */
+const asked = (rig: SessionRig, q: Record<string, unknown>, mutant: string): string[] =>
+  (q.entries as { resources: Record<string, string>; test: string }[])
+    .filter((e) => {
+      const m = e.resources["active-mutant.txt"] ?? "";
+      return (rig.names.get(m) ?? m) === mutant && e.test !== `Codeunit${ECHO}.`;
+    })
+    .map((e) => e.test.replace(/^Codeunit79100\./, "A:"));
+
+async function run(o: SessionRigOpts, config: Partial<AlRunnerV3Config>) {
+  const rig = await v3SessionRig({
+    procedures: 9,
+    lanes: 2,
+    packEntries: 128,
+    cus: CUS,
+    ...o,
+    config,
+  });
+  const table = tableOf(await rig.run(), rig);
+  const code = [...rig.names].find(([, x]) => x === M)?.[0] ?? "";
+  const checks = rig.serve.bodies
+    .map((b) => JSON.parse(b) as Record<string, unknown>)
+    .filter((b) => {
+      const ms = ((b.entries ?? []) as { resources: Record<string, string> }[]).map(
+        (e) => e.resources["active-mutant.txt"],
+      );
+      return ms.includes("NONE") && ms.includes(code);
+    });
+  return {
+    rig,
+    table,
+    checks,
+    stats: rig.b.killCheckAloneStats(),
+    line: (m: string) => table.filter((l) => l.startsWith(`${m} `)),
+  };
+}
+const only = (f: (cu: TestCu, run: number) => readonly FakeRow[] | undefined): SessionRigOpts => ({
+  mutant: (m, cu, n) => (m === M ? f(cu, n) : undefined),
+});
+const isA = (cu: TestCu): boolean => cu.id === CU_A.id;
+/** A2 fails in these runs of codeunit A under M: run 1 is the prefetch, run 2 the check alone, then the whole pairs. */
+const failsIn = (...runs: number[]): SessionRigOpts =>
+  only((cu, n) => (isA(cu) ? (runs.includes(n) ? aRows("A2") : aRows()) : undefined));
+
+for (const steps of [undefined, 2] as const) {
+  const more = steps === undefined ? {} : { prefetchSteps: steps };
+  describe(`LETHAL_V3_KILL_CHECK_ALONE, prefetch steps ${steps ?? "off"}`, () => {
+    // Red: send today's pair whatever the check alone says, or never look at `killCheckAlone`.
+    test("the killer alone confirms: one check of two entries, and no pair", async () => {
+      const o = only((cu) => (isA(cu) ? aRows("A2") : undefined));
+      const off = await run(o, more);
+      const on = await run(o, { ...more, killCheckAlone: true });
+      expect(on.table).toEqual(off.table);
+      expect(on.line(M)).toEqual([`${M} killed A2`]);
+      expect(off.checks.map((q) => asked(off.rig, q, M))).toEqual([["A:"]]);
+      const [check, ...others] = on.checks;
+      expect(others).toEqual([]);
+      expect(asked(on.rig, check ?? {}, M)).toEqual(["A:A2"]);
+      expect(asked(on.rig, check ?? {}, "NONE")).toEqual(["A:A2"]);
+      expect(check?.runSelectedOnly).toBe(true);
+      expect(off.stats).toEqual({ sent: 0, confirmed: 0, passed: 0, twice: 0, twiceConfirmed: 0 });
+      expect(on.stats).toEqual({ sent: 1, confirmed: 1, passed: 0, twice: 0, twiceConfirmed: 0 });
+    });
+
+    // A2 fails only behind A1: alone it passes. Red: read a check that does not confirm as the answer.
+    test("the killer needs an earlier test: two whole pairs confirm, and the kill stays", async () => {
+      const on = await run(failsIn(1, 3, 4), { ...more, killCheckAlone: true });
+      expect(on.line(M)).toEqual([`${M} killed A2`]);
+      expect(on.checks.map((q) => asked(on.rig, q, M))).toEqual([["A:A2"], ["A:"], ["A:"]]);
+      expect(on.stats).toEqual({ sent: 1, confirmed: 0, passed: 1, twice: 1, twiceConfirmed: 1 });
+    });
+
+    // R577's rule. Red: let one whole pair decide after the killer passed alone (F, P, F is then a kill).
+    test("a failure by chance (fails, passes alone, fails, passes) is no kill", async () => {
+      const on = await run(failsIn(1, 3), { ...more, killCheckAlone: true });
+      expect(on.line(M)).toEqual([`${M} error kill-not-reproduced`]);
+      expect(on.checks).toHaveLength(3);
+      expect(on.stats).toEqual({ sent: 1, confirmed: 0, passed: 1, twice: 1, twiceConfirmed: 0 });
+    });
+
+    // Red: send the second pair whatever the first one said.
+    test("the first whole pair does not confirm: no second pair, no kill", async () => {
+      const on = await run(failsIn(1, 4), { ...more, killCheckAlone: true });
+      expect(on.line(M)).toEqual([`${M} error kill-not-reproduced`]);
+      expect(on.checks).toHaveLength(2);
+      expect(on.stats.twice).toBe(0);
+    });
+
+    // Red: send two pairs whenever the check alone did not confirm.
+    test("the killer fails without the mutant too, alone and in the pair: no kill, as today, after one pair", async () => {
+      const o: SessionRigOpts = {
+        ...only((cu) => (isA(cu) ? aRows("A2") : undefined)),
+        none: (cu, confirm) => (isA(cu) && confirm ? aRows("A2") : undefined),
+      };
+      const off = await run(o, more);
+      const on = await run(o, { ...more, killCheckAlone: true });
+      expect(on.table).toEqual(off.table);
+      expect(on.line(M)[0]).not.toContain("killed");
+      expect(on.checks.map((q) => asked(on.rig, q, M))).toEqual([["A:A2"], ["A:"]]);
+      expect(on.stats).toEqual({ sent: 1, confirmed: 0, passed: 0, twice: 0, twiceConfirmed: 0 });
+    });
+
+    // Red: catch the request error and store nothing, but skip today's pair as well.
+    test("the check's request breaks off: today's pair decides", async () => {
+      const held: { rig?: SessionRig } = {};
+      let broken = 0;
+      const eofAt = (_n: number, q: Req): boolean => {
+        const names = q.mutants.map((m) => held.rig?.names.get(m) ?? m);
+        if (broken > 0 || !names.includes(M) || !names.includes("NONE")) return false;
+        broken += 1;
+        return true;
+      };
+      const rig = await v3SessionRig({
+        procedures: 9,
+        lanes: 2,
+        packEntries: 128,
+        cus: CUS,
+        ...only((cu) => (isA(cu) ? aRows("A2") : undefined)),
+        serve: { eofAt },
+        config: { ...more, killCheckAlone: true },
+      });
+      held.rig = rig;
+      const table = tableOf(await rig.run(), rig);
+      expect(broken).toBe(1);
+      expect(table).toContain(`${M} killed A2`);
+    });
+  });
+}
+
+describe("LETHAL_V3_KILL_CHECK_ALONE: the scorer names another failing test than the one checked", () => {
+  // Mutant 1 is killed by A3 alone, so the kill count puts A3 first for mutant 2, where A2 fails too.
+  // Red: serve a check of one test for another one (drop `only` from `takeStoredPair`).
+  test("the check of A2 is not used for A3, which gets its own", async () => {
+    const o: SessionRigOpts = {
+      mutant: (m, cu) =>
+        !isA(cu) ? undefined : m === "P9#1" ? aRows("A3") : m === M ? aRows("A2", "A3") : undefined,
+    };
+    const off = await run(o, {});
+    const on = await run(o, { killCheckAlone: true });
+    expect(on.table).toEqual(off.table);
+    expect(on.line(M)).toEqual([`${M} killed A3`]);
+    expect(on.checks.flatMap((q) => asked(on.rig, q, M))).toEqual(["A:A2", "A:A3"]);
+  });
+});
+
+test("the switch is in the run's fingerprint and its settings, so no resume crosses it", async () => {
+  const was = process.env.LETHAL_V3_KILL_CHECK_ALONE;
+  // One project for every run: its folder is in the fingerprint too, so two projects differ whatever the switch says.
+  let first: SessionRig | undefined;
+  const of = async (v: string | undefined) => {
+    if (v === undefined) delete process.env.LETHAL_V3_KILL_CHECK_ALONE;
+    else process.env.LETHAL_V3_KILL_CHECK_ALONE = v;
+    const rig = await v3SessionRig({ cus: CUS, ...(first !== undefined ? { from: first } : {}) });
+    first ??= rig;
+    const report = await rig.run();
+    const row = rig.store.db
+      .query("SELECT config_fingerprint AS f FROM runs ORDER BY id DESC LIMIT 1")
+      .get() as { f: string };
+    return { f: row.f, settings: report.v3Settings };
+  };
+  try {
+    const off = await of(undefined);
+    const on = await of("1");
+    // Red: drop `...killCheckAlone` from `v3Settings`.
+    expect(off.settings).not.toHaveProperty("v3KillCheckAlone");
+    expect(on.settings).toHaveProperty("v3KillCheckAlone", true);
+    // Red: drop it from `fingerprintWith`. The same value gives the same one, so only the switch differs.
+    expect((await of("")).f).toBe(off.f);
+    expect((await of("1")).f).toBe(on.f);
+    expect(on.f).not.toBe(off.f);
+    await expect(of("yes")).rejects.toThrow(/lethal-v3-kill-check-alone-refused/);
+  } finally {
+    if (was === undefined) delete process.env.LETHAL_V3_KILL_CHECK_ALONE;
+    else process.env.LETHAL_V3_KILL_CHECK_ALONE = was;
+  }
+});

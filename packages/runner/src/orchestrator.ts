@@ -71,10 +71,12 @@ import {
   AlRunnerV3ServeFallbackWarmupError,
   CARRY_SKIP_ENV,
   CARRY_WALK_ENV,
+  KILL_CHECK_ALONE_ENV,
   REACH_PRUNE_ENV,
   UNIT_ORDER_ENV,
   V3_SINGLEINSTANCE_NOTE,
   readCarrySkip,
+  readKillCheckAlone,
   refusedReachedNoteOf,
 } from "./al-runner-v3-backend";
 import {
@@ -10048,6 +10050,7 @@ async function runSessionBody(
     [REACH_PRUNE_ENV]: reachPrune,
     [CARRY_WALK_ENV]: !carryWalk,
     [CARRY_SKIP_ENV]: !carrySkip,
+    [KILL_CHECK_ALONE_ENV]: readKillCheckAlone(),
   };
   reachTrace?.start();
   const caps = cfg.backend.capabilities();
@@ -11108,6 +11111,11 @@ async function runSessionBody(
   // PR-340: the carry-walk knob is in the digest only when OFF on al-runner-v3 (default on), so a walk-on
   // run keeps every digest; the same digest with the knob the other way names the store a change must refuse.
   const carryApplies = isLocalRunner(caps.kind);
+  // R1453: `LETHAL_V3_KILL_CHECK_ALONE`: in every digest of the run, and in its settings, only when on.
+  const killCheckAlone =
+    carryApplies && verdictSwitches[KILL_CHECK_ALONE_ENV]
+      ? { v3KillCheckAlone: true as const }
+      : {};
   // PR-347: `refusedCutTail` (PR-297) is on unless `false`; the key is in the digest only when on. A backend with no such
   // getter (every other backend) has `undefined` here and never gets the key or the cross-flag search.
   const cutTailOn = cfg.backend.refusedCutTail === true;
@@ -11122,6 +11130,7 @@ async function runSessionBody(
   ) =>
     sessionFingerprint({
       ...fingerprintBase,
+      ...killCheckAlone,
       ...(ledgerOff ? { killLedgerOff: true as const } : {}), // PR-472
       ...(slowdownStop ? { tierSlowdownStop: true as const } : {}), // PR-466
       ...(cutTail ? { v3RefusedCutTail: true as const } : {}), // PR-297
@@ -11159,6 +11168,7 @@ async function runSessionBody(
           ...(reachPrune ? { v3ReachPrune: true } : {}),
           ...(!carryWalk ? { v3CarryWalkOff: true } : {}),
           ...(!carrySkip ? { v3CarrySkipOff: true } : {}),
+          ...killCheckAlone,
           ...(ledgerOffOn ? { killLedgerOff: true } : {}),
         }
       : undefined;
@@ -11172,6 +11182,7 @@ async function runSessionBody(
     resolvedOperators === undefined
       ? sessionFingerprint({
           ...fingerprintBase,
+          ...killCheckAlone,
           ...(cutTailOn ? { v3RefusedCutTail: true as const } : {}),
           ...(reachPrune ? { v3ReachPrune: true as const } : {}),
           ...(carryApplies && !carryWalk ? { v3CarryWalkOff: true as const } : {}),

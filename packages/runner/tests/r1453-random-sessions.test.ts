@@ -67,7 +67,7 @@ const generator = (seed: number) => {
 };
 
 /** One random session in both modes. Every test covers every mutant, so the walk's order is by name and step 1 is A and B. */
-async function session(seed: number, density: number) {
+async function session(seed: number, density: number, killCheckAlone: boolean) {
   const next = generator(seed * 7919);
   const count = 4 + Math.floor(next() * 3);
   const cus = Array.from({ length: count }, (_, i): TestCu => {
@@ -97,7 +97,7 @@ async function session(seed: number, density: number) {
       mutant: (m, cu) => cu.tests.map((t) => (KINDS[plan.get(`${m}|${t}`) ?? ""] ?? pass)(t)),
       none: (cu, confirm) =>
         confirm && cu.name === broken ? cu.tests.map((t) => fail(t)) : undefined,
-      config: { ...(prefetchSteps !== undefined ? { prefetchSteps } : {}) },
+      config: prefetchSteps !== undefined ? { prefetchSteps, killCheckAlone } : {},
     });
     return { rig, table: tableOf(await rig.run(), rig) };
   };
@@ -121,15 +121,16 @@ async function session(seed: number, density: number) {
 }
 
 // few odd answers, so that kills in step 1 count; then many, so that requests are cut again and again
-for (const [density, from, seeds, least] of [
-  [0.12, 100, 4, 20],
-  [0.35, 200, 4, 20],
+for (const [density, from, seeds, least, alone] of [
+  [0.12, 100, 4, 20, false],
+  [0.35, 200, 4, 20, false],
+  [0.35, 500, 4, 20, true],
 ] as const)
-  test(`${seeds} random sessions, a share of ${density} of the answers is no plain pass: two steps give today's table`, async () => {
+  test(`${seeds} random sessions, a share of ${density} of the answers is no plain pass: two steps${alone ? " with each kill checked alone" : ""} give today's table`, async () => {
     let sent = 0;
     let leftOut = 0;
     for (let seed = from; seed < from + seeds; seed++) {
-      const s = await session(seed, density);
+      const s = await session(seed, density, alone);
       expect({ seed, table: s.on }).toEqual({ seed, table: s.off });
       expect(s.off).toHaveLength(63);
       expect({ seed, unconfirmed: s.leftOut.filter((m) => !s.confirmable(m)) }).toEqual({
