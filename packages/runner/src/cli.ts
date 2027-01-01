@@ -10,7 +10,7 @@ import {
   truncateSync,
   writeSync,
 } from "node:fs";
-import { access, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { access, mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
@@ -198,7 +198,14 @@ import type { AppPublisher, SpawnFn } from "./publisher";
 import { QuarantineStore } from "./quarantine-store";
 import { renderConsole, writeJsonReport } from "./report";
 import type { SessionReport } from "./report";
-import { checkOutPath, partialPathOf, reportSaver, rescueSaver } from "./report-save";
+import {
+  checkOutPath,
+  makeFolderOf,
+  partialPathOf,
+  reportSaver,
+  rescueSaver,
+  writeReport,
+} from "./report-save";
 import { quarantineResourceKey } from "./resource-key";
 import { assertResourceSelectorRuntime, runtimeBelow14 } from "./resource-selector";
 import { RunMutantTransport } from "./run-mutant-transport";
@@ -5164,12 +5171,7 @@ export async function printDryRun(
       })),
       notInstrumented: skipped.map((s) => ({ file: s.file, kinds: s.kinds, sites: s.sites })),
     };
-    await writeFile(
-      paths.outPath,
-      `${JSON.stringify(listing, null, 2)}
-`,
-      "utf8",
-    );
+    writeReport(`${JSON.stringify(listing, null, 2)}\n`, paths.outPath);
   }
   for (const [i, artifact] of artifacts.entries()) {
     const artifactSites = sitesOf(artifact);
@@ -5706,6 +5708,7 @@ export async function runFromCliWithAccept(
               },
             ];
             if (parsed.progressOutPath !== undefined) {
+              makeFolderOf(parsed.progressOutPath); // R1593
               progressOutFd = openSync(parsed.progressOutPath, "w");
               const fd = progressOutFd;
               const opened = performance.now(); // PR-121: each line's `atMs`
@@ -7125,7 +7128,7 @@ export async function initFromCli(parsed: InitCliConfig): Promise<number> {
       },
       selectorIds: picked,
     };
-    await writeFile(outPath, `${JSON.stringify(v3Config, null, 2)}\n`, "utf8");
+    writeReport(`${JSON.stringify(v3Config, null, 2)}\n`, outPath);
     console.log(`init: wrote ${outPath} for ${appName} (al-runner-v3)`);
     console.log(
       `  selectorIds ${picked.selectorId}/${picked.controlId}/${picked.tableId} — inside this app's own idRanges, so the objects LethAL injects will compile`,
@@ -7171,7 +7174,7 @@ export async function initFromCli(parsed: InitCliConfig): Promise<number> {
     },
     selectorIds: picked,
   };
-  await writeFile(outPath, `${JSON.stringify(config, null, 2)}\n`, "utf8");
+  writeReport(`${JSON.stringify(config, null, 2)}\n`, outPath);
 
   console.log(`init: wrote ${outPath} for ${appName}`);
   console.log(
@@ -7420,7 +7423,7 @@ export async function confirmMergeFromCli(parsed: ConfirmMergeCliConfig): Promis
     bc: bc.value,
     bcSha256: bc.sha256,
   });
-  await writeFile(parsed.outPath, `${JSON.stringify(confirmation, null, 2)}\n`, "utf8");
+  writeReport(`${JSON.stringify(confirmation, null, 2)}\n`, parsed.outPath);
   console.log(`wrote ${parsed.outPath}`);
   for (const line of renderConfirmation(confirmation)) console.log(line);
   return 0;
@@ -7439,7 +7442,7 @@ export async function hybridMergeFromCli(parsed: HybridMergeCliConfig): Promise<
     bc: bc.value,
     bcSha256: bc.sha256,
   });
-  await writeFile(parsed.outPath, `${JSON.stringify(artifact, null, 2)}\n`, "utf8");
+  writeReport(`${JSON.stringify(artifact, null, 2)}\n`, parsed.outPath);
   console.log(`wrote ${parsed.outPath}`);
   for (const line of renderHybrid(artifact)) console.log(line);
   return 0;
@@ -7472,12 +7475,11 @@ export async function exportFromCli(parsed: ExportCliConfig): Promise<number> {
     thresholds: parsed.thresholds,
     version: LETHAL_VERSION,
   });
-  await writeFile(
-    parsed.outPath,
+  writeReport(
     parsed.format === "mutation-elements-html"
       ? toMutationElementsHtml(projected)
-      : `${JSON.stringify(projected, null, 2)}${"\n"}`,
-    "utf8",
+      : `${JSON.stringify(projected, null, 2)}\n`,
+    parsed.outPath,
   );
   const fileCount = Object.keys(projected.files).length;
   console.log(

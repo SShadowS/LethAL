@@ -70,6 +70,11 @@ const NO_RENAME = new Set(["EACCES", "EPERM", "EROFS", "EBUSY"]);
 const onlyInPlace = (e: unknown, target: string): boolean =>
   NO_RENAME.has(String((e as { code?: unknown }).code)) && existsSync(target);
 
+/** R1593: every file a user names is made with its folder, as `Bun.write` does. */
+export const makeFolderOf = (path: string): void => {
+  mkdirSync(dirname(path), { recursive: true });
+};
+
 /** Before the run: `--out` can be written. A device or a pipe is neither opened nor written, only named. */
 export function checkOutPath(outPath: string, say: (line: string) => void): void {
   let target: string | undefined;
@@ -77,7 +82,7 @@ export function checkOutPath(outPath: string, say: (line: string) => void): void
     target = renameTarget(outPath);
     if (target !== undefined) {
       try {
-        mkdirSync(dirname(target), { recursive: true }); // as `Bun.write` did
+        makeFolderOf(target);
         writeFileSync(partialPathOf(outPath), "");
         rmSync(partialPathOf(outPath));
       } catch (e) {
@@ -98,6 +103,7 @@ export function checkOutPath(outPath: string, say: (line: string) => void): void
     );
 }
 
+/** Writes the text to `--out`, whole or not at all, and makes its folder. For every command that has an `--out` (R1593). */
 export function writeReport(json: string, outPath: string): void {
   const target = renameTarget(outPath);
   if (target === undefined) {
@@ -108,7 +114,7 @@ export function writeReport(json: string, outPath: string): void {
   // The file keeps its rights: a report holds source text, and one that only its owner could read stays so.
   const mode = statSync(target, { throwIfNoEntry: false })?.mode;
   try {
-    mkdirSync(dirname(target), { recursive: true }); // again: the folder can go during the run
+    makeFolderOf(target); // again: the folder can go during the run
     writeFileSync(partial, json, mode === undefined ? {} : { mode: mode & 0o777 });
     if (mode !== undefined) chmodSync(partial, mode & 0o777);
     renameSync(partial, target);
