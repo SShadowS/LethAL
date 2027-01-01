@@ -36,8 +36,6 @@ import {
   ENTRY_TESTS_AL,
   type EntryRun,
   SERVE_CASES,
-  SERVE_LAYOUT_FILE,
-  SERVE_LAYOUT_TEXT,
   SERVE_TESTS_AL,
   type V3Fact,
   type V3ProbeEnv,
@@ -672,8 +670,6 @@ export async function keepCleanFact(
       await mkdir(join(dir, "src"), { recursive: true });
       await mkdir(join(dir, "Res"), { recursive: true });
       await writeFile(join(dir, "src", "Cells.al"), keepCleanAl(a.app, al, a.cells));
-      if (family === undefined)
-        await writeFile(join(dir, "src", SERVE_LAYOUT_FILE), SERVE_LAYOUT_TEXT);
       await writeFile(join(dir, "Res", ENTRY_RESOURCE), "NONE");
       await writeFile(
         join(dir, "app.json"),

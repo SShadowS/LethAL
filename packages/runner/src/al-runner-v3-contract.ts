@@ -638,10 +638,6 @@ const SLEEP_TESTS_AL = `codeunit 50660 "Sleep Probe"
 }
 `;
 
-/** R1599: the layout of `SERVE_TESTS_AL`'s report. al-runner writes a placeholder Pdf and never reads it; it must be there. */
-export const SERVE_LAYOUT_FILE = "printed.docx";
-export const SERVE_LAYOUT_TEXT = "x";
-
 /**
  * R612 `serve-keep-reasons` (plan r3 §2): one test per entry of `V3_SERVE_SAFE_REFUSALS`, run in
  * ONE `serve` request. Its own tests folder, so these tests never reach the one-shot facts. The
@@ -791,7 +787,7 @@ codeunit 50695 "Serve Sequences"
     end;
 }
 
-// Saved as Pdf, so it needs a layout file (SERVE_LAYOUT_FILE) and a row.
+// Saved as Pdf, so it needs a declared layout and a row. No printed.docx is written: al-runner gives the same text without it.
 report 50692 "Serve Report Commits"
 {
     UseRequestPage = false;
@@ -1445,7 +1441,6 @@ async function serveKeepReasons(
     }),
   );
   await writeFile(join(tests, "src", "Serve.Codeunit.al"), SERVE_TESTS_AL);
-  await writeFile(join(tests, "src", SERVE_LAYOUT_FILE), SERVE_LAYOUT_TEXT);
   const cache = env.cacheDir !== undefined ? { ALRUNNER_CACHE: resolve(env.cacheDir) } : undefined;
   // R645: in the probe's scratch dir, so v3's coverage file never lands in the caller's.
   const spawn: ServerSpawnFn = (argv) =>
