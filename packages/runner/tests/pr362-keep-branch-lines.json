@@ -572,37 +572,57 @@
       "from": "R-915/probe-out.json"
     },
     {
-      "branch": "cascade-existing-state #1 an isolated storage key or a number sequence",
+      "branch": "cascade-existing-state #1 , [^,\\n]+, changed (?:an isolated storage key or a number sequence|number sequence '[^'\\n]+'|isolated storage key '[^'\\n]+') that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured(?: \\((?!.*(?:[pP][aA][nN][iI][cC]|[tT][iI][mM][eE][oO][uU][tT]|[tT][iI][mM][eE][dD] [oO][uU][tT]|[eE][xX][cC][eE][eE][dD][eE][dD]|[wW][aA][lL][lL]|[dD][eE][aA][dD][lL][iI][nN][eE]|[tT][iI][mM][eE] [lL][iI][mM][iI][tT]))[^()\\r\\n\\u2028\\u2029]+\\)|(?<=changed number sequence '[^'\\n]+' that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured); (?!.*(?:[pP][aA][nN][iI][cC]|[tT][iI][mM][eE][oO][uU][tT]|[tT][iI][mM][eE][dD] [oO][uU][tT]|[eE][xX][cC][eE][eE][dD][eE][dD]|[wW][aA][lL][lL]|[dD][eE][aA][dD][lL][iI][nN][eE]|[tT][iI][mM][eE] [lL][iI][mM][iI][tT]))(?!.*NotRun: out-of-scope:)(?:no cell has a Commit\\(\\), a Codeunit\\.Run, a trapped error or another report inside a report(?: that is saved as Pdf)?|[^();\\r\\n\\u2028\\u2029]+))",
       "line": "NotRun: out-of-scope: an earlier test of this codeunit, B_Changes, changed an isolated storage key or a number sequence that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured (only a new key's IsolatedStorage.Set and a new NumberSequence.Insert are)",
       "from": "R-955/restart/out/serve.I.log"
     },
     {
-      "branch": "cascade-existing-state #1 number sequence '[^'\\n]+'",
+      "branch": "cascade-existing-state #1  changed number sequence '[^'\\n]+', and then [^,\\n]+ ran: what the later tests read of it is not measured; no cell of the assumption that served it has a page or TestPage operation between the draws and a read",
+      "line": "NotRun: out-of-scope: an earlier test of this codeunit changed number sequence 'r989-j7', and then B_Opens ran: what the later tests read of it is not measured; no cell of the assumption that served it has a page or TestPage operation between the draws and a read",
+      "from": "PR-1045/safety/s2-fae476988/r.json"
+    },
+    {
+      "branch": "cascade-existing-state #2 an isolated storage key or a number sequence",
+      "line": "NotRun: out-of-scope: an earlier test of this codeunit, B_Changes, changed an isolated storage key or a number sequence that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured (only a new key's IsolatedStorage.Set and a new NumberSequence.Insert are)",
+      "from": "R-955/restart/out/serve.I.log"
+    },
+    {
+      "branch": "cascade-existing-state #2 number sequence '[^'\\n]+'",
       "line": "NotRun: out-of-scope: an earlier test of this codeunit, B_ChangesSeq, changed number sequence 'R937SEQ' that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured (only a new NumberSequence.Insert is)",
       "from": "R-989/restart/out/serve.I2.log"
     },
     {
-      "branch": "cascade-existing-state #1 isolated storage key '[^'\\n]+'",
+      "branch": "cascade-existing-state #2 isolated storage key '[^'\\n]+'",
       "line": "NotRun: out-of-scope: an earlier test of this codeunit, B_Changes, changed isolated storage key 'R937KEY' that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured (only a new key's IsolatedStorage.Set is)",
       "from": "R-989/restart/out/serve.I.log"
     },
     {
-      "branch": "cascade-existing-state #2  \\((?!.*(?:[pP][aA][nN][iI][cC]|[tT][iI][mM][eE][oO][uU][tT]|[tT][iI][mM][eE][dD] [oO][uU][tT]|[eE][xX][cC][eE][eE][dD][eE][dD]|[wW][aA][lL][lL]|[dD][eE][aA][dD][lL][iI][nN][eE]|[tT][iI][mM][eE] [lL][iI][mM][iI][tT]))[^()\\r\\n\\u2028\\u2029]+\\)",
+      "branch": "cascade-existing-state #3  \\((?!.*(?:[pP][aA][nN][iI][cC]|[tT][iI][mM][eE][oO][uU][tT]|[tT][iI][mM][eE][dD] [oO][uU][tT]|[eE][xX][cC][eE][eE][dD][eE][dD]|[wW][aA][lL][lL]|[dD][eE][aA][dD][lL][iI][nN][eE]|[tT][iI][mM][eE] [lL][iI][mM][iI][tT]))[^()\\r\\n\\u2028\\u2029]+\\)",
       "line": "NotRun: out-of-scope: an earlier test of this codeunit, B_Changes, changed isolated storage key 'R937KEY' that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured (only a new key's IsolatedStorage.Set and the shapes of assumption runner-function-storage are)",
       "from": "PR-931/kit/out/serve.I.log"
     },
     {
-      "branch": "cascade-existing-state #2 (?<=changed number sequence '[^'\\n]+' that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured); (?!.*(?:[pP][aA][nN][iI][cC]|[tT][iI][mM][eE][oO][uU][tT]|[tT][iI][mM][eE][dD] [oO][uU][tT]|[eE][xX][cC][eE][eE][dD][eE][dD]|[wW][aA][lL][lL]|[dD][eE][aA][dD][lL][iI][nN][eE]|[tT][iI][mM][eE] [lL][iI][mM][iI][tT]))(?!.*NotRun: out-of-scope:)(?:no cell has a Commit\\(\\), a Codeunit\\.Run, a trapped error or another report inside a report|[^();\\r\\n\\u2028\\u2029]+)",
+      "branch": "cascade-existing-state #3 (?<=changed number sequence '[^'\\n]+' that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured); (?!.*(?:[pP][aA][nN][iI][cC]|[tT][iI][mM][eE][oO][uU][tT]|[tT][iI][mM][eE][dD] [oO][uU][tT]|[eE][xX][cC][eE][eE][dD][eE][dD]|[wW][aA][lL][lL]|[dD][eE][aA][dD][lL][iI][nN][eE]|[tT][iI][mM][eE] [lL][iI][mM][iI][tT]))(?!.*NotRun: out-of-scope:)(?:no cell has a Commit\\(\\), a Codeunit\\.Run, a trapped error or another report inside a report(?: that is saved as Pdf)?|[^();\\r\\n\\u2028\\u2029]+)",
       "line": "NotRun: out-of-scope: an earlier test of this codeunit, B_ChangesSeq, changed number sequence 'R937SEQ' that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured; no cell has an OnRun that did more than read",
       "from": "PR-931/kit/out/serve.I2.log"
     },
     {
-      "branch": "cascade-existing-state #3 [^();\\r\\n\\u2028\\u2029]+",
+      "branch": "cascade-existing-state #4 no cell has a Commit\\(\\), a Codeunit\\.Run, a trapped error or another report inside a report(?: that is saved as Pdf)?",
+      "line": "NotRun: out-of-scope: an earlier test of this codeunit, A_Draws, changed number sequence 'R989-J2' that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured; no cell has a Commit(), a Codeunit.Run, a trapped error or another report inside a report",
+      "from": "PR-989/safety/m1/serve.J2.log"
+    },
+    {
+      "branch": "cascade-existing-state #4 [^();\\r\\n\\u2028\\u2029]+",
       "line": "NotRun: out-of-scope: an earlier test of this codeunit, B_ChangesSeq, changed number sequence 'R937SEQ' that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured; no cell has an OnRun that did more than read",
       "from": "PR-931/kit/out/serve.I2.log"
     },
     {
-      "branch": "cascade-existing-state #3 no cell has a Commit\\(\\), a Codeunit\\.Run, a trapped error or another report inside a report",
+      "branch": "cascade-existing-state #5  that is saved as Pdf",
+      "line": "NotRun: out-of-scope: an earlier test of this codeunit, A_Draws, changed number sequence 'R989-J2' that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured; no cell has a Commit(), a Codeunit.Run, a trapped error or another report inside a report that is saved as Pdf",
+      "from": "PR-1045/safety/s2-fae476988/r.json"
+    },
+    {
+      "branch": "cascade-existing-state #5 ∅",
       "line": "NotRun: out-of-scope: an earlier test of this codeunit, A_Draws, changed number sequence 'R989-J2' that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured; no cell has a Commit(), a Codeunit.Run, a trapped error or another report inside a report",
       "from": "PR-989/safety/m1/serve.J2.log"
     },
