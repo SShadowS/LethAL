@@ -171,7 +171,10 @@ describe("PR-241 backend: one packed prefetch call", () => {
     };
   const start = async (
     packEntries?: number,
-    extra: { pairBatch?: boolean; rows?: RowsFn } = {},
+    {
+      onlyB = [],
+      ...extra
+    }: { pairBatch?: boolean; rows?: RowsFn; onlyB?: readonly string[] } = {},
   ) => {
     const r = await lanesRig({
       lanes: 3,
@@ -180,7 +183,9 @@ describe("PR-241 backend: one packed prefetch call", () => {
       ...extra,
     });
     await laneBaseline(r);
-    r.b.prepareBatch(ids.map((mutantId) => ({ mutantId, refs: SUITE })));
+    r.b.prepareBatch(
+      ids.map((mutantId) => ({ mutantId, refs: onlyB.includes(mutantId) ? [B] : SUITE })),
+    );
     const v = r.views[1];
     if (v?.prefetchMutants === undefined) throw new Error("no lane 1");
     return { r, prefetch: v.prefetchMutants.bind(v) };
@@ -343,7 +348,8 @@ describe("PR-241 backend: one packed prefetch call", () => {
   });
 
   test("3: after a kept refusal only the NEXT request holds one unit; the one after packs again", async () => {
-    const { r, prefetch } = await start(64);
+    // (unit 1 is covered by B only, so A's row is compared and its answer is read, R1604)
+    const { r, prefetch } = await start(64, { onlyB: unitPlans(1).map((p) => p.mutantId) });
     await prefetch(unitPlans(0)); // starts lane 1's daemon
     const l1 = priv(r).laneList[1];
     const d = l1?.daemonFor(priv(r).modeOfCall(CU));
@@ -351,7 +357,6 @@ describe("PR-241 backend: one packed prefetch call", () => {
     d.keptRefusal = { text: "kept", test: "A" };
     r.serve.requests.length = 0;
     // the fake's answer to the first request leaves no kept refusal, so the guard is spent
-    // (unit 1 is covered by B only, so A's row is compared and its answer is read, R1604)
     await prefetch([unitPlans(1, 5, [B]), unitPlans(2), unitPlans(3)].flat(), {
       unitSizes: [5, 5, 5],
     });
