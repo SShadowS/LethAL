@@ -192,6 +192,9 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 - **al-runner v3: a thrown-away answer to a mutant's request no longer leaves a possibly unclean process in use** (R1609). After most refusals
   LethAL starts a fresh al-runner process. It did not when the whole answer was thrown away and asked for again, because a test was missing in
   it or an earlier refusal stood in it. No wrong verdict is known. The run's end line counts these. For a warm-up it only counts them.
+- **al-runner v3: a kill by BC's stale-record error counts again on a build that is known to raise it correctly** (R1201). Older al-runner
+  builds raise "some information on the page is not up-to-date" where BC does not, so LethAL reports such a failure as `error`. That stays
+  for every build whose gate record does not show the repair. On a build whose record shows it, the mutant now reads `killed`.
 - **On al-runner v3, one test that never ends no longer stops the whole run** (R1591). A default run ended before the first mutant, without
   a report. Now the test is left out after the baseline, the other tests of its codeunit run once more without it, and the run goes on.
   The warning `baseline-timeout-left-out` names the test and the limit; `--baseline-timeout-ms` raises the limit for a test that is only slow.
