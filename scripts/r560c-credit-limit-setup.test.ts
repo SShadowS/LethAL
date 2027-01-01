@@ -1,8 +1,28 @@
 import { describe, expect, test } from "bun:test";
-import { serverUnderLease } from "./r560c-credit-limit-setup.ts";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { EXAMPLE_IDS, exampleOf, serverUnderLease } from "./r560c-credit-limit-setup.ts";
 
 const heldBy = (lane: string) => () => JSON.stringify({ lane });
 const none = {};
+
+describe("r560c-credit-limit-setup: which example", () => {
+  // Red: return any name as it is.
+  test("only the two known examples pass", () => {
+    expect(exampleOf("credit-limit")).toBe("credit-limit");
+    expect(exampleOf("gift-card")).toBe("gift-card");
+    for (const name of [undefined, "", "--server", "credit-limit-tests", "../fixtures", "toString"])
+      expect(() => exampleOf(name)).toThrow("usage: credit-limit|gift-card --server");
+  });
+
+  // Red: give gift-card the ids of credit-limit.
+  test("each example's selector ids are the ones its own example config names", () => {
+    for (const [name, ids] of Object.entries(EXAMPLE_IDS)) {
+      const file = join(import.meta.dir, "..", "examples", name, "lethal.config.example.json");
+      expect(JSON.parse(readFileSync(file, "utf8")).selectorIds).toEqual(ids);
+    }
+  });
+});
 
 describe("r560c-credit-limit-setup: which server, and under whose lease", () => {
   test("bc1, bc2 and bc3 pass when the caller's lane holds the lease", () => {
