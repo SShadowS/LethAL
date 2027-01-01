@@ -50,12 +50,19 @@ const own = (ids: readonly string[] | undefined): number => (ids ?? []).length -
 async function sent(o: {
   rows: (m: string, send: number, cu: number) => FakeRow[] | undefined;
   refs?: readonly TestMethodRef[];
+  /**
+   * M0003 is covered by B and C only, so A's row in it can be compared with the baseline. Without one comparable row the
+   * answer after a kept refusal is not read (R1604), and the second send goes a third time.
+   */
+  compared?: boolean;
   /** A passing row's own time is left out. */
   noDurations?: boolean;
   hash?: (entry: string, correct: string, send: number) => string | undefined;
   echo?: ServeCtl["echo"];
   /** The send whose answer ends before it is whole. */
   eofAt?: number;
+  /** A stop signal arrives while al-runner works on this send, which never answers. It is gone before the verdicts. */
+  stopAt?: number;
   /** Activate and run every mutant's tests after the prefetch. */
   judge?: boolean;
   mutants?: readonly string[];
@@ -70,6 +77,7 @@ async function sent(o: {
     (cu === CU ? ["A", "B"] : ["C"]).map((m) =>
       o.noDurations === true ? { method: m, status: "pass" } : pass(m),
     );
+  let stopped = false;
   const r = await lanesRig({
     lanes: 0,
     secondCu: true,
@@ -82,8 +90,22 @@ async function sent(o: {
         e.startsWith("M") ? (o.hash?.(e, correct, sendOf(n)) ?? correct) : correct,
       ...(o.echo !== undefined ? { echo: o.echo } : {}),
       eofAt: (n, req) => req.mutants.some((m) => m.startsWith("M")) && sendOf(n) === o.eofAt,
+      hold: (n, req) => {
+        if (o.stopAt === undefined || !req.mutants.some((m) => m.startsWith("M"))) return;
+        if (sendOf(n) !== o.stopAt) return;
+        stopped = true;
+        return new Promise<void>(() => {});
+      },
     },
   });
+  if (o.stopAt !== undefined)
+    r.b.useStopHandle({
+      spent: () => stopped,
+      signalled: () => stopped,
+      stopForMemory: () => {},
+    });
+  const notices: string[] = [];
+  r.b.setNotify((code) => notices.push(code));
   const timed: V3RequestTimed[] = [];
   r.b.setRequestTimedSink((e) => timed.push(e));
   const closes: [string, true | undefined][] = [];
@@ -94,10 +116,15 @@ async function sent(o: {
   await r.b.activate(null);
   for (const t of r.suite) await r.b.run(t, OPTS);
   await r.b.baselinePhase(false, true);
-  const plans = mutants.map((mutantId) => ({ mutantId, refs: o.refs ?? [A, B, C2] }));
+  const plans = mutants.map((mutantId) => ({
+    mutantId,
+    refs: o.compared === true && mutantId === "M0003" ? [B, C2] : (o.refs ?? [A, B, C2]),
+  }));
   await r.b.prefetchMutants(plans, { batchPlans: plans });
   const ids = sentIds(r);
   const stats = { ...r.b.entriesStats() }; // before a verdict sends anything
+  const noticesBefore = [...notices];
+  stopped = false;
   const verdicts: string[] = [];
   if (o.judge !== false)
     for (const p of plans) {
@@ -111,6 +138,7 @@ async function sent(o: {
     ids,
     live,
     closes,
+    notices: noticesBefore,
     stats,
     verdicts,
     timed: timed.filter((e) => e.kind === "prefetch"),
@@ -118,13 +146,14 @@ async function sent(o: {
 }
 const M2_REFUSED = (m: string, _send: number, cu: number): FakeRow[] | undefined =>
   m === "M0002" && cu === CU ? [refused("A"), pass("B")] : undefined;
+/** M0003 too, at B: A's row stays as in the baseline (see `compared`). */
+const TWO_REFUSED = (m: string, send: number, cu: number): FakeRow[] | undefined =>
+  m === "M0003" && cu === CU ? [pass("A"), refused("B")] : M2_REFUSED(m, send, cu);
 
 describe("R1429: the timed event of a discarded answer says where its first kept refusal stood", () => {
   // Red: emit without `hold.refusal`, or take the last refusal instead of the first.
   test("the first of two refusals: its entry, and the test time before it", async () => {
-    const { ids, timed } = await sent({
-      rows: (m, _s, cu) => (m !== "M0001" && cu === CU ? [refused("A"), pass("B")] : undefined),
-    });
+    const { ids, timed } = await sent({ compared: true, rows: TWO_REFUSED });
     expect(ids[0]?.findIndex((id) => id.startsWith("M0002|"))).toBe(2);
     expect(timed[0]).toMatchObject({
       discarded: "after-refusal",
@@ -158,7 +187,7 @@ describe("R1429: the entries before the first kept refusal stand, the rest goes 
 
   // Red: leave `standsTo` out (six entries go again); hand the rest back in `resend` (no echo on it).
   test("only the rest goes again, with echoes, on the same daemon, and the counters say so", async () => {
-    const { ids, stats, verdicts } = await sent({ rows: M2_REFUSED });
+    const { ids, stats, verdicts } = await sent({ compared: true, rows: M2_REFUSED });
     expect(ids).toHaveLength(2);
     expect([own(ids[0]), echoes(ids[0]), own(ids[1]), echoes(ids[1])]).toEqual([6, 0, 4, 2]);
     expect(stats.daemons).toBe(1);
@@ -168,7 +197,6 @@ describe("R1429: the entries before the first kept refusal stand, the rest goes 
       "M0001 A pass",
       "M0001 B pass",
       "M0001 C pass",
-      "M0003 A pass",
       "M0003 B pass",
       "M0003 C pass",
     ]);
@@ -184,9 +212,10 @@ describe("R1429: the entries before the first kept refusal stand, the rest goes 
     expect(verdicts).toContain("M0003 B pass");
   });
 
-  // Red: send the rest without `echoForced`.
+  // Red: do not judge the echoes of a request that is sent again with them.
   test("a wrong mutant read after the refusal is caught by its echo in the second send", async () => {
     const { stats, verdicts } = await sent({
+      compared: true,
       rows: M2_REFUSED,
       echo: (m) => ({
         method: "Echo",
@@ -202,6 +231,7 @@ describe("R1429: the entries before the first kept refusal stand, the rest goes 
   // Red: `keptAt >= 0` instead of `> 0`.
   test("a refusal in the first entry: nothing stands, the whole request goes again", async () => {
     const { ids, stats, timed } = await sent({
+      compared: true,
       rows: (m, _s, cu) => (m === "M0001" && cu === CU ? [refused("A"), pass("B")] : undefined),
     });
     expect([own(ids[1]), echoes(ids[1])]).toEqual([6, 3]);
@@ -211,9 +241,7 @@ describe("R1429: the entries before the first kept refusal stand, the rest goes 
 
   // Red: cut at the last refusal.
   test("two refusals: the cut is at the first, and the second send stands with both", async () => {
-    const { ids, stats } = await sent({
-      rows: (m, _s, cu) => (m !== "M0001" && cu === CU ? [refused("A"), pass("B")] : undefined),
-    });
+    const { ids, stats } = await sent({ compared: true, rows: TWO_REFUSED });
     expect(ids).toHaveLength(2);
     expect(own(ids[1])).toBe(4);
     expect(stats.keptPartEntries).toBe(2);
@@ -263,11 +291,12 @@ describe("R1429: the entries before the first kept refusal stand, the rest goes 
     expect([stats.keptDrifts, stats.daemons, stats.keptParts]).toEqual([1, 2, 1]);
   });
 
-  // B is left out of every entry, so the request is flagged, and M0003's row of A is missing once.
-  // Red: look for the gap only in the entries that stand; arm the daemon after the gap check.
+  // B is left out of M0001's and M0002's entries, so the request is flagged, and M0003's row of A is missing once.
+  // Red: look for the gap only in the entries that stand.
   test("a scan gap behind the refusal: nothing stands, and the second send has its echoes", async () => {
     const { ids, stats, timed } = await sent({
       refs: [A, C2],
+      compared: true,
       rows: (m, send, cu) =>
         m === "M0003" && cu === CU && send === 0 ? [pass("B")] : M2_REFUSED(m, send, cu),
     });
@@ -333,9 +362,67 @@ describe("R1429: the entries before the first kept refusal stand, the rest goes 
     expect(closes).toEqual([["refusal", undefined]]);
   });
 
+  // The kept refusal is in the first entry, so nothing stands and the whole request goes again.
+  // Red: no `closeIfUnkept` on the `kept` fallback (one daemon), or no `resent` on its close.
+  test("R1609: an unkept refusal behind a kept one in a discarded answer closes the daemon", async () => {
+    const { ids, closes, stats } = await sent({
+      compared: true,
+      rows: (m, send, cu) =>
+        cu !== CU
+          ? undefined
+          : m === "M0001"
+            ? [refused("A"), pass("B")]
+            : m === "M0003" && send === 0
+              ? [notRun("A", UNKEPT), pass("B")]
+              : undefined,
+    });
+    expect(ids.map(own)).toEqual([6, 6]);
+    expect(closes).toEqual([["refusal", true]]);
+    expect([stats.daemons, stats.discardedUnkept]).toEqual([2, 1]);
+  });
+
+  // Flagged (B is left out of M0001's and M0002's entries), and M0003's row of A is missing once.
+  // Red: `echoForced` alone at the scan gap's re-send (no echoes: a kept refusal in it could close this daemon too).
+  test("R1609: after a scan gap whose answer held an unkept refusal, the request goes with its echoes on a fresh daemon", async () => {
+    const { ids, closes, stats, timed } = await sent({
+      refs: [A, C2],
+      compared: true,
+      rows: (m, send, cu) =>
+        cu !== CU || send > 0
+          ? undefined
+          : m === "M0001"
+            ? [notRun("A", UNKEPT), pass("B")]
+            : m === "M0003"
+              ? [pass("B")]
+              : undefined,
+    });
+    expect(timed[0]?.discarded).toBe("scan-gap");
+    expect([echoes(ids[0]), own(ids[1]), echoes(ids[1])]).toEqual([0, 6, 3]);
+    expect(closes).toEqual([["refusal", true]]);
+    expect([stats.daemons, stats.discardedUnkept]).toEqual([2, 1]);
+  });
+
+  // Red: mark a timeout's close `resent` too.
+  test("R1609: a timeout in a discarded answer closes the daemon, and its close counts", async () => {
+    const { closes, stats } = await sent({
+      compared: true,
+      rows: (m, send, cu) =>
+        cu !== CU
+          ? undefined
+          : m === "M0001"
+            ? [refused("A"), pass("B")]
+            : m === "M0003" && send === 0
+              ? [{ method: "A", status: "error", message: "Test exceeded 60s timeout." }, pass("B")]
+              : undefined,
+    });
+    expect(closes).toEqual([["timeout", undefined]]);
+    expect([stats.daemons, stats.discardedUnkept]).toEqual([2, 1]);
+  });
+
   // Red: let the second answer's calls replace the mutant's first ones.
   test("the refusal in a mutant's second codeunit: its first one stands and is not run again", async () => {
     const { ids, live, verdicts } = await sent({
+      compared: true,
       rows: (m, _s, cu) => (m === "M0002" && cu !== CU ? [refused("C")] : undefined),
     });
     expect(ids.map(own)).toEqual([6, 3]);
@@ -380,6 +467,18 @@ describe("R1429: the entries before the first kept refusal stand, the rest goes 
     );
   });
 
+  // Red: store the standing entries before the second send.
+  test("a stop signal during the second send: the prefetch ends, and nothing of that request is stored", async () => {
+    const { r, ids, notices, stats, live } = await sent({ rows: M2_REFUSED, stopAt: 1 });
+    expect(ids).toHaveLength(2); // the answer that stood in part, and the send that the signal ended
+    // A routine close sends no event, so the backend's own count is read.
+    expect(r.b.daemonCloses().byReason.get("stop-signal")).toBe(1);
+    expect(notices).not.toContain("al-runner-v3-entries-prefetch-dropped"); // nothing runs live after a stop
+    expect([stats.prefetchDropped, stats.keptParts, stats.keptPartEntries]).toEqual([0, 0, 0]);
+    // With the signal gone, a verdict has to ask for M0001's first entry again, though it stood.
+    expect(live).toContain(ids[0]?.[0] ?? "none");
+  });
+
   // Red: divide by the rows' time alone (NaN), which every later sum keeps.
   test("rows without a duration: the time thrown away is split by entries", async () => {
     const { stats } = await sent({
@@ -392,7 +491,7 @@ describe("R1429: the entries before the first kept refusal stand, the rest goes 
   });
 
   test("the end line counts the entries sent again and the answers that stood in part", async () => {
-    const { r } = await sent({ rows: M2_REFUSED, judge: false });
+    const { r } = await sent({ compared: true, rows: M2_REFUSED, judge: false });
     const warn = spyOn(console, "warn").mockImplementation(() => {});
     let line: string | undefined;
     try {

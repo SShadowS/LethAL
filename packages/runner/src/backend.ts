@@ -809,6 +809,8 @@ export type V3RequestDiscard =
   | "after-refusal"
   | "scan-gap"
   | "kept-refusal-drift"
+  /** R1604: no row of the request after a kept refusal could be compared with the baseline. */
+  | "kept-refusal-unproven"
   | "hit-refused"
   | "hit-no-proof";
 
@@ -1408,6 +1410,9 @@ export interface ExecutionBackend {
    * reach from baseline coverage only when the two agree. Absent means one mode for everything.
    */
   isolationOf?(codeunitId: number): "test" | "method";
+
+  /** R1607, OPTIONAL (al-runner v3): why `LETHAL_V3_REACH_PRUNE` may leave no test out in this session; `undefined` when it may. */
+  reachPruneRefusal?(): string | undefined;
 
   /**
    * R635 §4, OPTIONAL: `true` right before a batch's baseline step (`activateOnce(null)`), `false`

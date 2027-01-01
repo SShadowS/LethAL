@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**38 of 1567 records have work left (`tracked: PR-NNN` names the coord task).**
+**38 of 1574 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -526,6 +526,8 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1598** · al-runner v3 on edge-fae476988: some tests are still not run because an earlier test of their codeunit drew from a number sequence; the report counts them as not run · [R1598.md](docs/roadmap/R1598.md) · closed 2027-01-01 — a limit: LethAL does not run the earlier tests first, because that costs far too much on…
 - **R1601** · al-runner will name the assumptions behind `flagged`: LethAL reads none of them yet, and no unknown id can hide a flag · [R1601.md](docs/roadmap/R1601.md) · tracked: PR-1048
 - **R1603** · al-runner: GoToKey in a modal page handler on a long descending list is refused, although BC follows one rule at every size measured (60 to 200 rows) · [R1603.md](docs/roadmap/R1603.md) · closed 2027-01-01 — a stated limit of al-runner (#9500): a refusal, never a wrong answer; BC's rule is…
+- **R1608** · al-runner v3: a wider end recheck, for mutants that end as error because their tests are refused behind an earlier test, would most likely bring no kill; nothing is built · [R1608.md](docs/roadmap/R1608.md) · closed 2027-01-01 — nothing is built: the recheck already finds the kills, rule (e) holds them back for one…
+- **R1610** · The guide did not say that a product's own application area can be off on the BC server, which makes its TestPage tests red there because of the setup · [R1610.md](docs/roadmap/R1610.md) · done (9ad26e1b6)
 - **R1607** · al-runner v3 with `LETHAL_V3_REACH_PRUNE=on`: where LethAL's Sleep rule still applies, a mutant that reads `error` with the switch off reads `survived` with it on · [R1607.md](docs/roadmap/R1607.md) · tracked: PR-979
 
 ## Product gaps a real project hits
@@ -1510,7 +1512,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1425** · A test run started outside the repo root deleted the scratch folder of every running `lethal run` · [R1425.md](docs/roadmap/R1425.md) · done (b219aa7b2)
 - **R1427** · al-runner v3: mutants in the triggers of a table that no baseline test touches run every green test; on a full run of a partner project 260 of them hold 19.1% of the mutants' lane time, and none was killed · [R1427.md](docs/roadmap/R1427.md) · done (40145eae6)
 - **R1428** · al-runner v3: LethAL drops the coverage of a baseline test that FAILS, so a mutant only that test reaches reads `survived` (a table trigger) or a bare `no-coverage`, where BC's backend says `error` and names the test · [R1428.md](docs/roadmap/R1428.md) · done (462f82470)
-- **R1429** · al-runner v3: the echo drop throws whole requests away when an answer holds a kept refusal, and the counters hide it: 270 requests, 16,019 s (20 % of request time) on a full run of a partner project · [R1429.md](docs/roadmap/R1429.md) · tracked: PR-1046
+- **R1429** · al-runner v3: the echo drop throws whole requests away when an answer holds a kept refusal, and the counters hide it: 270 requests, 16,019 s (20 % of request time) on a full run of a partner project · [R1429.md](docs/roadmap/R1429.md) · done (c550ea8ea)
 - **R1432** · al-runner v3: an error thrown late in a run (`al-runner-v3-entries-batch-refused` and others like it) ends LethAL without a report · [R1432.md](docs/roadmap/R1432.md) · done (5dc5f046f)
 - **R1434** · al-runner v3: one green test that runs no statement (an empty placeholder test) can stop the whole run at baseline: al-runner writes no coverage entry for it, and LethAL reads a missing entry as a lost answer · [R1434.md](docs/roadmap/R1434.md) · done (ae3785e08)
 - **R1436** · A test that makes its temporary folder inside scripts/ can stop another test that walks scripts/: VERIFY is red with 0 failed tests · [R1436.md](docs/roadmap/R1436.md) · done (612992031)
@@ -1614,7 +1616,12 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1595** · A changed table of some v3 gate legs did not make the update script gate `current` again, because its list of gate inputs lacked their files · [R1595.md](docs/roadmap/R1595.md) · done (87395b382)
 - **R1599** · al-runner added words to a cascade refusal that LethAL kept, so the daemon closed again; and a second sentence that a real project now meets was never kept · [R1599.md](docs/roadmap/R1599.md) · done (5c42e1d73)
 - **R1600** · al-runner refuses a later read of a number sequence after a page operation, or after a step inside a report saved as Pdf; BC keeps every draw there · [R1600.md](docs/roadmap/R1600.md) · closed 2027-01-01 — a limit of al-runner, measured on BC and written up for upstream #10628; nothing to build…
-- **R1602** · the update's family sweep said nothing about a cell that al-runner refused before and now answers wrongly · [R1602.md](docs/roadmap/R1602.md) · tracked: PR-1039
+- **R1602** · the update's family sweep said nothing about a cell that al-runner refused before and now answers wrongly · [R1602.md](docs/roadmap/R1602.md) · done (c64764385)
+- **R1604** · al-runner v3: the check after a kept refusal could be used up by an answer that held no row to compare · [R1604.md](docs/roadmap/R1604.md) · done (e8572d24d)
+- **R1605** · al-runner v3: running only the single tests that reach a mutant saves no more than leaving out whole test codeunits once it is made safe, and it loses kills when it is not · [R1605.md](docs/roadmap/R1605.md) · closed 2027-01-01 — priced and not built: with its safety rules it gains no more than whole codeunits…
+- **R1609** · al-runner v3: a thrown-away answer with an unkept refusal did not close its daemon · [R1609.md](docs/roadmap/R1609.md) · tracked: PR-1060
+- **R1611** · al-runner v3: the close reason `kept-refusal-drift` has two meanings in the events, and only one of them is drift · [R1611.md](docs/roadmap/R1611.md) · tracked: PR-1067
+- **R1612** · al-runner v3: on an empty page opened with a one-value filter, Rec stays blank where BC fills it, so a kill or a survivor in such page code can be wrong · [R1612.md](docs/roadmap/R1612.md) · closed 2027-01-01 — a limit of al-runner, known upstream…
 
 ---
 

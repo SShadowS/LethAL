@@ -9121,7 +9121,14 @@ async function scoreBatch(scope: BatchScope, input: ScoreBatchInput): Promise<Sc
   // PR-303: the PRUNED plan map feeds everything that plans or runs; `perMutantTests` (the FULL map)
   // feeds everything that reports. Flag off: the same object, so nothing moves.
   let plannedTests: ReadonlyMap<string, readonly TestMethodRef[]> = perMutantTests;
-  if (scope.reachPrune === true) {
+  const pruneRefusal = scope.reachPrune === true ? backend.reachPruneRefusal?.() : undefined;
+  if (pruneRefusal !== undefined) {
+    emit({
+      type: "warning",
+      code: "reach-prune-off",
+      message: `[lethal] reach-prune-off: batch ${batchIdx + 1}: ${REACH_PRUNE_ENV}=on left no test out: ${pruneRefusal}`,
+    });
+  } else if (scope.reachPrune === true) {
     const pruned = new Map(perMutantTests);
     const isolates = backend.isolatesTests === true;
     let entriesLeftOut = 0;

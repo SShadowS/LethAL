@@ -3986,6 +3986,7 @@
             "after-refusal",
             "scan-gap",
             "kept-refusal-drift",
+            "kept-refusal-unproven",
             "hit-refused",
             "hit-no-proof"
           ]
@@ -4003,6 +4004,7 @@
             "after-refusal",
             "scan-gap",
             "kept-refusal-drift",
+            "kept-refusal-unproven",
             "hit-refused",
             "hit-no-proof"
           ]

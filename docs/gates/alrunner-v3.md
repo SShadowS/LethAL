@@ -820,6 +820,20 @@ The table and the counts were pre-committed in `itest/v3-stopped-alone-leg.ts` b
 - **Not in the leg:** two workers, another time limit at the resume, and a test that needs what the left-out one left behind. They have unit tests.
 - **Also not in the leg, and it looks as if it were:** a trigger whose table a passing test touches without hitting the mutated statement (R1433). Here only `B` touches the table, so the leg passes even without that rule (checked 2027-01-01). Its unit test in `orchestrator.test.ts` holds it.
 
+### Leg KP: an answer's first entries stand after a kept refusal (R1429)
+
+**Pre-committed 2027-01-01, before the first run** (`docs/superpowers/specs/2027-01-01-r1429-leg-kp.md`). The table and the figures are in `itest/v3-kept-part-leg.ts`. A default itest leg, after BT, and in `V3_GATE_LEGS` from its first day. No baseline file: its table pins every row.
+
+- **What it proves:** in a prefetch answer without echoes, the entries before the first refusal that LethAL keeps its daemon after have the same verdicts as with echoes, and only the rest is sent again. No other leg takes that path: `keptParts` is 0 in each of them.
+- **No fixture:** the leg WRITES an invented app (`KP_FILES`, ids 76700-76799) into its scratch folder. Four procedures; a changed condition in the third reaches `FindSet` on the Company table, which al-runner refuses.
+- **`KP-echo`, then `KP-drop`:** the same session with echoes in every request, and with the echoes dropped by leg ED's two test hooks. Each has 31 mutants (19 killed, 8 survived, 3 no-coverage, 1 error) and 93 stored test rows, and the rows are equal one for one.
+- **In `KP-drop`:** one answer of 40 entries has the refusal at entry 14 (the first is 0). So 14 entries stand (`keptParts` 1, `keptPartEntries` 14) and 26 go again, with their echoes. No event lists the ids of the entries that stood; the place of the refusal and the table show them.
+- **The check after the refusal (R1604):** each answer that follows a kept refusal holds a row to compare with the baseline, so none is sent again on a fresh daemon: `armedRequests` 1 in `KP-echo` and 2 in `KP-drop`, every `unproven...` counter 0, `daemons` 2. The leg does not show a restart; unit tests do. No answer is thrown away with a refusal that closes the daemon (R1609): `discardedUnkept` and `warmupsDiscardedUnkept` are 0 in both.
+- **When al-runner serves that `FindSet`,** the leg reads `held` with "the leg has no subject" (R1522, R1577), and `KP-drop` does not run. Give `ReadNothing` another statement whose refusal is in `V3_SERVE_SAFE_REFUSALS`, and pre-commit its text. It reads so only when that one mutant is killed by its own test and everything else is as pinned; a refusal with another text fails the leg.
+- **Warning sets:** `al-runner-v3-test-data-off` in both. The app names a `platform`, because Company is a system table; no test needs demo data.
+- **Not in the leg:** two workers, a passed .NET helper, and stop groups.
+- **First run, 2027-01-01:** it passed on edge-fae476988 with every figure as pre-committed, in 23 s. It was also shown to fail on that build with the split switched off, with a wrong verdict in an entry that stood, and with the refused entry counted as standing, and to read `held` when the app's statement is one that al-runner serves.
+
 ## `--workers N` (R766 step b)
 
 `lethal run --backend al-runner-v3 --workers N` (N 2 to 8) runs the mutants on N serve lanes of one backend. No gate
@@ -1233,6 +1247,9 @@ Leg T is judged against the committed alpha.2 baseline with the pinned keys over
   duplicate key, 4 TestPage, and R975's 6 Data Main `OnValidate` rows that read `no-coverage` by line attribution).
 
 ## History
+- 2027-01-01 (R1604: an answer after a kept refusal that holds nothing to compare is not read): **PASS, all 32 legs, at 0cc202f3e on edge-fae476988,** as pre-committed: the new counts in the `serve-entries` line are 0 in
+  all 45 sessions, because no session has a request after a kept refusal. So this gate shows that nothing else moved; it does NOT show the new restart on a real al-runner. The whole log equals that of the full gate
+  before it on the same build, apart from times, memory, random seeds, folder names and headers. Log: `/coord/handoff/PR-1058/gate-v3-0cc202f3e.log`.
 - 2027-01-01 (R1590: the report says when .NET calls ran with the nearest known .NET version): **PASS, all 31 legs, at 6867dd6f7, twice,** as pre-committed (the next entry).
   - On edge-aebcadde0: no session has the field `nearestDotnet`. All 45 reports equal those of the gate for R1588 (below) per mutant, and the warning sets are the old ones.
   - On edge 4b95b2943, run by path and not as `current`: all 45 reports have the field, none with an unknown list. The seven pinned counts are as written down, `dotnet-refusal-parses` reads `matches`, and

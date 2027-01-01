@@ -6621,6 +6621,32 @@ describe("R1004: the warm-up leaves out the tests the baseline refused by name",
     );
     expect(r.serve.daemons).toHaveLength(1); // re-sent on the daemon it proves
     expect(r.serve.closes).toEqual([]);
+    expect(r.b.entriesStats().warmupsDiscardedUnkept).toBe(0);
+  });
+
+  // The flagged warm-up misses A, and B is refused in it. Unflagged, both pass. The daemon stays: a stated limit.
+  // Red: no count in `sendWarmup`.
+  test("R1609: a warm-up thrown away with an unkept refusal in it is counted", async () => {
+    const SUITE_ABC = [ref("A"), ref("B"), ref("C")];
+    const not = (method: string, message: string) => ({
+      method,
+      status: "error" as const,
+      notRun: true,
+      message,
+    });
+    const rows: RowsFn = (m, cu, d, n, seen, ex) => {
+      if (cu !== CU) return allPass(m, cu, d, n, seen, ex);
+      const flagged = (ex ?? []).some((x) => x.toLowerCase() === `codeunit${CU}.c`) && n === 0;
+      const pass = (method: string) => ({ method, status: "pass" as const });
+      return flagged
+        ? [not("B", "NotRun: out-of-scope: InStream method on an unassigned Variant")]
+        : [pass("A"), pass("B"), not("C", REFUSAL)];
+    };
+    const r = asSource(await rig({ suite: SUITE_ABC, serve: { rows } }), "explicit");
+    await baseline(r.b, SUITE_ABC);
+    await r.b.prefetchMutants(plans(["M0001"], [ref("A")]));
+    expect(r.b.entriesStats().warmupsDiscardedUnkept).toBe(1);
+    expect(r.serve.daemons).toHaveLength(1);
   });
 
   // PR-741 (review: never empty against empty): with the refused test FIRST, the tail cut would leave nothing of the
@@ -13098,6 +13124,112 @@ describe("PR-94: runSelectedOnly on prefix-cut requests", () => {
     });
   });
 
+  // Red: do not mark the daemon before the scan gap's re-send (one daemon, and that answer is believed unproven).
+  test("R1604: a discarded answer that held a kept refusal still marks its daemon", async () => {
+    await withABCD(async () => {
+      const suite = ABCD_NAMES.map((m) => ref(m));
+      const message = "NotRun: out-of-scope: conversion of Blob to Integer";
+      const all = rowsIn(ABCD_NAMES);
+      let sends = 0;
+      const r = await rig({
+        suite,
+        serve: {
+          // only the first answer under M0001 holds the refusal
+          rows: (m, cu, d, n) => {
+            const first = m === "M0001" && cu === CU && sends++ === 0;
+            return all(m, cu, d, n).map((x) =>
+              first && x.method === "A"
+                ? { ...x, status: "error" as const, notRun: true, message }
+                : x,
+            );
+          },
+          answer: (req, _n, lines) => dropBUnderFlag(req, lines),
+        },
+      });
+      await baseline(r.b, suite);
+      await r.b.prefetchMutants(plans(["M0001"], [ref("A"), ref("B"), ref("C")]));
+      expect(r.b.entriesStats().unprovenFirst).toBe(1);
+      expect(r.serve.daemons.length).toBe(2);
+    });
+  });
+
+  // Red: no `closeIfUnkept` before the scan gap's re-send (one daemon: the re-send is read from the one that held the refusal).
+  test("R1609: a discarded answer that held an unkept refusal closes its daemon", async () => {
+    await withABCD(async () => {
+      const suite = ABCD_NAMES.map((m) => ref(m));
+      const message = "NotRun: out-of-scope: InStream method on an unassigned Variant";
+      const all = rowsIn(ABCD_NAMES);
+      let sends = 0;
+      const r = await rig({
+        suite,
+        serve: {
+          // only the first answer under M0001 holds the refusal
+          rows: (m, cu, d, n) => {
+            const first = m === "M0001" && cu === CU && sends++ === 0;
+            return all(m, cu, d, n).map((x) =>
+              first && x.method === "A"
+                ? { ...x, status: "error" as const, notRun: true, message }
+                : x,
+            );
+          },
+          answer: (req, _n, lines) => dropBUnderFlag(req, lines),
+        },
+      });
+      const closes: [string, true | undefined][] = [];
+      r.b.setDaemonCloseSink((c) => {
+        if (c.phase === "prefetch") closes.push([c.reason, c.resent]);
+      });
+      await baseline(r.b, suite);
+      await r.b.prefetchMutants(plans(["M0001"], [ref("A"), ref("B"), ref("C")]));
+      expect(closes).toEqual([["refusal", true]]);
+      expect(r.b.entriesStats().discardedUnkept).toBe(1);
+      expect(r.serve.daemons.length).toBe(2);
+    });
+  });
+
+  // A is refused each time: in the answer that is thrown away for the gap, and in the re-send.
+  // Red: count a `resent` close toward the mutant's cap too (2, and the 9th run is capped), or count no refusal at all.
+  test("R1609: on a live request the refusal counts once toward the mutant's cap, which still trips after the ninth", async () => {
+    await withABCD(async () => {
+      const suite = ABCD_NAMES.map((m) => ref(m));
+      const message = "NotRun: out-of-scope: InStream method on an unassigned Variant";
+      const r = await rig({
+        suite,
+        serve: {
+          rows: rowsIn(ABCD_NAMES, (m, x) =>
+            m === "M0001" && x.method === "A"
+              ? { ...x, status: "error" as const, notRun: true, message }
+              : x,
+          ),
+          answer: (req, _n, lines) => dropBUnderFlag(req, lines),
+        },
+      });
+      const closes: [string, true | undefined][] = [];
+      r.b.setDaemonCloseSink((c) => {
+        if (c.phase === "live") closes.push([c.reason, c.resent]);
+      });
+      await baseline(r.b, suite);
+      r.b.prepareBatch(plans(["M0001"], [ref("A"), ref("B"), ref("C")]));
+      await r.b.activate("M0001");
+      expect((await r.b.run(ref("A"), OPTS)).outcome).toBe("error");
+      expect(closes).toEqual([
+        ["refusal", true],
+        ["refusal", undefined],
+      ]);
+      const churn = (r.b as unknown as { mutantChurn: Map<string, { refusals: number }> })
+        .mutantChurn;
+      expect(churn.get("M0001")?.refusals).toBe(1);
+      const capped = async () => {
+        await r.b.activate("M0001");
+        const v = await r.b.run(ref("A"), OPTS);
+        return (v.failureMessage ?? "").includes("al-runner-v3-mutant-churn-cap:");
+      };
+      for (let i = 2; i <= 9; i++) expect([i, await capped()]).toEqual([i, false]);
+      expect(churn.get("M0001")?.refusals).toBe(9);
+      expect(await capped()).toBe(true);
+    });
+  });
+
   test("H1: a flagged answer that drops nothing stands: no re-send, no warning, no never-flag", async () => {
     await withABCD(async () => {
       const suite = ABCD_NAMES.map((m) => ref(m));
@@ -13988,16 +14120,18 @@ describe("PR-56: drift after a kept refusal", () => {
     // covering A and C: B lies after the first covering test and is not covering
     await r.b.prefetchMutants(plans(["M0002"], [ref("A"), ref("C")]));
     expect(events).toEqual([]);
-    expect(r.serve.daemons.length).toBe(1);
+    const s = driftStats(r);
+    expect([s.keptDrifts, s.unprovenFirst]).toEqual([0, 1]); // R1604: no drift, and nothing to compare
   });
 
   test("a NONE row differs (a kill pair): same close, fresh re-run, the fresh NONE rows stand", async () => {
     const { r, events } = await driftRig((m, x, d, n) =>
       m === "M0002" && x.method === "A"
-        ? refused(keptsIn(m, x))
-        : keptsIn(m, m === "NONE" && d === 0 && n >= 3 && x.method === "A" ? failed(x) : x),
+        ? refused(x)
+        : m === "NONE" && d === 0 && n >= 2 && x.method === "A"
+          ? failed(x)
+          : x,
     );
-    await r.b.prefetchMutants(plans(["M0001"], [ref("A")]));
     await r.b.prefetchMutants(plans(["M0002"], [ref("A")]));
     expect(events).toEqual([]);
     await r.b.activate("M0002");
@@ -14040,9 +14174,9 @@ describe("PR-56: drift after a kept refusal", () => {
     });
     await r.b.prefetchMutants(plans(["M0001"], [ref("C")])); // kept refusal
     await r.b.prefetchMutants(plans(["M0002"], [ref("B"), ref("C")])); // A is before B, the first covering test
-    // red without the R1115 skip: one drift event and a second daemon
+    // red without the R1115 skip: one drift event
     expect(events).toEqual([]);
-    expect(r.serve.daemons.length).toBe(1);
+    expect(unprovenOf(r)).toEqual([0, 0, 1, 0]); // R1604: so nothing was compared
   });
 
   test("R1115: a NONE entry still compares a test red at baseline", async () => {
@@ -14073,15 +14207,98 @@ describe("PR-56: drift after a kept refusal", () => {
   });
 
   test("review M1: a NONE confirm run alone after a kept refusal is not compared", async () => {
-    const { r, events } = await driftRig((m, x, d, n) =>
-      keptsIn(m, m === "NONE" && d === 0 && n >= 2 && x.method === "A" ? failed(x) : x),
+    // Alone it fails on both daemons: it may differ from the codeunit run's baseline row. Requests: 0 warm-up, 1 M0001,
+    // 2 alone, 3 the fresh daemon's warm-up (which must equal the baseline), 4 alone again.
+    const { r, events } = await driftRig((m, x, _d, n) =>
+      keptsIn(m, m === "NONE" && (n === 2 || n >= 4) && x.method === "A" ? failed(x) : x),
     );
     await r.b.prefetchMutants(plans(["M0001"], [ref("A")]));
     await r.b.activate(null);
-    // red without the skip: the alone row of A differs from the codeunit run's baseline row, as it may
     const v = await r.b.run(ref("A"), { ...OPTS, alone: true });
     expect(v.outcome).toBe("fail");
-    expect(events).toEqual([]);
+    expect(events).toEqual([]); // red without the skip
+    expect(driftStats(r).unprovenAlone).toBe(1);
+    expect(r.serve.daemons.length).toBe(2);
+  });
+
+  // R1604: a request after a kept refusal that compares no row proves nothing, so its answer is not read: the daemon
+  // closes and the request goes once more on a fresh one. Daemon 0 is spoiled in each: it answers a fail that the fresh one
+  // does not. Red for each: raise `compared` whatever was compared (one daemon, and the spoiled row is the verdict).
+  const unprovenOf = (r: Rig) => {
+    const s = driftStats(r);
+    return [s.unprovenAlone, s.unprovenFirst, s.unprovenBaseline, s.unprovenOther];
+  };
+  const sentAgain = (r: Rig) => {
+    expect(r.serve.daemons.length).toBe(2);
+    expect(r.b.daemonCloses().byReason.get("kept-refusal-unproven")).toBe(1);
+  };
+
+  test("R1604: a test run alone after a kept refusal goes again on a fresh daemon", async () => {
+    // the warm-up is request 0, M0001 request 1; the fresh daemon's own warm-up must equal the baseline
+    const { r, events } = await driftRig((m, x, d, n) =>
+      keptsIn(m, m === "NONE" && d === 0 && n >= 2 && x.method === "B" ? failed(x) : x),
+    );
+    await r.b.prefetchMutants(plans(["M0001"], [ref("A")]));
+    await r.b.activate(null);
+    expect((await r.b.run(ref("B"), { ...OPTS, alone: true })).outcome).toBe("pass");
+    expect(unprovenOf(r)).toEqual([1, 0, 0, 0]);
+    sentAgain(r);
+    expect(events).toEqual([]); // it is no drift: nothing was compared
+  });
+
+  test("R1604: a mutant whose first covering test is the codeunit's first goes again on a fresh daemon", async () => {
+    const { r } = await driftRig((m, x, d) =>
+      keptsIn(m, m === "M0002" && d === 0 && x.method === "A" ? failed(x) : x),
+    );
+    await r.b.prefetchMutants(plans(["M0001"], [ref("A")]));
+    await r.b.prefetchMutants(plans(["M0002"], [ref("A")]));
+    expect(unprovenOf(r)).toEqual([0, 1, 0, 0]);
+    expect(driftStats(r).unprovenAgain).toBe(0); // red if every re-send counts: this warm-up was clean
+    sentAgain(r);
+    await r.b.activate("M0002");
+    expect((await r.b.run(ref("A"), OPTS)).outcome).toBe("pass");
+  });
+
+  test("R1604: a mutant before whose covering test the baseline holds only a refusal goes again, once", async () => {
+    // A is a kept refusal everywhere, so the fresh daemon's answer holds one too: it is not sent a third time
+    const { r } = await driftRig((m, x, d) =>
+      x.method === "A" ? refused(x) : m === "M0002" && d === 0 && x.method === "B" ? failed(x) : x,
+    );
+    await r.b.prefetchMutants(plans(["M0001"], [ref("B")]));
+    await r.b.prefetchMutants(plans(["M0002"], [ref("B")]));
+    const ofM2 = r.serve.requests.filter((q) => q.ids.some((id) => id.startsWith("M0002|")));
+    expect(ofM2.length).toBe(2);
+    expect(unprovenOf(r)).toEqual([0, 0, 1, 0]);
+    expect(driftStats(r).unprovenAgain).toBe(1); // red without the warm-up's note: the fresh daemon met the refusal too
+    sentAgain(r);
+    await r.b.activate("M0002");
+    expect((await r.b.run(ref("B"), OPTS)).outcome).toBe("pass");
+  });
+
+  // Red: no `resent` on the close of an unproven answer (10 of them, all in order, would stop the session), or one on a
+  // drift's close too.
+  test("R1604: the close of an unproven answer does not count for the churn guard; a drift's does", async () => {
+    for (const [covering, closed] of [
+      [[ref("A")], ["kept-refusal-unproven", true]],
+      [[ref("B")], ["kept-refusal-drift", undefined]],
+    ] as const) {
+      const { r } = await driftRig((m, x, d) =>
+        keptsIn(m, m === "M0002" && d === 0 && x.method === "A" ? failed(x) : x),
+      );
+      const closes: (readonly [string, true | undefined])[] = [];
+      r.b.setDaemonCloseSink((c) => closes.push([c.reason, c.resent]));
+      await r.b.prefetchMutants(plans(["M0001"], [ref("A")]));
+      await r.b.prefetchMutants(plans(["M0002"], covering));
+      expect(closes).toEqual([closed]);
+    }
+  });
+
+  // Red: call every answer unproven in which one entry compared nothing.
+  test("R1604: one compared row is enough: the answer stands, also for a mutant beside it with none", async () => {
+    const { r } = await driftRig(keptsIn);
+    await r.b.prefetchMutants(plans(["M0001"], [ref("A")]));
+    await r.b.prefetchMutants([...plans(["M0002"], [ref("A")]), ...plans(["M0003"], [ref("B")])]);
+    expect(unprovenOf(r)).toEqual([0, 0, 0, 0]);
     expect(r.serve.daemons.length).toBe(1);
   });
 
@@ -14136,6 +14353,12 @@ describe("PR-56: drift after a kept refusal", () => {
     expect(c.r.b.entriesStats().timeoutCuts).toBe(1);
     expect(c.events).toEqual([]);
     expect(driftStats(c.r).keptDrifts).toBe(0);
+    // R1604: it is counted; the other rig's answer came whole, with a timeout row as the only one before B
+    expect([driftStats(c.r).keptCuts, driftStats(t.r).keptCuts]).toEqual([1, 0]);
+    expect([unprovenOf(c.r), unprovenOf(t.r)]).toEqual([
+      [0, 0, 0, 0],
+      [0, 0, 0, 1],
+    ]);
   });
 });
 

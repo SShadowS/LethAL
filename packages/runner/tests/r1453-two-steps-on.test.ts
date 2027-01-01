@@ -190,6 +190,23 @@ describe("R1453: a chance kill is not checked twice (test 3)", () => {
   });
 });
 
+// R1201. Red: pass `false` for `this.staleBufferServed` in `confirmedKill` (its first or last `rowOutcome`), or in the count branch.
+// The other direction (the guard holds: an error, and step 2 is sent) is "a stale-record failure" in A_ANSWERS.
+for (const prefetchSteps of [2, "count"] as const)
+  test(`R1201: a stale-record failure is a confirmed kill on a build whose gate saw the repro pass (prefetchSteps ${prefetchSteps})`, async () => {
+    const a1 = fail("A1", `The record ${V3_STALE_BUFFER_TEXT}. Close the page.`);
+    const rig = await v3SessionRig(
+      optsOf(
+        two((l) => (l === "A" ? [a1] : undefined)),
+        { config: { prefetchSteps } },
+      ),
+    );
+    (rig.b as unknown as { staleBufferServed: boolean }).staleBufferServed = true;
+    const r = await rig.run();
+    expect(dead(r, rig)).toEqual([`${M} killed A1`]);
+    expect(recordOf(rig, M)).toBe("left-out");
+  });
+
 const TERMINAL = "2 error runner-test-error";
 const A_ANSWERS: readonly (readonly [
   string,

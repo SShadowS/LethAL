@@ -914,7 +914,9 @@ number of rows the daemon returned (R1488). Beside `discarded`, `firstRefusedEnt
 it; both are absent when it held none that LethAL keeps its daemon after (R1429). `discarded`:
 `after-refusal` means that only a part was thrown away: the entries before that refusal count (when an
 earlier refusal made LethAL close the daemon, only the entries up to that one), and
-the next request repeats the rest. On a `baseline` request, `resend` is `hit-refused` or
+the next request repeats the rest. `kept-refusal-unproven` means that LethAL could not check whether the
+daemon was still clean after a refused test: it closed the daemon and asked again on a fresh one (R1604).
+On a `baseline` request, `resend` is `hit-refused` or
 `hit-no-proof`: it repeats the same lane's request before it, now for the full coverage list (R1537).
 The `serve-rows-accounting` event, once per backend session, says where those rows went (`readMutant`, `readConfirm`, `readRepro`, and why the others
 were not read); the read counts are reads, not what the store wrote. It comes AFTER `session-finished`
@@ -1680,6 +1682,9 @@ Stated so a consumer does not read an absence as a finding.
   - **Who is hit:** tests that open a page with controls in a Premium-only area, for example `Manufacturing`, or in your app's
     own area that only Premium enables, while your company is Essential. In 86 projects these were 87 green tests and 5 kills,
     nearly all in one Microsoft app. A test that sets the areas itself, through `Library - Application Area`, is not hit.
+  - **A product can also have an area of its own that stays off until the product is set up** (R1610, measured on BC 28.4). Then BC hides whole page
+    parts too, and a `TestPage` fails with `The part with ID = ... was not found on the page.` On such a server the test is red because of the
+    setup, not because of the test, the product's code or LethAL. The way out is the product's own setup in the company where the tests run.
   - **How to check a kill:** open its killing test. If it uses a `TestPage`, compare the control's `ApplicationArea` (its own,
     else its group's or page's) with what your company shows.
   - **The way out:** run that test on BC, without a mutant, outside LethAL (your CI or the AL Test Tool), in a company with the

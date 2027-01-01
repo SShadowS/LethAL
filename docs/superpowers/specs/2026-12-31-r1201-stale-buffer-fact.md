@@ -18,7 +18,7 @@ one record variable: the second `Insert` fails, and `Modify` must save the row. 
 
 "From the fix on" is read from the version line: `3.0.0-alpha.18+edge.20261228` (add508f78), the first gated build that passes, and everything after it. A
 version line that cannot be read counts as from the fix on. The reading goes into the build's record (`batchFacts`) at its next gate. It is gate-only: a session
-never runs it, and no session behaviour reads it.
+never runs it, and no session behaviour reads it. (2027-01-01: a session reads the recorded fact now. `matches` lifts the guard for that build, see R1201.)
 
 **Predictions.**
 
