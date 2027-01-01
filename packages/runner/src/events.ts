@@ -1084,7 +1084,8 @@ export type RunEventInput =
       readonly phase?: "warmup" | "prefetch" | "live" | "baseline" | "idle";
       /**
        * R1566: the request this close ended was sent without its echoes and goes again with them (PR-679's `batch`
-       * fallback). The re-send's own close has no such mark, so one refused request is counted once.
+       * fallback), or its answer could not be compared after a kept refusal and it goes again (R1604). The re-send's own
+       * close has no such mark, so one refused request is counted once.
        */
       readonly resent?: true;
     }

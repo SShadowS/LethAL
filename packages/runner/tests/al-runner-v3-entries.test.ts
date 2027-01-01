@@ -13098,6 +13098,35 @@ describe("PR-94: runSelectedOnly on prefix-cut requests", () => {
     });
   });
 
+  // Red: do not mark the daemon before the scan gap's re-send (one daemon, and that answer is believed unproven).
+  test("R1604: a discarded answer that held a kept refusal still marks its daemon", async () => {
+    await withABCD(async () => {
+      const suite = ABCD_NAMES.map((m) => ref(m));
+      const message = "NotRun: out-of-scope: conversion of Blob to Integer";
+      const all = rowsIn(ABCD_NAMES);
+      let sends = 0;
+      const r = await rig({
+        suite,
+        serve: {
+          // only the first answer under M0001 holds the refusal
+          rows: (m, cu, d, n) => {
+            const first = m === "M0001" && cu === CU && sends++ === 0;
+            return all(m, cu, d, n).map((x) =>
+              first && x.method === "A"
+                ? { ...x, status: "error" as const, notRun: true, message }
+                : x,
+            );
+          },
+          answer: (req, _n, lines) => dropBUnderFlag(req, lines),
+        },
+      });
+      await baseline(r.b, suite);
+      await r.b.prefetchMutants(plans(["M0001"], [ref("A"), ref("B"), ref("C")]));
+      expect(r.b.entriesStats().unprovenFirst).toBe(1);
+      expect(r.serve.daemons.length).toBe(2);
+    });
+  });
+
   test("H1: a flagged answer that drops nothing stands: no re-send, no warning, no never-flag", async () => {
     await withABCD(async () => {
       const suite = ABCD_NAMES.map((m) => ref(m));
@@ -13988,7 +14017,8 @@ describe("PR-56: drift after a kept refusal", () => {
     // covering A and C: B lies after the first covering test and is not covering
     await r.b.prefetchMutants(plans(["M0002"], [ref("A"), ref("C")]));
     expect(events).toEqual([]);
-    expect(driftStats(r).keptDrifts).toBe(0);
+    const s = driftStats(r);
+    expect([s.keptDrifts, s.unprovenFirst]).toEqual([0, 1]); // R1604: no drift, and nothing to compare
   });
 
   test("a NONE row differs (a kill pair): same close, fresh re-run, the fresh NONE rows stand", async () => {
@@ -14074,15 +14104,18 @@ describe("PR-56: drift after a kept refusal", () => {
   });
 
   test("review M1: a NONE confirm run alone after a kept refusal is not compared", async () => {
-    // It fails on every daemon: run alone it may differ from the codeunit run's baseline row.
+    // Alone it fails on both daemons: it may differ from the codeunit run's baseline row. Requests: 0 warm-up, 1 M0001,
+    // 2 alone, 3 the fresh daemon's warm-up (which must equal the baseline), 4 alone again.
     const { r, events } = await driftRig((m, x, _d, n) =>
-      keptsIn(m, m === "NONE" && n >= 2 && x.method === "A" ? failed(x) : x),
+      keptsIn(m, m === "NONE" && (n === 2 || n >= 4) && x.method === "A" ? failed(x) : x),
     );
     await r.b.prefetchMutants(plans(["M0001"], [ref("A")]));
     await r.b.activate(null);
     const v = await r.b.run(ref("A"), { ...OPTS, alone: true });
     expect(v.outcome).toBe("fail");
     expect(events).toEqual([]); // red without the skip
+    expect(driftStats(r).unprovenAlone).toBe(1);
+    expect(r.serve.daemons.length).toBe(2);
   });
 
   // R1604: a request after a kept refusal that compares no row proves nothing, so its answer is not read: the daemon
@@ -14117,6 +14150,7 @@ describe("PR-56: drift after a kept refusal", () => {
     await r.b.prefetchMutants(plans(["M0001"], [ref("A")]));
     await r.b.prefetchMutants(plans(["M0002"], [ref("A")]));
     expect(unprovenOf(r)).toEqual([0, 1, 0, 0]);
+    expect(driftStats(r).unprovenAgain).toBe(0); // red if every re-send counts: this warm-up was clean
     sentAgain(r);
     await r.b.activate("M0002");
     expect((await r.b.run(ref("A"), OPTS)).outcome).toBe("pass");
@@ -14132,9 +14166,28 @@ describe("PR-56: drift after a kept refusal", () => {
     const ofM2 = r.serve.requests.filter((q) => q.ids.some((id) => id.startsWith("M0002|")));
     expect(ofM2.length).toBe(2);
     expect(unprovenOf(r)).toEqual([0, 0, 1, 0]);
+    expect(driftStats(r).unprovenAgain).toBe(1); // red without the warm-up's note: the fresh daemon met the refusal too
     sentAgain(r);
     await r.b.activate("M0002");
     expect((await r.b.run(ref("B"), OPTS)).outcome).toBe("pass");
+  });
+
+  // Red: no `resent` on the close of an unproven answer (10 of them, all in order, would stop the session), or one on a
+  // drift's close too.
+  test("R1604: the close of an unproven answer does not count for the churn guard; a drift's does", async () => {
+    for (const [covering, closed] of [
+      [[ref("A")], ["kept-refusal-unproven", true]],
+      [[ref("B")], ["kept-refusal-drift", undefined]],
+    ] as const) {
+      const { r } = await driftRig((m, x, d) =>
+        keptsIn(m, m === "M0002" && d === 0 && x.method === "A" ? failed(x) : x),
+      );
+      const closes: (readonly [string, true | undefined])[] = [];
+      r.b.setDaemonCloseSink((c) => closes.push([c.reason, c.resent]));
+      await r.b.prefetchMutants(plans(["M0001"], [ref("A")]));
+      await r.b.prefetchMutants(plans(["M0002"], covering));
+      expect(closes).toEqual([closed]);
+    }
   });
 
   // Red: call every answer unproven in which one entry compared nothing.
