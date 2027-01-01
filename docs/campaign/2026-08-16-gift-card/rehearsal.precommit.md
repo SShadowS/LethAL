@@ -177,3 +177,74 @@ Pre-committed:
 - Totals 60 -> 61, killed 34 -> 35; survived 15 and no-coverage 11 unchanged. Score 69.4% -> **70.0%** (35 of 50 covered).
 - The 60 existing rows do not change. Three runs on bc-demo agree per mutant, as R664 requires.
 - **The three rows that carry the demo do not move.** If any verdict differs from this, the re-freeze is not committed, and the difference is explained here first.
+
+## Amended 2027-01-01: prediction for the re-freeze at 72 mutants, identity scheme 51 (written before any run)
+
+**Why.** The last run is from 2026-11-07, at identity scheme 45. A person who runs the example today gets 72 mutants, not
+the 61 the texts show. The prediction comes from reading the code and the tests, a dry run, and today's keys compared with
+the frozen baseline.
+
+**Which mutants: 61 -> 72. Eleven are new, none is gone, none changes its key or its text.** They come from two operators
+that became defaults after the last freeze: `condition-true` (6) and `blank-argument` (5). The dry run says 76 sites and 72
+deployed: 8 in the table, 64 in the codeunit. 4 sites are displaced, as before.
+
+**In what order the tests run.** BC runs now use one fixed order for every mutant (R1412): the test that covers the fewest
+members first, then by name. Here: `IssueRejectsNegativeAmount`, `IssueRequiresCustomer`, `IssueRequiresExpiryDate`,
+`IssueCreatesCard`, `RedeemBlockedCardFails`, `RedeemExpiredCardFails`, `RedeemMoreThanBalanceFails`, `RedeemReducesBalance`.
+
+**The eleven new mutants** (`GiftCard.Table.al` for the first, `GiftCardMgt.Codeunit.al` for the rest):
+
+| Line | Operator | Change | Verdict | Killing test | Why |
+| --- | --- | --- | --- | --- | --- |
+| 18 | `condition-true` | the condition -> `true` | killed | `IssueCreatesCard` | every customer is refused; the two tests before it expect an error and get one |
+| 13 | `condition-true` | the condition -> `true` | killed | `IssueCreatesCard` | every amount is refused; the three tests before it expect an error |
+| 25 | `blank-argument` | `CardNo` -> `''` | killed | `RedeemReducesBalance` | the 100 is filed under no card, so the balance is -40 |
+| 25 | `blank-argument` | `CustomerNo` -> `''` | **survived** | | no test reads the customer of an entry |
+| 25 | `blank-argument` | `Amount` -> `0` | killed | `RedeemReducesBalance` | the balance is -40 |
+| 34 | `condition-true` | the condition -> `true` | killed | `RedeemReducesBalance` | every card counts as blocked; the other three redeem tests expect an error |
+| 37 | `condition-true` | the condition -> `true` | killed | `RedeemReducesBalance` | as line 34, expired |
+| 40 | `condition-true` | the condition -> `true` | killed | `RedeemReducesBalance` | as line 34, too little left |
+| 46 | `blank-argument` | `CardNo` -> `''` | killed | `RedeemReducesBalance` | the -40 is filed under no card, so the balance stays 100 |
+| 46 | `blank-argument` | `GiftCard."Customer No."` -> `''` | **survived** | | no test reads the customer of an entry |
+| 64 | `condition-true` | the condition -> `true` | no-coverage | | no test calls `BlockExpiredCards` |
+
+**The 61 old mutants: no verdict changes and no killing test changes.** I went through all 35 kills in the new order; each is
+met first by the test the old report names.
+
+**Totals.** Killed 35 -> **43**, survived 15 -> **17**, no-coverage 11 -> **12**, error 0. Score 70.0% -> **71.7%** (43 of 60).
+The baseline is 8 tests, all green.
+
+**The three rows that carry the demo do not move.** `BlockExpiredCards` has twelve no-coverage mutants instead of eleven.
+
+**But the planted bug moves down the list: from tenth of fifteen to TWELFTH OF SEVENTEEN.** Both new survivors stand above
+it, since `explain` breaks ties by line. So `explain --top 10` no longer shows the planted bug. `--top 15` does. If the run
+puts it below 15, that is a BLOCK too: the number in the texts is not raised again.
+
+**What the report shows today that the old one did not:**
+- `failedAtBaseline` and `notRunAtBaseline` are `[]`, `baselinePassed` names the 8 tests, no survivor has `unjudged`, and
+  `unjudgedMismatch` is absent.
+- `dependencyPackages`, `lethal`, `bcBuild`, `controlVersion`, `baselineWorkDate`, `costlyTests`, `suspendLog: "clean"`, and
+  `memberHash` on the rows.
+- `twinSites` gains `blank-argument` in `Issue`: its arguments `CardNo`, `CustomerNo` and `Amount` have one shape.
+- `likelyEquivalentSurvivors` is **gone**. It held only the `value-rewrite` hint, and R1564 removed that class.
+- Caveats as before: `session-warm`, `platform-artifact-kills` (the one `Insert(false)` at line 23) and
+  `kills-without-assertion`.
+
+**What blocks.** Any other set of mutants, verdict, killing test, total or `unjudged` is a BLOCK: archive the report, freeze
+nothing, report it. A field, caveat or rank that differs from the list above is explained by name before the freeze. Times are
+not predicted.
+
+**The runs:** two, on two of bc1, bc2 and bc3, each under a lease. They do not run on bc-demo, the talk's server:
+1. Run 1 against the old baseline with `lethal campaign compare`. It must refuse, and the differences must be exactly the
+   eleven new keys.
+2. Delete `rehearsal.baseline.json`, `campaign freeze` run 1 with `--expect-mutants 72`, and review the diff.
+3. Run 2 with `campaign compare` against the new baseline: a match for every mutant, texts included.
+4. The report, its events and the figures in the texts come from run 1.
+
+**Added after both runs of 2027-01-01 and before the freeze: what the prediction left out.** Every mutant, verdict, killing
+test, total and the planted bug's rank (twelfth of seventeen) came out as predicted, on both servers. Four fields of the
+report are new since the last freeze and not in the list above. None of them moves a verdict:
+- `testSourceSha256`, `testAlSetSha256` and `publishedTestAlSetSha256` are checksums of the test app's source. The last two
+  are equal: the server held the tests of this folder.
+- `otherFiles` holds a checksum of each file in the two folders that is not AL source. Here that is the example's
+  `README.md` as it stood before its figures were changed for this freeze.

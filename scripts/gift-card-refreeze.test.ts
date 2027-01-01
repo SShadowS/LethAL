@@ -1,11 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { explain } from "../packages/runner/src/explain";
 import type { SessionReport } from "../packages/runner/src/report";
 import { scratchDirs } from "../packages/runner/tests/helpers/scratch";
 import { IDENTITY_SCHEME } from "../packages/schemata/src/project";
 import { HOST } from "./bc-app-content";
 import {
+  DEMO_TOP,
   EXPECTED_DEPLOYED,
   FROZEN_REPORT,
   RESTORE,
@@ -43,7 +45,7 @@ interface Over {
 /**
  * A fixture report holding the three demo rows: GetBalance remove-setrange survived (1), Redeem
  * conditional-boundary survived (2), BlockExpiredCards no-coverage (3, 4); the rest killed in Issue.
- * 60 mutants by default, so 56 killed, 2 survived, 2 no-coverage.
+ * `EXPECTED_DEPLOYED` mutants by default. The counts are fixed figures of their own, for the printed phrases.
  */
 function report(over: Over = {}) {
   const mutants = [
@@ -142,8 +144,8 @@ describe("gift-card-refreeze (R664)", () => {
     const h = harness([r, r, r]);
     const { code, out } = await h.go();
     expect(code).toBe(1);
-    // 61 originalText; the empty mutatedText of a deletion reveals nothing and is not counted.
-    expect(out).toContain("61 unredacted source field(s)");
+    // 72 originalText; the empty mutatedText of a deletion reveals nothing and is not counted.
+    expect(out).toContain("72 unredacted source field(s)");
     expect(froze(h.calls)).toBe(false);
     expect(existsSync(h.deps.dest)).toBe(false);
   });
@@ -164,12 +166,12 @@ describe("gift-card-refreeze (R664)", () => {
     expect(h.calls).toContain("check");
   });
 
-  test("a mutant count other than the pre-committed 61 refuses before the delete", async () => {
-    const r = report({ count: 60 });
+  test("a mutant count other than the pre-committed 72 refuses before the delete", async () => {
+    const r = report({ count: 61 });
     const h = harness([r, r, r]);
     const { code, out } = await h.go();
     expect(code).toBe(1);
-    expect(out).toContain("run 1 deployed 60 mutants, not the pre-committed 61");
+    expect(out).toContain("run 1 deployed 61 mutants, not the pre-committed 72");
     expect(froze(h.calls)).toBe(false);
     // Nothing was deleted, so there is nothing to restore.
     expect(out).not.toContain(RESTORE);
@@ -196,6 +198,15 @@ describe("gift-card-refreeze (R664)", () => {
   test("the committed rehearsal report's demo rows hold", () => {
     const committed = JSON.parse(readFileSync(FROZEN_REPORT, "utf8")) as SessionReport;
     expect(movedDemoRows(committed)).toEqual([]);
+  });
+
+  // Red: DEMO_TOP = 9. The planted bug stood tenth when this was written.
+  test("the planted bug is within the list that `explain --top DEMO_TOP` prints", () => {
+    const committed = JSON.parse(readFileSync(FROZEN_REPORT, "utf8")) as SessionReport;
+    const shown = explain(committed, { topSurvivors: DEMO_TOP }).survivors;
+    expect(shown.map((s) => `${s.procedureName} ${s.operatorName}`)).toContain(
+      "GetBalance lethal.remove-setrange",
+    );
   });
 
   test("a freeze that throws after the delete prints the restore command and exits 1", async () => {
@@ -257,10 +268,10 @@ describe("gift-card-refreeze (R664)", () => {
   test("the printed numbers are computed from the report", () => {
     const lines = figures(report() as never);
     expect(lines[0]).toBe(
-      "deployed 61, killed 56, survived 2, no-coverage 2, score 96.6%, wall time 20.6 s",
+      "deployed 72, killed 56, survived 2, no-coverage 2, score 96.6%, wall time 20.6 s",
     );
     expect(lines).toContain(
-      "intro:   61 mutants, and the last measured run took **20.6 seconds**.",
+      "intro:   72 mutants, and the last measured run took **20.6 seconds**.",
     );
     expect(lines).toContain("§4 lead: Times are from the measured 20.6 s run");
     expect(lines).toContain('§4 0:40: "56 killed, 2 survived, 2 no-coverage.');
@@ -279,5 +290,6 @@ describe("gift-card-refreeze (R664)", () => {
       .map((l) => l.replace(label, ""));
     expect(phrases.length).toBe(4);
     for (const p of phrases) expect(runbook).toContain(p);
+    expect(runbook).toContain(`explain report.json --top ${DEMO_TOP}\``);
   });
 });

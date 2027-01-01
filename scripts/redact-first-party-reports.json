@@ -4,7 +4,7 @@
     {
       "path": "docs/campaign/2026-08-16-gift-card/rehearsal.report.json",
       "projectDir": "examples/gift-card",
-      "reason": "The gift card demo app, written for this repository and published under its MIT licence. Kept unredacted on purpose: it is the sample report the docs point at, so `lethal explain report.json --top 10` can be run with no server, and the survivors' originalText/mutatedText are the whole point of showing it."
+      "reason": "The gift card demo app, written for this repository and published under its MIT licence. Kept unredacted on purpose: it is the sample report the docs point at, so `lethal explain report.json --top 15` can be run with no server, and the survivors' originalText/mutatedText are the whole point of showing it."
     },
     {
       "path": "packages/runner/tests/__fixtures__/gift-card-scheme3.report.json",

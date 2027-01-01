@@ -17,7 +17,7 @@
  *      (`compareMutants`, the comparison `campaign compare` uses), never by aggregate counts;
  *   4. BEFORE anything is deleted or written: refuse if the destination would hold AL source and is
  *      not a proven first-party report (`firstPartyVerdict`, the redaction script's own rule), if
- *      run 1 is not the pre-committed 60 mutants, records no coverage mode, or if a demo row named
+ *      run 1 is not the pre-committed `EXPECTED_DEPLOYED` mutants, records no coverage mode, or if a demo row named
  *      in `rehearsal.precommit.md` moved;
  *   5. delete `rehearsal.baseline.json` and `campaign freeze` run 1 (the CLAUDE.md re-freeze
  *      procedure); freeze writes the new baseline at the report's identity scheme, and refuses
@@ -64,9 +64,12 @@ const REPO = join(import.meta.dir, "..");
 const RECORDS = join(REPO, "docs", "campaign", "2026-08-16-gift-card");
 const STAGE = "rehearsal";
 export const FROZEN_REPORT = join(RECORDS, `${STAGE}.report.json`);
-/** Pre-committed in `rehearsal.precommit.md`, "Amended 2026-10-22 by R664". Changing it is a new
+/** Pre-committed in the newest amendment of `rehearsal.precommit.md`. Changing it is a new
  *  pre-commitment: amend that file and commit it before the run. */
-export const EXPECTED_DEPLOYED = 61;
+export const EXPECTED_DEPLOYED = 72;
+/** The `explain --top` number the demo's texts use. The planted bug must stand within it in the committed report
+ *  (a test checks it): new survivors can push it out of the list. */
+export const DEMO_TOP = 15;
 const RUNS = 3;
 
 export interface RefreezeDeps {
@@ -165,7 +168,7 @@ export function figures(r: SessionReport): string[] {
     `§4 lead: Times are from the measured ${wall} s run`,
     `§4 0:40: "${killed} killed, ${survived} survived, ${noCoverage} no-coverage.`,
     `§4 2:10: "${block} mutants, no test executed any of them.`,
-    `§4 1:00 and the GH-24b note: the planted bug's rank, read off: bun packages/runner/src/cli.ts explain ${FROZEN_REPORT} --top 10`,
+    `§4 1:00 and the GH-24b note: the planted bug's rank, read off: bun packages/runner/src/cli.ts explain ${FROZEN_REPORT} --top ${DEMO_TOP}`,
     "--- end paste ---",
   ];
 }

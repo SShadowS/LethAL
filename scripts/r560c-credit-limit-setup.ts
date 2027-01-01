@@ -1,13 +1,13 @@
 /**
- * R-560c: set up a gate server for the credit-limit example's re-freeze. `bc-demo-setup.ts`'s steps, for
- * `examples/credit-limit`, under the caller's coord lease:
+ * R-560c: set up a gate server for the re-freeze of an example app. `bc-demo-setup.ts`'s steps, for
+ * `examples/<example>`, under the caller's coord lease:
  *
- *   bun scripts/r560c-credit-limit-setup.ts --server bc1|bc2|bc3 [--lane <lane>]
+ *   bun scripts/r560c-credit-limit-setup.ts credit-limit|gift-card --server bc1|bc2|bc3 [--lane <lane>]
  *
- * The lane defaults to the kraken agent's own (`resolveLane`). REFUSES (exit 2) any other server, and unless
- * `kraken coord holder <server>` names that lane. Then: the login, read in this
+ * The lane defaults to the kraken agent's own (`resolveLane`). REFUSES (exit 2) any other example or server, and
+ * unless `kraken coord holder <server>` names that lane. Then: the login, read in this
  * process (never printed); the server's Microsoft symbol cache (filled or reused); the gitignored
- * `examples/credit-limit/lethal.config.<server>.json`; credit-limit and credit-limit-tests compiled and
+ * `examples/<example>/lethal.config.<server>.json`; the example and its tests compiled and
  * decided by content (`bc-app-content.ts`), and published in Dev scope only if nothing is refused;
  * then `lethal doctor` on the config. A second run against an unchanged server publishes nothing.
  */
@@ -41,14 +41,18 @@ import { SYMBOL_CACHE_ROOT, fillSymbolCache } from "./bc-symbol-cache.ts";
 const GATE_SERVERS = ["bc1", "bc2", "bc3"] as const;
 type GateServer = (typeof GATE_SERVERS)[number];
 const EXAMPLES = join(import.meta.dir, "..", "examples");
-/** credit-limit's own idRanges hold 90297-90299 (`lethal.config.example.json`). */
-const SELECTOR_IDS = { selectorId: 90299, controlId: 90298, tableId: 90297 };
-const STEP: PublishStep = {
-  target: "credit-limit",
-  dependents: ["credit-limit-tests"],
-  // `lethal run` deploys credit-limit itself as an instrumented, minted build: keep that one.
-  gateDeploys: true,
-};
+/** The examples this script knows, each with the selector ids of its own `lethal.config.example.json`. */
+export const EXAMPLE_IDS = {
+  "credit-limit": { selectorId: 90299, controlId: 90298, tableId: 90297 },
+  "gift-card": { selectorId: 90199, controlId: 90198, tableId: 90197 },
+} as const;
+type Example = keyof typeof EXAMPLE_IDS;
+
+/** The example to set up. Throws on any name but the known ones, so no other folder is ever published. */
+export function exampleOf(name: string | undefined): Example {
+  if (name === "credit-limit" || name === "gift-card") return name;
+  throw new Error(`usage: ${Object.keys(EXAMPLE_IDS).join("|")} --server ... [--lane <lane>]`);
+}
 
 /** `kraken coord holder <server>`'s output, or `undefined` when the call failed. */
 function realHolder(server: string): string | undefined {
@@ -76,14 +80,23 @@ export function serverUnderLease(
 }
 
 async function main(): Promise<number> {
+  const [name, ...rest] = process.argv.slice(2);
+  let EXAMPLE: Example;
   let SERVER: GateServer;
   try {
-    SERVER = serverUnderLease(process.argv.slice(2), process.env, realHolder);
+    EXAMPLE = exampleOf(name);
+    SERVER = serverUnderLease(rest, process.env, realHolder);
   } catch (err) {
     console.error(`REFUSED: ${errText(err)}`);
     return 2;
   }
-  const CONFIG = join(EXAMPLES, "credit-limit", `lethal.config.${SERVER}.json`);
+  const STEP: PublishStep = {
+    target: EXAMPLE,
+    dependents: [`${EXAMPLE}-tests`],
+    // `lethal run` deploys the example itself as an instrumented, minted build: keep that one.
+    gateDeploys: true,
+  };
+  const CONFIG = join(EXAMPLES, EXAMPLE, `lethal.config.${SERVER}.json`);
   if (!gitIgnores(CONFIG)) throw new Error(`${CONFIG} is not ignored by .gitignore`);
   const login = readSecretFile();
   console.log(`login: ${describeLogin(login)}`);
@@ -103,7 +116,7 @@ async function main(): Promise<number> {
   writeConfig(
     CONFIG,
     {
-      selectorIds: SELECTOR_IDS,
+      selectorIds: EXAMPLE_IDS[EXAMPLE],
       bcdev: bcdevSection(SERVER, login, {
         mcpCommand: bcDevMcpCommand(),
         controlSymbolPath: CONTROL_APP,
@@ -129,11 +142,7 @@ async function main(): Promise<number> {
     return 1;
   }
   await actAll(decided, ops, say);
-  const ok = await doctor(
-    CONFIG,
-    join(EXAMPLES, "credit-limit"),
-    join(EXAMPLES, "credit-limit-tests"),
-  );
+  const ok = await doctor(CONFIG, join(EXAMPLES, EXAMPLE), join(EXAMPLES, `${EXAMPLE}-tests`));
   console.log(`doctor ${ok ? "ok" : "FAILED"}`);
   return ok ? 0 : 1;
 }

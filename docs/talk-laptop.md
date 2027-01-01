@@ -86,7 +86,7 @@ review the diff before you commit anything.
 ## 5. Explain
 
 ```bash
-bun packages/runner/src/cli.ts explain docs/campaign/2026-08-16-gift-card/rehearsal.report.json --top 10
+bun packages/runner/src/cli.ts explain docs/campaign/2026-08-16-gift-card/rehearsal.report.json --top 15
 ```
 
 ## After a reboot

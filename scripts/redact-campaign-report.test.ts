@@ -325,7 +325,10 @@ describe("redact-campaign-report", () => {
       const found = r.stdout.split(/\r?\n/).filter((f) => f !== "");
       // The search works: the schema of the report declares the field.
       expect(found).toContain("schemas/report-v3.schema.json");
-      const ours = new Set(firstParty().map((e) => e.path));
+      // A first-party report's event stream lies beside it and is of the same run.
+      const ours = new Set(
+        firstParty().flatMap((e) => [e.path, e.path.replace(/\.report\.json$/, ".events.ndjson")]),
+      );
       expect(
         found.filter(
           (f) => !f.startsWith("schemas/") && !f.startsWith("examples/") && !ours.has(f),

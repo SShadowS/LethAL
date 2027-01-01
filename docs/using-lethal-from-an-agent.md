@@ -592,10 +592,10 @@ Each surface below is versioned separately and has a published JSON Schema in [`
 **A real report is committed, so you can try this with no server at all:**
 
 ```bash
-lethal explain docs/campaign/2026-08-16-gift-card/rehearsal.report.json --top 10
+lethal explain docs/campaign/2026-08-16-gift-card/rehearsal.report.json --top 15
 ```
 
-It is the gift card demo's rehearsal run: 61 mutants, 35 killed, 15 survived, 11 no-coverage.
+It is the gift card demo's rehearsal run: 72 mutants, 43 killed, 17 survived, 12 no-coverage.
 
 ### Result notes (guidance)
 

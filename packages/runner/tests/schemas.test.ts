@@ -1090,13 +1090,12 @@ describe("generated JSON Schemas — report and stream (R152)", () => {
   });
 
   test("PR-247: costlyTests is additive under v3: optional; a report WITH it validates, a bad one does not", () => {
-    const without = JSON.parse(
+    const { costlyTests: _own, ...without } = JSON.parse(
       readFileSync(
         join(REPO_ROOT, "docs/campaign/2026-08-16-gift-card/rehearsal.report.json"),
         "utf8",
       ),
     ) as Record<string, unknown>;
-    expect("costlyTests" in without).toBe(false);
     expect((reportSchema as { required: string[] }).required).not.toContain("costlyTests");
     expect(conformsTo(reportSchema, without)).toEqual([]);
     const costlyTests = {
