@@ -115,7 +115,8 @@ section 1 again.
 lethal run --project examples/gift-card --tests examples/gift-card-tests --backend bcdev --config examples/gift-card/lethal.config.local.json --out report.json
 ```
 
-If it stops partway, continue it with the same command plus `--resume`.
+If it stops partway, continue it with the same command plus `--resume`. If you have edited the app since, that is refused:
+start the run again without the flag.
 
 Exit codes: `0` the run completed (it says nothing about survivors), `1` an error, `3` quarantined
 (the run refused to vouch for its verdicts), `4` nothing scored, `7` time budget reached. The table is in
@@ -181,6 +182,9 @@ the old verdicts).
 your tests. After the test-only fix in sections 6 and 7 it keeps nothing, and the run is refused (R1079).
 So after a test-only fix, re-run the whole gift card (about 65 sites), with the same command as in
 section 4.
+
+On al-runner v3, `--changed-tests` measures what changed tests decide. It gives no score; see
+[Driving LethAL from an agent](using-lethal-from-an-agent.md).
 
 `--changed-since` is for when you change the app. Say you edit `GiftCardMgt.Codeunit.al`. To mutate only
 your uncommitted edits:
