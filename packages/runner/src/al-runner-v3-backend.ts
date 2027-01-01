@@ -220,6 +220,7 @@ import {
   serveRowFieldsFor,
   sleepRuleLine,
   sleepRuleRetiredFor,
+  staleBufferServedFor,
   stopGroupsFor,
 } from "./al-runner-v3-pins";
 import {
@@ -609,6 +610,8 @@ export function judgeCarryRequest(a: {
   readonly n: number;
   readonly rows: readonly V3Row[];
   readonly stopSeconds: number;
+  /** R1201: lifts `staleBufferGuard` (`staleBufferServedFor`). */
+  readonly staleBufferServed: boolean;
 }):
   | { readonly reason: string }
   | {
@@ -636,7 +639,7 @@ export function judgeCarryRequest(a: {
     };
   // B1: classify exactly as the ordinary path does. A refusal marker without notRun, a RUNNER_REFUSAL
   // text, an OnRun or timeout row and a notRun row are never a pass or a fail: the walk is not sound.
-  // PR-396: a #8721 stale-buffer row reads error here too, so the walk fails rather than kills.
+  // PR-396: while the guard is on, a #8721 stale-buffer row reads error here too, so the walk fails rather than kills.
   const verdicts = new Map<string, TestVerdict["outcome"]>();
   for (const [k, r] of map) {
     const v = staleBufferGuard(
@@ -647,6 +650,7 @@ export function judgeCarryRequest(a: {
         0,
         undefined,
       ),
+      a.staleBufferServed,
     );
     if (v.outcome !== "pass" && v.outcome !== "fail")
       return {
@@ -677,6 +681,8 @@ export function judgeCarryWalk(a: {
   readonly answers: readonly (readonly V3Row[])[];
   /** The `--test-timeout` the daemon runs with: `v3RowVerdict` judges a timeout row against it. */
   readonly stopSeconds: number;
+  /** R1201: lifts `staleBufferGuard` (`staleBufferServedFor`). */
+  readonly staleBufferServed: boolean;
 }): CarryWalkResult {
   const failed = (reason: string): CarryWalkResult => ({ kind: "failed", reason });
   if (a.answers.length !== 3) return failed(`${a.answers.length} answers, not 3`);
@@ -692,6 +698,7 @@ export function judgeCarryWalk(a: {
       n: i + 1,
       rows,
       stopSeconds: a.stopSeconds,
+      staleBufferServed: a.staleBufferServed,
     });
     if ("reason" in one) return failed(one.reason);
     byKey.push(one.map);
@@ -2047,7 +2054,7 @@ export function decodeV3Rows(
 /**
  * PR-396 (spec docs/superpowers/specs/2026-11-23-pr396-v3-stale-buffer-guard.md): BC's stale-record error, which al-runner
  * raises in upstream #8721's shape (a stale record buffer after a failed `Insert` of a copy; fix in draft #8801). On DO both
- * v3 kills that carry it (M13065, M13625) PASS on BC, so a v3 kill with this text is not trusted.
+ * v3 kills that carry it (M13065, M13625) PASS on BC, so a v3 kill with this text is not trusted while the guard is on.
  */
 export const V3_STALE_BUFFER_TEXT =
   "cannot be saved because some information on the page is not up-to-date";
@@ -2057,11 +2064,13 @@ export const V3_STALE_BUFFER_NOTE =
 /**
  * PR-396: a FAILED row under a mutant whose message holds #8721's text becomes `error` (a runner error, kept text plus
  * `V3_STALE_BUFFER_NOTE`), so it kills nothing. It deliberately carries no `V3_NOT_RUN_SUFFIX`: PR-144's recheck would
- * re-run it alone, where #8721 fails the same way and the false kill would be "recovered". Remove when every al-runner build
- * that LethAL allows passes the repro (R1201): leg C's `stale-buffer-served` records it per build.
+ * re-run it alone, where #8721 fails the same way and the false kill would be "recovered".
+ * R1201: `served` (`staleBufferServedFor`) lifts it for a build whose own gate saw the repro pass: the one shape known to
+ * raise where BC does not is gone there. Remove the guard when every al-runner build that LethAL allows passes the repro.
  */
-export function staleBufferGuard(v: TestVerdict): TestVerdict {
-  if (v.outcome !== "fail" || !(v.failureMessage ?? "").includes(V3_STALE_BUFFER_TEXT)) return v;
+export function staleBufferGuard(v: TestVerdict, served: boolean): TestVerdict {
+  if (served || v.outcome !== "fail" || !(v.failureMessage ?? "").includes(V3_STALE_BUFFER_TEXT))
+    return v;
   return {
     ...v,
     outcome: "error",
@@ -2440,11 +2449,13 @@ export function rawFailRow(call: CallRows, ref: TestMethodRef): V3Row | undefine
 function rowOutcome(
   call: CallRows | undefined,
   ref: TestMethodRef,
+  staleBufferServed: boolean,
 ): TestVerdict["outcome"] | undefined {
   const row = call === undefined ? undefined : soleRow(call, ref);
   if (call === undefined || row === undefined) return undefined;
   return staleBufferGuard(
     v3RowVerdict(ref, row, call.stopSeconds, call.wallMs, undefined, call.callId),
+    staleBufferServed,
   ).outcome;
 }
 
@@ -4220,6 +4231,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   private loginReplayFact = false;
   /** See `ExecutionBackend.mocksEndWithCodeunit`; read in `status()`. */
   mocksEndWithCodeunit = false;
+  /** R1201: this build's own gate saw the stale-record repro pass, so `staleBufferGuard` is lifted; read in `status()`. */
+  private staleBufferServed = false;
   private loginReplayNoticed = false;
   /**
    * PR-256: over every lane, counted only for an entry of an answer that stood: `skipped`, the skips that are
@@ -5627,6 +5640,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     this.sleepRuleRetired = sleepRuleRetiredFor(this.contract, reported, binarySha256);
     this.serveRowFields = serveRowFieldsFor(reported, binarySha256); // R782
     this.mocksEndWithCodeunit = mocksEndWithCodeunitFor(gatedRecord);
+    this.staleBufferServed = staleBufferServedFor(gatedRecord);
     // PR-256 (rule 7): the flag needs the build fact; no silent fallback.
     this.stopGroupsFact = stopGroupsFor(gatedRecord);
     if (this.cfg.stopGroups === true && !this.stopGroupsFact)
@@ -11188,7 +11202,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     if (lane.lastActivated === null)
       return startCoverage !== undefined ? { ...rowVerdict, startCoverage } : rowVerdict;
     // PR-396: under a mutant only (a baseline row above is left as it is).
-    const guarded = staleBufferGuard(rowVerdict);
+    const guarded = staleBufferGuard(rowVerdict, this.staleBufferServed);
     // PR-570 (R1285): a pass after a non-covering test that did not pass under the mutant carries a note. Set here, so
     // every later `return verdict` keeps it and every error built below does not.
     const verdict =
@@ -11660,6 +11674,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
           n: answers.length,
           rows,
           stopSeconds: s,
+          staleBufferServed: this.staleBufferServed,
         });
         if ("reason" in one) {
           await this.closeUnkeptWalk(lane, answers, servedBy, mode, echoId);
@@ -11667,7 +11682,14 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         }
       }
     }
-    const out = judgeCarryWalk({ mutantId, echoId, expected, answers, stopSeconds: s });
+    const out = judgeCarryWalk({
+      mutantId,
+      echoId,
+      expected,
+      answers,
+      stopSeconds: s,
+      staleBufferServed: this.staleBufferServed,
+    });
     await this.closeUnkeptWalk(lane, answers, servedBy, mode, echoId);
     return out;
   }
@@ -15717,7 +15739,9 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       for (const p of candidates) {
         const calls = lane.prefetch.prefetched.get(p.mutantId);
         const killed = p.refs.some(
-          (r) => inFirst(p, r) && rowOutcome(calls?.get(r.codeunitId), r) === "fail",
+          (r) =>
+            inFirst(p, r) &&
+            rowOutcome(calls?.get(r.codeunitId), r, this.staleBufferServed) === "fail",
         );
         note(p, killed ? "left-out" : "sent");
       }
@@ -15777,9 +15801,9 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       const cu = r.codeunitId;
       const pair = lane.prefetch.pairStore.get(`${artifactId}|${this.pairTag(mutantId, cu)}`);
       return (
-        rowOutcome(calls?.get(cu), r) === "fail" &&
-        rowOutcome(pair?.none, r) === "pass" &&
-        rowOutcome(pair?.m, r) === "fail"
+        rowOutcome(calls?.get(cu), r, this.staleBufferServed) === "fail" &&
+        rowOutcome(pair?.none, r, this.staleBufferServed) === "pass" &&
+        rowOutcome(pair?.m, r, this.staleBufferServed) === "fail"
       );
     });
   }
@@ -16098,12 +16122,12 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         const id = this.packId(k.ref);
         const none = out.results.get(`${SELECTOR_RESOURCE_NONE}#${k.mutantId}`)?.get(id);
         const m = out.results.get(`${k.mutantId}#m`)?.get(id);
-        const under = rowOutcome(m, k.ref);
+        const under = rowOutcome(m, k.ref, this.staleBufferServed);
         const behind = behindKept;
         behindKept ||= [none, m].some((c) => c?.rows.some(isKeptRefusalRow) === true);
         // No row: a refusal before it cut the request. Not asked again alone: one whole pair decides, as without the switch.
         if (!behind && none !== undefined && m !== undefined && under === "fail") {
-          if (rowOutcome(none, k.ref) === "pass") {
+          if (rowOutcome(none, k.ref, this.staleBufferServed) === "pass") {
             confirmed.set(k, { seq: out.seq, none, m });
             this.aloneChecks.confirmed += 1;
             used.add(none).add(m);
@@ -16287,8 +16311,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     // Stored only now: request() may itself close the daemon (an R612 cut, a dirty daemon).
     const none = out.results.get(SELECTOR_RESOURCE_NONE)?.get(cu);
     const m = out.results.get(mutantId)?.get(cu);
-    const without = rowOutcome(none, ref);
-    const under = rowOutcome(m, ref);
+    const without = rowOutcome(none, ref, this.staleBufferServed);
+    const under = rowOutcome(m, ref, this.staleBufferServed);
     const confirms = without === "pass" && under === "fail";
     if (second && confirms) this.aloneChecks.twiceConfirmed += 1;
     if ((first || second) && (without === undefined || under === undefined)) {

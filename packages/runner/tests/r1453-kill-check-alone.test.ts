@@ -2,7 +2,7 @@
 // that confirms it, today's pair (the codeunit from the start, twice) goes out and decides; when the test PASSED alone under the
 // mutant, two such pairs must confirm. Whole sessions on a faked al-runner; what it says is no evidence of what al-runner does.
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
-import type { AlRunnerV3Config } from "../src/al-runner-v3-backend";
+import { type AlRunnerV3Config, V3_STALE_BUFFER_TEXT } from "../src/al-runner-v3-backend";
 import { ECHO, type FakeRow, type Req, TIMEOUT_1S } from "./helpers/v3-lanes-rig";
 import {
   CU_A,
@@ -49,7 +49,11 @@ const asked = (rig: SessionRig, q: Record<string, unknown>, mutant: string): str
     })
     .map((e) => e.test.replace(/^Codeunit79100\./, "A:"));
 
-async function run(o: SessionRigOpts, config: Partial<AlRunnerV3Config>) {
+async function run(
+  o: SessionRigOpts,
+  config: Partial<AlRunnerV3Config>,
+  before: (rig: SessionRig) => void = () => {},
+) {
   const rig = await v3SessionRig({
     procedures: 9,
     lanes: 2,
@@ -58,6 +62,7 @@ async function run(o: SessionRigOpts, config: Partial<AlRunnerV3Config>) {
     ...o,
     config,
   });
+  before(rig);
   const report = await rig.run();
   const table = tableOf(report, rig);
   const code = [...rig.names].find(([, x]) => x === M)?.[0] ?? "";
@@ -306,6 +311,34 @@ test("a killer that passed alone, and that the walk then measures alone, is no k
   expect(on.line(M)[0]).toStartWith(`${M} error`);
   expect(on.notes.join(" ")).toContain("kill-check-incomplete: ");
 });
+
+// R1201: a failure with BC's stale-record text counts only on a build whose gate record shows the repair, in the check alone
+// and in the two whole pairs. Red: pass `true` or `false` for `this.staleBufferServed` under the mutant in either place.
+for (const served of [true, false]) {
+  const build = (rig: SessionRig): void => {
+    (rig.b as unknown as { staleBufferServed: boolean }).staleBufferServed = served;
+  };
+  const stale = [pass("A1"), fail("A2", `The record ${V3_STALE_BUFFER_TEXT}.`), pass("A3")];
+
+  test(`R1201, repair shown ${served}: a stale-record failure in the check alone`, async () => {
+    const o = only((cu, n) => (isA(cu) ? (n === 2 ? stale : aRows("A2")) : undefined));
+    const on = await run(o, { killCheckAlone: true }, build);
+    expect(on.line(M)).toEqual([`${M} killed A2`]);
+    // not counted, it settles nothing: one whole pair decides
+    expect(on.checks).toHaveLength(served ? 1 : 2);
+    expect(on.stats).toMatchObject({ sent: 1, confirmed: served ? 1 : 0, passed: 0 });
+  });
+
+  test(`R1201, repair shown ${served}: stale-record failures in the two whole pairs`, async () => {
+    const o = only((cu, n) =>
+      isA(cu) ? (n === 1 ? aRows("A2") : n === 2 ? aRows() : stale) : undefined,
+    );
+    const on = await run(o, { killCheckAlone: true }, build);
+    expect(on.line(M)[0]).toStartWith(served ? `${M} killed A2` : `${M} error`);
+    expect(on.checks).toHaveLength(served ? 3 : 2);
+    expect(on.stats.twiceConfirmed).toBe(served ? 1 : 0);
+  });
+}
 
 // One lane, and each kill's own live check in place of the batch after the prefetch.
 // Red: look at the switch in the batch only.

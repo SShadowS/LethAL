@@ -135,6 +135,7 @@ describe("R654 S2: the leg sets", () => {
       "KA", // R1453: a kill checked with its killing test alone
       "CT", // `--changed-tests`
       "BT", // R1591: a baseline test at the time limit
+      "KP", // R1429: an answer's first entries stand
       "K",
     ]);
     expect(v3DefaultLegs({ cdo: true, tables: true })).toEqual([
@@ -167,6 +168,7 @@ describe("R654 S2: the leg sets", () => {
       "KA",
       "CT",
       "BT",
+      "KP",
       "K",
       "D1",
       "D1c",
