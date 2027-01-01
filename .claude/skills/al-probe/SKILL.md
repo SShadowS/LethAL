@@ -119,6 +119,16 @@ codeunit 91504 "<Probe> Install"
 Then drive it with Basic auth against `http://<container>:7048/BC/ODataV4/<ServiceName>_<Proc>?company=...&tenant=default`.
 Credentials are in the gitignored `fixtures/*/lethal.config.local.json` (`bcdev.env`).
 
+## Which test runner you get (BC 28.4)
+
+`bcdev_test_run` uses the developer endpoint's own test run, not Microsoft's runner 130450. It ignores `TestPermissions` and does not
+start `Permissions Mock`: call `Start()` yourself, and prove in the cell that the permission is gone. After `Start()` a denied table
+read did take effect there (2026-12-14, R1242), but a denied execute permission on a codeunit did not (2027-01-01). Under 130450 it did
+(2027-01-01). The cause is not known.
+
+For 130450, run the cells as the baseline of a `lethal run`. Publish the tests app first: `lethal run` does not. That run is a web-service
+session, where BC opens no page, so a cell with a page or a TestPage needs `bcdev_test_run` (R1600).
+
 ## Working example
 
 `scripts/r53-probe/` is a complete, re-runnable one: probe app + `drive.ps1` + a README recording

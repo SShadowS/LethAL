@@ -2388,7 +2388,7 @@ describe("the CLI", () => {
       const bc = { ...p.bc, confirm: { ...p.bc.confirm, inputSha256: sha256Hex(v3Text) } };
       await writeFile(join(root, "v3.json"), v3Text);
       await writeFile(join(root, "bc.json"), JSON.stringify(bc));
-      const out = join(root, "c.json");
+      const out = join(root, "new", "c.json"); // R1593: the folder is made
       expect(
         await confirmMergeFromCli({
           mode: "confirm-merge",

@@ -579,6 +579,42 @@ describe("serveDaemonReusable, the rule alone", () => {
     `${SEQ_HEAD}${INSIDE}, in an earlier test, A_First`,
     (SEQ_HEAD + INSIDE).replace("number sequence", "isolated storage key"),
   );
+  // R1599: edge-fae476988's longer words for that ending, and the one form of the second sentence that a real project met.
+  const PDF = `${INSIDE} that is saved as Pdf`;
+  const THEN = (shape: string, kind = "number sequence 'S'", ran = "B_Opens") =>
+    `${P}an earlier test of this codeunit changed ${kind}, and then ${ran} ran: what the later tests read of it is not measured; no cell of the assumption that served it has ${shape}`;
+  const PAGE = "a page or TestPage operation between the draws and a read";
+  R945["cascade-existing-state"].keeps.push(
+    SEQ_HEAD + PDF,
+    THEN(PAGE),
+    THEN(PAGE, "number sequence 'S'", "Opens A Page"), // a quoted AL name may hold spaces
+  );
+  R945["cascade-existing-state"].closes.push(
+    // al-runner gives these too; no real project met them
+    `${SEQ_HEAD}${PDF}, in an earlier test, A_First`,
+    THEN(`${PDF.replace("; no cell has ", "")} between the draws and a read`),
+    THEN("a page or TestPage operation, in an earlier test, A_First between the draws and a read"),
+    // reworded, cut short, more after it, a storage key, no or two test names
+    `${SEQ_HEAD}${INSIDE} that is saved as Xml`,
+    `${SEQ_HEAD}; no cell has a report run that is saved as Pdf (x)`,
+    `${SEQ_HEAD}${PDF}; and more`,
+    THEN("a page or TestPage operation"),
+    THEN(`${PAGE}; and more`),
+    THEN(PAGE, "isolated storage key 'K'"),
+    THEN(PAGE, "number sequence 'S'", ""),
+    THEN(PAGE, "number sequence 'S'", "B_Opens, C_Opens"),
+    // the same with a test name that holds spaces: the name part must not reach past the name
+    ...[
+      `${PDF.replace("; no cell has ", "")} between the draws and a read`,
+      "a page or TestPage operation, in an earlier test, A First between the draws and a read",
+      "a page or TestPage operation",
+      "a test that did not pass between the draws and a read",
+      `${PAGE}; and more`,
+      `${PAGE}, in an earlier test, A First`,
+    ].map((shape) => THEN(shape, "number sequence 'S'", "Opens A Page")),
+    THEN(PAGE, "number sequence 'S'", "Opens A Page, in an earlier test, A First"),
+    `${SEQ_HEAD}${PDF}, in an earlier test, A First`,
+  );
   // R998 (coord R-998): DO's mutant-phase families, each text measured clean (`/coord/handoff/R-998/probe/`).
   const RR = (m: string) =>
     `${P}RecordRef.${m} on a RecordRef that is not open: BC's error text, and whether Get(RecordId) opens the table of the RecordId, are not pinned (docs/probes-needed.md)`;

@@ -52,7 +52,7 @@ The leg-by-leg tables live in those pre-commitments and are asserted by the ites
 
 The legs:
 
-- R1581, legs SC and EM name BC 28.4.53241.56646, and the other 30 legs do not. Both call .NET. Since edge-aebcadde0,
+- R1581, legs SC and EM name BC 28.4.53241.56646, and the other legs do not. Both call .NET. Since edge-aebcadde0,
   al-runner takes the .NET version of a run from `Microsoft.Dynamics.Nav.Server.runtimeconfig.json` of the very BC build the
   run names, and refuses every .NET call without it. Microsoft has withdrawn the sandbox legs' build (28.0.46665.47126, HTTP
   404), so its file cannot be had. Both legs put the file of 28.4.53241.56646 into caches of their own before a daemon starts,
@@ -797,6 +797,25 @@ The table and the counts were pre-committed in `itest/v3-stopped-alone-leg.ts` b
 - **Warning sets:** `al-runner-v3-serve-flagged-unknown` alone in all three: the daemon serves the baseline of the codeunits that the cross-check does not sample.
 - **When al-runner serves the refused statement,** the first session reads `held` with "the leg has no subject" (R1522, R1577). Give R's test another statement that al-runner refuses.
 - **Not in the leg:** kills by time-out, kills that needed several codeunits, older errors, triggers, deleted tests, another LethAL, and a stop by the time budget. They have unit tests.
+
+### Leg BT: a test that reaches the time limit at baseline (R1591)
+
+**Pre-committed 2027-01-01, before the first run.** The table, the counts and the warning are in `itest/v3-baseline-timeout-leg.ts`. A default itest leg, after CT, and in `V3_GATE_LEGS` from its first day. No baseline file: its table pins every row.
+
+- **What it proves:** LethAL leaves such a test out and goes on, and al-runner really does not run it again. No other leg has a baseline time-out with serve-entries. It is a leg of its own, because SA, TC, TS and CT read `held` once al-runner serves their refused test, and then judge nothing else.
+- **No fixture:** the leg WRITES an invented app (`BT_FILES`, ids 76600-76699) into its scratch folder. One test codeunit: `A`, then `B`, which inserts a row and never ends, then `C`. The time limit is 5 s. On a cold al-runner `A` and `C` took 0 ms of their own (2026-12-31).
+- **`BT-full`:** 17 mutants: 9 killed, 2 survived, 0 no-coverage, 6 error.
+  - `A` kills 5 and `C` kills 4.
+  - The 2 survivors are `unjudged`, reached by `B`.
+  - The 6 errors are "not judged" and name `B`: 4 in a procedure that only `B` calls, 2 in the trigger of a table that only `B` touches.
+- **`BT-resume`:** the same verdicts from the same store. The leg first deletes the 4 verdicts of `Other` and marks the run as unfinished. So 7 rows are carried, the 4 are measured again with the left-out list read from the store, and no baseline process runs.
+- **A left-out test that still runs, with its row hidden** (R1094), gives the right verdicts and costs a whole limit in every request: 5 s in a baseline, 60 s or more with mutants. So the leg reads the time of each request. The first slow one stops the session and fails by name. Slow is 5 s or more at baseline, and 30 s or more in the warm-up and with mutants: half of that phase's own limit (`V3_MUTANT_STOP_MIN_MS`), so it moves with it. The text gives its time and the possible causes: that one, a list that LethAL did not send, or a busy machine. When LethAL itself stopped the run, its own words come first.
+- **Warning sets:** `baseline-timeout-left-out`; in the resume also `resume-baseline-reused` and `resume-reusing-run`.
+- **Time:** 31 and 33 s in two runs of the leg alone (2027-01-01). The baseline waits for the limit twice: once in the cross-check's process, once in the daemon.
+- **R164 does not apply** (ruled 2027-01-01): it speaks of a hang-capable SITE, and here no mutant can hang, because the target has no loop. The endless loop is in a test. Two bounds: at baseline al-runner's limit stops the test after 5 s, and LethAL ends a call after 240 s (10 x 5 s x 3 tests + 90 s). `B` is sent with no mutant. No BC server is used.
+- **An al-runner from before 2026-12-02 fails this leg by name:** it still runs left-out tests, so LethAL leaves none out there. There is no exception for it.
+- **Not in the leg:** two workers, another time limit at the resume, and a test that needs what the left-out one left behind. They have unit tests.
+- **Also not in the leg, and it looks as if it were:** a trigger whose table a passing test touches without hitting the mutated statement (R1433). Here only `B` touches the table, so the leg passes even without that rule (checked 2027-01-01). Its unit test in `orchestrator.test.ts` holds it.
 
 ## `--workers N` (R766 step b)
 

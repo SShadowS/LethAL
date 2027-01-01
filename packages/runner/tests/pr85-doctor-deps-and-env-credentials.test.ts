@@ -902,7 +902,7 @@ describe("R1086 a fake bcdev run holds no credential in its report, events or st
       }),
     );
     const dbPath = testDbPath("lethal.sqlite");
-    const progressOutPath = join(root, "events.ndjson");
+    const progressOutPath = join(root, "new", "events.ndjson"); // R1593: the folder is made
     const parsed: RunCliConfig = {
       mode: "run",
       projectDir,

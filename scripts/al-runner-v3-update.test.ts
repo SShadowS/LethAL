@@ -1,7 +1,7 @@
 // R586 T19 (plan r2 §12, r3 F6, r4 I-3): the v3 update gate with fakes, every outcome both ways.
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import {
   chmod,
   mkdir,
@@ -7305,6 +7305,23 @@ describe("R1258: the gate's own input files (PR-518)", () => {
     expect(v3).toContain("packages/runner/itest/al-runner-v3.tables.baseline.json");
     expect(V3_GATE_INPUT_FILES).toContain("packages/runner/itest/gate-expected.ts");
     expect(V3_GATE_INPUT_FILES).toContain("packages/runner/src/al-runner-v3-contract.ts");
+  });
+
+  // Red: drop the `v3-*` entry, or a fixture's table: a changed table of such a leg then leaves `current` as gated.
+  test("R1595: every file of itest/ that the gate imports, itself or through another, is covered", () => {
+    const itest = join(dirname(import.meta.dir), "packages/runner/itest");
+    const seen = new Set(["al-runner-v3.itest"]);
+    for (const file of seen)
+      for (const [, to] of readFileSync(join(itest, `${file}.ts`), "utf8").matchAll(
+        /\bfrom "\.\/([\w.-]+)"/g,
+      ))
+        if (to !== undefined) seen.add(to);
+    for (const leg of ["v3-baseline-timeout-leg", "v3-lend-leg", "wrapped-fixture"])
+      expect(seen).toContain(leg);
+    const globs = V3_GATE_INPUT_FILES.map((f) => new Bun.Glob(f));
+    expect(
+      [...seen].filter((f) => !globs.some((g) => g.match(`packages/runner/itest/${f}.ts`))),
+    ).toEqual([]);
   });
 
   test("staleCause names missing legs as before, and moved files apart", () => {
