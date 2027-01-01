@@ -527,6 +527,8 @@ describe("R1447: costliest first in a batch's last window only, through a sessio
       early?: boolean;
       moreMutants?: number;
       failAt?: string;
+      /** Runs as the prefetch of `failAt` breaks, before the error. */
+      atFailure?: (x: { root: string; store: ResultsStore; stub: ParStub }) => Promise<void>;
       /** A second file with one procedure, in a batch of its own. */
       secondFile?: boolean;
       testMs?: number;
@@ -598,6 +600,7 @@ describe("R1447: costliest first in a batch's last window only, through a sessio
         lines.push({ text, callsBefore: calls.length });
       if (text.includes("early last blocks")) earlyLines.push(text);
     });
+    const store = new ResultsStore(":memory:");
     if (o.failAt !== undefined) {
       const lanes = stub.lanes.bind(stub);
       stub.lanes = (k: number) => {
@@ -606,7 +609,9 @@ describe("R1447: costliest first in a batch's last window only, through a sessio
           const was = v.prefetchHook;
           v.prefetchHook = async (ids) => {
             await was?.(ids);
-            if (ids.some((id) => procOf.get(id) === o.failAt)) throw new Error("the lane broke");
+            if (!ids.some((id) => procOf.get(id) === o.failAt)) return;
+            await o.atFailure?.({ root, store, stub });
+            throw new Error("the lane broke");
           };
         }
         return views;
@@ -616,7 +621,7 @@ describe("R1447: costliest first in a batch's last window only, through a sessio
     let error: unknown;
     let report: SessionReport | undefined;
     try {
-      report = await session(root, stub, { workers: 2, ...cfg }, events);
+      report = await session(root, stub, { workers: 2, store, ...cfg }, events);
     } catch (err) {
       error = err;
     } finally {
@@ -631,6 +636,7 @@ describe("R1447: costliest first in a batch's last window only, through a sessio
       report,
       error,
       count,
+      procOf,
       scored: scoredOrder(events),
       manifest: scoredOrder(one),
     };
@@ -699,11 +705,53 @@ describe("R1447: costliest first in a batch's last window only, through a sessio
     expect(on.packs[1]).toBe("P1+P2"); // the blocks after it still pack
   });
 
-  // The cost of the early start: its results wait for the window before. An error throws them away, a stop signal does not.
-  test("early last blocks: an error in the window before throws the early block's finished results away", async () => {
-    const r = await run([1, 14, 1, 9, 2], ["P1", "P2"], {}, { early: true, failAt: "P1" });
-    expect(r.order[0]).toBe("P4");
-    expect(r.scored).toEqual([]);
+  // The cost of the early start: its results wait for the window before, so a crash loses them (a stop signal keeps them:
+  // R1426's test in r766-parallel-v3). The store is copied while the run still goes on, as a killed process leaves it.
+  // Red: write a record before its turn in manifest order.
+  test("early last blocks: a crash while an early block waits stores nothing of it, and a resume gives every mutant one row, as a whole run does", async () => {
+    const sizes = [1, 14, 1, 9, 2];
+    let crash: { root: string; bytes: Uint8Array; ran: string[] } | undefined;
+    const broken = await run(
+      sizes,
+      ["P1", "P2"],
+      {},
+      {
+        early: true,
+        failAt: "P2",
+        atFailure: async ({ root, store, stub }) => {
+          // P2 and P4 go to two lanes: wait until P4's lane has nothing left to start, then a little for its last mutant
+          for (let i = 0, was = -1; i < 50 && was !== stub.activations.length; i++) {
+            was = stub.activations.length;
+            await ticks(20);
+          }
+          const ran = stub.activations.map((a) => a.mutant);
+          crash = { root, bytes: store.db.serialize(), ran };
+        },
+      },
+    );
+    if (crash === undefined) throw new Error("the run never reached P2");
+    const of = (p: string) => [...broken.procOf].filter(([, v]) => v === p).map(([k]) => k);
+    expect(broken.order.slice(0, 2)).toEqual(["P4", "P1"]);
+    expect(crash.ran).toEqual(expect.arrayContaining(of("P4"))); // the premise: every mutant of P4 had run
+    const path = join(crash.root, "crashed.sqlite");
+    await Bun.write(path, crash.bytes);
+    const store = new ResultsStore(path);
+    try {
+      const rows = store.db.query("SELECT mutant_code AS c FROM mutants").all() as { c: string }[];
+      expect(rows.map((r) => r.c).sort()).toEqual(of("P1").sort());
+      const stub = new ParStub({
+        procOf: broken.procOf,
+        procs: sizes.map((_, i) => `P${i + 1}`),
+      });
+      const resumed = await session(crash.root, stub, { store, resume: "last" });
+      expect(resumed.resumedFrom?.carriedMutants).toBe(rows.length);
+      const whole = await run(sizes, ["P1", "P2"], {}, { early: true });
+      expect(whole.report?.mutants.length).toBe(broken.procOf.size);
+      expect(verdicts(resumed)).toEqual(verdicts(whole.report));
+      expect(new Set(resumed.mutants.map((m) => m.mutantCode)).size).toBe(resumed.mutants.length);
+    } finally {
+      store.close();
+    }
   });
 
   test("R1463: a block with a known hang goes first in the last window; the records' order and the verdicts stay", async () => {
