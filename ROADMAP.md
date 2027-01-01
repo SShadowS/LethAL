@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**37 of 1570 records have work left (`tracked: PR-NNN` names the coord task).**
+**37 of 1571 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -1618,6 +1618,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1604** · al-runner v3: the check after a kept refusal could be used up by an answer that held no row to compare · [R1604.md](docs/roadmap/R1604.md) · tracked: PR-1058
 - **R1605** · al-runner v3: running only the single tests that reach a mutant saves no more than leaving out whole test codeunits once it is made safe, and it loses kills when it is not · [R1605.md](docs/roadmap/R1605.md) · closed 2027-01-01 — priced and not built: with its safety rules it gains no more than whole codeunits…
 - **R1611** · al-runner v3: the close reason `kept-refusal-drift` has two meanings in the events, and only one of them is drift · [R1611.md](docs/roadmap/R1611.md) · tracked: PR-1067
+- **R1612** · al-runner v3: on an empty page opened with a one-value filter, Rec stays blank where BC fills it, so a kill or a survivor in such page code can be wrong · [R1612.md](docs/roadmap/R1612.md) · closed 2027-01-01 — a limit of al-runner, known upstream…
 
 ---
 
