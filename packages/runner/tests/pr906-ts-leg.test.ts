@@ -8,7 +8,7 @@ import {
   type TsSession,
   judgeTwoStepsLeg,
 } from "../itest/v3-two-steps-leg";
-import { type V3StepRecord, stepOneOf } from "../src/al-runner-v3-two-steps";
+import { type V3StepRecord, stepsOf } from "../src/al-runner-v3-two-steps";
 import type { TestMethodRef } from "../src/backend";
 import { testKeyOf } from "../src/selection";
 import { newKillLedger, orderCoveringTests } from "../src/test-order";
@@ -121,7 +121,7 @@ describe("PR-906: leg TS", () => {
         newKillLedger(),
         breadth,
       );
-      const first = stepOneOf(order, { oneShot: () => false, perTest: () => false });
+      const first = stepsOf(2, order, { oneShot: () => false, perTest: () => false })?.[0];
       return first === undefined ? "whole" : [...first].map((cu) => "ABCDE"[cu - 76350]).join("");
     };
     const want: Record<string, string> = { EndIt: "DE", KilledByTail: "BA" };

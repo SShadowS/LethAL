@@ -66,8 +66,16 @@ const generator = (seed: number) => {
   };
 };
 
-/** One random session in both modes. Every test covers every mutant, so the walk's order is by name and step 1 is A and B. */
-async function session(seed: number, density: number) {
+/**
+ * One random session in both modes. Every test covers every mutant, so the walk's order is by name and step 1 is A and B.
+ * `killersIn`: a confirmed kill in one of the first so many codeunits can leave the rest out.
+ */
+async function session(
+  seed: number,
+  density: number,
+  steps: 2 | "doubling",
+  killersIn: number,
+) {
   const next = generator(seed * 7919);
   const count = 4 + Math.floor(next() * 3);
   const cus = Array.from({ length: count }, (_, i): TestCu => {
@@ -88,7 +96,7 @@ async function session(seed: number, density: number) {
   // in some sessions A or B also fails unmutated when a kill is checked, so no kill of its is confirmed
   const broken = next() < 0.2 ? cus[Math.floor(next() * 2)]?.name : undefined;
 
-  const run = async (prefetchSteps?: 2) => {
+  const run = async (prefetchSteps?: 2 | "doubling") => {
     const rig = await v3SessionRig({
       procedures: 9,
       lanes: 2,
@@ -102,14 +110,14 @@ async function session(seed: number, density: number) {
     return { rig, table: tableOf(await rig.run(), rig) };
   };
   const off = await run();
-  const on = await run(2);
+  const on = await run(steps);
   const ends = [...on.rig.b.prefetchStepRecords()].map(([id, s]) => ({
     m: on.rig.names.get(id) ?? id,
     end: s.end,
   }));
   const confirmable = (m: string): boolean =>
     cus
-      .slice(0, 2)
+      .slice(0, killersIn)
       .some((cu) => cu.name !== broken && cu.tests.some((t) => plan.get(`${m}|${t}`) === "kill"));
   return {
     off: off.table,
@@ -121,15 +129,17 @@ async function session(seed: number, density: number) {
 }
 
 // few odd answers, so that kills in step 1 count; then many, so that requests are cut again and again
-for (const [density, from, seeds, least] of [
-  [0.12, 100, 4, 20],
-  [0.35, 200, 4, 20],
+for (const [steps, killersIn, density, from, seeds, least] of [
+  [2, 2, 0.12, 100, 4, 20],
+  [2, 2, 0.35, 200, 4, 20],
+  ["doubling", 6, 0.12, 300, 4, 20],
+  ["doubling", 6, 0.35, 400, 4, 20],
 ] as const)
-  test(`${seeds} random sessions, a share of ${density} of the answers is no plain pass: two steps give today's table`, async () => {
+  test(`${seeds} random sessions, a share of ${density} of the answers is no plain pass: steps ${steps} give today's table`, async () => {
     let sent = 0;
     let leftOut = 0;
     for (let seed = from; seed < from + seeds; seed++) {
-      const s = await session(seed, density);
+      const s = await session(seed, density, steps, killersIn);
       expect({ seed, table: s.on }).toEqual({ seed, table: s.off });
       expect(s.off).toHaveLength(63);
       expect({ seed, unconfirmed: s.leftOut.filter((m) => !s.confirmable(m)) }).toEqual({

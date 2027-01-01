@@ -82,6 +82,7 @@ import {
   type VerdictSwitchState,
   verdictSwitchTags,
 } from "./al-runner-v3-switches";
+import type { V3PrefetchSteps } from "./al-runner-v3-two-steps";
 import {
   type AppJsonPathChange,
   caseChangeText,
@@ -21506,7 +21507,7 @@ async function runMutantsParallel(
       /** PR-592: the split look-ahead in windows (`LETHAL_V3_LOOKAHEAD`; Infinity: no bound); absent: 1. */
       lookAheadWindows?: () => number;
       /** R1453: the two-step send (`LETHAL_V3_PREFETCH_STEPS`), or undefined = off. Only a packed prefetch uses it. */
-      prefetchSteps?: () => 2 | "count" | undefined;
+      prefetchSteps?: () => V3PrefetchSteps | undefined;
       /** PR-644: TEST-ONLY window cap a lane, in test methods (`LETHAL_V3_TEST_WINDOW_METHODS`); undefined: production. */
       testWindowMethods?: () => number | undefined;
       /** PR-241: the entries a unit's plans would send. */
