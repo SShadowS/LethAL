@@ -1,13 +1,14 @@
 /**
- * PR-906, leg TS (R1453): the two-step send (`LETHAL_V3_PREFETCH_STEPS`) on a real al-runner. The same invented app runs twice
- * on the same build, with the switch unset (`TS-off`) and with `2` (`TS-2`). The leg WRITES the app into its scratch folder,
- * as leg SR does, so there is no `fixtures/` project. Spec: `docs/superpowers/specs/2026-12-16-pr906-two-step-send.md`,
- * section 8. Every figure here was derived by hand from the sources below, before the first run.
+ * PR-906, leg TS (R1453): the send in steps (`LETHAL_V3_PREFETCH_STEPS`) on a real al-runner. The same invented app runs three
+ * times on the same build: with the switch unset (`TS-off`), with `2` (`TS-2`) and with `doubling` (`TS-doubling`). The leg
+ * WRITES the app into its scratch folder, as leg SR does, so there is no `fixtures/` project. Spec:
+ * `docs/superpowers/specs/2026-12-16-pr906-two-step-send.md`, section 8. Every figure here was derived by hand from the
+ * sources below, before the first run.
  */
 import type { V3StepRecord } from "../src/al-runner-v3-two-steps";
 
 export const V3_TS_LEG = "TS";
-export const TS_SESSIONS = ["TS-off", "TS-2"] as const;
+export const TS_SESSIONS = ["TS-off", "TS-2", "TS-doubling"] as const;
 export const TS_IDS = { selectorId: 76349, controlId: 76348, tableId: 76347 } as const;
 /**
  * Only packed requests go in two steps. A mutant takes one entry a covering test codeunit and one for its echo, so at 8 no
@@ -54,6 +55,7 @@ ${body}
     local procedure CallAll()
     begin
         Logic.KilledByA(2);
+        Logic.KilledByB(2);
         Logic.KilledByD(2);
         Logic.KilledByNone(2);
         Logic.FormatLength(2);
@@ -90,6 +92,11 @@ codeunit 76300 "Steps Logic"
     procedure KilledByA(N: Integer): Integer
     begin
         exit(N * 3);
+    end;
+
+    procedure KilledByB(N: Integer): Integer
+    begin
+        exit(N * 7);
     end;
 
     procedure KilledByD(N: Integer): Integer
@@ -204,6 +211,14 @@ codeunit 76301 "Steps State"
     "B",
     `${callsAll("B")}
     [Test]
+    procedure B3_KilledByB()
+    begin
+        CallAll();
+        if Logic.KilledByB(2) <> 14 then
+            Error('KilledByB(2) must be 14');
+    end;
+
+    [Test]
     procedure B4_Refused()
     begin
         // Refused at every baseline, so a mutant's run of this codeunit is cut here, and B5 runs alone.
@@ -284,16 +299,22 @@ codeunit 76301 "Steps State"
 
 /**
  * One mutant: its procedure, its operator (without `lethal.`), the test that kills it (absent: it survives) and, where four
- * test codeunits cover it, what two steps do: `left-out` or `sent`, and how many left-out codeunits then run live.
+ * test codeunits cover it, what steps do: `left-out` or `sent`, and how many left-out codeunits then run live. Both are the
+ * same for `2` and `doubling`. What differs is the record's `rest`: with `2` it always holds 2 codeunits; `doubling` sends one
+ * codeunit first, so it holds 3, or 2 where the kill came with the second step (`doublingRest`).
  */
 export interface TsRow {
   readonly procedure: string;
   readonly operator: string;
   readonly killedBy?: string;
-  readonly step2?: { readonly end: "left-out" | "sent"; readonly live: number };
+  readonly step2?: {
+    readonly end: "left-out" | "sent";
+    readonly live: number;
+    readonly doublingRest: 2 | 3;
+  };
 }
-const LEFT_OUT = { end: "left-out", live: 0 } as const;
-const SENT = { end: "sent", live: 0 } as const;
+const LEFT_OUT = { end: "left-out", live: 0, doublingRest: 3 } as const;
+const SENT = { end: "sent", live: 0, doublingRest: 3 } as const;
 const rows = (
   procedure: string,
   operators: readonly string[],
@@ -303,11 +324,17 @@ const BODY = ["empty-block", "return-value"] as const;
 const SUM = [...BODY, "swap-additive", "delete-additive-right"] as const;
 const FLAG = ["empty-block", "remove-assignment", "flip-boolean-literal"] as const;
 
-/** Step 1 is A and B, but for `EndIt`: D and E, whose tests are the narrowest. The 31 mutants: 23 killed, 8 survive. 18 can go in two steps: step 2 is left out for 4 and sent for 14; 2 codeunits run live. */
+/**
+ * With `2`, step 1 is A and B, but for `EndIt`: D and E, whose tests are the narrowest. With `doubling` it is the first of the
+ * walk alone: A, but D for `EndIt` and B for `KilledByTail`. The 33 mutants: 25 killed, 8 survive. 20 can go in steps: the
+ * later steps are left out for 6 and sent for 14; 2 codeunits run live.
+ */
 export const TS_TABLE: readonly TsRow[] = [
   ...rows("FillOne", SUM, { killedBy: "A3_Fillers" }),
   ...rows("FillTwo", SUM, { killedBy: "A3_Fillers" }),
   ...rows("KilledByA", BODY, { killedBy: "A4_KilledByA", step2: LEFT_OUT }),
+  // B3 calls everything, so A2 goes before it: with `doubling` the kill comes with the second step.
+  ...rows("KilledByB", BODY, { killedBy: "B3_KilledByB", step2: { ...LEFT_OUT, doublingRest: 2 } }),
   ...rows("KilledByD", BODY, { killedBy: "D3_KilledByD", step2: SENT }),
   ...rows("KilledByNone", BODY, { step2: SENT }),
   // 2 - 2 is 0, so an empty body and `exit(0)` change nothing.
@@ -321,7 +348,7 @@ export const TS_TABLE: readonly TsRow[] = [
   ...rows("CThenA", ["empty-block"], { killedBy: "C4_CThenA", step2: SENT }),
   ...rows("CThenA", ["return-value", "conditional-boundary"], {
     killedBy: "C4_CThenA",
-    step2: { end: "left-out", live: 1 },
+    step2: { ...LEFT_OUT, live: 1 },
   }),
   // B5 runs alone, after B's refused test, so no prefetch holds its row.
   ...rows("KilledByTail", BODY, { killedBy: "B5_KilledByTail", step2: SENT }),
@@ -348,7 +375,7 @@ export interface TsSession {
 const keyOf = (procedure: string, operator: string): string => `${procedure} ${operator}`;
 
 /**
- * Each session against `TS_TABLE`, then the step records: none with the switch unset, exactly the table's with `2`. Pure.
+ * Each session against `TS_TABLE`, then the step records: none with the switch unset, else exactly the table's. Pure.
  * Never drop the records: three live breaks of the send (2026-12-17) moved no verdict and showed only there.
  */
 export function judgeTwoStepsLeg(
@@ -381,15 +408,15 @@ export function judgeTwoStepsLeg(
           `TS: ${s} ${key} (${m.mutantCode}) is ${is}; pre-committed ${by === undefined ? "survived" : `killed by ${by}`}`,
         );
       const r = records.get(m.mutantCode);
-      const step2 = s === "TS-2" ? row?.step2 : undefined;
+      const step2 = s === "TS-off" ? undefined : row?.step2;
       const said =
         r === undefined
           ? "no record"
-          : `${r.end}, live ${r.live}, sent again ${r.retries}, failed kill checks ${r.checksFailed}`;
+          : `${r.end}, live ${r.live}, sent again ${r.retries}, failed kill checks ${r.checksFailed}, later codeunits ${r.rest.size}`;
       const planned =
         step2 === undefined
           ? "no record"
-          : `${step2.end}, live ${step2.live}, sent again 0, failed kill checks 0`;
+          : `${step2.end}, live ${step2.live}, sent again 0, failed kill checks 0, later codeunits ${s === "TS-2" ? 2 : step2.doublingRest}`;
       if (said !== planned)
         fails.push(`TS: ${s} ${key} (${m.mutantCode}): ${said}; pre-committed ${planned}`);
     }

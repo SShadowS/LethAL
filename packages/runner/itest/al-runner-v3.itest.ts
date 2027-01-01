@@ -319,6 +319,7 @@ import {
   TS_FILES,
   TS_IDS,
   TS_PACK_ENTRIES,
+  type TS_SESSIONS,
   type TsSession,
   V3_TS_LEG,
   judgeTwoStepsLeg,
@@ -2922,8 +2923,9 @@ async function legBT(scratch: string): Promise<void> {
 }
 
 /**
- * PR-906, leg TS (R1453): the two-step send on a real al-runner, unset and `2` on the same build (`v3-two-steps-leg.ts`). Two
- * workers, because only packed requests go in two steps. No figure depends on whether lane 1 starts in time.
+ * PR-906, leg TS (R1453): the send in steps on a real al-runner, unset, `2` and `doubling` on the same build
+ * (`v3-two-steps-leg.ts`). Two workers, because only packed requests go in steps. No figure depends on whether lane 1 starts
+ * in time.
  */
 async function legTS(scratch: string): Promise<void> {
   for (const [path, text] of Object.entries(TS_FILES)) {
@@ -2934,7 +2936,7 @@ async function legTS(scratch: string): Promise<void> {
   const testDir = join(scratch, "tests");
   const packagesDir = await microsoftDeps(scratch);
   const run = async (
-    name: "TS-off" | "TS-2",
+    name: (typeof TS_SESSIONS)[number],
     more: Pick<AlRunnerV3Config, "prefetchSteps">,
   ): Promise<TsSession & { readonly r: SessionReport }> => {
     const dir = join(scratch, name);
@@ -2965,16 +2967,18 @@ async function legTS(scratch: string): Promise<void> {
   };
   const off = await run("TS-off", {});
   const on = await run("TS-2", { prefetchSteps: 2 });
-  const fails = judgeTwoStepsLeg({ "TS-off": off, "TS-2": on });
+  const doubling = await run("TS-doubling", { prefetchSteps: "doubling" });
+  const fails = judgeTwoStepsLeg({ "TS-off": off, "TS-2": on, "TS-doubling": doubling });
   for (const f of fails) console.log(`    - ${f}`);
   const [first] = fails;
   if (first !== undefined) throw new LegFailure(first);
   const oracle = join(scratch, "ts-off.report.json");
   await writeFile(oracle, `${JSON.stringify(off.r, null, 2)}\n`);
   await assertPerMutant(on.r, oracle, "TS-2 vs TS-off");
+  await assertPerMutant(doubling.r, oracle, "TS-doubling vs TS-off");
   const ends = [...on.records.values()].map((s) => s.end);
   console.log(
-    `  TS: ${on.mutants.length} mutants, both sessions equal; step 2 left out for ${ends.filter((e) => e === "left-out").length} and sent for ${ends.filter((e) => e === "sent").length}, as pre-committed`,
+    `  TS: ${on.mutants.length} mutants, the three sessions equal; with 2 and with doubling the later steps were left out for ${ends.filter((e) => e === "left-out").length} and sent for ${ends.filter((e) => e === "sent").length}, as pre-committed`,
   );
 }
 

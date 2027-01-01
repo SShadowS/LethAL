@@ -20,32 +20,40 @@ const mutants: readonly TsMutant[] = TS_TABLE.map((t, i) => ({
   verdict: t.killedBy === undefined ? "survived" : "killed",
   ...(t.killedBy !== undefined ? { killingTest: `Steps Tests.${t.killedBy}` } : {}),
 }));
-const records = new Map<string, V3StepRecord>(
-  TS_TABLE.flatMap((t, i) =>
-    t.step2 === undefined
-      ? []
-      : [
-          [
-            `M${i}`,
-            {
-              batch: 1,
-              mutantId: `M${i}`,
-              rest: new Set([76352, 76353]),
-              end: t.step2.end,
-              scored: true,
-              live: t.step2.live,
-              liveMs: 0,
-              retries: 0,
-              checksFailed: 0,
-            },
-          ] as const,
-        ],
-  ),
-);
-const judge = (two: Partial<TsSession>, off: Partial<TsSession> = {}) =>
+const recordsOf = (rest: (step2: NonNullable<(typeof TS_TABLE)[number]["step2"]>) => number) =>
+  new Map<string, V3StepRecord>(
+    TS_TABLE.flatMap((t, i) =>
+      t.step2 === undefined
+        ? []
+        : [
+            [
+              `M${i}`,
+              {
+                batch: 1,
+                mutantId: `M${i}`,
+                rest: new Set([76353, 76352, 76351].slice(0, rest(t.step2))),
+                end: t.step2.end,
+                scored: true,
+                live: t.step2.live,
+                liveMs: 0,
+                retries: 0,
+                checksFailed: 0,
+              },
+            ] as const,
+          ],
+    ),
+  );
+const records = recordsOf(() => 2);
+const fine = recordsOf((s) => s.doublingRest);
+const judge = (
+  two: Partial<TsSession>,
+  off: Partial<TsSession> = {},
+  doubling: Partial<TsSession> = {},
+) =>
   judgeTwoStepsLeg({
     "TS-off": { mutants, records: new Map(), ...off },
     "TS-2": { mutants, records, ...two },
+    "TS-doubling": { mutants, records: fine, ...doubling },
   });
 const at = (procedure: string): number => TS_TABLE.findIndex((t) => t.procedure === procedure);
 const edited = (i: number, more: Partial<TsMutant>): readonly TsMutant[] =>
@@ -57,17 +65,18 @@ const withRecord = (i: number, more: Partial<V3StepRecord>) => {
 };
 
 describe("PR-906: leg TS", () => {
-  test("the table as written passes, and its totals are the ones in the spec", () => {
+  test("the table as written passes, and its totals are the ones on the gate's page", () => {
     expect(judge({})).toEqual([]);
     const count = (f: (t: (typeof TS_TABLE)[number]) => boolean) => TS_TABLE.filter(f).length;
-    expect(TS_TABLE).toHaveLength(31);
-    expect(count((t) => t.killedBy !== undefined)).toBe(23);
-    expect(count((t) => t.step2?.end === "left-out")).toBe(4);
+    expect(TS_TABLE).toHaveLength(33);
+    expect(count((t) => t.killedBy !== undefined)).toBe(25);
+    expect(count((t) => t.step2?.end === "left-out")).toBe(6);
     expect(count((t) => t.step2?.end === "sent")).toBe(14);
+    expect(count((t) => t.step2?.doublingRest === 2)).toBe(2);
     expect(TS_TABLE.reduce((n, t) => n + (t.step2?.live ?? 0), 0)).toBe(2);
   });
 
-  test("a mutant that is missing, another verdict and another killing test fail in either session", () => {
+  test("a mutant that is missing, another verdict and another killing test fail in each session", () => {
     const i = at("KilledByD");
     for (const bad of [
       mutants.slice(1),
@@ -77,6 +86,9 @@ describe("PR-906: leg TS", () => {
     ]) {
       expect(judge({ mutants: bad })).toEqual([expect.stringMatching(/^TS: TS-2 /)]);
       expect(judge({}, { mutants: bad })).toEqual([expect.stringMatching(/^TS: TS-off /)]);
+      expect(judge({}, {}, { mutants: bad })).toEqual([
+        expect.stringMatching(/^TS: TS-doubling /),
+      ]);
     }
   });
 
@@ -92,12 +104,21 @@ describe("PR-906: leg TS", () => {
       expect(judge({ records: withRecord(i, more) })).toEqual([
         expect.stringMatching(/^TS: TS-2 KilledByA empty-block .*pre-committed left-out, live 0/),
       ]);
-    expect(judge({ records: new Map() })).toHaveLength(18);
-    expect(judge({}, { records })).toHaveLength(18);
+    expect(judge({ records: new Map() })).toHaveLength(20);
+    expect(judge({}, { records })).toHaveLength(20);
+  });
+
+  // `end` and `live` are the same for both values, so only the later codeunits tell one from the other. Red: drop them from
+  // the judge, or let a session of one value run with the other.
+  test("a session that ran with the other value's steps fails", () => {
+    expect(judge({ records: fine })).toHaveLength(18);
+    expect(judge({}, {}, { records })).toHaveLength(18);
+    const [first] = judge({}, {}, { records });
+    expect(first).toMatch(/^TS: TS-doubling KilledByA .*codeunits 2; pre-committed .*codeunits 3$/);
   });
 
   // The real order on the coverage that the AL text gives: the narrowest test first, then the name.
-  test("step 1 of each procedure is the one the table was derived with", () => {
+  test("the steps of each procedure are the ones the table was derived with", () => {
     const calls = (body: string): string[] =>
       [...body.matchAll(/(?:Logic|State)\.(\w+)\(/g)].flatMap((m) => m[1] ?? []);
     const covers: { ref: TestMethodRef; procedures: Set<string> }[] = [];
@@ -114,22 +135,25 @@ describe("PR-906: leg TS", () => {
         });
     }
     const breadth = new Map(covers.map((c) => [testKeyOf(c.ref), c.procedures.size]));
-    const stepOne = (procedure: string): string => {
+    const stepsIn = (steps: 2 | "doubling", procedure: string): string => {
       const order = orderCoveringTests(
         covers.filter((c) => c.procedures.has(procedure)).map((c) => c.ref),
         { procedureName: procedure, codeunitId: 76300 } as never,
         newKillLedger(),
         breadth,
       );
-      const first = stepsOf(2, order, { oneShot: () => false, perTest: () => false })?.[0];
-      return first === undefined ? "whole" : [...first].map((cu) => "ABCDE"[cu - 76350]).join("");
+      const all = stepsOf(steps, order, { oneShot: () => false, perTest: () => false });
+      if (all === undefined) return "whole";
+      return all.map((s) => [...s].map((cu) => "ABCDE"[cu - 76350]).join("")).join(" ");
     };
-    const want: Record<string, string> = { EndIt: "DE", KilledByTail: "BA" };
+    const two: Record<string, string> = { EndIt: "DE AC", KilledByTail: "BA CD" };
+    const fine: Record<string, string> = { EndIt: "D E AC", KilledByTail: "B A CD" };
     for (const { procedure, step2 } of TS_TABLE)
-      expect([procedure, stepOne(procedure)]).toEqual([
-        procedure,
-        step2 === undefined ? "whole" : (want[procedure] ?? "AB"),
-      ]);
+      expect([procedure, stepsIn(2, procedure), stepsIn("doubling", procedure)]).toEqual(
+        step2 === undefined
+          ? [procedure, "whole", "whole"]
+          : [procedure, two[procedure] ?? "AB CD", fine[procedure] ?? "A B CD"],
+      );
   });
 
   // The table was derived from these sources by hand, so an edit needs a new derivation. R1522 changed only the statement that
