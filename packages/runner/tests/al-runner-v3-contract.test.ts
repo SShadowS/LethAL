@@ -62,6 +62,7 @@ import {
   leastBusyCore,
   parseAllowedCores,
   runV3ContractProbe as runV3ContractProbeRaw,
+  runsLeftOutTests,
   v3ContractRefusals,
   v3DefectWarnings,
   v3DefectsGone,
@@ -5027,6 +5028,28 @@ describe("R1201: stale-buffer-served", () => {
       "",
     ])
       expect(beforeStaleBufferFix(v), v).toBe(false);
+  });
+
+  // Red: `<=` for the date, drop the alpha compare, read the release alpha.16 as older, or read an unknown line as newer.
+  test("R1433: which builds still run a test they are told to leave out", () => {
+    for (const v of [
+      "al-runner 3.0.0-alpha.12 (d4bc8d3a5)",
+      "al-runner 3.0.0-alpha.15+edge.20261230 (000000000)",
+      "al-runner 3.0.0-alpha.16+edge.20261201 (000000000)",
+      "al-runner 3.0.0-alpha.16+local.1 (000000000)",
+      "al-runner (000000000)",
+      "",
+    ])
+      expect(runsLeftOutTests(v), v).toBe(true);
+    for (const v of [
+      "al-runner 3.0.0-alpha.16+main.20261202 (000000000)",
+      "al-runner 3.0.0-alpha.16 (000000000)",
+      "al-runner 3.0.0-alpha.17+edge.20261101 (000000000)",
+      "al-runner 3.0.0-beta.1 (000000000)",
+      "al-runner 3.0.0 (000000000)",
+      "al-runner 3.1.2 (000000000)",
+    ])
+      expect(runsLeftOutTests(v), v).toBe(false);
   });
 
   test("a pass is BC's answer on every build: no line", () => {

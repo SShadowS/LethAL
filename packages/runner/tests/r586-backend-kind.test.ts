@@ -99,6 +99,8 @@ const CLASSIFIED: Readonly<Record<string, Readonly<Record<string, string>>>> = {
     // PR-479: the collapse is gone; v3 is named, and every other kind keeps its own name.
     'caps.kind === "al-runner-v3"': "v3",
     'caps.kind === "al-runner-v3" // PR-556 v3Settings: recorded for a v3 run only': "v3",
+    // R1433: only al-runner v3 says what a test had run before its time limit.
+    'caps.kind === "al-runner-v3" &&': "v3",
     'if (caps.kind === "al-runner-v3" && workers > 1) {': "v3",
     'if (kind !== "al-runner-v3") return undefined;': "v3",
     // R1427: a table no baseline test reached is told apart on v3 only.

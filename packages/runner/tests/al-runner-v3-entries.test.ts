@@ -439,7 +439,11 @@ function fakeOneShot(
             },
           ]
         : rows(m, cu, -1, -1);
-    const asked = source.filter((r) => only === null || r.method === only[2]);
+    // R1433: `--exclude-test-exact Codeunit<id>.<method>` leaves out exactly that test (measured 2026-12-31).
+    const gone = argv.flatMap((a, i) => (a === "--exclude-test-exact" ? [argv[i + 1]] : []));
+    const asked = source.filter(
+      (r) => (only === null || r.method === only[2]) && !gone.includes(`Codeunit${cu}.${r.method}`),
+    );
     const tests = asked.map((r) => ({
       codeunit: cu,
       method: r.method,
@@ -658,7 +662,11 @@ function fakeServe(script: ServeScript = {}) {
             for (const e of entries) {
               const m = String((e.resources as Record<string, string>)["active-mutant.txt"]);
               const cu = cuOf(e.test);
-              const rs = picked(cu, e.test, e.excludeTests, rowsOf(m, cu, e.excludeTests));
+              // R1433: an entry's `excludeTestsExact` leaves out exactly the named tests (measured 2026-12-31).
+              const exact = (e.excludeTestsExact as string[] | undefined) ?? [];
+              const rs = picked(cu, e.test, e.excludeTests, rowsOf(m, cu, e.excludeTests)).filter(
+                (r) => !exact.includes(`Codeunit${cu}.${r.method}`),
+              );
               for (const r of rs) lines.push(testLine(cu, r, String(e.id)));
               // PR-885: as every build from 2dc353892 on answers
               const resourcesHash = resourcesDigest(e.resources as Record<string, string>);
@@ -677,8 +685,11 @@ function fakeServe(script: ServeScript = {}) {
               .filter((x): x is string => x !== undefined)
               .map(Number);
             for (const cu of script.batchCus ?? present) {
+              const exact = (body.excludeTestsExact as string[] | undefined) ?? []; // R1433
               const rs = rowsOf(onDisk, cu).filter(
-                (r) => !out.some((x) => `Codeunit${cu}.${r.method}`.toLowerCase().includes(x)),
+                (r) =>
+                  !out.some((x) => `Codeunit${cu}.${r.method}`.toLowerCase().includes(x)) &&
+                  !exact.includes(`Codeunit${cu}.${r.method}`),
               );
               if (rs.length === 0) continue;
               selected.add(cu);
@@ -697,7 +708,10 @@ function fakeServe(script: ServeScript = {}) {
           } else {
             const cu = cuOf(body.test);
             selected = new Set([cu]);
-            const rs = picked(cu, body.test, body.excludeTests, rowsOf(onDisk, cu));
+            const exact = (body.excludeTestsExact as string[] | undefined) ?? []; // R1433
+            const rs = picked(cu, body.test, body.excludeTests, rowsOf(onDisk, cu)).filter(
+              (r) => !exact.includes(`Codeunit${cu}.${r.method}`),
+            );
             for (const r of rs) lines.push(testLine(cu, r));
             count(rs);
             if (asksCoverage) {
@@ -837,6 +851,8 @@ async function rig(opts: RigOpts = {}): Promise<Rig> {
     opts.now,
   );
   (b as unknown as { pairBatch: boolean }).pairBatch = opts.pairBatch === true;
+  // As `status()` leaves it in a session (R1433 reads the version).
+  Object.assign(b, { build: { version: "al-runner 3.0.0 (000000000)", binarySha256: "0" } });
   b.useBuildSymbols([]);
   b.useDiscoveredTests(suite);
   b.useSessionTests(suite);
@@ -6053,6 +6069,317 @@ describe("R786: the serve-entries DEFAULT falls back on a warm-up row R612 refus
     const err = await r.b.sendKillPair("M0001", ref("A")).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(AlRunnerV3ServeFallbackWarmupError);
     expect(seen).toEqual([]);
+  });
+});
+
+// R1433's "later" part: a test that runs out of time without a mutant is left out of everything sent to al-runner after
+// the first baseline, and its codeunit's baseline runs once more without it. The run goes on.
+describe("R1433: a test that times out at baseline is left out, and the run goes on", () => {
+  const SUITE_MID = [ref("A"), ref("B"), ref("BB"), ref("C", CU2), ref("D", CU2)];
+  /** Every test passes; `slow` names the tests that never end, with or without a mutant. */
+  const withSlow =
+    (...slow: readonly string[]): RowsFn =>
+    (_m, cu) =>
+      SUITE_MID.filter((t) => t.codeunitId === cu).map(({ method }) =>
+        slow.includes(method)
+          ? { method, status: "error" as const, notRun: true, message: TIMEOUT_1S }
+          : { method, status: "pass" as const },
+      );
+  /** The session's order: the whole baseline, then the second run, both inside the baseline phase. */
+  const twoBaselines = async (r: Rig) => {
+    r.b.baselinePhase(true);
+    try {
+      await r.b.activate(null);
+      const first: TestVerdict[] = [];
+      for (const t of SUITE_MID) first.push(await r.b.run(t, OPTS));
+      const second = r.b.leaveOutTimeouts(OPTS.timeoutMs);
+      const again: TestVerdict[] = [];
+      for (const t of SUITE_MID)
+        if (
+          second.again.has(t.codeunitId) &&
+          !second.leftOut.includes(`Codeunit${t.codeunitId}.${t.method}`)
+        )
+          again.push(await r.b.run(t, OPTS));
+      return { first, second, again };
+    } finally {
+      r.b.baselinePhase(false);
+    }
+  };
+  const mutantRun = async (rows: RowsFn) => {
+    const r = await rig({ suite: SUITE_MID, oneShotRows: rows, serve: { rows } });
+    const base = await twoBaselines(r);
+    const sentBefore = r.serve.requests.length;
+    const err = await r.b
+      .prefetchMutants(
+        plans(
+          ["M0001", "M0002"],
+          // as in a session: only a test that passed covers a mutant
+          SUITE_MID.filter((_, i) => base.first[i]?.outcome === "pass"),
+        ),
+      )
+      .then(() => undefined)
+      .catch((e: unknown) => e);
+    const entries = r.serve.requests
+      .slice(sentBefore)
+      .flatMap((q) => (q.body.entries as Record<string, unknown>[] | undefined) ?? []);
+    return { r, ...base, err, entries };
+  };
+
+  test("a mid test: the warm-up and the mutant requests go on without it, and it alone is left out", async () => {
+    const { r, second, again, err, entries } = await mutantRun(withSlow("B"));
+    expect(err).toBeUndefined();
+    expect(second.leftOut).toEqual([`Codeunit${CU}.B`]);
+    expect(again.map((v) => v.outcome)).toEqual(["pass", "pass"]);
+    const mine = entries.filter((e) => String(e.test) === `Codeunit${CU}.`);
+    expect(mine.length).toBeGreaterThan(1); // the warm-up and the mutants
+    // Exact: `excludeTests` matches a part of a name and would take BB too.
+    for (const e of mine) expect(e.excludeTestsExact).toEqual([`Codeunit${CU}.B`]);
+    for (const e of entries.filter((x) => String(x.test) === `Codeunit${CU2}.`))
+      expect(e.excludeTestsExact).toBeUndefined();
+    expect(r.serve.closes).toEqual([]);
+    await r.b.activate("M0001");
+    expect((await r.b.run(ref("BB"), OPTS)).outcome).toBe("pass");
+  });
+
+  test("the second run is one process for that codeunit only, without the test; the first run's time-out row stays the test's verdict", async () => {
+    const { r, first } = await mutantRun(withSlow("B"));
+    const again = r.one.calls.filter((c) => c.includes("--exclude-test-exact"));
+    expect(again).toHaveLength(1);
+    expect(again[0]?.[(again[0]?.indexOf("--exclude-test-exact") ?? -1) + 1]).toBe(
+      `Codeunit${CU}.B`,
+    );
+    expect(again[0]?.[(again[0]?.indexOf("--codeunit") ?? -1) + 1]).toBe(String(CU));
+    expect(first[1]?.failureMessage).toContain(TIMEOUT_1S);
+  });
+
+  test("time-outs in two codeunits, and two in one, are all left out before one second run each", async () => {
+    const { r, second, err, entries } = await mutantRun(withSlow("A", "B", "D"));
+    expect(err).toBeUndefined();
+    expect(second.leftOut).toEqual([`Codeunit${CU}.A`, `Codeunit${CU}.B`, `Codeunit${CU2}.D`]);
+    expect(r.one.calls.filter((c) => c.includes("--exclude-test-exact"))).toHaveLength(2);
+    const sent = (cu: number) =>
+      entries.filter((e) => String(e.test) === `Codeunit${cu}.`).map((e) => e.excludeTestsExact);
+    expect(new Set(sent(CU).map(String))).toEqual(new Set([`Codeunit${CU}.A,Codeunit${CU}.B`]));
+    expect(new Set(sent(CU2).map(String))).toEqual(new Set([`Codeunit${CU2}.D`]));
+  });
+
+  test("the baseline through one daemon, as the CLI runs it: the second run is a process of its own, and the run goes on", async () => {
+    const slowB: RowsFn = (m, cu, d, n) =>
+      allPass(m, cu, d, n).map((x) =>
+        x.method === "B"
+          ? { ...x, status: "error" as const, notRun: true, message: TIMEOUT_1S }
+          : x,
+      );
+    const r = await dbRig({ oneShotRows: slowB, serve: { rows: slowB } });
+    r.b.baselinePhase(true);
+    await r.b.activate(null);
+    for (const t of SUITE3) await r.b.run(t, OPTS);
+    const second = r.b.leaveOutTimeouts(OPTS.timeoutMs);
+    expect(second.leftOut).toEqual([`Codeunit${CU}.B`]);
+    const n = r.one.calls.length;
+    expect((await r.b.run(ref("A"), OPTS)).outcome).toBe("pass");
+    expect(r.one.calls.slice(n).map((c) => c.includes("--exclude-test-exact"))).toEqual([true]);
+    r.b.baselinePhase(false, true);
+    await r.b.prefetchMutants(plans(["M0001"], [ref("A"), ref("C", CU2)]));
+    await r.b.activate("M0001");
+    expect((await r.b.run(ref("A"), OPTS)).outcome).toBe("pass");
+  });
+
+  test("every test of a codeunit times out: no second run of it, and no later request names it", async () => {
+    const { r, second, err, entries } = await mutantRun(withSlow("C", "D"));
+    expect(err).toBeUndefined();
+    expect(second.leftOut).toEqual([`Codeunit${CU2}.C`, `Codeunit${CU2}.D`]);
+    expect(second.again.size).toBe(0);
+    // al-runner refuses a call that selects no test, so nothing is asked of this codeunit again.
+    expect(r.one.calls.filter((c) => c.includes("--exclude-test-exact"))).toEqual([]);
+    expect(entries.filter((e) => String(e.test) === `Codeunit${CU2}.`)).toEqual([]);
+    expect(entries.length).toBeGreaterThan(0);
+  });
+
+  test("no time-out: no second run, and no request names a left-out test", async () => {
+    const { r, second, err, entries } = await mutantRun(withSlow());
+    expect(err).toBeUndefined();
+    expect(second.leftOut).toEqual([]);
+    expect(r.one.calls.filter((c) => c.includes("--exclude-test-exact"))).toEqual([]);
+    for (const e of entries) expect(e.excludeTestsExact).toBeUndefined();
+  });
+
+  test("a NEW time-out in the second run stops the run by name, as before", async () => {
+    // BB ends only while B runs before it: without B it never ends.
+    let runs = 0; // of this codeunit, in a process or in the daemon
+    const rows: RowsFn = (m, cu, d, n) => {
+      if (cu === CU) runs += 1;
+      return (runs > 1 ? withSlow("B", "BB") : withSlow("B"))(m, cu, d, n);
+    };
+    const r = await rig({ suite: SUITE_MID, oneShotRows: rows, serve: { rows } });
+    const err = await twoBaselines(r)
+      .then(() => r.b.prefetchMutants(plans(["M0001"], [ref("A")])))
+      .catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(AlRunnerV3EntriesRefusedError);
+    expect(String(err)).toContain(`Codeunit${CU}.BB`);
+  });
+
+  // Red: drop `...this.exactlyLeftOut(cu)` from the plain request.
+  test("the coverage window's plain request leaves the test out too, and the pass is scored", async () => {
+    const rows = withSlow("B");
+    const r = await rig({
+      suite: SUITE_MID,
+      oneShotRows: rows,
+      serve: { rows, coverage: sleepCoverage() },
+      targetAl: SLEEPER_AL,
+    });
+    await twoBaselines(r);
+    await r.b.prefetchMutants(plans(["M0001"], [ref("A"), ref("BB")]));
+    const n0 = r.serve.requests.length;
+    await r.b.activate("M0001");
+    expect((await r.b.run(ref("A"), OPTS)).outcome).toBe("pass");
+    const window = r.serve.requests.slice(n0).find((q) => q.body.coverage === true);
+    expect(window?.body.excludeTestsExact).toEqual([`Codeunit${CU}.B`]);
+  });
+
+  // Red: do not take the list back at a deploy.
+  test("the next batch starts with every test again", async () => {
+    const { r } = await mutantRun(withSlow("B"));
+    await r.b.deploy(r.l.batch);
+    r.b.baselinePhase(true);
+    expect(r.b.leaveOutTimeouts(OPTS.timeoutMs).leftOut).toEqual([]);
+    r.b.baselinePhase(false);
+    const n = r.one.calls.length;
+    const verdicts = await baseline(r.b, SUITE_MID);
+    expect(verdicts.map((v) => v.outcome)).toEqual(["pass", "timeout", "pass", "pass", "pass"]);
+    expect(r.one.calls.slice(n).some((c) => c.includes("--exclude-test-exact"))).toBe(false);
+  });
+
+  // Red: drop the version rule.
+  test("a build that still runs a left-out test: nothing is left out, and the warm-up stops by name as before", async () => {
+    const rows = withSlow("B");
+    const r = await rig({ suite: SUITE_MID, oneShotRows: rows, serve: { rows } });
+    (r.b as unknown as { build: unknown }).build = {
+      version: "al-runner 3.0.0-alpha.15 (000000000)",
+      binarySha256: "0",
+    };
+    const { second } = await twoBaselines(r);
+    expect(second.leftOut).toEqual([]);
+    expect(second.again.size).toBe(0);
+    const err = await r.b.prefetchMutants(plans(["M0001"], [ref("A")])).catch((e: unknown) => e);
+    expect(String(err)).toContain("al-runner-v3-entries-warmup-dirty");
+  });
+
+  // Red: drop the `entries` test: a one-shot session then pays a second run for nothing.
+  test("a one-shot session leaves nothing out", async () => {
+    const rows = withSlow("B");
+    const r = await rig({
+      suite: SUITE_MID,
+      oneShotRows: rows,
+      serve: { rows },
+      extra: { transport: "one-shot" },
+    });
+    const { second } = await twoBaselines(r);
+    expect(second.leftOut).toEqual([]);
+    expect(second.again.size).toBe(0);
+  });
+
+  describe("--resume", () => {
+    /** Every test of the codeunit hits one line of its own test file. */
+    const midCoverage: CoverageFn = (_m, cu, _active, testDir) => {
+      const own = [{ line: 7, hits: 1 }];
+      const file = join(testDir, `Tests${cu}.Codeunit.al`);
+      const tests = SUITE_MID.filter((t) => t.codeunitId === cu);
+      return {
+        coverage: [{ file, statements: [{ line: 7, hits: tests.length }] }],
+        perTestCoverage: tests.map((t) => ({
+          test: `Codeunit${cu}.${t.method}`,
+          coverage: [{ file, statements: own }],
+        })),
+      };
+    };
+    const session = (rows: RowsFn) =>
+      rig({
+        suite: SUITE_MID,
+        oneShotRows: rows,
+        serve: { rows, coverage: midCoverage },
+        oneShotCoverage: midCoverage,
+        appExtra: { publisher: "Acme Pub" },
+        extra: { coverage: "al-runner" },
+      });
+    const stored = async (rows: RowsFn, leave = true) => {
+      const r = await session(rows);
+      const verdicts = new Map<string, TestVerdict>();
+      if (leave) {
+        const { first, again } = await twoBaselines(r);
+        for (const v of [...first, ...again]) verdicts.set(v.ref.method, v);
+      } else for (const v of await baseline(r.b, SUITE_MID)) verdicts.set(v.ref.method, v);
+      return {
+        state: JSON.parse(JSON.stringify(await r.b.baselineState())) as Record<string, unknown>,
+        coverage: new Map(
+          [...verdicts.values()].map((v) => [
+            `codeunit${v.ref.codeunitId}.${v.ref.method}`.toLowerCase(),
+            baselineCoverageText(v),
+          ]),
+        ),
+      };
+    };
+    const resumed = async (
+      s: Awaited<ReturnType<typeof stored>>,
+      rows: RowsFn,
+      limitMs = OPTS.timeoutMs,
+    ) => {
+      const r = await session(rows);
+      r.b.baselinePhase(true);
+      const why = await r.b.recheckReusedBaseline(s.state, s.coverage, limitMs);
+      const leftOut = r.b.leaveOutTimeouts(limitMs).leftOut;
+      r.b.baselinePhase(false);
+      return { r, why, leftOut };
+    };
+
+    // Red: do not store the list, or do not apply it: the test runs again in the re-check, and in every request.
+    test("the stored list is used: the test runs neither in the re-check nor under a mutant", async () => {
+      const { r, why, leftOut } = await resumed(await stored(withSlow("B")), withSlow("B"));
+      expect(why).toBeUndefined();
+      expect(leftOut).toEqual([`Codeunit${CU}.B`]);
+      await r.b.prefetchMutants(plans(["M0001"], [ref("A")]));
+      const mine = r.serve.requests
+        .flatMap((q) => [q.body, ...((q.body.entries as Record<string, unknown>[]) ?? [])])
+        .filter((b) => String(b.test).startsWith(`Codeunit${CU}.`));
+      expect(mine.length).toBeGreaterThan(1);
+      for (const b of mine) expect(b.excludeTestsExact).toEqual([`Codeunit${CU}.B`]);
+    });
+
+    test("a codeunit whose every test timed out: reused too", async () => {
+      const slow = withSlow("C", "D");
+      const { why, leftOut } = await resumed(await stored(slow), slow);
+      expect(why).toBeUndefined();
+      expect(leftOut).toEqual([`Codeunit${CU2}.C`, `Codeunit${CU2}.D`]);
+    });
+
+    // Red: drop the limit compare.
+    test("another time limit: the baseline runs again with every test", async () => {
+      const { why, leftOut } = await resumed(
+        await stored(withSlow("B")),
+        withSlow("B"),
+        OPTS.timeoutMs + 60_000,
+      );
+      expect(why).toContain("the time limit");
+      expect(why).toContain(`Codeunit${CU}.B`);
+      expect(leftOut).toEqual([]);
+    });
+
+    // Red: do not take the list back after a failed re-check.
+    test("a re-check that fails: the baseline runs again with every test", async () => {
+      const aFails: RowsFn = (m, cu, d, n) =>
+        withSlow("B")(m, cu, d, n).map((x) =>
+          x.method === "A" ? { method: "A", status: "fail" as const, message: "no" } : x,
+        );
+      const { why, leftOut } = await resumed(await stored(withSlow("B")), aFails);
+      expect(why).toBeDefined();
+      expect(leftOut).toEqual([]);
+    });
+
+    // Red: drop the check of the stored rows.
+    test("a baseline stored before R1433, with the time-out in its rows: it runs again", async () => {
+      const { why } = await resumed(await stored(withSlow("B"), false), withSlow("B"));
+      expect(why).toContain(`Codeunit${CU}.B reached the time limit and was not left out`);
+    });
   });
 });
 
@@ -14760,6 +15087,35 @@ describe("PR-123: the batched re-check of a reused baseline", () => {
     };
     expect(p.baselineStats.batchDiscards).toBe(1);
     expect(p.baselineBatchingSpent).toContain("no row of the batch");
+  });
+
+  // Red: drop `...this.exactlyLeftOut()` from the batch's body: B runs in the re-check, and its row is one too many.
+  test("R1433: a batch of the re-check leaves out the test that timed out at the stored baseline", async () => {
+    const slowB: RowsFn = (m, cu, d, n) =>
+      allPass(m, cu, d, n).map((x) =>
+        x.method === "B"
+          ? { ...x, status: "error" as const, notRun: true, message: TIMEOUT_1S }
+          : x,
+      );
+    const r = await named({ oneShotRows: slowB, serve: { rows: slowB, coverage: plainCoverage } });
+    const got = new Map((await baseline(r.b, SUITE7)).map((v) => [v.ref.method, v]));
+    r.b.baselinePhase(true);
+    expect(r.b.leaveOutTimeouts(OPTS.timeoutMs).leftOut).toEqual([`Codeunit${CU}.B`]);
+    got.set("A", await r.b.run(ref("A"), OPTS));
+    const coverage = new Map(
+      [...got.values()].map((v) => [
+        `codeunit${v.ref.codeunitId}.${v.ref.method}`.toLowerCase(),
+        baselineCoverageText(v),
+      ]),
+    );
+    const { why, r2 } = await resume(
+      { state: await r.b.baselineState(), coverage },
+      { rows: slowB },
+    );
+    r.b.baselinePhase(false);
+    expect(why).toBeUndefined();
+    expect(batchesOf(r2).length).toBeGreaterThan(0);
+    for (const q of batchesOf(r2)) expect(q.body.excludeTestsExact).toEqual([`Codeunit${CU}.B`]);
   });
 
   test("the same answers, the same outcome: one stored row differs (a codeunit no sample covers), not reused either way, nothing imported", async () => {

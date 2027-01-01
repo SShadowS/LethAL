@@ -114,6 +114,9 @@ describe("R1427: no test has a line in the table", () => {
 describe("R1427: each doubt keeps FALLBACK 2", () => {
   const cases: Record<string, [Row[], Parameters<typeof split>[1]?]> = {
     "a timed-out test has no answer": [[green, row("Loops", "timeout")]],
+    "a timed-out test's coverage is not a whole answer (R1433)": [
+      [green, row("Loops", "timeout", lines(APP))],
+    ],
     "a skipped test has no answer": [[green, row("Skipped", "skip")]],
     "a red test has no answer": [[green, row("Red", "fail")]],
     "a baseline test has no row": [[green], { tests: 2 }],
