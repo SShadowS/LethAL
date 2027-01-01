@@ -240,3 +240,11 @@ not predicted.
 2. Delete `rehearsal.baseline.json`, `campaign freeze` run 1 with `--expect-mutants 72`, and review the diff.
 3. Run 2 with `campaign compare` against the new baseline: a match for every mutant, texts included.
 4. The report, its events and the figures in the texts come from run 1.
+
+**Added after both runs of 2027-01-01 and before the freeze: what the prediction left out.** Every mutant, verdict, killing
+test, total and the planted bug's rank (twelfth of seventeen) came out as predicted, on both servers. Four fields of the
+report are new since the last freeze and not in the list above. None of them moves a verdict:
+- `testSourceSha256`, `testAlSetSha256` and `publishedTestAlSetSha256` are checksums of the test app's source. The last two
+  are equal: the server held the tests of this folder.
+- `otherFiles` holds a checksum of each file in the two folders that is not AL source. Here that is the example's
+  `README.md` as it stood before its figures were changed for this freeze.
