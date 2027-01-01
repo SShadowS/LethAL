@@ -16495,6 +16495,108 @@ describe("PR-119: cross-check samples beside the daemon", () => {
         ]);
       }));
 
+    // Red: take an answer without `perTestCoverage` (it would read as "covers nothing").
+    test("an answer without a coverage list: that sample is a one-shot, as without the switch", () =>
+      quiet(async () => {
+        const t = await freshSetup({
+          serve: {
+            answer: (q, _n, lines) =>
+              q.daemon !== 1
+                ? undefined
+                : {
+                    lines: lines.map((l) => {
+                      if (l.type !== "summary") return l;
+                      const { coverage: _all, perTestCoverage: _each, ...rest } = l;
+                      return rest;
+                    }),
+                  },
+          },
+        });
+        await baseline(t.r.b, SUITE);
+        expect(t.rep()).toMatchObject({ dropped: undefined, compared: 2 });
+        expect(t.r.b.baselineCrossChecks()).toEqual([
+          { compiledTwice: [cu(1), cu(5)], secondRunOnly: [] },
+        ]);
+      }));
+
+    // Red: keep an answer whose duration could move a time limit.
+    test("slow in the fresh process where the daemon was not: that sample is a one-shot", () =>
+      quiet(async () => {
+        const t = await freshSetup({
+          serve: {
+            rows: (m, c, d, n) =>
+              c === at(1) && d === 1
+                ? [{ method: "T", status: "fail", message: "Test exceeded 9s timeout." }]
+                : allPass(m, c, d, n),
+          },
+          oneShotRows: allPass,
+        });
+        await baseline(t.r.b, SUITE);
+        expect(t.rep()).toMatchObject({ dropped: undefined, compared: 2 });
+        expect(t.r.b.baselineCrossChecks()).toEqual([
+          { compiledTwice: [cu(1), cu(5)], secondRunOnly: [] },
+        ]);
+      }));
+
+    // Red: fall back to a one-shot after a stop too.
+    test("a stop signal during the fresh request: no one-shot after it, and no drop", () =>
+      quiet(async () => {
+        const held = { stop: false };
+        const t = await freshSetup({
+          seams: { concurrentSamples: false },
+          serve: {
+            answer: (q) => {
+              if (q.daemon !== 1) return undefined;
+              held.stop = true;
+              return { lines: [], eof: true };
+            },
+          },
+          stopHandle: {
+            spent: () => held.stop,
+            signalled: () => held.stop,
+            stopForMemory: () => {},
+          },
+        });
+        const inside = t.r.b as unknown as { fillDaemonBaseline(...a: unknown[]): Promise<void> };
+        const fill = inside.fillDaemonBaseline.bind(t.r.b);
+        let after: number | undefined; // what the baseline starts later is not the sample's
+        inside.fillDaemonBaseline = async (...a) => {
+          await fill(...a);
+          after ??= t.own.size;
+        };
+        await baseline(t.r.b, SUITE).catch(() => {});
+        expect(held.stop).toBe(true);
+        expect(after).toBe(0);
+        expect(t.rep().dropped).toBeUndefined();
+      }));
+
+    // Red: send the fresh request without the check of the sources that every one-shot has.
+    test("a source changed before the fresh request: refused, as before a one-shot", () =>
+      quiet(async () => {
+        const refused = async (freshServeSamples: boolean) => {
+          const t = await setup({
+            seams: { freshServeSamples, compiledSampleAt: 1, concurrentSamples: false },
+          });
+          const inside = t.r.b as unknown as {
+            crossCheckSample(...a: unknown[]): Promise<unknown>;
+            lane: { activeDir(): string };
+          };
+          const check = inside.crossCheckSample.bind(t.r.b);
+          inside.crossCheckSample = async (...a) => {
+            await writeFile(join(inside.lane.activeDir(), "Extra.Codeunit.al"), "codeunit 1 X {}");
+            return check(...a);
+          };
+          const name = await baseline(t.r.b, SUITE).then(
+            () => "not refused",
+            (e: Error) => e.name,
+          );
+          return [name, t.r.serve.requests.length];
+        };
+        const on = await refused(true);
+        expect(on).toEqual(await refused(false));
+        expect(on[0]).not.toBe("not refused");
+      }));
+
     test("the chosen sample gets no answer: what replaces it is a one-shot too", () =>
       quiet(async () => {
         const t = await freshSetup({ hooks: { stub: { [at(5)]: timedOut } } });
