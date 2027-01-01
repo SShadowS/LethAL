@@ -2735,6 +2735,9 @@ describe("R885: demo data, on the one-shot path", () => {
     expect(verdictOf({ flagged: false })).not.toHaveProperty("flagged");
     expect(verdictOf({})).not.toHaveProperty("flagged");
     expect("why" in r({ flagged: "yes" })).toBe(true);
+    // R1601: `assumptions` names the ids behind the flag. An id nobody knows changes nothing.
+    const assumptions = ["an-id-nobody-knows"];
+    expect(verdictOf({ flagged: true, assumptions })).toEqual(verdictOf({ flagged: true }));
   });
 
   test("the not-green baseline note carries the line only when the backend gave one", () => {

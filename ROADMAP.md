@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**36 of 1563 records have work left (`tracked: PR-NNN` names the coord task).**
+**37 of 1566 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -524,6 +524,8 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1596** · al-runner since fae476988: an interface that was never set, handed by value to a TryFunction, fails the test; BC traps the error · [R1596.md](docs/roadmap/R1596.md) · closed 2027-01-01 — a stated limit, filed upstream as #12871; LethAL cannot see it in a run
 - **R1597** · al-runner reads an XML declaration with an empty or unknown `standalone`; BC's `ReadFrom` returns false · [R1597.md](docs/roadmap/R1597.md) · closed 2027-01-01 — a stated limit, filed upstream as #12872; older than edge fae476988, where two more cells…
 - **R1598** · al-runner v3 on edge-fae476988: some tests are still not run because an earlier test of their codeunit drew from a number sequence; the report counts them as not run · [R1598.md](docs/roadmap/R1598.md) · closed 2027-01-01 — a limit: LethAL does not run the earlier tests first, because that costs far too much on…
+- **R1601** · al-runner will name the assumptions behind `flagged`: LethAL reads none of them yet, and no unknown id can hide a flag · [R1601.md](docs/roadmap/R1601.md) · tracked: PR-1048
+- **R1603** · al-runner: GoToKey in a modal page handler on a long descending list is refused, although BC follows one rule at every size measured (60 to 200 rows) · [R1603.md](docs/roadmap/R1603.md) · closed 2027-01-01 — a stated limit of al-runner (#9500): a refusal, never a wrong answer; BC's rule is…
 
 ## Product gaps a real project hits
 
@@ -1609,8 +1611,9 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1589** · Leg SA of the v3 gate loses its stopped test on the next al-runner edge: al-runner now serves a number sequence after a row written under AutoRollback · [R1589.md](docs/roadmap/R1589.md) · done (a1ca52560)
 - **R1594** · Nearly half of our red full VERIFYs are red only because a test that compares our own files with a list was not run first · [R1594.md](docs/roadmap/R1594.md) · done (aae02578d)
 - **R1595** · A changed table of some v3 gate legs did not make the update script gate `current` again, because its list of gate inputs lacked their files · [R1595.md](docs/roadmap/R1595.md) · done (87395b382)
-- **R1599** · al-runner added words to a cascade refusal that LethAL kept, so the daemon closed again; and a second sentence that a real project now meets was never kept · [R1599.md](docs/roadmap/R1599.md) · tracked: PR-1045
+- **R1599** · al-runner added words to a cascade refusal that LethAL kept, so the daemon closed again; and a second sentence that a real project now meets was never kept · [R1599.md](docs/roadmap/R1599.md) · done (5c42e1d73)
 - **R1600** · al-runner refuses a later read of a number sequence after a page operation, or after a step inside a report saved as Pdf; BC keeps every draw there · [R1600.md](docs/roadmap/R1600.md) · closed 2027-01-01 — a limit of al-runner, measured on BC and written up for upstream #10628; nothing to build…
+- **R1602** · the update's family sweep said nothing about a cell that al-runner refused before and now answers wrongly · [R1602.md](docs/roadmap/R1602.md) · tracked: PR-1039
 
 ---
 
