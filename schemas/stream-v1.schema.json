@@ -3989,6 +3989,12 @@
             "hit-no-proof"
           ]
         },
+        "firstRefusedEntry": {
+          "type": "number"
+        },
+        "testMsBeforeRefusal": {
+          "type": "number"
+        },
         "resend": {
           "type": "string",
           "enum": [

@@ -70,6 +70,8 @@ export interface FakeRow {
   notRun?: boolean;
   /** PR-739: the row's `clock` (PR-43: `cpu` with a stop makes a `cpuStop`). Absent: none sent. */
   clock?: string;
+  /** R1429: the row's `durationMs` in a serve answer. Absent: a timeout text's seconds, else 0. */
+  durationMs?: number;
 }
 const stopMsOf = (message: string | undefined): number => {
   const m = /^Test exceeded (\d+)s timeout\./.exec(message ?? "");
@@ -266,7 +268,7 @@ export function fakeServe(ctl: ServeCtl) {
             type: "test",
             name: `Codeunit${cu}.${r.method}`,
             status: r.status,
-            durationMs: stopMsOf(r.message),
+            durationMs: r.durationMs ?? stopMsOf(r.message),
             ...(r.message !== undefined ? { message: r.message } : {}),
             ...(r.notRun === true ? { notRun: true } : {}),
             ...(r.clock !== undefined ? { clock: r.clock } : {}),

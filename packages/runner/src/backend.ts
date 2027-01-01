@@ -841,6 +841,12 @@ export type V3RequestTimed = {
   readonly purpose?: V3LivePurpose;
   /** R1471: this request's answer was thrown away and the request sent again. */
   readonly discarded?: V3RequestDiscard;
+  /**
+   * R1429: only beside `discarded`, when the answer held a refusal LethAL keeps its daemon after: the place of the first
+   * entry with one (0 is the first of `entries`), and the test time of the entries before it.
+   */
+  readonly firstRefusedEntry?: number;
+  readonly testMsBeforeRefusal?: number;
   /** R1471: this request repeats one that was thrown away, for this reason. */
   readonly resend?: V3RequestDiscard;
 };

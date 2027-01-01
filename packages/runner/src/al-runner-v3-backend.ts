@@ -570,6 +570,13 @@ export function isKeptRefusalRow(r: V3Row): boolean {
   );
 }
 
+/** The test time al-runner gave for the rows of `entries`. */
+const testMsOf = (
+  entries: readonly SentEntry[],
+  rows: ReadonlyMap<string, readonly V3Row[]>,
+): number =>
+  entries.flatMap((e) => rows.get(e.id) ?? []).reduce((ms, r) => ms + (r.durationMs ?? 0), 0);
+
 /** PR-410: the baseline tests a walk answer must hold exactly, as `codeunit.method` keys. */
 function carryWantKeys(expected: ReadonlyMap<number, ReadonlySet<string>>): Set<string> {
   const wantKeys = new Set<string>();
@@ -2589,6 +2596,12 @@ type SendTimed = {
   readonly purpose?: V3LivePurpose;
   readonly resend?: V3RequestDiscard;
   readonly hold?: { rec?: V3RequestTimed };
+};
+
+/** R1471: one request's held record. `refusal` (R1429): where the answer's first kept refusal stood; sent with `discarded` only. */
+type RequestHold = {
+  rec?: V3RequestTimed;
+  refusal?: Pick<V3RequestTimed, "firstRefusedEntry" | "testMsBeforeRefusal">;
 };
 
 /**
@@ -14227,12 +14240,15 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   ): Promise<RequestOut> {
     if (phase === "liveMs" && tag.purpose === undefined)
       throw new AlRunnerV3LivePurposeError("requestOne");
-    const hold: { rec?: V3RequestTimed } = {};
+    const hold: RequestHold = {};
     let emitted = false;
     const emitHeld = (discarded?: V3RequestDiscard): void => {
       if (emitted || hold.rec === undefined) return;
       emitted = true;
-      this.requestTimedSink?.({ ...hold.rec, ...(discarded !== undefined ? { discarded } : {}) });
+      this.requestTimedSink?.({
+        ...hold.rec,
+        ...(discarded !== undefined ? { discarded, ...hold.refusal } : {}),
+      });
     };
     try {
       return await this.requestOneHeld(
@@ -14269,7 +14285,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     echoForced: boolean,
     /** R1471: the live purpose and a resend's reason, passed to `send` and on to a re-send. */
     tag: { readonly purpose?: V3LivePurpose; readonly resend?: V3RequestDiscard },
-    hold: { rec?: V3RequestTimed },
+    hold: RequestHold,
     emitHeld: (discarded?: V3RequestDiscard) => void,
   ): Promise<RequestOut> {
     const seq = ++this.requestSeq;
@@ -14402,6 +14418,12 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     this.rowsLedger.answered(rowKind, "daemon", rowsAnswered);
     this.heldRows.set(hold, [...rows.values()].flat());
     if (hold.rec !== undefined) hold.rec = { ...hold.rec, rowsAnswered };
+    const keptAt = sent.findIndex((e) => (rows.get(e.id) ?? []).some(isKeptRefusalRow));
+    if (keptAt >= 0)
+      hold.refusal = {
+        firstRefusedEntry: keptAt,
+        testMsBeforeRefusal: testMsOf(sent.slice(0, keptAt), rows),
+      };
     // Review L1: a discarded send is not a request of the batch; the re-run counts in its place.
     // PR-884 (R1429): it keeps figures of its own, so a saving is never read without its cost.
     const uncount = () => {
