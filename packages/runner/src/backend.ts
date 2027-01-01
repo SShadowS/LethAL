@@ -209,7 +209,8 @@ export interface TestVerdict {
   /**
    * R907: on a `pass`, al-runner's `flagged: true`: the pass rests on an unprobed assumption (for
    * example a test that went through Confirm, StrMenu or a page under `--no-client`). Absent when
-   * false or not reported. Only al-runner sets it.
+   * false or not reported. Only al-runner sets it. R1590: al-runner v3 sets it on other outcomes too, where it says only that
+   * the test met such an assumption: a reader that wants a flagged pass checks the outcome.
    */
   readonly flagged?: true;
   /**

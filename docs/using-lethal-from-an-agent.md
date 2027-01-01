@@ -303,12 +303,13 @@ version of the nearest BC build it knows, and flags the tests that use .NET. Let
 names both builds and the version. With `downloadDemoData: false` that comes at the start of every such run, also when no test calls .NET;
 otherwise at the first .NET call, which can also be in setup code that runs before the tests.
 - **When a baseline test is flagged:** the report has the caveat `nearest-dotnet-version`, and the run the warning
-  `al-runner-v3-nearest-dotnet`. `nearestDotnet.flaggedTests` is an upper limit, because al-runner flags tests for other reasons too;
-  `testMethods[].baselineFlagged` names those of this run's own baseline. A test without the flag did not call .NET at baseline.
-- **When `flaggedTests` is absent:** al-runner first said it after a baseline. So a test called .NET under a mutant, or the baseline is of
-  an earlier run. Then the number is not known.
+  `al-runner-v3-nearest-dotnet`. `nearestDotnet.flaggedTests` names the flagged tests, passed or not. It is an upper limit, because al-runner
+  flags tests for other reasons too. A baseline test that is not in the list did not call .NET there.
+- **When a flagged test failed at baseline:** the .NET version can be the reason. Such a test judges no mutant.
+- **When `flaggedTests` is absent:** al-runner first said it after a baseline. So .NET was called under a mutant, or the baseline is of
+  an earlier run. Then it is not known which tests it concerns.
 - **What it does not say:** which test called .NET only under a mutant. If a baseline test called .NET too, the report does not say that it happened.
-  And a .NET call in setup code flags no test.
+  And a .NET call in setup code flags no test: when no test is flagged, the printed report says that in one plain sentence.
 - **To run with the real version:** give al-runner the missing file, as above, and start a new run.
 
 For the sidecar this means:

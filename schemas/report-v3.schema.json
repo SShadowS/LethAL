@@ -2613,7 +2613,10 @@
           "type": "string"
         },
         "flaggedTests": {
-          "type": "number"
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       }
     },

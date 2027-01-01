@@ -905,9 +905,9 @@ describe("R1587: the first report is saved before the recheck, the finished stam
     expect(r.saved.map((s) => s.kind)).toEqual(["first", "final"]);
     for (const { report } of r.saved) {
       expect(report.nearestDotnet).toMatchObject(nearestDotnet);
-      expect(report.nearestDotnet?.flaggedTests).toBeGreaterThan(0);
+      expect(report.nearestDotnet?.flaggedTests?.length).toBeGreaterThan(0);
       expect(report.validity.caveats).toContain("nearest-dotnet-version");
-      // Red: `NearestDotnetUse extends NearestDotnet`: the published schema then refuses the three fields of the base.
+      // Red: `NearestDotnetNote extends NearestDotnet`: the published schema then refuses the three fields of the base.
       const schema = JSON.parse(
         readFileSync(join(import.meta.dir, "../../../schemas/report-v3.schema.json"), "utf8"),
       );
@@ -918,8 +918,16 @@ describe("R1587: the first report is saved before the recheck, the finished stam
   // Red: drop the nested session's notes. It has an al-runner of its own.
   test("R1590: a note that only the recheck's session has is in the final report, not in the first", async () => {
     const note = { type: "nearest-dotnet", build: "28.1.2.3", dotnet: "8", usedBuild: "28.1.2.9" };
-    const r = await savedRun({ nested: () => ({ ...emptyNested, nearestDotnet: [note] }) });
+    const warned: string[] = [];
+    const r = await savedRun({
+      nested: () => ({ ...emptyNested, nearestDotnet: [note] }),
+      onEvent: (e) => {
+        if (e.type === "warning") warned.push(e.code);
+      },
+    });
     expect(r.saved.map((s) => s.report.nearestDotnet?.dotnet)).toEqual([undefined, "8"]);
+    // Red: send the event on without `noteNearestDotnet`: the run then has no warning of it, and stores nothing.
+    expect(warned.filter((c) => c === "al-runner-v3-nearest-dotnet")).toHaveLength(1);
     expect(r.report?.validity.caveats).toContain("nearest-dotnet-version");
   });
 

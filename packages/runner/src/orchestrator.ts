@@ -8354,18 +8354,19 @@ function noteNearestDotnet(
   const now = mergeNearestDotnet(before, note);
   store.setNearestDotnet(runId, now);
   emit({ type: "nearest-dotnet", ...note });
-  const concerns = (n?: NearestDotnetNote) => n !== undefined && n.flagged?.length !== 0;
+  const concerns = (n?: NearestDotnetNote) => n !== undefined && n.flaggedTests?.length !== 0;
   if (concerns(now) && !concerns(before))
     emit({
       type: "warning",
       code: "al-runner-v3-nearest-dotnet",
-      message: nearestDotnetWarning(now, now.flagged?.length),
+      message: nearestDotnetWarning(now),
     });
 }
 
 /**
  * R1590: with downloads on, al-runner says it at the first .NET call, not at the start. When that comes after a baseline, a
- * mutant led to it, and no flag names the test.
+ * mutant led to it, and no flag names the test. shortcut: asked after each batch, so a process killed inside the batch leaves no
+ * note for `--resume`; ask per mutant if that ever matters.
  */
 function noteLateNearestDotnet(
   store: ResultsStore,
@@ -8801,9 +8802,10 @@ async function scoreBatch(scope: BatchScope, input: ScoreBatchInput): Promise<Sc
       ...ownDotnet,
       ...(reused === undefined
         ? {
-            // An unflagged pass of this build is not flagged, also one that `flaggedUnknown` marks: it came before the line.
-            flagged: baseline
-              .filter((b) => b.verdict.outcome === "pass" && b.verdict.flagged === true)
+            // An unflagged pass of this build is not flagged, also one that `flaggedUnknown` marks: it came before the line. A
+            // failed test counts too: the .NET version can be why it failed.
+            flaggedTests: baseline
+              .filter((b) => b.verdict.flagged === true)
               .map((b) => qualifiedTestName(b.ref)),
           }
         : {}),
@@ -8872,7 +8874,9 @@ async function scoreBatch(scope: BatchScope, input: ScoreBatchInput): Promise<Sc
           ? { durationMs: measured }
           : {}),
         // R907: al-runner's flagged pass, this session's own baseline only (as `durationMs`).
-        ...(ranHere.has(b.ref) && b.verdict.flagged === true ? { flagged: true as const } : {}),
+        ...(ranHere.has(b.ref) && b.verdict.outcome === "pass" && b.verdict.flagged === true
+          ? { flagged: true as const }
+          : {}),
         // R949: a serve daemon answered, so flagged is unknown (never unflagged).
         ...(ranHere.has(b.ref) && b.verdict.outcome === "pass" && b.verdict.flaggedUnknown === true
           ? { flaggedUnknown: true as const }

@@ -3298,7 +3298,7 @@ export function judgeDotnetRefusal(
  * build before it looks for its helper (read in aebcadde0's source), so there the fact needs none. From 4b95b2943 on (R1590) the
  * test runs, with the helper that al-runner builds into the empty cache. The HTTP 404 text needs the network: a unit test pins it.
  */
-export async function dotnetRefusalFact(env: V3ProbeEnv, root: string): Promise<V3Fact> {
+async function dotnetRefusalFact(env: V3ProbeEnv, root: string): Promise<V3Fact> {
   const expected =
     "with an empty cache and downloads off, a test that calls .NET is refused, and that and the start line are read as offline, with the run's build (R1585); or the start line names the nearest known .NET version, and the test passes with flagged (R1590)";
   try {

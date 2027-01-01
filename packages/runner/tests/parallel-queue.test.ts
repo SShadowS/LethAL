@@ -611,6 +611,13 @@ describe("splitBackend forwards the resume hooks to the owner", () => {
     expect(calls).toEqual([["state"], ["recheck", { a: 1 }, [["k", "v"]], 7]]);
   });
 
+  // Red: leave it out of `splitBackend`: a --workers run then says "not known" after a baseline that did know.
+  test("R1590: the note on the nearest .NET version comes from the owner", () => {
+    const note = { build: "28.1.2.3", dotnet: "8", usedBuild: "28.1.2.9" };
+    expect(splitBackend(stub({ nearestDotnet: () => note }), lane).nearestDotnet?.()).toEqual(note);
+    expect(splitBackend(stub({}), lane).nearestDotnet?.()).toBeUndefined();
+  });
+
   test("an owner without the optional two leaves them absent; the getters read false", () => {
     const split = splitBackend(stub({}), lane);
     expect(split.baselineState).toBeUndefined();

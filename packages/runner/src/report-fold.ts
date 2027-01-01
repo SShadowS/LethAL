@@ -11,7 +11,6 @@ import type { DependencyReportSourceRecord } from "./dependency-report-source";
 import {
   type DotnetCause,
   type NearestDotnetNote,
-  type NearestDotnetUse,
   dotnetRefusalOf,
   groupDotnetRefusals,
   mergeNearestDotnet,
@@ -363,7 +362,7 @@ export interface FoldedReport {
   /** R1461: see `SessionReport.notRunCauses`. Set only on al-runner-v3 with a non-empty `notRunAtBaseline`. */
   readonly notRunCauses?: NotRunCauses;
   /** R1590: see `SessionReport.nearestDotnet`. */
-  readonly nearestDotnet?: NearestDotnetUse;
+  readonly nearestDotnet?: NearestDotnetNote;
   /** R1530: the baseline tests v3 refused. Absent when a refused row does not say whether its reach is stored (an older
    *  stream). The builder reads it only for al-runner-v3. */
   readonly refusedAtBaseline?: RefusedAtBaseline;
@@ -1833,18 +1832,7 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
       ...(isBcServer(statics.caps.kind) ? bcdevNotRunTests : v3NotRunTests),
     ].sort(),
     ...(notRunCauses !== undefined ? { notRunCauses } : {}),
-    ...(nearestDotnet !== undefined
-      ? {
-          nearestDotnet: {
-            build: nearestDotnet.build,
-            dotnet: nearestDotnet.dotnet,
-            usedBuild: nearestDotnet.usedBuild,
-            ...(nearestDotnet.flagged !== undefined
-              ? { flaggedTests: nearestDotnet.flagged.length }
-              : {}),
-          },
-        }
-      : {}),
+    ...(nearestDotnet !== undefined ? { nearestDotnet } : {}),
     ...(refusedNotSaid
       ? {}
       : {

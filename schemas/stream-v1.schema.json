@@ -2110,7 +2110,7 @@
         "usedBuild": {
           "type": "string"
         },
-        "flagged": {
+        "flaggedTests": {
           "type": "array",
           "items": {
             "type": "string"

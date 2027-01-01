@@ -1207,6 +1207,12 @@ Leg T is judged against the committed alpha.2 baseline with the pinned keys over
   duplicate key, 4 TestPage, and R975's 6 Data Main `OnValidate` rows that read `no-coverage` by line attribution).
 
 ## History
+- 2026-12-31 (R1590, PRE-COMMITTED, no run yet): from edge 4b95b2943 al-runner takes the .NET version of the nearest BC build it knows and prints a line that
+  says so; the gate runs offline, so every session of BC 28.0.46665.47126 has that line (measured for that build; D1 and D1c run another BC build, for which it is not measured, and they are not pinned). Expected on such a build: `dotnet-refusal-parses` reads `matches` (it now accepts the line together with a flagged
+  pass); `al-runner-v3-serve-flagged-unknown` appears in no session; a session with a flagged baseline test has the new warning
+  `al-runner-v3-nearest-dotnet`. No session's list of flagged tests is unknown. Seven sessions are pinned by the count of flagged tests that passed at baseline (`NEAREST_DOTNET_FLAGGED`): RC 3, TC-off 7, TC-on 7, TC-alone 0, TS-off 1, TS-2 1,
+  xd-d 1. They were counted in the reports of the gate of 4b95b2943, written by a LethAL without this change. No fixture test calls .NET: the flags have other reasons.
+  On edge-aebcadde0 no session has the field, and every warning set is the old one. No verdict, count or baseline moves on either build.
 - 2026-12-31 (R1579: the note of a mutant whose only tests did not pass at baseline): **PASS, all 31 legs, at b2d7f56d8 on edge-aebcadde0,** as pre-committed: `Red`'s 5 rows in `CT-tests` and 5 in `CT-app` have the new
   text, and every count of leg CT is the old one. The whole log equals that of the gate for R1585 (below) apart from times, folder names, random seeds
   and the line on the fixtures' `.alpackages` (extracted in a new worktree, verified in the other). Log: `/coord/handoff/PR-1020/gate-v3-b2d7f56d8.log`.

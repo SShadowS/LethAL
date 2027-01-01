@@ -87,11 +87,11 @@ describe("R1590: the line of edge 4b95b2943 that names the nearest known .NET ve
 
   // Red: say a count when it is not known, or leave out why it can be high.
   test("the warning gives an upper limit and why it can be high; without the flags it says that the limit is not known", () => {
-    const known = nearestDotnetWarning(nearest, 3);
-    expect(known).toContain("At most 3 test(s) that passed at baseline");
+    const known = nearestDotnetWarning({ ...nearest, flaggedTests: ["C.a", "C.b", "C.c"] });
+    expect(known).toContain("At most 3 baseline test(s)");
     expect(known).toContain("marks tests for other reasons too");
-    expect(known).toContain("testMethods[].baselineFlagged");
-    const unknown = nearestDotnetWarning(nearest, undefined);
+    expect(known).toContain("nearestDotnet.flaggedTests");
+    const unknown = nearestDotnetWarning(nearest);
     expect(unknown).toContain("How many tests call .NET is not known in this run");
     expect(unknown).not.toContain("At most");
   });

@@ -310,9 +310,9 @@ import {
 import type { BuildTools } from "./build-inputs";
 import { monoNow } from "./clock";
 import {
+  type NearestDotnet,
   dotnetStartCause,
   dotnetStartLine,
-  type NearestDotnet,
   nearestDotnetLine,
   nearestDotnetOf,
 } from "./dotnet-refusal";
@@ -2030,9 +2030,14 @@ export function withoutUntrustedCpuStop(v: TestVerdict, measure: boolean): TestV
 /**
  * §5: one decoded row -> its verdict. `notRun: true` wins over the message prefix: a not-run row is
  * a timeout (its stop parsed, and it must be the stop the call was sent) or a refusal, never a
- * pass or a fail; `notRun` with `pass`/`fail` is a contract error.
+ * pass or a fail; `notRun` with `pass`/`fail` is a contract error. R1590: al-runner's `flagged` stays on every outcome.
  */
-export function v3RowVerdict(
+export function v3RowVerdict(...args: Parameters<typeof unflaggedRowVerdict>): TestVerdict {
+  const v = unflaggedRowVerdict(...args);
+  return args[1].flagged === true ? { ...v, flagged: true } : v;
+}
+
+function unflaggedRowVerdict(
   ref: TestMethodRef,
   row: V3Row,
   callStopSeconds: number,

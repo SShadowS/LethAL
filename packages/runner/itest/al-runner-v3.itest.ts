@@ -256,6 +256,7 @@ import {
   finishGate,
   gateEndLine,
   isGateWarningsError,
+  nearestDotnetMismatch,
   nonPassExit,
   observeRequested,
   preflightObserve,
@@ -550,6 +551,8 @@ async function session(
       const lost = lostSubject(leg, r.notRunAtBaseline);
       // R1577: the build did nothing wrong, so a person decides: `held`, never a gate-fail, which is kept in failed/.
       if (lost !== undefined && !observeRequested()) throw new V3LegHeld([lost]);
+      const moved = nearestDotnetMismatch(leg, backend.runningBuild()?.version, r);
+      must(moved === undefined || observeRequested(), moved ?? "");
       if (V3_WORKERS > 1 && cfg.workers !== undefined && !observeRequested()) {
         assertGateWarnings(
           "al-runner-v3",

@@ -27,7 +27,7 @@ import type { DependencyPackages } from "./dependency-packages";
 import type { DependencyReportSourceRecord } from "./dependency-report-source";
 import {
   type DotnetRefusalGroup,
-  type NearestDotnetUse,
+  type NearestDotnetNote,
   dotnetCauseText,
   nearestDotnetReach,
   nearestDotnetText,
@@ -1329,15 +1329,14 @@ export const CAVEAT_INTERPRETATIONS: Record<Caveat, Interpretation> = {
   },
   "nearest-dotnet-version": {
     meaning:
-      "al-runner does not know which .NET version the run's BC build has, so it ran .NET calls with the version of the nearest " +
-      "build it knows. `nearestDotnet` names both builds and that version. `nearestDotnet.flaggedTests` is an upper limit: the tests " +
-      "that passed at baseline and that al-runner flagged, among them every one that calls .NET. It can be high, because al-runner " +
-      "flags tests for other reasons too; `testMethods[].baselineFlagged` names those of this run's own baseline. When the count is " +
-      "absent, it is not known which tests it concerns: al-runner first said it after a baseline, so a test called .NET under a " +
-      "mutant, or the baseline is of an earlier run. A verdict that rests on a test that calls .NET is not proven for the real build.",
+      "al-runner does not know which .NET version the run's BC build has, so it runs .NET calls with the version of the nearest " +
+      "build it knows. `nearestDotnet` names both builds and that version. `nearestDotnet.flaggedTests` is an upper limit: the " +
+      "baseline tests that al-runner flagged, passed or not, among them every one that called .NET. It can be long, because al-runner " +
+      "flags tests for other reasons too. When the list is absent, it is not known which tests it concerns: al-runner first said it " +
+      "after a baseline, so .NET was called under a mutant, or the baseline is of an earlier run. A verdict that rests on a test that calls .NET is not proven for the real build.",
     entailedNegative:
-      "Not a claim that any test behaves differently on the real build. A test without the flag did not call .NET at baseline. " +
-      "What a test calls only under a mutant is not recorded per test.",
+      "Not a claim that any test behaves differently on the real build. A baseline test that is not in the list did not " +
+      "call .NET there. What a test calls only under a mutant is not recorded per test, and a call from setup code flags no test.",
     basis: "R1590",
   },
 };
@@ -2513,13 +2512,13 @@ export interface SessionReport {
    */
   readonly notRunCauses?: NotRunCauses;
   /**
-   * R1590: al-runner v3 did not know the .NET version of `build` and ran .NET calls with `dotnet`, the version of `usedBuild`.
-   * `flaggedTests` counts the baseline passes that al-runner flagged: at most so many tests called .NET, for it flags tests for
-   * other reasons too. Absent: not known, because al-runner first said it after a baseline (a .NET call under a mutant, or a
-   * baseline of an earlier run). The caveat `nearest-dotnet-version` comes with it unless the count is 0. The whole field is
-   * absent when al-runner did not say so. A run that uses results of an earlier one keeps that run's note.
+   * R1590: al-runner v3 did not know the .NET version of `build` and runs .NET calls with `dotnet`, the version of `usedBuild`.
+   * `flaggedTests` names the baseline tests that al-runner flagged, whatever their outcome: every one that called .NET is among
+   * them, and it flags tests for other reasons too. Absent: not known, because al-runner first said it after a baseline (a .NET
+   * call under a mutant, or a baseline of an earlier run). The caveat `nearest-dotnet-version` comes with it unless the list is
+   * empty. The whole field is absent when al-runner did not say so. A run that uses results of an earlier one keeps that run's note.
    */
-  readonly nearestDotnet?: NearestDotnetUse;
+  readonly nearestDotnet?: NearestDotnetNote;
   /**
    * PR-556 (R1279): the baseline tests that PASSED in every baseline batch they ran in, with a known R907 flag state
    * (a pass R949 marks `baselineFlaggedUnknown` is left out). The hybrid gate's v3 red set is every test in scope
@@ -4708,8 +4707,8 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
   if (notRun !== undefined) caveats.push("survivors-beside-unrun-tests");
   if (unjudgedMismatch.length > 0) caveats.push("unjudged-mismatch");
   if (statics.recheckUnfinished !== undefined) caveats.push("recheck-unfinished"); // R1587
-  // R1590: known and 0 means that no test that passed at baseline called .NET.
-  if (input.nearestDotnet !== undefined && input.nearestDotnet.flaggedTests !== 0)
+  // R1590: known and empty means that no baseline test called .NET.
+  if (input.nearestDotnet !== undefined && input.nearestDotnet.flaggedTests?.length !== 0)
     caveats.push("nearest-dotnet-version");
   // R912 - see CAVEAT_INTERPRETATIONS["time-budget-reached"].
   if (input.timeBudget !== undefined) caveats.push("time-budget-reached");
@@ -5549,9 +5548,13 @@ export function renderConsole(r: SessionReport, reportPath?: string): string {
   const notRunNoCoverage = notRunNoCoverageLine(r);
   if (notRunNoCoverage !== undefined) lines.push(notRunNoCoverage);
   lines.push(...notRunCausesLines(r));
-  if (r.nearestDotnet !== undefined && r.nearestDotnet.flaggedTests !== 0)
+  if (r.nearestDotnet !== undefined && r.nearestDotnet.flaggedTests?.length !== 0)
     lines.push(
-      `${nearestDotnetReach(r.nearestDotnet.flaggedTests)}; ${nearestDotnetText(r.nearestDotnet)} (validity.caveats "nearest-dotnet-version", R1590)`,
+      `${nearestDotnetReach(r.nearestDotnet)}; ${nearestDotnetText(r.nearestDotnet)} (validity.caveats "nearest-dotnet-version", R1590)`,
+    );
+  else if (r.nearestDotnet !== undefined)
+    lines.push(
+      `al-runner runs .NET calls with the closest known .NET version in this run (.NET ${r.nearestDotnet.dotnet}, from BC ${r.nearestDotnet.usedBuild}). No test is flagged; .NET calls from setup code are not counted (R1590).`,
     );
   // R844: the `error` rows are outside the score; say how far it could move had they run.
   // N is `counts.errors`, which already holds the deadline-exceeded and unstable rows, exactly the

@@ -46,11 +46,11 @@ export interface NearestDotnet {
   readonly usedBuild: string;
 }
 
-/** `flagged`: the baseline passes al-runner flagged, for this or another reason. Absent: not known which tests called .NET. */
-export type NearestDotnetNote = NearestDotnet & { readonly flagged?: readonly string[] };
-
-/** The report's form of it. An intersection, not `extends`: the schema generator does not read `extends`. */
-export type NearestDotnetUse = NearestDotnet & { readonly flaggedTests?: number };
+/**
+ * `flaggedTests`: the baseline tests al-runner flagged, whatever their outcome, for this or another reason. Absent: not known which
+ * tests called .NET. An intersection, not `extends`: the schema generator does not read `extends`.
+ */
+export type NearestDotnetNote = NearestDotnet & { readonly flaggedTests?: readonly string[] };
 
 /** Two notes of one run: every flagged test of both; not known when one of them does not know. */
 export function mergeNearestDotnet(
@@ -58,13 +58,13 @@ export function mergeNearestDotnet(
   b: NearestDotnetNote,
 ): NearestDotnetNote {
   const { build, dotnet, usedBuild } = a ?? b;
-  const known = a === undefined ? [] : a.flagged;
+  const known = a === undefined ? [] : a.flaggedTests;
   return {
     build,
     dotnet,
     usedBuild,
-    ...(known !== undefined && b.flagged !== undefined
-      ? { flagged: [...new Set([...known, ...b.flagged])] }
+    ...(known !== undefined && b.flaggedTests !== undefined
+      ? { flaggedTests: [...new Set([...known, ...b.flaggedTests])] }
       : {}),
   };
 }
@@ -139,7 +139,7 @@ export function dotnetStartLine(c: DotnetCause): string {
 
 /** R1590: the fact in a few words. */
 export function nearestDotnetText(n: NearestDotnet): string {
-  return `the .NET version of BC ${n.build} is not known, so al-runner ran .NET calls with .NET ${n.dotnet}, the version of BC ${n.usedBuild}`;
+  return `the .NET version of BC ${n.build} is not known, so al-runner runs .NET calls with .NET ${n.dotnet}, the version of BC ${n.usedBuild}`;
 }
 
 /** R1590: one plain line, as `dotnetStartLine`. */
@@ -148,19 +148,19 @@ export function nearestDotnetLine(n: NearestDotnet): string {
 }
 
 /** R1590: how many tests it can concern. `undefined`: not known (`NearestDotnetNote`). */
-export function nearestDotnetReach(flaggedTests: number | undefined): string {
+export function nearestDotnetReach({ flaggedTests }: NearestDotnetNote): string {
   return flaggedTests === undefined
     ? "How many tests call .NET is not known in this run"
-    : `At most ${flaggedTests} test(s) that passed at baseline, among them every one that calls .NET`;
+    : `At most ${flaggedTests.length} baseline test(s), among them every one that called .NET`;
 }
 
 /** R1590: the warning, once per run, when a baseline test is flagged or the flags are not known. */
-export function nearestDotnetWarning(n: NearestDotnet, flaggedTests: number | undefined): string {
+export function nearestDotnetWarning(n: NearestDotnetNote): string {
   const names =
-    flaggedTests === undefined
-      ? "al-runner first said it after a baseline, so a test called .NET under a mutant, or the baseline is of another run."
-      : "al-runner marks tests for other reasons too, so the number can be high. The report names them (`testMethods[].baselineFlagged`).";
-  return `[lethal] al-runner-v3-nearest-dotnet: ${nearestDotnetText(n)}. ${nearestDotnetReach(flaggedTests)}. ${names} A verdict that rests on a test that calls .NET is not proven for BC ${n.build} (R1590).`;
+    n.flaggedTests === undefined
+      ? "al-runner first said it after a baseline, so .NET was called under a mutant, or the baseline is of another run."
+      : "al-runner marks tests for other reasons too, so the number can be high. The report has the final list (`nearestDotnet.flaggedTests`).";
+  return `[lethal] al-runner-v3-nearest-dotnet: ${nearestDotnetText(n)}. ${nearestDotnetReach(n)}. ${names} A verdict that rests on a test that calls .NET is not proven for BC ${n.build} (R1590).`;
 }
 
 /** The warning after a baseline in which al-runner refused tests for .NET. */
