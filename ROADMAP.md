@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**34 of 1562 records have work left (`tracked: PR-NNN` names the coord task).**
+**35 of 1563 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -1610,6 +1610,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1594** · Nearly half of our red full VERIFYs are red only because a test that compares our own files with a list was not run first · [R1594.md](docs/roadmap/R1594.md) · done (aae02578d)
 - **R1595** · A changed table of some v3 gate legs did not make the update script gate `current` again, because its list of gate inputs lacked their files · [R1595.md](docs/roadmap/R1595.md) · done (87395b382)
 - **R1600** · al-runner refuses a later read of a number sequence after a page operation, or after a step inside a report saved as Pdf; BC keeps every draw there · [R1600.md](docs/roadmap/R1600.md) · closed 2027-01-01 — a limit of al-runner, measured on BC and written up for upstream #10628; nothing to build…
+- **R1602** · the update's family sweep said nothing about a cell that al-runner refused before and now answers wrongly · [R1602.md](docs/roadmap/R1602.md) · tracked: PR-1039
 
 ---
 

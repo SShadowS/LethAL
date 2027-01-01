@@ -176,10 +176,33 @@ describe("PR-618: sweepReportLines, the update's report of a candidate against t
       "/m.tsv",
     );
     expect(lines[0]).toBe(
-      "family sweep, candidate against the pin: 2 of 2 families, 15 cells; equal to BC 14 on the pin, 13 on the candidate; fixed 0, regressed 1, newly refused 0 (moves: /m.tsv)",
+      "family sweep, candidate against the pin: 2 of 2 families, 15 cells; equal to BC 14 on the pin, 13 on the candidate; fixed 0, regressed 1, newly refused 0, newly answered 0, of them wrong 0 (moves: /m.tsv)",
     );
     expect(lines.slice(1)).toEqual([
       "REGRESSION (family sweep): 1 cell(s) equal to BC on the pin differ on the candidate: a 51003. File it under the standing yes (moves: /m.tsv)",
+    ]);
+  });
+
+  // Red: drop the ANSWERED WRONGLY line, count only the wrong cells as answered, or count every fixed cell as answered.
+  test("R1602: a refused cell that is now answered wrongly gets its own line; the count line has both figures", () => {
+    const lines = sweepReportLines(
+      summary(
+        fam("a", [10, 1, 3, 2, 0, 0, 1, 0, 0, 0, 0]),
+        fam("b", [5, 0, 1, 1, 0, 0, 1, 0, 0, 0, 0]),
+      ),
+      [
+        MOVES_HEAD,
+        "a\t51001\tT M r\tfixed\t\tv3 refused\tequal\tx\tz\tz", // answered, right
+        "a\t51002\tT M w\tfixed\t\tdifferent value\tequal\tx\tz\tz", // it had an answer before
+        "a\t51003\tT M s\tnewly answered\t\tv3 refused\tdifferent value\tx\ty\tz", // answered, wrong
+        "b\t51001\tT M r\tfixed\t\tv3 not run\tequal\tx\tz\tz",
+        "b\t51004\tT M s\tnewly answered\t\tv3 not run\tdifferent error text\tx\ty\tz",
+      ].join("\n"),
+      "/m.tsv",
+    );
+    expect(lines).toEqual([
+      "family sweep, candidate against the pin: 2 of 2 families, 15 cells; equal to BC 1 on the pin, 4 on the candidate; fixed 3, regressed 0, newly refused 0, newly answered 4, of them wrong 2 (moves: /m.tsv)",
+      "ANSWERED WRONGLY (family sweep): 2 cell(s) the pin refused or did not run are answered by the candidate, not as BC does: a 51003; b 51004. Read each one: a wrong answer can give a wrong verdict, a refusal cannot (moves: /m.tsv)",
     ]);
   });
 

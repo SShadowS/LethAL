@@ -297,6 +297,8 @@ const SUMMARY_MOVES = [
  * PR-618: the update's lines for a candidate swept against the pin (`--baseline`), from that run's summary.tsv and
  * moves.tsv. One count line; then a loud REGRESSION line naming each regressed cell (equal to BC on the pin, not on the
  * candidate), and a loud FAILED line per family that did not run. Report only: nothing here decides an update.
+ * R1602: an ANSWERED WRONGLY line names each cell that the pin refused or did not run and the candidate answers, not
+ * as BC does. For a verdict that is worse than a refusal, which leaves the test out and names it.
  */
 export function sweepReportLines(
   summaryTsv: string,
@@ -315,15 +317,27 @@ export function sweepReportLines(
   const col = (name: string) => 5 + SUMMARY_MOVES.indexOf(name as (typeof SUMMARY_MOVES)[number]);
   const sum = (i: number) => fams.reduce((n, f) => n + (Number(f[i]) || 0), 0);
   const failed = fams.filter((f) => (f[13] ?? "") !== "");
-  const regressed = rows(movesTsv).filter((m) => m[3] === "regressed");
-  const byFamily = new Map<string, string[]>();
-  for (const m of regressed)
-    byFamily.set(m[0] ?? "", [...(byFamily.get(m[0] ?? "") ?? []), m[1] ?? ""]);
+  const moves = rows(movesTsv);
+  const regressed = moves.filter((m) => m[3] === "regressed");
+  const wrong = moves.filter((m) => m[3] === "newly answered");
+  // A refused cell that now equals BC is "fixed", so the answered cells are those and the wrong ones.
+  const right = moves.filter((m) => m[3] === "fixed" && NO_ANSWER.has(m[5] ?? ""));
+  const named = (cells: readonly string[][]): string => {
+    const byFamily = new Map<string, string[]>();
+    for (const m of cells)
+      byFamily.set(m[0] ?? "", [...(byFamily.get(m[0] ?? "") ?? []), m[1] ?? ""]);
+    return [...byFamily].map(([f, ids]) => `${f} ${ids.join(",")}`).join("; ");
+  };
   return [
-    `family sweep, candidate against the pin: ${fams.length - failed.length} of ${fams.length} families, ${sum(2)} cells; equal to BC ${sum(3)} on the pin, ${sum(4)} on the candidate; fixed ${sum(col("fixed"))}, regressed ${sum(col("regressed"))}, newly refused ${sum(col("newly refused"))} (moves: ${movesPath})`,
+    `family sweep, candidate against the pin: ${fams.length - failed.length} of ${fams.length} families, ${sum(2)} cells; equal to BC ${sum(3)} on the pin, ${sum(4)} on the candidate; fixed ${sum(col("fixed"))}, regressed ${sum(col("regressed"))}, newly refused ${sum(col("newly refused"))}, newly answered ${right.length + wrong.length}, of them wrong ${wrong.length} (moves: ${movesPath})`,
     ...(regressed.length > 0
       ? [
-          `REGRESSION (family sweep): ${regressed.length} cell(s) equal to BC on the pin differ on the candidate: ${[...byFamily].map(([f, ids]) => `${f} ${ids.join(",")}`).join("; ")}. File it under the standing yes (moves: ${movesPath})`,
+          `REGRESSION (family sweep): ${regressed.length} cell(s) equal to BC on the pin differ on the candidate: ${named(regressed)}. File it under the standing yes (moves: ${movesPath})`,
+        ]
+      : []),
+    ...(wrong.length > 0
+      ? [
+          `ANSWERED WRONGLY (family sweep): ${wrong.length} cell(s) the pin refused or did not run are answered by the candidate, not as BC does: ${named(wrong)}. Read each one: a wrong answer can give a wrong verdict, a refusal cannot (moves: ${movesPath})`,
         ]
       : []),
     ...failed.map((f) => `FAMILY SWEEP FAILED for ${f[0]}: ${(f[13] ?? "").slice(0, 200)}`),
