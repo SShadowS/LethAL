@@ -2564,6 +2564,19 @@ describe("PR-680 r5b: the consumer lifts only a PASSED sidecar's EXACT set key",
             ]
           : [],
       );
+      // Scripts read these two texts from the end line (R1609).
+      const warn = spyOn(console, "warn").mockImplementation(() => {});
+      let notice: string | undefined;
+      try {
+        await r.b.close();
+        notice = warn.mock.calls
+          .map((c) => String(c[0]))
+          .find((l) => l.includes("serve-entries (R635)"));
+      } finally {
+        warn.mockRestore();
+      }
+      expect(notice).toContain(`(R1609, discardedUnkept) ${refusedToo ? 1 : 0};`);
+      expect(notice).toContain("(R1609, warmupsDiscardedUnkept) 0;");
     }
   });
 
