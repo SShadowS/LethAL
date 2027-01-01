@@ -1569,12 +1569,12 @@ export const V3_SERVE_SAFE_REFUSALS: Readonly<Record<string, RegExp>> = {
    * the same kit (`/coord/handoff/PR-989/safety/`) and in that project, for a number sequence only (R1539 has both
    * runs, the first of which failed its bar).
    * R1599: edge-fae476988 adds "that is saved as Pdf" to that ending (one arm of al-runner's source, `NotKept::InsideReport`;
-   * only its words changed), and a partner project met one form of the second sentence ("... and then <test> ran"), the one
+   * it now fires for fewer reports, and its refusal is the same call), and a partner project met one form of the second sentence ("... and then <test> ran"), the one
    * that ends in a page or TestPage operation. Both call the same `refuse_unmeasured_sequence`. Literal, a number sequence
    * only. al-runner's other endings with brackets and the sentence's other forms are not met in a real project: they close.
    */
   "cascade-existing-state": new RegExp(
-    String.raw`^NotRun: out-of-scope: an earlier test of this codeunit(?:, [^,\n]+, changed (?:an isolated storage key or a number sequence|number sequence '[^'\n]+'|isolated storage key '[^'\n]+') that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured(?: \(${SAFE_TAIL}[^()\r\n  ]+\)|(?<=changed number sequence '[^'\n]+' that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured); ${SAFE_TAIL}(?!.*NotRun: out-of-scope:)(?:no cell has a Commit\(\), a Codeunit\.Run, a trapped error or another report inside a report(?: that is saved as Pdf)?|[^();\r\n  ]+))| changed number sequence '[^'\n]+', and then [^,\s]+ ran: what the later tests read of it is not measured; no cell of the assumption that served it has a page or TestPage operation between the draws and a read)$`,
+    String.raw`^NotRun: out-of-scope: an earlier test of this codeunit(?:, [^,\n]+, changed (?:an isolated storage key or a number sequence|number sequence '[^'\n]+'|isolated storage key '[^'\n]+') that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured(?: \(${SAFE_TAIL}[^()\r\n  ]+\)|(?<=changed number sequence '[^'\n]+' that existed before it: what the rollback of TestIsolation = Function leaves of it is not measured); ${SAFE_TAIL}(?!.*NotRun: out-of-scope:)(?:no cell has a Commit\(\), a Codeunit\.Run, a trapped error or another report inside a report(?: that is saved as Pdf)?|[^();\r\n  ]+))| changed number sequence '[^'\n]+', and then [^,\n]+ ran: what the later tests read of it is not measured; no cell of the assumption that served it has a page or TestPage operation between the draws and a read)$`,
   ),
   /**
    * R998 (coord R-998): the families behind 19 of DO's 35 daemon closes in R-984's window t1. Each

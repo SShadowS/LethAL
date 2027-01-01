@@ -577,7 +577,7 @@
       "from": "R-955/restart/out/serve.I.log"
     },
     {
-      "branch": "cascade-existing-state #1  changed number sequence '[^'\\n]+', and then [^,\\s]+ ran: what the later tests read of it is not measured; no cell of the assumption that served it has a page or TestPage operation between the draws and a read",
+      "branch": "cascade-existing-state #1  changed number sequence '[^'\\n]+', and then [^,\\n]+ ran: what the later tests read of it is not measured; no cell of the assumption that served it has a page or TestPage operation between the draws and a read",
       "line": "NotRun: out-of-scope: an earlier test of this codeunit changed number sequence 'r989-j7', and then B_Opens ran: what the later tests read of it is not measured; no cell of the assumption that served it has a page or TestPage operation between the draws and a read",
       "from": "PR-1045/safety/s2-fae476988/r.json"
     },

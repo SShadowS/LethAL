@@ -584,7 +584,11 @@ describe("serveDaemonReusable, the rule alone", () => {
   const THEN = (shape: string, kind = "number sequence 'S'", ran = "B_Opens") =>
     `${P}an earlier test of this codeunit changed ${kind}, and then ${ran} ran: what the later tests read of it is not measured; no cell of the assumption that served it has ${shape}`;
   const PAGE = "a page or TestPage operation between the draws and a read";
-  R945["cascade-existing-state"].keeps.push(SEQ_HEAD + PDF, THEN(PAGE));
+  R945["cascade-existing-state"].keeps.push(
+    SEQ_HEAD + PDF,
+    THEN(PAGE),
+    THEN(PAGE, "number sequence 'S'", "Opens A Page"), // a quoted AL name may hold spaces
+  );
   R945["cascade-existing-state"].closes.push(
     // al-runner gives these too; no real project met them
     `${SEQ_HEAD}${PDF}, in an earlier test, A_First`,
