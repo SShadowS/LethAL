@@ -259,7 +259,7 @@ const siteOf = (m: { readonly line: number; readonly operatorName: string }): st
   `${m.line} ${m.operatorName.replace("lethal.", "")}`;
 
 /** Every difference between two sets of rows, each with `what` in front. A site that stands twice is one. */
-function differences(
+export function differences(
   what: string,
   got: ReadonlyArray<readonly [site: string, says: string]>,
   want: Rows,

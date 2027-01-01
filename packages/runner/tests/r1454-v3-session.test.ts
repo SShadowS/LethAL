@@ -218,8 +218,12 @@ for (const arm of ARMS) {
       expect(notSurvived(r, rig)).toEqual(["2 killed a2"]);
       expect(row(2).killingTestFailure).toContain("[refused-cut tail: A Tests.a2 measured alone");
     });
-    test("5b: A and B both have such a tail, and only B's fails: killed by it, never survived", async () => {
-      const { rig, r } = await runCase(
+    // R1406, R1530: this is also a FALSE kill through the tail, when al-runner answers wrong only for a test that runs alone.
+    // b2 passes alone without the mutant and fails alone with it, twice, so every check LethAL has agrees. Nothing asks for
+    // b2's answer in its codeunit's run, which LethAL cuts before b2, at al-runner's refusal. So the kill stands, and the note
+    // is the one sign on its row.
+    test("5b: A and B both have such a tail, and only B's fails, alone: killed by it, never survived, and the note says it ran alone", async () => {
+      const { rig, r, row } = await runCase(
         arm,
         (n, cu) =>
           "AB".includes(letter(cu))
@@ -228,6 +232,7 @@ for (const arm of ARMS) {
         { cus: [A_TAIL, B_TAIL, CU_C, CU_D], ...tails("AB") },
       );
       expect(notSurvived(r, rig)).toEqual(["2 killed b2"]);
+      expect(row(2).killingTestFailure).toContain("[refused-cut tail: B Tests.b2 measured alone");
     });
 
     // Case 8: per-test isolation.

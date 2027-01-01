@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**36 of 1560 records have work left (`tracked: PR-NNN` names the coord task).**
+**36 of 1562 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -520,9 +520,10 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1590** · The next al-runner runs .NET tests with the nearest known .NET version, and the report does not say so · [R1590.md](docs/roadmap/R1590.md) · done (3f2b8e185)
 - **R1591** · al-runner v3: a test that times out without a mutant ended the whole run; now it is left out and the run goes on · [R1591.md](docs/roadmap/R1591.md) · done (23f38d6b3)
 - **R1592** · al-runner: two procedures whose `#if` arms swap names read `no-coverage` without a mark, although a passing test runs them · [R1592.md](docs/roadmap/R1592.md) · closed 2027-01-01 — a stated limit: 0 known sites, and each small fix tried had side effects on other mutants…
-- **R1593** · An output file in a folder that does not exist: only a real run makes the folder · [R1593.md](docs/roadmap/R1593.md) · tracked: PR-1034
+- **R1593** · An output file in a folder that does not exist: only a real run makes the folder · [R1593.md](docs/roadmap/R1593.md) · done (c0e6cad16)
 - **R1596** · al-runner since fae476988: an interface that was never set, handed by value to a TryFunction, fails the test; BC traps the error · [R1596.md](docs/roadmap/R1596.md) · closed 2027-01-01 — a stated limit, filed upstream as #12871; LethAL cannot see it in a run
 - **R1597** · al-runner reads an XML declaration with an empty or unknown `standalone`; BC's `ReadFrom` returns false · [R1597.md](docs/roadmap/R1597.md) · closed 2027-01-01 — a stated limit, filed upstream as #12872; older than edge fae476988, where two more cells…
+- **R1598** · al-runner v3 on edge-fae476988: some tests are still not run because an earlier test of their codeunit drew from a number sequence; the report counts them as not run · [R1598.md](docs/roadmap/R1598.md) · closed 2027-01-01 — a limit: LethAL does not run the earlier tests first, because that costs far too much on…
 
 ## Product gaps a real project hits
 
@@ -1607,6 +1608,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1586** · `current` can only go forward: a difference found after an al-runner update has no tested way back to the build before · [R1586.md](docs/roadmap/R1586.md) · done (09ce35313)
 - **R1589** · Leg SA of the v3 gate loses its stopped test on the next al-runner edge: al-runner now serves a number sequence after a row written under AutoRollback · [R1589.md](docs/roadmap/R1589.md) · done (a1ca52560)
 - **R1594** · Nearly half of our red full VERIFYs are red only because a test that compares our own files with a list was not run first · [R1594.md](docs/roadmap/R1594.md) · done (aae02578d)
+- **R1595** · A changed table of some v3 gate legs did not make the update script gate `current` again, because its list of gate inputs lacked their files · [R1595.md](docs/roadmap/R1595.md) · tracked: PR-1036
 - **R1599** · al-runner added words to a cascade refusal that LethAL kept, so the daemon closed again; and a second sentence that a real project now meets was never kept · [R1599.md](docs/roadmap/R1599.md) · tracked: PR-1045
 
 ---

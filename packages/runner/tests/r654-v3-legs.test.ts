@@ -133,6 +133,7 @@ describe("R654 S2: the leg sets", () => {
       "TS", // PR-906: the two-step send
       "SA", // R1530: a stopped test runs alone
       "CT", // `--changed-tests`
+      "BT", // R1591: a baseline test at the time limit
       "K",
     ]);
     expect(v3DefaultLegs({ cdo: true, tables: true })).toEqual([
@@ -163,6 +164,7 @@ describe("R654 S2: the leg sets", () => {
       "TS",
       "SA",
       "CT",
+      "BT",
       "K",
       "D1",
       "D1c",
