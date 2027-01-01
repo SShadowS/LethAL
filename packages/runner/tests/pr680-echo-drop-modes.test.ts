@@ -2550,8 +2550,9 @@ describe("PR-680 r5b: the consumer lifts only a PASSED sidecar's EXACT set key",
       ];
       await r.b.prefetchMutants(plans, { batchPlans: plans });
       const s = r.b.entriesStats();
+      // The refusal comes back in the second send, which closes its daemon too; M0002's kill check starts the third.
       expect([s.echoFallbacksKept, s.discardedUnkept, s.daemons]).toEqual(
-        refusedToo ? [1, 1, 2] : [1, 0, 1],
+        refusedToo ? [1, 1, 3] : [1, 0, 1],
       );
     }
   });
