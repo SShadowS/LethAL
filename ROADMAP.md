@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**36 of 1557 records have work left (`tracked: PR-NNN` names the coord task).**
+**36 of 1559 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -521,6 +521,8 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1591** · al-runner v3: a test that times out without a mutant ended the whole run; now it is left out and the run goes on · [R1591.md](docs/roadmap/R1591.md) · done (23f38d6b3)
 - **R1592** · al-runner: two procedures whose `#if` arms swap names read `no-coverage` without a mark, although a passing test runs them · [R1592.md](docs/roadmap/R1592.md) · closed 2027-01-01 — a stated limit: 0 known sites, and each small fix tried had side effects on other mutants…
 - **R1593** · An output file in a folder that does not exist: only a real run makes the folder · [R1593.md](docs/roadmap/R1593.md) · tracked: PR-1034
+- **R1596** · al-runner since fae476988: an interface that was never set, handed by value to a TryFunction, fails the test; BC traps the error · [R1596.md](docs/roadmap/R1596.md) · closed 2027-01-01 — a stated limit, filed upstream as #12871; LethAL cannot see it in a run
+- **R1597** · al-runner reads an XML declaration with an empty or unknown `standalone`; BC's `ReadFrom` returns false · [R1597.md](docs/roadmap/R1597.md) · closed 2027-01-01 — a stated limit, filed upstream as #12872; older than edge fae476988, where two more cells…
 
 ## Product gaps a real project hits
 
