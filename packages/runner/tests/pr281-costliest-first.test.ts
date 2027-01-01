@@ -7,7 +7,13 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { initParser } from "@lethal/engine";
-import { UNIT_ORDER_ENV, type V3DaemonClose, readUnitOrder } from "../src/al-runner-v3-backend";
+import {
+  EARLY_LAST_BLOCKS_ENV,
+  UNIT_ORDER_ENV,
+  type V3DaemonClose,
+  readEarlyLastBlocks,
+  readUnitOrder,
+} from "../src/al-runner-v3-backend";
 import type {
   BackendCapabilities,
   BackendStatus,
@@ -113,14 +119,23 @@ describe("PR-281: the knob", () => {
       );
   });
 
-  test("a bad env value refuses at construction, before any run", async () => {
-    const was = process.env[UNIT_ORDER_ENV];
-    process.env[UNIT_ORDER_ENV] = "banana";
+  test("R1447: LETHAL_V3_EARLY_LAST_BLOCKS is off when unset or empty, on with 1; anything else is refused by name", () => {
+    expect([undefined, "", "1"].map((v) => readEarlyLastBlocks(v))).toEqual([false, false, true]);
+    for (const bad of ["0", "on", "true", " 1"])
+      expect(() => readEarlyLastBlocks(bad)).toThrow(/^lethal-v3-early-last-blocks-refused: /);
+  });
+
+  test.each([
+    [UNIT_ORDER_ENV, /lethal-v3-unit-order-refused/],
+    [EARLY_LAST_BLOCKS_ENV, /lethal-v3-early-last-blocks-refused/],
+  ] as const)("a bad %s refuses at construction, before any run", async (env, refusal) => {
+    const was = process.env[env];
+    process.env[env] = "banana";
     try {
-      await expect(lanesRig({ lanes: 0 })).rejects.toThrow(/lethal-v3-unit-order-refused/);
+      await expect(lanesRig({ lanes: 0 })).rejects.toThrow(refusal);
     } finally {
-      if (was === undefined) delete process.env[UNIT_ORDER_ENV];
-      else process.env[UNIT_ORDER_ENV] = was;
+      if (was === undefined) delete process.env[env];
+      else process.env[env] = was;
       await cleanRigs();
     }
   });
@@ -183,6 +198,8 @@ class ParStub implements ExecutionBackend {
   readonly activations: { lane: number; mutant: string }[] = [];
   closeSink: ((c: V3DaemonClose) => void) | undefined;
   unitOrderValue: V3UnitOrder | undefined;
+  /** R1447: the owner's `earlyLastBlocks`. */
+  earlyBlocks = false;
   /** R1463: the owner's `knownHangs` (unset: the stub has none). */
   knownHangsValue: KnownHangs | undefined;
   /** R1447: a window's test methods a lane (the backend's `testWindowMethods`); unset: production. */
@@ -334,6 +351,7 @@ function splitOwner(stub: ParStub) {
     launchLane: () => {},
     releaseLane: () => {},
     ...(stub.unitOrderValue !== undefined ? { unitOrder: () => stub.unitOrderValue } : {}),
+    earlyLastBlocks: () => stub.earlyBlocks,
     ...(stub.knownHangsValue !== undefined ? { knownHangs: () => stub.knownHangsValue } : {}),
     ...(stub.windowMethods !== undefined ? { testWindowMethods: () => stub.windowMethods } : {}),
   });
@@ -505,6 +523,8 @@ describe("R1447: costliest first in a batch's last window only, through a sessio
     config: Partial<SessionConfig> = {},
     o: {
       order?: V3UnitOrder;
+      /** R1447: `LETHAL_V3_EARLY_LAST_BLOCKS`. */
+      early?: boolean;
       moreMutants?: number;
       failAt?: string;
       /** A second file with one procedure, in a batch of its own. */
@@ -539,6 +559,7 @@ describe("R1447: costliest first in a batch's last window only, through a sessio
       ...(o.testMs !== undefined ? { testMs: o.testMs } : {}),
     });
     stub.unitOrderValue = o.order ?? "costliest-last-window";
+    stub.earlyBlocks = o.early === true;
     if (o.hang !== undefined) {
       const hung = first.mutants.find((m) => procOf.get(m.mutantCode) === o.hang?.proc);
       if (hung === undefined) throw new Error(`no mutant in ${o.hang.proc}`);
@@ -569,11 +590,13 @@ describe("R1447: costliest first in a batch's last window only, through a sessio
         packEntryCap: () => pack.cap,
         prefetchEntryCount: (plans: readonly unknown[]) => plans.length * pack.entries,
       });
+    const earlyLines: string[] = [];
     const lines: { text: string; callsBefore: number }[] = [];
     const warn = spyOn(console, "warn").mockImplementation((m: unknown) => {
       const text = String(m);
       if (text.includes("unit order costliest-last-window"))
         lines.push({ text, callsBefore: calls.length });
+      if (text.includes("early last blocks")) earlyLines.push(text);
     });
     if (o.failAt !== undefined) {
       const lanes = stub.lanes.bind(stub);
@@ -604,6 +627,7 @@ describe("R1447: costliest first in a batch's last window only, through a sessio
       /** The blocks of each prefetch, joined: a pack is one prefetch. */
       packs: calls.map((c) => [...new Set(c.ids.map((id) => procOf.get(id)))].join("+")),
       lines,
+      earlyLines,
       report,
       error,
       count,
@@ -630,6 +654,56 @@ describe("R1447: costliest first in a batch's last window only, through a sessio
     expect(r.lines[0]?.text).toContain(
       `in force, the 2 blocks of the last of 2 windows (${2 * (r.count("P3") + r.count("P4"))} test methods) go out costliest first`,
     );
+  });
+
+  // Red: move the block but leave its cost at 0 (it then goes out last in the window before: P1, P2, P4), or move every block.
+  test("early last blocks: a block costlier than a lane's share goes out first in the window before; the records' order and the verdicts stay", async () => {
+    // P3 to P5 must fit in one window, which is as large as P1 and P2 together
+    const off = await run([1, 14, 1, 9, 2], ["P1", "P2"]);
+    expect(off.lines[0]?.text).toContain("in force, the 3 blocks of the last of 2 windows");
+    expect(off.order).toEqual(["P1", "P2", "P4", "P5", "P3"]);
+    expect(off.earlyLines).toEqual([]);
+    const on = await run([1, 14, 1, 9, 2], ["P1", "P2"], {}, { early: true });
+    expect(on.order).toEqual(["P4", "P1", "P2", "P5", "P3"]);
+    expect(on.earlyLines).toEqual([
+      expect.stringContaining("batch 1: 1 of the 3 blocks of the last window cost more"),
+    ]);
+    expect(on.scored).toEqual(on.manifest);
+    expect(verdicts(on.report)).toEqual(verdicts(off.report));
+  });
+
+  test("early last blocks: a known hang makes its block costlier than a lane's share", async () => {
+    const o = { early: true, hang: { proc: "P3" } } as const;
+    const r = await run([1, 14, 3, 3, 3], ["P1", "P2"], {}, o);
+    expect(r.order).toEqual(["P3", "P1", "P2", "P4", "P5"]);
+  });
+
+  test("early last blocks: no block costlier than a share, one window, or another order: nothing moves", async () => {
+    const even = await run([1, 14, 3, 3, 3], ["P1", "P2"], {}, { early: true });
+    expect(even.order).toEqual(["P1", "P2", "P3", "P4", "P5"]);
+    expect(even.earlyLines[0]).toContain(": 0 of the 3 blocks");
+    const one = await run([1, 3, 1, 9], undefined, {}, { early: true });
+    expect(one.order).toEqual(["P1", "P2", "P3", "P4"]);
+    for (const order of ["manifest", "costliest"] as const) {
+      const on = await run([1, 14, 1, 9, 2], ["P1", "P2"], {}, { early: true, order });
+      const off = await run([1, 14, 1, 9, 2], ["P1", "P2"], {}, { order });
+      expect(on.order).toEqual(off.order);
+      expect([...one.earlyLines, ...on.earlyLines]).toEqual([]);
+    }
+  });
+
+  test("early last blocks: an early block is never packed with the blocks after it", async () => {
+    const pack = (p1: number) => ({ cap: 100 * p1, entries: 1 });
+    const on = await run([1, 14, 1, 9, 2], ["P1", "P2"], {}, { early: true, pack });
+    expect(on.packs[0]).toBe("P4");
+    expect(on.packs[1]).toBe("P1+P2"); // the blocks after it still pack
+  });
+
+  // The cost of the early start: its results wait for the window before. An error throws them away, a stop signal does not.
+  test("early last blocks: an error in the window before throws the early block's finished results away", async () => {
+    const r = await run([1, 14, 1, 9, 2], ["P1", "P2"], {}, { early: true, failAt: "P1" });
+    expect(r.order[0]).toBe("P4");
+    expect(r.scored).toEqual([]);
   });
 
   test("R1463: a block with a known hang goes first in the last window; the records' order and the verdicts stay", async () => {

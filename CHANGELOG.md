@@ -24,6 +24,8 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 
 ### Added
 
+- **al-runner v3: `LETHAL_V3_EARLY_LAST_BLOCKS=1`, off by default** (R1447). A block of mutants that costs more than one lane's
+  share of a batch's last window goes out one window earlier. It moves whole blocks only.
 - **`lethal run --changed-tests`: did an edit of the tests lose a kill?** On al-runner v3 only. It compares today's tests with
   those of the latest full run in `--db`, and measures only what the changed tests decide. The report's `changedTests` accounts
   for every kill of that run: lost, survived now but in doubt (a test that al-runner refused may still kill it, R1570), still

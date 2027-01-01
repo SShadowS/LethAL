@@ -21501,6 +21501,8 @@ async function runMutantsParallel(
       packEntryCap?: () => number | undefined;
       /** PR-281: `LETHAL_V3_UNIT_ORDER` (opt-in): `costliest` orders units costliest first under the split, `costliest-last-window` (R1447) in the last window only; absent or `manifest` keeps the manifest order. */
       unitOrder?: () => V3UnitOrder;
+      /** R1447: `LETHAL_V3_EARLY_LAST_BLOCKS` (opt-in), read only where `costliest-last-window` is in force. */
+      earlyLastBlocks?: () => boolean;
       /** R1463: hangs of an earlier run (`LETHAL_V3_KNOWN_HANGS`), read only under `costliest-last-window`; absent or undefined: none. */
       knownHangs?: () => KnownHangs | undefined;
       /** PR-592: the split look-ahead in windows (`LETHAL_V3_LOOKAHEAD`; Infinity: no bound); absent: 1. */
@@ -21680,21 +21682,34 @@ async function runMutantsParallel(
         `[lethal] al-runner-v3 unit order costliest-last-window, batch ${args.batchIndex + 1}: ${why ?? `in force, the ${tail.length} blocks of the last of ${windows.length} windows (${methods} test methods) go out costliest first${packCap !== undefined && packOn ? `, in packs of at most ${Math.min(LAST_WINDOW_PACK_ENTRIES, packCap)} entries` : ""}`}${hangs !== undefined ? `; known hangs: ${hangs.byKey.size} read from run ${hangs.runId} (ended ${hangs.finishedAt}) of ${hangs.path}, ${tail.flat().filter((m) => (args.perMutantTests.get(m.mutantId)?.length ?? 0) > 0 && hangs.byKey.has(knownHangKeyOf(m))).length} in this last window${tailOn ? "" : ", not used"} (R1463)` : ""} (R1447; the default since R1468, ${UNIT_ORDER_ENV}=manifest turns it off)`,
       );
     }
+    // R1447 (`LETHAL_V3_EARLY_LAST_BLOCKS`): a block that costs more than one lane's share of the last window keeps its lane
+    // busy after the others have run out of work, also when it goes out first there. So it goes out one window earlier, and
+    // first in it. Whole blocks only, as every order here. Its records wait for their turn in manifest order.
+    const early = new Set<readonly MutantManifestEntry[]>();
     if (unitOrder === "costliest" || tailOn) {
       const totals = codeunitTotals(windowCostModel.baselineDuration);
+      const costOf = (u: readonly MutantManifestEntry[]): number =>
+        u.reduce((sum, m) => {
+          const refs = args.perMutantTests.get(m.mutantId);
+          if (refs === undefined || refs.length === 0) return sum;
+          const est = mutantCost(refs, windowCostModel, totals).ms;
+          const hung = tailOn ? hangs?.byKey.get(knownHangKeyOf(m)) : undefined;
+          return sum + Math.max(est, hung ?? 0);
+        }, 0);
+      if (tailOn && owner.earlyLastBlocks?.() === true) {
+        const tail = queued.filter((u) => windowOf(u) === lastWindow);
+        const share = tail.reduce((sum, u) => sum + costOf(u), 0) / cap;
+        for (const u of tail) if (costOf(u) > share) early.add(u);
+        for (const m of [...early].flat()) windowOfMutant.set(m.mutantId, lastWindow - 1);
+        console.warn(
+          `[lethal] al-runner-v3 early last blocks, batch ${args.batchIndex + 1}: ${early.size} of the ${tail.length} blocks of the last window cost more than one lane's share of it (${Math.round(share / 1000)} s at baseline speed) and go out first in the window before (LETHAL_V3_EARLY_LAST_BLOCKS, R1447)`,
+        );
+      }
       queued = orderUnitsCostliestFirst(
         queued,
         windowOf,
         (u) =>
-          unitOrder === "costliest" || windowOf(u) === lastWindow
-            ? u.reduce((sum, m) => {
-                const refs = args.perMutantTests.get(m.mutantId);
-                if (refs === undefined || refs.length === 0) return sum;
-                const est = mutantCost(refs, windowCostModel, totals).ms;
-                const hung = tailOn ? hangs?.byKey.get(knownHangKeyOf(m)) : undefined;
-                return sum + Math.max(est, hung ?? 0);
-              }, 0)
-            : 0,
+          unitOrder === "costliest" || windowOf(u) === lastWindow || early.has(u) ? costOf(u) : 0,
         // R1447: a test can measure 0 ms (al-runner reports whole milliseconds, R934) but still costs its run: blocks of equal
         // time go by their test methods.
         (u) =>
@@ -21755,6 +21770,7 @@ async function runMutantsParallel(
             pack: {
               fits: (batch: readonly (readonly MutantManifestEntry[])[]) => {
                 if (batch.length === 1) return true;
+                if (batch.some((u) => early.has(u))) return false; // as large as a lane's share already
                 // R1447: the reordered window ends in its smallest blocks; a full pack of them would be the last big piece again.
                 const inTail = (u: readonly MutantManifestEntry[] | undefined): boolean =>
                   tailOn && u !== undefined && windowOf(u) === lastWindow;

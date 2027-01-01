@@ -112,6 +112,7 @@ import { AlcCompileError, ArtifactCompiler, defaultArtifactIo } from "../src/art
 import { type RunCliConfig, buildBackend, v3RecheckOf, v3ShapedRecheckOf } from "../src/cli";
 import type { EventSubscriber } from "../src/events";
 import { formatFailure } from "../src/format-failure";
+import { knownHangKey } from "../src/known-hangs";
 import { survivorMark } from "../src/not-run-survivors";
 import {
   BASELINE_TIMEOUT_DEFAULT,
@@ -3075,6 +3076,9 @@ async function legWR(scratch: string, serve = false): Promise<SessionReport> {
  * have asked for the last window's blocks largest first (another order than O1's), with the first window's order
  * unchanged: else it measured nothing. Own scratch each, so its own warning key.
  * Packs of 64, not the usual 256: the whole leg sends about 206 entries, and at 256 lane 0 would take all of it in O1.
+ * `WRE-O3` is O2 with `LETHAL_V3_EARLY_LAST_BLOCKS` on. Every test here measures 0 ms, so no block would cost more than a
+ * lane's share: the leg says that one mutant of O2's LAST block hung for 600 s in an earlier run. That block alone must then be
+ * asked for first of all, with the order of the others as in O2.
  */
 async function wreLastWindowOrder(scratch: string, unforced: SessionReport): Promise<void> {
   const oracle = join(scratch, "wre-unforced.report.json");
@@ -3082,9 +3086,11 @@ async function wreLastWindowOrder(scratch: string, unforced: SessionReport): Pro
   const blocks: string[][] = [];
   const mutantsOf = new Map<string, number>(); // each block's covered mutants, from O1
   let tailBlocks = 0;
+  let hungKey: string | undefined; // O3's "hang": a covered mutant of O2's last block
   for (const [leg, unitOrder] of [
     ["WRE-O1", "manifest"],
     ["WRE-O2", "costliest-last-window"],
+    ["WRE-O3", "costliest-last-window"],
   ] as const) {
     const dir = join(scratch, leg);
     await mkdir(dir, { recursive: true });
@@ -3111,6 +3117,11 @@ async function wreLastWindowOrder(scratch: string, unforced: SessionReport): Pro
     });
     b.seams.classFilePath = () => "wre-order-fixed";
     b.seams.readTextFile = () => "other 0 8";
+    if (leg === "WRE-O3") {
+      const byKey = new Map([[hungKey ?? "", 600_000]]);
+      b.earlyLastBlocks = () => true;
+      b.knownHangs = () => ({ path: "the leg's own", runId: 1, finishedAt: "never", byKey });
+    }
     // What each lane asks for, in the order the queue handed it out.
     const asked: string[] = [];
     const lanes = b.lanes.bind(b);
@@ -3127,10 +3138,12 @@ async function wreLastWindowOrder(scratch: string, unforced: SessionReport): Pro
       return views;
     };
     const said: string[] = [];
+    const saidEarly: string[] = [];
     const warn = console.warn;
     console.warn = (...a: unknown[]) => {
       const text = a.map(String).join(" ");
       if (text.includes("unit order costliest-last-window")) said.push(text);
+      if (text.includes("al-runner-v3 early last blocks")) saidEarly.push(text);
       warn(...a);
     };
     let lanesMessage: string | undefined;
@@ -3188,10 +3201,39 @@ async function wreLastWindowOrder(scratch: string, unforced: SessionReport): Pro
       tailBlocks >= 3,
       `${leg}: ${tailBlocks} blocks in the last window, pre-committed 3 or more`,
     );
+    const wantEarly = leg === "WRE-O3" ? `1 of the ${tailBlocks} blocks of the last window` : "";
+    must(
+      saidEarly.length === (wantEarly === "" ? 0 : 1) &&
+        saidEarly.every((t) => t.includes(wantEarly)),
+      `${leg}: the line of the early blocks, pre-committed ${wantEarly === "" ? "absent" : `"${wantEarly}"`}: ${saidEarly.join(" | ")}`,
+    );
+    const lastBlock = blocks.at(-1)?.at(-1);
+    const hung = r.mutants.find(
+      (x) => asked.includes(x.mutantCode) && nameOf(x.mutantCode) === lastBlock,
+    );
+    must(hung !== undefined, `${leg}: no asked mutant in the last block ${lastBlock}`);
+    if (hung !== undefined)
+      hungKey = knownHangKey(
+        {
+          astHash: hung.astHash,
+          codeunitName: hung.codeunitName,
+          procedureName: hung.procedureName ?? "",
+          operatorName: hung.operatorName,
+          operatorMajor: hung.operatorMajor,
+          ordinal: hung.identityOrdinal ?? 0,
+        },
+        hung.file,
+      );
   }
-  const [manifest = [], reordered = []] = blocks;
+  const [manifest = [], reordered = [], earlier = []] = blocks;
   console.log(`  WRE-O1 blocks: ${manifest.join(", ")}`);
   console.log(`  WRE-O2 blocks: ${reordered.join(", ")}`);
+  console.log(`  WRE-O3 blocks: ${earlier.join(", ")}`);
+  const wantEarlier = [...reordered.slice(-1), ...reordered.slice(0, -1)];
+  must(
+    JSON.stringify(earlier) === JSON.stringify(wantEarlier),
+    `WRE-O3: the blocks, pre-committed O2's last one first and then O2's order: ${wantEarlier.join(", ")}`,
+  );
   const head = manifest.length - tailBlocks;
   must(head > 0, `WRE-O2: ${manifest.length} blocks in all and ${tailBlocks} in the last window`);
   must(

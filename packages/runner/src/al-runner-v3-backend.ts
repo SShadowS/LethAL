@@ -1777,6 +1777,29 @@ export function readUnitOrder(raw: string | undefined = process.env[UNIT_ORDER_E
 }
 
 /**
+ * R1447: `LETHAL_V3_EARLY_LAST_BLOCKS=1`, opt-in: a block that costs more than one lane's share of a batch's last window goes
+ * out one window earlier. Only where `costliest-last-window` is in force.
+ */
+export const EARLY_LAST_BLOCKS_ENV = "LETHAL_V3_EARLY_LAST_BLOCKS";
+
+export class AlRunnerV3EarlyLastBlocksRefusedError extends Error {
+  constructor(value: string) {
+    super(
+      `lethal-v3-early-last-blocks-refused: ${EARLY_LAST_BLOCKS_ENV} is "${value}"; use 1 to send the costliest blocks of the last window one window earlier, or leave it unset (off)`,
+    );
+    this.name = "AlRunnerV3EarlyLastBlocksRefusedError";
+  }
+}
+
+export function readEarlyLastBlocks(
+  raw: string | undefined = process.env[EARLY_LAST_BLOCKS_ENV],
+): boolean {
+  if (raw === undefined || raw === "") return false;
+  if (raw === "1") return true;
+  throw new AlRunnerV3EarlyLastBlocksRefusedError(raw);
+}
+
+/**
  * PR-592 (R1294): `LETHAL_V3_LOOKAHEAD=<K>|off` lets the split queue hand out a unit up to K windows past the
  * oldest unfinished one (`off`: no bound). Opt-in A/B knob; unset or empty keeps PR-151's bound of 1.
  */
@@ -4735,6 +4758,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   private readonly packEntries: number | undefined;
   /** PR-281: `LETHAL_V3_UNIT_ORDER` (option or env, read at construction). */
   private readonly unitOrderKnob: V3UnitOrder;
+  /** R1447: `LETHAL_V3_EARLY_LAST_BLOCKS`, read at construction (a bad value refuses here). */
+  private readonly earlyLastBlocksOn = readEarlyLastBlocks();
   /** R1463: `LETHAL_V3_KNOWN_HANGS` (option or env), read at construction under `costliest-last-window` only. */
   private readonly knownHangsRead: KnownHangs | undefined;
   /** PR-592: `LETHAL_V3_LOOKAHEAD` (option or env, read at construction). */
@@ -15428,6 +15453,11 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   /** PR-281: the order the split queue hands out procedure scopes in. */
   unitOrder(): V3UnitOrder {
     return this.unitOrderKnob;
+  }
+
+  /** R1447: the last window's costliest blocks go out first in the window before. */
+  earlyLastBlocks(): boolean {
+    return this.earlyLastBlocksOn;
   }
 
   /** R1463: the hangs `LETHAL_V3_KNOWN_HANGS` named, read only under `costliest-last-window`; else undefined. */

@@ -28,6 +28,7 @@ export const V3_SWITCHES = {
     why: "puts several units in one request; the same entries run (they do not affect each other: R1520)",
   },
   LETHAL_V3_UNIT_ORDER: { why: "order of whole blocks only (R1520)" },
+  LETHAL_V3_EARLY_LAST_BLOCKS: { why: "order of whole blocks only (R1520)" },
   LETHAL_V3_LOOKAHEAD: { why: "order of whole blocks only (R1520)" },
   LETHAL_V3_KNOWN_HANGS: { why: "order of whole blocks only (R1520)" },
   LETHAL_V3_TEST_WINDOW_METHODS: { why: "test-only: cuts the windows elsewhere (R1520)" },
