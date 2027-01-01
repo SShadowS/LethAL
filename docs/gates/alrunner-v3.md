@@ -1211,6 +1211,9 @@ Leg T is judged against the committed alpha.2 baseline with the pinned keys over
   duplicate key, 4 TestPage, and R975's 6 Data Main `OnValidate` rows that read `no-coverage` by line attribution).
 
 ## History
+- 2027-01-01 (R1588: LOST and "not reached" in `--changed-tests` beside tests that do not pass): **PASS, all 31 legs, at e69598fee on edge-aebcadde0,** as pre-committed: in `CT-tests` and in `CT-app`, 8 rows
+  each name `E1_Red` (`Weaker`'s 5 lost rows, and the notes of 3 "not killed" answers). Each session's report was kept: every mutant row and warning set equals that of the gate for R1579 (below).
+  Leg SA's test source is new since that gate (R1589), and its result is the same. Log: `/coord/handoff/PR-1027/gate-v3-e69598fee.log`.
 - 2026-12-31 (R1579: the note of a mutant whose only tests did not pass at baseline): **PASS, all 31 legs, at b2d7f56d8 on edge-aebcadde0,** as pre-committed: `Red`'s 5 rows in `CT-tests` and 5 in `CT-app` have the new
   text, and every count of leg CT is the old one. The whole log equals that of the gate for R1585 (below) apart from times, folder names, random seeds
   and the line on the fixtures' `.alpackages` (extracted in a new worktree, verified in the other). Log: `/coord/handoff/PR-1020/gate-v3-b2d7f56d8.log`.
