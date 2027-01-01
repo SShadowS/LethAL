@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**37 of 1572 records have work left (`tracked: PR-NNN` names the coord task).**
+**38 of 1573 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -527,6 +527,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1601** · al-runner will name the assumptions behind `flagged`: LethAL reads none of them yet, and no unknown id can hide a flag · [R1601.md](docs/roadmap/R1601.md) · tracked: PR-1048
 - **R1603** · al-runner: GoToKey in a modal page handler on a long descending list is refused, although BC follows one rule at every size measured (60 to 200 rows) · [R1603.md](docs/roadmap/R1603.md) · closed 2027-01-01 — a stated limit of al-runner (#9500): a refusal, never a wrong answer; BC's rule is…
 - **R1608** · al-runner v3: a wider end recheck, for mutants that end as error because their tests are refused behind an earlier test, would most likely bring no kill; nothing is built · [R1608.md](docs/roadmap/R1608.md) · closed 2027-01-01 — nothing is built: the recheck already finds the kills, rule (e) holds them back for one…
+- **R1610** · The guide did not say that a product's own application area can be off on the BC server, which makes its TestPage tests red there because of the setup · [R1610.md](docs/roadmap/R1610.md) · tracked: PR-1065
 
 ## Product gaps a real project hits
 
