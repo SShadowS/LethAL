@@ -150,8 +150,19 @@ const ZERO = {
   keptDrifts: 0,
   echoMismatches: 0,
   resourcesHashMismatches: 0,
+  // R1604: every answer after the refusal holds a row to compare, so none is sent again on a fresh daemon.
+  unprovenAlone: 0,
+  unprovenFirst: 0,
+  unprovenBaseline: 0,
+  unprovenOther: 0,
+  unprovenAgain: 0,
+  keptCuts: 0,
 } as const;
-/** Without `entriesSent`, which also counts the kills' checks (`want` below). */
+/** The baseline's daemon and the mutants' one. */
+const DAEMONS = 2;
+/** The answers compared after a kept refusal: the live one, and in `KP-drop` also the 39 entries sent again. */
+const CHECKED: Readonly<Record<KpSession, number>> = { "KP-echo": 1, "KP-drop": 2 };
+/** Without `entriesSent`, which also counts the kills' checks, and `armedRequests` (`want` below). */
 const KP_STATS: Readonly<Record<KpSession, Readonly<Record<keyof typeof ZERO, number>>>> = {
   "KP-echo": ZERO,
   "KP-drop": { ...ZERO, keptParts: 1, keptPartEntries: 14, discardedEntries: 26 },
@@ -175,7 +186,9 @@ export interface KpSeen {
   readonly report: Pick<SessionReport, "mutants">;
   readonly rows: readonly KpRow[];
   readonly requests: readonly V3RequestTimed[];
-  readonly stats: Readonly<Record<keyof typeof ZERO | "entriesSent", number>>;
+  readonly stats: Readonly<
+    Record<keyof typeof ZERO | "entriesSent" | "armedRequests" | "daemons", number>
+  >;
 }
 
 const requestSays = (q: V3RequestTimed): string =>
@@ -203,9 +216,16 @@ function judge(name: KpSession, seen: KpSeen, table: typeof KP_TABLE): readonly 
     rows: 8 + 3 * kills + 2 * refused + 26,
     // A kill's check is 4 entries: without the mutant and with it, each with an echo.
     entriesSent: SENT[name] + 4 * kills,
+    // No refusal, nothing to check (the lost subject).
+    armedRequests: refused > 0 ? CHECKED[name] : 0,
   };
   const requests = seen.requests.filter((q) => q.kind === "prefetch").map(requestSays);
-  const stats = { ...KP_STATS[name], entriesSent: want.entriesSent };
+  const stats = {
+    ...KP_STATS[name],
+    entriesSent: want.entriesSent,
+    armedRequests: want.armedRequests,
+    daemons: DAEMONS,
+  };
   return [
     ...differences(
       name,

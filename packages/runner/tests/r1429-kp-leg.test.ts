@@ -75,7 +75,15 @@ const good = (name: KpSession): KpSeen => ({
     keptDrifts: 0,
     echoMismatches: 0,
     resourcesHashMismatches: 0,
+    unprovenAlone: 0,
+    unprovenFirst: 0,
+    unprovenBaseline: 0,
+    unprovenOther: 0,
+    unprovenAgain: 0,
+    keptCuts: 0,
     entriesSent: name === "KP-echo" ? 164 : 149,
+    armedRequests: name === "KP-echo" ? 1 : 2,
+    daemons: 2,
   },
 });
 const change = (s: KpSeen, site: string, more: Partial<Record<keyof Mutant, unknown>>): KpSeen => ({
@@ -98,7 +106,7 @@ const served = (): KpSeen => {
       failureNote: undefined,
     }),
     rows: stored(94),
-    stats: { ...s.stats, entriesSent: 168 },
+    stats: { ...s.stats, entriesSent: 168, armedRequests: 0 }, // no refusal, so nothing to check after one
   };
 };
 
@@ -152,6 +160,19 @@ describe("R1429: leg KP", () => {
     const s = good("KP-drop");
     expect(judgeKp("KP-drop", { ...s, stats: { ...s.stats, keptPartEntries: 15 } })).toEqual([
       "KP-drop: keptPartEntries 15, pre-committed 14",
+    ]);
+  });
+
+  test("R1604: a restart for an answer with nothing to compare fails, and so does an answer that was not checked", () => {
+    const s = good("KP-drop");
+    expect(
+      judgeKp("KP-drop", { ...s, stats: { ...s.stats, unprovenOther: 1, daemons: 3 } }),
+    ).toEqual([
+      "KP-drop: unprovenOther 1, pre-committed 0",
+      "KP-drop: daemons 3, pre-committed 2",
+    ]);
+    expect(judgeKp("KP-drop", { ...s, stats: { ...s.stats, armedRequests: 1 } })).toEqual([
+      "KP-drop: armedRequests 1, pre-committed 2",
     ]);
   });
 
