@@ -313,7 +313,7 @@ test("the switch is in the run's fingerprint and its settings, so no resume cros
         "SELECT id, config_fingerprint AS f, runner_build AS build FROM runs ORDER BY id DESC LIMIT 1",
       )
       .get() as { id: number; f: string; build: string };
-    return { ...row, settings: report.v3Settings, from: report.resumedFrom?.runId };
+    return { ...row, settings: report.v3Settings };
   };
   try {
     const off = await of(undefined);
@@ -328,11 +328,13 @@ test("the switch is in the run's fingerprint and its settings, so no resume cros
     // Red: leave the switch out of `verdictSwitches`. The store lends a verdict only under the same build text.
     expect(on.build).toContain(" kill-check-alone");
     expect(off.build).not.toContain("kill-check-alone");
-    // Both ways a resume by number is refused; with the same value it is taken. A finished run is refused before that (R618).
+    // Both ways a resume by number is refused. A finished run is refused before that (R618).
     first?.store.db.run("UPDATE runs SET finished_at = NULL");
-    await expect(of("1", off.id)).rejects.toThrow("none of its verdicts is carried");
-    await expect(of(undefined, on.id)).rejects.toThrow("none of its verdicts is carried");
-    expect((await of("1", on.id)).from).toBe(on.id);
+    const sameBuild = "a v3 verdict is lent only to the same build (R586)";
+    await expect(of("1", off.id)).rejects.toThrow(sameBuild);
+    await expect(of(undefined, on.id)).rejects.toThrow(sameBuild);
+    // The control: the same value is not refused. It carries nothing, for this rig names no AL compiler (R1523).
+    expect((await of("1", on.id)).id).toBeGreaterThan(on.id);
     await expect(of("yes")).rejects.toThrow(/lethal-v3-kill-check-alone-refused/);
   } finally {
     if (was === undefined) Reflect.deleteProperty(process.env, "LETHAL_V3_KILL_CHECK_ALONE");
