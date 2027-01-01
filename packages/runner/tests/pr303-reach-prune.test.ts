@@ -685,6 +685,15 @@ describe("R1607: a session in which LethAL's Sleep rule applies", () => {
       (mutant, r) => (mutant !== null && r.method === "B1" ? "error" : "pass"),
       onlyA1,
     );
+    // The fields the v3 backend gives a pass that ran a `Sleep`; a bare `error` would read as a broken transport.
+    b.extra = (mutant, r) =>
+      mutant !== null && r.method === "B1"
+        ? {
+            runnerRow: "runner-refused",
+            operation: "completed-accepted",
+            failureMessage: "[v3-sleep-noop] covered Sleep",
+          }
+        : {};
     b.reachPruneRefusal = () => refusal;
     return b;
   };
