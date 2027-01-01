@@ -2369,6 +2369,7 @@ const C2 = ref2("C");
 const REFS = [A, B, C2];
 const KEPT =
   "NotRun: out-of-scope: an outbound HTTP request with no [HttpClientHandler] bound to the test: the runtime never opens a connection (ADR-027)";
+const UNKEPT = "NotRun: out-of-scope: InStream method on an unassigned Variant";
 const pass = (method: string): FakeRow => ({ method, status: "pass" });
 const fail = (method: string): FakeRow => ({
   method,
@@ -2520,31 +2521,39 @@ describe("PR-680 r5b: the consumer lifts only a PASSED sidecar's EXACT set key",
   });
 
   // The kept refusal is in the first entry, so the whole answer is thrown away. In it M0002's B is skipped by the stop.
-  // Red: return the thrown-away answer without its `stop` (B's skipped row then closes the daemon as a refusal).
-  test("R1609: a test the stop skipped in a thrown-away answer closes no daemon", async () => {
-    const r = await rig({
-      ...withSidecar,
-      stop: true,
-      facts: { "echo-drop:sidecar+stop": "matches" },
-      rows: rowsWith((m, cu) =>
-        cu !== CU
-          ? undefined
-          : m === "M0001"
-            ? [pass("A"), { method: "B", status: "error", notRun: true, message: KEPT }]
-            : m === "M0002"
-              ? [fail("A"), pass("B")]
-              : undefined,
-      ),
-    });
-    await baseline(r);
-    // M0001 is covered by B and C only, so A's row in the second send can be compared and its answer is read (R1604)
-    const plans = [
-      { mutantId: "M0001", refs: REFS.slice(1) },
-      { mutantId: "M0002", refs: REFS },
-    ];
-    await r.b.prefetchMutants(plans, { batchPlans: plans });
-    const s = r.b.entriesStats();
-    expect([s.echoFallbacksKept, s.discardedUnkept, s.daemons]).toEqual([1, 0, 1]);
+  // Red: return the thrown-away answer without its `stop` (B's skipped row then closes the daemon as a refusal); or
+  // no close on that path (M0003's refusal beside the skipped row then leaves the daemon open).
+  test("R1609: a test the stop skipped in a thrown-away answer closes no daemon; a refusal beside it does", async () => {
+    for (const refusedToo of [false, true]) {
+      const r = await rig({
+        ...withSidecar,
+        stop: true,
+        facts: { "echo-drop:sidecar+stop": "matches" },
+        rows: rowsWith((m, cu) =>
+          cu !== CU
+            ? undefined
+            : m === "M0001"
+              ? [pass("A"), keptRow("B")]
+              : m === "M0002"
+                ? [fail("A"), pass("B")]
+                : m === "M0003" && refusedToo
+                  ? [pass("A"), { ...keptRow("B"), message: UNKEPT }]
+                  : undefined,
+        ),
+      });
+      await baseline(r);
+      // M0001 is covered by B and C only, so A's row in the second send can be compared and its answer is read (R1604)
+      const plans = [
+        { mutantId: "M0001", refs: REFS.slice(1) },
+        { mutantId: "M0002", refs: REFS },
+        { mutantId: "M0003", refs: REFS },
+      ];
+      await r.b.prefetchMutants(plans, { batchPlans: plans });
+      const s = r.b.entriesStats();
+      expect([s.echoFallbacksKept, s.discardedUnkept, s.daemons]).toEqual(
+        refusedToo ? [1, 1, 2] : [1, 0, 1],
+      );
+    }
   });
 
   // Red: let a stop key (echo-drop:stop) or an empty-set key lift a session with no passed sidecar.

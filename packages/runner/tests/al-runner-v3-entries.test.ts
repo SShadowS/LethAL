@@ -13188,8 +13188,8 @@ describe("PR-94: runSelectedOnly on prefix-cut requests", () => {
   });
 
   // A is refused each time: in the answer that is thrown away for the gap, and in the re-send.
-  // Red: count a `resent` close toward the mutant's cap too (2).
-  test("R1609: on a live request the refusal counts once toward the mutant's cap", async () => {
+  // Red: count a `resent` close toward the mutant's cap too (2, and the 9th run is capped), or count no refusal at all.
+  test("R1609: on a live request the refusal counts once toward the mutant's cap, which still trips after the ninth", async () => {
     await withABCD(async () => {
       const suite = ABCD_NAMES.map((m) => ref(m));
       const message = "NotRun: out-of-scope: InStream method on an unassigned Variant";
@@ -13219,6 +13219,14 @@ describe("PR-94: runSelectedOnly on prefix-cut requests", () => {
       const churn = (r.b as unknown as { mutantChurn: Map<string, { refusals: number }> })
         .mutantChurn;
       expect(churn.get("M0001")?.refusals).toBe(1);
+      const capped = async () => {
+        await r.b.activate("M0001");
+        const v = await r.b.run(ref("A"), OPTS);
+        return (v.failureMessage ?? "").includes("al-runner-v3-mutant-churn-cap:");
+      };
+      for (let i = 2; i <= 9; i++) expect([i, await capped()]).toEqual([i, false]);
+      expect(churn.get("M0001")?.refusals).toBe(9);
+      expect(await capped()).toBe(true);
     });
   });
 
