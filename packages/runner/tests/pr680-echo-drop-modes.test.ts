@@ -2542,6 +2542,8 @@ describe("PR-680 r5b: the consumer lifts only a PASSED sidecar's EXACT set key",
         ),
       });
       await baseline(r);
+      const closes: [string, true | undefined][] = [];
+      r.b.setDaemonCloseSink((c) => closes.push([c.reason, c.resent]));
       // M0001 is covered by B and C only, so A's row in the second send can be compared and its answer is read (R1604)
       const plans = [
         { mutantId: "M0001", refs: REFS.slice(1) },
@@ -2550,9 +2552,17 @@ describe("PR-680 r5b: the consumer lifts only a PASSED sidecar's EXACT set key",
       ];
       await r.b.prefetchMutants(plans, { batchPlans: plans });
       const s = r.b.entriesStats();
-      // The refusal comes back in the second send, which closes its daemon too; M0002's kill check starts the third.
+      // The refusal comes back in the second send, which closes its daemon too; what is left to send starts a third.
       expect([s.echoFallbacksKept, s.discardedUnkept, s.daemons]).toEqual(
         refusedToo ? [1, 1, 3] : [1, 0, 1],
+      );
+      expect(closes).toEqual(
+        refusedToo
+          ? [
+              ["refusal", true],
+              ["refusal", undefined],
+            ]
+          : [],
       );
     }
   });
