@@ -16802,12 +16802,20 @@ describe("PR-119: cross-check samples beside the daemon", () => {
         } finally {
           t.r.b.baselinePhase(false);
         }
-        t.own.clear();
+        // Single tests too, which `own` does not hold.
+        const holder = t.r.b as unknown as { spawn: SpawnFn };
+        const real = holder.spawn;
+        const cache: (string | undefined)[] = [];
+        holder.spawn = (argv, opts) => {
+          cache.push(opts?.env?.ALRUNNER_NO_WORKSPACE_CACHE);
+          return real(argv, opts);
+        };
         leak = true;
         await baseline(t.r.b, SUITE);
         expect(t.rep().dropped).toBeDefined();
         expect(t.r.b.baselineCrossChecks()).toEqual(first);
-        expect([...t.own.values()].flat().filter((x) => x !== undefined)).toEqual([]);
+        expect(cache.length).toBeGreaterThanOrEqual(SUITE.length);
+        expect(cache.filter((x) => x !== undefined)).toEqual([]);
         t.r.b.setNotify(() => {});
         expect(t.r.b.baselineCrossChecks()).toEqual([]);
       }));
