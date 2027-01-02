@@ -2948,7 +2948,7 @@ describe("explain: gaps (C02-09)", () => {
         other: 0,
         unobservedBlock: true,
         artifactId: artifactA,
-        verifyCommand: `lethal verify --db <project>/lethal.sqlite --artifact ${artifactA} --survivors G0000000000a1 --tests <tests-dir>`,
+        verifyCommand: `lethal verify --db <project>/lethal.sqlite --artifact ${artifactA} --survivors G0000000000a1 --tests <tests-dir> --config <config>`,
       },
       {
         gapId: "G0000000000b2",
@@ -2965,7 +2965,7 @@ describe("explain: gaps (C02-09)", () => {
         other: 3,
         unobservedBlock: false,
         artifactId: artifactB,
-        verifyCommand: `lethal verify --db <project>/lethal.sqlite --artifact ${artifactB} --survivors G0000000000b2 --tests <tests-dir>`,
+        verifyCommand: `lethal verify --db <project>/lethal.sqlite --artifact ${artifactB} --survivors G0000000000b2 --tests <tests-dir> --config <config>`,
       },
     ]);
   });

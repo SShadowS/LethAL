@@ -17,7 +17,8 @@ Full reference: `docs/using-lethal-from-an-agent.md` in the LethAL repository.
 
 - **Sandbox or dev container only. Never a production tenant.** The changed build stays published
   until the user republishes their own app.
-- The user's source tree is never modified; LethAL mutates a copy in a scratch directory.
+- The user's AL is never modified; LethAL mutates a copy in a scratch directory. Its database,
+  `lethal.sqlite`, goes into the project folder and can hold source: do not commit it.
 - `--stop-hung-sessions` lets LethAL end a BC session on the user's server, so it needs their yes.
   Ask for it ONCE, up front, and recommend it on a sandbox: a mutant that turns a loop into an
   infinite one is ordinary on real code (`remove-assignment` on a loop's exit flag did it twice in
@@ -51,8 +52,8 @@ BC server" section has it).
 lethal doctor --config lethal.config.json --json
 ```
 
-Read-only, seconds, reports every pre-flight problem at once. Exit `0` = all checks passed, `1` =
-at least one failed. Stdout is one JSON envelope: the report is its `data`, so branch on
+Read-only, seconds, checks the config, the tools and the server at once. Exit `0` = no check failed
+(one can have been skipped: `skipped` in its row), `1` = at least one failed. Stdout is one JSON envelope: the report is its `data`, so branch on
 `data.checks[].name`. If `status` is `"error"`, doctor could not run at all: read `error.code` and
 `error.nextSteps`. When it passes, read `data.notChecked`: the publish ceiling and baseline test
 health are NOT covered by a green report.
@@ -112,7 +113,8 @@ its own verdicts, not that the tests failed. Do not report verdicts from a quara
 `--resume` continues it once the cause is fixed. On bcdev a resumed run re-scans the test app: a
 test with a reachable call that may open a TestPage is reported as refused and never sent, whatever
 the saved run recorded for it, and any saved mutant verdict it took part in is scored again
-without it (warning `resume-testpage-rescored`).
+without it (warning `resume-testpage-rescored`). The codes `7` to `10` are in the reference; `7` means
+the run was stopped early (a time budget, Ctrl-C) and its report is partial.
 
 If the run fails:
 
@@ -140,8 +142,9 @@ Prints JSON. Reads only that file: no server, no database, no config.
   with those. Also read `caveats`: a narrowed run's score describes the slice, not the project, and
   a red baseline means some mutants could not be scored at all.
 - **`survivors[]`**: `executionProven` decides what a row is worth. `true` means a test is measured
-  to have executed the mutated procedure. `false` means some test touched the object and nothing
-  proves the mutated code ran, so it may be no finding at all. `reach: "covered-but-unreached"`
+  to have executed the mutated procedure. `false` means coverage does not prove it: with
+  `reach: "reached-unnoticed"` the statement did run and the row is a real lead, else it may be no
+  finding at all. `reach: "covered-but-unreached"`
   means a test enters the procedure and never reaches the statement, which calls for a new case
   rather than a stronger assertion.
 - Structure is contractual; the prose in `meaning` is not. Never regex it; every machine-usable
@@ -182,7 +185,8 @@ any survivor publishes the test project, and the test app stays installed afterw
 **Exit codes: `0`, `1`, `3`, `4`, `5`, `6`.** `1` is an error with no JSON (an argv it refuses included). `0` means every named survivor was killed and every new
 test is stable; it is also what you get when every survivor skipped, which measured nothing. `3` is
 quarantined, as for a run. `4` means every non-skipped survivor errored and verify measured nothing.
-`5` means not every named survivor was killed, or a new test is not stable. `6` means verify refused
+`5` means not every named survivor was killed, a row has an `invalidBaseline` (a requested test that
+did not pass without the mutant), or a new test is not stable. `6` means verify refused
 before measuring: branch on `refused.reason`; the reference says what to do for each.
 
 Repeat until verify exits `0`, then make the record with a fresh `lethal run`, never `--resume`.
@@ -193,7 +197,7 @@ Repeat until verify exits `0`, then make the record with a fresh `lethal run`, n
 2. A survivor is a lead, not a proven test-suite gap. Some survivors cannot be killed by any test.
    Check `executionProven` first.
 3. In `events.ndjson`, every verdict line is PROVISIONAL until a `session-finished` event appears:
-   a later `batch-invalidated` can retract one.
+   a later event, such as `batch-invalidated`, can retract or change one.
 4. Exit `3` means the verdicts are not vouched for. Do not report them.
 5. Exit `4` means the run measured nothing. There is no result to report, only a cause to fix.
 6. A verify `killed` is proof for the installed build; the record is a fresh `lethal run`, never
@@ -203,7 +207,8 @@ Repeat until verify exits `0`, then make the record with a fresh `lethal run`, n
 
 Do not read these absences as findings:
 
-- Every verdict describes the non-GUI branch (`GuiAllowed=No`, `ClientType=ODataV4`).
-- A test that opens a `TestPage` cannot be scored, and one can hang a whole run.
-- A mutant that never terminates is recorded as an unmeasured error, not scored.
-- Coverage is procedure-level, and object-level for extension objects.
+- On `bcdev`, every verdict describes the non-GUI branch (`GuiAllowed=No`, `ClientType=ODataV4`).
+- On `bcdev`, a test that may open a `TestPage` is not run and not scored; the report names it.
+- On `bcdev`, a mutant that never terminates is recorded as an unmeasured error, not scored, unless
+  `--stop-hung-sessions` is on.
+- On `bcdev`, coverage is per procedure, and a trigger is placed only by its object.

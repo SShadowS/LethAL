@@ -1134,7 +1134,7 @@ export class AlRunnerV3NoClientUnsupportedError extends Error {
 export class AlRunnerV3ServeDottedTestNameError extends Error {
   constructor(readonly tests: readonly string[]) {
     super(
-      `al-runner-v3-serve-dotted-test-name: "alRunnerV3.transport" is "serve-entries", but ${tests.length} discovered test(s) have a "." in the method name (${tests.slice(0, 5).join(", ")}${tests.length > 5 ? ", ..." : ""}). al-runner v3 returns no usable row for such a test under serve (upstream #5798), so the session would fail closed part-way (R761, R722). Set "alRunnerV3.transport": "one-shot" (or drop the key: it then falls back to one-shot for this project by itself).`,
+      `al-runner-v3-serve-dotted-test-name: "alRunnerV3.transport" is "serve-entries", but ${tests.length} discovered test(s) have a "." in the method name (${tests.slice(0, 5).join(", ")}${tests.length > 5 ? ", ..." : ""}). al-runner v3 returns no usable row for such a test under serve (upstream #5798), so the session would fail closed part-way (R761, R722). Set "alRunnerV3.transport": "one-shot" (or drop the key: the codeunits with such a test then run one-shot and the others stay on serve, R937; under isolation "method" the whole run is one-shot).`,
     );
     this.name = "AlRunnerV3ServeDottedTestNameError";
   }
@@ -6417,7 +6417,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     }
     this.notify(
       "al-runner-v3-isolate-tests",
-      "[lethal] al-runner-v3-isolate-tests: every test of this run ran alone (--isolate-tests), one process per test at the baseline and one entry per test after it. Its verdicts are not comparable with a default run: a resume between the two is refused (R857).",
+      `[lethal] al-runner-v3-isolate-tests: every test of this run ran alone (${this.cfg.isolateTests === true ? "--isolate-tests" : '"alRunnerV3.isolation": "method"'}): one request or one process per test at the baseline, and one entry per test after it. Its verdicts are not comparable with a default run: a resume between the two is refused (R857).`,
     );
   }
 
@@ -9614,7 +9614,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         this.flaggedUnknownNoted = true;
         this.notify(
           "al-runner-v3-serve-flagged-unknown",
-          `[lethal] al-runner-v3-serve-flagged-unknown: the baseline came from an al-runner serve daemon, and older builds of al-runner leave out "flagged" there (a pass resting on an unprobed assumption), so every passing test the daemon answered has an UNKNOWN flagged state unless its row is flagged; the report marks each one baselineFlaggedUnknown, never unflagged. Upstream: https://github.com/aldevtools/BusinessCentral.AL.Runner/issues/7954 (R949).`,
+          `[lethal] al-runner-v3-serve-flagged-unknown: the baseline came from an al-runner serve daemon, and older builds of al-runner leave out "flagged" there (a pass resting on an unprobed assumption), so every passing test the daemon answered has an UNKNOWN flagged state unless its row is flagged; the report marks each one baselineFlaggedUnknown, never unflagged. Upstream: https://github.com/aldevtools/BusinessCentral.AL.Runner/issues/7954 (R1215).`,
         );
       }
     }
@@ -13023,7 +13023,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       this.rssBoundOff = true;
       this.notify(
         "al-runner-v3-daemon-recycle-off",
-        `[lethal] al-runner-v3-daemon-recycle-off: a serve daemon is already ${(rss / 2 ** 30).toFixed(1)} GiB after ${d.requests} request(s), over "alRunnerV3.daemonMaxRssGb" (${maxGb}); recycling would only add a warm-up per request, so the size bound is off for this session (R952). Raise the bound for this project, or rely on the run's memory guard.`,
+        `[lethal] al-runner-v3-daemon-recycle-off: a serve daemon is already ${(rss / 2 ** 30).toFixed(1)} GiB after ${d.requests} request(s), over "alRunnerV3.daemonMaxRssGb" (${maxGb}); recycling would only add a warm-up per request, so the size bound is off for this session (R948). Raise the bound for this project, or rely on the run's memory guard.`,
       );
       return false;
     }
@@ -15658,7 +15658,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       this.refusedCutSaid.add(cu);
       this.notify(
         "al-runner-v3-baseline-refused-cut",
-        `[lethal] al-runner-v3-baseline-refused-cut: codeunit ${cu}'s baseline refused ${cut.test} ("${cut.text.slice(0, 200)}"), a refusal the daemon does not keep, so a mutant entry of codeunit ${cu} sent with runSelectedOnly leaves out ${cut.names.length} test(s) from it on; a mutant covered by one of them is error, never survived, unless another test kills it (PR-250)`,
+        `[lethal] al-runner-v3-baseline-refused-cut: codeunit ${cu}'s baseline refused ${cut.test} ("${cut.text.slice(0, 200)}"), a refusal the daemon does not keep, so a mutant entry of codeunit ${cu} sent with runSelectedOnly leaves out ${cut.names.length} test(s) from it on. One that passed alone at the end of the baseline runs alone under the mutant (PR-297). One that passed in the baseline but not alone counts as an error: a mutant it covers is never survived, and is killed only if another test kills it. One that did not pass in the baseline judges no mutant (PR-250)`,
       );
     }
   }

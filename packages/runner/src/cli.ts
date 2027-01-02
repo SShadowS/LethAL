@@ -1267,7 +1267,8 @@ RUN — required
                              ~/.local/bin/al-runner unless "path" says otherwise). al-runner, the retired .NET al-runner, is
                              refused by name (al-runner-v2-retired, R654)
 
-RUN — scope. These bound cost. --tests-only can change a verdict; the others cannot.
+RUN — scope. These bound cost. A flag that leaves out TESTS can change a verdict (--tests-only,
+  --exclude-test), and so can a BC run without --keep-company-tests. One that selects mutants cannot.
   --only <glob>              only these files contribute mutants (repeatable). Every file is still
                              parsed, compiled and published — this selects mutants, not sources
   --exclude <glob>           these files contribute NO mutants (repeatable). The complement of
@@ -1367,9 +1368,9 @@ RUN — scope. These bound cost. --tests-only can change a verdict; the others c
                              writes the listing as JSON: {files, sites, deployed, perFile[{file,
                              sites, deployed}], batches[{index, sites[{file, line, operator,
                              deployed}]}], notInstrumented[{file, kinds, sites}]}. It reads
-                             the real run's --allow-large-run, --tests and --time-budget and
-                             says what the run does with each, so a real command previews with
-                             --dry-run added. Every other execution flag (--workers ...) is
+                             the real run's --allow-large-run, --tests, --keep-company-tests and
+                             --time-budget and says what the run does with each, so a real command
+                             previews with --dry-run added. Every other execution flag (--workers ...) is
                              refused with --dry-run, because a dry run executes no tests.
                              --backend is optional; every backend lists the #if arms of alc's
                              build. With --backend and a config, it also runs the config
@@ -1385,7 +1386,10 @@ RUN — cost and recovery
                              count because BC recompiles server-side
   --mutant-timeout-ms <n>    floor for a mutant's time budget (default ${MIN_MUTANT_BUDGET_MS} ms; on al-runner-v3
                              max(60 s, 20 x the largest green baseline test + 5 s), R954). The budget is
-                             max(2 x that test's baseline, this). Exceeding it quarantines the run.
+                             max(2 x that test's baseline, this). On al-runner-v3 a mutant that
+                             exceeds it is stopped, and timeout-killed once that is confirmed. On a BC
+                             server it quarantines the run, unless --stop-hung-sessions (bcdev only)
+                             stops the session.
                              On a BC server it is at most ${bcBudgetCapMs(STOP_GRACE_MS)} ms (R1296): a larger value is
                              refused, and a larger derived budget is capped, with a warning
   --time-budget <seconds>    stop scheduling once the session has run this long: work in flight ends,
@@ -1413,9 +1417,10 @@ RUN — cost and recovery
                              hybrid or resume of a normal run accepts it. Compare two builds only
                              under the same <facts>. Refused with LETHAL_V3_PIN_FROM set
   --isolate-tests            al-runner-v3 only, off by default: run every test alone, so nothing
-                             an earlier test of its codeunit left reaches it. Slower: one process
-                             per test at the baseline, four at a time, or --workers <n> at a time,
-                             so allow memory for that many. Needs the serve-entries transport. A run with it and a run without
+                             an earlier test of its codeunit left reaches it. Slower: the baseline
+                             sends one request per test. If its check fails, later batches run one
+                             process per test, four at a time, or --workers <n> at a time, so allow
+                             memory for that many. Needs the serve-entries transport. A run with it and a run without
                              it never share verdicts (R857, R866)
   --fail-on-survivors        needs --lines or --changed-since: exit ${SURVIVORS_ON_CHANGED_LINES_EXIT_CODE} when a survivor on those lines is
                              not caveated by al-runner-v3. Advisory without it. The console ends
@@ -1445,14 +1450,17 @@ RUN — cost and recovery
                              A resume must use the same setting
   --no-kill-ledger           bcdev only. The default (see --kill-ledger); still accepted
   --experimental-client-mode  opens --backend bcdev-client, an experimental backend that runs each
-                             test codeunit in a /cs client session with coverage OFF (a survivor
-                             may be a mutant no test reached; the client-no-coverage caveat is on
-                             every report). Needs LethAL Control 1.0.0.32 and "webClientBaseUrl"
-                             in the config's bcdev section. Refuses --stop-hung-sessions, --workers
-                             above 1 and a run whose tests write the Company table (unless
-                             --keep-company-tests). Round 1 has no driver yet. Coverage is a second
-                             switch, "coverageMode": "client-fenced" in the config; experimental: a
-                             download cut between two rows is not noticed (R1256)
+                             test codeunit in a /cs client session, by default with coverage OFF (a
+                             survivor may then be a mutant no test reached; the report carries the
+                             client-no-coverage caveat). Needs LethAL Control 1.0.0.32 and
+                             "webClientBaseUrl" in the config's bcdev section, and the client driver:
+                             build it with scripts/build-client-driver.ts, or name it in
+                             bcdev.clientDriverPath. Refuses by name --stop-hung-sessions, --resume,
+                             --exclude-test, --workers above 1, an envTool config, a run whose tests
+                             write the Company table (unless --keep-company-tests), and others.
+                             Coverage is a second switch, "coverageMode": "client-fenced" in the
+                             config; experimental: a download cut between two rows is not noticed
+                             (R1256)
   --tier-slowdown-stop       bcdev only. STOP the session when the BC tier slows down: the median
                              passing test of the last 60 minutes (50 rows or more, the window full)
                              runs at 2.5x its baseline own duration or more while the host's CPU
@@ -1527,41 +1535,44 @@ INIT — write a lethal.config.json this project can actually run with
   Server, company and credentials are left as placeholders and named in the printed next steps,
   because nothing here can know them. Follow with 'lethal doctor --config <path>'.
 
-DOCTOR — every pre-flight refusal, read-only, all at once (R109)
+DOCTOR — the config, the tools and the server, read-only, all at once (R109)
   'lethal run' discovers a stopped environment, a stale control app, a quarantined server, or a
   missing alc/altool ONE AT A TIME, each after whatever ran before it. 'lethal doctor' runs every
   one of those checks read-only and reports them all in a single pass, so a user with several
   problems finds all of them in one round-trip instead of one slow retry per fix.
-  --config <path>            lethal.config.json (the bcdev/envTool sections every check reads)
-  --project <dir>            optional; only used to satisfy {projectDir} placeholders an
-                             envTool.resolve command might reference
+  --config <path>            lethal.config.json; its bcdev, envTool and alRunnerV3 sections say what
+                             is checked
+  --project <dir>            optional; the app under test. Without it the checks that read the
+                             project are left out (dependencies in the package cache and on the
+                             server, text search, .NET probing paths). Also read for its .vscode/launch.json when
+                             alRunnerV3.environment is not set, and for {projectDir} in envTool
   --tests <dir>              optional; the test project. Adds 'test-app-present': its app id is
                              installed on the server. 'alc-runtime' runs whenever the config names
                              a package cache: alc must be at least the runtime the cached System
                              symbols declare, or every compile fails with AL1153
-  Does NOT check: the per-file publish ceiling (needs a generated mutation manifest), baseline
-  test health (needs an actual run), or the machine-global lease/op-marker (no read-only peek
-  exists on the control app today, R110) — all three are printed as an explicit caveat on every
-  invocation, never silently implied as covered.
+  Does NOT check: the per-file publish ceiling (needs a generated mutation manifest) or baseline
+  test health (needs an actual run). Both are printed as an explicit caveat on every invocation.
+  Nor the object ids, the run's size and the line filter: 'lethal run --dry-run' shows those.
   --json                     print the report as JSON on stdout instead of the rendered lines:
                              'doctorSchemaVersion', 'ok', 'checks' (name/ok/detail each), the
                              'notChecked' TOKENS for the two things above, and a 'caveat' with a
                              machine 'kind' when the config shape triggers one. Same object, same
                              exit code — only the rendering changes. This is the pre-flight to run
                              first from a script or an agent
-  Exits 0 when every check passes, 1 otherwise, naming each failing check.
+  Exits 0 when no check failed, 1 otherwise, naming each failing check. A check that could not be
+  made is marked [skip] ('skipped' in the JSON) and does not change the exit code.
 
 EXPLAIN — what a finished report MEANS, as JSON on stdout
-  'lethal explain report.json' projects a report a run wrote with --out. It reads that file and
-  nothing else: no server, no database, no config. Every survivor arrives with the machine field
-  that decides what it is worth — 'executionProven' is true ONLY for an exact, member-level
-  coverage match, so a survivor with false means some test touched the object and NO test is
-  measured to have executed the mutated procedure. Each caveat, error cause and tool condition
-  arrives with the same interpretation the source constant carries, plus a 'basis' pointing at the
-  evidence. The output's own 'contract' block states what is versioned and what is not — read that
-  rather than a summary here, which would be a second copy free to drift from it. A report from
-  another schema version, or carrying a value this build cannot interpret, is REFUSED rather than
-  explained with the unrecognised value dropped.
+  'lethal explain report.json' projects a report a run wrote with --out. It reads that file
+  (and what --project and --events name): no server, no database, no config. Every survivor has
+  'executionProven': true when coverage shows that a test executed the mutated procedure, or for a
+  trigger on al-runner-v3 the changed line. With false, read 'reach': 'reached-unnoticed' means that
+  the statement did run; any other value means it may be no finding at all. Each caveat, error
+  cause and tool condition arrives with the same interpretation the source constant carries, plus a
+  'basis' pointing at the evidence. The output's own 'contract' block states what is versioned and
+  what is not — read that rather than a summary here, which would be a second copy free to drift
+  from it. A report from another schema version, or carrying a value this build cannot interpret, is
+  REFUSED rather than explained with the unrecognised value dropped.
   --top <n>                  keep at most n survivors. Without it you get every survivor in report
                              order; with it the list is RANKED by how much evidence each row
                              carries (reached-unnoticed first, then execution-proven, then the
@@ -1577,17 +1588,17 @@ EXPLAIN — what a finished report MEANS, as JSON on stdout
   --project <dir>            also read the target project at <dir> and give each gap its block's
                              source lines with every survivor's site marked ('gaps[].source').
                              <dir> must hash to the report's 'sourceSha256' (every .al file the
-                             target build compiles plus app.json, raw bytes, with the config's
-                             preprocessor symbols); any difference, or a report from before
+                             target build compiles plus app.json, raw bytes, with the preprocessor
+                             symbols the report records); any difference, or a report from before
                              R274, is REFUSED with nothing on stdout. The output then holds
                              TARGET SOURCE: do not publish it for a third party's code
   --suggest                  add a separate 'suggestions' section: a suggested fix kind per gap,
                              LABELLED as a suggestion, not a measurement, derived only from each
                              survivor's measured reach and coverage attribution ('undecided' where
                              the report cannot tell). Everything else in the output is unchanged.
-  --events <path>            a run's --progress-out file: print its TIMING section (where the time
-                             went) on stderr. Stdout stays the one JSON document; --json is refused.
                              Refused on a report without gap ids
+  --events <path>            a run's --progress-out file: print its TIMING section (where the time
+                             went) on stderr. Stdout stays the one JSON document; --json is refused
 
 CONFIRM-MERGE — join an al-runner-v3 report to the BC run made from it (R1122)
   Writes a 'lethal-confirmation' JSON (not a report): every v3 mutant with its v3 verdict, its
@@ -1640,7 +1651,7 @@ CAMPAIGN — the measurement gates, with 'committed before the run' machine-chec
 
 VERIFY — prove named survivors are now killed, on the build the run left installed (bcdev only)
   Compiles and publishes the test project once, then runs each named survivor's covering tests
-  plus every test the project gained since the run. Prints one JSON object on stdout
+  plus the tests that are new or edited since the run. Prints one JSON object on stdout
   (verifySchemaVersion, results, newTests, counts, refused); progress goes to stderr.
   --db <path>                results database of the run that published the artifact. Required
   --artifact <id>            the 32-hex artifactId from that run's report. Required, no default:
@@ -1652,21 +1663,24 @@ VERIFY — prove named survivors are now killed, on the build the run left insta
   --config <path>            default: lethal.config.json in the project the database records.
                              A config with an envTool section is refused
   --max-new-tests <n>        refuse (too-many-new-tests) when more than n tests are new or edited
-                             since the run (default 50). An edit to a helper, handler, subscriber
-                             or dependency turns every test that reaches it new; the refusal
+                             since the run (default 50). An edit to a helper or handler makes every
+                             test that reaches it new; one to an event subscriber, a dependency or
+                             the build settings in app.json makes every test new. The refusal
                              names the count, the value to pass and what changed
   --no-reach-filter          send every new test to every survivor. By default, under fenced
                              coverage, a new test runs only against the survivors its own
                              coverage reaches; one stderr line says whether the filter was on
-  Tests the source run left out (its --tests-only and --exclude-test, recorded in the database)
-  are not new: verify applies that narrowing itself and lists them as excludedTests in its JSON.
+  Tests the source run left out (its --tests-only and --exclude-test, recorded in the database, and
+  those that write the Company table) are not new: verify applies that narrowing itself and lists
+  them as excludedTests in its JSON.
   Every other flag is refused, --out included: the JSON always goes to stdout.
   Exit codes: 0 every survivor killed and every new test stable or not-rerun; 3 quarantined; 4
-  nothing measured (every survivor error); 5 some survivor survived or errored, or a new test is
-  neither stable nor not-rerun; 6 refused before measuring (refused.reason says why); 1 error. A
-  new test that already fails with no mutant active makes every survivor an error, so it gives 4,
-  not 5. not-rerun: the reach filter sent the test to no survivor, so it ran once, unmutated, and
-  was not rerun; it gated no verdict.
+  nothing measured (every survivor error); 5 some survivor survived or errored, a requested test was
+  red with no mutant active (invalidBaseline), or a new test is neither stable nor not-rerun; 6
+  refused before measuring (refused.reason says why); 1 error. A test that is red with no mutant
+  active is left out: a survivor it was asked for is then an error, unless another new test kills
+  it. So it gives 4 when every survivor errors, else 5. not-rerun: the reach filter sent the test
+  to no survivor, so it ran once, unmutated, and was not rerun; it gated no verdict.
 
 OTHER
   -h, --help                 this text
@@ -1675,10 +1689,12 @@ OTHER
 EXIT CODES
   0 ok   1 error   ${QUARANTINED_EXIT_CODE} quarantined (the run refused to vouch for its own verdicts)
   ${NOTHING_SCORED_EXIT_CODE} nothing scored (every mutant errored; the run measured nothing)
-  ${TIME_BUDGET_EXIT_CODE} time budget reached (--time-budget; the report is partial, run --resume to continue)
+  ${TIME_BUDGET_EXIT_CODE} stopped before the end: --time-budget, a stop signal, the memory or daemon guard, or
+    --tier-slowdown-stop. The report is partial, unless the stop came after the last mutant. The
+    lines below the score say which stop it was, and how to go on
   ${NO_MUTABLE_LINES_EXIT_CODE} no mutable lines (--lines or --changed-since kept no mutation site; nothing ran, no report is written),
     or --changed-tests found no changed test, or none that decides anything
-  ${SURVIVORS_ON_CHANGED_LINES_EXIT_CODE} survivors on the changed lines (--fail-on-survivors; a survivor that al-runner-v3 caveats is listed apart and does not count; 3, 4 and 7 win)
+  ${SURVIVORS_ON_CHANGED_LINES_EXIT_CODE} survivors on the changed lines (--fail-on-survivors; a survivor that al-runner-v3 caveats is listed apart and does not count; 3, 4, 7 and 10 win)
   ${PRUNE_AUDIT_MISMATCH_EXIT_CODE} prune audit mismatch (bcdev reach prune "on": pruned survivors are unchecked errors; 3 wins)
 
 A score is only as good as its caveats: read \`validity\` in the JSON report before quoting
@@ -2378,7 +2394,7 @@ export function parseCliConfig(argv: readonly string[]): CliConfig {
     const configPath = values.config;
     if (configPath === undefined || configPath === "") {
       throw new Error(
-        "missing required --config <path> (the bcdev/envTool sections every check reads)",
+        "missing required --config <path> (its bcdev, envTool and alRunnerV3 sections say what is checked)",
       );
     }
     const project = values.project;
@@ -2496,8 +2512,8 @@ export function parseCliConfig(argv: readonly string[]): CliConfig {
     if (reportPath === undefined || reportPath === "") {
       throw new Error(
         "missing required <report.json> (the finished report to explain, e.g. the file a run " +
-          "wrote with --out). `lethal explain` reads only that file — no server, database or " +
-          "config is involved.",
+          "wrote with --out). `lethal explain` reads that file, and what --project and --events " +
+          "name — no server, database or config is involved.",
       );
     }
     // R150: refused HERE, before the file is read, so `--top nonsense` costs nothing and says what
@@ -5528,7 +5544,7 @@ export async function runFromCliWithAccept(
   try {
     report = await runInScratch();
   } catch (err) {
-    console.warn(keptScratchLine(scratchRoot, "the run failed; its files name the cause"));
+    console.warn(keptScratchLine(scratchRoot, "the run failed; a compile error names files in it"));
     throw err;
   }
   const quarantined =

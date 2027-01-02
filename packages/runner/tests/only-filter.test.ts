@@ -351,6 +351,36 @@ describe("generateMutationSet — --exclude removes files from the mutant set", 
     });
   });
 
+  // R1615: the warning counts every file the caller left out, by either flag.
+  test.each([
+    ["--only", { only: ["**/Logic*", "**/Pricing*"] }, "2/3", 1],
+    ['--exclude (or "exclude" in the config)', { exclude: ["**/Other*"] }, "2/3", 1],
+    [
+      '--only with --exclude (or "exclude" in the config)',
+      { only: ["**/Logic*", "**/Pricing*"], exclude: ["**/Pricing*"] },
+      "1/3",
+      2,
+    ],
+  ])("only-narrowed-run with %s has both figures right", async (flag, options, kept, leftOut) => {
+    const three = {
+      ...TWO_FILES,
+      "Al/Codeunit/Other.Codeunit.al": LOGIC_AL.replace('79300 "Logic"', '79302 "Other"'),
+    };
+    await withProject(three, async (projectDir) => {
+      const messages: string[] = [];
+      await generateMutationSet(projectDir, {
+        ...options,
+        emit: (e) => {
+          if (e.type === "warning" && e.code === "only-narrowed-run") messages.push(e.message);
+        },
+      });
+      expect(messages).toHaveLength(1);
+      expect(messages[0]).toStartWith(
+        `[lethal] ${flag} narrowed this run to ${kept} .al file(s); ${leftOut} file(s) contributed no mutants.`,
+      );
+    });
+  });
+
   test("REFUSES a pattern that matches nothing", async () => {
     // Sharper than `--only`'s refusal and for a different reason: a typo'd `--only` selects FEWER
     // files and the report says so, while a typo'd `--exclude` selects MORE and mutates the files
