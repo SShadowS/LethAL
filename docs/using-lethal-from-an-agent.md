@@ -340,9 +340,9 @@ whose record differs, or is missing (a v3 run from before R886), and say which s
 last and every 10th, at most 16) are also run as fresh processes and compared test by test (status, fail text, exact
 coverage set). Any difference drops the daemon baseline for the rest of the session with the warning
 `al-runner-v3-baseline-daemon-dropped`; the baseline then runs one process per codeunit. Under isolation `auto`, or in a
-later batch, answers of the daemon can be in use by then: they stand, and the warning counts them (R1613). A codeunit slow enough that a
-warm daemon's shorter time could shrink a budget is re-run as a fresh process. Codeunits that isolation `auto` moves to
-`method` run as one request per test on one codeunit-isolation daemon.
+later batch, answers of the daemon can be in use by then: they stand, and the warning counts them (R1613). A codeunit
+slow enough that a warm daemon's shorter time could shrink a budget is re-run as a fresh process. Codeunits that
+isolation `auto` moves to `method` run as one request per test on one codeunit-isolation daemon.
 `"memoryHeadroomGb"` (default 4, `0` = off) sets the memory guard: it reads the container's cgroup (`memory.current` less
 reclaimable cache, against `memory.max`) and starts no new test call while use is over `memory.max` less that headroom.
 Its first line (`al-runner-v3-memory-guard`) names the bound and its source; with no readable cgroup it says
