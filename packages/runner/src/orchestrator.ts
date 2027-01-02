@@ -2088,9 +2088,10 @@ export async function generateMutationSet(
       `[lethal] dropped ${nonExecutableSites} matched site(s) that are not inside executable AL (declarative page/report properties, which parse as the same expression shapes statements do). They cannot be wrapped and are not mutants: ${where.join(", ")}.`,
     );
   }
-  if (excludedByOnly > 0) {
-    // R221: NAME the flag that actually narrowed. One counter serves both because both mean the
-    // same thing to a reader of the score -- this file contributed no mutants because the caller
+  const leftOut = excludedByOnly + excludedByExclude;
+  if (leftOut > 0) {
+    // R221: NAME the flag that actually narrowed. The figures are the SUM of the two counters (R1615): both mean
+    // the same thing to a reader of the score -- this file contributed no mutants because the caller
     // said so -- but a message crediting `--only` for an `--exclude` narrowing would send someone
     // looking at the wrong flag, and the whole point of the sentence is to say why the score is
     // not a project score.
@@ -2100,7 +2101,7 @@ export async function generateMutationSet(
       usedOnly && usedExclude ? "--only with --exclude" : usedExclude ? "--exclude" : "--only";
     warn(
       "only-narrowed-run",
-      `[lethal] ${flag} narrowed this run to ${entries.length - excludedByOnly}/${entries.length} .al file(s); ${excludedByOnly} file(s) contributed no mutants. The score below covers the narrowed set ONLY — it is not a project score.`,
+      `[lethal] ${flag} narrowed this run to ${entries.length - leftOut}/${entries.length} .al file(s); ${leftOut} file(s) contributed no mutants. The score below covers the narrowed set ONLY — it is not a project score.`,
     );
   }
   if (admittedOperators !== undefined) {
