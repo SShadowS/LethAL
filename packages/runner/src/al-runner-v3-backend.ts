@@ -7790,9 +7790,12 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       this.compileAgain = new Set(this.freshFill.planned);
       if (!this.freshFill.used) this.freshFill.entry.dropped = true;
     }
+    // R1613: under `isolation: "auto"`, or in a later batch, answers of the daemon can be in use already. They had samples
+    // of their own, which compared equal, and they stand.
+    const used = this.baselineStats.served;
     this.notify(
       "al-runner-v3-baseline-daemon-dropped",
-      `[lethal] al-runner-v3-baseline-daemon-dropped: ${why}. The baseline of this session runs one al-runner process per codeunit instead, so it is slower; no daemon answer is used (R948).`,
+      `[lethal] al-runner-v3-baseline-daemon-dropped: ${why}. From here on the baseline of this session runs one al-runner process per codeunit, so it is slower; ${used === 0 ? "no daemon answer is used" : `${used} daemon answer(s), each for a test codeunit or a single test, were already in use and stand, because the samples checked for them had compared equal (R1613)`} (R948).`,
     );
   }
 

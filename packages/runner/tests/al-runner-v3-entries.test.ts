@@ -12323,6 +12323,71 @@ describe("R951 R2-R6: replacement samples, kept one-shot answers", () => {
     // The first sum holds for what was reached: 1 sample, skipped by name, nothing replaced.
     expect(judgeDaemonBaseline("DB", d, 0, 1).fail ?? "").not.toContain("in all plus");
   });
+
+  describe("R1613: the notice of a drop says how many of the daemon's answers are in use", () => {
+    /** The daemon's answers fail from the moment `leak.on` is set; a process of its own always passes. */
+    const leaky = async (o: RigOpts) => {
+      const seen: [string, string][] = [];
+      const leak = { on: false };
+      const r = await dbRig({
+        ...o,
+        notify: (c, m) => seen.push([c, m]),
+        serve: {
+          rows: (m, cu, d, n) =>
+            allPass(m, cu, d, n).map((x) =>
+              leak.on ? { ...x, status: "fail" as const, message: "leaked" } : x,
+            ),
+        },
+        oneShotRows: allPass,
+      });
+      return { r, leak, notice: () => dropNotice(seen).map(([, m]) => m) };
+    };
+
+    // Red: say "no daemon answer is used" whatever was served. The same for the next test.
+    test("auto moves a codeunit after every codeunit was answered: two answers stand, and it says so", async () => {
+      const [A1, B1, C1, D1] = [79240, 79241, 79242, 79243];
+      for (const c of [A1, B1, C1]) SUITE_METHODS[c] = ["T"];
+      SUITE_METHODS[D1] = ["T", "U"];
+      const moved = [ref("T", D1), ref("U", D1)];
+      const suite = [ref("T", A1), ref("T", B1), ref("T", C1), ...moved];
+      const t = await leaky({ suite, extra: { isolation: "auto" } });
+      t.r.b.baselinePhase(true);
+      try {
+        await t.r.b.activate(null);
+        for (const x of suite) await t.r.b.run(x, OPTS);
+        expect(t.notice()).toEqual([]);
+        t.leak.on = true;
+        t.r.b.chooseIsolation(D1, "method");
+        for (const x of moved) expect((await t.r.b.run(x, OPTS)).outcome).toBe("pass");
+      } finally {
+        t.r.b.baselinePhase(false);
+      }
+      expect(t.notice()).toHaveLength(1);
+      // B1 and D1 were the samples, so their answers are a one-shot's.
+      expect(t.notice()[0]).toContain("2 daemon answer(s)");
+      expect(t.notice()[0]).not.toContain("no daemon answer is used");
+    });
+
+    test("a sample of batch 2 differs: batch 1's answer stands, and it says so", async () => {
+      const t = await leaky({ suite: SUITE2 });
+      await baseline(t.r.b, SUITE2);
+      expect(t.notice()).toEqual([]);
+      await t.r.b.deploy(t.r.l.batch);
+      t.leak.on = true;
+      await baseline(t.r.b, SUITE2);
+      expect(t.notice()).toHaveLength(1);
+      expect(t.notice()[0]).toContain("1 daemon answer(s)");
+    });
+
+    // Red: always count, so that the usual drop says "0 daemon answer(s) ... stand".
+    test("a drop before any answer was used says that none is", async () => {
+      const t = await leaky({ suite: SUITE2 });
+      t.leak.on = true;
+      await baseline(t.r.b, SUITE2);
+      expect(t.notice()).toHaveLength(1);
+      expect(t.notice()[0]).toContain("no daemon answer is used (R948)");
+    });
+  });
 });
 
 // ---------------------------------------------------------------------------------------------

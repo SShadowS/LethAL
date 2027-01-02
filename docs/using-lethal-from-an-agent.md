@@ -336,10 +336,11 @@ whose record differs, or is missing (a v3 run from before R886), and say which s
 **Which build runs (PR-294).** If a session runs a gated al-runner build that is not the `current` one, LethAL warns once with `al-runner-v3-pinned-not-current`, naming both paths. It is not a refusal: older gated builds are allowed. If you meant `current`, check `alRunnerV3.path` in the config.
 
 **The baseline daemon and the memory guard (R948).** On the serve transport the baseline runs through one serve daemon
-(one request per test codeunit, with coverage), not one al-runner process per codeunit. A few codeunits (the first, the
-last and every 25th, at most eight) are also run as fresh processes and compared test by test (status, fail text, exact
-coverage set). Any difference drops the daemon baseline for the whole session with the warning
-`al-runner-v3-baseline-daemon-dropped`; the baseline then runs one process per codeunit. A codeunit slow enough that a
+(one request per test codeunit, with coverage), not one al-runner process per codeunit. A few codeunits (the second, the
+last and every 10th, at most 16) are also run as fresh processes and compared test by test (status, fail text, exact
+coverage set). Any difference drops the daemon baseline for the rest of the session with the warning
+`al-runner-v3-baseline-daemon-dropped`; the baseline then runs one process per codeunit. Under isolation `auto`, or in a
+later batch, answers of the daemon can be in use by then: they stand, and the warning counts them (R1613). A codeunit slow enough that a
 warm daemon's shorter time could shrink a budget is re-run as a fresh process. Codeunits that isolation `auto` moves to
 `method` run as one request per test on one codeunit-isolation daemon.
 `"memoryHeadroomGb"` (default 4, `0` = off) sets the memory guard: it reads the container's cgroup (`memory.current` less
