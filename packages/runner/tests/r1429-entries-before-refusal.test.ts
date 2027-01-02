@@ -61,6 +61,8 @@ async function sent(o: {
   echo?: ServeCtl["echo"];
   /** The send whose answer ends before it is whole. */
   eofAt?: number;
+  /** A stop signal arrives while al-runner works on this send, which never answers. It is gone before the verdicts. */
+  stopAt?: number;
   /** Activate and run every mutant's tests after the prefetch. */
   judge?: boolean;
   mutants?: readonly string[];
@@ -75,6 +77,7 @@ async function sent(o: {
     (cu === CU ? ["A", "B"] : ["C"]).map((m) =>
       o.noDurations === true ? { method: m, status: "pass" } : pass(m),
     );
+  let stopped = false;
   const r = await lanesRig({
     lanes: 0,
     secondCu: true,
@@ -87,8 +90,22 @@ async function sent(o: {
         e.startsWith("M") ? (o.hash?.(e, correct, sendOf(n)) ?? correct) : correct,
       ...(o.echo !== undefined ? { echo: o.echo } : {}),
       eofAt: (n, req) => req.mutants.some((m) => m.startsWith("M")) && sendOf(n) === o.eofAt,
+      hold: (n, req) => {
+        if (o.stopAt === undefined || !req.mutants.some((m) => m.startsWith("M"))) return;
+        if (sendOf(n) !== o.stopAt) return;
+        stopped = true;
+        return new Promise<void>(() => {});
+      },
     },
   });
+  if (o.stopAt !== undefined)
+    r.b.useStopHandle({
+      spent: () => stopped,
+      signalled: () => stopped,
+      stopForMemory: () => {},
+    });
+  const notices: string[] = [];
+  r.b.setNotify((code) => notices.push(code));
   const timed: V3RequestTimed[] = [];
   r.b.setRequestTimedSink((e) => timed.push(e));
   const closes: [string, true | undefined][] = [];
@@ -106,6 +123,8 @@ async function sent(o: {
   await r.b.prefetchMutants(plans, { batchPlans: plans });
   const ids = sentIds(r);
   const stats = { ...r.b.entriesStats() }; // before a verdict sends anything
+  const noticesBefore = [...notices];
+  stopped = false;
   const verdicts: string[] = [];
   if (o.judge !== false)
     for (const p of plans) {
@@ -119,6 +138,7 @@ async function sent(o: {
     ids,
     live,
     closes,
+    notices: noticesBefore,
     stats,
     verdicts,
     timed: timed.filter((e) => e.kind === "prefetch"),
@@ -342,6 +362,63 @@ describe("R1429: the entries before the first kept refusal stand, the rest goes 
     expect(closes).toEqual([["refusal", undefined]]);
   });
 
+  // The kept refusal is in the first entry, so nothing stands and the whole request goes again.
+  // Red: no `closeIfUnkept` on the `kept` fallback (one daemon), or no `resent` on its close.
+  test("R1609: an unkept refusal behind a kept one in a discarded answer closes the daemon", async () => {
+    const { ids, closes, stats } = await sent({
+      compared: true,
+      rows: (m, send, cu) =>
+        cu !== CU
+          ? undefined
+          : m === "M0001"
+            ? [refused("A"), pass("B")]
+            : m === "M0003" && send === 0
+              ? [notRun("A", UNKEPT), pass("B")]
+              : undefined,
+    });
+    expect(ids.map(own)).toEqual([6, 6]);
+    expect(closes).toEqual([["refusal", true]]);
+    expect([stats.daemons, stats.discardedUnkept]).toEqual([2, 1]);
+  });
+
+  // Flagged (B is left out of M0001's and M0002's entries), and M0003's row of A is missing once.
+  // Red: `echoForced` alone at the scan gap's re-send (no echoes: a kept refusal in it could close this daemon too).
+  test("R1609: after a scan gap whose answer held an unkept refusal, the request goes with its echoes on a fresh daemon", async () => {
+    const { ids, closes, stats, timed } = await sent({
+      refs: [A, C2],
+      compared: true,
+      rows: (m, send, cu) =>
+        cu !== CU || send > 0
+          ? undefined
+          : m === "M0001"
+            ? [notRun("A", UNKEPT), pass("B")]
+            : m === "M0003"
+              ? [pass("B")]
+              : undefined,
+    });
+    expect(timed[0]?.discarded).toBe("scan-gap");
+    expect([echoes(ids[0]), own(ids[1]), echoes(ids[1])]).toEqual([0, 6, 3]);
+    expect(closes).toEqual([["refusal", true]]);
+    expect([stats.daemons, stats.discardedUnkept]).toEqual([2, 1]);
+  });
+
+  // Red: mark a timeout's close `resent` too.
+  test("R1609: a timeout in a discarded answer closes the daemon, and its close counts", async () => {
+    const { closes, stats } = await sent({
+      compared: true,
+      rows: (m, send, cu) =>
+        cu !== CU
+          ? undefined
+          : m === "M0001"
+            ? [refused("A"), pass("B")]
+            : m === "M0003" && send === 0
+              ? [{ method: "A", status: "error", message: "Test exceeded 60s timeout." }, pass("B")]
+              : undefined,
+    });
+    expect(closes).toEqual([["timeout", undefined]]);
+    expect([stats.daemons, stats.discardedUnkept]).toEqual([2, 1]);
+  });
+
   // Red: let the second answer's calls replace the mutant's first ones.
   test("the refusal in a mutant's second codeunit: its first one stands and is not run again", async () => {
     const { ids, live, verdicts } = await sent({
@@ -388,6 +465,18 @@ describe("R1429: the entries before the first kept refusal stand, the rest goes 
     expect(broken.verdicts.filter((v) => !v.startsWith("M0002"))).toEqual(
       verdicts.filter((v) => !v.startsWith("M0002")),
     );
+  });
+
+  // Red: store the standing entries before the second send.
+  test("a stop signal during the second send: the prefetch ends, and nothing of that request is stored", async () => {
+    const { r, ids, notices, stats, live } = await sent({ rows: M2_REFUSED, stopAt: 1 });
+    expect(ids).toHaveLength(2); // the answer that stood in part, and the send that the signal ended
+    // A routine close sends no event, so the backend's own count is read.
+    expect(r.b.daemonCloses().byReason.get("stop-signal")).toBe(1);
+    expect(notices).not.toContain("al-runner-v3-entries-prefetch-dropped"); // nothing runs live after a stop
+    expect([stats.prefetchDropped, stats.keptParts, stats.keptPartEntries]).toEqual([0, 0, 0]);
+    // With the signal gone, a verdict has to ask for M0001's first entry again, though it stood.
+    expect(live).toContain(ids[0]?.[0] ?? "none");
   });
 
   // Red: divide by the rows' time alone (NaN), which every later sum keeps.

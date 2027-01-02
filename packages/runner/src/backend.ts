@@ -1411,6 +1411,9 @@ export interface ExecutionBackend {
    */
   isolationOf?(codeunitId: number): "test" | "method";
 
+  /** R1607, OPTIONAL (al-runner v3): why `LETHAL_V3_REACH_PRUNE` may leave no test out in this session; `undefined` when it may. */
+  reachPruneRefusal?(): string | undefined;
+
   /**
    * R635 §4, OPTIONAL: `true` right before a batch's baseline step (`activateOnce(null)`), `false`
    * in a `finally` after its baseline loop. al-runner v3's serve-entries transport reads its

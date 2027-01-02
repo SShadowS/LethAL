@@ -2983,7 +2983,7 @@ export const stopEarlierKillerFact = (env: V3ProbeEnv, root: string): Promise<V3
 
 /**
  * R1201: does this build still raise "not up-to-date" where BC does not (upstream #9926)? The reading is recorded per
- * build (`batchFacts`); `staleBufferGuard` stays while LethAL allows a build that raises. GATE-ONLY.
+ * build (`batchFacts`), and `matches` there lifts `staleBufferGuard` for that build (`staleBufferServedFor`). GATE-ONLY.
  */
 export const STALE_BUFFER_FACT = "stale-buffer-served";
 

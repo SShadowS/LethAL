@@ -20,6 +20,10 @@ export const V3_SWITCHES = {
     tag: "carry-skip-off",
     why: "changes what the walk sends and when it stops",
   },
+  LETHAL_V3_KILL_CHECK_ALONE: {
+    tag: "kill-check-alone",
+    why: "a kill that the whole pair would not confirm can pass its check alone, and one that passes alone must be confirmed twice",
+  },
   LETHAL_V3_PREFETCH_STEPS: {
     why: "the rest is left out only after a confirmed kill; a survivor faces every codeunit",
   },
@@ -56,6 +60,7 @@ export const DEFAULT_VERDICT_SWITCHES: VerdictSwitchState = {
   LETHAL_V3_REACH_PRUNE: false,
   LETHAL_V3_CARRY_WALK: false,
   LETHAL_V3_CARRY_SKIP: false,
+  LETHAL_V3_KILL_CHECK_ALONE: false,
 };
 
 /** ` <tag>` for each verdict switch that is not at its default, in the list's order; "" when all are. */

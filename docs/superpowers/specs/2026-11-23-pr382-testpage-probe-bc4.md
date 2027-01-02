@@ -2,6 +2,9 @@
 
 _2026-12-22: partner names reworded in this file; names and object ids only, no figure or rule changed._
 
+_2027-01-01: amendment 3's reading is wrong. U1 failed because the app's own application area was off, not because the runner cannot host the page part. With the area on, U1 and the refused test both pass
+through the same runner on BC 28.4 (R1170, R1187). The text below is as it was._
+
 Written 2026-11-23, before any server call. Task PR-382 (the owner's ruling q-20261123T112833-7e045797: apply the
 refused-test check to PR-365's kept codeunits before anything is reported from them).
 

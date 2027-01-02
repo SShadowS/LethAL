@@ -29,6 +29,7 @@ async function run(
   script: Script,
   prefetchSteps?: "doubling",
   none?: (cu: TestCu, confirm: boolean) => readonly FakeRow[] | undefined,
+  killCheckAlone = false,
 ) {
   const rig = await v3SessionRig({
     procedures: 9,
@@ -39,7 +40,7 @@ async function run(
       return row === undefined ? undefined : [row];
     },
     ...(none !== undefined ? { none } : {}),
-    config: prefetchSteps === undefined ? {} : { prefetchSteps },
+    config: prefetchSteps === undefined ? {} : { prefetchSteps, killCheckAlone },
   });
   const report = await rig.run();
   const of = (kind: LoggedRequest["kind"]): string[] =>
@@ -103,5 +104,20 @@ describe("R1453's rules with doubling steps", () => {
     expect(on.table).toEqual(off.table);
     expect(on.table).toContain(`${M} killed D1`);
     expect(on.of("prefetch")).toEqual(["A", "B", "CD"]);
+  });
+
+  // Run 1 is the prefetch, run 2 the check alone; what comes after is a whole pair.
+  // Red: read a check alone that passed as a confirmed kill.
+  test("with each kill checked alone: one that confirms leaves the rest out, one that passes does not", async () => {
+    const confirmed = await run(failing("A"), "doubling", undefined, true);
+    expect(confirmed.table).toContain(`${M} killed A1`);
+    expect(confirmed.of("prefetch")).toEqual(["A"]);
+    expect([confirmed.end, confirmed.rest]).toEqual(["left-out", "BCD"]);
+
+    const passes: Script = (l, n, t) => (l === "A" ? (n === 2 ? pass(t) : fail(t)) : undefined);
+    const unsettled = await run(passes, "doubling", undefined, true);
+    expect(unsettled.table).toContain(`${M} killed A1`); // by two whole pairs, when it is scored
+    expect(unsettled.of("prefetch")).toEqual(["A", "B", "CD"]);
+    expect(unsettled.end).toBe("sent");
   });
 });

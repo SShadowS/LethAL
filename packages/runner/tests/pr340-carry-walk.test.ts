@@ -64,7 +64,14 @@ const answer = (m: string, t1: "pass" | "fail", t2: "pass" | "fail" = "pass"): V
   row(2, "T2", t2, t2 === "fail" ? "boom2" : undefined),
 ];
 const judge = (answers: V3Row[][]): CarryWalkResult =>
-  judgeCarryWalk({ mutantId: "M1", echoId: ECHO, expected: EXPECTED, answers, stopSeconds: 60 });
+  judgeCarryWalk({
+    mutantId: "M1",
+    echoId: ECHO,
+    expected: EXPECTED,
+    answers,
+    stopSeconds: 60,
+    staleBufferServed: false,
+  });
 const failedReason = (r: CarryWalkResult): string => (r.kind === "failed" ? r.reason : r.kind);
 
 describe("PR-340: judgeCarryWalk", () => {
@@ -1314,7 +1321,33 @@ const fullJudge = (answerFor: (n: number, file: string) => Rows) =>
     ]),
     answers: ["M0009", "NONE", "M0009"].map((f, n) => rowsOf(answerFor(n, f))),
     stopSeconds: 60,
+    staleBufferServed: false,
   });
+
+// R1201. Red: pass `false` for `a.staleBufferServed` in judgeCarryRequest or judgeCarryWalk, or for `this.staleBufferServed`
+// at either use in carryWalkSend (the stop-early check, the verdict). al-runner flags such a raise; a flagged fail counts.
+test("R1201: a stale-record failure fails the walk, and is a kill once this build's gate saw the repro pass", async () => {
+  const message = `Codeunit1 ${V3_STALE_BUFFER_TEXT}.`;
+  const answers = (n: number, file: string): Rows =>
+    defaultAnswers(n, file).map((t) =>
+      t.name === "Codeunit1.T1" && file !== "NONE"
+        ? { name: t.name, status: "fail", message, flagged: true }
+        : t,
+    );
+  await withSkipKnob(undefined, async () => {
+    const held = shell({ answers });
+    const r = await held.walk(held.lanes[0] as Lane0);
+    expect(failedReason(r as CarryWalkResult)).toContain("request 1: Codeunit1.T1 reads error");
+    const lifted = shell({ answers });
+    lifted.raw.staleBufferServed = true;
+    expect(await lifted.walk(lifted.lanes[0] as Lane0)).toMatchObject({
+      kind: "killed",
+      codeunitId: 1,
+      method: "T1",
+      failure: message,
+    });
+  });
+});
 
 describe("PR-410: the carry walk skip", () => {
   // Red (a): drop the `doomed && skipOn` return in carryWalkSend.
