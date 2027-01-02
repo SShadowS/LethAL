@@ -227,3 +227,5 @@ The live results are in `/coord/handoff/R-618/redcheck-live-results.md`, the off
   RL's 3 / 14 / 5) are not yet re-measured and may move.
 - 2026-12-31 (R1565: `--skip-known-survivors` is removed, and N0, N1 and N5 with it): **PASS on bc3** at abe2b5f13, every leg as pre-committed at the top of this page.
   No baseline file changed. Log: `/coord/handoff/PR-1015/gate-lend-abe2b5f13.log`.
+- 2027-01-02 (R1617: the report counts the rows that are carried at the end): **PASS on bc3** at a32e04562. No baseline file changed.
+  Log: `/coord/handoff/PR-1083/gate-lend-a32e04562.log`.
