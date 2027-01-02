@@ -833,6 +833,9 @@ describe("R1447: costliest first in a batch's last window only, through a sessio
     test("the backend names the mutant that hangs and the test, from its prefetch until the lane's next one", async () => {
       const name = "LETHAL_V3_HANG_NEIGHBOURS_FIRST";
       const was = process.env[name];
+      const order = "LETHAL_V3_UNIT_ORDER";
+      const orderWas = process.env[order];
+      Reflect.deleteProperty(process.env, order);
       const hanging = async () => {
         const r = await lanesRig({
           lanes: 2,
@@ -856,10 +859,26 @@ describe("R1447: costliest first in a batch's last window only, through a sessio
         process.env[name] = "1";
         const hung = [["M0002", `codeunit${CU}.b`]];
         expect(await hanging()).toEqual({ before: [], hung, after: [] });
+        // Red: leave out the line, or print it also where the order is in force.
+        const said: string[] = [];
+        const warn = spyOn(console, "warn").mockImplementation((m: unknown) => {
+          if (String(m).includes("no block goes out earlier (R1620)")) said.push(String(m));
+        });
+        try {
+          await lanesRig({ lanes: 2 });
+          expect(said).toEqual([]);
+          process.env[order] = "manifest";
+          await lanesRig({ lanes: 2 });
+          expect(said).toHaveLength(1);
+        } finally {
+          warn.mockRestore();
+          Reflect.deleteProperty(process.env, order);
+        }
         Reflect.deleteProperty(process.env, name);
         const off = { before: undefined, hung: undefined, after: undefined };
         expect(await hanging()).toEqual(off);
       } finally {
+        if (orderWas !== undefined) process.env[order] = orderWas;
         if (was === undefined) Reflect.deleteProperty(process.env, name);
         else process.env[name] = was;
         await cleanRigs();

@@ -15997,7 +15997,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
 
   /**
    * R1620: the mutants of each lane's last prefetch that a test hung under, each with those tests (lower case
-   * `codeunit<id>.<method>`). A lane's next prefetch or a deploy clears its part, so the queue keeps them. Undefined with `LETHAL_V3_HANG_NEIGHBOURS_FIRST` off.
+   * `codeunit<id>.<method>`). A lane's next prefetch or a deploy clears its part, so the queue keeps them. Undefined with
+   * `LETHAL_V3_HANG_NEIGHBOURS_FIRST` off.
    */
   hangingNow(): readonly (readonly [string, ReadonlySet<string>])[] | undefined {
     if (!this.hangNeighboursOn) return undefined;
