@@ -1098,6 +1098,7 @@ exports[`C02-04 characterization 2: two batches 1`] = `
     },
     {
       "event": {
+        "batchCount": 2,
         "batchIndex": 0,
         "coveredCount": 0,
         "noCoverageCount": 3,
@@ -1333,6 +1334,7 @@ exports[`C02-04 characterization 2: two batches 1`] = `
     },
     {
       "event": {
+        "batchCount": 2,
         "batchIndex": 1,
         "coveredCount": 3,
         "noCoverageCount": 3,
@@ -6295,6 +6297,7 @@ exports[`C02-04 characterization 6b: section G unattested, two batches whose dep
     },
     {
       "event": {
+        "batchCount": 2,
         "batchIndex": 0,
         "coveredCount": 0,
         "noCoverageCount": 3,
@@ -6505,6 +6508,7 @@ exports[`C02-04 characterization 6b: section G unattested, two batches whose dep
     },
     {
       "event": {
+        "batchCount": 2,
         "batchIndex": 1,
         "coveredCount": 9,
         "noCoverageCount": 0,
