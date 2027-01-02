@@ -14497,7 +14497,7 @@ describe("PR-56: drift after a kept refusal", () => {
     test("rows that differ: each is counted, the first three are named, and nothing is thrown away", async () => {
       const { n, says } = await counted(
         (m, x) => (m > "M0001" && m < "N" && x.method === "A" ? failed(x) : refusedAt(m, x, "B")),
-        ["M0001", "M0002", "M0003", "M0004", "M0005"],
+        ["M0001", "M0003", "M0004", "M0005", "M0002"], // the last one's verdict is read, and the batch has only two
       );
       // M0001's C and the others' B and C cannot be compared; the others' A can
       expect(n).toEqual([1, 0, 4, 9, 4]);
@@ -14580,15 +14580,19 @@ describe("PR-56: drift after a kept refusal", () => {
 
     // Red: leave entries without a mutant out.
     test("a run without a mutant behind the refusal is compared, also a test red at baseline", async () => {
-      const { r, events } = await driftRig((m, x, d, n) => {
-        if (x.method === "A") return m === "NONE" && d === 0 && n >= 2 ? x : failed(x);
-        return m === "M0002" && n >= 2 && x.method === "B" ? refused(x) : x;
-      });
-      await r.b.prefetchMutants(plans(["M0002"], [ref("B")])); // no refusal yet
+      // A is refused everywhere, at baseline too. B fails there; after the warm-up (request 0) it passes without a mutant.
+      const { r, events } = await driftRig((m, x, _d, n) =>
+        x.method === "A"
+          ? refused(x)
+          : x.method === "B" && (m !== "NONE" || n === 0)
+            ? failed(x)
+            : x,
+      );
+      // The check of a kill runs the test without the mutant first, so that entry's B and C are behind its refused A.
       await r.b.activate("M0002");
-      await r.b.sendKillPair("M0002", ref("B"));
+      await r.b.sendKillPair("M0002", ref("C"));
       const [answers, unproven, , , differ] = five(r);
-      expect([answers, unproven, differ]).toEqual([1, 0, 1]); // A, which fails at baseline, passes
+      expect([answers, unproven, differ]).toEqual([1, 0, 1]);
       expect(events).toEqual([]);
       expect(r.serve.daemons.length).toBe(1);
     });
