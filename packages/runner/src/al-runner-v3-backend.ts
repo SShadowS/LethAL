@@ -1928,8 +1928,8 @@ function readPerTestOneLane(): boolean {
 }
 
 /**
- * `LETHAL_V3_FRESH_SERVE_SAMPLES=1`: the whole-codeunit fill's cross-check samples run in a fresh `serve` process each,
- * which reads the compiled app the baseline daemon stored. ONE planned sample (`compiledSampleOf`) stays a one-shot, which
+ * R1606, `LETHAL_V3_FRESH_SERVE_SAMPLES=1`: the whole-codeunit fill's cross-check samples run in a fresh `serve` process
+ * each, which may read a stored compile of the app. ONE planned sample (`compiledSampleOf`) stays a one-shot, which
  * compiles the app again. Unset or empty: every sample is a one-shot (today).
  */
 export const FRESH_SERVE_SAMPLES_ENV = "LETHAL_V3_FRESH_SERVE_SAMPLES";
@@ -1943,7 +1943,7 @@ export class AlRunnerV3FreshServeSamplesRefusedError extends Error {
   }
 }
 
-function readFreshServeSamples(): boolean {
+export function readFreshServeSamples(): boolean {
   const v = process.env[FRESH_SERVE_SAMPLES_ENV];
   if (v === undefined || v === "") return false;
   if (v === "1") return true;
@@ -4822,8 +4822,12 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   private readonly samplePrefetchEnv: number | undefined;
   /** `LETHAL_V3_FRESH_SERVE_SAMPLES=1`, read at construction; `seams.freshServeSamples` overrides it. */
   private readonly freshServeSamplesEnv: boolean;
-  private readonly crossChecks: BaselineCrossCheck[] = [];
-  /** The planned samples of a fill that had fresh `serve` samples and dropped: each one's baseline call compiles for itself. */
+  private readonly crossChecks: { compiledTwice: string[]; secondRunOnly: string[]; dropped?: true }[] = [];
+  /** R1606: this deploy's whole-codeunit fill with fresh `serve` samples: its plan, and its entry in `crossChecks`. */
+  private freshFill:
+    | { readonly planned: readonly number[]; readonly entry: { dropped?: true } }
+    | undefined;
+  /** R1606: the planned samples of a `freshFill` whose baseline was dropped: each one's baseline call compiles for itself. */
   private compileAgain: ReadonlySet<number> = new Set();
   /** See `ExecutionBackend.baselineCrossChecks`. */
   baselineCrossChecks(): readonly BaselineCrossCheck[] {
@@ -7162,6 +7166,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     this.daemonBaselineFilled = false;
     this.oneShotKept = new Map(); // R951: nor these
     this.compileAgain = new Set();
+    this.freshFill = undefined;
   }
 
   /** A batch as v3 reads it: control files dropped, the static selector at the baseline. R635: in
@@ -7760,6 +7765,11 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       if (a.fromDaemon !== true) this.oneShotKept.set(k, a);
     }
     this.daemonBaseline.clear();
+    // R1606: whatever dropped it, the per-test fill included, each planned sample now compiles the app for itself.
+    if (this.freshFill !== undefined) {
+      this.compileAgain = new Set(this.freshFill.planned);
+      this.freshFill.entry.dropped = true;
+    }
     this.notify(
       "al-runner-v3-baseline-daemon-dropped",
       `[lethal] al-runner-v3-baseline-daemon-dropped: ${why}. The baseline of this session runs one al-runner process per codeunit instead, so it is slower; no daemon answer is used (R948).`,
@@ -8130,9 +8140,12 @@ export class AlRunnerV3Backend implements ExecutionBackend {
      * the baseline daemons) and its process place; the run has its own cwd and can be killed through `signal`.
      */
     ahead?: { readonly signal: AbortSignal; readonly cwd: string },
+    /** R1606: the caller's memory hold goes over to this run. A gate here could close the daemon under its running request. */
+    held = false,
   ): Promise<BaselineAnswer | NoOneShotAnswer> {
     // Must stay the first statement, with no await before it: PR-119's `beforeRequest` relies on the gate being queued.
-    if (ahead === undefined && !(await this.memoryGate(true))) return { noAnswer: "memory-gate" };
+    if (ahead === undefined && !held && !(await this.memoryGate(true)))
+      return { noAnswer: "memory-gate" };
     // PR-933: with the prefetch on, at most SAMPLE_PREFETCH_PROCESSES baseline one-shots run at once.
     const slots = this.sampleSlots;
     if (slots !== undefined && ahead === undefined && (await takeSampleSlot(slots))) {
@@ -8240,16 +8253,26 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         : await this.freshServeAnswer(lane, s.id, stopSeconds, coverage, fresh);
     const shot =
       served ??
-      (await this.oneShotBaselineAnswer(lane, s.id, stopSeconds, coverage, "cross-check", s.only));
+      (await this.oneShotBaselineAnswer(
+        lane,
+        s.id,
+        stopSeconds,
+        coverage,
+        "cross-check",
+        s.only,
+        undefined,
+        fresh !== undefined,
+      ));
     return this.judgeSample(shot, s);
   }
 
   /**
-   * Codeunit `id` as the first and only request of a `serve` process of its own, on a lane that belongs to nobody else.
-   * It reads the compiled app the baseline daemon stored, where a one-shot compiles it again (its key differs). It asks
-   * for the full coverage list, as a one-shot gives it. `undefined`: no answer to compare, and the caller runs today's
-   * one-shot, which decides alone (skip, drop or compare). A refusal a one-shot raises (a skipped dependency, a changed
-   * input) is thrown here too. A test slow enough to move a budget gives `undefined`: only a one-shot's duration may.
+   * R1606: codeunit `id` as the first and only request of a `serve` process of its own, on a lane that belongs to nobody
+   * else. It may read a stored compile of the app, where a one-shot compiles it again (its key differs): `serve` stores its
+   * compile when it ends (R1233), so on a first run the first of these compiles too. It asks for the full coverage list, as
+   * a one-shot gives it. `undefined`: no answer to compare; the caller runs today's one-shot, which decides alone (skip,
+   * drop or compare), and THIS call's memory hold goes over to it. A refusal a one-shot raises (a skipped dependency, a
+   * changed input) is thrown here too. A test slow enough to move a budget gives `undefined`: only a one-shot's duration may.
    */
   private async freshServeAnswer(
     lane: Lane,
@@ -8267,6 +8290,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     const mode: RequestMode = { testIsolation: SERVE_TEST_ISOLATION, runSelectedOnly: false };
     const started = monoNow();
     let why: string | undefined;
+    let oneShotNext = false;
     try {
       await this.checkBound(lane);
       const daemon = await this.spawnDaemon(own, mode, stopSeconds);
@@ -8280,7 +8304,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         const cache = own.workspaceCache ?? "unknown";
         counts.cache.set(cache, (counts.cache.get(cache) ?? 0) + 1);
         return {
-          rows: out.rows.map((r) => ({ ...r, flaggedUnknown: true as const })), // R949
+          rows: this.withFlagState(out.rows), // R949, as `baselineRequest` has it
           coverage: out.coverage,
           wallMs,
           stopSeconds,
@@ -8302,14 +8326,18 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     } finally {
       try {
         await own.closeDaemon();
+        // R955: no process starts after a stop, so no one-shot follows. (not reached when the close threw)
+        oneShotNext =
+          why !== undefined &&
+          this.stopHandle?.spent() !== true &&
+          this.stopHandle?.signalled() !== true &&
+          !this.memoryStopped;
       } finally {
-        this.memoryRelease();
+        if (!oneShotNext) this.memoryRelease();
         counts.wallMs += monoNow() - started;
       }
     }
-    // R955: no process starts after a stop, so no one-shot follows.
-    if (this.stopHandle?.spent() === true || this.stopHandle?.signalled() === true)
-      return { noAnswer: STOPPED_BEFORE_START };
+    if (!oneShotNext) return { noAnswer: STOPPED_BEFORE_START };
     counts.fellBack.push(`Codeunit${id}: ${why}`);
     return undefined;
   }
@@ -8435,9 +8463,10 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       ? (this.seams.samplePrefetchPeakBytes ?? this.samplePrefetchEnv)
       : undefined;
     // With fresh `serve` samples, `whole` names the ones that stay a one-shot: one planned sample, whatever replaces it, and
-    // any whose duration could move a budget (only a one-shot's may, R790). Off: undefined, every sample is one.
+    // any whose duration could move a budget (only a one-shot's may, R790). Off: undefined, every sample is one. Nothing to
+    // sample here (every codeunit runs per test): undefined too, for that fill has its own samples, all one-shots.
     const fresh: FreshServeCounts | undefined =
-      (this.seams.freshServeSamples ?? this.freshServeSamplesEnv)
+      (this.seams.freshServeSamples ?? this.freshServeSamplesEnv) && planned.length > 0
         ? { cache: new Map(), fellBack: [], wallMs: 0 }
         : undefined;
     const at = this.seams.compiledSampleAt;
@@ -8454,6 +8483,11 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     /** The samples that compared clean: with a second compile, and with a second run only. */
     const compiledTwice: string[] = [];
     const secondRunOnly: string[] = [];
+    if (fresh !== undefined) {
+      const entry = { compiledTwice, secondRunOnly };
+      this.crossChecks.push(entry);
+      this.freshFill = { planned, entry };
+    }
     type AheadRun = { a: BaselineAnswer | NoOneShotAnswer } | { threw: unknown };
     const prefetched = new Map<
       number,
@@ -8822,7 +8856,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
               stopped = true;
               break;
             }
-            if (cleanCompared >= 1)
+            // R1606: a fresh `serve` sample does not show that; only one that compared with a one-shot does.
+            if ((fresh === undefined ? cleanCompared : compiledTwice.length) >= 1)
               throw new AlRunnerV3BaselineUniformlyRefusedError(
                 V3_UNIFORM_REFUSAL_CODEUNITS,
                 uniform,
@@ -8954,8 +8989,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         );
         return;
       }
-      // Fresh `serve` samples all read ONE stored compile; without a one-shot no second compile was compared with it.
-      if (!stopped && fresh !== undefined && planned.length > 0 && compiledTwice.length === 0) {
+      // R1606: a fresh `serve` sample may have read a stored compile; without a one-shot no second compile is known to agree.
+      if (!stopped && fresh !== undefined && compiledTwice.length === 0) {
         this.dropDaemonBaseline(
           "no cross-check sample of the baseline compared clean as a one-shot, so no second compile of the app was checked",
           ["no-one-shot-sample"],
@@ -9004,20 +9039,10 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       console.warn(
         `[lethal] al-runner-v3 baseline samples (PR-119): ${s.samplesOverlapped} overlapped, ${s.samplesSequential} sequential.`,
       );
-      if (fresh !== undefined) {
-        // A drop (any difference, in any sample) runs the whole baseline in one-shots before a mutant is judged. Each planned
-        // sample then compiles for itself (`compileAgain`), and no answer of a fresh `serve` process is used.
-        const dropped = this.daemonBaselineOff !== undefined;
-        if (dropped) this.compileAgain = new Set(planned);
-        this.crossChecks.push({
-          compiledTwice,
-          secondRunOnly,
-          ...(dropped ? { dropped: true as const } : {}),
-        });
+      if (fresh !== undefined)
         console.warn(
           `[lethal] al-runner-v3 baseline samples in fresh serve processes (${FRESH_SERVE_SAMPLES_ENV}): ${[...fresh.cache.values()].reduce((a, b) => a + b, 0)} answered in ${(fresh.wallMs / 1000).toFixed(1)} s (stored compile: ${[...fresh.cache].map(([k, n]) => `${k} ${n}`).join(", ") || "none asked"}), ${fresh.fellBack.length} fell back to a one-shot${fresh.fellBack.length > 0 ? ` (${fresh.fellBack.join("; ")})` : ""}; ${compiledTwice.length} compared as a one-shot${compiledTwice.length > 0 ? ` (${compiledTwice.join(", ")})` : ""}.`,
         );
-      }
       if (prefetchPeak !== undefined)
         console.warn(
           `[lethal] al-runner-v3 baseline sample prefetch (PR-933): ${s.samplesPrefetched} started ahead, ${s.samplesPrefetchDiscarded} discarded, ${s.samplesPrefetchAwaitedForMemory} daemon request(s) waited for one (memory).`,

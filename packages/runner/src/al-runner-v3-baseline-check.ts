@@ -54,7 +54,7 @@ export function baselineSampleIds(
 }
 
 /**
- * `LETHAL_V3_FRESH_SERVE_SAMPLES`: the one of `planned` whose check compiles the app again. By a hash of the run's own input
+ * R1606, `LETHAL_V3_FRESH_SERVE_SAMPLES`: the one of `planned` whose check compiles the app again. By a hash of the run's own input
  * (`input`), so the same input gives the same sample, and another input can give any of them.
  */
 export function compiledSampleOf<T>(planned: readonly T[], input: unknown): T | undefined {
@@ -67,7 +67,7 @@ export function compiledSampleOf<T>(planned: readonly T[], input: unknown): T | 
 export interface BaselineCrossCheck {
   /** Compared with a run that compiled the app again. */
   readonly compiledTwice: readonly string[];
-  /** Compared with a second run only, in a process of its own that read the first compile. */
+  /** Compared with a second run only, in a `serve` process of its own, which may have read a stored compile of the app. */
   readonly secondRunOnly: readonly string[];
   /**
    * The daemon's baseline was thrown away, so every test codeunit ran again in a process of its own before a mutant was

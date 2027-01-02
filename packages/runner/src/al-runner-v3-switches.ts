@@ -41,7 +41,10 @@ export const V3_SWITCHES = {
   LETHAL_V3_SPECULATE_BASELINE: { why: "how the baseline is made: the covering tests at most" },
   LETHAL_V3_SEQUENTIAL_SAMPLES: { why: "when the baseline's cross-check samples run" },
   LETHAL_V3_SAMPLE_PREFETCH: { why: "when the baseline's cross-check samples run" },
-  LETHAL_V3_FRESH_SERVE_SAMPLES: { why: "how the baseline's cross-check samples run" },
+  LETHAL_V3_FRESH_SERVE_SAMPLES: {
+    tag: "fresh-serve-samples",
+    why: "a weaker check of the baseline: a test that fails only in serve mode can stay failed, and its mutants survive (R1606)",
+  },
   LETHAL_V3_FRESH_PROBE: { why: "probes the build again instead of using the stored answer" },
   LETHAL_V3_PIN_FROM: {
     why: "names the pin the update gate judges a build by; the build's sha256 is in the key",
@@ -62,6 +65,7 @@ export const DEFAULT_VERDICT_SWITCHES: VerdictSwitchState = {
   LETHAL_V3_CARRY_WALK: false,
   LETHAL_V3_CARRY_SKIP: false,
   LETHAL_V3_KILL_CHECK_ALONE: false,
+  LETHAL_V3_FRESH_SERVE_SAMPLES: false,
 };
 
 /** ` <tag>` for each verdict switch that is not at its default, in the list's order; "" when all are. */

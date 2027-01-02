@@ -2809,11 +2809,11 @@ export interface SessionReport {
    */
   readonly dependencyPackages?: DependencyPackages;
   /**
-   * al-runner v3 with `LETHAL_V3_FRESH_SERVE_SAMPLES=1`: one entry per baseline that one daemon ran. LethAL compares a few
-   * test codeunits of such a baseline with another run of them. `compiledTwice` names those whose other run compiled the app
-   * again, `secondRunOnly` those whose other run read the first compile. `dropped`: that baseline was thrown away (a
-   * comparison differed, for one), and all of them compiled the app again before a mutant was judged. Absent without the
-   * switch: every one of them then compiles the app again.
+   * al-runner v3 with `LETHAL_V3_FRESH_SERVE_SAMPLES=1`: one entry per baseline that one daemon ran whole codeunits for.
+   * LethAL compares a few test codeunits of such a baseline with another run of them. `compiledTwice` names those whose other
+   * run compiled the app again, `secondRunOnly` those whose other run may have read a stored compile. `dropped`: that
+   * baseline was thrown away (a comparison differed, for one), and all of them compiled the app again before a mutant was
+   * judged. Absent without the switch, and when this run made no such baseline (it was reused, or every test ran alone).
    */
   readonly baselineCrossChecks?: readonly BaselineCrossCheck[];
   /**
