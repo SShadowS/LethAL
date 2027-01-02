@@ -5602,7 +5602,12 @@ export function renderConsole(r: SessionReport, reportPath?: string): string {
     );
   for (const c of r.baselineCrossChecks ?? [])
     lines.push(
-      `Baseline cross-check: ${c.compiledTwice.join(", ") || "no codeunit"} compared with a second compile of the app, ${c.secondRunOnly.length} other(s) with a second run only (LETHAL_V3_FRESH_SERVE_SAMPLES).${c.dropped === true ? " The daemon's baseline was then thrown away before any of it was used: each test codeunit runs in a process of its own, and each planned sample compiles the app for itself." : c.secondRunOnly.length > 0 ? ` If one of those ${c.secondRunOnly.length} answers otherwise when al-runner stays running between requests (serve mode) than in a process of its own, this run has not noticed it (R1606).` : ""}`,
+      `Baseline cross-check: ${c.compiledTwice.join(", ") || "no codeunit"} compared with a second compile of the app, ${c.secondRunOnly.length} other(s) with a second run only (LETHAL_V3_FRESH_SERVE_SAMPLES).${c.dropped === true ? " The daemon's baseline was then thrown away before any of it was used: each test codeunit runs in a process of its own, and each planned sample compiles the app for itself." : c.secondRunOnly.length > 0 ? ` Those ${c.secondRunOnly.length} ran both times in al-runner's serve mode. If a test of theirs answers otherwise in its one-shot mode, this check did not see it, and a mutant that only such a test kills can read survived (R1606).` : ""}`,
+    );
+  // A reused baseline had its check in the run that made it, and that run had the switch too.
+  if (r.v3Settings?.v3FreshServeSamples === true && (r.baselineCrossChecks ?? []).length === 0)
+    lines.push(
+      "Baseline cross-check: none in this run (LETHAL_V3_FRESH_SERVE_SAMPLES). That is so when the baseline was reused or each test ran alone, for example. For a reused baseline, the report of the run that made it says what was compared (R1606).",
     );
   // R844: the `error` rows are outside the score; say how far it could move had they run.
   // N is `counts.errors`, which already holds the deadline-exceeded and unstable rows, exactly the

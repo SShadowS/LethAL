@@ -233,7 +233,7 @@ describe("foldEvents — mandatory events, throwing rather than defaulting", () 
         .split("\n")
         .find((l) => l.startsWith("Baseline cross-check: "));
     const unseen = (n: number) =>
-      `If one of those ${n} answers otherwise when al-runner stays running between requests (serve mode) than in a process of its own, this run has not noticed it (R1606).`;
+      `Those ${n} ran both times in al-runner's serve mode. If a test of theirs answers otherwise in its one-shot mode, this check did not see it, and a mutant that only such a test kills can read survived (R1606).`;
     const secondRunOnly = ["Codeunit2", "Codeunit3"];
     expect(lineOf({ secondRunOnly })).toEndWith(
       `2 other(s) with a second run only (LETHAL_V3_FRESH_SERVE_SAMPLES). ${unseen(2)}`,
@@ -241,6 +241,11 @@ describe("foldEvents — mandatory events, throwing rather than defaulting", () 
     expect(lineOf({})).toEndWith("(LETHAL_V3_FRESH_SERVE_SAMPLES).");
     // The baseline that is used then comes from processes of their own.
     expect(lineOf({ secondRunOnly, dropped: true })).not.toContain("serve mode");
+    // The switch is on and this run made no such baseline. Red: say nothing then.
+    const none = of({ type: "session-finished", elapsedMs: 10 });
+    const said = (r: SessionReport) => renderConsole(r).includes("Baseline cross-check: none in");
+    expect(said({ ...none, v3Settings: { v3FreshServeSamples: true } })).toBe(true);
+    expect(said({ ...none, v3Settings: {} })).toBe(false);
   });
 
   test("accepts the quarantined path instead of baseline-batch-finished", () => {
