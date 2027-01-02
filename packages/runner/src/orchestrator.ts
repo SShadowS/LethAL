@@ -13780,6 +13780,7 @@ async function runSessionBody(
             noCoverageCount: split.uncovered.length,
             unplaceableCount: split.unplaceable.size,
             unplaceableMutants: [...split.unplaceable].sort(),
+            ...(artifacts.length > 1 ? { batchCount: artifacts.length } : {}), // R1618
             // PR-627 (R1316): the progress line's "re-measured n of m" and "past the frontier".
             ...(resumeIndexNow !== undefined
               ? {

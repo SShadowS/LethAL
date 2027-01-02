@@ -2021,6 +2021,9 @@
             "type": "string"
           }
         },
+        "batchCount": {
+          "type": "number"
+        },
         "seq": {
           "type": "number"
         },

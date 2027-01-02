@@ -1844,6 +1844,40 @@ describe("runSession --resume (R47)", () => {
     }
   });
 
+  // Red: drop `batchCount` from the session's `coverage-split`, or send it always.
+  test("R1618: `coverage-split` has the number of batches, also on a resume; with one batch it has none", async () => {
+    const dirs = await makeProject({ secondFile: true });
+    const store = new ResultsStore(":memory:");
+    const counts = async (o: {
+      readonly maxGuardsPerBatch?: number;
+      readonly stopAt?: number;
+      readonly resume?: "last";
+    }) => {
+      const events: RunEvent[] = [];
+      await runSession({
+        backend: new CountingBackend("pass", undefined, o.stopAt),
+        store,
+        ...dirs,
+        selectorIds,
+        ...(o.maxGuardsPerBatch !== undefined ? { maxGuardsPerBatch: o.maxGuardsPerBatch } : {}),
+        ...(o.resume !== undefined ? { resume: o.resume } : {}),
+        emit: [(e) => events.push(e)],
+      });
+      return events.flatMap((e) =>
+        e.type === "coverage-split" ? [[e.batchIndex, e.batchCount]] : [],
+      );
+    };
+    expect(await counts({ maxGuardsPerBatch: 1, stopAt: 2 })).toEqual([
+      [0, 2],
+      [1, 2],
+    ]);
+    expect(await counts({ maxGuardsPerBatch: 1, resume: "last" })).toEqual([
+      [0, 2],
+      [1, 2],
+    ]);
+    expect(await counts({})).toEqual([[0, undefined]]);
+  });
+
   test("R192 (second half): a batch with work left is deployed but its baseline is NOT re-run when nothing it measured changed", async () => {
     // The other half of the measured cost: batch 1 still had mutants to run, so the first half
     // could not skip it, and every resume re-ran its 407-test baseline (215 s). Its instrumented

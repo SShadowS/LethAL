@@ -208,6 +208,83 @@ describe("PR-599: the progress line's pace", () => {
     for (const id of ["M1", "M2", "M3"]) r(ev(scored(id, "killed", ["T.A"])));
     expect(out.at(-1)).toContain(", covered 3: 3 measured in 89.0s = 121.3/h (29.7s each)");
   });
+
+  // R1618: `coverage-split` comes once per batch, so before the last one the covered count is not the whole run's.
+  describe("R1618: with several batches", () => {
+    const split = (batchIndex: number, coveredCount: number, batchCount?: number) =>
+      ev({
+        type: "coverage-split",
+        batchIndex,
+        untargetedTriggerCount: 0,
+        coveredCount,
+        noCoverageCount: 0,
+        unplaceableCount: 0,
+        unplaceableMutants: [],
+        ...(batchCount !== undefined ? { batchCount } : {}),
+      });
+    const start = () => {
+      const { out, write } = lines();
+      const at = { t: 0 };
+      const r = createProgressRenderer(write, { heartbeatMs: 0, now: () => at.t });
+      r(ev({ type: "phase-entered", phase: "mutants" }));
+      const kill = (id: string, t: number) => {
+        at.t = t;
+        r(ev(scored(id, "killed", ["T.A"])));
+        return out.at(-1);
+      };
+      return { r, kill };
+    };
+
+    // Red: leave `batchesSoFar` unset.
+    test("while batches are to come: the batches so far are named, and there is no ETA", () => {
+      const { r, kill } = start();
+      r(split(0, 2, 3));
+      expect(kill("M1", 1_800_000)).toBe(
+        "mutants: 1, median call 5.0s, covered 1/2 in the batches so far (1 of 3): 1 measured in 30m = 2.0/h (1800.0s each), 1 left in them",
+      );
+      expect(kill("M2", 3_600_000)).toBe(
+        "mutants: 2, median call 5.0s, covered 2/2 in the batches so far (1 of 3): 2 measured in 1h 0m = 2.0/h (1800.0s each)",
+      );
+    });
+
+    // Red: compare with `<=`, or never clear `batchesSoFar`.
+    test("in the last batch the ETA is back, also when a batch between had no split (red baseline)", () => {
+      const { r, kill } = start();
+      r(split(0, 1, 3));
+      kill("M1", 1_800_000);
+      r(split(2, 3, 3));
+      expect(kill("M1", 3_600_000)).toContain(
+        ", covered 2/4: 2 measured in 1h 0m = 2.0/h (1800.0s each), 2 left, ETA 1h 0m",
+      );
+    });
+
+    test("after a resume the carried ones count as done, and there is still no ETA", () => {
+      const { r, kill } = start();
+      r(ev({ type: "resume-resolved", fromRunId: 3 } as unknown as RunEventInput));
+      r(split(0, 4, 2));
+      r(
+        ev({
+          type: "mutant-carried",
+          mutant: mutantFixture("M1"),
+          verdict: "survived",
+          fromRunId: 3,
+          batchIndex: 0,
+        } as unknown as RunEventInput),
+      );
+      expect(kill("M2", 3_600_000)).toContain(
+        ", covered 2/4 in the batches so far (1 of 2): 1 measured in 1h 0m = 1.0/h (3600.0s each), 2 left in them",
+      );
+    });
+
+    // Red: treat a missing count as "more to come".
+    test("a stream without the count prints as before", () => {
+      const { r, kill } = start();
+      r(split(0, 2));
+      expect(kill("M1", 3_600_000)).toContain(
+        ", covered 1/2: 1 measured in 1h 0m = 1.0/h (3600.0s each), 1 left, ETA 1h 0m",
+      );
+    });
+  });
 });
 
 // PR-626 (R1306): a resumed segment's count is its own walk; the line says so, and says why it restarts low after a
