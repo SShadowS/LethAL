@@ -413,6 +413,23 @@ describe("MutantOutcome.guardObserved — was the survivor ever exercised?", () 
     expect(line).not.toContain("M0010");
   });
 
+  test("R1520: the summary counts the survivors no test was run against, and the score does not move", () => {
+    const rows = (ranNothing: boolean) =>
+      build(
+        ["M0009", "M0010", "M0011"].map((mutantId, i) => ({
+          mutant: entry({ mutantId }),
+          verdict: i === 2 ? ("killed" as const) : ("survived" as const),
+          batchIndex: 0,
+          ...(ranNothing && i === 0 ? { ranNothing: true as const } : {}),
+        })),
+      );
+    const line = "1 of the 2 survivors: no passing test gets there, so no test was run (R1520)";
+    expect(renderConsole(rows(true)).split("\n")).toContain(line);
+    expect(renderConsole(rows(false))).not.toContain("so no test was run");
+    expect(rows(true).mutationScore).toBe(rows(false).mutationScore);
+    expect(rows(true).counts).toEqual(rows(false).counts);
+  });
+
   describe("PR-861: the summary tells apart the survivors no test reached", () => {
     const survivor = (
       mutantId: string,

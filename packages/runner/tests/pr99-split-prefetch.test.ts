@@ -364,6 +364,19 @@ describe("PR-99 spec 7.5: the barrier, in the backend", () => {
     expect(requestsOf(r, "/active").at(-1)?.mutants).toEqual(["NONE"]);
   });
 
+  // Red: drop `passBarrier()` from the `first === undefined` branch of `warmSessionFirst`.
+  test("R1520: a batch with nothing to run opens the barrier at once and sends nothing", async () => {
+    const r = await lanesRig({ lanes: 2 });
+    await laneBaseline(r);
+    r.b.prepareBatch([]);
+    (r.b as unknown as { union: Set<number> }).union.clear();
+    const before = r.serve.requests.length;
+    expect(r.b.barrierPassed()).toBe(false);
+    for (const k of [0, 1]) await view(r, k).prefetchMutants?.([], { batchPlans: [] });
+    expect(r.b.barrierPassed()).toBe(true);
+    expect(r.serve.requests.length).toBe(before);
+  });
+
   test("the barrier opens on lane 0's session-first warm-up, once, and tells the watcher", async () => {
     const r = await lanesRig({ lanes: 3 });
     await laneBaseline(r);

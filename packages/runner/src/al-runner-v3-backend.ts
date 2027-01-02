@@ -6024,6 +6024,17 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     return `echo drop off (${reason}) (PR-680)`;
   }
 
+  /** R1520: see `ExecutionBackend.carryWalkApplies`: the two conditions `carryWalkSend` checks first. */
+  carryWalkApplies(
+    covering: readonly TestMethodRef[],
+    site: { readonly objectType: string; readonly codeunitId: number },
+  ): boolean {
+    return (
+      this.carryWalkWhyOff === undefined &&
+      this.singleInstanceCarryNote(covering, site) !== undefined
+    );
+  }
+
   /** PR-340 §4: why the carry walk is off, or `undefined` when allowed (the carry gate prints and checks it). */
   carryWalkOffWhy(): string | undefined {
     return this.carryWalkWhyOff;
@@ -15387,6 +15398,27 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     for (const t of tail) names.add(`Codeunit${cu}.${original.get(t) ?? t}`);
     // review 1: a tail already in R998's run is no cut (suiteMissing reads it as R998's list)
     return names.size === (base?.length ?? 0) ? base : [...names].sort();
+  }
+
+  /**
+   * R1520: the tests (lower-case) that may run in a mutant's entry for `cu` when `covering` are its covering tests there.
+   * `undefined` when no cut can be read: a codeunit that does not run as one serve entry, or a build that still runs the
+   * tests it is told to leave out. `cutAfter` gets NO base: the base also hides a refused test that stands before a
+   * covering one, and that covering test then runs alone under the mutant. It reads the plan's tests from its argument,
+   * because `coveringOf` is not filled yet when the prune asks.
+   */
+  entryTestsOf(cu: number, covering: readonly string[]): readonly string[] | undefined {
+    if (!this.entries || this.oneShotCodeunits.has(cu) || this.perTest(cu)) return undefined;
+    if (runsLeftOutTests(this.build?.version ?? "")) return undefined;
+    const order = this.baselineOrder(cu);
+    if (order.length === 0) return undefined;
+    const cut = this.cutAfter(cu, new Set(covering.map((m) => m.toLowerCase())), undefined);
+    if (cut === undefined) {
+      const listed = this.discovered.filter((t) => t.codeunitId === cu);
+      return [...new Set([...order, ...listed.map((t) => t.method.toLowerCase())])];
+    }
+    const out = new Set(cut.map((n) => n.toLowerCase()));
+    return order.filter((m) => !out.has(`codeunit${cu}.${m}`));
   }
 
   /** PR-20 (L4): `cu`'s tests in their baseline order, lower-case. */

@@ -1349,6 +1349,11 @@ export interface ExecutionBackend {
     covering: readonly TestMethodRef[],
     site?: { readonly objectType: string; readonly codeunitId: number },
   ): Promise<CarryWalkResult | undefined>;
+  /** R1520, OPTIONAL: would `carryWalk` walk a survivor with these covering tests at this site? Sends nothing. */
+  carryWalkApplies?(
+    covering: readonly TestMethodRef[],
+    site: { readonly objectType: string; readonly codeunitId: number },
+  ): boolean;
 
   /**
    * R586 (I3), OPTIONAL: a tagged note for a SURVIVOR with these covering tests
@@ -1413,6 +1418,12 @@ export interface ExecutionBackend {
 
   /** R1607, OPTIONAL (al-runner v3): why `LETHAL_V3_REACH_PRUNE` may leave no test out in this session; `undefined` when it may. */
   reachPruneRefusal?(): string | undefined;
+
+  /**
+   * R1520, OPTIONAL (al-runner v3): the tests (lower-case methods) of test codeunit `codeunitId` that may run under a mutant
+   * whose covering tests there are `covering`. `undefined`: not known, so every test of it may run.
+   */
+  entryTestsOf?(codeunitId: number, covering: readonly string[]): readonly string[] | undefined;
 
   /**
    * R635 §4, OPTIONAL: `true` right before a batch's baseline step (`activateOnce(null)`), `false`

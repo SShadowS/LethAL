@@ -1311,6 +1311,15 @@ describe("--changed-tests, a whole session", () => {
     await refused({ testsOnly: ["First*"] }).toThrow("refused beside: testsOnly");
     await refused({ exclude: ["Other*"] }).toThrow("holds no finished full run");
     await refused({ changedTests: { maxTests: 1 } }).toThrow("--max-changed-tests 2");
+    // R1520: the prune leaves tests out too, and an answer here has no place to say that none was run.
+    const was = process.env.LETHAL_V3_REACH_PRUNE;
+    process.env.LETHAL_V3_REACH_PRUNE = "on";
+    try {
+      await refused({}).toThrow("refused beside: LETHAL_V3_REACH_PRUNE=on");
+    } finally {
+      if (was === undefined) Reflect.deleteProperty(process.env, "LETHAL_V3_REACH_PRUNE");
+      else process.env.LETHAL_V3_REACH_PRUNE = was;
+    }
   });
 });
 

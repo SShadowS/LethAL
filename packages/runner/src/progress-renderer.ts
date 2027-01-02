@@ -84,6 +84,7 @@ export function createProgressRenderer(
   let coveredPlanned = 0; // summed from `coverage-split`
   let coveredLive = 0; // decided by calls this session
   let coveredCarried = 0; // carried by --resume: done, at no cost
+  let ranNothing = 0; // R1520: covered, and no test was run: done, at no cost
   let mutantsPhaseAt: number | undefined;
   // PR-626 (R1306): a resumed segment counts only its own walk; across a restart that lost the database the prior
   // run's kills and errors are re-run (PR-456), so the count starts below the earlier run's. The line says so.
@@ -105,15 +106,16 @@ export function createProgressRenderer(
   // PR-626 (R1306): every term of the sum is on the line, so it adds up by reading it (owner, 2026-12-02): measured
   // count over elapsed time is the rate; one hour over the rate is the time each; left times each is the ETA.
   const pacePart = (): string => {
-    if (mutantsPhaseAt === undefined || coveredLive === 0) return "";
+    const nothing = ranNothing > 0 ? `, ${ranNothing} without a test run` : "";
+    if (mutantsPhaseAt === undefined || coveredLive === 0) return nothing;
     const elapsedMs = clock() - mutantsPhaseAt;
     if (elapsedMs <= 0) return "";
     const perHour = (coveredLive * 3_600_000) / elapsedMs;
     const eachMs = elapsedMs / coveredLive;
-    const done = coveredLive + coveredCarried;
+    const done = coveredLive + coveredCarried + ranNothing;
     // Whole minutes are off by up to 30 s: under 10 min that breaks the sum, so seconds there (review minor 1).
     const elapsed = elapsedMs < 600_000 ? formatSeconds(elapsedMs) : formatEta(elapsedMs);
-    const measured = `${coveredLive} measured in ${elapsed} = ${perHour.toFixed(1)}/h (${formatSeconds(eachMs)} each)`;
+    const measured = `${coveredLive} measured in ${elapsed} = ${perHour.toFixed(1)}/h (${formatSeconds(eachMs)} each)${nothing}`;
     // Review 4/5: no `coverage-split` (coverage "none", bcdev client mode), or more decided than it planned (history
     // candidates it left out, R644): no planned count to show or to finish against, so no "/N" and no ETA.
     if (done > coveredPlanned) return `, covered ${done}: ${measured}`;
@@ -307,9 +309,11 @@ export function createProgressRenderer(
           const ran = !(
             event.verdict === "no-coverage" ||
             event.verdict === "known-survivor" ||
+            event.ranNothing === true ||
             event.coveringTests.length === 0
           );
           if (ran) coveredLive += 1; // PR-599: before the render below
+          if (event.ranNothing === true) ranNothing += 1;
           // PR-627: a listed mutant is re-measured whatever its verdict now; an unlisted one that ran is new.
           if (recorded.has(keyOf(event))) remeasured += 1;
           else if (ran && recordedTracked) pastFrontier += 1;
