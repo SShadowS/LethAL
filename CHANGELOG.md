@@ -184,6 +184,9 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 
 ### Fixed
 
+- **al-runner v3 with `LETHAL_V3_REACH_PRUNE=on` leaves no test out where LethAL's rule for `Sleep` applies** (R1607). The switch is off by
+  default. On such a build a mutant could read `survived` with the switch on and `error` without it. Each batch now says so with the new
+  warning `reach-prune-off`. No al-runner build that LethAL has gated needs that rule.
 - **al-runner v3: after a refused test, an answer that holds nothing to compare is no longer believed** (R1604). After some refusals LethAL
   keeps the al-runner process and compares the next answer with the baseline, to see that the process is still clean. When that answer held
   nothing to compare, for example one test run alone, it was believed all the same. Now LethAL starts a fresh process and asks again. Two
