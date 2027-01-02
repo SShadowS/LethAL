@@ -1278,6 +1278,8 @@ Leg T is judged against the committed alpha.2 baseline with the pinned keys over
   duplicate key, 4 TestPage, and R975's 6 Data Main `OnValidate` rows that read `no-coverage` by line attribution).
 
 ## History
+- 2027-01-02 (R1606: baseline samples in fresh `serve` processes, opt-in): **PASS, all 34 legs, at fc90decd3 on edge-fae476988.** Leg DBM's third session, `dbm-fresh`, as pre-committed: 17 / 5 / 103 over 125, equal per mutant to the
+  daemon session, one sample compiled again and one with a second run only, no fallback. Leg KP as in the next entry. Log: `/coord/handoff/PR-1054/gate-v3-fc90decd3.log`.
 - 2027-01-02 (R1072: the rows behind a kept refusal in its own answer are counted): **PASS, all 34 legs, at 6d410164d on edge-fae476988.** Leg KP as pre-committed in both sessions: 1 answer, 0 of 52 compared rows differ, 25 cannot be
   compared. One session of leg RC has such an answer too, with no row that can be compared; all others have none. Against the next entry, apart from times, random values and the new counts, one thing differs: `TS-off` sent 6 warm-ups and 260
   entries, before 7 and 262. Its two workers shared the 12 blocks as 8 and 4, before 6 and 6, so one codeunit fewer was warmed up in a second process. That is timing: do not pin these two counts. Log: `/coord/handoff/PR-1076/gate-v3-6d410164d.log`.
