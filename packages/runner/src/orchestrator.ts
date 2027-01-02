@@ -21806,27 +21806,29 @@ async function runMutantsParallel(
     // R1620 (`LETHAL_V3_HANG_NEIGHBOURS_FIRST`): no baseline time shows a hang, so a block that hangs looks cheap and goes last,
     // where one lane works on alone. Once a mutant hangs in a test, the blocks of its file that the same test covers go next,
     // each alone in its request. In the last window only, and never before a block with a known hang whose turn it is: that
-    // one hung for certain.
+    // one hung for certain. A lane forgets a hang at its next prefetch, so the batch's hangs are kept here: every lane asks
+    // before that prefetch, so none is missed.
     const alone = new Set<readonly MutantManifestEntry[]>();
+    const hungIn = new Map<string, Set<string>>(); // file -> the tests that hung under a mutant of it
     let hangsFollowed = 0;
     const pickNext = (from: readonly (readonly MutantManifestEntry[])[], at: number): number => {
+      for (const [id, tests] of owner.hangingNow?.() ?? []) {
+        const file = window.find((m) => m.mutantId === id)?.file;
+        if (file !== undefined) hungIn.set(file, new Set([...(hungIn.get(file) ?? []), ...tests]));
+      }
       const first = from[at];
-      if (!tailOn || first === undefined || windowOf(first) !== lastWindow) return at;
-      const hanging = owner.hangingNow?.() ?? [];
-      if (hanging.length === 0 || first.some((m) => hangs?.byKey.has(knownHangKeyOf(m)) === true))
+      if (!tailOn || hungIn.size === 0 || first === undefined || windowOf(first) !== lastWindow)
         return at;
-      const byFile = new Map<string, Set<string>>();
-      for (const m of window) {
-        const tests = hanging.find(([id]) => id === m.mutantId)?.[1];
-        if (tests !== undefined)
-          byFile.set(m.file, new Set([...(byFile.get(m.file) ?? []), ...tests]));
+      if (first.some((m) => hangs?.byKey.has(knownHangKeyOf(m)) === true)) {
+        alone.add(first); // no block that may hang joins it
+        return at;
       }
       const next = nextHangNeighbour(
         from,
         at,
-        (m) => (byFile.has(m.file) ? (args.perMutantTests.get(m.mutantId) ?? []) : []),
+        (m) => (hungIn.has(m.file) ? (args.perMutantTests.get(m.mutantId) ?? []) : []),
         (file, r) =>
-          byFile.get(file)?.has(`codeunit${r.codeunitId}.${r.method}`.toLowerCase()) === true,
+          hungIn.get(file)?.has(`codeunit${r.codeunitId}.${r.method}`.toLowerCase()) === true,
       );
       const unit = next === undefined ? undefined : from[next];
       if (next === undefined || unit === undefined) return at;

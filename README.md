@@ -208,7 +208,7 @@ card demo is in [examples/gift-card/README.md](examples/gift-card/README.md#run-
   - To turn it off: `LETHAL_V3_UNIT_ORDER=manifest`. To read no hangs: `LETHAL_V3_KNOWN_HANGS=off`. To read another
     store's hangs: `LETHAL_V3_KNOWN_HANGS=<path to its lethal.sqlite>`; a store that does not fit is refused by name.
   - **New hangs, off by default** (R1620): a mutant that hangs for the first time looks cheap, so its block can still come last. With
-    `LETHAL_V3_HANG_NEIGHBOURS_FIRST=1`, once a mutant of the last window hangs in a test, the blocks of the same file that the same
+    `LETHAL_V3_HANG_NEIGHBOURS_FIRST=1`, once a mutant hangs in a test, the blocks of the same file in the last window that the same
     test covers go next. The price: several lanes can then be in hanging blocks at once, so LethAL's stop for an al-runner process that
     closes again and again can come earlier. The run then ends early and says so, and `--resume` goes on with it. It is new, and
     not measured on a full run yet.

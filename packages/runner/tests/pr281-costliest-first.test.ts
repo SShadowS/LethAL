@@ -617,9 +617,11 @@ describe("R1447: costliest first in a batch's last window only, through a sessio
     const { hangsNow, closes } = o;
     if (hangsNow !== undefined)
       Object.assign(stub, {
+        // as the backend: a lane knows the hangs of its last prefetch only
         hangingNow: () =>
-          hangsNow.flatMap((p) => {
-            const id = calls.flatMap((c) => c.ids).find((x) => procOf.get(x) === p);
+          [0, 1].flatMap((lane) => {
+            const ids = calls.filter((c) => c.lane === lane).at(-1)?.ids ?? [];
+            const id = ids.find((x) => hangsNow.includes(procOf.get(x) ?? ""));
             return id === undefined ? [] : [[id, new Set(["codeunit79100.t1"])] as const];
           }),
       });
@@ -759,6 +761,17 @@ describe("R1447: costliest first in a batch's last window only, through a sessio
       expect(none.neighbourLines[0]).toContain("batch 1: 0 blocks");
     });
 
+    // Red: ask only what hangs now: the lane that took P6 has forgotten P3's hang, and P7 stays last.
+    test("one hang moves all its neighbours, also after the lane has gone on to a block that does not hang", async () => {
+      const two = [...t1Procs, "P6"];
+      const six = [1, 20, 8, 7, 6, 2, 1];
+      const off = await run(six, ["P1", "P2"], {}, { t1Procs: two });
+      expect(off.lines[0]?.text).toContain("in force, the 5 blocks of the last of 2 windows");
+      expect(off.order).toEqual(byCost);
+      const on = await run(six, ["P1", "P2"], {}, { t1Procs: two, hangsNow: ["P3"] });
+      expect(on.order).toEqual(["P1", "P2", "P3", "P6", "P7", "P4", "P5"]);
+    });
+
     // Red: drop the last-window condition.
     test("a hang moves nothing in the window before, nor where the last window's order is off", async () => {
       // P1 hangs at once, and T1 covers P3 and P4 of the same first window
@@ -783,6 +796,10 @@ describe("R1447: costliest first in a batch's last window only, through a sessio
       const on = await run(two, ["P1", "P2"], {}, { t1Procs: t1, pack, hangsNow: ["P2"] });
       expect(on.packs).toEqual(["P1+P2", "P3", "P6", "P4+P5"]);
       expect(on.scored).toEqual(on.manifest);
+      // Red: do not mark the known hang: P6, which may hang too, joins it in one request.
+      const known = { t1Procs: ["P1", "P2", "P6"], pack, hangsNow: ["P2"], hang: { proc: "P4" } };
+      const both = await run(two, ["P1", "P2"], {}, known);
+      expect(both.packs).toEqual(["P1+P2", "P4", "P6", "P3+P5"]);
     });
 
     // Red: drop the known hang from `pickNext`.
@@ -796,7 +813,7 @@ describe("R1447: costliest first in a batch's last window only, through a sessio
     });
 
     // Red: make the switch hide the closes from the guard, or let the resume skip what was left out.
-    test("with hanging blocks on both lanes the stop for repeated closes still works, and the run can be resumed", async () => {
+    test("with the switch the stop for repeated closes still comes at the tenth close in a neighbour, not before, and the run can be resumed", async () => {
       const o = { t1Procs, hangsNow: ["P3"] };
       const nine = await run(sizes, ["P1", "P2"], {}, { ...o, closes: { P3: 9, P7: 9 } });
       expect(nine.churn).toBe(0);
