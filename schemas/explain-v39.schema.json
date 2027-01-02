@@ -622,7 +622,7 @@
           },
           "verifyCommand": {
             "type": "string",
-            "description": "R275: the lethal verify line for this gap, its artifact and gap ids filled in and <project> and <tests-dir> left to fill in (the report records neither). Present exactly when artifactId is. An optional additive field: no version bump."
+            "description": "R275: the lethal verify line for this gap, its artifact and gap ids filled in and <project>, <tests-dir> and <config> left to fill in (the report records none of them). Present exactly when artifactId is. An optional additive field: no version bump."
           },
           "coveringTests": {
             "type": "array",

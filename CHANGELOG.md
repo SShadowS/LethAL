@@ -215,6 +215,9 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
   - **Exit `0` of `lethal doctor` does not mean that every check passed.** It means that none failed; one can have been skipped
     (`skipped` in its row).
   - **A `mutant-rechecked` event in `--progress-out` is a kill only when it has a `recovery` field.** Without it the row stays `error`.
+- **The `lethal verify` command that `lethal explain` suggests for a gap now has `--config <config>`** (R1614). Without it verify reads
+  `<project>/lethal.config.json`, which is the wrong file when the run used another one. Put the run's config there. Six other texts, in
+  `lethal --help` and in messages, were out of date and are corrected.
 - **On al-runner v3, one test that never ends no longer stops the whole run** (R1591). A default run ended before the first mutant, without
   a report. Now the test is left out after the baseline, the other tests of its codeunit run once more without it, and the run goes on.
   The warning `baseline-timeout-left-out` names the test and the limit; `--baseline-timeout-ms` raises the limit for a test that is only slow.

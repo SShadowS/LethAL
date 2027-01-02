@@ -649,8 +649,8 @@ export interface ExplainGap {
   readonly artifactId?: string;
   /** Why there is no artifact to verify this gap against. Same values as on a survivor. */
   readonly artifactIdAbsent?: ArtifactIdAbsence;
-  /** R275: the `lethal verify` line for this gap (`gapVerifyCommand`), with `<project>` and
-   *  `<tests-dir>` left to fill in. Present exactly when `artifactId` is. */
+  /** R275: the `lethal verify` line for this gap (`gapVerifyCommand`), with `<project>`,
+   *  `<tests-dir>` and `<config>` left to fill in. Present exactly when `artifactId` is. */
   readonly verifyCommand?: string;
   /**
    * R272: every test covering one of the gap's survivors, with where it is. Ordered by
@@ -1525,11 +1525,11 @@ function keyed<K extends string>(
  */
 /**
  * R275: the one `lethal verify` line for a gap (the C02-07 recipe), its two ids filled in. The
- * report records neither the project nor the tests folder, so those stay named placeholders, written
- * exactly as the agent guide's recipe writes them.
+ * report records neither the project, the tests folder nor the config's path, so those stay named placeholders, written
+ * exactly as the agent guide's recipe writes them. R1614: `--config` too, or verify reads `<project>/lethal.config.json`.
  */
 export function gapVerifyCommand(artifactId: string, gapId: string): string {
-  return `lethal verify --db <project>/lethal.sqlite --artifact ${artifactId} --survivors ${gapId} --tests <tests-dir>`;
+  return `lethal verify --db <project>/lethal.sqlite --artifact ${artifactId} --survivors ${gapId} --tests <tests-dir> --config <config>`;
 }
 
 function artifactOf(
@@ -2035,7 +2035,7 @@ function verifiedProjectText(
   if (actual !== report.sourceSha256) {
     throw new ProjectSourceRefusedError(
       "source-mismatch",
-      `lethal explain --project: the project is not the source this report's positions refer to (sourceSha256 ${report.sourceSha256}, the project hashes to ${actual}). Every .al file the target build compiles and app.json (without its version) are hashed, with the config's preprocessor symbols: a CRLF/LF checkout difference, a changed app.json id or dependency, a changed symbol, or an edit to a test project nested inside the target all count. Check out the commit the run measured.`,
+      `lethal explain --project: the project is not the source this report's positions refer to (sourceSha256 ${report.sourceSha256}, the project hashes to ${actual}). Every .al file the target build compiles and app.json (without its version) are hashed, with the preprocessor symbols the report records: a CRLF/LF checkout difference, a changed id, dependency or symbol in app.json, or an edit to a test project nested inside the target all count. Check out the commit the run measured.`,
     );
   }
   return new Map([...files].map(([rel, bytes]) => [rel, decodeSource(bytes)]));
