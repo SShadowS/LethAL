@@ -24,6 +24,8 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 
 ### Added
 
+- **al-runner v3: the `serve-entries` line at the end of a run counts the rows behind a kept refusal** (R1072): the tests that ran in the same request after
+  one that al-runner refused, on a process that LethAL goes on using. It says how many could be compared with the baseline and how many differ.
 - **al-runner v3: `LETHAL_V3_PREFETCH_STEPS=doubling`, off by default** (R1453). A mutant's covering test codeunits go out in steps of
   1, 1, 2, 4, 8 ..., and the later ones only if no earlier one killed it. The value `2` and a run without the setting send what they sent.
 - **`lethal run --changed-tests`: did an edit of the tests lose a kill?** On al-runner v3 only. It compares today's tests with
