@@ -24,9 +24,9 @@ fails. Your suite caught it, which is the good outcome. It **survives** when eve
 passes, which means nothing you have written notices that behaviour. It is **no-coverage** when no
 test runs that code at all. The share your tests killed is the **mutation score**.
 
-**Your source tree is never modified.** LethAL copies your project into a scratch directory under
+**Your AL is never modified.** LethAL copies your project into a scratch directory under
 the OS temp dir, changes the copy there, compiles that, and publishes it. There is nothing to
-revert. A clean run removes that directory at the end; a run that fails or is quarantined keeps it
+revert. In your app's folder `lethal run` writes its database, `lethal.sqlite` (`--db` puts it elsewhere). A clean run removes the scratch directory at the end; a run that fails or is quarantined keeps it
 and prints its path, since its files name the cause. What *does* persist is on the server: the modified build stays published until you
 republish your own app (see [Restoring your app after a run](#restoring-your-app-after-a-run)),
 which is why LethAL is for a **sandbox or dev container, never a production tenant**. `lethal run` never modifies or publishes your test project. `lethal verify` compiles and publishes it once per call that runs a survivor, and leaves it installed; to put your own test app back, republish it the way you normally do (for the target app, see [Restoring your app after a run](#restoring-your-app-after-a-run)).
@@ -522,6 +522,8 @@ called `coverageAttribution` (`attribution` in `lethal explain`), and the answer
 - `"object"`: the tests executed *something in that object*; whether they ever reached the changed
   line is **unknown**. Treating these as weak tests sends you rewriting tests that may never have
   run it.
+- `"line"`: a trigger on `al-runner-v3`, where the tests executed **the changed statement's own line**. Read it as `exact`.
+- `"all-green"`: coverage could not place the change, so every test that passed was run. It says the least.
 
 On a real 148-mutant run this was **19 exact against 88 object**. Reading all 107 as findings would
 have meant roughly 87 pointless tests. `lethal explain` exists to make that distinction impossible
@@ -708,14 +710,19 @@ off, nearly every noted survivor reads `covering-test-not-run-on-bc`, because v3
 
 ## Commands
 
-Each command in one line, then the detail. [Quick start](#quick-start) has the first-run sequence.
+Each command in one line, then the detail. [Quick start](#quick-start) has the first-run sequence. Not in the table: `lethal hybrid-merge`,
+which is experimental (see `lethal --help`).
 
 | Command | What it does | Why you'd reach for it |
 |---------|--------------|------------------------|
+| `lethal init` | Writes a `lethal.config.json` for your app, with three free object ids from its own ranges | To start without guessing the ids |
 | `lethal run` | Changes a temporary copy of your app, publishes it, and runs your tests against each change | To find the places a real bug would slip past your tests |
 | `lethal run --dry-run` | Lists every change a run would try, touching no server | To see how big the job is before spending container time |
 | `lethal explain <report>` | For each change your tests missed, says whether a test actually ran that code or only came near it | So you fix real gaps instead of strengthening a test that never ran the line |
-| `lethal doctor` | Checks the whole setup in one read-only pass | `run` finds these problems one at a time; `doctor` lists them all first |
+| `lethal verify` | Publishes your test app and runs new and covering tests against the survivors you name, on the build the run left installed (`bcdev` only) | To prove that a test you wrote kills a survivor, without a new run |
+| `lethal confirm-merge <v3.json> <bc.json>` | Joins an `al-runner-v3` report with the BC run that checked it (`--confirm-from`) | To say for each mutant whether BC or v3 measured it |
+| `lethal export <report>` | Writes the report as Stryker JSON or as one HTML page | To show it in a CI system or a browser |
+| `lethal doctor` | Checks the config, the tools and the server in one read-only pass | `run` finds these problems one at a time; `doctor` lists them first |
 | `lethal clear-quarantine` | Removes LethAL's local "do not trust this server" record | It refuses to reuse that server until you say it is safe |
 | `lethal clear-ceiling` | Forgets a recorded "this file is too big to publish" limit | A publish that failed once for a passing reason would otherwise block files that size forever |
 | `lethal force-reset-lease` | Frees the lock a crashed run left on the server | When the next run says the server is held but you know nothing is running |
@@ -881,7 +888,7 @@ as described above, and it publishes to a BC server, so use a sandbox.
 |------|---------|-------------|
 | `--project` | *(required)* | AL project directory to mutate |
 | `--tests` | *(required)* | Test project directory (optional with `--dry-run`) |
-| `--backend` | *(required)* | `bcdev` or `al-runner-v3` (`al-runner`, the retired .NET al-runner, is refused by name: `al-runner-v2-retired`, R654) |
+| `--backend` | *(required)* | `bcdev` or `al-runner-v3`; optional with `--dry-run` (`al-runner`, the retired .NET al-runner, is refused by name: `al-runner-v2-retired`, R654) |
 | `--only <glob>` | *(all files)* | Only these files contribute mutants. Repeatable. Cannot change a verdict, because every file is still parsed, compiled and published |
 | `--changed-since <ref>` | *(all lines)* | Only mutants on the lines that differ between `git merge-base <ref> HEAD` and your working tree, plus every line of untracked `.al` files that git does not ignore. `--changed-since HEAD` takes only uncommitted edits. It joins with `--lines`. A **deleted** line adds no mutant: give the whole procedure with `--lines` for that. **Changed tests are not measured**, and survivors on other lines are not looked for; the summary says so and counts the changed test files, or says "not checked" (R1525). No mutant on the changed lines: exit `8`. Flagged `line-narrowed`. On one large project, with the whole test suite as baseline, such a run took 2 to 4 minutes on a quiet machine with 2 lanes |
 | `--changed-tests` | off | For changed **tests** (al-runner-v3 only). It compares today's tests with those of the latest full run in `--db` and measures only what the changed ones decide: the mutants a changed or removed test had killed, with every covering test; and the others the changed tests reach, with those tests alone, except those an unchanged test had killed. A helper a test calls counts as part of it, and in doubt a test counts as changed. When there is anything to measure, the whole suite runs once without mutants. **No score**: the answers stand in the report's `changedTests`, and "not killed by the changed tests" is no survivor. It accounts for every kill of the older run: lost, still killed, held by an unchanged test that still passes, or not known and why. After an edit of the **app** none is held: a kill that was not measured now is not known (R1565). The older run must be a full one with the same settings, `"isolation": "test"` included (the default `auto` is refused). Refused beside `--resume` and every flag that narrows a run. It cannot be resumed. No changed test, or none that decides anything: exit `8`. Flagged `narrowed` |
@@ -898,8 +905,8 @@ Cost and recovery:
 | Flag | Default | Description |
 |------|---------|-------------|
 | `--max-guards-per-batch <n>` | *(unbounded)* | Guards per published build. Publish cost scales with guard count, since BC recompiles server-side |
-| `--mutant-timeout-ms <n>` | `180000` | Floor for a mutant's time budget. On `al-runner-v3` the default is instead `max(60000, 20 × the largest green baseline test + 5000)` ms (R954). Applied as `max(2 × that test's baseline, floor)`. An explicit value **replaces** the floor rather than stacking with it. The default is deliberately generous: too low leaves the server stuck and blocks every mutant behind it, while too high only makes a genuine hang take longer to score `timeout-killed` |
-| `--baseline-timeout-ms <n>` | `120000` | How long one baseline test may run before LethAL stops it. Raise it for a test that is slow rather than hung. On `al-runner-v3` with its default transport, a test that reaches the limit is then left out: the other tests of its codeunit run once more without it, and the run goes on (warning `baseline-timeout-left-out`). A test that runs alone is not left out: no other test waits for it. Past the request ceiling minus 30 s, a run warns (`baseline-timeout-over-ceiling`): a hosting gateway can then cut a hung test's call before LethAL can stop it, and the run quarantines |
+| `--mutant-timeout-ms <n>` | `180000` | Floor for a mutant's time budget. On `al-runner-v3` the default is instead `max(60000, 20 × the largest green baseline test + 5000)` ms (R954). Applied as `max(2 × that test's baseline, floor)`. An explicit value **replaces** the floor rather than stacking with it. On a BC server the most is 420000 ms: a larger value is refused, and a larger budget that LethAL works out is cut to it, with a warning (R1296). The default is deliberately generous: too low leaves the server stuck and blocks every mutant behind it, while too high only makes a genuine hang take longer to score `timeout-killed` |
+| `--baseline-timeout-ms <n>` | `120000` | How long one baseline test may run before LethAL stops it. Raise it for a test that is slow rather than hung. On a BC server the most is 420000 (R1296). On `al-runner-v3` with its default transport, a test that reaches the limit is then left out: the other tests of its codeunit run once more without it, and the run goes on (warning `baseline-timeout-left-out`). A test that runs alone is not left out: no other test waits for it. Past the request ceiling minus 30 s, a run warns (`baseline-timeout-over-ceiling`): a hosting gateway can then cut a hung test's call before LethAL can stop it, and the run quarantines |
 | `--resume` / `--resume-run <id>` | *(none)* | Continue an aborted run, reusing verdicts it already measured. With `--progress-out`, give each segment a new path: a resume refuses a file that already holds events rather than truncate it (R1253). On `al-runner-v3`, a resume that ends before its run was recorded removes that file again, or empties it if it was there before (R1435) |
 | `--retry-stranded` | `false` | On resume, retry mutants that left the server stuck. Skipped by default: a mutant that never terminates blocks every mutant behind it |
 | `--kill-ledger` | off | bcdev only. Try a procedure's earlier killers first, not the default fixed order (narrowest test first, then name). It can report a killable mutant as `survived`: it can move a test ahead of another test of its codeunit whose leftover state it needs to fail (R1412). `killingTest` and cost also move. A resume must use the same setting. `--no-kill-ledger` is the default, and still accepted |
@@ -1200,8 +1207,8 @@ a LethAL feature or a mode.
   verdicts:
   - It runs code that does not compile (#5602; alpha.5 refuses it). LethAL compiles every batch and
     the test app with alc first, and refuses to run bytes alc did not see.
-  - State can carry over between tests (R857). v3 runs every test of a test codeunit together; `bcdev`
-    runs one at a time. So on v3, a test that changes the work date, the language, a codeunit
+  - State can carry over between tests (R857). v3 runs every test of a test codeunit together, unless
+    isolation `auto` or `method` runs that codeunit's tests alone; `bcdev` runs one at a time. So on v3, a test that changes the work date, the language, a codeunit
     variable, a SingleInstance codeunit or a bound subscriber can change what later tests in that
     codeunit see, and a verdict can differ from BC. A common case is an `IsInitialized` flag: the second
     test skips its setup, whose rows were rolled back, and fails. Confirm anything you act on with `bcdev`.
@@ -1219,22 +1226,22 @@ a LethAL feature or a mode.
   - A `TestPage` finds a control that BC hides at the company's experience level, for example a Premium-only control in an
     Essential company (#8333, [R1126](docs/roadmap/R1126.md)). A test that fails on BC then passes on v3, and its `killed` can be wrong. How to check one:
     [What LethAL cannot measure](docs/using-lethal-from-an-agent.md#what-lethal-cannot-measure-guidance).
-  - `serve-entries` is the default transport where it is proven (R761). A config with no `"transport"` key falls back to one-shot, with the warning `al-runner-v3-serve-default-fallback`, for a test name shape not yet proven under serve, or a build with no serve path. A `--resume` keeps serve and runs the baseline again (R1008). Multi-object and `#if`-wrapped files take serve since R918 (gate legs MOE and WRE). An explicit `"transport"` is always honoured, except that an explicit `serve-entries` with a dotted test method name is refused before any test runs (#5798, R722).
+  - `serve-entries` is the default transport where it is proven (R761). With no `"transport"` key in the config, a test codeunit with a test name of a shape not yet proven under serve runs one-shot, and the others stay on serve (R937). The whole run falls back to one-shot for a build with no serve path, and for such a name under isolation `method`. Both give the warning `al-runner-v3-serve-default-fallback`. A `--resume` keeps serve and runs the baseline again (R1008). Multi-object and `#if`-wrapped files take serve since R918 (gate legs MOE and WRE). An explicit `"transport"` is always honoured, except that an explicit `serve-entries` with a dotted test method name is refused before any test runs (#5798, R722).
 
   `--isolate-tests` (R857, off by default; it needs `"isolation": "test"`) runs every test alone, so a work date, a language, a
   codeunit variable, a SingleInstance codeunit or a bound subscriber an earlier test left behind
   does not reach it. Use it when a survivor or a kill may depend on test order. It fixes the
   common `IsInitialized` setup: a whole-codeunit run on v3 skips `Initialize` in the second test
-  and rolls the first test's rows back, so that test fails on v3 and passes on BC. It is slower: a
-  baseline is one process per test, four at a time (24 to 39 s against 3 s for 21 tests on a very
-  loaded machine), and a resume runs the baseline again. Allow memory for four processes: about
-  6.4 GB on a project the size of the partner app above, and more on a larger one. On a small
-  machine `--workers 1` runs them one at a time, or `--workers <n>` that many. It does not
+  and rolls the first test's rows back, so that test fails on v3 and passes on BC. It is slower: the
+  baseline sends one request per test to one al-runner process (up to one for each of the `--workers`), and runs a few tests again, each in
+  a process of its own, to compare (R948). A resume runs the baseline again. If that comparison fails, the baseline runs one process
+  per test: one at a time in that batch, and in later batches up to four at a time, or `--workers <n>`. Four of them took about 6.4 GB on a project the size of the partner app
+  above, and a larger one needs more. It does not
   make v3 equal to BC: LethAL's grouped calls on BC
   keep the language and SingleInstance state between tests, where the mode starts each test fresh.
 
   Selecting one test runs its whole codeunit (#5611), so without that flag LethAL makes one call per test codeunit
-  and notes a kill made after another covering test of that codeunit. Tests v3 does not run
+  (one per test where isolation `auto` or `method` runs the tests alone) and notes a kill made after another covering test of that codeunit. Tests v3 does not run
   (`notRun`, for example `Commit()` under per-test isolation, #5607) are never killed and never
   survived. Coverage is on for a project holding a multi-object file or a single-wrapper `#if` object
   file (R602, measured); it is turned off, with a warning naming the file, only for a wrapper shape
@@ -1303,8 +1310,9 @@ a LethAL feature or a mode.
 
   **What is still not recovered:** a mutant reached only by a refused test is reported
   `no-coverage`, with the refused tests named in the report. See ROADMAP R69/R74/R75.
-- **Procedure-level coverage** from the `bcdev` backend, so `no-coverage` means no test calls that
-  procedure. Coverage for extension objects is object-level only.
+- **Coverage is per procedure** on the `bcdev` backend, also in table, page and report extensions. BC's symbols do not name
+  triggers, so a mutant in a trigger can be placed only by its object: see `coverageAttribution` under
+  [Reading the report](#reading-the-report).
 - **A red baseline bounds what any run can measure.** Tests that fail before mutation are named in
   the report, and their mutants are reported unscoreable rather than silently counted.
 - **AL has no unit-test harness here.** Changes to the control extension are verified by an offline
