@@ -88,7 +88,7 @@ with `INVALID_ARGUMENT` on stdout.
 
 Read-only, takes seconds, checks the config, the tools and the server in one pass instead of letting a real run
 discover the problems one at a time. Run it first. It does not check the object ids, the size of the run, the guards per
-method or the line filter: `lethal run --dry-run` shows those. Exit `0` means no check failed, but one can have been
+method or the line filter: `lethal run --dry-run` with the same `--config` and `--backend` shows those. Exit `0` means no check failed, but one can have been
 skipped; `1` means at least one failed.
 
 - `data.checks[].name` is what to branch on. `detail` is prose for a human.
@@ -352,8 +352,8 @@ warm daemon's shorter time could shrink a budget is re-run as a fresh process. C
 `"memoryHeadroomGb"` (default 4, `0` = off) sets the memory guard: it reads the container's cgroup (`memory.current` less
 reclaimable cache, against `memory.max`) and starts no new test call while use is over `memory.max` less that headroom.
 Its first line (`al-runner-v3-memory-guard`) names the bound and its source; with no readable cgroup it says
-`al-runner-v3-memory-guard-off`. If the container stays over the bound for five minutes (about 15 seconds during the
-baseline of `--isolate-tests`), the run stops by name (`al-runner-v3-memory-bound`), the call it blocked is dropped like one a stop signal ended, a mutant group in progress
+`al-runner-v3-memory-guard-off`. If the container stays over the bound for five minutes (about 15 seconds while a
+baseline runs tests one by one: `--isolate-tests`, isolation `method`, or a codeunit that `auto` runs again), the run stops by name (`al-runner-v3-memory-bound`), the call it blocked is dropped like one a stop signal ended, a mutant group in progress
 finishes, and the report carries `timeBudget.stoppedByMemory`; continue with `--resume`.
 `"daemonMaxRssGb"` (default 6, `0` = off) and `"daemonMaxRequests"` (default `0` = off) bound one serve daemon (R948): before
 a daemon is reused, one whose resident memory passed the size, or that served that many entries requests, is replaced by a
@@ -905,7 +905,9 @@ every machine-usable fact is already a field.
 
 The field that decides what a survivor is worth is `executionProven`. It is `true` only for a
 coverage match on the mutated procedure (`exact`) or on the mutant's own line (`line`), meaning a test is measured to have
-executed it. `false` means no test is measured to have run the mutated procedure, so the survivor may be no finding at all. `reach` adds what the coverage signal and
+executed it. `false` means coverage does not prove that a test ran the mutated procedure. Then read `reach`:
+`reached-unnoticed` means the statement did run, so the survivor is a real lead; with any other value it may be no finding at all.
+`reach` adds what the coverage signal and
 the mutant run's own guard attestation say together: `covered-but-unreached` is a test that enters
 the procedure and never reaches the statement. Where the report measured the mutant's own statement
 (`reachGrain: "statement"`), `reach` is decided by that instead: `reached-unnoticed` means the
@@ -1353,7 +1355,7 @@ were harmless no more often than other survivors.
 ### Writing the killing test (guidance)
 
 Start from the row's `coveringTests` and the mutated span. Prefer a row with
-`executionProven: true`; a `false` one may be no finding at all. `reach: "covered-but-unreached"`
+`executionProven: true` or `reach: "reached-unnoticed"`; any other may be no finding at all. `reach: "covered-but-unreached"`
 means a test enters the procedure and never reaches the statement, so it needs a new case rather
 than a stronger assertion. The test must pass twice on the unmutated build, or verify reports it
 `flaky` or `red` (for `infra-error`, read both runs first: at least one call failed). Verify runs the covering tests the run recorded plus every NEW test: one your edit added, or
@@ -1749,7 +1751,8 @@ Stated so a consumer does not read an absence as a finding.
   a running loop, so on the default path (`--stop-hung-sessions` off) it strands its tier and every
   mutant queued behind it is left unmeasured too. **This is the one limit that costs you a whole
   run rather than one verdict**, so the shapes that can cause it are named below.
-- Coverage is per procedure, in extension objects too. A trigger has no name in it, so it is placed by its object.
+- On bcdev, coverage is per procedure, in extension objects too. A trigger has no name in it, so it is placed by its object.
+  On al-runner v3 a trigger is placed by the mutant's own line, where coverage has it.
 
 
 ### Which mutants can fail to terminate (guidance)
@@ -1877,7 +1880,8 @@ folders also reach al-runner's .NET sidecar (al-runner's own assembly-folder opt
 LethAL refuses a run before it publishes anything when it can see that the target and an installed
 app declare the same object, the same field id or name on one table, or the same value ordinal or
 name on one enum. For an installed app that does not depend on the target it checks only the new objects and new fields, not
-new enum values (R847). The warning `object-clash-unchecked` names what it could not check. When BC meets a
+new enum values (R847). The warning `object-clash-unchecked` names what it could not check. If the target is not installed yet, it
+checks only LethAL's own ids there, and does not warn about the rest. When BC meets a
 clash during the upgrade it can leave the target uninstalled and remove every app that depends on
 it. LethAL then stops with `UpgradeNotRestoredError`, or with `UpgradeClashRefusedError` when BC made
 no restore attempt. Both point here. This was measured on a BC server with no restart (see

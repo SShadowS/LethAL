@@ -973,7 +973,7 @@ describe("C02-07: the documents' commands and tables are the code's", () => {
     const large = rows.find(([f = ""]) => ticks(f)[0] === "--allow-large-run")?.[2] ?? "";
     expect(large).toContain(LARGE_RUN_MUTANT_THRESHOLD.toLocaleString("en-US"));
     // R1296: the longest a mutant or a baseline test may run on a BC server.
-    const most = `On a BC server the most is ${bcBudgetCapMs(STOP_GRACE_MS)}`;
+    const most = `On a BC server the most is ${bcBudgetCapMs(STOP_GRACE_MS)} `;
     for (const flag of ["--mutant-timeout-ms", "--baseline-timeout-ms"])
       expect(rows.find(([f = ""]) => ticks(f)[0]?.startsWith(flag))?.[2] ?? "", flag).toContain(
         most,

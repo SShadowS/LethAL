@@ -26,7 +26,7 @@ test runs that code at all. The share your tests killed is the **mutation score*
 
 **Your AL is never modified.** LethAL copies your project into a scratch directory under
 the OS temp dir, changes the copy there, compiles that, and publishes it. There is nothing to
-revert. In your project it writes only its database, `lethal.sqlite` (`--db` puts it elsewhere). A clean run removes that directory at the end; a run that fails or is quarantined keeps it
+revert. In your app's folder `lethal run` writes its database, `lethal.sqlite` (`--db` puts it elsewhere). A clean run removes the scratch directory at the end; a run that fails or is quarantined keeps it
 and prints its path, since its files name the cause. What *does* persist is on the server: the modified build stays published until you
 republish your own app (see [Restoring your app after a run](#restoring-your-app-after-a-run)),
 which is why LethAL is for a **sandbox or dev container, never a production tenant**. `lethal run` never modifies or publishes your test project. `lethal verify` compiles and publishes it once per call that runs a survivor, and leaves it installed; to put your own test app back, republish it the way you normally do (for the target app, see [Restoring your app after a run](#restoring-your-app-after-a-run)).
@@ -522,7 +522,7 @@ called `coverageAttribution` (`attribution` in `lethal explain`), and the answer
 - `"object"`: the tests executed *something in that object*; whether they ever reached the changed
   line is **unknown**. Treating these as weak tests sends you rewriting tests that may never have
   run it.
-- `"line"`: a trigger, where the tests executed **the changed statement's own line**. Read it as `exact`.
+- `"line"`: a trigger on `al-runner-v3`, where the tests executed **the changed statement's own line**. Read it as `exact`.
 - `"all-green"`: coverage could not place the change, so every test that passed was run. It says the least.
 
 On a real 148-mutant run this was **19 exact against 88 object**. Reading all 107 as findings would
@@ -1233,9 +1233,9 @@ a LethAL feature or a mode.
   does not reach it. Use it when a survivor or a kill may depend on test order. It fixes the
   common `IsInitialized` setup: a whole-codeunit run on v3 skips `Initialize` in the second test
   and rolls the first test's rows back, so that test fails on v3 and passes on BC. It is slower: the
-  baseline sends one request per test to one al-runner process, and runs a few tests again, each in a process of its own, to
-  compare (R948). A resume runs the baseline again. If that comparison fails, the baseline runs one process per test, up to
-  four at a time, or `--workers <n>` at a time. Four of them took about 6.4 GB on a project the size of the partner app
+  baseline sends one request per test to one al-runner process (up to one for each of the `--workers`), and runs a few tests again, each in
+  a process of its own, to compare (R948). A resume runs the baseline again. If that comparison fails, the baseline runs one process
+  per test: one at a time in that batch, and in later batches up to four at a time, or `--workers <n>`. Four of them took about 6.4 GB on a project the size of the partner app
   above, and a larger one needs more. It does not
   make v3 equal to BC: LethAL's grouped calls on BC
   keep the language and SingleInstance state between tests, where the mode starts each test fresh.

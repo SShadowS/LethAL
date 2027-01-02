@@ -142,8 +142,9 @@ Prints JSON. Reads only that file: no server, no database, no config.
   with those. Also read `caveats`: a narrowed run's score describes the slice, not the project, and
   a red baseline means some mutants could not be scored at all.
 - **`survivors[]`**: `executionProven` decides what a row is worth. `true` means a test is measured
-  to have executed the mutated procedure. `false` means nothing proves that a test ran the
-  mutated procedure, so it may be no finding at all. `reach: "covered-but-unreached"`
+  to have executed the mutated procedure. `false` means coverage does not prove it: with
+  `reach: "reached-unnoticed"` the statement did run and the row is a real lead, else it may be no
+  finding at all. `reach: "covered-but-unreached"`
   means a test enters the procedure and never reaches the statement, which calls for a new case
   rather than a stronger assertion.
 - Structure is contractual; the prose in `meaning` is not. Never regex it; every machine-usable
@@ -210,4 +211,4 @@ Do not read these absences as findings:
 - On `bcdev`, a test that may open a `TestPage` is not run and not scored; the report names it.
 - On `bcdev`, a mutant that never terminates is recorded as an unmeasured error, not scored, unless
   `--stop-hung-sessions` is on.
-- Coverage is per procedure. A trigger is placed only by its object.
+- On `bcdev`, coverage is per procedure, and a trigger is placed only by its object.
