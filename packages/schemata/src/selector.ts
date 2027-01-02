@@ -238,6 +238,14 @@ export function emitResourceSelector(cfg: {
  * no id (the confirm nonce, later) never match an id, so they are ignored. In CENSUS mode `Active()` is false for
  * every id and the ids asked are recorded; `CensusIds()` returns them (this variant only).
  *
+ * R1622: what one guard costs. A guard runs at every mutated site, so a look-up in the set on each call took back much of
+ * what the replayed logins saved. Once both files are read, a guard is two flags and two comparisons. Two things keep the
+ * answers as they were:
+ * - A text standing in the wrong file (the start file with a text outside the set, or the body file with an id of the set)
+ *   is dropped when the file is loaded, as the look-up ignored it. So the comparisons need no set.
+ * - Only a guard with a body id reads the body file. So a login that asks only set ids leaves `BodyLoaded` off, and the next
+ *   entry that replays that login still reads its own body file.
+ *
  * The login-path subscriber reads `login-ids.txt` unconditionally (condition 4): a login that asks no id would
  * otherwise have no resource text in its key. It subscribes to the event the premise login stand-in
  * (`/coord/handoff/PR-918/probe-b2`) subscribes to, the one al-runner images: `OnRegisterManualSetup` of
@@ -268,24 +276,32 @@ function emitLoginReplaySelector(cfg: {
     begin
         if GetExecutionContext() <> ExecutionContext::Normal then
             exit(false);
+        if BodyLoaded and StartLoaded then
+            exit((MutantId = BodyId) or (MutantId = StartId));
         LoadLoginIds();
         if CensusOn then begin
             if not Asked.Contains(MutantId) then
                 Asked.Add(MutantId);
             exit(false);
         end;
-        if LoginSet.ContainsKey(MutantId) then begin
-            if not StartLoaded then begin
-                StartId := NavApp.GetResourceAsText('${SELECTOR_START_RESOURCE_NAME}', TextEncoding::UTF8);
-                StartLoaded := true;
-            end;
+        LoadStartId();
+        if LoginSet.ContainsKey(MutantId) then
             exit(MutantId = StartId);
-        end;
-        if not BodyLoaded then begin
-            BodyId := NavApp.GetResourceAsText('${SELECTOR_RESOURCE_NAME}', TextEncoding::UTF8);
-            BodyLoaded := true;
-        end;
+        BodyId := NavApp.GetResourceAsText('${SELECTOR_RESOURCE_NAME}', TextEncoding::UTF8);
+        if LoginSet.ContainsKey(BodyId) then
+            BodyId := '';
+        BodyLoaded := true;
         exit(MutantId = BodyId);
+    end;
+
+    local procedure LoadStartId()
+    begin
+        if StartLoaded then
+            exit;
+        StartId := NavApp.GetResourceAsText('${SELECTOR_START_RESOURCE_NAME}', TextEncoding::UTF8);
+        if not LoginSet.ContainsKey(StartId) then
+            StartId := '';
+        StartLoaded := true;
     end;
 
     procedure Reached(MutantId: Text)

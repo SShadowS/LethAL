@@ -156,21 +156,12 @@ describe("PR-918 round 1: the login-replay selector", () => {
     expect(ON).toContain("foreach Id in Asked do begin");
   });
 
-  test("a set id is compared with start-mutant.txt, every other id with active-mutant.txt, both read lazily", () => {
-    const setBranch = activeBody.slice(
-      activeBody.indexOf("if LoginSet.ContainsKey(MutantId) then begin"),
-      activeBody.indexOf("if not BodyLoaded"),
-    );
-    expect(setBranch).toContain("GetResourceAsText('start-mutant.txt'");
-    expect(setBranch).toContain("exit(MutantId = StartId)");
-    expect(setBranch).not.toContain("active-mutant.txt");
-    const body = activeBody.slice(activeBody.indexOf("if not BodyLoaded"));
-    expect(body).toContain("GetResourceAsText('active-mutant.txt'");
-    expect(body).toContain("exit(MutantId = BodyId)");
-    expect(body).not.toContain("start-mutant.txt");
-    // each file only behind its own Loaded flag
-    expect(setBranch).toContain("if not StartLoaded then begin");
-    expect(body).toContain("if not BodyLoaded then begin");
+  // Which file answers for which id, and when each is read: login-replay-selector-guard.test.ts runs the emitted code.
+  test("each mutant file is read at one place, and both reads stand before `Reached`", () => {
+    for (const f of ["active-mutant.txt", "start-mutant.txt"]) {
+      expect(ON.split(`GetResourceAsText('${f}'`).length - 1).toBe(1);
+      expect(activeBody).toContain(`GetResourceAsText('${f}'`);
+    }
   });
 
   test("login-ids.txt is read once into a Dictionary; a nonce line only adds a key no id equals", () => {
@@ -179,9 +170,6 @@ describe("PR-918 round 1: the login-replay selector", () => {
     expect((load.match(/GetResourceAsText\('login-ids\.txt'/g) ?? []).length).toBe(1);
     expect(load).toContain("Content.Replace(CR, '').Split(LF)");
     expect(load).toContain("LoginSet.Add(Line.Trim(), true)");
-    // Active() only ever asks LoginSet about the id it was given, so a line that is no id changes no answer
-    expect(activeBody.match(/LoginSet\./g)).toEqual(["LoginSet."]);
-    expect(activeBody).toContain("LoginSet.ContainsKey(MutantId)");
   });
 
   test("the login-path subscriber reads login-ids.txt unconditionally, on the premise stand-in's event", () => {
