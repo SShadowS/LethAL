@@ -293,6 +293,7 @@ export function legacyBuildReport(input: LegacyBuildReportInput): SessionReport 
           ? { coverageAttribution: o.coverageAttribution }
           : {}),
         ...(o.coveredByStart !== undefined ? { coveredByStart: o.coveredByStart } : {}),
+        ...(o.ranNothing === true ? { ranNothing: true as const } : {}),
         ...(o.guardObserved !== undefined ? { guardObserved: o.guardObserved } : {}),
         ...(o.guardReached !== undefined ? { guardReached: o.guardReached } : {}),
         ...(o.reachedBy !== undefined ? { reachedBy: o.reachedBy } : {}),
