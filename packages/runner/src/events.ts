@@ -21,6 +21,7 @@
  * counts) is learned, not configured.
  */
 import type { MutantManifestEntry } from "@lethal/schemata";
+import type { BaselineCrossCheck } from "./al-runner-v3-baseline-check";
 import type {
   BackendCapabilities,
   BackendKind,
@@ -32,7 +33,6 @@ import type {
   V3RequestTimed,
   V3RowsAccounting,
 } from "./backend";
-import type { BaselineCrossCheck } from "./al-runner-v3-baseline-check";
 import type { LethalBuild } from "./build-info";
 import type { ChangedTestsRowCheck } from "./changed-tests-ledger";
 import type {

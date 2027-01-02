@@ -4822,7 +4822,11 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   private readonly samplePrefetchEnv: number | undefined;
   /** `LETHAL_V3_FRESH_SERVE_SAMPLES=1`, read at construction; `seams.freshServeSamples` overrides it. */
   private readonly freshServeSamplesEnv: boolean;
-  private readonly crossChecks: { compiledTwice: string[]; secondRunOnly: string[]; dropped?: true }[] = [];
+  private readonly crossChecks: {
+    compiledTwice: string[];
+    secondRunOnly: string[];
+    dropped?: true;
+  }[] = [];
   /** R1606: this deploy's whole-codeunit fill with fresh `serve` samples: its plan, and its entry in `crossChecks`. */
   private freshFill:
     | { readonly planned: readonly number[]; readonly entry: { dropped?: true } }
