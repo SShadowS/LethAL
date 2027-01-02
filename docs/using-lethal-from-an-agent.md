@@ -657,6 +657,11 @@ codeunit's `OnRun` once, before the codeunit's first test, and reports that code
 - **When it cannot be known:** if the first test's coverage is missing or cannot be read, the run warns `coverage-start-unknown`, names the
   codeunit and goes on.
 
+**Survivors no test was run against (al-runner v3, R1520).** Only in a run with `LETHAL_V3_REACH_PRUNE=on`, which is off by default. A
+`survived` row with `ranNothing: true` has tests that run its procedure, but without the mutant none of the passing ones gets to the changed
+statement. LethAL then runs none of them. It is a survivor as any other: it is in the score, and `--fail-on-survivors` counts it. To kill it,
+write a test that gets to the statement. `lethal explain` copies the field to the survivor.
+
 **A green test that runs nothing (al-runner v3, R1434).** al-runner reports no coverage for a test whose body holds no statement (an empty
 placeholder), when no other code ran just before it. A lost answer looks the same.
 - **The run goes on** when the test's source and al-runner's own totals both prove that nothing ran. The test then covers no line itself.

@@ -12,6 +12,7 @@ import {
   sameApp,
   serializeKey,
 } from "./selection";
+import { PRUNED_NOTE } from "./store";
 import type { MutantVerdict, MutantVerdictRow, RunnerKind, StoredReach } from "./store";
 
 /**
@@ -364,7 +365,7 @@ export function wasRecorded(index: ResumeIndex, m: MutantManifestEntry): boolean
 /**
  * The prior verdict for one of THIS run's mutants, or `undefined` if it must be executed. By key alone: the resumed run
  * measured the same app with the same LethAL, so a key names the same mutant in both (R391's rule 1, R1565).
- * One exception (R621): a stored `no-coverage` never carries; it is re-derived.
+ * One exception (R621, R1520): a verdict for which nothing ran never carries; it is re-derived (`isDerivedAgain`).
  */
 export function carriedVerdictFor(
   index: ResumeIndex,
@@ -387,8 +388,13 @@ export function carriedVerdictFor(
   // A mutant uncovered now reads no-coverage again (step 5 records it, unflagged); one covered now
   // is run. So fresh coverage is never overruled. This subsumes R318's narrower rule (a renamed split member's pre-R318
   // no-coverage); R318's snapshot guard is a separate rule and stays.
-  if (carried?.verdict === "no-coverage") return undefined;
+  if (carried !== undefined && isDerivedAgain(carried)) return undefined;
   return carried;
+}
+
+/** R621, R1520: nothing ran for this verdict, so a resume derives it again from its own coverage and reach. */
+export function isDerivedAgain(v: CarriedVerdict): boolean {
+  return v.verdict === "no-coverage" || v.failureNote?.startsWith(PRUNED_NOTE) === true;
 }
 
 /**

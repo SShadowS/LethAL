@@ -7,7 +7,7 @@ import { isClientFencedMode } from "./backend";
 import { CLIENT_NO_COVERAGE_TEXT } from "./client-mode";
 import { SURVIVING_VERDICTS, judgedOnLine } from "./equivalence-marks";
 import { notRunLine, refusedMarkLines, survivorMark } from "./not-run-survivors";
-import { mutantRef } from "./report";
+import { RAN_NOTHING_TEXT, mutantRef } from "./report";
 import type { MutantOutcome, SessionReport } from "./report";
 
 // Positive signals only. An unknown flag (R949, upstream #7954) or an unrecorded
@@ -21,6 +21,8 @@ export interface ChangedLineSurvivor {
   readonly line: number;
   readonly operatorName: string;
   readonly procedureName: string;
+  /** R1520: `MutantOutcome.ranNothing`. */
+  readonly ranNothing?: true;
 }
 
 export interface ApartSurvivor extends ChangedLineSurvivor {
@@ -137,6 +139,7 @@ export function changedLineSurvivors(
       line: m.line,
       operatorName: m.operatorName,
       procedureName: m.procedureName,
+      ...(m.ranNothing === true ? { ranNothing: true as const } : {}),
     };
     const reason = accept?.accepted.get(mutantRef(m.batchIndex, m.mutantCode));
     if (reason !== undefined) {
@@ -204,7 +207,7 @@ function reusedLine(rows: readonly MutantOutcome[]): string {
  */
 export function renderChangedLineSurvivors(s: ChangedLineSurvivors, accept?: AcceptResult): string {
   const row = (m: ChangedLineSurvivor) =>
-    `  ${mutantRef(m.batchIndex, m.mutantCode)} ${m.file}:${m.line} ${m.operatorName} ${m.procedureName}`;
+    `  ${mutantRef(m.batchIndex, m.mutantCode)} ${m.file}:${m.line} ${m.operatorName} ${m.procedureName}${m.ranNothing === true ? `  (${RAN_NOTHING_TEXT})` : ""}`;
   const head =
     s.partial !== undefined
       ? `SURVIVORS ON THE CHANGED LINES (partial: ${s.partial}; the counts are not a full list)`

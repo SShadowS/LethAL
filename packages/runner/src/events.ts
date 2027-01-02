@@ -836,6 +836,8 @@ export type RunEventInput =
       readonly coverageAttribution?: CoverageAttribution;
       /** R1431: see `MutantOutcome.coveredByStart` (report.ts). */
       readonly coveredByStart?: readonly string[];
+      /** R1520: see `MutantOutcome.ranNothing` (report.ts). */
+      readonly ranNothing?: true;
       readonly guardObserved?: boolean;
       /** GH-24: see `MutantOutcome.guardReached` (report.ts). The grain rides on `mutant`. */
       readonly guardReached?: boolean;

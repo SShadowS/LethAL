@@ -506,6 +506,7 @@ describe("PR-303: the session, flag on", () => {
       expect([...(mut.coveringTests ?? [])].sort()).toEqual(FULL);
       expect(mut.verdict).toBe("survived");
       expect(mut.guardReached).toBe(true);
+      expect("ranNothing" in mut).toBe(false); // R1520: A ran
     }
   });
 
@@ -525,6 +526,7 @@ describe("PR-303: the session, flag on", () => {
       expect(mut.verdict).toBe("survived");
       expect(mut.guardReached).toBe(false);
       expect(mut.failureNote).toBe("pruned: no covering test reaches its site; SURVIVOR-NOTE(3)");
+      expect(mut.ranNothing).toBe(true); // R1520
       expect([...(mut.coveringTests ?? [])].sort()).toEqual(FULL);
     }
     expect(report.mutants.some((x) => x.verdict === "no-coverage")).toBe(false);
@@ -988,6 +990,36 @@ describe("PR-303: the session refusals", () => {
     }
   }, 120_000);
 
+  // Red: carry such a row. It would lose the field, and a test that gets there now would not be run.
+  test("R1520: a resume derives a survivor no test was run against again, and carries the others", async () => {
+    for (const reaches of [false, true]) {
+      const store = new ResultsStore(":memory:");
+      const project = await makeProject();
+      const first = await run(new StubBackend(allPass, nobody), "on", {
+        store,
+        project,
+        tag: "-1",
+      });
+      expect(first.mutants.length).toBeGreaterThan(0);
+      expect(first.mutants.every((x) => x.ranNothing === true)).toBe(true);
+      store.db.run("UPDATE runs SET finished_at = NULL WHERE id = 1");
+      const b = new StubBackend(allPass, reaches ? onlyA1 : nobody);
+      const warned: string[] = [];
+      const again = await run(b, "on", {
+        store,
+        project,
+        resume: 1,
+        tag: "-2",
+        emit: [(e) => void (e.type === "warning" && warned.push(e.code))],
+      });
+      expect(again.mutants.length).toBe(first.mutants.length);
+      expect(again.mutants.some((x) => x.carried === true)).toBe(false);
+      expect(again.mutants.every((x) => (x.ranNothing === true) === !reaches)).toBe(true);
+      expect(b.mutatedRuns.includes("Sandbox Tests A.A1")).toBe(reaches);
+      expect(warned).not.toContain("resume-recorded-not-carried"); // by design, as `no-coverage`
+    }
+  }, 60_000);
+
   // Red: check the switch before the lend step: the message then tells the user to set the flag, and the next try is refused for the build.
   test("R1519: a run of another al-runner build is refused for the build, not for the switch", async () => {
     const store = new ResultsStore(":memory:");
@@ -1029,17 +1061,17 @@ describe("PR-303: the TIMING line", () => {
   });
 
   test("per covered mutant does not count pruned survivors", () => {
-    const scored = (id: string, failureNote?: string) => ({
+    const scored = (id: string, ranNothing?: true) => ({
       type: "mutant-scored",
       batchIndex: 0,
       verdict: "survived",
       mutant: { mutantId: id },
-      ...(failureNote !== undefined ? { failureNote } : {}),
+      ...(ranNothing !== undefined ? { ranNothing } : {}),
     });
     const text = foldTiming([
       { type: "phase-entered", phase: "mutants", atMs: 0 },
       scored("a"),
-      scored("b", "pruned: no covering test reaches its site"),
+      scored("b", true),
       { type: "phase-left", phase: "mutants", elapsedMs: 10_000, atMs: 10_000 },
       { type: "session-finished" },
     ] as never);

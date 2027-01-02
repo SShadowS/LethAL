@@ -336,7 +336,7 @@ import { refuseRetiredV2Report } from "./v2-retired";
  * R1568 (likewise) adds the optional `$.survivors[].mark.sourceSha256`.
  * R1583 (likewise) adds the optional `$.survivors[].unjudged` and `$.score.survivorsBesideUnrunTests.unjudged`,
  * and the caveat value `unjudged-mismatch`. R1587 (likewise) adds the caveat value `recheck-unfinished`, and R1590
- * `nearest-dotnet-version`.
+ * `nearest-dotnet-version`. R1520 (likewise) adds the optional `$.survivors[].ranNothing`.
  */
 export const EXPLAIN_SCHEMA_VERSION = 39;
 
@@ -487,6 +487,8 @@ export interface ExplainSurvivor {
   /** R1431: verbatim from the report row: the `coveringTests` that did not hit this mutant themselves. The code ran before
    *  their codeunit's first test, or in it, so they were run as well. Absent: there is none. */
   readonly coveredByStart?: readonly string[];
+  /** R1520: verbatim from the report row: no passing test gets to this statement, so none of `coveringTests` was run. */
+  readonly ranNothing?: true;
   readonly guardEvidence: GuardEvidence;
   /**
    * R116: what `attribution` and `guardEvidence` say TOGETHER about whether the mutated statement
@@ -986,6 +988,8 @@ const EXPLAINABLE_REPORT_VERSIONS: readonly number[] = [2, REPORT_SCHEMA_VERSION
  *                                            a mutant out of the survivor reading entirely
  *   - every mutant's `guardReached`, `reachGrain` and `reachedBy` : GH-24, decide `reach`; also
  *                                            refused in a combination the producer cannot write
+ *   - every mutant's `ranNothing`          : R1520, copied to the survivor; refused on any row but one this run's
+ *                                            survivor, where it would deny tests that ran
  *   - every mutant's `cause`               — selects an `ERROR_CAUSE_INTERPRETATIONS` entry
  *   - every mutant's `carried`             : C02-01, decides `artifactIdAbsent` before the lookup;
  *                                            GH-24b, decides `reach` first and refuses reach fields
@@ -1268,6 +1272,16 @@ export function assertExplainableReport(value: unknown): SessionReport {
         `${where} has a non-boolean carried, which would decide its artifactId by coercion`,
         mutant.carried,
       );
+    }
+    // R1520: written only as `true`, on a survivor this run scored; on any other row it would deny tests that ran.
+    if (
+      mutant.ranNothing !== undefined &&
+      (mutant.ranNothing !== true || mutant.verdict !== "survived" || mutant.carried === true)
+    ) {
+      refuse(`${where} has ranNothing where the writer never sets it`, {
+        ranNothing: mutant.ranNothing,
+        verdict: mutant.verdict,
+      });
     }
     // GH-24b, R1317: a carried row's reach was not measured in this run, so the writer gives it one only
     // with the run that measured it; one without that would be projected as this run's. And only a
@@ -1573,6 +1587,7 @@ function survivorOf(
     executionProven: attribution === "exact" || attribution === "line",
     coveringTests: m.coveringTests,
     ...(m.coveredByStart !== undefined ? { coveredByStart: [...m.coveredByStart] } : {}),
+    ...(m.ranNothing !== undefined ? { ranNothing: m.ranNothing } : {}),
     guardEvidence,
     reach,
     interpretation: keyed(EXPLAIN_ATTRIBUTION_INTERPRETATIONS, attribution, "coverageAttribution"),

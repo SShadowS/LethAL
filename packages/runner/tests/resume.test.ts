@@ -3551,6 +3551,24 @@ describe("R318: a resume across R318 re-scores a renamed member instead of keepi
     ).toBe("killed");
   });
 
+  // Red: ask only for `no-coverage` in `isDerivedAgain`.
+  test("R1520: a survivor no test was run against does not carry; another survivor does", () => {
+    const carried = (failureNote?: string) =>
+      carriedVerdictFor(
+        sameSource(
+          buildResumeIndex(
+            [row({ astHash: "h-p", ...(failureNote !== undefined ? { failureNote } : {}) })],
+            false,
+          ),
+        ),
+        manifestEntry("h-p"),
+      )?.verdict;
+    expect(carried("pruned: no covering test reaches its site")).toBeUndefined();
+    expect(carried("pruned: no covering test reaches its site; another note")).toBeUndefined();
+    expect(carried()).toBe("survived");
+    expect(carried("another note")).toBe("survived");
+  });
+
   test("runSession: the member is scored exact against a FRESH baseline, not carried or snapshot-reused", async () => {
     const root = scratch("lethal-r318-resume-");
     const dirs = {

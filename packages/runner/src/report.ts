@@ -229,6 +229,8 @@ export interface SessionOutcome {
   readonly coverageAttribution?: CoverageAttribution;
   /** R1431: see `MutantOutcome.coveredByStart`. */
   readonly coveredByStart?: readonly string[];
+  /** R1520: see `MutantOutcome.ranNothing`. */
+  readonly ranNothing?: true;
   /** Whether any instrumented guard fired while this mutant ran — see
    *  `MutantOutcome.guardObserved`. Absent when nothing ran it, or on a backend that cannot
    *  attest (al-runner). */
@@ -3567,6 +3569,12 @@ export interface MutantOutcome {
    */
   readonly coveredByStart?: readonly string[];
   /**
+   * R1520: only on a `survived` row of an al-runner v3 run with `LETHAL_V3_REACH_PRUNE=on`. No test was run against this
+   * mutant, because without it no passing test of its covering codeunits gets to the changed statement. `coveringTests`
+   * then names the tests that run its procedure and were left out. It counts as a survivor everywhere.
+   */
+  readonly ranNothing?: true;
+  /**
    * Whether ANY instrumented guard executed during this mutant's runs (`RunMutant`'s per-run
    * `observedAny` attestation, OR-ed across the covering tests). See
    * `GUARD_EVIDENCE_INTERPRETATIONS` for what each of its three states means to a reader — the
@@ -3802,8 +3810,11 @@ export function survivorReachOf(
   return "not-decided";
 }
 
+/** R1520: `MutantOutcome.ranNothing` in words, wherever such a survivor is shown. */
+export const RAN_NOTHING_TEXT = "no passing test gets there, so no test was run";
+
 /**
- * PR-861: one survivor row's reach. `lethal explain` and the console summary both read it, so the two cannot disagree.
+ * PR-861: one survivor row's reach.`lethal explain` and the console summary both read it, so the two cannot disagree.
  *
  * R252: with coverage not measured, the reach states that name coverage ("covered-but-unreached",
  * "unreached-and-uncovered") would state a coverage fact no one collected. Only the mutant's own
@@ -4282,6 +4293,7 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
         ? { coverageAttribution: o.coverageAttribution }
         : {}),
       ...(o.coveredByStart !== undefined ? { coveredByStart: o.coveredByStart } : {}),
+      ...(o.ranNothing === true ? { ranNothing: true as const } : {}),
       ...(o.guardObserved !== undefined ? { guardObserved: o.guardObserved } : {}),
       // GH-24: the grain is a SITE property, off the manifest entry like `hangCapable` below.
       ...(o.mutant.reachGrain !== undefined ? { reachGrain: o.mutant.reachGrain } : {}),
@@ -5530,6 +5542,9 @@ export function renderConsole(r: SessionReport, reportPath?: string): string {
       `timeout-killed ${r.counts.timeoutKilled}, known-survivor ${r.counts.knownSurvivors}, ` +
       `error ${r.counts.errors} [unstable ${r.counts.unstable}${errorBreakdown(r)}])`,
   );
+  const ranNothing = r.mutants.filter((m) => m.ranNothing === true).length;
+  if (ranNothing > 0)
+    lines.push(`${ranNothing} of the ${r.counts.survived} survivors: ${RAN_NOTHING_TEXT} (R1520)`);
   // PR-381 (R1197): beside the score, so a survivor count is never read without it. The same text
   // follows the range and the withheld line below, which also speak of the score.
   const notRunText = notRunLine(r);

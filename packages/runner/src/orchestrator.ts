@@ -559,6 +559,7 @@ import {
   STRANDED_SKIP_NOTE,
   buildResumeIndex,
   carriedVerdictFor,
+  isDerivedAgain,
   recordedVerdictOf,
   sessionFingerprint,
   testDiscoveryMarker,
@@ -16568,7 +16569,7 @@ export function resumeCarryDecision(a: {
   if (carried === undefined) {
     // PR-505: a recorded verdict exists for this mutant, yet it is not carried: say why. Only R307's rule is left. (A
     // recorded `no-coverage` is never carried by design, R621, and is not counted.)
-    if (old === undefined || old.verdict === "no-coverage") return { kind: "rerun" };
+    if (old === undefined || isDerivedAgain(old)) return { kind: "rerun" };
     return {
       kind: "rerun",
       because: "carry-disabled (R307: shares a tuple with a site a run numbered no ordinal for)",
@@ -19369,6 +19370,8 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
           undefined, // costMs
           undefined, // prune
           startNamesOf(fullCovering, args.addedByStart?.get(m.mutantId)),
+          undefined, // measuredRun
+          true, // ranNothing
         );
       };
       if (args.sink === undefined) prunedSurvivor();
@@ -23009,6 +23012,8 @@ export function record(
   // R1550: the run that measured a REUSED verdict, when known (`MutantOutcome.measuredIn`). Passed only by the resume
   // replay and the lending site. NOT `fromRunId`: that run can itself have reused the verdict.
   measuredRun?: number,
+  // R1520: `MutantOutcome.ranNothing`. Passed only by the reach prune's survivor; the store has it in the note.
+  ranNothing?: true,
   /** `undefined`: no row, because the mutant met the changed tests alone, and that is no verdict. */
 ): number | undefined {
   if (measuredRun !== undefined && carried !== true && verdict !== "known-survivor") {
@@ -23059,6 +23064,8 @@ export function record(
     // biome-ignore lint/style/noParameterAssign: see above
     cause = "left-out-test-reach";
   }
+  // After the rewrite above: an `error` says what was not measured, and is no survivor.
+  const nothing = ranNothing === true && verdict === "survived" ? { ranNothing } : {};
   const reproduced =
     reproduction !== undefined
       ? {
@@ -23138,6 +23145,7 @@ export function record(
     coveringTests,
     ...(coverageAttribution !== undefined ? { coverageAttribution } : {}),
     ...byStart,
+    ...nothing,
     ...(guardObserved !== undefined ? { guardObserved } : {}),
     ...(reach !== undefined
       ? { guardReached: reach.guardReached, reachedBy: reach.reachedBy }
@@ -23211,6 +23219,7 @@ export function record(
       coveringTests,
       ...(coverageAttribution !== undefined ? { coverageAttribution } : {}),
       ...byStart,
+      ...nothing,
       ...(guardObserved !== undefined ? { guardObserved } : {}),
       ...(reach !== undefined
         ? { guardReached: reach.guardReached, reachedBy: reach.reachedBy }
