@@ -1040,11 +1040,12 @@ the figures are pre-committed in `docs/superpowers/specs/2026-10-21-r586-alrunne
   reads the clock after a Sleep behaves as on BC, but a wait never costs time and is never stopped.
   `CurrentDateTime()` does not follow wall time either, so a loop on the clock is not a CPU burn (r4's
   wall-clock `timeout-is-cpu` probe failed on exactly that).
-- **The clock starts at a fixed time of day** (#8161). Measured 2027-01-02 on edge fae476988, with one-shot `test`
-  runs of an invented app: each test codeunit's first read of `Time()` gives 12:34:56.789 UTC of the run's day,
-  then the clock steps forward by about a millisecond per read. `serve` was not measured. On edge 5a58a0f16
-  (2026-11-15, PR-34) it started at 12:00:00. Code that fell back to the current time then equalled a test's noon
-  constant, and 2 Filter Tokens mutants survived on v3 that BC kills. Which build moved the start is not known.
+- **The clock starts at a fixed time of day** (#8161). Measured 2027-01-02 on edge fae476988 with an invented app,
+  by one-shot `test` and by `serve` with entries: each test codeunit's first read of `Time()` gives 12:34:56.789 UTC
+  of the run's day, then the clock steps forward by about a millisecond per read. Under `serve` every entry starts
+  there again. On edge 5a58a0f16 (2026-11-15, PR-34) it started at 12:00:00. Code that fell back to the current time
+  then equalled a test's noon constant, and 2 Filter Tokens mutants survived on v3 that BC kills. Upstream moved the
+  start in its commit b2b40b10e3 (2026-11-15).
 - **Code that does not compile runs** (#5602): a target with an AL0118 error ran, and its test passed.
 - **Duplicate key.** A statement-form duplicate-key `Insert()` does not raise (#5603).
 - **Isolation.** `Commit()` is refused under `--isolation test` (#5607), and `--isolation disabled`
