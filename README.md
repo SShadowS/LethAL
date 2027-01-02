@@ -722,7 +722,7 @@ which is experimental (see `lethal --help`).
 | `lethal verify` | Publishes your test app and runs new and covering tests against the survivors you name, on the build the run left installed (`bcdev` only) | To prove that a test you wrote kills a survivor, without a new run |
 | `lethal confirm-merge <v3.json> <bc.json>` | Joins an `al-runner-v3` report with the BC run that checked it (`--confirm-from`) | To say for each mutant whether BC or v3 measured it |
 | `lethal export <report>` | Writes the report as Stryker JSON or as one HTML page | To show it in a CI system or a browser |
-| `lethal doctor` | Checks the whole setup in one read-only pass | `run` finds these problems one at a time; `doctor` lists them all first |
+| `lethal doctor` | Checks the config, the tools and the server in one read-only pass | `run` finds these problems one at a time; `doctor` lists them first |
 | `lethal clear-quarantine` | Removes LethAL's local "do not trust this server" record | It refuses to reuse that server until you say it is safe |
 | `lethal clear-ceiling` | Forgets a recorded "this file is too big to publish" limit | A publish that failed once for a passing reason would otherwise block files that size forever |
 | `lethal force-reset-lease` | Frees the lock a crashed run left on the server | When the next run says the server is held but you know nothing is running |

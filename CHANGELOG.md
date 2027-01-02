@@ -210,6 +210,11 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 - **al-runner v3: a kill by BC's stale-record error counts again on a build that is known to raise it correctly** (R1201). Older al-runner
   builds raise "some information on the page is not up-to-date" where BC does not, so LethAL reports such a failure as `error`. That stays
   for every build whose gate record does not show the repair. On a build whose record shows it, the mutant now reads `killed`.
+- **The README, the agent guide and the skill file were compared with the code, sentence by sentence, and corrected.** If you wrote a script
+  or an agent from them, check these two first:
+  - **Exit `0` of `lethal doctor` does not mean that every check passed.** It means that none failed; one can have been skipped
+    (`skipped` in its row).
+  - **A `mutant-rechecked` event in `--progress-out` is a kill only when it has a `recovery` field.** Without it the row stays `error`.
 - **On al-runner v3, one test that never ends no longer stops the whole run** (R1591). A default run ended before the first mutant, without
   a report. Now the test is left out after the baseline, the other tests of its codeunit run once more without it, and the run goes on.
   The warning `baseline-timeout-left-out` names the test and the limit; `--baseline-timeout-ms` raises the limit for a test that is only slow.
