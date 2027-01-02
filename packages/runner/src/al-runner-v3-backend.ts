@@ -3298,7 +3298,7 @@ export interface V3EntriesStats {
   /**
    * R778: kill-pair BATCHES, sent right after the prefetch (kind `live`, so each also counts in
    * `liveRequests` and `boundChecks`): requests sent (a chunk that threw counts, if its bound check
-   * passed), pairs stored (both entries stood), pairs a `sendKillPair` used, and stored pairs it
+   * passed, or ran beside it: R1619), pairs stored (both entries stood), pairs a `sendKillPair` used, and stored pairs it
    * found but refused (another codeunit, or a kill that did not come from the prefetch, or a pair that
    * did not run after it). `liveRequests = pairBatchRequests +` the old per-kill formula over the
    * kills that took today's path; a served pair adds no live request and no bound check of its own.
@@ -11029,7 +11029,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
    * went inside its own send's gap is not caught; a lasting one is caught by the confirm's own
    * bound check. Turning R577 off for v3 would reopen the gap. A lasting change in the LAST
    * send's gap (now the pair) is caught by `proveBatchEnd` (R1435). R651's timer outside the
-   * bracket.
+   * bracket. With `LETHAL_V3_CHECK_BESIDE_REQUEST` a `send` checks beside its request instead (`checkBoundBeside`, R1619).
    */
   private async checkBound(lane: Lane): Promise<void> {
     if (this.inBaseline) return this.assertBound(lane);
@@ -11043,8 +11043,9 @@ export class AlRunnerV3Backend implements ExecutionBackend {
    * hangs is not waited for, and `passed` throws the check's own error. `boundMs` is then the wait that is left after the
    * answer.
    *
-   * The gap `checkBound` names moves, and stays one of the same kind: a file changed and changed back while the check runs
-   * can be read by al-runner and missed by the check. Before, that had to fall between the check's read and al-runner's.
+   * The gap `checkBound` names is WIDER here. There, a change that comes and goes must fall between the check's read and
+   * al-runner's. Here a file can also be changed already when the request leaves, and be changed back before the check reads
+   * it. As there, R577 catches it for a kill, but not for a survivor and not for a v3-cpu-stop kill.
    */
   private checkBoundBeside(lane: Lane): { readonly passed: () => Promise<void> } {
     lane.stats.boundChecks += 1;
@@ -14068,7 +14069,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
    * entry's rows only for a fully valid answer; a request error, a partial or invalid answer
    * closes the daemon and throws `AlRunnerServerRequestError`, and a refusal of the whole request
    * throws `al-runner-v3-entries-batch-refused`. `cached:false` is counted before the decode (N4).
-   * R652: the bound is checked here, the last await before the bytes leave, for every kind.
+   * R652: the bound is checked here, the last await before the bytes leave, for every kind. R1619: or beside the request,
+   * and then it has passed before anything of the answer is read.
    */
   private async send(
     lane: Lane,
@@ -16780,7 +16782,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       if (first || second) return this.endUncheckedTwice(lane, mutantId, ref);
       this.notify(
         "al-runner-v3-pair-skipped",
-        `[lethal] al-runner-v3-pair-skipped: the kill pair for ${mutantId} was not sent (${err instanceof Error ? `${err.name}: ${err.message.slice(0, 300)}` : String(err)}); the confirm and the reproduction run as live requests (R653).`,
+        `[lethal] al-runner-v3-pair-skipped: the kill pair for ${mutantId} was ${this.checkBesideRequest ? "not used" : "not sent"} (${err instanceof Error ? `${err.name}: ${err.message.slice(0, 300)}` : String(err)}); the confirm and the reproduction run as live requests (R653).`,
       );
       return;
     }
