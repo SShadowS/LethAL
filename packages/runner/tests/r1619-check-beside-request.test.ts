@@ -14,6 +14,7 @@ import {
   OPTS,
   type RowsFn,
   type ServeCtl,
+  TIMEOUT_1S,
   cleanRigs,
   laneBaseline,
   lanesRig,
@@ -48,8 +49,18 @@ const lane = (r: LanesRig) => {
   if (v === undefined) throw new Error("no lane");
   return v;
 };
-/** What a test reaches inside the backend: the check, so it can be held, and the window flag. */
-type Inside = { assertBound: (lane: unknown) => Promise<void>; inWindow: boolean };
+/** What a test reaches inside the backend: the check, so it can be held, the window flag, and what a lane keeps of answers. */
+type Inside = {
+  assertBound: (lane: unknown) => Promise<void>;
+  inWindow: boolean;
+  laneList: readonly {
+    readonly pair: unknown;
+    readonly prefetch: {
+      readonly prefetched: ReadonlyMap<string, unknown>;
+      readonly timedOutMutants: ReadonlyMap<string, unknown>;
+    };
+  }[];
+};
 const inside = (r: LanesRig) => r.b as unknown as Inside;
 
 /** Holds every check until `release()`; the check itself still runs after it. */
@@ -71,11 +82,16 @@ const events = (r: LanesRig) => {
   r.b.setRequestTimedSink((e) => seen.push(e));
   return seen;
 };
-/** The counters that only an answer moves. */
-const fromAnswer = (r: LanesRig) => {
-  const s = r.b.entriesStats();
-  return [s.cachedFalse, s.timeoutCuts, s.cutsProven, s.resourcesHashMismatches, s.keptDrifts];
+/** What lane 0 keeps of the answers it got: prefetched mutants, mutants that hung, a kill pair. */
+const kept = (r: LanesRig) => {
+  const l = inside(r).laneList[0];
+  return {
+    prefetched: [...(l?.prefetch.prefetched.keys() ?? [])],
+    hung: [...(l?.prefetch.timedOutMutants.keys() ?? [])],
+    pair: l?.pair !== undefined,
+  };
 };
+const NOTHING = { prefetched: [], hung: [], pair: false };
 
 describe("R1619: with the switch", () => {
   // Red: send another body, or leave out the count of the check.
@@ -113,7 +129,6 @@ describe("R1619: with the switch", () => {
     const r = await baselined(true, { hold: () => (armed ? arrived.resolve() : undefined) });
     await r.b.prefetchMutants([], { batchPlans: plans });
     const seen = events(r);
-    const before = fromAnswer(r);
     const check = holdChecks(r);
     armed = true;
     let done = false;
@@ -124,10 +139,11 @@ describe("R1619: with the switch", () => {
     await Bun.sleep(100); // the fake has answered long ago
     expect(done).toBe(false);
     expect(seen).toEqual([]);
-    expect(fromAnswer(r)).toEqual(before);
+    expect(kept(r)).toEqual(NOTHING);
     check.release();
     await sent;
     expect(done).toBe(true);
+    expect(kept(r).prefetched).toEqual(["M0001", "M0002"]); // the measure sees an answer
     expect(seen.length).toBeGreaterThan(0);
     // Red: measure the request's wall time when its event is made: the wait for the check (100 ms) is then in it.
     expect(seen.at(0)?.wallMs).toBeLessThan(90);
@@ -143,13 +159,12 @@ describe("R1619: with the switch", () => {
   ];
   for (const [name, change] of changes) {
     // Red: drop the check's error, or read the answer first.
-    test(`${name} changed before a request: its answer gives no row, no event and no count, and the daemon is closed`, async () => {
+    test(`${name} changed before a request: its answer gives no row and no event, and the daemon is closed`, async () => {
       const r = await baselined(true);
       await r.b.prefetchMutants([], { batchPlans: plans });
       await change(r);
       const sent = r.serve.requests.length;
       const closed = r.serve.closes.length;
-      const before = fromAnswer(r);
       const seen = events(r);
       const v = lane(r);
       await v.activate("M0001");
@@ -157,9 +172,47 @@ describe("R1619: with the switch", () => {
       expect(r.serve.requests.length).toBeGreaterThan(sent);
       expect(r.serve.closes.length).toBeGreaterThan(closed);
       expect(seen).toEqual([]);
-      expect(fromAnswer(r)).toEqual(before);
     });
   }
+
+  // Red: read the answer before the check has passed.
+  test("a prefetch whose answer stops at a hang: a failed check keeps no row and notes no hang", async () => {
+    const hangs: RowsFn = (m) => [
+      m === "M0001"
+        ? { method: "A", status: "error", notRun: true, message: TIMEOUT_1S }
+        : { method: "A", status: "pass" },
+      { method: "B", status: "pass" },
+    ];
+    const keptAfter = async (change: boolean) => {
+      const r = await lanesRig({ lanes: 2, rows: hangs, checkBesideRequest: true });
+      await laneBaseline(r);
+      await r.b.prefetchMutants([], { batchPlans: plans });
+      if (change) await editApp(r);
+      const sent = r.b.prefetchMutants(plans, { batchPlans: plans });
+      if (change) await expect(sent).rejects.toBeInstanceOf(AlRunnerV3UnprovenBatchError);
+      else await sent;
+      return kept(r);
+    };
+    expect((await keptAfter(false)).hung).toEqual(["M0001"]);
+    expect(await keptAfter(true)).toEqual(NOTHING);
+  });
+
+  // Red: read the answer before the check has passed.
+  test("a kill pair with a failed check: no pair is kept, so the kill is not confirmed by it", async () => {
+    const pairAfter = async (change: boolean) => {
+      const r = await baselined(true);
+      const v = lane(r);
+      await v.activate("M0001");
+      expect((await v.run(A, OPTS)).outcome).toBe("fail");
+      if (change) await editApp(r);
+      const sent = v.sendKillPair("M0001", A);
+      if (change) await expect(sent).rejects.toBeInstanceOf(AlRunnerV3UnprovenBatchError);
+      else await sent;
+      return kept(r).pair;
+    };
+    expect(await pairAfter(false)).toBe(true);
+    expect(await pairAfter(true)).toBe(false);
+  });
 
   // Red: leave the daemon open when the check fails: the run waits for the request that hangs.
   test("a check that fails does not wait for a request that hangs", async () => {

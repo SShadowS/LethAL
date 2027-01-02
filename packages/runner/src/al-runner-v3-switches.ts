@@ -25,7 +25,7 @@ export const V3_SWITCHES = {
     why: "a kill that the whole pair would not confirm can pass its check alone, and one that passes alone must be confirmed twice",
   },
   LETHAL_V3_CHECK_BESIDE_REQUEST: {
-    why: "the same check of the same files for the same requests; no answer is used before its check has passed (R1619)",
+    why: "the same check of the same files for the same requests; no answer is used before its check has passed. Only a file changed and changed back within one check can differ (R1619)",
   },
   LETHAL_V3_PREFETCH_STEPS: {
     why: "the rest is left out only after a confirmed kill; a survivor faces every codeunit",
