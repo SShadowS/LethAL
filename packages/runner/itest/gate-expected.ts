@@ -594,6 +594,8 @@ export const GATE_WARNINGS: Readonly<Record<string, readonly string[]>> = {
   // one-shot baseline none.
   "al-runner-v3/dbm-daemon": ["al-runner-v3-memory-guard", "al-runner-v3-serve-flagged-unknown"],
   "al-runner-v3/dbm-oneshot": [],
+  // R1606: dbm-daemon's session with fresh serve samples. Predicted, not yet observed: the same set.
+  "al-runner-v3/dbm-fresh": ["al-runner-v3-memory-guard", "al-runner-v3-serve-flagged-unknown"],
   // R948: leg DBI runs under --isolate-tests (which says so) with the same fixed-reader guard line.
   // R949 (pre-commitment master 02d2139b): DBI serves a daemon answer, whose flagged state is unknown (#7954).
   "al-runner-v3/DBI": [

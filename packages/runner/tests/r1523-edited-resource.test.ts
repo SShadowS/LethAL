@@ -651,6 +651,29 @@ describe("R1523: another LethAL, compiler or client driver", () => {
       if (ran) expect(end[0]).toMatch(/ 3 kill\(s\) of run 1 were .*: 3 killed again, 0 survived/);
     }
   });
+
+  // R1617. Red: look the verdict up by the mutant's id alone. The second batch has the same ids, and every mutant in it
+  // survives, because its lines lie one lower.
+  test("two batches: what became of a kill is read from its own batch", async () => {
+    const run = await world();
+    await Bun.write(
+      join(run.dirs.projectDir, "Second.Codeunit.al"),
+      `// one line more\n${CODEUNIT_AL.replace('50100 "Reader"', '50101 "Second"')}`.replace(
+        "Y := 5;",
+        "Y := 5;\n        Y := 7;",
+      ),
+    );
+    await run("strict", true, { mutantTimeoutMs: 1000, maxGuardsPerBatch: 1 });
+    run.store.db.run("UPDATE mutants SET verdict = 'timeout-killed' WHERE verdict = 'killed'");
+    await run("strict", false, {
+      ...resume,
+      stopHungSessions: true,
+      mutantTimeoutMs: 2000,
+      maxGuardsPerBatch: 1,
+    });
+    const [end] = run.warned("resume-kills-measured-again");
+    expect(end).toMatch(/ 3 kill\(s\) of run 1 were .*: 3 killed again, 0 survived, 0 with/);
+  });
 });
 
 describe("R1523: a store the LethAL before it wrote", () => {

@@ -272,6 +272,19 @@ describe("applyEquivalenceMarks separates matched, stale and contradicted", () =
     );
     expect(r.contradicted.map((c) => c.verdict)).toEqual(["no-coverage"]);
   });
+
+  // R1617. Red: let an `error` fall through to `contradicted`.
+  test("an error neither matches nor contradicts a mark: nothing was measured", () => {
+    const r = applyEquivalenceMarks(
+      [marks[0] as EquivalenceMark],
+      [mut("M0001", KEY_A, "error")],
+      2,
+      [],
+      FACTS,
+    );
+    expect([r.matched, r.contradicted, r.stale, r.refused]).toEqual([[], [], [], []]);
+    expect(r.notJudged.map((m) => m.mutantCode)).toEqual(["M0001"]);
+  });
 });
 
 describe("equivalenceMarkWarnings", () => {
@@ -409,6 +422,7 @@ describe("R443: a mark is applied only under rule 1 (same numbering) or rule 2 (
           matched: [],
           stale: [],
           contradicted: [],
+          notJudged: [],
           refused: [
             {
               key: TUPLE,

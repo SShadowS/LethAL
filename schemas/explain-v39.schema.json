@@ -301,7 +301,7 @@
           },
           "executionProven": {
             "type": "boolean",
-            "description": "True ONLY for `exact`, a member-level coverage match: a test is measured to have executed the mutated procedure. False means some test touched the object and nothing proves the mutated code ran."
+            "description": "True for `exact` (a test is measured to have executed the mutated procedure) and for `line` (the changed statement's own line). False means coverage does not prove it: read `reach`, where `reached-unnoticed` says that the statement did run."
           },
           "coveringTests": { "type": "array", "items": { "type": "string" } },
           "coveredByStart": {
@@ -622,7 +622,7 @@
           },
           "verifyCommand": {
             "type": "string",
-            "description": "R275: the lethal verify line for this gap, its artifact and gap ids filled in and <project> and <tests-dir> left to fill in (the report records neither). Present exactly when artifactId is. An optional additive field: no version bump."
+            "description": "R275: the lethal verify line for this gap, its artifact and gap ids filled in and <project>, <tests-dir> and <config> left to fill in (the report records none of them). Present exactly when artifactId is. An optional additive field: no version bump."
           },
           "coveringTests": {
             "type": "array",

@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**38 of 1575 records have work left (`tracked: PR-NNN` names the coord task).**
+**38 of 1583 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -1257,7 +1257,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1068** · Format/Evaluate/text-function generator family with a per-cell BC differential (PR-52): 325 of 326 cells equal; the one difference is the closing-date letter under GlobalLanguage (#8178) · [R1068.md](docs/roadmap/R1068.md) · closed 2026-11-16 — measured; one al-runner difference filed (#8178, R586 row 21)
 - **R1070** · Window t7's new close family on a partner project (SetFilter on a Boolean under GlobalLanguage 1030, 35 closes from one baseline-refused test) is kept on the daemon, measured clean; t7's new hang (X := '' under a blank-needing exit) is refused · [R1070.md](docs/roadmap/R1070.md) · done (0127aef5)
 - **R1071** · Keep census over the refusal ledger (PR-54): 74 of 75 refusal classes leave a kept serve daemon clean, none unclean; coverage 72 of 272 standing ledger texts; two close families of a partner project join the keep-list; inverting the keep-list awaits a ruling · [R1071.md](docs/roadmap/R1071.md) · done (77cb28a3)
-- **R1072** · Keep-list option (a): every census-CLEAN refusal class kept on the serve daemon (66 entries), with a drift guard that closes and re-runs on any sign of carried state · [R1072.md](docs/roadmap/R1072.md) · tracked: PR-1076
+- **R1072** · Keep-list option (a): every census-CLEAN refusal class kept on the serve daemon (66 entries), with a drift guard that closes and re-runs on any sign of carried state · [R1072.md](docs/roadmap/R1072.md) · done (e1a9c6a98)
 - **R1073** · Upstream issues the maintainer reported fixed, verified on al-runner edge-5a58a0f16 (PR-58): 7 fixed, 4 batch issues with their reported cause fixed, 2 at step 1 only, 3 still refused, 1 not verifiable by a repro; 13 regression entries added, 17 issues commented · [R1073.md](docs/roadmap/R1073.md) · closed 2026-11-16 — measured and commented upstream; the LethAL knock-ons below are left to their own items
 - **R1074** · The al-runner update's own memory gate skipped R992's small-job allowance and the unslotted heavy jobs, so the daily update was refused at 8.2 GiB used; it now shares the heavy-slot guard's inputs · [R1074.md](docs/roadmap/R1074.md) · done (f514b32d)
 - **R1075** · A resume onto a changed instrumented tree was silent when the resumed run had reused an earlier baseline (DO t8); the store now records baseline reuses, and the warning follows that lineage · [R1075.md](docs/roadmap/R1075.md) · done (8490d4f8)
@@ -1622,7 +1622,15 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1609** · al-runner v3: a thrown-away answer with an unkept refusal did not close its daemon · [R1609.md](docs/roadmap/R1609.md) · done (fa578d001)
 - **R1611** · al-runner v3: the close reason `kept-refusal-drift` has two meanings in the events, and only one of them is drift · [R1611.md](docs/roadmap/R1611.md) · tracked: PR-1067
 - **R1612** · al-runner v3: on an empty page opened with a one-value filter, Rec stays blank where BC fills it, so a kill or a survivor in such page code can be wrong · [R1612.md](docs/roadmap/R1612.md) · closed 2027-01-01 — a limit of al-runner, known upstream…
-- **R1613** · al-runner v3: when the daemon's baseline is thrown away late, answers of it are already in use, and the notice says that none is · [R1613.md](docs/roadmap/R1613.md) · tracked: PR-1073
+- **R1606** · al-runner v3: each cross-check sample of the baseline compiles the app again; behind a switch only one does, and the others get a second run · [R1606.md](docs/roadmap/R1606.md) · done (ec3d94a883e10e99553ce2403a0e1ac2399de280)
+- **R1613** · al-runner v3: when the daemon's baseline is thrown away late, answers of it are already in use, and the notice says that none is · [R1613.md](docs/roadmap/R1613.md) · done (ec3d94a883e10e99553ce2403a0e1ac2399de280)
+- **R1614** · Seven of LethAL's own texts (help, messages, a suggested command) say something the code no longer does · [R1614.md](docs/roadmap/R1614.md) · done (572108388d190523328124bf60027d95718f6617)
+- **R1616** · al-runner v3: a stale Modify after SetLoadFields and an unchanged Modify loses the other variable's change without an error or a flag on the build in use, and raises a false error on ee855cc9d · [R1616.md](docs/roadmap/R1616.md) · closed 2027-01-02 — a limit of al-runner, known upstream…
+- **R1615** · The texts of `lethal --help`, of the warnings and of the caveats, compared with the code: the wrong ones, three warnings that no run prints, and two that count wrong · [R1615.md](docs/roadmap/R1615.md) · done (901f69d2540098195d490e4c583d3243e9111a0e)
+- **R1617** · Every number in a report and in a warning, compared with the rows it counts: the verdict counts and the score are right, five report counts or texts and eight warning or timing lines were not · [R1617.md](docs/roadmap/R1617.md) · done (391312fff6ad61560f2d9d5fb0aff4742fa91428)
+- **R1618** · With several batches, the progress line's "left" and its end time covered only the batches whose coverage was known, and did not say so · [R1618.md](docs/roadmap/R1618.md) · done (2988327aa93932cbaa1b0c406ef60a08132b0010)
+- **R1619** · al-runner v3: each request waits for a check of all the source files; behind a switch the check runs beside the request, and no answer is used before it passed · [R1619.md](docs/roadmap/R1619.md) · tracked: PR-1085
+- **R1620** · al-runner v3: a mutant that hangs for the first time looks cheap, so its block comes last and one lane works alone; behind a switch, a hang sends the blocks near it next · [R1620.md](docs/roadmap/R1620.md) · tracked: PR-1086
 
 ---
 

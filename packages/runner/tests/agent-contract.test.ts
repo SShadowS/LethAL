@@ -6,6 +6,7 @@ import { ownTimeout } from "@lethal/engine/own-timeout";
 import { IDENTITY_SCHEME, type MutantManifestEntry } from "@lethal/schemata";
 import { ACCEPT_LIST_FILENAME } from "../src/accept-list";
 import { hashSourceSnapshot } from "../src/baseline-snapshot";
+import { bcBudgetCapMs } from "../src/bc-operation-limit";
 import {
   DOCTOR_CAVEAT_KINDS,
   DOCTOR_CREATE_MODE_CAVEAT,
@@ -44,9 +45,18 @@ import {
 } from "../src/equivalence-marks";
 import { STREAM_SCHEMA_VERSION } from "../src/events";
 import type { RunEvent, RunEventInput } from "../src/events";
-import { ARTIFACT_ID_ABSENCES, EXPLAIN_SCHEMA_VERSION, explain } from "../src/explain";
+import {
+  ARTIFACT_ID_ABSENCES,
+  EXPLAIN_ATTRIBUTION_INTERPRETATIONS,
+  EXPLAIN_SCHEMA_VERSION,
+  type ExplainAttribution,
+  explain,
+  gapVerifyCommand,
+} from "../src/explain";
+import { suggestionKindOf } from "../src/explain-suggest";
 import { MIN_CONTROL_VERSION } from "../src/harness";
 import {
+  BASELINE_TIMEOUT_DEFAULT,
   LARGE_RUN_MUTANT_THRESHOLD,
   MIN_MUTANT_BUDGET_MS,
   REQUEST_CEILING_MS,
@@ -60,13 +70,14 @@ import {
   renderConsole,
 } from "../src/report";
 import type { SessionReport } from "../src/report";
-import { identityKeyOf, serializeKey } from "../src/selection";
+import { ATTRIBUTION_INTERPRETATIONS, identityKeyOf, serializeKey } from "../src/selection";
 import {
   KILLED_BY,
   NEW_TEST_STATES,
   SOURCE_VERDICTS,
   TEST_APP_REFUSALS,
   UNMUTATED_OUTCOMES,
+  VERIFY_EXCLUSION_REASONS,
   VERIFY_EXIT,
   VERIFY_REFUSALS,
   VERIFY_SCHEMA_VERSION,
@@ -738,13 +749,22 @@ describe("C02-07: the documents' commands and tables are the code's", () => {
     const own = flowed(ownText(read(REFERENCE), "Which subcommand reads which flag (checked)"));
     const para = own.slice(own.indexOf("`lethal run --dry-run` executes no tests"));
     const bare = ["run", "--project", "P", "--dry-run"];
-    // R917: the three the paragraph says a dry run reads.
-    const dryReads = ["--allow-large-run", "--tests", "--time-budget"];
+    // R917: the four the paragraph says a dry run reads.
+    const dryReads = ["--allow-large-run", "--tests", "--time-budget", "--keep-company-tests"];
     for (const f of dryReads) expect(para, f).toContain(`\`${f}\``);
     expect(
-      parseCliConfig([...bare, "--allow-large-run", "--tests", "T", "--time-budget", "5"]),
+      parseCliConfig([
+        ...bare,
+        "--allow-large-run",
+        "--tests",
+        "T",
+        "--time-budget",
+        "5",
+        "--keep-company-tests",
+      ]),
     ).toMatchObject({
       allowLargeRun: true,
+      keepCompanyTests: true,
       testDir: "T",
       timeBudgetSeconds: 5,
     });
@@ -953,6 +973,28 @@ describe("C02-07: the documents' commands and tables are the code's", () => {
     expect(defaultOf("--selector-id")).toBe(`\`${Math.min(...ids)}\` to \`${Math.max(...ids)}\``);
     const large = rows.find(([f = ""]) => ticks(f)[0] === "--allow-large-run")?.[2] ?? "";
     expect(large).toContain(LARGE_RUN_MUTANT_THRESHOLD.toLocaleString("en-US"));
+    // R1296: the longest a mutant or a baseline test may run on a BC server.
+    const most = `On a BC server the most is ${bcBudgetCapMs(STOP_GRACE_MS)} `;
+    for (const flag of ["--mutant-timeout-ms", "--baseline-timeout-ms"])
+      expect(rows.find(([f = ""]) => ticks(f)[0]?.startsWith(flag))?.[2] ?? "", flag).toContain(
+        most,
+      );
+    expect(defaultOf("--baseline-timeout-ms")).toBe(`\`${BASELINE_TIMEOUT_DEFAULT}\``);
+  });
+
+  test("README explains every coverageAttribution value, and its command table has every command", () => {
+    const readme = read(join(REPO_ROOT, "README.md"));
+    const reading = section(readme, "Reading the report");
+    for (const value of Object.keys(ATTRIBUTION_INTERPRETATIONS))
+      expect(reading, value).toContain(`- \`"${value}"\`: `);
+    const usage = helpText("0.0.0").matchAll(/^ {2}lethal ([a-z][a-z-]*) /gm);
+    const inHelp = [...usage].map((m) => m[1] ?? "");
+    expect(inHelp.length).toBeGreaterThan(8);
+    const body = section(readme, "Commands");
+    const inTable = tableRows(body).map(([c = ""]) => ticks(c)[0]?.split(" ")[1] ?? "");
+    const experimental = ["hybrid-merge"]; // named in the sentence above the table
+    for (const c of experimental) expect(body).toContain(`\`lethal ${c}\``);
+    expect([...new Set(inHelp)].filter((c) => !inTable.includes(c)).sort()).toEqual(experimental);
   });
 });
 
@@ -1138,6 +1180,10 @@ describe("C02-07: the hardening loop, run from the documents", () => {
     expect(
       flowed(section(read(REFERENCE), "From an explain gap to a verify command (checked)")),
     ).toContain("Take both `<artifactId>` and `<gapId>` from the same `gaps[]` entry");
+    // R1614: the line explain suggests is the guide's recipe.
+    expect(
+      section(read(REFERENCE), "From an explain gap to a verify command (checked)").split("\n"),
+    ).toContain(gapVerifyCommand("<artifactId>", "<gapId>"));
     // An absent gap's value must be a row of the reference's absence table.
     const absences = tableRows(
       section(read(REFERENCE), "From an explain row to a verify command (checked)"),
@@ -1415,6 +1461,7 @@ describe("C02-07: the hardening loop, run from the documents", () => {
     expect(valuesOf("newTests[].state")).toEqual(new Set(NEW_TEST_STATES));
     expect(valuesOf("newTests[].runs[].outcome")).toEqual(new Set(UNMUTATED_OUTCOMES));
     expect(valuesOf("results[].killedBy")).toEqual(new Set(KILLED_BY));
+    expect(valuesOf("excludedTests[].reason")).toEqual(new Set(VERIFY_EXCLUSION_REASONS));
     // R-425: the reach filter's recorded state.
     expect(valuesOf("reachFilter.state")).toEqual(new Set(REACH_FILTER_STATES));
     expect(valuesOf("reachFilter.reason")).toEqual(new Set(REACH_FILTER_OFF_REASONS));
@@ -1428,6 +1475,23 @@ describe("C02-07: the hardening loop, run from the documents", () => {
     expect(ownText(read(REFERENCE), "Reading a verify result (checked)")).toContain(
       "`killedBy` never changes the exit code.",
     );
+  });
+
+  test("the --suggest table gives each kind the attributions the code gives it", () => {
+    const all = Object.keys(EXPLAIN_ATTRIBUTION_INTERPRETATIONS) as ExplainAttribution[];
+    const body = section(read(REFERENCE), "`lethal explain report.json`: what it MEANS (checked)");
+    const rows = tableRows(body);
+    for (const reach of ["covered-but-unreached", "unreached-and-uncovered"] as const) {
+      const row = rows.find(([r]) => r === reach);
+      const kinds = all.filter((a) => {
+        try {
+          return row?.[2]?.startsWith(`${suggestionKindOf(reach, a)}:`) === true;
+        } catch {
+          return false; // the code refuses this pair
+        }
+      });
+      expect(row?.[1]?.split(", ").sort(), reach).toEqual(kinds.sort());
+    }
   });
 
   test("the refusal table is VERIFY_REFUSALS", () => {

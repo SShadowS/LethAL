@@ -2021,6 +2021,9 @@
             "type": "string"
           }
         },
+        "batchCount": {
+          "type": "number"
+        },
         "seq": {
           "type": "number"
         },
@@ -5303,6 +5306,34 @@
                     "type": "string"
                   }
                 }
+              }
+            }
+          }
+        },
+        "baselineCrossChecks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "compiledTwice",
+              "secondRunOnly"
+            ],
+            "properties": {
+              "compiledTwice": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "secondRunOnly": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "dropped": {
+                "const": true
               }
             }
           }

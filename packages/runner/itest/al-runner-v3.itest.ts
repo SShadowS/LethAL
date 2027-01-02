@@ -1393,11 +1393,11 @@ async function legDBMRun(scratch: string): Promise<void> {
   const deps = await microsoftDeps(scratch);
   let dbmSeam = false;
   let dbmSeamWhy = "";
-  const run = async (name: "dbm-daemon" | "dbm-oneshot") => {
+  const run = async (name: "dbm-daemon" | "dbm-oneshot" | "dbm-fresh") => {
     // Own scratch per session: GATE_WARNINGS keys on its name, and the two sessions warn differently.
     const dir = join(scratch, name);
     await mkdir(dir, { recursive: true });
-    const daemon = name === "dbm-daemon";
+    const daemon = name !== "dbm-oneshot";
     const b = new AlRunnerV3Backend(
       backendCfg({
         instrumentedDir: join(dir, "backend"),
@@ -1424,6 +1424,7 @@ async function legDBMRun(scratch: string): Promise<void> {
       // sample's size is fixed too, so admission never reads a host's (or a closed daemon's) real RSS.
       b.seams.concurrentSamples = true;
       b.seams.sampleRss = () => 2 ** 30;
+      b.seams.freshServeSamples = name === "dbm-fresh";
       // PR-117: DBM tests batching on every gate run, through the seam, whatever the build's record says.
       // The seam is on exactly when this run's leg C, this backend's own fresh probe and the Sleep rule all allow it.
       const st = await b.status();
@@ -1558,6 +1559,27 @@ async function legDBMRun(scratch: string): Promise<void> {
   for (const n of j.notes) console.log(`  ${n}`);
   must(j.fail === undefined, j.fail ?? "");
   must(dm.b.baselineDaemon, "DBM: the backend does not report a daemon baseline");
+  must(
+    dm.r.baselineCrossChecks === undefined,
+    "DBM: the report names cross-checks without the switch",
+  );
+  // R1606: the same session with the switch: of the two samples one is compiled again, the other has a second run only.
+  const fr = await run("dbm-fresh");
+  const e = table(fr.r);
+  const moved = [...new Set([...c.keys(), ...e.keys()])].filter((k) => c.get(k) !== e.get(k));
+  must(
+    moved.length === 0,
+    `DBM dbm-fresh: ${moved.length} per-mutant difference(s) with the switch: ${moved.slice(0, 5).join(", ")}`,
+  );
+  const checks = fr.r.baselineCrossChecks ?? [];
+  console.log(`  DBM dbm-fresh: cross-checks ${JSON.stringify(checks)}`);
+  must(
+    checks.length === 1 &&
+      checks[0]?.compiledTwice.length === 1 &&
+      checks[0].secondRunOnly.length === want - 1 &&
+      checks[0].dropped === undefined,
+    `DBM dbm-fresh: cross-checks ${JSON.stringify(checks)}, pre-committed one compiled twice and ${want - 1} with a second run only`,
+  );
   // PR-117: the accessor. A fresh backend WITHOUT the seam must answer what the build's own record, its probe and
   // the Sleep rule say (a candidate has no record: false).
   const fdir = join(scratch, "dbm-accessor");

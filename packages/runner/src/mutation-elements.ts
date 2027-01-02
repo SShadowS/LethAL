@@ -169,7 +169,7 @@ export function describe(
       "ATTRIBUTION COULD NOT PLACE THIS (R175). It is shown as NoCoverage because the schema has no " +
         "other status, but that is NOT a statement that your tests miss this code: coverage saw its " +
         "object execute a member LethAL could not name, and LethAL declined to guess. Re-run with " +
-        'coverageMode "none" to score it.',
+        'coverage off to score it (bcdev: "coverageMode": "none"; al-runner-v3: "alRunnerV3": {"coverage": "none"}).',
     );
   }
   if (ctx.likelyEquivalent.has(ref)) {

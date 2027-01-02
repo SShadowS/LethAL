@@ -388,46 +388,61 @@ describe("LETHAL_V3_KILL_CHECK_ALONE: the scorer names another failing test than
   });
 });
 
-test("the switch is in the run's fingerprint and its settings, so no resume crosses it", async () => {
-  const was = process.env.LETHAL_V3_KILL_CHECK_ALONE;
-  // One project for every run: its folder is in the fingerprint too, so two projects differ whatever the switch says.
-  let first: SessionRig | undefined;
-  const of = async (v: string | undefined, resume?: number) => {
-    if (v === undefined) Reflect.deleteProperty(process.env, "LETHAL_V3_KILL_CHECK_ALONE");
-    else process.env.LETHAL_V3_KILL_CHECK_ALONE = v;
-    const rig = await v3SessionRig({ cus: CUS, ...(first !== undefined ? { from: first } : {}) });
-    first ??= rig;
-    const report = await rig.run(resume !== undefined ? { resume } : {});
-    const row = rig.store.db
-      .query(
-        "SELECT id, config_fingerprint AS f, runner_build AS build FROM runs ORDER BY id DESC LIMIT 1",
-      )
-      .get() as { id: number; f: string; build: string };
-    return { ...row, settings: report.v3Settings };
-  };
-  try {
-    const off = await of(undefined);
-    const on = await of("1");
-    // Red: drop `...killCheckAlone` from `v3Settings`.
-    expect(off.settings).not.toHaveProperty("v3KillCheckAlone");
-    expect(on.settings).toHaveProperty("v3KillCheckAlone", true);
-    // Red: drop it from `fingerprintWith`. The same value gives the same one, so only the switch differs.
-    expect((await of("")).f).toBe(off.f);
-    expect((await of("1")).f).toBe(on.f);
-    expect(on.f).not.toBe(off.f);
-    // Red: leave the switch out of `verdictSwitches`. The store lends a verdict only under the same build text.
-    expect(on.build).toContain(" kill-check-alone");
-    expect(off.build).not.toContain("kill-check-alone");
-    // Both ways a resume by number is refused. A finished run is refused before that (R618).
-    first?.store.db.run("UPDATE runs SET finished_at = NULL");
-    const sameBuild = "a v3 verdict is lent only to the same build (R586)";
-    await expect(of("1", off.id)).rejects.toThrow(sameBuild);
-    await expect(of(undefined, on.id)).rejects.toThrow(sameBuild);
-    // The control: the same value is not refused. It carries nothing, for this rig names no AL compiler (R1523).
-    expect((await of("1", on.id)).id).toBeGreaterThan(on.id);
-    await expect(of("yes")).rejects.toThrow(/lethal-v3-kill-check-alone-refused/);
-  } finally {
-    if (was === undefined) Reflect.deleteProperty(process.env, "LETHAL_V3_KILL_CHECK_ALONE");
-    else process.env.LETHAL_V3_KILL_CHECK_ALONE = was;
-  }
-});
+// R1606's switch is beside it: both are opt-in and change how a verdict is reached.
+for (const [ENV, setting, tag, refusal] of [
+  [
+    "LETHAL_V3_KILL_CHECK_ALONE",
+    "v3KillCheckAlone",
+    "kill-check-alone",
+    /lethal-v3-kill-check-alone-refused/,
+  ],
+  [
+    "LETHAL_V3_FRESH_SERVE_SAMPLES",
+    "v3FreshServeSamples",
+    "fresh-serve-samples",
+    /al-runner-v3-fresh-serve-samples-refused/,
+  ],
+] as const)
+  test(`${ENV} is in the run's fingerprint and its settings, so no resume crosses it`, async () => {
+    const was = process.env[ENV];
+    // One project for every run: its folder is in the fingerprint too, so two projects differ whatever the switch says.
+    let first: SessionRig | undefined;
+    const of = async (v: string | undefined, resume?: number) => {
+      if (v === undefined) Reflect.deleteProperty(process.env, ENV);
+      else process.env[ENV] = v;
+      const rig = await v3SessionRig({ cus: CUS, ...(first !== undefined ? { from: first } : {}) });
+      first ??= rig;
+      const report = await rig.run(resume !== undefined ? { resume } : {});
+      const row = rig.store.db
+        .query(
+          "SELECT id, config_fingerprint AS f, runner_build AS build FROM runs ORDER BY id DESC LIMIT 1",
+        )
+        .get() as { id: number; f: string; build: string };
+      return { ...row, settings: report.v3Settings };
+    };
+    try {
+      const off = await of(undefined);
+      const on = await of("1");
+      // Red: drop `...v3OptIns` from `v3Settings`.
+      expect(off.settings).not.toHaveProperty(setting);
+      expect(on.settings).toHaveProperty(setting, true);
+      // Red: drop it from `fingerprintWith`. The same value gives the same one, so only the switch differs.
+      expect((await of("")).f).toBe(off.f);
+      expect((await of("1")).f).toBe(on.f);
+      expect(on.f).not.toBe(off.f);
+      // Red: leave the switch out of `verdictSwitches`. The store lends a verdict only under the same build text.
+      expect(on.build).toContain(` ${tag}`);
+      expect(off.build).not.toContain(tag);
+      // Both ways a resume by number is refused. A finished run is refused before that (R618).
+      first?.store.db.run("UPDATE runs SET finished_at = NULL");
+      const sameBuild = "a v3 verdict is lent only to the same build (R586)";
+      await expect(of("1", off.id)).rejects.toThrow(sameBuild);
+      await expect(of(undefined, on.id)).rejects.toThrow(sameBuild);
+      // The control: the same value is not refused. It carries nothing, for this rig names no AL compiler (R1523).
+      expect((await of("1", on.id)).id).toBeGreaterThan(on.id);
+      await expect(of("yes")).rejects.toThrow(refusal);
+    } finally {
+      if (was === undefined) Reflect.deleteProperty(process.env, ENV);
+      else process.env[ENV] = was;
+    }
+  });

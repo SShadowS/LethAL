@@ -21,6 +21,7 @@
  * counts) is learned, not configured.
  */
 import type { MutantManifestEntry } from "@lethal/schemata";
+import type { BaselineCrossCheck } from "./al-runner-v3-baseline-check";
 import type {
   BackendCapabilities,
   BackendKind,
@@ -260,8 +261,8 @@ export type RunEventInput =
   | {
       /**
        * Emitted after `resolveResume` (orchestrator.ts) returns, before any mutant event. Final
-       * `carriedMutants`/`skippedStranded` do NOT ride here — the fold counts them 1:1 from
-       * `mutant-carried`/`mutant-skipped-stranded` events, which is what lets Task 3 delete the
+       * `carriedMutants`/`skippedStranded` do NOT ride here — the fold counts them from the
+       * `mutant-carried`/`mutant-skipped-stranded` events and the final rows (R1505, R1617), which is what lets Task 3 delete the
        * orchestrator's own `resumedMutantCount`/`strandedSkippedCount` counters rather than
        * keeping two accountings of the same quantity.
        *
@@ -738,6 +739,11 @@ export type RunEventInput =
        * re-measured; a covered mutant NOT listed is past the earlier run's frontier. For the progress line only.
        */
       readonly resumeRecorded?: readonly string[];
+      /**
+       * R1618: how many batches the run has. Present only when there is more than one, so an older stream and a run with
+       * one batch read alike. For the progress line only: before the last batch its covered count is not the whole run's.
+       */
+      readonly batchCount?: number;
     }
   | {
       /**
@@ -1242,6 +1248,8 @@ export type RunEventInput =
       readonly lethal?: LethalBuild;
       /** See `SessionReport.dependencyPackages`. At the end: a BC run reads them under the lease, after the mutant set. */
       readonly dependencyPackages?: DependencyPackages;
+      /** See `SessionReport.baselineCrossChecks`. */
+      readonly baselineCrossChecks?: readonly BaselineCrossCheck[];
     };
 
 export type RunEvent = RunEventInput & Base;

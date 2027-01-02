@@ -188,7 +188,7 @@ describe("PR-918 round 2: the census and the guard check", () => {
     await baseline(r);
     await prefetch(r, ["M0001"]);
     const [failed] = notices(r, "al-runner-v3-login-census-failed");
-    expect(failed).toContain("login replay is OFF for this run");
+    expect(failed).toContain("login replay is OFF for this batch");
     expect(failed).toContain("no LETHAL-CENSUS text");
     expect(notices(r, "al-runner-v3-login-census")).toEqual([]);
     expect(notices(r, "al-runner-v3-login-guard-check")).toEqual([]); // no guard check without a census
@@ -320,7 +320,7 @@ describe("PR-918 round 2: the census and the guard check", () => {
     await baseline(r);
     await prefetch(r, ["M0001"]);
     expect(notices(r, "al-runner-v3-login-guard-check")[0]).toContain(
-      "replay did nothing in this run",
+      "replay did nothing in this batch",
     );
   });
 

@@ -26,6 +26,10 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 
 - **al-runner v3: `LETHAL_V3_EARLY_LAST_BLOCKS=1`, off by default** (R1447). A block of mutants that costs more than one lane's
   share of a batch's last window goes out one window earlier, from three windows on. It moves whole blocks only.
+- **al-runner v3: `LETHAL_V3_CHECK_BESIDE_REQUEST=1`, off by default** (R1619). The check that the app and the tests are still the ones the
+  compiler checked runs while al-runner works on the request, not before it. No answer is used before its check has passed.
+- **al-runner v3: `LETHAL_V3_HANG_NEIGHBOURS_FIRST=1`, off by default** (R1620). Once a mutant hangs in a test near the end of a run with several
+  lanes, the blocks of the same file that the same test covers go next, so a second hang does not come last.
 - **al-runner v3: the `serve-entries` line at the end of a run counts the rows behind a kept refusal** (R1072): the tests that ran in the same request after
   one that al-runner refused, on a process that LethAL goes on using. It says how many could be compared with the baseline and how many differ.
 - **al-runner v3: `LETHAL_V3_PREFETCH_STEPS=doubling`, off by default** (R1453). A mutant's covering test codeunits go out in steps of
@@ -47,6 +51,10 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 - **al-runner v3: `LETHAL_V3_KILL_CHECK_ALONE=1`, off by default** (R1453). A kill is checked with its killing test alone first.
   If that does not confirm it, the check with the tests before it follows as before, and twice when the test had passed alone. A run
   with the setting and a run without it do not resume each other or lend each other verdicts.
+- **al-runner v3: `LETHAL_V3_FRESH_SERVE_SAMPLES=1`, off by default** (R1606). Of the test codeunits that LethAL runs twice to check a
+  baseline, only one always compiles the app again; the others may read a stored compile. Any difference runs the whole baseline again
+  in separate processes. The report's new optional field `baselineCrossChecks` names which one was compiled again. A run with the
+  setting and a run without it do not resume each other or lend each other verdicts.
 - **A reused verdict names the run that measured it** (R1550): `measuredIn` on a row that `--resume` took
   from an earlier run, with that run's id and start time, in the report and in the event stream. The section "SURVIVORS ON THE
   CHANGED LINES" says how many of the counted survivors were reused, and from which runs. They are counted as before.
@@ -198,6 +206,24 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 
 ### Fixed
 
+- **With `--max-guards-per-batch`, the progress line gives no end time before the last batch** (R1618). The time it gave covered only the
+  batches whose coverage was known. It now says "in the batches so far (1 of 3)". The `coverage-split` event has a new optional field,
+  `batchCount`.
+- **The numbers in a report and on the console were compared with the rows they count, and the wrong ones are corrected** (R1617). No
+  verdict and no score was wrong, and none changes:
+  - **A resumed run that lost a batch** (a lost lease, for example) still counted that batch's rows as carried from the older run.
+    `resumedFrom.carriedThenLost` now says how many carried verdicts were lost.
+  - **`unplaceableMutants` holds only mutants that read `no-coverage`.** It also named some that ended as an `error`.
+  - **An equivalence mark is not contradicted by an `error`.** Nothing was measured, so the mark is listed in the new
+    `readerMarkedEquivalent.notJudged` with the reason. Keep such a mark.
+  - **The score line adds up.** `deadline-exceeded` stood beside `error` and was also counted in it. Now every cause of an error stands in
+    its bracket, also the ones that were never printed there, and the errors without a cause as `no cause named`.
+  - **Warnings and timing lines.** `resume-reusing-run` says how many of its verdicts are derived again. `resume-kills-measured-again` was
+    wrong with more than one batch. `coverage-unplaceable` could count a mutant twice. "per covered mutant" in TIMING also counted
+    errors that had no test to run, so the time was too low.
+- **al-runner v3: the warning `al-runner-v3-baseline-daemon-dropped` no longer says that no answer of the daemon is used when some are** (R1613).
+  With `"isolation": "auto"`, or from the second batch on, such answers can be in use already. The warning counts them, and the
+  drop does not change them.
 - **al-runner v3 with `LETHAL_V3_REACH_PRUNE=on` leaves no test out where LethAL's rule for `Sleep` applies** (R1607). The switch is off by
   default. On such a build a mutant could read `survived` with the switch on and `error` without it. Each batch now says so with the new
   warning `reach-prune-off`. No al-runner build that LethAL has gated needs that rule.
@@ -212,6 +238,23 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 - **al-runner v3: a kill by BC's stale-record error counts again on a build that is known to raise it correctly** (R1201). Older al-runner
   builds raise "some information on the page is not up-to-date" where BC does not, so LethAL reports such a failure as `error`. That stays
   for every build whose gate record does not show the repair. On a build whose record shows it, the mutant now reads `killed`.
+- **The README, the agent guide and the skill file were compared with the code, sentence by sentence, and corrected.** If you wrote a script
+  or an agent from them, check these two first:
+  - **Exit `0` of `lethal doctor` does not mean that every check passed.** It means that none failed; one can have been skipped
+    (`skipped` in its row).
+  - **A `mutant-rechecked` event in `--progress-out` is a kill only when it has a `recovery` field.** Without it the row stays `error`.
+- **The `lethal verify` command that `lethal explain` suggests for a gap now has `--config <config>`** (R1614). Without it verify reads
+  `<project>/lethal.config.json`, which is the wrong file when the run used another one. Put the run's config there. Six other texts, in
+  `lethal --help` and in messages, were out of date and are corrected.
+- **The texts of `lethal --help`, of the warnings and of the caveats were compared with the code, and the wrong ones are corrected** (R1615).
+  Three of them gave advice that could do harm or did not work:
+  - The environment tool's line about a record of another run said that the record is stale and how to delete its environment. That run
+    can still be going on, and the line now says so.
+  - The warning `coverage-unplaceable` named a setting that al-runner v3 refuses. It now names the setting of each backend.
+  - The caveat `tests-narrowed` named only your own flags. A `bcdev` run also leaves out, by itself, the tests that write the Company table.
+- **Two warnings counted wrong** (R1615). `only-narrowed-run` left out the files of `--exclude`, and with `--exclude` alone it was not
+  printed. `resume-reusing-run` called a `timeout-killed` verdict that it runs again an 'error' verdict. Which verdicts a resume carries
+  has not changed.
 - **On al-runner v3, one test that never ends no longer stops the whole run** (R1591). A default run ended before the first mutant, without
   a report. Now the test is left out after the baseline, the other tests of its codeunit run once more without it, and the run goes on.
   The warning `baseline-timeout-left-out` names the test and the limit; `--baseline-timeout-ms` raises the limit for a test that is only slow.

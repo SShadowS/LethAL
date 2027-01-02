@@ -394,6 +394,10 @@ The legs:
     Selector ids 77249/77248/77247 lie inside the target's id range (outside it alc rejects the app and all mutants read `error`).
     First live reading: 15 killed / 3 survived / 104 no-coverage over 122, identical in both sessions; daemon baseline 4 requests for 4 codeunits, 2 sampled.
   - It is a default leg, and in `V3_GATE_LEGS` since R1577, as DB and DBI are.
+  - **A third session, `dbm-fresh` (R1606), pre-committed 2027-01-01, before its first run:** the daemon session with
+    `LETHAL_V3_FRESH_SERVE_SAMPLES` on. Per mutant equal to the daemon session, texts included. Of the 2 samples, 1 is compiled
+    again and the other has a second run only; the daemon baseline is not dropped. Which of the two is compiled again follows from a hash
+    of the input, so it is printed and not pinned. Warning set: that of `dbm-daemon` (predicted).
 - DBI-W (PR-707, R1190; pre-commitment `docs/superpowers/specs/2026-11-25-pr434-per-test-baseline-spread.md` r3,
   outcome 3): two sessions inside leg DBI, run after DBI passes.
   - What it runs: `fixtures/sandbox-optin` and `-tests` (4 test codeunits of one test each, so 4 codeunit groups;
@@ -1279,6 +1283,13 @@ Leg T is judged against the committed alpha.2 baseline with the pinned keys over
   duplicate key, 4 TestPage, and R975's 6 Data Main `OnValidate` rows that read `no-coverage` by line attribution).
 
 ## History
+- 2027-01-02 (R1617: counts in the report, the warnings and the console corrected): **PASS, all 34 legs, at a32e04562 on edge-fae476988.** Every verdict table equals the next entry's. Apart from times, paths, random values and
+  two reworded texts, one count differs: `TS-off` sent 7 warm-ups, before 6, which is timing (see the R1072 entry). Log: `/coord/handoff/PR-1083/gate-v3-a32e04562.log`.
+- 2027-01-02 (R1606: baseline samples in fresh `serve` processes, opt-in): **PASS, all 34 legs, at fc90decd3 on edge-fae476988.** Leg DBM's third session, `dbm-fresh`, as pre-committed: 17 / 5 / 103 over 125, equal per mutant to the
+  daemon session, one sample compiled again and one with a second run only, no fallback. Leg KP as in the next entry. Log: `/coord/handoff/PR-1054/gate-v3-fc90decd3.log`.
+- 2027-01-02 (R1072: the rows behind a kept refusal in its own answer are counted): **PASS, all 34 legs, at 6d410164d on edge-fae476988.** Leg KP as pre-committed in both sessions: 1 answer, 0 of 52 compared rows differ, 25 cannot be
+  compared. One session of leg RC has such an answer too, with no row that can be compared; all others have none. Against the next entry, apart from times, random values and the new counts, one thing differs: `TS-off` sent 6 warm-ups and 260
+  entries, before 7 and 262. Its two workers shared the 12 blocks as 8 and 4, before 6 and 6, so one codeunit fewer was warmed up in a second process. That is timing: do not pin these two counts. Log: `/coord/handoff/PR-1076/gate-v3-6d410164d.log`.
 - 2027-01-02 (R1453: finer prefetch steps, `doubling`, opt-in): **PASS, all 34 legs, at a2cebecb1 on edge-fae476988.** The first live run of `TS-doubling` gave exactly its table: 6 of 20 mutants left out, 14 sent, and 33 verdicts
   equal to `TS-off`'s, texts included. It left out 16 test codeunits and sent 25 prefetch requests; `TS-2` left out 12 and sent 19. This shows that the finer steps work, not that they save time. Outside leg TS the whole log equals
   that of the next entry, apart from times, paths, memory, random values and one test app that had been built before. Log: `/coord/handoff/PR-1070/gate-v3-a2cebecb1.log`.

@@ -424,14 +424,15 @@ describe("buildResumeIndex — timeout-killed across the stop flag (R53)", () =>
     const index = buildResumeIndex([timeoutRow], true);
     expect(index.carryable.size).toBe(1);
     expect([...index.carryable.values()][0]?.verdict).toBe("timeout-killed");
-    expect(index.nonCarryableRows).toBe(0);
+    expect([index.timeoutKilledRows, index.nonCarryableRows]).toEqual([0, 0]);
   });
 
   test("REFUSES to carry it into a session that may not — and counts the drop", () => {
     const index = buildResumeIndex([timeoutRow], false);
     expect(index.carryable.size).toBe(0);
-    // Counted, never silent: the same treatment every other drop in this function gets.
-    expect(index.nonCarryableRows).toBe(1);
+    // Counted, never silent: the same treatment every other drop in this function gets. R1615: apart from the
+    // `error` rows, because the warning calls those "'error' verdict(s)".
+    expect([index.timeoutKilledRows, index.nonCarryableRows]).toEqual([1, 0]);
   });
 
   test("defaults to refusing — a caller that forgets the flag must not inherit the permission", () => {
@@ -1539,6 +1540,34 @@ describe("runSession --resume (R47)", () => {
     expect(report.quarantined).toBeUndefined();
   });
 
+  test("R1615: a resume that may not stop sessions names a prior timeout-killed row apart from the 'error' ones", async () => {
+    const dirs = await makeProject();
+    const store = new ResultsStore(":memory:");
+    // One kill, then the next mutant strands the run: one row of each kind.
+    const first = await runSession({
+      backend: new CountingBackend("fail", 1),
+      store,
+      ...dirs,
+      selectorIds,
+    });
+    expect(first.counts.killed).toBe(1);
+    store.db.run("UPDATE mutants SET verdict = 'timeout-killed' WHERE verdict = 'killed'");
+    const events: RunEvent[] = [];
+    const report = await runSession({
+      backend: new CountingBackend("fail"),
+      store,
+      ...dirs,
+      selectorIds,
+      resume: "last",
+      emit: [(e) => events.push(e)],
+    });
+    expect(report.resumedFrom?.carriedMutants).toBe(0);
+    const reusing = events.find((e) => e.type === "warning" && e.code === "resume-reusing-run");
+    const message = reusing?.type === "warning" ? reusing.message : "";
+    expect(message).toContain(" 1 prior 'error' verdict(s) will be re-executed.");
+    expect(message).toContain(" 1 prior 'timeout-killed' verdict(s) will be re-executed:");
+  });
+
   test("R577 (M2): a resume with the reproduction rule re-runs a pre-rule kill and says so in its own words, not as a prior 'error' verdict", async () => {
     const dirs = await makeProject();
     const store = new ResultsStore(":memory:");
@@ -1813,6 +1842,40 @@ describe("runSession --resume (R47)", () => {
       expect(scoredSites.has(k)).toBe(true);
       expect(targetSites.has(k)).toBe(true);
     }
+  });
+
+  // Red: drop `batchCount` from the session's `coverage-split`, or send it always.
+  test("R1618: `coverage-split` has the number of batches, also on a resume; with one batch it has none", async () => {
+    const dirs = await makeProject({ secondFile: true });
+    const store = new ResultsStore(":memory:");
+    const counts = async (o: {
+      readonly maxGuardsPerBatch?: number;
+      readonly stopAt?: number;
+      readonly resume?: "last";
+    }) => {
+      const events: RunEvent[] = [];
+      await runSession({
+        backend: new CountingBackend("pass", undefined, o.stopAt),
+        store,
+        ...dirs,
+        selectorIds,
+        ...(o.maxGuardsPerBatch !== undefined ? { maxGuardsPerBatch: o.maxGuardsPerBatch } : {}),
+        ...(o.resume !== undefined ? { resume: o.resume } : {}),
+        emit: [(e) => events.push(e)],
+      });
+      return events.flatMap((e) =>
+        e.type === "coverage-split" ? [[e.batchIndex, e.batchCount]] : [],
+      );
+    };
+    expect(await counts({ maxGuardsPerBatch: 1, stopAt: 2 })).toEqual([
+      [0, 2],
+      [1, 2],
+    ]);
+    expect(await counts({ maxGuardsPerBatch: 1, resume: "last" })).toEqual([
+      [0, 2],
+      [1, 2],
+    ]);
+    expect(await counts({})).toEqual([[0, undefined]]);
   });
 
   test("R192 (second half): a batch with work left is deployed but its baseline is NOT re-run when nothing it measured changed", async () => {

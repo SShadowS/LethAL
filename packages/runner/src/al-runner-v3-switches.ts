@@ -24,6 +24,9 @@ export const V3_SWITCHES = {
     tag: "kill-check-alone",
     why: "a kill that the whole pair would not confirm can pass its check alone, and one that passes alone must be confirmed twice",
   },
+  LETHAL_V3_CHECK_BESIDE_REQUEST: {
+    why: "the same check of the same files for the same requests; no answer is used before its check has passed. Only a file changed and changed back within one check can differ (R1619)",
+  },
   LETHAL_V3_PREFETCH_STEPS: {
     why: "the rest is left out only after a confirmed kill; a survivor faces every codeunit",
   },
@@ -33,6 +36,7 @@ export const V3_SWITCHES = {
   },
   LETHAL_V3_UNIT_ORDER: { why: "order of whole blocks only (R1520)" },
   LETHAL_V3_EARLY_LAST_BLOCKS: { why: "order of whole blocks only (R1520)" },
+  LETHAL_V3_HANG_NEIGHBOURS_FIRST: { why: "order of whole blocks only (R1520, R1620)" },
   LETHAL_V3_LOOKAHEAD: { why: "order of whole blocks only (R1520)" },
   LETHAL_V3_KNOWN_HANGS: { why: "order of whole blocks only (R1520)" },
   LETHAL_V3_TEST_WINDOW_METHODS: { why: "test-only: cuts the windows elsewhere (R1520)" },
@@ -42,6 +46,10 @@ export const V3_SWITCHES = {
   LETHAL_V3_SPECULATE_BASELINE: { why: "how the baseline is made: the covering tests at most" },
   LETHAL_V3_SEQUENTIAL_SAMPLES: { why: "when the baseline's cross-check samples run" },
   LETHAL_V3_SAMPLE_PREFETCH: { why: "when the baseline's cross-check samples run" },
+  LETHAL_V3_FRESH_SERVE_SAMPLES: {
+    tag: "fresh-serve-samples",
+    why: "a weaker check of the baseline: a test that fails only in serve mode can stay failed, and its mutants survive (R1606)",
+  },
   LETHAL_V3_FRESH_PROBE: { why: "probes the build again instead of using the stored answer" },
   LETHAL_V3_PIN_FROM: {
     why: "names the pin the update gate judges a build by; the build's sha256 is in the key",
@@ -62,6 +70,7 @@ export const DEFAULT_VERDICT_SWITCHES: VerdictSwitchState = {
   LETHAL_V3_CARRY_WALK: false,
   LETHAL_V3_CARRY_SKIP: false,
   LETHAL_V3_KILL_CHECK_ALONE: false,
+  LETHAL_V3_FRESH_SERVE_SAMPLES: false,
 };
 
 /** ` <tag>` for each verdict switch that is not at its default, in the list's order; "" when all are. */

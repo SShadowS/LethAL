@@ -200,6 +200,7 @@ describe("R230: a twin after the first can be reader-marked, through the real re
       matched: [{ batchIndex: 0, mutantCode: second.mutantId, key, reason: "reader ruling" }],
       stale: [],
       contradicted: [],
+      notJudged: [],
       refused: [],
       judgedOn: { entries: 1, otherVersion: 0, notKnown: 1 },
     });
@@ -255,6 +256,7 @@ describe("R229: a trigger mutant can be reader-marked, through the real report p
       matched: [{ batchIndex: 0, mutantCode: target.mutantId, key, reason: "reader ruling" }],
       stale: [],
       contradicted: [],
+      notJudged: [],
       refused: [],
       judgedOn: { entries: 1, otherVersion: 0, notKnown: 1 },
     });
@@ -297,6 +299,7 @@ describe("R265: explain's markKey, written as a mark, marks that mutant and only
       matched: [{ batchIndex: 0, mutantCode: target.mutantId, key, reason: "reader ruling" }],
       stale: [],
       contradicted: [],
+      notJudged: [],
       refused: [],
       judgedOn: { entries: 1, otherVersion: 0, notKnown: 1 },
     });

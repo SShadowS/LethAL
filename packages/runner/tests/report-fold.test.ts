@@ -195,6 +195,60 @@ describe("foldEvents — mandatory events, throwing rather than defaulting", () 
     expect(() => foldEvents(STATICS, events)).toThrow(/session-finished/);
   });
 
+  test("R1606: the report names the baseline's cross-check samples when the session's end does, and only then", () => {
+    const start: RunEventInput[] = [
+      {
+        type: "mutation-set-generated",
+        siteCount: 0,
+        deployedCount: 0,
+        hangCapableCount: 0,
+        totalFiles: 1,
+        instrumentableFiles: 1,
+        notInstrumentedFiles: [],
+        declarativeSiteFiles: [],
+        preprocExcludedFiles: [],
+        excludedByOnly: 0,
+        excludedByExclude: 0,
+        excludedByOperator: 0,
+      },
+      { type: "baseline-batch-finished", batchIndex: 0, verdicts: [] },
+    ];
+    const baselineCrossChecks = [{ compiledTwice: ["Codeunit1"], secondRunOnly: ["Codeunit2"] }];
+    const of = (end: RunEventInput) => buildReport(STATICS, seq([...start, end]));
+    expect(
+      of({ type: "session-finished", elapsedMs: 10, baselineCrossChecks }).baselineCrossChecks,
+    ).toEqual(baselineCrossChecks);
+    expect(of({ type: "session-finished", elapsedMs: 10 })).not.toHaveProperty(
+      "baselineCrossChecks",
+    );
+    // R1606: what the samples with a second run only do not show. Red: leave the sentence out, or print it always.
+    const lineOf = (check: object) =>
+      renderConsole(
+        of({
+          type: "session-finished",
+          elapsedMs: 10,
+          baselineCrossChecks: [{ compiledTwice: ["Codeunit1"], secondRunOnly: [], ...check }],
+        }),
+      )
+        .split("\n")
+        .find((l) => l.startsWith("Baseline cross-check: "));
+    const unseen = (n: number) =>
+      `Those ${n} ran both times in al-runner's serve mode. If a test of theirs answers otherwise in its one-shot mode, this check did not see it, and a mutant that only such a test kills can read survived (R1606).`;
+    const secondRunOnly = ["Codeunit2", "Codeunit3"];
+    expect(lineOf({ secondRunOnly })).toEndWith(
+      `2 other(s) with a second run only (LETHAL_V3_FRESH_SERVE_SAMPLES). ${unseen(2)}`,
+    );
+    expect(lineOf({})).toEndWith("(LETHAL_V3_FRESH_SERVE_SAMPLES).");
+    // The baseline that is used then comes from processes of their own.
+    expect(lineOf({ secondRunOnly, dropped: true })).not.toContain("serve mode");
+    // The switch is on and this run made no such baseline. Red: say nothing then.
+    const none = of({ type: "session-finished", elapsedMs: 10 });
+    const said = (r: SessionReport) =>
+      renderConsole(r).includes("this run has no check of whole test codeunits to list");
+    expect(said({ ...none, v3Settings: { v3FreshServeSamples: true } })).toBe(true);
+    expect(said({ ...none, v3Settings: {} })).toBe(false);
+  });
+
   test("accepts the quarantined path instead of baseline-batch-finished", () => {
     const events = seq([
       {
@@ -1086,6 +1140,15 @@ describe("foldEvents, R231: unplaceable mutants are qualified by batch", () => {
       unplaceableCount: 1,
       unplaceableMutants: ["M0001"],
     });
+    // R1617: only a row that reads no-coverage at the end is in the list.
+    const row = (batchIndex: number): RunEventInput => ({
+      type: "mutant-scored",
+      mutant: mutant("M0001"),
+      verdict: "no-coverage",
+      batchIndex,
+      durationMs: 0,
+      coveringTests: [],
+    });
     const [generated] = baseEvents();
     if (generated === undefined) throw new Error("baseEvents is empty");
     const folded = foldEvents(
@@ -1094,8 +1157,10 @@ describe("foldEvents, R231: unplaceable mutants are qualified by batch", () => {
         generated,
         { type: "baseline-batch-finished", batchIndex: 0, verdicts: pass },
         split(0),
+        row(0),
         { type: "baseline-batch-finished", batchIndex: 1, verdicts: pass },
         split(1),
+        row(1),
         { type: "session-finished", elapsedMs: 1 },
       ]),
     );

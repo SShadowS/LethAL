@@ -30,7 +30,7 @@ import { type V3UnitOrder, orderUnitsCostliestFirst } from "../src/parallel-queu
 import type { SessionReport } from "../src/report";
 import { ResultsStore } from "../src/store";
 import { removeScratchDirs } from "./helpers/scratch";
-import { A, CU, cleanRigs, lanesRig } from "./helpers/v3-lanes-rig";
+import { A, B, CU, TIMEOUT_1S, cleanRigs, laneBaseline, lanesRig } from "./helpers/v3-lanes-rig";
 
 const ticks = async (n: number) => {
   for (let i = 0; i < n; i++) await new Promise<void>((r) => setImmediate(r));
@@ -216,6 +216,8 @@ interface Script {
   slowT1OnP2?: boolean;
   /** R1447: the procedures that both tests cover (default P1 to P3). */
   procs?: readonly string[];
+  /** R1620: T1 covers these procedures only (T2 covers all of `procs`). */
+  t1Procs?: readonly string[];
   /** R1447: what each baseline test measures (default 5 ms). */
   testMs?: number;
 }
@@ -296,7 +298,8 @@ class ParStub implements ExecutionBackend {
     const t1 = r.method === "T1";
     const ms = split && t1 ? 500 : (this.script.testMs ?? 5);
     const all = this.script.procs ?? ["P1", "P2", "P3"];
-    const procs = !split ? all : t1 ? ["P2"] : ["P1", "P3"];
+    const whole = t1 ? (this.script.t1Procs ?? all) : all;
+    const procs = !split ? whole : t1 ? ["P2"] : ["P1", "P3"];
     return {
       ref: r,
       outcome: "pass",
@@ -595,6 +598,13 @@ describe("R1447: costliest first in a batch's last window only, through a sessio
       pack?: (p1: number) => { cap: number; entries: number };
       /** R1463: one mutant of this procedure hung in an earlier run (600 s); `changed`: its code changed since (another hash). */
       hang?: { proc: string; changed?: boolean };
+      /** R1620: the switch is on, and once a block of these procedures is prefetched its first mutant hangs in T1. */
+      hangsNow?: readonly string[];
+      /** R1620: T1 covers these procedures only. */
+      t1Procs?: readonly string[];
+      /** R1620: the time-outs that close the daemon in a procedure's prefetch. */
+      closes?: Readonly<Record<string, number>>;
+      store?: ResultsStore;
     } = {},
   ) {
     const target = targetOf(sizes);
@@ -607,7 +617,11 @@ describe("R1447: costliest first in a batch's last window only, through a sessio
     }
     // A file is never split, so with one guard a batch each file is a batch.
     const cfg = { ...config, ...(o.secondFile === true ? { maxGuardsPerBatch: 1 } : {}) };
-    const first = await session(root, new ParStub({ procs }), cfg, one);
+    const script: Script = {
+      procs,
+      ...(o.t1Procs !== undefined ? { t1Procs: o.t1Procs } : {}),
+    };
+    const first = await session(root, new ParStub(script), cfg, one);
     const procOf = new Map(
       first.mutants
         .filter((m) => m.file.includes("SandboxLogic")) // ids start again in each batch
@@ -616,7 +630,7 @@ describe("R1447: costliest first in a batch's last window only, through a sessio
     const count = (p: string): number => [...procOf.values()].filter((v) => v === p).length;
     const stub = new ParStub({
       procOf,
-      procs,
+      ...script,
       ...(o.testMs !== undefined ? { testMs: o.testMs } : {}),
     });
     stub.unitOrderValue = o.order ?? "costliest-last-window";
@@ -645,6 +659,17 @@ describe("R1447: costliest first in a batch's last window only, through a sessio
     if (firstWindow !== undefined)
       stub.windowMethods = firstWindow.reduce((n, p) => n + count(p), 0) + (o.moreMutants ?? 0);
     const { calls } = splitOwner(stub);
+    const { hangsNow, closes } = o;
+    if (hangsNow !== undefined)
+      Object.assign(stub, {
+        // as the backend: a lane knows the hangs of its last prefetch only
+        hangingNow: () =>
+          [0, 1].flatMap((lane) => {
+            const ids = calls.filter((c) => c.lane === lane).at(-1)?.ids ?? [];
+            const id = ids.find((x) => hangsNow.includes(procOf.get(x) ?? ""));
+            return id === undefined ? [] : [[id, new Set(["codeunit79100.t1"])] as const];
+          }),
+      });
     const pack = o.pack?.(count("P1"));
     if (pack !== undefined)
       Object.assign(stub, {
@@ -653,13 +678,31 @@ describe("R1447: costliest first in a batch's last window only, through a sessio
       });
     const earlyLines: string[] = [];
     const lines: { text: string; callsBefore: number }[] = [];
+    const neighbourLines: string[] = [];
     const warn = spyOn(console, "warn").mockImplementation((m: unknown) => {
       const text = String(m);
       if (text.includes("unit order costliest-last-window"))
         lines.push({ text, callsBefore: calls.length });
       if (text.includes("early last blocks")) earlyLines.push(text);
+      if (text.includes("hang neighbours first")) neighbourLines.push(text);
     });
-    const store = new ResultsStore(":memory:");
+    const store = o.store ?? new ResultsStore(":memory:");
+    if (closes !== undefined) {
+      const lanes = stub.lanes.bind(stub);
+      stub.lanes = (k: number) => {
+        const views = lanes(k) as ParView[];
+        for (const v of views) {
+          const was = v.prefetchHook;
+          v.prefetchHook = async (ids) => {
+            await was?.(ids);
+            const times = closes[procOf.get(ids[0] ?? "") ?? ""] ?? 0;
+            for (let i = 0; i < times; i++)
+              stub.closeSink?.({ lane: v.laneIndex, reason: "timeout", phase: "prefetch" });
+          };
+        }
+        return views;
+      };
+    }
     if (o.failAt !== undefined) {
       const lanes = stub.lanes.bind(stub);
       stub.lanes = (k: number) => {
@@ -692,10 +735,22 @@ describe("R1447: costliest first in a batch's last window only, through a sessio
       packs: calls.map((c) => [...new Set(c.ids.map((id) => procOf.get(id)))].join("+")),
       lines,
       earlyLines,
+      neighbourLines,
       report,
       error,
       count,
       procOf,
+      churn: events.filter((e) => e.type === "warning" && e.code === "al-runner-v3-daemon-churn")
+        .length,
+      /** R1620: the same project again on `o.store`, resumed from this run, with no hang and no close. */
+      resume: async () => {
+        if (o.store === undefined) throw new Error("resume needs a store");
+        return session(root, new ParStub({ procOf, ...script }), {
+          ...cfg,
+          store: o.store,
+          resume: "last",
+        });
+      },
       scored: scoredOrder(events),
       manifest: scoredOrder(one),
     };
@@ -845,6 +900,170 @@ describe("R1447: costliest first in a batch's last window only, through a sessio
     expect(r.lines[0]?.text).toContain(
       "; known hangs: 1 read from run 7 (ended 2026-12-16 10:00:00) of /earlier/lethal.sqlite, 1 in this last window (R1463) (R1447; the default since R1468, LETHAL_V3_UNIT_ORDER=manifest turns it off)",
     );
+  });
+
+  describe("R1620: LETHAL_V3_HANG_NEIGHBOURS_FIRST", () => {
+    // By cost the last window's order is P3, P4, P5, P6, P7. T1 covers its dearest and its cheapest block.
+    const sizes = [1, 20, 9, 7, 6, 5, 1];
+    const t1Procs = ["P1", "P2", "P3", "P7"];
+    const byCost = ["P1", "P2", "P3", "P4", "P5", "P6", "P7"];
+
+    // Red: leave `pickNext` out of the queue's call; drop the file or the test from the question.
+    test("once a mutant hangs, the cheap block of its file that the same test covers goes next; records and verdicts stay", async () => {
+      const off = await run(sizes, ["P1", "P2"], {}, { t1Procs });
+      expect(off.lines[0]?.text).toContain("in force, the 5 blocks of the last of 2 windows");
+      expect(off.order).toEqual(byCost); // the premise: P7 is last
+      expect(off.neighbourLines).toEqual([]);
+      const on = await run(sizes, ["P1", "P2"], {}, { t1Procs, hangsNow: ["P3"] });
+      expect(on.order).toEqual(["P1", "P2", "P3", "P7", "P4", "P5", "P6"]);
+      expect(on.scored).toEqual(on.manifest);
+      expect(verdicts(on.report)).toEqual(verdicts(off.report));
+      expect(on.neighbourLines).toHaveLength(1);
+      expect(on.neighbourLines[0]).toContain("batch 1: 1 blocks of the last window went out");
+      const none = await run(sizes, ["P1", "P2"], {}, { t1Procs, hangsNow: [] });
+      expect(none.order).toEqual(byCost);
+      expect(none.neighbourLines[0]).toContain("batch 1: 0 blocks");
+    });
+
+    // Red: ask only what hangs now: the lane that took P6 has forgotten P3's hang, and P7 stays last.
+    test("one hang moves all its neighbours, also after the lane has gone on to a block that does not hang", async () => {
+      const two = [...t1Procs, "P6"];
+      const six = [1, 20, 8, 7, 6, 2, 1];
+      const off = await run(six, ["P1", "P2"], {}, { t1Procs: two });
+      expect(off.lines[0]?.text).toContain("in force, the 5 blocks of the last of 2 windows");
+      expect(off.order).toEqual(byCost);
+      const on = await run(six, ["P1", "P2"], {}, { t1Procs: two, hangsNow: ["P3"] });
+      expect(on.order).toEqual(["P1", "P2", "P3", "P6", "P7", "P4", "P5"]);
+    });
+
+    // Red: drop the last-window condition.
+    test("a hang moves nothing in the window before, nor where the last window's order is off", async () => {
+      // P1 hangs at once, and T1 covers P4 of the same first window, but not P3
+      const first = ["P1", "P2", "P3", "P4"];
+      const all = { t1Procs: ["P1", "P2", "P4"], hangsNow: ["P1"] };
+      const r = await run([1, 8, 8, 2, 9, 2, 1], first, {}, all);
+      expect(r.lines[0]?.text).toContain("in force, the 2 blocks of the last of 2 windows");
+      expect(r.order).toEqual(byCost);
+      const o = { t1Procs, hangsNow: ["P3"], order: "manifest" as const };
+      const manifest = await run(sizes, ["P1", "P2"], {}, o);
+      expect(manifest.order).toEqual(byCost); // here also the manifest order
+      expect(manifest.neighbourLines).toEqual([]);
+    });
+
+    // Red: drop `alone` from the pack's question.
+    test("each block that a hang points at goes alone in its request", async () => {
+      const pack = (p1: number) => ({ cap: 100 * p1, entries: 1 });
+      const two = [1, 20, 1, 1, 1, 1];
+      const t1 = ["P1", "P2", "P3", "P6"];
+      const off = await run(two, ["P1", "P2"], {}, { t1Procs: t1, pack });
+      // the premise: they fit in one request (P6 costs more than P4 and P5: two tests cover it)
+      expect(off.packs).toEqual(["P1+P2", "P3+P6+P4+P5"]);
+      const on = await run(two, ["P1", "P2"], {}, { t1Procs: t1, pack, hangsNow: ["P2"] });
+      expect(on.packs).toEqual(["P1+P2", "P3", "P6", "P4+P5"]);
+      expect(on.scored).toEqual(on.manifest);
+      // Red: do not mark the known hang: P6, which may hang too, joins it in one request.
+      const known = { t1Procs: ["P1", "P2", "P6"], pack, hangsNow: ["P2"], hang: { proc: "P4" } };
+      const both = await run(two, ["P1", "P2"], {}, known);
+      expect(both.packs).toEqual(["P1+P2", "P4", "P6", "P3+P5"]);
+    });
+
+    // Red: drop the known hang from `pickNext`.
+    test("a block with a known hang keeps its turn; the block that a new hang points at comes after it", async () => {
+      const t1 = ["P1", "P2", "P7"];
+      const now = await run(sizes, ["P1", "P2"], {}, { t1Procs: t1, hangsNow: ["P1"] });
+      expect(now.order).toEqual(["P1", "P2", "P7", "P3", "P4", "P5", "P6"]);
+      const both = { t1Procs: t1, hangsNow: ["P1"], hang: { proc: "P5" } };
+      const r = await run(sizes, ["P1", "P2"], {}, both);
+      expect(r.order).toEqual(["P1", "P2", "P5", "P7", "P3", "P4", "P6"]);
+    });
+
+    // Red: ask for a neighbour in the window before too and follow it there, or leave the early block in the last window.
+    test("with the early last blocks: the early block goes first in the window before, and a hang moves only what is left of the last", async () => {
+      const seven = [1, 14, 1, 14, 1, 9, 3]; // three windows: P1 and P2, P3 and P4, and the rest
+      const o = { early: true, t1Procs: ["P1", "P2", "P3", "P4", "P5", "P6"] };
+      const early = await run(seven, ["P1", "P2"], {}, o);
+      expect(early.earlyLines[0]).toContain("batch 1: 1 of the 3 blocks of the last window");
+      expect(early.order).toEqual(["P1", "P2", "P6", "P3", "P4", "P7", "P5"]);
+      // a hang before the early block goes out, and a hang in the early block itself: P5 is near both
+      for (const proc of ["P1", "P6"]) {
+        const both = await run(seven, ["P1", "P2"], {}, { ...o, hangsNow: [proc] });
+        expect(both.order).toEqual(["P1", "P2", "P6", "P3", "P4", "P5", "P7"]);
+        expect(both.scored).toEqual(both.manifest);
+        expect(verdicts(both.report)).toEqual(verdicts(early.report));
+      }
+    });
+
+    // Red: make the switch hide the closes from the guard, or let the resume skip what was left out.
+    test("with the switch the stop for repeated closes still comes at the tenth close in a neighbour, not before, and the run can be resumed", async () => {
+      const o = { t1Procs, hangsNow: ["P3"] };
+      const nine = await run(sizes, ["P1", "P2"], {}, { ...o, closes: { P3: 9, P7: 9 } });
+      expect(nine.churn).toBe(0);
+      expect(nine.scored).toEqual(nine.manifest);
+      const store = new ResultsStore(":memory:");
+      const ten = await run(sizes, ["P1", "P2"], {}, { ...o, closes: { P3: 9, P7: 10 }, store });
+      expect(ten.churn).toBe(1);
+      expect(ten.error).toBeUndefined();
+      expect(ten.scored.length).toBeGreaterThan(0);
+      expect(ten.scored.length).toBeLessThan(ten.manifest.length);
+      const resumed = await ten.resume();
+      expect(verdicts(resumed)).toEqual(verdicts(nine.report));
+    });
+
+    // Red: return `undefined`, or read it with the switch off.
+    test("the backend names the mutant that hangs and the test, from its prefetch until the lane's next one", async () => {
+      const name = "LETHAL_V3_HANG_NEIGHBOURS_FIRST";
+      const was = process.env[name];
+      const order = "LETHAL_V3_UNIT_ORDER";
+      const orderWas = process.env[order];
+      Reflect.deleteProperty(process.env, order);
+      const hanging = async () => {
+        const r = await lanesRig({
+          lanes: 2,
+          rows: (m) => [
+            { method: "A", status: "pass" },
+            m === "M0002"
+              ? { method: "B", status: "error", notRun: true, message: TIMEOUT_1S }
+              : { method: "B", status: "pass" },
+          ],
+        });
+        await laneBaseline(r);
+        const plans = ["M0001", "M0002"].map((mutantId) => ({ mutantId, refs: [A, B] }));
+        const now = () => r.b.hangingNow()?.map(([id, tests]) => [id, ...tests]);
+        const before = now();
+        await r.b.prefetchMutants(plans, { batchPlans: plans });
+        const hung = now();
+        await r.b.prefetchMutants(plans.slice(0, 1), { batchPlans: plans });
+        return { before, hung, after: now() };
+      };
+      try {
+        process.env[name] = "1";
+        const hung = [["M0002", `codeunit${CU}.b`]];
+        expect(await hanging()).toEqual({ before: [], hung, after: [] });
+        // Red: leave out the line, or print it also where the order is in force.
+        const said: string[] = [];
+        const warn = spyOn(console, "warn").mockImplementation((m: unknown) => {
+          if (String(m).includes("no block goes out earlier (R1620)")) said.push(String(m));
+        });
+        try {
+          await lanesRig({ lanes: 2 });
+          expect(said).toEqual([]);
+          process.env[order] = "manifest";
+          await lanesRig({ lanes: 2 });
+          expect(said).toHaveLength(1);
+        } finally {
+          warn.mockRestore();
+          Reflect.deleteProperty(process.env, order);
+        }
+        Reflect.deleteProperty(process.env, name);
+        const off = { before: undefined, hung: undefined, after: undefined };
+        expect(await hanging()).toEqual(off);
+      } finally {
+        if (orderWas !== undefined) process.env[order] = orderWas;
+        if (was === undefined) Reflect.deleteProperty(process.env, name);
+        else process.env[name] = was;
+        await cleanRigs();
+      }
+    });
   });
 
   test("R1463: a known hang whose code changed since (another hash) matches nothing and moves nothing", async () => {

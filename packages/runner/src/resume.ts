@@ -162,6 +162,8 @@ export interface ResumeIndex {
   readonly ambiguousKeys: number;
   /** Rows whose verdict is not carryable (today: `error`), and which will be re-executed. */
   readonly nonCarryableRows: number;
+  /** R1615: `timeout-killed` rows NOT carried because this session may not stop sessions (R53), counted apart for the same reason as below. */
+  readonly timeoutKilledRows: number;
   /** R1565: `known-survivor` rows, counted apart so the warning never calls them 'error' verdicts. */
   readonly knownSurvivorRows: number;
   /**
@@ -269,6 +271,7 @@ export function buildResumeIndex(
   const strandedKeys = new Set<string>();
   let ambiguousKeys = 0;
   let nonCarryableRows = 0;
+  let timeoutKilledRows = 0;
   let knownSurvivorRows = 0;
   let unreproducedKills = 0;
   let degradedWindowRows = 0;
@@ -297,6 +300,7 @@ export function buildResumeIndex(
       // R577 (M2): counted under its own words, never as a prior 'error' verdict.
       if (unreproducedKill(row)) unreproducedKills += 1;
       else if (row.verdict === "known-survivor") knownSurvivorRows += 1;
+      else if (row.verdict === "timeout-killed") timeoutKilledRows += 1;
       else nonCarryableRows += 1;
       continue;
     }
@@ -306,6 +310,7 @@ export function buildResumeIndex(
     carryable,
     ambiguousKeys,
     nonCarryableRows,
+    timeoutKilledRows,
     knownSurvivorRows,
     unreproducedKills,
     strandedKeys,
@@ -513,6 +518,8 @@ export interface SessionFingerprintInput {
   readonly v3CarrySkipOff?: true;
   /** R1453: `LETHAL_V3_KILL_CHECK_ALONE=1`. Only when on, so every default digest is unchanged. */
   readonly v3KillCheckAlone?: true;
+  /** R1606: `LETHAL_V3_FRESH_SERVE_SAMPLES=1`. Only when on, so every default digest is unchanged. */
+  readonly v3FreshServeSamples?: true;
   /** PR-472: bcdev's fixed test order, the default since R1412. Absent in a run with the kill ledger and on every other backend. */
   readonly killLedgerOff?: true;
   /** PR-466: `--tier-slowdown-stop`. Only when on, so every default digest is unchanged. */
@@ -620,6 +627,7 @@ export function sessionFingerprint(input: SessionFingerprintInput): string {
     ...(input.v3CarryWalkOff === true ? { v3CarryWalkOff: true } : {}), // PR-340
     ...(input.v3CarrySkipOff === true ? { v3CarrySkipOff: true } : {}), // PR-410
     ...(input.v3KillCheckAlone === true ? { v3KillCheckAlone: true } : {}), // R1453
+    ...(input.v3FreshServeSamples === true ? { v3FreshServeSamples: true } : {}), // R1606
     ...(input.killLedgerOff === true ? { killLedgerOff: true } : {}), // PR-472
     ...(input.tierSlowdownStop === true ? { tierSlowdownStop: true } : {}), // PR-466
     ...(input.hybrid !== undefined ? { hybrid: input.hybrid } : {}), // PR-556

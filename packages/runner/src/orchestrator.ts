@@ -71,12 +71,14 @@ import {
   AlRunnerV3ServeFallbackWarmupError,
   CARRY_SKIP_ENV,
   CARRY_WALK_ENV,
+  FRESH_SERVE_SAMPLES_ENV,
   KILL_CHECK_ALONE_ENV,
   KILL_CHECK_INCOMPLETE,
   REACH_PRUNE_ENV,
   UNIT_ORDER_ENV,
   V3_SINGLEINSTANCE_NOTE,
   readCarrySkip,
+  readFreshServeSamples,
   readKillCheckAlone,
   refusedReachedNoteOf,
 } from "./al-runner-v3-backend";
@@ -503,6 +505,7 @@ import {
   type V3UnitOrder,
   asParallelOwner,
   lanesNotice,
+  nextHangNeighbour,
   orderUnitsCostliestFirst,
   runScopeQueue,
   splitBackend,
@@ -617,6 +620,7 @@ import {
   testKeyOf,
   testsReachingTrigger,
   twinSitesOf,
+  unplaceableWarning,
   unreachedTables,
 } from "./selection";
 import type {
@@ -2088,19 +2092,22 @@ export async function generateMutationSet(
       `[lethal] dropped ${nonExecutableSites} matched site(s) that are not inside executable AL (declarative page/report properties, which parse as the same expression shapes statements do). They cannot be wrapped and are not mutants: ${where.join(", ")}.`,
     );
   }
-  if (excludedByOnly > 0) {
-    // R221: NAME the flag that actually narrowed. One counter serves both because both mean the
-    // same thing to a reader of the score -- this file contributed no mutants because the caller
+  const leftOut = excludedByOnly + excludedByExclude;
+  if (leftOut > 0) {
+    // R221: NAME the flag that actually narrowed. The figures are the SUM of the two counters (R1615): both mean
+    // the same thing to a reader of the score -- this file contributed no mutants because the caller
     // said so -- but a message crediting `--only` for an `--exclude` narrowing would send someone
     // looking at the wrong flag, and the whole point of the sentence is to say why the score is
     // not a project score.
     const usedOnly = (options.only ?? []).length > 0;
     const usedExclude = (options.exclude ?? []).length > 0;
+    // `options.exclude` holds the config's `exclude` list too (`resolveExclude`), so the text names both (R1615).
+    const exclude = '--exclude (or "exclude" in the config)';
     const flag =
-      usedOnly && usedExclude ? "--only with --exclude" : usedExclude ? "--exclude" : "--only";
+      usedOnly && usedExclude ? `--only with ${exclude}` : usedExclude ? exclude : "--only";
     warn(
       "only-narrowed-run",
-      `[lethal] ${flag} narrowed this run to ${entries.length - excludedByOnly}/${entries.length} .al file(s); ${excludedByOnly} file(s) contributed no mutants. The score below covers the narrowed set ONLY — it is not a project score.`,
+      `[lethal] ${flag} narrowed this run to ${entries.length - leftOut}/${entries.length} .al file(s); ${leftOut} file(s) contributed no mutants. The score below covers the narrowed set ONLY — it is not a project score.`,
     );
   }
   if (admittedOperators !== undefined) {
@@ -5614,7 +5621,7 @@ export class LeaseSession {
         this.d.emit({
           type: "warning",
           code: "lease-marker-foreign",
-          message: `[lethal] session ended with a non-idle operation marker (opKind ${status.opKind}, opAttemptId ${status.opAttemptId}, opSeq ${status.opSeq}) that belongs to ANOTHER session — RenewLease answered renewed:false, so our lease had already been taken over and this marker is not ours to quarantine. No durable container-needs-recycle recorded; the container is healthy and the other session owns it.`,
+          message: `[lethal] session ended with a non-idle operation marker (opKind ${status.opKind}, opAttemptId ${status.opAttemptId}, opSeq ${status.opSeq}) that belongs to ANOTHER session — RenewLease answered renewed:false, so our lease had already been taken over and this marker is not ours to quarantine. This check records no container recycle for it.`,
         });
         return;
       }
@@ -6803,6 +6810,8 @@ function resolveResume(
     if (carriedKillerRef(v, sessionTests) === undefined) noSeed += 1;
     else seeds += 1;
   }
+  // R1617: these are in `carryable`, and `carriedVerdictFor` never carries them.
+  const derivedAgain = [...index.carryable.values()].filter(isDerivedAgain).length;
   emit({
     type: "warning",
     code: "resume-reusing-run",
@@ -6810,7 +6819,7 @@ function resolveResume(
       restart !== undefined
         ? // PR-456: the restart wording. The numbers are CEILINGS: a survivor carries only when its batch's fresh baseline equals the prior run's.
           `[lethal] --resume: reusing run ${priorRunId} across a server restart that lost the database (generation ${restart.priorGeneration} -> ${restart.generation}, database ${restart.priorDatabaseId} -> ${restart.databaseId}) — at most ${[...index.carryable.values()].filter((v) => v.verdict === "survived").length} survivor(s) may be carried, each only when its batch's fresh baseline equals the baseline run ${priorRunId} measured for the same instrumented source. ${[...index.carryable.values()].filter((v) => v.verdict === "killed" || v.verdict === "timeout-killed").length} prior kill(s) are NOT carried: they are re-run${ledgerFlag?.killLedgerOff === true ? " in the fixed test order" : ", and the prior killer is tried first (an ordering hint only; R197)"}. Every batch is deployed and baselined fresh, and no baseline is reused (PR-456).`
-        : `[lethal] --resume: reusing run ${priorRunId} — ${index.carryable.size} mutant verdict(s) may be carried without re-executing.`
+        : `[lethal] --resume: reusing run ${priorRunId} — ${index.carryable.size} mutant verdict(s) may be carried without re-executing${derivedAgain > 0 ? `, except the ${derivedAgain} of them for which no test ran there: those are derived again (R621)` : ""}.`
     }${
       // PR-456: in restart mode no kill is carried (the head above already says they are re-run and seeded).
       // R1412: in the fixed order (bcdev's default) there is no ledger to seed, so nothing is said of one.
@@ -6832,6 +6841,10 @@ function resolveResume(
     }${
       index.nonCarryableRows > 0
         ? ` ${index.nonCarryableRows} prior 'error' verdict(s) will be re-executed.`
+        : ""
+    }${
+      index.timeoutKilledRows > 0
+        ? ` ${index.timeoutKilledRows} prior 'timeout-killed' verdict(s) will be re-executed: without --stop-hung-sessions none is carried (R53).`
         : ""
     }${
       index.knownSurvivorRows > 0
@@ -8682,7 +8695,7 @@ async function scoreBatch(scope: BatchScope, input: ScoreBatchInput): Promise<Sc
         emit({
           type: "warning",
           code: "resume-baseline-reused",
-          message: `[lethal] --resume: batch ${batchIdx}'s baseline was not re-run. Its instrumented source and the published test app hash the same as run ${reused.runId}'s batch ${reused.batchIndex}, so that run's ${reused.baseline.length} baseline verdict(s), coverage and durations are reused (R192). ${backend.recheckReusedBaseline !== undefined && backend.resumeRunsBaseline === true ? "Re-checked on this session's daemon: every test's outcome (but not of a test left out at its time limit, R1433), and three codeunits' coverage (PR-21); a test that flips only sometimes can pass that check." : "Not re-checked: the environment's DATA, which a re-run baseline would have observed; a test that has gone red since is not detected here."} A timeout is confirmed unmutated, with R53's 2x margin, before it is scored (R514).`,
+          message: `[lethal] --resume: batch ${batchIdx}'s baseline was not re-run. Its instrumented source and the published test app hash the same as run ${reused.runId}'s batch ${reused.batchIndex}, so that run's ${reused.baseline.length} baseline verdict(s), coverage and durations are reused (R192). ${backend.recheckReusedBaseline !== undefined && backend.resumeRunsBaseline === true ? "Re-checked on this session's daemon: every test's outcome (but not of a test left out at its time limit, R1433) and, unless coverage is off, the coverage of up to three codeunits (PR-21); a test that flips only sometimes can pass that check." : "Not re-checked: the environment's DATA, which a re-run baseline would have observed; a test that has gone red since is not detected here."} A timeout is confirmed unmutated, with R53's 2x margin, before it is scored (R514).`,
         });
         for (const saved of reused.baseline) {
           // R-236c: the scan outranks the snapshot. A refused test's stored verdict (a pass from a
@@ -10065,6 +10078,7 @@ async function runSessionBody(
     [CARRY_WALK_ENV]: !carryWalk,
     [CARRY_SKIP_ENV]: !carrySkip,
     [KILL_CHECK_ALONE_ENV]: readKillCheckAlone(),
+    [FRESH_SERVE_SAMPLES_ENV]: readFreshServeSamples(),
   };
   reachTrace?.start();
   const caps = cfg.backend.capabilities();
@@ -11127,11 +11141,15 @@ async function runSessionBody(
   // PR-340: the carry-walk knob is in the digest only when OFF on al-runner-v3 (default on), so a walk-on
   // run keeps every digest; the same digest with the knob the other way names the store a change must refuse.
   const carryApplies = isLocalRunner(caps.kind);
-  // R1453: `LETHAL_V3_KILL_CHECK_ALONE`: in every digest of the run, and in its settings, only when on.
-  const killCheckAlone =
-    carryApplies && verdictSwitches[KILL_CHECK_ALONE_ENV]
+  // R1453, R1606: the opt-in switches: in every digest of the run, and in its settings, only when on.
+  const v3OptIns = {
+    ...(carryApplies && verdictSwitches[KILL_CHECK_ALONE_ENV]
       ? { v3KillCheckAlone: true as const }
-      : {};
+      : {}),
+    ...(carryApplies && verdictSwitches[FRESH_SERVE_SAMPLES_ENV]
+      ? { v3FreshServeSamples: true as const }
+      : {}),
+  };
   // PR-347: `refusedCutTail` (PR-297) is on unless `false`; the key is in the digest only when on. A backend with no such
   // getter (every other backend) has `undefined` here and never gets the key or the cross-flag search.
   const cutTailOn = cfg.backend.refusedCutTail === true;
@@ -11146,7 +11164,7 @@ async function runSessionBody(
   ) =>
     sessionFingerprint({
       ...fingerprintBase,
-      ...killCheckAlone,
+      ...v3OptIns,
       ...(ledgerOff ? { killLedgerOff: true as const } : {}), // PR-472
       ...(slowdownStop ? { tierSlowdownStop: true as const } : {}), // PR-466
       ...(cutTail ? { v3RefusedCutTail: true as const } : {}), // PR-297
@@ -11184,7 +11202,7 @@ async function runSessionBody(
           ...(reachPrune ? { v3ReachPrune: true } : {}),
           ...(!carryWalk ? { v3CarryWalkOff: true } : {}),
           ...(!carrySkip ? { v3CarrySkipOff: true } : {}),
-          ...killCheckAlone,
+          ...v3OptIns,
           ...(ledgerOffOn ? { killLedgerOff: true } : {}),
         }
       : undefined;
@@ -11198,7 +11216,7 @@ async function runSessionBody(
     resolvedOperators === undefined
       ? sessionFingerprint({
           ...fingerprintBase,
-          ...killCheckAlone,
+          ...v3OptIns,
           ...(cutTailOn ? { v3RefusedCutTail: true as const } : {}),
           ...(reachPrune ? { v3ReachPrune: true as const } : {}),
           ...(carryApplies && !carryWalk ? { v3CarryWalkOff: true as const } : {}),
@@ -11799,7 +11817,7 @@ async function runSessionBody(
       emit({
         type: "warning",
         code: "resume-numbering-unchanged",
-        message: `[lethal] --resume: run ${resolvedResume.runId} numbered this scope exactly as this session does (the same numbering digest, ${union.size} hidden tuple(s) and twin sites), so mutants sharing a tuple with a site neither run numbered may carry (PR-505; R307 still applies to history and equivalence marks).`,
+        message: `[lethal] --resume: run ${resolvedResume.runId} numbered this scope exactly as this session does (the same numbering digest, ${union.size} hidden tuple(s) and twin sites), so mutants sharing a tuple with a site neither run numbered may carry (PR-505; R307 still applies to equivalence marks).`,
       });
     }
     resumeState = {
@@ -12130,7 +12148,7 @@ async function runSessionBody(
       type: "warning",
       code: "kill-ledger-on" satisfies Caveat,
       message:
-        "--kill-ledger is on: a procedure's earlier killers run first, so the order of a mutant's tests depends on earlier kills. That can put a test ahead of another test of its own codeunit whose leftover state it needs to fail, and the mutant is then reported as survived (R1412). Verdicts may differ from the default in either direction. History, --resume and snapshots are not shared with a default run.",
+        "--kill-ledger is on: a procedure's earlier killers run first, so the order of a mutant's tests depends on earlier kills. That can put a test ahead of another test of its own codeunit whose leftover state it needs to fail, and the mutant is then reported as survived (R1412). Verdicts may differ from the default in either direction. --resume and stored baselines are not shared with a default run.",
     });
   }
   emit({ type: "phase-left", phase: "generate", elapsedMs: generateMutationSetMs });
@@ -13151,7 +13169,7 @@ async function runSessionBody(
         emit({
           type: "warning",
           code: "compile-isolation-result",
-          message: `[lethal] batch ${batchIdx}: isolation used ${plan.compiles} of ${MAX_ISOLATION_COMPILES} compile-only runs: ${plan.kind === "isolated" ? plan.culprits : 0} culprit(s), ${plan.kind === "isolated" ? plan.grouped : 0} in pairs, ${plan.kind === "isolated" ? plan.unresolved.length : 0} unresolved`,
+          message: `[lethal] batch ${batchIdx}: isolation used ${plan.compiles} of ${MAX_ISOLATION_COMPILES} compile-only runs: ${plan.kind === "isolated" ? `${plan.culprits} culprit(s), ${plan.grouped} in pairs, ${plan.unresolved.length} unresolved` : "it found no mutant to blame, so none was taken out (each row's note says why)"}`,
         });
         // R734 A3: rows are written only once the redeploy's outcome is known, one per `execute`
         // mutant (a stranded skip was recorded already and gets no second row). Every edge below
@@ -13763,6 +13781,7 @@ async function runSessionBody(
             noCoverageCount: split.uncovered.length,
             unplaceableCount: split.unplaceable.size,
             unplaceableMutants: [...split.unplaceable].sort(),
+            ...(artifacts.length > 1 ? { batchCount: artifacts.length } : {}), // R1618
             // PR-627 (R1316): the progress line's "re-measured n of m" and "past the frontier".
             ...(resumeIndexNow !== undefined
               ? {
@@ -13829,9 +13848,9 @@ async function runSessionBody(
         // it would double-count mutants the SESSION already ran against every green test. The
         // number on the report means "took the all-green-tests fallback in the run that decided the
         // verdict", and this call decides no verdict.
-        const unsupportedCoverage =
+        const unsupportedSplit =
           uncovered.length === 0
-            ? new Map<string, readonly TestMethodRef[]>()
+            ? undefined
             : coverageFilter(
                 // R298: a refused mutant was decided by the green split; it is left out here so
                 // its refusal is not warned a second time. `batchRefused` stays as the guard.
@@ -13850,8 +13869,23 @@ async function runSessionBody(
                 undefined,
                 true,
                 batchRefused,
-                (code, message) => emit({ type: "warning", code, message }),
-              ).covered;
+                (code, message) => {
+                  if (code !== "coverage-unplaceable") emit({ type: "warning", code, message });
+                },
+              );
+        const unsupportedCoverage =
+          unsupportedSplit?.covered ?? new Map<string, readonly TestMethodRef[]>();
+        // R1617: the green split has warned about the mutants it could not place. Only the ones that a test that did not
+        // pass adds are new.
+        const newlyUnplaceable = [...(unsupportedSplit?.unplaceable ?? [])].filter(
+          (id) => !unplaceableIds.has(id),
+        ).length;
+        if (newlyUnplaceable > 0)
+          emit({
+            type: "warning",
+            code: "coverage-unplaceable",
+            message: unplaceableWarning(newlyUnplaceable),
+          });
         // R69 (closed): a mutant covered ONLY by a test this session cannot run is NAMED rather
         // than silently scored `no-coverage`. Recording is deferred until after the fenced mutant
         // loop below so the note can quote what THIS batch observed; everything with no such
@@ -14430,8 +14464,10 @@ async function runSessionBody(
   // R1523: the edit's window ends here; an earlier end (a crash, a signal) had the check at each batch.
   await checkBuildInputs(undefined, true);
   if (killsAgain.size > 0 && resumeState !== undefined) {
-    const verdictOf = new Map(outcomes.map((o) => [o.mutant.mutantId, o.verdict]));
-    const now = [...killsAgain.keys()].map((m) => verdictOf.get(m.mutantId));
+    // R1617: ids restart in every batch, and no file is in two batches, so the file makes the id unique.
+    const refOf = (m: MutantManifestEntry) => `${m.file}|${m.mutantId}`;
+    const verdictOf = new Map(outcomes.map((o) => [refOf(o.mutant), o.verdict]));
+    const now = [...killsAgain.keys()].map((m) => verdictOf.get(refOf(m)));
     const killed = now.filter((v) => v === "killed" || v === "timeout-killed").length;
     const survived = now.filter((v) => v === "survived").length;
     const ms = [...killsAgain.values()].reduce((a, b) => a + b, 0);
@@ -14777,6 +14813,7 @@ async function runSessionBody(
         code: "test-files-changed-during-run",
         message: `[lethal] file(s) of the test project changed during this run: ${namesSample(testFilesChanged)}. It is not known which of its verdicts they decided, so \`--confirm-from\`, \`confirm-merge\`, \`--hybrid-from\` and \`hybrid-merge\` refuse this run (R1567). Leave these files alone until a run ends, and keep a file that changes by itself outside the project.`,
       });
+    const crossChecks = cfg.backend.baselineCrossChecks?.() ?? [];
     to({
       type: "session-finished",
       elapsedMs: totalMs,
@@ -14786,6 +14823,7 @@ async function runSessionBody(
       ...(historyTestApp?.packages !== undefined && !installedMovedInRun
         ? { dependencyPackages: historyTestApp.packages }
         : {}),
+      ...(crossChecks.length > 0 ? { baselineCrossChecks: crossChecks } : {}),
     });
   }
   // R1587: its closing events go into this report only, never into the stream: the session has not ended.
@@ -21565,6 +21603,8 @@ async function runMutantsParallel(
       earlyLastBlocks?: () => boolean;
       /** R1463: hangs of an earlier run (`LETHAL_V3_KNOWN_HANGS`), read only under `costliest-last-window`; absent or undefined: none. */
       knownHangs?: () => KnownHangs | undefined;
+      /** R1620: `LETHAL_V3_HANG_NEIGHBOURS_FIRST` (opt-in), read there too: the mutants that hang now, each with the tests it hung in. */
+      hangingNow?: () => readonly (readonly [string, ReadonlySet<string>])[] | undefined;
       /** PR-592: the split look-ahead in windows (`LETHAL_V3_LOOKAHEAD`; Infinity: no bound); absent: 1. */
       lookAheadWindows?: () => number;
       /** R1453: the send in steps (`LETHAL_V3_PREFETCH_STEPS`), or undefined = off. Only a packed prefetch uses it. */
@@ -21782,9 +21822,43 @@ async function runMutantsParallel(
             : 0,
       );
     }
+    // R1620 (`LETHAL_V3_HANG_NEIGHBOURS_FIRST`): no baseline time shows a hang, so a block that hangs looks cheap and goes last,
+    // where one lane works on alone. Once a mutant hangs in a test, the blocks of its file that the same test covers go next,
+    // each alone in its request. In the last window only, and never before a block with a known hang whose turn it is: that
+    // one hung for certain. A lane forgets a hang at its next prefetch, so the batch's hangs are kept here: every lane asks
+    // before that prefetch, so none is missed.
+    const alone = new Set<readonly MutantManifestEntry[]>();
+    const hungIn = new Map<string, Set<string>>(); // file -> the tests that hung under a mutant of it
+    let hangsFollowed = 0;
+    const pickNext = (from: readonly (readonly MutantManifestEntry[])[], at: number): number => {
+      for (const [id, tests] of owner.hangingNow?.() ?? []) {
+        const file = window.find((m) => m.mutantId === id)?.file;
+        if (file !== undefined) hungIn.set(file, new Set([...(hungIn.get(file) ?? []), ...tests]));
+      }
+      const first = from[at];
+      if (!tailOn || hungIn.size === 0 || first === undefined || windowOf(first) !== lastWindow)
+        return at;
+      if (first.some((m) => hangs?.byKey.has(knownHangKeyOf(m)) === true)) {
+        alone.add(first); // no block that may hang joins it
+        return at;
+      }
+      const next = nextHangNeighbour(
+        from,
+        at,
+        (m) => (hungIn.has(m.file) ? (args.perMutantTests.get(m.mutantId) ?? []) : []),
+        (file, r) =>
+          hungIn.get(file)?.has(`codeunit${r.codeunitId}.${r.method}`.toLowerCase()) === true,
+      );
+      const unit = next === undefined ? undefined : from[next];
+      if (next === undefined || unit === undefined) return at;
+      alone.add(unit);
+      if (next > at) hangsFollowed += 1;
+      return next;
+    };
     const ran = await runScopeQueue({
       units: queued,
       lanes: cap,
+      pickNext,
       // R785: `--workers N` is an upper bound; an owner that cannot say its warm-up starts all lanes.
       ...(paced
         ? {
@@ -21835,6 +21909,7 @@ async function runMutantsParallel(
               fits: (batch: readonly (readonly MutantManifestEntry[])[]) => {
                 if (batch.length === 1) return true;
                 if (batch.some((u) => early.has(u))) return false; // as large as a lane's share already
+                if (batch.some((u) => alone.has(u))) return false; // R1620: it may hang, and would hold the others
                 // R1447: the reordered window ends in its smallest blocks; a full pack of them would be the last big piece again.
                 const inTail = (u: readonly MutantManifestEntry[] | undefined): boolean =>
                   tailOn && u !== undefined && windowOf(u) === lastWindow;
@@ -21916,6 +21991,10 @@ async function runMutantsParallel(
         });
       },
     });
+    if (tailOn && owner.hangingNow?.() !== undefined)
+      console.warn(
+        `[lethal] al-runner-v3 hang neighbours first, batch ${args.batchIndex + 1}: ${hangsFollowed} blocks of the last window went out before their turn, because a test that covers them hung in their file (LETHAL_V3_HANG_NEIGHBOURS_FIRST, R1620)`,
+      );
     if (widest === undefined || ran.started > widest.started) widest = ran;
     if (commit.stoppedByGuard) {
       // R948: the memory guard refused a group in some lane: the session ends as a budget stop, with
