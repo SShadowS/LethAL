@@ -8,6 +8,7 @@ import {
   OrderedCommit,
   ParallelStopError,
   lanesNotice,
+  nextHangNeighbour,
   runScopeQueue,
   splitBackend,
 } from "../src/parallel-queue";
@@ -283,6 +284,29 @@ describe("OrderedCommit: a session with no stop must have recorded every mutant"
   });
 });
 
+describe("R1620: nextHangNeighbour, the block a hang points at", () => {
+  const m = (file: string, ...refs: string[]) => ({ file, refs });
+  const ask = (units: readonly (readonly ReturnType<typeof m>[])[], from = 0) =>
+    nextHangNeighbour(
+      units,
+      from,
+      (x) => x.refs,
+      (file, ref) => file === "F" && ref === "hung",
+    );
+
+  // Red: take the first match, look at the units before `from`, or ignore the file.
+  test("the unit with the fewest covering tests among those that the hung test covers, in the same file, from `from` on", () => {
+    const wide = [m("F", "hung", "a", "b")];
+    const narrow = [m("F", "x"), m("F", "hung", "a")];
+    const other = [m("G", "hung")];
+    const clean = [m("F", "a")];
+    expect(ask([clean, wide, other, narrow, wide])).toBe(3);
+    expect(ask([clean, wide, other, narrow, wide], 4)).toBe(4);
+    expect(ask([narrow, clean, other, clean], 1)).toBeUndefined();
+    expect(ask([clean, wide, wide])).toBe(1); // the same number: the order stands
+  });
+});
+
 describe("runScopeQueue: the pull queue", () => {
   const ticks = async (n: number) => {
     for (let i = 0; i < n; i++) await new Promise<void>((r) => setImmediate(r));
@@ -313,6 +337,103 @@ describe("runScopeQueue: the pull queue", () => {
     expect([...handed.keys()].sort()).toEqual(codes);
     for (const lanes of handed.values()) expect(lanes).toHaveLength(1);
     expect(commit.committedCodes).toEqual(codes);
+  });
+
+  // Red: hand out `units[from]` whatever `pickNext` says; follow it into a later window; or lose the units it passes.
+  test("R1620: pickNext moves one unit to the front of its window; the others and the records keep their order", async () => {
+    const units = unitsOf(6);
+    const codes = units.flat().map((m) => m.mutantId);
+    const commit = new OrderedCommit(codes, () => undefined, 1);
+    const taken: string[] = [];
+    const wanted = ["U02", "U05"]; // U05 is in the next window while U00 and U01 are not taken
+    await runScopeQueue({
+      units,
+      lanes: 1,
+      mayStart: () => true,
+      commit,
+      isUnsafe: () => false,
+      lookAhead: {
+        windowOf: (u) => (Number((u[0]?.mutantId ?? "U0").slice(1)) < 3 ? 0 : 1),
+        budgetSpent: () => false,
+      },
+      pickNext: (left, from) => {
+        const at = left.findIndex((u, i) => i >= from && wanted.includes(u[0]?.mutantId ?? ""));
+        return at < 0 ? from : at;
+      },
+      runUnit: async (_lane, unit, sink) => {
+        for (const m of unit) {
+          taken.push(m.mutantId);
+          sink.begin(m.mutantId);
+          sink.finish(m.mutantId, () => {});
+        }
+      },
+    });
+    expect(taken).toEqual(["U02", "U00", "U01", "U05", "U03", "U04"]);
+    expect(commit.committedCodes).toEqual(codes);
+    expect(units.flat().map((m) => m.mutantId)).toEqual(codes); // the caller's list stays
+  });
+
+  // Red: splice before `nextUnit` (a taken unit goes out again), or remove a unit without putting it back.
+  test("R1620: 300 queues with any pickNext, 1 to 4 lanes, packs, shed lanes and a budget that runs out: no unit twice, none lost", async () => {
+    let seed = 1;
+    const rnd = (below: number): number => {
+      seed = (seed * 48271) % 2147483647;
+      return seed % below;
+    };
+    let moved = 0;
+    let stopped = 0;
+    for (let round = 0; round < 300; round++) {
+      const units = unitsOf(1 + rnd(20));
+      const codes = units.flat().map((m) => m.mutantId);
+      const lanes = 1 + rnd(4);
+      const size = 1 + rnd(8);
+      const windowOf = (u: readonly { mutantId: string }[]) =>
+        Math.floor(Number((u[0]?.mutantId ?? "U0").slice(1)) / size);
+      const stopAfter = rnd(3) === 0 ? rnd(codes.length) : Number.POSITIVE_INFINITY;
+      const packs = rnd(2) === 0;
+      const commit = new OrderedCommit(codes, () => undefined, lanes);
+      const taken: string[] = [];
+      const finished: string[] = [];
+      let shedLane: (k: number) => void = () => {};
+      await runScopeQueue({
+        units,
+        lanes,
+        mayStart: () => true,
+        commit,
+        isUnsafe: () => false,
+        lookAhead: { windowOf, budgetSpent: () => finished.length >= stopAfter },
+        pickNext: (left, from) => {
+          const at = rnd(left.length + 2) - 1; // also before `from`, in a later window and past the end
+          if (at > from && at < left.length) moved += 1;
+          return at;
+        },
+        split: {
+          barrierPassed: () => true,
+          measured: () => true,
+          watch: (_cb, shed) => {
+            shedLane = shed;
+            return () => {};
+          },
+        },
+        ...(packs ? { pack: { fits: (b) => b.length <= 3, prefetch: () => ticks(rnd(3)) } } : {}),
+        runUnit: async (_lane, unit, sink) => {
+          for (const m of unit) {
+            taken.push(m.mutantId);
+            sink.begin(m.mutantId);
+            await ticks(rnd(4));
+            if (rnd(10) === 0 && lanes > 1) shedLane(1 + rnd(lanes - 1)); // lane 0 is never shed here
+            finished.push(m.mutantId);
+            sink.finish(m.mutantId, () => {});
+          }
+        },
+      });
+      expect(new Set(taken).size).toBe(taken.length);
+      if (commit.stoppedByGuard) stopped += 1;
+      else expect([...taken].sort()).toEqual(codes);
+      expect(commit.committedCodes).toEqual([...finished].sort()); // every finished one, in manifest order
+    }
+    expect(moved).toBeGreaterThan(100);
+    expect(stopped).toBeGreaterThan(20);
   });
 
   test("a lane held back by the memory check does not start; the others finish the queue", async () => {

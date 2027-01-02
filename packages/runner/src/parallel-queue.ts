@@ -152,6 +152,32 @@ export function orderUnitsCostliestFirst<U>(
     .map((x) => x.unit);
 }
 
+/**
+ * R1620 (`LETHAL_V3_HANG_NEIGHBOURS_FIRST`): which of `units[from]` and the ones after it is the likeliest to hang next. `hung`
+ * says of a file and a covering test whether a mutant of that file hangs in that test now. Of the units with a mutant that such
+ * a test covers, the one with the fewest covering tests comes first: the fewer there are, the nearer its code is to that test.
+ * No such unit: undefined.
+ */
+export function nextHangNeighbour<M extends { readonly file: string }, R>(
+  units: readonly (readonly M[])[],
+  from: number,
+  refsOf: (m: M) => readonly R[],
+  hung: (file: string, ref: R) => boolean,
+): number | undefined {
+  let best: number | undefined;
+  let fewest = Number.POSITIVE_INFINITY;
+  for (const [i, unit] of units.entries()) {
+    if (i < from) continue;
+    for (const m of unit) {
+      const refs = refsOf(m);
+      if (refs.length >= fewest || !refs.some((r) => hung(m.file, r))) continue;
+      best = i;
+      fewest = refs.length;
+    }
+  }
+  return best;
+}
+
 /** The first latch of the batch and the mutant behind it, or `undefined`. */
 export type Latch = () => { readonly mutantId: string; readonly why: string } | undefined;
 
@@ -528,6 +554,11 @@ export async function runScopeQueue<M extends { readonly mutantId: string }>(o: 
       sink: LaneSink,
     ) => Promise<void>;
   };
+  /**
+   * R1620: asked before each take: the index, from `from` on, of the unit to hand out now. The units it passes keep their order.
+   * An index before `from`, past the end or in a later window is not followed. Absent: `from`.
+   */
+  readonly pickNext?: (units: readonly (readonly M[])[], from: number) => number;
   readonly split?: {
     readonly barrierPassed: () => boolean;
     readonly measured: () => boolean;
@@ -554,7 +585,8 @@ export async function runScopeQueue<M extends { readonly mutantId: string }>(o: 
   readonly reason: LaneReason;
 }> {
   const pace = o.pace;
-  const weights = o.units.map((u) => pace?.weight(u) ?? 0);
+  const units = [...o.units]; // R1620: `pickNext` moves a unit that is not taken yet
+  const weights = units.map((u) => pace?.weight(u) ?? 0);
   let nextUnit = 0;
   let queuedW = weights.reduce((a, b) => a + b, 0);
   const look = o.lookAhead;
@@ -573,26 +605,32 @@ export async function runScopeQueue<M extends { readonly mutantId: string }>(o: 
     for (const w of waiters.splice(0)) w();
   };
   const windowAt = (i: number): number => {
-    const u = o.units[i];
+    const u = units[i];
     return look === undefined || u === undefined ? 0 : look.windowOf(u);
   };
   /** The next untaken unit is inside the look-ahead bound (always true without one). */
   const inBound = (): boolean =>
     look === undefined ||
-    nextUnit >= o.units.length ||
+    nextUnit >= units.length ||
     windowAt(nextUnit) <= windowAt(oldest) + (look.windows ?? 1);
   const WAIT = Symbol("wait");
   const take = (): readonly M[] | undefined | typeof WAIT => {
-    if (o.commit.closed || o.isUnsafe() || nextUnit >= o.units.length) return undefined;
+    if (o.commit.closed || o.isUnsafe() || nextUnit >= units.length) return undefined;
     if (look?.budgetSpent() === true) {
-      const first = o.units[nextUnit]?.[0];
+      const first = units[nextUnit]?.[0];
       if (first !== undefined) o.commit.memoryStop(first.mutantId, "the time budget was used up");
       wake();
       return undefined;
     }
     if (!inBound()) return WAIT;
+    const at = o.pickNext?.(units, nextUnit) ?? nextUnit;
+    // Only units that no lane has taken move, so `ended` and `oldest` keep their indexes.
+    if (at > nextUnit && at < units.length && windowAt(at) === windowAt(nextUnit)) {
+      units.splice(nextUnit, 0, ...units.splice(at, 1));
+      weights.splice(nextUnit, 0, ...weights.splice(at, 1));
+    }
     queuedW -= weights[nextUnit] ?? 0;
-    return o.units[nextUnit++];
+    return units[nextUnit++];
   };
   // R1490: lanes the owner's guard shed in THIS queue (the mark is the runner's, never the Lane's): a shed lane takes and
   // packs no more units, finishes what it took, and ends. A parked one is woken so it ends at once.
@@ -682,11 +720,11 @@ export async function runScopeQueue<M extends { readonly mutantId: string }>(o: 
               pack !== undefined &&
               !o.commit.closed &&
               !o.isUnsafe() &&
-              nextUnit < o.units.length &&
+              nextUnit < units.length &&
               look?.budgetSpent() !== true &&
               inBound()
             ) {
-              const next = o.units[nextUnit];
+              const next = units[nextUnit];
               if (next === undefined || !pack.fits([...batch, next])) break;
               queuedW -= weights[nextUnit] ?? 0;
               batch.push(next);
@@ -747,7 +785,7 @@ export async function runScopeQueue<M extends { readonly mutantId: string }>(o: 
       // Untaken units only fall: a lane that has no unit to take now never will. PR-99 r6 (§13): any untaken
       // unit starts a lane (the r4 rule asked for k + 1 and left lane 2 idle in most DO windows); PR-98's gate
       // (`mayStart`) is the only memory brake.
-      if (o.units.length - nextUnit < 1) {
+      if (units.length - nextUnit < 1) {
         nextLane = o.lanes;
         because("drained");
         return;

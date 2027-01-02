@@ -505,6 +505,7 @@ import {
   type V3UnitOrder,
   asParallelOwner,
   lanesNotice,
+  nextHangNeighbour,
   orderUnitsCostliestFirst,
   runScopeQueue,
   splitBackend,
@@ -21600,6 +21601,8 @@ async function runMutantsParallel(
       unitOrder?: () => V3UnitOrder;
       /** R1463: hangs of an earlier run (`LETHAL_V3_KNOWN_HANGS`), read only under `costliest-last-window`; absent or undefined: none. */
       knownHangs?: () => KnownHangs | undefined;
+      /** R1620: `LETHAL_V3_HANG_NEIGHBOURS_FIRST` (opt-in), read there too: the mutants that hang now, each with the tests it hung in. */
+      hangingNow?: () => readonly (readonly [string, ReadonlySet<string>])[] | undefined;
       /** PR-592: the split look-ahead in windows (`LETHAL_V3_LOOKAHEAD`; Infinity: no bound); absent: 1. */
       lookAheadWindows?: () => number;
       /** R1453: the send in steps (`LETHAL_V3_PREFETCH_STEPS`), or undefined = off. Only a packed prefetch uses it. */
@@ -21800,9 +21803,41 @@ async function runMutantsParallel(
             : 0,
       );
     }
+    // R1620 (`LETHAL_V3_HANG_NEIGHBOURS_FIRST`): no baseline time shows a hang, so a block that hangs looks cheap and goes last,
+    // where one lane works on alone. Once a mutant hangs in a test, the blocks of its file that the same test covers go next,
+    // each alone in its request. In the last window only, and never before a block with a known hang whose turn it is: that
+    // one hung for certain.
+    const alone = new Set<readonly MutantManifestEntry[]>();
+    let hangsFollowed = 0;
+    const pickNext = (from: readonly (readonly MutantManifestEntry[])[], at: number): number => {
+      const first = from[at];
+      if (!tailOn || first === undefined || windowOf(first) !== lastWindow) return at;
+      const hanging = owner.hangingNow?.() ?? [];
+      if (hanging.length === 0 || first.some((m) => hangs?.byKey.has(knownHangKeyOf(m)) === true))
+        return at;
+      const byFile = new Map<string, Set<string>>();
+      for (const m of window) {
+        const tests = hanging.find(([id]) => id === m.mutantId)?.[1];
+        if (tests !== undefined)
+          byFile.set(m.file, new Set([...(byFile.get(m.file) ?? []), ...tests]));
+      }
+      const next = nextHangNeighbour(
+        from,
+        at,
+        (m) => (byFile.has(m.file) ? (args.perMutantTests.get(m.mutantId) ?? []) : []),
+        (file, r) =>
+          byFile.get(file)?.has(`codeunit${r.codeunitId}.${r.method}`.toLowerCase()) === true,
+      );
+      const unit = next === undefined ? undefined : from[next];
+      if (next === undefined || unit === undefined) return at;
+      alone.add(unit);
+      if (next > at) hangsFollowed += 1;
+      return next;
+    };
     const ran = await runScopeQueue({
       units: queued,
       lanes: cap,
+      pickNext,
       // R785: `--workers N` is an upper bound; an owner that cannot say its warm-up starts all lanes.
       ...(paced
         ? {
@@ -21852,6 +21887,7 @@ async function runMutantsParallel(
             pack: {
               fits: (batch: readonly (readonly MutantManifestEntry[])[]) => {
                 if (batch.length === 1) return true;
+                if (batch.some((u) => alone.has(u))) return false; // R1620: it may hang, and would hold the others
                 // R1447: the reordered window ends in its smallest blocks; a full pack of them would be the last big piece again.
                 const inTail = (u: readonly MutantManifestEntry[] | undefined): boolean =>
                   tailOn && u !== undefined && windowOf(u) === lastWindow;
@@ -21933,6 +21969,10 @@ async function runMutantsParallel(
         });
       },
     });
+    if (tailOn && owner.hangingNow?.() !== undefined)
+      console.warn(
+        `[lethal] al-runner-v3 hang neighbours first, batch ${args.batchIndex + 1}: ${hangsFollowed} blocks of the last window went out before their turn, because a test that covers them hung in their file (LETHAL_V3_HANG_NEIGHBOURS_FIRST, R1620)`,
+      );
     if (widest === undefined || ran.started > widest.started) widest = ran;
     if (commit.stoppedByGuard) {
       // R948: the memory guard refused a group in some lane: the session ends as a budget stop, with

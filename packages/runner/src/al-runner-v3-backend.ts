@@ -4896,6 +4896,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   private readonly killCheckAlone: boolean;
   /** R1619: `LETHAL_V3_CHECK_BESIDE_REQUEST` (option or env, read at construction). */
   private readonly checkBesideRequest: boolean;
+  /** R1620: `LETHAL_V3_HANG_NEIGHBOURS_FIRST`, read at construction. */
+  private readonly hangNeighboursOn: boolean;
   private readonly testWindowMethodsKnob: number | undefined;
   /** PR-281: the manifest-first covered mutant of the batch (from `prepareBatch`); the session-first warm-up's mode comes from it. */
   private batchFirstPlan:
@@ -5427,6 +5429,11 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     this.killCheckAlone = cfg.killCheckAlone ?? readKillCheckAlone(); // the same
     this.checkBesideRequest =
       cfg.checkBesideRequest ?? readOnSwitch("LETHAL_V3_CHECK_BESIDE_REQUEST"); // the same
+    this.hangNeighboursOn = readOnSwitch("LETHAL_V3_HANG_NEIGHBOURS_FIRST"); // the same
+    if (this.hangNeighboursOn && !lastWindowOrder)
+      console.warn(
+        `[lethal] LETHAL_V3_HANG_NEIGHBOURS_FIRST is set, but ${UNIT_ORDER_ENV} is not costliest-last-window: no block goes out earlier (R1620)`,
+      );
     // PR-644 Amendment 2: a config-set cap passes the env value's checks (range, the retired knob) at startup too.
     this.testWindowMethodsKnob =
       cfg.testWindowMethods !== undefined
@@ -15984,6 +15991,15 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   /** R1463: the hangs `LETHAL_V3_KNOWN_HANGS` named, read only under `costliest-last-window`; else undefined. */
   knownHangs(): KnownHangs | undefined {
     return this.knownHangsRead;
+  }
+
+  /**
+   * R1620: the mutants in the lanes' hands that a test hung under, each with those tests (lower case `codeunit<id>.<method>`).
+   * A lane's next prefetch or a deploy clears its part. Undefined with `LETHAL_V3_HANG_NEIGHBOURS_FIRST` off.
+   */
+  hangingNow(): readonly (readonly [string, ReadonlySet<string>])[] | undefined {
+    if (!this.hangNeighboursOn) return undefined;
+    return this.laneList.flatMap((l) => [...l.prefetch.timedOutMutants]);
   }
 
   /** PR-592: the split queue's look-ahead in windows (Infinity: no bound). */
