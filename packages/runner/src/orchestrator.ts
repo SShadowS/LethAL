@@ -6835,6 +6835,10 @@ function resolveResume(
         ? ` ${index.nonCarryableRows} prior 'error' verdict(s) will be re-executed.`
         : ""
     }${
+      index.timeoutKilledRows > 0
+        ? ` ${index.timeoutKilledRows} prior 'timeout-killed' verdict(s) will be re-executed: one is carried only into a session with --stop-hung-sessions (R53).`
+        : ""
+    }${
       index.knownSurvivorRows > 0
         ? ` ${index.knownSurvivorRows} mutant(s) that run ${priorRunId} skipped as known survivors were not measured there, so they are not carried (R1565).`
         : ""
