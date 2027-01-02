@@ -21745,6 +21745,10 @@ async function runMutantsParallel(
     // R1447 (`LETHAL_V3_EARLY_LAST_BLOCKS`): a block that costs more than one lane's share of the last window keeps its lane
     // busy after the others have run out of work, also when it goes out first there. So it goes out one window earlier, and
     // first in it. Whole blocks only, as every order here. Its records wait for their turn in manifest order.
+    // From three windows on: with two it would be the batch's first request, which is judged by stricter rules (R912: one
+    // refusal in all its rows ends the session; R1453: never in steps), and its records would wait for nearly the whole run.
+    // ponytail: with fewer blocks than lanes in the last window all of them move, and the window before, which is in manifest
+    // order, becomes the run's end. Before this is a default: a floor for the cost of a block that moves.
     const early = new Set<readonly MutantManifestEntry[]>();
     if (unitOrder === "costliest" || tailOn) {
       const totals = codeunitTotals(windowCostModel.baselineDuration);
@@ -21759,10 +21763,10 @@ async function runMutantsParallel(
       if (tailOn && owner.earlyLastBlocks?.() === true) {
         const tail = queued.filter((u) => windowOf(u) === lastWindow);
         const share = tail.reduce((sum, u) => sum + costOf(u), 0) / cap;
-        for (const u of tail) if (costOf(u) > share) early.add(u);
+        if (windows.length >= 3) for (const u of tail) if (costOf(u) > share) early.add(u);
         for (const m of [...early].flat()) windowOfMutant.set(m.mutantId, lastWindow - 1);
         console.warn(
-          `[lethal] al-runner-v3 early last blocks, batch ${args.batchIndex + 1}: ${early.size} of the ${tail.length} blocks of the last window cost more than one lane's share of it (${Math.round(share / 1000)} s at baseline speed) and go out first in the window before (LETHAL_V3_EARLY_LAST_BLOCKS, R1447)`,
+          `[lethal] al-runner-v3 early last blocks, batch ${args.batchIndex + 1}: ${windows.length < 3 ? "off, this batch has two windows and it needs three" : `${early.size} of the ${tail.length} blocks of the last window cost more than one lane's share of it (${Math.round(share / 1000)} s at baseline speed) and go out first in the window before`} (LETHAL_V3_EARLY_LAST_BLOCKS, R1447)`,
         );
       }
       queued = orderUnitsCostliestFirst(

@@ -61,6 +61,7 @@ import {
   type AlRunnerV3Config,
   AlRunnerV3ResourceSelectorRefusedError,
   AlRunnerV3UnprovenBatchError,
+  EARLY_LAST_BLOCKS_ENV,
   SERVE_TEST_ISOLATION,
   V3_REFUSED_NEARBY_TAG,
   V3_REFUSED_READER_TAG,
@@ -3209,16 +3210,16 @@ async function legWR(scratch: string, serve = false): Promise<SessionReport> {
  * have asked for the last window's blocks largest first (another order than O1's), with the first window's order
  * unchanged: else it measured nothing. Own scratch each, so its own warning key.
  * Packs of 64, not the usual 256: the whole leg sends about 206 entries, and at 256 lane 0 would take all of it in O1.
- * `WRE-O3` is O2 with `LETHAL_V3_EARLY_LAST_BLOCKS` on. Every test here measures 0 ms, so no block would cost more than a
- * lane's share: the leg says that one mutant of O2's LAST block hung for 600 s in an earlier run. That block alone must then be
- * asked for first of all, with the order of the others as in O2.
+ * `WRE-O3` is O2 with `LETHAL_V3_EARLY_LAST_BLOCKS=1` and the cap at 450, which gives the three windows that switch needs. Every
+ * test here measures 0 ms, so no block would cost more than a lane's share: the leg says that one mutant of O2's LAST block
+ * hung for 600 s in an earlier run. That block alone must then be asked for before the last window, and not first of all.
  */
 async function wreLastWindowOrder(scratch: string, unforced: SessionReport): Promise<void> {
   const oracle = join(scratch, "wre-unforced.report.json");
   await writeFile(oracle, `${JSON.stringify(unforced, null, 2)}\n`);
   const blocks: string[][] = [];
   const mutantsOf = new Map<string, number>(); // each block's covered mutants, from O1
-  let tailBlocks = 0;
+  const tails: number[] = []; // the blocks in the last window of O2 and of O3
   let hungKey: string | undefined; // O3's "hang": a covered mutant of O2's last block
   for (const [leg, unitOrder] of [
     ["WRE-O1", "manifest"],
@@ -3227,21 +3228,34 @@ async function wreLastWindowOrder(scratch: string, unforced: SessionReport): Pro
   ] as const) {
     const dir = join(scratch, leg);
     await mkdir(dir, { recursive: true });
-    const b = new AlRunnerV3Backend(
-      backendCfg({
-        instrumentedDir: join(dir, "backend"),
-        testDir: WRAPPED_TEST_DIR,
-        packagesDir: await microsoftDeps(dir),
-        bcVersion: SANDBOX_BC,
-        selectorObjectId: WRAPPED_SELECTOR_IDS.selectorId,
-        preprocessorSymbols: WRAPPED_SYMBOLS,
-        sourceProjectDir: WRAPPED_PROJECT_DIR,
-        transport: "serve-entries",
-        testWindowMethods: 680,
-        packEntries: 64,
-        unitOrder,
-      }),
-    );
+    const early = leg === "WRE-O3";
+    const windows = early ? 3 : 2;
+    const packagesDir = await microsoftDeps(dir);
+    // The real variable, as a user sets it; the backend reads it when it is built.
+    const was = process.env[EARLY_LAST_BLOCKS_ENV];
+    if (early) process.env[EARLY_LAST_BLOCKS_ENV] = "1";
+    else Reflect.deleteProperty(process.env, EARLY_LAST_BLOCKS_ENV);
+    let b: AlRunnerV3Backend;
+    try {
+      b = new AlRunnerV3Backend(
+        backendCfg({
+          instrumentedDir: join(dir, "backend"),
+          testDir: WRAPPED_TEST_DIR,
+          packagesDir,
+          bcVersion: SANDBOX_BC,
+          selectorObjectId: WRAPPED_SELECTOR_IDS.selectorId,
+          preprocessorSymbols: WRAPPED_SYMBOLS,
+          sourceProjectDir: WRAPPED_PROJECT_DIR,
+          transport: "serve-entries",
+          testWindowMethods: early ? 450 : 680,
+          packEntries: 64,
+          unitOrder,
+        }),
+      );
+    } finally {
+      if (was === undefined) Reflect.deleteProperty(process.env, EARLY_LAST_BLOCKS_ENV);
+      else process.env[EARLY_LAST_BLOCKS_ENV] = was;
+    }
     // As in S1E-W2: a fixed memory reading, so both lanes start on every host.
     b.seams.memoryReader = () => ({
       usedBytes: 2 ** 30,
@@ -3250,9 +3264,8 @@ async function wreLastWindowOrder(scratch: string, unforced: SessionReport): Pro
     });
     b.seams.classFilePath = () => "wre-order-fixed";
     b.seams.readTextFile = () => "other 0 8";
-    if (leg === "WRE-O3") {
+    if (early) {
       const byKey = new Map([[hungKey ?? "", 600_000]]);
-      b.earlyLastBlocks = () => true;
       b.knownHangs = () => ({ path: "the leg's own", runId: 1, finishedAt: "never", byKey });
     }
     // What each lane asks for, in the order the queue handed it out.
@@ -3302,8 +3315,8 @@ async function wreLastWindowOrder(scratch: string, unforced: SessionReport): Pro
     }
     assertLanesStarted(lanesMessage, 2);
     must(
-      lanesMessage?.includes("; 2 window(s) in this call's split") === true,
-      `${leg}: not 2 windows, as pre-committed (R1447): ${lanesMessage ?? "no notice"}`,
+      lanesMessage?.includes(`; ${windows} window(s) in this call's split`) === true,
+      `${leg}: not ${windows} windows, as pre-committed (R1447): ${lanesMessage ?? "no notice"}`,
     );
     await assertPerMutant(r, oracle, `${leg} vs unforced WRE`);
     // The queue's own block (`procedureScopeOf`): a trigger has an empty `procedureName` and goes by its own name.
@@ -3322,19 +3335,17 @@ async function wreLastWindowOrder(scratch: string, unforced: SessionReport): Pro
       continue;
     }
     const m =
-      /in force, the (\d+) blocks of the last of 2 windows .* in packs of at most 32 entries/.exec(
+      /in force, the (\d+) blocks of the last of (\d) windows .* in packs of at most 32 entries/.exec(
         said.join("\n"),
       );
     must(
-      said.length === 1 && m !== null,
-      `${leg}: the order's line, pre-committed "in force" once with packs of 32: ${said.join(" | ")}`,
+      said.length === 1 && Number(m?.[2]) === windows,
+      `${leg}: the order's line, pre-committed "in force" once, with ${windows} windows and packs of 32: ${said.join(" | ")}`,
     );
-    tailBlocks = Number(m?.[1]);
-    must(
-      tailBlocks >= 3,
-      `${leg}: ${tailBlocks} blocks in the last window, pre-committed 3 or more`,
-    );
-    const wantEarly = leg === "WRE-O3" ? `1 of the ${tailBlocks} blocks of the last window` : "";
+    const inTail = Number(m?.[1]);
+    tails.push(inTail);
+    must(inTail >= 3, `${leg}: ${inTail} blocks in the last window, pre-committed 3 or more`);
+    const wantEarly = early ? `1 of the ${inTail} blocks of the last window` : "";
     must(
       saidEarly.length === (wantEarly === "" ? 0 : 1) &&
         saidEarly.every((t) => t.includes(wantEarly)),
@@ -3350,7 +3361,7 @@ async function wreLastWindowOrder(scratch: string, unforced: SessionReport): Pro
         {
           astHash: hung.astHash,
           codeunitName: hung.codeunitName,
-          procedureName: hung.procedureName ?? "",
+          procedureName: hung.procedureName || hung.triggerName || "", // as `identityKeyOf`
           operatorName: hung.operatorName,
           operatorMajor: hung.operatorMajor,
           ordinal: hung.identityOrdinal ?? 0,
@@ -3359,14 +3370,10 @@ async function wreLastWindowOrder(scratch: string, unforced: SessionReport): Pro
       );
   }
   const [manifest = [], reordered = [], earlier = []] = blocks;
+  const [tailBlocks = 0, tailBlocks3 = 0] = tails;
   console.log(`  WRE-O1 blocks: ${manifest.join(", ")}`);
   console.log(`  WRE-O2 blocks: ${reordered.join(", ")}`);
   console.log(`  WRE-O3 blocks: ${earlier.join(", ")}`);
-  const wantEarlier = [...reordered.slice(-1), ...reordered.slice(0, -1)];
-  must(
-    JSON.stringify(earlier) === JSON.stringify(wantEarlier),
-    `WRE-O3: the blocks, pre-committed O2's last one first and then O2's order: ${wantEarlier.join(", ")}`,
-  );
   const head = manifest.length - tailBlocks;
   must(head > 0, `WRE-O2: ${manifest.length} blocks in all and ${tailBlocks} in the last window`);
   must(
@@ -3376,8 +3383,9 @@ async function wreLastWindowOrder(scratch: string, unforced: SessionReport): Pro
   // Every mutant here is covered by the one test codeunit, so a block's time and its test methods both go with its mutants:
   // largest first, equal ones in manifest order (a stable sort).
   const size = (b: string): number => mutantsOf.get(b) ?? 0;
+  const largestFirst = (b: readonly string[]): string[] => [...b].sort((x, y) => size(y) - size(x));
   const tail = manifest.slice(head);
-  const want = [...tail].sort((x, y) => size(y) - size(x));
+  const want = largestFirst(tail);
   must(
     JSON.stringify(want) !== JSON.stringify(tail),
     "WRE-O2: the last window's blocks already stand largest first in manifest order, so the leg measures nothing",
@@ -3385,6 +3393,24 @@ async function wreLastWindowOrder(scratch: string, unforced: SessionReport): Pro
   must(
     JSON.stringify(reordered.slice(head)) === JSON.stringify(want),
     `WRE-O2: the last window's blocks, pre-committed largest first, ties in manifest order: ${want.map((b) => `${b} (${size(b)})`).join(", ")}`,
+  );
+  // O3: O2's last block at the start of the second window, so behind the first and before the last one; the others as without it.
+  const hungBlock = reordered.at(-1) ?? "";
+  const head3 = manifest.length - tailBlocks3;
+  const at = earlier.indexOf(hungBlock);
+  must(
+    at > 0 && at < head3,
+    `WRE-O3: ${hungBlock} is asked for at place ${at}, pre-committed between 1 and ${head3 - 1}`,
+  );
+  const wantEarlier = [
+    ...manifest.slice(0, at),
+    hungBlock,
+    ...manifest.slice(at, head3),
+    ...largestFirst(manifest.slice(head3).filter((b) => b !== hungBlock)),
+  ];
+  must(
+    JSON.stringify(earlier) === JSON.stringify(wantEarlier),
+    `WRE-O3: the blocks, pre-committed the first two windows in manifest order with ${hungBlock} between them, then the last one largest first: ${wantEarlier.join(", ")}`,
   );
 }
 

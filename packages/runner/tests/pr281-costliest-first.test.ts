@@ -127,6 +127,32 @@ describe("PR-281: the knob", () => {
       expect(() => readEarlyLastBlocks(bad)).toThrow(/^lethal-v3-early-last-blocks-refused: /);
   });
 
+  // Red: return false from the backend's `earlyLastBlocks`; leave the notice out.
+  test("R1447: the variable reaches the backend, and a line says when another order makes it do nothing", async () => {
+    const was = [EARLY_LAST_BLOCKS_ENV, UNIT_ORDER_ENV].map((k) => [k, process.env[k]] as const);
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    const says = () =>
+      warn.mock.calls.filter((c) => String(c[0]).includes("no block goes out earlier (R1447)"))
+        .length;
+    try {
+      Reflect.deleteProperty(process.env, UNIT_ORDER_ENV);
+      Reflect.deleteProperty(process.env, EARLY_LAST_BLOCKS_ENV);
+      expect((await lanesRig({ lanes: 0 })).b.earlyLastBlocks()).toBe(false);
+      process.env[EARLY_LAST_BLOCKS_ENV] = "1";
+      expect((await lanesRig({ lanes: 0 })).b.earlyLastBlocks()).toBe(true);
+      expect(says()).toBe(0);
+      process.env[UNIT_ORDER_ENV] = "manifest";
+      await lanesRig({ lanes: 0 });
+      expect(says()).toBe(1);
+    } finally {
+      for (const [k, v] of was)
+        if (v === undefined) Reflect.deleteProperty(process.env, k);
+        else process.env[k] = v;
+      warn.mockRestore();
+      await cleanRigs();
+    }
+  });
+
   test.each([
     [UNIT_ORDER_ENV, /lethal-v3-unit-order-refused/],
     [EARLY_LAST_BLOCKS_ENV, /lethal-v3-early-last-blocks-refused/],
@@ -695,15 +721,17 @@ describe("R1447: costliest first in a batch's last window only, through a sessio
     );
   });
 
-  // Red: move the block but leave its cost at 0 (it then goes out last in the window before: P1, P2, P4), or move every block.
+  // Three windows: P1 and P2, as large P3 and P4, and the rest, which must fit in one window.
+  const THREE = [1, 14, 1, 14, 1, 9, 2];
+
+  // Red: move the block but leave its cost at 0 (it then goes out last in the window before: P3, P4, P6), or move every block.
   test("early last blocks: a block costlier than a lane's share goes out first in the window before; the records' order and the verdicts stay", async () => {
-    // P3 to P5 must fit in one window, which is as large as P1 and P2 together
-    const off = await run([1, 14, 1, 9, 2], ["P1", "P2"]);
-    expect(off.lines[0]?.text).toContain("in force, the 3 blocks of the last of 2 windows");
-    expect(off.order).toEqual(["P1", "P2", "P4", "P5", "P3"]);
+    const off = await run(THREE, ["P1", "P2"]);
+    expect(off.lines[0]?.text).toContain("in force, the 3 blocks of the last of 3 windows");
+    expect(off.order).toEqual(["P1", "P2", "P3", "P4", "P6", "P7", "P5"]);
     expect(off.earlyLines).toEqual([]);
-    const on = await run([1, 14, 1, 9, 2], ["P1", "P2"], {}, { early: true });
-    expect(on.order).toEqual(["P4", "P1", "P2", "P5", "P3"]);
+    const on = await run(THREE, ["P1", "P2"], {}, { early: true });
+    expect(on.order).toEqual(["P1", "P2", "P6", "P3", "P4", "P7", "P5"]);
     expect(on.earlyLines).toEqual([
       expect.stringContaining("batch 1: 1 of the 3 blocks of the last window cost more"),
     ]);
@@ -712,37 +740,56 @@ describe("R1447: costliest first in a batch's last window only, through a sessio
   });
 
   test("early last blocks: a known hang makes its block costlier than a lane's share", async () => {
-    const o = { early: true, hang: { proc: "P3" } } as const;
-    const r = await run([1, 14, 3, 3, 3], ["P1", "P2"], {}, o);
-    expect(r.order).toEqual(["P3", "P1", "P2", "P4", "P5"]);
+    const o = { early: true, hang: { proc: "P5" } } as const;
+    const r = await run([1, 14, 1, 14, 3, 3, 3], ["P1", "P2"], {}, o);
+    expect(r.order).toEqual(["P1", "P2", "P5", "P3", "P4", "P6", "P7"]);
   });
 
-  test("early last blocks: no block costlier than a share, one window, or another order: nothing moves", async () => {
-    const even = await run([1, 14, 3, 3, 3], ["P1", "P2"], {}, { early: true });
-    expect(even.order).toEqual(["P1", "P2", "P3", "P4", "P5"]);
+  // The known limit: fewer blocks than lanes, so each costs more than a share.
+  test("early last blocks: several at once, also all of them: each goes out once, before the window's own", async () => {
+    // 3 lanes: P1 and P2 a lane are three equal blocks a window
+    const eight = [3, 3, 3, 3, 3, 3, 3, 3];
+    const on = await run(eight, ["P1", "P2"], { workers: 3 }, { early: true });
+    expect(on.earlyLines[0]).toContain(": 2 of the 2 blocks of the last window");
+    expect(on.order).toEqual(["P1", "P2", "P3", "P7", "P8", "P4", "P5", "P6"]);
+    expect(on.scored).toEqual(on.manifest);
+  });
+
+  test("early last blocks: no block costlier than a share, or another order: nothing moves", async () => {
+    const even = await run([1, 14, 1, 14, 3, 3, 3], ["P1", "P2"], {}, { early: true });
+    expect(even.order).toEqual(["P1", "P2", "P3", "P4", "P5", "P6", "P7"]);
     expect(even.earlyLines[0]).toContain(": 0 of the 3 blocks");
-    const one = await run([1, 3, 1, 9], undefined, {}, { early: true });
-    expect(one.order).toEqual(["P1", "P2", "P3", "P4"]);
     for (const order of ["manifest", "costliest"] as const) {
-      const on = await run([1, 14, 1, 9, 2], ["P1", "P2"], {}, { early: true, order });
-      const off = await run([1, 14, 1, 9, 2], ["P1", "P2"], {}, { order });
+      const on = await run(THREE, ["P1", "P2"], {}, { early: true, order });
+      const off = await run(THREE, ["P1", "P2"], {}, { order });
       expect(on.order).toEqual(off.order);
-      expect([...one.earlyLines, ...on.earlyLines]).toEqual([]);
+      expect(on.earlyLines).toEqual([]);
     }
   });
 
-  test("early last blocks: an early block is never packed with the blocks after it", async () => {
+  // Red: move blocks with two windows too (P4 is then the batch's first request).
+  test("early last blocks: with one or two windows nothing moves, and with two the line says so", async () => {
+    const one = await run([1, 3, 1, 9], undefined, {}, { early: true });
+    expect(one.order).toEqual(["P1", "P2", "P3", "P4"]);
+    expect(one.earlyLines).toEqual([]); // the order's own line says "off, this batch has one window"
+    const two = await run([1, 14, 1, 9, 2], ["P1", "P2"], {}, { early: true });
+    expect(two.lines[0]?.text).toContain("in force, the 3 blocks of the last of 2 windows");
+    expect(two.order).toEqual(["P1", "P2", "P4", "P5", "P3"]);
+    expect(two.earlyLines).toEqual([expect.stringContaining("off, this batch has two windows")]);
+  });
+
+  // Red: let an early block into a pack.
+  test("early last blocks: an early block is packed neither with the blocks before it nor with those after it", async () => {
     const pack = (p1: number) => ({ cap: 100 * p1, entries: 1 });
-    const on = await run([1, 14, 1, 9, 2], ["P1", "P2"], {}, { early: true, pack });
-    expect(on.packs[0]).toBe("P4");
-    expect(on.packs[1]).toBe("P1+P2"); // the blocks after it still pack
+    const on = await run(THREE, ["P1", "P2"], {}, { early: true, pack });
+    expect(on.packs.slice(0, 3)).toEqual(["P1+P2", "P6", "P3+P4"]);
   });
 
   // The cost of the early start: its results wait for the window before, so a crash loses them (a stop signal keeps them:
   // R1426's test in r766-parallel-v3). The store is copied while the run still goes on, as a killed process leaves it.
   // Red: write a record before its turn in manifest order.
   test("early last blocks: a crash while an early block waits stores nothing of it, and a resume gives every mutant one row, as a whole run does", async () => {
-    const sizes = [1, 14, 1, 9, 2];
+    const sizes = THREE;
     let crash: { root: string; bytes: Uint8Array; ran: string[] } | undefined;
     const broken = await run(
       sizes,
@@ -752,7 +799,7 @@ describe("R1447: costliest first in a batch's last window only, through a sessio
         early: true,
         failAt: "P2",
         atFailure: async ({ root, store, stub }) => {
-          // P2 and P4 go to two lanes: wait until P4's lane has nothing left to start, then a little for its last mutant
+          // The other lane does P1 and then P6: wait until it has nothing left to start, then a little for its last mutant
           for (let i = 0, was = -1; i < 50 && was !== stub.activations.length; i++) {
             was = stub.activations.length;
             await ticks(20);
@@ -764,8 +811,8 @@ describe("R1447: costliest first in a batch's last window only, through a sessio
     );
     if (crash === undefined) throw new Error("the run never reached P2");
     const of = (p: string) => [...broken.procOf].filter(([, v]) => v === p).map(([k]) => k);
-    expect(broken.order.slice(0, 2)).toEqual(["P4", "P1"]);
-    expect(crash.ran).toEqual(expect.arrayContaining(of("P4"))); // the premise: every mutant of P4 had run
+    expect(broken.order.slice(0, 3)).toEqual(["P1", "P2", "P6"]);
+    expect(crash.ran).toEqual(expect.arrayContaining(of("P6"))); // the premise: every mutant of P6 had run
     const path = join(crash.root, "crashed.sqlite");
     await Bun.write(path, crash.bytes);
     const store = new ResultsStore(path);

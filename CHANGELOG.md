@@ -25,7 +25,7 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 ### Added
 
 - **al-runner v3: `LETHAL_V3_EARLY_LAST_BLOCKS=1`, off by default** (R1447). A block of mutants that costs more than one lane's
-  share of a batch's last window goes out one window earlier. It moves whole blocks only.
+  share of a batch's last window goes out one window earlier, from three windows on. It moves whole blocks only.
 - **al-runner v3: the `serve-entries` line at the end of a run counts the rows behind a kept refusal** (R1072): the tests that ran in the same request after
   one that al-runner refused, on a process that LethAL goes on using. It says how many could be compared with the baseline and how many differ.
 - **al-runner v3: `LETHAL_V3_PREFETCH_STEPS=doubling`, off by default** (R1453). A mutant's covering test codeunits go out in steps of

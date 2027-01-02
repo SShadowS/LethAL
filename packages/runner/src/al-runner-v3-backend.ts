@@ -5361,6 +5361,10 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       console.warn(
         `[lethal] ${KNOWN_HANGS_ENV} is set, but ${UNIT_ORDER_ENV} is not costliest-last-window: the known hangs are not read and change nothing (R1463)`,
       );
+    if (this.earlyLastBlocksOn && !lastWindowOrder)
+      console.warn(
+        `[lethal] ${EARLY_LAST_BLOCKS_ENV} is set, but ${UNIT_ORDER_ENV} is not costliest-last-window: no block goes out earlier (R1447)`,
+      );
     if (!lastWindowOrder || hangs === KNOWN_HANGS_OFF) this.knownHangsRead = undefined;
     else if (hangs !== undefined) this.knownHangsRead = readKnownHangs(hangs);
     else if (cfg.knownHangsOwnStore !== undefined) {

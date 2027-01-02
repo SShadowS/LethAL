@@ -208,8 +208,9 @@ card demo is in [examples/gift-card/README.md](examples/gift-card/README.md#run-
   - To turn it off: `LETHAL_V3_UNIT_ORDER=manifest`. To read no hangs: `LETHAL_V3_KNOWN_HANGS=off`. To read another
     store's hangs: `LETHAL_V3_KNOWN_HANGS=<path to its lethal.sqlite>`; a store that does not fit is refused by name.
   - **Start the largest blocks even earlier, off by default:** `LETHAL_V3_EARLY_LAST_BLOCKS=1`. A block that costs more
-    than one lane's share of the last window then goes out one window earlier. Its results are stored later than it
-    finishes, so a run that ends with an error or a crash can lose more finished work. A run stopped with Ctrl+C keeps it.
+    than one lane's share of the last window then goes out one window earlier. It needs the order above and a batch of
+    three windows or more; a line says how many blocks moved, or why none could. A block's results are stored later than
+    it finishes, so a run that ends with an error or a crash can lose more finished work. A run stopped with Ctrl+C keeps it.
 - **Two steps, off by default** (R1453). A mutant's first two covering test codeunits go first, and the rest only if
   those two did not kill it. That saves the test runs that come after a kill.
   - **To turn it on:** `LETHAL_V3_PREFETCH_STEPS=2`. It needs packed requests (`LETHAL_V3_PACK_ENTRIES=256`, and
