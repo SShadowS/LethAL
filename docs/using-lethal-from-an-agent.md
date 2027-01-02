@@ -78,7 +78,7 @@ Branch on `error.code`, never on `message`. The codes LethAL uses:
 | `INVALID_ARGUMENT` | the arguments were refused (an unknown flag, a flag another subcommand owns) |
 | `CONFIGURATION_ERROR` | the config file cannot be read, is not JSON, or cannot be used |
 | `UNCOMMITTED_PRECOMMITMENT` | LethAL's own code: `campaign compare` found the stage's pre-commitment not committed |
-| `NO_MUTABLE_LINES` | LethAL's own code: `lethal run`'s `--lines`/`--changed-since` kept no mutation site (exit `8`) |
+| `NO_MUTABLE_LINES` | LethAL's own code, in no envelope today: `lethal run` stops for this reason with exit `8`, and it takes no `--json` |
 | `INTERNAL_ERROR` | anything else; `nextSteps` says how to get the stack trace |
 
 An argument refusal gets the envelope too, so `--json` on a subcommand that does not take it answers
@@ -86,14 +86,16 @@ with `INVALID_ARGUMENT` on stdout.
 
 ### Doctor notes (guidance)
 
-Read-only, takes seconds, checks every pre-flight refusal in one pass instead of letting a real run
-discover them one at a time. Run it first. Exit `0` means every check passed, `1` means at least
-one failed.
+Read-only, takes seconds, checks the config, the tools and the server in one pass instead of letting a real run
+discover the problems one at a time. Run it first. It does not check the object ids, the size of the run, the guards per
+method or the line filter: `lethal run --dry-run` shows those. Exit `0` means no check failed, but one can have been
+skipped; `1` means at least one failed.
 
 - `data.checks[].name` is what to branch on. `detail` is prose for a human.
 - `data.notChecked` is the part that matters when doctor PASSES: those two are not covered by a green
   report, so a run can still refuse for either reason.
-- `caveat` says which checks were skipped and why.
+- A skipped check has `skipped: true`, and its `detail` says why. `caveat` is there only for an `envTool` config that creates
+  its environment.
 - `server-dependencies` (R1087) reads, by app id, the installed version of each direct dependency of
   the target and the test app (give `--project` and `--tests`). It fails when one is missing or older
   than its `app.json` asks, and `data.checks[].dependencies` lists each with `status` `ok`, `missing`
@@ -108,7 +110,8 @@ one failed.
   succeeded, never that the server has Full-Text Search. It lists packages it could not read. It is
   skipped, with a reason, without `--project` or on an `envTool` config.
 - `credentials-env` (R1086) appears when the config has `bcdev.credentialsEnv`. It shows the variable
-  names and whether each is set, never a value.
+  names when both are set. If one is not set or empty, the check fails and names the config field, not the variable. It never
+  shows a value.
 
 ## Running (checked)
 
@@ -160,7 +163,8 @@ and the warning refuses nothing. If a run is quarantined because a run's fate on
 its batch holds such a method, the quarantine reason names that method as one suspect. To shrink the method, leave out the
 operators the warning lists, with one `--exclude-operator` each, or narrow the run with `--only`.
 - **What each would save (R1118):** the warning gives, per file, the largest method with each listed operator left out, and with all
-  of them out together. Each figure is a real emit, so pick from it rather than trying one dry run per operator.
+  of them out together. The figure is the size that is left, so the smallest is the best. Each is a real emit, so pick from
+  it rather than trying one dry run per operator.
 - **`--lines` is not the lever here:** it narrows which mutants run, but a fold inside one procedure shrinks only guard by guard.
 - **Measured once:** a 23.9 MB method's publish was refused on BC 29 for Linux (System.OutOfMemoryException), and the tier stayed up
   (R826).
@@ -187,8 +191,8 @@ measured, and the summary says so (R1525). A deleted line adds no mutant; name t
 **After a change to tests, use `--changed-tests`** (al-runner-v3 only). It needs one finished full run in the same `--db`,
 made with the same settings and with `"isolation": "test"` in the `alRunnerV3` section. The default, `auto`, is refused, so
 set this before the full run you will compare with. The price: a test that passes only when it runs alone is not green
-under `test`, and survivors in codeunits with a once-only setup are not rechecked (R1269). Read `changedTests` in the
-report, not a score: `mutationScore` is null.
+under `test`, and survivors in codeunits with a once-only setup are not rechecked (R1269). More than 100 changed, new and deleted tests are refused, unless
+`--max-changed-tests` raises the limit. Read `changedTests` in the report, not a score: `mutationScore` is null.
 - **Start with `changedTests.older.kills`.** It accounts for every kill of the older run, and `all` is the sum of the
   others:
   - `lost`: no covering test kills it any more. Strengthen the test. `older.settled` names each one. The kill is
@@ -225,9 +229,11 @@ report, not a score: `mutationScore` is null.
 - `changedTests.planned.changed[].kills` of 0 means the older run cannot say whether that test became weaker: it only
   recorded the first test that killed each mutant.
 - `changedTests.planned.plan.left` and `changedTests.checked.left` name mutants it did not measure and why. Those no
-  changed test that passes reaches are only counted (`notReached`).
-- With `checked.batches` 0 nothing was checked: there was nothing to measure, so the whole suite did not run, and every
-  older kill is not known. The summary says it first, and the exit code is `8`.
+  changed test that passes reaches are only counted (`notReached`), except in new or changed app code: these are named, with
+  the reason `not-reached-changed`.
+- With `checked.batches` 0 nothing was checked: there was nothing to measure, or the run ended first, or its batch was taken
+  back. Every older kill is then not known, and the summary says it first. The exit code is `8` only when there was nothing
+  to measure; it can also be `3`, `4` or `7`.
 - `changedTests.planned.unseen` names edited code of the test app that no test is seen to reach. If a test does reach it,
   by a road LethAL does not follow, that test is missing from the changed ones. If another test is seen to reach that code,
   the list does not name it, and the missing test is not mentioned at all.
@@ -266,7 +272,8 @@ An `al-runner-v3` config needs ONLY the `alRunnerV3` section (`packagesDir`, `bc
 numbers, and `environment`: `"onprem"` or `"saas"`, the server the target runs on; if you leave it out
 LethAL reads `environmentType` from the target's `.vscode/launch.json`, and if neither names one the run
 is refused before any compile, R938); no `bcdev` section, no server, no credentials. `path` defaults to `~/.local/bin/al-runner`
-(where upstream's installer writes it). Microsoft's symbols
+(where upstream's installer writes it), except on LethAL's own build machines, where the gated build
+`/work/tools/al-runner-v3/current/al-runner` comes first when it exists. Microsoft's symbols
 come from `bun scripts/fetch-ms-symbols.ts <bc-major> <out-dir>` (it prints the `bcVersion`), and `alc`
 comes from the AL Language extension or, on a Linux box with .NET but no VS Code, from
 `bun scripts/fetch-alc.ts <dir>` (it prints the `alRunnerV3.alcPath` line). `doctor` on any config that has the
@@ -278,7 +285,7 @@ longer passes al-runner's no-download switch by default: the first run downloads
 `[lethal] downloading BC <build> demo data (~549 MB, once) into <cacheDir>; ...`. Later runs reuse it. For an
 offline run set `"downloadDemoData": false` in `alRunnerV3`: LethAL then passes that switch (which also stops
 al-runner fetching dependency apps), and you fill the cache yourself, once, with `al-runner warm` or one run with
-the key on. If the data is missing, al-runner refuses every test that reads CRONUS rows and prints `note: test data
+the key on. If the data is missing, a test that reads CRONUS rows fails or is refused, and al-runner prints `note: test data
 is off ...`; LethAL shows that as the warning `al-runner-v3-test-data-off` (once per run), and adds a line to the
 "no green baseline tests" note. If some baseline tests pass and some fail or are refused by al-runner while the data
 is off, the run stops before any mutant and names the red tests (R904): they may only need that data, and scoring the
@@ -345,10 +352,10 @@ warm daemon's shorter time could shrink a budget is re-run as a fresh process. C
 `"memoryHeadroomGb"` (default 4, `0` = off) sets the memory guard: it reads the container's cgroup (`memory.current` less
 reclaimable cache, against `memory.max`) and starts no new test call while use is over `memory.max` less that headroom.
 Its first line (`al-runner-v3-memory-guard`) names the bound and its source; with no readable cgroup it says
-`al-runner-v3-memory-guard-off`. If the container stays over the bound for five minutes, the run stops by name
-(`al-runner-v3-memory-bound`), the call it blocked is dropped like one a stop signal ended, a mutant group in progress
+`al-runner-v3-memory-guard-off`. If the container stays over the bound for five minutes (about 15 seconds during the
+baseline of `--isolate-tests`), the run stops by name (`al-runner-v3-memory-bound`), the call it blocked is dropped like one a stop signal ended, a mutant group in progress
 finishes, and the report carries `timeBudget.stoppedByMemory`; continue with `--resume`.
-`"daemonMaxRssGb"` (default 6, `0` = off) and `"daemonMaxRequests"` (default `0` = off) bound one serve daemon (R952): before
+`"daemonMaxRssGb"` (default 6, `0` = off) and `"daemonMaxRequests"` (default `0` = off) bound one serve daemon (R948): before
 a daemon is reused, one whose resident memory passed the size, or that served that many entries requests, is replaced by a
 fresh daemon (close reason `recycle`, one warm-up each). Measured verdict-neutral with a recycle after every request. A
 daemon already over the size right after its warm-up is the project's working set: the size bound is then turned off for
@@ -379,9 +386,10 @@ the run's fingerprint and lending build, so a `--resume` across a change of it i
 there: a check against BC found false survivors (marked since R1530), and an earlier one found a false kill, from an al-runner fault that
 has since been fixed (R1406). No command sends kills to BC by itself; run the kill's line there with `--lines <file>:<line>`.
 LethAL also sets `ALRUNNER_LOGIN_REPLAY=0` on every al-runner child and drops any ambient `ALRUNNER_LOGIN_REPLAY*`
-variable (PR-360): al-runner's login replay stays off until it is measured.
+variable (PR-360). The one exception is `"loginReplay": true` in `alRunnerV3` (default `false`, R1182): it turns al-runner's
+login replay on for the daemons that run mutants, and is refused on a build whose gate record does not prove it.
 A run on serve-entries and a one-shot run (`"transport": "one-shot"`, or the fallback) share no verdicts and no baseline, because
-their baselines are made in different ways. `--resume` across the two is refused and names both builds.
+their baselines are made in different ways. `--resume` across the two is refused, and the message says how each baseline ran.
 A run prints one line, `[lethal] al-runner: <path> (<version>)`, naming the binary it used. Full steps:
 [README](../README.md#running-without-a-bc-server-the-al-runner-v3-backend).
 
@@ -437,14 +445,15 @@ has the complete set.
 | `--no-reach-filter` | `verify` |
 
 `lethal run --dry-run` executes no tests, so it refuses every execution flag by name (`--workers`,
-`--progress-out` and the rest: "has no effect with --dry-run"). Three of the real run's flags it
+`--progress-out` and the rest: "has no effect with --dry-run"). Four of the real run's flags it
 reads, so a real command previews with `--dry-run` added (R917): `--allow-large-run` changes its
-large-scope note, `--tests` is checked and named, and `--time-budget` is said back. R1252:
+large-scope note, `--tests` is checked and named, `--time-budget` is said back, and `--keep-company-tests` changes the lines
+about tests that write a company. R1252:
 `--selector-id`, `--control-id` and `--table-id` are read too, and checked against the target's `idRanges` (always
 when given; otherwise the config's or default ids are checked when a config and `--backend` are given), so a project
 whose ranges exclude the defaults `79197`-`79199` can be previewed with its own ids. `--backend` is
-optional there and changes the listing (every backend lists alc's build: none predefines a
-symbol). The other exception is `--out <file>`, which writes the dry-run listing as JSON:
+optional there. It does not change the sites listed (no backend predefines a symbol), only the checks and notes printed
+with them. The other exception is `--out <file>`, which writes the dry-run listing as JSON:
 `{files, sites, deployed, perFile[{file, sites, deployed}], batches[{index, sites[{file, line,
 operator, deployed}]}], notInstrumented[{file, kinds, sites}]}`. `sites` counts raw mutation sites;
 `deployed` counts what would ship.
@@ -487,8 +496,8 @@ The `instead` column is guidance.
 | `0` | The run completed. This says nothing about whether mutants survived. |
 | `1` | Error, including an argv the parse refuses. The message is on stderr. |
 | `3` | **Quarantined.** The run refused to vouch for its own verdicts. On `al-runner-v3` also: an error ended the run after its first verdict. `quarantined.reason` names the error and says whether the verdicts so far stand; `--resume` goes on from them. When it says they were taken back and none is left, `--resume` finds nothing to continue: run from scratch (R1432). |
-| `4` | **Nothing scored.** Every mutant errored; the run measured nothing. With `--changed-tests`: every answer is "not known", or a changed test does not pass and the others decide nothing. |
-| `7` | **Time budget reached.** `--time-budget` ran out; the report is partial, so run with `--resume` to continue (with a new `--progress-out` path: a resume refuses a file that already holds events, R1253). A `--changed-tests` run cannot be resumed: run it again. Also when the rechecks after the main pass were stopped (`recheckUnfinished`, R1587). |
+| `4` | **Nothing scored.** Every mutant errored; the run measured nothing. With `--changed-tests`: every answer is "not known", or nothing is decided and a changed test does not pass or coverage cannot tell which mutants the changed tests reach. |
+| `7` | **Time budget reached.** `--time-budget` ran out; the report is partial, so run with `--resume` to continue (with a new `--progress-out` path: a resume refuses a file that already holds events, R1253). A `--changed-tests` run cannot be resumed: run it again. Also when something else stopped the run early, such as a stop signal or the memory guard: `timeBudget` in the report says what. Also when the rechecks after the main pass were stopped (`recheckUnfinished`, R1587). |
 | `8` | **No mutable lines.** `--lines` or `--changed-since` kept no mutation site; nothing ran and no report is written (`--dry-run` exits `8` too). A CI can treat it as a pass, but only for the app code: changed tests are not measured. With `--changed-since` the message says how many test files changed, or that LethAL could not check. Lines whose sites LethAL refused (hang-capable, an undecided `#if`) exit `1`, not `8`. With `--operator` or `--exclude-operator` an earlier check can exit `1` first. `--changed-tests` exits `8` when no test changed (no report), and when the changed tests pass and decide nothing (with a report). |
 | `9` | **Survivors on the changed lines.** Only with `--fail-on-survivors`, which is refused (exit `1`) without `--lines` or `--changed-since`. Survivors that al-runner-v3 caveats are listed apart and do not count. Advisory by default. |
 | `10` | **Prune audit mismatch.** Only with the bcdev reach prune in mode `on`: an audit found a dropped test that failed under a mutation or reached its line, so every pruned survivor is an `error` (`prune-unchecked`) and the survivor list is not complete (`validity.caveats` carries `prune-audit-mismatch`). Quarantine (`3`) wins over it; it wins over `4`, `7` and `9`. |
@@ -530,12 +539,14 @@ verdicts. The report names the value in `executionContexts[].companies`, and a d
 fingerprint, so `--resume` will not mix them.
 
 **Isolation `auto` and a codeunit with no green test (R956).** A test codeunit whose whole-codeunit baseline
-has no green test stays on `test` and is not re-baselined one test per process; the `isolation` caveat's
+has no green test stays on `test` and is not re-baselined one test at a time, unless al-runner refused one of its tests only
+because of an earlier test of the codeunit; the `isolation` caveat's
 reason says "0 green under test: a tie at 0 decides nothing, kept on test (R956)".
 
 #### Exit code notes (guidance)
 
-An exit `1` means the run did not produce a result you can use.
+An exit `1` from `lethal run` means an error: read stderr first. Mostly there is no report. There is one when the run
+finished and only the accept list could not be applied.
 
 `3` is the one to handle deliberately. It does not mean the tests failed, and the verdicts it
 produced must not be reported as findings. It means LethAL could not prove the server was in a
@@ -560,7 +571,8 @@ apart from the object name could hold a key an earlier run gave that file. For t
 mutant is not carried by `--resume` or `--resume-run`, and
 takes no equivalence mark (a mark on its key reads stale). The `identity-carry-disabled` warning
 names the file and the count, and the refused file's row says "identity carry disabled for N
-mutant(s)". Its key is still recorded, so the next run without the refusal carries it normally.
+mutant(s)". The next run without the refusal measures these mutants once more, and only the run after that
+carries them (R442). An equivalence mark applies again as soon as the refusal is gone.
 
 Every such refusal is decided in PLAN, the first of the two steps LethAL uses to instrument a file
 (PLAN decides what to change; EMIT writes the new text). So a `--dry-run` sees every refusal a real
@@ -601,8 +613,8 @@ caveats that [`../schemas/README.md`](../schemas/README.md) spells out: the stre
 an EVENT line, not the header the sink writes first, and the report schema describes the shape the
 current build writes, so an archived report of the same version can lack a now-required property.
 
-The gift card report is kept unredacted because that app is ours. Every other committed report has
-its source stripped; see `scripts/redact-first-party-reports.json` for the rule and how it is
+The reports of our own demo apps (gift card and credit limit) are kept unredacted. Every other committed report has
+its source stripped; see `scripts/redact-first-party-reports.json` for the list, the rule and how it is
 enforced.
 
 ### `--out report.json`: the record (checked)
@@ -642,7 +654,8 @@ code.
 **Read `validity` before quoting `mutationScore`.** `validity.reliability`,
 `validity.scoreDescribes` and `validity.caveats` say what the number covers. A score from a
 narrowed run describes the slice, not the project. A run whose baseline was red could not score
-some mutants at all, and they read `no-coverage` rather than `survived`.
+some mutants at all. A mutant that only red tests cover reads `error` ("not judged"), or `no-coverage` when al-runner refused
+those tests or nothing shows what they reach.
 
 **Tests added for code that ran before the first test (al-runner v3, R1431).** al-runner runs the login and the test
 codeunit's `OnRun` once, before the codeunit's first test, and reports that code under the first test.

@@ -740,13 +740,22 @@ describe("C02-07: the documents' commands and tables are the code's", () => {
     const own = flowed(ownText(read(REFERENCE), "Which subcommand reads which flag (checked)"));
     const para = own.slice(own.indexOf("`lethal run --dry-run` executes no tests"));
     const bare = ["run", "--project", "P", "--dry-run"];
-    // R917: the three the paragraph says a dry run reads.
-    const dryReads = ["--allow-large-run", "--tests", "--time-budget"];
+    // R917: the four the paragraph says a dry run reads.
+    const dryReads = ["--allow-large-run", "--tests", "--time-budget", "--keep-company-tests"];
     for (const f of dryReads) expect(para, f).toContain(`\`${f}\``);
     expect(
-      parseCliConfig([...bare, "--allow-large-run", "--tests", "T", "--time-budget", "5"]),
+      parseCliConfig([
+        ...bare,
+        "--allow-large-run",
+        "--tests",
+        "T",
+        "--time-budget",
+        "5",
+        "--keep-company-tests",
+      ]),
     ).toMatchObject({
       allowLargeRun: true,
+      keepCompanyTests: true,
       testDir: "T",
       timeBudgetSeconds: 5,
     });
