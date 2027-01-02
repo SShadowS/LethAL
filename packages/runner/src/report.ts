@@ -5607,7 +5607,7 @@ export function renderConsole(r: SessionReport, reportPath?: string): string {
   // A reused baseline had its check in the run that made it, and that run had the switch too.
   if (r.v3Settings?.v3FreshServeSamples === true && (r.baselineCrossChecks ?? []).length === 0)
     lines.push(
-      "Baseline cross-check: none in this run (LETHAL_V3_FRESH_SERVE_SAMPLES). That is so when the baseline was reused or each test ran alone, for example. For a reused baseline, the report of the run that made it says what was compared (R1606).",
+      "Baseline cross-check: LETHAL_V3_FRESH_SERVE_SAMPLES was on, and this run has no check of whole test codeunits to list. If it reused the baseline of an older run, that baseline can have had the shorter check (R1606).",
     );
   // R844: the `error` rows are outside the score; say how far it could move had they run.
   // N is `counts.errors`, which already holds the deadline-exceeded and unstable rows, exactly the

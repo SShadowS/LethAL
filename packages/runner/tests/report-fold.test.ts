@@ -243,7 +243,8 @@ describe("foldEvents — mandatory events, throwing rather than defaulting", () 
     expect(lineOf({ secondRunOnly, dropped: true })).not.toContain("serve mode");
     // The switch is on and this run made no such baseline. Red: say nothing then.
     const none = of({ type: "session-finished", elapsedMs: 10 });
-    const said = (r: SessionReport) => renderConsole(r).includes("Baseline cross-check: none in");
+    const said = (r: SessionReport) =>
+      renderConsole(r).includes("this run has no check of whole test codeunits to list");
     expect(said({ ...none, v3Settings: { v3FreshServeSamples: true } })).toBe(true);
     expect(said({ ...none, v3Settings: {} })).toBe(false);
   });
