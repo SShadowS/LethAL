@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**38 of 1578 records have work left (`tracked: PR-NNN` names the coord task).**
+**37 of 1578 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -1625,7 +1625,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1613** · al-runner v3: when the daemon's baseline is thrown away late, answers of it are already in use, and the notice says that none is · [R1613.md](docs/roadmap/R1613.md) · tracked: PR-1073
 - **R1614** · Seven of LethAL's own texts (help, messages, a suggested command) say something the code no longer does · [R1614.md](docs/roadmap/R1614.md) · done (572108388d190523328124bf60027d95718f6617)
 - **R1616** · al-runner v3: a stale Modify after SetLoadFields and an unchanged Modify loses the other variable's change without an error or a flag on the build in use, and raises a false error on ee855cc9d · [R1616.md](docs/roadmap/R1616.md) · closed 2027-01-02 — a limit of al-runner, known upstream…
-- **R1615** · The texts of `lethal --help`, of the warnings and of the caveats, compared with the code: the wrong ones, three warnings that no run prints, and two that count wrong · [R1615.md](docs/roadmap/R1615.md) · tracked: PR-1081
+- **R1615** · The texts of `lethal --help`, of the warnings and of the caveats, compared with the code: the wrong ones, three warnings that no run prints, and two that count wrong · [R1615.md](docs/roadmap/R1615.md) · done (901f69d2540098195d490e4c583d3243e9111a0e)
 
 ---
 
