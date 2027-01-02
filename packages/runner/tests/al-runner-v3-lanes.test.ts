@@ -420,7 +420,9 @@ describe("the parallel gate: refusals and the memory hold", () => {
       const b = mk(transport);
       expect(b.reachPruneRefusal()).toContain("the §6 Sleep rule applies");
       expect(splitBackend(b, b).reachPruneRefusal?.()).toBe(b.reachPruneRefusal());
+      expect(b.reachPruneDetail()).toContain("leaves no test out");
       b.seams.sleepRuleRetired = true;
+      expect(b.reachPruneDetail()).toContain("cannot reach a mutant's site left out by");
       expect(b.reachPruneRefusal()).toBeUndefined();
       expect(splitBackend(b, b).reachPruneRefusal?.()).toBeUndefined();
     }
