@@ -1274,6 +1274,9 @@ Leg T is judged against the committed alpha.2 baseline with the pinned keys over
   duplicate key, 4 TestPage, and R975's 6 Data Main `OnValidate` rows that read `no-coverage` by line attribution).
 
 ## History
+- 2027-01-02 (R1072: the rows behind a kept refusal in its own answer are counted): **PASS, all 34 legs, at 6d410164d on edge-fae476988.** Leg KP as pre-committed in both sessions: 1 answer, 0 of 52 compared rows differ, 25 cannot be
+  compared. One session of leg RC has such an answer too, with no row that can be compared; all others have none. Against the next entry, apart from times, random values and the new counts, one thing differs: `TS-off` sent 6 warm-ups and 260
+  entries, before 7 and 262. Its two workers shared the 12 blocks as 8 and 4, before 6 and 6, so one codeunit fewer was warmed up in a second process. That is timing: do not pin these two counts. Log: `/coord/handoff/PR-1076/gate-v3-6d410164d.log`.
 - 2027-01-02 (R1453: finer prefetch steps, `doubling`, opt-in): **PASS, all 34 legs, at a2cebecb1 on edge-fae476988.** The first live run of `TS-doubling` gave exactly its table: 6 of 20 mutants left out, 14 sent, and 33 verdicts
   equal to `TS-off`'s, texts included. It left out 16 test codeunits and sent 25 prefetch requests; `TS-2` left out 12 and sent 19. This shows that the finer steps work, not that they save time. Outside leg TS the whole log equals
   that of the next entry, apart from times, paths, memory, random values and one test app that had been built before. Log: `/coord/handoff/PR-1070/gate-v3-a2cebecb1.log`.
