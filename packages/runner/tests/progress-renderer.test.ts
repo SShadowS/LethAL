@@ -258,6 +258,7 @@ describe("PR-599: the progress line's pace", () => {
       );
     });
 
+    // Red: leave `batchesSoFar` unset.
     test("after a resume the carried ones count as done, and there is still no ETA", () => {
       const { r, kill } = start();
       r(ev({ type: "resume-resolved", fromRunId: 3 } as unknown as RunEventInput));
