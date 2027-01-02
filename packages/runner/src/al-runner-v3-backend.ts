@@ -7767,8 +7767,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   }
 
   /**
-   * R948: the cross-check failed or the daemon proved unusable: the whole session's baseline goes
-   * back to one process per codeunit, never a mix, and one notice names why.
+   * R948: the cross-check failed or the daemon proved unusable: the rest of the session's baseline goes
+   * back to one process per codeunit, and one notice names why. Answers already taken stay (R1613).
    */
   private dropDaemonBaseline(
     why: string,
@@ -7790,12 +7790,13 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       this.compileAgain = new Set(this.freshFill.planned);
       if (!this.freshFill.used) this.freshFill.entry.dropped = true;
     }
-    // R1613: under `isolation: "auto"`, or in a later batch, answers of the daemon can be in use already. They had samples
-    // of their own, which compared equal, and they stand.
+    // R1613: under `isolation: "auto"`, or in a later batch, calls can have taken answers of the daemon already. They had
+    // samples of their own, which compared equal, and a drop leaves them alone (`auto` may still replace the rows of a
+    // codeunit it moves). A baseline that `--resume` took over goes through no call, so it is not in the count.
     const used = this.baselineStats.served;
     this.notify(
       "al-runner-v3-baseline-daemon-dropped",
-      `[lethal] al-runner-v3-baseline-daemon-dropped: ${why}. From here on the baseline of this session runs one al-runner process per codeunit, so it is slower; ${used === 0 ? "no daemon answer is used" : `${used} daemon answer(s), each for a test codeunit or a single test, were already in use and stand, because the samples checked for them had compared equal (R1613)`} (R948).`,
+      `[lethal] al-runner-v3-baseline-daemon-dropped: ${why}. From here on the baseline of this session runs one al-runner process per codeunit (per test where tests run alone), so it is slower. ${used === 0 ? "No daemon answer had been used" : `${used} daemon answer(s), each for a test codeunit or a single test, had already been used; this drop does not change them, because the samples checked for them had compared equal (R1613)`}, not counting a baseline that --resume took over (R948).`,
     );
   }
 
@@ -8433,11 +8434,11 @@ export class AlRunnerV3Backend implements ExecutionBackend {
    * Safeguards, each before an answer is kept:
    * - R652: the bound is checked before every request. R955: `spent()` before each, `signalled()`
    *   after (the call a stop signal ended is dropped). The memory guard gates each request.
-   * - The cross-check (adversary item 1): the first and last codeunit, and every
+   * - The cross-check (adversary item 1): the second and last codeunit, and every
    *   `BASELINE_SAMPLE_EVERY`th, are also run one-shot and compared test by test (status, notRun,
    *   fail text, exact coverage set). Any difference, or a sample with no clean one-shot answer,
-   *   drops the daemon baseline for the whole session. Nothing is served before the fill ends, so
-   *   no verdict ever rests on an answer that is dropped later.
+   *   drops the daemon baseline for the rest of the session. Nothing of a fill is served before it
+   *   ends; answers of an earlier fill (`auto`, an earlier batch) stay in use (R1613).
    * - Durations: a daemon is warm, so its durations are shorter than a fresh process's. A budget is
    *   `max(2 x duration, floor)`; a codeunit with any test where `2 x duration >= floor` is re-run
    *   one-shot and its one-shot answer stands, so a warm duration never moves a budget (R790's rule).
@@ -9570,7 +9571,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     if (!this.daemonBaselineOn()) return kept();
     // Whole codeunits first, always: their fill and cross-check end before ANY daemon answer, a
     // per-test one included, is served (on batch 2+ under auto a `method` call can come first).
-    // A drop there leaves nothing served and the session one-shot.
+    // A drop there leaves nothing of this batch served and the rest of the session one-shot (R1613).
     await this.fillDaemonBaseline(lane, stopSeconds, coverage);
     if (!this.daemonBaselineOn()) return kept();
     if (perTest) {

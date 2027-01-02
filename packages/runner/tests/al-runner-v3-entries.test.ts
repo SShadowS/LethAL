@@ -12343,13 +12343,13 @@ describe("R951 R2-R6: replacement samples, kept one-shot answers", () => {
       return { r, leak, notice: () => dropNotice(seen).map(([, m]) => m) };
     };
 
-    // Red: say "no daemon answer is used" whatever was served. The same for the next test.
-    test("auto moves a codeunit after every codeunit was answered: two answers stand, and it says so", async () => {
+    // Red: say that none had been used, whatever was served. The same for the next test.
+    test("auto moves a codeunit after every codeunit was answered: the notice counts the two answers used", async () => {
       const [A1, B1, C1, D1] = [79240, 79241, 79242, 79243];
-      for (const c of [A1, B1, C1]) SUITE_METHODS[c] = ["T"];
-      SUITE_METHODS[D1] = ["T", "U"];
-      const moved = [ref("T", D1), ref("U", D1)];
-      const suite = [ref("T", A1), ref("T", B1), ref("T", C1), ...moved];
+      for (const c of [A1, B1, D1]) SUITE_METHODS[c] = ["T"];
+      SUITE_METHODS[C1] = ["T", "U"];
+      const moved = [ref("T", C1), ref("U", C1)];
+      const suite = [ref("T", A1), ref("T", B1), ...moved, ref("T", D1)];
       const t = await leaky({ suite, extra: { isolation: "auto" } });
       t.r.b.baselinePhase(true);
       try {
@@ -12363,12 +12363,12 @@ describe("R951 R2-R6: replacement samples, kept one-shot answers", () => {
         t.r.b.baselinePhase(false);
       }
       expect(t.notice()).toHaveLength(1);
-      // B1 and D1 were the samples, so their answers are a one-shot's.
+      // A1 and C1: the samples' answers, B1's and D1's, are a one-shot's. C1's was used too, though `auto` may replace it now.
       expect(t.notice()[0]).toContain("2 daemon answer(s)");
-      expect(t.notice()[0]).not.toContain("no daemon answer is used");
+      expect(t.notice()[0]).not.toContain("No daemon answer");
     });
 
-    test("a sample of batch 2 differs: batch 1's answer stands, and it says so", async () => {
+    test("a sample of batch 2 differs: the notice counts batch 1's answer", async () => {
       const t = await leaky({ suite: SUITE2 });
       await baseline(t.r.b, SUITE2);
       expect(t.notice()).toEqual([]);
@@ -12379,13 +12379,13 @@ describe("R951 R2-R6: replacement samples, kept one-shot answers", () => {
       expect(t.notice()[0]).toContain("1 daemon answer(s)");
     });
 
-    // Red: always count, so that the usual drop says "0 daemon answer(s) ... stand".
-    test("a drop before any answer was used says that none is", async () => {
+    // Red: always count, so that the usual drop says "0 daemon answer(s) ... had already been used".
+    test("a drop before any answer was used says that none had been", async () => {
       const t = await leaky({ suite: SUITE2 });
       t.leak.on = true;
       await baseline(t.r.b, SUITE2);
       expect(t.notice()).toHaveLength(1);
-      expect(t.notice()[0]).toContain("no daemon answer is used (R948)");
+      expect(t.notice()[0]).toContain("No daemon answer had been used, not counting");
     });
   });
 });

@@ -199,7 +199,8 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 ### Fixed
 
 - **al-runner v3: the warning `al-runner-v3-baseline-daemon-dropped` no longer says that no answer of the daemon is used when some are** (R1613).
-  With `"isolation": "auto"`, or from the second batch on, such answers can be in use already. They stand, and the warning counts them.
+  With `"isolation": "auto"`, or from the second batch on, such answers can be in use already. The warning counts them, and the
+  drop does not change them.
 - **al-runner v3 with `LETHAL_V3_REACH_PRUNE=on` leaves no test out where LethAL's rule for `Sleep` applies** (R1607). The switch is off by
   default. On such a build a mutant could read `survived` with the switch on and `error` without it. Each batch now says so with the new
   warning `reach-prune-off`. No al-runner build that LethAL has gated needs that rule.
