@@ -3814,7 +3814,7 @@ export function survivorReachOf(
 export const RAN_NOTHING_TEXT = "no passing test gets there, so no test was run";
 
 /**
- * PR-861: one survivor row's reach.`lethal explain` and the console summary both read it, so the two cannot disagree.
+ * PR-861: one survivor row's reach. `lethal explain` and the console summary both read it, so the two cannot disagree.
  *
  * R252: with coverage not measured, the reach states that name coverage ("covered-but-unreached",
  * "unreached-and-uncovered") would state a coverage fact no one collected. Only the mutant's own
@@ -3837,6 +3837,17 @@ export function survivorReachOfRow(
     m.carried === true,
   );
 }
+
+/** R1520: what the reach of a `ranNothing` row means. `REACH_INTERPRETATIONS` speaks of the mutant's own runs; it had none. */
+export const RAN_NOTHING_REACH: Interpretation = {
+  meaning:
+    "No test was run against this mutant. Tests run the mutated procedure, but in the baseline, without the " +
+    "mutant, no passing test of their codeunits gets to the changed statement, so none can notice the change.",
+  entailedNegative:
+    "NOT evidence about assertion strength: no assertion was given the chance to see this mutation. To " +
+    "kill it, write a test that gets to the statement.",
+  basis: "R1520",
+};
 
 /** What each `SurvivorReach` state means. Co-located with the type, as every registry here is. */
 export const REACH_INTERPRETATIONS: Record<SurvivorReach, Interpretation> = {

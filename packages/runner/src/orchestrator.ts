@@ -10238,7 +10238,9 @@ async function runSessionBody(
     resolvedOperators !== undefined &&
     JSON.stringify(resolvedOperators) ===
       JSON.stringify(slimOperatorNames([...operatorTiers.keys()]));
-  if (cfg.changedTests !== undefined) refuseSettingsBeside(cfg, caps.kind);
+  // R1520: the prune too: an answer of `--changed-tests` has no place to say that no test was run.
+  if (cfg.changedTests !== undefined)
+    refuseSettingsBeside(cfg, caps.kind, reachPrune ? [`${REACH_PRUNE_ENV}=on`] : []);
   // PR-171: every refusal that needs only the flags and the v3 file, before the run is announced.
   const confirmPlan =
     cfg.confirm === undefined
@@ -16031,6 +16033,8 @@ export function reachWhy(
  * R1520: where the backend knows which tests may run in the entry (`entryTests`), only those are asked, so a test after the
  * mutant's last covering one no longer keeps its codeunit. One of them that is not in `finalTests` does keep it. A mutant
  * that would have nothing left to run goes by amendment 2 alone, so "nothing ran" always means that every test was asked.
+ * Limit: a test that al-runner ran but LethAL's list lacks is seen only among `entryTests`: after the last covering test, or
+ * where the backend does not know, it is unseen here. No route to such a test exists today, and it ran in no entry before.
  */
 export function pruneCodeunitsForReach(
   m: Pick<MutantManifestEntry, "reachGrain" | "reachLine" | "objectType" | "codeunitId">,

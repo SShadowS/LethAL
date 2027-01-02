@@ -23,6 +23,7 @@ import {
   MARK_KEYS_STALE_INTERPRETATION,
   NOT_RUN_NOT_RECORDED_INTERPRETATION,
   QUARANTINE_INTERPRETATION,
+  RAN_NOTHING_REACH,
   REACH_INTERPRETATIONS,
   RENEW_UNANSWERED_INTERPRETATION,
   REPORT_SCHEMA_VERSION,
@@ -386,6 +387,7 @@ export const ADMISSIBLE_INTERPRETATIONS: readonly Interpretation[] = [
   ...Object.values(CAVEAT_INTERPRETATIONS),
   ...Object.values(GUARD_EVIDENCE_INTERPRETATIONS),
   ...Object.values(REACH_INTERPRETATIONS),
+  RAN_NOTHING_REACH,
   ...Object.values(ERROR_CAUSE_INTERPRETATIONS),
   COVERAGE_NOT_MEASURED_INTERPRETATION,
   QUARANTINE_INTERPRETATION,
@@ -511,7 +513,7 @@ export interface ExplainSurvivor {
   readonly interpretation: Interpretation;
   /** `GUARD_EVIDENCE_INTERPRETATIONS[guardEvidence]`, by reference. */
   readonly guardInterpretation: Interpretation;
-  /** `REACH_INTERPRETATIONS[reach]`, by reference. */
+  /** `REACH_INTERPRETATIONS[reach]`, by reference; `RAN_NOTHING_REACH` on a `ranNothing` row. */
   readonly reachInterpretation: Interpretation;
   /**
    * C02-01: the batch of THIS run the row was recorded in; for a carried row it is this run's
@@ -1592,7 +1594,8 @@ function survivorOf(
     reach,
     interpretation: keyed(EXPLAIN_ATTRIBUTION_INTERPRETATIONS, attribution, "coverageAttribution"),
     guardInterpretation: keyed(GUARD_EVIDENCE_INTERPRETATIONS, guardEvidence, "guardObserved"),
-    reachInterpretation: keyed(REACH_INTERPRETATIONS, reach, "reach"),
+    reachInterpretation:
+      m.ranNothing === true ? RAN_NOTHING_REACH : keyed(REACH_INTERPRETATIONS, reach, "reach"),
     ...(m.reachGrain !== undefined ? { reachGrain: m.reachGrain } : {}),
     ...(m.reachedBy !== undefined ? { reachedBy: [...m.reachedBy] } : {}),
     ...(m.reachMeasuredInRun !== undefined ? { reachMeasuredInRun: m.reachMeasuredInRun } : {}),

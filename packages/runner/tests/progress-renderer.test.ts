@@ -153,6 +153,7 @@ describe("PR-599: the progress line's pace", () => {
       }),
     );
     r(ev({ ...scored("M1", "survived", ["T.A"]), ranNothing: true } as RunEventInput));
+    expect(out.at(-1)).toContain(", 1 without a test run"); // also before anything was measured
     t = 3_600_000;
     r(ev(scored("M2", "killed", ["T.A"])));
     expect(out.at(-1)).toContain(

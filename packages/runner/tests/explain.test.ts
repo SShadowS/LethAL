@@ -34,6 +34,7 @@ import {
   MARK_KEYS_STALE_INTERPRETATION,
   NOT_RUN_NOT_RECORDED_INTERPRETATION,
   QUARANTINE_INTERPRETATION,
+  RAN_NOTHING_REACH,
   REACH_INTERPRETATIONS,
   RENEW_UNANSWERED_INTERPRETATION,
   REPORT_SCHEMA_VERSION,
@@ -855,6 +856,7 @@ describe("explain — the admissibility rule, made executable", () => {
       ...Object.values(CAVEAT_INTERPRETATIONS),
       ...Object.values(GUARD_EVIDENCE_INTERPRETATIONS),
       ...Object.values(REACH_INTERPRETATIONS),
+      RAN_NOTHING_REACH,
       ...Object.values(ERROR_CAUSE_INTERPRETATIONS),
       COVERAGE_NOT_MEASURED_INTERPRETATION,
       QUARANTINE_INTERPRETATION,
@@ -1738,6 +1740,8 @@ describe("GH-24: reach decided per mutant", () => {
     }
     const fine = reportFixture({ mutants: [{ ...base, ranNothing: true }] });
     expect(explain(fine).survivors.map((s) => s.ranNothing)).toEqual([true]);
+    // There were no runs, so the text on the mutant's own runs would be untrue.
+    expect(explain(fine).survivors[0]?.reachInterpretation).toBe(RAN_NOTHING_REACH);
   });
 
   test("R351: a coverageArmNames that is not a non-empty array of strings is refused, naming the mutant", () => {

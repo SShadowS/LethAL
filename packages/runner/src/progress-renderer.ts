@@ -106,13 +106,13 @@ export function createProgressRenderer(
   // PR-626 (R1306): every term of the sum is on the line, so it adds up by reading it (owner, 2026-12-02): measured
   // count over elapsed time is the rate; one hour over the rate is the time each; left times each is the ETA.
   const pacePart = (): string => {
-    if (mutantsPhaseAt === undefined || coveredLive === 0) return "";
+    const nothing = ranNothing > 0 ? `, ${ranNothing} without a test run` : "";
+    if (mutantsPhaseAt === undefined || coveredLive === 0) return nothing;
     const elapsedMs = clock() - mutantsPhaseAt;
     if (elapsedMs <= 0) return "";
     const perHour = (coveredLive * 3_600_000) / elapsedMs;
     const eachMs = elapsedMs / coveredLive;
     const done = coveredLive + coveredCarried + ranNothing;
-    const nothing = ranNothing > 0 ? `, ${ranNothing} without a test run` : "";
     // Whole minutes are off by up to 30 s: under 10 min that breaks the sum, so seconds there (review minor 1).
     const elapsed = elapsedMs < 600_000 ? formatSeconds(elapsedMs) : formatEta(elapsedMs);
     const measured = `${coveredLive} measured in ${elapsed} = ${perHour.toFixed(1)}/h (${formatSeconds(eachMs)} each)${nothing}`;

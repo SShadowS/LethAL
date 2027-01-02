@@ -650,7 +650,7 @@ describe("PR-303 amendment 2: a codeunit holding any unmeasured-green test is ke
   });
 
   /** A1 is refused at baseline; A2 is green and unreaching but cut after it (PR-250): under a mutant it errors, unmeasured. */
-  const cutBackend = () => {
+  const cutBackend = (lines: (r: TestMethodRef) => number[] = nobody) => {
     const b = new StubBackend(
       (mutant, r) =>
         mutant === null
@@ -682,6 +682,19 @@ describe("PR-303 amendment 2: a codeunit holding any unmeasured-green test is ke
     expect(off.mutants.every((x) => x.verdict === "error")).toBe(true);
     expect(on.mutants.every((x) => x.verdict === "error")).toBe(true);
     expect(on.mutants.some((x) => (x.failureNote ?? "").startsWith("pruned:"))).toBe(false);
+  });
+
+  // Red: skip a test that is not green when the backend names it (read "no evidence" as a miss).
+  test("R1520: the same where the backend names the tests that may run: the refused one keeps the codeunit", async () => {
+    const { off, on, onB } = await offOn(() => {
+      // B1 hits, so A would not come back for want of anything else to run.
+      const b = cutBackend((r) => (r.method === "B1" ? [REACH_LINE] : [4]));
+      b.entryTestsOf = (cu) => (cu === 79100 ? ["a1", "a2"] : ["b1"]);
+      return b;
+    });
+    expect(off.mutants.every((x) => x.verdict === "error")).toBe(true);
+    expect(on.mutants.every((x) => x.verdict === "error")).toBe(true);
+    expect(onB.mutatedRuns).toContain("Sandbox Tests A.A2");
   });
 
   // The stub does not model tail-alone (it lives in the v3 backend; the live DO run measures it). This asserts what the
@@ -794,6 +807,7 @@ describe("R1520: the session asks the backend which tests may run", () => {
       expect(inA(on)).toEqual([]);
       expect(on.mutatedRuns).toContain("Sandbox Tests B.B1");
       expect(after.mutants.some((x) => x.failureNote?.startsWith("pruned:") === true)).toBe(false);
+      expect(after.mutants.some((x) => "ranNothing" in x)).toBe(false);
       // only A was asked about: B's covering test hits. And with the covering tests alone, not the whole list.
       expect(asked.length).toBeGreaterThan(0);
       for (const a of asked) expect(a).toEqual([79100, ["A1"]]);
@@ -807,6 +821,7 @@ describe("R1520: the session asks the backend which tests may run", () => {
       expect(after.mutants.every((x) => x.verdict === "survived")).toBe(true);
       expect(on.mutatedRuns).toContain("Sandbox Tests A.A1");
       expect(after.mutants.some((x) => x.failureNote?.startsWith("pruned:") === true)).toBe(false);
+      expect(after.mutants.some((x) => "ranNothing" in x)).toBe(false);
     });
   }
 

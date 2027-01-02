@@ -19,7 +19,12 @@ import { OPEN_WORLD, readTestAppSources } from "./testpage-scan";
 export const MAX_CHANGED_TESTS = 100;
 
 /** Everything else that leaves mutants or tests out makes the older run's facts not hold for this one. */
-export function refuseSettingsBeside(cfg: Partial<SessionConfig>, backend: string): void {
+export function refuseSettingsBeside(
+  cfg: Partial<SessionConfig>,
+  backend: string,
+  /** Switches of the environment that do the same, as the user wrote them. */
+  switches: readonly string[] = [],
+): void {
   if (backend !== "al-runner-v3")
     throw new ChangedTestsRefusedError(
       `--changed-tests runs on al-runner-v3 only, and this run's backend is ${backend}`,
@@ -32,6 +37,7 @@ export function refuseSettingsBeside(cfg: Partial<SessionConfig>, backend: strin
     ...((cfg.excludeTests ?? []).length > 0 ? ["excludeTests"] : []),
     ...(cfg.keepOnlyTests !== undefined ? ["keepOnlyTests"] : []),
     ...(cfg.resume !== undefined ? ["resume"] : []),
+    ...switches,
   ];
   if (beside.length > 0)
     throw new ChangedTestsRefusedError(
