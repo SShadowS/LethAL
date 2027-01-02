@@ -165,7 +165,19 @@ const ZERO = {
 const DAEMONS = 2;
 /** The answers compared after a kept refusal: the live one, and in `KP-drop` also the 39 entries sent again. */
 const CHECKED: Readonly<Record<KpSession, number>> = { "KP-echo": 1, "KP-drop": 2 };
-/** Without `entriesSent`, which also counts the kills' checks, and `armedRequests` (`want` below). */
+/**
+ * R1072: the rows behind the refusal in its own answer, the same in both sessions: in `KP-drop` the answer that stands in part
+ * is not counted, and the entries sent again begin with the refused mutant. Comparable are the tests before the first
+ * covering one: 2 in the refused mutant's entry for C, 3 for each of the 5 later mutants of Remote, 5 for each of Third's 7.
+ */
+const BEHIND = {
+  behindAnswers: 1,
+  behindUnproven: 0,
+  behindCompared: 2 + 5 * 3 + 7 * 5,
+  behindOther: 1 + 5 * 2 + 7 * 2,
+  behindDiffer: 0,
+} as const;
+/** Without `entriesSent`, which also counts the kills' checks, and `armedRequests` and `BEHIND` (`want` below). */
 const KP_STATS: Readonly<Record<KpSession, Readonly<Record<keyof typeof ZERO, number>>>> = {
   "KP-echo": ZERO,
   "KP-drop": { ...ZERO, keptParts: 1, keptPartEntries: 14, discardedEntries: 26 },
@@ -190,7 +202,10 @@ export interface KpSeen {
   readonly rows: readonly KpRow[];
   readonly requests: readonly V3RequestTimed[];
   readonly stats: Readonly<
-    Record<keyof typeof ZERO | "entriesSent" | "armedRequests" | "daemons", number>
+    Record<
+      keyof typeof ZERO | keyof typeof BEHIND | "entriesSent" | "armedRequests" | "daemons",
+      number
+    >
   >;
 }
 
@@ -223,8 +238,11 @@ function judge(name: KpSession, seen: KpSeen, table: typeof KP_TABLE): readonly 
     armedRequests: refused > 0 ? CHECKED[name] : 0,
   };
   const requests = seen.requests.filter((q) => q.kind === "prefetch").map(requestSays);
+  const none = { behindAnswers: 0, behindUnproven: 0, behindCompared: 0, behindOther: 0 };
   const stats = {
     ...KP_STATS[name],
+    ...BEHIND,
+    ...(refused > 0 ? {} : none), // nor a row behind one
     entriesSent: want.entriesSent,
     armedRequests: want.armedRequests,
     daemons: DAEMONS,

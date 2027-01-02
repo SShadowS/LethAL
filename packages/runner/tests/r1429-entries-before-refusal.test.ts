@@ -193,6 +193,9 @@ describe("R1429: the entries before the first kept refusal stand, the rest goes 
     expect(stats.daemons).toBe(1);
     expect([stats.keptParts, stats.keptPartEntries, stats.discardedEntries]).toEqual([1, 2, 4]);
     expect([stats.echoFallbacksKept, stats.discardedRequests]).toEqual([0, 0]);
+    // R1072: only the second answer's rows behind the refusal: M0002's B and C, and M0003's A (comparable), B and C.
+    // Red: pass `sent` instead of `standing`, which counts the answer that stands in part too (2 answers).
+    expect([stats.behindAnswers, stats.behindCompared, stats.behindOther]).toEqual([1, 1, 4]);
     expect(verdicts.filter((v) => !v.startsWith("M0002"))).toEqual([
       "M0001 A pass",
       "M0001 B pass",
@@ -224,6 +227,8 @@ describe("R1429: the entries before the first kept refusal stand, the rest goes 
       }),
     });
     expect(stats.echoMismatches).toBe(1);
+    // R1072: M0003's rows are not read, so not counted either: M0002's B and C only. Red: count every standing entry.
+    expect([stats.behindAnswers, stats.behindCompared, stats.behindOther]).toEqual([1, 0, 2]);
     expect(verdicts.filter((v) => /^M0003 \w+ (pass|fail)$/.test(v))).toEqual([]);
     expect(verdicts).toContain("M0001 A pass");
   });
