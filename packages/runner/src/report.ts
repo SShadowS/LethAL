@@ -1334,7 +1334,8 @@ export const CAVEAT_INTERPRETATIONS: Record<Caveat, Interpretation> = {
       "al-runner does not know which .NET version the run's BC build has, so it runs .NET calls with the version of the nearest " +
       "build it knows. `nearestDotnet` names both builds and that version. `nearestDotnet.flaggedTests` is an upper limit: the " +
       "baseline tests that al-runner flagged, passed or not, among them every one that called .NET. It can be long, because al-runner " +
-      "flags tests for other reasons too. When the list is absent, it is not known which tests it concerns: al-runner first said it " +
+      "flags tests for other reasons too. With `nearestDotnet.exact` it holds only the tests that used that version, in a .NET call " +
+      "or a report render. When the list is absent, it is not known which tests it concerns: al-runner first said it " +
       "after a baseline, so .NET was called under a mutant, or the baseline is of an earlier run. A verdict that rests on a test that calls .NET is not proven for the real build.",
     entailedNegative:
       "Not a claim that any test behaves differently on the real build. A baseline test that is not in the list did not " +
@@ -2516,8 +2517,9 @@ export interface SessionReport {
   /**
    * R1590: al-runner v3 did not know the .NET version of `build` and runs .NET calls with `dotnet`, the version of `usedBuild`.
    * `flaggedTests` names the baseline tests that al-runner flagged, whatever their outcome: every one that called .NET is among
-   * them, and it flags tests for other reasons too. Absent: not known, because al-runner first said it after a baseline (a .NET
-   * call under a mutant, or a baseline of an earlier run). The caveat `nearest-dotnet-version` comes with it unless the list is
+   * them, and it flags tests for other reasons too. `exact` (R1601): al-runner named its reasons, so the list holds only the tests
+   * that used that version, in a .NET call or a report render. No list: not known, because al-runner first said it after a
+   * baseline (a .NET call under a mutant, or a baseline of an earlier run). The caveat `nearest-dotnet-version` comes with it unless the list is
    * empty. The whole field is absent when al-runner did not say so. A run that uses results of an earlier one keeps that run's note.
    */
   readonly nearestDotnet?: NearestDotnetNote;
@@ -5579,7 +5581,7 @@ export function renderConsole(r: SessionReport, reportPath?: string): string {
     );
   else if (r.nearestDotnet !== undefined)
     lines.push(
-      `al-runner runs .NET calls with the closest known .NET version in this run (.NET ${r.nearestDotnet.dotnet}, from BC ${r.nearestDotnet.usedBuild}). No test is flagged; .NET calls from setup code are not counted (R1590).`,
+      `al-runner runs .NET calls with the closest known .NET version in this run (.NET ${r.nearestDotnet.dotnet}, from BC ${r.nearestDotnet.usedBuild}). No baseline test used it; .NET calls from setup code are not counted (R1590).`,
     );
   // R844: the `error` rows are outside the score; say how far it could move had they run.
   // N is `counts.errors`, which already holds the deadline-exceeded and unstable rows, exactly the

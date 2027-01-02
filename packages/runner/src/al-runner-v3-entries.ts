@@ -13,7 +13,12 @@ import {
   SELECTOR_RESOURCE_NONE,
   SELECTOR_START_RESOURCE_NAME,
 } from "@lethal/schemata";
-import { isTimeoutLine, ranAfterRefusedRow, withRanAfterHeads } from "./al-runner-rows";
+import {
+  isAssumptionsField,
+  isTimeoutLine,
+  ranAfterRefusedRow,
+  withRanAfterHeads,
+} from "./al-runner-rows";
 import type { V3Row } from "./al-runner-v3-backend";
 
 /** §2: the echo, a test codeunit in `active/` at the manifest's `selectorIds.controlId`. */
@@ -652,7 +657,8 @@ function countsOf(rows: readonly V3Row[]): Counts {
  * without it the name is parsed and a dotted method never matches (today's refusal).
  */
 export function serveRow(line: Readonly<Record<string, unknown>>, fields = false): V3Row | string {
-  const { name, status, message, stackTrace, notRun, durationMs, flagged, clock } = line;
+  const { name, status, message, stackTrace, notRun, durationMs, flagged, assumptions, clock } =
+    line;
   let m: RegExpExecArray | string[] | null = null;
   if (fields) {
     const { codeunit, method } = line;
@@ -672,6 +678,7 @@ export function serveRow(line: Readonly<Record<string, unknown>>, fields = false
     (stackTrace !== undefined && typeof stackTrace !== "string") ||
     (notRun !== undefined && typeof notRun !== "boolean") ||
     (flagged !== undefined && typeof flagged !== "boolean") ||
+    !isAssumptionsField(assumptions) ||
     (durationMs !== undefined && typeof durationMs !== "number") ||
     (clock !== undefined && typeof clock !== "string")
   ) {
@@ -691,6 +698,7 @@ export function serveRow(line: Readonly<Record<string, unknown>>, fields = false
     ...(typeof stackTrace === "string" ? { stackTrace } : {}),
     notRun: notRun === true,
     ...(flagged === true ? { flagged: true as const } : {}),
+    ...(assumptions !== undefined ? { assumptions } : {}),
     ...after, // PR-635: a fail after a refused step is a withheld kill
   };
 }

@@ -274,7 +274,7 @@ interface FakeRow {
   notRun?: boolean;
   /** R907: al-runner's `flagged` (a pass resting on an unprobed assumption). */
   flagged?: boolean;
-  /** R1601: al-runner's `assumptions`, sent as given: the ids behind `flagged`. LethAL reads none of them. */
+  /** R1601: al-runner's `assumptions`, sent as given: the ids behind `flagged`. */
   assumptions?: unknown;
   /** R963: the row has NO `durationMs` of its own (al-runner may omit it). */
   noDuration?: boolean;
@@ -7925,7 +7925,8 @@ describe("R907: --no-client", () => {
     expect(b).not.toHaveProperty("flagged");
   });
 
-  test("R1601: a serve row with an `assumptions` id nobody knows stays flagged", async () => {
+  // Red: drop `assumptions` in the decoder, or in the verdict.
+  test("R1601: a serve row with an `assumptions` id nobody knows stays flagged, and the verdict keeps the ids", async () => {
     const assumptions = ["an-id-nobody-knows"];
     const withIds: RowsFn = (m, cu, d, n) =>
       allPass(m, cu, d, n).map((row) =>
@@ -7934,7 +7935,7 @@ describe("R907: --no-client", () => {
     const r = await readyRig({ serve: { rows: withIds }, extra: { noClient: true } });
     await r.b.activate("M0002");
     const a = await r.b.run(ref("A"), OPTS);
-    expect(a).toMatchObject({ outcome: "pass", flagged: true });
+    expect(a).toMatchObject({ outcome: "pass", flagged: true, assumptions });
     expect(await r.b.run(ref("B"), OPTS)).not.toHaveProperty("flagged");
   });
 

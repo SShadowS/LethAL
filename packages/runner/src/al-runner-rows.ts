@@ -91,6 +91,11 @@ export function isStoppedByEarlierTest(message: string | undefined): boolean {
   return STOPPED_BY_EARLIER_TEST.test(message ?? "");
 }
 
+/** R1601: whether a v3 row's `assumptions` (the ids behind `flagged`) is absent or a list of text, as al-runner writes it. */
+export function isAssumptionsField(x: unknown): x is readonly string[] | undefined {
+  return x === undefined || (Array.isArray(x) && x.every((id) => typeof id === "string"));
+}
+
 /** v3's timeout row message (`notRun: true`), anchored: `Test exceeded <N>s timeout.` One source (R895). */
 export const V3_TIMEOUT_MESSAGE = /^Test exceeded (\d+)s timeout\.$/;
 

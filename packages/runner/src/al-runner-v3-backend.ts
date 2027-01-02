@@ -73,6 +73,7 @@ import {
   V3_ONLY_ALONE_TAG,
   V3_REFUSED_REACHED_TAG,
   V3_TIMEOUT_MESSAGE,
+  isAssumptionsField,
   isStoppedByEarlierTest,
   isV3RefusalText,
   ranAfterRefusedRow,
@@ -1959,6 +1960,8 @@ export interface V3Row {
   readonly notRun: boolean;
   /** R907: al-runner's `flagged: true` (a pass resting on an unprobed assumption). Absent otherwise. */
   readonly flagged?: true;
+  /** R1601: the ids of the assumptions behind `flagged`, from edge 29195bb39. Absent otherwise. */
+  readonly assumptions?: readonly string[];
   /** R949: set on a row a serve daemon answered, when the build may be one whose serve rows leave `flagged` out. `flagged` wins. */
   readonly flaggedUnknown?: true;
   /**
@@ -2002,6 +2005,7 @@ export function decodeV3Rows(
       stackTrace,
       notRun,
       flagged,
+      assumptions,
       clock,
     } = r;
     if (
@@ -2014,7 +2018,8 @@ export function decodeV3Rows(
       (message !== undefined && typeof message !== "string") ||
       (stackTrace !== undefined && typeof stackTrace !== "string") ||
       (notRun !== undefined && typeof notRun !== "boolean") ||
-      (flagged !== undefined && typeof flagged !== "boolean")
+      (flagged !== undefined && typeof flagged !== "boolean") ||
+      !isAssumptionsField(assumptions)
     ) {
       return {
         why: `row ${i + 1} does not have v3's row shape: ${JSON.stringify(t).slice(0, 200)}`,
@@ -2045,6 +2050,7 @@ export function decodeV3Rows(
       ...(stackTrace !== undefined ? { stackTrace } : {}),
       notRun: notRun === true,
       ...(flagged === true ? { flagged: true as const } : {}),
+      ...(assumptions !== undefined ? { assumptions } : {}),
       ...after, // PR-635: a fail after a refused step is a withheld kill
     });
   }
@@ -2094,11 +2100,14 @@ export function withoutUntrustedCpuStop(v: TestVerdict, measure: boolean): TestV
 /**
  * §5: one decoded row -> its verdict. `notRun: true` wins over the message prefix: a not-run row is
  * a timeout (its stop parsed, and it must be the stop the call was sent) or a refusal, never a
- * pass or a fail; `notRun` with `pass`/`fail` is a contract error. R1590: al-runner's `flagged` stays on every outcome.
+ * pass or a fail; `notRun` with `pass`/`fail` is a contract error. R1590, R1601: al-runner's `flagged` and its reasons
+ * stay on every outcome.
  */
 export function v3RowVerdict(...args: Parameters<typeof unflaggedRowVerdict>): TestVerdict {
   const v = unflaggedRowVerdict(...args);
-  return args[1].flagged === true ? { ...v, flagged: true } : v;
+  const { flagged, assumptions } = args[1];
+  if (flagged !== true) return v;
+  return { ...v, flagged, ...(assumptions !== undefined ? { assumptions } : {}) };
 }
 
 function unflaggedRowVerdict(

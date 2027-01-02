@@ -2116,6 +2116,9 @@
             "type": "string"
           }
         },
+        "exact": {
+          "const": true
+        },
         "seq": {
           "type": "number"
         },

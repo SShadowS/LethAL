@@ -5,12 +5,15 @@ import { classifyLegC } from "../itest/al-runner-v3-gate";
 import { V3_NOT_RUN_SUFFIX } from "../src/al-runner-v3-backend";
 import { DOTNET_REFUSAL_TEST, judgeDotnetRefusal } from "../src/al-runner-v3-contract";
 import {
+  DOTNET_ASSUMPTION,
   type DotnetCause,
   dotnetRefusalOf,
   dotnetRefusedWarning,
   dotnetStartCause,
   dotnetStartLine,
+  dotnetTestsOf,
   groupDotnetRefusals,
+  mergeNearestDotnet,
   nearestDotnetOf,
   nearestDotnetWarning,
 } from "../src/dotnet-refusal";
@@ -94,6 +97,42 @@ describe("R1590: the line of edge 4b95b2943 that names the nearest known .NET ve
     const unknown = nearestDotnetWarning(nearest);
     expect(unknown).toContain("How many tests call .NET is not known in this run");
     expect(unknown).not.toContain("At most");
+    const exact = nearestDotnetWarning({ ...nearest, flaggedTests: ["C.a"], exact: true });
+    expect(exact).toContain("1 baseline test(s) called .NET or rendered a report.");
+    expect(exact).not.toContain("At most");
+    expect(exact).not.toContain("other reasons");
+  });
+
+  // Red: exact as soon as one flagged test has its reasons, or read an empty list of reasons as none given.
+  test("R1601: the list is exact only when every flagged test came with its reasons", () => {
+    const dotnet = { test: "C.net", flagged: true, assumptions: ["x", DOTNET_ASSUMPTION] } as const;
+    const other = { test: "C.other", flagged: true, assumptions: ["x"] } as const;
+    const none = { test: "C.none", flagged: true, assumptions: [] } as const;
+    const old = { test: "C.old", flagged: true } as const;
+    const clean = { test: "C.clean" } as const;
+    expect(dotnetTestsOf([clean, dotnet, other, none])).toEqual({
+      flaggedTests: ["C.net"],
+      exact: true,
+    });
+    expect(dotnetTestsOf([dotnet, other, old, clean])).toEqual({
+      flaggedTests: ["C.net", "C.other", "C.old"],
+    });
+    expect(dotnetTestsOf([clean])).toEqual({ flaggedTests: [], exact: true });
+  });
+
+  // Red: take the mark of one note. The joined list then holds tests flagged for other reasons, and says it does not.
+  test("R1601: two notes are exact together only when both are, either way round", () => {
+    const exact = { ...nearest, flaggedTests: ["C.a"], exact: true } as const;
+    const limit = { ...nearest, flaggedTests: ["C.b"] };
+    expect(mergeNearestDotnet(undefined, exact)).toEqual(exact);
+    expect(mergeNearestDotnet(exact, { ...exact, flaggedTests: ["C.c"] })).toEqual({
+      ...exact,
+      flaggedTests: ["C.a", "C.c"],
+    });
+    expect(mergeNearestDotnet(exact, limit)).toEqual({ ...nearest, flaggedTests: ["C.a", "C.b"] });
+    expect(mergeNearestDotnet(limit, exact)).toEqual({ ...nearest, flaggedTests: ["C.b", "C.a"] });
+    expect(mergeNearestDotnet(nearest, exact)).toEqual(nearest); // one that does not know
+    expect(mergeNearestDotnet(exact, nearest)).toEqual(nearest);
   });
 });
 
@@ -181,7 +220,7 @@ describe("leg C: dotnet-refusal-parses", () => {
 
   // Red: take any pass beside the line as `matches`, or do not compare the build.
   test("R1590: the nearest-.NET line matches only with a flagged pass, for the build of the run", () => {
-    const judge = (o: { flagged?: true; status?: string }, build = BUILD) =>
+    const judge = (o: { flagged?: true; status?: string; assumptions?: unknown }, build = BUILD) =>
       judgeDotnetRefusal(
         {
           rows: [
@@ -202,6 +241,14 @@ describe("leg C: dotnet-refusal-parses", () => {
     expect(judge({}).measured).toStartWith("row: pass, not flagged");
     expect(judge({ flagged: true }, "28.0.1.2").verdict).toBe("diverged");
     expect(judge({ flagged: true, status: "error" }).verdict).toBe("diverged");
+    // R1601. Red: do not look at the ids. A build that names its reasons, but .NET not, makes our exact list wrong.
+    expect(judge({ flagged: true, assumptions: ["x", DOTNET_ASSUMPTION] }).verdict).toBe("matches");
+    for (const assumptions of [["version-inherits-nearest-measured"], [], DOTNET_ASSUMPTION]) {
+      const { verdict, measured } = judge({ flagged: true, assumptions });
+      expect(verdict).toBe("diverged");
+      expect(measured).toStartWith(`assumptions ${JSON.stringify(assumptions)} without`);
+      expect(measured).toContain("`nearestDotnet.exact` is wrong");
+    }
   });
 
   // Red: call these diverged. That says al-runner's texts changed, when nobody saw them.

@@ -760,12 +760,14 @@ export type RunEventInput =
        * R1590: al-runner v3 said that it runs .NET with the version of the nearest known BC build. Once per batch with a
        * baseline, and once for each other source: a run whose results are used, a first .NET call under a mutant, a recheck's
        * nested session. `flaggedTests`: the baseline tests al-runner flagged, for this or another reason; absent: not known.
+       * `exact` (R1601): only the tests that used that .NET version.
        */
       readonly type: "nearest-dotnet";
       readonly build: string;
       readonly dotnet: string;
       readonly usedBuild: string;
       readonly flaggedTests?: readonly string[];
+      readonly exact?: true;
     }
   | {
       /** The once-per-session permission canary's measured verdict — one observation. */

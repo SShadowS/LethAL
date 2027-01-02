@@ -364,6 +364,7 @@ import {
   type NearestDotnetNote,
   dotnetRefusalOf,
   dotnetRefusedWarning,
+  dotnetTestsOf,
   groupDotnetRefusals,
   mergeNearestDotnet,
   nearestDotnetWarning,
@@ -8865,13 +8866,9 @@ async function scoreBatch(scope: BatchScope, input: ScoreBatchInput): Promise<Sc
     noteNearestDotnet(store, runId, emit, {
       ...ownDotnet,
       ...(reused === undefined
-        ? {
-            // An unflagged pass of this build is not flagged, also one that `flaggedUnknown` marks: it came before the line. A
-            // failed test counts too: the .NET version can be why it failed.
-            flaggedTests: baseline
-              .filter((b) => b.verdict.flagged === true)
-              .map((b) => qualifiedTestName(b.ref)),
-          }
+        ? // An unflagged pass of this build is not flagged, also one that `flaggedUnknown` marks: it came before the line. A
+          // failed test counts too: the .NET version can be why it failed.
+          dotnetTestsOf(baseline.map((b) => ({ ...b.verdict, test: qualifiedTestName(b.ref) })))
         : {}),
     });
   emit({

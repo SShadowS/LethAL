@@ -191,6 +191,8 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
   tests: it runs them with the .NET version of the nearest BC build it knows. The new report field `nearestDotnet` names both builds, that
   version and the tests al-runner flagged. When a baseline test is flagged, the caveat `nearest-dotnet-version` and the warning
   `al-runner-v3-nearest-dotnet` give the most tests it can concern, or say that the number is not known. A resumed run keeps the note.
+  From edge 29195bb39 on, al-runner names its reasons: then the list holds only the tests that used that version, in a .NET call or a
+  report render, and `nearestDotnet.exact` says so (R1601).
 
 ### Fixed
 

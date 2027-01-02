@@ -309,14 +309,16 @@ of BC's own assemblies also needs that assembly, from a folder in `assemblyProbi
 version of the nearest BC build it knows, and flags the tests that use .NET. LethAL says it in one line, and the report's `nearestDotnet`
 names both builds and the version. With `downloadDemoData: false` that comes at the start of every such run, also when no test calls .NET;
 otherwise at the first .NET call, which can also be in setup code that runs before the tests.
-- **When a baseline test is flagged:** the report has the caveat `nearest-dotnet-version`, and the run the warning
-  `al-runner-v3-nearest-dotnet`. `nearestDotnet.flaggedTests` names the flagged tests, passed or not. It is an upper limit, because al-runner
+- **When `nearestDotnet.flaggedTests` names a baseline test:** the report has the caveat `nearest-dotnet-version`, and the run the warning
+  `al-runner-v3-nearest-dotnet`. The list holds the flagged tests, passed or not. It is an upper limit, because al-runner
   flags tests for other reasons too. A baseline test that is not in the list did not call .NET there.
-- **When a flagged test failed at baseline:** the .NET version can be the reason. Such a test judges no mutant.
+- **With `nearestDotnet.exact` (R1601):** the list holds only the tests that used that .NET version, in a .NET call or a report render.
+  al-runner gives the reasons for that from edge 29195bb39 on. A run that uses results of an older build's run stays without it.
+- **When a listed test failed at baseline:** the .NET version can be the reason. Such a test judges no mutant.
 - **When `flaggedTests` is absent:** al-runner first said it after a baseline. So .NET was called under a mutant, or the baseline is of
   an earlier run. Then it is not known which tests it concerns.
 - **What it does not say:** which test called .NET only under a mutant. If a baseline test called .NET too, the report does not say that it happened.
-  And a .NET call in setup code flags no test: when no test is flagged, the printed report says that in one plain sentence.
+  And a .NET call in setup code flags no test: when the list is empty, the printed report says that in one plain sentence.
 - **To run with the real version:** give al-runner the missing file, as above, and start a new run.
 
 For the sidecar this means:

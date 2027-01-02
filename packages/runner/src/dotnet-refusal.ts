@@ -48,11 +48,36 @@ export interface NearestDotnet {
 
 /**
  * `flaggedTests`: the baseline tests al-runner flagged, whatever their outcome, for this or another reason. Absent: not known which
- * tests called .NET. An intersection, not `extends`: the schema generator does not read `extends`.
+ * tests called .NET. `exact` (R1601): al-runner named its reasons, so the list holds only tests that used that .NET version, in a
+ * .NET call or a report render. An intersection, not `extends`: the schema generator does not read `extends`.
  */
-export type NearestDotnetNote = NearestDotnet & { readonly flaggedTests?: readonly string[] };
+export type NearestDotnetNote = NearestDotnet & {
+  readonly flaggedTests?: readonly string[];
+  readonly exact?: true;
+};
 
-/** Two notes of one run: every flagged test of both; not known when one of them does not know. */
+/** R1601: al-runner's id (from edge 29195bb39) for a test that used the .NET version of another build. */
+export const DOTNET_ASSUMPTION = "dotnet-version-inherits-nearest-measured";
+
+/** The list for a baseline. Exact only when every flagged test came with its reasons: older builds give none. */
+export function dotnetTestsOf(
+  baseline: readonly {
+    readonly test: string;
+    readonly flagged?: true;
+    readonly assumptions?: readonly string[];
+  }[],
+): Pick<NearestDotnetNote, "flaggedTests" | "exact"> {
+  const flagged = baseline.filter((b) => b.flagged === true);
+  const names = (of: typeof flagged) => of.map((b) => b.test);
+  return flagged.every((b) => b.assumptions !== undefined)
+    ? {
+        flaggedTests: names(flagged.filter((b) => b.assumptions?.includes(DOTNET_ASSUMPTION))),
+        exact: true,
+      }
+    : { flaggedTests: names(flagged) };
+}
+
+/** Two notes of one run: every flagged test of both; not known when one of them does not know; exact only when both are. */
 export function mergeNearestDotnet(
   a: NearestDotnetNote | undefined,
   b: NearestDotnetNote,
@@ -64,7 +89,12 @@ export function mergeNearestDotnet(
     dotnet,
     usedBuild,
     ...(known !== undefined && b.flaggedTests !== undefined
-      ? { flaggedTests: [...new Set([...known, ...b.flaggedTests])] }
+      ? {
+          flaggedTests: [...new Set([...known, ...b.flaggedTests])],
+          ...(b.exact === true && (a === undefined || a.exact === true)
+            ? { exact: true as const }
+            : {}),
+        }
       : {}),
   };
 }
@@ -148,9 +178,10 @@ export function nearestDotnetLine(n: NearestDotnet): string {
 }
 
 /** R1590: how many tests it can concern. `undefined`: not known (`NearestDotnetNote`). */
-export function nearestDotnetReach({ flaggedTests }: NearestDotnetNote): string {
-  return flaggedTests === undefined
-    ? "How many tests call .NET is not known in this run"
+export function nearestDotnetReach({ flaggedTests, exact }: NearestDotnetNote): string {
+  if (flaggedTests === undefined) return "How many tests call .NET is not known in this run";
+  return exact === true
+    ? `${flaggedTests.length} baseline test(s) called .NET or rendered a report`
     : `At most ${flaggedTests.length} baseline test(s), among them every one that called .NET`;
 }
 
@@ -159,7 +190,7 @@ export function nearestDotnetWarning(n: NearestDotnetNote): string {
   const names =
     n.flaggedTests === undefined
       ? "al-runner first said it after a baseline, so .NET was called under a mutant, or the baseline is of another run."
-      : "al-runner marks tests for other reasons too, so the number can be high. The report has the final list (`nearestDotnet.flaggedTests`).";
+      : `${n.exact === true ? "" : "al-runner marks tests for other reasons too, so the number can be high. "}The report has the final list (\`nearestDotnet.flaggedTests\`).`;
   return `[lethal] al-runner-v3-nearest-dotnet: ${nearestDotnetText(n)}. ${nearestDotnetReach(n)}. ${names} A verdict that rests on a test that calls .NET is not proven for BC ${n.build} (R1590).`;
 }
 

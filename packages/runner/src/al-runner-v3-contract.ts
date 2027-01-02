@@ -65,7 +65,12 @@ import { decodeV3Coverage } from "./al-runner-v3-sleep";
 import { BC_HTTP_HUB_TEXT } from "./al-runner-v3-texts";
 import { AlcCompileError, ArtifactCompiler, type ArtifactIo, defaultArtifactIo } from "./artifact";
 import { monoNow } from "./clock";
-import { dotnetRefusalOf, dotnetStartCause, nearestDotnetOf } from "./dotnet-refusal";
+import {
+  DOTNET_ASSUMPTION,
+  dotnetRefusalOf,
+  dotnetStartCause,
+  nearestDotnetOf,
+} from "./dotnet-refusal";
 import { type SpawnFn, absToolPath, defaultSpawn } from "./publisher";
 
 /**
@@ -2648,6 +2653,8 @@ export interface StopRow {
   readonly message: string | undefined;
   /** R1590. */
   readonly flagged?: true;
+  /** R1601: as sent, when the row has the field. */
+  readonly assumptions?: unknown;
 }
 
 /** PR-342: a request's rows; or the build's own refusal of it (an error line); or no answer (deadline, EOF, protocol). */
@@ -2817,6 +2824,7 @@ async function withStopDaemon<T>(
               notRun: t.notRun === true,
               message: typeof t.message === "string" ? t.message : undefined,
               ...(t.flagged === true ? { flagged: true as const } : {}),
+              ...(t.assumptions !== undefined ? { assumptions: t.assumptions } : {}),
             })),
           };
         } catch (err) {
@@ -3370,9 +3378,9 @@ codeunit 50940 "Dotnet Refusal Tests"
 
 /**
  * `matches`: both texts are read as `offline`, for the build of the run; or (R1590, from edge 4b95b2943) the line that names the
- * nearest known .NET version is read, for that build, and the test passed with `flagged`. `diverged`: the test ran, or was refused
- * for .NET, with other texts or without the flag. `unmeasurable`: the test did not get as far as .NET (no row, or a row that does
- * not name it), so nothing was seen.
+ * nearest known .NET version is read, for that build, and the test passed with `flagged`; a row with `assumptions` holds the .NET
+ * id too (R1601). `diverged`: the test ran, or was refused for .NET, with other texts or without the flag or the id.
+ * `unmeasurable`: the test did not get as far as .NET (no row, or a row that does not name it), so nothing was seen.
  */
 export function judgeDotnetRefusal(
   answer: StopAnswer,
@@ -3389,13 +3397,15 @@ export function judgeDotnetRefusal(
       measured: `the test did not reach .NET: ${"refused" in answer ? answer.refused : row === undefined ? `no row for it; ${stopRowText(answer)}` : `${row.status} [${message}]`}`,
     };
   const nearest = nearestDotnetOf(stderr);
+  const ids = row.assumptions;
+  const noId = ids !== undefined && !(Array.isArray(ids) && ids.includes(DOTNET_ASSUMPTION));
   if (nearest !== undefined)
     return {
       verdict:
-        nearest.build === build && row.status === "pass" && row.flagged === true
+        nearest.build === build && row.status === "pass" && row.flagged === true && !noId
           ? "matches"
           : "diverged",
-      measured: `row: ${row.status}, ${row.flagged === true ? "flagged" : "not flagged"} [${message}]; start line: nearest, .NET ${nearest.dotnet} of BC ${nearest.usedBuild} for BC ${nearest.build}`,
+      measured: `${noId ? `assumptions ${JSON.stringify(ids)} without ${DOTNET_ASSUMPTION}: with this build \`nearestDotnet.exact\` is wrong, and .NET tests are missing from its list (R1601; al-runner 12866 without 12903?); ` : ""}row: ${row.status}, ${row.flagged === true ? "flagged" : "not flagged"} [${message}]; start line: nearest, .NET ${nearest.dotnet} of BC ${nearest.usedBuild} for BC ${nearest.build}`,
     };
   const line = stderr.split("\n").find((l) => /DotNet call|\.NET version/.test(l)) ?? "";
   const read = [
@@ -3419,7 +3429,7 @@ export function judgeDotnetRefusal(
  */
 async function dotnetRefusalFact(env: V3ProbeEnv, root: string): Promise<V3Fact> {
   const expected =
-    "with an empty cache and downloads off, a test that calls .NET is refused, and that and the start line are read as offline, with the run's build (R1585); or the start line names the nearest known .NET version, and the test passes with flagged (R1590)";
+    "with an empty cache and downloads off, a test that calls .NET is refused, and that and the start line are read as offline, with the run's build (R1585); or the start line names the nearest known .NET version, and the test passes with flagged (R1590) and, where al-runner names its assumptions, with the .NET id (R1601)";
   try {
     const dir = await writeStopApp(
       root,

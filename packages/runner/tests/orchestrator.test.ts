@@ -121,7 +121,7 @@ import {
   targetOf,
 } from "../src/digest-inputs";
 import { discoverTests } from "../src/discovery";
-import { mergeNearestDotnet } from "../src/dotnet-refusal";
+import { DOTNET_ASSUMPTION, mergeNearestDotnet } from "../src/dotnet-refusal";
 import { sha256 } from "../src/file-facts";
 import * as filesInAppModule from "../src/files-in-app";
 import { BASE_APPLICATION_ID } from "../src/hybrid-gate";
@@ -4144,7 +4144,7 @@ describe("runSession — Task 6 unsupported-baseline qualification (spec §9)", 
 
   describe("R1590: al-runner ran .NET with the version of the nearest known build", () => {
     const NEAREST = { build: "28.1.2.3", dotnet: "8", usedBuild: "28.1.2.9" };
-    const NONE = { ...NEAREST, flaggedTests: [] };
+    const NONE = { ...NEAREST, flaggedTests: [], exact: true as const }; // R1601: no flag at all, so nothing is unexplained
     const GREEN = { ...NEAREST, flaggedTests: ["Sandbox Tests.GreenTest"] };
     class NearestBackend extends QualificationBackend {
       constructor(
@@ -4216,10 +4216,29 @@ describe("runSession — Task 6 unsupported-baseline qualification (spec §9)", 
       expect(flagged.plain).toEqual([]);
       const none = await measure(new NearestBackend({}));
       expect(none.plain).toEqual([
-        "al-runner runs .NET calls with the closest known .NET version in this run (.NET 8, from BC 28.1.2.9). No test is flagged; .NET calls from setup code are not counted (R1590).",
+        "al-runner runs .NET calls with the closest known .NET version in this run (.NET 8, from BC 28.1.2.9). No baseline test used it; .NET calls from setup code are not counted (R1590).",
       ]);
       expect(none).toMatchObject({ caveat: false, warnings: [], lines: [] });
       expect(none.nearest).toEqual(NONE);
+    });
+
+    // Red: list every flagged test, or call the list exact without the reasons.
+    test("R1601: with al-runner's reasons the list is exact: the test that used that .NET version, not one flagged for another reason", async () => {
+      const assumptions = ["another-id", DOTNET_ASSUMPTION];
+      const used = await measure(new NearestBackend({ flagged: true, assumptions }));
+      expect(used.nearest).toEqual({ ...GREEN, exact: true });
+      expect(used.caveat).toBe(true);
+      expect(used.warnings[0]).toContain("1 baseline test(s) called .NET or rendered a report.");
+      expect(used.lines[0]).toStartWith("1 baseline test(s) called .NET or rendered a report;");
+      const failed = { outcome: "fail", failureMessage: "no such type" } as const;
+      const red = await measure(new NearestBackend({ flagged: true, assumptions, ...failed }));
+      expect(red.nearest).toEqual({ ...GREEN, exact: true });
+      const other = await measure(
+        new NearestBackend({ flagged: true, assumptions: ["another-id"] }),
+      );
+      expect(other.nearest).toEqual(NONE);
+      expect(other).toMatchObject({ caveat: false, warnings: [], lines: [] });
+      expect(other.flaggedPasses).toEqual(["Sandbox Tests.GreenTest"]); // R907's flag stays
     });
 
     // Red: count flagged passes only. The nearest .NET version can be why the test failed.
