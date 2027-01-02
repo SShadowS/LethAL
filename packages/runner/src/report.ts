@@ -3844,8 +3844,7 @@ export const RAN_NOTHING_REACH: Interpretation = {
     "No test was run against this mutant. Tests run the mutated procedure, but in the baseline, without the " +
     "mutant, no passing test of their codeunits gets to the changed statement, so none can notice the change.",
   entailedNegative:
-    "NOT evidence about assertion strength: no assertion was given the chance to see this mutation. To " +
-    "kill it, write a test that gets to the statement.",
+    "NOT evidence about assertion strength: no assertion was given the chance to see this mutation.",
   basis: "R1520",
 };
 
