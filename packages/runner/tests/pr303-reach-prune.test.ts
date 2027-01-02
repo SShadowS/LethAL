@@ -660,7 +660,7 @@ describe("PR-303 amendment 2: a codeunit holding any unmeasured-green test is ke
           : r.method === "A2"
             ? "error"
             : "pass",
-      nobody,
+      lines,
     );
     b.extra = (mutant, r) =>
       r.method === "A1" && mutant === null
@@ -686,12 +686,13 @@ describe("PR-303 amendment 2: a codeunit holding any unmeasured-green test is ke
 
   // Red: skip a test that is not green when the backend names it (read "no evidence" as a miss).
   test("R1520: the same where the backend names the tests that may run: the refused one keeps the codeunit", async () => {
-    const { off, on, onB } = await offOn(() => {
-      // B1 hits, so A would not come back for want of anything else to run.
-      const b = cutBackend((r) => (r.method === "B1" ? [REACH_LINE] : [4]));
-      b.entryTestsOf = (cu) => (cu === 79100 ? ["a1", "a2"] : ["b1"]);
-      return b;
-    });
+    // B1 hits, so A would not come back for want of anything else to run.
+    const make = () => cutBackend((r) => (r.method === "B1" ? [REACH_LINE] : [4]));
+    const off = await run(make(), undefined);
+    const onB = make();
+    onB.entryTestsOf = (cu) => (cu === 79100 ? ["a1", "a2"] : ["b1"]);
+    const on = await run(onB, "on");
+    expect(off.mutants.length).toBeGreaterThan(0);
     expect(off.mutants.every((x) => x.verdict === "error")).toBe(true);
     expect(on.mutants.every((x) => x.verdict === "error")).toBe(true);
     expect(onB.mutatedRuns).toContain("Sandbox Tests A.A2");
