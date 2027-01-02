@@ -774,10 +774,11 @@ describe("R1447: costliest first in a batch's last window only, through a sessio
 
     // Red: drop the last-window condition.
     test("a hang moves nothing in the window before, nor where the last window's order is off", async () => {
-      // P1 hangs at once, and T1 covers P3 and P4 of the same first window
+      // P1 hangs at once, and T1 covers P4 of the same first window, but not P3
       const first = ["P1", "P2", "P3", "P4"];
-      const all = { t1Procs: ["P1", "P2", "P3", "P4"], hangsNow: ["P1"] };
+      const all = { t1Procs: ["P1", "P2", "P4"], hangsNow: ["P1"] };
       const r = await run([1, 8, 8, 2, 3, 1], first, {}, all);
+      expect(r.lines[0]?.text).toContain("in force, the 2 blocks of the last of 2 windows");
       expect(r.order).toEqual(["P1", "P2", "P3", "P4", "P5", "P6"]);
       const o = { t1Procs, hangsNow: ["P3"], order: "manifest" as const };
       const manifest = await run(sizes, ["P1", "P2"], {}, o);
