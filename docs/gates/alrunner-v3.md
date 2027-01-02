@@ -793,7 +793,7 @@ The table and the counts were pre-committed in `itest/v3-stopped-alone-leg.ts` b
 
 ### Leg KA: a kill is checked with its killing test alone first (R1453)
 
-**Pre-committed 2027-01-01, before the first run.** The table and the counts are in `itest/v3-kill-check-alone-leg.ts`, derived by hand from the sources there. A default itest leg, after SA, and in `V3_GATE_LEGS`. No baseline file: its table pins every row.
+**Pre-committed 2027-01-01; its first live run (2027-01-02, edge-fae476988) gave exactly the table.** The table and the counts are in `itest/v3-kill-check-alone-leg.ts`, derived by hand from the sources there. A default itest leg, after SA, and in `V3_GATE_LEGS`. No baseline file: its table pins every row.
 
 - **What it proves:** with `LETHAL_V3_KILL_CHECK_ALONE=1` a check of the killing test alone can settle a kill, and a kill it does not settle is not lost. A verdict alone does not show which check settled a kill, so the leg also pins the counts.
 - **No fixture:** the leg WRITES an invented app (`KA_FILES`, ids 76800-76899) into its scratch folder. One test codeunit: `K1` sets a variable of the codeunit, which the later tests find set, and which a test that runs alone finds unset.
@@ -1277,6 +1277,9 @@ Leg T is judged against the committed alpha.2 baseline with the pinned keys over
   duplicate key, 4 TestPage, and R975's 6 Data Main `OnValidate` rows that read `no-coverage` by line attribution).
 
 ## History
+- 2027-01-02 (R1453: a kill is checked with its killing test alone first, opt-in): **PASS, all 34 legs, at 9f9aac58e on edge-fae476988.** Leg KA's first live run gave exactly its table: 8 kills, equal with
+  and without the switch, 2 settled by the killing test alone, 2 by two whole pairs, 4 by one. In the other legs the switch is off; the whole log equals that of a full gate at 3d5e5113c on the same build, apart from
+  times, memory, random values, queue lines and the two legs which that one did not have (KP and KA). Log: `/coord/handoff/PR-1053/alone/gate-v3-9f9aac58e.log`.
 - 2027-01-01 (R1609: a refusal in an answer that is thrown away closes its process): **PASS, all 32 legs, at a9ddb6ba3 on edge-fae476988,** as pre-committed: both new counts in the `serve-entries` line are 0 in all
   45 sessions, because no session throws an answer away. So this gate shows that nothing else moved; it does NOT show the new close on a real al-runner. The whole log equals that of the next entry, apart from
   times, memory, random values, a core number and the job's queue lines. Log: `/coord/handoff/PR-1060/gate-v3-a9ddb6ba3.log`.
