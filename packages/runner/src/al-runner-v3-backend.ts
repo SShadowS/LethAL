@@ -4826,9 +4826,12 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   /** `LETHAL_V3_FRESH_SERVE_SAMPLES=1`, read at construction; `seams.freshServeSamples` overrides it. */
   private readonly freshServeSamplesEnv: boolean;
   private readonly crossChecks: CrossCheckEntry[] = [];
-  /** R1606: this deploy's whole-codeunit fill with fresh `serve` samples: its plan, and its entry in `crossChecks`. */
+  /**
+   * R1606: this deploy's whole-codeunit fill with fresh `serve` samples: its plan, its entry in `crossChecks`, and whether
+   * the baseline has taken an answer of a `serve` process yet.
+   */
   private freshFill:
-    | { readonly planned: readonly number[]; readonly entry: CrossCheckEntry }
+    | { readonly planned: readonly number[]; readonly entry: CrossCheckEntry; used: boolean }
     | undefined;
   /** R1606: the planned samples of a `freshFill` whose baseline was dropped: each one's baseline call compiles for itself. */
   private compileAgain: ReadonlySet<number> = new Set();
@@ -5290,6 +5293,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       this.demoMayDownloadWarned = false;
       this.dotnetStartSaid = false;
       this.nearestDotnetSeen = undefined;
+      this.crossChecks.length = 0; // R1606
       // PR-244: the near-miss and storm warnings are per session too.
       this.nearMissChecked.clear();
       this.nearMissKnownShown.clear();
@@ -7768,10 +7772,12 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       if (a.fromDaemon !== true) this.oneShotKept.set(k, a);
     }
     this.daemonBaseline.clear();
-    // R1606: whatever dropped it, the per-test fill included, each planned sample now compiles the app for itself.
+    // R1606: whatever dropped it, the per-test fill included, each planned sample that runs after this compiles the app for
+    // itself. Under `isolation: "auto"` the per-test fill can drop it after the whole codeunits were answered. Those
+    // answers stand, as they do without the switch, so the entry does not say that they were thrown away.
     if (this.freshFill !== undefined) {
       this.compileAgain = new Set(this.freshFill.planned);
-      this.freshFill.entry.dropped = true;
+      if (!this.freshFill.used) this.freshFill.entry.dropped = true;
     }
     this.notify(
       "al-runner-v3-baseline-daemon-dropped",
@@ -8489,7 +8495,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     if (fresh !== undefined) {
       const entry = { compiledTwice, secondRunOnly };
       this.crossChecks.push(entry);
-      this.freshFill = { planned, entry };
+      this.freshFill = { planned, entry, used: false };
     }
     type AheadRun = { a: BaselineAnswer | NoOneShotAnswer } | { threw: unknown };
     const prefetched = new Map<
@@ -9562,6 +9568,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     if (a?.stopSeconds !== stopSeconds || a.withCoverage !== coverage) return undefined;
     if (a.exit8 === true) this.noteDotnetHelper(); // a served one-shot exit-8 answer, as a live call
     if (a.fromDaemon === true) {
+      if (this.freshFill !== undefined) this.freshFill.used = true;
       this.baselineStats.served += 1;
       // R949: once per session, when the first daemon answer is used. No count here: later batches and
       // per-test fills are not known yet; the report's per-test `baselineFlaggedUnknown` is the record.

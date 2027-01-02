@@ -2812,8 +2812,8 @@ export interface SessionReport {
    * al-runner v3 with `LETHAL_V3_FRESH_SERVE_SAMPLES=1`: one entry per baseline that one daemon ran whole codeunits for.
    * LethAL compares a few test codeunits of such a baseline with another run of them. `compiledTwice` names those whose other
    * run compiled the app again, `secondRunOnly` those whose other run may have read a stored compile. `dropped`: that
-   * baseline was thrown away (a comparison differed, for one), and all of them compiled the app again before a mutant was
-   * judged. Absent without the switch, and when this run made no such baseline (it was reused, or every test ran alone).
+   * baseline was thrown away before any of it was used (a comparison differed, for one); all of them then compile the app
+   * again before a mutant is judged. Absent without the switch, and when this run made no such baseline (it was reused, or every test ran alone).
    */
   readonly baselineCrossChecks?: readonly BaselineCrossCheck[];
   /**
@@ -5570,7 +5570,7 @@ export function renderConsole(r: SessionReport, reportPath?: string): string {
     );
   for (const c of r.baselineCrossChecks ?? [])
     lines.push(
-      `Baseline cross-check: ${c.compiledTwice.join(", ") || "no codeunit"} compared with a second compile of the app, ${c.secondRunOnly.length} other(s) with a second run only (LETHAL_V3_FRESH_SERVE_SAMPLES).${c.dropped === true ? " The daemon's baseline was then thrown away: every test codeunit ran again in a process of its own, and each planned sample compiled the app for itself." : ""}`,
+      `Baseline cross-check: ${c.compiledTwice.join(", ") || "no codeunit"} compared with a second compile of the app, ${c.secondRunOnly.length} other(s) with a second run only (LETHAL_V3_FRESH_SERVE_SAMPLES).${c.dropped === true ? " The daemon's baseline was then thrown away before any of it was used: each test codeunit runs in a process of its own, and each planned sample compiles the app for itself." : ""}`,
     );
   // R844: the `error` rows are outside the score; say how far it could move had they run.
   // N is `counts.errors`, which already holds the deadline-exceeded and unstable rows, exactly the

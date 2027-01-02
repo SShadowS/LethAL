@@ -70,8 +70,9 @@ export interface BaselineCrossCheck {
   /** Compared with a second run only, in a `serve` process of its own, which may have read a stored compile of the app. */
   readonly secondRunOnly: readonly string[];
   /**
-   * The daemon's baseline was thrown away, so every test codeunit ran again in a process of its own before a mutant was
-   * judged, and each planned sample compiled the app for itself. The two lists hold what had compared equal before that.
+   * The daemon's baseline was thrown away before any of it was used. Every test codeunit then runs in a process of its own
+   * before a mutant is judged, and each planned sample compiles the app for itself; only a one-shot sample's answer stands.
+   * The two lists hold what had compared equal before that.
    */
   readonly dropped?: true;
 }

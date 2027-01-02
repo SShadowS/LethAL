@@ -16648,6 +16648,79 @@ describe("PR-119: cross-check samples beside the daemon", () => {
         expect(t.own.get(A1)).toEqual([undefined]); // outside the plan
       }));
 
+    // Red: say `dropped` for a baseline whose answers were used already.
+    test("auto moves a codeunit after every codeunit was answered: a drop then leaves those answers, and the entry does not say dropped", () =>
+      quiet(async () => {
+        const [A1, B1, C1, D1] = [79230, 79231, 79232, 79233];
+        for (const c of [A1, B1, C1]) SUITE_METHODS[c] = ["T"];
+        SUITE_METHODS[D1] = ["T", "U"];
+        const moved = [ref("T", D1), ref("U", D1)];
+        const suite = [ref("T", A1), ref("T", B1), ref("T", C1), ...moved];
+        let late = false;
+        const t = await freshSetup({
+          at: 1, // of the plan B1, D1: D1 is the one-shot
+          suite,
+          serve: {
+            rows: (m, c, d, n) =>
+              allPass(m, c, d, n).map((x) =>
+                late ? { ...x, status: "fail" as const, message: "leaked" } : x,
+              ),
+          },
+          oneShotRows: allPass,
+          extra: { isolation: "auto" },
+        });
+        t.r.b.baselinePhase(true);
+        try {
+          await t.r.b.activate(null);
+          for (const r of suite) await t.r.b.run(r, OPTS);
+          expect(t.rep().dropped).toBeUndefined();
+          late = true;
+          t.r.b.chooseIsolation(D1, "method");
+          for (const r of moved) expect((await t.r.b.run(r, OPTS)).outcome).toBe("pass");
+        } finally {
+          t.r.b.baselinePhase(false);
+        }
+        expect(t.rep().dropped).toBeDefined();
+        expect(t.r.b.baselineCrossChecks()).toEqual([
+          { compiledTwice: [`Codeunit${D1}`], secondRunOnly: [`Codeunit${B1}`] },
+        ]);
+        expect(t.own.get(B1)).toBeUndefined(); // answered before the drop: no run again
+      }));
+
+    // Red: keep `freshFill` over a deploy. Or keep the entries over a session.
+    test("a later batch with nothing to sample takes nothing from the batch before; a new session starts with no entry", () =>
+      quiet(async () => {
+        let leak = false;
+        const t = await freshSetup({
+          serve: {
+            rows: (m, c, d, n) =>
+              allPass(m, c, d, n).map((x) =>
+                leak ? { ...x, status: "fail" as const, message: "leaked" } : x,
+              ),
+          },
+          oneShotRows: allPass,
+          extra: { isolation: "auto" },
+        });
+        await baseline(t.r.b, SUITE);
+        const first = [{ compiledTwice: [cu(5)], secondRunOnly: [cu(1)] }];
+        expect(t.r.b.baselineCrossChecks()).toEqual(first);
+        await t.r.b.deploy(t.r.l.batch);
+        t.r.b.baselinePhase(true);
+        try {
+          for (const c of CUS) t.r.b.chooseIsolation(c, "method");
+        } finally {
+          t.r.b.baselinePhase(false);
+        }
+        t.own.clear();
+        leak = true;
+        await baseline(t.r.b, SUITE);
+        expect(t.rep().dropped).toBeDefined();
+        expect(t.r.b.baselineCrossChecks()).toEqual(first);
+        expect([...t.own.values()].flat().filter((x) => x !== undefined)).toEqual([]);
+        t.r.b.setNotify(() => {});
+        expect(t.r.b.baselineCrossChecks()).toEqual([]);
+      }));
+
     // Red: make the entry (and the report's field) for a fill that has no whole codeunit to sample.
     test("every test alone (--isolate-tests): no whole codeunit to sample, so no entry", () =>
       quiet(async () => {
