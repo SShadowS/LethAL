@@ -312,6 +312,13 @@ import {
   kpLostSubject,
 } from "./v3-kept-part-leg";
 import {
+  KA_FILES,
+  KA_IDS,
+  type KA_SESSIONS,
+  V3_KA_LEG,
+  judgeKillCheckAloneLeg,
+} from "./v3-kill-check-alone-leg";
+import {
   LEND_EDIT,
   LEND_GUARD_CAP,
   LEND_SESSIONS,
@@ -2754,6 +2761,47 @@ async function legTC(scratch: string): Promise<SessionReport> {
   return on.r;
 }
 
+/** Leg KA (R1453): a kill checked with its killing test alone first, off and on, on the same build (`v3-kill-check-alone-leg.ts`). */
+async function legKA(scratch: string): Promise<void> {
+  for (const [path, text] of Object.entries(KA_FILES)) {
+    await mkdir(dirname(join(scratch, path)), { recursive: true });
+    await writeFile(join(scratch, path), text);
+  }
+  const projectDir = join(scratch, "target");
+  const testDir = join(scratch, "tests");
+  const packagesDir = await microsoftDeps(scratch);
+  const run = async (name: (typeof KA_SESSIONS)[number], killCheckAlone: boolean) => {
+    const dir = join(scratch, name);
+    await mkdir(dir, { recursive: true });
+    const b = new AlRunnerV3Backend(
+      backendCfg({
+        instrumentedDir: join(dir, "backend"),
+        testDir,
+        packagesDir,
+        bcVersion: SANDBOX_BC,
+        selectorObjectId: KA_IDS.selectorId,
+        sourceProjectDir: projectDir,
+        transport: "serve-entries",
+        killCheckAlone,
+      }),
+    );
+    const r = await session(dir, b, { projectDir, testDir, selectorIds: KA_IDS, workers: 1 });
+    return { r, mutants: r.mutants, stats: b.killCheckAloneStats() };
+  };
+  const off = await run("KA-off", false);
+  const on = await run("KA-on", true);
+  const fails = judgeKillCheckAloneLeg({ "KA-off": off, "KA-on": on });
+  for (const f of fails) console.log(`    - ${f}`);
+  const [first] = fails;
+  if (first !== undefined) throw new LegFailure(first);
+  const oracle = join(scratch, "ka-off.report.json");
+  await writeFile(oracle, `${JSON.stringify(off.r, null, 2)}\n`);
+  await assertPerMutant(on.r, oracle, "KA-on vs KA-off");
+  console.log(
+    `  KA: ${on.mutants.length} kills, both sessions equal; ${on.stats.confirmed} settled by the killing test alone, ${on.stats.twiceConfirmed} by two whole pairs, the rest by one, as pre-committed`,
+  );
+}
+
 /** Leg SA (R1530): a test stopped by an earlier one runs once alone and marks by statement (`v3-stopped-alone-leg.ts`). */
 async function legSA(scratch: string): Promise<void> {
   for (const [path, text] of Object.entries(SA_FILES)) {
@@ -4458,6 +4506,8 @@ async function main(): Promise<void> {
           await legTS(scratch); // PR-906: no baseline file, its table pins every row
         } else if (leg === V3_SA_LEG) {
           await legSA(scratch); // R1530: likewise
+        } else if (leg === V3_KA_LEG) {
+          await legKA(scratch); // R1453: likewise
         } else if (leg === V3_CT_LEG) {
           await legCT(scratch); // likewise
         } else if (leg === V3_BT_LEG) {

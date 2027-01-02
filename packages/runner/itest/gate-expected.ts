@@ -553,6 +553,10 @@ export const GATE_WARNINGS: Readonly<Record<string, readonly string[]>> = {
   // R1530: a kept refusal in the last test, so no cut and no tail. Predicted, never observed: a difference on the first live
   // run is pre-committed in an amendment (docs/gates/alrunner-v3.md, leg SA).
   "al-runner-v3/SA": [],
+  // R1453, leg KA: one worker, every baseline test passes. The switch says its line on the console only. Predicted, never
+  // observed.
+  "al-runner-v3/KA-off": [],
+  "al-runner-v3/KA-on": [],
   // Leg CT. The refused test is the only one of its codeunit and does not pass, so no mutant is sent there: no cut, no tail.
   // The daemon serves the baseline of the codeunits that the cross-check does not sample (SA has one codeunit, and that is the
   // sample). Predicted, then observed on 2026-12-31.

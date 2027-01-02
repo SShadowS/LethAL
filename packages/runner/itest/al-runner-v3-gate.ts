@@ -225,6 +225,7 @@ export const V3_GATE_LEGS = [
   "TS",
   "SR",
   "SA",
+  "KA",
 ] as const;
 
 /** Rows by key; a key repeated (R193 twins) is not classified here, so it is refused upstream. */
