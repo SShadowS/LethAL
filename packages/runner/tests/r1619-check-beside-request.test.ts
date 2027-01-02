@@ -282,8 +282,16 @@ describe("R1619: where the check still comes first", () => {
 
   // Red: drop `!this.inBaseline`.
   test("in the baseline", async () => {
-    const r = await rig(true);
-    expect(await sentBeforeCheck(r, () => laneBaseline(r))).toBe(false);
+    // The one kind of request that goes through `send` inside the bracket: a stability run of a tail test (PR-297).
+    const r = await baselined(true);
+    const b = r.b as unknown as {
+      lane: unknown;
+      tailStabilityRun: (lane: unknown, t: typeof A, err: { text?: string }) => Promise<boolean>;
+    };
+    r.b.baselinePhase(true);
+    const err: { text?: string } = {};
+    expect(await sentBeforeCheck(r, () => b.tailStabilityRun(b.lane, A, err))).toBe(false);
+    expect(err).toEqual({});
   });
 
   // Red: drop `!this.inWindow`.
