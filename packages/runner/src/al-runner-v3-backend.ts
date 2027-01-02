@@ -1485,6 +1485,8 @@ export interface AlRunnerV3Config {
   readonly lookAhead?: number;
   /** R1453: the two-step send. Internal. Unset: `LETHAL_V3_PREFETCH_STEPS`. */
   readonly prefetchSteps?: V3PrefetchSteps;
+  /** R1453: a kill is checked with its killing test alone first. Internal. Unset: `LETHAL_V3_KILL_CHECK_ALONE`. */
+  readonly killCheckAlone?: boolean;
   /** R1463: an earlier run's store whose hangs the last window's order counts. Internal. Unset: `LETHAL_V3_KNOWN_HANGS`. */
   readonly knownHangs?: string;
   /** R1468: the session's own results store (`--db`), read softly for known hangs when `knownHangs` and the variable are unset. */
@@ -1865,6 +1867,24 @@ export function readCarrySkip(env: Record<string, string | undefined>): boolean 
   throw new CarrySkipError(
     `carry-skip-value-refused: ${CARRY_SKIP_ENV} is "${v}"; use off, or leave it unset (PR-410)`,
   );
+}
+
+/** R1453: `LETHAL_V3_KILL_CHECK_ALONE=1`, opt-in: a kill is checked with its killing test alone first (`checkKillsAlone`). */
+export const KILL_CHECK_ALONE_ENV = "LETHAL_V3_KILL_CHECK_ALONE";
+export class AlRunnerV3KillCheckAloneRefusedError extends Error {
+  constructor(value: string) {
+    super(
+      `lethal-v3-kill-check-alone-refused: ${KILL_CHECK_ALONE_ENV} is "${value}"; use 1 to check a kill with its killing test alone first, or leave it unset (off)`,
+    );
+    this.name = "AlRunnerV3KillCheckAloneRefusedError";
+  }
+}
+export function readKillCheckAlone(
+  raw: string | undefined = process.env[KILL_CHECK_ALONE_ENV],
+): boolean {
+  if (raw === undefined || raw === "") return false;
+  if (raw === "1") return true;
+  throw new AlRunnerV3KillCheckAloneRefusedError(raw);
 }
 
 export class AlRunnerV3BaselineBatchingKnobRefusedError extends Error {
@@ -3214,6 +3234,7 @@ export interface V3EntriesStats {
    * found but refused (another codeunit, or a kill that did not come from the prefetch, or a pair that
    * did not run after it). `liveRequests = pairBatchRequests +` the old per-kill formula over the
    * kills that took today's path; a served pair adds no live request and no bound check of its own.
+   * With `LETHAL_V3_KILL_CHECK_ALONE` a kill can send up to three live requests of its own, so the formula does not hold.
    * That old formula (and `pairRequests` above) holds only over kills that took today's path:
    * `pairRequests` also counts reproductions served from the batch.
    */
@@ -3769,6 +3790,18 @@ interface KillPair {
   readonly next: "null" | "mutant";
 }
 
+/** R778: a kill pair sent after the prefetch, before its kill is scored; see `PrefetchState.pairStore`. */
+interface StoredPair {
+  readonly cu: number;
+  readonly seq: number;
+  readonly none: CallRows;
+  readonly m: CallRows;
+  /** PR-102: the killer the pair was cut after (its request may have been flagged); absent: uncut. */
+  readonly through?: string;
+  /** The one test it holds, in lower case (`checkKillsAlone`); absent: a codeunit's rows. */
+  readonly only?: string;
+}
+
 /**
  * PR-99 (the split prefetch, spec §2.2): what a lane's unit prefetch writes and its mutants read. It
  * is the LANE's: lane B's prefetch leaves lane A's record unchanged. (The lane's pending kill pair is
@@ -3789,17 +3822,13 @@ class PrefetchState {
    * Single-use (deleted at the first lookup, match or not) and cleared by a deploy, this lane's prefetch,
    * the baseline bracket and `status()`.
    */
-  pairStore = new Map<
-    string,
-    {
-      readonly cu: number;
-      readonly seq: number;
-      readonly none: CallRows;
-      readonly m: CallRows;
-      /** PR-102: the killer the pair was cut after (its request may have been flagged); absent: uncut. */
-      readonly through?: string;
-    }
-  >();
+  pairStore = new Map<string, StoredPair>();
+  /**
+   * R1453 (`LETHAL_V3_KILL_CHECK_ALONE`): the kills whose killing test was checked alone and did not confirm, by mutant and
+   * test. This lane checks none of them alone again. `true`: the test PASSED under the mutant, so the whole pair must confirm twice.
+   * Kept over this lane's prefetches, until the next layout: cleared, a kill that failed its check could pass an easier one.
+   */
+  unsettledAlone = new Map<string, boolean>();
   /** R912: the time left of `--time-budget`, set only while this lane's `prefetchMutants` runs. */
   remainingMs: (() => number) | undefined;
 
@@ -3820,6 +3849,7 @@ class PrefetchState {
     this.prefetched = new Map();
     this.timedOutMutants = new Map();
     this.leftOut = new Map();
+    this.unsettledAlone = new Map();
   }
 
   /** A new layout (a deploy). */
@@ -4765,6 +4795,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   private readonly lookAheadKnob: number;
   /** R1453: `LETHAL_V3_PREFETCH_STEPS` (option or env, read at construction); undefined = off. */
   private readonly prefetchStepsKnob: V3PrefetchSteps | undefined;
+  /** R1453: `LETHAL_V3_KILL_CHECK_ALONE` (option or env, read at construction). */
+  private readonly killCheckAlone: boolean;
   private readonly testWindowMethodsKnob: number | undefined;
   /** PR-281: the manifest-first covered mutant of the batch (from `prepareBatch`); the session-first warm-up's mode comes from it. */
   private batchFirstPlan:
@@ -5290,6 +5322,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     } else this.knownHangsRead = undefined;
     this.lookAheadKnob = cfg.lookAhead ?? readLookAhead(); // refuses a bad value here, at startup
     this.prefetchStepsKnob = cfg.prefetchSteps ?? readPrefetchSteps(); // refuses a bad value here, at startup
+    this.killCheckAlone = cfg.killCheckAlone ?? readKillCheckAlone(); // the same
     // PR-644 Amendment 2: a config-set cap passes the env value's checks (range, the retired knob) at startup too.
     this.testWindowMethodsKnob =
       cfg.testWindowMethods !== undefined
@@ -10864,6 +10897,16 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   private async runOn(lane: Lane, ref: TestMethodRef, opts: RunOpts): Promise<TestVerdict> {
     const seen = { alone: false, tail: false };
     const v = await this.runRow(lane, ref, opts, seen);
+    // R1453: a kill measured alone is confirmed and reproduced alone, never by a whole pair. This test passed alone under this
+    // mutant before, so its kill needs two whole pairs.
+    if (
+      seen.alone &&
+      opts.alone !== true &&
+      lane.lastActivated !== null &&
+      v.outcome === "fail" &&
+      lane.prefetch.unsettledAlone.get(aloneKey(lane.lastActivated, ref)) === true
+    )
+      return { ...uncheckedTwice(ref), selection: "alone" };
     // PR-545: a kill a measured test found stands; the cap never reaches a killed mutant.
     // Only a `fail` exempts: a timeout can end unstable or error, and its closes count toward the guard anyway.
     if (lane.lastActivated !== null && v.outcome === "fail")
@@ -15864,10 +15907,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
    * R612 cut keeps the pairs whose two entries both stood, leaves the cut kill to today's path and
    * re-sends the kills after it once, on a fresh daemon.
    */
-  private async batchKillPairs(
-    lane: Lane,
-    plans: readonly { readonly mutantId: string; readonly refs: readonly TestMethodRef[] }[],
-  ): Promise<void> {
+  private async batchKillPairs(lane: Lane, plans: readonly PrefetchPlan[]): Promise<void> {
     const proof = this.proof;
     if (
       !this.pairBatch ||
@@ -15876,10 +15916,17 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       proof === undefined
     )
       return;
-    type Kill = { readonly mutantId: string; readonly cu: number; readonly method: string };
+    type Kill = {
+      readonly mutantId: string;
+      readonly cu: number;
+      readonly method: string;
+      /** The first failing test: the likely killer. */
+      readonly ref: TestMethodRef;
+    };
     const kills: Kill[] = [];
     for (const p of plans) {
-      for (const r of p.refs) {
+      // A check of the killer alone holds one test, so it guesses the killer by the walk's order where the plan has it.
+      for (const r of this.killCheckAlone ? (p.order ?? p.refs) : p.refs) {
         const call = lane.prefetch.prefetched.get(p.mutantId)?.get(this.callId(r));
         if (call !== undefined && rawFailRow(call, r) !== undefined) {
           // PR-102: the kill ledger can make ANY failing covering test of this codeunit the killer
@@ -15901,7 +15948,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
             if (fails && order.indexOf(qm) > order.indexOf(through.toLowerCase()))
               through = q.method;
           }
-          kills.push({ mutantId: p.mutantId, cu: id, method: through });
+          kills.push({ mutantId: p.mutantId, cu: id, method: through, ref: r });
           // R857: a pair holds only its one test, and the kill ledger can make any failing test
           // the killer, so under --isolate-tests each one gets a pair. R896: per codeunit.
           if (!this.perTest(r.codeunitId)) break;
@@ -15909,10 +15956,28 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       }
     }
     const tagOf = (k: Kill) => this.pairTag(k.mutantId, k.cu);
+    const store = (k: Kill, pair: Omit<StoredPair, "cu">): void => {
+      const key = `${proof.artifactId}|${tagOf(k)}`;
+      // R1453: a second pair over a first one would lose a failed check, and a chance kill could pass the next.
+      if (lane.prefetch.pairStore.has(key))
+        throw new Error(`al-runner-v3: a second kill pair for ${tagOf(k)} in one prefetch call`);
+      lane.prefetch.pairStore.set(key, { cu: k.cu, ...pair });
+      lane.stats.pairBatchStored += 1;
+    };
+    const liveAtStart = lane.stats.liveRequests;
+    const alone = await this.checkKillsAlone(lane, kills, "kill-pair-batch").finally(() => {
+      lane.stats.pairBatchRequests += lane.stats.liveRequests - liveAtStart;
+    });
+    for (const [k, pair] of alone) store(k, { ...pair, only: k.ref.method.toLowerCase() });
+    // A kill whose test passed alone needs two whole pairs: `sendKillPairOn` sends both when the kill is scored.
+    const pairs = kills.filter(
+      (k) =>
+        !alone.has(k) && lane.prefetch.unsettledAlone.get(aloneKey(k.mutantId, k.ref)) !== true,
+    );
     // A kill is 4 entries (two groups of echo + codeunit); a pair is never split across chunks.
     // R987: each chunk is cut when it is sent, from the costs measured so far (`groupsThatFit`), over
     // the kills' real groups (NONE and M, one test entry each); whole kills only, at least one.
-    const segments: Kill[][] = kills.length > 0 ? [[...kills]] : [];
+    const segments: Kill[][] = pairs.length > 0 ? [pairs] : [];
     const nextChunk = (): Kill[] | undefined => {
       const seg = segments[0];
       if (seg === undefined) return undefined;
@@ -15966,12 +16031,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         if (none !== undefined && m !== undefined) {
           pairsKept.add(none);
           pairsKept.add(m);
-          const key = `${proof.artifactId}|${tag}`;
-          // R1453: a second pair over a first one would lose a failed check, and a chance kill could pass the next.
-          if (lane.prefetch.pairStore.has(key))
-            throw new Error(`al-runner-v3: a second kill pair for ${tag} in one prefetch call`);
-          lane.prefetch.pairStore.set(key, {
-            cu: k.cu,
+          store(k, {
             seq: out.seq,
             none,
             m,
@@ -15982,7 +16042,6 @@ export class AlRunnerV3Backend implements ExecutionBackend {
               ? { through: k.method }
               : {}),
           });
-          lane.stats.pairBatchStored += 1;
         } else if (!out.reached.has(noneKey) && !resent.has(tag)) {
           // Nothing of it stood: it lies after the cut. Re-sent once, whole, on a fresh daemon.
           // (A kill with something standing but not both entries is the cut kill: whatever stood
@@ -15996,6 +16055,118 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         for (const c of byCu.values()) if (!pairsKept.has(c)) this.rowsLedger.sweep(c.rows);
       if (after.length > 0) segments.push(after);
     }
+  }
+
+  /**
+   * R1453 (`LETHAL_V3_KILL_CHECK_ALONE`): each kill's killing test ALONE, without the mutant and then under it, in place of its
+   * codeunit from the start, twice. Returns only the kills that this confirms (passes, then fails again, each row judged as
+   * the scorer judges it). For every other kill, and for all of a request that gave no answer, the whole pair decides. So a
+   * kill that needs an earlier test of its codeunit costs time and is not lost.
+   * A test that PASSED alone under the mutant did not repeat its kill. Such a kill is noted in `unsettledAlone`, and the whole
+   * pair must then confirm twice: a kill that failed a check gets no easier second one (R577).
+   * One test an entry, never all failing ones together: an earlier one can make al-runner refuse the killer. Empty with the
+   * switch off, and for a codeunit whose tests run one at a time already.
+   */
+  private async checkKillsAlone<
+    K extends { readonly mutantId: string; readonly ref: TestMethodRef },
+  >(
+    lane: Lane,
+    kills: readonly K[],
+    purpose: "kill-pair" | "kill-pair-batch",
+  ): Promise<Map<K, Pick<StoredPair, "seq" | "none" | "m">>> {
+    const confirmed = new Map<K, Pick<StoredPair, "seq" | "none" | "m">>();
+    if (!this.killCheckAlone) return confirmed;
+    const unsettled = lane.prefetch.unsettledAlone;
+    const open = kills.filter(
+      (k) => !this.perTest(k.ref.codeunitId) && !unsettled.has(aloneKey(k.mutantId, k.ref)),
+    );
+    while (open.length > 0 && this.stopHandle?.spent() !== true) {
+      // The size by the codeunit's cost: more than one test of it takes.
+      const sized = open.flatMap((k) => [
+        { mutantId: SELECTOR_RESOURCE_NONE, codeunits: [k.ref.codeunitId] },
+        { mutantId: k.mutantId, codeunits: [k.ref.codeunitId] },
+      ]);
+      const chunk = open.splice(0, Math.max(1, Math.floor(groupsThatFit(sized, this.costOf) / 2)));
+      const calls = new Map<number, IsolatedSelection>();
+      const groups = chunk.flatMap((k): EntryGroup[] => {
+        const id = this.packId(k.ref);
+        this.union.add(k.ref.codeunitId);
+        calls.set(
+          id,
+          isolatedSelection(
+            k.ref.codeunitId,
+            k.ref.method,
+            this.discovered.filter((t) => t.codeunitId === k.ref.codeunitId).map((t) => t.method),
+          ),
+        );
+        return [
+          {
+            mutantId: SELECTOR_RESOURCE_NONE,
+            key: `${SELECTOR_RESOURCE_NONE}#${k.mutantId}`,
+            codeunits: [id],
+          },
+          { mutantId: k.mutantId, key: `${k.mutantId}#m`, codeunits: [id] },
+        ];
+      });
+      this.aloneChecks.sent += chunk.length;
+      let out: RequestOut;
+      try {
+        // `first: 0`, no entry's id: a cut in here marks no routing state, as a tail pack's later entries (PR-344 B1).
+        out = await this.asPair(lane, () =>
+          this.request(lane, groups, "liveMs", { calls, first: 0 }, purpose),
+        );
+      } catch (err) {
+        if (!(err instanceof AlRunnerServerRequestError)) {
+          // The session stops: the checks that confirmed are not used (R1488).
+          for (const c of confirmed.values()) this.rowsLedger.sweep([...c.none.rows, ...c.m.rows]);
+          throw err;
+        }
+        if (this.stopHandle?.spent() !== true)
+          this.notify(
+            "al-runner-v3-kill-check-alone-skipped",
+            `[lethal] al-runner-v3-kill-check-alone-skipped: a request that checked ${chunk.length} kill(s) with the killing test alone gave no usable answer (${err.kind}: ${err.message.slice(0, 300)}); whole pairs check these kills and the ones not sent yet (R1453).`,
+          );
+        break;
+      }
+      const used = new Set<CallRows>();
+      // A test that ran behind a kept refusal in this answer confirms nothing: no row of a test alone can show whether the
+      // refusal left something behind (as `tailCall`'s mates, PR-344 S-3).
+      let behindKept = false;
+      for (const k of chunk) {
+        const id = this.packId(k.ref);
+        const none = out.results.get(`${SELECTOR_RESOURCE_NONE}#${k.mutantId}`)?.get(id);
+        const m = out.results.get(`${k.mutantId}#m`)?.get(id);
+        const under = rowOutcome(m, k.ref, this.staleBufferServed);
+        const behind = behindKept;
+        behindKept ||= [none, m].some((c) => c?.rows.some(isKeptRefusalRow) === true);
+        // No row: a refusal before it cut the request. Not asked again alone: one whole pair decides, as without the switch.
+        if (!behind && none !== undefined && m !== undefined && under === "fail") {
+          if (rowOutcome(none, k.ref, this.staleBufferServed) === "pass") {
+            confirmed.set(k, { seq: out.seq, none, m });
+            this.aloneChecks.confirmed += 1;
+            used.add(none).add(m);
+            continue;
+          }
+        }
+        unsettled.set(aloneKey(k.mutantId, k.ref), under === "pass");
+        if (under === "pass") this.aloneChecks.passed += 1;
+      }
+      for (const byCu of out.results.values())
+        for (const c of byCu.values()) if (!used.has(c)) this.rowsLedger.sweep(c.rows); // R1488
+    }
+    return confirmed;
+  }
+
+  /**
+   * `LETHAL_V3_KILL_CHECK_ALONE`: kills checked alone; of those, how many it confirmed, and how many passed under the mutant.
+   * `twice`: one whole pair confirmed such a kill, so a second was sent; `twiceConfirmed`: the second confirmed it too.
+   */
+  private readonly aloneChecks = { sent: 0, confirmed: 0, passed: 0, twice: 0, twiceConfirmed: 0 };
+
+  killCheckAloneStats(): Readonly<
+    Record<"sent" | "confirmed" | "passed" | "twice" | "twiceConfirmed", number>
+  > {
+    return { ...this.aloneChecks };
   }
 
   /** R857: what names a stored pair: its mutant, and under --isolate-tests also its one test. */
@@ -16028,13 +16199,15 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       const to = order.indexOf(stored.through.toLowerCase());
       cutOk = at >= 0 && to >= 0 && at <= to;
     }
+    // A check of one test alone holds that test's rows only.
+    if (stored.only !== undefined) cutOk = stored.only === ref.method.toLowerCase();
     if (stored.cu !== id || killSeq === undefined || stored.seq <= killSeq || !cutOk) {
       lane.stats.pairBatchRefused += 1;
       // PR-242 (M1): the first reason in this order is counted, so the four sum to pairBatchRefused.
       if (stored.cu !== id) this.pairRefusals.otherCodeunit += 1;
       else if (killSeq === undefined) this.pairRefusals.notPrefetched += 1;
       else if (stored.seq <= killSeq) this.pairRefusals.notAfterKill += 1;
-      else this.pairRefusals.cutBeforeKiller += 1;
+      else this.pairRefusals.cutBeforeKiller += 1; // R1453: or a check alone of another test
       this.rowsLedger.sweep([...stored.none.rows, ...stored.m.rows]); // R1488: the refused pair's rows are unused
       return undefined;
     }
@@ -16065,7 +16238,13 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     if (lane.pair?.mutantId === mutantId) lane.dropPair();
   }
 
-  private async sendKillPairOn(lane: Lane, mutantId: string, ref: TestMethodRef): Promise<void> {
+  private async sendKillPairOn(
+    lane: Lane,
+    mutantId: string,
+    ref: TestMethodRef,
+    /** R1453: the killing test passed alone under the mutant, and a first whole pair confirmed the kill: this one decides. */
+    second = false,
+  ): Promise<void> {
     lane.dropPair();
     if (
       !this.entries ||
@@ -16085,7 +16264,18 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     this.union.add(cu);
     const started = monoNow();
     let out: Awaited<ReturnType<AlRunnerV3Backend["request"]>>;
+    /** This is the first of two whole pairs: it can only refuse the kill, or ask for the second. */
+    let first = false;
     try {
+      if (!second) {
+        const kill = { mutantId, ref };
+        const alone = (await this.checkKillsAlone(lane, [kill], "kill-pair")).get(kill);
+        if (alone !== undefined) {
+          lane.pair = { mutantId, ref, none: alone.none, m: alone.m, next: "null" };
+          return;
+        }
+        first = lane.prefetch.unsettledAlone.get(aloneKey(mutantId, ref)) === true;
+      }
       out = await this.asPair(lane, () =>
         this.request(
           lane,
@@ -16104,6 +16294,9 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         err instanceof AlRunnerV3EntriesRefusedError ||
         err instanceof AlRunnerServerRequestError
       ) {
+        // R1453: the scorer sends a transport failure again as live runs. They are one check, and this kill needs two.
+        if ((first || second) && err instanceof AlRunnerServerRequestError)
+          return this.endUncheckedTwice(lane, mutantId, ref);
         this.countFailedCheck(mutantId, ref);
         // As `liveCall` maps the same throw (a refusal latches).
         const noneVerdict = this.liveFailure(lane, ref, err, monoNow() - started);
@@ -16121,6 +16314,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         err instanceof AlRunnerV3LoginReplayError // PR-402: the guard is never a skipped pair
       )
         throw err;
+      // R1453: the live runs below are one check, and this kill needs two, so it ends as an error and not as a kill.
+      if (first || second) return this.endUncheckedTwice(lane, mutantId, ref);
       this.notify(
         "al-runner-v3-pair-skipped",
         `[lethal] al-runner-v3-pair-skipped: the kill pair for ${mutantId} was not sent (${err instanceof Error ? `${err.name}: ${err.message.slice(0, 300)}` : String(err)}); the confirm and the reproduction run as live requests (R653).`,
@@ -16130,6 +16325,21 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     // Stored only now: request() may itself close the daemon (an R612 cut, a dirty daemon).
     const none = out.results.get(SELECTOR_RESOURCE_NONE)?.get(cu);
     const m = out.results.get(mutantId)?.get(cu);
+    const without = rowOutcome(none, ref, this.staleBufferServed);
+    const under = rowOutcome(m, ref, this.staleBufferServed);
+    const confirms = without === "pass" && under === "fail";
+    if (second && confirms) this.aloneChecks.twiceConfirmed += 1;
+    if ((first || second) && (without === undefined || under === undefined)) {
+      // Cut before the killer's row (a time limit too), or no answer: live runs would complete it, of the killer alone perhaps,
+      // and this kill needs two whole pairs.
+      for (const c of [none, m]) if (c !== undefined) this.rowsLedger.sweep(c.rows); // R1488
+      return this.endUncheckedTwice(lane, mutantId, ref);
+    }
+    if (first && confirms) {
+      this.aloneChecks.twice += 1;
+      for (const c of [none, m]) if (c !== undefined) this.rowsLedger.sweep(c.rows); // R1488
+      return this.sendKillPairOn(lane, mutantId, ref, true);
+    }
     const fallback = none === undefined ? 2 : m === undefined ? 1 : undefined;
     if (fallback === 2) lane.stats.pairFallbacks2 += 1;
     if (fallback === 1) lane.stats.pairFallbacks1 += 1;
@@ -16141,6 +16351,12 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       ...(fallback !== undefined ? { fallback } : {}),
       next: "null",
     };
+  }
+
+  /** R1453: a kill that needs two whole pairs and did not get them ends as an error, and counts as a check without an answer. */
+  private endUncheckedTwice(lane: Lane, mutantId: string, ref: TestMethodRef): void {
+    this.countFailedCheck(mutantId, ref);
+    lane.pair = { mutantId, ref, noneVerdict: uncheckedTwice(ref), next: "null" };
   }
 
   /**
@@ -16760,6 +16976,12 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     if (skipLine !== undefined) console.warn(skipLine);
     const premiseLine = this.carryPremiseLine();
     if (premiseLine !== undefined) console.warn(premiseLine);
+    if (this.killCheckAlone) {
+      const a = this.aloneChecks;
+      console.warn(
+        `[lethal] al-runner-v3-kill-check-alone (R1453): ${a.sent} checks of a kill with the killing test alone were sent: ${a.confirmed} confirmed it, in ${a.passed} the test passed under the mutant, and ${a.sent - a.confirmed - a.passed} settled nothing (a kill can be checked again when such a request broke off). Of those that passed, one whole pair confirmed ${a.twice}, so each got a second, which confirmed ${a.twiceConfirmed} (each needs an earlier test of its codeunit, or failed by chance three times).`,
+      );
+    }
     // With nothing to split the line is said with zeros, unless the run already said that two steps are off.
     if (
       this.prefetchStepsKnob !== undefined &&
@@ -16815,6 +17037,19 @@ export function refKeyOf(codeunitId: number, method: string): string {
 function refKey(ref: TestMethodRef): string {
   return refKeyOf(ref.codeunitId, ref.method);
 }
+
+/** R1453: what names a kill checked alone: its mutant and its killing test. */
+const aloneKey = (mutantId: string, ref: TestMethodRef): string => `${mutantId}|${refKey(ref)}`;
+
+/** R1453: how the message of a kill begins that needed two whole pairs and did not get them. */
+export const KILL_CHECK_INCOMPLETE = "kill-check-incomplete: ";
+/** R1453: the killing test passed alone under the mutant, and one of the two whole pairs was not sent or did not answer whole. */
+const uncheckedTwice = (ref: TestMethodRef): TestVerdict =>
+  refusalVerdict(
+    ref,
+    `${KILL_CHECK_INCOMPLETE}${ref.codeunitName}.${ref.method} passed alone under this mutant, and its codeunit did not run twice without and under it, so the kill is not confirmed (R1453)`,
+    0,
+  );
 
 /** R635 §6: a row of a group whose echo (or §5 window) does not vouch for it: never scored. */
 function refusalVerdict(ref: TestMethodRef, note: string, wallMs: number): TestVerdict {

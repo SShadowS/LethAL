@@ -218,6 +218,11 @@ card demo is in [examples/gift-card/README.md](examples/gift-card/README.md#run-
   - **Why it is off by default** (the owner's ruling, 2026-12-17): under the default isolation `auto` it would change no
     run, so a default would only hide a setting that matters under `test`. Turn it on for a long run that uses isolation
     `test`, and compare one run with it and one without, mutant by mutant, before you rely on it.
+- **A shorter check of each kill, off by default** (R1453). LethAL repeats every kill before it counts it. Normally it
+  repeats the killing test together with the tests before it in its codeunit. With `LETHAL_V3_KILL_CHECK_ALONE=1` it first
+  runs the killing test alone. If that does not confirm the kill, the normal check follows, and it must succeed twice when the
+  test had passed alone. It does nothing for a test codeunit whose tests run one at a time, such as one that isolation
+  `auto` moved to `method`. It is new, and not measured on a full run yet. A run with it cannot resume one without it.
 
 ## Quick start
 
