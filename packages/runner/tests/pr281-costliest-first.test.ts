@@ -28,7 +28,7 @@ import { type V3UnitOrder, orderUnitsCostliestFirst } from "../src/parallel-queu
 import type { SessionReport } from "../src/report";
 import { ResultsStore } from "../src/store";
 import { removeScratchDirs } from "./helpers/scratch";
-import { A, CU, cleanRigs, lanesRig } from "./helpers/v3-lanes-rig";
+import { A, B, CU, TIMEOUT_1S, cleanRigs, laneBaseline, lanesRig } from "./helpers/v3-lanes-rig";
 
 const ticks = async (n: number) => {
   for (let i = 0; i < n; i++) await new Promise<void>((r) => setImmediate(r));
@@ -809,6 +809,43 @@ describe("R1447: costliest first in a batch's last window only, through a sessio
       expect(ten.scored.length).toBeLessThan(ten.manifest.length);
       const resumed = await ten.resume();
       expect(verdicts(resumed)).toEqual(verdicts(nine.report));
+    });
+
+    // Red: return `undefined`, or read it with the switch off.
+    test("the backend names the mutant that hangs and the test, from its prefetch until the lane's next one", async () => {
+      const name = "LETHAL_V3_HANG_NEIGHBOURS_FIRST";
+      const was = process.env[name];
+      const hanging = async () => {
+        const r = await lanesRig({
+          lanes: 2,
+          rows: (m) => [
+            { method: "A", status: "pass" },
+            m === "M0002"
+              ? { method: "B", status: "error", notRun: true, message: TIMEOUT_1S }
+              : { method: "B", status: "pass" },
+          ],
+        });
+        await laneBaseline(r);
+        const plans = ["M0001", "M0002"].map((mutantId) => ({ mutantId, refs: [A, B] }));
+        const now = () => r.b.hangingNow()?.map(([id, tests]) => [id, ...tests]);
+        const before = now();
+        await r.b.prefetchMutants(plans, { batchPlans: plans });
+        const hung = now();
+        await r.b.prefetchMutants(plans.slice(0, 1), { batchPlans: plans });
+        return { before, hung, after: now() };
+      };
+      try {
+        process.env[name] = "1";
+        const hung = [["M0002", `codeunit${CU}.b`]];
+        expect(await hanging()).toEqual({ before: [], hung, after: [] });
+        Reflect.deleteProperty(process.env, name);
+        const off = { before: undefined, hung: undefined, after: undefined };
+        expect(await hanging()).toEqual(off);
+      } finally {
+        if (was === undefined) Reflect.deleteProperty(process.env, name);
+        else process.env[name] = was;
+        await cleanRigs();
+      }
     });
   });
 

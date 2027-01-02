@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**37 of 1582 records have work left (`tracked: PR-NNN` names the coord task).**
+**38 of 1583 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -1630,6 +1630,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1617** · Every number in a report and in a warning, compared with the rows it counts: the verdict counts and the score are right, five report counts or texts and eight warning or timing lines were not · [R1617.md](docs/roadmap/R1617.md) · done (391312fff6ad61560f2d9d5fb0aff4742fa91428)
 - **R1618** · With several batches, the progress line's "left" and its end time covered only the batches whose coverage was known, and did not say so · [R1618.md](docs/roadmap/R1618.md) · done (2988327aa93932cbaa1b0c406ef60a08132b0010)
 - **R1619** · al-runner v3: each request waits for a check of all the source files; behind a switch the check runs beside the request, and no answer is used before it passed · [R1619.md](docs/roadmap/R1619.md) · tracked: PR-1085
+- **R1620** · al-runner v3: a mutant that hangs for the first time looks cheap, so its block comes last and one lane works alone; behind a switch, a hang sends the blocks near it next · [R1620.md](docs/roadmap/R1620.md) · tracked: PR-1086
 
 ---
 
