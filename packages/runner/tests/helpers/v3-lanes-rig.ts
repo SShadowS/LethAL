@@ -502,6 +502,8 @@ export async function lanesRig(
     laneCharge?: "session-max" | "own-reading";
     /** R952: `alRunnerV3.daemonMaxRequests` (absent: not passed). */
     daemonMaxRequests?: number;
+    /** R1619: the backend's `checkBesideRequest` option (absent: the env variable decides). */
+    checkBesideRequest?: boolean;
   } = {},
 ): Promise<LanesRig> {
   const first = o.methods === undefined ? SUITE : o.methods.map(ref);
@@ -611,6 +613,7 @@ export async function lanesRig(
       ...(o.measure !== undefined ? { measure: o.measure } : {}),
       ...(o.laneCharge !== undefined ? { laneCharge: o.laneCharge } : {}),
       ...(o.daemonMaxRequests !== undefined ? { daemonMaxRequests: o.daemonMaxRequests } : {}),
+      ...(o.checkBesideRequest !== undefined ? { checkBesideRequest: o.checkBesideRequest } : {}),
     },
     one.spawn,
     fakeAlc(async () => o.beforeProof?.(join(scratch, "active"))),

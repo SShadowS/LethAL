@@ -1489,6 +1489,8 @@ export interface AlRunnerV3Config {
   readonly prefetchSteps?: V3PrefetchSteps;
   /** R1453: a kill is checked with its killing test alone first. Internal. Unset: `LETHAL_V3_KILL_CHECK_ALONE`. */
   readonly killCheckAlone?: boolean;
+  /** R1619: the bound check runs beside its request. Internal. Unset: `LETHAL_V3_CHECK_BESIDE_REQUEST`. */
+  readonly checkBesideRequest?: boolean;
   /** R1463: an earlier run's store whose hangs the last window's order counts. Internal. Unset: `LETHAL_V3_KNOWN_HANGS`. */
   readonly knownHangs?: string;
   /** R1468: the session's own results store (`--db`), read softly for known hangs when `knownHangs` and the variable are unset. */
@@ -1887,6 +1889,22 @@ export function readKillCheckAlone(
   if (raw === undefined || raw === "") return false;
   if (raw === "1") return true;
   throw new AlRunnerV3KillCheckAloneRefusedError(raw);
+}
+
+/** R1619: a switch that is either off (unset, empty) or on (`1`) has another value. */
+export class AlRunnerV3OnSwitchRefusedError extends Error {
+  constructor(name: string, value: string) {
+    super(
+      `al-runner-v3-switch-refused: ${name} is "${value}"; use 1 to turn it on, or leave it unset (off)`,
+    );
+    this.name = "AlRunnerV3OnSwitchRefusedError";
+  }
+}
+function readOnSwitch(name: string): boolean {
+  const raw = process.env[name];
+  if (raw === undefined || raw === "") return false;
+  if (raw === "1") return true;
+  throw new AlRunnerV3OnSwitchRefusedError(name, raw);
 }
 
 export class AlRunnerV3BaselineBatchingKnobRefusedError extends Error {
@@ -4876,6 +4894,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   private readonly prefetchStepsKnob: V3PrefetchSteps | undefined;
   /** R1453: `LETHAL_V3_KILL_CHECK_ALONE` (option or env, read at construction). */
   private readonly killCheckAlone: boolean;
+  /** R1619: `LETHAL_V3_CHECK_BESIDE_REQUEST` (option or env, read at construction). */
+  private readonly checkBesideRequest: boolean;
   private readonly testWindowMethodsKnob: number | undefined;
   /** PR-281: the manifest-first covered mutant of the batch (from `prepareBatch`); the session-first warm-up's mode comes from it. */
   private batchFirstPlan:
@@ -5405,6 +5425,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     this.lookAheadKnob = cfg.lookAhead ?? readLookAhead(); // refuses a bad value here, at startup
     this.prefetchStepsKnob = cfg.prefetchSteps ?? readPrefetchSteps(); // refuses a bad value here, at startup
     this.killCheckAlone = cfg.killCheckAlone ?? readKillCheckAlone(); // the same
+    this.checkBesideRequest =
+      cfg.checkBesideRequest ?? readOnSwitch("LETHAL_V3_CHECK_BESIDE_REQUEST"); // the same
     // PR-644 Amendment 2: a config-set cap passes the env value's checks (range, the retired knob) at startup too.
     this.testWindowMethodsKnob =
       cfg.testWindowMethods !== undefined
@@ -11008,6 +11030,35 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     await lane.timed("boundMs", () => this.assertBound(lane));
   }
 
+  /**
+   * R1619 (`LETHAL_V3_CHECK_BESIDE_REQUEST`): the same check, started as its request leaves. `send` awaits `passed` before it
+   * reads anything of the answer, or of the request's failure. A failed check closes the daemon at once, so a request that
+   * hangs is not waited for, and `passed` throws the check's own error. `boundMs` is then the wait that is left after the
+   * answer.
+   *
+   * The gap `checkBound` names moves, and stays one of the same kind: a file changed and changed back while the check runs
+   * can be read by al-runner and missed by the check. Before, that had to fall between the check's read and al-runner's.
+   */
+  private checkBoundBeside(lane: Lane): { readonly passed: () => Promise<void> } {
+    lane.stats.boundChecks += 1;
+    let failed: { readonly err: unknown } | undefined;
+    // Never rejects: nobody may be awaiting it yet, and a close that fails must not hide the check's error.
+    const check = this.assertBound(lane).catch(async (err: unknown) => {
+      failed = { err };
+      await this.closeLane(lane, "request-failed").catch((e: unknown) =>
+        console.warn(
+          `[lethal] al-runner-v3: closing the daemon after a failed bound check failed: ${e instanceof Error ? e.message : String(e)}`,
+        ),
+      );
+    });
+    return {
+      passed: async () => {
+        await lane.timed("boundMs", () => check);
+        if (failed !== undefined) throw failed.err;
+      },
+    };
+  }
+
   /** §3 step 3: the bytes v3 will read (the lane's dir and the test dir) are the bytes alc proved. */
   private async assertBound(lane: Lane): Promise<void> {
     const proof = this.proof;
@@ -14262,10 +14313,17 @@ export class AlRunnerV3Backend implements ExecutionBackend {
           ),
         )
       : undefined;
-    await this.checkBound(lane);
+    // R1619: never in the baseline, where a check is neither counted nor timed and there is little to win; and never while
+    // `inWindow` is on (a coverage window of any lane), because the check then asks less of the resource files. A window's
+    // own requests do not come through here: their one check is done before the window writes the mutant into its file.
+    const beside =
+      this.checkBesideRequest && !this.inBaseline && !this.inWindow
+        ? this.checkBoundBeside(lane)
+        : undefined;
+    if (beside === undefined) await this.checkBound(lane);
     // R652 (review r1 #2): counted with the check, so `boundChecks = warmups + prefetchRequests +
     // liveRequests + coverageRequests` holds whatever fails (a daemon start, a request). Build
-    // review L3: a send the check refuses sends no entries.
+    // review L3: a send the check refuses sends no entries (R1619: with the check beside it, it did send them).
     lane.stats.entriesSent += sent.length;
     if (kind !== "warmup") {
       lane.stats.echoesSent += sent.filter((e) => e.echo).length; // PR-679
@@ -14285,6 +14343,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     // PR-100: one `serve-request-timed` per send, after the answer or the throw and before any decode
     // check. A warm-up's cause is read (and used up) here.
     const timedAt = monoNow();
+    /** R1619: when the request ended, so its wall time does not hold a wait for the check after it. */
+    let endedAt: number | undefined;
     const emitTimed = (
       extra: {
         readonly cut?: true;
@@ -14314,7 +14374,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       const rec: V3RequestTimed = {
         kind,
         lane: lane.index,
-        wallMs: monoNow() - timedAt,
+        wallMs: (endedAt ?? monoNow()) - timedAt,
         entries: sent.length,
         tests,
         ...(direct ? { rowsAnswered: rows } : {}),
@@ -14355,13 +14415,20 @@ export class AlRunnerV3Backend implements ExecutionBackend {
           : v3CallDeadlineMs(s, tests),
         timeoutStop ? "read-on" : kind !== "warmup" && this.sleepRuleRetiredForParallel(),
       );
+      if (beside !== undefined) endedAt = monoNow();
     } catch (err) {
+      if (beside !== undefined) {
+        endedAt = monoNow();
+        // R1619: a check that failed has closed the daemon, which ends the request: the check's error is the reason.
+        await beside.passed();
+      }
       emitTimed({ failed: true });
       await this.closeLane(lane, signalClosed ? "stop-signal" : "request-failed");
       throw this.requestFailure(err, daemon);
     } finally {
       clearInterval(watch);
     }
+    await beside?.passed(); // R1619: before anything of the answer is read, counted, reported or returned
     // PR-865: read before the timing event (a proven cut is a cut there too) and before a decode error can throw.
     const summaries = answer.entrySummaries;
     const stopRead = timeoutStop
